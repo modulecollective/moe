@@ -477,11 +477,8 @@ A chore is a directory under `projects/<project>/chores/<name>/` holding a
       chore.json   # {"when":"a landed change altered user-facing behavior the README describes","cooldown":"7d"}
       prompt.md                                            -> "Bring README.md back in line with what shipped."
 
-`chore.json` keys are all optional: `trigger` (path glob, or `*` for any merged
-project change), `cadence` and `cooldown` (duration strings like `"720h"` or
-`"30d"`), `when` (a one-line prose due-condition), and `workflow` (the run to
-open; defaults to `sdlc`). `prompt.md` stays a markdown sibling — the opened run
-reads it verbatim. A chore directory must contain a parseable `chore.json`.
+See [Chore definitions](reference.md#chore-definitions) for the fields,
+defaults and validation rules.
 
 A chore's due-ness comes from one of three families. **Trigger** is a path glob
 (or `*` for any merged project change). **Cadence** makes it due on a clock.

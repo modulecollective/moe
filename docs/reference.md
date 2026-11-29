@@ -706,14 +706,16 @@ journaled route with no push involved.
 
 ### Chore definitions
 
-A chore lives at `projects/<project>/chores/<name>/`, holding a `chore.json` of
-scheduler scalars and a `prompt.md` seed. All `chore.json` keys are optional;
-durations are strings like `"720h"` / `"30d"`:
+A chore lives at `projects/<project>/chores/<name>/`, holding a parseable
+`chore.json` of scheduler scalars and a `prompt.md` seed. A valid definition
+needs a nonempty `trigger`, a positive `cadence`, or a nonempty `when`.
+Durations are strings like `"720h"` / `"30d"`:
 
 - `trigger` — path glob, or `*` for any merged project change.
 - `workflow` — workflow to open; defaults to `sdlc`.
 - `cooldown` — minimum duration between completed chore runs.
-- `cadence` — stale-by-time duration.
+- `cadence` — stale-by-time duration. When both `cadence` and `cooldown` are
+  positive, `cadence` must be at least `cooldown`.
 - `when` — a one-line prose due-condition the pulse survey judges against what
   landed. Exclusive with `trigger` and `cadence`: a chore is due mechanically or
   by judgment, not both. `cooldown` still applies.
