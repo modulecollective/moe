@@ -292,6 +292,34 @@ func TestValidateDueNessFamilies(t *testing.T) {
 	}
 }
 
+func TestValidateNegativeDurations(t *testing.T) {
+	cases := []struct {
+		name  string
+		def   Definition
+		field string
+	}{
+		{"cadence alone", Definition{Cadence: -time.Hour}, "cadence"},
+		{"cadence with trigger", Definition{Trigger: "*", Cadence: -time.Hour}, "cadence"},
+		{"cadence with when", Definition{When: "docs changed", Cadence: -time.Hour}, "cadence"},
+		{"cooldown with trigger", Definition{Trigger: "*", Cooldown: -time.Hour}, "cooldown"},
+		{"cooldown with cadence", Definition{Cadence: time.Hour, Cooldown: -time.Hour}, "cooldown"},
+		{"cooldown with when", Definition{When: "docs changed", Cooldown: -time.Hour}, "cooldown"},
+		{"tiny cadence", Definition{Trigger: "*", Cadence: -time.Nanosecond}, "cadence"},
+		{"tiny cooldown", Definition{When: "docs changed", Cooldown: -time.Nanosecond}, "cooldown"},
+		{"both negative", Definition{Trigger: "*", Cadence: -time.Hour, Cooldown: -time.Hour}, "cadence"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := tc.def
+			d.Project, d.Name, d.Workflow = "moe", "audit", DefaultWorkflow
+			want := "chore moe/audit: " + tc.field + " must be non-negative"
+			if err := Validate(d); err == nil || err.Error() != want {
+				t.Fatalf("Validate(%+v) = %v, want %q", d, err, want)
+			}
+		})
+	}
+}
+
 // TestEvaluateJudgedChoreIsNeverDue is the noise-resistance property the
 // family lives on: nothing mechanical may make a judged chore due —
 // not a `*`-shaped touch (it has no trigger to match), not its own

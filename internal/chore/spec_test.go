@@ -1,6 +1,7 @@
 package chore
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -150,6 +151,127 @@ func TestWriterRefusalsWriteNothing(t *testing.T) {
 	}
 	if st := status(t, root); st != "" {
 		t.Fatalf("a refusal left the tree dirty: %q", st)
+	}
+}
+
+func TestSpecAndLoadAllDurationValidation(t *testing.T) {
+	cases := []struct {
+		name string
+		spec Spec
+		want string
+	}{
+		{"negative cadence days", Spec{Trigger: "*", Cadence: "-1d"}, "cadence must be non-negative"},
+		{"negative cadence hours", Spec{When: "docs changed", Cadence: "-1h"}, "cadence must be non-negative"},
+		{"negative cooldown days", Spec{Trigger: "*", Cooldown: "-1d"}, "cooldown must be non-negative"},
+		{"negative cooldown hours", Spec{When: "docs changed", Cooldown: "-1h"}, "cooldown must be non-negative"},
+		{"omitted with trigger", Spec{Trigger: "*"}, ""},
+		{"omitted with when", Spec{When: "docs changed"}, ""},
+		{"zero seconds with trigger", Spec{Trigger: "*", Cadence: "0s", Cooldown: "0s"}, ""},
+		{"zero seconds with when", Spec{When: "docs changed", Cadence: "0s", Cooldown: "0s"}, ""},
+		{"zero days with trigger", Spec{Trigger: "*", Cadence: "0d", Cooldown: "0d"}, ""},
+		{"zero days with when", Spec{When: "docs changed", Cadence: "0d", Cooldown: "0d"}, ""},
+		{"zero seconds alone", Spec{Cadence: "0s"}, "one of trigger, cadence, or when is required"},
+		{"zero days alone", Spec{Cadence: "0d"}, "one of trigger, cadence, or when is required"},
+		{"positive cadence alone", Spec{Cadence: "1d"}, ""},
+		{"positive cadence with trigger", Spec{Trigger: "*", Cadence: "1d"}, ""},
+		{"equal positive durations", Spec{Cadence: "1d", Cooldown: "24h"}, ""},
+		{"cadence below cooldown", Spec{Cadence: "1d", Cooldown: "2d"}, "cadence must be >= cooldown"},
+		{"judged with cadence", Spec{When: "docs changed", Cadence: "1d"}, "when is exclusive with trigger and cadence"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Run("Check", func(t *testing.T) {
+				err := tc.spec.Check("moe", "audit")
+				if tc.want == "" {
+					if err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				if _, ok := errors.AsType[*InvalidError](err); !ok {
+					t.Fatalf("Check = %v, want *InvalidError", err)
+				}
+				if want := "chore moe/audit: " + tc.want; err.Error() != want {
+					t.Fatalf("Check = %v, want %q", err, want)
+				}
+			})
+			t.Run("LoadAll", func(t *testing.T) {
+				root := t.TempDir()
+				writeChore(t, root, "projects/moe/project.json", `{"id":"moe"}`)
+				s := tc.spec
+				b, err := json.Marshal(choreJSON{Trigger: s.Trigger, When: s.When, Cadence: s.Cadence, Cooldown: s.Cooldown})
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeChore(t, root, "projects/moe/chores/audit/chore.json", string(b))
+				defs, err := LoadAll(root)
+				if tc.want == "" {
+					if err != nil || len(defs) != 1 {
+						t.Fatalf("LoadAll = %v, %v; want one definition", defs, err)
+					}
+					return
+				}
+				if want := "chore moe/audit: " + tc.want; err == nil || err.Error() != want {
+					t.Fatalf("LoadAll = %v, want %q", err, want)
+				}
+			})
+		})
+	}
+}
+
+func TestWritersRejectNegativeDurations(t *testing.T) {
+	for _, field := range []string{"cadence", "cooldown"} {
+		for _, writer := range []string{"Create", "Update", "UpdateChecked"} {
+			t.Run(writer+"/"+field, func(t *testing.T) {
+				root := specRepo(t)
+				before := head(t, root)
+				expected, err := LoadSpec(root, "moe", "audit")
+				if err != nil {
+					t.Fatal(err)
+				}
+				original := map[string]string{}
+				for _, file := range []string{"chore.json", "prompt.md"} {
+					b, err := os.ReadFile(filepath.Join(root, Dir("moe", "audit"), file))
+					if err != nil {
+						t.Fatal(err)
+					}
+					original[file] = string(b)
+				}
+				s := Spec{Trigger: "*", Prompt: "replacement prompt\n"}
+				*s.field(field) = "-1d"
+				name := "audit"
+				switch writer {
+				case "Create":
+					name = "new-audit"
+					err = Create(root, "moe", name, s)
+				case "Update":
+					err = Update(root, "moe", name, s)
+				case "UpdateChecked":
+					err = UpdateChecked(root, "moe", name, expected, s)
+				}
+				if _, ok := errors.AsType[*InvalidError](err); !ok {
+					t.Fatalf("%s = %v, want *InvalidError", writer, err)
+				}
+				if want := "chore moe/" + name + ": " + field + " must be non-negative"; err.Error() != want {
+					t.Errorf("%s = %v, want %q", writer, err, want)
+				}
+				if head(t, root) != before {
+					t.Error("refusal committed")
+				}
+				if st := status(t, root); st != "" {
+					t.Errorf("refusal left the tree dirty: %q", st)
+				}
+				if _, err := os.Stat(filepath.Join(root, Dir("moe", "new-audit"))); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("new chore directory exists: %v", err)
+				}
+				for file, want := range original {
+					b, err := os.ReadFile(filepath.Join(root, Dir("moe", "audit"), file))
+					if err != nil || string(b) != want {
+						t.Errorf("%s after refusal = %q, %v; want %q", file, b, err, want)
+					}
+				}
+			})
+		}
 	}
 }
 

@@ -158,6 +158,12 @@ func Validate(d Definition) error {
 	if d.Workflow == "" {
 		return fmt.Errorf("chore %s: workflow is empty", d.Key())
 	}
+	if d.Cadence < 0 {
+		return fmt.Errorf("chore %s: cadence must be non-negative", d.Key())
+	}
+	if d.Cooldown < 0 {
+		return fmt.Errorf("chore %s: cooldown must be non-negative", d.Key())
+	}
 	// Judged and mechanical are exclusive families: a chore with two
 	// masters has unclear semantics (does the glob still fire while the
 	// judgment says no?) and no instance needs it. Loosen with evidence.
