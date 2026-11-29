@@ -708,9 +708,10 @@ journaled route with no push involved.
 
 A chore lives at `projects/<project>/chores/<name>/`, holding a parseable
 `chore.json` of scheduler scalars and a `prompt.md` seed. A valid definition
-needs a nonempty `trigger`, a positive `cadence`, or a nonempty `when`. Durations
-must be non-negative, written as strings like `"720h"` / `"30d"`; omitted or zero
-`cadence` supplies no schedule, and omitted or zero `cooldown` imposes no cooldown:
+needs a nonempty `trigger`, a positive `cadence`, or a nonempty `when`.
+Durations must be non-negative and fit `time.Duration`, written as strings like
+`"720h"` / `"30d"`; omitted or zero `cadence` supplies no schedule, and omitted
+or zero `cooldown` imposes no cooldown:
 
 - `trigger` — path glob, or `*` for any merged project change.
 - `workflow` — workflow to open; defaults to `sdlc`.

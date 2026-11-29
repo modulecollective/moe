@@ -243,3 +243,16 @@ func TestUsageRunCellWrapRuleServed(t *testing.T) {
 		}
 	}
 }
+
+func TestUsagePageRejectsDayOverflow(t *testing.T) {
+	s := usageFixture(t)
+	for _, since := range []string{"-200000d", "300000d"} {
+		rr := get(t, s, "/usage?since="+since)
+		if rr.Code != http.StatusBadRequest {
+			t.Errorf("since=%s: HTTP %d, want 400", since, rr.Code)
+		}
+		if body := rr.Body.String(); !strings.Contains(body, since) || !strings.Contains(body, "overflows time.Duration") {
+			t.Errorf("since=%s: uninformative error %q", since, body)
+		}
+	}
+}

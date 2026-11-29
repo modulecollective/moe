@@ -5,6 +5,7 @@ package chore
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -269,6 +270,9 @@ func ParseDuration(s string) (time.Duration, error) {
 		n, err := time.ParseDuration(before + "h")
 		if err != nil {
 			return 0, err
+		}
+		if n > time.Duration(math.MaxInt64/24) || n < time.Duration(math.MinInt64/24) {
+			return 0, fmt.Errorf("duration %q overflows time.Duration", s)
 		}
 		return n * 24, nil
 	}

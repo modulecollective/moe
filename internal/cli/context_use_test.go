@@ -26,12 +26,19 @@ func TestContextUseCommandRejectsBadFlags(t *testing.T) {
 	t.Setenv("MOE_HOME", root)
 	for _, args := range [][]string{
 		{"context-use", "--since", "banana"},
+		{"context-use", "--since", "-200000d"},
+		{"context-use", "--since", "300000d"},
 		{"context-use", "--by-backend", "--sessions"},
 		{"context-use", "stray"},
 	} {
 		var out, errb bytes.Buffer
 		if code := Run(args, &out, &errb); code != 2 {
 			t.Errorf("%v: exit=%d, want 2", args, code)
+		}
+		if len(args) == 3 && args[1] == "--since" {
+			if !strings.Contains(errb.String(), args[2]) || (args[2] != "banana" && !strings.Contains(errb.String(), "overflows time.Duration")) {
+				t.Errorf("%v: uninformative error %q", args, errb.String())
+			}
 		}
 	}
 }

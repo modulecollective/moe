@@ -34,9 +34,16 @@ func TestUsageCommandEmptyBureaucracy(t *testing.T) {
 func TestUsageCommandRejectsBadSince(t *testing.T) {
 	root := newTestBureaucracy(t)
 	t.Setenv("MOE_HOME", root)
-	var out, errb bytes.Buffer
-	if code := Run([]string{"usage", "--since", "banana"}, &out, &errb); code != 2 {
-		t.Fatalf("exit=%d, want 2 for a malformed --since", code)
+	for _, since := range []string{"banana", "-200000d", "300000d"} {
+		t.Run(since, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			if code := Run([]string{"usage", "--since", since}, &out, &errb); code != 2 {
+				t.Fatalf("exit=%d stderr=%q, want 2", code, errb.String())
+			}
+			if !strings.Contains(errb.String(), since) || (since != "banana" && !strings.Contains(errb.String(), "overflows time.Duration")) {
+				t.Fatalf("uninformative error: %q", errb.String())
+			}
+		})
 	}
 }
 

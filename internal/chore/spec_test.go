@@ -3,6 +3,7 @@ package chore
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -219,10 +220,17 @@ func TestSpecAndLoadAllDurationValidation(t *testing.T) {
 	}
 }
 
-func TestWritersRejectNegativeDurations(t *testing.T) {
-	for _, field := range []string{"cadence", "cooldown"} {
+func TestWritersRejectInvalidDurations(t *testing.T) {
+	for _, tc := range []struct{ field, value, want string }{
+		{"cadence", "-1d", ": cadence must be non-negative"},
+		{"cooldown", "-1d", ": cooldown must be non-negative"},
+		{"cadence", "-200000d", ` cadence: duration "-200000d" overflows time.Duration`},
+		{"cooldown", "-200000d", ` cooldown: duration "-200000d" overflows time.Duration`},
+		{"cadence", "300000d", ` cadence: duration "300000d" overflows time.Duration`},
+		{"cooldown", "300000d", ` cooldown: duration "300000d" overflows time.Duration`},
+	} {
 		for _, writer := range []string{"Create", "Update", "UpdateChecked"} {
-			t.Run(writer+"/"+field, func(t *testing.T) {
+			t.Run(writer+"/"+tc.field+"/"+tc.value, func(t *testing.T) {
 				root := specRepo(t)
 				before := head(t, root)
 				expected, err := LoadSpec(root, "moe", "audit")
@@ -238,7 +246,7 @@ func TestWritersRejectNegativeDurations(t *testing.T) {
 					original[file] = string(b)
 				}
 				s := Spec{Trigger: "*", Prompt: "replacement prompt\n"}
-				*s.field(field) = "-1d"
+				*s.field(tc.field) = tc.value
 				name := "audit"
 				switch writer {
 				case "Create":
@@ -252,7 +260,7 @@ func TestWritersRejectNegativeDurations(t *testing.T) {
 				if _, ok := errors.AsType[*InvalidError](err); !ok {
 					t.Fatalf("%s = %v, want *InvalidError", writer, err)
 				}
-				if want := "chore moe/" + name + ": " + field + " must be non-negative"; err.Error() != want {
+				if want := "chore moe/" + name + tc.want; err.Error() != want {
 					t.Errorf("%s = %v, want %q", writer, err, want)
 				}
 				if head(t, root) != before {
@@ -527,5 +535,57 @@ func TestUnchangedUpdateKeepsHandFormatting(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(root, rel)); string(b) != `{"cooldown":"90d","cadence":"90d","workflow":"sdlc"}` {
 		t.Fatalf("rewritten: %q", b)
+	}
+}
+
+func TestSpecAndLoadAllDayOverflow(t *testing.T) {
+	for _, field := range []string{"cadence", "cooldown"} {
+		for _, value := range []string{"-200000d", "300000d"} {
+			t.Run(field+"/"+value, func(t *testing.T) {
+				s := Spec{Trigger: "*", Prompt: "# overflow\n"}
+				*s.field(field) = value
+				want := fmt.Sprintf("chore moe/audit %s: duration %q overflows time.Duration", field, value)
+				err := s.Check("moe", "audit")
+				if _, ok := errors.AsType[*InvalidError](err); !ok {
+					t.Fatalf("Check = %v, want *InvalidError", err)
+				}
+				if err.Error() != want {
+					t.Fatalf("Check = %v, want %q", err, want)
+				}
+				root := specRepo(t)
+				b, err := json.Marshal(choreJSON{Trigger: s.Trigger, Cadence: s.Cadence, Cooldown: s.Cooldown})
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeChore(t, root, Dir("moe", "audit")+"/chore.json", string(b))
+				writeChore(t, root, Dir("moe", "audit")+"/prompt.md", s.Prompt)
+				gittest.Run(t, root, "commit", "-qam", "saved overflowing duration")
+				if _, err := LoadAll(root); err == nil || err.Error() != want {
+					t.Fatalf("LoadAll = %v, want %q", err, want)
+				}
+				// The editor reads raw wire values, so even an invalid saved chore is repairable.
+				raw, err := LoadSpec(root, "moe", "audit")
+				if err != nil || raw != s {
+					t.Fatalf("LoadSpec = %+v, %v; want %+v", raw, err, s)
+				}
+				corrected := raw
+				*corrected.field(field) = "1d"
+				before := head(t, root)
+				if err := UpdateChecked(root, "moe", "audit", raw, corrected); err != nil {
+					t.Fatal(err)
+				}
+				defs, err := LoadAll(root)
+				if err != nil || len(defs) != 1 {
+					t.Fatalf("corrected LoadAll = %v, %v", defs, err)
+				}
+				got := defs[0].Cadence
+				if field == "cooldown" {
+					got = defs[0].Cooldown
+				}
+				if got != 24*time.Hour || head(t, root) == before || status(t, root) != "" {
+					t.Fatalf("correction: duration=%v, committed=%v, status=%q", got, head(t, root) != before, status(t, root))
+				}
+			})
+		}
 	}
 }
