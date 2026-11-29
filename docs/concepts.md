@@ -138,7 +138,7 @@ editing the markdown it reads over adding Go code.
 ## Skills
 
 Claude Code and Codex both support skills: named markdown files the backend can
-load when their description matches the situation. MoE ships four:
+load when their description matches the situation. MoE ships five:
 
 - `moe-bureaucracy` teaches agents how to leave traces for downstream runs:
   followups, twin observations, and lore, without exceeding the current stage's
@@ -146,6 +146,10 @@ load when their description matches the situation. MoE ships four:
 - `moe-context` teaches agents how to read the bureaucracy as context: prior
   runs' canvases, journal trailers for slicing by run/doc/workflow, past
   transcripts, the twin, and lore.
+- [`moe-rex`](../skills/moe-rex/SKILL.md) connects task-relevant terminal
+  diagnosis, verification and side-by-side application work to MoE's stage
+  permissions and evidence. Every session gets it; Rex's installed skill owns
+  terminal mechanics.
 - `moe-howto` teaches agents how to capture and groom the idea backlog from a
   chat session, the verb set chat uses on your behalf.
 - `moe-twin` carries the digital twin's writing contract — what each of the

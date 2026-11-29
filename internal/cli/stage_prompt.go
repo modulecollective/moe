@@ -633,6 +633,10 @@ Prior runs of this project (their canvases, their stage transcripts,
 the journal sliced by run / doc / workflow) are reachable via the
 ` + "`moe-context`" + ` skill. Reach for it before asking the operator a
 question whose answer might already be in a prior run.
+
+Before using Rex for MoE work, read the ` + "`moe-rex`" + ` skill and the
+installed Rex guide (or ` + "`rex skill show`" + `). Terminal access does
+not expand stage permissions.
 `
 
 	if clonePath != "" && sandboxReadOnly {

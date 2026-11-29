@@ -116,6 +116,11 @@ func materializeMoeTwinSkill(workRoot, sessionCwd string) error {
 	return writeSkill(workRoot, sessionCwd, "moe-twin", []byte(moe.MoeTwinSkill()))
 }
 
+// materializeMoeRexSkill shares MoE terminal guidance with every workflow.
+func materializeMoeRexSkill(workRoot, sessionCwd string) error {
+	return writeSkill(workRoot, sessionCwd, "moe-rex", []byte(moe.MoeRexSkill()))
+}
+
 // writeSkill plants the rendered SKILL.md body under each backend's
 // discovery root. workRoot/.codex/skills/ covers codex (its anchor-walk
 // from cwd=workRoot); sessionCwd/.claude/skills/, when sessionCwd is

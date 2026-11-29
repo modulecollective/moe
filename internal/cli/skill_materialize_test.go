@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -360,5 +361,49 @@ func TestMaterializeMoeTwinSkillWritesBothTrees(t *testing.T) {
 		if !strings.Contains(string(body), "name: moe-twin") {
 			t.Errorf("%s missing frontmatter:\n%s", path, body)
 		}
+	}
+}
+
+// Exercise the common caller so a workflow or clone gate cannot silently
+// withhold Rex guidance from a backend's discovery root.
+func TestStageMaterializeSkillsIncludesRex(t *testing.T) {
+	for _, tc := range []struct {
+		workflow string
+		clone    bool
+	}{
+		{sdlcWorkflow, true},
+		{sdlcWorkflow, false},
+		{chatWorkflow, false},
+		{"idea", false},
+		{"intent", false},
+		{"pulse", false},
+	} {
+		t.Run(fmt.Sprintf("%s/clone=%t", tc.workflow, tc.clone), func(t *testing.T) {
+			root := gittest.Init(t)
+			// Production keeps Claude's stable cwd outside the session worktree.
+			sessionCwd := t.TempDir()
+			s := &stageSession{md: &run.Metadata{Project: "tele", ID: "fix-it", Workflow: tc.workflow}}
+			if tc.clone {
+				s.clonePath = t.TempDir()
+			}
+			if err := s.materializeSkills(root, sessionCwd); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{
+				filepath.Join(root, ".codex", "skills", "moe-rex", "SKILL.md"),
+				filepath.Join(sessionCwd, ".claude", "skills", "moe-rex", "SKILL.md"),
+			} {
+				body, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(body) != moe.MoeRexSkill() || !strings.HasPrefix(string(body), "---\nname: moe-rex\n") {
+					t.Fatalf("%s: missing discoverable embedded Rex skill", path)
+				}
+			}
+			if got := gittest.Output(t, root, "status", "--porcelain", "--untracked-files=all"); got != "" {
+				t.Fatalf("generated skills visible to git: %s", got)
+			}
+		})
 	}
 }

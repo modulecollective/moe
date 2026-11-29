@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -921,6 +922,50 @@ func TestSDLCPromptsDoNotRevokeProjectCommitDirs(t *testing.T) {
 		}
 		if !strings.Contains(got, "projects/tele/digital-twin") {
 			t.Errorf("%s prompt does not advertise its project commit dirs:\n%s", docID, got)
+		}
+	}
+}
+
+func TestRexGuidanceInSharedPromptsWithoutRex(t *testing.T) {
+	root := newTestBureaucracy(t)
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Leave git available for journal reads, but no Rex executable or server.
+	binDir := t.TempDir()
+	if err := os.Symlink(gitPath, filepath.Join(binDir, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	t.Setenv("REX_RUNTIME_DIR", t.TempDir())
+	for _, backend := range []string{"claude", "codex"} {
+		for _, tc := range []struct {
+			workflow string
+			stage    string
+		}{
+			{sdlcWorkflow, "design"}, {sdlcWorkflow, "build"}, {sdlcWorkflow, "review"},
+			{chatWorkflow, "chat"}, {"idea", "idea"}, {"intent", "intent"}, {"pulse", "pulse"},
+		} {
+			t.Run(backend+"/"+tc.workflow+"/"+tc.stage, func(t *testing.T) {
+				md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: tc.workflow}
+				s := &stageSession{md: md}
+				if err := s.materializeSkills(root, t.TempDir()); err != nil {
+					t.Fatal(err)
+				}
+				prompt, _, err := buildSystemPrompt(root, md, tc.stage, "", true, backend)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, want := range []string{"Before using Rex for MoE work, read the `moe-rex`", "`rex skill show`", "not expand stage permissions"} {
+					if !strings.Contains(prompt, want) {
+						t.Errorf("prompt missing %q", want)
+					}
+				}
+				if strings.Contains(prompt, "# Rex in MoE") {
+					t.Error("full skill inlined into prompt")
+				}
+			})
 		}
 	}
 }

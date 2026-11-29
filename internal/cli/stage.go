@@ -787,6 +787,10 @@ func (s *stageSession) materializeSkills(workRoot, sessionCwd string) error {
 		return err
 	}
 
+	if err := materializeMoeRexSkill(workRoot, sessionCwd); err != nil {
+		return err
+	}
+
 	// Two workflow-scoped skills, one gate each, per "tool
 	// scoping by document":
 	//

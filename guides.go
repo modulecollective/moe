@@ -27,6 +27,9 @@ var moeContextSkill string
 //go:embed skills/moe-howto/SKILL.md
 var moeHowtoSkill string
 
+//go:embed skills/moe-rex/SKILL.md
+var moeRexSkill string
+
 //go:embed skills/moe-twin/SKILL.md
 var moeTwinSkill string
 
@@ -104,4 +107,10 @@ func OneShot(workflow string) string {
 		return ""
 	}
 	return string(b)
+}
+
+// MoeRexSkill returns the MoE companion to the installed Rex guide.
+// It is static guidance shared by every agent session.
+func MoeRexSkill() string {
+	return moeRexSkill
 }
