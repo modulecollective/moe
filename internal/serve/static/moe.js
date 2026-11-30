@@ -46,6 +46,9 @@
   const send = doc.getElementById('moe-send');
   const stop = doc.getElementById('moe-stop');
   const errorNode = doc.getElementById('moe-error');
+  const pendingNode = doc.getElementById('moe-pending');
+  const pendingText = doc.getElementById('moe-pending-text');
+  const discardRetry = doc.getElementById('moe-discard-retry');
   const rootKey = doc.querySelector('meta[name="moe-root"]').content;
   let tabID = 'browser';
   const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
@@ -97,6 +100,9 @@
     draft.text = input.value;
     try { localStorage.setItem(draftKey, JSON.stringify(draft)); errors.storage = ''; }
     catch (_) { errors.storage = 'This browser could not save your draft locally.'; }
+    pendingNode.hidden = !draft.outbox;
+    if (draft.outbox && pendingText.textContent !== visible(draft.outbox.text)) pendingText.textContent = visible(draft.outbox.text);
+    discardRetry.disabled = sending;
     input.required = !draft.outbox;
     send.textContent = draft.outbox ? 'Retry send' : 'Send';
     send.disabled = sending || (!draft.outbox && !draft.text.trim());
@@ -451,6 +457,9 @@
       if (doc.activeElement === send) input.focus({ preventScroll: true });
     } catch (error) { errors.send = error.message; }
     finally { sending = false; persist(); }
+  });
+  discardRetry.addEventListener('click', () => {
+    if (!sending && root.confirm('Discard this local retry? Accepted messages remain in history.')) {draft.outbox = null; errors.send = ''; persist();}
   });
   input.addEventListener('input', () => { persist(); sizeInput(); });
   input.addEventListener('keydown', event => {

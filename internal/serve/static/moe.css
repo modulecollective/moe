@@ -57,3 +57,8 @@
   .moe-markdown { font-size: .97rem; }
 }
 .moe-page [hidden] { display: none !important; }
+
+.moe-composer { max-height: 65dvh; overflow-y: auto; flex-shrink: 0; }
+.moe-pending { color: var(--muted); font-size: .75rem; margin-bottom: .6rem; }
+.moe-pending summary { cursor: pointer; }
+.moe-pending pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 8rem; overflow: auto; color: var(--fg); }

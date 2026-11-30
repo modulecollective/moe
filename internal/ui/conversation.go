@@ -62,6 +62,7 @@ type chatLine struct {
 	text  string
 }
 type chatState struct {
+	confirmDiscard               bool
 	expanded                     map[string]bool
 	io                           ConversationIO
 	ed                           *editor
@@ -355,6 +356,10 @@ func (c *chatState) lines(width int) []chatLine {
 	if len(out) == 0 {
 		add("", 0, "What would you like to work on?")
 	}
+	if c.draft.Outbox != nil {
+		add("", 0, "Unconfirmed send · ^S retries this original · ^X discards local retry")
+		add("", 0, c.draft.Outbox.Text)
+	}
 	return out
 }
 func (c *chatState) keepAnchor() {
@@ -375,6 +380,17 @@ func (c *chatState) keepAnchor() {
 }
 func (m *model) chatKey(k Key) effect {
 	c := m.chat
+	if c.confirmDiscard {
+		if k.Code == KeyEsc || k.Code == KeyRune && (k.Rune == 'n' || k.Rune == 'N') {
+			c.confirmDiscard = false
+		} else if k.Code == KeyRune && (k.Rune == 'y' || k.Rune == 'Y') {
+			c.confirmDiscard = false
+			c.draft.Outbox = nil
+			c.error = ""
+			c.save()
+		}
+		return effNone
+	}
 	switch k.Code {
 	case KeyEsc:
 		if c.original != "" || c.originalPage != nil {
@@ -408,6 +424,10 @@ func (m *model) chatKey(k Key) effect {
 		}
 		return effNone
 	case KeyCtrlX:
+		if c.draft.Outbox != nil {
+			c.confirmDiscard = true
+			return effNone
+		}
 		if !c.history {
 			c.ed = newEditor("", false)
 			c.save()
@@ -444,6 +464,9 @@ func (m *model) chatKey(k Key) effect {
 		case KeyRune:
 			switch k.Rune {
 			case 'e':
+				if c.pollPending {
+					c.error = "History is loading; retry shortly"
+				}
 				if c.earlier && !c.pollPending {
 					refs := c.refs()
 					c.poll(refs[0].ref.Sequence)
@@ -453,6 +476,9 @@ func (m *model) chatKey(k Key) effect {
 				c.top = 0
 				c.follow = false
 			case 'o':
+				if c.pollPending {
+					c.error = "History is loading; retry shortly"
+				}
 				if c.top < len(c.rows) && !c.pollPending {
 					r := c.rows[c.top]
 					if r.event != 0 {
@@ -466,6 +492,9 @@ func (m *model) chatKey(k Key) effect {
 					}
 				}
 			case 'n':
+				if c.pollPending {
+					c.error = "Original is loading; retry shortly"
+				}
 				if c.originalPage != nil && !c.originalPage.Done && !c.pollPending {
 					c.request(ConversationRequest{Kind: "original", TurnID: c.originalTurn, Event: c.originalEvent, Offset: c.originalPage.Next})
 				}
@@ -559,6 +588,9 @@ func (m *model) chatView() frame {
 		send = "^S retry send"
 	}
 	f.rows[m.high-1] = plain(send+" · ^T stop reply", w)
+	if c.confirmDiscard {
+		f.rows[m.high-1] = plain("Discard local retry? y / Esc keeps it", w)
+	}
 	return f
 }
 

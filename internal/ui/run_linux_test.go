@@ -478,7 +478,7 @@ func TestConversationPTYKeysRetryAndBoardReturn(t *testing.T) {
 	c.master.Write([]byte("original λ\rsecond line\x13"))
 	first := c.report(t)
 	c.waitOut(t, "lost ACK; retry uses original identity")
-	c.master.Write([]byte("\x18new draft\x13"))
+	c.master.Write([]byte("new draft\x13"))
 	retry := c.report(t)
 	if first != retry || !strings.Contains(first, "original λ\\nsecond line") {
 		t.Fatalf("retry lost original: %q / %q", first, retry)

@@ -149,3 +149,30 @@ func TestConversationLoopRemainsResponsiveDuringRead(t *testing.T) {
 		t.Fatal("composer failed to paint during read")
 	}
 }
+
+func TestConversationUnconfirmedOriginalIsReachableAndDiscardIsExplicit(t *testing.T) {
+	m := newModel(nil)
+	m.resize(24, 80)
+	m.chat = newChat(ConversationIO{}, make(chan ConversationRequest, 8))
+	m.focus = paneMoE
+	c := m.chat
+	c.draft.Outbox = &conversation.SubmitRequest{RequestID: "original", Text: "Retain the previous uncertain original."}
+	c.ed = newEditor("new draft", false)
+	f := m.view()
+	if !strings.Contains(strings.Join(f.rows, "\n"), "previous uncertain original") {
+		t.Fatal("uncertain original retained but unreachable")
+	}
+	m.key(Key{Code: KeyCtrlX})
+	if !c.confirmDiscard || c.draft.Outbox == nil {
+		t.Fatal("retry discarded without explicit choice")
+	}
+	m.key(Key{Code: KeyEsc})
+	if c.confirmDiscard || c.draft.Outbox == nil || m.focus != paneMoE {
+		t.Fatal("cancel changed retry or navigation")
+	}
+	m.key(Key{Code: KeyCtrlX})
+	m.key(Key{Code: KeyRune, Rune: 'y'})
+	if c.draft.Outbox != nil || c.ed.String() != "new draft" {
+		t.Fatal("discard destroyed next draft")
+	}
+}
