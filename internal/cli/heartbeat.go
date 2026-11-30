@@ -961,12 +961,16 @@ func projectJournalTip(root, projectID string) (sha string, at time.Time, operat
 	if pathSHA, _, found := strings.Cut(out, "\x00"); found {
 		rev = pathSHA + ".." + head
 	}
-	marked, err := git.Output(root, "log", rev, "-1", "--format=%H%x00%cI%x00%B", "--grep", trailers.GrepPattern("MoE-Project", projectID), "--")
+	marked, err := git.Output(root, "log", rev, "--format=%x00%H%x00%cI%x00%B", "--grep", trailers.GrepPattern("MoE-Project", projectID), "--")
 	if err != nil {
 		return "", time.Time{}, false, false
 	}
-	if strings.TrimSpace(marked) != "" {
-		out = marked
+	fields := strings.Split(marked, "\x00")
+	for i := 1; i+2 < len(fields); i += 3 {
+		if !launchBookkeeping(fields[i+2]) {
+			out = strings.Join(fields[i:i+3], "\x00")
+			break
+		}
 	}
 	parts := strings.SplitN(strings.TrimSpace(out), "\x00", 3)
 	if len(parts) != 3 || parts[0] == "" {
@@ -1021,6 +1025,9 @@ func journalActs(root, projectID, rev string) (operator, ride, minted bool) {
 			// reading one as operator-authored would hold every project.
 			continue
 		}
+		if launchBookkeeping(body) {
+			continue
+		}
 		if !machineAuthored(body) {
 			operator = true
 		}
@@ -1035,6 +1042,11 @@ func journalActs(root, projectID, rev string) (operator, ride, minted bool) {
 		}
 	}
 	return operator, ride, minted
+}
+
+// Launch receipts name the target run, but only write conversation records.
+func launchBookkeeping(body string) bool {
+	return strings.Contains(body, "\nMoE-Conversation-Launch: ")
 }
 
 // sweptRunOpen reports whether a commit body opens a run a sweep caused:
