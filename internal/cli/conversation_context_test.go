@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/git"
@@ -16,6 +17,7 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/servepause"
 )
 
 func contextRequest(t *testing.T, value any) json.RawMessage {
@@ -44,6 +46,9 @@ func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) 
 	if _, err := input.Add(root, "tele", "work", "an ordinary pending note"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := servepause.Set(root, true, nil, time.Now); err != nil {
+		t.Fatal(err)
+	}
 	raw := contextRequest(t, map[string]any{"project": "tele", "offset": 0, "limit": 100})
 	callback := serveOptions(root, io.Discard).ConversationReadTools["read_state"]
 	head := gittest.HeadSHA(t, root)
@@ -64,6 +69,9 @@ func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) 
 	}
 	if len(page.Projects) != 1 || page.Projects[0].ID != "tele" || len(page.Guidance["tele"]) == 0 || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("current project/read-only result: %+v", page)
+	}
+	if !strings.Contains(page.Automation, "paused") || page.Projects[0].Ship != "pr" {
+		t.Fatalf("current automation/shipment policy missing: %+v", page)
 	}
 	if _, err := input.Answer(root, "tele", "work", question.ID, "operator's exact answer"); err != nil {
 		t.Fatal(err)

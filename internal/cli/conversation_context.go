@@ -62,13 +62,15 @@ type conversationStateItem struct {
 }
 
 type conversationStatePage struct {
-	ObservedAt time.Time               `json:"observed_at"`
-	Projects   []conversationProject   `json:"projects"`
-	Items      []conversationStateItem `json:"items"`
-	Next       int                     `json:"next"`
-	Done       bool                    `json:"done"`
-	Warnings   []string                `json:"warnings,omitempty"`
-	Guidance   map[string][]string     `json:"guidance_hints"`
+	ObservedAt     time.Time               `json:"observed_at"`
+	Projects       []conversationProject   `json:"projects"`
+	Items          []conversationStateItem `json:"items"`
+	Next           int                     `json:"next"`
+	Done           bool                    `json:"done"`
+	Warnings       []string                `json:"warnings,omitempty"`
+	Guidance       map[string][]string     `json:"guidance_hints"`
+	Automation     string                  `json:"automation,omitempty"`
+	AutomaticQuota string                  `json:"automatic_quota,omitempty"`
 }
 
 func conversationReadState(ctx context.Context, root string, raw json.RawMessage) (conversationStatePage, error) {
@@ -98,6 +100,11 @@ func conversationReadState(ctx context.Context, root string, raw json.RawMessage
 		return conversationStatePage{}, err
 	}
 	p := conversationStatePage{ObservedAt: now, Projects: []conversationProject{}, Items: []conversationStateItem{}, Guidance: map[string][]string{}}
+	clock := readServeState(root)
+	p.Automation, p.AutomaticQuota = clock.bannerCluster(now), clock.quota.Summary(now)
+	if clock.err != nil {
+		p.Warnings = append(p.Warnings, clock.err.Error())
+	}
 	for _, md := range projects {
 		if q.Project != "" && md.ID != q.Project {
 			continue
@@ -108,6 +115,9 @@ func conversationReadState(ctx context.Context, root string, raw json.RawMessage
 		}
 		p.Projects = append(p.Projects, conversationProject{ID: md.ID, Mode: string(project.ModeOf(md)), Ship: string(project.ShipOf(md)), Source: source})
 		p.Guidance[md.ID] = []string{"source:AGENTS.md", "bureaucracy:digital-twin/vision.md", "bureaucracy:knowledge/index.md"}
+		if md.ID == project.RootID {
+			p.Guidance[md.ID] = []string{"bureaucracy:project.json"}
+		}
 	}
 	for _, w := range warnings {
 		p.Warnings = append(p.Warnings, w.ID+": "+w.Err.Error())

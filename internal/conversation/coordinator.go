@@ -69,9 +69,13 @@ type activeTurn struct {
 }
 
 type CoordinatorStatus struct {
-	TurnID string `json:"turn_id,omitempty"`
-	State  string `json:"state"`
-	Error  string `json:"error,omitempty"`
+	TurnID  string    `json:"turn_id,omitempty"`
+	State   string    `json:"state"`
+	Error   string    `json:"error,omitempty"`
+	Backend string    `json:"backend,omitempty"`
+	Model   string    `json:"model,omitempty"`
+	Detail  string    `json:"detail,omitempty"`
+	RetryAt time.Time `json:"retry_at,omitzero"`
 }
 
 // Coordinator is the sole conversation dispatcher. No journal lock is held
@@ -221,9 +225,17 @@ func (c *Coordinator) Status() CoordinatorStatus {
 				var p TurnStatus
 				_ = json.Unmarshal(e.Payload, &p)
 				status.State = p.State
+				status.Detail, status.RetryAt = p.Detail, p.RetryAt
+				if p.Backend != "" {
+					status.Backend, status.Model = p.Backend, p.Model
+				}
 			}
 			if e.Kind == Selection {
+				var p AgentSelection
+				_ = json.Unmarshal(e.Payload, &p)
 				status.State = "replying"
+				status.Backend, status.Model = p.Backend, p.Model
+				status.Detail, status.RetryAt = "", time.Time{}
 			}
 		}
 		if a.stopping {

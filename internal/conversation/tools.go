@@ -144,7 +144,17 @@ func (c *Coordinator) ReadTool(ctx context.Context, p ReadToolRequest) (any, err
 		return c.EventChunk(q)
 	default:
 		if handler := c.opts.ReadTools[p.Name]; handler != nil {
-			return handler(ctx, p.Arguments)
+			result, err := handler(ctx, p.Arguments)
+			if err != nil {
+				return nil, err
+			}
+			if p.Name == "read_state" {
+				return struct {
+					State        any               `json:"state"`
+					Conversation CoordinatorStatus `json:"conversation"`
+				}{result, c.Status()}, nil
+			}
+			return result, nil
 		}
 		return nil, errors.New("conversation: read tool is unavailable")
 	}

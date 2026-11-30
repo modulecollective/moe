@@ -471,3 +471,60 @@ func TestConversationCanStartAndAcceptInAnUnbornJournal(t *testing.T) {
 	}
 	clean(t, store)
 }
+
+func TestReadStateIncludesAdmittedModelAndClearsQuotaWaitMetadata(t *testing.T) {
+	store := fixture(t)
+	waiting, replying := make(chan Execution, 1), make(chan struct{}, 1)
+	admit := make(chan struct{})
+	reset := time.Now().Add(time.Hour).UTC()
+	c := startCoordinator(t, store, CoordinatorOptions{Worker: func(ctx context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
+		if err := emit(Status, TurnStatus{State: "waiting", Backend: "codex", Model: "policy-model", Detail: "known quota wait", RetryAt: reset}); err != nil {
+			return WorkerResult{}, err
+		}
+		waiting <- x
+		select {
+		case <-ctx.Done():
+			return WorkerResult{}, ctx.Err()
+		case <-admit:
+		}
+		if err := emit(Selection, AgentSelection{Backend: "codex", Model: "effective-model", SessionID: "native-session"}); err != nil {
+			return WorkerResult{}, err
+		}
+		if err := emit(Status, TurnStatus{State: "replying"}); err != nil {
+			return WorkerResult{}, err
+		}
+		replying <- struct{}{}
+		<-ctx.Done()
+		return WorkerResult{}, ctx.Err()
+	}, ReadTools: map[string]ReadToolHandler{"read_state": func(context.Context, json.RawMessage) (any, error) {
+		return map[string]string{"current": "canonical"}, nil
+	}}})
+	if _, err := c.Submit("current", "Which model is replying?"); err != nil {
+		t.Fatal(err)
+	}
+	x := receive(t, waiting)
+	status := c.Status()
+	if status.State != "waiting" || status.Backend != "codex" || status.Model != "policy-model" || !status.RetryAt.Equal(reset) || status.Detail != "known quota wait" {
+		t.Fatalf("waiting metadata missing: %+v", status)
+	}
+	close(admit)
+	receive(t, replying)
+	result, err := c.ReadTool(context.Background(), ReadToolRequest{Generation: x.Generation, Name: "read_state", Arguments: json.RawMessage(`{"offset":0,"limit":20}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view struct {
+		State        map[string]string `json:"state"`
+		Conversation CoordinatorStatus `json:"conversation"`
+	}
+	if err := json.Unmarshal(body, &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.State["current"] != "canonical" || view.Conversation.TurnID != x.Turn.Reference.ID || view.Conversation.Backend != "codex" || view.Conversation.Model != "effective-model" || view.Conversation.State != "replying" || !view.Conversation.RetryAt.IsZero() || view.Conversation.Detail != "" {
+		t.Fatalf("admission retained stale quota or lost actual selection: %s", body)
+	}
+}
