@@ -13,6 +13,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/clonereclaim"
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
@@ -54,19 +55,16 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "--addr <tailnet-ip> to bind wider. --port is ignored when --addr")
 		moePrintln(stderr, "already includes a port. Ctrl-C to stop.")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "The web starts nothing. Every action it offers writes a journal")
-		moePrintln(stderr, "commit and stops there: capture or edit an idea or intent, tag an")
-		moePrintln(stderr, "idea for a workflow, close or reopen a run, mark the current stage advanced,")
-		moePrintln(stderr, "answer a run's open question. No request executes code — but agents")
-		moePrintln(stderr, "read those writes in their prompts, and an armed serve's heartbeat")
-		moePrintln(stderr, "starts agents because of them: whoever can reach the listener steers")
-		moePrintln(stderr, "the machine. Reach is the only auth, so whatever sits in front of the")
-		moePrintln(stderr, "listener is the security boundary.")
+		moePrintln(stderr, "Capture forms write journal commits: create or edit an idea or intent,")
+		moePrintln(stderr, "tag work, manage a run or answer its open question. Explicit MoE requests")
+		moePrintln(stderr, "can start guarded work through the shared conversation, armed or unarmed.")
+		moePrintln(stderr, "Whoever can reach the listener steers the machine. Reach is the only auth,")
+		moePrintln(stderr, "so whatever sits in front of the listener is the security boundary.")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "--dynamic, or a non-empty MOE_SERVE_DYNAMIC, is the standing consent")
-		moePrintln(stderr, "rung: it starts the resident heartbeat, the only thing in this")
-		moePrintln(stderr, "process that starts an agent. Unarmed the ticker never fires and")
-		moePrintln(stderr, "what the web wrote simply waits. Stopping serve prevents new sweeps.")
+		moePrintln(stderr, "rung: it starts the resident automatic heartbeat. Unarmed, the")
+		moePrintln(stderr, "ticker never fires and ordinary journal steering waits for a sweep;")
+		moePrintln(stderr, "explicit MoE requests still work. Stopping serve prevents new sweeps.")
 		moePrintln(stderr, "Rex-hosted sweeps can finish independently; Ctrl-C in their Rex block")
 		moePrintln(stderr, "cancels them. Locally hosted sweeps stop with serve.")
 		moePrintln(stderr, "MOE_SERVE_NOTIFY_URL optionally sets the sweep-exit webhook.")
@@ -89,7 +87,18 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	root, err = conversation.LiveRoot(root)
+	if err != nil {
+		moePrintf(stderr, "%v\n", err)
+		return 1
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		moePrintf(stderr, "%v\n", err)
+		return 1
+	}
 	opts := serveOptions(root, stderr)
+	opts.MoeBin = bin
 	opts.Addr = *addr
 	opts.Port = *port
 	// Flag or a non-empty env var arms the process; the env var lets a
@@ -97,8 +106,8 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	// through its unit/launcher. Non-empty enables, mirroring how
 	// MOE_SERVE_NOTIFY_URL is read just below.
 	//
-	// One switch, one consumer: the heartbeat is the only thing in the
-	// process that starts an agent, so armed means the clock may act.
+	// One switch, one consumer: armed means the automatic clock may act.
+	// Explicit conversation requests carry their own consent.
 	opts.Dynamic = *dynamic || os.Getenv("MOE_SERVE_DYNAMIC") != ""
 	opts.NotifyURL = os.Getenv("MOE_SERVE_NOTIFY_URL")
 
@@ -127,6 +136,13 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 func serveOptions(root string, stderr io.Writer) serve.Options {
 	actions, resolvers := conversationActions(root)
 	return serve.Options{
+		ConversationWorker: func(ctx context.Context, x conversation.Execution, emit func(string, any) error) (conversation.WorkerResult, error) {
+			bin, err := os.Executable()
+			if err != nil {
+				return conversation.WorkerResult{}, err
+			}
+			return conversation.ProcessWorker(root, bin, "conversation-worker")(ctx, x, emit)
+		},
 		ConversationActions:          actions,
 		ConversationReconcileActions: resolvers,
 		ConversationReadTools:        conversationReadTools(root),

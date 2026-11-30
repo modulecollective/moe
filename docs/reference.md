@@ -327,14 +327,14 @@ with per-project hubs, project knowledge topics, twin documents, the token-spend
 report at `/usage`, and a dashboard with the same daily-activity chart (and a
 project-scoped one on each project page).
 
-**The web starts nothing.** Every action it offers writes a journal commit and
-stops there: capture or edit an idea or intent, tag an idea for a workflow,
-close or reopen a run, mark the current stage advanced, answer a run's open
-question. Starting agents is the heartbeat's job alone. No request executes code
-— but agents read those writes in their prompts, and an armed serve's heartbeat
-starts agents because of them: whoever can reach the listener steers the
-machine. Reach is the only auth, so whatever sits in front of the listener is
-the security boundary. Interactive stage-driving happens in a terminal.
+Ordinary capture and control forms write journal commits: create or edit an idea
+or intent, tag an idea for a workflow, close or reopen a run, advance a stage or
+answer its open question. The shared MoE conversation also accepts explicit
+requests to create ideas, send notes/answers and start guarded sdlc work. These
+explicit requests work armed or unarmed; stopping a reply leaves handed-off runs
+under their own owners. Whoever can reach the listener steers the machine. Reach
+is the only auth, so whatever sits in front of the listener is the security
+boundary.
 
 Separately from all that, and armed or not, serve drains the bureaucracy's local
 main to origin every couple of seconds; this does not ship a project's code
@@ -346,33 +346,34 @@ serve's log carries any push failure.
 `--dynamic` (or a non-empty `MOE_SERVE_DYNAMIC`) is the standing consent rung:
 it starts the resident heartbeat, a ticker that runs one `moe pulse new
 --dynamic` at a time when any project's board warrants it. Unarmed, the ticker
-never fires and what the web wrote simply waits. Stopping the process retracts
-it: no new sweep starts. [The heartbeat](workflows.md#the-heartbeat) describes
+never fires and ordinary journal steering waits for a sweep. Explicit MoE
+requests retain their own consent. Stopping the process prevents new sweeps. [The heartbeat](workflows.md#the-heartbeat) describes
 when it sweeps.
 
-At armed startup, serve looks for a local Rex server. With a usable server,
-serve runs its sweeps in a Rex session named `moe`, reached from the Rex client
-like any other session; the first sweep creates it. Serve places no UI there:
-run `moe ui` wherever you like. Session creation runs a harmless bootstrap;
-serve records its identity atomically before launching a labelled sweep. The
-sweep runs in that session as a block labelled `heartbeat:_cabinet`, after the
-root project the pulse lives in. Such a sweep finishes even if serve stops or
-crashes; an armed restart with a usable Rex host picks it up rather than
-starting another, and Ctrl-C in its block is how to stop it. After reporting an
-exit, serve renames the block to `done:heartbeat:_cabinet`; `done` acknowledges
-reporting, including a failed notification attempt. Successful blocks and quota
-deferrals close; failed screens stay readable until the next sweep. Restart
-skips done blocks; the next sweep cleans them up before launching. A crash
-between reporting and renaming can still duplicate a report, and failure
-cooldown remains process-local. With no recorded Rex identity and no reachable
-Rex server, sweeps run on serve's own terminals and stop with it. A recorded or
-unreadable identity holds new sweeps through discovery failures, even if the CLI
-is missing. Serve retries discovery and adoption on each heartbeat tick,
-including idle ticks, preserving known identity until replacement is recorded.
-Only a valid session listing proving absence permits replacement. Session
-establishment and reconciliation must succeed before sweeps. An incompatible Rex
-discovery reply instead requires fixing the host and restarting serve. The
-startup log, `moe ui` and `/serve` name which host is in use.
+When automatic sweeps or the conversation are enabled, serve looks for a local
+Rex server. With a usable server, serve runs its sweeps in a Rex session named
+`moe`, reached from the Rex client like any other session; the first sweep
+creates it. Serve places no UI there: run `moe ui` wherever you like. Session
+creation runs a harmless bootstrap; serve records its identity atomically before
+launching a labelled sweep. The sweep runs in that session as a block labelled
+`heartbeat:_cabinet`, after the root project the pulse lives in. Such a sweep
+finishes even if serve stops or crashes; an armed restart with a usable Rex host
+picks it up rather than starting another, and Ctrl-C in its block is how to stop
+it. After reporting an exit, serve renames the block to
+`done:heartbeat:_cabinet`; `done` acknowledges reporting, including a failed
+notification attempt. Successful blocks and quota deferrals close; failed
+screens stay readable until the next sweep. Restart skips done blocks; the next
+sweep cleans them up before launching. A crash between reporting and renaming
+can still duplicate a report, and failure cooldown remains process-local. With
+no recorded Rex identity and no reachable Rex server, sweeps run on serve's own
+terminals and stop with it. A recorded or unreadable identity holds new sweeps
+through discovery failures, even if the CLI is missing. Serve retries discovery
+and adoption on each heartbeat tick, including idle ticks, preserving known
+identity until replacement is recorded. Only a valid session listing proving
+absence permits replacement. Session establishment and reconciliation must
+succeed before sweeps. An incompatible Rex discovery reply instead requires
+fixing the host and restarting serve. The startup log, `moe ui` and `/serve`
+name which host is in use.
 
 A `/serve` page owns that ticker's status and trace — what each recent tick
 decided, and the output tail of any sweep that failed — reachable from the menu

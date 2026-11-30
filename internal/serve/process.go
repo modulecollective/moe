@@ -2,6 +2,7 @@ package serve
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,8 @@ const childTailBytes = 8 << 10
 // child carries outcomes only; each host owns its process resources.
 type child struct {
 	id         string
+	host       string
+	job        string
 	started    time.Time
 	dispatched bool
 	done       chan struct{} // a known exit, available to read-only snapshots
@@ -25,6 +28,8 @@ type child struct {
 }
 
 // jobHost is private to serve: scheduling never inspects process ownership.
+var errChildNotSpawned = errors.New("serve: child was not spawned")
+
 type jobHost interface {
 	reconcile() error
 	spawn(id, moeBin string, args []string, root string, logger io.Writer) (*child, error)
@@ -38,6 +43,7 @@ type children struct {
 	stopping     bool
 	notify       func(string, error)
 	beforeLaunch func(string)
+	beforeExit   func(*child, error) error
 	onStart      func(*child)
 	onComplete   func(*child)
 	onSpawn      func(string, time.Time, string)
@@ -78,7 +84,7 @@ func (cs *children) spawn(id, moeBin string, args []string, root string, logger 
 	prev := cs.all[id]
 	cs.mu.RUnlock()
 	if stopping {
-		return nil, fmt.Errorf("serve: stopping")
+		return nil, fmt.Errorf("%w: stopping", errChildNotSpawned)
 	}
 	if prev != nil && !prev.isSettled() {
 		return nil, fmt.Errorf("serve: run %s still completing", id)

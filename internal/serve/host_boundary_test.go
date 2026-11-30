@@ -21,6 +21,7 @@ func TestRexExitEvidenceRequiresPresence(t *testing.T) {
 	}{
 		{`{}`, false, false, 0}, {`null`, false, false, 0}, {`{"last_exit":{}}`, false, false, 0},
 		{`{"last_exit":{"exit_code":null}}`, false, false, 0}, {`{"last_exit":{"exit_code":"0"}}`, false, false, 0},
+		{`{"last_exit":{"exit_code":-1}}`, false, false, 0}, {`{"last_exit":{"exit_code":256}}`, false, false, 0},
 		{`{"last_exit":false}`, false, false, 0}, {`{"last_exit":null}`, true, false, 0},
 		{`{"last_exit":{"exit_code":0,"extra":true}}`, true, true, 0}, {`{"last_exit":{"exit_code":7}}`, true, true, 7},
 	} {

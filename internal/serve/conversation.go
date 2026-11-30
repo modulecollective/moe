@@ -15,7 +15,7 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 )
 
-func (s *Server) startConversation(ctx context.Context) error {
+func (s *Server) prepareConversation() error {
 	if s.opts.ConversationWorker == nil {
 		return nil
 	}
@@ -31,21 +31,58 @@ func (s *Server) startConversation(ctx context.Context) error {
 		c.Close()
 		return err
 	}
-	if err := c.Start(ctx); err != nil {
-		endpoint.Close()
-		return err
-	}
+
 	s.conversationMu.Lock()
 	s.conversation, s.conversationEndpoint = c, endpoint
 	s.conversationMu.Unlock()
 	return nil
 }
 
+func (s *Server) startPreparedConversation(ctx context.Context) error {
+	c := s.conversationService()
+	if c == nil {
+		return nil
+	}
+	jobs := conversationJobs{server: s, active: map[string]bool{}, preSpawnFailures: map[string]string{}}
+	if err := jobs.tick(ctx); err != nil {
+		return err
+	}
+	if err := c.ReconcileBeforeStart(ctx); err != nil {
+		return err
+	}
+	if err := c.Start(ctx); err != nil {
+		return err
+	}
+	jobsCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	s.conversationMu.Lock()
+	s.conversationJobsCancel, s.conversationJobsDone = cancel, done
+	s.conversationMu.Unlock()
+	go s.runConversationJobs(jobsCtx, done)
+	return nil
+}
+
+func (s *Server) startConversation(ctx context.Context) error {
+	if err := s.prepareConversation(); err != nil {
+		return err
+	}
+	return s.startPreparedConversation(ctx)
+}
+
 func (s *Server) stopConversation() {
 	s.conversationMu.Lock()
 	endpoint := s.conversationEndpoint
+	cancel, done := s.conversationJobsCancel, s.conversationJobsDone
 	s.conversationEndpoint = nil
+	s.conversationJobsCancel, s.conversationJobsDone = nil, nil
 	s.conversationMu.Unlock()
+	if cancel != nil {
+		cancel()
+		if h, ok := s.children.host.(*rexHost); ok {
+			h.cancel()
+		}
+		<-done
+	}
 	if endpoint != nil {
 		if err := endpoint.Close(); err != nil {
 			s.logf("conversation: shutdown: %v", err)

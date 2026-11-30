@@ -50,6 +50,9 @@ func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io
 		if err := validateOwnedBlocks(bs); err != nil {
 			return nil, err
 		}
+		if err := validateConversationBlocks(h.root, bs); err != nil {
+			return nil, err
+		}
 		for _, b := range bs {
 			if b.Label == id {
 				active = b.ID
@@ -107,7 +110,7 @@ func (h *rexHost) register(id, block string, adopted bool, logger io.Writer) *ch
 	if adopted {
 		how = "adopted"
 	}
-	c := &child{id: id, started: time.Now(), done: make(chan struct{}), settled: make(chan struct{}), dispatched: !adopted}
+	c := &child{id: id, host: "rex", job: block, started: time.Now(), done: make(chan struct{}), settled: make(chan struct{}), dispatched: !adopted}
 	cs.mu.Lock()
 	delete(h.jobs, cs.all[id])
 	h.jobs[c] = block
@@ -144,6 +147,9 @@ func (h *rexHost) watch(c *child, block string, logger io.Writer) {
 			c.appendTail([]byte(screen))
 		}
 	}
+	if !h.children.persistObservedExit(h.ctx, c, exitErr, h.logf) {
+		return
+	}
 	c.finish(h.children, exitErr, logger)
 	defer close(c.settled)
 	if errors.Is(err, errRexBlockGone) {
@@ -164,6 +170,10 @@ func (h *rexHost) watch(c *child, block string, logger io.Writer) {
 func (s *Server) selectHost() {
 	body, readErr := os.ReadFile(rexSessionPath(s.opts.Root))
 	recorded := !os.IsNotExist(readErr)
+	if s.opts.ConversationWorker != nil && !recorded {
+		pending, err := recordedConversationRex(s.opts.Root)
+		recorded = pending || err != nil
+	}
 	h, err := discoverRex(s.opts.Root, s.opts.Logger)
 	if h == nil && err == nil && !recorded {
 		s.activity.setHost("local pty", "")
@@ -264,7 +274,17 @@ func (h *rexHost) adopt() error {
 	if err := validateOwnedBlocks(bs); err != nil {
 		return err
 	}
+	if err := validateConversationBlocks(h.root, bs); err != nil {
+		return err
+	}
 	for _, b := range bs {
+		if conversationJob(b.Label) != "" {
+			if prior, ok := h.children.get(b.Label); ok && !prior.isSettled() {
+				continue
+			}
+			h.register(b.Label, b.ID, true, h.logger)
+			continue
+		}
 		project := heartbeatProject(b.Label)
 		if project == "" {
 			continue
@@ -281,13 +301,13 @@ func validateOwnedBlocks(bs []rexBlock) error {
 	seen := map[string]bool{}
 	for _, b := range bs {
 		label := b.Label
-		if strings.HasPrefix(label, "done:"+heartbeatChildPrefix) {
-			label = strings.TrimPrefix(label, "done:")
-		}
-		if !strings.HasPrefix(label, heartbeatChildPrefix) {
+		label = strings.TrimPrefix(label, "done:")
+		heartbeat := strings.HasPrefix(label, heartbeatChildPrefix)
+		explicit := strings.HasPrefix(label, conversationChildPrefix)
+		if !heartbeat && !explicit {
 			continue
 		}
-		if heartbeatProject(label) == "" {
+		if (heartbeat && heartbeatProject(label) == "") || (explicit && conversationJob(label) == "") {
 			return fmt.Errorf("rex malformed owned label %q", b.Label)
 		}
 		if b.Label != label {

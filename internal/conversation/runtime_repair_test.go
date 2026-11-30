@@ -223,6 +223,20 @@ func TestCoordinatorPacesPersistentEnrollmentFailureWithoutSpendingMessage(t *te
 	if n := len(attempts); n < 1 || n > 2 {
 		t.Fatalf("persistent failure made %d attempts before pacing", n)
 	}
+	// The explicit submit may have left a coalesced retry. Background host
+	// errors must not inject more operator retries and bypass the minute wait.
+	select {
+	case <-c.wake:
+	default:
+	}
+	for range 4 {
+		c.Inhibit(errors.New("background receipt still unavailable"))
+	}
+	select {
+	case <-c.wake:
+		t.Fatal("background receipt fault bypassed operator retry pacing")
+	default:
+	}
 
 	if err := c.Close(); err != nil {
 		t.Fatal(err)

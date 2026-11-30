@@ -2,6 +2,7 @@ package serve
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -46,11 +47,16 @@ type localProc struct {
 }
 
 type localHost struct {
-	cs    *children
-	procs map[*child]*localProc
+	cs     *children
+	procs  map[*child]*localProc
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
-func newLocalHost(cs *children) *localHost { return &localHost{cs: cs, procs: map[*child]*localProc{}} }
+func newLocalHost(cs *children) *localHost {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &localHost{cs: cs, procs: map[*child]*localProc{}, ctx: ctx, cancel: cancel}
+}
 
 func (h *localHost) reconcile() error { return nil }
 func (h *localHost) spawn(id, moeBin string, args []string, root string, logger io.Writer) (*child, error) {
@@ -87,7 +93,8 @@ func (h *localHost) spawn(id, moeBin string, args []string, root string, logger 
 	}
 
 	c := &child{
-		id:      id,
+		id:   id,
+		host: "local-pty", job: fmt.Sprintf("local:%s:%d", serveLaunchStamp, cmd.Process.Pid),
 		started: time.Now(),
 		done:    make(chan struct{}), settled: make(chan struct{}), dispatched: true,
 	}
@@ -127,6 +134,7 @@ func (h *localHost) spawn(id, moeBin string, args []string, root string, logger 
 // operator hits Ctrl-C twice (the second SIGINT collapses through
 // the Go runtime's default handler).
 func (h *localHost) shutdown(ctx context.Context, logger io.Writer) {
+	defer h.cancel()
 	cs := h.cs
 	cs.mu.Lock()
 	live := make([]*child, 0, len(cs.all))
@@ -198,7 +206,11 @@ func (h *localHost) read(c *child, proc *localProc, logger io.Writer) {
 			break
 		}
 	}
-	c.finish(h.cs, proc.cmd.Wait(), logger)
+	exitErr := proc.cmd.Wait()
+	if !h.cs.persistObservedExit(h.ctx, c, exitErr, func(format string, args ...any) { shutLogf(logger, format, args...) }) {
+		return
+	}
+	c.finish(h.cs, exitErr, logger)
 	close(c.settled)
 }
 

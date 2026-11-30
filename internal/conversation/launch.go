@@ -179,6 +179,8 @@ func (l Launch) Report() ActionResult {
 	progress := r
 	for _, e := range l.Events {
 		switch e.Kind {
+		case LaunchDispatching:
+			r.State, r.Detail = "launching", l.ID+": dispatching through "+e.Host
 		case LaunchClaimed:
 			r.State, r.Detail = "launching", l.ID+": claimed by owner "+e.Owner
 		case LaunchWaiting:

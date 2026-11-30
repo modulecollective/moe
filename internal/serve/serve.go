@@ -2,26 +2,14 @@
 // operator can reach from a phone over the Tailnet to glance at the
 // dash, read canvases and transcripts, and hand the machine consent.
 //
-// The web starts nothing. Every POST it serves writes a journal commit
-// and stops: capture or edit an idea or intent, tag an idea for a
-// workflow, close or reopen a run, mark the current stage advanced.
-// Starting agents is the resident heartbeat's job alone (heartbeat.go),
-// which is what makes those two halves compose — the web writes licences,
-// the clock spends them.
+// Ordinary capture/control forms write journal commits. Explicit MoE messages
+// instead enter a serial, serve-owned conversation whose named actions may hand
+// coding work to the existing guarded run host. Options.Dynamic governs only
+// automatic heartbeat sweeps; explicit requests work armed or unarmed.
 //
-// That is not an all-clear. No request executes code, but agents read
-// those writes in their prompts, and an armed serve's heartbeat starts
-// agents because of them: whoever can reach the listener steers the
-// machine. Reach is the only auth, so whatever sits in front of the
-// listener is the security boundary.
-//
-// The server records every job the heartbeat starts — id, start, exit,
-// output tail — in one registry. Which process parents the job is the
-// selected host's business: a PTY serve owns when no Rex server
-// answers, a block in the `moe` Rex session otherwise (process.go,
-// rex.go). Beyond those jobs, the only other process this package
-// spawns is the `rex` CLI, in short calls that drive the Rex host; the
-// cli callbacks it is handed run git on their own account.
+// The selected host owns coding-job resources: a local PTY or a retained Rex
+// block. Conversation inference runs separately in a bounded child. Reach is
+// the security boundary for both journal steering and explicit conversation.
 //
 // Auth is network reach. The listener binds to 127.0.0.1 by default,
 // so nothing off-box can reach it directly. Exposing it to the tailnet
@@ -38,15 +26,14 @@
 // board warrants it. Running the armed process *is* the consent act —
 // the legible replacement for installing a crontab. Stopping it
 // retracts. Unarmed, every route still works; what the web wrote simply
-// waits for the next hand-run sweep or interactive stage instead of the
-// next tick.
+// waits for a sweep or interactive stage instead of the next tick. Explicit
+// conversation requests are independent of this automatic-work consent.
 //
 // Under that switch, each project carries its own cap on the clock —
 // `moe project mode <id> paused|safe|auto`, stored in project.json and
 // read by the gate and the sweep child. Arming stays above it: an
-// unarmed serve starts no agent anywhere, whatever any project's mode
-// says. (It still drains the journal to origin — pusher.go — which
-// starts nothing.)
+// unarmed serve starts no automatic sweep, whatever any project's mode says.
+// Journal pushing (pusher.go) does not start agents.
 package serve
 
 import (
@@ -186,15 +173,9 @@ type Options struct {
 	// sections. A broken trace file degrades its section, not the page.
 	GatherRunTraces func(project, run string) (RunTraces, error)
 
-	// Dynamic arms the heartbeat ticker (heartbeat.go). It is the whole
-	// of what the dynamic consent rung gates here, because the heartbeat
-	// is the only thing in this process that starts an agent: every route
-	// the web serves either reads, or writes a journal commit a later
-	// tick may act on.
-	//
-	// Off by default (unarmed): no tick ever fires, and the process is a
-	// reader with a capture door. The cli wrapper sets this from the
-	// --dynamic flag or a non-empty $MOE_SERVE_DYNAMIC.
+	// Dynamic arms only the automatic heartbeat ticker. Explicit conversation
+	// requests retain their own consent independently of this clock switch.
+	// The CLI sets it from --dynamic or a non-empty MOE_SERVE_DYNAMIC.
 	Dynamic bool
 
 	// Heartbeat is the cli-side gate the resident ticker consults each
@@ -295,10 +276,12 @@ type WorkflowUI struct {
 
 // Server owns the HTTP listener and the registry of background jobs.
 type Server struct {
-	journalMu            sync.Mutex
-	conversationMu       sync.RWMutex
-	conversation         *conversation.Coordinator
-	conversationEndpoint *conversation.Endpoint
+	journalMu              sync.Mutex
+	conversationMu         sync.RWMutex
+	conversation           *conversation.Coordinator
+	conversationEndpoint   *conversation.Endpoint
+	conversationJobsCancel context.CancelFunc
+	conversationJobsDone   chan struct{}
 
 	opts      Options
 	addr      string
@@ -369,7 +352,9 @@ func New(opts Options) (*Server, error) {
 		}
 		s.activity.recordSweepRun(project, "")
 	}
+	s.children.beforeExit = s.conversationHostExit
 	s.children.onStart = func(c *child) {
+		s.conversationHostReceipt(c)
 		if project := heartbeatProject(c.id); project != "" {
 			s.activity.recordSweepStart(project, c.started)
 			s.saveActivity()
@@ -449,7 +434,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 // serve owns cleanup after a listener has been acquired, on either return path.
 func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 	defer ln.Close()
-	if err := s.startConversation(ctx); err != nil {
+	if err := s.prepareConversation(); err != nil {
 		return err
 	}
 	defer s.stopConversation()
@@ -460,12 +445,25 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 	s.logf("listening on http://%s/", s.addr)
 	// Printed armed or not: unarmed only means the steering waits for the
 	// next sweep or interactive stage instead of for the next tick.
-	s.logf("security: no request here executes code, but whoever can reach http://%s/ steers the agents that do — reach is the only auth", s.addr)
+	if s.opts.ConversationWorker != nil {
+		s.logf("security: explicit MoE requests can start guarded work; whoever can reach http://%s/ steers the machine — reach is the only auth", s.addr)
+	} else {
+		s.logf("security: no request here executes code, but whoever can reach http://%s/ steers the agents that do — reach is the only auth", s.addr)
+	}
 	// The state file goes down as soon as the listener is up, so `moe
 	// ui` can see an armed serve before its first tick — "up, nothing
 	// swept yet" is a different answer from "no serve at all", and both
 	// are worth telling apart.
+	if s.opts.ConversationWorker != nil || (s.opts.Dynamic && s.opts.Heartbeat != nil) {
+		s.selectHost()
+	}
 	s.saveActivity()
+	if err := s.startPreparedConversation(ctx); err != nil {
+		cleanup, cancel := context.WithTimeout(context.Background(), shutdownSoftGrace+shutdownHangupGrace+2*time.Second)
+		defer cancel()
+		s.children.shutdown(cleanup, s.opts.Logger)
+		return err
+	}
 	if s.opts.Dynamic {
 		s.logf("DYNAMIC: armed — the heartbeat may start settled work on its own clock, acting on what the web writes")
 	}
@@ -486,7 +484,6 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 		// Before the ticker: adoption has to hold each project a previous
 		// serve left running in Rex before the first tick can launch it
 		// again.
-		s.selectHost()
 		heartbeatDone.Go(func() { s.runHeartbeat(hbCtx) })
 	}
 	// The pusher shares the heartbeat's context but not its arming gate:
@@ -515,8 +512,20 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 	s.children.mu.Lock()
 	s.children.stopping = true
 	s.children.mu.Unlock()
+	// Rex jobs belong to Rex; cancel only this server's RPC observers before
+	// joining dispatchers that may currently be awaiting those same RPCs.
+	if h, ok := s.children.host.(*rexHost); ok {
+		h.cancel()
+	}
 	hbCancel()
 	heartbeatDone.Wait()
+	s.conversationMu.RLock()
+	jobsCancel, jobsDone := s.conversationJobsCancel, s.conversationJobsDone
+	s.conversationMu.RUnlock()
+	if jobsCancel != nil {
+		jobsCancel()
+		<-jobsDone
+	}
 	httpCtx, httpCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer httpCancel()
 	if err := srv.Shutdown(httpCtx); err != nil {
@@ -796,7 +805,9 @@ func resolveAddr(override string, port int) string {
 }
 
 func (s *Server) reconcileHost() error {
+	s.children.spawnMu.Lock()
 	err := s.children.host.reconcile()
+	s.children.spawnMu.Unlock()
 	s.activity.mu.Lock()
 	s.activity.hostErr = ""
 	if err != nil {

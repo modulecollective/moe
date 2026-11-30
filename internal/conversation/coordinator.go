@@ -101,6 +101,7 @@ type Coordinator struct {
 	closed      bool
 	cancel      context.CancelFunc
 	wake        chan struct{}
+	fault       chan struct{}
 	done        chan struct{}
 	endpoint    *Endpoint
 	closeOnce   sync.Once
@@ -119,7 +120,7 @@ func NewCoordinator(root string, opts CoordinatorOptions) (*Coordinator, error) 
 	if err != nil {
 		return nil, err
 	}
-	c := &Coordinator{store: &Store{Root: owner.root}, owner: owner, opts: opts, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	c := &Coordinator{store: &Store{Root: owner.root}, owner: owner, opts: opts, wake: make(chan struct{}, 1), fault: make(chan struct{}, 1), done: make(chan struct{})}
 	if err := c.write(func() error { return owner.Recover(c.store, time.Now().UTC()) }); err != nil {
 		owner.Close()
 		return nil, err
@@ -145,7 +146,37 @@ func (c *Coordinator) write(fn func() error) error {
 	return fn()
 }
 
+// ReconcileBeforeStart incorporates host observations made during service
+// startup before any accepted message can drain into a native worker.
+func (c *Coordinator) ReconcileBeforeStart(ctx context.Context) error {
+	c.dispatch.Lock()
+	defer c.dispatch.Unlock()
+	return c.write(func() error {
+		c.mu.Lock()
+		started, closed := c.started, c.closed
+		c.mu.Unlock()
+		if started || closed {
+			return ErrUnavailable
+		}
+		if err := c.owner.Recover(c.store, time.Now().UTC()); err != nil {
+			return err
+		}
+		if err := c.loadPending(); err != nil {
+			return err
+		}
+		if err := c.reconcileActions(ctx); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		c.poison = nil
+		c.mu.Unlock()
+		return nil
+	})
+}
+
 func (c *Coordinator) Start(ctx context.Context) error {
+	c.dispatch.Lock()
+	defer c.dispatch.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -338,7 +369,7 @@ func (c *Coordinator) Cancel(id string) error {
 		if err == nil {
 			c.notify()
 		} else {
-			c.fail(err)
+			c.Inhibit(err)
 		}
 		return err
 	})
@@ -449,6 +480,8 @@ func (c *Coordinator) run(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-c.wake:
+				continue
+			case <-c.fault:
 				continue
 			}
 		}
@@ -746,8 +779,12 @@ func (c *Coordinator) Do(ctx context.Context, generation string, action Action) 
 
 // Inhibit preserves mutation refusal after an asynchronous journal failure.
 func (c *Coordinator) Inhibit(err error) {
-	if err != nil {
-		c.fail(err)
-		c.notify()
+	if err == nil {
+		return
+	}
+	c.fail(err)
+	select {
+	case c.fault <- struct{}{}:
+	default:
 	}
 }

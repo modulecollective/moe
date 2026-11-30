@@ -1,0 +1,479 @@
+package serve
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/runsock"
+	"github.com/modulecollective/moe/internal/runsock/runsocktest"
+)
+
+func conversationJobFixture(t *testing.T) (*conversation.Store, conversation.Launch) {
+	t.Helper()
+	root := newGitServeRoot(t)
+	gittest.WriteAndCommit(t, root, "projects/alpha/runs/target/run.json", `{"id":"target","project":"alpha","workflow":"sdlc","status":"in_progress"}`, "Open target")
+	store := &conversation.Store{Root: root}
+	at := time.Now().UTC()
+	turn, err := store.Accept("explicit-start", "Start the requested build.", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var user conversation.OperatorMessage
+	if err := json.Unmarshal(turn.Events[0].Payload, &user); err != nil {
+		t.Fatal(err)
+	}
+	a := conversation.Action{ID: "start", MessageID: user.MessageID, Kind: "start_run", Target: "alpha/target", Arguments: json.RawMessage(`{"project":"alpha","slug":"target","source":"run","scope":"build"}`)}
+	intent, err := conversation.NewEvent(turn.Reference.ID, 2, at, conversation.ActionIntent, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn.Events = append(turn.Events, intent)
+	if err := store.Checkpoint(turn.Reference.ID, turn.Events, nil); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := store.PrepareLaunch(a, &actionorigin.Origin{Conversation: state.ID, Turn: turn.Reference.ID, Message: user.MessageID, Action: a.ID}, a.Target, "build", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := conversation.NewEvent(turn.Reference.ID, 3, at, conversation.Terminal, conversation.TurnStatus{State: "interrupted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn.Events = append(turn.Events, status)
+	if err := store.Checkpoint(turn.Reference.ID, turn.Events, nil); err != nil {
+		t.Fatal(err)
+	}
+	return store, l
+}
+
+func conversationJobServer(t *testing.T, store *conversation.Store, bin string) (*Server, *conversationJobs) {
+	t.Helper()
+	network := runsocktest.New()
+	t.Cleanup(conversation.SetLocalTransport(network.Listen, network.Dial))
+	t.Cleanup(runsock.SetTransport(network.Listen, network.Dial))
+	s := newTestServer(t, Options{Root: store.Root, MoeBin: bin, ConversationWorker: func(context.Context, conversation.Execution, func(string, any) error) (conversation.WorkerResult, error) {
+		t.Error("sealed launch request executed a model")
+		return conversation.WorkerResult{}, nil
+	}, ConversationReconcileActions: map[string]conversation.ActionResolver{"start_run": func(_ context.Context, _ conversation.Action, o *actionorigin.Origin) (conversation.ActionResult, error) {
+		l, err := store.ReadLaunch(conversation.LaunchID(o))
+		return l.Report(), err
+	}}})
+	if err := s.prepareConversation(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.conversationService().Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.stopConversation)
+	return s, &conversationJobs{server: s, active: map[string]bool{}, preSpawnFailures: map[string]string{}}
+}
+
+func jobEvent(t *testing.T, store *conversation.Store, l conversation.Launch, e conversation.LaunchEvent) conversation.Launch {
+	t.Helper()
+	e.At = time.Now().UTC()
+	next, err := store.AppendLaunch(l.ID, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return next
+}
+func jobResult(t *testing.T, store *conversation.Store, id, state string) conversation.Launch {
+	t.Helper()
+	l, err := store.ReadLaunch(id)
+	if err != nil || l.Report().State != state {
+		t.Fatalf("launch state %s: %+v %v", state, l.Report(), err)
+	}
+	return l
+}
+
+func TestConversationLocalHandoffRecordsActualExitWithoutClaimingAdmission(t *testing.T) {
+	store, l := conversationJobFixture(t)
+	bin, argv := argvRecorder(t, 7)
+	s, jobs := conversationJobServer(t, store, bin)
+	if err := jobs.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	child, ok := s.children.get(conversationChildPrefix + l.ID)
+	if !ok {
+		t.Fatal("local host not reached")
+	}
+	select {
+	case <-child.settled:
+	case <-time.After(10 * time.Second):
+		t.Fatal("local handoff did not settle")
+	}
+	got := jobResult(t, store, l.ID, "failed")
+	exit, ok := launchEvidence(got, conversation.LaunchExited)
+	if !ok || exit.ExitCode == nil || *exit.ExitCode != 7 {
+		t.Fatalf("actual host exit lost: %+v", got)
+	}
+	if _, ok := launchEvidence(got, conversation.LaunchAdmitted); ok {
+		t.Fatal("host birth claimed child admission")
+	}
+	if got := strings.TrimSpace(argv()); got != "conversation-launch "+l.ID {
+		t.Fatalf("wrong command: %q", got)
+	}
+	for range 3 {
+		if err := jobs.tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if lines := strings.Split(strings.TrimSpace(argv()), "\n"); len(lines) != 1 {
+		t.Fatalf("spent launch respawned: %q", argv())
+	}
+}
+
+func TestConversationLocalKnownSpawnFailureDoesNotBecomeUnknownOrRetry(t *testing.T) {
+	store, l := conversationJobFixture(t)
+	_, jobs := conversationJobServer(t, store, filepath.Join(t.TempDir(), "missing-moe"))
+	if err := jobs.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := jobResult(t, store, l.ID, "launch failed")
+	if !got.Settled() {
+		t.Fatal("known no-spawn failure unresolved")
+	}
+	head := gittest.HeadSHA(t, store.Root)
+	for range 2 {
+		if err := jobs.tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if gittest.HeadSHA(t, store.Root) != head {
+		t.Fatal("known failed launch retried")
+	}
+}
+
+func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing.T) {
+	store, l := conversationJobFixture(t)
+	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	bin, argv := argvRecorder(t, 0)
+	s, jobs := conversationJobServer(t, store, bin)
+	fake := newFakeRex(t)
+	fake.reply("block-ls", "", 1)
+	fake.reply("ls", "", 1)
+	h := newRexHost(fake.bin, store.Root, io.Discard)
+	h.session = "session:S"
+	installTestRex(s.children, h)
+	if err := jobs.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	jobResult(t, store, l.ID, "launch status unknown")
+	if argv() != "" || fake.called("run ") {
+		t.Fatal("unreachable recorded Rex host fell back or relaunched")
+	}
+	fake.reply("block-ls", `{"blocks":[{"block_id":"block:original","label":"`+conversationChildPrefix+l.ID+`"}]}`, 0)
+	fake.reply("block-call", `{"last_exit":null}`, 0)
+	fake.reply("wait", "", 1)
+	fake.hold("wait")
+	t.Cleanup(func() { fake.release("wait"); h.cancel(); waitRexWorkers(t, h) })
+	owner, err := runsock.Listen(runsock.RuntimeDir(), runsock.Identity{Root: store.Root, Project: "alpha", Run: "target"}, runsock.Status{Origin: runsock.Origin{Host: "rex", ConversationLaunch: l.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	generation := owner.Snapshot().Generation
+	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchClaimed, Owner: generation})
+	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchAdmitted, Owner: generation, Stage: "design"})
+	if err := jobs.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := jobResult(t, store, l.ID, "started")
+	receipt, ok := launchEvidence(got, conversation.LaunchHostReceipt)
+	if !ok || receipt.Job != "block:original" {
+		t.Fatalf("did not adopt recorded job: %+v", got)
+	}
+	if argv() != "" || fake.called("run ") {
+		t.Fatal("adoption repeated execution")
+	}
+	// A different current owner cannot be mistaken for this launch.
+	owner.Update(func(status *runsock.Status) { status.Origin.ConversationLaunch = "different-launch" })
+	if err := jobs.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	jobResult(t, store, l.ID, "launch status unknown")
+}
+
+func TestConversationRexExitWaitsForDurableReceiptBeforeAcknowledgment(t *testing.T) {
+	store, l := conversationJobFixture(t)
+	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	s, _ := conversationJobServer(t, store, "unused-moe")
+	fake := newFakeRex(t)
+	fake.reply("block-ls", `{"blocks":[{"block_id":"block:original","label":"`+conversationChildPrefix+l.ID+`"}]}`, 0)
+	fake.reply("wait", `{"exit_code":7}`, 1)
+	fake.reply("block-call", `{"last_exit":{"exit_code":7}}`, 0)
+	h := newRexHost(fake.bin, store.Root, io.Discard)
+	h.session = "session:S"
+	installTestRex(s.children, h)
+	hooks := t.TempDir()
+	hook := filepath.Join(hooks, "commit-msg")
+	rejected := filepath.Join(hooks, "rejected")
+	script := "#!/bin/sh\nIFS= read -r subject < \"$1\"\ncase \"$subject\" in 'Record conversation launch exited '*) : > '" + rejected + "'; exit 1;; esac\n"
+	if err := os.WriteFile(hook, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, store.Root, "config", "core.hooksPath", hooks)
+	h.ready = false
+	if err := h.reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "refused host exit receipt", func() bool { _, err := os.Stat(rejected); return err == nil })
+	got, err := store.ReadLaunch(l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Settled() || fake.called("block rename") || fake.called("block close") {
+		t.Fatal("Rex evidence retired before durable exit")
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "durable actual failure", func() bool { got, err := store.ReadLaunch(l.ID); return err == nil && got.Settled() })
+	waitRexWorkers(t, h)
+	got = jobResult(t, store, l.ID, "failed")
+	exit, _ := launchEvidence(got, conversation.LaunchExited)
+	if exit.ExitCode == nil || *exit.ExitCode != 7 || !fake.called("block rename") {
+		t.Fatalf("failure not acknowledged after recovery: %+v %q", got, fake.calls())
+	}
+	if fake.called("block close") {
+		t.Fatal("failed Rex screen was not retained")
+	}
+}
+
+func TestConversationPreparedStartupReconcilesHostBeforeQueuedModel(t *testing.T) {
+	store, l := conversationJobFixture(t)
+	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	queued, err := store.Accept("queued", "What happened to that launch?", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	network := runsocktest.New()
+	t.Cleanup(conversation.SetLocalTransport(network.Listen, network.Dial))
+	entered := make(chan conversation.Execution, 1)
+	s := newTestServer(t, Options{Root: store.Root, ConversationWorker: func(_ context.Context, x conversation.Execution, emit func(string, any) error) (conversation.WorkerResult, error) {
+		got, err := store.ReadLaunch(l.ID)
+		if err != nil || got.Report().State != "failed" {
+			t.Error("queued model ran before host reconciliation", got.Report(), err)
+		}
+		if len(x.Pending) != 0 {
+			t.Error("known host exit still pending", x.Pending)
+		}
+		entered <- x
+		return conversation.WorkerResult{}, emit(conversation.Assistant, conversation.Message{ID: "reply", Text: "The host confirmed failure."})
+	}, ConversationReconcileActions: map[string]conversation.ActionResolver{"start_run": func(_ context.Context, _ conversation.Action, _ *actionorigin.Origin) (conversation.ActionResult, error) {
+		got, err := store.ReadLaunch(l.ID)
+		return got.Report(), err
+	}}})
+	if err := s.prepareConversation(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.stopConversation)
+	fake := newFakeRex(t)
+	fake.reply("block-ls", `{"blocks":[{"block_id":"block:original","label":"`+conversationChildPrefix+l.ID+`"}]}`, 0)
+	fake.reply("block-call", `{"last_exit":{"exit_code":9}}`, 0)
+	fake.reply("wait", `{"exit_code":9}`, 1)
+	h := newRexHost(fake.bin, store.Root, io.Discard)
+	h.session = "session:S"
+	installTestRex(s.children, h)
+	if err := s.startPreparedConversation(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case x := <-entered:
+		if x.Turn.Reference.ID != queued.Reference.ID {
+			t.Fatal("spent launch request replayed")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("queued model never admitted")
+	}
+}
+
+func TestConversationRexLabelsRequireCommittedMatchingHostBeforeAdoption(t *testing.T) {
+	store, l := conversationJobFixture(t)
+	for _, blocks := range [][]rexBlock{
+		{{ID: "block:a", Label: conversationChildPrefix + l.ID}},
+		{{ID: "block:a", Label: "conversation:launch-bad"}},
+		{{ID: "block:a", Label: conversationChildPrefix + "launch-" + strings.Repeat("a", 64)}},
+	} {
+		if err := validateOwnedBlocks(blocks); err == nil {
+			if err := validateConversationBlocks(store.Root, blocks); err == nil {
+				t.Fatalf("uncommitted host authority accepted: %+v", blocks)
+			}
+		}
+	}
+	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	valid := []rexBlock{{ID: "block:a", Label: conversationChildPrefix + l.ID}}
+	if err := validateOwnedBlocks(valid); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateConversationBlocks(store.Root, valid); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateOwnedBlocks(append(valid, valid[0])); err == nil {
+		t.Fatal("duplicate explicit label accepted")
+	}
+	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchHostReceipt, Job: "block:other"})
+	if err := validateConversationBlocks(store.Root, valid); err == nil {
+		t.Fatal("different recorded job adopted")
+	}
+}
+
+func TestConversationRexLostLaunchAcknowledgmentIsAdoptedUnderSameID(t *testing.T) {
+	store, l := conversationJobFixture(t)
+	bin, argv := argvRecorder(t, 0)
+	s, jobs := conversationJobServer(t, store, bin)
+	fake := newFakeRex(t)
+	fake.trackBlocks()
+	fake.reply("run", `{"block_ids":["block:original"]}`, 1)
+	fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
+	fake.reply("block-ls", `{"blocks":[]}`, 0)
+	fake.reply("block-call", `{"last_exit":null}`, 0)
+	fake.reply("wait", "", 1)
+	fake.hold("wait")
+	if err := os.WriteFile(filepath.Join(fake.dir, "run-lost"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Rex creates its block but both the run reply and immediate label readback
+	// are lost. The fake's persistent block state is what the later serve reads.
+	body, err := os.ReadFile(fake.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := "    block-ls)\n"
+	replacement := "    block-ls)\n      if [ -e \"$D/blocks/block:original\" ] && [ ! -e \"$D/observations-restored\" ]; then exit 1; fi\n"
+	if strings.Count(string(body), old) != 1 {
+		t.Fatal("fake mutation did not match")
+	}
+	if err := os.WriteFile(fake.bin, []byte(strings.Replace(string(body), old, replacement, 1)), 0755); err != nil {
+		t.Fatal(err)
+	}
+	h := newRexHost(fake.bin, store.Root, io.Discard)
+	h.session = "session:S"
+	installTestRex(s.children, h)
+	t.Cleanup(func() { fake.release("wait"); h.cancel(); waitRexWorkers(t, h) })
+	if err := jobs.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	jobResult(t, store, l.ID, "launch status unknown")
+	if fake.count("run ") != 1 || fake.blockLabel("block:original") != conversationChildPrefix+l.ID || argv() != "" {
+		t.Fatalf("lost RPC did not preserve exactly one job: %q", fake.calls())
+	}
+	if err := jobs.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if fake.count("run ") != 1 {
+		t.Fatal("unknown dispatch was retried")
+	}
+	if err := os.WriteFile(filepath.Join(fake.dir, "observations-restored"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := jobs.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	child, ok := s.children.get(conversationChildPrefix + l.ID)
+	if !ok || child.job != "block:original" || child.dispatched {
+		t.Fatalf("same job not adopted: %+v", child)
+	}
+	got, err := store.ReadLaunch(l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt, ok := launchEvidence(got, conversation.LaunchHostReceipt); !ok || receipt.Job != "block:original" {
+		t.Fatal("adopted host receipt missing")
+	}
+	if fake.count("run ") != 1 || argv() != "" {
+		t.Fatal("adoption repeated coding launch")
+	}
+}
+
+func TestConversationRecordedRexLaunchPreventsLocalFallbackWithoutSessionFile(t *testing.T) {
+	store, l := conversationJobFixture(t)
+	jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	bin, argv := argvRecorder(t, 0)
+	s, jobs := conversationJobServer(t, store, bin)
+	s.selectHost()
+	if testRex(s.children) == nil {
+		t.Fatal("missing session file erased recorded Rex host ownership")
+	}
+	if err := jobs.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	jobResult(t, store, l.ID, "launch status unknown")
+	if argv() != "" {
+		t.Fatal("recorded Rex launch fell back locally")
+	}
+}
+
+func TestConversationShutdownCancelsHostRPCBeforeJoiningDispatcher(t *testing.T) {
+	store, l := conversationJobFixture(t)
+	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	network := runsocktest.New()
+	t.Cleanup(conversation.SetLocalTransport(network.Listen, network.Dial))
+	s := newTestServer(t, Options{Root: store.Root, ConversationWorker: func(context.Context, conversation.Execution, func(string, any) error) (conversation.WorkerResult, error) {
+		t.Error("sealed message replayed")
+		return conversation.WorkerResult{}, nil
+	}})
+	if err := s.prepareConversation(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.stopConversation)
+	fake := newFakeRex(t)
+	fake.trackBlocks(rexBlock{ID: "block:original", Label: conversationChildPrefix + l.ID})
+	fake.reply("block-call", `{"last_exit":null}`, 0)
+	fake.reply("wait", "", 1)
+	fake.hold("wait")
+	h := newRexHost(fake.bin, store.Root, io.Discard)
+	h.session = "session:S"
+	installTestRex(s.children, h)
+	if err := s.startPreparedConversation(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	baseline := fake.count("block call")
+	fake.hold("block-call")
+	waitFor(t, "dispatcher awaiting host RPC", func() bool { return fake.count("block call") > baseline })
+	done := make(chan struct{})
+	go func() { s.stopConversation(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(8 * time.Second):
+		t.Fatal("shutdown joined dispatcher before cancelling its host RPC")
+	}
+	waitRexWorkers(t, h)
+	if fake.called("block close") || fake.blockLabel("block:original") != conversationChildPrefix+l.ID {
+		t.Fatal("stopping observation cancelled the independent Rex job")
+	}
+}
+
+func TestConversationUnarmedStartupBannerDisclosesExplicitStarts(t *testing.T) {
+	root := newGitServeRoot(t)
+	network := runsocktest.New()
+	t.Cleanup(conversation.SetLocalTransport(network.Listen, network.Dial))
+	var log syncBuf
+	s := newTestServer(t, Options{Root: root, Addr: "127.0.0.1:0", Logger: &log, ConversationWorker: func(context.Context, conversation.Execution, func(string, any) error) (conversation.WorkerResult, error) {
+		t.Error("startup spent a model")
+		return conversation.WorkerResult{}, nil
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { settle(func() bool { return strings.Contains(log.String(), "security:") }); cancel() }()
+	if err := s.ListenAndServe(ctx); err != nil {
+		t.Fatal(err)
+	}
+	text := log.String()
+	if !strings.Contains(text, "explicit MoE requests can start guarded work") || strings.Contains(text, "no request here executes code") || strings.Contains(text, "DYNAMIC: armed") {
+		t.Fatalf("unarmed conversation consent was misstated: %s", text)
+	}
+}

@@ -179,8 +179,7 @@ func (c *Coordinator) RefreshActions(ctx context.Context) error {
 		return c.reconcileActions(ctx)
 	})
 	if err != nil && !errors.Is(err, ErrUnavailable) {
-		c.fail(err)
-		c.notify()
+		c.Inhibit(err)
 	}
 	return err
 }

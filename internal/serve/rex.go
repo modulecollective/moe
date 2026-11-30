@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/atomicfile"
+	"github.com/modulecollective/moe/internal/procgroup"
 )
 
 // Rex as the host for serve's background jobs.
@@ -143,8 +144,15 @@ func discoverRex(root string, logger io.Writer) (*rexHost, error) {
 // call runs one rex command and returns its stdout. Every call passes
 // --autostart=false: serve must never start a Rex server of its own.
 func (h *rexHost) call(ctx context.Context, args ...string) ([]byte, error) {
+	if len(args) > 0 && args[0] != "wait" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
 	argv := append([]string{"--autostart=false", "--timeout", rexTimeout}, args...)
 	cmd := exec.CommandContext(ctx, h.bin, argv...)
+	procgroup.Isolate(cmd)
+	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -240,6 +248,9 @@ func (h *rexHost) findLabel(label string) (string, error) {
 		return "", err
 	}
 	if err := validateOwnedBlocks(bs); err != nil {
+		return "", err
+	}
+	if err := validateConversationBlocks(h.root, bs); err != nil {
 		return "", err
 	}
 	id := ""
@@ -357,7 +368,7 @@ func (h *rexHost) waitExit(block string) (int, error) {
 		var payload struct {
 			ExitCode *int `json:"exit_code"`
 		}
-		if json.Unmarshal(firstJSONLine(out), &payload) == nil && payload.ExitCode != nil {
+		if json.Unmarshal(firstJSONLine(out), &payload) == nil && payload.ExitCode != nil && *payload.ExitCode >= 0 && *payload.ExitCode <= 255 {
 			return *payload.ExitCode, nil
 		}
 		code, exited, err := h.lastExit(block)
@@ -403,7 +414,7 @@ func (h *rexHost) readProcess(block string) (rexProcess, error) {
 	var exit struct {
 		Code *int `json:"exit_code"`
 	}
-	if err := json.Unmarshal(proc.LastExit, &exit); err != nil || exit.Code == nil {
+	if err := json.Unmarshal(proc.LastExit, &exit); err != nil || exit.Code == nil || *exit.Code < 0 || *exit.Code > 255 {
 		return rexProcess{}, fmt.Errorf("rex block call process: invalid exit %q", firstLine(string(out)))
 	}
 	proc.code, proc.exited = *exit.Code, true
@@ -479,7 +490,7 @@ func (h *rexHost) acknowledge(block, id string) (bool, error) {
 }
 
 func (h *rexHost) capture(block string) (string, error) {
-	out, err := h.call(context.Background(), "capture", "-b", block, "--trim")
+	out, err := h.call(h.ctx, "capture", "-b", block, "--trim")
 	return string(out), err
 }
 
