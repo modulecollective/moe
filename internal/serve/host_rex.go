@@ -21,8 +21,7 @@ import (
 // label, and a match is this launch. No match means nothing is launched
 // this tick, and never locally.
 //
-// Not safe for concurrent calls on one id. The heartbeat ticker is the
-// only spawner and runs one goroutine.
+// children.spawn holds spawnMu across heartbeat and conversation launches.
 func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io.Writer) (*child, error) {
 	cs := h.children
 	if err := h.ctx.Err(); err != nil {

@@ -74,14 +74,9 @@ func (h *localHost) spawn(id, moeBin string, args []string, root string, logger 
 	// that tells the spawned stage opener to suppress its post-turn
 	// `next: …` chain prompt (SkipNextStage=true).
 	//
-	// Today's only child (the heartbeat sweep) is opened headless, so
-	// the prompt is already suppressed structurally and the env var is
-	// insurance. It stays because the hazard lives here, not in the
-	// caller: this spawner is generic, and a PTY child passes
-	// stdinIsTerminal() — so a future child that isn't headless by its
-	// args would sit on a prompt aimed at a terminal nobody types into,
-	// with no error and no exit. The env var inherits to any `moe`
-	// grandchildren too, which the args-level suppression does not.
+	// A child on this PTY passes stdinIsTerminal() even when nobody is
+	// there to answer a prompt. MOE_SERVE_AGENT also reaches any moe
+	// grandchildren started by a sweep or a conversation launch.
 	env := append([]string{}, os.Environ()...)
 	env = append(env, "TERM=xterm-256color", "MOE_SERVE_AGENT=1", "MOE_HOME="+root)
 	env = append(env, launchOriginEnv("local-pty", id)...)
