@@ -86,7 +86,7 @@ func (s *Server) handleLoreIndex(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	sort.Slice(vm.Entries, func(i, j int) bool { return vm.Entries[i].Name < vm.Entries[j].Name })
-	s.render(w, r, "lore_index.html", vm)
+	s.renderPage(w, r, "lore_index.html", vm)
 }
 
 // handleLoreEntry renders a single lore/*.md entry.
@@ -124,7 +124,7 @@ func (s *Server) handleLoreEntry(w http.ResponseWriter, r *http.Request) {
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
 		Body: template.HTML(md.Render(body, resolve)),
 	}
-	s.render(w, r, "doc.html", vm)
+	s.renderPage(w, r, "doc.html", vm)
 }
 
 // --- projects ---------------------------------------------------------
@@ -173,7 +173,7 @@ func (s *Server) handleProjectsIndex(w http.ResponseWriter, r *http.Request) {
 			TwinDocs: countMarkdown(twin.Dir(s.opts.Root, p.ID)),
 		})
 	}
-	s.render(w, r, "projects_index.html", vm)
+	s.renderPage(w, r, "projects_index.html", vm)
 }
 
 type hubVM struct {
@@ -183,9 +183,6 @@ type hubVM struct {
 	// rowBuckets is the same Active/Intents/Chores/Backlog/Completed split the
 	// home dash renders, over this project's rows alone.
 	rowBuckets
-	// Serve carries the header's serve cluster, board-wide as everywhere
-	// else — the hub links to the same /serve page.
-	Serve   servePanelVM
 	Project string
 	// Mode is this project's mode, and Modes the three the switch offers.
 	// Both always render: the hub is where the mode is *set*, so hiding
@@ -250,7 +247,6 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vm.Serve = s.pausePanel(now)
 	vm.InputCount = s.openPingCount(projectID)
 	// After the fragment return: the switch is full-page furniture, and a
 	// show-more fetch has no business re-reading project.json for it. A
@@ -278,7 +274,7 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		slug := strings.TrimSuffix(name, ".md")
 		vm.Twin = append(vm.Twin, twinDocVM{Name: slug})
 	}
-	s.render(w, r, "project_hub.html", vm)
+	s.renderPage(w, r, "project_hub.html", vm)
 }
 
 // handleProjectMode sets one project's mode from the hub's switch. The
@@ -391,7 +387,7 @@ func (s *Server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 		slug := strings.TrimSuffix(name, ".md")
 		vm.Topics = append(vm.Topics, topicItemVM{Name: slug})
 	}
-	s.render(w, r, "knowledge_index.html", vm)
+	s.renderPage(w, r, "knowledge_index.html", vm)
 }
 
 // handleKnowledgeTopic renders one topics/*.md.
@@ -429,7 +425,7 @@ func (s *Server) handleKnowledgeTopic(w http.ResponseWriter, r *http.Request) {
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
 		Body: template.HTML(md.Render(body, resolve)),
 	}
-	s.render(w, r, "doc.html", vm)
+	s.renderPage(w, r, "doc.html", vm)
 }
 
 // handleTwinDoc renders one digital-twin/*.md.
@@ -463,7 +459,7 @@ func (s *Server) handleTwinDoc(w http.ResponseWriter, r *http.Request) {
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
 		Body: template.HTML(md.Render(body, resolve)),
 	}
-	s.render(w, r, "doc.html", vm)
+	s.renderPage(w, r, "doc.html", vm)
 }
 
 // --- helpers ----------------------------------------------------------

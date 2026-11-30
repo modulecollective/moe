@@ -1,3 +1,4 @@
+{{ $header := .Header }}{{with .Page -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -10,10 +11,10 @@
 <main>
   <header class="page-header">
     <div class="banner">
-      <a href="/" class="banner-bar">▓▒░ MINISTRY OF EVERYTHING ░▒▓</a>
+      {{template "wordmark" .}}
       <div class="banner-sub"><a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/{{.Project}}">{{.Project}}</a> → <a href="/run/{{.Project}}/{{.Slug}}">{{.Slug}}</a> → edit {{if .Kind}}{{.Kind}}{{else}}capture{{end}}</div>
     </div>
-    {{template "headeractions" false}}
+    {{template "headeractions" $header}}
   </header>
 
   {{if .ErrorBanner}}<p class="error">{{.ErrorBanner}}</p>{{end}}
@@ -27,6 +28,6 @@
     <button type="submit">save</button>
   </form>
 </main>
-{{template "themejs" .}}
 </body>
 </html>
+{{end}}

@@ -1,3 +1,4 @@
+{{ $header := .Header }}{{with .Page -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -8,16 +9,15 @@
 <main>
   <header class="page-header">
     <div class="banner">
-      <a href="/" class="banner-bar">▓▒░ MINISTRY OF EVERYTHING ░▒▓</a>
+      {{template "wordmark" .}}
       <div class="banner-sub"><a href="/">dashboard</a> → serve</div>
     </div>
-    {{template "headeractions" false}}
+    {{template "headeractions" $header}}
   </header>
 
   {{template "pause_control.html" .Pause}}
   {{template "servepanel" .}}
 </main>
-{{template "themejs" .}}
-{{template "dashstatusjs" .}}
 </body>
 </html>
+{{end}}

@@ -92,14 +92,17 @@ a:hover, a:focus { border-bottom-style: solid; }
   min-width: 0;
   flex: 1;
 }
-.banner-bar {
+a.banner-bar {
   display: block;
   font-weight: 600;
   overflow-wrap: anywhere;
   color: var(--fg);
   border-bottom: none;
 }
-a.banner-bar:hover, a.banner-bar:focus { color: var(--accent); }
+.banner-bar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
 /* The activity histogram carries the terminal's heat ramp rather than
    --muted: it's ornament, and the CLI render puts it in the theme's amber. Go classifies each run
    of glyphs into a band (internal/dash) and serve bakes that into
@@ -130,20 +133,16 @@ a.banner-bar:hover, a.banner-bar:focus { color: var(--accent); }
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-/* Keep status below the banner/menu until main has room for all three.
-   DOM order is banner → serve → menu; order: 1 puts status last here. */
+/* Move the clock below the banner and menu on narrower pages. */
 .banner-serve {
   order: 1;
   flex-basis: 100%;
   font-size: 0.92rem;
   line-height: inherit;
-  white-space: nowrap;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  color: var(--muted);
 }
-.banner-serve a, .banner-serve [data-clock] { color: var(--muted); }
-.banner-serve a:hover, .banner-serve a:focus { color: var(--accent); }
 .meta {
   margin: 0.25rem 0 0;
   color: var(--muted);
@@ -729,24 +728,9 @@ form.new-run button:hover, form.new-run button:focus {
 .input-reply button { align-self: flex-start; }
 .row.input-ping { flex-wrap: wrap; }
 
-/* The dash's PULSE section: status line, the pause control out of the
-   menu, the composer, then the operator's notes. Existing vocabulary
-   only — amber accent, hairline rows, block glyphs for state. */
 .pulse-status { margin: 0 0 0.25rem; color: var(--muted); font-size: 0.92rem; overflow-wrap: anywhere; }
 .pulse-status a { color: var(--muted); }
 .pulse-status a:hover, .pulse-status a:focus { color: var(--accent); }
-.pulse-section .agent-default {
-  width: auto;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.75rem;
-  margin-top: 0;
-  padding-top: 0;
-  border-top: none;
-}
-.pulse-section .agent-default p { display: none; }
-.pulse-section .agent-default button { padding: 0.25rem 0; }
 .row.input-ping .input-reply { flex-basis: 100%; }
 
 /* Usage tables. The rest of the app is flex rows, but the spend report
@@ -883,7 +867,3 @@ form.new-run button:hover, form.new-run button:focus {
   outline-offset: 2px;
 }
 .agent-retry { max-width: 100%; }
-
-/* The conversation is a first-class destination beside the existing menu. */
-.header-tools { display: flex; align-items: center; gap: .9rem; }
-.moe-nav-shortcut { font-size: .8rem; }

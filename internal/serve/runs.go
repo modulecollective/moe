@@ -336,7 +336,7 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "run page: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.render(w, r, "run.html", vm)
+	s.renderPage(w, r, "run.html", vm)
 }
 
 const closeRunRoute = "POST /run/{project}/{slug}/close"
@@ -1009,7 +1009,7 @@ func (s *Server) handleNewCaptureForm(w http.ResponseWriter, r *http.Request, ki
 		http.Error(w, "new-"+kind+" form: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.render(w, r, "new_idea.html", vm)
+	s.renderPage(w, r, "new_idea.html", vm)
 }
 
 // handleNewCaptureSubmit validates the form and opens a capture run
@@ -1075,7 +1075,7 @@ func (s *Server) renderCaptureFormError(w http.ResponseWriter, r *http.Request, 
 	vm.ID = id
 	vm.Body = body
 	w.WriteHeader(http.StatusUnprocessableEntity)
-	s.render(w, r, "new_idea.html", vm)
+	s.renderPage(w, r, "new_idea.html", vm)
 }
 
 func (s *Server) gatherNewCaptureVM(kind string) (newCaptureVM, error) {
@@ -1126,7 +1126,7 @@ func (s *Server) handleCaptureEditForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "edit form: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.render(w, r, "edit_idea.html", editCaptureVM{
+	s.renderPage(w, r, "edit_idea.html", editCaptureVM{
 		Project: projectID,
 		Slug:    slug,
 		Kind:    md.Workflow,
@@ -1180,7 +1180,7 @@ func (s *Server) renderCaptureEditError(w http.ResponseWriter, r *http.Request, 
 		kind = md.Workflow
 	}
 	w.WriteHeader(http.StatusUnprocessableEntity)
-	s.render(w, r, "edit_idea.html", editCaptureVM{
+	s.renderPage(w, r, "edit_idea.html", editCaptureVM{
 		Project:     projectID,
 		Slug:        slug,
 		Kind:        kind,

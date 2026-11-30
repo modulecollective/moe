@@ -28,7 +28,7 @@ func TestRetiredChatKeepsHistoryAndRefusesAllContinuation(t *testing.T) {
 	}
 	for _, args := range [][]string{{"chat", "new", "tele/new"}, {"chat", "new", "--from-idea=tele/no-idea"}, {"chat", "new", "--help"}, {"chat", "chat", "tele/ponder"}, {"chat", "chat", "--agent", "codex", "tele/ponder"}} {
 		var out, errb bytes.Buffer
-		if code := Run(args, &out, &errb); code != 2 || !strings.Contains(errb.String(), ":moe") || !strings.Contains(errb.String(), "/moe") {
+		if code := Run(args, &out, &errb); code != 2 || !strings.Contains(errb.String(), ":moe") || !strings.Contains(errb.String(), "/chat") {
 			t.Fatalf("retired %v: %d %s", args, code, errb.String())
 		}
 	}

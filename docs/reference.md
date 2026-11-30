@@ -23,7 +23,7 @@ controls, exit codes, and consequences of choosing to bypass it.
 - `moe agent [codex|claude|reset]` reports or sets the global default backend
   for 24 hours. Flags, persisted run bindings and `MOE_FORCE_AGENT` still win.
   Re-selecting an active backend keeps its expiry; choosing the other starts a
-  fresh window. Reset returns to the current stylesheet. The web dashboard menu,
+  fresh window. Reset returns to the current stylesheet. The web header menu,
   even when serve is unarmed, and `moe ui`'s `:agent` command offer the same
   control. The status describes defaults; stage banners identify executing
   backends.
@@ -192,7 +192,7 @@ A hit's excerpt is labelled and points at an original event sequence.
 event use `--turn ID --event N --offset 0 --limit 65536`, then follow `next` as
 `--offset` until `done`. Data is original JSON, including tools and partials.
 Pin `MOE_HOME` to a stage session to read that session's committed snapshot;
-archive never redirects to live serve or starts a model. Use `/moe` or `:moe`
+archive never redirects to live serve or starts a model. Use `/chat` or `:moe`
 inside `moe ui` for the live conversation.
 
 ## The Console (moe ui)
@@ -395,9 +395,9 @@ establishment and reconciliation must succeed before sweeps. An incompatible
 Rex discovery reply instead requires fixing the host and restarting serve. The
 startup log, `moe ui` and `/serve` name which host is in use.
 
-A `/serve` page owns that ticker's status and trace — what each recent tick
-decided, and the output tail of any sweep that failed — reachable from the menu
-and from the status line of the dash's PULSE section.
+The **serve** link beneath the dashboard wordmark and the PULSE status line
+both open `/serve`, which shows the ticker's status, recent decisions and
+failed sweep output tails.
 
 `MOE_SERVE_NOTIFY_URL` is the other env var: set it and serve POSTs a small JSON
 body to that URL when a heartbeat sweep succeeds or fails, naming the sweep

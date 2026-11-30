@@ -1,3 +1,4 @@
+{{ $header := .Header }}{{with .Page -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -8,10 +9,10 @@
 <main>
   <header class="page-header">
     <div class="banner">
-      <a href="/" class="banner-bar">▓▒░ MINISTRY OF EVERYTHING ░▒▓</a>
+      {{template "wordmark" .}}
       <div class="banner-sub"><a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/{{.Project}}">{{.Project}}</a> → <a href="/run/{{.Project}}/{{.Slug}}">{{.Slug}}</a> → {{.Stage}} transcript</div>
     </div>
-    {{template "headeractions" false}}
+    {{template "headeractions" $header}}
   </header>
 
   <p class="meta transcript-meta">
@@ -37,7 +38,6 @@
   </section>
   {{end}}
 </main>
-{{template "themejs" .}}
 <script>
 // Load-earlier: fetch the previous chunk as a fragment and prepend it,
 // then rewrite the button's cursor. Progressive enhancement — with JS
@@ -75,6 +75,7 @@
 </script>
 </body>
 </html>
+{{end}}
 
 {{define "tunit"}}
 <div class="t-unit t-{{.Kind}}">

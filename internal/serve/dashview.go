@@ -227,7 +227,7 @@ func newRowBuckets(now time.Time, rows []dash.Row, topCap int) rowBuckets {
 // page weight is a first-class constraint on this board.
 //
 // The whole panel is the /serve page. The boards spend only Cluster on
-// it, in their header — status is ambient, a day's trace is not, and
+// it, in PULSE — status is ambient, a day's trace is not, and
 // putting the trace on every dash load was the same noise the CLI's
 // standalone status line was.
 type servePanelVM struct {
@@ -254,8 +254,6 @@ type servePanelVM struct {
 	// Cluster is the serve status the dash's PULSE section leads with —
 	// the same line, byte for byte, that the CLI dash's section carries.
 	Cluster string
-	// Clock is the page header's date and time in the box's local zone.
-	Clock string
 	// Push is the drain to origin: the item that rides the cluster, and
 	// the row the panel spends when the push is being refused. Item is
 	// empty when there is nothing to say; State is empty when the drain
@@ -353,7 +351,7 @@ func (a *activity) panel(now time.Time) servePanelVM {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	vm := servePanelVM{Armed: a.armed, Host: a.host, HostError: a.hostErr, Up: dash.HumanDuration(now.Sub(a.started)), Clock: dash.Clock(now)}
+	vm := servePanelVM{Armed: a.armed, Host: a.host, HostError: a.hostErr, Up: dash.HumanDuration(now.Sub(a.started))}
 	if next := a.nextTick(); !next.IsZero() {
 		vm.NextSweep = dash.HumanDuration(max(next.Sub(now), 0))
 	}
@@ -564,7 +562,6 @@ type dashVM struct {
 	// header links the queue only when this is non-zero — a count where
 	// there is something to count, not a permanent landmark.
 	InputCount int
-	Agent      agentVM
 }
 
 // rowURL is where a dash row's slug links. Only a chore row differs: it

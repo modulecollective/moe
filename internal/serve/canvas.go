@@ -64,7 +64,7 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			vm.Missing = true
-			s.render(w, r, "canvas.html", vm)
+			s.renderPage(w, r, "canvas.html", vm)
 			return
 		}
 		s.logf("canvas read %s: %v", path, err)
@@ -75,7 +75,7 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	if !mod.IsZero() {
 		vm.ModTime = dash.HumanAgo(time.Now(), mod)
 	}
-	s.render(w, r, "canvas.html", vm)
+	s.renderPage(w, r, "canvas.html", vm)
 }
 
 // canvasFiles is Options.CanvasFiles, nil-safe.

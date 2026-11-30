@@ -59,7 +59,7 @@ func TestConversationHTTPAndLocalShareUnarmedPausedCoordinator(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, entered := conversationServer(t, root)
-	first := conversationJSON(s, "/moe/api/messages", `{"request_id":"web","text":"original web message"}`, "http://moe.test")
+	first := conversationJSON(s, "/chat/api/messages", `{"request_id":"web","text":"original web message"}`, "http://moe.test")
 	if first.Code != http.StatusAccepted {
 		t.Fatalf("unarmed paused submit: %d %s", first.Code, first.Body.String())
 	}
@@ -80,12 +80,12 @@ func TestConversationHTTPAndLocalShareUnarmedPausedCoordinator(t *testing.T) {
 	if err := client.Call(context.Background(), "submit", conversation.SubmitRequest{RequestID: "terminal", Text: "terminal message"}, &terminal); err != nil {
 		t.Fatal(err)
 	}
-	retry := conversationJSON(s, "/moe/api/messages", `{"request_id":"terminal","text":"terminal message"}`, "http://moe.test")
+	retry := conversationJSON(s, "/chat/api/messages", `{"request_id":"terminal","text":"terminal message"}`, "http://moe.test")
 	var retried conversation.Reference
 	if err := json.Unmarshal(retry.Body.Bytes(), &retried); err != nil || retry.Code != http.StatusAccepted || retried.ID != terminal.ID {
 		t.Fatalf("cross-surface retry: %d %+v %v", retry.Code, retried, err)
 	}
-	request := httptest.NewRequest(http.MethodGet, "http://moe.test/moe/api/history?limit=20", nil)
+	request := httptest.NewRequest(http.MethodGet, "http://moe.test/chat/api/history?limit=20", nil)
 	response := httptest.NewRecorder()
 	s.Handler().ServeHTTP(response, request)
 	var refs []conversation.Reference
@@ -96,7 +96,7 @@ func TestConversationHTTPAndLocalShareUnarmedPausedCoordinator(t *testing.T) {
 	if err := client.Call(context.Background(), "cancel", conversation.TurnRequest{TurnID: terminal.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
-	stop := conversationJSON(s, "/moe/api/stop", `{"turn_id":"`+web.ID+`"}`, "http://moe.test")
+	stop := conversationJSON(s, "/chat/api/stop", `{"turn_id":"`+web.ID+`"}`, "http://moe.test")
 	if stop.Code != http.StatusNoContent {
 		t.Fatalf("stop: %d %s", stop.Code, stop.Body.String())
 	}
@@ -114,7 +114,7 @@ func TestConversationHTTPAndLocalShareUnarmedPausedCoordinator(t *testing.T) {
 	if err != nil || !pause.Active(time.Now()) {
 		t.Fatalf("explicit chat cleared pause: %+v %v", pause, err)
 	}
-	stopped := conversationJSON(s, "/moe/api/messages", `{"request_id":"offline","text":"draft"}`, "http://moe.test")
+	stopped := conversationJSON(s, "/chat/api/messages", `{"request_id":"offline","text":"draft"}`, "http://moe.test")
 	if stopped.Code != http.StatusServiceUnavailable {
 		t.Fatalf("stopped send: %d %s", stopped.Code, stopped.Body.String())
 	}
@@ -139,12 +139,12 @@ func TestConversationHTTPRejectsCrossOriginOversizedAndUnknownFields(t *testing.
 		{`{"request_id":"invalid-utf8","text":"` + string([]byte{0xff}) + `"}`, "http://moe.test", http.StatusBadRequest},
 	}
 	for _, tc := range cases {
-		response := conversationJSON(s, "/moe/api/messages", tc.body, tc.origin)
+		response := conversationJSON(s, "/chat/api/messages", tc.body, tc.origin)
 		if response.Code != tc.code {
 			t.Errorf("boundary: got %d want %d: %s", response.Code, tc.code, response.Body.String())
 		}
 	}
-	req := httptest.NewRequest(http.MethodPost, "http://moe.test/moe/api/messages", bytes.NewBufferString(`{"request_id":"fetch","text":"text"}`))
+	req := httptest.NewRequest(http.MethodPost, "http://moe.test/chat/api/messages", bytes.NewBufferString(`{"request_id":"fetch","text":"text"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	rec := httptest.NewRecorder()
@@ -212,7 +212,7 @@ func TestConversationHTTPAcceptsDuringWorkflowCloseCleanup(t *testing.T) {
 	}
 	accepted := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		accepted <- conversationJSON(s, "/moe/api/messages", `{"request_id":"while-cleaning","text":"Read the board."}`, "http://moe.test")
+		accepted <- conversationJSON(s, "/chat/api/messages", `{"request_id":"while-cleaning","text":"Read the board."}`, "http://moe.test")
 	}()
 	select {
 	case response := <-accepted:

@@ -12,24 +12,22 @@
 })();
 </script>
 <link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/header.js"></script>
+{{end}}
+
+{{define "wordmark"}}
+<a href="/" class="banner-bar">▓▒░ MINISTRY OF EVERYTHING ░▒▓</a>
 {{end}}
 
 {{define "headeractions"}}
-<div class="header-tools"><a class="moe-nav-shortcut" href="/moe">MoE</a>
+<div class="banner-serve"><span data-clock>{{.Clock}}</span></div>
 <details class="menu">
   <summary class="menu-button" aria-label="menu" title="menu">☰</summary>
-  <div class="menu-panel">
-    <a href="/">dashboard</a>
-    <a href="/moe">MoE</a>
-    <a href="/lore">lore</a>
-    <a href="/projects">projects</a>
-    <a href="/serve">serve</a>
-    <a href="/usage">usage</a>
+  <div class="menu-panel" data-header-refresh="{{.RefreshURL}}">
     <button id="theme-toggle" class="theme-toggle" type="button"><span class="theme-label-dark">dark mode</span><span class="theme-label-light">light mode</span></button>
-    {{with .}}{{template "agent_control.html" .}}{{end}}
+    {{template "agent_control.html" .Agent}}
   </div>
 </details>
-</div>
 {{end}}
 
 {{define "bannerart"}}
@@ -37,22 +35,11 @@
 {{end}}</pre>
 {{end}}
 
-{{/* Every page's top line beside the logo: the date and time in the
-     box's local zone. Serve state lives in the dash's PULSE section and
-     on /serve, not here. */}}
-{{define "serveheader"}}
-  <div class="banner-serve"><span data-clock>{{.Clock}}</span></div>
-{{end}}
-
-{{/* The dash's first section: the survey's state, its pause, and what the
-     current admission. The status line keeps data-serve-cluster so the
-     five-second refresh keeps the countdown and pause summary current. */}}
 {{define "pulsesection"}}
   <section class="dash-section pulse-section" id="pulse">
     <h2><span>pulse</span></h2>
     <p class="pulse-status"><a href="/serve" data-serve-cluster>{{.Serve.Cluster}}</a>{{with .Pulse.LastRun}} · last <a href="/run/{{.}}">{{.}}</a> {{$.Pulse.LastAgo}}{{end}}</p>
     <p class="pulse-status" data-pulse-quota {{if not .Pulse.Quota}}hidden{{end}}>{{.Pulse.Quota}}</p>
-    {{template "pause_control.html" .Serve.Pause}}
   </section>
 {{end}}
 
@@ -196,19 +183,6 @@
 </script>
 {{end}}
 
-{{define "themejs"}}
-<script>
-document.getElementById('theme-toggle').addEventListener('click', function () {
-  var cur = document.documentElement.dataset.theme ||
-    (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
-  var next = cur === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = next;
-  localStorage.setItem('moe-theme', next);
-});
-</script>
-{{end}}
-
-
 {{/* Refresh both live slots from one observation, leaving the rest of the
      page intact. No-JS forms still POST and redirect to fresh readback. */}}
 {{define "runstatusjs"}}
@@ -249,62 +223,6 @@ document.getElementById('theme-toggle').addEventListener('click', function () {
     if (document.hidden) { stop(); } else { tick(); start(); }
   });
   if (block() && controls() && !document.hidden) start();
-})();
-</script>
-{{end}}
-
-{{/* Shared header and dashboard status, refreshed from one observation pass
-     every five seconds while the page is visible. */}}
-{{define "dashstatusjs"}}
-<script>
-(function () {
-  var timer = null;
-  function tick() {
-    if (document.hidden) return;
-    fetch('/run-status', {credentials: 'same-origin', cache: 'no-store'})
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (m) {
-        if (!m || document.hidden) return;
-        var cluster = document.querySelector('[data-serve-cluster]');
-        if (cluster) cluster.textContent = m.__serve_cluster;
-        var quota = document.querySelector('[data-pulse-quota]');
-        if (quota) { quota.textContent = m.__pulse_quota || ''; quota.hidden = !m.__pulse_quota; }
-
-        var clock = document.querySelector('[data-clock]');
-        if (clock && m.__clock) clock.textContent = m.__clock;
-        var agent = document.getElementById('agent-default');
-        if (agent) {
-          agent.querySelector('[data-agent-summary]').textContent = m.__agent_summary;
-          agent.querySelector('[data-agent-error]').textContent = m.__agent_error;
-          agent.querySelector('[name="revision"]').value = m.__agent_revision;
-        }
-        var pause = document.getElementById('serve-pause');
-        if (pause) {
-          pause.querySelector('[data-pause-summary]').textContent = m.__pause_summary;
-          pause.querySelector('[data-pause-error]').textContent = m.__pause_error;
-          pause.querySelector('[name="revision"]').value = m.__pause_revision;
-          pause.querySelector('form').action = m.__pause_active === 'true' ? '/serve/unpause' : '/serve/pause';
-          var button = pause.querySelector('button');
-          button.textContent = m.__pause_active === 'true' ? 'Unpause' : 'Pause for 24 hours';
-          button.disabled = !!m.__pause_error;
-        }
-        document.querySelectorAll('.run-status[data-key]').forEach(function (el) {
-          var status = m[el.dataset.key];
-          el.textContent = status ? status.summary : '';
-        });
-        document.querySelectorAll('[data-blocked-key]').forEach(function (el) {
-          var status = m[el.dataset.blockedKey];
-          el.hidden = !(status && status.stage_blocked);
-        });
-      })
-      .catch(function () {});
-  }
-  function start() { if (!timer) timer = setInterval(tick, 5000); }
-  function stop() { clearInterval(timer); timer = null; }
-  document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { stop(); } else { tick(); start(); }
-  });
-  if (!document.hidden) start();
 })();
 </script>
 {{end}}

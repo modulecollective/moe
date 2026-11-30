@@ -111,7 +111,7 @@ func (s *Server) handleChorePage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	s.render(w, r, "chore.html", vm)
+	s.renderPage(w, r, "chore.html", vm)
 }
 
 // gatherChoreVM looks the chore up through the GatherChore callback and
@@ -164,7 +164,7 @@ func (s *Server) handleChoreNewForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	s.render(w, r, "chore_form.html", choreFormVM{Project: project, Create: true})
+	s.renderPage(w, r, "chore_form.html", choreFormVM{Project: project, Create: true})
 }
 
 // handleChoreNewSubmit registers a chore and lands on its page. The
@@ -203,7 +203,7 @@ func (s *Server) handleChoreEditForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "chore edit: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.render(w, r, "chore_form.html", choreFormVM{Project: project, Name: name, Spec: spec})
+	s.renderPage(w, r, "chore_form.html", choreFormVM{Project: project, Name: name, Spec: spec})
 }
 
 func (s *Server) handleChoreEditSubmit(w http.ResponseWriter, r *http.Request) {
@@ -232,7 +232,7 @@ func (s *Server) handleChoreEditSubmit(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderChoreFormError(w http.ResponseWriter, r *http.Request, vm choreFormVM, err error) {
 	vm.ErrorBanner = err.Error()
 	w.WriteHeader(http.StatusUnprocessableEntity)
-	s.render(w, r, "chore_form.html", vm)
+	s.renderPage(w, r, "chore_form.html", vm)
 }
 
 // handleChoreDelete removes the definition and lands on the project

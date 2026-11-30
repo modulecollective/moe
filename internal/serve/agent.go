@@ -49,11 +49,9 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err = agentdefault.Set(s.opts.Root, desired, &revision, time.Now)
 	if errors.Is(err, agentdefault.ErrStale) {
-		vm := defaultAgentView(s.opts.Root, time.Now())
-		vm.Error = err.Error()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
-		s.render(w, r, "agent_conflict.html", vm)
+		s.renderPage(w, r, "agent_conflict.html", err.Error())
 		return
 	}
 	if err != nil {

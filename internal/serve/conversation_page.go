@@ -13,5 +13,5 @@ func (s *Server) handleConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, r, "moe.html", struct{ RootKey string }{fmt.Sprintf("%x", sha256.Sum256([]byte(s.opts.Root)))})
+	s.renderPage(w, r, "moe.html", struct{ RootKey string }{fmt.Sprintf("%x", sha256.Sum256([]byte(s.opts.Root)))})
 }

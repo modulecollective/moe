@@ -220,7 +220,7 @@
       const node = element('section', 'moe-entry'); node.dataset.sequence = event.sequence;
       const role = element('p', 'moe-role');
       const permalink = element('a', '', event.kind === 'accepted' ? 'You' : 'MoE');
-      permalink.href = '/moe?turn=' + encodeURIComponent(turn.ref.id);
+      permalink.href = '/chat?turn=' + encodeURIComponent(turn.ref.id);
       role.appendChild(permalink);
       const body = element('div', 'moe-markdown');
       const plain = element('div', 'moe-plain'); body.appendChild(plain);
@@ -263,7 +263,7 @@
       try {
         let done = false;
         do {
-          const chunk = await api('/moe/api/event?turn=' + encodeURIComponent(turn.ref.id) + '&sequence=' + event.sequence + '&offset=' + offset + '&limit=65536');
+          const chunk = await api('/chat/api/event?turn=' + encodeURIComponent(turn.ref.id) + '&sequence=' + event.sequence + '&offset=' + offset + '&limit=65536');
           raw += chunk.data; offset = chunk.next; done = chunk.done;
           if (existingPre) existingPre.textContent = raw;
         } while (messageBody && !done);
@@ -293,7 +293,7 @@
       if (next.disabled) return;
       next.disabled = true;
       try {
-        const page = await api('/moe/api/view?turn=' + encodeURIComponent(turn.ref.id) + '&after=' + after + '&limit=12');
+        const page = await api('/chat/api/view?turn=' + encodeURIComponent(turn.ref.id) + '&after=' + after + '&limit=12');
         mutate(() => {
           // A page replaces only this secondary index. Originals stay reachable
           // without retaining every raw event in the reading timeline's DOM.
@@ -372,7 +372,7 @@
     turn.loading = true;
     try {
       do {
-        const page = await api('/moe/api/view?turn=' + encodeURIComponent(turn.ref.id) + '&after=' + turn.after + '&limit=24');
+        const page = await api('/chat/api/view?turn=' + encodeURIComponent(turn.ref.id) + '&after=' + turn.after + '&limit=24');
         if (turns.get(turn.ref.id) !== turn) return;
         mutate(() => {
           for (const event of page.events) {
@@ -397,7 +397,7 @@
     sizeInput(); persist();
   }
   async function history(cursor, display) {
-    const refs = (await api('/moe/api/history?limit=10&before=' + cursor)) || [];
+    const refs = (await api('/chat/api/history?limit=10&before=' + cursor)) || [];
     for (const ref of refs) ack(ref);
     if (!display) {
       const last = Math.max(0, ...Array.from(turns.values(), t => t.ref.sequence));
@@ -451,7 +451,7 @@
     if (polling || doc.hidden) return;
     polling = true;
     try {
-      current = await api('/moe/api/status');
+      current = await api('/chat/api/status');
       const label = [current.backend, current.model, current.state, current.detail, current.retry_at && 'Retry after ' + new Date(current.retry_at).toLocaleString()].filter(Boolean).join(' · ');
       if (statusNode.textContent !== label && !selectionIn(statusNode)) statusNode.textContent = label;
       stop.hidden = !current.turn_id || current.state === 'unavailable' || current.state === 'reconciliation required';
@@ -469,7 +469,7 @@
     try {
       draft.text = input.value;
       sending = true; errors.send = '';
-      const ref = await submitDraft(draft, id, persist, outgoing => api('/moe/api/messages', outgoing));
+      const ref = await submitDraft(draft, id, persist, outgoing => api('/chat/api/messages', outgoing));
       ack(ref);
       if (latestMode) mutate(() => { const turn = addTurn(ref); loadTurn(turn).catch(error => { errors.poll = error.message; showErrors(); }); });
       else newer.hidden = false;
@@ -487,7 +487,7 @@
   stop.addEventListener('click', async () => {
     if (!current.turn_id) return;
     stop.disabled = true;
-    try { await api('/moe/api/stop', { turn_id: current.turn_id }); errors.send = ''; }
+    try { await api('/chat/api/stop', { turn_id: current.turn_id }); errors.send = ''; }
     catch (error) { errors.send = error.message; }
     finally { stop.disabled = false; showErrors(); poll(); }
   });
@@ -511,7 +511,7 @@
     root.visualViewport.addEventListener('resize', viewport); viewport();
   }
   async function loadPinned() {
-    const page = await api('/moe/api/view?turn=' + encodeURIComponent(pinned) + '&limit=24');
+    const page = await api('/chat/api/view?turn=' + encodeURIComponent(pinned) + '&limit=24');
     const turn = addTurn(page.reference); before = earlierCursor([page.reference.sequence]);
     earlier.hidden = !before; await loadTurn(turn);
   }

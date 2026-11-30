@@ -18,7 +18,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -28,7 +27,6 @@ import (
 // each with its own reply box, then what has already been given and is
 // waiting on a turn.
 type inputQueueVM struct {
-	Serve servePanelVM
 	// Project scopes the page when the operator arrived from a project
 	// hub; empty is the board-wide view.
 	Project string
@@ -84,7 +82,7 @@ func (s *Server) handleInputQueue(w http.ResponseWriter, r *http.Request) {
 	for _, err := range errs {
 		s.logf("input: %v", err)
 	}
-	vm := inputQueueVM{Serve: s.activity.panel(time.Now().UTC()), Project: projectID}
+	vm := inputQueueVM{Project: projectID}
 	for _, wt := range waiting {
 		if wt.Entry.Open() {
 			vm.Asked = append(vm.Asked, newOpenPing(wt.Project, wt.Run, wt.Entry))
@@ -97,7 +95,7 @@ func (s *Server) handleInputQueue(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	s.render(w, r, "input.html", vm)
+	s.renderPage(w, r, "input.html", vm)
 }
 
 // openPingCount is how many questions are waiting on the operator, for

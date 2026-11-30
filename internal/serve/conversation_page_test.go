@@ -15,15 +15,18 @@ func TestConversationPageAndNavigationAreAvailableWithoutExecution(t *testing.T)
 	root := newGitServeRoot(t)
 	s := newTestServer(t, Options{Root: root})
 	response := httptest.NewRecorder()
-	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/moe", nil))
+	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/chat", nil))
 	if response.Code != 200 {
 		t.Fatalf("page: %d %s", response.Code, response.Body.String())
 	}
 	body := response.Body.String()
-	for _, want := range []string{`id="moe-message"`, `id="moe-earlier"`, `id="moe-stop"`, `aria-label="Main navigation"`, `href="/"`, `/static/moe.js`, `/static/moe.css`, `Message MoE`, `Enter to send`} {
+	for _, want := range []string{`id="moe-message"`, `id="moe-earlier"`, `id="moe-stop"`, `<span aria-current="page">chat</span>`, `id="moe-status"`, `href="/"`, `/static/moe.js`, `/static/moe.css`, `Message MoE`, `Enter to send`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}
+	}
+	if strings.Contains(body, "moe-navigation") || strings.Contains(body, "moe-board-link") {
+		t.Fatal("conversation rendered its old navigation")
 	}
 	if response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("conversation page can be cached")
@@ -36,9 +39,14 @@ func TestConversationPageAndNavigationAreAvailableWithoutExecution(t *testing.T)
 		}
 	}
 	response = httptest.NewRecorder()
-	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/moe", nil))
+	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/chat", nil))
 	if response.Code != http.StatusMethodNotAllowed {
 		t.Fatal("page POST mutated history")
+	}
+	for _, path := range []string{"/moe", "/moe?turn=old-turn", "/moe/api/status"} {
+		if rr := get(t, s, path); rr.Code != http.StatusNotFound || rr.Body.String() != "404 page not found\n" {
+			t.Errorf("retired URL %s: %d %s", path, rr.Code, rr.Body)
+		}
 	}
 }
 
@@ -64,8 +72,11 @@ func TestConversationWebViewRendersSafeMarkdownAndOfflineOriginals(t *testing.T)
 		t.Fatal(err)
 	}
 	s := newTestServer(t, Options{Root: root})
+	if rr := get(t, s, "/chat?turn="+turn.Reference.ID); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `src="/static/moe.js"`) {
+		t.Fatalf("permalink page: %d %s", rr.Code, rr.Body)
+	}
 	response := httptest.NewRecorder()
-	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/moe/api/view?turn="+turn.Reference.ID+"&after=0&limit=24", nil))
+	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/chat/api/view?turn="+turn.Reference.ID+"&after=0&limit=24", nil))
 	if response.Code != 200 {
 		t.Fatalf("offline view: %d %s", response.Code, response.Body.String())
 	}
@@ -84,7 +95,7 @@ func TestConversationWebViewRendersSafeMarkdownAndOfflineOriginals(t *testing.T)
 		t.Fatal("operator markup executed")
 	}
 	response = httptest.NewRecorder()
-	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/moe/api/event?turn="+turn.Reference.ID+"&sequence=2&offset=0&limit=65536", nil))
+	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/chat/api/event?turn="+turn.Reference.ID+"&sequence=2&offset=0&limit=65536", nil))
 	if response.Code != 200 {
 		t.Fatalf("offline original inaccessible: %d %s", response.Code, response.Body.String())
 	}
@@ -98,7 +109,7 @@ func TestConversationWebViewRendersSafeMarkdownAndOfflineOriginals(t *testing.T)
 	}
 	for _, query := range []string{"limit=0", "limit=101", "after=-1", "unknown=1"} {
 		response = httptest.NewRecorder()
-		s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/moe/api/view?turn="+turn.Reference.ID+"&"+query, nil))
+		s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/chat/api/view?turn="+turn.Reference.ID+"&"+query, nil))
 		if response.Code != 400 {
 			t.Fatalf("invalid %s: %d", query, response.Code)
 		}

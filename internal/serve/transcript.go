@@ -179,7 +179,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			vm.Missing = true
-			s.render(w, r, "transcript.html", vm)
+			s.renderPage(w, r, "transcript.html", vm)
 			return
 		}
 		s.logf("transcript open %s: %v", path, err)
@@ -200,7 +200,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request) {
 	units := pairUnits(events)
 	if len(units) == 0 {
 		vm.Empty = true
-		s.render(w, r, "transcript.html", vm)
+		s.renderPage(w, r, "transcript.html", vm)
 		return
 	}
 
@@ -233,7 +233,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "transcript_chunk.html", vm)
 		return
 	}
-	s.render(w, r, "transcript.html", vm)
+	s.renderPage(w, r, "transcript.html", vm)
 }
 
 // unit is a tool call paired with its adjacent result, or any other

@@ -63,10 +63,7 @@ func TestTopLineIsTheClockAndTheClusterLivesInThePulseSection(t *testing.T) {
 	panel := s.activity.panel(time.Now())
 	for _, path := range []string{"/", "/projects/alpha", "/input"} {
 		body := getBody(t, s, path)
-		clockMarkup := `<div class="banner-serve"><span data-clock>` + panel.Clock + `</span></div>`
-		if !strings.Contains(body, clockMarkup) {
-			t.Errorf("%s is missing the header clock %q", path, panel.Clock)
-		}
+		const clockMarkup = `<div class="banner-serve"><span data-clock>`
 		sub := strings.Index(body, `<div class="banner-sub">`)
 		clockPos := strings.Index(body, clockMarkup)
 		menu := strings.Index(body, `class="menu"`)
@@ -91,10 +88,10 @@ func TestTopLineIsTheClockAndTheClusterLivesInThePulseSection(t *testing.T) {
 	}
 	body := getBody(t, s, "/")
 	clusterMarkup := `<p class="pulse-status"><a href="/serve" data-serve-cluster>` + panel.Cluster + `</a>`
-	pulse, cluster, pause, active := strings.Index(body, `id="pulse"`), strings.Index(body, clusterMarkup),
-		strings.Index(body, `id="serve-pause"`), strings.Index(body, `<span>active`)
-	if pulse < 0 || cluster < pulse || pause < cluster || active < pause {
-		t.Errorf("dash order is PULSE section (cluster, pause) then active: pulse=%d cluster=%d pause=%d active=%d", pulse, cluster, pause, active)
+	pulse, cluster, active := strings.Index(body, `id="pulse"`), strings.Index(body, clusterMarkup),
+		strings.Index(body, `<span>active`)
+	if pulse < 0 || cluster < pulse || active < cluster || strings.Contains(body, `id="serve-pause"`) {
+		t.Errorf("want the PULSE status before active and no pause form: %s", body)
 	}
 }
 
@@ -115,16 +112,6 @@ func TestServeClusterRendersUnarmed(t *testing.T) {
 	}
 	if strings.Contains(body, "· next ") {
 		t.Error("an unarmed serve promised a sweep it will never run")
-	}
-}
-
-// TestServeMenuReachesTheServePage: the cluster only renders on the two
-// boards, and the menu is on every page — so the menu is what makes the
-// trace reachable from anywhere.
-func TestServeMenuReachesTheServePage(t *testing.T) {
-	body := getBody(t, panelServer(t), "/lore")
-	if !strings.Contains(body, `<a href="/serve">serve</a>`) {
-		t.Error("the hamburger menu is missing its serve entry")
 	}
 }
 

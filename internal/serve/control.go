@@ -122,33 +122,35 @@ func (s *Server) handleRunControl(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRunStatuses is the dash's compact status refresh: one
-// observation pass, keyed by project/run.
+// observation pass, keyed by project/run. The header-only read skips
+// run and pulse observation.
 func (s *Server) handleRunStatuses(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{}
-	if s.opts.RunStatuses != nil {
-		statuses, err := s.opts.RunStatuses(r.URL.Query().Get("project"))
-		if err != nil {
-			s.logf("run statuses: %v", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		for key, status := range statuses {
-			out[key] = status
-		}
-	}
 	now := time.Now()
+	if r.URL.Query().Get("header") != "1" {
+		if s.opts.RunStatuses != nil {
+			statuses, err := s.opts.RunStatuses(r.URL.Query().Get("project"))
+			if err != nil {
+				s.logf("run statuses: %v", err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			for key, status := range statuses {
+				out[key] = status
+			}
+		}
+		panel := s.pausePanel(now)
+		out["__serve_cluster"] = panel.Cluster
+		out["__pulse_quota"] = s.pulseView(now, nil).Quota
+		pause := panel.Pause
+		out["__pause_summary"], out["__pause_error"] = pause.Summary, pause.Error
+		out["__pause_revision"] = strconv.Itoa(pause.Revision)
+		out["__pause_active"] = strconv.FormatBool(pause.Active)
+	}
 	view := defaultAgentView(s.opts.Root, now)
-	panel := s.pausePanel(now)
-	out["__serve_cluster"] = panel.Cluster
-	pulse := s.pulseView(now, nil)
-	out["__pulse_quota"] = pulse.Quota
 	out["__clock"] = dash.Clock(now)
 	out["__agent_summary"], out["__agent_error"] = view.Summary, view.Error
 	out["__agent_revision"] = strconv.Itoa(view.Revision)
-	pause := pauseView(s.opts.Root, now)
-	out["__pause_summary"], out["__pause_error"] = pause.Summary, pause.Error
-	out["__pause_revision"] = strconv.Itoa(pause.Revision)
-	out["__pause_active"] = strconv.FormatBool(pause.Active)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(out)

@@ -74,7 +74,9 @@ func TestPulseQuotaRunningAndPrimaryBrakes(t *testing.T) {
 	if _, err := servepause.Set(s.opts.Root, true, nil, time.Now); err != nil {
 		t.Fatal(err)
 	}
-	if sec := pulseSection(t, s); !strings.Contains(sec, "new automatic sweeps paused") || !strings.Contains(sec, "retry after") {
+	if sec := pulseSection(t, s); strings.Count(sec, "new automatic sweeps paused") != 1 ||
+		!strings.Contains(sec, `href="/run/_cabinet/pulse-7"`) || !strings.Contains(sec, "retry after") ||
+		strings.Contains(sec, "<form") {
 		t.Fatal(sec)
 	}
 	s.activity.recordSweepStart("_cabinet", now)

@@ -1,3 +1,4 @@
+{{ $header := .Header }}{{with .Page}}{{ $ := . -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -8,11 +9,10 @@
 <main>
   <header class="page-header">
     <div class="banner">
-      <a href="/" class="banner-bar">▓▒░ MINISTRY OF EVERYTHING ░▒▓</a>
+      {{template "wordmark" .}}
       <div class="banner-sub"><a href="/">dashboard</a>{{if .Project}} → <a href="/projects">projects</a> → <a href="/projects/{{.Project}}">{{.Project}}</a>{{end}} → usage</div>
     </div>
-    {{template "serveheader" .Serve}}
-    {{template "headeractions" false}}
+    {{template "headeractions" $header}}
   </header>
 
   {{/* No JS: the scope and the window are a plain GET form, so the page
@@ -123,10 +123,9 @@
   {{end}}
 </main>
 {{template "usagesortjs" .}}
-{{template "themejs" .}}
-{{template "dashstatusjs" .}}
 </body>
 </html>
+{{end}}
 
 {{/* One numeric cell. data-v is the raw figure the sort compares; the
      text is the humanized form the reader gets. A cell with no raw

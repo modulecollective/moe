@@ -1,10 +1,22 @@
 <!doctype html>
 <html lang="en">
-<head>{{template "head" .}}<title>Automatic sweep pause changed — MoE</title></head>
-<body><main>
-<header class="page-header"><div class="banner"><div class="banner-bar">Automatic sweep pause changed</div></div>{{template "headeractions" false}}</header>
-<p role="status">{{.Error}}</p>
-{{template "pause_control.html" .Pause}}
-<p><a href="/serve">Return to serve</a></p>
-</main>{{template "themejs" .}}</body>
+<head>
+{{template "head" .}}
+<title>Automatic sweep pause changed — MoE</title>
+</head>
+<body>
+<main>
+  <header class="page-header">
+    <div class="banner">
+      {{template "wordmark" .}}
+      <div class="banner-sub"><a href="/">dashboard</a> → <a href="/serve">serve</a> → automatic sweep pause</div>
+    </div>
+    {{template "headeractions" .Header}}
+  </header>
+
+  <p role="status">{{.Page.Error}}</p>
+  {{template "pause_control.html" .Page.Pause}}
+  <p><a href="/serve">Return to serve</a></p>
+</main>
+</body>
 </html>

@@ -146,7 +146,7 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch r.URL.Path {
-		case "/moe/api/messages":
+		case "/chat/api/messages":
 			var req conversation.SubmitRequest
 			if err := decodeConversationRequest(w, r, &req); err != nil {
 				var large *http.MaxBytesError
@@ -165,7 +165,7 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusAccepted)
 			_ = json.NewEncoder(w).Encode(turn.Reference)
-		case "/moe/api/stop":
+		case "/chat/api/stop":
 			var req conversation.TurnRequest
 			if err := decodeConversationRequest(w, r, &req); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
@@ -188,12 +188,12 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	var allowed []string
 	switch r.URL.Path {
-	case "/moe/api/status":
-	case "/moe/api/history":
+	case "/chat/api/status":
+	case "/chat/api/history":
 		allowed = []string{"before", "limit"}
-	case "/moe/api/events", "/moe/api/view":
+	case "/chat/api/events", "/chat/api/view":
 		allowed = []string{"turn", "after", "limit"}
-	case "/moe/api/event":
+	case "/chat/api/event":
 		allowed = []string{"turn", "sequence", "offset", "limit"}
 	default:
 		http.NotFound(w, r)
@@ -206,13 +206,13 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 	var result any
 	var err error
 	switch r.URL.Path {
-	case "/moe/api/status":
+	case "/chat/api/status":
 		if c == nil {
 			result = conversation.CoordinatorStatus{State: "unavailable"}
 		} else {
 			result = c.Status()
 		}
-	case "/moe/api/history":
+	case "/chat/api/history":
 		before, parseErr := conversationQuery(r, "before", 0)
 		if parseErr != nil {
 			http.Error(w, parseErr.Error(), http.StatusBadRequest)
@@ -224,7 +224,7 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result, err = (&conversation.Store{Root: s.opts.Root}).Index(before, int(limit))
-	case "/moe/api/events":
+	case "/chat/api/events":
 		after, parseErr := conversationQuery(r, "after", 0)
 		if parseErr != nil {
 			http.Error(w, parseErr.Error(), http.StatusBadRequest)
@@ -240,7 +240,7 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result, err = c.Events(conversation.EventsRequest{TurnID: r.URL.Query().Get("turn"), After: after, Limit: int(limit)})
-	case "/moe/api/view":
+	case "/chat/api/view":
 		after, parseErr := conversationQuery(r, "after", 0)
 		limit, limitErr := conversationQuery(r, "limit", 24)
 		if parseErr != nil || limitErr != nil || limit < 1 || limit > 100 {
@@ -272,7 +272,7 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 				HTML map[uint64]string `json:"html"`
 			}{page, html}
 		}
-	case "/moe/api/event":
+	case "/chat/api/event":
 		seq, seqErr := conversationQuery(r, "sequence", 0)
 		offset, offsetErr := conversationQuery(r, "offset", 0)
 		limit, limitErr := conversationQuery(r, "limit", 64<<10)

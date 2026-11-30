@@ -269,8 +269,8 @@ replayed.
 
 ## MoE Conversation
 
-Open **MoE** at `/moe` on the web or type `:moe` inside `moe ui`. Both views
-share one conversation across projects through `moe serve`.
+Select **chat** (`/chat`) on the web dashboard or type `:moe` inside `moe ui`.
+Both views share one conversation across projects through `moe serve`.
 
 Ask about current work or a project's guidance and source. With an explicit
 request in your current message, you can file an idea, add a note to a run,
@@ -791,12 +791,12 @@ server](reference.md#the-server-moe-serve) covers hosting.
 `moe serve pause` pauses new automatic sweeps across the bureaucracy for 24
 hours; `moe serve unpause` clears it early, and `moe serve status` reports its
 expiry in local time. The commands work with serve stopped. Pausing an active
-pause is a no-op and does not extend the window. The web dashboard's PULSE
-section and `/serve` offer **Pause for 24 hours** / **Unpause**; `moe ui` offers
-`:serve pause`, `:serve unpause`, and `:serve status` without a selected run.
-Active pause or unreadable state appears in the PULSE status line; refresh
-observes remote writes and expiry. Stale opposing web/UI controls refuse and
-show current state.
+pause is a no-op and does not extend the window. The dashboard's PULSE status
+line shows the active pause deadline or a read error and links to `/serve` for
+**Pause for 24 hours** and **Unpause**. In `moe ui`, use `:serve pause`,
+`:serve unpause`, or `:serve status` without a selected run. Refresh observes
+remote writes and expiry. Stale opposing web and UI controls refuse and show
+current state.
 
 A pause caps admission of new automatic sweeps: an already-admitted survey and
 its selected ride may finish. It does not stop current work, arm serve, clear
@@ -816,12 +816,11 @@ logs git's reason. An empty queue stays quiet. The count comes from git at
 render, so it is honest about a serve that has crashed or was never running; the
 rest comes from the pusher's own record. The web dash's PULSE section carries
 the same line and refreshes every five seconds while visible, plus on return to
-the tab; other pages' top line is the logo and the local date and time. Without
-JavaScript, reload refreshes status. The line links to `/serve`, which holds the
-trace: what each recent tick decided and the output tail of any sweep that
-failed. Repeated identical tick decisions can share one row, dated by the latest
-tick and showing the count and first occurrence (for example, `48 ticks, first
-4h ago`). Quiet ticks add no rows, and a sweep event separates groups. That
+the tab. Without JavaScript, reload refreshes status. The status line links to
+`/serve` for the trace of recent tick decisions and failed sweep output tails.
+Repeated identical tick decisions can share one row, dated by the latest tick
+and showing the count and first occurrence (for example, `48 ticks, first 4h
+ago`). Quiet ticks add no rows, and a sweep event separates groups. That
 trace is the running process's memory rather than history — a restart starts it
 over, and the durable record of a sweep is still the run it opened.
 

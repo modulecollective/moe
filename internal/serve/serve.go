@@ -413,7 +413,7 @@ func (s *Server) Handler() http.Handler {
 		// Conversation methods use this gate around each short journal write.
 		// Other HTTP mutations take it for their existing domain writer. Never
 		// hold it across inference or double-acquire it on a conversation route.
-		if r.Method == http.MethodPost && !strings.HasPrefix(r.URL.Path, "/moe/api/") {
+		if r.Method == http.MethodPost && !strings.HasPrefix(r.URL.Path, "/chat/api/") {
 			_, pattern := s.router.Handler(r)
 			if pattern != closeRunRoute {
 				s.journalMu.Lock()
@@ -549,8 +549,8 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 
 func (s *Server) registerRoutes() {
 	s.router.HandleFunc("/", s.handleDash)
-	s.router.HandleFunc("/moe", s.handleConversation)
-	s.router.Handle("/moe/api/", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleConversationAPI)))
+	s.router.HandleFunc("/chat", s.handleConversation)
+	s.router.Handle("/chat/api/", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleConversationAPI)))
 	// Both capture doors run through one handler keyed by workflow; the
 	// form, validation and open are identical either side of the kind.
 	s.router.HandleFunc("/idea/new", s.handleNewCapture(dash.IdeaWorkflow))
@@ -705,8 +705,7 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 	vm.Serve = s.pausePanel(now)
 	vm.Pulse = s.pulseView(now, rows)
 	vm.InputCount = s.openPingCount("")
-	vm.Agent = defaultAgentView(s.opts.Root, now)
-	s.render(w, r, "dash.html", vm)
+	s.renderPage(w, r, "dash.html", vm)
 }
 
 // handleServePage renders the heartbeat's trace: the process status, a
@@ -715,7 +714,29 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 // single operator, at most 50 events, so one page and one scan beat a
 // per-project filter.
 func (s *Server) handleServePage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "serve.html", s.pausePanel(time.Now().UTC()))
+	s.renderPage(w, r, "serve.html", s.pausePanel(time.Now().UTC()))
+}
+
+type headerVM struct {
+	Clock      string
+	Agent      agentVM
+	RefreshURL string
+}
+
+func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, name string, page any) {
+	now := time.Now()
+	refresh := "/run-status?header=1"
+	switch name {
+	case "dash.html", "project_hub.html", "serve.html", "input.html", "usage.html":
+		refresh = "/run-status"
+	}
+	s.render(w, r, name, struct {
+		Header headerVM
+		Page   any
+	}{
+		Header: headerVM{Clock: dash.Clock(now), Agent: defaultAgentView(s.opts.Root, now), RefreshURL: refresh},
+		Page:   page,
+	})
 }
 
 // render runs a named template with data and surfaces template

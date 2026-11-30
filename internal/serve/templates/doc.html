@@ -1,3 +1,4 @@
+{{ $header := .Header }}{{with .Page -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -8,12 +9,12 @@
 <main>
   <header class="page-header">
     <div class="banner">
-      <a href="/" class="banner-bar">▓▒░ MINISTRY OF EVERYTHING ░▒▓</a>
+      {{template "wordmark" .}}
       <div class="banner-sub">
         {{range $i, $c := .Crumbs}}{{if $i}} → {{end}}{{if $c.Href}}<a href="{{$c.Href}}">{{$c.Label}}</a>{{else}}{{$c.Label}}{{end}}{{end}}
       </div>
     </div>
-    {{template "headeractions" false}}
+    {{template "headeractions" $header}}
   </header>
 
   {{if .AppliesWhen}}<p class="meta applies-when">applies when: {{.AppliesWhen}}</p>{{end}}
@@ -24,6 +25,6 @@
   </p>
   <article class="doc">{{.Body}}</article>
 </main>
-{{template "themejs" .}}
 </body>
 </html>
+{{end}}

@@ -17,6 +17,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/run"
 )
 
 func TestAgentControlAndRefreshWithoutArming(t *testing.T) {
@@ -87,7 +88,7 @@ func TestAgentDashboardRefreshKeepsFocusedControls(t *testing.T) {
 	s := newTestServer(t, Options{Root: root, GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
 		return []dash.Row{{Project: "p", Run: "r", Note: "sdlc:design", StageBlocked: true, Bucket: dash.BucketActiveRuns}}, 1, 1, nil, nil
 	}})
-	cmd := exec.Command(node, "testdata/agent_refresh.js")
+	cmd := exec.Command(node, "testdata/agent_refresh.js", getBody(t, s, "/static/header.js"))
 	cmd.Stdin = strings.NewReader(getBody(t, s, "/"))
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("refresh: %v %s", err, output)
@@ -126,7 +127,7 @@ func TestTemporaryAgentDoesNotFreezeRexLaunchArguments(t *testing.T) {
 	}
 }
 
-func TestObservationRefreshOnEveryHeaderPage(t *testing.T) {
+func TestObservationRefreshOnBoardAndHeaderOnlyPages(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is needed to exercise served JavaScript")
@@ -134,9 +135,9 @@ func TestObservationRefreshOnEveryHeaderPage(t *testing.T) {
 	s := panelServer(t)
 	gittest.InitAt(t, s.opts.Root)
 	gittest.Commit(t, s.opts.Root, "seed")
-	for _, path := range []string{"/", "/projects/alpha", "/input", "/usage"} {
+	for _, path := range []string{"/", "/projects/alpha", "/input", "/usage", "/serve", "/chat", "/lore"} {
 		t.Run(path, func(t *testing.T) {
-			cmd := exec.Command(node, "testdata/agent_refresh.js")
+			cmd := exec.Command(node, "testdata/agent_refresh.js", getBody(t, s, "/static/header.js"))
 			cmd.Stdin = strings.NewReader(getBody(t, s, path))
 			if output, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("refresh: %v %s", err, output)
@@ -159,7 +160,7 @@ func TestAgentMenuStatesAndConflictRecovery(t *testing.T) {
 			t.Fatal("native menu missing")
 		}
 		outside := body[:start] + body[end:]
-		if strings.Contains(outside, `id="agent-default"`) || strings.Contains(outside, "Default:") {
+		if strings.Contains(outside, "Default:") {
 			t.Fatal("agent state outside menu")
 		}
 		menu := body[start:end]
@@ -187,12 +188,61 @@ func TestAgentMenuStatesAndConflictRecovery(t *testing.T) {
 			t.Fatalf("conflict missing %q: %s", want, body)
 		}
 	}
-	if r.Code != http.StatusConflict || strings.Index(body, `id="agent-default"`) < strings.Index(body, `</details>`) {
+	_, retry, ok := strings.Cut(body, `<div class="agent-retry">`)
+	if r.Code != http.StatusConflict || !ok || strings.Contains(retry, "<details") {
 		t.Fatal("retry hidden in menu")
 	}
-	// Retry the actual form's revision, without JavaScript.
-	if r := postForm(t, s, "/agent", fmt.Sprintf("agent=claude&revision=%d", state.Revision)); r.Code != http.StatusSeeOther {
+	for _, want := range []string{"agent default changed; refresh and try again", `action="/agent"`, "Use Claude for 24h"} {
+		if !strings.Contains(retry, want) {
+			t.Fatalf("retry missing %q: %s", want, retry)
+		}
+	}
+	revision := htmlSection(t, retry, `name="revision" value="`, `"`)
+	if revision != fmt.Sprint(state.Revision) {
+		t.Fatalf("retry showed revision %s, want %d", revision, state.Revision)
+	}
+	if r := postForm(t, s, "/agent", "agent=claude&revision="+revision); r.Code != http.StatusSeeOther {
 		t.Fatal(r.Body.String())
+	}
+}
+
+func TestHeaderOnlyRefreshSkipsBoardGather(t *testing.T) {
+	root := gittest.InitSeeded(t)
+	var boardReads, runReads, pulseReads int
+	s := newTestServer(t, Options{
+		Root: root,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+			boardReads++
+			return nil, 0, 0, nil, nil
+		},
+		RunStatuses: func(string) (map[string]RunRowStatus, error) {
+			runReads++
+			return nil, nil
+		},
+		SurveyAdmission: func(time.Time) run.SurveyAdmission {
+			pulseReads++
+			return run.SurveyAdmission{}
+		},
+	})
+	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	rec := get(t, s, "/run-status?header=1")
+	var reply map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || len(reply) != 4 ||
+		reply["__clock"] == "" || !strings.HasPrefix(reply["__agent_summary"], "Default: Codex until") ||
+		reply["__agent_revision"] != "1" || reply["__agent_error"] != "" {
+		t.Fatalf("header refresh: %d %v %v", rec.Code, rec.Header(), reply)
+	}
+	if boardReads != 0 || runReads != 0 || pulseReads != 0 {
+		t.Fatalf("header gathered board=%d runs=%d pulse=%d", boardReads, runReads, pulseReads)
+	}
+	getBody(t, s, "/run-status")
+	if boardReads != 0 || runReads != 1 || pulseReads != 1 {
+		t.Fatalf("full refresh gathered board=%d runs=%d pulse=%d", boardReads, runReads, pulseReads)
 	}
 }
 

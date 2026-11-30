@@ -70,7 +70,6 @@ func usageWhen(t time.Time) usageNum {
 }
 
 type usageVM struct {
-	Serve servePanelVM
 	// Project is the current filter, empty for the board-wide view; it
 	// drives the crumb and the select's current option.
 	Project  string
@@ -163,7 +162,7 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "usage: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.render(w, r, "usage.html", s.newUsageVM(rep, projectID, since))
+	s.renderPage(w, r, "usage.html", s.newUsageVM(rep, projectID, since))
 }
 
 func (s *Server) newUsageVM(rep usage.Report, projectID, since string) usageVM {
@@ -173,7 +172,6 @@ func (s *Server) newUsageVM(rep usage.Report, projectID, since string) usageVM {
 	}
 	unpriced := rep.UnpricedTokens()
 	vm := usageVM{
-		Serve:       s.activity.panel(time.Now().UTC()),
 		Project:     projectID,
 		Projects:    s.projectIDs(),
 		Since:       since,

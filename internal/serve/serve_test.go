@@ -64,7 +64,7 @@ func TestDashRouteRendersBuckets(t *testing.T) {
 
 // TestServePagesRenderSharedHead sweeps every full-page template — the
 // count is enforced against the embedded FS below — through the shared
-// head/themejs partials. Each fragment must appear exactly once: zero
+// shared head and masthead partials. Each fragment must appear exactly once: zero
 // means the page dropped a partial, two means it re-inlined its own head
 // on top of the shared one.
 func TestServePagesRenderSharedHead(t *testing.T) {
@@ -101,7 +101,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		"/agent",                              // stale POST readback
 		"/serve/pause",                        // stale pause readback
 		"/",                                   // dash
-		"/moe",                                // shared conversation
+		"/chat",                               // shared conversation
 		"/idea/new",                           // new_idea
 		"/run/alpha/fix-it",                   // run
 		"/run/alpha/fix-it/canvas/design",     // canvas
@@ -166,43 +166,71 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 	}
 }
 
-// assertSharedHead pins one — and only one — copy of every fragment the
-// head/themejs partials contribute, plus the toggle's position in the
-// header. Literals rather than a table derived from partials.html: editing
-// a partial should force a look at this test, not silently follow it.
 func assertSharedHead(t *testing.T, body string) {
 	t.Helper()
 	button := `<button id="theme-toggle" class="theme-toggle" type="button"><span class="theme-label-dark">dark mode</span><span class="theme-label-light">light mode</span></button>`
+	wordmark := `<a href="/" class="banner-bar">▓▒░ MINISTRY OF EVERYTHING ░▒▓</a>`
 	for _, fragment := range []string{
 		`<meta charset="utf-8">`,
 		`<meta name="viewport" content="width=device-width,initial-scale=1">`,
 		`<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">`,
 		`<link rel="stylesheet" href="/static/style.css">`,
-		`localStorage.getItem('moe-theme')`, // pre-paint script, head partial
-		button,
-		`getElementById('theme-toggle').addEventListener`, // themejs partial
+		`<script defer src="/static/header.js"></script>`,
+		`localStorage.getItem('moe-theme')`,
 		`<title>`,
+		`<header class="page-header">`,
+		wordmark,
+		`<span data-clock>`,
+		`<details class="menu">`,
+		button,
 	} {
 		if got := strings.Count(body, fragment); got != 1 {
 			t.Fatalf("want exactly one %q, got %d\n%s", fragment, got, body)
 		}
 	}
-	headerEnd := strings.Index(body, "</header>")
-	buttonIdx := strings.Index(body, button)
-	if headerEnd < 0 || buttonIdx < 0 || buttonIdx > headerEnd {
-		t.Fatalf("theme toggle must render inside page header\n%s", body)
+	header := pageHeader(t, body)
+	banner, clock, hasClock := strings.Cut(header, `<span data-clock>`)
+	menu := htmlSection(t, header, `<details class="menu">`, "</details>")
+	if !hasClock || !strings.Contains(banner, wordmark) || !strings.Contains(clock, menu) || !strings.Contains(clock, "</span>") {
+		t.Fatalf("expected wordmark, clock and menu in order: %s", header)
 	}
-	footerIdx := strings.Index(body, `<footer class="page-footer">`)
-	if footerIdx >= 0 && strings.Contains(body[footerIdx:], `id="theme-toggle"`) {
-		t.Fatalf("theme toggle must not render in footer\n%s", body)
+	for _, want := range []string{button, "Default: stylesheet", `action="/agent"`, `name="revision" value="0"`, "Use Codex for 24h", "Use Claude for 24h", "Return to stylesheet"} {
+		if !strings.Contains(menu, want) {
+			t.Errorf("menu missing %q: %s", want, menu)
+		}
+	}
+	if strings.Contains(menu, "<a ") || strings.Contains(header, "moe-nav-shortcut") {
+		t.Errorf("header still carries the old navigation: %s", header)
+	}
+	ids := make(map[string]bool)
+	for _, match := range regexp.MustCompile(`\sid="([^"]+)"`).FindAllStringSubmatch(body, -1) {
+		if ids[match[1]] {
+			t.Errorf("duplicate id %q", match[1])
+		}
+		ids[match[1]] = true
 	}
 }
 
-// TestBannerSubCarriesDashboardCrumb pins the two ends of the trail rule:
-// the dashboard carries a reverse crumb pointing down into projects, and a
-// deep page roots its trail at a linked dashboard.
+func htmlSection(t *testing.T, body, open, close string) string {
+	t.Helper()
+	_, section, ok := strings.Cut(body, open)
+	if !ok {
+		t.Fatalf("missing %s in %s", open, body)
+	}
+	section, _, ok = strings.Cut(section, close)
+	if !ok {
+		t.Fatalf("unclosed %s in %s", open, body)
+	}
+	return section
+}
+
+func pageHeader(t *testing.T, body string) string {
+	t.Helper()
+	return htmlSection(t, body, `<header class="page-header">`, "</header>")
+}
+
 func TestBannerSubCarriesDashboardCrumb(t *testing.T) {
-	root := t.TempDir()
+	root := gittest.InitSeeded(t)
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
@@ -215,20 +243,17 @@ func TestBannerSubCarriesDashboardCrumb(t *testing.T) {
 		},
 	})
 
-	rr := get(t, s, "/")
-	if rr.Code != http.StatusOK {
-		t.Fatalf("dash status=%d body=%s", rr.Code, rr.Body.String())
-	}
-	if want := `dashboard → <a href="/projects">projects</a> · <a href="/lore">lore</a>`; !strings.Contains(rr.Body.String(), want) {
-		t.Errorf("dashboard banner-sub missing reverse crumb %q\n%s", want, rr.Body.String())
-	}
-
-	rr = get(t, s, "/run/alpha/fix-it")
-	if rr.Code != http.StatusOK {
-		t.Fatalf("run status=%d body=%s", rr.Code, rr.Body.String())
-	}
-	if want := `<a href="/">dashboard</a> → `; !strings.Contains(rr.Body.String(), want) {
-		t.Errorf("run page banner-sub missing dashboard root %q\n%s", want, rr.Body.String())
+	for path, want := range map[string]string{
+		"/":                    `dashboard → <a href="/chat">chat</a> · <a href="/projects">projects</a> · <a href="/lore">lore</a> · <a href="/usage">usage</a> · <a href="/serve">serve</a>`,
+		"/chat":                `<a href="/">dashboard</a> → <span aria-current="page">chat</span>`,
+		"/run/alpha/fix-it":    `<a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/alpha">alpha</a> → fix-it`,
+		"/usage?project=alpha": `<a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/alpha">alpha</a> → usage`,
+		"/input?project=alpha": `<a href="/">dashboard</a> → <a href="/projects/alpha">alpha</a> → input`,
+	} {
+		header := pageHeader(t, getBody(t, s, path))
+		if got := htmlSection(t, header, `<div class="banner-sub">`, "</div>"); got != want {
+			t.Errorf("%s breadcrumb = %q, want %q", path, got, want)
+		}
 	}
 }
 
@@ -676,8 +701,8 @@ func TestHeaderWrapRulesServed(t *testing.T) {
 	}
 	for selector, declarations := range map[string][]string{
 		".page-header {":  {"flex-wrap: wrap;", "row-gap: 0.2rem;"},
-		".banner-serve {": {"order: 1;", "flex-basis: 100%;", "line-height: inherit;", "min-width: 0;", "white-space: nowrap;", "overflow: hidden;", "text-overflow: ellipsis;"},
-		".banner-bar {":   {"overflow-wrap: anywhere;"},
+		".banner-serve {": {"order: 1;", "flex-basis: 100%;", "line-height: inherit;", "min-width: 0;", "overflow-wrap: anywhere;"},
+		"a.banner-bar {":  {"overflow-wrap: anywhere;", "font-weight: 600;", "color: var(--fg);", "border-bottom: none;"},
 		".banner-sub {":   {"overflow-wrap: anywhere;"},
 	} {
 		rule := block(base, selector)
@@ -687,7 +712,7 @@ func TestHeaderWrapRulesServed(t *testing.T) {
 			}
 		}
 	}
-	logo := block(base, ".banner-bar {")
+	logo := block(base, "a.banner-bar {")
 	for _, decl := range []string{"white-space: nowrap;", "overflow-x: auto;"} {
 		if strings.Contains(logo, decl) {
 			t.Errorf("logo still scrolls instead of wrapping: %q", decl)

@@ -1,3 +1,4 @@
+{{ $header := .Header }}{{with .Page -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -8,11 +9,10 @@
 <main>
   <header class="page-header">
     <div class="banner">
-      <div class="banner-bar">▓▒░ MINISTRY OF EVERYTHING ░▒▓</div>
-      <div class="banner-sub">dashboard → <a href="/projects">projects</a> · <a href="/lore">lore</a> · <a href="/usage">usage</a>{{if .InputCount}} · <a href="/input">input ({{.InputCount}})</a>{{end}}</div>
+      {{template "wordmark" .}}
+      <div class="banner-sub">dashboard → <a href="/chat">chat</a> · <a href="/projects">projects</a> · <a href="/lore">lore</a> · <a href="/usage">usage</a> · <a href="/serve">serve</a>{{if .InputCount}} · <a href="/input">input ({{.InputCount}})</a>{{end}}</div>
     </div>
-    {{template "serveheader" .Serve}}
-    {{template "headeractions" .Agent}}
+    {{template "headeractions" $header}}
   </header>
   {{template "bannerart" .}}
 
@@ -92,8 +92,7 @@
     <p>{{.ProjectCount}} project{{if ne .ProjectCount 1}}s{{end}} registered · {{.ActiveProjects}} with active runs</p>
   </footer>
 </main>
-{{template "themejs" .}}
 {{template "completedjs" .}}
-{{template "dashstatusjs" .}}
 </body>
 </html>
+{{end}}

@@ -46,7 +46,7 @@ func (s *Server) handlePause(w http.ResponseWriter, r *http.Request) {
 		view := pauseView(s.opts.Root, time.Now())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
-		s.render(w, r, "pause_conflict.html", struct {
+		s.renderPage(w, r, "pause_conflict.html", struct {
 			Pause pauseVM
 			Error string
 		}{view, err.Error()})

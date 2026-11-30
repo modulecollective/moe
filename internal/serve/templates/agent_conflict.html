@@ -7,14 +7,18 @@
 <body>
 <main>
   <header class="page-header">
-    <div class="banner"><div class="banner-bar">Agent default changed</div></div>
-    {{template "headeractions" false}}
+    <div class="banner">
+      {{template "wordmark" .}}
+      <div class="banner-sub"><a href="/">dashboard</a> → agent default</div>
+    </div>
+    {{template "headeractions" .Header}}
   </header>
+
   <div class="agent-retry">
-    {{template "agent_control.html" .}}
+    <p role="status">{{.Page}}</p>
+    {{template "agent_control.html" .Header.Agent}}
   </div>
   <p><a href="/">Return to dashboard</a></p>
 </main>
-{{template "themejs" .}}
 </body>
 </html>
