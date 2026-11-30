@@ -18,6 +18,7 @@ const (
 	Version            = 1
 	MaxMessageBytes    = 64 << 10
 	Accepted           = "accepted"
+	Recovery           = "recovery"
 	Selection          = "selection"
 	Assistant          = "assistant"
 	ToolCall           = "tool_call"
@@ -57,6 +58,14 @@ type OperatorMessage struct {
 	Text       string `json:"text"`
 }
 
+// RecoveryMessage is system evidence linked to a sealed original action. It
+// never grants operator authority and is committed already sealed, not queued.
+type RecoveryMessage struct {
+	OperatorMessage
+	OriginTurn string `json:"origin_turn"`
+	Action     Action `json:"action"`
+}
+
 type AgentSelection struct {
 	Backend   string `json:"backend"`
 	Model     string `json:"model"`
@@ -92,6 +101,7 @@ type Action struct {
 	Arguments json.RawMessage `json:"arguments"`
 	Outcome   string          `json:"outcome,omitempty"`
 	Reference string          `json:"reference,omitempty"`
+	Detail    string          `json:"detail,omitempty"`
 }
 
 type Boundary struct {
@@ -146,6 +156,24 @@ func (e Event) validate() error {
 		if err == nil {
 			err = validateText(p.Text)
 		}
+	case Recovery:
+		var p RecoveryMessage
+		err = decode(e.Payload, &p)
+		if err == nil && (!idPattern.MatchString(p.RequestID) || !idPattern.MatchString(p.MessageID) || p.Acceptance == 0 || !idPattern.MatchString(p.OriginTurn) || p.OriginTurn == e.TurnID) {
+			err = errors.New("recovery identity")
+		}
+		if err == nil {
+			err = validateText(p.Text)
+		}
+		if err == nil {
+			body, marshalErr := json.Marshal(p.Action)
+			if marshalErr != nil {
+				return marshalErr
+			}
+			action := e
+			action.Kind, action.Payload = ActionOutcome, body
+			err = action.validate()
+		}
 	case Selection:
 		var p AgentSelection
 		err = decode(e.Payload, &p)
@@ -176,7 +204,7 @@ func (e Event) validate() error {
 		if err == nil && (!idPattern.MatchString(p.ID) || !idPattern.MatchString(p.MessageID) || p.Kind == "" || p.Target == "" || !json.Valid(p.Arguments)) {
 			err = errors.New("action identity")
 		}
-		if err == nil && ((e.Kind == ActionIntent && p.Outcome != "") || (e.Kind == ActionOutcome && p.Outcome == "")) {
+		if err == nil && ((e.Kind == ActionIntent && (p.Outcome != "" || p.Reference != "" || p.Detail != "")) || (e.Kind == ActionOutcome && p.Outcome == "")) {
 			err = errors.New("action outcome")
 		}
 	case Compaction, SessionReplacement:
@@ -229,6 +257,9 @@ func validateEvents(events []Event) error {
 	if len(events) == 0 {
 		return fmt.Errorf("%w: empty turn", ErrMalformed)
 	}
+	if events[0].Kind == Recovery && (len(events) != 2 || events[1].Kind != Terminal) {
+		return fmt.Errorf("%w: recovery evidence must be sealed atomically", ErrMalformed)
+	}
 	var operator OperatorMessage
 	calls := map[string]bool{}
 	results := map[string]bool{}
@@ -241,7 +272,7 @@ func validateEvents(events []Event) error {
 		if err := e.validate(); err != nil {
 			return err
 		}
-		if e.TurnID != events[0].TurnID || e.Sequence != uint64(i+1) || (e.Kind == Accepted) != (i == 0) {
+		if e.TurnID != events[0].TurnID || e.Sequence != uint64(i+1) || (e.Kind == Accepted || e.Kind == Recovery) != (i == 0) {
 			return fmt.Errorf("%w: turn sequence", ErrMalformed)
 		}
 		if i > 0 && events[i-1].Kind == Terminal {
@@ -298,7 +329,7 @@ func validateEvents(events []Event) error {
 			} else {
 				prior, exists := actions[p.ID]
 				original := p
-				original.Outcome, original.Reference = "", ""
+				original.Outcome, original.Reference, original.Detail = "", "", ""
 				if !exists || !sameJSON(prior, original) || outcomes[p.ID] {
 					return fmt.Errorf("%w: unmatched outcome %s", ErrMalformed, p.ID)
 				}

@@ -20,11 +20,12 @@ type SearchRequest struct {
 }
 
 type SearchHit struct {
-	Reference Reference `json:"reference"`
-	Sequence  uint64    `json:"sequence"`
-	Kind      string    `json:"kind"`
-	Excerpt   string    `json:"excerpt"`
-	Excerpted bool      `json:"excerpted"`
+	Reference  Reference `json:"reference"`
+	Sequence   uint64    `json:"sequence"`
+	Kind       string    `json:"kind"`
+	Excerpt    string    `json:"excerpt"`
+	Excerpted  bool      `json:"excerpted"`
+	EventCount int       `json:"event_count"`
 }
 
 type SearchPage struct {
@@ -94,7 +95,7 @@ func (s *Store) Search(q SearchRequest) (SearchPage, error) {
 				continue
 			}
 			excerpt := utf8Prefix(text, 512)
-			result.Hits = append(result.Hits, SearchHit{Reference: ref, Sequence: e.Sequence, Kind: e.Kind, Excerpt: excerpt, Excerpted: len(excerpt) < len(text)})
+			result.Hits = append(result.Hits, SearchHit{Reference: ref, Sequence: e.Sequence, Kind: e.Kind, Excerpt: excerpt, Excerpted: len(excerpt) < len(text), EventCount: len(turn.Events)})
 			break
 		}
 		if len(result.Hits) >= q.Limit || scanned >= 100 {
@@ -179,13 +180,30 @@ func (s *Store) Bootstrap(currentID string) (Bootstrap, error) {
 		return Bootstrap{}, err
 	}
 	var turns []Turn
-	for i := currentIndex - 1; i >= 0 && len(turns) < 20; i-- {
+	sequences := map[string]uint64{}
+	for _, ref := range state.Turns {
+		sequences[ref.ID] = ref.Sequence
+	}
+	for i := len(state.Turns) - 1; i >= 0 && len(turns) < 20; i-- {
+		ref := state.Turns[i]
+		if i == currentIndex || (i > currentIndex && ref.Kind != Recovery) {
+			continue
+		}
 		turn, err := readTurn(s.Root, head, state.Turns[i])
 		if err != nil {
 			return Bootstrap{}, err
 		}
 		if !turn.Sealed() {
 			continue
+		}
+		if ref.Kind == Recovery {
+			var link RecoveryMessage
+			_ = json.Unmarshal(turn.Events[0].Payload, &link)
+			// Recovery may be appended after an already-queued user message.
+			// Include evidence about its predecessors, never a future request.
+			if sequences[link.OriginTurn] == 0 || sequences[link.OriginTurn] >= current.Reference.Sequence {
+				continue
+			}
 		}
 		var status TurnStatus
 		if err := json.Unmarshal(turn.Events[len(turn.Events)-1].Payload, &status); err != nil {
@@ -245,6 +263,10 @@ func eventIDs(e Event) []string {
 		var p OperatorMessage
 		_ = json.Unmarshal(e.Payload, &p)
 		return []string{p.MessageID, p.RequestID}
+	case Recovery:
+		var p RecoveryMessage
+		_ = json.Unmarshal(e.Payload, &p)
+		return []string{p.MessageID, p.RequestID, p.OriginTurn, p.Action.ID, p.Action.MessageID}
 	case Assistant:
 		var p Message
 		_ = json.Unmarshal(e.Payload, &p)

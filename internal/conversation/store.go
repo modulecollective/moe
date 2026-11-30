@@ -33,6 +33,7 @@ type Reference struct {
 	Sequence  uint64 `json:"sequence"`
 	RequestID string `json:"request_id"`
 	Digest    string `json:"digest"`
+	Kind      string `json:"kind,omitempty"` // empty is an accepted operator message
 }
 
 func (r Reference) Path() string { return Directory + "/" + r.Day + "/" + r.ID + ".jsonl" }
@@ -116,6 +117,12 @@ func (s State) validate() error {
 		if !idPattern.MatchString(r.ID) || !idPattern.MatchString(r.RequestID) || ids[r.ID] || requests[r.RequestID] || r.Sequence != uint64(i+1) || dayErr != nil || digestErr != nil || len(digest) != sha256.Size {
 			return fmt.Errorf("%w: acceptance index", ErrMalformed)
 		}
+		if r.Kind != "" && r.Kind != Recovery {
+			return fmt.Errorf("%w: indexed turn kind", ErrMalformed)
+		}
+		if s.Native != nil && s.Native.TurnID == r.ID && r.Kind == Recovery {
+			return fmt.Errorf("%w: a recovery turn has no native continuation", ErrMalformed)
+		}
 		ids[r.ID], requests[r.RequestID] = true, true
 	}
 	if n := s.Native; n != nil && (n.Backend == "" || n.Model == "" || n.SessionID == "" || n.Fingerprint == "" || !ids[n.TurnID]) {
@@ -142,7 +149,11 @@ func readTurn(root, revision string, ref Reference) (Turn, error) {
 	}
 	var p OperatorMessage
 	_ = json.Unmarshal(events[0].Payload, &p)
-	if events[0].TurnID != ref.ID || events[0].At.Format("2006-01-02") != ref.Day || p.RequestID != ref.RequestID || p.Acceptance != ref.Sequence || textDigest(p.Text) != ref.Digest {
+	kind := ref.Kind
+	if kind == "" {
+		kind = Accepted
+	}
+	if events[0].Kind != kind || events[0].TurnID != ref.ID || events[0].At.Format("2006-01-02") != ref.Day || p.RequestID != ref.RequestID || p.Acceptance != ref.Sequence || textDigest(p.Text) != ref.Digest {
 		return Turn{}, fmt.Errorf("%w: turn does not match acceptance index", ErrMalformed)
 	}
 	return Turn{Reference: ref, Events: events}, nil

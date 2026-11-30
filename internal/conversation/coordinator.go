@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,6 +42,7 @@ type Worker func(context.Context, Execution, func(string, any) error) (WorkerRes
 type ActionResult struct {
 	State     string `json:"state"`
 	Reference string `json:"reference,omitempty"`
+	Detail    string `json:"detail,omitempty"`
 }
 
 type PendingAction struct {
@@ -564,29 +566,52 @@ func (c *Coordinator) loadPending() error {
 	if err != nil {
 		return err
 	}
+	intents, latest := map[string]Action{}, map[string]Action{}
+	var order []string
 	for _, ref := range state.Turns {
 		turn, err := readTurn(c.store.Root, head, ref)
 		if err != nil {
 			return err
 		}
-		actions := map[string]Action{}
-		order := []string{}
-		for _, e := range turn.Events {
-			if e.Kind == ActionIntent || e.Kind == ActionOutcome {
-				var a Action
-				_ = json.Unmarshal(e.Payload, &a)
-				if e.Kind == ActionIntent {
-					order = append(order, a.ID)
-				}
-				actions[a.ID] = a
+		if ref.Kind == Recovery {
+			var link RecoveryMessage
+			if err := json.Unmarshal(turn.Events[0].Payload, &link); err != nil {
+				return err
 			}
+			key := link.OriginTurn + "/" + link.Action.ID
+			original := link.Action
+			original.Outcome, original.Reference, original.Detail = "", "", ""
+			intent, found := intents[key]
+			if !found || !sameJSON(intent, original) {
+				return fmt.Errorf("%w: recovery has no matching original intent", ErrMalformed)
+			}
+			latest[key] = link.Action
+			continue
 		}
-		for _, id := range order {
-			if a := actions[id]; uncertain(a.Outcome) {
-				c.pending = append(c.pending, PendingAction{TurnID: ref.ID, Action: a})
+		for _, e := range turn.Events {
+			if e.Kind != ActionIntent && e.Kind != ActionOutcome {
+				continue
 			}
+			var action Action
+			_ = json.Unmarshal(e.Payload, &action)
+			key := ref.ID + "/" + action.ID
+			if e.Kind == ActionIntent {
+				order = append(order, key)
+				intents[key] = action
+			}
+			latest[key] = action
 		}
 	}
+	var pending []PendingAction
+	for _, key := range order {
+		if action := latest[key]; uncertain(action.Outcome) {
+			turnID, _, _ := strings.Cut(key, "/")
+			pending = append(pending, PendingAction{TurnID: turnID, Action: action})
+		}
+	}
+	c.mu.Lock()
+	c.pending = pending
+	c.mu.Unlock()
 	return nil
 }
 
@@ -609,7 +634,7 @@ func (c *Coordinator) Do(ctx context.Context, generation string, action Action) 
 		}
 		var message OperatorMessage
 		_ = json.Unmarshal(a.turn.Events[0].Payload, &message)
-		if action.MessageID != message.MessageID || action.Outcome != "" || action.Reference != "" {
+		if action.MessageID != message.MessageID || action.Outcome != "" || action.Reference != "" || action.Detail != "" {
 			return ErrExpired
 		}
 		handler := c.opts.Actions[action.Kind]
@@ -626,12 +651,12 @@ func (c *Coordinator) Do(ctx context.Context, generation string, action Action) 
 				continue
 			}
 			intent := prior
-			intent.Outcome, intent.Reference = "", ""
+			intent.Outcome, intent.Reference, intent.Detail = "", "", ""
 			if !sameJSON(intent, action) {
 				return ErrConflict
 			}
 			if e.Kind == ActionOutcome {
-				result = ActionResult{State: prior.Outcome, Reference: prior.Reference}
+				result = ActionResult{State: prior.Outcome, Reference: prior.Reference, Detail: prior.Detail}
 				return nil
 			}
 			// Find its outcome before deciding an intent is unresolved.
@@ -665,6 +690,7 @@ func (c *Coordinator) Do(ctx context.Context, generation string, action Action) 
 		}
 		outcome := action
 		outcome.Outcome, outcome.Reference = result.State, result.Reference
+		outcome.Detail = result.Detail
 		if err := c.emitLocked(a, ActionOutcome, outcome); err != nil {
 			return err
 		}
