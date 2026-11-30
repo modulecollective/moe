@@ -61,10 +61,12 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/modulecollective/moe/internal/chore"
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -74,6 +76,11 @@ const DefaultPort = 4242
 
 // Options configures a Server.
 type Options struct {
+	// ConversationWorker hosts one bounded child process per explicit message.
+	// Admission is independent of Dynamic and the automatic-sweep pause.
+	ConversationWorker  conversation.Worker
+	ConversationActions map[string]conversation.ActionHandler
+
 	// SurveyAdmission projects durable quota evidence using the CLI selection registry.
 	SurveyAdmission func(time.Time) run.SurveyAdmission
 	// Addr overrides the listener address. Accepts "host" or
@@ -286,6 +293,11 @@ type WorkflowUI struct {
 
 // Server owns the HTTP listener and the registry of background jobs.
 type Server struct {
+	journalMu            sync.Mutex
+	conversationMu       sync.RWMutex
+	conversation         *conversation.Coordinator
+	conversationEndpoint *conversation.Endpoint
+
 	opts      Options
 	addr      string
 	tmpl      *template.Template
@@ -395,7 +407,18 @@ func (s *Server) Addr() string { return s.addr }
 
 // Handler returns the wired-up http.Handler. Exposed so tests can
 // drive routes through httptest without binding a real listener.
-func (s *Server) Handler() http.Handler { return s.router }
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Conversation methods use this gate around each short journal write.
+		// Other HTTP mutations take it for their existing domain writer. Never
+		// hold it across inference or double-acquire it on a conversation route.
+		if r.Method == http.MethodPost && !strings.HasPrefix(r.URL.Path, "/moe/api/") {
+			s.journalMu.Lock()
+			defer s.journalMu.Unlock()
+		}
+		s.router.ServeHTTP(w, r)
+	})
+}
 
 // ListenAndServe binds, serves, and blocks until ctx is cancelled. On
 // shutdown it drains in-flight requests for up to 5 seconds, then invokes
@@ -410,8 +433,13 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 
 // serve owns cleanup after a listener has been acquired, on either return path.
 func (s *Server) serve(ctx context.Context, ln net.Listener) error {
+	defer ln.Close()
+	if err := s.startConversation(ctx); err != nil {
+		return err
+	}
+	defer s.stopConversation()
 	srv := &http.Server{
-		Handler:           s.router,
+		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	s.logf("listening on http://%s/", s.addr)
@@ -493,6 +521,7 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 
 func (s *Server) registerRoutes() {
 	s.router.HandleFunc("/", s.handleDash)
+	s.router.Handle("/moe/api/", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleConversationAPI)))
 	// Both capture doors run through one handler keyed by workflow; the
 	// form, validation and open are identical either side of the kind.
 	s.router.HandleFunc("/idea/new", s.handleNewCapture(dash.IdeaWorkflow))

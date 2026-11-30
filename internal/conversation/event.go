@@ -31,10 +31,12 @@ const (
 )
 
 var (
-	ErrConflict  = errors.New("conversation: identity conflicts with recorded content")
-	ErrSealed    = errors.New("conversation: turn is sealed")
-	ErrMalformed = errors.New("conversation: malformed record")
-	idPattern    = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+	ErrConflict     = errors.New("conversation: identity conflicts with recorded content")
+	ErrSealed       = errors.New("conversation: turn is sealed")
+	ErrNotFound     = errors.New("conversation: record not found")
+	ErrInvalidInput = errors.New("conversation: invalid input")
+	ErrMalformed    = errors.New("conversation: malformed record")
+	idPattern       = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 )
 
 // Event sequence is dense and one-based within a turn. Time is evidence, not
@@ -97,8 +99,11 @@ type Boundary struct {
 }
 
 type TurnStatus struct {
-	State  string `json:"state"`
-	Detail string `json:"detail,omitempty"`
+	State   string    `json:"state"`
+	Detail  string    `json:"detail,omitempty"`
+	RetryAt time.Time `json:"retry_at,omitzero"`
+	Backend string    `json:"backend,omitempty"`
+	Model   string    `json:"model,omitempty"`
 }
 
 func decode(data []byte, dst any) error {
@@ -115,7 +120,7 @@ func decode(data []byte, dst any) error {
 
 func validateText(text string) error {
 	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || len(text) > MaxMessageBytes {
-		return fmt.Errorf("conversation: message must contain UTF-8 text, at most %d bytes", MaxMessageBytes)
+		return fmt.Errorf("%w: message must contain UTF-8 text, at most %d bytes", ErrInvalidInput, MaxMessageBytes)
 	}
 	return nil
 }
@@ -284,4 +289,22 @@ func sameJSON(a, b any) bool {
 	left, le := json.Marshal(a)
 	right, re := json.Marshal(b)
 	return le == nil && re == nil && bytes.Equal(left, right)
+}
+
+// A waiting admission is not a spent turn. Native selection is recorded only
+// after admission; any model/tool/action evidence means execution did begin.
+func executionStarted(events []Event) bool {
+	for _, e := range events {
+		switch e.Kind {
+		case Selection, Assistant, ToolCall, ToolResult, ActionIntent, ActionOutcome, Compaction, SessionReplacement:
+			return true
+		case Status:
+			var p TurnStatus
+			_ = json.Unmarshal(e.Payload, &p)
+			if p.State != "waiting" {
+				return true
+			}
+		}
+	}
+	return false
 }

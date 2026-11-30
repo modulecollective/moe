@@ -1,0 +1,247 @@
+package serve
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/modulecollective/moe/internal/conversation"
+)
+
+func (s *Server) startConversation(ctx context.Context) error {
+	if s.opts.ConversationWorker == nil {
+		return nil
+	}
+	c, err := conversation.NewCoordinator(s.opts.Root, conversation.CoordinatorOptions{
+		Worker: s.opts.ConversationWorker, Actions: s.opts.ConversationActions,
+		Serialize: func(fn func() error) error { s.journalMu.Lock(); defer s.journalMu.Unlock(); return fn() },
+	})
+	if err != nil {
+		return err
+	}
+	endpoint, err := conversation.ListenEndpoint(c)
+	if err != nil {
+		c.Close()
+		return err
+	}
+	if err := c.Start(ctx); err != nil {
+		endpoint.Close()
+		return err
+	}
+	s.conversationMu.Lock()
+	s.conversation, s.conversationEndpoint = c, endpoint
+	s.conversationMu.Unlock()
+	return nil
+}
+
+func (s *Server) stopConversation() {
+	s.conversationMu.Lock()
+	endpoint := s.conversationEndpoint
+	s.conversationEndpoint = nil
+	s.conversationMu.Unlock()
+	if endpoint != nil {
+		if err := endpoint.Close(); err != nil {
+			s.logf("conversation: shutdown: %v", err)
+		}
+	}
+}
+
+func (s *Server) conversationService() *conversation.Coordinator {
+	s.conversationMu.RLock()
+	defer s.conversationMu.RUnlock()
+	return s.conversation
+}
+
+func decodeConversationRequest(w http.ResponseWriter, r *http.Request, dst any) error {
+	if ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";"); ct != "application/json" {
+		return errors.New("Content-Type must be application/json")
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 512<<10)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return errors.New("expected one JSON value")
+	}
+	return nil
+}
+
+func conversationHTTPError(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, conversation.ErrNotFound):
+		code = http.StatusNotFound
+	case errors.Is(err, conversation.ErrInvalidInput):
+		code = http.StatusBadRequest
+	case errors.Is(err, conversation.ErrUnavailable):
+		code = http.StatusServiceUnavailable
+	case errors.Is(err, conversation.ErrConflict), errors.Is(err, conversation.ErrSealed), errors.Is(err, conversation.ErrExpired), errors.Is(err, conversation.ErrUnresolved):
+		code = http.StatusConflict
+	}
+	http.Error(w, err.Error(), code)
+}
+
+func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
+	c := s.conversationService()
+	if r.Method == http.MethodPost {
+		if c == nil {
+			conversationHTTPError(w, conversation.ErrUnavailable)
+			return
+		}
+		switch r.URL.Path {
+		case "/moe/api/messages":
+			var req conversation.SubmitRequest
+			if err := decodeConversationRequest(w, r, &req); err != nil {
+				var large *http.MaxBytesError
+				if errors.As(err, &large) {
+					http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+				} else {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+				}
+				return
+			}
+			turn, err := c.Submit(req.RequestID, req.Text)
+			if err != nil {
+				conversationHTTPError(w, err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(turn.Reference)
+		case "/moe/api/stop":
+			var req conversation.TurnRequest
+			if err := decodeConversationRequest(w, r, &req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if err := c.Cancel(req.TurnID); err != nil {
+				conversationHTTPError(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var allowed []string
+	switch r.URL.Path {
+	case "/moe/api/status":
+	case "/moe/api/history":
+		allowed = []string{"before", "limit"}
+	case "/moe/api/events":
+		allowed = []string{"turn", "after", "limit"}
+	case "/moe/api/event":
+		allowed = []string{"turn", "sequence", "offset", "limit"}
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if err := validateConversationQuery(r, allowed); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	var result any
+	var err error
+	switch r.URL.Path {
+	case "/moe/api/status":
+		if c == nil {
+			result = conversation.CoordinatorStatus{State: "unavailable"}
+		} else {
+			result = c.Status()
+		}
+	case "/moe/api/history":
+		before, parseErr := conversationQuery(r, "before", 0)
+		if parseErr != nil {
+			http.Error(w, parseErr.Error(), http.StatusBadRequest)
+			return
+		}
+		limit, parseErr := conversationQuery(r, "limit", 20)
+		if parseErr != nil || limit < 1 || limit > 100 {
+			http.Error(w, "invalid history page size", http.StatusBadRequest)
+			return
+		}
+		result, err = (&conversation.Store{Root: s.opts.Root}).Index(before, int(limit))
+	case "/moe/api/events":
+		after, parseErr := conversationQuery(r, "after", 0)
+		if parseErr != nil {
+			http.Error(w, parseErr.Error(), http.StatusBadRequest)
+			return
+		}
+		limit, parseErr := conversationQuery(r, "limit", 24)
+		if parseErr != nil || limit < 1 || limit > 100 {
+			http.Error(w, "invalid event page size", http.StatusBadRequest)
+			return
+		}
+		if c == nil {
+			http.Error(w, "conversation execution is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		result, err = c.Events(conversation.EventsRequest{TurnID: r.URL.Query().Get("turn"), After: after, Limit: int(limit)})
+	case "/moe/api/event":
+		seq, seqErr := conversationQuery(r, "sequence", 0)
+		offset, offsetErr := conversationQuery(r, "offset", 0)
+		limit, limitErr := conversationQuery(r, "limit", 64<<10)
+		if seqErr != nil || offsetErr != nil || limitErr != nil || offset > uint64(^uint(0)>>1) || limit > 64<<10 {
+			http.Error(w, "invalid event chunk cursor", http.StatusBadRequest)
+			return
+		}
+		if c == nil {
+			http.Error(w, "conversation execution is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		result, err = c.EventChunk(conversation.EventRequest{TurnID: r.URL.Query().Get("turn"), Sequence: seq, Offset: int(offset), Limit: int(limit)})
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		conversationHTTPError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+func conversationQuery(r *http.Request, key string, fallback uint64) (uint64, error) {
+	values, ok := r.URL.Query()[key]
+	if !ok {
+		return fallback, nil
+	}
+	if len(values) != 1 || values[0] == "" {
+		return 0, fmt.Errorf("invalid %s cursor", key)
+	}
+	value, err := strconv.ParseUint(values[0], 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s cursor", key)
+	}
+	return value, nil
+}
+
+func validateConversationQuery(r *http.Request, allowed []string) error {
+	for key, values := range r.URL.Query() {
+		known := false
+		for _, a := range allowed {
+			if key == a {
+				known = true
+				break
+			}
+		}
+		if !known || len(values) != 1 {
+			return fmt.Errorf("unsupported or repeated conversation query %q", key)
+		}
+	}
+	return nil
+}

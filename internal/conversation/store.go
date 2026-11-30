@@ -148,6 +148,9 @@ func readTurn(root, revision string, ref Reference) (Turn, error) {
 // Read returns an original turn by stable ID from a single committed snapshot.
 // Git reads also work when a stage checkout has omitted the chunk on disk.
 func (s *Store) Read(id string) (Turn, error) {
+	if !idPattern.MatchString(id) {
+		return Turn{}, fmt.Errorf("%w: turn ID", ErrInvalidInput)
+	}
 	head, state, err := s.snapshot()
 	if err != nil {
 		return Turn{}, err
@@ -157,7 +160,23 @@ func (s *Store) Read(id string) (Turn, error) {
 			return readTurn(s.Root, head, ref)
 		}
 	}
-	return Turn{}, fmt.Errorf("conversation: unknown turn %q", id)
+	return Turn{}, fmt.Errorf("%w: turn %q", ErrNotFound, id)
+}
+
+// Index pages the committed acceptance index without reading event bodies.
+func (s *Store) Index(before uint64, limit int) ([]Reference, error) {
+	if limit < 1 || limit > 100 {
+		return nil, errors.New("conversation: page size must be 1..100")
+	}
+	_, state, err := s.snapshot()
+	if err != nil {
+		return nil, err
+	}
+	end := len(state.Turns)
+	if before != 0 && before <= uint64(end) {
+		end = int(before - 1)
+	}
+	return append([]Reference(nil), state.Turns[max(0, end-limit):end]...), nil
 }
 
 // Page reads earlier turns in acceptance order. before=0 means the newest page;
@@ -192,7 +211,7 @@ func textDigest(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]b
 // A retry returns the same turn; changing text under an existing request refuses.
 func (s *Store) Accept(requestID, text string, at time.Time) (Turn, error) {
 	if !idPattern.MatchString(requestID) {
-		return Turn{}, errors.New("conversation: invalid request ID")
+		return Turn{}, fmt.Errorf("%w: request ID", ErrInvalidInput)
 	}
 	if err := validateText(text); err != nil {
 		return Turn{}, err
@@ -307,7 +326,7 @@ func (s *Store) Checkpoint(id string, events []Event, native *NativeCheckpoint) 
 		updates := []fileUpdate{{ref.Path(), chunk}}
 		// Invalidate the previous resumable session as soon as this turn starts.
 		// A process dying before terminal recording must never resume it implicitly.
-		if state.Native != nil || native != nil {
+		if native != nil || (state.Native != nil && (terminal || executionStarted(events))) {
 			state.Native = native
 			if err := state.validate(); err != nil {
 				return err

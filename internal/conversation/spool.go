@@ -232,7 +232,7 @@ func (o *Owner) Recover(store *Store, at time.Time) error {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if (len(events) > 1 || partialTail) && events[len(events)-1].Kind != Terminal {
+		if (executionStarted(events) || partialTail) && events[len(events)-1].Kind != Terminal {
 			terminal, err := NewEvent(ref.ID, uint64(len(events)+1), at, Terminal, TurnStatus{State: "interrupted", Detail: "serve stopped before a durable terminal checkpoint; partial reply and action evidence retained"})
 			if err != nil {
 				return err

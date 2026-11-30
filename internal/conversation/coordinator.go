@@ -1,0 +1,652 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/modulecollective/moe/internal/actionorigin"
+)
+
+var (
+	ErrUnavailable = errors.New("conversation: serve is unavailable")
+	ErrExpired     = errors.New("conversation: turn generation is no longer authorized")
+	ErrUnresolved  = errors.New("conversation: this target operation has an unresolved prior action")
+)
+
+// Execution belongs to one explicit accepted message. A worker must complete
+// each Emit before the corresponding native execution/action proceeds. Production
+// workers run in a separate bounded process, never on the serve agent registry.
+type Execution struct {
+	Turn       Turn              `json:"turn"`
+	Generation string            `json:"generation"`
+	Native     *NativeCheckpoint `json:"native,omitempty"`
+	Pending    []PendingAction   `json:"pending,omitempty"`
+}
+
+type WorkerResult struct {
+	Native *NativeCheckpoint `json:"native,omitempty"`
+	// A known admission deferral spends no model turn. Selection is re-resolved
+	// on retry; the worker uses this evidence to avoid re-probing unchanged quota.
+	Wait *TurnStatus `json:"wait,omitempty"`
+}
+
+type Worker func(context.Context, Execution, func(string, any) error) (WorkerResult, error)
+
+type ActionResult struct {
+	State     string `json:"state"`
+	Reference string `json:"reference,omitempty"`
+}
+
+type PendingAction struct {
+	TurnID string `json:"turn_id"`
+	Action Action `json:"action"`
+}
+
+type ActionHandler func(context.Context, Action, *actionorigin.Origin) (ActionResult, error)
+
+type CoordinatorOptions struct {
+	Worker  Worker
+	Actions map[string]ActionHandler
+	// Serialize is serve's short journal-write gate, also used by its other HTTP
+	// writers. It is not repolock; domain writers still take their own repo lock.
+	Serialize func(func() error) error
+}
+
+type activeTurn struct {
+	turn       Turn
+	generation string
+	cancel     context.CancelFunc
+	spool      *Spool
+	events     []Event
+	stopping   bool
+}
+
+type CoordinatorStatus struct {
+	TurnID string `json:"turn_id,omitempty"`
+	State  string `json:"state"`
+	Error  string `json:"error,omitempty"`
+}
+
+// Coordinator is the sole conversation dispatcher. No journal lock is held
+// while a worker waits for quota, runs a model or hands off ordinary coding work.
+type Coordinator struct {
+	store     *Store
+	owner     *Owner
+	opts      CoordinatorOptions
+	journal   sync.Mutex
+	dispatch  sync.Mutex
+	mu        sync.Mutex
+	active    *activeTurn
+	pending   []PendingAction
+	poison    error
+	started   bool
+	closed    bool
+	cancel    context.CancelFunc
+	wake      chan struct{}
+	done      chan struct{}
+	endpoint  *Endpoint
+	closeOnce sync.Once
+	closeErr  error
+	cursor    uint64 // only the dispatch goroutine advances the committed-turn cursor
+}
+
+// NewCoordinator reconciles storage before callers can accept or execute work.
+// Bind the local endpoint before Start; a bind failure must start no worker.
+func NewCoordinator(root string, opts CoordinatorOptions) (*Coordinator, error) {
+	if opts.Worker == nil {
+		return nil, errors.New("conversation: worker is required")
+	}
+	owner, err := Acquire(root)
+	if err != nil {
+		return nil, err
+	}
+	c := &Coordinator{store: &Store{Root: owner.root}, owner: owner, opts: opts, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	if err := c.write(func() error { return owner.Recover(c.store, time.Now().UTC()) }); err != nil {
+		owner.Close()
+		return nil, err
+	}
+	if err := c.loadPending(); err != nil {
+		owner.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Coordinator) write(fn func() error) error {
+	if c.opts.Serialize != nil {
+		return c.opts.Serialize(fn)
+	}
+	c.journal.Lock()
+	defer c.journal.Unlock()
+	return fn()
+}
+
+func (c *Coordinator) Start(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return ErrUnavailable
+	}
+	if c.started {
+		return errors.New("conversation: coordinator already started")
+	}
+	ctx, c.cancel = context.WithCancel(ctx)
+	c.started = true
+	go c.run(ctx)
+	return nil
+}
+
+func (c *Coordinator) Close() error {
+	c.closeOnce.Do(func() {
+		c.dispatch.Lock()
+		c.mu.Lock()
+		c.closed = true
+		started := c.started
+		endpoint := c.endpoint
+		if c.cancel != nil {
+			c.cancel()
+		}
+		c.mu.Unlock()
+		c.dispatch.Unlock()
+		var endpointErr error
+		if endpoint != nil {
+			endpointErr = endpoint.closeTransport()
+		}
+		if started {
+			<-c.done
+		}
+		c.closeErr = errors.Join(endpointErr, c.write(func() error { return c.owner.Close() }))
+	})
+	return c.closeErr
+}
+
+func (c *Coordinator) notify() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Coordinator) available() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || !c.started {
+		return ErrUnavailable
+	}
+	if c.poison != nil {
+		return fmt.Errorf("conversation: reconciliation required: %w", c.poison)
+	}
+	return nil
+}
+
+func (c *Coordinator) Submit(requestID, text string) (Turn, error) {
+	var turn Turn
+	err := c.write(func() error {
+		if err := c.available(); err != nil {
+			return err
+		}
+		var err error
+		turn, err = c.store.Accept(requestID, text, time.Now().UTC())
+		return err
+	})
+	if err == nil {
+		c.notify()
+	}
+	return turn, err
+}
+
+func (c *Coordinator) Status() CoordinatorStatus {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	status := CoordinatorStatus{State: "ready"}
+	if c.closed || !c.started {
+		status.State = "unavailable"
+	}
+	if c.poison != nil {
+		status.State = "reconciliation required"
+		status.Error = c.poison.Error()
+	}
+	if a := c.active; a != nil {
+		status.TurnID = a.turn.Reference.ID
+		status.State = "waiting"
+		for _, e := range a.events {
+			if e.Kind == Status {
+				var p TurnStatus
+				_ = json.Unmarshal(e.Payload, &p)
+				status.State = p.State
+			}
+			if e.Kind == Selection {
+				status.State = "replying"
+			}
+		}
+		if a.stopping {
+			status.State = "stopping"
+		}
+	}
+	if c.poison != nil {
+		status.State = "reconciliation required"
+	}
+	return status
+}
+
+func cloneEvents(events []Event) []Event {
+	out := slices.Clone(events)
+	for i := range out {
+		out[i].Payload = slices.Clone(out[i].Payload)
+	}
+	return out
+}
+
+func (c *Coordinator) Read(id string) (Turn, error) {
+	turn, err := c.store.Read(id)
+	if err != nil {
+		return Turn{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if a := c.active; a != nil && a.turn.Reference.ID == id && len(a.events) > len(turn.Events) {
+		turn.Events = cloneEvents(a.events)
+	}
+	return turn, nil
+}
+
+func (c *Coordinator) Page(before uint64, limit int) ([]Turn, error) {
+	turns, err := c.store.Page(before, limit)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if a := c.active; a != nil {
+		for i := range turns {
+			if turns[i].Reference.ID == a.turn.Reference.ID && len(a.events) > len(turns[i].Events) {
+				turns[i].Events = cloneEvents(a.events)
+			}
+		}
+	}
+	return turns, nil
+}
+
+// Cancel takes effect at the same short boundary as an action. The worker is
+// stopped and drained; a handed-off coding run has a separate owner/lifetime.
+func (c *Coordinator) Cancel(id string) error {
+	c.dispatch.Lock()
+	defer c.dispatch.Unlock()
+	return c.write(func() error {
+		if err := c.available(); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		if a := c.active; a != nil && a.turn.Reference.ID == id {
+			a.stopping = true
+			a.cancel()
+			c.mu.Unlock()
+			return nil
+		}
+		c.mu.Unlock()
+		turn, err := c.store.Read(id)
+		if err != nil {
+			return err
+		}
+		if turn.Sealed() {
+			return nil
+		}
+		spool, err := c.owner.BeginSpool(c.store, id)
+		if err != nil {
+			return err
+		}
+		defer spool.Close()
+		if _, err := spool.Append(time.Now().UTC(), Terminal, TurnStatus{State: "cancelled", Detail: "cancelled before execution"}); err != nil {
+			return err
+		}
+		err = c.store.Checkpoint(id, spool.Events(), nil)
+		if err == nil {
+			c.notify()
+		}
+		return err
+	})
+}
+
+func (c *Coordinator) fail(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.poison = err
+	if a := c.active; a != nil {
+		a.cancel()
+	}
+}
+
+// emitLocked is called under the short journal-write gate, never under mu.
+func (c *Coordinator) emitLocked(a *activeTurn, kind string, payload any) error {
+	if _, err := a.spool.Append(time.Now().UTC(), kind, payload); err != nil {
+		c.fail(err)
+		return err
+	}
+	events := a.spool.Events()
+	c.mu.Lock()
+	a.events = events // publish only after the spool boundary is fsynced
+	poisoned := c.poison != nil
+	c.mu.Unlock()
+	if poisoned {
+		return errors.New("conversation: reconciliation required")
+	}
+	if err := c.store.Checkpoint(a.turn.Reference.ID, events, nil); err != nil {
+		c.fail(err)
+		return err
+	}
+	return nil
+}
+
+func (c *Coordinator) emit(a *activeTurn, kind string, payload any) error {
+	switch kind {
+	case Selection, Assistant, ToolCall, ToolResult, Compaction, SessionReplacement, Status:
+	default:
+		return errors.New("conversation: worker cannot author this event kind")
+	}
+	return c.write(func() error {
+		c.mu.Lock()
+		valid := c.active == a
+		c.mu.Unlock()
+		if !valid {
+			return ErrExpired
+		}
+		return c.emitLocked(a, kind, payload)
+	})
+}
+
+func (c *Coordinator) next() (Turn, *NativeCheckpoint, error) {
+	head, state, err := c.store.snapshot()
+	if err != nil {
+		return Turn{}, nil, err
+	}
+	for _, ref := range state.Turns {
+		if ref.Sequence <= c.cursor {
+			continue
+		}
+		turn, err := readTurn(c.store.Root, head, ref)
+		if err != nil {
+			return Turn{}, nil, err
+		}
+		if turn.Sealed() {
+			c.cursor = ref.Sequence
+			continue
+		}
+		return turn, state.Native, nil
+	}
+	return Turn{}, nil, nil
+}
+
+func (c *Coordinator) run(ctx context.Context) {
+	defer close(c.done)
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		c.dispatch.Lock()
+		if err := c.available(); err != nil {
+			c.dispatch.Unlock()
+			return
+		}
+		turn, native, err := c.next()
+		if err != nil {
+			c.dispatch.Unlock()
+			c.fail(err)
+			return
+		}
+		if turn.Reference.ID == "" {
+			c.dispatch.Unlock()
+			select {
+			case <-ctx.Done():
+				return
+			case <-c.wake:
+				continue
+			}
+		}
+		spool, err := c.owner.BeginSpool(c.store, turn.Reference.ID)
+		if err != nil {
+			c.dispatch.Unlock()
+			c.fail(err)
+			return
+		}
+		// The existing occupied quota budget is six hours; a subsequent ordinary
+		// headless turn is bounded to three. The process cannot outlive both.
+		workCtx, cancel := context.WithTimeout(ctx, 9*time.Hour)
+		a := &activeTurn{turn: turn, generation: randomID(), cancel: cancel, spool: spool, events: spool.Events()}
+		c.mu.Lock()
+		c.active = a
+		pending := slices.Clone(c.pending)
+		c.mu.Unlock()
+		c.dispatch.Unlock()
+		result, workErr := c.opts.Worker(workCtx, Execution{Turn: turn, Generation: a.generation, Native: native, Pending: pending}, func(kind string, payload any) error { return c.emit(a, kind, payload) })
+		cancelled := workCtx.Err()
+		cancel()
+		retry := false
+		finishErr := c.write(func() error {
+			c.mu.Lock()
+			stopping, poisoned := a.stopping, c.poison != nil
+			c.mu.Unlock()
+			if result.Wait != nil && workErr == nil && cancelled == nil && !stopping && !poisoned {
+				if result.Wait.State != "waiting" || executionStarted(a.spool.Events()) {
+					workErr = errors.New("conversation: invalid admission deferral")
+				} else {
+					events := a.spool.Events()
+					last := events[len(events)-1]
+					unchanged := false
+					if last.Kind == Status {
+						var previous TurnStatus
+						_ = json.Unmarshal(last.Payload, &previous)
+						unchanged = sameJSON(previous, *result.Wait)
+					}
+					if unchanged {
+						retry = true
+					} else if err := c.emitLocked(a, Status, *result.Wait); err == nil {
+						retry = true
+					}
+				}
+			}
+			// A shutdown during admission has not spent this message. Preserve
+			// its waiting evidence for the next serve rather than fabricating a turn.
+			if cancelled != nil && !stopping && !poisoned && !executionStarted(a.spool.Events()) {
+				retry = true
+			}
+			if !retry {
+				if workErr == nil && result.Wait == nil && !executionStarted(a.spool.Events()) {
+					workErr = errors.New("conversation: worker returned without executing a turn")
+				}
+				status := TurnStatus{State: "completed"}
+				if workErr != nil {
+					status = TurnStatus{State: "failed", Detail: workErr.Error()}
+				}
+				if cancelled != nil {
+					status = TurnStatus{State: "interrupted", Detail: cancelled.Error()}
+				}
+				if stopping {
+					status = TurnStatus{State: "cancelled", Detail: "reply stopped; handed-off runs retain their own controls"}
+				}
+				if poisoned {
+					status = TurnStatus{State: "interrupted", Detail: "checkpoint/action outcome requires reconciliation"}
+				}
+				if _, err := a.spool.Append(time.Now().UTC(), Terminal, status); err != nil {
+					c.fail(err)
+				} else {
+					events := a.spool.Events()
+					c.mu.Lock()
+					a.events = events
+					c.mu.Unlock()
+					if !poisoned {
+						n := result.Native
+						if status.State != "completed" {
+							n = nil
+						}
+						if err := c.store.Checkpoint(turn.Reference.ID, events, n); err != nil {
+							c.fail(err)
+						}
+					}
+				}
+				c.cursor = turn.Reference.Sequence
+			}
+			return nil
+		})
+		if finishErr != nil {
+			c.fail(finishErr)
+		}
+		if err := spool.Close(); err != nil {
+			c.fail(err)
+		}
+		c.mu.Lock()
+		c.active = nil
+		poisoned := c.poison != nil
+		c.mu.Unlock()
+		if poisoned {
+			return
+		}
+		if retry {
+			if ctx.Err() != nil {
+				return
+			}
+			// Re-read configuration at least once a minute. The worker receives the
+			// durable waiting evidence and suppresses unchanged provider quota probes.
+			wait := time.Minute
+			if result.Wait.RetryAt.After(time.Now()) {
+				wait = min(wait, time.Until(result.Wait.RetryAt))
+			}
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			case <-c.wake:
+				timer.Stop()
+			}
+		}
+	}
+}
+
+func uncertain(state string) bool {
+	return state == "" || state == "unknown" || state == "launch status unknown" || state == "launching" || state == "waiting for quota"
+}
+
+func (c *Coordinator) loadPending() error {
+	head, state, err := c.store.snapshot()
+	if err != nil {
+		return err
+	}
+	for _, ref := range state.Turns {
+		turn, err := readTurn(c.store.Root, head, ref)
+		if err != nil {
+			return err
+		}
+		actions := map[string]Action{}
+		order := []string{}
+		for _, e := range turn.Events {
+			if e.Kind == ActionIntent || e.Kind == ActionOutcome {
+				var a Action
+				_ = json.Unmarshal(e.Payload, &a)
+				if e.Kind == ActionIntent {
+					order = append(order, a.ID)
+				}
+				actions[a.ID] = a
+			}
+		}
+		for _, id := range order {
+			if a := actions[id]; uncertain(a.Outcome) {
+				c.pending = append(c.pending, PendingAction{TurnID: ref.ID, Action: a})
+			}
+		}
+	}
+	return nil
+}
+
+// Do is reachable only through the scoped worker bridge. Handlers are a named
+// allowlist, not a shell/file-write escape hatch. Intents precede every effect;
+// a failed outcome checkpoint poisons mutation authority until reconciliation.
+func (c *Coordinator) Do(ctx context.Context, generation string, action Action) (ActionResult, error) {
+	var result ActionResult
+	err := c.write(func() error {
+		if err := c.available(); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		a := c.active
+		valid := a != nil && a.generation == generation && !a.stopping
+		pending := slices.Clone(c.pending)
+		c.mu.Unlock()
+		if !valid || !executionStarted(a.events) {
+			return ErrExpired
+		}
+		var message OperatorMessage
+		_ = json.Unmarshal(a.turn.Events[0].Payload, &message)
+		if action.MessageID != message.MessageID || action.Outcome != "" || action.Reference != "" {
+			return ErrExpired
+		}
+		handler := c.opts.Actions[action.Kind]
+		if handler == nil {
+			return errors.New("conversation: unsupported action")
+		}
+		for _, e := range a.spool.Events() {
+			if e.Kind != ActionIntent && e.Kind != ActionOutcome {
+				continue
+			}
+			var prior Action
+			_ = json.Unmarshal(e.Payload, &prior)
+			if prior.ID != action.ID {
+				continue
+			}
+			intent := prior
+			intent.Outcome, intent.Reference = "", ""
+			if !sameJSON(intent, action) {
+				return ErrConflict
+			}
+			if e.Kind == ActionOutcome {
+				result = ActionResult{State: prior.Outcome, Reference: prior.Reference}
+				return nil
+			}
+			// Find its outcome before deciding an intent is unresolved.
+			result.State = "unresolved"
+		}
+		if result.State == "unresolved" {
+			return ErrUnresolved
+		}
+		for _, p := range pending {
+			if p.Action.Kind == action.Kind && p.Action.Target == action.Target {
+				return ErrUnresolved
+			}
+		}
+		if err := c.emitLocked(a, ActionIntent, action); err != nil {
+			return err
+		}
+		state, err := c.store.Snapshot()
+		if err != nil {
+			c.fail(err)
+			return err
+		}
+		result, err = handler(ctx, action, &actionorigin.Origin{Conversation: state.ID, Turn: a.turn.Reference.ID, Message: message.MessageID, Action: action.ID})
+		if err != nil {
+			c.fail(err)
+			return err
+		}
+		if result.State == "" {
+			err = errors.New("conversation: action returned no outcome")
+			c.fail(err)
+			return err
+		}
+		outcome := action
+		outcome.Outcome, outcome.Reference = result.State, result.Reference
+		if err := c.emitLocked(a, ActionOutcome, outcome); err != nil {
+			return err
+		}
+		if uncertain(result.State) {
+			c.mu.Lock()
+			c.pending = append(c.pending, PendingAction{TurnID: a.turn.Reference.ID, Action: outcome})
+			c.mu.Unlock()
+		}
+		return nil
+	})
+	return result, err
+}
