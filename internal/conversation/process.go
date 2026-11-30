@@ -94,6 +94,12 @@ func ProcessWorker(root, bin string, args ...string) Worker {
 		var result *WorkerResult
 		var workerErr string
 		sequence := uint64(1)
+		var resultTimer *time.Timer
+		defer func() {
+			if resultTimer != nil {
+				resultTimer.Stop()
+			}
+		}()
 		for protocolErr == nil {
 			line, readErr := reader.ReadBytes('\n')
 			if errors.Is(readErr, io.EOF) && len(line) == 0 {
@@ -118,6 +124,9 @@ func ProcessWorker(root, bin string, args ...string) Worker {
 					break
 				}
 				result, workerErr = frame.Result, frame.Error
+				// A final result is a promise to exit. Bound a leftover child retaining
+				// this process's captured streams even when its leader already exited.
+				resultTimer = time.AfterFunc(5*time.Second, cancel)
 			} else {
 				if frame.Kind == "" || !json.Valid(frame.Payload) || frame.Error != "" {
 					protocolErr = errors.New("conversation: malformed worker event")
@@ -144,7 +153,18 @@ func ProcessWorker(root, bin string, args ...string) Worker {
 		if protocolErr != nil {
 			stdout.Close()
 		}
+		// The leader has not been reaped yet, so its process-group identity cannot
+		// be reused. Retire inherited-group leftovers on success as well as stop.
+		if cmd.Cancel != nil {
+			_ = cmd.Cancel()
+		}
 		waitErr := cmd.Wait()
+		// Internal post-result cleanup can cancel CommandContext after its leader
+		// already exited zero. Trust the observed exit status in that one case;
+		// a killed/nonzero leader or an operator deadline still fails the turn.
+		if protocolErr == nil && result != nil && ctx.Err() == nil && errors.Is(waitErr, context.Canceled) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+			waitErr = nil
+		}
 		close(done)
 		<-watcherDone
 		if ctx.Err() != nil {

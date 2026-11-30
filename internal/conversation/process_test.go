@@ -47,7 +47,7 @@ func TestWorkerProcessHelper(t *testing.T) {
 		if err := emit(Assistant, Message{ID: "reply", Text: "original structured reply", Partial: mode == "wait"}); err != nil {
 			return WorkerResult{}, err
 		}
-		if mode == "wait" {
+		if mode == "wait" || mode == "leave-descendant" {
 			child := exec.Command(os.Args[0], "-test.run=^TestWorkerProcessHelper$")
 			child.Env = append(os.Environ(), "MOE_TEST_CONVERSATION_WORKER=descendant")
 			child.Stdout, child.Stderr = os.Stdout, os.Stderr
@@ -57,7 +57,9 @@ func TestWorkerProcessHelper(t *testing.T) {
 			if err := os.WriteFile("descendant-started", []byte(fmt.Sprint(child.Process.Pid)), 0o600); err != nil {
 				return WorkerResult{}, err
 			}
-			_ = child.Wait()
+			if mode == "wait" {
+				_ = child.Wait()
+			}
 		}
 		return WorkerResult{}, nil
 	})
@@ -184,6 +186,25 @@ func TestWorkerProcessCancellationReapsGroupAndPreservesPartial(t *testing.T) {
 	turn, err := store.Read(x.Turn.Reference.ID)
 	if err != nil || len(turn.Events) != 3 || !strings.Contains(string(turn.Events[2].Payload), "original structured reply") {
 		t.Fatal("lost partial evidence")
+	}
+	clean(t, store)
+}
+
+func TestWorkerResultRetiresDescendantHoldingItsStreams(t *testing.T) {
+	store, x, worker, spool := processExecution(t, "leave-descendant")
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	_, err := worker(ctx, x, func(kind string, payload any) error {
+		if _, err := spool.Append(instant, kind, payload); err != nil {
+			return err
+		}
+		return store.Checkpoint(x.Turn.Reference.ID, spool.Events(), nil)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := os.ReadFile(filepath.Join(store.Root, ".moe", "conversation", "agent", "descendant-started")); err != nil || len(body) == 0 {
+		t.Fatal("test missed the descendant path")
 	}
 	clean(t, store)
 }
