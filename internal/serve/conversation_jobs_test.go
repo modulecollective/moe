@@ -642,3 +642,149 @@ func TestConversationRexRetiresSuccessfulUniqueJobs(t *testing.T) {
 		}
 	}
 }
+
+func TestConversationRexPreflightFailureSettlesWithoutDispatch(t *testing.T) {
+	for _, failure := range []string{"listing", "executable", "session bootstrap"} {
+		t.Run(failure, func(t *testing.T) {
+			store, launch := conversationJobFixture(t)
+			bin, argv := argvRecorder(t, 0)
+			s, jobs := conversationJobServer(t, store, bin)
+			fake := newFakeRex(t)
+			fake.trackBlocks()
+			fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
+			h := newRexHost(fake.bin, store.Root, io.Discard)
+			h.ready = true // The listing under test is spawn preflight, after dispatch intent.
+			if failure != "session bootstrap" {
+				h.session = "session:S"
+			}
+			installTestRex(s.children, h)
+			t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
+
+			switch failure {
+			case "listing":
+				fake.reply("block-ls", "", 1)
+			case "executable":
+				s.opts.MoeBin = filepath.Join(t.TempDir(), "missing-moe")
+			case "session bootstrap":
+				fake.reply("new", "", 1)
+			}
+			if err := jobs.tick(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			got := jobResult(t, store, launch.ID, "launch failed")
+			if !got.Settled() || fake.count("run ") != 0 || argv() != "" {
+				t.Fatalf("known preflight failure dispatched or stayed unresolved: %+v, calls %q", got, fake.calls())
+			}
+
+			fake.reply("block-ls", "", 0)
+			s.opts.MoeBin = bin
+			fake.reply("new", `{"session_id":"session:S","initial_windows":[{"block_ids":["block:boot"]}]}`, 0)
+			fake.reply("run", `{"block_ids":["block:retry"]}`, 0)
+			fake.reply("wait", `{"exit_code":7}`, 7)
+			if err := jobs.tick(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if fake.count("run ") != 0 {
+				t.Fatal("reconciliation retried a spent launch")
+			}
+			retry := prepareConversationJob(t, store, "fresh-request")
+			if err := jobs.tick(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			waitRexWorkers(t, h)
+			jobResult(t, store, retry.ID, "failed")
+			if fake.count("run ") != 1 || !fake.called("run --json --focus=false --keep-open -s session:S --label conversation:"+retry.ID) {
+				t.Fatalf("fresh explicit request did not dispatch under its own ID: %q", fake.calls())
+			}
+		})
+	}
+}
+
+func TestConversationRexRetriesAcknowledgedCleanup(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restart=%t", restart), func(t *testing.T) {
+			store, failed := conversationJobFixture(t)
+			bin, _ := argvRecorder(t, 0)
+			s, jobs := conversationJobServer(t, store, bin)
+			fake := newFakeRex(t)
+			fake.trackBlocks()
+			fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
+			fake.reply("capture", "operator screen", 0)
+			var log syncBuf
+			h := newRexHost(fake.bin, store.Root, &log)
+			h.session = "session:S"
+			installTestRex(s.children, h)
+			delay := rexRetryDelay
+			rexRetryDelay = 300 * time.Millisecond
+			t.Cleanup(func() {
+				h.cancel()
+				waitRexWorkers(t, h)
+				rexRetryDelay = delay
+			})
+
+			fake.reply("run", `{"block_ids":["block:failed"]}`, 0)
+			fake.reply("wait", `{"exit_code":7}`, 7)
+			if err := jobs.tick(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			waitRexWorkers(t, h)
+			jobResult(t, store, failed.ID, "failed")
+
+			success := prepareConversationJob(t, store, "fresh-success")
+			fake.reply("run", `{"block_ids":["block:successful"]}`, 0)
+			fake.reply("wait", `{"exit_code":0}`, 0)
+			fake.reply("block-close@block:successful", "", 1)
+			if err := jobs.tick(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "first close failure of the acknowledged successful block", func() bool {
+				return strings.Contains(log.String(), "close block block:successful:")
+			})
+			if got := fake.blockLabel("block:successful"); got != "done:conversation:"+success.ID {
+				t.Fatalf("failed close lost the acknowledged block: %q", got)
+			}
+			succeeded := jobResult(t, store, success.ID, "not started")
+			exit, ok := launchEvidence(succeeded, conversation.LaunchExited)
+			if !ok || *exit.ExitCode != 0 {
+				t.Fatal("successful host exit was not durable before close")
+			}
+			if restart {
+				h.cancel()
+				waitRexWorkers(t, h)
+				s.stopConversation()
+				replacement, nextJobs := conversationJobServer(t, store, bin)
+				nextHost := newRexHost(fake.bin, store.Root, io.Discard)
+				nextHost.session = "session:S"
+				installTestRex(replacement.children, nextHost)
+				nextHost.ready = false
+				t.Cleanup(func() { nextHost.cancel(); waitRexWorkers(t, nextHost) })
+				// Start with the acknowledged block still present.
+				if err := replacement.reconcileHost(); err != nil {
+					t.Fatal(err)
+				}
+				s, jobs, h = replacement, nextJobs, nextHost
+			}
+			if err := os.Remove(filepath.Join(fake.dir, "block-close@block:successful.status")); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := jobs.tick(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			waitRexWorkers(t, h)
+			if fake.blockLabel("block:successful") != "" || fake.count("block close block:successful") < 2 {
+				t.Fatalf("successful block was not retired after the close failure: %q", fake.calls())
+			}
+			if fake.blockLabel("block:failed") != "done:conversation:"+failed.ID || fake.called("block close block:failed") {
+				t.Fatalf("failed screen did not survive successful cleanup: %q", fake.calls())
+			}
+			if _, ok := s.children.get("conversation:" + success.ID); ok || len(h.jobs) > 1 {
+				t.Fatal("successful job still occupies one of the host registries")
+			}
+			if fake.count("run ") != 2 || fake.count("block rename ") != 2 {
+				t.Fatalf("cleanup replayed launch or acknowledgment: %q", fake.calls())
+			}
+		})
+	}
+}

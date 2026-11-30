@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/modulecollective/moe/internal/conversation"
 )
 
 // spawn launches a job as a Rex block and registers it under id.
@@ -16,16 +18,14 @@ import (
 // block for this id, including screens retained across serve restarts.
 // Uncertain listing or cleanup holds this launch for the next tick.
 //
-// A launch that errors is unresolved, not failed: Rex may have created
-// the block before the reply was lost. The session is searched for the
-// label, and a match is this launch. No match means nothing is launched
-// this tick, and never locally.
+// Preflight failures never reach Rex run. Once Rex run is called, an
+// error may be a lost reply. Read back the original label to adopt it.
 //
 // children.spawn holds spawnMu across heartbeat and conversation launches.
 func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io.Writer) (*child, error) {
 	cs := h.children
 	if err := h.ctx.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
 	}
 	cs.mu.RLock()
 	prev, had := cs.all[id]
@@ -43,14 +43,14 @@ func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io
 		bs, err := h.blocks(session)
 		if err != nil {
 			if present, probeErr := h.sessionPresent(session); probeErr != nil || present {
-				return nil, fmt.Errorf("list kept rex blocks: %w (session present: %t, check: %v)", err, present, probeErr)
+				return nil, fmt.Errorf("%w: list kept rex blocks: %w (session present: %t, check: %v)", errChildNotSpawned, err, present, probeErr)
 			}
 		}
 		if err := validateOwnedBlocks(bs); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
 		}
 		if err := validateConversationBlocks(h.root, bs); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
 		}
 		for _, b := range bs {
 			if b.Label == id {
@@ -71,7 +71,7 @@ func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io
 		// block still in the session holds the launch back.
 		if err := h.closeBlock(block); err != nil {
 			if found, ferr := h.findBlock(block); ferr != nil || found != "" {
-				return nil, fmt.Errorf("close kept rex block %s: %w", block, err)
+				return nil, fmt.Errorf("%w: close kept rex block %s: %w", errChildNotSpawned, block, err)
 			}
 		}
 	}
@@ -84,16 +84,19 @@ func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io
 	// The same two variables serve adds for a local child.
 	argv, err := rexJobArgv(moeBin, append([]string{"MOE_HOME=" + root, "MOE_SERVE_AGENT=1"}, launchOriginEnv("rex", id)...), args)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
 	}
 	if cs.beforeLaunch != nil {
 		cs.beforeLaunch(id)
 	}
 	block, err := h.launch(id, argv)
+	if errors.Is(err, errChildNotSpawned) {
+		return nil, err
+	}
 	if err != nil {
 		found, ferr := h.findLabel(id)
 		if ferr != nil || found == "" {
-			return nil, fmt.Errorf("rex launch unresolved, nothing launched: %w", err)
+			return nil, fmt.Errorf("rex launch unresolved: %w", err)
 		}
 		h.logf("rex: launch of %s reported %v, but block %s carries its label — taking it", id, err, found)
 		block = found
@@ -158,13 +161,10 @@ func (h *rexHost) watch(c *child, block string, logger io.Writer) {
 	if ackErr != nil || (exitErr != nil && !quotaDeferred(exitErr)) {
 		return
 	}
-	if present {
-		if err := h.closeBlock(block); err != nil {
-			h.logf("rex: close block %s: %v", block, err)
+	if conversationJob(c.id) != "" {
+		if present && !h.retireConversationBlock(block) {
 			return
 		}
-	}
-	if conversationJob(c.id) != "" {
 		cs := h.children
 		cs.mu.Lock()
 		delete(h.jobs, c)
@@ -172,7 +172,31 @@ func (h *rexHost) watch(c *child, block string, logger io.Writer) {
 			delete(cs.all, c.id)
 		}
 		cs.mu.Unlock()
+	} else if present {
+		if err := h.closeBlock(block); err != nil {
+			h.logf("rex: close block %s: %v", block, err)
+		}
 	}
+}
+
+// Retry by block ID. A lost close reply is settled by confirmed absence.
+func (h *rexHost) retireConversationBlock(block string) bool {
+	for h.ctx.Err() == nil {
+		if _, err := h.call(h.ctx, "block", "close", block); err != nil {
+			h.logf("rex: close block %s: %v — checking for removal", block, err)
+			if id, readErr := h.findBlock(block); readErr == nil && id == "" {
+				return true
+			}
+		} else {
+			return true
+		}
+		select {
+		case <-h.ctx.Done():
+			return false
+		case <-time.After(rexRetryDelay):
+		}
+	}
+	return false
 }
 
 // selectHost is the only composition point. Identity is inspected before fallback.
@@ -257,8 +281,9 @@ func (h *rexHost) shutdown(context.Context, io.Writer) { h.cancel() }
 // and an exited one is consumed at once. Either way the exit runs the
 // ordinary hooks — emit file, activity, log line, webhook — and the
 // backoff ledger, but not the gate's Swept, because this serve never saw
-// the dispatch. Done labels are retained screens, never adopted or reported
-// again. The emit file is left for an active job's exit to read, since
+// the dispatch. Done labels never report another exit. Successful
+// conversation blocks may still need retirement. The emit file is left
+// for an active job's exit to read, since
 // that job may still write it.
 //
 // An unreadable listing holds dispatch until a retry reconciles the jobs
@@ -285,6 +310,25 @@ func (h *rexHost) adopt() error {
 	}
 	if err := validateConversationBlocks(h.root, bs); err != nil {
 		return err
+	}
+	var retire []string
+	store := &conversation.Store{Root: h.root}
+	for _, b := range bs {
+		label, done := strings.CutPrefix(b.Label, "done:")
+		if id := conversationJob(label); done && id != "" {
+			l, err := store.ReadLaunch(id)
+			if err != nil {
+				return err
+			}
+			receipt, known := launchEvidence(l, conversation.LaunchHostReceipt)
+			exit, exited := launchEvidence(l, conversation.LaunchExited)
+			if known && receipt.Job == b.ID && exited && (*exit.ExitCode == 0 || quotaDeferred(rexExit(*exit.ExitCode))) {
+				retire = append(retire, receipt.Job)
+			}
+		}
+	}
+	for _, block := range retire {
+		h.workers.Go(func() { h.retireConversationBlock(block) })
 	}
 	for _, b := range bs {
 		if conversationJob(b.Label) != "" {

@@ -102,14 +102,16 @@ func (s *Server) writeLaunch(id string, event conversation.LaunchEvent) error {
 	return err
 }
 
-func (s *Server) conversationHostReceipt(c *child) {
+func (s *Server) conversationHostReceipt(c *child) error {
 	id := conversationJob(c.id)
 	if id == "" {
-		return
+		return nil
 	}
-	if err := s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchHostReceipt, Host: c.host, Job: c.job}); err != nil {
+	err := s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchHostReceipt, Host: c.host, Job: c.job})
+	if err != nil {
 		s.logf("conversation: host receipt: %v", err)
 	}
+	return err
 }
 
 // Called by the actual host after Wait/validated Rex exit, before publishing the
@@ -119,6 +121,12 @@ func (s *Server) conversationHostExit(c *child, exitErr error) error {
 	id := conversationJob(c.id)
 	if id == "" {
 		return nil
+	}
+	// A replacement Rex host needs the block identity even after acknowledgment.
+	if c.host == "rex" {
+		if err := s.conversationHostReceipt(c); err != nil {
+			return err
+		}
 	}
 	event := conversation.LaunchEvent{Kind: conversation.LaunchExited, Detail: "job host observed process exit"}
 	if errors.Is(exitErr, errRexBlockGone) {
@@ -293,7 +301,10 @@ func (j *conversationJobs) tick(ctx context.Context) error {
 				if err == nil && exited {
 					// The watcher performs eventual host acknowledgment; this read can
 					// durably settle a dropped wait without interpreting terminal text.
-					hostErr = s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchExited, ExitCode: &code, Detail: "job host observed process exit"})
+					hostErr = s.conversationHostReceipt(child)
+					if hostErr == nil {
+						hostErr = s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchExited, ExitCode: &code, Detail: "job host observed process exit"})
+					}
 					s.children.spawnMu.Unlock()
 					if hostErr != nil {
 						return hostErr

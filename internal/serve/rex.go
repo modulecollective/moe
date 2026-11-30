@@ -270,13 +270,13 @@ func (h *rexHost) findLabel(label string) (string, error) {
 func (h *rexHost) launch(label string, argv []string) (string, error) {
 	if h.candidate != "" {
 		if err := h.establish(); err != nil {
-			return "", err
+			return "", fmt.Errorf("%w: %w", errChildNotSpawned, err)
 		}
 	}
 	session := h.sessionID()
 	if session == "" {
 		if err := h.establish(); err != nil {
-			return "", err
+			return "", fmt.Errorf("%w: %w", errChildNotSpawned, err)
 		}
 		session = h.sessionID()
 	}
