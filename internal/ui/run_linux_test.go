@@ -77,7 +77,11 @@ func TestUIPTYHelper(t *testing.T) {
 			if q.Kind == "read" {
 				ref := conversation.Reference{ID: "turn", Sequence: 1, Day: "2026-11-29"}
 				r.References = []conversation.Reference{ref}
-				r.Pages = []conversation.ViewPage{{Reference: ref, Events: []conversation.ViewEvent{{Sequence: 1, Kind: conversation.Accepted, Text: "Why is the deployment blocked?"}, {Sequence: 2, Kind: conversation.Assistant, Text: "The run is waiting for its recorded gate. Its original messages remain available."}}}}
+				at := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+				r.Pages = []conversation.ViewPage{{Reference: ref, Events: []conversation.ViewEvent{
+					{Sequence: 1, At: at, Kind: conversation.Accepted, Text: "Why is the deployment blocked?"},
+					{Sequence: 2, At: at, Kind: conversation.Assistant, Text: "The run is waiting for its recorded gate. Its original messages remain available."},
+				}}}
 			}
 			if scenario := os.Getenv("MOE_UI_PTY_RENDER"); scenario != "" && q.Kind == "read" {
 				if scenario == "empty" {
