@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -961,16 +962,12 @@ func projectJournalTip(root, projectID string) (sha string, at time.Time, operat
 	if pathSHA, _, found := strings.Cut(out, "\x00"); found {
 		rev = pathSHA + ".." + head
 	}
-	marked, err := git.Output(root, "log", rev, "--format=%x00%H%x00%cI%x00%B", "--grep", trailers.GrepPattern("MoE-Project", projectID), "--")
+	marked, err := projectJournalMark(root, projectID, rev)
 	if err != nil {
 		return "", time.Time{}, false, false
 	}
-	fields := strings.Split(marked, "\x00")
-	for i := 1; i+2 < len(fields); i += 3 {
-		if !launchBookkeeping(fields[i+2]) {
-			out = strings.Join(fields[i:i+3], "\x00")
-			break
-		}
+	if marked != "" {
+		out = marked
 	}
 	parts := strings.SplitN(strings.TrimSpace(out), "\x00", 3)
 	if len(parts) != 3 || parts[0] == "" {
@@ -981,6 +978,33 @@ func projectJournalTip(root, projectID string) (sha string, at time.Time, operat
 		return "", time.Time{}, false, false
 	}
 	return parts[0], when, !machineAuthored(parts[2]), true
+}
+
+// Keep the common lookup at one result. If receipts lead the pinned range,
+// advance through bounded pages without pulling every matching body at once.
+func projectJournalMark(root, projectID, rev string) (string, error) {
+	skip := 0
+	for limit := 1; ; limit = 32 {
+		args := []string{"log", rev, "-" + strconv.Itoa(limit), "--format=%x00%H%x00%cI%x00%B"}
+		if skip > 0 {
+			args = append(args, "--skip="+strconv.Itoa(skip))
+		}
+		args = append(args, "--grep", trailers.GrepPattern("MoE-Project", projectID), "--")
+		marked, err := git.Output(root, args...)
+		if err != nil {
+			return "", err
+		}
+		fields := strings.Split(marked, "\x00")
+		for i := 1; i+2 < len(fields); i += 3 {
+			if !launchBookkeeping(fields[i+2]) {
+				return strings.Join(fields[i:i+3], "\x00"), nil
+			}
+			skip++
+		}
+		if (len(fields)-1)/3 < limit {
+			return "", nil
+		}
+	}
 }
 
 // unseenWorkIn reports whether anything landed in base..tip that the

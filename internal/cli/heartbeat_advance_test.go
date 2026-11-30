@@ -278,3 +278,16 @@ func TestHeartbeatProjectJournalTipPinsAndBoundsReads(t *testing.T) {
 		t.Fatal("next observation failed to see the later mark")
 	}
 }
+
+func TestHeartbeatProjectJournalTipPagesPastLaunchReceipts(t *testing.T) {
+	t.Parallel()
+	root := parallelQuietFixture(t)
+	trailerstest.CommitAdvanceAt(t, root, "moe", "first", sdlcWorkflow, "design", time.Now())
+	mark := headSHA(t, root)
+	for range 34 {
+		trailerstest.CommitTrailer(t, root, "Observe launch owner", "MoE-Project: moe\nMoE-Workflow: sdlc\nMoE-Conversation-Launch: launch-receipt", time.Now())
+	}
+	if tip, _, operator, ok := projectJournalTip(root, "moe"); !ok || !operator || tip != mark {
+		t.Fatalf("tip after multiple pages of receipts = %s %t %t, want advance %s", tip, operator, ok, mark)
+	}
+}
