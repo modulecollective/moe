@@ -21,6 +21,7 @@ import (
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/runsock"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 func prepareConversationStart(t *testing.T, root, source, slug, scope string) (conversation.ActionResult, conversation.Action, *actionorigin.Origin) {
@@ -440,6 +441,53 @@ func TestConversationShipLaunchUsesOrdinaryRouteAndConsent(t *testing.T) {
 			statuses, err := serveRunStatuses(f.root, "tele")
 			if err != nil || statuses["tele/"+f.runID].Status != md.Status {
 				t.Fatal("current metadata vanished after shipment", err)
+			}
+		})
+	}
+}
+
+func TestConversationStartRespectsAuthoredStageBlock(t *testing.T) {
+	for _, timing := range []string{"before intent", "after intent"} {
+		t.Run(timing, func(t *testing.T) {
+			root := stageWorkspaceFixture(t)
+			block := func() {
+				writeStageCanvas(t, root, loadRun(t, root, "tele", "fix-it"), "design", skeletonA)
+				gittest.Run(t, root, "add", "--", run.ContentPath("tele", "fix-it", "design"))
+				gittest.Commit(t, root, "Save blocked design")
+				trailerstest.CommitWorkTurnAt(t, root, "tele", "fix-it", "sdlc", "design", time.Now())
+			}
+			if timing == "before intent" {
+				block()
+			}
+			result, _, origin := prepareConversationStart(t, root, "run", "fix-it", "ship")
+			store := &conversation.Store{Root: root}
+			if timing == "after intent" {
+				if result.State != "launching" {
+					t.Fatal(result)
+				}
+				id := conversation.LaunchID(origin)
+				if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+					t.Fatal(err)
+				}
+				block()
+				calls := conversationLaunchBackend(t, root, id)
+				var stderr bytes.Buffer
+				if code := runConversationLaunch([]string{id}, io.Discard, &stderr); code != exitParked {
+					t.Fatalf("code %d: %s", code, stderr.String())
+				}
+				l, err := store.ReadLaunch(id)
+				if err != nil || launchHas(l, conversation.LaunchAdmitted) {
+					t.Fatalf("blocked launch: %+v %v", l, err)
+				}
+				if _, err := os.Stat(calls); !os.IsNotExist(err) {
+					t.Fatalf("blocked native ran: %v", err)
+				}
+				result = l.Report()
+			} else if state, err := store.Snapshot(); err != nil || len(state.Launches) != 0 {
+				t.Fatalf("prepared a blocked launch: %+v %v", state, err)
+			}
+			if result.State != "held" || result.Reference != "tele/fix-it" || !strings.Contains(result.Detail, "design gate") {
+				t.Fatalf("missing gate reason or target: %+v", result)
 			}
 		})
 	}

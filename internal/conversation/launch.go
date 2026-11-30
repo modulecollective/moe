@@ -212,6 +212,9 @@ func (l Launch) Report() ActionResult {
 				work = e
 				r.Detail = fmt.Sprintf("%s: guarded ride finished with code %d; host exit not yet observed", l.ID, *e.ExitCode)
 			}
+			if work.Outcome == "held" && work.Detail != "" {
+				r.Detail += "; " + work.Detail
+			}
 		case LaunchUnknown:
 			if !l.Settled() {
 				r.State, r.Detail = "launch status unknown", l.ID+": "+e.Detail

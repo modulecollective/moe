@@ -83,6 +83,7 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		return 1
 	}
 
+	var stageHold string
 	defer func() {
 		// Finish work and release its owner before recording the local result.
 		// Only the job host can subsequently prove that this process exited.
@@ -110,7 +111,7 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		case code == exitInterrupted:
 			outcome = "interrupted"
 		}
-		if _, err := store.AppendLaunch(l.ID, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchFinished, Owner: owner, ExitCode: &code, Outcome: outcome, Detail: "guarded ordinary ride ended"}); err != nil {
+		if _, err := store.AppendLaunch(l.ID, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchFinished, Owner: owner, ExitCode: &code, Outcome: outcome, Detail: stageHold}); err != nil {
 			moePrintf(stderr, "launch exit receipt: %v\n", err)
 			code = 1
 		}
@@ -122,6 +123,15 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 	}
 	if _, entryCode := admitStageEntry(root, md, "conversation launch", true, false, acquired, stderr); entryCode != 0 {
 		return entryCode
+	}
+	stageHold, err = conversationStageHold(root, md, l.Scope)
+	if err != nil {
+		moePrintf(stderr, "%v\n", err)
+		return 1
+	}
+	if stageHold != "" {
+		moePrintln(stderr, stageHold)
+		return exitParked
 	}
 	destination := ""
 	switch l.Scope {

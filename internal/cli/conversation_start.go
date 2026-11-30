@@ -55,7 +55,7 @@ func conversationStartRun(ctx context.Context, root string, action conversation.
 	if l, err := store.ReadLaunch(conversation.LaunchID(origin)); err == nil {
 		left, _ := json.Marshal(l.Action)
 		right, _ := json.Marshal(action)
-		if origin == nil || l.Origin != *origin || !bytes.Equal(left, right) {
+		if l.Origin != *origin || !bytes.Equal(left, right) {
 			return conversation.ActionResult{}, conversation.ErrConflict
 		}
 		return l.Report(), nil
@@ -132,8 +132,11 @@ func conversationStartRun(ctx context.Context, root string, action conversation.
 	if err != nil {
 		return conversation.ActionResult{}, err
 	}
-	if controls.Held() || controls.Recovery != nil {
-		return conversation.ActionResult{State: "held", Reference: ref, Detail: "Existing run controls require its dedicated recovery/resume surface."}, nil
+	if controls.Recovery != nil {
+		return conversation.ActionResult{State: "held", Reference: ref, Detail: controls.Recovery.Reason}, nil
+	}
+	if h := controls.Hold; h != nil {
+		return conversation.ActionResult{State: "held", Reference: ref, Detail: string(h.Kind) + " request " + h.Request}, nil
 	}
 	busy, err := runowner.Busy(root, md.Project, md.ID)
 	if err != nil {
@@ -142,16 +145,12 @@ func conversationStartRun(ctx context.Context, root string, action conversation.
 	if busy {
 		return conversation.ActionResult{State: "already running", Reference: ref, Detail: "Another invocation owns the run; this request launched nothing."}, nil
 	}
-	workflow, err := LookupWorkflow(md.Workflow)
+	reason, err := conversationStageHold(root, md, q.Scope)
 	if err != nil {
 		return conversation.ActionResult{}, err
 	}
-	next, kind, err := workflow.Next(root, md)
-	if err != nil {
-		return conversation.ActionResult{}, err
-	}
-	if kind != NextKindStage || next == "" || (q.Scope == "design" && next != "design") || (q.Scope == "build" && next == "push") {
-		return conversation.ActionResult{State: "held", Reference: ref, Detail: "No pending stage falls within the requested scope; no launch was requested."}, nil
+	if reason != "" {
+		return conversation.ActionResult{State: "held", Reference: ref, Detail: reason}, nil
 	}
 	l, err := store.PrepareLaunch(action, origin, ref, q.Scope, time.Now().UTC())
 	if errors.Is(err, conversation.ErrUnresolved) {
@@ -161,4 +160,24 @@ func conversationStartRun(ctx context.Context, root string, action conversation.
 		return conversation.ActionResult{}, err
 	}
 	return l.Report(), nil
+}
+
+// Check once before recording a launch and again under ordinary run ownership.
+// Only an authored stage turn can make its gate block entry.
+func conversationStageHold(root string, md *run.Metadata, scope string) (string, error) {
+	workflow, err := LookupWorkflow(md.Workflow)
+	if err != nil {
+		return "", err
+	}
+	progress, err := workflow.ProgressWithIndex(root, md, nil)
+	if err != nil {
+		return "", err
+	}
+	if len(progress.GateProblems) != 0 {
+		return progress.Stage + " gate: " + strings.Join(progress.GateProblems, "; "), nil
+	}
+	if progress.Kind != NextKindStage || progress.Stage == "" || (scope == "design" && progress.Stage != "design") || (scope == "build" && progress.Stage == "push") {
+		return "No pending stage falls within the requested scope.", nil
+	}
+	return "", nil
 }
