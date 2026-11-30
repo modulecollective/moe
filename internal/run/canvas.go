@@ -3,13 +3,13 @@ package run
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
+
+	"github.com/modulecollective/moe/internal/atomicfile"
 )
 
 // A document's authored canvas takes one of two mutually exclusive
@@ -149,7 +149,7 @@ func renderCanvases(doc *os.Root) (string, error) {
 		if content != nil {
 			return "", fmt.Errorf("%s: %w", doc.Name(), ErrAmbiguousLayout)
 		}
-		body, err := readCanvasFile(doc, "content.md")
+		body, err := atomicfile.ReadRegular(doc, "content.md")
 		return string(body), err
 	}
 	if content == nil {
@@ -165,7 +165,7 @@ func renderCanvases(doc *os.Root) (string, error) {
 		if entry.IsDir() || !strings.HasSuffix(name, ".md") {
 			continue
 		}
-		body, err := readCanvasFile(content, name)
+		body, err := atomicfile.ReadRegular(content, name)
 		if err != nil {
 			return "", err
 		}
@@ -222,29 +222,6 @@ func openCanvasDir(root *os.Root, rel string) (*os.Root, error) {
 	return parent, nil
 }
 
-func readCanvasFile(root *os.Root, name string) ([]byte, error) {
-	expected, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !expected.Mode().IsRegular() {
-		return nil, fmt.Errorf("canvas is not a regular file: %s", filepath.Join(root.Name(), name))
-	}
-	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !os.SameFile(expected, info) {
-		return nil, fmt.Errorf("canvas changed during open: %s", filepath.Join(root.Name(), name))
-	}
-	return io.ReadAll(file)
-}
-
 // ReadCanvas renders a document beneath the selected checkout.
 func ReadCanvas(root, projectID, id, docID string) (string, error) {
 	checkout, err := os.OpenRoot(root)
@@ -272,6 +249,6 @@ func ReadIntentStatus(root, projectID, id string) (string, error) {
 		return "", err
 	}
 	defer dir.Close()
-	body, err := readCanvasFile(dir, "status.md")
+	body, err := atomicfile.ReadRegular(dir, "status.md")
 	return string(body), err
 }

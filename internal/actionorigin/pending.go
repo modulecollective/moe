@@ -38,7 +38,9 @@ type effectFile struct {
 	Mode    fs.FileMode
 	Index   string
 	After   []byte
-	Delete  bool `json:",omitempty"`
+	// Git can normalize the working bytes before creating the blob.
+	AfterBlob string `json:",omitempty"`
+	Delete    bool   `json:",omitempty"`
 }
 
 func pendingPath(root string) string {
@@ -150,6 +152,11 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 		return err
 	}
 	p := pendingEffect{Version: 1, Head: head, Bound: bound, Owned: owned}
+	fsRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer fsRoot.Close()
 	paths := make([]string, 0, len(files))
 	for path := range files {
 		paths = append(paths, path)
@@ -176,13 +183,19 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 			}
 		}
 		f := effectFile{Path: path, After: files[path], Delete: files[path] == nil && effectMayDelete(bound, path)}
-		info, e := os.Lstat(filepath.Join(root, path))
+		if !f.Delete {
+			f.AfterBlob, err = git.FilteredBlob(root, path, f.After)
+			if err != nil {
+				return err
+			}
+		}
+		info, e := fsRoot.Lstat(path)
 		if e == nil {
 			if !info.Mode().IsRegular() {
 				return fmt.Errorf("conversation action: nonregular effect path %s", path)
 			}
 			f.Existed, f.Mode = true, info.Mode().Perm()
-			f.Before, e = os.ReadFile(filepath.Join(root, path))
+			f.Before, e = atomicfile.ReadRegular(fsRoot, path)
 			if e != nil {
 				return e
 			}
@@ -293,6 +306,12 @@ func (p pendingEffect) validate() error {
 			return errors.New("conversation action: invalid recovery paths")
 		}
 		seen[f.Path] = true
+		if f.AfterBlob != "" {
+			oid, err := hex.DecodeString(f.AfterBlob)
+			if err != nil || len(oid)*2 != len(p.Head) || f.Delete {
+				return errors.New("conversation action: invalid recovery blob")
+			}
+		}
 		if f.Delete && (!f.Existed || f.Index == "" || !effectMayDelete(p.Bound, f.Path)) {
 			return errors.New("conversation action: invalid removal receipt")
 		}
@@ -312,6 +331,15 @@ func (p pendingEffect) validate() error {
 		}
 	}
 	return nil
+}
+
+func (f effectFile) matchesBlob(root, oid string) (bool, error) {
+	if f.AfterBlob != "" {
+		return oid == f.AfterBlob, nil
+	}
+	// Older pending records describe the working bytes alone.
+	body, err := git.Output(root, "cat-file", "blob", oid)
+	return bytes.Equal([]byte(body), f.After), err
 }
 
 // Recover rolls back an uncommitted effect, or recognizes its ordinary receipt.
@@ -348,12 +376,17 @@ func Recover(root string) (removed string, err error) {
 	if !committed && head != p.Head {
 		return "", errors.New("conversation action: journal advanced without effect receipt; files preserved")
 	}
+	fsRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return "", err
+	}
+	defer fsRoot.Close()
 	for _, f := range p.Files {
 		if err := safeParents(root, f.Path); err != nil {
 			return "", err
 		}
 		path := filepath.Join(root, f.Path)
-		current, e := os.ReadFile(path)
+		current, e := atomicfile.ReadRegular(fsRoot, f.Path)
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return "", e
 		}
@@ -378,18 +411,15 @@ func Recover(root string) (removed string, err error) {
 			if len(fields) != 4 || fields[0] != "100644" || fields[2] != "0" {
 				return "", fmt.Errorf("conversation action: effect index changed: %s", f.Path)
 			}
-			staged, e := git.Output(root, "show", ":"+f.Path)
+			matches, e := f.matchesBlob(root, fields[1])
 			if e != nil {
 				return "", e
 			}
-			if f.Delete || !bytes.Equal([]byte(staged), f.After) {
+			if f.Delete || !matches {
 				return "", fmt.Errorf("conversation action: effect index changed: %s", f.Path)
 			}
 		}
-		if info, e := os.Lstat(filepath.Join(root, effectTemp(f.Path))); e == nil && !info.Mode().IsRegular() {
-			return "", fmt.Errorf("conversation action: temporary path is not regular: %s", f.Path)
-		}
-		tmp, e := os.ReadFile(filepath.Join(root, effectTemp(f.Path)))
+		tmp, e := atomicfile.ReadRegular(fsRoot, effectTemp(f.Path))
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return "", e
 		}
@@ -405,11 +435,15 @@ func Recover(root string) (removed string, err error) {
 				return "", fmt.Errorf("conversation action: removed effect subsequently recreated: %s", f.Path)
 			}
 		} else if committed {
-			canonical, e := git.Output(root, "show", "HEAD:"+f.Path)
+			oid, e := git.RevParse(root, "HEAD:"+f.Path)
 			if e != nil {
 				return "", e
 			}
-			if !bytes.Equal([]byte(canonical), f.After) {
+			matches, e := f.matchesBlob(root, oid)
+			if e != nil {
+				return "", e
+			}
+			if !matches {
 				return "", fmt.Errorf("conversation action: committed effect subsequently changed: %s", f.Path)
 			}
 		}

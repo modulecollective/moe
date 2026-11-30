@@ -370,6 +370,9 @@ lineage in the journal. `moe idea reopen <project>/<slug>` returns a directly
 closed idea to the backlog. It also reopens a promoted idea when its
 destination run has status `closed`.
 
+`idea move` moves a committed idea between projects. Preserve or commit local
+files under the idea directory, including ignored drafts, before moving it.
+
 `idea tag` is the other way in, and the cheaper one: it stamps a workflow tag
 (`sdlc` by default), which lets a dynamic sweep pick the idea as its `next`; the
 harness then promotes it under its own slug and rides it. The survey decides

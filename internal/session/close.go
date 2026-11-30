@@ -18,10 +18,11 @@ import (
 // A receipt is transaction intent, never satisfaction. Only ancestry of its
 // validated tip proves that the merge completed. Keep it until cleanup ends.
 type pendingClose struct {
-	Branch   string `json:"branch"`
-	Worktree string `json:"worktree"`
-	Tip      string `json:"tip"`
-	Main     string `json:"main"`
+	Branch       string `json:"branch"`
+	Worktree     string `json:"worktree"`
+	Tip          string `json:"tip"`
+	Main         string `json:"main"`
+	RetainSkills bool   `json:"retain_skills,omitempty"`
 }
 
 func closePath(s *Session) string {
@@ -58,7 +59,7 @@ func readClose(s *Session) (*pendingClose, error) {
 }
 
 func writeClose(s *Session, tip, main string) error {
-	p := pendingClose{Branch: s.Branch, Worktree: s.WorktreePath, Tip: tip, Main: main}
+	p := pendingClose{Branch: s.Branch, Worktree: s.WorktreePath, Tip: tip, Main: main, RetainSkills: s.retainSkills}
 	body, err := json.Marshal(p)
 	if err != nil {
 		return err
@@ -126,6 +127,7 @@ func finishPending(s *Session) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	s.retainSkills = s.retainSkills || p.RetainSkills
 	if !landed {
 		if tip == "" {
 			return false, fmt.Errorf("session close: unlanded receipt has no branch; preserve %s for recovery", p.Tip)
@@ -139,7 +141,8 @@ func finishPending(s *Session) (bool, error) {
 // Resolve is the explicit recovery verb. Only here may legacy sessions without
 // a receipt use whole-tip ancestry as proof of landing; normal Close still
 // rejects a newly opened no-op session.
-func Resolve(s *Session) error {
+func Resolve(s *Session, retainSkills bool) error {
+	s.retainSkills = retainSkills
 	if done, err := finishPending(s); done || err != nil {
 		return err
 	}
@@ -183,7 +186,7 @@ func managedWorktree(root, path string) error {
 	return nil
 }
 
-func preserveWorktree(s *Session) error {
+func preserveWorktreePath(s *Session, source string) error {
 	base := filepath.Join(s.Root, ".moe", "session-recovery")
 	if err := os.MkdirAll(base, 0755); err != nil {
 		return fmt.Errorf("session cleanup: preserve files: %w", err)
@@ -200,8 +203,14 @@ func preserveWorktree(s *Session) error {
 		return err
 	}
 	path := filepath.Join(base, id)
-	if err := os.Rename(s.WorktreePath, path); err != nil {
-		return fmt.Errorf("session cleanup: preserve files at %s: %w", s.WorktreePath, err)
+	if source != s.WorktreePath {
+		if err := os.Mkdir(path, 0700); err != nil {
+			return fmt.Errorf("session cleanup: preserve files: %w", err)
+		}
+		path = filepath.Join(path, filepath.Base(source))
+	}
+	if err := os.Rename(source, path); err != nil {
+		return fmt.Errorf("session cleanup: preserve files at %s: %w", source, err)
 	}
 	s.RecoveryPaths = append(s.RecoveryPaths, path)
 	return nil
@@ -324,8 +333,20 @@ func teardown(s *Session, discard bool, landedTip string) (result error) {
 				}
 			}
 		}
+		// Resolve may encounter generated skills from a different MoE build
+		// or local edits to them. Keep the actual subtree before teardown.
+		if readable && !discard && s.retainSkills {
+			skills := filepath.Join(s.WorktreePath, ".codex")
+			if _, err := os.Lstat(skills); err == nil {
+				if err := preserveWorktreePath(s, skills); err != nil {
+					return err
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
 		if exists && !readable && !discard {
-			if err := preserveWorktree(s); err != nil {
+			if err := preserveWorktreePath(s, s.WorktreePath); err != nil {
 				return err
 			}
 			exists = false

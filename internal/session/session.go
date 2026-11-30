@@ -162,6 +162,7 @@ type Session struct {
 	freshReservation bool
 	claim            *Claim
 	stopHeartbeat    func()
+	retainSkills     bool
 	// RecoveryPaths names retained residual files outside the session-GC tree.
 	RecoveryPaths []string
 }

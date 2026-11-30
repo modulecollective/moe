@@ -124,6 +124,17 @@ func Output(dir string, args ...string) (string, error) {
 	return string(stdout), nil
 }
 
+// FilteredBlob applies the same path-based conversion as git add and stores
+// the result as an unreferenced blob. It does not update the index.
+func FilteredBlob(dir, path string, body []byte) (string, error) {
+	args := []string{"hash-object", "-w", "--path=" + path, "--stdin"}
+	out, stderr, err := execGitLimited(context.Background(), dir, args, false, writeRetryCap, 0, body)
+	if err != nil {
+		return "", fmt.Errorf("git hash-object %s: %w (%s)", path, err, strings.TrimSpace(string(stderr)))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // Inspect captures bounded stdout from a read-only Git command. Exhaustion
 // returns no inventory: callers must never interpret a truncated scan as proof
 // that work is disposable. A context deadline is required, so both process
@@ -134,7 +145,7 @@ func Inspect(ctx context.Context, dir string, limit int, args ...string) (string
 		return "", errors.New("git inspection requires a context deadline and positive output limit")
 	}
 	args = append([]string{"--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.commitGraph=false", "-c", "diff.external=", "-c", "core.pager=cat"}, args...)
-	out, stderr, err := execGitLimited(ctx, dir, args, false, readRetryCap, limit)
+	out, stderr, err := execGitLimited(ctx, dir, args, false, readRetryCap, limit, nil)
 	if err != nil {
 		return "", fmt.Errorf("git inspect %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stderr)))
 	}
@@ -211,16 +222,19 @@ func Stream(dir string, stdout, stderr io.Writer, args ...string) error {
 // Hook (if set) fires once per attempt — retries are visible to a
 // tracer, not hidden inside this loop.
 func execGit(ctx context.Context, dir string, args []string, combined bool, retryCap time.Duration) (stdoutBuf, stderrBuf []byte, err error) {
-	return execGitLimited(ctx, dir, args, combined, retryCap, 0)
+	return execGitLimited(ctx, dir, args, combined, retryCap, 0, nil)
 }
 
-func execGitLimited(ctx context.Context, dir string, args []string, combined bool, retryCap time.Duration, limit int) (stdoutBuf, stderrBuf []byte, err error) {
+func execGitLimited(ctx context.Context, dir string, args []string, combined bool, retryCap time.Duration, limit int, input []byte) (stdoutBuf, stderrBuf []byte, err error) {
 	callStart := time.Now()
 	deadline := callStart.Add(retryCap)
 	for {
 		start := time.Now()
 		attemptCtx, cancel := context.WithCancel(ctx)
 		cmd := exec.CommandContext(attemptCtx, "git", args...)
+		if input != nil {
+			cmd.Stdin = bytes.NewReader(input)
+		}
 		if dir != "" {
 			cmd.Dir = dir
 		}

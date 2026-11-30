@@ -1007,11 +1007,13 @@ An unlanded branch needs a restored worktree before resolve can land it.
 An interrupted close records its validated tip before merging. Retry finishes
 cleanup if that exact tip already landed, even if main has advanced. For older
 sessions without a close receipt, resolve can clean up a branch whose entire tip
-is contained in main. It starts no agent or next stage. Resolve holds a readable
-checkout with local work, including ignored files, and identifies the path to
-preserve. Unreadable residual trees are retained at a printed path under
-`.moe/session-recovery/` before cleanup continues. Those backups are never
-automatically collected.
+is contained in main. It starts no agent or next stage. Resolve can land a
+checkout whose only local files are untracked under `.codex/`. It retains
+that directory, including generated skills and any local edits within it.
+For other local changes, including ignored files, resolve identifies the
+path to preserve before retrying. Retained directories and unreadable
+residual trees have a printed path under `.moe/session-recovery/`, outside
+automatic collection.
 
 If a stage reports `session: incomplete setup`, inspect the exact branch with
 `moe session list --evidence`. When the inspection establishes a stopped owner

@@ -246,3 +246,83 @@ func TestResolveRequiresStoppedOwnerAndPreservesHiddenWork(t *testing.T) {
 		t.Fatalf("hidden tracked work lost: %q %v", got, err)
 	}
 }
+
+func TestResolveAfterStageSkillMaterialization(t *testing.T) {
+	for _, caller := range []string{"cli", "registered"} {
+		t.Run(caller, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			t.Setenv("MOE_HOME", root)
+			s, err := session.Open(root, "tele", "work", "design")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stage := stageSession{md: mustLoad(t, root, "tele", "work")}
+			if err := stage.materializeSkills(s.WorktreePath, t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			rel := run.ContentPath("tele", "work", "design")
+			tip := gittest.WriteAndCommit(t, s.WorktreePath, rel, "# Authored turn\n", "Author design")
+			writeDeadClaim(t, s, false)
+			const skill = "skills/moe-context/SKILL.md"
+			before, err := os.ReadFile(filepath.Join(s.WorktreePath, ".codex", skill))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]string{skill: string(before), ".gitignore": "*\n"}
+			if caller == "registered" {
+				want[skill] += "\nLocal skill edit.\n"
+				want["skills/moe-context/draft.md"] = "Keep ignored local work.\n"
+				for path, body := range want {
+					writeFile(t, filepath.Join(s.WorktreePath, ".codex", path), body)
+				}
+			}
+			if files := gittest.Output(t, s.WorktreePath, "status", "--porcelain"); files != "" {
+				t.Fatalf("ignored generated files show in Git status: %q", files)
+			}
+			rows, err := readSessionEvidence(t.Context(), root, sessionListRequest{Target: "tele/work"})
+			if err != nil || len(rows) != 1 || rows[0].Ownership != "stopped" || len(rows[0].Changes) < 5 {
+				t.Fatalf("session inspection: %+v %v", rows, err)
+			}
+			var kept string
+			if caller == "cli" {
+				var out, stderr bytes.Buffer
+				if code := Run([]string{"session", "resolve", s.Branch, "--revision", rows[0].Revision}, &out, &stderr); code != 0 || !strings.Contains(out.String(), "resolved "+s.Branch) {
+					t.Fatalf("CLI resolve: %d %s %s", code, &out, &stderr)
+				}
+				var ok bool
+				kept, ok = strings.CutPrefix(strings.TrimSpace(stderr.String()), "session: residual files preserved at ")
+				if !ok {
+					t.Fatalf("missing recovery path: %s", &stderr)
+				}
+			} else {
+				a := actionForSession(t, "session_resolve", rows[0])
+				tool := testTool(mustCommandCatalog(root), a.Kind)
+				origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "resolve"}
+				result, err := tool.Apply(t.Context(), a, origin)
+				if err != nil || result.State != "resolved" {
+					t.Fatalf("registered resolve: %+v %v", result, err)
+				}
+				again, err := tool.Recover(t.Context(), a, origin)
+				if err != nil || again != result {
+					t.Fatalf("registered resolve retry: %+v %v", again, err)
+				}
+				kept = result.Detail
+			}
+			if gittest.HeadSHA(t, root) != tip || git.HasRef(root, "refs/heads/"+s.Branch) {
+				t.Fatal("resolve did not land the authored commit and retire its branch")
+			}
+			if _, err := os.Lstat(s.WorktreePath); !os.IsNotExist(err) {
+				t.Fatalf("session worktree still exists: %v", err)
+			}
+			if !strings.HasPrefix(kept, filepath.Join(root, ".moe", "session-recovery")+string(filepath.Separator)) {
+				t.Fatalf("invalid recovery path %q", kept)
+			}
+			for path, wantBody := range want {
+				got, err := os.ReadFile(filepath.Join(kept, path))
+				if err != nil || string(got) != wantBody {
+					t.Fatalf("preserved %s: %q %v", path, got, err)
+				}
+			}
+		})
+	}
+}

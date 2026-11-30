@@ -16,6 +16,7 @@ import (
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/conversation/checkpoint"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -156,16 +157,32 @@ func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, 
 			result = refusedOperation(errors.New("session changed since inspection; read it again"))
 			return nil
 		}
-		if !discard && len(evidence.Changes) > 0 {
-			result = refusedOperation(fmt.Errorf("session has local work at %s; preserve it before resolving", evidence.Changes[0].Path))
-			return nil
+		retainSkills := false
+		if !discard {
+			for _, change := range evidence.Changes {
+				if !change.Untracked() || (change.Path != ".codex" && !strings.HasPrefix(change.Path, ".codex/")) {
+					result = refusedOperation(fmt.Errorf("session has local work at %s; preserve it before resolving", change.Path))
+					return nil
+				}
+				retainSkills = true
+			}
+		}
+		if retainSkills {
+			tracked, err := git.Output(s.WorktreePath, "ls-files", "--", ".codex")
+			if err != nil {
+				return err
+			}
+			if tracked != "" {
+				result = refusedOperation(errors.New("session has local work under tracked .codex; preserve it before resolving"))
+				return nil
+			}
 		}
 		state := "resolved"
 		if discard {
 			state = "abandoned"
 			err = session.Abandon(s)
 		} else {
-			err = session.Resolve(s)
+			err = session.Resolve(s, retainSkills)
 		}
 		result = conversation.ActionResult{State: state, Reference: q.Branch, Detail: strings.Join(s.RecoveryPaths, "\n")}
 		if err != nil {

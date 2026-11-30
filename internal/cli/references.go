@@ -150,7 +150,7 @@ func documentRevision(body []byte) string {
 }
 
 func referenceFile(fs *os.Root, rel string) (*referenceDocument, error) {
-	body, err := fs.ReadFile(rel)
+	body, err := atomicfile.ReadRegular(fs, rel)
 	if err != nil {
 		return nil, err
 	}
@@ -437,7 +437,15 @@ func checkProposedKnowledge(root, dir string, files map[string][]byte) error {
 	}
 	for path, body := range files {
 		rel := strings.TrimPrefix(path, filepath.ToSlash(dir)+"/")
-		if err := os.WriteFile(filepath.Join(tmp, rel), body, 0o644); err != nil {
+		oid, err := git.FilteredBlob(root, path, body)
+		if err != nil {
+			return err
+		}
+		canonical, err := git.Output(root, "cat-file", "blob", oid)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(tmp, rel), []byte(canonical), 0o644); err != nil {
 			return err
 		}
 	}
@@ -458,6 +466,11 @@ func checkProposedKnowledge(root, dir string, files map[string][]byte) error {
 // CLI writes have no conversation intent. The enclosing repo lock still keeps
 // the revision check, file changes, and scoped commit together.
 func commitLocalReference(root, msg string, files map[string][]byte) error {
+	fsRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer fsRoot.Close()
 	prior := make(map[string][]byte, len(files))
 	paths := make([]string, 0, len(files))
 	for rel := range files {
@@ -470,11 +483,7 @@ func commitLocalReference(root, msg string, files map[string][]byte) error {
 				return fmt.Errorf("reference parent is not a directory: %s", dir)
 			}
 		}
-		info, err := os.Lstat(filepath.Join(root, rel))
-		if err == nil && !info.Mode().IsRegular() {
-			return fmt.Errorf("reference is not a regular file: %s", rel)
-		}
-		body, err := os.ReadFile(filepath.Join(root, rel))
+		body, err := atomicfile.ReadRegular(fsRoot, rel)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

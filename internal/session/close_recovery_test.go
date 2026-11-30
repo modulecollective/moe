@@ -199,7 +199,7 @@ func TestResolveLegacyPartialWorktrees(t *testing.T) {
 				gittest.Run(t, root, "worktree", "remove", "--force", s.WorktreePath)
 				s.WorktreePath = ""
 			}
-			err = Resolve(s)
+			err = Resolve(s, false)
 			if shape == "unlanded" {
 				if err == nil || !branchExists(root, s.Branch) {
 					t.Fatalf("unlanded work discarded: %v", err)
@@ -349,5 +349,55 @@ func TestPendingCloseWithMissingBranchChecksIndexAndFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestCloseRecoversSkillRetentionAfterLanding(t *testing.T) {
+	root := newTestRoot(t)
+	s, err := Open(root, "moe", "r1", "design")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitInWorktree(t, s.WorktreePath, canvasRel, "saved canvas", "work: update design")
+	skills := filepath.Join(s.WorktreePath, ".codex", "skills")
+	if err := os.MkdirAll(skills, 0755); err != nil {
+		t.Fatal(err)
+	}
+	const draft = "local skill draft\n"
+	if err := os.WriteFile(filepath.Join(skills, "draft.md"), []byte(draft), 0600); err != nil {
+		t.Fatal(err)
+	}
+	canvas := filepath.Join(s.WorktreePath, canvasRel)
+	// Stop teardown after the merge, before moving the retained subtree.
+	injected := false
+	git.Hook = func(dir string, args []string, _ time.Duration, err error) {
+		if dir == root && strings.Join(args, " ") == "merge --ff-only "+s.Branch && err == nil {
+			injected = true
+			if err := os.WriteFile(canvas, []byte("intervening tracked edit"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	err = Resolve(s, true)
+	git.Hook = nil
+	if !injected || err == nil || !strings.Contains(err.Error(), "additional tracked/staged edits") {
+		t.Fatalf("did not interrupt landed close: %v", err)
+	}
+	if err := os.WriteFile(canvas, []byte("saved canvas"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := FindByBranch(root, s.Branch)
+	if err != nil || recovered == nil {
+		t.Fatalf("find: %+v %v", recovered, err)
+	}
+	if err := Close(recovered); err != nil {
+		t.Fatal(err)
+	}
+	if len(recovered.RecoveryPaths) != 1 {
+		t.Fatalf("missing retained directory: %v", recovered.RecoveryPaths)
+	}
+	got, err := os.ReadFile(filepath.Join(recovered.RecoveryPaths[0], "skills", "draft.md"))
+	if err != nil || string(got) != draft {
+		t.Fatalf("retained draft: %q %v", got, err)
 	}
 }

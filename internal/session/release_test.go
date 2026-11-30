@@ -171,7 +171,7 @@ func TestRecoveryRefusesUnsafePathsAndFailedPreservation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := Resolve(s); err == nil {
+			if err := Resolve(s, false); err == nil {
 				t.Fatal("unsafe cleanup succeeded")
 			}
 			if !branchExists(root, s.Branch) {
