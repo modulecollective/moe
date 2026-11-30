@@ -98,11 +98,11 @@ func (h *localHost) spawn(id, moeBin string, args []string, root string, logger 
 		started: time.Now(),
 		done:    make(chan struct{}), settled: make(chan struct{}), dispatched: true,
 	}
-	delete(h.procs, cs.all[id])
-	h.procs[c] = &localProc{cmd: cmd, pty: p}
+	proc := &localProc{cmd: cmd, pty: p}
+	h.procs[c] = proc
 	cs.mu.Unlock()
 	cs.register(c, "started on a local pty")
-	go h.read(c, h.procs[c], logger)
+	go h.read(c, proc, logger)
 	return c, nil
 }
 
@@ -137,13 +137,15 @@ func (h *localHost) shutdown(ctx context.Context, logger io.Writer) {
 	defer h.cancel()
 	cs := h.cs
 	cs.mu.Lock()
-	live := make([]*child, 0, len(cs.all))
-	for _, c := range cs.all {
+	live := make([]*child, 0, len(h.procs))
+	procs := make(map[*child]*localProc, len(h.procs))
+	for c, proc := range h.procs {
 		select {
 		case <-c.done:
 			// Already exited; nothing to do.
 		default:
 			live = append(live, c)
+			procs[c] = proc
 		}
 	}
 	cs.mu.Unlock()
@@ -155,7 +157,7 @@ func (h *localHost) shutdown(ctx context.Context, logger io.Writer) {
 
 	// Phase 1: two Ctrl-Cs to every live child.
 	for _, c := range live {
-		_ = h.procs[c].writeRaw([]byte{0x03})
+		_ = procs[c].writeRaw([]byte{0x03})
 	}
 	select {
 	case <-time.After(shutdownIntrGap):
@@ -163,7 +165,7 @@ func (h *localHost) shutdown(ctx context.Context, logger io.Writer) {
 		return
 	}
 	for _, c := range live {
-		_ = h.procs[c].writeRaw([]byte{0x03})
+		_ = procs[c].writeRaw([]byte{0x03})
 	}
 
 	// Phase 2: wait for natural exit.
@@ -176,7 +178,7 @@ func (h *localHost) shutdown(ctx context.Context, logger io.Writer) {
 
 	// Phase 3: hang up the master fd for stragglers.
 	for _, c := range stillLive {
-		_ = h.procs[c].pty.Close()
+		_ = procs[c].pty.Close()
 	}
 
 	// Phase 4: bounded wait for the hung-up stragglers.
@@ -207,10 +209,20 @@ func (h *localHost) read(c *child, proc *localProc, logger io.Writer) {
 		}
 	}
 	exitErr := proc.cmd.Wait()
+	// The journal retry needs the exit status, but the terminal is spent.
+	_ = proc.pty.File().Close()
+	h.cs.mu.Lock()
+	delete(h.procs, c)
+	h.cs.mu.Unlock()
 	if !h.cs.persistObservedExit(h.ctx, c, exitErr, func(format string, args ...any) { shutLogf(logger, format, args...) }) {
 		return
 	}
 	c.finish(h.cs, exitErr, logger)
+	if conversationJob(c.id) != "" {
+		h.cs.mu.Lock()
+		delete(h.cs.all, c.id)
+		h.cs.mu.Unlock()
+	}
 	close(c.settled)
 }
 

@@ -150,7 +150,7 @@ func (c *child) finish(cs *children, exitErr error, logger io.Writer) {
 			fmt.Fprintf(logger, "serve: child %s exited: %v\n", c.id, c.exitErr)
 		}
 	}
-	if notify := cs.exitNotifier(); notify != nil && !(heartbeatProject(c.id) != "" && quotaDeferred(c.exitErr)) {
+	if notify := cs.exitNotifier(); notify != nil && heartbeatProject(c.id) != "" && !quotaDeferred(c.exitErr) {
 		notify(c.id, c.exitErr)
 	}
 	if cs.onExit != nil {

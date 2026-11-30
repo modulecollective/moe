@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,10 +144,9 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 	return rideRunTo(root, projectID, runID, rideNone, false, destination, stdout, stderr)
 }
 
-// Called at the existing production quota/control admission seam, before the
-// executor runs. A receipt failure stops execution; a run guard alone is never
-// reported as started. Later stages keep their ordinary admission checks.
-func conversationLaunchAdmitted(root string, md *run.Metadata, stage string) error {
+// The owning stage records quota waits and admission before model execution.
+// This keeps the wait visible across serve restarts and between polling ticks.
+func recordConversationLaunchAdmission(root string, md *run.Metadata, stage, wait string) error {
 	if currentConversationLaunch.id == "" || currentConversationLaunch.root != root {
 		return nil
 	}
@@ -161,13 +161,22 @@ func conversationLaunchAdmitted(root string, md *run.Metadata, stage string) err
 	if (l.Scope == "design" && stage != "design") || (l.Scope == "build" && stage == "push") {
 		return errors.New("stage exceeds the recorded conversation launch scope")
 	}
-	if launchHas(l, conversation.LaunchAdmitted) {
-		return nil
+	kind := conversation.LaunchWaiting
+	if wait == "" {
+		kind = conversation.LaunchAdmitted
+		for _, event := range slices.Backward(l.Events) {
+			if event.Kind == conversation.LaunchWaiting {
+				break
+			}
+			if event.Kind == conversation.LaunchAdmitted {
+				return nil
+			}
+		}
 	}
 	endpoint := runEndpoint(root, md.Project, md.ID)
 	if endpoint == nil {
 		return errors.New("conversation launch has no execution owner endpoint")
 	}
-	_, err = store.AppendLaunch(l.ID, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchAdmitted, Owner: endpoint.Snapshot().Generation, Stage: stage})
+	_, err = store.AppendLaunch(l.ID, conversation.LaunchEvent{At: time.Now().UTC(), Kind: kind, Owner: endpoint.Snapshot().Generation, Stage: stage, Detail: wait})
 	return err
 }

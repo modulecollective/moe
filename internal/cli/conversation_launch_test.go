@@ -16,6 +16,7 @@ import (
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runopen"
@@ -25,6 +26,11 @@ import (
 )
 
 func prepareConversationStart(t *testing.T, root, source, slug, scope string) (conversation.ActionResult, conversation.Action, *actionorigin.Origin) {
+	t.Helper()
+	return prepareConversationStartInProject(t, root, "tele", source, slug, scope)
+}
+
+func prepareConversationStartInProject(t *testing.T, root, projectID, source, slug, scope string) (conversation.ActionResult, conversation.Action, *actionorigin.Origin) {
 	t.Helper()
 	store := &conversation.Store{Root: root}
 	state, err := store.Snapshot()
@@ -39,11 +45,11 @@ func prepareConversationStart(t *testing.T, root, source, slug, scope string) (c
 	if err := json.Unmarshal(turn.Events[0].Payload, &user); err != nil {
 		t.Fatal(err)
 	}
-	args := map[string]string{"project": "tele", "slug": slug, "source": source, "scope": scope}
+	args := map[string]string{"project": projectID, "slug": slug, "source": source, "scope": scope}
 	if source == "new" {
 		args["brief"] = "# Original requested brief\n\nKeep compatibility."
 	}
-	a := conversation.Action{ID: "start", MessageID: user.MessageID, Kind: "start_run", Target: "tele/" + slug, Arguments: contextRequest(t, args)}
+	a := conversation.Action{ID: "start", MessageID: user.MessageID, Kind: "start_run", Target: projectID + "/" + slug, Arguments: contextRequest(t, args)}
 	intent, err := conversation.NewEvent(turn.Reference.ID, 2, time.Now().UTC(), conversation.ActionIntent, a)
 	if err != nil {
 		t.Fatal(err)
@@ -188,8 +194,12 @@ func TestConversationLaunchQuotaWaitDoesNotClaimStarted(t *testing.T) {
 		g.after = func(d time.Duration) <-chan time.Time {
 			waits++
 			l, err := store.ReadLaunch(id)
-			if err != nil || launchHas(l, conversation.LaunchAdmitted) || l.Report().State == "started" {
-				t.Fatalf("quota wait claimed started: %+v %v", l, err)
+			if err != nil || launchHas(l, conversation.LaunchAdmitted) || l.Report().State != "waiting for quota" || !strings.Contains(l.Report().Detail, "design:") || !strings.Contains(l.Report().Detail, "waiting until") {
+				t.Fatalf("missing durable wait, stage or reset: %+v %v", l.Report(), err)
+			}
+			restarted := &conversation.Store{Root: root}
+			if got, err := restarted.ReadLaunch(id); err != nil || got.Report() != l.Report() {
+				t.Fatalf("wait lost on store restart: %+v %v", got.Report(), err)
 			}
 			if endpoint := runEndpoint(root, "tele", "fix-it"); endpoint == nil || endpoint.Snapshot().Phase != runsock.PhaseQuotaWait {
 				t.Fatal("ordinary live endpoint did not expose quota wait")
@@ -488,6 +498,37 @@ func TestConversationStartRespectsAuthoredStageBlock(t *testing.T) {
 			}
 			if result.State != "held" || result.Reference != "tele/fix-it" || !strings.Contains(result.Detail, "design gate") {
 				t.Fatalf("missing gate reason or target: %+v", result)
+			}
+		})
+	}
+}
+
+func TestConversationStartRefusesCabinetCreationAndPromotion(t *testing.T) {
+	for _, source := range []string{"new", "idea"} {
+		t.Run(source, func(t *testing.T) {
+			root := stageWorkspaceFixture(t)
+			if err := project.EnsureRoot(root, ""); err != nil {
+				t.Fatal(err)
+			}
+			const slug = "cabinet-request"
+			if source == "idea" {
+				if _, err := runopen.Open(root, project.RootID, run.Options{ID: slug, Workflow: "idea", SeedDocs: map[string]string{"idea": "# Original cabinet idea"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, _, _ := prepareConversationStartInProject(t, root, project.RootID, source, slug, "design")
+			if result.State != "refused" || !strings.Contains(result.Detail, "has no submodule") {
+				t.Fatalf("unexpected eligibility result: %+v", result)
+			}
+			runs, err := run.ScanPrefix(root, project.RootID+"/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if source == "new" && len(runs) != 0 || source == "idea" && (len(runs) != 1 || runs[0].ID != slug || runs[0].Workflow != "idea" || runs[0].Status != run.StatusInProgress) {
+				t.Fatalf("refusal changed cabinet runs: %+v", runs)
+			}
+			if state, err := (&conversation.Store{Root: root}).Snapshot(); err != nil || len(state.Launches) != 0 {
+				t.Fatalf("refusal created launch: %+v %v", state.Launches, err)
 			}
 		})
 	}

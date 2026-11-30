@@ -95,6 +95,7 @@ func (l Launch) validate() error {
 	dispatched, claimed, admitted, terminal := false, "", false, false
 	host, job := "", ""
 	finished, exited := false, false
+	waitStage := ""
 	for i, e := range l.Events {
 		if e.Sequence != uint64(i+1) || e.At.IsZero() || e.At.Location() != time.UTC {
 			return fmt.Errorf("%w: launch event envelope", ErrMalformed)
@@ -120,11 +121,19 @@ func (l Launch) validate() error {
 			}
 			claimed = e.Owner
 		case LaunchWaiting, LaunchAdmitted:
-			if claimed == "" || e.Owner != claimed || terminal || (e.Kind == LaunchAdmitted && admitted) {
+			if claimed == "" || e.Owner != claimed || terminal {
 				return fmt.Errorf("%w: child admission", ErrMalformed)
 			}
-			if e.Kind == LaunchAdmitted {
-				admitted = true
+			if e.Kind == LaunchWaiting {
+				if e.Stage == "" || e.Detail == "" {
+					return fmt.Errorf("%w: quota wait requires stage and reason", ErrMalformed)
+				}
+				waitStage = e.Stage
+			} else {
+				if admitted && (waitStage == "" || waitStage != e.Stage) {
+					return fmt.Errorf("%w: repeated admission without a stage wait", ErrMalformed)
+				}
+				admitted, waitStage = true, ""
 			}
 		case LaunchSpawnFailed:
 			if !dispatched || claimed != "" || terminal || e.Detail == "" {
@@ -174,7 +183,6 @@ func (l Launch) Settled() bool {
 func (l Launch) Report() ActionResult {
 	r := ActionResult{State: "launching", Reference: l.Target, Detail: l.ID}
 	admitted := false
-	terminal := false
 	var work LaunchEvent
 	progress := r
 	for _, e := range l.Events {
@@ -184,17 +192,13 @@ func (l Launch) Report() ActionResult {
 		case LaunchClaimed:
 			r.State, r.Detail = "launching", l.ID+": claimed by owner "+e.Owner
 		case LaunchWaiting:
-			if !admitted && !terminal {
-				r.State, r.Detail = "waiting for quota", l.ID+": "+e.Detail
-			}
+			r.State, r.Detail = "waiting for quota", l.ID+": "+e.Stage+": "+e.Detail
 		case LaunchAdmitted:
 			admitted = true
 			r.State, r.Detail = "started", l.ID+": admitted by owner "+e.Owner
 		case LaunchSpawnFailed:
-			terminal = true
 			r.State, r.Detail = "launch failed", l.ID+": "+e.Detail
 		case LaunchFinished, LaunchExited:
-			terminal = true
 			r.State = "completed"
 			if !admitted {
 				r.State = "not started"
@@ -383,6 +387,14 @@ func (s *Store) AppendLaunch(id string, event LaunchEvent) (Launch, error) {
 			observations = nil
 			for i := len(result.Events) - 1; i >= 0; i-- {
 				if result.Events[i].Kind != LaunchHostReceipt {
+					observations = result.Events[i : i+1]
+					break
+				}
+			}
+		} else if event.Kind == LaunchWaiting || event.Kind == LaunchAdmitted {
+			observations = nil
+			for i := len(result.Events) - 1; i >= 0; i-- {
+				if kind := result.Events[i].Kind; kind == LaunchWaiting || kind == LaunchAdmitted {
 					observations = result.Events[i : i+1]
 					break
 				}

@@ -58,7 +58,8 @@ func TestLaunchIntentHostReceiptAndAdmissionRemainDistinct(t *testing.T) {
 	appendEvent(LaunchEvent{Kind: LaunchWaiting, Owner: "owner-one", Stage: "design", Detail: "provider reset pending"}, "waiting for quota")
 	appendEvent(LaunchEvent{Kind: LaunchAdmitted, Owner: "owner-one", Stage: "design"}, "started")
 	// The launch can be historically admitted even if the next stage waits.
-	appendEvent(LaunchEvent{Kind: LaunchWaiting, Owner: "owner-one", Stage: "build", Detail: "next provider window"}, "started")
+	appendEvent(LaunchEvent{Kind: LaunchWaiting, Owner: "owner-one", Stage: "build", Detail: "next provider window"}, "waiting for quota")
+	appendEvent(LaunchEvent{Kind: LaunchAdmitted, Owner: "owner-one", Stage: "build"}, "started")
 	zero := 0
 	appendEvent(LaunchEvent{Kind: LaunchExited, Owner: "owner-one", ExitCode: &zero}, "completed")
 	head := gittest.HeadSHA(t, store.Root)

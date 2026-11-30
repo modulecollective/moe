@@ -399,7 +399,7 @@ func TestNaturalExitStillNotifies(t *testing.T) {
 			exited := make(chan struct{})
 			cs.onExit = func(string, time.Time, error, string) { close(exited) }
 
-			if _, err := cs.spawn("p/r", tc.bin, nil, t.TempDir(), io.Discard); err != nil {
+			if _, err := cs.spawn(heartbeatChildPrefix+"alpha", tc.bin, nil, t.TempDir(), io.Discard); err != nil {
 				t.Fatalf("spawn: %v", err)
 			}
 			select {
@@ -411,8 +411,8 @@ func TestNaturalExitStillNotifies(t *testing.T) {
 			if notified != 1 {
 				t.Fatalf("notify fired %d time(s) for a natural exit; want 1", notified)
 			}
-			if gotID != "p/r" {
-				t.Errorf("notify id = %q, want %q", gotID, "p/r")
+			if gotID != heartbeatChildPrefix+"alpha" {
+				t.Errorf("notify id = %q, want %q", gotID, heartbeatChildPrefix+"alpha")
 			}
 			if (gotErr != nil) != tc.wantErr {
 				t.Errorf("notify exitErr = %v, want non-nil: %v", gotErr, tc.wantErr)

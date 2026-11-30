@@ -267,19 +267,24 @@ func (j *conversationJobs) tick(ctx context.Context) error {
 			continue
 		}
 		label := conversationChildPrefix + id
-		child, known := s.children.get(label)
+		var child *child
+		var known bool
 		if dispatch.Host == "rex" {
 			s.children.spawnMu.Lock()
 			h, ok := s.children.host.(*rexHost)
 			var hostErr error
 			if !ok {
 				hostErr = errors.New("recorded Rex host unavailable")
-			} else if hostErr = h.reconcile(); hostErr == nil && !known {
-				var block string
-				block, hostErr = h.findLabel(label)
-				if hostErr == nil && block != "" {
-					child = h.register(label, block, true, s.opts.Logger)
-					known = true
+			} else if hostErr = h.reconcile(); hostErr == nil {
+				// Reconciliation can already have adopted the block.
+				child, known = s.children.get(label)
+				if !known {
+					var block string
+					block, hostErr = h.findLabel(label)
+					if hostErr == nil && block != "" {
+						child = h.register(label, block, true, s.opts.Logger)
+						known = true
+					}
 				}
 			}
 			if hostErr == nil && known {
@@ -303,6 +308,8 @@ func (j *conversationJobs) tick(ctx context.Context) error {
 				}
 				continue
 			}
+		} else {
+			child, known = s.children.get(label)
 		}
 		if known {
 			s.conversationHostReceipt(child)

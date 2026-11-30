@@ -3,6 +3,7 @@ package serve
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -103,17 +104,48 @@ func TestConversationLocalHandoffRecordsActualExitWithoutClaimingAdmission(t *te
 	store, l := conversationJobFixture(t)
 	bin, argv := argvRecorder(t, 7)
 	s, jobs := conversationJobServer(t, store, bin)
+	started := s.children.onStart
+	var active *child
+	var terminal *os.File
+	s.children.onStart = func(c *child) {
+		if conversationJob(c.id) != "" {
+			active = c
+			h := s.children.host.(*localHost)
+			h.cs.mu.RLock()
+			terminal = h.procs[c].pty.File()
+			h.cs.mu.RUnlock()
+		}
+		started(c)
+	}
+	notified := make(chan string, 2)
+	s.children.notify = func(id string, _ error) { notified <- id }
 	if err := jobs.tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	child, ok := s.children.get(conversationChildPrefix + l.ID)
-	if !ok {
+	if active == nil || terminal == nil {
 		t.Fatal("local host not reached")
 	}
 	select {
-	case <-child.settled:
+	case <-active.settled:
 	case <-time.After(10 * time.Second):
 		t.Fatal("local handoff did not settle")
+	}
+	if _, err := terminal.Stat(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("settled terminal still open: %v", err)
+	}
+	if _, known := s.children.get(active.id); known {
+		t.Fatal("settled handoff remains registered")
+	}
+	s.children.mu.RLock()
+	remaining := len(s.children.host.(*localHost).procs)
+	s.children.mu.RUnlock()
+	if remaining != 0 {
+		t.Fatalf("settled child still owns %d local processes", remaining)
+	}
+	select {
+	case id := <-notified:
+		t.Fatalf("explicit handoff reached sweep webhook: %s", id)
+	default:
 	}
 	got := jobResult(t, store, l.ID, "failed")
 	exit, ok := launchEvidence(got, conversation.LaunchExited)
@@ -168,6 +200,14 @@ func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing
 	h := newRexHost(fake.bin, store.Root, io.Discard)
 	h.session = "session:S"
 	installTestRex(s.children, h)
+	h.ready = false
+	started, exited := s.children.onStart, s.children.onExit
+	registrations, callbacks := 0, 0
+	s.children.onStart = func(c *child) { registrations++; started(c) }
+	s.children.onExit = func(id string, at time.Time, err error, tail string) {
+		callbacks++
+		exited(id, at, err, tail)
+	}
 	if err := jobs.tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +217,7 @@ func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing
 	}
 	fake.reply("block-ls", `{"blocks":[{"block_id":"block:original","label":"`+conversationChildPrefix+l.ID+`"}]}`, 0)
 	fake.reply("block-call", `{"last_exit":null}`, 0)
-	fake.reply("wait", "", 1)
+	fake.reply("wait", `{"exit_code":7}`, 1)
 	fake.hold("wait")
 	t.Cleanup(func() { fake.release("wait"); h.cancel(); waitRexWorkers(t, h) })
 	owner, err := runsock.Listen(runsock.RuntimeDir(), runsock.Identity{Root: store.Root, Project: "alpha", Run: "target"}, runsock.Status{Origin: runsock.Origin{Host: "rex", ConversationLaunch: l.ID}})
@@ -190,6 +230,9 @@ func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing
 	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchAdmitted, Owner: generation, Stage: "design"})
 	if err := jobs.tick(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	if registrations != 1 {
+		t.Fatalf("recovery registered the same block %d times", registrations)
 	}
 	got := jobResult(t, store, l.ID, "started")
 	receipt, ok := launchEvidence(got, conversation.LaunchHostReceipt)
@@ -205,6 +248,19 @@ func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing
 		t.Fatal(err)
 	}
 	jobResult(t, store, l.ID, "launch status unknown")
+	fake.reply("block-call", `{"last_exit":{"exit_code":7}}`, 0)
+	fake.release("wait")
+	waitRexWorkers(t, h)
+	jobResult(t, store, l.ID, "failed")
+	acknowledgments := 0
+	for _, call := range fake.calls() {
+		if strings.HasPrefix(call, "block rename ") {
+			acknowledgments++
+		}
+	}
+	if callbacks != 1 || acknowledgments != 1 {
+		t.Fatalf("recovered exit callbacks=%d acknowledgments=%d, want one each", callbacks, acknowledgments)
+	}
 }
 
 func TestConversationRexExitWaitsForDurableReceiptBeforeAcknowledgment(t *testing.T) {

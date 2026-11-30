@@ -63,6 +63,11 @@ func conversationStartRun(ctx context.Context, root string, action conversation.
 		return conversation.ActionResult{}, err
 	}
 
+	if !reconcile {
+		if err := requireRunnableProject(q.Project, sdlcWorkflow); err != nil {
+			return refused(err)
+		}
+	}
 	var md *run.Metadata
 	var err error
 	created := false

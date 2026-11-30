@@ -120,6 +120,7 @@ const (
 	// cooldownHeld: an operator control stopped the wait before admission.
 	cooldownHeld
 	cooldownChanged
+	cooldownError
 )
 
 // cooldownGate is the wait policy for one stage. One gate per stage, so
@@ -139,7 +140,7 @@ type cooldownGate struct {
 	// the wait (a hold, a park); its channel closes when one appears.
 	openHold func() (<-chan struct{}, func())
 	// onWait, when set, hears each new reason the gate is waiting.
-	onWait func(status string)
+	onWait func(status string) error
 	// selection observes configuration only, never provider quota. It allows
 	// a long provider reset sleep to yield to a newly selected plan.
 	selection func() (string, string, time.Time, error)
@@ -264,7 +265,10 @@ func (g *cooldownGate) check(ctx context.Context, agentName, model string) (outc
 			}
 			moePrintf(g.stderr, "cooldown: %s\n  %s\n", status, hint)
 			if g.onWait != nil {
-				g.onWait(status)
+				if err := g.onWait(status); err != nil {
+					moePrintf(g.stderr, "cooldown: record wait: %v\n", err)
+					return cooldownError, waited
+				}
 			}
 			lastStatus = status
 		}
@@ -481,6 +485,8 @@ func stageCooldown(g *cooldownGate, agentName, model *string, resolve func(*run.
 			return exitNotStarted
 		case cooldownHeld:
 			return exitYielded
+		case cooldownError:
+			return 1
 		}
 		if !waited {
 			return 0

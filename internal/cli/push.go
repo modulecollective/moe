@@ -308,7 +308,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		moePrintf(stderr, "%v\n", err)
 		return 1, nil
 	}
-	if err := conversationLaunchAdmitted(root, md, "push"); err != nil {
+	if err := recordConversationLaunchAdmission(root, md, "push", ""); err != nil {
 		moePrintf(stderr, "conversation launch admission: %v\n", err)
 		return 1, nil
 	}

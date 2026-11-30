@@ -959,7 +959,10 @@ func (s *stageSession) admit(sess *session.Session) int {
 	if !s.entry.release {
 		g.openHold = func() (<-chan struct{}, func()) { return watchControl(root, md, false) }
 	}
-	g.onWait = func(status string) { publishPhase(root, md, runsock.PhaseQuotaWait, docID, status) }
+	g.onWait = func(status string) error {
+		publishPhase(root, md, runsock.PhaseQuotaWait, docID, status)
+		return recordConversationLaunchAdmission(root, md, docID, status)
+	}
 	g.read = func(ctx context.Context, name, model string) (agent.Quota, error) {
 		return readStageQuota(ctx, name, model, mapToEnv(s.devEnv))
 	}
@@ -1017,7 +1020,7 @@ func (s *stageSession) admit(sess *session.Session) int {
 		}
 	}
 	if code == 0 {
-		if err := conversationLaunchAdmitted(root, md, docID); err != nil {
+		if err := recordConversationLaunchAdmission(root, md, docID, ""); err != nil {
 			moePrintf(stderr, "conversation launch admission: %v\n", err)
 			return 1
 		}
