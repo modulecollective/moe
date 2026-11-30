@@ -728,7 +728,7 @@ chore entry, and on a spec with no `design` body; on an already-design-only
 idea the flag agrees with the tag and is ignored. The bit stays in `run.json`
 afterwards as provenance.
 
-`next` is the only way anything starts:
+A dynamic sweep starts the run named by its `next` field.
 
 ```json
 {"status": "ok",
@@ -803,16 +803,13 @@ answering it — "not relevant, proceed" is prose the next turn can read.
 
 ### The heartbeat
 
-`moe serve --dynamic` is the standing consent rung, and it licenses exactly one
-thing: a resident heartbeat that looks at each project's board every five
-minutes and runs one `moe pulse new --dynamic` when any of them has something
-worth looking at. While a sweep or the ride it started is running, no other
-starts. That heartbeat is the only automatic pulse there is, and the only thing
-in the process that starts an agent at all — the web writes licences and marks,
-and the clock spends them. Stopping serve stops new sweeps. A sweep hosted in
-Rex, and the ride it carries, can finish after serve stops; Ctrl-C in its Rex
-block cancels them. [The server](reference.md#the-server-moe-serve) covers
-hosting.
+`moe serve --dynamic` arms the heartbeat. Every five minutes it checks the
+boards and runs one `moe pulse new --dynamic` when a project warrants a sweep.
+The heartbeat waits for that sweep and its ride before starting another. The
+[MoE conversation](#moe-conversation) handles explicit requests independently.
+Stopping serve stops new sweeps. A sweep hosted in Rex and the ride it carries
+can finish after serve stops. Ctrl-C in its Rex block cancels them.
+[The server](reference.md#the-server-moe-serve) covers hosting.
 
 `moe serve pause` pauses new automatic sweeps across the bureaucracy for 24
 hours; `moe serve unpause` clears it early, and `moe serve status` reports its
@@ -832,8 +829,6 @@ stage commands and typed dynamic pulses remain usable, as do HTTP, journal
 pushing and reap/GC hygiene. The tracked root `serve-pause.json` stores a
 revision and optional UTC expiry; malformed or unreadable state holds automatic
 starts and reports an error. Expiry is read-time only and creates no commit.
-
-An unarmed `moe serve` is a reader with a capture door.
 
 Both surfaces show what the heartbeat is doing, in the PULSE section that opens
 the board. `moe ui` reads the snapshot serve keeps on disk and carries its
@@ -896,12 +891,11 @@ streak, and sends no routine exit webhook. Existing failure history stays until
 a fully clean sweep.
 
 PULSE on the web and in `moe ui` shows the recorded backend/model, waiting
-reason and local, zone-marked eligibility time, even after restart or with serve
-stopped. At expiry it says eligible for quota recheck. The tick countdown is a
-check time, not a promised survey start. Pending notes remain waiting, and the
-last real pulse link stays available. Paused or unarmed serve remains the
-primary explanation of why nothing starts; quota is additional context. The
-existing web status refresh updates and clears this evidence without reloading.
+reason, local eligibility time and last real pulse link, including after a
+restart. At expiry it reports eligibility for a quota recheck. The countdown
+gives the next check time. A global pause or an unarmed heartbeat takes
+precedence over quota when explaining why a sweep is waiting. The web status
+refresh updates this evidence in place.
 
 Failure cools itself off: consecutive failed sweeps back the one sweep off
 exponentially, so a dead network or unavailable quota interface does not mint a
@@ -965,14 +959,12 @@ there: fast-forwarded onto the default branch, or pushed as a PR that the
 pulse's reconcile flips to merged or closed. Every unflagged ship — bare `moe
 sdlc push`, `!!`, and the heartbeat's rides — follows the project setting.
 
-Per project, `moe project mode <id> paused|safe|auto` caps what the heartbeat's
-clock may do. The mode binds the clock, not you: bangs, stage verbs and a
-hand-typed `moe pulse new --dynamic` run in every mode, because the typed word
-is the consent. Serve's **advance mark** is that same consent from the phone: it
-records the stage you just read as done — one journal commit, no agent — and
-`safe` starts on exactly such a mark. Serve's arming stays above all three: an
-unarmed serve starts no agent anywhere. The PULSE status line counts paused
-projects; safe mode remains visible in project controls.
+Per project, `moe project mode <id> paused|safe|auto` caps what an armed
+heartbeat may start. Bangs, stage verbs, a hand-typed `moe pulse new --dynamic`
+and explicit conversation requests carry the operator's consent in every mode.
+Serve's **advance mark** records the stage you just read as done. In `safe`
+mode the heartbeat may act on that mark. The PULSE status line counts paused
+projects, and project controls show safe mode.
 
 [Project mode and ship route](reference.md#project-mode-and-ship-route) lists
 each value, the per-invocation overrides and where the setting is stored.

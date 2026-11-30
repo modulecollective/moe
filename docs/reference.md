@@ -360,12 +360,10 @@ running, commits sit on local main until `moe sync` or the next serve start
 takes them — `git status` in the bureaucracy says how many are waiting, and
 serve's log carries any push failure.
 
-`--dynamic` (or a non-empty `MOE_SERVE_DYNAMIC`) is the standing consent rung:
-it starts the resident heartbeat, a ticker that runs one `moe pulse new
---dynamic` at a time when any project's board warrants it. Unarmed, the ticker
-never fires and ordinary journal steering waits for a sweep. Explicit MoE
-requests retain their own consent. Stopping the process prevents new sweeps. [The heartbeat](workflows.md#the-heartbeat) describes
-when it sweeps.
+`--dynamic` (or a non-empty `MOE_SERVE_DYNAMIC`) starts the resident
+heartbeat. It runs one `moe pulse new --dynamic` at a time when a project's
+board warrants it. Stopping serve prevents new automatic sweeps. See
+[The heartbeat](workflows.md#the-heartbeat) for its admission rules.
 
 When automatic sweeps or the conversation are enabled, serve looks for a local
 Rex server. With a usable server, serve runs its sweeps in a Rex session named
@@ -1021,15 +1019,11 @@ when recovery needs that mirror.
 
 These notes apply only to state or processes left by an older MoE binary.
 
-Stop older serve/chat processes before starting the upgraded service: the new
-conversation has one root-owned coordinator and lifetime lock. Use `/moe` or
-`:moe` inside `moe ui`; project-chat creation/continuation and pulse input are
-retired. Original chat canvases/transcripts and any legacy
-`projects/_cabinet/pulse-notes.json` stay inert, with no automatic import or
-replay. Use `conversation.turn` to configure replies. Committed originals are readable via
-`moe archive` even without serve, including sparse stage snapshots. A stopped
-send stays a private draft and never starts a server.
-
+Restart serve after upgrading to make the shared conversation available at
+`/moe` and at `:moe` inside `moe ui`. These replace project-chat creation,
+continuation and pulse input. Existing chat canvases and transcripts remain
+readable. Any legacy `projects/_cabinet/pulse-notes.json` stays inert. The
+replacement starts its own history and uses the `conversation.turn` selector.
 
 `moe sdlc code` and `moe sdlc test` are retired: they print the build command
 and start nothing. A run started before build existed keeps its code and test
