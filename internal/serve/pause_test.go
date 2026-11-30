@@ -21,32 +21,26 @@ import (
 func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	s := pulseServer(t, true)
 	root := s.opts.Root
-	boards := []string{"/", "/?project=alpha"}
-	assertBoards := func(pause string) {
+	assertBoard := func(pause string) {
 		t.Helper()
-		for _, path := range boards {
-			body := getBody(t, s, path)
-			pulse := htmlSection(t, body, `id="pulse">`, "</section>")
-			cluster := htmlSection(t, pulse, `<a href="/serve" data-serve-cluster>`, "</a>")
-			if strings.Contains(pulse, "<form") || strings.Contains(pulse, "Automatic sweeps") ||
-				strings.Contains(body, `id="serve-pause"`) {
-				t.Fatalf("%s rendered a pause form: %s", path, pulse)
-			}
-			for _, want := range []string{"serve armed · up", "· next"} {
-				if !strings.Contains(cluster, want) {
-					t.Fatalf("%s missing %q: %s", path, want, cluster)
-				}
-			}
-			if pause == "" {
-				if strings.Contains(cluster, "automatic sweep") {
-					t.Fatalf("%s reported inactive pause: %s", path, cluster)
-				}
-			} else if strings.Count(pulse, pause) != 1 || !strings.Contains(cluster, pause) {
-				t.Fatalf("%s should report %q once in its status link: %s", path, pause, pulse)
+		body := getBody(t, s, "/")
+		pulse := htmlSection(t, body, `id="pulse">`, "</section>")
+		cluster := htmlSection(t, pulse, `<a href="/serve" data-serve-cluster>`, "</a>")
+		if strings.Contains(pulse, "<form") || strings.Contains(pulse, "Automatic sweeps") ||
+			strings.Contains(body, `id="serve-pause"`) {
+			t.Fatalf("dashboard rendered a pause control: %s", pulse)
+		}
+		for _, want := range []string{"serve armed · up", "· next"} {
+			if !strings.Contains(cluster, want) {
+				t.Fatalf("dashboard status link missing %q: %s", want, cluster)
 			}
 		}
-		if body := getBody(t, s, "/projects/alpha"); strings.Contains(body, `id="serve-pause"`) {
-			t.Fatal("project hub rendered the global pause form")
+		if pause == "" {
+			if strings.Contains(cluster, "automatic sweep") {
+				t.Fatalf("dashboard reported inactive pause: %s", cluster)
+			}
+		} else if strings.Count(body, pause) != 1 || !strings.Contains(cluster, pause) {
+			t.Fatalf("dashboard should report %q once in its status link: %s", pause, pulse)
 		}
 	}
 	observe := func() map[string]string {
@@ -57,7 +51,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 		}
 		return refresh
 	}
-	assertBoards("")
+	assertBoard("")
 	body := getBody(t, s, "/serve")
 	for _, want := range []string{"new automatic sweeps unpaused", "Pause for 24 hours", `action="/serve/pause"`, `name="revision" value="0"`} {
 		if !strings.Contains(body, want) {
@@ -87,7 +81,16 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 		t.Fatalf("stale: %d %s", stale.Code, stale.Body)
 	}
 	deadline := state.Summary(time.Now())
-	assertBoards(deadline)
+	assertBoard(deadline)
+	hub := getBody(t, s, "/projects/alpha")
+	if !strings.Contains(hub, `<form method="post" action="/projects/alpha/mode"`) {
+		t.Fatal("project hub lacks the alpha mode form")
+	}
+	for _, unwanted := range []string{`id="pulse"`, deadline, `id="serve-pause"`} {
+		if strings.Contains(hub, unwanted) {
+			t.Fatalf("project hub rendered global pause UI %q", unwanted)
+		}
+	}
 	body = getBody(t, s, "/serve")
 	if !strings.Contains(body, deadline) || !strings.Contains(body, `action="/serve/unpause"`) || !strings.Contains(body, ">Unpause</button>") {
 		t.Fatalf("paused view: %s", body)
@@ -99,7 +102,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	if r := postForm(t, s, "/serve/unpause", "revision="+revision); r.Code != http.StatusSeeOther {
 		t.Fatalf("unpause: %d %s", r.Code, r.Body.String())
 	}
-	assertBoards("")
+	assertBoard("")
 	if refresh := observe(); strings.Contains(refresh["__serve_cluster"], deadline) || refresh["__pause_active"] != "false" {
 		t.Fatalf("unpaused refresh: %v", refresh)
 	}
@@ -109,7 +112,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	head = gittest.HeadSHA(t, root)
-	assertBoards("")
+	assertBoard("")
 	refresh := observe()
 	if strings.Contains(refresh["__serve_cluster"], "automatic sweep") || refresh["__pause_active"] != "false" || refresh["__pause_revision"] != fmt.Sprint(state.Revision) || refresh["__pause_summary"] != "new automatic sweeps unpaused" {
 		t.Fatalf("expired refresh: %v", refresh)
@@ -133,7 +136,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	const unavailable = "automatic sweep pause unavailable"
-	assertBoards(unavailable)
+	assertBoard(unavailable)
 	if body := getBody(t, s, "/serve"); !strings.Contains(body, unavailable) || !strings.Contains(body, "<button disabled>Pause for 24 hours</button>") {
 		t.Fatal("malformed state hidden")
 	}
