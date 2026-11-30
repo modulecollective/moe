@@ -45,3 +45,41 @@ func TestConversationOpenExactlyOnceAndArgumentsStayBound(t *testing.T) {
 		t.Fatalf("dirty: %s", status)
 	}
 }
+
+func TestConversationOpenLostAcknowledgmentPreservesCommittedRun(t *testing.T) {
+	root := newIdeaBureaucracy(t, "alpha", "seed", "# seed\n")
+	origin := &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: "create"}
+	opts := run.Options{IDBase: "requested", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Original brief\n"}}
+	before := gittest.HeadSHA(t, root)
+	if md, found, err := FindOpenOrigin(root, "alpha", opts, origin); err != nil || found || md != nil {
+		t.Fatalf("missing receipt lookup: %+v %v %v", md, found, err)
+	}
+	if gittest.HeadSHA(t, root) != before {
+		t.Fatal("missing receipt allocated a run")
+	}
+	gittest.LoseCommitAcknowledgment(t)
+	if _, err := OpenWithOrigin(root, "alpha", opts, origin); err == nil || !strings.Contains(err.Error(), "files preserved") {
+		t.Fatalf("lost acknowledgment not reported: %v", err)
+	}
+	if gittest.HeadSHA(t, root) == before {
+		t.Fatal("test missed committed creation")
+	}
+	if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
+		t.Fatalf("committed run removed: %s", status)
+	}
+	head := gittest.HeadSHA(t, root)
+	md, found, err := FindOpenOrigin(root, "alpha", opts, origin)
+	if err != nil || !found || md.ID != "requested" || len(md.Documents) != 0 {
+		t.Fatalf("creation recovery: %+v %v %v", md, found, err)
+	}
+	if retry, err := OpenWithOrigin(root, "alpha", opts, origin); err != nil || retry.ID != md.ID {
+		t.Fatalf("retry: %+v %v", retry, err)
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("recovery/retry made a second creation")
+	}
+	opts.SeedDocs["design"] = "changed body"
+	if _, _, err := FindOpenOrigin(root, "alpha", opts, origin); !errors.Is(err, actionorigin.ErrConflict) {
+		t.Fatalf("changed lookup accepted: %v", err)
+	}
+}

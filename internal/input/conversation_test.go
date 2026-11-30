@@ -2,6 +2,7 @@ package input
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -112,5 +113,73 @@ func TestConversationInputCommitFailureLeavesNoEffectReceipt(t *testing.T) {
 	first, err := AddWithOrigin(root, "moe", "target", "note", origin)
 	if err != nil || first.ID != 1 {
 		t.Fatalf("retry: %+v %v", first, err)
+	}
+}
+
+func TestConversationInputLostCommitAcknowledgmentPreservesCommittedEffect(t *testing.T) {
+	for _, answer := range []bool{false, true} {
+		t.Run(fmt.Sprintf("answer=%v", answer), func(t *testing.T) {
+			root := seedRoot(t)
+			seedRun(t, root, "target")
+			id := 0
+			if answer {
+				id = ask(t, root, "target").ID
+			}
+			origin := conversationOrigin("lost-ack")
+			write := func() (Entry, error) {
+				if answer {
+					return AnswerWithOrigin(root, "moe", "target", id, "original text", origin)
+				}
+				return AddWithOrigin(root, "moe", "target", "original text", origin)
+			}
+			find := func() (Entry, bool, error) {
+				if answer {
+					return FindAnswerOrigin(root, "moe", "target", id, "original text", origin)
+				}
+				return FindNoteOrigin(root, "moe", "target", "original text", origin)
+			}
+			before := gittest.HeadSHA(t, root)
+			gittest.LoseCommitAcknowledgment(t)
+			if _, err := write(); err == nil || !strings.Contains(err.Error(), "files preserved") {
+				t.Fatalf("lost acknowledgement not reported uncertain: %v", err)
+			}
+			if gittest.HeadSHA(t, root) == before {
+				t.Fatal("test missed committed-effect window")
+			}
+			if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
+				t.Fatalf("committed input was rolled back: %s", status)
+			}
+			head := gittest.HeadSHA(t, root)
+			entry, found, err := find()
+			if err != nil || !found || entry.Text != "original text" || !entry.Pending() {
+				t.Fatalf("receipt lookup: %+v %v %v", entry, found, err)
+			}
+			if retry, err := write(); err != nil || retry.ID != entry.ID {
+				t.Fatalf("retry: %+v %v", retry, err)
+			}
+			if gittest.HeadSHA(t, root) != head {
+				t.Fatal("lookup/retry duplicated effect")
+			}
+		})
+	}
+}
+
+func TestConversationInputReceiptLookupNeverPerformsMissingEffect(t *testing.T) {
+	root := seedRoot(t)
+	seedRun(t, root, "target")
+	ping := ask(t, root, "target")
+	head := gittest.HeadSHA(t, root)
+	if _, found, err := FindNoteOrigin(root, "moe", "target", "note", conversationOrigin("never-note")); err != nil || found {
+		t.Fatalf("missing note: %v %v", found, err)
+	}
+	if _, found, err := FindAnswerOrigin(root, "moe", "target", ping.ID, "answer", conversationOrigin("never-answer")); err != nil || found {
+		t.Fatalf("missing answer: %v %v", found, err)
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("receipt lookup wrote an effect")
+	}
+	f, err := Load(root, "moe", "target")
+	if err != nil || len(f.Notes) != 1 || !f.Notes[0].Open() {
+		t.Fatalf("lookup changed inputs: %+v %v", f, err)
 	}
 }

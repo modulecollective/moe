@@ -132,11 +132,7 @@ func Open(root, projectID string, opts run.Options) (*run.Metadata, error) {
 // receipt in the same commit. Retrying a committed open never allocates a new
 // slug or starts an agent. Callers invoke guarded execution separately.
 func OpenWithOrigin(root, projectID string, opts run.Options, origin *actionorigin.Origin) (*run.Metadata, error) {
-	bound, err := origin.Bind(struct {
-		Project, ID, IDBase, Workflow, Workspace, Agent, SubjectFrom, ReopenOf, PromoteTo, SpawnedBy, Intent string
-		SeedDocs                                                                                             map[string]string
-		DesignOnly                                                                                           bool
-	}{projectID, opts.ID, opts.IDBase, opts.Workflow, opts.Workspace, opts.Agent, opts.SubjectFrom, opts.ReopenOf, opts.PromoteTo, opts.SpawnedBy, opts.Intent, opts.SeedDocs, opts.DesignOnly})
+	bound, err := bindOpenOrigin(projectID, opts, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -855,4 +851,34 @@ func (s fileSnap) restore(root string, cause error) error {
 		return fmt.Errorf("runopen: commit failed (%w); restoring %s also failed: %v", cause, s.rel, err)
 	}
 	return fmt.Errorf("runopen: commit failed, nothing recorded: %w", cause)
+}
+
+func bindOpenOrigin(projectID string, opts run.Options, origin *actionorigin.Origin) (trailers.Block, error) {
+	return origin.Bind(struct {
+		Project, ID, IDBase, Workflow, Workspace, Agent, SubjectFrom, ReopenOf, PromoteTo, SpawnedBy, Intent string
+		SeedDocs                                                                                             map[string]string
+		DesignOnly                                                                                           bool
+	}{projectID, opts.ID, opts.IDBase, opts.Workflow, opts.Workspace, opts.Agent, opts.SubjectFrom, opts.ReopenOf, opts.PromoteTo, opts.SpawnedBy, opts.Intent, opts.SeedDocs, opts.DesignOnly})
+}
+
+// FindOpenOrigin recovers creation alone. It does not allocate another slug,
+// validate the target as live, or dispatch any stage execution.
+func FindOpenOrigin(root, projectID string, opts run.Options, origin *actionorigin.Origin) (md *run.Metadata, found bool, err error) {
+	bound, err := bindOpenOrigin(projectID, opts, origin)
+	if err != nil {
+		return nil, false, err
+	}
+	err = repolock.With(root, repolock.Options{Purpose: "run-new-reconcile", Run: projectID}, func() error {
+		receipt, exists, lookupErr := actionorigin.Find(root, bound)
+		if lookupErr != nil || !exists {
+			return lookupErr
+		}
+		if receipt.Project != projectID {
+			return actionorigin.ErrConflict
+		}
+		md, lookupErr = run.Load(root, receipt.Project, receipt.Run)
+		found = lookupErr == nil
+		return lookupErr
+	})
+	return
 }

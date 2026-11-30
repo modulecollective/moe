@@ -233,12 +233,12 @@ func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Ori
 	if text == "" {
 		return Entry{}, fmt.Errorf("%w: note has no text", ErrEmpty)
 	}
-	bound, err := origin.Bind(struct{ Kind, Project, Run, Text string }{"note", projectID, runID, text})
+	bound, err := bindNoteOrigin(origin, projectID, runID, text)
 	if err != nil {
 		return Entry{}, err
 	}
 	var e Entry
-	err = commit(root, Path(projectID, runID), projectID+"/"+runID, "input-add", func() (File, string, error) {
+	err = commitWithOrigin(root, Path(projectID, runID), projectID+"/"+runID, "input-add", bound, func() (File, string, error) {
 		if entry, found, err := priorOriginEntry(root, projectID, runID, bound, false); err != nil {
 			return File{}, "", err
 		} else if found {
@@ -326,16 +326,12 @@ func AnswerWithOrigin(root, projectID, runID string, id int, text string, origin
 	if origin != nil && id <= 0 {
 		return Entry{}, ErrStalePing
 	}
-	bound, err := origin.Bind(struct {
-		Kind, Project, Run string
-		ID                 int
-		Text               string
-	}{"answer", projectID, runID, id, text})
+	bound, err := bindAnswerOrigin(origin, projectID, runID, id, text)
 	if err != nil {
 		return Entry{}, err
 	}
 	var answered Entry
-	err = commit(root, Path(projectID, runID), projectID+"/"+runID, "input-answer", func() (File, string, error) {
+	err = commitWithOrigin(root, Path(projectID, runID), projectID+"/"+runID, "input-answer", bound, func() (File, string, error) {
 		if entry, found, err := priorOriginEntry(root, projectID, runID, bound, true); err != nil {
 			return File{}, "", err
 		} else if found {
@@ -541,6 +537,10 @@ var testLocked func()
 // rel is the record's path relative to root; label is the lock's
 // advisory scope ("<project>/<run>" for a run's record).
 func commit(root, rel, label, purpose string, prepare func() (File, string, error)) error {
+	return commitWithOrigin(root, rel, label, purpose, trailers.Block{}, prepare)
+}
+
+func commitWithOrigin(root, rel, label, purpose string, bound trailers.Block, prepare func() (File, string, error)) error {
 	err := repolock.With(root, repolock.Options{
 		Purpose: purpose,
 		Run:     label,
@@ -562,6 +562,14 @@ func commit(root, rel, label, purpose string, prepare func() (File, string, erro
 		if err := commitFile(root, msg, rel); err != nil {
 			if errors.Is(err, run.ErrNothingToCommit) {
 				return err
+			}
+			if bound.ConversationAction != "" {
+				// Git may update HEAD and lose its acknowledgement. Restoring the
+				// old bytes then would erase a committed effect from the live tree.
+				_, found, lookupErr := actionorigin.Find(root, bound)
+				if found || lookupErr != nil {
+					return fmt.Errorf("input: commit outcome requires reconciliation; files preserved: %w", errors.Join(err, lookupErr))
+				}
 			}
 			return prev.restore(root, err)
 		}
@@ -753,4 +761,44 @@ func priorOriginEntry(root, projectID, runID string, bound trailers.Block, answe
 		return Entry{}, false, errors.New("input: conversation receipt entry missing")
 	}
 	return f.Notes[id-1], true, nil
+}
+
+func bindNoteOrigin(origin *actionorigin.Origin, projectID, runID, text string) (trailers.Block, error) {
+	return origin.Bind(struct{ Kind, Project, Run, Text string }{"note", projectID, runID, strings.TrimSpace(text)})
+}
+
+func bindAnswerOrigin(origin *actionorigin.Origin, projectID, runID string, id int, text string) (trailers.Block, error) {
+	return origin.Bind(struct {
+		Kind, Project, Run string
+		ID                 int
+		Text               string
+	}{"answer", projectID, runID, id, strings.TrimSpace(text)})
+}
+
+// FindNoteOrigin reads the ordinary committed receipt and current delivery state.
+// It never adds a note, even if the original effect did not commit.
+func FindNoteOrigin(root, projectID, runID, text string, origin *actionorigin.Origin) (Entry, bool, error) {
+	bound, err := bindNoteOrigin(origin, projectID, runID, text)
+	if err != nil {
+		return Entry{}, false, err
+	}
+	return findOriginEntry(root, projectID, runID, bound, false)
+}
+
+// FindAnswerOrigin addresses the original exact ping, never whichever is open now.
+func FindAnswerOrigin(root, projectID, runID string, id int, text string, origin *actionorigin.Origin) (Entry, bool, error) {
+	bound, err := bindAnswerOrigin(origin, projectID, runID, id, text)
+	if err != nil {
+		return Entry{}, false, err
+	}
+	return findOriginEntry(root, projectID, runID, bound, true)
+}
+
+func findOriginEntry(root, projectID, runID string, bound trailers.Block, answer bool) (entry Entry, found bool, err error) {
+	err = repolock.With(root, repolock.Options{Purpose: "input-reconcile", Run: projectID + "/" + runID}, func() error {
+		var lookupErr error
+		entry, found, lookupErr = priorOriginEntry(root, projectID, runID, bound, answer)
+		return lookupErr
+	})
+	return
 }

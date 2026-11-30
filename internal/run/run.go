@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/git"
 	projectpkg "github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -339,7 +340,9 @@ func Dir(projectID, id string) string {
 // The caller must hold the repository lock through New. Once New owns
 // a fresh directory with an empty index namespace, returned failures
 // remove its files and index entries. Cleanup failures report both causes;
-// successful cleanup reports "nothing recorded". Unrelated paths are preserved.
+// successful cleanup reports "nothing recorded". Conversation-origin failures
+// preserve files when a committed receipt exists or its lookup is uncertain.
+// Unrelated paths are preserved.
 func New(root, projectID string, opts Options) (md *Metadata, err error) {
 	if !projectpkg.ValidID(projectID) {
 		return nil, fmt.Errorf("run: project id %q must match %s", projectID, idPattern)
@@ -449,6 +452,16 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 	defer func() {
 		if err == nil {
 			return
+		}
+		if opts.Trailers.ConversationAction != "" {
+			// A failed acknowledgement does not prove Git failed to commit.
+			// Preserve the owned directory/index until that receipt is settled.
+			_, found, lookupErr := actionorigin.Find(root, opts.Trailers)
+			if found || lookupErr != nil {
+				md = nil
+				err = fmt.Errorf("run: commit outcome requires reconciliation; files preserved: %w", errors.Join(err, lookupErr))
+				return
+			}
 		}
 		causes := []error{err}
 		args := append([]string{"update-index", "--force-remove", "--"}, addPaths...)
