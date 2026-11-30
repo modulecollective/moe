@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -201,6 +202,7 @@ func (o *Owner) Recover(store *Store, at time.Time) error {
 	}
 	var pending []recovery
 	known := map[string]bool{}
+	intents := map[string]Action{}
 	// Validate everything before importing anything, so corrupt runtime state
 	// cannot be partly consumed and then mistaken for a healthy startup.
 	for _, ref := range state.Turns {
@@ -208,6 +210,14 @@ func (o *Owner) Recover(store *Store, at time.Time) error {
 		turn, err := readTurn(store.Root, head, ref)
 		if err != nil {
 			return err
+		}
+		for _, event := range turn.Events {
+			if event.Kind != ActionIntent {
+				continue
+			}
+			var action Action
+			_ = json.Unmarshal(event.Payload, &action)
+			intents[ref.ID+"/"+action.ID] = action
 		}
 		events := turn.Events
 		partialTail := false
@@ -240,6 +250,16 @@ func (o *Owner) Recover(store *Store, at time.Time) error {
 			events = append(events, terminal)
 		}
 		pending = append(pending, recovery{turn, events, path})
+	}
+	for _, id := range state.Launches {
+		launch, err := readLaunch(store.Root, head, id)
+		if err != nil {
+			return err
+		}
+		intent, exists := intents[launch.Origin.Turn+"/"+launch.Origin.Action]
+		if launch.Origin.Conversation != state.ID || !exists || !sameJSON(intent, launch.Action) {
+			return fmt.Errorf("%w: launch has no matching committed action intent", ErrConflict)
+		}
 	}
 	entries, err := os.ReadDir(filepath.Join(o.root, ".moe", "conversation", "spool"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

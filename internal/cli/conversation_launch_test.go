@@ -1,0 +1,383 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runcontrol"
+	"github.com/modulecollective/moe/internal/runopen"
+	"github.com/modulecollective/moe/internal/runowner"
+	"github.com/modulecollective/moe/internal/runsock"
+)
+
+func prepareConversationStart(t *testing.T, root, source, slug, scope string) (conversation.ActionResult, conversation.Action, *actionorigin.Origin) {
+	t.Helper()
+	store := &conversation.Store{Root: root}
+	state, err := store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := store.Accept("request-"+strconv.FormatUint(state.NextAcceptance, 10), "Please start the requested work.", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var user conversation.OperatorMessage
+	if err := json.Unmarshal(turn.Events[0].Payload, &user); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]string{"project": "tele", "slug": slug, "source": source, "scope": scope}
+	if source == "new" {
+		args["brief"] = "# Original requested brief\n\nKeep compatibility."
+	}
+	a := conversation.Action{ID: "start", MessageID: user.MessageID, Kind: "start_run", Target: "tele/" + slug, Arguments: contextRequest(t, args)}
+	intent, err := conversation.NewEvent(turn.Reference.ID, 2, time.Now().UTC(), conversation.ActionIntent, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn.Events = append(turn.Events, intent)
+	if err := store.Checkpoint(turn.Reference.ID, turn.Events, nil); err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := &actionorigin.Origin{Conversation: state.ID, Turn: turn.Reference.ID, Action: a.ID, Message: user.MessageID}
+	result, err := serveOptions(root, io.Discard).ConversationActions["start_run"](context.Background(), a, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome := a
+	outcome.Outcome, outcome.Reference, outcome.Detail = result.State, result.Reference, result.Detail
+	event, err := conversation.NewEvent(turn.Reference.ID, 3, time.Now().UTC(), conversation.ActionOutcome, outcome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal, err := conversation.NewEvent(turn.Reference.ID, 4, time.Now().UTC(), conversation.Terminal, conversation.TurnStatus{State: "completed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn.Events = append(turn.Events, event, terminal)
+	if err := store.Checkpoint(turn.Reference.ID, turn.Events, nil); err != nil {
+		t.Fatal(err)
+	}
+	return result, a, origin
+}
+
+func conversationLaunchBackend(t *testing.T, root, id string) string {
+	t.Helper()
+	calls := filepath.Join(t.TempDir(), "native-calls")
+	t.Setenv("MOE_FORCE_AGENT", "claude")
+	t.Setenv("MOE_LAUNCH_TEST_RECORD", filepath.Join(root, conversation.Directory, "launches", id+".json"))
+	t.Setenv("MOE_LAUNCH_TEST_CALLS", calls)
+	fakeClaudeOnPath(t, `#!/usr/bin/env python3
+import json, os, re, sys
+with open(os.environ['MOE_LAUNCH_TEST_RECORD']) as f: launch=json.load(f)
+assert any(e['kind']=='admitted' for e in launch['events']), 'model ran before durable child admission'
+assert launch['scope'] in ('design','build')
+prompt=sys.argv[sys.argv.index('--append-system-prompt')+1]
+build=re.search(r'Your canvases for this document are these files, all writable:\n((?: +/[^\n]+\n)+)', prompt)
+single=re.search(r'Your canvas for this document is the single file:\n +([^\n]+)', prompt)
+paths=[line.strip() for line in build.group(1).splitlines()] if build else [single.group(1).strip()]
+with open(os.environ['MOE_LAUNCH_TEST_CALLS'],'a') as f: f.write(json.dumps(paths)+'\n')
+for path in paths:
+    with open(path,'w') as f: f.write('# Original fake stage output\n\n## Gate\n\n'+'`+"```"+`json\n{"status":"ready"}\n'+'`+"```"+`\n\n## Notes\n\nVerified fake stage result.\n')
+`)
+	return calls
+}
+
+func TestConversationLaunchRunsOrdinaryScopedStagesAfterAdmission(t *testing.T) {
+	for _, scope := range []string{"design", "build"} {
+		t.Run(scope, func(t *testing.T) {
+			root := stageWorkspaceFixture(t)
+			result, _, origin := prepareConversationStart(t, root, "run", "fix-it", scope)
+			if result.State != "launching" {
+				t.Fatalf("preparation: %+v", result)
+			}
+			id := conversation.LaunchID(origin)
+			store := &conversation.Store{Root: root}
+			if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+				t.Fatal(err)
+			}
+			calls := conversationLaunchBackend(t, root, id)
+			var out, errb bytes.Buffer
+			if code := runConversationLaunch([]string{id}, &out, &errb); code != 0 {
+				t.Fatalf("launch exit %d:\n%s\n%s", code, out.String(), errb.String())
+			}
+			l, err := store.ReadLaunch(id)
+			if err != nil || l.Report().State != "completed" || !launchHas(l, conversation.LaunchAdmitted) {
+				t.Fatalf("launch result: %+v %v", l, err)
+			}
+			body, err := os.ReadFile(calls)
+			want := 1
+			if scope == "build" {
+				want = 3
+			}
+			if err != nil || len(strings.Split(strings.TrimSpace(string(body)), "\n")) != want {
+				t.Fatalf("wrong native stages: %q %v", body, err)
+			}
+			if scope == "build" && (!strings.Contains(string(body), "/build/") || !strings.Contains(string(body), "/review/")) {
+				t.Fatalf("build scope did not drive build/review: %s", body)
+			}
+			md, err := run.Load(root, "tele", "fix-it")
+			if err != nil || md.Status != run.StatusInProgress {
+				t.Fatalf("bounded scope shipped: %+v %v", md, err)
+			}
+			head := gittest.HeadSHA(t, root)
+			if code := runConversationLaunch([]string{id}, io.Discard, &errb); code != 0 {
+				t.Fatalf("spent retry: %d %s", code, errb.String())
+			}
+			if gittest.HeadSHA(t, root) != head {
+				t.Fatal("spent launch ran again")
+			}
+			if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
+				t.Fatalf("dirty after launch: %s", status)
+			}
+		})
+	}
+}
+
+func TestConversationLaunchQuotaWaitDoesNotClaimStarted(t *testing.T) {
+	root := stageWorkspaceFixture(t)
+	result, _, origin := prepareConversationStart(t, root, "run", "fix-it", "design")
+	if result.State != "launching" {
+		t.Fatal(result)
+	}
+	id := conversation.LaunchID(origin)
+	store := &conversation.Store{Root: root}
+	if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+		t.Fatal(err)
+	}
+	calls := conversationLaunchBackend(t, root, id)
+	oldRead, oldGate := readStageQuota, newCooldownGate
+	t.Cleanup(func() { readStageQuota, newCooldownGate = oldRead, oldGate })
+	now := time.Now()
+	reads, waits := 0, 0
+	readStageQuota = func(context.Context, string, string, []string) (agent.Quota, error) {
+		reads++
+		if reads == 1 {
+			return agent.Quota{Windows: []agent.QuotaWindow{{ID: "test", UsedPercent: 99, ResetsAt: now.Add(time.Minute)}}}, nil
+		}
+		return agent.Quota{Windows: []agent.QuotaWindow{{ID: "test", UsedPercent: 10}}}, nil
+	}
+	newCooldownGate = func(resume string, stderr io.Writer) *cooldownGate {
+		g := oldGate(resume, stderr)
+		g.now = func() time.Time { return now }
+		g.start = now
+		g.after = func(d time.Duration) <-chan time.Time {
+			waits++
+			l, err := store.ReadLaunch(id)
+			if err != nil || launchHas(l, conversation.LaunchAdmitted) || l.Report().State == "started" {
+				t.Fatalf("quota wait claimed started: %+v %v", l, err)
+			}
+			if endpoint := runEndpoint(root, "tele", "fix-it"); endpoint == nil || endpoint.Snapshot().Phase != runsock.PhaseQuotaWait {
+				t.Fatal("ordinary live endpoint did not expose quota wait")
+			}
+			if _, err := os.Stat(calls); !os.IsNotExist(err) {
+				t.Fatalf("model ran during quota wait: %v", err)
+			}
+			now = now.Add(d)
+			ch := make(chan time.Time, 1)
+			ch <- now
+			return ch
+		}
+		return g
+	}
+	var out, errb bytes.Buffer
+	if code := runConversationLaunch([]string{id}, &out, &errb); code != 0 {
+		t.Fatalf("quota launch %d: %s %s", code, out.String(), errb.String())
+	}
+	if reads < 2 || waits == 0 {
+		t.Fatalf("quota path not driven: reads=%d waits=%d", reads, waits)
+	}
+}
+
+func TestConversationStartAndChildPreserveHoldsAndOwners(t *testing.T) {
+	for _, state := range []string{"held", "owned", "held-after-intent"} {
+		t.Run(state, func(t *testing.T) {
+			root := stageWorkspaceFixture(t)
+			if state == "held" {
+				if _, err := runcontrol.Submit(root, "tele", "fix-it", runcontrol.Request{ID: "hold", Kind: runcontrol.KindPause}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if state == "owned" {
+				h, err := runowner.Acquire(root, "tele", "fix-it")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer h.Release()
+			}
+			result, _, origin := prepareConversationStart(t, root, "run", "fix-it", "build")
+			want := "held"
+			if state == "owned" {
+				want = "already running"
+			}
+			store := &conversation.Store{Root: root}
+			if state != "held-after-intent" {
+				if result.State != want {
+					t.Fatalf("guard bypassed: %+v", result)
+				}
+				snapshot, err := store.Snapshot()
+				if err != nil || len(snapshot.Launches) != 0 {
+					t.Fatalf("refused request prepared a launch: %+v %v", snapshot, err)
+				}
+				return
+			}
+			if result.State != "launching" {
+				t.Fatal(result)
+			}
+			id := conversation.LaunchID(origin)
+			if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+				t.Fatal(err)
+			}
+			calls := conversationLaunchBackend(t, root, id)
+			if _, err := runcontrol.Submit(root, "tele", "fix-it", runcontrol.Request{ID: "late-hold", Kind: runcontrol.KindPause}); err != nil {
+				t.Fatal(err)
+			}
+			var errb bytes.Buffer
+			if code := runConversationLaunch([]string{id}, io.Discard, &errb); code != exitYielded {
+				t.Fatalf("late hold: exit %d %s", code, errb.String())
+			}
+			l, err := store.ReadLaunch(id)
+			if err != nil || launchHas(l, conversation.LaunchAdmitted) || l.Report().State != "held" {
+				t.Fatalf("late hold claimed admission: %+v %v", l, err)
+			}
+			if _, err := os.Stat(calls); !os.IsNotExist(err) {
+				t.Fatalf("held native ran: %v", err)
+			}
+			controls, err := runcontrol.Load(root, "tele", "fix-it")
+			if err != nil || !controls.Held() {
+				t.Fatalf("hold cleared: %+v %v", controls, err)
+			}
+		})
+	}
+}
+
+func TestConversationStartCreationAndPromotionDoNotExecute(t *testing.T) {
+	for _, source := range []string{"new", "idea"} {
+		t.Run(source, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			if source == "idea" {
+				if _, err := runopen.Open(root, "tele", run.Options{ID: "brief", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Original idea\n"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, action, origin := prepareConversationStart(t, root, source, "brief", "design")
+			if result.State != "launching" {
+				t.Fatalf("start: %+v", result)
+			}
+			md, err := run.Load(root, "tele", strings.TrimPrefix(result.Reference, "tele/"))
+			if err != nil || md.Agent != "" || !md.DesignOnly || len(md.Documents) != 0 {
+				t.Fatalf("creation bound agent or executed: %+v %v", md, err)
+			}
+			head := gittest.HeadSHA(t, root)
+			observed, err := serveOptions(root, io.Discard).ConversationReconcileActions["start_run"](context.Background(), action, origin)
+			if err != nil || observed.State != "launching" || gittest.HeadSHA(t, root) != head {
+				t.Fatalf("reconcile replayed: %+v %v", observed, err)
+			}
+		})
+	}
+}
+
+func TestConversationLaunchAdmissionReceiptFailureStopsExecutor(t *testing.T) {
+	root := stageWorkspaceFixture(t)
+	result, _, origin := prepareConversationStart(t, root, "run", "fix-it", "design")
+	if result.State != "launching" {
+		t.Fatal(result)
+	}
+	id := conversation.LaunchID(origin)
+	store := &conversation.Store{Root: root}
+	if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+		t.Fatal(err)
+	}
+	calls := conversationLaunchBackend(t, root, id)
+	hooks := t.TempDir()
+	if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte("#!/bin/sh\nIFS= read -r subject < \"$1\"\ncase \"$subject\" in 'Record conversation launch admitted'*) exit 1;; esac\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+	var out, errb bytes.Buffer
+	if code := runConversationLaunch([]string{id}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "conversation launch admission") {
+		t.Fatalf("receipt failure hidden: %d %s %s", code, out.String(), errb.String())
+	}
+	l, err := store.ReadLaunch(id)
+	if err != nil || launchHas(l, conversation.LaunchAdmitted) || !launchHas(l, conversation.LaunchFinished) || l.Report().State != "failed" {
+		t.Fatalf("failed receipt claimed admission: %+v %v", l, err)
+	}
+	if _, err := os.Stat(calls); !os.IsNotExist(err) {
+		t.Fatalf("executor ran without receipt: %v", err)
+	}
+	if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
+		t.Fatalf("receipt failure dirtied root: %s", status)
+	}
+}
+
+func TestConversationStartLostLaunchIntentRecoversCreationWithoutDispatch(t *testing.T) {
+	root := conversationContextFixture(t)
+	store := &conversation.Store{Root: root}
+	turn, err := store.Accept("create-request", "Create the requested fix.", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var user conversation.OperatorMessage
+	if err := json.Unmarshal(turn.Events[0].Payload, &user); err != nil {
+		t.Fatal(err)
+	}
+	a := conversation.Action{ID: "start", MessageID: user.MessageID, Kind: "start_run", Target: "tele/requested", Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": "requested", "source": "new", "scope": "design", "brief": "# Original brief\n"})}
+	intent, err := conversation.NewEvent(turn.Reference.ID, 2, time.Now().UTC(), conversation.ActionIntent, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn.Events = append(turn.Events, intent)
+	if err := store.Checkpoint(turn.Reference.ID, turn.Events, nil); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := &actionorigin.Origin{Conversation: state.ID, Turn: turn.Reference.ID, Action: a.ID, Message: user.MessageID}
+	hooks := t.TempDir()
+	if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte("#!/bin/sh\nIFS= read -r subject < \"$1\"\ncase \"$subject\" in 'Record conversation launch prepared'*) exit 1;; esac\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+	opts := serveOptions(root, io.Discard)
+	if _, err := opts.ConversationActions["start_run"](context.Background(), a, origin); err == nil {
+		t.Fatal("launch intent failure hidden")
+	}
+	gittest.Run(t, root, "config", "--unset", "core.hooksPath")
+	md, err := run.Load(root, "tele", "requested")
+	if err != nil || len(md.Documents) != 0 {
+		t.Fatalf("creation missing or executed: %+v %v", md, err)
+	}
+	head := gittest.HeadSHA(t, root)
+	result, err := opts.ConversationReconcileActions["start_run"](context.Background(), a, origin)
+	if err != nil || result.State != "created" || result.Reference != "tele/requested" || !strings.Contains(result.Detail, "no launch intent") {
+		t.Fatalf("creation claimed started or missing launch replayed: %+v %v", result, err)
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("recovery launched/created more work")
+	}
+	state, err = store.Snapshot()
+	if err != nil || len(state.Launches) != 0 {
+		t.Fatalf("failed launch intent retained: %+v %v", state, err)
+	}
+	if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
+		t.Fatalf("dirty recovery: %s", status)
+	}
+}

@@ -242,3 +242,79 @@ func TestProcessDeathDuringLaunchIntentRestoresCanonicalIndex(t *testing.T) {
 	}
 	clean(t, store)
 }
+
+func TestChildFinishCannotProveHostExitOrAuthorizeAnotherLaunch(t *testing.T) {
+	store, a, origin := launchFixture(t)
+	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", instant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := 0
+	for _, event := range []LaunchEvent{
+		{Kind: LaunchDispatching, Host: "local-pty"},
+		{Kind: LaunchClaimed, Owner: "owner"},
+		{Kind: LaunchAdmitted, Owner: "owner", Stage: "design"},
+		{Kind: LaunchFinished, Owner: "owner", ExitCode: &zero, Outcome: "completed"},
+	} {
+		event.At = instant
+		l, err = store.AppendLaunch(l.ID, event)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if l.Settled() || !strings.Contains(l.Report().Detail, "host exit not yet observed") {
+		t.Fatalf("child proved its own exit: %+v", l)
+	}
+	next := accept(t, store, "second-request")
+	var user OperatorMessage
+	if err := json.Unmarshal(next.Events[0].Payload, &user); err != nil {
+		t.Fatal(err)
+	}
+	second := a
+	second.MessageID = user.MessageID
+	next.Events = append(next.Events, event(t, next, ActionIntent, second))
+	if err := store.Checkpoint(next.Reference.ID, next.Events, nil); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondOrigin := &actionorigin.Origin{Conversation: state.ID, Turn: next.Reference.ID, Message: user.MessageID, Action: second.ID}
+	if _, err := store.PrepareLaunch(second, secondOrigin, "_cabinet/target", "build", instant); !errors.Is(err, ErrUnresolved) {
+		t.Fatalf("new action ID bypassed unobserved exit: %v", err)
+	}
+	failure := 7
+	l, err = store.AppendLaunch(l.ID, LaunchEvent{At: instant, Kind: LaunchExited, ExitCode: &failure, Detail: "host observed process failure after its work receipt"})
+	if err != nil || !l.Settled() || l.Report().State != "failed" {
+		t.Fatalf("actual exit failure hidden: %+v %v", l, err)
+	}
+	if _, err := store.PrepareLaunch(second, secondOrigin, "_cabinet/target", "build", instant); err != nil {
+		t.Fatalf("new explicit request refused after proven exit: %v", err)
+	}
+	clean(t, store)
+}
+
+func TestRecoveryValidatesLaunchAgainstOriginalIntentBeforeImport(t *testing.T) {
+	store, a, origin := launchFixture(t)
+	owner := own(t, store)
+	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", instant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Scope = "ship"
+	l.Action.Arguments = json.RawMessage(`{"project":"_cabinet","slug":"target","source":"run","scope":"ship"}`)
+	body, err := json.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.WriteAndCommit(t, store.Root, launchPath(l.ID), string(body)+"\n", "Corrupt launch scope while preserving its internal shape")
+	head := gittest.HeadSHA(t, store.Root)
+	if err := owner.Recover(store, instant); !errors.Is(err, ErrConflict) {
+		t.Fatalf("orphaned/rebound launch accepted: %v", err)
+	}
+	if gittest.HeadSHA(t, store.Root) != head {
+		t.Fatal("corrupt startup partially imported original history")
+	}
+	clean(t, store)
+}

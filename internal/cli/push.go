@@ -308,6 +308,10 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		moePrintf(stderr, "%v\n", err)
 		return 1, nil
 	}
+	if err := conversationLaunchAdmitted(root, md, "push"); err != nil {
+		moePrintf(stderr, "conversation launch admission: %v\n", err)
+		return 1, nil
+	}
 	// A run whose whole deliverable landed in bureaucracy commits has
 	// nothing to ship from the sandbox. Route it to close before the
 	// nothing-to-push refusal, origin work, or the pre-push hooks —

@@ -1065,6 +1065,12 @@ func (s *stageSession) admit(sess *session.Session) int {
 			return 1
 		}
 	}
+	if code == 0 {
+		if err := conversationLaunchAdmitted(root, md, docID); err != nil {
+			moePrintf(stderr, "conversation launch admission: %v\n", err)
+			return 1
+		}
+	}
 	return code
 }
 

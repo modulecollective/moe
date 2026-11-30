@@ -24,6 +24,7 @@ const (
 	LaunchClaimed     = "claimed"
 	LaunchWaiting     = "waiting_for_quota"
 	LaunchAdmitted    = "admitted"
+	LaunchFinished    = "finished"
 	LaunchExited      = "exited"
 	LaunchUnknown     = "unknown"
 )
@@ -53,6 +54,7 @@ type LaunchEvent struct {
 	Stage    string    `json:"stage,omitempty"`
 	Detail   string    `json:"detail,omitempty"`
 	ExitCode *int      `json:"exit_code,omitempty"`
+	Outcome  string    `json:"outcome,omitempty"`
 }
 
 func LaunchID(origin *actionorigin.Origin) string {
@@ -91,6 +93,7 @@ func (l Launch) validate() error {
 	}
 	dispatched, claimed, admitted, terminal := false, "", false, false
 	host, job := "", ""
+	finished, exited := false, false
 	for i, e := range l.Events {
 		if e.Sequence != uint64(i+1) || e.At.IsZero() || e.At.Location() != time.UTC {
 			return fmt.Errorf("%w: launch event envelope", ErrMalformed)
@@ -127,11 +130,24 @@ func (l Launch) validate() error {
 				return fmt.Errorf("%w: spawn failure", ErrMalformed)
 			}
 			terminal = true
-		case LaunchExited:
-			if !dispatched || terminal || e.ExitCode == nil || *e.ExitCode < 0 || *e.ExitCode > 255 || (e.Owner != "" && e.Owner != claimed) {
+		case LaunchFinished, LaunchExited:
+			if !dispatched || e.ExitCode == nil || *e.ExitCode < 0 || *e.ExitCode > 255 || (e.Owner != "" && e.Owner != claimed) ||
+				(e.Kind == LaunchFinished && (terminal || claimed == "" || e.Owner != claimed)) ||
+				(e.Kind == LaunchExited && (exited || (terminal && !finished))) {
 				return fmt.Errorf("%w: launch exit", ErrMalformed)
 			}
+			if e.Outcome != "" && !slices.Contains([]string{"held", "already running", "not started", "completed", "failed", "interrupted"}, e.Outcome) {
+				return fmt.Errorf("%w: exit outcome", ErrMalformed)
+			}
+			if e.Outcome == "completed" && !admitted {
+				return fmt.Errorf("%w: completion without admission", ErrMalformed)
+			}
 			terminal = true
+			if e.Kind == LaunchFinished {
+				finished = true
+			} else {
+				exited = true
+			}
 		case LaunchUnknown:
 			if e.Detail == "" {
 				return fmt.Errorf("%w: unknown launch evidence", ErrMalformed)
@@ -143,10 +159,22 @@ func (l Launch) validate() error {
 	return nil
 }
 
+// Settled requires a proven host exit or a known failure before spawning.
+// The child's own finished receipt alone cannot prove its process has exited.
+func (l Launch) Settled() bool {
+	for _, e := range l.Events {
+		if e.Kind == LaunchExited || e.Kind == LaunchSpawnFailed {
+			return true
+		}
+	}
+	return false
+}
+
 func (l Launch) Report() ActionResult {
 	r := ActionResult{State: "launching", Reference: l.Target, Detail: l.ID}
 	admitted := false
 	terminal := false
+	var work LaunchEvent
 	for _, e := range l.Events {
 		switch e.Kind {
 		case LaunchClaimed:
@@ -161,7 +189,7 @@ func (l Launch) Report() ActionResult {
 		case LaunchSpawnFailed:
 			terminal = true
 			r.State, r.Detail = "launch failed", l.ID+": "+e.Detail
-		case LaunchExited:
+		case LaunchFinished, LaunchExited:
 			terminal = true
 			r.State = "completed"
 			if !admitted {
@@ -170,7 +198,16 @@ func (l Launch) Report() ActionResult {
 			if *e.ExitCode != 0 {
 				r.State = "failed"
 			}
+			if e.Outcome != "" {
+				r.State = e.Outcome
+			} else if work.ExitCode != nil && *work.ExitCode == *e.ExitCode && work.Outcome != "" {
+				r.State = work.Outcome
+			}
 			r.Detail = fmt.Sprintf("%s: exit %d; %s", l.ID, *e.ExitCode, e.Detail)
+			if e.Kind == LaunchFinished {
+				work = e
+				r.Detail = fmt.Sprintf("%s: guarded ride finished with code %d; host exit not yet observed", l.ID, *e.ExitCode)
+			}
 		case LaunchUnknown:
 			if !admitted && !terminal {
 				r.State, r.Detail = "launch status unknown", l.ID+": "+e.Detail
@@ -243,6 +280,15 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 		}
 		if state.ID != origin.Conversation {
 			return ErrExpired
+		}
+		for _, id := range state.Launches {
+			prior, err := readLaunch(s.Root, head, id)
+			if err != nil {
+				return err
+			}
+			if prior.Target == target && !prior.Settled() {
+				return ErrUnresolved
+			}
 		}
 		var ref Reference
 		for _, candidate := range state.Turns {

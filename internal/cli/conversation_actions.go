@@ -31,6 +31,12 @@ func conversationActions(root string) (map[string]conversation.ActionHandler, ma
 			return conversationJournalAction(ctx, root, action, origin, true)
 		}
 	}
+	actions["start_run"] = func(ctx context.Context, action conversation.Action, origin *actionorigin.Origin) (conversation.ActionResult, error) {
+		return conversationStartRun(ctx, root, action, origin, false)
+	}
+	resolvers["start_run"] = func(ctx context.Context, action conversation.Action, origin *actionorigin.Origin) (conversation.ActionResult, error) {
+		return conversationStartRun(ctx, root, action, origin, true)
+	}
 	return actions, resolvers
 }
 

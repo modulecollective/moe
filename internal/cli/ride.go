@@ -25,6 +25,12 @@ func init() {
 // default is its `!!`. A design-only spawn's single design turn goes
 // through it, so the bound shares this validation and consent stamp.
 func rideRun(root, projectID, runID string, mode rideMode, oneStage bool, stdout, stderr io.Writer) int {
+	return rideRunTo(root, projectID, runID, mode, oneStage, "", stdout, stderr)
+}
+
+// A bounded explicit conversation handoff uses the same guarded ride, stopping
+// at its requested gate. Ordinary rides retain their existing ship destination.
+func rideRunTo(root, projectID, runID string, mode rideMode, oneStage bool, destination string, stdout, stderr io.Writer) int {
 	defer withRideMode(mode)()
 	if err := requireProject(root, projectID); err != nil {
 		moePrintf(stderr, "ride: %v\n", err)
@@ -70,7 +76,7 @@ func rideRun(root, projectID, runID string, mode rideMode, oneStage bool, stdout
 	// A pending operator finish turns this ride into this run's `!!`
 	// through the ordinary gates. The park is read after the finish
 	// settles, so its receipt records the walk's real code.
-	if r, ok := openFinish(root, md); ok {
+	if r, ok := openFinish(root, md); ok && destination == "" {
 		var res cascadeResult
 		code := applyFinish(root, md, r, "stage "+next, stdout, stderr, func() int {
 			var code int
@@ -82,11 +88,13 @@ func rideRun(root, projectID, runID string, mode rideMode, oneStage bool, stdout
 		})
 		return rideParked(root, wf, md, res, code, stderr)
 	}
-	res, code := cascadeFromGate(next, "" /*destination*/, oneStage, md, stdout, stderr)
+	res, code := cascadeFromGate(next, destination, oneStage, md, stdout, stderr)
 	if summary := renderCascadeSummary(projectID+"/"+runID, res); summary != "" {
 		moePrintln(stdout, summary)
 	}
-	code = finishAfterKick(root, md, res, code, oneStage, stdout, stderr)
+	if destination == "" {
+		code = finishAfterKick(root, md, res, code, oneStage, stdout, stderr)
+	}
 	return rideParked(root, wf, md, res, code, stderr)
 }
 
