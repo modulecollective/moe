@@ -54,6 +54,7 @@ type State struct {
 	NextAcceptance uint64            `json:"next_acceptance"`
 	Turns          []Reference       `json:"turns"`
 	Native         *NativeCheckpoint `json:"native,omitempty"`
+	Launches       []string          `json:"launches,omitempty"`
 }
 
 type Turn struct {
@@ -63,9 +64,9 @@ type Turn struct {
 
 func (t Turn) Sealed() bool { return len(t.Events) > 0 && t.Events[len(t.Events)-1].Kind == Terminal }
 
-// Store has one mutating caller, the serve coordinator. Its mutex also orders
-// concurrent UI submissions before entering the non-reentrant repository lock.
-// Readers pin a committed revision and never see an in-progress file rewrite.
+// The serve coordinator owns exchange writes; launch children append their own
+// admission receipts under the repository lock. The mutex orders same-process
+// callers before that non-reentrant lock. Readers pin a committed revision.
 type Store struct {
 	Root string
 	mu   sync.Mutex
@@ -109,6 +110,13 @@ func (s *Store) snapshot() (string, State, error) {
 func (s State) validate() error {
 	if s.Version != Version || !idPattern.MatchString(s.ID) || s.NextAcceptance != uint64(len(s.Turns))+1 {
 		return fmt.Errorf("%w: state envelope", ErrMalformed)
+	}
+	launches := map[string]bool{}
+	for _, id := range s.Launches {
+		if !idPattern.MatchString(id) || launches[id] {
+			return fmt.Errorf("%w: launch index", ErrMalformed)
+		}
+		launches[id] = true
 	}
 	ids, requests := map[string]bool{}, map[string]bool{}
 	for i, r := range s.Turns {

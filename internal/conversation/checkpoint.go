@@ -81,6 +81,10 @@ func validCheckpointPath(path string) bool {
 	if !ok {
 		return false
 	}
+	if name, ok := strings.CutPrefix(rest, "launches/"); ok {
+		id, ok := strings.CutSuffix(name, ".json")
+		return ok && idPattern.MatchString(id)
+	}
 	day, name, ok := strings.Cut(rest, "/")
 	if !ok {
 		return false
