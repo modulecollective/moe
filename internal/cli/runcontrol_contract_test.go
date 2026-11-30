@@ -92,7 +92,7 @@ func TestParkRefusedWithoutAnsweringOwner(t *testing.T) {
 
 func TestHandoffNamesTheLiveOwnersConversation(t *testing.T) {
 	root, md := controlFixture(t)
-	for _, s := range []string{"code", "review"} {
+	for _, s := range []string{"build", "review"} {
 		doc, _, err := run.EnsureDocument(root, md, s)
 		if err != nil {
 			t.Fatal(err)
@@ -103,13 +103,13 @@ func TestHandoffNamesTheLiveOwnersConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	ownForTest(t, root)
-	publishPhase(root, md, "agent running", "code", "")
+	publishPhase(root, md, "agent running", "build", "")
 	code, out, errs := runControl(t, "handoff", "moe/change-auth", "--id", "handoff-during-kickback")
 	if code != 0 {
 		t.Fatal(errs)
 	}
-	if !strings.Contains(out, "moe sdlc code moe/change-auth --agent codex") {
-		t.Fatalf("handoff points at old review while code is active: %s", out)
+	if !strings.Contains(out, "moe sdlc build moe/change-auth --agent codex") {
+		t.Fatalf("handoff points at old review while build is active: %s", out)
 	}
 }
 
@@ -177,19 +177,18 @@ func TestDirectPushHonoursHold(t *testing.T) {
 	}
 }
 
-// With no live owner, handoff names the last turn that actually settled,
-// not the furthest stage with a session: after a review→code kickback
-// the code conversation is the live one.
+// After a review kickback, the last settled build turn supplies the
+// conversation address while the run has no live owner.
 func TestHandoffNamesTheLastSettledTurn(t *testing.T) {
 	root, md := controlFixture(t)
-	for _, s := range []string{"code", "review"} {
+	for _, s := range []string{"build", "review"} {
 		doc, _, err := run.EnsureDocument(root, md, s)
 		if err != nil {
 			t.Fatal(err)
 		}
 		doc.SetSession("codex", s+"-session")
 	}
-	md.LastTurn = &run.Turn{Stage: "code", Agent: "codex"}
+	md.LastTurn = &run.Turn{Stage: "build", Agent: "codex"}
 	if err := run.Save(root, md); err != nil {
 		t.Fatal(err)
 	}
@@ -197,12 +196,12 @@ func TestHandoffNamesTheLastSettledTurn(t *testing.T) {
 	if code != 0 {
 		t.Fatal(errs)
 	}
-	if !strings.Contains(out, "moe sdlc code moe/change-auth --agent codex") {
+	if !strings.Contains(out, "moe sdlc build moe/change-auth --agent codex") {
 		t.Fatalf("handoff ignored the last settled turn: %s", out)
 	}
 	h, _ := controlRecord(t, root).Find("handoff-after-kickback")
-	if h.Stage != "code" || h.Agent != "codex" {
-		t.Fatalf("saved address = %s/%s, want code/codex", h.Stage, h.Agent)
+	if h.Stage != "build" || h.Agent != "codex" {
+		t.Fatalf("saved address = %s/%s, want build/codex", h.Stage, h.Agent)
 	}
 }
 
@@ -308,16 +307,16 @@ func TestHandoffDuringFirstStageTurn(t *testing.T) {
 	}
 	ownForTest(t, root)
 	publishRun(root, md.Project, md.ID, func(s *runsock.Status) {
-		s.Phase, s.Stage, s.Agent = runsock.PhaseRunning, "code", "codex"
+		s.Phase, s.Stage, s.Agent = runsock.PhaseRunning, "build", "codex"
 	})
-	code, out, errs := runControl(t, "handoff", "moe/change-auth", "--id", "first-code-handoff")
+	code, out, errs := runControl(t, "handoff", "moe/change-auth", "--id", "first-build-handoff")
 	if code != 0 {
 		t.Fatal(errs)
 	}
-	if !strings.Contains(out, "moe sdlc code moe/change-auth --agent codex") {
-		t.Fatalf("live first code turn ignored: %s", out)
+	if !strings.Contains(out, "moe sdlc build moe/change-auth --agent codex") {
+		t.Fatalf("live first build turn ignored: %s", out)
 	}
-	if h := controlRecord(t, root).Hold; h == nil || h.Stage != "code" || h.Agent != "codex" {
+	if h := controlRecord(t, root).Hold; h == nil || h.Stage != "build" || h.Agent != "codex" {
 		t.Fatalf("hold saved the wrong address: %+v", h)
 	}
 }

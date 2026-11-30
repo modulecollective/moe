@@ -136,7 +136,7 @@ func TestUIConversationGuidance(t *testing.T) {
 					it := uiItem(t, b, md.Project, md.ID, ui.ItemRun)
 					detail := strings.Join(it.Detail, "\n")
 					want := ""
-					if workflow != "pulse" && (live || settled) {
+					if workflow == "sdlc" && (live || settled) {
 						want = fmt.Sprintf("conversation: moe %s %s moe/change-auth --agent %s", workflow, stage, backend)
 					}
 					if want == "" {
