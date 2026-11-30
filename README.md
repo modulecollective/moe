@@ -3,7 +3,7 @@
 Ministry of Everything (MoE) is a command-line tool for getting finished work
 out of coding agents. You describe a change. [Claude
 Code](https://claude.com/claude-code) or [Codex](https://chatgpt.com/codex/)
-designs, builds and reviews it. MoE then ships the change.
+designs, builds and reviews it. MoE ships the change at the push stage.
 
 Coding agents are good at one task in one sitting. The trouble is everything
 around the sitting. The design lives in one chat's scrollback and the test
