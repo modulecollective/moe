@@ -209,3 +209,118 @@ func TestRegisteredManualPulseUsesOrdinarySurveyBoundary(t *testing.T) {
 		t.Fatalf("manual survey repeated or handed off work: %q %v", body, err)
 	}
 }
+
+func TestRegisteredCloseRunsUnderItsOwnOwner(t *testing.T) {
+	root := conversationContextFixture(t)
+	t.Setenv("MOE_HOME", root)
+	result, _, origin := prepareRegisteredLaunch(t, root, "sdlc_close", "tele/work", conversation.StageTarget{Project: "tele", Run: "work"})
+	if result.State != "launching" || mustLoad(t, root, "tele", "work").Status != run.StatusInProgress {
+		t.Fatalf("close did not defer execution to its owner: %+v", result)
+	}
+	store := &conversation.Store{Root: root}
+	id := conversation.LaunchID(origin)
+	if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"conversation-launch", id}, &stdout, &stderr); code != 0 {
+		t.Fatalf("close: %d %s %s", code, stdout.String(), stderr.String())
+	}
+	l, err := store.ReadLaunch(id)
+	if err != nil || l.Report().State != "completed" || mustLoad(t, root, "tele", "work").Status != run.StatusClosed {
+		t.Fatalf("ordinary close did not settle: %+v %v", l, err)
+	}
+}
+
+func TestRegisteredExactShipUsesProjectRoute(t *testing.T) {
+	f := routeFixture(t, "merge")
+	t.Setenv("MOE_HOME", f.root)
+	t.Setenv("NO_COLOR", "1")
+	// Ordinary push requires an authored turn at each preceding gate.
+	body := "# Verified\n\n## Gate\n\n```json\n{\"status\":\"ready\"}\n```\n"
+	for _, stage := range []string{"design", "build", "review"} {
+		paths := []string{run.ContentPath(f.projectID, f.runID, stage)}
+		if stage == "build" {
+			paths = []string{
+				run.ContentFilePath(f.projectID, f.runID, stage, "code.md"),
+				run.ContentFilePath(f.projectID, f.runID, stage, "test.md"),
+			}
+		}
+		for _, rel := range paths {
+			writeFile(t, filepath.Join(f.root, rel), body)
+		}
+		gittest.Run(t, f.root, append([]string{"add", "--"}, paths...)...)
+		gittest.Commit(t, f.root, "Update "+stage+" for "+f.projectID+"/"+f.runID+
+			"\n\nMoE-Project: "+f.projectID+"\nMoE-Run: "+f.runID+"\nMoE-Workflow: sdlc\nMoE-Document: "+stage+"\nMoE-Kind: turn")
+	}
+	result, _, origin := prepareRegisteredLaunch(t, f.root, "sdlc_push", "tele/"+f.runID, conversation.StageTarget{Project: "tele", Run: f.runID})
+	if result.State != "launching" {
+		t.Fatal(result)
+	}
+	store := &conversation.Store{Root: f.root}
+	id := conversation.LaunchID(origin)
+	if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"conversation-launch", id}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exact push: %d %s %s", code, stdout.String(), stderr.String())
+	}
+	if f.reloadRun().Status != run.StatusMerged || f.originHead() != f.tipSHA || strings.Contains(stdout.String(), "cascade: review") {
+		t.Fatalf("exact push did not merge the requested revision: %s %s", stdout.String(), stderr.String())
+	}
+}
+
+func TestCLIAndRegisteredWritersProduceEquivalentProjectRecords(t *testing.T) {
+	terminal := conversationContextFixture(t)
+	chat := conversationContextFixture(t)
+	t.Setenv("MOE_HOME", terminal)
+	stubEditor(t)
+	commands := [][]string{
+		{"idea", "new", "tele/idea-parity"},
+		{"intent", "new", "tele/intent-parity"},
+		{"sdlc", "new", "--park", "tele/run-parity"},
+		{"chore", "new", "tele/chore-parity", "--cadence", "30d"},
+	}
+	for _, args := range commands {
+		var stdout, stderr bytes.Buffer
+		if code := Run(args, &stdout, &stderr); code != 0 {
+			t.Fatalf("CLI %v: %d %s %s", args, code, stdout.String(), stderr.String())
+		}
+	}
+	catalog := mustCommandCatalog(chat)
+	for _, call := range []struct {
+		Tool, Target string
+		Arguments    any
+	}{
+		{"open_idea", "tele/idea-parity", openIdeaRequest{Project: "tele", Slug: "idea-parity", Body: "# idea-parity\n"}},
+		{"intent_new", "tele/intent-parity", intentOpenRequest{Project: "tele", Slug: "intent-parity", Body: "# intent-parity\n"}},
+		{"sdlc_new", "tele/run-parity", parkedRunRequest{Project: "tele", Slug: "run-parity"}},
+		{"chore_new", "tele/chore-parity", choreSpecRequest{Project: "tele", Chore: "chore-parity", Spec: "cadence: 30d\n---\n# chore-parity\n"}},
+	} {
+		origin := &actionorigin.Origin{Conversation: "chat", Turn: "turn", Message: "message", Action: call.Tool}
+		a := conversation.Action{Kind: call.Tool, Target: call.Target, Arguments: contextRequest(t, call.Arguments)}
+		res, err := testTool(catalog, call.Tool).Apply(t.Context(), a, origin)
+		if err != nil || res.State != "created" || res.Reference != call.Target {
+			t.Fatalf("registered %s: %+v %v", call.Tool, res, err)
+		}
+	}
+	for _, rel := range []string{
+		run.ContentPath("tele", "idea-parity", "idea"),
+		run.ContentPath("tele", "intent-parity", "intent"),
+		filepath.Join(chore.Dir("tele", "chore-parity"), "chore.json"),
+		filepath.Join(chore.Dir("tele", "chore-parity"), "prompt.md"),
+	} {
+		a, errA := os.ReadFile(filepath.Join(terminal, rel))
+		b, errB := os.ReadFile(filepath.Join(chat, rel))
+		if errA != nil || errB != nil || !bytes.Equal(a, b) {
+			t.Fatalf("%s: CLI %q (%v), MCP %q (%v)", rel, a, errA, b, errB)
+		}
+	}
+	for _, root := range []string{terminal, chat} {
+		md := mustLoad(t, root, "tele", "run-parity")
+		if md.Status != run.StatusInProgress || len(md.Documents) != 0 {
+			t.Fatalf("parked creation admitted execution: %+v", md)
+		}
+	}
+}

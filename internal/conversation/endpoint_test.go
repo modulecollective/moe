@@ -134,7 +134,9 @@ func TestLocalEventPagingRecoversOversizedOriginalWithoutUTF8Loss(t *testing.T) 
 	c, client := localEndpoint(t, store, func(_ context.Context, _ Execution, emit func(string, any) error) (WorkerResult, error) {
 		return WorkerResult{}, emit(Assistant, Message{ID: "long", Text: text})
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// Each original-byte request reopens the committed 1.2 MB event.
+	// Keep the whole multi-page probe bounded even under race instrumentation.
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	var turn Reference
 	if err := client.Call(ctx, "submit", SubmitRequest{RequestID: "request", Text: "large reply"}, &turn); err != nil {

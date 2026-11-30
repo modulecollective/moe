@@ -35,7 +35,7 @@ func init() {
 	g := NewCommandGroup("sdlc", "sdlc workflow")
 	newRun := newRunCommand("sdlc")
 	newRun.CLIOnly = false
-	newRun.Shared = []sharedOperation{openParkedSDLCOperation, startRunOperation, namedOperation("idea_promote", promoteIdeaOperation)}
+	newRun.Shared = []sharedOperation{openParkedSDLCOperation, startRunOperation, promoteIdeaOperation}
 	g.Register(newRun)
 	g.Register(&Command{Shared: []sharedOperation{singleStageOperation("design")},
 		Name:    "design",

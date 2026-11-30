@@ -93,8 +93,21 @@ func LaunchStage(kind string) string {
 	return ""
 }
 
+// LaunchCloseWorkflow identifies closes that may have a long cleanup tail.
+func LaunchCloseWorkflow(kind string) string {
+	switch kind {
+	case "sdlc_close":
+		return "sdlc"
+	case "chat_close":
+		return "chat"
+	case "pulse_close":
+		return "pulse"
+	}
+	return ""
+}
+
 func TracksLaunch(kind string) bool {
-	return kind == "start_run" || kind == "pulse_new" || LaunchStage(kind) != ""
+	return kind == "start_run" || kind == "pulse_new" || LaunchStage(kind) != "" || LaunchCloseWorkflow(kind) != ""
 }
 
 func LaunchScopeForStage(stage string) string {
@@ -115,6 +128,16 @@ func (l Launch) validateRequest(projectID, runID string) error {
 			return err
 		}
 		if l.Target != ManualPulseTarget || l.Action.Target != l.Target || (q.Mode != "survey" && q.Mode != "dynamic") || q.Mode != l.Scope {
+			return ErrConflict
+		}
+		return nil
+	}
+	if LaunchCloseWorkflow(l.Action.Kind) != "" {
+		var q StageTarget
+		if err := decode(l.Action.Arguments, &q); err != nil {
+			return err
+		}
+		if q.Project != projectID || q.Run != runID || l.Target != l.Action.Target || l.Scope != "close" {
 			return ErrConflict
 		}
 		return nil
@@ -441,8 +464,12 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 			if err != nil {
 				return err
 			}
-			if md.Workflow != "sdlc" || md.Status != run.StatusInProgress {
-				return errors.New("conversation: launch target is not an in-progress sdlc run")
+			workflow := LaunchCloseWorkflow(action.Kind)
+			if workflow == "" {
+				workflow = "sdlc"
+			}
+			if md.Workflow != workflow || md.Status != run.StatusInProgress {
+				return fmt.Errorf("conversation: launch target is not an in-progress %s run", workflow)
 			}
 		}
 		state.Launches = append(state.Launches, l.ID)

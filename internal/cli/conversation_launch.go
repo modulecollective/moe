@@ -166,6 +166,28 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
+	if workflow := conversation.LaunchCloseWorkflow(l.Action.Kind); workflow != "" {
+		registration, ok := lookupCloseRegistration(workflow)
+		if !ok {
+			moePrintf(stderr, "no close registration for %s\n", workflow)
+			return 1
+		}
+		if err := recordConversationLaunchAdmission(root, md, "close", ""); err != nil {
+			moePrintf(stderr, "%v\n", err)
+			return 1
+		}
+		origin, err := l.Origin.Bind(l.Action)
+		if err != nil {
+			moePrintf(stderr, "%v\n", err)
+			return 1
+		}
+		if err := closeRunPreparedOwned(heldRun(root, projectID, runID), root, workflow, registration.subject, registration.cleanup, nil, nil, projectID, runID, stderr, origin); err != nil {
+			moePrintf(stderr, "%v\n", err)
+			return 1
+		}
+		moePrintf(stdout, "closed %s %s\n", workflow, l.Target)
+		return 0
+	}
 	if _, entryCode := admitStageEntry(root, md, "conversation launch", true, false, acquired, stderr); entryCode != 0 {
 		return entryCode
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runowner"
+	"github.com/modulecollective/moe/internal/session"
 )
 
 func exactStageHold(root string, md *run.Metadata, stage string) (string, error) {
@@ -125,4 +126,29 @@ func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, 
 		return conversation.ActionResult{}, err
 	}
 	return l.Report(), nil
+}
+
+func closeJobOperation(workflow string) sharedOperation {
+	return sharedMutation("", "Close this exact "+workflow+" run without shipment. Its ordinary owner performs harvest and cleanup.",
+		properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
+		func(q conversation.StageTarget) (string, error) { return qualifiedTarget(q.Project, q.Run) },
+		func(ctx context.Context, root string, q conversation.StageTarget, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
+			return prepareOnlyLaunch(ctx, root, a, origin, "close", recovering, func() (string, error) {
+				md, err := run.Load(root, q.Project, q.Run)
+				if err != nil {
+					return "", err
+				}
+				if md.Workflow != workflow || md.Status != run.StatusInProgress {
+					return "", fmt.Errorf("close requires an in-progress %s run", workflow)
+				}
+				busy, err := runowner.Busy(root, q.Project, q.Run)
+				if err != nil {
+					return "", err
+				}
+				if busy {
+					return "Another invocation owns the run.", nil
+				}
+				return "", session.RequireUnreserved(root, q.Project, q.Run)
+			})
+		})
 }

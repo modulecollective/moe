@@ -18,6 +18,9 @@ func commandCatalog(root string) (conversation.Catalog, error) {
 		if c.Hidden {
 			return nil
 		}
+		if c.Run == nil {
+			return fmt.Errorf("cli: %s has no CLI handler", path)
+		}
 		if c.CLIOnly == (len(c.Shared) != 0) {
 			return fmt.Errorf("cli: %s must declare CLI-only or shared operations", path)
 		}
@@ -131,14 +134,4 @@ func sharedMutation[Q any](name, description string, props properties, required 
 
 func refusedOperation(err error) conversation.ActionResult {
 	return conversation.ActionResult{State: "refused", Detail: err.Error()}
-}
-
-// namedOperation supplies the stable wire name for a second semantic mode
-// of one CLI leaf.
-func namedOperation(name string, operation sharedOperation) sharedOperation {
-	return func(root string) conversation.Tool {
-		tool := operation(root)
-		tool.Definition.Name = name
-		return tool
-	}
 }

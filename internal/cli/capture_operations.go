@@ -202,7 +202,7 @@ func readIntentRuns(_ context.Context, root string, q runTargetRequest) (intentW
 	return intentWork(mds, q.Project+"/"+q.Run), nil
 }
 
-var promoteIdeaOperation = sharedMutation("", "Promote an exact idea into a parked sdlc run and carry its inputs. Starts no stage.",
+var promoteIdeaOperation = sharedMutation("idea_promote", "Promote an exact idea into a parked sdlc run and carry its inputs. Starts no stage.",
 	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
 	func(q runTargetRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(_ context.Context, root string, q runTargetRequest, _ conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {

@@ -355,9 +355,6 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 	if err := s.Check(projectID, name); err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(root, project.Dir(projectID), "project.json")); err != nil {
-		return invalid("project %s not registered: %v", projectID, err)
-	}
 	s = s.normalized()
 	rel := Dir(projectID, name)
 	key := projectID + "/" + name
@@ -368,6 +365,9 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 	return repolock.With(root, repolock.Options{Purpose: purpose, Run: key}, func() error {
 		if found, err := effect.prior(root); found || err != nil {
 			return err
+		}
+		if _, err := os.Stat(filepath.Join(root, project.Dir(projectID), "project.json")); err != nil {
+			return invalid("project %s not registered: %v", projectID, err)
 		}
 		cur, err := LoadSpec(root, projectID, name)
 		switch {

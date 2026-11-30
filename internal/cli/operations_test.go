@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/runsock/runsocktest"
 )
@@ -43,6 +45,7 @@ func TestCommandCatalogDrivesMCPListAndCalls(t *testing.T) {
 	})
 	t.Cleanup(func() { delete(commands, "catalog-probe") })
 	previous := mustCommandCatalog(root)
+	oldFingerprint := conversationFingerprint(root, root, "codex", "fixture")
 	network := runsocktest.New()
 	t.Cleanup(conversation.SetLocalTransport(network.Listen, network.Dial))
 	entered := make(chan conversation.Execution, 1)
@@ -68,7 +71,7 @@ func TestCommandCatalogDrivesMCPListAndCalls(t *testing.T) {
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	turn, err := c.Submit("catalog-check", "Show me the ship policy for tele.")
+	turn, err := c.Submit("catalog-check", "Show the ship policy for tele and note on tele/work to keep compatibility.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +100,9 @@ func TestCommandCatalogDrivesMCPListAndCalls(t *testing.T) {
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"project_ship","arguments":{"project":"tele"}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"project_ship","arguments":{"project":"tele","ship":"merge"}}}
 {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"project_remove","arguments":{"project":"tele"}}}
-`)
+` + fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"note_run","arguments":{"project":"tele","run":"work","text":"Keep compatibility.","action_id":"note-once","message_id":%q}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"note_run","arguments":{"project":"tele","run":"work","text":"Keep compatibility.","action_id":"note-once","message_id":%q}}}
+`, user.MessageID, user.MessageID))
 		var out bytes.Buffer
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -113,7 +118,7 @@ func TestCommandCatalogDrivesMCPListAndCalls(t *testing.T) {
 			}
 			replies = append(replies, one)
 		}
-		if len(replies) != 6 {
+		if len(replies) != 8 {
 			t.Fatalf("wrong reply count: %s", replies)
 		}
 		return replies
@@ -130,6 +135,14 @@ func TestCommandCatalogDrivesMCPListAndCalls(t *testing.T) {
 			t.Fatalf("unshared write admitted: %s", replies[index])
 		}
 	}
+	one := bytes.Replace(replies[6], []byte(`"id":7`), []byte(`"id":8`), 1)
+	if !bytes.Contains(replies[6], []byte("pending delivery")) || !bytes.Equal(one, replies[7]) {
+		t.Fatalf("registered note did not return the same outcome: %s", replies[6:])
+	}
+	inputs, err := input.Load(root, "tele", "work")
+	if err != nil || len(inputs.Notes) != 1 || inputs.Notes[0].Text != "Keep compatibility." {
+		t.Fatalf("registered note effect: %+v %v", inputs, err)
+	}
 	md, err = project.Load(root, "tele")
 	if err != nil || project.ShipOf(md) != selected {
 		t.Fatalf("ship policy changed: %+v %v", md, err)
@@ -137,6 +150,9 @@ func TestCommandCatalogDrivesMCPListAndCalls(t *testing.T) {
 
 	delete(commands, "catalog-probe")
 	current := mustCommandCatalog(root)
+	if oldFingerprint == conversationFingerprint(root, root, "codex", "fixture") {
+		t.Fatal("removing a native grant did not invalidate the resume fingerprint")
+	}
 	replies = probe(current)
 	if slices.Contains(current.Names(), "catalog_probe") || bytes.Contains(replies[1], []byte("catalog_probe")) || !bytes.Contains(replies[2], []byte(`"code":-32602`)) {
 		t.Fatalf("removed command still discoverable or callable: %s", replies[1:3])

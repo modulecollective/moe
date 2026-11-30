@@ -82,7 +82,7 @@ func closeCommand(workflow, subject string, cleanup closeCleanup) *Command {
 		panic("cli: duplicate close registration for workflow " + workflow)
 	}
 	closeRegistrations[workflow] = closeRegistration{subject: subject, cleanup: cleanup}
-	return &Command{Shared: []sharedOperation{closeRunOperation(workflow, subject, cleanup)},
+	return &Command{Shared: []sharedOperation{closeJobOperation(workflow)},
 		Name:    "close",
 		Summary: "close an in-progress run without pushing",
 		Run: func(args []string, stdout, stderr io.Writer) int {
