@@ -156,13 +156,23 @@ func (h *rexHost) watch(c *child, block string, logger io.Writer) {
 		return
 	}
 	present, ackErr := h.acknowledge(block, c.id)
-	if ackErr != nil || !present {
+	if ackErr != nil || (exitErr != nil && !quotaDeferred(exitErr)) {
 		return
 	}
-	if exitErr == nil || quotaDeferred(exitErr) {
+	if present {
 		if err := h.closeBlock(block); err != nil {
 			h.logf("rex: close block %s: %v", block, err)
+			return
 		}
+	}
+	if conversationJob(c.id) != "" {
+		cs := h.children
+		cs.mu.Lock()
+		delete(h.jobs, c)
+		if cs.all[c.id] == c {
+			delete(cs.all, c.id)
+		}
+		cs.mu.Unlock()
 	}
 }
 

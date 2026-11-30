@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -23,8 +24,13 @@ func conversationJobFixture(t *testing.T) (*conversation.Store, conversation.Lau
 	root := newGitServeRoot(t)
 	gittest.WriteAndCommit(t, root, "projects/alpha/runs/target/run.json", `{"id":"target","project":"alpha","workflow":"sdlc","status":"in_progress"}`, "Open target")
 	store := &conversation.Store{Root: root}
+	return store, prepareConversationJob(t, store, "explicit-start")
+}
+
+func prepareConversationJob(t *testing.T, store *conversation.Store, request string) conversation.Launch {
+	t.Helper()
 	at := time.Now().UTC()
-	turn, err := store.Accept("explicit-start", "Start the requested build.", at)
+	turn, err := store.Accept(request, "Start the requested build.", at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +63,7 @@ func conversationJobFixture(t *testing.T) (*conversation.Store, conversation.Lau
 	if err := store.Checkpoint(turn.Reference.ID, turn.Events, nil); err != nil {
 		t.Fatal(err)
 	}
-	return store, l
+	return l
 }
 
 func conversationJobServer(t *testing.T, store *conversation.Store, bin string) (*Server, *conversationJobs) {
@@ -531,5 +537,98 @@ func TestConversationUnarmedStartupBannerDisclosesExplicitStarts(t *testing.T) {
 	text := log.String()
 	if !strings.Contains(text, "explicit MoE requests can start guarded work") || strings.Contains(text, "no request here executes code") || strings.Contains(text, "DYNAMIC: armed") {
 		t.Fatalf("unarmed conversation consent was misstated: %s", text)
+	}
+}
+
+func TestConversationShutdownDrainsLocalExitReceipt(t *testing.T) {
+	store, launch := conversationJobFixture(t)
+	bin, argv := argvRecorder(t, 7)
+	s, jobs := conversationJobServer(t, store, bin)
+	hooks := t.TempDir()
+	failed := filepath.Join(hooks, "failed-first-exit")
+	script := `#!/bin/sh
+IFS= read -r subject < "$1"
+case "$subject" in
+  'Record conversation launch exited '*)
+    if [ ! -e "${0%/*}/failed-first-exit" ]; then
+      touch "${0%/*}/failed-first-exit"
+      exit 1
+    fi;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, store.Root, "config", "core.hooksPath", hooks)
+	if err := jobs.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "first exit commit refused", func() bool { _, err := os.Stat(failed); return err == nil })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s.children.shutdown(ctx, io.Discard)
+	s.stopConversation()
+
+	_, restarted := conversationJobServer(t, store, bin)
+	if err := restarted.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := jobResult(t, store, launch.ID, "failed")
+	exit, ok := launchEvidence(got, conversation.LaunchExited)
+	if !ok || exit.ExitCode == nil || *exit.ExitCode != 7 || !got.Settled() {
+		t.Fatalf("restart lost reaped exit: %+v", got)
+	}
+	if next := prepareConversationJob(t, store, "explicit-retry"); next.ID == launch.ID {
+		t.Fatal("new request reused the spent launch")
+	}
+	if got := strings.TrimSpace(argv()); got != "conversation-launch "+launch.ID {
+		t.Fatalf("restart dispatched a spent launch: %q", got)
+	}
+}
+
+func TestConversationRexRetiresSuccessfulUniqueJobs(t *testing.T) {
+	store, launch := conversationJobFixture(t)
+	bin, _ := argvRecorder(t, 0)
+	s, jobs := conversationJobServer(t, store, bin)
+	fake := newFakeRex(t)
+	fake.trackBlocks()
+	fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
+	fake.reply("capture", "original terminal screen", 0)
+	h := newRexHost(fake.bin, store.Root, io.Discard)
+	h.session = "session:S"
+	installTestRex(s.children, h)
+	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
+
+	for i, code := range []int{7, 0, 0, 0} {
+		if i != 0 {
+			launch = prepareConversationJob(t, store, fmt.Sprintf("start-%d", i))
+		}
+		block := fmt.Sprintf("block:job-%d", i)
+		fake.reply("run", fmt.Sprintf(`{"block_ids":[%q]}`, block), 0)
+		fake.reply("wait", fmt.Sprintf(`{"exit_code":%d}`, code), code)
+		fake.reply("block-call", fmt.Sprintf(`{"last_exit":{"exit_code":%d}}`, code), 0)
+		if err := jobs.tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		waitRexWorkers(t, h)
+		got, err := store.ReadLaunch(launch.ID)
+		exit, ok := launchEvidence(got, conversation.LaunchExited)
+		if err != nil || !ok || exit.ExitCode == nil || *exit.ExitCode != code {
+			t.Fatalf("job %d lost its exit: %+v %v", i, got, err)
+		}
+		if code == 0 && fake.blockLabel(block) != "" {
+			t.Fatalf("successful block %s remained open", block)
+		}
+		if label := fake.blockLabel("block:job-0"); !strings.HasPrefix(label, "done:"+conversationChildPrefix) {
+			t.Fatalf("failed Rex screen was discarded or left unacknowledged: %q", label)
+		}
+		if len(s.children.all) != 1 || len(h.jobs) != 1 {
+			t.Fatalf("after %d jobs shared registry=%d, Rex registry=%d, want only the failed job", i+1, len(s.children.all), len(h.jobs))
+		}
+		if code == 0 {
+			if _, ok := s.children.get(conversationChildPrefix + launch.ID); ok {
+				t.Fatal("successful child and its captured tail remain registered")
+			}
+		}
 	}
 }

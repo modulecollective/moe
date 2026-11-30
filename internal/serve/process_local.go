@@ -42,13 +42,14 @@ var shutdownHangupGrace = 10 * time.Second
 // localProc holds one process and its PTY master, drained by read and
 // wound down by shutdown's four phases.
 type localProc struct {
-	cmd *exec.Cmd
-	pty *pty.Pty
+	cmd    *exec.Cmd
+	pty    *pty.Pty
+	exited chan struct{}
 }
 
 type localHost struct {
 	cs     *children
-	procs  map[*child]*localProc
+	procs  map[*child]*localProc // nil value while a reaped child settles its exit receipt
 	ctx    context.Context
 	cancel context.CancelFunc
 }
@@ -98,7 +99,7 @@ func (h *localHost) spawn(id, moeBin string, args []string, root string, logger 
 		started: time.Now(),
 		done:    make(chan struct{}), settled: make(chan struct{}), dispatched: true,
 	}
-	proc := &localProc{cmd: cmd, pty: p}
+	proc := &localProc{cmd: cmd, pty: p, exited: make(chan struct{})}
 	h.procs[c] = proc
 	cs.mu.Unlock()
 	cs.register(c, "started on a local pty")
@@ -137,35 +138,46 @@ func (h *localHost) shutdown(ctx context.Context, logger io.Writer) {
 	defer h.cancel()
 	cs := h.cs
 	cs.mu.Lock()
-	live := make([]*child, 0, len(h.procs))
-	procs := make(map[*child]*localProc, len(h.procs))
+	live := make([]*localProc, 0, len(h.procs))
+	receipts := make([]*child, 0, len(h.procs))
 	for c, proc := range h.procs {
-		select {
-		case <-c.done:
-			// Already exited; nothing to do.
-		default:
-			live = append(live, c)
-			procs[c] = proc
+		if proc != nil {
+			live = append(live, proc)
 		}
+		receipts = append(receipts, c)
 	}
 	cs.mu.Unlock()
 
+	stopLocalProcesses(ctx, live, logger)
+	// Reaped processes release the PTY immediately. Their known exits
+	// still have to reach the journal before we cancel the retry context.
+	for _, c := range receipts {
+		select {
+		case <-c.settled:
+		case <-ctx.Done():
+			shutLogf(logger, "shutdown: timed out settling child exits")
+			return
+		}
+	}
+}
+
+func stopLocalProcesses(ctx context.Context, live []*localProc, logger io.Writer) {
 	if len(live) == 0 {
 		return
 	}
 	shutLogf(logger, "shutdown: sending Ctrl-C to %d children", len(live))
 
 	// Phase 1: two Ctrl-Cs to every live child.
-	for _, c := range live {
-		_ = procs[c].writeRaw([]byte{0x03})
+	for _, proc := range live {
+		_ = proc.writeRaw([]byte{0x03})
 	}
 	select {
 	case <-time.After(shutdownIntrGap):
 	case <-ctx.Done():
 		return
 	}
-	for _, c := range live {
-		_ = procs[c].writeRaw([]byte{0x03})
+	for _, proc := range live {
+		_ = proc.writeRaw([]byte{0x03})
 	}
 
 	// Phase 2: wait for natural exit.
@@ -177,8 +189,8 @@ func (h *localHost) shutdown(ctx context.Context, logger io.Writer) {
 	shutLogf(logger, "shutdown: %d/%d still live after grace, hanging up PTY", len(stillLive), len(live))
 
 	// Phase 3: hang up the master fd for stragglers.
-	for _, c := range stillLive {
-		_ = procs[c].pty.Close()
+	for _, proc := range stillLive {
+		_ = proc.pty.Close()
 	}
 
 	// Phase 4: bounded wait for the hung-up stragglers.
@@ -212,18 +224,20 @@ func (h *localHost) read(c *child, proc *localProc, logger io.Writer) {
 	// The journal retry needs the exit status, but the terminal is spent.
 	_ = proc.pty.File().Close()
 	h.cs.mu.Lock()
-	delete(h.procs, c)
+	h.procs[c] = nil
+	close(proc.exited)
 	h.cs.mu.Unlock()
 	if !h.cs.persistObservedExit(h.ctx, c, exitErr, func(format string, args ...any) { shutLogf(logger, format, args...) }) {
 		return
 	}
 	c.finish(h.cs, exitErr, logger)
+	h.cs.mu.Lock()
+	delete(h.procs, c)
 	if conversationJob(c.id) != "" {
-		h.cs.mu.Lock()
 		delete(h.cs.all, c.id)
-		h.cs.mu.Unlock()
 	}
 	close(c.settled)
+	h.cs.mu.Unlock()
 }
 
 // writeRaw writes b verbatim to the child's PTY — no newline, no
@@ -238,24 +252,24 @@ func (c *localProc) writeRaw(b []byte) error {
 }
 
 // waitForExit waits up to grace (or ctx cancellation) for every
-// child in cs to close c.done. Returns the children that didn't
+// process to be reaped. Returns the processes that didn't
 // exit in time.
-func waitForExit(cs []*child, grace time.Duration, ctx context.Context) []*child {
+func waitForExit(procs []*localProc, grace time.Duration, ctx context.Context) []*localProc {
 	deadline := time.Now().Add(grace)
-	var stillLive []*child
-	for _, c := range cs {
+	var stillLive []*localProc
+	for _, proc := range procs {
 		remaining := max(time.Until(deadline), 0)
 		timer := time.NewTimer(remaining)
 		select {
-		case <-c.done:
+		case <-proc.exited:
 			timer.Stop()
 		case <-timer.C:
-			stillLive = append(stillLive, c)
+			stillLive = append(stillLive, proc)
 		case <-ctx.Done():
 			timer.Stop()
 			// Treat remaining children as still-live; caller
 			// decides what to do.
-			stillLive = append(stillLive, c)
+			stillLive = append(stillLive, proc)
 		}
 	}
 	return stillLive
