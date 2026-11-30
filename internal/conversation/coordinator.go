@@ -446,10 +446,10 @@ func (c *Coordinator) emit(a *activeTurn, kind string, payload any) error {
 	})
 }
 
-func (c *Coordinator) next() (Turn, State, error) {
+func (c *Coordinator) next() (Turn, error) {
 	head, state, err := c.store.snapshot()
 	if err != nil {
-		return Turn{}, State{}, err
+		return Turn{}, err
 	}
 	for _, ref := range state.Turns {
 		if ref.Sequence <= c.cursor {
@@ -457,15 +457,15 @@ func (c *Coordinator) next() (Turn, State, error) {
 		}
 		turn, err := readTurn(c.store.Root, head, ref)
 		if err != nil {
-			return Turn{}, State{}, err
+			return Turn{}, err
 		}
 		if turn.Sealed() {
 			c.cursor = ref.Sequence
 			continue
 		}
-		return turn, state, nil
+		return turn, nil
 	}
-	return Turn{}, State{}, nil
+	return Turn{}, nil
 }
 
 func (c *Coordinator) run(ctx context.Context) {
@@ -482,7 +482,7 @@ func (c *Coordinator) run(ctx context.Context) {
 			}
 			continue
 		}
-		turn, state, err := c.next()
+		turn, err := c.next()
 		if err != nil {
 			c.dispatch.Unlock()
 			c.fail(err)
@@ -509,12 +509,32 @@ func (c *Coordinator) run(ctx context.Context) {
 		// headless turn is bounded to three. The process cannot outlive both.
 		workCtx, cancel := context.WithTimeout(ctx, 9*time.Hour)
 		a := &activeTurn{turn: turn, generation: randomID(), cancel: cancel, spool: spool, events: spool.Events()}
-		c.mu.Lock()
-		c.active = a
-		c.waiting = nil
-		pending := slices.Clone(c.pending)
-		c.mu.Unlock()
+		var state State
+		var pending []PendingAction
+		// Recovery may finish while the spool is being published. Read both
+		// sides of worker admission under the same gate as RefreshActions.
+		err = c.write(func() error {
+			if err := c.available(); err != nil {
+				return err
+			}
+			var err error
+			state, err = c.store.Snapshot()
+			if err != nil {
+				return err
+			}
+			c.mu.Lock()
+			c.active = a
+			c.waiting = nil
+			pending = slices.Clone(c.pending)
+			c.mu.Unlock()
+			return nil
+		})
 		c.dispatch.Unlock()
+		if err != nil {
+			cancel()
+			c.fail(errors.Join(err, spool.Close()))
+			continue
+		}
 		result, workErr := c.opts.Worker(workCtx, Execution{Turn: turn, Generation: a.generation, Native: state.Native, Pending: pending}, func(kind string, payload any) error { return c.emit(a, kind, payload) })
 		cancelled := workCtx.Err()
 		cancel()

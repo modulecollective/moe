@@ -386,3 +386,93 @@ func TestRecoveryDuringActiveReplyInvalidatesItsNativeCheckpoint(t *testing.T) {
 		t.Fatalf("worker that received the recovery could not resume: %+v %v", state.Native, err)
 	}
 }
+
+func TestRecoveryDuringSpoolPublicationReachesTheQueuedReply(t *testing.T) {
+	store := fixture(t)
+	original, action := interruptedAction(t, store)
+	var resolved atomic.Bool
+	publishing := make(chan struct{}, 1)
+	release := make(chan struct{})
+	nextHistory := make(chan Bootstrap, 1)
+	c := startCoordinator(t, store, CoordinatorOptions{
+		ReconcileActions: map[string]ActionResolver{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			if resolved.Load() {
+				return ActionResult{State: "pending delivery", Reference: "moe/fix#1", Detail: "found the original note delivery receipt"}, nil
+			}
+			return ActionResult{State: "unknown", Detail: "still checking"}, nil
+		}},
+		Worker: func(_ context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
+			text := "ordinary reply"
+			if x.Turn.Reference.RequestID == "asking-about-note" {
+				if x.Native != nil || len(x.Pending) != 0 {
+					t.Errorf("worker received stale native or pending state: native=%+v pending=%+v", x.Native, x.Pending)
+				}
+				bootstrap, err := store.Bootstrap(x.Turn.Reference.ID)
+				if err != nil {
+					return WorkerResult{}, err
+				}
+				nextHistory <- bootstrap
+				if x.Native == nil && strings.Contains(bootstrap.History, "found the original note delivery receipt") {
+					text = "The note is pending delivery to moe/fix#1."
+				}
+			}
+			err := emit(Assistant, Message{ID: "reply", Text: text})
+			native := &NativeCheckpoint{Backend: "claude", Model: "model", SessionID: "session", Fingerprint: "scope", TurnID: x.Turn.Reference.ID}
+			return WorkerResult{Native: native}, err
+		},
+	})
+	first, err := c.Submit("first-reply", "Check current state.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitTerminal(t, c, first.Reference.ID, "completed")
+	// Join the first reply's post-terminal work before changing the spool seam.
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.Snapshot()
+	if err != nil || state.Native == nil {
+		t.Fatalf("missing compatible native history before recovery: %+v %v", state.Native, err)
+	}
+
+	syncDirs := syncSpoolDirs
+	syncSpoolDirs = func(root string) error {
+		publishing <- struct{}{}
+		<-release
+		return syncDirs(root)
+	}
+	t.Cleanup(func() { syncSpoolDirs = syncDirs })
+	c = startCoordinator(t, store, c.opts)
+	unblocked := false
+	defer func() {
+		if !unblocked {
+			close(release)
+		}
+	}()
+	next, err := c.Submit("asking-about-note", "Did my earlier note reach the run?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, publishing)
+	resolved.Store(true)
+	if err := c.RefreshActions(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	unblocked = true
+	history := receive(t, nextHistory)
+	if !strings.Contains(history.History, original.Reference.ID) || !strings.Contains(history.History, "found the original note delivery receipt") {
+		t.Fatalf("linked result missing from replacement bootstrap: %s", history.History)
+	}
+	reply := awaitTerminal(t, c, next.Reference.ID, "completed")
+	if !strings.Contains(string(reply.Events[len(reply.Events)-2].Payload), "pending delivery to moe/fix#1") {
+		t.Fatalf("reply missed the recovered note outcome: %+v", reply.Events)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.Snapshot()
+	if err != nil || state.Native == nil || state.Native.TurnID != next.Reference.ID {
+		t.Fatalf("admission watermark discarded a checkpoint that saw recovery: %+v %v", state.Native, err)
+	}
+}
