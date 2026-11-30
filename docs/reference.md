@@ -50,16 +50,14 @@ controls, exit codes, and consequences of choosing to bypass it.
   `!!`; resume releases a hold and starts nothing. A retry with the same `--id`
   reads back the first outcome. See [Seeing and steering a running
   run](workflows.md#seeing-and-steering-a-running-run).
-- `moe input add <project>/<run> [text ...]` pushes a chunk of
-  [prose](workflows.md#prose-both-directions) at a run; with no text arguments
-  it reads stdin, so a paragraph can be piped. The run's next *successful* agent
-  turn receives it verbatim in its prompt, once, and then it lives on the run
-  page as history — the canvas that turn writes is where durable direction
-  persists. `moe input answer <project>/<run> [text ...]` fills the run's open
-  question, asked by a stopped review loop (one open per run, so the run is the
-  address). `moe input list [project]` shows notes for the pulse no sweep has
-  read (board-wide only), then both halves, oldest first: what has asked you,
-  then what you have given and no turn has picked up.
+- `moe input add <project>/<run> [text ...]` sends
+  [prose](workflows.md#prose-both-directions) to a run. Omit the text to read
+  from stdin. The next successful agent turn receives the note verbatim, once.
+  The note stays on the run page as history, and the turn's canvas carries
+  durable direction forward. `moe input answer <project>/<run> [text ...]`
+  answers the run's open question. A stopped review loop can ask one question
+  at a time. `moe input list [project]` shows open questions followed by inputs
+  awaiting pickup, oldest first within each group.
 - `moe usage [--project <id>] [--since <dur>]` sums the token usage recorded in
   every mirrored stage transcript. See [Usage And Context
   Reports](#usage-and-context-reports).
@@ -231,11 +229,11 @@ repaint. Pane separators have a blank row on either side, and the console shows
 six message rows even on short terminals. The minimum terminal size is 40
 columns by 20 rows.
 
-Runs update as their owners publish, not only on the 3s refresh; a lost owner's
-facts stay, labelled stale. The board opens with a PULSE section: the serve
-status line — armed or not, uptime, next sweep, the global pause, and the last
-pulse run. Pulse input is retired; use the shared MoE view for explicit requests. [The
-heartbeat](workflows.md#the-heartbeat) describes what the status line reports.
+Runs update as their owners publish. The 3s refresh also checks for changes.
+A lost owner's facts stay visible, labelled stale. The board opens with a
+PULSE section showing serve's armed state, uptime, next sweep, global pause and
+last pulse run. [The heartbeat](workflows.md#the-heartbeat) describes the
+status line.
 
 `n` writes a note to the selected run or idea, `a` answers its open question,
 `e` edits an open

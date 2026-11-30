@@ -287,8 +287,6 @@ func (k captureKind) runEdit(args []string, stdout, stderr io.Writer) int {
 //
 //   - NeedsSandbox stays false. A capture is a shelf note or a few lines
 //     of direction; sharpening it doesn't verify claims about code.
-//     That's the line against `moe chat`, which attaches a clone to
-//     think *with* the project.
 //   - SkipNextStage is always on. Both are single-stage workflows with
 //     no successor, so the only post-turn prompt available is the close
 //     nudge — wrong for an entry the operator is still deciding about.
