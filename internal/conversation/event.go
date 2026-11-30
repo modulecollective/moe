@@ -32,12 +32,13 @@ const (
 )
 
 var (
-	ErrConflict     = errors.New("conversation: identity conflicts with recorded content")
-	ErrSealed       = errors.New("conversation: turn is sealed")
-	ErrNotFound     = errors.New("conversation: record not found")
-	ErrInvalidInput = errors.New("conversation: invalid input")
-	ErrMalformed    = errors.New("conversation: malformed record")
-	idPattern       = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+	ErrConflict       = errors.New("conversation: identity conflicts with recorded content")
+	ErrSealed         = errors.New("conversation: turn is sealed")
+	ErrNotFound       = errors.New("conversation: record not found")
+	ErrInvalidInput   = errors.New("conversation: invalid input")
+	ErrMalformed      = errors.New("conversation: malformed record")
+	errIncompleteTurn = fmt.Errorf("%w: incomplete reply", ErrMalformed)
+	idPattern         = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 )
 
 // Event sequence is dense and one-based within a turn. Time is evidence, not
@@ -342,9 +343,12 @@ func validateEvents(events []Event) error {
 				return fmt.Errorf("%w: linked recovery must be completed evidence", ErrMalformed)
 			}
 			if p.State == "completed" {
+				if len(calls) != len(results) {
+					return fmt.Errorf("%w: missing tool result", errIncompleteTurn)
+				}
 				for id := range streamText {
 					if !streamFinal[id] {
-						return fmt.Errorf("%w: completed turn has unfinished text stream", ErrMalformed)
+						return fmt.Errorf("%w: unfinished text stream", errIncompleteTurn)
 					}
 				}
 			}

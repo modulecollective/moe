@@ -73,6 +73,37 @@ func awaitTerminal(t *testing.T, c *Coordinator, id, state string) Turn {
 	return Turn{}
 }
 
+func TestUnansweredToolCallCannotCompleteANativeTurn(t *testing.T) {
+	store := fixture(t)
+	c := startCoordinator(t, store, CoordinatorOptions{Worker: func(_ context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
+		if x.Turn.Reference.RequestID == "next" {
+			return WorkerResult{}, emit(Assistant, Message{ID: "answer", Text: "next reply"})
+		}
+		native := &NativeCheckpoint{Backend: "claude", Model: "model", SessionID: "native", Fingerprint: "bootstrap", TurnID: x.Turn.Reference.ID}
+		if err := emit(Selection, AgentSelection{Backend: native.Backend, Model: native.Model, SessionID: native.SessionID}); err != nil {
+			return WorkerResult{}, err
+		}
+		return WorkerResult{Native: native}, emit(ToolCall, Call{ID: "read", Name: "read_state", Arguments: json.RawMessage(`{}`)})
+	}})
+	first, err := c.Submit("original", "read the state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := awaitTerminal(t, c, first.Reference.ID, "failed")
+	if turn.Events[len(turn.Events)-2].Kind != ToolCall || !strings.Contains(string(turn.Events[len(turn.Events)-1].Payload), "tool result") {
+		t.Fatalf("missing original call or reason: %+v", turn.Events)
+	}
+	state, err := store.Snapshot()
+	if err != nil || state.Native != nil {
+		t.Fatalf("incomplete exchange became resumable: %+v %v", state.Native, err)
+	}
+	next, err := c.Submit("next", "try a new message")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitTerminal(t, c, next.Reference.ID, "completed")
+}
+
 func TestCoordinatorAcceptsWhileReplyingAndRunsInAcceptanceOrder(t *testing.T) {
 	store := fixture(t)
 	entered := make(chan Execution, 4)

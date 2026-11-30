@@ -566,7 +566,15 @@ func (c *Coordinator) run(ctx context.Context) {
 				if poisoned {
 					status = TurnStatus{State: "interrupted", Detail: "checkpoint/action outcome requires reconciliation: " + poisonErr.Error()}
 				}
-				if _, err := a.spool.Append(time.Now().UTC(), Terminal, status); err != nil {
+				at := time.Now().UTC()
+				_, err := a.spool.Append(at, Terminal, status)
+				if errors.Is(err, errIncompleteTurn) {
+					// The provider ended successfully with an unfinished exchange.
+					// Validation refused completion before writing to the spool.
+					status = TurnStatus{State: "failed", Detail: err.Error()}
+					_, err = a.spool.Append(at, Terminal, status)
+				}
+				if err != nil {
 					c.fail(err)
 				} else {
 					events := a.spool.Events()
