@@ -244,7 +244,7 @@ func stylesheetVocab() stylesheet.Vocab {
 			retired[name] = maps.Clone(w.retired)
 		}
 	}
-	return stylesheet.Vocab{Workflows: wf, Agents: agent.Names(), Retired: retired}
+	return stylesheet.Vocab{Workflows: wf, Agents: agent.Names(), Retired: retired, Turns: []string{"conversation.turn"}}
 }
 
 // resolveAgentName picks the backend for this turn. Precedence:

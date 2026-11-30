@@ -158,6 +158,9 @@ func (s *Sheet) property(workflow, stage, prop string) string {
 type Vocab struct {
 	Workflows map[string][]string // workflow name → its stage names
 	Agents    []string            // registered backend names
+	// Turns names exact non-workflow selectors, without registering runnable
+	// workflows or accepting their bare namespace as a workflow selector.
+	Turns []string
 	// Retired maps a workflow to its retired stage names and each one's
 	// replacement. A selector naming a retired stage refuses with the
 	// replacement named, rather than the generic unknown-stage error —
@@ -221,6 +224,9 @@ func (r rule) validate(v Vocab, properties []string) error {
 // validate checks a selector's workflow and stage axes against v. A `*`
 // selector (both axes empty) constrains nothing and always passes.
 func (sel selector) validate(v Vocab, line int) error {
+	if sel.workflow != "" && sel.stage != "" && slices.Contains(v.Turns, sel.workflow+"."+sel.stage) {
+		return nil
+	}
 	switch {
 	case sel.workflow != "" && sel.stage != "": // wf.stage
 		stages, ok := v.Workflows[sel.workflow]
