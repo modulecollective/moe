@@ -269,64 +269,42 @@ replayed.
 
 ## MoE Conversation
 
-Open **MoE** at `/moe` on the web, or type `:moe` inside `moe ui`. The board
-remains a separate destination. This is one bureaucracy-wide conversation,
-shared across tabs, terminal clients and projects, owned by `moe serve` rather
-than by a workflow run. There is no standalone chat CLI.
+Open **MoE** at `/moe` on the web or type `:moe` inside `moe ui`. Both views
+share one conversation across projects through `moe serve`.
 
-Ask about current work, inspect a project's guidance and source, or explicitly
-request an idea, a run-addressed note, an answer to an exact open question, or a
-guarded SDLC handoff. The worker has five named reads and four named mutations;
-it has no general shell or administration tool. Suggestions and old quoted
-messages grant no permission. Run creation, launch preparation, actual child
-admission and observed host exit are separate receipts. A historical start
-receipt is shown beside separately read current run status.
+Ask about current work or a project's guidance and source. With an explicit
+request in your current message, you can file an idea, add a note to a run,
+answer a specific open question or hand off SDLC work. A **design** handoff
+stops after design. A **build** handoff goes through build and review and
+stops before push. An explicit **ship** request lets the run go through push
+using the project's PR or merge route. Run holds, ownership, quota and gates
+still apply. You can make these requests while automatic sweeps are unarmed or
+paused. Each request grants permission for the work you named.
 
-A requested **design** handoff stops after design; **build** walks the normal
-build/review gates and stops before push. **Ship** requires explicit permission
-to carry through shipment and uses the ordinary project PR/merge route. Holds,
-ownership, quota and stage/ship gates still bind. Work runs under an
-ordinary owner in a separate local PTY or stable Rex job; an ambiguous launch is
-not repeated. Explicit requests work while automatic sweeps are unarmed or
-paused. They grant no standing automatic licence.
+Ask MoE, “Ship the batch support fix in my-project.” It can create a run or
+start an existing one. The conversation can show that work started and later
+report `held` if the run parks at review or exhausts its push retry. If push
+succeeds on the retry, the outcome is `completed`. Follow the run link for
+its current status.
 
-Web Enter sends; Shift-Enter inserts a line. Terminal Enter inserts a line and
-Ctrl-S sends; Tab moves between history and the composer, Ctrl-T stops the reply,
-and Escape returns to the board. In terminal history, `e` loads earlier turns,
-`d` opens the event index, `o` reads the selected original, Enter expands tool
-details, and End follows new output. Stop affects the reply and its native child,
-not handed-off runs; use their existing controls separately.
+On the web, Enter sends and Shift-Enter adds a line. Use **Stop reply** to
+stop the conversation's reply. For handed-off work, use the linked run's
+[controls](#seeing-and-steering-a-running-run). Use **Earlier** to load older
+turns and **New messages** to return to live output. See [The
+console](reference.md#the-console-moe-ui) for terminal keys.
 
-A draft clears only after committed acceptance. An uncertain retry keeps the
-same identity and original text; a new draft typed meanwhile survives that ACK.
-Drafts are private browser/terminal state, never a hidden server queue. If serve
-is stopped, sending refuses and the draft remains; committed history is still
-readable. Earlier history preserves the reading anchor, and live output follows
-only when reading at the bottom.
+If a send is unconfirmed, retry it to send the same text with the same
+identity. On the web, choose **Retry send** or open **Unconfirmed send**,
+choose **Discard local retry** and confirm. The next draft survives either
+choice, and accepted messages stay in history. Serve must be running to
+accept new messages. The terminal can still read committed history and
+retain local drafts while serve is stopped.
 
-Original messages, tool calls/results, partials, boundaries and action evidence
-live under `projects/_cabinet/conversation/`, indexed by acceptance sequence and
-stored in UTC day/turn JSONL chunks. Private fsynced spools retain live suffixes
-before publication; acceptance, action and terminal boundaries commit to the
-journal. Sealed originals are immutable; later recovery evidence links back in a
-new system turn. Excerpts are labelled and link to complete originals. Native
-context compaction never substitutes a summary for archived exchanges.
-
-Each new turn and quota recheck reads current `conversation.turn` stylesheet
-selection and the temporary global agent default. There is no permanent run
-binding for this conversation. Exact compatible native sessions resume only
-from completed durable checkpoints; replacement sessions receive up to 20 recent
-completed original turns within 64 KiB, plus the current message whole. Quota,
-provider errors, interruption and uncertain action outcomes remain visible.
-[Archive discovery](reference.md#original-moe-exchanges) works from sparse stage
-snapshots without contacting serve or a model.
-
-Project-scoped `moe chat new` and `moe chat chat` are retired and explain these
-replacement views. Historical canvases and transcripts stay readable with
-`moe chat cat` and `moe chat log`; close/harvest remain available for old runs,
-and closed chats do not reopen. Pulse input is also retired: no `moe pulse note`,
-dash composer, terminal key, global queue or survey delivery remains. Existing
-legacy records and pulse reports stay inert; nothing is replayed into MoE.
+See [Original MoE Exchanges](reference.md#original-moe-exchanges) to find and
+read past messages and tool results, [Model
+Stylesheet](reference.md#model-stylesheet) to choose the reply model, and
+[After An Upgrade](reference.md#after-an-upgrade) for old project chats and
+pulse notes.
 
 ## Knowledge
 
@@ -592,14 +570,11 @@ _cabinet/disk-ran-out`). Source stages refuse it, so `moe sdlc new _cabinet/x`
 is an error. The survey reads each project's canonical checkout at
 `projects/<p>/src` by absolute path, so a pulse needs no clone.
 
-The server is serial: an armed serve has one working agent across the whole
-bureaucracy. Each sweep picks one run, that run rides, and the next sweep picks
-again, so order is recomputed every time and never stored. A dependency between
-runs is prose on the blocked run's canvas, and the survey is its reader. What
-that costs is throughput and latency: a survey before every run, and up to a
-five-minute tick between them. What it buys is that nothing has to be
-hand-sequenced, and a run that was waiting on another project becomes visible
-the moment that project's work lands.
+Each sweep decides what should happen next from the current board. The survey
+reads dependencies from prose on the blocked run's canvas, so work from another
+project can factor into the next decision as soon as it lands. See [the
+heartbeat](#the-heartbeat) for how automatic sweeps and explicit requests share
+the server.
 
 The LLM supplies content judgment: what warrants a followup, a bounded fix,
 a design investigation, a judged chore, a repair or the next pick. The harness
@@ -805,11 +780,13 @@ answering it — "not relevant, proceed" is prose the next turn can read.
 
 `moe serve --dynamic` arms the heartbeat. Every five minutes it checks the
 boards and runs one `moe pulse new --dynamic` when a project warrants a sweep.
-The heartbeat waits for that sweep and its ride before starting another. The
-[MoE conversation](#moe-conversation) handles explicit requests independently.
-Stopping serve stops new sweeps. A sweep hosted in Rex and the ride it carries
-can finish after serve stops. Ctrl-C in its Rex block cancels them.
-[The server](reference.md#the-server-moe-serve) covers hosting.
+The heartbeat waits for that sweep and its selected run to finish before
+starting another sweep. An explicit handoff from the [MoE
+conversation](#moe-conversation) can start a different run during the sweep or
+its ride, subject to ordinary run ownership and gates. Stopping serve stops
+new sweeps. A sweep hosted in Rex and the ride it carries can finish after
+serve stops. Ctrl-C in its Rex block cancels them. [The
+server](reference.md#the-server-moe-serve) covers hosting.
 
 `moe serve pause` pauses new automatic sweeps across the bureaucracy for 24
 hours; `moe serve unpause` clears it early, and `moe serve status` reports its
@@ -864,17 +841,21 @@ same project can be surveyed and ridden. Fresh human commits require no quiet
 window. Human and ride commits arriving during a survey remain unsurveyed and
 wake a later eligible tick. So does a run the survey itself opens: if it is
 startable and the survey did not pick it, the next tick sweeps once to look at
-it. A quiet board costs no agent turn, run or journal line. Recorded pushed PRs
-are polled at this cadence outside the journal lock. A merged or closed owned PR
-wakes a pulse to reconcile its still-pushed run before the survey reads the
-board. It keeps waking eligible ticks until reconciliation succeeds, including
-after a restart. This follows the five-minute cadence and existing holds and
-failure backoff; it is not an immediate refresh. Run `moe sync` for immediate
-reconciliation. A new actionable failure can also wake a survey even when the
-journal has not moved. Stable failure observations are acknowledged only after a
-successful sweep, against the exact snapshot handed to that survey; failures
-arriving during its rides remain visible to the next tick. Healthy and pending
-changes alone spend no turn. No recorded pushed PR means no added network read.
+it. Saving a MoE exchange or recording a launch update leaves the board as it
+was. An idea filed at your request changes the board and can wake the next
+eligible tick. A quiet board costs no sweep, pulse run or pulse report.
+
+Recorded pushed PRs are polled at this cadence outside the journal lock. A
+merged or closed owned PR wakes a pulse to reconcile its still-pushed run
+before the survey reads the board. It keeps waking eligible ticks until
+reconciliation succeeds, including after a restart. This follows the
+five-minute cadence and existing holds and failure backoff; it is not an
+immediate refresh. Run `moe sync` for immediate reconciliation. A new
+actionable failure can also wake a survey even when the journal has not moved.
+Stable failure observations are acknowledged only after a successful sweep,
+against the exact snapshot handed to that survey; failures arriving during its
+rides remain visible to the next tick. Healthy and pending changes alone spend
+no turn. No recorded pushed PR means no added network read.
 
 The per-stage wait policy, its controls and exit codes are in [Subscription
 quota cooldown](reference.md#subscription-quota-cooldown). Known survey quota

@@ -58,6 +58,8 @@ controls, exit codes, and consequences of choosing to bypass it.
   answers the run's open question. A stopped review loop can ask one question
   at a time. `moe input list [project]` shows open questions followed by inputs
   awaiting pickup, oldest first within each group.
+- `moe archive` searches and reads [original MoE
+  exchanges](#original-moe-exchanges) from the current bureaucracy snapshot.
 - `moe usage [--project <id>] [--since <dur>]` sums the token usage recorded in
   every mirrored stage transcript. See [Usage And Context
   Reports](#usage-and-context-reports).
@@ -96,8 +98,8 @@ controls, exit codes, and consequences of choosing to bypass it.
 
 - `moe sdlc new|design|build|review|push|close|harvest|shell|reopen|cat|log`
   drives designed code work.
-- `moe chat cat|log` reads retired project-chat history; close/harvest remain
-  available for old runs. New/continue invocations point to `/moe` and `:moe`.
+- `moe chat cat|log` reads historical project chats. See [After An
+  Upgrade](#after-an-upgrade) for the retired verbs.
 - `moe idea new|edit|close|list|move|tag|untag|reopen|cat|log|harvest` manages
   backlog notes. `tag` stamps the workflow tag that licenses a pulse to start
   the idea (`untag` clears it), and `tag --design-only` narrows that licence to
@@ -203,13 +205,17 @@ outcome. The console retains 100 events in memory, with bounded, labelled
 message truncation; it never logs note or capture bodies.
 
 Type `:moe` for the full shared conversation, independent of board filters.
-Enter inserts a line; Ctrl-S sends, Ctrl-T stops this reply, Tab switches history
-and composer, and Escape returns to the board without cancelling work. History
-keys are `e` earlier, `d` event index, `o` original (`n` next original chunk),
-Enter inline details, and End follow. Retry identity and drafts survive terminal
-restart on the same device; they live privately under `.moe/ui-drafts/`, outside
-the journal. Lost ACKs retain the original send while preserving any next draft.
-See [MoE conversation](workflows.md#moe-conversation) for ownership and recovery.
+In the composer, Enter adds a line and Ctrl-S sends. Tab switches between
+history and the composer. Ctrl-T stops the reply, and Escape returns to the
+board without cancelling work. In history, `e` loads earlier turns, `d` opens
+the event index, `o` reads the original, `n` reads the next original chunk,
+Enter expands details, and End follows new output.
+
+For an unconfirmed send, Ctrl-S retries the original. Ctrl-X opens a
+confirmation to discard the local retry. Press `y` to discard or Escape to
+keep it. Drafts and pending retries survive terminal restarts on the same
+device in `.moe/ui-drafts/`. See [MoE
+conversation](workflows.md#moe-conversation) for how retries and drafts behave.
 
 Arrows or `j`/`k` select; `Tab` / `Shift-Tab` cycle board, details and console.
 A heavy, bright amber pane heading identifies where keys go; without color the
@@ -361,34 +367,33 @@ takes them — `git status` in the bureaucracy says how many are waiting, and
 serve's log carries any push failure.
 
 `--dynamic` (or a non-empty `MOE_SERVE_DYNAMIC`) starts the resident
-heartbeat. It runs one `moe pulse new --dynamic` at a time when a project's
-board warrants it. Stopping serve prevents new automatic sweeps. See
-[The heartbeat](workflows.md#the-heartbeat) for its admission rules.
+heartbeat. See [The heartbeat](workflows.md#the-heartbeat) for how it admits
+and schedules sweeps.
 
 When automatic sweeps or the conversation are enabled, serve looks for a local
-Rex server. With a usable server, serve runs its sweeps in a Rex session named
-`moe`, reached from the Rex client like any other session; the first sweep
-creates it. Serve places no UI there: run `moe ui` wherever you like. Session
-creation runs a harmless bootstrap; serve records its identity atomically before
-launching a labelled sweep. The sweep runs in that session as a block labelled
-`heartbeat:_cabinet`, after the root project the pulse lives in. Such a sweep
-finishes even if serve stops or crashes; an armed restart with a usable Rex host
-picks it up rather than starting another, and Ctrl-C in its block is how to stop
-it. After reporting an exit, serve renames the block to
+Rex server. With a usable server, serve hosts sweeps and explicit handoffs in
+a Rex session named `moe`. The first sweep or handoff that needs the session
+creates it. The Rex client can open that session. Run `moe ui` wherever you
+like. Session creation runs a bootstrap, and serve records the session
+identity before launching a job. The sweep runs in that session as a block
+labelled `heartbeat:_cabinet`, after the root project the pulse lives in. Such
+a sweep finishes even if serve stops or crashes; an armed restart with a
+usable Rex host picks it up rather than starting another, and Ctrl-C in its
+block is how to stop it. After reporting an exit, serve renames the block to
 `done:heartbeat:_cabinet`; `done` acknowledges reporting, including a failed
 notification attempt. Successful blocks and quota deferrals close; failed
-screens stay readable until the next sweep. Restart skips done blocks; the next
-sweep cleans them up before launching. A crash between reporting and renaming
-can still duplicate a report, and failure cooldown remains process-local. With
-no recorded Rex identity and no reachable Rex server, sweeps run on serve's own
-terminals and stop with it. A recorded or unreadable identity holds new sweeps
-through discovery failures, even if the CLI is missing. Serve retries discovery
-and adoption on each heartbeat tick, including idle ticks, preserving known
-identity until replacement is recorded. Only a valid session listing proving
-absence permits replacement. Session establishment and reconciliation must
-succeed before sweeps. An incompatible Rex discovery reply instead requires
-fixing the host and restarting serve. The startup log, `moe ui` and `/serve`
-name which host is in use.
+screens stay readable until the next sweep. Restart skips done blocks; the
+next sweep cleans them up before launching. A crash between reporting and
+renaming can still duplicate a report, and failure cooldown remains
+process-local. With no recorded Rex identity and no reachable Rex server,
+sweeps run on serve's own terminals and stop with it. A recorded or unreadable
+identity holds new sweeps through discovery failures, even if the CLI is
+missing. Serve retries discovery and adoption on each heartbeat tick,
+including idle ticks, preserving known identity until replacement is recorded.
+Only a valid session listing proving absence permits replacement. Session
+establishment and reconciliation must succeed before sweeps. An incompatible
+Rex discovery reply instead requires fixing the host and restarting serve. The
+startup log, `moe ui` and `/serve` name which host is in use.
 
 A `/serve` page owns that ticker's status and trace — what each recent tick
 decided, and the output tail of any sweep that failed — reachable from the menu
@@ -515,21 +520,19 @@ so its counts cover every reader only without `--project`. `--since` defaults to
 
 ## Codex Setup
 
-The `codex` backend needs no setup in `~/.codex/config.toml`. MoE defines its
-own sandbox permissions profile (`moe-workspace-git`) inline on every Codex
-turn and selects it — read-only root, writable tmp, and writable `.` plus
-`.git` on the working directory and each `--add-dir` root. The profile also
-enables direct command networking on every interactive and headless turn, so
-development tools such as `gh` can use the operator's existing credentials to
-reach their services. Codex's stock `workspace-write` mode leaves `.git`
-read-only, which fails a `git commit` inside the per-run clone; shipping the
-profile with MoE keeps that from depending on operator config.
+The `codex` backend needs no setup in `~/.codex/config.toml`. On interactive
+and headless workflow stages, MoE selects its inline `moe-workspace-git`
+permissions profile. It makes the root read-only and grants writes to tmp,
+the working directory and each `--add-dir` root, including their `.git`
+directories. Direct command networking lets tools such as `gh` reach their
+services with your existing credentials. Codex replies in the [MoE
+conversation](workflows.md#moe-conversation) use named MoE tools with command
+networking and the shell tool disabled.
 
-Separately, MoE pins `GIT_EDITOR=true` and `GIT_SEQUENCE_EDITOR=true` for every
-Codex turn (interactive and headless): Codex never has a TTY for an editor, so a
-Git operation that would open one — `git rebase --continue` finalizing a rebase,
-`git commit` with no `-m` — otherwise hangs on vim and can leave a clone wedged
-mid-rebase. Claude is unaffected: its commit flow is already non-interactive.
+For Codex workflow stages, MoE sets `GIT_EDITOR=true` and
+`GIT_SEQUENCE_EDITOR=true`. Git commands such as `git rebase --continue` and
+`git commit` without `-m` would otherwise wait for an editor in a turn with no
+terminal for it.
 
 ## Model Stylesheet
 
@@ -1002,13 +1005,13 @@ finished and cannot resume. After addressing the underlying setup failure, run
 re-run the original stage command. Abandon discards that incomplete session's
 worktree and branch.
 
-Each document keeps its latest session per backend. On Claude, switching
-backends and returning resumes that conversation, and changing its model keeps
-it. Codex starts a new conversation on every launch: it fixes a session's
-instructions when the session is created, so a resumed stage would run on the
-first turn's guidance. The canvas carries the work across Codex launches and
-between backends. Headless turns start fresh on both backends and replace only
-their backend's latest session ID.
+Each workflow stage document keeps its latest session per backend. On Claude,
+switching backends and returning resumes that session, and changing its model
+keeps it. Codex starts a fresh session for every stage launch because Codex
+fixes instructions at session creation. The canvas carries the work across
+Codex launches and between backends. Headless stages start fresh on both
+backends and replace only their backend's latest session ID. The shared MoE
+conversation can resume a compatible session from a completed reply.
 
 Stage logic can recover orphaned Claude sessions from the Claude cache or an
 identity-matching mirror. Missing history starts a fresh conversation with a
@@ -1019,11 +1022,15 @@ when recovery needs that mirror.
 
 These notes apply only to state or processes left by an older MoE binary.
 
-Restart serve after upgrading to make the shared conversation available at
-`/moe` and at `:moe` inside `moe ui`. These replace project-chat creation,
-continuation and pulse input. Existing chat canvases and transcripts remain
-readable. Any legacy `projects/_cabinet/pulse-notes.json` stays inert. The
-replacement starts its own history and uses the `conversation.turn` selector.
+Restart serve after upgrading to use the shared [MoE
+conversation](workflows.md#moe-conversation). It has its own history and
+replaces `moe chat new`, `moe chat chat` and `moe pulse note`.
+
+Use `moe chat cat <project>/<run>` to read a historical project chat canvas or
+`moe chat log <project>/<run>` to read its transcript. Close and harvest are
+still available for those runs. Legacy pulse notes in
+`projects/_cabinet/pulse-notes.json` stay inert. To leave a note for a run,
+use `moe input add <project>/<run>`.
 
 `moe sdlc code` and `moe sdlc test` are retired: they print the build command
 and start nothing. A run started before build existed keeps its code and test

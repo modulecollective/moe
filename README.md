@@ -3,8 +3,7 @@
 Ministry of Everything (MoE) is a command-line tool for getting finished work
 out of coding agents. You describe a change. [Claude
 Code](https://claude.com/claude-code) or [Codex](https://chatgpt.com/codex/)
-designs it, builds it, reviews it and ships it. Everything they wrote along the
-way is saved in a Git repository you own.
+designs, builds and reviews it. MoE then ships the change.
 
 Coding agents are good at one task in one sitting. The trouble is everything
 around the sitting. The design lives in one chat's scrollback and the test
@@ -15,10 +14,9 @@ doing.
 We think the fix is to keep the work in files, not in chats. MoE is built on
 three ideas:
 
-1. **Every stage leaves a document.** A change moves through four stages:
-   design, build, review, push. Each one writes a short markdown file, called a
-   canvas, that the next stage reads. Nobody replays a chat to find out what
-   was decided.
+1. **The work leaves a written record.** Design, build and review record
+   decisions and evidence in markdown canvases. The next stage can read those
+   files to see what was decided and what was tested.
 2. **Everything is committed.** Each turn lands in a private Git repository
    called the bureaucracy. You can stop, come back next week, see what
    happened, and undo it.
@@ -40,12 +38,11 @@ moe idea new my-project/add-batch-support              # jot it down
 moe sdlc new --from-idea my-project/add-batch-support  # promote it to a run
 ```
 
-Promoting the idea offers to start the design stage: one conversation with the
-agent that turns your note into a plan you can review. When it ends, MoE asks
-what to do next. Type `!!` and the run builds, reviews and ships itself without
-you, each stage reading the canvas the last one wrote and each turn committed.
-Type `!` instead to run just the next stage and stop there for a look. The full
-set of answers is in [docs/workflows.md](docs/workflows.md#sdlc).
+Promoting the idea offers to start the design stage, where the agent turns
+your note into a plan you can review. When it ends, MoE asks what to do next.
+Type `!!` to have the run build, review and ship without you. Type `!` to run
+just the next stage and stop there for a look. The full set of answers is in
+[docs/workflows.md](docs/workflows.md#sdlc).
 
 ## Leaving It Running
 
@@ -138,10 +135,12 @@ full treatment.
 | Workflow | Stages | Use it for |
 | --- | --- | --- |
 | [`sdlc`](docs/workflows.md#sdlc) | `design` -> `build` -> `review` -> `push` | designed code changes with a ship gate |
-| [MoE](docs/workflows.md#moe-conversation) | one serve-owned conversation, web `/moe` and terminal `:moe` | inspect current work and explicitly hand off guarded SDLC work; historical project chats stay readable |
 | [`idea`](docs/workflows.md#ideas) | one `idea` canvas, edited through verbs | backlog capture before a full run exists |
 | [`intent`](docs/workflows.md#intents) | one `intent` canvas, edited through verbs | standing direction and goals for a project |
 | [`pulse`](docs/workflows.md#pulse) | `pulse` | a read-only survey of every project that feeds the backlog and picks the next run |
+
+Use the [MoE conversation](docs/workflows.md#moe-conversation) to ask about
+current work or request a run.
 
 Four bureaucracy-side artifacts have no workflow of their own — project
 [hooks](docs/workflows.md#hooks), [chores](docs/workflows.md#chores),

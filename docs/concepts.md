@@ -93,9 +93,8 @@ MoE's memory improves through a few explicit channels:
   run](workflows.md#proposed-work-and-the-next-run).
 - The idea backlog holds work that is worth remembering but not ready for a
   full run.
-- The [MoE conversation](workflows.md#moe-conversation) is one serve-owned
-  original exchange across projects and both views. An explicit current request
-  can use named domain actions; automatic scheduling keeps its separate consent.
+- Ask about current work or request a run in the [MoE
+  conversation](workflows.md#moe-conversation).
 - The digital twin records project intent in `vision`, `architecture`,
   `patterns`, `operations`, and `glossary` documents. When code and twin
   disagree, the twin wins until a deliberate edit updates it. An sdlc stage
@@ -136,8 +135,8 @@ editing the markdown it reads over adding Go code.
 
 ## Skills
 
-Claude Code and Codex both support skills: named markdown files the backend can
-load when their description matches the situation. MoE ships five:
+Claude Code and Codex can load a skill when its description matches the
+situation. MoE ships these markdown guides.
 
 - `moe-bureaucracy` teaches agents how to leave traces for downstream runs:
   followups, twin observations, and lore, without exceeding the current stage's
