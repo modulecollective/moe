@@ -152,7 +152,7 @@ func (s *syncBuf) String() string {
 }
 
 // TestHeartbeatSpawnsTheDynamicSweep pins the one thing the ticker
-// actually does: run `moe pulse new --dynamic --heartbeat <project>` as
+// actually does: run `moe pulse new --dynamic --heartbeat` as
 // a child. --dynamic is the whole consent story — without it the sweep
 // would groom and park, and the loop would still need a human keystroke.
 // --heartbeat is who: the command is otherwise spelled exactly like the

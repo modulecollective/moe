@@ -349,9 +349,8 @@ func pulseSurvey(root, projectID, emitRun string, pi *pulseInterrupt, stdout, st
 	// An interrupt is never propagated as a failure — abandoning a sweep
 	// is the operator's own act, not a broken one — but a survey that
 	// *died* exits non-zero, because the sweep's outcome is the only
-	// thing that crosses out of this process. The resident heartbeat runs
-	// the sweep as `moe pulse new --dynamic <project>`, and its child's
-	// exit status is what drives the per-project failure backoff and the
+	// thing that crosses out of this process. The heartbeat uses the
+	// child's exit status for the bureaucracy-wide failure backoff and the
 	// notify payload's ok bit. Reporting a dead sweep as a clean one
 	// resets the backoff on the exact failure it was written for (a night
 	// of exhausted plan limits) and tells a phone glance the sweep
