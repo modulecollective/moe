@@ -22,9 +22,7 @@ type DashSnapshot struct {
 	ActiveProjects int
 	// Histogram is the trailing-HistMaxDays daily run-activity window,
 	// oldest→newest, projected from the journal index relative to now.
-	// serve charts its trailing HistDays; moe ui charts as
-	// many days as the terminal is wide. All render through
-	// dash.BuildActivityHistogram.
+	// The terminal and web boards select a window that fits their width.
 	Histogram []int
 	// Questions are keyed by project/run, independently of rendered rows:
 	// a run may appear twice, and an open question never holds execution.

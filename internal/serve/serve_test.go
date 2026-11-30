@@ -499,7 +499,7 @@ func TestArtHTMLEscapes(t *testing.T) {
 // TestDashRendersLiveStar drives the dash route: a board with an open
 // session gets exactly one star, an idle one none, and neither carries
 // the retired factory markup or any animation script. The snapshot
-// carries a year of counts; the page charts the trailing HistDays.
+// carries a year of counts. The server fallback charts the trailing HistDays.
 func TestDashRendersLiveStar(t *testing.T) {
 	now := time.Now().UTC()
 	counts := make([]int, dash.HistMaxDays)

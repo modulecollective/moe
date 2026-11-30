@@ -102,8 +102,8 @@ type Options struct {
 	// workflow registry.
 	//
 	// Required by the dash route; absent means GET / returns 500.
-	// histogram is the daily run-activity counts (oldest→newest); the
-	// dash charts their trailing HistDays above the run sections.
+	// histogram holds daily run-activity counts, oldest first. Supply the
+	// full series so the browser can select the days that fit.
 	GatherDash func(projectID string) (rows []dash.Row, projectCount, activeProjects int, histogram []int, err error)
 
 	// ResolveCanvas returns the absolute filesystem path serve should
