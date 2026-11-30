@@ -334,9 +334,10 @@ happens.
 
 Capture has to be cheaper than the thought is fleeting, or you lose the thought.
 `moe idea new` captures an untagged note without launching an agent. Untagged
-ideas await operator triage; a workflow tag has the next dynamic sweep promote
-the idea and start the resulting work, preserving lineage in the journal.
-Tagging itself launches no agent; without dynamic consent a tagged idea waits.
+ideas await operator triage; a workflow tag makes an idea eligible for
+[promotion and execution by a dynamic sweep](#proposed-work-and-the-next-run),
+preserving lineage in the journal. Tagging itself launches no agent; without
+dynamic consent a tagged idea waits.
 
 `moe idea` is the cheap backlog surface:
 
@@ -454,13 +455,11 @@ trust an agent to run unattended. A chore is standing intent instead: it turns
 recurring project maintenance into a run MoE knows how to open. A chore
 definition says what maintenance is due, when it becomes due, and which workflow
 run to open for it. MoE evaluates chores against the journal; `moe chore open`,
-or a pulse's chore auto-open, mints the seeded run. What happens after that is
-what you armed: with no `moe serve --dynamic` up, the run waits on the board
-like any other until you start it, while under an armed serve the
-[heartbeat](#the-heartbeat) notices the chore coming due, sweeps, and that sweep
-both opens the run and rides it on through build, review, and ship. A chore
-coming due is a clock event on an otherwise quiet journal, so the heartbeat gate
-watches for it directly rather than waiting for something else to move.
+or a pulse's chore auto-open, mints the seeded run. An opened run is eligible
+for [selection and execution](#proposed-work-and-the-next-run) by a dynamic
+sweep. A chore coming due is a clock event on an otherwise quiet journal, so the
+[heartbeat](#the-heartbeat) watches for it directly rather than waiting for
+something else to move.
 
 A chore is a directory under `projects/<project>/chores/<name>/` holding a
 `chore.json` of scheduler scalars and a `prompt.md` seed:
