@@ -23,20 +23,20 @@ func TestLinkedWorktreeClientsShareCanonicalOwnerAndAcceptance(t *testing.T) {
 	if _, err := Acquire(stage); !errors.Is(err, ErrOwned) {
 		t.Fatalf("second worktree owner: %v", err)
 	}
-	var turn Turn
+	var turn Reference
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := (Client{Root: stage}).Call(ctx, "submit", SubmitRequest{RequestID: "stage-client", Text: "one shared original"}, &turn); err != nil {
 		t.Fatal(err)
 	}
-	var retry Turn
-	if err := client.Call(ctx, "submit", SubmitRequest{RequestID: "stage-client", Text: "one shared original"}, &retry); err != nil || retry.Reference.ID != turn.Reference.ID {
+	var retry Reference
+	if err := client.Call(ctx, "submit", SubmitRequest{RequestID: "stage-client", Text: "one shared original"}, &retry); err != nil || retry.ID != turn.ID {
 		t.Fatalf("canonical retry: %+v %v", retry, err)
 	}
 	if _, err := os.Stat(filepath.Join(stage, ".moe", "conversation")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stage acquired private queue: %v", err)
 	}
-	if _, err := store.Read(turn.Reference.ID); err != nil {
+	if _, err := store.Read(turn.ID); err != nil {
 		t.Fatal(err)
 	}
 	// The detached branch remains an honest forensic snapshot, not live state.

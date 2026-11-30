@@ -242,7 +242,8 @@ func (e *Endpoint) call(ctx context.Context, op string, body json.RawMessage) (a
 		if err := decode(body, &p); err != nil {
 			return nil, err
 		}
-		return c.Submit(p.RequestID, p.Text)
+		turn, err := c.Submit(p.RequestID, p.Text)
+		return turn.Reference, err
 	case "cancel":
 		var p TurnRequest
 		if err := decode(body, &p); err != nil {

@@ -90,11 +90,11 @@ func uiConversationCall(ctx context.Context, root string, q ui.ConversationReque
 	fail := func(err error) ui.ConversationResult { result.Error = err.Error(); return result }
 	switch q.Kind {
 	case "send":
-		var turn conversation.Turn
-		if err := client.Call(ctx, "submit", q.Send, &turn); err != nil {
+		var ref conversation.Reference
+		if err := client.Call(ctx, "submit", q.Send, &ref); err != nil {
 			return fail(err)
 		}
-		result.Accepted = &turn.Reference
+		result.Accepted = &ref
 		return result
 	case "stop":
 		if err := client.Call(ctx, "cancel", conversation.TurnRequest{TurnID: q.TurnID}, nil); err != nil {
@@ -134,11 +134,13 @@ func uiConversationCall(ctx context.Context, root string, q ui.ConversationReque
 	}
 	result.References = refs
 	cursors := map[string]uint64{}
-	for id, after := range q.Cursors {
-		cursors[id] = after
+	for id, cursor := range q.Cursors {
+		if !cursor.Sealed {
+			cursors[id] = cursor.After
+		}
 	}
 	for _, ref := range refs {
-		if _, ok := cursors[ref.ID]; !ok {
+		if _, ok := q.Cursors[ref.ID]; !ok {
 			cursors[ref.ID] = 0
 		}
 	}
@@ -183,7 +185,10 @@ func uiConversationCall(ctx context.Context, root string, q ui.ConversationReque
 		mds = append(mds, md)
 	}
 	for key, o := range ObserveRuns(root, mds, time.Now()) {
-		result.Current[key] = string(o.Status) + " · " + o.Summary(time.Now())
+		result.Current[key] = o.Status
+		if summary := o.Summary(time.Now()); summary != "" {
+			result.Current[key] += " · " + summary
+		}
 	}
 	return result
 }

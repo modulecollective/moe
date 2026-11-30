@@ -50,12 +50,12 @@ func TestLocalEndpointAcceptRetryAndStoppedDraftBoundary(t *testing.T) {
 	c, client := localEndpoint(t, store, worker)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	var first, retry Turn
+	var first, retry Reference
 	req := SubmitRequest{RequestID: "client-id", Text: "original draft"}
 	if err := client.Call(ctx, "submit", req, &first); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Call(ctx, "submit", req, &retry); err != nil || first.Reference.ID != retry.Reference.ID {
+	if err := client.Call(ctx, "submit", req, &retry); err != nil || first.ID != retry.ID {
 		t.Fatalf("retry: %+v %v", retry, err)
 	}
 	req.Text = "changed draft"
@@ -66,13 +66,13 @@ func TestLocalEndpointAcceptRetryAndStoppedDraftBoundary(t *testing.T) {
 		t.Fatalf("second owner: %v", err)
 	}
 	var refs []Reference
-	if err := client.Call(ctx, "page", PageRequest{Limit: 20}, &refs); err != nil || len(refs) != 1 || refs[0].ID != first.Reference.ID {
+	if err := client.Call(ctx, "page", PageRequest{Limit: 20}, &refs); err != nil || len(refs) != 1 || refs[0].ID != first.ID {
 		t.Fatalf("shared index: %+v %v", refs, err)
 	}
-	if err := client.Call(ctx, "cancel", TurnRequest{TurnID: first.Reference.ID}, nil); err != nil {
+	if err := client.Call(ctx, "cancel", TurnRequest{TurnID: first.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
-	awaitTerminal(t, c, first.Reference.ID, "cancelled")
+	awaitTerminal(t, c, first.ID, "cancelled")
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -136,23 +136,27 @@ func TestLocalEventPagingRecoversOversizedOriginalWithoutUTF8Loss(t *testing.T) 
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	var turn Turn
+	var turn Reference
 	if err := client.Call(ctx, "submit", SubmitRequest{RequestID: "request", Text: "large reply"}, &turn); err != nil {
 		t.Fatal(err)
 	}
-	awaitTerminal(t, c, turn.Reference.ID, "completed")
+	awaitTerminal(t, c, turn.ID, "completed")
+	var retry Reference
+	if err := client.Call(ctx, "submit", SubmitRequest{RequestID: "request", Text: "large reply"}, &retry); err != nil || turn != retry {
+		t.Fatalf("retry of oversized exchange: got %+v, want %+v, err %v", retry, turn, err)
+	}
 	var page EventsPage
-	if err := client.Call(ctx, "events", EventsRequest{TurnID: turn.Reference.ID, Limit: 1}, &page); err != nil || len(page.Events) != 1 || !page.More {
+	if err := client.Call(ctx, "events", EventsRequest{TurnID: turn.ID, Limit: 1}, &page); err != nil || len(page.Events) != 1 || !page.More {
 		t.Fatalf("first event page: %+v %v", page, err)
 	}
-	if err := client.Call(ctx, "events", EventsRequest{TurnID: turn.Reference.ID, After: 1, Limit: 1}, &page); err == nil || !strings.Contains(err.Error(), "event byte chunks") {
+	if err := client.Call(ctx, "events", EventsRequest{TurnID: turn.ID, After: 1, Limit: 1}, &page); err == nil || !strings.Contains(err.Error(), "event byte chunks") {
 		t.Fatalf("oversized event not reachable by reference: %v", err)
 	}
 	var assembled strings.Builder
 	offset := 0
 	for {
 		var chunk EventPage
-		if err := client.Call(ctx, "event", EventRequest{TurnID: turn.Reference.ID, Sequence: 2, Offset: offset, Limit: 64 << 10}, &chunk); err != nil {
+		if err := client.Call(ctx, "event", EventRequest{TurnID: turn.ID, Sequence: 2, Offset: offset, Limit: 64 << 10}, &chunk); err != nil {
 			t.Fatal(err)
 		}
 		assembled.WriteString(chunk.Data)
@@ -180,7 +184,7 @@ func TestStoppedClientDoesNotCreateRuntimeState(t *testing.T) {
 	network := runsocktest.New()
 	restore := SetLocalTransport(network.Listen, network.Dial)
 	defer restore()
-	var response Turn
+	var response Reference
 	err := (Client{Root: store.Root}).Call(context.Background(), "submit", SubmitRequest{RequestID: "request", Text: "draft"}, &response)
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("missing serve: %v", err)

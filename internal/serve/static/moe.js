@@ -12,6 +12,20 @@
     draft.outbox = { request_id: makeID(), text: draft.text };
     return draft.outbox;
   }
+  function submitDraft(draft, makeID, persist, post) {
+    const outgoing = prepareSend(draft, makeID);
+    if (!persist()) throw new Error('Send paused. The browser could not save this message for retry.');
+    return post(outgoing);
+  }
+  // The index is dense. A background tab can miss more than one page.
+  function earlierCursor(sequences) {
+    const loaded = new Set(sequences);
+    let before = 0;
+    for (const seq of loaded) {
+      if (seq > 1 && !loaded.has(seq - 1)) before = Math.max(before, seq);
+    }
+    return before;
+  }
   function acknowledge(draft, requestID) {
     if (!draft.outbox || draft.outbox.request_id !== requestID) return false;
     if (draft.text === draft.outbox.text) draft.text = '';
@@ -31,7 +45,7 @@
     if (event.excerpted && previous.startsWith(full)) return previous;
     return full;
   }
-  if (typeof module !== 'undefined' && module.exports) module.exports = { prepareSend, acknowledge, visible, appendText };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { prepareSend, submitDraft, earlierCursor, acknowledge, visible, appendText };
   if (!root.document) return;
   const doc = root.document;
   const form = doc.getElementById('moe-form');
@@ -107,6 +121,7 @@
     send.textContent = draft.outbox ? 'Retry send' : 'Send';
     send.disabled = sending || (!draft.outbox && !draft.text.trim());
     showErrors();
+    return !errors.storage;
   }
   function sizeInput() {
     input.style.height = 'auto';
@@ -168,33 +183,33 @@
     return node;
   }
   function dayLabels() {
-    let day = '';
-    for (const node of container.querySelectorAll('.moe-turn')) {
-      const previous = node.previousElementSibling;
-      if (node.dataset.day !== day) {
-        day = node.dataset.day;
-        if (!previous || !previous.classList.contains('moe-day') || previous.dataset.day !== day) {
-          const today = new Date().toISOString().slice(0, 10);
-          const label = element('div', 'moe-day', (day === today ? 'Today' : day) + ' · UTC');
-          label.dataset.day = day; container.insertBefore(label, node);
-        }
-      } else if (previous && previous.classList.contains('moe-day')) previous.remove();
+    let previousDay;
+    const today = new Date().toLocaleDateString();
+    for (const node of container.children) {
+      const day = node.dataset.day;
+      const label = node.querySelector('.moe-day');
+      label.hidden = !day || day === previousDay;
+      if (day) {
+        label.textContent = day === today ? 'Today' : day;
+        previousDay = day;
+      }
     }
   }
 
   function addTurn(ref) {
     if (turns.has(ref.id)) return turns.get(ref.id);
     const article = element('article', 'moe-turn');
-    article.dataset.turn = ref.id; article.dataset.day = ref.day;
+    article.dataset.turn = ref.id;
     const entry = { ref, node: article, after: 0, sealed: false, more: true, loading: false, messages: new Map(), tools: new Map() };
     turns.set(ref.id, entry);
-    const next = Array.from(container.querySelectorAll('.moe-turn')).find(n => turns.get(n.dataset.turn).ref.sequence > ref.sequence);
-    const target = next && next.previousElementSibling && next.previousElementSibling.classList.contains('moe-day') ? next.previousElementSibling : next;
-    container.insertBefore(article, target || null);
+    const next = Array.from(container.children).find(n => turns.get(n.dataset.turn).ref.sequence > ref.sequence);
+    const day = element('div', 'moe-day');
+    day.hidden = true;
+    article.appendChild(day);
+    container.insertBefore(article, next || null);
     entry.archive = archiveDetails(entry); article.appendChild(entry.archive);
     if (!ref.kind) { entry.pending = element('p', 'moe-notice', 'Queued'); article.insertBefore(entry.pending, entry.archive); }
     empty.hidden = true;
-    dayLabels();
     return entry;
   }
   function message(turn, event, html) {
@@ -210,7 +225,7 @@
       const body = element('div', 'moe-markdown');
       const plain = element('div', 'moe-plain'); body.appendChild(plain);
       node.append(role, body);
-      turn.node.insertBefore(node, event.kind === 'accepted' ? turn.node.firstChild : turn.archive);
+      turn.node.insertBefore(node, event.kind === 'accepted' ? turn.node.firstElementChild.nextSibling : turn.archive);
       record = { node, body, plain, text: '', original: null }; turn.messages.set(key, record);
     }
     const next = appendText(record.text, event);
@@ -220,6 +235,7 @@
     }
     record.text = next;
     if (html && !event.excerpted) safeHTML(record.body, html, fresh);
+    if (!event.partial && record.original) { record.original.remove(); record.original = null; }
     if (event.excerpted && !record.original) {
       record.original = originalButton(turn, event, record.body);
       record.node.appendChild(record.original);
@@ -361,6 +377,10 @@
         mutate(() => {
           for (const event of page.events) {
             if (event.sequence <= turn.after) continue;
+            if (event.sequence === 1) {
+              turn.node.dataset.day = new Date(event.at).toLocaleDateString();
+              dayLabels();
+            }
             renderEvent(turn, event, page.html[String(event.sequence)]);
             turn.after = event.sequence;
           }
@@ -386,9 +406,9 @@
     }
     const added = [];
     mutate(() => { for (const ref of refs) if (!turns.has(ref.id)) added.push(addTurn(ref)); });
-    if (refs.length) before = Math.min(...Array.from(turns.values(), t => t.ref.sequence));
+    before = earlierCursor(Array.from(turns.values(), t => t.ref.sequence));
     mutate(() => {
-      earlier.hidden = !refs.length || before <= 1;
+      earlier.hidden = !before;
       empty.hidden = turns.size !== 0;
     });
     await Promise.all(added.map(loadTurn));
@@ -448,9 +468,8 @@
     event.preventDefault(); if (sending) return;
     try {
       draft.text = input.value;
-      const outgoing = prepareSend(draft, id);
-      sending = true; persist(); errors.send = ''; showErrors();
-      const ref = await api('/moe/api/messages', outgoing);
+      sending = true; errors.send = '';
+      const ref = await submitDraft(draft, id, persist, outgoing => api('/moe/api/messages', outgoing));
       ack(ref);
       if (latestMode) mutate(() => { const turn = addTurn(ref); loadTurn(turn).catch(error => { errors.poll = error.message; showErrors(); }); });
       else newer.hidden = false;
@@ -493,8 +512,8 @@
   }
   async function loadPinned() {
     const page = await api('/moe/api/view?turn=' + encodeURIComponent(pinned) + '&limit=24');
-    const turn = addTurn(page.reference); before = page.reference.sequence;
-    earlier.hidden = before <= 1; await loadTurn(turn);
+    const turn = addTurn(page.reference); before = earlierCursor([page.reference.sequence]);
+    earlier.hidden = !before; await loadTurn(turn);
   }
   sizeInput(); persist();
   (async () => {

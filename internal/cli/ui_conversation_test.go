@@ -87,6 +87,10 @@ func TestUIConversationUsesSharedOwnerAndRetainsOfflineDraft(t *testing.T) {
 	if offline.Error != "" || offline.Status.State != "unavailable" || len(offline.References) != 1 {
 		t.Fatalf("offline history: %+v", offline)
 	}
+	sealed := io.Call(ctx, ui.ConversationRequest{Kind: "read", Cursors: map[string]ui.ConversationCursor{sent.Accepted.ID: {Sealed: true}}})
+	if sealed.Error != "" || len(sealed.References) != 1 || len(sealed.Pages) != 0 {
+		t.Fatalf("idle refresh reread the sealed exchange: %+v", sealed)
+	}
 	original := io.Call(ctx, ui.ConversationRequest{Kind: "original", TurnID: sent.Accepted.ID, Event: 1})
 	if original.Error != "" || original.Original == nil || !strings.Contains(original.Original.Data, "original terminal request") {
 		t.Fatal("offline original inaccessible", original.Error)

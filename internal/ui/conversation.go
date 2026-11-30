@@ -29,10 +29,14 @@ type ConversationDraft struct {
 	AnchorEvent    uint64                      `json:"anchor_event,omitempty"`
 	AnchorLine     int                         `json:"anchor_line,omitempty"`
 }
+type ConversationCursor struct {
+	After  uint64
+	Sealed bool
+}
 type ConversationRequest struct {
 	Kind    string
 	Before  uint64
-	Cursors map[string]uint64
+	Cursors map[string]ConversationCursor
 	Targets []string
 	Send    conversation.SubmitRequest
 	TurnID  string
@@ -78,7 +82,8 @@ type chatState struct {
 	top                          int
 	rows                         []chatLine
 	unread                       bool
-	earlier                      bool
+	earlier                      uint64
+	restoreAnchor                bool
 	archive                      bool
 	original                     string
 	originalPage                 *conversation.EventPage
@@ -87,7 +92,7 @@ type chatState struct {
 }
 
 func newChat(io ConversationIO, requests chan<- ConversationRequest) *chatState {
-	return &chatState{io: io, ed: newEditor(io.Draft.Text, false), draft: io.Draft, turns: map[string]*chatTurn{}, expanded: map[string]bool{}, requests: requests, follow: io.Draft.AnchorTurn == "", error: io.Error, current: map[string]string{}}
+	return &chatState{io: io, ed: newEditor(io.Draft.Text, false), draft: io.Draft, turns: map[string]*chatTurn{}, expanded: map[string]bool{}, requests: requests, follow: io.Draft.AnchorTurn == "", restoreAnchor: io.Draft.AnchorTurn != "", error: io.Error, current: map[string]string{}}
 }
 func (c *chatState) save() {
 	c.draft.Text = c.ed.String()
@@ -117,9 +122,9 @@ func (c *chatState) poll(before uint64) {
 	if c.pollPending || c.mutationPending {
 		return
 	}
-	cursors := map[string]uint64{}
+	cursors := map[string]ConversationCursor{}
 	for id, t := range c.turns {
-		cursors[id] = t.after
+		cursors[id] = ConversationCursor{After: t.after, Sealed: t.sealed}
 	}
 	if len(c.turns) == 0 && c.draft.AnchorSequence > 0 {
 		before = c.draft.AnchorSequence + 1
@@ -191,6 +196,10 @@ func (c *chatState) result(r ConversationResult) {
 	}
 	if r.Request.Kind == "original" {
 		if r.Original != nil {
+			if c.originalPage == nil {
+				c.rows = nil
+				c.top = 0
+			}
 			c.original += r.Original.Data
 			c.originalPage = r.Original
 		}
@@ -227,8 +236,13 @@ func (c *chatState) result(r ConversationResult) {
 		}
 		t.sealed = page.Sealed && !page.More
 	}
-	if refs := c.refs(); len(refs) > 0 {
-		c.earlier = refs[0].ref.Sequence > 1
+	c.earlier = 0
+	var previous uint64
+	for _, t := range c.refs() {
+		if t.ref.Sequence > previous+1 {
+			c.earlier = t.ref.Sequence
+		}
+		previous = t.ref.Sequence
 	}
 }
 func (c *chatState) refs() []*chatTurn {
@@ -250,9 +264,17 @@ func (c *chatState) refs() []*chatTurn {
 func (c *chatState) lines(width int) []chatLine {
 	var out []chatLine
 	add := func(turn string, event uint64, text string) {
-		for i, line := range strings.Split(text, "\n") {
-			for j, row := range wrapRows(strings.ReplaceAll(line, "\t", "    "), width) {
-				out = append(out, chatLine{turn, event, i*100000 + j, row})
+		part := 0
+		if len(out) > 0 {
+			last := out[len(out)-1]
+			if last.turn == turn && last.event == event {
+				part = last.part + 1
+			}
+		}
+		for _, line := range strings.Split(text, "\n") {
+			for _, row := range wrapRows(strings.ReplaceAll(line, "\t", "    "), width) {
+				out = append(out, chatLine{turn, event, part, row})
+				part++
 			}
 		}
 	}
@@ -263,10 +285,13 @@ func (c *chatState) lines(width int) []chatLine {
 	}
 	day := ""
 	for _, t := range c.refs() {
-		if t.ref.Day != day {
-			day = t.ref.Day
-			add(t.ref.ID, 0, day+" · UTC")
-			add(t.ref.ID, 0, "")
+		if len(t.events) == 0 {
+			continue
+		}
+		localDay := t.events[0].At.Local().Format("2006-01-02")
+		if localDay != day {
+			day = localDay
+			add(t.ref.ID, 0, day+"\n")
 		}
 		type stream struct {
 			first uint64
@@ -351,7 +376,6 @@ func (c *chatState) lines(width int) []chatLine {
 				add(t.ref.ID, e.Sequence, "Session replaced · o details")
 			}
 		}
-		add(t.ref.ID, 0, "")
 	}
 	if len(out) == 0 {
 		add("", 0, "What would you like to work on?")
@@ -363,6 +387,9 @@ func (c *chatState) lines(width int) []chatLine {
 	return out
 }
 func (c *chatState) keepAnchor() {
+	if c.restoreAnchor {
+		return
+	}
 	if c.follow {
 		c.draft.AnchorTurn = ""
 		c.draft.AnchorSequence = 0
@@ -396,11 +423,13 @@ func (m *model) chatKey(k Key) effect {
 		if c.original != "" || c.originalPage != nil {
 			c.original = ""
 			c.originalPage = nil
+			c.rows = nil
 			c.top = 0
 			return effNone
 		}
 		if c.archive {
 			c.archive = false
+			c.rows = nil
 			c.top = 0
 			return effNone
 		}
@@ -467,12 +496,12 @@ func (m *model) chatKey(k Key) effect {
 				if c.pollPending {
 					c.error = "History is loading; retry shortly"
 				}
-				if c.earlier && !c.pollPending {
-					refs := c.refs()
-					c.poll(refs[0].ref.Sequence)
+				if c.earlier != 0 && !c.pollPending {
+					c.poll(c.earlier)
 				}
 			case 'd':
 				c.archive = !c.archive
+				c.rows = nil
 				c.top = 0
 				c.follow = false
 			case 'o':
@@ -486,7 +515,21 @@ func (m *model) chatKey(k Key) effect {
 						c.originalPage = nil
 						c.originalTurn = r.turn
 						c.originalEvent = r.event
-						c.request(ConversationRequest{Kind: "original", TurnID: r.turn, Event: r.event})
+						if !c.archive {
+							// A folded stream opens its completed message. The event
+							// index still opens each partial at its original sequence.
+							events := c.turns[r.turn].events
+							selected := events[r.event-1]
+							if selected.Partial && selected.StreamID != "" {
+								for _, e := range events[r.event:] {
+									if e.Kind == conversation.Assistant && !e.Partial && e.StreamID == selected.StreamID {
+										c.originalEvent = e.Sequence
+										break
+									}
+								}
+							}
+						}
+						c.request(ConversationRequest{Kind: "original", TurnID: r.turn, Event: c.originalEvent})
 						c.top = 0
 						c.follow = false
 					}
@@ -521,7 +564,8 @@ func (m *model) chatView() frame {
 	w := m.width - 1
 	f := frame{rows: make([]string, m.high)}
 	f.rows[0] = m.chatHeading("MoE · Esc board · Tab focus", true, w)
-	label := strings.Join([]string{c.status.Backend, c.status.Model, c.status.State, c.status.Detail}, " · ")
+	parts := []string{c.status.Backend, c.status.Model, c.status.State, c.status.Detail}
+	label := strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " · ")
 	if !c.status.RetryAt.IsZero() {
 		label += " · retry after " + c.status.RetryAt.Local().Format("15:04:05 MST")
 	}
@@ -538,26 +582,29 @@ func (m *model) chatView() frame {
 		held = &r
 	}
 	c.rows = c.lines(w - 2)
-	if held != nil {
+	if c.restoreAnchor {
+		for i, r := range c.rows {
+			if r.turn == c.draft.AnchorTurn && r.event == c.draft.AnchorEvent && r.part == c.draft.AnchorLine {
+				c.top = i
+				c.restoreAnchor = false
+				break
+			}
+		}
+	} else if held != nil {
 		for i, r := range c.rows {
 			if r.turn == held.turn && r.event == held.event && r.part == held.part {
 				c.top = i
 				break
 			}
 		}
-	} else if c.draft.AnchorTurn != "" {
-		for i, r := range c.rows {
-			if r.turn == c.draft.AnchorTurn && r.event == c.draft.AnchorEvent && r.part == c.draft.AnchorLine {
-				c.top = i
-				break
-			}
-		}
-		c.draft.AnchorTurn = ""
 	}
 	if c.follow {
 		c.top = max(len(c.rows)-h, 0)
+	} else {
+		// The top row is the keyboard selection. Even the final event must
+		// be selectable when the whole exchange fits in one screen.
+		c.top = min(c.top, max(len(c.rows)-1, 0))
 	}
-	c.top = min(c.top, max(len(c.rows)-h, 0))
 	for i := 0; i < h && c.top+i < len(c.rows); i++ {
 		prefix := "  "
 		if c.history && i == 0 {

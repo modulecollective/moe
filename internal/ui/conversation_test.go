@@ -190,3 +190,75 @@ func TestConversationUnconfirmedOriginalIsReachableAndDiscardIsExplicit(t *testi
 		t.Fatal("discard destroyed next draft")
 	}
 }
+
+func TestConversationHistoryNavigationAfterRestart(t *testing.T) {
+	previousZone := time.Local
+	time.Local = time.FixedZone("local", -8*60*60)
+	t.Cleanup(func() { time.Local = previousZone })
+
+	q := make(chan ConversationRequest, 4)
+	m := newModel(nil)
+	m.resize(24, 80)
+	ref := conversation.Reference{ID: "second", Sequence: 2, Day: "2026-11-30"}
+	m.chat = newChat(ConversationIO{Draft: ConversationDraft{AnchorTurn: ref.ID, AnchorSequence: 2, AnchorEvent: 1, AnchorLine: 1}}, q)
+	m.focus = paneMoE
+	c := m.chat
+	m.view() // Render the empty pane before the asynchronous read returns.
+	c.poll(0)
+	request := <-q
+	if request.Before != 3 {
+		t.Fatalf("lost restart cursor: %+v", request)
+	}
+	page := conversation.ViewPage{Reference: ref, Sealed: true, Events: []conversation.ViewEvent{
+		{Sequence: 1, Kind: conversation.Accepted, Text: "original", At: time.Date(2026, 11, 30, 1, 0, 0, 0, time.UTC)},
+		{Sequence: 2, Kind: conversation.Assistant, StreamID: "stream", Partial: true, Text: "part"},
+		{Sequence: 3, Kind: conversation.Assistant, StreamID: "stream", Text: "part plus end"},
+		{Sequence: 4, Kind: conversation.ToolCall, Summary: "read_state"},
+	}}
+	c.result(ConversationResult{Request: request, References: []conversation.Reference{ref}, Pages: []conversation.ViewPage{page}})
+	m.view()
+	if c.rows[c.top].text != "original" || c.rows[0].text != "2026-11-29" {
+		t.Fatalf("restored %q with day %q", c.rows[c.top].text, c.rows[0].text)
+	}
+	c.history = true
+	messageRow := -1
+	for i := c.top; i < len(c.rows)-1; i++ {
+		m.key(Key{Code: KeyDown})
+		m.view()
+		if c.top != i+1 {
+			t.Fatalf("Down from %d moved to %d", i, c.top)
+		}
+		if c.rows[c.top].text == "part plus end" {
+			messageRow = c.top
+		}
+	}
+	m.key(Key{Code: KeyEnter})
+	m.view()
+	if !c.expanded["second4"] || messageRow < 0 {
+		t.Fatal("message or final detail is unreachable")
+	}
+	for c.top > messageRow {
+		m.key(Key{Code: KeyUp})
+		m.view()
+	}
+	m.key(Key{Code: KeyRune, Rune: 'o'})
+	if got := <-q; got.Event != 3 {
+		t.Fatalf("folded original opened %+v", got)
+	}
+}
+
+func TestConversationEarlierFindsGapAfterInactiveClient(t *testing.T) {
+	requests := make(chan ConversationRequest, 1)
+	c := newChat(ConversationIO{}, requests)
+	for _, ref := range []conversation.Reference{{ID: "first", Sequence: 1}, {ID: "new", Sequence: 15}} {
+		c.result(ConversationResult{Request: ConversationRequest{Kind: "read"}, References: []conversation.Reference{ref}, Pages: []conversation.ViewPage{{Reference: ref, Sealed: true}}})
+	}
+	if c.earlier != 15 {
+		t.Fatalf("missing turns hidden, earlier cursor %d", c.earlier)
+	}
+	c.poll(c.earlier)
+	req := <-requests
+	if req.Before != 15 || !req.Cursors["first"].Sealed || !req.Cursors["new"].Sealed {
+		t.Fatalf("refresh: %+v", req)
+	}
+}
