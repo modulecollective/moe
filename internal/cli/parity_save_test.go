@@ -280,6 +280,38 @@ func TestChoreEditRefusesLocalPromptChanges(t *testing.T) {
 	}
 }
 
+func TestChoreEditDistinguishesUnchangedBlankPromptFromRemoval(t *testing.T) {
+	root := conversationContextFixture(t)
+	t.Setenv("MOE_HOME", root)
+	if err := chore.Create(root, "tele", "check", chore.Spec{Cadence: "1d"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := chore.Dir("tele", "check")
+	prompt := dir + "/prompt.md"
+	const blank = "  \n"
+	gittest.WriteAndCommit(t, root, prompt, blank, "Save a blank prompt")
+	var out, stderr bytes.Buffer
+	if code := Run([]string{"chore", "edit", "tele/check", "--cadence", "2d"}, &out, &stderr); code != 0 {
+		t.Fatalf("CLI edit: %d %s %s", code, &out, &stderr)
+	}
+	assertCommitPaths(t, root, "HEAD", dir+"/chore.json")
+	assertGitFile(t, root, "HEAD:"+prompt, blank)
+
+	edit := registeredChoreEditor(t, root)
+	before, after := chore.Spec{Cadence: "2d", Prompt: blank}, chore.Spec{Cadence: "2d"}
+	if got := edit("clear-prompt", before, after); got.State != "edited" {
+		t.Fatalf("clear the blank prompt: %+v", got)
+	}
+	ref := gittest.Output(t, root, "log", "-1", "--format=%H", "--", dir)
+	assertCommitPaths(t, root, ref, prompt)
+	if got := gittest.Output(t, root, "ls-tree", ref, "--", prompt); got != "" {
+		t.Errorf("removed prompt is in the commit: %s", got)
+	}
+	if spec, err := chore.LoadSpec(root, "tele", "check"); err != nil || spec != after {
+		t.Errorf("saved definition: %+v %v, want %+v", spec, err, after)
+	}
+}
+
 func TestRegisteredChoreEditPreservesPromptMode(t *testing.T) {
 	root := conversationContextFixture(t)
 	const mode = 0751

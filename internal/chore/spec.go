@@ -426,6 +426,7 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 	if err := s.Check(projectID, name); err != nil {
 		return err
 	}
+	requestedPrompt := s.Prompt
 	s = s.normalized()
 	rel := Dir(projectID, name)
 	key := projectID + "/" + name
@@ -451,6 +452,8 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 			return err
 		}
 		previous := cur.normalized()
+		// Keep an untouched blank prompt, but honor a replacement that clears it.
+		promptChanged := requestedPrompt != cur.Prompt && s.Prompt != cur.Prompt
 		if !create {
 			if err := requireCleanDefinition(root, rel); err != nil {
 				return err
@@ -463,7 +466,7 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 			// it in our layout and commit — and any commit touching the
 			// directory reads as "definition changed" and makes a mechanical
 			// chore due.
-			if previous == s {
+			if previous == s && !promptChanged {
 				return nil
 			}
 		}
@@ -472,7 +475,7 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 			return err
 		}
 		files := map[string][]byte{rel + "/chore.json": data}
-		if create || previous.Prompt != s.Prompt {
+		if create || promptChanged {
 			prompt := rel + "/prompt.md"
 			if s.Prompt != "" {
 				files[prompt] = []byte(s.Prompt)
