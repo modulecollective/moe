@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
@@ -124,15 +125,48 @@ type Promoted struct {
 // fail loud) or opts.IDBase supplies a base for date-suffixed collision
 // handling. See run.New for the full opts contract.
 func Open(root, projectID string, opts run.Options) (*run.Metadata, error) {
+	return OpenWithOrigin(root, projectID, opts, nil)
+}
+
+// OpenWithOrigin retains ordinary open semantics and journals a conversation
+// receipt in the same commit. Retrying a committed open never allocates a new
+// slug or starts an agent. Callers invoke guarded execution separately.
+func OpenWithOrigin(root, projectID string, opts run.Options, origin *actionorigin.Origin) (*run.Metadata, error) {
+	bound, err := origin.Bind(struct {
+		Project, ID, IDBase, Workflow, Workspace, Agent, SubjectFrom, ReopenOf, PromoteTo, SpawnedBy, Intent string
+		SeedDocs                                                                                             map[string]string
+		DesignOnly                                                                                           bool
+	}{projectID, opts.ID, opts.IDBase, opts.Workflow, opts.Workspace, opts.Agent, opts.SubjectFrom, opts.ReopenOf, opts.PromoteTo, opts.SpawnedBy, opts.Intent, opts.SeedDocs, opts.DesignOnly})
+	if err != nil {
+		return nil, err
+	}
 	runRef := projectID
 	if opts.ID != "" {
 		runRef = projectID + "/" + opts.ID
 	}
 	var md *run.Metadata
-	err := repolock.With(root, repolock.Options{
+	err = repolock.With(root, repolock.Options{
 		Purpose: "run-new",
 		Run:     runRef,
 	}, func() error {
+		receipt, found, err := actionorigin.Find(root, bound)
+		if err != nil {
+			return err
+		}
+		if found {
+			if receipt.Project != projectID {
+				return actionorigin.ErrConflict
+			}
+			md, err = run.Load(root, receipt.Project, receipt.Run)
+			return err
+		}
+		if origin != nil {
+			opts.Trailers.Conversation = bound.Conversation
+			opts.Trailers.ConversationTurn = bound.ConversationTurn
+			opts.Trailers.ConversationAction = bound.ConversationAction
+			opts.Trailers.ConversationMessage = bound.ConversationMessage
+			opts.Trailers.ConversationArguments = bound.ConversationArguments
+		}
 		m, err := run.New(root, projectID, opts)
 		if err != nil {
 			return err

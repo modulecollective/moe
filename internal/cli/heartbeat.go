@@ -484,7 +484,7 @@ func (g *heartbeatGate) projectDue(sc *pulseScan, p *project.Metadata, now time.
 			// On restart, second-resolution timestamps can tie an operator
 			// edit to the deferral immediately before it. A future quota
 			// date must not hide that fresh work until a weekly reset.
-			pulseTip, err := git.Output(g.root, "log", "-1", "--format=%H", "--grep", "^MoE-Workflow: pulse$", "--", "projects/"+projectID)
+			pulseTip, err := git.Output(g.root, "log", "-1", "--format=%H", "--grep", "^MoE-Workflow: pulse$", "--", "projects/"+projectID, ":(exclude)projects/_cabinet/conversation")
 			if err == nil && strings.TrimSpace(pulseTip) != "" && strings.TrimSpace(pulseTip) != tip {
 				unswept = true
 			}
@@ -924,7 +924,8 @@ func (g *heartbeatGate) gc(log io.Writer) {
 // path or carrying its exact MoE-Project trailer (including empty advance
 // marks): its sha, its commit time, and whether it was operator-
 // authored. ok is false when the project has no history yet or the read
-// failed.
+// failed. Conversation checkpoints are excluded: they record dialogue,
+// not work awaiting a survey. Action effects retain ordinary project marks.
 //
 // Operator-authored here means absence of both machine marks; attribution
 // still treats missing provenance as unknown.
@@ -936,7 +937,7 @@ func projectJournalTip(root, projectID string) (sha string, at time.Time, operat
 	// Pin both reads to one HEAD. The range after the path candidate picks
 	// by journal order, even when a later empty mark shares its timestamp.
 	// %x00 is git's NUL escape; a literal NUL in argv would be rejected.
-	out, err := git.Output(root, "log", head, "-1", "--format=%H%x00%cI%x00%B", "--", "projects/"+projectID)
+	out, err := git.Output(root, "log", head, "-1", "--format=%H%x00%cI%x00%B", "--", "projects/"+projectID, ":(exclude)projects/_cabinet/conversation")
 	if err != nil {
 		return "", time.Time{}, false, false
 	}
@@ -989,7 +990,7 @@ func unseenWorkIn(root, projectID, base, tip string) (unseen, minted bool) {
 // its cursors. Refusing on a persistent read failure would make the moved
 // leg fire — and sweep — every tick, the runaway rather than the safe default.
 func journalActs(root, projectID, rev string) (operator, ride, minted bool) {
-	out, err := git.Output(root, "log", rev, "--format=%x00%B", "--", "projects/"+projectID)
+	out, err := git.Output(root, "log", rev, "--format=%x00%B", "--", "projects/"+projectID, ":(exclude)projects/_cabinet/conversation")
 	if err != nil {
 		return false, false, false
 	}

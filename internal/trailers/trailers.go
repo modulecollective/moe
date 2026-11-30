@@ -48,10 +48,16 @@ const (
 // with '\n', so `subject + "\n\n" + block.String()` yields a commit
 // message ending in '\n'.
 type Block struct {
-	Run      string
-	Project  string
-	Workflow string
-	Document string
+	// Conversation marks original chat checkpoints without implying a stage turn.
+	Conversation          string
+	ConversationTurn      string
+	ConversationAction    string
+	ConversationMessage   string
+	ConversationArguments string
+	Run                   string
+	Project               string
+	Workflow              string
+	Document              string
 	// Kind says what a commit is, for the four kinds a reader must tell
 	// apart and the other trailers cannot: a run's open, a stage's work
 	// turn, an advance marker and an archived diagnostic (the Kind*
@@ -137,6 +143,11 @@ type Block struct {
 // declaration order is the canonical wire order.
 func (b Block) String() string {
 	var sb strings.Builder
+	write(&sb, "MoE-Conversation", b.Conversation)
+	write(&sb, "MoE-Conversation-Turn", b.ConversationTurn)
+	write(&sb, "MoE-Conversation-Action", b.ConversationAction)
+	write(&sb, "MoE-Conversation-Message", b.ConversationMessage)
+	write(&sb, "MoE-Conversation-Arguments", b.ConversationArguments)
 	write(&sb, "MoE-Run", b.Run)
 	write(&sb, "MoE-Project", b.Project)
 	write(&sb, "MoE-Workflow", b.Workflow)

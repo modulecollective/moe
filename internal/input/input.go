@@ -44,6 +44,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -222,12 +223,28 @@ func (f File) validate() error {
 // No consent trailer: a note is the operator's own act, which is the
 // whole point of the record.
 func Add(root, projectID, runID, text string) (Entry, error) {
+	return AddWithOrigin(root, projectID, runID, text, nil)
+}
+
+// AddWithOrigin adds a note exactly once for a conversation action. Receipt
+// lookup and the ordinary live-run validation share the writer's existing lock.
+func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Origin) (Entry, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return Entry{}, fmt.Errorf("%w: note has no text", ErrEmpty)
 	}
+	bound, err := origin.Bind(struct{ Kind, Project, Run, Text string }{"note", projectID, runID, text})
+	if err != nil {
+		return Entry{}, err
+	}
 	var e Entry
-	err := commit(root, Path(projectID, runID), projectID+"/"+runID, "input-add", func() (File, string, error) {
+	err = commit(root, Path(projectID, runID), projectID+"/"+runID, "input-add", func() (File, string, error) {
+		if entry, found, err := priorOriginEntry(root, projectID, runID, bound, false); err != nil {
+			return File{}, "", err
+		} else if found {
+			e = entry
+			return File{}, "", run.ErrNothingToCommit
+		}
 		md, f, err := loadLive(root, projectID, runID)
 		if err != nil {
 			return File{}, "", err
@@ -237,12 +254,7 @@ func Add(root, projectID, runID, text string) (Entry, error) {
 
 		ref := fmt.Sprintf("%s/%s#%d", projectID, runID, e.ID)
 		return f, fmt.Sprintf("Note %s\n\n", ref) +
-			trailers.Block{
-				Run:        runID,
-				Project:    projectID,
-				Workflow:   md.Workflow,
-				InputAdded: ref,
-			}.String(), nil
+			noteTrailers(bound, runID, projectID, md.Workflow, ref, false).String(), nil
 	})
 	if err != nil {
 		return Entry{}, err
@@ -301,12 +313,35 @@ func Ask(root, projectID, runID, askedBy, question, consent string) (Entry, erro
 // The answered ping becomes an ordinary pending entry: the next turn's
 // prompt carries the question and the answer as a pair.
 func Answer(root, projectID, runID string, id int, text string) (Entry, error) {
+	return AnswerWithOrigin(root, projectID, runID, id, text, nil)
+}
+
+// AnswerWithOrigin requires the exact question ID for conversation requests;
+// retransmission recovers the committed answer rather than answering a new ping.
+func AnswerWithOrigin(root, projectID, runID string, id int, text string, origin *actionorigin.Origin) (Entry, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return Entry{}, fmt.Errorf("%w: answer has no text", ErrEmpty)
 	}
+	if origin != nil && id <= 0 {
+		return Entry{}, ErrStalePing
+	}
+	bound, err := origin.Bind(struct {
+		Kind, Project, Run string
+		ID                 int
+		Text               string
+	}{"answer", projectID, runID, id, text})
+	if err != nil {
+		return Entry{}, err
+	}
 	var answered Entry
-	err := commit(root, Path(projectID, runID), projectID+"/"+runID, "input-answer", func() (File, string, error) {
+	err = commit(root, Path(projectID, runID), projectID+"/"+runID, "input-answer", func() (File, string, error) {
+		if entry, found, err := priorOriginEntry(root, projectID, runID, bound, true); err != nil {
+			return File{}, "", err
+		} else if found {
+			answered = entry
+			return File{}, "", run.ErrNothingToCommit
+		}
 		md, f, err := loadLive(root, projectID, runID)
 		if err != nil {
 			return File{}, "", err
@@ -323,12 +358,7 @@ func Answer(root, projectID, runID string, id int, text string) (Entry, error) {
 
 		ref := fmt.Sprintf("%s/%s#%d", projectID, runID, answered.ID)
 		return f, fmt.Sprintf("Answer %s\n\n", ref) +
-			trailers.Block{
-				Run:           runID,
-				Project:       projectID,
-				Workflow:      md.Workflow,
-				InputAnswered: ref,
-			}.String(), nil
+			noteTrailers(bound, runID, projectID, md.Workflow, ref, true).String(), nil
 	})
 	if err != nil {
 		return Entry{}, err
@@ -688,4 +718,39 @@ func Scan(root, projectFilter string) ([]Waiting, []error) {
 		return out[i].Entry.ID < out[j].Entry.ID
 	})
 	return out, errs
+}
+
+func noteTrailers(bound trailers.Block, runID, projectID, workflow, ref string, answer bool) trailers.Block {
+	bound.Run, bound.Project, bound.Workflow = runID, projectID, workflow
+	if answer {
+		bound.InputAnswered = ref
+	} else {
+		bound.InputAdded = ref
+	}
+	return bound
+}
+
+func priorOriginEntry(root, projectID, runID string, bound trailers.Block, answer bool) (Entry, bool, error) {
+	receipt, found, err := actionorigin.Find(root, bound)
+	if err != nil || !found {
+		return Entry{}, false, err
+	}
+	ref := receipt.InputAdded
+	if answer {
+		ref = receipt.InputAnswered
+	}
+	prefix := projectID + "/" + runID + "#"
+	suffix, ok := strings.CutPrefix(ref, prefix)
+	id, parseErr := strconv.Atoi(suffix)
+	if !ok || parseErr != nil || receipt.Project != projectID || receipt.Run != runID {
+		return Entry{}, false, errors.New("input: invalid conversation receipt")
+	}
+	f, err := Load(root, projectID, runID)
+	if err != nil {
+		return Entry{}, false, err
+	}
+	if id < 1 || id > len(f.Notes) {
+		return Entry{}, false, errors.New("input: conversation receipt entry missing")
+	}
+	return f.Notes[id-1], true, nil
 }

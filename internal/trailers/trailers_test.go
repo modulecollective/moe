@@ -110,3 +110,11 @@ func TestBlockOrderIndependentOfFieldAssignment(t *testing.T) {
 		t.Fatalf("got %q want %q", a.String(), want)
 	}
 }
+
+func TestConversationTrailersDoNotImplyStageCompletion(t *testing.T) {
+	got := (Block{Conversation: "c", ConversationTurn: "t", ConversationAction: "t/a", ConversationMessage: "m", ConversationArguments: "hash", Project: "p", Run: "r"}).String()
+	want := "MoE-Conversation: c\nMoE-Conversation-Turn: t\nMoE-Conversation-Action: t/a\nMoE-Conversation-Message: m\nMoE-Conversation-Arguments: hash\nMoE-Run: r\nMoE-Project: p\n"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
