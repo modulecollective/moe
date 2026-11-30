@@ -245,12 +245,12 @@ func (s *Server) heartbeatTick() {
 		s.saveActivity()
 		return
 	}
-	// The server is serial: one working agent, bureaucracy-wide. Any
-	// unsettled sweep holds the slot, including one adopted from a previous
-	// serve's Rex session, and a sweep that kicked a ride can hold it for
-	// many ticks. Waiting on it is normal operation, not a hold the
-	// operator can act on: the running sweep's own row says why nothing
-	// else is moving, so the wait counts as quiet.
+	// An unsettled heartbeat child holds the single automatic sweep slot
+	// across projects, including after Rex adoption. Its ride can span
+	// several ticks. The active sweep's row explains the wait, so the
+	// heartbeat records it as quiet.
+	// Explicit conversation handoffs use a separate dispatcher and can
+	// run alongside the sweep and its ride.
 	if s.children.sweepActive() {
 		// The root project's record backs the live sweep's own row, which
 		// renders its reason; that row must not say it waits on itself.
