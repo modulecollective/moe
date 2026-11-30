@@ -265,11 +265,15 @@ open intent above work that doesn't.
 pushed it on purpose, so pick it ahead of everything else unless the
 floor holds it. With several, take the one whose note is most urgent.
 
-**The floor is the harness's and you do not re-derive it.** It holds a
-run whose project is paused, a run with no settled design, a run with a
-session open or a recent operator touch, and a run an operator has
-held. A held pick starts nothing, so prefer a candidate the parked list
-does not mark held. A design-only run rides one design turn and parks.
+**The floor is the harness's and you do not re-derive it.** Follow the
+parked list's reported holds: the harness owns readiness and admission,
+including exceptions for unsettled designs. Target-run session
+reservations, invocation ownership, operator controls and other reported
+holds still bind; clock-started work also obeys project modes. Recent
+operator activity alone or a human session on another run imposes no
+quiet window. A held pick starts nothing, so prefer a candidate the
+parked list does not mark held. A design-only run rides one design turn
+and parks.
 
 **Omitting `next` is a real answer.** If nothing is ready, or everything
 left needs the operator, say so in the report. Do not manufacture a pick
