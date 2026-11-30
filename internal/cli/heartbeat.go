@@ -77,6 +77,7 @@ type heartbeatGate struct {
 	root string
 	// beforeReapLock lets tests pause between candidate selection and locking.
 	beforeReapLock func()
+	journalGate    func(func() error) error
 
 	mu         sync.Mutex
 	tips       map[string]string
@@ -103,6 +104,18 @@ func newHeartbeatGate(root string) *heartbeatGate {
 		prOffered:  map[string][]ownedPRChecks{},
 		tickPRs:    map[string][]ownedPRChecks{},
 	}
+}
+
+// SetJournalWriteGate is bound once by serve before the clock starts. Only
+// locked mutation spans use it; provider reads and cleanup hooks remain outside.
+func (g *heartbeatGate) SetJournalWriteGate(gate func(func() error) error) { g.journalGate = gate }
+
+func (g *heartbeatGate) withRepo(opts repolock.Options, fn func() error) error {
+	write := func() error { return repolock.With(g.root, opts, fn) }
+	if g.journalGate != nil {
+		return g.journalGate(write)
+	}
+	return write()
 }
 
 // Due answers one tick: for every project the gate looked at, whether it
@@ -724,7 +737,7 @@ func (g *heartbeatGate) reap(log io.Writer) {
 		landed := false
 		completed := false
 		tip := ""
-		err := repolock.With(g.root, repolock.Options{
+		err := g.withRepo(repolock.Options{
 			Purpose:   "heartbeat-reap",
 			Run:       s.Project + "/" + s.Run,
 			Heartbeat: true,
@@ -892,12 +905,15 @@ func (g *heartbeatGate) gc(log io.Writer) {
 	if candidates.empty() {
 		return
 	}
-	reaped, reapErrs, err := sessionGCPass(g.root, repolock.Options{
+	lockOptions := repolock.Options{
 		Purpose: "session-gc",
 		// A pass with many candidates can outlive the stale threshold,
 		// and a lock read as crashed is a lock somebody takes over.
 		Heartbeat: true,
-	}, log)
+	}
+	reaped, reapErrs, err := sessionGCPassWithLock(g.root, log, func(fn func() error) error {
+		return g.withRepo(lockOptions, fn)
+	})
 	if err != nil {
 		fmt.Fprintf(log, "heartbeat: session gc: %v\n", err)
 		return

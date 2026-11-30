@@ -21,7 +21,7 @@ func (s *Server) startConversation(ctx context.Context) error {
 	}
 	c, err := conversation.NewCoordinator(s.opts.Root, conversation.CoordinatorOptions{
 		Worker: s.opts.ConversationWorker, Actions: s.opts.ConversationActions, ReadTools: s.opts.ConversationReadTools,
-		Serialize: func(fn func() error) error { s.journalMu.Lock(); defer s.journalMu.Unlock(); return fn() },
+		Serialize: s.journalWrite,
 	})
 	if err != nil {
 		return err

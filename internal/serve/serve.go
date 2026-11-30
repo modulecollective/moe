@@ -348,6 +348,11 @@ func New(opts Options) (*Server, error) {
 		heartbeat: newHeartbeat(),
 		activity:  newActivity(opts.Root, os.Getpid(), addr, opts.Dynamic, time.Now()),
 	}
+	if gate, ok := opts.Heartbeat.(interface {
+		SetJournalWriteGate(func(func() error) error)
+	}); ok {
+		gate.SetJournalWriteGate(s.journalWrite)
+	}
 	if opts.NotifyURL != "" {
 		s.children.notify = makeNotifier(opts.NotifyURL, opts.Logger)
 	}
@@ -405,6 +410,14 @@ func New(opts Options) (*Server, error) {
 
 // Addr returns the resolved "ip:port" the server binds to.
 func (s *Server) Addr() string { return s.addr }
+
+// journalWrite serializes same-process canonical mutations before domain writers
+// enter repolock. It never wraps model waits or the heartbeat's read/network scan.
+func (s *Server) journalWrite(fn func() error) error {
+	s.journalMu.Lock()
+	defer s.journalMu.Unlock()
+	return fn()
+}
 
 // Handler returns the wired-up http.Handler. Exposed so tests can
 // drive routes through httptest without binding a real listener.

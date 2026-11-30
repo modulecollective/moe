@@ -318,10 +318,18 @@ func reapedWorktreeDir(dir string) reapedSession {
 // stale threshold. The second hold re-checks that git still doesn't
 // know the directory before removing it.
 func sessionGCPass(root string, opts repolock.Options, hookOut io.Writer) ([]reapedSession, []string, error) {
+	return sessionGCPassWithLock(root, hookOut, func(fn func() error) error {
+		return repolock.With(root, opts, fn)
+	})
+}
+
+// serve supplies its short in-process gate around each repository lock. Cleanup
+// hooks stay between the two holds, so they cannot block conversation acceptance.
+func sessionGCPassWithLock(root string, hookOut io.Writer, withLock func(func() error) error) ([]reapedSession, []string, error) {
 	var reaped []reapedSession
 	var reapErrs []string
 	var blocked []blockedSessionDir
-	err := repolock.With(root, opts, func() error {
+	err := withLock(func() error {
 		o, err := collectSessionOrphans(root, time.Now())
 		if err != nil {
 			return err
@@ -348,7 +356,7 @@ func sessionGCPass(root string, opts repolock.Options, hookOut io.Writer) ([]rea
 	if len(retry) == 0 {
 		return reaped, reapErrs, nil
 	}
-	err = repolock.With(root, opts, func() error {
+	err = withLock(func() error {
 		known, err := worktreePaths(root)
 		if err != nil {
 			return err
