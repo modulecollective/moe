@@ -298,12 +298,12 @@ func (h *rexHost) launch(label string, argv []string) (string, error) {
 	if err == nil {
 		return block, nil
 	}
-	// A malformed successful reply is uncertainty too. Only a command failure
-	// followed by valid absence permits replacement; don't reuse stale evidence.
-	// Readback by label is handled by the caller for lost run replies.
-	if errors.Is(err, errRexReply) {
+	// A conversation launch may already have run even if the session is gone.
+	// Its caller can adopt the original label after any ambiguous reply.
+	if conversationJob(label) != "" || errors.Is(err, errRexReply) {
 		return "", err
 	}
+	// A recurring heartbeat can recover a missing session.
 	present, probeErr := h.sessionPresent(session)
 	if probeErr != nil {
 		return "", fmt.Errorf("%w (check session: %v)", err, probeErr)

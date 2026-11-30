@@ -34,6 +34,7 @@ func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io
 
 	var active string
 	var blocks []string
+	var sessionMissing bool
 	seen := map[string]bool{}
 	if had && previousBlock != "" {
 		blocks = append(blocks, previousBlock)
@@ -45,6 +46,7 @@ func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io
 			if present, probeErr := h.sessionPresent(session); probeErr != nil || present {
 				return nil, fmt.Errorf("%w: list kept rex blocks: %w (session present: %t, check: %v)", errChildNotSpawned, err, present, probeErr)
 			}
+			sessionMissing = true
 		}
 		if err := validateOwnedBlocks(bs); err != nil {
 			return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
@@ -85,6 +87,12 @@ func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io
 	argv, err := rexJobArgv(moeBin, append([]string{"MOE_HOME=" + root, "MOE_SERVE_AGENT=1"}, launchOriginEnv("rex", id)...), args)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
+	}
+	if sessionMissing && conversationJob(id) != "" {
+		h.logf("rex: recorded session is gone before launch of %s — creating a replacement", id)
+		if err := h.establish(); err != nil {
+			return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
+		}
 	}
 	if cs.beforeLaunch != nil {
 		cs.beforeLaunch(id)
