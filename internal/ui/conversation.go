@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/conversation"
 )
 
@@ -490,7 +491,7 @@ func (m *model) chatView() frame {
 	c := m.chat
 	w := m.width - 1
 	f := frame{rows: make([]string, m.high)}
-	f.rows[0] = m.heading("MoE · Esc board · Tab history/composer", true, w)
+	f.rows[0] = m.chatHeading("MoE · Esc board · Tab focus", true, w)
 	label := strings.Join([]string{c.status.Backend, c.status.Model, c.status.State, c.status.Detail}, " · ")
 	if !c.status.RetryAt.IsZero() {
 		label += " · retry after " + c.status.RetryAt.Local().Format("15:04:05 MST")
@@ -535,14 +536,14 @@ func (m *model) chatView() frame {
 		}
 		f.rows[2+i] = plain(prefix+c.rows[c.top+i].text, w)
 	}
-	note := "Message MoE"
+	note := "Message MoE · Enter newline"
 	if c.history {
-		note = "History · e earlier · d event index · o original · End follows"
+		note = "History · e earlier · d events · o original"
 	}
 	if c.unread {
 		note += " · new output"
 	}
-	f.rows[2+h] = m.heading(note, !c.history, w)
+	f.rows[2+h] = m.chatHeading(note, !c.history, w)
 	etop := max(er-eh+1, 0)
 	for i := 0; i < eh && etop+i < len(edit); i++ {
 		f.rows[3+h+i] = plain("  "+edit[etop+i], w)
@@ -557,6 +558,21 @@ func (m *model) chatView() frame {
 	if c.draft.Outbox != nil {
 		send = "^S retry send"
 	}
-	f.rows[m.high-1] = plain(send+" · Enter newline · ^T stop reply · Esc board", w)
+	f.rows[m.high-1] = plain(send+" · ^T stop reply", w)
 	return f
+}
+
+// Keep words in the terminal's default foreground: the amber ramp is chrome,
+// and its bright end is deliberately low-contrast on a light background.
+func (m *model) chatHeading(label string, focused bool, w int) string {
+	rule, color := "─", cliout.Dim
+	if focused {
+		rule, color = "━", cliout.Bright
+	}
+	text := plain(" "+label+" ", max(w-2, 0))
+	tail := strings.Repeat(rule, max(w-2-textWidth(text), 0))
+	if m.color {
+		return color + strings.Repeat(rule, 2) + cliout.Reset + text + color + tail + cliout.Reset
+	}
+	return strings.Repeat(rule, 2) + text + tail
 }

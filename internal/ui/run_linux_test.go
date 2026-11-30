@@ -79,6 +79,22 @@ func TestUIPTYHelper(t *testing.T) {
 				r.References = []conversation.Reference{ref}
 				r.Pages = []conversation.ViewPage{{Reference: ref, Events: []conversation.ViewEvent{{Sequence: 1, Kind: conversation.Accepted, Text: "Why is the deployment blocked?"}, {Sequence: 2, Kind: conversation.Assistant, Text: "The run is waiting for its recorded gate. Its original messages remain available."}}}}
 			}
+			if scenario := os.Getenv("MOE_UI_PTY_RENDER"); scenario != "" && q.Kind == "read" {
+				if scenario == "empty" {
+					r.References = nil
+					r.Pages = nil
+					r.Status = conversation.CoordinatorStatus{State: "ready"}
+				} else {
+					r.Pages[0].Events = append(r.Pages[0].Events, conversation.ViewEvent{Sequence: 3, Kind: conversation.Assistant, MessageID: "long", Text: "## Recovery\n\n" + strings.Repeat("Original prose wraps at the terminal width and stays readable. ", 8) + "\n\n```go\nresult, err := client.Call(ctx, originalRequestWithAStableIdentityAndNoSilentTruncation, &turn)\n```\n\nmoe/a-run-with-a-long-name-that-must-wrap-without-covering-the-composer"}, conversation.ViewEvent{Sequence: 4, Kind: conversation.ToolCall, MessageID: "tool", Summary: "read_state", Detail: "original tool arguments ^[[2J"})
+					if scenario == "quota" {
+						r.Pages[0].Events = append(r.Pages[0].Events, conversation.ViewEvent{Sequence: 5, Kind: conversation.Status, State: "waiting", Detail: "Provider quota read failed; no inference admitted", RetryAt: time.Now().Add(time.Hour)})
+					}
+					if scenario == "error" {
+						r.Pages[0].Events = append(r.Pages[0].Events, conversation.ViewEvent{Sequence: 5, Kind: conversation.Terminal, State: "failed", Detail: "Provider exited. Original partial output is retained."})
+					}
+				}
+			}
+
 			if q.Kind == "send" {
 				calls++
 				body, _ := json.Marshal(q.Send)
