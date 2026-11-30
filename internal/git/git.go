@@ -145,6 +145,27 @@ func FilteredBlob(dir, path string, body []byte) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// SparseIncluded reports which of the supplied paths match the worktree's
+// sparse checkout rules. NUL framing preserves literal Git paths.
+func SparseIncluded(dir string, paths []string) ([]string, error) {
+	enabled, err := Output(dir, "config", "--type=bool", "--default=false", "--get", "core.sparseCheckout")
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(enabled) == "false" {
+		return paths, nil
+	}
+	args := []string{"sparse-checkout", "check-rules", "-z"}
+	out, stderr, err := execGitLimited(context.Background(), dir, args, false, readRetryCap, 0, []byte(strings.Join(paths, "\x00")+"\x00"))
+	if err != nil {
+		return nil, fmt.Errorf("git sparse-checkout check-rules: %w (%s)", err, strings.TrimSpace(string(stderr)))
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+}
+
 // Inspect captures bounded stdout from a read-only Git command. Exhaustion
 // returns no inventory: callers must never interpret a truncated scan as proof
 // that work is disposable. A context deadline is required, so both process

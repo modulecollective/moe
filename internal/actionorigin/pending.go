@@ -42,7 +42,10 @@ type effectFile struct {
 	After   []byte
 	// Git can normalize the working bytes before creating the blob.
 	AfterBlob string `json:",omitempty"`
-	Delete    bool   `json:",omitempty"`
+	// Moved attachments retain both the checkout mode and the original index mode.
+	AfterMode    fs.FileMode `json:",omitempty"`
+	AfterGitMode string      `json:",omitempty"`
+	Delete       bool        `json:",omitempty"`
 }
 
 func pendingPath(root string) string {
@@ -145,7 +148,33 @@ func effectMatches(bound trailers.Block, path string) bool {
 // Write publishes only selected origin-bearing domain files. A new run supplies
 // its absent directory as owned; existing note/answer/promotion writes pass "".
 // A durable before-image precedes both directory acquisition and publication.
-func Write(root string, bound trailers.Block, files map[string][]byte, owned, message string) (err error) {
+func Write(root string, bound trailers.Block, files map[string][]byte, owned, message string) error {
+	return write(root, bound, files, nil, owned, message)
+}
+
+// WriteIdeaMove relocates the existing tracked entries, as git mv does.
+// Only the revised metadata is staged from new content.
+func WriteIdeaMove(root string, bound trailers.Block, source, destination string, paths []string, metadata []byte, message string) error {
+	files := make(map[string][]byte, 2*len(paths))
+	moves := make(map[string]string, len(paths))
+	for _, path := range paths {
+		suffix, ok := strings.CutPrefix(path, source+"/")
+		if !ok || !filepath.IsLocal(suffix) || filepath.Clean(suffix) != suffix {
+			return fmt.Errorf("invalid idea path: %q", path)
+		}
+		dest := filepath.Join(destination, suffix)
+		files[path] = nil
+		if suffix == "run.json" {
+			files[dest] = metadata
+		} else {
+			files[dest] = []byte{}
+			moves[dest] = path
+		}
+	}
+	return write(root, bound, files, moves, "", message)
+}
+
+func write(root string, bound trailers.Block, files map[string][]byte, moves map[string]string, owned, message string) (err error) {
 	if bound.ConversationAction == "" || len(files) == 0 {
 		return errors.New("conversation action: missing effect identity or files")
 	}
@@ -197,30 +226,43 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 			}
 		}
 		f := effectFile{Path: path, After: files[path], Delete: files[path] == nil && effectMayDelete(bound, path)}
-		info, e := fsRoot.Lstat(path)
-		if e == nil {
-			if !info.Mode().IsRegular() {
-				return fmt.Errorf("conversation action: nonregular effect path %s", path)
-			}
-			f.Existed, f.Mode = true, info.Mode().Perm()
-			f.Before, e = atomicfile.ReadRegular(fsRoot, path)
-			if e != nil {
-				return e
-			}
-		} else if !errors.Is(e, os.ErrNotExist) {
+		var e error
+		f.Before, f.Mode, e = readEffectFile(fsRoot, path, f.allowsSymlink(bound))
+		f.Existed = e == nil
+		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return e
 		}
 		f.Index, e = readIndex(root, "", path)
 		if e != nil {
 			return e
 		}
-		if err := validateIndex(f.Index, path); err != nil {
+		if err := validateIndex(f.Index, path, f.allowsSymlink(bound)); err != nil {
 			return err
 		}
 		if _, e = os.Lstat(filepath.Join(root, effectTemp(path))); !errors.Is(e, os.ErrNotExist) {
 			return fmt.Errorf("conversation action: temporary path occupied: %s", effectTemp(path))
 		}
 		p.Files = append(p.Files, f)
+	}
+	if len(moves) != 0 {
+		sources := make(map[string]effectFile, len(moves))
+		for _, f := range p.Files {
+			if f.Delete {
+				sources[f.Path] = f
+			}
+		}
+		for i := range p.Files {
+			f := &p.Files[i]
+			if source, ok := moves[f.Path]; ok {
+				old := sources[source]
+				entry := entryFields(old.Index, source)
+				if !old.Existed || len(entry) != 3 || f.Existed || f.Index != "" {
+					return fmt.Errorf("conversation action: cannot move index entry %s to %s", source, f.Path)
+				}
+				f.After, f.AfterMode = old.Before, old.Mode
+				f.AfterGitMode, f.AfterBlob = entry[0], entry[1]
+			}
+		}
 	}
 	if err := p.validate(); err != nil {
 		return err
@@ -257,15 +299,24 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 			return err
 		}
 	}
-	// Start at HEAD so the commit contains only this effect. Stage against
-	// the published attributes, then seal the actual blobs before committing
-	// this index. Recovery installs only these paths in the normal index.
+	// Start at HEAD so the commit contains only this effect. Stage changed
+	// contents against the published attributes and copy moved index entries
+	// verbatim. Seal the resulting blobs before committing this index.
 	if _, err = git.WithIndex(root, index, "read-tree", p.Head); err != nil {
 		return err
 	}
-	args := []string{"add", "-A", "--"}
-	for _, path := range paths {
-		args = append(args, ":(literal)"+path)
+	args := []string{"add", "-A"}
+	if strings.HasPrefix(bound.ConversationTarget, "idea-move/") {
+		// The destination metadata can be ignored just like any tracked attachment.
+		args = append(args, "--force")
+	}
+	args = append(args, "--")
+	for _, f := range p.Files {
+		if f.AfterGitMode == "" {
+			args = append(args, ":(literal)"+f.Path)
+		} else if _, err = git.WithIndex(root, index, "update-index", "--add", "--cacheinfo", f.AfterGitMode+","+f.AfterBlob+","+f.Path); err != nil {
+			return err
+		}
 	}
 	if _, err = git.WithIndex(root, index, args...); err != nil {
 		return err
@@ -279,7 +330,7 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 		if f.Delete && staged == "" {
 			continue
 		}
-		if f.Delete || len(fields) != 3 || fields[0] != "100644" || fields[2] != "0" {
+		if f.Delete || len(fields) != 3 || fields[0] != f.gitMode() || fields[2] != "0" {
 			return fmt.Errorf("conversation action: unexpected staged entry for %s", f.Path)
 		}
 		p.Files[i].AfterBlob = fields[1]
@@ -342,13 +393,40 @@ func entryFields(record, path string) []string {
 	return strings.Fields(meta)
 }
 
-func validateIndex(index, path string) error {
+func validateIndex(index, path string, symlink bool) error {
 	f := entryFields(index, path)
-	if index != "" && (len(f) != 3 || (f[0] != "100644" && f[0] != "100755") || f[2] != "0") {
+	if index != "" && (len(f) != 3 || !validEffectGitMode(f[0], symlink) || f[2] != "0") {
 		return fmt.Errorf("conversation action: invalid index for %s", path)
 	}
 	return nil
 }
+func validEffectGitMode(mode string, symlink bool) bool {
+	return mode == "100644" || mode == "100755" || (symlink && mode == "120000")
+}
+
+func (f effectFile) allowsSymlink(bound trailers.Block) bool {
+	parts := strings.Split(bound.ConversationTarget, "/")
+	if len(parts) != 4 || parts[0] != "idea-move" {
+		return false
+	}
+	metadata := "/runs/" + parts[3] + "/run.json"
+	return f.Path != "projects/"+parts[1]+metadata && f.Path != "projects/"+parts[2]+metadata
+}
+
+func (f effectFile) gitMode() string {
+	if f.AfterGitMode != "" {
+		return f.AfterGitMode
+	}
+	return "100644"
+}
+
+func (f effectFile) checkoutMode() fs.FileMode {
+	if f.AfterGitMode != "" {
+		return f.AfterMode
+	}
+	return 0644
+}
+
 func (p pendingEffect) validate() error {
 	if p.Version != 1 || p.Head == "" || len(p.Files) == 0 || p.Bound.ConversationAction == "" {
 		return errors.New("conversation action: invalid recovery receipt")
@@ -373,6 +451,16 @@ func (p pendingEffect) validate() error {
 			return errors.New("conversation action: invalid recovery paths")
 		}
 		seen[f.Path] = true
+		if f.Mode != f.Mode.Perm() && (f.Mode != fs.ModeSymlink || !f.allowsSymlink(p.Bound)) {
+			return errors.New("conversation action: invalid before-image mode")
+		}
+		if f.AfterGitMode != "" {
+			if !f.allowsSymlink(p.Bound) || effectMayDelete(p.Bound, f.Path) || f.AfterBlob == "" ||
+				!validEffectGitMode(f.AfterGitMode, true) ||
+				(f.AfterMode != fs.ModeSymlink && f.AfterMode != f.AfterMode.Perm()) {
+				return errors.New("conversation action: invalid moved file mode")
+			}
+		}
 		if f.AfterBlob != "" {
 			oid, err := hex.DecodeString(f.AfterBlob)
 			if err != nil || len(oid)*2 != len(p.Head) || f.Delete {
@@ -382,7 +470,7 @@ func (p pendingEffect) validate() error {
 		if f.Delete && (!f.Existed || f.Index == "" || !effectMayDelete(p.Bound, f.Path)) {
 			return errors.New("conversation action: invalid removal receipt")
 		}
-		if err := validateIndex(f.Index, f.Path); err != nil {
+		if err := validateIndex(f.Index, f.Path, f.allowsSymlink(p.Bound)); err != nil {
 			return err
 		}
 		if p.Owned != "" && (f.Existed || f.Index != "") {
@@ -454,22 +542,15 @@ func Recover(root string) (removed string, err error) {
 		if err := safeParents(root, f.Path); err != nil {
 			return "", err
 		}
-		path := filepath.Join(root, f.Path)
-		current, e := atomicfile.ReadRegular(fsRoot, f.Path)
+		current, mode, e := readEffectFile(fsRoot, f.Path, f.allowsSymlink(p.Bound))
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return "", e
 		}
-		after := (f.Delete && errors.Is(e, os.ErrNotExist)) || (!f.Delete && e == nil && bytes.Equal(current, f.After))
-		if !after && !((e == nil) == f.Existed && bytes.Equal(current, f.Before)) {
+		exists := e == nil
+		after := (f.Delete && !exists) || (!f.Delete && exists && mode == f.checkoutMode() && bytes.Equal(current, f.After))
+		before := exists == f.Existed && mode == f.Mode && bytes.Equal(current, f.Before)
+		if !after && !before {
 			return "", fmt.Errorf("conversation action: effect path changed: %s", f.Path)
-		}
-		if info, e := os.Lstat(path); e == nil {
-			if !info.Mode().IsRegular() {
-				return "", fmt.Errorf("conversation action: effect path is not regular: %s", f.Path)
-			}
-			if !(!f.Delete && bytes.Equal(current, f.After) && info.Mode().Perm() == 0644) && !(f.Existed && bytes.Equal(current, f.Before) && info.Mode().Perm() == f.Mode) {
-				return "", fmt.Errorf("conversation action: effect mode changed: %s", f.Path)
-			}
 		}
 		index, e := readIndex(root, "", f.Path)
 		if e != nil {
@@ -478,7 +559,7 @@ func Recover(root string) (removed string, err error) {
 		currentIndex[i] = index
 		if index != f.Index && !(f.Delete && index == "") {
 			fields := entryFields(index, f.Path)
-			if len(fields) != 3 || fields[0] != "100644" || fields[2] != "0" {
+			if len(fields) != 3 || fields[0] != f.gitMode() || fields[2] != "0" {
 				return "", fmt.Errorf("conversation action: effect index changed: %s", f.Path)
 			}
 			matches, e := f.matchesBlob(root, fields[1])
@@ -489,11 +570,11 @@ func Recover(root string) (removed string, err error) {
 				return "", fmt.Errorf("conversation action: effect index changed: %s", f.Path)
 			}
 		}
-		tmp, e := atomicfile.ReadRegular(fsRoot, effectTemp(f.Path))
+		tmp, tmpMode, e := readEffectFile(fsRoot, effectTemp(f.Path), f.allowsSymlink(p.Bound))
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return "", e
 		}
-		if e == nil && !bytes.HasPrefix(f.After, tmp) && !bytes.HasPrefix(f.Before, tmp) {
+		if e == nil && !matchesTemp(tmp, tmpMode, f.After, f.checkoutMode()) && !matchesTemp(tmp, tmpMode, f.Before, f.Mode) {
 			return "", fmt.Errorf("conversation action: temporary file changed: %s", f.Path)
 		}
 		desiredIndex[i] = f.Index
@@ -510,7 +591,7 @@ func Recover(root string) (removed string, err error) {
 				continue
 			}
 			fields := entryFields(entryRecord(entry), f.Path)
-			if len(fields) != 3 || fields[0] != "100644" || fields[1] != "blob" {
+			if len(fields) != 3 || fields[0] != f.gitMode() || fields[1] != "blob" {
 				return "", fmt.Errorf("conversation action: invalid committed effect entry: %s", f.Path)
 			}
 			matches, e := f.matchesBlob(root, fields[2])
@@ -650,12 +731,32 @@ func Recover(root string) (removed string, err error) {
 // A fixed, receipted temporary name makes a killed publication recoverable too.
 func publishEffect(root string, f effectFile) error {
 	if !f.Delete {
-		return publish(root, f.Path, f.After, 0644)
+		return publish(root, f.Path, f.After, f.checkoutMode())
 	}
 	if err := os.Remove(filepath.Join(root, f.Path)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
+}
+
+func readEffectFile(root *os.Root, path string, allowSymlink bool) ([]byte, fs.FileMode, error) {
+	info, err := root.Lstat(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	if allowSymlink && info.Mode()&fs.ModeSymlink != 0 {
+		target, err := root.Readlink(path)
+		return []byte(target), fs.ModeSymlink, err
+	}
+	body, err := atomicfile.ReadRegular(root, path)
+	return body, info.Mode().Perm(), err
+}
+
+func matchesTemp(tmp []byte, mode fs.FileMode, body []byte, expected fs.FileMode) bool {
+	if mode == fs.ModeSymlink || expected == fs.ModeSymlink {
+		return mode == expected && bytes.Equal(tmp, body)
+	}
+	return bytes.HasPrefix(body, tmp)
 }
 
 func publish(root, path string, body []byte, mode fs.FileMode) error {
@@ -664,19 +765,24 @@ func publish(root, path string, body []byte, mode fs.FileMode) error {
 		return err
 	}
 	tmp := filepath.Join(root, effectTemp(path))
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
+	if mode == fs.ModeSymlink {
+		if err := os.Symlink(string(body), tmp); err != nil {
+			return err
+		}
+	} else {
+		f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+		if err != nil {
+			return err
+		}
+		_, writeErr := f.Write(body)
+		if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
+			return err
+		}
+		if err := os.Chmod(tmp, mode); err != nil {
+			return err
+		}
 	}
-	_, writeErr := f.Write(body)
-	err = errors.Join(writeErr, f.Sync(), f.Close())
-	if err != nil {
-		return err
-	}
-	if err = os.Chmod(tmp, mode); err != nil {
-		return err
-	}
-	if err = os.Rename(tmp, abs); err != nil {
+	if err := os.Rename(tmp, abs); err != nil {
 		return err
 	}
 	return syncDirs(root, filepath.Dir(abs))

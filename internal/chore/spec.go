@@ -6,17 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/modulecollective/moe/internal/actionorigin"
-	"github.com/modulecollective/moe/internal/trailers"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
+	"github.com/modulecollective/moe/internal/trailers"
 )
 
 // Spec is chore.json plus prompt.md as the operator wrote them. The
@@ -74,25 +75,28 @@ type choreJSON struct {
 // LoadSpec reads a chore's definition as written. A missing chore.json
 // is ErrNotFound.
 func LoadSpec(root, projectID, name string) (Spec, error) {
-	dir := filepath.Join(root, Dir(projectID, name))
-	b, err := os.ReadFile(filepath.Join(dir, "chore.json"))
+	dir := Dir(projectID, name)
+	fsRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return Spec{}, err
+	}
+	defer fsRoot.Close()
+	prompt, err := atomicfile.ReadRegular(fsRoot, filepath.Join(dir, "prompt.md"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Spec{}, invalid("chore %s/%s: read prompt.md: %w", projectID, name, err)
+	}
+	b, err := atomicfile.ReadRegular(fsRoot, filepath.Join(dir, "chore.json"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return Spec{}, fmt.Errorf("chore %s/%s: %w (read chore.json: %v)", projectID, name, ErrNotFound, err)
 		}
-		return Spec{}, fmt.Errorf("chore %s/%s: read chore.json: %w", projectID, name, err)
+		return Spec{}, invalid("chore %s/%s: read chore.json: %w", projectID, name, err)
 	}
 	var cj choreJSON
 	if err := json.Unmarshal(b, &cj); err != nil {
 		return Spec{}, fmt.Errorf("chore %s/%s: parse chore.json: %w", projectID, name, err)
 	}
-	s := Spec{Trigger: cj.Trigger, Workflow: cj.Workflow, Cadence: cj.Cadence, Cooldown: cj.Cooldown, When: cj.When}
-	if b, err := os.ReadFile(filepath.Join(dir, "prompt.md")); err == nil {
-		s.Prompt = string(b)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return Spec{}, fmt.Errorf("chore: read prompt.md: %w", err)
-	}
-	return s, nil
+	return Spec{Trigger: cj.Trigger, Workflow: cj.Workflow, Cadence: cj.Cadence, Cooldown: cj.Cooldown, When: cj.When, Prompt: string(prompt)}, nil
 }
 
 // parse turns the wire strings into a Definition, without EditedAt and
@@ -563,9 +567,14 @@ func snapDir(root, rel string) (dirSnap, error) {
 	if err != nil {
 		return snap, fmt.Errorf("chore: read %s: %w", rel, err)
 	}
+	fsRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return snap, err
+	}
+	defer fsRoot.Close()
 	for p := range paths {
 		f := fileSnap{rel: p}
-		b, err := os.ReadFile(filepath.Join(root, p))
+		b, err := atomicfile.ReadRegular(fsRoot, p)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return snap, fmt.Errorf("chore: read %s: %w", p, err)
 		}

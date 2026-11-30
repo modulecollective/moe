@@ -162,38 +162,11 @@ func ideaMovePaths(root, fromRel string) ([]string, error) {
 }
 
 func moveOriginIdea(root, fromRel, destRel string, paths []string, md *run.Metadata, bound trailers.Block, msg string) error {
-	fsRoot, err := os.OpenRoot(root)
+	body, err := json.MarshalIndent(md, "", "  ")
 	if err != nil {
 		return err
 	}
-	defer fsRoot.Close()
-	files := map[string][]byte{}
-	for _, path := range paths {
-		suffix, ok := strings.CutPrefix(path, fromRel+"/")
-		if !ok || !filepath.IsLocal(suffix) {
-			return fmt.Errorf("invalid idea path: %q", path)
-		}
-		info, err := os.Lstat(filepath.Join(root, path))
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() || info.Mode()&0o111 != 0 {
-			return fmt.Errorf("idea contains a non-data path: %s", path)
-		}
-		body, err := atomicfile.ReadRegular(fsRoot, path)
-		if err != nil {
-			return err
-		}
-		if suffix == "run.json" {
-			body, err = json.MarshalIndent(md, "", "  ")
-			if err != nil {
-				return err
-			}
-			body = append(body, '\n')
-		}
-		files[path], files[filepath.Join(destRel, suffix)] = nil, body
-	}
-	return actionorigin.Write(root, bound, files, "", msg)
+	return actionorigin.WriteIdeaMove(root, bound, fromRel, destRel, paths, append(body, '\n'), msg)
 }
 
 // The receipt may outlive a move back to this address. Clean only leftover

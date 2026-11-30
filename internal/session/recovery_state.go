@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -100,7 +101,7 @@ func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
 				if err != nil {
 					return state, err
 				}
-				index, err = git.Output(s.WorktreePath, "ls-files", "--stage", "-z")
+				index, err = git.Output(s.WorktreePath, "ls-files", "-v", "--stage", "-z")
 				if err != nil {
 					return state, err
 				}
@@ -130,18 +131,22 @@ func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
 // same status. Hash the actual checkout and bind its physical identity as
 // well as the Git link inside it. No symlink targets are followed.
 func recoveryCheckoutRevision(path string, original os.FileInfo, index string, readable bool, changes *[]git.StatusEntry) (string, error) {
-	tracked := make(map[string]string)
+	type indexEntry struct {
+		mode, oid    string
+		skipWorktree bool
+	}
+	tracked := make(map[string]indexEntry)
 	for entry := range strings.SplitSeq(strings.TrimSuffix(index, "\x00"), "\x00") {
 		if entry == "" {
 			continue
 		}
 		meta, name, ok := strings.Cut(entry, "\t")
 		fields := strings.Fields(meta)
-		if !ok || len(fields) != 3 || !objectID.MatchString(fields[1]) {
+		if !ok || len(fields) != 4 || len(fields[0]) != 1 || !objectID.MatchString(fields[2]) {
 			return "", fmt.Errorf("invalid session index entry: %q", entry)
 		}
-		if fields[2] == "0" {
-			tracked[name] = fields[1]
+		if fields[3] == "0" {
+			tracked[name] = indexEntry{fields[1], fields[2], fields[0] == "S" || fields[0] == "s"}
 		}
 	}
 	listed := make(map[string]bool)
@@ -151,6 +156,7 @@ func recoveryCheckoutRevision(path string, original os.FileInfo, index string, r
 	report := func(path, status string) {
 		if readable && path != ".git" && !listed[path] {
 			*changes = append(*changes, git.StatusEntry{Path: path, XY: status})
+			listed[path] = true
 		}
 	}
 	blobHash := func(oid string, size int64) hash.Hash {
@@ -180,8 +186,26 @@ func recoveryCheckoutRevision(path string, original os.FileInfo, index string, r
 		}
 		stat := info.Sys().(*syscall.Stat_t)
 		fmt.Fprintf(digest, "%q %d %d %d\n", rel, info.Mode(), stat.Dev, stat.Ino)
-		oid, trackedPath := tracked[rel]
-		if !info.IsDir() && !trackedPath {
+		indexed, trackedPath := tracked[rel]
+		delete(tracked, rel)
+		oid := indexed.oid
+		if trackedPath {
+			var mode string
+			switch {
+			case info.IsDir():
+				mode = "160000"
+			case info.Mode()&os.ModeSymlink != 0:
+				mode = "120000"
+			case info.Mode().IsRegular():
+				mode = "100644"
+				if info.Mode()&0100 != 0 {
+					mode = "100755"
+				}
+			}
+			if mode != indexed.mode {
+				report(rel, " M")
+			}
+		} else if !info.IsDir() {
 			report(rel, "??")
 		}
 		switch {
@@ -252,6 +276,26 @@ func recoveryCheckoutRevision(path string, original os.FileInfo, index string, r
 	})
 	if err != nil {
 		return "", err
+	}
+	var missing, skipped []string
+	for name, indexed := range tracked {
+		if indexed.skipWorktree {
+			skipped = append(skipped, name)
+		} else {
+			missing = append(missing, name)
+		}
+	}
+	if len(skipped) != 0 {
+		// A skip flag set on an included path can conceal a real deletion.
+		included, err := git.SparseIncluded(path, skipped)
+		if err != nil {
+			return "", err
+		}
+		missing = append(missing, included...)
+	}
+	slices.Sort(missing)
+	for _, name := range missing {
+		report(name, " D")
 	}
 	current, err := os.Lstat(path)
 	if err != nil {
