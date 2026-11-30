@@ -18,9 +18,9 @@ type UnresolvedError struct {
 
 func (e *UnresolvedError) Error() string {
 	return fmt.Sprintf("run %s/%s has unresolved sessions: %s\n"+
-		"finish the turn normally; for an interrupted turn, inspect and preserve its work,\n"+
-		"then resume the stage or use `moe session resolve <branch>`. To discard a stopped session,\n"+
-		"get its revision with `moe session list --evidence` and use `moe session abandon <branch> --revision SHA`",
+		"finish the turn normally. For an interrupted turn, inspect with `moe session list --evidence` and preserve its work.\n"+
+		"Then resume the stage or use `moe session resolve <branch> --revision SHA`.\n"+
+		"To discard a stopped session, use `moe session abandon <branch> --revision SHA`.",
 		e.Project, e.Run, strings.Join(e.Branches, ", "))
 }
 

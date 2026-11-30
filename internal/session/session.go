@@ -131,7 +131,7 @@ func (e *RebaseFailureError) Error() string {
 	// still has a close to finish, which `moe session resolve` retries.
 	// A failed open has nothing pending — re-running the stage opens
 	// again, and by then the branch is based on main.
-	retry := "re-run moe session resolve"
+	retry := "inspect with moe session list --evidence, then re-run moe session resolve " + e.Branch + " --revision SHA"
 	if op == opOpen {
 		retry = "re-run the stage"
 	}

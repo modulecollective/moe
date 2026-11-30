@@ -792,8 +792,7 @@ func (g *heartbeatGate) reap(log io.Writer) {
 		})
 		if err != nil {
 			fmt.Fprintf(log, "heartbeat: reap %s: %v\n", s.Branch, err)
-			fmt.Fprintf(log, "heartbeat: left %s in place — `moe session resolve %s`, or inspect with `moe session list --evidence` before discard\n",
-				s.Branch, s.Branch)
+			fmt.Fprintf(log, "heartbeat: left %[1]s in place — inspect with `moe session list --evidence`, then use `moe session resolve %[1]s --revision SHA` to finish the close or `moe session abandon %[1]s --revision SHA` to discard\n", s.Branch)
 			continue
 		}
 		if !completed {
