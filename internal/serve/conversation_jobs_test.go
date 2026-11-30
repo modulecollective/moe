@@ -560,8 +560,18 @@ esac
 		t.Fatal(err)
 	}
 	gittest.Run(t, store.Root, "config", "core.hooksPath", hooks)
-	if err := jobs.tick(context.Background()); err != nil {
-		t.Fatal(err)
+	// Complete the dispatch tick before injecting an asynchronous exit
+	// failure. The tick itself checks coordinator health on its way out.
+	dispatched := make(chan struct{})
+	beforeExit := s.children.beforeExit
+	s.children.beforeExit = func(c *child, err error) error {
+		<-dispatched
+		return beforeExit(c, err)
+	}
+	tickErr := jobs.tick(context.Background())
+	close(dispatched)
+	if tickErr != nil {
+		t.Fatal(tickErr)
 	}
 	waitFor(t, "first exit commit refused", func() bool { _, err := os.Stat(failed); return err == nil })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
