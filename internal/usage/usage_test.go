@@ -396,6 +396,8 @@ func TestUsageNewPricesAggregateThroughParsers(t *testing.T) {
 	now := time.Now().Local()
 	seedRun(t, root, "tele", "new-prices", "sdlc", run.StatusMerged, now, nil)
 	seedRun(t, root, "tele", "sol-6-1", "sdlc", run.StatusMerged, now, nil)
+	seedRun(t, root, "tele", "sol-6-2", "sdlc", run.StatusMerged, now, nil)
+	seedRun(t, root, "tele", "astra-6-2", "sdlc", run.StatusMerged, now, nil)
 	seedRun(t, root, "tele", "terra-6-1", "pulse", run.StatusMerged, now, nil)
 	seedRun(t, root, "tele", "opus-5-5", "sdlc", run.StatusMerged, now, nil)
 	seedRun(t, root, "tele", "fable-5-2", "sdlc", run.StatusMerged, now, nil)
@@ -414,6 +416,10 @@ func TestUsageNewPricesAggregateThroughParsers(t *testing.T) {
 		codexTurn("gpt-6-sol", 2_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "sol-6-1", "code", "codex",
 		codexTurn("gpt-6.1-sol", 2_000_000, 1_000_000, 1_000_000))
+	seedThread(t, root, "tele", "sol-6-2", "build", "codex",
+		codexTurn("gpt-6.2-sol", 2_000_000, 1_000_000, 1_000_000))
+	seedThread(t, root, "tele", "astra-6-2", "review", "codex",
+		codexTurn("gpt-6.2-astra", 2_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "terra-6-1", "pulse", "codex",
 		codexTurn("gpt-6.1-terra", 2_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "opus-5-5", "code", "claude",
@@ -424,7 +430,7 @@ func TestUsageNewPricesAggregateThroughParsers(t *testing.T) {
 		claudeTurn("sonnet-5-5", "claude-sonnet-5-5", 1_000_000, 1_000_000, 1_000_000))
 
 	rep := gather(t, root, Filter{Cutoff: now.Add(-24 * time.Hour)})
-	wantDollars := 0.25001 + 61 + 14.20 + 1.42 + 12.20 + 12.10 + 6.05 + 28.200004 + 56.200008 + 14.100002
+	wantDollars := 0.25001 + 61 + 14.20 + 1.42 + 12.20 + 12.10 + 6.05 + 28.200004 + 56.200008 + 14.100002 + 12.10 + 48.40
 	if rep.Dollars < wantDollars-0.000001 || rep.Dollars > wantDollars+0.000001 {
 		t.Errorf("dollars = %v, want %v", rep.Dollars, wantDollars)
 	}
@@ -629,6 +635,8 @@ func TestNotionalCostPublishedRates(t *testing.T) {
 		{"gpt-6-astra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 61},
 		{"gpt-6-sol", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 12.20},
 		{"gpt-6.1-sol", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 12.10},
+		{"gpt-6.2-sol", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 12.10},
+		{"gpt-6.2-astra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 48.40},
 		{"gpt-6.1-terra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 6.05},
 		{"gpt-5.6-sol", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 24.40},
 		{"gpt-5.6-terra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 14.20},
@@ -662,6 +670,8 @@ func TestModelPricesMatchPublishedRates(t *testing.T) {
 		{"gpt-6-astra", 10, 1, 50},
 		{"gpt-6-sol", 2, 0.20, 10},
 		{"gpt-6.1-sol", 2, 0.10, 10},
+		{"gpt-6.2-sol", 2, 0.10, 10},
+		{"gpt-6.2-astra", 8, 0.40, 40},
 		{"gpt-6.1-terra", 1, 0.05, 5},
 		{"gpt-5.6-sol", 4, 0.40, 20},
 		{"gpt-5.6-terra", 2, 0.20, 12},
@@ -698,6 +708,13 @@ func TestPriceForLongestPrefixWins(t *testing.T) {
 	if p, ok := priceFor("gpt-6.1-terra-test-suffix"); !ok || p.prefix != "gpt-6.1-terra" {
 		t.Errorf("priceFor(gpt-6.1-terra-test-suffix) = %+v ok=%v, want gpt-6.1-terra", p, ok)
 	}
+	for _, prefix := range []string{"gpt-6.2-sol", "gpt-6.2-astra"} {
+		for _, model := range []string{prefix, prefix + "-test-suffix"} {
+			if p, ok := priceFor(model); !ok || p.prefix != prefix {
+				t.Errorf("priceFor(%q) = %+v ok=%v, want %s", model, p, ok, prefix)
+			}
+		}
+	}
 	// The context tag is a lookup fixture, not a claimed vendor model ID.
 	for _, prefix := range []string{"claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5"} {
 		for _, model := range []string{prefix, prefix + "[1m]"} {
@@ -706,7 +723,7 @@ func TestPriceForLongestPrefixWins(t *testing.T) {
 			}
 		}
 	}
-	for _, model := range []string{"gpt-6", "gpt-6.1", "some-unlisted-model"} {
+	for _, model := range []string{"gpt-6", "gpt-6.1", "gpt-6.2", "some-unlisted-model"} {
 		if _, ok := priceFor(model); ok {
 			t.Errorf("priceFor(%q) unexpectedly matched", model)
 		}
@@ -715,18 +732,22 @@ func TestPriceForLongestPrefixWins(t *testing.T) {
 		t.Errorf("NotionalCost(unknown) = %v ok=%v, want 0 false", got, ok)
 	}
 	for model, want := range map[string]float64{
-		"claude-fable-5":        1,
-		"claude-fable-5-1[1m]":  0.25,
-		"claude-fable-5-2":      0.20,
-		"claude-fable-5-2[1m]":  0.20,
-		"claude-sonnet-5":       0.20,
-		"claude-sonnet-5-5":     0.10,
-		"claude-sonnet-5-5[1m]": 0.10,
-		"claude-opus-5":         0.50,
-		"claude-opus-5-5":       0.20,
-		"claude-opus-5-5[1m]":   0.20,
-		"gpt-6.1-sol":           0.10,
-		"gpt-6.1-terra":         0.05,
+		"claude-fable-5":            1,
+		"claude-fable-5-1[1m]":      0.25,
+		"claude-fable-5-2":          0.20,
+		"claude-fable-5-2[1m]":      0.20,
+		"claude-sonnet-5":           0.20,
+		"claude-sonnet-5-5":         0.10,
+		"claude-sonnet-5-5[1m]":     0.10,
+		"claude-opus-5":             0.50,
+		"claude-opus-5-5":           0.20,
+		"claude-opus-5-5[1m]":       0.20,
+		"gpt-6.1-sol":               0.10,
+		"gpt-6.1-terra":             0.05,
+		"gpt-6.2-sol":               0.10,
+		"gpt-6.2-sol-test-suffix":   0.10,
+		"gpt-6.2-astra":             0.40,
+		"gpt-6.2-astra-test-suffix": 0.40,
 	} {
 		got, ok := NotionalCost(model, transcript.ModelUsage{CacheRead: 1_000_000})
 		if !ok || got != want {

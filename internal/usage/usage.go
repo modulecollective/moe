@@ -87,6 +87,12 @@ var modelPrices = []modelPrice{
 	// GPT-6.1 Sol standard rate verified 2026-09-29:
 	// https://openai.com/index/introducing-gpt-6-1-sol/
 	{"gpt-6.1-sol", 2, 0.10, 10},
+	// GPT-6.2 Sol standard short-context rate verified 2026-11-29:
+	// https://developers.openai.com/api/docs/models/gpt-6.2-sol
+	{"gpt-6.2-sol", 2, 0.10, 10},
+	// GPT-6.2 Astra standard short-context rate verified 2026-11-29:
+	// https://developers.openai.com/api/docs/models/gpt-6.2-astra
+	{"gpt-6.2-astra", 8, 0.40, 40},
 	// Published promotional rate available until 2026-11-30. There is no
 	// announced replacement rate, so the monthly pricing chore will
 	// re-verify it rather than guessing an automatic reversion.
