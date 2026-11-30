@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
@@ -221,8 +222,7 @@ func (k captureKind) runEdit(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	abs := filepath.Join(root, run.ContentPath(projectID, slug, k.docID))
-	previous, err := os.ReadFile(abs)
+	previous, err := atomicfile.ReadRegularAt(root, run.ContentPath(projectID, slug, k.docID))
 	if err != nil {
 		moePrintf(stderr, "%s: canvas missing: %v\n", k.noun, err)
 		return 1

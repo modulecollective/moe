@@ -252,9 +252,20 @@ func TestResolveAfterStageSkillMaterialization(t *testing.T) {
 		t.Run(caller, func(t *testing.T) {
 			root := conversationContextFixture(t)
 			t.Setenv("MOE_HOME", root)
+			gittest.Run(t, root, "config", "core.autocrlf", "true")
 			s, err := session.Open(root, "tele", "work", "design")
 			if err != nil {
 				t.Fatal(err)
+			}
+			runJSON := filepath.Join(run.Dir("tele", "work"), "run.json")
+			runPath := filepath.Join(s.WorktreePath, runJSON)
+			rawRun, err := os.ReadFile(runPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			indexRun, err := git.Output(s.WorktreePath, "show", "HEAD:"+runJSON)
+			if err != nil || !bytes.Contains(rawRun, []byte("\r\n")) || strings.ReplaceAll(string(rawRun), "\r\n", "\n") != indexRun {
+				t.Fatalf("expected CRLF from Git's checkout: %q %v", rawRun, err)
 			}
 			stage := stageSession{md: mustLoad(t, root, "tele", "work")}
 			if err := stage.materializeSkills(s.WorktreePath, t.TempDir()); err != nil {
@@ -283,10 +294,27 @@ func TestResolveAfterStageSkillMaterialization(t *testing.T) {
 			if err != nil || len(rows) != 1 || rows[0].Ownership != "stopped" || len(rows[0].Changes) < 5 {
 				t.Fatalf("session inspection: %+v %v", rows, err)
 			}
+			for _, change := range rows[0].Changes {
+				if !strings.HasPrefix(change.Path, ".codex/") {
+					t.Fatalf("clean translated file reported as local work: %+v", change)
+				}
+			}
+			main := gittest.HeadSHA(t, root)
+			edited := string(rawRun) + "\r\n"
+			writeFile(t, runPath, edited)
 			var kept string
 			if caller == "cli" {
 				var out, stderr bytes.Buffer
-				if code := Run([]string{"session", "resolve", s.Branch, "--revision", rows[0].Revision}, &out, &stderr); code != 0 || !strings.Contains(out.String(), "resolved "+s.Branch) {
+				args := []string{"session", "resolve", s.Branch, "--revision", rows[0].Revision}
+				if code := Run(args, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "changed since inspection") || gittest.HeadSHA(t, root) != main {
+					t.Fatalf("stale CLI resolve: %d %s %s", code, &out, &stderr)
+				}
+				if got, err := os.ReadFile(runPath); err != nil || string(got) != edited {
+					t.Fatalf("stale CLI resolve changed the edit: %q %v", got, err)
+				}
+				writeFile(t, runPath, string(rawRun))
+				stderr.Reset()
+				if code := Run(args, &out, &stderr); code != 0 || !strings.Contains(out.String(), "resolved "+s.Branch) {
 					t.Fatalf("CLI resolve: %d %s %s", code, &out, &stderr)
 				}
 				var ok bool
@@ -297,7 +325,15 @@ func TestResolveAfterStageSkillMaterialization(t *testing.T) {
 			} else {
 				a := actionForSession(t, "session_resolve", rows[0])
 				tool := testTool(mustCommandCatalog(root), a.Kind)
-				origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "resolve"}
+				origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "stale"}
+				if result, err := tool.Apply(t.Context(), a, origin); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "changed since inspection") || gittest.HeadSHA(t, root) != main {
+					t.Fatalf("stale registered resolve: %+v %v", result, err)
+				}
+				if got, err := os.ReadFile(runPath); err != nil || string(got) != edited {
+					t.Fatalf("stale registered resolve changed the edit: %q %v", got, err)
+				}
+				writeFile(t, runPath, string(rawRun))
+				origin.Action = "resolve"
 				result, err := tool.Apply(t.Context(), a, origin)
 				if err != nil || result.State != "resolved" {
 					t.Fatalf("registered resolve: %+v %v", result, err)

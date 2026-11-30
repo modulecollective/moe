@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -208,7 +208,7 @@ func sdlcReopenOptions(root string, prior *run.Metadata, wsName, agentName strin
 	projectID, priorSlug := prior.Project, prior.ID
 
 	canvasRel := run.ContentPath(projectID, priorSlug, "design")
-	canvasBody, err := os.ReadFile(filepath.Join(root, canvasRel))
+	canvasBody, err := atomicfile.ReadRegularAt(root, canvasRel)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		canvasBody = nil

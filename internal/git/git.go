@@ -124,6 +124,16 @@ func Output(dir string, args ...string) (string, error) {
 	return string(stdout), nil
 }
 
+// WithIndex runs Git against a caller-owned alternate index. Its path must
+// be absolute because Git and its hooks can run from different directories.
+func WithIndex(dir, index string, args ...string) (string, error) {
+	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, writeRetryCap, 0, nil, "GIT_INDEX_FILE="+index)
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stdout)+"\n"+string(stderr)))
+	}
+	return string(stdout), nil
+}
+
 // FilteredBlob applies the same path-based conversion as git add and stores
 // the result as an unreferenced blob. It does not update the index.
 func FilteredBlob(dir, path string, body []byte) (string, error) {
@@ -225,7 +235,7 @@ func execGit(ctx context.Context, dir string, args []string, combined bool, retr
 	return execGitLimited(ctx, dir, args, combined, retryCap, 0, nil)
 }
 
-func execGitLimited(ctx context.Context, dir string, args []string, combined bool, retryCap time.Duration, limit int, input []byte) (stdoutBuf, stderrBuf []byte, err error) {
+func execGitLimited(ctx context.Context, dir string, args []string, combined bool, retryCap time.Duration, limit int, input []byte, extraEnv ...string) (stdoutBuf, stderrBuf []byte, err error) {
 	callStart := time.Now()
 	deadline := callStart.Add(retryCap)
 	for {
@@ -237,6 +247,9 @@ func execGitLimited(ctx context.Context, dir string, args []string, combined boo
 		}
 		if dir != "" {
 			cmd.Dir = dir
+		}
+		if len(extraEnv) != 0 {
+			cmd.Env = append(cmd.Environ(), extraEnv...)
 		}
 		if ctx.Done() != nil {
 			// See CombinedContext: a cancellable caller needs git's

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/json"
@@ -229,9 +230,20 @@ func recoveryCheckoutRevision(path string, original os.FileInfo, index string, r
 			if !os.SameFile(info, current) || info.Size() != current.Size() || info.Mode() != current.Mode() || !info.ModTime().Equal(current.ModTime()) {
 				return fmt.Errorf("session checkout file changed during inspection: %s", rel)
 			}
-			digest.Write(content.Sum(nil))
-			if blob != nil && fmt.Sprintf("%x", blob.Sum(nil)) != oid {
-				report(rel, " M")
+			raw := content.Sum(nil)
+			digest.Write(raw)
+			if blob != nil && !listed[rel] && fmt.Sprintf("%x", blob.Sum(nil)) != oid {
+				// Git stores the clean blob. A stopped checkout can legitimately
+				// contain different bytes, such as CRLF generated during checkout.
+				// Compare the expected checkout while binding the raw bytes above.
+				expected, err := git.Output(path, "cat-file", "--filters", "--path="+rel, oid)
+				if err != nil {
+					return err
+				}
+				filtered := sha256.Sum256([]byte(expected))
+				if !bytes.Equal(raw, filtered[:]) {
+					report(rel, " M")
+				}
 			}
 		default:
 			return fmt.Errorf("session checkout contains an unsupported file type: %s", rel)

@@ -2,17 +2,21 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
@@ -231,5 +235,178 @@ func TestIdeaMovePreservesLocalDraftsAndRecoversSourceCleanup(t *testing.T) {
 	}
 	if md, err := run.Load(root, "tele", "portable"); err != nil || md.Project != "tele" {
 		t.Fatalf("old recovery changed the restored idea: %+v %v", md, err)
+	}
+}
+
+func TestIdeaMoveUsesFinalAttributesAndLiteralPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name, caller string
+		spaced       bool
+	}{
+		{"cli", "cli", true},
+		{"attributes only", "registered", false},
+		{"attributes and names", "registered", true},
+		{"coordinator", "coordinator", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			t.Setenv("MOE_HOME", root)
+			gittest.Run(t, root, "config", "core.autocrlf", "false")
+			trailerstest.SeedProject(t, root, "beta")
+			if _, err := runopen.Open(root, "tele", run.Options{ID: "portable", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Portable\n"}}); err != nil {
+				t.Fatal(err)
+			}
+			source, dest := run.Dir("tele", "portable"), run.Dir("beta", "portable")
+			const attr = "*.txt text eol=crlf\n"
+			const notes = "first line\nsecond line\n"
+			const researchBody = "# Research\n\nOriginal observations.\n"
+			gittest.WriteAndCommit(t, root, filepath.Join(source, ".gitattributes"), attr, "Set idea checkout attributes")
+			gittest.WriteAndCommit(t, root, filepath.Join(source, "notes.txt"), strings.ReplaceAll(notes, "\n", "\r\n"), "Add tracked CRLF working copy")
+			wantFiles := map[string]string{".gitattributes": attr, "notes.txt": notes}
+			if tc.spaced {
+				for _, file := range []string{"Research Notes.md", "Résumé [draft].md"} {
+					gittest.WriteAndCommit(t, root, filepath.Join(source, file), researchBody, "Add tracked research file")
+					wantFiles[file] = researchBody
+				}
+			}
+			baseline := gittest.HeadSHA(t, root)
+
+			request := ideaMoveRequest{"tele", "portable", "beta"}
+			a := conversation.Action{Kind: "idea_move", Target: "tele/portable", Arguments: contextRequest(t, request)}
+			switch tc.caller {
+			case "cli":
+				var out, stderr bytes.Buffer
+				if code := Run([]string{"idea", "move", a.Target, "beta"}, &out, &stderr); code != 0 {
+					t.Fatalf("CLI move: %d %s %s", code, &out, &stderr)
+				}
+			case "registered":
+				origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "move"}
+				tool := testTool(mustCommandCatalog(root), a.Kind)
+				gittest.LoseCommitAcknowledgment(t)
+				if result, err := tool.Apply(t.Context(), a, origin); err == nil || !strings.Contains(err.Error(), "lost acknowledgment after ref update") || strings.Contains(err.Error(), "effect index changed") {
+					t.Fatalf("registered move lost acknowledgement: %+v %v", result, err)
+				}
+				tip := gittest.HeadSHA(t, root)
+				if err := actionorigin.Guard(root); err != nil {
+					t.Fatalf("move left pending journal state: %v", err)
+				}
+				result, err := tool.Recover(t.Context(), a, origin)
+				if err != nil || result.State != "moved" || result.Reference != "beta/portable" || gittest.HeadSHA(t, root) != tip {
+					t.Fatalf("registered move retry: %+v %v", result, err)
+				}
+			case "coordinator":
+				applyIdeaMoveInConversation(t, root, a)
+			}
+
+			tip := gittest.HeadSHA(t, root)
+			if tip == baseline {
+				t.Fatal("move did not commit")
+			}
+			for file, want := range wantFiles {
+				body, err := git.Output(root, "show", tip+":"+filepath.Join(dest, file))
+				if err != nil || body != want {
+					t.Fatalf("committed %s: %q %v", file, body, err)
+				}
+			}
+			if files, err := git.Output(root, "ls-tree", "-r", tip, "--", source); err != nil || files != "" {
+				t.Fatalf("committed source remains: %q %v", files, err)
+			}
+			if entries, err := git.Status(root); err != nil || len(entries) != 0 {
+				t.Fatalf("move left journal changes: %+v %v", entries, err)
+			}
+			writeIndependentReference(t, root)
+		})
+	}
+}
+
+func applyIdeaMoveInConversation(t *testing.T, root string, a conversation.Action) {
+	t.Helper()
+	entered := make(chan conversation.Execution, 1)
+	c, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{
+		Catalog: mustCommandCatalog(root),
+		Worker: func(ctx context.Context, x conversation.Execution, emit func(string, any) error) (conversation.WorkerResult, error) {
+			if err := emit(conversation.Status, conversation.TurnStatus{State: "replying"}); err != nil {
+				return conversation.WorkerResult{}, err
+			}
+			entered <- x
+			<-ctx.Done()
+			return conversation.WorkerResult{}, ctx.Err()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := c.Submit("move", "Move tele/portable to project beta.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var user conversation.OperatorMessage
+	if err := json.Unmarshal(turn.Events[0].Payload, &user); err != nil {
+		t.Fatal(err)
+	}
+	a.ID, a.MessageID = "move", user.MessageID
+	select {
+	case x := <-entered:
+		result, err := c.Do(t.Context(), x.Generation, a)
+		if err != nil || result.State != "moved" || result.Reference != "beta/portable" {
+			t.Fatalf("coordinator move: %+v %v", result, err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("conversation worker did not start")
+	}
+}
+
+func TestCanvasMutationsRefuseFIFOWithoutHoldingJournal(t *testing.T) {
+	const diagnostic = "not a regular file"
+	for _, tc := range []struct {
+		workflow, stage, tool string
+		args                  []string
+	}{
+		{"idea", "idea", "idea_edit", []string{"idea", "edit", "tele/target"}},
+		{"intent", "intent", "intent_edit", []string{"intent", "edit", "tele/target"}},
+		{"idea", "idea", "idea_promote", []string{"sdlc", "new", "--park", "--from-idea=tele/target"}},
+		{"sdlc", "design", "sdlc_reopen", []string{"sdlc", "reopen", "--park", "tele/target"}},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			t.Setenv("MOE_HOME", root)
+			t.Setenv("VISUAL", "true")
+			status := run.StatusInProgress
+			if tc.tool == "sdlc_reopen" {
+				status = run.StatusClosed
+			}
+			trailerstest.SeedRun(t, root, "tele", "target", tc.workflow, status)
+			rel := run.ContentPath("tele", "target", tc.stage)
+			fifo := filepath.Join(root, rel)
+			if err := os.MkdirAll(filepath.Dir(fifo), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(fifo, 0600); err != nil {
+				t.Fatal(err)
+			}
+			var req any = runTargetRequest{"tele", "target"}
+			if strings.HasSuffix(tc.tool, "_edit") {
+				req = captureEditRequest{"tele", "target", documentRevision(nil), "# Edited\n"}
+			}
+			a := conversation.Action{Kind: tc.tool, Target: "tele/target", Arguments: contextRequest(t, req)}
+			origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "fifo"}
+			head := gittest.HeadSHA(t, root)
+			result, err := testTool(mustCommandCatalog(root), a.Kind).Apply(t.Context(), a, origin)
+			if err == nil || !strings.Contains(err.Error(), diagnostic) {
+				t.Fatalf("registered mutation: %+v %v", result, err)
+			}
+			var out, stderr bytes.Buffer
+			if code := Run(tc.args, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), diagnostic) {
+				t.Fatalf("CLI mutation: %d %s %s", code, &out, &stderr)
+			}
+			if info, err := os.Lstat(fifo); err != nil || info.Mode()&os.ModeNamedPipe == 0 || gittest.HeadSHA(t, root) != head {
+				t.Fatalf("refusal changed the FIFO or journal: %v %v", info, err)
+			}
+			writeIndependentReference(t, root)
+		})
 	}
 }

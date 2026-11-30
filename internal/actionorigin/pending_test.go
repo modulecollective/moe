@@ -199,3 +199,44 @@ func TestRecoveryBeforeFirstPublication(t *testing.T) {
 		t.Fatalf("recover before publication: %s %v", removed, err)
 	}
 }
+
+func TestCommitEffectPreservesUnrelatedStagedAndWorkingBytes(t *testing.T) {
+	root, p := pendingFixture(t, true)
+	if err := os.Remove(pendingPath(root)); err != nil {
+		t.Fatal(err)
+	}
+	const unrelated = "unrelated.md"
+	gittest.WriteAndCommit(t, root, unrelated, "committed\n", "Seed unrelated work")
+	abs := filepath.Join(root, unrelated)
+	if err := os.WriteFile(abs, []byte("staged\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", "--", unrelated)
+	if err := os.WriteFile(abs, []byte("working\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string][]byte, len(p.Files))
+	for _, f := range p.Files {
+		files[f.Path] = f.After
+	}
+	if err := Write(root, p.Bound, files, p.Owned, "Open target\n\n"+p.Bound.String()); err != nil {
+		t.Fatal(err)
+	}
+	if got := gittest.Output(t, root, "show", "HEAD:"+unrelated); got != "committed" {
+		t.Fatalf("effect absorbed unrelated work: %q", got)
+	}
+	if got := gittest.Output(t, root, "show", ":"+unrelated); got != "staged" {
+		t.Fatalf("effect replaced the unrelated index entry: %q", got)
+	}
+	if got, err := os.ReadFile(abs); err != nil || string(got) != "working\n" {
+		t.Fatalf("effect changed unrelated working bytes: %q %v", got, err)
+	}
+	for _, f := range p.Files {
+		if got := gittest.Output(t, root, "show", ":"+f.Path); got != strings.TrimSpace(string(f.After)) {
+			t.Fatalf("effect missing from normal index: %s %q", f.Path, got)
+		}
+	}
+	if _, err := os.Stat(alternateIndexPath(root)); !os.IsNotExist(err) {
+		t.Fatalf("temporary index still exists: %v", err)
+	}
+}

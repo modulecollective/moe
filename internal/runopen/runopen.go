@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
@@ -256,7 +257,7 @@ func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, 
 		return nil, "", &IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: idea %s/%s is already %s", projectID, slug, md.Status)}
 	}
 	canvasRel := run.ContentPath(projectID, slug, dash.IdeaDocID)
-	b, err := os.ReadFile(filepath.Join(root, canvasRel))
+	b, err := atomicfile.ReadRegularAt(root, canvasRel)
 	if err != nil {
 		return nil, "", fmt.Errorf("--from-idea: read %s: %w", canvasRel, err)
 	}
@@ -871,7 +872,7 @@ type fileSnap struct {
 
 func snapFile(root, rel string) (fileSnap, error) {
 	s := fileSnap{rel: rel}
-	b, err := os.ReadFile(filepath.Join(root, rel))
+	b, err := atomicfile.ReadRegularAt(root, rel)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return s, fmt.Errorf("runopen: read %s: %w", rel, err)
 	}

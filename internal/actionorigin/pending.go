@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/git"
@@ -24,12 +25,13 @@ import (
 // All entry points require the caller's existing repository lock. The ordinary
 // writer still owns validation, semantics, commit prose and origin trailers.
 type pendingEffect struct {
-	Version     int
-	Head        string
-	Bound       trailers.Block
-	Owned       string
-	CreatedDirs []string `json:",omitempty"`
-	Files       []effectFile
+	Version        int
+	Head           string
+	Bound          trailers.Block
+	Owned          string
+	CreatedDirs    []string `json:",omitempty"`
+	AlternateIndex bool     `json:",omitempty"`
+	Files          []effectFile
 }
 type effectFile struct {
 	Path    string
@@ -45,6 +47,9 @@ type effectFile struct {
 
 func pendingPath(root string) string {
 	return filepath.Join(root, ".moe", "conversation", "effect.json")
+}
+func alternateIndexPath(root string) string {
+	return filepath.Join(filepath.Dir(pendingPath(root)), "effect-index")
 }
 func effectTemp(path string) string {
 	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".moe-effect")
@@ -129,7 +134,7 @@ func effectMatches(bound trailers.Block, path string) bool {
 	}
 	if len(parts) == 4 && parts[0] == "idea-move" && token.MatchString(parts[1]) && token.MatchString(parts[2]) &&
 		token.MatchString(parts[3]) && parts[1] != parts[2] && bound.Project == parts[2] && bound.Run == parts[3] &&
-		filepath.IsLocal(path) && filepath.Clean(path) == path {
+		utf8.ValidString(path) && filepath.IsLocal(path) && filepath.Clean(path) == path {
 		return strings.HasPrefix(path, "projects/"+parts[1]+"/runs/"+parts[3]+"/") ||
 			strings.HasPrefix(path, "projects/"+parts[2]+"/runs/"+parts[3]+"/")
 	}
@@ -151,7 +156,16 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 	if err != nil {
 		return err
 	}
-	p := pendingEffect{Version: 1, Head: head, Bound: bound, Owned: owned}
+	p := pendingEffect{Version: 1, Head: head, Bound: bound, Owned: owned, AlternateIndex: true}
+	index, err := filepath.Abs(alternateIndexPath(root))
+	if err != nil {
+		return err
+	}
+	for _, name := range []string{index, index + ".lock"} {
+		if _, err := os.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("conversation action: temporary index path occupied: %s", name)
+		}
+	}
 	fsRoot, err := os.OpenRoot(root)
 	if err != nil {
 		return err
@@ -183,12 +197,6 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 			}
 		}
 		f := effectFile{Path: path, After: files[path], Delete: files[path] == nil && effectMayDelete(bound, path)}
-		if !f.Delete {
-			f.AfterBlob, err = git.FilteredBlob(root, path, f.After)
-			if err != nil {
-				return err
-			}
-		}
 		info, e := fsRoot.Lstat(path)
 		if e == nil {
 			if !info.Mode().IsRegular() {
@@ -202,7 +210,7 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 		} else if !errors.Is(e, os.ErrNotExist) {
 			return e
 		}
-		f.Index, e = git.Output(root, "ls-files", "-s", "--", path)
+		f.Index, e = readIndex(root, "", path)
 		if e != nil {
 			return e
 		}
@@ -229,25 +237,7 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 			return errors.New("conversation action: new run index occupied")
 		}
 	}
-	body, err := json.Marshal(p)
-	if err != nil {
-		return err
-	}
-	path := pendingPath(root)
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	if err = atomicfile.Write(path, body, 0600); err != nil {
-		return err
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	if err = errors.Join(f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	if err = syncDirs(root, filepath.Dir(path)); err != nil {
+	if err = persistEffect(root, p); err != nil {
 		return err
 	}
 	// Recovery also runs after an ordinary failure. A lost Git acknowledgement
@@ -267,17 +257,94 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 			return err
 		}
 	}
-	args := append([]string{"add", "-A", "--"}, paths...)
-	if err = git.Run(root, args...); err != nil {
+	// Start at HEAD so the commit contains only this effect. Stage against
+	// the published attributes, then seal the actual blobs before committing
+	// this index. Recovery installs only these paths in the normal index.
+	if _, err = git.WithIndex(root, index, "read-tree", p.Head); err != nil {
 		return err
 	}
-	args = append([]string{"commit", "--only", "-m", message, "--"}, paths...)
-	return git.Run(root, args...)
+	args := []string{"add", "-A", "--"}
+	for _, path := range paths {
+		args = append(args, ":(literal)"+path)
+	}
+	if _, err = git.WithIndex(root, index, args...); err != nil {
+		return err
+	}
+	for i, f := range p.Files {
+		staged, e := readIndex(root, index, f.Path)
+		if e != nil {
+			return e
+		}
+		fields := entryFields(staged, f.Path)
+		if f.Delete && staged == "" {
+			continue
+		}
+		if f.Delete || len(fields) != 3 || fields[0] != "100644" || fields[2] != "0" {
+			return fmt.Errorf("conversation action: unexpected staged entry for %s", f.Path)
+		}
+		p.Files[i].AfterBlob = fields[1]
+	}
+	if err = persistEffect(root, p); err != nil {
+		return err
+	}
+	_, err = git.WithIndex(root, index, "commit", "-m", message)
+	return err
+}
+
+func persistEffect(root string, p pendingEffect) error {
+	body, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	path := pendingPath(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	if err := atomicfile.Write(path, body, 0600); err != nil {
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	return syncDirs(root, filepath.Dir(path))
+}
+
+func readIndex(root, alternate, path string) (string, error) {
+	args := []string{"ls-files", "-s", "-z", "--", ":(literal)" + path}
+	var output string
+	var err error
+	if alternate == "" {
+		output, err = git.Output(root, args...)
+	} else {
+		output, err = git.WithIndex(root, alternate, args...)
+	}
+	return entryRecord(output), err
+}
+
+// Older receipts store the trailing LF from ls-files. Use that framing with
+// the literal path supplied by Git's NUL-delimited output.
+func entryRecord(output string) string {
+	if output == "" {
+		return ""
+	}
+	return strings.TrimSuffix(output, "\x00") + "\n"
+}
+
+func entryFields(record, path string) []string {
+	meta, name, ok := strings.Cut(strings.TrimSuffix(record, "\n"), "\t")
+	if !ok || name != path || strings.ContainsRune(record, 0) {
+		return nil
+	}
+	return strings.Fields(meta)
 }
 
 func validateIndex(index, path string) error {
-	f := strings.Fields(index)
-	if len(f) != 0 && (len(f) != 4 || (f[0] != "100644" && f[0] != "100755") || f[2] != "0" || f[3] != path) {
+	f := entryFields(index, path)
+	if index != "" && (len(f) != 3 || (f[0] != "100644" && f[0] != "100755") || f[2] != "0") {
 		return fmt.Errorf("conversation action: invalid index for %s", path)
 	}
 	return nil
@@ -381,7 +448,9 @@ func Recover(root string) (removed string, err error) {
 		return "", err
 	}
 	defer fsRoot.Close()
-	for _, f := range p.Files {
+	desiredIndex := make([]string, len(p.Files))
+	currentIndex := make([]string, len(p.Files))
+	for i, f := range p.Files {
 		if err := safeParents(root, f.Path); err != nil {
 			return "", err
 		}
@@ -402,13 +471,14 @@ func Recover(root string) (removed string, err error) {
 				return "", fmt.Errorf("conversation action: effect mode changed: %s", f.Path)
 			}
 		}
-		index, e := git.Output(root, "ls-files", "-s", "--", f.Path)
+		index, e := readIndex(root, "", f.Path)
 		if e != nil {
 			return "", e
 		}
+		currentIndex[i] = index
 		if index != f.Index && !(f.Delete && index == "") {
-			fields := strings.Fields(index)
-			if len(fields) != 4 || fields[0] != "100644" || fields[2] != "0" {
+			fields := entryFields(index, f.Path)
+			if len(fields) != 3 || fields[0] != "100644" || fields[2] != "0" {
 				return "", fmt.Errorf("conversation action: effect index changed: %s", f.Path)
 			}
 			matches, e := f.matchesBlob(root, fields[1])
@@ -426,26 +496,31 @@ func Recover(root string) (removed string, err error) {
 		if e == nil && !bytes.HasPrefix(f.After, tmp) && !bytes.HasPrefix(f.Before, tmp) {
 			return "", fmt.Errorf("conversation action: temporary file changed: %s", f.Path)
 		}
-		if committed && f.Delete {
-			entry, err := git.Output(root, "ls-tree", "HEAD", "--", f.Path)
+		desiredIndex[i] = f.Index
+		if committed {
+			entry, err := git.Output(root, "ls-tree", "-z", head, "--", ":(literal)"+f.Path)
 			if err != nil {
 				return "", err
 			}
-			if entry != "" {
-				return "", fmt.Errorf("conversation action: removed effect subsequently recreated: %s", f.Path)
+			if f.Delete {
+				if entry != "" {
+					return "", fmt.Errorf("conversation action: removed effect subsequently recreated: %s", f.Path)
+				}
+				desiredIndex[i] = ""
+				continue
 			}
-		} else if committed {
-			oid, e := git.RevParse(root, "HEAD:"+f.Path)
-			if e != nil {
-				return "", e
+			fields := entryFields(entryRecord(entry), f.Path)
+			if len(fields) != 3 || fields[0] != "100644" || fields[1] != "blob" {
+				return "", fmt.Errorf("conversation action: invalid committed effect entry: %s", f.Path)
 			}
-			matches, e := f.matchesBlob(root, oid)
+			matches, e := f.matchesBlob(root, fields[2])
 			if e != nil {
 				return "", e
 			}
 			if !matches {
 				return "", fmt.Errorf("conversation action: committed effect subsequently changed: %s", f.Path)
 			}
+			desiredIndex[i] = fields[0] + " " + fields[2] + " 0\t" + f.Path + "\n"
 		}
 	}
 	if p.Owned != "" {
@@ -476,26 +551,11 @@ func Recover(root string) (removed string, err error) {
 			return "", e
 		}
 	}
-	for _, f := range p.Files {
+	for i, f := range p.Files {
 		if e := os.Remove(filepath.Join(root, effectTemp(f.Path))); e != nil && !errors.Is(e, os.ErrNotExist) {
 			return "", e
 		}
-		index := f.Index
-		if committed && f.Delete {
-			index = ""
-			if err = publishEffect(root, f); err != nil {
-				return "", err
-			}
-		} else if committed {
-			entry, e := git.Output(root, "ls-tree", "HEAD", "--", f.Path)
-			if e != nil {
-				return "", e
-			}
-			fields := strings.Fields(entry)
-			if len(fields) != 4 {
-				return "", errors.New("conversation action: committed effect index missing")
-			}
-			index = fields[0] + " " + fields[2] + " 0\t" + f.Path
+		if committed {
 			if err = publishEffect(root, f); err != nil {
 				return "", err
 			}
@@ -506,10 +566,14 @@ func Recover(root string) (removed string, err error) {
 		} else if e := os.Remove(filepath.Join(root, f.Path)); e != nil && !errors.Is(e, os.ErrNotExist) {
 			return "", e
 		}
-		fields := strings.Fields(index)
-		if len(fields) == 0 {
+		index := desiredIndex[i]
+		if index == currentIndex[i] {
+			continue
+		}
+		if index == "" {
 			err = git.Run(root, "update-index", "--force-remove", "--", f.Path)
 		} else {
+			fields := entryFields(index, f.Path)
 			err = git.Run(root, "update-index", "--add", "--cacheinfo", fields[0]+","+fields[1]+","+f.Path)
 		}
 		if err != nil {
@@ -567,6 +631,14 @@ func Recover(root string) (removed string, err error) {
 		}
 		if err = syncDirs(root, dir); err != nil {
 			return "", err
+		}
+	}
+	if p.AlternateIndex {
+		index := alternateIndexPath(root)
+		for _, name := range []string{index, index + ".lock"} {
+			if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return "", err
+			}
 		}
 	}
 	if err = os.Remove(pendingPath(root)); err != nil {
