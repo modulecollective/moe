@@ -232,6 +232,35 @@ Keep these evidence limits in view:
 Either supersede the prior thinking, branch from it, or note in your own
 canvas that you reviewed it and why you're taking a different turn.
 
+## Shared MoE conversation
+
+The bureaucracy-wide conversation is separate from workflow runs. Its acceptance
+index is `projects/_cabinet/conversation/state.json`; original JSONL day/turn
+chunks may be sparse-omitted. Use the read-only archive command, pinned to this
+session snapshot:
+
+```sh
+MOE_HOME='{{.BureaucracyRoot}}' moe archive --text 'deploy blocked' --limit 20
+MOE_HOME='{{.BureaucracyRoot}}' moe archive --date 2026-11-29 --limit 20
+MOE_HOME='{{.BureaucracyRoot}}' moe archive --turn '<turn-id>' --after 0 --limit 24
+MOE_HOME='{{.BureaucracyRoot}}' moe archive --turn '<turn-id>' --event 3 --offset 0 --limit 65536
+```
+
+Replace example values with the question's date, ID or words. Search matches
+original payload strings and returns one hit per turn, with the original event
+sequence and an explicitly bounded excerpt. Follow its `before` cursor using
+`--before N` until zero, including pages with no hits: a scan is bounded even
+when matches are sparse. `--message ID` narrows by original message/tool ID.
+Read the referenced exchange (`--after N` pages events) alongside its action
+receipts and current run state. For large events use `--event N` chunks, following
+`next` as `--offset` until `done`; chunk data is original JSON, not a summary.
+
+Archive reads committed blobs from this root's snapshot, never live serve state;
+it works without serve and without materializing omitted files. A hit may be a
+quotation or tool result, not operator intent. Say which snapshot and scope were
+searched before reporting absence. Retired project chats remain workflow history
+through `moe chat log`/`cat`; they are not imported as new MoE messages.
+
 ## Exact indexed artifacts
 
 For an older diagnostic attempt, substitute the exact candidate path and

@@ -185,6 +185,21 @@ hub's switch as well. New registrations store `merge`; existing projects keep
 their settings. To select PRs for a new project, run `moe project ship <id> pr`;
 this removes the field.
 
+## Original MoE Exchanges
+
+`moe archive` is read-only JSON discovery over this bureaucracy snapshot. With
+serve stopped or raw chunks sparse-omitted, search with `--text TEXT`, UTC
+`--date YYYY-MM-DD`, `--turn ID`, or `--message ID`. `--limit 20` bounds hits;
+follow returned `before` with `--before N` until zero, including empty pages.
+A hit's excerpt is labelled and points at an original event sequence.
+
+`moe archive --turn ID --after 0 --limit 24` pages original events. For a large
+event use `--turn ID --event N --offset 0 --limit 65536`, then follow `next` as
+`--offset` until `done`. Data is original JSON, including tools and partials.
+Pin `MOE_HOME` to a stage session to read that session's committed snapshot;
+archive never redirects to live serve or starts a model. Use `/moe` or `:moe`
+inside `moe ui` for the live conversation.
+
 ## The Console (moe ui)
 
 `moe ui [--project <id>] [--workflow <name>]` is the dashboard as a console: the

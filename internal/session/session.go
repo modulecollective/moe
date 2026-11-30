@@ -266,6 +266,7 @@ func Open(root, projectID, runID, docID string) (*Session, error) {
 	}
 	patterns := []string{
 		"/*",
+		"!/projects/_cabinet/conversation/*/*.jsonl",
 		"!/projects/*/runs/*/documents/*/thread*.jsonl",
 		"!/projects/*/runs/*/documents/*/prompt-*.md",
 		"!/projects/*/runs/*/diagnostics/*/*/thread*.jsonl",
