@@ -780,7 +780,7 @@ answering it — "not relevant, proceed" is prose the next turn can read.
 
 `moe serve --dynamic` arms the heartbeat. Every five minutes it checks the
 boards and runs one `moe pulse new --dynamic` when a project warrants a sweep.
-The heartbeat waits for that sweep and its selected run to finish before
+The heartbeat waits for that sweep and any ride it starts to finish before
 starting another sweep. An explicit handoff from the [MoE
 conversation](#moe-conversation) can start a different run during the sweep or
 its ride, subject to ordinary run ownership and gates. Stopping serve stops
