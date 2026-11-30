@@ -197,7 +197,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	}
 	defer releaseRun()
 
-	md, err := readOwnedRunState(heldRun(root, projectID, runID), true)
+	md, err := readOwnedRunState(heldRun(root, projectID, runID), true, nil)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1, nil
@@ -962,7 +962,7 @@ func mergePath(root string, md *run.Metadata, pj *project.Metadata, clonePath, b
 		return 1, nil
 	}
 	moePrintf(stdout, "merged %s/%s at %s\n", md.Project, md.ID, git.ShortSHA(tipSHA))
-	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md); err != nil {
+	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md, nil); err != nil {
 		moePrintf(stderr, "%v\n", &terminalCleanupError{Project: md.Project, Run: md.ID, Status: md.Status, Err: err})
 		return 1, nil
 	}
@@ -1057,7 +1057,7 @@ func resumeMergeRecord(root string, md *run.Metadata, pending *pendingMergeRecor
 		return 1
 	}
 	moePrintf(stdout, "merged %s/%s at %s\n", md.Project, md.ID, git.ShortSHA(pending.Tip))
-	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md); err != nil {
+	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md, nil); err != nil {
 		moePrintf(stderr, "%v\n", &terminalCleanupError{Project: md.Project, Run: md.ID, Status: md.Status, Err: err})
 		return 1
 	}

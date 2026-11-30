@@ -29,14 +29,14 @@ func cloneInventory(root string, stderr io.Writer) ([]string, error) {
 func collectClone(root, p, id string, apply, retry bool, now time.Time, stdout, stderr io.Writer) cloneResult {
 	return cloneResult{Project: p, Run: id, Path: sandbox.Path(root, p, id), Outcome: "held", Reason: "unsupported_platform"}
 }
-func disposeClone(h *runowner.Handle, apply, retry bool, purpose string, now time.Time, stdout, stderr io.Writer) cloneResult {
+func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, purpose string, now time.Time, stdout, stderr io.Writer) cloneResult {
 	return collectClone(h.Root, h.Project, h.Run, apply, retry, now, stdout, stderr)
 }
 func runCloneRecover(args []string, stdout, stderr io.Writer) int {
 	moePrintln(stderr, "clone recovery requires the verified Linux host view")
 	return 1
 }
-func releasePerRunClone(h *runowner.Handle, md *run.Metadata) error {
+func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteGate) error {
 	return errors.New("unattended clone cleanup requires verified Linux confinement; clone retained")
 }
 func ensureRunClone(h *runowner.Handle) (string, error) {

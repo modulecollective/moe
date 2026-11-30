@@ -163,17 +163,17 @@ func closeRunPrepared(root, workflow, subject string, cleanup, prepare closeClea
 		return err
 	}
 	defer release()
-	return closeRunPreparedOwned(heldRun(root, projectID, runID), root, workflow, subject, cleanup, prepare, func(write func() error) error { return write() }, projectID, runID, stderr, extraTrailers...)
+	return closeRunPreparedOwned(heldRun(root, projectID, runID), root, workflow, subject, cleanup, prepare, nil, projectID, runID, stderr, extraTrailers...)
 }
 
-func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject string, cleanup, prepare closeCleanup, journalWrite func(func() error) error, projectID, runID string, stderr io.Writer, extraTrailers ...trailers.Block) error {
+func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject string, cleanup, prepare closeCleanup, journalWrite journalWriteGate, projectID, runID string, stderr io.Writer, extraTrailers ...trailers.Block) error {
 	if owner == nil || !owner.Owns(root, projectID, runID) {
 		return fmt.Errorf("close requires held run ownership")
 	}
 	if err := clonereclaim.CheckRunRecovery(owner); err != nil {
 		return err
 	}
-	if _, err := cloneRunState(owner); err != nil {
+	if _, err := cloneRunState(owner, journalWrite); err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
 			return fmt.Errorf("%s %s/%s does not exist", workflow, projectID, runID)
 		}
@@ -298,7 +298,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 		}
 		return commitTerminal(root, md, run.StatusInProgress, msg, paths)
 	}
-	err := journalWrite(func() error {
+	err := journalWrite.write(func() error {
 		return repolock.With(root, repolock.Options{
 			Purpose: workflow + "-close",
 			Run:     projectID + "/" + runID,
@@ -339,7 +339,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 //
 // Used by staged-workflow closes, including automatic pulse disposal.
 func releaseWorkspaceCleanup(root string, md *run.Metadata) error {
-	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md); err != nil {
+	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md, nil); err != nil {
 		return fmt.Errorf("release workspace: %w", err)
 	}
 	return nil

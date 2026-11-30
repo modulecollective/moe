@@ -237,7 +237,7 @@ func persistSDLCStageWorkspace(verb, stage, projectID, runID, name string, stdou
 		return "", 1
 	}
 	if before.Workspace != name && before.Workspace == "" {
-		result := disposeClone(heldRun(root, projectID, runID), true, false, "rebind", time.Now().UTC(), stdout, stderr)
+		result := disposeClone(heldRun(root, projectID, runID), nil, true, false, "rebind", time.Now().UTC(), stdout, stderr)
 		if result.Outcome != "removed" && result.Reason != "already_absent" {
 			moePrintf(stderr, "rebind held: %s: %s; evidence: %s\n", result.Reason, result.Detail, result.Receipt)
 			return "", 1
@@ -273,7 +273,7 @@ func persistSDLCStageWorkspace(verb, stage, projectID, runID, name string, stdou
 	// The binding is durable; a failed release leaves a stale hold that
 	// `moe workspace release` (or removing the clone) clears.
 	if old != nil {
-		if err := releaseRunWorkspace(heldRun(root, projectID, runID), old); err != nil {
+		if err := releaseRunWorkspace(heldRun(root, projectID, runID), old, nil); err != nil {
 			moePrintf(stderr, "warning: release previous working tree: %v\n", err)
 		}
 	}

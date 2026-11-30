@@ -50,5 +50,5 @@ func releaseTestRunWorkspace(t *testing.T, root string, md *run.Metadata) error 
 		return err
 	}
 	defer h.Release()
-	return releaseRunWorkspace(h, md)
+	return releaseRunWorkspace(h, md, nil)
 }

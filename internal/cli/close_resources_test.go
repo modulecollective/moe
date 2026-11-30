@@ -2,8 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +20,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/sandbox"
+	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 	"github.com/modulecollective/moe/internal/workspace"
@@ -604,4 +608,103 @@ func TestRetiredChatCloseReleasesResourcesAndPreservesHistory(t *testing.T) {
 	if err != nil || string(body) != thread {
 		t.Fatal("transcript lost", err)
 	}
+}
+
+func TestServeHTTPCloseWaitsForConversationAcceptance(t *testing.T) {
+	root := seedCloseFixture(t, "tele", "finish", "sdlc", run.StatusInProgress)
+	hooks := t.TempDir()
+	entered, release := filepath.Join(hooks, "entered"), filepath.Join(hooks, "release")
+	hook := `#!/bin/sh
+IFS= read -r subject < "$1"
+case "$subject" in
+  'Accept message for MoE conversation')
+    touch "${0%/*}/entered"
+    for i in $(seq 500); do
+      [ ! -e "${0%/*}/release" ] || exit 0
+      sleep .02
+    done
+    exit 1;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte(hook), 0700); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+	opts := serveOptions(root, io.Discard)
+	requestedGate := make(chan struct{}, 4)
+	closeRun := opts.CloseRun
+	opts.CloseRun = func(project, id string, gate func(func() error) error) error {
+		return closeRun(project, id, func(fn func() error) error {
+			requestedGate <- struct{}{}
+			return gate(fn)
+		})
+	}
+	s, err := serve.New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := opts.Heartbeat.(*heartbeatGate).journalGate
+	c, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{
+		Serialize: shared,
+		Worker: func(ctx context.Context, _ conversation.Execution, _ func(string, any) error) (conversation.WorkerResult, error) {
+			<-ctx.Done()
+			return conversation.WorkerResult{}, ctx.Err()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(chan error, 1)
+	go func() {
+		_, err := c.Submit("held-acceptance", "Read the board.")
+		accepted <- err
+	}()
+	defer func() { _ = os.WriteFile(release, nil, 0600) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(entered); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("acceptance never reached the real commit hook")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	closed := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		response := httptest.NewRecorder()
+		s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/run/tele/finish/close", nil))
+		closed <- response
+	}()
+	select {
+	case response := <-closed:
+		t.Fatalf("close bypassed the shared gate: %d %s", response.Code, response.Body.String())
+	case <-requestedGate:
+	case <-time.After(5 * time.Second):
+		t.Fatal("close did not reach the shared gate")
+	}
+	if err := os.WriteFile(release, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-accepted:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("acceptance never finished")
+	}
+	select {
+	case response := <-closed:
+		if response.Code != http.StatusSeeOther {
+			t.Fatalf("close: %d %s", response.Code, response.Body.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("close never finished")
+	}
+	assertCloseRecorded(t, root, "tele", "finish", "sdlc")
 }

@@ -294,7 +294,7 @@ func reconcileOnePushedRun(root string, md *run.Metadata, stdout, stderr io.Writ
 	if err := clonereclaim.CheckRunRecovery(owner); err != nil {
 		return false, err
 	}
-	if _, err := cloneRunState(owner); err != nil {
+	if _, err := cloneRunState(owner, nil); err != nil {
 		return false, err
 	}
 	if err := deleteRemoteBranchForRun(root, md); err != nil {
@@ -372,7 +372,7 @@ func finalizePushedRunOwned(owner *runowner.Handle, root, projectID, runID, stat
 		return false, err
 	}
 	if moved {
-		if err := releaseRunWorkspace(owner, finalized); err != nil {
+		if err := releaseRunWorkspace(owner, finalized, nil); err != nil {
 			return true, &terminalCleanupError{Project: projectID, Run: runID, Status: status, Err: err}
 		}
 	}

@@ -246,7 +246,7 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 					if reg.cleanup == nil {
 						return nil
 					}
-					return releaseRunWorkspace(h, md)
+					return releaseRunWorkspace(h, md, journalWrite)
 				}, nil, journalWrite, project, runID, stderr)
 		},
 		// The workflow registries are init-time static, so the serve UI

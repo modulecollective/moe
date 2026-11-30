@@ -33,12 +33,12 @@ func collectClone(root, p, id string, apply, retry bool, now time.Time, stdout, 
 		return result
 	}
 	defer h.Release()
-	return disposeClone(h, apply, retry, "terminal", now, stdout, stderr)
+	return disposeClone(h, nil, apply, retry, "terminal", now, stdout, stderr)
 }
 
 // disposeClone is the shared terminal release/collector/rebind transaction.
 // Hooks and scans run outside repolock; each phase retains the explicit owner.
-func disposeClone(h *runowner.Handle, apply, retry bool, purpose string, now time.Time, stdout, stderr io.Writer) cloneResult {
+func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, purpose string, now time.Time, stdout, stderr io.Writer) cloneResult {
 	result := cloneResult{Project: h.Project, Run: h.Run, Path: sandbox.Path(h.Root, h.Project, h.Run), Outcome: "held", Reason: "recovery_required"}
 	fail := func(reason string, err error) cloneResult {
 		result.Outcome = "failed"
@@ -53,7 +53,7 @@ func disposeClone(h *runowner.Handle, apply, retry bool, purpose string, now tim
 		}
 		return result
 	}
-	md, err := cloneRunState(h)
+	md, err := cloneRunState(h, gate)
 	if err != nil {
 		return hold("lifecycle_evidence_missing", err)
 	}
@@ -192,7 +192,7 @@ func disposeClone(h *runowner.Handle, apply, retry bool, purpose string, now tim
 	}
 	// Re-read lifecycle after hooks and, when required, preserve newly emitted
 	// output too. A preservation hold prevents removal after successful teardown.
-	fresh, err := cloneRunState(h)
+	fresh, err := cloneRunState(h, gate)
 	if err != nil {
 		return fail("lifecycle_recheck_failed", err)
 	}
@@ -228,7 +228,7 @@ func disposeClone(h *runowner.Handle, apply, retry bool, purpose string, now tim
 	return result
 }
 
-func releasePerRunClone(h *runowner.Handle, md *run.Metadata) error {
+func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteGate) error {
 	if h == nil || !h.Owns(h.Root, md.Project, md.ID) {
 		return errors.New("workspace release requires held run ownership")
 	}
@@ -237,7 +237,7 @@ func releasePerRunClone(h *runowner.Handle, md *run.Metadata) error {
 	} else if err != nil {
 		return err
 	}
-	result := disposeClone(h, true, false, "terminal", time.Now().UTC(), os.Stdout, os.Stderr)
+	result := disposeClone(h, gate, true, false, "terminal", time.Now().UTC(), os.Stdout, os.Stderr)
 	if result.Outcome == "failed" {
 		return fmt.Errorf("%s: %s; evidence: %s; retry `moe clone gc --apply %s/%s`", result.Reason, result.Detail, result.Receipt, md.Project, md.ID)
 	}

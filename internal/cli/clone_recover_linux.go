@@ -64,7 +64,7 @@ func runCloneRecover(args []string, stdout, stderr io.Writer) int {
 }
 
 func recoverClone(h *runowner.Handle, input *bufio.Reader, stdout, stderr io.Writer) error {
-	md, err := cloneRunState(h)
+	md, err := cloneRunState(h, nil)
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func recoverClone(h *runowner.Handle, input *bufio.Reader, stdout, stderr io.Wri
 	if err := confirm("Confirm ALL old MoE binaries, shells, descendants and unmanaged writers using this clone/resources have stopped. Recovery does not delete the clone.", h.Project+"/"+h.Run+" stopped"); err != nil {
 		return err
 	}
-	fresh, err := cloneRunState(h)
+	fresh, err := cloneRunState(h, nil)
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func recoverClone(h *runowner.Handle, input *bufio.Reader, stdout, stderr io.Wri
 		if err := confirm("Approve these exact replacement teardown digests? Missing hooks must be restored.", h.Project+"/"+h.Run+" approve teardown"); err != nil {
 			return err
 		}
-		fresh, err := cloneRunState(h)
+		fresh, err := cloneRunState(h, nil)
 		if err != nil {
 			return err
 		}
@@ -240,7 +240,7 @@ func recoverNamedShell(h *runowner.Handle, md *run.Metadata, input *bufio.Reader
 	if line != exact+"\n" {
 		return errors.New("confirmation declined")
 	}
-	fresh, err := cloneRunState(h)
+	fresh, err := cloneRunState(h, nil)
 	if err != nil {
 		return err
 	}

@@ -12,20 +12,35 @@ import (
 	"github.com/modulecollective/moe/internal/session"
 )
 
-func cloneRunState(h *runowner.Handle) (*run.Metadata, error) { return readOwnedRunState(h, false) }
+// A nil gate is used by standalone CLI commands. Serve uses its shared
+// journal gate for these short sections before entering repolock.
+type journalWriteGate func(func() error) error
 
-func readOwnedRunState(h *runowner.Handle, allowShipRecord bool) (*run.Metadata, error) {
+func (gate journalWriteGate) write(fn func() error) error {
+	if gate == nil {
+		return fn()
+	}
+	return gate(fn)
+}
+
+func cloneRunState(h *runowner.Handle, gate journalWriteGate) (*run.Metadata, error) {
+	return readOwnedRunState(h, false, gate)
+}
+
+func readOwnedRunState(h *runowner.Handle, allowShipRecord bool, gate journalWriteGate) (*run.Metadata, error) {
 	if h == nil || !h.Owns(h.Root, h.Project, h.Run) {
 		return nil, errors.New("clone operation requires explicit held ownership")
 	}
 	var md *run.Metadata
-	err := repolock.With(h.Root, repolock.Options{Purpose: "clone-preflight", Run: h.Project + "/" + h.Run}, func() error {
-		var err error
-		md, err = run.Load(h.Root, h.Project, h.Run)
-		if err != nil {
-			return err
-		}
-		return checkRunDebts(h.Root, md, allowShipRecord)
+	err := gate.write(func() error {
+		return repolock.With(h.Root, repolock.Options{Purpose: "clone-preflight", Run: h.Project + "/" + h.Run}, func() error {
+			var err error
+			md, err = run.Load(h.Root, h.Project, h.Run)
+			if err != nil {
+				return err
+			}
+			return checkRunDebts(h.Root, md, allowShipRecord)
+		})
 	})
 	return md, err
 }

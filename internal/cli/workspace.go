@@ -132,13 +132,13 @@ func resolveRunWorkspacePath(root string, md *run.Metadata) (string, error) {
 // this is called, so any failure is logged and the claim is still
 // released. The operator can recover by hand with `moe workspace
 // shell` and a manual `git checkout <default> && git pull`.
-func releaseRunWorkspace(h *runowner.Handle, md *run.Metadata) error {
+func releaseRunWorkspace(h *runowner.Handle, md *run.Metadata, gate journalWriteGate) error {
 	if h == nil || !h.Owns(h.Root, md.Project, md.ID) {
 		return fmt.Errorf("workspace release requires held run ownership")
 	}
 	root := h.Root
 	if md.Workspace == "" {
-		return releasePerRunClone(h, md)
+		return releasePerRunClone(h, md, gate)
 	}
 	if err := clonereclaim.CheckRunRecovery(h); err != nil {
 		return err
