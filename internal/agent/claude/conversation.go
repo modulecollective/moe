@@ -49,14 +49,14 @@ func (Agent) ExecuteConversation(ctx context.Context, r agent.ConversationReques
 	if err != nil {
 		return agent.ConversationResult{}, err
 	}
-	s := claudeConversationStream{emit: emit, resume: r.SessionID, partial: map[string]string{}, final: map[string]bool{}, pendingText: map[string][]int{}}
+	s := claudeConversationStream{emit: emit, resume: r.SessionID, partial: map[string]*strings.Builder{}, final: map[string]bool{}, pendingText: map[string][]int{}}
 	err = agent.RunConversationCommand(ctx, bin, args, filteredEnv(r.ExtraEnv), r.Cwd, r.Prompt, s.consume)
 	if err == nil && (!s.completed || s.result.SessionID == "") {
 		err = errors.New("claude conversation: missing successful terminal/session evidence")
 	}
 	if err == nil {
-		for id, text := range s.partial {
-			if text != "" && !s.final[id] {
+		for _, partial := range s.partial {
+			if partial.Len() != 0 {
 				err = errors.New("claude conversation: terminal result left partial text incomplete")
 				break
 			}
@@ -74,7 +74,7 @@ type claudeConversationStream struct {
 	// Claude can emit each finalized block in its own assistant envelope.
 	// Stream order, within a native message ID, supplies the text indices.
 	pendingText map[string][]int
-	partial     map[string]string
+	partial     map[string]*strings.Builder
 	final       map[string]bool
 	part        uint64
 }
@@ -187,10 +187,12 @@ func (s *claudeConversationStream) consume(line []byte) error {
 					s.pendingText[m.ID] = pending[1:]
 				}
 				id := fmt.Sprintf("%s-text-%d", m.ID, index)
-				if s.final[id] || !strings.HasPrefix(b.Text, s.partial[id]) {
+				partial := s.partial[id]
+				if s.final[id] || (partial != nil && !strings.HasPrefix(b.Text, partial.String())) {
 					return errors.New("claude conversation: inconsistent completed text")
 				}
 				s.final[id] = true
+				delete(s.partial, id)
 				if b.Text == "" {
 					continue
 				}
@@ -275,14 +277,16 @@ func (s *claudeConversationStream) stream(raw json.RawMessage) error {
 	if s.final[id] {
 		return errors.New("claude conversation: partial text after completed message")
 	}
-	if _, tracked := s.partial[id]; !tracked {
+	partial := s.partial[id]
+	if partial == nil {
 		s.pendingText[s.messageID] = append(s.pendingText[s.messageID], e.Index)
-		s.partial[id] = ""
+		partial = new(strings.Builder)
+		s.partial[id] = partial
 	}
 	if text == "" {
 		return nil
 	}
+	partial.WriteString(text)
 	s.part++
-	s.partial[id] += text
 	return s.emit(agent.ConversationEvent{Kind: "message", ID: fmt.Sprintf("%s-part-%d", s.messageID, s.part), StreamID: id, Partial: true, Event: transcript.Event{Kind: transcript.KindAssistantText, Text: text}})
 }
