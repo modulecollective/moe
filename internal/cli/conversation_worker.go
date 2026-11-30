@@ -156,7 +156,7 @@ func conversationAdmission(ctx context.Context, root string, turn conversation.T
 
 func conversationFingerprint(root, cwd, backend, model string) string {
 	// Bump the permission version whenever a backend's execution policy changes.
-	body, _ := json.Marshal([]any{"conversation-permissions-v1", root, cwd, backend, model, conversationRole, conversation.ToolDefinitions(), 20, 64 << 10})
+	body, _ := json.Marshal([]any{"conversation-permissions-v2", root, cwd, backend, model, conversationRole, conversation.ToolDefinitions(), 20, 64 << 10})
 	return fmt.Sprintf("%x", sha256.Sum256(body))
 }
 

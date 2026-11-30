@@ -563,3 +563,51 @@ func TestReadStateIncludesAdmittedModelAndClearsQuotaWaitMetadata(t *testing.T) 
 		t.Fatalf("admission retained stale quota or lost actual selection: %s", body)
 	}
 }
+
+func TestCoordinatorMissingAnswerRetainsCommittedEffect(t *testing.T) {
+	store := fixture(t)
+	var calls atomic.Int32
+	var c *Coordinator
+	c = startCoordinator(t, store, CoordinatorOptions{Actions: map[string]ActionHandler{
+		"open_idea": func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			calls.Add(1)
+			return ActionResult{State: "created", Reference: "alpha/idea"}, nil
+		},
+	}, Worker: func(_ context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
+		native := &NativeCheckpoint{Backend: "codex", Model: "model", SessionID: "native", Fingerprint: "bootstrap", TurnID: x.Turn.Reference.ID}
+		if err := emit(Selection, AgentSelection{Backend: native.Backend, Model: native.Model, SessionID: native.SessionID}); err != nil {
+			return WorkerResult{}, err
+		}
+		if x.Turn.Reference.RequestID == "empty" {
+			return WorkerResult{Native: native}, nil
+		}
+		if err := emit(Assistant, Message{ID: "progress", Text: "Opening the idea."}); err != nil {
+			return WorkerResult{}, err
+		}
+		var user OperatorMessage
+		if err := json.Unmarshal(x.Turn.Events[0].Payload, &user); err != nil {
+			return WorkerResult{}, err
+		}
+		action := Action{ID: "open", MessageID: user.MessageID, Kind: "open_idea", Target: "alpha/idea", Arguments: json.RawMessage(`{}`)}
+		if _, err := c.Do(t.Context(), x.Generation, action); err != nil {
+			return WorkerResult{}, err
+		}
+		return WorkerResult{Native: native}, nil
+	}})
+	for _, key := range []string{"empty", "action"} {
+		turn, err := c.Submit(key, "Open the idea.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sealed := awaitTerminal(t, c, turn.Reference.ID, "failed")
+		if !strings.Contains(string(sealed.Events[len(sealed.Events)-1].Payload), "without an answer") {
+			t.Fatalf("missing failure reason: %+v", sealed.Events)
+		}
+		if key == "action" && (len(sealed.Events) != 6 || sealed.Events[2].Kind != Assistant || sealed.Events[4].Kind != ActionOutcome || !strings.Contains(string(sealed.Events[4].Payload), "alpha/idea")) {
+			t.Fatalf("committed progress/action lost: %+v", sealed.Events)
+		}
+	}
+	if state, err := store.Snapshot(); err != nil || state.Native != nil || calls.Load() != 1 {
+		t.Fatalf("terminal continuation or effect count: %+v, %d, %v", state.Native, calls.Load(), err)
+	}
+}

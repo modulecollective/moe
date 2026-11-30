@@ -108,6 +108,13 @@ func (s *Spool) Append(at time.Time, kind string, payload any) (Event, error) {
 	if err := validateEvents(events); err != nil {
 		return Event{}, err
 	}
+	if kind == Terminal {
+		var status TurnStatus
+		_ = json.Unmarshal(e.Payload, &status)
+		if status.State == "completed" && !hasAnswer(s.events) {
+			return Event{}, fmt.Errorf("%w: turn ended without an answer", errIncompleteTurn)
+		}
+	}
 	body, err := encodeEvents([]Event{e})
 	if err != nil {
 		return Event{}, err
@@ -122,6 +129,23 @@ func (s *Spool) Append(at time.Time, kind string, payload any) (Event, error) {
 	}
 	s.events = events
 	return e, nil
+}
+
+// A progress message before a tool exchange does not answer the request.
+func hasAnswer(events []Event) bool {
+	for _, event := range slices.Backward(events) {
+		switch event.Kind {
+		case Assistant:
+			var message Message
+			_ = json.Unmarshal(event.Payload, &message)
+			if !message.Partial && strings.TrimSpace(message.Text) != "" {
+				return true
+			}
+		case ToolCall, ToolResult, ActionIntent, ActionOutcome:
+			return false
+		}
+	}
+	return false
 }
 
 func spoolPath(root, id string) string {

@@ -246,3 +246,19 @@ func assertTranscriptBytes(t *testing.T, path, want string) {
 		t.Fatalf("%s = %q, want %q", path, got, want)
 	}
 }
+
+func TestTranscriptExistsInWorkspaceWithUnderscore(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	cwd := filepath.Join(string(os.PathSeparator), "work", "private_checkout", ".moe", "conversation", "agent")
+	path := filepath.Join(cfg, "projects", "-work-private-checkout--moe-conversation-agent")
+	if err := os.MkdirAll(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "native-session.jsonl"), []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if exists, err := (Agent{}).TranscriptExists("native-session", cwd); err != nil || !exists {
+		t.Fatalf("native transcript not found: %v, %v", exists, err)
+	}
+}

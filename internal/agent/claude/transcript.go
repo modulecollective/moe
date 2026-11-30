@@ -32,18 +32,13 @@ func ConfigDir() string {
 	return filepath.Join(home, ".claude")
 }
 
+var cwdEncoder = strings.NewReplacer(string(os.PathSeparator), "-", ".", "-", "_", "-")
+
 // encodeCwd returns the directory name Claude Code uses to bucket
 // per-session JSONLs under <ConfigDir>/projects. Claude encodes absCwd
-// by replacing both path separators (`/`) and `.` with `-`; an absolute
-// POSIX path's leading `/` becomes a leading `-`, and a `/.moe/` segment
-// collapses to `--moe-` (double dash, no literal dot). The scheme has
-// been stable across recent versions; if it ever drifts, callers
-// `Stat`ing the returned path will see ErrNotExist and can fall back
-// to a glob lookup.
-func encodeCwd(absCwd string) string {
-	s := strings.ReplaceAll(absCwd, string(os.PathSeparator), "-")
-	return strings.ReplaceAll(s, ".", "-")
-}
+// by mapping separators, dots and underscores to hyphens. For example,
+// `/.moe/` becomes `--moe-`.
+func encodeCwd(absCwd string) string { return cwdEncoder.Replace(absCwd) }
 
 // canonicalTranscriptPath is the path Claude Code reads when you pass
 // `--resume sessionID` from cwd: <ConfigDir>/projects/<encodeCwd(cwd)>/<sessionID>.jsonl.

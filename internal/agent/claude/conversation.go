@@ -49,14 +49,14 @@ func (Agent) ExecuteConversation(ctx context.Context, r agent.ConversationReques
 	if err != nil {
 		return agent.ConversationResult{}, err
 	}
-	s := claudeConversationStream{emit: emit, resume: r.SessionID, partial: map[string]string{}, final: map[string]bool{}}
+	s := claudeConversationStream{emit: emit, resume: r.SessionID, partial: map[string]string{}, final: map[string]bool{}, pendingText: map[string][]int{}}
 	err = agent.RunConversationCommand(ctx, bin, args, filteredEnv(r.ExtraEnv), r.Cwd, r.Prompt, s.consume)
 	if err == nil && (!s.completed || s.result.SessionID == "") {
 		err = errors.New("claude conversation: missing successful terminal/session evidence")
 	}
 	if err == nil {
-		for id := range s.partial {
-			if !s.final[id] {
+		for id, text := range s.partial {
+			if text != "" && !s.final[id] {
 				err = errors.New("claude conversation: terminal result left partial text incomplete")
 				break
 			}
@@ -71,9 +71,12 @@ type claudeConversationStream struct {
 	result    agent.ConversationResult
 	completed bool
 	messageID string
-	partial   map[string]string
-	final     map[string]bool
-	part      uint64
+	// Claude can emit each finalized block in its own assistant envelope.
+	// Stream order, within a native message ID, supplies the text indices.
+	pendingText map[string][]int
+	partial     map[string]string
+	final       map[string]bool
+	part        uint64
 }
 
 func (s *claudeConversationStream) identity(id, model string) error {
@@ -169,17 +172,28 @@ func (s *claudeConversationStream) consume(line []byte) error {
 		for i, b := range blocks {
 			switch b.Type {
 			case "text":
-				if e.Type != "assistant" || b.Text == "" {
+				if e.Type != "assistant" {
 					continue
 				}
 				if m.ID == "" {
 					return errors.New("claude conversation: assistant lacks message ID")
 				}
-				id := fmt.Sprintf("%s-text-%d", m.ID, i)
+				index := i
+				if pending, streamed := s.pendingText[m.ID]; streamed {
+					if len(pending) == 0 {
+						return errors.New("claude conversation: completed text lacks a matching native block")
+					}
+					index = pending[0]
+					s.pendingText[m.ID] = pending[1:]
+				}
+				id := fmt.Sprintf("%s-text-%d", m.ID, index)
 				if s.final[id] || !strings.HasPrefix(b.Text, s.partial[id]) {
 					return errors.New("claude conversation: inconsistent completed text")
 				}
 				s.final[id] = true
+				if b.Text == "" {
+					continue
+				}
 				if len(texts) == 0 || texts[0].Text != b.Text {
 					return errors.New("claude conversation: text normalization mismatch")
 				}
@@ -245,12 +259,13 @@ func (s *claudeConversationStream) stream(raw json.RawMessage) error {
 		return nil
 	}
 	var text string
-	if e.Type == "content_block_delta" && e.Delta.Type == "text_delta" {
-		text = e.Delta.Text
-	} else if e.Type == "content_block_start" && e.Content.Type == "text" {
+	start := e.Type == "content_block_start" && e.Content.Type == "text"
+	switch {
+	case start:
 		text = e.Content.Text
-	}
-	if text == "" {
+	case e.Type == "content_block_delta" && e.Delta.Type == "text_delta":
+		text = e.Delta.Text
+	default:
 		return nil
 	}
 	if s.messageID == "" || e.Index < 0 {
@@ -259,6 +274,13 @@ func (s *claudeConversationStream) stream(raw json.RawMessage) error {
 	id := fmt.Sprintf("%s-text-%d", s.messageID, e.Index)
 	if s.final[id] {
 		return errors.New("claude conversation: partial text after completed message")
+	}
+	if _, tracked := s.partial[id]; !tracked {
+		s.pendingText[s.messageID] = append(s.pendingText[s.messageID], e.Index)
+		s.partial[id] = ""
+	}
+	if text == "" {
+		return nil
 	}
 	s.part++
 	s.partial[id] += text

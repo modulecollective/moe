@@ -31,7 +31,8 @@ func conversationArgs(r agent.ConversationRequest) ([]string, []string, error) {
 		"-c", "default_permissions=\"moe-conversation\"",
 		"-c", "features.shell_tool=false", "-c", "features.apps=false",
 		"-c", "features.plugins=false", "-c", "features.hooks=false",
-		"-c", "features.multi_agent_v2=false", "-c", "features.code_mode_host=false",
+		"-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false",
+		"-c", "features.goals=false", "-c", "features.code_mode_host=false",
 		"-c", "web_search=\"disabled\"",
 		"-c", "mcp_servers.moe.command=" + quote(r.MCP.Command),
 		"-c", "mcp_servers.moe.args=" + quote(r.MCP.Args),
@@ -48,9 +49,13 @@ func conversationArgs(r agent.ConversationRequest) ([]string, []string, error) {
 	if len(envNames) > 0 {
 		args = append(args, "-c", "mcp_servers.moe.env_vars="+quote(envNames))
 	}
+	var approvals []string
 	for _, name := range r.MCP.Tools {
-		args = append(args, "-c", "mcp_servers.moe.tools."+quote(name)+".approval_mode=\"approve\"")
+		approvals = append(approvals, quote(name)+`={approval_mode="approve"}`)
 	}
+	// Codex splits -c key paths on dots and retains quotes in path segments.
+	// Put the named keys in the TOML value, where they are decoded as keys.
+	args = append(args, "-c", "mcp_servers.moe.tools={"+strings.Join(approvals, ",")+"}")
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
 	}
@@ -101,6 +106,9 @@ func (Agent) ExecuteConversation(ctx context.Context, r agent.ConversationReques
 	if err == nil {
 		err = s.nativeBoundaries(offset)
 	}
+	if err == nil && !s.hasAnswer {
+		err = errors.New("codex conversation: turn ended without an answer")
+	}
 	return s.result, err
 }
 
@@ -109,6 +117,7 @@ type codexConversationStream struct {
 	resume    string
 	result    agent.ConversationResult
 	completed bool
+	hasAnswer bool
 	partial   map[string]string
 	final     map[string]bool
 	calls     map[string]bool
@@ -158,7 +167,11 @@ func (s *codexConversationStream) consume(line []byte) error {
 			if item.ID == "" || s.final[item.ID] || !strings.HasPrefix(item.Text, s.partial[item.ID]) {
 				return errors.New("codex conversation: inconsistent message identity/text")
 			}
-			if item.Text == "" {
+			if e.Type == "item.completed" {
+				s.final[item.ID] = true
+				s.hasAnswer = strings.TrimSpace(item.Text) != ""
+			}
+			if strings.TrimSpace(item.Text) == "" {
 				return nil
 			}
 			n, err := codexConversationNormalize(map[string]any{"type": "message", "role": "assistant", "content": []map[string]string{{"type": "output_text", "text": item.Text}}})
@@ -166,7 +179,6 @@ func (s *codexConversationStream) consume(line []byte) error {
 				return err
 			}
 			if e.Type == "item.completed" {
-				s.final[item.ID] = true
 				return s.emit(agent.ConversationEvent{Kind: "message", ID: item.ID, StreamID: item.ID, Event: n})
 			}
 			delta := strings.TrimPrefix(item.Text, s.partial[item.ID])
@@ -178,6 +190,7 @@ func (s *codexConversationStream) consume(line []byte) error {
 			n.Text = delta
 			return s.emit(agent.ConversationEvent{Kind: "message", ID: fmt.Sprintf("%s-part-%d", item.ID, s.part), StreamID: item.ID, Partial: true, Event: n})
 		case "mcp_tool_call":
+			s.hasAnswer = false
 			if item.ID == "" || item.Server != "moe" || item.Tool == "" || !json.Valid(item.Arguments) {
 				return errors.New("codex conversation: malformed or unexpected tool call")
 			}

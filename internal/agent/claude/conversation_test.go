@@ -17,9 +17,12 @@ import (
 
 const conversationFixture = `{"type":"system","subtype":"init","session_id":"native-session","model":"observed-model"}
 {"type":"stream_event","event":{"type":"message_start","message":{"id":"native-message"}}}
-{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
-{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Original λ "}}}
-{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"reply."}}}
+{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}
+{"type":"assistant","session_id":"native-session","message":{"id":"native-message","model":"observed-model","content":[{"type":"thinking","thinking":"native only"}]}}
+{"type":"stream_event","event":{"type":"content_block_stop","index":0}}
+{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Original λ "}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"reply."}}}
 {"type":"assistant","session_id":"native-session","message":{"id":"native-message","model":"observed-model","content":[{"type":"text","text":"Original λ reply."},{"type":"tool_use","id":"native-call","name":"mcp__moe__read_state","input":{"project":"widget","full":{"x":1}}}]}}
 {"type":"user","session_id":"native-session","message":{"content":[{"type":"tool_result","tool_use_id":"native-call","content":[{"type":"text","text":"full original output λ"}],"is_error":false}]}}
 {"type":"system","subtype":"compact_boundary","session_id":"native-session","compact_metadata":{"trigger":"auto"}}
@@ -40,7 +43,7 @@ func TestConversationNativeStreamRetainsOriginalsAndUsesNamedPolicy(t *testing.T
 	if err != nil || result.SessionID != "native-session" || result.Model != "observed-model" {
 		t.Fatalf("result: %+v %v", result, err)
 	}
-	if len(events) != 7 || events[1].Event.Text != "Original λ " || !events[1].Partial || events[2].Event.Text != "reply." || events[3].Partial || events[3].Event.Text != "Original λ reply." || events[3].StreamID != events[1].StreamID {
+	if len(events) != 7 || events[1].Event.Text != "Original λ " || !events[1].Partial || events[2].Event.Text != "reply." || events[3].Partial || events[3].Event.Text != "Original λ reply." || events[3].StreamID != "native-message-text-1" || events[3].StreamID != events[1].StreamID {
 		t.Fatalf("original/partial events: %+v", events)
 	}
 	var args map[string]any

@@ -93,7 +93,8 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, opts BridgeOptio
 					break
 				}
 				var p struct {
-					Cursor string `json:"cursor,omitempty"`
+					Cursor string          `json:"cursor,omitempty"`
+					Meta   json.RawMessage `json:"_meta,omitempty"`
 				}
 				if len(req.Params) > 0 && (decode(req.Params, &p) != nil || p.Cursor != "") {
 					reply.Error = &rpcError{Code: -32602, Message: "invalid tool cursor"}

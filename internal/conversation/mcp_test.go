@@ -115,7 +115,7 @@ func mcpCall(id int, name string, args any) map[string]any {
 func TestMCPNamedSurfaceAndReceiptsUseCommittedIntent(t *testing.T) {
 	_, _, opts, _, effects := mcpFixture(t)
 	args := map[string]any{"action_id": "note-once", "message_id": opts.MessageID, "project": "widget", "run": "fix", "text": "investigate the request"}
-	replies := mcpRequests(t, opts, mcpInit(), mcpReady(), map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, mcpCall(3, "read_state", map[string]any{"offset": 0, "limit": 20}), mcpCall(4, "note_run", args), mcpCall(5, "note_run", args))
+	replies := mcpRequests(t, opts, mcpInit(), mcpReady(), map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": map[string]any{"_meta": map[string]any{"progressToken": 2}}}, mcpCall(3, "read_state", map[string]any{"offset": 0, "limit": 20}), mcpCall(4, "note_run", args), mcpCall(5, "note_run", args))
 	if len(replies) != 5 || *effects != 1 {
 		t.Fatalf("responses/effects: %d %d %+v", len(replies), *effects, replies)
 	}
