@@ -260,6 +260,12 @@ func (e *Endpoint) call(ctx context.Context, op string, body json.RawMessage) (a
 			return nil, err
 		}
 		return c.store.Index(p.Before, p.Limit)
+	case "search":
+		var p SearchRequest
+		if err := decode(body, &p); err != nil {
+			return nil, err
+		}
+		return c.store.Search(p)
 	case "events":
 		var p EventsRequest
 		if err := decode(body, &p); err != nil {

@@ -26,8 +26,8 @@
 // that vendor CLI's `--model`, an `agent` is resolved through the agent
 // registry.
 // Validate (run at the load site) checks the sheet's own vocabulary
-// against the live registries — selectors name real workflows and
-// stages, property names are ones moe reads, and `agent` values name
+// against the live registries — selectors name workflows/stages or an
+// explicit non-workflow turn, property names are ones moe reads, and `agent` values name
 // registered backends — so a typo refuses the turn at load rather than
 // matching nothing forever. Model values are the one exception: moe
 // keeps no model catalog, so a bad model id floats through to fail
@@ -152,7 +152,8 @@ func (s *Sheet) property(workflow, stage, prop string) string {
 
 // Vocab is the set of names Validate checks a sheet against: every
 // registered workflow mapped to its stage names, and every registered
-// agent backend. The cli package owns both registries and builds this;
+// agent backend, plus exact non-workflow turn selectors. The cli package
+// owns the registries and builds this;
 // keeping it a plain struct passed in leaves internal/stylesheet
 // dependency-free.
 type Vocab struct {
