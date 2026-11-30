@@ -45,7 +45,10 @@ type effectFile struct {
 	// Moved attachments retain both the checkout mode and the original index mode.
 	AfterMode    fs.FileMode `json:",omitempty"`
 	AfterGitMode string      `json:",omitempty"`
-	Delete       bool        `json:",omitempty"`
+	// A chore replacement reuses the before-image modes. Older receipts
+	// omit this field and keep their original publication mode.
+	PreserveMode bool `json:",omitempty"`
+	Delete       bool `json:",omitempty"`
 }
 
 func pendingPath(root string) string {
@@ -239,6 +242,7 @@ func write(root string, bound trailers.Block, files map[string][]byte, moves map
 		if err := validateIndex(f.Index, path, f.allowsSymlink(bound)); err != nil {
 			return err
 		}
+		f.PreserveMode = strings.HasPrefix(bound.ConversationTarget, "chore/") && f.Existed && f.Index != "" && !f.Delete
 		if _, e = os.Lstat(filepath.Join(root, effectTemp(path))); !errors.Is(e, os.ErrNotExist) {
 			return fmt.Errorf("conversation action: temporary path occupied: %s", effectTemp(path))
 		}
@@ -417,12 +421,19 @@ func (f effectFile) gitMode() string {
 	if f.AfterGitMode != "" {
 		return f.AfterGitMode
 	}
+	if f.PreserveMode {
+		mode, _, _ := strings.Cut(f.Index, " ")
+		return mode
+	}
 	return "100644"
 }
 
 func (f effectFile) checkoutMode() fs.FileMode {
 	if f.AfterGitMode != "" {
 		return f.AfterMode
+	}
+	if f.PreserveMode {
+		return f.Mode
 	}
 	return 0644
 }
@@ -472,6 +483,9 @@ func (p pendingEffect) validate() error {
 		}
 		if err := validateIndex(f.Index, f.Path, f.allowsSymlink(p.Bound)); err != nil {
 			return err
+		}
+		if f.PreserveMode && (!strings.HasPrefix(p.Bound.ConversationTarget, "chore/") || !f.Existed || f.Index == "" || f.Delete || f.AfterGitMode != "") {
+			return errors.New("conversation action: invalid preserved file mode")
 		}
 		if p.Owned != "" && (f.Existed || f.Index != "") {
 			return errors.New("conversation action: owned path was not empty")

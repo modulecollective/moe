@@ -14,6 +14,7 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runsock/runsocktest"
@@ -209,6 +210,195 @@ func TestRegisteredChoreRemovalPreservesMissingTrackedPrompt(t *testing.T) {
 				t.Errorf("removed definition directory remains: %v", err)
 			}
 		})
+	}
+}
+
+func TestChoreEditRefusesLocalPromptChanges(t *testing.T) {
+	for _, change := range []string{"staged prompt", "missing tracked prompt"} {
+		t.Run(change, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			t.Setenv("MOE_HOME", root)
+			const committed = "# Committed prompt\n"
+			const staged = "# Staged draft\n"
+			before := chore.Spec{Cadence: "1d", Prompt: committed}
+			if err := chore.Create(root, "tele", "check", before); err != nil {
+				t.Fatal(err)
+			}
+			dir := chore.Dir("tele", "check")
+			prompt := dir + "/prompt.md"
+			abs := filepath.Join(root, prompt)
+			visible := before
+			indexBody := committed
+			if change == "staged prompt" {
+				writeFile(t, abs, staged)
+				gittest.Run(t, root, "add", "--", prompt)
+				writeFile(t, abs, committed)
+				indexBody = staged
+			} else {
+				if err := os.Remove(abs); err != nil {
+					t.Fatal(err)
+				}
+				visible.Prompt = ""
+			}
+
+			edit := registeredChoreEditor(t, root)
+			next := visible
+			next.Cadence = "2d"
+			for range 2 {
+				if got := edit("edit", visible, next); got.State != "refused" || !strings.Contains(got.Detail, prompt) {
+					t.Errorf("registered edit: %+v", got)
+				}
+			}
+			var out, stderr bytes.Buffer
+			if code := Run([]string{"chore", "edit", "tele/check", "--cadence", "2d"}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), prompt) {
+				t.Errorf("CLI edit: %d %s %s", code, &out, &stderr)
+			}
+			assertGitFile(t, root, "HEAD:"+prompt, committed)
+			assertGitFile(t, root, ":"+prompt, indexBody)
+			assertGitFile(t, root, "HEAD:"+dir+"/chore.json", "{\n  \"cadence\": \"1d\"\n}\n")
+			if spec, err := chore.LoadSpec(root, "tele", "check"); err != nil || spec != visible {
+				t.Errorf("checkout definition: %+v %v, want %+v", spec, err, visible)
+			}
+
+			gittest.Run(t, root, "restore", "--source=HEAD", "--staged", "--worktree", "--", prompt)
+			next.Prompt = ""
+			for range 2 {
+				if got := edit("retry-restored", before, next); got.State != "edited" {
+					t.Fatalf("edit restored definition: %+v", got)
+				}
+				ref := gittest.Output(t, root, "log", "-1", "--format=%H", "--", dir)
+				assertCommitPaths(t, root, ref, dir+"/chore.json", prompt)
+				assertGitFile(t, root, ref+":"+dir+"/chore.json", "{\n  \"cadence\": \"2d\"\n}\n")
+				if got := gittest.Output(t, root, "ls-tree", ref, "--", prompt); got != "" {
+					t.Errorf("removed prompt is in the commit: %s", got)
+				}
+				if spec, err := chore.LoadSpec(root, "tele", "check"); err != nil || spec != next {
+					t.Errorf("saved definition: %+v %v, want %+v", spec, err, next)
+				}
+			}
+		})
+	}
+}
+
+func TestRegisteredChoreEditPreservesPromptMode(t *testing.T) {
+	root := conversationContextFixture(t)
+	const mode = 0751
+	before := chore.Spec{Cadence: "1d", Prompt: "# Original prompt\n"}
+	if err := chore.Create(root, "tele", "check", before); err != nil {
+		t.Fatal(err)
+	}
+	dir := chore.Dir("tele", "check")
+	prompt, manifest := dir+"/prompt.md", dir+"/chore.json"
+	if err := os.Chmod(filepath.Join(root, prompt), mode); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", "--", prompt)
+	gittest.Commit(t, root, "Keep the prompt executable")
+	edit := registeredChoreEditor(t, root)
+	check := func(id string, previous, next chore.Spec, modified string) {
+		t.Helper()
+		for range 2 {
+			if got := edit(id, previous, next); got.State != "edited" {
+				t.Fatalf("registered %s: %+v", id, got)
+			}
+			ref := gittest.Output(t, root, "log", "-1", "--format=%H", "--", dir)
+			assertCommitPaths(t, root, ref, modified)
+			assertGitFile(t, root, ref+":"+prompt, next.Prompt)
+			assertGitFile(t, root, ":"+prompt, next.Prompt)
+			if got := gittest.Output(t, root, "ls-tree", ref, "--", prompt); !strings.HasPrefix(got, "100755 blob ") {
+				t.Errorf("prompt commit mode: %s", got)
+			}
+			if info, err := os.Stat(filepath.Join(root, prompt)); err != nil || info.Mode().Perm() != mode {
+				t.Errorf("prompt checkout mode: %v %v", info, err)
+			}
+			if spec, err := chore.LoadSpec(root, "tele", "check"); err != nil || spec != next {
+				t.Errorf("saved definition: %+v %v, want %+v", spec, err, next)
+			}
+		}
+	}
+	rescheduled := before
+	rescheduled.Cadence = "2d"
+	check("cadence-only", before, rescheduled, manifest)
+	revised := rescheduled
+	revised.Prompt = "# Revised prompt\n"
+	check("prompt-only", rescheduled, revised, prompt)
+}
+
+func registeredChoreEditor(t *testing.T, root string) func(id string, current, next chore.Spec) conversation.ActionResult {
+	t.Helper()
+	client, generation, message := openRegisteredToolTurn(t, root, "Update the definition for chore tele/check.")
+	return func(id string, current, next chore.Spec) conversation.ActionResult {
+		t.Helper()
+		var rows []choreCheckResult
+		q := conversation.ReadToolRequest{Generation: generation, Name: "chore_check", Arguments: contextRequest(t, map[string]string{"project": "tele"})}
+		if err := client.Call(t.Context(), "read_tool", q, &rows); err != nil || len(rows) != 1 || rows[0].Spec == "" {
+			t.Fatalf("chore_check: %+v %v", rows, err)
+		}
+		revision := chore.SpecRevision(current)
+		if rows[0].Revision != revision && rows[0].Revision != chore.SpecRevision(next) {
+			t.Fatalf("unexpected revision from chore_check: %+v", rows[0])
+		}
+		a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
+			Kind: "chore_edit", ID: id, MessageID: message, Target: "tele/check",
+			Arguments: contextRequest(t, choreSpecRequest{Project: "tele", Chore: "check", Revision: revision, Spec: next.Text()}),
+		}}
+		var result conversation.ActionResult
+		if err := client.Call(t.Context(), "action", a, &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+}
+
+func TestRegisteredDirtyIdeaCloseLeavesTurnAvailable(t *testing.T) {
+	root := conversationContextFixture(t)
+	const original = "# Open idea\n"
+	const draft = "# Local draft\n"
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea", SeedDocs: map[string]string{"idea": original}}); err != nil {
+		t.Fatal(err)
+	}
+	client, generation, message := openRegisteredToolTurn(t, root, "Close tele/capture, check the project settings and note on tele/work to carry on.")
+	path := filepath.Join(root, run.ContentPath("tele", "capture", "idea"))
+	writeFile(t, path, draft)
+	closeAction := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
+		Kind: "idea_close", ID: "close", MessageID: message, Target: "tele/capture",
+		Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
+	}}
+	var result conversation.ActionResult
+	if err := client.Call(t.Context(), "action", closeAction, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "uncommitted changes") {
+		t.Errorf("dirty idea close: %+v %v", result, err)
+	}
+	if body, err := os.ReadFile(path); err != nil || string(body) != draft {
+		t.Errorf("local draft: %q %v", body, err)
+	}
+	if md, err := run.Load(root, "tele", "capture"); err != nil || md.Status != run.StatusInProgress {
+		t.Errorf("idea status after refusal: %+v %v", md, err)
+	}
+	writeFile(t, path, original)
+	q := conversation.ReadToolRequest{Generation: generation, Name: "project_ship", Arguments: contextRequest(t, map[string]string{"project": "tele"})}
+	var route string
+	if err := client.Call(t.Context(), "read_tool", q, &route); err != nil || route != "pr" {
+		t.Errorf("project ship after refusal: %q %v", route, err)
+	}
+	note := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
+		Kind: "note_run", ID: "note", MessageID: message, Target: "tele/work",
+		Arguments: contextRequest(t, map[string]string{"project": "tele", "run": "work", "text": "Carry on."}),
+	}}
+	if err := client.Call(t.Context(), "action", note, &result); err != nil || result.State != "pending delivery" {
+		t.Errorf("note after refusal: %+v %v", result, err)
+	}
+	if log, err := input.Load(root, "tele", "work"); err != nil || len(log.Notes) != 1 || log.Notes[0].Text != "Carry on." {
+		t.Errorf("saved note: %+v %v", log, err)
+	}
+	if err := client.Call(t.Context(), "action", closeAction, &result); err != nil || result.State != "refused" {
+		t.Errorf("replayed close refusal: %+v %v", result, err)
+	}
+	closeAction.Action.ID = "close-restored"
+	if err := client.Call(t.Context(), "action", closeAction, &result); err != nil || result.State != "closed" {
+		t.Errorf("fresh close after restoring: %+v %v", result, err)
+	}
+	if md, err := run.Load(root, "tele", "capture"); err != nil || md.Status != run.StatusClosed {
+		t.Errorf("idea status after close: %+v %v", md, err)
 	}
 }
 

@@ -189,7 +189,7 @@ func runChoreEdit(args []string, stdout, stderr io.Writer) int {
 	}
 	next := cur
 	if flags.apply(&next) > 0 {
-		if err := choreUpdate(root, projectID, name, next); err != nil {
+		if err := choreUpdateChecked(root, projectID, name, cur, next); err != nil {
 			moePrintf(stderr, "chore edit: %v\n", err)
 			return 1
 		}

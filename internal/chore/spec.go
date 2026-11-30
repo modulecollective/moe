@@ -351,7 +351,7 @@ func remove(root, projectID, name string, effect choreEffect) error {
 			}
 			files[rel+"/"+entry.Name()] = nil
 		}
-		if err := requireCleanRemoval(root, rel, files); err != nil {
+		if err := requireCleanDefinition(root, rel); err != nil {
 			return err
 		}
 		current, err := LoadSpec(root, projectID, name)
@@ -368,23 +368,24 @@ func remove(root, projectID, name string, effect choreEffect) error {
 	})
 }
 
-func requireCleanRemoval(root, rel string, files map[string][]byte) error {
+func requireCleanDefinition(root, rel string) error {
 	// The optional prompt can be absent in the checkout and still exist
-	// in the index or HEAD. Inspect both definition slots in every removal.
+	// in the index or HEAD. Inspect it even if this edit only changes cadence.
 	paths := []string{rel + "/chore.json", rel + "/prompt.md"}
-	status, err := git.Status(root, paths...)
+	pathspecs := []string{":(literal)" + paths[0], ":(literal)" + paths[1]}
+	status, err := git.Status(root, pathspecs...)
 	if err != nil {
 		return err
 	}
 	if len(status) != 0 {
 		return invalid("chore has local edits: %s", status[0].Path)
 	}
-	entries, err := git.Output(root, append([]string{"ls-files", "-v", "-z", "--"}, paths...)...)
+	entries, err := git.Output(root, append([]string{"ls-files", "-v", "-z", "--"}, pathspecs...)...)
 	if err != nil {
 		return err
 	}
 	// Ignore rules can hide an untracked definition and index flags can
-	// hide a local change. Require ordinary tracked entries for removal.
+	// hide a local change. Require ordinary tracked entries for existing files.
 	tracked := make(map[string]bool, len(paths))
 	for entry := range strings.SplitSeq(strings.TrimSuffix(entries, "\x00"), "\x00") {
 		if entry == "" {
@@ -397,7 +398,11 @@ func requireCleanRemoval(root, rel string, files map[string][]byte) error {
 		tracked[path] = true
 	}
 	for _, path := range paths {
-		if _, present := files[path]; present != tracked[path] {
+		_, err := os.Lstat(filepath.Join(root, path))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if (err == nil) != tracked[path] {
 			return invalid("chore has local edits: %s", path)
 		}
 	}
@@ -445,8 +450,12 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 		case err != nil:
 			return err
 		}
+		previous := cur.normalized()
 		if !create {
-			if (expected != nil && cur.normalized() != expected.normalized()) || (effect.revision != "" && effect.revision != SpecRevision(cur)) {
+			if err := requireCleanDefinition(root, rel); err != nil {
+				return err
+			}
+			if (expected != nil && previous != expected.normalized()) || (effect.revision != "" && effect.revision != SpecRevision(cur)) {
 				return fmt.Errorf("chore %s: %w", key, ErrChanged)
 			}
 			// Same definition, so leave the files as they are. Without this
@@ -454,7 +463,7 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 			// it in our layout and commit — and any commit touching the
 			// directory reads as "definition changed" and makes a mechanical
 			// chore due.
-			if cur.normalized() == s {
+			if previous == s {
 				return nil
 			}
 		}
@@ -463,13 +472,15 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 			return err
 		}
 		files := map[string][]byte{rel + "/chore.json": data}
-		prompt := rel + "/prompt.md"
-		if s.Prompt != "" {
-			files[prompt] = []byte(s.Prompt)
-		} else if _, err := os.Lstat(filepath.Join(root, prompt)); err == nil {
-			files[prompt] = nil
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
+		if create || previous.Prompt != s.Prompt {
+			prompt := rel + "/prompt.md"
+			if s.Prompt != "" {
+				files[prompt] = []byte(s.Prompt)
+			} else if _, err := os.Lstat(filepath.Join(root, prompt)); err == nil {
+				files[prompt] = nil
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 		return effect.commit(root, rel, verb+" chore "+key, files)
 	})
