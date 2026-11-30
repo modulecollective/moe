@@ -19,7 +19,14 @@ func init() {
 
 // This is process-local invocation state, like the existing ride mode and held
 // run guard. The bounded conversation worker never sets it or runs coding work.
-var currentConversationLaunch struct{ root, id, target, hold string }
+var currentConversationLaunch struct{ root, id, target, hold, holdStage string }
+
+func recordConversationGateHold(root string, md *run.Metadata, stage, reason string) {
+	if currentConversationLaunch.root == root && currentConversationLaunch.target == md.Project+"/"+md.ID {
+		currentConversationLaunch.holdStage = stage
+		currentConversationLaunch.hold = stage + " gate: " + reason
+	}
+}
 
 func launchHas(l conversation.Launch, kind string) bool {
 	for _, event := range l.Events {
@@ -60,7 +67,8 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 	}
 	previous := currentConversationLaunch
 	currentConversationLaunch.root, currentConversationLaunch.id = root, l.ID
-	currentConversationLaunch.target, currentConversationLaunch.hold = l.Target, ""
+	currentConversationLaunch.target = l.Target
+	currentConversationLaunch.hold, currentConversationLaunch.holdStage = "", ""
 	defer func() { currentConversationLaunch = previous }()
 	projectID, runID, _ := strings.Cut(l.Target, "/")
 	acquired := time.Now()
@@ -123,18 +131,21 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		}
 		outcome := "failed"
 		switch {
+		case code == exitYielded || code == exitParked || (code == 0 && currentConversationLaunch.holdStage != ""):
+			outcome = "held"
 		case code == 0 && launchHas(fresh, conversation.LaunchAdmitted):
 			outcome = "completed"
 		case code == 0:
 			outcome = "not started"
-		case code == exitYielded || code == exitParked:
-			outcome = "held"
 		case code == exitNotStarted || code == exitQuotaDeferred:
 			outcome = "not started"
 		case code == exitInterrupted:
 			outcome = "interrupted"
 		}
-		if _, err := store.AppendLaunch(l.ID, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchFinished, Owner: owner, ExitCode: &code, Outcome: outcome, Detail: currentConversationLaunch.hold}); err != nil {
+		if _, err := store.AppendLaunch(l.ID, conversation.LaunchEvent{
+			At: time.Now().UTC(), Kind: conversation.LaunchFinished, Owner: owner,
+			ExitCode: &code, Outcome: outcome, Stage: currentConversationLaunch.holdStage, Detail: currentConversationLaunch.hold,
+		}); err != nil {
 			moePrintf(stderr, "launch exit receipt: %v\n", err)
 			code = 1
 		}

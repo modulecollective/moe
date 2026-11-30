@@ -895,12 +895,12 @@ type cascadeStepResult struct {
 	deferred string
 }
 
-// cascadeResult is what cascadeFromGate hands back: the ordered list
-// of dispatched stages plus a flag set only when `!!` / `!!!` completed the
-// ship. The summary line renders from this.
+// cascadeResult carries the dispatched steps, whether the run reached a
+// terminal outcome, and the stage of any clean park at a blocked gate.
 type cascadeResult struct {
-	ran     []cascadeStepResult
-	shipped bool
+	ran      []cascadeStepResult
+	shipped  bool
+	parkedAt string
 }
 
 // cascadeFromGate dispatches stages from startStage up to, but not
@@ -1034,6 +1034,7 @@ func cascadeFromGate(startStage, destination string, oneStep bool, md *run.Metad
 			// and let dispatchCascade's tail anchor promptNextStage at this
 			// stage (the last res.ran entry), where the kickback offer / nudge
 			// fires. Exit 0 — a park at a gate, not a failure.
+			res.parkedAt = stage
 			return res, 0
 		}
 		if gateCode != 0 {

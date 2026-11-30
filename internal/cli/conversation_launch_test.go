@@ -91,6 +91,7 @@ func conversationLaunchBackend(t *testing.T, root, id string) string {
 	t.Setenv("MOE_FORCE_AGENT", "claude")
 	t.Setenv("MOE_LAUNCH_TEST_RECORD", filepath.Join(root, conversation.Directory, "launches", id+".json"))
 	t.Setenv("MOE_LAUNCH_TEST_CALLS", calls)
+	t.Setenv("MOE_LAUNCH_TEST_BLOCKED_STAGE", "")
 	fakeClaudeOnPath(t, `#!/bin/sh
 case "$(cat "$MOE_LAUNCH_TEST_RECORD")" in
   *'"kind": "admitted"'*) ;;
@@ -103,15 +104,111 @@ for a in "$@"; do
   case "$a" in --append-system-prompt) next=1;; esac
 done
 canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
+write_gate() {
+  printf '# Original fake stage output\n\n## Gate\n\n`+"\x60\x60\x60"+`json\n{"status":"%s"}\n`+"\x60\x60\x60"+`\n\n## Notes\n\nVerified fake stage result.\n' "$2" > "$1"
+}
 if [ -n "$canvas" ]; then
-  printf '# Original fake stage output\n\n## Gate\n\n`+"```"+`json\n{"status":"ready"}\n`+"```"+`\n\n## Notes\n\nVerified fake stage result.\n' > "$canvas"
+  case "$canvas" in
+    */"$MOE_LAUNCH_TEST_BLOCKED_STAGE"/content.md) write_gate "$canvas" blocked;;
+    *) write_gate "$canvas" ready;;
+  esac
 fi
 `+fakeBuildCanvasesSnippet("Verified fake stage result.")+`
+if [ -n "$build_canvas" ] && [ "$MOE_LAUNCH_TEST_BLOCKED_STAGE" = build ]; then
+  write_gate "$build_canvas" blocked
+fi
 if [ -n "$canvas" ]; then printf '%s\n' "$canvas" >> "$MOE_LAUNCH_TEST_CALLS"; fi
 if [ -n "$build_canvas" ]; then printf '%s\n' "$build_canvas" >> "$MOE_LAUNCH_TEST_CALLS"; fi
 `)
 
 	return calls
+}
+
+func reconcileConversationLaunch(t *testing.T, store *conversation.Store) conversation.RecoveryMessage {
+	t.Helper()
+	opts := serveOptions(store.Root, io.Discard)
+	coordinator, err := conversation.NewCoordinator(store.Root, conversation.CoordinatorOptions{
+		Worker: opts.ConversationWorker, ReconcileActions: opts.ConversationReconcileActions,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := coordinator.Close(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := store.Read(state.Turns[len(state.Turns)-1].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var link conversation.RecoveryMessage
+	if err := json.Unmarshal(recovered.Events[0].Payload, &link); err != nil {
+		t.Fatal(err)
+	}
+	return link
+}
+
+func TestConversationLaunchReportsGateHoldAfterAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		stage, canvas, reason string
+		stages, exit          int
+	}{
+		{"design", run.ContentPath("tele", "fix-it", "design"), "design gate: gate not satisfied", 1, exitParked},
+		{"build", run.ContentFilePath("tele", "fix-it", "build", "code.md"), "build gate: code.md:", 2, exitParked},
+		{"review", run.ContentPath("tele", "fix-it", "review"), "review gate: status is blocked", 3, 0},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			root := stageWorkspaceFixture(t)
+			result, _, origin := prepareConversationStart(t, root, "run", "fix-it", "build")
+			if result.State != "launching" {
+				t.Fatal(result)
+			}
+			id := conversation.LaunchID(origin)
+			store := &conversation.Store{Root: root}
+			if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+				t.Fatal(err)
+			}
+			calls := conversationLaunchBackend(t, root, id)
+			t.Setenv("MOE_LAUNCH_TEST_BLOCKED_STAGE", tc.stage)
+			var errb bytes.Buffer
+			code := runConversationLaunch([]string{id}, io.Discard, &errb)
+			if code != tc.exit {
+				t.Fatalf("parked at %s: exit %d, want %d: %s", tc.stage, code, tc.exit, errb.String())
+			}
+			body, err := os.ReadFile(calls)
+			if err != nil || len(strings.Fields(string(body))) != tc.stages {
+				t.Fatalf("wrong native stages after %s held: %q %v", tc.stage, body, err)
+			}
+			if body, err = os.ReadFile(filepath.Join(root, tc.canvas)); err != nil {
+				t.Fatal(err)
+			}
+			if status, _ := stageGateStatus(string(body)); status != "blocked" {
+				t.Fatalf("%s did not save its blocked gate: %q", tc.stage, body)
+			}
+			l, err := store.ReadLaunch(id)
+			if err != nil || l.Settled() || !launchHas(l, conversation.LaunchAdmitted) {
+				t.Fatalf("expected admitted work with no host exit yet: %+v %v", l.Events, err)
+			}
+			_, err = store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchExited, ExitCode: &code, Detail: "job host observed process exit"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			link := reconcileConversationLaunch(t, store)
+			if link.OriginTurn != origin.Turn || link.Action.Reference != "tele/fix-it" || link.Action.Outcome != "held" ||
+				!strings.Contains(link.Action.Detail, tc.reason) || !strings.Contains(link.Action.Detail, fmt.Sprintf("exit %d", tc.exit)) {
+				t.Fatalf("durable chat action lost the gate hold or host exit: %+v", link.Action)
+			}
+			for _, event := range l.Events {
+				if event.Kind == conversation.LaunchFinished && event.Stage == tc.stage && event.Outcome == "held" && strings.Contains(event.Detail, tc.reason) {
+					return
+				}
+			}
+			t.Fatalf("child did not record the stage and reason: %+v", l.Events)
+		})
+	}
 }
 
 func TestConversationLaunchRunsOrdinaryScopedStagesAfterAdmission(t *testing.T) {
@@ -303,28 +400,7 @@ func TestConversationStartAndChildPreserveHoldsAndOwners(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			opts := serveOptions(root, io.Discard)
-			coordinator, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{
-				Worker: opts.ConversationWorker, ReconcileActions: opts.ConversationReconcileActions,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := coordinator.Close(); err != nil {
-				t.Fatal(err)
-			}
-			state, err := store.Snapshot()
-			if err != nil {
-				t.Fatal(err)
-			}
-			recovered, err := store.Read(state.Turns[len(state.Turns)-1].ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var link conversation.RecoveryMessage
-			if err := json.Unmarshal(recovered.Events[0].Payload, &link); err != nil {
-				t.Fatal(err)
-			}
+			link := reconcileConversationLaunch(t, store)
 			if link.OriginTurn != origin.Turn || link.Action.Outcome != tc.state || link.Action.Reference != "tele/fix-it" ||
 				!strings.Contains(link.Action.Detail, reason) || !strings.Contains(link.Action.Detail, fmt.Sprintf("exit %d", tc.exit)) {
 				t.Fatalf("durable chat action lost the reason or exit: %+v", link)
