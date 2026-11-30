@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>MoE</title>
+<meta name="moe-root" content="{{.RootKey}}">
+<link rel="stylesheet" href="/static/moe.css">
+<script defer src="/static/moe.js"></script>
+</head>
+<body class="moe-page">
+<main class="moe-shell">
+  <nav class="moe-navigation" aria-label="Main navigation">
+    <a href="/" class="moe-brand">Ministry of<br>Everything</a>
+    <a href="/">Board</a>
+    <a href="/moe" aria-current="page">MoE</a>
+    <a href="/projects">Projects</a>
+    <a href="/serve">Serve</a>
+  </nav>
+  <section class="moe-column" aria-label="Conversation">
+    <header class="moe-heading">
+      <div><a class="moe-board-link" href="/">Board</a><h1>MoE</h1></div>
+      <p class="moe-status" id="moe-status" role="status">Loading history…</p>
+      {{template "headeractions" false}}
+    </header>
+    <div class="moe-timeline" id="moe-timeline" tabindex="0" aria-label="Message history">
+      <button class="moe-earlier" id="moe-earlier" type="button" hidden>Earlier</button>
+      <div id="moe-turns"></div>
+      <p class="moe-empty" id="moe-empty" hidden>What would you like to work on?</p>
+    </div>
+    <button class="moe-new action" id="moe-new" type="button" hidden>New messages ↓</button>
+    <form class="moe-composer" id="moe-form">
+      <label class="sr-only" for="moe-message">Message MoE</label>
+      <textarea id="moe-message" name="message" rows="2" placeholder="Message MoE…" aria-describedby="moe-error" required></textarea>
+      <div class="moe-compose-actions">
+        <p class="moe-error" id="moe-error" role="alert" hidden></p>
+        <span class="moe-keyhint">Enter to send · Shift-Enter for a new line</span>
+        <button class="action" id="moe-stop" type="button" title="Stop this reply; handed-off runs keep their own controls" hidden>Stop reply</button>
+        <button class="action" id="moe-send" type="submit">Send</button>
+      </div>
+    </form>
+    <noscript><p>JavaScript is needed to send messages here. The board and run history remain available.</p></noscript>
+  </section>
+</main>
+{{template "themejs" .}}
+</body>
+</html>

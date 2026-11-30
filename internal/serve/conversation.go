@@ -13,6 +13,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/md"
+	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/run"
 )
 
 func (s *Server) prepareConversation() error {
@@ -135,6 +138,7 @@ func conversationHTTPError(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	c := s.conversationService()
 	if r.Method == http.MethodPost {
 		if c == nil {
@@ -187,7 +191,7 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 	case "/moe/api/status":
 	case "/moe/api/history":
 		allowed = []string{"before", "limit"}
-	case "/moe/api/events":
+	case "/moe/api/events", "/moe/api/view":
 		allowed = []string{"turn", "after", "limit"}
 	case "/moe/api/event":
 		allowed = []string{"turn", "sequence", "offset", "limit"}
@@ -236,6 +240,38 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result, err = c.Events(conversation.EventsRequest{TurnID: r.URL.Query().Get("turn"), After: after, Limit: int(limit)})
+	case "/moe/api/view":
+		after, parseErr := conversationQuery(r, "after", 0)
+		limit, limitErr := conversationQuery(r, "limit", 24)
+		if parseErr != nil || limitErr != nil || limit < 1 || limit > 100 {
+			http.Error(w, "invalid view cursor/page size", http.StatusBadRequest)
+			return
+		}
+		q := conversation.EventsRequest{TurnID: r.URL.Query().Get("turn"), After: after, Limit: int(limit)}
+		var page conversation.ViewPage
+		if c != nil {
+			page, err = c.View(q)
+		} else {
+			page, err = (&conversation.Store{Root: s.opts.Root}).View(q)
+		}
+		if err == nil {
+			html := map[uint64]string{}
+			for _, e := range page.Events {
+				if (e.Kind == conversation.Accepted || e.Kind == conversation.Assistant) && !e.Partial && !e.Excerpted {
+					html[e.Sequence] = md.RenderWithReferences(e.Text, nil, func(ref md.Reference) string {
+						p, r, ok := strings.Cut(ref.Text, "/")
+						if ref.Kind == md.ReferenceRun && ok && project.ValidID(p) && run.ValidID(r) {
+							return "/run/" + p + "/" + r
+						}
+						return ""
+					})
+				}
+			}
+			result = struct {
+				conversation.ViewPage
+				HTML map[uint64]string `json:"html"`
+			}{page, html}
+		}
 	case "/moe/api/event":
 		seq, seqErr := conversationQuery(r, "sequence", 0)
 		offset, offsetErr := conversationQuery(r, "offset", 0)
@@ -244,11 +280,12 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid event chunk cursor", http.StatusBadRequest)
 			return
 		}
-		if c == nil {
-			http.Error(w, "conversation execution is unavailable", http.StatusServiceUnavailable)
-			return
+		q := conversation.EventRequest{TurnID: r.URL.Query().Get("turn"), Sequence: seq, Offset: int(offset), Limit: int(limit)}
+		if c != nil {
+			result, err = c.EventChunk(q)
+		} else {
+			result, err = (&conversation.Store{Root: s.opts.Root}).EventChunk(q)
 		}
-		result, err = c.EventChunk(conversation.EventRequest{TurnID: r.URL.Query().Get("turn"), Sequence: seq, Offset: int(offset), Limit: int(limit)})
 	default:
 		http.NotFound(w, r)
 		return

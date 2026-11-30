@@ -888,3 +888,7 @@ form.new-run button:hover, form.new-run button:focus {
   outline-offset: 2px;
 }
 .agent-retry { max-width: 100%; }
+
+/* The conversation is a first-class destination beside the existing menu. */
+.header-tools { display: flex; align-items: center; gap: .9rem; }
+.moe-nav-shortcut { font-size: .8rem; }

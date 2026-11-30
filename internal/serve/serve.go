@@ -545,6 +545,7 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 
 func (s *Server) registerRoutes() {
 	s.router.HandleFunc("/", s.handleDash)
+	s.router.HandleFunc("/moe", s.handleConversation)
 	s.router.Handle("/moe/api/", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleConversationAPI)))
 	// Both capture doors run through one handler keyed by workflow; the
 	// form, validation and open are identical either side of the kind.

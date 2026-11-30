@@ -1,0 +1,59 @@
+/* One conversation, sharing the board's warm palette. */
+.moe-page { height: 100dvh; overflow: hidden; }
+.moe-shell { display: grid; grid-template-columns: 9rem minmax(0, 48rem); gap: 2rem; max-width: 64rem; height: 100dvh; padding: 1.25rem 1rem 0; }
+.moe-navigation { display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; padding-top: .3rem; }
+.moe-navigation a { border: 0; }
+.moe-navigation [aria-current] { color: var(--fg); font-weight: 600; }
+.moe-navigation .moe-brand { color: var(--muted); font-size: .75rem; margin-bottom: 1.5rem; }
+.moe-column { margin: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+.moe-heading { display: flex; align-items: center; gap: .8rem; padding-bottom: .9rem; border-bottom: 1px solid var(--hairline); }
+.moe-heading h1 { margin: 0; font-size: 1.2rem; font-weight: 600; }
+.moe-heading .header-tools { margin-left: auto; }
+.moe-heading .moe-nav-shortcut, .moe-board-link { display: none; }
+.moe-status { margin: 0; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+.moe-timeline { min-height: 0; flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: none; padding: 1rem .25rem 1rem 0; scrollbar-gutter: stable; }
+.moe-earlier { display: block; margin: .1rem auto 1.25rem; border: 0; border-bottom: 1px dotted var(--accent); background: transparent; color: var(--accent); font: inherit; cursor: pointer; }
+.moe-earlier[hidden] { display: none; }
+.moe-day { color: var(--muted); font-size: .7rem; text-align: center; margin: 1.5rem 0; }
+.moe-turn { margin: 0; }
+.moe-entry { margin: 1rem 0 1.6rem; min-width: 0; overflow-wrap: anywhere; }
+.moe-role { color: var(--muted); font-size: .7rem; margin: 0 0 .4rem; }
+.moe-markdown { font-family: system-ui, -apple-system, sans-serif; font-size: 1rem; line-height: 1.7; }
+.moe-markdown > :first-child { margin-top: 0; }
+.moe-markdown > :last-child { margin-bottom: 0; }
+.moe-markdown p { margin: .75rem 0; }
+.moe-markdown h1, .moe-markdown h2, .moe-markdown h3 { font-size: 1.1em; line-height: 1.4; margin: 1.2em 0 .5em; }
+.moe-markdown h4, .moe-markdown h5, .moe-markdown h6 { font-size: 1em; margin: 1em 0 .5em; }
+.moe-markdown pre, .moe-detail pre { max-width: 100%; overflow: auto; padding: .8rem; border: 1px solid var(--hairline); font-size: .8rem; line-height: 1.6; white-space: pre; }
+.moe-markdown code { font-family: ui-monospace, monospace; font-size: .85em; }
+.moe-markdown table { display: block; max-width: 100%; overflow-x: auto; }
+.moe-plain { margin: 0; white-space: pre-wrap; font: inherit; }
+.moe-receipt { font-size: .82rem; border-left: 2px solid var(--hairline); padding-left: .8rem; margin: .8rem 0; }
+.moe-current { color: var(--muted); font-size: .75rem; margin: .25rem 0; }
+.moe-detail { color: var(--muted); font-size: .75rem; margin: .5rem 0; }
+.moe-detail summary { cursor: pointer; }
+.moe-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); max-height: 26rem; }
+.moe-original { background: transparent; border: 0; border-bottom: 1px dotted var(--accent); padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
+.moe-notice { color: var(--muted); font-size: .75rem; margin: .6rem 0; }
+.moe-failed { color: var(--warn); }
+.moe-empty { color: var(--muted); margin: 2.5rem 0; font-family: system-ui, sans-serif; }
+.moe-composer { padding: .85rem 0 max(.9rem, env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); background: var(--bg); }
+.moe-composer textarea { display: block; width: 100%; min-height: 3.6rem; max-height: 26dvh; margin: 0; padding: .7rem .8rem; resize: none; overflow-y: auto; border: 1px solid var(--hairline); background: var(--bg); color: var(--fg); font: inherit; line-height: 1.5; border-radius: .25rem; }
+.moe-compose-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; margin-top: .6rem; }
+.moe-keyhint { color: var(--muted); font-size: .65rem; margin-right: auto; }
+.moe-error { color: var(--warn); flex-basis: 100%; margin: 0 0 .2rem; font-size: .8rem; overflow-wrap: anywhere; }
+.moe-new { position: absolute; bottom: 10rem; right: 1rem; z-index: 2; background: var(--bg); box-shadow: 0 2px 8px #0002; }
+.moe-page :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@media (max-width: 720px) {
+  .moe-shell { display: block; padding: .7rem .85rem 0; }
+  .moe-navigation { display: none; }
+  .moe-column { height: 100%; }
+  .moe-heading { gap: .6rem; align-items: flex-start; }
+  .moe-heading > div:first-child { display: flex; align-items: center; gap: .8rem; }
+  .moe-board-link { display: inline; font-size: .7rem; }
+  .moe-status { flex: 1; padding-top: .2rem; font-size: .7rem; }
+  .moe-keyhint { flex-basis: 100%; }
+  .moe-markdown { font-size: .97rem; }
+}
+.moe-page [hidden] { display: none !important; }

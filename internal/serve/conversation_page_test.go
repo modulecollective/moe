@@ -1,0 +1,106 @@
+package serve
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modulecollective/moe/internal/conversation"
+)
+
+func TestConversationPageAndNavigationAreAvailableWithoutExecution(t *testing.T) {
+	root := newGitServeRoot(t)
+	s := newTestServer(t, Options{Root: root})
+	response := httptest.NewRecorder()
+	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/moe", nil))
+	if response.Code != 200 {
+		t.Fatalf("page: %d %s", response.Code, response.Body.String())
+	}
+	body := response.Body.String()
+	for _, want := range []string{`id="moe-message"`, `id="moe-earlier"`, `id="moe-stop"`, `aria-label="Main navigation"`, `href="/"`, `/static/moe.js`, `/static/moe.css`, `Message MoE`, `Enter to send`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q", want)
+		}
+	}
+	if response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("conversation page can be cached")
+	}
+	for _, path := range []string{"/static/moe.js", "/static/moe.css"} {
+		response = httptest.NewRecorder()
+		s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != 200 || response.Body.Len() == 0 {
+			t.Fatalf("missing asset %s: %d", path, response.Code)
+		}
+	}
+	response = httptest.NewRecorder()
+	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/moe", nil))
+	if response.Code != http.StatusMethodNotAllowed {
+		t.Fatal("page POST mutated history")
+	}
+}
+
+func TestConversationWebViewRendersSafeMarkdownAndOfflineOriginals(t *testing.T) {
+	root := newGitServeRoot(t)
+	store := &conversation.Store{Root: root}
+	turn, err := store.Accept("original", "Keep <script>inert</script>.", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := "# Original heading\n\n[unsafe](javascript:alert(1)) <img src=x onerror=alert(1)>\n\n```go\nfmt.Println(\"<original>\")\n```\n\n\x1b[2J"
+	e, err := conversation.NewEvent(turn.Reference.ID, 2, time.Now().UTC(), conversation.Assistant, conversation.Message{ID: "reply", Text: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn.Events = append(turn.Events, e)
+	e, err = conversation.NewEvent(turn.Reference.ID, 3, time.Now().UTC(), conversation.Terminal, conversation.TurnStatus{State: "completed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn.Events = append(turn.Events, e)
+	if err := store.Checkpoint(turn.Reference.ID, turn.Events, nil); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t, Options{Root: root})
+	response := httptest.NewRecorder()
+	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/moe/api/view?turn="+turn.Reference.ID+"&after=0&limit=24", nil))
+	if response.Code != 200 {
+		t.Fatalf("offline view: %d %s", response.Code, response.Body.String())
+	}
+	var page struct {
+		conversation.ViewPage
+		HTML map[uint64]string `json:"html"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	html := page.HTML[2]
+	if !strings.Contains(html, "<h1>") || !strings.Contains(html, "<pre><code>") || strings.Contains(html, `href="javascript:`) || strings.Contains(html, "<img") || strings.ContainsRune(html, '\x1b') || !strings.Contains(html, "^[[2J") {
+		t.Fatalf("unsafe/unreadable markup: %s", html)
+	}
+	if !strings.Contains(page.HTML[1], "&lt;script&gt;") {
+		t.Fatal("operator markup executed")
+	}
+	response = httptest.NewRecorder()
+	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/moe/api/event?turn="+turn.Reference.ID+"&sequence=2&offset=0&limit=65536", nil))
+	if response.Code != 200 {
+		t.Fatalf("offline original inaccessible: %d %s", response.Code, response.Body.String())
+	}
+	var original conversation.EventPage
+	if err := json.Unmarshal(response.Body.Bytes(), &original); err != nil {
+		t.Fatal(err)
+	}
+	expected, _ := json.Marshal(turn.Events[1])
+	if original.Data != string(expected) || !original.Done {
+		t.Fatal("original event changed")
+	}
+	for _, query := range []string{"limit=0", "limit=101", "after=-1", "unknown=1"} {
+		response = httptest.NewRecorder()
+		s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/moe/api/view?turn="+turn.Reference.ID+"&"+query, nil))
+		if response.Code != 400 {
+			t.Fatalf("invalid %s: %d", query, response.Code)
+		}
+	}
+}

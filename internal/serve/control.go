@@ -24,6 +24,7 @@ import (
 
 // RunRowStatus is the typed per-run payload in the compact refresh.
 type RunRowStatus struct {
+	Status       string `json:"status,omitempty"`
 	Summary      string `json:"summary"`
 	StageBlocked bool   `json:"stage_blocked"`
 }

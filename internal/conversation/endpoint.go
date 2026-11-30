@@ -266,6 +266,12 @@ func (e *Endpoint) call(ctx context.Context, op string, body json.RawMessage) (a
 			return nil, err
 		}
 		return c.store.Search(p)
+	case "view":
+		var p EventsRequest
+		if err := decode(body, &p); err != nil {
+			return nil, err
+		}
+		return c.View(p)
 	case "events":
 		var p EventsRequest
 		if err := decode(body, &p); err != nil {
@@ -322,6 +328,20 @@ func (c *Coordinator) EventChunk(p EventRequest) (EventPage, error) {
 	if err != nil {
 		return EventPage{}, err
 	}
+	return eventChunk(turn, p)
+}
+
+func (s *Store) EventChunk(p EventRequest) (EventPage, error) {
+	if p.Limit < 1 || p.Limit > maxEventPage || p.Offset < 0 || p.Sequence == 0 {
+		return EventPage{}, errors.New("conversation: invalid event chunk cursor/size")
+	}
+	turn, err := s.Read(p.TurnID)
+	if err != nil {
+		return EventPage{}, err
+	}
+	return eventChunk(turn, p)
+}
+func eventChunk(turn Turn, p EventRequest) (EventPage, error) {
 	if p.Sequence > uint64(len(turn.Events)) {
 		return EventPage{}, errors.New("conversation: unknown event sequence")
 	}

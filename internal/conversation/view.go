@@ -1,0 +1,169 @@
+package conversation
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// ViewEvent is a bounded presentation of one original event, never a replacement
+// for it. Excerpted text names its original sequence for EventChunk retrieval.
+// It carries no executable markup or terminal control bytes.
+type ViewEvent struct {
+	Sequence      uint64    `json:"sequence"`
+	At            time.Time `json:"at"`
+	Kind          string    `json:"kind"`
+	MessageID     string    `json:"message_id,omitempty"`
+	StreamID      string    `json:"stream_id,omitempty"`
+	Partial       bool      `json:"partial,omitempty"`
+	Text          string    `json:"text,omitempty"`
+	Summary       string    `json:"summary,omitempty"`
+	Detail        string    `json:"detail,omitempty"`
+	Reference     string    `json:"reference,omitempty"`
+	State         string    `json:"state,omitempty"`
+	Backend       string    `json:"backend,omitempty"`
+	Model         string    `json:"model,omitempty"`
+	RetryAt       time.Time `json:"retry_at,omitzero"`
+	OriginalBytes int       `json:"original_bytes"`
+	Excerpted     bool      `json:"excerpted,omitempty"`
+}
+type ViewPage struct {
+	Reference  Reference   `json:"reference"`
+	Events     []ViewEvent `json:"events"`
+	More       bool        `json:"more"`
+	Sealed     bool        `json:"sealed"`
+	EventCount int         `json:"event_count"`
+}
+
+// VisibleText makes control bytes visible while retaining line breaks and tabs.
+// The archive retains the original bytes; neither view may interpret them.
+func VisibleText(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		switch {
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r < 0x20:
+			b.WriteByte('^')
+			b.WriteRune(r + '@')
+		case r == 0x7f:
+			b.WriteString("^?")
+		case unicode.IsControl(r):
+			b.WriteRune('\uFFFD')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func presentEvent(e Event) ViewEvent {
+	raw, _ := json.Marshal(e)
+	v := ViewEvent{Sequence: e.Sequence, At: e.At, Kind: e.Kind, OriginalBytes: len(raw)}
+	var detail bytes.Buffer
+	if len(e.Payload) <= 8<<10 && json.Indent(&detail, e.Payload, "", "  ") == nil {
+		v.Detail = detail.String()
+	} else {
+		v.Detail = string(e.Payload)
+	}
+	switch e.Kind {
+	case Accepted:
+		var p OperatorMessage
+		_ = json.Unmarshal(e.Payload, &p)
+		v.Text, v.MessageID, v.Detail = p.Text, p.MessageID, ""
+	case Assistant:
+		var p Message
+		_ = json.Unmarshal(e.Payload, &p)
+		v.Text, v.MessageID, v.StreamID, v.Partial, v.Detail = p.Text, p.ID, p.StreamID, p.Partial, ""
+	case Recovery:
+		var p RecoveryMessage
+		_ = json.Unmarshal(e.Payload, &p)
+		v.Summary, v.Reference, v.State = p.Action.Kind, p.Action.Reference, p.Action.Outcome
+	case Selection:
+		var p AgentSelection
+		_ = json.Unmarshal(e.Payload, &p)
+		v.Backend, v.Model, v.Detail = p.Backend, p.Model, ""
+	case Status, Terminal:
+		var p TurnStatus
+		_ = json.Unmarshal(e.Payload, &p)
+		v.State, v.Detail, v.Backend, v.Model, v.RetryAt = p.State, p.Detail, p.Backend, p.Model, p.RetryAt
+	case ActionIntent, ActionOutcome:
+		var p Action
+		_ = json.Unmarshal(e.Payload, &p)
+		v.Summary, v.State, v.Reference = p.Kind, p.Outcome, p.Reference
+		if v.Reference == "" {
+			v.Reference = p.Target
+		}
+	case ToolCall:
+		var p Call
+		_ = json.Unmarshal(e.Payload, &p)
+		v.MessageID, v.Summary = p.ID, p.Name
+	case ToolResult:
+		var p Result
+		_ = json.Unmarshal(e.Payload, &p)
+		v.MessageID, v.Summary = p.CallID, "Tool output"
+		if p.Error {
+			v.State = "failed"
+		}
+	case Compaction:
+		v.Summary = "Context compacted"
+	case SessionReplacement:
+		v.Summary = "Session replaced"
+	}
+	for _, field := range []*string{&v.Text, &v.Detail, &v.Summary, &v.Reference, &v.Backend, &v.Model} {
+		limit := 1024
+		if field == &v.Text {
+			limit = 48 << 10
+		}
+		if field == &v.Detail {
+			limit = 8 << 10
+		}
+		visible := VisibleText(*field)
+		prefix := utf8Prefix(visible, limit)
+		if len(prefix) != len(visible) {
+			v.Excerpted = true
+		}
+		*field = prefix
+	}
+	return v
+}
+
+func viewEvents(turn Turn, q EventsRequest) (ViewPage, error) {
+	if q.Limit < 1 || q.Limit > 100 {
+		return ViewPage{}, errors.New("conversation: view page size must be 1..100")
+	}
+	if q.After > uint64(len(turn.Events)) {
+		return ViewPage{}, ErrConflict
+	}
+	page := ViewPage{Reference: turn.Reference, Events: []ViewEvent{}, Sealed: turn.Sealed(), EventCount: len(turn.Events)}
+	size := 0
+	for i := int(q.After); i < len(turn.Events) && len(page.Events) < q.Limit; i++ {
+		v := presentEvent(turn.Events[i])
+		n := len(v.Text) + len(v.Detail) + len(v.Summary) + len(v.Reference) + len(v.Backend) + len(v.Model)
+		if size+n > 64<<10 && len(page.Events) > 0 {
+			break
+		}
+		size += n
+		page.Events = append(page.Events, v)
+	}
+	page.More = int(q.After)+len(page.Events) < len(turn.Events)
+	return page, nil
+}
+
+func (s *Store) View(q EventsRequest) (ViewPage, error) {
+	turn, err := s.Read(q.TurnID)
+	if err != nil {
+		return ViewPage{}, err
+	}
+	return viewEvents(turn, q)
+}
+func (c *Coordinator) View(q EventsRequest) (ViewPage, error) {
+	turn, err := c.Read(q.TurnID)
+	if err != nil {
+		return ViewPage{}, err
+	}
+	return viewEvents(turn, q)
+}

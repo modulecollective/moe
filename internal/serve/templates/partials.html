@@ -15,10 +15,12 @@
 {{end}}
 
 {{define "headeractions"}}
+<div class="header-tools"><a class="moe-nav-shortcut" href="/moe">MoE</a>
 <details class="menu">
   <summary class="menu-button" aria-label="menu" title="menu">☰</summary>
   <div class="menu-panel">
     <a href="/">dashboard</a>
+    <a href="/moe">MoE</a>
     <a href="/lore">lore</a>
     <a href="/projects">projects</a>
     <a href="/serve">serve</a>
@@ -27,6 +29,7 @@
     {{with .}}{{template "agent_control.html" .}}{{end}}
   </div>
 </details>
+</div>
 {{end}}
 
 {{define "bannerart"}}
