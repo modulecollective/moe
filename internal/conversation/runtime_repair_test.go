@@ -193,6 +193,15 @@ func TestCoordinatorPacesPersistentEnrollmentFailureWithoutSpendingMessage(t *te
 		}
 		return errors.New("persistent enrollment sync failure")
 	}
+	originalWait := waitForRepair
+	t.Cleanup(func() { waitForRepair = originalWait })
+	waiting := make(chan time.Duration, 1)
+	waitForRepair = func(ctx context.Context, _ <-chan struct{}, wait time.Duration) bool {
+		waiting <- wait
+		<-ctx.Done()
+		return false
+	}
+
 	c := startCoordinator(t, store, CoordinatorOptions{Worker: func(context.Context, Execution, func(string, any) error) (WorkerResult, error) {
 		t.Error("model ran without enrolled spool")
 		return WorkerResult{}, nil
@@ -201,23 +210,20 @@ func TestCoordinatorPacesPersistentEnrollmentFailureWithoutSpendingMessage(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 3; i++ {
-		select {
-		case <-attempts:
-		case <-time.After(100 * time.Millisecond):
-			// A coalesced submit wake may permit one immediate retry, but a
-			// persistent failure must return to a paced wait, never a busy loop.
-			if i == 0 {
-				t.Fatal("enrollment never attempted")
-			}
-			i = 3
-		}
-	}
 	select {
-	case <-attempts:
-		t.Fatal("persistent failure spins enrollment/recovery")
-	case <-time.After(100 * time.Millisecond):
+	case delay := <-waiting:
+		if delay <= 0 || delay > time.Minute {
+			t.Fatalf("invalid recovery pacing: %s", delay)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("persistent failure never reached its paced wait")
 	}
+	// The initial failure and one unpaced repair may enroll. Once the first
+	// delayed boundary is reached, no Git-speed or scheduler assumption remains.
+	if n := len(attempts); n < 1 || n > 2 {
+		t.Fatalf("persistent failure made %d attempts before pacing", n)
+	}
+
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +232,7 @@ func TestCoordinatorPacesPersistentEnrollmentFailureWithoutSpendingMessage(t *te
 		t.Fatalf("failed enrollment spent accepted work: %+v %v", queued, err)
 	}
 	syncSpoolDirs = original
+	waitForRepair = originalWait
 	executions := make(chan Execution, 1)
 	next := startCoordinator(t, store, CoordinatorOptions{Worker: func(_ context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
 		executions <- x

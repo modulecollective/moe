@@ -177,20 +177,27 @@ func (c *Coordinator) RefreshActions(ctx context.Context) error {
 	return err
 }
 
+// waitForRepair owns the pacing boundary; tests can observe it without assuming
+// that a real Git recovery finishes within a short wall-clock window.
+var waitForRepair = func(ctx context.Context, wake <-chan struct{}, wait time.Duration) bool {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-wake:
+		return true
+	case <-timer.C:
+		return true
+	}
+}
+
 // repair is called only by the dispatcher, after the bounded worker drained.
 // Recovery never reruns a spent message or invents another effect/launch ID.
 func (c *Coordinator) repair(ctx context.Context) bool {
 	for ctx.Err() == nil {
-		if wait := time.Until(c.reconcileAt); wait > 0 {
-			timer := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return false
-			case <-c.wake:
-				timer.Stop()
-			case <-timer.C:
-			}
+		if wait := time.Until(c.reconcileAt); wait > 0 && !waitForRepair(ctx, c.wake, wait) {
+			return false
 		}
 		c.reconcileAt = time.Now().Add(time.Minute)
 		err := c.write(func() error {
