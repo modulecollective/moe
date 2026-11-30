@@ -453,11 +453,25 @@ func commitFiles(root, msg string, updates []fileUpdate) error {
 	if err := run.Stage(root, paths...); err != nil {
 		return restore(err)
 	}
-	if err := git.Run(root, append([]string{"commit", "--only", "-m", msg, "--"}, paths...)...); err != nil {
+	if err := commitCheckpoint(root, msg, paths...); err != nil {
+		// Git can die after advancing HEAD. Never roll a committed checkpoint's
+		// files/index back merely because the process failed to acknowledge it.
+		receipt, probeErr := git.Output(root, "log", "-1", "--format=%H", "--grep", trailers.GrepPattern("MoE-Conversation-Checkpoint", pending.ID), "--")
+		if probeErr != nil {
+			return fmt.Errorf("conversation: checkpoint outcome unknown; reconcile pending receipt: %w", errors.Join(err, probeErr))
+		}
+		if strings.TrimSpace(receipt) != "" {
+			return fmt.Errorf("conversation: checkpoint committed; reconciliation required: %w", err)
+		}
 		return restore(err)
 	}
 	if err := removeCheckpoint(root); err != nil {
 		return fmt.Errorf("conversation: checkpoint committed; recovery receipt still pending: %w", err)
 	}
 	return nil
+}
+
+// The private seam lets a test lose Git's acknowledgment after the real commit.
+var commitCheckpoint = func(root, msg string, paths ...string) error {
+	return git.Run(root, append([]string{"commit", "--only", "-m", msg, "--"}, paths...)...)
 }

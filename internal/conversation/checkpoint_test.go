@@ -170,3 +170,37 @@ func TestCheckpointRecoveryRefusesUnrelatedOperatorEdits(t *testing.T) {
 		t.Fatal("operator bytes lost")
 	}
 }
+
+func TestLostGitAcknowledgmentDoesNotRollbackCommittedCheckpoint(t *testing.T) {
+	store := fixture(t)
+	owner := own(t, store)
+	original := commitCheckpoint
+	commitCheckpoint = func(root, msg string, paths ...string) error {
+		if err := original(root, msg, paths...); err != nil {
+			return err
+		}
+		return errors.New("lost acknowledgment after ref update")
+	}
+	t.Cleanup(func() { commitCheckpoint = original })
+	before := gittest.HeadSHA(t, store.Root)
+	if _, err := store.Accept("request", "retain original", instant); err == nil || !strings.Contains(err.Error(), "checkpoint committed") {
+		t.Fatalf("ambiguous commit: %v", err)
+	}
+	commitCheckpoint = original
+	head := gittest.HeadSHA(t, store.Root)
+	if head == before {
+		t.Fatal("fixture did not commit")
+	}
+	clean(t, store)
+	if err := owner.Recover(store, instant); err != nil {
+		t.Fatal(err)
+	}
+	if head != gittest.HeadSHA(t, store.Root) {
+		t.Fatal("repeated committed acceptance")
+	}
+	state, err := store.Snapshot()
+	if err != nil || len(state.Turns) != 1 {
+		t.Fatalf("committed message lost: %+v %v", state, err)
+	}
+	clean(t, store)
+}
