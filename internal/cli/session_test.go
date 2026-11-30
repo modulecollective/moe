@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/git"
@@ -86,6 +87,11 @@ func TestSessionListAndAbandon(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 
+	writeDeadClaim(t, s, false)
+	evidence, err := session.InspectRecovery(s, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var stdout, stderr bytes.Buffer
 	withCwd(t, root, func() {
 		if code := Run([]string{"session", "list"}, &stdout, &stderr); code != 0 {
@@ -99,7 +105,7 @@ func TestSessionListAndAbandon(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	withCwd(t, root, func() {
-		if code := Run([]string{"session", "abandon", s.Branch}, &stdout, &stderr); code != 0 {
+		if code := Run([]string{"session", "abandon", s.Branch, "--revision", evidence.Revision}, &stdout, &stderr); code != 0 {
 			t.Fatalf("abandon exit=%d stderr=%q", code, stderr.String())
 		}
 	})

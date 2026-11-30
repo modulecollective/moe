@@ -132,7 +132,8 @@ func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, 
 		}
 		s, err := session.FindByBranch(root, q.Branch)
 		if err != nil {
-			return err
+			result = refusedOperation(err)
+			return nil
 		}
 		if s == nil {
 			result = refusedOperation(fmt.Errorf("no session found for branch %q", q.Branch))
@@ -140,10 +141,15 @@ func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, 
 		}
 		evidence, err := session.InspectRecovery(s, time.Now())
 		if err != nil {
-			return err
+			result = refusedOperation(err)
+			return nil
 		}
-		if evidence.Ownership == "unknown" {
+		if evidence.Ownership == "unknown" || (discard && evidence.Ownership != "stopped") {
 			result = refusedOperation(fmt.Errorf("session %s: %s", q.Branch, evidence.Evidence))
+			return nil
+		}
+		if discard && q.Revision == "" {
+			result = refusedOperation(errors.New("discard requires --revision from moe session list --evidence"))
 			return nil
 		}
 		if q.Revision != "" && q.Revision != evidence.Revision {

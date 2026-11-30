@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/modulecollective/moe/internal/git"
@@ -39,6 +42,7 @@ func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		state.Ownership = "unclaimed"
+		state.Evidence = "no recorded claim proves that the session owner stopped"
 	case err != nil || !info.Mode().IsRegular():
 		state.Evidence = "claim could not be inspected"
 	default:
@@ -47,9 +51,13 @@ func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
 			state.Evidence = "claim is unreadable or identifies another session"
 		} else {
 			state.Claim = &claim
-			if releasedClaim(claim) || claimDead(claim, now) {
+			switch {
+			case claimDead(claim, now):
 				state.Ownership = "stopped"
-			} else {
+			case releasedClaim(claim):
+				state.Ownership = "released"
+				state.Evidence = "the claim was released but its owner's exit could not be established"
+			default:
 				state.Evidence = "recorded owner is live or its exit could not be established"
 			}
 		}
@@ -61,17 +69,30 @@ func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
 		}
 		state.Unlanded = strings.Fields(commits)
 	}
+	var checkout, index string
 	if s.WorktreePath != "" {
 		if err := managedWorktree(s.Root, s.WorktreePath); err != nil {
-			state.Evidence = strings.TrimSpace(state.Evidence + " " + err.Error())
-			state.Ownership = "unknown"
-		} else if _, err := os.Lstat(s.WorktreePath); err == nil {
-			changes, err := git.Status(s.WorktreePath)
+			return state, err
+		}
+		info, err := os.Lstat(s.WorktreePath)
+		if err == nil {
+			readable, err := readableWorktree(s, true)
 			if err != nil {
-				state.Evidence = strings.TrimSpace(state.Evidence + " " + err.Error())
-				state.Ownership = "unknown"
-			} else {
-				state.Changes = changes
+				return state, err
+			}
+			if readable {
+				state.Changes, err = git.Status(s.WorktreePath)
+				if err != nil {
+					return state, err
+				}
+				index, err = git.Output(s.WorktreePath, "ls-files", "--stage", "-z")
+				if err != nil {
+					return state, err
+				}
+			}
+			checkout, err = recoveryCheckoutRevision(s.WorktreePath, info)
+			if err != nil {
+				return state, err
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return state, err
@@ -81,6 +102,83 @@ func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
 	if err != nil {
 		return state, err
 	}
-	state.Revision = fmt.Sprintf("%x", sha256.Sum256(body))
+	digest := sha256.New()
+	fmt.Fprintf(digest, "%s\x00%s\x00%s", body, checkout, index)
+	state.Revision = fmt.Sprintf("%x", digest.Sum(nil))
 	return state, nil
+}
+
+// Status alone omits ignored files and cannot distinguish two edits with the
+// same status. Hash the actual checkout and bind its physical identity as
+// well as the Git link inside it. No symlink targets are followed.
+func recoveryCheckoutRevision(path string, original os.FileInfo) (string, error) {
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	digest := sha256.New()
+	err = fs.WalkDir(root.FS(), ".", func(rel string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if rel == "." && !os.SameFile(info, original) {
+			return fmt.Errorf("session checkout was replaced: %s", path)
+		}
+		stat := info.Sys().(*syscall.Stat_t)
+		fmt.Fprintf(digest, "%q %d %d %d\n", rel, info.Mode(), stat.Dev, stat.Ino)
+		switch {
+		case info.IsDir():
+			return nil
+		case info.Mode()&os.ModeSymlink != 0:
+			target, err := root.Readlink(rel)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(digest, "%q\n", target)
+		case info.Mode().IsRegular():
+			f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			opened, err := f.Stat()
+			if err != nil {
+				return err
+			}
+			if !os.SameFile(info, opened) {
+				return fmt.Errorf("session checkout file was replaced: %s", rel)
+			}
+			content := sha256.New()
+			if _, err := io.Copy(content, f); err != nil {
+				return err
+			}
+			current, err := root.Lstat(rel)
+			if err != nil {
+				return err
+			}
+			if !os.SameFile(info, current) || info.Size() != current.Size() || info.Mode() != current.Mode() || !info.ModTime().Equal(current.ModTime()) {
+				return fmt.Errorf("session checkout file changed during inspection: %s", rel)
+			}
+			digest.Write(content.Sum(nil))
+		default:
+			return fmt.Errorf("session checkout contains an unsupported file type: %s", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	current, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(original, current) || !original.ModTime().Equal(current.ModTime()) {
+		return "", fmt.Errorf("session checkout changed during inspection: %s", path)
+	}
+	return fmt.Sprintf("%x", digest.Sum(nil)), nil
 }

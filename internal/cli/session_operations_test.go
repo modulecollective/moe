@@ -115,3 +115,73 @@ func actionForSession(t *testing.T, tool string, s sessionEvidence) conversation
 	t.Helper()
 	return conversation.Action{Kind: tool, Target: s.Branch, Arguments: contextRequest(t, sessionRecoveryRequest{Branch: s.Branch, Revision: s.Revision})}
 }
+
+// Keep both adapters on the same locked inspection contract. A byte edit and a
+// substituted checkout below leave the ref, claim and Git status unchanged.
+func TestSessionAbandonPreservesChangesAndUncertainOwners(t *testing.T) {
+	root := conversationContextFixture(t)
+	t.Setenv("MOE_HOME", root)
+	s, err := session.Open(root, "tele", "work", "design")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip := gittest.Output(t, root, "rev-parse", s.Branch)
+	scratch := filepath.Join(s.WorktreePath, "scratch")
+	writeFile(t, scratch, "first bytes")
+	inspect := func() session.RecoveryState {
+		t.Helper()
+		state, err := session.InspectRecovery(s, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	catalog := mustCommandCatalog(root)
+	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "message", Action: "discard"}
+	assertRefused := func(state session.RecoveryState, reason, wantContents string) {
+		t.Helper()
+		args := []string{"session", "abandon", s.Branch}
+		if state.Revision != "" {
+			args = append(args, "--revision", state.Revision)
+		}
+		var out, stderr bytes.Buffer
+		if code := Run(args, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), reason) {
+			t.Fatalf("CLI: exit=%d stdout=%q stderr=%q", code, &out, &stderr)
+		}
+		if state.Revision != "" {
+			a := actionForSession(t, "session_abandon", sessionEvidence{RecoveryState: state})
+			result, err := testTool(catalog, a.Kind).Apply(t.Context(), a, origin)
+			if err != nil || result.State != "refused" || !strings.Contains(result.Detail, reason) {
+				t.Fatalf("registered abandon: %+v %v", result, err)
+			}
+		}
+		if got := gittest.Output(t, root, "rev-parse", s.Branch); got != tip {
+			t.Fatalf("discard refusal changed branch: %s -> %s", tip, got)
+		}
+		if got, err := os.ReadFile(scratch); err != nil || string(got) != wantContents {
+			t.Fatalf("discard refusal lost local work: %q %v", got, err)
+		}
+	}
+
+	assertRefused(inspect(), "no recorded claim", "first bytes")
+	uncertainGCClaim(t, s, "live")
+	assertRefused(inspect(), "recorded owner is live", "first bytes")
+	writeDeadClaim(t, s, false)
+	assertRefused(session.RecoveryState{}, "requires --revision", "first bytes")
+	seen := inspect()
+	writeFile(t, scratch, "other bytes")
+	current := inspect()
+	if len(seen.Changes) != 1 || len(current.Changes) != 1 || seen.Changes[0] != current.Changes[0] {
+		t.Fatalf("fixture changed Git status: %+v -> %+v", seen.Changes, current.Changes)
+	}
+	assertRefused(seen, "changed since inspection", "other bytes")
+
+	original := filepath.Join(t.TempDir(), "original")
+	if err := os.Rename(s.WorktreePath, original); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(s.WorktreePath, os.DirFS(original)); err != nil {
+		t.Fatal(err)
+	}
+	assertRefused(current, "changed since inspection", "other bytes")
+}

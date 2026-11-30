@@ -34,7 +34,7 @@ func init() {
 	})
 	g.Register(&Command{Shared: []sharedOperation{sessionRecoveryOperation(true)},
 		Name:    "abandon",
-		Summary: "drop a session's worktree and branch without landing its commits",
+		Summary: "discard an inspected stopped session with --revision",
 		Run:     runSessionAbandon,
 	})
 	g.Register(&Command{Shared: []sharedOperation{sessionRecoveryOperation(false)},
@@ -114,7 +114,13 @@ func runSessionRecovery(args []string, stdout, stderr io.Writer, discard bool) i
 	fs := flag.NewFlagSet("session "+verb, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	revision := fs.String("revision", "", "exact revision from moe session list --evidence")
-	fs.Usage = func() { moePrintf(stderr, "usage: moe session %s [--revision SHA] <branch>\n", verb) }
+	fs.Usage = func() {
+		revisionArg := "[--revision SHA]"
+		if discard {
+			revisionArg = "--revision SHA"
+		}
+		moePrintf(stderr, "usage: moe session %s %s <branch>\n", verb, revisionArg)
+	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil || fs.NArg() != 1 {
 		fs.Usage()
 		return 2

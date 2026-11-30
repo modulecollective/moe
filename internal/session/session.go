@@ -111,7 +111,7 @@ func (e *CanvasUnchangedError) Error() string {
 			"  run:      %s/%s\n"+
 			"  worktree: %s\n"+
 			"  reopen and update the canvas, or use moe session resolve for a landed turn.\n"+
-			"  to discard it: moe session abandon %s",
+			"  inspect with moe session list --evidence, then discard with moe session abandon %s --revision SHA",
 		e.CanvasPath, e.Branch, e.Project, e.Run, e.WorktreePath, e.Branch)
 }
 
@@ -140,7 +140,7 @@ func (e *RebaseFailureError) Error() string {
 			"  worktree: %s\n"+
 			"  branch:   %s\n"+
 			"  resolve by hand (cd into the worktree, %s, %s)\n"+
-			"  or drop it: moe session abandon %s\n"+
+			"  or inspect with moe session list --evidence, then discard with moe session abandon %s --revision SHA\n"+
 			"  git output:\n%s",
 		op, headline, e.WorktreePath, e.Branch, fix, retry, e.Branch, e.GitOutput)
 }
@@ -223,7 +223,7 @@ func Open(root, projectID, runID, docID string) (*Session, error) {
 		if _, err := os.Stat(abs + ".setup-pending"); err == nil {
 			return nil, fmt.Errorf("session: incomplete setup for branch %s\n"+
 				"  worktree: %s\n"+
-				"  drop it with `moe session abandon %s`, then re-run the stage",
+				"  inspect with `moe session list --evidence`; a stopped session can be discarded with `moe session abandon %s --revision SHA`",
 				branch, abs, branch)
 		} else if !os.IsNotExist(err) {
 			return nil, fmt.Errorf("session: check setup state for %s: %w", abs, err)
@@ -236,7 +236,7 @@ func Open(root, projectID, runID, docID string) (*Session, error) {
 	if branchExists(root, branch) {
 		return nil, fmt.Errorf(
 			"session: branch %s exists without a registered worktree — abandoned close?\n"+
-				"  run `moe session abandon %s` to drop it, or rebase and merge manually\n"+
+				"  inspect with `moe session list --evidence`; a stopped session can be discarded with `moe session abandon %s --revision SHA`\n"+
 				"  or run `moe session gc` to sweep every orphan in one pass",
 			branch, branch)
 	}

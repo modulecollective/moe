@@ -991,10 +991,12 @@ or foreign claims refuse takeover. Do not delete claims to bypass these checks.
 Use `moe run diagnose <project>/<run>` to read stage, gate, input, control,
 owner, launch and recovery evidence together. `moe session list --evidence`
 adds inspection revisions, unlanded commits and local changes to the session
-list. Filter it with `--run <project>/<run>`. Pass the inspection revision to
-`moe session resolve` or `moe session abandon` with `--revision` to bind the
-request to the session you saw. Both commands recheck the run guard and the
-session claim. A live or uncertain owner holds recovery.
+list. Filter it with `--run <project>/<run>`. To discard a stopped session, pass
+its exact branch and inspection revision to
+`moe session abandon <branch> --revision SHA`. The command checks the run
+guard, proves the owner stopped from its matching claim and compares the
+branch, checkout contents and Git index with the inspection. Inspect again
+after any change. `moe session resolve` also accepts a revision.
 
 Session GC skips branches with a claim that cannot prove the recorded owner
 dead. A released claim still needs death proof for automatic GC. Use `moe
@@ -1006,21 +1008,15 @@ An interrupted close records its validated tip before merging. Retry finishes
 cleanup if that exact tip already landed, even if main has advanced. For older
 sessions without a close receipt, `moe session resolve <branch>` can explicitly
 clean up a branch whose entire tip is contained in main. It starts no agent or
-next stage. Readable trees with additional tracked edits refuse cleanup;
-unreadable residual trees are retained at a printed path under
+next stage. Readable trees with additional tracked edits refuse cleanup.
+Unreadable residual trees are retained at a printed path under
 `.moe/session-recovery/` before cleanup continues. Those backups are never
-automatically collected. Inspect and preserve unfinished work, then rerun its
-stage or resolve it. Use `moe session abandon <branch>` only after stopping the
-owner and deciding to discard the session.
+automatically collected.
 
-Coordination covers processes sharing one bureaucracy root and its repository
-lock; independent clones do not share a distributed lease.
-
-If a stage reports `session: incomplete setup`, its session checkout never
-finished and cannot resume. After addressing the underlying setup failure, run
-`moe session abandon <branch>` with the exact branch printed in the error, then
-re-run the original stage command. Abandon discards that incomplete session's
-worktree and branch.
+If a stage reports `session: incomplete setup`, inspect the exact branch with
+`moe session list --evidence`. When the inspection establishes a stopped owner
+and you choose to discard the work, use the reported branch and revision to
+abandon it before retrying the stage.
 
 Each workflow stage document keeps its latest session per backend. On Claude,
 switching backends and returning resumes that session, and changing its model
