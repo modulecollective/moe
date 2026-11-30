@@ -284,8 +284,8 @@ paused. Each request grants permission for the work you named.
 Ask MoE, “Ship the batch support fix in my-project.” It can create a run or
 start an existing one. The conversation can show that work started and later
 report `held` if the run parks at review or exhausts its push retry. If push
-succeeds on the retry, the outcome is `completed`. Follow the run link for
-its current status.
+succeeds on the retry, the outcome is `completed`. Look for the run's status
+on the **Current** line. On the web, follow the run link for details.
 
 On the web, Enter sends and Shift-Enter adds a line. Use **Stop reply** to
 stop the conversation's reply. For handed-off work, use the linked run's
