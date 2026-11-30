@@ -95,6 +95,7 @@ type Coordinator struct {
 	dispatch    sync.Mutex
 	mu          sync.Mutex
 	active      *activeTurn
+	waiting     *Turn
 	pending     []PendingAction
 	poison      error
 	started     bool
@@ -264,15 +265,21 @@ func (c *Coordinator) Status() CoordinatorStatus {
 		status.State = "reconciliation required"
 		status.Error = c.poison.Error()
 	}
+	var events []Event
 	if a := c.active; a != nil {
 		status.TurnID = a.turn.Reference.ID
+		events = a.events
+	} else if c.waiting != nil {
+		status.TurnID = c.waiting.Reference.ID
+		events = c.waiting.Events
+	}
+	if events != nil {
 		status.State = "waiting"
-		for _, e := range a.events {
+		for _, e := range events {
 			if e.Kind == Status {
 				var p TurnStatus
 				_ = json.Unmarshal(e.Payload, &p)
-				status.State = p.State
-				status.Detail, status.RetryAt = p.Detail, p.RetryAt
+				status.State, status.Detail, status.RetryAt = p.State, p.Detail, p.RetryAt
 				if p.Backend != "" {
 					status.Backend, status.Model = p.Backend, p.Model
 				}
@@ -280,12 +287,14 @@ func (c *Coordinator) Status() CoordinatorStatus {
 			if e.Kind == Selection {
 				var p AgentSelection
 				_ = json.Unmarshal(e.Payload, &p)
-				status.State = "replying"
 				status.Backend, status.Model = p.Backend, p.Model
-				status.Detail, status.RetryAt = "", time.Time{}
+				if p.SessionID != "" {
+					status.State = "replying"
+					status.Detail, status.RetryAt = "", time.Time{}
+				}
 			}
 		}
-		if a.stopping {
+		if c.active != nil && c.active.stopping {
 			status.State = "stopping"
 		}
 	}
@@ -367,6 +376,11 @@ func (c *Coordinator) Cancel(id string) error {
 		}
 		err = c.store.Checkpoint(id, spool.Events(), nil)
 		if err == nil {
+			c.mu.Lock()
+			if c.waiting != nil && c.waiting.Reference.ID == id {
+				c.waiting = nil
+			}
+			c.mu.Unlock()
 			c.notify()
 		} else {
 			c.Inhibit(err)
@@ -497,6 +511,7 @@ func (c *Coordinator) run(ctx context.Context) {
 		a := &activeTurn{turn: turn, generation: randomID(), cancel: cancel, spool: spool, events: spool.Events()}
 		c.mu.Lock()
 		c.active = a
+		c.waiting = nil
 		pending := slices.Clone(c.pending)
 		c.mu.Unlock()
 		c.dispatch.Unlock()
@@ -504,6 +519,7 @@ func (c *Coordinator) run(ctx context.Context) {
 		cancelled := workCtx.Err()
 		cancel()
 		retry := false
+		c.dispatch.Lock()
 		finishErr := c.write(func() error {
 			c.mu.Lock()
 			stopping, poisonErr := a.stopping, c.poison
@@ -581,10 +597,17 @@ func (c *Coordinator) run(ctx context.Context) {
 		poisoned := c.poison != nil
 		if !poisoned {
 			c.active = nil
+			c.waiting = nil
+			if retry {
+				waiting := a.turn
+				waiting.Events = cloneEvents(a.events)
+				c.waiting = &waiting
+			}
 		}
 		// Until recovery commits the suffix, keep it reachable by the owning
 		// endpoint even though its worker has drained and lost authority.
 		c.mu.Unlock()
+		c.dispatch.Unlock()
 		if poisoned {
 			continue
 		}

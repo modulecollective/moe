@@ -175,6 +175,10 @@ func TestCoordinatorStopRejectsActionButRetainsDrainedPartial(t *testing.T) {
 	if !strings.Contains(string(sealed.Events[len(sealed.Events)-2].Payload), "drained partial") {
 		t.Fatal("lost final bytes")
 	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+
 	clean(t, store)
 }
 

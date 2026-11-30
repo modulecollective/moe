@@ -224,7 +224,7 @@ func (c *Coordinator) repair(ctx context.Context) bool {
 				return err
 			}
 			c.mu.Lock()
-			c.active, c.poison = nil, nil
+			c.active, c.waiting, c.poison = nil, nil, nil
 			c.mu.Unlock()
 			c.cursor = 0
 			return nil
