@@ -157,6 +157,7 @@ func (s *codexConversationStream) consume(line []byte) error {
 		var item struct {
 			ID        string          `json:"id"`
 			Type      string          `json:"type"`
+			Status    string          `json:"status"`
 			Text      string          `json:"text"`
 			Server    string          `json:"server"`
 			Tool      string          `json:"tool"`
@@ -218,7 +219,7 @@ func (s *codexConversationStream) consume(line []byte) error {
 				if err != nil {
 					return err
 				}
-				n.Error = len(item.Error) > 0 && string(item.Error) != "null"
+				n.Error = item.Status == "failed" || (len(item.Error) > 0 && string(item.Error) != "null")
 				return s.emit(agent.ConversationEvent{Kind: "result", ID: item.ID, Event: n, Content: content})
 			}
 		case "command_execution", "file_change", "web_search":

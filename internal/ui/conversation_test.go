@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,55 @@ func TestConversationHistoryAnchorsAndControlBytes(t *testing.T) {
 		t.Fatal("Esc did not return to board")
 	}
 }
+
+func TestConversationExpandedToolsShowFailureWithPairedOutput(t *testing.T) {
+	m := newModel(nil)
+	m.resize(24, 80)
+	m.chat = newChat(ConversationIO{}, nil)
+	m.focus = paneMoE
+	c := m.chat
+	c.history, c.follow = true, false
+	ref := conversation.Reference{ID: "turn", Sequence: 1}
+	c.result(ConversationResult{Request: ConversationRequest{Kind: "read"}, Pages: []conversation.ViewPage{{
+		Reference: ref,
+		Events: []conversation.ViewEvent{
+			{Sequence: 1, Kind: conversation.ToolCall, MessageID: "failed", Summary: "read_state", Detail: "first call"},
+			{Sequence: 2, Kind: conversation.ToolCall, MessageID: "success", Summary: "read_state", Detail: "second call"},
+			{Sequence: 3, Kind: conversation.ToolResult, MessageID: "success", Detail: "current board"},
+			{Sequence: 4, Kind: conversation.ToolResult, MessageID: "failed", State: "failed", Detail: "board unavailable"},
+		},
+	}}})
+	for _, tc := range []struct {
+		sequence uint64
+		want     []string
+	}{
+		{1, []string{"first call", "Tool failed", "board unavailable"}},
+		{2, []string{"second call", "current board"}},
+	} {
+		m.view()
+		c.top = slices.IndexFunc(c.rows, func(row chatLine) bool { return row.event == tc.sequence })
+		if c.top < 0 {
+			t.Fatalf("call %d is missing from history", tc.sequence)
+		}
+		m.key(Key{Code: KeyEnter})
+		frame := m.view()
+		var details []string
+		for _, row := range c.rows {
+			if row.event == tc.sequence && row.part > 0 {
+				details = append(details, row.text)
+			}
+		}
+		if !slices.Equal(details, tc.want) {
+			t.Errorf("call %d expanded to %q, want %q", tc.sequence, details, tc.want)
+		}
+		for i, want := range tc.want {
+			if got := strings.TrimSpace(frame.rows[3+i]); got != want {
+				t.Errorf("call %d rendered row %d as %q, want %q", tc.sequence, i, got, want)
+			}
+		}
+	}
+}
+
 func TestConversationLoopRemainsResponsiveDuringRead(t *testing.T) {
 	input := make(chan []byte)
 	out := &syncBuf{}

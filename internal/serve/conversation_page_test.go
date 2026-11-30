@@ -115,3 +115,46 @@ func TestConversationWebViewRendersSafeMarkdownAndOfflineOriginals(t *testing.T)
 		}
 	}
 }
+
+func TestConversationWebViewProjectsPairedToolResults(t *testing.T) {
+	root := newGitServeRoot(t)
+	store := &conversation.Store{Root: root}
+	now := time.Now().UTC()
+	turn, err := store.Accept("tools", "Read the board.", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range []struct {
+		kind    string
+		payload any
+	}{
+		{conversation.ToolCall, conversation.Call{ID: "failed", Name: "read_state", Arguments: json.RawMessage(`{}`)}},
+		{conversation.ToolResult, conversation.Result{CallID: "failed", Content: json.RawMessage(`{"message":"board unavailable"}`), Error: true}},
+		{conversation.ToolCall, conversation.Call{ID: "success", Name: "read_state", Arguments: json.RawMessage(`{}`)}},
+		{conversation.ToolResult, conversation.Result{CallID: "success", Content: json.RawMessage(`{"message":"current board"}`)}},
+		{conversation.Terminal, conversation.TurnStatus{State: "completed"}},
+	} {
+		event, err := conversation.NewEvent(turn.Reference.ID, uint64(len(turn.Events)+1), now, spec.kind, spec.payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn.Events = append(turn.Events, event)
+	}
+	if err := store.Checkpoint(turn.Reference.ID, turn.Events, nil); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t, Options{Root: root})
+	response := httptest.NewRecorder()
+	s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/chat/api/view?turn="+turn.Reference.ID+"&limit=24", nil))
+	var page conversation.ViewPage
+	if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil || response.Code != http.StatusOK || len(page.Events) != len(turn.Events) {
+		t.Fatalf("view response: %d %s (%v)", response.Code, response.Body, err)
+	}
+	failed, success := page.Events[2], page.Events[4]
+	if failed.Kind != conversation.ToolResult || failed.MessageID != page.Events[1].MessageID || failed.State != "failed" || !strings.Contains(failed.Detail, "board unavailable") {
+		t.Errorf("failed result: %+v", failed)
+	}
+	if success.Kind != conversation.ToolResult || success.MessageID != page.Events[3].MessageID || success.State != "" || !strings.Contains(success.Detail, "current board") {
+		t.Errorf("successful result: %+v", success)
+	}
+}
