@@ -839,17 +839,25 @@ func editCapture(root, projectID, slug string, expected *string, workflow, revis
 				return ErrCaptureChanged
 			}
 		}
-		bound.Workflow, bound.Document, bound.Kind = md.Workflow, docID, trailers.KindTurn
-		msg := run.WorkTurnSubject(projectID, slug, docID) + "\n\n" + bound.String()
-		if origin != nil {
-			if string(prev.bytes) == body {
-				return run.ErrNothingToCommit
-			}
-			return actionorigin.Write(root, bound, map[string][]byte{canvasRel: []byte(body)}, "", msg)
+		if string(prev.bytes) == body {
+			return run.ErrNothingToCommit
 		}
 		before, err := git.HEAD(root)
 		if err != nil {
 			return err
+		}
+		pathspec := ":(literal)" + canvasRel
+		staged, err := git.Output(root, "diff", "--cached", "--name-only", "-z", before, "--", pathspec)
+		if err != nil {
+			return err
+		}
+		if staged != "" {
+			return fmt.Errorf("%w: canvas has staged changes", ErrCaptureChanged)
+		}
+		bound.Workflow, bound.Document, bound.Kind = md.Workflow, docID, trailers.KindTurn
+		msg := run.WorkTurnSubject(projectID, slug, docID) + "\n\n" + bound.String()
+		if origin != nil {
+			return actionorigin.Write(root, bound, map[string][]byte{canvasRel: []byte(body)}, "", msg)
 		}
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 			return fmt.Errorf("runopen: mkdir doc dir: %w", err)
@@ -857,56 +865,21 @@ func editCapture(root, projectID, slug string, expected *string, workflow, revis
 		if err := os.WriteFile(abs, []byte(body), 0o644); err != nil {
 			return fmt.Errorf("runopen: write canvas: %w", err)
 		}
-		pathspec := ":(literal)" + canvasRel
 		if err := run.Stage(root, pathspec); err != nil {
 			return prev.restore(root, err)
 		}
-		changed, err := git.Output(root, "diff", "--cached", "--name-only", "-z", before, "--", pathspec)
+		changed, err := git.CommitStagedPaths(root, before, msg, pathspec)
 		if err != nil {
+			if errors.Is(err, git.ErrCommitOutcomeUnknown) {
+				return fmt.Errorf("runopen: %w", err)
+			}
 			return prev.restore(root, err)
 		}
-		if changed == "" {
+		if !changed {
 			return run.ErrNothingToCommit
-		}
-		staged, err := git.Output(root, "ls-files", "-z", "--format=%(objectmode) blob %(objectname)%x09%(path)", "--", pathspec)
-		if err != nil {
-			return prev.restore(root, err)
-		}
-		if commitErr := git.Run(root, "commit", "--only", "-m", msg, "--", pathspec); commitErr != nil {
-			after, err := git.HEAD(root)
-			if err == nil && before == after {
-				return prev.restore(root, commitErr)
-			}
-			if err == nil {
-				var landed bool
-				landed, err = captureEditLanded(root, before, after, canvasRel, msg, staged)
-				if landed {
-					return nil
-				}
-			}
-			return fmt.Errorf("runopen: commit outcome requires reconciliation; canvas preserved: %w", errors.Join(commitErr, err))
 		}
 		return nil
 	})
-}
-
-// On a failed acknowledgement, establish that the scoped commit landed before
-// claiming success. An unexpected ref advance must never trigger rollback.
-func captureEditLanded(root, before, after, rel, msg, staged string) (bool, error) {
-	commit, err := git.Output(root, "show", "-s", "--format=%P%x00%B", after)
-	if err != nil {
-		return false, err
-	}
-	parent, body, _ := strings.Cut(commit, "\x00")
-	if parent != before || strings.TrimSpace(body) != strings.TrimSpace(msg) {
-		return false, nil
-	}
-	paths, err := git.Output(root, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", before, after)
-	if err != nil || paths != rel+"\x00" {
-		return false, err
-	}
-	entry, err := git.Output(root, "ls-tree", "-z", after, "--", ":(literal)"+rel)
-	return err == nil && entry == staged, err
 }
 
 // fileSnap is one path as a writer found it: its bytes and its index

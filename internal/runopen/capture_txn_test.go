@@ -136,17 +136,16 @@ func TestTagIdeaCommitFailureRestoresAndRefusesPromoted(t *testing.T) {
 	gittest.Run(t, root, "config", "core.hooksPath", t.TempDir()) // cleanup's --unset needs a value
 }
 
-// The operator may have a staged version of the very file a writer
-// touches, and a different unstaged one on top. A failed commit must
-// hand both back, not reset the index entry to HEAD.
-func TestCaptureCommitFailureRestoresStagedAndUnstaged(t *testing.T) {
+// Both staged and working bytes must survive a refusal, including one
+// detected before Git runs a commit hook.
+func TestCaptureRefusalPreservesStagedAndUnstaged(t *testing.T) {
 	cases := []struct {
 		name  string
-		want  string // the refusal; close checks a clean tree before writing
+		want  string
 		rel   string
 		write func(root string) error
 	}{
-		{"edit", "nothing recorded", run.ContentPath("alpha", "my-idea", "idea"), func(root string) error {
+		{"edit", "canvas has staged changes", run.ContentPath("alpha", "my-idea", "idea"), func(root string) error {
 			return EditCapture(root, "alpha", "my-idea", "# mine\n")
 		}},
 		{"tag", "nothing recorded", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {

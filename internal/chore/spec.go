@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -274,8 +276,8 @@ func UpdateChecked(root, projectID, name string, expected, s Spec) error {
 	return write(root, projectID, name, &expected, s, false, choreEffect{})
 }
 
-// Remove deletes the chore's directory in one commit. Its history —
-// completions, skips — stays in the journal under its key.
+// Remove commits the deletion of the chore's definition. Its completed
+// runs and skips stay in the journal under its key.
 func Remove(root, projectID, name string) error {
 	return remove(root, projectID, name, choreEffect{})
 }
@@ -349,6 +351,9 @@ func remove(root, projectID, name string, effect choreEffect) error {
 			}
 			files[rel+"/"+entry.Name()] = nil
 		}
+		if err := requireCleanRemoval(root, rel, files); err != nil {
+			return err
+		}
 		current, err := LoadSpec(root, projectID, name)
 		if err != nil {
 			return err
@@ -356,26 +361,47 @@ func remove(root, projectID, name string, effect choreEffect) error {
 		if effect.revision != "" && effect.revision != SpecRevision(current) {
 			return ErrChanged
 		}
-		if effect.bound.ConversationAction != "" {
-			if err := effect.commit(root, "Remove chore "+key, files); err != nil {
-				return err
-			}
-		} else {
-			snap, err := snapDir(root, rel)
-			if err != nil {
-				return err
-			}
-			for file := range files {
-				if err := os.Remove(filepath.Join(root, file)); err != nil {
-					return snap.restore(root, err)
-				}
-			}
-			if err := commitDir(root, rel, "Remove chore "+key, snap); err != nil {
-				return err
-			}
+		if err := effect.commit(root, rel, "Remove chore "+key, files); err != nil {
+			return err
 		}
 		return removeEmptyChoreDir(path)
 	})
+}
+
+func requireCleanRemoval(root, rel string, files map[string][]byte) error {
+	// The optional prompt can be absent in the checkout and still exist
+	// in the index or HEAD. Inspect both definition slots in every removal.
+	paths := []string{rel + "/chore.json", rel + "/prompt.md"}
+	status, err := git.Status(root, paths...)
+	if err != nil {
+		return err
+	}
+	if len(status) != 0 {
+		return invalid("chore has local edits: %s", status[0].Path)
+	}
+	entries, err := git.Output(root, append([]string{"ls-files", "-v", "-z", "--"}, paths...)...)
+	if err != nil {
+		return err
+	}
+	// Ignore rules can hide an untracked definition and index flags can
+	// hide a local change. Require ordinary tracked entries for removal.
+	tracked := make(map[string]bool, len(paths))
+	for entry := range strings.SplitSeq(strings.TrimSuffix(entries, "\x00"), "\x00") {
+		if entry == "" {
+			continue
+		}
+		flag, path, _ := strings.Cut(entry, " ")
+		if flag != "H" {
+			return invalid("chore has local edits or index flags: %s", path)
+		}
+		tracked[path] = true
+	}
+	for _, path := range paths {
+		if _, present := files[path]; present != tracked[path] {
+			return invalid("chore has local edits: %s", path)
+		}
+	}
+	return nil
 }
 
 // A retry after the commit can finish this step. A replacement definition or
@@ -427,62 +453,26 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 			// an unchanged save of a hand-formatted chore.json would rewrite
 			// it in our layout and commit — and any commit touching the
 			// directory reads as "definition changed" and makes a mechanical
-			// chore due. (A byte-identical rewrite is caught in commitDir.)
+			// chore due.
 			if cur.normalized() == s {
 				return nil
 			}
 		}
-		if effect.bound.ConversationAction != "" {
-			data, err := encodeSpec(s)
-			if err != nil {
-				return err
-			}
-			files := map[string][]byte{rel + "/chore.json": data}
-			prompt := rel + "/prompt.md"
-			if s.Prompt != "" {
-				files[prompt] = []byte(s.Prompt)
-			} else if _, err := os.Lstat(filepath.Join(root, prompt)); err == nil {
-				files[prompt] = nil
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			return effect.commit(root, verb+" chore "+key, files)
-		}
-		snap, err := snapDir(root, rel)
+		data, err := encodeSpec(s)
 		if err != nil {
 			return err
 		}
-		if err := writeFiles(root, rel, s); err != nil {
-			return snap.restore(root, err)
+		files := map[string][]byte{rel + "/chore.json": data}
+		prompt := rel + "/prompt.md"
+		if s.Prompt != "" {
+			files[prompt] = []byte(s.Prompt)
+		} else if _, err := os.Lstat(filepath.Join(root, prompt)); err == nil {
+			files[prompt] = nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
-		return commitDir(root, rel, verb+" chore "+key, snap)
+		return effect.commit(root, rel, verb+" chore "+key, files)
 	})
-}
-
-func writeFiles(root, rel string, s Spec) error {
-	dir := filepath.Join(root, rel)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("chore: mkdir %s: %w", rel, err)
-	}
-	data, err := encodeSpec(s)
-	if err != nil {
-		return err
-	}
-
-	if err := os.WriteFile(filepath.Join(dir, "chore.json"), data, 0o644); err != nil {
-		return fmt.Errorf("chore: write chore.json: %w", err)
-	}
-	prompt := filepath.Join(dir, "prompt.md")
-	if s.Prompt == "" {
-		if err := os.Remove(prompt); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("chore: remove prompt.md: %w", err)
-		}
-		return nil
-	}
-	if err := os.WriteFile(prompt, []byte(s.Prompt), 0o644); err != nil {
-		return fmt.Errorf("chore: write prompt.md: %w", err)
-	}
-	return nil
 }
 
 func encodeSpec(s Spec) ([]byte, error) {
@@ -498,10 +488,10 @@ func encodeSpec(s Spec) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-func (e choreEffect) commit(root, subject string, files map[string][]byte) error {
-	paths := make([]string, 0, len(files))
-	for path := range files {
-		paths = append(paths, path)
+func (e choreEffect) commit(root, rel, subject string, files map[string][]byte) error {
+	paths := slices.Sorted(maps.Keys(files))
+	if e.bound.ConversationAction == "" {
+		return commitDefinition(root, rel, subject, paths, files)
 	}
 	status, err := git.Status(root, paths...)
 	if err != nil {
@@ -513,26 +503,51 @@ func (e choreEffect) commit(root, subject string, files map[string][]byte) error
 	return actionorigin.Write(root, e.bound, files, "", subject+"\n\n"+e.bound.String())
 }
 
-// commitDir stages rel and commits only rel, so anything else the
-// operator has staged stays out of the chore's commit. A failed commit
-// puts the directory back as snapped.
-func commitDir(root, rel, msg string, snap dirSnap) error {
-	if err := git.Run(root, "add", "-A", "--", rel); err != nil {
+func commitDefinition(root, rel, message string, paths []string, files map[string][]byte) error {
+	before, err := git.HEAD(root)
+	if err != nil {
+		return err
+	}
+	snap, err := snapDefinition(root, rel, paths)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(root, rel), 0o755); err != nil {
+		return fmt.Errorf("chore: mkdir %s: %w", rel, err)
+	}
+	pathspecs := make([]string, 0, len(paths))
+	for _, file := range snap.files {
+		abs := filepath.Join(root, file.rel)
+		if body := files[file.rel]; body == nil {
+			if err := os.Remove(abs); err != nil {
+				return snap.restore(root, err)
+			}
+			// A local-only prompt can be removed from the editor, but
+			// there is no corresponding index entry for git add to remove.
+			if file.index == "" {
+				continue
+			}
+		} else {
+			if err := os.WriteFile(abs, body, 0o644); err != nil {
+				return snap.restore(root, err)
+			}
+		}
+		pathspecs = append(pathspecs, ":(literal)"+file.rel)
+	}
+	if err := git.Run(root, append([]string{"add", "-A", "--"}, pathspecs...)...); err != nil {
 		return snap.restore(root, err)
 	}
-	if git.Probe(root, "diff", "--cached", "--quiet", "--", rel) {
-		// The tree already matches HEAD — an uncommitted hand edit put
-		// back. Nothing to record.
-		return nil
-	}
-	if err := git.Run(root, "commit", "-m", msg, "--", rel); err != nil {
+	if _, err := git.CommitStagedPaths(root, before, message, pathspecs...); err != nil {
+		if errors.Is(err, git.ErrCommitOutcomeUnknown) {
+			return fmt.Errorf("chore: %w", err)
+		}
 		return snap.restore(root, err)
 	}
 	return nil
 }
 
-// dirSnap is a chore directory as a writer found it: each file's bytes
-// and index entry, plus the two files the writer may create.
+// dirSnap holds the working bytes and index entries of the definition paths
+// the writer will touch.
 type dirSnap struct {
 	rel   string
 	files []fileSnap
@@ -545,41 +560,21 @@ type fileSnap struct {
 	index   string // `git ls-files -s` line; "" when not in the index
 }
 
-func snapDir(root, rel string) (dirSnap, error) {
+func snapDefinition(root, rel string, paths []string) (dirSnap, error) {
 	snap := dirSnap{rel: rel}
-	paths := map[string]bool{rel + "/chore.json": true, rel + "/prompt.md": true}
-	err := filepath.WalkDir(filepath.Join(root, rel), func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		if !d.IsDir() {
-			r, err := filepath.Rel(root, p)
-			if err != nil {
-				return err
-			}
-			paths[filepath.ToSlash(r)] = true
-		}
-		return nil
-	})
-	if err != nil {
-		return snap, fmt.Errorf("chore: read %s: %w", rel, err)
-	}
 	fsRoot, err := os.OpenRoot(root)
 	if err != nil {
 		return snap, err
 	}
 	defer fsRoot.Close()
-	for p := range paths {
+	for _, p := range paths {
 		f := fileSnap{rel: p}
 		b, err := atomicfile.ReadRegular(fsRoot, p)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return snap, fmt.Errorf("chore: read %s: %w", p, err)
 		}
 		f.bytes, f.existed = b, err == nil
-		if f.index, err = git.Output(root, "ls-files", "-s", "--", p); err != nil {
+		if f.index, err = git.Output(root, "ls-files", "-s", "--", ":(literal)"+p); err != nil {
 			return snap, fmt.Errorf("chore: read index entry for %s: %w", p, err)
 		}
 		snap.files = append(snap.files, f)

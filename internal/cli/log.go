@@ -161,10 +161,10 @@ func logReadOperation(workflow, defaultStage string) sharedOperation {
 			}
 			start := min(q.Offset, len(out.Events))
 			end := start + min(q.Limit, len(out.Events)-start)
-			out.Events = out.Events[start:end]
 			if end < len(out.Events) {
 				out.Next = end
 			}
+			out.Events = out.Events[start:end]
 			return out, nil
 		})
 }
