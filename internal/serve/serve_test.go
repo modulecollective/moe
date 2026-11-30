@@ -763,7 +763,7 @@ func TestNewIdeaFormEmptyRoot(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
-	body := rr.Body.String()
+	body := htmlSection(t, rr.Body.String(), "</header>", "</main>")
 	if !strings.Contains(body, "no projects registered") {
 		t.Errorf("empty-root form should suggest `moe project add`, got:\n%s", body)
 	}
@@ -782,7 +782,7 @@ func TestNewIdeaFormWithProjects(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
-	body := rr.Body.String()
+	body := htmlSection(t, rr.Body.String(), "</header>", "</main>")
 	for _, want := range []string{
 		`<form`, `action="/idea/new"`,
 		`name="id"`, `name="body"`,
@@ -1120,7 +1120,7 @@ func TestIdeaPageRendersActionsForInProgressIdea(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
-	body := rr.Body.String()
+	body := htmlSection(t, rr.Body.String(), "</header>", "</main>")
 	assertTitled(t, body, "Edit the text.", "License the machine to start this idea as a sdlc run", "License one design turn", "Close this capture")
 	for _, want := range []string{
 		`<section class="actions">`,

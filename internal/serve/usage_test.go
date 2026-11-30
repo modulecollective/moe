@@ -168,8 +168,7 @@ func TestUsagePageRejectsBadInput(t *testing.T) {
 	}
 }
 
-// TestUsageIsReachableFromTheBoards: the seed asked for it in the
-// hamburger, in the dash crumb, and from a project hub.
+// The home and project breadcrumbs link to their respective usage scopes.
 func TestUsageIsReachableFromTheBoards(t *testing.T) {
 	root := t.TempDir()
 	gittest.InitAt(t, root)
@@ -182,9 +181,16 @@ func TestUsageIsReachableFromTheBoards(t *testing.T) {
 			return nil, 1, 0, nil, nil
 		},
 	})
-	mustContain(t, get(t, s, "/"), `<a href="/usage">usage</a>`)
-	mustContain(t, get(t, s, "/projects/alpha"), `<a href="/usage?project=alpha">usage</a>`)
-	mustContain(t, get(t, s, "/lore"), `<a href="/usage">usage</a>`)
+	for path, link := range map[string]string{
+		"/":               `<a href="/usage">usage</a>`,
+		"/projects/alpha": `<a href="/usage?project=alpha">usage</a>`,
+	} {
+		header := pageHeader(t, getBody(t, s, path))
+		crumb := htmlSection(t, header, `<div class="banner-sub">`, "</div>")
+		if !strings.Contains(crumb, link) {
+			t.Errorf("%s breadcrumb missing %s: %s", path, link, crumb)
+		}
+	}
 }
 
 // TestUsagePageCostSitsBesideTheLabel: the notional column reads

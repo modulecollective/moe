@@ -252,31 +252,31 @@ func TestNewIntentFormRendersIntentKind(t *testing.T) {
 	seedProject(t, root, "beta")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
-	rr := get(t, s, "/intent/new")
-	mustContain(t, rr,
+	body := htmlSection(t, getBody(t, s, "/intent/new"), "</header>", "</main>")
+	for _, want := range []string{
 		`<form`, `action="/intent/new"`,
 		`name="id"`, `name="body"`,
 		`placeholder="project/slug"`,
 		`<datalist`, `value="alpha/"`, `value="beta/"`,
 		`<textarea`,
 		`park intent`,
-	)
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("intent form missing %q\n%s", want, body)
+		}
+	}
 	for _, banned := range []string{`action="/idea/new"`, `name="workspace"`, `name="agent"`} {
-		if strings.Contains(rr.Body.String(), banned) {
-			t.Errorf("intent form must not carry %q\n%s", banned, rr.Body.String())
+		if strings.Contains(body, banned) {
+			t.Errorf("intent form must not carry %q\n%s", banned, body)
 		}
 	}
 }
 
-// TestNewIntentFormEmptyRoot: with nothing registered the form is
-// hidden behind the same empty state the idea door shows.
 func TestNewIntentFormEmptyRoot(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir()})
-
-	rr := get(t, s, "/intent/new")
-	mustContain(t, rr, "no projects registered")
-	if strings.Contains(rr.Body.String(), "<form") {
-		t.Errorf("empty-root form should hide the form entirely\n%s", rr.Body.String())
+	body := htmlSection(t, getBody(t, s, "/intent/new"), "</header>", "</main>")
+	if !strings.Contains(body, "no projects registered") || strings.Contains(body, "<form") {
+		t.Errorf("want the empty state in place of a capture form\n%s", body)
 	}
 }
 
