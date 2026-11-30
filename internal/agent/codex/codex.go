@@ -7,8 +7,10 @@
 // Two structural differences from claude shape the implementation:
 //
 //   - Codex generates session ids itself and does not (yet) accept a
-//     caller-supplied id, and MoE never resumes a codex session: every
-//     turn, interactive or one-shot, starts a new conversation. Codex
+//     caller-supplied id, and ordinary stages never resume: every stage
+//     turn, interactive or one-shot, starts a new conversation. The separate
+//     stable-workspace conversation adapter can resume an exact owned session.
+//     Codex
 //     records `developer_instructions` once, when the session is
 //     created, and silently drops the text a later `codex resume`
 //     passes, so a resumed stage would run on the first turn's canvas
