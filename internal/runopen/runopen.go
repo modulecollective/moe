@@ -111,7 +111,8 @@ type PromoteOptions struct {
 
 // Promoted is Promote's result. Run is the destination run's
 // metadata. MarkErr is non-nil when the destination opened but the
-// source idea's status bump (or its commit) failed; the caller should
+// source idea's status bump (or its commit) failed, or an origin-aware input
+// carry failed; the caller should
 // surface this as a warning, not a fatal — the destination is fully
 // open and carries a MoE-Idea trailer pointing back, so the
 // transition stays greppable.
@@ -855,10 +856,10 @@ func (s fileSnap) restore(root string, cause error) error {
 
 func bindOpenOrigin(projectID string, opts run.Options, origin *actionorigin.Origin) (trailers.Block, error) {
 	return origin.Bind(struct {
-		Project, ID, IDBase, Workflow, Workspace, Agent, SubjectFrom, ReopenOf, PromoteTo, SpawnedBy, Intent string
-		SeedDocs                                                                                             map[string]string
-		DesignOnly                                                                                           bool
-	}{projectID, opts.ID, opts.IDBase, opts.Workflow, opts.Workspace, opts.Agent, opts.SubjectFrom, opts.ReopenOf, opts.PromoteTo, opts.SpawnedBy, opts.Intent, opts.SeedDocs, opts.DesignOnly})
+		Project, ID, IDBase, Workflow, Workspace, Agent, SubjectFrom, ReopenOf, PromoteTo, SpawnedBy, Intent, Consent string
+		SeedDocs                                                                                                      map[string]string
+		DesignOnly                                                                                                    bool
+	}{projectID, opts.ID, opts.IDBase, opts.Workflow, opts.Workspace, opts.Agent, opts.SubjectFrom, opts.ReopenOf, opts.PromoteTo, opts.SpawnedBy, opts.Intent, opts.Trailers.Consent, opts.SeedDocs, opts.DesignOnly})
 }
 
 // FindOpenOrigin recovers creation alone. It does not allocate another slug,

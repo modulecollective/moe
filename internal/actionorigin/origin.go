@@ -25,6 +25,17 @@ type Origin struct {
 	Message      string
 }
 
+// Substep gives a multi-commit operation stable distinct effect identities while
+// retaining the original message authority. Hashing also bounds long action IDs.
+func (o *Origin) Substep(name string) *Origin {
+	if o == nil {
+		return nil
+	}
+	child := *o
+	child.Action = fmt.Sprintf("step-%x", sha256.Sum256([]byte(o.Action+"/"+name)))
+	return &child
+}
+
 // Bind includes the writer's actual validated arguments, not a caller-supplied
 // digest. A nil origin preserves the ordinary CLI/web writer's behavior.
 func (o *Origin) Bind(arguments any) (trailers.Block, error) {
@@ -49,6 +60,8 @@ type Receipt struct {
 	Run           string
 	InputAdded    string
 	InputAnswered string
+	InputCarried  string
+	PromotedTo    string
 }
 
 // Find must run under the domain writer's repository lock, before reading mutable
@@ -80,7 +93,7 @@ func Find(root string, bound trailers.Block) (Receipt, bool, error) {
 	if fields["MoE-Conversation"] != bound.Conversation || fields["MoE-Conversation-Turn"] != bound.ConversationTurn || fields["MoE-Conversation-Action"] != bound.ConversationAction || fields["MoE-Conversation-Message"] != bound.ConversationMessage || fields["MoE-Conversation-Arguments"] != bound.ConversationArguments {
 		return Receipt{}, false, ErrConflict
 	}
-	receipt := Receipt{Commit: strings.TrimSpace(parts[0]), Project: fields["MoE-Project"], Run: fields["MoE-Run"], InputAdded: fields["MoE-Input-Added"], InputAnswered: fields["MoE-Input-Answered"]}
+	receipt := Receipt{Commit: strings.TrimSpace(parts[0]), Project: fields["MoE-Project"], Run: fields["MoE-Run"], InputAdded: fields["MoE-Input-Added"], InputAnswered: fields["MoE-Input-Answered"], InputCarried: fields["MoE-Input-Carried"], PromotedTo: fields["MoE-Promoted-To"]}
 	if receipt.Project == "" || receipt.Run == "" {
 		return Receipt{}, false, errors.New("conversation action: receipt has no target")
 	}

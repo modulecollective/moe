@@ -129,6 +129,7 @@ type Block struct {
 	InputAdded     string
 	InputAsked     string
 	InputAnswered  string
+	InputCarried   string
 	InputDelivered string
 	// ChoreSkipped carries "<project>/<chore>" on the empty commit
 	// written by `moe chore skip`. Its commit time records that the
@@ -177,6 +178,7 @@ func (b Block) String() string {
 	write(&sb, "MoE-Input-Added", b.InputAdded)
 	write(&sb, "MoE-Input-Asked", b.InputAsked)
 	write(&sb, "MoE-Input-Answered", b.InputAnswered)
+	write(&sb, "MoE-Input-Carried", b.InputCarried)
 	write(&sb, "MoE-Input-Delivered", b.InputDelivered)
 	for _, v := range b.ChoreTouched {
 		write(&sb, "MoE-Chore-Touched", v)

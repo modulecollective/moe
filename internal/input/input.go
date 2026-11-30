@@ -447,10 +447,35 @@ func MarkDelivered(root, projectID, runID, docID string, ids []int, consent stri
 // left undelivered) — it costs one brief lock hold to find that out,
 // since the source read has to sit under the same lock as the write.
 func Carry(root, srcProject, srcRun, dstProject, dstRun, consent string) (int, error) {
+	return CarryWithOrigin(root, srcProject, srcRun, dstProject, dstRun, consent, nil)
+}
+
+// CarryWithOrigin journals a promotion's input-copy substep exactly once. A
+// receipt is checked before either record's mutable delivery or terminal state.
+func CarryWithOrigin(root, srcProject, srcRun, dstProject, dstRun, consent string, origin *actionorigin.Origin) (int, error) {
+	bound, err := bindCarryOrigin(origin, srcProject, srcRun, dstProject, dstRun, consent)
+	if err != nil {
+		return 0, err
+	}
 	var carried int
 	// One prepare closure reads both records: the lock is repo-wide, so
 	// a single hold covers the source read and the destination rewrite.
-	err := commit(root, Path(dstProject, dstRun), dstProject+"/"+dstRun, "input-carry", func() (File, string, error) {
+	err = commitWithOrigin(root, Path(dstProject, dstRun), dstProject+"/"+dstRun, "input-carry", bound, func() (File, string, error) {
+		if n, found, err := priorCarryOrigin(root, srcProject, srcRun, dstProject, dstRun, bound); err != nil {
+			return File{}, "", err
+		} else if found {
+			carried = n
+			return File{}, "", run.ErrNothingToCommit
+		}
+		if origin != nil {
+			md, err := run.Load(root, srcProject, srcRun)
+			if err != nil {
+				return File{}, "", err
+			}
+			if md.Workflow != "idea" || md.Status != run.StatusPromoted {
+				return File{}, "", errors.New("input: conversation carry requires the original promoted idea")
+			}
+		}
 		src, err := Load(root, srcProject, srcRun)
 		if err != nil {
 			return File{}, "", err
@@ -480,13 +505,11 @@ func Carry(root, srcProject, srcRun, dstProject, dstRun, consent string) (int, e
 
 		srcRef := fmt.Sprintf("%s/%s#%s", srcProject, srcRun, strings.Join(srcIDs, ","))
 		dstRef := fmt.Sprintf("%s/%s#%s", dstProject, dstRun, strings.Join(dstIDs, ","))
-		return dst, fmt.Sprintf("Carry %s → %s\n\n", srcRef, dstRef) +
-			trailers.Block{
-				Run:      dstRun,
-				Project:  dstProject,
-				Workflow: md.Workflow,
-				Consent:  consent,
-			}.String(), nil
+		bound.Run, bound.Project, bound.Workflow, bound.Consent = dstRun, dstProject, md.Workflow, consent
+		if origin != nil {
+			bound.InputCarried = srcRef + " " + dstRef
+		}
+		return dst, fmt.Sprintf("Carry %s → %s\n\n", srcRef, dstRef) + bound.String(), nil
 	})
 	if err != nil {
 		return 0, err
@@ -798,6 +821,53 @@ func findOriginEntry(root, projectID, runID string, bound trailers.Block, answer
 	err = repolock.With(root, repolock.Options{Purpose: "input-reconcile", Run: projectID + "/" + runID}, func() error {
 		var lookupErr error
 		entry, found, lookupErr = priorOriginEntry(root, projectID, runID, bound, answer)
+		return lookupErr
+	})
+	return
+}
+
+func bindCarryOrigin(origin *actionorigin.Origin, srcProject, srcRun, dstProject, dstRun, consent string) (trailers.Block, error) {
+	return origin.Bind(struct{ Kind, SourceProject, SourceRun, Project, Run, Consent string }{"carry", srcProject, srcRun, dstProject, dstRun, consent})
+}
+
+func priorCarryOrigin(root, srcProject, srcRun, dstProject, dstRun string, bound trailers.Block) (int, bool, error) {
+	receipt, found, err := actionorigin.Find(root, bound)
+	if err != nil || !found {
+		return 0, false, err
+	}
+	source, dest, ok := strings.Cut(receipt.InputCarried, " ")
+	srcIDs, srcOK := strings.CutPrefix(source, srcProject+"/"+srcRun+"#")
+	dstIDs, dstOK := strings.CutPrefix(dest, dstProject+"/"+dstRun+"#")
+	if !ok || !srcOK || !dstOK || receipt.Project != dstProject || receipt.Run != dstRun {
+		return 0, false, errors.New("input: invalid carry receipt")
+	}
+	sources, destinations := strings.Split(srcIDs, ","), strings.Split(dstIDs, ",")
+	if len(sources) != len(destinations) {
+		return 0, false, errors.New("input: unequal carry receipt IDs")
+	}
+	file, err := Load(root, dstProject, dstRun)
+	if err != nil {
+		return 0, false, err
+	}
+	for i, text := range destinations {
+		id, err := strconv.Atoi(text)
+		srcID, srcErr := strconv.Atoi(sources[i])
+		if err != nil || id <= 0 || id > len(file.Notes) || srcErr != nil || srcID <= 0 {
+			return 0, false, errors.New("input: carry receipt entry missing")
+		}
+	}
+	return len(destinations), true, nil
+}
+
+// FindCarryOrigin reads the copy receipt without appending another input entry.
+func FindCarryOrigin(root, srcProject, srcRun, dstProject, dstRun, consent string, origin *actionorigin.Origin) (count int, found bool, err error) {
+	bound, err := bindCarryOrigin(origin, srcProject, srcRun, dstProject, dstRun, consent)
+	if err != nil {
+		return 0, false, err
+	}
+	err = repolock.With(root, repolock.Options{Purpose: "input-carry-reconcile", Run: dstProject + "/" + dstRun}, func() error {
+		var lookupErr error
+		count, found, lookupErr = priorCarryOrigin(root, srcProject, srcRun, dstProject, dstRun, bound)
 		return lookupErr
 	})
 	return
