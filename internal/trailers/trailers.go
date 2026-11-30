@@ -49,15 +49,16 @@ const (
 // message ending in '\n'.
 type Block struct {
 	// Conversation marks original chat checkpoints without implying a stage turn.
-	Conversation          string
-	ConversationTurn      string
-	ConversationAction    string
-	ConversationMessage   string
-	ConversationArguments string
-	Run                   string
-	Project               string
-	Workflow              string
-	Document              string
+	Conversation           string
+	ConversationTurn       string
+	ConversationAction     string
+	ConversationMessage    string
+	ConversationArguments  string
+	ConversationCheckpoint string
+	Run                    string
+	Project                string
+	Workflow               string
+	Document               string
 	// Kind says what a commit is, for the four kinds a reader must tell
 	// apart and the other trailers cannot: a run's open, a stage's work
 	// turn, an advance marker and an archived diagnostic (the Kind*
@@ -148,6 +149,7 @@ func (b Block) String() string {
 	write(&sb, "MoE-Conversation-Action", b.ConversationAction)
 	write(&sb, "MoE-Conversation-Message", b.ConversationMessage)
 	write(&sb, "MoE-Conversation-Arguments", b.ConversationArguments)
+	write(&sb, "MoE-Conversation-Checkpoint", b.ConversationCheckpoint)
 	write(&sb, "MoE-Run", b.Run)
 	write(&sb, "MoE-Project", b.Project)
 	write(&sb, "MoE-Workflow", b.Workflow)

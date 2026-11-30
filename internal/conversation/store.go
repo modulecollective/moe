@@ -376,6 +376,11 @@ type fileSnapshot struct {
 }
 
 func commitFiles(root, msg string, updates []fileUpdate) error {
+	if _, err := os.Stat(checkpointPath(root)); err == nil {
+		return errors.New("conversation: pending checkpoint must be reconciled by its owner")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	snapshots := make([]fileSnapshot, 0, len(updates))
 	paths := make([]string, 0, len(updates))
 	for _, u := range updates {
@@ -411,23 +416,35 @@ func commitFiles(root, msg string, updates []fileUpdate) error {
 		snapshots = append(snapshots, fileSnapshot{u.path, b, b != nil, index})
 		paths = append(paths, u.path)
 	}
-	restore := func(cause error) error {
-		errs := []error{cause}
-		for _, s := range snapshots {
-			fields := strings.Fields(s.index)
-			if len(fields) == 0 {
-				errs = append(errs, git.Run(root, "update-index", "--force-remove", "--", s.path))
-			} else {
-				errs = append(errs, git.Run(root, "update-index", "--add", "--cacheinfo", fields[0]+","+fields[1]+","+s.path))
-			}
-			if s.exists {
-				errs = append(errs, atomicfile.Write(filepath.Join(root, s.path), s.body, 0o600))
-			} else if err := os.Remove(filepath.Join(root, s.path)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				errs = append(errs, err)
-			}
-		}
-		return fmt.Errorf("conversation: checkpoint failed: %w", errors.Join(errs...))
+
+	pending := pendingCheckpoint{Version: Version, ID: randomID()}
+	var err error
+	pending.Before, err = git.HEAD(root)
+	if err != nil {
+		return err
 	}
+	for i, s := range snapshots {
+		pending.Files = append(pending.Files, pendingFile{Path: s.path, Before: s.body, Existed: s.exists, Index: s.index, After: updates[i].body})
+	}
+	marker, err := json.Marshal(pending)
+	if err != nil {
+		return err
+	}
+	if err := durableCheckpoint(root, marker); err != nil {
+		return err
+	}
+	restore := func(cause error) error {
+		var rollback []error
+		for _, s := range snapshots {
+			rollback = append(rollback, s.restore(root))
+		}
+		if err := errors.Join(rollback...); err != nil {
+			return fmt.Errorf("conversation: checkpoint failed, rollback also failed: %w", errors.Join(cause, err))
+		}
+		return fmt.Errorf("conversation: checkpoint failed: %w", errors.Join(cause, removeCheckpoint(root)))
+	}
+	msg += (trailers.Block{ConversationCheckpoint: pending.ID}).String()
+
 	for _, u := range updates {
 		if err := atomicfile.Write(filepath.Join(root, u.path), u.body, 0o600); err != nil {
 			return restore(err)
@@ -438,6 +455,9 @@ func commitFiles(root, msg string, updates []fileUpdate) error {
 	}
 	if err := git.Run(root, append([]string{"commit", "--only", "-m", msg, "--"}, paths...)...); err != nil {
 		return restore(err)
+	}
+	if err := removeCheckpoint(root); err != nil {
+		return fmt.Errorf("conversation: checkpoint committed; recovery receipt still pending: %w", err)
 	}
 	return nil
 }

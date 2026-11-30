@@ -1,0 +1,229 @@
+package conversation
+
+import (
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/modulecollective/moe/internal/atomicfile"
+	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/repolock"
+	"github.com/modulecollective/moe/internal/trailers"
+)
+
+// This is a short-lived rollback receipt, never conversation authority. It is
+// removed after commit/rollback. A process can die between writing tracked bytes
+// and updating HEAD; the spool alone cannot safely undo its leftover index.
+type pendingCheckpoint struct {
+	Version int           `json:"version"`
+	ID      string        `json:"id"`
+	Before  string        `json:"before"`
+	Files   []pendingFile `json:"files"`
+}
+
+type pendingFile struct {
+	Path    string `json:"path"`
+	Before  []byte `json:"before"`
+	Existed bool   `json:"existed"`
+	Index   string `json:"index"`
+	After   []byte `json:"after"`
+}
+
+func checkpointPath(root string) string {
+	return filepath.Join(root, ".moe", "conversation", "checkpoint.json")
+}
+
+func durableCheckpoint(root string, body []byte) error {
+	path := checkpointPath(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if err := atomicfile.Write(path, body, 0o600); err != nil {
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	syncErr := f.Sync()
+	closeErr := f.Close()
+	if err := errors.Join(syncErr, closeErr); err != nil {
+		return err
+	}
+	return syncCheckpointDir(root)
+}
+
+func syncCheckpointDir(root string) error {
+	dir, err := os.Open(filepath.Dir(checkpointPath(root)))
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
+}
+
+var removeCheckpoint = func(root string) error {
+	if err := os.Remove(checkpointPath(root)); err != nil {
+		return err
+	}
+	return syncCheckpointDir(root)
+}
+
+func validCheckpointPath(path string) bool {
+	if path == statePath {
+		return true
+	}
+	rest, ok := strings.CutPrefix(path, Directory+"/")
+	if !ok {
+		return false
+	}
+	day, name, ok := strings.Cut(rest, "/")
+	if !ok {
+		return false
+	}
+	if _, err := time.Parse("2006-01-02", day); err != nil {
+		return false
+	}
+	id, ok := strings.CutSuffix(name, ".jsonl")
+	return ok && idPattern.MatchString(id)
+}
+
+// recoverCheckpoint runs under repolock and only with the conversation lifetime
+// guard held. It restores an interrupted transaction, or recognizes its exact
+// committed receipt before deciding what to do with the live suffix.
+func recoverCheckpoint(root string) error {
+	body, err := os.ReadFile(checkpointPath(root))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var pending pendingCheckpoint
+	if err := decode(body, &pending); err != nil {
+		return fmt.Errorf("%w: checkpoint receipt: %v", ErrMalformed, err)
+	}
+	if pending.Version != Version || !idPattern.MatchString(pending.ID) || len(pending.Files) < 1 || len(pending.Files) > 2 {
+		return fmt.Errorf("%w: checkpoint receipt", ErrMalformed)
+	}
+	oid, parseErr := hex.DecodeString(pending.Before)
+	if parseErr != nil || (len(oid) != 20 && len(oid) != 32) {
+		return fmt.Errorf("%w: checkpoint base", ErrMalformed)
+	}
+	before, err := git.RevParse(root, pending.Before+"^{commit}")
+	if err != nil || before != pending.Before {
+		return fmt.Errorf("%w: checkpoint base", ErrMalformed)
+	}
+	receipt, err := git.Output(root, "log", "-1", "--format=%H", "--grep", trailers.GrepPattern("MoE-Conversation-Checkpoint", pending.ID), "--")
+	if err != nil {
+		return err
+	}
+	committed := strings.TrimSpace(receipt) != ""
+	seen := map[string]bool{}
+	var restore []fileSnapshot
+	for _, f := range pending.Files {
+		if !validCheckpointPath(f.Path) || seen[f.Path] {
+			return fmt.Errorf("%w: checkpoint paths", ErrMalformed)
+		}
+		seen[f.Path] = true
+		fields := strings.Fields(f.Index)
+		if len(fields) != 0 && (len(fields) != 4 || fields[2] != "0" || fields[3] != f.Path) {
+			return fmt.Errorf("%w: checkpoint index", ErrMalformed)
+		}
+		current, readErr := os.ReadFile(filepath.Join(root, f.Path))
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			return readErr
+		}
+		exists := readErr == nil
+		// Refuse later operator edits instead of treating private recovery state as
+		// permission to overwrite anything now occupying these paths.
+		if !(exists && bytes.Equal(current, f.After)) && !(exists == f.Existed && bytes.Equal(current, f.Before)) {
+			return fmt.Errorf("conversation: checkpoint path changed since interruption: %s", f.Path)
+		}
+		index, err := git.Output(root, "ls-files", "-s", "--", f.Path)
+		if err != nil {
+			return err
+		}
+		if index != f.Index && strings.TrimSpace(index) != "" {
+			indexFields := strings.Fields(index)
+			if len(indexFields) != 4 || indexFields[0] != "100644" || indexFields[2] != "0" {
+				return fmt.Errorf("conversation: checkpoint index changed: %s", f.Path)
+			}
+			staged, err := git.Output(root, "show", ":"+f.Path)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal([]byte(staged), f.After) {
+				return fmt.Errorf("conversation: checkpoint index changed: %s", f.Path)
+			}
+		} else if strings.TrimSpace(index) == "" && strings.TrimSpace(f.Index) != "" {
+			return fmt.Errorf("conversation: checkpoint index removed: %s", f.Path)
+		}
+		if committed {
+			// A completed commit may have died before publishing its updated index.
+			// Use its committed blobs, never rerun the operation or append old events.
+			entry, err := git.Output(root, "ls-tree", "HEAD", "--", f.Path)
+			if err != nil {
+				return err
+			}
+			entryFields := strings.Fields(entry)
+			if len(entryFields) != 4 || entryFields[0] != "100644" {
+				return fmt.Errorf("conversation: committed checkpoint missing %s", f.Path)
+			}
+			canonical, err := git.Output(root, "show", "HEAD:"+f.Path)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal([]byte(canonical), f.After) {
+				return fmt.Errorf("conversation: committed checkpoint subsequently changed: %s", f.Path)
+			}
+			restore = append(restore, fileSnapshot{path: f.Path, body: []byte(canonical), exists: true, index: entryFields[0] + " " + entryFields[2] + " 0\t" + f.Path + "\n"})
+		} else {
+			changed, err := git.Output(root, "diff", pending.Before, "HEAD", "--name-only", "--", f.Path)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(changed) != "" {
+				return fmt.Errorf("conversation: uncommitted checkpoint base changed: %s", f.Path)
+			}
+			restore = append(restore, fileSnapshot{path: f.Path, body: f.Before, exists: f.Existed, index: f.Index})
+		}
+	}
+	// Only after validating every file may recovery modify any of them.
+	for _, f := range restore {
+		if err := f.restore(root); err != nil {
+			return err
+		}
+	}
+	return removeCheckpoint(root)
+}
+
+func (o *Owner) recoverCheckpoint(store *Store) error {
+	if err := o.check(store); err != nil {
+		return err
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return repolock.With(store.Root, repolock.Options{Purpose: "conversation-recover-checkpoint"}, func() error { return recoverCheckpoint(store.Root) })
+}
+
+func (s fileSnapshot) restore(root string) error {
+	fields := strings.Fields(s.index)
+	var indexErr error
+	if len(fields) == 0 {
+		indexErr = git.Run(root, "update-index", "--force-remove", "--", s.path)
+	} else {
+		indexErr = git.Run(root, "update-index", "--add", "--cacheinfo", fields[0]+","+fields[1]+","+s.path)
+	}
+	var fileErr error
+	if s.exists {
+		fileErr = atomicfile.Write(filepath.Join(root, s.path), s.body, 0o600)
+	} else if err := os.Remove(filepath.Join(root, s.path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		fileErr = err
+	}
+	return errors.Join(indexErr, fileErr)
+}

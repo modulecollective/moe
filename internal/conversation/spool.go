@@ -187,6 +187,9 @@ func (o *Owner) Recover(store *Store, at time.Time) error {
 	if err := o.check(store); err != nil {
 		return err
 	}
+	if err := o.recoverCheckpoint(store); err != nil {
+		return err
+	}
 	head, state, err := store.snapshot()
 	if err != nil {
 		return err
