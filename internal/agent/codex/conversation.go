@@ -18,6 +18,9 @@ import (
 	"github.com/modulecollective/moe/internal/transcript"
 )
 
+const conversationToolInstructions = `Call the named tools in the mcp__moe namespace directly.
+For the first page of the whole board, call mcp__moe.read_state({"offset":0,"limit":10}). Omit project to read across projects.`
+
 func conversationArgs(r agent.ConversationRequest) ([]string, []string, error) {
 	if len(r.MCP.Tools) == 0 {
 		return nil, nil, errors.New("codex conversation: named MCP tools required")
@@ -25,7 +28,7 @@ func conversationArgs(r agent.ConversationRequest) ([]string, []string, error) {
 	quote := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 	args := []string{"exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
 		"-c", "approval_policy=\"never\"",
-		"-c", "developer_instructions=" + tomlMultilineBasic(r.Instructions),
+		"-c", "developer_instructions=" + tomlMultilineBasic(r.Instructions+"\n"+conversationToolInstructions),
 		"-c", `permissions.moe-conversation.filesystem={ ":root"="read", ` + quote(r.Cwd) + `="write" }`,
 		"-c", "permissions.moe-conversation.network.enabled=false",
 		"-c", "default_permissions=\"moe-conversation\"",
@@ -36,6 +39,8 @@ func conversationArgs(r agent.ConversationRequest) ([]string, []string, error) {
 		"-c", "web_search=\"disabled\"",
 		"-c", "mcp_servers.moe.command=" + quote(r.MCP.Command),
 		"-c", "mcp_servers.moe.args=" + quote(r.MCP.Args),
+		// Expose named tools directly even when the model defaults to code mode.
+		"-c", `mcp_servers.moe.omit_tools_from=["code_mode","deferred"]`,
 		"-c", "mcp_servers.moe.enabled_tools=" + quote(r.MCP.Tools)}
 	var env []string
 	var envNames []string

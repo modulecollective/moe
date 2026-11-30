@@ -2,9 +2,12 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -149,6 +152,65 @@ func TestConversationWorkerExactResumeAndBackendHandoffUseCurrentOriginals(t *te
 		if !strings.Contains(call.Instructions, "At the start of every turn, use read_state") || call.MCP.Env["MOE_CONVERSATION_ROOT"] != store.Root || call.MCP.Env["MOE_CONVERSATION_MESSAGE"] == "" || len(call.MCP.Tools) != 9 {
 			t.Fatalf("role/tool authority missing: %+v", call)
 		}
+	}
+}
+
+func TestConversationWorkerReplacesOldCodexPolicyAndResumesNewCheckpoint(t *testing.T) {
+	for _, backend := range []string{"codex", "claude"} {
+		t.Run(backend, func(t *testing.T) {
+			store, f := conversationWorkerFixture(t)
+			const model = "chosen-model"
+			policy := fmt.Sprintf("conversation.turn {agent:%s;model-%s:%s;}", backend, backend, model)
+			gittest.WriteAndCommit(t, store.Root, stylesheet.FileName, policy, "select backend")
+			now := time.Now()
+			original, err := store.Accept("old", "Old policy greeting.", now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer, err := conversation.NewEvent(original.Reference.ID, 2, now, conversation.Assistant, conversation.Message{ID: "old-answer", Text: "Original archived reply."})
+			if err != nil {
+				t.Fatal(err)
+			}
+			done, err := conversation.NewEvent(original.Reference.ID, 3, now, conversation.Terminal, conversation.TurnStatus{State: "completed"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cwd := filepath.Join(store.Root, ".moe", "conversation", "agent")
+			oldBody, err := json.Marshal([]any{"conversation-permissions-v2", store.Root, cwd, backend, model, conversationRole, conversation.ToolDefinitions(), 20, 64 << 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := &conversation.NativeCheckpoint{Backend: backend, Model: model, SessionID: "00000000-0000-4000-8000-000000000042",
+				Fingerprint: fmt.Sprintf("%x", sha256.Sum256(oldBody)), TurnID: original.Reference.ID}
+			if err := store.Checkpoint(original.Reference.ID, append(original.Events, answer, done), old); err != nil {
+				t.Fatal(err)
+			}
+
+			turn, result, err := driveConversationWorker(t, store, "upgrade", "Can you see the board?")
+			if err != nil || result.Native == nil {
+				t.Fatalf("first turn after upgrade: %+v %v", result, err)
+			}
+			next := *result.Native
+			replaced := slices.ContainsFunc(turn.Events, func(e conversation.Event) bool { return e.Kind == conversation.SessionReplacement })
+			if backend == "codex" {
+				if !replaced || f.calls[0].SessionID != "" || next.Fingerprint == old.Fingerprint || next.SessionID == old.SessionID {
+					t.Fatalf("Codex reused the old policy: %+v", next)
+				}
+				if !strings.Contains(f.calls[0].Prompt, original.Reference.ID) || !strings.Contains(f.calls[0].Prompt, "Original archived reply.") {
+					t.Fatal("Codex replacement lost the original archived reply")
+				}
+			} else if replaced || f.calls[0].SessionID != old.SessionID || next.Fingerprint != old.Fingerprint {
+				t.Fatalf("Claude replaced a compatible checkpoint: %+v", next)
+			}
+
+			_, result, err = driveConversationWorker(t, store, "next", "Read the board again.")
+			if err != nil || result.Native == nil || f.calls[1].SessionID != next.SessionID || result.Native.Fingerprint != next.Fingerprint {
+				t.Fatalf("next turn did not resume the compatible checkpoint: %+v %v", result, err)
+			}
+			if strings.Contains(f.calls[1].Prompt, "Original archived reply.") || !strings.Contains(f.calls[1].Prompt, "Read the board again.") {
+				t.Fatal("compatible resume replayed an original or lost the new message")
+			}
+		})
 	}
 }
 

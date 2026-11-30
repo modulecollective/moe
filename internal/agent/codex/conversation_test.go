@@ -69,7 +69,18 @@ func TestConversationNativeStreamAndAppendedCompactionKeepOriginalEvidence(t *te
 	if string(prompt) != req.Prompt {
 		t.Fatal("current message changed on stdin")
 	}
-	for _, part := range []string{"--ignore-user-config\n", "--ignore-rules\n", "features.shell_tool=false\n", "features.apps=false\n", "features.plugins=false\n", "features.hooks=false\n", "features.multi_agent_v2=false\n", `mcp_servers.moe.tools={"read_state"={approval_mode="approve"},"open_idea"={approval_mode="approve"}}`, `mcp_servers.moe.env_vars=["MOE_CONVERSATION_GENERATION"]`, "resume\n" + conversationSession + "\n-\n", `":root"="read"`} {
+	for _, part := range []string{
+		"--ignore-user-config\n", "--ignore-rules\n", "features.shell_tool=false\n",
+		"features.apps=false\n", "features.plugins=false\n", "features.hooks=false\n",
+		"features.multi_agent_v2=false\n", "features.code_mode_host=false\n",
+		`mcp_servers.moe.omit_tools_from=["code_mode","deferred"]` + "\n",
+		`mcp_servers.moe.enabled_tools=["read_state","open_idea"]` + "\n",
+		`mcp_servers.moe.tools={"read_state"={approval_mode="approve"},"open_idea"={approval_mode="approve"}}`,
+		`mcp_servers.moe.env_vars=["MOE_CONVERSATION_GENERATION"]`,
+		"stable instructions\nCall the named tools in the mcp__moe namespace directly.",
+		`mcp__moe.read_state({"offset":0,"limit":10})`,
+		"resume\n" + conversationSession + "\n-\n", `":root"="read"`,
+	} {
 		if !strings.Contains(string(argv), part) {
 			t.Fatalf("missing policy %q in %s", part, argv)
 		}
