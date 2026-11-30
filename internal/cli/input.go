@@ -12,7 +12,7 @@
 // nothing: it writes one journal commit, which moves the journal tip, so
 // an armed serve's next heartbeat offers the project to a pulse and the
 // ordinary kick carries the thread on. The expedite path is a
-// hand-typed `moe pulse new --dynamic <project>`.
+// hand-typed `moe pulse new --dynamic`.
 package cli
 
 import (
@@ -62,7 +62,7 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "Starts nothing: the note is available to the next agent turn and can")
 		moePrintln(stderr, "make eligible work actionable for an armed serve's sweep. Project")
 		moePrintln(stderr, "mode, readiness, and occupancy still apply. A hand-typed")
-		moePrintln(stderr, "`moe pulse new --dynamic <project>` is the expedite path.")
+		moePrintln(stderr, "`moe pulse new --dynamic` is the expedite path.")
 	}
 	return inputWrite(fs, args, stdout, stderr, "input add",
 		func(root, projectID, runID, text string) (input.Entry, error) {

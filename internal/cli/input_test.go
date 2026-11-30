@@ -178,6 +178,16 @@ func TestPendingNoteIsNotAnAdvanceMarker(t *testing.T) {
 	}
 }
 
+func TestInputAddHelpShowsBureaucracyWidePulse(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := Run([]string{"input", "add", "--help"}, &out, &errb); code != 2 || out.Len() != 0 {
+		t.Fatalf("exit=%d stdout=%q stderr=%q", code, out.String(), errb.String())
+	}
+	if want := "`moe pulse new --dynamic`"; !strings.Contains(errb.String(), want) {
+		t.Errorf("input add help missing %q:\n%s", want, errb.String())
+	}
+}
+
 // The three verbs, end to end through their argv entry points: what the
 // operator types, and what they read back.
 func TestInputVerbs(t *testing.T) {
