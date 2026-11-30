@@ -12,10 +12,8 @@ import (
 // — about how `moe serve` should front its runs. Declaring nothing
 // keeps today's read-only per-run page; the decl is the opt-in.
 //
-// The web-visible stage set is not declared directly: it defaults to
-// every registered stage verb (group.Lookup(stage) != nil), with
-// excludeStages carving out the exceptions. sdlc excludes push —
-// push stays terminal/CLI-only, a recorded decision.
+// The run page offers each registered stage verb (group.Lookup(stage) != nil)
+// except those listed in excludeStages.
 type serveWorkflowDecl struct {
 	// excludeStages are registered stage verbs the web must not act on.
 	excludeStages []string

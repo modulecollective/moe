@@ -112,10 +112,7 @@ func init() {
 	w.RetireStage("test", "build")
 	RegisterWorkflow(w)
 
-	// Serve declaration: offer sdlc as an idea tag destination, and let
-	// the web mark sdlc stages advanced. push is excluded — a marker on
-	// push would satisfy the ladder without anything ever being pushed,
-	// and push stays terminal/CLI-only anyway, a recorded decision.
+	// A web advance marker on push would complete the ladder without shipping.
 	registerServeWorkflow("sdlc", serveWorkflowDecl{
 		excludeStages: []string{"push"},
 		tagTarget:     true,
