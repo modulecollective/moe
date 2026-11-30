@@ -60,53 +60,6 @@ func rowsByKey(t *testing.T, runs []*run.Metadata, next map[string]NextDecision,
 	return m
 }
 
-// TestChatInProgressRendersOpenResumeNeverDone is the core of the
-// "chat is never done" change: whether the operator has never chatted
-// (next stage "chat") or has walked the single stage (Done), an
-// in-progress chat renders one resumable ACTIVE row — never the
-// `done · close?` nag that fires for multi-stage workflows.
-func TestChatInProgressRendersOpenResumeNeverDone(t *testing.T) {
-	md := &run.Metadata{ID: "ponder", Project: "moe", Workflow: ChatWorkflow, Status: run.StatusInProgress}
-	for name, dec := range map[string]NextDecision{
-		"never-chatted": {Stage: ChatDocID, Perpetual: true},
-		"chatted-done":  {Stage: ChatDocID, Done: true, Perpetual: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, ok := rowsByKey(t, []*run.Metadata{md}, map[string]NextDecision{"ponder": dec}, nil)["moe/ponder"]
-			if !ok {
-				t.Fatal("chat run missing from rows")
-			}
-			if r.Bucket != BucketActiveRuns {
-				t.Fatalf("bucket=%v want ACTIVE", r.Bucket)
-			}
-			if r.Note != "chat:open · resume?" {
-				t.Fatalf("note=%q want %q", r.Note, "chat:open · resume?")
-			}
-			if strings.Contains(r.Note, "done") {
-				t.Fatalf("chat note must never say done: %q", r.Note)
-			}
-			if r.Stage != ChatDocID {
-				t.Fatalf("stage=%q want %q (bare stage name)", r.Stage, ChatDocID)
-			}
-		})
-	}
-}
-
-// TestChatInProgressPreservesRunningMarker: a chat row with an open
-// session keeps the live `[running]` marker, same as any active row.
-func TestChatInProgressPreservesRunningMarker(t *testing.T) {
-	md := &run.Metadata{ID: "ponder", Project: "moe", Workflow: ChatWorkflow, Status: run.StatusInProgress}
-	r := rowsByKey(t, []*run.Metadata{md},
-		map[string]NextDecision{"ponder": {Stage: ChatDocID, Perpetual: true}},
-		map[string][]string{"ponder": {ChatDocID}})["moe/ponder"]
-	if r.Note != "chat:open · resume? [running]" {
-		t.Fatalf("note=%q want %q", r.Note, "chat:open · resume? [running]")
-	}
-	if r.RunningDoc != ChatDocID {
-		t.Fatalf("runningDoc=%q want %q", r.RunningDoc, ChatDocID)
-	}
-}
-
 // TestPerpetualDoneRendersRepeatableStageNotCloseNag exercises the
 // generic perpetual-done branch: a non-chat perpetual workflow whose
 // stages are all walked renders its repeatable stage (`wf:stage`), not
@@ -178,20 +131,6 @@ func TestCrossProjectSameSlugRowsDontBleed(t *testing.T) {
 	}
 }
 
-// TestChatClosedRendersResumeInCompleted: a closed chat stays in
-// COMPLETED (close is a soft archive) but advertises `· resume?` —
-// re-entry is cheap. No hasBeenReopened gate; chat has no reopen chain.
-func TestChatClosedRendersResumeInCompleted(t *testing.T) {
-	md := &run.Metadata{ID: "ponder", Project: "moe", Workflow: ChatWorkflow, Status: run.StatusClosed}
-	r := rowsByKey(t, []*run.Metadata{md}, nil, nil)["moe/ponder"]
-	if r.Bucket != BucketCompletedRuns {
-		t.Fatalf("bucket=%v want COMPLETED", r.Bucket)
-	}
-	if r.Note != "chat:closed · resume?" {
-		t.Fatalf("note=%q want %q", r.Note, "chat:closed · resume?")
-	}
-}
-
 // TestMergedSDLCRendersReopenHint: a merged sdlc run whose reopen chain
 // is unextended advertises `· reopen?`. The merged row is where the
 // operator looks for "how do I keep going", and the gesture they used to
@@ -235,8 +174,8 @@ func TestMergedSDLCSuppressesReopenHintOnceReopened(t *testing.T) {
 func TestMergedNonSDLCHasNoReopenHint(t *testing.T) {
 	md := &run.Metadata{ID: "groom", Project: "moe", Workflow: "chat", Status: run.StatusMerged}
 	r := rowsByKey(t, []*run.Metadata{md}, nil, nil)["moe/groom"]
-	if r.Note != "chat:merged" {
-		t.Fatalf("note=%q want %q", r.Note, "chat:merged")
+	if r.Note != "chat:retired · history" {
+		t.Fatalf("note=%q want %q", r.Note, "chat:retired · history")
 	}
 }
 
@@ -246,7 +185,7 @@ func chainHead(project, id string) *run.Metadata {
 
 // TestServeCluster pins the one line the CLI banner and the web header
 // both carry. The compressions matter: "next 15m" not "next sweep in
-// 15m", "browse-only" without the parenthetical restating it, and no
+// 15m", "unarmed" without the parenthetical restating it, and no
 // failing token at all on a healthy board.
 func TestServeCluster(t *testing.T) {
 	for _, tc := range []struct {
@@ -261,14 +200,14 @@ func TestServeCluster(t *testing.T) {
 	}{
 		{name: "armed", armed: true, up: "4m", next: "15m", want: "serve armed · up 4m · next 15m"},
 		{name: "armed, no tick scheduled", armed: true, up: "4m", want: "serve armed · up 4m"},
-		{name: "unarmed", up: "2h 5m", want: "serve browse-only · up 2h 5m"},
+		{name: "unarmed", up: "2h 5m", want: "serve unarmed · up 2h 5m"},
 		{
 			name: "one failing", armed: true, up: "4m", next: "15m", failing: 1,
 			want: "serve armed · up 4m · next 15m · 1 failing",
 		},
 		{
 			name: "unarmed with failures", up: "4m", failing: 3,
-			want: "serve browse-only · up 4m · 3 failing",
+			want: "serve unarmed · up 4m · 3 failing",
 		},
 		// The host rides after uptime, armed only: an unarmed serve runs
 		// no jobs and picks no host.
@@ -296,14 +235,14 @@ func TestServeCluster(t *testing.T) {
 			modes: ModeCounts{Safe: 1}, failing: 2,
 			want: "serve armed · up 4m · next 15m · 2 failing",
 		},
-		// A browse-only serve has no clock, but the modes are still the
+		// A unarmed serve has no clock, but the modes are still the
 		// operator's standing answer for when one arms — and unlike a
 		// hold on the whole clock they promise nothing about sweeps that
 		// were never going to happen.
 		{
 			name: "unarmed with a paused project", up: "4m",
 			modes: ModeCounts{Paused: 1},
-			want:  "serve browse-only · up 4m · 1 paused",
+			want:  "serve unarmed · up 4m · 1 paused",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -462,6 +401,16 @@ func TestRenderIndexedPlacesRows(t *testing.T) {
 			}
 		case lines[i] < 0 || !strings.Contains(out[lines[i]], "p/"+r.Run):
 			t.Errorf("%s placed at %d: %q", r.Run, lines[i], out[max(lines[i], 0)])
+		}
+	}
+}
+
+func TestRetiredProjectChatsStayReadableWithoutResumeHints(t *testing.T) {
+	for _, status := range []string{run.StatusInProgress, run.StatusClosed} {
+		md := &run.Metadata{ID: "ponder", Project: "moe", Workflow: ChatWorkflow, Status: status}
+		row := rowsByKey(t, []*run.Metadata{md}, nil, nil)["moe/ponder"]
+		if row.Bucket != BucketCompletedRuns || row.Note != "chat:retired · history" || row.Stage != "" {
+			t.Fatalf("retired row: %+v", row)
 		}
 	}
 }

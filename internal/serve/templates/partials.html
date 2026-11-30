@@ -45,7 +45,7 @@
 {{end}}
 
 {{/* The dash's first section: the survey's state, its pause, and what the
-     operator has told it. The status line keeps data-serve-cluster so the
+     current admission. The status line keeps data-serve-cluster so the
      five-second refresh keeps the countdown and pause summary current. */}}
 {{define "pulsesection"}}
   <section class="dash-section pulse-section" id="pulse">
@@ -53,42 +53,7 @@
     <p class="pulse-status"><a href="/serve" data-serve-cluster>{{.Serve.Cluster}}</a>{{with .Pulse.LastRun}} · last <a href="/run/{{.}}">{{.}}</a> {{$.Pulse.LastAgo}}{{end}}</p>
     <p class="pulse-status" data-pulse-quota {{if not .Pulse.Quota}}hidden{{end}}>{{.Pulse.Quota}}</p>
     {{template "pause_control.html" .Serve.Pause}}
-    <form method="post" action="/pulse/note" class="input-reply pulse-note-form">
-      <textarea name="text" rows="2" placeholder="tell the next pulse — work to start, what comes first" required></textarea>
-      <button class="action" type="submit" title="{{tip "pulse-note"}}">send</button>
-    </form>
-    {{if or .Pulse.Pending .Pulse.Read}}
-    <ul class="rows pulse-notes">
-      {{range .Pulse.Pending}}
-      <li class="row pulse-note">
-        <span class="slug">#{{.ID}}</span>
-        <span class="pulse-state" data-pulse-waiting>▒ waiting · {{$.Pulse.Waiting}}</span>
-        <span class="note pulse-text">{{.Text}}</span>
-      </li>
-      {{end}}
-      {{range .Pulse.Read}}
-      <li class="row pulse-note read">
-        <span class="slug">#{{.ID}}</span>
-        <span class="pulse-state">░ read by <a href="/run/{{.ReadBy}}">{{.ReadBy}}</a></span>
-        <span class="note pulse-text">{{.Text}}</span>
-      </li>
-      {{end}}
-    </ul>
-    {{end}}
   </section>
-  <script>
-  // Ctrl/Cmd+Enter sends the note; the plain form works without this.
-  (function () {
-    var form = document.querySelector('.pulse-note-form');
-    if (!form) return;
-    form.querySelector('textarea').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && this.value.trim()) {
-        e.preventDefault();
-        form.submit();
-      }
-    });
-  })();
-  </script>
 {{end}}
 
 {{define "servepanel"}}
@@ -99,7 +64,7 @@
          here. Compact by exception — an all-auto board says nothing. */}}
     <h2><span>serve
       {{if .Armed}}<span class="count">(armed · up {{.Up}}{{with .Host}} · {{.}}{{end}}{{if .NextSweep}} · next sweep in {{.NextSweep}}{{end}}{{if .LastTick}} · last tick {{.LastTick}}{{end}}{{if .Paused}} · {{.Paused}} paused{{end}}{{with .Push.Item}} · {{.}}{{end}})</span>
-      {{else}}<span class="count">(browse-only · up {{.Up}}{{if .Paused}} · {{.Paused}} paused{{end}}{{with .Push.Item}} · {{.}}{{end}})</span>{{end}}
+      {{else}}<span class="count">(unarmed · up {{.Up}}{{if .Paused}} · {{.Paused}} paused{{end}}{{with .Push.Item}} · {{.}}{{end}})</span>{{end}}
     </span></h2>
     {{with .HostError}}<p class="serve-state failed">{{.}}</p>{{end}}
     {{if or .Projects .QuietCount .Push.State}}
@@ -304,9 +269,7 @@ document.getElementById('theme-toggle').addEventListener('click', function () {
         if (cluster) cluster.textContent = m.__serve_cluster;
         var quota = document.querySelector('[data-pulse-quota]');
         if (quota) { quota.textContent = m.__pulse_quota || ''; quota.hidden = !m.__pulse_quota; }
-        document.querySelectorAll('[data-pulse-waiting]').forEach(function (el) {
-          el.textContent = '▒ waiting · ' + m.__pulse_waiting;
-        });
+
         var clock = document.querySelector('[data-clock]');
         if (clock && m.__clock) clock.textContent = m.__clock;
         var agent = document.getElementById('agent-default');

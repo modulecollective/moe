@@ -519,8 +519,8 @@ func TestDashFilterByWorkflow(t *testing.T) {
 	trailerstest.SeedRun(t, root, "tele", "fix-it", "sdlc", run.StatusInProgress)
 	trailerstest.SeedRun(t, root, "tele", "lookup", "chat", run.StatusInProgress)
 
-	got := runList(t, "--workflow", "chat")
-	if want := "tele/lookup\tchat\tchat:open · resume?\n"; got != want {
+	got := runList(t, "--all", "--workflow", "chat")
+	if want := "tele/lookup\tchat\tchat:retired · history\n"; got != want {
 		t.Fatalf("run list --workflow chat = %q, want %q", got, want)
 	}
 }
@@ -535,8 +535,8 @@ func TestDashFilterCombined(t *testing.T) {
 	trailerstest.SeedRun(t, root, "foo", "lookup", "chat", run.StatusInProgress)
 	trailerstest.SeedRun(t, root, "bar", "lookup", "chat", run.StatusInProgress)
 
-	got := runList(t, "--project", "foo", "--workflow", "chat")
-	if want := "foo/lookup\tchat\tchat:open · resume?\n"; got != want {
+	got := runList(t, "--all", "--project", "foo", "--workflow", "chat")
+	if want := "foo/lookup\tchat\tchat:retired · history\n"; got != want {
 		t.Fatalf("run list --project foo --workflow chat = %q, want %q", got, want)
 	}
 }

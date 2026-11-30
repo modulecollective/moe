@@ -139,6 +139,13 @@ func TestRunNewFromIdeaSeedsFirstStageAndPromotesSource(t *testing.T) {
 }
 
 func TestRunNewFromIdeaWorksForNonSdlcFirstStage(t *testing.T) {
+	w := NewWorkflow("test-first-stage")
+	w.RegisterStage("draft")
+	RegisterWorkflow(w)
+	g := NewCommandGroup(w.Name, "fixture")
+	g.Register(newRunCommand(w.Name))
+	RegisterGroup(g)
+	t.Cleanup(func() { delete(workflows, w.Name); delete(groups, w.Name) })
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
 	trailerstest.SeedProject(t, root, "tele")
@@ -150,14 +157,14 @@ func TestRunNewFromIdeaWorksForNonSdlcFirstStage(t *testing.T) {
 	captureIdea(t, "tele", "dns-basics")
 
 	var out, errb bytes.Buffer
-	code := runNew("chat", []string{"--from-idea=tele/dns-basics"}, &out, &errb)
+	code := runNew(w.Name, []string{"--from-idea=tele/dns-basics"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
-	// chat's first stage is "chat"; slug date-suffixes on collision.
+	// the first stage is "draft"; slug date-suffixes on collision.
 	dated := "dns-basics-" + todayDateSuffix()
-	if _, err := os.Stat(filepath.Join(root, "projects", "tele", "runs", dated, "documents", "chat", "content.md")); err != nil {
-		t.Fatalf("chat's first-stage doc not seeded under %s: %v", dated, err)
+	if _, err := os.Stat(filepath.Join(root, "projects", "tele", "runs", dated, "documents", "draft", "content.md")); err != nil {
+		t.Fatalf("first-stage doc not seeded under %s: %v", dated, err)
 	}
 }
 
@@ -808,7 +815,7 @@ func TestRunNewAgentHelpNamesPersistenceBoundary(t *testing.T) {
 }
 
 func TestRunNewHelpMatchesWorkflowOptions(t *testing.T) {
-	for _, workflow := range []string{"sdlc", "chat"} {
+	for _, workflow := range []string{"sdlc"} {
 		t.Run(workflow, func(t *testing.T) {
 			var out, errb bytes.Buffer
 			if code := Run([]string{workflow, "new", "--help"}, &out, &errb); code != 2 || out.Len() != 0 {

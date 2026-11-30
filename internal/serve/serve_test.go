@@ -101,6 +101,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		"/agent",                              // stale POST readback
 		"/serve/pause",                        // stale pause readback
 		"/",                                   // dash
+		"/moe",                                // shared conversation
 		"/idea/new",                           // new_idea
 		"/run/alpha/fix-it",                   // run
 		"/run/alpha/fix-it/canvas/design",     // canvas

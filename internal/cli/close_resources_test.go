@@ -448,74 +448,6 @@ printf '# Pulse\n\n## Gate\n\n%sjson\n{"status":"ok"}\n%s\n' "$fence" "$fence" >
 	assertCloseRecorded(t, root, "tele", closed[0], pulseWorkflow)
 }
 
-func TestChatCloseReopenRecreatesResourcesAndPreservesHistory(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	seedSdlcOneShotProject(t, root, "tele")
-	if _, err := run.New(root, "tele", run.Options{ID: "ponder", Workflow: chatWorkflow}); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("MOE_FORCE_AGENT", "claude")
-	t.Setenv("MOE_SERVE_AGENT", "1")
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-	parent := installCloseResourceHooks(t, root, "tele")
-	// Chat's canvas is harness-authored. The fake just proves its cached env
-	// is reachable from the agent process, and supplies a transcript to retain.
-	fakeClaudeOnPath(t, `#!/bin/sh
-set -eu
-test -d "$TEST_CLOSE_ROOT"
-sid=
-next=0
-for a in "$@"; do
- if [ "$next" = "1" ]; then sid=$a; next=0; fi
- case "$a" in --session-id|--resume) next=1 ;; esac
-done
-test -n "$sid"
-bucket=$(printf '%s' "$PWD" | sed 's#[/.]#-#g')
-mkdir -p "$CLAUDE_CONFIG_DIR/projects/$bucket"
-printf '{"type":"user","message":{"role":"user","content":"conversation survives close"}}\n' >> "$CLAUDE_CONFIG_DIR/projects/$bucket/$sid.jsonl"
-`)
-	var log bytes.Buffer
-	var previousCanvas, previousThread string
-	var previousRoot string
-	for turn := 0; turn < 2; turn++ {
-		if code := Run([]string{"chat", "chat", "--agent", "claude", "tele/ponder"}, &log, &log); code != 0 {
-			t.Fatalf("chat turn %d exit=%d: %s", turn, code, &log)
-		}
-		canvas := readChatCanvas(t, root, loadRun(t, root, "tele", "ponder"))
-		threadPath := filepath.Join(root, run.DocDir("tele", "ponder", chatDoc), "thread-claude.jsonl")
-		if previousCanvas != "" && !strings.Contains(canvas, previousCanvas) {
-			t.Fatalf("old canvas lost: %s", canvas)
-		}
-		body, err := os.ReadFile(threadPath)
-		if err != nil || !strings.Contains(string(body), "conversation survives close") || !strings.HasPrefix(string(body), previousThread) {
-			t.Fatalf("transcript lost: %q, %v", body, err)
-		}
-		previousThread = string(body)
-		previousCanvas = canvas
-		clone := sandbox.Path(root, "tele", "ponder")
-		env, ok, err := devEnvLoadCache(clone)
-		if err != nil || !ok {
-			t.Fatalf("new chat cache: %v, %v", ok, err)
-		}
-		owned := env["TEST_CLOSE_ROOT"]
-		if owned == previousRoot {
-			t.Fatal("reopen reused released dev root")
-		}
-		previousRoot = owned
-		if code := Run([]string{"chat", "close", "tele/ponder"}, &log, &log); code != 0 {
-			t.Fatalf("chat close exit=%d: %s", code, &log)
-		}
-		(closeResources{clone, owned, filepath.Join(parent, "teardown"), filepath.Join(parent, "sibling")}).assertReleased(t)
-		assertCloseRecorded(t, root, "tele", "ponder", chatWorkflow)
-	}
-	setup, err := os.ReadFile(filepath.Join(parent, "setup"))
-	if err != nil || len(strings.Fields(string(setup))) != 2 {
-		t.Fatalf("setup should run once per sitting: %q, %v", setup, err)
-	}
-}
-
 func TestWorkflowCloseKeepsNamedWorkspaceWarm(t *testing.T) {
 	for _, workflow := range []string{"sdlc", "pulse", "chat"} {
 		t.Run(workflow, func(t *testing.T) {
@@ -561,5 +493,43 @@ func TestWorkflowCloseKeepsNamedWorkspaceWarm(t *testing.T) {
 			}
 			assertCloseRecorded(t, root, "tele", "fix-it", workflow)
 		})
+	}
+}
+
+func TestRetiredChatCloseReleasesResourcesAndPreservesHistory(t *testing.T) {
+	root := newTestBureaucracy(t)
+	markBureaucracy(t, root)
+	seedSdlcOneShotProject(t, root, "tele")
+	if _, err := run.New(root, "tele", run.Options{ID: "ponder", Workflow: chatWorkflow}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MOE_HOME", root)
+	stubEditor(t)
+	installCloseResourceHooks(t, root, "tele")
+	resources := allocateCloseResources(t, root, "tele", "ponder")
+	canvas := "# Historical session\n\nOriginal session marker.\n"
+	thread := "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"conversation survives close\"}}\n"
+	gittest.WriteAndCommit(t, root, run.ContentPath("tele", "ponder", chatDoc), canvas, "retain historical canvas")
+	path := run.ThreadPathFor("claude", "tele", "ponder", chatDoc)
+	gittest.WriteAndCommit(t, root, path, thread, "retain historical transcript")
+	var log bytes.Buffer
+	if code := Run([]string{"chat", "close", "tele/ponder"}, &log, &log); code != 0 {
+		t.Fatalf("close exit %d: %s", code, log.String())
+	}
+	resources.assertReleased(t)
+	assertCloseRecorded(t, root, "tele", "ponder", chatWorkflow)
+	if code := Run([]string{"chat", "chat", "tele/ponder"}, &log, &log); code != 2 {
+		t.Fatal("retired chat reopened", code)
+	}
+	var transcript, logError bytes.Buffer
+	if code := Run([]string{"chat", "log", "tele/ponder"}, &transcript, &logError); code != 0 || !strings.Contains(transcript.String(), "conversation survives close") {
+		t.Fatalf("historical log exit %d: %s / %s", code, transcript.String(), logError.String())
+	}
+	if got := readChatCanvas(t, root, loadRun(t, root, "tele", "ponder")); got != canvas {
+		t.Fatal("canvas changed after close")
+	}
+	body, err := os.ReadFile(filepath.Join(root, path))
+	if err != nil || string(body) != thread {
+		t.Fatal("transcript lost", err)
 	}
 }

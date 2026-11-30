@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"testing"
 	"time"
-
-	"github.com/modulecollective/moe/internal/input"
 )
 
 // Clock reads in the box's local zone. Swap time.Local, not TZ: the
@@ -24,46 +22,34 @@ func TestRenderPulseGolden(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	now := time.Date(2026, 11, 26, 14, 7, 0, 0, time.UTC)
 	last := &Row{Project: "_cabinet", Run: "pulse-2026-11-26-12", Workflow: PulseWorkflow, When: now.Add(-12 * time.Minute)}
-	f := input.File{Notes: []input.Entry{
-		{ID: 1, Text: "bump Go everywhere", DeliveredTo: "_cabinet/pulse-2026-11-26-11"},
-		{ID: 2, Text: "prefer lightpool", DeliveredTo: "_cabinet/pulse-2026-11-26-12"},
-		{ID: 3, Text: "do the lightpool fix next\n\nit blocks the release"},
-	}}
-	pending, read := SplitPulseNotes(f)
 	for _, tc := range []struct {
 		name string
 		p    Pulse
 		want string
 	}{
 		{
-			name: "no serve, no notes",
+			name: "no serve",
 			p:    Pulse{},
 			want: "PULSE\n  serve not running\n\n",
 		},
 		{
-			name: "armed with notes",
+			name: "armed with last sweep",
 			p: Pulse{
-				Status:  "serve armed · up 4m · rex · next 15m",
-				Last:    last,
-				Waiting: PulseWaiting(true, "15m", "", ""),
-				Pending: pending,
-				Read:    read,
+				Status: "serve armed · up 4m · rex · next 15m",
+				Last:   last,
 			},
 			want: "PULSE\n" +
 				"  serve armed · up 4m · rex · next 15m · last pulse 12m ago (pulse-2026-11-26-12)\n" +
-				"  ▒ #3  do the lightpool fix next  · waiting — next check in 15m\n" +
-				"  ░ #2  prefer lightpool           · read by _cabinet/pulse-2026-11-26-12\n\n",
+				"\n",
 		},
 		{
 			name: "paused, dead serve",
 			p: Pulse{
-				Status:  "serve dead (pid 42) · stale 3h 0m",
-				Waiting: PulseWaiting(false, "", "new automatic sweeps paused until 14:20", ""),
-				Pending: pending,
+				Status: "serve dead (pid 42) · stale 3h 0m",
 			},
 			want: "PULSE\n" +
 				"  serve dead (pid 42) · stale 3h 0m\n" +
-				"  ▒ #3  do the lightpool fix next  · waiting — new automatic sweeps paused until 14:20\n\n",
+				"\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,9 +60,7 @@ func TestRenderPulseGolden(t *testing.T) {
 			}
 		})
 	}
-	if got := PulseWaiting(false, "", "", ""); got != "serve is not armed — `moe pulse new`" {
-		t.Errorf("unarmed waiting = %q", got)
-	}
+
 }
 
 func TestLastPulsePicksTheNewestPulseRow(t *testing.T) {

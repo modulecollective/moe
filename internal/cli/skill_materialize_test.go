@@ -344,7 +344,7 @@ func TestMaterializeMoeContextSkillIsIdempotent(t *testing.T) {
 // workflow's moe-twin skill — the digital-twin writing contract. A
 // broken embed degrades to an empty body, and an sdlc agent that now
 // writes the twin directly would do it with no contract at all. Like
-// moe-howto it carries no `{{...}}` placeholders, so the assertions are
+// other literal skills it carries no `{{...}}` placeholders, so the assertions are
 // on the contract's load-bearing rules.
 func TestMoeTwinSkillEmbedded(t *testing.T) {
 	body := moe.MoeTwinSkill()
@@ -399,7 +399,6 @@ func TestStageMaterializeSkillsIncludesRex(t *testing.T) {
 	}{
 		{sdlcWorkflow, true},
 		{sdlcWorkflow, false},
-		{chatWorkflow, false},
 		{"idea", false},
 		{"intent", false},
 		{"pulse", false},

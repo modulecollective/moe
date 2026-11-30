@@ -25,8 +25,6 @@ func TestStageVerbAgentFlagRejectsUnknown(t *testing.T) {
 		{"sdlc design", []string{"sdlc", "design", "--agent=gpt", "moe/x"}},
 		{"sdlc build", []string{"sdlc", "build", "--agent=gpt", "moe/x"}},
 		{"sdlc review", []string{"sdlc", "review", "--agent=gpt", "moe/x"}},
-		// Group A — stage-entry verbs gaining --agent.
-		{"chat chat", []string{"chat", "chat", "--agent=gpt", "moe/x"}},
 		// The two edit verbs validate only on the --chat path; without
 		// it, --agent is a usage error before the backend lookup (see
 		// TestEditChatAgentFlagNeedsChat).

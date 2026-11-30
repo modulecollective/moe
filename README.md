@@ -138,7 +138,7 @@ full treatment.
 | Workflow | Stages | Use it for |
 | --- | --- | --- |
 | [`sdlc`](docs/workflows.md#sdlc) | `design` -> `build` -> `review` -> `push` | designed code changes with a ship gate |
-| [`chat`](docs/workflows.md#chat) | one `chat` run, continued across sittings | a read-only thinking partner that reviews the project and grooms the backlog |
+| [MoE](docs/workflows.md#moe-conversation) | one serve-owned conversation, web `/moe` and terminal `:moe` | inspect current work and explicitly hand off guarded SDLC work; historical project chats stay readable |
 | [`idea`](docs/workflows.md#ideas) | one `idea` canvas, edited through verbs | backlog capture before a full run exists |
 | [`intent`](docs/workflows.md#intents) | one `intent` canvas, edited through verbs | standing direction and goals for a project |
 | [`pulse`](docs/workflows.md#pulse) | `pulse` | a read-only survey of every project that feeds the backlog and picks the next run |

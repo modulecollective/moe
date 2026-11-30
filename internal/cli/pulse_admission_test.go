@@ -14,7 +14,6 @@ import (
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
@@ -167,9 +166,6 @@ func TestSurveyHoldAcrossProjectsAndRestart(t *testing.T) {
 		t.Fatal(code)
 	}
 	// Every wake that used to escape the root project's retry remains pending.
-	if _, err := input.AddPulse(root, "start the other project"); err != nil {
-		t.Fatal(err)
-	}
 	journalCommit(t, root, "tele", "operator work", "")
 	writeChoreDefinition(t, root, "tele", "due-now")
 	idx, _ := run.BuildJournalIndex(root)
@@ -190,10 +186,6 @@ func TestSurveyHoldAcrossProjectsAndRestart(t *testing.T) {
 	}
 	if reads != 1 || gittest.Output(t, root, "rev-parse", "HEAD") != before {
 		t.Fatalf("held ticks wrote/probed: reads=%d", reads)
-	}
-	notes, _ := input.LoadPulse(root)
-	if len(notes.Pending()) != 1 {
-		t.Fatal("hold consumed note")
 	}
 	assertNoSurveyRun(t, root, filepath.Join(root, "no-emit"))
 	// Deadline is eligible; expiry is not a claim of capacity.

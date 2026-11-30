@@ -36,7 +36,7 @@ func newRunCommand(workflowName string) *Command {
 // commits it, and prints the first stage's invocation so the operator
 // can move straight into work. The workflow is baked in via the caller
 // — there is no --workflow flag here, because the workflow is implicit
-// in which workflow the operator typed (`moe sdlc new` vs `moe chat new`).
+// in which workflow the operator typed (`moe sdlc new` vs `moe pulse new`).
 //
 // Positional shape:
 //   - Normal:        `<project>/<slug>` — operator-typed slug, collisions
@@ -56,6 +56,9 @@ func newRunCommand(workflowName string) *Command {
 // commit. Two commits total — not one, since the status bump lives
 // on its own.
 func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
+	if workflowName == chatWorkflow {
+		return runChat(args, stdout, stderr)
+	}
 	fs := flag.NewFlagSet(workflowName+" new", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fromIdea := fs.String("from-idea", "", "promote an open idea run (by `<project>/<slug>`) into a new run, seeding the first-stage doc from its canvas")

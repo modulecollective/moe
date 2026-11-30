@@ -303,9 +303,9 @@ outside a terminal:
   that serve it, and may open or close an outcome-shaped intent when it can
   show the case (`5c2b581`, `c2dd77e`). The operator writes direction; the
   pulse keeps score.
-- **Notes to the pulse.** `moe pulse note` addresses the survey rather than a
-  run: "do this next", "this matters more". The next sweep reads each note
-  once and says in its report what it did with it (`0fa107f`).
+- **One MoE conversation.** Web and terminal share original exchanges and
+  explicit guarded handoffs. It replaces project-chat continuation and the
+  one-sweep pulse-note queue; their old records stay readable and inert.
 - **Automatic work beside human sessions.** The heartbeat used to hold a project
   out of a tick while anything was live in it or after a human commit there. Now
   a human session holds only its own run, and the operator who wants the machine

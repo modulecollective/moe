@@ -126,7 +126,7 @@ func TestDashBannerCarriesAnUnarmedServe(t *testing.T) {
 	writeServeState(t, root, serve.ActivitySnapshot{Pid: os.Getpid(), Started: now.Add(-time.Hour)})
 
 	got := serveCluster(t, root, now)
-	if want := "serve browse-only · up 1h 0m"; got != want {
+	if want := "serve unarmed · up 1h 0m"; got != want {
 		t.Errorf("banner tail = %q, want %q", got, want)
 	}
 	if strings.Contains(got, "next") {

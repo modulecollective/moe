@@ -233,7 +233,7 @@ func newRowBuckets(now time.Time, rows []dash.Row, topCap int) rowBuckets {
 type servePanelVM struct {
 	Pause pauseVM
 	// Armed distinguishes a serve that may pulse from one that is
-	// browse-only. An unarmed serve still renders the panel: "it's up but
+	// unarmed. An unarmed serve still renders the panel: "it's up but
 	// will never pulse" is exactly the confusion this is fixing.
 	Armed bool
 	Up    string // "3d 2h"

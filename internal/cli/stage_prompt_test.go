@@ -854,7 +854,6 @@ func TestOperationalCoreNamesProjectCommitDirs(t *testing.T) {
 			}},
 		// Every other workflow stages nothing under projects/<p>/ —
 		// no carve-out sentence.
-		{workflow: chatWorkflow, docID: "chat", absent: true},
 	}
 	for _, tc := range cases {
 		md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: tc.workflow}
@@ -945,7 +944,7 @@ func TestRexGuidanceInSharedPromptsWithoutRex(t *testing.T) {
 			stage    string
 		}{
 			{sdlcWorkflow, "design"}, {sdlcWorkflow, "build"}, {sdlcWorkflow, "review"},
-			{chatWorkflow, "chat"}, {"idea", "idea"}, {"intent", "intent"}, {"pulse", "pulse"},
+			{"idea", "idea"}, {"intent", "intent"}, {"pulse", "pulse"},
 		} {
 			t.Run(backend+"/"+tc.workflow+"/"+tc.stage, func(t *testing.T) {
 				md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: tc.workflow}

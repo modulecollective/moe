@@ -110,7 +110,7 @@ func TestServeClusterRendersUnarmed(t *testing.T) {
 		},
 	})
 	body := getBody(t, s, "/")
-	if !strings.Contains(body, "serve browse-only · up") {
+	if !strings.Contains(body, "serve unarmed · up") {
 		t.Error("an unarmed serve should say so in the dash header")
 	}
 	if strings.Contains(body, "· next ") {

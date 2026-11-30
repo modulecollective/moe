@@ -24,9 +24,6 @@ var moeBureaucracySkill string
 //go:embed skills/moe-context/SKILL.md
 var moeContextSkill string
 
-//go:embed skills/moe-howto/SKILL.md
-var moeHowtoSkill string
-
 //go:embed skills/moe-rex/SKILL.md
 var moeRexSkill string
 
@@ -76,19 +73,10 @@ func MoeContextSkill() string {
 	return moeContextSkill
 }
 
-// MoeHowtoSkill returns the embedded SKILL.md for the moe-howto skill —
-// the chat workflow's idea-capture / backlog-grooming guidance. Unlike
-// its two siblings it carries no template placeholders (its body is
-// project-agnostic command guidance), so the materialiser writes it
-// verbatim. Never empty in a correctly built binary.
-func MoeHowtoSkill() string {
-	return moeHowtoSkill
-}
-
 // MoeTwinSkill returns the embedded SKILL.md for the moe-twin skill —
 // the digital-twin writing contract sdlc stages get now that they write
-// the twin directly. Like moe-howto it carries no template
-// placeholders, so the materialiser writes it verbatim. Never empty in
+// the twin directly. It carries no template placeholders, so the
+// materialiser writes it verbatim. Never empty in
 // a correctly built binary.
 func MoeTwinSkill() string {
 	return moeTwinSkill

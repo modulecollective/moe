@@ -14,7 +14,6 @@ func TestStageAgentHelpNamesPersistenceBoundary(t *testing.T) {
 		want string
 	}{
 		{[]string{"sdlc", "build", "--help"}, "persists to run.json"},
-		{[]string{"chat", "chat", "--help"}, "does not persist"},
 	} {
 		t.Run(tc.args[0], func(t *testing.T) {
 			var out, errb bytes.Buffer
@@ -131,19 +130,15 @@ func TestStageVerbToNamesWorkflowLadder(t *testing.T) {
 	}
 }
 
-// TestChatNewShipRefusesPerpetual pins the one behavior change the
-// design flagged: `moe chat new --ship` flips from "run then auto-close
-// a perpetual chat" to a parse-time refusal, because operatorCascades
-// excludes perpetual workflows. No fixture — the refusal fires before
-// any disk work.
-func TestChatNewShipRefusesPerpetual(t *testing.T) {
+// Retirement refuses even a ship request before disk work or execution.
+func TestRetiredChatNewRefusesShip(t *testing.T) {
 	var out, errb bytes.Buffer
 	code := runNew("chat", []string{"--ship", "tele/nope"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("exit=%d, want 2; stderr=%q", code, errb.String())
 	}
-	if !bytes.Contains(errb.Bytes(), []byte("perpetual")) {
-		t.Fatalf("expected perpetual refusal, got: %q", errb.String())
+	if !bytes.Contains(errb.Bytes(), []byte("retired")) {
+		t.Fatalf("expected retirement guidance, got: %q", errb.String())
 	}
 }
 

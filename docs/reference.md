@@ -98,7 +98,8 @@ controls, exit codes, and consequences of choosing to bypass it.
 
 - `moe sdlc new|design|build|review|push|close|harvest|shell|reopen|cat|log`
   drives designed code work.
-- `moe chat new|chat|close|harvest|cat|log` drives thinking-partner sessions.
+- `moe chat cat|log` reads retired project-chat history; close/harvest remain
+  available for old runs. New/continue invocations point to `/moe` and `:moe`.
 - `moe idea new|edit|close|list|move|tag|untag|reopen|cat|log|harvest` manages
   backlog notes. `tag` stamps the workflow tag that licenses a pulse to start
   the idea (`untag` clears it), and `tag --design-only` narrows that licence to
@@ -109,12 +110,6 @@ controls, exit codes, and consequences of choosing to bypass it.
   intents: standing direction and goals. `runs` lists the work linked to one,
   and `reopen` undoes a close, the pulse's included, with links intact.
   `moe intent list [--project <id>]` prints open intents the same way.
-- `moe pulse note [text ...]` writes a note to the pulse itself — a piece of
-  work to get done, or what should come next; with no text arguments it reads
-  stdin. The next sweep whose gate concludes reads every pending note in full,
-  once, and its report's `## Operator notes` section says what it did with each:
-  a `next` pick, a filing, an intent for standing direction, or the verb you
-  need. See [Notes to the pulse](workflows.md#notes-to-the-pulse).
 - `moe pulse new|close|cat|log` runs and inspects the bureaucracy's one survey.
   It lives in the `_cabinet` root project and takes no project argument. The
   survey is read-only; opening due chore runs does not execute their stages.
@@ -132,7 +127,7 @@ after the run was already closed.
 Every successful stage turn harvests all three files when it ends: SDLC design,
 build and review turns (even when the gate stays blocked), CI repair and
 hook-failure turns, and conversational sessions (`moe idea edit --chat`,
-`moe intent edit --chat`, `moe chat`). A project-document fix turn does not
+`moe intent edit --chat`). A project-document fix turn does not
 harvest; its outer turn does. Failed and refused turns extract nothing. No
 harvest opens an editor, and a terminal transition harvests again as a
 backstop. A tagged followup becomes an idea the pulse may start; an untagged
@@ -209,6 +204,15 @@ restores it on every exit; quitting mid-save waits for and prints that save's
 outcome. The console retains 100 events in memory, with bounded, labelled
 message truncation; it never logs note or capture bodies.
 
+Type `:moe` for the full shared conversation, independent of board filters.
+Enter inserts a line; Ctrl-S sends, Ctrl-T stops this reply, Tab switches history
+and composer, and Escape returns to the board without cancelling work. History
+keys are `e` earlier, `d` event index, `o` original (`n` next original chunk),
+Enter inline details, and End follow. Retry identity and drafts survive terminal
+restart on the same device; they live privately under `.moe/ui-drafts/`, outside
+the journal. Lost ACKs retain the original send while preserving any next draft.
+See [MoE conversation](workflows.md#moe-conversation) for ownership and recovery.
+
 Arrows or `j`/`k` select; `Tab` / `Shift-Tab` cycle board, details and console.
 A heavy, bright amber pane heading identifies where keys go; without color the
 heavy rule remains. The selected target retains its `>` marker. In the console,
@@ -230,11 +234,11 @@ columns by 20 rows.
 Runs update as their owners publish, not only on the 3s refresh; a lost owner's
 facts stay, labelled stale. The board opens with a PULSE section: the serve
 status line — armed or not, uptime, next sweep, the global pause, and the last
-pulse run — then your pending pulse notes and the last one a sweep read. [The
+pulse run. Pulse input is retired; use the shared MoE view for explicit requests. [The
 heartbeat](workflows.md#the-heartbeat) describes what the status line reports.
 
-`n` writes a note to the selected run or idea, `p` writes a note to the next
-pulse with no selection needed, `a` answers its open question, `e` edits an open
+`n` writes a note to the selected run or idea, `a` answers its open question,
+`e` edits an open
 idea or intent, and `t` reveals the run's existing Rex terminal. On an open
 idea, `g` sets the SDLC licence, `d` sets design only, and `u` clears either
 licence. Repeating a setting leaves it unchanged and creates no extra commit.
@@ -243,7 +247,7 @@ These keys keep the selection and work from any pane in normal navigation; in
 editors and the command line they remain text.
 
 `:` opens a closed command line — `pause|handoff|park|finish|resume` for the
-selected run, `pulse-note`, `new-idea <project>/<slug>`, `new-intent
+selected run, `moe`, `new-idea <project>/<slug>`, `new-intent
 <project>/<slug>`, `edit`, `close`, `tag-sdlc`, `tag-design`, `untag`, the chore
 commands below, `agent`, `serve`, `terminal`, `help` and `quit` — never a shell.
 These go through the same writers as `moe input`, `moe control` and `moe
@@ -590,8 +594,7 @@ float with releases; full ids (`claude-fable-5`) pin. Empty values are invalid;
 there is no reset keyword.
 
 **Selectors** have two axes — workflow and stage. Because a bare stage name
-could be ambiguous across workflows (`build` is a stage of `sdlc`, `chat` of
-`chat`), stage-only selectors take a leading dot:
+can appear in multiple workflows, stage-only selectors take a leading dot:
 
 | Selector      | Matches                     | Specificity |
 | ------------- | --------------------------- | ----------- |
@@ -599,6 +602,11 @@ could be ambiguous across workflows (`build` is a stage of `sdlc`, `chat` of
 | `sdlc`        | every stage of one workflow | 1           |
 | `.review`     | that stage in any workflow  | 1           |
 | `sdlc.review` | exactly one workflow stage  | 2           |
+
+`conversation.turn` selects the non-workflow MoE reply surface. It reads current
+policy at every turn and quota recheck, below explicit emergency override and
+the temporary global agent default. Retired chat has no stage selectors;
+`chat.chat` and `.chat` are invalid and never select this surface.
 
 Highest specificity wins per property; equal specificity breaks to the last
 rule in the file. Every property cascades independently: a `model-codex` rule
@@ -1014,6 +1022,16 @@ when recovery needs that mirror.
 ### After An Upgrade
 
 These notes apply only to state or processes left by an older MoE binary.
+
+Stop older serve/chat processes before starting the upgraded service: the new
+conversation has one root-owned coordinator and lifetime lock. Use `/moe` or
+`:moe` inside `moe ui`; project-chat creation/continuation and pulse input are
+retired. Original chat canvases/transcripts and any legacy
+`projects/_cabinet/pulse-notes.json` stay inert, with no automatic import or
+replay. Use `conversation.turn` to configure replies. Committed originals are readable via
+`moe archive` even without serve, including sparse stage snapshots. A stopped
+send stays a private draft and never starts a server.
+
 
 `moe sdlc code` and `moe sdlc test` are retired: they print the build command
 and start nothing. A run started before build existed keeps its code and test

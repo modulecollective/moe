@@ -247,7 +247,7 @@ func TestActivityUnarmedServeHasNoNextTick(t *testing.T) {
 		t.Errorf("next tick = %v on an unarmed serve, want none", got)
 	}
 	if vm := a.panel(now); vm.Armed || vm.NextSweep != "" {
-		t.Errorf("panel = %+v, want browse-only with no countdown", vm)
+		t.Errorf("panel = %+v, want unarmed with no countdown", vm)
 	}
 }
 

@@ -150,6 +150,20 @@ func TestConversationLoopRemainsResponsiveDuringRead(t *testing.T) {
 	}
 }
 
+func TestRetiredPulseInputHasNoKeyOrCommand(t *testing.T) {
+	m, q := testModel(t)
+	keyboard(m, "p")
+	keyboard(m, ":pulse-note\r")
+	if len(q) != 0 || len(m.drafts) != 0 || m.active != nil {
+		t.Fatal("retired key/command opened input")
+	}
+	for _, word := range commandMatches(newEditor("", true)).matches {
+		if word == "pulse-note" {
+			t.Fatal("retired command completion")
+		}
+	}
+}
+
 func TestConversationUnconfirmedOriginalIsReachableAndDiscardIsExplicit(t *testing.T) {
 	m := newModel(nil)
 	m.resize(24, 80)

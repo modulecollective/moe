@@ -189,25 +189,10 @@ type stageSessionOpts struct {
 	// callers populate this from the run.json field when present, or
 	// from a --agent flag override.
 	Agent string
-	// CanvasOnOpen, when non-nil, runs on every session open (fresh and
-	// resume) after the rest of BuildSpec has succeeded. It receives the
-	// session worktree root, the run metadata, and the resolved agent
-	// name for this turn, and may read or write the canvas. chat is the
-	// only caller: its canvas is a moe-owned session log the agent never
-	// writes, so chat appends a per-session marker (naming the backend
-	// that ran) here to make the canvas differ from main every turn —
-	// which is what satisfies session.Close's canvas-unchanged guard
-	// without an opt-out flag (the canvas genuinely moved). The agent name
-	// is threaded in rather than re-resolved by the caller so the marker
-	// matches the backend runStageSession actually dispatched — including
-	// any model-stylesheet steering. Distinct from CanvasSkeleton, which
-	// seeds once on first open only; CanvasOnOpen fires every open, which
-	// is what the per-resume marker needs.
-	CanvasOnOpen func(workRoot string, md *run.Metadata, agentName string) error
 	// HarvestOnExit runs the full harvest — followups, lore and twin
 	// notes — against the canonical root once a successful turn is
 	// committed and merged, whether its gate reads ready or blocked. Set
-	// by the conversational openers (capture and chat, whose runs never
+	// by the capture openers (whose runs never
 	// reach a harvesting terminal), the sdlc stage openers, CI repair and
 	// the hook-failure opener. Filers file first and work ideas later, so
 	// an entry is extracted when the turn that wrote it ends rather than
@@ -432,8 +417,7 @@ type stageSession struct {
 	resetCanvases  bool
 	canvasBaseline map[string]string
 
-	// Written by prepareWorkspace; buildSpec also points chat's devEnv
-	// at the canonical bureaucracy (chatGroomingHome).
+	// Written by prepareWorkspace.
 	clonePath string
 	devEnv    map[string]string
 
@@ -694,14 +678,6 @@ func (s *stageSession) buildSpec(workRoot string) (stageTurnSpec, error) {
 		return stageTurnSpec{}, fmt.Errorf("session: mkdir %s: %w", sessionCwd, err)
 	}
 
-	// Chat grooms the operator's real backlog in-session — point
-	// the agent's MOE_HOME at the canonical bureaucracy so
-	// `moe idea new` / `edit` commit to live main (visible across
-	// windows at once) and the real bureaucracy lands in the
-	// agent's writable --add-dir set. One assignment, both
-	// effects; see chatGroomingHome. No-op for non-chat stages.
-	s.devEnv = chatGroomingHome(md.Workflow, s.devEnv, s.root)
-
 	if err := s.materializeSkills(workRoot, sessionCwd); err != nil {
 		return stageTurnSpec{}, err
 	}
@@ -717,16 +693,6 @@ func (s *stageSession) buildSpec(workRoot string) (stageTurnSpec, error) {
 	}
 	if err := s.openCanvas(workRoot, sessionID, mutated || sessionChanged); err != nil {
 		return stageTurnSpec{}, err
-	}
-
-	// CanvasOnOpen runs last in BuildSpec — after every step that
-	// can fail — so a bootstrap error never leaves an uncommitted
-	// canvas write behind. chat uses it to append its per-session
-	// marker; see the field doc on stageSessionOpts.
-	if s.opts.CanvasOnOpen != nil {
-		if err := s.opts.CanvasOnOpen(workRoot, md, s.agentName); err != nil {
-			return stageTurnSpec{}, err
-		}
 	}
 
 	// Headless mode has no operator on stdin to type the seed
@@ -791,22 +757,7 @@ func (s *stageSession) materializeSkills(workRoot, sessionCwd string) error {
 		return err
 	}
 
-	// Two workflow-scoped skills, one gate each, per "tool
-	// scoping by document":
-	//
-	//   - moe-howto is chat's idea-capture / backlog-grooming
-	//     guidance; an sdlc agent isn't here to groom the backlog.
-	//   - moe-twin is the digital-twin writing contract, and sdlc
-	//     is the only workflow whose turn commit picks the twin
-	//     dir up (see projectCommitDirs).
-	//
-	// Two gates is not a registry. A third workflow-specific skill
-	// is the point to reconsider.
-	if md.Workflow == chatWorkflow {
-		if err := materializeMoeHowtoSkill(workRoot, sessionCwd); err != nil {
-			return err
-		}
-	}
+	// SDLC can update the twin in its stage commit.
 	if md.Workflow == sdlcWorkflow {
 		if err := materializeMoeTwinSkill(workRoot, sessionCwd); err != nil {
 			return err
@@ -1159,7 +1110,7 @@ func (s *stageSession) settle(code int) int {
 		// no longer threads a separate suppress flag, so the
 		// opts.Headless term is what makes the cascade skip. The
 		// SkipNextStage term stays for the interactive callers that skip
-		// without being headless — chat, push. Serve-spawned sessions
+		// without being headless — push. Serve-spawned sessions
 		// skip through the env handshake read inside skipPostTurnPrompt,
 		// so every workflow's stage verb is serve-safe without each
 		// callsite threading the flag. See the field doc comments above.
@@ -1170,7 +1121,7 @@ func (s *stageSession) settle(code int) int {
 
 // skipPostTurnPrompt decides whether runStageSession's tail fires the
 // post-turn chain prompt. Three suppressors: the caller asked
-// (SkipNextStage — chat, push), the turn was headless (no stdin to
+// (SkipNextStage — push), the turn was headless (no stdin to
 // answer), or the process was spawned by `moe serve` (the
 // MOE_SERVE_AGENT handshake). Reading the handshake here — instead of
 // each stage opener passing SkipNextStage: serveAgentSuppress() — makes

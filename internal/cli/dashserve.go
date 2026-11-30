@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
-	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -200,19 +199,10 @@ func (s serveState) serveCluster(now time.Time) string {
 }
 
 // pulse assembles the PULSE section from this read of serve, the board's
-// rows and the pulse-notes record. Status is the same cluster the
+// rows. Status is the same cluster the
 // banner's tail used to carry.
-func (s serveState) pulse(now time.Time, rows []dash.Row, notes input.File) dash.Pulse {
+func (s serveState) pulse(now time.Time, rows []dash.Row) dash.Pulse {
 	p := dash.Pulse{Status: s.bannerCluster(now), Last: dash.LastPulse(rows)}
-	p.Pending, p.Read = dash.SplitPulseNotes(notes)
-	armed := s.ok && s.live != serveDead && s.snap.Armed
-	var next, pause string
-	if armed && !s.snap.NextTick.IsZero() {
-		next = dash.HumanDuration(max(s.snap.NextTick.Sub(now), 0))
-	}
-	if s.pauseErr == nil && s.pause.Active(now) {
-		pause = s.pause.Summary(now)
-	}
 	p.Quota = s.quota.Summary(now)
 	if p.Quota != "" && s.ok && s.live != serveDead {
 		for _, project := range s.snap.Projects {
@@ -222,15 +212,7 @@ func (s serveState) pulse(now time.Time, rows []dash.Row, notes input.File) dash
 			}
 		}
 	}
-	p.Waiting = dash.PulseWaiting(armed, next, pause, p.Quota)
 	return p
-}
-
-// readPulseNotes reads the pulse-notes record for a board render. A
-// malformed record costs the section its notes, not the frame.
-func readPulseNotes(root string) input.File {
-	f, _ := input.LoadPulse(root)
-	return f
 }
 
 // pushItem reports the current origin queue. Only a live or unknown serve

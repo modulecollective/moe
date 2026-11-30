@@ -3,11 +3,9 @@ package dash
 import (
 	"fmt"
 	"io"
-	"text/tabwriter"
 	"time"
 
 	"github.com/modulecollective/moe/internal/cliout"
-	"github.com/modulecollective/moe/internal/input"
 )
 
 // PulseWorkflow is the survey's workflow id, as BuildRows records it on
@@ -20,22 +18,14 @@ func Clock(now time.Time) string {
 	return now.Local().Format("Mon 2 Jan 15:04")
 }
 
-// Pulse is what the PULSE section shows: the survey's state, and what
-// the operator has told it. The caller builds Status (the serve cluster,
-// which only it can read); the rest is read off the board and the
-// pulse-notes record.
+// Pulse is the survey state and last sweep. The caller supplies serve
+// status; the board supplies the last sweep.
 type Pulse struct {
 	// Status is the serve cluster line; empty renders "serve not running".
 	Status string
 	Quota  string
 	// Last is the newest pulse run on the board, if any.
 	Last *Row
-	// Waiting says what a pending note waits on (see PulseWaiting).
-	Waiting string
-	// Pending are the notes no sweep has read, oldest first.
-	Pending []input.Entry
-	// Read are notes a sweep has read, newest first.
-	Read []input.Entry
 }
 
 // LastPulse returns the newest pulse run among rows. Rows carry each
@@ -71,39 +61,8 @@ func mintedAfter(a, b string) bool {
 	return a > b
 }
 
-// SplitPulseNotes partitions the pulse record: pending oldest first,
-// read newest first.
-func SplitPulseNotes(f input.File) (pending, read []input.Entry) {
-	for i := len(f.Notes) - 1; i >= 0; i-- {
-		if f.Notes[i].Delivered() {
-			read = append(read, f.Notes[i])
-		}
-	}
-	return f.Pending(), read
-}
-
-// PulseWaiting spells what a pending note is waiting on: the next sweep
-// when one is coming, otherwise why none is. pause is the global pause
-// summary when a pause is active, empty otherwise; next is the countdown
-// to the next tick, empty when none is scheduled.
-func PulseWaiting(armed bool, next, pause, quota string) string {
-	switch {
-	case pause != "":
-		return pause
-	case !armed:
-		return "serve is not armed — `moe pulse new`"
-	case quota != "":
-		return quota
-	case next != "":
-		return "next check in " + next
-	default:
-		return "next eligible survey"
-	}
-}
-
 // RenderPulse writes the PULSE section the terminal boards open with:
-// the status line, then pending notes by first line, then the last read
-// one with the run that read it.
+// the serve state, quota admission and last completed sweep.
 func RenderPulse(w io.Writer, now time.Time, p Pulse) {
 	cliout.Printf(w, "PULSE\n")
 	status := p.Status
@@ -117,14 +76,5 @@ func RenderPulse(w io.Writer, now time.Time, p Pulse) {
 	if p.Quota != "" {
 		fmt.Fprintf(w, "  %s\n", p.Quota)
 	}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	for _, e := range p.Pending {
-		fmt.Fprintf(tw, "  ▒ #%d\t%s\t· waiting — %s\n", e.ID, e.FirstLine(), p.Waiting)
-	}
-	if len(p.Read) > 0 {
-		e := p.Read[0]
-		fmt.Fprintf(tw, "  ░ #%d\t%s\t· read by %s\n", e.ID, e.FirstLine(), e.DeliveredTo)
-	}
-	tw.Flush()
 	fmt.Fprintln(w)
 }

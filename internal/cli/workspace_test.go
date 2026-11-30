@@ -234,7 +234,7 @@ func TestRunNewWithWorkspaceFlagRejectedOnNonSdlc(t *testing.T) {
 	stubEditor(t)
 
 	var out, errb bytes.Buffer
-	code := runNew(chatWorkflow, []string{"--workspace=tele/dev", "tele/dns-basics"}, &out, &errb)
+	code := runNew(pulseWorkflow, []string{"--workspace=tele/dev", "tele/dns-basics"}, &out, &errb)
 	if code == 0 {
 		t.Fatalf("expected non-zero on --workspace with a non-sdlc workflow, got 0; stdout=%q", out.String())
 	}

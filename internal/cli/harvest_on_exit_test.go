@@ -151,37 +151,6 @@ func TestIdeaChatHarvestsAtSessionEnd(t *testing.T) {
 	assertHarvested(t, root, "shelf-note", "chase-the-other-thing", "another-portable-fact")
 }
 
-// TestChatHarvestsAtSessionEnd covers the perpetual surface. chat
-// harvests at close too, so the claim here is about timing: the captures
-// land while the thread is still open, instead of waiting for an archive
-// that may be weeks away or never come. Unlike the two capture verbs
-// this one runs with a sandbox clone, so it also proves the harvest sits
-// clear of the boundary check.
-func TestChatHarvestsAtSessionEnd(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	// SeedRun rewrites project.json to a bare `{"id":...}`, so the
-	// submodule seed has to land after it or the sandbox clone finds no
-	// remote to clone from.
-	trailerstest.SeedRun(t, root, "tele", "ponder", chatWorkflow, run.StatusInProgress)
-	seedSdlcOneShotProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	noEditor(t)
-	capturingFakeClaude(t, "chase-a-third-thing", "a-third-fact")
-
-	var out, errb bytes.Buffer
-	if code := openChat("tele", "ponder", "", &out, &errb); code != 0 {
-		t.Fatalf("exit=%d stderr=%q stdout=%q", code, errb.String(), out.String())
-	}
-	assertHarvested(t, root, "ponder", "chase-a-third-thing", "a-third-fact")
-
-	// Harvest is not a terminal transition — the thread stays open.
-	if st := runStatus(t, root, "tele", "ponder"); st != run.StatusInProgress {
-		t.Fatalf("session-end harvest flipped run status to %q", st)
-	}
-}
-
 // TestSessionEndHarvestIsIdempotent: a second session on the same run
 // must not re-fan what the first one already harvested. Conversational
 // runs get many session ends, so "nothing new" is the common case and

@@ -267,42 +267,66 @@ replayed.
 
 `moe input add` starts no agent and does not clear a pause or handoff.
 
-## Chat
+## MoE Conversation
 
-Half the value of an agent is thinking, not editing. Chat exists for the half
-that shouldn't touch code: a durable, resumable thinking thread that is
-read-only against the project, so exploration can't drift into unreviewed
-edits. Its single write surface is grooming the idea backlog. And the run
-persists across sittings — one long conversation the next `chat` continues, not
-a fresh amnesiac session each time. Codex is the exception: each sitting there
-starts a new conversation.
+Open **MoE** at `/moe` on the web, or type `:moe` inside `moe ui`. The board
+remains a separate destination. This is one bureaucracy-wide conversation,
+shared across tabs, terminal clients and projects, owned by `moe serve` rather
+than by a workflow run. There is no standalone chat CLI.
 
-`moe chat` is the read-only project-review surface: a thinking partner that
-reads project source through a per-run sandbox clone, never edits it, and
-grooms the idea backlog on your behalf.
+Ask about current work, inspect a project's guidance and source, or explicitly
+request an idea, a run-addressed note, an answer to an exact open question, or a
+guarded SDLC handoff. The worker has five named reads and four named mutations;
+it has no general shell or administration tool. Suggestions and old quoted
+messages grant no permission. Run creation, launch preparation, actual child
+admission and observed host exit are separate receipts. A historical start
+receipt is shown beside separately read current run status.
 
-```sh
-moe chat new [--agent <name>] [--from-idea <project>/<slug>] <project>/<slug>
-moe chat chat [--agent <name>] <project>/<run>
-moe chat close <project>/<run>
-```
+A requested **design** handoff stops after design; **build** walks the normal
+build/review gates and stops before push. **Ship** requires explicit permission
+to carry through shipment and uses the ordinary project PR/merge route. Holds,
+ownership, quota and stage/ship gates still bind. Work runs under an
+ordinary owner in a separate local PTY or stable Rex job; an ambiguous launch is
+not repeated. Explicit requests work while automatic sweeps are unarmed or
+paused. They grant no standing automatic licence.
 
-`new` opens the run, `chat` opens or resumes the session, and `close` archives
-it. The agent never drives coding or shipping: if the conversation lands on
-"this needs building", it captures an idea and you start the SDLC ladder
-yourself. The run stays open across sittings, so re-running `chat` continues
-the same thread. When an interactive sitting ends, moe asks whether to close
-the run, and the default is yes — most sittings are finished when you leave
-them, and close is cheap because re-entry reopens; Enter runs the same
-operator-driven close as `moe chat close`, while `n` leaves the run open for a
-later sitting and Ctrl-C or Ctrl-D does the same. Every successful sitting
-harvests its filings; close harvests again as a backstop, without an editor.
-Close is a soft archive rather than a one-way door: running `chat` against a
-closed run reopens and continues it in one step, which is why there is no
-separate reopen verb. The canvas is a moe-written session log; the conversation
-transcript is the record, read back with `moe chat log`. Grooming the idea
-backlog (`moe idea new|edit|close|reopen`) is the one state change a chat
-session makes on your behalf.
+Web Enter sends; Shift-Enter inserts a line. Terminal Enter inserts a line and
+Ctrl-S sends; Tab moves between history and the composer, Ctrl-T stops the reply,
+and Escape returns to the board. In terminal history, `e` loads earlier turns,
+`d` opens the event index, `o` reads the selected original, Enter expands tool
+details, and End follows new output. Stop affects the reply and its native child,
+not handed-off runs; use their existing controls separately.
+
+A draft clears only after committed acceptance. An uncertain retry keeps the
+same identity and original text; a new draft typed meanwhile survives that ACK.
+Drafts are private browser/terminal state, never a hidden server queue. If serve
+is stopped, sending refuses and the draft remains; committed history is still
+readable. Earlier history preserves the reading anchor, and live output follows
+only when reading at the bottom.
+
+Original messages, tool calls/results, partials, boundaries and action evidence
+live under `projects/_cabinet/conversation/`, indexed by acceptance sequence and
+stored in UTC day/turn JSONL chunks. Private fsynced spools retain live suffixes
+before publication; acceptance, action and terminal boundaries commit to the
+journal. Sealed originals are immutable; later recovery evidence links back in a
+new system turn. Excerpts are labelled and link to complete originals. Native
+context compaction never substitutes a summary for archived exchanges.
+
+Each new turn and quota recheck reads current `conversation.turn` stylesheet
+selection and the temporary global agent default. There is no permanent run
+binding for this conversation. Exact compatible native sessions resume only
+from completed durable checkpoints; replacement sessions receive up to 20 recent
+completed original turns within 64 KiB, plus the current message whole. Quota,
+provider errors, interruption and uncertain action outcomes remain visible.
+[Archive discovery](reference.md#original-moe-exchanges) works from sparse stage
+snapshots without contacting serve or a model.
+
+Project-scoped `moe chat new` and `moe chat chat` are retired and explain these
+replacement views. Historical canvases and transcripts stay readable with
+`moe chat cat` and `moe chat log`; close/harvest remain available for old runs,
+and closed chats do not reopen. Pulse input is also retired: no `moe pulse note`,
+dash composer, terminal key, global queue or survey delivery remains. Existing
+legacy records and pulse reports stay inert; nothing is replayed into MoE.
 
 ## Knowledge
 
@@ -356,11 +380,9 @@ moe idea reopen <project>/<slug>
 Capture uses `$EDITOR` and launches no agent — jotting stays cheap. Refinement
 is the one place an agent may hold the pen: `idea edit --chat` opens an
 interactive session on the idea's own document, so the thread persists in
-`run.json` and `moe idea log` reads it back. It is deliberately smaller than
-`moe chat` — no clone of the project's source, so the agent sharpens your
-framing rather than checking claims about the code. Reach for `moe chat` when
-you want to think *with* the project; reach for `edit --chat` to sharpen one
-note. `moe sdlc new` and `moe chat new` both accept
+`run.json` and `moe idea log` reads it back. It is document-only, with no project-source clone. Use the shared MoE view
+for questions across projects; use `edit --chat` to sharpen one note.
+`moe sdlc new` accepts
 `--from-idea <project>/<slug>`, promoting the idea into a run and preserving
 lineage in the journal. `idea reopen` is for a promoted idea whose destination
 run was abandoned and should become backlog again.
@@ -778,32 +800,6 @@ handoff.
 
 There is no dismiss verb. A question you'd rather not answer is discharged by
 answering it — "not relevant, proceed" is prose the next turn can read.
-
-### Notes to the pulse
-
-A run note steers one run. To steer the survey that decides what runs next,
-write to the pulse itself:
-
-```
-moe pulse note "do the lightpool fix next"
-moe pulse note                                   # no text: reads stdin
-```
-
-The web dash's PULSE section has the same composer (Ctrl/Cmd+Enter sends), and
-`moe ui` opens one with `p`. The next sweep that concludes reads every pending
-note in full, once. An ordering hint outranks the survey's own ranking unless
-the floor holds the named work; a piece of work becomes a filing or a `loose`
-spec; standing direction ("prefer lightpool this month") becomes an intent in
-your words; anything the survey cannot do comes back as the verb you need. The
-report's `## Operator notes` section says what happened to each, and the PULSE
-section links every read note to that report. A note is shown once: what must
-outlast the sweep has to leave as one of those artifacts.
-
-A sweep that dies or concludes nothing stamps nothing, so the next one rereads.
-The record is `projects/_cabinet/pulse-notes.json`; a note's commit wakes an
-armed serve's next tick, and a global pause holds it like everything else. A
-note licenses nothing at the floor and is not a `safe` mode mark. `/input` lists
-the history.
 
 ### The heartbeat
 

@@ -12,7 +12,7 @@ import (
 func TestConversationSelectorIsNotAWorkflowOrLegacyAlias(t *testing.T) {
 	for _, src := range []string{
 		"conversation.turn { agent:codex; model-codex:conversation-model; }",
-		"* { agent:codex; } chat.chat {agent:claude;}",
+		"* { agent:codex; } pulse.pulse {agent:claude;}",
 	} {
 		sheet, err := stylesheet.Parse([]byte(src))
 		if err != nil {
@@ -28,7 +28,7 @@ func TestConversationSelectorIsNotAWorkflowOrLegacyAlias(t *testing.T) {
 	if _, registered := workflows["conversation"]; registered {
 		t.Fatal("conversation registered as runnable workflow")
 	}
-	for _, src := range []string{"conversation {agent:claude;}", "conversation.misspelled {agent:claude;}"} {
+	for _, src := range []string{"conversation {agent:claude;}", "conversation.misspelled {agent:claude;}", "chat.chat {agent:claude;}", ".chat {agent:claude;}"} {
 		sheet, err := stylesheet.Parse([]byte(src))
 		if err != nil {
 			t.Fatal(err)
@@ -43,7 +43,7 @@ func TestConversationSelectionRereadsCanonicalPolicyAtEachBoundary(t *testing.T)
 	root := gittest.InitSeeded(t)
 	now := time.Now().UTC()
 	t.Setenv("MOE_FORCE_AGENT", "")
-	gittest.WriteAndCommit(t, root, stylesheet.FileName, `* {agent:codex;model-codex:x;model-claude:c;} chat.chat {agent:claude;} conversation.turn {model-codex:conversation-x;}`, "policy")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, `* {agent:codex;model-codex:x;model-claude:c;} pulse.pulse {agent:claude;} conversation.turn {model-codex:conversation-x;}`, "policy")
 	name, model, _, err := conversationSelection(root, now)
 	if err != nil || name != "codex" || model != "conversation-x" {
 		t.Fatalf("first: %s %s %v", name, model, err)

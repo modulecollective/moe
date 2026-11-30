@@ -93,10 +93,9 @@ MoE's memory improves through a few explicit channels:
   run](workflows.md#proposed-work-and-the-next-run).
 - The idea backlog holds work that is worth remembering but not ready for a
   full run.
-- A pulse note is operator prose addressed to the survey rather than a run:
-  work to start or what comes first. The next concluded sweep reads it once
-  and reports what it did with it. See [Notes to the
-  pulse](workflows.md#notes-to-the-pulse).
+- The [MoE conversation](workflows.md#moe-conversation) is one serve-owned
+  original exchange across projects and both views. An explicit current request
+  can use named domain actions; automatic scheduling keeps its separate consent.
 - The digital twin records project intent in `vision`, `architecture`,
   `patterns`, `operations`, and `glossary` documents. When code and twin
   disagree, the twin wins until a deliberate edit updates it. An sdlc stage
@@ -150,8 +149,6 @@ load when their description matches the situation. MoE ships five:
   diagnosis, verification and side-by-side application work to MoE's stage
   permissions and evidence. Every session gets it; Rex's installed skill owns
   terminal mechanics.
-- `moe-howto` teaches agents how to capture and groom the idea backlog from a
-  chat session, the verb set chat uses on your behalf.
 - `moe-twin` carries the digital twin's writing contract — what each of the
   five documents owns, how much license an edit has, and the compression
   discipline. sdlc stages get it, because sdlc is the workflow that writes the

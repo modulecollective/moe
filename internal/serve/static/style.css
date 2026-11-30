@@ -747,11 +747,6 @@ form.new-run button:hover, form.new-run button:focus {
 }
 .pulse-section .agent-default p { display: none; }
 .pulse-section .agent-default button { padding: 0.25rem 0; }
-.pulse-section .input-reply { margin: 0.25rem 0 0.5rem; }
-.pulse-state { color: var(--accent); font-size: 0.85rem; }
-.pulse-note.read .pulse-state { color: var(--muted); }
-.pulse-note.read .pulse-text { opacity: 0.7; }
-.row .note.pulse-text { color: var(--fg); white-space: pre-wrap; flex-basis: 100%; }
 .row.input-ping .input-reply { flex-basis: 100%; }
 
 /* Usage tables. The rest of the app is flex rows, but the spend report

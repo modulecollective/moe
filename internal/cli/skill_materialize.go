@@ -94,20 +94,9 @@ func materializeMoeContextSkill(workRoot, sessionCwd string, md *run.Metadata, c
 	return writeSkill(workRoot, sessionCwd, "moe-context", buf.Bytes())
 }
 
-// materializeMoeHowtoSkill writes the chat workflow's moe-howto skill
-// (idea capture + backlog grooming) into the same .codex/skills/ and
-// sessionCwd .claude/skills/ trees as its two siblings. Unlike them it
-// carries no per-run template — the body is project-agnostic command
-// guidance — so it plants the embedded body verbatim. Chat is the only
-// caller; a workflow gate in BuildSpec keeps it off every other stage,
-// so a coding agent never sees the grooming verbs.
-func materializeMoeHowtoSkill(workRoot, sessionCwd string) error {
-	return writeSkill(workRoot, sessionCwd, "moe-howto", []byte(moe.MoeHowtoSkill()))
-}
-
 // materializeMoeTwinSkill writes the sdlc workflow's moe-twin skill —
 // the digital-twin writing contract — into the same trees as its
-// siblings. Like moe-howto it carries no per-run template: the body is
+// siblings. It carries no per-run template: the body is
 // the contract, and the concrete twin path already reaches the agent
 // through the twin reference section and the writable-dirs block.
 // Gated on sdlc in BuildSpec, because sdlc is the only workflow whose

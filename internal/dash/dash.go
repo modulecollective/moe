@@ -76,13 +76,7 @@ func CaptureDocID(workflow string) (string, bool) {
 	return "", false
 }
 
-// ChatWorkflow and ChatDocID are the chat workflow's cross-cutting
-// contract, the same shape as the idea pair: the workflow name written
-// to run.json and the doc id for the single chat stage. dash needs the
-// workflow name to recognise chat runs in classify (chat is never
-// "done" — see there), and the doc id as the bare stage name for the
-// open-session marker. The cli chat consts
-// alias these so the string lives in exactly one place.
+// ChatWorkflow and ChatDocID identify inert project-chat history.
 const (
 	ChatWorkflow = "chat"
 	ChatDocID    = "chat"
@@ -462,6 +456,10 @@ func captureSessionRow(md *run.Metadata, openSessionDocs []string, sessionWhen, 
 func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.JournalIndex, openSessionDocs []string, nextByRun map[string]NextDecision) (Bucket, string, string, string) {
 	runKey := md.Project + "/" + md.ID
 	prefix := md.Workflow + ":"
+	if md.Workflow == ChatWorkflow {
+		running := winningRunningDoc(openSessionDocs, ChatDocID)
+		return BucketCompletedRuns, prefix + "retired · history" + openSessionMarker(running, ChatDocID), "", running
+	}
 	if md.Workflow == IntentWorkflow {
 		// Open intents render in the INTENTS section (fed from
 		// Inputs.Intents), not here. A closed one is a finished goal,
@@ -536,12 +534,7 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 		// reduxes that previously needed a fresh `*-redux` slug.
 		case md.Workflow == "sdlc" && !hasBeenReopened(idx, md.Project, md.ID):
 			note += " · reopen?"
-		// chat close is a soft archive: re-entering a closed chat
-		// reopens-and-continues the same thread (see classify's
-		// in-progress chat note and openChat). Always advertise it —
-		// chat has no reopen-chain to exhaust, so no hasBeenReopened gate.
-		case md.Workflow == ChatWorkflow:
-			note += " · resume?"
+
 		}
 		return BucketCompletedRuns, note, "", ""
 	case run.StatusPromoted:
@@ -557,14 +550,6 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 		// in practice; surfaces as bucketNone so the row drops out
 		// rather than rendering a blank stage cell.
 		return BucketNone, "", "", ""
-	}
-	if dec.Perpetual && md.Workflow == ChatWorkflow {
-		// Chat is the single-stage perpetual workflow whose operator
-		// action is always "resume the open thread", not "run chat"
-		// or "close". The perpetual bit keeps this in the shared
-		// policy path; the wording stays chat-specific.
-		runningDoc := winningRunningDoc(openSessionDocs, ChatDocID)
-		return BucketActiveRuns, prefix + "open · resume?" + openSessionMarker(runningDoc, ChatDocID), ChatDocID, runningDoc
 	}
 	if dec.Done {
 		if dec.Perpetual && dec.Stage != "" {
@@ -721,7 +706,7 @@ type ModeCounts struct {
 //
 //	serve armed · up 4m · rex · next 15m · 1 failing
 //	serve armed · up 4m · local pty · next 15m · 1 paused
-//	serve browse-only · up 4m
+//	serve unarmed · up 4m
 //
 // The two surfaces are contractually the same line, so the text is
 // built once here rather than twice in a printf and a template. next
@@ -736,7 +721,7 @@ type ModeCounts struct {
 // how much of the board is paused; safe mode remains in project detail.
 // They ride here because the mode is a property of the clock.
 func ServeCluster(armed bool, up, host, next string, modes ModeCounts, failing int) string {
-	cluster := "serve browse-only · up " + up
+	cluster := "serve unarmed · up " + up
 	if armed {
 		cluster = "serve armed · up " + up
 		if host != "" {

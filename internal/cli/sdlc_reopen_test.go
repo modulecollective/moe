@@ -359,8 +359,8 @@ func TestDashClosedNonSDLCHasNoReopenMarker(t *testing.T) {
 	if code := Run([]string{"run", "list", "--all"}, &out, &errb); code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "chat:closed") {
-		t.Fatalf("expected chat closed row, got:\n%s", out.String())
+	if !strings.Contains(out.String(), "chat:retired · history") {
+		t.Fatalf("expected retired chat history, got:\n%s", out.String())
 	}
 	if strings.Contains(out.String(), "reopen?") {
 		t.Fatalf("non-sdlc closed row should not carry the reopen marker:\n%s", out.String())

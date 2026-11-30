@@ -140,8 +140,8 @@ func (s *Server) handleRunStatuses(w http.ResponseWriter, r *http.Request) {
 	view := defaultAgentView(s.opts.Root, now)
 	panel := s.pausePanel(now)
 	out["__serve_cluster"] = panel.Cluster
-	pulse := s.pulseView(now, nil, panel)
-	out["__pulse_quota"], out["__pulse_waiting"] = pulse.Quota, pulse.Waiting
+	pulse := s.pulseView(now, nil)
+	out["__pulse_quota"] = pulse.Quota
 	out["__clock"] = dash.Clock(now)
 	out["__agent_summary"], out["__agent_error"] = view.Summary, view.Error
 	out["__agent_revision"] = strconv.Itoa(view.Revision)

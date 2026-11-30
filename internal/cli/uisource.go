@@ -461,14 +461,9 @@ func (s *uiSource) buildBoard(now time.Time) (ui.Board, []cliout.ProgramStatus) 
 	}
 	// The PULSE section opens the board, above ACTIVE; serve's trouble
 	// rows are left to the Console.
-	pulse := s.serveNow.pulse(now, rows, readPulseNotes(s.root))
+	pulse := s.serveNow.pulse(now, rows)
 	pulse.Status = ui.SafeText(pulse.Status)
-	pulse.Quota, pulse.Waiting = ui.SafeText(pulse.Quota), ui.SafeText(pulse.Waiting)
-	for _, notes := range [][]input.Entry{pulse.Pending, pulse.Read} {
-		for i := range notes {
-			notes[i].Text, notes[i].DeliveredTo = ui.SafeText(notes[i].Text), ui.SafeText(notes[i].DeliveredTo)
-		}
-	}
+	pulse.Quota = ui.SafeText(pulse.Quota)
 	dash.RenderPulse(buf, now, pulse)
 	serviceLines := buf.String()
 	buf.Reset()
