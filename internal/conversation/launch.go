@@ -383,6 +383,9 @@ func (s *Store) ReadLaunch(id string) (Launch, error) {
 	return l, err
 }
 
+// ErrLaunchTarget reports a known eligibility refusal before recording a launch.
+var ErrLaunchTarget = errors.New("conversation: ineligible launch target")
+
 // PrepareLaunch requires the already-committed action intent. Repeating the
 // exact identity returns its receipt; changing scope or target never rebinds it.
 func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target, scope string, at time.Time) (Launch, error) {
@@ -461,6 +464,9 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 		if action.Kind != "pulse_new" {
 			p, r, _ := strings.Cut(target, "/")
 			md, err := run.Load(s.Root, p, r)
+			if errors.Is(err, run.ErrRunNotFound) {
+				return fmt.Errorf("%w: %s", ErrLaunchTarget, err)
+			}
 			if err != nil {
 				return err
 			}
@@ -468,8 +474,12 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 			if workflow == "" {
 				workflow = "sdlc"
 			}
-			if md.Workflow != workflow || md.Status != run.StatusInProgress {
-				return fmt.Errorf("conversation: launch target is not an in-progress %s run", workflow)
+			if LaunchStage(action.Kind) == "push" {
+				if md.Workflow != workflow || !run.StatusAllowsPush(md.Status) {
+					return fmt.Errorf("%w: shipment requires an in-progress or pushed %s run", ErrLaunchTarget, workflow)
+				}
+			} else if md.Workflow != workflow || md.Status != run.StatusInProgress {
+				return fmt.Errorf("%w: requires an in-progress %s run", ErrLaunchTarget, workflow)
 			}
 		}
 		state.Launches = append(state.Launches, l.ID)

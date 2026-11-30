@@ -347,32 +347,47 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 		if revision != q.IndexRevision {
 			return nil, errors.New("knowledge index changed since inspection")
 		}
-		if err := checkProposedKnowledge(fsRoot, dir, q.Slug, body, q.Index); err != nil {
+		if err := requireCleanReferencePaths(root, indexRel, rel); err != nil {
+			return nil, err
+		}
+		if err := checkProposedKnowledge(root, dir, q.Slug, body, q.Index); err != nil {
 			return nil, err
 		}
 		if index == nil || index.Body != q.Index {
 			files[indexRel] = []byte(q.Index)
 		}
-	}
-	paths := make([]string, 0, len(files))
-	for path := range files {
-		paths = append(paths, path)
-	}
-	if len(paths) != 0 {
-		status, err := git.Status(root, paths...)
-		if err != nil {
+	} else if len(files) != 0 {
+		if err := requireCleanReferencePaths(root, rel); err != nil {
 			return nil, err
-		}
-		if len(status) != 0 {
-			return nil, fmt.Errorf("reference path has local edits: %s", status[0].Path)
 		}
 	}
 	return files, nil
 }
 
-func checkProposedKnowledge(fsRoot *os.Root, dir, slug, body, index string) error {
+func requireCleanReferencePaths(root string, paths ...string) error {
+	status, err := git.Status(root, paths...)
+	if err != nil {
+		return err
+	}
+	if len(status) != 0 {
+		return fmt.Errorf("reference path has local edits: %s", status[0].Path)
+	}
+	return nil
+}
+
+func checkProposedKnowledge(root, dir, slug, body, index string) error {
 	if strings.TrimSpace(index) == "" {
 		return errors.New("knowledge index is empty")
+	}
+	head, err := git.HEAD(root)
+	if err != nil {
+		return err
+	}
+	// The scoped commit inherits other topics from HEAD. Local sibling
+	// edits and untracked files cannot supply links for that commit.
+	tree, err := git.Output(root, "ls-tree", "-z", head, "--", filepath.ToSlash(dir)+"/")
+	if err != nil {
+		return err
 	}
 	tmp, err := os.MkdirTemp("", "moe-knowledge-")
 	if err != nil {
@@ -380,14 +395,40 @@ func checkProposedKnowledge(fsRoot *os.Root, dir, slug, body, index string) erro
 	}
 	defer os.RemoveAll(tmp)
 	target := filepath.Join(tmp, "topics")
-	source, err := fs.Sub(fsRoot.FS(), filepath.ToSlash(dir))
-	if err != nil {
+	if err := os.Mkdir(target, 0o755); err != nil {
 		return err
 	}
-	if err := os.CopyFS(target, source); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	for entry := range strings.SplitSeq(strings.TrimSuffix(tree, "\x00"), "\x00") {
+		if entry == "" {
+			continue
+		}
+		meta, path, ok := strings.Cut(entry, "\t")
+		if !ok {
+			return errors.New("invalid committed knowledge tree entry")
+		}
+		name := filepath.Base(path)
+		if filepath.Dir(path) != filepath.ToSlash(dir) || !strings.HasSuffix(name, ".md") || name == slug+".md" {
+			continue
+		}
+		fields := strings.Fields(meta)
+		if len(fields) != 3 {
+			return errors.New("invalid committed knowledge tree entry")
+		}
+		if fields[1] == "tree" {
+			continue
+		}
+		if fields[0] != "100644" && fields[0] != "100755" {
+			return fmt.Errorf("knowledge topic is not a regular file: %s", path)
+		}
+		body, err := git.Output(root, "cat-file", "blob", fields[2])
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(target, name), []byte(body), 0o644); err != nil {
+			return err
+		}
 	}
-	if err := atomicfile.Write(filepath.Join(target, slug+".md"), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(target, slug+".md"), []byte(body), 0o644); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(tmp, "index.md"), []byte(index), 0o644); err != nil {

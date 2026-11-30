@@ -175,7 +175,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 	}
 	if _, err := cloneRunState(owner, journalWrite); err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
-			return fmt.Errorf("%s %s/%s does not exist", workflow, projectID, runID)
+			return &runopen.NotClosableError{Reason: fmt.Sprintf("%s %s/%s does not exist", workflow, projectID, runID)}
 		}
 		return err
 	}
@@ -217,7 +217,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 		fresh, err := run.Load(root, projectID, runID)
 		if err != nil {
 			if errors.Is(err, run.ErrRunNotFound) {
-				return fmt.Errorf("%s %s/%s does not exist", workflow, projectID, runID)
+				return &runopen.NotClosableError{Reason: fmt.Sprintf("%s %s/%s does not exist", workflow, projectID, runID)}
 			}
 			return fmt.Errorf("%s: %w", workflow, err)
 		}

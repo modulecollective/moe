@@ -133,8 +133,8 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	if project, _, ok := strings.Cut(fs.Arg(0)+*fromIdea, "/"); ok {
-		if err := requireRunnableProject(project, workflowName); err != nil {
+	if project, _, ok := strings.Cut(fs.Arg(0), "/"); ok {
+		if err := projectpkg.RequireRunnable(project, workflowName); err != nil {
 			moePrintf(stderr, "%s new: %v\n", workflowName, err)
 			return 1
 		}
@@ -347,12 +347,4 @@ func seedFirstStage(root string, wf *Workflow, project, slug string, opts *run.O
 	}
 	opts.SeedDocs = map[string]string{stages[0]: body}
 	return 0
-}
-
-// The cabinet owns captures and shared records, but has no source submodule.
-func requireRunnableProject(projectID, workflow string) error {
-	if projectID == projectpkg.RootID {
-		return fmt.Errorf("project %q has no submodule on disk; cannot run %q without code to edit", projectID, workflow)
-	}
-	return nil
 }

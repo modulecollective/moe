@@ -49,7 +49,7 @@ func PromoteWithOrigin(root, projectID, ideaSlug string, opts PromoteOptions, st
 			destination, err = run.Load(root, receipt.Project, receipt.Run)
 			return err
 		}
-		src, seed, err := loadIdeaForPromote(root, projectID, ideaSlug)
+		src, seed, err := loadIdeaForPromote(root, projectID, ideaSlug, opts.Workflow)
 		if err != nil {
 			return err
 		}

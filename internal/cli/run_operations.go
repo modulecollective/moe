@@ -9,6 +9,7 @@ import (
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
@@ -62,13 +63,16 @@ func sharedRunChange(description, kind, state string, canPartiallyCommit bool,
 				if _, ok := errors.AsType[*terminalCleanupError](err); ok {
 					return conversation.ActionResult{State: state, Reference: a.Target, Detail: err.Error()}, nil
 				}
+				if _, ok := errors.AsType[*harvestRefusal](err); ok {
+					return refusedOperation(err), nil
+				}
 				if _, ok := errors.AsType[*runopen.NotClosableError](err); ok {
 					return refusedOperation(err), nil
 				}
 				if _, ok := errors.AsType[*session.UnresolvedError](err); ok {
 					return refusedOperation(err), nil
 				}
-				if runowner.IsBusy(err) || errors.Is(err, runopen.ErrNotReopenableIdea) || errors.Is(err, runopen.ErrNotReopenableIntent) {
+				if runowner.IsBusy(err) || errors.Is(err, run.ErrRunNotFound) || errors.Is(err, runopen.ErrNotReopenableIdea) || errors.Is(err, runopen.ErrNotReopenableIntent) {
 					return refusedOperation(err), nil
 				}
 				return conversation.ActionResult{}, err
@@ -192,7 +196,7 @@ var openParkedSDLCOperation = sharedMutation("", "Create a parked sdlc run with 
 		if err := ctx.Err(); err != nil {
 			return conversation.ActionResult{}, err
 		}
-		if err := requireRunnableProject(q.Project, "sdlc"); err != nil {
+		if err := project.RequireRunnable(q.Project, "sdlc"); err != nil {
 			return refusedOperation(err), nil
 		}
 		if err := requireProject(root, q.Project); err != nil {

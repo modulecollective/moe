@@ -216,7 +216,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	// exact owed record before route selection or any sandbox / GitHub
 	// work, preserving the consent trailer from the walk that actually
 	// shipped it. Terminal statuses never resume a PR marker.
-	if md.Status == run.StatusInProgress || md.Status == run.StatusPushed {
+	if run.StatusAllowsPush(md.Status) {
 		if pending, ok := loadPRRecordPending(root, md, stderr); ok {
 			return resumePRRecord(root, md, pending, stdout, stderr), nil
 		}

@@ -124,6 +124,21 @@ func TestCommandCatalogDrivesMCPListAndCalls(t *testing.T) {
 		return replies
 	}
 	replies := probe(previous)
+	const resumeInstruction = "Releasing a run hold requires its own explicit resume request."
+	var initialized struct {
+		Result struct {
+			Instructions string `json:"instructions"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(replies[0], &initialized); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(initialized.Result.Instructions, resumeInstruction) || !strings.Contains(conversationRole, resumeInstruction) {
+		t.Fatalf("initialize and worker must give the same hold-release rule: %q", initialized.Result.Instructions)
+	}
+	if !bytes.Contains(replies[1], []byte(`"name":"control_resume"`)) {
+		t.Fatalf("initialize permits a resume that was not listed: %s", replies[1])
+	}
 	if !bytes.Contains(replies[1], []byte(`"name":"catalog_probe"`)) || !bytes.Contains(replies[2], []byte("registration marker")) {
 		t.Fatalf("registered marker missing: %s", replies[1:3])
 	}

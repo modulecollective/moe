@@ -13,6 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
+	"github.com/modulecollective/moe/internal/session"
 )
 
 func (k captureKind) listOperation() sharedOperation {
@@ -70,9 +71,6 @@ func readWorkflowCanvas(root, workflow string, q canvasReadRequest) (canvasReadR
 		return canvasReadResult{}, err
 	}
 	result := canvasReadResult{Body: body, Revision: documentRevision([]byte(body))}
-	if raw, err := os.ReadFile(abs); err == nil {
-		result.Revision = documentRevision(raw)
-	}
 	if workflow == "intent" {
 		status, err := os.ReadFile(filepath.Join(filepath.Dir(abs), "..", "..", "status.md"))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -174,9 +172,12 @@ func ideaTagOperation(untag bool) sharedOperation {
 }
 
 func captureMutationResult(ref, state string, err error) (conversation.ActionResult, error) {
+	var unresolved *session.UnresolvedError
 	switch {
 	case err == nil:
 		return conversation.ActionResult{State: state, Reference: ref}, nil
+	case errors.As(err, &unresolved):
+		return refusedOperation(err), nil
 	case errors.Is(err, actionorigin.ErrMissing):
 		return interruptedJournalOperation, nil
 	case errors.Is(err, run.ErrNothingToCommit):

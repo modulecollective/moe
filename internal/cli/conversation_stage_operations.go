@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -17,7 +19,11 @@ import (
 )
 
 func exactStageHold(root string, md *run.Metadata, stage string) (string, error) {
-	if md.Workflow != "sdlc" || md.Status != run.StatusInProgress {
+	if stage == "push" {
+		if md.Workflow != "sdlc" || !run.StatusAllowsPush(md.Status) {
+			return "Shipment requires an in-progress or pushed sdlc run.", nil
+		}
+	} else if md.Workflow != "sdlc" || md.Status != run.StatusInProgress {
 		return "Target is not an in-progress sdlc run.", nil
 	}
 	wf, err := LookupWorkflow("sdlc")
@@ -29,7 +35,8 @@ func exactStageHold(root string, md *run.Metadata, stage string) (string, error)
 	if index < 0 {
 		return "", fmt.Errorf("unknown sdlc stage %q", stage)
 	}
-	for _, prior := range stages[:index] {
+	var previous string
+	for i, prior := range stages[:index] {
 		sha, _, err := run.LatestWorkTurnSHA(root, md.Project, md.ID, prior)
 		if err != nil {
 			return "", err
@@ -44,6 +51,22 @@ func exactStageHold(root string, md *run.Metadata, stage string) (string, error)
 		if len(problems) > 0 {
 			return prior + " gate: " + strings.Join(problems, "; "), nil
 		}
+		if previous != "" {
+			stale := "The " + prior + " stage must follow the latest " + stages[i-1] + " turn."
+			if previous == sha {
+				return stale, nil
+			}
+			// Compare journal ancestry so two turns in the same second
+			// cannot let an earlier review cover a later build.
+			_, err := git.Output(root, "merge-base", "--is-ancestor", previous, sha)
+			if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
+				return stale, nil
+			}
+			if err != nil {
+				return "", err
+			}
+		}
+		previous = sha
 	}
 	return "", nil
 }
@@ -121,6 +144,9 @@ func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, 
 	l, err := store.PrepareLaunch(a, origin, a.Target, scope, time.Now().UTC())
 	if errors.Is(err, conversation.ErrUnresolved) {
 		return conversation.ActionResult{State: "launch status unknown", Reference: a.Target, Detail: "An earlier launch lacks a proven host exit. No new execution was requested."}, nil
+	}
+	if errors.Is(err, conversation.ErrLaunchTarget) {
+		return refusedOperation(err), nil
 	}
 	if err != nil {
 		return conversation.ActionResult{}, err

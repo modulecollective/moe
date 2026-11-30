@@ -131,6 +131,16 @@ func loadProject(root, projectID string) ([]Definition, error) {
 			continue
 		}
 		d, err := loadOne(root, projectID, e.Name())
+		if errors.Is(err, ErrNotFound) {
+			// A committed removal can leave an empty directory until recovery
+			// or retain unmanaged files written after the commit. A missing
+			// manifest without that history is still a broken definition.
+			manifest := filepath.ToSlash(filepath.Join(Dir(projectID, e.Name()), "chore.json"))
+			change, gitErr := git.Output(root, "log", "-1", "--format=", "--name-status", "--no-renames", "--", manifest)
+			if gitErr == nil && strings.TrimSpace(change) == "D\t"+manifest {
+				continue
+			}
+		}
 		if err != nil {
 			return nil, err
 		}

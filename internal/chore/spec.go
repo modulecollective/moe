@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
@@ -317,8 +318,32 @@ func remove(root, projectID, name string, effect choreEffect) error {
 	rel := Dir(projectID, name)
 	key := projectID + "/" + name
 	return repolock.With(root, repolock.Options{Purpose: "chore-remove", Run: key}, func() error {
-		if found, err := effect.prior(root); found || err != nil {
+		path := filepath.Join(root, rel)
+		if found, err := effect.prior(root); err != nil {
 			return err
+		} else if found {
+			return removeEmptyChoreDir(path)
+		}
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("chore %s: %w", key, ErrNotFound)
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return invalid("chore %s is not a directory", key)
+		}
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return err
+		}
+		files := map[string][]byte{}
+		for _, entry := range entries {
+			if !entry.Type().IsRegular() || (entry.Name() != "chore.json" && entry.Name() != "prompt.md") {
+				return invalid("chore %s contains an unmanaged file: %s", key, entry.Name())
+			}
+			files[rel+"/"+entry.Name()] = nil
 		}
 		current, err := LoadSpec(root, projectID, name)
 		if err != nil {
@@ -327,28 +352,39 @@ func remove(root, projectID, name string, effect choreEffect) error {
 		if effect.revision != "" && effect.revision != SpecRevision(current) {
 			return ErrChanged
 		}
-		snap, err := snapDir(root, rel)
-		if err != nil {
-			return err
-		}
 		if effect.bound.ConversationAction != "" {
-			files := map[string][]byte{}
-			for _, f := range snap.files {
-				if !f.existed {
-					continue
-				}
-				if f.rel != rel+"/chore.json" && f.rel != rel+"/prompt.md" {
-					return invalid("chore %s contains an unmanaged file: %s", key, f.rel)
-				}
-				files[f.rel] = nil
+			if err := effect.commit(root, "Remove chore "+key, files); err != nil {
+				return err
 			}
-			return effect.commit(root, "Remove chore "+key, files)
+		} else {
+			snap, err := snapDir(root, rel)
+			if err != nil {
+				return err
+			}
+			for file := range files {
+				if err := os.Remove(filepath.Join(root, file)); err != nil {
+					return snap.restore(root, err)
+				}
+			}
+			if err := commitDir(root, rel, "Remove chore "+key, snap); err != nil {
+				return err
+			}
 		}
-		if err := os.RemoveAll(filepath.Join(root, rel)); err != nil {
-			return snap.restore(root, fmt.Errorf("remove %s: %w", rel, err))
-		}
-		return commitDir(root, rel, "Remove chore "+key, snap)
+		return removeEmptyChoreDir(path)
 	})
+}
+
+// A retry after the commit can finish this step. A replacement definition or
+// an unmanaged file written after the commit keeps the directory in place.
+func removeEmptyChoreDir(path string) error {
+	err := syscall.Rmdir(path)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST) || errors.Is(err, syscall.ENOTDIR) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("chore: remove empty directory %s: %w", path, err)
+	}
+	return nil
 }
 
 func write(root, projectID, name string, expected *Spec, s Spec, create bool, effect choreEffect) error {

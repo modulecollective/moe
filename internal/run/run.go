@@ -65,6 +65,11 @@ const (
 	StatusPromoted   = "promoted"
 )
 
+// StatusAllowsPush reports which run statuses permit active shipment or PR record recovery.
+func StatusAllowsPush(status string) bool {
+	return status == StatusInProgress || status == StatusPushed
+}
+
 // Metadata is the on-disk shape of projects/<project>/runs/<id>/run.json.
 type Metadata struct {
 	ID       string `json:"id"`

@@ -102,6 +102,9 @@ func runHarvest(workflow string, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// harvestRefusal identifies a known refusal before any extraction or commit.
+type harvestRefusal struct{ error }
+
 // harvestRunInProcess re-runs all three scratch harvests for an
 // already-resolved run and commits what they rewrote — without flipping
 // run status. Unlike closeRunInProcess it is status-agnostic: harvest is
@@ -126,36 +129,9 @@ func runHarvest(workflow string, args []string, stdout, stderr io.Writer) int {
 // stage, and capture close deliberately skips harvest, so refusing here
 // would leave those captures with no path at all.
 func harvestRunInProcess(root, workflow, projectID, runID string, extra ...trailers.Block) error {
-	if err := requireProject(root, projectID); err != nil {
-		return err
-	}
-
-	// Same clean-tree tolerance as close, over the same path set: the
-	// operator's local edits to the scratch files are expected (they're
-	// what's being harvested) and lore/ is this commit's own output, so
-	// the gate ignores those while still refusing on anything else dirty.
 	followupsRel := run.FollowupsPath(projectID, runID)
 	loreRel := run.FeedbackPath(projectID, runID, "lore")
 	twinRel := run.FeedbackPath(projectID, runID, "twin")
-	dirty, derr := dirtyOutsidePaths(root, followupsRel, loreRel, twinRel, lore.DirRel+"/")
-	if derr != nil {
-		return derr
-	}
-	if dirty {
-		return errors.New("working tree has uncommitted changes; commit or stash first")
-	}
-
-	md, err := run.Load(root, projectID, runID)
-	if err != nil {
-		if errors.Is(err, run.ErrRunNotFound) {
-			return fmt.Errorf("%s %s/%s does not exist", workflow, projectID, runID)
-		}
-		return fmt.Errorf("%s: %w", workflow, err)
-	}
-	if md.Workflow != workflow {
-		return fmt.Errorf("run %s/%s is a %s run, not %s", projectID, runID, md.Workflow, workflow)
-	}
-
 	msg := fmt.Sprintf("Harvest %s/%s\n\n", projectID, runID) +
 		trailers.Block{
 			Run:      runID,
@@ -173,6 +149,28 @@ func harvestRunInProcess(root, workflow, projectID, runID string, extra ...trail
 		// long file can outlast StaleThreshold.
 		Heartbeat: true,
 	}, func() error {
+		if err := requireProject(root, projectID); err != nil {
+			return &harvestRefusal{err}
+		}
+		// Local scratch edits are the input to harvest. Other tracked edits
+		// must stay out of its journal commits.
+		dirty, err := dirtyOutsidePaths(root, followupsRel, loreRel, twinRel, lore.DirRel+"/")
+		if err != nil {
+			return err
+		}
+		if dirty {
+			return &harvestRefusal{errors.New("working tree has uncommitted changes; commit or stash first")}
+		}
+		md, err := run.Load(root, projectID, runID)
+		if errors.Is(err, run.ErrRunNotFound) {
+			return &harvestRefusal{fmt.Errorf("%s %s/%s does not exist", workflow, projectID, runID)}
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", workflow, err)
+		}
+		if md.Workflow != workflow {
+			return &harvestRefusal{fmt.Errorf("run %s/%s is a %s run, not %s", projectID, runID, md.Workflow, workflow)}
+		}
 		if err := harvestFollowups(root, projectID, runID, workflow); err != nil {
 			return err
 		}

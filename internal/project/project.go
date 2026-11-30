@@ -294,3 +294,11 @@ func writeJSON(path string, v any) error {
 	b = append(b, '\n')
 	return os.WriteFile(path, b, 0o644)
 }
+
+// RequireRunnable refuses source workflows in the cabinet, which has no submodule.
+func RequireRunnable(projectID, workflow string) error {
+	if projectID == RootID {
+		return fmt.Errorf("project %q has no submodule on disk; cannot run %q without code to edit", projectID, workflow)
+	}
+	return nil
+}

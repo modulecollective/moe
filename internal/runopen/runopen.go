@@ -35,6 +35,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -201,7 +202,7 @@ func Promote(root, projectID, ideaSlug string, opts PromoteOptions, stdout, stde
 		return Promoted{}, errors.New("runopen: cannot promote an idea into another idea run")
 	}
 
-	src, seed, err := loadIdeaForPromote(root, projectID, ideaSlug)
+	src, seed, err := loadIdeaForPromote(root, projectID, ideaSlug, opts.Workflow)
 	if err != nil {
 		return Promoted{}, err
 	}
@@ -237,7 +238,10 @@ func (e *IdeaUnavailableError) Error() string { return e.Reason }
 // to seed the destination workflow's first-stage doc with. The canvas
 // is the full file — H1 included — so the agent that opens the first
 // stage starts on a canvas that already names what it's about.
-func loadIdeaForPromote(root, projectID, slug string) (*run.Metadata, string, error) {
+func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, string, error) {
+	if err := project.RequireRunnable(projectID, workflow); err != nil {
+		return nil, "", &IdeaUnavailableError{Reason: err.Error()}
+	}
 	md, err := run.Load(root, projectID, slug)
 	if err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
