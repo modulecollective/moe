@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 )
@@ -437,6 +438,36 @@ func TestCoordinatorPartialTextIsDurableAndLiveWithoutTokenCommits(t *testing.T)
 	after, _ := strconv.Atoi(gittest.Output(t, store.Root, "rev-list", "--count", "HEAD"))
 	if after-before != 2 {
 		t.Fatalf("completed message/terminal made %d commits, want 2", after-before)
+	}
+	clean(t, store)
+}
+
+func TestConversationCanStartAndAcceptInAnUnbornJournal(t *testing.T) {
+	root := gittest.Init(t)
+	store := &Store{Root: root}
+	c := startCoordinator(t, store, CoordinatorOptions{Worker: func(_ context.Context, _ Execution, emit func(string, any) error) (WorkerResult, error) {
+		return WorkerResult{}, emit(Assistant, Message{ID: "first-reply", Text: "original first reply"})
+	}})
+	if unborn, err := git.UnbornHEAD(root); err != nil || !unborn {
+		t.Fatalf("startup created a journal entry before an explicit message: %v %v", unborn, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, Directory)); !os.IsNotExist(err) {
+		t.Fatalf("startup materialized canonical conversation files: %v", err)
+	}
+	if refs, err := store.Index(0, 20); err != nil || len(refs) != 0 {
+		t.Fatalf("empty committed history: %+v %v", refs, err)
+	}
+	turn, err := c.Submit("first-message", "the first explicit message")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitTerminal(t, c, turn.Reference.ID, "completed")
+	if err := c.write(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.Snapshot()
+	if err != nil || state.ID == "" || len(state.Turns) != 1 {
+		t.Fatalf("first durable history: %+v %v", state, err)
 	}
 	clean(t, store)
 }

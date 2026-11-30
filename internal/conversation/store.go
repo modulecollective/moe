@@ -79,6 +79,9 @@ func randomID() string {
 func (s *Store) snapshot() (string, State, error) {
 	head, err := git.HEAD(s.Root)
 	if err != nil {
+		if unborn, unbornErr := git.UnbornHEAD(s.Root); unbornErr == nil && unborn {
+			return "", State{Version: Version, NextAcceptance: 1}, nil
+		}
 		return "", State{}, err
 	}
 	out, err := git.Output(s.Root, "ls-tree", "--name-only", head, "--", statePath)
