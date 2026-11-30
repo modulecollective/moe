@@ -71,11 +71,8 @@ func (s *Store) RecordRecovery(originTurn string, outcome Action, at time.Time) 
 		}
 		requestID := "recovery-" + textDigest(string(identity))
 		for _, ref := range state.Turns {
-			if ref.RequestID != requestID {
+			if ref.Kind != Recovery || ref.RequestID != requestID {
 				continue
-			}
-			if ref.Kind != Recovery {
-				return ErrConflict
 			}
 			result, err = readTurn(s.Root, head, ref)
 			return err

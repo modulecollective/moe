@@ -122,7 +122,8 @@ func (s State) validate() error {
 	for i, r := range s.Turns {
 		_, dayErr := time.Parse("2006-01-02", r.Day)
 		digest, digestErr := hex.DecodeString(r.Digest)
-		if !idPattern.MatchString(r.ID) || !idPattern.MatchString(r.RequestID) || ids[r.ID] || requests[r.RequestID] || r.Sequence != uint64(i+1) || dayErr != nil || digestErr != nil || len(digest) != sha256.Size {
+		requestKey := r.Kind + "/" + r.RequestID
+		if !idPattern.MatchString(r.ID) || !idPattern.MatchString(r.RequestID) || ids[r.ID] || requests[requestKey] || r.Sequence != uint64(i+1) || dayErr != nil || digestErr != nil || len(digest) != sha256.Size {
 			return fmt.Errorf("%w: acceptance index", ErrMalformed)
 		}
 		if r.Kind != "" && r.Kind != Recovery {
@@ -131,7 +132,7 @@ func (s State) validate() error {
 		if s.Native != nil && s.Native.TurnID == r.ID && r.Kind == Recovery {
 			return fmt.Errorf("%w: a recovery turn has no native continuation", ErrMalformed)
 		}
-		ids[r.ID], requests[r.RequestID] = true, true
+		ids[r.ID], requests[requestKey] = true, true
 	}
 	if n := s.Native; n != nil && (n.Backend == "" || n.Model == "" || n.SessionID == "" || n.Fingerprint == "" || !ids[n.TurnID]) {
 		return fmt.Errorf("%w: native checkpoint", ErrMalformed)
@@ -253,7 +254,7 @@ func (s *Store) Accept(requestID, text string, at time.Time) (Turn, error) {
 			return err
 		}
 		for _, ref := range state.Turns {
-			if ref.RequestID == requestID {
+			if ref.Kind == "" && ref.RequestID == requestID {
 				if ref.Digest != textDigest(text) {
 					return ErrConflict
 				}

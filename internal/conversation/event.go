@@ -338,6 +338,9 @@ func validateEvents(events []Event) error {
 		case Terminal:
 			var p TurnStatus
 			_ = json.Unmarshal(e.Payload, &p)
+			if events[0].Kind == Recovery && p.State != "completed" {
+				return fmt.Errorf("%w: linked recovery must be completed evidence", ErrMalformed)
+			}
 			if p.State == "completed" {
 				for id := range streamText {
 					if !streamFinal[id] {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -195,6 +196,118 @@ func TestResolverFailureReleasesOwnerAndStartsNoWorker(t *testing.T) {
 	}
 	if err := owner.Close(); err != nil {
 		t.Fatal(err)
+	}
+	clean(t, store)
+}
+
+func TestRecoveryAndOperatorRequestIdentitiesCannotAlias(t *testing.T) {
+	for _, preempt := range []bool{false, true} {
+		t.Run(fmt.Sprint(preempt), func(t *testing.T) {
+			store := fixture(t)
+			original, action := interruptedAction(t, store)
+			action.Outcome = "pending delivery"
+			identity, err := json.Marshal(struct {
+				Turn   string
+				Action Action
+			}{original.Reference.ID, action})
+			if err != nil {
+				t.Fatal(err)
+			}
+			requestID := "recovery-" + textDigest(string(identity))
+			text := "Recovery evidence for action " + original.Reference.ID + "/" + action.ID + "."
+			if preempt {
+				if _, err := store.Accept(requestID, text, instant); err != nil {
+					t.Fatal(err)
+				}
+			}
+			recovered, err := store.RecordRecovery(original.Reference.ID, action, instant)
+			if err != nil {
+				t.Fatal(err)
+			}
+			user, err := store.Accept(requestID, text, instant)
+			if err != nil || user.Reference.ID == recovered.Reference.ID || user.Events[0].Kind != Accepted || user.Reference.Kind != "" || user.Sealed() {
+				t.Fatalf("operator send acknowledged a system turn: %+v %v", user, err)
+			}
+			head := gittest.HeadSHA(t, store.Root)
+			if retry, err := store.Accept(requestID, text, instant); err != nil || retry.Reference.ID != user.Reference.ID {
+				t.Fatalf("operator retry: %+v %v", retry, err)
+			}
+			if retry, err := store.RecordRecovery(original.Reference.ID, action, instant); err != nil || retry.Reference.ID != recovered.Reference.ID {
+				t.Fatalf("system retry: %+v %v", retry, err)
+			}
+			if gittest.HeadSHA(t, store.Root) != head {
+				t.Fatal("identity-scoped retry duplicated an exchange")
+			}
+			clean(t, store)
+		})
+	}
+}
+
+func TestRecoveryMustBeCompletedAndValidatedBeforeSpoolImport(t *testing.T) {
+	store := fixture(t)
+	owner := own(t, store)
+	original, action := interruptedAction(t, store)
+	action.Outcome = "pending delivery"
+	recovered, err := store.RecordRecovery(original.Reference.ID, action, instant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	incomplete := append([]Event(nil), recovered.Events...)
+	incomplete[1], err = NewEvent(recovered.Reference.ID, 2, instant, Terminal, TurnStatus{State: "interrupted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateEvents(incomplete); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("incomplete system evidence accepted: %v", err)
+	}
+	queued := accept(t, store, "queued-before-validation")
+	spool, err := owner.BeginSpool(store, queued.Reference.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := spool.Append(instant, Assistant, Message{ID: "partial", Text: "original retained suffix", Partial: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := spool.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var link RecoveryMessage
+	if err := json.Unmarshal(recovered.Events[0].Payload, &link); err != nil {
+		t.Fatal(err)
+	}
+	link.Action.Target = "moe/another-run"
+	corrupt := append([]Event(nil), recovered.Events...)
+	corrupt[0], err = NewEvent(recovered.Reference.ID, 1, instant, Recovery, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := encodeEvents(corrupt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.WriteAndCommit(t, store.Root, recovered.Reference.Path(), string(body), "Corrupt linked target while retaining valid event shape")
+	head := gittest.HeadSHA(t, store.Root)
+	if err := owner.Recover(store, instant); !errors.Is(err, ErrConflict) {
+		t.Fatalf("wrong original action accepted: %v", err)
+	}
+	if gittest.HeadSHA(t, store.Root) != head {
+		t.Fatal("corrupt linked evidence allowed partial spool import")
+	}
+	untouched, err := store.Read(queued.Reference.ID)
+	if err != nil || untouched.Sealed() || len(untouched.Events) != 1 {
+		t.Fatalf("queued original partially imported: %+v %v", untouched, err)
+	}
+	body, err = encodeEvents(recovered.Events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.WriteAndCommit(t, store.Root, recovered.Reference.Path(), string(body), "Restore the correct linked evidence")
+	if err := owner.Recover(store, instant); err != nil {
+		t.Fatal(err)
+	}
+	retained, err := store.Read(queued.Reference.ID)
+	if err != nil || !retained.Sealed() || len(retained.Events) != 3 {
+		t.Fatalf("valid retained suffix lost: %+v %v", retained, err)
 	}
 	clean(t, store)
 }

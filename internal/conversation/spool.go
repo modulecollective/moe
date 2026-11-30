@@ -219,6 +219,16 @@ func (o *Owner) Recover(store *Store, at time.Time) error {
 		if err != nil {
 			return err
 		}
+		if ref.Kind == Recovery {
+			var link RecoveryMessage
+			_ = json.Unmarshal(turn.Events[0].Payload, &link)
+			intent, exists := intents[link.OriginTurn+"/"+link.Action.ID]
+			original := link.Action
+			original.Outcome, original.Reference, original.Detail = "", "", ""
+			if !exists || !sameJSON(intent, original) {
+				return fmt.Errorf("%w: recovery has no preceding matching intent", ErrConflict)
+			}
+		}
 		for _, event := range turn.Events {
 			if event.Kind != ActionIntent {
 				continue
