@@ -20,15 +20,12 @@ plus one document directory per stage. The canvas is the public artifact for
 that stage; the raw transcript is stored beside it as agent-specific JSONL so
 `moe <workflow> log` can render the conversation later.
 
-Git is the checkpoint. Rewinding a bad turn is `git reset --soft`; undoing a
-landed turn is `git revert`. There is no separate database that knows the
-real history better than the journal.
+Git is the checkpoint. Use `git revert <commit>` to record an undo of a
+landed journal change. The journal is the source of truth for the history.
 
-`moe <workflow> cat <project>/<run> <stage>` prints a canvas. For one-stage
-workflows, the stage can usually be omitted. `moe <workflow> log` renders the
-transcript; `--agent claude|codex` disambiguates if both transcript files exist.
-Failed-turn diagnostics are covered under [Cleanup And
-Recovery](reference.md#cleanup-and-recovery).
+See [Re-Entry And Supervision](reference.md#re-entry-and-supervision) for
+reading canvases and transcripts. Failed-turn diagnostics are covered under
+[Cleanup And Recovery](reference.md#cleanup-and-recovery).
 
 ## Bureaucracy Repo And Target Repos
 
@@ -81,15 +78,15 @@ shell` does the same for a named workspace directly.
 
 MoE's memory improves through a few explicit channels:
 
-- Followups are out-of-scope work noticed during a run. Agents write them to
-  `followups.md`, and every successful stage turn promotes its new entries to
-  ideas when it ends, blocked gate or not; lore and twin notes harvest at the
-  same moment. No harvest opens an editor. Close harvests again as a backstop,
-  and `moe <workflow> harvest` re-runs it by hand. A followup slug carrying a
-  `<project>/` prefix routes the promoted idea to that project's backlog
-  instead of the current one. A checked line means extracted, never completed.
-  A design that files a prerequisite and names it in its blocked gate can
-  resume when that filing settles; see [Proposed work and the next
+- Followups are out-of-scope work noticed during a run. Agents write them
+  to `followups.md`. Every successful stage turn promotes new entries to
+  ideas when it ends, even when its gate stays blocked. Lore and twin notes
+  harvest at the same moment. Close harvests again as a backstop. The [workflow
+  reference](reference.md#workflows) lists commands for retrying a harvest.
+  A `<project>/` prefix on the followup slug routes the promoted idea to that
+  project's backlog. A checked line records extraction. A design that files
+  a prerequisite and names it in its blocked gate can resume when that filing
+  settles. See [Proposed work and the next
   run](workflows.md#proposed-work-and-the-next-run).
 - The idea backlog holds work that is worth remembering but not ready for a
   full run.

@@ -70,8 +70,14 @@ controls, exit codes, and consequences of choosing to bypass it.
 - `moe version` prints the moe version.
 - `moe <workflow> cat <project>/<run> [<stage>]` prints a canvas.
 - `moe <workflow> log <project>/<run> [<stage>]` renders a past stage
-  transcript in workflow context. Both `cat` and `log` accept `@latest` in the
-  `<run>` slot to mean the workflow's most-recent run.
+  transcript in workflow context. Use `--agent claude|codex` when both backends
+  have transcripts for the stage.
+
+Both `cat` and `log` require a stage for `sdlc` and `pulse`. For example,
+`moe pulse cat _cabinet/@latest pulse` needs the final `pulse`. For `idea`,
+`intent` and historical `chat`, the stage defaults to the workflow's document.
+Both verbs accept `@latest` in the `<run>` slot for the workflow's most
+recent run.
 
 ### Project And Run Management
 
@@ -118,11 +124,13 @@ controls, exit codes, and consequences of choosing to bypass it.
   starts. [The server](#the-server-moe-serve) describes how the heartbeat calls
   it and reads its exit status.
 
-`moe <workflow> harvest <project>/<run>` re-runs a run's `followups.md`,
-`feedback/lore.md`, and `feedback/twin.md` harvests — into ideas, `lore/`, and
-twin-edit ideas respectively — without closing it. It is the recovery verb for
-a turn whose own harvest failed partway, and it picks up captures regenerated
-after the run was already closed.
+`moe <workflow> harvest <project>/<run>` is available for `sdlc`, `idea`,
+`intent` and historical `chat`. It re-runs extraction from `followups.md`,
+`feedback/lore.md` and `feedback/twin.md` into ideas, `lore/` and twin-edit
+ideas respectively, without closing the run. Use it to retry an incomplete
+harvest or pick up captures regenerated after closure. To collect filings
+from an interrupted survey, follow the [pulse close
+instructions](workflows.md#pulse).
 
 Every successful stage turn harvests all three files when it ends: SDLC design,
 build and review turns (even when the gate stays blocked), CI repair and
@@ -226,15 +234,15 @@ keys. Moving to the first board item reveals the section headings above it. A
 board heading's `lines … of …` counts scrollable display lines (including
 headings and blanks), not runs.
 
-The shared dash banner stays visible, its clock at the right edge. The activity
-histogram is pinned above the scrolling board when it fits, one day per column
-across the terminal (up to a year), and collapses on short or narrow terminals.
-Resizing restores it. While a run has an open session, today's bar wears a star
-that twinkles every 500 ms from cached frames, without scans, socket reads or
-status reports; nothing else on the board moves, and an idle board does not
-repaint. Pane separators have a blank row on either side, and the console shows
-six message rows even on short terminals. The minimum terminal size is 40
-columns by 20 rows.
+The shared dash banner stays visible, its clock at the right edge. The
+[activity chart](#the-server-moe-serve) is pinned above the scrolling board
+when it fits and collapses on short or narrow terminals. Resizing restores
+it. While a run has an open session, today's bar wears a star that twinkles
+every 500 ms from cached frames, without scans, socket reads or status
+reports. Nothing else on the board moves, and an idle board does not repaint.
+Pane separators have a blank row on either side, and the console shows six
+message rows even on short terminals. The minimum terminal size is 40 columns
+by 20 rows.
 
 Runs update as their owners publish. The 3s refresh also checks for changes.
 A lost owner's facts stay visible, labelled stale. The board opens with a
@@ -348,8 +356,15 @@ the web UI, journal pushing, and an optional heartbeat. It binds to
 `127.0.0.1:4242` by default; `--port` is ignored when `--addr` includes a port.
 Beyond runs and canvases, its read-only surface browses lore, a projects index
 with per-project hubs, project knowledge topics, twin documents, the token-spend
-report at `/usage`, and a dashboard with the same daily-activity chart (and a
-project-scoped one on each project page).
+report at `/usage`, and a dashboard.
+
+Each activity chart column counts distinct runs active on one UTC day, with
+today on the right. The dashboard covers all projects, and a project hub
+covers its own. The chart shows the newest days that fit the board column,
+up to 365. The caption gives the visible window and its peak. Bars are
+scaled to that peak, so widening the board can bring a busier day into view
+and make today's bar look smaller. An all-zero window reads `(quiet)`. The
+initial web chart shows up to 60 days and remains available without JavaScript.
 
 Ordinary capture and control forms write journal commits: create or edit an idea
 or intent, tag an idea for a workflow, close or reopen a run, advance a stage or

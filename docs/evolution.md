@@ -52,10 +52,9 @@ So MoE's first bet was that the *artifact*, not the conversation, is the unit
 of work. Every stage of a run writes a short canvas — a compressed statement of
 what was decided, readable by the next stage without replaying the chat. Every
 turn lands as one commit on the bureaucracy's `main` branch, with trailers that
-scope the journal by run, document, and workflow. Git is the checkpoint:
-rewinding a bad turn is `git reset --soft`, undoing a landed one is
-`git revert`, and there is no database that knows the history better than the
-log does.
+scope the journal by run, document, and workflow. Git provides the checkpoint
+and preserves the history when you [undo a landed journal
+change](concepts.md#runs-stages-and-canvases).
 
 Everything MoE became later is downstream of that. A machine can only act on
 its own history if the history is legible, and a canvas is legible in a way a

@@ -360,15 +360,15 @@ moe idea close <project>/<slug>
 moe idea reopen <project>/<slug>
 ```
 
-Capture uses `$EDITOR` and launches no agent — jotting stays cheap. Refinement
-is the one place an agent may hold the pen: `idea edit --chat` opens an
-interactive session on the idea's own document, so the thread persists in
-`run.json` and `moe idea log` reads it back. It is document-only, with no project-source clone. Use the shared MoE view
-for questions across projects; use `edit --chat` to sharpen one note.
-`moe sdlc new` accepts
+Capture uses `$EDITOR` and launches no agent. `idea edit --chat` opens an
+interactive session on the idea's own document. The thread persists in
+`run.json`, and `moe idea log` reads it back. The session is document-only,
+with no project-source clone. Use the shared MoE view for questions across
+projects and `edit --chat` to sharpen one note. `moe sdlc new` accepts
 `--from-idea <project>/<slug>`, promoting the idea into a run and preserving
-lineage in the journal. `idea reopen` is for a promoted idea whose destination
-run was abandoned and should become backlog again.
+lineage in the journal. `moe idea reopen <project>/<slug>` returns a directly
+closed idea to the backlog. It also reopens a promoted idea when its
+destination run has status `closed`.
 
 `idea tag` is the other way in, and the cheaper one: it stamps a workflow tag
 (`sdlc` by default), which lets a dynamic sweep pick the idea as its `next`; the
