@@ -93,17 +93,17 @@ func checkControl(root string, md *run.Metadata, boundary string, stderr io.Writ
 	f, err := runcontrol.Load(root, md.Project, md.ID)
 	if err != nil {
 		moePrintf(stderr, "control: %v — stopping before %s\n", err, boundary)
-		return exitYielded
+		return controlYield(root, md, err.Error())
 	}
 	settled, err := reconcileFinishes(root, md, f)
 	if err != nil {
 		moePrintf(stderr, "control: %v — stopping before %s\n", err, boundary)
-		return exitYielded
+		return controlYield(root, md, err.Error())
 	}
 	if settled {
 		if f, err = runcontrol.Load(root, md.Project, md.ID); err != nil {
 			moePrintf(stderr, "control: %v — stopping before %s\n", err, boundary)
-			return exitYielded
+			return controlYield(root, md, err.Error())
 		}
 	}
 	if f.Held() {
@@ -114,12 +114,12 @@ func checkControl(root string, md *run.Metadata, boundary string, stderr io.Writ
 		}
 		moePrintf(stderr, "control: %s is held (%s) — stopped before %s; `moe control resume %s` releases it\n",
 			key, f.Hold.Kind, boundary, key)
-		return exitYielded
+		return controlYield(root, md, string(f.Hold.Kind)+" request "+f.Hold.Request)
 	}
 	if f.Recovery != nil {
 		moePrintf(stderr, "control: %s needs recovery (%s) — stopped before %s; `moe control resume %s` retires it\n",
 			key, f.Recovery.Reason, boundary, key)
-		return exitYielded
+		return controlYield(root, md, f.Recovery.Reason)
 	}
 	if parks := f.Open(runcontrol.KindPark); len(parks) > 0 {
 		gen := ownerGeneration(root, md.Project, md.ID)
@@ -138,10 +138,19 @@ func checkControl(root string, md *run.Metadata, boundary string, stderr io.Writ
 		}
 		if yielded {
 			moePrintf(stderr, "control: %s parked by the operator — yielded before %s\n", key, boundary)
-			return exitYielded
+			return controlYield(root, md, "parked by the operator before "+boundary)
 		}
 	}
 	return 0
+}
+
+// Keep the reason observed at the guarded boundary. Reading control.json
+// again after the ride returns could describe a different operator request.
+func controlYield(root string, md *run.Metadata, reason string) int {
+	if currentConversationLaunch.root == root && currentConversationLaunch.target == md.Project+"/"+md.ID {
+		currentConversationLaunch.hold = reason
+	}
+	return exitYielded
 }
 
 // cascadeCheckpoint is controlCheckpoint for the cascade seams, which
@@ -182,7 +191,7 @@ func admitStageEntry(root string, md *run.Metadata, boundary string, fresh, inte
 	f, err := runcontrol.Load(root, md.Project, md.ID)
 	if err != nil {
 		moePrintf(stderr, "control: %v — not starting %s\n", err, key)
-		return nil, exitYielded
+		return nil, controlYield(root, md, err.Error())
 	}
 	if fresh {
 		for _, r := range f.Open(runcontrol.KindPark) {

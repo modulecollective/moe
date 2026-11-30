@@ -225,30 +225,50 @@ func TestConversationLaunchQuotaWaitDoesNotClaimStarted(t *testing.T) {
 }
 
 func TestConversationStartAndChildPreserveHoldsAndOwners(t *testing.T) {
-	for _, state := range []string{"held", "owned", "held-after-intent"} {
-		t.Run(state, func(t *testing.T) {
+	for _, tc := range []struct {
+		state, request string
+		afterDispatch  bool
+		exit           int
+	}{
+		{state: "held", request: "hold"},
+		{state: "already running", request: ""},
+		{state: "held", request: "late-hold", afterDispatch: true, exit: exitYielded},
+		{state: "already running", request: "", afterDispatch: true, exit: 1},
+	} {
+		t.Run(fmt.Sprintf("%s/afterDispatch=%t", tc.state, tc.afterDispatch), func(t *testing.T) {
 			root := stageWorkspaceFixture(t)
-			if state == "held" {
-				if _, err := runcontrol.Submit(root, "tele", "fix-it", runcontrol.Request{ID: "hold", Kind: runcontrol.KindPause}); err != nil {
-					t.Fatal(err)
+			var reason, generation string
+			occupy := func() {
+				t.Helper()
+				if tc.state == "held" {
+					_, err := runcontrol.Submit(root, "tele", "fix-it", runcontrol.Request{ID: tc.request, Kind: runcontrol.KindPause})
+					if err != nil {
+						t.Fatal(err)
+					}
+					reason = "pause request " + tc.request
+					return
 				}
-			}
-			if state == "owned" {
 				h, err := runowner.Acquire(root, "tele", "fix-it")
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer h.Release()
+				t.Cleanup(func() { h.Release() })
+				srv, err := startRunEndpoint(root, "tele", "fix-it")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { srv.Close() })
+				generation = srv.Snapshot().Generation
+				reason = generation
+			}
+			if !tc.afterDispatch {
+				occupy()
 			}
 			result, _, origin := prepareConversationStart(t, root, "run", "fix-it", "build")
-			want := "held"
-			if state == "owned" {
-				want = "already running"
-			}
 			store := &conversation.Store{Root: root}
-			if state != "held-after-intent" {
-				if result.State != want {
-					t.Fatalf("guard bypassed: %+v", result)
+			if !tc.afterDispatch {
+				if result.State != tc.state || result.Reference != "tele/fix-it" || !strings.Contains(result.Detail, reason) {
+					t.Fatalf("initial action lost the owner or hold: %+v", result)
 				}
 				snapshot, err := store.Snapshot()
 				if err != nil || len(snapshot.Launches) != 0 {
@@ -264,23 +284,57 @@ func TestConversationStartAndChildPreserveHoldsAndOwners(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls := conversationLaunchBackend(t, root, id)
-			if _, err := runcontrol.Submit(root, "tele", "fix-it", runcontrol.Request{ID: "late-hold", Kind: runcontrol.KindPause}); err != nil {
-				t.Fatal(err)
-			}
+			occupy()
 			var errb bytes.Buffer
-			if code := runConversationLaunch([]string{id}, io.Discard, &errb); code != exitYielded {
-				t.Fatalf("late hold: exit %d %s", code, errb.String())
+			code := runConversationLaunch([]string{id}, io.Discard, &errb)
+			if code != tc.exit {
+				t.Fatalf("late refusal: exit %d %s", code, errb.String())
 			}
 			l, err := store.ReadLaunch(id)
-			if err != nil || launchHas(l, conversation.LaunchAdmitted) || l.Report().State != "held" {
-				t.Fatalf("late hold claimed admission: %+v %v", l, err)
+			if err != nil || l.Settled() || launchHas(l, conversation.LaunchAdmitted) || l.Report().State != tc.state || !strings.Contains(l.Report().Detail, reason) {
+				t.Fatalf("child lost the admission reason or claimed admission: %+v (%+v) %v", l.Report(), l.Events, err)
+			}
+			if generation != "" && launchHas(l, conversation.LaunchClaimed) {
+				t.Fatal("child claimed a run owned by another invocation")
+			}
+			// The host reports the actual process exit independently of the
+			// child's admission decision.
+			_, err = store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchExited, ExitCode: &code, Detail: "job host observed process exit"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := serveOptions(root, io.Discard)
+			coordinator, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{
+				Worker: opts.ConversationWorker, ReconcileActions: opts.ConversationReconcileActions,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := coordinator.Close(); err != nil {
+				t.Fatal(err)
+			}
+			state, err := store.Snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			recovered, err := store.Read(state.Turns[len(state.Turns)-1].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var link conversation.RecoveryMessage
+			if err := json.Unmarshal(recovered.Events[0].Payload, &link); err != nil {
+				t.Fatal(err)
+			}
+			if link.OriginTurn != origin.Turn || link.Action.Outcome != tc.state || link.Action.Reference != "tele/fix-it" ||
+				!strings.Contains(link.Action.Detail, reason) || !strings.Contains(link.Action.Detail, fmt.Sprintf("exit %d", tc.exit)) {
+				t.Fatalf("durable chat action lost the reason or exit: %+v", link)
 			}
 			if _, err := os.Stat(calls); !os.IsNotExist(err) {
-				t.Fatalf("held native ran: %v", err)
+				t.Fatalf("refused child ran a stage: %v", err)
 			}
 			controls, err := runcontrol.Load(root, "tele", "fix-it")
-			if err != nil || !controls.Held() {
-				t.Fatalf("hold cleared: %+v %v", controls, err)
+			if err != nil || controls.Held() != (tc.state == "held") {
+				t.Fatalf("run hold changed: %+v %v", controls, err)
 			}
 		})
 	}

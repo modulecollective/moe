@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runowner"
+	"github.com/modulecollective/moe/internal/runsock"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
@@ -151,7 +153,8 @@ func conversationStartRun(ctx context.Context, root string, action conversation.
 		return conversation.ActionResult{}, err
 	}
 	if busy {
-		return conversation.ActionResult{State: "already running", Reference: ref, Detail: "Another invocation owns the run; this request launched nothing."}, nil
+		detail, _ := conversationBusyOwner(ctx, root, md.Project, md.ID)
+		return conversation.ActionResult{State: "already running", Reference: ref, Detail: detail}, nil
 	}
 	reason, err := conversationStageHold(root, md, q.Scope)
 	if err != nil {
@@ -168,6 +171,17 @@ func conversationStartRun(ctx context.Context, root string, action conversation.
 		return conversation.ActionResult{}, err
 	}
 	return l.Report(), nil
+}
+
+// Consult the endpoint only after the run guard reports contention.
+func conversationBusyOwner(ctx context.Context, root, projectID, runID string) (detail, launchID string) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	owner, err := runsock.ReadStatus(ctx, runsock.RuntimeDir(), runsock.Identity{Root: root, Project: projectID, Run: runID})
+	if err != nil {
+		return "Another invocation owns the run; its live identity is unavailable.", ""
+	}
+	return fmt.Sprintf("Run is owned by generation %s (PID %d, %s).", owner.Generation, owner.OwnerPID, owner.Phase), owner.Origin.ConversationLaunch
 }
 
 // Check once before recording a launch and again under ordinary run ownership.

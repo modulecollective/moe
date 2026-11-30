@@ -22,6 +22,7 @@ const (
 	LaunchHostReceipt = "host_receipt"
 	LaunchSpawnFailed = "spawn_failed"
 	LaunchClaimed     = "claimed"
+	LaunchOwnerBusy   = "owner_busy"
 	LaunchWaiting     = "waiting_for_quota"
 	LaunchAdmitted    = "admitted"
 	LaunchFinished    = "finished"
@@ -94,7 +95,7 @@ func (l Launch) validate() error {
 	}
 	dispatched, claimed, admitted, terminal := false, "", false, false
 	host, job := "", ""
-	finished, exited := false, false
+	finished, exited, busy := false, false, false
 	waitStage := ""
 	for i, e := range l.Events {
 		if e.Sequence != uint64(i+1) || e.At.IsZero() || e.At.Location() != time.UTC {
@@ -116,10 +117,18 @@ func (l Launch) validate() error {
 			}
 			job = e.Job
 		case LaunchClaimed:
-			if !dispatched || claimed != "" || terminal || !idPattern.MatchString(e.Owner) {
+			if !dispatched || claimed != "" || busy || terminal || !idPattern.MatchString(e.Owner) {
 				return ErrLaunchSpent
 			}
 			claimed = e.Owner
+		case LaunchOwnerBusy:
+			if !dispatched || claimed != "" || busy || terminal {
+				return ErrLaunchSpent
+			}
+			if e.Detail == "" {
+				return fmt.Errorf("%w: competing owner needs a reason", ErrMalformed)
+			}
+			busy = true
 		case LaunchWaiting, LaunchAdmitted:
 			if claimed == "" || e.Owner != claimed || terminal {
 				return fmt.Errorf("%w: child admission", ErrMalformed)
@@ -136,7 +145,7 @@ func (l Launch) validate() error {
 				admitted, waitStage = true, ""
 			}
 		case LaunchSpawnFailed:
-			if !dispatched || claimed != "" || terminal || e.Detail == "" {
+			if !dispatched || claimed != "" || busy || terminal || e.Detail == "" {
 				return fmt.Errorf("%w: spawn failure", ErrMalformed)
 			}
 			terminal = true
@@ -184,6 +193,7 @@ func (l Launch) Report() ActionResult {
 	r := ActionResult{State: "launching", Reference: l.Target, Detail: l.ID}
 	admitted := false
 	var work LaunchEvent
+	var busyDetail string
 	progress := r
 	for _, e := range l.Events {
 		switch e.Kind {
@@ -191,6 +201,9 @@ func (l Launch) Report() ActionResult {
 			r.State, r.Detail = "launching", l.ID+": dispatching through "+e.Host
 		case LaunchClaimed:
 			r.State, r.Detail = "launching", l.ID+": claimed by owner "+e.Owner
+		case LaunchOwnerBusy:
+			busyDetail = e.Detail
+			r.State, r.Detail = "already running", l.ID+": "+busyDetail
 		case LaunchWaiting:
 			r.State, r.Detail = "waiting for quota", l.ID+": "+e.Stage+": "+e.Detail
 		case LaunchAdmitted:
@@ -216,12 +229,19 @@ func (l Launch) Report() ActionResult {
 				work = e
 				r.Detail = fmt.Sprintf("%s: guarded ride finished with code %d; host exit not yet observed", l.ID, *e.ExitCode)
 			}
+			if busyDetail != "" {
+				r.State = "already running"
+				r.Detail += "; " + busyDetail
+			}
 			if work.Outcome == "held" && work.Detail != "" {
 				r.Detail += "; " + work.Detail
 			}
 		case LaunchUnknown:
 			if !l.Settled() {
 				r.State, r.Detail = "launch status unknown", l.ID+": "+e.Detail
+				if busyDetail != "" {
+					r.Detail += "; " + busyDetail
+				}
 			}
 		case LaunchObserved:
 			r = progress

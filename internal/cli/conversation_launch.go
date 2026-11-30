@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"io"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runowner"
 )
 
 func init() {
@@ -17,7 +19,7 @@ func init() {
 
 // This is process-local invocation state, like the existing ride mode and held
 // run guard. The bounded conversation worker never sets it or runs coding work.
-var currentConversationLaunch struct{ root, id string }
+var currentConversationLaunch struct{ root, id, target, hold string }
 
 func launchHas(l conversation.Launch, kind string) bool {
 	for _, event := range l.Events {
@@ -52,17 +54,38 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		moePrintln(stderr, "launch has not been dispatched by its recorded host")
 		return 1
 	}
-	if launchHas(l, conversation.LaunchClaimed) || launchHas(l, conversation.LaunchFinished) || launchHas(l, conversation.LaunchExited) || launchHas(l, conversation.LaunchSpawnFailed) {
+	if launchHas(l, conversation.LaunchClaimed) || launchHas(l, conversation.LaunchOwnerBusy) || launchHas(l, conversation.LaunchFinished) || launchHas(l, conversation.LaunchExited) || launchHas(l, conversation.LaunchSpawnFailed) {
 		moePrintln(stdout, "launch already spent; no execution repeated")
 		return 0
 	}
 	previous := currentConversationLaunch
 	currentConversationLaunch.root, currentConversationLaunch.id = root, l.ID
+	currentConversationLaunch.target, currentConversationLaunch.hold = l.Target, ""
 	defer func() { currentConversationLaunch = previous }()
 	projectID, runID, _ := strings.Cut(l.Target, "/")
 	acquired := time.Now()
 	release, err := ownRun(root, projectID, runID, true)
 	if err != nil {
+		if runowner.IsBusy(err) {
+			detail, occupyingLaunch := conversationBusyOwner(context.Background(), root, projectID, runID)
+			// A duplicate process may race the original child for this launch.
+			// Only an independent owner can refuse this launch on its behalf.
+			if occupyingLaunch == l.ID {
+				moePrintln(stdout, "launch already owns the run; no execution repeated")
+				return 0
+			}
+			_, receiptErr := store.AppendLaunch(l.ID, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchOwnerBusy, Detail: detail})
+			if errors.Is(receiptErr, conversation.ErrLaunchSpent) {
+				moePrintln(stdout, "launch already spent; no execution repeated")
+				return 0
+			}
+			if receiptErr != nil {
+				moePrintf(stderr, "launch admission receipt: %v\n", receiptErr)
+				return 1
+			}
+			moePrintln(stderr, detail)
+			return 1
+		}
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
@@ -84,7 +107,6 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		return 1
 	}
 
-	var stageHold string
 	defer func() {
 		// Finish work and release its owner before recording the local result.
 		// Only the job host can subsequently prove that this process exited.
@@ -112,7 +134,7 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		case code == exitInterrupted:
 			outcome = "interrupted"
 		}
-		if _, err := store.AppendLaunch(l.ID, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchFinished, Owner: owner, ExitCode: &code, Outcome: outcome, Detail: stageHold}); err != nil {
+		if _, err := store.AppendLaunch(l.ID, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchFinished, Owner: owner, ExitCode: &code, Outcome: outcome, Detail: currentConversationLaunch.hold}); err != nil {
 			moePrintf(stderr, "launch exit receipt: %v\n", err)
 			code = 1
 		}
@@ -125,12 +147,13 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 	if _, entryCode := admitStageEntry(root, md, "conversation launch", true, false, acquired, stderr); entryCode != 0 {
 		return entryCode
 	}
-	stageHold, err = conversationStageHold(root, md, l.Scope)
+	stageHold, err := conversationStageHold(root, md, l.Scope)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
 	if stageHold != "" {
+		currentConversationLaunch.hold = stageHold
 		moePrintln(stderr, stageHold)
 		return exitParked
 	}
