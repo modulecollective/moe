@@ -353,6 +353,9 @@ func (c *chatState) lines(width int) []chatLine {
 					add(t.ref.ID, e.Sequence, e.Detail)
 					for _, r := range t.events {
 						if r.Kind == conversation.ToolResult && r.MessageID == e.MessageID {
+							if r.State == "failed" {
+								add(t.ref.ID, e.Sequence, "Tool failed")
+							}
 							add(t.ref.ID, e.Sequence, r.Detail)
 						}
 					}

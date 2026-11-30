@@ -118,6 +118,50 @@ func TestConversationNativeRejectsErrorsUnexpectedToolsAndChangedResume(t *testi
 	}
 }
 
+func TestConversationMCPFailuresPreserveResultsAndAllowAnswer(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	const failedResult = `{"content":[{"type":"text","text":"board unavailable λ"}],"structured_content":null}`
+	const successResult = `{"content":[{"type":"text","text":"current board λ"}],"structured_content":{"ready":true}}`
+	const nativeError = `{"message":"native error","code":-1}`
+	body := `{"type":"thread.started","thread_id":"` + conversationSession + `"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"failed","type":"mcp_tool_call","server":"moe","tool":"read_state","arguments":{},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"failed","type":"mcp_tool_call","server":"moe","tool":"read_state","arguments":{},"status":"failed","error":null,"result":` + failedResult + `}}
+{"type":"item.completed","item":{"id":"success","type":"mcp_tool_call","server":"moe","tool":"read_state","arguments":{},"status":"completed","error":null,"result":` + successResult + `}}
+{"type":"item.completed","item":{"id":"native-error","type":"mcp_tool_call","server":"moe","tool":"read_state","arguments":{},"error":` + nativeError + `}}
+{"type":"item.completed","item":{"id":"answer","type":"agent_message","text":"Recovered with the current board."}}
+{"type":"turn.completed"}
+`
+	fakeCodexOnPath(t, "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+body+"EVENTS\n")
+	var events []agent.ConversationEvent
+	result, err := (Agent{}).ExecuteConversation(t.Context(), agent.ConversationRequest{
+		Cwd: t.TempDir(), MCP: agent.MCPServer{Command: "moe", Tools: []string{"read_state"}},
+	}, func(e agent.ConversationEvent) error { events = append(events, e); return nil })
+	if err != nil || result.SessionID != conversationSession {
+		t.Fatalf("conversation did not complete after a failed call: %+v %v", result, err)
+	}
+	if len(events) != 8 || events[0].Kind != "session" || events[7].Kind != "message" || events[7].Event.Text != "Recovered with the current board." {
+		t.Fatalf("expected session, three paired calls/results, and final answer: %+v", events)
+	}
+	for i, want := range []struct {
+		id      string
+		content string
+		failed  bool
+	}{
+		{"failed", `{"error":null,"result":` + failedResult + `}`, true},
+		{"success", `{"error":null,"result":` + successResult + `}`, false},
+		{"native-error", `{"error":` + nativeError + `,"result":null}`, true},
+	} {
+		call, output := events[1+2*i], events[2+2*i]
+		if call.Kind != "call" || call.ID != want.id || call.Event.CallID != want.id || output.Kind != "result" || output.ID != want.id || output.Event.CallID != want.id {
+			t.Fatalf("%s: expected one paired call and result, got %+v and %+v", want.id, call, output)
+		}
+		if output.Event.Error != want.failed || string(output.Content) != want.content {
+			t.Errorf("%s: error=%t content=%s, want error=%t content=%s", want.id, output.Event.Error, output.Content, want.failed, want.content)
+		}
+	}
+}
+
 func TestConversationCodexEmptyReplyKeepsProgressAndToolExchange(t *testing.T) {
 	for _, withProgress := range []bool{false, true} {
 		t.Run(fmt.Sprintf("progress=%t", withProgress), func(t *testing.T) {
