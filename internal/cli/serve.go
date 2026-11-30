@@ -125,11 +125,14 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 // set — they come from flags and env in runServe, and from the test
 // directly in tests.
 func serveOptions(root string, stderr io.Writer) serve.Options {
+	actions, resolvers := conversationActions(root)
 	return serve.Options{
-		ConversationReadTools: conversationReadTools(root),
-		SurveyAdmission:       func(now time.Time) run.SurveyAdmission { return surveyAdmissionState(root, now) },
-		Root:                  root,
-		Logger:                stderr,
+		ConversationActions:          actions,
+		ConversationReconcileActions: resolvers,
+		ConversationReadTools:        conversationReadTools(root),
+		SurveyAdmission:              func(now time.Time) run.SurveyAdmission { return surveyAdmissionState(root, now) },
+		Root:                         root,
+		Logger:                       stderr,
 		// The resident heartbeat's gate. Serve owns the clock, the
 		// backoff and the child; every question that needs the journal,
 		// the chain graph or the workflow registry is answered on this

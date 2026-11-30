@@ -1,10 +1,14 @@
 package conversation
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -108,4 +112,43 @@ func (s *Store) RecordRecovery(originTurn string, outcome Action, at time.Time) 
 		return commitFiles(s.Root, msg, []fileUpdate{{statePath, append(body, '\n')}, {ref.Path(), chunk}})
 	})
 	return result, err
+}
+
+// reconcileActions runs after spool import, with the short same-process journal
+// gate held. Each resolver owns its ordinary domain lock; no lock is nested.
+func (c *Coordinator) reconcileActions(ctx context.Context) error {
+	if err := c.loadPending(); err != nil {
+		return err
+	}
+	state, err := c.store.Snapshot()
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	pending := slices.Clone(c.pending)
+	c.mu.Unlock()
+	for _, p := range pending {
+		resolver := c.opts.ReconcileActions[p.Action.Kind]
+		if resolver == nil {
+			continue
+		} // Unknown operations remain inhibited.
+		intent := p.Action
+		intent.Outcome, intent.Reference, intent.Detail = "", "", ""
+		result, err := resolver(ctx, intent, &actionorigin.Origin{Conversation: state.ID, Turn: p.TurnID, Action: intent.ID, Message: intent.MessageID})
+		if err != nil {
+			return fmt.Errorf("conversation: reconcile %s/%s: %w", p.TurnID, intent.ID, err)
+		}
+		if result.State == "" {
+			return errors.New("conversation: resolver returned no outcome")
+		}
+		outcome := intent
+		outcome.Outcome, outcome.Reference, outcome.Detail = result.State, result.Reference, result.Detail
+		if sameJSON(outcome, p.Action) {
+			continue
+		}
+		if _, err := c.store.RecordRecovery(p.TurnID, outcome, time.Now().UTC()); err != nil {
+			return err
+		}
+	}
+	return c.loadPending()
 }

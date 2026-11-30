@@ -78,9 +78,10 @@ const DefaultPort = 4242
 type Options struct {
 	// ConversationWorker hosts one bounded child process per explicit message.
 	// Admission is independent of Dynamic and the automatic-sweep pause.
-	ConversationWorker    conversation.Worker
-	ConversationActions   map[string]conversation.ActionHandler
-	ConversationReadTools map[string]conversation.ReadToolHandler
+	ConversationWorker           conversation.Worker
+	ConversationActions          map[string]conversation.ActionHandler
+	ConversationReconcileActions map[string]conversation.ActionResolver
+	ConversationReadTools        map[string]conversation.ReadToolHandler
 
 	// SurveyAdmission projects durable quota evidence using the CLI selection registry.
 	SurveyAdmission func(time.Time) run.SurveyAdmission

@@ -52,10 +52,15 @@ type PendingAction struct {
 
 type ActionHandler func(context.Context, Action, *actionorigin.Origin) (ActionResult, error)
 
+// ActionResolver reads ordinary effect/host receipts for a sealed interrupted
+// action. It must never repeat its domain mutation or launch an unrecorded job.
+type ActionResolver func(context.Context, Action, *actionorigin.Origin) (ActionResult, error)
+
 type CoordinatorOptions struct {
-	Worker    Worker
-	Actions   map[string]ActionHandler
-	ReadTools map[string]ReadToolHandler
+	Worker           Worker
+	Actions          map[string]ActionHandler
+	ReconcileActions map[string]ActionResolver
+	ReadTools        map[string]ReadToolHandler
 	// Serialize is serve's short journal-write gate, also used by its other HTTP
 	// writers. It is not repolock; domain writers still take their own repo lock.
 	Serialize func(func() error) error
@@ -118,7 +123,7 @@ func NewCoordinator(root string, opts CoordinatorOptions) (*Coordinator, error) 
 		owner.Close()
 		return nil, err
 	}
-	if err := c.loadPending(); err != nil {
+	if err := c.write(func() error { return c.reconcileActions(context.Background()) }); err != nil {
 		owner.Close()
 		return nil, err
 	}

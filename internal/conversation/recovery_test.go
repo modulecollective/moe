@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/git/gittest"
 )
 
@@ -118,6 +119,82 @@ func TestRecoveryRejectsChangedOriginAndCannotBeExtended(t *testing.T) {
 	recovered.Events = append(recovered.Events, event(t, recovered, Assistant, Message{ID: "rewrite", Text: "must not append"}))
 	if err := store.Checkpoint(recovered.Reference.ID, recovered.Events, nil); !errors.Is(err, ErrSealed) && !errors.Is(err, ErrMalformed) {
 		t.Fatalf("sealed recovery extended: %v", err)
+	}
+	clean(t, store)
+}
+
+func TestUnknownRecoveryInhibitsOnlyMatchingOperation(t *testing.T) {
+	store := fixture(t)
+	original, action := interruptedAction(t, store)
+	entered := make(chan Execution, 1)
+	c := startCoordinator(t, store, CoordinatorOptions{
+		ReconcileActions: map[string]ActionResolver{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			return ActionResult{State: "unknown", Detail: "receipt host cannot be reached"}, nil
+		}},
+		ReadTools: map[string]ReadToolHandler{"read_state": func(context.Context, json.RawMessage) (any, error) { return "current diagnosis", nil }},
+		Actions: map[string]ActionHandler{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			return ActionResult{State: "pending delivery"}, nil
+		}},
+		Worker: func(ctx context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
+			if err := emit(Status, TurnStatus{State: "replying"}); err != nil {
+				return WorkerResult{}, err
+			}
+			entered <- x
+			<-ctx.Done()
+			return WorkerResult{}, ctx.Err()
+		},
+	})
+	turn, err := c.Submit("diagnose", "Inspect the unknown receipt.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := receive(t, entered)
+	if len(x.Pending) != 1 || x.Pending[0].TurnID != original.Reference.ID || x.Pending[0].Action.Outcome != "unknown" {
+		t.Fatalf("lost unknown evidence: %+v", x)
+	}
+	if _, err := c.ReadTool(context.Background(), ReadToolRequest{Generation: x.Generation, Name: "read_state", Arguments: json.RawMessage(`{"offset":0,"limit":20}`)}); err != nil {
+		t.Fatalf("read-only diagnosis blocked: %v", err)
+	}
+	var message OperatorMessage
+	if err := json.Unmarshal(turn.Events[0].Payload, &message); err != nil {
+		t.Fatal(err)
+	}
+	retry := action
+	retry.ID, retry.MessageID = "new-id", message.MessageID
+	if _, err := c.Do(context.Background(), x.Generation, retry); !errors.Is(err, ErrUnresolved) {
+		t.Fatalf("new ID bypassed unknown target: %v", err)
+	}
+	retry.Target = "moe/independent"
+	if _, err := c.Do(context.Background(), x.Generation, retry); err != nil {
+		t.Fatalf("independent target blocked: %v", err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	clean(t, store)
+}
+
+func TestResolverFailureReleasesOwnerAndStartsNoWorker(t *testing.T) {
+	store := fixture(t)
+	_, action := interruptedAction(t, store)
+	_, err := NewCoordinator(store.Root, CoordinatorOptions{
+		Worker: func(context.Context, Execution, func(string, any) error) (WorkerResult, error) {
+			t.Error("worker started before reconciliation")
+			return WorkerResult{}, nil
+		},
+		ReconcileActions: map[string]ActionResolver{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			return ActionResult{}, errors.New("journal unavailable")
+		}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "journal unavailable") {
+		t.Fatalf("lookup failure was hidden: %v", err)
+	}
+	owner, err := Acquire(store.Root)
+	if err != nil {
+		t.Fatalf("failed startup retained lifetime guard: %v", err)
+	}
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
 	}
 	clean(t, store)
 }

@@ -20,7 +20,7 @@ func (s *Server) startConversation(ctx context.Context) error {
 		return nil
 	}
 	c, err := conversation.NewCoordinator(s.opts.Root, conversation.CoordinatorOptions{
-		Worker: s.opts.ConversationWorker, Actions: s.opts.ConversationActions, ReadTools: s.opts.ConversationReadTools,
+		Worker: s.opts.ConversationWorker, Actions: s.opts.ConversationActions, ReconcileActions: s.opts.ConversationReconcileActions, ReadTools: s.opts.ConversationReadTools,
 		Serialize: s.journalWrite,
 	})
 	if err != nil {
