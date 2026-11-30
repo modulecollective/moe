@@ -115,11 +115,7 @@ func runSessionRecovery(args []string, stdout, stderr io.Writer, discard bool) i
 	fs.SetOutput(stderr)
 	revision := fs.String("revision", "", "exact revision from moe session list --evidence")
 	fs.Usage = func() {
-		revisionArg := "[--revision SHA]"
-		if discard {
-			revisionArg = "--revision SHA"
-		}
-		moePrintf(stderr, "usage: moe session %s %s <branch>\n", verb, revisionArg)
+		moePrintf(stderr, "usage: moe session %s --revision SHA <branch>\n", verb)
 	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil || fs.NArg() != 1 {
 		fs.Usage()

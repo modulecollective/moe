@@ -10,7 +10,7 @@ import (
 
 func TestLaunchCurrentObservationCanBecomeUnknownAndRecover(t *testing.T) {
 	store, action, origin := launchFixture(t)
-	l, err := store.PrepareLaunch(action, origin, "_cabinet/target", "build", instant)
+	l, err := store.PrepareLaunch(action, origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestLaunchCurrentObservationCanBecomeUnknownAndRecover(t *testing.T) {
 
 func TestCoordinatorTracksAdmittedLaunchUntilHostExitAndReconcilesAfterRestart(t *testing.T) {
 	store, action, origin := launchFixture(t)
-	l, err := store.PrepareLaunch(action, origin, "_cabinet/target", "build", instant)
+	l, err := store.PrepareLaunch(action, origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant)
 	if err != nil {
 		t.Fatal(err)
 	}

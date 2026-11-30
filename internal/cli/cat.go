@@ -106,22 +106,35 @@ func runCat(workflow, defaultStage string) func(args []string, stdout, stderr io
 // stored workflow, which is exactly what a retired run cannot resolve.
 // Gating here would only break that caller.
 func resolveCanvasPath(root, workflow, projectID, runID, stage string) (string, error) {
+	location, err := locateCanvas(root, workflow, projectID, runID, stage)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(location.checkout, run.ContentPath(projectID, location.runID, stage)), nil
+}
+
+type canvasLocation struct {
+	checkout string
+	runID    string
+}
+
+func locateCanvas(root, workflow, projectID, runID, stage string) (canvasLocation, error) {
 	if _, err := os.Stat(filepath.Join(root, "projects", projectID, "project.json")); err != nil {
-		return "", fmt.Errorf("no such project: %s", projectID)
+		return canvasLocation{}, fmt.Errorf("no such project: %s", projectID)
 	}
 	if runID == latestRunSentinel {
 		resolved, err := pickLatestRun(root, workflow, projectID)
 		if err != nil {
-			return "", err
+			return canvasLocation{}, err
 		}
 		runID = resolved
 	}
 	md, err := run.Load(root, projectID, runID)
 	if err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
-			return "", fmt.Errorf("no such run: %s/%s", projectID, runID)
+			return canvasLocation{}, fmt.Errorf("no such run: %s/%s", projectID, runID)
 		}
-		return "", err
+		return canvasLocation{}, err
 	}
 	docs := docsForRun(root, md)
 	// A run belonging to another workflow gets named the verb that owns
@@ -131,18 +144,21 @@ func resolveCanvasPath(root, workflow, projectID, runID, stage string) (string, 
 	// docsForRun has already fallen back to.
 	if md.Workflow != workflow {
 		if _, err := LookupWorkflow(md.Workflow); err == nil {
-			return "", fmt.Errorf("%s is a %s run, use 'moe %s cat'", runID, md.Workflow, md.Workflow)
+			return canvasLocation{}, fmt.Errorf("%s is a %s run, use 'moe %s cat'", runID, md.Workflow, md.Workflow)
 		}
 	}
 	if !slices.Contains(docs, stage) {
-		return "", fmt.Errorf("no such stage: %s (have: %v)", stage, docs)
+		return canvasLocation{}, fmt.Errorf("no such stage: %s (have: %v)", stage, docs)
 	}
 
-	canvasRel := run.ContentPath(projectID, runID, stage)
-	if sess := liveSessionFor(root, projectID, runID, stage); sess != nil {
-		return filepath.Join(sess.WorktreePath, canvasRel), nil
+	worktree, err := session.CanvasWorktree(root, projectID, runID, stage)
+	if err != nil {
+		return canvasLocation{}, err
 	}
-	return filepath.Join(root, canvasRel), nil
+	if worktree != "" {
+		root = worktree
+	}
+	return canvasLocation{checkout: root, runID: runID}, nil
 }
 
 // docsForRun returns the document ids a run carries: its workflow's
@@ -186,24 +202,6 @@ func runDocIDs(root string, md *run.Metadata) []string {
 		}
 	}
 	return ids
-}
-
-// liveSessionFor returns the open session for (run, stage), or nil
-// when none exists. A session.List failure is swallowed — falling
-// back to the checkout copy is the right answer: the worktree-vs-
-// checkout split exists so reads pick up uncommitted agent edits,
-// not so a missing worktree-list blocks the read entirely.
-func liveSessionFor(root, projectID, runID, stage string) *session.Session {
-	sessions, err := session.List(root)
-	if err != nil {
-		return nil
-	}
-	for _, s := range sessions {
-		if s.Project == projectID && s.Run == runID && s.Doc == stage {
-			return s
-		}
-	}
-	return nil
 }
 
 // pickLatestRun resolves @latest to a concrete run id: the run in

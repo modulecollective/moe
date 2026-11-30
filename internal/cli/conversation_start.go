@@ -162,7 +162,7 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 	if reason != "" {
 		return conversation.ActionResult{State: "held", Reference: ref, Detail: reason}, nil
 	}
-	l, err := store.PrepareLaunch(action, origin, ref, q.Scope, time.Now().UTC())
+	l, err := store.PrepareLaunch(action, origin, ref, q.Scope, conversation.LaunchExecution{Kind: conversation.LaunchRun}, time.Now().UTC())
 	if errors.Is(err, conversation.ErrUnresolved) {
 		return conversation.ActionResult{State: "launch status unknown", Reference: ref, Detail: "An earlier launch lacks a proven host exit; no new execution was requested."}, nil
 	}

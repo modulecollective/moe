@@ -37,13 +37,14 @@ var ErrLaunchSpent = errors.New("conversation: launch already claimed or dispatc
 // admission. Its append-only evidence survives the reply and server that asked
 // for it. Neither a host receipt nor a run's existence is model admission.
 type Launch struct {
-	Version int                 `json:"version"`
-	ID      string              `json:"id"`
-	Origin  actionorigin.Origin `json:"origin"`
-	Action  Action              `json:"action"`
-	Target  string              `json:"target"`
-	Scope   string              `json:"scope"`
-	Events  []LaunchEvent       `json:"events"`
+	Version   int                 `json:"version"`
+	ID        string              `json:"id"`
+	Origin    actionorigin.Origin `json:"origin"`
+	Action    Action              `json:"action"`
+	Target    string              `json:"target"`
+	Scope     string              `json:"scope"`
+	Execution *LaunchExecution    `json:"execution,omitempty"`
+	Events    []LaunchEvent       `json:"events"`
 }
 
 type LaunchEvent struct {
@@ -77,37 +78,37 @@ type PulseRequest struct {
 	Mode string `json:"mode"`
 }
 
-// LaunchStage recognizes the exact single-stage actions. start_run retains
-// its existing bounded walk and historical request shape.
-func LaunchStage(kind string) string {
-	switch kind {
-	case "sdlc_design":
-		return "design"
-	case "sdlc_build":
-		return "build"
-	case "sdlc_review":
-		return "review"
-	case "sdlc_push":
-		return "push"
-	}
-	return ""
+// LaunchExecution is chosen by the registered operation and recorded with
+// the receipt so recovery and the child need no parallel tool-name catalog.
+type LaunchExecution struct {
+	Kind     string `json:"kind"`
+	Stage    string `json:"stage,omitempty"`
+	Workflow string `json:"workflow,omitempty"`
 }
 
-// LaunchCloseWorkflow identifies closes that may have a long cleanup tail.
-func LaunchCloseWorkflow(kind string) string {
-	switch kind {
-	case "sdlc_close":
-		return "sdlc"
-	case "chat_close":
-		return "chat"
-	case "pulse_close":
-		return "pulse"
-	}
-	return ""
-}
+const (
+	LaunchRun   = "run"
+	LaunchStage = "stage"
+	LaunchClose = "close"
+	LaunchPulse = "pulse"
+)
 
-func TracksLaunch(kind string) bool {
-	return kind == "start_run" || kind == "pulse_new" || LaunchStage(kind) != "" || LaunchCloseWorkflow(kind) != ""
+// ExecutionMode also decodes receipts written before execution was recorded.
+func (l Launch) ExecutionMode() LaunchExecution {
+	if l.Execution != nil {
+		return *l.Execution
+	}
+	switch l.Action.Kind {
+	case "start_run":
+		return LaunchExecution{Kind: LaunchRun}
+	case "pulse_new":
+		return LaunchExecution{Kind: LaunchPulse}
+	case "sdlc_design", "sdlc_build", "sdlc_review", "sdlc_push":
+		return LaunchExecution{Kind: LaunchStage, Stage: strings.TrimPrefix(l.Action.Kind, "sdlc_")}
+	case "sdlc_close", "chat_close", "pulse_close":
+		return LaunchExecution{Kind: LaunchClose, Workflow: strings.TrimSuffix(l.Action.Kind, "_close")}
+	}
+	return LaunchExecution{}
 }
 
 func LaunchScopeForStage(stage string) string {
@@ -116,13 +117,20 @@ func LaunchScopeForStage(stage string) string {
 		return "design"
 	case "push":
 		return "ship"
-	default:
+	case "build", "review":
 		return "build"
+	default:
+		return ""
 	}
 }
 
 func (l Launch) validateRequest(projectID, runID string) error {
-	if l.Action.Kind == "pulse_new" {
+	execution := l.ExecutionMode()
+	switch execution.Kind {
+	case LaunchPulse:
+		if execution.Stage != "" || execution.Workflow != "" {
+			return ErrConflict
+		}
 		var q PulseRequest
 		if err := decode(l.Action.Arguments, &q); err != nil {
 			return err
@@ -131,8 +139,10 @@ func (l Launch) validateRequest(projectID, runID string) error {
 			return ErrConflict
 		}
 		return nil
-	}
-	if LaunchCloseWorkflow(l.Action.Kind) != "" {
+	case LaunchClose:
+		if execution.Stage != "" || !run.ValidID(execution.Workflow) {
+			return ErrConflict
+		}
 		var q StageTarget
 		if err := decode(l.Action.Arguments, &q); err != nil {
 			return err
@@ -141,16 +151,25 @@ func (l Launch) validateRequest(projectID, runID string) error {
 			return ErrConflict
 		}
 		return nil
-	}
-	if stage := LaunchStage(l.Action.Kind); stage != "" {
+	case LaunchStage:
+		scope := LaunchScopeForStage(execution.Stage)
+		if scope == "" || execution.Workflow != "" {
+			return ErrConflict
+		}
 		var q StageTarget
 		if err := decode(l.Action.Arguments, &q); err != nil {
 			return err
 		}
-		if q.Project != projectID || q.Run != runID || l.Target != l.Action.Target || l.Scope != LaunchScopeForStage(stage) {
+		if q.Project != projectID || q.Run != runID || l.Target != l.Action.Target || l.Scope != scope {
 			return ErrConflict
 		}
 		return nil
+	case LaunchRun:
+		if execution.Stage != "" || execution.Workflow != "" {
+			return ErrConflict
+		}
+	default:
+		return fmt.Errorf("%w: launch execution", ErrMalformed)
 	}
 	var q struct {
 		Project string `json:"project"`
@@ -173,7 +192,7 @@ func (l Launch) validateRequest(projectID, runID string) error {
 
 func (l Launch) validate() error {
 	p, r, ok := strings.Cut(l.Target, "/")
-	if l.Version != Version || !idPattern.MatchString(l.ID) || l.ID != LaunchID(&l.Origin) || !ok || !project.ValidID(p) || !run.ValidID(r) || !TracksLaunch(l.Action.Kind) || l.Action.ID != l.Origin.Action || l.Action.MessageID != l.Origin.Message || l.Action.Outcome != "" || l.Action.Reference != "" || l.Action.Detail != "" {
+	if l.Version != Version || !idPattern.MatchString(l.ID) || l.ID != LaunchID(&l.Origin) || !ok || !project.ValidID(p) || !run.ValidID(r) || l.Action.ID != l.Origin.Action || l.Action.MessageID != l.Origin.Message || l.Action.Outcome != "" || l.Action.Reference != "" || l.Action.Detail != "" {
 		return fmt.Errorf("%w: launch identity", ErrMalformed)
 	}
 	if _, err := l.Origin.Bind(l.Action); err != nil {
@@ -302,7 +321,7 @@ func (l Launch) Report() ActionResult {
 		case LaunchWaiting:
 			r.State, r.Detail = "waiting for quota", l.ID+": "+e.Stage+": "+e.Detail
 		case LaunchAdmitted:
-			if l.Action.Kind == "pulse_new" && e.Detail != "" {
+			if l.ExecutionMode().Kind == LaunchPulse && e.Detail != "" {
 				r.Reference = e.Detail
 			}
 			admitted = true
@@ -388,11 +407,11 @@ var ErrLaunchTarget = errors.New("conversation: ineligible launch target")
 
 // PrepareLaunch requires the already-committed action intent. Repeating the
 // exact identity returns its receipt; changing scope or target never rebinds it.
-func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target, scope string, at time.Time) (Launch, error) {
+func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target, scope string, execution LaunchExecution, at time.Time) (Launch, error) {
 	if origin == nil {
 		return Launch{}, ErrExpired
 	}
-	l := Launch{Version: Version, ID: LaunchID(origin), Origin: *origin, Action: action, Target: target, Scope: scope,
+	l := Launch{Version: Version, ID: LaunchID(origin), Origin: *origin, Action: action, Target: target, Scope: scope, Execution: &execution,
 		Events: []LaunchEvent{{Sequence: 1, At: at.UTC(), Kind: LaunchPrepared}}}
 	if err := l.validate(); err != nil {
 		return Launch{}, err
@@ -411,6 +430,9 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 			}
 			check := prior
 			check.Events = l.Events
+			if prior.ExecutionMode() == execution {
+				check.Execution = l.Execution
+			}
 			if !sameJSON(check, l) {
 				return ErrConflict
 			}
@@ -461,7 +483,7 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 		if !found {
 			return ErrExpired
 		}
-		if action.Kind != "pulse_new" {
+		if execution.Kind != LaunchPulse {
 			p, r, _ := strings.Cut(target, "/")
 			md, err := run.Load(s.Root, p, r)
 			if errors.Is(err, run.ErrRunNotFound) {
@@ -470,16 +492,16 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 			if err != nil {
 				return err
 			}
-			workflow := LaunchCloseWorkflow(action.Kind)
-			if workflow == "" {
-				workflow = "sdlc"
+			workflow := "sdlc"
+			statusOK := md.Status == run.StatusInProgress
+			switch execution.Kind {
+			case LaunchStage:
+				statusOK = run.StatusAllowsPush(md.Status)
+			case LaunchClose:
+				workflow = execution.Workflow
 			}
-			if LaunchStage(action.Kind) == "push" {
-				if md.Workflow != workflow || !run.StatusAllowsPush(md.Status) {
-					return fmt.Errorf("%w: shipment requires an in-progress or pushed %s run", ErrLaunchTarget, workflow)
-				}
-			} else if md.Workflow != workflow || md.Status != run.StatusInProgress {
-				return fmt.Errorf("%w: requires an in-progress %s run", ErrLaunchTarget, workflow)
+			if md.Workflow != workflow || !statusOK {
+				return fmt.Errorf("%w: %s cannot act on a %s %s run", ErrLaunchTarget, action.Kind, md.Status, md.Workflow)
 			}
 		}
 		state.Launches = append(state.Launches, l.ID)

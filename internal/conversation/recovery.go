@@ -153,8 +153,9 @@ func (c *Coordinator) reconcileActions(ctx context.Context) error {
 			}
 		}
 		tracking := false
-		if TracksLaunch(intent.Kind) {
-			l, err := c.store.ReadLaunch(LaunchID(&actionorigin.Origin{Conversation: state.ID, Turn: p.TurnID, Action: intent.ID, Message: intent.MessageID}))
+		id := LaunchID(&actionorigin.Origin{Conversation: state.ID, Turn: p.TurnID, Action: intent.ID, Message: intent.MessageID})
+		if slices.Contains(state.Launches, id) {
+			l, err := c.store.ReadLaunch(id)
 			if err != nil && !errors.Is(err, ErrNotFound) {
 				return err
 			}

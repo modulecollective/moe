@@ -144,25 +144,21 @@ func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, 
 			result = refusedOperation(err)
 			return nil
 		}
-		if evidence.Ownership == "unknown" || (discard && evidence.Ownership != "stopped") {
+		if evidence.Ownership == "unknown" || ((discard || len(evidence.Unlanded) > 0) && evidence.Ownership != "stopped") {
 			result = refusedOperation(fmt.Errorf("session %s: %s", q.Branch, evidence.Evidence))
 			return nil
 		}
-		if discard && q.Revision == "" {
-			result = refusedOperation(errors.New("discard requires --revision from moe session list --evidence"))
+		if q.Revision == "" {
+			result = refusedOperation(errors.New("session recovery requires --revision from moe session list --evidence"))
 			return nil
 		}
-		if q.Revision != "" && q.Revision != evidence.Revision {
+		if q.Revision != evidence.Revision {
 			result = refusedOperation(errors.New("session changed since inspection; read it again"))
 			return nil
 		}
-		if !discard {
-			for _, change := range evidence.Changes {
-				if change.Untracked() {
-					result = refusedOperation(fmt.Errorf("session has local work at %s; preserve it before resolving", change.Path))
-					return nil
-				}
-			}
+		if !discard && len(evidence.Changes) > 0 {
+			result = refusedOperation(fmt.Errorf("session has local work at %s; preserve it before resolving", evidence.Changes[0].Path))
+			return nil
 		}
 		state := "resolved"
 		if discard {

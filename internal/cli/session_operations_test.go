@@ -60,8 +60,12 @@ func TestScopedSessionRecoveryDiagnosisAndRetry(t *testing.T) {
 	if err != nil || result.State != "refused" || !strings.Contains(result.Detail, "changed") {
 		t.Fatalf("stale inspection: %+v %v", result, err)
 	}
+	fresh, err := session.InspectRecovery(s, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var out, stderr bytes.Buffer
-	if code := Run([]string{"session", "resolve", s.Branch}, &out, &stderr); code != 0 {
+	if code := Run([]string{"session", "resolve", s.Branch, "--revision", fresh.Revision}, &out, &stderr); code != 0 {
 		t.Fatalf("CLI resolve: %d %s", code, stderr.String())
 	}
 	if got := gittest.Output(t, root, "show", "HEAD:"+run.ContentPath("tele", "work", "design")); !strings.Contains(got, "Keep this canvas") {
@@ -184,4 +188,61 @@ func TestSessionAbandonPreservesChangesAndUncertainOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRefused(current, "changed since inspection", "other bytes")
+}
+
+func TestResolveRequiresStoppedOwnerAndPreservesHiddenWork(t *testing.T) {
+	root := conversationContextFixture(t)
+	t.Setenv("MOE_HOME", root)
+	s, err := session.Open(root, "tele", "work", "design")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := run.ContentPath("tele", "work", "design")
+	tip := gittest.WriteAndCommit(t, s.WorktreePath, rel, "# Authored turn\n", "Author design")
+	head := gittest.HeadSHA(t, root)
+	tool := testTool(mustCommandCatalog(root), "session_resolve")
+	origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "resolve"}
+	refuse := func(reason string) {
+		t.Helper()
+		state, err := session.InspectRecovery(s, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := actionForSession(t, "session_resolve", sessionEvidence{RecoveryState: state})
+		got, err := tool.Apply(t.Context(), a, origin)
+		if err != nil || got.State != "refused" || !strings.Contains(got.Detail, reason) {
+			t.Fatalf("registered resolve: %+v %v", got, err)
+		}
+		var out, stderr bytes.Buffer
+		if code := Run([]string{"session", "resolve", s.Branch, "--revision", state.Revision}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), reason) {
+			t.Fatalf("CLI resolve: %d %q %q", code, &out, &stderr)
+		}
+		if gittest.HeadSHA(t, root) != head || gittest.Output(t, root, "rev-parse", s.Branch) != tip {
+			t.Fatal("refusal moved a ref")
+		}
+	}
+	refuse("no recorded claim")
+	writeDeadClaim(t, s, false)
+	var out, stderr bytes.Buffer
+	if code := Run([]string{"session", "resolve", s.Branch}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "requires --revision") {
+		t.Fatalf("CLI resolve accepted missing revision: %d %q %q", code, &out, &stderr)
+	}
+	exclude := gittest.Output(t, s.WorktreePath, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	writeFile(t, exclude, "operator-draft\n")
+	draft := filepath.Join(s.WorktreePath, "operator-draft")
+	writeFile(t, draft, "ignored operator draft")
+	refuse("operator-draft")
+	if got, err := os.ReadFile(draft); err != nil || string(got) != "ignored operator draft" {
+		t.Fatalf("ignored work lost: %q %v", got, err)
+	}
+	if err := os.Remove(draft); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, s.WorktreePath, "update-index", "--assume-unchanged", "--", rel)
+	path := filepath.Join(s.WorktreePath, rel)
+	writeFile(t, path, "# Hidden edit\n")
+	refuse(rel)
+	if got, err := os.ReadFile(path); err != nil || string(got) != "# Hidden edit\n" {
+		t.Fatalf("hidden tracked work lost: %q %v", got, err)
+	}
 }

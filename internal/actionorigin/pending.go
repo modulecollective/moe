@@ -10,8 +10,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/git"
@@ -22,11 +24,12 @@ import (
 // All entry points require the caller's existing repository lock. The ordinary
 // writer still owns validation, semantics, commit prose and origin trailers.
 type pendingEffect struct {
-	Version int
-	Head    string
-	Bound   trailers.Block
-	Owned   string
-	Files   []effectFile
+	Version     int
+	Head        string
+	Bound       trailers.Block
+	Owned       string
+	CreatedDirs []string `json:",omitempty"`
+	Files       []effectFile
 }
 type effectFile struct {
 	Path    string
@@ -152,12 +155,25 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
+	created := map[string]bool{}
 	for _, path := range paths {
 		if !effectMatches(bound, path) {
 			return fmt.Errorf("conversation action: invalid effect path %s", path)
 		}
 		if err := safeParents(root, path); err != nil {
 			return err
+		}
+		if owned == "" && files[path] != nil {
+			for dir := filepath.Dir(path); dir != "." && !created[dir]; dir = filepath.Dir(dir) {
+				if _, err := os.Lstat(filepath.Join(root, dir)); !errors.Is(err, os.ErrNotExist) {
+					if err != nil {
+						return err
+					}
+					break
+				}
+				created[dir] = true
+				p.CreatedDirs = append(p.CreatedDirs, dir)
+			}
 		}
 		f := effectFile{Path: path, After: files[path], Delete: files[path] == nil && effectMayDelete(bound, path)}
 		info, e := os.Lstat(filepath.Join(root, path))
@@ -285,6 +301,14 @@ func (p pendingEffect) validate() error {
 		}
 		if p.Owned != "" && (f.Existed || f.Index != "") {
 			return errors.New("conversation action: owned path was not empty")
+		}
+	}
+	for _, dir := range p.CreatedDirs {
+		if p.Owned != "" || !filepath.IsLocal(dir) || dir == "." || filepath.Clean(dir) != dir ||
+			!slices.ContainsFunc(p.Files, func(f effectFile) bool {
+				return !f.Delete && strings.HasPrefix(f.Path, dir+string(filepath.Separator))
+			}) {
+			return errors.New("conversation action: invalid created directory")
 		}
 	}
 	return nil
@@ -482,6 +506,25 @@ func Recover(root string) (removed string, err error) {
 			}
 		}
 		removed = p.Owned
+	}
+	if !committed {
+		// Remove children before parents and keep any unrelated arrivals.
+		sort.Sort(sort.Reverse(sort.StringSlice(p.CreatedDirs)))
+		for _, dir := range p.CreatedDirs {
+			path := filepath.Join(root, dir)
+			info, err := os.Lstat(path)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			if info.IsDir() {
+				if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTEMPTY) && !errors.Is(err, syscall.EEXIST) {
+					return "", err
+				}
+			}
+		}
 	}
 	for _, f := range p.Files {
 		dir := filepath.Dir(filepath.Join(root, f.Path))

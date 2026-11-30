@@ -613,6 +613,35 @@ func ListForRecovery(root string) ([]RecoveryEntry, error) {
 			paths[w.branch] = w.path
 		}
 	}
+	// A close can lose its last acknowledgement after removing the branch
+	// and worktree. Its receipt must still be inspectable for explicit resolve.
+	receipts := filepath.Join(root, ".moe", "session-closes")
+	err = filepath.WalkDir(receipts, func(path string, entry os.DirEntry, err error) error {
+		if path == receipts && os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || filepath.Ext(path) != ".json" {
+			return nil
+		}
+		rel, err := filepath.Rel(receipts, path)
+		if err != nil {
+			return err
+		}
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		if len(parts) == 3 {
+			branch := BranchName(parts[0], parts[1], strings.TrimSuffix(parts[2], ".json"))
+			if _, exists := paths[branch]; !exists {
+				paths[branch] = ""
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("session list: inspect close receipts: %w", err)
+	}
 	entries := make([]RecoveryEntry, 0, len(paths))
 	for branch, path := range paths {
 		entries = append(entries, RecoveryEntry{Branch: branch, WorktreePath: path})
@@ -721,6 +750,25 @@ func parseWorktreeList(out string) []worktreeEntry {
 
 // findWorktreeForBranch returns the absolute path of the worktree that
 // has branch checked out, or "" if none.
+// CanvasWorktree returns the registered, readable checkout for a document,
+// or the empty path when there is no live checkout to read.
+func CanvasWorktree(root, projectID, runID, docID string) (string, error) {
+	branch := BranchName(projectID, runID, docID)
+	path, err := findWorktreeForBranch(root, branch)
+	if err != nil || path == "" {
+		return "", err
+	}
+	if err := managedWorktree(root, path); err != nil {
+		return "", err
+	}
+	s := &Session{Root: root, Project: projectID, Run: runID, Doc: docID, Branch: branch, WorktreePath: path}
+	readable, err := readableWorktree(s, true)
+	if err != nil || !readable {
+		return "", err
+	}
+	return path, nil
+}
+
 func findWorktreeForBranch(root, branch string) (string, error) {
 	out, err := git.Output(root, "worktree", "list", "--porcelain")
 	if err != nil {

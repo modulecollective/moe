@@ -391,6 +391,9 @@ func TagIdeaWithOrigin(root, projectID, slug, workflow string, designOnly bool, 
 		if md.Status != run.StatusInProgress {
 			return fmt.Errorf("%w: idea %s/%s is %s, not in progress", ErrNotTaggableIdea, projectID, slug, md.Status)
 		}
+		if md.PromoteTo == workflow && md.DesignOnly == designOnly {
+			return run.ErrNothingToCommit
+		}
 		prev, err := snapFile(root, runJSONRel)
 		if err != nil {
 			return err

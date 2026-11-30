@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
@@ -59,24 +58,24 @@ type canvasReadResult struct {
 }
 
 func readWorkflowCanvas(root, workflow string, q canvasReadRequest) (canvasReadResult, error) {
-	abs, err := resolveCanvasPath(root, workflow, q.Project, q.Run, q.Stage)
+	location, err := locateCanvas(root, workflow, q.Project, q.Run, q.Stage)
 	if err != nil {
 		return canvasReadResult{}, err
 	}
-	body, err := run.RenderDocCanvases(filepath.Dir(abs))
+	body, err := run.ReadCanvas(location.checkout, q.Project, location.runID, q.Stage)
 	if errors.Is(err, fs.ErrNotExist) {
-		return canvasReadResult{}, fmt.Errorf("no canvas yet at %s", abs)
+		return canvasReadResult{}, fmt.Errorf("no canvas yet at %s", filepath.Join(location.checkout, run.ContentPath(q.Project, location.runID, q.Stage)))
 	}
 	if err != nil {
 		return canvasReadResult{}, err
 	}
 	result := canvasReadResult{Body: body, Revision: documentRevision([]byte(body))}
 	if workflow == "intent" {
-		status, err := os.ReadFile(filepath.Join(filepath.Dir(abs), "..", "..", "status.md"))
+		status, err := run.ReadIntentStatus(location.checkout, q.Project, location.runID)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return canvasReadResult{}, err
 		}
-		result.Status = string(status)
+		result.Status = status
 	}
 	return result, nil
 }

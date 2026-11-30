@@ -159,6 +159,38 @@ func reconcileConversationLaunch(t *testing.T, store *conversation.Store) conver
 	return link
 }
 
+func TestRegisteredLaunchAliasDispatchesAndRecovers(t *testing.T) {
+	root := stageWorkspaceFixture(t)
+	Register(&Command{Name: "alias-design", Summary: "test launch registration", Run: func([]string, io.Writer, io.Writer) int { return 0 },
+		Shared: []sharedOperation{singleStageOperation("design")}})
+	t.Cleanup(func() { delete(commands, "alias-design") })
+	result, action, origin := prepareRegisteredLaunch(t, root, "alias_design", "tele/fix-it", conversation.StageTarget{Project: "tele", Run: "fix-it"})
+	if result.State != "launching" {
+		t.Fatalf("registered alias: %+v", result)
+	}
+	id := conversation.LaunchID(origin)
+	calls := conversationLaunchBackend(t, root, id)
+	code, stdout, stderr := dispatchParityLaunch(t, root, origin)
+	if code != 0 {
+		t.Fatalf("alias dispatch: %d %s %s", code, stdout, stderr)
+	}
+	store := &conversation.Store{Root: root}
+	tool := testTool(mustCommandCatalog(root), action.Kind)
+	recovered, err := tool.Recover(t.Context(), action, origin)
+	if err != nil || recovered.State != "completed" {
+		t.Fatalf("alias recovery: %+v %v", recovered, err)
+	}
+	if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchExited, ExitCode: &code}); err != nil {
+		t.Fatal(err)
+	}
+	if linked := reconcileConversationLaunch(t, store); linked.OriginTurn != origin.Turn {
+		t.Fatalf("alias restart recovery: %+v", linked)
+	}
+	if body, err := os.ReadFile(calls); err != nil || !strings.Contains(string(body), "/design/") || strings.Count(string(body), "\n") != 1 {
+		t.Fatalf("alias native calls: %q %v", body, err)
+	}
+}
+
 func TestConversationLaunchReportsGateHoldAfterAdmission(t *testing.T) {
 	for _, tc := range []struct {
 		stage, canvas, reason string

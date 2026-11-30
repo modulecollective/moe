@@ -14,7 +14,7 @@ import (
 // the result cap. Lore read counts come from sessions, so they are only
 // bureaucracy-wide when sessions spans every project.
 func RenderHygiene(w io.Writer, sessions []Session, inv Inventory, projects []string) {
-	rateTable(w, sessions, false)
+	rateTable(w, len(sessions), adoptionRows(sessions, false), false)
 
 	loreReads := counts(sessions, func(s Session) []string { return s.Lore })
 	// Count inventory entries, not distinct read keys: a glob ("*") or a
@@ -74,42 +74,57 @@ func RenderHygiene(w io.Writer, sessions []Session, inv Inventory, projects []st
 	}
 }
 
-// RenderByBackend is the adoption table by backend and month, the shape
-// the first audit's design canvas reports, with each period's misses.
-func RenderByBackend(w io.Writer, sessions []Session) {
-	rateTable(w, sessions, true)
-	misses := map[string]int{}
+type BackendReport struct {
+	Sessions int         `json:"session_count"`
+	Rows     []Adoption  `json:"rows"`
+	Misses   []NamedMiss `json:"named_misses"`
+}
+
+type NamedMiss struct {
+	Agent string `json:"agent"`
+	Path  string `json:"path"`
+	Count int    `json:"count"`
+}
+
+// ByBackend groups adoption by backend and local calendar month.
+func ByBackend(sessions []Session) BackendReport {
+	report := BackendReport{Sessions: len(sessions), Rows: adoptionRows(sessions, true)}
+	type miss struct{ agent, path string }
+	misses := map[miss]int{}
 	for _, s := range sessions {
-		for _, m := range s.Misses {
-			misses[s.Agent+"\x00"+m]++
+		for _, path := range s.Misses {
+			misses[miss{s.Agent, path}]++
 		}
 	}
-	if len(misses) == 0 {
+	for k, n := range misses {
+		report.Misses = append(report.Misses, NamedMiss{k.agent, k.path, n})
+	}
+	sort.Slice(report.Misses, func(i, j int) bool {
+		a, b := report.Misses[i], report.Misses[j]
+		if a.Count != b.Count {
+			return a.Count > b.Count
+		}
+		if a.Agent != b.Agent {
+			return a.Agent < b.Agent
+		}
+		return a.Path < b.Path
+	})
+	return report
+}
+
+func RenderByBackend(w io.Writer, report BackendReport) {
+	rateTable(w, report.Sessions, report.Rows, true)
+	if len(report.Misses) == 0 {
 		return
 	}
-	type row struct {
-		agent, path string
-		n           int
-	}
-	var rows []row
-	for k, n := range misses {
-		agent, path, _ := strings.Cut(k, "\x00")
-		rows = append(rows, row{agent, path, n})
-	}
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].n != rows[j].n {
-			return rows[i].n > rows[j].n
-		}
-		return rows[i].agent+rows[i].path < rows[j].agent+rows[j].path
-	})
 	fmt.Fprintf(w, "\nNAMED MISSES  (path as written; most frequent first)\n")
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	for i, r := range rows {
+	for i, r := range report.Misses {
 		if i == 20 {
-			fmt.Fprintf(tw, "  …\t%d more\t\n", len(rows)-20)
+			fmt.Fprintf(tw, "  …\t%d more\t\n", len(report.Misses)-20)
 			break
 		}
-		fmt.Fprintf(tw, "  %s\t%d\t%s\n", r.agent, r.n, r.path)
+		fmt.Fprintf(tw, "  %s\t%d\t%s\n", r.Agent, r.Count, r.Path)
 	}
 	tw.Flush()
 }
@@ -125,11 +140,27 @@ func RenderSessions(w io.Writer, sessions []Session) error {
 	return nil
 }
 
-// rateTable prints the share of sessions that reached each kind of
-// context, per backend with pulse apart, and per month when byPeriod.
-// TRUNC is truncated reads over paired reads; MISS is sessions with at
-// least one named miss.
-func rateTable(w io.Writer, sessions []Session, byPeriod bool) {
+// Adoption records counts of sessions reaching each context kind.
+// Truncated is measured over Reads, not Sessions.
+type Adoption struct {
+	Agent     string `json:"agent"`
+	Kind      string `json:"kind"`
+	Period    string `json:"period,omitempty"`
+	Sessions  int    `json:"sessions"`
+	Skill     int    `json:"skill"`
+	Any       int    `json:"any"`
+	Index     int    `json:"index"`
+	Topic     int    `json:"topic"`
+	Lore      int    `json:"lore"`
+	Twin      int    `json:"twin"`
+	Intent    int    `json:"intent"`
+	Prior     int    `json:"prior"`
+	Truncated int    `json:"truncated"`
+	Reads     int    `json:"reads"`
+	Miss      int    `json:"miss"`
+}
+
+func adoptionRows(sessions []Session, byPeriod bool) []Adoption {
 	type key struct{ agent, period, kind string }
 	groups := map[key][]Session{}
 	for _, s := range sessions {
@@ -160,44 +191,57 @@ func rateTable(w io.Writer, sessions []Session, byPeriod bool) {
 		return a.period < b.period
 	})
 
-	fmt.Fprintf(w, "SESSIONS  %d transcripts; share reading each kind of context at least once\n", len(sessions))
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
-	head := "AGENT\tKIND\t"
-	if byPeriod {
-		head += "PERIOD\t"
-	}
-	fmt.Fprintln(tw, head+"N\tSKILL\tANY\tINDEX\tTOPIC\tLORE\tTWIN\tINTENT\tPRIOR\tTRUNC\tMISS\t")
+	rows := make([]Adoption, 0, len(keys))
 	for _, k := range keys {
 		ss := groups[k]
-		share := func(pred func(Session) bool) string {
+		count := func(pred func(Session) bool) int {
 			n := 0
 			for _, s := range ss {
 				if pred(s) {
 					n++
 				}
 			}
-			return pct(n, len(ss))
+			return n
 		}
 		reads, trunc := 0, 0
 		for _, s := range ss {
 			reads += s.Reads
 			trunc += s.Truncated
 		}
-		row := k.agent + "\t" + k.kind + "\t"
+		rows = append(rows, Adoption{
+			Agent: k.agent, Kind: k.kind, Period: k.period, Sessions: len(ss),
+			Skill:     count(func(s Session) bool { return s.Skill }),
+			Any:       count(Session.DeepRead),
+			Index:     count(func(s Session) bool { return s.Index }),
+			Topic:     count(func(s Session) bool { return len(s.Topics) > 0 }),
+			Lore:      count(func(s Session) bool { return len(s.Lore) > 0 }),
+			Twin:      count(func(s Session) bool { return len(s.Twin) > 0 }),
+			Intent:    count(func(s Session) bool { return len(s.Intents) > 0 }),
+			Prior:     count(func(s Session) bool { return len(s.PriorRuns) > 0 }),
+			Truncated: trunc, Reads: reads,
+			Miss: count(func(s Session) bool { return len(s.Misses) > 0 }),
+		})
+	}
+	return rows
+}
+
+func rateTable(w io.Writer, total int, rows []Adoption, byPeriod bool) {
+	fmt.Fprintf(w, "SESSIONS  %d transcripts; share reading each kind of context at least once\n", total)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
+	head := "AGENT\tKIND\t"
+	if byPeriod {
+		head += "PERIOD\t"
+	}
+	fmt.Fprintln(tw, head+"N\tSKILL\tANY\tINDEX\tTOPIC\tLORE\tTWIN\tINTENT\tPRIOR\tTRUNC\tMISS\t")
+	for _, r := range rows {
+		prefix := r.Agent + "\t" + r.Kind + "\t"
 		if byPeriod {
-			row += k.period + "\t"
+			prefix += r.Period + "\t"
 		}
-		fmt.Fprintf(tw, "%s%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n", row, len(ss),
-			share(func(s Session) bool { return s.Skill }),
-			share(Session.DeepRead),
-			share(func(s Session) bool { return s.Index }),
-			share(func(s Session) bool { return len(s.Topics) > 0 }),
-			share(func(s Session) bool { return len(s.Lore) > 0 }),
-			share(func(s Session) bool { return len(s.Twin) > 0 }),
-			share(func(s Session) bool { return len(s.Intents) > 0 }),
-			share(func(s Session) bool { return len(s.PriorRuns) > 0 }),
-			pct(trunc, reads),
-			share(func(s Session) bool { return len(s.Misses) > 0 }))
+		n := r.Sessions
+		fmt.Fprintf(tw, "%s%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n", prefix, n,
+			pct(r.Skill, n), pct(r.Any, n), pct(r.Index, n), pct(r.Topic, n), pct(r.Lore, n),
+			pct(r.Twin, n), pct(r.Intent, n), pct(r.Prior, n), pct(r.Truncated, r.Reads), pct(r.Miss, n))
 	}
 	tw.Flush()
 }

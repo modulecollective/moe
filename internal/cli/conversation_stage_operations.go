@@ -19,12 +19,8 @@ import (
 )
 
 func exactStageHold(root string, md *run.Metadata, stage string) (string, error) {
-	if stage == "push" {
-		if md.Workflow != "sdlc" || !run.StatusAllowsPush(md.Status) {
-			return "Shipment requires an in-progress or pushed sdlc run.", nil
-		}
-	} else if md.Workflow != "sdlc" || md.Status != run.StatusInProgress {
-		return "Target is not an in-progress sdlc run.", nil
+	if err := sdlcSessionEntry(md); err != nil {
+		return err.Error(), nil
 	}
 	wf, err := LookupWorkflow("sdlc")
 	if err != nil {
@@ -79,7 +75,7 @@ func singleStageOperation(stage string) sharedOperation {
 	return sharedMutation("", description, properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
 		func(q conversation.StageTarget) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q conversation.StageTarget, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
-			return prepareOnlyLaunch(ctx, root, a, origin, conversation.LaunchScopeForStage(stage), recovering, func() (string, error) {
+			return prepareOnlyLaunch(ctx, root, a, origin, conversation.LaunchScopeForStage(stage), conversation.LaunchExecution{Kind: conversation.LaunchStage, Stage: stage}, recovering, func() (string, error) {
 				md, err := run.Load(root, q.Project, q.Run)
 				if err != nil {
 					return "", err
@@ -110,10 +106,10 @@ var pulseOperation = sharedMutation("", "Run one manual bureaucracy-wide pulse. 
 	properties{"mode": enumProperty("survey", "dynamic")}, []string{"mode"},
 	func(conversation.PulseRequest) (string, error) { return conversation.ManualPulseTarget, nil },
 	func(ctx context.Context, root string, q conversation.PulseRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
-		return prepareOnlyLaunch(ctx, root, a, origin, q.Mode, recovering, nil)
+		return prepareOnlyLaunch(ctx, root, a, origin, q.Mode, conversation.LaunchExecution{Kind: conversation.LaunchPulse}, recovering, nil)
 	})
 
-func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, origin *actionorigin.Origin, scope string, recovering bool, check func() (string, error)) (conversation.ActionResult, error) {
+func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, origin *actionorigin.Origin, scope string, execution conversation.LaunchExecution, recovering bool, check func() (string, error)) (conversation.ActionResult, error) {
 	if origin == nil {
 		return conversation.ActionResult{}, conversation.ErrExpired
 	}
@@ -141,7 +137,7 @@ func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, 
 			return conversation.ActionResult{State: "held", Reference: a.Target, Detail: reason}, nil
 		}
 	}
-	l, err := store.PrepareLaunch(a, origin, a.Target, scope, time.Now().UTC())
+	l, err := store.PrepareLaunch(a, origin, a.Target, scope, execution, time.Now().UTC())
 	if errors.Is(err, conversation.ErrUnresolved) {
 		return conversation.ActionResult{State: "launch status unknown", Reference: a.Target, Detail: "An earlier launch lacks a proven host exit. No new execution was requested."}, nil
 	}
@@ -159,7 +155,7 @@ func closeJobOperation(workflow string) sharedOperation {
 		properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
 		func(q conversation.StageTarget) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q conversation.StageTarget, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
-			return prepareOnlyLaunch(ctx, root, a, origin, "close", recovering, func() (string, error) {
+			return prepareOnlyLaunch(ctx, root, a, origin, "close", conversation.LaunchExecution{Kind: conversation.LaunchClose, Workflow: workflow}, recovering, func() (string, error) {
 				md, err := run.Load(root, q.Project, q.Run)
 				if err != nil {
 					return "", err

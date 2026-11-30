@@ -791,7 +791,7 @@ func canvasKickoffCommit(root, canvasRel string) (sha, kind string, err error) {
 
 // Pushed runs remain editable for PR iteration and CI repair.
 func sdlcSessionEntry(md *run.Metadata) error {
-	if md.Workflow == sdlcWorkflow && (md.Status == run.StatusInProgress || md.Status == run.StatusPushed) {
+	if md.Workflow == sdlcWorkflow && run.StatusAllowsPush(md.Status) {
 		return nil
 	}
 	return fmt.Errorf("run %s/%s is %s (%s); retry or reopen before entering sdlc", md.Project, md.ID, md.Status, md.Workflow)

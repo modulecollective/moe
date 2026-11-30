@@ -350,11 +350,11 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 		if err := requireCleanReferencePaths(root, indexRel, rel); err != nil {
 			return nil, err
 		}
-		if err := checkProposedKnowledge(root, dir, q.Slug, body, q.Index); err != nil {
-			return nil, err
-		}
 		if index == nil || index.Body != q.Index {
 			files[indexRel] = []byte(q.Index)
+		}
+		if err := checkProposedKnowledge(root, filepath.Dir(dir), files); err != nil {
+			return nil, err
 		}
 	} else if len(files) != 0 {
 		if err := requireCleanReferencePaths(root, rel); err != nil {
@@ -372,20 +372,28 @@ func requireCleanReferencePaths(root string, paths ...string) error {
 	if len(status) != 0 {
 		return fmt.Errorf("reference path has local edits: %s", status[0].Path)
 	}
+	// Porcelain can omit paths marked assume-unchanged or skip-worktree,
+	// and Git may also omit writes to those paths from a scoped commit.
+	flags, err := git.Output(root, append([]string{"ls-files", "-v", "-z", "--"}, paths...)...)
+	if err != nil {
+		return err
+	}
+	for entry := range strings.SplitSeq(strings.TrimSuffix(flags, "\x00"), "\x00") {
+		if entry != "" && !strings.HasPrefix(entry, "H ") {
+			return fmt.Errorf("reference path has local edits or index flags: %s", entry[2:])
+		}
+	}
 	return nil
 }
 
-func checkProposedKnowledge(root, dir, slug, body, index string) error {
-	if strings.TrimSpace(index) == "" {
-		return errors.New("knowledge index is empty")
-	}
+func checkProposedKnowledge(root, dir string, files map[string][]byte) error {
 	head, err := git.HEAD(root)
 	if err != nil {
 		return err
 	}
-	// The scoped commit inherits other topics from HEAD. Local sibling
-	// edits and untracked files cannot supply links for that commit.
-	tree, err := git.Output(root, "ls-tree", "-z", head, "--", filepath.ToSlash(dir)+"/")
+	// A scoped commit inherits every path omitted from files from HEAD.
+	// Validate that tree, including an index or topic omitted as unchanged.
+	tree, err := git.Output(root, "ls-tree", "-rz", head, "--", filepath.ToSlash(dir)+"/")
 	if err != nil {
 		return err
 	}
@@ -394,8 +402,7 @@ func checkProposedKnowledge(root, dir, slug, body, index string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	target := filepath.Join(tmp, "topics")
-	if err := os.Mkdir(target, 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(tmp, "topics"), 0o755); err != nil {
 		return err
 	}
 	for entry := range strings.SplitSeq(strings.TrimSuffix(tree, "\x00"), "\x00") {
@@ -406,33 +413,37 @@ func checkProposedKnowledge(root, dir, slug, body, index string) error {
 		if !ok {
 			return errors.New("invalid committed knowledge tree entry")
 		}
-		name := filepath.Base(path)
-		if filepath.Dir(path) != filepath.ToSlash(dir) || !strings.HasSuffix(name, ".md") || name == slug+".md" {
+		rel := strings.TrimPrefix(path, filepath.ToSlash(dir)+"/")
+		if rel != "index.md" && (filepath.Dir(rel) != "topics" || !strings.HasSuffix(rel, ".md")) {
+			continue
+		}
+		if _, changed := files[path]; changed {
 			continue
 		}
 		fields := strings.Fields(meta)
 		if len(fields) != 3 {
 			return errors.New("invalid committed knowledge tree entry")
 		}
-		if fields[1] == "tree" {
-			continue
-		}
 		if fields[0] != "100644" && fields[0] != "100755" {
-			return fmt.Errorf("knowledge topic is not a regular file: %s", path)
+			return fmt.Errorf("knowledge path is not a regular file: %s", path)
 		}
 		body, err := git.Output(root, "cat-file", "blob", fields[2])
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(target, name), []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(tmp, rel), []byte(body), 0o644); err != nil {
 			return err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(target, slug+".md"), []byte(body), 0o644); err != nil {
-		return err
+	for path, body := range files {
+		rel := strings.TrimPrefix(path, filepath.ToSlash(dir)+"/")
+		if err := os.WriteFile(filepath.Join(tmp, rel), body, 0o644); err != nil {
+			return err
+		}
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "index.md"), []byte(index), 0o644); err != nil {
-		return err
+	index, err := os.ReadFile(filepath.Join(tmp, "index.md"))
+	if err != nil || strings.TrimSpace(string(index)) == "" {
+		return errors.New("knowledge index is missing or empty")
 	}
 	findings, err := knowledge.Scan(tmp)
 	if err != nil {

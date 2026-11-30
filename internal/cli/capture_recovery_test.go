@@ -1,9 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,61 +29,13 @@ func TestCaptureReadPinsTheRevisionToReturnedBytes(t *testing.T) {
 	}
 	rel := run.ContentPath("tele", "idea", "idea")
 	path := filepath.Join(root, rel)
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
+	got, err := readWorkflowCanvas(root, "idea", canvasReadRequest{"tele", "idea", "idea"})
+	if err != nil || got.Body != old || got.Revision != documentRevision([]byte(old)) {
+		t.Fatalf("canvas and revision: %+v %v", got, err)
 	}
-	// The FIFO keeps the original file read open while we publish a save
-	// at the same path. A second open would read the new bytes.
-	if err := syscall.Mkfifo(path, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	type read struct {
-		result canvasReadResult
-		err    error
-	}
-	reads := make(chan read, 1)
-	go func() {
-		result, err := readWorkflowCanvas(root, "idea", canvasReadRequest{"tele", "idea", "idea"})
-		reads <- read{result, err}
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	var writer *os.File
-	for {
-		var err error
-		writer, err = os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, syscall.ENXIO) || time.Now().After(deadline) {
-			t.Fatalf("canvas reader did not open its original file: %v", err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	defer writer.Close()
-	temp := filepath.Join(filepath.Dir(path), "updated.md")
-	writeFile(t, temp, newer)
-	if err := os.Rename(temp, path); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, root, "add", "--", rel)
-	head := gittest.Commit(t, root, "Save a concurrent idea edit")
-	if _, err := writer.WriteString(old); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	var got read
-	select {
-	case got = <-reads:
-	case <-time.After(5 * time.Second):
-		t.Fatal("canvas read did not complete")
-	}
-	if got.err != nil || got.result.Body != old || got.result.Revision != documentRevision([]byte(old)) {
-		t.Fatalf("canvas read paired different generations: %+v %v", got.result, got.err)
-	}
+	head := gittest.WriteAndCommit(t, root, rel, newer, "Save a concurrent idea edit")
 	a := conversation.Action{Kind: "idea_edit", Target: "tele/idea",
-		Arguments: contextRequest(t, captureEditRequest{"tele", "idea", got.result.Revision, "# Idea\n\nStale edit.\n"})}
+		Arguments: contextRequest(t, captureEditRequest{"tele", "idea", got.Revision, "# Idea\n\nStale edit.\n"})}
 	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "message", Action: "edit"}
 	result, err := testTool(mustCommandCatalog(root), a.Kind).Apply(t.Context(), a, origin)
 	if err != nil || result.State != "refused" || gittest.HeadSHA(t, root) != head {
@@ -91,6 +43,77 @@ func TestCaptureReadPinsTheRevisionToReturnedBytes(t *testing.T) {
 	}
 	if saved, err := os.ReadFile(path); err != nil || string(saved) != newer {
 		t.Fatalf("concurrent save was lost: %q %v", saved, err)
+	}
+}
+
+func TestRegisteredCanvasRejectsLinksAndSpecialFiles(t *testing.T) {
+	root := conversationContextFixture(t)
+	t.Setenv("MOE_HOME", root)
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "aim", Workflow: "intent", SeedDocs: map[string]string{"intent": "# Aim\n"}}); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.md")
+	writeFile(t, outside, "external content")
+	for _, tc := range []struct {
+		tool, workflow, slug, stage, path string
+	}{
+		{"sdlc_cat", "sdlc", "work", "design", run.ContentPath("tele", "work", "design")},
+		{"sdlc_cat", "sdlc", "work", "build", run.ContentFilePath("tele", "work", "build", "code.md")},
+		{"intent_cat", "intent", "aim", "intent", filepath.Join(run.Dir("tele", "aim"), "status.md")},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			checkout := root
+			if tc.workflow == "sdlc" {
+				live, err := session.Open(root, "tele", tc.slug, tc.stage)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := session.Abandon(live); err != nil {
+						t.Error(err)
+					}
+				})
+				checkout = live.WorktreePath
+			}
+			path := filepath.Join(checkout, tc.path)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			_ = os.Remove(path)
+			request := canvasReadRequest{"tele", tc.slug, tc.stage}
+			for name, create := range map[string]func() error{
+				"symlink": func() error { return os.Symlink(outside, path) },
+				"fifo":    func() error { return syscall.Mkfifo(path, 0o600) },
+			} {
+				t.Run(name, func(t *testing.T) {
+					if err := create(); err != nil {
+						t.Fatal(err)
+					}
+					defer os.Remove(path)
+					done := make(chan error, 1)
+					go func() {
+						_, err := testCatalogRead(root, tc.tool)(t.Context(), contextRequest(t, request))
+						done <- err
+					}()
+					select {
+					case err := <-done:
+						if err == nil {
+							t.Fatal("registered read accepted a link or special file")
+						}
+					case <-time.After(2 * time.Second):
+						t.Fatal("registered read blocked on a FIFO")
+					}
+					var out, stderr bytes.Buffer
+					args := []string{tc.workflow, "cat", "tele/" + tc.slug}
+					if tc.workflow == "sdlc" {
+						args = append(args, tc.stage)
+					}
+					if code := Run(args, &out, &stderr); code == 0 || strings.Contains(out.String(), "external content") {
+						t.Fatalf("CLI read: %d %q %q", code, &out, &stderr)
+					}
+				})
+			}
+		})
 	}
 }
 
@@ -161,6 +184,9 @@ func TestRegisteredPreflightRefusalsKeepConversationAvailable(t *testing.T) {
 	}
 	if r := do("idea_edit", "Change the wording of tele/idea.", "tele/idea", captureEditRequest{"tele", "idea", documentRevision([]byte(idea)), "# Would replace live work\n"}); r.State != "refused" || !strings.Contains(r.Detail, "unresolved sessions") {
 		t.Fatalf("reserved idea edit: %+v", r)
+	}
+	if r := do("idea_untag", "Remove the tag from tele/idea.", "tele/idea", runTargetRequest{"tele", "idea"}); r.State != "unchanged" {
+		t.Fatalf("already untagged idea: %+v", r)
 	}
 	if r := do("note_run", "Note on tele/work to carry on.", "tele/work", map[string]string{"project": "tele", "run": "work", "text": "Carry on."}); r.State != "pending delivery" {
 		t.Fatalf("later action on the same coordinator: %+v", r)

@@ -37,11 +37,12 @@ var contextUseOperation = sharedRead("", "Read recorded stage use of twin, lore,
 	properties{"project": textProperty, "since": textProperty, "view": enumProperty("hygiene", "by-backend", "sessions")}, nil, readContextUse)
 
 type contextUseReport struct {
-	View      string                `json:"view"`
-	Sessions  []contextuse.Session  `json:"sessions"`
-	Inventory *contextuse.Inventory `json:"inventory,omitempty"`
-	Projects  []string              `json:"projects,omitempty"`
-	Warnings  string                `json:"warnings,omitempty"`
+	View      string                    `json:"view"`
+	Sessions  []contextuse.Session      `json:"sessions,omitempty"`
+	Backend   *contextuse.BackendReport `json:"by_backend,omitempty"`
+	Inventory *contextuse.Inventory     `json:"inventory,omitempty"`
+	Projects  []string                  `json:"projects,omitempty"`
+	Warnings  string                    `json:"warnings,omitempty"`
 }
 
 func readContextUse(_ context.Context, root string, q contextUseRequest) (contextUseReport, error) {
@@ -103,7 +104,7 @@ func runContextUse(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	switch {
-	case len(report.Sessions) == 0 && view != "sessions":
+	case view == "by-backend" && report.Backend.Sessions == 0, view == "hygiene" && len(report.Sessions) == 0:
 		moePrintln(stdout, "No stage transcripts in the window.")
 	case view == "sessions":
 		if err := contextuse.RenderSessions(stdout, report.Sessions); err != nil {
@@ -111,7 +112,7 @@ func runContextUse(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 	case view == "by-backend":
-		contextuse.RenderByBackend(stdout, report.Sessions)
+		contextuse.RenderByBackend(stdout, *report.Backend)
 	default:
 		contextuse.RenderHygiene(stdout, report.Sessions, *report.Inventory, report.Projects)
 	}
@@ -132,8 +133,15 @@ func gatherContextUse(root, project string, window time.Duration, view string, w
 	if view == "" {
 		view = "hygiene"
 	}
-	result.View, result.Sessions = view, sessions
-	if view == "hygiene" {
+	result.View = view
+	switch view {
+	case "by-backend":
+		backend := contextuse.ByBackend(sessions)
+		result.Backend = &backend
+	case "sessions":
+		result.Sessions = sessions
+	case "hygiene":
+		result.Sessions = sessions
 		if project != "" {
 			result.Projects = []string{project}
 		} else {

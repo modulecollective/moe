@@ -223,7 +223,7 @@ func TestRenderHygiene(t *testing.T) {
 func TestRenderByBackend(t *testing.T) {
 	_, sessions := fixture(t)
 	var out bytes.Buffer
-	RenderByBackend(&out, sessions)
+	RenderByBackend(&out, ByBackend(sessions))
 	got := out.String()
 	for _, want := range []string{"PERIOD", "TRUNC", "NAMED MISSES", "digital-twin/vision.md"} {
 		if !strings.Contains(got, want) {

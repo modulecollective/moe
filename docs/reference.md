@@ -991,12 +991,12 @@ or foreign claims refuse takeover. Do not delete claims to bypass these checks.
 Use `moe run diagnose <project>/<run>` to read stage, gate, input, control,
 owner, launch and recovery evidence together. `moe session list --evidence`
 adds inspection revisions, unlanded commits and local changes to the session
-list. Filter it with `--run <project>/<run>`. To discard a stopped session, pass
-its exact branch and inspection revision to
-`moe session abandon <branch> --revision SHA`. The command checks the run
-guard, proves the owner stopped from its matching claim and compares the
-branch, checkout contents and Git index with the inspection. Inspect again
-after any change. `moe session resolve` also accepts a revision.
+list. Filter it with `--run <project>/<run>`. Pass the branch and revision to
+`moe session abandon <branch> --revision SHA` or
+`moe session resolve <branch> --revision SHA`. Both commands check the run guard
+and compare the branch, checkout contents and Git index with the inspection.
+Abandon and unlanded resolve require a matching claim that proves the owner
+stopped. Inspect again after any change.
 
 Session GC skips branches with a claim that cannot prove the recorded owner
 dead. A released claim still needs death proof for automatic GC. Use `moe
@@ -1006,10 +1006,10 @@ An unlanded branch needs a restored worktree before resolve can land it.
 
 An interrupted close records its validated tip before merging. Retry finishes
 cleanup if that exact tip already landed, even if main has advanced. For older
-sessions without a close receipt, `moe session resolve <branch>` can explicitly
-clean up a branch whose entire tip is contained in main. It starts no agent or
-next stage. Readable trees with additional tracked edits refuse cleanup.
-Unreadable residual trees are retained at a printed path under
+sessions without a close receipt, resolve can clean up a branch whose entire tip
+is contained in main. It starts no agent or next stage. Resolve holds a readable
+checkout with local work, including ignored files, and identifies the path to
+preserve. Unreadable residual trees are retained at a printed path under
 `.moe/session-recovery/` before cleanup continues. Those backups are never
 automatically collected.
 

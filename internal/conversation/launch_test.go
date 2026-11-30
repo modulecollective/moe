@@ -37,7 +37,7 @@ func launchFixture(t *testing.T) (*Store, Action, *actionorigin.Origin) {
 
 func TestLaunchIntentHostReceiptAndAdmissionRemainDistinct(t *testing.T) {
 	store, a, origin := launchFixture(t)
-	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", instant)
+	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,11 +63,11 @@ func TestLaunchIntentHostReceiptAndAdmissionRemainDistinct(t *testing.T) {
 	zero := 0
 	appendEvent(LaunchEvent{Kind: LaunchExited, Owner: "owner-one", ExitCode: &zero}, "completed")
 	head := gittest.HeadSHA(t, store.Root)
-	retry, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", instant)
+	retry, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant)
 	if err != nil || !sameJSON(retry, l) || gittest.HeadSHA(t, store.Root) != head {
 		t.Fatalf("intent retry: %+v %v", retry, err)
 	}
-	if _, err := store.PrepareLaunch(a, origin, "_cabinet/target", "ship", instant); !errors.Is(err, ErrConflict) {
+	if _, err := store.PrepareLaunch(a, origin, "_cabinet/target", "ship", LaunchExecution{Kind: LaunchRun}, instant); !errors.Is(err, ErrConflict) {
 		t.Fatalf("scope rebound: %v", err)
 	}
 	if _, err := store.AppendLaunch(l.ID, LaunchEvent{At: instant, Kind: LaunchDispatching, Host: "local-pty"}); !errors.Is(err, ErrLaunchSpent) {
@@ -93,7 +93,7 @@ func TestLaunchIntentHostReceiptAndAdmissionRemainDistinct(t *testing.T) {
 
 func TestDelayedLaunchHostAcknowledgmentCannotEraseChildExit(t *testing.T) {
 	store, a, origin := launchFixture(t)
-	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", instant)
+	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestLaunchRequiresExactCommittedIntentBeforeEffect(t *testing.T) {
 	badOrigin := *origin
 	badOrigin.Action = a.ID
 	head := gittest.HeadSHA(t, store.Root)
-	if _, err := store.PrepareLaunch(a, &badOrigin, "_cabinet/target", "build", instant); !errors.Is(err, ErrExpired) {
+	if _, err := store.PrepareLaunch(a, &badOrigin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant); !errors.Is(err, ErrExpired) {
 		t.Fatalf("invented launch: %v", err)
 	}
 	if gittest.HeadSHA(t, store.Root) != head {
@@ -138,7 +138,7 @@ func TestLaunchRequiresExactCommittedIntentBeforeEffect(t *testing.T) {
 	if _, err := store.AppendLaunch(LaunchID(origin), LaunchEvent{At: instant, Kind: LaunchClaimed, Owner: "owner"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("claim without launch intent: %v", err)
 	}
-	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", instant)
+	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestLaunchLostCommitAcknowledgmentIsRecoveredBeforeRetry(t *testing.T) {
 		return errors.New("lost launch acknowledgment")
 	}
 	t.Cleanup(func() { commitCheckpoint = original })
-	if _, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", instant); err == nil {
+	if _, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant); err == nil {
 		t.Fatal("lost acknowledgment hidden")
 	}
 	commitCheckpoint = original
@@ -172,7 +172,7 @@ func TestLaunchLostCommitAcknowledgmentIsRecoveredBeforeRetry(t *testing.T) {
 		t.Fatal("abandoned operator turn not sealed")
 	}
 	head = gittest.HeadSHA(t, store.Root)
-	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", instant)
+	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant)
 	if err != nil || len(l.Events) != 1 || gittest.HeadSHA(t, store.Root) != head {
 		t.Fatalf("lost intent retried as new effect: %+v %v", l, err)
 	}
@@ -198,7 +198,7 @@ func TestLaunchCrashHelper(t *testing.T) {
 	if err := json.Unmarshal(body, &request); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (&Store{Root: root}).PrepareLaunch(request.Action, &request.Origin, "_cabinet/target", "build", instant); err != nil {
+	if _, err := (&Store{Root: root}).PrepareLaunch(request.Action, &request.Origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant); err != nil {
 		t.Fatal(err)
 	}
 	t.Fatal("crash hook did not kill helper")
@@ -246,7 +246,7 @@ func TestProcessDeathDuringLaunchIntentRestoresCanonicalIndex(t *testing.T) {
 
 func TestChildFinishCannotProveHostExitOrAuthorizeAnotherLaunch(t *testing.T) {
 	store, a, origin := launchFixture(t)
-	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", instant)
+	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestChildFinishCannotProveHostExitOrAuthorizeAnotherLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	secondOrigin := &actionorigin.Origin{Conversation: state.ID, Turn: next.Reference.ID, Message: user.MessageID, Action: second.ID}
-	if _, err := store.PrepareLaunch(second, secondOrigin, "_cabinet/target", "build", instant); !errors.Is(err, ErrUnresolved) {
+	if _, err := store.PrepareLaunch(second, secondOrigin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant); !errors.Is(err, ErrUnresolved) {
 		t.Fatalf("new action ID bypassed unobserved exit: %v", err)
 	}
 	failure := 7
@@ -290,7 +290,7 @@ func TestChildFinishCannotProveHostExitOrAuthorizeAnotherLaunch(t *testing.T) {
 	if err != nil || !l.Settled() || l.Report().State != "failed" {
 		t.Fatalf("actual exit failure hidden: %+v %v", l, err)
 	}
-	if _, err := store.PrepareLaunch(second, secondOrigin, "_cabinet/target", "build", instant); err != nil {
+	if _, err := store.PrepareLaunch(second, secondOrigin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant); err != nil {
 		t.Fatalf("new explicit request refused after proven exit: %v", err)
 	}
 	clean(t, store)
@@ -299,7 +299,7 @@ func TestChildFinishCannotProveHostExitOrAuthorizeAnotherLaunch(t *testing.T) {
 func TestRecoveryValidatesLaunchAgainstOriginalIntentBeforeImport(t *testing.T) {
 	store, a, origin := launchFixture(t)
 	owner := own(t, store)
-	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", instant)
+	l, err := store.PrepareLaunch(a, origin, "_cabinet/target", "build", LaunchExecution{Kind: LaunchRun}, instant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,4 +318,28 @@ func TestRecoveryValidatesLaunchAgainstOriginalIntentBeforeImport(t *testing.T) 
 		t.Fatal("corrupt startup partially imported original history")
 	}
 	clean(t, store)
+}
+
+func TestLegacyLaunchReceiptCanBeRetriedAndAppended(t *testing.T) {
+	store, action, origin := launchFixture(t)
+	target := "_cabinet/target"
+	execution := LaunchExecution{Kind: LaunchRun}
+	prepared, err := store.PrepareLaunch(action, origin, target, "build", execution, instant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared.Execution = nil
+	body, err := json.Marshal(prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := gittest.WriteAndCommit(t, store.Root, launchPath(prepared.ID), string(body)+"\n", "Restore legacy launch receipt format")
+	retry, err := store.PrepareLaunch(action, origin, target, "build", execution, instant)
+	if err != nil || !sameJSON(retry, prepared) || gittest.HeadSHA(t, store.Root) != head {
+		t.Fatalf("legacy retry: %+v %v", retry, err)
+	}
+	got, err := store.AppendLaunch(prepared.ID, LaunchEvent{At: instant, Kind: LaunchDispatching, Host: "rex"})
+	if err != nil || got.Execution != nil || got.ExecutionMode() != execution || len(got.Events) != 2 || got.Events[1].Kind != LaunchDispatching {
+		t.Fatalf("legacy dispatch: %+v %v", got, err)
+	}
 }

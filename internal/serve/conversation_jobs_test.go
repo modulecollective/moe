@@ -51,7 +51,7 @@ func prepareConversationJob(t *testing.T, store *conversation.Store, request str
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := store.PrepareLaunch(a, &actionorigin.Origin{Conversation: state.ID, Turn: turn.Reference.ID, Message: user.MessageID, Action: a.ID}, a.Target, "build", at)
+	l, err := store.PrepareLaunch(a, &actionorigin.Origin{Conversation: state.ID, Turn: turn.Reference.ID, Message: user.MessageID, Action: a.ID}, a.Target, "build", conversation.LaunchExecution{Kind: conversation.LaunchRun}, at)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
 )
 
@@ -113,6 +114,11 @@ func TestSessionListThenResolveOrphan(t *testing.T) {
 			if landed {
 				gittest.Run(t, root, "merge", "--ff-only", s.Branch)
 			}
+			if !landed {
+				writeDeadClaim(t, s, false)
+			}
+			s.WorktreePath = ""
+			revision := inspectSessionRevision(t, s)
 			var out, errs bytes.Buffer
 			withCwd(t, root, func() {
 				if code := Run([]string{"session", "list"}, &out, &errs); code != 0 || out.String() != s.Branch+"\t(no registered worktree)\n" {
@@ -120,7 +126,7 @@ func TestSessionListThenResolveOrphan(t *testing.T) {
 				}
 				branch, _, _ := strings.Cut(out.String(), "\t")
 				out.Reset()
-				code := Run([]string{"session", "resolve", branch}, &out, &errs)
+				code := Run([]string{"session", "resolve", branch, "--revision", revision}, &out, &errs)
 				if landed {
 					if code != 0 || out.String() != "resolved "+branch+"\n" || errs.Len() != 0 {
 						t.Fatalf("resolve exit=%d stdout=%q stderr=%q", code, out.String(), errs.String())
@@ -144,5 +150,33 @@ func TestSessionListThenResolveOrphan(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestSessionResolveFromLandedCloseReceipt(t *testing.T) {
+	root := newSessionTestRoot(t)
+	t.Setenv("MOE_HOME", root)
+	s, err := session.Open(root, "demo", "interrupted", "design")
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := gittest.HeadSHA(t, root)
+	tip := gittest.WriteAndCommit(t, s.WorktreePath, run.ContentPath("demo", "interrupted", "design"), "# Kept work\n", "Author design")
+	receipt := filepath.Join(root, ".moe", "session-closes", "demo", "interrupted", "design.json")
+	writeFile(t, receipt, string(contextRequest(t, map[string]string{"branch": s.Branch, "worktree": s.WorktreePath, "tip": tip, "main": main})))
+	gittest.Run(t, root, "merge", "--ff-only", s.Branch)
+	gittest.Run(t, root, "worktree", "remove", s.WorktreePath)
+	gittest.Run(t, root, "branch", "-d", s.Branch)
+
+	evidence, err := readSessionEvidence(t.Context(), root, sessionListRequest{"demo/interrupted"})
+	if err != nil || len(evidence) != 1 || evidence[0].Revision == "" || evidence[0].Tip != tip {
+		t.Fatalf("receipt disappeared from inspection: %+v %v", evidence, err)
+	}
+	var out, stderr bytes.Buffer
+	if code := Run([]string{"session", "resolve", s.Branch, "--revision", evidence[0].Revision}, &out, &stderr); code != 0 {
+		t.Fatalf("resume landed cleanup: %d %s %s", code, &out, &stderr)
+	}
+	if _, err := os.Stat(receipt); !os.IsNotExist(err) || gittest.HeadSHA(t, root) != tip {
+		t.Fatalf("cleanup did not preserve the landed result: %v", err)
 	}
 }

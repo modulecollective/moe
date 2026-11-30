@@ -1,10 +1,12 @@
 package session
 
 import (
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -31,10 +33,22 @@ type RecoveryState struct {
 }
 
 func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
+	pending, err := readClose(s)
+	if err != nil {
+		return RecoveryState{}, err
+	}
+	if pending != nil && s.WorktreePath == "" {
+		withWorktree := *s
+		withWorktree.WorktreePath = pending.Worktree
+		s = &withWorktree
+	}
 	state := RecoveryState{Branch: s.Branch, Worktree: s.WorktreePath, Ownership: "unknown"}
 	tip, err := sessionTip(s)
 	if err != nil {
 		return state, err
+	}
+	if pending != nil && tip == "" {
+		tip = pending.Tip
 	}
 	state.Tip = tip
 	claimPath := ClaimPath(s.Root, s.Project, s.Run, s.Doc)
@@ -90,7 +104,7 @@ func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
 					return state, err
 				}
 			}
-			checkout, err = recoveryCheckoutRevision(s.WorktreePath, info)
+			checkout, err = recoveryCheckoutRevision(s.WorktreePath, info, index, readable, &state.Changes)
 			if err != nil {
 				return state, err
 			}
@@ -98,7 +112,10 @@ func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
 			return state, err
 		}
 	}
-	body, err := json.Marshal(state)
+	body, err := json.Marshal(struct {
+		State   RecoveryState
+		Pending *pendingClose
+	}{state, pending})
 	if err != nil {
 		return state, err
 	}
@@ -111,7 +128,38 @@ func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
 // Status alone omits ignored files and cannot distinguish two edits with the
 // same status. Hash the actual checkout and bind its physical identity as
 // well as the Git link inside it. No symlink targets are followed.
-func recoveryCheckoutRevision(path string, original os.FileInfo) (string, error) {
+func recoveryCheckoutRevision(path string, original os.FileInfo, index string, readable bool, changes *[]git.StatusEntry) (string, error) {
+	tracked := make(map[string]string)
+	for entry := range strings.SplitSeq(strings.TrimSuffix(index, "\x00"), "\x00") {
+		if entry == "" {
+			continue
+		}
+		meta, name, ok := strings.Cut(entry, "\t")
+		fields := strings.Fields(meta)
+		if !ok || len(fields) != 3 || !objectID.MatchString(fields[1]) {
+			return "", fmt.Errorf("invalid session index entry: %q", entry)
+		}
+		if fields[2] == "0" {
+			tracked[name] = fields[1]
+		}
+	}
+	listed := make(map[string]bool)
+	for _, change := range *changes {
+		listed[change.Path] = true
+	}
+	report := func(path, status string) {
+		if readable && path != ".git" && !listed[path] {
+			*changes = append(*changes, git.StatusEntry{Path: path, XY: status})
+		}
+	}
+	blobHash := func(oid string, size int64) hash.Hash {
+		var blob hash.Hash = sha1.New()
+		if len(oid) == 64 {
+			blob = sha256.New()
+		}
+		fmt.Fprintf(blob, "blob %d\x00", size)
+		return blob
+	}
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return "", err
@@ -131,6 +179,10 @@ func recoveryCheckoutRevision(path string, original os.FileInfo) (string, error)
 		}
 		stat := info.Sys().(*syscall.Stat_t)
 		fmt.Fprintf(digest, "%q %d %d %d\n", rel, info.Mode(), stat.Dev, stat.Ino)
+		oid, trackedPath := tracked[rel]
+		if !info.IsDir() && !trackedPath {
+			report(rel, "??")
+		}
 		switch {
 		case info.IsDir():
 			return nil
@@ -140,6 +192,13 @@ func recoveryCheckoutRevision(path string, original os.FileInfo) (string, error)
 				return err
 			}
 			fmt.Fprintf(digest, "%q\n", target)
+			if trackedPath {
+				blob := blobHash(oid, int64(len(target)))
+				io.WriteString(blob, target)
+				if fmt.Sprintf("%x", blob.Sum(nil)) != oid {
+					report(rel, " M")
+				}
+			}
 		case info.Mode().IsRegular():
 			f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 			if err != nil {
@@ -154,7 +213,13 @@ func recoveryCheckoutRevision(path string, original os.FileInfo) (string, error)
 				return fmt.Errorf("session checkout file was replaced: %s", rel)
 			}
 			content := sha256.New()
-			if _, err := io.Copy(content, f); err != nil {
+			var writer io.Writer = content
+			var blob hash.Hash
+			if trackedPath {
+				blob = blobHash(oid, info.Size())
+				writer = io.MultiWriter(content, blob)
+			}
+			if _, err := io.Copy(writer, f); err != nil {
 				return err
 			}
 			current, err := root.Lstat(rel)
@@ -165,6 +230,9 @@ func recoveryCheckoutRevision(path string, original os.FileInfo) (string, error)
 				return fmt.Errorf("session checkout file changed during inspection: %s", rel)
 			}
 			digest.Write(content.Sum(nil))
+			if blob != nil && fmt.Sprintf("%x", blob.Sum(nil)) != oid {
+				report(rel, " M")
+			}
 		default:
 			return fmt.Errorf("session checkout contains an unsupported file type: %s", rel)
 		}

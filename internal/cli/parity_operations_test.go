@@ -48,6 +48,17 @@ func TestRegisteredReferenceRevisionsRecoveryAndReadParity(t *testing.T) {
 	if kept, err := os.ReadFile(filepath.Join(root, indexRel)); err != nil || string(kept) != q.Index {
 		t.Fatalf("local index was consumed: %q %v", kept, err)
 	}
+	for _, flag := range []string{"assume-unchanged", "skip-worktree"} {
+		gittest.Run(t, root, "update-index", "--"+flag, "--", indexRel)
+		result, _ = apply("knowledge_add", "knowledge/tele/wire", q)
+		if result.State != "refused" || gittest.HeadSHA(t, root) != dirtyBase {
+			t.Fatalf("%s: locally indexed addition: %+v", flag, result)
+		}
+		if kept, err := os.ReadFile(filepath.Join(root, indexRel)); err != nil || string(kept) != q.Index {
+			t.Fatalf("%s: local index was consumed: %q %v", flag, kept, err)
+		}
+		gittest.Run(t, root, "update-index", "--no-"+flag, "--", indexRel)
+	}
 	gittest.Run(t, root, "restore", "--", indexRel)
 	q.IndexRevision = documentRevision([]byte(originalIndex))
 	sibling := filepath.Join(base, "topics", "local.md")
@@ -363,6 +374,7 @@ func TestRegisteredExactShipUsesProjectRoute(t *testing.T) {
 }
 
 func TestRegisteredExactShipRefreshesAnExistingPR(t *testing.T) {
+	realStageSession := runStageSession
 	f := routeFixture(t, "pr")
 	t.Setenv("MOE_HOME", f.root)
 	const url = "https://github.com/owner/repo/pull/77"
@@ -383,11 +395,31 @@ func TestRegisteredExactShipRefreshesAnExistingPR(t *testing.T) {
 	if f.reloadRun().Status != run.StatusPushed {
 		t.Fatal("fixture is not a pushed run")
 	}
-	for _, stage := range []string{"design", "build", "review"} {
-		stampParityGate(t, f, stage, "Verified PR update.")
-	}
+	stampParityGate(t, f, "design", "Design for PR update.")
 	gittest.WriteAndCommit(t, f.clonePath, "pr-update.txt", "Update the PR.\n", "Update the PR")
 	assertTip := gittest.HeadSHA(t, f.clonePath)
+	pushSession := runStageSession
+	runStageSession = realStageSession
+	store := &conversation.Store{Root: f.root}
+	for _, stage := range []string{"build", "review"} {
+		result, _, origin := prepareRegisteredLaunch(t, f.root, "sdlc_"+stage, ref, conversation.StageTarget{Project: f.projectID, Run: f.runID})
+		if result.State != "launching" {
+			t.Fatalf("prepare %s on pushed run: %+v", stage, result)
+		}
+		id := conversation.LaunchID(origin)
+		calls := conversationLaunchBackend(t, f.root, id)
+		code, stdout, stderr := dispatchParityLaunch(t, f.root, origin)
+		if code != 0 {
+			t.Fatalf("%s on pushed run: %d %s %s", stage, code, stdout, stderr)
+		}
+		if body, err := os.ReadFile(calls); err != nil || !strings.Contains(string(body), "/"+stage+"/") || strings.Count(string(body), "\n") != 1 {
+			t.Fatalf("%s backend invocation: %q %v", stage, body, err)
+		}
+		if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchExited, ExitCode: &code}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runStageSession = pushSession
 	result, _, origin := prepareRegisteredLaunch(t, f.root, "sdlc_push", ref, conversation.StageTarget{Project: f.projectID, Run: f.runID})
 	if result.State != "launching" {
 		t.Fatalf("prepare existing PR: %+v", result)
@@ -511,5 +543,60 @@ func TestCLIAndRegisteredWritersProduceEquivalentProjectRecords(t *testing.T) {
 		if md.Status != run.StatusInProgress || len(md.Documents) != 0 {
 			t.Fatalf("parked creation admitted execution: %+v", md)
 		}
+	}
+}
+
+func TestRegisteredWriteRollbackLeavesChoreDiscoveryAndIdeaRetryUsable(t *testing.T) {
+	root := conversationContextFixture(t)
+	trailerstest.SeedProject(t, root, "beta")
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "portable", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Portable\n\nKeep this.\n"}}); err != nil {
+		t.Fatal(err)
+	}
+	catalog := mustCommandCatalog(root)
+	apply := func(name, target string, request any) (conversation.ActionResult, error) {
+		t.Helper()
+		origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: name + "-" + strings.ReplaceAll(target, "/", "-")}
+		return testTool(catalog, name).Apply(t.Context(), conversation.Action{Kind: name, Target: target, Arguments: contextRequest(t, request)}, origin)
+	}
+	newChore := func(slug string) (conversation.ActionResult, error) {
+		return apply("chore_new", "tele/"+slug, choreSpecRequest{Project: "tele", Chore: slug, Spec: "when: When requested.\n---\n"})
+	}
+	if result, err := newChore("present"); err != nil || result.State != "created" {
+		t.Fatalf("seed chore: %+v %v", result, err)
+	}
+	hooks := t.TempDir()
+	hook := filepath.Join(hooks, "pre-commit")
+	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nmkdir -p scratch\nprintf keep > scratch/operator-note\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	head := gittest.HeadSHA(t, root)
+	if got, err := newChore("rejected"); err == nil {
+		t.Fatalf("hook failure returned success: %+v", got)
+	}
+	chores, err := chore.LoadAll(root)
+	if err != nil || len(chores) != 1 {
+		t.Fatalf("discovery after rejected chore: %+v %v", chores, err)
+	}
+	move := func() (conversation.ActionResult, error) {
+		return apply("idea_move", "tele/portable", ideaMoveRequest{"tele", "portable", "beta"})
+	}
+	if got, err := move(); err == nil {
+		t.Fatalf("hook failure returned success: %+v", got)
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("rejected commits advanced HEAD")
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "scratch", "operator-note")); err != nil || string(got) != "keep" {
+		t.Fatalf("unrelated data lost: %q %v", got, err)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := move(); err != nil || got.State != "moved" {
+		t.Fatalf("retry did not reach move: %+v %v", got, err)
+	}
+	if got, err := newChore("rejected"); err != nil || got.State != "created" {
+		t.Fatalf("retry did not reach chore creation: %+v %v", got, err)
 	}
 }

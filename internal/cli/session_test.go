@@ -144,9 +144,12 @@ func TestSessionResolveLandsOnLocalMainWithoutPushing(t *testing.T) {
 	originBefore := gittest.HeadSHA(t, origin)
 	localBefore := gittest.HeadSHA(t, root)
 
+	writeDeadClaim(t, s, false)
+	revision := inspectSessionRevision(t, s)
+
 	var stdout, stderr bytes.Buffer
 	withCwd(t, root, func() {
-		if code := Run([]string{"session", "resolve", s.Branch}, &stdout, &stderr); code != 0 {
+		if code := Run([]string{"session", "resolve", s.Branch, "--revision", revision}, &stdout, &stderr); code != 0 {
 			t.Fatalf("exit=%d stderr=%q", code, stderr.String())
 		}
 	})
@@ -420,4 +423,13 @@ func TestSessionGCLeavesAnInProgressRunAlone(t *testing.T) {
 	if !git.Probe(root, "rev-parse", "--verify", "--quiet", "refs/heads/"+s.Branch) {
 		t.Error("a live run's session branch was deleted")
 	}
+}
+
+func inspectSessionRevision(t *testing.T, s *session.Session) string {
+	t.Helper()
+	evidence, err := session.InspectRecovery(s, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return evidence.Revision
 }
