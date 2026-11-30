@@ -24,7 +24,7 @@ type Owner struct {
 }
 
 func Acquire(root string) (*Owner, error) {
-	canonical, err := filepath.EvalSymlinks(root)
+	canonical, err := LiveRoot(root)
 	if err != nil {
 		return nil, err
 	}

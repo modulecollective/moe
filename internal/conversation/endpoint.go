@@ -341,7 +341,7 @@ func (c *Coordinator) EventChunk(p EventRequest) (EventPage, error) {
 type Client struct{ Root string }
 
 func (c Client) Call(ctx context.Context, op string, request, response any) error {
-	root, err := filepath.EvalSymlinks(c.Root)
+	root, err := LiveRoot(c.Root)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
