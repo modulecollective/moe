@@ -7,8 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -194,12 +197,81 @@ func TestServeCloseReleasesResources(t *testing.T) {
 			root := seedCloseFixture(t, "tele", "finish", workflow, run.StatusInProgress)
 			installCloseResourceHooks(t, root, "tele")
 			resources := allocateCloseResources(t, root, "tele", "finish")
-			if err := serveOptions(root, io.Discard).CloseRun("tele", "finish"); err != nil {
+			if err := serveOptions(root, io.Discard).CloseRun("tele", "finish", func(write func() error) error { return write() }); err != nil {
 				t.Fatal(err)
 			}
 			resources.assertReleased(t)
 			assertCloseRecorded(t, root, "tele", "finish", workflow)
 		})
+	}
+}
+
+func TestServeCloseReleasesJournalBeforeWorkspaceTeardown(t *testing.T) {
+	root := seedCloseFixture(t, "tele", "finish", "sdlc", run.StatusInProgress)
+	parent := installCloseResourceHooks(t, root, "tele")
+	path := filepath.Join(root, "projects", "tele", "hooks", devEnvTeardownDirRel, "10-resources.sh")
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = append(body, []byte(`
+touch "$TEST_CLOSE_RECEIPT.waiting"
+while [ ! -f "$TEST_CLOSE_RECEIPT.release" ]; do sleep 0.02; done
+`)...)
+	if err := os.WriteFile(path, body, 0755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", path)
+	gittest.Run(t, root, "commit", "-m", "Pause workspace teardown")
+	resources := allocateCloseResources(t, root, "tele", "finish")
+	var mu sync.Mutex
+	gate := func(fn func() error) error {
+		mu.Lock()
+		defer mu.Unlock()
+		return fn()
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- serveOptions(root, io.Discard).CloseRun("tele", "finish", gate) }()
+	defer func() {
+		if err := os.WriteFile(filepath.Join(parent, "teardown.release"), nil, 0600); err != nil {
+			t.Error(err)
+		}
+		select {
+		case err := <-closed:
+			if err != nil {
+				t.Error(err)
+			} else {
+				resources.assertReleased(t)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("workspace teardown did not finish")
+		}
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(parent, "teardown.waiting")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("close did not reach the real teardown hook")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	assertCloseRecorded(t, root, "tele", "finish", "sdlc")
+	accepted := make(chan error, 1)
+	go func() {
+		accepted <- gate(func() error {
+			_, err := (&conversation.Store{Root: root}).Accept("during-teardown", "Read the board.", time.Now().UTC())
+			return err
+		})
+	}()
+	select {
+	case err := <-accepted:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("conversation write was blocked by workspace teardown")
 	}
 }
 

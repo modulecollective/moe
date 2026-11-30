@@ -174,3 +174,52 @@ func TestConversationEndpointFailureStartsNoWorker(t *testing.T) {
 	}
 	owner.Close()
 }
+
+func TestConversationHTTPAcceptsDuringWorkflowCloseCleanup(t *testing.T) {
+	root := newGitServeRoot(t)
+	gittest.WriteAndCommit(t, root, "projects/alpha/runs/example/run.json", `{"id":"example","project":"alpha","workflow":"sdlc","status":"in_progress"}`, "Open example")
+	s, _ := conversationServer(t, root)
+	cleaning, release := make(chan struct{}), make(chan struct{})
+	s.opts.CloseRun = func(project, run string, journalWrite func(func() error) error) error {
+		if err := journalWrite(func() error { return nil }); err != nil {
+			return err
+		}
+		close(cleaning)
+		<-release
+		return nil
+	}
+	closed := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		r := httptest.NewRecorder()
+		s.Handler().ServeHTTP(r, httptest.NewRequest(http.MethodPost, "/run/alpha/example/close", nil))
+		closed <- r
+	}()
+	defer func() {
+		close(release)
+		select {
+		case response := <-closed:
+			if response.Code != http.StatusSeeOther {
+				t.Errorf("close: %d %s", response.Code, response.Body.String())
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("close request outlived test")
+		}
+	}()
+	select {
+	case <-cleaning:
+	case <-time.After(3 * time.Second):
+		t.Fatal("close did not reach cleanup")
+	}
+	accepted := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		accepted <- conversationJSON(s, "/moe/api/messages", `{"request_id":"while-cleaning","text":"Read the board."}`, "http://moe.test")
+	}()
+	select {
+	case response := <-accepted:
+		if response.Code != http.StatusAccepted {
+			t.Fatalf("submit: %d %s", response.Code, response.Body.String())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("cleanup blocked conversation acceptance")
+	}
+}

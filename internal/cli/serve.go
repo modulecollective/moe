@@ -220,7 +220,7 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 		// a canvas that claimed a followup it never filed — is a
 		// dropped thread. A close from the web must not be the quiet
 		// one, so the writer goes to the log, not to io.Discard.
-		CloseRun: func(project, runID string) (err error) {
+		CloseRun: func(project, runID string, journalWrite func(func() error) error) (err error) {
 			// A direct acquisition, never a borrow from the CLI's
 			// invocation table: two requests in this one process must
 			// conflict like two processes. Busy surfaces as a 409.
@@ -247,7 +247,7 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 						return nil
 					}
 					return releaseRunWorkspace(h, md)
-				}, nil, project, runID, stderr)
+				}, nil, journalWrite, project, runID, stderr)
 		},
 		// The workflow registries are init-time static, so the serve UI
 		// declarations cross the seam as a lookup plus a precomputed

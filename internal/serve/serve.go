@@ -198,13 +198,14 @@ type Options struct {
 	// the full cli close pipeline — workspace release, feedback harvest,
 	// status flip, trailered commit. cli/serve.go wires this to the cli close core so the
 	// serve package stays free of the workflow registry and the
-	// cli-resident teardown helpers.
+	// cli-resident teardown helpers. The callback uses journalWrite for
+	// the durable close and releases it before cleaning up the workspace.
 	//
 	// Returns *runopen.NotClosableError when the run's state forbids a
 	// close (pushed, already terminal, wrong workflow); the close route
 	// maps that to 409 and anything else to 500. Absent means the close
 	// route returns 500 for non-idea runs (idea closes don't need it).
-	CloseRun func(project, run string) error
+	CloseRun func(project, run string, journalWrite func(func() error) error) error
 
 	// GatherChore returns the computed state of one chore for the chore
 	// detail page. ok=false means no chore by that project/name. The cli
@@ -413,8 +414,11 @@ func (s *Server) Handler() http.Handler {
 		// Other HTTP mutations take it for their existing domain writer. Never
 		// hold it across inference or double-acquire it on a conversation route.
 		if r.Method == http.MethodPost && !strings.HasPrefix(r.URL.Path, "/moe/api/") {
-			s.journalMu.Lock()
-			defer s.journalMu.Unlock()
+			_, pattern := s.router.Handler(r)
+			if pattern != closeRunRoute {
+				s.journalMu.Lock()
+				defer s.journalMu.Unlock()
+			}
 		}
 		s.router.ServeHTTP(w, r)
 	})
@@ -561,7 +565,7 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("GET /run/{project}/{slug}/transcript/{stage}", s.handleTranscript)
 	s.router.HandleFunc("GET /run/{project}/{slug}/edit", s.handleCaptureEditForm)
 	s.router.HandleFunc("POST /run/{project}/{slug}/edit", s.handleCaptureEditSubmit)
-	s.router.HandleFunc("POST /run/{project}/{slug}/close", s.handleClose)
+	s.router.HandleFunc(closeRunRoute, s.handleClose)
 	s.router.HandleFunc("POST /run/{project}/{slug}/reopen", s.handleCaptureReopen)
 	s.router.HandleFunc("POST /run/{project}/{slug}/tag", s.handleIdeaTag)
 	s.router.HandleFunc("POST /run/{project}/{slug}/untag", s.handleIdeaUntag)

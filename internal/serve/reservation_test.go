@@ -23,7 +23,7 @@ func TestStaleMutationPostsRefuseSessionRefs(t *testing.T) {
 			branch := "session/alpha/fix-it/retired-doc"
 			gittest.Run(t, root, "branch", branch)
 			s := newTestServer(t, Options{Root: root,
-				CloseRun: func(p, r string) error { return session.RequireUnreserved(root, p, r) },
+				CloseRun: func(p, r string, _ func(func() error) error) error { return session.RequireUnreserved(root, p, r) },
 				GatherRunRow: func(p, r string) (dash.Row, bool, error) {
 					t.Fatal("stage lookup preceded occupancy refusal")
 					return dash.Row{}, false, nil

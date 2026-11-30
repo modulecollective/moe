@@ -1199,7 +1199,7 @@ func TestCloseRouteClosesSDLCRunAndRedirects(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		CloseRun: func(project, runID string) error {
+		CloseRun: func(project, runID string, _ func(func() error) error) error {
 			called++
 			gotProject, gotRun = project, runID
 			return nil
@@ -1229,7 +1229,7 @@ func TestCloseRouteRefusesPushedSDLCRun(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		CloseRun: func(project, runID string) error {
+		CloseRun: func(project, runID string, _ func(func() error) error) error {
 			return &runopen.NotClosableError{Reason: "sdlc alpha/fix-it is pushed — close the PR on GitHub and run `moe sync` to reconcile"}
 		},
 	})
@@ -1256,7 +1256,7 @@ func TestCloseRouteCanvasEmptyMapsTo500(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		CloseRun: func(project, runID string) error {
+		CloseRun: func(project, runID string, _ func(func() error) error) error {
 			return errors.New("sdlc alpha/fix-it: canvas projects/alpha/runs/fix-it/documents/code/content.md is empty")
 		},
 	})

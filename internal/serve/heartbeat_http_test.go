@@ -58,7 +58,7 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 			}
 			return []string{"design", "code", "test", "review", "push"}, nil
 		},
-		CloseRun: func(p, slug string) error {
+		CloseRun: func(p, slug string, _ func(func() error) error) error {
 			calls++
 			if p != "alpha" || slug != "fix-it" {
 				t.Errorf("CloseRun(%q, %q), want alpha/fix-it", p, slug)

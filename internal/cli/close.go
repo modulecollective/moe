@@ -163,10 +163,10 @@ func closeRunPrepared(root, workflow, subject string, cleanup, prepare closeClea
 		return err
 	}
 	defer release()
-	return closeRunPreparedOwned(heldRun(root, projectID, runID), root, workflow, subject, cleanup, prepare, projectID, runID, stderr, extraTrailers...)
+	return closeRunPreparedOwned(heldRun(root, projectID, runID), root, workflow, subject, cleanup, prepare, func(write func() error) error { return write() }, projectID, runID, stderr, extraTrailers...)
 }
 
-func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject string, cleanup, prepare closeCleanup, projectID, runID string, stderr io.Writer, extraTrailers ...trailers.Block) error {
+func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject string, cleanup, prepare closeCleanup, journalWrite func(func() error) error, projectID, runID string, stderr io.Writer, extraTrailers ...trailers.Block) error {
 	if owner == nil || !owner.Owns(root, projectID, runID) {
 		return fmt.Errorf("close requires held run ownership")
 	}
@@ -180,15 +180,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 		return err
 	}
 	var md *run.Metadata
-	err := repolock.With(root, repolock.Options{
-		Purpose: workflow + "-close",
-		Run:     projectID + "/" + runID,
-		// enterTerminal harvests, one commit per created idea and
-		// lore file, then the cleanup runs. A long harvest can outlast
-		// StaleThreshold; without the heartbeat the next acquirer
-		// would take the lock out from under it.
-		Heartbeat: true,
-	}, func() error {
+	mutate := func() error {
 		if err := requireProject(root, projectID); err != nil {
 			return err
 		}
@@ -305,6 +297,14 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 			return err
 		}
 		return commitTerminal(root, md, run.StatusInProgress, msg, paths)
+	}
+	err := journalWrite(func() error {
+		return repolock.With(root, repolock.Options{
+			Purpose: workflow + "-close",
+			Run:     projectID + "/" + runID,
+			// Feedback harvest can outlast the ordinary stale threshold.
+			Heartbeat: true,
+		}, mutate)
 	})
 	if err != nil {
 		return err

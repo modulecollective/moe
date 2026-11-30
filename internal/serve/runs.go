@@ -339,6 +339,8 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "run.html", vm)
 }
 
+const closeRunRoute = "POST /run/{project}/{slug}/close"
+
 // handleClose closes a run from the per-run page. It loads the run's
 // metadata and dispatches by workflow: capture runs (idea, intent) flip
 // closed in-process via runopen.CloseCapture (no harvest, no sandbox);
@@ -365,7 +367,8 @@ func (s *Server) handleClose(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) closeCaptureRun(w http.ResponseWriter, r *http.Request, projectID, slug, id, workflow string) {
-	if err := runopen.CloseCapture(s.opts.Root, projectID, slug); err != nil {
+	err := s.journalWrite(func() error { return runopen.CloseCapture(s.opts.Root, projectID, slug) })
+	if err != nil {
 		switch {
 		case errors.Is(err, run.ErrRunNotFound):
 			http.Error(w, "no such run: "+id, http.StatusNotFound)
@@ -390,7 +393,7 @@ func (s *Server) closeWorkflowRun(w http.ResponseWriter, r *http.Request, projec
 		http.Error(w, "close not configured (Options.CloseRun is nil)", http.StatusInternalServerError)
 		return
 	}
-	if err := s.opts.CloseRun(projectID, slug); err != nil {
+	if err := s.opts.CloseRun(projectID, slug, s.journalWrite); err != nil {
 		if _, ok := errors.AsType[*runopen.NotClosableError](err); ok || isSessionConflict(err) {
 			http.Error(w, "close: "+err.Error(), http.StatusConflict)
 			return
