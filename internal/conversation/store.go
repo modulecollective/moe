@@ -295,6 +295,10 @@ func (s *Store) Accept(requestID, text string, at time.Time) (Turn, error) {
 // Native is admitted only with a completed terminal event; other terminal states
 // invalidate continuation, including a crash with uncertain tool effects.
 func (s *Store) Checkpoint(id string, events []Event, native *NativeCheckpoint) error {
+	return s.checkpoint(id, events, native, 0)
+}
+
+func (s *Store) checkpoint(id string, events []Event, native *NativeCheckpoint, firstUnseen uint64) error {
 	if err := validateEvents(events); err != nil {
 		return err
 	}
@@ -304,6 +308,16 @@ func (s *Store) Checkpoint(id string, events []Event, native *NativeCheckpoint) 
 		head, state, err := s.snapshot()
 		if err != nil {
 			return err
+		}
+		// Recovery can land while execution is in flight. A native checkpoint
+		// from that worker cannot prove it saw the newly linked outcome.
+		if native != nil && firstUnseen != 0 {
+			for _, r := range state.Turns {
+				if r.Sequence >= firstUnseen && r.Kind == Recovery {
+					native = nil
+					break
+				}
+			}
 		}
 		var ref Reference
 		for _, r := range state.Turns {

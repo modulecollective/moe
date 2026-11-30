@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -310,4 +311,78 @@ func TestRecoveryMustBeCompletedAndValidatedBeforeSpoolImport(t *testing.T) {
 		t.Fatalf("valid retained suffix lost: %+v %v", retained, err)
 	}
 	clean(t, store)
+}
+
+func TestRecoveryDuringActiveReplyInvalidatesItsNativeCheckpoint(t *testing.T) {
+	store := fixture(t)
+	original, action := interruptedAction(t, store)
+	var resolved atomic.Bool
+	firstStarted := make(chan Execution, 1)
+	release := make(chan struct{})
+	nextHistory := make(chan Bootstrap, 1)
+	c := startCoordinator(t, store, CoordinatorOptions{
+		ReconcileActions: map[string]ActionResolver{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			if resolved.Load() {
+				return ActionResult{State: "pending delivery", Reference: "moe/fix#1", Detail: "found the original domain effect"}, nil
+			}
+			return ActionResult{State: "unknown", Detail: "still checking"}, nil
+		}},
+		Actions: map[string]ActionHandler{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			t.Error("reconciliation repeated the original action")
+			return ActionResult{}, errors.New("unexpected action")
+		}},
+		Worker: func(ctx context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
+			if err := emit(Assistant, Message{ID: "reply", Text: "original assistant reply"}); err != nil {
+				return WorkerResult{}, err
+			}
+			native := &NativeCheckpoint{Backend: "claude", Model: "model", SessionID: "session", Fingerprint: "scope", TurnID: x.Turn.Reference.ID}
+			if x.Turn.Reference.RequestID == "in-flight" {
+				firstStarted <- x
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return WorkerResult{}, ctx.Err()
+				}
+			} else {
+				if x.Native != nil || len(x.Pending) != 0 {
+					t.Errorf("next reply got stale resume or pending state: native=%+v pending=%+v", x.Native, x.Pending)
+				}
+				bootstrap, err := store.Bootstrap(x.Turn.Reference.ID)
+				if err != nil {
+					return WorkerResult{}, err
+				}
+				nextHistory <- bootstrap
+			}
+			return WorkerResult{Native: native}, nil
+		},
+	})
+	first, err := c.Submit("in-flight", "Check on the note.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x := receive(t, firstStarted); len(x.Pending) != 1 || x.Pending[0].Action.Outcome != "unknown" {
+		t.Fatalf("first reply missed unresolved action: %+v", x.Pending)
+	}
+	next, err := c.Submit("already-queued", "Is the note recorded?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved.Store(true)
+	if err := c.RefreshActions(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	history := receive(t, nextHistory)
+	if !strings.Contains(history.History, "found the original domain effect") || !strings.Contains(history.History, original.Reference.ID) {
+		t.Fatalf("next bootstrap missed the linked result: %s", history.History)
+	}
+	awaitTerminal(t, c, first.Reference.ID, "completed")
+	awaitTerminal(t, c, next.Reference.ID, "completed")
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.Snapshot()
+	if err != nil || state.Native == nil || state.Native.TurnID != next.Reference.ID {
+		t.Fatalf("worker that received the recovery could not resume: %+v %v", state.Native, err)
+	}
 }

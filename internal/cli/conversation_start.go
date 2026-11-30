@@ -105,6 +105,9 @@ func conversationStartRun(ctx context.Context, root string, action conversation.
 			}
 			promoted, promoteErr := runopen.PromoteWithOrigin(root, q.Project, q.Slug, opts, io.Discard, io.Discard, origin)
 			if promoteErr != nil {
+				if _, ok := errors.AsType[*runopen.IdeaUnavailableError](promoteErr); ok {
+					return refused(promoteErr)
+				}
 				return conversation.ActionResult{}, promoteErr
 			}
 			md, created = promoted.Run, true

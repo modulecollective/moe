@@ -446,10 +446,10 @@ func (c *Coordinator) emit(a *activeTurn, kind string, payload any) error {
 	})
 }
 
-func (c *Coordinator) next() (Turn, *NativeCheckpoint, error) {
+func (c *Coordinator) next() (Turn, State, error) {
 	head, state, err := c.store.snapshot()
 	if err != nil {
-		return Turn{}, nil, err
+		return Turn{}, State{}, err
 	}
 	for _, ref := range state.Turns {
 		if ref.Sequence <= c.cursor {
@@ -457,15 +457,15 @@ func (c *Coordinator) next() (Turn, *NativeCheckpoint, error) {
 		}
 		turn, err := readTurn(c.store.Root, head, ref)
 		if err != nil {
-			return Turn{}, nil, err
+			return Turn{}, State{}, err
 		}
 		if turn.Sealed() {
 			c.cursor = ref.Sequence
 			continue
 		}
-		return turn, state.Native, nil
+		return turn, state, nil
 	}
-	return Turn{}, nil, nil
+	return Turn{}, State{}, nil
 }
 
 func (c *Coordinator) run(ctx context.Context) {
@@ -482,7 +482,7 @@ func (c *Coordinator) run(ctx context.Context) {
 			}
 			continue
 		}
-		turn, native, err := c.next()
+		turn, state, err := c.next()
 		if err != nil {
 			c.dispatch.Unlock()
 			c.fail(err)
@@ -515,7 +515,7 @@ func (c *Coordinator) run(ctx context.Context) {
 		pending := slices.Clone(c.pending)
 		c.mu.Unlock()
 		c.dispatch.Unlock()
-		result, workErr := c.opts.Worker(workCtx, Execution{Turn: turn, Generation: a.generation, Native: native, Pending: pending}, func(kind string, payload any) error { return c.emit(a, kind, payload) })
+		result, workErr := c.opts.Worker(workCtx, Execution{Turn: turn, Generation: a.generation, Native: state.Native, Pending: pending}, func(kind string, payload any) error { return c.emit(a, kind, payload) })
 		cancelled := workCtx.Err()
 		cancel()
 		retry := false
@@ -586,7 +586,7 @@ func (c *Coordinator) run(ctx context.Context) {
 						if status.State != "completed" {
 							n = nil
 						}
-						if err := c.store.Checkpoint(turn.Reference.ID, events, n); err != nil {
+						if err := c.store.checkpoint(turn.Reference.ID, events, n, state.NextAcceptance); err != nil {
 							c.fail(err)
 						}
 					}

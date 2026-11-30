@@ -226,6 +226,11 @@ func Promote(root, projectID, ideaSlug string, opts PromoteOptions, stdout, stde
 	return Promoted{Run: md, MarkErr: markErr}, nil
 }
 
+// IdeaUnavailableError identifies promotion refusals before destination creation.
+type IdeaUnavailableError struct{ Reason string }
+
+func (e *IdeaUnavailableError) Error() string { return e.Reason }
+
 // loadIdeaForPromote returns the source idea run and its canvas body
 // to seed the destination workflow's first-stage doc with. The canvas
 // is the full file — H1 included — so the agent that opens the first
@@ -234,15 +239,15 @@ func loadIdeaForPromote(root, projectID, slug string) (*run.Metadata, string, er
 	md, err := run.Load(root, projectID, slug)
 	if err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
-			return nil, "", fmt.Errorf("--from-idea: run %s/%s does not exist", projectID, slug)
+			return nil, "", &IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: run %s/%s does not exist", projectID, slug)}
 		}
 		return nil, "", fmt.Errorf("--from-idea: %w", err)
 	}
 	if md.Workflow != dash.IdeaWorkflow {
-		return nil, "", fmt.Errorf("--from-idea: run %s/%s is a %s run, not an idea", projectID, slug, md.Workflow)
+		return nil, "", &IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: run %s/%s is a %s run, not an idea", projectID, slug, md.Workflow)}
 	}
 	if md.Status != run.StatusInProgress {
-		return nil, "", fmt.Errorf("--from-idea: idea %s/%s is already %s", projectID, slug, md.Status)
+		return nil, "", &IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: idea %s/%s is already %s", projectID, slug, md.Status)}
 	}
 	canvasRel := run.ContentPath(projectID, slug, dash.IdeaDocID)
 	b, err := os.ReadFile(filepath.Join(root, canvasRel))

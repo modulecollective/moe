@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -531,5 +532,101 @@ func TestConversationStartRefusesCabinetCreationAndPromotion(t *testing.T) {
 				t.Fatalf("refusal created launch: %+v %v", state.Launches, err)
 			}
 		})
+	}
+}
+
+func TestConversationStartUnavailableIdeasAreRefusedWithinReply(t *testing.T) {
+	root := stageWorkspaceFixture(t)
+	for _, status := range []string{run.StatusClosed, run.StatusPromoted} {
+		if _, err := runopen.Open(root, "tele", run.Options{ID: status, Workflow: "idea", SeedDocs: map[string]string{"idea": "# Prior idea"}}); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(run.Dir("tele", status), "run.json")
+		body, err := os.ReadFile(filepath.Join(root, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gittest.WriteAndCommit(t, root, path, strings.Replace(string(body), run.StatusInProgress, status, 1), "Set idea status")
+	}
+	store := &conversation.Store{Root: root}
+	runsBefore, err := run.ScanPrefix(root, "tele/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := serveOptions(root, io.Discard)
+	reply := make(chan error, 1)
+	var c *conversation.Coordinator
+	c, err = conversation.NewCoordinator(root, conversation.CoordinatorOptions{
+		Actions: opts.ConversationActions,
+		Worker: func(ctx context.Context, x conversation.Execution, emit func(string, any) error) (result conversation.WorkerResult, err error) {
+			defer func() { reply <- err }()
+			if err := emit(conversation.Status, conversation.TurnStatus{State: "replying"}); err != nil {
+				return result, err
+			}
+			var user conversation.OperatorMessage
+			if err := json.Unmarshal(x.Turn.Events[0].Payload, &user); err != nil {
+				return result, err
+			}
+			for _, tc := range []struct{ slug, detail string }{
+				{"missing", "does not exist"},
+				{run.StatusClosed, "already closed"},
+				{run.StatusPromoted, "already promoted"},
+				{"fix-it", "not an idea"},
+			} {
+				a := conversation.Action{
+					ID: tc.slug, MessageID: user.MessageID, Kind: "start_run", Target: "tele/" + tc.slug,
+					Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": tc.slug, "source": "idea", "scope": "design"}),
+				}
+				outcome, err := c.Do(ctx, x.Generation, a)
+				if err != nil || outcome.State != "refused" || !strings.Contains(outcome.Detail, tc.detail) || ctx.Err() != nil {
+					return result, fmt.Errorf("promotion %s interrupted the worker: %+v %v (worker %v)", tc.slug, outcome, err, ctx.Err())
+				}
+			}
+			return result, emit(conversation.Assistant, conversation.Message{ID: "reply", Text: "I can explain each unavailable idea."})
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := c.Submit("promote-ideas", "Please start these ideas.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-reply:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("reply did not continue after refused promotion")
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		live, err := c.Read(turn.Reference.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if live.Sealed() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("reply did not seal")
+		}
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := store.Read(turn.Reference.ID)
+	if err != nil || !saved.Sealed() || !strings.Contains(string(saved.Events[len(saved.Events)-1].Payload), `"completed"`) {
+		t.Fatalf("reply did not complete: %+v %v", saved.Events, err)
+	}
+	if runs, err := run.ScanPrefix(root, "tele/"); err != nil || len(runs) != len(runsBefore) {
+		t.Fatalf("refused promotion left a run: %v %v", runs, err)
+	}
+	if state, err := store.Snapshot(); err != nil || len(state.Launches) != 0 {
+		t.Fatalf("refused promotion left a launch: %v %v", state.Launches, err)
 	}
 }
