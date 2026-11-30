@@ -371,6 +371,12 @@ func failCommitsUnder(t *testing.T, root, prefix string) {
 
 func TestFailedCommitRestoresTheTree(t *testing.T) {
 	root := specRepo(t)
+	prompt := "projects/moe/chores/audit/prompt.md"
+	if err := os.Chmod(filepath.Join(root, prompt), 0755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", "--", prompt)
+	gittest.Run(t, root, "commit", "-m", "Keep the prompt executable")
 	failCommitsUnder(t, root, "projects/moe/chores/")
 	before := head(t, root)
 	orig, _ := os.ReadFile(filepath.Join(root, "projects/moe/chores/audit/chore.json"))
@@ -389,6 +395,9 @@ func TestFailedCommitRestoresTheTree(t *testing.T) {
 		}
 		if st := status(t, root); st != "" {
 			t.Fatalf("%s: tree or index not restored: %q", name, st)
+		}
+		if info, err := os.Stat(filepath.Join(root, prompt)); err != nil || info.Mode().Perm() != 0755 {
+			t.Fatalf("%s: prompt mode not restored: %v %v", name, info, err)
 		}
 	}
 	if b, _ := os.ReadFile(filepath.Join(root, "projects/moe/chores/audit/chore.json")); string(b) != string(orig) {

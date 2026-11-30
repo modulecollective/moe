@@ -557,6 +557,7 @@ type fileSnap struct {
 	rel     string
 	bytes   []byte
 	existed bool
+	mode    os.FileMode
 	index   string // `git ls-files -s` line; "" when not in the index
 }
 
@@ -574,6 +575,13 @@ func snapDefinition(root, rel string, paths []string) (dirSnap, error) {
 			return snap, fmt.Errorf("chore: read %s: %w", p, err)
 		}
 		f.bytes, f.existed = b, err == nil
+		if f.existed {
+			info, err := fsRoot.Lstat(p)
+			if err != nil {
+				return snap, err
+			}
+			f.mode = info.Mode().Perm()
+		}
 		if f.index, err = git.Output(root, "ls-files", "-s", "--", ":(literal)"+p); err != nil {
 			return snap, fmt.Errorf("chore: read index entry for %s: %w", p, err)
 		}
@@ -594,7 +602,12 @@ func (s dirSnap) restore(root string, cause error) error {
 		}
 		abs := filepath.Join(root, f.rel)
 		if f.existed {
-			errs = append(errs, os.MkdirAll(filepath.Dir(abs), 0o755), os.WriteFile(abs, f.bytes, 0o644))
+			errs = append(errs, os.MkdirAll(filepath.Dir(abs), 0o755))
+			if err := os.WriteFile(abs, f.bytes, f.mode); err != nil {
+				errs = append(errs, err)
+			} else {
+				errs = append(errs, os.Chmod(abs, f.mode))
+			}
 		} else if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
