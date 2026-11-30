@@ -54,6 +54,7 @@ type Block struct {
 	ConversationAction     string
 	ConversationMessage    string
 	ConversationArguments  string
+	ConversationTarget     string
 	ConversationCheckpoint string
 	ConversationRecovery   string
 	ConversationLaunch     string
@@ -152,6 +153,7 @@ func (b Block) String() string {
 	write(&sb, "MoE-Conversation-Action", b.ConversationAction)
 	write(&sb, "MoE-Conversation-Message", b.ConversationMessage)
 	write(&sb, "MoE-Conversation-Arguments", b.ConversationArguments)
+	write(&sb, "MoE-Conversation-Target", b.ConversationTarget)
 	write(&sb, "MoE-Conversation-Checkpoint", b.ConversationCheckpoint)
 	write(&sb, "MoE-Conversation-Recovery", b.ConversationRecovery)
 	write(&sb, "MoE-Conversation-Launch", b.ConversationLaunch)

@@ -85,15 +85,15 @@ func TestAcceptanceOrderingRetryAndCommittedReaders(t *testing.T) {
 		t.Fatalf("committed read: %+v %v", read, err)
 	}
 	gittest.Run(t, store.Root, "restore", "--", first.Reference.Path())
-	page, err := store.Page(0, 1)
-	if err != nil || len(page) != 1 || page[0].Reference.ID != second.Reference.ID {
+	page, err := store.Index(0, 1)
+	if err != nil || len(page) != 1 || page[0].ID != second.Reference.ID {
 		t.Fatalf("latest: %+v %v", page, err)
 	}
-	page, err = store.Page(second.Reference.Sequence, 1)
-	if err != nil || len(page) != 1 || page[0].Reference.ID != first.Reference.ID {
+	page, err = store.Index(second.Reference.Sequence, 1)
+	if err != nil || len(page) != 1 || page[0].ID != first.Reference.ID {
 		t.Fatalf("earlier: %+v %v", page, err)
 	}
-	if page, err := store.Page(1, 20); err != nil || len(page) != 0 {
+	if page, err := store.Index(1, 20); err != nil || len(page) != 0 {
 		t.Fatalf("oldest: %+v %v", page, err)
 	}
 	clean(t, store)
@@ -129,12 +129,12 @@ func TestConcurrentSubmissionsShareAcceptanceOrder(t *testing.T) {
 			t.Errorf("missing acceptance %d", i)
 		}
 	}
-	page, err := store.Page(0, 100)
+	page, err := store.Index(0, 100)
 	if err != nil || len(page) != 8 {
 		t.Fatalf("page: %d %v", len(page), err)
 	}
 	for i, turn := range page {
-		if turn.Reference.Sequence != uint64(i+1) {
+		if turn.Sequence != uint64(i+1) {
 			t.Fatal("clock ordered turns")
 		}
 	}

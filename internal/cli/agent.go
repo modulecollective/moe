@@ -9,7 +9,7 @@ import (
 )
 
 func init() {
-	Register(&Command{Name: "agent", Summary: "show or set the global default agent for 24 hours", Run: runAgent})
+	Register(&Command{CLIOnly: true, Name: "agent", Summary: "show or set the global default agent for 24 hours", Run: runAgent})
 }
 
 func runAgent(args []string, stdout, stderr io.Writer) int {

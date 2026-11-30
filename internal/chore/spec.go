@@ -2,9 +2,12 @@ package chore
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/trailers"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -250,37 +253,96 @@ func ParseSpecText(text string) (Spec, error) {
 
 // Create registers project/name. It refuses a name already registered.
 func Create(root, projectID, name string, s Spec) error {
-	return write(root, projectID, name, nil, s, true)
+	return write(root, projectID, name, nil, s, true, choreEffect{})
 }
 
 // Update replaces an existing chore's definition. It refuses a missing
 // name, and returns nil without committing when nothing changed.
 func Update(root, projectID, name string, s Spec) error {
-	return write(root, projectID, name, nil, s, false)
+	return write(root, projectID, name, nil, s, false, choreEffect{})
 }
 
 // UpdateChecked is Update for an editor held open a while (moe ui): it
 // writes only if the definition on disk still equals expected, the one
 // the editor started from, and otherwise returns ErrChanged.
 func UpdateChecked(root, projectID, name string, expected, s Spec) error {
-	return write(root, projectID, name, &expected, s, false)
+	return write(root, projectID, name, &expected, s, false, choreEffect{})
 }
 
 // Remove deletes the chore's directory in one commit. Its history —
 // completions, skips — stays in the journal under its key.
 func Remove(root, projectID, name string) error {
+	return remove(root, projectID, name, choreEffect{})
+}
+
+// SpecRevision fingerprints the definition's wire values and prompt.
+func SpecRevision(s Spec) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(s.Text())))
+}
+
+type choreEffect struct {
+	bound       trailers.Block
+	revision    string
+	recoverOnly bool
+}
+
+func ApplySpec(root, projectID, name, mode, revision string, s Spec, origin *actionorigin.Origin, recoverOnly bool) error {
+	bound, err := origin.Bind(struct {
+		Project, Name, Mode, Revision string
+		Spec                          Spec
+	}{projectID, name, mode, revision, s})
+	if err != nil {
+		return err
+	}
+	bound.ConversationTarget = "chore/" + projectID + "/" + name
+	effect := choreEffect{bound, revision, recoverOnly}
+	if mode == "rm" {
+		return remove(root, projectID, name, effect)
+	}
+	return write(root, projectID, name, nil, s, mode == "new", effect)
+}
+
+func (e choreEffect) prior(root string) (bool, error) {
+	_, found, err := actionorigin.Find(root, e.bound)
+	if err == nil && !found && e.recoverOnly {
+		return false, actionorigin.ErrMissing
+	}
+	return found, err
+}
+
+func remove(root, projectID, name string, effect choreEffect) error {
 	if !namePattern.MatchString(name) {
 		return fmt.Errorf("chore %s/%s: %w", projectID, name, ErrNotFound)
 	}
 	rel := Dir(projectID, name)
 	key := projectID + "/" + name
 	return repolock.With(root, repolock.Options{Purpose: "chore-remove", Run: key}, func() error {
-		if _, err := LoadSpec(root, projectID, name); err != nil {
+		if found, err := effect.prior(root); found || err != nil {
 			return err
+		}
+		current, err := LoadSpec(root, projectID, name)
+		if err != nil {
+			return err
+		}
+		if effect.revision != "" && effect.revision != SpecRevision(current) {
+			return ErrChanged
 		}
 		snap, err := snapDir(root, rel)
 		if err != nil {
 			return err
+		}
+		if effect.bound.ConversationAction != "" {
+			files := map[string][]byte{}
+			for _, f := range snap.files {
+				if !f.existed {
+					continue
+				}
+				if f.rel != rel+"/chore.json" && f.rel != rel+"/prompt.md" {
+					return invalid("chore %s contains an unmanaged file: %s", key, f.rel)
+				}
+				files[f.rel] = nil
+			}
+			return effect.commit(root, "Remove chore "+key, files)
 		}
 		if err := os.RemoveAll(filepath.Join(root, rel)); err != nil {
 			return snap.restore(root, fmt.Errorf("remove %s: %w", rel, err))
@@ -289,7 +351,7 @@ func Remove(root, projectID, name string) error {
 	})
 }
 
-func write(root, projectID, name string, expected *Spec, s Spec, create bool) error {
+func write(root, projectID, name string, expected *Spec, s Spec, create bool, effect choreEffect) error {
 	if err := s.Check(projectID, name); err != nil {
 		return err
 	}
@@ -304,6 +366,9 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool) er
 		purpose, verb = "chore-add", "Add"
 	}
 	return repolock.With(root, repolock.Options{Purpose: purpose, Run: key}, func() error {
+		if found, err := effect.prior(root); found || err != nil {
+			return err
+		}
 		cur, err := LoadSpec(root, projectID, name)
 		switch {
 		case create && err == nil:
@@ -315,7 +380,7 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool) er
 			return err
 		}
 		if !create {
-			if expected != nil && cur.normalized() != expected.normalized() {
+			if (expected != nil && cur.normalized() != expected.normalized()) || (effect.revision != "" && effect.revision != SpecRevision(cur)) {
 				return fmt.Errorf("chore %s: %w", key, ErrChanged)
 			}
 			// Same definition, so leave the files as they are. Without this
@@ -326,6 +391,22 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool) er
 			if cur.normalized() == s {
 				return nil
 			}
+		}
+		if effect.bound.ConversationAction != "" {
+			data, err := encodeSpec(s)
+			if err != nil {
+				return err
+			}
+			files := map[string][]byte{rel + "/chore.json": data}
+			prompt := rel + "/prompt.md"
+			if s.Prompt != "" {
+				files[prompt] = []byte(s.Prompt)
+			} else if _, err := os.Lstat(filepath.Join(root, prompt)); err == nil {
+				files[prompt] = nil
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return effect.commit(root, verb+" chore "+key, files)
 		}
 		snap, err := snapDir(root, rel)
 		if err != nil {
@@ -343,16 +424,12 @@ func writeFiles(root, rel string, s Spec) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("chore: mkdir %s: %w", rel, err)
 	}
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	// A `when` is prose: keep its & and < literal, as a hand-written
-	// file would.
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(choreJSON{Trigger: s.Trigger, Workflow: s.Workflow, Cadence: s.Cadence, Cooldown: s.Cooldown, When: s.When}); err != nil {
+	data, err := encodeSpec(s)
+	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "chore.json"), b.Bytes(), 0o644); err != nil {
+
+	if err := os.WriteFile(filepath.Join(dir, "chore.json"), data, 0o644); err != nil {
 		return fmt.Errorf("chore: write chore.json: %w", err)
 	}
 	prompt := filepath.Join(dir, "prompt.md")
@@ -366,6 +443,34 @@ func writeFiles(root, rel string, s Spec) error {
 		return fmt.Errorf("chore: write prompt.md: %w", err)
 	}
 	return nil
+}
+
+func encodeSpec(s Spec) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	// A `when` is prose: keep its & and < literal, as a hand-written
+	// file would.
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(choreJSON{Trigger: s.Trigger, Workflow: s.Workflow, Cadence: s.Cadence, Cooldown: s.Cooldown, When: s.When}); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+func (e choreEffect) commit(root, subject string, files map[string][]byte) error {
+	paths := make([]string, 0, len(files))
+	for path := range files {
+		paths = append(paths, path)
+	}
+	status, err := git.Status(root, paths...)
+	if err != nil {
+		return err
+	}
+	if len(status) != 0 {
+		return invalid("chore has local edits: %s", status[0].Path)
+	}
+	return actionorigin.Write(root, e.bound, files, "", subject+"\n\n"+e.bound.String())
 }
 
 // commitDir stages rel and commits only rel, so anything else the

@@ -21,7 +21,21 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-func conversationStartRun(ctx context.Context, root string, action conversation.Action, origin *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {
+type startRunRequest struct {
+	Project string `json:"project"`
+	Slug    string `json:"slug"`
+	Source  string `json:"source"`
+	Brief   string `json:"brief,omitempty"`
+	Scope   string `json:"scope"`
+}
+
+var startRunOperation = sharedMutation("start_run",
+	"Create, promote or reuse an sdlc run and request guarded execution. Scope design stops after design. Scope ship requires an explicit shipment request. Read the receipt for observed admission.",
+	properties{"project": textProperty, "slug": textProperty, "source": enumProperty("new", "idea", "run"), "brief": textProperty, "scope": enumProperty("design", "build", "ship")},
+	[]string{"project", "slug", "source", "scope"}, func(q startRunRequest) (string, error) { return qualifiedTarget(q.Project, q.Slug) },
+	conversationStartRun)
+
+func conversationStartRun(ctx context.Context, root string, q startRunRequest, action conversation.Action, origin *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {
 	if origin == nil {
 		return conversation.ActionResult{}, conversation.ErrExpired
 	}
@@ -30,19 +44,6 @@ func conversationStartRun(ctx context.Context, root string, action conversation.
 	}
 	refused := func(err error) (conversation.ActionResult, error) {
 		return conversation.ActionResult{State: "refused", Detail: err.Error()}, nil
-	}
-	var q struct {
-		Project string `json:"project"`
-		Slug    string `json:"slug"`
-		Source  string `json:"source"`
-		Brief   string `json:"brief,omitempty"`
-		Scope   string `json:"scope"`
-	}
-	if err := decodeConversationAction(action.Arguments, &q); err != nil {
-		return refused(err)
-	}
-	if err := conversationTarget(action, q.Project, q.Slug); err != nil {
-		return refused(err)
 	}
 	if q.Scope != "design" && q.Scope != "build" && q.Scope != "ship" {
 		return refused(errors.New("invalid requested run scope"))
@@ -55,9 +56,7 @@ func conversationStartRun(ctx context.Context, root string, action conversation.
 	}
 	store := &conversation.Store{Root: root}
 	if l, err := store.ReadLaunch(conversation.LaunchID(origin)); err == nil {
-		left, _ := json.Marshal(l.Action)
-		right, _ := json.Marshal(action)
-		if l.Origin != *origin || !bytes.Equal(left, right) {
+		if l.Origin != *origin || !sameLaunchRequest(l.Action, action) {
 			return conversation.ActionResult{}, conversation.ErrConflict
 		}
 		return l.Report(), nil
@@ -202,4 +201,10 @@ func conversationStageHold(root string, md *run.Metadata, scope string) (string,
 		return "No pending stage falls within the requested scope.", nil
 	}
 	return "", nil
+}
+
+func sameLaunchRequest(a, b conversation.Action) bool {
+	left, _ := json.Marshal(a)
+	right, _ := json.Marshal(b)
+	return bytes.Equal(left, right)
 }

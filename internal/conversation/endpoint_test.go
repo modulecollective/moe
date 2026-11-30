@@ -65,8 +65,8 @@ func TestLocalEndpointAcceptRetryAndStoppedDraftBoundary(t *testing.T) {
 	if _, err := NewCoordinator(store.Root, CoordinatorOptions{Worker: worker}); !errors.Is(err, ErrOwned) {
 		t.Fatalf("second owner: %v", err)
 	}
-	var refs []Reference
-	if err := client.Call(ctx, "page", PageRequest{Limit: 20}, &refs); err != nil || len(refs) != 1 || refs[0].ID != first.ID {
+	refs, err := store.Index(0, 20)
+	if err != nil || len(refs) != 1 || refs[0].ID != first.ID {
 		t.Fatalf("shared index: %+v %v", refs, err)
 	}
 	if err := client.Call(ctx, "cancel", TurnRequest{TurnID: first.ID}, nil); err != nil {
@@ -145,11 +145,11 @@ func TestLocalEventPagingRecoversOversizedOriginalWithoutUTF8Loss(t *testing.T) 
 	if err := client.Call(ctx, "submit", SubmitRequest{RequestID: "request", Text: "large reply"}, &retry); err != nil || turn != retry {
 		t.Fatalf("retry of oversized exchange: got %+v, want %+v, err %v", retry, turn, err)
 	}
-	var page EventsPage
-	if err := client.Call(ctx, "events", EventsRequest{TurnID: turn.ID, Limit: 1}, &page); err != nil || len(page.Events) != 1 || !page.More {
+	var page ViewPage
+	if err := client.Call(ctx, "view", EventsRequest{TurnID: turn.ID, Limit: 1}, &page); err != nil || len(page.Events) != 1 || !page.More {
 		t.Fatalf("first event page: %+v %v", page, err)
 	}
-	if err := client.Call(ctx, "events", EventsRequest{TurnID: turn.ID, After: 1, Limit: 1}, &page); err == nil || !strings.Contains(err.Error(), "event byte chunks") {
+	if err := client.Call(ctx, "view", EventsRequest{TurnID: turn.ID, After: 1, Limit: 1}, &page); err != nil || len(page.Events) != 1 || !page.Events[0].Excerpted {
 		t.Fatalf("oversized event not reachable by reference: %v", err)
 	}
 	var assembled strings.Builder

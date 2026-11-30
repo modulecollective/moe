@@ -34,7 +34,7 @@ func init() {
 		{runcontrol.KindFinish, "ship this run (!! scope) from its next boundary"},
 	} {
 		kind := c.kind
-		g.Register(&Command{
+		g.Register(&Command{Shared: []sharedOperation{controlOperation(kind, c.summary)},
 			Name:    string(kind),
 			Summary: c.summary,
 			Run: func(args []string, stdout, stderr io.Writer) int {
@@ -43,13 +43,13 @@ func init() {
 			argKind: argProjectRun,
 		})
 	}
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{controlOperation(runcontrol.KindResume, "Release this exact run hold at the observed control revision. Requires its own explicit request and starts nothing.")},
 		Name:    "resume",
 		Summary: "release a run's hold so a later sweep may continue it; starts nothing",
 		Run:     runControlResume,
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{controlShowOperation},
 		Name:    "show",
 		Summary: "show a run's owner, hold, requests and conversation command",
 		Run:     runControlShow,
@@ -419,6 +419,15 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 	}
 	if req.Kind == runcontrol.KindHandoff && req.Stage == "" {
 		req.Stage, req.Agent = conversationAddress(md, live)
+	}
+	if req.Kind == runcontrol.KindPark && req.Owner != "" {
+		// A recovery caller supplied the generation it inspected. Do not
+		// use the fallback writer for that request if the owner changed.
+		if live == nil || live.Generation != req.Owner {
+			return runcontrol.Request{}, "", runcontrol.ErrNoOwner
+		}
+		recorded, _, err := runsock.SendControl(ctx, runsock.RuntimeDir(), id, req.Owner, req)
+		return recorded, "", err
 	}
 	if live == nil {
 		// A park with no generation is refused by Submit unless its id

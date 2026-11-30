@@ -1,32 +1,62 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
 func init() {
 	g := NewCommandGroup("chore", "project chores")
-	g.Register(&Command{Name: "list", Summary: "list due project chores", Run: runChoreList})
-	g.Register(&Command{Name: "check", Summary: "dry-run chore validation and due-state evaluation", Run: runChoreCheck})
-	g.Register(&Command{Name: "open", Summary: "open the workflow run for a due chore", Run: runChoreOpen})
-	g.Register(&Command{Name: "skip", Summary: "clear a due chore until it is next triggered", Run: runChoreSkip})
-	g.Register(&Command{Name: "new", Summary: "register a chore: $EDITOR on its definition", Run: runChoreNew})
-	g.Register(&Command{Name: "edit", Summary: "change a chore: set flags, or $EDITOR on its definition", Run: runChoreEdit})
-	g.Register(&Command{Name: "rm", Summary: "remove a chore's definition (its history stays)", Run: runChoreRm})
+	g.Register(&Command{Shared: []sharedOperation{choreListOperation}, Name: "list", Summary: "list due project chores", Run: runChoreList})
+	g.Register(&Command{Shared: []sharedOperation{choreCheckOperation}, Name: "check", Summary: "dry-run chore validation and due-state evaluation", Run: runChoreCheck})
+	g.Register(&Command{Shared: []sharedOperation{choreOpenOperation}, Name: "open", Summary: "open the workflow run for a due chore", Run: runChoreOpen})
+	g.Register(&Command{Shared: []sharedOperation{choreSkipOperation}, Name: "skip", Summary: "clear a due chore until it is next triggered", Run: runChoreSkip})
+	g.Register(&Command{Shared: []sharedOperation{choreSpecOperation("new")}, Name: "new", Summary: "register a chore: $EDITOR on its definition", Run: runChoreNew})
+	g.Register(&Command{Shared: []sharedOperation{choreSpecOperation("edit")}, Name: "edit", Summary: "change a chore: set flags, or $EDITOR on its definition", Run: runChoreEdit})
+	g.Register(&Command{Shared: []sharedOperation{choreSpecOperation("rm")}, Name: "rm", Summary: "remove a chore's definition (its history stays)", Run: runChoreRm})
 	RegisterGroup(g)
+}
+
+type choreCheckRequest struct {
+	Project string `json:"project"`
+	Chore   string `json:"chore"`
+}
+
+var choreListOperation = sharedRead("", "List due project chores.",
+	properties{"project": textProperty}, nil,
+	func(_ context.Context, root string, q projectRequest) ([]chore.State, error) {
+		states, err := gatherChoreStates(root, q.Project)
+		return slices.DeleteFunc(states, func(s chore.State) bool { return !s.Due }), err
+	})
+
+var choreCheckOperation = sharedRead("", "Read chore definitions and eligibility, including running work and cooldown.",
+	properties{"project": textProperty, "chore": textProperty}, nil, readChoreCheckEvidence)
+
+func readChoreCheck(_ context.Context, root string, q choreCheckRequest) ([]chore.State, error) {
+	states, err := gatherChoreStates(root, q.Project)
+	if err != nil || q.Chore == "" {
+		return states, err
+	}
+	for _, state := range states {
+		if state.Definition.Key() == q.Chore {
+			return []chore.State{state}, nil
+		}
+	}
+	return nil, fmt.Errorf("chore check: %s not found", q.Chore)
 }
 
 func runChoreList(args []string, stdout, stderr io.Writer) int {
@@ -274,6 +304,53 @@ const (
 // *choreNotOpenableError) so callers can branch on HTTP status or print
 // to stderr; everything else is a plain error.
 func openChoreInProcess(root, projectID, choreName string, mode choreOpenMode) (*choreOpenResult, error) {
+	return openChoreWithOrigin(root, projectID, choreName, mode, nil, false)
+}
+
+func openChoreWithOrigin(root, projectID, choreName string, mode choreOpenMode, origin *actionorigin.Origin, recovering bool) (*choreOpenResult, error) {
+	bound, err := origin.Bind(struct {
+		Operation, Project, Chore string
+		Mode                      choreOpenMode
+	}{"chore-open", projectID, choreName, mode})
+	if err != nil {
+		return nil, err
+	}
+	key := projectID + "/" + choreName
+	var result *choreOpenResult
+	err = repolock.With(root, repolock.Options{Purpose: "chore-open", Run: key}, func() error {
+		receipt, found, err := actionorigin.Find(root, bound)
+		if err != nil {
+			return err
+		}
+		if found {
+			if receipt.Project != projectID {
+				return actionorigin.ErrConflict
+			}
+			md, err := run.Load(root, receipt.Project, receipt.Run)
+			if err != nil {
+				return err
+			}
+			w, err := LookupWorkflow(md.Workflow)
+			if err != nil {
+				return err
+			}
+			stages := w.Stages()
+			if len(stages) == 0 {
+				return fmt.Errorf("chore open: workflow %q has no stages", md.Workflow)
+			}
+			result = &choreOpenResult{Metadata: md, Workflow: md.Workflow, FirstStage: stages[0]}
+			return nil
+		}
+		if recovering {
+			return actionorigin.ErrMissing
+		}
+		result, err = openChoreLocked(root, projectID, choreName, mode, bound)
+		return err
+	})
+	return result, err
+}
+
+func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, bound trailers.Block) (*choreOpenResult, error) {
 	states, err := gatherChoreStates(root, projectID)
 	if err != nil {
 		return nil, err
@@ -329,17 +406,12 @@ func openChoreInProcess(root, projectID, choreName string, mode choreOpenMode) (
 	if strings.TrimSpace(prompt) == "" {
 		prompt = "# " + state.Definition.Name + "\n"
 	}
-	// runopen.Open takes the repo lock (and races the open commit to
-	// origin) itself — no outer lock here. The previous outer
-	// "chore-open" repolock.With nested a second same-pid acquisition
-	// inside it, which stalled every chore open ~20s until the
-	// stale-takeover kicked in; with the journal write-edge keeping a
-	// heartbeat it would time out outright.
-	md, err := runopen.Open(root, projectID, run.Options{
+	bound.Chore, bound.Consent = state.Definition.Key(), walkConsent()
+	md, err := run.New(root, projectID, run.Options{
 		IDBase:   state.Definition.Name,
 		Workflow: state.Definition.Workflow,
 		SeedDocs: map[string]string{stages[0]: prompt},
-		Trailers: trailers.Block{Chore: state.Definition.Key(), Consent: walkConsent()},
+		Trailers: bound,
 	})
 	if err != nil {
 		return nil, err
@@ -374,42 +446,47 @@ func runChoreSkip(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return 1
 	}
-	states, err := gatherChoreStates(root, projectID)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	var state *chore.State
-	for i := range states {
-		if states[i].Definition.Name == choreName {
-			state = &states[i]
-			break
-		}
-	}
-	if state == nil {
-		moePrintf(stderr, "chore skip: %s/%s not found\n", projectID, choreName)
-		return 1
-	}
-	// An open linked run is the live way the chore is being handled;
-	// skipping behind its back would clear the dash while the run is
-	// still in flight. Point the operator at it instead. (A not-due
-	// chore is fine to skip — Decision 5 — so there's no Due gate.)
-	if state.OpenRun != "" {
-		moePrintf(stderr, "chore skip: %s has open run %s/%s — close it instead\n", state.Definition.Key(), projectID, state.OpenRun)
-		return 1
-	}
-	key := state.Definition.Key()
-	block := trailers.Block{ChoreSkipped: key}
-	msg := "Skip chore " + key + "\n\n" + block.String()
-	err = repolock.With(root, repolock.Options{Purpose: "chore-skip", Run: key}, func() error {
-		return git.Run(root, "commit", "--allow-empty", "-m", msg)
-	})
-	if err != nil {
+	if err := skipChore(root, projectID, choreName, nil, false); err != nil {
 		moePrintf(stderr, "chore skip: %v\n", err)
 		return 1
 	}
-	moePrintf(stdout, "skipped chore %s\n", key)
+	moePrintf(stdout, "skipped chore %s/%s\n", projectID, choreName)
 	return 0
+}
+
+func skipChore(root, projectID, choreName string, origin *actionorigin.Origin, recovering bool) error {
+	key := projectID + "/" + choreName
+	bound, err := origin.Bind(struct{ Operation, Chore string }{"chore-skip", key})
+	if err != nil {
+		return err
+	}
+	bound.ChoreSkipped = key
+	if origin != nil {
+		bound.ConversationTarget = "chore/" + key
+	}
+	return repolock.With(root, repolock.Options{Purpose: "chore-skip", Run: key}, func() error {
+		_, found, err := actionorigin.Find(root, bound)
+		if found || err != nil {
+			return err
+		}
+		if recovering {
+			return actionorigin.ErrMissing
+		}
+		states, err := gatherChoreStates(root, projectID)
+		if err != nil {
+			return err
+		}
+		for _, s := range states {
+			if s.Definition.Name != choreName {
+				continue
+			}
+			if s.OpenRun != "" {
+				return &choreNotOpenableError{Key: key, Reason: fmt.Sprintf("has open run %s/%s — close it instead", projectID, s.OpenRun)}
+			}
+			return git.Run(root, "commit", "--allow-empty", "--only", "-m", "Skip chore "+key+"\n\n"+bound.String())
+		}
+		return &choreNotFoundError{Project: projectID, Name: choreName}
+	})
 }
 
 func gatherChoreStates(root, projectFilter string) ([]chore.State, error) {

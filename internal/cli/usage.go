@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -19,18 +20,48 @@ import (
 // check, and the tabwriter tables.
 
 func init() {
-	Register(&Command{
+	Register(&Command{Shared: []sharedOperation{usageOperation},
 		Name:    "usage",
 		Summary: "sum token usage across run transcripts, with notional API dollars",
 		Run:     runUsage,
 	})
 }
 
+const defaultUsageWindow = "30d"
+
+type usageRequest struct {
+	Project string `json:"project"`
+	Since   string `json:"since"`
+}
+
+var usageOperation = sharedRead("", "Read recorded token usage and notional API dollars. since defaults to 30d.",
+	properties{"project": textProperty, "since": textProperty}, nil, readUsage)
+
+func readUsage(_ context.Context, root string, q usageRequest) (usage.Report, error) {
+	if q.Since == "" {
+		q.Since = defaultUsageWindow
+	}
+	window, err := chore.ParseDuration(q.Since)
+	if err != nil {
+		return usage.Report{}, err
+	}
+	return gatherUsage(root, q.Project, window, io.Discard)
+}
+
+func gatherUsage(root, project string, window time.Duration, warnings io.Writer) (usage.Report, error) {
+	if project != "" {
+		if err := requireProject(root, project); err != nil {
+			return usage.Report{}, err
+		}
+	}
+	return usage.Gather(root, usage.Filter{Project: project, Cutoff: time.Now().Add(-window)}, warnings)
+}
+
 func runUsage(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("usage", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	projectF := fs.String("project", "", "limit to one project")
-	sinceF := fs.String("since", "30d", "only count stages whose last turn is within this window (e.g. 7d, 24h)")
+	sinceF := fs.String("since", defaultUsageWindow, "only count stages whose last turn is within this window (e.g. 7d, 24h)")
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe usage [--project <id>] [--since <dur>]")
 		moePrintln(stderr, "")
@@ -58,14 +89,7 @@ func runUsage(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	if *projectF != "" {
-		if err := requireProject(root, *projectF); err != nil {
-			moePrintf(stderr, "moe usage: %v\n", err)
-			return 1
-		}
-	}
-	now := time.Now()
-	report, err := usage.Gather(root, usage.Filter{Project: *projectF, Cutoff: now.Add(-window)}, stderr)
+	report, err := gatherUsage(root, *projectF, window, stderr)
 	if err != nil {
 		moePrintf(stderr, "moe usage: %v\n", err)
 		return 1

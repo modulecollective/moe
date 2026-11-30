@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"io"
@@ -34,40 +35,40 @@ import (
 
 func init() {
 	g := NewCommandGroup("intent", "intent workflow")
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{intentKind.openOperation()},
 		Name:    "new",
 		Summary: "park a new intent in $EDITOR",
 		Run:     intentKind.runNew,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{intentKind.editOperation()},
 		Name:    "edit",
 		Summary: "sharpen a parked intent ($EDITOR, or --chat for an agent session)",
 		Run:     intentKind.runEdit,
 		argKind: argIntent,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{closeRunOperation(dash.IntentWorkflow, "Close intent %s/%s", nil)},
 		Name:    "close",
 		Summary: "close an intent that's satisfied or gone stale (status → closed)",
 		Run:     runIntentClose,
 		argKind: argIntent,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{reopenCaptureOperation(dash.IntentWorkflow)},
 		Name:    "reopen",
 		Summary: "reopen a closed intent (same slug, so its links stay)",
 		Run:     runIntentReopen,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{intentRunsOperation},
 		Name:    "runs",
 		Summary: "list the work linked to an intent, grouped by state",
 		Run:     runIntentRuns,
 		argKind: argIntent,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{intentKind.listOperation()},
 		Name:    "list",
 		Summary: "list open intents as <project>/<slug> (--project narrows)",
 		Run:     intentKind.runList,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{canvasReadOperation(dash.IntentWorkflow, dash.IntentDocID)},
 		Name:    "cat",
 		Summary: "dump an intent's canvas to stdout",
 		Run:     runCat(dash.IntentWorkflow, dash.IntentDocID),
@@ -77,7 +78,7 @@ func init() {
 	// the transcript needs a reader — without one the sessions this
 	// feature creates would be unreadable, the dead surface the removed
 	// idea-chat path left behind.
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{logReadOperation(dash.IntentWorkflow, dash.IntentDocID)},
 		Name:    "log",
 		Summary: "render an intent's agent transcript",
 		Run:     runLog(dash.IntentWorkflow, dash.IntentDocID),
@@ -174,16 +175,11 @@ func runIntentRuns(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	if _, err := intentKind.loadRun(root, projectID, slug); err != nil {
-		moePrintf(stderr, "intent runs: %v\n", err)
-		return 1
-	}
-	mds, err := run.Scan(root)
+	groups, err := readIntentRuns(context.Background(), root, runTargetRequest{projectID, slug})
 	if err != nil {
 		moePrintf(stderr, "intent runs: %v\n", err)
 		return 1
 	}
-	groups := intentWork(mds, key)
 	if groups.empty() {
 		moePrintf(stdout, "no work linked to %s\n", key)
 		return 0

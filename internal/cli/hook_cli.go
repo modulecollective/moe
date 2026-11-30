@@ -24,7 +24,7 @@ import (
 
 func init() {
 	g := NewCommandGroup("hook", "exercise one project hook event in a transient sandbox")
-	g.Register(&Command{
+	g.Register(&Command{CLIOnly: true,
 		Name:    "fire",
 		Summary: "run projects/<project>/hooks/<event>.d/* once in a fresh transient sandbox; land edits via an sdlc run",
 		Run:     runHookFire,

@@ -923,6 +923,10 @@ func (s *stageSession) admit(sess *session.Session) int {
 		if c := s.entry.admitted("stage "+docID, stderr); c != 0 {
 			return c
 		}
+		if err := recordConversationLaunchAdmission(root, md, docID, ""); err != nil {
+			moePrintf(stderr, "conversation launch admission: %v\n", err)
+			return 1
+		}
 		publishRun(root, md.Project, md.ID, func(st *runsock.Status) {
 			st.Phase, st.Waiting, st.Stage, st.Agent = runsock.PhaseRunning, "", docID, s.agentName
 		})

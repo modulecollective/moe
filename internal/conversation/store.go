@@ -202,32 +202,6 @@ func (s *Store) Index(before uint64, limit int) ([]Reference, error) {
 	return append([]Reference(nil), state.Turns[max(0, end-limit):end]...), nil
 }
 
-// Page reads earlier turns in acceptance order. before=0 means the newest page;
-// otherwise before is the exclusive acceptance cursor from the first shown turn.
-func (s *Store) Page(before uint64, limit int) ([]Turn, error) {
-	if limit < 1 || limit > 100 {
-		return nil, errors.New("conversation: page size must be 1..100")
-	}
-	head, state, err := s.snapshot()
-	if err != nil {
-		return nil, err
-	}
-	end := len(state.Turns)
-	if before != 0 && before <= uint64(end) {
-		end = int(before - 1)
-	}
-	start := max(0, end-limit)
-	out := make([]Turn, 0, end-start)
-	for _, ref := range state.Turns[start:end] {
-		turn, err := readTurn(s.Root, head, ref)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, turn)
-	}
-	return out, nil
-}
-
 func textDigest(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text))) }
 
 // Accept commits the original user message and ordering before acknowledging it.

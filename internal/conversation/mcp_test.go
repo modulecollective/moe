@@ -23,6 +23,32 @@ func mcpFixture(t *testing.T) (*Coordinator, *Store, BridgeOptions, <-chan Execu
 	t.Cleanup(restore)
 	started := make(chan Execution, 4)
 	effects := 0
+	catalog := Catalog{
+		testStateTool(func(context.Context, json.RawMessage) (any, error) {
+			return map[string]string{"status": "current canonical state"}, nil
+		}),
+		{
+			Definition: NewToolDefinition("note_run", "Add a note.", map[string]ToolProperty{
+				"project": {Type: "string"}, "run": {Type: "string"}, "text": {Type: "string"},
+			}, []string{"project", "run", "text"}, true),
+			Target: func(raw json.RawMessage) (string, error) {
+				var q struct{ Project, Run string }
+				err := json.Unmarshal(raw, &q)
+				return q.Project + "/" + q.Run, err
+			},
+			Apply: func(_ context.Context, a Action, o *actionorigin.Origin) (ActionResult, error) {
+				turn, err := store.Read(o.Turn)
+				if err != nil || turn.Events[len(turn.Events)-1].Kind != ActionIntent || o.Message != a.MessageID {
+					return ActionResult{}, errors.New("effect outran its committed intent")
+				}
+				effects++
+				return ActionResult{State: "pending delivery", Reference: "widget/fix#input-1"}, nil
+			},
+			Recover: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+				return ActionResult{State: "unknown"}, nil
+			},
+		},
+	}
 	c, err := NewCoordinator(store.Root, CoordinatorOptions{
 		Worker: func(ctx context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
 			if err := emit(Status, TurnStatus{State: "replying"}); err != nil {
@@ -32,17 +58,7 @@ func mcpFixture(t *testing.T) (*Coordinator, *Store, BridgeOptions, <-chan Execu
 			<-ctx.Done()
 			return WorkerResult{}, ctx.Err()
 		},
-		Actions: map[string]ActionHandler{"note_run": func(_ context.Context, a Action, o *actionorigin.Origin) (ActionResult, error) {
-			turn, err := store.Read(o.Turn)
-			if err != nil || turn.Events[len(turn.Events)-1].Kind != ActionIntent || o.Message != a.MessageID {
-				return ActionResult{}, errors.New("effect outran its committed intent")
-			}
-			effects++
-			return ActionResult{State: "pending delivery", Reference: "widget/fix#input-1"}, nil
-		}},
-		ReadTools: map[string]ReadToolHandler{"read_state": func(context.Context, json.RawMessage) (any, error) {
-			return map[string]string{"status": "current canonical state"}, nil
-		}},
+		Catalog: catalog,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +89,7 @@ func mcpFixture(t *testing.T) (*Coordinator, *Store, BridgeOptions, <-chan Execu
 	if err := json.Unmarshal(x.Turn.Events[0].Payload, &message); err != nil {
 		t.Fatal(err)
 	}
-	return c, store, BridgeOptions{Client: Client{Root: store.Root}, Generation: x.Generation, MessageID: message.MessageID}, started, &effects
+	return c, store, BridgeOptions{Catalog: catalog, Client: Client{Root: store.Root}, Generation: x.Generation, MessageID: message.MessageID}, started, &effects
 }
 
 func mcpRequests(t *testing.T, opts BridgeOptions, requests ...any) []map[string]any {
@@ -120,14 +136,14 @@ func TestMCPNamedSurfaceAndReceiptsUseCommittedIntent(t *testing.T) {
 		t.Fatalf("responses/effects: %d %d %+v", len(replies), *effects, replies)
 	}
 	tools := replies[1]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 9 {
+	if len(tools) != len(opts.Catalog) {
 		t.Fatalf("tool count %d", len(tools))
 	}
 	for _, raw := range tools {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		hints := tool["annotations"].(map[string]any)
-		mutates := name == "open_idea" || name == "start_run" || name == "note_run" || name == "answer_run"
+		mutates := name == "note_run"
 		if hints["readOnlyHint"] != !mutates || hints["destructiveHint"] != mutates || hints["openWorldHint"] != mutates {
 			t.Fatalf("dishonest annotations: %+v", tool)
 		}
@@ -216,5 +232,42 @@ func TestMCPInitializationMalformedInputAndTransportBound(t *testing.T) {
 	out.Reset()
 	if err := ServeMCP(context.Background(), strings.NewReader(strings.Repeat("x", maxLocalFrame+1)), &out, opts); err == nil {
 		t.Fatal("unbounded request frame accepted")
+	}
+}
+
+func testStateTool(read func(context.Context, json.RawMessage) (any, error)) Tool {
+	return Tool{
+		Definition: NewToolDefinition("read_state", "Read state.", map[string]ToolProperty{
+			"offset": {Type: "integer"}, "limit": {Type: "integer", Minimum: 1, Maximum: 100},
+		}, []string{"offset", "limit"}, false),
+		Read: func(ctx context.Context, scope ReadScope, raw json.RawMessage) (any, error) {
+			state, err := read(ctx, raw)
+			return map[string]any{"state": state, "conversation": scope.Status()}, err
+		},
+	}
+}
+
+func testActionTool(name, target string, apply ActionHandler, recover ActionResolver) Tool {
+	if apply == nil {
+		apply = func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			return ActionResult{}, errors.New("test action replayed")
+		}
+	}
+	if recover == nil {
+		recover = func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			return ActionResult{State: "unknown"}, nil
+		}
+	}
+	return Tool{
+		Definition: NewToolDefinition(name, "Fixture action.", map[string]ToolProperty{"text": {Type: "string"}, "target": {Type: "string"}}, nil, true),
+		Target: func(raw json.RawMessage) (string, error) {
+			var q struct{ Target string }
+			err := json.Unmarshal(raw, &q)
+			if q.Target != "" {
+				return q.Target, err
+			}
+			return target, err
+		},
+		Apply: apply, Recover: recover,
 	}
 }

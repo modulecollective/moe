@@ -38,7 +38,7 @@ import (
 )
 
 func init() {
-	Register(&Command{
+	Register(&Command{CLIOnly: true,
 		Name:    "ui",
 		Summary: "terminal console: follow runs live, send notes and controls, edit ideas and intents",
 		Run:     runUI,

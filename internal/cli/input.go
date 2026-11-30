@@ -16,6 +16,7 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -33,15 +34,17 @@ func init() {
 		Name:    "add",
 		Summary: "push a note at a run's next agent turn",
 		Run:     runInputAdd,
+		Shared:  []sharedOperation{sharedRunInput("note_run", "Add a run-addressed note for later delivery.", false)},
 		argKind: argProjectRun,
 	})
 	g.Register(&Command{
 		Name:    "answer",
 		Summary: "answer the question a run asked you",
 		Run:     runInputAnswer,
+		Shared:  []sharedOperation{sharedRunInput("answer_run", "Answer the exact current question ID. Read it first.", true)},
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{inputListOperation},
 		Name:    "list",
 		Summary: "show open questions and undelivered notes, oldest first",
 		Run:     runInputList,
@@ -75,6 +78,7 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 
 func runInputAnswer(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("input answer", flag.ContinueOnError)
+	questionID := fs.Int("question-id", 0, "require this exact open question ID")
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe input answer <project>/<run> [text ...]")
@@ -89,7 +93,7 @@ func runInputAnswer(args []string, stdout, stderr io.Writer) int {
 	}
 	return inputWrite(fs, args, stdout, stderr, "input answer",
 		func(root, projectID, runID, text string) (input.Entry, error) {
-			return input.Answer(root, projectID, runID, 0 /*whatever is open*/, text)
+			return input.Answer(root, projectID, runID, *questionID, text)
 		},
 		func(projectID, runID string, e input.Entry) string {
 			return fmt.Sprintf("answered %s/%s#%d — %s\n", projectID, runID, e.ID, e.Question)
@@ -148,6 +152,30 @@ func inputWrite(fs *flag.FlagSet, args []string, stdout, stderr io.Writer, verb 
 	return 0
 }
 
+type inputListResult struct {
+	Questions []input.Waiting `json:"questions"`
+	Pending   []input.Waiting `json:"pending"`
+	Warnings  []string        `json:"warnings,omitempty"`
+}
+
+var inputListOperation = sharedRead("", "List exact open questions and undelivered notes, oldest first.",
+	properties{"project": textProperty}, nil, readInputs)
+
+func readInputs(_ context.Context, root string, q projectRequest) (inputListResult, error) {
+	if q.Project != "" {
+		if err := requireProject(root, q.Project); err != nil {
+			return inputListResult{}, err
+		}
+	}
+	waiting, errs := input.Scan(root, q.Project)
+	var result inputListResult
+	for _, err := range errs {
+		result.Warnings = append(result.Warnings, err.Error())
+	}
+	result.Questions, result.Pending = partitionWaiting(waiting)
+	return result, nil
+}
+
 func runInputList(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("input list", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -171,18 +199,15 @@ func runInputList(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	projectFilter := fs.Arg(0)
-	if projectFilter != "" {
-		if err := requireProject(root, projectFilter); err != nil {
-			moePrintf(stderr, "input list: %v\n", err)
-			return 1
-		}
-	}
-	waiting, errs := input.Scan(root, projectFilter)
-	for _, err := range errs {
+	result, err := readInputs(context.Background(), root, projectRequest{Project: fs.Arg(0)})
+	if err != nil {
 		moePrintf(stderr, "input list: %v\n", err)
+		return 1
 	}
-	open, pending := partitionWaiting(waiting)
+	for _, warning := range result.Warnings {
+		moePrintf(stderr, "input list: %s\n", warning)
+	}
+	open, pending := result.Questions, result.Pending
 	if len(open) == 0 && len(pending) == 0 {
 		moePrintln(stdout, "input: nothing waiting")
 		return 0

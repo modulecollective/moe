@@ -149,7 +149,7 @@ func TestConversationWorkerExactResumeAndBackendHandoffUseCurrentOriginals(t *te
 		t.Fatalf("old Claude session reused across missed exchange: %+v %v", result, err)
 	}
 	for _, call := range f.calls {
-		if !strings.Contains(call.Instructions, "At the start of every turn, use read_state") || call.MCP.Env["MOE_CONVERSATION_ROOT"] != store.Root || call.MCP.Env["MOE_CONVERSATION_MESSAGE"] == "" || len(call.MCP.Tools) != 9 {
+		if !strings.Contains(call.Instructions, "At the start of every turn, use read_state") || call.MCP.Env["MOE_CONVERSATION_ROOT"] != store.Root || call.MCP.Env["MOE_CONVERSATION_MESSAGE"] == "" || !slices.Equal(call.MCP.Tools, mustCommandCatalog(store.Root).Names()) {
 			t.Fatalf("role/tool authority missing: %+v", call)
 		}
 	}
@@ -176,7 +176,7 @@ func TestConversationWorkerReplacesOldCodexPolicyAndResumesNewCheckpoint(t *test
 				t.Fatal(err)
 			}
 			cwd := filepath.Join(store.Root, ".moe", "conversation", "agent")
-			oldBody, err := json.Marshal([]any{"conversation-permissions-v2", store.Root, cwd, backend, model, conversationRole, conversation.ToolDefinitions(), 20, 64 << 10})
+			oldBody, err := json.Marshal([]any{"conversation-permissions-v2", store.Root, cwd, backend, model, conversationRole, mustCommandCatalog(store.Root).Definitions(), 20, 64 << 10})
 			if err != nil {
 				t.Fatal(err)
 			}

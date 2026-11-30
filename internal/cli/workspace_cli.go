@@ -66,36 +66,36 @@ func writeAlignedRows(w io.Writer, rows [][]string) {
 
 func init() {
 	g := NewCommandGroup("workspace", "named-workspace administration")
-	g.Register(&Command{
+	g.Register(&Command{CLIOnly: true,
 		Name:    "new",
 		Summary: "create a named workspace for a project (idempotent)",
 		Run:     runWorkspaceNew,
 		argKind: argWorkspace,
 	})
-	g.Register(&Command{
+	g.Register(&Command{CLIOnly: true,
 		Name:    "list",
 		Summary: "list named workspaces (optionally filtered by project)",
 		Run:     runWorkspaceList,
 	})
-	g.Register(&Command{
+	g.Register(&Command{CLIOnly: true,
 		Name:    "shell",
 		Summary: "drop into a shell rooted at a named workspace (lazily creates)",
 		Run:     runWorkspaceShell,
 		argKind: argWorkspace,
 	})
-	g.Register(&Command{
+	g.Register(&Command{CLIOnly: true,
 		Name:    "remove",
 		Summary: "tear down dev-env and delete a named workspace",
 		Run:     runWorkspaceRemove,
 		argKind: argWorkspace,
 	})
-	g.Register(&Command{
+	g.Register(&Command{CLIOnly: true,
 		Name:    "release",
 		Summary: "clear a stuck claim on a named workspace",
 		Run:     runWorkspaceRelease,
 		argKind: argWorkspace,
 	})
-	g.Register(&Command{
+	g.Register(&Command{CLIOnly: true,
 		Name:    "refresh",
 		Summary: "rebuild a workspace's cached dev-env in place",
 		Run:     runWorkspaceRefresh,

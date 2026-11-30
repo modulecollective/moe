@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -24,22 +27,22 @@ import (
 
 func init() {
 	g := NewCommandGroup("session", "stage-session worktree admin")
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{sessionListOperation},
 		Name:    "list",
 		Summary: "list open stage-session worktrees and branches",
 		Run:     runSessionList,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{sessionRecoveryOperation(true)},
 		Name:    "abandon",
 		Summary: "drop a session's worktree and branch without landing its commits",
 		Run:     runSessionAbandon,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{sessionRecoveryOperation(false)},
 		Name:    "resolve",
 		Summary: "retry rebase + ff-merge for a session whose close failed",
 		Run:     runSessionResolve,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{scopedSessionGCOperation},
 		Name:    "gc",
 		Summary: "remove orphan session worktrees and branches",
 		Run:     runSessionGC,
@@ -48,13 +51,30 @@ func init() {
 }
 
 func runSessionList(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 0 {
-		moePrintln(stderr, "usage: moe session list")
+	fs := flag.NewFlagSet("session list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	evidence := fs.Bool("evidence", false, "include revision, ownership and local work")
+	target := fs.String("run", "", "filter to an exact project/run")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		fs.Usage()
 		return 2
 	}
 	root, err := findRoot(stderr)
 	if err != nil {
 		return 1
+	}
+	if *evidence || *target != "" {
+		result, err := readSessionEvidence(context.Background(), root, sessionListRequest{Target: *target})
+		if err == nil {
+			encoder := json.NewEncoder(stdout)
+			encoder.SetIndent("", "  ")
+			err = encoder.Encode(result)
+		}
+		if err != nil {
+			moePrintf(stderr, "%v\n", err)
+			return 1
+		}
+		return 0
 	}
 	sessions, err := session.ListForRecovery(root)
 	if err != nil {
@@ -79,63 +99,43 @@ func runSessionList(args []string, stdout, stderr io.Writer) int {
 }
 
 func runSessionAbandon(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
-		moePrintln(stderr, "usage: moe session abandon <branch>")
-		moePrintln(stderr, "       (branch is of the form session/<project>/<run>/<doc>; see `moe session list`)")
-		return 2
-	}
-	branch := args[0]
-	root, err := findRoot(stderr)
-	if err != nil {
-		return 1
-	}
-	err = repolock.With(root, repolock.Options{Purpose: "session-abandon"}, func() error {
-		s, err := session.FindByBranch(root, branch)
-		if err != nil {
-			return err
-		}
-		if s == nil {
-			return fmt.Errorf("no session found for branch %q", branch)
-		}
-		return session.Abandon(s)
-	})
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	moePrintf(stdout, "abandoned %s\n", branch)
-	return 0
+	return runSessionRecovery(args, stdout, stderr, true)
 }
 
 func runSessionResolve(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
-		moePrintln(stderr, "usage: moe session resolve <branch>")
-		moePrintln(stderr, "       retry rebase + ff-merge for <branch>; run this after fixing conflicts")
-		moePrintln(stderr, "       inside the session worktree (see `moe session list` for the path).")
+	return runSessionRecovery(args, stdout, stderr, false)
+}
+
+func runSessionRecovery(args []string, stdout, stderr io.Writer, discard bool) int {
+	verb := "resolve"
+	if discard {
+		verb = "abandon"
+	}
+	fs := flag.NewFlagSet("session "+verb, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	revision := fs.String("revision", "", "exact revision from moe session list --evidence")
+	fs.Usage = func() { moePrintf(stderr, "usage: moe session %s [--revision SHA] <branch>\n", verb) }
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil || fs.NArg() != 1 {
+		fs.Usage()
 		return 2
 	}
-	branch := args[0]
 	root, err := findRoot(stderr)
 	if err != nil {
 		return 1
 	}
-	err = repolock.With(root, repolock.Options{Purpose: "session-resolve"}, func() error {
-		s, err := session.FindByBranch(root, branch)
-		if err != nil {
-			return err
-		}
-		if s == nil {
-			return fmt.Errorf("no session found for branch %q", branch)
-		}
-		err = session.Resolve(s)
-		printSessionRecovery(s, stderr)
-		return err
-	})
+	result, err := recoverSession(context.Background(), root, sessionRecoveryRequest{Branch: fs.Arg(0), Revision: *revision}, discard, nil, false)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
-	moePrintf(stdout, "resolved %s\n", branch)
+	if result.State == "refused" {
+		moePrintf(stderr, "%s\n", result.Detail)
+		return 1
+	}
+	if result.Detail != "" {
+		moePrintf(stderr, "session: residual files preserved at %s\n", result.Detail)
+	}
+	moePrintf(stdout, "%s %s\n", result.State, result.Reference)
 	return 0
 }
 
@@ -182,13 +182,35 @@ func printSessionRecovery(s *session.Session, stderr io.Writer) {
 // other. See gc in heartbeat.go for why the rules are shared rather
 // than mirrored.
 func runSessionGC(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 0 {
-		moePrintln(stderr, "usage: moe session gc")
+	if len(args) > 1 {
+		moePrintln(stderr, "usage: moe session gc [<project>/<run>]")
 		return 2
 	}
 	root, err := findRoot(stderr)
 	if err != nil {
 		return 1
+	}
+	if len(args) == 1 {
+		p, r, err := splitProjectRun(args[0])
+		if err != nil {
+			moePrintf(stderr, "%v\n", err)
+			return 2
+		}
+		result, err := scopedSessionGC(context.Background(), root, runTargetRequest{p, r}, nil, false)
+		if err != nil {
+			moePrintf(stderr, "session gc: %v\n", err)
+			return 1
+		}
+		if result.State == "refused" || result.State == "cleanup failed" {
+			moePrintf(stderr, "session gc: %s\n", result.Detail)
+			return 1
+		}
+		if result.Detail == "" {
+			moePrintf(stdout, "session gc: %s\n", result.State)
+		} else {
+			moePrintln(stdout, result.Detail)
+		}
+		return 0
 	}
 
 	reaped, reapErrs, err := sessionGCPass(root, repolock.Options{Purpose: "session-gc"}, stderr)

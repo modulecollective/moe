@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,8 +39,10 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 			case "no_effect":
 				name, wantState, wantRef = "note_run", "interrupted before effect", ""
 			}
-			ordinary := opts.ConversationActions[name]
-			opts.ConversationActions[name] = func(ctx context.Context, a conversation.Action, origin *actionorigin.Origin) (conversation.ActionResult, error) {
+			broken := slices.Clone(opts.ConversationCatalog)
+			index := slices.IndexFunc(broken, func(t conversation.Tool) bool { return t.Definition.Name == name })
+			ordinary := broken[index].Apply
+			broken[index].Apply = func(ctx context.Context, a conversation.Action, origin *actionorigin.Origin) (conversation.ActionResult, error) {
 				if kind != "no_effect" {
 					if _, err := ordinary(ctx, a, origin); err != nil {
 						return conversation.ActionResult{}, err
@@ -47,11 +50,12 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 				}
 				return conversation.ActionResult{}, errors.New("worker lost after effect boundary before outcome receipt")
 			}
+			broken[index].Recover = func(context.Context, conversation.Action, *actionorigin.Origin) (conversation.ActionResult, error) {
+				return conversation.ActionResult{}, errors.New("journal lookup unavailable until the restart under test")
+			}
 			entered := make(chan conversation.Execution, 1)
 			first, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{
-				Actions: opts.ConversationActions, ReconcileActions: map[string]conversation.ActionResolver{name: func(context.Context, conversation.Action, *actionorigin.Origin) (conversation.ActionResult, error) {
-					return conversation.ActionResult{}, errors.New("journal lookup unavailable until the restart under test")
-				}},
+				Catalog: broken,
 				Worker: func(ctx context.Context, x conversation.Execution, emit func(string, any) error) (conversation.WorkerResult, error) {
 					if err := emit(conversation.Status, conversation.TurnStatus{State: "replying"}); err != nil {
 						return conversation.WorkerResult{}, err
@@ -95,7 +99,7 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 			}
 			resumed := make(chan conversation.Execution, 1)
 			second, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{
-				Actions: opts.ConversationActions, ReconcileActions: opts.ConversationReconcileActions,
+				Catalog: opts.ConversationCatalog,
 				Worker: func(_ context.Context, x conversation.Execution, emit func(string, any) error) (conversation.WorkerResult, error) {
 					resumed <- x
 					return conversation.WorkerResult{}, emit(conversation.Assistant, conversation.Message{ID: "next-reply", Text: "The durable result is recorded."})
@@ -162,7 +166,7 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 				}
 			}
 			head := gittest.HeadSHA(t, root)
-			third, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{ReconcileActions: opts.ConversationReconcileActions, Worker: func(context.Context, conversation.Execution, func(string, any) error) (conversation.WorkerResult, error) {
+			third, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{Catalog: opts.ConversationCatalog, Worker: func(context.Context, conversation.Execution, func(string, any) error) (conversation.WorkerResult, error) {
 				t.Error("unexpected execution")
 				return conversation.WorkerResult{}, nil
 			}})
@@ -188,7 +192,7 @@ func TestConversationIdeaScopeAndExactQuestionGuards(t *testing.T) {
 	for _, scope := range []string{"none", "sdlc", "design"} {
 		a := conversation.Action{Kind: "open_idea", Target: "tele/" + scope, Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": scope, "body": "# Original body", "automatic": scope})}
 		origin := &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: scope}
-		result, err := opts.ConversationActions[a.Kind](context.Background(), a, origin)
+		result, err := testTool(opts.ConversationCatalog, a.Kind).Apply(context.Background(), a, origin)
 		if err != nil || result.State != "created" {
 			t.Fatalf("idea: %+v %v", result, err)
 		}
@@ -203,16 +207,24 @@ func TestConversationIdeaScopeAndExactQuestionGuards(t *testing.T) {
 	}
 	for _, id := range []string{"", "0", "01", "2"} {
 		a := conversation.Action{Kind: "answer_run", Target: "tele/work", Arguments: contextRequest(t, map[string]string{"project": "tele", "run": "work", "question_id": id, "text": "answer"})}
-		result, err := opts.ConversationActions[a.Kind](context.Background(), a, &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: "stale"})
+		result, err := testTool(opts.ConversationCatalog, a.Kind).Apply(context.Background(), a, &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: "stale"})
 		if err != nil || result.State != "refused" {
 			t.Fatalf("stale answer %q: %+v %v", id, result, err)
 		}
 	}
 	for _, target := range []string{"tele/..", "tele/other", "../work"} {
 		a := conversation.Action{Kind: "note_run", Target: target, Arguments: contextRequest(t, map[string]string{"project": "tele", "run": "work", "text": "note"})}
-		result, err := opts.ConversationActions[a.Kind](context.Background(), a, nil)
+		result, err := testTool(opts.ConversationCatalog, a.Kind).Apply(context.Background(), a, nil)
 		if err != nil || result.State != "refused" || !strings.Contains(result.Detail, "identity") {
 			t.Fatalf("wrong target: %+v %v", result, err)
 		}
 	}
+}
+
+func testTool(catalog conversation.Catalog, name string) conversation.Tool {
+	tool, ok := catalog.Lookup(name)
+	if !ok {
+		panic("missing test tool " + name)
+	}
+	return tool
 }

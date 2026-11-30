@@ -130,7 +130,8 @@ func (c *Coordinator) reconcileActions(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		resolver := c.opts.ReconcileActions[p.Action.Kind]
+		tool, _ := c.opts.Catalog.Lookup(p.Action.Kind)
+		resolver := tool.Recover
 		if !original.Sealed() || resolver == nil {
 			unresolved = append(unresolved, p)
 			continue
@@ -152,7 +153,7 @@ func (c *Coordinator) reconcileActions(ctx context.Context) error {
 			}
 		}
 		tracking := false
-		if intent.Kind == "start_run" {
+		if TracksLaunch(intent.Kind) {
 			l, err := c.store.ReadLaunch(LaunchID(&actionorigin.Origin{Conversation: state.ID, Turn: p.TurnID, Action: intent.ID, Message: intent.MessageID}))
 			if err != nil && !errors.Is(err, ErrNotFound) {
 				return err

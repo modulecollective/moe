@@ -29,7 +29,7 @@ import (
 // Command.Run contract stays `int`; the cascade calls runPushTyped
 // directly to pick up the deferred-to-recovery signal.
 func pushCommand(workflow string) *Command {
-	return &Command{
+	return &Command{CLIOnly: true,
 		Name:    "push",
 		Summary: "ship the run's code branch by the project's ship route (--pr / --merge to override)",
 		Run: func(args []string, stdout, stderr io.Writer) int {

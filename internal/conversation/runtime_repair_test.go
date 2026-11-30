@@ -20,13 +20,12 @@ func TestCoordinatorRepairsMissingOutcomeWithoutRestartOrRepeatingEffect(t *test
 	gittest.WriteAndCommit(t, store.Root, "projects/_cabinet/runs/target/run.json", `{"id":"target","project":"_cabinet","workflow":"sdlc","status":"in_progress"}`, "Open input target")
 	entered := make(chan Execution, 4)
 	c := startCoordinator(t, store, CoordinatorOptions{
-		Actions: map[string]ActionHandler{"note_run": func(_ context.Context, _ Action, origin *actionorigin.Origin) (ActionResult, error) {
+		Catalog: Catalog{testActionTool("note_run", "_cabinet/target", func(_ context.Context, _ Action, origin *actionorigin.Origin) (ActionResult, error) {
 			if _, err := input.AddWithOrigin(store.Root, "_cabinet", "target", "Keep compatibility.", origin); err != nil {
 				return ActionResult{}, err
 			}
 			return ActionResult{}, errors.New("lost outcome after ordinary note receipt")
-		}},
-		ReconcileActions: map[string]ActionResolver{"note_run": func(_ context.Context, _ Action, origin *actionorigin.Origin) (ActionResult, error) {
+		}, func(_ context.Context, _ Action, origin *actionorigin.Origin) (ActionResult, error) {
 			entry, found, err := input.FindNoteOrigin(store.Root, "_cabinet", "target", "Keep compatibility.", origin)
 			if err != nil {
 				return ActionResult{}, err
@@ -38,7 +37,7 @@ func TestCoordinatorRepairsMissingOutcomeWithoutRestartOrRepeatingEffect(t *test
 				return ActionResult{}, errors.New("note repeated")
 			}
 			return ActionResult{State: "pending delivery", Reference: "_cabinet/target#1"}, nil
-		}},
+		})},
 		Worker: func(ctx context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
 			if err := emit(Status, TurnStatus{State: "replying"}); err != nil {
 				return WorkerResult{}, err
@@ -133,7 +132,7 @@ func TestCoordinatorKeepsFailedSuffixReadableAndRecoversOnRetry(t *testing.T) {
 	gittest.Run(t, store.Root, "config", "core.hooksPath", hooks)
 	close(release)
 	awaitTerminal(t, c, first.Reference.ID, "interrupted")
-	page, err := c.Events(EventsRequest{TurnID: first.Reference.ID, Limit: 100})
+	page, err := c.Read(first.Reference.ID)
 	if err != nil || len(page.Events) != 5 {
 		t.Fatalf("failed suffix became unreachable: %+v %v", page, err)
 	}

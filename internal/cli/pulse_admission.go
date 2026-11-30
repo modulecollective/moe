@@ -84,6 +84,9 @@ func admitPulseSurvey(root string, stderr io.Writer) (*pulseAdmission, int) {
 	g := newCooldownGate("moe pulse new", stderr)
 	// Pulse surveys are headless even when explicitly invoked.
 	g.openControls = func() (<-chan cooldownControl, func()) { return nil, func() {} }
+	g.onWait = func(status string) error {
+		return recordConversationLaunchAdmission(root, &run.Metadata{Project: project.RootID, Workflow: pulseWorkflow}, pulseDoc, status)
+	}
 	g.selection = func() (string, string, time.Time, error) { return surveySelection(root, g.now()) }
 	code := stageCooldown(g, &name, &model,
 		func(*run.Metadata) (string, string, error) {

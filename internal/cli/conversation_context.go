@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
@@ -23,20 +21,6 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
 )
-
-func conversationReadTools(root string) map[string]conversation.ReadToolHandler {
-	return map[string]conversation.ReadToolHandler{
-		"read_state": func(ctx context.Context, raw json.RawMessage) (any, error) {
-			return conversationReadState(ctx, root, raw)
-		},
-		"read_context": func(ctx context.Context, raw json.RawMessage) (any, error) {
-			return conversationReadContext(ctx, root, raw)
-		},
-		"read_journal": func(ctx context.Context, raw json.RawMessage) (any, error) {
-			return conversationReadJournal(ctx, root, raw)
-		},
-	}
-}
 
 type conversationProject struct {
 	ID     string `json:"id"`
@@ -73,15 +57,13 @@ type conversationStatePage struct {
 	AutomaticQuota string                  `json:"automatic_quota,omitempty"`
 }
 
-func conversationReadState(ctx context.Context, root string, raw json.RawMessage) (conversationStatePage, error) {
-	var q struct {
-		Project string `json:"project"`
-		Offset  int    `json:"offset"`
-		Limit   int    `json:"limit"`
-	}
-	if err := json.Unmarshal(raw, &q); err != nil {
-		return conversationStatePage{}, err
-	}
+type stateRequest struct {
+	Project string `json:"project"`
+	Offset  int    `json:"offset"`
+	Limit   int    `json:"limit"`
+}
+
+func conversationReadState(ctx context.Context, root string, q stateRequest) (conversationStatePage, error) {
 	if q.Offset < 0 || q.Limit < 1 || q.Limit > 100 {
 		return conversationStatePage{}, errors.New("invalid state page")
 	}
@@ -184,17 +166,15 @@ func contextPath(name string) bool {
 	return true
 }
 
-func conversationReadContext(ctx context.Context, root string, raw json.RawMessage) (conversationContextChunk, error) {
-	var q struct {
-		Project string `json:"project"`
-		Area    string `json:"area"`
-		Path    string `json:"path"`
-		Offset  int64  `json:"offset"`
-		Limit   int    `json:"limit"`
-	}
-	if err := json.Unmarshal(raw, &q); err != nil {
-		return conversationContextChunk{}, err
-	}
+type contextReadRequest struct {
+	Project string `json:"project"`
+	Area    string `json:"area"`
+	Path    string `json:"path"`
+	Offset  int64  `json:"offset"`
+	Limit   int    `json:"limit"`
+}
+
+func conversationReadContext(ctx context.Context, root string, q contextReadRequest) (conversationContextChunk, error) {
 	if _, err := project.Load(root, q.Project); err != nil {
 		return conversationContextChunk{}, err
 	}
@@ -302,16 +282,14 @@ type conversationJournalPage struct {
 	Before  string                     `json:"before"`
 }
 
-func conversationReadJournal(ctx context.Context, root string, raw json.RawMessage) (conversationJournalPage, error) {
-	var q struct {
-		Project string `json:"project"`
-		Run     string `json:"run"`
-		Before  string `json:"before"`
-		Limit   int    `json:"limit"`
-	}
-	if err := json.Unmarshal(raw, &q); err != nil {
-		return conversationJournalPage{}, err
-	}
+type journalRequest struct {
+	Project string `json:"project"`
+	Run     string `json:"run"`
+	Before  string `json:"before"`
+	Limit   int    `json:"limit"`
+}
+
+func conversationReadJournal(ctx context.Context, root string, q journalRequest) (conversationJournalPage, error) {
 	if q.Limit < 1 || q.Limit > 20 || (q.Run != "" && (q.Project == "" || !run.ValidID(q.Run))) {
 		return conversationJournalPage{}, errors.New("invalid journal filter/page")
 	}

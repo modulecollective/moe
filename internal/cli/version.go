@@ -9,12 +9,12 @@ import (
 var Version = "0.0.1-dev"
 
 func init() {
-	Register(&Command{
+	Register(&Command{CLIOnly: true,
 		Name:    "version",
 		Summary: "print moe version",
 		Run:     runVersion,
 	})
-	Register(&Command{
+	Register(&Command{CLIOnly: true,
 		Name:    "help",
 		Summary: "print usage",
 		Run:     runHelp,

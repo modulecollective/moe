@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/modulecollective/moe/internal/chore"
@@ -16,18 +18,51 @@ import (
 // operator and the 90-day context-use-audit chore.
 
 func init() {
-	Register(&Command{
+	Register(&Command{Shared: []sharedOperation{contextUseOperation},
 		Name:    "context-use",
 		Summary: "report which twin, lore, knowledge and intent files stage agents read",
 		Run:     runContextUse,
 	})
 }
 
+const defaultContextWindow = "90d"
+
+type contextUseRequest struct {
+	Project string `json:"project"`
+	Since   string `json:"since"`
+	View    string `json:"view"`
+}
+
+var contextUseOperation = sharedRead("", "Read recorded stage use of twin, lore, knowledge and intent context. since defaults to 90d. View may be hygiene, by-backend or sessions.",
+	properties{"project": textProperty, "since": textProperty, "view": enumProperty("hygiene", "by-backend", "sessions")}, nil, readContextUse)
+
+type contextUseReport struct {
+	View      string                `json:"view"`
+	Sessions  []contextuse.Session  `json:"sessions"`
+	Inventory *contextuse.Inventory `json:"inventory,omitempty"`
+	Projects  []string              `json:"projects,omitempty"`
+	Warnings  string                `json:"warnings,omitempty"`
+}
+
+func readContextUse(_ context.Context, root string, q contextUseRequest) (contextUseReport, error) {
+	if q.Since == "" {
+		q.Since = defaultContextWindow
+	}
+	window, err := chore.ParseDuration(q.Since)
+	if err != nil {
+		return contextUseReport{}, err
+	}
+	var warn strings.Builder
+	report, err := gatherContextUse(root, q.Project, window, q.View, &warn)
+	report.Warnings = warn.String()
+	return report, err
+}
+
 func runContextUse(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("context-use", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	projectF := fs.String("project", "", "limit to one project")
-	sinceF := fs.String("since", "90d", "only count stages whose last turn is within this window (e.g. 30d, 24h)")
+	sinceF := fs.String("since", defaultContextWindow, "only count stages whose last turn is within this window (e.g. 30d, 24h)")
 	byBackendF := fs.Bool("by-backend", false, "adoption by backend and month, with named path misses")
 	sessionsF := fs.Bool("sessions", false, "one JSON line per session, for hand review")
 	fs.Usage = func() {
@@ -56,38 +91,60 @@ func runContextUse(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	if *projectF != "" {
-		if err := requireProject(root, *projectF); err != nil {
-			moePrintf(stderr, "moe context-use: %v\n", err)
-			return 1
-		}
+	view := "hygiene"
+	if *sessionsF {
+		view = "sessions"
+	} else if *byBackendF {
+		view = "by-backend"
 	}
-	sessions, err := contextuse.Gather(root, contextuse.Filter{Project: *projectF, Cutoff: time.Now().Add(-window)}, stderr)
+	report, err := gatherContextUse(root, *projectF, window, view, stderr)
 	if err != nil {
 		moePrintf(stderr, "moe context-use: %v\n", err)
 		return 1
 	}
 	switch {
-	case len(sessions) == 0 && !*sessionsF:
+	case len(report.Sessions) == 0 && view != "sessions":
 		moePrintln(stdout, "No stage transcripts in the window.")
-	case *sessionsF:
-		if err := contextuse.RenderSessions(stdout, sessions); err != nil {
+	case view == "sessions":
+		if err := contextuse.RenderSessions(stdout, report.Sessions); err != nil {
 			moePrintf(stderr, "moe context-use: %v\n", err)
 			return 1
 		}
-	case *byBackendF:
-		contextuse.RenderByBackend(stdout, sessions)
+	case view == "by-backend":
+		contextuse.RenderByBackend(stdout, report.Sessions)
 	default:
-		projects := []string{*projectF}
-		if *projectF == "" {
-			projects = nil
-			for _, s := range sessions {
-				projects = append(projects, s.Project)
-			}
-			slices.Sort(projects)
-			projects = slices.Compact(projects)
-		}
-		contextuse.RenderHygiene(stdout, sessions, contextuse.ReadInventory(root, projects), projects)
+		contextuse.RenderHygiene(stdout, report.Sessions, *report.Inventory, report.Projects)
 	}
 	return 0
+}
+
+func gatherContextUse(root, project string, window time.Duration, view string, warnings io.Writer) (contextUseReport, error) {
+	var result contextUseReport
+	if project != "" {
+		if err := requireProject(root, project); err != nil {
+			return result, err
+		}
+	}
+	sessions, err := contextuse.Gather(root, contextuse.Filter{Project: project, Cutoff: time.Now().Add(-window)}, warnings)
+	if err != nil {
+		return result, err
+	}
+	if view == "" {
+		view = "hygiene"
+	}
+	result.View, result.Sessions = view, sessions
+	if view == "hygiene" {
+		if project != "" {
+			result.Projects = []string{project}
+		} else {
+			for _, session := range sessions {
+				result.Projects = append(result.Projects, session.Project)
+			}
+			slices.Sort(result.Projects)
+			result.Projects = slices.Compact(result.Projects)
+		}
+		inventory := contextuse.ReadInventory(root, result.Projects)
+		result.Inventory = &inventory
+	}
+	return result, nil
 }

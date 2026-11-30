@@ -33,40 +33,33 @@ const sdlcCloseSubject = "Close sdlc run %s/%s"
 
 func init() {
 	g := NewCommandGroup("sdlc", "sdlc workflow")
-	g.Register(newRunCommand("sdlc"))
-	g.Register(&Command{
+	newRun := newRunCommand("sdlc")
+	newRun.CLIOnly = false
+	newRun.Shared = []sharedOperation{openParkedSDLCOperation, startRunOperation, namedOperation("idea_promote", promoteIdeaOperation)}
+	g.Register(newRun)
+	g.Register(&Command{Shared: []sharedOperation{singleStageOperation("design")},
 		Name:    "design",
 		Summary: "open an agent session on the run's design document",
 		Run:     runDesign,
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{singleStageOperation("build")},
 		Name:    "build",
 		Summary: "open an agent session on the run's build canvases — implement, verify and repair the change",
 		Run:     runBuild,
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{singleStageOperation("review")},
 		Name:    "review",
 		Summary: "open an agent session on the run's review document — judge the built and verified work",
 		Run:     runReview,
 		argKind: argProjectRun,
 	})
-	// code and test were folded into build. Their verbs stay registered,
-	// hidden, so an operator's muscle memory gets pointed at build rather
-	// than an unknown-command error — and never silently starts a
-	// different session than the one typed.
-	for _, retired := range []string{"code", "test"} {
-		g.Register(&Command{
-			Name:    retired,
-			Summary: "retired: use `moe sdlc build`",
-			Run:     runRetiredSDLCStage(retired),
-			Hidden:  true,
-			argKind: argProjectRun,
-		})
-	}
-	g.Register(pushCommand("sdlc"))
-	g.Register(&Command{
+	push := pushCommand("sdlc")
+	push.CLIOnly = false
+	push.Shared = []sharedOperation{singleStageOperation("push")}
+	g.Register(push)
+	g.Register(&Command{CLIOnly: true,
 		Name:    "shell",
 		Summary: "open a shell in the run's working tree",
 		Run:     runShell,
@@ -74,19 +67,19 @@ func init() {
 	})
 	g.Register(closeCommand("sdlc", sdlcCloseSubject, releaseWorkspaceCleanup))
 	g.Register(harvestCommand("sdlc"))
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{canvasReadOperation("sdlc", "")},
 		Name:    "cat",
 		Summary: "dump a stage canvas to stdout (sdlc cat <project>/<run> <stage>)",
 		Run:     runCat("sdlc", ""),
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{logReadOperation("sdlc", "")},
 		Name:    "log",
 		Summary: "render a stage's agent transcript (sdlc log <project>/<run> <stage>)",
 		Run:     runLog("sdlc", ""),
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{reopenSDLCOperation},
 		Name:    "reopen",
 		Summary: "open a fresh sdlc run seeded with the design canvas of a terminal prior run",
 		Run:     runSDLCReopen,
@@ -174,19 +167,6 @@ func runReview(args []string, stdout, stderr io.Writer) int {
 		"correctness, scope, maintainability, or reviewability issues that",
 		"should send the run back to build.",
 	}, openSdlcReview), args, stdout, stderr)
-}
-
-// runRetiredSDLCStage answers a retired stage verb (code, test) with
-// the command that replaced it. Exit 2, a usage error: nothing ran.
-func runRetiredSDLCStage(stage string) func(args []string, stdout, stderr io.Writer) int {
-	return func(args []string, stdout, stderr io.Writer) int {
-		target := "<project>/<run>"
-		if len(args) > 0 && !strings.HasPrefix(args[len(args)-1], "-") {
-			target = args[len(args)-1]
-		}
-		moePrintf(stderr, "moe sdlc %s: retired — code and test are one build stage now.\n  run: moe sdlc build %s\n", stage, target)
-		return 2
-	}
 }
 
 // Private seams for failures after a partial save and cooperating lock writers.

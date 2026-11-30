@@ -66,19 +66,68 @@ func LaunchID(origin *actionorigin.Origin) string {
 
 func launchPath(id string) string { return Directory + "/launches/" + id + ".json" }
 
-func (l Launch) validate() error {
-	p, r, ok := strings.Cut(l.Target, "/")
-	if l.Version != Version || !idPattern.MatchString(l.ID) || l.ID != LaunchID(&l.Origin) || !ok || !project.ValidID(p) || !run.ValidID(r) || !slices.Contains([]string{"design", "build", "ship"}, l.Scope) || l.Action.Kind != "start_run" || l.Action.ID != l.Origin.Action || l.Action.MessageID != l.Origin.Message || l.Action.Outcome != "" || l.Action.Reference != "" || l.Action.Detail != "" {
-		return fmt.Errorf("%w: launch identity", ErrMalformed)
+const ManualPulseTarget = "_cabinet/manual-pulse"
+
+type StageTarget struct {
+	Project string `json:"project"`
+	Run     string `json:"run"`
+}
+
+type PulseRequest struct {
+	Mode string `json:"mode"`
+}
+
+// LaunchStage recognizes the exact single-stage actions. start_run retains
+// its existing bounded walk and historical request shape.
+func LaunchStage(kind string) string {
+	switch kind {
+	case "sdlc_design":
+		return "design"
+	case "sdlc_build":
+		return "build"
+	case "sdlc_review":
+		return "review"
+	case "sdlc_push":
+		return "push"
 	}
-	if _, err := l.Origin.Bind(l.Action); err != nil {
-		return err
+	return ""
+}
+
+func TracksLaunch(kind string) bool {
+	return kind == "start_run" || kind == "pulse_new" || LaunchStage(kind) != ""
+}
+
+func LaunchScopeForStage(stage string) string {
+	switch stage {
+	case "design":
+		return "design"
+	case "push":
+		return "ship"
+	default:
+		return "build"
 	}
-	if len(l.Events) == 0 || l.Events[0].Kind != LaunchPrepared {
-		return fmt.Errorf("%w: missing launch intent", ErrMalformed)
+}
+
+func (l Launch) validateRequest(projectID, runID string) error {
+	if l.Action.Kind == "pulse_new" {
+		var q PulseRequest
+		if err := decode(l.Action.Arguments, &q); err != nil {
+			return err
+		}
+		if l.Target != ManualPulseTarget || l.Action.Target != l.Target || (q.Mode != "survey" && q.Mode != "dynamic") || q.Mode != l.Scope {
+			return ErrConflict
+		}
+		return nil
 	}
-	if _, err := NewEvent(l.Origin.Turn, 1, l.Events[0].At, ActionIntent, l.Action); err != nil {
-		return err
+	if stage := LaunchStage(l.Action.Kind); stage != "" {
+		var q StageTarget
+		if err := decode(l.Action.Arguments, &q); err != nil {
+			return err
+		}
+		if q.Project != projectID || q.Run != runID || l.Target != l.Action.Target || l.Scope != LaunchScopeForStage(stage) {
+			return ErrConflict
+		}
+		return nil
 	}
 	var q struct {
 		Project string `json:"project"`
@@ -90,8 +139,31 @@ func (l Launch) validate() error {
 	if err := decode(l.Action.Arguments, &q); err != nil {
 		return err
 	}
-	if q.Scope != l.Scope || q.Project != p || !run.ValidID(q.Slug) || l.Action.Target != q.Project+"/"+q.Slug || !slices.Contains([]string{"new", "idea", "run"}, q.Source) || (q.Source == "run" && q.Slug != r) {
+	if q.Scope != l.Scope || q.Project != projectID || !run.ValidID(q.Slug) || l.Action.Target != q.Project+"/"+q.Slug || !slices.Contains([]string{"new", "idea", "run"}, q.Source) || (q.Source == "run" && q.Slug != runID) {
 		return fmt.Errorf("%w: launch differs from requested target/scope", ErrConflict)
+	}
+	if !slices.Contains([]string{"design", "build", "ship"}, l.Scope) {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (l Launch) validate() error {
+	p, r, ok := strings.Cut(l.Target, "/")
+	if l.Version != Version || !idPattern.MatchString(l.ID) || l.ID != LaunchID(&l.Origin) || !ok || !project.ValidID(p) || !run.ValidID(r) || !TracksLaunch(l.Action.Kind) || l.Action.ID != l.Origin.Action || l.Action.MessageID != l.Origin.Message || l.Action.Outcome != "" || l.Action.Reference != "" || l.Action.Detail != "" {
+		return fmt.Errorf("%w: launch identity", ErrMalformed)
+	}
+	if _, err := l.Origin.Bind(l.Action); err != nil {
+		return err
+	}
+	if len(l.Events) == 0 || l.Events[0].Kind != LaunchPrepared {
+		return fmt.Errorf("%w: missing launch intent", ErrMalformed)
+	}
+	if _, err := NewEvent(l.Origin.Turn, 1, l.Events[0].At, ActionIntent, l.Action); err != nil {
+		return err
+	}
+	if err := l.validateRequest(p, r); err != nil {
+		return err
 	}
 	dispatched, claimed, admitted, terminal := false, "", false, false
 	host, job := "", ""
@@ -207,6 +279,9 @@ func (l Launch) Report() ActionResult {
 		case LaunchWaiting:
 			r.State, r.Detail = "waiting for quota", l.ID+": "+e.Stage+": "+e.Detail
 		case LaunchAdmitted:
+			if l.Action.Kind == "pulse_new" && e.Detail != "" {
+				r.Reference = e.Detail
+			}
 			admitted = true
 			r.State, r.Detail = "started", l.ID+": admitted by owner "+e.Owner
 		case LaunchSpawnFailed:
@@ -360,13 +435,15 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 		if !found {
 			return ErrExpired
 		}
-		p, r, _ := strings.Cut(target, "/")
-		md, err := run.Load(s.Root, p, r)
-		if err != nil {
-			return err
-		}
-		if md.Workflow != "sdlc" || md.Status != run.StatusInProgress {
-			return errors.New("conversation: launch target is not an in-progress sdlc run")
+		if action.Kind != "pulse_new" {
+			p, r, _ := strings.Cut(target, "/")
+			md, err := run.Load(s.Root, p, r)
+			if err != nil {
+				return err
+			}
+			if md.Workflow != "sdlc" || md.Status != run.StatusInProgress {
+				return errors.New("conversation: launch target is not an in-progress sdlc run")
+			}
 		}
 		state.Launches = append(state.Launches, l.ID)
 		body, err := json.MarshalIndent(state, "", "  ")
@@ -447,4 +524,27 @@ func launchSubject(l Launch, kind string) string {
 		Conversation: l.Origin.Conversation, ConversationTurn: l.Origin.Turn, ConversationMessage: l.Origin.Message,
 		ConversationLaunch: l.ID, Project: p, Run: r, Workflow: "sdlc",
 	}).String()
+}
+
+// LaunchHistory pins the committed launch index while reading the most recent
+// evidence for one run. It performs no host calls.
+func (s *Store) LaunchHistory(target string) ([]Launch, error) {
+	head, state, err := s.snapshot()
+	if err != nil {
+		return nil, err
+	}
+	var recent []Launch
+	for i := len(state.Launches) - 1; i >= 0 && len(recent) < 5; i-- {
+		l, err := readLaunch(s.Root, head, state.Launches[i])
+		if err != nil {
+			return nil, err
+		}
+		if l.Origin.Conversation != state.ID {
+			return nil, ErrConflict
+		}
+		if l.Target == target {
+			recent = append(recent, l)
+		}
+	}
+	return recent, nil
 }

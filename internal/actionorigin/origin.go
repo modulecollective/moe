@@ -15,6 +15,8 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
+var ErrMissing = errors.New("conversation action: no committed effect")
+
 var ErrConflict = errors.New("conversation action: identity already used for different arguments")
 var token = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
@@ -94,7 +96,11 @@ func Find(root string, bound trailers.Block) (Receipt, bool, error) {
 		return Receipt{}, false, ErrConflict
 	}
 	receipt := Receipt{Commit: strings.TrimSpace(parts[0]), Project: fields["MoE-Project"], Run: fields["MoE-Run"], InputAdded: fields["MoE-Input-Added"], InputAnswered: fields["MoE-Input-Answered"], InputCarried: fields["MoE-Input-Carried"], PromotedTo: fields["MoE-Promoted-To"]}
-	if receipt.Project == "" || receipt.Run == "" {
+	if bound.ConversationTarget != "" {
+		if fields["MoE-Conversation-Target"] != bound.ConversationTarget {
+			return Receipt{}, false, ErrConflict
+		}
+	} else if receipt.Project == "" || receipt.Run == "" {
 		return Receipt{}, false, errors.New("conversation action: receipt has no target")
 	}
 	return receipt, true, nil

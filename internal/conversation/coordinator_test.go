@@ -335,7 +335,7 @@ func TestCoordinatorActionExactlyOnceAndCheckpointFailureInhibitsMutations(t *te
 	}
 	// Use the ordinary run writer, without opening any native stage.
 	gittest.WriteAndCommit(t, store.Root, "projects/_cabinet/runs/target/run.json", `{"id":"target","project":"_cabinet","workflow":"sdlc","status":"in_progress","created":"2026-11-29"}`, "seed run")
-	c := startCoordinator(t, store, CoordinatorOptions{Actions: map[string]ActionHandler{"note": handler}, Worker: func(ctx context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
+	c := startCoordinator(t, store, CoordinatorOptions{Catalog: Catalog{testActionTool("note", "_cabinet/target", handler, nil)}, Worker: func(ctx context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
 		if err := emit(Status, TurnStatus{State: "replying"}); err != nil {
 			return WorkerResult{}, err
 		}
@@ -468,10 +468,6 @@ func TestCoordinatorPartialTextIsDurableAndLiveWithoutTokenCommits(t *testing.T)
 	if err != nil || len(first.Events) != 3 {
 		t.Fatalf("first partial missing from read: %+v %v", first, err)
 	}
-	page, err := c.Page(0, 1)
-	if err != nil || len(page) != 1 || !sameJSON(page[0], first) {
-		t.Fatalf("first partial missing from page: %+v %v", page, err)
-	}
 	c.mu.Lock()
 	published := c.active.events
 	c.mu.Unlock()
@@ -482,8 +478,6 @@ func TestCoordinatorPartialTextIsDurableAndLiveWithoutTokenCommits(t *testing.T)
 	close(continueStream)
 	first.Events[2].Payload[0] = 'x'
 	first.Events[0] = Event{}
-	page[0].Events[0].Payload[0] = 'x'
-	page[0].Events[2] = Event{}
 	if err := receive(t, partialReady); err != nil {
 		t.Fatal(err)
 	}
@@ -500,10 +494,6 @@ func TestCoordinatorPartialTextIsDurableAndLiveWithoutTokenCommits(t *testing.T)
 	}
 	if !sameJSON(published, original) || !sameJSON(live.Events[:3], original) {
 		t.Fatal("old published prefix changed after later emits and reader edits")
-	}
-	latestPage, err := c.Page(0, 1)
-	if err != nil || len(latestPage) != 1 || !sameJSON(latestPage[0], live) {
-		t.Fatalf("page lost the later partials: %+v %v", latestPage, err)
 	}
 	body, err := os.ReadFile(spoolPath(store.Root, turn.Reference.ID))
 	if err != nil {
@@ -585,9 +575,9 @@ func TestReadStateIncludesAdmittedModelAndClearsQuotaWaitMetadata(t *testing.T) 
 		replying <- struct{}{}
 		<-ctx.Done()
 		return WorkerResult{}, ctx.Err()
-	}, ReadTools: map[string]ReadToolHandler{"read_state": func(context.Context, json.RawMessage) (any, error) {
+	}, Catalog: Catalog{testStateTool(func(context.Context, json.RawMessage) (any, error) {
 		return map[string]string{"current": "canonical"}, nil
-	}}})
+	})}})
 	if _, err := c.Submit("current", "Which model is replying?"); err != nil {
 		t.Fatal(err)
 	}
@@ -622,12 +612,10 @@ func TestCoordinatorMissingAnswerRetainsCommittedEffect(t *testing.T) {
 	store := fixture(t)
 	var calls atomic.Int32
 	var c *Coordinator
-	c = startCoordinator(t, store, CoordinatorOptions{Actions: map[string]ActionHandler{
-		"open_idea": func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
-			calls.Add(1)
-			return ActionResult{State: "created", Reference: "alpha/idea"}, nil
-		},
-	}, Worker: func(_ context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
+	c = startCoordinator(t, store, CoordinatorOptions{Catalog: Catalog{testActionTool("open_idea", "alpha/idea", func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+		calls.Add(1)
+		return ActionResult{State: "created", Reference: "alpha/idea"}, nil
+	}, nil)}, Worker: func(_ context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
 		native := &NativeCheckpoint{Backend: "codex", Model: "model", SessionID: "native", Fingerprint: "bootstrap", TurnID: x.Turn.Reference.ID}
 		if err := emit(Selection, AgentSelection{Backend: native.Backend, Model: native.Model, SessionID: native.SessionID}); err != nil {
 			return WorkerResult{}, err

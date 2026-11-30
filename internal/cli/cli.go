@@ -13,6 +13,8 @@ import (
 
 // Command is a single moe subcommand.
 type Command struct {
+	CLIOnly bool
+	Shared  []sharedOperation
 	Name    string
 	Summary string
 	Run     func(args []string, stdout, stderr io.Writer) int

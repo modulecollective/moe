@@ -41,19 +41,10 @@ type SubmitRequest struct {
 type TurnRequest struct {
 	TurnID string `json:"turn_id"`
 }
-type PageRequest struct {
-	Before uint64 `json:"before"`
-	Limit  int    `json:"limit"`
-}
 type EventsRequest struct {
 	TurnID string `json:"turn_id"`
 	After  uint64 `json:"after"`
 	Limit  int    `json:"limit"`
-}
-type EventsPage struct {
-	Reference Reference `json:"reference"`
-	Events    []Event   `json:"events"`
-	More      bool      `json:"more"`
 }
 type EventRequest struct {
 	TurnID   string `json:"turn_id"`
@@ -255,30 +246,12 @@ func (e *Endpoint) call(ctx context.Context, op string, body json.RawMessage) (a
 			return nil, err
 		}
 		return c.Status(), nil
-	case "page":
-		var p PageRequest
-		if err := decode(body, &p); err != nil {
-			return nil, err
-		}
-		return c.store.Index(p.Before, p.Limit)
-	case "search":
-		var p SearchRequest
-		if err := decode(body, &p); err != nil {
-			return nil, err
-		}
-		return c.store.Search(p)
 	case "view":
 		var p EventsRequest
 		if err := decode(body, &p); err != nil {
 			return nil, err
 		}
 		return c.View(p)
-	case "events":
-		var p EventsRequest
-		if err := decode(body, &p); err != nil {
-			return nil, err
-		}
-		return c.Events(p)
 	case "event":
 		var p EventRequest
 		if err := decode(body, &p); err != nil {
@@ -300,23 +273,6 @@ func (e *Endpoint) call(ctx context.Context, op string, body json.RawMessage) (a
 	default:
 		return nil, errors.New("conversation: unsupported local operation")
 	}
-}
-
-// Events returns an append-only suffix. Slow clients can page old output without
-// requiring an unbounded frame or losing their own scroll/selection state.
-func (c *Coordinator) Events(p EventsRequest) (EventsPage, error) {
-	if p.Limit < 1 || p.Limit > 100 {
-		return EventsPage{}, errors.New("conversation: event page size must be 1..100")
-	}
-	turn, err := c.Read(p.TurnID)
-	if err != nil {
-		return EventsPage{}, err
-	}
-	if p.After > uint64(len(turn.Events)) {
-		return EventsPage{}, ErrConflict
-	}
-	end := min(len(turn.Events), int(p.After)+p.Limit)
-	return EventsPage{Reference: turn.Reference, Events: turn.Events[int(p.After):end], More: end < len(turn.Events)}, nil
 }
 
 // EventChunk retrieves the original JSON for one event, including oversized tool

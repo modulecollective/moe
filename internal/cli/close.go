@@ -82,7 +82,7 @@ func closeCommand(workflow, subject string, cleanup closeCleanup) *Command {
 		panic("cli: duplicate close registration for workflow " + workflow)
 	}
 	closeRegistrations[workflow] = closeRegistration{subject: subject, cleanup: cleanup}
-	return &Command{
+	return &Command{Shared: []sharedOperation{closeRunOperation(workflow, subject, cleanup)},
 		Name:    "close",
 		Summary: "close an in-progress run without pushing",
 		Run: func(args []string, stdout, stderr io.Writer) int {
@@ -267,12 +267,11 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 				canvasRel := canvasDiffPath(md, docID)
 				body, err := run.ReadCanvas(root, md.Project, md.ID, docID)
 				if err != nil || body == "" {
-					return fmt.Errorf(
-						"%s %s/%s: canvas %s is empty\n"+
-							"  reopen the session (`moe %s %s %s/%s`) and write to the canvas,\n"+
-							"  or restore the file from git history",
-						workflow, projectID, runID, canvasRel,
-						workflow, docID, projectID, runID)
+					hint := "restore the file from git history"
+					if group, err := LookupGroup(workflow); err == nil && group.Lookup(docID) != nil {
+						hint = fmt.Sprintf("reopen the session (`moe %s %s %s/%s`) and write to the canvas, or %s", workflow, docID, projectID, runID, hint)
+					}
+					return fmt.Errorf("%s %s/%s: canvas %s is empty\n  %s", workflow, projectID, runID, canvasRel, hint)
 				}
 			}
 		}

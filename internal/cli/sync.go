@@ -20,7 +20,7 @@ import (
 )
 
 func init() {
-	Register(&Command{
+	Register(&Command{CLIOnly: true,
 		Name:    "sync",
 		Summary: "sync bureaucracy history, reconcile pushed runs, update project pointers, then push",
 		Run:     runSync,

@@ -76,7 +76,7 @@ func init() {
 		Hidden: true,
 		Run:    runComplete,
 	})
-	Register(&Command{
+	Register(&Command{CLIOnly: true,
 		Name:    "completion",
 		Summary: "print a shell completion script: moe completion <bash|zsh|fish>",
 		Run:     runCompletionSnippet,

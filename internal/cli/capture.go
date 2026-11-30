@@ -10,9 +10,8 @@ import (
 	"sort"
 
 	"github.com/modulecollective/moe/internal/dash"
-	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/trailers"
+	"github.com/modulecollective/moe/internal/runopen"
 )
 
 // captureKind is what tells the two capture workflows apart in the verbs
@@ -159,23 +158,7 @@ func (k captureKind) runNew(args []string, stdout, stderr io.Writer) int {
 		}
 	}()
 
-	opts := run.Options{
-		ID:       slug,
-		Workflow: k.workflow,
-		SeedDocs: map[string]string{k.docID: body},
-	}
-	var md *run.Metadata
-	err = repolock.With(root, repolock.Options{
-		Purpose: k.noun + "-new",
-		Run:     projectID + "/" + slug,
-	}, func() error {
-		m, err := run.New(root, projectID, opts)
-		if err != nil {
-			return err
-		}
-		md = m
-		return nil
-	})
+	md, err := runopen.Open(root, projectID, k.captureOpenOptions(slug, body))
 	if err != nil {
 		keepTmp = true
 		moePrintf(stderr, "%s: %v\n", k.noun, err)
@@ -186,8 +169,8 @@ func (k captureKind) runNew(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// runEdit is `moe <kind> edit`: $EDITOR on the canvas in place and a
-// commit, or with --chat an agent session on the same document.
+// runEdit edits a copy in $EDITOR and saves against the observed revision,
+// or opens an agent session on the document with --chat.
 func (k captureKind) runEdit(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(k.noun+" edit", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -239,35 +222,28 @@ func (k captureKind) runEdit(args []string, stdout, stderr io.Writer) int {
 	}
 
 	abs := filepath.Join(root, run.ContentPath(projectID, slug, k.docID))
-	if _, err := os.Stat(abs); err != nil {
+	previous, err := os.ReadFile(abs)
+	if err != nil {
 		moePrintf(stderr, "%s: canvas missing: %v\n", k.noun, err)
 		return 1
 	}
-
-	if code := launchEditor(abs, stderr); code != 0 {
+	body, temp, code := captureEditorBody("moe-"+k.noun+"-edit-", string(previous), stderr)
+	if code != 0 {
+		if temp != "" {
+			moePrintf(stderr, "%s: your edited canvas is preserved at %s\n", k.noun, temp)
+		}
 		return code
 	}
-
-	docDir := run.DocDir(projectID, slug, k.docID)
-	msg := run.WorkTurnSubject(projectID, slug, k.docID) + "\n\n" +
-		trailers.Block{
-			Run:      slug,
-			Project:  projectID,
-			Workflow: k.workflow,
-			Document: k.docID,
-			Kind:     trailers.KindTurn,
-		}.String()
-	err = repolock.With(root, repolock.Options{
-		Purpose: k.noun + "-edit",
-		Run:     projectID + "/" + slug,
-	}, func() error {
-		return run.StageAndCommit(root, msg, docDir)
-	})
+	err = runopen.EditCaptureWithOrigin(root, projectID, slug, k.workflow, documentRevision(previous), body, nil, false)
+	if err == nil || errors.Is(err, run.ErrNothingToCommit) {
+		os.RemoveAll(filepath.Dir(temp))
+	}
 	switch {
 	case errors.Is(err, run.ErrNothingToCommit):
 		moePrintf(stdout, "%s %s/%s unchanged\n", k.noun, projectID, slug)
 	case err != nil:
 		moePrintf(stderr, "%s: commit: %v\n", k.noun, err)
+		moePrintf(stderr, "%s: your edited canvas is preserved at %s\n", k.noun, temp)
 		return 1
 	default:
 		moePrintf(stdout, "%s %s %s/%s\n", k.refined, k.noun, projectID, slug)

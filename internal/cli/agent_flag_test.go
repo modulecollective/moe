@@ -97,18 +97,15 @@ func TestEditChatAgentFlagNeedsChat(t *testing.T) {
 	}
 }
 
-// TestRetiredSDLCStageVerbsPointAtBuild: `moe sdlc code` and `moe sdlc
-// test` no longer start a session. They exit 2 with the build command
-// for the run named, and never silently open a different stage.
-func TestRetiredSDLCStageVerbsPointAtBuild(t *testing.T) {
+func TestRetiredSDLCStagesAreUnknown(t *testing.T) {
 	for _, verb := range []string{"code", "test"} {
 		t.Run(verb, func(t *testing.T) {
 			var out, errb bytes.Buffer
-			if code := Run([]string{"sdlc", verb, "moe/x"}, &out, &errb); code != 2 {
-				t.Fatalf("exit=%d, want 2; stderr=%q", code, errb.String())
+			if code := Run([]string{"sdlc", verb, "moe/x"}, &out, &errb); code != 1 {
+				t.Fatalf("exit=%d, want 1; stderr=%q", code, errb.String())
 			}
-			if !strings.Contains(errb.String(), "retired") || !strings.Contains(errb.String(), "moe sdlc build moe/x") {
-				t.Fatalf("expected a retirement pointing at build, got: %q", errb.String())
+			if !strings.Contains(errb.String(), "unknown sdlc subcommand") {
+				t.Fatalf("expected unknown command, got: %q", errb.String())
 			}
 			if out.Len() != 0 {
 				t.Fatalf("retired verb must not print to stdout: %q", out.String())

@@ -84,10 +84,10 @@ func TestCoordinatorTracksAdmittedLaunchUntilHostExitAndReconcilesAfterRestart(t
 	opts := CoordinatorOptions{Worker: func(context.Context, Execution, func(string, any) error) (WorkerResult, error) {
 		t.Error("sealed original replayed")
 		return WorkerResult{}, nil
-	}, ReconcileActions: map[string]ActionResolver{"start_run": func(_ context.Context, _ Action, _ *actionorigin.Origin) (ActionResult, error) {
+	}, Catalog: Catalog{testActionTool("start_run", l.Target, nil, func(_ context.Context, _ Action, _ *actionorigin.Origin) (ActionResult, error) {
 		l, err := store.ReadLaunch(l.ID)
 		return l.Report(), err
-	}}}
+	})}}
 	c, err := NewCoordinator(store.Root, opts)
 	if err != nil {
 		t.Fatal(err)

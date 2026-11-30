@@ -8,7 +8,7 @@ import (
 )
 
 func init() {
-	Register(&Command{
+	Register(&Command{CLIOnly: true,
 		Name:    "where",
 		Summary: "print resolved bureaucracy path",
 		Run:     runWhere,

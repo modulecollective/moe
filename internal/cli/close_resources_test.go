@@ -594,7 +594,7 @@ func TestRetiredChatCloseReleasesResourcesAndPreservesHistory(t *testing.T) {
 	}
 	resources.assertReleased(t)
 	assertCloseRecorded(t, root, "tele", "ponder", chatWorkflow)
-	if code := Run([]string{"chat", "chat", "tele/ponder"}, &log, &log); code != 2 {
+	if code := Run([]string{"chat", "chat", "tele/ponder"}, &log, &log); code != 1 {
 		t.Fatal("retired chat reopened", code)
 	}
 	var transcript, logError bytes.Buffer

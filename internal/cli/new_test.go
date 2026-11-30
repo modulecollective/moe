@@ -145,7 +145,7 @@ func TestRunNewFromIdeaWorksForNonSdlcFirstStage(t *testing.T) {
 	g := NewCommandGroup(w.Name, "fixture")
 	g.Register(newRunCommand(w.Name))
 	RegisterGroup(g)
-	t.Cleanup(func() { delete(workflows, w.Name); delete(groups, w.Name) })
+	t.Cleanup(func() { delete(workflows, w.Name); delete(groups, w.Name); delete(commands, w.Name) })
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
 	trailerstest.SeedProject(t, root, "tele")

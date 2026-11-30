@@ -74,7 +74,7 @@ func init() {
 	g := NewCommandGroup(pulseWorkflow, "pulse workflow — the bureaucracy-wide survey and the one next run")
 	// `moe pulse new` is the manual whole-pulse kick (and the external-cron
 	// entry point): chore auto-open plus the survey, both headless.
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{pulseOperation},
 		Name:    "new",
 		Summary: "run the pulse: open due chores, then a headless survey of every project",
 		Run:     runPulseNew,
@@ -93,12 +93,12 @@ func init() {
 	// this same registration; the verb itself is the manual ending for a
 	// refused or failed sweep.
 	g.Register(closeCommand(pulseWorkflow, "Close pulse run %s/%s", releaseWorkspaceCleanup))
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{canvasReadOperation(pulseWorkflow, "")},
 		Name:    "cat",
 		Summary: "dump a stage canvas to stdout (pulse cat <project>/<run> <stage>)",
 		Run:     runCat(pulseWorkflow, ""),
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{logReadOperation(pulseWorkflow, "")},
 		Name:    "log",
 		Summary: "render a stage's agent transcript (pulse log <project>/<run> <stage>)",
 		Run:     runLog(pulseWorkflow, ""),

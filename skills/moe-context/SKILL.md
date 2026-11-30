@@ -73,6 +73,30 @@ refresh it if the index changes or its contents are no longer available.
 Do not reread it every conversational turn or load every topic.
 For lore, use the injected catalog's applies-when hints to select bodies.
 
+## Latest committed canvases in another run
+
+Use the session checkout for the active stage's snapshot. When the operator
+asks for another run's latest published work, resolve the bureaucracy's local
+main once and keep that commit for both the search and the follow-up reads.
+This works with serve stopped and reads committed files without changing the
+session checkout.
+
+From the bureaucracy session worktree, set `query` to the search text and
+`target_project` to the other run's project:
+
+```sh
+revision=$(git rev-parse --verify 'refs/heads/main^{commit}') || exit 1
+git grep -n -F -e "$query" "$revision" -- \
+  ":(glob)projects/$target_project/runs/*/documents/*/content.md" \
+  ":(glob)projects/$target_project/runs/*/documents/*/content/*.md"
+```
+
+Open a matching file with `git show "$revision:$canvas_path"`, where
+`canvas_path` is the repository-relative path from the search result. Cite
+the full commit and path so the citation survives later publication. A new
+lookup resolves main again. Keep the snapshot recipe below for evidence from
+the stage's own checkout.
+
 ## Slicing the journal
 
 Every commit in the bureaucracy carries `MoE-Run`, `MoE-Document`,

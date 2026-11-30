@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -85,63 +86,13 @@ func runLog(workflow, defaultStage string) func(args []string, stdout, stderr io
 		if err != nil {
 			return 1
 		}
-		if err := requireProject(root, projectID); err != nil {
-			moePrintf(stderr, "moe %s log: %v\n", workflow, err)
-			return 1
-		}
-		wf, err := LookupWorkflow(workflow)
+		result, err := readWorkflowLog(root, workflow, workflowLogRequest{projectID, runID, stage, *agentF})
 		if err != nil {
 			moePrintf(stderr, "moe %s log: %v\n", workflow, err)
 			return 1
 		}
-		if runID == latestRunSentinel {
-			resolved, err := pickLatestRun(root, workflow, projectID)
-			if err != nil {
-				moePrintf(stderr, "moe %s log: %v\n", workflow, err)
-				return 1
-			}
-			runID = resolved
-		}
-		md, err := run.Load(root, projectID, runID)
-		if err != nil {
-			if errors.Is(err, run.ErrRunNotFound) {
-				moePrintf(stderr, "moe %s log: %s/%s does not exist\n", workflow, projectID, runID)
-				return 1
-			}
-			moePrintf(stderr, "moe %s log: %v\n", workflow, err)
-			return 1
-		}
-		artifacts := run.NewArtifactReader(root)
-		// Docs, not Stages: a retired stage (sdlc code/test) keeps its
-		// historical transcript readable after it leaves the ladder.
-		stages := wf.Docs()
-		if md.Workflow != workflow {
-			if _, err := LookupWorkflow(md.Workflow); err == nil {
-				moePrintf(stderr, "moe %s log: %s is a %s run, use 'moe %s log'\n", workflow, runID, md.Workflow, md.Workflow)
-				return 1
-			}
-			// Retired workflow: no live verb owns this run, so this one
-			// renders it. Discover stages in both the checkout and sparse
-			// index: an omitted transcript may be the only stage artifact.
-			stages, err = artifacts.DocumentIDs(md.Project, md.ID)
-			if err != nil {
-				moePrintf(stderr, "moe %s log: %v\n", workflow, err)
-				return 1
-			}
-		}
-		if !slices.Contains(stages, stage) {
-			moePrintf(stderr, "moe %s log: no such stage: %s (have: %v)\n", workflow, stage, stages)
-			return 1
-		}
-
-		diagnosticDir, failure, err := latestStageFailure(root, projectID, runID, stage, *agentF)
-		if err != nil {
-			moePrintf(stderr, "moe %s log: %v\n", workflow, err)
-			return 1
-		}
-		var threadPath, agentName string
-		if failure != nil {
-			moePrintf(stdout, "Agent returned without the required canvas (%s).\nDiagnostics: %s\nExecution: %s", failure.CanvasRefusal, diagnosticDir, failure.Execution.Outcome)
+		if failure := result.Failure; failure != nil {
+			moePrintf(stdout, "Agent returned without the required canvas (%s).\nDiagnostics: %s\nExecution: %s", failure.CanvasRefusal, result.Diagnostics, failure.Execution.Outcome)
 			if failure.Execution.ExitCode != nil {
 				moePrintf(stdout, " (exit %d)", *failure.Execution.ExitCode)
 			}
@@ -153,46 +104,139 @@ func runLog(workflow, defaultStage string) func(args []string, stdout, stderr io
 				moePrintln(stdout, "Transcript unavailable for this attempt.")
 				return 0
 			}
-			agentName = failure.Agent
-			threadPath = filepath.Join(root, diagnosticDir, "thread-"+agentName+".jsonl")
-		} else {
-			threadPath, agentName, err = pickLogThread(artifacts, root, projectID, runID, stage, *agentF)
 		}
-		if err != nil {
-			moePrintf(stderr, "moe %s log: %v\n", workflow, err)
-			return 1
-		}
-		if threadPath == "" {
-			moePrintf(stderr, "moe %s log: no transcript for stage %q in run %s/%s\n", workflow, stage, projectID, runID)
-			return 1
-		}
-
-		rel, err := filepath.Rel(root, threadPath)
-		if err != nil {
-			moePrintf(stderr, "moe %s log: %v\n", workflow, err)
-			return 1
-		}
-		f, err := artifacts.Open(rel)
-		if err != nil {
-			moePrintf(stderr, "moe %s log: %v\n", workflow, err)
-			return 1
-		}
-		defer f.Close()
-		events, err := transcript.Parse(agentName, f)
-		if err != nil {
-			moePrintf(stderr, "moe %s log: %v\n", workflow, err)
-			return 1
-		}
-		if len(events) == 0 {
-			moePrintf(stderr, "moe %s log: %s contains no rendered events\n", workflow, threadPath)
+		if len(result.Events) == 0 {
+			moePrintf(stderr, "moe %s log: %s contains no rendered events\n", workflow, filepath.Join(root, result.Path))
 			return 0
 		}
-		if err := transcript.Render(stdout, events, transcript.RenderOptions{}); err != nil {
+		if err := transcript.Render(stdout, result.Events, transcript.RenderOptions{}); err != nil {
 			moePrintf(stderr, "moe %s log: render: %v\n", workflow, err)
 			return 1
 		}
 		return 0
 	}
+}
+
+type workflowLogRequest struct {
+	Project string `json:"project"`
+	Run     string `json:"run"`
+	Stage   string `json:"stage"`
+	Agent   string `json:"agent"`
+}
+
+type workflowLogResult struct {
+	Agent       string             `json:"agent,omitempty"`
+	Path        string             `json:"path,omitempty"`
+	Diagnostics string             `json:"diagnostics,omitempty"`
+	Failure     *stageFailure      `json:"failure,omitempty"`
+	Events      []transcript.Event `json:"events,omitempty"`
+	Next        int                `json:"next,omitempty"`
+}
+
+func logReadOperation(workflow, defaultStage string) sharedOperation {
+	type request struct {
+		workflowLogRequest
+		Offset int `json:"offset"`
+		Limit  int `json:"limit"`
+	}
+	required := []string{"project", "run"}
+	if defaultStage == "" {
+		required = append(required, "stage")
+	}
+	return sharedRead("", "Read prepared transcript events for an exact "+workflow+" run and stage. Page through with offset and limit.",
+		properties{"project": textProperty, "run": textProperty, "stage": textProperty, "agent": enumProperty("claude", "codex"), "offset": offsetProperty, "limit": limitProperty(100)},
+		required, func(_ context.Context, root string, q request) (workflowLogResult, error) {
+			if _, err := qualifiedTarget(q.Project, q.Run); err != nil {
+				return workflowLogResult{}, err
+			}
+			if q.Stage == "" {
+				q.Stage = defaultStage
+			}
+			out, err := readWorkflowLog(root, workflow, q.workflowLogRequest)
+			if err != nil {
+				return out, err
+			}
+			if q.Limit == 0 {
+				q.Limit = 20
+			}
+			start := min(q.Offset, len(out.Events))
+			end := start + min(q.Limit, len(out.Events)-start)
+			out.Events = out.Events[start:end]
+			if end < len(out.Events) {
+				out.Next = end
+			}
+			return out, nil
+		})
+}
+
+func readWorkflowLog(root, workflow string, q workflowLogRequest) (workflowLogResult, error) {
+	var out workflowLogResult
+	if err := requireProject(root, q.Project); err != nil {
+		return out, err
+	}
+	wf, err := LookupWorkflow(workflow)
+	if err != nil {
+		return out, err
+	}
+	if q.Run == latestRunSentinel {
+		q.Run, err = pickLatestRun(root, workflow, q.Project)
+		if err != nil {
+			return out, err
+		}
+	}
+	md, err := run.Load(root, q.Project, q.Run)
+	if errors.Is(err, run.ErrRunNotFound) {
+		return out, fmt.Errorf("%s/%s does not exist", q.Project, q.Run)
+	}
+	if err != nil {
+		return out, err
+	}
+	artifacts := run.NewArtifactReader(root)
+	// Docs includes code/test and other historical artifacts outside the ladder.
+	stages := wf.Docs()
+	if md.Workflow != workflow {
+		if _, err := LookupWorkflow(md.Workflow); err == nil {
+			return out, fmt.Errorf("%s is a %s run, use 'moe %s log'", q.Run, md.Workflow, md.Workflow)
+		}
+		stages, err = artifacts.DocumentIDs(md.Project, md.ID)
+		if err != nil {
+			return out, err
+		}
+	}
+	if !slices.Contains(stages, q.Stage) {
+		return out, fmt.Errorf("no such stage: %s (have: %v)", q.Stage, stages)
+	}
+	out.Diagnostics, out.Failure, err = latestStageFailure(root, q.Project, q.Run, q.Stage, q.Agent)
+	if err != nil {
+		return out, err
+	}
+	var path string
+	if out.Failure != nil {
+		if !out.Failure.TranscriptAvailable {
+			return out, nil
+		}
+		out.Agent = out.Failure.Agent
+		path = filepath.Join(root, out.Diagnostics, "thread-"+out.Agent+".jsonl")
+	} else {
+		path, out.Agent, err = pickLogThread(artifacts, root, q.Project, q.Run, q.Stage, q.Agent)
+		if err != nil {
+			return out, err
+		}
+	}
+	if path == "" {
+		return out, fmt.Errorf("no transcript for stage %q in run %s/%s", q.Stage, q.Project, q.Run)
+	}
+	out.Path, err = filepath.Rel(root, path)
+	if err != nil {
+		return out, err
+	}
+	f, err := artifacts.Open(out.Path)
+	if err != nil {
+		return out, err
+	}
+	defer f.Close()
+	out.Events, err = transcript.Parse(out.Agent, f)
+	return out, err
 }
 
 // pickLogThread chooses the (path, agent) tuple to render for a stage

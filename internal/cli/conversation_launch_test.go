@@ -33,6 +33,15 @@ func prepareConversationStart(t *testing.T, root, source, slug, scope string) (c
 
 func prepareConversationStartInProject(t *testing.T, root, projectID, source, slug, scope string) (conversation.ActionResult, conversation.Action, *actionorigin.Origin) {
 	t.Helper()
+	args := map[string]string{"project": projectID, "slug": slug, "source": source, "scope": scope}
+	if source == "new" {
+		args["brief"] = "# Original requested brief\n\nKeep compatibility."
+	}
+	return prepareRegisteredLaunch(t, root, "start_run", projectID+"/"+slug, args)
+}
+
+func prepareRegisteredLaunch(t *testing.T, root, kind, target string, args any) (conversation.ActionResult, conversation.Action, *actionorigin.Origin) {
+	t.Helper()
 	store := &conversation.Store{Root: root}
 	state, err := store.Snapshot()
 	if err != nil {
@@ -46,11 +55,7 @@ func prepareConversationStartInProject(t *testing.T, root, projectID, source, sl
 	if err := json.Unmarshal(turn.Events[0].Payload, &user); err != nil {
 		t.Fatal(err)
 	}
-	args := map[string]string{"project": projectID, "slug": slug, "source": source, "scope": scope}
-	if source == "new" {
-		args["brief"] = "# Original requested brief\n\nKeep compatibility."
-	}
-	a := conversation.Action{ID: "start", MessageID: user.MessageID, Kind: "start_run", Target: projectID + "/" + slug, Arguments: contextRequest(t, args)}
+	a := conversation.Action{ID: "start", MessageID: user.MessageID, Kind: kind, Target: target, Arguments: contextRequest(t, args)}
 	intent, err := conversation.NewEvent(turn.Reference.ID, 2, time.Now().UTC(), conversation.ActionIntent, a)
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +69,7 @@ func prepareConversationStartInProject(t *testing.T, root, projectID, source, sl
 		t.Fatal(err)
 	}
 	origin := &actionorigin.Origin{Conversation: state.ID, Turn: turn.Reference.ID, Action: a.ID, Message: user.MessageID}
-	result, err := serveOptions(root, io.Discard).ConversationActions["start_run"](context.Background(), a, origin)
+	result, err := testTool(mustCommandCatalog(root), kind).Apply(context.Background(), a, origin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +136,7 @@ func reconcileConversationLaunch(t *testing.T, store *conversation.Store) conver
 	t.Helper()
 	opts := serveOptions(store.Root, io.Discard)
 	coordinator, err := conversation.NewCoordinator(store.Root, conversation.CoordinatorOptions{
-		Worker: opts.ConversationWorker, ReconcileActions: opts.ConversationReconcileActions,
+		Worker: opts.ConversationWorker, Catalog: opts.ConversationCatalog,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -437,7 +442,7 @@ func TestConversationStartCreationAndPromotionDoNotExecute(t *testing.T) {
 				t.Fatalf("creation bound agent or executed: %+v %v", md, err)
 			}
 			head := gittest.HeadSHA(t, root)
-			observed, err := serveOptions(root, io.Discard).ConversationReconcileActions["start_run"](context.Background(), action, origin)
+			observed, err := testTool(mustCommandCatalog(root), "start_run").Recover(context.Background(), action, origin)
 			if err != nil || observed.State != "launching" || gittest.HeadSHA(t, root) != head {
 				t.Fatalf("reconcile replayed: %+v %v", observed, err)
 			}
@@ -509,7 +514,7 @@ func TestConversationStartLostLaunchIntentRecoversCreationWithoutDispatch(t *tes
 	}
 	gittest.Run(t, root, "config", "core.hooksPath", hooks)
 	opts := serveOptions(root, io.Discard)
-	if _, err := opts.ConversationActions["start_run"](context.Background(), a, origin); err == nil {
+	if _, err := testTool(opts.ConversationCatalog, "start_run").Apply(context.Background(), a, origin); err == nil {
 		t.Fatal("launch intent failure hidden")
 	}
 	gittest.Run(t, root, "config", "--unset", "core.hooksPath")
@@ -518,7 +523,7 @@ func TestConversationStartLostLaunchIntentRecoversCreationWithoutDispatch(t *tes
 		t.Fatalf("creation missing or executed: %+v %v", md, err)
 	}
 	head := gittest.HeadSHA(t, root)
-	result, err := opts.ConversationReconcileActions["start_run"](context.Background(), a, origin)
+	result, err := testTool(opts.ConversationCatalog, "start_run").Recover(context.Background(), a, origin)
 	if err != nil || result.State != "created" || result.Reference != "tele/requested" || !strings.Contains(result.Detail, "no launch intent") {
 		t.Fatalf("creation claimed started or missing launch replayed: %+v %v", result, err)
 	}
@@ -759,7 +764,7 @@ func TestConversationStartUnavailableIdeasAreRefusedWithinReply(t *testing.T) {
 	reply := make(chan error, 1)
 	var c *conversation.Coordinator
 	c, err = conversation.NewCoordinator(root, conversation.CoordinatorOptions{
-		Actions: opts.ConversationActions,
+		Catalog: opts.ConversationCatalog,
 		Worker: func(ctx context.Context, x conversation.Execution, emit func(string, any) error) (result conversation.WorkerResult, err error) {
 			defer func() { reply <- err }()
 			if err := emit(conversation.Status, conversation.TurnStatus{State: "replying"}); err != nil {

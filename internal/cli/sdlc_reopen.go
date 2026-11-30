@@ -10,8 +10,8 @@ import (
 	"regexp"
 
 	"github.com/modulecollective/moe/internal/agent"
-	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
@@ -185,6 +185,27 @@ func runSDLCReopen(args []string, stdout, stderr io.Writer) int {
 // stderr already written.
 func mintSDLCReopen(verb, root string, prior *run.Metadata, wsName, agentName string, stdout, stderr io.Writer) (*run.Metadata, int) {
 	projectID, priorSlug := prior.Project, prior.ID
+	opts, err := sdlcReopenOptions(root, prior, wsName, agentName)
+	if err != nil {
+		moePrintf(stderr, "%s: %v\n", verb, err)
+		return nil, 1
+	}
+	if wsName != "" {
+		if _, code := checkWorkspaceBinding(root, projectID, projectID+"/"+wsName, "", stderr); code != 0 {
+			return nil, code
+		}
+	}
+	md, err := runopen.Open(root, projectID, opts)
+	if err != nil {
+		moePrintf(stderr, "%v\n", err)
+		return nil, 1
+	}
+	moePrintf(stdout, "opened run %s/%s (reopen of %s)\n", md.Project, md.ID, priorSlug)
+	return md, 0
+}
+
+func sdlcReopenOptions(root string, prior *run.Metadata, wsName, agentName string) (run.Options, error) {
+	projectID, priorSlug := prior.Project, prior.ID
 
 	canvasRel := run.ContentPath(projectID, priorSlug, "design")
 	canvasBody, err := os.ReadFile(filepath.Join(root, canvasRel))
@@ -192,8 +213,7 @@ func mintSDLCReopen(verb, root string, prior *run.Metadata, wsName, agentName st
 	case errors.Is(err, os.ErrNotExist):
 		canvasBody = nil
 	case err != nil:
-		moePrintf(stderr, "%s: read %s: %v\n", verb, canvasRel, err)
-		return nil, 1
+		return run.Options{}, fmt.Errorf("read %s: %w", canvasRel, err)
 	}
 	// A design stage that nominated the run's close left that nomination
 	// in the very bytes this seed carries forward. Reopening is the
@@ -204,16 +224,7 @@ func mintSDLCReopen(verb, root string, prior *run.Metadata, wsName, agentName st
 		designSeed = renderEmptyReopenSeed(priorSlug)
 	}
 
-	// The name may be inherited from the prior rather than typed, so the
-	// claim check runs here for every caller; the bare name gets its
-	// project back to pass the shared check.
-	if wsName != "" {
-		if _, code := checkWorkspaceBinding(root, projectID, projectID+"/"+wsName, "", stderr); code != 0 {
-			return nil, code
-		}
-	}
-
-	opts := run.Options{
+	return run.Options{
 		Workflow:    prior.Workflow,
 		IDBase:      stripDateSuffix(priorSlug),
 		SeedDocs:    map[string]string{"design": designSeed},
@@ -224,26 +235,7 @@ func mintSDLCReopen(verb, root string, prior *run.Metadata, wsName, agentName st
 		ReopenOf:    priorSlug,
 		// The successor serves what its prior served.
 		Intent: prior.Intent,
-	}
-
-	var md *run.Metadata
-	err = repolock.With(root, repolock.Options{
-		Purpose: "run-new",
-		Run:     projectID,
-	}, func() error {
-		m, err := run.New(root, projectID, opts)
-		if err != nil {
-			return err
-		}
-		md = m
-		return nil
-	})
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return nil, 1
-	}
-	moePrintf(stdout, "opened run %s/%s (reopen of %s)\n", md.Project, md.ID, priorSlug)
-	return md, 0
+	}, nil
 }
 
 // renderEmptyReopenSeed produces the design-canvas kickoff for a reopen

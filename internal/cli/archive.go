@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -10,7 +11,24 @@ import (
 )
 
 func init() {
-	Register(&Command{Name: "archive", Summary: "read original MoE exchanges from this bureaucracy snapshot", Run: runArchive})
+	Register(&Command{Name: "archive", Summary: "read original MoE exchanges from this bureaucracy snapshot", Run: runArchive, Shared: []sharedOperation{archiveSearchOperation, archiveEventOperation}})
+}
+
+var archiveSearchOperation = sharedRead("search_history",
+	"Find original exchanges by UTC day, turn, message or text. Follow before even when a page has no hits.",
+	properties{"before": offsetProperty, "limit": limitProperty(100), "day": textProperty, "turn_id": textProperty, "message_id": textProperty, "text": textProperty},
+	[]string{"before", "limit"}, archiveSearch)
+
+var archiveEventOperation = scopedRead("read_history",
+	"Read original JSON by turn and event sequence. Follow next as a UTF-8 byte offset until done.",
+	properties{"turn_id": textProperty, "sequence": conversation.ToolProperty{Type: "integer", Minimum: 1}, "offset": offsetProperty, "limit": limitProperty(65536)},
+	[]string{"turn_id", "sequence", "offset", "limit"},
+	func(_ context.Context, _ string, scope conversation.ReadScope, q conversation.EventRequest) (conversation.EventPage, error) {
+		return scope.Event(q)
+	})
+
+func archiveSearch(_ context.Context, root string, q conversation.SearchRequest) (conversation.SearchPage, error) {
+	return (&conversation.Store{Root: root}).Search(q)
 }
 
 // Archive reads the caller's committed snapshot, including sparse-omitted
@@ -74,7 +92,7 @@ func runArchive(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	default:
-		result, err = store.Search(conversation.SearchRequest{Before: *before, Limit: *limit, Day: *day, TurnID: *turn, MessageID: *message, Text: *text})
+		result, err = archiveSearch(context.Background(), root, conversation.SearchRequest{Before: *before, Limit: *limit, Day: *day, TurnID: *turn, MessageID: *message, Text: *text})
 	}
 	if err != nil {
 		moePrintf(stderr, "archive: %v\n", err)

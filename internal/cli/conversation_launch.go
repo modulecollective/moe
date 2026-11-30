@@ -150,6 +150,17 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 			code = 1
 		}
 	}()
+	if l.Action.Kind == "pulse_new" {
+		if l.Scope == "dynamic" {
+			defer withRideMode(rideDynamic)()
+		}
+		code, interrupted := runPulse(root, "", stdout, stderr)
+		if interrupted {
+			return exitInterrupted
+		}
+		return code
+	}
+
 	md, err := run.Load(root, projectID, runID)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
@@ -158,6 +169,30 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 	if _, entryCode := admitStageEntry(root, md, "conversation launch", true, false, acquired, stderr); entryCode != 0 {
 		return entryCode
 	}
+	if stage := conversation.LaunchStage(l.Action.Kind); stage != "" {
+		reason, err := exactStageHold(root, md, stage)
+		if err != nil {
+			moePrintf(stderr, "%v\n", err)
+			return 1
+		}
+		if reason != "" {
+			currentConversationLaunch.hold, currentConversationLaunch.holdStage = reason, stage
+			moePrintln(stderr, reason)
+			return exitParked
+		}
+		defer withRideMode(rideNone)()
+		res, code := cascadeFromGate(stage, "", stage != "push", md, stdout, stderr)
+		if summary := renderCascadeSummary(l.Target, res); summary != "" {
+			moePrintln(stdout, summary)
+		}
+		wf, err := LookupWorkflow(md.Workflow)
+		if err != nil {
+			moePrintln(stderr, err.Error())
+			return 1
+		}
+		return rideParked(root, wf, md, res, code, stderr)
+	}
+
 	stageHold, err := conversationStageHold(root, md, l.Scope)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
@@ -189,11 +224,21 @@ func recordConversationLaunchAdmission(root string, md *run.Metadata, stage, wai
 	if err != nil {
 		return err
 	}
-	if l.Target != md.Project+"/"+md.ID {
-		return errors.New("conversation launch target changed")
-	}
-	if (l.Scope == "design" && stage != "design") || (l.Scope == "build" && stage == "push") {
-		return errors.New("stage exceeds the recorded conversation launch scope")
+	ownerProject, ownerRun := md.Project, md.ID
+	if l.Action.Kind == "pulse_new" {
+		if md.Workflow != pulseWorkflow || stage != pulseDoc {
+			// A dynamic pulse's selected ride has its own ordinary owner.
+			return nil
+		}
+		ownerProject, ownerRun, _ = strings.Cut(l.Target, "/")
+	} else {
+		if l.Target != md.Project+"/"+md.ID {
+			return errors.New("conversation launch target changed")
+		}
+		exact := conversation.LaunchStage(l.Action.Kind)
+		if (exact != "" && exact != "push" && stage != exact) || (l.Scope == "design" && stage != "design") || (l.Scope == "build" && stage == "push") {
+			return errors.New("stage exceeds the recorded conversation launch scope")
+		}
 	}
 	kind := conversation.LaunchWaiting
 	if wait == "" {
@@ -207,9 +252,12 @@ func recordConversationLaunchAdmission(root string, md *run.Metadata, stage, wai
 			}
 		}
 	}
-	endpoint := runEndpoint(root, md.Project, md.ID)
+	endpoint := runEndpoint(root, ownerProject, ownerRun)
 	if endpoint == nil {
 		return errors.New("conversation launch has no execution owner endpoint")
+	}
+	if kind == conversation.LaunchAdmitted && l.Action.Kind == "pulse_new" {
+		wait = md.Project + "/" + md.ID
 	}
 	_, err = store.AppendLaunch(l.ID, conversation.LaunchEvent{At: time.Now().UTC(), Kind: kind, Owner: endpoint.Snapshot().Generation, Stage: stage, Detail: wait})
 	return err

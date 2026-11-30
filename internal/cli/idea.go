@@ -11,9 +11,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/dash"
-	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
-	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -40,55 +38,56 @@ func init() {
 		Name:    "new",
 		Summary: "capture a new idea in $EDITOR",
 		Run:     ideaKind.runNew,
+		Shared:  []sharedOperation{openIdeaOperation},
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{ideaKind.editOperation()},
 		Name:    "edit",
 		Summary: "refine a captured idea ($EDITOR, or --chat for an agent session)",
 		Run:     ideaKind.runEdit,
 		argKind: argIdea,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{closeRunOperation(dash.IdeaWorkflow, "Close idea %s/%s", nil)},
 		Name:    "close",
 		Summary: "close a captured idea without promoting (status → closed)",
 		Run:     runIdeaClose,
 		argKind: argIdea,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{ideaKind.listOperation()},
 		Name:    "list",
 		Summary: "list open ideas as <project>/<slug> (--project narrows)",
 		Run:     ideaKind.runList,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{canvasReadOperation(dash.IdeaWorkflow, dash.IdeaDocID)},
 		Name:    "cat",
 		Summary: "dump an idea's canvas to stdout",
 		Run:     runCat(dash.IdeaWorkflow, dash.IdeaDocID),
 		argKind: argIdea,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{logReadOperation(dash.IdeaWorkflow, dash.IdeaDocID)},
 		Name:    "log",
 		Summary: "render an idea's agent transcript",
 		Run:     runLog(dash.IdeaWorkflow, dash.IdeaDocID),
 		argKind: argIdea,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{ideaTagOperation(false)},
 		Name:    "tag",
 		Summary: "license the machine to promote an idea (workflow tag, default sdlc)",
 		Run:     runIdeaTag,
 		argKind: argIdea,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{ideaTagOperation(true)},
 		Name:    "untag",
 		Summary: "clear an idea's workflow tag — the per-idea pause",
 		Run:     runIdeaUntag,
 		argKind: argIdea,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{ideaMoveOperation},
 		Name:    "move",
 		Summary: "re-home an open idea under a different project",
 		Run:     runIdeaMove,
 		argKind: argIdea,
 	})
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{reopenCaptureOperation(dash.IdeaWorkflow)},
 		Name:    "reopen",
 		Summary: "reopen a closed idea, or a promoted idea whose destination was closed",
 		Run:     runIdeaReopen,
@@ -350,74 +349,13 @@ func runIdeaMove(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	if err := requireProject(root, fromProject); err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	if err := requireProject(root, toProject); err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	if fromProject == toProject {
-		moePrintf(stderr, "idea: source and destination project are the same (%s) — nothing to move\n", fromProject)
-		return 1
-	}
-	if err := requireCleanTree(root); err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-
-	md, err := ideaKind.loadRun(root, fromProject, slug)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	if md.Status != run.StatusInProgress {
-		moePrintf(stderr, "idea %s/%s is %s, not open — refusing to move\n", fromProject, slug, md.Status)
-		return 1
-	}
-
-	fromRel := run.Dir(fromProject, slug)
-	destRel := run.Dir(toProject, slug)
-	if _, err := os.Stat(filepath.Join(root, destRel)); err == nil {
-		moePrintf(stderr,
-			"idea: %s already exists; close or rename it before moving %s here\n",
-			destRel, slug)
-		return 1
-	}
-
-	msg := fmt.Sprintf("Move idea %s/%s to %s\n\n", fromProject, slug, toProject) +
-		trailers.Block{
-			Run:           slug,
-			Project:       toProject,
-			Workflow:      dash.IdeaWorkflow,
-			IdeaMovedFrom: fromProject + "/" + slug,
-		}.String()
-
-	err = repolock.With(root, repolock.Options{
-		Purpose: "idea-move",
-		Run:     toProject + "/" + slug,
-	}, func() error {
-		// git mv refuses if the destination's parent dir doesn't exist,
-		// and a project that has never opened a run has no runs/ yet.
-		if err := os.MkdirAll(filepath.Join(root, "projects", toProject, "runs"), 0o755); err != nil {
-			return fmt.Errorf("mkdir destination runs/: %w", err)
-		}
-		if err := git.Run(root, "mv", fromRel, destRel); err != nil {
-			return fmt.Errorf("git mv: %w", err)
-		}
-		md.Project = toProject
-		if err := run.Save(root, md); err != nil {
-			return fmt.Errorf("save run.json: %w", err)
-		}
-		runJSONRel := filepath.Join(destRel, "run.json")
-		if err := git.Run(root, "add", "--", runJSONRel); err != nil {
-			return fmt.Errorf("git add: %w", err)
-		}
-		return git.Run(root, "commit", "-m", msg)
-	})
+	result, err := moveIdea(root, ideaMoveRequest{fromProject, slug, toProject}, nil, false)
 	if err != nil {
 		moePrintf(stderr, "idea: move: %v\n", err)
+		return 1
+	}
+	if result.State == "refused" {
+		moePrintf(stderr, "idea: %s\n", result.Detail)
 		return 1
 	}
 	moePrintf(stdout, "moved idea %s/%s to %s/%s\n", fromProject, slug, toProject, slug)

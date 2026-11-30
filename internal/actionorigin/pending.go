@@ -35,6 +35,7 @@ type effectFile struct {
 	Mode    fs.FileMode
 	Index   string
 	After   []byte
+	Delete  bool `json:",omitempty"`
 }
 
 func pendingPath(root string) string {
@@ -88,7 +89,7 @@ func syncDirs(root, leaf string) error {
 	}
 }
 
-func validEffectPath(path string) bool {
+func validRunEffectPath(path string) bool {
 	p := strings.Split(filepath.ToSlash(path), "/")
 	if len(p) < 5 || p[0] != "projects" || !token.MatchString(p[1]) || p[2] != "runs" || !token.MatchString(p[3]) {
 		return false
@@ -97,6 +98,38 @@ func validEffectPath(path string) bool {
 		return p[4] == "run.json" || p[4] == "inputs.json"
 	}
 	return len(p) == 7 && p[4] == "documents" && token.MatchString(p[5]) && p[6] == "content.md"
+}
+
+// effectMatches restricts each persisted rollback to its exact domain files.
+func effectMayDelete(bound trailers.Block, path string) bool {
+	if strings.HasPrefix(bound.ConversationTarget, "chore/") {
+		return true
+	}
+	parts := strings.Split(bound.ConversationTarget, "/")
+	return len(parts) == 4 && parts[0] == "idea-move" && strings.HasPrefix(path, "projects/"+parts[1]+"/runs/"+parts[3]+"/")
+}
+
+func effectMatches(bound trailers.Block, path string) bool {
+	parts := strings.Split(bound.ConversationTarget, "/")
+	if len(parts) == 2 && parts[0] == "lore" && token.MatchString(parts[1]) {
+		return path == "lore/"+parts[1]+".md"
+	}
+	if len(parts) == 3 && parts[0] == "knowledge" && token.MatchString(parts[1]) && token.MatchString(parts[2]) {
+		base := "projects/" + parts[1] + "/knowledge/"
+		return path == base+"index.md" || path == base+"topics/"+parts[2]+".md"
+	}
+	if len(parts) == 3 && parts[0] == "chore" && token.MatchString(parts[1]) && token.MatchString(parts[2]) {
+		base := "projects/" + parts[1] + "/chores/" + parts[2] + "/"
+		return path == base+"chore.json" || path == base+"prompt.md"
+	}
+	if len(parts) == 4 && parts[0] == "idea-move" && token.MatchString(parts[1]) && token.MatchString(parts[2]) &&
+		token.MatchString(parts[3]) && parts[1] != parts[2] && bound.Project == parts[2] && bound.Run == parts[3] &&
+		filepath.IsLocal(path) && filepath.Clean(path) == path {
+		return strings.HasPrefix(path, "projects/"+parts[1]+"/runs/"+parts[3]+"/") ||
+			strings.HasPrefix(path, "projects/"+parts[2]+"/runs/"+parts[3]+"/")
+	}
+	return bound.ConversationTarget == "" && validRunEffectPath(path) &&
+		strings.HasPrefix(path, filepath.Join("projects", bound.Project, "runs", bound.Run)+"/")
 }
 
 // Write publishes only selected origin-bearing domain files. A new run supplies
@@ -120,13 +153,13 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 	}
 	sort.Strings(paths)
 	for _, path := range paths {
-		if !validEffectPath(path) {
+		if !effectMatches(bound, path) {
 			return fmt.Errorf("conversation action: invalid effect path %s", path)
 		}
 		if err := safeParents(root, path); err != nil {
 			return err
 		}
-		f := effectFile{Path: path, After: files[path]}
+		f := effectFile{Path: path, After: files[path], Delete: files[path] == nil && effectMayDelete(bound, path)}
 		info, e := os.Lstat(filepath.Join(root, path))
 		if e == nil {
 			if !info.Mode().IsRegular() {
@@ -201,11 +234,11 @@ func Write(root string, bound trailers.Block, files map[string][]byte, owned, me
 		err = errors.Join(err, recoveryErr)
 	}()
 	for _, f := range p.Files {
-		if err = publish(root, f.Path, f.After, 0644); err != nil {
+		if err = publishEffect(root, f); err != nil {
 			return err
 		}
 	}
-	args := append([]string{"add", "--"}, paths...)
+	args := append([]string{"add", "-A", "--"}, paths...)
 	if err = git.Run(root, args...); err != nil {
 		return err
 	}
@@ -221,26 +254,32 @@ func validateIndex(index, path string) error {
 	return nil
 }
 func (p pendingEffect) validate() error {
-	if p.Version != 1 || p.Head == "" || len(p.Files) == 0 || p.Bound.ConversationAction == "" || p.Bound.Project == "" || p.Bound.Run == "" {
+	if p.Version != 1 || p.Head == "" || len(p.Files) == 0 || p.Bound.ConversationAction == "" {
 		return errors.New("conversation action: invalid recovery receipt")
 	}
 
 	action := strings.Split(p.Bound.ConversationAction, "/")
 	oid, e := hex.DecodeString(p.Head)
 	digest, de := hex.DecodeString(p.Bound.ConversationArguments)
-	if e != nil || (len(oid) != 20 && len(oid) != 32) || de != nil || len(digest) != 32 || len(action) != 2 || action[0] != p.Bound.ConversationTurn || !token.MatchString(action[1]) || !token.MatchString(p.Bound.Conversation) || !token.MatchString(p.Bound.ConversationTurn) || !token.MatchString(p.Bound.ConversationMessage) || !token.MatchString(p.Bound.Project) || !token.MatchString(p.Bound.Run) {
+	if e != nil || (len(oid) != 20 && len(oid) != 32) || de != nil || len(digest) != 32 || len(action) != 2 || action[0] != p.Bound.ConversationTurn || !token.MatchString(action[1]) || !token.MatchString(p.Bound.Conversation) || !token.MatchString(p.Bound.ConversationTurn) || !token.MatchString(p.Bound.ConversationMessage) {
 		return errors.New("conversation action: malformed recovery identity")
 	}
+	if p.Bound.ConversationTarget == "" && (!token.MatchString(p.Bound.Project) || !token.MatchString(p.Bound.Run)) {
+		return errors.New("conversation action: missing run effect identity")
+	}
 	scope := filepath.Join("projects", p.Bound.Project, "runs", p.Bound.Run)
-	if p.Owned != "" && p.Owned != scope {
+	if p.Owned != "" && (p.Bound.ConversationTarget != "" || p.Owned != scope) {
 		return errors.New("conversation action: invalid owned directory")
 	}
 	seen := map[string]bool{}
 	for _, f := range p.Files {
-		if !validEffectPath(f.Path) || !strings.HasPrefix(f.Path, scope+"/") || seen[f.Path] {
+		if !effectMatches(p.Bound, f.Path) || seen[f.Path] {
 			return errors.New("conversation action: invalid recovery paths")
 		}
 		seen[f.Path] = true
+		if f.Delete && (!f.Existed || f.Index == "" || !effectMayDelete(p.Bound, f.Path)) {
+			return errors.New("conversation action: invalid removal receipt")
+		}
 		if err := validateIndex(f.Index, f.Path); err != nil {
 			return err
 		}
@@ -294,14 +333,15 @@ func Recover(root string) (removed string, err error) {
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return "", e
 		}
-		if !(e == nil && bytes.Equal(current, f.After)) && !((e == nil) == f.Existed && bytes.Equal(current, f.Before)) {
+		after := (f.Delete && errors.Is(e, os.ErrNotExist)) || (!f.Delete && e == nil && bytes.Equal(current, f.After))
+		if !after && !((e == nil) == f.Existed && bytes.Equal(current, f.Before)) {
 			return "", fmt.Errorf("conversation action: effect path changed: %s", f.Path)
 		}
 		if info, e := os.Lstat(path); e == nil {
 			if !info.Mode().IsRegular() {
 				return "", fmt.Errorf("conversation action: effect path is not regular: %s", f.Path)
 			}
-			if !(bytes.Equal(current, f.After) && info.Mode().Perm() == 0644) && !(f.Existed && bytes.Equal(current, f.Before) && info.Mode().Perm() == f.Mode) {
+			if !(!f.Delete && bytes.Equal(current, f.After) && info.Mode().Perm() == 0644) && !(f.Existed && bytes.Equal(current, f.Before) && info.Mode().Perm() == f.Mode) {
 				return "", fmt.Errorf("conversation action: effect mode changed: %s", f.Path)
 			}
 		}
@@ -309,7 +349,7 @@ func Recover(root string) (removed string, err error) {
 		if e != nil {
 			return "", e
 		}
-		if index != f.Index {
+		if index != f.Index && !(f.Delete && index == "") {
 			fields := strings.Fields(index)
 			if len(fields) != 4 || fields[0] != "100644" || fields[2] != "0" {
 				return "", fmt.Errorf("conversation action: effect index changed: %s", f.Path)
@@ -318,7 +358,7 @@ func Recover(root string) (removed string, err error) {
 			if e != nil {
 				return "", e
 			}
-			if !bytes.Equal([]byte(staged), f.After) {
+			if f.Delete || !bytes.Equal([]byte(staged), f.After) {
 				return "", fmt.Errorf("conversation action: effect index changed: %s", f.Path)
 			}
 		}
@@ -332,7 +372,15 @@ func Recover(root string) (removed string, err error) {
 		if e == nil && !bytes.HasPrefix(f.After, tmp) && !bytes.HasPrefix(f.Before, tmp) {
 			return "", fmt.Errorf("conversation action: temporary file changed: %s", f.Path)
 		}
-		if committed {
+		if committed && f.Delete {
+			entry, err := git.Output(root, "ls-tree", "HEAD", "--", f.Path)
+			if err != nil {
+				return "", err
+			}
+			if entry != "" {
+				return "", fmt.Errorf("conversation action: removed effect subsequently recreated: %s", f.Path)
+			}
+		} else if committed {
 			canonical, e := git.Output(root, "show", "HEAD:"+f.Path)
 			if e != nil {
 				return "", e
@@ -375,7 +423,12 @@ func Recover(root string) (removed string, err error) {
 			return "", e
 		}
 		index := f.Index
-		if committed {
+		if committed && f.Delete {
+			index = ""
+			if err = publishEffect(root, f); err != nil {
+				return "", err
+			}
+		} else if committed {
 			entry, e := git.Output(root, "ls-tree", "HEAD", "--", f.Path)
 			if e != nil {
 				return "", e
@@ -385,7 +438,7 @@ func Recover(root string) (removed string, err error) {
 				return "", errors.New("conversation action: committed effect index missing")
 			}
 			index = fields[0] + " " + fields[2] + " 0\t" + f.Path
-			if err = publish(root, f.Path, f.After, 0644); err != nil {
+			if err = publishEffect(root, f); err != nil {
 				return "", err
 			}
 		} else if f.Existed {
@@ -446,6 +499,16 @@ func Recover(root string) (removed string, err error) {
 }
 
 // A fixed, receipted temporary name makes a killed publication recoverable too.
+func publishEffect(root string, f effectFile) error {
+	if !f.Delete {
+		return publish(root, f.Path, f.After, 0644)
+	}
+	if err := os.Remove(filepath.Join(root, f.Path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 func publish(root, path string, body []byte, mode fs.FileMode) error {
 	abs := filepath.Join(root, path)
 	if err := os.MkdirAll(filepath.Dir(abs), 0755); err != nil {

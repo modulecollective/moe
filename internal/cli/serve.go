@@ -22,7 +22,7 @@ import (
 )
 
 func init() {
-	Register(&Command{
+	Register(&Command{CLIOnly: true,
 		Name:    "serve",
 		Summary: "run the moe server",
 		Run:     runServe,
@@ -134,8 +134,8 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 // set — they come from flags and env in runServe, and from the test
 // directly in tests.
 func serveOptions(root string, stderr io.Writer) serve.Options {
-	actions, resolvers := conversationActions(root)
 	return serve.Options{
+		ConversationCatalog: mustCommandCatalog(root),
 		ConversationWorker: func(ctx context.Context, x conversation.Execution, emit func(string, any) error) (conversation.WorkerResult, error) {
 			bin, err := os.Executable()
 			if err != nil {
@@ -143,12 +143,9 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 			}
 			return conversation.ProcessWorker(root, bin, "conversation-worker")(ctx, x, emit)
 		},
-		ConversationActions:          actions,
-		ConversationReconcileActions: resolvers,
-		ConversationReadTools:        conversationReadTools(root),
-		SurveyAdmission:              func(now time.Time) run.SurveyAdmission { return surveyAdmissionState(root, now) },
-		Root:                         root,
-		Logger:                       stderr,
+		SurveyAdmission: func(now time.Time) run.SurveyAdmission { return surveyAdmissionState(root, now) },
+		Root:            root,
+		Logger:          stderr,
 		// The resident heartbeat's gate. Serve owns the clock, the
 		// backoff and the child; every question that needs the journal,
 		// the chain graph or the workflow registry is answered on this

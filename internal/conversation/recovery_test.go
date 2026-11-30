@@ -130,13 +130,11 @@ func TestUnknownRecoveryInhibitsOnlyMatchingOperation(t *testing.T) {
 	original, action := interruptedAction(t, store)
 	entered := make(chan Execution, 1)
 	c := startCoordinator(t, store, CoordinatorOptions{
-		ReconcileActions: map[string]ActionResolver{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
-			return ActionResult{State: "unknown", Detail: "receipt host cannot be reached"}, nil
-		}},
-		ReadTools: map[string]ReadToolHandler{"read_state": func(context.Context, json.RawMessage) (any, error) { return "current diagnosis", nil }},
-		Actions: map[string]ActionHandler{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+		Catalog: Catalog{testStateTool(func(context.Context, json.RawMessage) (any, error) { return "current diagnosis", nil }), testActionTool(action.Kind, action.Target, func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
 			return ActionResult{State: "pending delivery"}, nil
-		}},
+		}, func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			return ActionResult{State: "unknown", Detail: "receipt host cannot be reached"}, nil
+		})},
 		Worker: func(ctx context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
 			if err := emit(Status, TurnStatus{State: "replying"}); err != nil {
 				return WorkerResult{}, err
@@ -167,6 +165,7 @@ func TestUnknownRecoveryInhibitsOnlyMatchingOperation(t *testing.T) {
 		t.Fatalf("new ID bypassed unknown target: %v", err)
 	}
 	retry.Target = "moe/independent"
+	retry.Arguments = json.RawMessage(`{"text":"original note","target":"moe/independent"}`)
 	if _, err := c.Do(context.Background(), x.Generation, retry); err != nil {
 		t.Fatalf("independent target blocked: %v", err)
 	}
@@ -184,9 +183,9 @@ func TestResolverFailureReleasesOwnerAndStartsNoWorker(t *testing.T) {
 			t.Error("worker started before reconciliation")
 			return WorkerResult{}, nil
 		},
-		ReconcileActions: map[string]ActionResolver{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+		Catalog: Catalog{testActionTool(action.Kind, action.Target, nil, func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
 			return ActionResult{}, errors.New("journal unavailable")
-		}},
+		})},
 	})
 	if err == nil || !strings.Contains(err.Error(), "journal unavailable") {
 		t.Fatalf("lookup failure was hidden: %v", err)
@@ -321,16 +320,15 @@ func TestRecoveryDuringActiveReplyInvalidatesItsNativeCheckpoint(t *testing.T) {
 	release := make(chan struct{})
 	nextHistory := make(chan Bootstrap, 1)
 	c := startCoordinator(t, store, CoordinatorOptions{
-		ReconcileActions: map[string]ActionResolver{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+		Catalog: Catalog{testActionTool(action.Kind, action.Target, func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+			t.Error("reconciliation repeated the original action")
+			return ActionResult{}, errors.New("unexpected action")
+		}, func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
 			if resolved.Load() {
 				return ActionResult{State: "pending delivery", Reference: "moe/fix#1", Detail: "found the original domain effect"}, nil
 			}
 			return ActionResult{State: "unknown", Detail: "still checking"}, nil
-		}},
-		Actions: map[string]ActionHandler{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
-			t.Error("reconciliation repeated the original action")
-			return ActionResult{}, errors.New("unexpected action")
-		}},
+		})},
 		Worker: func(ctx context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
 			if err := emit(Assistant, Message{ID: "reply", Text: "original assistant reply"}); err != nil {
 				return WorkerResult{}, err
@@ -395,12 +393,12 @@ func TestRecoveryDuringSpoolPublicationReachesTheQueuedReply(t *testing.T) {
 	release := make(chan struct{})
 	nextHistory := make(chan Bootstrap, 1)
 	c := startCoordinator(t, store, CoordinatorOptions{
-		ReconcileActions: map[string]ActionResolver{action.Kind: func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
+		Catalog: Catalog{testActionTool(action.Kind, action.Target, nil, func(context.Context, Action, *actionorigin.Origin) (ActionResult, error) {
 			if resolved.Load() {
 				return ActionResult{State: "pending delivery", Reference: "moe/fix#1", Detail: "found the original note delivery receipt"}, nil
 			}
 			return ActionResult{State: "unknown", Detail: "still checking"}, nil
-		}},
+		})},
 		Worker: func(_ context.Context, x Execution, emit func(string, any) error) (WorkerResult, error) {
 			text := "ordinary reply"
 			if x.Turn.Reference.RequestID == "asking-about-note" {

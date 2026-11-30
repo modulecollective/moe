@@ -34,7 +34,7 @@ import (
 // captures have. Every successful stage turn already harvests on exit;
 // the verb is manual recovery for a turn whose harvest failed.
 func harvestCommand(workflow string) *Command {
-	return &Command{
+	return &Command{Shared: []sharedOperation{harvestRunOperation(workflow)},
 		Name:    "harvest",
 		Summary: "re-harvest a run's followups.md and feedback/*.md without closing it",
 		Run: func(args []string, stdout, stderr io.Writer) int {
@@ -125,7 +125,7 @@ func runHarvest(workflow string, args []string, stdout, stderr io.Writer) int {
 // session on a capture run files followups and lore like any other
 // stage, and capture close deliberately skips harvest, so refusing here
 // would leave those captures with no path at all.
-func harvestRunInProcess(root, workflow, projectID, runID string) error {
+func harvestRunInProcess(root, workflow, projectID, runID string, extra ...trailers.Block) error {
 	if err := requireProject(root, projectID); err != nil {
 		return err
 	}
@@ -163,6 +163,9 @@ func harvestRunInProcess(root, workflow, projectID, runID string) error {
 			Workflow: workflow,
 			Consent:  walkConsent(),
 		}.String()
+	for _, bound := range extra {
+		msg += bound.String()
+	}
 	return repolock.With(root, repolock.Options{
 		Purpose: workflow + "-harvest",
 		Run:     projectID + "/" + runID,

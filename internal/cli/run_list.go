@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
+	"github.com/modulecollective/moe/internal/conversation"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
@@ -16,12 +19,48 @@ import (
 // moe ui paints, so the list and the board cannot disagree.
 func init() {
 	g := NewCommandGroup("run", "runs across the bureaucracy")
-	g.Register(&Command{
+	g.Register(&Command{Shared: []sharedOperation{runListOperation},
 		Name:    "list",
 		Summary: "list active runs, one tab-separated line each (--all adds completed)",
 		Run:     runRunList,
 	})
+	registerRunReads(g)
+	registerRunDiagnosis(g)
+	registerRunAdvance(g)
 	RegisterGroup(g)
+}
+
+type runListRequest struct {
+	Project  string `json:"project"`
+	Workflow string `json:"workflow"`
+	All      bool   `json:"all"`
+}
+
+var runListOperation = sharedRead("", "List active runs, with completed runs included when all is true.",
+	properties{"project": textProperty, "workflow": textProperty, "all": conversation.ToolProperty{Type: "boolean"}}, nil, listRuns)
+
+func listRuns(_ context.Context, root string, q runListRequest) ([]dash.Row, error) {
+	if q.Project != "" {
+		if err := requireProject(root, q.Project); err != nil {
+			return nil, err
+		}
+	}
+	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{ProjectFilter: q.Project, WorkflowFilter: q.Workflow})
+	if err != nil {
+		return nil, err
+	}
+	var rows []dash.Row
+	for _, bucket := range []dash.Bucket{dash.BucketActiveRuns, dash.BucketCompletedRuns} {
+		if bucket == dash.BucketCompletedRuns && !q.All {
+			break
+		}
+		for _, row := range snap.Rows {
+			if row.Bucket == bucket {
+				rows = append(rows, row)
+			}
+		}
+	}
+	return rows, nil
 }
 
 func runRunList(args []string, stdout, stderr io.Writer) int {
@@ -48,27 +87,13 @@ func runRunList(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	if *project != "" {
-		if err := requireProject(root, *project); err != nil {
-			moePrintf(stderr, "%v\n", err)
-			return 1
-		}
-	}
-	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{ProjectFilter: *project, WorkflowFilter: *workflow})
+	rows, err := listRuns(context.Background(), root, runListRequest{*project, *workflow, *all})
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
-	buckets := []dash.Bucket{dash.BucketActiveRuns}
-	if *all {
-		buckets = append(buckets, dash.BucketCompletedRuns)
-	}
-	for _, b := range buckets {
-		for _, r := range snap.Rows {
-			if r.Bucket == b {
-				fmt.Fprintf(stdout, "%s/%s\t%s\t%s\n", r.Project, r.Run, r.Workflow, dash.NoteWithControl(r))
-			}
-		}
+	for _, row := range rows {
+		fmt.Fprintln(stdout, strings.Join([]string{row.Project + "/" + row.Run, row.Workflow, dash.NoteWithControl(row)}, "\t"))
 	}
 	return 0
 }

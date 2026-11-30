@@ -57,10 +57,8 @@ type ActionHandler func(context.Context, Action, *actionorigin.Origin) (ActionRe
 type ActionResolver func(context.Context, Action, *actionorigin.Origin) (ActionResult, error)
 
 type CoordinatorOptions struct {
-	Worker           Worker
-	Actions          map[string]ActionHandler
-	ReconcileActions map[string]ActionResolver
-	ReadTools        map[string]ReadToolHandler
+	Catalog Catalog
+	Worker  Worker
 	// Serialize is serve's short journal-write gate, also used by its other HTTP
 	// writers. It is not repolock; domain writers still take their own repo lock.
 	Serialize func(func() error) error
@@ -116,6 +114,9 @@ type Coordinator struct {
 func NewCoordinator(root string, opts CoordinatorOptions) (*Coordinator, error) {
 	if opts.Worker == nil {
 		return nil, errors.New("conversation: worker is required")
+	}
+	if err := opts.Catalog.Validate(); err != nil {
+		return nil, err
 	}
 	owner, err := Acquire(root)
 	if err != nil {
@@ -323,23 +324,6 @@ func (c *Coordinator) Read(id string) (Turn, error) {
 		turn.Events = cloneEvents(a.events)
 	}
 	return turn, nil
-}
-
-func (c *Coordinator) Page(before uint64, limit int) ([]Turn, error) {
-	turns, err := c.store.Page(before, limit)
-	if err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if a := c.active; a != nil {
-		for i := range turns {
-			if turns[i].Reference.ID == a.turn.Reference.ID && len(a.events) > len(turns[i].Events) {
-				turns[i].Events = cloneEvents(a.events)
-			}
-		}
-	}
-	return turns, nil
 }
 
 // Cancel takes effect at the same short boundary as an action. The worker is
@@ -763,9 +747,12 @@ func (c *Coordinator) Do(ctx context.Context, generation string, action Action) 
 		if action.MessageID != message.MessageID || action.Outcome != "" || action.Reference != "" || action.Detail != "" {
 			return ErrExpired
 		}
-		handler := c.opts.Actions[action.Kind]
-		if handler == nil {
+		tool, registered := c.opts.Catalog.Lookup(action.Kind)
+		if !registered || tool.Apply == nil {
 			return errors.New("conversation: unsupported action")
+		}
+		if err := validateAction(tool, action); err != nil {
+			return err
 		}
 		for _, e := range a.spool.Events() {
 			if e.Kind != ActionIntent && e.Kind != ActionOutcome {
@@ -804,7 +791,7 @@ func (c *Coordinator) Do(ctx context.Context, generation string, action Action) 
 			c.fail(err)
 			return err
 		}
-		result, err = handler(ctx, action, &actionorigin.Origin{Conversation: state.ID, Turn: a.turn.Reference.ID, Message: message.MessageID, Action: action.ID})
+		result, err = tool.Apply(ctx, action, &actionorigin.Origin{Conversation: state.ID, Turn: a.turn.Reference.ID, Message: message.MessageID, Action: action.ID})
 		if err != nil {
 			c.fail(err)
 			return err

@@ -433,7 +433,7 @@ func TestSDLCCloseAllowsNeverStartedCode(t *testing.T) {
 }
 
 // TestChatCloseRefusesEmptyCanvas: the gate is shared across workflows;
-// chat gets the same refusal, with the chat-shaped reopen hint.
+// archived chat gets a history-restoration hint.
 func TestChatCloseRefusesEmptyCanvas(t *testing.T) {
 	root := seedCloseFixture(t, "tele", "chat-empty", "chat", run.StatusInProgress)
 	addDocEntryAndCommit(t, root, "tele", "chat-empty", "chat", "")
@@ -448,8 +448,8 @@ func TestChatCloseRefusesEmptyCanvas(t *testing.T) {
 	if !strings.Contains(errb.String(), "documents/chat/content.md is empty") {
 		t.Fatalf("chat refusal should name the chat canvas: %q", errb.String())
 	}
-	if !strings.Contains(errb.String(), "moe chat chat tele/chat-empty") {
-		t.Fatalf("chat refusal should suggest the chat verb: %q", errb.String())
+	if !strings.Contains(errb.String(), "restore the file from git history") {
+		t.Fatalf("chat refusal should suggest restoring history: %q", errb.String())
 	}
 }
 

@@ -22,7 +22,7 @@ import (
 // derivation, collision suffixing, git commit, next-stage hint) lives
 // in runNew.
 func newRunCommand(workflowName string) *Command {
-	return &Command{
+	return &Command{CLIOnly: true,
 		Name:    "new",
 		Summary: "open a new run in this workflow",
 		Run: func(args []string, stdout, stderr io.Writer) int {
@@ -56,9 +56,6 @@ func newRunCommand(workflowName string) *Command {
 // commit. Two commits total — not one, since the status bump lives
 // on its own.
 func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
-	if workflowName == chatWorkflow {
-		return runChat(args, stdout, stderr)
-	}
 	fs := flag.NewFlagSet(workflowName+" new", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fromIdea := fs.String("from-idea", "", "promote an open idea run (by `<project>/<slug>`) into a new run, seeding the first-stage doc from its canvas")

@@ -21,6 +21,8 @@
 package runopen
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -340,6 +342,18 @@ func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, co
 // run.ErrNothingToCommit when the idea already carries this exact tag —
 // callers treat that as success.
 func TagIdea(root, projectID, slug, workflow string, designOnly bool) error {
+	return TagIdeaWithOrigin(root, projectID, slug, workflow, designOnly, nil, false)
+}
+
+func TagIdeaWithOrigin(root, projectID, slug, workflow string, designOnly bool, origin *actionorigin.Origin, recoverOnly bool) error {
+	bound, err := origin.Bind(struct {
+		Kind, Project, Slug, Workflow string
+		DesignOnly                    bool
+	}{"tag-idea", projectID, slug, workflow, designOnly})
+	if err != nil {
+		return err
+	}
+	bound.Run, bound.Project, bound.Workflow = slug, projectID, dash.IdeaWorkflow
 	if designOnly && workflow == "" {
 		return fmt.Errorf("%w: cannot untag %s/%s design-only — design-only narrows a tag, it is not one", ErrNotTaggableIdea, projectID, slug)
 	}
@@ -352,12 +366,7 @@ func TagIdea(root, projectID, slug, workflow string, designOnly bool) error {
 		subject = fmt.Sprintf("Untag idea %s/%s", projectID, slug)
 		purpose = "idea-untag"
 	}
-	msg := subject + "\n\n" +
-		trailers.Block{
-			Run:      slug,
-			Project:  projectID,
-			Workflow: dash.IdeaWorkflow,
-		}.String()
+	msg := subject + "\n\n" + bound.String()
 	runJSONRel := filepath.Join(run.Dir(projectID, slug), "run.json")
 	// Read and check inside the lock: an idea promoted or closed while
 	// the caller waited must refuse, not have its old status saved back.
@@ -365,6 +374,9 @@ func TagIdea(root, projectID, slug, workflow string, designOnly bool) error {
 		Purpose: purpose,
 		Run:     projectID + "/" + slug,
 	}, func() error {
+		if found, err := checkCaptureOrigin(root, bound, recoverOnly); found || err != nil {
+			return err
+		}
 		md, err := run.Load(root, projectID, slug)
 		if err != nil {
 			return err
@@ -381,6 +393,9 @@ func TagIdea(root, projectID, slug, workflow string, designOnly bool) error {
 		}
 		md.PromoteTo = workflow
 		md.DesignOnly = designOnly
+		if origin != nil {
+			return writeCaptureMetadata(root, bound, msg, runJSONRel, md)
+		}
 		if err := run.Save(root, md); err != nil {
 			return err
 		}
@@ -402,17 +417,13 @@ var ErrNotAdvanceable = errors.New("runopen: not an advanceable stage")
 
 // advanceMarker writes the empty stage-done commit. Only the guarded writer
 // below may call it, with the repository lock held.
-func advanceMarker(root string, md *run.Metadata, docID, consent string) error {
+func advanceMarker(root string, md *run.Metadata, docID string, opts AdvanceOptions) error {
 	msg := "Advance " + docID + " for " + md.Project + "/" + md.ID + "\n\n" +
 		trailers.Block{
-			Run:      md.ID,
-			Project:  md.Project,
-			Workflow: md.Workflow,
-			Document: docID,
-			Kind:     trailers.KindAdvance,
-			Consent:  consent,
-		}.String()
-	return git.Run(root, "commit", "--allow-empty", "-m", msg)
+			Run: md.ID, Project: md.Project, Workflow: md.Workflow,
+			Document: docID, Kind: trailers.KindAdvance, Consent: opts.Consent,
+		}.String() + opts.Origin.String()
+	return git.Run(root, "commit", "--only", "--allow-empty", "-m", msg)
 }
 
 // AdvanceOptions carries caller-specific, read-only eligibility validation.
@@ -424,6 +435,7 @@ func advanceMarker(root string, md *run.Metadata, docID, consent string) error {
 // external caller, and MarkAdvanced takes the guard itself, so a run
 // another invocation is deciding about refuses with *runowner.BusyError.
 type AdvanceOptions struct {
+	Origin   trailers.Block
 	Consent  string
 	Validate func(*run.Metadata) (string, error)
 	Owner    *runowner.Handle
@@ -473,7 +485,7 @@ func MarkAdvanced(root, projectID, slug, docID string, options ...AdvanceOptions
 		if sha == "" {
 			return fmt.Errorf("%w: %s has no work turn to advance past", ErrNotAdvanceable, docID)
 		}
-		return advanceMarker(root, md, docID, opts.Consent)
+		return advanceMarker(root, md, docID, opts)
 	})
 }
 
@@ -564,6 +576,10 @@ func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 // block, and lock purpose keep each workflow's history greppable while
 // the flip itself lives in exactly one place.
 func Reopen(root string, md *run.Metadata, owner *runowner.Handle) error {
+	return reopen(root, md, owner, trailers.Block{})
+}
+
+func reopen(root string, md *run.Metadata, owner *runowner.Handle, bound trailers.Block) error {
 	if !owner.Owns(root, md.Project, md.ID) {
 		return errors.New("reopen requires held run ownership")
 	}
@@ -575,12 +591,8 @@ func Reopen(root string, md *run.Metadata, owner *runowner.Handle) error {
 		return errors.New("reopen requires expected terminal status")
 	}
 	runJSONRel := filepath.Join(run.Dir(md.Project, md.ID), "run.json")
-	msg := fmt.Sprintf("Reopen %s %s/%s\n\n", md.Workflow, md.Project, md.ID) +
-		trailers.Block{
-			Run:      md.ID,
-			Project:  md.Project,
-			Workflow: md.Workflow,
-		}.String()
+	bound.Run, bound.Project, bound.Workflow = md.ID, md.Project, md.Workflow
+	msg := fmt.Sprintf("Reopen %s %s/%s\n\n", md.Workflow, md.Project, md.ID) + bound.String()
 	return repolock.With(root, repolock.Options{
 		Purpose: md.Workflow + "-reopen",
 		Run:     md.Project + "/" + md.ID,
@@ -612,6 +624,13 @@ func Reopen(root string, md *run.Metadata, owner *runowner.Handle) error {
 			return err
 		}
 		fresh.Status = run.StatusInProgress
+		if bound.ConversationAction != "" {
+			if err := writeCaptureMetadata(root, bound, msg, runJSONRel, fresh); err != nil {
+				return err
+			}
+			*md = *fresh
+			return nil
+		}
 		if err := run.Save(root, fresh); err != nil {
 			return previous.restore(root, err)
 		}
@@ -628,7 +647,11 @@ func Reopen(root string, md *run.Metadata, owner *runowner.Handle) error {
 // resolve through MoE-Promoted-To and be closed, otherwise reopening
 // would create two live owners of the same intent or resurrect shipped
 // work. The flip itself routes through Reopen.
-func ReopenIdea(root, projectID, slug string) (err error) {
+func ReopenIdea(root, projectID, slug string) error {
+	return ReopenIdeaWithReceipt(root, projectID, slug, trailers.Block{})
+}
+
+func ReopenIdeaWithReceipt(root, projectID, slug string, bound trailers.Block) (err error) {
 	owner, err := runowner.Acquire(root, projectID, slug)
 	if err != nil {
 		return err
@@ -651,14 +674,18 @@ func ReopenIdea(root, projectID, slug string) (err error) {
 	default:
 		return fmt.Errorf("%w: idea %s/%s is %s, not closed or promoted", ErrNotReopenableIdea, projectID, slug, md.Status)
 	}
-	return Reopen(root, md, owner)
+	return reopen(root, md, owner, bound)
 }
 
 // ReopenIntent flips a closed intent back to in_progress under the same
 // slug, so every run linked to it stays linked. A machine close's
 // closed_by mark survives the flip: it is what keeps the pulse from
 // closing the intent again on the same evidence.
-func ReopenIntent(root, projectID, slug string) (err error) {
+func ReopenIntent(root, projectID, slug string) error {
+	return ReopenIntentWithReceipt(root, projectID, slug, trailers.Block{})
+}
+
+func ReopenIntentWithReceipt(root, projectID, slug string, bound trailers.Block) (err error) {
 	owner, err := runowner.Acquire(root, projectID, slug)
 	if err != nil {
 		return err
@@ -674,7 +701,7 @@ func ReopenIntent(root, projectID, slug string) (err error) {
 	if md.Status != run.StatusClosed {
 		return fmt.Errorf("%w: intent %s/%s is %s, not closed", ErrNotReopenableIntent, projectID, slug, md.Status)
 	}
-	return Reopen(root, md, owner)
+	return reopen(root, md, owner, bound)
 }
 
 func verifyPromotedDestinationClosed(root, projectID, slug string) error {
@@ -737,13 +764,8 @@ var ErrCaptureChanged = errors.New("runopen: capture changed since it was opened
 // in-progress capture (defence in depth — promoted ideas are owned by
 // the destination's design stage and must not be rewritten through
 // this path).
-//
-// The CLI's `moe idea edit` / `moe intent edit` do not migrate here:
-// their editor flow writes the file in place via $EDITOR and a body-in
-// API doesn't fit cleanly. The trailer block is the same shape
-// (run.WorkTurnSubject, MoE-Run / MoE-Project / MoE-Workflow / MoE-Document).
 func EditCapture(root, projectID, slug, body string) error {
-	return editCapture(root, projectID, slug, nil, body)
+	return editCapture(root, projectID, slug, nil, "", "", body, nil, false)
 }
 
 // EditCaptureChecked is EditCapture for an editor held open a while (moe
@@ -752,28 +774,47 @@ func EditCapture(root, projectID, slug, body string) error {
 // returns ErrCaptureChanged, ErrNotCapture or the reservation error and
 // writes nothing.
 func EditCaptureChecked(root, projectID, slug, expected, body string) error {
-	return editCapture(root, projectID, slug, &expected, body)
+	return editCapture(root, projectID, slug, &expected, "", "", body, nil, false)
 }
 
 // editCapture is the one writer behind both: read, validate, write and
 // commit inside the repository lock, so a close, promotion or another
 // save cannot land between the check and the write. A failed commit
 // puts the canvas and its index entry back as they were.
-func editCapture(root, projectID, slug string, expected *string, body string) error {
-	preflight, err := run.Load(root, projectID, slug)
+func EditCaptureWithOrigin(root, projectID, slug, workflow, revision, body string, origin *actionorigin.Origin, recoverOnly bool) error {
+	if revision == "" {
+		return ErrCaptureChanged
+	}
+	return editCapture(root, projectID, slug, nil, workflow, revision, body, origin, recoverOnly)
+}
+
+func editCapture(root, projectID, slug string, expected *string, workflow, revision, body string, origin *actionorigin.Origin, recoverOnly bool) error {
+	bound, err := origin.Bind(struct{ Kind, Project, Slug, Workflow, Revision, Body string }{"edit-capture", projectID, slug, workflow, revision, body})
 	if err != nil {
 		return err
 	}
+	bound.Project, bound.Run = projectID, slug
+	purpose := workflow
+	if purpose == "" {
+		preflight, err := run.Load(root, projectID, slug)
+		if err != nil {
+			return err
+		}
+		purpose = preflight.Workflow
+	}
 	return repolock.With(root, repolock.Options{
-		Purpose: preflight.Workflow + "-edit",
+		Purpose: purpose + "-edit",
 		Run:     projectID + "/" + slug,
 	}, func() error {
+		if found, err := checkCaptureOrigin(root, bound, recoverOnly); found || err != nil {
+			return err
+		}
 		md, err := run.Load(root, projectID, slug)
 		if err != nil {
 			return err
 		}
 		docID, ok := dash.CaptureDocID(md.Workflow)
-		if !ok || md.Status != run.StatusInProgress {
+		if !ok || md.Status != run.StatusInProgress || (workflow != "" && md.Workflow != workflow) {
 			return ErrNotCapture
 		}
 		canvasRel := run.ContentPath(projectID, slug, docID)
@@ -782,13 +823,21 @@ func editCapture(root, projectID, slug string, expected *string, body string) er
 		if err != nil {
 			return err
 		}
-		if expected != nil {
+		if expected != nil || revision != "" {
 			if err := session.RequireUnreserved(root, projectID, slug); err != nil {
 				return err
 			}
-			if string(prev.bytes) != *expected {
+			if (expected != nil && string(prev.bytes) != *expected) || (revision != "" && revision != fmt.Sprintf("%x", sha256.Sum256(prev.bytes))) {
 				return ErrCaptureChanged
 			}
+		}
+		bound.Workflow, bound.Document, bound.Kind = md.Workflow, docID, trailers.KindTurn
+		msg := run.WorkTurnSubject(projectID, slug, docID) + "\n\n" + bound.String()
+		if origin != nil {
+			if string(prev.bytes) == body {
+				return run.ErrNothingToCommit
+			}
+			return actionorigin.Write(root, bound, map[string][]byte{canvasRel: []byte(body)}, "", msg)
 		}
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 			return fmt.Errorf("runopen: mkdir doc dir: %w", err)
@@ -796,14 +845,6 @@ func editCapture(root, projectID, slug string, expected *string, body string) er
 		if err := os.WriteFile(abs, []byte(body), 0o644); err != nil {
 			return fmt.Errorf("runopen: write canvas: %w", err)
 		}
-		msg := run.WorkTurnSubject(projectID, slug, docID) + "\n\n" +
-			trailers.Block{
-				Run:      slug,
-				Project:  projectID,
-				Workflow: md.Workflow,
-				Document: docID,
-				Kind:     trailers.KindTurn,
-			}.String()
 		if err := run.StageAndCommit(root, msg, canvasRel); err != nil {
 			return prev.restore(root, err)
 		}
@@ -887,4 +928,23 @@ func FindOpenOrigin(root, projectID string, opts run.Options, origin *actionorig
 		return lookupErr
 	})
 	return
+}
+
+func checkCaptureOrigin(root string, bound trailers.Block, recoverOnly bool) (bool, error) {
+	receipt, found, err := actionorigin.Find(root, bound)
+	if found && (receipt.Project != bound.Project || receipt.Run != bound.Run) {
+		return false, actionorigin.ErrConflict
+	}
+	if err == nil && !found && recoverOnly {
+		return false, actionorigin.ErrMissing
+	}
+	return found, err
+}
+
+func writeCaptureMetadata(root string, bound trailers.Block, msg, path string, md *run.Metadata) error {
+	body, err := json.MarshalIndent(md, "", "  ")
+	if err != nil {
+		return err
+	}
+	return actionorigin.Write(root, bound, map[string][]byte{path: append(body, '\n')}, "", msg)
 }

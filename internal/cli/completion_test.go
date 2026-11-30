@@ -74,8 +74,7 @@ func TestCompleteGroupSubcommands(t *testing.T) {
 			t.Fatalf("sdlc subcommands missing %q: %v", want, got)
 		}
 	}
-	// The retired code and test verbs stay registered (hidden) only to
-	// point at build; completion must not offer them.
+	// Removed stage verbs must be absent from completion.
 	for _, retired := range []string{"code", "test"} {
 		if slices.Contains(got, retired) {
 			t.Fatalf("retired verb %q offered by completion: %v", retired, got)

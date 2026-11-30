@@ -170,29 +170,13 @@ func TestSessionGCHoldsUncertainClaims(t *testing.T) {
 				}
 				retained()
 				listedBranch, _, _ := strings.Cut(out.String(), "\t")
-				// The fixtures have no running owner. Explicit discard remains
-				// reachable after inspecting held work, without deleting the claim.
+				// Explicit discard still requires proof that this owner stopped.
 				out.Reset()
 				errs.Reset()
-				if code := Run([]string{"session", "abandon", listedBranch}, &out, &errs); code != 0 || !strings.Contains(out.String(), "abandoned") {
-					t.Fatalf("explicit abandon: exit=%d stdout=%q stderr=%q", code, out.String(), errs.String())
+				if code := Run([]string{"session", "abandon", listedBranch}, &out, &errs); code != 1 || out.Len() != 0 || !strings.Contains(errs.String(), "claim") && !strings.Contains(errs.String(), "owner") {
+					t.Fatalf("uncertain abandon: exit=%d stdout=%q stderr=%q", code, out.String(), errs.String())
 				}
-				if git.HasRef(root, "refs/heads/"+s.Branch) {
-					t.Error("explicit abandon retained branch")
-				}
-				if _, err := os.Lstat(session.ClaimPath(root, s.Project, s.Run, s.Doc)); !os.IsNotExist(err) {
-					t.Errorf("explicit abandon retained claim: %v", err)
-				}
-				out.Reset()
-				errs.Reset()
-				if code := Run([]string{"session", "list"}, &out, &errs); code != 0 || out.String() != "no open sessions\n" {
-					t.Fatalf("post-abandon list: exit=%d stdout=%q stderr=%q", code, out.String(), errs.String())
-				}
-				if s.WorktreePath != "" {
-					if _, err := os.Stat(s.WorktreePath); !os.IsNotExist(err) {
-						t.Errorf("explicit abandon retained worktree: %v", err)
-					}
-				}
+				retained()
 			})
 		}
 	}

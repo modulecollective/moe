@@ -130,18 +130,6 @@ func TestStageVerbToNamesWorkflowLadder(t *testing.T) {
 	}
 }
 
-// Retirement refuses even a ship request before disk work or execution.
-func TestRetiredChatNewRefusesShip(t *testing.T) {
-	var out, errb bytes.Buffer
-	code := runNew("chat", []string{"--ship", "tele/nope"}, &out, &errb)
-	if code != 2 {
-		t.Fatalf("exit=%d, want 2; stderr=%q", code, errb.String())
-	}
-	if !bytes.Contains(errb.Bytes(), []byte("retired")) {
-		t.Fatalf("expected retirement guidance, got: %q", errb.String())
-	}
-}
-
 // TestChoreOpenShipCascades: `moe chore open --ship` opens the chore's
 // run and hands off to the headless cascade from the first stage — the
 // same shared mint tail, now on chore open. The chore defaults to the

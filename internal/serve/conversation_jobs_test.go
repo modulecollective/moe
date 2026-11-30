@@ -74,10 +74,10 @@ func conversationJobServer(t *testing.T, store *conversation.Store, bin string) 
 	s := newTestServer(t, Options{Root: store.Root, MoeBin: bin, ConversationWorker: func(context.Context, conversation.Execution, func(string, any) error) (conversation.WorkerResult, error) {
 		t.Error("sealed launch request executed a model")
 		return conversation.WorkerResult{}, nil
-	}, ConversationReconcileActions: map[string]conversation.ActionResolver{"start_run": func(_ context.Context, _ conversation.Action, o *actionorigin.Origin) (conversation.ActionResult, error) {
+	}, ConversationCatalog: conversation.Catalog{testLaunchResolver(func(_ context.Context, _ conversation.Action, o *actionorigin.Origin) (conversation.ActionResult, error) {
 		l, err := store.ReadLaunch(conversation.LaunchID(o))
 		return l.Report(), err
-	}}})
+	})}})
 	if err := s.prepareConversation(); err != nil {
 		t.Fatal(err)
 	}
@@ -335,10 +335,10 @@ func TestConversationPreparedStartupReconcilesHostBeforeQueuedModel(t *testing.T
 		}
 		entered <- x
 		return conversation.WorkerResult{}, emit(conversation.Assistant, conversation.Message{ID: "reply", Text: "The host confirmed failure."})
-	}, ConversationReconcileActions: map[string]conversation.ActionResolver{"start_run": func(_ context.Context, _ conversation.Action, _ *actionorigin.Origin) (conversation.ActionResult, error) {
+	}, ConversationCatalog: conversation.Catalog{testLaunchResolver(func(_ context.Context, _ conversation.Action, _ *actionorigin.Origin) (conversation.ActionResult, error) {
 		got, err := store.ReadLaunch(l.ID)
 		return got.Report(), err
-	}}})
+	})}})
 	if err := s.prepareConversation(); err != nil {
 		t.Fatal(err)
 	}
@@ -896,5 +896,16 @@ func TestConversationRexRetriesAcknowledgedCleanup(t *testing.T) {
 				t.Fatalf("cleanup replayed launch or acknowledgment: %q", fake.calls())
 			}
 		})
+	}
+}
+
+func testLaunchResolver(resolve conversation.ActionResolver) conversation.Tool {
+	return conversation.Tool{
+		Definition: conversation.NewToolDefinition("start_run", "Fixture launch.", map[string]conversation.ToolProperty{}, nil, true),
+		Target:     func(json.RawMessage) (string, error) { return "", errors.New("fixture has no live launch admission") },
+		Apply: func(context.Context, conversation.Action, *actionorigin.Origin) (conversation.ActionResult, error) {
+			return conversation.ActionResult{}, errors.New("fixture launch replayed")
+		},
+		Recover: resolve,
 	}
 }

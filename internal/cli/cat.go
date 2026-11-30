@@ -5,14 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
 )
@@ -79,35 +77,14 @@ func runCat(workflow, defaultStage string) func(args []string, stdout, stderr io
 		if err != nil {
 			return 1
 		}
-		abs, err := resolveCanvasPath(root, workflow, projectID, runID, stage)
+		result, err := readWorkflowCanvas(root, workflow, canvasReadRequest{projectID, runID, stage})
 		if err != nil {
 			moePrintf(stderr, "moe %s cat: %v\n", workflow, err)
 			return 1
 		}
-		// abs names the file-form canvas; its directory is the document
-		// dir, which also holds a directory-form stage's content/. The
-		// shared resolver picks the layout and labels each file.
-		body, err := run.RenderDocCanvases(filepath.Dir(abs))
-		if err != nil {
-			if errors.Is(err, iofs.ErrNotExist) {
-				moePrintf(stderr, "moe %s cat: no canvas yet at %s\n", workflow, abs)
-				return 1
-			}
-			moePrintf(stderr, "moe %s cat: %v\n", workflow, err)
-			return 1
-		}
-		// An intent's status.md sits beside run.json, two levels above
-		// the document dir; the pulse keeps it, the canvas stays the
-		// operator's. Read from the same tree as the canvas.
-		if workflow == dash.IntentWorkflow {
-			status, err := os.ReadFile(filepath.Join(filepath.Dir(abs), "..", "..", "status.md"))
-			if err != nil && !errors.Is(err, iofs.ErrNotExist) {
-				moePrintf(stderr, "moe %s cat: %v\n", workflow, err)
-				return 1
-			}
-			if text := strings.TrimSpace(string(status)); text != "" {
-				body = strings.TrimRight(body, "\n") + "\n\n## Status\n\n" + text + "\n"
-			}
+		body := result.Body
+		if text := strings.TrimSpace(result.Status); text != "" {
+			body = strings.TrimRight(body, "\n") + "\n\n## Status\n\n" + text + "\n"
 		}
 		if _, err := io.WriteString(stdout, body); err != nil {
 			moePrintf(stderr, "moe %s cat: %v\n", workflow, err)

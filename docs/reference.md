@@ -366,14 +366,14 @@ scaled to that peak, so widening the board can bring a busier day into view
 and make today's bar look smaller. An all-zero window reads `(quiet)`. The
 initial web chart shows up to 60 days and remains available without JavaScript.
 
-Ordinary capture and control forms write journal commits: create or edit an idea
-or intent, tag an idea for a workflow, close or reopen a run, advance a stage or
-answer its open question. The shared MoE conversation also accepts explicit
-requests to create ideas, send notes/answers and start guarded sdlc work. These
-explicit requests work armed or unarmed; stopping a reply leaves handed-off runs
-under their own owners. Whoever can reach the listener steers the machine. Reach
-is the only auth, so whatever sits in front of the listener is the security
-boundary.
+Ordinary capture and control forms commit to the journal. Shared chat can read
+project state and act on explicit requests in the current message, including
+backlog and chore changes, stage handoffs and shipping, and recovery of a
+stopped session. The CLI registers which operations chat can request. Project
+registration, standing policy changes and machine maintenance stay in the CLI.
+Chat works with the heartbeat armed or unarmed. Handed-off work keeps its
+ordinary owner when a reply stops. Whoever can reach the listener can steer
+the machine, so the listener's reach is the authorization boundary.
 
 Separately from all that, and armed or not, serve drains the bureaucracy's local
 main to origin every couple of seconds; this does not ship a project's code
@@ -988,18 +988,19 @@ gone: same host and PID namespace, dead process, and a heartbeat older than ten
 minutes. Fresh crashes wait; live unreleased, missing, unreadable, mismatched
 or foreign claims refuse takeover. Do not delete claims to bypass these checks.
 
-Session GC distinguishes absent claims from unreadable ones. Its orphan rules
-for registered sessions and worktree-less branches still permit claimless
-cleanup. A present claim holds GC unless it names that exact branch and proves
-its owner dead; malformed JSON, unreadable files and unexpected file types hold
-too. A released claim still needs the same death proof. Held sessions are
-silently skipped by both `moe session gc` and the heartbeat. `moe session list`
-shows all local session branches and registered session worktrees, including
-worktrees outside the managed directory. A branch without a registered worktree
-shows `(no registered worktree)` in the path column. A reported path describes
-Git's registration, not whether the directory is present or readable. Listing
-does not establish owner death or permission to discard work. Unlanded branches
-without a worktree need one restored before `moe session resolve` can land them.
+Use `moe run diagnose <project>/<run>` to read stage, gate, input, control,
+owner, launch and recovery evidence together. `moe session list --evidence`
+adds inspection revisions, unlanded commits and local changes to the session
+list. Filter it with `--run <project>/<run>`. Pass the inspection revision to
+`moe session resolve` or `moe session abandon` with `--revision` to bind the
+request to the session you saw. Both commands recheck the run guard and the
+session claim. A live or uncertain owner holds recovery.
+
+Session GC skips branches with a claim that cannot prove the recorded owner
+dead. A released claim still needs death proof for automatic GC. Use `moe
+session gc <project>/<run>` to collect only attributable orphans for that run.
+A branch without a registered worktree appears as `(no registered worktree)`.
+An unlanded branch needs a restored worktree before resolve can land it.
 
 An interrupted close records its validated tip before merging. Retry finishes
 cleanup if that exact tip already landed, even if main has advanced. For older
@@ -1052,10 +1053,10 @@ still available for those runs. Legacy pulse notes in
 `projects/_cabinet/pulse-notes.json` stay inert. To leave a note for a run,
 use `moe input add <project>/<run>`.
 
-`moe sdlc code` and `moe sdlc test` are retired: they print the build command
-and start nothing. A run started before build existed keeps its code and test
-canvases readable (`moe sdlc cat`, `moe sdlc log`, the web run page); its first
-build turn seeds `content/code.md` and `content/test.md` from them and must
+Use `moe sdlc build` for implementation and verification. A run started
+before build existed keeps its code and test canvases readable through
+`moe sdlc cat`, `moe sdlc log`, and the web run page. Its first build turn
+seeds `content/code.md` and `content/test.md` from those canvases and must
 restamp both before the run can reach review.
 
 New clones enroll under ownership before setup or agent execution. After an

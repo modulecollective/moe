@@ -23,7 +23,7 @@ func (s *Server) prepareConversation() error {
 		return nil
 	}
 	c, err := conversation.NewCoordinator(s.opts.Root, conversation.CoordinatorOptions{
-		Worker: s.opts.ConversationWorker, Actions: s.opts.ConversationActions, ReconcileActions: s.opts.ConversationReconcileActions, ReadTools: s.opts.ConversationReadTools,
+		Worker: s.opts.ConversationWorker, Catalog: s.opts.ConversationCatalog,
 		Serialize: s.journalWrite,
 	})
 	if err != nil {
@@ -191,7 +191,7 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 	case "/chat/api/status":
 	case "/chat/api/history":
 		allowed = []string{"before", "limit"}
-	case "/chat/api/events", "/chat/api/view":
+	case "/chat/api/view":
 		allowed = []string{"turn", "after", "limit"}
 	case "/chat/api/event":
 		allowed = []string{"turn", "sequence", "offset", "limit"}
@@ -224,22 +224,6 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result, err = (&conversation.Store{Root: s.opts.Root}).Index(before, int(limit))
-	case "/chat/api/events":
-		after, parseErr := conversationQuery(r, "after", 0)
-		if parseErr != nil {
-			http.Error(w, parseErr.Error(), http.StatusBadRequest)
-			return
-		}
-		limit, parseErr := conversationQuery(r, "limit", 24)
-		if parseErr != nil || limit < 1 || limit > 100 {
-			http.Error(w, "invalid event page size", http.StatusBadRequest)
-			return
-		}
-		if c == nil {
-			http.Error(w, "conversation execution is unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		result, err = c.Events(conversation.EventsRequest{TurnID: r.URL.Query().Get("turn"), After: after, Limit: int(limit)})
 	case "/chat/api/view":
 		after, parseErr := conversationQuery(r, "after", 0)
 		limit, limitErr := conversationQuery(r, "limit", 24)

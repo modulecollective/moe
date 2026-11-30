@@ -11,6 +11,7 @@ import (
 )
 
 type BridgeOptions struct {
+	Catalog    Catalog
 	Client     Client
 	Generation string
 	MessageID  string
@@ -42,6 +43,9 @@ type rpcReply struct {
 func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, opts BridgeOptions) error {
 	if !idPattern.MatchString(opts.Generation) || !idPattern.MatchString(opts.MessageID) {
 		return errors.New("conversation MCP: active generation/message required")
+	}
+	if err := opts.Catalog.Validate(); err != nil {
+		return err
 	}
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64<<10), maxLocalFrame)
@@ -100,7 +104,7 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, opts BridgeOptio
 					reply.Error = &rpcError{Code: -32602, Message: "invalid tool cursor"}
 					break
 				}
-				reply.Result = map[string]any{"tools": ToolDefinitions()}
+				reply.Result = map[string]any{"tools": opts.Catalog.Definitions()}
 			case "tools/call":
 				if !ready {
 					reply.Error = &rpcError{Code: -32000, Message: "initialization required"}
@@ -111,25 +115,25 @@ func ServeMCP(ctx context.Context, in io.Reader, out io.Writer, opts BridgeOptio
 					Arguments json.RawMessage `json:"arguments"`
 					Meta      json.RawMessage `json:"_meta,omitempty"`
 				}
-				tool, found := ToolDefinition{}, false
+				tool, found := Tool{}, false
 				if decode(req.Params, &p) == nil {
-					tool, found = toolDefinition(p.Name)
+					tool, found = opts.Catalog.Lookup(p.Name)
 				}
 				if !found {
 					reply.Error = &rpcError{Code: -32602, Message: "unknown tool or invalid call"}
 					break
 				}
-				args, err := validateToolArguments(tool, p.Arguments)
+				args, err := validateToolArguments(tool.Definition, p.Arguments)
 				if err != nil {
 					reply.Error = &rpcError{Code: -32602, Message: err.Error()}
 					break
 				}
 				var result json.RawMessage
-				if tool.Annotations["readOnlyHint"] {
+				if tool.Read != nil {
 					err = opts.Client.Call(ctx, "read_tool", ReadToolRequest{Generation: opts.Generation, Name: p.Name, Arguments: p.Arguments}, &result)
 				} else {
 					var action Action
-					action, err = bridgeAction(p.Name, opts.MessageID, args)
+					action, err = bridgeAction(tool, opts.MessageID, args)
 					if err == nil {
 						err = opts.Client.Call(ctx, "action", ActionRequest{Generation: opts.Generation, Action: action}, &result)
 					}

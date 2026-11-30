@@ -37,7 +37,7 @@ func TestConversationCommandRegisteredStage(t *testing.T) {
 		{"sdlc", "design", "moe sdlc design p/r"},
 		{"sdlc", "build", "moe sdlc build p/r"},
 		{"sdlc", "review", "moe sdlc review p/r"},
-		{"chat", "chat", "moe chat chat p/r"},
+		{"chat", "chat", ""},
 	} {
 		t.Run(tt.workflow+"/"+tt.stage, func(t *testing.T) {
 			for _, backend := range []string{"", "codex"} {

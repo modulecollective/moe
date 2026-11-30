@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
@@ -50,7 +50,13 @@ func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) 
 		t.Fatal(err)
 	}
 	raw := contextRequest(t, map[string]any{"project": "tele", "offset": 0, "limit": 100})
-	callback := serveOptions(root, io.Discard).ConversationReadTools["read_state"]
+	callback := func(ctx context.Context, raw json.RawMessage) (any, error) {
+		var q stateRequest
+		if err := decodeConversationAction(raw, &q); err != nil {
+			return nil, err
+		}
+		return conversationReadState(ctx, root, q)
+	}
 	head := gittest.HeadSHA(t, root)
 	value, err := callback(context.Background(), raw)
 	if err != nil {
@@ -108,7 +114,7 @@ func TestConversationContextReadsWholeUTF8FilesAndPagedDirectory(t *testing.T) {
 	if err := os.Symlink("nested/original.txt", filepath.Join(source, "link")); err != nil {
 		t.Fatal(err)
 	}
-	callback := serveOptions(root, io.Discard).ConversationReadTools["read_context"]
+	callback := testCatalogRead(root, "read_context")
 	read := func(path string, offset int64, limit int) conversationContextChunk {
 		t.Helper()
 		value, err := callback(context.Background(), contextRequest(t, map[string]any{"project": "tele", "area": "source", "path": path, "offset": offset, "limit": limit}))
@@ -189,7 +195,7 @@ func TestConversationContextRefusesEscapesBinaryAndSpecialFiles(t *testing.T) {
 		offset int64
 		limit  int
 	}{{"../outside.txt", 0, 100}, {"/etc/passwd", 0, 100}, {"escape", 0, 100}, {".git/private", 0, 100}, {"private-link", 0, 100}, {".moe/secret", 0, 100}, {"binary", 0, 100}, {"fifo", 0, 100}, {"utf8", 1, 10}, {"utf8", 0, 1}, {"utf8", 100, 10}} {
-		_, err := conversationReadContext(context.Background(), root, contextRequest(t, map[string]any{"project": "tele", "area": "source", "path": tc.path, "offset": tc.offset, "limit": tc.limit}))
+		_, err := testCatalogRead(root, "read_context")(context.Background(), contextRequest(t, map[string]any{"project": "tele", "area": "source", "path": tc.path, "offset": tc.offset, "limit": tc.limit}))
 		if err == nil {
 			t.Errorf("invalid context read accepted: %+v", tc)
 		}
@@ -203,7 +209,7 @@ func TestConversationJournalReadsOriginalBodiesWithStableRunFilterCursor(t *test
 			t.Fatal(err)
 		}
 	}
-	callback := serveOptions(root, io.Discard).ConversationReadTools["read_journal"]
+	callback := testCatalogRead(root, "read_journal")
 	read := func(before string) conversationJournalPage {
 		t.Helper()
 		value, err := callback(context.Background(), contextRequest(t, map[string]any{"project": "tele", "run": "work", "before": before, "limit": 1}))
@@ -243,5 +249,12 @@ func TestConversationJournalReadsOriginalBodiesWithStableRunFilterCursor(t *test
 	cancel()
 	if _, err := callback(ctx, contextRequest(t, map[string]any{"limit": 1})); err == nil {
 		t.Fatal("cancelled journal read continued")
+	}
+}
+
+func testCatalogRead(root, name string) func(context.Context, json.RawMessage) (any, error) {
+	tool := testTool(mustCommandCatalog(root), name)
+	return func(ctx context.Context, raw json.RawMessage) (any, error) {
+		return tool.Read(ctx, conversation.ReadScope{}, raw)
 	}
 }

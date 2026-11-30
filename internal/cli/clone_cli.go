@@ -16,17 +16,17 @@ import (
 // Per-run clone inventory and guarded reclamation.
 func init() {
 	g := NewCommandGroup("clone", "per-run sandbox clone admin (.moe/clones/)")
-	g.Register(&Command{
+	g.Register(&Command{CLIOnly: true,
 		Name:    "list",
 		Summary: "list per-run sandbox clones under .moe/clones/ with their run status",
 		Run:     runCloneList,
 	})
-	g.Register(&Command{
+	g.Register(&Command{CLIOnly: true,
 		Name:    "gc",
 		Summary: "inspect terminal clone reclamation; --apply performs eligible cleanup",
 		Run:     runCloneGC,
 	})
-	g.Register(&Command{Name: "recover", Summary: "interactively recover one stopped run clone", Run: runCloneRecover})
+	g.Register(&Command{CLIOnly: true, Name: "recover", Summary: "interactively recover one stopped run clone", Run: runCloneRecover})
 	RegisterGroup(g)
 }
 
