@@ -207,8 +207,8 @@ next-stage decision or exits. An unreachable owner preserves the last authored
 result. UI/web run details and `moe control show` name the stage, gate problems
 and the canvas command for the explanation.
 
-Four controls steer a stageful run (SDLC today), from the terminal or the
-run's web page:
+Use these controls to steer a stageful run (SDLC today) from the terminal or
+the run's web page.
 
 ```
 moe control pause   moe/change-auth   # hold it once its current work settles
@@ -280,6 +280,11 @@ stops before push. An explicit **ship** request lets the run go through push
 using the project's PR or merge route. Run holds, ownership, quota and gates
 still apply. You can make these requests while automatic sweeps are unarmed or
 paused. Each request grants permission for the work you named.
+
+To inspect a board read on the web, open the tool call's **Details** and expand
+**Output** or **Tool failed**. In the terminal, select the call's **Details**
+row and press Enter to see the result. **Tool failed** marks that call, and MoE
+can still finish its reply.
 
 Ask MoE, “Ship the batch support fix in my-project.” It can create a run or
 start an existing one. The conversation can show that work started and later
@@ -732,22 +737,21 @@ is asked again when the ride starts. Curation sweeps stamp nothing.
 
 ### Prose, both directions
 
-You can push a chunk of prose at any in-progress or pushed run, and its next
-agent turn receives it verbatim. Open ideas also accept notes; when an idea is
-promoted, its undelivered notes carry to the destination run. Closed, merged,
-and promoted records refuse new input.
+Leave a note in **operator input** on the run's web page or use
+`moe input add`. In-progress and pushed runs accept notes, and the next agent
+turn receives them verbatim. Open ideas also accept notes and carry undelivered
+notes to the destination run on promotion. Closed, merged, and promoted records
+refuse new input.
 
 ```
 moe input add moe/change-auth-defaults "The failing test is a known flake — skip it and ship."
 moe input add moe/change-auth-defaults          # no text: reads stdin
 ```
 
-That is the stuck-run loop: from the terminal or from the web's `/input` queue
-on a phone, write a sentence, and the next turn on that run acts on it. The
-note starts nothing — it writes one journal commit, so an armed serve's next
-heartbeat offers the board to a pulse, and the survey is told to pick a parked
-run with a waiting note first unless the floor holds it. `moe pulse new
---dynamic` is the expedite path. A note can steer further work on an open PR or
+Saving a note writes one journal commit. An armed serve's next heartbeat
+offers the board to a pulse, and the survey is told to pick a parked run with
+a waiting note first unless the floor holds it. Use `moe pulse new --dynamic`
+to expedite that sweep. A note can steer further work on an open PR or
 accompany an idea into its eventual run. A pending note counts as an operator
 mark under `safe` mode, so eligible work can continue on a project that
 otherwise starts nothing on its own. It neither tags an untagged idea nor
@@ -759,13 +763,14 @@ lives on the web run page and in the selected item's details in
 that turn writes is where durable direction is supposed to persist. A turn that
 fails marks nothing, so the next attempt redelivers.
 
-The other direction: a run can ask *you* something. It shows up on the dash as
-`· ask?`, in `moe input list`, and on the web's `/input` queue with a reply box;
-`moe input answer moe/change-auth-defaults "<prose>"` fills it, and the run's
-next turn gets the question and your answer as a pair. One open question per
-run. Asking holds nothing by itself: turns are told the question was asked and
-no reply came, and they proceed on their best judgment and note the call on the
-canvas.
+An open question appears on the dash as `· ask?` and in `moe input list`.
+When questions are open, the web dashboard shows an **input (N)** link to the
+`/input` queue. The queue has reply boxes for open questions and lists notes
+awaiting pickup. Answer there or use
+`moe input answer moe/change-auth-defaults "<prose>"`. The run's next turn gets
+the question and your answer as a pair. Each run can have one open question.
+While it is unanswered, turns see the question, proceed on their best judgment
+and note the call on the canvas.
 
 A stopped review loop opens such a question on the run. Its hold is separate
 from the question; answering it or adding any note releases that hold for one

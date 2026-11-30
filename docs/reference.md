@@ -147,8 +147,8 @@ the next run](workflows.md#proposed-work-and-the-next-run) has the rules.
 
 ### Project Mode And Ship Route
 
-`moe project mode <id>` sets the standing cap on what the heartbeat may start
-in one project:
+`moe project mode <id>` displays the project's current mode. Add a final value
+to change the standing cap on what the heartbeat may start in that project.
 
 - `paused` — the survey leaves the project alone and a pick there starts
   nothing.
@@ -164,7 +164,8 @@ settable from the project hub's switch as well. [Project mode and ship
 route](workflows.md#project-mode-and-ship-route) explains what the mode does and
 does not bind.
 
-`moe project ship <id>` sets how a finished run lands in the project:
+`moe project ship <id>` displays the project's current ship route. Add a final
+value to change how a finished run lands in the project.
 
 - `pr` — push `moe/<run>`, open (or re-use) a PR, mark the run `pushed`, and
   keep the sandbox until the PR merges. `moe sync`'s reconcile, or the next
@@ -192,8 +193,8 @@ A hit's excerpt is labelled and points at an original event sequence.
 event use `--turn ID --event N --offset 0 --limit 65536`, then follow `next` as
 `--offset` until `done`. Data is original JSON, including tools and partials.
 Pin `MOE_HOME` to a stage session to read that session's committed snapshot;
-archive never redirects to live serve or starts a model. Use `/chat` or `:moe`
-inside `moe ui` for the live conversation.
+archive never redirects to live serve or starts a model. For live chat, see
+[MoE Conversation](workflows.md#moe-conversation).
 
 ## The Console (moe ui)
 
@@ -1025,6 +1026,10 @@ These notes apply only to state or processes left by an older MoE binary.
 Restart serve after upgrading to use the shared [MoE
 conversation](workflows.md#moe-conversation). It has its own history and
 replaces `moe chat new`, `moe chat chat` and `moe pulse note`.
+
+To repair a saved conversation link, change the path from `/moe` to `/chat`
+and keep the query string. For example, `/moe?turn=ID` becomes `/chat?turn=ID`
+and opens the same exchange.
 
 Use `moe chat cat <project>/<run>` to read a historical project chat canvas or
 `moe chat log <project>/<run>` to read its transcript. Close and harvest are
