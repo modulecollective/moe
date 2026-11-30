@@ -14,6 +14,7 @@ const (
 	paneBoard pane = iota
 	paneDetail
 	paneConsole
+	paneMoE
 )
 
 type mode int
@@ -99,6 +100,7 @@ const (
 
 // model is the console's whole state. Only the loop goroutine touches it.
 type model struct {
+	chat  *chatState
 	raw   Board // as the caller sent it
 	board Board // raw plus kept-draft targets that left it
 	sel   itemKey
@@ -446,6 +448,9 @@ func (m *model) key(k Key) effect {
 	}
 	if k.Code == KeyCtrlL {
 		return effNone // the loop repaints after every key
+	}
+	if m.focus == paneMoE {
+		return m.chatKey(k)
 	}
 	switch m.mode {
 	case modeEdit:
@@ -1061,6 +1066,8 @@ func commandHint(line string, target *Item) string {
 		return "→ " + target.Label()
 	}
 	switch verb[0] {
+	case "moe":
+		return "shared conversation · Esc returns to board"
 	case "serve":
 		return "global 24h pause; admitted sweeps and rides may finish"
 	case "pulse-note":
@@ -1128,6 +1135,16 @@ func (m *model) runCommand(line string, target *Item) effect {
 		return ok
 	}
 	switch verb := f[0]; verb {
+	case "moe":
+		if !need(len(f) == 1, "takes no arguments") {
+			return effNone
+		}
+		if m.chat == nil {
+			m.say("MoE conversation unavailable")
+			return effNone
+		}
+		m.focus = paneMoE
+		m.chat.poll(0)
 	case "serve":
 		if !need(len(f) == 2 && (f[1] == "pause" || f[1] == "unpause" || f[1] == "status"), "usage: :serve pause|unpause|status") {
 			return effNone

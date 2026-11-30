@@ -49,6 +49,7 @@ Editor
   Alt-Left/Right or Alt-b/f move by a word
 
 Commands (:)
+  moe                                        shared conversation; Esc returns to board
   serve pause|unpause|status                 global 24h pause; admitted work may finish
   pulse-note                                  a note the next sweep reads; starts nothing
   agent [codex|claude|reset]                  global default for 24h; no argument shows status
@@ -96,6 +97,9 @@ func (m *model) view() frame {
 			}
 		}
 		return f
+	}
+	if m.focus == paneMoE {
+		return m.chatView()
 	}
 	if m.mode == modeConfirm {
 		// A pending decision owns its screen: history position, arrivals and

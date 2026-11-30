@@ -11,6 +11,7 @@ import (
 
 // Config is what the caller supplies.
 type Config struct {
+	Conversation *ConversationIO
 	// Boards delivers complete boards. The caller coalesces: the console
 	// only ever paints the latest.
 	Boards <-chan Board
@@ -68,6 +69,35 @@ func worker(do func(Action) Result, jobs <-chan job, results chan<- jobResult) {
 // the terminal is restored.
 func runLoop(ctx context.Context, cfg Config, tio loopIO, jobs chan<- job, results <-chan jobResult) (*job, error) {
 	m := newModel(jobs)
+	var chatResults <-chan ConversationResult
+	if cfg.Conversation != nil {
+		requests := make(chan ConversationRequest, 8)
+		results := make(chan ConversationResult, 1)
+		chatResults = results
+		chatCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		defer func() { cancel(); <-done }()
+		m.chat = newChat(*cfg.Conversation, requests)
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-chatCtx.Done():
+					return
+				case req := <-requests:
+					callCtx, stop := context.WithTimeout(chatCtx, 8*time.Second)
+					result := cfg.Conversation.Call(callCtx, req)
+					stop()
+					result.Request = req
+					select {
+					case results <- result:
+					case <-chatCtx.Done():
+						return
+					}
+				}
+			}
+		}()
+	}
 	m.color = cliout.Enabled(tio.out)
 	animation := tio.animation
 	if animation == nil {
@@ -100,7 +130,13 @@ func runLoop(ctx context.Context, cfg Config, tio loopIO, jobs chan<- job, resul
 			return m.busy, errStopped
 		case <-tio.tstp:
 			eff = effSuspend
+		case r := <-chatResults:
+			m.chat.result(r)
 		case <-animation:
+			if m.focus == paneMoE {
+				m.chat.poll(0)
+				continue
+			}
 			if p := m.animate(&last); len(p) > 0 {
 				if _, err := tio.out.Write(p); err != nil {
 					return m.busy, err

@@ -40,6 +40,7 @@ const (
 	KeyEsc
 	KeyCtrlC
 	KeyCtrlS
+	KeyCtrlT
 	KeyCtrlX
 	KeyCtrlZ
 	KeyCtrlL
@@ -176,6 +177,8 @@ func decodeOne(b []byte) (Key, int) {
 		return Key{Code: KeyBackspace}, 1
 	case c == 0x03:
 		return Key{Code: KeyCtrlC}, 1
+	case c == 0x14:
+		return Key{Code: KeyCtrlT}, 1
 	case c == 0x13:
 		return Key{Code: KeyCtrlS}, 1
 	case c == 0x18:

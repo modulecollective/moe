@@ -3,7 +3,9 @@ package ui
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
+	"github.com/modulecollective/moe/internal/conversation"
 	"io"
 	"os"
 	"os/exec"
@@ -67,6 +69,31 @@ func TestUIPTYHelper(t *testing.T) {
 			}
 			return Result{OK: true, Message: message}
 		},
+	}
+	if os.Getenv("MOE_UI_PTY_CONVERSATION") == "1" {
+		calls := 0
+		cfg.Conversation = &ConversationIO{Call: func(_ context.Context, q ConversationRequest) ConversationResult {
+			r := ConversationResult{Request: q, Status: conversation.CoordinatorStatus{State: "waiting", Backend: "codex", Model: "selected-model", TurnID: "turn"}}
+			if q.Kind == "read" {
+				ref := conversation.Reference{ID: "turn", Sequence: 1, Day: "2026-11-29"}
+				r.References = []conversation.Reference{ref}
+				r.Pages = []conversation.ViewPage{{Reference: ref, Events: []conversation.ViewEvent{{Sequence: 1, Kind: conversation.Accepted, Text: "Why is the deployment blocked?"}, {Sequence: 2, Kind: conversation.Assistant, Text: "The run is waiting for its recorded gate. Its original messages remain available."}}}}
+			}
+			if q.Kind == "send" {
+				calls++
+				body, _ := json.Marshal(q.Send)
+				fmt.Fprintln(reports, string(body))
+				if calls == 1 {
+					r.Error = "lost ACK; retry uses original identity"
+				} else {
+					r.Accepted = &conversation.Reference{RequestID: q.Send.RequestID}
+				}
+			}
+			if q.Kind == "stop" {
+				fmt.Fprintln(reports, "stop "+q.TurnID)
+			}
+			return r
+		}}
 	}
 	if os.Getenv("MOE_UI_PTY_PANIC") == "1" {
 		// Report runs on the loop goroutine, as a model panic would.
@@ -425,5 +452,35 @@ func TestLoopChromeUsesOutputColorGate(t *testing.T) {
 				t.Fatalf("color gate ignored: %q", out.String())
 			}
 		})
+	}
+}
+
+func TestConversationPTYKeysRetryAndBoardReturn(t *testing.T) {
+	c := startPTYChild(t, "MOE_UI_PTY_CONVERSATION=1")
+	c.master.Write([]byte(":moe\r"))
+	c.waitOut(t, "Message MoE")
+	c.master.Write([]byte("original λ\rsecond line\x13"))
+	first := c.report(t)
+	c.waitOut(t, "lost ACK; retry uses original identity")
+	c.master.Write([]byte("\x18new draft\x13"))
+	retry := c.report(t)
+	if first != retry || !strings.Contains(first, "original λ\\nsecond line") {
+		t.Fatalf("retry lost original: %q / %q", first, retry)
+	}
+	c.waitOut(t, "new draft")
+	c.master.Write([]byte("\x14"))
+	if got := c.report(t); got != "stop turn" {
+		t.Fatal(got)
+	}
+	c.master.Write([]byte("\x1b"))
+	time.Sleep(60 * time.Millisecond)
+	c.master.Write([]byte("q"))
+	select {
+	case <-c.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Esc did not return to board/quit")
+	}
+	if !strings.Contains(c.output(), leaveModes) {
+		t.Fatal("terminal modes not restored")
 	}
 }

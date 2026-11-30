@@ -14,7 +14,7 @@ func (m *model) animate(last *frame) []byte {
 		return nil
 	}
 	m.animation = (m.animation + 1) % len(art.Frames)
-	if m.tooSmall() || m.mode == modeConfirm {
+	if m.tooSmall() || m.mode == modeConfirm || m.focus == paneMoE {
 		return nil
 	}
 	l := m.layout()

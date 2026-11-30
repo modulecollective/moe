@@ -4,8 +4,8 @@ package cli
 // supplies what is on it (uisource.go) and does what the operator asks
 // through the same writers the CLI and web use — input.Add and Answer,
 // deliverControl and runcontrol.Resume, runopen's capture writers, the
-// chore writer, and the optional Rex reveal (uirex.go). Nothing here
-// launches an agent.
+// chore writer, and the optional Rex reveal (uirex.go). The MoE view sends
+// explicit requests to the serve-owned conversation; it owns no agent process.
 
 import (
 	"bytes"
@@ -101,9 +101,10 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 		status.w = out
 	}
 	cfg := ui.Config{
-		Boards: src.boards,
-		Do:     func(a ui.Action) ui.Result { return uiDo(ctx, root, a) },
-		Report: func(w io.Writer, _ ui.Board) error { return status.update(src.currentReports()) },
+		Conversation: uiConversation(root, uiConversationDevice(out)),
+		Boards:       src.boards,
+		Do:           func(a ui.Action) ui.Result { return uiDo(ctx, root, a) },
+		Report:       func(w io.Writer, _ ui.Board) error { return status.update(src.currentReports()) },
 		Unreport: func(io.Writer) {
 			status.close()
 		},
