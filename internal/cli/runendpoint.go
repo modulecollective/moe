@@ -32,6 +32,7 @@ var currentSweep string
 
 func launchOrigin() runsock.Origin {
 	o := runsock.Origin{Sweep: currentSweep, Host: os.Getenv(envLaunchHost), ServeLaunch: os.Getenv(envServeLaunch)}
+	o.ConversationLaunch = currentConversationLaunch.id
 	if o.Host == "" {
 		o.Host = "terminal"
 		if rexTerminal() != nil {

@@ -151,7 +151,15 @@ func (c *Coordinator) reconcileActions(ctx context.Context) error {
 				return err
 			}
 		}
-		if uncertain(result.State) {
+		tracking := false
+		if intent.Kind == "start_run" {
+			l, err := c.store.ReadLaunch(LaunchID(&actionorigin.Origin{Conversation: state.ID, Turn: p.TurnID, Action: intent.ID, Message: intent.MessageID}))
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			tracking = err == nil && !l.Settled()
+		}
+		if uncertain(result.State) || tracking {
 			unresolved = append(unresolved, PendingAction{TurnID: p.TurnID, Action: outcome})
 		}
 	}

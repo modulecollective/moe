@@ -55,6 +55,9 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		moePrintln(stdout, "launch already spent; no execution repeated")
 		return 0
 	}
+	previous := currentConversationLaunch
+	currentConversationLaunch.root, currentConversationLaunch.id = root, l.ID
+	defer func() { currentConversationLaunch = previous }()
 	projectID, runID, _ := strings.Cut(l.Target, "/")
 	acquired := time.Now()
 	release, err := ownRun(root, projectID, runID, true)
@@ -79,9 +82,7 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
-	previous := currentConversationLaunch
-	currentConversationLaunch.root, currentConversationLaunch.id = root, l.ID
-	defer func() { currentConversationLaunch = previous }()
+
 	defer func() {
 		// Finish work and release its owner before recording the local result.
 		// Only the job host can subsequently prove that this process exited.

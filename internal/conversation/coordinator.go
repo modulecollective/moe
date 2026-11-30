@@ -631,9 +631,20 @@ func (c *Coordinator) loadPending() error {
 			latest[key] = action
 		}
 	}
+	launchNeedsUpdate := map[string]bool{}
+	for _, id := range state.Launches {
+		l, err := readLaunch(c.store.Root, head, id)
+		if err != nil {
+			return err
+		}
+		key := l.Origin.Turn + "/" + l.Origin.Action
+		report := l.Report()
+		previous := latest[key]
+		launchNeedsUpdate[key] = !l.Settled() || previous.Outcome != report.State || previous.Reference != report.Reference || previous.Detail != report.Detail
+	}
 	var pending []PendingAction
 	for _, key := range order {
-		if action := latest[key]; uncertain(action.Outcome) {
+		if action := latest[key]; uncertain(action.Outcome) || launchNeedsUpdate[key] {
 			turnID, _, _ := strings.Cut(key, "/")
 			pending = append(pending, PendingAction{TurnID: turnID, Action: action})
 		}
@@ -695,7 +706,7 @@ func (c *Coordinator) Do(ctx context.Context, generation string, action Action) 
 			return ErrUnresolved
 		}
 		for _, p := range pending {
-			if p.Action.Kind == action.Kind && p.Action.Target == action.Target {
+			if p.Action.Kind == action.Kind && p.Action.Target == action.Target && uncertain(p.Action.Outcome) {
 				return ErrUnresolved
 			}
 		}
@@ -731,4 +742,12 @@ func (c *Coordinator) Do(ctx context.Context, generation string, action Action) 
 		return nil
 	})
 	return result, err
+}
+
+// Inhibit preserves mutation refusal after an asynchronous journal failure.
+func (c *Coordinator) Inhibit(err error) {
+	if err != nil {
+		c.fail(err)
+		c.notify()
+	}
 }

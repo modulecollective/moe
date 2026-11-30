@@ -88,6 +88,8 @@ type Origin struct {
 	// it. It survives a serve restart that adopts the job; the server now
 	// observing it is a separate fact, labelled by the reader.
 	ServeLaunch string `json:"serve_launch,omitempty"`
+	// ConversationLaunch binds an explicitly handed-off job to its durable ID.
+	ConversationLaunch string `json:"conversation_launch,omitempty"`
 }
 
 // Terminal names the Rex block hosting an owner: full IDs supplied by

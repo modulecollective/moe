@@ -27,6 +27,7 @@ const (
 	LaunchFinished    = "finished"
 	LaunchExited      = "exited"
 	LaunchUnknown     = "unknown"
+	LaunchObserved    = "owner_observed"
 )
 
 var ErrLaunchSpent = errors.New("conversation: launch already claimed or dispatched")
@@ -148,8 +149,8 @@ func (l Launch) validate() error {
 			} else {
 				exited = true
 			}
-		case LaunchUnknown:
-			if e.Detail == "" {
+		case LaunchUnknown, LaunchObserved:
+			if exited || (terminal && !finished) || e.Detail == "" || (e.Kind == LaunchObserved && (!dispatched || e.Owner == "" || e.Owner != claimed)) {
 				return fmt.Errorf("%w: unknown launch evidence", ErrMalformed)
 			}
 		default:
@@ -175,10 +176,11 @@ func (l Launch) Report() ActionResult {
 	admitted := false
 	terminal := false
 	var work LaunchEvent
+	progress := r
 	for _, e := range l.Events {
 		switch e.Kind {
 		case LaunchClaimed:
-			r.State = "launching"
+			r.State, r.Detail = "launching", l.ID+": claimed by owner "+e.Owner
 		case LaunchWaiting:
 			if !admitted && !terminal {
 				r.State, r.Detail = "waiting for quota", l.ID+": "+e.Detail
@@ -209,11 +211,18 @@ func (l Launch) Report() ActionResult {
 				r.Detail = fmt.Sprintf("%s: guarded ride finished with code %d; host exit not yet observed", l.ID, *e.ExitCode)
 			}
 		case LaunchUnknown:
-			if !admitted && !terminal {
+			if !l.Settled() {
 				r.State, r.Detail = "launch status unknown", l.ID+": "+e.Detail
 			}
+		case LaunchObserved:
+			r = progress
+			r.Detail += "; " + e.Detail
+		}
+		if e.Kind != LaunchUnknown && e.Kind != LaunchObserved && e.Kind != LaunchHostReceipt {
+			progress = r
 		}
 	}
+	r.Detail += fmt.Sprintf(" (launch event %d)", len(l.Events))
 	return r
 }
 
@@ -364,7 +373,17 @@ func (s *Store) AppendLaunch(id string, event LaunchEvent) (Launch, error) {
 			return err
 		}
 		// Exact observations may be retried after a lost checkpoint ACK.
-		for _, prior := range result.Events {
+		observations := result.Events
+		if event.Kind == LaunchUnknown || event.Kind == LaunchObserved {
+			observations = nil
+			for i := len(result.Events) - 1; i >= 0; i-- {
+				if result.Events[i].Kind != LaunchHostReceipt {
+					observations = result.Events[i : i+1]
+					break
+				}
+			}
+		}
+		for _, prior := range observations {
 			check := event
 			check.Sequence, check.At = prior.Sequence, prior.At
 			if sameJSON(check, prior) {
