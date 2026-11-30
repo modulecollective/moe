@@ -400,11 +400,12 @@ func (c *Coordinator) fail(err error) {
 
 // emitLocked is called under the short journal-write gate, never under mu.
 func (c *Coordinator) emitLocked(a *activeTurn, kind string, payload any) error {
-	if _, err := a.spool.Append(time.Now().UTC(), kind, payload); err != nil {
+	event, err := a.spool.Append(time.Now().UTC(), kind, payload)
+	if err != nil {
 		c.fail(err)
 		return err
 	}
-	events := a.spool.Events()
+	events := a.spool.view()
 	c.mu.Lock()
 	a.events = events // publish only after the spool boundary is fsynced
 	poisoned := c.poison != nil
@@ -414,7 +415,7 @@ func (c *Coordinator) emitLocked(a *activeTurn, kind string, payload any) error 
 	}
 	if kind == Assistant {
 		var message Message
-		_ = json.Unmarshal(events[len(events)-1].Payload, &message)
+		_ = json.Unmarshal(event.Payload, &message)
 		if message.Partial {
 			// The fsynced spool is the publication boundary for text deltas.
 			// Completed messages/tools/status flush the suffix in one journal
@@ -508,7 +509,7 @@ func (c *Coordinator) run(ctx context.Context) {
 		// The existing occupied quota budget is six hours; a subsequent ordinary
 		// headless turn is bounded to three. The process cannot outlive both.
 		workCtx, cancel := context.WithTimeout(ctx, 9*time.Hour)
-		a := &activeTurn{turn: turn, generation: randomID(), cancel: cancel, spool: spool, events: spool.Events()}
+		a := &activeTurn{turn: turn, generation: randomID(), cancel: cancel, spool: spool}
 		var state State
 		var pending []PendingAction
 		// Recovery may finish while the spool is being published. Read both
@@ -523,6 +524,7 @@ func (c *Coordinator) run(ctx context.Context) {
 				return err
 			}
 			c.mu.Lock()
+			a.events = spool.view()
 			c.active = a
 			c.waiting = nil
 			pending = slices.Clone(c.pending)
@@ -597,7 +599,7 @@ func (c *Coordinator) run(ctx context.Context) {
 				if err != nil {
 					c.fail(err)
 				} else {
-					events := a.spool.Events()
+					events := a.spool.view()
 					c.mu.Lock()
 					a.events = events
 					c.mu.Unlock()

@@ -78,20 +78,23 @@ func (o *Owner) check(s *Store) error {
 }
 
 // Spool publishes no bytes itself: Append must succeed before a caller may
-// stream an event. Every record is a message/tool/action boundary and is fsynced.
-// There is exactly one producer, the coordinator; checkpointing uses Events.
+// stream an event. There is exactly one producer, the coordinator.
 type Spool struct {
-	file   *os.File
-	events []Event
-	failed error
+	file       *os.File
+	events     []Event
+	validation *turnValidator
+	failed     error
+}
+
+// view shares the retained prefix with internal readers. Append only writes
+// new slots and never modifies a published payload. Cap the view so an append
+// by a reader cannot overwrite the writer's next slot.
+func (s *Spool) view() []Event {
+	return s.events[:len(s.events):len(s.events)]
 }
 
 func (s *Spool) Events() []Event {
-	events := slices.Clone(s.events)
-	for i := range events {
-		events[i].Payload = slices.Clone(events[i].Payload)
-	}
-	return events
+	return cloneEvents(s.events)
 }
 
 func (s *Spool) Close() error { return s.file.Close() }
@@ -100,52 +103,31 @@ func (s *Spool) Append(at time.Time, kind string, payload any) (Event, error) {
 	if s.failed != nil {
 		return Event{}, s.failed
 	}
-	e, err := NewEvent(s.events[0].TurnID, uint64(len(s.events)+1), at, kind, payload)
+	e, err := marshalEvent(s.validation.turnID, s.validation.sequence+1, at, kind, payload)
 	if err != nil {
 		return Event{}, err
-	}
-	events := append(slices.Clone(s.events), e)
-	if err := validateEvents(events); err != nil {
-		return Event{}, err
-	}
-	if kind == Terminal {
-		var status TurnStatus
-		_ = json.Unmarshal(e.Payload, &status)
-		if status.State == "completed" && !hasAnswer(s.events) {
-			return Event{}, fmt.Errorf("%w: turn ended without an answer", errIncompleteTurn)
-		}
 	}
 	body, err := encodeEvents([]Event{e})
 	if err != nil {
 		return Event{}, err
 	}
-	if _, err := s.file.Write(body); err != nil {
-		s.failed = err
+	if err := s.validation.add(e, true); err != nil {
 		return Event{}, err
 	}
-	if err := s.file.Sync(); err != nil {
+	_, err = s.file.Write(body)
+	if err == nil {
+		err = s.file.Sync()
+	}
+	if err != nil {
+		// Disk may contain some or all of the record. Only recovery can
+		// determine the next sequence now.
 		s.failed = err
+		s.validation = nil
 		return Event{}, err
 	}
-	s.events = events
+	s.events = append(s.events, e)
+	e.Payload = slices.Clone(e.Payload)
 	return e, nil
-}
-
-// A progress message before a tool exchange does not answer the request.
-func hasAnswer(events []Event) bool {
-	for _, event := range slices.Backward(events) {
-		switch event.Kind {
-		case Assistant:
-			var message Message
-			_ = json.Unmarshal(event.Payload, &message)
-			if !message.Partial && strings.TrimSpace(message.Text) != "" {
-				return true
-			}
-		case ToolCall, ToolResult, ActionIntent, ActionOutcome:
-			return false
-		}
-	}
-	return false
 }
 
 func spoolPath(root, id string) string {
@@ -164,6 +146,10 @@ func (o *Owner) BeginSpool(store *Store, id string) (*Spool, error) {
 	}
 	if turn.Sealed() {
 		return nil, ErrSealed
+	}
+	validation, err := validateTurn(turn.Events)
+	if err != nil {
+		return nil, err
 	}
 	path := spoolPath(o.root, id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -205,7 +191,7 @@ func (o *Owner) BeginSpool(store *Store, id string) (*Spool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Spool{file: f, events: turn.Events}, nil
+	return &Spool{file: f, events: turn.Events, validation: validation}, nil
 }
 
 // The seam lets tests refuse the publication boundary without faking file I/O.

@@ -379,10 +379,22 @@ func TestCoordinatorActionExactlyOnceAndCheckpointFailureInhibitsMutations(t *te
 	if _, err := c.Submit("blocked", "new mutation"); err == nil {
 		t.Fatal("accepted mutation before reconciliation")
 	}
-	gittest.Run(t, store.Root, "config", "--unset", "core.hooksPath")
+	committed, err := store.Read(turn.Reference.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := c.Read(turn.Reference.ID)
+	if err != nil || len(live.Events) <= len(committed.Events) {
+		t.Fatalf("failed checkpoint lost the published suffix: %+v %v", live, err)
+	}
+	uncommitted := live.Events[len(committed.Events)]
+	if uncommitted.Kind != ActionOutcome || !strings.Contains(string(uncommitted.Payload), "failed-checkpoint") {
+		t.Fatalf("missing spooled outcome: %+v", uncommitted)
+	}
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
+	gittest.Run(t, store.Root, "config", "--unset", "core.hooksPath")
 	record, err := input.Load(store.Root, "_cabinet", "target")
 	if err != nil || len(record.Notes) != 2 {
 		t.Fatalf("lost/duplicated effects: %+v %v", record, err)
@@ -392,7 +404,10 @@ func TestCoordinatorActionExactlyOnceAndCheckpointFailureInhibitsMutations(t *te
 		t.Error("interrupted model replayed")
 		return WorkerResult{}, nil
 	}})
-	awaitTerminal(t, next, turn.Reference.ID, "interrupted")
+	recovered := awaitTerminal(t, next, turn.Reference.ID, "interrupted")
+	if len(recovered.Events) <= len(committed.Events) || !sameJSON(recovered.Events[len(committed.Events)], uncommitted) {
+		t.Fatalf("recovery changed the published outcome: %+v", recovered.Events)
+	}
 	clean(t, store)
 }
 
@@ -401,6 +416,7 @@ func TestCoordinatorPartialTextIsDurableAndLiveWithoutTokenCommits(t *testing.T)
 	entered := make(chan struct{}, 1)
 	stream := make(chan struct{})
 	partialReady := make(chan error, 1)
+	continueStream := make(chan struct{})
 	finish := make(chan struct{})
 	c := startCoordinator(t, store, CoordinatorOptions{Worker: func(ctx context.Context, _ Execution, emit func(string, any) error) (WorkerResult, error) {
 		if err := emit(Status, TurnStatus{State: "replying"}); err != nil {
@@ -419,6 +435,14 @@ func TestCoordinatorPartialTextIsDurableAndLiveWithoutTokenCommits(t *testing.T)
 			if err := emit(Assistant, Message{ID: fmt.Sprintf("part-%d", i), StreamID: "native-text", Text: part, Partial: true}); err != nil {
 				partialReady <- err
 				return WorkerResult{}, err
+			}
+			if i == 0 {
+				partialReady <- nil
+				select {
+				case <-ctx.Done():
+					return WorkerResult{}, ctx.Err()
+				case <-continueStream:
+				}
 			}
 		}
 		partialReady <- nil
@@ -440,6 +464,29 @@ func TestCoordinatorPartialTextIsDurableAndLiveWithoutTokenCommits(t *testing.T)
 	if err := receive(t, partialReady); err != nil {
 		t.Fatal(err)
 	}
+	first, err := c.Read(turn.Reference.ID)
+	if err != nil || len(first.Events) != 3 {
+		t.Fatalf("first partial missing from read: %+v %v", first, err)
+	}
+	page, err := c.Page(0, 1)
+	if err != nil || len(page) != 1 || !sameJSON(page[0], first) {
+		t.Fatalf("first partial missing from page: %+v %v", page, err)
+	}
+	c.mu.Lock()
+	published := c.active.events
+	c.mu.Unlock()
+	if len(published) != 3 || cap(published) != len(published) {
+		t.Fatalf("published prefix has len %d and cap %d", len(published), cap(published))
+	}
+	original := cloneEvents(first.Events)
+	close(continueStream)
+	first.Events[2].Payload[0] = 'x'
+	first.Events[0] = Event{}
+	page[0].Events[0].Payload[0] = 'x'
+	page[0].Events[2] = Event{}
+	if err := receive(t, partialReady); err != nil {
+		t.Fatal(err)
+	}
 	if gittest.HeadSHA(t, store.Root) != head {
 		t.Fatal("text deltas created token-by-token journal commits")
 	}
@@ -450,6 +497,13 @@ func TestCoordinatorPartialTextIsDurableAndLiveWithoutTokenCommits(t *testing.T)
 	live, err := c.Read(turn.Reference.ID)
 	if err != nil || len(live.Events) != 5 {
 		t.Fatalf("live partial suffix missing: %+v %v", live, err)
+	}
+	if !sameJSON(published, original) || !sameJSON(live.Events[:3], original) {
+		t.Fatal("old published prefix changed after later emits and reader edits")
+	}
+	latestPage, err := c.Page(0, 1)
+	if err != nil || len(latestPage) != 1 || !sameJSON(latestPage[0], live) {
+		t.Fatalf("page lost the later partials: %+v %v", latestPage, err)
 	}
 	body, err := os.ReadFile(spoolPath(store.Root, turn.Reference.ID))
 	if err != nil {
@@ -466,7 +520,7 @@ func TestCoordinatorPartialTextIsDurableAndLiveWithoutTokenCommits(t *testing.T)
 		t.Fatal(err)
 	}
 	completed, err := store.Read(turn.Reference.ID)
-	if err != nil || len(completed.Events) != 7 {
+	if err != nil || len(completed.Events) != 7 || !sameJSON(completed.Events[:5], live.Events) {
 		t.Fatalf("completion lost original partials: %+v %v", completed, err)
 	}
 	before, _ := strconv.Atoi(count)

@@ -246,114 +246,168 @@ func (e Event) validate() error {
 
 // NewEvent validates a complete boundary before it can enter the local spool.
 func NewEvent(turnID string, sequence uint64, at time.Time, kind string, payload any) (Event, error) {
+	e, err := marshalEvent(turnID, sequence, at, kind, payload)
+	if err != nil {
+		return Event{}, err
+	}
+	return e, e.validate()
+}
+
+func marshalEvent(turnID string, sequence uint64, at time.Time, kind string, payload any) (Event, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return Event{}, err
 	}
-	e := Event{Version: Version, TurnID: turnID, Sequence: sequence, At: at.UTC(), Kind: kind, Payload: body}
-	return e, e.validate()
+	return Event{Version: Version, TurnID: turnID, Sequence: sequence, At: at.UTC(), Kind: kind, Payload: body}, nil
 }
 
 func validateEvents(events []Event) error {
+	_, err := validateTurn(events)
+	return err
+}
+
+type turnValidator struct {
+	turnID        string
+	sequence      uint64
+	sealed        bool
+	recovery      bool
+	messageID     string
+	hasAnswer     bool
+	messages      map[string]bool
+	openStreams   map[string][]byte
+	closedStreams map[string]bool
+	calls         map[string]bool
+	results       map[string]bool
+	actions       map[string]Action
+	outcomes      map[string]bool
+}
+
+func validateTurn(events []Event) (*turnValidator, error) {
 	if len(events) == 0 {
-		return fmt.Errorf("%w: empty turn", ErrMalformed)
+		return nil, fmt.Errorf("%w: empty turn", ErrMalformed)
 	}
 	if events[0].Kind == Recovery && (len(events) != 2 || events[1].Kind != Terminal) {
-		return fmt.Errorf("%w: recovery evidence must be sealed atomically", ErrMalformed)
+		return nil, fmt.Errorf("%w: recovery evidence must be sealed atomically", ErrMalformed)
 	}
-	var operator OperatorMessage
-	calls := map[string]bool{}
-	results := map[string]bool{}
-	messages := map[string]bool{}
-	streamText := map[string]string{}
-	streamFinal := map[string]bool{}
-	actions := map[string]Action{}
-	outcomes := map[string]bool{}
-	for i, e := range events {
-		if err := e.validate(); err != nil {
-			return err
+	v := &turnValidator{
+		turnID:        events[0].TurnID,
+		recovery:      events[0].Kind == Recovery,
+		messages:      map[string]bool{},
+		openStreams:   map[string][]byte{},
+		closedStreams: map[string]bool{},
+		calls:         map[string]bool{},
+		results:       map[string]bool{},
+		actions:       map[string]Action{},
+		outcomes:      map[string]bool{},
+	}
+	for _, e := range events {
+		if err := v.add(e, false); err != nil {
+			return nil, err
 		}
-		if e.TurnID != events[0].TurnID || e.Sequence != uint64(i+1) || (e.Kind == Accepted || e.Kind == Recovery) != (i == 0) {
-			return fmt.Errorf("%w: turn sequence", ErrMalformed)
+	}
+	return v, nil
+}
+
+// add leaves the state reusable on rejection. The live spool also requires an
+// answer at completion. Replay accepts older turns without that live rule.
+func (v *turnValidator) add(e Event, requireAnswer bool) error {
+	if err := e.validate(); err != nil {
+		return err
+	}
+	if e.TurnID != v.turnID || e.Sequence != v.sequence+1 || (e.Kind == Accepted || e.Kind == Recovery) != (v.sequence == 0) {
+		return fmt.Errorf("%w: turn sequence", ErrMalformed)
+	}
+	if v.sealed {
+		return ErrSealed
+	}
+
+	switch e.Kind {
+	case Accepted:
+		var p OperatorMessage
+		_ = json.Unmarshal(e.Payload, &p)
+		v.messageID = p.MessageID
+	case Assistant:
+		var p Message
+		_ = json.Unmarshal(e.Payload, &p)
+		if v.messages[p.ID] {
+			return fmt.Errorf("%w: repeated message %s", ErrConflict, p.ID)
 		}
-		if i > 0 && events[i-1].Kind == Terminal {
-			return ErrSealed
-		}
-		switch e.Kind {
-		case Accepted:
-			_ = json.Unmarshal(e.Payload, &operator)
-		case Assistant:
-			var p Message
-			_ = json.Unmarshal(e.Payload, &p)
-			if messages[p.ID] {
-				return fmt.Errorf("%w: repeated message %s", ErrConflict, p.ID)
+		if p.StreamID != "" {
+			if v.closedStreams[p.StreamID] {
+				return fmt.Errorf("%w: text after completed stream", ErrMalformed)
 			}
-			messages[p.ID] = true
-			if p.StreamID != "" {
-				if streamFinal[p.StreamID] {
-					return fmt.Errorf("%w: text after completed stream", ErrMalformed)
-				}
-				if p.Partial {
-					streamText[p.StreamID] += p.Text
-				} else {
-					if !strings.HasPrefix(p.Text, streamText[p.StreamID]) {
-						return fmt.Errorf("%w: completed text differs from retained partials", ErrMalformed)
-					}
-					streamFinal[p.StreamID] = true
-				}
-			}
-		case ToolCall:
-			var p Call
-			_ = json.Unmarshal(e.Payload, &p)
-			if calls[p.ID] {
-				return fmt.Errorf("%w: repeated call %s", ErrConflict, p.ID)
-			}
-			calls[p.ID] = true
-		case ToolResult:
-			var p Result
-			_ = json.Unmarshal(e.Payload, &p)
-			if !calls[p.CallID] || results[p.CallID] {
-				return fmt.Errorf("%w: unmatched result %s", ErrMalformed, p.CallID)
-			}
-			results[p.CallID] = true
-		case ActionIntent, ActionOutcome:
-			var p Action
-			_ = json.Unmarshal(e.Payload, &p)
-			if p.MessageID != operator.MessageID {
-				return fmt.Errorf("%w: action origin", ErrMalformed)
-			}
-			if e.Kind == ActionIntent {
-				if _, exists := actions[p.ID]; exists {
-					return fmt.Errorf("%w: repeated action %s", ErrConflict, p.ID)
-				}
-				actions[p.ID] = p
+			prefix := v.openStreams[p.StreamID]
+			if p.Partial {
+				v.openStreams[p.StreamID] = append(prefix, p.Text...)
 			} else {
-				prior, exists := actions[p.ID]
-				original := p
-				original.Outcome, original.Reference, original.Detail = "", "", ""
-				if !exists || !sameJSON(prior, original) || outcomes[p.ID] {
-					return fmt.Errorf("%w: unmatched outcome %s", ErrMalformed, p.ID)
+				if !bytes.HasPrefix([]byte(p.Text), prefix) {
+					return fmt.Errorf("%w: completed text differs from retained partials", ErrMalformed)
 				}
-				outcomes[p.ID] = true
-			}
-		case Terminal:
-			var p TurnStatus
-			_ = json.Unmarshal(e.Payload, &p)
-			if events[0].Kind == Recovery && p.State != "completed" {
-				return fmt.Errorf("%w: linked recovery must be completed evidence", ErrMalformed)
-			}
-			if p.State == "completed" {
-				if len(calls) != len(results) {
-					return fmt.Errorf("%w: missing tool result", errIncompleteTurn)
-				}
-				for id := range streamText {
-					if !streamFinal[id] {
-						return fmt.Errorf("%w: unfinished text stream", errIncompleteTurn)
-					}
-				}
+				delete(v.openStreams, p.StreamID)
+				v.closedStreams[p.StreamID] = true
 			}
 		}
+		v.messages[p.ID] = true
+		if !p.Partial && strings.TrimSpace(p.Text) != "" {
+			v.hasAnswer = true
+		}
+	case ToolCall:
+		var p Call
+		_ = json.Unmarshal(e.Payload, &p)
+		if v.calls[p.ID] {
+			return fmt.Errorf("%w: repeated call %s", ErrConflict, p.ID)
+		}
+		v.calls[p.ID] = true
+		v.hasAnswer = false
+	case ToolResult:
+		var p Result
+		_ = json.Unmarshal(e.Payload, &p)
+		if !v.calls[p.CallID] || v.results[p.CallID] {
+			return fmt.Errorf("%w: unmatched result %s", ErrMalformed, p.CallID)
+		}
+		v.results[p.CallID] = true
+		v.hasAnswer = false
+	case ActionIntent, ActionOutcome:
+		var p Action
+		_ = json.Unmarshal(e.Payload, &p)
+		if p.MessageID != v.messageID {
+			return fmt.Errorf("%w: action origin", ErrMalformed)
+		}
+		if e.Kind == ActionIntent {
+			if _, exists := v.actions[p.ID]; exists {
+				return fmt.Errorf("%w: repeated action %s", ErrConflict, p.ID)
+			}
+			v.actions[p.ID] = p
+		} else {
+			prior, exists := v.actions[p.ID]
+			original := p
+			original.Outcome, original.Reference, original.Detail = "", "", ""
+			if !exists || !sameJSON(prior, original) || v.outcomes[p.ID] {
+				return fmt.Errorf("%w: unmatched outcome %s", ErrMalformed, p.ID)
+			}
+			v.outcomes[p.ID] = true
+		}
+		v.hasAnswer = false
+	case Terminal:
+		var p TurnStatus
+		_ = json.Unmarshal(e.Payload, &p)
+		if v.recovery && p.State != "completed" {
+			return fmt.Errorf("%w: linked recovery must be completed evidence", ErrMalformed)
+		}
+		if p.State == "completed" {
+			if len(v.calls) != len(v.results) {
+				return fmt.Errorf("%w: missing tool result", errIncompleteTurn)
+			}
+			if len(v.openStreams) != 0 {
+				return fmt.Errorf("%w: unfinished text stream", errIncompleteTurn)
+			}
+			if requireAnswer && !v.hasAnswer {
+				return fmt.Errorf("%w: turn ended without an answer", errIncompleteTurn)
+			}
+		}
+		v.sealed = true
 	}
+	v.sequence = e.Sequence
 	return nil
 }
 
