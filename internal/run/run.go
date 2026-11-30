@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/conversation/checkpoint"
 	"github.com/modulecollective/moe/internal/git"
 	projectpkg "github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -697,6 +698,9 @@ func StageAndCommit(root, msg string, pathspecs ...string) error {
 // run a pre-commit hook only when the doc actually changed) can do so
 // without reimplementing the exec.
 func Stage(root string, pathspecs ...string) error {
+	if err := checkpoint.Guard(root); err != nil {
+		return err
+	}
 	if err := actionorigin.Guard(root); err != nil {
 		return err
 	}

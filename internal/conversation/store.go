@@ -15,14 +15,14 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/atomicfile"
+	"github.com/modulecollective/moe/internal/conversation/checkpoint"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
-	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-const Directory = "projects/_cabinet/conversation"
+const Directory = checkpoint.Directory
 const statePath = Directory + "/state.json"
 
 // Reference is the acceptance index. Dates name storage locations; Sequence
@@ -410,20 +410,14 @@ type fileUpdate struct {
 	path string
 	body []byte
 }
-type fileSnapshot struct {
-	path   string
-	body   []byte
-	exists bool
-	index  string
-}
+
+var removeCheckpoint = checkpoint.Remove
 
 func commitFiles(root, msg string, updates []fileUpdate) error {
-	if _, err := os.Stat(checkpointPath(root)); err == nil {
-		return errors.New("conversation: pending checkpoint must be reconciled by its owner")
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := checkpoint.Guard(root); err != nil {
 		return err
 	}
-	snapshots := make([]fileSnapshot, 0, len(updates))
+	snapshots := make([]checkpoint.File, 0, len(updates))
 	paths := make([]string, 0, len(updates))
 	for _, u := range updates {
 		b, err := os.ReadFile(filepath.Join(root, u.path))
@@ -455,30 +449,23 @@ func commitFiles(root, msg string, updates []fileUpdate) error {
 		if strings.TrimSpace(staged) != "" {
 			return fmt.Errorf("conversation: staged checkpoint path %s", u.path)
 		}
-		snapshots = append(snapshots, fileSnapshot{u.path, b, b != nil, index})
+		snapshots = append(snapshots, checkpoint.File{Path: u.path, Before: b, Existed: b != nil, Index: index, After: u.body})
 		paths = append(paths, u.path)
 	}
 
-	pending := pendingCheckpoint{Version: Version, ID: randomID()}
+	pending := checkpoint.Receipt{Version: checkpoint.Version, ID: randomID(), Files: snapshots}
 	var err error
 	pending.Before, err = git.HEAD(root)
 	if err != nil {
 		return err
 	}
-	for i, s := range snapshots {
-		pending.Files = append(pending.Files, pendingFile{Path: s.path, Before: s.body, Existed: s.exists, Index: s.index, After: updates[i].body})
-	}
-	marker, err := json.Marshal(pending)
-	if err != nil {
-		return err
-	}
-	if err := durableCheckpoint(root, marker); err != nil {
+	if err := checkpoint.Begin(root, pending); err != nil {
 		return err
 	}
 	restore := func(cause error) error {
 		var rollback []error
 		for _, s := range snapshots {
-			rollback = append(rollback, s.restore(root))
+			rollback = append(rollback, s.Restore(root))
 		}
 		if err := errors.Join(rollback...); err != nil {
 			return fmt.Errorf("conversation: checkpoint failed, rollback also failed: %w", errors.Join(cause, err))
@@ -492,7 +479,7 @@ func commitFiles(root, msg string, updates []fileUpdate) error {
 			return restore(err)
 		}
 	}
-	if err := run.Stage(root, paths...); err != nil {
+	if err := git.Run(root, append([]string{"add", "--"}, paths...)...); err != nil {
 		return restore(err)
 	}
 	if err := commitCheckpoint(root, msg, paths...); err != nil {

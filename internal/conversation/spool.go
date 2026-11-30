@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/modulecollective/moe/internal/conversation/checkpoint"
 	"github.com/modulecollective/moe/internal/repolock"
 )
 
@@ -185,7 +186,7 @@ func (o *Owner) BeginSpool(store *Store, id string) (*Spool, error) {
 
 // The seam lets tests refuse the publication boundary without faking file I/O.
 var syncSpoolDirs = func(root string) error {
-	return syncRuntimeDirs(root, filepath.Join(root, ".moe", "conversation", "spool"))
+	return checkpoint.SyncDirs(root, filepath.Join(root, ".moe", "conversation", "spool"))
 }
 
 // Recover imports validated suffixes before any new agent execution. Accepted
@@ -196,10 +197,17 @@ func (o *Owner) Recover(store *Store, at time.Time) error {
 	if err := o.check(store); err != nil {
 		return err
 	}
-	if err := o.recoverCheckpoint(store); err != nil {
+	var head string
+	var state State
+	// Taking the shared write lock settles an abandoned checkpoint before the
+	// pinned snapshot is used to reconcile the owner's private spools.
+	store.mu.Lock()
+	err := repolock.With(store.Root, repolock.Options{Purpose: "conversation-recover-checkpoint"}, func() error {
+		var err error
+		head, state, err = store.snapshot()
 		return err
-	}
-	head, state, err := store.snapshot()
+	})
+	store.mu.Unlock()
 	if err != nil {
 		return err
 	}

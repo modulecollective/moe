@@ -1,32 +1,43 @@
-package conversation
+// Package checkpoint restores the interrupted Git writes of conversation history
+// and launch records under the shared journal lock. Only serve imports a spool.
+package checkpoint
 
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/git"
-	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/trailers"
 )
+
+const Directory = "projects/_cabinet/conversation"
+const Version = 1
+
+var idPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+var errMalformed = errors.New("conversation: malformed checkpoint")
 
 // This is a short-lived rollback receipt, never conversation authority. It is
 // removed after commit/rollback. A process can die between writing tracked bytes
 // and updating HEAD; the spool alone cannot safely undo its leftover index.
-type pendingCheckpoint struct {
-	Version int           `json:"version"`
-	ID      string        `json:"id"`
-	Before  string        `json:"before"`
-	Files   []pendingFile `json:"files"`
+type Receipt struct {
+	Version int    `json:"version"`
+	ID      string `json:"id"`
+	Before  string `json:"before"`
+	Files   []File `json:"files"`
 }
 
-type pendingFile struct {
+type File struct {
 	Path    string `json:"path"`
 	Before  []byte `json:"before"`
 	Existed bool   `json:"existed"`
@@ -34,12 +45,16 @@ type pendingFile struct {
 	After   []byte `json:"after"`
 }
 
-func checkpointPath(root string) string {
+func Path(root string) string {
 	return filepath.Join(root, ".moe", "conversation", "checkpoint.json")
 }
 
-func durableCheckpoint(root string, body []byte) error {
-	path := checkpointPath(root)
+func Begin(root string, receipt Receipt) error {
+	body, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	path := Path(root)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -59,14 +74,17 @@ func durableCheckpoint(root string, body []byte) error {
 }
 
 func syncCheckpointDir(root string) error {
-	return syncRuntimeDirs(root, filepath.Dir(checkpointPath(root)))
+	return SyncDirs(root, filepath.Dir(Path(root)))
 }
 
 // Sync newly created runtime names through their existing repository parent.
 // Syncing file contents alone cannot make a new spool/checkpoint name durable.
-func syncRuntimeDirs(root, leaf string) error {
+func SyncDirs(root, leaf string) error {
 	root = filepath.Clean(root)
-	for path := leaf; ; path = filepath.Dir(path) {
+	if rel, err := filepath.Rel(root, leaf); err != nil || !filepath.IsLocal(rel) {
+		return errors.New("conversation: runtime directory is outside repository")
+	}
+	for path := filepath.Clean(leaf); ; path = filepath.Dir(path) {
 		dir, err := os.Open(path)
 		if err != nil {
 			return err
@@ -80,15 +98,15 @@ func syncRuntimeDirs(root, leaf string) error {
 	}
 }
 
-var removeCheckpoint = func(root string) error {
-	if err := os.Remove(checkpointPath(root)); err != nil {
+func Remove(root string) error {
+	if err := os.Remove(Path(root)); err != nil {
 		return err
 	}
 	return syncCheckpointDir(root)
 }
 
 func validCheckpointPath(path string) bool {
-	if path == statePath {
+	if path == Directory+"/state.json" {
 		return true
 	}
 	rest, ok := strings.CutPrefix(path, Directory+"/")
@@ -110,31 +128,45 @@ func validCheckpointPath(path string) bool {
 	return ok && idPattern.MatchString(id)
 }
 
-// recoverCheckpoint runs under repolock and only with the conversation lifetime
-// guard held. It restores an interrupted transaction, or recognizes its exact
-// committed receipt before deciding what to do with the live suffix.
-func recoverCheckpoint(root string) error {
-	body, err := os.ReadFile(checkpointPath(root))
+// Guard refuses unscoped staging outside the recovery lock while a journal
+// write is unfinished. Only its writer may stage the candidate files.
+func Guard(root string) error {
+	_, err := os.Stat(Path(root))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	var pending pendingCheckpoint
-	if err := decode(body, &pending); err != nil {
-		return fmt.Errorf("%w: checkpoint receipt: %v", ErrMalformed, err)
+	return errors.New("conversation: unfinished checkpoint requires recovery before staging")
+}
+
+// Recover runs before a writer's first read under the shared repository lock.
+// It restores file and index bytes, without executing or acknowledging a turn.
+func Recover(root string) error {
+	body, err := os.ReadFile(Path(root))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	if pending.Version != Version || !idPattern.MatchString(pending.ID) || len(pending.Files) < 1 || len(pending.Files) > 2 {
-		return fmt.Errorf("%w: checkpoint receipt", ErrMalformed)
+	if err != nil {
+		return err
+	}
+	var pending Receipt
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&pending); err != nil {
+		return fmt.Errorf("%w: checkpoint receipt: %v", errMalformed, err)
+	}
+	if !utf8.Valid(body) || !errors.Is(d.Decode(new(any)), io.EOF) || pending.Version != Version || !idPattern.MatchString(pending.ID) || len(pending.Files) < 1 || len(pending.Files) > 2 {
+		return fmt.Errorf("%w: checkpoint receipt", errMalformed)
 	}
 	oid, parseErr := hex.DecodeString(pending.Before)
 	if parseErr != nil || (len(oid) != 20 && len(oid) != 32) {
-		return fmt.Errorf("%w: checkpoint base", ErrMalformed)
+		return fmt.Errorf("%w: checkpoint base", errMalformed)
 	}
 	before, err := git.RevParse(root, pending.Before+"^{commit}")
 	if err != nil || before != pending.Before {
-		return fmt.Errorf("%w: checkpoint base", ErrMalformed)
+		return fmt.Errorf("%w: checkpoint base", errMalformed)
 	}
 	receipt, err := git.Output(root, "log", "-1", "--format=%H", "--grep", trailers.GrepPattern("MoE-Conversation-Checkpoint", pending.ID), "--")
 	if err != nil {
@@ -142,15 +174,15 @@ func recoverCheckpoint(root string) error {
 	}
 	committed := strings.TrimSpace(receipt) != ""
 	seen := map[string]bool{}
-	var restore []fileSnapshot
+	var restore []File
 	for _, f := range pending.Files {
 		if !validCheckpointPath(f.Path) || seen[f.Path] {
-			return fmt.Errorf("%w: checkpoint paths", ErrMalformed)
+			return fmt.Errorf("%w: checkpoint paths", errMalformed)
 		}
 		seen[f.Path] = true
 		fields := strings.Fields(f.Index)
 		if len(fields) != 0 && (len(fields) != 4 || fields[2] != "0" || fields[3] != f.Path) {
-			return fmt.Errorf("%w: checkpoint index", ErrMalformed)
+			return fmt.Errorf("%w: checkpoint index", errMalformed)
 		}
 		current, readErr := os.ReadFile(filepath.Join(root, f.Path))
 		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -199,7 +231,7 @@ func recoverCheckpoint(root string) error {
 			if !bytes.Equal([]byte(canonical), f.After) {
 				return fmt.Errorf("conversation: committed checkpoint subsequently changed: %s", f.Path)
 			}
-			restore = append(restore, fileSnapshot{path: f.Path, body: []byte(canonical), exists: true, index: entryFields[0] + " " + entryFields[2] + " 0\t" + f.Path + "\n"})
+			restore = append(restore, File{Path: f.Path, Before: []byte(canonical), Existed: true, Index: entryFields[0] + " " + entryFields[2] + " 0\t" + f.Path + "\n"})
 		} else {
 			changed, err := git.Output(root, "diff", pending.Before, "HEAD", "--name-only", "--", f.Path)
 			if err != nil {
@@ -208,39 +240,30 @@ func recoverCheckpoint(root string) error {
 			if strings.TrimSpace(changed) != "" {
 				return fmt.Errorf("conversation: uncommitted checkpoint base changed: %s", f.Path)
 			}
-			restore = append(restore, fileSnapshot{path: f.Path, body: f.Before, exists: f.Existed, index: f.Index})
+			restore = append(restore, f)
 		}
 	}
 	// Only after validating every file may recovery modify any of them.
 	for _, f := range restore {
-		if err := f.restore(root); err != nil {
+		if err := f.Restore(root); err != nil {
 			return err
 		}
 	}
-	return removeCheckpoint(root)
+	return Remove(root)
 }
 
-func (o *Owner) recoverCheckpoint(store *Store) error {
-	if err := o.check(store); err != nil {
-		return err
-	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	return repolock.With(store.Root, repolock.Options{Purpose: "conversation-recover-checkpoint"}, func() error { return recoverCheckpoint(store.Root) })
-}
-
-func (s fileSnapshot) restore(root string) error {
-	fields := strings.Fields(s.index)
+func (s File) Restore(root string) error {
+	fields := strings.Fields(s.Index)
 	var indexErr error
 	if len(fields) == 0 {
-		indexErr = git.Run(root, "update-index", "--force-remove", "--", s.path)
+		indexErr = git.Run(root, "update-index", "--force-remove", "--", s.Path)
 	} else {
-		indexErr = git.Run(root, "update-index", "--add", "--cacheinfo", fields[0]+","+fields[1]+","+s.path)
+		indexErr = git.Run(root, "update-index", "--add", "--cacheinfo", fields[0]+","+fields[1]+","+s.Path)
 	}
 	var fileErr error
-	if s.exists {
-		fileErr = atomicfile.Write(filepath.Join(root, s.path), s.body, 0o600)
-	} else if err := os.Remove(filepath.Join(root, s.path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if s.Existed {
+		fileErr = atomicfile.Write(filepath.Join(root, s.Path), s.Before, 0o600)
+	} else if err := os.Remove(filepath.Join(root, s.Path)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		fileErr = err
 	}
 	return errors.Join(indexErr, fileErr)

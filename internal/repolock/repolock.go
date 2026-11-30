@@ -42,6 +42,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/atomicfile"
+	"github.com/modulecollective/moe/internal/conversation/checkpoint"
 )
 
 // Default timing knobs. Short numbers on purpose: anything longer than
@@ -285,6 +286,9 @@ func With(root string, opts Options, fn func() error) error {
 	}
 	defer l.Release()
 	if _, err := actionorigin.Recover(root); err != nil {
+		return err
+	}
+	if err := checkpoint.Recover(root); err != nil {
 		return err
 	}
 	return fn()

@@ -1,8 +1,8 @@
 package conversation
 
 import (
-	"encoding/json"
 	"errors"
+	"github.com/modulecollective/moe/internal/conversation/checkpoint"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/repolock"
+	"github.com/modulecollective/moe/internal/run"
 )
 
 // This subprocess is killed by its real Git hook after checkpoint files/index
@@ -87,15 +89,30 @@ func TestProcessDeathDuringCheckpointRestoresBeforeSpoolImport(t *testing.T) {
 			if dirty := gittest.Output(t, store.Root, "status", "--porcelain"); dirty == "" {
 				t.Fatal("test missed dirty checkpoint window")
 			}
-			if _, err := os.Stat(checkpointPath(store.Root)); err != nil {
+			if _, err := os.Stat(checkpoint.Path(store.Root)); err != nil {
 				t.Fatal("no rollback receipt")
 			}
 			gittest.Run(t, store.Root, "config", "--unset", "core.hooksPath")
+			// Another ordinary writer can acquire the journal before serve restarts.
+			// Its unscoped commit must contain only the work it explicitly staged.
+			note := "ordinary.txt"
+			if err := os.WriteFile(filepath.Join(store.Root, note), []byte("ordinary work"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := repolock.With(store.Root, repolock.Options{Purpose: "ordinary-write"}, func() error {
+				return run.StageAndCommit(store.Root, "Record ordinary work", note)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if got := gittest.Output(t, store.Root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"); got != note {
+				t.Fatalf("ordinary commit absorbed uncommitted conversation paths: %s", got)
+			}
+
 			if err := owner.Recover(store, instant); err != nil {
 				t.Fatal(err)
 			}
 			clean(t, store)
-			if _, err := os.Stat(checkpointPath(store.Root)); !errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(checkpoint.Path(store.Root)); !errors.Is(err, os.ErrNotExist) {
 				t.Fatal("rollback receipt not settled")
 			}
 			if mode == "accept" {
@@ -150,12 +167,8 @@ func TestCheckpointRecoveryRefusesUnrelatedOperatorEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := gittest.Output(t, store.Root, "ls-files", "-s", "--", turn.Reference.Path()) + "\n"
-	pending := pendingCheckpoint{Version: Version, ID: "checkpoint", Before: gittest.HeadSHA(t, store.Root), Files: []pendingFile{{Path: turn.Reference.Path(), Before: body, Existed: true, Index: entry, After: []byte("expected attempted checkpoint\n")}}}
-	marker, err := json.Marshal(pending)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := durableCheckpoint(store.Root, marker); err != nil {
+	pending := checkpoint.Receipt{Version: checkpoint.Version, ID: "checkpoint", Before: gittest.HeadSHA(t, store.Root), Files: []checkpoint.File{{Path: turn.Reference.Path(), Before: body, Existed: true, Index: entry, After: []byte("expected attempted checkpoint\n")}}}
+	if err := checkpoint.Begin(store.Root, pending); err != nil {
 		t.Fatal(err)
 	}
 	operator := []byte("operator recovery work\n")
