@@ -361,8 +361,8 @@ moe idea reopen <project>/<slug>
 ```
 
 Capture uses `$EDITOR` and launches no agent. `idea edit --chat` opens an
-interactive session on the idea's own document. The thread persists in
-`run.json`, and `moe idea log` reads it back. The session is document-only,
+interactive session on the idea's own document. To read its transcript, run
+`moe idea log <project>/<slug>`. The session is document-only,
 with no project-source clone. Use the shared MoE view for questions across
 projects and `edit --chat` to sharpen one note. `moe sdlc new` accepts
 `--from-idea <project>/<slug>`, promoting the idea into a run and preserving
