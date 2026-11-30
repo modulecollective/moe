@@ -575,6 +575,14 @@ func commitWithOrigin(root, rel, label, purpose string, bound trailers.Block, pr
 		if err != nil {
 			return err
 		}
+		if bound.ConversationAction != "" {
+			body, err := json.MarshalIndent(f, "", "  ")
+			if err != nil {
+				return err
+			}
+			bound.Project, bound.Run, _ = strings.Cut(label, "/")
+			return actionorigin.Write(root, bound, map[string][]byte{rel: append(body, '\n')}, "", msg)
+		}
 		prev, err := snapFile(root, rel)
 		if err != nil {
 			return err
@@ -585,14 +593,6 @@ func commitWithOrigin(root, rel, label, purpose string, bound trailers.Block, pr
 		if err := commitFile(root, msg, rel); err != nil {
 			if errors.Is(err, run.ErrNothingToCommit) {
 				return err
-			}
-			if bound.ConversationAction != "" {
-				// Git may update HEAD and lose its acknowledgement. Restoring the
-				// old bytes then would erase a committed effect from the live tree.
-				_, found, lookupErr := actionorigin.Find(root, bound)
-				if found || lookupErr != nil {
-					return fmt.Errorf("input: commit outcome requires reconciliation; files preserved: %w", errors.Join(err, lookupErr))
-				}
 			}
 			return prev.restore(root, err)
 		}

@@ -442,6 +442,27 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 	if entries != "" {
 		return nil, fmt.Errorf("run: index already contains entries for %s", runDirRel)
 	}
+
+	if opts.Trailers.ConversationAction != "" {
+		body, err := json.MarshalIndent(md, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		files := map[string][]byte{runJSONRel: append(body, '\n')}
+		for docID, body := range opts.SeedDocs {
+			files[ContentPath(projectID, id, docID)] = []byte(body)
+		}
+		tr := opts.Trailers
+		tr.Run, tr.Project, tr.Kind = id, projectID, trailers.KindOpen
+		subject := fmt.Sprintf("Open run %s/%s", projectID, id)
+		if opts.SubjectFrom != "" {
+			subject += " from " + opts.SubjectFrom
+		}
+		if err := actionorigin.Write(root, tr, files, runDirRel, subject+"\n\n"+tr.String()); err != nil {
+			return nil, err
+		}
+		return md, nil
+	}
 	runDir := filepath.Join(root, runDirRel)
 	if err := os.MkdirAll(filepath.Dir(runDir), 0o755); err != nil {
 		return nil, fmt.Errorf("run: mkdir run parent: %w", err)
@@ -452,16 +473,6 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 	defer func() {
 		if err == nil {
 			return
-		}
-		if opts.Trailers.ConversationAction != "" {
-			// A failed acknowledgement does not prove Git failed to commit.
-			// Preserve the owned directory/index until that receipt is settled.
-			_, found, lookupErr := actionorigin.Find(root, opts.Trailers)
-			if found || lookupErr != nil {
-				md = nil
-				err = fmt.Errorf("run: commit outcome requires reconciliation; files preserved: %w", errors.Join(err, lookupErr))
-				return
-			}
 		}
 		causes := []error{err}
 		args := append([]string{"update-index", "--force-remove", "--"}, addPaths...)
@@ -517,6 +528,9 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 // the directory if needed. The caller is responsible for staging and
 // committing afterward.
 func Save(root string, md *Metadata) error {
+	if err := actionorigin.Guard(root); err != nil {
+		return err
+	}
 	path := filepath.Join(root, Dir(md.Project, md.ID), "run.json")
 	return writeJSON(path, md)
 }
@@ -683,6 +697,9 @@ func StageAndCommit(root, msg string, pathspecs ...string) error {
 // run a pre-commit hook only when the doc actually changed) can do so
 // without reimplementing the exec.
 func Stage(root string, pathspecs ...string) error {
+	if err := actionorigin.Guard(root); err != nil {
+		return err
+	}
 	if len(pathspecs) == 0 {
 		return nil
 	}

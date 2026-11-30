@@ -1,6 +1,7 @@
 package runopen
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -107,25 +108,16 @@ func markPromotedWithOrigin(root, projectID, ideaSlug, destination, consent stri
 			return ErrNotCapture
 		}
 		rel := filepath.Join(run.Dir(projectID, ideaSlug), "run.json")
-		prev, err := snapFile(root, rel)
-		if err != nil {
-			return err
-		}
 		md.Status = run.StatusPromoted
-		if err := run.Save(root, md); err != nil {
-			return prev.restore(root, err)
-		}
+
 		bound.Run, bound.Project, bound.Workflow, bound.Consent = ideaSlug, projectID, dash.IdeaWorkflow, consent
 		bound.PromotedTo = projectID + "/" + destination
 		msg := fmt.Sprintf("Promote idea %s/%s → %s/%s\n\n", projectID, ideaSlug, projectID, destination) + bound.String()
-		if err := run.StageAndCommit(root, msg, rel); err != nil {
-			_, found, lookupErr := actionorigin.Find(root, bound)
-			if found || lookupErr != nil {
-				return fmt.Errorf("runopen: promotion mark requires reconciliation; files preserved: %w", errors.Join(err, lookupErr))
-			}
-			return prev.restore(root, err)
+		body, err := json.MarshalIndent(md, "", "  ")
+		if err != nil {
+			return err
 		}
-		return nil
+		return actionorigin.Write(root, bound, map[string][]byte{rel: append(body, '\n')}, "", msg)
 	})
 }
 

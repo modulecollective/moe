@@ -40,6 +40,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/atomicfile"
 )
 
@@ -274,14 +275,18 @@ func Acquire(root string, opts Options) (*Lock, error) {
 	}
 }
 
-// With acquires the repo-wide lock, runs fn, and releases. fn's error
-// (or an acquire error) is returned.
+// With acquires the repo-wide lock, recovers an interrupted selected journal
+// effect before the next writer can consume its staged candidate, runs fn, and
+// releases. Recovery never repeats the requested action.
 func With(root string, opts Options, fn func() error) error {
 	l, err := Acquire(root, opts)
 	if err != nil {
 		return err
 	}
 	defer l.Release()
+	if _, err := actionorigin.Recover(root); err != nil {
+		return err
+	}
 	return fn()
 }
 

@@ -1,6 +1,6 @@
 // Package actionorigin identifies a conversation-requested domain mutation in
-// its ordinary journal commit. It owns no transaction or side effects: writers
-// check receipts inside their existing lock and commit with their usual marks.
+// its ordinary journal commit. Selected writers also retain a private before-image
+// while publishing that effect, under their existing short repository lock.
 package actionorigin
 
 import (
