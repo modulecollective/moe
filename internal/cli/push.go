@@ -497,7 +497,7 @@ func closeNoShipRun(root string, md *run.Metadata, pj *project.Metadata, clonePa
 	prepare, restoreStylesheet := stylesheetClosePreparation()
 	if err := closeRunPrepared(root, md.Workflow, subject, reg.cleanup, prepare, md.Project, md.ID,
 		stderr); err != nil {
-		if _, cleanupFailed := errors.AsType[*terminalCleanupError](err); !cleanupFailed {
+		if _, cleanupFailed := errors.AsType[*terminalCleanupError](err); !cleanupFailed && !errors.Is(err, git.ErrCommitOutcomeUnknown) {
 			restoreStylesheet(root)
 		}
 		moePrintf(stderr, "%v\n", err)

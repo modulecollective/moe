@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -138,41 +139,31 @@ func revertTerminal(root string, md *run.Metadata, priorStatus string) error {
 	return run.Save(root, md)
 }
 
-// commitTerminal commits the status flip enterTerminal wrote, and on
-// failure walks the flip back so the run stays open and the tree stays
-// retryable. Without it, a failed close commit leaves run.json saying
-// closed with nothing committed: the dash reads the run as closed, and
-// the repo-wide dirty-tree gate wedges every later close in the
-// bureaucracy.
+// commitTerminal commits the status flip enterTerminal wrote. Verify a lost
+// Git reply against the staged tree and commit message before rolling back.
+// A confirmed commit proceeds to cleanup. An uncertain outcome leaves the
+// journal files intact for reconciliation.
 //
-// Rolling back inside the commit failure is always safe — the flip is
-// only durable once this commit lands, so there is no state where a
-// revert here erases a real close.
-//
-// What survives the rollback is deliberate: the harvest's committed
-// idea runs stay (harvest is idempotent — `[x]` lines skip on retry),
-// and the followups.md / feedback/lore.md rewrites plus any promoted
-// lore/<slug>.md files stay in the worktree, uncommitted. Those
-// rewrites record which entries already fanned out, and the close gate
-// exempts exactly those paths, so this run's own retry sails through.
-//
-// The reset is scoped to the pathspecs rather than a bare `git reset`:
-// sync's reconcile doesn't run behind close's clean-tree gate, so an
-// unscoped reset there would unstage unrelated operator state. The run
-// dir joins the pathspec so anything a cleanup hook staged outside
-// enterTerminal's paths (pulse's disposal stamp stages the canvas) is
-// covered too.
-//
-// Rollback is best-effort and silent: the caller is already printing
-// the commit error this returns unwrapped, and terminal.go has no
-// writer in reach to warn on.
+// A rejected commit restores the status and resets the affected index paths.
+// Harvest output stays on disk so a retry can pick up where it left off. The
+// run directory also covers a pulse stamp staged during close preparation.
 func commitTerminal(root string, md *run.Metadata, priorStatus, msg string, paths []string) error {
-	err := run.StageAndCommit(root, msg, paths...)
+	err := run.Stage(root, paths...)
 	if err == nil {
-		return nil
+		var committed bool
+		committed, err = git.CommitStagedIndex(root, msg)
+		if committed {
+			return nil
+		}
+		if err == nil {
+			err = run.ErrNothingToCommit
+		}
 	}
-	_ = revertTerminal(root, md, priorStatus)
-	_ = git.Run(root, append([]string{"reset", "-q", "--"},
+	if errors.Is(err, git.ErrCommitOutcomeUnknown) {
+		return err
+	}
+	restoreErr := revertTerminal(root, md, priorStatus)
+	resetErr := git.Run(root, append([]string{"reset", "-q", "--"},
 		append(append([]string{}, paths...), run.Dir(md.Project, md.ID))...)...)
-	return err
+	return errors.Join(err, restoreErr, resetErr)
 }

@@ -21,24 +21,31 @@ func ReadRegularAt(root, name string) ([]byte, error) {
 // ReadRegular reads an ordinary file under root without following a symlink
 // at the leaf or blocking if the path is replaced with a FIFO.
 func ReadRegular(root *os.Root, name string) ([]byte, error) {
+	body, _, err := ReadRegularWithMode(root, name)
+	return body, err
+}
+
+// ReadRegularWithMode returns the permission bits of the same file read.
+func ReadRegularWithMode(root *os.Root, name string) ([]byte, os.FileMode, error) {
 	expected, err := root.Lstat(name)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !expected.Mode().IsRegular() {
-		return nil, fmt.Errorf("not a regular file: %s", filepath.Join(root.Name(), name))
+		return nil, 0, fmt.Errorf("not a regular file: %s", filepath.Join(root.Name(), name))
 	}
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !os.SameFile(expected, info) {
-		return nil, fmt.Errorf("file changed during open: %s", filepath.Join(root.Name(), name))
+		return nil, 0, fmt.Errorf("file changed during open: %s", filepath.Join(root.Name(), name))
 	}
-	return io.ReadAll(file)
+	body, err := io.ReadAll(file)
+	return body, info.Mode().Perm(), err
 }

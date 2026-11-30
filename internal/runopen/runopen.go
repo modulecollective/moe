@@ -392,6 +392,9 @@ func TagIdeaWithOrigin(root, projectID, slug, workflow string, designOnly bool, 
 		if md.Status != run.StatusInProgress {
 			return fmt.Errorf("%w: idea %s/%s is %s, not in progress", ErrNotTaggableIdea, projectID, slug, md.Status)
 		}
+		if err := requireCleanCaptureMetadata(root, runJSONRel); err != nil {
+			return err
+		}
 		if md.PromoteTo == workflow && md.DesignOnly == designOnly {
 			return run.ErrNothingToCommit
 		}
@@ -537,21 +540,14 @@ func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 			msg += why + "\n\n"
 		}
 		msg += trailers.Block{Run: slug, Project: projectID, Workflow: md.Workflow, Consent: opts.Consent}.String()
-		prev, err := snapFile(root, rel)
-		if err != nil {
+		if err := requireCleanCaptureMetadata(root, rel); err != nil {
 			return err
 		}
 		md.Status = run.StatusClosed
 		if opts.ClosedBy != "" {
 			md.ClosedBy = opts.ClosedBy
 		}
-		if err := run.Save(root, md); err != nil {
-			return err
-		}
-		if err := run.StageAndCommit(root, msg, rel); err != nil {
-			return prev.restore(root, err)
-		}
-		return nil
+		return saveCaptureMetadata(root, trailers.Block{}, msg, rel, md)
 	})
 }
 
@@ -610,6 +606,9 @@ func reopen(root string, md *run.Metadata, owner *runowner.Handle, bound trailer
 		}
 		if dirty {
 			return run.ErrDirtyWorkingTree
+		}
+		if err := requireCleanCaptureMetadata(root, runJSONRel); err != nil {
+			return err
 		}
 		fresh.Status = run.StatusInProgress
 		if err := saveCaptureMetadata(root, bound, msg, runJSONRel, fresh); err != nil {
@@ -941,9 +940,9 @@ func checkCaptureOrigin(root string, bound trailers.Block, recoverOnly bool) (bo
 	return found, err
 }
 
-// saveCaptureMetadata is called with the journal lock held. An ordinary tracked
-// index entry is required because Git status can hide edits under index flags.
-func saveCaptureMetadata(root string, bound trailers.Block, msg, path string, md *run.Metadata) error {
+// Check under the journal lock before trusting a metadata read, including
+// when the requested change looks like a no-op in the checkout.
+func requireCleanCaptureMetadata(root, path string) error {
 	pathspec := ":(literal)" + path
 	status, err := git.Status(root, pathspec)
 	if err != nil {
@@ -956,6 +955,12 @@ func saveCaptureMetadata(root string, bound trailers.Block, msg, path string, md
 	if len(status) != 0 || flags != "H "+path+"\x00" {
 		return fmt.Errorf("run metadata %s has local edits or index flags: %w", path, run.ErrDirtyWorkingTree)
 	}
+	return nil
+}
+
+// saveCaptureMetadata requires the journal lock and a clean target.
+func saveCaptureMetadata(root string, bound trailers.Block, msg, path string, md *run.Metadata) error {
+	pathspec := ":(literal)" + path
 	if bound.ConversationAction != "" {
 		body, err := json.MarshalIndent(md, "", "  ")
 		if err != nil {

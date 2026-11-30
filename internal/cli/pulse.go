@@ -493,7 +493,7 @@ func pulseSurvey(root, projectID, emitRun string, pi *pulseInterrupt, stdout, st
 // fails the close and the run stays open on the dash's ACTIVE list:
 // escalation by visibility, the pulse's standard failure mode.
 //
-// A failed terminal commit is put back the way it was: the canvas bytes
+// A rejected terminal commit is put back the way it was: the canvas bytes
 // the stamp overwrote, if it got that far, and one reset over the whole
 // run dir, which covers the canvas, run.json, and anything the harvest
 // staged before the commit failed. The status flip needs no repair here:
@@ -509,8 +509,8 @@ func pulseSurvey(root, projectID, emitRun string, pi *pulseInterrupt, stdout, st
 // half-wrote, and the index-lock retry in internal/git covers the
 // git-level race.
 // Resource cleanup follows the terminal commit outside repolock. Its failure
-// retains committed terminal truth and the stamp; it must never restore old
-// canvas bytes over a successful journal commit.
+// retains committed terminal truth and the stamp. If Git's result is uncertain,
+// keep the stamp for reconciliation too.
 func closePulseRunStamped(root, projectID, runID, name string, rewrite func(body []byte) []byte, stderr io.Writer, extraTrailers ...trailers.Block) error {
 	reg, ok := lookupCloseRegistration(pulseWorkflow)
 	if !ok {
@@ -531,7 +531,7 @@ func closePulseRunStamped(root, projectID, runID, name string, rewrite func(body
 				return fmt.Errorf("stamp %s: %w", name, err)
 			}
 			// Staging is what carries the stamp into the close's commit:
-			// StageAndCommit's `git commit -m` takes the whole index.
+			// commitTerminal's Git commit takes the whole index.
 			if err := run.Stage(root, canvasRel); err != nil {
 				return err
 			}
@@ -541,7 +541,7 @@ func closePulseRunStamped(root, projectID, runID, name string, rewrite func(body
 	err := closeRunPrepared(root, pulseWorkflow, reg.subject, reg.cleanup, prepare,
 		projectID, runID, stderr, extraTrailers...)
 	_, cleanupFailed := errors.AsType[*terminalCleanupError](err)
-	if err != nil && !cleanupFailed && rewrite != nil {
+	if err != nil && !cleanupFailed && !errors.Is(err, git.ErrCommitOutcomeUnknown) && rewrite != nil {
 		if before != nil {
 			_ = os.WriteFile(canvas, before, 0o644)
 		}

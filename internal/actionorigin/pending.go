@@ -45,7 +45,7 @@ type effectFile struct {
 	// Moved attachments retain both the checkout mode and the original index mode.
 	AfterMode    fs.FileMode `json:",omitempty"`
 	AfterGitMode string      `json:",omitempty"`
-	// A chore replacement reuses the before-image modes. Older receipts
+	// A tracked replacement reuses the before-image modes. Older receipts
 	// omit this field and keep their original publication mode.
 	PreserveMode bool `json:",omitempty"`
 	Delete       bool `json:",omitempty"`
@@ -242,7 +242,7 @@ func write(root string, bound trailers.Block, files map[string][]byte, moves map
 		if err := validateIndex(f.Index, path, f.allowsSymlink(bound)); err != nil {
 			return err
 		}
-		f.PreserveMode = strings.HasPrefix(bound.ConversationTarget, "chore/") && f.Existed && f.Index != "" && !f.Delete
+		f.PreserveMode = f.Existed && f.Index != "" && !f.Delete
 		if _, e = os.Lstat(filepath.Join(root, effectTemp(path))); !errors.Is(e, os.ErrNotExist) {
 			return fmt.Errorf("conversation action: temporary path occupied: %s", effectTemp(path))
 		}
@@ -334,8 +334,18 @@ func write(root string, bound trailers.Block, files map[string][]byte, moves map
 		if f.Delete && staged == "" {
 			continue
 		}
-		if f.Delete || len(fields) != 3 || fields[0] != f.gitMode() || fields[2] != "0" {
+		if f.Delete || len(fields) != 3 || fields[2] != "0" {
 			return fmt.Errorf("conversation action: unexpected staged entry for %s", f.Path)
+		}
+		if mode := f.gitMode(); fields[0] != mode {
+			if !f.PreserveMode || !validEffectGitMode(fields[0], false) {
+				return fmt.Errorf("conversation action: unexpected staged mode for %s", f.Path)
+			}
+			// Git can derive an executable bit from the checkout. A content
+			// replacement carries the tracked mode independently.
+			if _, err := git.WithIndex(root, index, "update-index", "--cacheinfo", mode+","+fields[1]+","+f.Path); err != nil {
+				return err
+			}
 		}
 		p.Files[i].AfterBlob = fields[1]
 	}
@@ -484,7 +494,7 @@ func (p pendingEffect) validate() error {
 		if err := validateIndex(f.Index, f.Path, f.allowsSymlink(p.Bound)); err != nil {
 			return err
 		}
-		if f.PreserveMode && (!strings.HasPrefix(p.Bound.ConversationTarget, "chore/") || !f.Existed || f.Index == "" || f.Delete || f.AfterGitMode != "") {
+		if f.PreserveMode && (!f.Existed || f.Index == "" || f.Delete || f.AfterGitMode != "" || f.Mode == fs.ModeSymlink) {
 			return errors.New("conversation action: invalid preserved file mode")
 		}
 		if p.Owned != "" && (f.Existed || f.Index != "") {
@@ -754,16 +764,17 @@ func publishEffect(root string, f effectFile) error {
 }
 
 func readEffectFile(root *os.Root, path string, allowSymlink bool) ([]byte, fs.FileMode, error) {
-	info, err := root.Lstat(path)
-	if err != nil {
-		return nil, 0, err
+	if allowSymlink {
+		info, err := root.Lstat(path)
+		if err != nil {
+			return nil, 0, err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			target, err := root.Readlink(path)
+			return []byte(target), fs.ModeSymlink, err
+		}
 	}
-	if allowSymlink && info.Mode()&fs.ModeSymlink != 0 {
-		target, err := root.Readlink(path)
-		return []byte(target), fs.ModeSymlink, err
-	}
-	body, err := atomicfile.ReadRegular(root, path)
-	return body, info.Mode().Perm(), err
+	return atomicfile.ReadRegularWithMode(root, path)
 }
 
 func matchesTemp(tmp []byte, mode fs.FileMode, body []byte, expected fs.FileMode) bool {

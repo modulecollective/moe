@@ -471,7 +471,11 @@ func commitLocalReference(root, msg string, files map[string][]byte) error {
 		return err
 	}
 	defer fsRoot.Close()
-	prior := make(map[string][]byte, len(files))
+	type snapshot struct {
+		body []byte
+		mode os.FileMode
+	}
+	prior := make(map[string]snapshot, len(files))
 	paths := make([]string, 0, len(files))
 	for rel := range files {
 		for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
@@ -483,19 +487,21 @@ func commitLocalReference(root, msg string, files map[string][]byte) error {
 				return fmt.Errorf("reference parent is not a directory: %s", dir)
 			}
 		}
-		body, err := atomicfile.ReadRegular(fsRoot, rel)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		body, mode, err := atomicfile.ReadRegularWithMode(fsRoot, rel)
+		if errors.Is(err, os.ErrNotExist) {
+			mode = 0o644
+		} else if err != nil {
 			return err
 		}
-		prior[rel] = body
+		prior[rel] = snapshot{body, mode}
 		paths = append(paths, rel)
 	}
 	slices.Sort(paths)
 	restore := func(cause error) error {
-		for rel, body := range prior {
+		for rel, previous := range prior {
 			abs := filepath.Join(root, rel)
-			if body != nil {
-				cause = errors.Join(cause, atomicfile.Write(abs, body, 0o644))
+			if previous.body != nil {
+				cause = errors.Join(cause, atomicfile.Write(abs, previous.body, previous.mode))
 			} else if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {
 				cause = errors.Join(cause, err)
 			}
@@ -507,7 +513,7 @@ func commitLocalReference(root, msg string, files map[string][]byte) error {
 		return err
 	}
 	for _, rel := range paths {
-		if err := atomicfile.Write(filepath.Join(root, rel), files[rel], 0o644); err != nil {
+		if err := atomicfile.Write(filepath.Join(root, rel), files[rel], prior[rel].mode); err != nil {
 			return restore(err)
 		}
 	}
