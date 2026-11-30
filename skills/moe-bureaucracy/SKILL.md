@@ -401,15 +401,22 @@ script or the thing it caught.
 A chore is `projects/<project>/chores/<name>/` holding a `chore.json` of
 scheduler scalars and a `prompt.md` seed.
 
-`chore.json` — all keys optional, durations are strings like `"720h"` / `"30d"`:
+`chore.json` must be parseable and have a nonempty `trigger`, a positive
+`cadence`, or a nonempty `when`; empty and cooldown-only definitions are
+invalid. Durations are strings like `"720h"` / `"30d"`, must be non-negative
+and fit `time.Duration`; omitted or zero `cadence` supplies no schedule, and
+omitted or zero `cooldown` imposes no cooldown:
 
 - `trigger`: path glob, or `*` for any merged project change.
 - `workflow`: workflow to open; defaults to `sdlc`.
 - `cooldown`: minimum duration between completed chore runs.
-- `cadence`: stale-by-time duration.
+- `cadence`: stale-by-time duration. When both `cadence` and `cooldown` are
+  positive, `cadence` must be at least `cooldown`. Trigger and positive
+  cadence may coexist.
 - `when`: a one-line prose due-condition the pulse survey judges against what
-  landed. Exclusive with `trigger` and `cadence` — a chore is due mechanically
-  or by judgment, not both. `cooldown` still applies.
+  landed. Exclusive with a nonempty `trigger` or positive `cadence` — a chore
+  is due mechanically or by judgment, not both. Zero cadence is inactive,
+  including with `when`. `cooldown` still applies.
 
 Reach for `when` when the chore is due only if a judgment holds ("a landed
 change made this artifact lie"); a `"trigger": "*"` plus a cooldown is the

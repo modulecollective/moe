@@ -102,14 +102,40 @@ func TestMaterializeMoeBureaucracySkillWritesUnderSessionCwd(t *testing.T) {
 
 	// claude copy under sessionCwd is the load-bearing one for resume.
 	sessClaude := filepath.Join(sessionCwd, ".claude", "skills", "moe-bureaucracy", "SKILL.md")
-	if _, err := os.Stat(sessClaude); err != nil {
-		t.Errorf("expected sessionCwd-side claude skill at %s: %v", sessClaude, err)
-	}
 	// workRoot side gets only codex — codex anchors there; claude is
 	// served from sessionCwd, so no workRoot/.claude copy is written.
 	codex := filepath.Join(workRoot, ".codex", "skills", "moe-bureaucracy", "SKILL.md")
-	if _, err := os.Stat(codex); err != nil {
-		t.Errorf("expected workRoot-side codex skill at %s: %v", codex, err)
+	for _, path := range []string{sessClaude, codex} {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		// Prose wrapping must not change the authoring contract.
+		_, chores, ok := strings.Cut(string(body), "### Chores\n")
+		if !ok {
+			t.Fatalf("%s missing Chores section", path)
+		}
+		got := strings.Join(strings.Fields(chores), " ")
+		for _, want := range []string{
+			"a nonempty `trigger`, a positive `cadence`, or a nonempty `when`",
+			"empty and cooldown-only definitions are invalid",
+			"Durations are strings like `\"720h\"` / `\"30d\"`",
+			"must be non-negative and fit `time.Duration`",
+			"omitted or zero `cadence` supplies no schedule",
+			"omitted or zero `cooldown` imposes no cooldown",
+			"When both `cadence` and `cooldown` are positive, `cadence` must be at least `cooldown`",
+			"Trigger and positive cadence may coexist",
+			"Exclusive with a nonempty `trigger` or positive `cadence`",
+			"Zero cadence is inactive, including with `when`",
+			"`cooldown` still applies",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s missing chore guidance %q", path, want)
+			}
+		}
+		if strings.Contains(got, "all keys optional") {
+			t.Errorf("%s still claims all chore keys are optional", path)
+		}
 	}
 	strayClaude := filepath.Join(workRoot, ".claude", "skills", "moe-bureaucracy", "SKILL.md")
 	if _, err := os.Stat(strayClaude); err == nil {
