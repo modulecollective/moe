@@ -2371,10 +2371,9 @@ func TestIdeaTagRouteDefaultsToTheFormsFirstWorkflow(t *testing.T) {
 	}
 }
 
-// TestIdeaTagRouteRefusesUnknownWorkflowAndStaleIdeas: the workflow has
-// to be one the cli-composed selector offers, and a replayed POST onto
-// a now-terminal idea gets the same 409 close/reopen give.
-func TestIdeaTagRouteRefusesUnknownWorkflowAndStaleIdeas(t *testing.T) {
+// The requested workflow must be one the selector offers. Local metadata
+// edits and a terminal idea both make a tag request conflict.
+func TestIdeaTagRouteRefusesUnknownWorkflowAndConflictingIdeas(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "my-idea", "idea")
 	gittest.Commit(t, root, "seed idea")
@@ -2390,6 +2389,17 @@ func TestIdeaTagRouteRefusesUnknownWorkflowAndStaleIdeas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	md.Agent = "codex"
+	if err := run.Save(root, md); err != nil {
+		t.Fatal(err)
+	}
+	postPath := "/run/alpha/my-idea/tag?workflow=sdlc"
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", postPath, strings.NewReader("")))
+	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "has local edits") {
+		t.Fatalf("locally edited metadata: want 409, got %d body=%s", rr.Code, rr.Body.String())
+	}
+
 	md.Status = run.StatusPromoted
 	if err := run.Save(root, md); err != nil {
 		t.Fatal(err)

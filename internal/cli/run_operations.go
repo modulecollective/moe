@@ -69,7 +69,7 @@ func sharedRunChange(description, kind, state string, canPartiallyCommit bool,
 				if _, ok := errors.AsType[*runopen.NotClosableError](err); ok {
 					return refusedOperation(err), nil
 				}
-				if errors.Is(err, errDirtyWorkingTree) {
+				if errors.Is(err, run.ErrDirtyWorkingTree) {
 					return refusedOperation(err), nil
 				}
 				if _, ok := errors.AsType[*session.UnresolvedError](err); ok {

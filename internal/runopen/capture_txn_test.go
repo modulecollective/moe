@@ -148,7 +148,7 @@ func TestCaptureRefusalPreservesStagedAndUnstaged(t *testing.T) {
 		{"edit", "canvas has staged changes", run.ContentPath("alpha", "my-idea", "idea"), func(root string) error {
 			return EditCapture(root, "alpha", "my-idea", "# mine\n")
 		}},
-		{"tag", "nothing recorded", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {
+		{"tag", "has local edits", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {
 			return TagIdea(root, "alpha", "my-idea", "sdlc", false)
 		}},
 		{"close", "uncommitted changes", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {

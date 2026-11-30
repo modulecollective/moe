@@ -190,7 +190,7 @@ func definite(err error) bool {
 		return true
 	}
 	for _, e := range []error{
-		run.ErrRunNotFound, run.ErrSlugTaken,
+		run.ErrRunNotFound, run.ErrSlugTaken, run.ErrDirtyWorkingTree,
 		input.ErrEmpty, input.ErrNotLive, input.ErrStalePing, input.ErrNoOpenPing, input.ErrMalformed,
 		runopen.ErrNotCapture, runopen.ErrCaptureChanged, runopen.ErrNotTaggableIdea,
 		chore.ErrNotFound, chore.ErrExists, chore.ErrChanged, chore.ErrNotOpenable,

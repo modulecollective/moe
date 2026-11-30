@@ -395,25 +395,9 @@ func TagIdeaWithOrigin(root, projectID, slug, workflow string, designOnly bool, 
 		if md.PromoteTo == workflow && md.DesignOnly == designOnly {
 			return run.ErrNothingToCommit
 		}
-		prev, err := snapFile(root, runJSONRel)
-		if err != nil {
-			return err
-		}
 		md.PromoteTo = workflow
 		md.DesignOnly = designOnly
-		if origin != nil {
-			return writeCaptureMetadata(root, bound, msg, runJSONRel, md)
-		}
-		if err := run.Save(root, md); err != nil {
-			return err
-		}
-		// A re-tag to the same state leaves run.json byte-identical, so
-		// StageAndCommit reports ErrNothingToCommit rather than minting
-		// an empty journal entry.
-		if err := run.StageAndCommit(root, msg, runJSONRel); err != nil {
-			return prev.restore(root, err)
-		}
-		return nil
+		return saveCaptureMetadata(root, bound, msg, runJSONRel, md)
 	})
 }
 
@@ -545,7 +529,7 @@ func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 			return err
 		}
 		if dirty {
-			return errors.New("working tree has uncommitted changes; commit or stash first")
+			return run.ErrDirtyWorkingTree
 		}
 		rel := filepath.Join(run.Dir(projectID, slug), "run.json")
 		msg := fmt.Sprintf("Close %s %s/%s\n\n", md.Workflow, projectID, slug)
@@ -625,25 +609,11 @@ func reopen(root string, md *run.Metadata, owner *runowner.Handle, bound trailer
 			return err
 		}
 		if dirty {
-			return errors.New("working tree has uncommitted changes; commit or stash first")
-		}
-		previous, err := snapFile(root, runJSONRel)
-		if err != nil {
-			return err
+			return run.ErrDirtyWorkingTree
 		}
 		fresh.Status = run.StatusInProgress
-		if bound.ConversationAction != "" {
-			if err := writeCaptureMetadata(root, bound, msg, runJSONRel, fresh); err != nil {
-				return err
-			}
-			*md = *fresh
-			return nil
-		}
-		if err := run.Save(root, fresh); err != nil {
-			return previous.restore(root, err)
-		}
-		if err := run.StageAndCommit(root, msg, runJSONRel); err != nil {
-			return previous.restore(root, err)
+		if err := saveCaptureMetadata(root, bound, msg, runJSONRel, fresh); err != nil {
+			return err
 		}
 		*md = *fresh
 		return nil
@@ -899,7 +869,7 @@ func snapFile(root, rel string) (fileSnap, error) {
 		return s, fmt.Errorf("runopen: read %s: %w", rel, err)
 	}
 	s.bytes, s.existed = b, err == nil
-	if s.index, err = git.Output(root, "ls-files", "-s", "--", rel); err != nil {
+	if s.index, err = git.Output(root, "ls-files", "-s", "--", ":(literal)"+rel); err != nil {
 		return s, fmt.Errorf("runopen: read index entry for %s: %w", rel, err)
 	}
 	return s, nil
@@ -971,10 +941,52 @@ func checkCaptureOrigin(root string, bound trailers.Block, recoverOnly bool) (bo
 	return found, err
 }
 
-func writeCaptureMetadata(root string, bound trailers.Block, msg, path string, md *run.Metadata) error {
-	body, err := json.MarshalIndent(md, "", "  ")
+// saveCaptureMetadata is called with the journal lock held. An ordinary tracked
+// index entry is required because Git status can hide edits under index flags.
+func saveCaptureMetadata(root string, bound trailers.Block, msg, path string, md *run.Metadata) error {
+	pathspec := ":(literal)" + path
+	status, err := git.Status(root, pathspec)
 	if err != nil {
 		return err
 	}
-	return actionorigin.Write(root, bound, map[string][]byte{path: append(body, '\n')}, "", msg)
+	flags, err := git.Output(root, "ls-files", "-v", "-z", "--", pathspec)
+	if err != nil {
+		return err
+	}
+	if len(status) != 0 || flags != "H "+path+"\x00" {
+		return fmt.Errorf("run metadata %s has local edits or index flags: %w", path, run.ErrDirtyWorkingTree)
+	}
+	if bound.ConversationAction != "" {
+		body, err := json.MarshalIndent(md, "", "  ")
+		if err != nil {
+			return err
+		}
+		return actionorigin.Write(root, bound, map[string][]byte{path: append(body, '\n')}, "", msg)
+	}
+
+	before, err := git.HEAD(root)
+	if err != nil {
+		return err
+	}
+	previous, err := snapFile(root, path)
+	if err != nil {
+		return err
+	}
+	if err := run.Save(root, md); err != nil {
+		return previous.restore(root, err)
+	}
+	if err := run.Stage(root, pathspec); err != nil {
+		return previous.restore(root, err)
+	}
+	changed, err := git.CommitStagedPaths(root, before, msg, pathspec)
+	if errors.Is(err, git.ErrCommitOutcomeUnknown) {
+		return fmt.Errorf("runopen: %w", err)
+	}
+	if err != nil {
+		return previous.restore(root, err)
+	}
+	if !changed {
+		return previous.restore(root, errors.New("run metadata did not change the staged tree"))
+	}
+	return nil
 }

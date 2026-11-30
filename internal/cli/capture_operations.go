@@ -181,7 +181,7 @@ func captureMutationResult(ref, state string, err error) (conversation.ActionRes
 		return interruptedJournalOperation, nil
 	case errors.Is(err, run.ErrNothingToCommit):
 		return conversation.ActionResult{State: "unchanged", Reference: ref}, nil
-	case errors.Is(err, runopen.ErrNotCapture), errors.Is(err, runopen.ErrCaptureChanged), errors.Is(err, runopen.ErrNotTaggableIdea), errors.Is(err, run.ErrRunNotFound):
+	case errors.Is(err, runopen.ErrNotCapture), errors.Is(err, runopen.ErrCaptureChanged), errors.Is(err, runopen.ErrNotTaggableIdea), errors.Is(err, run.ErrRunNotFound), errors.Is(err, run.ErrDirtyWorkingTree):
 		return refusedOperation(err), nil
 	default:
 		return conversation.ActionResult{}, err

@@ -1820,6 +1820,9 @@ func SlugTaken(root, projectID, slug string) (bool, error) {
 	return strings.TrimSpace(out) != "", nil
 }
 
+// ErrDirtyWorkingTree signals that local journal changes prevent a write.
+var ErrDirtyWorkingTree = errors.New("working tree has uncommitted changes; commit or stash first")
+
 // WorkingTreeDirty is the precondition New checks before it commits;
 // other commit-on-create entry points (e.g. `moe idea add`) use it to
 // refuse to ride a stray edit on their commit.

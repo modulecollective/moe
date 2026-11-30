@@ -430,8 +430,6 @@ func requireProject(root, projectID string) error {
 	return nil
 }
 
-var errDirtyWorkingTree = errors.New("working tree has uncommitted changes; commit or stash first")
-
 // requireCleanTree errors if the working tree has uncommitted changes.
 func requireCleanTree(root string) error {
 	dirty, err := run.WorkingTreeDirty(root)
@@ -439,7 +437,7 @@ func requireCleanTree(root string) error {
 		return err
 	}
 	if dirty {
-		return errDirtyWorkingTree
+		return run.ErrDirtyWorkingTree
 	}
 	return nil
 }

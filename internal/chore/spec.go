@@ -370,7 +370,7 @@ func remove(root, projectID, name string, effect choreEffect) error {
 
 func requireCleanDefinition(root, rel string) error {
 	// The optional prompt can be absent in the checkout and still exist
-	// in the index or HEAD. Inspect it even if this edit only changes cadence.
+	// in the index or HEAD. Inspect both slots even for a cadence-only edit.
 	paths := []string{rel + "/chore.json", rel + "/prompt.md"}
 	pathspecs := []string{":(literal)" + paths[0], ":(literal)" + paths[1]}
 	status, err := git.Status(root, pathspecs...)
@@ -446,18 +446,17 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 		case create && err == nil:
 			return fmt.Errorf("chore %s: %w", key, ErrExists)
 		case create && errors.Is(err, ErrNotFound):
-			// Not there yet: the case Create wants. A directory left
-			// without a chore.json is overwritten below.
+			// Check both definition paths before creating either one.
 		case err != nil:
+			return err
+		}
+		if err := requireCleanDefinition(root, rel); err != nil {
 			return err
 		}
 		previous := cur.normalized()
 		// Keep an untouched blank prompt, but honor a replacement that clears it.
 		promptChanged := requestedPrompt != cur.Prompt && s.Prompt != cur.Prompt
 		if !create {
-			if err := requireCleanDefinition(root, rel); err != nil {
-				return err
-			}
 			if (expected != nil && previous != expected.normalized()) || (effect.revision != "" && effect.revision != SpecRevision(cur)) {
 				return fmt.Errorf("chore %s: %w", key, ErrChanged)
 			}

@@ -493,7 +493,7 @@ func (s *Server) setIdeaTag(w http.ResponseWriter, r *http.Request, workflow str
 	case errors.Is(err, run.ErrRunNotFound):
 		http.Error(w, "no such run: "+id, http.StatusNotFound)
 		return
-	case errors.Is(err, runopen.ErrNotTaggableIdea):
+	case errors.Is(err, runopen.ErrNotTaggableIdea), errors.Is(err, run.ErrDirtyWorkingTree):
 		http.Error(w, "tag idea: "+err.Error(), http.StatusConflict)
 		return
 	default:
