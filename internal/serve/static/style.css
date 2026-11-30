@@ -174,10 +174,8 @@ a.banner-bar {
   color: var(--fg);
   border-color: var(--muted);
 }
-/* The theme toggle is a text control inside the menu panel; it reads like
-   the link items beside it. Its label names the mode it switches *to*,
-   driven off html[data-theme] (set pre-paint, so the right word shows with
-   no flash and no extra JS). */
+/* The toggle names the theme it switches to. The pre-paint script sets
+   html[data-theme] so the label is correct on first paint. */
 .theme-toggle {
   background: transparent;
   border: none;
@@ -193,8 +191,7 @@ a.banner-bar {
 html[data-theme="light"] .theme-label-light { display: none; }
 html[data-theme="dark"] .theme-label-dark { display: none; }
 
-/* Header menu: a native <details> disclosure (dashboard/lore/projects + the
-   theme toggle), anchored to a ☰ summary styled as a small bordered box. */
+/* The native header menu holds the theme toggle and agent controls. */
 .menu { position: relative; flex: 0 0 auto; }
 .menu > summary {
   list-style: none;

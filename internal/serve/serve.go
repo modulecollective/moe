@@ -598,8 +598,7 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("POST /projects/{project}/chores/new", s.handleChoreNewSubmit)
 
 	// The heartbeat's own page: what it decided, what it spawned, what
-	// died. The boards carry a brief status cluster in their header and
-	// link here for the trace.
+	// died. The dashboard's PULSE status links here for the trace.
 	s.router.HandleFunc("GET /serve", s.handleServePage)
 
 	// Read-only browsing of the bureaucracy's durable content: lore,

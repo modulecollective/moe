@@ -62,11 +62,8 @@ func TestDashRouteRendersBuckets(t *testing.T) {
 	}
 }
 
-// TestServePagesRenderSharedHead sweeps every full-page template — the
-// count is enforced against the embedded FS below — through the shared
-// shared head and masthead partials. Each fragment must appear exactly once: zero
-// means the page dropped a partial, two means it re-inlined its own head
-// on top of the shared one.
+// TestServePagesRenderSharedHead checks that each full page renders the
+// shared head and masthead once. The embedded FS supplies the page count.
 func TestServePagesRenderSharedHead(t *testing.T) {
 	root := t.TempDir()
 	// /usage reads the journal, so this fixture needs a real repo where
