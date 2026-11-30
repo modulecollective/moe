@@ -117,21 +117,27 @@ func (s *Store) RecordRecovery(originTurn string, outcome Action, at time.Time) 
 // reconcileActions runs after spool import, with the short same-process journal
 // gate held. Each resolver owns its ordinary domain lock; no lock is nested.
 func (c *Coordinator) reconcileActions(ctx context.Context) error {
-	if err := c.loadPending(); err != nil {
-		return err
+	c.mu.Lock()
+	pending := slices.Clone(c.pending)
+	c.mu.Unlock()
+	if len(pending) == 0 {
+		return nil
 	}
 	state, err := c.store.Snapshot()
 	if err != nil {
 		return err
 	}
-	c.mu.Lock()
-	pending := slices.Clone(c.pending)
-	c.mu.Unlock()
+	var unresolved []PendingAction
 	for _, p := range pending {
+		original, err := c.store.Read(p.TurnID)
+		if err != nil {
+			return err
+		}
 		resolver := c.opts.ReconcileActions[p.Action.Kind]
-		if resolver == nil {
+		if !original.Sealed() || resolver == nil {
+			unresolved = append(unresolved, p)
 			continue
-		} // Unknown operations remain inhibited.
+		}
 		intent := p.Action
 		intent.Outcome, intent.Reference, intent.Detail = "", "", ""
 		result, err := resolver(ctx, intent, &actionorigin.Origin{Conversation: state.ID, Turn: p.TurnID, Action: intent.ID, Message: intent.MessageID})
@@ -143,12 +149,82 @@ func (c *Coordinator) reconcileActions(ctx context.Context) error {
 		}
 		outcome := intent
 		outcome.Outcome, outcome.Reference, outcome.Detail = result.State, result.Reference, result.Detail
-		if sameJSON(outcome, p.Action) {
-			continue
+		if !sameJSON(outcome, p.Action) {
+			if _, err := c.store.RecordRecovery(p.TurnID, outcome, time.Now().UTC()); err != nil {
+				return err
+			}
 		}
-		if _, err := c.store.RecordRecovery(p.TurnID, outcome, time.Now().UTC()); err != nil {
-			return err
+		if uncertain(result.State) {
+			unresolved = append(unresolved, PendingAction{TurnID: p.TurnID, Action: outcome})
 		}
 	}
-	return c.loadPending()
+	c.mu.Lock()
+	c.pending = unresolved
+	c.mu.Unlock()
+	return nil
+}
+
+// RefreshActions records asynchronous outcomes only after their original reply
+// is sealed. Host observers call it after their short write, never inside it.
+func (c *Coordinator) RefreshActions(ctx context.Context) error {
+	err := c.write(func() error {
+		if err := c.available(); err != nil {
+			return err
+		}
+		return c.reconcileActions(ctx)
+	})
+	if err != nil && !errors.Is(err, ErrUnavailable) {
+		c.fail(err)
+		c.notify()
+	}
+	return err
+}
+
+// repair is called only by the dispatcher, after the bounded worker drained.
+// Recovery never reruns a spent message or invents another effect/launch ID.
+func (c *Coordinator) repair(ctx context.Context) bool {
+	for ctx.Err() == nil {
+		if wait := time.Until(c.reconcileAt); wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return false
+			case <-c.wake:
+				timer.Stop()
+			case <-timer.C:
+			}
+		}
+		c.reconcileAt = time.Now().Add(time.Minute)
+		err := c.write(func() error {
+			c.mu.Lock()
+			closed := c.closed
+			c.mu.Unlock()
+			if closed || ctx.Err() != nil {
+				return ErrUnavailable
+			}
+			if err := c.owner.Recover(c.store, time.Now().UTC()); err != nil {
+				return err
+			}
+			if err := c.loadPending(); err != nil {
+				return err
+			}
+			if err := c.reconcileActions(ctx); err != nil {
+				return err
+			}
+			c.mu.Lock()
+			c.active, c.poison = nil, nil
+			c.mu.Unlock()
+			c.cursor = 0
+			return nil
+		})
+		if err == nil {
+			return true
+		}
+		if errors.Is(err, ErrUnavailable) {
+			return false
+		}
+		c.fail(err)
+	}
+	return false
 }

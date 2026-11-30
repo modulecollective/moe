@@ -83,19 +83,26 @@ func conversationLaunchBackend(t *testing.T, root, id string) string {
 	t.Setenv("MOE_FORCE_AGENT", "claude")
 	t.Setenv("MOE_LAUNCH_TEST_RECORD", filepath.Join(root, conversation.Directory, "launches", id+".json"))
 	t.Setenv("MOE_LAUNCH_TEST_CALLS", calls)
-	fakeClaudeOnPath(t, `#!/usr/bin/env python3
-import json, os, re, sys
-with open(os.environ['MOE_LAUNCH_TEST_RECORD']) as f: launch=json.load(f)
-assert any(e['kind']=='admitted' for e in launch['events']), 'model ran before durable child admission'
-assert launch['scope'] in ('design','build')
-prompt=sys.argv[sys.argv.index('--append-system-prompt')+1]
-build=re.search(r'Your canvases for this document are these files, all writable:\n((?: +/[^\n]+\n)+)', prompt)
-single=re.search(r'Your canvas for this document is the single file:\n +([^\n]+)', prompt)
-paths=[line.strip() for line in build.group(1).splitlines()] if build else [single.group(1).strip()]
-with open(os.environ['MOE_LAUNCH_TEST_CALLS'],'a') as f: f.write(json.dumps(paths)+'\n')
-for path in paths:
-    with open(path,'w') as f: f.write('# Original fake stage output\n\n## Gate\n\n'+'`+"```"+`json\n{"status":"ready"}\n'+'`+"```"+`\n\n## Notes\n\nVerified fake stage result.\n')
+	fakeClaudeOnPath(t, `#!/bin/sh
+case "$(cat "$MOE_LAUNCH_TEST_RECORD")" in
+  *'"kind": "admitted"'*) ;;
+  *) echo 'model ran before durable child admission' >&2; exit 1;;
+esac
+prompt=
+next=0
+for a in "$@"; do
+  if [ "$next" = 1 ]; then prompt=$a; next=0; fi
+  case "$a" in --append-system-prompt) next=1;; esac
+done
+canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
+if [ -n "$canvas" ]; then
+  printf '# Original fake stage output\n\n## Gate\n\n`+"```"+`json\n{"status":"ready"}\n`+"```"+`\n\n## Notes\n\nVerified fake stage result.\n' > "$canvas"
+fi
+`+fakeBuildCanvasesSnippet("Verified fake stage result.")+`
+if [ -n "$canvas" ]; then printf '%s\n' "$canvas" >> "$MOE_LAUNCH_TEST_CALLS"; fi
+if [ -n "$build_canvas" ]; then printf '%s\n' "$build_canvas" >> "$MOE_LAUNCH_TEST_CALLS"; fi
 `)
+
 	return calls
 }
 

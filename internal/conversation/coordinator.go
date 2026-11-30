@@ -88,24 +88,25 @@ type CoordinatorStatus struct {
 // Coordinator is the sole conversation dispatcher. No journal lock is held
 // while a worker waits for quota, runs a model or hands off ordinary coding work.
 type Coordinator struct {
-	store     *Store
-	owner     *Owner
-	opts      CoordinatorOptions
-	journal   sync.Mutex
-	dispatch  sync.Mutex
-	mu        sync.Mutex
-	active    *activeTurn
-	pending   []PendingAction
-	poison    error
-	started   bool
-	closed    bool
-	cancel    context.CancelFunc
-	wake      chan struct{}
-	done      chan struct{}
-	endpoint  *Endpoint
-	closeOnce sync.Once
-	closeErr  error
-	cursor    uint64 // only the dispatch goroutine advances the committed-turn cursor
+	store       *Store
+	owner       *Owner
+	opts        CoordinatorOptions
+	journal     sync.Mutex
+	dispatch    sync.Mutex
+	mu          sync.Mutex
+	active      *activeTurn
+	pending     []PendingAction
+	poison      error
+	started     bool
+	closed      bool
+	cancel      context.CancelFunc
+	wake        chan struct{}
+	done        chan struct{}
+	endpoint    *Endpoint
+	closeOnce   sync.Once
+	closeErr    error
+	cursor      uint64    // only the dispatch goroutine advances the committed-turn cursor
+	reconcileAt time.Time // bounds repeated infrastructure-failure repair attempts
 }
 
 // NewCoordinator reconciles storage before callers can accept or execute work.
@@ -123,7 +124,12 @@ func NewCoordinator(root string, opts CoordinatorOptions) (*Coordinator, error) 
 		owner.Close()
 		return nil, err
 	}
-	if err := c.write(func() error { return c.reconcileActions(context.Background()) }); err != nil {
+	if err := c.write(func() error {
+		if err := c.loadPending(); err != nil {
+			return err
+		}
+		return c.reconcileActions(context.Background())
+	}); err != nil {
 		owner.Close()
 		return nil, err
 	}
@@ -205,11 +211,14 @@ func (c *Coordinator) Submit(requestID, text string) (Turn, error) {
 		}
 		var err error
 		turn, err = c.store.Accept(requestID, text, time.Now().UTC())
+		if err != nil && !errors.Is(err, ErrInvalidInput) && !errors.Is(err, ErrConflict) {
+			c.fail(err)
+		}
 		return err
 	})
-	if err == nil {
-		c.notify()
-	}
+	// A retry also wakes reconciliation; it does not acknowledge or queue a
+	// message while the service is unhealthy. The draft keeps its request ID.
+	c.notify()
 	return turn, err
 }
 
@@ -328,6 +337,8 @@ func (c *Coordinator) Cancel(id string) error {
 		err = c.store.Checkpoint(id, spool.Events(), nil)
 		if err == nil {
 			c.notify()
+		} else {
+			c.fail(err)
 		}
 		return err
 	})
@@ -421,13 +432,16 @@ func (c *Coordinator) run(ctx context.Context) {
 		c.dispatch.Lock()
 		if err := c.available(); err != nil {
 			c.dispatch.Unlock()
-			return
+			if !c.repair(ctx) {
+				return
+			}
+			continue
 		}
 		turn, native, err := c.next()
 		if err != nil {
 			c.dispatch.Unlock()
 			c.fail(err)
-			return
+			continue
 		}
 		if turn.Reference.ID == "" {
 			c.dispatch.Unlock()
@@ -442,7 +456,7 @@ func (c *Coordinator) run(ctx context.Context) {
 		if err != nil {
 			c.dispatch.Unlock()
 			c.fail(err)
-			return
+			continue
 		}
 		// The existing occupied quota budget is six hours; a subsequent ordinary
 		// headless turn is bounded to three. The process cannot outlive both.
@@ -459,7 +473,8 @@ func (c *Coordinator) run(ctx context.Context) {
 		retry := false
 		finishErr := c.write(func() error {
 			c.mu.Lock()
-			stopping, poisoned := a.stopping, c.poison != nil
+			stopping, poisonErr := a.stopping, c.poison
+			poisoned := poisonErr != nil
 			c.mu.Unlock()
 			if result.Wait != nil && workErr == nil && cancelled == nil && !stopping && !poisoned {
 				if result.Wait.State != "waiting" || executionStarted(a.spool.Events()) {
@@ -500,7 +515,7 @@ func (c *Coordinator) run(ctx context.Context) {
 					status = TurnStatus{State: "cancelled", Detail: "reply stopped; handed-off runs retain their own controls"}
 				}
 				if poisoned {
-					status = TurnStatus{State: "interrupted", Detail: "checkpoint/action outcome requires reconciliation"}
+					status = TurnStatus{State: "interrupted", Detail: "checkpoint/action outcome requires reconciliation: " + poisonErr.Error()}
 				}
 				if _, err := a.spool.Append(time.Now().UTC(), Terminal, status); err != nil {
 					c.fail(err)
@@ -530,11 +545,20 @@ func (c *Coordinator) run(ctx context.Context) {
 			c.fail(err)
 		}
 		c.mu.Lock()
-		c.active = nil
 		poisoned := c.poison != nil
+		if !poisoned {
+			c.active = nil
+		}
+		// Until recovery commits the suffix, keep it reachable by the owning
+		// endpoint even though its worker has drained and lost authority.
 		c.mu.Unlock()
 		if poisoned {
-			return
+			continue
+		}
+		if ctx.Err() == nil {
+			if err := c.RefreshActions(ctx); err != nil {
+				continue
+			}
 		}
 		if retry {
 			if ctx.Err() != nil {

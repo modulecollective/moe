@@ -59,11 +59,25 @@ func durableCheckpoint(root string, body []byte) error {
 }
 
 func syncCheckpointDir(root string) error {
-	dir, err := os.Open(filepath.Dir(checkpointPath(root)))
-	if err != nil {
-		return err
+	return syncRuntimeDirs(root, filepath.Dir(checkpointPath(root)))
+}
+
+// Sync newly created runtime names through their existing repository parent.
+// Syncing file contents alone cannot make a new spool/checkpoint name durable.
+func syncRuntimeDirs(root, leaf string) error {
+	root = filepath.Clean(root)
+	for path := leaf; ; path = filepath.Dir(path) {
+		dir, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(dir.Sync(), dir.Close()); err != nil {
+			return err
+		}
+		if path == root {
+			return nil
+		}
 	}
-	return errors.Join(dir.Sync(), dir.Close())
 }
 
 var removeCheckpoint = func(root string) error {

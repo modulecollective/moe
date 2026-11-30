@@ -49,7 +49,9 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 			}
 			entered := make(chan conversation.Execution, 1)
 			first, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{
-				Actions: opts.ConversationActions, ReconcileActions: opts.ConversationReconcileActions,
+				Actions: opts.ConversationActions, ReconcileActions: map[string]conversation.ActionResolver{name: func(context.Context, conversation.Action, *actionorigin.Origin) (conversation.ActionResult, error) {
+					return conversation.ActionResult{}, errors.New("journal lookup unavailable until the restart under test")
+				}},
 				Worker: func(ctx context.Context, x conversation.Execution, emit func(string, any) error) (conversation.WorkerResult, error) {
 					if err := emit(conversation.Status, conversation.TurnStatus{State: "replying"}); err != nil {
 						return conversation.WorkerResult{}, err

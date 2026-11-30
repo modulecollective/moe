@@ -246,3 +246,42 @@ func TestSpoolRejectsEventsAfterWriteFailure(t *testing.T) {
 		t.Fatalf("poisoned spool: %v", err)
 	}
 }
+
+func TestSpoolNameMustSyncBeforePublication(t *testing.T) {
+	store := fixture(t)
+	owner := own(t, store)
+	turn := accept(t, store, "sync-name")
+	original := syncSpoolDirs
+	t.Cleanup(func() { syncSpoolDirs = original })
+	failure := errors.New("spool directory sync refused")
+	called := false
+	syncSpoolDirs = func(root string) error { called = true; return failure }
+	head := gittest.HeadSHA(t, store.Root)
+	if spool, err := owner.BeginSpool(store, turn.Reference.ID); !errors.Is(err, failure) || spool != nil || !called {
+		t.Fatalf("unsynced spool became publishable: %v %v %v", spool, err, called)
+	}
+	if gittest.HeadSHA(t, store.Root) != head {
+		t.Fatal("failed spool enrollment changed canonical history")
+	}
+	syncSpoolDirs = original
+	spool, err := owner.BeginSpool(store, turn.Reference.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer spool.Close()
+	if _, err := spool.Append(instant, Assistant, Message{ID: "partial", Text: "original durable suffix", Partial: true}); err != nil {
+		t.Fatal(err)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(cwd, store.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syncSpoolDirs(rel + string(os.PathSeparator)); err != nil {
+		t.Fatalf("relative/trailing-root directory sync: %v", err)
+	}
+	clean(t, store)
+}

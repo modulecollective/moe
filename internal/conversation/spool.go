@@ -173,11 +173,19 @@ func (o *Owner) BeginSpool(store *Store, id string) (*Spool, error) {
 			return nil, errors.New("conversation: unreconciled spool; execution refused")
 		}
 	}
+	if err := syncSpoolDirs(o.root); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	return &Spool{file: f, events: turn.Events}, nil
+}
+
+// The seam lets tests refuse the publication boundary without faking file I/O.
+var syncSpoolDirs = func(root string) error {
+	return syncRuntimeDirs(root, filepath.Join(root, ".moe", "conversation", "spool"))
 }
 
 // Recover imports validated suffixes before any new agent execution. Accepted
