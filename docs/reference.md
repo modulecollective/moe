@@ -76,8 +76,8 @@ controls, exit codes, and consequences of choosing to bypass it.
 Both `cat` and `log` require a stage for `sdlc` and `pulse`. For example,
 `moe pulse cat _cabinet/@latest pulse` needs the final `pulse`. For `idea`,
 `intent` and historical `chat`, the stage defaults to the workflow's document.
-Both verbs accept `@latest` in the `<run>` slot for the workflow's most
-recent run.
+Use `<project>/@latest` with either verb to select the run with the most
+recent journal activity in that project and workflow.
 
 ### Project And Run Management
 
