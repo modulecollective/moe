@@ -15,11 +15,10 @@ import (
 // that moves.
 
 const (
-	// HistDays is the window the web dash charts: the trailing
-	// N days of activity. Fixed (no config knob) — single-operator project.
+	// HistDays is the web fallback window: the trailing N days of activity.
 	HistDays = 60
-	// HistMaxDays is how many daily counts a snapshot carries: moe ui
-	// charts one column per day across the terminal, up to a year.
+	// HistMaxDays is how many daily counts a snapshot carries for the
+	// width-dependent terminal and web charts.
 	HistMaxDays = 365
 	// HistRows is the number of stacked bar rows. Each row resolves eight
 	// eighths, so the chart's vertical resolution is HistRows*8.

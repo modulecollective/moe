@@ -31,8 +31,14 @@
 {{end}}
 
 {{define "bannerart"}}
+  {{if .Activity}}<div class="activity-chart">
+    <span class="activity-measure" aria-hidden="true"></span>
+    <script type="application/json">{{.Activity}}</script>
+    <script defer src="/static/activity.js"></script>
+  {{end}}
   <pre class="banner-art">{{range .Histogram}}{{.}}
 {{end}}</pre>
+  {{if .Activity}}</div>{{end}}
 {{end}}
 
 {{define "pulsesection"}}

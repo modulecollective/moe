@@ -128,6 +128,29 @@ a.banner-bar {
    signal; the twinkle (below, with the other media rules) is decoration,
    so reduced motion keeps a still bright star. */
 .banner-art .art-star { color: var(--art-bright); }
+.activity-chart { position: relative; }
+.activity-measure {
+  position: absolute;
+  inset-inline-start: 0;
+  visibility: hidden;
+  width: 1ch;
+}
+.activity-bars {
+  display: flex;
+  justify-content: center;
+}
+.activity-column {
+  flex: 0 0 1ch;
+  min-width: 0;
+  text-align: center;
+}
+.activity-column span { display: block; }
+.activity-caption {
+  padding-inline: min(2ch, 10%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.activity-bars + .activity-caption { margin-top: 1.1em; }
 .banner-sub {
   margin-top: 0.2rem;
   color: var(--muted);
@@ -273,14 +296,11 @@ section h2 .count {
   50% { color: var(--art-plasma); text-shadow: 0 0 6px var(--art-plasma), 0 0 1px var(--art-bright); opacity: 0.7; }
 }
 
-/* Phone: shrink the root so every rem-based size scales down together,
-   and fit the histogram (small glyphs, scroll if still too wide). */
+/* Keep the fixed-window fallback readable on narrow phones. The
+   enhanced chart fits by showing fewer days at the board's font size. */
 @media (max-width: 640px) {
   html { font-size: 14px; }
-  .banner-art {
-    /* The 62-col chart clips at 0.7rem once the flex theme-toggle eats into
-       the banner column. Scale with viewport width (capped at 0.7rem) so it
-       fits narrow phones; overflow-x stays as the backstop. */
+  pre.banner-art {
     font-size: min(0.7rem, 2.2vw);
     overflow-x: auto;
   }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/project"
@@ -79,12 +80,42 @@ func agentMark(r dash.Row) (bool, string) {
 // is open. Embedded in dashVM and hubVM so the {{define "bannerart"}}
 // partial renders the same way on both pages.
 type bannerArtVM struct {
-	// Histogram is the daily run-activity chart — HistRows bar rows, a
-	// blank spacer, then a caption, or a single "(quiet)" line in the cold
-	// state. Static markup; the star's twinkle is CSS on .art-star, so the
-	// page carries no animation script.
+	// Histogram is the trailing-window fallback for first paint.
 	Histogram []template.HTML
+	Activity  *activityChartVM
 }
+
+const activityMaxHeight = dash.HistRows * 8
+
+type activityCell struct {
+	Glyph string `json:"glyph"`
+	Class string `json:"class,omitempty"`
+}
+
+type activityColumn [dash.HistRows]activityCell
+
+type activityChartVM struct {
+	Counts  []int                                     `json:"counts"`
+	Live    bool                                      `json:"live"`
+	Columns *[2][activityMaxHeight + 1]activityColumn `json:"columns"`
+}
+
+// The first day fixes the scale so the second day's count directly selects
+// its height. The browser uses the second table only for a live today.
+var activityColumns = func() [2][activityMaxHeight + 1]activityColumn {
+	var columns [2][activityMaxHeight + 1]activityColumn
+	for mode := range columns {
+		for height := range columns[mode] {
+			spans := dash.HistogramSpans(dash.BuildActivityHistogram([]int{activityMaxHeight, height}, mode == 1))
+			for row := range dash.HistRows {
+				last := spans[row][len(spans[row])-1]
+				glyph, _ := utf8.DecodeLastRuneInString(last.Text)
+				columns[mode][height][row] = activityCell{Glyph: string(glyph), Class: artClass(last.Band)}
+			}
+		}
+	}
+	return columns
+}()
 
 // artClass is the web half of the band mapping: one CSS class per band,
 // each pointing at an --art-* custom property. BandNone is the padding
@@ -139,14 +170,22 @@ func artLines(spans [][]dash.Span) []template.HTML {
 }
 
 // newBannerArt builds the banner-art block from the (already
-// project-scoped, if filtering) dash rows and daily activity counts,
-// charting the trailing HistDays. The star reflects exactly the rows
-// passed in, so a project hub shows its own project's liveness.
+// project-scoped, if filtering) dash rows and daily activity counts.
+// Both the fallback and the browser chart use this snapshot's liveness.
 func newBannerArt(rows []dash.Row, histogram []int) bannerArtVM {
-	histogram = histogram[max(len(histogram)-dash.HistDays, 0):]
-	return bannerArtVM{
-		Histogram: artLines(dash.HistogramSpans(dash.BuildActivityHistogram(histogram, dash.Live(rows)))),
+	live := dash.Live(rows)
+	fallback := histogram[max(len(histogram)-dash.HistDays, 0):]
+	vm := bannerArtVM{
+		Histogram: artLines(dash.HistogramSpans(dash.BuildActivityHistogram(fallback, live))),
 	}
+	if len(histogram) > 0 {
+		vm.Activity = &activityChartVM{
+			Counts:  histogram[max(len(histogram)-dash.HistMaxDays, 0):],
+			Live:    live,
+			Columns: &activityColumns,
+		}
+	}
+	return vm
 }
 
 // completedVM is one COMPLETED section: the rows that fit the requested
