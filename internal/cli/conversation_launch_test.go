@@ -388,3 +388,59 @@ func TestConversationStartLostLaunchIntentRecoversCreationWithoutDispatch(t *tes
 		t.Fatalf("dirty recovery: %s", status)
 	}
 }
+
+func TestConversationShipLaunchUsesOrdinaryRouteAndConsent(t *testing.T) {
+	for _, route := range []string{"pr", "merge"} {
+		t.Run(route, func(t *testing.T) {
+			ordinaryStage := runStageSession
+			f := routeFixture(t, route)
+			synthesis := runStageSession
+			runStageSession = func(p, r, doc string, opts stageSessionOpts, out, errb io.Writer) int {
+				if doc == "push" {
+					return synthesis(p, r, doc, opts, out, errb)
+				}
+				return ordinaryStage(p, r, doc, opts, out, errb)
+			}
+			t.Setenv("MOE_HOME", f.root)
+			t.Setenv("NO_COLOR", "1")
+			_, _, origin := prepareConversationStart(t, f.root, "run", f.runID, "ship")
+			id := conversation.LaunchID(origin)
+			store := &conversation.Store{Root: f.root}
+			if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+				t.Fatal(err)
+			}
+			calls := conversationLaunchBackend(t, f.root, id)
+			before := f.originHead()
+			var out, errb bytes.Buffer
+			if code := runConversationLaunch([]string{id}, &out, &errb); code != 0 {
+				t.Fatalf("ship %s exit=%d\n%s\n%s", route, code, out.String(), errb.String())
+			}
+			l, err := store.ReadLaunch(id)
+			if err != nil || !launchHas(l, conversation.LaunchAdmitted) || !launchHas(l, conversation.LaunchFinished) || l.Report().State != "completed" {
+				t.Fatalf("launch: %+v %v", l, err)
+			}
+			md := f.reloadRun()
+			if route == "merge" {
+				if md.Status != run.StatusMerged || f.originHead() != f.tipSHA {
+					t.Fatal("merge route did not ship its actual commit")
+				}
+			} else {
+				if md.Status != run.StatusPushed || f.originHead() != before || !f.originHasRef("refs/heads/"+f.branch) || !strings.Contains(out.String(), "opened PR:") {
+					t.Fatal("PR route changed main or failed to publish branch")
+				}
+			}
+			body, err := os.ReadFile(calls)
+			if err != nil || !strings.Contains(string(body), "/review/") {
+				t.Fatal("ship bypassed ordinary stages/gates", err)
+			}
+			log := gittest.Output(t, f.root, "log", "--format=%B", "-30")
+			if !strings.Contains(log, "MoE-Consent: none") {
+				t.Fatal("explicit ship lost ordinary named-run walk consent")
+			}
+			statuses, err := serveRunStatuses(f.root, "tele")
+			if err != nil || statuses["tele/"+f.runID].Status != md.Status {
+				t.Fatal("current metadata vanished after shipment", err)
+			}
+		})
+	}
+}
