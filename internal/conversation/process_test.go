@@ -43,13 +43,18 @@ func TestWorkerProcessHelper(t *testing.T) {
 		if cwd != filepath.Join(req.Root, ".moe", "conversation", "agent") || os.Getenv("GIT_TERMINAL_PROMPT") != "0" {
 			return WorkerResult{}, errors.New("worker did not get private headless cwd")
 		}
+		if mode == "owner-loss" {
+			if err := os.WriteFile("worker-started", []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+				return WorkerResult{}, err
+			}
+		}
 		if err := os.WriteFile("native-started", []byte(req.Execution.Generation), 0o600); err != nil {
 			return WorkerResult{}, err
 		}
-		if err := emit(Assistant, Message{ID: "reply", Text: "original structured reply", Partial: mode == "wait"}); err != nil {
+		if err := emit(Assistant, Message{ID: "reply", Text: "original structured reply", Partial: mode == "wait" || mode == "owner-loss"}); err != nil {
 			return WorkerResult{}, err
 		}
-		if mode == "wait" || mode == "leave-descendant" {
+		if mode == "wait" || mode == "leave-descendant" || mode == "owner-loss" {
 			child := exec.Command(os.Args[0], "-test.run=^TestWorkerProcessHelper$")
 			child.Env = append(os.Environ(), "MOE_TEST_CONVERSATION_WORKER=descendant")
 			child.Stdout, child.Stderr = os.Stdout, os.Stderr
@@ -58,6 +63,10 @@ func TestWorkerProcessHelper(t *testing.T) {
 			}
 			if err := os.WriteFile("descendant-started", []byte(fmt.Sprint(child.Process.Pid)), 0o600); err != nil {
 				return WorkerResult{}, err
+			}
+			if mode == "owner-loss" {
+				<-ctx.Done()
+				return WorkerResult{}, ctx.Err()
 			}
 			if mode == "wait" {
 				_ = child.Wait()
@@ -248,4 +257,105 @@ func assertWorkerDescendantStopped(t *testing.T, path string) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// The supervisor itself is killed, rather than cancelling a context. Its worker
+// has already been admitted and is quiet with a native descendant retaining its
+// streams, so only the production stdin-lifetime watchdog can retire that group.
+func TestWorkerSupervisorHelper(t *testing.T) {
+	root := os.Getenv("MOE_TEST_SUPERVISOR_ROOT")
+	if root == "" {
+		return
+	}
+	store := &Store{Root: root}
+	turn, err := store.Read(os.Getenv("MOE_TEST_SUPERVISOR_TURN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := cloneEvents(turn.Events)
+	worker := ProcessWorker(root, os.Args[0], "-test.run=^TestWorkerProcessHelper$", "-test.timeout=30s")
+	_, err = worker(context.Background(), Execution{Turn: turn, Generation: "owner-loss"}, func(kind string, payload any) error {
+		e, err := NewEvent(turn.Reference.ID, uint64(len(events)+1), instant, kind, payload)
+		if err != nil {
+			return err
+		}
+		events = append(events, e)
+		return store.Checkpoint(turn.Reference.ID, events, nil)
+	})
+	t.Fatalf("supervisor was not killed: %v", err)
+}
+
+func TestWorkerOwnerDeathRetiresQuietNativeGroup(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux process-state observation")
+	}
+	store := fixture(t)
+	turn := accept(t, store, "owner-loss")
+	t.Setenv("MOE_TEST_CONVERSATION_WORKER", "owner-loss")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWorkerSupervisorHelper$", "-test.timeout=25s")
+	cmd.Env = append(os.Environ(), "MOE_TEST_SUPERVISOR_ROOT="+store.Root, "MOE_TEST_SUPERVISOR_TURN="+turn.Reference.ID)
+	log, err := os.CreateTemp(t.TempDir(), "supervisor-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waited := false
+	defer func() {
+		if !waited {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+	marker := filepath.Join(store.Root, ".moe", "conversation", "agent", "descendant-started")
+	workerMarker := filepath.Join(filepath.Dir(marker), "worker-started")
+	retired := false
+	defer func() {
+		if retired {
+			return
+		}
+		// Failure and negative controls must retire these exact fixture children.
+		for _, path := range []string{marker, workerMarker} {
+			if b, err := os.ReadFile(path); err == nil {
+				if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+					if p, err := os.FindProcess(pid); err == nil {
+						_ = p.Kill()
+					}
+				}
+			}
+		}
+	}()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if body, err := os.ReadFile(marker); err == nil && len(body) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			b, _ := os.ReadFile(log.Name())
+			t.Fatalf("native boundary not reached: %s", b)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	err = cmd.Wait()
+	waited = true
+	if err == nil || !strings.Contains(err.Error(), "killed") {
+		t.Fatalf("owner did not die: %v", err)
+	}
+	assertWorkerDescendantStopped(t, marker)
+	assertWorkerDescendantStopped(t, workerMarker)
+	retired = true
+	recovered, err := store.Read(turn.Reference.ID)
+	if err != nil || len(recovered.Events) != 3 || !strings.Contains(string(recovered.Events[2].Payload), "original structured reply") {
+		t.Fatalf("acknowledged partial evidence lost: %+v %v", recovered, err)
+	}
+	clean(t, store)
 }

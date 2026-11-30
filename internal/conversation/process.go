@@ -198,6 +198,30 @@ func ServeWorker(ctx context.Context, in io.Reader, out io.Writer, run func(cont
 	if request.Version != Version || request.Root == "" || !idPattern.MatchString(request.Execution.Generation) {
 		return errors.New("conversation: invalid worker request")
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// Read acknowledgments independently of model output. A quiet native call
+	// must not outlive a dead coordinator merely because it emits no next frame.
+	acks := make(chan workerAck)
+	go func() {
+		for {
+			line, err := reader.ReadBytes('\n')
+			var ack workerAck
+			if err == nil {
+				err = decode(line, &ack)
+			}
+			if err != nil {
+				retireWorkerGroup()
+				cancel()
+				return
+			}
+			select {
+			case acks <- ack:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 	encoder := json.NewEncoder(out)
 	var mu sync.Mutex
 	sequence := uint64(0)
@@ -209,14 +233,14 @@ func ServeWorker(ctx context.Context, in io.Reader, out io.Writer, run func(cont
 		if err := encoder.Encode(frame); err != nil {
 			return err
 		}
-		ackLine, err := reader.ReadBytes('\n')
-		if err != nil {
-			return err
-		}
+
 		var ack workerAck
-		if err := decode(ackLine, &ack); err != nil {
-			return err
+		select {
+		case ack = <-acks:
+		case <-ctx.Done():
+			return ctx.Err()
 		}
+
 		if ack.Version != Version || ack.Sequence != sequence {
 			return errors.New("conversation: invalid worker acknowledgment")
 		}
