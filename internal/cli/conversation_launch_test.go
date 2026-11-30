@@ -118,7 +118,10 @@ if [ -n "$build_canvas" ] && [ "$MOE_LAUNCH_TEST_BLOCKED_STAGE" = build ]; then
   write_gate "$build_canvas" blocked
 fi
 if [ -n "$canvas" ]; then printf '%s\n' "$canvas" >> "$MOE_LAUNCH_TEST_CALLS"; fi
-if [ -n "$build_canvas" ]; then printf '%s\n' "$build_canvas" >> "$MOE_LAUNCH_TEST_CALLS"; fi
+if [ -n "$build_canvas" ]; then
+  printf '%s\n' "$build_canvas" >> "$MOE_LAUNCH_TEST_CALLS"
+  printf '\nStage call %s.\n' "$(wc -l < "$MOE_LAUNCH_TEST_CALLS")" >> "$build_canvas"
+fi
 `)
 
 	return calls
@@ -582,6 +585,75 @@ func TestConversationShipLaunchUsesOrdinaryRouteAndConsent(t *testing.T) {
 			statuses, err := serveRunStatuses(f.root, "tele")
 			if err != nil || statuses["tele/"+f.runID].Status != md.Status {
 				t.Fatal("current metadata vanished after shipment", err)
+			}
+		})
+	}
+}
+
+func TestConversationShipLaunchReportsPushRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name, hookCheck, outcome, runStatus string
+		deferrals                           int
+	}{
+		{"exhausted", "exit 1", "held", run.StatusInProgress, 2},
+		{"ships on retry", `[ "$(wc -l < "$MOE_TEST_PUSH_ATTEMPTS")" -gt 1 ]`, "completed", run.StatusMerged, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ordinaryStage := runStageSession
+			f := routeFixture(t, "merge")
+			runStageSession = ordinaryStage // Merge needs no push synthesis.
+			attempts := filepath.Join(t.TempDir(), "push-attempts")
+			t.Setenv("MOE_TEST_PUSH_ATTEMPTS", attempts)
+			hook := writeHookScript(t, f.root, f.projectID, "pre-push", "50-retry.sh", `#!/bin/sh
+printf 'attempt\n' >> "$MOE_TEST_PUSH_ATTEMPTS"
+`+tc.hookCheck+"\n")
+			gittest.Run(t, f.root, "add", "--", hook)
+			gittest.Commit(t, f.root, "Install pre-push retry probe")
+			result, _, origin := prepareConversationStart(t, f.root, "run", f.runID, "ship")
+			if result.State != "launching" {
+				t.Fatal(result)
+			}
+			id := conversation.LaunchID(origin)
+			store := &conversation.Store{Root: f.root}
+			if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+				t.Fatal(err)
+			}
+			conversationLaunchBackend(t, f.root, id)
+
+			before := f.originHead()
+			out, stderr, code := f.runInRoot("conversation-launch", id)
+			if code != 0 {
+				t.Fatalf("ship exit %d, want 0:\n%s\n%s", code, out, stderr)
+			}
+			if body, err := os.ReadFile(attempts); err != nil || string(body) != "attempt\nattempt\n" {
+				t.Fatalf("expected exactly two push attempts, got %q (%v):\n%s\n%s", body, err, out, stderr)
+			}
+			if count := strings.Count(out, "push deferred to recovery (pre-push hook)"); count != tc.deferrals {
+				t.Fatalf("expected %d push deferrals, got %d:\n%s\n%s", tc.deferrals, count, out, stderr)
+			}
+			wantHead := before
+			if tc.runStatus == run.StatusMerged {
+				wantHead = f.tipSHA
+			}
+			if status, head := f.reloadRun().Status, f.originHead(); status != tc.runStatus || head != wantHead {
+				t.Fatalf("run status/main = %s/%s, want %s/%s", status, head, tc.runStatus, wantHead)
+			}
+
+			l, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchExited, ExitCode: &code, Detail: "job host observed process exit"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			link := reconcileConversationLaunch(t, store)
+			if link.OriginTurn != origin.Turn || link.Action.Reference != f.projectID+"/"+f.runID || link.Action.Outcome != tc.outcome ||
+				!strings.Contains(link.Action.Detail, "exit 0") {
+				t.Fatalf("reconciled ship action = %+v, want %s with run link and exit 0", link, tc.outcome)
+			}
+			if tc.outcome == "held" {
+				const reason = "push retry exhausted after pre-push hook recovery"
+				finished := l.Events[len(l.Events)-2]
+				if finished.Kind != conversation.LaunchFinished || finished.Stage != "push" || finished.Detail != reason || !strings.Contains(link.Action.Detail, reason) {
+					t.Fatalf("push stage or recovery reason missing: child %+v, action %+v", finished, link.Action)
+				}
 			}
 		})
 	}

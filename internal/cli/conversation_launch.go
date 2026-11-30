@@ -21,10 +21,10 @@ func init() {
 // run guard. The bounded conversation worker never sets it or runs coding work.
 var currentConversationLaunch struct{ root, id, target, hold, holdStage string }
 
-func recordConversationGateHold(root string, md *run.Metadata, stage, reason string) {
+func recordConversationHold(root string, md *run.Metadata, stage, detail string) {
 	if currentConversationLaunch.root == root && currentConversationLaunch.target == md.Project+"/"+md.ID {
 		currentConversationLaunch.holdStage = stage
-		currentConversationLaunch.hold = stage + " gate: " + reason
+		currentConversationLaunch.hold = detail
 	}
 }
 

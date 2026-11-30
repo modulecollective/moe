@@ -106,16 +106,23 @@ func rideRunTo(root, projectID, runID string, mode rideMode, oneStage bool, dest
 // an unstamped build, a spent review loop all wait on their canvas, and
 // none should cool the heartbeat's shared backoff. A stage that failed,
 // a deferral, a yield or an unreadable gate keeps its code. A clean park
-// also keeps its exit code while recording the gate for the conversation.
+// also keeps its exit code while recording the gate or exhausted push retry
+// for the conversation.
 func rideParked(root string, wf *Workflow, md *run.Metadata, res cascadeResult, code int, stderr io.Writer) int {
 	if res.parkedAt != "" {
-		recordConversationGateHold(root, md, res.parkedAt, "status is blocked")
+		recordConversationHold(root, md, res.parkedAt, res.parkedAt+" gate: status is blocked")
 		return code
 	}
-	if code == 0 || len(res.ran) == 0 {
+	if len(res.ran) == 0 {
 		return code
 	}
 	last := res.ran[len(res.ran)-1]
+	if code == 0 {
+		if !res.shipped && last.stage == "push" && last.deferred != "" {
+			recordConversationHold(root, md, last.stage, "push retry exhausted after "+deferredLabel(last.deferred)+" recovery")
+		}
+		return code
+	}
 	if last.code != 0 || last.deferred != "" {
 		return code
 	}
@@ -123,7 +130,7 @@ func rideParked(root string, wf *Workflow, md *run.Metadata, res cascadeResult, 
 	if err != nil || len(problems) == 0 {
 		return code
 	}
-	recordConversationGateHold(root, md, last.stage, strings.Join(problems, "; "))
+	recordConversationHold(root, md, last.stage, last.stage+" gate: "+strings.Join(problems, "; "))
 	moePrintf(stderr, "pulse: ride %s/%s parked at its %s gate\n", md.Project, md.ID, last.stage)
 	return exitParked
 }
