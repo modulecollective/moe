@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/transcript"
 )
@@ -100,7 +101,7 @@ func RunConversationCommand(ctx context.Context, bin string, args, env []string,
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) > 0 {
-			if !json.Valid(line) {
+			if !json.Valid(line) || !utf8.Valid(line) {
 				streamErr = errors.New("malformed native conversation JSON")
 			} else {
 				streamErr = consume(line)

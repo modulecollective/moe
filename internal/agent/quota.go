@@ -42,6 +42,9 @@ type Quota struct {
 type QuotaRequest struct {
 	Model    string
 	ExtraEnv []string
+	// WorkerProcessGroup keeps control peers in the serve-owned bounded worker's
+	// group. Ordinary stage quota calls continue to own their isolated group.
+	WorkerProcessGroup bool
 }
 
 // QuotaReader is implemented by backends that can read their

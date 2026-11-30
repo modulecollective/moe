@@ -136,6 +136,7 @@ func TestConversationHTTPRejectsCrossOriginOversizedAndUnknownFields(t *testing.
 		{`{"request_id":"extra","text":"text","run_control":"resume"}`, "http://moe.test", http.StatusBadRequest},
 		{`{"request_id":"big","text":"` + strings.Repeat("a", 65<<10) + `"}`, "http://moe.test", http.StatusBadRequest},
 		{`{"request_id":"huge","text":"` + strings.Repeat("a", 513<<10) + `"}`, "http://moe.test", http.StatusRequestEntityTooLarge},
+		{`{"request_id":"invalid-utf8","text":"` + string([]byte{0xff}) + `"}`, "http://moe.test", http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		response := conversationJSON(s, "/moe/api/messages", tc.body, tc.origin)

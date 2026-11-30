@@ -74,3 +74,44 @@ func TestUnmatchedExchangeAndForeignAuthorizationRefuseBeforeCommit(t *testing.T
 		})
 	}
 }
+
+func TestCheckpointRetainsPartialStreamAndRequiresHonestCompletion(t *testing.T) {
+	for _, scenario := range []string{"complete", "interrupted", "unfinished", "rewritten", "after-final"} {
+		t.Run(scenario, func(t *testing.T) {
+			store := fixture(t)
+			turn := accept(t, store, "stream")
+			add := func(kind string, payload any) { turn.Events = append(turn.Events, event(t, turn, kind, payload)) }
+			add(Assistant, Message{ID: "part-1", StreamID: "native-text", Text: "original λ ", Partial: true})
+			if err := store.Checkpoint(turn.Reference.ID, turn.Events, nil); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "complete" || scenario == "after-final" {
+				add(Assistant, Message{ID: "final", StreamID: "native-text", Text: "original λ reply"})
+			}
+			if scenario == "rewritten" {
+				add(Assistant, Message{ID: "final", StreamID: "native-text", Text: "rewritten reply"})
+			}
+			if scenario == "after-final" {
+				add(Assistant, Message{ID: "part-2", StreamID: "native-text", Text: "unreachable delta", Partial: true})
+			}
+			state := "completed"
+			if scenario == "interrupted" {
+				state = "interrupted"
+			}
+			add(Terminal, TurnStatus{State: state})
+			err := store.Checkpoint(turn.Reference.ID, turn.Events, nil)
+			if scenario == "complete" || scenario == "interrupted" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				read, err := store.Read(turn.Reference.ID)
+				if err != nil || !sameJSON(read, turn) {
+					t.Fatalf("original stream was discarded: %+v %v", read, err)
+				}
+			} else if !errors.Is(err, ErrMalformed) {
+				t.Fatalf("dishonest stream accepted: %v", err)
+			}
+			clean(t, store)
+		})
+	}
+}

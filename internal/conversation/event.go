@@ -64,9 +64,10 @@ type AgentSelection struct {
 }
 
 type Message struct {
-	ID      string `json:"id"`
-	Text    string `json:"text"`
-	Partial bool   `json:"partial,omitempty"`
+	ID       string `json:"id"`
+	Text     string `json:"text"`
+	Partial  bool   `json:"partial,omitempty"`
+	StreamID string `json:"stream_id,omitempty"`
 }
 
 type Call struct {
@@ -99,14 +100,19 @@ type Boundary struct {
 }
 
 type TurnStatus struct {
-	State   string    `json:"state"`
-	Detail  string    `json:"detail,omitempty"`
-	RetryAt time.Time `json:"retry_at,omitzero"`
-	Backend string    `json:"backend,omitempty"`
-	Model   string    `json:"model,omitempty"`
+	State        string    `json:"state"`
+	Detail       string    `json:"detail,omitempty"`
+	RetryAt      time.Time `json:"retry_at,omitzero"`
+	Backend      string    `json:"backend,omitempty"`
+	Model        string    `json:"model,omitempty"`
+	ReadFailures int       `json:"read_failures,omitempty"`
+	WaitStarted  time.Time `json:"wait_started,omitzero"`
 }
 
 func decode(data []byte, dst any) error {
+	if !utf8.Valid(data) {
+		return fmt.Errorf("%w: JSON must be UTF-8", ErrInvalidInput)
+	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(dst); err != nil {
@@ -149,7 +155,7 @@ func (e Event) validate() error {
 	case Assistant:
 		var p Message
 		err = decode(e.Payload, &p)
-		if err == nil && (!idPattern.MatchString(p.ID) || !utf8.ValidString(p.Text)) {
+		if err == nil && (!idPattern.MatchString(p.ID) || !utf8.ValidString(p.Text) || (p.StreamID != "" && !idPattern.MatchString(p.StreamID))) {
 			err = errors.New("assistant message")
 		}
 	case ToolCall:
@@ -182,6 +188,9 @@ func (e Event) validate() error {
 	case Status, Terminal:
 		var p TurnStatus
 		err = decode(e.Payload, &p)
+		if err == nil && p.ReadFailures < 0 {
+			err = errors.New("negative quota read failure count")
+		}
 		if err == nil {
 			if e.Kind == Terminal {
 				switch p.State {
@@ -224,6 +233,8 @@ func validateEvents(events []Event) error {
 	calls := map[string]bool{}
 	results := map[string]bool{}
 	messages := map[string]bool{}
+	streamText := map[string]string{}
+	streamFinal := map[string]bool{}
 	actions := map[string]Action{}
 	outcomes := map[string]bool{}
 	for i, e := range events {
@@ -246,6 +257,19 @@ func validateEvents(events []Event) error {
 				return fmt.Errorf("%w: repeated message %s", ErrConflict, p.ID)
 			}
 			messages[p.ID] = true
+			if p.StreamID != "" {
+				if streamFinal[p.StreamID] {
+					return fmt.Errorf("%w: text after completed stream", ErrMalformed)
+				}
+				if p.Partial {
+					streamText[p.StreamID] += p.Text
+				} else {
+					if !strings.HasPrefix(p.Text, streamText[p.StreamID]) {
+						return fmt.Errorf("%w: completed text differs from retained partials", ErrMalformed)
+					}
+					streamFinal[p.StreamID] = true
+				}
+			}
 		case ToolCall:
 			var p Call
 			_ = json.Unmarshal(e.Payload, &p)
@@ -279,6 +303,16 @@ func validateEvents(events []Event) error {
 					return fmt.Errorf("%w: unmatched outcome %s", ErrMalformed, p.ID)
 				}
 				outcomes[p.ID] = true
+			}
+		case Terminal:
+			var p TurnStatus
+			_ = json.Unmarshal(e.Payload, &p)
+			if p.State == "completed" {
+				for id := range streamText {
+					if !streamFinal[id] {
+						return fmt.Errorf("%w: completed turn has unfinished text stream", ErrMalformed)
+					}
+				}
 			}
 		}
 	}

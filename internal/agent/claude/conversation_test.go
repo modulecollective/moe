@@ -60,6 +60,9 @@ func TestConversationNativeStreamRetainsOriginalsAndUsesNamedPolicy(t *testing.T
 	if strings.Contains(string(argv), "bypassPermissions") || strings.Contains(string(argv), "--safe-mode") {
 		t.Fatal("native policy disabled named MCP or bypassed approval")
 	}
+	if !strings.Contains(string(argv), `"sandbox":{"enabled":true}`) {
+		t.Fatal("conversation lost its private-cwd sandbox")
+	}
 }
 
 func TestConversationFailureKeepsPartialAndNeverClaimsCompletion(t *testing.T) {

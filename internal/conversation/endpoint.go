@@ -284,6 +284,12 @@ func (e *Endpoint) call(ctx context.Context, op string, body json.RawMessage) (a
 			return nil, err
 		}
 		return c.Do(ctx, p.Generation, p.Action)
+	case "read_tool":
+		var p ReadToolRequest
+		if err := decode(body, &p); err != nil {
+			return nil, err
+		}
+		return c.ReadTool(ctx, p)
 	default:
 		return nil, errors.New("conversation: unsupported local operation")
 	}

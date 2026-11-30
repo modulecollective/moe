@@ -20,7 +20,11 @@ func (Agent) ReadQuota(ctx context.Context, r agent.QuotaRequest) (agent.Quota, 
 	if err != nil {
 		return agent.Quota{}, fmt.Errorf("%w: codex not found on PATH", agent.ErrQuotaUnsupported)
 	}
-	p, err := agent.StartJSONLines(ctx, bin, []string{"app-server", "--listen", "stdio://"}, filteredEnv(r.ExtraEnv), os.TempDir())
+	start := agent.StartJSONLines
+	if r.WorkerProcessGroup {
+		start = agent.StartWorkerJSONLines
+	}
+	p, err := start(ctx, bin, []string{"app-server", "--listen", "stdio://"}, filteredEnv(r.ExtraEnv), os.TempDir())
 	if err != nil {
 		return agent.Quota{}, err
 	}

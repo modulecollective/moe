@@ -21,7 +21,7 @@ func conversationArgs(r agent.ConversationRequest) ([]string, error) {
 	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 		"--tools", "", "--permission-mode", "dontAsk", "--setting-sources", "",
 		"--strict-mcp-config", "--mcp-config", string(mcp), "--disable-slash-commands",
-		"--settings", `{"disableAllHooks":true,"enabledPlugins":{}}`,
+		"--settings", `{"disableAllHooks":true,"enabledPlugins":{},"sandbox":{"enabled":true}}`,
 		"--system-prompt-snapshot", "off", "--system-prompt", r.Instructions}
 	var allowed []string
 	for _, name := range r.MCP.Tools {

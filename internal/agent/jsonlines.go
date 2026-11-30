@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/modulecollective/moe/internal/procgroup"
 )
@@ -17,15 +18,17 @@ import (
 // JSONLines is a short-lived child spoken to in newline-delimited JSON
 // over stdio — the shape both backends' non-inference control
 // interfaces use (claude's stream-json control requests, codex's
-// app-server). The child runs in its own process group so a cancelled
-// ctx kills it and anything it spawned, which is also what unblocks a
-// pending Next.
+// app-server). By default the child owns an isolated process group so a
+// cancelled ctx kills its tools too. StartWorkerJSONLines instead inherits
+// the bounded conversation worker's group and bounds its admission read.
 type JSONLines struct {
-	ctx    context.Context
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	lines  *bufio.Scanner
-	stderr quotaStderr
+	ctx      context.Context
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	lines    *bufio.Scanner
+	stderr   quotaStderr
+	stdout   io.ReadCloser
+	stopRead func() bool
 }
 
 type quotaStderr struct {
@@ -57,10 +60,25 @@ func (b *quotaStderr) String() string {
 // StartJSONLines starts bin with args under ctx. env replaces the
 // child's environment; dir is its working directory.
 func StartJSONLines(ctx context.Context, bin string, args, env []string, dir string) (*JSONLines, error) {
+	return startJSONLines(ctx, bin, args, env, dir, false)
+}
+
+// StartWorkerJSONLines inherits the bounded conversation worker's process group.
+// An admission deadline closes the read side even if a native child retained it;
+// the owning worker group is retired by serve when the worker finishes.
+func StartWorkerJSONLines(ctx context.Context, bin string, args, env []string, dir string) (*JSONLines, error) {
+	return startJSONLines(ctx, bin, args, env, dir, true)
+}
+
+func startJSONLines(ctx context.Context, bin string, args, env []string, dir string, workerGroup bool) (*JSONLines, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = env
 	cmd.Dir = dir
-	procgroup.Isolate(cmd)
+	if !workerGroup {
+		procgroup.Isolate(cmd)
+	} else {
+		cmd.WaitDelay = 5 * time.Second
+	}
 	p := &JSONLines{ctx: ctx, cmd: cmd}
 	cmd.Stderr = &p.stderr
 	in, err := cmd.StdinPipe()
@@ -69,12 +87,19 @@ func StartJSONLines(ctx context.Context, bin string, args, env []string, dir str
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
+		in.Close()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
+		in.Close()
+		out.Close()
 		return nil, err
 	}
 	p.stdin = in
+	p.stdout = out
+	if workerGroup {
+		p.stopRead = context.AfterFunc(ctx, func() { out.Close() })
+	}
 	p.lines = bufio.NewScanner(out)
 	// Usage replies are small, but claude's init event lists every
 	// command and model; leave generous headroom.
@@ -121,11 +146,15 @@ func (p *JSONLines) Next() ([]byte, error) {
 // child is reaped. The reading has already been taken by then, so the
 // exit status is noise and is dropped.
 func (p *JSONLines) Close() {
+	if p.stopRead != nil {
+		p.stopRead()
+	}
 	_ = p.stdin.Close()
 	if p.cmd.Cancel != nil {
 		_ = p.cmd.Cancel()
 	} else if p.cmd.Process != nil {
 		_ = p.cmd.Process.Kill()
 	}
+	_ = p.stdout.Close()
 	_ = p.cmd.Wait()
 }

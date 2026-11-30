@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -356,5 +357,86 @@ func TestCoordinatorActionExactlyOnceAndCheckpointFailureInhibitsMutations(t *te
 		return WorkerResult{}, nil
 	}})
 	awaitTerminal(t, next, turn.Reference.ID, "interrupted")
+	clean(t, store)
+}
+
+func TestCoordinatorPartialTextIsDurableAndLiveWithoutTokenCommits(t *testing.T) {
+	store := fixture(t)
+	entered := make(chan struct{}, 1)
+	stream := make(chan struct{})
+	partialReady := make(chan error, 1)
+	finish := make(chan struct{})
+	c := startCoordinator(t, store, CoordinatorOptions{Worker: func(ctx context.Context, _ Execution, emit func(string, any) error) (WorkerResult, error) {
+		if err := emit(Status, TurnStatus{State: "replying"}); err != nil {
+			return WorkerResult{}, err
+		}
+		entered <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return WorkerResult{}, ctx.Err()
+		case <-stream:
+		}
+		text := ""
+		for i := range 3 {
+			part := fmt.Sprintf("part%d λ ", i)
+			text += part
+			if err := emit(Assistant, Message{ID: fmt.Sprintf("part-%d", i), StreamID: "native-text", Text: part, Partial: true}); err != nil {
+				partialReady <- err
+				return WorkerResult{}, err
+			}
+		}
+		partialReady <- nil
+		select {
+		case <-ctx.Done():
+			return WorkerResult{}, ctx.Err()
+		case <-finish:
+		}
+		return WorkerResult{}, emit(Assistant, Message{ID: "final", StreamID: "native-text", Text: text})
+	}})
+	turn, err := c.Submit("streaming", "Keep the original stream.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, entered)
+	head := gittest.HeadSHA(t, store.Root)
+	count := gittest.Output(t, store.Root, "rev-list", "--count", "HEAD")
+	close(stream)
+	if err := receive(t, partialReady); err != nil {
+		t.Fatal(err)
+	}
+	if gittest.HeadSHA(t, store.Root) != head {
+		t.Fatal("text deltas created token-by-token journal commits")
+	}
+	committed, err := store.Read(turn.Reference.ID)
+	if err != nil || len(committed.Events) != 2 {
+		t.Fatalf("partial suffix prematurely committed: %+v %v", committed, err)
+	}
+	live, err := c.Read(turn.Reference.ID)
+	if err != nil || len(live.Events) != 5 {
+		t.Fatalf("live partial suffix missing: %+v %v", live, err)
+	}
+	body, err := os.ReadFile(spoolPath(store.Root, turn.Reference.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	durable, err := parseEvents(body, false)
+	if err != nil || !sameJSON(durable, live.Events) {
+		t.Fatalf("publication outran durable spool: %v", err)
+	}
+	clean(t, store)
+	close(finish)
+	awaitTerminal(t, c, turn.Reference.ID, "completed")
+	if err := c.write(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	completed, err := store.Read(turn.Reference.ID)
+	if err != nil || len(completed.Events) != 7 {
+		t.Fatalf("completion lost original partials: %+v %v", completed, err)
+	}
+	before, _ := strconv.Atoi(count)
+	after, _ := strconv.Atoi(gittest.Output(t, store.Root, "rev-list", "--count", "HEAD"))
+	if after-before != 2 {
+		t.Fatalf("completed message/terminal made %d commits, want 2", after-before)
+	}
 	clean(t, store)
 }

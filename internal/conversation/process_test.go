@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -183,6 +185,7 @@ func TestWorkerProcessCancellationReapsGroupAndPreservesPartial(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("worker or descendant kept captured pipes alive")
 	}
+	assertWorkerDescendantStopped(t, marker)
 	turn, err := store.Read(x.Turn.Reference.ID)
 	if err != nil || len(turn.Events) != 3 || !strings.Contains(string(turn.Events[2].Payload), "original structured reply") {
 		t.Fatal("lost partial evidence")
@@ -206,5 +209,43 @@ func TestWorkerResultRetiresDescendantHoldingItsStreams(t *testing.T) {
 	if body, err := os.ReadFile(filepath.Join(store.Root, ".moe", "conversation", "agent", "descendant-started")); err != nil || len(body) == 0 {
 		t.Fatal("test missed the descendant path")
 	}
+	assertWorkerDescendantStopped(t, filepath.Join(store.Root, ".moe", "conversation", "agent", "descendant-started"))
 	clean(t, store)
+}
+
+func assertWorkerDescendantStopped(t *testing.T, path string) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return
+	} // /proc states are a Linux observation
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		if errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		end := strings.LastIndex(string(stat), ") ")
+		if end < 0 {
+			t.Fatalf("malformed descendant stat: %s", stat)
+		}
+		state := string(stat)[end+2:]
+		if strings.HasPrefix(state, "Z ") || strings.HasPrefix(state, "X ") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("worker descendant %d still runs after teardown: %s", pid, state)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

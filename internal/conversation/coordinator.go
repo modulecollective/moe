@@ -32,7 +32,8 @@ type WorkerResult struct {
 	Native *NativeCheckpoint `json:"native,omitempty"`
 	// A known admission deferral spends no model turn. Selection is re-resolved
 	// on retry; the worker uses this evidence to avoid re-probing unchanged quota.
-	Wait *TurnStatus `json:"wait,omitempty"`
+	Wait      *TurnStatus `json:"wait,omitempty"`
+	RecheckAt time.Time   `json:"recheck_at,omitzero"`
 }
 
 type Worker func(context.Context, Execution, func(string, any) error) (WorkerResult, error)
@@ -50,8 +51,9 @@ type PendingAction struct {
 type ActionHandler func(context.Context, Action, *actionorigin.Origin) (ActionResult, error)
 
 type CoordinatorOptions struct {
-	Worker  Worker
-	Actions map[string]ActionHandler
+	Worker    Worker
+	Actions   map[string]ActionHandler
+	ReadTools map[string]ReadToolHandler
 	// Serialize is serve's short journal-write gate, also used by its other HTTP
 	// writers. It is not repolock; domain writers still take their own repo lock.
 	Serialize func(func() error) error
@@ -335,6 +337,16 @@ func (c *Coordinator) emitLocked(a *activeTurn, kind string, payload any) error 
 	if poisoned {
 		return errors.New("conversation: reconciliation required")
 	}
+	if kind == Assistant {
+		var message Message
+		_ = json.Unmarshal(events[len(events)-1].Payload, &message)
+		if message.Partial {
+			// The fsynced spool is the publication boundary for text deltas.
+			// Completed messages/tools/status flush the suffix in one journal
+			// checkpoint; streaming must never create a commit for each token.
+			return nil
+		}
+	}
 	if err := c.store.Checkpoint(a.turn.Reference.ID, events, nil); err != nil {
 		c.fail(err)
 		return err
@@ -514,6 +526,9 @@ func (c *Coordinator) run(ctx context.Context) {
 			wait := time.Minute
 			if result.Wait.RetryAt.After(time.Now()) {
 				wait = min(wait, time.Until(result.Wait.RetryAt))
+			}
+			if result.RecheckAt.After(time.Now()) {
+				wait = min(wait, time.Until(result.RecheckAt))
 			}
 			timer := time.NewTimer(wait)
 			select {

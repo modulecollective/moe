@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/conversation"
 )
@@ -18,7 +20,7 @@ func (s *Server) startConversation(ctx context.Context) error {
 		return nil
 	}
 	c, err := conversation.NewCoordinator(s.opts.Root, conversation.CoordinatorOptions{
-		Worker: s.opts.ConversationWorker, Actions: s.opts.ConversationActions,
+		Worker: s.opts.ConversationWorker, Actions: s.opts.ConversationActions, ReadTools: s.opts.ConversationReadTools,
 		Serialize: func(fn func() error) error { s.journalMu.Lock(); defer s.journalMu.Unlock(); return fn() },
 	})
 	if err != nil {
@@ -62,7 +64,14 @@ func decodeConversationRequest(w http.ResponseWriter, r *http.Request, dst any) 
 		return errors.New("Content-Type must be application/json")
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 512<<10)
-	decoder := json.NewDecoder(r.Body)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	if !utf8.Valid(body) {
+		return errors.New("JSON must be UTF-8")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil {
 		return err
