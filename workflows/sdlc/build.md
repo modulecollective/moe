@@ -12,6 +12,12 @@ and any blocking findings in your kickoff (a review kickback, a failing
 CI check, a push-hook failure). Those findings are what this turn exists
 to resolve.
 
+A review finding is a sample of its class, not a single site. Before
+you repair it, find the sibling sites in the diff with the same shape,
+repair them together at a shared seam where one exists, and list the
+sites you swept on code.md. Fixing only the cited line leaves the next
+review round to find its neighbour.
+
 If the design looks incomplete — unresolved questions, missing
 sections, TODOs, obvious gaps — stop and alert the operator before doing
 any work. Suggest revisiting design rather than papering over the gap

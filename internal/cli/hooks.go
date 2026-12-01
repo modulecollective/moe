@@ -308,6 +308,10 @@ func buildHookFailureKickoff(workflow string, f *hookFailure) string {
 // kickoffs (raw signal in the prompt, no tool round-trip): the canvas is
 // terse, and keeping the gate note alongside the findings is strictly
 // more context than slicing out a single section would give.
+//
+// The class-sweep sentence exists because a reviewer samples the diff:
+// fixing only the cited line leaves its siblings for the next round to
+// find, and the loop never converges (moe/kickbacks).
 func buildKickbackKickoff(workflow, blockedStage, canvas string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "`moe %s %s` closed with a blocked gate — the %s stage found a problem that should be fixed before the run advances.\n\n", workflow, blockedStage, blockedStage)
@@ -317,7 +321,9 @@ func buildKickbackKickoff(workflow, blockedStage, canvas string) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("Every blocking finding above needs a disposition before you hand back: fix it and verify the fix, or say why it does not apply. Record each disposition and its verification on your canvas, commit the fixes in the sandbox, and exit the session. ")
+	b.WriteString("Every blocking finding above needs a disposition before you hand back: fix it and verify the fix, or say why it does not apply. ")
+	b.WriteString("Treat each finding as a sample of its class, not a single site: find the sibling sites in the diff with the same shape, repair them together at a shared seam where one exists, and list the sites you swept on your canvas. ")
+	b.WriteString("Record each disposition and its verification on your canvas, commit the fixes in the sandbox, and exit the session. ")
 	fmt.Fprintf(&b, "The post-turn chain prompt will re-offer `moe %s %s` so the gate that blocked gets another look.\n", workflow, blockedStage)
 	return b.String()
 }
