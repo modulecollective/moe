@@ -272,21 +272,24 @@ func modeServer(t *testing.T) *Server {
 // gate reads.
 func TestProjectModeRouteSetsAndBadgesTheProject(t *testing.T) {
 	s := modeServer(t)
-	if rec := postForm(t, s, "/projects/alpha/mode", "mode=safe"); rec.Code != http.StatusSeeOther {
+	if rec := postForm(t, s, "/projects/alpha/mode", "mode=paused"); rec.Code != http.StatusSeeOther {
 		t.Fatalf("POST /projects/alpha/mode = %d, want 303: %s", rec.Code, rec.Body.String())
 	}
 	mode, err := project.ReadMode(s.opts.Root, "alpha")
-	if err != nil || mode != project.ModeSafe {
-		t.Fatalf("ReadMode after the click = %q, %v; want safe", mode, err)
+	if err != nil || mode != project.ModePaused {
+		t.Fatalf("ReadMode after the click = %q, %v; want paused", mode, err)
 	}
 	// The hub renders the mode it now sits at as inert, and still offers
-	// the other two — the switch shows the state as much as it sets it.
+	// the other — the switch shows the state as much as it sets it.
 	body := getBody(t, s, "/projects/alpha")
-	assertTitled(t, body, "Surveyed, but only runs", "The survey leaves this project", "The next pick starts", "Finished runs push a branch", "Finished runs fast-forward")
-	if !strings.Contains(body, `aria-disabled="true">safe<`) {
-		t.Errorf("hub should render safe as the current, inert choice:\n%s", body)
+	assertTitled(t, body, "The survey leaves this project", "The next pick starts", "Finished runs push a branch", "Finished runs fast-forward")
+	if !strings.Contains(body, `aria-disabled="true">paused<`) {
+		t.Errorf("hub should render paused as the current, inert choice:\n%s", body)
 	}
-	for _, want := range []string{`value="paused"`, `value="auto"`} {
+	if strings.Contains(body, `>safe<`) || strings.Contains(body, `value="safe"`) {
+		t.Errorf("hub still offers the retired safe mode:\n%s", body)
+	}
+	for _, want := range []string{`value="auto"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("hub missing the %s submit:\n%s", want, body)
 		}
@@ -305,7 +308,7 @@ func TestProjectModeRouteSetsAndBadgesTheProject(t *testing.T) {
 // rather than normalizing.
 func TestProjectModeRouteRejectsAnUnknownMode(t *testing.T) {
 	s := modeServer(t)
-	for _, form := range []string{"mode=", "mode=snooze", "mode=SAFE", "mode=off"} {
+	for _, form := range []string{"mode=", "mode=snooze", "mode=safe", "mode=SAFE", "mode=off"} {
 		if rec := postForm(t, s, "/projects/alpha/mode", form); rec.Code != http.StatusBadRequest {
 			t.Errorf("POST /projects/alpha/mode %q = %d, want 400", form, rec.Code)
 		}
@@ -344,20 +347,19 @@ func TestProjectModeRouteWritesConfig(t *testing.T) {
 func TestModeCountsRideTheHeaderCluster(t *testing.T) {
 	s := modeServer(t)
 	for _, path := range []string{"/", "/projects/alpha", "/serve"} {
-		if body := getBody(t, s, path); strings.Contains(body, " paused") ||
-			strings.Contains(body, "· 1 safe") {
+		if body := getBody(t, s, path); strings.Contains(body, " paused") {
 			t.Errorf("an all-auto board must spend nothing on modes: %s\n%s", path, body)
 		}
 	}
 	if rec := postForm(t, s, "/projects/alpha/mode", "mode=paused"); rec.Code != http.StatusSeeOther {
 		t.Fatal(rec.Body.String())
 	}
-	if rec := postForm(t, s, "/projects/beta/mode", "mode=safe"); rec.Code != http.StatusSeeOther {
+	if rec := postForm(t, s, "/projects/beta/mode", "mode=paused"); rec.Code != http.StatusSeeOther {
 		t.Fatal(rec.Body.String())
 	}
 	for _, path := range []string{"/", "/serve"} {
 		body := getBody(t, s, path)
-		if !strings.Contains(body, "1 paused") || strings.Contains(body, "· 1 safe") {
+		if !strings.Contains(body, "2 paused") {
 			t.Errorf("%s header missing the mode counts:\n%s", path, body)
 		}
 	}
@@ -372,11 +374,11 @@ func TestServePanelBadgesADeviantProject(t *testing.T) {
 		t.Errorf("an all-auto board should carry no mode badge:\n%s", body)
 	}
 	// beta is the panel's held row, so it earns a line to badge.
-	if rec := postForm(t, s, "/projects/beta/mode", "mode=safe"); rec.Code != http.StatusSeeOther {
+	if rec := postForm(t, s, "/projects/beta/mode", "mode=paused"); rec.Code != http.StatusSeeOther {
 		t.Fatal(rec.Body.String())
 	}
-	if body := getBody(t, s, "/serve"); !strings.Contains(body, `<span class="badge mode">safe</span>`) {
-		t.Errorf("/serve should badge beta as safe:\n%s", body)
+	if body := getBody(t, s, "/serve"); !strings.Contains(body, `<span class="badge mode">paused</span>`) {
+		t.Errorf("/serve should badge beta as paused:\n%s", body)
 	}
 }
 

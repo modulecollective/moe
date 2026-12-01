@@ -150,7 +150,7 @@ func TestParkedKickableThreadAgreesWithTheFloor(t *testing.T) {
 					time.Now().Local().Add(-time.Hour))
 			}
 
-			if got := parkedKickableThread(root, mustPulseScan(t, root), "moe", false); got != tc.want {
+			if got := parkedKickableThread(root, mustPulseScan(t, root), "moe"); got != tc.want {
 				t.Errorf("parkedKickableThread = %q, want %q", got, tc.want)
 			}
 		})
@@ -168,7 +168,7 @@ func TestParkedKickableThreadSkipsAnOccupiedDesignOnlySpawn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe", false); got != "" {
+	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe"); got != "" {
 		t.Errorf("parkedKickableThread = %q, want nothing — the run is occupied", got)
 	}
 }

@@ -31,7 +31,7 @@ func TestFormBoundariesRejectHostileValuesWithoutWriting(t *testing.T) {
 		path, field, valid, metadata string
 	}{
 		{"/agent", "agent", "codex", agentdefault.FileName},
-		{"/projects/alpha/mode", "mode", "safe", "projects/alpha/project.json"},
+		{"/projects/alpha/mode", "mode", "paused", "projects/alpha/project.json"},
 		{"/projects/alpha/ship", "ship", "merge", "projects/alpha/project.json"},
 		{"/run/alpha/my-idea/tag", "workflow", "sdlc", "projects/alpha/runs/my-idea/run.json"},
 	} {
@@ -74,7 +74,7 @@ func TestProjectFormSelectionsCommitCanonicalValues(t *testing.T) {
 		field  string
 		values []string
 	}{
-		{"mode", []string{"paused", "safe", "auto"}},
+		{"mode", []string{"paused", "auto"}},
 		{"ship", []string{"merge", "pr"}},
 	} {
 		for _, value := range tc.values {

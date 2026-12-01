@@ -12,7 +12,6 @@ import (
 
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
 )
 
@@ -149,20 +148,6 @@ func TestServeChoreOpenNow(t *testing.T) {
 	if !strings.Contains(msg, "MoE-Chore: moe/readme-refresh") || strings.Contains(msg, "MoE-Consent") {
 		t.Fatalf("open commit trailers:\n%s", msg)
 	}
-	// The kick reads MoE-Chore as the operator's standing intent.
-	md, err := run.Load(root, "moe", openRun)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mds, _ := run.Scan(root)
-	idx, err := run.BuildJournalIndex(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !operatorMarked(root, md, mds, idx) {
-		t.Fatal("the opened run is not operator-marked for the kick")
-	}
-
 	before := headSHA(t, root)
 	rr = do(t, h, "POST", "/chore/moe/readme-refresh/open", url.Values{})
 	if rr.Code != http.StatusConflict || headSHA(t, root) != before {

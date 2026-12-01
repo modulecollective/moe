@@ -118,7 +118,7 @@ func TestSetShipRejectsJunk(t *testing.T) {
 // finished run lands — and project.json holds both.
 func TestShipAndModeAreOrthogonal(t *testing.T) {
 	root := seedProject(t, bareProjectJSON)
-	if err := SetMode(root, "alpha", ModeSafe); err != nil {
+	if err := SetMode(root, "alpha", ModePaused); err != nil {
 		t.Fatal(err)
 	}
 	if err := SetShip(root, "alpha", ShipMerge); err != nil {
@@ -128,8 +128,8 @@ func TestShipAndModeAreOrthogonal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ModeOf(md) != ModeSafe {
-		t.Errorf("ModeOf = %q after SetShip, want safe", ModeOf(md))
+	if ModeOf(md) != ModePaused {
+		t.Errorf("ModeOf = %q after SetShip, want paused", ModeOf(md))
 	}
 	if ShipOf(md) != ShipMerge {
 		t.Errorf("ShipOf = %q, want merge", ShipOf(md))

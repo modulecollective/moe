@@ -11,7 +11,7 @@ import (
 // does a finished run land here".
 //
 // Orthogonal to mode. Mode caps what the clock may *start*; ship picks
-// how a finished run *lands*, whoever started it. A safe project the
+// how a finished run *lands*, whoever started it. A paused project the
 // operator cascades by hand still ships by its ship setting; an auto
 // project's heartbeat rides follow the same ship setting.
 //

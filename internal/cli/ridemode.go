@@ -1,7 +1,5 @@
 package cli
 
-import "github.com/modulecollective/moe/internal/project"
-
 // Ride modes are consent vocabulary: what the invocation licensed the
 // machine to do beyond the verb the operator typed.
 //
@@ -146,23 +144,4 @@ func rideModeContextLine() string {
 	return "This is a **dynamic** sweep: the operator armed a clock that licensed the machine to start " +
 		"work. The one run you name in `next` rides when this sweep finishes, with no human look in between, " +
 		"and nothing else starts. Omit `next` if nothing should."
-}
-
-// projectModeContextLine tells a clock-invoked sweep that the project it
-// is surveying is in **safe** mode, so its grooming knows which of the
-// threads it places can actually start. Empty in every other case: auto
-// is the ordinary state the ride line already describes, paused never
-// reaches a sweep at all, and a hand-typed dynamic sweep ignores the
-// mode outright.
-func projectModeContextLine(root, projectID string) string {
-	if !clockInvoked {
-		return ""
-	}
-	if mode, err := project.ReadMode(root, projectID); err != nil || mode != project.ModeSafe {
-		return ""
-	}
-	return "This project is in **safe** mode: a `next` here starts only if the run carries an explicit " +
-		"operator mark — an advance marker, a chore's standing intent, a workflow tag on the idea it was " +
-		"promoted from, or an undelivered note (a `moe input add` note or an answered question, consumed " +
-		"once a turn delivers it). An unmarked pick is held with a reason and waits for the operator."
 }

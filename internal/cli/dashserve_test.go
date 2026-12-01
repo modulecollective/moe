@@ -260,7 +260,7 @@ func TestDashBannerCarriesTheModeCounts(t *testing.T) {
 	writeProjectMetadata(t, root, &project.Metadata{
 		ID: "alpha", Mode: "paused", Remote: "x", DefaultBranch: "main"})
 	writeProjectMetadata(t, root, &project.Metadata{
-		ID: "beta", Mode: "safe", Remote: "x", DefaultBranch: "main"})
+		ID: "beta", Mode: "auto", Remote: "x", DefaultBranch: "main"})
 	writeProjectMetadata(t, root, &project.Metadata{
 		ID: "gamma", Remote: "x", DefaultBranch: "main"})
 

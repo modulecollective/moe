@@ -27,7 +27,7 @@ func init() {
 	})
 	g.Register(&Command{Shared: []sharedOperation{projectModeOperation},
 		Name:    "mode",
-		Summary: "read or set a project's mode (paused/safe/auto)",
+		Summary: "read or set a project's mode (paused/auto)",
 		Run:     runProjectMode,
 	})
 	g.Register(&Command{Shared: []sharedOperation{projectShipOperation},
@@ -166,15 +166,12 @@ func runProjectMode(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("project mode", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe project mode <id> [paused|safe|auto]")
+		moePrintln(stderr, "usage: moe project mode <id> [paused|auto]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Caps what the heartbeat may start in this project. Without a mode")
 		moePrintln(stderr, "word it reports the current one.")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "  paused  the heartbeat never sweeps the project")
-		moePrintln(stderr, "  safe    it surveys, but a pick starts only a run the")
-		moePrintln(stderr, "          operator marked (an advance, a workflow tag, a chore, or an")
-		moePrintln(stderr, "          undelivered note or answer on the run, consumed on delivery)")
 		moePrintln(stderr, "  auto    a pick starts whenever it clears the floor (the default)")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "The mode binds the clock, not you: bangs, stage verbs")

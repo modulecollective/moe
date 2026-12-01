@@ -272,16 +272,16 @@ func TestHeaderObservationTracksExceptions(t *testing.T) {
 				}
 				return m["__serve_cluster"]
 			}
-			if err := project.SetMode(root, "alpha", project.ModeSafe); err != nil {
-				t.Fatal(err)
-			}
-			if got := observe(); strings.Contains(got, " safe") || !strings.Contains(got, "1 unpushed") {
-				t.Fatal(got)
-			}
 			if err := project.SetMode(root, "alpha", project.ModePaused); err != nil {
 				t.Fatal(err)
 			}
-			if got := observe(); !strings.Contains(got, "1 paused") || !strings.Contains(got, "2 unpushed") {
+			if got := observe(); !strings.Contains(got, "1 paused") || !strings.Contains(got, "1 unpushed") {
+				t.Fatal(got)
+			}
+			if err := project.SetMode(root, "alpha", project.ModeAuto); err != nil {
+				t.Fatal(err)
+			}
+			if got := observe(); strings.Contains(got, "paused") || !strings.Contains(got, "2 unpushed") {
 				t.Fatal(got)
 			}
 			now := time.Now()

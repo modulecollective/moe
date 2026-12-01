@@ -226,14 +226,9 @@ func TestServeCluster(t *testing.T) {
 			want:  "serve armed · up 4m · next 15m · 1 paused",
 		},
 		{
-			name: "paused and safe", armed: true, up: "4m", next: "15m",
-			modes: ModeCounts{Paused: 1, Safe: 2},
-			want:  "serve armed · up 4m · next 15m · 1 paused",
-		},
-		{
 			name: "modes with failures", armed: true, up: "4m", next: "15m",
-			modes: ModeCounts{Safe: 1}, failing: 2,
-			want: "serve armed · up 4m · next 15m · 2 failing",
+			modes: ModeCounts{Paused: 1}, failing: 2,
+			want: "serve armed · up 4m · next 15m · 1 paused · 2 failing",
 		},
 		// A unarmed serve has no clock, but the modes are still the
 		// operator's standing answer for when one arms — and unlike a

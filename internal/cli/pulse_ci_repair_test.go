@@ -132,10 +132,6 @@ func TestRepairClaimBoundAndFreshNote(t *testing.T) {
 	root, p := pushedRepairFixture(t)
 	defer withClockInvoked()()
 	defer withRideMode(rideDynamic)()
-	setMode(t, root, "moe", project.ModeSafe)
-	if _, err := claimCIRepair(root, p); err == nil || !strings.Contains(err.Error(), "safe mode") {
-		t.Fatalf("safe claim: %v", err)
-	}
 	note, err := input.Add(root, "moe", "fix-ci", "Fix the failed PR checks")
 	if err != nil {
 		t.Fatal(err)
@@ -385,24 +381,6 @@ func TestHeartbeatSpentPRNewHeadWakes(t *testing.T) {
 	current.Head = "head-two"
 	if got := reasonFor(dueDecisions(t, gate, 0), "moe"); got != prWakeReason {
 		t.Fatalf("new head on a spent PR: %q", got)
-	}
-}
-
-// Only the spent hold suppresses. Safe mode with no mark is durable too,
-// but a first failure is news the survey's report delivers.
-func TestHeartbeatSafeModeRedPRStillWakes(t *testing.T) {
-	defer withClockInvoked()()
-	defer withRideMode(rideDynamic)()
-	root, p := pushedRepairFixture(t)
-	t.Setenv("MOE_HOME", root)
-	setMode(t, root, "moe", project.ModeSafe)
-	if _, hold := ciRepairEligibility(mustPulseScan(t, root), p); !strings.Contains(hold, "safe mode") {
-		t.Fatalf("fixture not held by safe mode: %q", hold)
-	}
-	gate := newHeartbeatGate(root)
-	gate.Swept("moe", true)
-	if got := reasonFor(dueDecisions(t, gate, 0), "moe"); got != prWakeReason {
-		t.Fatalf("safe-mode red PR: %q, want %q", got, prWakeReason)
 	}
 }
 
@@ -755,27 +733,6 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 				t.Fatal("repair replaced the recorded PR")
 			}
 		})
-	}
-}
-
-func TestRepairDeliveredNoteDoesNotLicenseNextHead(t *testing.T) {
-	root, p := pushedRepairFixture(t)
-	defer withClockInvoked()()
-	setMode(t, root, "moe", project.ModeSafe)
-	note, err := input.Add(root, "moe", "fix-ci", "Fix CI")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := claimCIRepair(root, p); err != nil {
-		t.Fatal(err)
-	}
-	if err := input.MarkDelivered(root, "moe", "fix-ci", "code", []int{note.ID}, "dynamic"); err != nil {
-		t.Fatal(err)
-	}
-	p.Head = "next-head"
-	stubPRChecks(t, &p)
-	if _, err := claimCIRepair(root, p); err == nil || !strings.Contains(err.Error(), "safe mode") {
-		t.Fatalf("consumed note licensed next head: %v", err)
 	}
 }
 

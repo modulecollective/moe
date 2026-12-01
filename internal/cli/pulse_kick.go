@@ -192,15 +192,15 @@ func pulseRide(root string, pick *pulsePick, prChecks []ownedPRChecks, stdout, s
 }
 
 // kickFloorHold asks the floor about one run and returns why it is held,
-// or "" if it clears. Mode comes first: under paused or safe the answer is
-// the operator's, whatever the structural legs would say. An open owned PR
+// or "" if it clears. Mode comes first: under paused the answer is the
+// operator's, whatever the structural legs would say. An open owned PR
 // in the project is next: it is the project's, whatever this run's state.
 func kickFloorHold(root, key string, sc *pulseScan) string {
 	md := sc.byKey[key]
 	if md == nil || md.Status != run.StatusInProgress {
 		return "has already settled — skipping"
 	}
-	if hold := kickModeHold(root, key, sc); hold != "" {
+	if hold := modeHold(root, md); hold != "" {
 		return hold
 	}
 	if hold := openPRHold(sc, md); hold != "" {
@@ -233,22 +233,6 @@ func kickFloorHold(root, key string, sc *pulseScan) string {
 		return hold
 	}
 	return reviewLoopHold(root, md)
-}
-
-// kickModeHold is modeHold plus safe mode's mark requirement.
-func kickModeHold(root, key string, sc *pulseScan) string {
-	md := sc.byKey[key]
-	if hold := modeHold(root, md); hold != "" || !clockInvoked {
-		return hold
-	}
-	mode, err := project.ReadMode(root, md.Project)
-	if err != nil {
-		return "is held — could not read the project's mode: " + err.Error()
-	}
-	if mode == project.ModeSafe && !operatorMarked(root, md, sc.mds, sc.idx) && !pendingInputOnRun(root, md) {
-		return "is held by safe mode — no operator mark (an advance, a tag, a chore, or an undelivered note licenses it)"
-	}
-	return ""
 }
 
 // renderNextSection renders the `## Next` section a dynamic sweep stamps
@@ -371,68 +355,6 @@ func rootDesignSettled(root string, md *run.Metadata, idx *run.JournalIndex) (se
 		return false, false
 	}
 	return false, !when.IsZero()
-}
-
-// operatorMarked reports whether a run carries an explicit operator mark
-// — the admit predicate `safe` mode holds the clock to, and the one
-// question that separates "the machine may propose this" from "the
-// machine may start this".
-//
-// Every leg is a disk fact about the *work*, not about who opened the
-// run. Keying on lineage is the proxy that stranded runs twice in July,
-// and rootDesignSettled next door is the same lesson already learned
-// once. One shared function, called by both the heartbeat's parked-leg
-// pre-ask and the kick's own admit, for the anti-drift reason
-// kickableThreadRoots exists: two seams answering the same question
-// separately is how a run sat for two days on 2026-08-13.
-//
-// Three shapes admit:
-//
-//   - **A valid advance marker.** The operator hit `a` at a chain prompt
-//     or clicked Advance. That is recorded permission to carry the
-//     thread forward, and because operatorAdvancedStage asks about
-//     whatever stage the run is waiting at, it admits a mid-ladder
-//     resume as readily as a design the operator signed off. Staleness
-//     rules are inherited whole — a marker a re-edit out-dated stops
-//     counting, exactly as it stops satisfying the stage.
-//   - **Chore-rooted.** The seed is the chore's operator-authored
-//     prompt.md, so standing intent is an operator mark by construction.
-//   - **Tagged-idea lineage.** A live idea carrying a workflow tag (the
-//     tag is the licence — untagged means human), and the run a
-//     promotion made out of one. Both read the same operator act, one
-//     before it is spent and one after.
-//
-// What that leaves out under safe, deliberately: a survey-invented spawn
-// nobody has looked at, and a thread whose only progress is machine
-// work-turns. Both stay on the board, held with a reason, until the
-// operator advances, tags, or kicks.
-//
-// The advance leg goes last because it forks git (a session-branch
-// probe) and the other two are map lookups over a scan the caller
-// already holds.
-func operatorMarked(root string, md *run.Metadata, mds []*run.Metadata, idx *run.JournalIndex) bool {
-	if md == nil {
-		return false
-	}
-	key := md.Project + "/" + md.ID
-	if idx != nil && idx.ChoreByRun[key] != "" {
-		return true
-	}
-	if md.Workflow == dash.IdeaWorkflow && md.PromoteTo != "" {
-		return true
-	}
-	if idx != nil {
-		for _, other := range mds {
-			if other.Workflow != dash.IdeaWorkflow || other.PromoteTo == "" {
-				continue
-			}
-			if idx.PromotedTo[other.Project+"/"+other.ID] == key {
-				return true
-			}
-		}
-	}
-	_, _, advanced := operatorAdvancedStage(root, md, idx)
-	return advanced
 }
 
 // reapHeldReason names why a run whose last machine turn was reaped is

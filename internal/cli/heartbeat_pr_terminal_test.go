@@ -100,7 +100,6 @@ func TestHeartbeatTerminalPRPreservesHolds(t *testing.T) {
 		{"paused", project.ModePaused, false, false, 0},
 		{"fresh-commit", project.ModeAuto, false, true, 1},
 		{"occupied", project.ModeAuto, true, true, 1},
-		{"safe", project.ModeSafe, false, true, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reads = 0
@@ -168,7 +167,7 @@ func TestHeartbeatTerminalPRDrivesPulseBeforeSurvey(t *testing.T) {
 			f := newReconcileFixture(t, run.StatusPushed)
 			writeFile(t, filepath.Join(f.root, ".gitignore"), ".moe/\n")
 			writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
-				`{"id":"tele","submodule":"projects/tele/src","remote":"https://github.com/owner/repo.git","default_branch":"main","mode":"safe"}`+"\n")
+				`{"id":"tele","submodule":"projects/tele/src","remote":"https://github.com/owner/repo.git","default_branch":"main"}`+"\n")
 			t.Setenv("MOE_HOME", f.root)
 			t.Setenv("MOE_FORCE_AGENT", "claude")
 			t.Setenv("NO_COLOR", "1")

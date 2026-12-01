@@ -27,7 +27,7 @@ import (
 // below. --heartbeat is the clock signing its own work,
 // which is what lets the per-project mode (`moe project mode`) cap the
 // clock rather than the operator: the gate never sweeps a paused
-// project, and a safe one's kick starts only operator-marked threads.
+// project.
 // The sweep that child runs is the only automatic pulse there is, held
 // to a fixed floor: only settled designs with nobody inside get
 // started, every ride walks test and review, and every act it takes is

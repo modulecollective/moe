@@ -18,7 +18,6 @@ var tips = map[string]string{
 
 	// Project modes (project.Modes).
 	"paused": "The survey leaves this project alone and starts nothing here.",
-	"safe":   "Surveyed, but only runs you marked can start (an advance, a tag, a chore, an undelivered note or answer).",
 	"auto":   "The next pick starts if it clears the floor. The default.",
 
 	// Ship routes (project.Ships).

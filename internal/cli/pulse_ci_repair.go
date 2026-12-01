@@ -56,9 +56,6 @@ func ciRepairEligibilityExcept(sc *pulseScan, p ownedPRChecks, ownBranch string)
 		if mode == project.ModePaused {
 			return nil, "held by paused mode"
 		}
-		if mode == project.ModeSafe && len(fresh) == 0 && !operatorMarked(sc.root, md, sc.mds, sc.idx) {
-			return nil, "held by safe mode; an undelivered operator note can authorize repair"
-		}
 	}
 	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[p.Run]); why != "" {
 		return nil, "is held — " + why

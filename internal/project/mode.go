@@ -15,8 +15,7 @@ import (
 // chips, and a hand-typed `moe pulse new --dynamic` — runs in every
 // mode. The typed word is consent whatever the standing config says; the
 // mode governs only what the machine does uninvoked. Serve's global
-// arming stays above all three: an unarmed serve automates nothing
-// anywhere.
+// arming stays above both: an unarmed serve automates nothing anywhere.
 //
 // Stored as one field in project.json, absent meaning auto, so a
 // bureaucracy that has never heard of modes keeps today's behaviour with
@@ -29,49 +28,42 @@ const (
 	// ModePaused: no automated work at all. The one sweep leaves the
 	// project alone and a pick there starts nothing.
 	ModePaused Mode = "paused"
-	// ModeSafe: surveyed as ever, but a pick starts only a run carrying
-	// an explicit operator mark. Safe keeps the machine proposing; it stops the
-	// machine disposing.
-	ModeSafe Mode = "safe"
 	// ModeAuto: today's behaviour, and the default.
 	ModeAuto Mode = "auto"
 )
 
-// Modes lists the three in the order every surface offers them —
-// most restrictive first, so the switch reads as a dial.
-var Modes = []Mode{ModePaused, ModeSafe, ModeAuto}
+// Modes lists both in the order every surface offers them — the
+// restrictive one first, so the switch reads as a dial.
+var Modes = []Mode{ModePaused, ModeAuto}
 
 // ParseMode validates an operator-typed mode word.
 func ParseMode(s string) (Mode, error) {
 	switch Mode(s) {
 	case ModePaused:
 		return ModePaused, nil
-	case ModeSafe:
-		return ModeSafe, nil
 	case ModeAuto:
 		return ModeAuto, nil
 	}
-	return "", fmt.Errorf("project: unknown mode %q (want one of: paused, safe, auto)", s)
+	return "", fmt.Errorf("project: unknown mode %q (want one of: paused, auto)", s)
 }
 
 // ModeOf reports md's mode. Absent reads as auto — that is the whole
 // migration story for every project registered before this existed.
 //
-// So does an unrecognised value, which can only arrive by hand-editing:
-// the write path validates through ParseMode, and reading a typo as one
-// of the restrictive modes would freeze a project with nothing on any
-// surface explaining why.
+// Any other value reads as paused. It can only arrive by hand-editing
+// (the write path validates through ParseMode) or as a leftover from a
+// retired mode such as "safe", and a typo must never arm a project: a
+// frozen one shows as paused on every surface that renders ModeOf, an
+// armed one starts work nobody asked for.
 func ModeOf(md *Metadata) Mode {
 	if md == nil {
 		return ModeAuto
 	}
 	switch Mode(md.Mode) {
-	case ModePaused:
-		return ModePaused
-	case ModeSafe:
-		return ModeSafe
+	case "", ModeAuto:
+		return ModeAuto
 	}
-	return ModeAuto
+	return ModePaused
 }
 
 // ReadMode loads one project's mode from disk. Separate from ModeOf
@@ -91,7 +83,7 @@ func ReadMode(root, id string) (Mode, error) {
 // The commit carries no machine trailers on purpose: a mode flip is an
 // operator act, so it reads as one to every journal consumer. That also
 // buys the dynamics for free — the project's journal tip moves, so
-// flipping to safe or auto wakes the heartbeat's moved leg on the next
+// flipping to auto wakes the heartbeat's moved leg on the next
 // tick and newly licensed work starts without anyone remembering to
 // pulse.
 //
@@ -117,7 +109,7 @@ func SetMode(root, id string, mode Mode) error {
 		return nil
 	}
 	// auto is the absent state, not a value: writing it out would leave
-	// every project that ever visited safe carrying a field that means
+	// every project that ever visited paused carrying a field that means
 	// "the default", and the two spellings would drift apart on every
 	// surface that reads the file directly.
 	md.Mode = ""

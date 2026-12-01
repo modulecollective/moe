@@ -108,11 +108,8 @@ func projectModeCounts(root string) dash.ModeCounts {
 	}
 	var counts dash.ModeCounts
 	for _, md := range mds {
-		switch project.ModeOf(md) {
-		case project.ModePaused:
+		if project.ModeOf(md) == project.ModePaused {
 			counts.Paused++
-		case project.ModeSafe:
-			counts.Safe++
 		}
 	}
 	return counts

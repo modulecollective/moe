@@ -213,8 +213,8 @@ func reconcileAtPulse(root, projectID string, pi *pulseInterrupt, stdout, stderr
 // autoOpenDueChores opens every due chore's run for the project via the
 // shared chore-open pipeline. No stage executes here — the run is parked
 // at its first stage, and this sweep's own kick is what rides it: a
-// chore-rooted run is settled by construction and operator-marked, so it
-// clears the kick's admit bar without a click. The existing open-run
+// chore-rooted run is settled by construction, so it clears the kick's
+// admit bar without a click. The existing open-run
 // refusal is the anti-pile-up guard, so a chore that already has an open
 // run is skipped silently; any other failure warns and moves on (a chore
 // pile-up must not derail the sweep or the verb that triggered it).

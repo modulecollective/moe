@@ -692,12 +692,11 @@ func HumanDuration(d time.Duration) string {
 	}
 }
 
-// ModeCounts is how many projects sit at each non-default mode. Zero
-// values mean an all-auto board, which is the norm and spends nothing on
+// ModeCounts is how many projects sit at the non-default mode. Zero
+// means an all-auto board, which is the norm and spends nothing on
 // the cluster line.
 type ModeCounts struct {
 	Paused int
-	Safe   int
 }
 
 // ServeCluster spells the live serve status both dashes carry —
@@ -717,8 +716,8 @@ type ModeCounts struct {
 // state has no web counterpart (a dead serve serves no pages) and stays
 // in the CLI.
 //
-// The mode counts are compact by exception for the same reason: they say
-// how much of the board is paused; safe mode remains in project detail.
+// The mode count is compact by exception for the same reason: it says
+// how much of the board is paused.
 // They ride here because the mode is a property of the clock.
 func ServeCluster(armed bool, up, host, next string, modes ModeCounts, failing int) string {
 	cluster := "serve unarmed · up " + up

@@ -34,7 +34,8 @@ const bareProjectJSON = `{"id":"alpha","submodule":"projects/alpha/src",` +
 	`"remote":"git@example.test:alpha.git","default_branch":"main"}`
 
 // TestModeOfDefaultsToAuto is the whole migration story: a project.json
-// written before modes existed keeps today's behaviour with no edit.
+// written before modes existed keeps today's behaviour with no edit. Any
+// other value — a typo, or the retired "safe" — reads as paused.
 func TestModeOfDefaultsToAuto(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -43,12 +44,13 @@ func TestModeOfDefaultsToAuto(t *testing.T) {
 	}{
 		{"absent", &Metadata{ID: "alpha"}, ModeAuto},
 		{"explicit auto", &Metadata{ID: "alpha", Mode: "auto"}, ModeAuto},
-		{"safe", &Metadata{ID: "alpha", Mode: "safe"}, ModeSafe},
 		{"paused", &Metadata{ID: "alpha", Mode: "paused"}, ModePaused},
-		// A hand-edited typo cannot reach one of the restrictive modes:
-		// freezing a project with nothing on any surface explaining why is
-		// the worse failure, and the write path validates.
-		{"junk", &Metadata{ID: "alpha", Mode: "snooze"}, ModeAuto},
+		// A leftover from the retired safe mode is harmless: it brakes.
+		{"retired safe", &Metadata{ID: "alpha", Mode: "safe"}, ModePaused},
+		// A hand-edited typo cannot arm a project. Freezing it is the
+		// visible failure — every surface renders ModeOf, so it shows as
+		// paused — and the write path validates.
+		{"junk", &Metadata{ID: "alpha", Mode: "snooze"}, ModePaused},
 		{"nil", nil, ModeAuto},
 	} {
 		if got := ModeOf(tc.md); got != tc.want {
@@ -58,12 +60,12 @@ func TestModeOfDefaultsToAuto(t *testing.T) {
 }
 
 func TestParseModeRejectsAnythingElse(t *testing.T) {
-	for input, want := range map[string]Mode{"paused": ModePaused, "safe": ModeSafe, "auto": ModeAuto} {
+	for input, want := range map[string]Mode{"paused": ModePaused, "auto": ModeAuto} {
 		if got, err := ParseMode(input); err != nil || got != want {
 			t.Errorf("ParseMode(%q) = %q, %v; want %q, nil", input, got, err, want)
 		}
 	}
-	for _, bad := range []string{"", "AUTO", "Safe", "snooze", "off", "auto "} {
+	for _, bad := range []string{"", "AUTO", "safe", "Safe", "snooze", "off", "auto "} {
 		if _, err := ParseMode(bad); err == nil {
 			t.Errorf("ParseMode(%q) accepted an unknown mode", bad)
 		}
@@ -77,15 +79,15 @@ func TestParseModeRejectsAnythingElse(t *testing.T) {
 func TestSetModeWritesAndCommits(t *testing.T) {
 	root := seedProject(t, bareProjectJSON)
 
-	if err := SetMode(root, "alpha", ModeSafe); err != nil {
+	if err := SetMode(root, "alpha", ModePaused); err != nil {
 		t.Fatalf("SetMode: %v", err)
 	}
 	mode, err := ReadMode(root, "alpha")
-	if err != nil || mode != ModeSafe {
-		t.Fatalf("ReadMode = %q, %v; want safe", mode, err)
+	if err != nil || mode != ModePaused {
+		t.Fatalf("ReadMode = %q, %v; want paused", mode, err)
 	}
 	subject := strings.TrimSpace(gittest.Output(t, root, "log", "-1", "--format=%s"))
-	if subject != "Set project alpha mode: safe" {
+	if subject != "Set project alpha mode: paused" {
 		t.Errorf("commit subject = %q", subject)
 	}
 	// A mode flip is an operator act, so it carries no machine trailers —
@@ -143,7 +145,10 @@ func TestSetModeRejectsJunk(t *testing.T) {
 	if err := SetMode(root, "alpha", Mode("snooze")); err == nil {
 		t.Error("SetMode accepted an unknown mode")
 	}
-	if err := SetMode(root, "nope", ModeSafe); err == nil {
+	if err := SetMode(root, "alpha", Mode("safe")); err == nil {
+		t.Error("SetMode accepted the retired safe mode")
+	}
+	if err := SetMode(root, "nope", ModePaused); err == nil {
 		t.Error("SetMode accepted an unregistered project")
 	}
 }

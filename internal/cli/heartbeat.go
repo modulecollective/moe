@@ -356,8 +356,7 @@ func (g *heartbeatGate) projectDue(sc *pulseScan, p *project.Metadata, now time.
 	// promises. Not held — the operator chose this state, so a held row
 	// every tick would be the panel nagging about a decision.
 	// The mode badge carries the visibility instead.
-	mode := project.ModeOf(p)
-	if mode == project.ModePaused {
+	if project.ModeOf(p) == project.ModePaused {
 		return false, false, "paused"
 	}
 
@@ -446,10 +445,6 @@ func (g *heartbeatGate) projectDue(sc *pulseScan, p *project.Metadata, now time.
 		// that changed is the time. Both chore legs are pure clock events
 		// on a board no journal commit has touched, so every leg below
 		// would read quiet and the chore would sit until a human clicked.
-		//
-		// Not gated on safe mode. A chore-rooted run is operator-marked by
-		// construction — the chore definition *is* the mark — so the ride
-		// the sweep kicks passes safe on its own terms.
 		choreReason = choreClockReason(sc, projectID, now)
 	}
 	if !moved && choreReason == "" && !prChanged && !prFinished && !retryDue && !retryChanged {
@@ -507,16 +502,8 @@ func (g *heartbeatGate) projectDue(sc *pulseScan, p *project.Metadata, now time.
 			if !retryAt.IsZero() {
 				return false, false, "deferred for quota until " + retryAt.Local().Format("2006-01-02 15:04:05 MST")
 			}
-			// Under safe the leg offers only what the kick could actually
-			// start, so a board with plenty parked and nothing marked spends
-			// no agent turn discovering that every tick. The moved
-			// and unswept legs above are untouched: safe stops the machine
-			// disposing, not proposing, and a delta still deserves a survey.
-			parked = parkedKickableThread(g.root, sc, projectID, mode == project.ModeSafe)
+			parked = parkedKickableThread(g.root, sc, projectID)
 			if parked == "" {
-				if mode == project.ModeSafe {
-					return false, false, "the journal hasn't moved and nothing operator-marked is parked"
-				}
 				return false, false, "the journal hasn't moved and nothing settled is parked"
 			}
 		}
@@ -623,8 +610,7 @@ func quotaSelectionChanged(root string, sc *pulseScan, projectID string, now tim
 //
 // The autonomous loop already handles a chore end-to-end once a sweep
 // fires: the sweep auto-opens every due chore's run, and a chore-rooted
-// run is settled-by-construction and operator-marked, so the same
-// sweep's kick rides it. What was missing is the trigger. A chore coming
+// run is settled-by-construction, so the same sweep's kick rides it. What was missing is the trigger. A chore coming
 // due is a pure clock event on a quiet journal — invisible to the moved
 // leg, invisible to the parked leg — so on a quiet project a due chore
 // sat in the backlog until a human clicked the web's open button. These
@@ -1137,11 +1123,7 @@ func machineAuthored(body string) bool {
 // when the project has none, so a project with nothing to do never spends
 // an agent turn finding that out. It is a predicate rather than a decision:
 // what starts is the survey's pick, and the floor asks again at the ride.
-//
-// markedOnly is the project's `safe` mode: the question narrows to motion
-// the operator has already licensed. A tagged idea passes by construction,
-// since the tag is the mark.
-func parkedKickableThread(root string, sc *pulseScan, projectID string, markedOnly bool) string {
+func parkedKickableThread(root string, sc *pulseScan, projectID string) string {
 	for _, key := range kickableRuns(sc, projectID) {
 		md := sc.byKey[key]
 		// A reaped turn's release is an operator touch, and it is on the dash.
@@ -1154,9 +1136,6 @@ func parkedKickableThread(root string, sc *pulseScan, projectID string, markedOn
 			}
 		}
 		if openSessionStage(root, md) != "" || runOwnerHold(root, md) != "" {
-			continue
-		}
-		if markedOnly && !operatorMarked(root, md, sc.mds, sc.idx) {
 			continue
 		}
 		return key

@@ -116,7 +116,6 @@ func projectKickoffBlocks(sc *pulseScan, projectID, runID string, stderr io.Writ
 	add(advancedRunsBlock(sc, projectID))
 	add(judgedChoresBlock(sc, projectID))
 	add(pendingInputBlock(sc, projectID))
-	add(projectModeContextLine(sc.root, projectID))
 	return blocks
 }
 

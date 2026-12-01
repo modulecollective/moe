@@ -389,20 +389,6 @@ func TestNextReentersARunParkedOnABlockedDesignGate(t *testing.T) {
 	}
 }
 
-func TestNextHeldBySafeModeWithoutAnOperatorMark(t *testing.T) {
-	defer withRideMode(rideDynamic)()
-	defer withClockInvoked()()
-	root, stages := nextFixture(t)
-	id := mintIn(t, root, "beta", "unmarked-work")
-	if err := project.SetMode(root, "beta", project.ModeSafe); err != nil {
-		t.Fatal(err)
-	}
-	code, stderr := sweepWithGate(t, root, `{"status":"ok","next":{"run":"beta/`+id+`","why":"try"}}`)
-	if code != 0 || len(*stages) != 0 || !strings.Contains(stderr, "safe mode") {
-		t.Fatalf("exit=%d stages=%+v stderr=%s", code, *stages, stderr)
-	}
-}
-
 func TestNextOnAnUnsettledDesignIsHeld(t *testing.T) {
 	defer withRideMode(rideDynamic)()
 	root, stages := nextFixture(t)

@@ -184,7 +184,7 @@ type hubVM struct {
 	// home dash renders, over this project's rows alone.
 	rowBuckets
 	Project string
-	// Mode is this project's mode, and Modes the three the switch offers.
+	// Mode is this project's mode, and Modes the two the switch offers.
 	// Both always render: the hub is where the mode is *set*, so hiding
 	// the control at the default value would leave auto unreachable
 	// without the CLI.
@@ -278,7 +278,7 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleProjectMode sets one project's mode from the hub's switch. The
-// three-way choice is the whole payload; anything else is a 400 rather
+// two-way choice is the whole payload; anything else is a 400 rather
 // than a silent normalization, because a mode nobody recognises is
 // exactly the case where guessing would arm the machine.
 //

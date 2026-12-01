@@ -164,13 +164,13 @@ func TestPrerequisiteResumeRidesTheBlockedDesign(t *testing.T) {
 		t.Fatalf("exit lines before the merge:\n%s", got)
 	}
 
-	if got := parkedKickableThread(root, scanOf(t, root), "beta", false); got == "beta/study" {
+	if got := parkedKickableThread(root, scanOf(t, root), "beta"); got == "beta/study" {
 		t.Fatal("heartbeat woke for a source whose prerequisite is still open")
 	}
 
 	settleRun(t, root, "beta", prereq, run.StatusMerged, t0.Add(2*time.Hour))
 	sc := scanOf(t, root)
-	if got := parkedKickableThread(root, sc, "beta", false); got != "beta/study" {
+	if got := parkedKickableThread(root, sc, "beta"); got != "beta/study" {
 		t.Fatalf("heartbeat named %q for a due source", got)
 	}
 	if block := parkedRunsBlock(sc, "beta"); !strings.Contains(block, "`beta/study` (sdlc) — due: its gate names `beta/"+prereq+"`, merged since its last turn") {
@@ -273,7 +273,7 @@ func TestPrerequisiteResumeIsSelfLimiting(t *testing.T) {
 	seedOwner(t, root, "beta", "fix", "sdlc")
 	operatorSourceBlocked(t, root, "study", "Waiting on `fix`.", "- [x] `fix` — Fix\n", t0)
 	settleRun(t, root, "beta", "fix", run.StatusMerged, t0.Add(time.Hour))
-	if got := parkedKickableThread(root, scanOf(t, root), "beta", false); got != "beta/study" {
+	if got := parkedKickableThread(root, scanOf(t, root), "beta"); got != "beta/study" {
 		t.Fatalf("heartbeat before the re-check named %q", got)
 	}
 	// The re-check ran and left the gate blocked.
@@ -282,7 +282,7 @@ func TestPrerequisiteResumeIsSelfLimiting(t *testing.T) {
 	if hold := kickFloorHold(root, "beta/study", sc); !strings.Contains(hold, "the operator holds the trigger") {
 		t.Fatalf("hold after the re-check = %q", hold)
 	}
-	if got := parkedKickableThread(root, sc, "beta", false); got != "" {
+	if got := parkedKickableThread(root, sc, "beta"); got != "" {
 		t.Fatalf("heartbeat after the re-check named %q", got)
 	}
 	code, stderr := sweepWithGate(t, root, `{"status":"ok","next":{"run":"beta/study","why":"again"}}`)
@@ -321,7 +321,7 @@ func TestOperatorNoteBuysOneStageOnAnOperatorRun(t *testing.T) {
 			if !oneStageRide(root, "beta/sketch", sc) {
 				t.Fatal("a note did not bound the ride to one stage")
 			}
-			if got := parkedKickableThread(root, sc, "beta", false); got != "beta/sketch" {
+			if got := parkedKickableThread(root, sc, "beta"); got != "beta/sketch" {
 				t.Fatalf("heartbeat named %q", got)
 			}
 			code, stderr := sweepWithGate(t, root, `{"status":"ok","next":{"run":"beta/sketch","why":"the operator pushed it"}}`)
@@ -348,7 +348,7 @@ func TestOperatorNoteBuysOneStageOnAnOperatorRun(t *testing.T) {
 }
 
 // TestDueRunStillHeldByTheOtherLegs: a due run is admitted past the
-// first-stage leg only; paused and safe mode and a reaped turn still hold it.
+// first-stage leg only; paused mode and a reaped turn still hold it.
 func TestDueRunStillHeldByTheOtherLegs(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
@@ -356,11 +356,6 @@ func TestDueRunStillHeldByTheOtherLegs(t *testing.T) {
 	}{
 		{"paused", "paused mode", func(t *testing.T, root string) {
 			if err := project.SetMode(root, "beta", project.ModePaused); err != nil {
-				t.Fatal(err)
-			}
-		}},
-		{"safe", "safe mode", func(t *testing.T, root string) {
-			if err := project.SetMode(root, "beta", project.ModeSafe); err != nil {
 				t.Fatal(err)
 			}
 		}},

@@ -997,7 +997,7 @@ func TestParkedLegStillReturnsAnAdmittingRoot(t *testing.T) {
 	root := parallelQuietFixture(t)
 	want := "moe/" + groomFixture(t, root, "fix-a")["fix-a"]
 
-	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe", false); got != want {
+	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe"); got != want {
 		t.Errorf("parkedKickableThread = %q, want %q", got, want)
 	}
 }
@@ -1011,7 +1011,7 @@ func TestParkedLegHoldsALoneHeldRun(t *testing.T) {
 	seedRun(t, root, "moe", "sketch", "sdlc", run.StatusInProgress, time.Now().Local(),
 		map[string]string{"design": "# A promoted idea\n\nseed\n"})
 
-	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe", false); got != "" {
+	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe"); got != "" {
 		t.Errorf("parkedKickableThread = %q, want \"\" — a lone seed-only run is the operator's", got)
 	}
 }
@@ -1042,7 +1042,7 @@ func TestParkedLegSeesATaggedIdea(t *testing.T) {
 	root := parallelQuietFixture(t)
 	want := parkTaggedIdea(t, root, "cleanup-foo", "sdlc")
 
-	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe", false); got != want {
+	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe"); got != want {
 		t.Errorf("parkedKickableThread = %q, want %q — a tagged idea is licensed work, not an empty board", got, want)
 	}
 }
@@ -1056,7 +1056,7 @@ func TestParkedLegHoldsAnUntaggedIdea(t *testing.T) {
 	root := parallelQuietFixture(t)
 	parkTaggedIdea(t, root, "needs-triage", "" /*untagged*/)
 
-	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe", false); got != "" {
+	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe"); got != "" {
 		t.Errorf("parkedKickableThread = %q, want \"\" — untagged means human", got)
 	}
 }
@@ -1076,7 +1076,7 @@ func TestParkedLegHoldsAPromotedIdea(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe", false); got != "" {
+	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe"); got != "" {
 		t.Errorf("parkedKickableThread = %q, want \"\" — a promoted idea is done being an idea", got)
 	}
 }
@@ -1092,7 +1092,7 @@ func TestParkedLegPrefersAParkedRunToATaggedIdea(t *testing.T) {
 	want := "moe/" + groomFixture(t, root, "fix-a")["fix-a"]
 	parkTaggedIdea(t, root, "cleanup-foo", "sdlc")
 
-	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe", false); got != want {
+	if got := parkedKickableThread(root, mustPulseScan(t, root), "moe"); got != want {
 		t.Errorf("parkedKickableThread = %q, want the parked run %q", got, want)
 	}
 }

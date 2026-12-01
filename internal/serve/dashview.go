@@ -286,11 +286,10 @@ type servePanelVM struct {
 	// NextSweep is how long until the next tick ("12m"), empty for an
 	// unarmed serve, which never ticks.
 	NextSweep string
-	// Paused and Safe count the projects whose mode deviates from auto.
-	// Both zero on the ordinary board, which is what keeps the cluster
-	// line unchanged for an operator who never sets one.
+	// Paused counts the projects whose mode deviates from auto. Zero on
+	// the ordinary board, which is what keeps the cluster line unchanged
+	// for an operator who never sets one.
 	Paused int
-	Safe   int
 	// Cluster is the serve status the dash's PULSE section leads with —
 	// the same line, byte for byte, that the CLI dash's section carries.
 	Cluster string
@@ -417,11 +416,8 @@ func (a *activity) panel(now time.Time) servePanelVM {
 	// ticks, so its mode would otherwise be invisible in the counts.
 	modes := projectModes(a.root)
 	for _, m := range modes {
-		switch m {
-		case project.ModePaused:
+		if m == project.ModePaused {
 			vm.Paused++
-		case project.ModeSafe:
-			vm.Safe++
 		}
 	}
 	failing := 0
@@ -452,7 +448,7 @@ func (a *activity) panel(now time.Time) servePanelVM {
 		vm.Projects = append(vm.Projects, line)
 	}
 	vm.Cluster = dash.ServeCluster(vm.Armed, vm.Up, vm.Host, vm.NextSweep,
-		dash.ModeCounts{Paused: vm.Paused, Safe: vm.Safe}, failing)
+		dash.ModeCounts{Paused: vm.Paused}, failing)
 	// Git's current queue outranks historical push outcomes, including a
 	// manual sync that recovers while serve still records a failure.
 	ahead, _ := sync.Unpushed(a.root)

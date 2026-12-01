@@ -30,7 +30,7 @@
 // conversation requests are independent of this automatic-work consent.
 //
 // Under that switch, each project carries its own cap on the clock —
-// `moe project mode <id> paused|safe|auto`, stored in project.json and
+// `moe project mode <id> paused|auto`, stored in project.json and
 // read by the gate and the sweep child. Arming stays above it: an
 // unarmed serve starts no automatic sweep, whatever any project's mode says.
 // Journal pushing (pusher.go) does not start agents.
