@@ -218,7 +218,10 @@ func TestPauseLetsAdmittedSweepFinishAndHoldsNext(t *testing.T) {
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "clean settlement through pause", func() bool { return len(gate.sweptList()) == 1 })
+	waitForSweepSettled(t, s)
+	if got := gate.sweptList(); len(got) != 1 {
+		t.Fatalf("swept = %v, want one sweep", got)
+	}
 	if !gate.cleanList()[0] {
 		t.Fatal("pause turned completion into failure")
 	}
@@ -261,7 +264,10 @@ func TestPauseExpiryAndBackoffRemainIndependent(t *testing.T) {
 		t.Fatal("unpause reset backoff")
 	}
 	s.heartbeatTick()
-	waitFor(t, "eligible expiry tick", func() bool { return len(gate.sweptList()) == 1 })
+	waitForSweepSettled(t, s)
+	if got := gate.sweptList(); len(got) != 1 {
+		t.Fatalf("swept = %v, want one sweep", got)
+	}
 	// A malformed record also holds final admission without changing completion.
 	if err := os.WriteFile(filepath.Join(root, servepause.FileName), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
