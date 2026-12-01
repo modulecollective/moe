@@ -19,6 +19,7 @@ import (
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
+	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/runsock"
 )
 
@@ -458,6 +459,16 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 		}
 	}
 
+	// Distinguish a silent owner from a departed one before submitting.
+	// An unsettled receipt may still belong to an owner that already left.
+	var busy bool
+	if deliveryErr == nil {
+		var err error
+		busy, err = runowner.Busy(root, md.Project, md.ID)
+		if err != nil {
+			return runcontrol.Request{}, "", err
+		}
+	}
 	r, err := runcontrol.Submit(root, md.Project, md.ID, req)
 	if deliveryErr != nil {
 		if err != nil {
@@ -471,7 +482,7 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 		}
 		return runcontrol.Request{}, "", err
 	}
-	if !r.Settled() {
+	if busy && !r.Settled() {
 		return r, "saved; owner acknowledgement unavailable", nil
 	}
 	return r, "", nil
