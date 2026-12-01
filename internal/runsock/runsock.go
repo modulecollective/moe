@@ -42,6 +42,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/runcontrol"
 )
 
@@ -140,12 +141,18 @@ type frame struct {
 	Control    *runcontrol.Request `json:"control,omitempty"`
 }
 
+const (
+	controlRefused = "refused"
+	controlFailed  = "failed"
+)
+
 type reply struct {
-	Version int                 `json:"version"`
-	OK      bool                `json:"ok"`
-	Error   string              `json:"error,omitempty"`
-	Status  *Status             `json:"status,omitempty"`
-	Request *runcontrol.Request `json:"request,omitempty"`
+	Version      int                 `json:"version"`
+	OK           bool                `json:"ok"`
+	Error        string              `json:"error,omitempty"`
+	ControlError string              `json:"control_error,omitempty"`
+	Status       *Status             `json:"status,omitempty"`
+	Request      *runcontrol.Request `json:"request,omitempty"`
 }
 
 // RuntimeDir is the private directory sockets live in: under
@@ -346,11 +353,11 @@ func (s *Server) handle(c net.Conn) {
 		s.serveWatch(c)
 	case "control":
 		if f.Control == nil || s.Submit == nil {
-			answer(reply{Error: "no control request"})
+			answer(reply{Error: "no control request", ControlError: controlFailed})
 			return
 		}
 		if gen := s.Snapshot().Generation; f.Generation != "" && f.Generation != gen {
-			answer(reply{Error: fmt.Sprintf("addressed to owner %s; %s is owned by %s now", f.Generation, s.id, gen)})
+			answer(reply{Error: fmt.Sprintf("addressed to owner %s; %s is owned by %s now", f.Generation, s.id, gen), ControlError: controlRefused})
 			return
 		}
 		// The submit may outlive a slow peer's deadline (it waits for the
@@ -362,7 +369,11 @@ func (s *Server) handle(c net.Conn) {
 		s.dispatch.Unlock()
 		c.SetDeadline(time.Now().Add(handlerTimeout))
 		if err != nil {
-			answer(reply{Error: err.Error()})
+			kind := controlFailed
+			if refusal.Is(err) {
+				kind = controlRefused
+			}
+			answer(reply{Error: err.Error(), ControlError: kind})
 			return
 		}
 		snap := s.Snapshot()
@@ -400,10 +411,17 @@ func dial(ctx context.Context, dir string, id Identity) (net.Conn, error) {
 	return c, nil
 }
 
-func roundTrip(ctx context.Context, dir string, id Identity, f frame) (reply, error) {
+func roundTrip(ctx context.Context, dir string, id Identity, f frame) (_ reply, err error) {
 	c, err := dial(ctx, dir, id)
 	if err != nil {
 		return reply{}, err
+	}
+	if f.Op == "control" {
+		defer func() {
+			if err != nil {
+				err = &DeliveryError{err}
+			}
+		}()
 	}
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
@@ -426,10 +444,7 @@ func roundTrip(ctx context.Context, dir string, id Identity, f frame) (reply, er
 	if err := checkReply(id, r); err != nil {
 		return reply{}, err
 	}
-	if !r.OK {
-		return r, &RefusedError{Run: id.String(), Reason: r.Error}
-	}
-	if r.Status == nil || (f.Op == "control" && r.Request == nil) {
+	if r.OK && (r.Status == nil || (f.Op == "control" && r.Request == nil)) {
 		return r, fmt.Errorf("runsock: reply from %s is incomplete", id)
 	}
 	return r, nil
@@ -441,21 +456,39 @@ func ReadStatus(ctx context.Context, dir string, id Identity) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	if !r.OK {
+		return Status{}, &RefusedError{Run: id.String(), Reason: r.Error}
+	}
 	return *r.Status, nil
 }
 
 // SendControl hands a control request to id's owner, which persists it
 // before answering. generation, when set, refuses delivery to any other
-// owner. A RefusedError is definite: nothing was recorded. Any other
-// error after dialling leaves the outcome unknown — read the request
-// back by id, and retry only with the same id.
+// owner. The reply preserves the writer's refusal classification.
+// A DeliveryError calls for readback by ID. Retry only with the same ID.
 func SendControl(ctx context.Context, dir string, id Identity, generation string, req runcontrol.Request) (runcontrol.Request, Status, error) {
 	r, err := roundTrip(ctx, dir, id, frame{Op: "control", Generation: generation, Control: &req})
 	if err != nil {
 		return runcontrol.Request{}, Status{}, err
 	}
+	if !r.OK {
+		switch r.ControlError {
+		case controlRefused:
+			return runcontrol.Request{}, Status{}, refusal.Mark(&RefusedError{Run: id.String(), Reason: r.Error})
+		case controlFailed:
+			return runcontrol.Request{}, Status{}, fmt.Errorf("runsock: %s: %s", id, r.Error)
+		default:
+			// Older endpoints sent only text, even for failures after a write.
+			return runcontrol.Request{}, Status{}, &DeliveryError{&RefusedError{Run: id.String(), Reason: r.Error}}
+		}
+	}
 	return *r.Request, *r.Status, nil
 }
+
+// DeliveryError means the client could not confirm the outcome of a submit.
+type DeliveryError struct{ error }
+
+func (e *DeliveryError) Unwrap() error { return e.error }
 
 // The socket seams. Tests swap in an in-memory network keyed by path,
 // because agent sandboxes may refuse AF_UNIX sockets outright.
@@ -477,8 +510,8 @@ func SetTransport(listen func(path string) (net.Listener, error), dial func(ctx 
 	return func() { listenUnix, dialUnix = prevL, prevD }
 }
 
-// RefusedError is the owner's own answer that it will not take a
-// request. It is definite: nothing was recorded.
+// RefusedError carries an endpoint rejection. For a control reply from
+// a current endpoint, the refusal marker confirms nothing was recorded.
 type RefusedError struct {
 	Run, Reason string
 }

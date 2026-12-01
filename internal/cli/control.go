@@ -19,7 +19,6 @@ import (
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
-	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/runsock"
 )
 
@@ -396,90 +395,84 @@ func conversationCommand(md *run.Metadata, stage, agent string) string {
 // controlDialTimeout bounds each exchange with a live owner.
 var controlDialTimeout = 3 * time.Second
 
-// A socket error after dispatch carries only text from the owner. Its
-// domain classification cannot be recovered without a recorded request.
+// controlDeliveryError means the owner may have recorded the request and
+// the caller could not confirm its outcome.
 type controlDeliveryError struct{ error }
 
 func (e *controlDeliveryError) Unwrap() error { return e.error }
 
-// deliverControl records req. With a live owner answering, the request
-// goes through its endpoint so the receipt is serialised with the
-// owner's transitions; a park is bound to that owner's generation, and
-// a handoff to the conversation that owner is actually running. The
-// owner's refusal is definite. A send whose answer was lost is retried
-// directly under the same id: Submit reads the record under the
-// repository lock, so it returns the request only once the owner's
-// commit has landed, records it if that commit failed, and reports an
-// error — never a success — while the outcome is still unknown. With no
-// owner answering, a pause or handoff is committed directly and the
-// owner (if one exists) reads it at its next boundary; a park, which
-// only means something to the owner it addresses, is refused. note
-// says which happened when it is not the plain case.
+// deliverControl sends to the answering owner so the write is serialized
+// with its transitions. Without an endpoint, the journal writer can
+// record a request for the next boundary. A park naming an owner must
+// reach that generation. After a lost reply, other requests can use the
+// same ID under the repository lock to read back or record the effect.
 func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runcontrol.Request, string, error) {
 	id := runsock.Identity{Root: root, Project: md.Project, Run: md.ID}
+	dir := runsock.RuntimeDir()
 	ctx, cancel := context.WithTimeout(context.Background(), controlDialTimeout)
 	defer cancel()
-	st, err := runsock.ReadStatus(ctx, runsock.RuntimeDir(), id)
+	st, statusErr := runsock.ReadStatus(ctx, dir, id)
+	if statusErr != nil && !errors.Is(statusErr, runsock.ErrNoOwner) {
+		return runcontrol.Request{}, "", statusErr
+	}
 	var live *runsock.Status
-	if err == nil {
+	if statusErr == nil {
 		live = &st
 	}
 	if req.Kind == runcontrol.KindHandoff && req.Stage == "" {
 		req.Stage, req.Agent = conversationAddress(md, live)
 	}
-	if req.Kind == runcontrol.KindPark && req.Owner != "" {
-		// A recovery caller supplied the generation it inspected. Do not
-		// use the fallback writer for that request if the owner changed.
-		if live == nil || live.Generation != req.Owner {
-			return runcontrol.Request{}, "", refusal.Mark(runcontrol.ErrNoOwner)
-		}
-		recorded, _, err := runsock.SendControl(ctx, runsock.RuntimeDir(), id, req.Owner, req)
-		if err != nil {
-			return runcontrol.Request{}, "", &controlDeliveryError{err}
-		}
-		return recorded, "", nil
+	addressed := req.Kind == runcontrol.KindPark && req.Owner != ""
+	if addressed && (live == nil || live.Generation != req.Owner) {
+		return runcontrol.Request{}, "", refusal.Mark(runcontrol.ErrNoOwner)
 	}
-	if live == nil {
-		// A park with no generation is refused by Submit unless its id
-		// is already recorded, which reads that request back.
-		r, serr := runcontrol.Submit(root, md.Project, md.ID, req)
-		if serr != nil && req.Kind == runcontrol.KindPark && errors.Is(serr, runcontrol.ErrNoOwner) {
-			return runcontrol.Request{}, "", fmt.Errorf("%w; no owner of %s/%s answered (%v)", serr, md.Project, md.ID, err)
+
+	var deliveryErr error
+	if live != nil {
+		if req.Kind == runcontrol.KindPark && !addressed {
+			// A previously recorded park keeps its original generation.
+			r, err := runcontrol.Submit(root, md.Project, md.ID, req)
+			if err == nil || !errors.Is(err, runcontrol.ErrNoOwner) {
+				return r, "", err
+			}
+			req.Owner = st.Generation
 		}
-		if err := serr; err != nil {
-			return runcontrol.Request{}, "", err
-		}
-		if busy, _ := runowner.Busy(root, md.Project, md.ID); busy && !r.Settled() {
-			return r, "saved; owner acknowledgement unavailable", nil
-		}
-		return r, "", nil
-	}
-	gen := ""
-	if req.Kind == runcontrol.KindPark && req.Owner == "" {
-		// A park already recorded under this id reads back under the
-		// lock, whichever owner answers now: it addressed the owner that
-		// received it and must neither conflict with nor retarget the
-		// successor. Only a genuinely new park is bound to the answering
-		// generation.
-		r, serr := runcontrol.Submit(root, md.Project, md.ID, req)
-		if serr == nil {
+		r, _, err := runsock.SendControl(ctx, dir, id, req.Owner, req)
+		if err == nil {
 			return r, "", nil
 		}
-		if !errors.Is(serr, runcontrol.ErrNoOwner) {
-			return runcontrol.Request{}, "", serr
+		if errors.Is(err, runsock.ErrNoOwner) {
+			if addressed {
+				return runcontrol.Request{}, "", refusal.Mark(fmt.Errorf("%w: %v", runcontrol.ErrNoOwner, err))
+			}
+			statusErr = err
+		} else if _, uncertain := errors.AsType[*runsock.DeliveryError](err); uncertain {
+			// An unclassified reply from an older owner cannot establish
+			// what the writer did. Keep the original ID for reconciliation.
+			if _, legacy := errors.AsType[*runsock.RefusedError](err); addressed || legacy {
+				return runcontrol.Request{}, "", &controlDeliveryError{err}
+			}
+			deliveryErr = err
+		} else {
+			return runcontrol.Request{}, "", err
 		}
-		gen, req.Owner = st.Generation, st.Generation
 	}
-	r, _, err := runsock.SendControl(ctx, runsock.RuntimeDir(), id, gen, req)
-	if err == nil {
-		return r, "", nil
+
+	r, err := runcontrol.Submit(root, md.Project, md.ID, req)
+	if deliveryErr != nil {
+		if err != nil {
+			return runcontrol.Request{}, "", &controlDeliveryError{fmt.Errorf("owner acknowledgement lost (%v) and it could not be confirmed (%v); retry with --id %s", deliveryErr, err, req.ID)}
+		}
+		return r, "saved; the owner's acknowledgement was lost", nil
 	}
-	if _, refused := errors.AsType[*runsock.RefusedError](err); refused {
-		return runcontrol.Request{}, "", &controlDeliveryError{err}
+	if err != nil {
+		if req.Kind == runcontrol.KindPark && errors.Is(err, runcontrol.ErrNoOwner) {
+			return runcontrol.Request{}, "", fmt.Errorf("%w; no owner of %s answered (%v)", err, id, statusErr)
+		}
+		return runcontrol.Request{}, "", err
 	}
-	r, serr := runcontrol.Submit(root, md.Project, md.ID, req)
-	if serr != nil {
-		return runcontrol.Request{}, "", &controlDeliveryError{fmt.Errorf("owner acknowledgement lost (%v) and it could not be confirmed (%v); retry with --id %s", err, serr, req.ID)}
+	if !r.Settled() {
+		return r, "saved; owner acknowledgement unavailable", nil
 	}
-	return r, "saved; the owner's acknowledgement was lost", nil
+	return r, "", nil
 }

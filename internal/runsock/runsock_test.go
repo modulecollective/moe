@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runsock/runsocktest"
 )
@@ -185,7 +187,10 @@ func TestSendControl(t *testing.T) {
 	var got []runcontrol.Request
 	s.Submit = func(r runcontrol.Request) (runcontrol.Request, error) {
 		if r.Kind == runcontrol.KindFinish {
-			return runcontrol.Request{}, errors.New("run is held")
+			return runcontrol.Request{}, refusal.Mark(errors.New("run is held"))
+		}
+		if r.Kind == runcontrol.KindHandoff {
+			return runcontrol.Request{}, errors.Join(refusal.Mark(errors.New("run is held")), io.ErrUnexpectedEOF)
 		}
 		got = append(got, r)
 		r.State = runcontrol.StateAccepted
@@ -197,11 +202,15 @@ func TestSendControl(t *testing.T) {
 		t.Fatalf("SendControl = %+v, %+v, %v", r, st, err)
 	}
 	var refused *RefusedError
-	if _, _, err := SendControl(ctx(t), dir, runA, "someone-else", runcontrol.Request{ID: "p2", Kind: runcontrol.KindPark}); !errors.As(err, &refused) {
+	if _, _, err := SendControl(ctx(t), dir, runA, "someone-else", runcontrol.Request{ID: "p2", Kind: runcontrol.KindPark}); !errors.As(err, &refused) || !refusal.Is(err) {
 		t.Fatalf("stale generation: %v, want RefusedError", err)
 	}
-	if _, _, err := SendControl(ctx(t), dir, runA, "", runcontrol.Request{ID: "f1", Kind: runcontrol.KindFinish}); !errors.As(err, &refused) || !strings.Contains(err.Error(), "held") {
+	if _, _, err := SendControl(ctx(t), dir, runA, "", runcontrol.Request{ID: "f1", Kind: runcontrol.KindFinish}); !errors.As(err, &refused) || !refusal.Is(err) || !strings.Contains(err.Error(), "held") {
 		t.Fatalf("refused submit: %v", err)
+	}
+	if _, _, err := SendControl(ctx(t), dir, runA, "", runcontrol.Request{ID: "h1", Kind: runcontrol.KindHandoff}); err == nil ||
+		refusal.Is(err) || errors.As(err, &refused) || !strings.Contains(err.Error(), io.ErrUnexpectedEOF.Error()) {
+		t.Fatalf("mixed writer failure: %v", err)
 	}
 	if len(got) != 1 {
 		t.Fatalf("refused requests reached Submit: %+v", got)

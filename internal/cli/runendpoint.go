@@ -80,7 +80,7 @@ var submitNestedBudget = 2 * time.Minute
 // waiting, so wait here. The lock order is fixed: the endpoint's
 // dispatch lock (held by the caller), then the repository lock.
 func submitFromEndpoint(root, projectID, runID string, r runcontrol.Request) (runcontrol.Request, error) {
-	md, err := run.Load(root, projectID, runID)
+	md, err := run.LoadTarget(root, projectID, runID)
 	if err != nil {
 		return runcontrol.Request{}, err
 	}
