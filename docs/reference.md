@@ -967,10 +967,11 @@ from the session worktree (or use the corresponding diagnostic path).
 Journal writers require each target to agree across the checkout, the Git
 index and HEAD. They commit before updating the checkout. If a write refuses
 a local change, inspect the reported path in the bureaucracy repo. Use
-`git status --short -- PATH`,
-`git diff -- PATH` and `git diff --cached -- PATH` to see the local work, and
-`git ls-files -v -- PATH` to check index flags. Preserve and reconcile the local
-work so the three copies agree before retrying.
+`git status --short -- PATH`, `git diff -- PATH` and `git diff --cached -- PATH`
+to see the local work. Preserve and reconcile it before retrying. If MoE
+reports an index flag, inspect it with `git ls-files -v -- PATH`. A
+`skip-worktree` or `assume-unchanged` flag blocks the write even when all
+three copies agree.
 
 For a Git conversion refusal, check `git check-attr --all -- PATH` and
 `git config --show-origin --get core.autocrlf` for settings that would transform
