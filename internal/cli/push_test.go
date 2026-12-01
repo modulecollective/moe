@@ -1368,8 +1368,9 @@ exit 2
 // "existing PR" pattern.
 func TestPushIdempotentOnMergedRun(t *testing.T) {
 	f := newPushFixture(t)
+	f.writeReviewGate(blockedPushReview)
 
-	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
+	stdout, stderr, code := f.runInRoot("sdlc", "push", "--force", f.projectID+"/"+f.runID)
 	if code != 0 {
 		t.Fatalf("first push: exit=%d stderr=%s", code, stderr)
 	}
@@ -1391,6 +1392,7 @@ func TestPushIdempotentOnMergedRun(t *testing.T) {
 // "already closed" and exits 0.
 func TestPushIdempotentOnClosedRun(t *testing.T) {
 	f := newPushFixture(t)
+	f.writeReviewGate(blockedPushReview)
 
 	// Fake a StatusClosed by writing run.json directly and committing.
 	md := f.reloadRun()
@@ -2271,6 +2273,7 @@ func TestPushDevEnvFailureStopsProjectHooksAndPublication(t *testing.T) {
 // and exits non-zero.
 func TestPushHookFailureChainsBackToCodeSession(t *testing.T) {
 	f := newPushFixture(t)
+	f.writeReviewGate(blockedPushReview)
 
 	writeHookScript(t, f.root, f.projectID, "pre-push", "10-fail.sh", `#!/bin/sh
 echo "intentional hook output"
@@ -2291,7 +2294,7 @@ exit 7
 	t.Cleanup(func() { openCodeSessionForHookFailure = prev })
 
 	mainBefore := f.originHead()
-	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
+	stdout, stderr, code := f.runInRoot("sdlc", "push", "--force", f.projectID+"/"+f.runID)
 	if code == 0 {
 		t.Fatalf("expected non-zero exit on hook failure; stdout=%s stderr=%s", stdout, stderr)
 	}
@@ -2313,6 +2316,9 @@ exit 7
 
 	if got := f.originHead(); got != mainBefore {
 		t.Fatalf("origin/main must not advance on hook failure: want %s, got %s", mainBefore, got)
+	}
+	if f.originHasRef("refs/heads/" + f.branch) {
+		t.Fatal("run branch must not reach origin on hook failure")
 	}
 	if !sandbox.Exists(f.root, f.projectID, f.runID) {
 		t.Fatalf("sandbox must remain on hook failure so the agent can fix")

@@ -60,6 +60,7 @@ func (f *pushFixture) rewindBranchToDefault() {
 // counts it as shipped, and leaves nothing on origin.
 func TestPushNoShipGateClosesRun(t *testing.T) {
 	f := newPushFixture(t)
+	f.writeReviewGate(blockedPushReview)
 	f.rewindBranchToDefault()
 	f.writeTestGate(noShipGate)
 	originBefore := f.originHead()
@@ -116,6 +117,7 @@ func TestPushNoShipGateIsIdempotent(t *testing.T) {
 // them. Push refuses and leaves the run in progress.
 func TestPushNoShipGateRefusesBranchWithCommits(t *testing.T) {
 	f := newPushFixture(t) // fixture leaves one commit on moe/<run>
+	f.writeReviewGate(blockedPushReview)
 	f.writeTestGate(noShipGate)
 
 	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)

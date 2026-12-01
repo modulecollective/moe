@@ -22,7 +22,7 @@ moe sdlc new [--workspace <project>/<name>] [--agent <name>] [--seed] [--park|--
 moe sdlc design [--workspace <project>/<name>] [--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>
 moe sdlc build  [--workspace <project>/<name>] [--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>
 moe sdlc review [--workspace <project>/<name>] [--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>
-moe sdlc push [--pr|--merge] <project>/<run>
+moe sdlc push [--force] [--pr|--merge] <project>/<run>
 moe sdlc shell  <project>/<run>
 ```
 
@@ -143,6 +143,13 @@ run parked that way until you answer it (or push any note), kick it back by hand
 its prompt. `!` and `!<stage>` take no recovery turn of their own: they stop at
 the blocked gate and fall through to that same chain prompt (headless, a
 back-pointing `kick back to fix` nudge prints instead).
+
+A recorded blocked review also stops a fresh `moe sdlc push` on either route,
+including updates to an open PR. A ready review clears the block. To ship
+despite the verdict for this invocation, use `moe sdlc push --force
+<project>/<run>` with any explicit `--pr` or `--merge` route choice. Run holds
+and pre-push checks still apply. A verified `ship: none` close and recovery of
+an already-shipped record can proceed with a blocked review.
 
 Design starts with Problem, Decision, Scope, Verification and Open questions
 headings, plus a fenced JSON gate initially `blocked`. The headings guide

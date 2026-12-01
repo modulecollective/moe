@@ -177,6 +177,20 @@ func TestDirectPushHonoursHold(t *testing.T) {
 	}
 }
 
+func TestForcedPushReviewGateHonoursHold(t *testing.T) {
+	f := newPushFixture(t)
+	f.writeReviewGate(blockedPushReview)
+	if _, err := runcontrol.Submit(f.root, f.projectID, f.runID, runcontrol.Request{ID: "pause-before-push", Kind: runcontrol.KindPause}); err != nil {
+		t.Fatal(err)
+	}
+	mainBefore := f.originHead()
+	out, errs, code := f.runInRoot("sdlc", "push", "--force", f.projectID+"/"+f.runID)
+	if code != exitYielded || f.reloadRun().Status != run.StatusInProgress || f.originHead() != mainBefore ||
+		f.originHasRef("refs/heads/"+f.branch) {
+		t.Fatalf("held run passed forced push: code=%d status=%s stdout=%s stderr=%s", code, f.reloadRun().Status, out, errs)
+	}
+}
+
 // After a review kickback, the last settled build turn supplies the
 // conversation address while the run has no live owner.
 func TestHandoffNamesTheLastSettledTurn(t *testing.T) {

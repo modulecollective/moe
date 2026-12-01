@@ -124,10 +124,11 @@ func prPendingExists(f *pushFixture) bool {
 	return err == nil
 }
 
-func strandPRRecord(t *testing.T, f *prRecordFixture) (lift func(), stderr string) {
+func strandPRRecord(t *testing.T, f *prRecordFixture, flags ...string) (lift func(), stderr string) {
 	t.Helper()
 	lift = failPRRecordCommits(t, f.root, f.projectID, f.runID)
-	_, stderr, code := f.runInRoot("sdlc", "push", "--pr", f.projectID+"/"+f.runID)
+	args := []string{"sdlc", "push", "--pr", f.projectID + "/" + f.runID}
+	_, stderr, code := f.runInRoot(append(args, flags...)...)
 	if code == 0 {
 		t.Fatalf("expected PR record commit failure; stderr=%s", stderr)
 	}
@@ -167,13 +168,17 @@ func TestPushPRRecordFailurePersistsExactPendingRecord(t *testing.T) {
 
 func TestPushResumesPRRecordBeforeSynthesisOrGitHub(t *testing.T) {
 	f := newPRRecordFixture(t)
+	f.writeReviewGate(blockedPushReview)
 	// Ship under dynamic consent, then recover under a different ride.
 	// The committed value must come from the persisted shipping record.
 	var lift func()
 	func() {
 		defer withRideMode(rideDynamic)()
-		lift, _ = strandPRRecord(t, f)
+		lift, _ = strandPRRecord(t, f, "--force")
 	}()
+	if !prPendingExists(f.pushFixture) || gittest.Output(t, f.origin, "rev-parse", f.branch) != f.tipSHA {
+		t.Fatal("forced push should publish the PR head and leave the PR record pending")
+	}
 	lift()
 	defer withRideMode(rideNone)()
 	synthBefore := *f.synthCalls

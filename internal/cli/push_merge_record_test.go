@@ -117,6 +117,7 @@ func TestPushMergeRecordFailurePersistsPendingRecord(t *testing.T) {
 // the marker.
 func TestPushResumesStrandedMergeRecord(t *testing.T) {
 	f := newPushFixture(t)
+	f.writeReviewGate(blockedPushReview)
 	installCloseResourceHooks(t, f.root, f.projectID)
 	resources := allocateCloseResources(t, f.root, f.projectID, f.runID)
 	lift := failMergeRecordCommits(t, f.root)
@@ -124,11 +125,14 @@ func TestPushResumesStrandedMergeRecord(t *testing.T) {
 	// Strand under a machine walk so the record carries MoE-Consent...
 	strand := func() {
 		defer withRideMode(rideDynamic)()
-		if _, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID); code == 0 {
+		if _, stderr, code := f.runInRoot("sdlc", "push", "--force", f.projectID+"/"+f.runID); code == 0 {
 			t.Fatalf("expected the stranding push to fail; stderr=%s", stderr)
 		}
 	}
 	strand()
+	if !pendingRecordExists(f) || f.originHead() != f.tipSHA {
+		t.Fatal("forced push should land remotely and leave the merge record pending")
+	}
 	resources.assertRetained(t)
 	lift()
 

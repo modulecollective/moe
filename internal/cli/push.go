@@ -141,8 +141,9 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	fs.SetOutput(stderr)
 	prFlag := fs.Bool("pr", false, "open a PR instead of fast-forward merging to the default branch")
 	mergeFlag := fs.Bool("merge", false, "fast-forward merge to the default branch instead of opening a PR")
+	forceReview := fs.Bool("force", false, "allow this shipment with a blocked review")
 	fs.Usage = func() {
-		moePrintf(stderr, "usage: moe %s push [--pr|--merge] <project>/<run>\n", workflow)
+		moePrintf(stderr, "usage: moe %s push [--force] [--pr|--merge] <project>/<run>\n", workflow)
 		moePrintln(stderr, "")
 		moePrintln(stderr, "The route defaults to the project's ship setting (`moe project ship`),")
 		moePrintln(stderr, "which is `pr` unless the project says otherwise.")
@@ -151,6 +152,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		moePrintln(stderr, "--merge: push moe/<run>, fast-forward-merge it into the target repo's default")
 		moePrintln(stderr, "         branch, delete the remote branch, and remove the private clone")
 		moePrintln(stderr, "         or release the bound named workspace, retaining its directory.")
+		moePrintln(stderr, "--force: allow this shipment with a blocked review. Run holds and pre-push checks still apply.")
 	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2, nil
@@ -282,6 +284,27 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		return 1, nil
 	}
 
+	shipNone := testGateShipNone(root, md)
+	if !shipNone {
+		reviewPath := filepath.Join(root, run.ContentPath(md.Project, md.ID, "review"))
+		review, err := os.ReadFile(reviewPath)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			moePrintf(stderr, "push: read review canvas: %v\n", err)
+			return 1, nil
+		}
+		if status, _ := stageGateStatus(string(review)); status == "blocked" && !*forceReview {
+			route := ""
+			if *prFlag {
+				route = " --pr"
+			} else if *mergeFlag {
+				route = " --merge"
+			}
+			moePrintf(stderr, "push: review is blocked for %s/%s. To ship with this verdict, run `moe %s push --force%s %s/%s`\n",
+				md.Project, md.ID, md.Workflow, route, md.Project, md.ID)
+			return 1, nil
+		}
+	}
+
 	clonePath, err := sandboxClonePath(root, md)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
@@ -318,12 +341,12 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	// there is no tree to vet and nothing to rebase. Route selection is
 	// already done and neither route reaches past this, so a no-ship run
 	// closes rather than opening a PR for an empty branch.
-	if opts.RepairPR != "" && testGateShipNone(root, md) {
-		moePrintln(stderr, "CI repair push: test declares no ship; keeping the existing PR")
-		return 1, nil
-	}
-	if code, handled := closeNoShipRun(root, md, pj, clonePath, branch, stdout, stderr); handled {
-		return code, nil
+	if shipNone {
+		if opts.RepairPR != "" {
+			moePrintln(stderr, "CI repair push: test declares no ship; keeping the existing PR")
+			return 1, nil
+		}
+		return closeNoShipRun(root, md, pj, clonePath, branch, stdout, stderr), nil
 	}
 	if err := push.CheckBranchHasCommits(clonePath, branch, pj.DefaultBranch, md.Workflow); err != nil {
 		moePrintf(stderr, "%v\n", err)
@@ -442,9 +465,7 @@ var errFFRetryable = errors.New("ff-push rejected: origin default advanced durin
 
 // closeNoShipRun handles a run whose test gate declared
 // `{"status":"ready","ship":"none"}` — the run's work already landed as
-// bureaucracy commits, so there is nothing for push to ship. The second
-// return is "this call owned the outcome": false means no such
-// declaration and push carries on down its normal path.
+// bureaucracy commits, so there is nothing for push to ship.
 //
 // Two keys are required, and they guard each other. The signal alone
 // would let a mis-written gate close a run that really does carry
@@ -459,11 +480,7 @@ var errFFRetryable = errors.New("ff-push rejected: origin default advanced durin
 // inverting CheckBranchHasCommits's fail-open stance. There, failing
 // open flows into a push whose own errors surface a moment later; here
 // it would delete a sandbox that might hold unpushed commits.
-func closeNoShipRun(root string, md *run.Metadata, pj *project.Metadata, clonePath, branch string, stdout, stderr io.Writer) (int, bool) {
-	if !testGateShipNone(root, md) {
-		return 0, false
-	}
-
+func closeNoShipRun(root string, md *run.Metadata, pj *project.Metadata, clonePath, branch string, stdout, stderr io.Writer) int {
 	// A branch that was never created is the zero-commit case a fortiori
 	// — the code stage attached a sandbox and committed nothing to it.
 	if git.HasRef(clonePath, "refs/heads/"+branch) {
@@ -473,7 +490,7 @@ func closeNoShipRun(root string, md *run.Metadata, pj *project.Metadata, clonePa
 			moePrintf(stderr, "       closing the run removes the sandbox clone, so this refuses rather than guess —\n"+
 				"       check `git -C %s log %s..%s` and re-run `moe %s push %s/%s`\n",
 				clonePath, pj.DefaultBranch, branch, md.Workflow, md.Project, md.ID)
-			return 1, true
+			return 1
 		}
 		if ahead > 0 {
 			moePrintf(stderr, "push: test gate declares `ship: none`, but %q has %d commit(s) ahead of %q\n", branch, ahead, pj.DefaultBranch)
@@ -481,14 +498,14 @@ func closeNoShipRun(root string, md *run.Metadata, pj *project.Metadata, clonePa
 				"       build test.md gate and re-run push; to confirm they shouldn't ship, re-run\n"+
 				"       `moe %s build %s/%s` (`git -C %s log %s..%s` lists them)\n",
 				md.Workflow, md.Project, md.ID, clonePath, pj.DefaultBranch, branch)
-			return 1, true
+			return 1
 		}
 	}
 
 	reg, ok := lookupCloseRegistration(md.Workflow)
 	if !ok {
 		moePrintf(stderr, "push: %s has no close command, so a `ship: none` run has no terminal action\n", md.Workflow)
-		return 1, true
+		return 1
 	}
 	// The workflow's own close subject, extended so the journal reads
 	// honestly at a glance: this close ended a run that shipped nothing,
@@ -501,10 +518,10 @@ func closeNoShipRun(root string, md *run.Metadata, pj *project.Metadata, clonePa
 			restoreStylesheet(root)
 		}
 		moePrintf(stderr, "%v\n", err)
-		return 1, true
+		return 1
 	}
 	moePrintf(stdout, "no project change to ship — closed %s (test gate: ship none)\n", branch)
-	return 0, true
+	return 0
 }
 
 // init registers the ordered pre-push built-ins: rebase first, then
