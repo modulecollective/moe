@@ -3,6 +3,7 @@ package servepause
 import (
 	"bytes"
 	"errors"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"os"
 	"os/exec"
@@ -298,5 +299,38 @@ func TestFailedUnpauseWriterProcess(t *testing.T) {
 	}
 	if _, err := Set(root, false, nil, time.Now); err == nil || !strings.Contains(err.Error(), "nothing recorded") {
 		t.Fatalf("expected commit refusal: %v", err)
+	}
+}
+
+// A rebase stopped with a clean tree (here on a failing --exec, as an edit or
+// break stop would) passes the dirty-tree check, and the path-limited commit
+// would land on the rebase's detached HEAD for --abort to discard. It is
+// refused instead, and the record is rolled back.
+func TestSetRefusedDuringPausedRebase(t *testing.T) {
+	root := gittest.InitSeeded(t)
+	gittest.Run(t, root, "checkout", "-q", "-b", "side")
+	gittest.WriteAndCommit(t, root, "side.md", "side\n", "side")
+	gittest.Run(t, root, "checkout", "-q", "main")
+	gittest.WriteAndCommit(t, root, "main.md", "main\n", "main")
+	gittest.Run(t, root, "checkout", "-q", "side")
+	gittest.RunFails(t, root, "rebase", "--exec", "false", "main")
+	head := gittest.HeadSHA(t, root)
+	_, err := Set(root, true, nil, time.Now)
+	var p *git.PausedError
+	if !errors.As(err, &p) || p.State != "rebase-merge" {
+		t.Fatalf("Set = %v; want the paused-rebase error", err)
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("refused pause committed onto the rebase's HEAD")
+	}
+	if _, err := os.Stat(filepath.Join(root, FileName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("refused pause left its record: %v", err)
+	}
+	if st := gittest.Output(t, root, "status", "--porcelain"); st != "" {
+		t.Fatalf("refused pause left residue:\n%s", st)
+	}
+	gittest.Run(t, root, "rebase", "--abort")
+	if _, err := Set(root, true, nil, time.Now); err != nil {
+		t.Fatalf("Set after abort: %v", err)
 	}
 }

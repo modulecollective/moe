@@ -289,3 +289,33 @@ func WriteConfig(path string) error {
 		"[commitGraph]\n\tgenerationVersion = 1\n"
 	return os.WriteFile(path, []byte(body), 0o644)
 }
+
+// Pause leaves op (merge side, rebase main, …) paused in dir on a conflict
+// in conflict.md, made with the real command so the state is what Git
+// writes. dir must be a repo on main with a HEAD; Pause adds a side branch
+// and one commit to each so they disagree on conflict.md. A rebase op is run
+// from side, everything else from main.
+func Pause(t *testing.T, dir string, op ...string) {
+	t.Helper()
+	Run(t, dir, "checkout", "-q", "-b", "side")
+	WriteAndCommit(t, dir, "conflict.md", "side\n", "side")
+	Run(t, dir, "checkout", "-q", "main")
+	WriteAndCommit(t, dir, "conflict.md", "main\n", "main")
+	if op[0] == "rebase" {
+		Run(t, dir, "checkout", "-q", "side")
+	}
+	RunFails(t, dir, op...)
+}
+
+// RunFails invokes `git <args...>` in dir and fails the test if git exits
+// zero. For fixtures that need a command to stop part-way, such as a
+// rebase left paused.
+func RunFails(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), noEditor)
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("git %s succeeded; want it to stop\n%s", strings.Join(args, " "), out)
+	}
+}

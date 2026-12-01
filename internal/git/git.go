@@ -105,10 +105,17 @@ var Hook func(dir string, args []string, dur time.Duration, err error)
 // writeRetryCap. Any other error is returned on the first attempt —
 // the retry only fires when stderr contains the lock-file substring
 // git itself prints, so unrelated failures pass through untouched.
+//
+// Every primitive here, Stream included, refuses `git commit` while a
+// merge, cherry-pick, revert or rebase is paused in dir's worktree: the
+// error wraps a *PausedError and Git never starts. See PausedOperation.
 func Run(dir string, args ...string) error {
 	combined, _, err := execGit(context.Background(), dir, args, true, writeRetryCap)
 	if err != nil {
-		return fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(combined)))
+		if out := strings.TrimSpace(string(combined)); out != "" {
+			return fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, out)
+		}
+		return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	return nil
 }
@@ -225,6 +232,9 @@ func Probe(dir string, args ...string) bool {
 // progress). No retry — interactive callers see errors directly and a
 // retry would replay prompts.
 func Stream(dir string, stdout, stderr io.Writer, args ...string) error {
+	if err := refuseCommitWhilePaused(dir, args); err != nil {
+		return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+	}
 	start := time.Now()
 	cmd := exec.Command("git", args...)
 	if dir != "" {
@@ -256,6 +266,9 @@ func execGit(ctx context.Context, dir string, args []string, combined bool, retr
 }
 
 func execGitLimited(ctx context.Context, dir string, args []string, combined bool, retryCap time.Duration, limit int, input []byte, extraEnv ...string) (stdoutBuf, stderrBuf []byte, err error) {
+	if err := refuseCommitWhilePaused(dir, args); err != nil {
+		return nil, nil, err
+	}
 	callStart := time.Now()
 	deadline := callStart.Add(retryCap)
 	for {

@@ -1,0 +1,89 @@
+package git
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"strings"
+)
+
+// PausedError reports a merge, cherry-pick, revert or rebase paused in the
+// worktree. State names its state path (MERGE_HEAD, rebase-merge, …) and
+// Reason says what a commit would do there and how to finish the operation.
+type PausedError struct{ State, Reason string }
+
+func (e *PausedError) Error() string { return "git: " + e.State + ": " + e.Reason }
+
+// pausedStates are the Git state paths under which porcelain git commit joins
+// the paused operation instead of making an ordinary commit: it concludes a
+// merge, pick or revert without its content, or lands on a rebase's detached
+// HEAD, which the rebase's abort then discards. Bisect is absent because
+// commit is ordinary there.
+var pausedStates = []PausedError{
+	{"MERGE_HEAD", "a paused merge would absorb this commit; finish or abort it (git merge --continue or --abort), then retry"},
+	{"CHERRY_PICK_HEAD", "a paused cherry-pick would absorb this commit; finish or abort it (git cherry-pick --continue or --abort), then retry"},
+	{"REVERT_HEAD", "a paused revert would absorb this commit; finish or abort it (git revert --continue or --abort), then retry"},
+	{"rebase-merge", "a paused rebase would carry this commit off the branch; finish or abort it (git rebase --continue or --abort), then retry"},
+	{"rebase-apply", "a paused rebase would carry this commit off the branch; finish or abort it (git rebase --continue or --abort), then retry"},
+}
+
+// PausedOperation reports the operation paused in dir's worktree, or nil when
+// none is. State paths resolve per worktree, so a pause in a linked worktree
+// and one in its main checkout are independent. A probe failure is returned
+// as the error: neither a pause nor its absence.
+func PausedOperation(dir string) (*PausedError, error) {
+	args := []string{"rev-parse", "--path-format=absolute"}
+	for _, s := range pausedStates {
+		args = append(args, "--git-path", s.State)
+	}
+	out, err := Output(dir, args...)
+	if err != nil {
+		return nil, err
+	}
+	paths := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(paths) != len(pausedStates) {
+		return nil, fmt.Errorf("git: rev-parse returned %d paths for %d state names", len(paths), len(pausedStates))
+	}
+	for i, s := range pausedStates {
+		_, err := os.Lstat(paths[i])
+		if err == nil {
+			p := s
+			return &p, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+// refuseCommitWhilePaused is the exec-point check: a git commit started
+// during a paused operation is refused before Git runs. Other subcommands
+// pass untouched. It bounds only the start of the commit; an operation
+// begun between this probe and the commit is not seen.
+func refuseCommitWhilePaused(dir string, args []string) error {
+	if subcommand(args) != "commit" {
+		return nil
+	}
+	p, err := PausedOperation(dir)
+	if err != nil {
+		return err
+	}
+	if p != nil {
+		return p
+	}
+	return nil
+}
+
+// subcommand returns the first argument after any leading -c key=value
+// pairs.
+func subcommand(args []string) string {
+	for len(args) >= 2 && args[0] == "-c" {
+		args = args[2:]
+	}
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
+}

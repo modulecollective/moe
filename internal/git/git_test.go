@@ -369,14 +369,15 @@ func TestHook_FiresOnRunAndStream(t *testing.T) {
 		t.Fatalf("Stream: %v", err)
 	}
 
-	if len(calls) != 2 {
-		t.Fatalf("Hook fired %d times, want 2: %#v", len(calls), calls)
+	// The commit's paused-operation probe is a git call of its own, and
+	// the tracer sees it.
+	if len(calls) != 3 {
+		t.Fatalf("Hook fired %d times, want 3: %#v", len(calls), calls)
 	}
-	if calls[0].args[0] != "commit" {
-		t.Fatalf("Hook[0] args[0] = %q, want commit", calls[0].args[0])
-	}
-	if calls[1].args[0] != "log" {
-		t.Fatalf("Hook[1] args[0] = %q, want log", calls[1].args[0])
+	for i, want := range []string{"rev-parse", "commit", "log"} {
+		if calls[i].args[0] != want {
+			t.Fatalf("Hook[%d] args[0] = %q, want %s", i, calls[i].args[0], want)
+		}
 	}
 	for i, c := range calls {
 		if c.err != nil {

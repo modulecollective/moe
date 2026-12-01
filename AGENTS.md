@@ -12,12 +12,13 @@ projects — those get their own guidance assembled from `SOUL.md` and
   CLI framework, no DAG engine, no third-party dependency without a
   reason that survives review.
 - **All `git` calls go through `internal/git`.** That package owns
-  the index-lock retry, the error shape, and the tracing hook —
-  bypassing it skips all three. Reach for `git.Run` / `Output` /
-  `Combined` / `Probe` / `Stream`, or one of the typed wrappers
-  (`HEAD`, `HasRef`, `Upstream`, `AheadOf`, `LsRemoteDefault`,
-  `RevParse`, `Status`). Raw `exec.Command("git", …)` outside that
-  package fails CI.
+  the index-lock retry, the error shape, the tracing hook, and the
+  refusal to start `git commit` while a merge, cherry-pick, revert or
+  rebase is paused (`*git.PausedError`) — bypassing it skips all four.
+  Reach for `git.Run` / `Output` / `Combined` / `Probe` / `Stream`, or
+  one of the typed wrappers (`HEAD`, `HasRef`, `Upstream`, `AheadOf`,
+  `LsRemoteDefault`, `RevParse`, `Status`). Raw `exec.Command("git", …)`
+  outside that package fails CI.
 - **Rewrap the paragraph you edit in `docs/` and `README.md`.** When
   an edit touches a wrapped prose paragraph (a bullet's body counts),
   reflow the whole paragraph to the file's ~80-column prose wrap —

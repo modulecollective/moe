@@ -555,45 +555,15 @@ func digest(s string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(s)))
 }
 
-// pausedOps are the Git state paths under which porcelain git commit joins
-// the paused operation instead of making an ordinary commit: it concludes a
-// merge, pick or revert without its content, or lands on a rebase's detached
-// HEAD, which the rebase's abort then discards. Bisect is absent because
-// commit is ordinary there.
-var pausedOps = []struct{ name, reason string }{
-	{"MERGE_HEAD", "a paused merge would absorb this commit; finish or abort it (git merge --continue or --abort), then retry"},
-	{"CHERRY_PICK_HEAD", "a paused cherry-pick would absorb this commit; finish or abort it (git cherry-pick --continue or --abort), then retry"},
-	{"REVERT_HEAD", "a paused revert would absorb this commit; finish or abort it (git revert --continue or --abort), then retry"},
-	{"rebase-merge", "a paused rebase would carry this commit off the branch; finish or abort it (git rebase --continue or --abort), then retry"},
-	{"rebase-apply", "a paused rebase would carry this commit off the branch; finish or abort it (git rebase --continue or --abort), then retry"},
-}
-
-// refusePaused refuses while any paused operation's state path exists. It
-// runs before the first write, so its refusal leaves nothing behind. A probe
-// failure is returned as is: neither a refusal nor a pass.
+// refusePaused refuses while a merge, cherry-pick, revert or rebase is
+// paused. It runs before the first write, so its refusal leaves nothing
+// behind. A probe failure is returned as is: neither a refusal nor a pass.
 func refusePaused(root string) error {
-	args := []string{"rev-parse", "--path-format=absolute"}
-	for _, op := range pausedOps {
-		args = append(args, "--git-path", op.name)
-	}
-	out, err := git.Output(root, args...)
-	if err != nil {
+	p, err := git.PausedOperation(root)
+	if err != nil || p == nil {
 		return err
 	}
-	paths := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	if len(paths) != len(pausedOps) {
-		return fmt.Errorf("journal: git rev-parse returned %d paths for %d state names", len(paths), len(pausedOps))
-	}
-	for i, op := range pausedOps {
-		_, err := os.Lstat(paths[i])
-		if err == nil {
-			return refuse(op.name, "%s", op.reason)
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	return nil
+	return refuse(p.State, "%s", p.Reason)
 }
 
 // confirm reads HEAD after a commit attempt. Unchanged means not landed; a
