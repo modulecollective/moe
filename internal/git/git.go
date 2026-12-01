@@ -144,13 +144,6 @@ func OutputInput(dir string, body []byte, args ...string) (string, error) {
 	return string(stdout), nil
 }
 
-// FilteredBlob applies the same path-based conversion as git add and stores
-// the result as an unreferenced blob. It does not update the index.
-func FilteredBlob(dir, path string, body []byte) (string, error) {
-	out, err := OutputInput(dir, body, "hash-object", "-w", "--path="+path, "--stdin")
-	return strings.TrimSpace(out), err
-}
-
 // SparseIncluded reports which of the supplied paths match the worktree's
 // sparse checkout rules. NUL framing preserves literal Git paths.
 func SparseIncluded(dir string, paths []string) ([]string, error) {
