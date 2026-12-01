@@ -54,6 +54,12 @@ permits normal advancement under existing consent; it starts nothing by itself.
   name the followup's slug in backticks in the `## Gate` section with the
   evidence a re-check must verify: when it merges or closes, the pulse
   resumes this design, and a ready gate rides on to build.
+- **Bound every family-wide guarantee.** A requirement that quantifies
+  over many operations — "every writer recovers from a lost reply",
+  "each mutation binds its receipt" — names the single mechanism that
+  provides it and the conditions it must hold under. Without both,
+  review can block on any member under any condition, and the run never
+  converges; the design is not ready.
 - **Prefer the smallest viable shape.** Three similar lines beats a
   premature abstraction. Fewer moving parts beats elegance.
 
