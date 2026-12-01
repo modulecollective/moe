@@ -40,9 +40,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/conversation/checkpoint"
+	"github.com/modulecollective/moe/internal/journal"
 )
 
 // Default timing knobs. Short numbers on purpose: anything longer than
@@ -276,16 +276,16 @@ func Acquire(root string, opts Options) (*Lock, error) {
 	}
 }
 
-// With acquires the repo-wide lock, recovers an interrupted selected journal
-// effect before the next writer can consume its staged candidate, runs fn, and
-// releases. Recovery never repeats the requested action.
+// With acquires the repo-wide lock, finishes or discards an interrupted
+// journal commit (journal.Recover) before fn can read, runs fn, and releases.
+// Recovery never repeats the requested action.
 func With(root string, opts Options, fn func() error) error {
 	l, err := Acquire(root, opts)
 	if err != nil {
 		return err
 	}
 	defer l.Release()
-	if _, err := actionorigin.Recover(root); err != nil {
+	if err := journal.Recover(root); err != nil {
 		return err
 	}
 	if err := checkpoint.Recover(root); err != nil {

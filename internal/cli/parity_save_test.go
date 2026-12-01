@@ -15,6 +15,7 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runsock/runsocktest"
@@ -559,7 +560,7 @@ func TestUnchangedLoreRequiresCommittedTarget(t *testing.T) {
 						var out, stderr bytes.Buffer
 						code := runCLIWithReferenceBody(t, []string{"lore", "edit", "wire", "--revision", revision}, body, &out, &stderr)
 						if want == "refused" {
-							if code != 1 || !strings.Contains(stderr.String(), "local edits") {
+							if code != 1 || !strings.Contains(stderr.String(), "journal: "+rel) {
 								t.Fatalf("lore draft: %d %s %s", code, &out, &stderr)
 							}
 						} else if code != 0 || strings.TrimSpace(out.String()) != "unchanged lore/wire" {
@@ -573,7 +574,7 @@ func TestUnchangedLoreRequiresCommittedTarget(t *testing.T) {
 					}}
 					var result conversation.ActionResult
 					if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != want ||
-						(want == "refused" && !strings.Contains(result.Detail, "local edits")) {
+						(want == "refused" && !strings.Contains(result.Detail, "journal: "+rel)) {
 						t.Fatalf("registered edit: %+v %v", result, err)
 					}
 				}
@@ -707,7 +708,7 @@ func TestUnchangedLoreCheckoutEvidence(t *testing.T) {
 						args := []string{"lore", "edit", "wire", "--revision", doc.Revision}
 						code := runCLIWithReferenceBody(t, args, body, &out, &stderr)
 						if want == "refused" {
-							if code != 1 || !strings.Contains(stderr.String(), "local edits") {
+							if code != 1 || !strings.Contains(stderr.String(), "journal: "+rel) {
 								t.Errorf("CLI draft: %d %s %s", code, &out, &stderr)
 							}
 						} else if code != 0 || out.String() != "unchanged lore/wire\n" {
@@ -721,7 +722,7 @@ func TestUnchangedLoreCheckoutEvidence(t *testing.T) {
 					}}
 					var result conversation.ActionResult
 					if err := client.Call(t.Context(), "action", action, &result); err != nil || result.State != want ||
-						(want == "refused" && !strings.Contains(result.Detail, "local edits")) {
+						(want == "refused" && !strings.Contains(result.Detail, "journal: "+rel)) {
 						t.Errorf("registered edit: %+v %v, want %s", result, err, want)
 					}
 					q := conversation.ReadToolRequest{Generation: generation, Name: "project_ship", Arguments: contextRequest(t, projectRequest{"tele"})}
@@ -761,7 +762,13 @@ func TestUnchangedLoreCheckoutEvidence(t *testing.T) {
 						edit("draft", draft, "refused")
 					}
 				}
-				edit("fresh", read(tc.checkout), "unchanged")
+				// A checkout Git smudged differs from HEAD's bytes, so the
+				// byte-exact journal refuses it as unsettled (condition 5).
+				fresh := "unchanged"
+				if tc.checkout != original {
+					fresh = "refused"
+				}
+				edit("fresh", read(tc.checkout), fresh)
 				read(tc.checkout)
 				assertUnmodified()
 			})
@@ -779,8 +786,9 @@ func TestLocalLoreCommitOutcome(t *testing.T) {
 	}{
 		{"lost reply", "1", "", 0},
 		{"rejected", "0", "test commit rejected by hook", 1},
-		{"ambiguous", "2", git.ErrCommitOutcomeUnknown.Error(), 1},
-		{"normalized to original", "0", run.ErrNothingToCommit.Error(), 1},
+		{"ambiguous", "2", journal.ErrOutcomeUnknown.Error(), 1},
+		// Byte-exact journal paths: conversion is refused (condition 7).
+		{"normalized to original", "0", "Git would convert", 1},
 	} {
 		t.Run(tc.outcome, func(t *testing.T) {
 			root := conversationContextFixture(t)
@@ -818,6 +826,10 @@ func TestLocalLoreCommitOutcome(t *testing.T) {
 				want = original
 			}
 			assertGitFile(t, root, "HEAD:"+rel, want)
+			if tc.outcome == "ambiguous" {
+				// Outcome unknown: the checkout is preserved, not published.
+				want = original
+			}
 			assertGitFile(t, root, ":"+rel, want)
 			assertGitFile(t, root, "HEAD:other.md", "original")
 			assertGitFile(t, root, ":other.md", "staged")

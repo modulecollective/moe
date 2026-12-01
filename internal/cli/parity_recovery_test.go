@@ -15,59 +15,41 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
-func TestRegisteredKnowledgeNormalizationRecovers(t *testing.T) {
-	for _, caller := range []string{"acknowledged", "lost acknowledgement"} {
-		t.Run(caller, func(t *testing.T) {
-			root := conversationContextFixture(t)
-			t.Setenv("MOE_HOME", root)
-			gittest.Run(t, root, "config", "core.autocrlf", "true")
-			head := gittest.HeadSHA(t, root)
-			tool := testTool(mustCommandCatalog(root), "knowledge_add")
-			origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "knowledge"}
-			q := referenceWriteRequest{
-				Project: "tele", Slug: "wire", Body: "# Wire\r\n\r\nFirst fact.\r\n",
-				IndexRevision: "missing", Index: "# Topics\r\n\r\n- [Wire](topics/wire.md)\r\n",
-			}
-			a := conversation.Action{Kind: "knowledge_add", Target: "knowledge/tele/wire", Arguments: contextRequest(t, q)}
-			if caller == "lost acknowledgement" {
-				gittest.LoseCommitAcknowledgment(t)
-			}
-			result, err := tool.Apply(t.Context(), a, origin)
-			if caller == "acknowledged" {
-				if err != nil || result.State != "added" {
-					t.Fatalf("normalized knowledge add: %+v %v", result, err)
-				}
-			} else if err == nil || !strings.Contains(err.Error(), "lost acknowledgment after ref update") || strings.Contains(err.Error(), "effect index changed") {
-				t.Fatalf("expected only the lost acknowledgement: %+v %v", result, err)
-			}
-			tip := gittest.HeadSHA(t, root)
-			if tip == head {
-				t.Fatal("knowledge commit is missing")
-			}
-			for rel, want := range map[string]string{
-				"index.md": q.Index, "topics/wire.md": q.Body,
-			} {
-				path := "projects/tele/knowledge/" + rel
-				got, err := git.Output(root, "show", tip+":"+path)
-				if err != nil || got != strings.ReplaceAll(want, "\r\n", "\n") {
-					t.Fatalf("committed %s: %q %v", path, got, err)
-				}
-			}
-			recovered, err := tool.Recover(t.Context(), a, origin)
-			if err != nil || recovered.State != "added" || recovered.Detail != tip || gittest.HeadSHA(t, root) != tip {
-				t.Fatalf("knowledge recovery: %+v %v", recovered, err)
-			}
-			if err := actionorigin.Guard(root); err != nil {
-				t.Fatalf("completed write retained a pending record: %v", err)
-			}
-			writeIndependentReference(t, root)
-		})
+// Journal paths are byte-exact: a body core.autocrlf would convert is
+// refused with nothing recorded (condition 7), where it used to be
+// normalized and committed.
+func TestRegisteredKnowledgeConversionRefused(t *testing.T) {
+	root := conversationContextFixture(t)
+	t.Setenv("MOE_HOME", root)
+	gittest.Run(t, root, "config", "core.autocrlf", "true")
+	head := gittest.HeadSHA(t, root)
+	tool := testTool(mustCommandCatalog(root), "knowledge_add")
+	origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "knowledge"}
+	q := referenceWriteRequest{
+		Project: "tele", Slug: "wire", Body: "# Wire\r\n\r\nFirst fact.\r\n",
+		IndexRevision: "missing", Index: "# Topics\r\n\r\n- [Wire](topics/wire.md)\r\n",
 	}
+	a := conversation.Action{Kind: "knowledge_add", Target: "knowledge/tele/wire", Arguments: contextRequest(t, q)}
+	result, err := tool.Apply(t.Context(), a, origin)
+	if err != nil || result.State != "refused" || !strings.Contains(result.Detail, "Git would convert") {
+		t.Fatalf("converted knowledge add: %+v %v", result, err)
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("refused knowledge add committed")
+	}
+	if _, err := os.Stat(filepath.Join(root, "projects/tele/knowledge/topics/wire.md")); !os.IsNotExist(err) {
+		t.Fatalf("refused knowledge add wrote the checkout: %v", err)
+	}
+	if err := journal.Guard(root); err != nil {
+		t.Fatalf("refusal retained an intent: %v", err)
+	}
+	writeIndependentReference(t, root)
 }
 
 func TestReferenceFIFORefusesBothSurfaces(t *testing.T) {

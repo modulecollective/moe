@@ -42,7 +42,7 @@ func TestRegisteredReferenceRevisionsRecoveryAndReadParity(t *testing.T) {
 	writeFile(t, filepath.Join(root, indexRel), q.Index)
 	q.IndexRevision = documentRevision([]byte(q.Index))
 	result, _ := apply("knowledge_add", "knowledge/tele/wire", q)
-	if result.State != "refused" || !strings.Contains(result.Detail, "local edits") || gittest.HeadSHA(t, root) != dirtyBase {
+	if result.State != "refused" || !strings.Contains(result.Detail, "journal: "+indexRel) || gittest.HeadSHA(t, root) != dirtyBase {
 		t.Fatalf("locally indexed addition: %+v", result)
 	}
 	if kept, err := os.ReadFile(filepath.Join(root, indexRel)); err != nil || string(kept) != q.Index {

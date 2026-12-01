@@ -10,6 +10,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/journal"
 )
 
 func commandCatalog(root string) (conversation.Catalog, error) {
@@ -115,7 +116,14 @@ func sharedMutation[Q any](name, description string, props properties, required 
 				if ref != a.Target {
 					return refusedOperation(errors.New("action target does not match the requested identity")), nil
 				}
-				return run(ctx, root, q, a, origin, recovering)
+				result, err := run(ctx, root, q, a, origin, recovering)
+				// A journal target the writer cannot settle is the operator's
+				// state, so chat hears a refusal rather than an error.
+				var refusal *journal.Refusal
+				if errors.As(err, &refusal) {
+					return refusedOperation(refusal), nil
+				}
+				return result, err
 			}
 		}
 		return conversation.Tool{

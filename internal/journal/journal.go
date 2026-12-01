@@ -108,6 +108,13 @@ func settle(root string, paths []string, links map[string]bool) (map[string]targ
 	if err != nil {
 		return nil, err
 	}
+	// With core.fileMode off Git ignores the checkout's executable bit, and
+	// so does settling.
+	fileMode, err := git.Output(root, "config", "--type=bool", "--default=true", "--get", "core.fileMode")
+	if err != nil {
+		return nil, err
+	}
+	trustMode := strings.TrimSpace(fileMode) == "true"
 	fsRoot, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, err
@@ -163,7 +170,7 @@ func settle(root string, paths []string, links map[string]bool) (map[string]targ
 				if t.Mode != "120000" {
 					return nil, refuse(p, "checkout type differs from HEAD")
 				}
-			} else if t.Mode == "120000" || (t.perm&0o100 != 0) != (t.Mode == "100755") {
+			} else if t.Mode == "120000" || (trustMode && (t.perm&0o100 != 0) != (t.Mode == "100755")) {
 				return nil, refuse(p, "checkout mode differs from HEAD")
 			}
 		}

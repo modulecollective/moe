@@ -11,13 +11,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/knowledge"
 	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/project"
@@ -263,23 +263,19 @@ func writeReference(ctx context.Context, root, kind, mode string, q referenceWri
 			result = refusedOperation(err)
 			return nil
 		}
-		if len(files) == 0 {
-			result.State = "unchanged"
-			return nil
-		}
 		verb := "Edit"
 		if mode == "add" {
 			verb = "Add"
 		}
-		msg := verb + " " + target + "\n\n"
-		if origin != nil {
-			if err := actionorigin.Write(root, bound, files, "", msg+bound.String()); err != nil {
-				return err
-			}
-			result.Detail, err = git.HEAD(root)
+		res, err := journal.Commit(root, journal.Change{Message: verb + " " + target + "\n\n" + bound.String(), Files: files})
+		if err != nil {
 			return err
 		}
-		return commitLocalReference(root, msg, files)
+		if !res.Changed {
+			result.State = "unchanged"
+		}
+		result.Detail = res.Commit
+		return nil
 	})
 	return result, err
 }
@@ -288,14 +284,9 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 	if md.IsEffectivelyEmpty(q.Body) {
 		return nil, errors.New("reference body is empty")
 	}
-	fsRoot, err := os.OpenRoot(root)
-	if err != nil {
-		return nil, err
-	}
-	defer fsRoot.Close()
 	rel := filepath.Join(dir, q.Slug+".md")
-	old, err := referenceFile(fsRoot, rel)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	old, err := committedReference(root, rel)
+	if err != nil {
 		return nil, err
 	}
 	if mode == "add" && old != nil {
@@ -336,14 +327,11 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 			}
 		}
 	}
-	files := map[string][]byte{}
-	if old == nil || old.Body != body {
-		files[rel] = []byte(body)
-	}
+	files := map[string][]byte{rel: []byte(body)}
 	if kind == "knowledge" {
 		indexRel := filepath.Join(filepath.Dir(dir), "index.md")
-		index, err := referenceFile(fsRoot, indexRel)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		index, err := committedReference(root, indexRel)
+		if err != nil {
 			return nil, err
 		}
 		revision := "missing"
@@ -353,66 +341,22 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 		if revision != q.IndexRevision {
 			return nil, errors.New("knowledge index changed since inspection")
 		}
-		if err := requireCleanReferencePaths(root, indexRel, rel); err != nil {
-			return nil, err
-		}
-		if index == nil || index.Body != q.Index {
-			files[indexRel] = []byte(q.Index)
-		}
+		files[indexRel] = []byte(q.Index)
 		if err := checkProposedKnowledge(root, filepath.Dir(dir), files); err != nil {
 			return nil, err
-		}
-	} else {
-		if err := requireCleanReferencePaths(root, rel); err != nil {
-			return nil, err
-		}
-		if len(files) == 0 {
-			// A clean filter can discard local edits. Check that the journal
-			// holds or can reproduce the exact inspected bytes using attributes
-			// from the same commit as the blob.
-			head, err := git.HEAD(root)
-			if err != nil {
-				return nil, err
-			}
-			object := head + ":" + filepath.ToSlash(rel)
-			committed, err := git.Output(root, "cat-file", "blob", object)
-			if err != nil {
-				return nil, err
-			}
-			if committed != body {
-				checkout, err := git.Output(root, "--attr-source="+head, "cat-file", "--filters", object)
-				if err != nil {
-					return nil, err
-				}
-				if checkout != body {
-					return nil, fmt.Errorf("reference path has local edits: %s", rel)
-				}
-			}
 		}
 	}
 	return files, nil
 }
 
-func requireCleanReferencePaths(root string, paths ...string) error {
-	status, err := git.Status(root, paths...)
-	if err != nil {
-		return err
+// committedReference reads a reference through the journal, so a revision
+// check and a no-op decision see what HEAD records. Nil means absent.
+func committedReference(root, rel string) (*referenceDocument, error) {
+	body, exists, err := journal.Read(root, rel)
+	if err != nil || !exists {
+		return nil, err
 	}
-	if len(status) != 0 {
-		return fmt.Errorf("reference path has local edits: %s", status[0].Path)
-	}
-	// Porcelain can omit paths marked assume-unchanged or skip-worktree,
-	// and Git may also omit writes to those paths from a scoped commit.
-	flags, err := git.Output(root, append([]string{"ls-files", "-v", "-z", "--"}, paths...)...)
-	if err != nil {
-		return err
-	}
-	for entry := range strings.SplitSeq(strings.TrimSuffix(flags, "\x00"), "\x00") {
-		if entry != "" && !strings.HasPrefix(entry, "H ") {
-			return fmt.Errorf("reference path has local edits or index flags: %s", entry[2:])
-		}
-	}
-	return nil
+	return &referenceDocument{Path: rel, Revision: documentRevision(body), Body: string(body)}, nil
 }
 
 func checkProposedKnowledge(root, dir string, files map[string][]byte) error {
@@ -466,15 +410,7 @@ func checkProposedKnowledge(root, dir string, files map[string][]byte) error {
 	}
 	for path, body := range files {
 		rel := strings.TrimPrefix(path, filepath.ToSlash(dir)+"/")
-		oid, err := git.FilteredBlob(root, path, body)
-		if err != nil {
-			return err
-		}
-		canonical, err := git.Output(root, "cat-file", "blob", oid)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(tmp, rel), []byte(canonical), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(tmp, rel), body, 0o644); err != nil {
 			return err
 		}
 	}
@@ -488,76 +424,6 @@ func checkProposedKnowledge(root, dir string, files map[string][]byte) error {
 	}
 	if !findings.IsEmpty() {
 		return errors.New(knowledge.Render(findings))
-	}
-	return nil
-}
-
-// CLI writes have no conversation intent. The enclosing repo lock still keeps
-// the revision check, file changes, and scoped commit together.
-func commitLocalReference(root, msg string, files map[string][]byte) error {
-	fsRoot, err := os.OpenRoot(root)
-	if err != nil {
-		return err
-	}
-	defer fsRoot.Close()
-	type snapshot struct {
-		body []byte
-		mode os.FileMode
-	}
-	prior := make(map[string]snapshot, len(files))
-	paths := make([]string, 0, len(files))
-	for rel := range files {
-		for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
-			info, err := os.Lstat(filepath.Join(root, dir))
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			if err == nil && !info.IsDir() {
-				return fmt.Errorf("reference parent is not a directory: %s", dir)
-			}
-		}
-		body, mode, err := atomicfile.ReadRegularWithMode(fsRoot, rel)
-		if errors.Is(err, os.ErrNotExist) {
-			mode = 0o644
-		} else if err != nil {
-			return err
-		}
-		prior[rel] = snapshot{body, mode}
-		paths = append(paths, rel)
-	}
-	slices.Sort(paths)
-	restore := func(cause error) error {
-		for rel, previous := range prior {
-			abs := filepath.Join(root, rel)
-			if previous.body != nil {
-				cause = errors.Join(cause, atomicfile.Write(abs, previous.body, previous.mode))
-			} else if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {
-				cause = errors.Join(cause, err)
-			}
-		}
-		return errors.Join(cause, git.Run(root, append([]string{"reset", "HEAD", "--"}, paths...)...))
-	}
-	before, err := git.HEAD(root)
-	if err != nil {
-		return err
-	}
-	for _, rel := range paths {
-		if err := atomicfile.Write(filepath.Join(root, rel), files[rel], prior[rel].mode); err != nil {
-			return restore(err)
-		}
-	}
-	if err := git.Run(root, append([]string{"add", "--"}, paths...)...); err != nil {
-		return restore(err)
-	}
-	changed, err := git.CommitStagedPaths(root, before, strings.TrimSpace(msg), paths...)
-	if errors.Is(err, git.ErrCommitOutcomeUnknown) {
-		return err
-	}
-	if err != nil {
-		return restore(err)
-	}
-	if !changed {
-		return restore(run.ErrNothingToCommit)
 	}
 	return nil
 }
