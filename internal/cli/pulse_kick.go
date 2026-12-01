@@ -57,7 +57,7 @@ func planPick(sc *pulseScan, next *pulseNext, minted map[string]string, prChecks
 		_, pick.Hold = ciRepairEligibility(sc, p)
 	case md.Workflow == dash.IdeaWorkflow:
 		pick.Idea = true
-		pick.Hold = ideaPickHold(sc.root, md)
+		pick.Hold = ideaPickHold(sc, md)
 	case !operatorCascades(md.Workflow) || md.Status != run.StatusInProgress:
 		pick.Hold = fmt.Sprintf("is a %s %s run, not parked work — starting nothing", md.Status, md.Workflow)
 	default:
@@ -69,7 +69,7 @@ func planPick(sc *pulseScan, next *pulseNext, minted map[string]string, prChecks
 
 // ideaPickHold is why an idea cannot be promoted and ridden. The tag is
 // the licence; the root project has no source for a run to work in.
-func ideaPickHold(root string, md *run.Metadata) string {
+func ideaPickHold(sc *pulseScan, md *run.Metadata) string {
 	switch {
 	case md.Status != run.StatusInProgress:
 		return "is a " + md.Status + " idea — starting nothing"
@@ -78,7 +78,10 @@ func ideaPickHold(root string, md *run.Metadata) string {
 	case md.Project == project.RootID:
 		return "is a top-level idea with no source — file its work into a project"
 	}
-	return modeHold(root, md)
+	if hold := modeHold(sc.root, md); hold != "" {
+		return hold
+	}
+	return openPRHold(sc, md)
 }
 
 // modeHold is the project's standing cap on the clock. Empty for anything
@@ -96,6 +99,32 @@ func modeHold(root string, md *run.Metadata) string {
 		return "is held by paused mode — the project starts nothing on its own"
 	}
 	return ""
+}
+
+// openPRHold holds the clock's other starts in a project while one of its
+// owned PRs (a pushed sdlc run with a recorded MoE-PR) awaits merge: the
+// operator wants that PR landed before new work builds on the main it was
+// meant to fix. Journal-derived — reconcile flips a merged or closed PR's
+// run off pushed — so it lifts on the sweep that sees the merge. The PR's
+// own repair goes through ciRepairEligibility, not this floor.
+func openPRHold(sc *pulseScan, md *run.Metadata) string {
+	if !clockInvoked {
+		return ""
+	}
+	var held []string
+	for _, other := range sc.mds {
+		if other.Project != md.Project || other.ID == md.ID || other.Workflow != sdlcWorkflow || other.Status != run.StatusPushed {
+			continue
+		}
+		if key := other.Project + "/" + other.ID; sc.idx.PRURL[key] != "" {
+			held = append(held, key)
+		}
+	}
+	if len(held) == 0 {
+		return ""
+	}
+	sort.Strings(held)
+	return fmt.Sprintf("is held — %s's PR %s awaits merge", held[0], sc.idx.PRURL[held[0]])
 }
 
 // pulseRide is the last step of a dynamic sweep: start the one run the
@@ -164,13 +193,17 @@ func pulseRide(root string, pick *pulsePick, prChecks []ownedPRChecks, stdout, s
 
 // kickFloorHold asks the floor about one run and returns why it is held,
 // or "" if it clears. Mode comes first: under paused or safe the answer is
-// the operator's, whatever the structural legs would say.
+// the operator's, whatever the structural legs would say. An open owned PR
+// in the project is next: it is the project's, whatever this run's state.
 func kickFloorHold(root, key string, sc *pulseScan) string {
 	md := sc.byKey[key]
 	if md == nil || md.Status != run.StatusInProgress {
 		return "has already settled — skipping"
 	}
 	if hold := kickModeHold(root, key, sc); hold != "" {
+		return hold
+	}
+	if hold := openPRHold(sc, md); hold != "" {
 		return hold
 	}
 	if settled, turnClosed := rootDesignSettled(root, md, sc.idx); !settled {

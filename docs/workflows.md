@@ -969,6 +969,11 @@ there: fast-forwarded onto the default branch, or pushed as a PR that the
 pulse's reconcile flips to merged or closed. Every unflagged ship — bare `moe
 sdlc push`, `!!`, and the heartbeat's rides — follows the project setting.
 
+While a project has an owned PR open (a pushed sdlc run with a recorded PR),
+the heartbeat starts no other run or tagged idea there; the hold lifts when
+reconcile flips that run to merged or closed. The PR's own CI repair is not
+held.
+
 Per project, `moe project mode <id> paused|safe|auto` caps what an armed
 heartbeat may start. Bangs, stage verbs, a hand-typed `moe pulse new --dynamic`
 and explicit conversation requests carry the operator's consent in every mode.

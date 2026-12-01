@@ -164,7 +164,11 @@ func parkedRunsBlock(sc *pulseScan, projectID string) string {
 	}
 	for _, md := range sc.mds {
 		if md.Project == projectID && md.Workflow == dash.IdeaWorkflow && md.Status == run.StatusInProgress && md.PromoteTo != "" {
-			lines = append(lines, fmt.Sprintf("- `%s/%s` (idea tagged %s)%s — %s", md.Project, md.ID, md.PromoteTo, operatorNoteMark(sc.root, md), settledRunTitle(sc.root, md)))
+			note := ""
+			if hold := openPRHold(sc, md); hold != "" {
+				note = " — held: " + hold
+			}
+			lines = append(lines, fmt.Sprintf("- `%s/%s` (idea tagged %s)%s%s — %s", md.Project, md.ID, md.PromoteTo, note, operatorNoteMark(sc.root, md), settledRunTitle(sc.root, md)))
 		}
 	}
 	if len(lines) == 0 {
