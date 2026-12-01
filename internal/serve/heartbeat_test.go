@@ -132,6 +132,20 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// waitForSweepSettled blocks until the root sweep child has released
+// the sweep slot. Swept fires first in the child's exit bookkeeping;
+// the backoff ledger and the slot release follow it, and a tick that
+// lands in between is held by the running sweep instead of cooling off
+// or retrying.
+func waitForSweepSettled(t *testing.T, s *Server) {
+	t.Helper()
+	c, ok := s.children.get(heartbeatChildPrefix + project.RootID)
+	if !ok {
+		t.Fatal("no heartbeat child registered")
+	}
+	waitFor(t, "the sweep to settle", c.isSettled)
+}
+
 // syncBuf is a logger a test can read while the ticker's watcher
 // goroutines are still writing to it.
 type syncBuf struct {
@@ -219,7 +233,10 @@ func TestHeartbeatBacksOffAfterFailures(t *testing.T) {
 	})
 
 	s.heartbeatTick()
-	waitFor(t, "the failed sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitForSweepSettled(t, s)
+	if got := gate.sweptList(); len(got) != 1 {
+		t.Fatalf("swept = %v, want one sweep", got)
+	}
 
 	// One failure earns one skipped tick.
 	s.heartbeatTick()
@@ -228,7 +245,10 @@ func TestHeartbeatBacksOffAfterFailures(t *testing.T) {
 	}
 	// The cool-off is spent, so the tick after it tries again.
 	s.heartbeatTick()
-	waitFor(t, "the retry", func() bool { return len(gate.sweptList()) == 2 })
+	waitForSweepSettled(t, s)
+	if got := gate.sweptList(); len(got) != 2 {
+		t.Fatalf("swept = %v, want two sweeps", got)
+	}
 	if !strings.Contains(log.String(), "cooling off") {
 		t.Errorf("log = %q, want the cool-off named", log.String())
 	}
@@ -725,7 +745,10 @@ func TestHeartbeatRecordsTheCoolOffAsWhatHappened(t *testing.T) {
 	// One failure earns one skipped tick, and the tick after it spends the
 	// whole cool-off — so the project is back to plain "failed".
 	s.heartbeatTick()
-	waitFor(t, "the failed sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitForSweepSettled(t, s)
+	if got := gate.sweptList(); len(got) != 1 {
+		t.Fatalf("swept = %v, want one sweep", got)
+	}
 	s.heartbeatTick()
 	if got := state(); got.State != "failed" || !got.Failed {
 		t.Errorf("project line = %+v after a spent cool-off, want a failed state", got)
@@ -735,7 +758,10 @@ func TestHeartbeatRecordsTheCoolOffAsWhatHappened(t *testing.T) {
 	// outstanding — the state that has to read as "held back", not "about
 	// to sweep".
 	s.heartbeatTick()
-	waitFor(t, "the second failed sweep", func() bool { return len(gate.sweptList()) == 2 })
+	waitForSweepSettled(t, s)
+	if got := gate.sweptList(); len(got) != 2 {
+		t.Fatalf("swept = %v, want two sweeps", got)
+	}
 	s.heartbeatTick()
 	got := state()
 	if got.State != "cooling" || !got.Failed {
