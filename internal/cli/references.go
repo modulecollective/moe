@@ -356,9 +356,24 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 		if err := checkProposedKnowledge(root, filepath.Dir(dir), files); err != nil {
 			return nil, err
 		}
-	} else if len(files) != 0 {
+	} else {
 		if err := requireCleanReferencePaths(root, rel); err != nil {
 			return nil, err
+		}
+		if len(files) == 0 {
+			// Status can omit an ignored file or trust a cached stat entry.
+			// Verify the inspected bytes against the committed, filtered blob.
+			committed, err := git.Output(root, "rev-parse", "--verify", "HEAD:"+rel)
+			if err != nil {
+				return nil, err
+			}
+			blob, err := git.FilteredBlob(root, rel, []byte(body), false)
+			if err != nil {
+				return nil, err
+			}
+			if blob != strings.TrimSpace(committed) {
+				return nil, fmt.Errorf("reference path has local edits: %s", rel)
+			}
 		}
 	}
 	return files, nil
@@ -437,7 +452,7 @@ func checkProposedKnowledge(root, dir string, files map[string][]byte) error {
 	}
 	for path, body := range files {
 		rel := strings.TrimPrefix(path, filepath.ToSlash(dir)+"/")
-		oid, err := git.FilteredBlob(root, path, body)
+		oid, err := git.FilteredBlob(root, path, body, true)
 		if err != nil {
 			return err
 		}
@@ -520,12 +535,15 @@ func commitLocalReference(root, msg string, files map[string][]byte) error {
 	if err := git.Run(root, append([]string{"add", "--"}, paths...)...); err != nil {
 		return restore(err)
 	}
-	if err := git.Run(root, append([]string{"commit", "--only", "-m", strings.TrimSpace(msg), "--"}, paths...)...); err != nil {
-		head, probe := git.HEAD(root)
-		if probe != nil || head != before {
-			return errors.Join(err, probe)
-		}
+	changed, err := git.CommitStagedPaths(root, before, strings.TrimSpace(msg), paths...)
+	if errors.Is(err, git.ErrCommitOutcomeUnknown) {
+		return err
+	}
+	if err != nil {
 		return restore(err)
+	}
+	if !changed {
+		return restore(run.ErrNothingToCommit)
 	}
 	return nil
 }

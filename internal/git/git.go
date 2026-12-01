@@ -134,10 +134,13 @@ func WithIndex(dir, index string, args ...string) (string, error) {
 	return string(stdout), nil
 }
 
-// FilteredBlob applies the same path-based conversion as git add and stores
-// the result as an unreferenced blob. It does not update the index.
-func FilteredBlob(dir, path string, body []byte) (string, error) {
-	args := []string{"hash-object", "-w", "--path=" + path, "--stdin"}
+// FilteredBlob returns the blob ID after git add's path-based conversion.
+// Set store when the caller also needs to read the resulting Git object.
+func FilteredBlob(dir, path string, body []byte, store bool) (string, error) {
+	args := []string{"hash-object", "--path=" + path, "--stdin"}
+	if store {
+		args = append(args, "-w")
+	}
 	out, stderr, err := execGitLimited(context.Background(), dir, args, false, writeRetryCap, 0, body)
 	if err != nil {
 		return "", fmt.Errorf("git hash-object %s: %w (%s)", path, err, strings.TrimSpace(string(stderr)))
