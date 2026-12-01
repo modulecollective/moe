@@ -140,8 +140,10 @@ func TestConversationInputLostCommitAcknowledgmentPreservesCommittedEffect(t *te
 			}
 			before := gittest.HeadSHA(t, root)
 			gittest.LoseCommitAcknowledgment(t)
-			if _, err := write(); err == nil || !strings.Contains(err.Error(), "files preserved") {
-				t.Fatalf("lost acknowledgement not reported uncertain: %v", err)
+			// HEAD, not Git's exit status, decides: the landed commit is the
+			// outcome (journal condition 2).
+			if _, err := write(); err != nil {
+				t.Fatalf("landed commit reported as failure: %v", err)
 			}
 			if gittest.HeadSHA(t, root) == before {
 				t.Fatal("test missed committed-effect window")

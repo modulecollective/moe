@@ -12,6 +12,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/journal"
 )
 
 const commitFailureMarker = "input-test-rejected-commit"
@@ -104,7 +105,7 @@ func requireInputOnlyCommit(t *testing.T, root, head, rel string) {
 
 func TestInputCommitSuccessPreservesUnrelatedStaging(t *testing.T) {
 	for _, verb := range []string{"add", "ask", "answer", "delivered", "carry"} {
-		for _, state := range []string{"absent", "tracked", "untracked"} {
+		for _, state := range []string{"absent", "tracked"} {
 			if state == "absent" && (verb == "answer" || verb == "delivered") {
 				continue
 			}
@@ -118,34 +119,15 @@ func TestInputCommitSuccessPreservesUnrelatedStaging(t *testing.T) {
 					if verb == "answer" {
 						before.Notes[0] = Entry{ID: 1, AskedBy: "moe/pulse-one", Question: "Which store?"}
 					}
-					if state == "tracked" {
-						commitRecord(t, root, "destination", before, "seed input")
-					} else if err := writeFile(filepath.Join(root, rel), before); err != nil {
-						t.Fatal(err)
-					}
+					commitRecord(t, root, "destination", before, "seed input")
 				}
 				if verb == "carry" {
 					seedRun(t, root, "source")
 					add(t, root, "source", "source HEAD")
 				}
 				foreign := stageUnrelatedInputWork(t, root)
-				if state == "tracked" {
-					// Success owns the complete new destination, even when
-					// its previous index and working versions differ.
-					write(t, root, rel, "{\"notes\":[{\"id\":1,\"text\":\"staged destination\"}]}\n")
-					gittest.Run(t, root, "add", "--", rel)
-					if err := writeFile(filepath.Join(root, rel), before); err != nil {
-						t.Fatal(err)
-					}
-				}
 				src := Path("moe", "source")
 				sourceHEAD := gittest.Output(t, root, "ls-tree", "HEAD", "--", src)
-				if verb == "carry" {
-					write(t, root, src, "{\"notes\":[{\"id\":1,\"text\":\"source index\"}]}\n")
-					gittest.Run(t, root, "add", "--", src)
-					write(t, root, src, "{\"notes\":[{\"id\":1,\"text\":\"carry me\"},{\"id\":2,\"text\":\"done\",\"delivered_to\":\"idea\"}]}\n")
-					foreign[src] = readInputPath(t, root, src)
-				}
 				head := gittest.HeadSHA(t, root)
 				want := File{Notes: append([]Entry(nil), before.Notes...)}
 				id := len(want.Notes) + 1
@@ -175,7 +157,7 @@ func TestInputCommitSuccessPreservesUnrelatedStaging(t *testing.T) {
 					if err == nil && n != 1 {
 						t.Fatalf("carried %d entries, want 1", n)
 					}
-					want.Notes = append(want.Notes, Entry{ID: id, Text: "carry me"})
+					want.Notes = append(want.Notes, Entry{ID: id, Text: "source HEAD"})
 					trailer = "Carry moe/source#1 → " + ref
 				}
 				if err != nil {
@@ -209,7 +191,7 @@ func TestInputCommitSuccessPreservesUnrelatedStaging(t *testing.T) {
 
 func requireRejectedCommit(t *testing.T, err error) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), commitFailureMarker) || !strings.Contains(err.Error(), "input: commit failed, nothing recorded") {
+	if err == nil || !strings.Contains(err.Error(), commitFailureMarker) || !strings.Contains(err.Error(), "commit failed, nothing recorded") {
 		t.Fatalf("failed commit = %v", err)
 	}
 	if errors.Unwrap(err) == nil {
@@ -320,7 +302,10 @@ func TestInputFailureDoesNotContaminateLaterCommit(t *testing.T) {
 	}
 }
 
-func TestInputCommitFailurePreservesOperatorWork(t *testing.T) {
+// A record the operator is editing is not settled, so every writer refuses
+// it before committing, whatever the commit would have done (journal
+// condition 5).
+func TestInputRefusesOperatorWorkOnTheRecord(t *testing.T) {
 	for _, tracked := range []bool{true, false} {
 		t.Run(fmt.Sprintf("tracked=%t", tracked), func(t *testing.T) {
 			root := seedRoot(t)
@@ -332,7 +317,6 @@ func TestInputCommitFailurePreservesOperatorWork(t *testing.T) {
 				gittest.WriteAndCommit(t, root, rel, original, "HEAD input")
 				write(t, root, rel, original+"\n")
 				gittest.Run(t, root, "add", "--", rel)
-				// Preserve staged mode as well as staged content.
 				gittest.Run(t, root, "update-index", "--chmod=+x", "--", rel)
 			}
 			write(t, root, rel, original+"\n\n")
@@ -342,13 +326,15 @@ func TestInputCommitFailurePreservesOperatorWork(t *testing.T) {
 			before := readInputPath(t, root, rel)
 			other := readInputPath(t, root, "other.txt")
 			head := gittest.HeadSHA(t, root)
-			rejectInputCommits(t, root, "")
-			_, err := Add(root, "moe", "destination", "rejected note")
+			_, err := Add(root, "moe", "destination", "refused note")
+			var refusal *journal.Refusal
+			if !errors.As(err, &refusal) || refusal.Path != rel {
+				t.Fatalf("operator work = %v, want a refusal of %s", err, rel)
+			}
 			requireInputPath(t, root, rel, before)
-			requireRejectedCommit(t, err)
 			requireInputPath(t, root, "other.txt", other)
 			if gittest.HeadSHA(t, root) != head {
-				t.Fatal("failed commit moved HEAD")
+				t.Fatal("refusal moved HEAD")
 			}
 		})
 	}
@@ -374,21 +360,18 @@ func TestInputCommitFailureSnapshotsUnderLock(t *testing.T) {
 	}
 }
 
-func TestInputStagingFailureRestores(t *testing.T) {
+// Ignore rules govern untracked files; the journal writes the tracked
+// entry directly, so an ignored record path still lands.
+func TestInputIgnoredRecordPathStillCommits(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "destination")
 	rel := Path("moe", "destination")
 	write(t, root, ".git/info/exclude", rel+"\n")
-	before := readInputPath(t, root, rel)
 	head := gittest.HeadSHA(t, root)
-	_, err := Add(root, "moe", "destination", "ignored input")
-	if err == nil || !strings.Contains(err.Error(), "nothing recorded") || !strings.Contains(err.Error(), "ignored") {
-		t.Fatalf("staging failure = %v", err)
+	if _, err := Add(root, "moe", "destination", "ignored input"); err != nil {
+		t.Fatal(err)
 	}
-	requireInputPath(t, root, rel, before)
-	if gittest.HeadSHA(t, root) != head {
-		t.Fatal("staging failure moved HEAD")
-	}
+	requireInputOnlyCommit(t, root, head, rel)
 }
 
 func TestInputRefusesUnmergedIndex(t *testing.T) {
@@ -417,39 +400,6 @@ func TestInputRefusesUnmergedIndex(t *testing.T) {
 	requireInputPath(t, root, rel, before)
 	if gittest.HeadSHA(t, root) != head {
 		t.Fatal("unmerged refusal moved HEAD")
-	}
-}
-
-func TestInputCommitFailureReportsRestorationFailures(t *testing.T) {
-	for _, breakIndex := range []bool{false, true} {
-		t.Run(fmt.Sprintf("index=%t", breakIndex), func(t *testing.T) {
-			root := seedRoot(t)
-			seedRun(t, root, "destination")
-			add(t, root, "destination", "original note")
-			rel := Path("moe", "destination")
-			before := readInputPath(t, root, rel)
-			head := gittest.HeadSHA(t, root)
-			// A directory blocks replacement even when tests run as root.
-			sabotage := fmt.Sprintf("rm -- '%s'\nmkdir -- '%s'\n", rel, rel)
-			if breakIndex {
-				sabotage += "mv .git/index .git/index.saved\nmkdir .git/index\n"
-			}
-			rejectInputCommits(t, root, sabotage)
-			_, err := Add(root, "moe", "destination", "rejected note")
-			if err == nil || !strings.Contains(err.Error(), commitFailureMarker) || !strings.Contains(err.Error(), "restore file") || !strings.Contains(err.Error(), rel) || strings.Contains(err.Error(), "nothing recorded") {
-				t.Fatalf("restoration failure = %v", err)
-			}
-			if breakIndex {
-				if !strings.Contains(err.Error(), "restore index") {
-					t.Fatalf("index failure omitted: %v", err)
-				}
-			} else if got := gittest.Output(t, root, "ls-files", "-s", "--", rel); got != before.index {
-				t.Fatalf("index not restored despite file failure: %q, want %q", got, before.index)
-			}
-			if gittest.HeadSHA(t, root) != head {
-				t.Fatal("failed commit moved HEAD")
-			}
-		})
 	}
 }
 

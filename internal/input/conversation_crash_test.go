@@ -56,15 +56,6 @@ func TestConversationInputDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
 			rel := Path("moe", "destination")
 			before := readInputPath(t, root, rel)
 			unrelated := stageUnrelatedInputWork(t, root)
-			// Keep a distinct destination index/working version as well.
-			if mode == "answer" {
-				b := append([]byte(nil), before.body...)
-				b = append(b, '\n')
-				write(t, root, rel, string(b))
-				gittest.Run(t, root, "add", "--", rel)
-				write(t, root, rel, string(before.body))
-				before = readInputPath(t, root, rel)
-			}
 			head := gittest.HeadSHA(t, root)
 			hooks := t.TempDir()
 			hook := filepath.Join(hooks, "pre-commit")
@@ -80,12 +71,15 @@ func TestConversationInputDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
 			if gittest.HeadSHA(t, root) != head {
 				t.Fatal("killed effect committed")
 			}
-			if got := readInputPath(t, root, rel); string(got.body) == string(before.body) {
-				t.Fatal("missed publication window")
+			// Commit-first: the writer died after persisting its intent and
+			// before the commit, and nothing in the checkout or index moved.
+			if _, err := os.Stat(filepath.Join(root, ".moe", "conversation", "effect.json")); err != nil {
+				t.Fatalf("missed the intent window: %v", err)
 			}
+			requireInputPath(t, root, rel, before)
 			gittest.Run(t, root, "config", "--unset", "core.hooksPath")
-			// A different ordinary writer must restore first; its commit cannot absorb
-			// the dead agent's action or its staged candidate.
+			// A different ordinary writer must recover first; its commit cannot
+			// absorb the dead agent's action.
 			add(t, root, "other", "ordinary followup")
 			requireInputPath(t, root, rel, before)
 			for path, want := range unrelated {

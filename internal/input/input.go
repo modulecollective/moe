@@ -45,7 +45,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
-	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -176,6 +176,21 @@ func loadPath(root, rel, label string) (File, error) {
 	if err != nil {
 		return File{}, fmt.Errorf("input: read %s: %w", label, err)
 	}
+	return parse(body, label)
+}
+
+// loadCommitted is Load through the journal: what HEAD records, or a
+// *journal.Refusal when the checkout disagrees. Writers decide from this.
+func loadCommitted(root, projectID, runID string) (File, error) {
+	label := projectID + "/" + runID
+	body, exists, err := journal.Read(root, Path(projectID, runID))
+	if err != nil || !exists {
+		return File{}, err
+	}
+	return parse(body, label)
+}
+
+func parse(body []byte, label string) (File, error) {
 	var f File
 	if err := json.Unmarshal(body, &f); err != nil {
 		return File{}, fmt.Errorf("%w: %s: %v", ErrMalformed, label, err)
@@ -392,7 +407,7 @@ func MarkDelivered(root, projectID, runID, docID string, ids []int, consent stri
 		want[id] = true
 	}
 	return commit(root, Path(projectID, runID), projectID+"/"+runID, "input-delivered", func() (File, string, error) {
-		f, err := Load(root, projectID, runID)
+		f, err := loadCommitted(root, projectID, runID)
 		if err != nil {
 			return File{}, "", err
 		}
@@ -476,7 +491,7 @@ func CarryWithOrigin(root, srcProject, srcRun, dstProject, dstRun, consent strin
 				return File{}, "", errors.New("input: conversation carry requires the original promoted idea")
 			}
 		}
-		src, err := Load(root, srcProject, srcRun)
+		src, err := loadCommitted(root, srcProject, srcRun)
 		if err != nil {
 			return File{}, "", err
 		}
@@ -527,7 +542,7 @@ func loadLive(root, projectID, runID string) (*run.Metadata, File, error) {
 	if md.Status != run.StatusInProgress && md.Status != run.StatusPushed {
 		return nil, File{}, fmt.Errorf("%w: %s/%s is %s", ErrNotLive, projectID, runID, md.Status)
 	}
-	f, err := Load(root, projectID, runID)
+	f, err := loadCommitted(root, projectID, runID)
 	if err != nil {
 		return nil, File{}, err
 	}
@@ -553,9 +568,8 @@ var testLocked func()
 // A prepare with nothing to write returns run.ErrNothingToCommit, which
 // skips the commit (repolock.With passes it through untouched) and
 // maps back to nil here — the no-op verbs' contract.
-// A staging/commit failure restores the destination's prior bytes,
-// existence and index entry before releasing the lock. Only successful
-// restoration may report that nothing was recorded.
+// journal.Commit changes nothing unless the commit lands, and decides the
+// no-op against HEAD; prepare reads through loadCommitted for the same reason.
 //
 // rel is the record's path relative to root; label is the lock's
 // advisory scope ("<project>/<run>" for a run's record).
@@ -575,107 +589,20 @@ func commitWithOrigin(root, rel, label, purpose string, bound trailers.Block, pr
 		if err != nil {
 			return err
 		}
-		if bound.ConversationAction != "" {
-			body, err := json.MarshalIndent(f, "", "  ")
-			if err != nil {
-				return err
-			}
-			bound.Project, bound.Run, _ = strings.Cut(label, "/")
-			return actionorigin.Write(root, bound, map[string][]byte{rel: append(body, '\n')}, "", msg)
-		}
-		prev, err := snapFile(root, rel)
+		body, err := json.MarshalIndent(f, "", "  ")
 		if err != nil {
 			return err
 		}
-		if err := writeFile(filepath.Join(root, rel), f); err != nil {
-			return err
+		res, err := journal.Commit(root, journal.Change{Message: msg, Files: map[string][]byte{rel: append(body, '\n')}})
+		if err == nil && !res.Changed {
+			return run.ErrNothingToCommit
 		}
-		if err := commitFile(root, msg, rel); err != nil {
-			if errors.Is(err, run.ErrNothingToCommit) {
-				return err
-			}
-			return prev.restore(root, err)
-		}
-		return nil
+		return err
 	})
 	if errors.Is(err, run.ErrNothingToCommit) {
 		return nil
 	}
 	return err
-}
-
-func commitFile(root, msg, rel string) error {
-	if err := run.Stage(root, rel); err != nil {
-		return err
-	}
-	changed, err := git.Output(root, "diff", "--cached", "--name-only", "--", rel)
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(changed) == "" {
-		return run.ErrNothingToCommit
-	}
-	return git.Run(root, "commit", "--only", "-m", msg, "--", rel)
-}
-
-// fileSnap keeps working bytes separate from the index: an operator's
-// staged version may match neither HEAD nor the working file.
-type fileSnap struct {
-	rel     string
-	bytes   []byte
-	existed bool
-	index   string // ls-files -s entry, or empty when absent
-}
-
-func snapFile(root, rel string) (fileSnap, error) {
-	s := fileSnap{rel: rel}
-	b, err := os.ReadFile(filepath.Join(root, rel))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return s, fmt.Errorf("input: read %s: %w", rel, err)
-	}
-	s.bytes, s.existed = b, err == nil
-	if s.index, err = git.Output(root, "ls-files", "-s", "--", rel); err != nil {
-		return s, fmt.Errorf("input: read index entry for %s: %w", rel, err)
-	}
-	s.index = strings.TrimSpace(s.index)
-	if s.index != "" && (strings.Contains(s.index, "\n") || strings.Fields(s.index)[2] != "0") {
-		return s, fmt.Errorf("input: unmerged index entry for %s", rel)
-	}
-	return s, nil
-}
-
-func (s fileSnap) restore(root string, cause error) error {
-	var indexErr error
-	if f := strings.Fields(s.index); len(f) >= 2 {
-		indexErr = git.Run(root, "update-index", "--add", "--cacheinfo", f[0]+","+f[1]+","+s.rel)
-	} else {
-		indexErr = git.Run(root, "update-index", "--force-remove", "--", s.rel)
-	}
-	if indexErr != nil {
-		indexErr = fmt.Errorf("restore index: %w", indexErr)
-	}
-	abs := filepath.Join(root, s.rel)
-	var fileErr error
-	if s.existed {
-		fileErr = replaceFile(abs, s.bytes)
-	} else if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {
-		fileErr = err
-	}
-	if fileErr != nil {
-		fileErr = fmt.Errorf("restore file: %w", fileErr)
-	}
-	if err := errors.Join(indexErr, fileErr); err != nil {
-		return fmt.Errorf("input: commit failed (%w); restoring %s also failed: %w", cause, s.rel, err)
-	}
-	return fmt.Errorf("input: commit failed, nothing recorded: %w", cause)
-}
-
-func writeFile(path string, f File) error {
-	b, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return err
-	}
-	return replaceFile(path, append(b, '\n'))
 }
 
 // Waiting is one entry the board is still carrying: an open ping needing

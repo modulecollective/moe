@@ -596,7 +596,7 @@ func TestUIDoInputCommitFailureIsDefinite(t *testing.T) {
 			gittest.Run(t, root, "config", "core.hooksPath", hooks)
 			t.Cleanup(func() { gittest.Run(t, root, "config", "--unset", "core.hooksPath") })
 			r := uiDo(context.Background(), root, ui.Action{Kind: tc.kind, Project: "moe", Run: "change-auth", QuestionID: 1, Text: "sqlite"})
-			if r.OK || r.Uncertain || !strings.Contains(r.Message, "input: commit failed, nothing recorded") || !strings.Contains(r.Message, "ui-input-test-rejected") {
+			if r.OK || r.Uncertain || !strings.Contains(r.Message, "commit failed, nothing recorded") || !strings.Contains(r.Message, "ui-input-test-rejected") {
 				t.Fatalf("failed input = %+v", r)
 			}
 			if len(r.Lines) != 0 {

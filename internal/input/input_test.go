@@ -1,6 +1,7 @@
 package input
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -842,4 +843,16 @@ func TestPushedRunAcceptsAndDeliversOperatorInput(t *testing.T) {
 	if err != nil || len(f.Pending()) != 0 {
 		t.Fatalf("delivery did not consume note: %+v %v", f, err)
 	}
+}
+
+// writeFile plants a record in the checkout, as a test fixture.
+func writeFile(path string, f File) error {
+	b, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
 }

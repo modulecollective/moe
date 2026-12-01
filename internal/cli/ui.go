@@ -27,6 +27,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
@@ -186,7 +187,8 @@ func definite(err error) bool {
 	_, reserved := errors.AsType[*session.UnresolvedError](err)
 	_, refused := errors.AsType[*runsock.RefusedError](err)
 	_, invalid := errors.AsType[*chore.InvalidError](err)
-	if timeout || nested || reserved || refused || invalid {
+	_, unsettled := errors.AsType[*journal.Refusal](err)
+	if timeout || nested || reserved || refused || invalid || unsettled {
 		return true
 	}
 	for _, e := range []error{
