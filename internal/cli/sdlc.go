@@ -529,11 +529,15 @@ const reviewCanvasSkeleton = `# Review
 {"status":"blocked"}
 ` + "```" + `
 
-Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the cascade; add "escalate": true when another build round won't clear it (a finding came back unrepaired, no net progress, or it needs a design change or operator decision). Non-blocking observations that shape verification can be recorded under Findings while leaving status "ready"; out-of-scope work worth doing later goes to the run's followups.md.
+Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the cascade; add "escalate": true when another build round won't clear it (a finding came back unrepaired, a class already in Rounds recurred, no net progress, or it needs a design change or operator decision). Non-blocking observations that shape verification can be recorded under Findings while leaving status "ready"; out-of-scope work worth doing later goes to the run's followups.md.
 
 ## Findings
 
 (agent fills: blocking correctness, scope, maintainability, or reviewability issues; empty only when status is "ready".)
+
+## Rounds
+
+(agent fills: one line per completed review round, oldest first — round number, reviewed commit, blocking finding count, class names. Keep earlier rounds' lines; append this round's.)
 
 ## Evidence Reviewed
 

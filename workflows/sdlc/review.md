@@ -57,6 +57,25 @@ scope for this run goes to the run's followups.md via the
 `moe-bureaucracy` skill. Style nits, preference calls, and low-value
 cleanup get omitted.
 
+**Report classes, not just instances.** When a finding's cause is a
+shape the diff repeats — the same missing check, the same unguarded
+write, the same lost acknowledgement across several writers — write one
+finding for the class, however many sites carry it. Name the shape,
+list the sites you confirmed, list the sibling sites you saw but did not
+check, and ask for the repair at the shared seam where one exists. A
+single-site finding is fine when the cause really is local; the test is
+whether build, fixing only the line you cite, would leave the same
+defect live next door.
+
+**The blocking bar follows the design.** Block for defects the diff
+introduced or made worse, under conditions the design names or that
+occur in the project's ordinary operation. A defect that needs a
+contrived precondition the design does not name — hostile filesystem
+state, an exotic Git configuration, a planted special file — is a
+followup, not a blocker. So is a pre-existing defect the diff merely
+left alone. The design is the override: when it names a hostile
+condition as in scope, defects under that condition block.
+
 Every finding worth writing down gets exactly one disposition: **fixed
 in place** (a `Fixes applied` row), **blocks the gate** (a `Findings`
 row plus `{"status":"blocked"}`), **filed as a followup** (a
@@ -76,8 +95,11 @@ can fix it (up to ten review turns). When another build round won't
 clear the block, write `{"status":"blocked","escalate":true}` instead
 and the run parks for the operator. Escalate when:
 
-- a finding you already raised came back unrepaired after a build round
-  (the same defect, not a new instance of its class);
+- a finding you already raised came back unrepaired after a build round;
+- a finding is a new instance of a class already named in `## Rounds`.
+  Build repaired a site, not the cause, and another build round will
+  find another site. Name the class in the escalation and say the
+  design needs one shared mechanism for it;
 - this round's repairs left the change no closer to shippable — as many
   or worse blocking findings than last round;
 - the block needs a design change or an operator decision, such as a
@@ -106,6 +128,10 @@ Allowed values: "ready" or "blocked" — this is the ship verdict the operator r
 
 (agent fills: blocking correctness, scope, maintainability, or reviewability issues; empty only when status is "ready".)
 
+## Rounds
+
+(agent fills: one line per completed review round, oldest first — round number, reviewed commit, blocking finding count, class names. Keep earlier rounds' lines; append this round's.)
+
 ## Evidence Reviewed
 
 (agent fills: design and build canvases, diff ranges, commands or tests read/run)
@@ -118,6 +144,12 @@ Allowed values: "ready" or "blocked" — this is the ship verdict the operator r
 
 (agent fills: one row per followup filed in the run's followups.md — `slug` — why it's deferred; or an explicit "None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.")
 ````
+
+The canvas keeps its prose when review re-enters after a kickback;
+only the gate resets. Read `## Rounds` before you start: it is what
+earlier rounds covered and which classes they named. A canvas that
+predates the section gets one — reconstruct earlier rounds from the
+findings it still carries where you can.
 
 ## Committing
 
@@ -138,6 +170,8 @@ far downstream at push.
   clear the block).
 - `Findings` must explain every blocking issue when status is
   `blocked`.
+- `Rounds` carries a line for this round: the commit you reviewed, the
+  blocking finding count and the class names.
 - `Evidence Reviewed` must name what you actually inspected or ran.
 - `Fixes applied` has a row for every in-place edit you made, each
   naming what/why and the check you re-ran to prove it holds (empty
