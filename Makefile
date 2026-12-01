@@ -8,3 +8,7 @@ check-git-boundary:
 		echo "$$hits"; \
 		exit 1; \
 	fi
+
+.PHONY: test-race
+test-race:
+	go test -race -count=1 -timeout=20m ./...

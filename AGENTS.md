@@ -43,6 +43,8 @@ edits.** Not optional — not even for a one-line fix, not even if the
 tests already pass. If you're about to write "fixed it" or "done",
 you're about to run these two commands first.
 
+For the full race suite, run `make test-race`, the same target CI uses.
+
 ## Running moe itself
 
 Keep cached dev-env paths valid through push. If disk pressure requires

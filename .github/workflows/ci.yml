@@ -40,4 +40,4 @@ jobs:
       - name: web interaction helpers
         run: node --test internal/serve/testdata/conversation_js_test.cjs
       - name: go test
-        run: go test -race -count=1 ./...
+        run: make test-race
