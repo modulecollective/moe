@@ -144,10 +144,10 @@ type scratchHarvestSpec[T any] struct {
 
 var errHarvestProgressUncertain = errors.New("check the journal for partial extraction")
 
-func harvestScratchTyped[T any](root, projectID, runID, workflow string, spec scratchHarvestSpec[T]) (err error) {
-	// A refused child write says nothing about earlier extraction effects.
+func harvestScratchTyped[T any](root, projectID, runID, workflow string, progressed *bool, spec scratchHarvestSpec[T]) (err error) {
+	// The caller shares progress across the three scratch files.
 	defer func() {
-		if refusal.Is(err) {
+		if *progressed && refusal.Is(err) {
 			err = fmt.Errorf("%w: %w", errHarvestProgressUncertain, err)
 		}
 	}()
@@ -173,9 +173,10 @@ func harvestScratchTyped[T any](root, projectID, runID, workflow string, spec sc
 		resolved, werr := spec.write(item.entry)
 		if werr != nil {
 			leavesProgress := spec.writeErrorLeavesProgress != nil && spec.writeErrorLeavesProgress(werr)
+			*progressed = *progressed || leavesProgress
 			if hi > 0 || leavesProgress {
 				if perr := commitScratchProgress(root, projectID, runID, workflow, spec, lines); perr != nil {
-					return fmt.Errorf("%s %s (then progress commit failed: %v): %w", spec.writeErrPrefix, item.slug, perr, werr)
+					return fmt.Errorf("%s %s (then progress commit failed: %w): %w", spec.writeErrPrefix, item.slug, perr, werr)
 				}
 			}
 			return fmt.Errorf("%s %s (after harvesting %d): %w", spec.writeErrPrefix, item.slug, hi, werr)
@@ -208,12 +209,13 @@ func harvestScratchTyped[T any](root, projectID, runID, workflow string, spec sc
 				lines[item.lineIdx] = lineBeforeMark
 				if hi > 0 {
 					if perr := commitScratchProgress(root, projectID, runID, workflow, spec, lines); perr != nil && !errors.Is(perr, run.ErrNothingToCommit) {
-						return fmt.Errorf("%w (then progress commit failed: %v)", err, perr)
+						return fmt.Errorf("%w (then progress commit failed: %w)", err, perr)
 					}
 				}
 				return err
 			}
 		}
+		*progressed = true
 	}
 
 	if err := os.WriteFile(absPath, []byte(strings.Join(lines, "\n")), 0o644); err != nil {

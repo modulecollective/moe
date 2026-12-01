@@ -82,7 +82,7 @@ func twinNoteProvenance(projectID, runID string) string {
 // Same flow, same idempotency, same destination (an idea run) — the
 // only differences are the provenance line prepended to
 // each seed canvas, and the narrower slug grammar.
-func harvestTwinFeedback(root, projectID, runID, workflow string) error {
+func harvestTwinFeedback(root, projectID, runID, workflow string, progressed *bool) error {
 	relPath := run.FeedbackPath(projectID, runID, "twin")
 	openTrailers := trailers.Block{FromRun: projectID + "/" + runID, Consent: walkConsent()}
 
@@ -113,5 +113,5 @@ func harvestTwinFeedback(root, projectID, runID, workflow string) error {
 			return md.ID, nil
 		},
 	}
-	return harvestScratchTyped(root, projectID, runID, workflow, spec)
+	return harvestScratchTyped(root, projectID, runID, workflow, progressed, spec)
 }

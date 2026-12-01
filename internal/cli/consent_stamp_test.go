@@ -124,7 +124,7 @@ func TestSweepLandsOnlyMachineMarkedCommits(t *testing.T) {
 		"  The idea canvas is the only promotion seed.",
 		"",
 	}, "\n"))
-	if err := harvestFollowups(root, "moe", source.ID, "sdlc"); err != nil {
+	if err := harvestFollowups(root, "moe", source.ID, "sdlc", new(bool)); err != nil {
 		t.Fatalf("harvestFollowups: %v", err)
 	}
 	if err := run.StageAndCommit(root, "test: land harvested audit line", run.FollowupsPath("moe", source.ID)); err != nil {

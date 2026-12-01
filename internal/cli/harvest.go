@@ -169,24 +169,9 @@ func harvestRunInProcess(root, workflow, projectID, runID string, extra ...trail
 		if md.Workflow != workflow {
 			return refusal.Mark(fmt.Errorf("run %s/%s is a %s run, not %s", projectID, runID, md.Workflow, workflow))
 		}
-		if err := harvestFollowups(root, projectID, runID, workflow); err != nil {
+		paths, err := harvestScratchFiles(root, projectID, runID, workflow)
+		if err != nil {
 			return err
-		}
-		if err := harvestLore(root, projectID, runID, workflow); err != nil {
-			return err
-		}
-		if err := harvestTwinFeedback(root, projectID, runID, workflow); err != nil {
-			return err
-		}
-		// Stage exactly what enterTerminal stages, and only what's on
-		// disk: a run with no scratch file has nothing to commit.
-		// lore/ goes in as a dir so every newly-promoted slug rides along
-		// without enumerating them.
-		var paths []string
-		for _, rel := range []string{followupsRel, loreRel, twinRel, lore.DirRel} {
-			if _, statErr := os.Stat(filepath.Join(root, rel)); statErr == nil {
-				paths = append(paths, rel)
-			}
 		}
 		if len(paths) == 0 {
 			return nil
@@ -200,4 +185,33 @@ func harvestRunInProcess(root, workflow, projectID, runID string, extra ...trail
 		}
 		return nil
 	})
+}
+
+// harvestScratchFiles extracts all three filings, carrying progress across
+// them. It returns the paths the caller must include in its journal commit.
+func harvestScratchFiles(root, projectID, runID, workflow string) ([]string, error) {
+	var progressed bool
+	if err := harvestFollowups(root, projectID, runID, workflow, &progressed); err != nil {
+		return nil, err
+	}
+	if err := harvestLore(root, projectID, runID, workflow, &progressed); err != nil {
+		return nil, err
+	}
+	if err := harvestTwinFeedback(root, projectID, runID, workflow, &progressed); err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, rel := range []string{
+		run.FollowupsPath(projectID, runID),
+		run.FeedbackPath(projectID, runID, "lore"),
+		lore.DirRel,
+		run.FeedbackPath(projectID, runID, "twin"),
+	} {
+		if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
+			paths = append(paths, rel)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("inspect %s: %w", rel, err)
+		}
+	}
+	return paths, nil
 }

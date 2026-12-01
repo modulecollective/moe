@@ -341,7 +341,7 @@ func appendUpdatedIn(existing, discoveredIn, thisRun string) string {
 // did succeed, then return the original error. The run stays
 // in_progress; requireCleanTree on the next attempt is satisfied
 // because the progress commit took the dirty file with it.
-func harvestLore(root, projectID, runID, workflow string) error {
+func harvestLore(root, projectID, runID, workflow string, progressed *bool) error {
 	relPath := run.FeedbackPath(projectID, runID, "lore")
 	spec := scratchHarvestSpec[parsedLore]{
 		relPath:                  relPath,
@@ -364,5 +364,5 @@ func harvestLore(root, projectID, runID, workflow string) error {
 			return promoteLoreEntry(root, projectID, runID, p)
 		},
 	}
-	return harvestScratchTyped(root, projectID, runID, workflow, spec)
+	return harvestScratchTyped(root, projectID, runID, workflow, progressed, spec)
 }

@@ -236,7 +236,7 @@ func markHarvested(line, baseSlug, resolvedSlug string) (string, bool) {
 // progress commit took the dirty file with it.
 //
 // Caller holds the repository lock for both resolution and audit writing.
-func harvestFollowups(root, projectID, runID, workflow string) error {
+func harvestFollowups(root, projectID, runID, workflow string, progressed *bool) error {
 	relPath := run.FollowupsPath(projectID, runID)
 	// enterTerminal harvests on every close and merge, so these idea
 	// opens land inside a ride's window as often as they land under an
@@ -266,9 +266,11 @@ func harvestFollowups(root, projectID, runID, workflow string) error {
 					continue
 				}
 				if fu.project == project.RootID {
-					if err := project.EnsureRootLocked(root, trailers.Block{Consent: walkConsent()}.String()); err != nil {
+					created, err := project.EnsureRootLocked(root, trailers.Block{Consent: walkConsent()}.String())
+					if err != nil {
 						return nil, nil, fmt.Errorf("line %d: %w", fu.lineIdx+1, err)
 					}
+					*progressed = *progressed || created
 				}
 				if err := requireProject(root, fu.project); err != nil {
 					return nil, nil, fmt.Errorf("line %d: %w", fu.lineIdx+1, err)
@@ -315,7 +317,7 @@ func harvestFollowups(root, projectID, runID, workflow string) error {
 			return commitFollowupAudit(root, projectID, runID, workflow, lines)
 		},
 	}
-	return harvestScratchTyped(root, projectID, runID, workflow, spec)
+	return harvestScratchTyped(root, projectID, runID, workflow, progressed, spec)
 }
 
 // dirtyOutsidePaths returns true if the working tree has uncommitted

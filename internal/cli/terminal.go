@@ -3,11 +3,9 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/modulecollective/moe/internal/git"
-	"github.com/modulecollective/moe/internal/lore"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -66,43 +64,7 @@ func harvestTerminal(root string, md *run.Metadata) ([]string, error) {
 	if isCaptureWorkflow(md.Workflow) {
 		return nil, nil
 	}
-	var paths []string
-	if err := harvestFollowups(root, md.Project, md.ID, md.Workflow); err != nil {
-		return nil, err
-	}
-	rel := run.FollowupsPath(md.Project, md.ID)
-	if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
-		paths = append(paths, rel)
-	}
-	// Lore harvest is the parallel pop on feedback/lore.md: same
-	// shape, same idempotency, different destination
-	// (lore/<slug>.md at the bureaucracy root instead of an idea
-	// run). The promoted files plus the rewritten feedback file
-	// ride along on the close commit; stage lore/ as a dir so
-	// every newly-written slug gets picked up without enumerating
-	// them here.
-	if err := harvestLore(root, md.Project, md.ID, md.Workflow); err != nil {
-		return nil, err
-	}
-	loreRel := run.FeedbackPath(md.Project, md.ID, "lore")
-	if _, err := os.Stat(filepath.Join(root, loreRel)); err == nil {
-		paths = append(paths, loreRel)
-	}
-	if _, err := os.Stat(filepath.Join(root, lore.DirRel)); err == nil {
-		paths = append(paths, lore.DirRel)
-	}
-	// Twin feedback is the third pop, and the third destination:
-	// notes about the project's own twin fan out into ideas so a
-	// spotted twin edit gets scheduled rather than waiting for a
-	// pass that no longer exists.
-	if err := harvestTwinFeedback(root, md.Project, md.ID, md.Workflow); err != nil {
-		return nil, err
-	}
-	twinRel := run.FeedbackPath(md.Project, md.ID, "twin")
-	if _, err := os.Stat(filepath.Join(root, twinRel)); err == nil {
-		paths = append(paths, twinRel)
-	}
-	return paths, nil
+	return harvestScratchFiles(root, md.Project, md.ID, md.Workflow)
 }
 
 // markTerminal flips md to newStatus (merged or closed), saves

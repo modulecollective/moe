@@ -767,7 +767,7 @@ func TestHarvestLoreCommitsFirstEntryPartialProgressForRetry(t *testing.T) {
 		"",
 	}, "\n"))
 
-	if err := harvestLore(root, "tele", "ship-it", "sdlc"); err == nil {
+	if err := harvestLore(root, "tele", "ship-it", "sdlc", new(bool)); err == nil {
 		t.Fatal("expected first harvest to fail on directory-shaped old-b.md")
 	}
 	if entries, err := moegit.Status(root); err != nil {
@@ -784,7 +784,7 @@ func TestHarvestLoreCommitsFirstEntryPartialProgressForRetry(t *testing.T) {
 	}
 	gittest.Run(t, root, "add", "-A", lore.DirRel)
 	gittest.Run(t, root, "commit", "-m", "remove deletion blocker")
-	if err := harvestLore(root, "tele", "ship-it", "sdlc"); err != nil {
+	if err := harvestLore(root, "tele", "ship-it", "sdlc", new(bool)); err != nil {
 		t.Fatalf("retry harvest: %v", err)
 	}
 	if got := readLoreFeedback(t, root, "tele", "ship-it"); !strings.Contains(got, "- [x] `merged` — Merged") {
@@ -806,7 +806,7 @@ func TestHarvestLoreDoesNotCommitFirstEntryPreWriteFailure(t *testing.T) {
 		"- [ ] `fact` — Fact\n\n  applies-when: always\n\n  body\n")
 
 	before := gittest.HeadSHA(t, root)
-	if err := harvestLore(root, "tele", "ship-it", "sdlc"); err == nil {
+	if err := harvestLore(root, "tele", "ship-it", "sdlc", new(bool)); err == nil {
 		t.Fatal("expected lore directory creation failure")
 	}
 	if after := gittest.HeadSHA(t, root); after != before {
