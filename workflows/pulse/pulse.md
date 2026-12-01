@@ -304,14 +304,13 @@ failure: a routine fix can proceed, while credentials, an outage or an
 operator decision mean you should not pick it, and should say why in the
 report along with the check URLs. Leave deep investigation to the repair.
 
-Execution still needs dynamic consent. A heartbeat in safe mode needs an
-operator mark, including an undelivered note such as "Fix the failing CI
-on this PR". Pushing itself grants no permission. A hand-typed dynamic
-pulse keeps its normal consent semantics; paused heartbeats stay paused.
-The harness journals one attempt per PR head before starting. A fresh
-operator note can authorize another attempt on that head; a note already
-claimed by a failed turn cannot authorize another. Respect prior attempts
-and holds in the block. Do not replace a spent attempt with a new run.
+Execution still needs dynamic consent. Pushing itself grants no
+permission. A hand-typed dynamic pulse keeps its normal consent
+semantics; paused heartbeats stay paused. The harness journals one
+attempt per PR head before starting. A fresh operator note can authorize
+another attempt on that head; a note already claimed by a failed turn
+cannot authorize another. Respect prior attempts and holds in the block.
+Do not replace a spent attempt with a new run.
 
 ## Spawning a run — the highest bar on this canvas
 

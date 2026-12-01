@@ -98,7 +98,7 @@ recent journal activity in that project and workflow.
 - `moe project add <repo-url>` registers a target project with `merge` as its
   ship route. Existing projects keep their settings.
 - `moe project list` lists registered projects with their mode and ship route.
-- `moe project mode <id> [paused|safe|auto]` reads or sets a project's mode, the
+- `moe project mode <id> [paused|auto]` reads or sets a project's mode, the
   standing cap on what the heartbeat may start there. See [Project Mode And Ship
   Route](#project-mode-and-ship-route).
 - `moe project ship <id> [pr|merge]` reads or sets how a finished run lands in
@@ -177,15 +177,11 @@ to change the standing cap on what the heartbeat may start in that project.
 
 - `paused` — the survey leaves the project alone and a pick there starts
   nothing.
-- `safe` — it is surveyed as ever, but a pick starts only a run carrying an
-  explicit operator mark: a valid advance marker, a chore's standing intent,
-  a workflow tag on the idea a run was promoted from, or an undelivered note
-  on the run — a `moe input add` note or an answered question, consumed once
-  a turn delivers it. Anything else is held with a named reason.
 - `auto` — the default: a pick starts whenever it clears the floor.
 
-The mode is stored in `projects/<id>/project.json` (absent means `auto`) and is
-settable from the project hub's switch as well. [Project mode and ship
+The mode is stored in `projects/<id>/project.json` (absent means `auto`; any
+other stored value reads as `paused`) and is settable from the project hub's
+switch as well. [Project mode and ship
 route](workflows.md#project-mode-and-ship-route) explains what the mode does and
 does not bind.
 
@@ -1163,6 +1159,11 @@ metadata migration is unsupported: it cannot preserve the new session map.
 
 Older MoE binaries do not take the run-owner lock. Stop active invocations of
 older MoE binaries when adopting this admission policy.
+
+Safe mode is gone; a project is `paused` or `auto`. A `project.json` still
+carrying `"mode": "safe"`, or any other unrecognised mode, reads as `paused`
+everywhere, so nothing starts there on its own. Run `moe project mode <id>
+auto` to clear it.
 
 If an older binary crashed mid-write, the next command refuses and names
 `.moe/conversation/effect.json`; check the run it names with `git log` and

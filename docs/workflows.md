@@ -671,16 +671,14 @@ Under dynamic consent, build first passes quota admission; the harness then
 rechecks the current PR and claims an attempt in the journal before
 implementation. That build turn implements and verifies the repair, stamping
 both build canvases ready before a fresh review follows. Then that PR is updated
-without merging. Safe-mode heartbeats still need an operator mark;
-add a note with `moe input add <project>/<run>` to authorize repair. One
-automatic attempt is allowed per head across restarts. A fresh note can
-authorize a retry on the same head, and each note can license only one claim.
-Quota deferral before the claim spends no attempt. Deferral after the claim
-stops the repair, keeps the claim spent, and requires operator recovery or fresh
-input; it creates no automatic repair continuation. Unavailable checks are
-unknown, and successful, pending or cancelled checks do not nominate repair. The
-survey judges whether failure warrants a repair; the heartbeat never starts
-build directly.
+without merging. One automatic attempt is allowed per head across restarts. A
+fresh note can authorize a retry on the same head, and each note can license
+only one claim. Quota deferral before the claim spends no attempt. Deferral
+after the claim stops the repair, keeps the claim spent, and requires operator
+recovery or fresh input; it creates no automatic repair continuation.
+Unavailable checks are unknown, and successful, pending or cancelled checks do
+not nominate repair. The survey judges whether failure warrants a repair; the
+heartbeat never starts build directly.
 
 ### Proposed work and the next run
 
@@ -773,10 +771,8 @@ Saving a note writes one journal commit. An armed serve's next heartbeat
 offers the board to a pulse, and the survey is told to pick a parked run with
 a waiting note first unless the floor holds it. Use `moe pulse new --dynamic`
 to expedite that sweep. A note can steer further work on an open PR or
-accompany an idea into its eventual run. A pending note counts as an operator
-mark under `safe` mode, so eligible work can continue on a project that
-otherwise starts nothing on its own. It neither tags an untagged idea nor
-advances a stage.
+accompany an idea into its eventual run. A note neither tags an untagged idea
+nor advances a stage.
 
 Delivery is once. A pending note reaches exactly one *successful* turn, then
 lives on the web run page and in the selected item's details in
@@ -974,12 +970,11 @@ the heartbeat starts no other run or tagged idea there; the hold lifts when
 reconcile flips that run to merged or closed. The PR's own CI repair is not
 held.
 
-Per project, `moe project mode <id> paused|safe|auto` caps what an armed
-heartbeat may start. Bangs, stage verbs, a hand-typed `moe pulse new --dynamic`
-and explicit conversation requests carry the operator's consent in every mode.
-Serve's **advance mark** records the stage you just read as done. In `safe`
-mode the heartbeat may act on that mark. The PULSE status line counts paused
-projects, and project controls show safe mode.
+Per project, `moe project mode <id> paused|auto` caps what an armed heartbeat
+may start. Bangs, stage verbs, a hand-typed `moe pulse new --dynamic` and
+explicit conversation requests carry the operator's consent in every mode.
+Serve's **advance mark** records the stage you just read as done. The PULSE
+status line counts paused projects.
 
 [Project mode and ship route](reference.md#project-mode-and-ship-route) lists
 each value, the per-invocation overrides and where the setting is stored.
