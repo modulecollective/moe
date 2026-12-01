@@ -71,7 +71,7 @@ func readWorkflowCanvas(root, workflow string, q canvasReadRequest) (canvasReadR
 	}
 	result := canvasReadResult{Body: body, Revision: documentRevision([]byte(body))}
 	if workflow == "intent" {
-		status, err := run.ReadIntentStatus(location.checkout, q.Project, location.runID)
+		status, _, err := run.ReadIntentStatus(location.checkout, q.Project, location.runID)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return canvasReadResult{}, err
 		}

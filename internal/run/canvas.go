@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/modulecollective/moe/internal/atomicfile"
 )
@@ -134,54 +135,85 @@ func RenderDocCanvases(docDir string) (string, error) {
 }
 
 func renderCanvases(doc *os.Root) (string, error) {
+	files, err := readCanvasFiles(doc)
+	if err != nil {
+		return "", err
+	}
+	if len(files) == 1 && files[0].Name == "" {
+		return string(files[0].Body), nil
+	}
+	var b strings.Builder
+	for _, f := range files {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "==> %s/%s <==\n\n", contentDirName, f.Name)
+		b.Write(f.Body)
+		if len(f.Body) > 0 && f.Body[len(f.Body)-1] != '\n' {
+			b.WriteByte('\n')
+		}
+	}
+	return b.String(), nil
+}
+
+// CanvasFile is one canvas read through a confined root. Name matches
+// Canvas.Name: "" for the file form, the file name inside content/ for
+// the directory form. ModTime comes from the descriptor Body was read
+// from.
+type CanvasFile struct {
+	Name    string
+	Body    []byte
+	ModTime time.Time
+}
+
+// readCanvasFiles is the one layout walker behind every confined canvas
+// read: file form yields one unnamed file, directory form its direct
+// *.md files in name order. Nothing readable wraps fs.ErrNotExist.
+func readCanvasFiles(doc *os.Root) ([]CanvasFile, error) {
 	_, fileErr := doc.Lstat("content.md")
 	if fileErr != nil && !errors.Is(fileErr, fs.ErrNotExist) {
-		return "", fileErr
+		return nil, fileErr
 	}
 	content, dirErr := openCanvasDir(doc, contentDirName)
 	if dirErr != nil && !errors.Is(dirErr, fs.ErrNotExist) {
-		return "", dirErr
+		return nil, dirErr
 	}
 	if content != nil {
 		defer content.Close()
 	}
 	if fileErr == nil {
 		if content != nil {
-			return "", fmt.Errorf("%s: %w", doc.Name(), ErrAmbiguousLayout)
+			return nil, fmt.Errorf("%s: %w", doc.Name(), ErrAmbiguousLayout)
 		}
-		body, err := atomicfile.ReadRegular(doc, "content.md")
-		return string(body), err
+		body, info, err := atomicfile.ReadRegularWithInfo(doc, "content.md")
+		if err != nil {
+			return nil, err
+		}
+		return []CanvasFile{{Body: body, ModTime: info.ModTime()}}, nil
 	}
 	if content == nil {
-		return "", fmt.Errorf("%s: no canvas: %w", doc.Name(), fs.ErrNotExist)
+		return nil, fmt.Errorf("%s: no canvas: %w", doc.Name(), fs.ErrNotExist)
 	}
 	entries, err := fs.ReadDir(content.FS(), ".")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	var b strings.Builder
+	var out []CanvasFile
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasSuffix(name, ".md") {
 			continue
 		}
-		body, err := atomicfile.ReadRegular(content, name)
+		body, info, err := atomicfile.ReadRegularWithInfo(content, name)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		fmt.Fprintf(&b, "==> %s/%s <==\n\n", contentDirName, name)
-		b.Write(body)
-		if len(body) > 0 && body[len(body)-1] != '\n' {
-			b.WriteByte('\n')
-		}
+		out = append(out, CanvasFile{Name: name, Body: body, ModTime: info.ModTime()})
 	}
-	if b.Len() == 0 {
-		return "", fmt.Errorf("%s: no canvas: %w", doc.Name(), fs.ErrNotExist)
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s: no canvas: %w", doc.Name(), fs.ErrNotExist)
 	}
-	return b.String(), nil
+	return out, nil
 }
 
 // Open each directory relative to its checked parent. Root confines opens
@@ -237,18 +269,38 @@ func ReadCanvas(root, projectID, id, docID string) (string, error) {
 	return renderCanvases(doc)
 }
 
-// ReadIntentStatus reads the separately maintained regular file in the run.
-func ReadIntentStatus(root, projectID, id string) (string, error) {
+// ReadCanvasFiles reads a document's canvases file by file beneath the
+// selected checkout, with the same confinement as ReadCanvas.
+func ReadCanvasFiles(root, projectID, id, docID string) ([]CanvasFile, error) {
 	checkout, err := os.OpenRoot(root)
 	if err != nil {
-		return "", err
+		return nil, err
+	}
+	defer checkout.Close()
+	doc, err := openCanvasDir(checkout, DocDir(projectID, id, docID))
+	if err != nil {
+		return nil, err
+	}
+	defer doc.Close()
+	return readCanvasFiles(doc)
+}
+
+// ReadIntentStatus reads the separately maintained regular file in the
+// run, with the modification time of the descriptor it was read from.
+func ReadIntentStatus(root, projectID, id string) (string, time.Time, error) {
+	checkout, err := os.OpenRoot(root)
+	if err != nil {
+		return "", time.Time{}, err
 	}
 	defer checkout.Close()
 	dir, err := openCanvasDir(checkout, Dir(projectID, id))
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	defer dir.Close()
-	body, err := atomicfile.ReadRegular(dir, "status.md")
-	return string(body), err
+	body, info, err := atomicfile.ReadRegularWithInfo(dir, "status.md")
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return string(body), info.ModTime(), nil
 }

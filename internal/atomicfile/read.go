@@ -27,25 +27,35 @@ func ReadRegular(root *os.Root, name string) ([]byte, error) {
 
 // ReadRegularWithMode returns the permission bits of the same file read.
 func ReadRegularWithMode(root *os.Root, name string) ([]byte, os.FileMode, error) {
+	body, info, err := ReadRegularWithInfo(root, name)
+	if info == nil {
+		return body, 0, err
+	}
+	return body, info.Mode().Perm(), err
+}
+
+// ReadRegularWithInfo returns the info of the opened descriptor the bytes
+// came from, so a caller's modification time cannot describe another file.
+func ReadRegularWithInfo(root *os.Root, name string) ([]byte, os.FileInfo, error) {
 	expected, err := root.Lstat(name)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
 	if !expected.Mode().IsRegular() {
-		return nil, 0, fmt.Errorf("not a regular file: %s", filepath.Join(root.Name(), name))
+		return nil, nil, fmt.Errorf("not a regular file: %s", filepath.Join(root.Name(), name))
 	}
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
 	if !os.SameFile(expected, info) {
-		return nil, 0, fmt.Errorf("file changed during open: %s", filepath.Join(root.Name(), name))
+		return nil, nil, fmt.Errorf("file changed during open: %s", filepath.Join(root.Name(), name))
 	}
 	body, err := io.ReadAll(file)
-	return body, info.Mode().Perm(), err
+	return body, info, err
 }
