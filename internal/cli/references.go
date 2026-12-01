@@ -316,8 +316,8 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 			if ok && strings.TrimSpace(first) == "---" {
 				prefix := len(first) + 1
 				closed := false
-				for line := range strings.SplitSeq(rest, "\n") {
-					prefix += len(line) + 1
+				for line := range strings.Lines(rest) {
+					prefix += len(line)
 					if strings.TrimSpace(line) == "---" {
 						closed = true
 						break
@@ -326,7 +326,13 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 				if !closed {
 					return nil, errors.New("existing lore frontmatter has no closing fence")
 				}
-				body = old.Body[:min(prefix, len(old.Body))] + "\n" + strings.TrimLeft(q.Body, "\n")
+				markdown := old.Body[prefix:]
+				prefix += len(markdown) - len(strings.TrimLeft(markdown, "\r\n"))
+				frontmatter := old.Body[:prefix]
+				if !strings.HasSuffix(frontmatter, "\n") {
+					frontmatter += "\n"
+				}
+				body = frontmatter + strings.TrimLeft(q.Body, "\r\n")
 			}
 		}
 	}
@@ -361,18 +367,21 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 			return nil, err
 		}
 		if len(files) == 0 {
-			// Status can omit an ignored file or trust a cached stat entry.
-			// Verify the inspected bytes against the committed, filtered blob.
-			committed, err := git.Output(root, "rev-parse", "--verify", "HEAD:"+rel)
+			// A clean filter can discard local edits. Check that the journal
+			// holds or can reproduce the exact inspected bytes.
+			object := "HEAD:" + filepath.ToSlash(rel)
+			committed, err := git.Output(root, "cat-file", "blob", object)
 			if err != nil {
 				return nil, err
 			}
-			blob, err := git.FilteredBlob(root, rel, []byte(body), false)
-			if err != nil {
-				return nil, err
-			}
-			if blob != strings.TrimSpace(committed) {
-				return nil, fmt.Errorf("reference path has local edits: %s", rel)
+			if committed != body {
+				checkout, err := git.Output(root, "cat-file", "--filters", object)
+				if err != nil {
+					return nil, err
+				}
+				if checkout != body {
+					return nil, fmt.Errorf("reference path has local edits: %s", rel)
+				}
 			}
 		}
 	}

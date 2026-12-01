@@ -603,6 +603,136 @@ func TestUnchangedLoreRequiresCommittedTarget(t *testing.T) {
 	}
 }
 
+func TestUnchangedLoreCheckoutEvidence(t *testing.T) {
+	const rel = "lore/wire.md"
+	const markdown = "# Wire\n\nOriginal.\n"
+	const frontmatter = "---\ntitle: Wire\napplies-when: checking checkout evidence\n---\n\n"
+	const original = frontmatter + markdown
+	for _, tc := range []struct {
+		name, attributes, clean, smudge string
+		checkout, draft                 string
+	}{
+		{
+			name: "lossy clean filter", attributes: "filter=normalize",
+			clean: "sed s/Replaced/Original/g", checkout: original,
+			draft: frontmatter + "# Wire\n\nReplaced.\n",
+		},
+		{
+			name: "CRLF", attributes: "text eol=crlf",
+			checkout: strings.ReplaceAll(original, "\n", "\r\n"),
+		},
+		{
+			name: "round-trip filter", attributes: "filter=normalize",
+			clean: "sed s/Checkout/Original/g", smudge: "sed s/Original/Checkout/g",
+			checkout: frontmatter + "# Wire\n\nCheckout.\n",
+		},
+	} {
+		for _, caller := range []string{"cli", "registered"} {
+			t.Run(caller+"/"+tc.name, func(t *testing.T) {
+				root := conversationContextFixture(t)
+				t.Setenv("MOE_HOME", root)
+				gittest.Run(t, root, "config", "core.autocrlf", "false")
+				gittest.WriteAndCommit(t, root, ".gitattributes", rel+" "+tc.attributes+"\n", "Set lore attributes")
+				if tc.clean != "" {
+					gittest.Run(t, root, "config", "filter.normalize.clean", tc.clean)
+				}
+				if tc.smudge != "" {
+					gittest.Run(t, root, "config", "filter.normalize.smudge", tc.smudge)
+				}
+				var out, stderr bytes.Buffer
+				args := []string{"lore", "add", "wire", "--title", "Wire", "--applies-when", "checking checkout evidence"}
+				if code := runCLIWithReferenceBody(t, args, "Original.\n", &out, &stderr); code != 0 {
+					t.Fatalf("CLI add: %d %s %s", code, &out, &stderr)
+				}
+				loreCommit := gittest.HeadSHA(t, root)
+				path := filepath.Join(root, rel)
+				restoreCheckout := func() {
+					t.Helper()
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+					gittest.Run(t, root, "restore", "--worktree", "--", rel)
+				}
+				restoreCheckout()
+				var client conversation.Client
+				var generation, message string
+				if caller == "registered" {
+					client, generation, message = openRegisteredToolTurn(t, root, "Save the exact lore/wire text.")
+				}
+				read := func(want string) referenceDocument {
+					t.Helper()
+					var out, stderr bytes.Buffer
+					var doc referenceDocument
+					if code := Run([]string{"lore", "read", "wire"}, &out, &stderr); code != 0 {
+						t.Fatalf("CLI read: %d %s", code, &stderr)
+					}
+					if err := json.Unmarshal(out.Bytes(), &doc); err != nil || doc.Body != want {
+						t.Fatalf("CLI read body: %q %v, want %q", doc.Body, err, want)
+					}
+					return doc
+				}
+				assertUnmodified := func() {
+					t.Helper()
+					assertGitFile(t, root, "HEAD:"+rel, original)
+					assertGitFile(t, root, ":"+rel, original)
+					if got := gittest.Output(t, root, "log", "-1", "--format=%H", "--", rel); got != loreCommit {
+						t.Errorf("unexpected lore commit %s", got)
+					}
+				}
+				edit := func(id string, doc referenceDocument, want string) {
+					t.Helper()
+					body := doc.Body[strings.Index(doc.Body, "# Wire"):]
+					if caller == "cli" {
+						var out, stderr bytes.Buffer
+						args := []string{"lore", "edit", "wire", "--revision", doc.Revision}
+						code := runCLIWithReferenceBody(t, args, body, &out, &stderr)
+						if want == "refused" {
+							if code != 1 || !strings.Contains(stderr.String(), "local edits") {
+								t.Errorf("CLI draft: %d %s %s", code, &out, &stderr)
+							}
+						} else if code != 0 || out.String() != "unchanged lore/wire\n" {
+							t.Errorf("CLI unchanged: %d %s %s", code, &out, &stderr)
+						}
+						return
+					}
+					action := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
+						Kind: "lore_edit", ID: id, MessageID: message, Target: "lore/wire",
+						Arguments: contextRequest(t, referenceWriteRequest{Slug: "wire", Revision: doc.Revision, Body: body}),
+					}}
+					var result conversation.ActionResult
+					if err := client.Call(t.Context(), "action", action, &result); err != nil || result.State != want ||
+						(want == "refused" && !strings.Contains(result.Detail, "local edits")) {
+						t.Errorf("registered edit: %+v %v, want %s", result, err, want)
+					}
+					q := conversation.ReadToolRequest{Generation: generation, Name: "project_ship", Arguments: contextRequest(t, projectRequest{"tele"})}
+					var route string
+					if err := client.Call(t.Context(), "read_tool", q, &route); err != nil || route != "pr" {
+						t.Errorf("project ship after lore edit: %q %v", route, err)
+					}
+				}
+				read(tc.checkout)
+				if tc.draft != "" {
+					writeFile(t, path, tc.draft)
+					if status := gittest.Output(t, root, "status", "--porcelain", "--", rel); status != "" {
+						t.Fatalf("expected clean status after filtering the draft: %s", status)
+					}
+					draft := read(tc.draft)
+					edit("draft", draft, "refused")
+					read(tc.draft)
+					assertUnmodified()
+					restoreCheckout()
+					if caller == "registered" {
+						edit("draft", draft, "refused")
+					}
+				}
+				edit("fresh", read(tc.checkout), "unchanged")
+				read(tc.checkout)
+				assertUnmodified()
+			})
+		}
+	}
+}
+
 func TestLocalLoreCommitOutcome(t *testing.T) {
 	const rel = "lore/wire.md"
 	const original = "# Wire\n\nOriginal.\n"
