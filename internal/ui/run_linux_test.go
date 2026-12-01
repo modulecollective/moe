@@ -130,9 +130,13 @@ type ptyChild struct {
 	slave   *os.File
 	cmd     *exec.Cmd
 	reports *bufio.Reader
-	mu      sync.Mutex
-	out     strings.Builder
-	exited  chan struct{}
+	// reportsFile is the read end under reports, kept so report can
+	// set a deadline: a missing report fails in seconds, not at the
+	// package timeout.
+	reportsFile *os.File
+	mu          sync.Mutex
+	out         strings.Builder
+	exited      chan struct{}
 }
 
 func startPTYChild(t *testing.T, env ...string) *ptyChild {
@@ -153,7 +157,7 @@ func startPTYChild(t *testing.T, env ...string) *ptyChild {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.ExtraFiles = []*os.File{w}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
-	c := &ptyChild{master: master, slave: slave, cmd: cmd, reports: bufio.NewReader(r), exited: make(chan struct{})}
+	c := &ptyChild{master: master, slave: slave, cmd: cmd, reports: bufio.NewReader(r), reportsFile: r, exited: make(chan struct{})}
 	if c.before, err = getTermios(slave); err != nil {
 		t.Fatal(err)
 	}
@@ -189,8 +193,15 @@ func (c *ptyChild) output() string {
 
 func (c *ptyChild) waitOut(t *testing.T, s string) {
 	t.Helper()
+	c.waitOutFrom(t, 0, s)
+}
+
+// waitOutFrom waits for s in the output written after byte offset
+// from, for text the console painted earlier too.
+func (c *ptyChild) waitOutFrom(t *testing.T, from int, s string) {
+	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(c.output(), s) {
+	for !strings.Contains(c.output()[from:], s) {
 		if time.Now().After(deadline) {
 			t.Fatalf("never saw %q in %q", s, c.output())
 		}
@@ -200,6 +211,7 @@ func (c *ptyChild) waitOut(t *testing.T, s string) {
 
 func (c *ptyChild) report(t *testing.T) string {
 	t.Helper()
+	c.reportsFile.SetReadDeadline(time.Now().Add(5 * time.Second))
 	line, err := c.reports.ReadString('\n')
 	if err != nil {
 		t.Fatalf("report: %v (output %q)", err, c.output())
@@ -482,12 +494,19 @@ func TestConversationPTYKeysRetryAndBoardReturn(t *testing.T) {
 	c.master.Write([]byte("original λ\rsecond line\x13"))
 	first := c.report(t)
 	c.waitOut(t, "lost ACK; retry uses original identity")
+	// Every frame from here until the retry is acknowledged carries the
+	// "^S retry send" footer, so "^S send ·" after mark means the
+	// result has been applied.
+	mark := len(c.output())
 	c.master.Write([]byte("new draft\x13"))
 	retry := c.report(t)
 	if first != retry || !strings.Contains(first, "original λ\\nsecond line") {
 		t.Fatalf("retry lost original: %q / %q", first, retry)
 	}
 	c.waitOut(t, "new draft")
+	// The retry's report is written before its result reaches the
+	// console, and Ctrl-T is ignored while a send is pending.
+	c.waitOutFrom(t, mark, "^S send ·")
 	c.master.Write([]byte("\x14"))
 	if got := c.report(t); got != "stop turn" {
 		t.Fatal(got)
