@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/runsock/runsocktest"
 )
@@ -130,53 +131,95 @@ func TestLocalEndpointRejectsForeignIdentityAndUnknownInput(t *testing.T) {
 
 func TestLocalEventPagingRecoversOversizedOriginalWithoutUTF8Loss(t *testing.T) {
 	store := fixture(t)
-	text := strings.Repeat("λ", 600000)
-	c, client := localEndpoint(t, store, func(_ context.Context, _ Execution, emit func(string, any) error) (WorkerResult, error) {
-		return WorkerResult{}, emit(Assistant, Message{ID: "long", Text: text})
+	req := SubmitRequest{RequestID: "request", Text: "large reply"}
+	turn, err := store.Accept(req.RequestID, req.Text, instant)
+	if err != nil {
+		t.Fatalf("accept fixture: %v", err)
+	}
+	assistant := event(t, turn, Assistant, Message{ID: "long", Text: strings.Repeat("λ", 600000)})
+	turn.Events = append(turn.Events, assistant)
+	turn.Events = append(turn.Events, event(t, turn, Terminal, TurnStatus{State: "completed"}))
+	ref := turn.Reference
+	if err := store.Checkpoint(ref.ID, turn.Events, nil); err != nil {
+		t.Fatalf("seal fixture: %v", err)
+	}
+	original, err := json.Marshal(assistant)
+	if err != nil {
+		t.Fatalf("marshal fixture assistant event: %v", err)
+	}
+	if len(original) <= maxLocalFrame {
+		t.Fatalf("fixture event has %d bytes, want more than frame limit %d", len(original), maxLocalFrame)
+	}
+	// Force the first request to end between the two bytes of a λ.
+	limit := maxEventPage
+	if utf8.RuneStart(original[limit]) {
+		limit--
+	}
+	if utf8.RuneStart(original[limit]) {
+		t.Fatalf("fixture has no split rune near byte %d", maxEventPage)
+	}
+
+	_, client := localEndpoint(t, store, func(context.Context, Execution, func(string, any) error) (WorkerResult, error) {
+		t.Error("worker invoked for a sealed turn")
+		return WorkerResult{}, nil
 	})
-	// Each original-byte request reopens the committed 1.2 MB event.
-	// Keep the whole multi-page probe bounded even under race instrumentation.
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	var turn Reference
-	if err := client.Call(ctx, "submit", SubmitRequest{RequestID: "request", Text: "large reply"}, &turn); err != nil {
-		t.Fatal(err)
-	}
-	awaitTerminal(t, c, turn.ID, "completed")
+	ctx := t.Context()
 	var retry Reference
-	if err := client.Call(ctx, "submit", SubmitRequest{RequestID: "request", Text: "large reply"}, &retry); err != nil || turn != retry {
-		t.Fatalf("retry of oversized exchange: got %+v, want %+v, err %v", retry, turn, err)
+	if err := client.Call(ctx, "submit", req, &retry); err != nil {
+		t.Fatalf("submit retry: %v", err)
 	}
+	if retry != ref {
+		t.Fatalf("submit retry reference: got %+v, want %+v", retry, ref)
+	}
+	var first ViewPage
+	if err := client.Call(ctx, "view", EventsRequest{TurnID: ref.ID, Limit: 1}, &first); err != nil {
+		t.Fatalf("view after sequence 0: %v", err)
+	}
+	if len(first.Events) != 1 || !first.More || first.Events[0].Kind != Accepted || first.Events[0].Sequence != turn.Events[0].Sequence {
+		t.Fatalf("view after sequence 0: got %d events, more=%t, want one accepted event with more", len(first.Events), first.More)
+	}
+	after := first.Events[0].Sequence
 	var page ViewPage
-	if err := client.Call(ctx, "view", EventsRequest{TurnID: turn.ID, Limit: 1}, &page); err != nil || len(page.Events) != 1 || !page.More {
-		t.Fatalf("first event page: %+v %v", page, err)
+	if err := client.Call(ctx, "view", EventsRequest{TurnID: ref.ID, After: after, Limit: 1}, &page); err != nil {
+		t.Fatalf("view after sequence %d: %v", after, err)
 	}
-	if err := client.Call(ctx, "view", EventsRequest{TurnID: turn.ID, After: 1, Limit: 1}, &page); err != nil || len(page.Events) != 1 || !page.Events[0].Excerpted {
-		t.Fatalf("oversized event not reachable by reference: %v", err)
+	if len(page.Events) != 1 || !page.Sealed {
+		t.Fatalf("view after sequence %d: got %d events, sealed=%t, want one sealed reply event", after, len(page.Events), page.Sealed)
 	}
+	excerpt := page.Events[0]
+	if excerpt.Kind != Assistant || !excerpt.Excerpted || excerpt.Sequence != assistant.Sequence || excerpt.OriginalBytes != len(original) {
+		t.Fatalf("view after sequence %d: got kind=%q, excerpted=%t, sequence=%d, original_bytes=%d, want assistant excerpt for sequence %d with %d bytes",
+			after, excerpt.Kind, excerpt.Excerpted, excerpt.Sequence, excerpt.OriginalBytes, assistant.Sequence, len(original))
+	}
+
 	var assembled strings.Builder
-	offset := 0
-	for {
+	assembled.Grow(len(original))
+	for offset := 0; ; {
 		var chunk EventPage
-		if err := client.Call(ctx, "event", EventRequest{TurnID: turn.ID, Sequence: 2, Offset: offset, Limit: 64 << 10}, &chunk); err != nil {
-			t.Fatal(err)
+		if err := client.Call(ctx, "event", EventRequest{TurnID: ref.ID, Sequence: excerpt.Sequence, Offset: offset, Limit: limit}, &chunk); err != nil {
+			t.Fatalf("event at byte %d: %v", offset, err)
+		}
+		if chunk.Next <= offset || chunk.Next > len(original) || chunk.Next-offset > limit {
+			t.Fatalf("event at byte %d: invalid next offset %d (limit %d, original size %d)", offset, chunk.Next, limit, len(original))
+		}
+		if chunk.Next < len(original) && !utf8.RuneStart(original[chunk.Next]) {
+			t.Fatalf("event at byte %d: next offset %d splits a UTF-8 rune", offset, chunk.Next)
+		}
+		if len(chunk.Data) != chunk.Next-offset || chunk.Done != (chunk.Next == len(original)) {
+			t.Fatalf("event at byte %d: got %d bytes, next=%d, done=%t (original size %d)", offset, len(chunk.Data), chunk.Next, chunk.Done, len(original))
 		}
 		assembled.WriteString(chunk.Data)
 		if chunk.Done {
 			break
 		}
-		if chunk.Next <= offset {
-			t.Fatal("chunk cursor stalled")
-		}
 		offset = chunk.Next
+		limit = maxEventPage
 	}
-	var original Event
-	if err := json.Unmarshal([]byte(assembled.String()), &original); err != nil {
-		t.Fatal(err)
-	}
-	var reply Message
-	if err := json.Unmarshal(original.Payload, &reply); err != nil || reply.Text != text {
-		t.Fatal("oversized original was clipped or corrupted")
+	got := assembled.String()
+	for offset, want := range original {
+		if got[offset] != want {
+			t.Fatalf("assembled event differs from the fixture at byte %d", offset)
+		}
 	}
 	clean(t, store)
 }
