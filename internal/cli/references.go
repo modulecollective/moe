@@ -466,7 +466,7 @@ func checkProposedKnowledge(root, dir string, files map[string][]byte) error {
 	}
 	for path, body := range files {
 		rel := strings.TrimPrefix(path, filepath.ToSlash(dir)+"/")
-		oid, err := git.FilteredBlob(root, path, body, true)
+		oid, err := git.FilteredBlob(root, path, body)
 		if err != nil {
 			return err
 		}
