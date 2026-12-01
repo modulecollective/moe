@@ -445,7 +445,7 @@ func TestRegisteredWorkflowLogReturnsNextCursor(t *testing.T) {
 	args := map[string]any{"project": "tele", "run": "work", "stage": "design", "limit": 1}
 	for i, expected := range []string{"first message", "final message"} {
 		q := conversation.ReadToolRequest{Generation: generation, Name: "sdlc_log", Arguments: contextRequest(t, args)}
-		var page workflowLogResult
+		var page workflowLogPage
 		if err := client.Call(t.Context(), "read_tool", q, &page); err != nil {
 			t.Fatal(err)
 		}

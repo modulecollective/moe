@@ -126,14 +126,37 @@ type workflowLogRequest struct {
 	Agent   string `json:"agent"`
 }
 
+type workflowLogSource struct {
+	Agent       string        `json:"agent,omitempty"`
+	Path        string        `json:"path,omitempty"`
+	Diagnostics string        `json:"diagnostics,omitempty"`
+	Failure     *stageFailure `json:"failure,omitempty"`
+}
+
 type workflowLogResult struct {
-	Agent       string             `json:"agent,omitempty"`
-	Path        string             `json:"path,omitempty"`
-	Diagnostics string             `json:"diagnostics,omitempty"`
-	Failure     *stageFailure      `json:"failure,omitempty"`
-	Events      []transcript.Event `json:"events,omitempty"`
-	Oversized   *oversizedLogEvent `json:"oversized,omitempty"`
-	Next        int                `json:"next,omitempty"`
+	workflowLogSource
+	Events []transcript.Event
+}
+
+type workflowLogPage struct {
+	workflowLogSource
+	Events    []workflowLogEvent `json:"events,omitempty"`
+	Oversized *oversizedLogEvent `json:"oversized,omitempty"`
+	Next      int                `json:"next,omitempty"`
+}
+
+// workflowLogEvent changes Kind's JSON value at the chat read boundary.
+type workflowLogEvent struct {
+	transcript.Event
+	Kind string
+}
+
+var logEventKindNames = map[transcript.Kind]string{
+	transcript.KindAssistantText: "assistant_text",
+	transcript.KindUserText:      "user_text",
+	transcript.KindToolCall:      "tool_call",
+	transcript.KindToolResult:    "tool_result",
+	transcript.KindSystem:        "system",
 }
 
 // logPageBudget caps the encoded events of one chat log page, matching the
@@ -145,13 +168,13 @@ const logPageBudget = 64 << 10
 // Path, Offset and Length are a ready-made read_context call for the source
 // JSONL record; Kind and Bytes describe the prepared event.
 type oversizedLogEvent struct {
-	Index  int             `json:"index"`
-	Kind   transcript.Kind `json:"kind"`
-	Bytes  int             `json:"bytes"`
-	Area   string          `json:"area"`
-	Path   string          `json:"path"`
-	Offset int64           `json:"offset"`
-	Length int64           `json:"length"`
+	Index  int    `json:"index"`
+	Kind   string `json:"kind"`
+	Bytes  int    `json:"bytes"`
+	Area   string `json:"area"`
+	Path   string `json:"path"`
+	Offset int64  `json:"offset"`
+	Length int64  `json:"length"`
 }
 
 func logReadOperation(workflow, defaultStage string) sharedOperation {
@@ -166,16 +189,16 @@ func logReadOperation(workflow, defaultStage string) sharedOperation {
 	}
 	return sharedRead("", "Read prepared transcript events for an exact "+workflow+" run and stage. Page through with offset and limit. An event too large for a page comes back as oversized with a read_context area, path and byte range; read it there, then continue from next.",
 		properties{"project": textProperty, "run": textProperty, "stage": textProperty, "agent": enumProperty("claude", "codex"), "offset": offsetProperty, "limit": limitProperty(100)},
-		required, func(_ context.Context, root string, q request) (workflowLogResult, error) {
+		required, func(_ context.Context, root string, q request) (workflowLogPage, error) {
 			if _, err := qualifiedTarget(q.Project, q.Run); err != nil {
-				return workflowLogResult{}, err
+				return workflowLogPage{}, err
 			}
 			if q.Stage == "" {
 				q.Stage = defaultStage
 			}
 			out, err := readWorkflowLog(root, workflow, q.workflowLogRequest)
 			if err != nil {
-				return out, err
+				return workflowLogPage{}, err
 			}
 			if q.Limit == 0 {
 				q.Limit = 20
@@ -189,14 +212,21 @@ func logReadOperation(workflow, defaultStage string) sharedOperation {
 // budget by itself travels alone as an oversized pointer; met mid-page, it
 // ends the page so the following call returns the pointer. Next is the
 // first event not returned, 0 at the end of the log.
-func packLogPage(root, projectID string, out workflowLogResult, offset, limit int) (workflowLogResult, error) {
-	events := out.Events
+func packLogPage(root, projectID string, log workflowLogResult, offset, limit int) (workflowLogPage, error) {
+	page := workflowLogPage{workflowLogSource: log.workflowLogSource}
+	events := log.Events
 	start := min(offset, len(events))
 	end, size := start, 2 // the encoded array's brackets
 	for end < len(events) && end-start < limit {
-		body, err := json.Marshal(events[end])
+		event := events[end]
+		kind, ok := logEventKindNames[event.Kind]
+		if !ok {
+			return page, fmt.Errorf("unknown transcript event kind %d", event.Kind)
+		}
+		view := workflowLogEvent{Event: event, Kind: kind}
+		body, err := json.Marshal(view)
 		if err != nil {
-			return out, err
+			return page, err
 		}
 		if end > start {
 			size++ // separating comma
@@ -204,28 +234,22 @@ func packLogPage(root, projectID string, out workflowLogResult, offset, limit in
 		size += len(body)
 		if size > logPageBudget {
 			if end == start {
-				rel, err := filepath.Rel(filepath.Join(root, project.Dir(projectID)), filepath.Join(root, out.Path))
+				rel, err := filepath.Rel(filepath.Join(root, project.Dir(projectID)), filepath.Join(root, log.Path))
 				if err != nil {
-					return out, err
+					return page, err
 				}
-				ev := events[end]
-				out.Oversized = &oversizedLogEvent{Index: end, Kind: ev.Kind, Bytes: len(body), Area: "bureaucracy", Path: filepath.ToSlash(rel), Offset: ev.SourceOffset, Length: ev.SourceLength}
+				page.Oversized = &oversizedLogEvent{Index: end, Kind: view.Kind, Bytes: len(body), Area: "bureaucracy", Path: filepath.ToSlash(rel), Offset: event.SourceOffset, Length: event.SourceLength}
 				end++
 			}
 			break
 		}
+		page.Events = append(page.Events, view)
 		end++
 	}
-	out.Next = 0
 	if end < len(events) {
-		out.Next = end
+		page.Next = end
 	}
-	if out.Oversized != nil {
-		out.Events = nil
-	} else {
-		out.Events = events[start:end]
-	}
-	return out, nil
+	return page, nil
 }
 
 func readWorkflowLog(root, workflow string, q workflowLogRequest) (workflowLogResult, error) {
