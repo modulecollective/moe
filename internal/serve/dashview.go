@@ -456,6 +456,15 @@ func (a *activity) panel(now time.Time) servePanelVM {
 	// Git's current queue outranks historical push outcomes, including a
 	// manual sync that recovers while serve still records a failure.
 	ahead, _ := sync.Unpushed(a.root)
+	// The sweep pause, then the Git pause, then origin: the order the CLI
+	// banner's tail carries (bannerCluster), so the two stay one string.
+	// A plain file read, no repo lock.
+	vm.Pause = pauseView(a.root, now)
+	if vm.Pause.Error != "" {
+		vm.Cluster += " · automatic sweep pause unavailable"
+	} else if vm.Pause.Active {
+		vm.Cluster += " · " + vm.Pause.Summary
+	}
 	// Read from git at render, like the ahead count, and before it on the
 	// line: the pause explains why the queue reads as it does. A probe that
 	// can't answer costs the item, not the page.

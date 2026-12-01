@@ -24,17 +24,6 @@ func pauseView(root string, now time.Time) pauseVM {
 	return pauseVM{Summary: state.Summary(now), Revision: state.Revision, Active: state.Active(now)}
 }
 
-func (s *Server) pausePanel(now time.Time) servePanelVM {
-	panel := s.activity.panel(now)
-	panel.Pause = pauseView(s.opts.Root, now)
-	if panel.Pause.Error != "" {
-		panel.Cluster += " · automatic sweep pause unavailable"
-	} else if panel.Pause.Active {
-		panel.Cluster += " · " + panel.Pause.Summary
-	}
-	return panel
-}
-
 func (s *Server) handlePause(w http.ResponseWriter, r *http.Request) {
 	revision, err := strconv.Atoi(r.FormValue("revision"))
 	if err != nil || revision < 0 {

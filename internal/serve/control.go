@@ -139,7 +139,7 @@ func (s *Server) handleRunStatuses(w http.ResponseWriter, r *http.Request) {
 				out[key] = status
 			}
 		}
-		panel := s.pausePanel(now)
+		panel := s.activity.panel(now)
 		out["__serve_cluster"] = panel.Cluster
 		out["__pulse_quota"] = s.pulseView(now, nil).Quota
 		pause := panel.Pause

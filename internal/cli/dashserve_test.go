@@ -13,6 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/serve"
+	"github.com/modulecollective/moe/internal/servepause"
 )
 
 // writeServeState plants a state file the way a running serve would.
@@ -543,6 +544,28 @@ func TestDashShowsAPausedOperationWithoutAServe(t *testing.T) {
 				t.Errorf("console = %q after --abort, want nothing", got)
 			}
 		})
+	}
+}
+
+// TestDashBannerOrdersTheSweepPauseBeforeTheGitPause: with every item
+// present the tail reads serve status · sweep pause · Git pause · origin.
+// The web PULSE line is the same string (internal/serve's
+// TestServePanelOrdersTheSweepPauseBeforeTheGitPause holds the other
+// half), so the two goldens share a fixture shape and a suffix.
+func TestDashBannerOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
+	root := aheadOfOriginRoot(t, 0)
+	// Before the Git pause: Set commits, and moe commits refuse while a
+	// merge is paused.
+	state, err := servepause.Set(root, true, nil, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.Pause(t, root, "merge", "side")
+	now := time.Now()
+	writeServeState(t, root, serve.ActivitySnapshot{Pid: os.Getpid(), Armed: true, Started: now.Add(-time.Hour)})
+
+	if got, want := serveCluster(t, root, now), " · "+state.Summary(now)+" · merge paused · 2 unpushed"; !strings.HasSuffix(got, want) {
+		t.Errorf("banner tail = %q, want it to end with %q", got, want)
 	}
 }
 

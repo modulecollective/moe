@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/servepause"
 )
 
 // panelServer is an armed serve with projects registered on disk (so the
@@ -470,6 +473,46 @@ func TestServePanelShowsAPausedOperation(t *testing.T) {
 		if strings.Contains(getBody(t, s, path), "merge paused") {
 			t.Errorf("%s still shows the pause after --abort", path)
 		}
+	}
+}
+
+// TestServePanelOrdersTheSweepPauseBeforeTheGitPause: the PULSE line is
+// the CLI banner's tail byte for byte, so with every item present it
+// reads serve status · sweep pause · Git pause · origin — the order
+// internal/cli's TestDashBannerOrdersTheSweepPauseBeforeTheGitPause pins
+// on the terminal. An unreadable pause file keeps the same slot.
+func TestServePanelOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
+	root, _ := pusherFixture(t)
+	// Before the Git pause: Set commits, and moe commits refuse while a
+	// merge is paused.
+	state, err := servepause.Set(root, true, nil, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.Pause(t, root, "merge", "side")
+	s := newTestServer(t, Options{
+		Addr: "127.0.0.1:0", Root: root, Dynamic: true,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+			return nil, 0, 0, nil, nil
+		},
+	})
+
+	// Read off the rendered board: the page is the surface, and it is
+	// where the two assembly steps used to meet.
+	pulseCluster := func() string {
+		t.Helper()
+		return htmlSection(t, getBody(t, s, "/"), "data-serve-cluster>", "</a>")
+	}
+	if got, want := pulseCluster(), " · "+state.Summary(time.Now())+" · merge paused · 2 unpushed"; !strings.HasSuffix(got, want) {
+		t.Errorf("PULSE line = %q, want it to end with %q", got, want)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, servepause.FileName), []byte("bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = " · automatic sweep pause unavailable · merge paused · 2 unpushed"
+	if got := pulseCluster(); !strings.HasSuffix(got, want) {
+		t.Errorf("PULSE line = %q, want it to end with %q", got, want)
 	}
 }
 

@@ -749,7 +749,7 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 	}
 	// From memory, not from the state file: serve holds the record, and a
 	// round trip through its own snapshot would only add a beat of lag.
-	vm.Serve = s.pausePanel(now)
+	vm.Serve = s.activity.panel(now)
 	vm.Pulse = s.pulseView(now, rows)
 	vm.InputCount = s.openPingCount("")
 	s.renderPage(w, r, "dash.html", vm)
@@ -761,7 +761,7 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 // single operator, at most 50 events, so one page and one scan beat a
 // per-project filter.
 func (s *Server) handleServePage(w http.ResponseWriter, r *http.Request) {
-	s.renderPage(w, r, "serve.html", s.pausePanel(time.Now().UTC()))
+	s.renderPage(w, r, "serve.html", s.activity.panel(time.Now().UTC()))
 }
 
 type headerVM struct {
