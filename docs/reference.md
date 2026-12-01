@@ -1079,3 +1079,12 @@ metadata migration is unsupported: it cannot preserve the new session map.
 
 Older MoE binaries do not take the run-owner lock. Stop active invocations of
 older MoE binaries when adopting this admission policy.
+
+Journal writers (notes, answers, lore, knowledge, chores, idea moves, run
+opens, capture edits, tags, closes, reopens and promotions) now commit before
+they touch the checkout, and their files must be byte-identical in the
+checkout, the index and HEAD. A write to a path with local edits, index flags
+or Git attributes that would convert its bytes is refused with nothing changed.
+If an older binary crashed mid-write, the next command refuses and names
+`.moe/conversation/effect.json`; check the run it names with `git log` and
+`git status`, then remove the file.
