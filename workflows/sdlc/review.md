@@ -145,8 +145,9 @@ Allowed values: "ready" or "blocked" — this is the ship verdict the operator r
 (agent fills: one row per followup filed in the run's followups.md — `slug` — why it's deferred; or an explicit "None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.")
 ````
 
-The canvas keeps its prose when review re-enters after a kickback;
-only the gate resets. Read `## Rounds` before you start: it is what
+When review re-enters after a kickback the canvas comes back as the
+last round left it, prose and gate both; nothing resets, so restamp
+the gate for this round. Read `## Rounds` before you start: it is what
 earlier rounds covered and which classes they named. A canvas that
 predates the section gets one — reconstruct earlier rounds from the
 findings it still carries where you can.
