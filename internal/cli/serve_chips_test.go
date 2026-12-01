@@ -100,9 +100,7 @@ func seedServeRun(t *testing.T, root, projectID, runID, workflow string) {
 		Workflow: workflow, Created: "2026-04-01",
 		Documents: map[string]*run.Document{},
 	}
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 }
 
 // TestParkedRunRowResolvesToFirstStage pins the fact the whole parked

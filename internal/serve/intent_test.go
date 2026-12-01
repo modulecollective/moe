@@ -87,9 +87,7 @@ func TestIntentReopenRouteKeepsLinksAndMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	md.Status, md.ClosedBy = run.StatusClosed, "_cabinet/pulse-1"
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 	for _, w := range []struct{ id, status string }{{"fix-a", run.StatusMerged}, {"fix-b", run.StatusInProgress}, {"unrelated", run.StatusInProgress}} {
 		seedRun(t, root, "alpha", w.id, "sdlc")
 		wm, _ := run.Load(root, "alpha", w.id)
@@ -239,9 +237,7 @@ func setStatus(t *testing.T, root, projectID, slug, status string) {
 		t.Fatal(err)
 	}
 	md.Status = status
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 }
 
 // TestNewIntentFormRendersIntentKind: /intent/new serves the shared

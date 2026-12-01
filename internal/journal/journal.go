@@ -300,7 +300,7 @@ func Commit(root string, c Change) (Result, error) {
 	if strings.TrimSpace(c.Message) == "" || len(c.Files)+len(c.Moves) == 0 {
 		return Result{}, errors.New("journal: change needs a message and at least one path")
 	}
-	if err := Guard(root); err != nil {
+	if err := guardIntent(root); err != nil {
 		return Result{}, err
 	}
 	paths := changePaths(c)

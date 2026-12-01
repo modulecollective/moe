@@ -316,7 +316,23 @@ func seedRun(t *testing.T, root, projectID, runID, workflow string) {
 		Created:   "2026-04-01",
 		Documents: map[string]*run.Document{},
 	}
-	if err := run.Save(root, md); err != nil {
+	writeRunJSON(t, root, md)
+}
+
+// writeRunJSON writes md's run.json the way run.Save does, without Save's
+// guard: these fixture roots are plain directories, and the guard asks Git
+// whether an operation is paused.
+func writeRunJSON(t *testing.T, root string, md *run.Metadata) {
+	t.Helper()
+	b, err := json.MarshalIndent(md, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, run.Dir(md.Project, md.ID), "run.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

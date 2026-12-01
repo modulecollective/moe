@@ -18,9 +18,7 @@ func reapedServer(t *testing.T, note *run.ReapNote) *Server {
 		t.Fatal(err)
 	}
 	md.Reaped = note
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 	return newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, MoeBin: "/bin/echo"})
 }
 

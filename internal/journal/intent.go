@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/modulecollective/moe/internal/atomicfile"
+	"github.com/modulecollective/moe/internal/git"
 )
 
 // intentVersion 1 was the publish-first rollback receipt of earlier
@@ -63,9 +64,27 @@ func removeIfExists(p string) error {
 	return nil
 }
 
-// Guard refuses a mutation while an intent is unrecovered. Recovery belongs
-// before the writer's first read, under the lock (repolock.With).
+// Guard refuses a mutation while an intent is unrecovered or a Git operation
+// is paused in root (the *git.PausedError, unmarked). Probing the pause here
+// lets run.Save and run.Stage refuse before writing or staging, so nothing is
+// left for the operator's continue to fold in. Recovery belongs before the
+// writer's first read, under the lock (repolock.With).
 func Guard(root string) error {
+	if err := guardIntent(root); err != nil {
+		return err
+	}
+	if p, err := git.PausedOperation(root); err != nil {
+		return err
+	} else if p != nil {
+		return p
+	}
+	return nil
+}
+
+// guardIntent is Guard without the pause probe, for Commit: a no-op change
+// still succeeds during a pause, and a real one gets the marked refusal from
+// refusePaused once Commit knows something would move.
+func guardIntent(root string) error {
 	_, err := os.Lstat(intentPathFor(root))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

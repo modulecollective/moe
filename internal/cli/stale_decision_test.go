@@ -59,9 +59,7 @@ func decisionFixture(t *testing.T) (string, *run.Metadata) {
 	t.Helper()
 	root := t.TempDir()
 	md := stageMetadata("demo", "decide", "sdlc")
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 	for _, stage := range []string{"build", "review"} {
 		path := filepath.Join(root, run.ContentPath(md.Project, md.ID, stage))
 		if stage == "build" {
@@ -90,16 +88,12 @@ func TestStalePromptLaunchesNothing(t *testing.T) {
 		{"merged", "demo/decide is now merged — nothing launched", func(t *testing.T, root string, md *run.Metadata) {
 			finished := *md
 			finished.Status = run.StatusMerged
-			if err := run.Save(root, &finished); err != nil {
-				t.Fatal(err)
-			}
+			writeRunJSON(t, root, &finished)
 		}},
 		{"closed", "demo/decide is now closed — nothing launched", func(t *testing.T, root string, md *run.Metadata) {
 			finished := *md
 			finished.Status = run.StatusClosed
-			if err := run.Save(root, &finished); err != nil {
-				t.Fatal(err)
-			}
+			writeRunJSON(t, root, &finished)
 		}},
 		{"unreadable", "demo/decide: cannot reload run state", func(t *testing.T, root string, md *run.Metadata) {
 			path := filepath.Join(root, run.Dir(md.Project, md.ID), "run.json")

@@ -1189,9 +1189,7 @@ func TestSDLCPageHidesCloseChipForTerminalRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	md.Status = run.StatusMerged
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	rr := httptest.NewRecorder()
@@ -1535,9 +1533,7 @@ func TestAdvanceRefusesTerminalRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	md.Status = run.StatusMerged
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, MoeBin: "/bin/echo"})
 
 	req := httptest.NewRequest("POST", "/run/alpha/shipped/advance", strings.NewReader(""))
@@ -1688,9 +1684,7 @@ func TestIdeaPageHiddenActionsForPromotedIdea(t *testing.T) {
 		Created:   "2026-04-01",
 		Documents: map[string]*run.Document{},
 	}
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	rr := httptest.NewRecorder()
@@ -2025,9 +2019,7 @@ func TestIdeaPageRendersCloseAndReopenActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	md.Status = run.StatusClosed
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 	rr = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea", nil))
 	if rr.Code != http.StatusOK {
@@ -2185,9 +2177,7 @@ func TestIdeaPageRendersTagChips(t *testing.T) {
 		t.Fatal(err)
 	}
 	md.PromoteTo = "sdlc"
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 	rr = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea", nil))
 	body = rr.Body.String()
@@ -2229,9 +2219,7 @@ func TestIdeaPageRendersDesignOnlyTagChip(t *testing.T) {
 		t.Fatal(err)
 	}
 	md.PromoteTo, md.DesignOnly = "sdlc", true
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	writeRunJSON(t, root, md)
 	body = page()
 	if strings.Contains(body, designOnly) {
 		t.Errorf("a design-only idea should not re-offer the rung it is on\n%s", body)

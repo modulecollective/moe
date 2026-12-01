@@ -25,9 +25,7 @@ func TestBackendSwitchRoundTrip(t *testing.T) {
 			b := registerOwned(t, "owned-b", identityB)
 			binding := loadRun(t, root, "tele", "fix-it")
 			binding.Agent = b.name
-			if err := run.Save(root, binding); err != nil {
-				t.Fatal(err)
-			}
+			writeRunJSON(t, root, binding)
 			gittest.Commit(t, root, "opposite run binding")
 			first, second := a, b
 			if reverse {
@@ -62,9 +60,7 @@ func TestBackendSwitchRoundTrip(t *testing.T) {
 			// A model-only change and clearing the reap note must both resume.
 			md := loadRun(t, root, "tele", "fix-it")
 			md.Reaped = &run.ReapNote{Doc: "design"}
-			if err := run.Save(root, md); err != nil {
-				t.Fatal(err)
-			}
+			writeRunJSON(t, root, md)
 			gittest.Commit(t, root, "reaped marker")
 			var out bytes.Buffer
 			if code := runStageSession("tele", "fix-it", "design", stageSessionOpts{Agent: a.name, Model: "another-model", SkipNextStage: true}, &out, &out); code != 0 {
@@ -171,9 +167,7 @@ func TestLegacyBackendAdoption(t *testing.T) {
 				t.Fatalf("other identity changed: %+v", doc)
 			}
 			md := &run.Metadata{ID: "r", Project: "p", Workflow: "sdlc", Documents: map[string]*run.Document{"design": doc}}
-			if err := run.Save(root, md); err != nil {
-				t.Fatal(err)
-			}
+			writeRunJSON(t, root, md)
 			reloaded := loadRun(t, root, "p", "r")
 			if reloaded.Documents["design"].Sessions["claude"] != id || reloaded.Documents["design"].Session != tc.legacy {
 				t.Fatal("adoption did not survive reload")
@@ -282,9 +276,7 @@ func TestLegacySwitchAdoptsBothBackends(t *testing.T) {
 		if err != nil || fresh || id != want {
 			t.Fatalf("%s adopted %q fresh=%v: %v", backend, id, fresh, err)
 		}
-		if err := run.Save(root, md); err != nil {
-			t.Fatal(err)
-		}
+		writeRunJSON(t, root, md)
 		md = loadRun(t, root, "p", "r")
 	}
 	if md.Documents["design"].Session != identityA || len(md.Documents["design"].Sessions) != 2 {
@@ -311,9 +303,7 @@ func TestBackendEmptyReturnPreservesSelectedSlot(t *testing.T) {
 			root, f := setupResumeFixture(t, backend)
 			md := loadRun(t, root, "tele", "fix-it")
 			md.Documents["design"] = &run.Document{Session: identityC, Sessions: map[string]string{backend: identityA, "other": identityB}}
-			if err := run.Save(root, md); err != nil {
-				t.Fatal(err)
-			}
+			writeRunJSON(t, root, md)
 			gittest.Commit(t, root, "existing backend slots")
 			if withError {
 				f.oneShotErr = errors.New("no ID returned on failure")

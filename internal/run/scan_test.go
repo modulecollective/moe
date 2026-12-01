@@ -45,7 +45,9 @@ func writeRun(t *testing.T, root, project, id, status string) {
 	if err := os.MkdirAll(filepath.Join(root, Dir(project, id)), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := Save(root, md); err != nil {
+	// writeJSON, not Save: these roots are plain directories, and Save's
+	// guard asks Git whether an operation is paused.
+	if err := writeJSON(filepath.Join(root, Dir(project, id), "run.json"), md); err != nil {
 		t.Fatal(err)
 	}
 	// Old enough that the memo trusts its stat (see scanRacyWindow);
@@ -153,7 +155,7 @@ func TestScanSeesSavedChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	md.Status = StatusInProgress
-	if err := Save(root, md); err != nil {
+	if err := writeJSON(filepath.Join(root, Dir("p", "r2"), "run.json"), md); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(scanKeys(t, mustScan(t, root)), " ")
@@ -181,7 +183,7 @@ func TestScanSeesSameLengthRewrite(t *testing.T) {
 	for i := range 200 {
 		for _, status := range []string{StatusMerged, StatusClosed} {
 			md.Status = status
-			if err := Save(root, md); err != nil {
+			if err := writeJSON(filepath.Join(root, Dir("p", "r"), "run.json"), md); err != nil {
 				t.Fatal(err)
 			}
 			if got := mustScan(t, root)[0].Status; got != status {
