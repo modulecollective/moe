@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/transcript"
 )
@@ -130,7 +132,26 @@ type workflowLogResult struct {
 	Diagnostics string             `json:"diagnostics,omitempty"`
 	Failure     *stageFailure      `json:"failure,omitempty"`
 	Events      []transcript.Event `json:"events,omitempty"`
+	Oversized   *oversizedLogEvent `json:"oversized,omitempty"`
 	Next        int                `json:"next,omitempty"`
+}
+
+// logPageBudget caps the encoded events of one chat log page, matching the
+// 64 KiB every other chat read uses and keeping any page far below the
+// local reply frame.
+const logPageBudget = 64 << 10
+
+// oversizedLogEvent stands in for one event too large for a log page. Area,
+// Path, Offset and Length are a ready-made read_context call for the source
+// JSONL record; Kind and Bytes describe the prepared event.
+type oversizedLogEvent struct {
+	Index  int             `json:"index"`
+	Kind   transcript.Kind `json:"kind"`
+	Bytes  int             `json:"bytes"`
+	Area   string          `json:"area"`
+	Path   string          `json:"path"`
+	Offset int64           `json:"offset"`
+	Length int64           `json:"length"`
 }
 
 func logReadOperation(workflow, defaultStage string) sharedOperation {
@@ -143,7 +164,7 @@ func logReadOperation(workflow, defaultStage string) sharedOperation {
 	if defaultStage == "" {
 		required = append(required, "stage")
 	}
-	return sharedRead("", "Read prepared transcript events for an exact "+workflow+" run and stage. Page through with offset and limit.",
+	return sharedRead("", "Read prepared transcript events for an exact "+workflow+" run and stage. Page through with offset and limit. An event too large for a page comes back as oversized with a read_context area, path and byte range; read it there, then continue from next.",
 		properties{"project": textProperty, "run": textProperty, "stage": textProperty, "agent": enumProperty("claude", "codex"), "offset": offsetProperty, "limit": limitProperty(100)},
 		required, func(_ context.Context, root string, q request) (workflowLogResult, error) {
 			if _, err := qualifiedTarget(q.Project, q.Run); err != nil {
@@ -159,14 +180,52 @@ func logReadOperation(workflow, defaultStage string) sharedOperation {
 			if q.Limit == 0 {
 				q.Limit = 20
 			}
-			start := min(q.Offset, len(out.Events))
-			end := start + min(q.Limit, len(out.Events)-start)
-			if end < len(out.Events) {
-				out.Next = end
-			}
-			out.Events = out.Events[start:end]
-			return out, nil
+			return packLogPage(root, q.Project, out, q.Offset, q.Limit)
 		})
+}
+
+// packLogPage keeps events from offset until it has limit of them or the
+// next would take the encoded page past logPageBudget. An event over the
+// budget by itself travels alone as an oversized pointer; met mid-page, it
+// ends the page so the following call returns the pointer. Next is the
+// first event not returned, 0 at the end of the log.
+func packLogPage(root, projectID string, out workflowLogResult, offset, limit int) (workflowLogResult, error) {
+	events := out.Events
+	start := min(offset, len(events))
+	end, size := start, 2 // the encoded array's brackets
+	for end < len(events) && end-start < limit {
+		body, err := json.Marshal(events[end])
+		if err != nil {
+			return out, err
+		}
+		if end > start {
+			size++ // separating comma
+		}
+		size += len(body)
+		if size > logPageBudget {
+			if end == start {
+				rel, err := filepath.Rel(filepath.Join(root, project.Dir(projectID)), filepath.Join(root, out.Path))
+				if err != nil {
+					return out, err
+				}
+				ev := events[end]
+				out.Oversized = &oversizedLogEvent{Index: end, Kind: ev.Kind, Bytes: len(body), Area: "bureaucracy", Path: filepath.ToSlash(rel), Offset: ev.SourceOffset, Length: ev.SourceLength}
+				end++
+			}
+			break
+		}
+		end++
+	}
+	out.Next = 0
+	if end < len(events) {
+		out.Next = end
+	}
+	if out.Oversized != nil {
+		out.Events = nil
+	} else {
+		out.Events = events[start:end]
+	}
+	return out, nil
 }
 
 func readWorkflowLog(root, workflow string, q workflowLogRequest) (workflowLogResult, error) {
