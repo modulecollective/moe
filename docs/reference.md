@@ -108,7 +108,10 @@ recent journal activity in that project and workflow.
 - `moe lore` and `moe knowledge` each offer `list`, `search`, `read`, `add` and
   `edit`. See [Knowledge topics](#knowledge-topics) for both command groups.
 - `moe sync` explicitly reconciles bureaucracy history, pushed runs, and
-  project submodule pointers.
+  project submodule pointers. Stage opens also pull bureaucracy history. If
+  that pull leaves a rebase paused on a conflict, a headless open aborts it
+  and reports the conflict. Each later open tries the pull again. Interactive
+  opens and `moe sync` leave the conflict available for manual resolution.
 - `moe <workflow> close <project>/<run>` closes a run; for `sdlc` it abandons
   the run instead of shipping it through `sdlc push`. Harvest reads the
   followups and feedback files as they are; no editor opens. Capture workflows

@@ -518,16 +518,19 @@ func RebaseRecoveryError(root string) error {
 // onto local main before the operator's first edit lands on a stale
 // canvas. Same pull command as `moe sync` (rebase + autostash, no
 // submodule recursion — `BumpProjectPointers` is sync's job, not ours)
-// but with a lighter failure policy. Rebase conflicts halt with the
-// full recovery prose so the turn never starts on a half-rebased
-// worktree; everything else (network, auth, dns) is best-effort —
-// warn one line and return nil so the operator can keep working
-// offline. The next clean auto-pull catches any divergence.
+// but with a lighter failure policy. A rebase conflict refuses the
+// open. Headless opens abort a rebase started by their own pull so
+// the next open can retry. Other pull failures warn and allow offline
+// work. The caller holds repolock across the checks, pull and abort.
 //
 // No upstream configured is a silent no-op — brand-new branches with
 // no @{u} are common during local-only setup.
-func AutoPull(root string, stdout, stderr io.Writer) error {
-	if RebaseInProgress(root) {
+func AutoPull(root string, headless bool, stdout, stderr io.Writer) error {
+	paused, err := autoPullRebaseState(root, headless)
+	if err != nil {
+		return err
+	}
+	if paused {
 		return RebaseRecoveryError(root)
 	}
 	if !HasUpstream(root) {
@@ -540,13 +543,49 @@ func AutoPull(root string, stdout, stderr io.Writer) error {
 	// misleading --reapply-cherry-picks hints. Suppress the advice; keep
 	// the bare warning. See doSync for the full rationale.
 	if err := git.Stream(root, stdout, stderr, "-c", "advice.skippedCherryPicks=false", "pull", "--rebase", "--autostash", "--no-recurse-submodules"); err != nil {
-		if RebaseInProgress(root) {
+		paused, probeErr := autoPullRebaseState(root, headless)
+		if probeErr != nil {
+			return fmt.Errorf("stage did not start after git pull failed: %w", errors.Join(err, probeErr))
+		}
+		if paused {
+			if headless {
+				return abortStagePullRebase(root, stderr, err)
+			}
 			return RebaseRecoveryError(root)
 		}
 		cliout.Printf(stderr, "[auto-sync skipped] git pull failed: %v — working offline\n", err)
 		return nil
 	}
 	return nil
+}
+
+func autoPullRebaseState(root string, headless bool) (bool, error) {
+	if !headless {
+		return RebaseInProgress(root), nil
+	}
+	paused, err := git.RebaseInProgress(root)
+	if err != nil {
+		return false, fmt.Errorf("cannot inspect rebase state in %s: %w", root, err)
+	}
+	return paused, nil
+}
+
+func abortStagePullRebase(root string, stderr io.Writer, pullErr error) error {
+	var output bytes.Buffer
+	abortErr := git.Stream(root, &output, &output, "rebase", "--abort")
+	if abortErr == nil {
+		cliout.Printf(stderr, "%s", output.String())
+		return fmt.Errorf("stage did not start. The conflicting pull was aborted in %s. The next stage open will retry. Run moe sync to resolve the conflict manually: %w", root, pullErr)
+	}
+	abortErr = fmt.Errorf("abort failed in %s. Run git status there: %w", root, abortErr)
+	if output.Len() > 0 {
+		abortErr = fmt.Errorf("%w\n%s", abortErr, strings.TrimSpace(output.String()))
+	}
+	paused, probeErr := autoPullRebaseState(root, true)
+	if paused {
+		probeErr = RebaseRecoveryError(root)
+	}
+	return errors.Join(fmt.Errorf("stage did not start because git pull stopped with a rebase conflict: %w", pullErr), abortErr, probeErr)
 }
 
 // Unpushed counts the commits local main holds that its upstream

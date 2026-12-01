@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -41,17 +42,13 @@ var pausedStates = []PausedError{
 // and one in its main checkout are independent. A probe failure is returned
 // as the error: neither a pause nor its absence.
 func PausedOperation(dir string) (*PausedError, error) {
-	args := []string{"rev-parse", "--path-format=absolute"}
+	names := make([]string, 0, len(pausedStates))
 	for _, s := range pausedStates {
-		args = append(args, "--git-path", s.State)
+		names = append(names, s.State)
 	}
-	out, err := Output(dir, args...)
+	paths, err := operationPaths(dir, names...)
 	if err != nil {
 		return nil, err
-	}
-	paths := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	if len(paths) != len(pausedStates) {
-		return nil, fmt.Errorf("git: rev-parse returned %d paths for %d state names", len(paths), len(pausedStates))
 	}
 	for i, s := range pausedStates {
 		_, err := os.Lstat(paths[i])
@@ -64,6 +61,51 @@ func PausedOperation(dir string) (*PausedError, error) {
 		}
 	}
 	return nil, nil
+}
+
+// RebaseInProgress checks both rebase backends in dir's worktree. An
+// inspection failure or unexpected state path cannot establish ownership.
+func RebaseInProgress(dir string) (bool, error) {
+	paths, err := operationPaths(dir, "rebase-merge", "rebase-apply")
+	if err != nil {
+		return false, err
+	}
+	var rebase bool
+	for _, path := range paths {
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if !info.IsDir() {
+			return false, fmt.Errorf("git: expected a rebase state directory at %s", path)
+		}
+		rebase = true
+	}
+	return rebase, nil
+}
+
+func operationPaths(dir string, names ...string) ([]string, error) {
+	args := []string{"rev-parse", "--path-format=absolute"}
+	for _, name := range names {
+		args = append(args, "--git-path", name)
+	}
+	out, err := Output(dir, args...)
+	if err != nil {
+		return nil, err
+	}
+	paths := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(paths) != len(names) {
+		return nil, fmt.Errorf("git: rev-parse returned %d paths for %d state names", len(paths), len(names))
+	}
+	for _, path := range paths {
+		if !filepath.IsAbs(path) {
+			return nil, fmt.Errorf("git: rev-parse returned a non-absolute state path %q", path)
+		}
+	}
+	return paths, nil
 }
 
 // refuseCommitWhilePaused is the exec-point check: a git commit started

@@ -2,15 +2,21 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/journal"
+	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/sync"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 // syncFixture is a bureaucracy with one or more submodules mounted as
@@ -402,6 +408,18 @@ func (f *syncFixture) originHead() string {
 	return gittest.Output(f.t, f.origin, "rev-parse", "main")
 }
 
+func (f *syncFixture) divergeBureaucracy() {
+	f.t.Helper()
+	f.initBureaucracyOrigin()
+	writeFile(f.t, filepath.Join(f.root, "shared.txt"), "base\n")
+	writeFile(f.t, filepath.Join(f.root, "draft.txt"), "base draft\n")
+	gittest.Run(f.t, f.root, "add", "shared.txt", "draft.txt")
+	gittest.Run(f.t, f.root, "commit", "-m", "base: shared and draft")
+	gittest.Run(f.t, f.root, "push", "origin", "main")
+	gittest.WriteAndCommit(f.t, f.root, "shared.txt", "local\n", "local: rewrite shared.txt")
+	f.advanceBureaucracyOrigin("shared.txt", "remote\n", "remote: rewrite shared.txt")
+}
+
 func TestDoSyncRebasesOverDivergedRemote(t *testing.T) {
 	f := newSyncFixture(t)
 	f.initBureaucracyOrigin()
@@ -521,23 +539,7 @@ func TestDoSyncDedupesDuplicateBumpQuietly(t *testing.T) {
 
 func TestDoSyncRebaseConflictHaltsWithRecovery(t *testing.T) {
 	f := newSyncFixture(t)
-	f.initBureaucracyOrigin()
-
-	// Seed a shared file on both sides so the rebase has a hunk to
-	// conflict on.
-	shared := filepath.Join(f.root, "shared.txt")
-	writeFile(t, shared, "base\n")
-	gittest.Run(t, f.root, "add", "shared.txt")
-	gittest.Run(t, f.root, "commit", "-m", "base: add shared.txt")
-	gittest.Run(t, f.root, "push", "origin", "main")
-
-	// Local: rewrite shared.txt.
-	writeFile(t, shared, "local\n")
-	gittest.Run(t, f.root, "add", "shared.txt")
-	gittest.Run(t, f.root, "commit", "-m", "local: rewrite shared.txt")
-
-	// Remote: rewrite the same line independently.
-	f.advanceBureaucracyOrigin("shared.txt", "remote\n", "remote: rewrite shared.txt")
+	f.divergeBureaucracy()
 
 	var stdout, stderr bytes.Buffer
 	err := doSync(f.root, &stdout, &stderr)
@@ -631,7 +633,7 @@ func TestAutoPullPullsRebasedRemoteHead(t *testing.T) {
 	remoteSHA := f.advanceBureaucracyOrigin("remote.txt", "remote\n", "remote: add remote.txt")
 
 	var stdout, stderr bytes.Buffer
-	if err := sync.AutoPull(f.root, &stdout, &stderr); err != nil {
+	if err := sync.AutoPull(f.root, true, &stdout, &stderr); err != nil {
 		t.Fatalf("AutoPull: %v\nstdout=%s\nstderr=%s", err, stdout.String(), stderr.String())
 	}
 	if got := f.bureaucracyHead(); got != remoteSHA {
@@ -645,7 +647,7 @@ func TestAutoPullNoUpstreamIsSilentNoop(t *testing.T) {
 
 	headBefore := f.bureaucracyHead()
 	var stdout, stderr bytes.Buffer
-	if err := sync.AutoPull(f.root, &stdout, &stderr); err != nil {
+	if err := sync.AutoPull(f.root, true, &stdout, &stderr); err != nil {
 		t.Fatalf("AutoPull: %v\nstderr=%s", err, stderr.String())
 	}
 	if f.bureaucracyHead() != headBefore {
@@ -668,7 +670,7 @@ func TestAutoPullRefusesWhenRebaseInProgress(t *testing.T) {
 	headBefore := f.bureaucracyHead()
 
 	var stdout, stderr bytes.Buffer
-	err := sync.AutoPull(f.root, &stdout, &stderr)
+	err := sync.AutoPull(f.root, false, &stdout, &stderr)
 	if err == nil {
 		t.Fatal("AutoPull: expected refusal on pre-existing rebase")
 	}
@@ -680,38 +682,6 @@ func TestAutoPullRefusesWhenRebaseInProgress(t *testing.T) {
 	}
 	if f.bureaucracyHead() != headBefore {
 		t.Fatal("HEAD moved despite refusal")
-	}
-}
-
-// TestAutoPullHaltsOnRebaseConflict: divergent commits on the same path
-// cause a real rebase conflict; AutoPull halts with the recovery prose,
-// leaving the worktree mid-rebase for the operator to resolve.
-func TestAutoPullHaltsOnRebaseConflict(t *testing.T) {
-	f := newSyncFixture(t)
-	f.initBureaucracyOrigin()
-
-	shared := filepath.Join(f.root, "shared.txt")
-	writeFile(t, shared, "base\n")
-	gittest.Run(t, f.root, "add", "shared.txt")
-	gittest.Run(t, f.root, "commit", "-m", "base: add shared.txt")
-	gittest.Run(t, f.root, "push", "origin", "main")
-
-	writeFile(t, shared, "local\n")
-	gittest.Run(t, f.root, "add", "shared.txt")
-	gittest.Run(t, f.root, "commit", "-m", "local: rewrite shared.txt")
-
-	f.advanceBureaucracyOrigin("shared.txt", "remote\n", "remote: rewrite shared.txt")
-
-	var stdout, stderr bytes.Buffer
-	err := sync.AutoPull(f.root, &stdout, &stderr)
-	if err == nil {
-		t.Fatalf("AutoPull: expected halt on conflict\nstdout=%s\nstderr=%s", stdout.String(), stderr.String())
-	}
-	if !sync.RebaseInProgress(f.root) {
-		t.Fatal("expected worktree left mid-rebase for operator")
-	}
-	if !strings.Contains(err.Error(), "rebase --continue") {
-		t.Fatalf("recovery hint missing: %v", err)
 	}
 }
 
@@ -730,6 +700,7 @@ func TestOpenStageSessionRunsAutoPullBeforeSessionOpen(t *testing.T) {
 		RunSlug:     "auto-pull-test",
 		DocID:       "design",
 		LockPurpose: "stage",
+		Headless:    true,
 	}
 	var stdout, stderr bytes.Buffer
 	sess, closeSess, _, err := openStageSession(f.root, in, &stdout, &stderr)
@@ -818,26 +789,9 @@ func TestCloseSessLandsOnLocalMainWithoutPushing(t *testing.T) {
 	}
 }
 
-// TestOpenStageSessionRefusesOnRebaseConflict pins the halt-loud
-// contract: if auto-pull hits a rebase conflict, the session never
-// opens. No worktree, no branch — the operator resolves the conflict
-// before any turn starts.
-func TestOpenStageSessionRefusesOnRebaseConflict(t *testing.T) {
+func TestOpenStageSessionInteractivePreservesRebaseConflict(t *testing.T) {
 	f := newSyncFixture(t)
-	f.initBureaucracyOrigin()
-
-	// Set up divergent commits on the same path so the pull rebase
-	// conflicts.
-	shared := filepath.Join(f.root, "shared.txt")
-	writeFile(t, shared, "base\n")
-	gittest.Run(t, f.root, "add", "shared.txt")
-	gittest.Run(t, f.root, "commit", "-m", "base: shared")
-	gittest.Run(t, f.root, "push", "origin", "main")
-
-	writeFile(t, shared, "local\n")
-	gittest.Run(t, f.root, "add", "shared.txt")
-	gittest.Run(t, f.root, "commit", "-m", "local: shared")
-	f.advanceBureaucracyOrigin("shared.txt", "remote\n", "remote: shared")
+	f.divergeBureaucracy()
 
 	in := stageTurnInputs{
 		Project:     "moe",
@@ -845,19 +799,221 @@ func TestOpenStageSessionRefusesOnRebaseConflict(t *testing.T) {
 		DocID:       "design",
 		LockPurpose: "stage",
 	}
+	err, _ := f.refusedStageOpen(in)
+	requireSyncText(t, err.Error(), "rebase --continue", "rebase --abort", "shared.txt")
+	f.assertHeadlessKeepsPausedRebase(in)
+}
+
+func TestOpenStageSessionHeadlessAbortsAndRetriesPull(t *testing.T) {
+	for _, backend := range []string{"merge", "apply"} {
+		t.Run(backend, func(t *testing.T) {
+			f := newSyncFixture(t)
+			in := stageTurnInputs{
+				Project:     "moe",
+				RunSlug:     "auto-pull-conflict",
+				DocID:       "design",
+				LockPurpose: "stage",
+				Headless:    true,
+			}
+			trailerstest.SeedRun(t, f.root, in.Project, in.RunSlug, "sdlc", run.StatusInProgress)
+			f.divergeBureaucracy()
+			gittest.Run(t, f.root, "config", "rebase.backend", backend)
+			t.Setenv("LC_ALL", "C")
+			local, upstream := f.bureaucracyHead(), f.originHead()
+			const draft = "unrelated unstaged draft\n"
+			draftPath := filepath.Join(f.root, "draft.txt")
+			writeFile(t, draftPath, draft)
+			validations := 0
+			in.ValidateEntry = func(*run.Metadata) error {
+				validations++
+				return nil
+			}
+
+			for attempt := 1; attempt <= 2; attempt++ {
+				err, output := f.refusedStageOpen(in)
+				requireSyncText(t, err.Error(), "stage did not start", "conflicting pull was aborted", "next stage open will retry", "moe sync")
+				requireSyncText(t, output, "CONFLICT", "shared.txt", "Applied autostash")
+				if f.bureaucracyHead() != local || f.originHead() != upstream ||
+					gittest.Output(t, f.root, "symbolic-ref", "--short", "HEAD") != "main" {
+					t.Fatalf("attempt %d changed the original branch or tips", attempt)
+				}
+				if paused, err := git.RebaseInProgress(f.root); err != nil || paused {
+					t.Fatalf("attempt %d left rebase state: paused=%v, err=%v", attempt, paused, err)
+				}
+				if got := gittest.Output(t, f.root, "ls-files", "-u"); got != "" {
+					t.Fatalf("attempt %d left unmerged index entries: %s", attempt, got)
+				}
+				if got, err := git.Output(f.root, "status", "--porcelain", "--", "draft.txt"); err != nil || got != " M draft.txt\n" {
+					t.Fatalf("attempt %d did not keep the draft unstaged: %q, %v", attempt, got, err)
+				}
+				if got, err := os.ReadFile(draftPath); err != nil || string(got) != draft {
+					t.Fatalf("attempt %d lost the draft: %q, %v", attempt, got, err)
+				}
+			}
+			if validations != 0 {
+				t.Fatalf("entry validation ran on a failed pull %d times", validations)
+			}
+
+			// A real journal writer can land between the failed open and retry.
+			if err := repolock.With(f.root, repolock.Options{Purpose: "test-journal"}, func() error {
+				_, err := journal.Commit(f.root, journal.Change{
+					Message: "Record unrelated journal entry",
+					Files:   map[string][]byte{"note.txt": []byte("journal write survived\n")},
+				})
+				return err
+			}); err != nil {
+				t.Fatalf("journal write after abort: %v", err)
+			}
+			upstream = f.advanceBureaucracyOrigin("shared.txt", "local\n", "remote: reconcile shared.txt")
+			var stdout, stderr bytes.Buffer
+			sess, _, cancel, err := openStageSession(f.root, in, &stdout, &stderr)
+			if err != nil {
+				t.Fatalf("open after reconciliation: %v\nstdout=%s\nstderr=%s", err, &stdout, &stderr)
+			}
+			t.Cleanup(func() {
+				if err := cancel(); err != nil {
+					t.Error(err)
+				}
+			})
+			if validations != 1 || !git.Probe(sess.WorktreePath, "merge-base", "--is-ancestor", upstream, "HEAD") {
+				t.Fatalf("retry did not admit the reconciled stage: validations=%d", validations)
+			}
+			if got := gittest.Output(t, sess.WorktreePath, "show", "HEAD:note.txt"); got != "journal write survived" {
+				t.Fatalf("unrelated journal entry missing from admitted session: %q", got)
+			}
+			if got, err := os.ReadFile(draftPath); err != nil || string(got) != draft {
+				t.Fatalf("retry lost the draft: %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestOpenStageSessionHeadlessPullRecoveryFailures(t *testing.T) {
+	for _, failure := range []string{"abort", "before-pull", "after-pull"} {
+		t.Run(failure, func(t *testing.T) {
+			f := newSyncFixture(t)
+			f.divergeBureaucracy()
+			gittest.Run(t, f.root, "config", "rebase.backend", "merge")
+			t.Setenv("LC_ALL", "C")
+			in := stageTurnInputs{
+				Project:     "moe",
+				RunSlug:     "auto-pull-conflict",
+				DocID:       "design",
+				LockPurpose: "stage",
+				Headless:    true,
+			}
+			local := f.bureaucracyHead()
+			attempts := failStagePullCommand(t, failure)
+			err, output := f.refusedStageOpen(in)
+			if failure == "abort" {
+				requireSyncText(t, err.Error(), "git pull", "rebase conflict", "git rebase --abort", "injected abort failure", f.root, "git status", "rebase --continue")
+				requireSyncText(t, output, "CONFLICT", "shared.txt")
+				f.assertHeadlessKeepsPausedRebase(in)
+				if got, err := os.ReadFile(attempts); err != nil || string(got) != "abort\n" {
+					t.Fatalf("expected exactly one abort for two opens, got %q, %v", got, err)
+				}
+				return
+			}
+
+			requireSyncText(t, err.Error(), "cannot inspect rebase state", "injected state probe failure", f.root)
+			if _, err := os.Stat(attempts); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("state probe failure authorized an abort: %v", err)
+			}
+			if failure == "before-pull" {
+				if output != "" || f.bureaucracyHead() != local || sync.RebaseInProgress(f.root) {
+					t.Fatalf("preflight failure allowed a pull: %s", output)
+				}
+			} else {
+				requireSyncText(t, err.Error(), "git pull failed")
+				requireSyncText(t, output, "CONFLICT", "shared.txt")
+				if !sync.RebaseInProgress(f.root) {
+					t.Fatal("post-pull probe failure lost the paused rebase")
+				}
+			}
+		})
+	}
+}
+
+func failStagePullCommand(t *testing.T, failure string) string {
+	t.Helper()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	attempts := filepath.Join(dir, "abort-attempts")
+	t.Setenv("TEST_STAGE_PULL_REAL_GIT", realGit)
+	t.Setenv("TEST_STAGE_PULL_FAILURE", failure)
+	t.Setenv("TEST_STAGE_PULL_ABORTS", attempts)
+	shim := `#!/bin/sh
+if [ "$1" = rebase ] && [ "$2" = --abort ]; then
+  printf 'abort\n' >> "$TEST_STAGE_PULL_ABORTS"
+  if [ "$TEST_STAGE_PULL_FAILURE" = abort ]; then
+    printf 'injected abort failure\n' >&2
+    exit 71
+  fi
+fi
+if [ "$1" = rev-parse ] && [ "$4" = rebase-merge ]; then
+  if [ "$TEST_STAGE_PULL_FAILURE" = before-pull ] ||
+     { [ "$TEST_STAGE_PULL_FAILURE" = after-pull ] && [ -d .git/rebase-merge ]; }; then
+    printf 'injected state probe failure\n' >&2
+    exit 72
+  fi
+fi
+exec "$TEST_STAGE_PULL_REAL_GIT" "$@"
+`
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return attempts
+}
+
+func (f *syncFixture) refusedStageOpen(in stageTurnInputs) (error, string) {
+	f.t.Helper()
 	var stdout, stderr bytes.Buffer
-	_, _, _, err := openStageSession(f.root, in, &stdout, &stderr)
+	sess, _, cancel, err := openStageSession(f.root, in, &stdout, &stderr)
 	if err == nil {
-		t.Fatal("openStageSession: expected refusal on rebase conflict")
+		if cancelErr := cancel(); cancelErr != nil {
+			f.t.Error(cancelErr)
+		}
+		f.t.Fatalf("expected stage refusal, got session %+v\nstdout=%s\nstderr=%s", sess, &stdout, &stderr)
 	}
-	if !strings.Contains(err.Error(), "rebase --continue") {
-		t.Fatalf("error missing recovery prose: %v", err)
+	branch := session.BranchName(in.Project, in.RunSlug, in.DocID)
+	if refs := gittest.Output(f.t, f.root, "for-each-ref", "refs/heads/"+branch); refs != "" {
+		f.t.Fatalf("stage refusal left session refs: %s", refs)
 	}
-	// No session branch should exist — Open never ran.
-	branch := "session/moe/auto-pull-conflict/design"
-	wt := gittest.Output(t, f.root, "worktree", "list")
-	if strings.Contains(wt, branch) {
-		t.Fatalf("session worktree was created despite auto-pull halt:\n%s", wt)
+	if trees := gittest.Output(f.t, f.root, "worktree", "list", "--porcelain"); strings.Count("\n"+trees, "\nworktree ") != 1 {
+		f.t.Fatalf("stage refusal left a session worktree:\n%s", trees)
+	}
+	if _, err := os.Stat(session.ClaimPath(f.root, in.Project, in.RunSlug, in.DocID)); !errors.Is(err, os.ErrNotExist) {
+		f.t.Fatalf("stage refusal left a session claim: %v", err)
+	}
+	return err, stdout.String() + stderr.String()
+}
+
+func (f *syncFixture) assertHeadlessKeepsPausedRebase(in stageTurnInputs) {
+	f.t.Helper()
+	before := f.bureaucracyHead()
+	unmerged := gittest.Output(f.t, f.root, "ls-files", "-u")
+	if !sync.RebaseInProgress(f.root) || unmerged == "" {
+		f.t.Fatal("expected a paused rebase with unmerged index entries")
+	}
+	in.Headless = true
+	err, output := f.refusedStageOpen(in)
+	requireSyncText(f.t, err.Error(), "rebase is in progress", "rebase --continue", "rebase --abort", "shared.txt")
+	if f.bureaucracyHead() != before || gittest.Output(f.t, f.root, "ls-files", "-u") != unmerged ||
+		!sync.RebaseInProgress(f.root) || output != "" {
+		f.t.Fatalf("headless open disturbed the existing rebase: %s", output)
+	}
+}
+
+func requireSyncText(t *testing.T, output string, fragments ...string) {
+	t.Helper()
+	for _, fragment := range fragments {
+		if !strings.Contains(output, fragment) {
+			t.Errorf("missing %q in:\n%s", fragment, output)
+		}
 	}
 }
 
@@ -872,7 +1028,7 @@ func TestAutoPullWarnsAndContinuesOnNetworkFailure(t *testing.T) {
 
 	headBefore := f.bureaucracyHead()
 	var stdout, stderr bytes.Buffer
-	if err := sync.AutoPull(f.root, &stdout, &stderr); err != nil {
+	if err := sync.AutoPull(f.root, true, &stdout, &stderr); err != nil {
 		t.Fatalf("AutoPull returned %v; should warn and continue on network failure", err)
 	}
 	if f.bureaucracyHead() != headBefore {

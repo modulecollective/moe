@@ -1175,9 +1175,8 @@ type stageTurnInputs struct {
 	// "-open" / "-close" for the two short-held windows.
 	LockPurpose string
 	// Headless reports that nobody is waiting on this turn — a cascade
-	// driver, a heartbeat sweep's child. openStageSession reads it to
-	// pick the lock budget for both windows; see the budget comment
-	// there for why an unattended caller gets the cron number.
+	// driver, a heartbeat sweep's child. It sets the stage lock budget
+	// and permits the opener to abort a rebase started by its own pull.
 	Headless bool
 	// BuildSpec resolves the per-turn parameters once the worktree is
 	// open. Errors abort with a stderr report and exit code 1.
@@ -1548,7 +1547,7 @@ func runStageTurn(root string, in stageTurnInputs, stdout, stderr io.Writer) (co
 // in runStageTurn is one `_ = closeSess(...)` line, and adding a new
 // path can't drift the lock purpose / Run key away from the open side.
 //
-// An auto-pull runs inside the open window, before session.Open, so the
+// An auto-pull runs inside the open window, before session.Reserve, so the
 // operator's first edit lands on current state; a rebase-conflict there
 // refuses-loud (the turn never starts) and a network failure warns and
 // continues. The close window has no network leg of its own — the turn
@@ -1563,7 +1562,7 @@ func openStageSession(root string, in stageTurnInputs, stdout, stderr io.Writer)
 	var sess *session.Session
 	var release func()
 	err := repolock.With(root, stageLockOptions(in, "open"), func() error {
-		if err := sync.AutoPull(root, stdout, stderr); err != nil {
+		if err := sync.AutoPull(root, in.Headless, stdout, stderr); err != nil {
 			return err
 		}
 		if in.ValidateEntry != nil {
