@@ -64,8 +64,87 @@ func TestRender_ElidesLongToolOutput(t *testing.T) {
 	}
 }
 
+func TestRender_ElidesToolOutputByBytes(t *testing.T) {
+	head := strings.Repeat("h", 1024)
+	tail := strings.Repeat("t", 1024)
+	runeExcerpt := strings.Repeat("界", 341)
+	ordinaryLine := strings.Repeat("x", 298) + "  "
+	continuations := strings.Repeat("\x80", 1020)
+	tests := []struct {
+		name     string
+		output   string
+		maxLines int
+		want     string
+	}{
+		{
+			name:   "single line of 1 MiB",
+			output: head + strings.Repeat("x", (1<<20)-2048) + tail,
+			want:   "    " + head + "\n    [1022 KiB elided]\n    " + tail + "\n",
+		},
+		{
+			name:   "rune boundaries count omitted bytes",
+			output: strings.Repeat("界", 1024),
+			want:   "    " + runeExcerpt + "\n    [2 KiB elided]\n    " + runeExcerpt + "\n",
+		},
+		{
+			name:   "line and byte caps",
+			output: head + "x" + head + "\n" + strings.Repeat("short\n", 98) + tail + "x" + tail,
+			want: "    " + head + "\n    [1 KiB elided]\n    " + head + "\n" +
+				strings.Repeat("    short\n", 7) + "    [84 lines elided]\n" + strings.Repeat("    short\n", 7) +
+				"    " + tail + "\n    [1 KiB elided]\n    " + tail + "\n",
+		},
+		{
+			name:   "at byte cap",
+			output: head + tail,
+			want:   "    " + head + tail + "\n",
+		},
+		{
+			name:   "one byte over cap",
+			output: head + "x" + tail,
+			want:   "    " + head + "\n    [1 KiB elided]\n    " + tail + "\n",
+		},
+		{
+			name:     "excerpts meet",
+			output:   strings.Repeat("first\n", 7) + head + "x" + tail + "\n" + strings.Repeat("last\n", 8),
+			maxLines: 1,
+			want: strings.Repeat("    first\n", 7) + "    " + head + "\n    [1 KiB elided]\n    " + tail + "\n" +
+				strings.Repeat("    last\n", 8),
+		},
+		{
+			name:   "ordinary multiline output",
+			output: strings.Repeat(ordinaryLine+"\n", 40),
+			want:   strings.Repeat("    "+ordinaryLine+"\n", 40),
+		},
+		{
+			name:   "only trailing newlines",
+			output: strings.Repeat("\n", 2049),
+			want:   "    \n",
+		},
+		{
+			name:   "malformed UTF-8 bounds the cut search",
+			output: strings.Repeat("\x80", 4096),
+			want:   "    " + continuations + "\n    [3 KiB elided]\n    " + continuations + "\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			events := []Event{{Kind: KindToolResult, Output: tt.output}}
+			if err := Render(&buf, events, RenderOptions{MaxOutputLines: tt.maxLines}); err != nil {
+				t.Fatalf("render: %v", err)
+			}
+			got := buf.String()
+			if got != tt.want {
+				t.Fatalf("rendered %d bytes, want %d. Rendered %d byte markers and %d line markers",
+					len(got), len(tt.want), strings.Count(got, "KiB elided]"), strings.Count(got, "lines elided]"))
+			}
+		})
+	}
+}
+
 func TestRender_NoElisionWhenDisabled(t *testing.T) {
-	output := strings.Repeat("x\n", 100)
+	longLine := strings.Repeat("x", 1<<20)
+	output := longLine + "\n" + strings.Repeat("short\n", 99)
 	events := []Event{
 		{Kind: KindToolResult, CallID: "c1", Output: output},
 	}
@@ -73,8 +152,9 @@ func TestRender_NoElisionWhenDisabled(t *testing.T) {
 	if err := Render(&buf, events, RenderOptions{MaxOutputLines: -1}); err != nil {
 		t.Fatalf("render: %v", err)
 	}
-	if strings.Contains(buf.String(), "elided") {
-		t.Errorf("expected no elision with MaxOutputLines=-1")
+	want := "    " + longLine + "\n" + strings.Repeat("    short\n", 99)
+	if got := buf.String(); got != want {
+		t.Errorf("expected no elision with MaxOutputLines=-1, rendered %d bytes, want %d", len(got), len(want))
 	}
 }
 

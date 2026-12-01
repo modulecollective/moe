@@ -3,7 +3,9 @@ package transcript
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // RenderOptions tune the renderer's output. Zero-value defaults are
@@ -11,9 +13,9 @@ import (
 // auto-tail both want. Future verbose modes (thinking, raw JSON) hook
 // in here without touching the call site.
 type RenderOptions struct {
-	// MaxOutputLines caps how many lines of tool output to print
-	// before eliding the middle. Zero means use the package default.
-	// Negative means no elision.
+	// MaxOutputLines controls when to elide the middle lines of tool output.
+	// Each retained line also has a byte cap. Zero uses the default line
+	// limit. Negative disables both forms of elision.
 	MaxOutputLines int
 }
 
@@ -24,6 +26,9 @@ const (
 	// while collapsing the middle of a long file read or test-runner
 	// dump that nobody scrolls through anyway.
 	defaultMaxOutputLines = 40
+	// 2 KiB leaves room for long compiler commands and errors while
+	// keeping a single line of minified JSON from flooding the terminal.
+	maxOutputLineBytes = 2 << 10
 	// elisionHead / elisionTail are the per-side counts when elision
 	// kicks in. 8/8 keeps both ends meaningful for shell output where
 	// the early lines establish what was happening and the late lines
@@ -161,28 +166,46 @@ func writeIndented(w io.Writer, s, indent string) error {
 	return nil
 }
 
-// elide collapses s to its head and tail when it exceeds maxLines.
-// Returns s unchanged when it's short enough or when maxLines is
-// negative (caller opted out of elision). Adds a "[N lines elided]"
-// marker between the kept halves so the operator knows something is
-// missing rather than wondering why a 500-line file read looks tiny.
+// elide keeps the head and tail when the output exceeds maxLines and
+// the excerpts would leave a gap. Each kept line is capped by bytes.
+// Markers report omitted lines and bytes. A negative maxLines disables
+// both caps.
 func elide(s string, maxLines int) string {
 	if s == "" || maxLines < 0 {
 		return s
 	}
-	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
-	if len(lines) <= maxLines {
+	body := strings.TrimRight(s, "\n")
+	lines := strings.Split(body, "\n")
+	elided := 0
+	if len(lines) > maxLines && len(lines) > elisionHead+elisionTail {
+		elided = len(lines) - elisionHead - elisionTail
+		lines = append(lines[:elisionHead], lines[len(lines)-elisionTail:]...)
+	} else if len(body) <= maxOutputLineBytes {
 		return s
 	}
-	if elisionHead+elisionTail >= len(lines) {
-		return s
+	for i, line := range lines {
+		lines[i] = elideLine(line)
 	}
-	head := lines[:elisionHead]
-	tail := lines[len(lines)-elisionTail:]
-	elided := len(lines) - elisionHead - elisionTail
-	parts := make([]string, 0, len(head)+1+len(tail))
-	parts = append(parts, head...)
-	parts = append(parts, fmt.Sprintf("[%d lines elided]", elided))
-	parts = append(parts, tail...)
-	return strings.Join(parts, "\n")
+	if elided > 0 {
+		lines = slices.Insert(lines, elisionHead, fmt.Sprintf("[%d lines elided]", elided))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func elideLine(line string) string {
+	if len(line) <= maxOutputLineBytes {
+		return line
+	}
+	head := maxOutputLineBytes / 2
+	tail := len(line) - maxOutputLineBytes/2
+	// Move inward to rune boundaries. Bound the search for malformed UTF-8.
+	for i := 0; i < utf8.UTFMax && !utf8.RuneStart(line[head]); i++ {
+		head--
+	}
+	for i := 0; i < utf8.UTFMax && !utf8.RuneStart(line[tail]); i++ {
+		tail++
+	}
+	// Round up so a barely-over-cap line reports at least 1 KiB.
+	kib := 1 + (tail-head-1)/1024
+	return line[:head] + fmt.Sprintf("\n[%d KiB elided]\n", kib) + line[tail:]
 }
