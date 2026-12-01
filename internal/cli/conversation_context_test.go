@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -94,6 +95,34 @@ func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) 
 	}
 	if _, err := callback(context.Background(), contextRequest(t, map[string]any{"project": "missing", "offset": 0, "limit": 1})); err == nil {
 		t.Fatal("unknown project looked like an empty board")
+	}
+}
+
+// A merge paused in the root refuses every moe commit, so chat's state page
+// carries it: the item in Automation, beside the board's other status, and
+// the way out in Warnings, so the agent can relay more than three words.
+// Aborting clears both.
+func TestConversationStateCarriesAPausedOperation(t *testing.T) {
+	root := conversationContextFixture(t)
+	gittest.Run(t, root, "branch", "-M", "main")
+	gittest.Pause(t, root, "merge", "side")
+	read := func() conversationStatePage {
+		t.Helper()
+		page, err := conversationReadState(context.Background(), root, stateRequest{Offset: 0, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	want := "git: merge paused in the bureaucracy; moe commits refuse until git merge --continue or --abort"
+	page := read()
+	if !strings.Contains(page.Automation, "merge paused") || !slices.Contains(page.Warnings, want) {
+		t.Fatalf("automation = %q, warnings = %q; want the paused item and %q", page.Automation, page.Warnings, want)
+	}
+	gittest.Run(t, root, "merge", "--abort")
+	page = read()
+	if strings.Contains(page.Automation, "paused") || slices.Contains(page.Warnings, want) {
+		t.Fatalf("after --abort: automation = %q, warnings = %q", page.Automation, page.Warnings)
 	}
 }
 

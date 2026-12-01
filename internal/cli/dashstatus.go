@@ -93,6 +93,10 @@ func dashStatusReports(snap DashSnapshot, gatherErr error, st serveState, filter
 	if snap.SessionError != nil {
 		health = append(health, "Session observation failed: "+snap.SessionError.Error())
 	}
+	// Independent of serve liveness: read from git at render.
+	if st.paused != nil {
+		health = append(health, "Bureaucracy: "+st.paused.Summary()+"; moe commits refuse")
+	}
 	serveKnown := true
 	switch {
 	case st.err != nil:

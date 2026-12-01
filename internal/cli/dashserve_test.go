@@ -509,3 +509,54 @@ func TestDashBannerNamesTheHost(t *testing.T) {
 		t.Errorf("dead banner = %q, want no host on it", got)
 	}
 }
+
+// TestDashShowsAPausedOperationWithoutAServe: a merge, pick, revert or
+// rebase stopped in the root refuses every moe commit, so the board says so
+// whether or not serve is running — no state file is planted here. The
+// item rides beside the origin count rather than replacing it, because a
+// paused merge still leaves real commits waiting; a rebase reads 0
+// unpushed, so the pause is the only item. Aborting clears both.
+func TestDashShowsAPausedOperationWithoutAServe(t *testing.T) {
+	for _, tc := range []struct {
+		op             []string
+		cluster, issue string
+	}{
+		{[]string{"merge", "side"}, "merge paused · 2 unpushed",
+			"git: merge paused in the bureaucracy; moe commits refuse until git merge --continue or --abort"},
+		{[]string{"rebase", "main"}, "rebase paused",
+			"git: rebase paused in the bureaucracy; moe commits refuse until git rebase --continue or --abort"},
+	} {
+		t.Run(tc.op[0], func(t *testing.T) {
+			root, now := aheadOfOriginRoot(t, 1), time.Now()
+			gittest.Pause(t, root, tc.op...)
+			if got := serveCluster(t, root, now); got != tc.cluster {
+				t.Errorf("banner tail = %q, want %q", got, tc.cluster)
+			}
+			if got := serveIssues(t, root); got != tc.issue {
+				t.Errorf("console = %q, want %q", got, tc.issue)
+			}
+			gittest.Run(t, root, tc.op[0], "--abort")
+			if got := serveCluster(t, root, now); strings.Contains(got, "paused") {
+				t.Errorf("banner tail = %q after --abort, want no paused item", got)
+			}
+			if got := serveIssues(t, root); got != "" {
+				t.Errorf("console = %q after --abort, want nothing", got)
+			}
+		})
+	}
+}
+
+// The pause is read from git, not from serve's record, so a dead serve's
+// early return in issues() must not swallow it, and the serve pause and
+// the Git pause keep their order on the tail.
+func TestDashShowsAPausedOperationBesideADeadServe(t *testing.T) {
+	root, now := gittest.InitSeeded(t), time.Now()
+	gittest.Pause(t, root, "merge", "side")
+	writeServeState(t, root, serve.ActivitySnapshot{Pid: deadPid(t), WrittenAt: now.Add(-time.Hour)})
+	if got := serveCluster(t, root, now); !strings.HasSuffix(got, " · merge paused") || !strings.HasPrefix(got, "serve dead") {
+		t.Errorf("banner tail = %q, want the dead serve then merge paused", got)
+	}
+	if got := serveIssues(t, root); !strings.Contains(got, "merge paused in the bureaucracy") {
+		t.Errorf("console = %q, want the paused line despite the dead serve", got)
+	}
+}

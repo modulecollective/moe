@@ -13,6 +13,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
@@ -60,6 +61,8 @@ func TestDashStatusHealthAndFilters(t *testing.T) {
 		activity string
 	}{
 		{"never run", serveState{}, "", "idle"},
+		{"git paused, no serve", serveState{paused: &git.PausedError{State: "rebase-merge", Op: "rebase"}}, "Bureaucracy: rebase paused; moe commits refuse", "idle"},
+		{"git paused, dead serve", serveState{ok: true, live: serveDead, paused: &git.PausedError{State: "MERGE_HEAD", Op: "merge"}}, "Bureaucracy: merge paused; moe commits refuse", ""},
 		{"dead", serveState{ok: true, live: serveDead}, "serve process is dead", ""},
 		{"unknown", serveState{ok: true, live: serveUnknown}, "liveness unknown", ""},
 		{"unreadable", serveState{err: errors.New("bad snapshot")}, "observation failed: bad snapshot", ""},

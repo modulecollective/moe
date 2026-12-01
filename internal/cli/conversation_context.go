@@ -84,6 +84,9 @@ func conversationReadState(ctx context.Context, root string, q stateRequest) (co
 	p := conversationStatePage{ObservedAt: now, Projects: []conversationProject{}, Items: []conversationStateItem{}, Guidance: map[string][]string{}}
 	clock := readServeState(root)
 	p.Automation, p.AutomaticQuota = clock.bannerCluster(now), clock.quota.Summary(now)
+	if line := clock.pausedLine(); line != "" {
+		p.Warnings = append(p.Warnings, line)
+	}
 	if clock.err != nil {
 		p.Warnings = append(p.Warnings, clock.err.Error())
 	}

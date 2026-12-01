@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -69,6 +70,11 @@ type serveState struct {
 	// is waiting *now*, which is the half a crashed serve, a manual
 	// `moe sync` or a burst of fresh commits would otherwise get wrong.
 	ahead int
+	// paused is the merge, pick, revert or rebase stopped in the root,
+	// read from git at render like ahead and for the same reason: it is
+	// true whether or not serve is alive, and a conflict is exactly when
+	// serve is likely to be down. While it holds, every moe commit refuses.
+	paused *git.PausedError
 }
 
 // readServeState reads the snapshot for one dash frame.
@@ -86,6 +92,9 @@ func readServeState(root string) serveState {
 	// the frame. A `rev-list --count` against local refs, beside the git
 	// the dash already runs to gather.
 	st.ahead, _ = sync.Unpushed(root)
+	// A probe that can't answer costs the item, not the frame; the commit
+	// path fails loudly on the same error.
+	st.paused, _ = git.PausedOperation(root)
 	return st
 }
 
@@ -134,9 +143,10 @@ func probeLiveness(snap serve.ActivitySnapshot) serveLiveness {
 }
 
 // bannerCluster is everything the banner's tail carries: the serve
-// status, then the origin item. Empty when there is nothing to say at
-// all — which is what keeps the banner unchanged for an operator who
-// doesn't run serve and has nothing waiting to push.
+// status, the sweep pause, a paused Git operation, then the origin item.
+// Empty when there is nothing to say at all — which is what keeps the
+// banner unchanged for an operator who doesn't run serve and has nothing
+// paused or waiting to push.
 //
 // The two halves are independent on purpose. `N unpushed` is read from
 // git and true whether or not anything is resident, so a box with no
@@ -155,6 +165,14 @@ func (s serveState) bannerCluster(now time.Time) string {
 			cluster += " · "
 		}
 		cluster += pause
+	}
+	// Before the origin item: the paused operation explains why the queue
+	// reads as it does (a rebase leaves it at 0).
+	if s.paused != nil {
+		if cluster != "" {
+			cluster += " · "
+		}
+		cluster += s.paused.Summary()
 	}
 	if cluster == "" || item == "" {
 		return cluster + item
@@ -245,13 +263,18 @@ func (s serveState) failing(now time.Time) int {
 // per change of text, so these carry clock times rather than ages or
 // countdowns — a relative "31m ago" would relog on every repaint.
 func (s serveState) issues() []string {
+	// First and independent of serve: the pause is read from git, not from
+	// serve's record, and a dead serve is no reason to hide it.
+	var out []string
+	if line := s.pausedLine(); line != "" {
+		out = append(out, line)
+	}
 	if s.err != nil {
-		return []string{s.err.Error()} // already "serve:"-prefixed
+		return append(out, s.err.Error()) // already "serve:"-prefixed
 	}
 	if s.live == serveDead {
-		return nil // the banner's "dead" is the whole message; its records are stale
+		return out // the banner's "dead" is the whole message; its records are stale
 	}
-	var out []string
 	if s.snap.HostError != "" {
 		out = append(out, fmt.Sprintf("serve: host %s — %s", s.snap.Host, s.snap.HostError))
 	}
@@ -278,6 +301,16 @@ func (s serveState) issues() []string {
 		}
 	}
 	return out
+}
+
+// pausedLine is the paused operation with its way out, for the surfaces
+// that have room for a sentence (the Console, chat's warnings). Empty when
+// nothing is paused. Stable text, so the Console logs it once.
+func (s serveState) pausedLine() string {
+	if s.paused == nil {
+		return ""
+	}
+	return "git: " + s.paused.Summary() + " in the bureaucracy; moe commits refuse until " + s.paused.Recovery()
 }
 
 // serveProjectState decides whether a project has earned a line and what
