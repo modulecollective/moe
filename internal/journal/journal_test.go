@@ -18,13 +18,11 @@ import (
 
 func gitT(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+	out, err := git.Output(dir, args...)
 	if err != nil {
-		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		t.Fatal(err)
 	}
-	return string(out)
+	return out
 }
 
 func newRepo(t *testing.T) string {
@@ -214,15 +212,12 @@ func handCommit(t *testing.T, root string, c Change, advance bool) intent {
 	}
 	in := intent{Version: intentVersion, Head: head}
 	idx := filepath.Join(t.TempDir(), "index")
-	env := append(os.Environ(), "GIT_INDEX_FILE="+idx)
 	run := func(args ...string) string {
-		cmd := exec.Command("git", args...)
-		cmd.Dir, cmd.Env = root, env
-		out, err := cmd.Output()
+		out, err := git.WithIndex(root, idx, args...)
 		if err != nil {
-			t.Fatalf("git %v: %v", args, err)
+			t.Fatal(err)
 		}
-		return strings.TrimSpace(string(out))
+		return strings.TrimSpace(out)
 	}
 	run("read-tree", head)
 	for _, p := range changePaths(c) {
@@ -351,9 +346,7 @@ func TestCondition5UnsettledTargetsRefused(t *testing.T) {
 			gitT(t, root, "checkout", "-q", "main")
 			write(t, root, "a.md", "main\n", 0o644)
 			gitT(t, root, "commit", "-qam", "main")
-			cmd := exec.Command("git", "merge", "side")
-			cmd.Dir = root
-			_ = cmd.Run()
+			_ = git.Run(root, "merge", "side") // conflicts by design
 		}},
 		"untracked where HEAD has none": {"u.md", func(t *testing.T, root string) { write(t, root, "u.md", "edited\n", 0o644) }},
 		"missing where HEAD has one":    {"a.md", func(t *testing.T, root string) { os.Remove(filepath.Join(root, "a.md")) }},
