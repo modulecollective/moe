@@ -84,6 +84,9 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 				return refused(err)
 			}
 			md, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
+			if errors.Is(err, run.ErrDirtyWorkingTree) {
+				return refused(err)
+			}
 			if err != nil {
 				return conversation.ActionResult{}, err
 			}

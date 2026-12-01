@@ -85,6 +85,9 @@ func conversationOpenIdea(ctx context.Context, root string, q openIdeaRequest, _
 			return refusedOperation(err), nil
 		}
 		md, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
+		if errors.Is(err, run.ErrDirtyWorkingTree) {
+			return refusedOperation(err), nil
+		}
 		if err != nil {
 			return conversation.ActionResult{}, err
 		}

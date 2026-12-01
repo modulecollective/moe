@@ -410,7 +410,7 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 			return nil, err
 		}
 		if dirty {
-			return nil, fmt.Errorf("run: working tree has uncommitted changes; commit or stash first")
+			return nil, fmt.Errorf("run: %w", ErrDirtyWorkingTree)
 		}
 	}
 

@@ -318,3 +318,57 @@ func TestRegisteredDirtyReopenLeavesTurnAvailable(t *testing.T) {
 		})
 	}
 }
+
+func TestRegisteredDirtyCreationLeavesTurnAvailable(t *testing.T) {
+	for _, tc := range []struct {
+		kind, success string
+		request       any
+	}{
+		{"open_idea", "created", openIdeaRequest{Project: "tele", Slug: "fresh", Body: "# New idea\n", Automatic: "none"}},
+		{"intent_new", "created", intentOpenRequest{"tele", "fresh", "# New intent\n"}},
+		{"sdlc_new", "created", parkedRunRequest{"tele", "fresh", "# New work\n"}},
+		{"start_run", "launching", startRunRequest{"tele", "fresh", "new", "# New design\n", "design"}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			gittest.WriteAndCommit(t, root, "draft.md", "original", "Seed independent file")
+			client, generation, message := openRegisteredToolTurn(t, root, "Create tele/fresh and check its ship policy.")
+			writeFile(t, filepath.Join(root, "draft.md"), "local draft")
+			a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
+				Kind: tc.kind, ID: "create", MessageID: message, Target: "tele/fresh", Arguments: contextRequest(t, tc.request),
+			}}
+			var result conversation.ActionResult
+			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "uncommitted changes") {
+				t.Fatalf("dirty creation: %+v %v", result, err)
+			}
+			q := conversation.ReadToolRequest{Generation: generation, Name: "project_ship", Arguments: contextRequest(t, projectRequest{"tele"})}
+			var route string
+			if err := client.Call(t.Context(), "read_tool", q, &route); err != nil || route != "pr" {
+				t.Fatalf("ship policy after refusal: %q %v", route, err)
+			}
+			if _, err := os.Stat(filepath.Join(root, run.Dir("tele", "fresh"))); !os.IsNotExist(err) {
+				t.Fatalf("run after refusal: %v", err)
+			}
+			store := &conversation.Store{Root: root}
+			history, err := store.LaunchHistory(a.Action.Target)
+			if err != nil || len(history) != 0 {
+				t.Fatalf("launch history after refusal: %+v %v", history, err)
+			}
+			if b, err := os.ReadFile(filepath.Join(root, "draft.md")); err != nil || string(b) != "local draft" {
+				t.Fatalf("draft: %q %v", b, err)
+			}
+			gittest.Run(t, root, "restore", "--", "draft.md")
+			var replay conversation.ActionResult
+			if err := client.Call(t.Context(), "action", a, &replay); err != nil || replay != result {
+				t.Fatalf("replayed refusal: %+v %v", replay, err)
+			}
+			a.Action.ID = "fresh"
+			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != tc.success || result.Reference != a.Action.Target {
+				t.Fatalf("fresh creation: %+v %v", result, err)
+			}
+			if _, err := run.Load(root, "tele", "fresh"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
