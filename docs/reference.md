@@ -20,6 +20,17 @@ controls, exit codes, and consequences of choosing to bypass it.
   completed run after them. The notes and filters are the board's own. An
   unregistered `--project` is an error; an unknown workflow lists nothing.
   Open ideas and intents have their own `list` verbs.
+- `moe run state --project <id>` reads paged board JSON. Use `--offset`
+  and `--limit` to page through the rows.
+- `moe run context --project <id> --area source --path README.md` reads a file
+  or directory by its path relative to the project's source root.
+- `moe run journal --project <id> --run <slug>` reads original journal commit
+  messages. Pass the returned cursor as `--before` to read older entries.
+- `moe run diagnose <project>/<run>` reports the evidence for a run's current
+  state. See [Cleanup And Recovery](#cleanup-and-recovery).
+- `moe run advance <project>/<run> <stage>` marks the current, authored SDLC
+  stage advanced once its gate is ready. A separate pickup starts the
+  successor.
 - `moe agent [codex|claude|reset]` reports or sets the global default backend
   for 24 hours. Flags, persisted run bindings and `MOE_FORCE_AGENT` still win.
   Re-selecting an active backend keeps its expiry; choosing the other starts a
@@ -54,10 +65,11 @@ controls, exit codes, and consequences of choosing to bypass it.
   [prose](workflows.md#prose-both-directions) to a run. Omit the text to read
   from stdin. The next successful agent turn receives the note verbatim, once.
   The note stays on the run page as history, and the turn's canvas carries
-  durable direction forward. `moe input answer <project>/<run> [text ...]`
-  answers the run's open question. A stopped review loop can ask one question
-  at a time. `moe input list [project]` shows open questions followed by inputs
-  awaiting pickup, oldest first within each group.
+  durable direction forward. `moe input answer [--question-id N] <project>/<run>
+  [text ...]` answers the run's open question. Use the ID from the open
+  question in `moe run diagnose <project>/<run>` to require that exact question.
+  `moe input list [project]` shows open questions followed by inputs awaiting
+  pickup, oldest first within each group.
 - `moe archive` searches and reads [original MoE
   exchanges](#original-moe-exchanges) from the current bureaucracy snapshot.
 - `moe usage [--project <id>] [--since <dur>]` sums the token usage recorded in
@@ -93,6 +105,8 @@ recent journal activity in that project and workflow.
   the project. See [Project Mode And Ship Route](#project-mode-and-ship-route).
 - `moe project remove <id>` unregisters a project when no named workspaces
   remain.
+- `moe lore` and `moe knowledge` each offer `list`, `search`, `read`, `add` and
+  `edit`. See [Knowledge topics](#knowledge-topics) for both command groups.
 - `moe sync` explicitly reconciles bureaucracy history, pushed runs, and
   project submodule pointers.
 - `moe <workflow> close <project>/<run>` closes a run; for `sdlc` it abandons
@@ -366,14 +380,10 @@ scaled to that peak, so widening the board can bring a busier day into view
 and make today's bar look smaller. An all-zero window reads `(quiet)`. The
 initial web chart shows up to 60 days and remains available without JavaScript.
 
-Ordinary capture and control forms commit to the journal. Shared chat can read
-project state and act on explicit requests in the current message, including
-backlog and chore changes, stage handoffs and shipping, and recovery of a
-stopped session. The CLI registers which operations chat can request. Project
-registration, standing policy changes and machine maintenance stay in the CLI.
-Chat works with the heartbeat armed or unarmed. Handed-off work keeps its
-ordinary owner when a reply stops. Whoever can reach the listener can steer
-the machine, so the listener's reach is the authorization boundary.
+Ordinary capture and control forms commit to the journal. See [MoE
+Conversation](workflows.md#moe-conversation) for what you can ask MoE to do.
+Whoever can reach the listener can steer the machine, so the listener's reach
+is the authorization boundary.
 
 Separately from all that, and armed or not, serve drains the bureaucracy's local
 main to origin every couple of seconds; this does not ship a project's code
@@ -770,9 +780,9 @@ too vague to judge.
 sibling read verbatim, not folded into `chore.json`. Use `moe chore check` as
 the dry-run loop rather than opening a run to test a definition.
 
-Three surfaces write definitions through one writer, each change one commit
-(`Add|Edit|Remove chore <project>/<name>`) touching only the chore's
-directory:
+Each definition change makes one commit (`Add|Edit|Remove chore
+<project>/<name>`) touching only the chore's directory. Use these CLI commands
+to manage definitions.
 
 ```
 moe chore new  <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--workflow W]
@@ -817,12 +827,67 @@ scheduling guards.
 
 ### Knowledge topics
 
-`projects/<project>/knowledge/` is a plain doc tree: `index.md` at the top as
-the catalog, one file per topic flat under `topics/`. `moe serve` browses it
-read-only. Any sdlc stage may write it, and the stage refuses to close if the
-turn's edits left the tree structurally broken — a topic missing from
-`index.md`, a broken relative link, an empty doc. Hand edits bypass the gate;
-it polices agent writers.
+Each project's knowledge tree lives at `projects/<project>/knowledge/`, with
+one file per topic under `topics/` and a catalog in `index.md`. Use the project
+ID for listing and searching and a qualified slug for reading and writing.
+
+```text
+moe knowledge list <project>
+moe knowledge search <project> "search text"
+moe knowledge read <project>/<slug>
+moe knowledge add <project>/<slug> --index FILE --index-revision REV < topic.md
+moe knowledge edit <project>/<slug> --index FILE --index-revision REV --revision TOPIC_REV < topic.md
+```
+
+Start with `moe knowledge list <project>`. If the JSON includes an `index`,
+copy `index.body` to a separate draft file, keep the existing entries, and add
+the new topic link. Pass `index.revision` to `--index-revision`. Use `missing`
+when the response has no `index`, as in this first-topic example for a
+registered project called `widget`.
+
+```sh
+moe knowledge list widget
+
+cat > index-draft.md <<'EOF'
+# Widget knowledge
+
+- [Release checklist](topics/release-checklist.md)
+EOF
+
+cat > release-checklist.md <<'EOF'
+# Release checklist
+
+Record the release commit and the smoke-test result.
+EOF
+
+moe knowledge add widget/release-checklist --index index-draft.md --index-revision missing < release-checklist.md
+moe knowledge read widget/release-checklist
+```
+
+MoE validates the proposed knowledge tree and saves the topic and index in
+one commit. For an edit, pass the topic's `revision` from `moe knowledge read`
+as well as the current index revision from `moe knowledge list`. Supply the
+complete index file even if its text stays the same.
+
+Lore holds facts that apply across projects. Its commands use a bare slug.
+
+```text
+moe lore list
+moe lore search "search text"
+moe lore read <slug>
+moe lore add <slug> --title "Title" --applies-when "When the fact applies" < prose.md
+moe lore edit <slug> --revision REV < entry.md
+```
+
+For a lore add, send the prose on stdin. MoE generates the heading and
+metadata from `--title` and the one-line `--applies-when`. For an edit, take
+the `revision` from `moe lore read` and send the full Markdown body including
+its heading. MoE carries forward the entry's existing frontmatter.
+
+If a revision is stale, reread the affected topic, index, or lore entry and
+reconcile your draft with the saved text before retrying. For refusals involving
+local changes or Git conversions, see [Cleanup And
+Recovery](#cleanup-and-recovery).
 
 ### Per-project dev secrets
 
@@ -898,6 +963,19 @@ from the session worktree (or use the corresponding diagnostic path).
 - `MOE_GIT_TRACE=1` (strict `=1`) prints one line per git invocation —
   dir, argv, duration, error — to stderr. First tool to reach for when a
   stage open or sync stalls inside git.
+
+Journal writers require each target to agree across the checkout, the Git
+index and HEAD. They commit before updating the checkout. If a write refuses
+a local change, inspect the reported path in the bureaucracy repo. Use
+`git status --short -- PATH`,
+`git diff -- PATH` and `git diff --cached -- PATH` to see the local work, and
+`git ls-files -v -- PATH` to check index flags. Preserve and reconcile the local
+work so the three copies agree before retrying.
+
+For a Git conversion refusal, check `git check-attr --all -- PATH` and
+`git config --show-origin --get core.autocrlf` for settings that would transform
+the bytes. Journal paths require Git to store the exact bytes supplied. Resolve
+the conversion for the reported path before retrying.
 
 When a turn returns with a missing or empty canvas, it still fails: MoE saves
 its prompt, available transcript, and execution result in an immutable
@@ -1080,11 +1158,6 @@ metadata migration is unsupported: it cannot preserve the new session map.
 Older MoE binaries do not take the run-owner lock. Stop active invocations of
 older MoE binaries when adopting this admission policy.
 
-Journal writers (notes, answers, lore, knowledge, chores, idea moves, run
-opens, capture edits, tags, closes, reopens and promotions) now commit before
-they touch the checkout, and their files must be byte-identical in the
-checkout, the index and HEAD. A write to a path with local edits, index flags
-or Git attributes that would convert its bytes is refused with nothing changed.
 If an older binary crashed mid-write, the next command refuses and names
 `.moe/conversation/effect.json`; check the run it names with `git log` and
 `git status`, then remove the file.

@@ -144,6 +144,11 @@ its prompt. `!` and `!<stage>` take no recovery turn of their own: they stop at
 the blocked gate and fall through to that same chain prompt (headless, a
 back-pointing `kick back to fix` nudge prints instead).
 
+To see why a review escalated early, open its canvas with `moe sdlc cat
+<project>/<run> review`. The **Rounds** section records each completed round,
+including the reviewed commit, blocking finding count and defect classes. A
+reviewer can escalate when the same defect class returns.
+
 A recorded blocked review also stops a fresh `moe sdlc push` on either route,
 including updates to an open PR. A ready review clears the block. To ship
 despite the verdict for this invocation, use `moe sdlc push --force
@@ -280,13 +285,18 @@ Select **chat** (`/chat`) on the web dashboard or type `:moe` inside `moe ui`.
 Both views share one conversation across projects through `moe serve`.
 
 Ask about current work or a project's guidance and source. With an explicit
-request in your current message, you can file an idea, add a note to a run,
-answer a specific open question or hand off SDLC work. A **design** handoff
-stops after design. A **build** handoff goes through build and review and
-stops before push. An explicit **ship** request lets the run go through push
-using the project's PR or merge route. Run holds, ownership, quota and gates
-still apply. You can make these requests while automatic sweeps are unarmed or
-paused. Each request grants permission for the work you named.
+request in your current message, you can file an idea, leave a note on a run,
+answer an open question, skip a named chore, record a lore or knowledge entry,
+or recover a stopped session. Each request grants permission for the work you
+named. A request for a manual survey authorizes the survey. Ask explicitly to
+ride its pick if you also want the selected work to start. Project
+registration, standing policy changes and machine maintenance stay in the CLI.
+
+A **design** handoff stops after design. A **build** handoff goes through build
+and review and stops before push. An explicit **ship** request lets the run go
+through push using the project's PR or merge route. Run holds, ownership, quota
+and gates still apply. You can make these requests while automatic sweeps are
+unarmed or paused.
 
 To inspect a board read on the web, open the tool call's **Details** and expand
 **Output** or **Tool failed**. In the terminal, select the call's **Details**
@@ -326,7 +336,8 @@ research once, write it down, and future runs read it as context instead of
 re-earning it.
 
 It's a plain doc tree — `index.md` as the catalog, one file per topic flat under
-`topics/` — with no workflow of its own. Two ways in:
+`topics/` — with no workflow of its own. An SDLC stage contributes knowledge
+in two ways.
 
 - **A research excursion**: an sdlc run whose design stage researches the
   question and writes the topic files, then closes mid-ladder
@@ -341,8 +352,8 @@ close if the turn left the tree structurally broken — a topic missing from
 `index.md`, a broken relative link, an empty doc. The agent that broke the index
 fixes it in the same turn. Hand edits bypass the gate; the tree is yours.
 
-`moe serve` browses the tree read-only, which is where most reading of it
-happens.
+`moe serve` browses the tree. To read or write topics directly, see
+[Knowledge topics](reference.md#knowledge-topics).
 
 ## Ideas
 
@@ -547,8 +558,7 @@ page offers edit, delete from the edit page, and open-now. In `moe ui`, use
 `:new-chore <project>/<name>` to create one, or select a CHORES row and use `e`
 or `:edit` to edit, `:delete` to remove, and `o` or `:open` to open its run now.
 Save the console form with `Ctrl-S`; see the [console
-reference](reference.md#the-console-moe-ui) for details. Skip stays CLI-only
-with `moe chore skip`.
+reference](reference.md#the-console-moe-ui) for details.
 
 `moe chore open` refuses if the chore isn't due, already has an open run, or is
 cooling down. Pass `--now` to open it anyway when it's cooling down or not yet
@@ -686,9 +696,10 @@ headless design turn — then parks at design. The `design` body is the survey's
 designer's hour, not a fix worth a ride. An idea the operator tagged design-only
 (`moe idea tag --design-only`) reaches the same rung from the other side: the
 tag carries the bit, and the promoted run gets the identical one-stage ride with
-the idea canvas as its brief. The run is then held the way any unadvanced run is
-held, and your exits are the run page's advance chip (a full ride follows when a
-later sweep picks it), a pushed note (one more design turn), or close.
+the idea canvas as its brief. Use the run page's advance chip or
+[`moe run advance`](reference.md#re-entry-and-supervision) to mark a ready design
+for a full ride when a later sweep picks it. A note buys one more design turn.
+You can also close the run.
 
 A waiting note buys one stage on an otherwise-unsettled run still at its first
 stage, including a design-only one. It does not cap a run already eligible for

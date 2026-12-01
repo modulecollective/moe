@@ -100,9 +100,10 @@ MoE's memory improves through a few explicit channels:
   goes to `feedback/twin.md`, which harvests into an idea after each successful
   turn, with close as a backstop, the same way followups do.
 - Lore stores portable facts that apply across projects. Agents see a compact
-  catalog and open entries only when the "applies when" hint matches. Entries
-  carry provenance frontmatter: the run that discovered the fact
-  (`discovered-in`) and any runs that later amended it in place (`updated-in`).
+  catalog and open entries only when the "applies when" hint matches. Lore
+  harvested from runs records the discovering run in `discovered-in` and
+  later amendments from runs in `updated-in`. See [Knowledge
+  topics](reference.md#knowledge-topics) for direct lore and knowledge commands.
 
 ## How Agents Are Steered
 
