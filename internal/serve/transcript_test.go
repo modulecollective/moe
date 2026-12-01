@@ -285,8 +285,8 @@ func TestRunPageShowsTranscriptLinks(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		ResolveCanvas: func(p, r, stage string) (string, error) {
-			return filepath.Join(root, "projects", p, "runs", r, "documents", stage, "content.md"), nil
+		CanvasCheckout: func(_, _, _ string) (string, error) {
+			return root, nil
 		},
 		RunStages: ladderStages,
 	})

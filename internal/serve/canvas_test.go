@@ -23,13 +23,13 @@ func TestCanvasRouteRendersBody(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	body := "# Design body\n\nfirst paragraph.\n"
-	canvasPath := writeCanvas(t, root, "alpha", "fix-it", "design", body)
+	writeCanvas(t, root, "alpha", "fix-it", "design", body)
 
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		ResolveCanvas: func(_, _, _ string) (string, error) {
-			return canvasPath, nil
+		CanvasCheckout: func(_, _, _ string) (string, error) {
+			return root, nil
 		},
 	})
 
@@ -59,13 +59,13 @@ func TestCanvasTableOnStandaloneAndRunPage(t *testing.T) {
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	seedRun(t, root, "alpha", "target-run", "sdlc")
 	setProjectRemote(t, root, "alpha", "https://github.com/owner/repo.git")
-	canvasPath := writeCanvas(t, root, "alpha", "fix-it", "design",
+	writeCanvas(t, root, "alpha", "fix-it", "design",
 		"| Reference | Detail |\n| --- | ---: |\n| `target-run` | abc1234 |\n")
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		ResolveCanvas: func(_, _, _ string) (string, error) {
-			return canvasPath, nil
+		CanvasCheckout: func(_, _, _ string) (string, error) {
+			return root, nil
 		},
 		RunStages: func(_, _ string) ([]string, error) {
 			return []string{"design"}, nil
@@ -160,12 +160,12 @@ func TestCanvasRouteLinksCommitAndRunReferences(t *testing.T) {
 				setProjectRemote(t, root, "alpha", tc.remote)
 			}
 			body := "# abc1234\n\nalpha/target-run beta/foreign-run missing/no-run `target-run`\n"
-			canvasPath := writeCanvas(t, root, "alpha", "fix-it", "design", body)
+			writeCanvas(t, root, "alpha", "fix-it", "design", body)
 			s := newTestServer(t, Options{
 				Addr: "127.0.0.1:0",
 				Root: root,
-				ResolveCanvas: func(_, _, _ string) (string, error) {
-					return canvasPath, nil
+				CanvasCheckout: func(_, _, _ string) (string, error) {
+					return root, nil
 				},
 			})
 
@@ -211,8 +211,8 @@ func TestCanvasRouteMissingFileEmptyState(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		ResolveCanvas: func(_, _, _ string) (string, error) {
-			return ghost, nil
+		CanvasCheckout: func(_, _, _ string) (string, error) {
+			return root, nil
 		},
 	})
 
@@ -223,22 +223,22 @@ func TestCanvasRouteMissingFileEmptyState(t *testing.T) {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	out := rr.Body.String()
-	if !strings.Contains(out, "no canvas yet") {
-		t.Errorf("body should announce empty state, got:\n%s", out)
+	if !strings.Contains(out, "no canvas yet at <code>"+ghost+"</code>") {
+		t.Errorf("body should announce empty state at %s, got:\n%s", ghost, out)
 	}
 	if strings.Contains(out, `<pre class="canvas-body">`) {
 		t.Errorf("body should not render an empty <pre>, got:\n%s", out)
 	}
 }
 
-// TestCanvasRouteBogusStage404: when ResolveCanvas refuses (unknown
+// TestCanvasRouteBogusStage404: when CanvasCheckout refuses (unknown
 // project / run / stage / workflow-mismatch), the handler maps that
 // to 404 with the resolver's message in the body.
 func TestCanvasRouteBogusStage404(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: t.TempDir(),
-		ResolveCanvas: func(_, _, stage string) (string, error) {
+		CanvasCheckout: func(_, _, stage string) (string, error) {
 			return "", fmt.Errorf("no such stage: %s", stage)
 		},
 	})
@@ -253,7 +253,7 @@ func TestCanvasRouteBogusStage404(t *testing.T) {
 	}
 }
 
-// TestCanvasRouteWithoutResolver500: an unwired Options.ResolveCanvas
+// TestCanvasRouteWithoutResolver500: an unwired Options.CanvasCheckout
 // is configuration drift — fail loud rather than serve nothing.
 func TestCanvasRouteWithoutResolver500(t *testing.T) {
 	s := newTestServer(t, Options{
@@ -267,8 +267,8 @@ func TestCanvasRouteWithoutResolver500(t *testing.T) {
 	}
 }
 
-// TestCanvasRouteIOError500: ResolveCanvas returns a path, but
-// reading it errors with something other than not-exist (e.g. a
+// TestCanvasRouteIOError500: CanvasCheckout returns a checkout, but
+// reading the canvas errors with something other than not-exist (e.g. a
 // directory in place of a file). The handler must surface this as
 // 500, not as empty-state.
 func TestCanvasRouteIOError500(t *testing.T) {
@@ -285,8 +285,8 @@ func TestCanvasRouteIOError500(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		ResolveCanvas: func(_, _, _ string) (string, error) {
-			return dirPath, nil
+		CanvasCheckout: func(_, _, _ string) (string, error) {
+			return root, nil
 		},
 	})
 	rr := httptest.NewRecorder()
@@ -338,19 +338,16 @@ func writeRunJSON(t *testing.T, root string, md *run.Metadata) {
 }
 
 // writeCanvas drops a content.md under the run's documents/<stage>/
-// dir, returning the absolute path so callers can wire it into a
-// ResolveCanvas closure.
-func writeCanvas(t *testing.T, root, projectID, runID, stage, body string) string {
+// dir in the checkout root.
+func writeCanvas(t *testing.T, root, projectID, runID, stage, body string) {
 	t.Helper()
 	dir := filepath.Join(root, "projects", projectID, "runs", runID, "documents", stage)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "content.md")
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "content.md"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return path
 }
 
 func setProjectRemote(t *testing.T, root, projectID, remote string) {
@@ -396,8 +393,8 @@ func TestCanvasRouteRendersDirectoryFormWithLabels(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		ResolveCanvas: func(_, _, _ string) (string, error) {
-			return filepath.Join(docDir, "content.md"), nil
+		CanvasCheckout: func(_, _, _ string) (string, error) {
+			return root, nil
 		},
 		CanvasFiles: func(_, _, stage string) []string {
 			if stage == "build" {

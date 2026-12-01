@@ -94,30 +94,21 @@ func runCat(workflow, defaultStage string) func(args []string, stdout, stderr io
 	}
 }
 
-// resolveCanvasPath returns the absolute path the cat handler should
-// read for (workflow, project, run, stage). Validation order:
-// project exists → @latest resolved → run exists → run belongs to
-// workflow (or to a retired one) → stage among the run's documents.
-// Then routes between the live session's worktree (if any) and the
-// operator's bureaucracy checkout.
-//
-// The invoked workflow is not itself looked up: every CLI caller comes
-// from a registered verb's own handler, and serve passes the run's
-// stored workflow, which is exactly what a retired run cannot resolve.
-// Gating here would only break that caller.
-func resolveCanvasPath(root, workflow, projectID, runID, stage string) (string, error) {
-	location, err := locateCanvas(root, workflow, projectID, runID, stage)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(location.checkout, run.ContentPath(projectID, location.runID, stage)), nil
-}
-
 type canvasLocation struct {
 	checkout string
 	runID    string
 }
 
+// locateCanvas picks the checkout a canvas for (workflow, project,
+// run, stage) is read from. Validation order: project exists → @latest
+// resolved → run exists → run belongs to workflow (or to a retired one)
+// → stage among the run's documents. Then routes between the live
+// session's worktree (if any) and the operator's bureaucracy checkout.
+//
+// The invoked workflow is not itself looked up: every CLI caller comes
+// from a registered verb's own handler, and serve passes the run's
+// stored workflow, which is exactly what a retired run cannot resolve.
+// Gating here would only break that caller.
 func locateCanvas(root, workflow, projectID, runID, stage string) (canvasLocation, error) {
 	if _, err := os.Stat(filepath.Join(root, "projects", projectID, "project.json")); err != nil {
 		return canvasLocation{}, fmt.Errorf("no such project: %s", projectID)

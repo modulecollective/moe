@@ -158,12 +158,16 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 			}
 			return snap.Rows, snap.ProjectCount, snap.ActiveProjects, snap.Histogram, nil
 		},
-		ResolveCanvas: func(project, runID, stage string) (string, error) {
+		CanvasCheckout: func(project, runID, stage string) (string, error) {
 			md, err := run.Load(root, project, runID)
 			if err != nil {
 				return "", err
 			}
-			return resolveCanvasPath(root, md.Workflow, project, runID, stage)
+			location, err := locateCanvas(root, md.Workflow, project, runID, stage)
+			if err != nil {
+				return "", err
+			}
+			return location.checkout, nil
 		},
 		CanvasFiles: func(project, runID, stage string) []string {
 			md, err := run.Load(root, project, runID)

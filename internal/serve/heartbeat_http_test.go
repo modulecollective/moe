@@ -49,8 +49,8 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 		GatherRunRow: func(p, slug string) (dash.Row, bool, error) {
 			return row, p == project.RootID && slug == "survey", nil
 		},
-		ResolveCanvas: func(p, slug, stage string) (string, error) {
-			return filepath.Join(root, "projects", p, "runs", slug, "documents", stage, "content.md"), nil
+		CanvasCheckout: func(_, _, _ string) (string, error) {
+			return root, nil
 		},
 		RunStages: func(_, slug string) ([]string, error) {
 			if slug == "survey" {

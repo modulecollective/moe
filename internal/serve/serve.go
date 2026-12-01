@@ -104,15 +104,16 @@ type Options struct {
 	// full series so the browser can select the days that fit.
 	GatherDash func(projectID string) (rows []dash.Row, projectCount, activeProjects int, histogram []int, err error)
 
-	// ResolveCanvas returns the absolute filesystem path serve should
-	// open for (project, run, stage). The cli wrapper closes over the
-	// bureaucracy root and looks up the run's workflow internally so
-	// serve stays workflow-registry-free. Required by the canvas
-	// route; absent means GET .../canvas/... returns 500. Any error it
-	// returns maps to 404 — resolution is a path computation, not a
-	// file stat. A missing canvas file is detected later by the
-	// handler's ReadFile (ErrNotExist renders the 200 empty-state).
-	ResolveCanvas func(project, run, stage string) (path string, err error)
+	// CanvasCheckout returns the checkout root serve should read
+	// (project, run, stage) from: the live session's worktree, else the
+	// bureaucracy root. The cli wrapper closes over the bureaucracy root
+	// and looks up the run's workflow internally so serve stays
+	// workflow-registry-free. Required by the canvas route; absent means
+	// GET .../canvas/... returns 500. Any error it returns maps to 404 —
+	// resolution picks a tree, it does not stat the canvas. Serve reads
+	// the canvas beneath the checkout with links and special files
+	// refused; a missing canvas renders the 200 empty state.
+	CanvasCheckout func(project, run, stage string) (checkout string, err error)
 
 	// CanvasFiles returns a directory-form stage's declared canvas file
 	// names (e.g. code.md, test.md) for an on-disk run, or nil for a
@@ -122,7 +123,7 @@ type Options struct {
 	CanvasFiles func(project, run, stage string) []string
 
 	// RunStages returns the workflow ladder order for an on-disk run.
-	// canvasLinks walks this ladder and asks ResolveCanvas for each
+	// canvasLinks walks this ladder and asks CanvasCheckout for each
 	// stage in order — so this drives both ordering *and* which
 	// stages get a link at all. Absent means no canvas links on the
 	// per-run page.

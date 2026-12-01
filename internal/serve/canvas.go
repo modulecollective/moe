@@ -6,7 +6,6 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -30,8 +29,8 @@ type canvasVM struct {
 }
 
 // handleCanvas renders a single stage canvas at
-// GET /run/{project}/{slug}/canvas/{stage}. The path comes from
-// Options.ResolveCanvas, which closes over the bureaucracy root and
+// GET /run/{project}/{slug}/canvas/{stage}. The checkout comes from
+// Options.CanvasCheckout, which closes over the bureaucracy root and
 // validates project → run → workflow → stage (mirrors
 // `moe sdlc cat`). A missing canvas file is a 200 with an empty
 // state, not a 404 — a stale bookmark shouldn't punish the reader.
@@ -40,11 +39,11 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	stage := r.PathValue("stage")
 
-	if s.opts.ResolveCanvas == nil {
-		http.Error(w, "canvas not configured (Options.ResolveCanvas is nil)", http.StatusInternalServerError)
+	if s.opts.CanvasCheckout == nil {
+		http.Error(w, "canvas not configured (Options.CanvasCheckout is nil)", http.StatusInternalServerError)
 		return
 	}
-	path, err := s.opts.ResolveCanvas(projectID, slug, stage)
+	checkout, err := s.opts.CanvasCheckout(projectID, slug, stage)
 	if err != nil {
 		http.Error(w, "canvas: "+err.Error(), http.StatusNotFound)
 		return
@@ -54,12 +53,12 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 		Project: projectID,
 		Slug:    slug,
 		Stage:   stage,
-		Path:    path,
+		Path:    filepath.Join(checkout, run.ContentPath(projectID, slug, stage)),
 	}
 	refs := s.canvasReferenceResolver(projectID)
-	body, mod, err := readCanvas(path, s.canvasFiles(projectID, slug, stage), refs)
+	body, mod, err := readCanvas(checkout, projectID, slug, stage, s.canvasFiles(projectID, slug, stage), refs)
 	if err == nil && stage == dash.IntentDocID {
-		body, mod, err = withIntentStatus(path, body, mod, refs)
+		body, mod, err = withIntentStatus(checkout, projectID, slug, body, mod, refs)
 	}
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -67,7 +66,7 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 			s.renderPage(w, r, "canvas.html", vm)
 			return
 		}
-		s.logf("canvas read %s: %v", path, err)
+		s.logf("canvas read %s: %v", vm.Path, err)
 		http.Error(w, "canvas read: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -86,12 +85,13 @@ func (s *Server) canvasFiles(projectID, slug, stage string) []string {
 	return s.opts.CanvasFiles(projectID, slug, stage)
 }
 
-// readCanvas reads a stage's canvases and renders their markdown. path
-// is the file-form canvas ResolveCanvas returned; its directory is the
-// document dir, which is where a directory-form stage's content/ lives
-// too, so the shared run resolver decides the layout. refs is a
-// resolver from canvasReferenceResolver; a caller rendering several
-// canvases into one page builds it once, since it caches run lookups.
+// readCanvas reads a stage's canvases beneath checkout and renders
+// their markdown. The read goes through run.ReadCanvasFiles, which
+// confines every component to the checkout and refuses links and
+// special files, and which decides the layout (content.md or
+// content/). refs is a resolver from canvasReferenceResolver; a caller
+// rendering several canvases into one page builds it once, since it
+// caches run lookups.
 //
 // A file-form canvas renders exactly as it always has. A
 // directory-form stage renders each file under its own label (Code,
@@ -104,34 +104,22 @@ func (s *Server) canvasFiles(projectID, slug, stage string) []string {
 // A canvas is a run document, not part of the wiki/twin link graph, so
 // it has no relative-link routes to resolve (nil route resolver: any
 // relative link renders with its source target untouched).
-func readCanvas(path string, declared []string, refs func(md.Reference) string) (template.HTML, time.Time, error) {
-	docDir := filepath.Dir(path)
-	canvases, err := run.DocCanvases(docDir)
+func readCanvas(checkout, projectID, slug, stage string, declared []string, refs func(md.Reference) string) (template.HTML, time.Time, error) {
+	files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	if len(canvases) == 0 {
-		return "", time.Time{}, fmt.Errorf("%s: %w", path, fs.ErrNotExist)
+	if len(files) == 1 && files[0].Name == "" {
+		return template.HTML(md.RenderWithReferences(string(files[0].Body), nil, refs)), files[0].ModTime, nil
 	}
-	if len(canvases) == 1 && canvases[0].Name == "" {
-		body, err := os.ReadFile(canvases[0].Path)
-		if err != nil {
-			return "", time.Time{}, err
-		}
-		var mod time.Time
-		if st, err := os.Stat(canvases[0].Path); err == nil {
-			mod = st.ModTime()
-		}
-		return template.HTML(md.RenderWithReferences(string(body), nil, refs)), mod, nil
-	}
-	byName := map[string]run.Canvas{}
-	for _, c := range canvases {
-		byName[c.Name] = c
+	byName := map[string]run.CanvasFile{}
+	for _, f := range files {
+		byName[f.Name] = f
 	}
 	names := append([]string(nil), declared...)
-	for _, c := range canvases {
-		if !slices.Contains(names, c.Name) {
-			names = append(names, c.Name)
+	for _, f := range files {
+		if !slices.Contains(names, f.Name) {
+			names = append(names, f.Name)
 		}
 	}
 	var b strings.Builder
@@ -140,19 +128,15 @@ func readCanvas(path string, declared []string, refs func(md.Reference) string) 
 		label := template.HTMLEscapeString(run.CanvasLabel(name))
 		file := template.HTMLEscapeString("content/" + name)
 		fmt.Fprintf(&b, "<section class=\"canvas-file\">\n<h2 class=\"canvas-file-label\">%s <span class=\"meta\">%s</span></h2>\n", label, file)
-		c, ok := byName[name]
+		f, ok := byName[name]
 		if !ok {
 			fmt.Fprintf(&b, "<p class=\"meta\">no %s yet</p>\n</section>\n", file)
 			continue
 		}
-		body, err := os.ReadFile(c.Path)
-		if err != nil {
-			return "", time.Time{}, err
+		if f.ModTime.After(mod) {
+			mod = f.ModTime
 		}
-		if st, err := os.Stat(c.Path); err == nil && st.ModTime().After(mod) {
-			mod = st.ModTime()
-		}
-		b.WriteString(md.RenderWithReferences(string(body), nil, refs))
+		b.WriteString(md.RenderWithReferences(string(f.Body), nil, refs))
 		b.WriteString("\n</section>\n")
 	}
 	return template.HTML(b.String()), mod, nil
@@ -162,26 +146,25 @@ func readCanvas(path string, declared []string, refs func(md.Reference) string) 
 // The pulse writes status.md beside run.json and the operator writes
 // the canvas, so the page shows the two the way a build shows code and
 // test: each under its own label, canvas first. An intent with no
-// status.md renders exactly as its canvas alone. path is the canvas
-// ResolveCanvas returned, so a live session's status is read from the
-// same tree as its canvas.
-func withIntentStatus(path string, canvas template.HTML, mod time.Time, refs func(md.Reference) string) (template.HTML, time.Time, error) {
-	statusPath := filepath.Join(filepath.Dir(path), "..", "..", "status.md")
-	status, err := os.ReadFile(statusPath)
+// status.md renders exactly as its canvas alone. checkout is the one
+// CanvasCheckout returned, so a live session's status is read from the
+// same tree as its canvas, under the same confinement.
+func withIntentStatus(checkout, projectID, slug string, canvas template.HTML, mod time.Time, refs func(md.Reference) string) (template.HTML, time.Time, error) {
+	status, statusMod, err := run.ReadIntentStatus(checkout, projectID, slug)
 	if errors.Is(err, fs.ErrNotExist) {
 		return canvas, mod, nil
 	}
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	if st, err := os.Stat(statusPath); err == nil && st.ModTime().After(mod) {
-		mod = st.ModTime()
+	if statusMod.After(mod) {
+		mod = statusMod
 	}
 	var b strings.Builder
 	b.WriteString("<section class=\"canvas-file\">\n<h2 class=\"canvas-file-label\">Intent <span class=\"meta\">content.md</span></h2>\n")
 	b.WriteString(string(canvas))
 	b.WriteString("\n</section>\n<section class=\"canvas-file\">\n<h2 class=\"canvas-file-label\">Status <span class=\"meta\">status.md</span></h2>\n")
-	b.WriteString(md.RenderWithReferences(string(status), nil, refs))
+	b.WriteString(md.RenderWithReferences(status, nil, refs))
 	b.WriteString("\n</section>\n")
 	return template.HTML(b.String()), mod, nil
 }

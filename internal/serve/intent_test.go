@@ -409,8 +409,8 @@ func TestIntentPageShowsStatusBesideCanvas(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		ResolveCanvas: func(p, slug, stage string) (string, error) {
-			return filepath.Join(root, run.ContentPath(p, slug, stage)), nil
+		CanvasCheckout: func(_, _, _ string) (string, error) {
+			return root, nil
 		},
 		RunStages: func(_, _ string) ([]string, error) { return []string{dash.IntentDocID}, nil },
 	})

@@ -72,7 +72,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 	gittest.Commit(t, root, "seed")
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	seedRun(t, root, "alpha", "my-idea", "idea")
-	canvasPath := writeCanvas(t, root, "alpha", "fix-it", "design", "# design\n")
+	writeCanvas(t, root, "alpha", "fix-it", "design", "# design\n")
 	writeFile(t, root, "projects/alpha/chores/readme-refresh/chore.json", `{"trigger":"README.md"}`)
 	writeFile(t, root, "lore/widget-thing.md",
 		"---\ntitle: Widgets jam on Tuesdays\napplies-when: a widget is involved\n---\n\n# Widgets\n\nbody.\n")
@@ -86,8 +86,8 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		GatherChore: func(_, _ string) (chore.State, bool, error) {
 			return dueChoreState(), true, nil
 		},
-		ResolveCanvas: func(_, _, _ string) (string, error) {
-			return canvasPath, nil
+		CanvasCheckout: func(_, _, _ string) (string, error) {
+			return root, nil
 		},
 		RunStages: func(_, _ string) ([]string, error) {
 			return []string{"design", "code", "test", "review", "push"}, nil
@@ -913,9 +913,8 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		ResolveCanvas: func(p, r, stage string) (string, error) {
-			return filepath.Join(root, "projects", p, "runs", r,
-				"documents", stage, "content.md"), nil
+		CanvasCheckout: func(_, _, _ string) (string, error) {
+			return root, nil
 		},
 		RunStages: func(_, _ string) ([]string, error) {
 			return []string{"design", "code", "test", "review", "push"}, nil
@@ -1005,7 +1004,7 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 // For an in-progress run, projects/<p>/runs/<r>/ holds only run.json
 // — the documents/ tree lives under .moe/worktrees/<id>/… and is
 // not yet committed to the canonical root. canvasLinks must route
-// through ResolveCanvas (which returns the worktree path) instead
+// through CanvasCheckout (which returns the worktree) instead
 // of doing its own ReadDir on the canonical docs dir; otherwise the
 // per-run page emits no links and the operator can't reach the
 // canvas they're actively editing.
@@ -1021,9 +1020,10 @@ func TestRunPageInProgressRunSurfacesWorktreeCanvas(t *testing.T) {
 		t.Fatalf("test fixture: canonical documents/ should not exist (err=%v)", err)
 	}
 
-	// Stand-in for the worktree: a tmp dir with one stage's canvas.
+	// Stand-in for the worktree: a tmp checkout with one stage's canvas
+	// at the canonical layout.
 	worktree := t.TempDir()
-	wtCanvas := filepath.Join(worktree, "documents", "design", "content.md")
+	wtCanvas := filepath.Join(worktree, run.ContentPath("alpha", "fix-it", "design"))
 	if err := os.MkdirAll(filepath.Dir(wtCanvas), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1034,16 +1034,14 @@ func TestRunPageInProgressRunSurfacesWorktreeCanvas(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		ResolveCanvas: func(_, _, stage string) (string, error) {
+		CanvasCheckout: func(_, _, stage string) (string, error) {
 			// Mirrors the production resolver: route the design
-			// stage to the worktree, leave others pointing at the
-			// (missing) canonical path so Stat fails and they're
-			// skipped.
+			// stage to the worktree, leave others on the canonical
+			// root, where they have no canvas and are skipped.
 			if stage == "design" {
-				return wtCanvas, nil
+				return worktree, nil
 			}
-			return filepath.Join(root, "projects", "alpha", "runs", "fix-it",
-				"documents", stage, "content.md"), nil
+			return root, nil
 		},
 		RunStages: func(_, _ string) ([]string, error) {
 			return []string{"design", "code", "test", "review", "push"}, nil

@@ -7,8 +7,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -16,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/journal"
@@ -856,7 +855,7 @@ func ideaTagActions(base string, md *run.Metadata, workflows []string) []runActi
 // each as a disclosure and opens the ladder-last one: the stage the run
 // is at or just finished.
 //
-// Resolution routes through Options.ResolveCanvas — the same callback
+// Resolution routes through Options.CanvasCheckout — the same callback
 // the canvas route and `moe sdlc cat` use — so an in-progress run
 // whose canonical-root documents/ is empty still surfaces links to
 // the live session's worktree copy. Before this, canvasLinks did its
@@ -865,14 +864,14 @@ func ideaTagActions(base string, md *run.Metadata, workflows []string) []runActi
 // so no links were emitted and the canvas was effectively invisible
 // on the run page.
 //
-// A nil ResolveCanvas or RunStages yields no links. `moe serve` wires
+// A nil CanvasCheckout or RunStages yields no links. `moe serve` wires
 // both in cli/serve.go; tests that want canvas links must too. Note
-// that the session-vs-canonical decision baked into ResolveCanvas
+// that the session-vs-canonical decision baked into CanvasCheckout
 // depends on session.List finding worktrees under <Root>/.moe — i.e.
 // serve must run from the bureaucracy root, not from inside a session
 // worktree, or the live-edit branch silently falls back to canonical.
 func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink {
-	if s.opts.ResolveCanvas == nil || s.opts.RunStages == nil {
+	if s.opts.CanvasCheckout == nil || s.opts.RunStages == nil {
 		return nil
 	}
 	ladder, err := s.opts.RunStages(projectID, slug)
@@ -885,7 +884,7 @@ func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 	out := make([]canvasLink, 0, len(ladder))
 	artifacts := run.NewArtifactReader(s.opts.Root)
 	for _, stage := range ladder {
-		path, err := s.opts.ResolveCanvas(projectID, slug, stage)
+		checkout, err := s.opts.CanvasCheckout(projectID, slug, stage)
 		if err != nil {
 			continue
 		}
@@ -895,15 +894,15 @@ func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 		// with a session commit (or a genuinely unreadable file): log
 		// it and emit the row with no body, so the reader still gets
 		// the stage link.
-		body, mod, err := readCanvas(path, s.canvasFiles(projectID, slug, stage), refs)
+		body, mod, err := readCanvas(checkout, projectID, slug, stage, s.canvasFiles(projectID, slug, stage), refs)
 		if err == nil && stage == dash.IntentDocID {
-			body, mod, err = withIntentStatus(path, body, mod, refs)
+			body, mod, err = withIntentStatus(checkout, projectID, slug, body, mod, refs)
 		}
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			s.logf("run page canvas %s: %v", path, err)
+			s.logf("run page canvas %s/%s/%s: %v", projectID, slug, stage, err)
 		}
 		modTime := ""
 		if !mod.IsZero() {
@@ -1121,7 +1120,7 @@ func (s *Server) handleCaptureEditForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := os.ReadFile(filepath.Join(s.opts.Root, run.ContentPath(projectID, slug, docID)))
+	body, err := atomicfile.ReadRegularAt(s.opts.Root, run.ContentPath(projectID, slug, docID))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		s.logf("edit form: read canvas %s/%s: %v", projectID, slug, err)
 		http.Error(w, "edit form: "+err.Error(), http.StatusInternalServerError)
