@@ -68,6 +68,13 @@ type Event struct {
 	// emits a "model:" marker when it changes; the web transcript viewer
 	// shows it as a per-message chip.
 	Model string
+	// SourceOffset and SourceLength are the byte range of the JSONL record
+	// this event came from, without its line ending. A record that fans out
+	// into several events stamps the same range on each. They stay out of
+	// every encoding so archives and fingerprints see no change; the chat
+	// log read uses them to point an oversized event at its original.
+	SourceOffset int64 `json:"-"`
+	SourceLength int64 `json:"-"`
 }
 
 // Parser is an adapter that turns one backend's JSONL stream into a

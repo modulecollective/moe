@@ -16,21 +16,23 @@ func TestParseCodexOversizedContinuation(t *testing.T) {
 	padding := strings.Repeat("x", 9*1024*1024)
 	bookkeeping := `{"type":"event_msg","payload":{"type":"item_completed","padding":"` + padding + `"}}`
 	message := `{"timestamp":"2026-11-18T12:00:00Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"visible"}]}}`
-	input := strings.Join([]string{
+	lines := []string{
 		`{"type":"turn_context","payload":{"model":"model-a"}}`, message,
 		bookkeeping, bookkeeping,
 		`{"type":"turn_context","payload":{"model":"model-b"}}`, message,
 		`{"timestamp":"2026-11-18T12:00:01Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}`,
-	}, "\n")
+	}
+	input := strings.Join(lines, "\n")
+	at := func(i int) int64 { return int64(len(strings.Join(lines[:i], "\n")) + 1) }
 	events, err := Parse("codex", strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
 	ts := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	want := []Event{
-		{Kind: KindAssistantText, Text: "visible", Model: "model-a", Time: ts},
-		{Kind: KindAssistantText, Text: "visible", Model: "model-b", Time: ts},
-		{Kind: KindSystem, Text: "codex turn aborted: interrupted", Model: "model-b", Time: ts.Add(time.Second)},
+		{Kind: KindAssistantText, Text: "visible", Model: "model-a", Time: ts, SourceOffset: at(1), SourceLength: int64(len(lines[1]))},
+		{Kind: KindAssistantText, Text: "visible", Model: "model-b", Time: ts, SourceOffset: at(5), SourceLength: int64(len(lines[5]))},
+		{Kind: KindSystem, Text: "codex turn aborted: interrupted", Model: "model-b", Time: ts.Add(time.Second), SourceOffset: at(6), SourceLength: int64(len(lines[6]))},
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("events = %+v, want %+v", events, want)
@@ -81,7 +83,7 @@ func TestParseCodexLineRecovery(t *testing.T) {
 				`{"type":"turn_context","payload":{"model":""}}` + "\r\n" +
 				visible + "\r\n" + tail
 			events, err := Parse("codex", strings.NewReader(input))
-			want := []Event{{Kind: KindSystem, Text: "codex turn aborted"}}
+			want := []Event{{Kind: KindSystem, Text: "codex turn aborted", SourceOffset: int64(strings.LastIndex(input, visible)), SourceLength: int64(len(visible))}}
 			if err != nil || !reflect.DeepEqual(events, want) {
 				t.Fatalf("events=%+v error=%v", events, err)
 			}

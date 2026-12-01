@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -71,9 +72,12 @@ func parseCodex(r io.Reader) ([]Event, error) {
 	// later events pick up the new value.
 	var model string
 	var readErr error
+	var next int64
 	for readErr == nil {
 		var line []byte
 		line, readErr = reader.ReadBytes('\n')
+		start := next
+		next += int64(len(line))
 		// Process returned bytes even with a terminal error; keeping the
 		// error in the loop condition also terminates early decode skips.
 		if len(line) == 0 || line[0] != '{' {
@@ -100,8 +104,10 @@ func parseCodex(r io.Reader) ([]Event, error) {
 			// sandbox policy recap — nothing the operator reads).
 			model = p.Model
 		}
+		record := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
 		for i := range evs {
 			evs[i].Model = model
+			evs[i].SourceOffset, evs[i].SourceLength = start, int64(len(record))
 		}
 		out = append(out, evs...)
 	}

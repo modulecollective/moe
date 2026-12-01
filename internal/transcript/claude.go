@@ -64,6 +64,17 @@ func parseClaude(r io.Reader) ([]Event, error) {
 	// 8 MiB per line; past that we drop the line rather than fail
 	// the whole parse.
 	sc.Buffer(make([]byte, 64*1024), 8*1024*1024)
+	// consumed counts every byte the scanner has advanced past, so the
+	// value before a token's advance is that record's file offset.
+	var consumed, start int64
+	sc.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		advance, token, err := bufio.ScanLines(data, atEOF)
+		if token != nil {
+			start = consumed
+		}
+		consumed += int64(advance)
+		return advance, token, err
+	})
 	var out []Event
 	for sc.Scan() {
 		line := sc.Bytes()
@@ -75,26 +86,31 @@ func parseClaude(r io.Reader) ([]Event, error) {
 			continue
 		}
 		ts := parseClaudeTimestamp(ev.Timestamp)
+		var evs []Event
 		switch ev.Type {
 		case "assistant":
 			if ev.Message == nil {
 				continue
 			}
-			out = append(out, claudeAssistantEvents(ev.Message, ts)...)
+			evs = claudeAssistantEvents(ev.Message, ts)
 		case "user":
 			if ev.Message == nil {
 				continue
 			}
-			out = append(out, claudeUserEvents(ev.Message, ts)...)
+			evs = claudeUserEvents(ev.Message, ts)
 		case "system":
 			// Bridge-status and similar `system` events carry a
 			// flat `content` string; surface them as KindSystem so
 			// the operator sees sandbox denials and remote-control
 			// notices without digging into the JSONL.
 			if ev.Content != "" {
-				out = append(out, Event{Kind: KindSystem, Time: ts, Text: ev.Content})
+				evs = []Event{{Kind: KindSystem, Time: ts, Text: ev.Content}}
 			}
 		}
+		for i := range evs {
+			evs[i].SourceOffset, evs[i].SourceLength = start, int64(len(line))
+		}
+		out = append(out, evs...)
 	}
 	if err := sc.Err(); err != nil {
 		return out, fmt.Errorf("transcript: scan claude jsonl: %w", err)
