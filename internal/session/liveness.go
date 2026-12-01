@@ -198,15 +198,20 @@ func releasedClaim(c Claim) bool {
 // ReadClaim returns the decoded record, or ok=false for absent, unreadable
 // or malformed claims. False means unknown ownership, not proven absence.
 func ReadClaim(root, projectID, runID, docID string) (Claim, bool) {
-	body, err := os.ReadFile(ClaimPath(root, projectID, runID, docID))
+	claim, err := readClaim(ClaimPath(root, projectID, runID, docID))
+	return claim, err == nil
+}
+
+func readClaim(path string) (Claim, error) {
+	body, err := os.ReadFile(path)
 	if err != nil {
-		return Claim{}, false
+		return Claim{}, err
 	}
 	var c Claim
 	if err := json.Unmarshal(body, &c); err != nil {
-		return Claim{}, false
+		return Claim{}, fmt.Errorf("session: parse claim %s: %w", path, err)
 	}
-	return c, true
+	return c, nil
 }
 
 // GCClaimHeld protects rules 1–4 of run-based session GC. Only genuine

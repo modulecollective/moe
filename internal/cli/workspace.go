@@ -10,6 +10,7 @@ import (
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/sandbox"
@@ -228,18 +229,23 @@ func checkWorkspaceBinding(root, runProject, value, self string, stderr io.Write
 		moePrintf(stderr, "%v\n", err)
 		return "", 2
 	}
-	holder, err := workspace.ReadClaim(root, runProject, name)
-	if err != nil {
+	if err := checkWorkspaceClaim(root, runProject, name, self); err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return "", 1
 	}
-	if holder != nil && holder.Run != self {
-		moePrintf(stderr,
-			"workspace %q for project %q is claimed by run %s; close that run first or pick a different workspace\n",
-			name, runProject, holder.Run)
-		return "", 1
-	}
 	return name, 0
+}
+
+func checkWorkspaceClaim(root, projectID, name, self string) error {
+	holder, err := workspace.ReadClaim(root, projectID, name)
+	if err != nil {
+		return err
+	}
+	if holder != nil && holder.Run != self {
+		return refusal.Mark(fmt.Errorf("workspace %q for project %q is claimed by run %s; close that run first or pick a different workspace",
+			name, projectID, holder.Run))
+	}
+	return nil
 }
 
 // runTreeWork reports branch commits ahead of origin/<default> and tracked

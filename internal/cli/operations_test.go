@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -11,9 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
+	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runcontrol"
+	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runsock/runsocktest"
 )
 
@@ -171,5 +177,107 @@ func TestCommandCatalogDrivesMCPListAndCalls(t *testing.T) {
 	replies = probe(current)
 	if slices.Contains(current.Names(), "catalog_probe") || bytes.Contains(replies[1], []byte("catalog_probe")) || !bytes.Contains(replies[2], []byte(`"code":-32602`)) {
 		t.Fatalf("removed command still discoverable or callable: %s", replies[1:3])
+	}
+}
+
+func TestSharedMutationRefusalClassification(t *testing.T) {
+	cause := errors.New("test guard declined")
+	typed := &json.SyntaxError{Offset: 123}
+	marked := refusal.Mark(cause)
+	if !errors.Is(marked, cause) || marked.Error() != cause.Error() {
+		t.Fatalf("marked cause: %v", marked)
+	}
+	if got, ok := errors.AsType[*json.SyntaxError](refusal.Mark(typed)); !ok || got != typed {
+		t.Fatalf("marked typed cause: %+v %t", got, ok)
+	}
+	for _, tc := range []struct {
+		name   string
+		err    error
+		refuse bool
+	}{
+		{"unknown guard", marked, true},
+		{"context", fmt.Errorf("during preflight: %w", marked), true},
+		{"one cause after release", errors.Join(marked, nil), true},
+		{"all marked", errors.Join(marked, refusal.Mark(typed)), true},
+		{"identical wording", errors.New(cause.Error()), false},
+		{"mixed with I/O failure", fmt.Errorf("releasing the owner: %w", errors.Join(marked, io.ErrUnexpectedEOF)), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tool := sharedMutation("probe", "probe", properties{}, nil, func(struct{}) (string, error) { return "target", nil },
+				func(context.Context, string, struct{}, conversation.Action, *actionorigin.Origin, bool) (conversation.ActionResult, error) {
+					return conversation.ActionResult{}, tc.err
+				})("")
+			a := conversation.Action{Target: "target", Arguments: json.RawMessage(`{}`)}
+			for _, handle := range []conversation.ActionHandler{tool.Apply, conversation.ActionHandler(tool.Recover)} {
+				got, err := handle(t.Context(), a, nil)
+				if tc.refuse {
+					if err != nil || got.State != "refused" || got.Detail != tc.err.Error() {
+						t.Fatalf("marked error: %+v %v", got, err)
+					}
+				} else if err != tc.err || got.State != "" {
+					t.Fatalf("ordinary error was translated: %+v %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRegisteredDomainGuardsUseSharedRefusal(t *testing.T) {
+	root := conversationContextFixture(t)
+	for _, workflow := range []string{"idea", "intent"} {
+		if _, err := runopen.Open(root, "tele", run.Options{ID: workflow, Workflow: workflow}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := runcontrol.Submit(root, "tele", "work", runcontrol.Request{Kind: runcontrol.KindPause}); err != nil {
+		t.Fatal(err)
+	}
+	catalog := mustCommandCatalog(root)
+	for _, tc := range []struct {
+		kind, target, reason string
+		request              any
+	}{
+		{"run_advance", "tele/missing", run.ErrRunNotFound.Error(), canvasReadRequest{"tele", "missing", "design"}},
+		{"answer_run", "tele/work", input.ErrNoOpenPing.Error(), runInputRequest{Project: "tele", Run: "work", QuestionID: "1", Text: "answer"}},
+		{"chore_skip", "tele/missing", "tele/missing not found", choreTargetRequest{"tele", "missing"}},
+		{"control_finish", "tele/work", runcontrol.ErrHeld.Error(), controlRequest{Project: "tele", Run: "work"}},
+		{"idea_reopen", "tele/idea", runopen.ErrNotReopenableIdea.Error(), runTargetRequest{"tele", "idea"}},
+		{"intent_reopen", "tele/intent", runopen.ErrNotReopenableIntent.Error(), runTargetRequest{"tele", "intent"}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			a := conversation.Action{Kind: tc.kind, Target: tc.target, Arguments: contextRequest(t, tc.request)}
+			origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: tc.kind}
+			tool := testTool(catalog, a.Kind)
+			got, err := tool.Apply(t.Context(), a, origin)
+			if err != nil || got.State != "refused" || !strings.Contains(got.Detail, tc.reason) {
+				t.Fatalf("definite domain refusal: %+v %v", got, err)
+			}
+			got, err = tool.Recover(t.Context(), a, origin)
+			if err != nil || got.State != "interrupted before effect" {
+				t.Fatalf("missing recovery receipt: %+v %v", got, err)
+			}
+		})
+	}
+}
+
+func TestCloseCleanupRefusalReportsTheTerminalEffect(t *testing.T) {
+	root := conversationContextFixture(t)
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "idea", Workflow: "idea"}); err != nil {
+		t.Fatal(err)
+	}
+	failure := refusal.Mark(errors.New("resources are still claimed"))
+	tool := closeRunOperation("idea", "Close idea %s/%s", func(string, *run.Metadata) error { return failure })(root)
+	a := conversation.Action{Target: "tele/idea", Arguments: contextRequest(t, runTargetRequest{"tele", "idea"})}
+	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: "close"}
+	got, err := tool.Apply(t.Context(), a, origin)
+	if err != nil || got.State != "closed" || got.Reference != a.Target || !strings.Contains(got.Detail, failure.Error()) {
+		t.Fatalf("close with cleanup trouble: %+v %v", got, err)
+	}
+	if md := mustLoad(t, root, "tele", "idea"); md.Status != run.StatusClosed {
+		t.Fatalf("close did not persist terminal state: %+v", md)
+	}
+	got, err = tool.Recover(t.Context(), a, origin)
+	if err != nil || got.State != "closed" || got.Reference != a.Target {
+		t.Fatalf("close receipt: %+v %v", got, err)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -487,7 +488,7 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 			p, r, _ := strings.Cut(target, "/")
 			md, err := run.Load(s.Root, p, r)
 			if errors.Is(err, run.ErrRunNotFound) {
-				return fmt.Errorf("%w: %s", ErrLaunchTarget, err)
+				return refusal.Mark(fmt.Errorf("%w: %s", ErrLaunchTarget, err))
 			}
 			if err != nil {
 				return err
@@ -501,7 +502,7 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 				workflow = execution.Workflow
 			}
 			if md.Workflow != workflow || !statusOK {
-				return fmt.Errorf("%w: %s cannot act on a %s %s run", ErrLaunchTarget, action.Kind, md.Status, md.Workflow)
+				return refusal.Mark(fmt.Errorf("%w: %s cannot act on a %s %s run", ErrLaunchTarget, action.Kind, md.Status, md.Workflow))
 			}
 		}
 		state.Launches = append(state.Launches, l.ID)

@@ -12,6 +12,7 @@ import (
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -76,7 +77,7 @@ func singleStageOperation(stage string) sharedOperation {
 		func(q conversation.StageTarget) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q conversation.StageTarget, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 			return prepareOnlyLaunch(ctx, root, a, origin, conversation.LaunchScopeForStage(stage), conversation.LaunchExecution{Kind: conversation.LaunchStage, Stage: stage}, recovering, func() (string, error) {
-				md, err := run.Load(root, q.Project, q.Run)
+				md, err := run.LoadTarget(root, q.Project, q.Run)
 				if err != nil {
 					return "", err
 				}
@@ -131,7 +132,7 @@ func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, 
 	if check != nil {
 		reason, err := check()
 		if err != nil {
-			return refusedOperation(err), nil
+			return conversation.ActionResult{}, err
 		}
 		if reason != "" {
 			return conversation.ActionResult{State: "held", Reference: a.Target, Detail: reason}, nil
@@ -140,9 +141,6 @@ func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, 
 	l, err := store.PrepareLaunch(a, origin, a.Target, scope, execution, time.Now().UTC())
 	if errors.Is(err, conversation.ErrUnresolved) {
 		return conversation.ActionResult{State: "launch status unknown", Reference: a.Target, Detail: "An earlier launch lacks a proven host exit. No new execution was requested."}, nil
-	}
-	if errors.Is(err, conversation.ErrLaunchTarget) {
-		return refusedOperation(err), nil
 	}
 	if err != nil {
 		return conversation.ActionResult{}, err
@@ -156,12 +154,12 @@ func closeJobOperation(workflow string) sharedOperation {
 		func(q conversation.StageTarget) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q conversation.StageTarget, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 			return prepareOnlyLaunch(ctx, root, a, origin, "close", conversation.LaunchExecution{Kind: conversation.LaunchClose, Workflow: workflow}, recovering, func() (string, error) {
-				md, err := run.Load(root, q.Project, q.Run)
+				md, err := run.LoadTarget(root, q.Project, q.Run)
 				if err != nil {
 					return "", err
 				}
 				if md.Workflow != workflow || md.Status != run.StatusInProgress {
-					return "", fmt.Errorf("close requires an in-progress %s run", workflow)
+					return "", refusal.Mark(fmt.Errorf("close requires an in-progress %s run", workflow))
 				}
 				busy, err := runowner.Busy(root, q.Project, q.Run)
 				if err != nil {

@@ -10,9 +10,9 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
-	"github.com/modulecollective/moe/internal/session"
 )
 
 func (k captureKind) listOperation() sharedOperation {
@@ -123,18 +123,18 @@ func (k captureKind) openOperation() sharedOperation {
 				return conversation.ActionResult{}, err
 			}
 			if err := ensureRootProject(root, q.Project); err != nil {
-				return refusedOperation(err), nil
+				return conversation.ActionResult{}, err
 			}
 			if err := requireProject(root, q.Project); err != nil {
-				return refusedOperation(err), nil
+				return conversation.ActionResult{}, err
 			}
 			if q.Body == "" {
-				return refusedOperation(errors.New("intent body is empty")), nil
+				return conversation.ActionResult{}, refusal.Mark(errors.New("intent body is empty"))
 			}
 			if taken, err := run.SlugTaken(root, q.Project, q.Slug); err != nil {
 				return conversation.ActionResult{}, err
 			} else if taken {
-				return refusedOperation(errors.New("intent slug already used")), nil
+				return conversation.ActionResult{}, refusal.Mark(errors.New("intent slug already used"))
 			}
 			_, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
 			return captureMutationResult(a.Target, "created", err)
@@ -171,18 +171,13 @@ func ideaTagOperation(untag bool) sharedOperation {
 }
 
 func captureMutationResult(ref, state string, err error) (conversation.ActionResult, error) {
-	var unresolved *session.UnresolvedError
 	switch {
 	case err == nil:
 		return conversation.ActionResult{State: state, Reference: ref}, nil
-	case errors.As(err, &unresolved):
-		return refusedOperation(err), nil
 	case errors.Is(err, actionorigin.ErrMissing):
 		return interruptedJournalOperation, nil
 	case errors.Is(err, run.ErrNothingToCommit):
 		return conversation.ActionResult{State: "unchanged", Reference: ref}, nil
-	case errors.Is(err, runopen.ErrNotCapture), errors.Is(err, runopen.ErrCaptureChanged), errors.Is(err, runopen.ErrNotTaggableIdea), errors.Is(err, run.ErrRunNotFound), errors.Is(err, run.ErrDirtyWorkingTree):
-		return refusedOperation(err), nil
 	default:
 		return conversation.ActionResult{}, err
 	}
@@ -222,9 +217,6 @@ var promoteIdeaOperation = sharedMutation("idea_promote", "Promote an exact idea
 			return conversation.ActionResult{State: state, Reference: evidence.Run.Project + "/" + evidence.Run.ID}, nil
 		}
 		opened, err := runopen.PromoteWithOrigin(root, q.Project, q.Run, opts, io.Discard, io.Discard, origin)
-		if _, refused := errors.AsType[*runopen.IdeaUnavailableError](err); refused {
-			return refusedOperation(err), nil
-		}
 		if err != nil {
 			return conversation.ActionResult{}, err
 		}

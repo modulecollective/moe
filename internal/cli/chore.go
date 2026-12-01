@@ -14,6 +14,7 @@ import (
 	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -363,20 +364,20 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 		}
 	}
 	if state == nil {
-		return nil, &choreNotFoundError{Project: projectID, Name: choreName}
+		return nil, refusal.Mark(&choreNotFoundError{Project: projectID, Name: choreName})
 	}
 	if state.OpenRun != "" {
-		return nil, &choreNotOpenableError{
+		return nil, refusal.Mark(&choreNotOpenableError{
 			Key:     state.Definition.Key(),
 			Reason:  fmt.Sprintf("already has open run %s/%s", projectID, state.OpenRun),
 			OpenRun: state.OpenRun,
-		}
+		})
 	}
 	if mode != choreOpenForced && state.CooldownBlocking {
 		// Every consumer of this Reason is operator-read (`chore open`
 		// stderr, the pulse's not-opened line, serve's 409 body), so the
 		// stamp matches `chore check`: local, zone-marked.
-		return nil, &choreNotOpenableError{Key: state.Definition.Key(), Reason: "is cooling down until " + state.NextEligible.Local().Format("2006-01-02 15:04 MST")}
+		return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: "is cooling down until " + state.NextEligible.Local().Format("2006-01-02 15:04 MST")})
 	}
 	switch mode {
 	case choreOpenNormal:
@@ -387,11 +388,11 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 			if state.Definition.Judged() {
 				reason = "is judged — the pulse nominates it (--now overrides)"
 			}
-			return nil, &choreNotOpenableError{Key: state.Definition.Key(), Reason: reason}
+			return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: reason})
 		}
 	case choreOpenNominated:
 		if !state.Definition.Judged() {
-			return nil, &choreNotOpenableError{Key: state.Definition.Key(), Reason: "has no `when` criterion — only judged chores are nominable"}
+			return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: "has no `when` criterion — only judged chores are nominable"})
 		}
 	}
 	wf, err := LookupWorkflow(state.Definition.Workflow)
@@ -481,11 +482,11 @@ func skipChore(root, projectID, choreName string, origin *actionorigin.Origin, r
 				continue
 			}
 			if s.OpenRun != "" {
-				return &choreNotOpenableError{Key: key, Reason: fmt.Sprintf("has open run %s/%s — close it instead", projectID, s.OpenRun)}
+				return refusal.Mark(&choreNotOpenableError{Key: key, Reason: fmt.Sprintf("has open run %s/%s — close it instead", projectID, s.OpenRun)})
 			}
 			return git.Run(root, "commit", "--allow-empty", "--only", "-m", "Skip chore "+key+"\n\n"+bound.String())
 		}
-		return &choreNotFoundError{Project: projectID, Name: choreName}
+		return refusal.Mark(&choreNotFoundError{Project: projectID, Name: choreName})
 	})
 }
 

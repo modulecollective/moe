@@ -16,6 +16,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -395,6 +396,12 @@ func conversationCommand(md *run.Metadata, stage, agent string) string {
 // controlDialTimeout bounds each exchange with a live owner.
 var controlDialTimeout = 3 * time.Second
 
+// A socket error after dispatch carries only text from the owner. Its
+// domain classification cannot be recovered without a recorded request.
+type controlDeliveryError struct{ error }
+
+func (e *controlDeliveryError) Unwrap() error { return e.error }
+
 // deliverControl records req. With a live owner answering, the request
 // goes through its endpoint so the receipt is serialised with the
 // owner's transitions; a park is bound to that owner's generation, and
@@ -424,10 +431,13 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 		// A recovery caller supplied the generation it inspected. Do not
 		// use the fallback writer for that request if the owner changed.
 		if live == nil || live.Generation != req.Owner {
-			return runcontrol.Request{}, "", runcontrol.ErrNoOwner
+			return runcontrol.Request{}, "", refusal.Mark(runcontrol.ErrNoOwner)
 		}
 		recorded, _, err := runsock.SendControl(ctx, runsock.RuntimeDir(), id, req.Owner, req)
-		return recorded, "", err
+		if err != nil {
+			return runcontrol.Request{}, "", &controlDeliveryError{err}
+		}
+		return recorded, "", nil
 	}
 	if live == nil {
 		// A park with no generation is refused by Submit unless its id
@@ -465,11 +475,11 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 		return r, "", nil
 	}
 	if _, refused := errors.AsType[*runsock.RefusedError](err); refused {
-		return runcontrol.Request{}, "", err
+		return runcontrol.Request{}, "", &controlDeliveryError{err}
 	}
 	r, serr := runcontrol.Submit(root, md.Project, md.ID, req)
 	if serr != nil {
-		return runcontrol.Request{}, "", fmt.Errorf("owner acknowledgement lost (%v) and it could not be confirmed (%v); retry with --id %s", err, serr, req.ID)
+		return runcontrol.Request{}, "", &controlDeliveryError{fmt.Errorf("owner acknowledgement lost (%v) and it could not be confirmed (%v); retry with --id %s", err, serr, req.ID)}
 	}
 	return r, "saved; the owner's acknowledgement was lost", nil
 }

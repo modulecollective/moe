@@ -15,6 +15,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -61,7 +62,7 @@ func conversationOpenIdea(ctx context.Context, root string, q openIdeaRequest, _
 		return conversation.ActionResult{}, err
 	}
 	if strings.TrimSpace(q.Body) == "" {
-		return refusedOperation(errors.New("idea body is empty")), nil
+		return conversation.ActionResult{}, refusal.Mark(errors.New("idea body is empty"))
 	}
 	opts := run.Options{IDBase: q.Slug, Workflow: dash.IdeaWorkflow, SeedDocs: map[string]string{dash.IdeaDocID: q.Body}, Trailers: trailers.Block{Workflow: dash.IdeaWorkflow}}
 	switch q.Automatic {
@@ -71,7 +72,7 @@ func conversationOpenIdea(ctx context.Context, root string, q openIdeaRequest, _
 	case "design":
 		opts.PromoteTo, opts.DesignOnly = "sdlc", true
 	default:
-		return refusedOperation(errors.New("invalid automatic idea scope")), nil
+		return conversation.ActionResult{}, refusal.Mark(errors.New("invalid automatic idea scope"))
 	}
 	md, found, err := runopen.FindOpenOrigin(root, q.Project, opts, origin)
 	if err != nil {
@@ -81,13 +82,10 @@ func conversationOpenIdea(ctx context.Context, root string, q openIdeaRequest, _
 		if reconcile {
 			return interruptedJournalOperation, nil
 		}
-		if _, err := project.Load(root, q.Project); err != nil {
-			return refusedOperation(err), nil
+		if _, err := project.LoadTarget(root, q.Project); err != nil {
+			return conversation.ActionResult{}, err
 		}
 		md, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
-		if errors.Is(err, run.ErrDirtyWorkingTree) {
-			return refusedOperation(err), nil
-		}
 		if err != nil {
 			return conversation.ActionResult{}, err
 		}
@@ -120,7 +118,7 @@ func conversationRunInput(ctx context.Context, root string, q runInputRequest, o
 		return conversation.ActionResult{}, err
 	}
 	if strings.TrimSpace(q.Text) == "" {
-		return refusedOperation(input.ErrEmpty), nil
+		return conversation.ActionResult{}, refusal.Mark(input.ErrEmpty)
 	}
 	var entry input.Entry
 	var found bool
@@ -129,12 +127,12 @@ func conversationRunInput(ctx context.Context, root string, q runInputRequest, o
 	if answer {
 		id, err = strconv.Atoi(q.QuestionID)
 		if err != nil || id <= 0 || strconv.Itoa(id) != q.QuestionID {
-			return refusedOperation(input.ErrStalePing), nil
+			return conversation.ActionResult{}, refusal.Mark(input.ErrStalePing)
 		}
 		entry, found, err = input.FindAnswerOrigin(root, q.Project, q.Run, id, q.Text, origin)
 	} else {
 		if q.QuestionID != "" {
-			return refusedOperation(errors.New("a run note has no question ID")), nil
+			return conversation.ActionResult{}, refusal.Mark(errors.New("a run note has no question ID"))
 		}
 		entry, found, err = input.FindNoteOrigin(root, q.Project, q.Run, q.Text, origin)
 	}
@@ -145,8 +143,8 @@ func conversationRunInput(ctx context.Context, root string, q runInputRequest, o
 		if reconcile {
 			return interruptedJournalOperation, nil
 		}
-		if _, err := project.Load(root, q.Project); err != nil {
-			return refusedOperation(err), nil
+		if _, err := project.LoadTarget(root, q.Project); err != nil {
+			return conversation.ActionResult{}, err
 		}
 		if answer {
 			entry, err = input.AnswerWithOrigin(root, q.Project, q.Run, id, q.Text, origin)
@@ -154,9 +152,6 @@ func conversationRunInput(ctx context.Context, root string, q runInputRequest, o
 			entry, err = input.AddWithOrigin(root, q.Project, q.Run, q.Text, origin)
 		}
 		if err != nil {
-			if errors.Is(err, input.ErrNotLive) || errors.Is(err, input.ErrStalePing) || errors.Is(err, input.ErrNoOpenPing) || errors.Is(err, run.ErrRunNotFound) {
-				return refusedOperation(err), nil
-			}
 			return conversation.ActionResult{}, err
 		}
 	}

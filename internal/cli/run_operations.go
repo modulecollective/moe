@@ -10,12 +10,13 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runowner"
-	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers"
+	"github.com/modulecollective/moe/internal/workspace"
 )
 
 func findOperationReceipt(root string, bound trailers.Block) (receipt actionorigin.Receipt, found bool, err error) {
@@ -62,21 +63,6 @@ func sharedRunChange(description, kind, state string, canPartiallyCommit bool,
 			if err := change(root, q, bound); err != nil {
 				if _, ok := errors.AsType[*terminalCleanupError](err); ok {
 					return conversation.ActionResult{State: state, Reference: a.Target, Detail: err.Error()}, nil
-				}
-				if _, ok := errors.AsType[*harvestRefusal](err); ok {
-					return refusedOperation(err), nil
-				}
-				if _, ok := errors.AsType[*runopen.NotClosableError](err); ok {
-					return refusedOperation(err), nil
-				}
-				if errors.Is(err, run.ErrDirtyWorkingTree) {
-					return refusedOperation(err), nil
-				}
-				if _, ok := errors.AsType[*session.UnresolvedError](err); ok {
-					return refusedOperation(err), nil
-				}
-				if runowner.IsBusy(err) || errors.Is(err, run.ErrRunNotFound) || errors.Is(err, runopen.ErrNotReopenableIdea) || errors.Is(err, runopen.ErrNotReopenableIntent) {
-					return refusedOperation(err), nil
 				}
 				return conversation.ActionResult{}, err
 			}
@@ -141,23 +127,23 @@ var reopenSDLCOperation = sharedMutation("", "Open a parked sdlc run seeded from
 				result = interruptedJournalOperation
 				return nil
 			}
-			prior, err := run.Load(root, q.Project, q.Run)
+			prior, err := run.LoadTarget(root, q.Project, q.Run)
 			if err != nil {
-				result = refusedOperation(err)
-				return nil
+				return err
 			}
 			if prior.Workflow != "sdlc" || !run.IsTerminal(prior.Status) {
-				result = refusedOperation(errors.New("reopen requires a terminal sdlc run"))
-				return nil
+				return refusal.Mark(errors.New("reopen requires a terminal sdlc run"))
 			}
 			opts, err := sdlcReopenOptions(root, prior, prior.Workspace, prior.Agent)
 			if err != nil {
 				return err
 			}
 			if prior.Workspace != "" {
-				if _, code := checkWorkspaceBinding(root, q.Project, q.Project+"/"+prior.Workspace, "", io.Discard); code != 0 {
-					result = refusedOperation(fmt.Errorf("inherited workspace %s is unavailable", prior.Workspace))
-					return nil
+				if err := workspace.ValidateName(prior.Workspace); err != nil {
+					return fmt.Errorf("inherited workspace: %w", err)
+				}
+				if err := checkWorkspaceClaim(root, q.Project, prior.Workspace, ""); err != nil {
+					return err
 				}
 			}
 			bound.ReopenOf, bound.Workflow = prior.ID, "sdlc"
@@ -200,15 +186,15 @@ var openParkedSDLCOperation = sharedMutation("", "Create a parked sdlc run with 
 			return conversation.ActionResult{}, err
 		}
 		if err := project.RequireRunnable(q.Project, "sdlc"); err != nil {
-			return refusedOperation(err), nil
+			return conversation.ActionResult{}, err
 		}
 		if err := requireProject(root, q.Project); err != nil {
-			return refusedOperation(err), nil
+			return conversation.ActionResult{}, err
 		}
 		if taken, err := run.SlugTaken(root, q.Project, q.Slug); err != nil {
 			return conversation.ActionResult{}, err
 		} else if taken {
-			return refusedOperation(errors.New("run slug already used")), nil
+			return conversation.ActionResult{}, refusal.Mark(errors.New("run slug already used"))
 		}
 		_, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
 		return captureMutationResult(a.Target, "created", err)

@@ -9,6 +9,7 @@ import (
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/lore"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
@@ -175,7 +176,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 	}
 	if _, err := cloneRunState(owner, journalWrite); err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
-			return &runopen.NotClosableError{Reason: fmt.Sprintf("%s %s/%s does not exist", workflow, projectID, runID)}
+			return refusal.Mark(&runopen.NotClosableError{Reason: fmt.Sprintf("%s %s/%s does not exist", workflow, projectID, runID)})
 		}
 		return err
 	}
@@ -208,7 +209,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 				return derr
 			}
 			if dirty {
-				return errors.New("working tree has uncommitted changes; commit or stash first")
+				return refusal.Mark(run.ErrDirtyWorkingTree)
 			}
 		} else if err := requireCleanTree(root); err != nil {
 			return err
@@ -217,14 +218,14 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 		fresh, err := run.Load(root, projectID, runID)
 		if err != nil {
 			if errors.Is(err, run.ErrRunNotFound) {
-				return &runopen.NotClosableError{Reason: fmt.Sprintf("%s %s/%s does not exist", workflow, projectID, runID)}
+				return refusal.Mark(&runopen.NotClosableError{Reason: fmt.Sprintf("%s %s/%s does not exist", workflow, projectID, runID)})
 			}
 			return fmt.Errorf("%s: %w", workflow, err)
 		}
 		md = fresh
 		if md.Workflow != workflow {
-			return &runopen.NotClosableError{Reason: fmt.Sprintf(
-				"run %s/%s is a %s run, not %s", projectID, runID, md.Workflow, workflow)}
+			return refusal.Mark(&runopen.NotClosableError{Reason: fmt.Sprintf(
+				"run %s/%s is a %s run, not %s", projectID, runID, md.Workflow, workflow)})
 		}
 
 		switch md.Status {
@@ -234,15 +235,15 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 			// Refusing here keeps PR-state reconciliation on a single path
 			// (GitHub → sync); letting local close race the remote state
 			// risks divergence on partial failure.
-			return &runopen.NotClosableError{Reason: fmt.Sprintf(
+			return refusal.Mark(&runopen.NotClosableError{Reason: fmt.Sprintf(
 				"%s %s/%s is pushed — close the PR on GitHub and run `moe sync` to reconcile",
-				workflow, projectID, runID)}
+				workflow, projectID, runID)})
 		case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
-			return &runopen.NotClosableError{Reason: fmt.Sprintf(
-				"%s %s/%s already %s", workflow, projectID, runID, md.Status)}
+			return refusal.Mark(&runopen.NotClosableError{Reason: fmt.Sprintf(
+				"%s %s/%s already %s", workflow, projectID, runID, md.Status)})
 		default:
-			return &runopen.NotClosableError{Reason: fmt.Sprintf(
-				"%s %s/%s has unexpected status %q", workflow, projectID, runID, md.Status)}
+			return refusal.Mark(&runopen.NotClosableError{Reason: fmt.Sprintf(
+				"%s %s/%s has unexpected status %q", workflow, projectID, runID, md.Status)})
 		}
 
 		// Mirror commitTurn's per-turn predicate at the close seal: every

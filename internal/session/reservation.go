@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/refusal"
 )
 
 // UnresolvedError names durable reservations, not necessarily live processes.
@@ -50,7 +51,7 @@ func RequireUnreserved(root, projectID, runID string) error {
 		return err
 	}
 	if len(branches) != 0 {
-		return &UnresolvedError{Project: projectID, Run: runID, Branches: branches}
+		return refusal.Mark(&UnresolvedError{Project: projectID, Run: runID, Branches: branches})
 	}
 	return nil
 }
@@ -65,7 +66,7 @@ func Reserve(root, projectID, runID, docID string, machine bool) (*Session, func
 	if len(branches) != 0 {
 		c, ok := ReadClaim(root, projectID, runID, docID)
 		if len(branches) != 1 || branches[0] != BranchName(projectID, runID, docID) || !ok || c.Branch != branches[0] || !(releasedClaim(c) || claimDead(c, time.Now())) {
-			return nil, nil, &UnresolvedError{Project: projectID, Run: runID, Branches: branches}
+			return nil, nil, refusal.Mark(&UnresolvedError{Project: projectID, Run: runID, Branches: branches})
 		}
 	}
 	pending := &Session{Root: root, Project: projectID, Run: runID, Doc: docID, Branch: BranchName(projectID, runID, docID)}

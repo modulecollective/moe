@@ -15,6 +15,7 @@ import (
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -48,7 +49,7 @@ func (e *InvalidError) Error() string { return e.Err.Error() }
 func (e *InvalidError) Unwrap() error { return e.Err }
 
 func invalid(format string, args ...any) error {
-	return &InvalidError{Err: fmt.Errorf(format, args...)}
+	return refusal.Mark(&InvalidError{Err: fmt.Errorf(format, args...)})
 }
 
 // namePattern is the run slug pattern: a chore's name becomes the
@@ -105,7 +106,7 @@ func loadSpec(projectID, name string, read func(string) ([]byte, error)) (Spec, 
 		return Spec{}, err
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return Spec{}, invalid("chore %s/%s: read prompt.md: %w", projectID, name, err)
+		return Spec{}, &InvalidError{Err: fmt.Errorf("chore %s/%s: read prompt.md: %w", projectID, name, err)}
 	}
 	b, err := read("chore.json")
 	if errors.As(err, &refusal) {
@@ -115,7 +116,7 @@ func loadSpec(projectID, name string, read func(string) ([]byte, error)) (Spec, 
 		if errors.Is(err, os.ErrNotExist) {
 			return Spec{}, fmt.Errorf("chore %s/%s: %w (read chore.json: %v)", projectID, name, ErrNotFound, err)
 		}
-		return Spec{}, invalid("chore %s/%s: read chore.json: %w", projectID, name, err)
+		return Spec{}, &InvalidError{Err: fmt.Errorf("chore %s/%s: read chore.json: %w", projectID, name, err)}
 	}
 	var cj choreJSON
 	if err := json.Unmarshal(b, &cj); err != nil {
@@ -172,7 +173,7 @@ func (s Spec) Check(projectID, name string) error {
 	}
 	d, _ := s.normalized().parse(projectID, name)
 	if err := Validate(d); err != nil {
-		return &InvalidError{Err: err}
+		return refusal.Mark(&InvalidError{Err: err})
 	}
 	return nil
 }
@@ -192,7 +193,7 @@ func (s Spec) CheckFields(projectID, name string) error {
 		}
 	}
 	if _, err := s.parse(projectID, name); err != nil {
-		return &InvalidError{Err: err}
+		return refusal.Mark(&InvalidError{Err: err})
 	}
 	if s.Trigger != "" && s.Trigger != "*" {
 		if _, err := filepath.Match(s.Trigger, "x"); err != nil {
@@ -342,7 +343,7 @@ func (e choreEffect) prior(root string) (bool, error) {
 
 func remove(root, projectID, name string, effect choreEffect) error {
 	if !namePattern.MatchString(name) {
-		return fmt.Errorf("chore %s/%s: %w", projectID, name, ErrNotFound)
+		return refusal.Mark(fmt.Errorf("chore %s/%s: %w", projectID, name, ErrNotFound))
 	}
 	rel := Dir(projectID, name)
 	key := projectID + "/" + name
@@ -353,7 +354,7 @@ func remove(root, projectID, name string, effect choreEffect) error {
 		}
 		info, err := os.Lstat(path)
 		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("chore %s: %w", key, ErrNotFound)
+			return refusal.Mark(fmt.Errorf("chore %s: %w", key, ErrNotFound))
 		}
 		if err != nil {
 			return err
@@ -376,11 +377,14 @@ func remove(root, projectID, name string, effect choreEffect) error {
 		// holds is refused rather than left behind.
 		files[rel+"/chore.json"], files[rel+"/prompt.md"] = nil, nil
 		current, err := loadCommittedSpec(root, projectID, name)
+		if errors.Is(err, ErrNotFound) {
+			return refusal.Mark(err)
+		}
 		if err != nil {
 			return err
 		}
 		if effect.revision != "" && effect.revision != SpecRevision(current) {
-			return ErrChanged
+			return refusal.Mark(ErrChanged)
 		}
 		return effect.commit(root, "Remove chore "+key, files)
 	})
@@ -402,15 +406,19 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 		if found, err := effect.prior(root); found || err != nil {
 			return err
 		}
-		if _, err := os.Stat(filepath.Join(root, project.Dir(projectID), "project.json")); err != nil {
+		if _, err := os.Stat(filepath.Join(root, project.Dir(projectID), "project.json")); errors.Is(err, os.ErrNotExist) {
 			return invalid("project %s not registered: %v", projectID, err)
+		} else if err != nil {
+			return fmt.Errorf("inspect project %s: %w", projectID, err)
 		}
 		cur, err := loadCommittedSpec(root, projectID, name)
 		switch {
 		case create && err == nil:
-			return fmt.Errorf("chore %s: %w", key, ErrExists)
+			return refusal.Mark(fmt.Errorf("chore %s: %w", key, ErrExists))
 		case create && errors.Is(err, ErrNotFound):
 			// Check both definition paths before creating either one.
+		case errors.Is(err, ErrNotFound):
+			return refusal.Mark(err)
 		case err != nil:
 			return err
 		}
@@ -419,7 +427,7 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 		promptChanged := requestedPrompt != cur.Prompt && s.Prompt != cur.Prompt
 		if !create {
 			if (expected != nil && previous != expected.normalized()) || (effect.revision != "" && effect.revision != SpecRevision(cur)) {
-				return fmt.Errorf("chore %s: %w", key, ErrChanged)
+				return refusal.Mark(fmt.Errorf("chore %s: %w", key, ErrChanged))
 			}
 			// Same definition, so leave the files as they are. Without this
 			// an unchanged save of a hand-formatted chore.json would rewrite

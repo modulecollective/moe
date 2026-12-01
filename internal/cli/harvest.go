@@ -10,6 +10,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/lore"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -102,9 +103,6 @@ func runHarvest(workflow string, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// harvestRefusal identifies a known refusal before any extraction or commit.
-type harvestRefusal struct{ error }
-
 // harvestRunInProcess re-runs all three scratch harvests for an
 // already-resolved run and commits what they rewrote — without flipping
 // run status. Unlike closeRunInProcess it is status-agnostic: harvest is
@@ -150,7 +148,7 @@ func harvestRunInProcess(root, workflow, projectID, runID string, extra ...trail
 		Heartbeat: true,
 	}, func() error {
 		if err := requireProject(root, projectID); err != nil {
-			return &harvestRefusal{err}
+			return err
 		}
 		// Local scratch edits are the input to harvest. Other tracked edits
 		// must stay out of its journal commits.
@@ -159,17 +157,17 @@ func harvestRunInProcess(root, workflow, projectID, runID string, extra ...trail
 			return err
 		}
 		if dirty {
-			return &harvestRefusal{errors.New("working tree has uncommitted changes; commit or stash first")}
+			return refusal.Mark(run.ErrDirtyWorkingTree)
 		}
 		md, err := run.Load(root, projectID, runID)
 		if errors.Is(err, run.ErrRunNotFound) {
-			return &harvestRefusal{fmt.Errorf("%s %s/%s does not exist", workflow, projectID, runID)}
+			return refusal.Mark(fmt.Errorf("%s %s/%s does not exist", workflow, projectID, runID))
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", workflow, err)
 		}
 		if md.Workflow != workflow {
-			return &harvestRefusal{fmt.Errorf("run %s/%s is a %s run, not %s", projectID, runID, md.Workflow, workflow)}
+			return refusal.Mark(fmt.Errorf("run %s/%s is a %s run, not %s", projectID, runID, md.Workflow, workflow))
 		}
 		if err := harvestFollowups(root, projectID, runID, workflow); err != nil {
 			return err

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -141,7 +142,15 @@ type scratchHarvestSpec[T any] struct {
 	writeErrPrefix           string
 }
 
-func harvestScratchTyped[T any](root, projectID, runID, workflow string, spec scratchHarvestSpec[T]) error {
+var errHarvestProgressUncertain = errors.New("check the journal for partial extraction")
+
+func harvestScratchTyped[T any](root, projectID, runID, workflow string, spec scratchHarvestSpec[T]) (err error) {
+	// A refused child write says nothing about earlier extraction effects.
+	defer func() {
+		if refusal.Is(err) {
+			err = fmt.Errorf("%w: %w", errHarvestProgressUncertain, err)
+		}
+	}()
 	absPath := filepath.Join(root, spec.relPath)
 
 	body, err := os.ReadFile(absPath)

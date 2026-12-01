@@ -25,10 +25,11 @@ import (
 
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/refusal"
 )
 
 // Refusal reports a journal target that cannot be written as requested.
-// Nothing was changed. It is the caller's state, never infrastructure.
+// It can also describe a conflicting path during post-commit publication.
 type Refusal struct{ Path, Reason string }
 
 func (r *Refusal) Error() string { return "journal: " + r.Path + ": " + r.Reason }
@@ -66,6 +67,10 @@ type target struct {
 }
 
 func refuse(path, format string, args ...any) error {
+	return refusal.Mark(targetError(path, format, args...))
+}
+
+func targetError(path, format string, args ...any) error {
 	return &Refusal{Path: path, Reason: fmt.Sprintf(format, args...)}
 }
 
@@ -132,6 +137,9 @@ func settle(root string, paths []string, links map[string]bool) (map[string]targ
 	out := make(map[string]target, len(paths))
 	for _, p := range paths {
 		if err := safeParents(root, p); err != nil {
+			if _, blocked := err.(*Refusal); blocked {
+				err = refusal.Mark(err)
+			}
 			return nil, err
 		}
 		t := target{entry: tree[p]}
@@ -278,7 +286,7 @@ func safeParents(root, path string) error {
 			return err
 		}
 		if !info.IsDir() {
-			return refuse(path, "ancestor %s is not a directory", dir)
+			return targetError(path, "ancestor %s is not a directory", dir)
 		}
 	}
 	return nil
@@ -595,15 +603,15 @@ func publish(root string, in intent, bodies map[string][]byte) error {
 		}
 		ix := index[p.Path].entry
 		if index[p.Path].unsettled != "" {
-			return refuse(p.Path, "%s after commit", index[p.Path].unsettled)
+			return targetError(p.Path, "%s after commit", index[p.Path].unsettled)
 		}
 		atAfter := func(e entry) bool { return e.OID == p.After.OID && (e.Mode == "") == (p.After.Mode == "") }
 		atBefore := func(e entry) bool { return e.OID == p.Before.OID && (e.Mode == "") == (p.Before.Mode == "") }
 		if !atAfter(cur) && !atBefore(cur) {
-			return refuse(p.Path, "checkout changed since the commit; files preserved")
+			return targetError(p.Path, "checkout changed since the commit; files preserved")
 		}
 		if ix != p.After && ix != p.Before {
-			return refuse(p.Path, "index changed since the commit; files preserved")
+			return targetError(p.Path, "index changed since the commit; files preserved")
 		}
 		steps = append(steps, step{p, !atAfter(cur), ix != p.After})
 	}
@@ -674,7 +682,7 @@ func checkoutEntry(fsRoot *os.Root, sample, path string) (entry, error) {
 	}
 	body, perm, err := atomicfile.ReadRegularWithMode(fsRoot, path)
 	if err != nil {
-		return entry{}, refuse(path, "%v", err)
+		return entry{}, targetError(path, "%v", err)
 	}
 	mode := "100644"
 	if perm&0o100 != 0 {

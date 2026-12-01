@@ -30,6 +30,7 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/journal"
 	projectpkg "github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
@@ -395,7 +396,7 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 			if serr != nil {
 				return nil, serr
 			}
-			return nil, fmt.Errorf("%w: slug %q in project %s (existing run or prior history); try %q or pick a different name", ErrSlugTaken, id, projectID, suggestion)
+			return nil, refusal.Mark(fmt.Errorf("%w: slug %q in project %s (existing run or prior history); try %q or pick a different name", ErrSlugTaken, id, projectID, suggestion))
 		}
 		id, err = nextFreeDatedID(root, projectID, opts.IDBase, now())
 		if err != nil {
@@ -410,7 +411,7 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 			return nil, err
 		}
 		if dirty {
-			return nil, fmt.Errorf("run: %w", ErrDirtyWorkingTree)
+			return nil, refusal.Mark(fmt.Errorf("run: %w", ErrDirtyWorkingTree))
 		}
 	}
 
@@ -788,6 +789,25 @@ func LoadCommitted(root, projectID, id string) (*Metadata, error) {
 		return nil, fmt.Errorf("%s/%s: %w", projectID, id, ErrRunNotFound)
 	}
 	return parseMetadata(filepath.Join(root, rel), b)
+}
+
+// LoadTarget loads the requested run for a mutation. An absent target
+// declines the request. Receipt readback uses Load to preserve a missing
+// record as a failure to verify an earlier effect.
+func LoadTarget(root, projectID, id string) (*Metadata, error) {
+	return mutationTarget(Load(root, projectID, id))
+}
+
+// LoadCommittedTarget is LoadTarget for writers that decide from the journal.
+func LoadCommittedTarget(root, projectID, id string) (*Metadata, error) {
+	return mutationTarget(LoadCommitted(root, projectID, id))
+}
+
+func mutationTarget(md *Metadata, err error) (*Metadata, error) {
+	if errors.Is(err, ErrRunNotFound) {
+		return nil, refusal.Mark(err)
+	}
+	return md, err
 }
 
 func parseMetadata(path string, b []byte) (*Metadata, error) {

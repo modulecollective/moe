@@ -17,6 +17,7 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/conversation/checkpoint"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -102,7 +103,7 @@ func sessionRecoveryOperation(discard bool) sharedOperation {
 func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, discard bool, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 	p, r, _, valid := recoveryBranch(q.Branch)
 	if !valid {
-		return refusedOperation(fmt.Errorf("unparseable session branch %q", q.Branch)), nil
+		return conversation.ActionResult{}, refusal.Mark(fmt.Errorf("unparseable session branch %q", q.Branch))
 	}
 	bound, err := origin.Bind(struct {
 		Request sessionRecoveryRequest
@@ -124,7 +125,7 @@ func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, 
 	}
 	guard, err := runowner.Acquire(root, p, r)
 	if err != nil {
-		return refusedOperation(err), nil
+		return conversation.ActionResult{}, err
 	}
 	defer guard.Release()
 	err = repolock.With(root, repolock.Options{Purpose: "session-recovery", Run: p + "/" + r}, func() error {
@@ -133,36 +134,29 @@ func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, 
 		}
 		s, err := session.FindByBranch(root, q.Branch)
 		if err != nil {
-			result = refusedOperation(err)
-			return nil
+			return err
 		}
 		if s == nil {
-			result = refusedOperation(fmt.Errorf("no session found for branch %q", q.Branch))
-			return nil
+			return refusal.Mark(fmt.Errorf("no session found for branch %q", q.Branch))
 		}
 		evidence, err := session.InspectRecovery(s, time.Now())
 		if err != nil {
-			result = refusedOperation(err)
-			return nil
+			return err
 		}
 		if evidence.Ownership == "unknown" || ((discard || len(evidence.Unlanded) > 0) && evidence.Ownership != "stopped") {
-			result = refusedOperation(fmt.Errorf("session %s: %s", q.Branch, evidence.Evidence))
-			return nil
+			return refusal.Mark(fmt.Errorf("session %s: %s", q.Branch, evidence.Evidence))
 		}
 		if q.Revision == "" {
-			result = refusedOperation(errors.New("session recovery requires --revision from moe session list --evidence"))
-			return nil
+			return refusal.Mark(errors.New("session recovery requires --revision from moe session list --evidence"))
 		}
 		if q.Revision != evidence.Revision {
-			result = refusedOperation(errors.New("session changed since inspection; read it again"))
-			return nil
+			return refusal.Mark(errors.New("session changed since inspection; read it again"))
 		}
 		retainSkills := false
 		if !discard {
 			for _, change := range evidence.Changes {
 				if !change.Untracked() || (change.Path != ".codex" && !strings.HasPrefix(change.Path, ".codex/")) {
-					result = refusedOperation(fmt.Errorf("session has local work at %s; preserve it before resolving", change.Path))
-					return nil
+					return refusal.Mark(fmt.Errorf("session has local work at %s; preserve it before resolving", change.Path))
 				}
 				retainSkills = true
 			}
@@ -173,8 +167,7 @@ func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, 
 				return err
 			}
 			if tracked != "" {
-				result = refusedOperation(errors.New("session has local work under tracked .codex; preserve it before resolving"))
-				return nil
+				return refusal.Mark(errors.New("session has local work under tracked .codex; preserve it before resolving"))
 			}
 		}
 		state := "resolved"
@@ -298,7 +291,7 @@ func scopedSessionGC(ctx context.Context, root string, q runTargetRequest, origi
 	}
 	guard, err := runowner.Acquire(root, q.Project, q.Run)
 	if err != nil {
-		return refusedOperation(err), nil
+		return conversation.ActionResult{}, err
 	}
 	defer guard.Release()
 	err = repolock.With(root, repolock.Options{Purpose: "session-gc", Run: ref}, func() error {

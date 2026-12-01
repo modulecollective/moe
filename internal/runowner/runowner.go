@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 )
 
@@ -88,7 +89,7 @@ func Acquire(root, projectID, runID string) (*Handle, error) {
 	if err := lockExclusive(int(f.Fd()), time.Sleep); err != nil {
 		f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, &BusyError{Project: projectID, Run: runID}
+			return nil, refusal.Mark(&BusyError{Project: projectID, Run: runID})
 		}
 		return nil, fmt.Errorf("runowner: flock %s: %w", p, err)
 	}

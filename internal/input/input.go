@@ -46,6 +46,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/journal"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -246,7 +247,7 @@ func Add(root, projectID, runID, text string) (Entry, error) {
 func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Origin) (Entry, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return Entry{}, fmt.Errorf("%w: note has no text", ErrEmpty)
+		return Entry{}, refusal.Mark(fmt.Errorf("%w: note has no text", ErrEmpty))
 	}
 	bound, err := bindNoteOrigin(origin, projectID, runID, text)
 	if err != nil {
@@ -289,7 +290,7 @@ func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Ori
 func Ask(root, projectID, runID, askedBy, question, consent string) (Entry, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
-		return Entry{}, fmt.Errorf("%w: question has no text", ErrEmpty)
+		return Entry{}, refusal.Mark(fmt.Errorf("%w: question has no text", ErrEmpty))
 	}
 	var e Entry
 	err := commit(root, Path(projectID, runID), projectID+"/"+runID, "input-ask", func() (File, string, error) {
@@ -298,7 +299,7 @@ func Ask(root, projectID, runID, askedBy, question, consent string) (Entry, erro
 			return File{}, "", err
 		}
 		if open, ok := f.OpenPing(); ok {
-			return File{}, "", fmt.Errorf("%w: %s/%s#%d — %s", ErrOpenPing, projectID, runID, open.ID, open.Question)
+			return File{}, "", refusal.Mark(fmt.Errorf("%w: %s/%s#%d — %s", ErrOpenPing, projectID, runID, open.ID, open.Question))
 		}
 		e = Entry{ID: len(f.Notes) + 1, AskedBy: askedBy, Question: question}
 		f.Notes = append(f.Notes, e)
@@ -336,10 +337,10 @@ func Answer(root, projectID, runID string, id int, text string) (Entry, error) {
 func AnswerWithOrigin(root, projectID, runID string, id int, text string, origin *actionorigin.Origin) (Entry, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return Entry{}, fmt.Errorf("%w: answer has no text", ErrEmpty)
+		return Entry{}, refusal.Mark(fmt.Errorf("%w: answer has no text", ErrEmpty))
 	}
 	if origin != nil && id <= 0 {
-		return Entry{}, ErrStalePing
+		return Entry{}, refusal.Mark(ErrStalePing)
 	}
 	bound, err := bindAnswerOrigin(origin, projectID, runID, id, text)
 	if err != nil {
@@ -359,10 +360,10 @@ func AnswerWithOrigin(root, projectID, runID string, id int, text string, origin
 		}
 		open, ok := f.OpenPing()
 		if !ok {
-			return File{}, "", fmt.Errorf("%w: %s/%s", ErrNoOpenPing, projectID, runID)
+			return File{}, "", refusal.Mark(fmt.Errorf("%w: %s/%s", ErrNoOpenPing, projectID, runID))
 		}
 		if id != 0 && id != open.ID {
-			return File{}, "", fmt.Errorf("%w: %s/%s has #%d open, not #%d", ErrStalePing, projectID, runID, open.ID, id)
+			return File{}, "", refusal.Mark(fmt.Errorf("%w: %s/%s has #%d open, not #%d", ErrStalePing, projectID, runID, open.ID, id))
 		}
 		f.Notes[open.ID-1].Text = text
 		answered = f.Notes[open.ID-1]
@@ -535,12 +536,12 @@ func CarryWithOrigin(root, srcProject, srcRun, dstProject, dstRun, consent strin
 // loadLive resolves a run that may still receive input: in progress or pushed, and
 // with a readable record.
 func loadLive(root, projectID, runID string) (*run.Metadata, File, error) {
-	md, err := run.Load(root, projectID, runID)
+	md, err := run.LoadTarget(root, projectID, runID)
 	if err != nil {
 		return nil, File{}, err
 	}
 	if md.Status != run.StatusInProgress && md.Status != run.StatusPushed {
-		return nil, File{}, fmt.Errorf("%w: %s/%s is %s", ErrNotLive, projectID, runID, md.Status)
+		return nil, File{}, refusal.Mark(fmt.Errorf("%w: %s/%s is %s", ErrNotLive, projectID, runID, md.Status))
 	}
 	f, err := loadCommitted(root, projectID, runID)
 	if err != nil {

@@ -2,13 +2,18 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/journal"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -302,4 +307,41 @@ func TestHarvestAcceptsCaptureRuns(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRegisteredHarvestReportsErrorAfterEarlierExtraction(t *testing.T) {
+	root := conversationContextFixture(t)
+	blocked := run.ContentPath("tele", "second", "idea")
+	gittest.WriteAndCommit(t, root, ".gitattributes", blocked+" filter=recode\n", "Protect the second followup destination")
+	gittest.Run(t, root, "config", "filter.recode.clean", "sed s/Second/Rewritten/")
+	rel := run.FollowupsPath("tele", "work")
+	writeFile(t, filepath.Join(root, rel), "- [ ] `first` — First\n- [ ] `second` — Second\n")
+	a := conversation.Action{Kind: "sdlc_harvest", Target: "tele/work", Arguments: contextRequest(t, runTargetRequest{"tele", "work"})}
+	tool := testTool(mustCommandCatalog(root), a.Kind)
+	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: "partial"}
+	got, err := tool.Apply(t.Context(), a, origin)
+	var changed *journal.Refusal
+	if !errors.As(err, &changed) || changed.Path != blocked || refusal.Is(err) || got.State != "" {
+		t.Fatalf("partial extraction: %+v %v", got, err)
+	}
+	if got := gittest.Output(t, root, "show", "HEAD:"+rel); !strings.Contains(got, "- [x] `first`") || !strings.Contains(got, "- [ ] `second`") {
+		t.Fatalf("partial progress record: %s", got)
+	}
+	first := mustLoad(t, root, "tele", "first")
+	if first.Workflow != "idea" {
+		t.Fatalf("unexpected effect: %+v", first)
+	}
+	head := gittest.HeadSHA(t, root)
+	if got, err := tool.Recover(t.Context(), a, origin); err != nil || got.State != "unknown" || gittest.HeadSHA(t, root) != head {
+		t.Fatalf("partial harvest recovery: %+v %v", got, err)
+	}
+	gittest.Run(t, root, "config", "--unset", "filter.recode.clean")
+	origin.Action = "fresh"
+	if got, err := tool.Apply(t.Context(), a, origin); err != nil || got.State != "harvested" {
+		t.Fatalf("retry after repair: %+v %v", got, err)
+	}
+	if runs, err := run.Scan(root); err != nil || len(runs) != 3 {
+		t.Fatalf("retry should create only the remaining idea: %+v %v", runs, err)
+	}
+	t.Log("a refused child conversion retained earlier harvest progress and recovery did not replay it")
 }

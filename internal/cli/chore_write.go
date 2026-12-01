@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/modulecollective/moe/internal/chore"
+	"github.com/modulecollective/moe/internal/refusal"
 )
 
 // checkChoreWorkflow is the registry half of chore validation, which
@@ -21,10 +22,10 @@ func checkChoreWorkflow(name string) error {
 	}
 	wf, err := LookupWorkflow(strings.TrimSpace(name))
 	if err != nil {
-		return &chore.InvalidError{Err: err}
+		return refusal.Mark(&chore.InvalidError{Err: err})
 	}
 	if len(wf.Stages()) == 0 {
-		return &chore.InvalidError{Err: fmt.Errorf("workflow %q has no stages", name)}
+		return refusal.Mark(&chore.InvalidError{Err: fmt.Errorf("workflow %q has no stages", name)})
 	}
 	return nil
 }

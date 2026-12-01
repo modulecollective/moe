@@ -8,6 +8,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -53,23 +54,23 @@ func controlOperation(kind runcontrol.Kind, description string) sharedOperation 
 			if recovering {
 				return interruptedJournalOperation, nil
 			}
-			md, err := run.Load(root, q.Project, q.Run)
+			md, err := run.LoadTarget(root, q.Project, q.Run)
 			if err != nil {
-				return refusedOperation(err), nil
+				return conversation.ActionResult{}, err
 			}
 			req := runcontrol.Request{ID: id, Kind: kind, Owner: q.Owner, Revision: q.Revision}
 			if kind == runcontrol.KindResume {
 				if q.Revision < 1 {
-					return refusedOperation(runcontrol.ErrStale), nil
+					return conversation.ActionResult{}, refusal.Mark(runcontrol.ErrStale)
 				}
 				guard, err := runowner.Acquire(root, q.Project, q.Run)
 				if err != nil {
-					return refusedOperation(err), nil
+					return conversation.ActionResult{}, err
 				}
 				defer guard.Release()
 				recorded, _, err := runcontrol.Resume(root, q.Project, q.Run, guard, req)
 				if err != nil {
-					return refusedOperation(err), nil
+					return conversation.ActionResult{}, err
 				}
 				if recorded.ID == "" {
 					return conversation.ActionResult{State: "unchanged", Reference: a.Target, Detail: "Run has no hold to release."}, nil
@@ -77,17 +78,18 @@ func controlOperation(kind runcontrol.Kind, description string) sharedOperation 
 				return conversation.ActionResult{State: string(recorded.State), Reference: ref, Detail: describeRequest(recorded)}, nil
 			}
 			if err := controlPolicy(md); err != nil {
-				return refusedOperation(err), nil
+				return conversation.ActionResult{}, err
 			}
 			if kind == runcontrol.KindPark && q.Owner == "" {
-				return refusedOperation(runcontrol.ErrNoOwner), nil
+				return conversation.ActionResult{}, refusal.Mark(runcontrol.ErrNoOwner)
 			}
 			recorded, note, err := deliverControl(root, md, req)
 			if err != nil {
-				if errors.Is(err, runcontrol.ErrNoOwner) || errors.Is(err, runcontrol.ErrHeld) || errors.Is(err, runcontrol.ErrNotLive) || errors.Is(err, runcontrol.ErrRecovery) {
-					return refusedOperation(err), nil
+				var uncertain *controlDeliveryError
+				if errors.As(err, &uncertain) {
+					return conversation.ActionResult{State: "unknown", Reference: ref, Detail: err.Error()}, nil
 				}
-				return conversation.ActionResult{State: "unknown", Reference: ref, Detail: err.Error()}, nil
+				return conversation.ActionResult{}, err
 			}
 			return conversation.ActionResult{State: string(recorded.State), Reference: a.Target + "#" + recorded.ID, Detail: describeRequest(recorded) + " " + note}, nil
 		})

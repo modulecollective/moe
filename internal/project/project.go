@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/refusal"
 )
 
 // Metadata is the on-disk shape of projects/<id>/project.json.
@@ -199,6 +200,16 @@ func Load(root, id string) (*Metadata, error) {
 	return md, nil
 }
 
+// LoadTarget loads a requested project for a mutation. Only an absent
+// record establishes that the requested project is unavailable.
+func LoadTarget(root, id string) (*Metadata, error) {
+	md, err := Load(root, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, refusal.Mark(err)
+	}
+	return md, err
+}
+
 // deriveID extracts a project id from the last path component of a repo URL,
 // stripping a trailing .git.
 func deriveID(url string) (string, error) {
@@ -298,7 +309,7 @@ func writeJSON(path string, v any) error {
 // RequireRunnable refuses source workflows in the cabinet, which has no submodule.
 func RequireRunnable(projectID, workflow string) error {
 	if projectID == RootID {
-		return fmt.Errorf("project %q has no submodule on disk; cannot run %q without code to edit", projectID, workflow)
+		return refusal.Mark(fmt.Errorf("project %q has no submodule on disk; cannot run %q without code to edit", projectID, workflow))
 	}
 	return nil
 }

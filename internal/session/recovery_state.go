@@ -59,12 +59,17 @@ func InspectRecovery(s *Session, now time.Time) (RecoveryState, error) {
 	case errors.Is(err, os.ErrNotExist):
 		state.Ownership = "unclaimed"
 		state.Evidence = "no recorded claim proves that the session owner stopped"
-	case err != nil || !info.Mode().IsRegular():
-		state.Evidence = "claim could not be inspected"
+	case err != nil:
+		return state, err
+	case !info.Mode().IsRegular():
+		return state, fmt.Errorf("session: claim %s is not a regular file", claimPath)
 	default:
-		claim, ok := ReadClaim(s.Root, s.Project, s.Run, s.Doc)
-		if !ok || claim.Branch != s.Branch {
-			state.Evidence = "claim is unreadable or identifies another session"
+		claim, err := readClaim(claimPath)
+		if err != nil {
+			return state, err
+		}
+		if claim.Branch != s.Branch {
+			state.Evidence = "claim identifies another session"
 		} else {
 			state.Claim = &claim
 			switch {

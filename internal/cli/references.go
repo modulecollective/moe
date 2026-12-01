@@ -21,6 +21,7 @@ import (
 	"github.com/modulecollective/moe/internal/knowledge"
 	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -135,14 +136,11 @@ func referenceTarget(kind, p, slug string) (string, error) {
 	return "knowledge/" + ref, nil
 }
 
-func referenceDir(root, kind, p string) (string, error) {
+func referenceDir(kind, p string) string {
 	if kind == "lore" {
-		return "lore", nil
+		return "lore"
 	}
-	if _, err := project.Load(root, p); err != nil {
-		return "", err
-	}
-	return filepath.Join(project.Dir(p), "knowledge", "topics"), nil
+	return filepath.Join(project.Dir(p), "knowledge", "topics")
 }
 
 func documentRevision(body []byte) string {
@@ -158,10 +156,12 @@ func referenceFile(fs *os.Root, rel string) (*referenceDocument, error) {
 }
 
 func readReference(ctx context.Context, root, kind, mode string, q referenceRequest) (any, error) {
-	dir, err := referenceDir(root, kind, q.Project)
-	if err != nil {
-		return nil, err
+	if kind == "knowledge" {
+		if _, err := project.Load(root, q.Project); err != nil {
+			return nil, err
+		}
 	}
+	dir := referenceDir(kind, q.Project)
 	fsRoot, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, err
@@ -223,7 +223,7 @@ func readReference(ctx context.Context, root, kind, mode string, q referenceRequ
 func writeReference(ctx context.Context, root, kind, mode string, q referenceWriteRequest, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 	target, err := referenceTarget(kind, q.Project, q.Slug)
 	if err != nil {
-		return refusedOperation(err), nil
+		return conversation.ActionResult{}, refusal.Mark(err)
 	}
 	bound, err := origin.Bind(struct {
 		Kind, Mode string
@@ -253,15 +253,14 @@ func writeReference(ctx context.Context, root, kind, mode string, q referenceWri
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		dir, err := referenceDir(root, kind, q.Project)
-		if err != nil {
-			result = refusedOperation(err)
-			return nil
+		if kind == "knowledge" {
+			if _, err := project.LoadTarget(root, q.Project); err != nil {
+				return err
+			}
 		}
-		files, err := prepareReferenceFiles(root, dir, kind, mode, q)
+		files, err := prepareReferenceFiles(root, referenceDir(kind, q.Project), kind, mode, q)
 		if err != nil {
-			result = refusedOperation(err)
-			return nil
+			return err
 		}
 		verb := "Edit"
 		if mode == "add" {
@@ -282,7 +281,7 @@ func writeReference(ctx context.Context, root, kind, mode string, q referenceWri
 
 func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest) (map[string][]byte, error) {
 	if md.IsEffectivelyEmpty(q.Body) {
-		return nil, errors.New("reference body is empty")
+		return nil, refusal.Mark(errors.New("reference body is empty"))
 	}
 	rel := filepath.Join(dir, q.Slug+".md")
 	old, err := committedReference(root, rel)
@@ -290,16 +289,16 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 		return nil, err
 	}
 	if mode == "add" && old != nil {
-		return nil, errors.New("reference slug already exists")
+		return nil, refusal.Mark(errors.New("reference slug already exists"))
 	}
 	if mode == "edit" && (old == nil || old.Revision != q.Revision) {
-		return nil, errors.New("reference changed since inspection")
+		return nil, refusal.Mark(errors.New("reference changed since inspection"))
 	}
 	body := q.Body
 	if kind == "lore" {
 		if old == nil {
 			if strings.TrimSpace(q.Title) == "" || strings.TrimSpace(q.AppliesWhen) == "" || strings.ContainsAny(q.Title+q.AppliesWhen, "\r\n\x00") {
-				return nil, errors.New("lore requires a title and a one-line applies-when")
+				return nil, refusal.Mark(errors.New("lore requires a title and a one-line applies-when"))
 			}
 			body = renderLoreFile(q.Title, q.AppliesWhen, "", "", q.Body)
 		} else {
@@ -339,7 +338,7 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 			revision = index.Revision
 		}
 		if revision != q.IndexRevision {
-			return nil, errors.New("knowledge index changed since inspection")
+			return nil, refusal.Mark(errors.New("knowledge index changed since inspection"))
 		}
 		files[indexRel] = []byte(q.Index)
 		if err := checkProposedKnowledge(root, filepath.Dir(dir), files); err != nil {
@@ -415,15 +414,18 @@ func checkProposedKnowledge(root, dir string, files map[string][]byte) error {
 		}
 	}
 	index, err := os.ReadFile(filepath.Join(tmp, "index.md"))
-	if err != nil || strings.TrimSpace(string(index)) == "" {
-		return errors.New("knowledge index is missing or empty")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(index)) == "" {
+		return refusal.Mark(errors.New("knowledge index is missing or empty"))
 	}
 	findings, err := knowledge.Scan(tmp)
 	if err != nil {
 		return err
 	}
 	if !findings.IsEmpty() {
-		return errors.New(knowledge.Render(findings))
+		return refusal.Mark(errors.New(knowledge.Render(findings)))
 	}
 	return nil
 }
@@ -523,10 +525,6 @@ func referenceWriteCLI(kind, mode string) func([]string, io.Writer, io.Writer) i
 		result, err := writeReference(context.Background(), root, kind, mode, q, nil, false)
 		if err != nil {
 			moePrintf(stderr, "%s %s: %v\n", kind, mode, err)
-			return 1
-		}
-		if result.State == "refused" {
-			moePrintf(stderr, "%s %s: %s\n", kind, mode, result.Detail)
 			return 1
 		}
 		moePrintf(stdout, "%s %s\n", result.State, result.Reference)

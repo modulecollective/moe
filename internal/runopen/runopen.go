@@ -37,6 +37,7 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -241,22 +242,22 @@ func (e *IdeaUnavailableError) Error() string { return e.Reason }
 // stage starts on a canvas that already names what it's about.
 func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, string, error) {
 	if err := project.RequireRunnable(projectID, workflow); err != nil {
-		return nil, "", &IdeaUnavailableError{Reason: err.Error()}
+		return nil, "", refusal.Mark(&IdeaUnavailableError{Reason: err.Error()})
 	}
 	// Through the journal: the promote mark later commits this run.json, so
 	// an unsettled source is refused before the destination opens.
 	md, err := run.LoadCommitted(root, projectID, slug)
 	if err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
-			return nil, "", &IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: run %s/%s does not exist", projectID, slug)}
+			return nil, "", refusal.Mark(&IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: run %s/%s does not exist", projectID, slug)})
 		}
 		return nil, "", fmt.Errorf("--from-idea: %w", err)
 	}
 	if md.Workflow != dash.IdeaWorkflow {
-		return nil, "", &IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: run %s/%s is a %s run, not an idea", projectID, slug, md.Workflow)}
+		return nil, "", refusal.Mark(&IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: run %s/%s is a %s run, not an idea", projectID, slug, md.Workflow)})
 	}
 	if md.Status != run.StatusInProgress {
-		return nil, "", &IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: idea %s/%s is already %s", projectID, slug, md.Status)}
+		return nil, "", refusal.Mark(&IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: idea %s/%s is already %s", projectID, slug, md.Status)})
 	}
 	canvasRel := run.ContentPath(projectID, slug, dash.IdeaDocID)
 	b, exists, err := journal.Read(root, canvasRel)
@@ -326,7 +327,7 @@ func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, co
 			return err
 		}
 		if fresh.Workflow != dash.IdeaWorkflow || fresh.Status != run.StatusInProgress {
-			return ErrNotCapture
+			return refusal.Mark(ErrNotCapture)
 		}
 		fresh.Status = run.StatusPromoted
 		return saveCaptureMetadata(root, msg, runJSONRel, fresh)
@@ -370,7 +371,7 @@ func TagIdeaWithOrigin(root, projectID, slug, workflow string, designOnly bool, 
 	}
 	bound.Run, bound.Project, bound.Workflow = slug, projectID, dash.IdeaWorkflow
 	if designOnly && workflow == "" {
-		return fmt.Errorf("%w: cannot untag %s/%s design-only — design-only narrows a tag, it is not one", ErrNotTaggableIdea, projectID, slug)
+		return refusal.Mark(fmt.Errorf("%w: cannot untag %s/%s design-only — design-only narrows a tag, it is not one", ErrNotTaggableIdea, projectID, slug))
 	}
 	subject := fmt.Sprintf("Tag idea %s/%s (%s)", projectID, slug, workflow)
 	if designOnly {
@@ -392,15 +393,15 @@ func TagIdeaWithOrigin(root, projectID, slug, workflow string, designOnly bool, 
 		if found, err := checkCaptureOrigin(root, bound, recoverOnly); found || err != nil {
 			return err
 		}
-		md, err := run.LoadCommitted(root, projectID, slug)
+		md, err := run.LoadCommittedTarget(root, projectID, slug)
 		if err != nil {
 			return err
 		}
 		if md.Workflow != dash.IdeaWorkflow {
-			return fmt.Errorf("%w: run %s/%s is a %s run, not an idea", ErrNotTaggableIdea, projectID, slug, md.Workflow)
+			return refusal.Mark(fmt.Errorf("%w: run %s/%s is a %s run, not an idea", ErrNotTaggableIdea, projectID, slug, md.Workflow))
 		}
 		if md.Status != run.StatusInProgress {
-			return fmt.Errorf("%w: idea %s/%s is %s, not in progress", ErrNotTaggableIdea, projectID, slug, md.Status)
+			return refusal.Mark(fmt.Errorf("%w: idea %s/%s is %s, not in progress", ErrNotTaggableIdea, projectID, slug, md.Status))
 		}
 		if md.PromoteTo == workflow && md.DesignOnly == designOnly {
 			return run.ErrNothingToCommit
@@ -461,12 +462,12 @@ func MarkAdvanced(root, projectID, slug, docID string, options ...AdvanceOptions
 		return fmt.Errorf("runopen: advance %s/%s: owner handle is for a different run", projectID, slug)
 	}
 	return repolock.With(root, repolock.Options{Purpose: "stage-advance", Run: projectID + "/" + slug}, func() error {
-		md, err := run.Load(root, projectID, slug)
+		md, err := run.LoadTarget(root, projectID, slug)
 		if err != nil {
 			return err
 		}
 		if md.Status != run.StatusInProgress {
-			return fmt.Errorf("%w: run %s/%s is %s, not in progress", ErrNotAdvanceable, projectID, slug, md.Status)
+			return refusal.Mark(fmt.Errorf("%w: run %s/%s is %s, not in progress", ErrNotAdvanceable, projectID, slug, md.Status))
 		}
 		if err := session.RequireUnreserved(root, projectID, slug); err != nil {
 			return err
@@ -478,14 +479,14 @@ func MarkAdvanced(root, projectID, slug, docID string, options ...AdvanceOptions
 			}
 		}
 		if docID == "" {
-			return fmt.Errorf("%w: no stage named", ErrNotAdvanceable)
+			return refusal.Mark(fmt.Errorf("%w: no stage named", ErrNotAdvanceable))
 		}
 		sha, _, err := run.LatestWorkTurnSHA(root, projectID, slug, docID)
 		if err != nil {
 			return err
 		}
 		if sha == "" {
-			return fmt.Errorf("%w: %s has no work turn to advance past", ErrNotAdvanceable, docID)
+			return refusal.Mark(fmt.Errorf("%w: %s has no work turn to advance past", ErrNotAdvanceable, docID))
 		}
 		return advanceMarker(root, md, docID, opts)
 	})
@@ -516,20 +517,20 @@ type CloseOptions struct {
 // ClosedBy refuses with ErrMachineCloseSpent when the intent already
 // carries one, checked under the lock against fresh metadata.
 func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
-	preflight, err := run.Load(root, projectID, slug)
+	preflight, err := run.LoadTarget(root, projectID, slug)
 	if err != nil {
 		return err
 	}
 	return repolock.With(root, repolock.Options{Purpose: preflight.Workflow + "-close", Run: projectID + "/" + slug}, func() error {
-		md, err := run.LoadCommitted(root, projectID, slug)
+		md, err := run.LoadCommittedTarget(root, projectID, slug)
 		if err != nil {
 			return err
 		}
 		if !dash.IsCapture(md.Workflow) || md.Status != run.StatusInProgress {
-			return ErrNotCapture
+			return refusal.Mark(ErrNotCapture)
 		}
 		if opts.ClosedBy != "" && md.ClosedBy != "" {
-			return fmt.Errorf("%w (closed by %s)", ErrMachineCloseSpent, md.ClosedBy)
+			return refusal.Mark(fmt.Errorf("%w (closed by %s)", ErrMachineCloseSpent, md.ClosedBy))
 		}
 		if err := session.RequireUnreserved(root, projectID, slug); err != nil {
 			return err
@@ -539,7 +540,7 @@ func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 			return err
 		}
 		if dirty {
-			return run.ErrDirtyWorkingTree
+			return refusal.Mark(run.ErrDirtyWorkingTree)
 		}
 		rel := filepath.Join(run.Dir(projectID, slug), "run.json")
 		msg := fmt.Sprintf("Close %s %s/%s\n\n", md.Workflow, projectID, slug)
@@ -589,12 +590,12 @@ func reopen(root string, md *run.Metadata, owner *runowner.Handle, bound trailer
 		Purpose: md.Workflow + "-reopen",
 		Run:     md.Project + "/" + md.ID,
 	}, func() error {
-		fresh, err := run.LoadCommitted(root, md.Project, md.ID)
+		fresh, err := run.LoadCommittedTarget(root, md.Project, md.ID)
 		if err != nil {
 			return err
 		}
 		if fresh.Workflow != expectedWorkflow || fresh.Status != expectedStatus {
-			return errors.New("run workflow/status changed before reopen")
+			return refusal.Mark(errors.New("run workflow/status changed before reopen"))
 		}
 		if fresh.Workflow == dash.IdeaWorkflow && fresh.Status == run.StatusPromoted {
 			if err := verifyPromotedDestinationClosed(root, fresh.Project, fresh.ID); err != nil {
@@ -609,7 +610,7 @@ func reopen(root string, md *run.Metadata, owner *runowner.Handle, bound trailer
 			return err
 		}
 		if dirty {
-			return run.ErrDirtyWorkingTree
+			return refusal.Mark(run.ErrDirtyWorkingTree)
 		}
 		fresh.Status = run.StatusInProgress
 		if err := saveCaptureMetadata(root, msg, runJSONRel, fresh); err != nil {
@@ -635,12 +636,12 @@ func ReopenIdeaWithReceipt(root, projectID, slug string, bound trailers.Block) (
 		return err
 	}
 	defer func() { err = errors.Join(err, owner.Release()) }()
-	md, err := run.Load(root, projectID, slug)
+	md, err := run.LoadTarget(root, projectID, slug)
 	if err != nil {
 		return err
 	}
 	if md.Workflow != dash.IdeaWorkflow {
-		return fmt.Errorf("%w: run %s/%s is a %s run, not an idea", ErrNotReopenableIdea, projectID, slug, md.Workflow)
+		return refusal.Mark(fmt.Errorf("%w: run %s/%s is a %s run, not an idea", ErrNotReopenableIdea, projectID, slug, md.Workflow))
 	}
 	switch md.Status {
 	case run.StatusClosed:
@@ -650,7 +651,7 @@ func ReopenIdeaWithReceipt(root, projectID, slug string, bound trailers.Block) (
 			return err
 		}
 	default:
-		return fmt.Errorf("%w: idea %s/%s is %s, not closed or promoted", ErrNotReopenableIdea, projectID, slug, md.Status)
+		return refusal.Mark(fmt.Errorf("%w: idea %s/%s is %s, not closed or promoted", ErrNotReopenableIdea, projectID, slug, md.Status))
 	}
 	return reopen(root, md, owner, bound)
 }
@@ -669,15 +670,15 @@ func ReopenIntentWithReceipt(root, projectID, slug string, bound trailers.Block)
 		return err
 	}
 	defer func() { err = errors.Join(err, owner.Release()) }()
-	md, err := run.Load(root, projectID, slug)
+	md, err := run.LoadTarget(root, projectID, slug)
 	if err != nil {
 		return err
 	}
 	if md.Workflow != dash.IntentWorkflow {
-		return fmt.Errorf("%w: run %s/%s is a %s run, not an intent", ErrNotReopenableIntent, projectID, slug, md.Workflow)
+		return refusal.Mark(fmt.Errorf("%w: run %s/%s is a %s run, not an intent", ErrNotReopenableIntent, projectID, slug, md.Workflow))
 	}
 	if md.Status != run.StatusClosed {
-		return fmt.Errorf("%w: intent %s/%s is %s, not closed", ErrNotReopenableIntent, projectID, slug, md.Status)
+		return refusal.Mark(fmt.Errorf("%w: intent %s/%s is %s, not closed", ErrNotReopenableIntent, projectID, slug, md.Status))
 	}
 	return reopen(root, md, owner, bound)
 }
@@ -706,13 +707,13 @@ func verifyPromotedDestinationClosed(root, projectID, slug string) error {
 	case run.StatusClosed:
 		return nil
 	case run.StatusInProgress:
-		return fmt.Errorf("%w: idea %s/%s destination %s/%s is in_progress; just keep working on it", ErrNotReopenableIdea, projectID, slug, destProject, destSlug)
+		return refusal.Mark(fmt.Errorf("%w: idea %s/%s destination %s/%s is in_progress; just keep working on it", ErrNotReopenableIdea, projectID, slug, destProject, destSlug))
 	case run.StatusPushed:
-		return fmt.Errorf("%w: idea %s/%s destination %s/%s is pushed; resolve via GitHub + `moe sync` before reopening", ErrNotReopenableIdea, projectID, slug, destProject, destSlug)
+		return refusal.Mark(fmt.Errorf("%w: idea %s/%s destination %s/%s is pushed; resolve via GitHub + `moe sync` before reopening", ErrNotReopenableIdea, projectID, slug, destProject, destSlug))
 	case run.StatusMerged:
-		return fmt.Errorf("%w: idea %s/%s already shipped via %s/%s; run `moe idea new` for a fresh capture instead", ErrNotReopenableIdea, projectID, slug, destProject, destSlug)
+		return refusal.Mark(fmt.Errorf("%w: idea %s/%s already shipped via %s/%s; run `moe idea new` for a fresh capture instead", ErrNotReopenableIdea, projectID, slug, destProject, destSlug))
 	case run.StatusPromoted:
-		return fmt.Errorf("%w: idea %s/%s destination %s/%s is itself promoted; resolve that chain before reopening", ErrNotReopenableIdea, projectID, slug, destProject, destSlug)
+		return refusal.Mark(fmt.Errorf("%w: idea %s/%s destination %s/%s is itself promoted; resolve that chain before reopening", ErrNotReopenableIdea, projectID, slug, destProject, destSlug))
 	default:
 		return fmt.Errorf("%w: idea %s/%s destination %s/%s has unexpected status %q", ErrNotReopenableIdea, projectID, slug, destProject, destSlug, dest.Status)
 	}
@@ -761,7 +762,7 @@ func EditCaptureChecked(root, projectID, slug, expected, body string) error {
 // puts the canvas and its index entry back as they were.
 func EditCaptureWithOrigin(root, projectID, slug, workflow, revision, body string, origin *actionorigin.Origin, recoverOnly bool) error {
 	if revision == "" {
-		return ErrCaptureChanged
+		return refusal.Mark(ErrCaptureChanged)
 	}
 	return editCapture(root, projectID, slug, nil, workflow, revision, body, origin, recoverOnly)
 }
@@ -774,7 +775,7 @@ func editCapture(root, projectID, slug string, expected *string, workflow, revis
 	bound.Project, bound.Run = projectID, slug
 	purpose := workflow
 	if purpose == "" {
-		preflight, err := run.Load(root, projectID, slug)
+		preflight, err := run.LoadTarget(root, projectID, slug)
 		if err != nil {
 			return err
 		}
@@ -787,13 +788,13 @@ func editCapture(root, projectID, slug string, expected *string, workflow, revis
 		if found, err := checkCaptureOrigin(root, bound, recoverOnly); found || err != nil {
 			return err
 		}
-		md, err := run.LoadCommitted(root, projectID, slug)
+		md, err := run.LoadCommittedTarget(root, projectID, slug)
 		if err != nil {
 			return err
 		}
 		docID, ok := dash.CaptureDocID(md.Workflow)
 		if !ok || md.Status != run.StatusInProgress || (workflow != "" && md.Workflow != workflow) {
-			return ErrNotCapture
+			return refusal.Mark(ErrNotCapture)
 		}
 		canvasRel := run.ContentPath(projectID, slug, docID)
 		prev, _, err := journal.Read(root, canvasRel)
@@ -805,7 +806,7 @@ func editCapture(root, projectID, slug string, expected *string, workflow, revis
 				return err
 			}
 			if (expected != nil && string(prev) != *expected) || (revision != "" && revision != fmt.Sprintf("%x", sha256.Sum256(prev))) {
-				return ErrCaptureChanged
+				return refusal.Mark(ErrCaptureChanged)
 			}
 		}
 		if string(prev) == body {

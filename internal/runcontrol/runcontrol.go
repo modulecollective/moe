@@ -49,6 +49,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -330,12 +331,12 @@ func Submit(root, projectID, runID string, req Request) (Request, error) {
 			out = prev
 			return "", run.ErrNothingToCommit
 		}
-		md, err := run.Load(root, projectID, runID)
+		md, err := run.LoadTarget(root, projectID, runID)
 		if err != nil {
 			return "", err
 		}
 		if md.Status != run.StatusInProgress && md.Status != run.StatusPushed {
-			return "", fmt.Errorf("%w: %s/%s is %s", ErrNotLive, projectID, runID, md.Status)
+			return "", refusal.Mark(fmt.Errorf("%w: %s/%s is %s", ErrNotLive, projectID, runID, md.Status))
 		}
 		busy, err := runowner.Busy(root, projectID, runID)
 		if err != nil {
@@ -361,20 +362,20 @@ func Submit(root, projectID, runID string, req Request) (Request, error) {
 			}
 		case KindPark:
 			if req.Owner == "" {
-				return "", fmt.Errorf("%w: a park must name the owner generation it addresses", ErrNoOwner)
+				return "", refusal.Mark(fmt.Errorf("%w: a park must name the owner generation it addresses", ErrNoOwner))
 			}
 			if !busy {
-				return "", fmt.Errorf("%w: %s/%s has no owner to park", ErrNoOwner, projectID, runID)
+				return "", refusal.Mark(fmt.Errorf("%w: %s/%s has no owner to park", ErrNoOwner, projectID, runID))
 			}
 		case KindFinish:
 			if f.Held() {
-				return "", fmt.Errorf("%w by %s %s; resume it first", ErrHeld, f.Hold.Kind, f.Hold.Request)
+				return "", refusal.Mark(fmt.Errorf("%w by %s %s; resume it first", ErrHeld, f.Hold.Kind, f.Hold.Request))
 			}
 			if f.Recovery != nil {
-				return "", fmt.Errorf("%w: %s", ErrRecovery, f.Recovery.Reason)
+				return "", refusal.Mark(fmt.Errorf("%w: %s", ErrRecovery, f.Recovery.Reason))
 			}
 			if md.Status == run.StatusPushed && !busy {
-				return "", fmt.Errorf("%w: %s/%s has already shipped and no CI repair is running", ErrNoOwner, projectID, runID)
+				return "", refusal.Mark(fmt.Errorf("%w: %s/%s has already shipped and no CI repair is running", ErrNoOwner, projectID, runID))
 			}
 			if open := f.Open(KindFinish); len(open) > 0 {
 				out = open[0]
@@ -497,7 +498,7 @@ func release(root, projectID, runID string, owner *runowner.Handle, req Request,
 			return "", run.ErrNothingToCommit
 		}
 		if req.Revision != 0 && req.Revision != f.Revision {
-			return "", fmt.Errorf("%w (shown revision %d, now %d)", ErrStale, req.Revision, f.Revision)
+			return "", refusal.Mark(fmt.Errorf("%w (shown revision %d, now %d)", ErrStale, req.Revision, f.Revision))
 		}
 		if checkSessions {
 			if err := session.RequireUnreserved(root, projectID, runID); err != nil {

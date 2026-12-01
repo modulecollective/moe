@@ -675,15 +675,10 @@ func FindByBranch(root, branch string) (*Session, error) {
 	}
 	// Branch may exist as an orphan (no worktree). Surface as a
 	// synthetic session so Abandon can still delete the branch.
-	if branchExists(root, branch) {
-		project, run, doc, ok := ParseBranch(branch)
-		if !ok {
-			return nil, fmt.Errorf("session: unparseable branch name %q", branch)
-		}
-		return &Session{
-			Root: root, Project: project, Run: run, Doc: doc,
-			Branch: branch,
-		}, nil
+	if tip, err := sessionTip(pending); err != nil {
+		return nil, err
+	} else if tip != "" {
+		return pending, nil
 	}
 	return nil, nil
 }

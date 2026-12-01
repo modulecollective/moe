@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
@@ -100,7 +101,7 @@ func submitFromEndpoint(root, projectID, runID string, r runcontrol.Request) (ru
 // workflows. Shared by every door so they refuse alike.
 func controlPolicy(md *run.Metadata) error {
 	if !operatorCascades(md.Workflow) {
-		return fmt.Errorf("%s/%s is a %s run; controls apply to operator-paced stage workflows", md.Project, md.ID, md.Workflow)
+		return refusal.Mark(fmt.Errorf("%s/%s is a %s run; controls apply to operator-paced stage workflows", md.Project, md.ID, md.Workflow))
 	}
 	return nil
 }

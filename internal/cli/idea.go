@@ -12,6 +12,7 @@ import (
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -349,13 +350,13 @@ func runIdeaMove(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	result, err := moveIdea(root, ideaMoveRequest{fromProject, slug, toProject}, nil, false)
+	_, err = moveIdea(root, ideaMoveRequest{fromProject, slug, toProject}, nil, false)
 	if err != nil {
-		moePrintf(stderr, "idea: move: %v\n", err)
-		return 1
-	}
-	if result.State == "refused" {
-		moePrintf(stderr, "idea: %s\n", result.Detail)
+		if refusal.Is(err) {
+			moePrintf(stderr, "idea: %v\n", err)
+		} else {
+			moePrintf(stderr, "idea: move: %v\n", err)
+		}
 		return 1
 	}
 	moePrintf(stdout, "moved idea %s/%s to %s/%s\n", fromProject, slug, toProject, slug)
@@ -423,9 +424,11 @@ func ensureRootProject(root, projectID string) error {
 
 // requireProject errors if projectID has no project.json on disk.
 func requireProject(root, projectID string) error {
-	if _, err := os.Stat(filepath.Join(root, "projects", projectID, "project.json")); err != nil {
-		return fmt.Errorf("project %s not registered (%s missing)",
-			projectID, filepath.Join("projects", projectID, "project.json"))
+	rel := filepath.Join("projects", projectID, "project.json")
+	if _, err := os.Stat(filepath.Join(root, rel)); errors.Is(err, os.ErrNotExist) {
+		return refusal.Mark(fmt.Errorf("project %s not registered (%s missing)", projectID, rel))
+	} else if err != nil {
+		return fmt.Errorf("inspect project %s: %w", projectID, err)
 	}
 	return nil
 }
@@ -437,7 +440,7 @@ func requireCleanTree(root string) error {
 		return err
 	}
 	if dirty {
-		return run.ErrDirtyWorkingTree
+		return refusal.Mark(run.ErrDirtyWorkingTree)
 	}
 	return nil
 }

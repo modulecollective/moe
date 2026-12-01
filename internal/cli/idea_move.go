@@ -16,6 +16,7 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -41,7 +42,7 @@ var ideaMoveOperation = sharedMutation("", "Move the exact open idea to the name
 
 func moveIdea(root string, q ideaMoveRequest, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 	if q.Project == q.Destination {
-		return refusedOperation(fmt.Errorf("source and destination project are the same (%s)", q.Project)), nil
+		return conversation.ActionResult{}, refusal.Mark(fmt.Errorf("source and destination project are the same (%s)", q.Project))
 	}
 	src, dst := q.Project+"/"+q.Run, q.Destination+"/"+q.Run
 	bound, err := origin.Bind(struct {
@@ -60,7 +61,7 @@ func moveIdea(root string, q ideaMoveRequest, origin *actionorigin.Origin, recov
 	if !recovering {
 		owner, err := runowner.Acquire(root, q.Project, q.Run)
 		if err != nil {
-			return refusedOperation(err), nil
+			return conversation.ActionResult{}, err
 		}
 		defer owner.Release()
 	}
@@ -82,37 +83,30 @@ func moveIdea(root string, q ideaMoveRequest, origin *actionorigin.Origin, recov
 		}
 		for _, p := range []string{q.Project, q.Destination} {
 			if err := requireProject(root, p); err != nil {
-				result = refusedOperation(err)
-				return nil
+				return err
 			}
 		}
 		if err := requireCleanTree(root); err != nil {
-			result = refusedOperation(err)
-			return nil
+			return err
 		}
 		md, err := ideaKind.loadRun(root, q.Project, q.Run)
 		if err != nil {
-			result = refusedOperation(err)
-			return nil
+			return err
 		}
 		if md.Status != run.StatusInProgress {
-			result = refusedOperation(fmt.Errorf("idea %s is %s, not open", src, md.Status))
-			return nil
+			return refusal.Mark(fmt.Errorf("idea %s is %s, not open", src, md.Status))
 		}
 		if err := session.RequireUnreserved(root, q.Project, q.Run); err != nil {
-			result = refusedOperation(err)
-			return nil
+			return err
 		}
 		if _, err := os.Lstat(filepath.Join(root, destRel)); err == nil {
-			result = refusedOperation(fmt.Errorf("%s already exists; close or rename it before moving %s here", destRel, q.Run))
-			return nil
+			return refusal.Mark(fmt.Errorf("%s already exists; close or rename it before moving %s here", destRel, q.Run))
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		paths, err := ideaMovePaths(root, fromRel)
 		if err != nil {
-			result = refusedOperation(err)
-			return nil
+			return err
 		}
 		md.Project = q.Destination
 		body, err := json.MarshalIndent(md, "", "  ")
@@ -145,8 +139,11 @@ func ideaMovePaths(root, fromRel string) ([]string, error) {
 	var paths []string
 	indexed := map[string]bool{}
 	for entry := range strings.SplitSeq(strings.TrimSuffix(tracked, "\x00"), "\x00") {
+		if entry == "" {
+			continue
+		}
 		if !strings.HasPrefix(entry, "H ") {
-			return nil, fmt.Errorf("idea has local work or index flags at %s", entry[min(2, len(entry)):])
+			return nil, refusal.Mark(fmt.Errorf("idea has local work or index flags at %s", entry[min(2, len(entry)):]))
 		}
 		path := filepath.FromSlash(entry[2:])
 		paths = append(paths, path)
@@ -162,7 +159,7 @@ func ideaMovePaths(root, fromRel string) ([]string, error) {
 			return err
 		}
 		if !indexed[rel] {
-			return fmt.Errorf("idea has local work at %s; preserve or commit it before moving", rel)
+			return refusal.Mark(fmt.Errorf("idea has local work at %s; preserve or commit it before moving", rel))
 		}
 		return nil
 	})

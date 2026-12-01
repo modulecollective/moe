@@ -7,6 +7,7 @@ import (
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/refusal"
 )
 
 type choreTargetRequest struct {
@@ -43,11 +44,11 @@ func choreSpecOperation(mode string) sharedOperation {
 					err = checkChoreWorkflow(spec.Workflow)
 				}
 				if err != nil {
-					return refusedOperation(err), nil
+					return conversation.ActionResult{}, err
 				}
 			}
 			if mode != "new" && q.Revision == "" {
-				return refusedOperation(chore.ErrChanged), nil
+				return conversation.ActionResult{}, refusal.Mark(chore.ErrChanged)
 			}
 			err = chore.ApplySpec(root, q.Project, q.Chore, mode, q.Revision, spec, origin, recovering)
 			switch {
@@ -56,12 +57,7 @@ func choreSpecOperation(mode string) sharedOperation {
 				return conversation.ActionResult{State: states[mode], Reference: a.Target}, nil
 			case errors.Is(err, actionorigin.ErrMissing):
 				return interruptedJournalOperation, nil
-			case errors.Is(err, chore.ErrNotFound), errors.Is(err, chore.ErrExists), errors.Is(err, chore.ErrChanged):
-				return refusedOperation(err), nil
 			default:
-				if _, invalid := errors.AsType[*chore.InvalidError](err); invalid {
-					return refusedOperation(err), nil
-				}
 				return conversation.ActionResult{}, err
 			}
 		})
@@ -97,9 +93,6 @@ var choreSkipOperation = sharedMutation("", "Record a skip for one chore. A chor
 		if errors.Is(err, actionorigin.ErrMissing) {
 			return interruptedJournalOperation, nil
 		}
-		if errors.Is(err, chore.ErrNotFound) || errors.Is(err, chore.ErrNotOpenable) {
-			return refusedOperation(err), nil
-		}
 		return conversation.ActionResult{State: "skipped", Reference: a.Target}, err
 	})
 
@@ -121,8 +114,6 @@ var choreOpenOperation = sharedMutation("", "Open a parked run for this exact ch
 		switch {
 		case errors.Is(err, actionorigin.ErrMissing):
 			return interruptedJournalOperation, nil
-		case errors.Is(err, chore.ErrNotFound), errors.Is(err, chore.ErrNotOpenable):
-			return refusedOperation(err), nil
 		case err != nil:
 			return conversation.ActionResult{}, err
 		}

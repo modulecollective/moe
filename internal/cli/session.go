@@ -130,10 +130,6 @@ func runSessionRecovery(args []string, stdout, stderr io.Writer, discard bool) i
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
-	if result.State == "refused" {
-		moePrintf(stderr, "%s\n", result.Detail)
-		return 1
-	}
 	if result.Detail != "" {
 		moePrintf(stderr, "session: residual files preserved at %s\n", result.Detail)
 	}
@@ -203,7 +199,7 @@ func runSessionGC(args []string, stdout, stderr io.Writer) int {
 			moePrintf(stderr, "session gc: %v\n", err)
 			return 1
 		}
-		if result.State == "refused" || result.State == "cleanup failed" {
+		if result.State == "cleanup failed" {
 			moePrintf(stderr, "session gc: %s\n", result.Detail)
 			return 1
 		}

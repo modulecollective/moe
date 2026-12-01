@@ -13,6 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runopen"
@@ -42,17 +43,14 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 	if err := ctx.Err(); err != nil {
 		return conversation.ActionResult{}, err
 	}
-	refused := func(err error) (conversation.ActionResult, error) {
-		return conversation.ActionResult{State: "refused", Detail: err.Error()}, nil
-	}
 	if q.Scope != "design" && q.Scope != "build" && q.Scope != "ship" {
-		return refused(errors.New("invalid requested run scope"))
+		return conversation.ActionResult{}, refusal.Mark(errors.New("invalid requested run scope"))
 	}
 	if q.Source != "new" && q.Source != "idea" && q.Source != "run" {
-		return refused(errors.New("invalid requested run source"))
+		return conversation.ActionResult{}, refusal.Mark(errors.New("invalid requested run source"))
 	}
 	if (q.Source == "new" && strings.TrimSpace(q.Brief) == "") || (q.Source != "new" && q.Brief != "") {
-		return refused(errors.New("brief is required for new work and belongs only to new work"))
+		return conversation.ActionResult{}, refusal.Mark(errors.New("brief is required for new work and belongs only to new work"))
 	}
 	store := &conversation.Store{Root: root}
 	if l, err := store.ReadLaunch(conversation.LaunchID(origin)); err == nil {
@@ -66,7 +64,7 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 
 	if !reconcile {
 		if err := project.RequireRunnable(q.Project, sdlcWorkflow); err != nil {
-			return refused(err)
+			return conversation.ActionResult{}, err
 		}
 	}
 	var md *run.Metadata
@@ -80,13 +78,10 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 			return conversation.ActionResult{}, err
 		}
 		if !created && !reconcile {
-			if _, err := project.Load(root, q.Project); err != nil {
-				return refused(err)
+			if _, err := project.LoadTarget(root, q.Project); err != nil {
+				return conversation.ActionResult{}, err
 			}
 			md, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
-			if errors.Is(err, run.ErrDirtyWorkingTree) {
-				return refused(err)
-			}
 			if err != nil {
 				return conversation.ActionResult{}, err
 			}
@@ -104,14 +99,11 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 				return conversation.ActionResult{State: "unknown", Reference: md.Project + "/" + md.ID, Detail: "Destination created; promotion marking/input carry is incomplete. No missing mutation or launch was replayed."}, nil
 			}
 		} else {
-			if _, err := project.Load(root, q.Project); err != nil {
-				return refused(err)
+			if _, err := project.LoadTarget(root, q.Project); err != nil {
+				return conversation.ActionResult{}, err
 			}
 			promoted, promoteErr := runopen.PromoteWithOrigin(root, q.Project, q.Slug, opts, io.Discard, io.Discard, origin)
 			if promoteErr != nil {
-				if _, ok := errors.AsType[*runopen.IdeaUnavailableError](promoteErr); ok {
-					return refused(promoteErr)
-				}
 				return conversation.ActionResult{}, promoteErr
 			}
 			md, created = promoted.Run, true
@@ -121,12 +113,12 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 		}
 	case "run":
 		if !reconcile {
-			if _, err := project.Load(root, q.Project); err != nil {
-				return refused(err)
+			if _, err := project.LoadTarget(root, q.Project); err != nil {
+				return conversation.ActionResult{}, err
 			}
-			md, err = run.Load(root, q.Project, q.Slug)
+			md, err = run.LoadTarget(root, q.Project, q.Slug)
 			if err != nil {
-				return refused(err)
+				return conversation.ActionResult{}, err
 			}
 		}
 	}
@@ -138,7 +130,11 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 	}
 	ref := md.Project + "/" + md.ID
 	if md.Workflow != "sdlc" || md.Status != run.StatusInProgress {
-		return refused(errors.New("run target must be an in-progress sdlc run"))
+		err := errors.New("run target must be an in-progress sdlc run")
+		if created {
+			return conversation.ActionResult{State: "created", Reference: ref, Detail: err.Error()}, nil
+		}
+		return conversation.ActionResult{}, refusal.Mark(err)
 	}
 	controls, err := runcontrol.Load(root, md.Project, md.ID)
 	if err != nil {
@@ -170,6 +166,9 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 		return conversation.ActionResult{State: "launch status unknown", Reference: ref, Detail: "An earlier launch lacks a proven host exit; no new execution was requested."}, nil
 	}
 	if err != nil {
+		if created && refusal.Is(err) {
+			return conversation.ActionResult{State: "created", Reference: ref, Detail: err.Error()}, nil
+		}
 		return conversation.ActionResult{}, err
 	}
 	return l.Report(), nil
