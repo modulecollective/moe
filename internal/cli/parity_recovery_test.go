@@ -205,8 +205,10 @@ func TestIdeaMovePreservesLocalDraftsAndRecoversSourceCleanup(t *testing.T) {
 	if err != nil || recovered != result || gittest.HeadSHA(t, root) != movedHead {
 		t.Fatalf("recover committed move: %+v %v", recovered, err)
 	}
-	if _, err := os.Lstat(source); !os.IsNotExist(err) {
-		t.Fatalf("recovery left the source directory: %v", err)
+	// The directories the later draft needed are the operator's; replay
+	// does not prune them. Clear them so the reverse move has its address.
+	if err := os.RemoveAll(source); err != nil {
+		t.Fatal(err)
 	}
 	stderr.Reset()
 	if code := Run([]string{"idea", "move", "beta/portable", "tele"}, &out, &stderr); code != 0 {
@@ -220,15 +222,19 @@ func TestIdeaMovePreservesLocalDraftsAndRecoversSourceCleanup(t *testing.T) {
 	}
 }
 
-func TestIdeaMoveUsesFinalAttributesAndLiteralPaths(t *testing.T) {
+// A checkout Git converts (eol=crlf) is not the bytes HEAD records, so the
+// byte-exact journal refuses the move (condition 5); literal paths with
+// spaces and brackets move as tracked entries.
+func TestIdeaMoveRefusesConvertedCheckoutAndKeepsLiteralPaths(t *testing.T) {
 	for _, tc := range []struct {
 		name, caller string
-		spaced       bool
+		converted    bool
 	}{
-		{"cli", "cli", true},
-		{"attributes only", "registered", false},
-		{"attributes and names", "registered", true},
-		{"coordinator", "coordinator", true},
+		{"cli converted", "cli", true},
+		{"registered converted", "registered", true},
+		{"cli names", "cli", false},
+		{"registered names", "registered", false},
+		{"coordinator names", "coordinator", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := conversationContextFixture(t)
@@ -239,13 +245,12 @@ func TestIdeaMoveUsesFinalAttributesAndLiteralPaths(t *testing.T) {
 				t.Fatal(err)
 			}
 			source, dest := run.Dir("tele", "portable"), run.Dir("beta", "portable")
-			const attr = "*.txt text eol=crlf\n"
-			const notes = "first line\nsecond line\n"
 			const researchBody = "# Research\n\nOriginal observations.\n"
-			gittest.WriteAndCommit(t, root, filepath.Join(source, ".gitattributes"), attr, "Set idea checkout attributes")
-			gittest.WriteAndCommit(t, root, filepath.Join(source, "notes.txt"), strings.ReplaceAll(notes, "\n", "\r\n"), "Add tracked CRLF working copy")
-			wantFiles := map[string]string{".gitattributes": attr, "notes.txt": notes}
-			if tc.spaced {
+			wantFiles := map[string]string{}
+			if tc.converted {
+				gittest.WriteAndCommit(t, root, filepath.Join(source, ".gitattributes"), "*.txt text eol=crlf\n", "Set idea checkout attributes")
+				gittest.WriteAndCommit(t, root, filepath.Join(source, "notes.txt"), "first line\r\nsecond line\r\n", "Add tracked CRLF working copy")
+			} else {
 				for _, file := range []string{"Research Notes.md", "Résumé [draft].md"} {
 					gittest.WriteAndCommit(t, root, filepath.Join(source, file), researchBody, "Add tracked research file")
 					wantFiles[file] = researchBody
@@ -258,29 +263,34 @@ func TestIdeaMoveUsesFinalAttributesAndLiteralPaths(t *testing.T) {
 			switch tc.caller {
 			case "cli":
 				var out, stderr bytes.Buffer
-				if code := Run([]string{"idea", "move", a.Target, "beta"}, &out, &stderr); code != 0 {
+				code := Run([]string{"idea", "move", a.Target, "beta"}, &out, &stderr)
+				if tc.converted && (code != 1 || !strings.Contains(stderr.String(), "journal: "+filepath.Join(source, "notes.txt"))) || !tc.converted && code != 0 {
 					t.Fatalf("CLI move: %d %s %s", code, &out, &stderr)
 				}
 			case "registered":
 				origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "move"}
-				tool := testTool(mustCommandCatalog(root), a.Kind)
-				gittest.LoseCommitAcknowledgment(t)
-				if result, err := tool.Apply(t.Context(), a, origin); err == nil || !strings.Contains(err.Error(), "lost acknowledgment after ref update") || strings.Contains(err.Error(), "effect index changed") {
-					t.Fatalf("registered move lost acknowledgement: %+v %v", result, err)
+				result, err := testTool(mustCommandCatalog(root), a.Kind).Apply(t.Context(), a, origin)
+				want := "moved"
+				if tc.converted {
+					want = "refused"
 				}
-				tip := gittest.HeadSHA(t, root)
-				if err := actionorigin.Guard(root); err != nil {
-					t.Fatalf("move left pending journal state: %v", err)
-				}
-				result, err := tool.Recover(t.Context(), a, origin)
-				if err != nil || result.State != "moved" || result.Reference != "beta/portable" || gittest.HeadSHA(t, root) != tip {
-					t.Fatalf("registered move retry: %+v %v", result, err)
+				if err != nil || result.State != want {
+					t.Fatalf("registered move: %+v %v", result, err)
 				}
 			case "coordinator":
 				applyIdeaMoveInConversation(t, root, a)
 			}
 
 			tip := gittest.HeadSHA(t, root)
+			if tc.converted {
+				if tip != baseline {
+					t.Fatal("refused move committed")
+				}
+				if _, err := os.Lstat(filepath.Join(root, dest)); !os.IsNotExist(err) {
+					t.Fatalf("refused move created a destination: %v", err)
+				}
+				return
+			}
 			if tip == baseline {
 				t.Fatal("move did not commit")
 			}
@@ -295,6 +305,9 @@ func TestIdeaMoveUsesFinalAttributesAndLiteralPaths(t *testing.T) {
 			}
 			if entries, err := git.Status(root); err != nil || len(entries) != 0 {
 				t.Fatalf("move left journal changes: %+v %v", entries, err)
+			}
+			if err := journal.Guard(root); err != nil {
+				t.Fatalf("move left pending journal state: %v", err)
 			}
 			writeIndependentReference(t, root)
 		})

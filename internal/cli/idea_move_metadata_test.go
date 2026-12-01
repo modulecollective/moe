@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/conversation"
-	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
@@ -71,7 +71,7 @@ func testMoveMetadata(t *testing.T, caller, outcome string, mode os.FileMode, tr
 		wantCount, wantCode, diagnostic = "0", 1, "test commit rejected by hook"
 		rejectParityCommit(t, root, subject)
 	case "ambiguous":
-		wantCount, wantCode, diagnostic = "2", 1, git.ErrCommitOutcomeUnknown.Error()
+		wantCount, wantCode, diagnostic = "2", 1, journal.ErrOutcomeUnknown.Error()
 		advanceAfterCommit(t, root)
 		fallthrough
 	case "lost reply":
@@ -105,6 +105,16 @@ func testMoveMetadata(t *testing.T, caller, outcome string, mode os.FileMode, tr
 	}
 	location, absent := destination, source
 	want := strings.Replace(string(original), `"project": "tele"`, `"project": "beta"`, 1)
+	if outcome == "ambiguous" {
+		// Outcome unknown: HEAD moved past the commit, so the checkout and
+		// index are preserved at the source until the operator reconciles.
+		assertGitFile(t, root, "HEAD:"+filepath.Join(destination, "run.json"), want)
+		assertGitFile(t, root, ":"+rel, string(original))
+		if body, err := os.ReadFile(filepath.Join(root, rel)); err != nil || string(body) != string(original) {
+			t.Fatalf("preserved metadata: %q %v", body, err)
+		}
+		return
+	}
 	if outcome == "rejected" {
 		location, absent = source, destination
 		want = string(original)

@@ -450,6 +450,9 @@ func desired(root, head string, c Change, state map[string]target, p string) (en
 			return entry{}, 0, nil, refuse(p, "move destination already exists")
 		}
 		if body, ok := c.Files[p]; ok {
+			if from.Mode == "120000" {
+				return entry{}, 0, nil, refuse(src, "a symlink cannot be moved with new contents")
+			}
 			if err := refuseConversion(root, p, body); err != nil {
 				return entry{}, 0, nil, err
 			}

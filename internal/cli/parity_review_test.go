@@ -14,6 +14,7 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/session"
@@ -276,9 +277,6 @@ func TestIdeaMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
 				if err := os.Chmod(filepath.Join(root, src, "run.json"), 0700); err != nil {
 					t.Fatal(err)
 				}
-				// Only the destination normalizes the rewritten metadata's JSON.
-				gittest.WriteAndCommit(t, root, ".gitattributes", filepath.Join(dst, "run.json")+" filter=indent\n", "Filter destination metadata")
-				gittest.Run(t, root, "config", "filter.indent.clean", "sed 's/^  \"/    \"/'")
 			}
 			gittest.Run(t, root, "add", "--force", "--", src)
 			gittest.Run(t, root, "commit", "-m", "Add committed idea attachments")
@@ -305,23 +303,25 @@ func TestIdeaMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
 					gittest.Run(t, root, "config", "core.hooksPath", hooks)
 				}
 				result, err := tool.Apply(t.Context(), a, origin)
-				diagnostic := "lost acknowledgment"
 				if tc.caller == "commit refused" {
-					diagnostic = "intentional commit refusal"
+					if err == nil || !strings.Contains(err.Error(), "intentional commit refusal") {
+						t.Fatalf("expected the hook refusal: %+v %v", result, err)
+					}
+				} else if err != nil || result.State != "moved" {
+					// A commit that landed is the outcome, whatever Git
+					// reported (journal condition 2).
+					t.Fatalf("lost acknowledgement: %+v %v", result, err)
 				}
-				if err == nil || !strings.Contains(err.Error(), diagnostic) {
-					t.Fatalf("expected %q: %+v %v", diagnostic, result, err)
-				}
-				if err := actionorigin.Guard(root); err != nil {
+				if err := journal.Guard(root); err != nil {
 					t.Fatalf("move left a pending record: %v", err)
 				}
 				if tc.caller == "lost acknowledgement" {
 					tip := gittest.HeadSHA(t, root)
-					result, err := tool.Recover(t.Context(), a, origin)
-					if err != nil || result.State != "moved" || result.Reference != "beta/portable" || gittest.HeadSHA(t, root) != tip {
-						t.Fatalf("move recovery: %+v %v", result, err)
+					recovered, err := tool.Recover(t.Context(), a, origin)
+					if err != nil || recovered.State != "moved" || recovered.Reference != "beta/portable" || gittest.HeadSHA(t, root) != tip {
+						t.Fatalf("move recovery: %+v %v", recovered, err)
 					}
-					if replay, err := tool.Apply(t.Context(), a, origin); err != nil || replay != result || gittest.HeadSHA(t, root) != tip {
+					if replay, err := tool.Apply(t.Context(), a, origin); err != nil || replay != recovered || gittest.HeadSHA(t, root) != tip {
 						t.Fatalf("move replay: %+v %v", replay, err)
 					}
 					rel := filepath.Join(dst, "run.json")
@@ -330,9 +330,8 @@ func TestIdeaMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
 					if err != nil || !strings.Contains(string(body), "\n  \"project\": \"beta\"") {
 						t.Fatalf("rewritten checkout: %q %v", body, err)
 					}
-					filtered := strings.ReplaceAll(string(body), "\n  \"", "\n    \"")
-					assertGitFile(t, root, "HEAD:"+rel, filtered)
-					assertGitFile(t, root, ":"+rel, filtered)
+					assertGitFile(t, root, "HEAD:"+rel, string(body))
+					assertGitFile(t, root, ":"+rel, string(body))
 				}
 			}
 			location, absent := dst, src

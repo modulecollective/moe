@@ -9,19 +9,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
-	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/session"
-	"github.com/modulecollective/moe/internal/trailers"
 )
 
 type ideaMoveRequest struct {
@@ -76,7 +74,7 @@ func moveIdea(root string, q ideaMoveRequest, origin *actionorigin.Origin, recov
 			return err
 		}
 		if found {
-			return cleanMovedIdeaSource(root, fromRel)
+			return nil
 		}
 		if recovering {
 			result = interruptedJournalOperation
@@ -116,15 +114,25 @@ func moveIdea(root string, q ideaMoveRequest, origin *actionorigin.Origin, recov
 			result = refusedOperation(err)
 			return nil
 		}
-		msg := fmt.Sprintf("Move idea %s to %s\n\n", src, q.Destination) + bound.String()
 		md.Project = q.Destination
-		if origin == nil {
-			return moveLocalIdea(root, fromRel, destRel, md, msg)
-		}
-		if err := moveOriginIdea(root, fromRel, destRel, paths, md, bound, msg); err != nil {
+		body, err := json.MarshalIndent(md, "", "  ")
+		if err != nil {
 			return err
 		}
-		return cleanMovedIdeaSource(root, fromRel)
+		change := journal.Change{
+			Message: fmt.Sprintf("Move idea %s to %s\n\n", src, q.Destination) + bound.String(),
+			Files:   map[string][]byte{filepath.Join(destRel, "run.json"): append(body, '\n')},
+			Moves:   map[string]string{},
+		}
+		for _, path := range paths {
+			suffix, ok := strings.CutPrefix(path, fromRel+string(filepath.Separator))
+			if !ok {
+				return fmt.Errorf("idea move: %s is outside %s", path, fromRel)
+			}
+			change.Moves[filepath.Join(destRel, suffix)] = path
+		}
+		_, err = journal.Commit(root, change)
+		return err
 	})
 	return result, err
 }
@@ -159,101 +167,4 @@ func ideaMovePaths(root, fromRel string) ([]string, error) {
 		return nil
 	})
 	return paths, err
-}
-
-func moveOriginIdea(root, fromRel, destRel string, paths []string, md *run.Metadata, bound trailers.Block, msg string) error {
-	body, err := json.MarshalIndent(md, "", "  ")
-	if err != nil {
-		return err
-	}
-	return actionorigin.WriteIdeaMove(root, bound, fromRel, destRel, paths, append(body, '\n'), msg)
-}
-
-// The receipt may outlive a move back to this address. Clean only leftover
-// directories, and leave every file and every newly tracked source in place.
-func cleanMovedIdeaSource(root, fromRel string) error {
-	paths, err := git.Output(root, "ls-files", "-z", "--", fromRel)
-	if err != nil || paths != "" {
-		return err
-	}
-	source := filepath.Join(root, fromRel)
-	for rel := filepath.Dir(fromRel); rel != "."; rel = filepath.Dir(rel) {
-		dir := filepath.Join(root, rel)
-		info, err := os.Lstat(dir)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			return fmt.Errorf("idea move: source ancestor is not a directory: %s", dir)
-		}
-	}
-	var dirs []string
-	if err := filepath.WalkDir(source, func(path string, d fs.DirEntry, err error) error {
-		if path == source && errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err == nil && d.IsDir() {
-			dirs = append(dirs, path)
-		}
-		return err
-	}); err != nil {
-		return err
-	}
-	for i := len(dirs) - 1; i >= 0; i-- {
-		// Rmdir cannot unlink a file that appears after the walk.
-		if err := syscall.Rmdir(dirs[i]); err != nil && !errors.Is(err, os.ErrNotExist) &&
-			!errors.Is(err, syscall.ENOTEMPTY) && !errors.Is(err, syscall.EEXIST) {
-			return err
-		}
-	}
-	return nil
-}
-
-func moveLocalIdea(root, fromRel, destRel string, md *run.Metadata, msg string) error {
-	if err := os.MkdirAll(filepath.Join(root, filepath.Dir(destRel)), 0o755); err != nil {
-		return fmt.Errorf("mkdir destination runs/: %w", err)
-	}
-	before, err := git.HEAD(root)
-	if err != nil {
-		return err
-	}
-	fsRoot, err := os.OpenRoot(root)
-	if err != nil {
-		return err
-	}
-	defer fsRoot.Close()
-	metadata := filepath.Join(fromRel, "run.json")
-	old, mode, err := atomicfile.ReadRegularWithMode(fsRoot, metadata)
-	if err != nil {
-		return err
-	}
-	if err := git.Run(root, "mv", fromRel, destRel); err != nil {
-		return fmt.Errorf("git mv: %w", err)
-	}
-	rollback := func(cause error) error {
-		head, err := git.HEAD(root)
-		if err != nil || head != before {
-			return errors.Join(cause, err)
-		}
-		if err := os.Rename(filepath.Join(root, destRel), filepath.Join(root, fromRel)); err != nil {
-			return errors.Join(cause, err)
-		}
-		return errors.Join(cause, atomicfile.Write(filepath.Join(root, metadata), old, mode), git.Run(root, "reset", "HEAD", "--", fromRel, destRel))
-	}
-	if err := run.Save(root, md); err != nil {
-		return rollback(err)
-	}
-	if err := git.Run(root, "add", "--", filepath.Join(destRel, "run.json")); err != nil {
-		return rollback(err)
-	}
-	if _, err := git.CommitStagedIndex(root, msg); err != nil {
-		if errors.Is(err, git.ErrCommitOutcomeUnknown) {
-			return err
-		}
-		return rollback(err)
-	}
-	return nil
 }
