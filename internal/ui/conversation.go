@@ -149,6 +149,7 @@ func (c *chatState) poll(before uint64) {
 }
 func (c *chatState) send() {
 	if c.mutationPending {
+		c.error = "Request in progress; this Ctrl-S sent nothing, retry shortly"
 		return
 	}
 	if c.draft.Outbox == nil {

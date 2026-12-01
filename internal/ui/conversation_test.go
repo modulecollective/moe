@@ -281,6 +281,56 @@ func TestConversationStopWhilePendingSaysWhy(t *testing.T) {
 	}
 }
 
+func TestConversationSendWhilePendingSaysWhy(t *testing.T) {
+	const why = "Request in progress; this Ctrl-S sent nothing, retry shortly"
+	q := make(chan ConversationRequest, 8)
+	m := newModel(nil)
+	m.resize(24, 80)
+	m.chat = newChat(ConversationIO{}, q)
+	m.focus = paneMoE
+	c := m.chat
+	c.ed = newEditor("first", false)
+	m.key(Key{Code: KeyCtrlS})
+	send := <-q
+	if send.Kind != "send" {
+		t.Fatalf("Ctrl-S sent %q", send.Kind)
+	}
+	m.key(Key{Code: KeyCtrlS})
+	if len(q) != 0 || c.error != why {
+		t.Fatalf("send during send: %d requests, error %q", len(q), c.error)
+	}
+	if c.ed.String() != "first" {
+		t.Fatalf("composer changed: %q", c.ed.String())
+	}
+	if !strings.Contains(strings.Join(m.view().rows, "\n"), why) {
+		t.Fatal("hint not rendered")
+	}
+	c.result(ConversationResult{Request: send})
+	if c.error != "" {
+		t.Fatalf("hint outlived the send: %q", c.error)
+	}
+	c.acknowledge(conversation.Reference{RequestID: send.Send.RequestID})
+	c.status.TurnID = "turn"
+	m.key(Key{Code: KeyCtrlT})
+	stop := <-q
+	if stop.Kind != "stop" || stop.TurnID != "turn" {
+		t.Fatalf("stop request %+v", stop)
+	}
+	c.ed = newEditor("second", false)
+	m.key(Key{Code: KeyCtrlS})
+	if len(q) != 0 || c.error != why {
+		t.Fatalf("send during stop: %d requests, error %q", len(q), c.error)
+	}
+	if c.ed.String() != "second" {
+		t.Fatalf("draft lost: %q", c.ed.String())
+	}
+	c.result(ConversationResult{Request: stop})
+	m.key(Key{Code: KeyCtrlS})
+	if retry := <-q; retry.Kind != "send" || retry.Send.Text != "second" {
+		t.Fatalf("retry after stop %+v", retry)
+	}
+}
+
 func TestConversationHistoryNavigationAfterRestart(t *testing.T) {
 	previousZone := time.Local
 	time.Local = time.FixedZone("local", -8*60*60)
