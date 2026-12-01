@@ -26,11 +26,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
-	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
@@ -243,7 +243,9 @@ func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, 
 	if err := project.RequireRunnable(projectID, workflow); err != nil {
 		return nil, "", &IdeaUnavailableError{Reason: err.Error()}
 	}
-	md, err := run.Load(root, projectID, slug)
+	// Through the journal: the promote mark later commits this run.json, so
+	// an unsettled source is refused before the destination opens.
+	md, err := run.LoadCommitted(root, projectID, slug)
 	if err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
 			return nil, "", &IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: run %s/%s does not exist", projectID, slug)}
@@ -257,7 +259,10 @@ func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, 
 		return nil, "", &IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: idea %s/%s is already %s", projectID, slug, md.Status)}
 	}
 	canvasRel := run.ContentPath(projectID, slug, dash.IdeaDocID)
-	b, err := atomicfile.ReadRegularAt(root, canvasRel)
+	b, exists, err := journal.Read(root, canvasRel)
+	if err == nil && !exists {
+		err = os.ErrNotExist
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf("--from-idea: read %s: %w", canvasRel, err)
 	}
