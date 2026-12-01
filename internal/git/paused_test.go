@@ -138,3 +138,30 @@ func TestPausedCheckIsPerWorktree(t *testing.T) {
 		t.Fatalf("main checkout commit during worktree's pause: %v", err)
 	}
 }
+
+// Every paused state names its operation for the status surfaces. Driven
+// by a real pause per state, so a state added to the table without an Op
+// renders " paused" and fails here.
+func TestPausedSummaryAndRecovery(t *testing.T) {
+	ops := map[string]string{"merge": "merge", "cherry-pick": "cherry-pick", "revert": "revert", "rebase": "rebase", "rebase-apply": "rebase"}
+	for _, tc := range pausedOps {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := gittest.InitSeeded(t)
+			gittest.Pause(t, dir, tc.op...)
+			p, err := PausedOperation(dir)
+			if err != nil || p == nil || p.State != tc.state {
+				t.Fatalf("PausedOperation = %+v, %v; want %s", p, err, tc.state)
+			}
+			op := ops[tc.name]
+			if got, want := p.Summary(), op+" paused"; got != want {
+				t.Errorf("Summary() = %q, want %q", got, want)
+			}
+			if got, want := p.Recovery(), "git "+op+" --continue or --abort"; got != want {
+				t.Errorf("Recovery() = %q, want %q", got, want)
+			}
+		})
+	}
+	if len(pausedOps) != len(pausedStates) {
+		t.Fatalf("%d paused states, %d driven here", len(pausedStates), len(pausedOps))
+	}
+}

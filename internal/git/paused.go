@@ -9,11 +9,19 @@ import (
 )
 
 // PausedError reports a merge, cherry-pick, revert or rebase paused in the
-// worktree. State names its state path (MERGE_HEAD, rebase-merge, …) and
+// worktree. State names its state path (MERGE_HEAD, rebase-merge, …), Op the
+// Git subcommand that paused (both rebase state dirs are "rebase"), and
 // Reason says what a commit would do there and how to finish the operation.
-type PausedError struct{ State, Reason string }
+type PausedError struct{ State, Op, Reason string }
 
 func (e *PausedError) Error() string { return "git: " + e.State + ": " + e.Reason }
+
+// Summary is the status-surface item: "rebase paused". Every board, chat and
+// panel surface spells the pause through Summary and Recovery so they agree.
+func (e *PausedError) Summary() string { return e.Op + " paused" }
+
+// Recovery is the way out: "git rebase --continue or --abort".
+func (e *PausedError) Recovery() string { return "git " + e.Op + " --continue or --abort" }
 
 // pausedStates are the Git state paths under which porcelain git commit joins
 // the paused operation instead of making an ordinary commit: it concludes a
@@ -21,11 +29,11 @@ func (e *PausedError) Error() string { return "git: " + e.State + ": " + e.Reaso
 // HEAD, which the rebase's abort then discards. Bisect is absent because
 // commit is ordinary there.
 var pausedStates = []PausedError{
-	{"MERGE_HEAD", "a paused merge would absorb this commit; finish or abort it (git merge --continue or --abort), then retry"},
-	{"CHERRY_PICK_HEAD", "a paused cherry-pick would absorb this commit; finish or abort it (git cherry-pick --continue or --abort), then retry"},
-	{"REVERT_HEAD", "a paused revert would absorb this commit; finish or abort it (git revert --continue or --abort), then retry"},
-	{"rebase-merge", "a paused rebase would carry this commit off the branch; finish or abort it (git rebase --continue or --abort), then retry"},
-	{"rebase-apply", "a paused rebase would carry this commit off the branch; finish or abort it (git rebase --continue or --abort), then retry"},
+	{"MERGE_HEAD", "merge", "a paused merge would absorb this commit; finish or abort it (git merge --continue or --abort), then retry"},
+	{"CHERRY_PICK_HEAD", "cherry-pick", "a paused cherry-pick would absorb this commit; finish or abort it (git cherry-pick --continue or --abort), then retry"},
+	{"REVERT_HEAD", "revert", "a paused revert would absorb this commit; finish or abort it (git revert --continue or --abort), then retry"},
+	{"rebase-merge", "rebase", "a paused rebase would carry this commit off the branch; finish or abort it (git rebase --continue or --abort), then retry"},
+	{"rebase-apply", "rebase", "a paused rebase would carry this commit off the branch; finish or abort it (git rebase --continue or --abort), then retry"},
 }
 
 // PausedOperation reports the operation paused in dir's worktree, or nil when
