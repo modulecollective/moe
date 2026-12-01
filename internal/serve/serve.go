@@ -86,8 +86,8 @@ type Options struct {
 	// runs. Defaults to "moe" (PATH lookup).
 	MoeBin string
 
-	// Logger receives one line per HTTP request and lifecycle events.
-	// nil discards.
+	// Logger receives one line per rendered page, one line per request
+	// slower than a second, and lifecycle events. nil discards.
 	Logger io.Writer
 
 	// GatherDash returns the dash data a route renders, scoped to a
@@ -297,6 +297,8 @@ type Server struct {
 	// saveActivity for why both.
 	stateMu sync.Mutex
 	stopped bool
+	// now is the clock Handler times requests with; a seam for tests.
+	now func() time.Time
 }
 
 //go:embed templates/*.html static/*
@@ -330,6 +332,7 @@ func New(opts Options) (*Server, error) {
 		children:  newChildren(),
 		heartbeat: newHeartbeat(),
 		activity:  newActivity(opts.Root, os.Getpid(), addr, opts.Dynamic, time.Now()),
+		now:       time.Now,
 	}
 	if gate, ok := opts.Heartbeat.(interface {
 		SetJournalWriteGate(func(func() error) error)
@@ -407,7 +410,7 @@ func (s *Server) journalWrite(fn func() error) error {
 // Handler returns the wired-up http.Handler. Exposed so tests can
 // drive routes through httptest without binding a real listener.
 func (s *Server) Handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	routed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Conversation methods use this gate around each short journal write.
 		// Other HTTP mutations take it for their existing domain writer. Never
 		// hold it across inference or double-acquire it on a conversation route.
@@ -420,6 +423,53 @@ func (s *Server) Handler() http.Handler {
 		}
 		s.router.ServeHTTP(w, r)
 	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The timer starts before the journalMu wait: a POST queued behind
+		// another writer is slow from the browser's side too. No defer — a
+		// panicking handler is logged by net/http, and its status would be
+		// a guess.
+		start := s.now()
+		rec := &statusRecorder{ResponseWriter: w}
+		routed.ServeHTTP(rec, r)
+		if elapsed := s.now().Sub(start); elapsed > slowRequest {
+			s.logf("slow: %s %s %d %s", r.Method, r.URL.Path, rec.status(), elapsed.Round(time.Millisecond))
+		}
+	})
+}
+
+// slowRequest is how long a request may take before Handler logs it.
+const slowRequest = time.Second
+
+// statusRecorder remembers the status a handler sent, for the slow-request
+// line.
+type statusRecorder struct {
+	http.ResponseWriter
+	code int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	if r.code == 0 {
+		r.code = code
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Write(b []byte) (int, error) {
+	if r.code == 0 {
+		r.code = http.StatusOK
+	}
+	return r.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the real writer.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// status is what net/http sent: a handler that never wrote got a 200.
+func (r *statusRecorder) status() int {
+	if r.code == 0 {
+		return http.StatusOK
+	}
+	return r.code
 }
 
 // ListenAndServe binds, serves, and blocks until ctx is cancelled. On
