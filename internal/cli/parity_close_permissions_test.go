@@ -105,18 +105,7 @@ func TestIdeaCloseUncertainOutcomePreservesMetadata(t *testing.T) {
 	if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea"}); err != nil {
 		t.Fatal(err)
 	}
-	hooks := t.TempDir()
-	hook := `#!/bin/sh
-set -eu
-tree=$(git write-tree)
-old=$(git rev-parse HEAD)
-later=$(git commit-tree "$tree" -p "$old" -m "Record intervening work")
-git update-ref HEAD "$later" "$old"
-`
-	if err := os.WriteFile(filepath.Join(hooks, "post-commit"), []byte(hook), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+	advanceAfterCommit(t, root)
 	gittest.LoseCommitAcknowledgment(t, "Close idea tele/capture")
 
 	var out, stderr bytes.Buffer
@@ -338,6 +327,22 @@ if [ "$subject" = "$MOE_TEST_REJECT_COMMIT_SUBJECT" ]; then
 fi
 `
 	if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte(hook), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+}
+
+func advanceAfterCommit(t *testing.T, root string) {
+	t.Helper()
+	hooks := t.TempDir()
+	hook := `#!/bin/sh
+set -eu
+tree=$(git rev-parse HEAD^{tree})
+old=$(git rev-parse HEAD)
+later=$(git commit-tree "$tree" -p "$old" -m "Record intervening work")
+git update-ref HEAD "$later" "$old"
+`
+	if err := os.WriteFile(filepath.Join(hooks, "post-commit"), []byte(hook), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	gittest.Run(t, root, "config", "core.hooksPath", hooks)

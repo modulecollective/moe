@@ -220,8 +220,13 @@ func moveLocalIdea(root, fromRel, destRel string, md *run.Metadata, msg string) 
 	if err != nil {
 		return err
 	}
-	metadata := filepath.Join(root, fromRel, "run.json")
-	old, err := os.ReadFile(metadata)
+	fsRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer fsRoot.Close()
+	metadata := filepath.Join(fromRel, "run.json")
+	old, mode, err := atomicfile.ReadRegularWithMode(fsRoot, metadata)
 	if err != nil {
 		return err
 	}
@@ -236,7 +241,7 @@ func moveLocalIdea(root, fromRel, destRel string, md *run.Metadata, msg string) 
 		if err := os.Rename(filepath.Join(root, destRel), filepath.Join(root, fromRel)); err != nil {
 			return errors.Join(cause, err)
 		}
-		return errors.Join(cause, atomicfile.Write(metadata, old, 0o644), git.Run(root, "reset", "HEAD", "--", fromRel, destRel))
+		return errors.Join(cause, atomicfile.Write(filepath.Join(root, metadata), old, mode), git.Run(root, "reset", "HEAD", "--", fromRel, destRel))
 	}
 	if err := run.Save(root, md); err != nil {
 		return rollback(err)
@@ -244,7 +249,10 @@ func moveLocalIdea(root, fromRel, destRel string, md *run.Metadata, msg string) 
 	if err := git.Run(root, "add", "--", filepath.Join(destRel, "run.json")); err != nil {
 		return rollback(err)
 	}
-	if err := git.Run(root, "commit", "-m", msg); err != nil {
+	if _, err := git.CommitStagedIndex(root, msg); err != nil {
+		if errors.Is(err, git.ErrCommitOutcomeUnknown) {
+			return err
+		}
 		return rollback(err)
 	}
 	return nil

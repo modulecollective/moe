@@ -42,7 +42,7 @@ type effectFile struct {
 	After   []byte
 	// Git can normalize the working bytes before creating the blob.
 	AfterBlob string `json:",omitempty"`
-	// Moved attachments retain both the checkout mode and the original index mode.
+	// Moved files retain both the checkout mode and the original index mode.
 	AfterMode    fs.FileMode `json:",omitempty"`
 	AfterGitMode string      `json:",omitempty"`
 	// A tracked replacement reuses the before-image modes. Older receipts
@@ -166,12 +166,11 @@ func WriteIdeaMove(root string, bound trailers.Block, source, destination string
 			return fmt.Errorf("invalid idea path: %q", path)
 		}
 		dest := filepath.Join(destination, suffix)
+		moves[dest] = path
 		files[path] = nil
+		files[dest] = []byte{}
 		if suffix == "run.json" {
 			files[dest] = metadata
-		} else {
-			files[dest] = []byte{}
-			moves[dest] = path
 		}
 	}
 	return write(root, bound, files, moves, "", message)
@@ -263,8 +262,10 @@ func write(root string, bound trailers.Block, files map[string][]byte, moves map
 				if !old.Existed || len(entry) != 3 || f.Existed || f.Index != "" {
 					return fmt.Errorf("conversation action: cannot move index entry %s to %s", source, f.Path)
 				}
-				f.After, f.AfterMode = old.Before, old.Mode
-				f.AfterGitMode, f.AfterBlob = entry[0], entry[1]
+				f.AfterMode, f.AfterGitMode = old.Mode, entry[0]
+				if !f.isMovedMetadata(bound) {
+					f.After, f.AfterBlob = old.Before, entry[1]
+				}
 			}
 		}
 	}
@@ -316,7 +317,7 @@ func write(root string, bound trailers.Block, files map[string][]byte, moves map
 	}
 	args = append(args, "--")
 	for _, f := range p.Files {
-		if f.AfterGitMode == "" {
+		if f.AfterBlob == "" {
 			args = append(args, ":(literal)"+f.Path)
 		} else if _, err = git.WithIndex(root, index, "update-index", "--add", "--cacheinfo", f.AfterGitMode+","+f.AfterBlob+","+f.Path); err != nil {
 			return err
@@ -338,7 +339,7 @@ func write(root string, bound trailers.Block, files map[string][]byte, moves map
 			return fmt.Errorf("conversation action: unexpected staged entry for %s", f.Path)
 		}
 		if mode := f.gitMode(); fields[0] != mode {
-			if !f.PreserveMode || !validEffectGitMode(fields[0], false) {
+			if !(f.PreserveMode || f.isMovedMetadata(bound)) || !validEffectGitMode(fields[0], false) {
 				return fmt.Errorf("conversation action: unexpected staged mode for %s", f.Path)
 			}
 			// Git can derive an executable bit from the checkout. A content
@@ -418,6 +419,11 @@ func validEffectGitMode(mode string, symlink bool) bool {
 	return mode == "100644" || mode == "100755" || (symlink && mode == "120000")
 }
 
+func (f effectFile) isMovedMetadata(bound trailers.Block) bool {
+	return strings.HasPrefix(bound.ConversationTarget, "idea-move/") &&
+		f.Path == filepath.Join("projects", bound.Project, "runs", bound.Run, "run.json")
+}
+
 func (f effectFile) allowsSymlink(bound trailers.Block) bool {
 	parts := strings.Split(bound.ConversationTarget, "/")
 	if len(parts) != 4 || parts[0] != "idea-move" {
@@ -476,7 +482,12 @@ func (p pendingEffect) validate() error {
 			return errors.New("conversation action: invalid before-image mode")
 		}
 		if f.AfterGitMode != "" {
-			if !f.allowsSymlink(p.Bound) || effectMayDelete(p.Bound, f.Path) || f.AfterBlob == "" ||
+			if f.isMovedMetadata(p.Bound) {
+				// A metadata destination has no blob until git add filters the rewrite.
+				if !validEffectGitMode(f.AfterGitMode, false) || f.AfterMode != f.AfterMode.Perm() {
+					return errors.New("conversation action: invalid moved metadata mode")
+				}
+			} else if !f.allowsSymlink(p.Bound) || effectMayDelete(p.Bound, f.Path) || f.AfterBlob == "" ||
 				!validEffectGitMode(f.AfterGitMode, true) ||
 				(f.AfterMode != fs.ModeSymlink && f.AfterMode != f.AfterMode.Perm()) {
 				return errors.New("conversation action: invalid moved file mode")

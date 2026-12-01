@@ -272,6 +272,14 @@ func TestIdeaMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
 					writeFile(t, abs, ignored+"\nrun.json\n")
 				}
 			}
+			if tc.caller == "lost acknowledgement" {
+				if err := os.Chmod(filepath.Join(root, src, "run.json"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				// Only the destination normalizes the rewritten metadata's JSON.
+				gittest.WriteAndCommit(t, root, ".gitattributes", filepath.Join(dst, "run.json")+" filter=indent\n", "Filter destination metadata")
+				gittest.Run(t, root, "config", "filter.indent.clean", "sed 's/^  \"/    \"/'")
+			}
 			gittest.Run(t, root, "add", "--force", "--", src)
 			gittest.Run(t, root, "commit", "-m", "Add committed idea attachments")
 			before := gittest.HeadSHA(t, root)
@@ -311,8 +319,20 @@ func TestIdeaMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
 					tip := gittest.HeadSHA(t, root)
 					result, err := tool.Recover(t.Context(), a, origin)
 					if err != nil || result.State != "moved" || result.Reference != "beta/portable" || gittest.HeadSHA(t, root) != tip {
-						t.Fatalf("move retry: %+v %v", result, err)
+						t.Fatalf("move recovery: %+v %v", result, err)
 					}
+					if replay, err := tool.Apply(t.Context(), a, origin); err != nil || replay != result || gittest.HeadSHA(t, root) != tip {
+						t.Fatalf("move replay: %+v %v", replay, err)
+					}
+					rel := filepath.Join(dst, "run.json")
+					assertEditorModes(t, root, rel, 0700, "100755")
+					body, err := os.ReadFile(filepath.Join(root, rel))
+					if err != nil || !strings.Contains(string(body), "\n  \"project\": \"beta\"") {
+						t.Fatalf("rewritten checkout: %q %v", body, err)
+					}
+					filtered := strings.ReplaceAll(string(body), "\n  \"", "\n    \"")
+					assertGitFile(t, root, "HEAD:"+rel, filtered)
+					assertGitFile(t, root, ":"+rel, filtered)
 				}
 			}
 			location, absent := dst, src
