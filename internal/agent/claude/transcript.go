@@ -184,13 +184,14 @@ func RestoreFromMirror(mirrorPath, absCwd, sessionID string) (bool, error) {
 	return true, nil
 }
 
-// copyTranscriptWithCwdRewrite streams src to dest line-by-line, rewriting
-// each JSON record's top-level "cwd" field to absCwd. Non-JSON lines (rare;
-// claude's writer always emits well-formed lines but defensive matters here)
-// and lines without a top-level cwd pass through verbatim. The output writer
-// uses bufio.Writer plus a final Flush so a half-written file never lands
-// at dest — same partial-write tolerance the existing CopyTranscript path
-// has via os.Create's truncate semantics.
+// copyTranscriptWithCwdRewrite copies src to dest record by record,
+// rewriting each JSON record's top-level "cwd" field to absCwd. Non-JSON
+// lines (rare; claude's writer always emits well-formed lines but
+// defensive matters here) and lines without a top-level cwd pass through
+// verbatim. Records are read whole whatever their size. The copy is
+// written to a temporary file beside dest and renamed onto it only once
+// complete, so a failed copy leaves dest as it was: a cut file at the
+// canonical path would pass TranscriptExists and be resumed as the session.
 func copyTranscriptWithCwdRewrite(src, dest, absCwd string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -200,36 +201,54 @@ func copyTranscriptWithCwdRewrite(src, dest, absCwd string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return fmt.Errorf("claude: mkdir canonical dir: %w", err)
 	}
-	out, err := os.Create(dest)
+	// The temporary name must not end in .jsonl, or a leftover from a
+	// killed process would look like a session transcript.
+	out, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".restore-*")
 	if err != nil {
 		return fmt.Errorf("claude: create canonical file: %w", err)
 	}
-	w := bufio.NewWriter(out)
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		rewritten := rewriteTopLevelCwd(line, absCwd)
-		if _, err := w.Write(rewritten); err != nil {
+	renamed := false
+	defer func() {
+		if !renamed {
 			out.Close()
+			os.Remove(out.Name())
+		}
+	}()
+	w := bufio.NewWriter(out)
+	r := bufio.NewReader(in)
+	var readErr error
+	for readErr == nil {
+		var line []byte
+		line, readErr = r.ReadBytes('\n')
+		if len(line) == 0 {
+			continue
+		}
+		if line[len(line)-1] == '\n' {
+			line = line[:len(line)-1]
+		}
+		if len(line) > 0 && line[len(line)-1] == '\r' {
+			line = line[:len(line)-1]
+		}
+		if _, err := w.Write(rewriteTopLevelCwd(line, absCwd)); err != nil {
 			return fmt.Errorf("claude: write canonical: %w", err)
 		}
 		if err := w.WriteByte('\n'); err != nil {
-			out.Close()
 			return fmt.Errorf("claude: write canonical: %w", err)
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		out.Close()
-		return fmt.Errorf("claude: scan transcript: %w", err)
+	if readErr != io.EOF {
+		return fmt.Errorf("claude: read transcript: %w", readErr)
 	}
 	if err := w.Flush(); err != nil {
-		out.Close()
 		return fmt.Errorf("claude: flush canonical: %w", err)
 	}
 	if err := out.Close(); err != nil {
 		return fmt.Errorf("claude: close canonical: %w", err)
 	}
+	if err := os.Rename(out.Name(), dest); err != nil {
+		return fmt.Errorf("claude: rename canonical: %w", err)
+	}
+	renamed = true
 	return nil
 }
 

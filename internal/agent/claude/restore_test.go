@@ -225,3 +225,144 @@ func jsonlLine(t *testing.T, m map[string]any) string {
 	}
 	return string(b) + "\n"
 }
+
+// TestRestoreTranscriptPastOversizedRecord: a record larger than the
+// old 16 MiB scanner cap restores whole through both entry points. The
+// first record is padded past bufio.Writer's 4 KiB so a copy that dies
+// on the large record would leave a non-empty prefix behind.
+func TestRestoreTranscriptPastOversizedRecord(t *testing.T) {
+	oldCwd := "/old/worktree/path"
+	big := strings.Repeat("x", 16*1024*1024+1)
+	body := jsonlLine(t, map[string]any{"type": "user", "cwd": oldCwd, "pad": strings.Repeat("p", 8*1024)}) +
+		jsonlLine(t, map[string]any{"type": "assistant", "cwd": oldCwd, "big": big}) +
+		strings.TrimSuffix(jsonlLine(t, map[string]any{"type": "user", "cwd": oldCwd, "uuid": "last"}), "\n")
+
+	for _, entry := range []string{"cache", "mirror"} {
+		t.Run(entry, func(t *testing.T) {
+			cfg := t.TempDir()
+			t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+			sid := "5b0e7d3a-2f41-4c8e-9a17-" + entry
+			newCwd := filepath.Join(cfg, "stable", "cwd")
+
+			var src, mirror string
+			want := agent.RestoreFromCache
+			if entry == "cache" {
+				src = writeFakeTranscript(t, cfg, "-old-worktree-path", sid, body)
+			} else {
+				src = filepath.Join(t.TempDir(), "thread-claude.jsonl")
+				if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				mirror = src
+				want = agent.RestoreFromMirror
+			}
+
+			outcome, err := Agent{}.RestoreTranscript(sid, newCwd, mirror)
+			if err != nil {
+				t.Fatalf("RestoreTranscript: %v", err)
+			}
+			if outcome.Result != want {
+				t.Fatalf("Result = %v, want %v", outcome.Result, want)
+			}
+
+			got, err := os.ReadFile(canonicalTranscriptPath(newCwd, sid))
+			if err != nil {
+				t.Fatalf("read canonical: %v", err)
+			}
+			if !strings.HasSuffix(string(got), "\n") {
+				t.Fatal("canonical does not end in a newline")
+			}
+			lines := strings.Split(strings.TrimSuffix(string(got), "\n"), "\n")
+			if len(lines) != 3 {
+				t.Fatalf("canonical has %d lines, want 3", len(lines))
+			}
+			for i, line := range lines {
+				var rec map[string]any
+				if err := json.Unmarshal([]byte(line), &rec); err != nil {
+					t.Fatalf("line %d not valid JSON: %v", i, err)
+				}
+				if rec["cwd"] != newCwd {
+					t.Errorf("line %d cwd = %v, want %q", i, rec["cwd"], newCwd)
+				}
+				if i == 1 && rec["big"] != big {
+					t.Errorf("large record payload length = %d, want %d", len(rec["big"].(string)), len(big))
+				}
+			}
+			assertTranscriptBytes(t, src, body)
+		})
+	}
+}
+
+// failingMirror returns a mirror path whose stat and open succeed but
+// whose first read fails: a directory reads as EISDIR.
+func failingMirror(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "thread-claude.jsonl")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// TestRestoreFromMirrorFailureLeavesNoCanonical: a copy that fails
+// part-way must not leave a file at the canonical path, or the next
+// stage start's TranscriptExists probe resumes a cut transcript.
+func TestRestoreFromMirrorFailureLeavesNoCanonical(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	sid := "3e9c1a7b-6d20-4f85-b4c3-8a1f0e2d9c57"
+	newCwd := "/new/stable/cwd"
+
+	if _, err := RestoreFromMirror(failingMirror(t), newCwd, sid); err == nil {
+		t.Fatal("RestoreFromMirror of an unreadable mirror succeeded")
+	}
+	canonical := canonicalTranscriptPath(newCwd, sid)
+	if _, err := os.Stat(canonical); !os.IsNotExist(err) {
+		t.Fatalf("canonical path exists after a failed copy; stat err=%v", err)
+	}
+	exists, err := Agent{}.TranscriptExists(sid, newCwd)
+	if err != nil || exists {
+		t.Fatalf("TranscriptExists = %v, %v; want false, nil", exists, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(canonical))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("bucket holds %d leftover entries, first %q", len(entries), entries[0].Name())
+	}
+}
+
+// TestRestoreFromMirrorFailureKeepsExistingCanonical: a failed copy
+// leaves a canonical file that was already there byte-for-byte alone.
+func TestRestoreFromMirrorFailureKeepsExistingCanonical(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	sid := "c41f0b8e-7a35-4d29-9e6b-1d2c3b4a5f60"
+	newCwd := "/new/stable/cwd"
+	prior := jsonlLine(t, map[string]any{"type": "user", "cwd": newCwd, "uuid": "prior"})
+	canonical := writeFakeTranscript(t, cfg, encodeCwd(newCwd), sid, prior)
+
+	if _, err := RestoreFromMirror(failingMirror(t), newCwd, sid); err == nil {
+		t.Fatal("RestoreFromMirror of an unreadable mirror succeeded")
+	}
+	assertTranscriptBytes(t, canonical, prior)
+}
+
+// TestRestoreLineHandlingUnchanged pins the output the old line scanner
+// produced for ordinary input: CRLF becomes LF, a blank line stays, and
+// a final record without a newline gains one.
+func TestRestoreLineHandlingUnchanged(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	sid := "8f2d6e4a-1b39-4c07-a5e8-6c9d0b7a3f12"
+	newCwd := "/new/stable/cwd"
+	mirror := filepath.Join(t.TempDir(), "thread-claude.jsonl")
+	if err := os.WriteFile(mirror, []byte("not json\r\n\n{\"type\":\"x\"}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreFromMirror(mirror, newCwd, sid); err != nil {
+		t.Fatalf("RestoreFromMirror: %v", err)
+	}
+	assertTranscriptBytes(t, canonicalTranscriptPath(newCwd, sid), "not json\n\n{\"type\":\"x\"}\n")
+}
