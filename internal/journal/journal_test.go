@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/refusal"
 )
 
 // The condition matrix of the design: each numbered test below is one row of
@@ -639,5 +640,106 @@ func TestCommitDoesNotRehashCheckout(t *testing.T) {
 		if n != "0" && n != "1" && n != "2" {
 			t.Fatalf("git commit hashed %s of %d checkout files; want at most 2", n, len(tracked))
 		}
+	}
+}
+
+// pausedRepo leaves op paused on a conflict in other.md, made with the real
+// command so the state is what Git writes. The side branch and main disagree
+// on other.md.
+func pausedRepo(t *testing.T, op []string) string {
+	t.Helper()
+	root := newRepo(t)
+	gitT(t, root, "checkout", "-q", "-b", "side")
+	write(t, root, "other.md", "side\n", 0o644)
+	gitT(t, root, "commit", "-q", "-am", "side")
+	gitT(t, root, "checkout", "-q", "main")
+	write(t, root, "other.md", "main\n", 0o644)
+	gitT(t, root, "commit", "-q", "-am", "main")
+	if op[0] == "rebase" {
+		gitT(t, root, "checkout", "-q", "side")
+	}
+	if _, err := git.Output(root, op...); err == nil {
+		t.Fatalf("git %v did not stop on a conflict", op)
+	}
+	return root
+}
+
+// While a merge, cherry-pick, revert or rebase is paused, porcelain git
+// commit would join it, so Commit refuses before writing anything and works
+// again once the operation is aborted.
+func TestCommitRefusedDuringPausedOperation(t *testing.T) {
+	for _, tc := range []struct {
+		name, state string
+		op          []string
+	}{
+		{"merge", "MERGE_HEAD", []string{"merge", "side"}},
+		{"cherry-pick", "CHERRY_PICK_HEAD", []string{"cherry-pick", "side"}},
+		{"revert", "REVERT_HEAD", []string{"revert", "--no-edit", "side"}},
+		{"rebase", "rebase-merge", []string{"rebase", "main"}},
+		{"rebase-apply", "rebase-apply", []string{"rebase", "--apply", "main"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := pausedRepo(t, tc.op)
+			state := filepath.Join(root, ".git", tc.state)
+			if _, err := os.Lstat(state); err != nil {
+				t.Fatalf("fixture: %v", err)
+			}
+			before := snapshot(t, root)
+			c := Change{Message: "m", Files: map[string][]byte{"a.md": []byte("x\n")}}
+			_, err := Commit(root, c)
+			requireRefusal(t, err)
+			if !refusal.Is(err) {
+				t.Fatalf("refusal not marked: %v", err)
+			}
+			var r *Refusal
+			errors.As(err, &r)
+			if r.Path != tc.state || !strings.Contains(r.Reason, "git "+tc.op[0]+" --continue or --abort") {
+				t.Fatalf("refusal = %v", err)
+			}
+			if snapshot(t, root) != before {
+				t.Fatal("refusal changed state")
+			}
+			requireNoIntent(t, root)
+			if _, err := os.Lstat(state); err != nil {
+				t.Fatalf("paused operation concluded: %v", err)
+			}
+			gitT(t, root, tc.op[0], "--abort")
+			res, err := Commit(root, c)
+			if err != nil || !res.Changed {
+				t.Fatalf("Commit after abort = %+v, %v", res, err)
+			}
+			requireNoIntent(t, root)
+		})
+	}
+}
+
+// A change HEAD already holds is still a no-op during a pause: a replayed
+// operation whose commit landed is not turned into a refusal.
+func TestNoOpCommitDuringPausedMerge(t *testing.T) {
+	root := pausedRepo(t, []string{"merge", "side"})
+	res, err := Commit(root, Change{Message: "m", Files: map[string][]byte{"a.md": []byte("alpha\n")}})
+	if err != nil || res != (Result{}) {
+		t.Fatalf("Commit = %+v, %v", res, err)
+	}
+}
+
+// In a linked worktree the state lives under .git/worktrees/<id>/, and a
+// pause there must not leak to the main checkout.
+func TestCommitRefusedDuringPausedMergeInLinkedWorktree(t *testing.T) {
+	main := pausedRepo(t, []string{"merge", "side"})
+	gitT(t, main, "merge", "--abort")
+	wt := filepath.Join(t.TempDir(), "wt")
+	gitT(t, main, "worktree", "add", "-q", "-b", "wt", wt, "main")
+	if _, err := git.Output(wt, "merge", "side"); err == nil {
+		t.Fatal("merge did not stop on a conflict")
+	}
+	c := Change{Message: "m", Files: map[string][]byte{"a.md": []byte("x\n")}}
+	_, err := Commit(wt, c)
+	requireRefusal(t, err)
+	if !refusal.Is(err) {
+		t.Fatalf("refusal not marked: %v", err)
+	}
+	if res, err := Commit(main, c); err != nil || !res.Changed {
+		t.Fatalf("main checkout Commit = %+v, %v", res, err)
 	}
 }
