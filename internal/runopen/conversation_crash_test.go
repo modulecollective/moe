@@ -34,20 +34,10 @@ func TestConversationRunDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
 	for _, mode := range []string{"open", "mark", "open-project"} {
 		t.Run(mode, func(t *testing.T) {
 			root := newIdeaBureaucracy(t, "alpha", "my-idea", "# Original idea\n")
-			// The existing mark path must preserve separately staged metadata too.
 			rel := filepath.Join(run.Dir("alpha", "my-idea"), "run.json")
 			body, err := os.ReadFile(filepath.Join(root, rel))
 			if err != nil {
 				t.Fatal(err)
-			}
-			if mode == "mark" {
-				if err := os.WriteFile(filepath.Join(root, rel), append(append([]byte(nil), body...), '\n'), 0644); err != nil {
-					t.Fatal(err)
-				}
-				gittest.Run(t, root, "add", "--", rel)
-				if err := os.WriteFile(filepath.Join(root, rel), body, 0644); err != nil {
-					t.Fatal(err)
-				}
 			}
 			beforeIndex := gittest.Output(t, root, "ls-files", "-s", "--", rel)
 			head := gittest.HeadSHA(t, root)
@@ -65,16 +55,18 @@ func TestConversationRunDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
 				t.Fatal("killed effect committed")
 			}
 			if _, err := os.Stat(filepath.Join(root, ".moe", "conversation", "effect.json")); err != nil {
-				t.Fatal("missing before-image", err)
+				t.Fatal("missing intent", err)
 			}
+			// Commit-first: the writer died between its intent and its commit
+			// and the checkout never moved (journal condition 3).
 			if strings.HasPrefix(mode, "open") {
-				if _, err := os.Stat(filepath.Join(root, run.Dir("alpha", "uncommitted"))); err != nil {
-					t.Fatal("missed owned directory window", err)
+				if _, err := os.Stat(filepath.Join(root, run.Dir("alpha", "uncommitted"))); !os.IsNotExist(err) {
+					t.Fatal("uncommitted run reached the checkout", err)
 				}
 			} else {
 				md, err := run.Load(root, "alpha", "my-idea")
-				if err != nil || md.Status != run.StatusPromoted {
-					t.Fatalf("missed mark window: %+v %v", md, err)
+				if err != nil || md.Status != run.StatusInProgress {
+					t.Fatalf("uncommitted mark reached the checkout: %+v %v", md, err)
 				}
 			}
 			if err := run.Stage(root, "."); err == nil {
@@ -88,8 +80,8 @@ func TestConversationRunDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
 				t.Fatal("generic metadata save bypassed unfinished effect")
 			}
 			gittest.Run(t, root, "config", "--unset", "core.hooksPath")
-			// Exercise an ordinary writer against the same source. Its under-lock read
-			// must see restored metadata, rather than treating the dead mark as final.
+			// Exercise an ordinary writer against the same source. Recovery runs
+			// before its under-lock read and discards the dead intent.
 			if mode == "open-project" {
 				// This ordinary writer commits the existing index, unlike the
 				// scoped input writer. Recovery must precede its first read.
@@ -107,7 +99,7 @@ func TestConversationRunDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
 			}
 			after, err := os.ReadFile(filepath.Join(root, rel))
 			if err != nil || string(after) != string(body) {
-				t.Fatalf("metadata not restored: %s %v", after, err)
+				t.Fatalf("metadata changed: %s %v", after, err)
 			}
 			if strings.HasPrefix(mode, "open") {
 				if _, err := os.Stat(filepath.Join(root, run.Dir("alpha", "uncommitted"))); !os.IsNotExist(err) {

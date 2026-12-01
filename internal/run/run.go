@@ -26,7 +26,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation/checkpoint"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/journal"
@@ -478,7 +477,7 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 // the directory if needed. The caller is responsible for staging and
 // committing afterward.
 func Save(root string, md *Metadata) error {
-	if err := actionorigin.Guard(root); err != nil {
+	if err := journal.Guard(root); err != nil {
 		return err
 	}
 	path := filepath.Join(root, Dir(md.Project, md.ID), "run.json")
@@ -650,7 +649,7 @@ func Stage(root string, pathspecs ...string) error {
 	if err := checkpoint.Guard(root); err != nil {
 		return err
 	}
-	if err := actionorigin.Guard(root); err != nil {
+	if err := journal.Guard(root); err != nil {
 		return err
 	}
 	if len(pathspecs) == 0 {
@@ -773,6 +772,25 @@ func Load(root, projectID, id string) (*Metadata, error) {
 		}
 		return nil, fmt.Errorf("run: read %s: %w", path, err)
 	}
+	return parseMetadata(path, b)
+}
+
+// LoadCommitted is Load through the journal: run.json as HEAD records it,
+// or a *journal.Refusal when the checkout disagrees. A writer that decides
+// from run.json and commits it reads it here, under the repository lock.
+func LoadCommitted(root, projectID, id string) (*Metadata, error) {
+	rel := filepath.Join(Dir(projectID, id), "run.json")
+	b, exists, err := journal.Read(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, fmt.Errorf("%s/%s: %w", projectID, id, ErrRunNotFound)
+	}
+	return parseMetadata(filepath.Join(root, rel), b)
+}
+
+func parseMetadata(path string, b []byte) (*Metadata, error) {
 	md := &Metadata{}
 	if err := json.Unmarshal(b, md); err != nil {
 		return nil, fmt.Errorf("run: parse %s: %w", path, err)

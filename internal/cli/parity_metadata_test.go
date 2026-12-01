@@ -151,7 +151,7 @@ func TestIdeaTagsPreserveStagedMetadata(t *testing.T) {
 				t.Fatal(err)
 			}
 			a.Action.ID = "hidden-edit"
-			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "index flags") {
+			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "assume-unchanged index entry") {
 				t.Errorf("registered %s with an assume-unchanged edit: %+v %v", verb, result, err)
 			}
 			if md, err := run.Load(root, "tele", "capture"); err != nil || md.Agent != "codex" {

@@ -136,8 +136,8 @@ func TestTagIdeaCommitFailureRestoresAndRefusesPromoted(t *testing.T) {
 	gittest.Run(t, root, "config", "core.hooksPath", t.TempDir()) // cleanup's --unset needs a value
 }
 
-// Both staged and working bytes must survive a refusal, including one
-// detected before Git runs a commit hook.
+// Both staged and working bytes must survive a refusal: the journal
+// refuses the unsettled target before any commit (journal condition 5).
 func TestCaptureRefusalPreservesStagedAndUnstaged(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -145,13 +145,13 @@ func TestCaptureRefusalPreservesStagedAndUnstaged(t *testing.T) {
 		rel   string
 		write func(root string) error
 	}{
-		{"edit", "canvas has staged changes", run.ContentPath("alpha", "my-idea", "idea"), func(root string) error {
+		{"edit", "staged change differs from HEAD", run.ContentPath("alpha", "my-idea", "idea"), func(root string) error {
 			return EditCapture(root, "alpha", "my-idea", "# mine\n")
 		}},
-		{"tag", "has local edits", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {
+		{"tag", "staged change differs from HEAD", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {
 			return TagIdea(root, "alpha", "my-idea", "sdlc", false)
 		}},
-		{"close", "uncommitted changes", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {
+		{"close", "staged change differs from HEAD", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {
 			return CloseCapture(root, "alpha", "my-idea")
 		}},
 	}

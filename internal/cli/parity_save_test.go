@@ -63,11 +63,11 @@ cat "$1" > "$MOE_HOME/$TEST_CANVAS"
 				if body, err := os.ReadFile(draft); err != nil || string(body) != "# Edited draft\n" {
 					t.Fatalf("retained draft: %q %v", body, err)
 				}
-				if code != 1 || !strings.Contains(stderr.String(), "canvas has staged changes") {
-					t.Errorf("conflicting save: %d %s %s", code, &out, &stderr)
-				}
-			} else if code != 0 || !strings.Contains(out.String(), "idea tele/capture unchanged") {
-				t.Errorf("unchanged save: %d %s %s", code, &out, &stderr)
+			}
+			// The staged canvas is unsettled, so even an unchanged save is
+			// refused rather than reported unchanged (journal condition 5).
+			if code != 1 || !strings.Contains(stderr.String(), "staged change differs from HEAD") {
+				t.Errorf("save over a staged canvas: %d %s %s", code, &out, &stderr)
 			}
 			assertGitFile(t, root, "HEAD:"+rel, before)
 			assertGitFile(t, root, ":"+rel, "# Staged separately\n")

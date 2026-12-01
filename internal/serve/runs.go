@@ -18,6 +18,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
@@ -493,7 +494,7 @@ func (s *Server) setIdeaTag(w http.ResponseWriter, r *http.Request, workflow str
 	case errors.Is(err, run.ErrRunNotFound):
 		http.Error(w, "no such run: "+id, http.StatusNotFound)
 		return
-	case errors.Is(err, runopen.ErrNotTaggableIdea), errors.Is(err, run.ErrDirtyWorkingTree):
+	case errors.Is(err, runopen.ErrNotTaggableIdea), errors.Is(err, run.ErrDirtyWorkingTree), journal.IsRefusal(err):
 		http.Error(w, "tag idea: "+err.Error(), http.StatusConflict)
 		return
 	default:

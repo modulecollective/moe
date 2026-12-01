@@ -2396,7 +2396,7 @@ func TestIdeaTagRouteRefusesUnknownWorkflowAndConflictingIdeas(t *testing.T) {
 	postPath := "/run/alpha/my-idea/tag?workflow=sdlc"
 	rr = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", postPath, strings.NewReader("")))
-	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "has local edits") {
+	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "uncommitted edit in the checkout") {
 		t.Fatalf("locally edited metadata: want 409, got %d body=%s", rr.Code, rr.Body.String())
 	}
 

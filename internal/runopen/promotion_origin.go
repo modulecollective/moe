@@ -1,7 +1,6 @@
 package runopen
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -100,7 +99,7 @@ func markPromotedWithOrigin(root, projectID, ideaSlug, destination, consent stri
 			}
 			return nil
 		}
-		md, err := run.Load(root, projectID, ideaSlug)
+		md, err := run.LoadCommitted(root, projectID, ideaSlug)
 		if err != nil {
 			return err
 		}
@@ -113,11 +112,7 @@ func markPromotedWithOrigin(root, projectID, ideaSlug, destination, consent stri
 		bound.Run, bound.Project, bound.Workflow, bound.Consent = ideaSlug, projectID, dash.IdeaWorkflow, consent
 		bound.PromotedTo = projectID + "/" + destination
 		msg := fmt.Sprintf("Promote idea %s/%s → %s/%s\n\n", projectID, ideaSlug, projectID, destination) + bound.String()
-		body, err := json.MarshalIndent(md, "", "  ")
-		if err != nil {
-			return err
-		}
-		return actionorigin.Write(root, bound, map[string][]byte{rel: append(body, '\n')}, "", msg)
+		return saveCaptureMetadata(root, msg, rel, md)
 	})
 }
 

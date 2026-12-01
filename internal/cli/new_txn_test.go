@@ -78,49 +78,31 @@ fi
 	}
 }
 
+// A rejected capture commit touches nothing, so the failure is definite
+// and a retry lands.
 func TestUIDoCapturesCreationFailure(t *testing.T) {
 	for _, workflow := range []string{"idea", "intent"} {
-		for _, locked := range []bool{false, true} {
-			name := workflow + "/rollback"
-			if locked {
-				name = workflow + "/cleanup-failed"
+		t.Run(workflow, func(t *testing.T) {
+			root, _ := controlFixture(t)
+			installCreateFailureHook(t, root, "echo reject-capture >&2\nexit 1\n")
+			a := ui.Action{Kind: ui.ActCreate, Project: "moe", Run: "retry-me", Workflow: workflow, Text: "# Mine\n"}
+			r := uiDo(context.Background(), root, a)
+			if r.OK || r.Uncertain || !strings.Contains(r.Message, "reject-capture") {
+				t.Fatalf("create result = %+v", r)
 			}
-			t.Run(name, func(t *testing.T) {
-				root, _ := controlFixture(t)
-				body := "echo reject-capture >&2\nexit 1\n"
-				if locked {
-					// Partial commits hold index.lock while this hook runs.
-					body = "if [ -f .git/index.lock ]; then mv .git/index.lock .git/fixture-index.lock; fi\nmkdir .git/index.lock\n" + body
-				}
-				installCreateFailureHook(t, root, body)
-				a := ui.Action{Kind: ui.ActCreate, Project: "moe", Run: "retry-me", Workflow: workflow, Text: "# Mine\n"}
-				r := uiDo(context.Background(), root, a)
-				if r.OK || r.Uncertain != locked || !strings.Contains(r.Message, "reject-capture") {
-					t.Fatalf("create result = %+v", r)
-				}
-				if _, err := os.Lstat(filepath.Join(root, run.Dir("moe", a.Run))); !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("failed capture survived: %v", err)
-				}
-				if locked {
-					if len(r.Lines) == 0 || !strings.Contains(r.Lines[0], "readback:") || strings.Contains(r.Message, "nothing recorded") {
-						t.Fatalf("uncertain result lost readback: %+v", r)
-					}
-					if err := os.Remove(filepath.Join(root, ".git", "index.lock")); err != nil {
-						t.Fatal(err)
-					}
-					return
-				}
-				if got := gittest.Output(t, root, "ls-files", "--stage", "--", run.Dir("moe", a.Run)); got != "" {
-					t.Fatalf("capture index survived: %s", got)
-				}
-				gittest.Run(t, root, "config", "--unset", "core.hooksPath")
-				if r := uiDo(context.Background(), root, a); !r.OK {
-					t.Fatalf("retry = %+v", r)
-				}
-				if b, err := os.ReadFile(filepath.Join(root, run.ContentPath("moe", a.Run, workflow))); err != nil || string(b) != a.Text {
-					t.Fatalf("retried capture = %q, %v", b, err)
-				}
-			})
-		}
+			if _, err := os.Lstat(filepath.Join(root, run.Dir("moe", a.Run))); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("failed capture survived: %v", err)
+			}
+			if got := gittest.Output(t, root, "ls-files", "--stage", "--", run.Dir("moe", a.Run)); got != "" {
+				t.Fatalf("capture index survived: %s", got)
+			}
+			gittest.Run(t, root, "config", "--unset", "core.hooksPath")
+			if r := uiDo(context.Background(), root, a); !r.OK {
+				t.Fatalf("retry = %+v", r)
+			}
+			if b, err := os.ReadFile(filepath.Join(root, run.ContentPath("moe", a.Run, workflow))); err != nil || string(b) != a.Text {
+				t.Fatalf("retried capture = %q, %v", b, err)
+			}
+		})
 	}
 }

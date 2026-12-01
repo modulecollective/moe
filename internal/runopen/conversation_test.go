@@ -58,8 +58,9 @@ func TestConversationOpenLostAcknowledgmentPreservesCommittedRun(t *testing.T) {
 		t.Fatal("missing receipt allocated a run")
 	}
 	gittest.LoseCommitAcknowledgment(t)
-	if _, err := OpenWithOrigin(root, "alpha", opts, origin); err == nil || !strings.Contains(err.Error(), "files preserved") {
-		t.Fatalf("lost acknowledgment not reported: %v", err)
+	// HEAD decides: a landed open is the outcome (journal condition 2).
+	if _, err := OpenWithOrigin(root, "alpha", opts, origin); err != nil {
+		t.Fatalf("landed open reported as failure: %v", err)
 	}
 	if gittest.HeadSHA(t, root) == before {
 		t.Fatal("test missed committed creation")

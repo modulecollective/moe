@@ -391,7 +391,10 @@ func TestCanvasMutationsRefuseFIFOWithoutHoldingJournal(t *testing.T) {
 			origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "fifo"}
 			head := gittest.HeadSHA(t, root)
 			result, err := testTool(mustCommandCatalog(root), a.Kind).Apply(t.Context(), a, origin)
-			if err == nil || !strings.Contains(err.Error(), diagnostic) {
+			// A journal target is refused, reaching chat as a refusal; the
+			// promotion and reopen verbs still read the canvas themselves.
+			refused := err == nil && result.State == "refused" && strings.Contains(result.Detail, diagnostic)
+			if !refused && (err == nil || !strings.Contains(err.Error(), diagnostic)) {
 				t.Fatalf("registered mutation: %+v %v", result, err)
 			}
 			var out, stderr bytes.Buffer

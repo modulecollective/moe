@@ -73,9 +73,7 @@ func TestEditCaptureRefusesPromotedIdea(t *testing.T) {
 		t.Fatal(err)
 	}
 	md.Status = run.StatusPromoted
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	saveCommitted(t, root, md)
 
 	err = EditCapture(root, "alpha", "my-idea", "# rewrite\n")
 	if !errors.Is(err, ErrNotCapture) {
@@ -94,9 +92,7 @@ func TestEditCaptureRefusesNonIdeaWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	md.Workflow = "sdlc"
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
+	saveCommitted(t, root, md)
 
 	err = EditCapture(root, "alpha", "my-run", "# rewrite\n")
 	if !errors.Is(err, ErrNotCapture) {
@@ -394,9 +390,18 @@ func setRunFields(t *testing.T, root, projectID, slug, workflow, status string) 
 	}
 	md.Workflow = workflow
 	md.Status = status
+	saveCommitted(t, root, md)
+}
+
+// saveCommitted records md as HEAD's run.json: writers decide from what the
+// journal has committed, not from a checkout edit.
+func saveCommitted(t *testing.T, root string, md *run.Metadata) {
+	t.Helper()
 	if err := run.Save(root, md); err != nil {
 		t.Fatal(err)
 	}
+	gittest.Run(t, root, "add", "--", filepath.Join(run.Dir(md.Project, md.ID), "run.json"))
+	gittest.Run(t, root, "commit", "--allow-empty", "-m", "fixture: "+md.Status)
 }
 
 func seedRunMetadata(t *testing.T, root, projectID, slug, workflow, status string) {

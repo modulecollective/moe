@@ -181,6 +181,8 @@ func TestIntentEditRefusesClosedIntent(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "ship-faster", dash.IntentWorkflow)
 	setStatus(t, root, "alpha", "ship-faster", run.StatusClosed)
+	// Writers decide from what the journal committed.
+	gittest.Commit(t, root, "close intent")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	if rr := get(t, s, "/run/alpha/ship-faster/edit"); rr.Code != http.StatusConflict {

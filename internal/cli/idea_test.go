@@ -226,11 +226,10 @@ func TestIdeaNewSlugPreflightFiresBeforeEditor(t *testing.T) {
 	}
 }
 
-// Tempfile preservation: a late failure from run.New (here forced by
-// making the project dir unwritable so run.New's MkdirAll fails after
-// the editor has already run) must leave the tempfile on disk and
-// name its path on stderr — the operator's typing is the recoverable
-// asset, not the run dir.
+// Tempfile preservation: a late failure from run.New (here a commit hook
+// rejecting the open, after the editor has already run) must leave the
+// tempfile on disk and name its path on stderr — the operator's typing is
+// the recoverable asset, not the run dir.
 func TestIdeaNewPreservesTempfileOnLateFailure(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
@@ -238,16 +237,7 @@ func TestIdeaNewPreservesTempfileOnLateFailure(t *testing.T) {
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
 	stubEditor(t)
-
-	// Make projects/tele read+exec only so run.New's MkdirAll of
-	// projects/tele/runs/<slug> fails. The pre-flight uses stat
-	// (read), which still works; the failure lands at the late path
-	// the preservation gate is meant to catch.
-	projDir := filepath.Join(root, "projects", "tele")
-	if err := os.Chmod(projDir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(projDir, 0o755) })
+	installCreateFailureHook(t, root, "exit 1\n")
 
 	var out, errb bytes.Buffer
 	code := Run([]string{"idea", "new", "tele/late-bail"}, &out, &errb)

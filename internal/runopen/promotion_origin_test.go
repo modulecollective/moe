@@ -108,7 +108,9 @@ func TestConversationPromotionPartialSubstepsAndLostAcknowledgments(t *testing.T
 			gittest.Run(t, root, "config", "--unset", "core.hooksPath")
 			gittest.LoseCommitAcknowledgment(t)
 			uncertain, err := PromoteWithOrigin(root, "alpha", "my-idea", opts, io.Discard, io.Discard, origin)
-			if err != nil || uncertain.Run.ID != partial.Run.ID || uncertain.MarkErr == nil || !strings.Contains(uncertain.MarkErr.Error(), "files preserved") {
+			// Landed substeps are outcomes, whatever Git reported (journal
+			// condition 2), so the retransmission completes the promotion.
+			if err != nil || uncertain.Run.ID != partial.Run.ID || uncertain.MarkErr != nil {
 				t.Fatalf("lost substep acknowledgment: %+v %v", uncertain, err)
 			}
 			if gittest.HeadSHA(t, root) == head {
@@ -118,7 +120,7 @@ func TestConversationPromotionPartialSubstepsAndLostAcknowledgments(t *testing.T
 				t.Fatalf("committed substep rolled back: %s", status)
 			}
 			evidence, found, err = FindPromotionOrigin(root, "alpha", "my-idea", opts, origin)
-			if err != nil || !found || !evidence.Marked || evidence.CarryComplete != (failed == "Carry ") {
+			if err != nil || !found || !evidence.Marked || !evidence.CarryComplete {
 				t.Fatalf("lost-ACK receipt recovery: %+v %v %v", evidence, found, err)
 			}
 			complete, err := PromoteWithOrigin(root, "alpha", "my-idea", opts, io.Discard, io.Discard, origin)
