@@ -3,9 +3,12 @@ package cli
 import (
 	"io"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
@@ -56,6 +59,31 @@ func TestServeRetiredWorkflowCanvas(t *testing.T) {
 	}
 	if !strings.Contains(rr.Body.String(), "Research body") {
 		t.Errorf("canvas page missing the canvas body:\n%s", rr.Body.String())
+	}
+}
+
+// TestServeCanvasRouteRefusesLinkedCanvas: through the production
+// wiring, a canvas replaced by a link out of the checkout answers 500
+// and none of the linked file reaches the page.
+func TestServeCanvasRouteRefusesLinkedCanvas(t *testing.T) {
+	root := seedRetiredServeRoot(t)
+	outside := filepath.Join(t.TempDir(), "outside.md")
+	if err := os.WriteFile(outside, []byte("# OUTSIDE-THE-CHECKOUT\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	canvas := filepath.Join(root, run.ContentPath("tele", "amp-code", "research"))
+	if err := os.Remove(canvas); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, canvas); err != nil {
+		t.Fatal(err)
+	}
+	rr := retiredServeHandler(t, root)("/run/tele/amp-code/canvas/research")
+	if rr.Code != 500 {
+		t.Fatalf("canvas route: want 500, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), "OUTSIDE-THE-CHECKOUT") {
+		t.Fatalf("linked file reached the page:\n%s", rr.Body.String())
 	}
 }
 
