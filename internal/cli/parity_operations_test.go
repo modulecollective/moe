@@ -197,16 +197,11 @@ func TestRegisteredChoreDeletionAndIdeaMoveHaveDurableReceipts(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("chore directory remains after removal: %v", err)
 	}
-	// Model exit after the definition commit but before the directory removal.
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	// An exit between the commit and pruning the directory is finished by
+	// journal recovery (internal/journal condition 4); the receipt answers.
 	a := conversation.Action{Kind: "chore_rm", Target: "tele/due", Arguments: contextRequest(t, rm)}
 	if result, err := testTool(catalog, a.Kind).Recover(t.Context(), a, origin); err != nil || result.State != "removed" {
-		t.Fatalf("recover directory cleanup: %+v %v", result, err)
-	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("empty directory survives recovered chore removal: %v", err)
+		t.Fatalf("recover removal receipt: %+v %v", result, err)
 	}
 	writeFile(t, keep, "created after removal")
 	if result, err := testTool(catalog, a.Kind).Recover(t.Context(), a, origin); err != nil || result.State != "removed" {

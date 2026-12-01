@@ -47,7 +47,7 @@ func TestCLIChoreFlagsRefuseAConcurrentRegisteredEdit(t *testing.T) {
 	t.Setenv("MOE_TEST_CHORE_RELEASE", release)
 	const shim = `#!/bin/sh
 set -eu
-if [ "$1" = status ] && [ "${MOE_TEST_CHORE_CHILD:-}" != 1 ]; then
+if [ "$1" = ls-files ] && [ "${MOE_TEST_CHORE_CHILD:-}" != 1 ]; then
     case "$*" in
         */chores/check/chore.json*)
             : > "$MOE_TEST_CHORE_ENTERED"

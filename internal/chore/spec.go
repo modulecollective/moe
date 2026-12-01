@@ -6,17 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/atomicfile"
-	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -83,11 +80,37 @@ func LoadSpec(root, projectID, name string) (Spec, error) {
 		return Spec{}, err
 	}
 	defer fsRoot.Close()
-	prompt, err := atomicfile.ReadRegular(fsRoot, filepath.Join(dir, "prompt.md"))
+	return loadSpec(projectID, name, func(file string) ([]byte, error) {
+		return atomicfile.ReadRegular(fsRoot, filepath.Join(dir, file))
+	})
+}
+
+// loadCommittedSpec is LoadSpec through the journal: what HEAD records, or a
+// *journal.Refusal when the checkout disagrees. Writers decide from this.
+func loadCommittedSpec(root, projectID, name string) (Spec, error) {
+	dir := Dir(projectID, name)
+	return loadSpec(projectID, name, func(file string) ([]byte, error) {
+		body, exists, err := journal.Read(root, filepath.Join(dir, file))
+		if err == nil && !exists {
+			err = os.ErrNotExist
+		}
+		return body, err
+	})
+}
+
+func loadSpec(projectID, name string, read func(string) ([]byte, error)) (Spec, error) {
+	var refusal *journal.Refusal
+	prompt, err := read("prompt.md")
+	if errors.As(err, &refusal) {
+		return Spec{}, err
+	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Spec{}, invalid("chore %s/%s: read prompt.md: %w", projectID, name, err)
 	}
-	b, err := atomicfile.ReadRegular(fsRoot, filepath.Join(dir, "chore.json"))
+	b, err := read("chore.json")
+	if errors.As(err, &refusal) {
+		return Spec{}, err
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return Spec{}, fmt.Errorf("chore %s/%s: %w (read chore.json: %v)", projectID, name, ErrNotFound, err)
@@ -325,10 +348,8 @@ func remove(root, projectID, name string, effect choreEffect) error {
 	key := projectID + "/" + name
 	return repolock.With(root, repolock.Options{Purpose: "chore-remove", Run: key}, func() error {
 		path := filepath.Join(root, rel)
-		if found, err := effect.prior(root); err != nil {
+		if found, err := effect.prior(root); found || err != nil {
 			return err
-		} else if found {
-			return removeEmptyChoreDir(path)
 		}
 		info, err := os.Lstat(path)
 		if errors.Is(err, os.ErrNotExist) {
@@ -351,75 +372,18 @@ func remove(root, projectID, name string, effect choreEffect) error {
 			}
 			files[rel+"/"+entry.Name()] = nil
 		}
-		if err := requireCleanDefinition(root, rel); err != nil {
-			return err
-		}
-		current, err := LoadSpec(root, projectID, name)
+		// Both definition paths, so a prompt the checkout lacks but HEAD
+		// holds is refused rather than left behind.
+		files[rel+"/chore.json"], files[rel+"/prompt.md"] = nil, nil
+		current, err := loadCommittedSpec(root, projectID, name)
 		if err != nil {
 			return err
 		}
 		if effect.revision != "" && effect.revision != SpecRevision(current) {
 			return ErrChanged
 		}
-		if err := effect.commit(root, rel, "Remove chore "+key, files); err != nil {
-			return err
-		}
-		return removeEmptyChoreDir(path)
+		return effect.commit(root, "Remove chore "+key, files)
 	})
-}
-
-func requireCleanDefinition(root, rel string) error {
-	// The optional prompt can be absent in the checkout and still exist
-	// in the index or HEAD. Inspect both slots even for a cadence-only edit.
-	paths := []string{rel + "/chore.json", rel + "/prompt.md"}
-	pathspecs := []string{":(literal)" + paths[0], ":(literal)" + paths[1]}
-	status, err := git.Status(root, pathspecs...)
-	if err != nil {
-		return err
-	}
-	if len(status) != 0 {
-		return invalid("chore has local edits: %s", status[0].Path)
-	}
-	entries, err := git.Output(root, append([]string{"ls-files", "-v", "-z", "--"}, pathspecs...)...)
-	if err != nil {
-		return err
-	}
-	// Ignore rules can hide an untracked definition and index flags can
-	// hide a local change. Require ordinary tracked entries for existing files.
-	tracked := make(map[string]bool, len(paths))
-	for entry := range strings.SplitSeq(strings.TrimSuffix(entries, "\x00"), "\x00") {
-		if entry == "" {
-			continue
-		}
-		flag, path, _ := strings.Cut(entry, " ")
-		if flag != "H" {
-			return invalid("chore has local edits or index flags: %s", path)
-		}
-		tracked[path] = true
-	}
-	for _, path := range paths {
-		_, err := os.Lstat(filepath.Join(root, path))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if (err == nil) != tracked[path] {
-			return invalid("chore has local edits: %s", path)
-		}
-	}
-	return nil
-}
-
-// A retry after the commit can finish this step. A replacement definition or
-// an unmanaged file written after the commit keeps the directory in place.
-func removeEmptyChoreDir(path string) error {
-	err := syscall.Rmdir(path)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST) || errors.Is(err, syscall.ENOTDIR) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("chore: remove empty directory %s: %w", path, err)
-	}
-	return nil
 }
 
 func write(root, projectID, name string, expected *Spec, s Spec, create bool, effect choreEffect) error {
@@ -441,16 +405,13 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 		if _, err := os.Stat(filepath.Join(root, project.Dir(projectID), "project.json")); err != nil {
 			return invalid("project %s not registered: %v", projectID, err)
 		}
-		cur, err := LoadSpec(root, projectID, name)
+		cur, err := loadCommittedSpec(root, projectID, name)
 		switch {
 		case create && err == nil:
 			return fmt.Errorf("chore %s: %w", key, ErrExists)
 		case create && errors.Is(err, ErrNotFound):
 			// Check both definition paths before creating either one.
 		case err != nil:
-			return err
-		}
-		if err := requireCleanDefinition(root, rel); err != nil {
 			return err
 		}
 		previous := cur.normalized()
@@ -476,15 +437,12 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 		files := map[string][]byte{rel + "/chore.json": data}
 		if create || promptChanged {
 			prompt := rel + "/prompt.md"
+			files[prompt] = nil
 			if s.Prompt != "" {
 				files[prompt] = []byte(s.Prompt)
-			} else if _, err := os.Lstat(filepath.Join(root, prompt)); err == nil {
-				files[prompt] = nil
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return err
 			}
 		}
-		return effect.commit(root, rel, verb+" chore "+key, files)
+		return effect.commit(root, verb+" chore "+key, files)
 	})
 }
 
@@ -501,135 +459,7 @@ func encodeSpec(s Spec) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-func (e choreEffect) commit(root, rel, subject string, files map[string][]byte) error {
-	paths := slices.Sorted(maps.Keys(files))
-	if e.bound.ConversationAction == "" {
-		return commitDefinition(root, rel, subject, paths, files)
-	}
-	status, err := git.Status(root, paths...)
-	if err != nil {
-		return err
-	}
-	if len(status) != 0 {
-		return invalid("chore has local edits: %s", status[0].Path)
-	}
-	return actionorigin.Write(root, e.bound, files, "", subject+"\n\n"+e.bound.String())
-}
-
-func commitDefinition(root, rel, message string, paths []string, files map[string][]byte) error {
-	before, err := git.HEAD(root)
-	if err != nil {
-		return err
-	}
-	snap, err := snapDefinition(root, rel, paths)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Join(root, rel), 0o755); err != nil {
-		return fmt.Errorf("chore: mkdir %s: %w", rel, err)
-	}
-	pathspecs := make([]string, 0, len(paths))
-	for _, file := range snap.files {
-		abs := filepath.Join(root, file.rel)
-		if body := files[file.rel]; body == nil {
-			if err := os.Remove(abs); err != nil {
-				return snap.restore(root, err)
-			}
-			// A local-only prompt can be removed from the editor, but
-			// there is no corresponding index entry for git add to remove.
-			if file.index == "" {
-				continue
-			}
-		} else {
-			if err := os.WriteFile(abs, body, 0o644); err != nil {
-				return snap.restore(root, err)
-			}
-		}
-		pathspecs = append(pathspecs, ":(literal)"+file.rel)
-	}
-	if err := git.Run(root, append([]string{"add", "-A", "--"}, pathspecs...)...); err != nil {
-		return snap.restore(root, err)
-	}
-	if _, err := git.CommitStagedPaths(root, before, message, pathspecs...); err != nil {
-		if errors.Is(err, git.ErrCommitOutcomeUnknown) {
-			return fmt.Errorf("chore: %w", err)
-		}
-		return snap.restore(root, err)
-	}
-	return nil
-}
-
-// dirSnap holds the working bytes and index entries of the definition paths
-// the writer will touch.
-type dirSnap struct {
-	rel   string
-	files []fileSnap
-}
-
-type fileSnap struct {
-	rel     string
-	bytes   []byte
-	existed bool
-	mode    os.FileMode
-	index   string // `git ls-files -s` line; "" when not in the index
-}
-
-func snapDefinition(root, rel string, paths []string) (dirSnap, error) {
-	snap := dirSnap{rel: rel}
-	fsRoot, err := os.OpenRoot(root)
-	if err != nil {
-		return snap, err
-	}
-	defer fsRoot.Close()
-	for _, p := range paths {
-		f := fileSnap{rel: p}
-		b, err := atomicfile.ReadRegular(fsRoot, p)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return snap, fmt.Errorf("chore: read %s: %w", p, err)
-		}
-		f.bytes, f.existed = b, err == nil
-		if f.existed {
-			info, err := fsRoot.Lstat(p)
-			if err != nil {
-				return snap, err
-			}
-			f.mode = info.Mode().Perm()
-		}
-		if f.index, err = git.Output(root, "ls-files", "-s", "--", ":(literal)"+p); err != nil {
-			return snap, fmt.Errorf("chore: read index entry for %s: %w", p, err)
-		}
-		snap.files = append(snap.files, f)
-	}
-	return snap, nil
-}
-
-// restore undoes a writer's change after a failed write or commit —
-// bytes and index entries, as snapped — and says nothing was recorded.
-func (s dirSnap) restore(root string, cause error) error {
-	var errs []error
-	for _, f := range s.files {
-		if fl := strings.Fields(f.index); len(fl) >= 2 {
-			errs = append(errs, git.Run(root, "update-index", "--add", "--cacheinfo", fl[0]+","+fl[1]+","+f.rel))
-		} else {
-			errs = append(errs, git.Run(root, "update-index", "--force-remove", "--", f.rel))
-		}
-		abs := filepath.Join(root, f.rel)
-		if f.existed {
-			errs = append(errs, os.MkdirAll(filepath.Dir(abs), 0o755))
-			if err := os.WriteFile(abs, f.bytes, f.mode); err != nil {
-				errs = append(errs, err)
-			} else {
-				errs = append(errs, os.Chmod(abs, f.mode))
-			}
-		} else if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {
-			errs = append(errs, err)
-		}
-	}
-	// A create that failed leaves no empty directory behind for LoadAll
-	// to trip on. Remove refuses a non-empty one, which is the point.
-	_ = os.Remove(filepath.Join(root, s.rel))
-	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("chore: commit failed (%w); restoring %s also failed: %v", cause, s.rel, err)
-	}
-	return fmt.Errorf("chore: commit failed, nothing recorded: %w", cause)
+func (e choreEffect) commit(root, subject string, files map[string][]byte) error {
+	_, err := journal.Commit(root, journal.Change{Message: subject + "\n\n" + e.bound.String(), Files: files})
+	return err
 }
