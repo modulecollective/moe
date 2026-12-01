@@ -1,10 +1,13 @@
 package journal
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -553,5 +556,88 @@ func TestCondition9UnrelatedWorkUntouched(t *testing.T) {
 	}
 	if got := gitT(t, root, "diff", "--cached", "other.md"); !strings.Contains(got, "+staged") {
 		t.Fatalf("staged work lost:\n%s", got)
+	}
+}
+
+// The commit must not hash the checkout. Its alternate index is seeded from
+// the main one, so git commit's index refresh finds every entry clean; an
+// unseeded read-tree index makes it hash every tracked file, which took
+// 12-25 s per write on the real bureaucracy. An unrelated unmerged entry in
+// the main index (a paused merge) must not stop the seeding.
+func TestCommitDoesNotRehashCheckout(t *testing.T) {
+	root := newRepo(t)
+	for i := range 20 {
+		write(t, root, fmt.Sprintf("bulk/%02d.md", i), "bulk\n", 0o644)
+	}
+	gitT(t, root, "add", ".")
+	gitT(t, root, "commit", "-q", "-m", "bulk")
+	// A file modified in the same second as the index is racily clean and
+	// is hashed whatever the index says, so age the checkout first.
+	old := time.Now().Add(-time.Hour)
+	tracked := strings.Fields(gitT(t, root, "ls-files"))
+	for _, rel := range tracked {
+		if err := os.Chtimes(filepath.Join(root, rel), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitT(t, root, "update-index", "-q", "--refresh")
+	// Conflict stages for other.md, planted directly: a real paused merge
+	// would also leave MERGE_HEAD, which this test is not about.
+	blob := strings.TrimSpace(gitT(t, root, "rev-parse", "HEAD:other.md"))
+	stages := "0 " + strings.Repeat("0", len(blob)) + "\tother.md\n"
+	for _, n := range []string{"1", "2", "3"} {
+		stages += "100644 " + blob + " " + n + "\tother.md\n"
+	}
+	if _, err := git.OutputInput(root, []byte(stages), "update-index", "--index-info"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitT(t, root, "ls-files", "-u"); got == "" {
+		t.Fatal("fixture has no unmerged entry")
+	}
+
+	trace := filepath.Join(t.TempDir(), "trace.json")
+	t.Setenv("GIT_TRACE2_EVENT", trace)
+	if _, err := Commit(root, Change{Message: "m", Files: map[string][]byte{"a.md": []byte("x\n")}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitT(t, root, "show", "--name-only", "--format=", "HEAD"); got != "a.md\n" {
+		t.Fatalf("commit touched %q", got)
+	}
+
+	body, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commits := map[string]bool{}
+	var scans []string
+	for _, line := range strings.Split(strings.TrimSpace(string(body)), "\n") {
+		var ev struct {
+			Event, Sid, Name, Key string
+			Value                 json.RawMessage
+		}
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatalf("trace line %q: %v", line, err)
+		}
+		switch {
+		case ev.Event == "cmd_name" && ev.Name == "commit":
+			commits[ev.Sid] = true
+		case ev.Event == "data" && ev.Key == "refresh/sum_scan" && commits[ev.Sid]:
+			scans = append(scans, string(ev.Value))
+		}
+	}
+	if len(commits) != 1 || len(scans) == 0 {
+		t.Fatalf("trace saw %d commit processes and refresh scans %v", len(commits), scans)
+	}
+	// Only entries with no stat data to keep are hashed: a.md, which this
+	// commit writes, and other.md, unmerged in the main index. Unseeded, all
+	// of the tracked files are.
+	for _, raw := range scans {
+		n, err := strconv.Unquote(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n != "0" && n != "1" && n != "2" {
+			t.Fatalf("git commit hashed %s of %d checkout files; want at most 2", n, len(tracked))
+		}
 	}
 }

@@ -363,7 +363,15 @@ func Commit(root string, c Change) (Result, error) {
 			return Result{}, fmt.Errorf("journal: object store returned %s for %s", strings.TrimSpace(got), oid)
 		}
 	}
-	if _, err := git.WithIndex(root, altIndex, "read-tree", head); err != nil {
+	// Seed from the main index so its stat data survives: read-tree --reset
+	// still yields HEAD's tree exactly, but git commit's index refresh then
+	// finds nothing to hash. Unseeded, it hashes every tracked file in the
+	// checkout on every commit. --reset rather than -m, because the main index
+	// may hold unmerged entries.
+	if err := seedAlternateIndex(root, altIndex); err != nil {
+		return Result{}, err
+	}
+	if _, err := git.WithIndex(root, altIndex, "read-tree", "--reset", head); err != nil {
 		return Result{}, err
 	}
 	var adds, removes []string
@@ -431,6 +439,22 @@ func Commit(root string, c Change) (Result, error) {
 		fmt.Fprintf(os.Stderr, "moe: journal: committed %s but clearing its intent failed: %v\n", git.ShortSHA(commit), err)
 	}
 	return res, nil
+}
+
+// seedAlternateIndex copies the main index, if there is one, to altIndex.
+func seedAlternateIndex(root, altIndex string) error {
+	main, err := git.Output(root, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return err
+	}
+	body, err := os.ReadFile(strings.TrimSpace(main))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(altIndex, body, 0o600)
 }
 
 func changePaths(c Change) []string {
