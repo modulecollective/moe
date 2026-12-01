@@ -451,7 +451,11 @@ func (m *model) chatKey(k Key) effect {
 		c.send()
 		return effNone
 	case KeyCtrlT:
-		if !c.mutationPending && c.status.TurnID != "" {
+		// Checked before TurnID: right after Ctrl-S the new turn's ID is not
+		// known yet, because no read runs while a mutation is pending.
+		if c.mutationPending {
+			c.error = "Request in progress; stop not sent, retry shortly"
+		} else if c.status.TurnID != "" {
 			c.request(ConversationRequest{Kind: "stop", TurnID: c.status.TurnID})
 		}
 		return effNone

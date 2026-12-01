@@ -241,6 +241,46 @@ func TestConversationUnconfirmedOriginalIsReachableAndDiscardIsExplicit(t *testi
 	}
 }
 
+func TestConversationStopWhilePendingSaysWhy(t *testing.T) {
+	const why = "Request in progress; stop not sent, retry shortly"
+	q := make(chan ConversationRequest, 8)
+	m := newModel(nil)
+	m.resize(24, 80)
+	m.chat = newChat(ConversationIO{}, q)
+	m.focus = paneMoE
+	c := m.chat
+	m.key(Key{Code: KeyCtrlT})
+	if len(q) != 0 || c.error != "" {
+		t.Fatalf("idle stop with no turn: %d requests, error %q", len(q), c.error)
+	}
+	c.ed = newEditor("stop me", false)
+	m.key(Key{Code: KeyCtrlS})
+	send := <-q
+	if send.Kind != "send" {
+		t.Fatalf("Ctrl-S sent %q", send.Kind)
+	}
+	m.key(Key{Code: KeyCtrlT})
+	if len(q) != 0 || c.error != why {
+		t.Fatalf("stop during send: %d requests, error %q", len(q), c.error)
+	}
+	if !strings.Contains(strings.Join(m.view().rows, "\n"), why) {
+		t.Fatal("hint not rendered")
+	}
+	c.result(ConversationResult{Request: send})
+	if c.error != "" {
+		t.Fatalf("hint outlived the send: %q", c.error)
+	}
+	c.status.TurnID = "turn"
+	m.key(Key{Code: KeyCtrlT})
+	if stop := <-q; stop.Kind != "stop" || stop.TurnID != "turn" {
+		t.Fatalf("stop request %+v", stop)
+	}
+	m.key(Key{Code: KeyCtrlT})
+	if len(q) != 0 || c.error != why {
+		t.Fatalf("stop during stop: %d requests, error %q", len(q), c.error)
+	}
+}
+
 func TestConversationHistoryNavigationAfterRestart(t *testing.T) {
 	previousZone := time.Local
 	time.Local = time.FixedZone("local", -8*60*60)
