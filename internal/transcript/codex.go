@@ -23,24 +23,26 @@ type codexLine struct {
 	Payload   json.RawMessage `json:"payload"`
 }
 
+type codexTextBlock struct {
+	Type string `json:"type"`
+	Text string `json:"text,omitempty"`
+}
+
 // codexPayload covers the union of fields the renderer reads across
 // every payload variant. Fields not relevant to a given payload type
 // are absent (or default) and ignored — the per-type switch in
 // parseCodex picks the right subset.
 type codexPayload struct {
-	Type    string `json:"type"`
-	Role    string `json:"role,omitempty"`
-	Content []struct {
-		Type string `json:"type"`
-		Text string `json:"text,omitempty"`
-	} `json:"content,omitempty"`
+	Type    string           `json:"type"`
+	Role    string           `json:"role,omitempty"`
+	Content []codexTextBlock `json:"content,omitempty"`
 	// function_call / custom_tool_call
 	Name      string `json:"name,omitempty"`
 	Arguments string `json:"arguments,omitempty"`
 	Input     string `json:"input,omitempty"`
 	CallID    string `json:"call_id,omitempty"`
 	// function_call_output / custom_tool_call_output
-	Output string `json:"output,omitempty"`
+	Output json.RawMessage `json:"output,omitempty"`
 	// event_msg variants we surface
 	Reason string `json:"reason,omitempty"`
 	// task_complete: non-nil when the turn ended on an API or policy
@@ -154,24 +156,31 @@ func codexResponseItem(p codexPayload, ts time.Time) []Event {
 			Args:   summariseCustomToolInput(p.Input),
 			CallID: p.CallID,
 		}}
-	case "function_call_output":
-		out, isErr := parseCodexFunctionOutput(p.Output)
-		return []Event{{
-			Kind:   KindToolResult,
-			Time:   ts,
-			CallID: p.CallID,
-			Output: out,
-			Error:  isErr,
-		}}
-	case "custom_tool_call_output":
-		out, isErr := parseCodexCustomOutput(p.Output)
-		return []Event{{
-			Kind:   KindToolResult,
-			Time:   ts,
-			CallID: p.CallID,
-			Output: out,
-			Error:  isErr,
-		}}
+	case "function_call_output", "custom_tool_call_output":
+		result := Event{Kind: KindToolResult, Time: ts, CallID: p.CallID}
+		switch {
+		case len(p.Output) == 0:
+			// An omitted output still records the result.
+		case p.Output[0] == '[':
+			var blocks []codexTextBlock
+			if err := json.Unmarshal(p.Output, &blocks); err != nil {
+				return nil
+			}
+			// Blocks can contain nested tool envelopes. Preserve their text
+			// without interpreting a nested command's exit code.
+			result.Output = flattenCodexContent(blocks)
+		default:
+			var legacy string
+			if err := json.Unmarshal(p.Output, &legacy); err != nil {
+				return nil
+			}
+			if p.Type == "function_call_output" {
+				result.Output, result.Error = parseCodexFunctionOutput(legacy)
+			} else {
+				result.Output, result.Error = parseCodexCustomOutput(legacy)
+			}
+		}
+		return []Event{result}
 		// "reasoning" carries codex's encrypted thinking blob —
 		// nothing renderable.
 	}
@@ -228,10 +237,7 @@ func codexTurnError(raw string) string {
 	return fmt.Sprintf("codex turn failed (%s): %s", strings.Join(tag, " "), env.Error.Message)
 }
 
-func flattenCodexContent(blocks []struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
-}) string {
+func flattenCodexContent(blocks []codexTextBlock) string {
 	var b strings.Builder
 	for _, blk := range blocks {
 		if blk.Text == "" {

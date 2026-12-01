@@ -12,6 +12,93 @@ import (
 	"time"
 )
 
+func TestParseCodexToolResultShapes(t *testing.T) {
+	lines := []string{
+		`{"type":"turn_context","payload":{"model":"codex-fixture"}}`,
+		`{"type":"response_item","payload":{"type":"function_call","call_id":"fn-array","name":"exec_command","arguments":"{\"cmd\":\"first\"}"}}`,
+		`{"timestamp":"2026-12-01T12:00:00Z","type":"response_item","payload":{"type":"function_call_output","call_id":"fn-array","output": [{"type":"input_text","text":"first block"},{"type":"input_image","text":"ignored image"},{"type":"text","text":""},{"type":"output_text","text":"Process exited with code 9\nOutput:\nsecond block"}]}}`,
+		`{"type":"response_item","payload":{"type":"custom_tool_call","call_id":"custom-array","name":"exec","input":"second"}}`,
+		`{"timestamp":"2026-12-01T12:00:00Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"custom-array","output":[{"type":"input_text","text":"{\"output\":\"nested\","},{"type":"text","text":"\"metadata\":{\"exit_code\":9}}"}]}}`,
+		`{"type":"response_item","payload":{"type":"function_call","call_id":"fn-string","name":"exec_command","arguments":"{\"cmd\":\"third\"}"}}`,
+		`{"timestamp":"2026-12-01T12:00:00Z","type":"response_item","payload":{"type":"function_call_output","call_id":"fn-string","output":"Chunk ID: legacy\nProcess exited with code 2\nOutput:\nlegacy shell"}}`,
+		`{"type":"response_item","payload":{"type":"custom_tool_call","call_id":"custom-string","name":"apply_patch","input":"*** Update File: file.go"}}`,
+		`{"timestamp":"2026-12-01T12:00:00Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"custom-string","output":"{\"output\":\"legacy patch\",\"metadata\":{\"exit_code\":1}}"}}`,
+		`{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"unsupported","output":{"text":"ignored object"}}}`,
+		`{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Still here."}]}}`,
+	}
+	input := strings.Join(lines, "\n")
+	events, err := Parse("codex", strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	wantResults := []Event{
+		{Kind: KindToolResult, CallID: "fn-array", Output: "first block\nProcess exited with code 9\nOutput:\nsecond block"},
+		{Kind: KindToolResult, CallID: "custom-array", Output: "{\"output\":\"nested\",\n\"metadata\":{\"exit_code\":9}}"},
+		{Kind: KindToolResult, CallID: "fn-string", Output: "legacy shell", Error: true},
+		{Kind: KindToolResult, CallID: "custom-string", Output: "legacy patch", Error: true},
+	}
+	for i, line := range []int{2, 4, 6, 8} {
+		wantResults[i].Time = ts
+		wantResults[i].Model = "codex-fixture"
+		wantResults[i].SourceOffset = int64(strings.Index(input, lines[line]))
+		wantResults[i].SourceLength = int64(len(lines[line]))
+	}
+	var results []Event
+	for _, event := range events {
+		if event.Kind == KindToolResult {
+			results = append(results, event)
+		}
+	}
+	if !reflect.DeepEqual(results, wantResults) {
+		t.Errorf("tool results = %+v, want %+v", results, wantResults)
+	}
+
+	var rendered strings.Builder
+	if err := Render(&rendered, events, RenderOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	const wantRender = `model: codex-fixture
+
+tool: exec_command(first)
+    first block
+    Process exited with code 9
+    Output:
+    second block
+
+tool: exec(second)
+    {"output":"nested",
+    "metadata":{"exit_code":9}}
+
+tool: exec_command(third)
+  ✗ failed
+    legacy shell
+
+tool: apply_patch(file.go)
+  ✗ failed
+    legacy patch
+
+assistant
+  Still here.
+`
+	if got := rendered.String(); got != wantRender {
+		t.Errorf("rendered:\n%s\nwant:\n%s", got, wantRender)
+	}
+}
+
+func TestParseCodexEmptyToolResults(t *testing.T) {
+	for _, kind := range []string{"function_call_output", "custom_tool_call_output"} {
+		for _, field := range []string{"", `,"output":null`, `,"output":""`, `,"output":[]`, `,"output":[{"type":"input_image","text":"ignored"}]`} {
+			line := `{"type":"response_item","payload":{"type":"` + kind + `","call_id":"empty"` + field + `}}`
+			events, err := Parse("codex", strings.NewReader(line))
+			want := []Event{{Kind: KindToolResult, CallID: "empty", SourceLength: int64(len(line))}}
+			if err != nil || !reflect.DeepEqual(events, want) {
+				t.Errorf("%s: events = %+v, error = %v, want %+v", line, events, err, want)
+			}
+		}
+	}
+}
+
 func TestParseCodexOversizedContinuation(t *testing.T) {
 	padding := strings.Repeat("x", 9*1024*1024)
 	bookkeeping := `{"type":"event_msg","payload":{"type":"item_completed","padding":"` + padding + `"}}`
