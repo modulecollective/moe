@@ -392,7 +392,10 @@ func Commit(root string, c Change) (Result, error) {
 		return Result{}, err
 	}
 	in.Tree = strings.TrimSpace(tree)
-	message, err := git.OutputInput(root, []byte(c.Message), "stripspace", "--strip-comments")
+	// The digest is of the message as --cleanup=whitespace stores it. A "#"
+	// line is content, not a comment: stripping it here but not in the
+	// commit would make a landed commit read as someone else's.
+	message, err := git.OutputInput(root, []byte(c.Message), "stripspace")
 	if err != nil {
 		return Result{}, err
 	}
@@ -402,7 +405,7 @@ func Commit(root string, c Change) (Result, error) {
 		return Result{}, err
 	}
 	// Step 6.
-	_, commitErr := git.WithIndex(root, altIndex, "commit", "-q", "-m", c.Message)
+	_, commitErr := git.WithIndex(root, altIndex, "commit", "-q", "--cleanup=whitespace", "-m", c.Message)
 	// Step 7: HEAD, not Git's exit status, decides the outcome.
 	commit, landed, err := confirm(root, in)
 	if err != nil {

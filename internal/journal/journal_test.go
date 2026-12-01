@@ -137,6 +137,23 @@ func TestCommitReplaceAndNoOp(t *testing.T) {
 	}
 }
 
+// A message line that starts with "#" is content (a close reason such as
+// "#412 merged"), and the landed commit must still be recognised.
+func TestCommitMessageHashLineIsContent(t *testing.T) {
+	root := newRepo(t)
+	gitT(t, root, "config", "commit.cleanup", "strip")
+	msg := "Close idea p/r\n\n#412 merged  \n\n\nMoE-Run: r\n"
+	res, err := Commit(root, Change{Message: msg, Files: map[string][]byte{"a.md": []byte("alpha2\n")}})
+	if err != nil || !res.Changed {
+		t.Fatalf("Commit = %+v, %v", res, err)
+	}
+	requireClean(t, root)
+	requireNoIntent(t, root)
+	if got := gitT(t, root, "show", "-s", "--format=%B", "HEAD"); got != "Close idea p/r\n\n#412 merged\n\nMoE-Run: r\n\n" {
+		t.Fatalf("message %q", got)
+	}
+}
+
 func TestDeletePrunesEmptiedDirectories(t *testing.T) {
 	root := newRepo(t)
 	write(t, root, "deep/one/f.md", "f\n", 0o644)
@@ -238,7 +255,7 @@ func handCommit(t *testing.T, root string, c Change, advance bool) intent {
 		in.Paths = append(in.Paths, intentPath{Path: p, Before: state[p].entry, After: after, Perm: perm})
 	}
 	in.Tree = run("write-tree")
-	msg, _ := git.OutputInput(root, []byte(c.Message), "stripspace", "--strip-comments")
+	msg, _ := git.OutputInput(root, []byte(c.Message), "stripspace")
 	in.Message = digest(msg)
 	if err := writeIntent(root, in); err != nil {
 		t.Fatal(err)
