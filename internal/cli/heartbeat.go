@@ -610,7 +610,8 @@ func quotaSelectionChanged(root string, sc *pulseScan, projectID string, now tim
 //
 // The autonomous loop already handles a chore end-to-end once a sweep
 // fires: the sweep auto-opens every due chore's run, and a chore-rooted
-// run is settled-by-construction, so the same sweep's kick rides it. What was missing is the trigger. A chore coming
+// run is settled-by-construction, so the same sweep's kick rides it. What
+// was missing is the trigger. A chore coming
 // due is a pure clock event on a quiet journal — invisible to the moved
 // leg, invisible to the parked leg — so on a quiet project a due chore
 // sat in the backlog until a human clicked the web's open button. These

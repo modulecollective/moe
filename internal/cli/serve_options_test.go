@@ -78,7 +78,7 @@ func TestServeUsageDisclosesSteering(t *testing.T) {
 		"Rex-hosted sweeps can finish independently",
 		"Locally hosted sweeps stop with serve",
 		"idea or intent",
-		"paused|safe|auto",
+		"paused|auto",
 		"can start guarded work through the shared conversation",
 		"Whoever can reach the listener steers",
 		"Reach is the only auth",

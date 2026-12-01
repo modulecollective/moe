@@ -69,10 +69,9 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "cancels them. Locally hosted sweeps stop with serve.")
 		moePrintln(stderr, "MOE_SERVE_NOTIFY_URL optionally sets the sweep-exit webhook.")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "`moe project mode <id> paused|safe|auto` sets one project's clock cap")
-		moePrintln(stderr, "without stopping anything: paused is left alone, safe is surveyed")
-		moePrintln(stderr, "but starts only what you marked, and auto is uncapped. Mode binds the")
-		moePrintln(stderr, "clock, not you.")
+		moePrintln(stderr, "`moe project mode <id> paused|auto` sets one project's clock cap")
+		moePrintln(stderr, "without stopping anything: paused is left alone and auto is uncapped.")
+		moePrintln(stderr, "Mode binds the clock, not you.")
 	}
 	if err := fs.Parse(args); err != nil {
 		return 2
