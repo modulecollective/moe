@@ -81,7 +81,7 @@ func runInputAnswer(args []string, stdout, stderr io.Writer) int {
 	questionID := fs.Int("question-id", 0, "require this exact open question ID")
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe input answer <project>/<run> [text ...]")
+		moePrintln(stderr, "usage: moe input answer [--question-id N] <project>/<run> [text ...]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Fills the run's open question with your prose. With no text arguments")
 		moePrintln(stderr, "the answer is read from stdin. The run's next successful agent turn")
@@ -90,6 +90,10 @@ func runInputAnswer(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "A run carries at most one open question, so the run is the address. A")
 		moePrintln(stderr, "question you'd rather not answer is discharged by saying so in prose —")
 		moePrintln(stderr, "there is no dismiss verb.")
+		moePrintln(stderr, "")
+		moePrintln(stderr, "To answer a specific question, read question.id from")
+		moePrintln(stderr, "`moe run diagnose <project>/<run>` and pass that number as --question-id N.")
+		moePrintln(stderr, "If that question is no longer open, the command refuses the answer.")
 	}
 	return inputWrite(fs, args, stdout, stderr, "input answer",
 		func(root, projectID, runID, text string) (input.Entry, error) {

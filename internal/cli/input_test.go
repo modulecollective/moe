@@ -188,6 +188,22 @@ func TestInputAddHelpShowsBureaucracyWidePulse(t *testing.T) {
 	}
 }
 
+func TestInputAnswerHelpShowsQuestionID(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := Run([]string{"input", "answer", "--help"}, &out, &errb); code != 2 || out.Len() != 0 {
+		t.Fatalf("exit=%d stdout=%q stderr=%q", code, out.String(), errb.String())
+	}
+	for _, want := range []string{
+		"usage: moe input answer [--question-id N] <project>/<run> [text ...]",
+		"moe run diagnose <project>/<run>",
+		"question.id",
+	} {
+		if !strings.Contains(errb.String(), want) {
+			t.Errorf("input answer help missing %q:\n%s", want, errb.String())
+		}
+	}
+}
+
 // The three verbs, end to end through their argv entry points: what the
 // operator types, and what they read back.
 func TestInputVerbs(t *testing.T) {
