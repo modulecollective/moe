@@ -81,9 +81,18 @@ func Read(root, path string) (body []byte, exists bool, err error) {
 }
 
 func validPath(path string) bool {
-	return path != "" && filepath.IsLocal(path) && filepath.Clean(path) == path &&
-		filepath.ToSlash(path) == path && !strings.HasPrefix(path, ".git/") && path != ".git" &&
-		!strings.HasPrefix(path, ".moe/")
+	if path == "" || !filepath.IsLocal(path) || filepath.Clean(path) != path || filepath.ToSlash(path) != path ||
+		strings.HasPrefix(path, ".git/") || path == ".git" || strings.HasPrefix(path, ".moe/") {
+		return false
+	}
+	// A name the checkout cannot hold would land a commit publish can
+	// never finish.
+	for name := range strings.SplitSeq(path, "/") {
+		if len(name) > 255 {
+			return false
+		}
+	}
+	return true
 }
 
 // settle is step 1: each path is a regular file or absent in the checkout,

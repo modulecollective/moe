@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
@@ -200,7 +201,9 @@ func TestNewFailurePreservesDirtyWork(t *testing.T) {
 	newFailureHook(t, root, "echo reject-dirty >&2\nexit 1\n")
 	md, err := New(root, "tele", Options{ID: "fix-it", Workflow: "idea", AllowDirty: true,
 		SeedDocs: map[string]string{"idea": "new idea"}})
-	if md != nil || err == nil || !strings.Contains(err.Error(), "nothing recorded") {
+	// The staged deletion of the old target leaves it unsettled, so the
+	// journal refuses before the commit (journal condition 5).
+	if md != nil || !journal.IsRefusal(err) {
 		t.Fatalf("New = %+v, %v", md, err)
 	}
 	assertNewAbsent(t, root, "fix-it")
@@ -319,7 +322,7 @@ func TestNewIndexReadFailureWritesNothing(t *testing.T) {
 }
 
 func TestNewEarlierFailures(t *testing.T) {
-	for _, kind := range []string{"invalid-seed", "mkdir-seed", "add"} {
+	for _, kind := range []string{"invalid-seed", "mkdir-seed"} {
 		t.Run(kind, func(t *testing.T) {
 			root := newTestRoot(t)
 			seedProject(t, root, "tele")
@@ -329,10 +332,6 @@ func TestNewEarlierFailures(t *testing.T) {
 				opts.SeedDocs["../escape"] = "bad"
 			case "mkdir-seed":
 				opts.SeedDocs[strings.Repeat("a", 256)] = "too long for filesystem"
-			case "add":
-				if err := os.WriteFile(filepath.Join(root, ".git", "info", "exclude"), []byte("content.md\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
 			}
 			head := gittest.Output(t, root, "rev-parse", "HEAD")
 			if md, err := New(root, "tele", opts); md != nil || err == nil {
@@ -346,33 +345,19 @@ func TestNewEarlierFailures(t *testing.T) {
 	}
 }
 
-func TestNewCleanupFailureReportsBothCauses(t *testing.T) {
+// A rejected commit has touched nothing, so there is no cleanup to fail:
+// no directory, no index entries, HEAD unmoved.
+func TestNewRejectedCommitLeavesNothing(t *testing.T) {
 	root := newTestRoot(t)
 	seedProject(t, root, "tele")
-	// A directory survives git's removal of its own lock and prevents
-	// rollback from acquiring the index. Git retries for its bounded cap.
-	// Partial commits hold index.lock during hooks; move that fixture
-	// lock aside before replacing it with the obstruction.
-	newFailureHook(t, root, "if [ -f .git/index.lock ]; then mv .git/index.lock .git/fixture-index.lock; fi\nmkdir .git/index.lock\necho reject-locked >&2\nexit 1\n")
-	md, err := New(root, "tele", Options{ID: "fix-it", Workflow: "sdlc"})
-	if md != nil || err == nil {
+	head := gittest.Output(t, root, "rev-parse", "HEAD")
+	newFailureHook(t, root, "echo reject-open >&2\nexit 1\n")
+	md, err := New(root, "tele", Options{ID: "fix-it", Workflow: "sdlc", SeedDocs: map[string]string{"design": "d"}})
+	if md != nil || err == nil || !strings.Contains(err.Error(), "reject-open") || !strings.Contains(err.Error(), "nothing recorded") {
 		t.Fatalf("New = %+v, %v", md, err)
 	}
-	for _, want := range []string{"reject-locked", "cleanup incomplete", "remove index entries", Dir("tele", "fix-it")} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error missing %q: %v", want, err)
-		}
-	}
-	if strings.Contains(err.Error(), "nothing recorded") {
-		t.Fatalf("failed cleanup claimed success: %v", err)
-	}
-	if _, err := os.Lstat(filepath.Join(root, Dir("tele", "fix-it"))); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("directory removal was not attempted: %v", err)
-	}
-	if got := gittest.Output(t, root, "ls-files", "--stage", "--", Dir("tele", "fix-it")); got == "" {
-		t.Fatal("fixture did not block index cleanup")
-	}
-	if err := os.Remove(filepath.Join(root, ".git", "index.lock")); err != nil {
-		t.Fatal(err)
+	assertNewAbsent(t, root, "fix-it")
+	if gittest.Output(t, root, "rev-parse", "HEAD") != head {
+		t.Fatal("rejected New moved HEAD")
 	}
 }

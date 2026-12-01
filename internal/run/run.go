@@ -29,6 +29,7 @@ import (
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation/checkpoint"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/journal"
 	projectpkg "github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -431,16 +432,14 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 	}
 
 	runJSONRel := filepath.Join(runDirRel, "run.json")
-	addPaths := []string{runJSONRel}
 	for docID := range opts.SeedDocs {
 		if !ValidID(docID) {
 			return nil, fmt.Errorf("run: seed document id %q must match %s", docID, idPattern)
 		}
-		addPaths = append(addPaths, ContentPath(projectID, id, docID))
 	}
 
 	// A missing directory can still have staged entries, even unmerged
-	// ones. Only an empty namespace is safe to acquire without snapshots.
+	// ones. Only an empty namespace is free to open a run in.
 	entries, err := git.Output(root, "ls-files", "--stage", "--", runDirRel)
 	if err != nil {
 		return nil, fmt.Errorf("run: read index for %s: %w", runDirRel, err)
@@ -449,83 +448,28 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 		return nil, fmt.Errorf("run: index already contains entries for %s", runDirRel)
 	}
 
-	if opts.Trailers.ConversationAction != "" {
-		body, err := json.MarshalIndent(md, "", "  ")
-		if err != nil {
-			return nil, err
-		}
-		files := map[string][]byte{runJSONRel: append(body, '\n')}
-		for docID, body := range opts.SeedDocs {
-			files[ContentPath(projectID, id, docID)] = []byte(body)
-		}
-		tr := opts.Trailers
-		tr.Run, tr.Project, tr.Kind = id, projectID, trailers.KindOpen
-		subject := fmt.Sprintf("Open run %s/%s", projectID, id)
-		if opts.SubjectFrom != "" {
-			subject += " from " + opts.SubjectFrom
-		}
-		if err := actionorigin.Write(root, tr, files, runDirRel, subject+"\n\n"+tr.String()); err != nil {
-			return nil, err
-		}
-		return md, nil
-	}
-	runDir := filepath.Join(root, runDirRel)
-	if err := os.MkdirAll(filepath.Dir(runDir), 0o755); err != nil {
-		return nil, fmt.Errorf("run: mkdir run parent: %w", err)
-	}
-	if err := os.Mkdir(runDir, 0o755); err != nil {
-		return nil, fmt.Errorf("run: acquire directory %s: %w", runDirRel, err)
-	}
-	defer func() {
-		if err == nil {
-			return
-		}
-		causes := []error{err}
-		args := append([]string{"update-index", "--force-remove", "--"}, addPaths...)
-		if cerr := git.Run(root, args...); cerr != nil {
-			causes = append(causes, fmt.Errorf("remove index entries for %s: %w", runDirRel, cerr))
-		}
-		if cerr := os.RemoveAll(runDir); cerr != nil {
-			causes = append(causes, fmt.Errorf("remove directory %s: %w", runDirRel, cerr))
-		}
-		md = nil
-		if len(causes) > 1 {
-			err = fmt.Errorf("run: create failed; cleanup incomplete for %s: %w", runDirRel, errors.Join(causes...))
-		} else {
-			err = fmt.Errorf("run: create failed, nothing recorded: %w", err)
-		}
-	}()
-
-	if err := writeJSON(filepath.Join(root, runJSONRel), md); err != nil {
+	if _, err := os.Lstat(filepath.Join(root, runDirRel)); err == nil {
+		return nil, fmt.Errorf("run: directory %s already exists", runDirRel)
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	for docID, body := range opts.SeedDocs {
-		seedRel := ContentPath(projectID, id, docID)
-		if err := os.MkdirAll(filepath.Join(root, DocDir(projectID, id, docID)), 0o755); err != nil {
-			return nil, fmt.Errorf("run: mkdir seed doc dir: %w", err)
-		}
-		if err := os.WriteFile(filepath.Join(root, seedRel), []byte(body), 0o644); err != nil {
-			return nil, fmt.Errorf("run: write seed doc: %w", err)
-		}
-	}
-	addArgs := append([]string{"add", "--"}, addPaths...)
-	if err := git.Run(root, addArgs...); err != nil {
-		return nil, fmt.Errorf("run: git add: %w", err)
-	}
 
+	body, err := json.MarshalIndent(md, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{runJSONRel: append(body, '\n')}
+	for docID, body := range opts.SeedDocs {
+		files[ContentPath(projectID, id, docID)] = []byte(body)
+	}
+	tr := opts.Trailers
+	tr.Run, tr.Project, tr.Kind = id, projectID, trailers.KindOpen
 	subject := fmt.Sprintf("Open run %s/%s", projectID, id)
 	if opts.SubjectFrom != "" {
 		subject += " from " + opts.SubjectFrom
 	}
-
-	tr := opts.Trailers
-	tr.Run = id
-	tr.Project = projectID
-	tr.Kind = trailers.KindOpen
-	msg := subject + "\n\n" + tr.String()
-	commitArgs := append([]string{"commit", "--only", "-m", msg, "--"}, addPaths...)
-	if err := git.Run(root, commitArgs...); err != nil {
-		return nil, fmt.Errorf("run: git commit: %w", err)
+	if _, err := journal.Commit(root, journal.Change{Message: subject + "\n\n" + tr.String(), Files: files}); err != nil {
+		return nil, fmt.Errorf("run: open %s/%s: %w", projectID, id, err)
 	}
 	return md, nil
 }
