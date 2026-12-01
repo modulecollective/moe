@@ -605,17 +605,32 @@ func TestUnchangedLoreRequiresCommittedTarget(t *testing.T) {
 
 func TestUnchangedLoreCheckoutEvidence(t *testing.T) {
 	const rel = "lore/wire.md"
+	const attributesFile = ".gitattributes"
+	const originalAttributes = "# Lore uses the default attributes.\n"
 	const markdown = "# Wire\n\nOriginal.\n"
 	const frontmatter = "---\ntitle: Wire\napplies-when: checking checkout evidence\n---\n\n"
 	const original = frontmatter + markdown
+	const replaced = frontmatter + "# Wire\n\nReplaced.\n"
+	const restoreOriginal = "sed s/Replaced/Original/g"
+	const smudgeReplacement = "sed s/Original/Replaced/g"
 	for _, tc := range []struct {
 		name, attributes, clean, smudge string
 		checkout, draft                 string
+		localAttributes                 string
 	}{
 		{
 			name: "lossy clean filter", attributes: "filter=normalize",
-			clean: "sed s/Replaced/Original/g", checkout: original,
-			draft: frontmatter + "# Wire\n\nReplaced.\n",
+			clean: restoreOriginal, checkout: original, draft: replaced,
+		},
+		{
+			name: "unstaged attributes", attributes: "filter=normalize",
+			clean: restoreOriginal, smudge: smudgeReplacement,
+			checkout: original, draft: replaced, localAttributes: "unstaged",
+		},
+		{
+			name: "staged attributes", attributes: "filter=normalize",
+			clean: restoreOriginal, smudge: smudgeReplacement,
+			checkout: original, draft: replaced, localAttributes: "staged",
 		},
 		{
 			name: "CRLF", attributes: "text eol=crlf",
@@ -632,7 +647,12 @@ func TestUnchangedLoreCheckoutEvidence(t *testing.T) {
 				root := conversationContextFixture(t)
 				t.Setenv("MOE_HOME", root)
 				gittest.Run(t, root, "config", "core.autocrlf", "false")
-				gittest.WriteAndCommit(t, root, ".gitattributes", rel+" "+tc.attributes+"\n", "Set lore attributes")
+				attributes := rel + " " + tc.attributes + "\n"
+				committedAttributes := attributes
+				if tc.localAttributes != "" {
+					committedAttributes = originalAttributes
+				}
+				gittest.WriteAndCommit(t, root, attributesFile, committedAttributes, "Set lore attributes")
 				if tc.clean != "" {
 					gittest.Run(t, root, "config", "filter.normalize.clean", tc.clean)
 				}
@@ -712,6 +732,14 @@ func TestUnchangedLoreCheckoutEvidence(t *testing.T) {
 				}
 				read(tc.checkout)
 				if tc.draft != "" {
+					indexAttributes := committedAttributes
+					if tc.localAttributes != "" {
+						writeFile(t, filepath.Join(root, attributesFile), attributes)
+						if tc.localAttributes == "staged" {
+							gittest.Run(t, root, "add", "--", attributesFile)
+							indexAttributes = attributes
+						}
+					}
 					writeFile(t, path, tc.draft)
 					if status := gittest.Output(t, root, "status", "--porcelain", "--", rel); status != "" {
 						t.Fatalf("expected clean status after filtering the draft: %s", status)
@@ -720,6 +748,14 @@ func TestUnchangedLoreCheckoutEvidence(t *testing.T) {
 					edit("draft", draft, "refused")
 					read(tc.draft)
 					assertUnmodified()
+					if tc.localAttributes != "" {
+						assertGitFile(t, root, "HEAD:"+attributesFile, committedAttributes)
+						assertGitFile(t, root, ":"+attributesFile, indexAttributes)
+						if b, err := os.ReadFile(filepath.Join(root, attributesFile)); err != nil || string(b) != attributes {
+							t.Fatalf("working attributes: %q %v", b, err)
+						}
+						gittest.Run(t, root, "restore", "--source=HEAD", "--staged", "--worktree", "--", attributesFile)
+					}
 					restoreCheckout()
 					if caller == "registered" {
 						edit("draft", draft, "refused")

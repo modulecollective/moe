@@ -368,14 +368,19 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 		}
 		if len(files) == 0 {
 			// A clean filter can discard local edits. Check that the journal
-			// holds or can reproduce the exact inspected bytes.
-			object := "HEAD:" + filepath.ToSlash(rel)
+			// holds or can reproduce the exact inspected bytes using attributes
+			// from the same commit as the blob.
+			head, err := git.HEAD(root)
+			if err != nil {
+				return nil, err
+			}
+			object := head + ":" + filepath.ToSlash(rel)
 			committed, err := git.Output(root, "cat-file", "blob", object)
 			if err != nil {
 				return nil, err
 			}
 			if committed != body {
-				checkout, err := git.Output(root, "cat-file", "--filters", object)
+				checkout, err := git.Output(root, "--attr-source="+head, "cat-file", "--filters", object)
 				if err != nil {
 					return nil, err
 				}
