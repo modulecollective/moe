@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -58,26 +59,20 @@ type claudeBlock struct {
 // error a third of the way through shouldn't lose the head and tail
 // the operator most wants to see.
 func parseClaude(r io.Reader) ([]Event, error) {
-	sc := bufio.NewScanner(r)
-	// Tool inputs and outputs can be much larger than the 64 KiB
-	// default — bash command output, file edits, web fetches. Allow
-	// 8 MiB per line; past that we drop the line rather than fail
-	// the whole parse.
-	sc.Buffer(make([]byte, 64*1024), 8*1024*1024)
-	// consumed counts every byte the scanner has advanced past, so the
-	// value before a token's advance is that record's file offset.
-	var consumed, start int64
-	sc.Split(func(data []byte, atEOF bool) (int, []byte, error) {
-		advance, token, err := bufio.ScanLines(data, atEOF)
-		if token != nil {
-			start = consumed
-		}
-		consumed += int64(advance)
-		return advance, token, err
-	})
+	// Tool inputs and outputs (bash output, file edits, web fetches) can
+	// make one record arbitrarily large. Read complete records so a large
+	// one cannot fail the parse and hide every event after it.
+	reader := bufio.NewReader(r)
 	var out []Event
-	for sc.Scan() {
-		line := sc.Bytes()
+	var readErr error
+	var next int64
+	for readErr == nil {
+		var line []byte
+		line, readErr = reader.ReadBytes('\n')
+		start := next
+		next += int64(len(line))
+		// Process returned bytes even with a terminal error, so a final
+		// record without a newline still counts.
 		if len(line) == 0 || line[0] != '{' {
 			continue
 		}
@@ -107,13 +102,14 @@ func parseClaude(r io.Reader) ([]Event, error) {
 				evs = []Event{{Kind: KindSystem, Time: ts, Text: ev.Content}}
 			}
 		}
+		record := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
 		for i := range evs {
-			evs[i].SourceOffset, evs[i].SourceLength = start, int64(len(line))
+			evs[i].SourceOffset, evs[i].SourceLength = start, int64(len(record))
 		}
 		out = append(out, evs...)
 	}
-	if err := sc.Err(); err != nil {
-		return out, fmt.Errorf("transcript: scan claude jsonl: %w", err)
+	if readErr != io.EOF {
+		return out, fmt.Errorf("transcript: read claude jsonl: %w", readErr)
 	}
 	return out, nil
 }
@@ -317,12 +313,15 @@ type claudeUsageLine struct {
 // but the file is forensic and unversioned) counts once rather than
 // being dropped: under-reporting cost is the worse failure.
 func parseClaudeUsage(r io.Reader) (Usage, error) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64*1024), 8*1024*1024)
+	// Read complete records, as parseClaude does, so one large record
+	// cannot hide the usage after it.
+	reader := bufio.NewReader(r)
 	out := Usage{}
 	seen := map[string]bool{}
-	for sc.Scan() {
-		line := sc.Bytes()
+	var readErr error
+	for readErr == nil {
+		var line []byte
+		line, readErr = reader.ReadBytes('\n')
 		if len(line) == 0 || line[0] != '{' {
 			continue
 		}
@@ -356,8 +355,8 @@ func parseClaudeUsage(r io.Reader) (Usage, error) {
 			Steps:      1,
 		})
 	}
-	if err := sc.Err(); err != nil {
-		return out, fmt.Errorf("transcript: scan claude jsonl for usage: %w", err)
+	if readErr != io.EOF {
+		return out, fmt.Errorf("transcript: read claude jsonl for usage: %w", readErr)
 	}
 	return out, nil
 }

@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -109,5 +110,92 @@ func TestDecodeClaudeResultContent_StringAndBlocks(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// claudePadding is one byte past the 8 MiB line cap the Claude parsers
+// used to scan with; a record carrying it is longer than any cap.
+var claudePadding = strings.Repeat("x", 8*1024*1024+1)
+
+// TestParseClaudeOversizedRecord: a record past 8 MiB neither fails the
+// read nor hides what follows it, whether it renders or is bookkeeping,
+// and whether it is mid-file or last with no newline.
+func TestParseClaudeOversizedRecord(t *testing.T) {
+	user := `{"type":"user","message":{"role":"user","content":"` + claudePadding + `"}}`
+	snapshot := `{"type":"file-history-snapshot","padding":"` + claudePadding + `"}`
+	after := `{"type":"system","content":"after"}`
+	for _, tc := range []struct {
+		name    string
+		records []string
+		want    []string // the records that produce an event, in order
+	}{
+		{"rendered then ordinary", []string{user, after}, []string{user, after}},
+		{"bookkeeping then ordinary", []string{snapshot, after}, []string{after}},
+		{"rendered last without newline", []string{after, user}, []string{after, user}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := strings.Join(tc.records, "\n")
+			events, err := Parse("claude", strings.NewReader(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertSourceRanges(t, input, events, tc.want)
+			for i, ev := range events {
+				if tc.want[i] == user && (ev.Kind != KindUserText || ev.Text != claudePadding) {
+					t.Errorf("event %d: kind=%v text bytes=%d, want the oversized user text", i, ev.Kind, len(ev.Text))
+				}
+			}
+		})
+	}
+}
+
+// TestParseClaudeUsageOversizedRecord: token counts survive a record past
+// 8 MiB before them, and a usage-bearing record that is itself past
+// 8 MiB and last in the file with no newline still counts.
+func TestParseClaudeUsageOversizedRecord(t *testing.T) {
+	big := `{"type":"user","message":{"role":"user","content":"` + claudePadding + `"}}`
+	usage := `{"type":"assistant","message":{"id":"msg_a","model":"m","content":[],"usage":{"input_tokens":1,"output_tokens":2}}}`
+	paddedUsage := `{"type":"assistant","message":{"id":"msg_b","model":"m","content":[{"type":"text","text":"` + claudePadding + `"}],"usage":{"input_tokens":10,"output_tokens":20}}}`
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  ModelUsage
+	}{
+		{"usage after oversized record", big + "\n" + usage + "\n", ModelUsage{Input: 1, Output: 2, Steps: 1}},
+		{"oversized usage last without newline", usage + "\n" + big + "\n" + paddedUsage, ModelUsage{Input: 11, Output: 22, Steps: 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u, err := ParseUsage("claude", strings.NewReader(tc.input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := u["m"]; got != tc.want {
+				t.Errorf("usage = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestParseClaudeReadError: a reader that fails after delivering bytes
+// yields what was read, including a final record cut off by the error,
+// plus the wrapped error.
+func TestParseClaudeReadError(t *testing.T) {
+	readErr := errors.New("interrupted read")
+	first := `{"type":"assistant","message":{"id":"msg_a","model":"m","content":[{"type":"text","text":"one"}],"usage":{"output_tokens":1}}}`
+	last := `{"type":"assistant","message":{"id":"msg_b","model":"m","content":[{"type":"text","text":"two"}],"usage":{"output_tokens":2}}}`
+	input := first + "\n" + last
+
+	events, err := Parse("claude", &codexTerminalReader{data: input, err: readErr})
+	if !errors.Is(err, readErr) {
+		t.Fatalf("Parse error = %v, want %v", err, readErr)
+	}
+	assertSourceRanges(t, input, events, []string{first, last})
+
+	u, err := ParseUsage("claude", &codexTerminalReader{data: input, err: readErr})
+	if !errors.Is(err, readErr) {
+		t.Fatalf("ParseUsage error = %v, want %v", err, readErr)
+	}
+	if got, want := u["m"], (ModelUsage{Output: 3, Steps: 2}); got != want {
+		t.Errorf("usage = %+v, want %+v", got, want)
 	}
 }
