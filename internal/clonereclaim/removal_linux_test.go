@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -50,6 +51,36 @@ func writeFixture(t *testing.T, path, body string) {
 	}
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCheckNestedMounts(t *testing.T) {
+	for _, tc := range []struct {
+		name, root, point string
+		hold              bool
+	}{
+		{"nested", "/tmp/clone", "/tmp/clone/deps", true},
+		{"root", "/tmp/clone", "/tmp/clone", true},
+		{"sibling", "/tmp/clone", "/tmp/clone-next/deps", false},
+		{"ancestor", "/tmp/clone", "/tmp", false},
+		{"escapes", "/tmp/clone name\\with\tnewline\n", `/tmp/clone\040name\134with\011newline\012/deps`, true},
+		{"literal escape", `/tmp/clone\040`, `/tmp/clone\134040/deps`, true},
+		{"escaped sibling", "/tmp/clone ", `/tmp/clone\134040/deps`, false},
+		{"unicode whitespace", "/tmp/clone\u00a0name", "/tmp/clone\u00a0name/deps", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkNestedMounts(tc.root, "1 2 3:4 / / rw - tmpfs tmpfs rw\n3 1 3:4 /outside "+tc.point+" rw - tmpfs tmpfs rw\n")
+			if tc.hold {
+				if _, ok := errors.AsType[*UnsafeTreeError](err); !ok {
+					t.Fatalf("expected mount hold, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if err := checkNestedMounts("/tmp/clone", "malformed\n"); err == nil {
+		t.Fatal("malformed mount table accepted")
 	}
 }
 
@@ -312,6 +343,9 @@ func TestMergedRemovalPolicyAndReceipts(t *testing.T) {
 			if kind == "old-merged" {
 				// An old binary saved fingerprints and preservation text for merged runs.
 				// Retain that exact receipt shape; fresh matching authority changes policy.
+				if len(auth.Inventory) == 0 {
+					t.Fatal("legacy fixture needs a populated inventory")
+				}
 				d.Basis.Terminal.Status = run.StatusMerged
 				auth.Disposal = d
 				for name, record := range map[string]any{"intent.json": d, "removal-authorized.json": auth} {
@@ -327,10 +361,8 @@ func TestMergedRemovalPolicyAndReceipts(t *testing.T) {
 				if d.Basis.Expired || d.Basis.Preservation != "" || d.Basis.Terminal != basis.Terminal {
 					t.Fatalf("fabricated basis: %+v", d.Basis)
 				}
-				for _, e := range auth.Inventory {
-					if e.Digest != "" {
-						t.Fatal("merged authorization hashed contents")
-					}
+				if auth.Inventory == nil || len(auth.Inventory) != 0 {
+					t.Fatal("merged authorization did not record an empty inventory")
 				}
 			}
 			if err := r.InspectRemoval(h, d.ID, d.Basis); err != nil {
@@ -351,6 +383,11 @@ func TestMergedRemovalPolicyAndReceipts(t *testing.T) {
 			}
 			writeFixture(t, filepath.Join(attempt.Name(), "tree", "nested", "evidence"), "changed evidence")
 			writeFixture(t, filepath.Join(attempt.Name(), "tree", "new-output"), "new evidence")
+			if merged {
+				if err := syscall.Mkfifo(filepath.Join(attempt.Name(), "tree", "pipe"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			writeFixture(t, filepath.Join(r.Identity.Path, "replacement"), "survives")
 			for _, operation := range []func() error{
 				func() error { return r.InspectRemoval(h, d.ID, d.Basis) },

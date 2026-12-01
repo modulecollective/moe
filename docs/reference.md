@@ -1029,10 +1029,9 @@ exiting a shell starts no workflow continuation.
 Nonterminal runs, including pushed and interrupted runs, remain indefinitely.
 A proven merged transition committed in the canonical journal makes the private
 run clone immediately disposable, including tracked edits, untracked or ignored
-output, stashes and unique local Git history. Cleanup requires no content
-preservation proof or content fingerprints for that case; GC reports
-`merged_disposable`, even after the retention deadline. A remote push alone
-supplies no disposal authority.
+output, stashes and unique local Git history. GC reports `merged_disposable`
+even after the retention deadline. A remote push alone supplies no disposal
+authority.
 
 For closed and promoted runs, the latest committed terminal transition starts a
 fixed 168-hour interval. Before its deadline, cleanup requires clean local
@@ -1040,12 +1039,12 @@ contents and independent canonical retention of every available Git object,
 including reflog-only and unreachable objects. Clean Git status alone does not
 suffice: actual tracked bytes must match retained blobs without content filters.
 Converted line endings or expanded ident strings can therefore hold cleanup
-until expiry. A preservation hold also prevents teardown. At the deadline,
-clone-local leftovers may be discarded. Live rebind always requires
-preservation. All disposal retains lifetime, generation, session, resource and
-path checks, including structural inventory bounds and refusal of nested
-repositories, mounts and special files. Missing or unprovable journal history
-holds. GC never closes or abandons a run.
+until expiry. A preservation hold also prevents teardown. At the deadline, the
+clone becomes disposable. Live rebind always requires preservation. Inventory
+bounds and holds for nested repositories and special files apply when
+preservation is required. All disposal retains lifetime, generation, session,
+resource and path checks. Missing or unprovable journal history holds. GC never
+closes or abandons a run.
 
 Per-run setup retains original cache bytes and ordered hook digests outside the
 clone. Terminal status commits before cleanup, so a failed close commit leaves
@@ -1056,10 +1055,13 @@ recovery first. Successful teardown is recorded before clearing its cache; a
 cache-clear retry never reruns hooks. Recovery can repair active refresh debt
 without closing the run. Named workspaces keep their existing warm lifecycle.
 
-Deletion uses verified Linux descriptor/mount checks and an authorized private
-quarantine tree. Interrupted removal stays discoverable even without a live
-clone path, and pending removal blocks recreation. Recovery receipts under
-`.moe/clone-reclamation/` and named-shell lifetime records under
+For disposable clones, the collector checks the Linux mount table for nested
+mounts before teardown and visits the contents only to delete them. Nested
+repositories and special files go with the clone. Deletion uses descriptor and
+mount checks inside the authorized private quarantine, leaving symlink targets
+and mounted contents outside its reach. Interrupted removal stays discoverable
+even without a live clone path, and pending removal blocks recreation. Recovery
+receipts under `.moe/clone-reclamation/` and named-shell lifetime records under
 `.moe/run-shells/` remain permanently. Unsupported platforms hold unattended
 deletion; there is no force option, recursive pathname fallback, Docker cleanup
 or permission repair.

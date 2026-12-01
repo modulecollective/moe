@@ -148,8 +148,114 @@ func TestCloneGCMergedLargeFiles(t *testing.T) {
 	}
 }
 
+func TestCloneGCDisposesLargeTreeWithoutInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, reason string
+		age                  time.Duration
+	}{
+		{"merged", run.StatusMerged, "merged_disposable", time.Hour},
+		{"expired-closed", run.StatusClosed, "retention_expired", run.CloneRetention + time.Hour},
+		{"expired-promoted", run.StatusPromoted, "retention_expired", run.CloneRetention + time.Hour},
+		{"fresh-closed", run.StatusClosed, "tree_probe_failed", time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, path := gcFixture(t, run.StatusInProgress, time.Now().UTC())
+			parent := installCloseResourceHooks(t, root, "tele")
+			script := filepath.Join(root, "projects", "tele", "hooks", devEnvTeardownDirRel, "10-resources.sh")
+			body, err := os.ReadFile(script)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Pause the transaction through a retryable hook failure so the watch
+			// can distinguish inventory from the actual deletion.
+			writeFile(t, script, strings.Replace(string(body), "set -eu\n", `set -eu
+if [ ! -e "$TEST_CLOSE_PARENT/entered" ]; then
+  touch "$TEST_CLOSE_PARENT/entered"
+  exit 19
+fi
+`, 1))
+			gittest.Run(t, root, "add", script)
+			gittest.Commit(t, root, "exercise pre-teardown inspection")
+			resources := allocateCloseResources(t, root, "tele", "finish")
+			commitGCState(t, root, tc.status, time.Now().UTC().Add(-tc.age))
+
+			large := filepath.Join(path, "entries")
+			if err := os.Mkdir(large, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for i := range 8193 {
+				if err := os.WriteFile(filepath.Join(large, fmt.Sprint(i)), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gittest.Run(t, path, "init", "nested")
+			gittest.Run(t, path, "init", "--bare", "nested-bare.git")
+			if err := syscall.Mkfifo(filepath.Join(path, "pipe"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(resources.sibling, filepath.Join(path, "outside")); err != nil {
+				t.Fatal(err)
+			}
+			fd, err := syscall.InotifyInit1(syscall.IN_CLOEXEC | syscall.IN_NONBLOCK)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer syscall.Close(fd)
+			if _, err := syscall.InotifyAddWatch(fd, large, syscall.IN_OPEN|syscall.IN_ACCESS); err != nil {
+				t.Fatal(err)
+			}
+			events := make([]byte, 4096)
+			assertUnopened := func(phase string) {
+				t.Helper()
+				if n, err := syscall.Read(fd, events); err != syscall.EAGAIN {
+					t.Fatalf("%s opened the interior directory: %d bytes, %v", phase, n, err)
+				}
+			}
+			report, code := gcReport(t, "tele/finish")
+			result := report.Candidates[0]
+			if tc.reason == "tree_probe_failed" {
+				if code != 1 || result.Outcome != "failed" || result.Reason != tc.reason || !strings.Contains(result.Detail, "clone inventory limit exceeded") {
+					t.Fatalf("preservation inventory: %d %+v", code, result)
+				}
+				if n, err := syscall.Read(fd, events); err != nil || n <= 0 {
+					t.Fatalf("preservation inventory visit was not observed: %d bytes, %v", n, err)
+				}
+				report, code = gcReport(t, "--apply", "tele/finish")
+				if code != 1 || report.Candidates[0].Reason != tc.reason {
+					t.Fatalf("preservation apply: %d %+v", code, report)
+				}
+				if _, err := os.Stat(filepath.Join(parent, "entered")); !os.IsNotExist(err) {
+					t.Fatal("preservation hold ran teardown", err)
+				}
+				resources.assertRetained(t)
+				t.Log("preservation inventory held before teardown")
+				return
+			}
+			if code != 0 || result.Outcome != "eligible" || result.Reason != tc.reason {
+				t.Fatalf("inspect: %d %+v", code, result)
+			}
+			assertUnopened("inspect")
+			report, code = gcReport(t, "--apply", "tele/finish")
+			if code != 1 || report.Candidates[0].Reason != "teardown_failed" {
+				t.Fatalf("first apply: %d %+v", code, report)
+			}
+			if _, err := os.Stat(filepath.Join(parent, "entered")); err != nil {
+				t.Fatal("apply never reached teardown", err)
+			}
+			assertUnopened("pre-teardown apply")
+			resources.assertRetained(t)
+			report, code = gcReport(t, "--apply", "tele/finish")
+			if code != 0 || report.Candidates[0].Outcome != "removed" || report.Candidates[0].Reason != tc.reason {
+				t.Fatalf("retry: %d %+v", code, report)
+			}
+			resources.assertReleased(t)
+			t.Logf("inspect and pre-teardown apply never opened interior; exact-run retry removed (%s)", tc.reason)
+		})
+	}
+}
+
 func TestCloneGCMergedStillRequiresAuthorityAndConfinement(t *testing.T) {
-	for _, kind := range []string{"uncommitted", "contradictory", "session", "pending-close", "owner", "unknown-generation", "replacement", "shell", "nested-repo", "bare-repo", "fifo", "entry-limit"} {
+	for _, kind := range []string{"uncommitted", "contradictory", "session", "pending-close", "owner", "unknown-generation", "replacement", "shell"} {
 		t.Run(kind, func(t *testing.T) {
 			root, path := gcFixture(t, run.StatusMerged, time.Now().UTC().Add(-time.Hour))
 			want := ""
@@ -214,26 +320,10 @@ func TestCloneGCMergedStillRequiresAuthorityAndConfinement(t *testing.T) {
 				r.Close()
 				h.Release()
 				want = "cleanup_probe_failed"
-			case "entry-limit":
-				for i := 0; i < 8193; i++ {
-					writeFile(t, filepath.Join(path, "entries", fmt.Sprint(i)), "")
-				}
-				want = "tree_probe_failed"
-			case "nested-repo":
-				writeFile(t, filepath.Join(path, "nested", ".git", "HEAD"), "ref: refs/heads/main\n")
-				want = "unsafe_tree"
-			case "bare-repo":
-				gittest.Run(t, path, "init", "--bare", "nested.git")
-				want = "unsafe_tree"
-			case "fifo":
-				if err := syscall.Mkfifo(filepath.Join(path, "fifo"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				want = "unsafe_tree"
 			}
 			result := collectClone(root, "tele", "finish", true, true, time.Now().UTC(), io.Discard, io.Discard)
 			outcome := "held"
-			if kind == "entry-limit" || kind == "shell" {
+			if kind == "shell" {
 				outcome = "failed"
 			}
 			if result.Outcome != outcome || result.Reason != want {

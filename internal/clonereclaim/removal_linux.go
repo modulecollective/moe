@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -116,6 +117,41 @@ func (r *Registry) CheckTree(h *runowner.Handle, hash bool) ([]TreeEntry, error)
 	}
 	defer f.Close()
 	return scanTree(f, r.mount(), hash)
+}
+
+// CheckMounts checks the whole clone boundary before hooks without opening its
+// contents. The remover checks each directory again as it descends.
+func (r *Registry) CheckMounts(h *runowner.Handle) error {
+	if err := r.validateOwner(h); err != nil {
+		return err
+	}
+	return checkMounts(r.Identity.Path)
+}
+
+func checkMounts(path string) error {
+	table, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return err
+	}
+	return checkNestedMounts(path, string(table))
+}
+
+var mountPathDecoder = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+
+func checkNestedMounts(root, table string) error {
+	for line := range strings.SplitSeq(strings.TrimSuffix(table, "\n"), "\n") {
+		// Only ASCII spaces separate fields. In the fifth field, the mount
+		// point, the kernel escapes spaces, tabs, newlines and backslashes.
+		fields := strings.SplitN(line, " ", 6)
+		if len(fields) != 6 || !filepath.IsAbs(fields[4]) {
+			return errors.New("invalid mountinfo entry")
+		}
+		point := mountPathDecoder.Replace(fields[4])
+		if point == root || strings.HasPrefix(point, root+"/") {
+			return &UnsafeTreeError{Reason: "nested mount in clone"}
+		}
+	}
+	return nil
 }
 
 func scanTree(root *os.File, mount string, hash bool) ([]TreeEntry, error) {
@@ -250,14 +286,15 @@ func (r *Registry) BeginDisposal(h *runowner.Handle, basis DisposalBasis, plan C
 	if basis.Purpose == "rebind" && basis.Expired {
 		return d, errors.New("live rebind cannot expire local work")
 	}
-	if basis.RequiresPreservation() && basis.Preservation != "independently_preserved" {
-		return d, errors.New("missing preservation basis")
-	}
-	if !basis.RequiresPreservation() {
+	if basis.RequiresPreservation() {
+		if basis.Preservation != "independently_preserved" {
+			return d, errors.New("missing preservation basis")
+		}
+		if _, err := r.CheckTree(h, true); err != nil {
+			return d, err
+		}
+	} else {
 		basis.Preservation = ""
-	}
-	if _, err := r.CheckTree(h, basis.RequiresPreservation()); err != nil {
-		return d, err
 	}
 	base, err := privateChildDir(r.dir, "disposals", true)
 	if err != nil {
@@ -282,8 +319,8 @@ func (r *Registry) BeginDisposal(h *runowner.Handle, basis DisposalBasis, plan C
 }
 
 // AuthorizeRemoval is called only after shared teardown/cache clear, followed by
-// a fresh journal and preservation decision. The complete inventory permits a
-// retry to distinguish partial deletion from new or changed early-retained work.
+// a fresh journal and preservation decision. For preservation-required trees,
+// the inventory distinguishes partial deletion from new or changed work.
 func (r *Registry) AuthorizeRemoval(h *runowner.Handle, d Disposal, plan CleanupPlan) error {
 	if err := r.validateOwner(h); err != nil {
 		return err
@@ -291,9 +328,13 @@ func (r *Registry) AuthorizeRemoval(h *runowner.Handle, d Disposal, plan Cleanup
 	if !plan.CacheCleared && plan.Resources != nil {
 		return errors.New("resources are not durably cleared")
 	}
-	inventory, err := r.CheckTree(h, d.Basis.RequiresPreservation())
-	if err != nil {
-		return err
+	inventory := []TreeEntry{}
+	if d.Basis.RequiresPreservation() {
+		var err error
+		inventory, err = r.CheckTree(h, true)
+		if err != nil {
+			return err
+		}
 	}
 	attempt, err := r.disposalDir(d.ID)
 	if err != nil {
@@ -394,19 +435,20 @@ func (r *Registry) InspectRemoval(h *runowner.Handle, id string, basis DisposalB
 	if err := matchesTree(tree, physical); err != nil {
 		return err
 	}
-	current, err := scanTree(tree, r.mount(), basis.RequiresPreservation())
+	if !basis.RequiresPreservation() {
+		return checkMounts(tree.Name())
+	}
+	current, err := scanTree(tree, r.mount(), true)
 	if err != nil {
 		return err
 	}
-	if basis.RequiresPreservation() {
-		saved := map[string]TreeEntry{}
-		for _, e := range auth.Inventory {
-			saved[e.Path] = e
-		}
-		for _, e := range current {
-			if saved[e.Path] != e {
-				return errors.New("pending early tree has changed since authorization")
-			}
+	saved := map[string]TreeEntry{}
+	for _, e := range auth.Inventory {
+		saved[e.Path] = e
+	}
+	for _, e := range current {
+		if saved[e.Path] != e {
+			return errors.New("pending early tree has changed since authorization")
 		}
 	}
 	return nil
@@ -569,11 +611,11 @@ func (r *Registry) FinishRemoval(h *runowner.Handle, id string, basis DisposalBa
 	if err := persistRecord(attempt, "quarantined.json"); err != nil {
 		return err
 	}
-	current, err := scanTree(tree, r.mount(), basis.RequiresPreservation())
-	if err != nil {
-		return err
-	}
 	if basis.RequiresPreservation() {
+		current, err := scanTree(tree, r.mount(), true)
+		if err != nil {
+			return err
+		}
 		admitted := map[string]TreeEntry{}
 		for _, e := range auth.Inventory {
 			admitted[e.Path] = e
@@ -658,26 +700,23 @@ func deleteTree(dir *os.File, mount string) error {
 	if _, err := dir.Seek(0, 0); err != nil {
 		return err
 	}
-	entries, err := dir.ReadDir(8193)
-	if err != nil && err != io.EOF {
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
 		return err
 	}
-	if len(entries) > 8192 {
-		return errors.New("removal inventory limit exceeded")
-	}
-	for _, e := range entries {
-		child, err := childDir(dir, e.Name(), false)
+	for _, name := range names {
+		child, err := childDir(dir, name, false)
 		if err == nil {
 			err = deleteTree(child, mount)
 			child.Close()
 			if err != nil {
 				return err
 			}
-			if err := unlinkDirectory(dir, e.Name()); err != nil {
+			if err := unlinkDirectory(dir, name); err != nil {
 				return err
 			}
 		} else if errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP) {
-			if err := syscall.Unlinkat(int(dir.Fd()), e.Name()); err != nil {
+			if err := syscall.Unlinkat(int(dir.Fd()), name); err != nil {
 				return err
 			}
 		} else {

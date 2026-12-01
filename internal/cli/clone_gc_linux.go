@@ -139,7 +139,12 @@ func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, 
 		}
 		return hold("cleanup_recovery_required", err)
 	}
-	if _, err := r.CheckTree(h, basis.RequiresPreservation()); err != nil {
+	if basis.RequiresPreservation() {
+		_, err = r.CheckTree(h, true)
+	} else {
+		err = r.CheckMounts(h)
+	}
+	if err != nil {
 		if _, ok := errors.AsType[*clonereclaim.UnsafeTreeError](err); !ok {
 			return fail("tree_probe_failed", err)
 		}
