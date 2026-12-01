@@ -35,10 +35,15 @@ type closeCleanup func(root string, md *run.Metadata) error
 type terminalCleanupError struct {
 	Project, Run, Status string
 	Err                  error
+	ownerRelease         bool
 }
 
 func (e *terminalCleanupError) Error() string {
-	return fmt.Sprintf("run %s/%s is %s; cleanup failed and resources were retained: %v", e.Project, e.Run, e.Status, e.Err)
+	detail := "cleanup failed and resources were retained"
+	if e.ownerRelease {
+		detail = "owner release failed"
+	}
+	return fmt.Sprintf("run %s/%s is %s; %s: %v", e.Project, e.Run, e.Status, detail, e.Err)
 }
 func (e *terminalCleanupError) Unwrap() error { return e.Err }
 

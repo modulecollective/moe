@@ -123,6 +123,13 @@ func (h *Handle) Release() error {
 	return nil
 }
 
+// ReleaseInto adds a release failure to a caller's named error result.
+func (h *Handle) ReleaseInto(result *error) {
+	if err := h.Release(); err != nil {
+		*result = errors.Join(*result, err)
+	}
+}
+
 // Owns reports whether h is a live guard for exactly this run.
 func (h *Handle) Owns(root, projectID, runID string) bool {
 	return h != nil && h.f != nil && h.Root == root && h.Project == projectID && h.Run == runID

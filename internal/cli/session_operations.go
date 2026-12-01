@@ -100,7 +100,7 @@ func sessionRecoveryOperation(discard bool) sharedOperation {
 		})
 }
 
-func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, discard bool, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
+func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, discard bool, origin *actionorigin.Origin, recovering bool) (_ conversation.ActionResult, err error) {
 	p, r, _, valid := recoveryBranch(q.Branch)
 	if !valid {
 		return conversation.ActionResult{}, refusal.Mark(fmt.Errorf("unparseable session branch %q", q.Branch))
@@ -127,7 +127,7 @@ func recoverSession(ctx context.Context, root string, q sessionRecoveryRequest, 
 	if err != nil {
 		return conversation.ActionResult{}, err
 	}
-	defer guard.Release()
+	defer guard.ReleaseInto(&err)
 	err = repolock.With(root, repolock.Options{Purpose: "session-recovery", Run: p + "/" + r}, func() error {
 		if found, err := receipt.read(&result); found || err != nil {
 			return err
@@ -269,7 +269,7 @@ var scopedSessionGCOperation = sharedMutation("", "Remove eligible orphan branch
 		return scopedSessionGC(ctx, root, q, origin, recovering)
 	})
 
-func scopedSessionGC(ctx context.Context, root string, q runTargetRequest, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
+func scopedSessionGC(ctx context.Context, root string, q runTargetRequest, origin *actionorigin.Origin, recovering bool) (_ conversation.ActionResult, err error) {
 	bound, err := origin.Bind(struct {
 		Kind string
 		Run  runTargetRequest
@@ -293,7 +293,7 @@ func scopedSessionGC(ctx context.Context, root string, q runTargetRequest, origi
 	if err != nil {
 		return conversation.ActionResult{}, err
 	}
-	defer guard.Release()
+	defer guard.ReleaseInto(&err)
 	err = repolock.With(root, repolock.Options{Purpose: "session-gc", Run: ref}, func() error {
 		if found, err := receipt.read(&result); found || err != nil {
 			return err

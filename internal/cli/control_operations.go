@@ -34,7 +34,7 @@ func controlOperation(kind runcontrol.Kind, description string) sharedOperation 
 	}
 	return sharedMutation("", description, props, required,
 		func(q controlRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
-		func(_ context.Context, root string, q controlRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
+		func(_ context.Context, root string, q controlRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (_ conversation.ActionResult, err error) {
 			bound, err := origin.Bind(struct {
 				Kind    runcontrol.Kind
 				Request controlRequest
@@ -63,14 +63,14 @@ func controlOperation(kind runcontrol.Kind, description string) sharedOperation 
 				if q.Revision < 1 {
 					return conversation.ActionResult{}, refusal.Mark(runcontrol.ErrStale)
 				}
-				guard, err := runowner.Acquire(root, q.Project, q.Run)
-				if err != nil {
-					return conversation.ActionResult{}, err
+				guard, acquireErr := runowner.Acquire(root, q.Project, q.Run)
+				if acquireErr != nil {
+					return conversation.ActionResult{}, acquireErr
 				}
-				defer guard.Release()
-				recorded, _, err := runcontrol.Resume(root, q.Project, q.Run, guard, req)
-				if err != nil {
-					return conversation.ActionResult{}, err
+				defer guard.ReleaseInto(&err)
+				recorded, _, resumeErr := runcontrol.Resume(root, q.Project, q.Run, guard, req)
+				if resumeErr != nil {
+					return conversation.ActionResult{}, resumeErr
 				}
 				if recorded.ID == "" {
 					return conversation.ActionResult{State: "unchanged", Reference: a.Target, Detail: "Run has no hold to release."}, nil

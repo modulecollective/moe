@@ -453,11 +453,11 @@ func MarkAdvanced(root, projectID, slug, docID string, options ...AdvanceOptions
 	}
 	// The guard before the repository lock, never the other way round.
 	if opts.Owner == nil {
-		h, err := runowner.Acquire(root, projectID, slug)
-		if err != nil {
-			return err
+		h, acquireErr := runowner.Acquire(root, projectID, slug)
+		if acquireErr != nil {
+			return acquireErr
 		}
-		defer func() { err = errors.Join(err, h.Release()) }()
+		defer h.ReleaseInto(&err)
 	} else if !opts.Owner.Owns(root, projectID, slug) {
 		return fmt.Errorf("runopen: advance %s/%s: owner handle is for a different run", projectID, slug)
 	}
@@ -635,7 +635,7 @@ func ReopenIdeaWithReceipt(root, projectID, slug string, bound trailers.Block) (
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, owner.Release()) }()
+	defer owner.ReleaseInto(&err)
 	md, err := run.LoadTarget(root, projectID, slug)
 	if err != nil {
 		return err
@@ -669,7 +669,7 @@ func ReopenIntentWithReceipt(root, projectID, slug string, bound trailers.Block)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, owner.Release()) }()
+	defer owner.ReleaseInto(&err)
 	md, err := run.LoadTarget(root, projectID, slug)
 	if err != nil {
 		return err

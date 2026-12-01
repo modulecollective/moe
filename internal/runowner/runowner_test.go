@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -314,5 +315,35 @@ func TestProbeLeavesNoLock(t *testing.T) {
 	mustBusy(t, root, false)
 	if err := lockExclusive(int(openGuard(t, root).Fd()), noSleep(t)); err != nil {
 		t.Fatalf("acquire right after a probe = %v", err)
+	}
+}
+
+func TestReleaseIntoPreservesOperationAndCloseFailure(t *testing.T) {
+	root := t.TempDir()
+	operationErr := errors.New("operation's original error")
+	for _, fail := range []bool{false, true} {
+		h, err := Acquire(root, "p", "r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fail {
+			// Close the real descriptor first so Release encounters the
+			// standard library's already-closed error.
+			if err := h.f.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err = func() (err error) {
+			defer h.ReleaseInto(&err)
+			return operationErr
+		}()
+		if fail {
+			if !errors.Is(err, operationErr) || !errors.Is(err, fs.ErrClosed) {
+				t.Fatalf("separate causes were lost: %v", err)
+			}
+		} else if err != operationErr {
+			t.Fatalf("successful release changed the operation error: %v", err)
+		}
+		mustBusy(t, root, false)
 	}
 }

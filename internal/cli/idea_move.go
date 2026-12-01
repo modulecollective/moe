@@ -40,7 +40,7 @@ var ideaMoveOperation = sharedMutation("", "Move the exact open idea to the name
 		return moveIdea(root, q, origin, recovering)
 	})
 
-func moveIdea(root string, q ideaMoveRequest, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
+func moveIdea(root string, q ideaMoveRequest, origin *actionorigin.Origin, recovering bool) (_ conversation.ActionResult, err error) {
 	if q.Project == q.Destination {
 		return conversation.ActionResult{}, refusal.Mark(fmt.Errorf("source and destination project are the same (%s)", q.Project))
 	}
@@ -59,11 +59,11 @@ func moveIdea(root string, q ideaMoveRequest, origin *actionorigin.Origin, recov
 	moved := conversation.ActionResult{State: "moved", Reference: dst}
 	fromRel, destRel := run.Dir(q.Project, q.Run), run.Dir(q.Destination, q.Run)
 	if !recovering {
-		owner, err := runowner.Acquire(root, q.Project, q.Run)
-		if err != nil {
-			return conversation.ActionResult{}, err
+		owner, acquireErr := runowner.Acquire(root, q.Project, q.Run)
+		if acquireErr != nil {
+			return conversation.ActionResult{}, acquireErr
 		}
-		defer owner.Release()
+		defer owner.ReleaseInto(&err)
 	}
 	result := moved
 	err = repolock.With(root, repolock.Options{Purpose: "idea-move", Run: dst}, func() error {

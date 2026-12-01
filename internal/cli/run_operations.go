@@ -72,12 +72,20 @@ func sharedRunChange(description, kind, state string, canPartiallyCommit bool,
 
 func closeRunOperation(workflow, subject string, cleanup closeCleanup) sharedOperation {
 	return sharedRunChange("Close this exact "+workflow+" run through the ordinary workflow.", workflow+"-close", "closed", !isCaptureWorkflow(workflow),
-		func(root string, q runTargetRequest, bound trailers.Block) error {
+		func(root string, q runTargetRequest, bound trailers.Block) (err error) {
 			owner, err := runowner.Acquire(root, q.Project, q.Run)
 			if err != nil {
 				return err
 			}
-			defer owner.Release()
+			defer func() {
+				if releaseErr := owner.Release(); releaseErr != nil {
+					if err == nil {
+						err = &terminalCleanupError{Project: q.Project, Run: q.Run, Status: run.StatusClosed, Err: releaseErr, ownerRelease: true}
+					} else {
+						err = errors.Join(err, releaseErr)
+					}
+				}
+			}()
 			return closeRunPreparedOwned(owner, root, workflow, subject, cleanup, nil, nil, q.Project, q.Run, io.Discard, bound)
 		})
 }
