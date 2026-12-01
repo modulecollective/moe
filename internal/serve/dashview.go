@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/sync"
 )
@@ -298,6 +299,11 @@ type servePanelVM struct {
 	// empty when there is nothing to say; State is empty when the drain
 	// has earned no row, which is every state but a live failure.
 	Push servePushVM
+	// GitPaused is a merge, pick, revert or rebase stopped in the
+	// bureaucracy root, during which every moe commit refuses. Zero when
+	// nothing is paused; otherwise the item rides the cluster before Push
+	// and the panel spends a row on it.
+	GitPaused gitPausedVM
 	// LastTick is how long ago the heartbeat last looked ("4m ago"), empty
 	// before the first one. It is the liveness a page of all-quiet tick
 	// entries used to communicate, in three words.
@@ -353,6 +359,13 @@ type servePushVM struct {
 	State  string
 	Detail string
 	Reason string
+}
+
+// gitPausedVM is the paused operation in the panel's words: Item is the
+// cluster item ("rebase paused"), Recovery the way out.
+type gitPausedVM struct {
+	Item     string
+	Recovery string
 }
 
 // serveEventVM is one line of the recent-activity list.
@@ -443,6 +456,13 @@ func (a *activity) panel(now time.Time) servePanelVM {
 	// Git's current queue outranks historical push outcomes, including a
 	// manual sync that recovers while serve still records a failure.
 	ahead, _ := sync.Unpushed(a.root)
+	// Read from git at render, like the ahead count, and before it on the
+	// line: the pause explains why the queue reads as it does. A probe that
+	// can't answer costs the item, not the page.
+	if p, _ := git.PausedOperation(a.root); p != nil {
+		vm.GitPaused = gitPausedVM{Item: p.Summary(), Recovery: p.Recovery()}
+		vm.Cluster += " · " + vm.GitPaused.Item
+	}
 	vm.Push.Item = dash.PushItem(now, true, ahead, a.pushFailSince)
 	if vm.Push.Item != "" {
 		vm.Cluster += " · " + vm.Push.Item

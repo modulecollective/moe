@@ -428,6 +428,51 @@ func TestServePanelSpendsARowOnARefusedPush(t *testing.T) {
 	}
 }
 
+// TestServePanelShowsAPausedOperation: a merge, pick, revert or rebase
+// stopped in the root refuses every moe commit, so the board's PULSE line
+// and /serve say so, read from git at render. The item sits before the
+// origin count, which a paused merge leaves real; /serve spends a
+// bureaucracy row above origin's with the way out. Aborting clears all
+// three.
+func TestServePanelShowsAPausedOperation(t *testing.T) {
+	root, _ := pusherFixture(t)
+	gittest.Pause(t, root, "merge", "side")
+	s := newTestServer(t, Options{
+		Addr: "127.0.0.1:0", Root: root, Dynamic: true,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+			return nil, 0, 0, nil, nil
+		},
+	})
+
+	cluster := s.activity.panel(time.Now()).Cluster
+	if !strings.HasSuffix(cluster, " · merge paused · 1 unpushed") {
+		t.Errorf("cluster = %q, want it to end with the pause then the queue", cluster)
+	}
+	if body := getBody(t, s, "/"); !strings.Contains(body, "data-serve-cluster>"+cluster+"</a>") {
+		t.Errorf("dash PULSE line did not carry %q:\n%s", cluster, body)
+	}
+	body := getBody(t, s, "/serve")
+	row := `<span class="slug">bureaucracy</span>
+        <span class="serve-state failed">merge paused</span>
+        <span class="note">moe commits refuse; git merge --continue or --abort</span>`
+	if !strings.Contains(body, row) {
+		t.Errorf("/serve did not spend the bureaucracy row:\n%s", body)
+	}
+	if !strings.Contains(body, " · merge paused · 1 unpushed)</span>") {
+		t.Errorf("/serve header did not carry the item before the queue:\n%s", body)
+	}
+
+	gittest.Run(t, root, "merge", "--abort")
+	if got := s.activity.panel(time.Now()).Cluster; strings.Contains(got, "paused") {
+		t.Errorf("cluster = %q after --abort", got)
+	}
+	for _, path := range []string{"/", "/serve"} {
+		if strings.Contains(getBody(t, s, path), "merge paused") {
+			t.Errorf("%s still shows the pause after --abort", path)
+		}
+	}
+}
+
 // TestServePanelNamesAnUnusableHost: the withheld state reads "held" on
 // every project, so /serve says why under its heading — and says nothing
 // when the host is fine.

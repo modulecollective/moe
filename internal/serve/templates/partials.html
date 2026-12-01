@@ -56,15 +56,24 @@
          and "why has nothing happened in alpha" has to be answerable
          here. Compact by exception — an all-auto board says nothing. */}}
     <h2><span>serve
-      {{if .Armed}}<span class="count">(armed · up {{.Up}}{{with .Host}} · {{.}}{{end}}{{if .NextSweep}} · next sweep in {{.NextSweep}}{{end}}{{if .LastTick}} · last tick {{.LastTick}}{{end}}{{if .Paused}} · {{.Paused}} paused{{end}}{{with .Push.Item}} · {{.}}{{end}})</span>
-      {{else}}<span class="count">(unarmed · up {{.Up}}{{if .Paused}} · {{.Paused}} paused{{end}}{{with .Push.Item}} · {{.}}{{end}})</span>{{end}}
+      {{if .Armed}}<span class="count">(armed · up {{.Up}}{{with .Host}} · {{.}}{{end}}{{if .NextSweep}} · next sweep in {{.NextSweep}}{{end}}{{if .LastTick}} · last tick {{.LastTick}}{{end}}{{if .Paused}} · {{.Paused}} paused{{end}}{{with .GitPaused.Item}} · {{.}}{{end}}{{with .Push.Item}} · {{.}}{{end}})</span>
+      {{else}}<span class="count">(unarmed · up {{.Up}}{{if .Paused}} · {{.Paused}} paused{{end}}{{with .GitPaused.Item}} · {{.}}{{end}}{{with .Push.Item}} · {{.}}{{end}})</span>{{end}}
     </span></h2>
     {{with .HostError}}<p class="serve-state failed">{{.}}</p>{{end}}
-    {{if or .Projects .QuietCount .Push.State}}
+    {{if or .Projects .QuietCount .Push.State .GitPaused.Item}}
     <ul class="rows">
       {{/* The drain to origin, above the projects: it is board-wide, and
            it only appears when origin is refusing the push. Same row
-           shape and same `failed` styling as a project in trouble. */}}
+           shape and same `failed` styling as a project in trouble. A Git
+           operation paused in the root goes above it: while it holds,
+           nothing new reaches the queue. */}}
+      {{with .GitPaused.Item}}
+      <li class="row">
+        <span class="slug">bureaucracy</span>
+        <span class="serve-state failed">{{.}}</span>
+        <span class="note">moe commits refuse; {{$.GitPaused.Recovery}}</span>
+      </li>
+      {{end}}
       {{if .Push.State}}
       <li class="row">
         <span class="slug">origin</span>
@@ -109,7 +118,7 @@
       </li>
       {{end}}
     </ul>
-    {{else if and (not .Projects) (not .QuietCount) (not .Push.State)}}<p class="empty">nothing yet — no tick has run</p>{{end}}
+    {{else if and (not .Projects) (not .QuietCount) (not .Push.State) (not .GitPaused.Item)}}<p class="empty">nothing yet — no tick has run</p>{{end}}
   </section>
 {{end}}
 

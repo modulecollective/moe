@@ -838,17 +838,21 @@ the board. `moe ui` reads the snapshot serve keeps on disk and carries its
 status on the section's first line — armed or not, how long it has been up, when
 the next tick lands. The same line reports `N unpushed` while commits are
 waiting and `push failing 12m · 3 unpushed` when origin is refusing; the Console
-logs git's reason. An empty queue stays quiet. The count comes from git at
-render, so it is honest about a serve that has crashed or was never running; the
-rest comes from the pusher's own record. The web dash's PULSE section carries
-the same line and refreshes every five seconds while visible, plus on return to
-the tab. Without JavaScript, reload refreshes status. The status line links to
-`/serve` for the trace of recent tick decisions and failed sweep output tails.
-Repeated identical tick decisions can share one row, dated by the latest tick
-and showing the count and first occurrence (for example, `48 ticks, first 4h
-ago`). Quiet ticks add no rows, and a sweep event separates groups. That
-trace is the running process's memory rather than history — a restart starts it
-over, and the durable record of a sweep is still the run it opened.
+logs git's reason. An empty queue stays quiet. A merge, cherry-pick, revert or
+rebase stopped in the bureaucracy root reads `rebase paused` (or the operation's
+name) ahead of the queue, and the Console names the way out, because every moe
+commit refuses until it is finished or aborted. The count and the pause come
+from git at render, so they are honest about a serve that has crashed or was
+never running; the rest comes from the pusher's own record. The web dash's PULSE
+section carries the same line and refreshes every five seconds while visible,
+plus on return to the tab. Without JavaScript, reload refreshes status. The
+status line links to `/serve` for the trace of recent tick decisions and failed
+sweep output tails. Repeated identical tick decisions can share one row, dated
+by the latest tick and showing the count and first occurrence (for example, `48
+ticks, first 4h ago`). Quiet ticks add no rows, and a sweep event separates
+groups. That trace is the running process's memory rather than history — a
+restart starts it over, and the durable record of a sweep is still the run it
+opened.
 
 The tick decides nothing. It only asks the question you used to ask by typing a
 verb — everything about what a sweep may *do* is unchanged, including the
