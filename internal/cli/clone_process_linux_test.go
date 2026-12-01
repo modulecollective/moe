@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/git/gittest"
@@ -192,6 +193,17 @@ func startCloneTTY(t *testing.T, root string, args ...string) (*exec.Cmd, *os.Fi
 	return cmd, master, &screen, done
 }
 
+// foregroundGroup reports the terminal's foreground process group, read
+// through the PTY master.
+func foregroundGroup(t *testing.T, master *os.File) int32 {
+	t.Helper()
+	var pgrp int32
+	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, master.Fd(), syscall.TIOCGPGRP, uintptr(unsafe.Pointer(&pgrp))); errno != 0 {
+		t.Fatal(errno)
+	}
+	return pgrp
+}
+
 func TestCloneCLITTYJobControlInterruptAndExitCode(t *testing.T) {
 	root, _ := gcFixture(t, run.StatusInProgress, time.Now().UTC())
 	t.Setenv("SHELL", "/bin/bash")
@@ -202,15 +214,22 @@ func TestCloneCLITTYJobControlInterruptAndExitCode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("printf '__ready__\\n'; sleep 20\n")
+	// The job prints the marker only once its own group holds the terminal
+	// (fields 5 and 8 of /proc/self/stat). A marker printed by the shell
+	// itself can beat the handover, and a Ctrl-Z in that gap reaches the
+	// interactive shell, which ignores it.
+	write("sh -c 'while read -r _ _ _ _ pgrp _ _ tpgid _ </proc/self/stat; [ \"$pgrp\" != \"$tpgid\" ]; do :; done; printf \"__ready__\\n\"; exec sleep 20'\n")
 	// Match only the marker's trailing CRLF. The typed command's echo has a
 	// literal backslash-n there, and bash with bracketed paste precedes the
 	// output with an escape sequence and a bare CR rather than CRLF.
 	waitCloneCondition(t, "foreground command", func() bool { return strings.Contains(screen.String(), "__ready__\r\n") })
+	job := foregroundGroup(t, master)
 	write("\x1a")
 	waitCloneCondition(t, "stopped foreground job", func() bool { return strings.Contains(screen.String(), "Stopped") })
+	waitCloneCondition(t, "shell to reclaim the terminal", func() bool { return foregroundGroup(t, master) != job })
 	write("fg\n")
-	time.Sleep(100 * time.Millisecond)
+	// A Ctrl-C typed before fg hands the terminal back would reach the shell.
+	waitCloneCondition(t, "resumed job to own the terminal", func() bool { return foregroundGroup(t, master) == job })
 	write("\x03")
 	write("printf '__recovered__\\n'; exit 7\n")
 	select {
