@@ -330,7 +330,7 @@ described under [Chore definitions](#chore-definitions) and `Ctrl-S` saves it,
 refusing if the definition changed meanwhile. `:new-chore <project>/<name>`
 opens a blank form and adds the chore on save. `:delete` asks, then removes the
 definition. `o` (or `:open`) opens the chore's run now, ahead of its schedule,
-and selects it; it starts nothing. Skip stays `moe chore skip`.
+and selects it without starting an agent.
 
 Closed ideas and intents remain selectable with their full capture text
 scrollable in the details. Closed intents appear under `COMPLETED` like any
