@@ -134,15 +134,21 @@ func WithIndex(dir, index string, args ...string) (string, error) {
 	return string(stdout), nil
 }
 
+// OutputInput is Output with body on stdin. Writing commands (hash-object -w)
+// get the index-lock retry budget like Run.
+func OutputInput(dir string, body []byte, args ...string) (string, error) {
+	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, writeRetryCap, 0, body)
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stderr)))
+	}
+	return string(stdout), nil
+}
+
 // FilteredBlob applies the same path-based conversion as git add and stores
 // the result as an unreferenced blob. It does not update the index.
 func FilteredBlob(dir, path string, body []byte) (string, error) {
-	args := []string{"hash-object", "-w", "--path=" + path, "--stdin"}
-	out, stderr, err := execGitLimited(context.Background(), dir, args, false, writeRetryCap, 0, body)
-	if err != nil {
-		return "", fmt.Errorf("git hash-object %s: %w (%s)", path, err, strings.TrimSpace(string(stderr)))
-	}
-	return strings.TrimSpace(string(out)), nil
+	out, err := OutputInput(dir, body, "hash-object", "-w", "--path="+path, "--stdin")
+	return strings.TrimSpace(out), err
 }
 
 // SparseIncluded reports which of the supplied paths match the worktree's
