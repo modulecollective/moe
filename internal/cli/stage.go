@@ -1631,10 +1631,9 @@ func stageLockOptions(in stageTurnInputs, half string) repolock.Options {
 		budget = repolock.CronBudget
 	}
 	return repolock.Options{
-		Purpose:   in.LockPurpose + "-" + half,
-		Run:       in.Project + "/" + in.RunSlug,
-		Budget:    budget,
-		Heartbeat: true,
+		Purpose: in.LockPurpose + "-" + half,
+		Run:     in.Project + "/" + in.RunSlug,
+		Budget:  budget,
 	}
 }
 

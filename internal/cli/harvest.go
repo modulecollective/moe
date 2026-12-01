@@ -143,9 +143,6 @@ func harvestRunInProcess(root, workflow, projectID, runID string, extra ...trail
 	return repolock.With(root, repolock.Options{
 		Purpose: workflow + "-harvest",
 		Run:     projectID + "/" + runID,
-		// A harvest commits once per created idea and lore file, so a
-		// long file can outlast StaleThreshold.
-		Heartbeat: true,
 	}, func() error {
 		if err := requireProject(root, projectID); err != nil {
 			return err

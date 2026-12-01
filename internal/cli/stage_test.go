@@ -1336,9 +1336,6 @@ func TestStageLockBudgetTracksWhoIsWaiting(t *testing.T) {
 				if got.Run != "moe/r" {
 					t.Errorf("stage-%s run = %q, want moe/r", half, got.Run)
 				}
-				if !got.Heartbeat {
-					t.Errorf("stage-%s dropped the heartbeat; a long hold reads as crashed without it", half)
-				}
 			}
 		})
 	}

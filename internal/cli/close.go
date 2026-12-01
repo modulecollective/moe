@@ -307,8 +307,6 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 		return repolock.With(root, repolock.Options{
 			Purpose: workflow + "-close",
 			Run:     projectID + "/" + runID,
-			// Feedback harvest can outlast the ordinary stale threshold.
-			Heartbeat: true,
 		}, mutate)
 	})
 	if err != nil {

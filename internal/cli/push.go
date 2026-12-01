@@ -840,8 +840,6 @@ func mergePath(root string, md *run.Metadata, pj *project.Metadata, clonePath, b
 	err = repolock.With(root, repolock.Options{
 		Purpose: "push-harvest",
 		Run:     md.Project + "/" + md.ID,
-		// One commit per created idea and lore file. See runClose.
-		Heartbeat: true,
 	}, func() error {
 		paths, err := harvestTerminal(root, md)
 		if err != nil || len(paths) == 0 {
@@ -904,10 +902,6 @@ func mergePath(root string, md *run.Metadata, pj *project.Metadata, clonePath, b
 	err = repolock.With(root, repolock.Options{
 		Purpose: "push-merge",
 		Run:     md.Project + "/" + md.ID,
-		// sync.BumpOne fetches the project submodule from its remote
-		// inside this window — the one journal lock window that still
-		// spans the network after the push moved to serve.
-		Heartbeat: true,
 	}, func() error {
 		// The flip goes first, ahead of journal content preparation: the
 		// pending-marker resume below is gated on run.json reading

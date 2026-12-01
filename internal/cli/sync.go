@@ -74,10 +74,6 @@ func doSync(root string, stdout, stderr io.Writer) error {
 	if err := repolock.With(root, repolock.Options{
 		Purpose: "sync",
 		Budget:  repolock.CronBudget,
-		// The pull and BumpProjectPointers' per-submodule fetches sit
-		// on the network inside this window, so it needs the heartbeat
-		// to stay distinguishable from a crashed holder.
-		Heartbeat: true,
 	}, func() error {
 		return syncWorktree(root, stdout, stderr)
 	}); err != nil {

@@ -524,7 +524,6 @@ func TestConcurrentAcquireExclusivity(t *testing.T) {
 func TestHeartbeatRewritesHeartbeatAt(t *testing.T) {
 	root := t.TempDir()
 	opts := silentOpts("long")
-	opts.Heartbeat = true
 	l, err := Acquire(root, opts)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
@@ -553,7 +552,6 @@ func TestHeartbeatRewritesHeartbeatAt(t *testing.T) {
 func TestBeatDetectsTakeover(t *testing.T) {
 	root := t.TempDir()
 	opts := silentOpts("holder")
-	opts.Heartbeat = true
 	l, err := Acquire(root, opts)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
@@ -935,40 +933,28 @@ func TestNestedAcquireFailsFast(t *testing.T) {
 }
 
 // TestNestedWithFailsFast covers the historic chore-open shape: With
-// inside With. The inner fn must never run, both for a plain outer
-// hold and for a heartbeated one (which would otherwise keep the
-// record fresh and burn the nested caller's whole budget).
+// inside With. The inner fn must never run; the outer hold's heartbeat
+// keeps its record fresh, so waiting would burn the nested caller's
+// whole budget.
 func TestNestedWithFailsFast(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		heartbeat bool
-	}{
-		{"plain", false},
-		{"heartbeat", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			outerOpts := silentOpts("outer")
-			outerOpts.Heartbeat = tc.heartbeat
-			innerRan := false
-			err := With(root, outerOpts, func() error {
-				inner := silentOpts("nested")
-				inner.Sleep = func(d time.Duration) {
-					t.Fatalf("nested With slept %s; want immediate NestedError", d)
-				}
-				return With(root, inner, func() error {
-					innerRan = true
-					return nil
-				})
-			})
-			var ne *NestedError
-			if !errors.As(err, &ne) {
-				t.Fatalf("error = %v, want *NestedError", err)
-			}
-			if innerRan {
-				t.Error("inner fn ran despite nested acquisition")
-			}
+	root := t.TempDir()
+	innerRan := false
+	err := With(root, silentOpts("outer"), func() error {
+		inner := silentOpts("nested")
+		inner.Sleep = func(d time.Duration) {
+			t.Fatalf("nested With slept %s; want immediate NestedError", d)
+		}
+		return With(root, inner, func() error {
+			innerRan = true
+			return nil
 		})
+	})
+	var ne *NestedError
+	if !errors.As(err, &ne) {
+		t.Fatalf("error = %v, want *NestedError", err)
+	}
+	if innerRan {
+		t.Error("inner fn ran despite nested acquisition")
 	}
 }
 
@@ -1124,5 +1110,160 @@ func TestSamePidNS(t *testing.T) {
 	}
 	if SamePidNS("pid:[1]") {
 		t.Error(`SamePidNS("pid:[1]") = true; a foreign handle is unanswerable`)
+	}
+}
+
+// fakeClock is a shared, settable clock for tests where a holder's
+// heartbeat loop and a contending acquirer must agree on "now".
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// lockedWriter is a Logger the heartbeat goroutine may write to while
+// the test reads it.
+type lockedWriter struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
+}
+
+func (w *lockedWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
+
+// waitForHeartbeat polls the on-disk record until heartbeat_at equals
+// want — the real loop ticking, not a direct beat() call.
+func waitForHeartbeat(t *testing.T, lockPath string, want time.Time) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		rec, err := readRecord(lockPath)
+		if err == nil && rec.HeartbeatAt.Equal(want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("heartbeat_at never reached %s (last: %+v, err %v); the hold is not beating", want, rec, err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestPlainHoldSurvivesPastStaleThreshold: a hold that sets no option
+// at all still beats, so a slow holder outliving StaleThreshold is not
+// taken over by a second acquirer.
+func TestPlainHoldSurvivesPastStaleThreshold(t *testing.T) {
+	root := t.TempDir()
+	lockPath := filepath.Join(root, ".moe", "lock")
+	clock := &fakeClock{now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
+
+	holderOpts := silentOpts("slow-holder")
+	holderOpts.Hostname = staticHost("host-a")
+	holderOpts.Now = clock.Now
+	holderOpts.heartbeatInterval = 2 * time.Millisecond
+	held, err := Acquire(root, holderOpts)
+	if err != nil {
+		t.Fatalf("holder Acquire: %v", err)
+	}
+	defer held.Release()
+
+	clock.Advance(StaleThreshold + 10*time.Second)
+	waitForHeartbeat(t, lockPath, clock.Now())
+
+	var log lockedWriter
+	waiterOpts := silentOpts("waiter")
+	waiterOpts.Hostname = staticHost("host-b")
+	waiterOpts.Now = clock.Now
+	waiterOpts.Sleep = clock.Advance // well under StaleThreshold in total
+	waiterOpts.Budget = time.Second
+	waiterOpts.Logger = &log
+	l, err := Acquire(root, waiterOpts)
+	if err == nil {
+		l.Release()
+		t.Fatal("waiter took the lock from a live, beating holder")
+	}
+	var to *TimeoutError
+	if !errors.As(err, &to) {
+		t.Fatalf("err = %v, want *TimeoutError", err)
+	}
+	if strings.Contains(log.String(), "taking over") {
+		t.Errorf("waiter logged a takeover: %q", log.String())
+	}
+	rec, err := readRecord(lockPath)
+	if err != nil {
+		t.Fatalf("readRecord: %v", err)
+	}
+	if rec.Purpose != "slow-holder" {
+		t.Errorf("disk record purpose = %q, want the holder's", rec.Purpose)
+	}
+}
+
+// TestReleaseStopsTheHeartbeat: once Release returns, no beat runs —
+// nothing reappears in .moe/ and the loop logs nothing about a lost
+// lock.
+func TestReleaseStopsTheHeartbeat(t *testing.T) {
+	root := t.TempDir()
+	clock := &fakeClock{now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
+	var log lockedWriter
+	opts := silentOpts("short")
+	opts.Now = clock.Now
+	opts.Logger = &log
+	opts.heartbeatInterval = time.Millisecond
+	l, err := Acquire(root, opts)
+	if err != nil {
+		t.Fatalf("Acquire: %v", err)
+	}
+	if err := l.Release(); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	clock.Advance(StaleThreshold)
+	time.Sleep(50 * time.Millisecond) // dozens of would-be ticks
+
+	entries, err := os.ReadDir(filepath.Join(root, ".moe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() == "lock" || strings.HasPrefix(e.Name(), "lock.tmp") {
+			t.Errorf("%s reappeared in .moe/ after Release", e.Name())
+		}
+	}
+	if got := log.String(); got != "" {
+		t.Errorf("heartbeat logged after Release: %q", got)
+	}
+}
+
+func TestTimeoutErrorNamesTheHoldAge(t *testing.T) {
+	err := &TimeoutError{
+		Path: "/r/.moe/lock",
+		Holder: Record{
+			Owner:       "host-a/42",
+			Purpose:     "hung",
+			AcquiredAt:  time.Now().Add(-3*time.Minute - 12*time.Second),
+			HeartbeatAt: time.Now().Add(-2 * time.Second),
+		},
+	}
+	want := `repolock: timed out waiting for /r/.moe/lock (held by host-a/42 for "hung" since 3m12s ago, heartbeat 2s ago)`
+	if got := err.Error(); got != want {
+		t.Errorf("Error() =\n  %s\nwant\n  %s", got, want)
 	}
 }

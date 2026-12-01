@@ -2,17 +2,20 @@
 //
 // A single lock file at <root>/.moe/lock gates every moe code path that
 // inspects-and-mutates the working tree. Acquire writes a JSON record
-// naming the holder; Release removes the file. A long holder may opt
-// into a heartbeat goroutine that rewrites heartbeat_at every few
-// seconds so other callers can distinguish "someone is working" from
-// "someone crashed mid-op."
+// naming the holder; Release removes the file. Every hold runs a
+// heartbeat goroutine that rewrites heartbeat_at every few seconds, so
+// other callers can distinguish "someone is working" from "someone
+// crashed mid-op" without each call site predicting how long it holds.
 //
-// Staleness rules (design: short numbers, because no holder should keep
-// the lock for more than a few seconds):
+// Staleness rules — stale means dead (or not being scheduled), never
+// merely slow:
 //
 //   - heartbeat_at older than StaleThreshold → stale, next acquirer
 //     takes over.
 //   - owner names a pid on the same host that isn't running → stale.
+//
+// A holder that is alive but hung keeps the lock: other acquirers time
+// out with a TimeoutError naming the pid and how long it has held.
 //
 // Lock scope is one-per-repo, not per-run. Bureaucracy ops are short
 // and serializing them is fine; stage sessions escape the single-writer
@@ -45,8 +48,8 @@ import (
 	"github.com/modulecollective/moe/internal/journal"
 )
 
-// Default timing knobs. Short numbers on purpose: anything longer than
-// a few seconds is a bug we want to surface fast.
+// Default timing knobs. Short numbers on purpose: a crashed holder
+// should be recovered from within seconds.
 const (
 	// DefaultBudget caps how long an interactive caller waits for a
 	// contended lock before giving up.
@@ -55,12 +58,13 @@ const (
 	// DefaultBudget because no human is watching and deferring a tick
 	// is worse than waiting a minute.
 	CronBudget = 5 * time.Minute
-	// HeartbeatInterval is how often a long-holding lock rewrites
+	// HeartbeatInterval is how often every held lock rewrites
 	// heartbeat_at.
 	HeartbeatInterval = 5 * time.Second
 	// StaleThreshold is the heartbeat age past which a holder is
-	// declared stale and may be taken over. Four heartbeat intervals
-	// gives a missed heartbeat or two of slack.
+	// declared dead and may be taken over. Four heartbeat intervals
+	// gives a missed heartbeat or two of slack; a hold's length plays
+	// no part, since every hold beats.
 	StaleThreshold = 20 * time.Second
 )
 
@@ -91,11 +95,6 @@ type Options struct {
 	// Budget is the maximum wall-clock time Acquire will wait for a
 	// contended lock. Defaults to DefaultBudget.
 	Budget time.Duration
-	// Heartbeat requests a background goroutine that rewrites
-	// heartbeat_at every HeartbeatInterval so other acquirers
-	// distinguish us from a crashed holder. Only worth setting for
-	// holders that keep the lock longer than StaleThreshold.
-	Heartbeat bool
 	// Now is injected for deterministic tests. Defaults to time.Now.
 	Now func() time.Time
 	// Sleep is injected for deterministic tests. Defaults to time.Sleep.
@@ -110,6 +109,11 @@ type Options struct {
 	// Logger receives takeover and heartbeat-loss messages. Defaults
 	// to os.Stderr. Set io.Discard in tests that shouldn't spew.
 	Logger io.Writer
+
+	// heartbeatInterval is the heartbeat tick, HeartbeatInterval
+	// unless a test in this package shortens it to watch the real loop
+	// tick without waiting out the wall clock.
+	heartbeatInterval time.Duration
 }
 
 // Lock is an acquired lock on <root>/.moe/lock. Release it exactly once.
@@ -134,8 +138,13 @@ type TimeoutError struct {
 
 func (e *TimeoutError) Error() string {
 	age := ""
+	if !e.Holder.AcquiredAt.IsZero() {
+		// Every hold beats, so the heartbeat age alone is always a few
+		// seconds; the hold's age is what tells a hung holder apart.
+		age = fmt.Sprintf(" since %s ago", time.Since(e.Holder.AcquiredAt).Round(time.Second))
+	}
 	if !e.Holder.HeartbeatAt.IsZero() {
-		age = fmt.Sprintf(", heartbeat %s ago", time.Since(e.Holder.HeartbeatAt).Round(time.Second))
+		age += fmt.Sprintf(", heartbeat %s ago", time.Since(e.Holder.HeartbeatAt).Round(time.Second))
 	}
 	return fmt.Sprintf("repolock: timed out waiting for %s (held by %s for %q%s)",
 		e.Path, e.Holder.Owner, e.Holder.Purpose, age)
@@ -294,9 +303,9 @@ func With(root string, opts Options, fn func() error) error {
 	return fn()
 }
 
-// Release removes the lock file and stops the heartbeat goroutine (if
-// any). Safe on a nil receiver and idempotent — calling twice is a
-// no-op after the first success.
+// Release stops the heartbeat goroutine and removes the lock file.
+// Safe on a nil receiver and idempotent — calling twice is a no-op
+// after the first success.
 func (l *Lock) Release() error {
 	if l == nil {
 		return nil
@@ -311,10 +320,8 @@ func (l *Lock) Release() error {
 	doneHB := l.doneHB
 	l.mu.Unlock()
 
-	if stopHB != nil {
-		close(stopHB)
-		<-doneHB
-	}
+	close(stopHB)
+	<-doneHB
 	return l.removeIfOwned()
 }
 
@@ -422,6 +429,9 @@ func applyDefaults(opts Options) Options {
 	if opts.Logger == nil {
 		opts.Logger = os.Stderr
 	}
+	if opts.heartbeatInterval <= 0 {
+		opts.heartbeatInterval = HeartbeatInterval
+	}
 	return opts
 }
 
@@ -457,9 +467,7 @@ func tryCreate(path string, rec Record, opts Options) (*Lock, error) {
 		return nil, err
 	}
 	l := &Lock{path: path, rec: rec, opts: opts}
-	if opts.Heartbeat {
-		l.startHeartbeat()
-	}
+	l.startHeartbeat()
 	return l, nil
 }
 
@@ -551,7 +559,7 @@ func (l *Lock) startHeartbeat() {
 
 func (l *Lock) heartbeatLoop() {
 	defer close(l.doneHB)
-	t := time.NewTicker(HeartbeatInterval)
+	t := time.NewTicker(l.opts.heartbeatInterval)
 	defer t.Stop()
 	for {
 		select {

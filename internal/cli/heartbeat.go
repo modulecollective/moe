@@ -739,9 +739,8 @@ func (g *heartbeatGate) reap(log io.Writer) {
 		completed := false
 		tip := ""
 		err := g.withRepo(repolock.Options{
-			Purpose:   "heartbeat-reap",
-			Run:       s.Project + "/" + s.Run,
-			Heartbeat: true,
+			Purpose: "heartbeat-reap",
+			Run:     s.Project + "/" + s.Run,
 		}, func() error {
 			// Admission may have resumed or replaced this candidate since
 			// selection. Only the current registered worktree and claim
@@ -905,12 +904,7 @@ func (g *heartbeatGate) gc(log io.Writer) {
 	if candidates.empty() {
 		return
 	}
-	lockOptions := repolock.Options{
-		Purpose: "session-gc",
-		// A pass with many candidates can outlive the stale threshold,
-		// and a lock read as crashed is a lock somebody takes over.
-		Heartbeat: true,
-	}
+	lockOptions := repolock.Options{Purpose: "session-gc"}
 	reaped, reapErrs, err := sessionGCPassWithLock(g.root, log, func(fn func() error) error {
 		return g.withRepo(lockOptions, fn)
 	})
