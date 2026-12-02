@@ -108,8 +108,8 @@ MoE's memory improves through a few explicit channels:
 
 ## How Agents Are Steered
 
-MoE assembles an instruction preamble fresh for every turn. The important
-inputs are plain markdown:
+MoE assembles a prompt fresh for every turn. The important inputs are plain
+markdown:
 
 - `workflows/<workflow>/<stage>.md` defines the lens for the current stage.
 - The stage-location header says where the run is in the ladder and what the
@@ -128,8 +128,14 @@ inputs are plain markdown:
   explicitly because the agent's working directory may be the bureaucracy
   rather than the target repo.
 
-The rule is simple: if the agent keeps making the same kind of mistake, prefer
-editing the markdown it reads over adding Go code.
+Those inputs state what a stage must deliver and share context; they do not
+tell the agent how to work. A sentence in model-facing markdown stays only if
+it states the deliverable and what its consumer needs, a contract the harness
+parses or enforces, what a verdict commits the run to, a boundary, or an
+environment fact the agent cannot derive from where it stands. When an agent
+keeps making the same kind of mistake, the repair is a contract, a gate or
+better context first; a restored sentence of technique cites the failing
+transcript.
 
 ## Skills
 

@@ -36,6 +36,33 @@ the sections `internal/cli/stage_prompt.go` generates.
   in `docs/reference.md` stays at about eight lines (synopsis, what
   it's for, a link); anything longer gets its own section.
 
+## Editing model-facing prompts
+
+The stage fragments under `workflows/`, the sections
+`internal/cli/stage_prompt.go` generates, the skills and every other
+prompt moe hands an agent follow one rule: say what, not how. A sentence
+stays only if it states one of:
+
+1. the deliverable — what the stage must leave, and what its consumer
+   needs from it;
+2. a harness contract — anything the binary parses, resets, refuses or
+   acts on (gate grammar, canvas names and required sections, commit
+   requirements, entry grammars);
+3. what a verdict (`ready`, `blocked`, `close`, `escalate`, `ship`)
+   commits the run to, and the bar for it;
+4. a boundary — what the stage may and may not touch;
+5. an environment fact the agent cannot derive from where it stands.
+
+Everything else goes: how to think, design, code, test or write;
+persona and tone; a rule's rationale; a restatement of another section.
+A rule's history does not earn it a place. If a cut sentence turns out
+to matter, repair with a contract, a gate or better context first, and
+restore the sentence only with the failing transcript cited.
+
+Required kickoff actions and filing-time rules stay inline in the
+always-on prompt; a skill name or path does not guarantee its body gets
+read. Detailed, task-dependent procedure belongs in an on-demand skill.
+
 ## Before you say you're done
 
 **Run `gofmt -l -w . && go vet ./...` at the end of every round of Go
