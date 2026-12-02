@@ -195,7 +195,7 @@ func TestReconcileCommitFailureLeavesRunPushed(t *testing.T) {
 	failCommits(t, f.root)
 
 	var stdout, stderr bytes.Buffer
-	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, &stdout, &stderr); err == nil {
+	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err == nil {
 		t.Fatalf("reconcile succeeded despite a failing commit; stdout=%q", stdout.String())
 	}
 

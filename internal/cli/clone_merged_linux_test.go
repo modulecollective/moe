@@ -451,7 +451,7 @@ func TestMergedTerminalCleanupDisposesHookOutput(t *testing.T) {
 				writeFile(t, filepath.Join(resources.clone, "local-notes"), "disposable")
 				fakeGh(t, map[string]string{sf.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`})
 				var out, errb strings.Builder
-				moved, err := reconcilePushedRuns(root, "", &out, &errb)
+				moved, err := reconcilePushedRuns(root, "", reconcileVia{}, &out, &errb)
 				if err != nil || moved != 1 || !strings.Contains(out.String(), "pushed -> merged") {
 					t.Fatalf("reconcile: %d %v %s %s", moved, err, &out, &errb)
 				}
@@ -507,7 +507,7 @@ func TestMergedTerminalTeardownFailureCanRetryGC(t *testing.T) {
 			} else {
 				fakeGh(t, map[string]string{sf.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`})
 				var out, errb strings.Builder
-				moved, err := reconcilePushedRuns(root, "", &out, &errb)
+				moved, err := reconcilePushedRuns(root, "", reconcileVia{}, &out, &errb)
 				if moved != 1 || err == nil || !strings.Contains(out.String(), "pushed -> merged") || !strings.Contains(err.Error(), "is merged; cleanup failed") || !strings.Contains(err.Error(), "teardown_failed") {
 					t.Fatalf("reconcile failure: %d %v %s %s", moved, err, &out, &errb)
 				}

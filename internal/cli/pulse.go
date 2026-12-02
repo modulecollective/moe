@@ -205,7 +205,7 @@ func reconcileAtPulse(root, projectID string, pi *pulseInterrupt, stdout, stderr
 	if pi.interrupted() {
 		return
 	}
-	if _, err := reconcilePushedRuns(root, projectID, stdout, stderr); err != nil {
+	if _, err := reconcilePushedRuns(root, projectID, reconcileVia{}, stdout, stderr); err != nil {
 		moePrintf(stderr, "pulse: reconcile pushed runs for %s: %v\n", projectID, err)
 	}
 }

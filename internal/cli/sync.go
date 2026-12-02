@@ -84,7 +84,7 @@ func doSync(root string, stdout, stderr io.Writer) error {
 	// closed, flip the run's status and clean up the branch + sandbox
 	// so the end state matches the direct-merge path. The walk holds
 	// no lock while it talks to GitHub — see reconcileOnePushedRun.
-	if _, err := reconcilePushedRuns(root, "" /*all projects*/, stdout, stderr); err != nil {
+	if _, err := reconcilePushedRuns(root, "" /*all projects*/, reconcileVia{}, stdout, stderr); err != nil {
 		return err
 	}
 
@@ -176,7 +176,7 @@ func syncWorktree(root string, stdout, stderr io.Writer) error {
 // itself, one short window per transition, and holds none of it while
 // it talks to GitHub. A sweep over a project with nothing pushed
 // touches neither the lock nor the network.
-func reconcilePushedRuns(root, projectID string, stdout, stderr io.Writer) (int, error) {
+func reconcilePushedRuns(root, projectID string, via reconcileVia, stdout, stderr io.Writer) (int, error) {
 	mds, err := run.Scan(root)
 	if err != nil {
 		return 0, fmt.Errorf("moe sync: scan runs: %w", err)
@@ -198,7 +198,7 @@ func reconcilePushedRuns(root, projectID string, stdout, stderr io.Writer) (int,
 		if projectID != "" && md.Project != projectID {
 			continue
 		}
-		ok, err := reconcileOnePushedRun(root, md, stdout, stderr)
+		ok, err := reconcileOnePushedRun(root, md, via, stdout, stderr)
 		if ok {
 			moved++
 		}
@@ -207,6 +207,20 @@ func reconcilePushedRuns(root, projectID string, stdout, stderr io.Writer) (int,
 		}
 	}
 	return moved, nil
+}
+
+// reconcileVia is what a long-lived caller supplies so the walk can run
+// in its process. The zero value is a standalone CLI process: no journal
+// gate, consent read from the process's ride state.
+//
+// Serve needs both fields. Its own writers queue on a journal gate ahead
+// of repolock, and repolock refuses a second acquisition in the same
+// process, so every locked section here must enter through that gate.
+// And ride state is process-global, which a concurrent serve cannot
+// set, so the clock's consent mark is passed in rather than read.
+type reconcileVia struct {
+	gate    journalWriteGate
+	consent string
 }
 
 // reconcileOnePushedRun asks GitHub about one pushed run's PR and
@@ -220,7 +234,7 @@ func reconcilePushedRuns(root, projectID string, stdout, stderr io.Writer) (int,
 // the disk mutation of an actual transition takes the repository lock,
 // in finalizePushedRun. Everything that ends in warn-and-skip returns
 // before either is reached.
-func reconcileOnePushedRun(root string, md *run.Metadata, stdout, stderr io.Writer) (bool, error) {
+func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdout, stderr io.Writer) (bool, error) {
 	prURL := push.TrailerValue(root, md.Project, md.ID, "MoE-PR")
 	if prURL == "" {
 		// No MoE-PR trailer on record despite StatusPushed. Flag and
@@ -290,14 +304,14 @@ func reconcileOnePushedRun(root string, md *run.Metadata, stdout, stderr io.Writ
 	if err := clonereclaim.CheckRunRecovery(owner); err != nil {
 		return false, err
 	}
-	if _, err := cloneRunState(owner, nil); err != nil {
+	if _, err := cloneRunState(owner, via.gate); err != nil {
 		return false, err
 	}
 	if err := deleteRemoteBranchForRun(root, md); err != nil {
 		moePrintf(stderr, "warning: %s/%s: %v\n", md.Project, md.ID, err)
 	}
 
-	ok, err := finalizePushedRunOwned(owner, root, md.Project, md.ID, status, extra, stderr)
+	ok, err := finalizePushedRunOwned(owner, root, md.Project, md.ID, status, extra, via, stderr)
 	if ok {
 		moePrintf(stdout, "%s", line)
 	}
@@ -325,50 +339,57 @@ func reconcileOnePushedRun(root string, md *run.Metadata, stdout, stderr io.Writ
 // `pushed`, prints a one-line warning, and returns (false, nil) so
 // reconcile can continue with other runs and the next `moe sync`
 // retries. Returns (true, nil) when the transition committed.
-func finalizePushedRunOwned(owner *runowner.Handle, root, projectID, runID, status string, extra trailers.Block, stderr io.Writer) (bool, error) {
+func finalizePushedRunOwned(owner *runowner.Handle, root, projectID, runID, status string, extra trailers.Block, via reconcileVia, stderr io.Writer) (bool, error) {
 	moved := false
 	var finalized *run.Metadata
-	err := repolock.With(root, repolock.Options{
-		Purpose: "reconcile",
-		Run:     projectID + "/" + runID,
-		Budget:  repolock.CronBudget,
-	}, func() error {
-		md, err := run.Load(root, projectID, runID)
-		if err != nil {
-			return fmt.Errorf("moe sync: reload %s/%s: %w", projectID, runID, err)
-		}
-		if md.Status != run.StatusPushed {
-			// Someone else finalised it between phase one's read and
-			// this window. Their transition printed the line.
+	// The gate is entered per short section, never across the gh calls
+	// or the remote delete in phase one: serve's other writers queue on it.
+	err := via.gate.write(func() error {
+		return repolock.With(root, repolock.Options{
+			Purpose: "reconcile",
+			Run:     projectID + "/" + runID,
+			Budget:  repolock.CronBudget,
+		}, func() error {
+			md, err := run.Load(root, projectID, runID)
+			if err != nil {
+				return fmt.Errorf("moe sync: reload %s/%s: %w", projectID, runID, err)
+			}
+			if md.Status != run.StatusPushed {
+				// Someone else finalised it between phase one's read and
+				// this window. Their transition printed the line.
+				return nil
+			}
+			if err := checkRunDebts(root, md, false); err != nil {
+				return err
+			}
+			priorStatus := md.Status
+			paths, err := enterTerminal(root, md, status)
+			if err != nil {
+				moePrintf(stderr, "moe sync: %s/%s harvest failed: %v; retry next sync\n", projectID, runID, err)
+				return nil
+			}
+			extra.Run = runID
+			extra.Project = projectID
+			extra.Document = "push"
+			extra.Consent = via.consent
+			if extra.Consent == "" {
+				extra.Consent = walkConsent()
+			}
+			msg := "Sync " + projectID + "/" + runID + " — " + strings.ToLower(status) + "\n\n" +
+				extra.String()
+			if err := commitTerminal(root, md, priorStatus, msg, paths); err != nil {
+				return fmt.Errorf("moe sync: commit %s for %s/%s: %w", strings.ToLower(status), projectID, runID, err)
+			}
+			moved = true
+			finalized = md
 			return nil
-		}
-		if err := checkRunDebts(root, md, false); err != nil {
-			return err
-		}
-		priorStatus := md.Status
-		paths, err := enterTerminal(root, md, status)
-		if err != nil {
-			moePrintf(stderr, "moe sync: %s/%s harvest failed: %v; retry next sync\n", projectID, runID, err)
-			return nil
-		}
-		extra.Run = runID
-		extra.Project = projectID
-		extra.Document = "push"
-		extra.Consent = walkConsent()
-		msg := "Sync " + projectID + "/" + runID + " — " + strings.ToLower(status) + "\n\n" +
-			extra.String()
-		if err := commitTerminal(root, md, priorStatus, msg, paths); err != nil {
-			return fmt.Errorf("moe sync: commit %s for %s/%s: %w", strings.ToLower(status), projectID, runID, err)
-		}
-		moved = true
-		finalized = md
-		return nil
+		})
 	})
 	if err != nil {
 		return false, err
 	}
 	if moved {
-		if err := releaseRunWorkspace(owner, finalized, nil); err != nil {
+		if err := releaseRunWorkspace(owner, finalized, via.gate); err != nil {
 			return true, &terminalCleanupError{Project: projectID, Run: runID, Status: status, Err: err}
 		}
 	}
