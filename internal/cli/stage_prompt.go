@@ -379,9 +379,11 @@ func intentsReferenceSection(root, projectID string, full bool) string {
 		open[md.Project] = append(open[md.Project], md)
 	}
 	sort.Strings(projects)
-	shown := "inlined below"
+	// shown says what form the intents below take; it ends a sentence
+	// and starts a line in both intros.
+	shown := "They are inlined below."
 	if !full {
-		shown = "listed below by opening paragraph, each canvas on disk"
+		shown = "Each is listed below by its title and opening paragraph,\nits canvas on disk."
 	}
 	var sections []string
 	add := func(s string) {
@@ -391,8 +393,9 @@ func intentsReferenceSection(root, projectID string, full bool) string {
 	}
 	add(intentsSection(root, open[project.RootID], full, "Bureaucracy intents",
 		`The bureaucracy has open intents that span its projects — short,
-operator-authored statements of where the whole of it is going. They are
-`+shown+`, and aim the discretionary calls the way a project's own do.
+operator-authored statements of where the whole of it is going.
+`+shown+` They aim the discretionary calls the way a project's own
+do.
 `))
 	if projectID == project.RootID {
 		// The pulse lives here and keeps every project's intents, so it
@@ -405,9 +408,9 @@ operator-authored statements of where the whole of it is going. They are
 	} else {
 		add(intentsSection(root, open[projectID], full, "Project intents",
 			`This project has open intents — short, operator-authored statements
-of where it's going: a theme, a bet, a direction it's heading. They are
-`+shown+`. They aim the discretionary calls (what to propose, what
-to prioritise); they don't fence what's allowed.
+of where it's going: a theme, a bet, a direction it's heading.
+`+shown+` They aim the discretionary calls (what to propose,
+what to prioritise); they don't fence what's allowed.
 `))
 	}
 	if len(sections) == 0 {
