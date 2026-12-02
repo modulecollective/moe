@@ -968,3 +968,23 @@ func TestRexGuidanceInSharedPromptsWithoutRex(t *testing.T) {
 		}
 	}
 }
+
+// TestStageLocationSectionOnAPushedBuild: a pushed run's build turn is
+// told its PR is open and a raw `git push` is the wrong move; no other
+// stage or status gets the paragraph.
+func TestStageLocationSectionOnAPushedBuild(t *testing.T) {
+	const marker = "This run is already pushed and its PR is open."
+	pushed := &run.Metadata{Project: "moe", ID: "fix", Workflow: "sdlc", Status: run.StatusPushed}
+	open := &run.Metadata{Project: "moe", ID: "fix", Workflow: "sdlc", Status: run.StatusInProgress}
+
+	got := stageLocationSection(pushed, "build")
+	if !strings.Contains(got, marker) || !strings.Contains(got, "Do not run `git push`") || !strings.Contains(got, "`moe sdlc review --ship moe/fix`") {
+		t.Errorf("pushed build block =\n%s\nwant the paragraph", got)
+	}
+	if got := stageLocationSection(open, "build"); strings.Contains(got, marker) {
+		t.Errorf("in-progress build block =\n%s\nwant no paragraph", got)
+	}
+	if got := stageLocationSection(pushed, "review"); strings.Contains(got, marker) {
+		t.Errorf("pushed review block =\n%s\nwant no paragraph", got)
+	}
+}

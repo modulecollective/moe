@@ -19,6 +19,8 @@ import (
 //	progress  append a progress note to code.md only
 //	nothing   touch no canvas (the refusal case)
 //
+// With $MOE_TEST_PROMPT_OUT set, the turn's system prompt is written there.
+//
 // File-form stages (design) get a marker appended to their canvas.
 func buildFakeClaude(t *testing.T) {
 	t.Helper()
@@ -29,6 +31,7 @@ for a in "$@"; do
   if [ "$next" = "1" ]; then prompt=$a; next=0; fi
   case "$a" in --append-system-prompt) next=1 ;; esac
 done
+if [ -n "$MOE_TEST_PROMPT_OUT" ]; then printf '%s' "$prompt" > "$MOE_TEST_PROMPT_OUT"; fi
 canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
 if [ -n "$canvas" ]; then printf 'design body\n' >> "$canvas"; exit 0; fi
 case "$MOE_TEST_BUILD_MODE" in
@@ -221,5 +224,33 @@ func TestCatRendersBuildCanvasesInOrderWithLabels(t *testing.T) {
 	errb.Reset()
 	if code := Run([]string{"sdlc", "cat", "tele/cat-build", "build"}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "ambiguous canvas layout") {
 		t.Fatalf("ambiguous layout: exit=%d stderr=%q", code, errb.String())
+	}
+}
+
+// TestPushedBuildTurnPromptForbidsGitPush drives a real build turn on a
+// pushed run and reads the system prompt the agent got: it carries the
+// pushed-run note. The same turn on the run before it was pushed does not.
+func TestPushedBuildTurnPromptForbidsGitPush(t *testing.T) {
+	const marker = "This run is already pushed and its PR is open."
+	root := buildFixture(t, "pushed-build")
+	out := filepath.Join(t.TempDir(), "prompt")
+	t.Setenv("MOE_TEST_PROMPT_OUT", out)
+
+	if code, stderr := buildTurn(t, "stamp", "pushed-build"); code != 0 {
+		t.Fatalf("in-progress build: exit=%d stderr=%q", code, stderr)
+	}
+	if body, err := os.ReadFile(out); err != nil || strings.Contains(string(body), marker) || !strings.Contains(string(body), "You are at: build") {
+		t.Fatalf("in-progress build prompt carries the pushed note or is missing: %v\n%s", err, body)
+	}
+
+	markRunStatus(t, root, "tele", "pushed-build", run.StatusPushed)
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "mark pushed")
+	if code, stderr := buildTurn(t, "progress", "pushed-build"); code != 0 {
+		t.Fatalf("pushed build: exit=%d stderr=%q", code, stderr)
+	}
+	body, err := os.ReadFile(out)
+	if err != nil || !strings.Contains(string(body), marker) || !strings.Contains(string(body), "`moe sdlc review --ship tele/pushed-build`") {
+		t.Fatalf("pushed build prompt lacks the note: %v\n%s", err, body)
 	}
 }

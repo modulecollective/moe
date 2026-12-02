@@ -205,8 +205,24 @@ func stageLocationSection(md *run.Metadata, docID string) string {
 	if md.DesignOnly && docID == stages[0] && next != "" {
 		b.WriteString(designOnlyStageNote)
 	}
+	if docID == "build" && md.Status == run.StatusPushed {
+		fmt.Fprintf(&b, pushedBuildStageNote, md.Project, md.ID)
+	}
 	return b.String()
 }
+
+// pushedBuildStageNote is a pushed run's build turn: the work is a
+// follow-up on an open PR, and the one wrong move — a raw `git push` from
+// the clone — is easy to reach for when the operator says "push it". Run
+// state, so generated here like designOnlyStageNote.
+const pushedBuildStageNote = `
+This run is already pushed and its PR is open. Commit your work and
+stop. Do not run ` + "`git push`" + `: a raw push skips the fresh review, the
+pre-push hooks and the journal record of what shipped. When this turn
+closes, ` + "`!!`" + ` at the chain prompt (or ` + "`moe sdlc review --ship %s/%s`" + `)
+reviews the change and updates the same PR. If the operator asks you
+to push, tell them that.
+`
 
 // designOnlyStageNote is the paragraph a design-only run's first stage
 // gets on top of its location block. The successor line above it
