@@ -140,14 +140,15 @@ in lexical order. The events are `dev-env`, `dev-env-teardown`,
   `MOE_DOCUMENT`, `MOE_WORKFLOW`, `MOE_BUREAUCRACY`, `MOE_SANDBOX`
   and `MOE_TARGET_BRANCH` context as applicable. Dev-env also receives
   `MOE_WORKSPACE` for a named workspace.
-- `session-cleanup` runs outside a run, with `MOE_PROJECT`,
+- Session GC invokes `session-cleanup` when permissions block removal
+  of an unregistered worktree directory. It runs outside a run with `MOE_PROJECT`,
   `MOE_BUREAUCRACY` and `MOE_SESSION_DIR` as its MoE context. Its
   cwd is `MOE_SESSION_DIR` and it has two minutes. Repairs stay inside
   that directory. MoE retries deletion itself.
 
-`moe hook fire <project> <event>` uses a transient sandbox and runs
-the selected event once. Hook failure blocks the gate. Keep the hook
-executable when repairing its failure.
+`moe hook fire <project> <event>` accepts `dev-env`, `dev-env-teardown`
+and `pre-push` in a transient sandbox. A failing pre-push hook blocks
+push. Keep the hook executable during repair.
 
 ### Chores
 
