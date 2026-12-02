@@ -870,20 +870,26 @@ it. Saving a MoE exchange or recording a launch update leaves the board as it
 was. An idea filed at your request changes the board and can wake the next
 eligible tick. A quiet board costs no sweep, pulse run or pulse report.
 
-Recorded pushed PRs are polled at this cadence outside the journal lock. A
-merged or closed owned PR wakes a pulse to reconcile its still-pushed run
-before the survey reads the board. It keeps waking eligible ticks until
-reconciliation succeeds, including after a restart. This follows the
-five-minute cadence and existing holds and failure backoff; it is not an
-immediate refresh. In a paused project no pulse wakes: the heartbeat
-reconciles the run itself on the next tick, as `moe sync` would, spending no
-agent turn and ignoring quota holds, backoff and a snooze. Its commits carry
-`MoE-Consent: dynamic`. Run `moe sync` for immediate reconciliation. A new
-actionable failure can also wake a survey even when the journal has not moved.
-Stable failure observations are acknowledged only after a successful sweep,
-against the exact snapshot handed to that survey; failures arriving during its
-rides remain visible to the next tick. Healthy and pending changes alone spend
-no turn. No recorded pushed PR means no added network read.
+Recorded pushed PRs are polled at this cadence outside the journal lock, in
+every project, paused and quota-held ones included. A pushed run's board row
+shows what the last poll saw: `CI failed: #N` when a check failed,
+`awaiting CI: #N` while one is pending, and `awaiting merge: #N` otherwise. The
+row reads serve's status file, so it lags GitHub by up to a tick, and without an
+armed serve, or once its last tick is more than one interval overdue, every row
+reads `awaiting merge`. In a paused or held project the poll is for the row
+only. A merged or closed owned PR wakes a pulse to reconcile its still-pushed
+run before the survey reads the board. It keeps waking eligible ticks until
+reconciliation succeeds, including after a restart. This follows the five-minute
+cadence and existing holds and failure backoff; it is not an immediate refresh.
+In a paused project no pulse wakes: the heartbeat reconciles the run itself on
+the next tick, as `moe sync` would, spending no agent turn and ignoring quota
+holds, backoff and a snooze. Its commits carry `MoE-Consent: dynamic`. Run
+`moe sync` for immediate reconciliation. A new actionable failure can also wake
+a survey even when the journal has not moved. Stable failure observations are
+acknowledged only after a successful sweep, against the exact snapshot handed to
+that survey; failures arriving during its rides remain visible to the next tick.
+Healthy and pending changes alone spend no turn. No recorded pushed PR means no
+added network read.
 
 The per-stage wait policy, its controls and exit codes are in [Subscription
 quota cooldown](reference.md#subscription-quota-cooldown). Known survey quota

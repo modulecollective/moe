@@ -141,8 +141,9 @@ func (g *heartbeatGate) withRepo(opts repolock.Options, fn func() error) error {
 // (memoized on HEAD), one ref listing, and a HEAD read plus two bounded
 // `git log -1` queries per project (path changes and project trailers).
 // Recorded pushed PRs also pay one bounded `gh pr view` per tick, outside
-// the journal lock, and a red one reads its run's input file; a project
-// without them pays no added network read.
+// the journal lock, in every project — paused and quota-held ones too, for
+// the board row (pollPRs) — and a red one reads its run's input file; a
+// project without them pays no added network read.
 // A quiet board costs no agent turn, run or journal noise, which is the
 // whole reason a fixed cadence can be baked rather than tuned.
 //
