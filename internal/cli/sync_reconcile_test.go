@@ -87,9 +87,10 @@ func readLogLines(path string) []string {
 // the shim has already deleted fails the way GitHub does ("Reference
 // does not exist", which DeleteRemoteBranch reads as success), so a
 // test can exercise a repeated delete without a knob. And
-// $MOE_FAKE_GH_HOOK, when set to a script, runs before every dispatch
-// — that's the seam for modelling a concurrent actor mutating the
-// bureaucracy underneath an in-flight gh call.
+// $MOE_FAKE_GH_HOOK, when set to a script, runs with gh's argv before
+// every dispatch, and a non-zero exit fails the call — that's the seam
+// for modelling a concurrent actor mutating the bureaucracy underneath
+// an in-flight gh call, or a GitHub that stalls or errors.
 //
 // The shim is a tiny shell script — no helper binary needed. Skipped
 // on Windows; reconcile runs against the real gh there.
@@ -126,7 +127,7 @@ if [ -n "$MOE_FAKE_GH_LOCK_ROOT" ]; then
   fi
 fi
 if [ -n "$MOE_FAKE_GH_HOOK" ]; then
-  sh "$MOE_FAKE_GH_HOOK"
+  sh "$MOE_FAKE_GH_HOOK" "$@"
 fi
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
   key=$(hash_url "$3")

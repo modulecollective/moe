@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/git"
@@ -14,14 +18,30 @@ func touchedChoresForBranch(root, projectID, clonePath, baseBranch, branch strin
 	return touchedChores(root, projectID, paths)
 }
 
-func touchedChoresForCommit(root, projectID, sha string) []string {
+// reconcileFetchTimeout bounds the merge-commit fetch in
+// touchedChoresForCommit. The fetch asks for one commit that sync or the
+// session has usually fetched already, so it normally returns in a
+// second or two; 30s leaves room for a slow link without letting one run
+// hold serve's heartbeat tick for long. A var so tests can shorten it.
+var reconcileFetchTimeout = 30 * time.Second
+
+// touchedChoresForCommit lists the chores whose trigger paths sha
+// touched. It returns an error only when the fetch of sha hit its
+// deadline: the caller must not commit a transition without trailers
+// it could not compute. Any other fetch failure is ignored, and the
+// diff that follows decides what is known.
+func touchedChoresForCommit(root, projectID, sha string) ([]string, error) {
 	if sha == "" {
-		return nil
+		return nil, nil
 	}
 	dir := filepath.Join(root, project.SubmoduleDir(projectID))
-	_ = git.Run(dir, "fetch", "--quiet", "origin", sha)
+	ctx, cancel := context.WithTimeout(context.Background(), reconcileFetchTimeout)
+	defer cancel()
+	if _, err := git.CombinedContext(ctx, dir, "fetch", "--quiet", "origin", sha); errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("git fetch origin %s: %w", git.ShortSHA(sha), err)
+	}
 	paths := changedPathsBetween(dir, sha+"^1", sha)
-	return touchedChores(root, projectID, paths)
+	return touchedChores(root, projectID, paths), nil
 }
 
 func changedPathsBetween(dir string, revs ...string) []string {

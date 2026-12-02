@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -234,6 +236,12 @@ type reconcileVia struct {
 // the disk mutation of an actual transition takes the repository lock,
 // in finalizePushedRun. Everything that ends in warn-and-skip returns
 // before either is reached.
+//
+// The three network calls — `gh pr view`, the fetch and the delete —
+// are each bounded, and a timeout at any of them warns and skips: the
+// run stays `pushed` and the next tick or `moe sync` retries from the
+// top. A stalled GitHub costs serve's heartbeat a bounded wait and one
+// log line, never a transition committed on half the facts.
 func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdout, stderr io.Writer) (bool, error) {
 	prURL := push.TrailerValue(root, md.Project, md.ID, "MoE-PR")
 	if prURL == "" {
@@ -259,10 +267,17 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 			moePrintf(stderr, "moe sync: %s/%s merged but gh returned no mergeCommit; skipping\n", md.Project, md.ID)
 			return false, nil
 		}
+		touched, err := touchedChoresForCommit(root, md.Project, mergeSHA)
+		if err != nil {
+			// Committing without the trailers would make a stall
+			// permanent: the merge's chores would never come due.
+			moePrintf(stderr, "moe sync: %s/%s: %v; retry next sync\n", md.Project, md.ID, err)
+			return false, nil
+		}
 		status = run.StatusMerged
 		extra = trailers.Block{
 			Merged:       mergeSHA,
-			ChoreTouched: touchedChoresForCommit(root, md.Project, mergeSHA),
+			ChoreTouched: touched,
 		}
 		line = fmt.Sprintf("%s: pushed -> merged (%s)\n", md.ID, git.ShortSHA(mergeSHA))
 	case "CLOSED":
@@ -308,6 +323,13 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 		return false, err
 	}
 	if err := deleteRemoteBranchForRun(root, md); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			// We don't know whether GitHub acted, and the retry is
+			// free: a second delete of a ref already gone is a 422
+			// DeleteRemoteBranch reads as success.
+			moePrintf(stderr, "moe sync: %s/%s: %v; retry next sync\n", md.Project, md.ID, err)
+			return false, nil
+		}
 		moePrintf(stderr, "warning: %s/%s: %v\n", md.Project, md.ID, err)
 	}
 
