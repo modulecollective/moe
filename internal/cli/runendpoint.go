@@ -16,6 +16,7 @@ import (
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
+	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/runsock"
 )
 
@@ -55,7 +56,8 @@ func rexTerminal() *runsock.Terminal {
 }
 
 // startRunEndpoint binds the run's endpoint for a fresh execution owner.
-func startRunEndpoint(root, projectID, runID string) (*runsock.Server, error) {
+func startRunEndpoint(owner *runowner.Handle) (*runsock.Server, error) {
+	root, projectID, runID := owner.Root, owner.Project, owner.Run
 	initial := runsock.Status{Origin: launchOrigin(), Terminal: rexTerminal()}
 	if md, err := run.Load(root, projectID, runID); err == nil {
 		initial.Workflow = md.Workflow
@@ -65,7 +67,7 @@ func startRunEndpoint(root, projectID, runID string) (*runsock.Server, error) {
 		return nil, fmt.Errorf("run %s/%s: cannot serve its live endpoint, so it cannot run here: %w", projectID, runID, err)
 	}
 	srv.Submit = func(r runcontrol.Request) (runcontrol.Request, error) {
-		return submitFromEndpoint(root, projectID, runID, r)
+		return submitFromEndpoint(owner, r)
 	}
 	return srv, nil
 }
@@ -79,17 +81,24 @@ var submitNestedBudget = 2 * time.Minute
 // repository lock; repolock refuses an in-process acquire rather than
 // waiting, so wait here. The lock order is fixed: the endpoint's
 // dispatch lock (held by the caller), then the repository lock.
-func submitFromEndpoint(root, projectID, runID string, r runcontrol.Request) (runcontrol.Request, error) {
-	md, err := run.LoadTarget(root, projectID, runID)
-	if err != nil {
-		return runcontrol.Request{}, err
-	}
-	if err := controlPolicy(md); err != nil {
-		return runcontrol.Request{}, err
+func submitFromEndpoint(owner *runowner.Handle, r runcontrol.Request) (runcontrol.Request, error) {
+	root, projectID, runID := owner.Root, owner.Project, owner.Run
+	submit := func() (runcontrol.Request, error) {
+		if r.Kind.IsMergeControl() {
+			return runcontrol.SetMergeHold(owner, r)
+		}
+		md, err := run.LoadTarget(root, projectID, runID)
+		if err != nil {
+			return runcontrol.Request{}, err
+		}
+		if err := controlPolicy(md); err != nil {
+			return runcontrol.Request{}, err
+		}
+		return runcontrol.Submit(root, projectID, runID, r)
 	}
 	deadline := time.Now().Add(submitNestedBudget)
 	for {
-		got, err := runcontrol.Submit(root, projectID, runID, r)
+		got, err := submit()
 		if _, nested := errors.AsType[*repolock.NestedError](err); !nested || time.Now().After(deadline) {
 			return got, err
 		}

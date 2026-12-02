@@ -16,6 +16,7 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/serve"
@@ -195,8 +196,8 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 		RunStatuses: func(project string) (map[string]serve.RunRowStatus, error) {
 			return serveRunStatuses(root, project)
 		},
-		SubmitControl: func(project, runID, action, id string, revision int) (string, error) {
-			return serveSubmitControl(root, project, runID, action, id, revision)
+		SubmitControl: func(project, runID string, req runcontrol.Request) (string, error) {
+			return serveSubmitControl(root, project, runID, req)
 		},
 		// Provenance crosses the seam already resolved to display strings:
 		// the walk reads the journal index *and* the spawning pulse's

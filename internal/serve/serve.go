@@ -56,6 +56,7 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runcontrol"
 )
 
 // DefaultPort is the listener port when --port isn't set.
@@ -149,7 +150,7 @@ type Options struct {
 	// refusals in ErrControlRefused.
 	RunControl    func(project, run string) (view RunControlView, ok bool, err error)
 	RunStatuses   func(project string) (map[string]RunRowStatus, error)
-	SubmitControl func(project, run, action, id string, revision int) (string, error)
+	SubmitControl func(project, run string, req runcontrol.Request) (string, error)
 
 	// RunProvenance returns the per-run page's provenance section: how
 	// the run was opened and, walking up the MoE-Spawned-By chain, how

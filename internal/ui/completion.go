@@ -24,7 +24,7 @@ func commandMatches(e *editor) *commandCompletion {
 	var words []string
 	before := strings.Fields(string(e.text[:start]))
 	if len(before) == 0 {
-		words = []string{"agent", "close", "delete", "edit", "finish", "handoff", "help", "moe", "new-chore", "new-idea", "new-intent", "open", "park", "pause", "quit", "resume", "serve", "tag-design", "tag-sdlc", "terminal", "untag"}
+		words = []string{"agent", "close", "delete", "edit", "finish", "handoff", "help", "hold-merge", "moe", "new-chore", "new-idea", "new-intent", "open", "park", "pause", "quit", "release-merge", "resume", "serve", "tag-design", "tag-sdlc", "terminal", "untag"}
 	} else if len(before) == 1 && before[0] == "serve" {
 		words = []string{"pause", "unpause", "status"}
 	} else if len(before) == 1 && before[0] == "agent" {

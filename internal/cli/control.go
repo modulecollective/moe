@@ -14,6 +14,7 @@ import (
 	"io"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/modulecollective/moe/internal/refusal"
@@ -24,7 +25,7 @@ import (
 )
 
 func init() {
-	g := NewCommandGroup("control", "hold, hand off, park or finish a run at its next boundary")
+	g := NewCommandGroup("control", "steer a run or hold its PR open")
 	for _, c := range []struct {
 		kind    runcontrol.Kind
 		summary string
@@ -33,6 +34,8 @@ func init() {
 		{runcontrol.KindHandoff, "hold a run for a human to pick its conversation up"},
 		{runcontrol.KindPark, "have a run's current owner yield once, holding nothing"},
 		{runcontrol.KindFinish, "ship this run (!! scope) from its next boundary"},
+		{runcontrol.KindHoldMerge, "hold automatic merge on a pushed PR until explicitly released"},
+		{runcontrol.KindReleaseMerge, "release the exact automatic merge hold shown by control show without starting a merge"},
 	} {
 		kind := c.kind
 		g.Register(&Command{Shared: []sharedOperation{controlOperation(kind, c.summary)},
@@ -64,7 +67,17 @@ func runControlSubmit(kind runcontrol.Kind, args []string, stdout, stderr io.Wri
 	fs := flag.NewFlagSet(verb, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	id := fs.String("id", "", "request id; a retry with the same id reads back the recorded request")
-	fs.Usage = func() { moePrintf(stderr, "usage: moe %s [--id <id>] <project>/<run>\n", verb) }
+	var reason, holdID string
+	var extra string
+	switch kind {
+	case runcontrol.KindHoldMerge:
+		fs.StringVar(&reason, "reason", "", "single-line reason for keeping the PR open")
+		extra = " [--reason <reason>]"
+	case runcontrol.KindReleaseMerge:
+		fs.StringVar(&holdID, "hold-id", "", "release this specific hold request")
+		extra = " [--hold-id <id>]"
+	}
+	fs.Usage = func() { moePrintf(stderr, "usage: moe %s [--id <id>]%s <project>/<run>\n", verb, extra) }
 	root, md, code := controlArgs(fs, args, stderr, verb)
 	if code != 0 {
 		return code
@@ -73,7 +86,20 @@ func runControlSubmit(kind runcontrol.Kind, args []string, stdout, stderr io.Wri
 		moePrintf(stderr, "%s: %v\n", verb, err)
 		return 1
 	}
-	req := runcontrol.Request{ID: *id, Kind: kind}
+	givenHoldID := false
+	fs.Visit(func(f *flag.Flag) { givenHoldID = givenHoldID || f.Name == "hold-id" })
+	if kind == runcontrol.KindReleaseMerge && !givenHoldID {
+		f, err := runcontrol.Load(root, md.Project, md.ID)
+		if err != nil {
+			moePrintf(stderr, "%s: %v\n", verb, err)
+			return 1
+		}
+		holdID = f.MergeHoldID
+		if prev, ok := f.Find(*id); ok && prev.Kind == kind {
+			holdID = prev.MergeHoldID
+		}
+	}
+	req := runcontrol.Request{ID: *id, Kind: kind, Reason: reason, MergeHoldID: holdID}
 	if req.ID == "" {
 		req.ID = runcontrol.NewID()
 	}
@@ -93,6 +119,8 @@ func runControlSubmit(kind runcontrol.Kind, args []string, stdout, stderr io.Wri
 	r = rb.req
 	key := md.Project + "/" + md.ID
 	switch {
+	case r.ID == "":
+		moePrintf(stdout, "%s: %s\n", key, rb.desc)
 	case rb.owed:
 		moePrintf(stdout, "%s: existing request %s %s — %s\n", key, r.Kind, r.ID, rb.desc)
 	case r.ID != req.ID:
@@ -274,6 +302,12 @@ type readback struct {
 // say how it ended — names the id to retry with rather than implying
 // nothing was recorded.
 func readBack(root string, md *run.Metadata, r runcontrol.Request, note string) (readback, error) {
+	if r.ID == "" {
+		return readback{desc: "automatic merge has no hold"}, nil
+	}
+	if r.Kind.IsMergeControl() {
+		return readback{req: r, desc: describeRequest(r), note: note}, nil
+	}
 	f, err := runcontrol.Load(root, md.Project, md.ID)
 	cur, ok := f.Find(r.ID)
 	if err == nil && !ok {
@@ -438,7 +472,11 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 			}
 			req.Owner = st.Generation
 		}
-		r, _, err := runsock.SendControl(ctx, dir, id, req.Owner, req)
+		generation := req.Owner
+		if req.Kind.IsMergeControl() {
+			generation = st.Generation
+		}
+		r, _, err := runsock.SendControl(ctx, dir, id, generation, req)
 		if err == nil {
 			return r, "", nil
 		}
@@ -447,6 +485,8 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 				return runcontrol.Request{}, "", refusal.Mark(fmt.Errorf("%w: %v", runcontrol.ErrNoOwner, err))
 			}
 			statusErr = err
+		} else if req.Kind.IsMergeControl() && !refusal.Is(err) {
+			deliveryErr = err
 		} else if _, uncertain := errors.AsType[*runsock.DeliveryError](err); uncertain {
 			// An unclassified reply from an older owner cannot establish
 			// what the writer did. Keep the original ID for reconciliation.
@@ -457,6 +497,14 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 		} else {
 			return runcontrol.Request{}, "", err
 		}
+	}
+
+	if req.Kind.IsMergeControl() {
+		r, err := writeMergeControl(root, md, req)
+		if deliveryErr != nil && err != nil {
+			return runcontrol.Request{}, "", &controlDeliveryError{fmt.Errorf("owner acknowledgement unavailable (%v), readback failed (%v). Retry with %s", deliveryErr, err, mergeControlRetryFlags(req))}
+		}
+		return r, "", err
 	}
 
 	// Distinguish a silent owner from a departed one before submitting.
@@ -486,4 +534,34 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 		return r, "saved; owner acknowledgement unavailable", nil
 	}
 	return r, "", nil
+}
+
+// writeMergeControl only uses its own guard. An execution owner can
+// write through its endpoint, while a heartbeat owns a guard with no endpoint.
+func writeMergeControl(root string, md *run.Metadata, req runcontrol.Request) (r runcontrol.Request, err error) {
+	owner, err := runowner.Acquire(root, md.Project, md.ID)
+	if runowner.IsBusy(err) {
+		return r, refusal.Mark(fmt.Errorf("%s/%s is busy. Retry the merge control when its owner is available: %w", md.Project, md.ID, err))
+	}
+	if err != nil {
+		return r, err
+	}
+	defer owner.ReleaseInto(&err)
+	r, err = runcontrol.SetMergeHold(owner, req)
+	if err != nil && !refusal.Is(err) {
+		err = fmt.Errorf("%w (retry with %s to confirm the outcome)", err, mergeControlRetryFlags(req))
+	}
+	return r, err
+}
+
+func mergeControlRetryFlags(req runcontrol.Request) string {
+	flags := "--id " + quoteControlArgument(req.ID)
+	if req.Kind == runcontrol.KindReleaseMerge {
+		flags += " --hold-id " + quoteControlArgument(req.MergeHoldID)
+	}
+	return flags
+}
+
+func quoteControlArgument(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }

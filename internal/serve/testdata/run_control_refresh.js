@@ -63,6 +63,7 @@ async function exercise(source) {
   assert.match(nodes['run-controls'].body, /name="action" value="resume"/);
   assert.match(nodes['run-controls'].body, /name="revision" value="7"/);
   assert.match(nodes['run-controls'].body, /name="id" value="web-2"/);
+  assert.match(nodes['run-controls'].body, /value="web-2-release-merge"[^]*?name="merge_hold_id" value="hold-1"/);
   assert.doesNotMatch(nodes['run-controls'].body, /value="pause"/);
   assert.equal(nodes['run-status'].querySelector('.control-requests').open, true);
   assert.equal(window.scrollY, 500); assert.equal(window.scrollX, 4);
@@ -87,6 +88,8 @@ async function exercise(source) {
   assert.match(nodes['run-controls'].body, /name="action" value="pause"/);
   assert.match(nodes['run-controls'].body, /name="revision" value="8"/);
   assert.match(nodes['run-controls'].body, /name="id" value="web-4"/);
+  assert.match(nodes['run-controls'].body, /value="web-4-release-merge"[^]*?name="merge_hold_id" value="hold-2"/);
+  assert.doesNotMatch(nodes['run-controls'].body, /value="hold-1"/);
   // An incomplete response cannot partially refresh the page.
   tick(); await reply('<section id="run-status"></section>');
   assert.equal(replacements, 6);

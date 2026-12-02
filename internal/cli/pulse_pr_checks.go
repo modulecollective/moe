@@ -12,6 +12,8 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runcontrol"
+	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/serve"
 )
 
@@ -113,10 +115,23 @@ func (p ownedPRChecks) green() bool {
 // heartbeat asks it before taking the run's guard and again under it, and
 // the survey's PR block prints it. It decides only whether to ask GitHub:
 // what makes the merge safe is --match-head-commit with the recorded head.
-func mergeHold(sc *pulseScan, p ownedPRChecks) string {
+func mergeHold(sc *pulseScan, p ownedPRChecks, owner *runowner.Handle) string {
 	md := sc.byKey[p.Run]
 	if md == nil || md.Workflow != sdlcWorkflow || md.Status != run.StatusPushed || sc.idx.PRURL[p.Run] != p.PR {
 		return "run is no longer a pushed sdlc run with this recorded PR"
+	}
+	guarded := owner.Owns(sc.root, md.Project, md.ID)
+	load := runcontrol.Load
+	if guarded {
+		// A hold commit may have landed before its checkout publication.
+		load = runcontrol.LoadCommitted
+	}
+	f, err := load(sc.root, md.Project, md.ID)
+	if err != nil {
+		return "could not read control record: " + err.Error()
+	}
+	if hold := f.MergeHoldPhrase(); hold != "" {
+		return hold
 	}
 	pj, err := project.Load(sc.root, md.Project)
 	if err != nil {
@@ -160,8 +175,10 @@ func mergeHold(sc *pulseScan, p ownedPRChecks) string {
 	if stage := openSessionStage(sc.root, md); stage != "" {
 		return "run has an open session at " + stage
 	}
-	if hold := runOwnerHold(sc.root, md); hold != "" {
-		return "run " + hold
+	if !guarded {
+		if hold := probeRunOwnerHold(sc.root, md); hold != "" {
+			return "run " + hold
+		}
 	}
 	if hold := controlHoldPhrase(sc.root, md); hold != "" {
 		return "run " + hold
@@ -331,7 +348,7 @@ func renderOwnedPRChecks(sc *pulseScan, prs []ownedPRChecks) string {
 		if p.green() {
 			hold := p.MergeHold
 			if hold == "" {
-				hold = mergeHold(sc, p)
+				hold = mergeHold(sc, p, nil)
 			}
 			if hold != "" {
 				fmt.Fprintf(&b, "  merge hold: %s\n", hold)

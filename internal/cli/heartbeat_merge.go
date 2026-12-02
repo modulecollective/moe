@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/push"
@@ -50,7 +51,7 @@ func (g *heartbeatGate) mergeGreen(sc *pulseScan, prs []ownedPRChecks, now time.
 		tried, triedOK := g.mergeTried[p.Run]
 		g.mu.Unlock()
 
-		if hold := mergeHold(sc, *p); hold != "" {
+		if hold := mergeHold(sc, *p, nil); hold != "" {
 			p.MergeHold = hold
 			continue
 		}
@@ -79,12 +80,7 @@ func (g *heartbeatGate) mergeOne(p *ownedPRChecks, now time.Time, log io.Writer)
 	if err != nil {
 		return
 	}
-	// ownRun borrows a guard this process already holds. A serve action
-	// that owns the run is busy to us, not consent to merge under it.
-	if heldRun(g.root, projectID, runID) != nil {
-		return
-	}
-	release, err := ownRun(g.root, projectID, runID, false)
+	owner, err := runowner.Acquire(g.root, projectID, runID)
 	if runowner.IsBusy(err) {
 		return
 	}
@@ -93,10 +89,14 @@ func (g *heartbeatGate) mergeOne(p *ownedPRChecks, now time.Time, log io.Writer)
 		return
 	}
 	defer func() {
-		if err := release(); err != nil {
+		if err := owner.Release(); err != nil {
 			fmt.Fprintf(log, "heartbeat: merge %s: release: %v\n", p.Run, err)
 		}
 	}()
+	if err := clonereclaim.CheckRunRecovery(owner); err != nil {
+		fmt.Fprintf(log, "heartbeat: merge %s: %v\n", p.Run, err)
+		return
+	}
 
 	current := gatherPRChecks(p.Run, p.PR)
 	if current.Error != "" || current.Head != p.Head || !current.green() {
@@ -106,7 +106,7 @@ func (g *heartbeatGate) mergeOne(p *ownedPRChecks, now time.Time, log io.Writer)
 	if !ok {
 		return
 	}
-	if hold := mergeHold(sc, current); hold != "" {
+	if hold := mergeHold(sc, current, owner); hold != "" {
 		p.MergeHold = hold
 		return
 	}

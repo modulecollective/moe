@@ -54,6 +54,7 @@ Commands (:)
   Tab / Shift-Tab complete command names, cycle forward / backward
   Type a space before arguments; Enter submits
   pause | handoff | park | finish | resume    the selected run
+  hold-merge [reason] | release-merge       automatic merge for the selected PR
   new-idea <project>/<slug>                   opens a draft; creates on save
   new-intent <project>/<slug>
   Slugs use lowercase letters, digits and hyphens, e.g. :new-idea p/my-idea

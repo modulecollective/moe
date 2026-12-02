@@ -164,11 +164,11 @@ func TestOwedFinishReadsBackOnResubmission(t *testing.T) {
 	check("same id", out, errs)
 	out, errs = submit("--id", "fresh")
 	check("fresh id", out, errs)
-	if got, err := serveSubmitControl(root, "moe", "change-auth", "finish", "web-fresh", 0); err != nil ||
+	if got, err := serveSubmitControl(root, "moe", "change-auth", runcontrol.Request{Kind: "finish", ID: "web-fresh", Revision: 0}); err != nil ||
 		!strings.Contains(got, "failed") || !strings.Contains(got, "receipt not recorded") {
 		t.Errorf("web readback = %q, %v", got, err)
 	}
-	if _, err := serveSubmitControl(root, "moe", "change-auth", "pause", "owed", 0); err == nil {
+	if _, err := serveSubmitControl(root, "moe", "change-auth", runcontrol.Request{Kind: "pause", ID: "owed", Revision: 0}); err == nil {
 		t.Error("a reused id with another intent was not refused")
 	}
 
@@ -359,7 +359,7 @@ func TestUnreadableReceiptsFailSubmissionReadback(t *testing.T) {
 			t.Errorf("--id %s: exit=%d stdout=%q stderr=%q", id, code, out.String(), errs.String())
 		}
 	}
-	if msg, err := serveSubmitControl(root, md.Project, md.ID, "finish", "web-fresh", 0); err == nil ||
+	if msg, err := serveSubmitControl(root, md.Project, md.ID, runcontrol.Request{Kind: "finish", ID: "web-fresh", Revision: 0}); err == nil ||
 		!strings.Contains(err.Error(), want) || errors.Is(err, serve.ErrControlRefused) {
 		t.Errorf("web readback = %q, %v", msg, err)
 	}

@@ -203,7 +203,7 @@ func gatherDashSnapshot(root string, now time.Time, filter DashFilter, cached li
 		return DashSnapshot{}, err
 	}
 
-	observations := observeRows(root, rows, mds, now, cached, progressByRun)
+	observations := observeRows(root, rows, mds, now, cached, progressByRun, idx)
 
 	projectCount, err := dash.CountProjects(root)
 	if err != nil {

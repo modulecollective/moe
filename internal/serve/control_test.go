@@ -3,6 +3,7 @@ package serve
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/modulecollective/moe/internal/runcontrol"
 	"net/http"
 	"net/url"
 	"strings"
@@ -32,8 +33,8 @@ func controlServer(t *testing.T, view RunControlView, submitErr error) (*Server,
 		RunStatuses: func(project string) (map[string]RunRowStatus, error) {
 			return map[string]RunRowStatus{"alpha/fix-it": {Summary: "held · waiting for operator"}}, nil
 		},
-		SubmitControl: func(project, run, action, id string, revision int) (string, error) {
-			calls = append(calls, controlCall{project, run, action, id, revision})
+		SubmitControl: func(project, run string, req runcontrol.Request) (string, error) {
+			calls = append(calls, controlCall{project, run, string(req.Kind), req.ID, req.Revision})
 			return "ok", submitErr
 		},
 	})

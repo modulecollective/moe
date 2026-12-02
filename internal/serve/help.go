@@ -16,6 +16,9 @@ var tips = map[string]string{
 	"finish":  "Ship this run. From its next boundary it carries on unattended (its own !!) through the remaining gates to the ship route. This run only.",
 	"resume":  "Release the hold. Starts nothing; the run waits for the next eligible sweep.",
 
+	"hold-merge":    "Keep this PR open until you release its automatic merge hold.",
+	"release-merge": "Release the automatic merge hold so the next eligible heartbeat may merge the PR.",
+
 	// Project modes (project.Modes).
 	"paused": "The survey leaves this project alone and starts nothing here.",
 	"auto":   "The next pick starts if it clears the floor. The default.",

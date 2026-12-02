@@ -390,7 +390,7 @@ func TestConversationStartAndChildPreserveHoldsAndOwners(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Cleanup(func() { h.Release() })
-				srv, err := startRunEndpoint(root, "tele", "fix-it")
+				srv, err := startRunEndpoint(h)
 				if err != nil {
 					t.Fatal(err)
 				}

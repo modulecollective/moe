@@ -990,14 +990,25 @@ held.
 
 In an `auto` project on the `pr` route, the heartbeat merges an owned PR once
 its checks pass. Every check must be successful, neutral or skipped, with at
-least one success, on two consecutive ticks. MoE merges only the head its last
-push recorded, and only when the run's clone is still at that head. It does not
-merge a draft, a PR that conflicts with its base, or a run with a pending note,
-an open session or an operator hold. It uses the first method the repository
-allows of rebase, squash and merge. A refusal shows as a `merge hold:` line in
-the pulse's PR block and is retried after 30 minutes. A note holds the merge
-only until a sweep rides it as a follow-up on the PR (see [Pulse](#pulse)); to
-keep one PR open, mark it a draft or pause the project.
+least one success, on two consecutive ticks. The PR and clone must both be at
+the head MoE last shipped. Drafts, conflicts, pending notes, open sessions
+and operator holds block automatic merge. MoE uses the first method the
+repository allows of rebase, squash and merge. A refusal shows as a
+`merge hold:` line in the pulse's PR block and retries after 30 minutes.
+
+To keep one PR open, use `moe control hold-merge <project>/<run> --reason "Awaiting release sign-off"`.
+The reason defaults to “held by operator”. The hold survives new commits and
+serve restarts, and the run list and board show the reason. Notes can still
+reach follow-ups and CI repair can still ship to the same PR. A pending note
+on its own only holds the PR while delivery is pending. Manual merge and
+close on GitHub still reconcile normally.
+
+Use `moe control release-merge <project>/<run>` to let the next eligible tick
+merge. Both controls work with serve stopped. The web run page, shared chat
+and the terminal board's `:hold-merge [reason]` and `:release-merge` commands
+also take these actions. A release from a view or chat names the hold it was
+shown. If an automatic merge already owns the run, the control reports
+contention. A merge request already received by GitHub can still finish.
 
 Per project, `moe project mode <id> paused|auto` caps what an armed heartbeat
 may start. Bangs, stage verbs, a hand-typed `moe pulse new --dynamic` and

@@ -49,7 +49,7 @@ func runCloneRecover(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer h.Release()
-	endpoint, err := startRunEndpoint(root, p, id)
+	endpoint, err := startRunEndpoint(h)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1

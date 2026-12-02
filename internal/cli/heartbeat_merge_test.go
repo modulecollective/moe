@@ -44,30 +44,34 @@ func (f *fakeGitHub) install(t *testing.T) {
 	t.Helper()
 	prev := runGH
 	runGH = func(args ...string) ([]byte, error) {
-		switch {
-		case len(args) == 5 && args[0] == "pr" && args[1] == "view" && args[2] == repairURL && args[4] == prCheckFields:
-			f.views++
-			if f.beforeView != nil {
-				f.beforeView(f.views)
-			}
-			rows := []map[string]string{}
-			for i, v := range f.verdicts {
-				rows = append(rows, map[string]string{"__typename": "CheckRun", "name": fmt.Sprint("check-", i), "status": "COMPLETED", "conclusion": v, "detailsUrl": "https://ci/job"})
-			}
-			return json.Marshal(map[string]any{"state": f.state, "url": repairURL, "headRefOid": f.head,
-				"mergeable": f.mergeable, "isDraft": f.draft, "statusCheckRollup": rows})
-		case len(args) == 5 && args[0] == "repo" && args[1] == "view" && args[2] == "owner/repo" && args[4] == repoMergeFields:
-			return json.Marshal(map[string]bool{"rebaseMergeAllowed": f.rebase, "squashMergeAllowed": f.squash, "mergeCommitAllowed": f.merge})
-		case len(args) >= 2 && args[0] == "pr" && args[1] == "merge":
-			f.merges = append(f.merges, args)
-			if f.mergeLands {
-				f.state = "MERGED"
-			}
-			return nil, f.mergeErr
-		}
-		return nil, fmt.Errorf("unexpected gh arguments: %v", args)
+		return f.handle(repairURL, args...)
 	}
 	t.Cleanup(func() { runGH = prev })
+}
+
+func (f *fakeGitHub) handle(prURL string, args ...string) ([]byte, error) {
+	switch {
+	case len(args) == 5 && args[0] == "pr" && args[1] == "view" && args[2] == prURL && args[4] == prCheckFields:
+		f.views++
+		if f.beforeView != nil {
+			f.beforeView(f.views)
+		}
+		rows := []map[string]string{}
+		for i, v := range f.verdicts {
+			rows = append(rows, map[string]string{"__typename": "CheckRun", "name": fmt.Sprint("check-", i), "status": "COMPLETED", "conclusion": v, "detailsUrl": "https://ci/job"})
+		}
+		return json.Marshal(map[string]any{"state": f.state, "url": prURL, "headRefOid": f.head,
+			"mergeable": f.mergeable, "isDraft": f.draft, "statusCheckRollup": rows})
+	case len(args) == 5 && args[0] == "repo" && args[1] == "view" && args[2] == "owner/repo" && args[4] == repoMergeFields:
+		return json.Marshal(map[string]bool{"rebaseMergeAllowed": f.rebase, "squashMergeAllowed": f.squash, "mergeCommitAllowed": f.merge})
+	case len(args) >= 2 && args[0] == "pr" && args[1] == "merge":
+		f.merges = append(f.merges, args)
+		if f.mergeLands {
+			f.state = "MERGED"
+		}
+		return nil, f.mergeErr
+	}
+	return nil, fmt.Errorf("unexpected gh arguments: %v", args)
 }
 
 type mergeFixture struct {

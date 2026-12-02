@@ -78,11 +78,11 @@ func TestRunControlRefreshScript(t *testing.T) {
 	t.Cleanup(func() { newControlID = oldID })
 	newControlID = func() string { return fmt.Sprintf("web-%d", reads) }
 	fixtures := map[string]string{"page": get(t, s, "/run/alpha/fix-it").Body.String()}
-	view.Actions, view.Revision = []string{"resume"}, 7
+	view.Actions, view.Revision, view.MergeHoldID = []string{"resume", "release-merge"}, 7, "hold-1"
 	fixtures["resume"] = get(t, s, "/run/alpha/fix-it/status").Body.String()
 	view.Actions = nil
 	fixtures["empty"] = get(t, s, "/run/alpha/fix-it/status").Body.String()
-	view.Actions, view.Revision = []string{"pause", "finish"}, 8
+	view.Actions, view.Revision, view.MergeHoldID = []string{"pause", "finish", "release-merge"}, 8, "hold-2"
 	fixtures["active"] = get(t, s, "/run/alpha/fix-it/status").Body.String()
 	if reads != 4 {
 		t.Fatalf("each page/fragment must use one observation, got %d", reads)

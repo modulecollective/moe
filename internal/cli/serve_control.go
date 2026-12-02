@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -26,11 +27,18 @@ func serveRunControl(root, projectID, runID string) (serve.RunControlView, bool,
 		return serve.RunControlView{}, false, nil
 	}
 	now := time.Now()
-	o := ObserveRuns(root, []*run.Metadata{md}, now)[projectID+"/"+runID]
+	var idx *run.JournalIndex
+	if md.Status == run.StatusPushed && md.Workflow == sdlcWorkflow {
+		idx, err = run.BuildJournalIndex(root)
+		if err != nil {
+			return serve.RunControlView{}, false, err
+		}
+	}
+	o := observeRuns(root, []*run.Metadata{md}, now, nil, nil, idx)[projectID+"/"+runID]
 	if o.ProgressErr != nil {
 		return serve.RunControlView{}, false, o.ProgressErr
 	}
-	v := serve.RunControlView{StageBlocked: o.StageBlocked(), Summary: o.Summary(now), Lines: o.Details(now), Revision: o.Control.Revision}
+	v := serve.RunControlView{StageBlocked: o.StageBlocked(), Summary: o.Summary(now), Lines: o.Details(now), Revision: o.Control.Revision, MergeHoldID: o.Control.MergeHoldID}
 	if o.ControlErr != nil {
 		v.Lines = append(v.Lines, "control record unreadable: "+o.ControlErr.Error())
 		return v, true, nil
@@ -59,7 +67,7 @@ func serveRunControl(root, projectID, runID string) (serve.RunControlView, bool,
 }
 
 // controlActions are the controls valid on a run right now. A held or
-// recovering run offers only resume; otherwise pause and handoff always,
+// recovering run offers resume; otherwise pause and handoff always,
 // park only with an owner to yield, finish only where it could ship.
 // They follow the record, not local evidence: a finish whose outcome is
 // owed still blocks a fresh one until its receipt is recorded. With
@@ -69,10 +77,18 @@ func controlActions(md *run.Metadata, o RunObservation) []string {
 		return nil
 	}
 	f := o.Control
-	if f.Hold != nil || f.Recovery != nil {
-		return []string{string(runcontrol.KindResume)}
+	var out []string
+	if o.PushedPR {
+		if f.MergeHoldID != "" {
+			out = append(out, string(runcontrol.KindReleaseMerge))
+		} else {
+			out = append(out, string(runcontrol.KindHoldMerge))
+		}
 	}
-	out := []string{string(runcontrol.KindPause), string(runcontrol.KindHandoff)}
+	if f.Hold != nil || f.Recovery != nil {
+		return append(out, string(runcontrol.KindResume))
+	}
+	out = append(out, string(runcontrol.KindPause), string(runcontrol.KindHandoff))
 	if o.Owned {
 		out = append(out, string(runcontrol.KindPark))
 	}
@@ -119,7 +135,7 @@ func serveRunStatuses(root, projectID string) (map[string]serve.RunRowStatus, er
 			out[md.Project+"/"+md.ID] = serve.RunRowStatus{Status: md.Status}
 		}
 	}
-	for key, o := range observeRuns(root, live, now, nil, progress) {
+	for key, o := range observeRuns(root, live, now, nil, progress, idx) {
 		out[key] = serve.RunRowStatus{Status: o.Status, Summary: o.Summary(now), StageBlocked: o.StageBlocked()}
 	}
 	return out, nil
@@ -129,7 +145,7 @@ func serveRunStatuses(root, projectID string) (map[string]serve.RunRowStatus, er
 // guard directly — serve is a long-lived process whose writers never
 // borrow — and releases the hold for a later eligible sweep; it starts
 // nothing. A revision from a stale page cannot clear a newer hold.
-func serveSubmitControl(root, projectID, runID, action, id string, revision int) (string, error) {
+func serveSubmitControl(root, projectID, runID string, req runcontrol.Request) (string, error) {
 	md, err := run.Load(root, projectID, runID)
 	if err != nil {
 		return "", err
@@ -137,14 +153,13 @@ func serveSubmitControl(root, projectID, runID, action, id string, revision int)
 	if err := controlPolicy(md); err != nil {
 		return "", fmt.Errorf("%w: %v", serve.ErrControlRefused, err)
 	}
-	kind := runcontrol.Kind(action)
-	if kind == runcontrol.KindResume {
+	if req.Kind == runcontrol.KindResume {
 		h, err := runowner.Acquire(root, projectID, runID)
 		if err != nil {
 			return "", fmt.Errorf("%w: %v", serve.ErrControlRefused, err)
 		}
 		defer h.Release()
-		r, released, err := runcontrol.Resume(root, projectID, runID, h, runcontrol.Request{ID: id, Revision: revision})
+		r, released, err := runcontrol.Resume(root, projectID, runID, h, req)
 		if err != nil {
 			return "", refusedOr(err)
 		}
@@ -153,7 +168,9 @@ func serveSubmitControl(root, projectID, runID, action, id string, revision int)
 		}
 		return r.Outcome, nil
 	}
-	req := runcontrol.Request{ID: id, Kind: kind}
+	if req.Kind == runcontrol.KindReleaseMerge && req.MergeHoldID == "" {
+		return "", refusedOr(refusal.Mark(runcontrol.ErrStale))
+	}
 	r, note, err := deliverControl(root, md, req)
 	if err != nil {
 		return "", refusedOr(err)
@@ -171,6 +188,9 @@ func serveSubmitControl(root, projectID, runID, action, id string, revision int)
 // refusedOr marks the record's own refusals as such; anything else is a
 // failure to report.
 func refusedOr(err error) error {
+	if refusal.Is(err) {
+		return fmt.Errorf("%w: %v", serve.ErrControlRefused, err)
+	}
 	for _, target := range []error{runcontrol.ErrBadKind, runcontrol.ErrConflict, runcontrol.ErrHeld,
 		runcontrol.ErrRecovery, runcontrol.ErrNoOwner, runcontrol.ErrNotLive, runcontrol.ErrStale} {
 		if errors.Is(err, target) {

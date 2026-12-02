@@ -61,6 +61,11 @@ controls, exit codes, and consequences of choosing to bypass it.
   `!!`; resume releases a hold and starts nothing. A retry with the same `--id`
   reads back the first outcome. See [Seeing and steering a running
   run](workflows.md#seeing-and-steering-a-running-run).
+- `moe control hold-merge [--reason <reason>] [--id <id>] <project>/<run>`
+  holds automatic merge for a pushed SDLC run with a recorded PR.
+  `moe control release-merge [--hold-id <hold-id>] [--id <id>] <project>/<run>`
+  releases the hold. Use the same `--id` to read back a recorded request.
+  See [Project mode and ship route](workflows.md#project-mode-and-ship-route).
 - `moe input add <project>/<run> [text ...]` sends
   [prose](workflows.md#prose-both-directions) to a run. Omit the text to read
   from stdin. The next successful agent turn receives the note verbatim, once.

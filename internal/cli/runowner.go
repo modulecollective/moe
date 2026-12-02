@@ -79,7 +79,7 @@ func ownRunAdmission(root, projectID, runID string, execute, admit bool) (releas
 	}
 	var srv *runsock.Server
 	if execute {
-		if srv, err = startRunEndpoint(root, projectID, runID); err != nil {
+		if srv, err = startRunEndpoint(h); err != nil {
 			h.Release()
 			return nil, err
 		}
@@ -146,6 +146,10 @@ func runOwnerHold(root string, md *run.Metadata) string {
 	if heldRun(root, md.Project, md.ID) != nil {
 		return ""
 	}
+	return probeRunOwnerHold(root, md)
+}
+
+func probeRunOwnerHold(root string, md *run.Metadata) string {
 	busy, err := runowner.Busy(root, md.Project, md.ID)
 	switch {
 	case err != nil:

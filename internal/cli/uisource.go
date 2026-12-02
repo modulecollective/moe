@@ -596,6 +596,8 @@ func (s *uiSource) item(row dash.Row, now time.Time, obs map[string]RunObservati
 	}
 	if observed && o.ControlErr == nil {
 		it.HoldRevision = o.Control.Revision
+		it.PushedPR = o.PushedPR
+		it.MergeHoldID = o.Control.MergeHoldID
 	}
 	it.Detail = s.runDetail(md, row, o, observed, l, ex, now)
 	return it

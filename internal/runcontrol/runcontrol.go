@@ -5,8 +5,8 @@
 // The record is projects/<project>/runs/<run>/control.json, sibling of
 // inputs.json. It is structured operator intent plus its receipts, not
 // another authority for run status (trailers), ownership (the runowner
-// flock) or liveness (the owner's endpoint). Prose stays in inputs.json:
-// a note never holds anything and a hold never needs prose.
+// flock) or liveness (the owner's endpoint). Agent-directed prose stays
+// in inputs.json. An automatic merge hold can carry a short reason.
 //
 // Kinds:
 //
@@ -23,6 +23,8 @@
 //     only this run.
 //   - resume — recorded by Resume, never accepted through Submit:
 //     releasing a hold is an act of a guard holder, not a queued intent.
+//   - hold-merge / release-merge — completed by SetMergeHold under the
+//     owner guard. Only the heartbeat's merge decision uses this hold.
 //
 // A request moves accepted → applied → completed|failed. Applied means
 // an owner acted on it at a boundary; for finish it is recorded before
@@ -49,6 +51,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -64,11 +67,13 @@ const FileName = "control.json"
 type Kind string
 
 const (
-	KindPause   Kind = "pause"
-	KindHandoff Kind = "handoff"
-	KindPark    Kind = "park"
-	KindFinish  Kind = "finish"
-	KindResume  Kind = "resume"
+	KindPause        Kind = "pause"
+	KindHandoff      Kind = "handoff"
+	KindPark         Kind = "park"
+	KindFinish       Kind = "finish"
+	KindResume       Kind = "resume"
+	KindHoldMerge    Kind = "hold-merge"
+	KindReleaseMerge Kind = "release-merge"
 )
 
 // State is where a request is in its life.
@@ -102,8 +107,8 @@ var (
 	// invocation owns the run: there is nothing to yield, and a pushed
 	// run with no repair in flight has already shipped.
 	ErrNoOwner = errors.New("runcontrol: no live owner")
-	// ErrNotOwner reports a Resume without a live guard on the run.
-	ErrNotOwner = errors.New("runcontrol: resume needs the run's owner guard")
+	// ErrNotOwner reports a guarded control without a live guard on the run.
+	ErrNotOwner = errors.New("runcontrol: needs the run's owner guard")
 	// ErrStale refuses a Resume rendered against an older hold.
 	ErrStale = errors.New("runcontrol: hold has changed since it was shown")
 )
@@ -123,6 +128,10 @@ type Request struct {
 	// Revision is the hold revision a resume was rendered against; zero
 	// accepts whatever hold is current.
 	Revision int `json:"revision,omitempty"`
+	// Reason belongs to a hold-merge request. MergeHoldID is the target
+	// of a release-merge request.
+	Reason      string `json:"reason,omitempty"`
+	MergeHoldID string `json:"merge_hold_id,omitempty"`
 	// Stage and Agent are a handoff's conversation address: the last
 	// stage that actually ran and the backend that ran it.
 	Stage string `json:"stage,omitempty"`
@@ -156,7 +165,8 @@ func (r Request) ShippedBy(status string) bool {
 // retry that names no owner generation (it no longer knows which owner
 // it addressed) reads back the recorded park.
 func (a Request) sameIntent(b Request) bool {
-	return a.Kind == b.Kind && (a.Owner == b.Owner || b.Owner == "") && a.Revision == b.Revision
+	return a.Kind == b.Kind && (a.Owner == b.Owner || b.Owner == "") && a.Revision == b.Revision &&
+		a.Reason == b.Reason && a.MergeHoldID == b.MergeHoldID
 }
 
 // Hold is a pause or handoff in force.
@@ -181,10 +191,11 @@ type Recovery struct {
 type File struct {
 	// Revision counts changes to Hold and Recovery. A resume carries the
 	// revision it was shown, so it cannot clear a newer hold.
-	Revision int       `json:"revision"`
-	Hold     *Hold     `json:"hold,omitempty"`
-	Recovery *Recovery `json:"recovery,omitempty"`
-	Requests []Request `json:"requests"`
+	Revision    int       `json:"revision"`
+	Hold        *Hold     `json:"hold,omitempty"`
+	Recovery    *Recovery `json:"recovery,omitempty"`
+	Requests    []Request `json:"requests"`
+	MergeHoldID string    `json:"merge_hold_id,omitempty"`
 }
 
 // Held reports whether a pause or handoff is in force.
@@ -237,6 +248,19 @@ func Load(root, projectID, runID string) (File, error) {
 	if err != nil {
 		return File{}, fmt.Errorf("runcontrol: read %s/%s: %w", projectID, runID, err)
 	}
+	return decode(body, projectID, runID)
+}
+
+// LoadCommitted reads a settled control record from the journal.
+func LoadCommitted(root, projectID, runID string) (File, error) {
+	body, exists, err := journal.Read(root, Path(projectID, runID))
+	if err != nil || !exists {
+		return File{}, err
+	}
+	return decode(body, projectID, runID)
+}
+
+func decode(body []byte, projectID, runID string) (File, error) {
 	var f File
 	if err := json.Unmarshal(body, &f); err != nil {
 		return File{}, fmt.Errorf("%w: %s/%s: %v", ErrMalformed, projectID, runID, err)
@@ -249,6 +273,7 @@ func Load(root, projectID, runID string) (File, error) {
 
 func (f File) validate() error {
 	seen := map[string]bool{}
+	var mergeHoldID string
 	for i, r := range f.Requests {
 		if strings.TrimSpace(r.ID) == "" {
 			return fmt.Errorf("request %d has no id", i+1)
@@ -259,6 +284,16 @@ func (f File) validate() error {
 		seen[r.ID] = true
 		switch r.Kind {
 		case KindPause, KindHandoff, KindPark, KindFinish, KindResume:
+		case KindHoldMerge:
+			if mergeHoldID != "" || r.State != StateCompleted || !validMergeReason(r.Reason) || r.MergeHoldID != "" {
+				return fmt.Errorf("invalid automatic merge hold %q", r.ID)
+			}
+			mergeHoldID = r.ID
+		case KindReleaseMerge:
+			if mergeHoldID == "" || r.MergeHoldID != mergeHoldID || r.State != StateCompleted || r.Reason != "" {
+				return fmt.Errorf("invalid automatic merge release %q", r.ID)
+			}
+			mergeHoldID = ""
 		default:
 			return fmt.Errorf("request %q has kind %q", r.ID, r.Kind)
 		}
@@ -267,6 +302,9 @@ func (f File) validate() error {
 		default:
 			return fmt.Errorf("request %q has state %q", r.ID, r.State)
 		}
+	}
+	if f.MergeHoldID != mergeHoldID {
+		return fmt.Errorf("active automatic merge hold does not match its requests")
 	}
 	if f.Revision < 0 {
 		return fmt.Errorf("revision %d is negative", f.Revision)

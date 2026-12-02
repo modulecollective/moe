@@ -785,3 +785,39 @@ func TestClosedIntentInspectable(t *testing.T) {
 }
 
 func consoleText(m *model) string { return strings.Join(m.consoleRows(), "") }
+
+func TestSelectedPRMergeControlsKeepTheirRequestAcrossRefresh(t *testing.T) {
+	m, q := testModel(t)
+	item := run("p", "a")
+	item.PushedPR = true
+	m.setBoard(board(1, item))
+	command := func(text string) {
+		t.Helper()
+		press(m, Key{Code: KeyRune, Rune: ':'})
+		typed(m, text)
+		press(m, Key{Code: KeyEnter})
+	}
+	command("hold-merge Awaiting release sign-off")
+	job := <-q
+	if a := job.steps[0]; a.Kind != ActControl || a.Project != "p" || a.Run != "a" || a.Control != "hold-merge" || a.Reason != "Awaiting release sign-off" {
+		t.Fatalf("hold action = %+v", a)
+	}
+	m.finished(jobResult{job: job, results: []Result{{OK: true}}})
+
+	item.MergeHoldID = "shown-hold"
+	m.setBoard(board(2, item))
+	press(m, Key{Code: KeyRune, Rune: ':'})
+	typed(m, "release-merge")
+	item.MergeHoldID = "replacement-hold"
+	m.setBoard(board(3, item))
+	press(m, Key{Code: KeyEnter})
+	job = <-q
+	if a := job.steps[0]; a.Control != "release-merge" || a.MergeHoldID != "shown-hold" {
+		t.Fatalf("refresh retargeted the release: %+v", a)
+	}
+	m.finished(jobResult{job: job, results: []Result{{Uncertain: true, RequestID: "release-id"}}})
+	command("release-merge")
+	if a := (<-q).steps[0]; a.RequestID != "release-id" || a.MergeHoldID != "shown-hold" {
+		t.Fatalf("retry retargeted the release: %+v", a)
+	}
+}

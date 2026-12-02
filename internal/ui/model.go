@@ -1173,8 +1173,8 @@ func (m *model) runCommand(line string, target *Item) effect {
 			return effNone
 		}
 		return m.quit()
-	case "pause", "handoff", "park", "finish", "resume":
-		if !need(len(f) == 1, "takes no arguments") ||
+	case "pause", "handoff", "park", "finish", "resume", "hold-merge", "release-merge":
+		if !need(verb == "hold-merge" || len(f) == 1, "takes no arguments") ||
 			!need(target != nil && target.Controls, "select a live operator-paced run") {
 			return effNone
 		}
@@ -1189,6 +1189,18 @@ func (m *model) runCommand(line string, target *Item) effect {
 			}
 			a = Action{Kind: ActControl, Project: target.Project, Run: target.Run, Control: verb,
 				Generation: target.Generation, HoldRevision: target.HoldRevision}
+			switch verb {
+			case "hold-merge":
+				if !need(target.PushedPR, "select a pushed SDLC run with a recorded PR") {
+					return effNone
+				}
+				a.Reason = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), verb))
+			case "release-merge":
+				if !need(target.PushedPR && target.MergeHoldID != "", "select a PR with an automatic merge hold") {
+					return effNone
+				}
+				a.MergeHoldID = target.MergeHoldID
+			}
 		}
 		label := verb + " " + target.Label()
 		if retrying {

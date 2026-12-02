@@ -54,6 +54,9 @@ type Item struct {
 	Notes bool
 	// Controls: run controls (pause, handoff, park, finish, resume) apply.
 	Controls bool
+	// PushedPR is eligible for automatic merge controls.
+	PushedPR    bool
+	MergeHoldID string
 	// Question is the open question the operator would answer, if any.
 	Question *Question
 	// Generation is the live owner's generation when one answered; a
@@ -160,6 +163,8 @@ type Action struct {
 	// HoldRevision binds a resume to the hold that was shown.
 	Generation   string
 	HoldRevision int
+	MergeHoldID  string
+	Reason       string
 	// Expected is the capture body, or the chore text form, an edit
 	// started from.
 	Expected string

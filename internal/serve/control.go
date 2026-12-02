@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/runcontrol"
 )
 
 // RunRowStatus is the typed per-run payload in the compact refresh.
@@ -38,7 +39,8 @@ type RunControlView struct {
 	Lines []string
 	// Revision is the hold revision a resume form carries, so a stale
 	// form cannot clear a newer hold.
-	Revision int
+	Revision    int
+	MergeHoldID string
 	// Actions are the controls valid right now: pause, handoff, park,
 	// finish, resume. Impossible ones are absent, and the server refuses
 	// them anyway.
@@ -109,7 +111,10 @@ func (s *Server) handleRunControl(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "control: action and id are required", http.StatusBadRequest)
 		return
 	}
-	if _, err := s.opts.SubmitControl(projectID, slug, action, id, revision); err != nil {
+	if _, err := s.opts.SubmitControl(projectID, slug, runcontrol.Request{
+		ID: id, Kind: runcontrol.Kind(action), Revision: revision,
+		Reason: r.FormValue("reason"), MergeHoldID: r.FormValue("merge_hold_id"),
+	}); err != nil {
 		if errors.Is(err, ErrControlRefused) {
 			http.Error(w, "control: "+err.Error(), http.StatusConflict)
 			return

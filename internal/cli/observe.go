@@ -38,6 +38,7 @@ type RunObservation struct {
 	Project, Run string
 	Workflow     string
 	Status       string
+	PushedPR     bool
 	Progress     WorkflowProgress
 	ProgressErr  error
 	// Control is the durable record; ControlErr means it could not be
@@ -68,7 +69,7 @@ func (o RunObservation) key() string { return o.Project + "/" + o.Run }
 // whose guard is held, with bounded concurrency and an overall budget.
 // Callers pass runs already narrowed by their own filters.
 func ObserveRuns(root string, mds []*run.Metadata, now time.Time) map[string]RunObservation {
-	return observeRuns(root, mds, now, nil, nil)
+	return observeRuns(root, mds, now, nil, nil, nil)
 }
 
 // liveLookup supplies an owner snapshot a caller already holds fresh —
@@ -76,11 +77,11 @@ func ObserveRuns(root string, mds []*run.Metadata, now time.Time) map[string]Run
 // observation pass does not poll that endpoint again.
 type liveLookup func(key string) (runsock.Status, bool)
 
-func observeRuns(root string, mds []*run.Metadata, now time.Time, cached liveLookup, progress map[string]WorkflowProgress) map[string]RunObservation {
+func observeRuns(root string, mds []*run.Metadata, now time.Time, cached liveLookup, progress map[string]WorkflowProgress, idx *run.JournalIndex) map[string]RunObservation {
 	out := make(map[string]RunObservation, len(mds))
 	var probe []*run.Metadata
 	for _, md := range mds {
-		o := RunObservation{Project: md.Project, Run: md.ID, Workflow: md.Workflow, Status: md.Status, ObservedAt: now}
+		o := RunObservation{Project: md.Project, Run: md.ID, Workflow: md.Workflow, Status: md.Status, PushedPR: runcontrol.HasPushedPR(md, idx), ObservedAt: now}
 		if progress != nil {
 			o.Progress = progress[o.key()]
 		} else if md.Status == run.StatusInProgress {
@@ -172,6 +173,9 @@ func (o RunObservation) Summary(now time.Time) string {
 		parts = append(parts, "local receipts unreadable")
 	}
 	f := o.Control
+	if hold := o.mergeHoldPhrase(); hold != "" {
+		parts = append(parts, hold)
+	}
 	if f.Recovery != nil {
 		parts = append(parts, "recovery required")
 	}
@@ -319,10 +323,21 @@ func livePhrase(st runsock.Status, now time.Time) string {
 	return s
 }
 
+func (o RunObservation) mergeHoldPhrase() string {
+	if o.Status != run.StatusPushed {
+		return ""
+	}
+	return o.Control.MergeHoldPhrase()
+}
+
 // Details is the long form `control show` and the run page print: one
 // line per fact, each labelled with its source.
 func (o RunObservation) Details(now time.Time) []string {
 	var out []string
+	if hold := o.mergeHoldPhrase(); hold != "" {
+		holdID := quoteControlArgument(o.Control.MergeHoldID)
+		out = append(out, hold, "release automatic merge: moe control release-merge "+o.key()+" --hold-id "+holdID)
+	}
 	switch {
 	case o.OwnerErr != nil:
 		out = append(out, "owner: unknown ("+o.OwnerErr.Error()+")")
@@ -383,7 +398,7 @@ func (o RunObservation) Details(now time.Time) []string {
 
 // observeRows fills each active row's Control text from one observation
 // pass over the live runs behind those rows.
-func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Time, cached liveLookup, progress map[string]WorkflowProgress) map[string]RunObservation {
+func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Time, cached liveLookup, progress map[string]WorkflowProgress, idx *run.JournalIndex) map[string]RunObservation {
 	byKey := make(map[string]*run.Metadata, len(mds))
 	for _, md := range mds {
 		byKey[md.Project+"/"+md.ID] = md
@@ -402,7 +417,7 @@ func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Tim
 		seen[key] = true
 		live = append(live, md)
 	}
-	obs := observeRuns(root, live, now, cached, progress)
+	obs := observeRuns(root, live, now, cached, progress, idx)
 	for i := range rows {
 		if rows[i].Bucket == dash.BucketChores {
 			continue

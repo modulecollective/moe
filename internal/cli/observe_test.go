@@ -86,16 +86,16 @@ func TestServeControlDoors(t *testing.T) {
 	if err != nil || !ok || len(v.Actions) != 1 || v.Actions[0] != "resume" || v.Revision != 1 {
 		t.Fatalf("view = %+v, %v, %v", v, ok, err)
 	}
-	if _, err := serveSubmitControl(root, "moe", "change-auth", "finish", "w1", 0); !errors.Is(err, serve.ErrControlRefused) {
+	if _, err := serveSubmitControl(root, "moe", "change-auth", runcontrol.Request{Kind: "finish", ID: "w1", Revision: 0}); !errors.Is(err, serve.ErrControlRefused) {
 		t.Fatalf("finish while held: %v", err)
 	}
-	if _, err := serveSubmitControl(root, "moe", "change-auth", "resume", "w2", 99); !errors.Is(err, serve.ErrControlRefused) {
+	if _, err := serveSubmitControl(root, "moe", "change-auth", runcontrol.Request{Kind: "resume", ID: "w2", Revision: 99}); !errors.Is(err, serve.ErrControlRefused) {
 		t.Fatalf("stale resume: %v", err)
 	}
 	if !controlRecord(t, root).Held() {
 		t.Fatal("a stale resume released the hold")
 	}
-	if _, err := serveSubmitControl(root, "moe", "change-auth", "resume", "w3", 1); err != nil {
+	if _, err := serveSubmitControl(root, "moe", "change-auth", runcontrol.Request{Kind: "resume", ID: "w3", Revision: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if controlRecord(t, root).Held() {

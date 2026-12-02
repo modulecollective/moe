@@ -28,6 +28,7 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/journal"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
@@ -182,6 +183,9 @@ func uiDo(ctx context.Context, root string, a ui.Action) ui.Result {
 // before any write, or a failed commit that was rolled back. Anything
 // else leaves the outcome unknown.
 func definite(err error) bool {
+	if refusal.Is(err) {
+		return true
+	}
 	_, timeout := errors.AsType[*repolock.TimeoutError](err)
 	_, nested := errors.AsType[*repolock.NestedError](err)
 	_, reserved := errors.AsType[*session.UnresolvedError](err)
@@ -264,12 +268,15 @@ func uiControl(root string, a ui.Action) ui.Result {
 	if err := controlPolicy(md); err != nil {
 		return ui.Result{Message: err.Error()}
 	}
-	req := runcontrol.Request{ID: a.RequestID, Kind: runcontrol.Kind(a.Control)}
+	req := runcontrol.Request{ID: a.RequestID, Kind: runcontrol.Kind(a.Control), Reason: a.Reason, MergeHoldID: a.MergeHoldID}
 	if req.ID == "" {
 		req.ID = runcontrol.NewID()
 	}
 	if req.Kind == runcontrol.KindPark {
 		req.Owner = a.Generation
+	}
+	if req.Kind == runcontrol.KindReleaseMerge && req.MergeHoldID == "" {
+		return failure(refusal.Mark(runcontrol.ErrStale), nil)
 	}
 	r, note, err := deliverControl(root, md, req)
 	if err != nil {
@@ -283,6 +290,9 @@ func uiControl(root string, a ui.Action) ui.Result {
 	rb, err := readBack(root, md, r, note)
 	if err != nil {
 		return ui.Result{Uncertain: true, Message: oneLine(err.Error()), RequestID: req.ID}
+	}
+	if rb.req.ID == "" {
+		return ui.Result{OK: true, Message: rb.desc, RequestID: req.ID}
 	}
 	lines := []string{fmt.Sprintf("%s %s: %s", rb.req.Kind, rb.req.ID, rb.desc)}
 	if rb.note != "" {
