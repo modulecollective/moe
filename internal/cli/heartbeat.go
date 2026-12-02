@@ -131,6 +131,10 @@ func (g *heartbeatGate) withRepo(opts repolock.Options, fn func() error) error {
 // A quiet board costs no agent turn, run or journal noise, which is the
 // whole reason a fixed cadence can be baked rather than tuned.
 //
+// Paused projects are the one exception to "read-only": a pushed run
+// there whose PR merged or closed is reconciled here, ahead of the
+// admission check. See reconcilePaused.
+//
 // Warn-only throughout, mirroring the pulse itself: a read that fails
 // drops the project from this tick rather than failing the tick. The
 // next one is a few minutes away and re-derives everything.
@@ -152,6 +156,7 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 		fmt.Fprintf(log, "heartbeat: could not read the journal — standing down this tick\n")
 		return nil
 	}
+	g.reconcilePaused(log, projects, sc)
 	now := time.Now()
 	state := surveyAdmissionState(g.root, now)
 	if state.Held(now) {
@@ -206,6 +211,44 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 		}
 	}
 	return decisions
+}
+
+// reconcilePaused flips a paused project's pushed runs whose PRs have
+// merged or closed, as `moe sync` does by hand. Paused stops the clock
+// starting work, not the bookkeeping of work the operator already
+// finished on GitHub — and no sweep ever reaches a paused project to do
+// it (pulseProjects skips them).
+//
+// In this process, not in a sweep: it spends no agent turn, so it runs
+// before the admission check and ignores quota holds and backoff. The
+// scan guard keeps a paused project with nothing pushed free — no lock,
+// no network — and requiring a recorded PR keeps a trailer-less pushed
+// run from warning every tick. The commits carry `dynamic` consent for
+// the same reason tombstoneReap's do: this gate only ticks on an armed
+// serve.
+func (g *heartbeatGate) reconcilePaused(log io.Writer, projects []*project.Metadata, sc *pulseScan) {
+	for _, p := range projects {
+		if project.ModeOf(p) != project.ModePaused || !hasRecordedPushedPR(sc, p.ID) {
+			continue
+		}
+		via := reconcileVia{gate: g.journalGate, consent: rideDynamic.String()}
+		moved, err := reconcilePushedRuns(g.root, p.ID, via, log, log)
+		if err != nil {
+			fmt.Fprintf(log, "heartbeat: reconcile paused project %s: %v\n", p.ID, err)
+		}
+		if moved > 0 {
+			fmt.Fprintf(log, "heartbeat: reconciled %d pushed run(s) in paused project %s\n", moved, p.ID)
+		}
+	}
+}
+
+func hasRecordedPushedPR(sc *pulseScan, projectID string) bool {
+	for _, md := range sc.mds {
+		if md.Project == projectID && md.Status == run.StatusPushed && sc.idx.PRURL[md.Project+"/"+md.ID] != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Swept records where a project's journal stood once its heartbeat
@@ -352,10 +395,11 @@ func (g *heartbeatGate) projectDue(sc *pulseScan, p *project.Metadata, now time.
 	projectID := p.ID
 
 	// The operator's standing cap, ahead of every read: a paused project
-	// costs this tick nothing at all, which is the whole of what paused
-	// promises. Not held — the operator chose this state, so a held row
-	// every tick would be the panel nagging about a decision.
-	// The mode badge carries the visibility instead.
+	// is never swept, which is the whole of what paused promises. Its
+	// finished PRs are still reconciled, but by Due, not here. Not held —
+	// the operator chose this state, so a held row every tick would be
+	// the panel nagging about a decision. The mode badge carries the
+	// visibility instead.
 	if project.ModeOf(p) == project.ModePaused {
 		return false, false, "paused"
 	}
