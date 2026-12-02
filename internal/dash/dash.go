@@ -205,6 +205,11 @@ type Inputs struct {
 	// input record stops work.
 	AwaitingAnswer map[string]bool
 	PendingInput   map[string]bool
+	// PRCIByRun is a pushed run's PR checks as the heartbeat last saw
+	// them, keyed "<project>/<slug>": "failed" or "pending", absent when
+	// green, unknown or unobserved. The caller reads serve's status file
+	// and keeps only states for the run's recorded PR.
+	PRCIByRun map[string]string
 }
 
 // IntentInput is one open intent for the INTENTS section: the project
@@ -259,7 +264,7 @@ func BuildRows(in Inputs) ([]Row, error) {
 		if row, ok := captureSessionRow(md, in.SessionDocsByRun[runKey], in.SessionWhenByRun[runKey], last); ok {
 			rows = append(rows, row)
 		}
-		b, note, stage, runningDoc := classify(md, byRunKey, in.Index, in.SessionDocsByRun[runKey], in.NextByRun)
+		b, note, stage, runningDoc := classify(md, byRunKey, in.Index, in.SessionDocsByRun[runKey], in.NextByRun, in.PRCIByRun[runKey])
 		if b == BucketNone {
 			continue
 		}
@@ -453,7 +458,7 @@ func captureSessionRow(md *run.Metadata, openSessionDocs []string, sessionWhen, 
 // classify decides which section a run lands in, what note to render,
 // the bare next-stage name, and the doc with an open session that "wins" the liveness
 // slot. Pure over its inputs — no disk I/O.
-func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.JournalIndex, openSessionDocs []string, nextByRun map[string]NextDecision) (Bucket, string, string, string) {
+func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.JournalIndex, openSessionDocs []string, nextByRun map[string]NextDecision, prCI string) (Bucket, string, string, string) {
 	runKey := md.Project + "/" + md.ID
 	prefix := md.Workflow + ":"
 	if md.Workflow == ChatWorkflow {
@@ -507,12 +512,21 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 	}
 	switch md.Status {
 	case run.StatusPushed:
-		note := "awaiting merge"
+		// Failed wins over pending, which the caller has already
+		// settled; anything else, unknown included, reads awaiting merge.
+		stage := "awaiting merge"
+		switch prCI {
+		case "failed":
+			stage = "CI failed"
+		case "pending":
+			stage = "awaiting CI"
+		}
+		note := stage
 		if n, ok := prNumberForRun(idx, runKey); ok {
-			note = fmt.Sprintf("awaiting merge: #%s", n)
+			note = fmt.Sprintf("%s: #%s", stage, n)
 		}
 		runningDoc := winningRunningDoc(openSessionDocs, "")
-		return BucketActiveRuns, prefix + note + openSessionMarker(runningDoc, ""), "awaiting merge", runningDoc
+		return BucketActiveRuns, prefix + note + openSessionMarker(runningDoc, ""), stage, runningDoc
 	case run.StatusMerged:
 		note := prefix + "merged"
 		// Merged sdlc runs are reopen candidates for the same reason

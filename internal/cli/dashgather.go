@@ -10,6 +10,7 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/session"
 )
 
@@ -196,6 +197,7 @@ func gatherDashSnapshot(root string, now time.Time, filter DashFilter, cached li
 		Intents:          gatherIntents(root, mds),
 		AwaitingAnswer:   awaitingAnswer,
 		PendingInput:     pendingInput,
+		PRCIByRun:        prCIByRun(root, idx, now),
 	})
 	if err != nil {
 		return DashSnapshot{}, err
@@ -313,6 +315,25 @@ func runsByKey(mds []*run.Metadata) map[string]*run.Metadata {
 	out := make(map[string]*run.Metadata, len(mds))
 	for _, md := range mds {
 		out[md.Project+"/"+md.ID] = md
+	}
+	return out
+}
+
+// prCIByRun is the heartbeat's last PR observation as the board reads it:
+// from serve's status file, aged out by PRStates, and kept only where the
+// observed PR is the run's recorded one — a run re-pushed to another PR
+// must not wear the old PR's verdict. A missing or unreadable file is an
+// empty map; the board never fails on it.
+func prCIByRun(root string, idx *run.JournalIndex, now time.Time) map[string]string {
+	snap, ok, err := serve.ReadActivitySnapshot(root)
+	if !ok || err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for key, st := range snap.PRStates(now) {
+		if st.PR != "" && idx.PRURL[key] == st.PR {
+			out[key] = st.CI
+		}
 	}
 	return out
 }
