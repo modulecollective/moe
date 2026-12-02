@@ -139,15 +139,12 @@ func TestBuildSystemPromptInjectsSdlcDesignFragment(t *testing.T) {
 	if !strings.Contains(got, "\n---\n") {
 		t.Fatalf("prompt missing fragment separator:\n%s", got)
 	}
-	// Inlined from the former stages/_shared/cross-run.md. sdlc/design
-	// has no prior stage, so the "Before you start" block is not
-	// inlined here — its absence is the deliberate fix for the stale
-	// block that used to fire on design.
-	if !strings.Contains(got, "## Only edit this run") {
-		t.Errorf("design fragment missing inlined cross-run block:\n%s", got)
-	}
-	if strings.Contains(got, "## Before you start") {
-		t.Errorf("design fragment should not carry a 'Before you start' block (no prior stage):\n%s", got)
+	// The read-only sandbox and only-this-run boundaries have one home,
+	// the operational core; the fragment does not restate them.
+	for _, gone := range []string{"## Only edit this run", "## The project sandbox is read-only"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("design fragment restates the generated boundary %q", gone)
+		}
 	}
 }
 
@@ -165,10 +162,8 @@ func TestBuildSystemPromptInjectsSdlcBuildFragment(t *testing.T) {
 	if !strings.Contains(got, "# Stage: build") {
 		t.Fatalf("prompt missing build fragment heading:\n%s", got)
 	}
-	for _, block := range []string{"## Before you start", "## Only edit this run"} {
-		if !strings.Contains(got, block) {
-			t.Errorf("build fragment missing %q:\n%s", block, got)
-		}
+	if !strings.Contains(got, "## Inputs") {
+		t.Errorf("build fragment missing its inputs section:\n%s", got)
 	}
 	for _, name := range []string{"code.md", "test.md"} {
 		want := "  " + filepath.Join(root, run.ContentFilePath("tele", "fix-it", "build", name)) + "\n"
@@ -215,7 +210,7 @@ func TestSdlcBuildFragmentKeepsCloseAndShipNoneRules(t *testing.T) {
 func TestSdlcDesignFragmentNamesBakedCanvasReviewNote(t *testing.T) {
 	got := moe.Stage("sdlc", "design")
 	for _, want := range []string{
-		"## Resumed or seeded designs",
+		"## Seeded canvases",
 		"## Design review",
 	} {
 		if !strings.Contains(got, want) {
