@@ -1,7 +1,6 @@
 package lore
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,16 +30,22 @@ func TestLoreReferenceSectionRendersEntries(t *testing.T) {
 	got := ReferenceSectionAt(root)
 	for _, want := range []string{
 		"## Lore (cross-project)",
-		filepath.Join(root, "lore"),
-		"Reaching compose ports",
-		"fly + compose + tailscale",
-		"Interactive codex blocks .git/",
-		"codex under a submodule",
-		"`moe-bureaucracy`",
-		"`moe-context`",
+		"- Reaching compose ports — compose-tailscale.md\n",
+		"- Interactive codex blocks .git/ — codex-sandbox.md\n",
+		"`feedback/lore.md`",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lore reference missing %q in:\n%s", want, got)
+		}
+	}
+	// The directory is named once; entries carry the leaf name only.
+	if n := strings.Count(got, filepath.Join(root, "lore")); n != 1 {
+		t.Errorf("lore dir named %d times, want once:\n%s", n, got)
+	}
+	// The applies-when hint and the body stay on disk.
+	for _, banned := range []string{"fly + compose + tailscale", "codex under a submodule", "body", "applies"} {
+		if strings.Contains(got, banned) {
+			t.Errorf("lore reference carries %q:\n%s", banned, got)
 		}
 	}
 }
@@ -68,10 +73,9 @@ func TestLoreReferenceSectionOrderingByFilename(t *testing.T) {
 	}
 }
 
-// Missing frontmatter falls back to filename for title and a "(missing)"
-// hint for applies-when — fail-soft, not fail-loud. A half-written
-// entry shouldn't break every stage prompt, but the placeholder is
-// visible enough that the operator notices.
+// Missing frontmatter falls back to the filename for the title —
+// fail-soft, not fail-loud. A half-written entry shouldn't break every
+// stage prompt.
 func TestLoreReferenceSectionFallsBackForMissingFrontmatter(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "lore", "no-frontmatter.md"),
@@ -80,9 +84,8 @@ func TestLoreReferenceSectionFallsBackForMissingFrontmatter(t *testing.T) {
 		"---\ntitle: Just A Title\n---\n\nbody\n")
 	got := ReferenceSectionAt(root)
 	for _, want := range []string{
-		"no-frontmatter",
-		"(missing)",
-		"Just A Title",
+		"- no-frontmatter — no-frontmatter.md",
+		"- Just A Title — title-only.md",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lore reference missing %q in:\n%s", want, got)
@@ -119,49 +122,16 @@ func TestLoreReferenceSectionSkipsHiddenAndDraftFiles(t *testing.T) {
 	}
 }
 
-// The prune instruction is standing prose, not a threshold: it renders
-// at one entry and at twenty-three alike, and no count-based warning
-// fires at either size.
-func TestLoreReferenceSectionAlwaysCarriesPruneProse(t *testing.T) {
-	for _, count := range []int{1, 23} {
-		root := t.TempDir()
-		for i := range count {
-			writeFile(t,
-				filepath.Join(root, "lore", fmt.Sprintf("entry-%02d.md", i)),
-				fmt.Sprintf("---\ntitle: Entry %d\napplies-when: test %d\n---\n", i, i))
-		}
-		got := ReferenceSectionAt(root)
-		if !strings.Contains(got, "stays small\nby prunes, not just adds") {
-			t.Errorf("%d entries: prune prose missing, got:\n%s", count, got)
-		}
-		for _, banned := range []string{"soft cap", "⚠"} {
-			if strings.Contains(got, banned) {
-				t.Errorf("%d entries: catalog still carries %q:\n%s", count, banned, got)
-			}
-		}
-		// All entries still rendered.
-		for i := range count {
-			want := fmt.Sprintf("Entry %d", i)
-			if !strings.Contains(got, want) {
-				t.Errorf("%d entries: %q missing from render", count, want)
-			}
-		}
-	}
-}
-
 // Quoted frontmatter values get their quotes stripped — the catalog
 // shouldn't render `"foo"` when the operator's YAML used quotes for
 // safety.
 func TestLoreReferenceSectionStripsQuotes(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "lore", "quoted.md"),
-		"---\ntitle: \"Quoted Title\"\napplies-when: 'single quoted'\n---\n")
+		"---\ntitle: 'Quoted Title'\n---\n")
 	got := ReferenceSectionAt(root)
-	if !strings.Contains(got, "Quoted Title") || strings.Contains(got, `"Quoted Title"`) {
+	if !strings.Contains(got, "Quoted Title") || strings.Contains(got, "'Quoted Title'") {
 		t.Errorf("expected unquoted title in output, got:\n%s", got)
-	}
-	if !strings.Contains(got, "single quoted") || strings.Contains(got, "'single quoted'") {
-		t.Errorf("expected unquoted applies-when in output, got:\n%s", got)
 	}
 }
 
@@ -178,7 +148,7 @@ func TestFrontmatterReportsOverlongLine(t *testing.T) {
 	if fm["title"] != "t" || fm["discovered-in"] != "" {
 		t.Fatalf("partial map = %v", fm)
 	}
-	if title, _ := readLoreFrontmatter(path); title != "t" {
+	if title := readLoreTitle(path); title != "t" {
 		t.Fatalf("catalog title = %q, want the best-effort read", title)
 	}
 }

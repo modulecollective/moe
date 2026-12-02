@@ -99,11 +99,12 @@ MoE's memory improves through a few explicit channels:
   on a twin left structurally broken. A twin edit a run sees but shouldn't make
   goes to `feedback/twin.md`, which harvests into an idea after each successful
   turn, with close as a backstop, the same way followups do.
-- Lore stores portable facts that apply across projects. Agents see a compact
-  catalog and open entries only when the "applies when" hint matches. Lore
-  harvested from runs records the discovering run in `discovered-in` and
-  later amendments from runs in `updated-in`. See [Knowledge
-  topics](reference.md#knowledge-topics) for direct lore and knowledge commands.
+- Lore stores portable facts that apply across projects. Every prompt carries
+  each entry's title and filename; the `applies-when` hint and the body stay
+  on disk. Lore harvested from runs records the discovering run in
+  `discovered-in` and later amendments from runs in `updated-in`. See
+  [Knowledge topics](reference.md#knowledge-topics) for direct lore and
+  knowledge commands.
 
 ## How Agents Are Steered
 
@@ -120,8 +121,8 @@ inputs are plain markdown:
 - The project's knowledge index, when one exists, is named by path and size.
 - Operator input — prose pushed at the run, or a question and your answer — is
   delivered to that run's next stage prompt.
-- Lore and followup pointers tell the agent where to look and where to leave
-  traces.
+- The lore catalog lists every entry by title, and the followups section
+  names where to leave traces.
 - Project-specific guidance such as `AGENTS.md` or `CLAUDE.md` is named
   explicitly because the agent's working directory may be the bureaucracy
   rather than the target repo.

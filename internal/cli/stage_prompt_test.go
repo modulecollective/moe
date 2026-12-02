@@ -137,8 +137,8 @@ func TestBuildSystemPromptInjectsLoreAfterTwin(t *testing.T) {
 	if !strings.Contains(got, "Sentinel Lore Entry") {
 		t.Errorf("lore catalog missing entry title; got:\n%s", got)
 	}
-	if !strings.Contains(got, "testing prompt placement") {
-		t.Errorf("lore catalog missing applies-when hint; got:\n%s", got)
+	if strings.Contains(got, "testing prompt placement") {
+		t.Errorf("lore catalog carries the applies-when hint; got:\n%s", got)
 	}
 }
 

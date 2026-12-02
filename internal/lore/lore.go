@@ -27,23 +27,23 @@ func Dir(root string) string {
 	return filepath.Join(root, DirRel)
 }
 
-// loreEntry is one parsed entry from lore/. Title and AppliesWhen come
-// from YAML frontmatter; Filename is the leaf name relative to lore/.
+// loreEntry is one parsed entry from lore/. Title comes from YAML
+// frontmatter; Filename is the leaf name relative to lore/.
 type loreEntry struct {
-	Filename    string
-	Title       string
-	AppliesWhen string
+	Filename string
+	Title    string
 }
 
 // ReferenceSectionAt emits a system-prompt block that catalogs the
-// bureaucracy's lore/ entries: one line per entry with title and
-// "applies-when" hint. The agent opens a specific file only when its
-// hint matches the current task — bodies stay on disk, not in the
-// prompt budget.
+// bureaucracy's lore/ entries: the absolute lore/ path once, then one
+// line per entry with its title and filename. A lore title states the
+// fact, so the title is the summary; the applies-when hint and the body
+// stay on disk. Stating the path once rather than per entry, and
+// dropping the hint, cut the section to about a quarter of its earlier
+// size with no entry removed from view.
 //
-// Mirrors twin.ReferenceSectionAt's shape. Returns "" when lore/ doesn't
-// exist or has zero entries, so the empty case slots cleanly into the
-// section join in buildSystemPrompt.
+// Returns "" when lore/ doesn't exist or has zero entries, so the empty
+// case slots cleanly into the section join in buildSystemPrompt.
 func ReferenceSectionAt(root string) string {
 	if root == "" {
 		return ""
@@ -72,18 +72,11 @@ func ReferenceSectionAt(root string) string {
 		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
 			continue
 		}
-		title, appliesWhen := readLoreFrontmatter(filepath.Join(dir, name))
+		title := readLoreTitle(filepath.Join(dir, name))
 		if title == "" {
 			title = strings.TrimSuffix(name, ".md")
 		}
-		if appliesWhen == "" {
-			appliesWhen = "(missing)"
-		}
-		entries = append(entries, loreEntry{
-			Filename:    name,
-			Title:       title,
-			AppliesWhen: appliesWhen,
-		})
+		entries = append(entries, loreEntry{Filename: name, Title: title})
 	}
 	if len(entries) == 0 {
 		return ""
@@ -94,27 +87,11 @@ func ReferenceSectionAt(root string) string {
 
 	var b strings.Builder
 	b.WriteString("## Lore (cross-project)\n\n")
-	fmt.Fprintf(&b, "The bureaucracy carries a small set of portable, hard-won facts under\n  %s\n\n", dir)
-	b.WriteString(`Each entry is one fact discovered in one project but true across many.
-Open a file only when its "applies when" hint matches the task you're
-doing — the bodies stay on disk; this catalog is the budgeted summary.
-
-`)
+	fmt.Fprintf(&b, "Portable facts found in one project and true in many, one file each in\n  %s\n\n", dir)
 	for _, e := range entries {
-		fmt.Fprintf(&b, "- [%s](%s) — %s\n",
-			e.Title, filepath.Join(dir, e.Filename), e.AppliesWhen)
+		fmt.Fprintf(&b, "- %s — %s\n", e.Title, e.Filename)
 	}
-	b.WriteString(`
-Every line above lands in every stage prompt, so the catalog stays small
-by prunes, not just adds: prefer folding a new fact into an existing
-entry over minting a sibling, and when an entry's applies-when no longer
-matches tasks that actually occur, file a supersedes or prune note.
-
-If you discover a portable fact worth adding to this catalog, leave
-an entry via the ` + "`moe-bureaucracy`" + ` skill. To read prior runs' lore
-notes or grep across other projects for a similar fact, use
-` + "`moe-context`" + `.
-`)
+	b.WriteString("\nA new or amended lore entry goes to `feedback/lore.md` (format in the\n`moe-bureaucracy` skill).\n")
 	return b.String()
 }
 
@@ -158,14 +135,13 @@ func Frontmatter(path string) (map[string]string, error) {
 	return out, nil
 }
 
-// readLoreFrontmatter pulls `title:` and `applies-when:` out of a lore
-// entry's frontmatter, falling back to ("", "") for either missing key
-// so the catalog can substitute the filename + "(missing)" placeholders.
-// Thin wrapper over Frontmatter; the catalog is best effort, so a read
-// error just means placeholders.
-func readLoreFrontmatter(path string) (title, appliesWhen string) {
+// readLoreTitle pulls `title:` out of a lore entry's frontmatter, or ""
+// so the catalog can fall back to the filename. Thin wrapper over
+// Frontmatter; the catalog is best effort, so a read error just means
+// the fallback.
+func readLoreTitle(path string) string {
 	fm, _ := Frontmatter(path)
-	return fm["title"], fm["applies-when"]
+	return fm["title"]
 }
 
 // splitFrontmatterLine splits "key: value" into (key, value, true).

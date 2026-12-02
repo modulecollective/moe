@@ -63,7 +63,7 @@ The shape under `{{.BureaucracyRoot}}` is the same for every project:
 - `projects/<p>/knowledge/index.md` — the project's knowledge catalog;
   `knowledge/topics/` holds the topic bodies.
 - `lore/<slug>.md` — cross-project facts; the always-on stage prompt
-  catalog lists which apply to which contexts.
+  lists each one by title.
 
 The always-on stage prompt names
 `projects/{{.Project}}/knowledge/index.md` when it exists. If you have not
@@ -71,7 +71,7 @@ read it yet in this agent context, read it now, then open relevant topics.
 Reuse that catalog read while it is current and available in context;
 refresh it if the index changes or its contents are no longer available.
 Do not reread it every conversational turn or load every topic.
-For lore, use the injected catalog's applies-when hints to select bodies.
+For lore, open a body when its title in the injected catalog bears on the task.
 
 ## Latest committed canvases in another run
 

@@ -17,8 +17,9 @@ worth recording for future runs. MoE keeps three places for this:
   yours.
 - **Lore** (`lore/`) records portable operational facts that apply across
   multiple projects, not just this one — things like "this kind of sandbox
-  needs that kind of proxy." One fact per file with an `applies-when:`
-  heuristic so future agents know whether to open it.
+  needs that kind of proxy." One fact per file. Its title states the fact,
+  because the title is the line every stage prompt's catalog carries; the
+  `applies-when:` heuristic stays in the file.
 - **Followups** (`followups.md`) records work that's worth doing but out of
   scope for the current canvas. Each entry becomes an idea run.
 
