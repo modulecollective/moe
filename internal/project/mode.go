@@ -124,7 +124,7 @@ func SetMode(root, id string, mode Mode) error {
 		return fmt.Errorf("project: git add: %w", err)
 	}
 	msg := fmt.Sprintf("Set project %s mode: %s", id, mode)
-	if err := git.Run(root, "commit", "-m", msg); err != nil {
+	if err := git.Run(root, "commit", "--only", "-m", msg, "--", rel); err != nil {
 		return fmt.Errorf("project: git commit: %w", err)
 	}
 	return nil
