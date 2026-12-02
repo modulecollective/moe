@@ -126,6 +126,9 @@ type activity struct {
 	interval time.Duration
 
 	lastTick time.Time
+	// prs is the last tick's PR states across every project, replaced
+	// wholesale each tick so a run that left the pushed set drops out.
+	prs []PRState
 
 	// The pusher's outcome, so both dashes can answer "is the journal on
 	// origin yet" without reading git themselves. Runtime state like the
@@ -191,11 +194,14 @@ func (a *activity) recordTick(at time.Time, decisions []HeartbeatDecision) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.lastTick = at
+	a.prs = nil
 	for _, d := range decisions {
 		p := a.project(d.Project)
 		p.decision = d.Reason
 		p.sweep, p.held = d.Sweep, d.Held
+		a.prs = append(a.prs, d.PRStates...)
 	}
+	slices.SortFunc(a.prs, func(x, y PRState) int { return strings.Compare(x.Run, y.Run) })
 	if !slices.ContainsFunc(decisions, isNews) {
 		return
 	}
@@ -216,18 +222,20 @@ func isNews(d HeartbeatDecision) bool { return d.Sweep || d.Held }
 
 // sameNews reports whether two ticks say the same thing on the ring:
 // the same news verdicts, in order. Quiet verdicts are only a tally, and
-// PRChecks never renders, so neither is compared.
+// PRChecks and PRStates never render on the ring, so none is compared.
 func sameNews(a, b []HeartbeatDecision) bool {
 	news := func(ds []HeartbeatDecision) []HeartbeatDecision {
 		var out []HeartbeatDecision
 		for _, d := range ds {
 			if isNews(d) {
-				out = append(out, HeartbeatDecision{Project: d.Project, Sweep: d.Sweep, Held: d.Held, Reason: d.Reason})
+				out = append(out, d)
 			}
 		}
 		return out
 	}
-	return slices.Equal(news(a), news(b))
+	return slices.EqualFunc(news(a), news(b), func(x, y HeartbeatDecision) bool {
+		return x.Project == y.Project && x.Sweep == y.Sweep && x.Held == y.Held && x.Reason == y.Reason
+	})
 }
 
 // recordSkip overrides a project's verdict with the ticker's own and
@@ -381,7 +389,9 @@ func (a *activity) nextTick() time.Time {
 // writer, one reader, no HTTP client in the CLI, no new API surface, and
 // it still reads when serve is wedged enough to accept no connections.
 // It can lag reality by a beat, which at one event every few minutes is
-// nothing. The web panel does not read it — serve renders from memory.
+// nothing. The web panel does not read it — serve renders from memory —
+// but the board gatherer does, for PR states (see PRStates), so every
+// board surface, the web dash included, reads them from one place.
 type ActivitySnapshot struct {
 	Pid int `json:"pid"`
 	// PidNS is the pid namespace Pid is a number in, as Linux's
@@ -412,10 +422,31 @@ type ActivitySnapshot struct {
 	PushFailingSince time.Time `json:"push_failing_since,omitzero"`
 	PushError        string    `json:"push_error,omitempty"`
 	PushRetryAt      time.Time `json:"push_retry_at,omitzero"`
+	// PRs is the last tick's failed or pending PR checks per pushed run,
+	// sorted by run, as of LastTick. Read through PRStates, which ages
+	// it out.
+	PRs []PRState `json:"prs,omitempty"`
 	// WrittenAt is when serve last rewrote the file, and it is what makes
 	// a dead serve legible: a pid that no longer exists plus this stamp's
 	// age is "crashed, and roughly when".
 	WrittenAt time.Time `json:"written_at"`
+}
+
+// PRStates is the last tick's PR states keyed by run, or nil when they
+// cannot be trusted as current: no tick yet, or now is more than one
+// missed tick past the last (now after NextTick plus one interval). That
+// one rule covers a stopped serve (no file), a crashed one (a file left
+// behind ages out within two intervals), an unarmed one (never ticks) and
+// a reader that cannot see serve's pid, with no liveness probe.
+func (s ActivitySnapshot) PRStates(now time.Time) map[string]PRState {
+	if s.LastTick.IsZero() || s.NextTick.IsZero() || now.After(s.NextTick.Add(s.NextTick.Sub(s.LastTick))) {
+		return nil
+	}
+	out := make(map[string]PRState, len(s.PRs))
+	for _, p := range s.PRs {
+		out[p.Run] = p
+	}
+	return out
 }
 
 // ActivityProject is one project's heartbeat state as of the last write.
@@ -475,6 +506,7 @@ func (a *activity) snapshot(now time.Time) ActivitySnapshot {
 		PushFailingSince: a.pushFailSince,
 		PushError:        a.pushErr,
 		PushRetryAt:      a.pushRetryAt,
+		PRs:              slices.Clone(a.prs),
 	}
 	for _, id := range slices.Sorted(maps.Keys(a.projects)) {
 		p := a.projects[id]

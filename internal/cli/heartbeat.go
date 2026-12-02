@@ -89,7 +89,8 @@ type heartbeatGate struct {
 	prSeen    map[string]string
 	prOffered map[string][]ownedPRChecks
 	// tickPRs is this tick's observation per project, so a project with
-	// nothing due still shows the one sweep its PR state.
+	// nothing due still shows the one sweep its PR state. Due replaces it
+	// wholesale (pollPRs), so a project that stops being polled drops out.
 	tickPRs map[string][]ownedPRChecks
 	// greenSeen and mergeTried pace the merge on green (mergeGreen): the
 	// head each run's PR was green at last tick, and the last refused
@@ -171,12 +172,13 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 		return nil
 	}
 	g.reconcilePaused(log, projects, sc)
+	g.pollPRs(sc, projects, log)
 	now := time.Now()
 	state := surveyAdmissionState(g.root, now)
 	if state.Held(now) {
 		decisions := make([]serve.HeartbeatDecision, 0, len(projects))
 		for _, p := range projects {
-			decision := serve.HeartbeatDecision{Project: p.ID, Held: true, Reason: state.Summary(now)}
+			decision := serve.HeartbeatDecision{Project: p.ID, Held: true, Reason: state.Summary(now), PRStates: g.prStates(p.ID)}
 			if project.ModeOf(p) == project.ModePaused {
 				decision.Held, decision.Reason = false, "paused"
 			}
@@ -199,6 +201,7 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 		}
 		decisions = append(decisions, serve.HeartbeatDecision{
 			Project: p.ID, Sweep: sweep, Held: held, Reason: reason,
+			PRStates: g.prStates(p.ID),
 		})
 	}
 	if !anySweep {
@@ -254,6 +257,38 @@ func (g *heartbeatGate) reconcilePaused(log io.Writer, projects []*project.Metad
 			fmt.Fprintf(log, "heartbeat: reconciled %d pushed run(s) in paused project %s\n", moved, p.ID)
 		}
 	}
+}
+
+// pollPRs replaces tickPRs with this tick's observation of every
+// project's recorded pushed PRs. Every project, paused and quota-held
+// ones included, because the board row shows the result: a paused
+// project's PR is observed for display only — projectDue stands down
+// before anything acts on it, and a held tick returns before projectDue.
+// One bounded `gh pr view` per recorded PR; none for a project without.
+func (g *heartbeatGate) pollPRs(sc *pulseScan, projects []*project.Metadata, log io.Writer) {
+	tick := make(map[string][]ownedPRChecks, len(projects))
+	for _, p := range projects {
+		if prs := gatherOwnedPRChecks(sc, p.ID, log); len(prs) > 0 {
+			tick[p.ID] = prs
+		}
+	}
+	g.mu.Lock()
+	g.tickPRs = tick
+	g.mu.Unlock()
+}
+
+// prStates is the board's view of one project's observation this tick:
+// only the runs whose checks failed or are pending.
+func (g *heartbeatGate) prStates(projectID string) []serve.PRState {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []serve.PRState
+	for _, p := range g.tickPRs[projectID] {
+		if ci := p.ciVerdict(); ci != "" {
+			out = append(out, serve.PRState{Run: p.Run, PR: p.PR, CI: ci})
+		}
+	}
+	return out
 }
 
 func hasRecordedPushedPR(sc *pulseScan, projectID string) bool {
@@ -433,13 +468,16 @@ func (g *heartbeatGate) projectDue(sc *pulseScan, p *project.Metadata, now time.
 	surveyed := g.surveyed[projectID] == tip
 	g.mu.Unlock()
 
-	// Poll before the journal-tip short circuit. External PR state and
-	// check results do not move the journal. Failed reads are unknown.
+	// Due polled every project before the journal-tip short circuit
+	// (pollPRs): external PR state and check results do not move the
+	// journal. Failed reads are unknown.
 	log := g.log
 	if log == nil {
 		log = io.Discard
 	}
-	prs := gatherOwnedPRChecks(sc, projectID, log)
+	g.mu.Lock()
+	prs := g.tickPRs[projectID]
+	g.mu.Unlock()
 	// Ahead of every wake leg: a PR this merges reads MERGED below, so the
 	// existing finished-PR leg wakes the sweep whose reconcile settles it.
 	g.mergeGreen(sc, prs, now, log)
@@ -464,7 +502,6 @@ func (g *heartbeatGate) projectDue(sc *pulseScan, p *project.Metadata, now time.
 		}
 	}
 	g.mu.Lock()
-	g.tickPRs[projectID] = prs
 	prChanged := false
 	prFinished := false
 	for _, p := range prs {

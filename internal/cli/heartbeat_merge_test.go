@@ -105,7 +105,7 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 	return f
 }
 
-// tick is one projectDue at the fixture's clock, which each call advances
+// tick is one Due-shaped poll then projectDue at the fixture's clock, which each call advances
 // by one heartbeat.
 func (f *mergeFixture) tick(t *testing.T) (sweep bool, reason string) {
 	t.Helper()
@@ -113,7 +113,9 @@ func (f *mergeFixture) tick(t *testing.T) (sweep bool, reason string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sweep, _, reason = f.gate.projectDue(mustPulseScan(t, f.root), pj, f.now)
+	sc := mustPulseScan(t, f.root)
+	f.gate.pollPRs(sc, []*project.Metadata{pj}, &f.log)
+	sweep, _, reason = f.gate.projectDue(sc, pj, f.now)
 	f.now = f.now.Add(5 * time.Minute)
 	return sweep, reason
 }

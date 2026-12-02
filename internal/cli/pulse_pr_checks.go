@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/serve"
 )
 
 // ownedPRChecks is evidence from the recorded PR, never inferred from a
@@ -42,6 +44,35 @@ func (c prCheck) failed() bool {
 		return true
 	}
 	return false
+}
+
+// pending is an allow-list for the same reason green is one: a verdict
+// GitHub adds later must not turn a board row into a claim. Check-run
+// statuses, plus a status context still expected.
+func (c prCheck) pending() bool {
+	switch c.Verdict {
+	case "QUEUED", "IN_PROGRESS", "PENDING", "WAITING", "REQUESTED", "EXPECTED":
+		return true
+	}
+	return false
+}
+
+// ciVerdict is what the board row says about this PR's checks: "failed"
+// when any check failed (the same rule as actionable), else "pending"
+// when any is still running, else "" — green and unknown read the same
+// there, so neither crosses to serve. A PR with no checks is not pending,
+// or a repo without CI would wait on it forever.
+func (p ownedPRChecks) ciVerdict() string {
+	if p.Error != "" || p.State != "OPEN" || p.Head == "" {
+		return ""
+	}
+	if slices.ContainsFunc(p.Checks, prCheck.failed) {
+		return serve.PRCIFailed
+	}
+	if slices.ContainsFunc(p.Checks, prCheck.pending) {
+		return serve.PRCIPending
+	}
+	return ""
 }
 
 func (p ownedPRChecks) actionable() bool {

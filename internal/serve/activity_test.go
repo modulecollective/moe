@@ -3,6 +3,7 @@ package serve
 import (
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -682,5 +683,79 @@ func TestActivityHostRidesTheCluster(t *testing.T) {
 	}
 	if got, _, err := ReadActivitySnapshot(root); err != nil || got.Host != "rex" || got.HostError != "" {
 		t.Errorf("older snapshot = %+v, %v; want host rex and no error", got, err)
+	}
+}
+
+// PR states are the last tick's, wholesale: a run the next tick does not
+// report is gone, and a tick whose gate read failed clears them all.
+func TestActivityPRStatesFollowTheLastTick(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	a := testActivity(t, now, true)
+	a.recordTick(now, []HeartbeatDecision{
+		{Project: "tele", Reason: "paused", PRStates: []PRState{{Run: "tele/b", PR: "u/2", CI: PRCIPending}}},
+		{Project: "moe", Reason: "quiet", PRStates: []PRState{{Run: "moe/a", PR: "u/1", CI: PRCIFailed}}},
+	})
+	if err := writeSnapshot(root, a.snapshot(now)); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := ReadActivitySnapshot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []PRState{{Run: "moe/a", PR: "u/1", CI: PRCIFailed}, {Run: "tele/b", PR: "u/2", CI: PRCIPending}}
+	if !slices.Equal(got.PRs, want) {
+		t.Fatalf("snapshot PRs = %+v, want sorted %+v", got.PRs, want)
+	}
+	if states := got.PRStates(now); len(states) != 2 || states["tele/b"].CI != PRCIPending {
+		t.Fatalf("PRStates = %+v", states)
+	}
+
+	next := now.Add(heartbeatInterval)
+	a.recordTick(next, []HeartbeatDecision{{Project: "moe", PRStates: []PRState{{Run: "moe/a", PR: "u/1", CI: PRCIPending}}}, {Project: "tele"}})
+	if snap := a.snapshot(next); !slices.Equal(snap.PRs, []PRState{{Run: "moe/a", PR: "u/1", CI: PRCIPending}}) {
+		t.Fatalf("second tick PRs = %+v", snap.PRs)
+	}
+	a.recordTick(next.Add(heartbeatInterval), nil)
+	if snap := a.snapshot(next); len(snap.PRs) != 0 {
+		t.Fatalf("a failed gate read kept PRs %+v", snap.PRs)
+	}
+}
+
+// PRStates trusts the file for one missed tick and no longer: that one age
+// rule covers a stopped, crashed or unarmed serve without a pid probe.
+func TestActivityPRStatesAgeOut(t *testing.T) {
+	last := time.Now()
+	snap := ActivitySnapshot{LastTick: last, NextTick: last.Add(5 * time.Minute), PRs: []PRState{{Run: "moe/a", PR: "u", CI: PRCIFailed}}}
+	for _, tc := range []struct {
+		at   time.Time
+		live bool
+	}{
+		{last, true},
+		{last.Add(9 * time.Minute), true},
+		{last.Add(10 * time.Minute), true},
+		{last.Add(10*time.Minute + time.Second), false},
+	} {
+		if got := snap.PRStates(tc.at); (got != nil) != tc.live {
+			t.Errorf("at +%s: PRStates = %v, want live %t", tc.at.Sub(last), got, tc.live)
+		}
+	}
+	if got := (ActivitySnapshot{PRs: snap.PRs}).PRStates(last); got != nil {
+		t.Errorf("no tick yet: PRStates = %v, want nil", got)
+	}
+}
+
+// PR states never render on the ring, so a repeated hold still folds when
+// only they differ.
+func TestActivityHoldFoldsAcrossPRStateChanges(t *testing.T) {
+	now := time.Now()
+	a := testActivity(t, now, true)
+	hold := func(ci string) []HeartbeatDecision {
+		return []HeartbeatDecision{{Project: "moe", Held: true, Reason: "held", PRStates: []PRState{{Run: "moe/a", PR: "u", CI: ci}}}}
+	}
+	a.recordTick(now, hold(PRCIPending))
+	a.recordTick(now.Add(time.Minute), hold(PRCIFailed))
+	if len(a.events) != 1 || a.events[0].Ticks != 2 {
+		t.Fatalf("events = %+v, want one folded tick", a.events)
 	}
 }

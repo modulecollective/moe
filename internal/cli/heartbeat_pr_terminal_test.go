@@ -97,7 +97,9 @@ func TestHeartbeatTerminalPRPreservesHolds(t *testing.T) {
 		wantSweep bool
 		wantReads int
 	}{
-		{"paused", project.ModePaused, false, false, 0},
+		// Due polls a paused project too, for the board row; projectDue
+		// still stands it down before anything acts on the read.
+		{"paused", project.ModePaused, false, false, 1},
 		{"fresh-commit", project.ModeAuto, false, true, 1},
 		{"occupied", project.ModeAuto, true, true, 1},
 	} {
@@ -106,7 +108,9 @@ func TestHeartbeatTerminalPRPreservesHolds(t *testing.T) {
 			if tc.occupied {
 				gittest.Run(t, root, "branch", session.BranchName("moe", "other-run", "design"))
 			}
-			sweep, _, reason := gate.projectDue(sc, &project.Metadata{ID: "moe", Mode: string(tc.mode)}, time.Now())
+			pj := &project.Metadata{ID: "moe", Mode: string(tc.mode)}
+			gate.pollPRs(sc, []*project.Metadata{pj}, io.Discard)
+			sweep, _, reason := gate.projectDue(sc, pj, time.Now())
 			if sweep != tc.wantSweep || reads != tc.wantReads {
 				t.Fatalf("sweep=%t, reads=%d, reason=%s; want %t/%d", sweep, reads, reason, tc.wantSweep, tc.wantReads)
 			}

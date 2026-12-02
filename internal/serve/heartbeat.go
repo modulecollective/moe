@@ -91,7 +91,25 @@ type HeartbeatDecision struct {
 	Reason  string
 	// PRChecks is the exact external observation the CLI gate offers this survey.
 	PRChecks string `json:"-"`
+	// PRStates is what this tick saw on the project's recorded PRs, for
+	// the board row only: every project is polled, paused and quota-held
+	// ones included, and nothing here acts on it.
+	PRStates []PRState `json:"-"`
 }
+
+// PRState is one pushed run's PR as of a tick: the run key, the PR URL
+// observed, and PRCIFailed or PRCIPending. Green and unknown publish
+// nothing — the board renders both as awaiting merge.
+type PRState struct {
+	Run string `json:"run"`
+	PR  string `json:"pr"`
+	CI  string `json:"ci"`
+}
+
+const (
+	PRCIFailed  = "failed"
+	PRCIPending = "pending"
+)
 
 // Heartbeat is the cli-side gate the ticker consults. Implemented by
 // cli's heartbeatGate; nil on Options disables the heartbeat entirely,

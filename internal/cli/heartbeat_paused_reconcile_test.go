@@ -142,7 +142,8 @@ func TestHeartbeatReconcilesPausedUnderAdmissionHold(t *testing.T) {
 	}
 }
 
-// TestHeartbeatPausedOpenPRMovesNothing: one gh read, no commit.
+// TestHeartbeatPausedOpenPRMovesNothing: two gh reads — reconcile's and
+// the board's poll — and no commit.
 func TestHeartbeatPausedOpenPRMovesNothing(t *testing.T) {
 	f := pausedReconcileFixture(t)
 	fakeGh(t, map[string]string{f.prURL: `{"state":"OPEN"}`})
@@ -152,8 +153,8 @@ func TestHeartbeatPausedOpenPRMovesNothing(t *testing.T) {
 	decisions, log := dueWithLog(t, newHeartbeatGate(f.root))
 
 	assertPausedVerdict(t, decisions, f.projectID)
-	if got := calls(); len(got) != 1 {
-		t.Fatalf("gh calls = %d, want 1", len(got))
+	if got := calls(); len(got) != 2 {
+		t.Fatalf("gh calls = %d, want 2", len(got))
 	}
 	if after := gittest.Output(t, f.root, "rev-parse", "HEAD"); after != before {
 		t.Fatal("an open PR committed")

@@ -405,7 +405,8 @@ func TestSurveyHoldPreservesPRObservations(t *testing.T) {
 		if got := g.Due(io.Discard); len(sweepIDs(got)) != 0 {
 			t.Fatalf("PR bypassed hold: %+v", got)
 		}
-		if len(g.prSeen) != 0 || len(g.tickPRs) != 0 || len(g.pending) != 0 {
+		// tickPRs is filled: a held tick still observes, for the board.
+		if len(g.prSeen) != 0 || len(g.pending) != 0 {
 			t.Fatal("acknowledged held PR")
 		}
 	}
