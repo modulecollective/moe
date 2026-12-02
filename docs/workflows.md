@@ -875,7 +875,10 @@ merged or closed owned PR wakes a pulse to reconcile its still-pushed run
 before the survey reads the board. It keeps waking eligible ticks until
 reconciliation succeeds, including after a restart. This follows the
 five-minute cadence and existing holds and failure backoff; it is not an
-immediate refresh. Run `moe sync` for immediate reconciliation. A new
+immediate refresh. In a paused project no pulse wakes: the heartbeat
+reconciles the run itself on the next tick, as `moe sync` would, spending no
+agent turn and ignoring quota holds, backoff and a snooze. Its commits carry
+`MoE-Consent: dynamic`. Run `moe sync` for immediate reconciliation. A new
 actionable failure can also wake a survey even when the journal has not moved.
 Stable failure observations are acknowledged only after a successful sweep,
 against the exact snapshot handed to that survey; failures arriving during its

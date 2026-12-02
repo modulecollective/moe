@@ -176,7 +176,8 @@ the next run](workflows.md#proposed-work-and-the-next-run) has the rules.
 to change the standing cap on what the heartbeat may start in that project.
 
 - `paused` — the survey leaves the project alone and a pick there starts
-  nothing.
+  nothing. Pushed runs whose PRs merge or close still [flip on the
+  heartbeat](workflows.md#the-heartbeat).
 - `auto` — the default: a pick starts whenever it clears the floor.
 
 The mode is stored in `projects/<id>/project.json` (absent means `auto`; any
