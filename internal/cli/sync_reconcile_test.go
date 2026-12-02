@@ -27,6 +27,7 @@ func sha1New() hash.Hash { return sha1.New() }
 type deleteSpy struct {
 	logPath  string
 	lockPath string
+	stateDir string
 }
 
 // Lines returns one entry per `gh api --method DELETE` invocation
@@ -78,7 +79,8 @@ func readLogLines(path string) []string {
 }
 
 // fakeGh installs a shim gh on PATH that dispatches on argv. state
-// maps PR URL → JSON body for `gh pr view`. The returned deleteSpy
+// maps PR URL → JSON body for state reads. File list queries read a
+// separate response supplied by setPRFiles. The returned deleteSpy
 // lets the test inspect every `gh api --method DELETE` path after
 // the exercised code runs, and — once probeLockDuringGh has armed it —
 // whether the repolock was held while each call ran.
@@ -132,6 +134,9 @@ fi
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
   key=$(hash_url "$3")
   path="` + stateDir + `/${key}"
+  if [ "$5" = files,changedFiles ]; then
+    path="$path.files"
+  fi
   if [ ! -f "$path" ]; then
     echo "fake gh: no state for $3 (key=$key)" >&2
     exit 1
@@ -167,7 +172,12 @@ exit 2
 	}
 	origPath := os.Getenv("PATH")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+origPath)
-	return &deleteSpy{logPath: logPath, lockPath: lockPath}
+	return &deleteSpy{logPath: logPath, lockPath: lockPath, stateDir: stateDir}
+}
+
+func (s *deleteSpy) setPRFiles(t *testing.T, url, body string) {
+	t.Helper()
+	writeFile(t, filepath.Join(s.stateDir, urlKey(url)+".files"), body)
 }
 
 // urlKey returns the same hash the shim computes — sha1 hex of the
@@ -265,6 +275,7 @@ func TestReconcileTransitionsMerged(t *testing.T) {
 		f.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`,
 	})
 
+	probeLockDuringGh(t, f.root)
 	var stdout, stderr bytes.Buffer
 	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("reconcile: %v\nstderr=%s", err, stderr.String())
@@ -296,16 +307,21 @@ func TestReconcileTransitionsMerged(t *testing.T) {
 	if len(deletes) != 1 || !strings.HasSuffix(deletes[0], "/git/refs/heads/moe/fix-it") {
 		t.Fatalf("expected one branch delete, got %v", deletes)
 	}
+	if got := spy.LockProbes(); len(got) != 2 {
+		t.Fatalf("GitHub calls = %v, want 2 without a file read", got)
+	}
 }
 
 // TestReconcileTransitionsClosed: CLOSED → StatusClosed, MoE-Closed
 // carries the PR URL, cleanup happens the same as merged.
 func TestReconcileTransitionsClosed(t *testing.T) {
 	f := newReconcileFixture(t, run.StatusPushed)
-	fakeGh(t, map[string]string{
+	f.addChore("deps", "go.mod")
+	spy := fakeGh(t, map[string]string{
 		f.prURL: `{"state":"CLOSED","mergeCommit":null}`,
 	})
 
+	probeLockDuringGh(t, f.root)
 	var stdout, stderr bytes.Buffer
 	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("reconcile: %v\nstderr=%s", err, stderr.String())
@@ -326,18 +342,23 @@ func TestReconcileTransitionsClosed(t *testing.T) {
 	if sandbox.Exists(f.root, f.projectID, f.runID) {
 		t.Fatalf("sandbox should be removed")
 	}
+	if got := spy.LockProbes(); len(got) != 2 {
+		t.Fatalf("GitHub calls = %v, want 2 without a file read", got)
+	}
 }
 
 // TestReconcileOpenIsNoop: OPEN → nothing on stdout, status stays
 // pushed, sandbox preserved, no commit added.
 func TestReconcileOpenIsNoop(t *testing.T) {
 	f := newReconcileFixture(t, run.StatusPushed)
-	fakeGh(t, map[string]string{
+	f.addChore("deps", "go.mod")
+	spy := fakeGh(t, map[string]string{
 		f.prURL: `{"state":"OPEN","mergeCommit":null}`,
 	})
 
 	before := lastCommitMessage(t, f.root)
 
+	probeLockDuringGh(t, f.root)
 	var stdout, stderr bytes.Buffer
 	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("reconcile: %v\nstderr=%s", err, stderr.String())
@@ -354,6 +375,9 @@ func TestReconcileOpenIsNoop(t *testing.T) {
 	}
 	if after := lastCommitMessage(t, f.root); after != before {
 		t.Fatalf("no-op reconcile made a commit:\nbefore=%q\nafter=%q", before, after)
+	}
+	if got := spy.LockProbes(); len(got) != 1 {
+		t.Fatalf("GitHub calls = %v, want 1 without a file read", got)
 	}
 }
 
@@ -385,9 +409,11 @@ func TestReconcileSkipsNonPushedRuns(t *testing.T) {
 // has never held one.
 func TestReconcileAtPulseHoldsNoLockDuringGitHubCalls(t *testing.T) {
 	f := newReconcileFixture(t, run.StatusPushed)
+	f.addChore("deps", "go.mod")
 	spy := fakeGh(t, map[string]string{
 		f.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`,
 	})
+	spy.setPRFiles(t, f.prURL, prFileReply(1, "go.mod"))
 	probeLockDuringGh(t, f.root)
 
 	var stdout, stderr bytes.Buffer
@@ -408,9 +434,9 @@ func TestReconcileAtPulseHoldsNoLockDuringGitHubCalls(t *testing.T) {
 			t.Errorf("gh ran with the repolock held: %q (all probes: %v)", p, probes)
 		}
 	}
-	// Sanity: the walk really did do both legs outside the lock.
-	if len(probes) != 2 {
-		t.Errorf("probes = %v, want the pr view and the branch delete", probes)
+	// The state read, file read and delete all ran outside the lock.
+	if len(probes) != 3 {
+		t.Errorf("probes = %v, want the state read, file read and branch delete", probes)
 	}
 }
 
@@ -522,9 +548,11 @@ func TestReconcileDeletesBranchBeforeTheFlip(t *testing.T) {
 // when driven through the real verb.
 func TestSyncReconcilesWithoutNestingTheLock(t *testing.T) {
 	f := newReconcileFixture(t, run.StatusPushed)
+	f.addChore("deps", "go.mod")
 	spy := fakeGh(t, map[string]string{
 		f.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`,
 	})
+	spy.setPRFiles(t, f.prURL, prFileReply(1, "go.mod"))
 	probeLockDuringGh(t, f.root)
 	origin := initBureaucracyOriginAt(t, f.root)
 	t.Setenv("MOE_HOME", f.root)
@@ -544,6 +572,7 @@ func TestSyncReconcilesWithoutNestingTheLock(t *testing.T) {
 	if !strings.Contains(stdout.String(), "fix-it: pushed -> merged") {
 		t.Errorf("transition line missing from sync output:\n%s", stdout.String())
 	}
+	f.assertPRMerge("abc1234deadbeef", "deps")
 	// The push at the tail of sync carries the transition to origin.
 	head := gittest.Output(t, f.root, "rev-parse", "HEAD")
 	if got := gittest.Output(t, origin, "rev-parse", "main"); got != head {

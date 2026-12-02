@@ -765,7 +765,8 @@ Durations must be non-negative and fit `time.Duration`, written as strings like
 `"720h"` / `"30d"`; omitted or zero `cadence` supplies no schedule, and omitted
 or zero `cooldown` imposes no cooldown:
 
-- `trigger` — path glob, or `*` for any merged project change.
+- `trigger` — path glob matched against the net changed paths of the whole PR
+  or directly shipped branch. `*` matches every merge, including an empty PR.
 - `workflow` — workflow to open; defaults to `sdlc`.
 - `cooldown` — minimum duration between completed chore runs.
 - `cadence` — stale-by-time duration. When both `cadence` and `cooldown` are

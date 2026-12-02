@@ -230,18 +230,11 @@ type reconcileVia struct {
 // actually moved — a still-open PR, a skipped run, or a deferred
 // harvest all report false.
 //
-// This is phase one, and it holds no repository lock: the trailer walk,
-// the `gh pr view`, the merge-commit chore fetch and the remote branch
-// delete all happen here, the delete under the run's owner guard. Only
-// the disk mutation of an actual transition takes the repository lock,
-// in finalizePushedRun. Everything that ends in warn-and-skip returns
-// before either is reached.
-//
-// The three network calls — `gh pr view`, the fetch and the delete —
-// are each bounded, and a timeout at any of them warns and skips: the
-// run stays `pushed` and the next tick or `moe sync` retries from the
-// top. A stalled GitHub costs serve's heartbeat a bounded wait and one
-// log line, never a transition committed on half the facts.
+// Phase one reads PR state and changed paths and deletes the remote
+// branch outside the repository lock. The delete takes the run's owner
+// guard. Unverified merge paths defer both deletion and the terminal
+// commit. Each network call has a deadline so a stall leaves the run
+// pushed for the next tick or moe sync.
 func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdout, stderr io.Writer) (bool, error) {
 	prURL := push.TrailerValue(root, md.Project, md.ID, "MoE-PR")
 	if prURL == "" {
@@ -267,10 +260,9 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 			moePrintf(stderr, "moe sync: %s/%s merged but gh returned no mergeCommit; skipping\n", md.Project, md.ID)
 			return false, nil
 		}
-		touched, err := touchedChoresForCommit(root, md.Project, mergeSHA)
+		touched, err := touchedChoresForPR(root, md.Project, prURL, state)
 		if err != nil {
-			// Committing without the trailers would make a stall
-			// permanent: the merge's chores would never come due.
+			// Keep the run retryable until the chore triggers can be evaluated.
 			moePrintf(stderr, "moe sync: %s/%s: %v; retry next sync\n", md.Project, md.ID, err)
 			return false, nil
 		}

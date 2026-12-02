@@ -124,7 +124,17 @@ func Run(dir string, args ...string) error {
 // folded into the returned error message. Index-lock retry uses the
 // shorter read cap.
 func Output(dir string, args ...string) (string, error) {
-	stdout, stderr, err := execGit(context.Background(), dir, args, false, readRetryCap)
+	return output(dir, args)
+}
+
+// OutputLocal is Output with implicit object fetches disabled in partial clones.
+// Callers can handle missing objects with their own bounded fetch.
+func OutputLocal(dir string, args ...string) (string, error) {
+	return output(dir, args, "GIT_NO_LAZY_FETCH=1")
+}
+
+func output(dir string, args []string, env ...string) (string, error) {
+	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, readRetryCap, 0, nil, env...)
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stderr)))
 	}

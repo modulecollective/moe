@@ -106,7 +106,7 @@ func LoadAll(root string) ([]Definition, error) {
 	}
 	var defs []Definition
 	for _, p := range projects {
-		ds, err := loadProject(root, p.ID)
+		ds, err := LoadProject(root, p.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -116,7 +116,8 @@ func LoadAll(root string) ([]Definition, error) {
 	return defs, nil
 }
 
-func loadProject(root, projectID string) ([]Definition, error) {
+// LoadProject reads the chore definitions owned by one project.
+func LoadProject(root, projectID string) ([]Definition, error) {
 	base := filepath.Join(root, project.Dir(projectID), "chores")
 	entries, err := os.ReadDir(base)
 	if err != nil {

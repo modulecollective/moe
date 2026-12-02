@@ -78,7 +78,9 @@ func TestHeartbeatReconcilesPausedProjectsFinishedPRs(t *testing.T) {
 	} {
 		t.Run(tc.state, func(t *testing.T) {
 			f := pausedReconcileFixture(t)
-			fakeGh(t, map[string]string{f.prURL: tc.body})
+			f.addChore("deps", "go.mod")
+			spy := fakeGh(t, map[string]string{f.prURL: tc.body})
+			spy.setPRFiles(t, f.prURL, prFileReply(1, "go.mod"))
 
 			decisions, log := dueWithLog(t, newHeartbeatGate(f.root))
 
@@ -90,6 +92,9 @@ func TestHeartbeatReconcilesPausedProjectsFinishedPRs(t *testing.T) {
 				t.Fatalf("status = %s, want %s", md.Status, tc.status)
 			}
 			body := lastCommitMessage(t, f.root)
+			if tc.state == "MERGED" {
+				f.assertPRMerge("abc1234deadbeef", "deps")
+			}
 			for _, want := range []string{
 				"Sync " + f.projectID + "/" + f.runID + " — " + strings.ToLower(tc.status) + "\n",
 				tc.trailer,

@@ -52,11 +52,11 @@ type Bump struct {
 	ToSHA   string
 }
 
-// PRState is the subset of `gh pr view --json state,mergeCommit`
-// output that reconciliation cares about. State is "OPEN", "MERGED",
-// or "CLOSED" (case as gh returns it).
+// PRState carries the landing commit and the PR's comparison endpoints.
 type PRState struct {
 	State       string `json:"state"`
+	BaseRefOID  string `json:"baseRefOid"`
+	HeadRefOID  string `json:"headRefOid"`
 	MergeCommit struct {
 		OID string `json:"oid"`
 	} `json:"mergeCommit"`
@@ -487,10 +487,9 @@ func GH(args ...string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// PRStateOf asks `gh pr view <url> --json state,mergeCommit` through GH
-// and decodes the response.
+// PRStateOf reads the PR state and comparison endpoints through GH.
 func PRStateOf(prURL string) (*PRState, error) {
-	raw, err := GH("pr", "view", prURL, "--json", "state,mergeCommit")
+	raw, err := GH("pr", "view", prURL, "--json", "state,mergeCommit,baseRefOid,headRefOid")
 	if err != nil {
 		return nil, err
 	}
@@ -499,6 +498,58 @@ func PRStateOf(prURL string) (*PRState, error) {
 		return nil, fmt.Errorf("parse gh pr view output: %w", err)
 	}
 	return &s, nil
+}
+
+// PRFilesOf reads the changed paths and reported total. A nil slice means
+// the array was absent. On a malformed entry, the returned prefix and total
+// can still be used to check a Git comparison.
+func PRFilesOf(prURL string) ([]string, *int, error) {
+	raw, err := GH("pr", "view", prURL, "--json", "files,changedFiles")
+	if err != nil {
+		return nil, nil, err
+	}
+	var reply struct {
+		Files        json.RawMessage `json:"files"`
+		ChangedFiles json.RawMessage `json:"changedFiles"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return nil, nil, fmt.Errorf("parse gh PR file list: %w", err)
+	}
+	var count *int
+	var countErr error
+	if reply.ChangedFiles != nil {
+		if err := json.Unmarshal(reply.ChangedFiles, &count); err != nil {
+			count = nil
+			countErr = fmt.Errorf("parse gh PR changedFiles: %w", err)
+		}
+	}
+	if reply.Files == nil {
+		return nil, count, countErr
+	}
+
+	var files []json.RawMessage
+	if err := json.Unmarshal(reply.Files, &files); err != nil {
+		return nil, count, fmt.Errorf("parse gh PR files: %w", err)
+	}
+	if files == nil {
+		return nil, count, countErr
+	}
+	paths := make([]string, 0, len(files))
+	seen := make(map[string]bool, len(files))
+	for i, rawFile := range files {
+		var file struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal(rawFile, &file); err != nil {
+			return paths, count, fmt.Errorf("parse gh PR file entry %d: %w", i+1, err)
+		}
+		if file.Path == "" || seen[file.Path] {
+			return paths, count, fmt.Errorf("gh PR file entry %d has an empty or repeated path", i+1)
+		}
+		seen[file.Path] = true
+		paths = append(paths, file.Path)
+	}
+	return paths, count, countErr
 }
 
 // RebaseInProgress reports whether a `git rebase` is paused in dir's
