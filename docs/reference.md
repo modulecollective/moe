@@ -715,9 +715,11 @@ bureaucracy:
 - `dev-env-teardown.d/*` defines disposal of its own resources and rolls back
   failed setup using collected exports. Hooks must tolerate absent or partially
   cleaned resources and exit zero only when cleanup is complete. Per-run cleanup
-  runs in lexical order from the original worktree, with saved addresses, a
-  five-minute total deadline and bounded output/descendant draining. Terminal
-  preservation holds prevent teardown; named workspace caches remain warm until
+  uses the paths recorded when the cache was created. It runs those hooks in
+  lexical order from the original worktree, with saved addresses, a five-minute
+  total deadline and bounded output and descendant draining. A new hook first
+  participates in cleanup for a cache created with that hook. Terminal
+  preservation holds prevent teardown. Named workspace caches stay warm until
   explicit refresh or removal.
 - `pre-push.d/*` is an invocation-time ship gate; a failing script halts the
   push path and opens a recovery build session.
@@ -1157,8 +1159,9 @@ descendants and unmanaged users of that clone and its resources, then run
 inspects and validates enrollment; malformed records, changed identities or
 independent debts may still hold. After successful recovery, rerun the original
 stage command. Recovery never deletes a clone or waives its retention checks.
-Changed teardown scripts need a separate approval of their exact new digests
-against the original resource snapshot; missing hooks must be restored.
+Recorded teardown scripts that changed need separate approval of their exact
+new digests against the original resource snapshot. Restore missing recorded
+paths before retrying cleanup.
 Mount-namespace changes require explicit host revalidation. Do not enable
 unattended apply until old binaries and unmanaged use have been drained.
 

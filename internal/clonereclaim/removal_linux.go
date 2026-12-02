@@ -664,7 +664,7 @@ func (r *Registry) checkRemovalTeardown(plan CleanupPlan) error {
 	if err != nil {
 		return err
 	}
-	if complete == "" || cleared == nil || complete != plan.CompletedAttempt || cleared.Attempt != complete {
+	if complete.ID == "" || cleared == nil || complete.ID != plan.CompletedAttempt || cleared.Attempt != complete.ID {
 		return errors.New("removal teardown/clear authority missing")
 	}
 	return nil

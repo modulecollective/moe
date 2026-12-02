@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -121,6 +122,24 @@ func ScriptIdentities(root string, paths []string) ([]Script, error) {
 	return out, nil
 }
 
+// selectRecordedScripts keeps the receipt's order and pairs each recorded path
+// with its current digest. New paths belong to a later setup.
+func selectRecordedScripts(original, current []Script) ([]Script, error) {
+	byPath := make(map[string]Script, len(current))
+	for _, script := range current {
+		byPath[script.Path] = script
+	}
+	selected := slices.Clone(original)
+	for i, script := range original {
+		replacement, ok := byPath[script.Path]
+		if !ok {
+			return nil, fmt.Errorf("restore original teardown hook %s", script.Path)
+		}
+		selected[i] = replacement
+	}
+	return selected, nil
+}
+
 // ValidateEnvironment is admission's cache-ownership check. Neither an
 // interrupted/failed cleanup nor an unrecorded cache can become a cache hit.
 func (r *Registry) ValidateEnvironment(h *runowner.Handle) error {
@@ -154,7 +173,7 @@ func (r *Registry) ValidateEnvironment(h *runowner.Handle) error {
 		return err
 	}
 	if cleared != nil {
-		if complete == "" || complete != cleared.Attempt {
+		if complete.ID == "" || complete.ID != cleared.Attempt {
 			return errors.New("cache-clear receipt lacks proven teardown success")
 		}
 		if exists {
@@ -162,7 +181,7 @@ func (r *Registry) ValidateEnvironment(h *runowner.Handle) error {
 		}
 		return nil
 	}
-	if complete != "" || failed {
+	if complete.ID != "" || failed {
 		return &HoldError{Reason: "resource cleanup pending", Receipt: r.resourcePath(snapshot.ID)}
 	}
 	if !exists || !bytes.Equal(cache, snapshot.Cache) {
@@ -352,7 +371,7 @@ func (r *Registry) RecordResources(h *runowner.Handle, cache []byte, setup, tear
 		if err != nil {
 			return snapshot, err
 		}
-		if complete == "" || cleared.Attempt != complete {
+		if complete.ID == "" || cleared.Attempt != complete.ID {
 			return snapshot, errors.New("previous ownership lacks proven teardown success")
 		}
 		snapshot.Previous = previous.ID
@@ -411,36 +430,36 @@ func (r *Registry) readCleared(snapshot Resources) (*cacheCleared, error) {
 	return &cleared, nil
 }
 
-func (r *Registry) inspectAttempts(snapshot Resources) (string, bool, error) {
+func (r *Registry) inspectAttempts(snapshot Resources) (CleanupIntent, bool, error) {
 	dir, err := r.resourceDir(snapshot.ID, false)
 	if err != nil {
-		return "", false, err
+		return CleanupIntent{}, false, err
 	}
 	defer dir.Close()
 	parent, err := privateChildDir(dir, "attempts", false)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", false, nil
+		return CleanupIntent{}, false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return CleanupIntent{}, false, err
 	}
 	defer parent.Close()
 	entries, err := parent.ReadDir(4097)
 	if err != nil && err != io.EOF {
-		return "", false, err
+		return CleanupIntent{}, false, err
 	}
 	if len(entries) > 4096 {
-		return "", false, errors.New("cleanup attempt scan limit exceeded")
+		return CleanupIntent{}, false, errors.New("cleanup attempt scan limit exceeded")
 	}
-	complete := ""
+	var complete CleanupIntent
 	failed := false
 	for _, entry := range entries {
 		if !entry.IsDir() || !validRandomID(entry.Name()) {
-			return "", false, errors.New("unknown cleanup recovery entry")
+			return CleanupIntent{}, false, errors.New("unknown cleanup recovery entry")
 		}
 		attempt, err := privateChildDir(parent, entry.Name(), false)
 		if err != nil {
-			return "", false, err
+			return CleanupIntent{}, false, err
 		}
 		intent, readErr := readRecord[CleanupIntent](attempt, "intent.json")
 		result, resultErr := readRecord[CleanupCompletion](attempt, "teardown-complete.json")
@@ -448,10 +467,10 @@ func (r *Registry) inspectAttempts(snapshot Resources) (string, bool, error) {
 		path := attempt.Name()
 		attempt.Close()
 		if readErr != nil {
-			return "", false, fmt.Errorf("unreadable cleanup intent at %s: %w", path, readErr)
+			return CleanupIntent{}, false, fmt.Errorf("unreadable cleanup intent at %s: %w", path, readErr)
 		}
 		if intent.Version != protocolVersion || intent.Generation != snapshot.Generation || intent.Resource != snapshot.ID || intent.ID != entry.Name() || intent.CacheDigest != snapshot.Digest || !r.scriptsApproved(snapshot, intent.Scripts) || !cleanupPurpose(intent.Purpose) {
-			return "", false, errors.New("cleanup intent contradicts resource ownership")
+			return CleanupIntent{}, false, errors.New("cleanup intent contradicts resource ownership")
 		}
 		if resultErr != nil {
 			if resolved {
@@ -459,18 +478,18 @@ func (r *Registry) inspectAttempts(snapshot Resources) (string, bool, error) {
 				continue
 			}
 			if errors.Is(resultErr, os.ErrNotExist) {
-				return "", false, &HoldError{Reason: "interrupted teardown needs stopped-worker recovery", Receipt: path}
+				return CleanupIntent{}, false, &HoldError{Reason: "interrupted teardown needs stopped-worker recovery", Receipt: path}
 			}
-			return "", false, resultErr
+			return CleanupIntent{}, false, resultErr
 		}
 		if result.Version != protocolVersion || result.Generation != snapshot.Generation || result.Resource != snapshot.ID || result.Attempt != intent.ID || result.ExitCode < 0 || result.ExitCode > 255 {
-			return "", false, errors.New("invalid teardown completion")
+			return CleanupIntent{}, false, errors.New("invalid teardown completion")
 		}
 		if result.ExitCode == 0 {
-			if complete != "" {
-				return "", false, errors.New("multiple successful teardown attempts")
+			if complete.ID != "" {
+				return CleanupIntent{}, false, errors.New("multiple successful teardown attempts")
 			}
-			complete = intent.ID
+			complete = intent
 		} else {
 			failed = true
 		}
@@ -511,19 +530,19 @@ func (r *Registry) PlanCleanup(h *runowner.Handle, purpose string, scripts []Scr
 	}
 	snapshot := history[len(history)-1]
 	plan.Resources = &snapshot
-	plan.Scripts = scripts
 	plan.Receipt = r.resourcePath(snapshot.ID)
 	complete, failed, err := r.inspectAttempts(snapshot)
 	if err != nil {
 		return plan, err
 	}
-	plan.CompletedAttempt = complete
+	plan.CompletedAttempt = complete.ID
+	plan.Scripts = complete.Scripts
 	cleared, err := r.readCleared(snapshot)
 	if err != nil {
 		return plan, err
 	}
 	if cleared != nil {
-		if complete == "" || cleared.Attempt != complete {
+		if complete.ID == "" || cleared.Attempt != complete.ID {
 			return plan, errors.New("cache-clear receipt lacks matching teardown success")
 		}
 		if exists {
@@ -532,7 +551,7 @@ func (r *Registry) PlanCleanup(h *runowner.Handle, purpose string, scripts []Scr
 		plan.CacheCleared = true
 		return plan, nil
 	}
-	if complete != "" {
+	if complete.ID != "" {
 		if exists && !bytes.Equal(cache, snapshot.Cache) {
 			return plan, errors.New("cache replaced after teardown completion")
 		}
@@ -544,7 +563,8 @@ func (r *Registry) PlanCleanup(h *runowner.Handle, purpose string, scripts []Scr
 	if failed && !retry {
 		return plan, &HoldError{Reason: "failed teardown requires exact-run retry", Receipt: plan.Receipt}
 	}
-	if !r.scriptsApproved(snapshot, scripts) {
+	plan.Scripts, err = selectRecordedScripts(snapshot.Teardown, scripts)
+	if err != nil || !r.scriptsApproved(snapshot, plan.Scripts) {
 		return plan, &HoldError{Reason: "teardown scripts missing or changed", Receipt: plan.Receipt}
 	}
 	return plan, nil
@@ -601,18 +621,15 @@ func (r *Registry) ClearCompletedCache(h *runowner.Handle, plan CleanupPlan) err
 		return nil
 	}
 	snapshot := *plan.Resources
-	fresh, err := r.PlanCleanup(h, plan.Purpose, snapshot.Teardown, true)
+	fresh, err := r.PlanCleanup(h, plan.Purpose, nil, true)
 	if err != nil {
 		return err
 	}
 	if !reflect.DeepEqual(fresh.Resources, plan.Resources) || fresh.CompletedAttempt != plan.CompletedAttempt {
 		return errors.New("cleanup ownership changed before cache clear")
 	}
-	complete, _, err := r.inspectAttempts(snapshot)
-	if err != nil {
-		return err
-	}
-	if complete == "" || complete != plan.CompletedAttempt {
+	complete := fresh.CompletedAttempt
+	if complete == "" {
 		return errors.New("cache clear lacks proven teardown success")
 	}
 	if err := r.persistCleanup(snapshot, complete); err != nil {

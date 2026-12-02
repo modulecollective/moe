@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -66,21 +67,39 @@ func TestRecoveryApprovesExactDigestAgainstOriginalSnapshot(t *testing.T) {
 	}
 	original := history[0]
 	script := filepath.Join(f.h.Root, f.scripts[0].Path)
-	put(t, script, "#!/bin/sh\nset -eu\nprintf 'run\\n' >> \"$TRACE\"\nif [ -f \"$OWNED\" ]; then rm -- \"$OWNED\"; fi\n# approved replacement\n")
+	replacement := "#!/bin/sh\nset -eu\nprintf 'run\\n' >> \"$TRACE\"\nif [ -f \"$OWNED\" ]; then rm -- \"$OWNED\"; fi\n# approved replacement\n"
+	put(t, script, replacement)
 	if err := os.Chmod(script, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	current, err := ScriptIdentities(f.h.Root, []string{f.scripts[0].Path})
+	added := filepath.Join(filepath.Dir(f.scripts[0].Path), "05-new.sh")
+	put(t, filepath.Join(f.h.Root, added), "#!/bin/sh\nexit 97\n")
+	if err := os.Chmod(filepath.Join(f.h.Root, added), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	current, err := ScriptIdentities(f.h.Root, []string{added, f.scripts[0].Path})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.r.PlanCleanup(f.h, "refresh", current, true); err == nil {
 		t.Fatal("changed digest silently accepted")
 	}
-	if _, _, err := f.r.ScriptChange(f.h, nil); err == nil {
+	if _, _, _, err := f.r.ScriptChange(f.h, current[:1]); err == nil {
 		t.Fatal("missing hook waived")
 	}
-	if err := f.r.ApproveScripts(f.h, current); err != nil {
+	prior, selected, needsApproval, err := f.r.ScriptChange(f.h, current)
+	if err != nil || !needsApproval || len(prior) != 1 || len(selected) != 1 || prior[0] != original.Teardown[0] || selected[0] != current[1] {
+		t.Fatalf("approval view: prior=%v selected=%v needsApproval=%v err=%v", prior, selected, needsApproval, err)
+	}
+	if err := f.r.ApproveScripts(f.h, current); err == nil {
+		t.Fatal("approval accepted paths outside the recorded list")
+	}
+	put(t, script, replacement+"# edited during confirmation\n")
+	if err := f.r.ApproveScripts(f.h, selected); err == nil || !strings.Contains(err.Error(), "scripts changed during confirmation") {
+		t.Fatalf("stale digest accepted: %v", err)
+	}
+	put(t, script, replacement)
+	if err := f.r.ApproveScripts(f.h, selected); err != nil {
 		t.Fatal(err)
 	}
 	plan, err := f.r.PlanCleanup(f.h, "refresh", current, true)
@@ -89,6 +108,10 @@ func TestRecoveryApprovesExactDigestAgainstOriginalSnapshot(t *testing.T) {
 	}
 	if err := f.r.ExecuteCleanup(context.Background(), f.h, plan, f.env, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
+	}
+	completed, err := f.r.PlanCleanup(f.h, "refresh", current[:1], true)
+	if err != nil || !completed.CacheCleared || len(completed.Scripts) != 1 || completed.Scripts[0] != selected[0] {
+		t.Fatalf("completed plan must use the executed list from the receipt: %+v %v", completed, err)
 	}
 	history, err = f.r.resources()
 	if err != nil {

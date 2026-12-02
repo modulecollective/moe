@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -372,6 +373,11 @@ func (r *Registry) scriptsApproved(s Resources, scripts []Script) bool {
 	if reflect.DeepEqual(scripts, s.Teardown) {
 		return true
 	}
+	if !slices.EqualFunc(s.Teardown, scripts, func(original, current Script) bool {
+		return original.Path == current.Path
+	}) {
+		return false
+	}
 	f, err := r.resourceDir(s.ID, false)
 	if err != nil {
 		return false
@@ -391,32 +397,29 @@ func (r *Registry) scriptsApproved(s Resources, scripts []Script) bool {
 
 // ScriptChange exposes digests only, never cache secrets, for a separate explicit
 // approval against original addresses. Missing/renamed hooks cannot be waived.
-func (r *Registry) ScriptChange(h *runowner.Handle, current []Script) ([]Script, bool, error) {
+func (r *Registry) ScriptChange(h *runowner.Handle, current []Script) (original, selected []Script, needsApproval bool, err error) {
 	if err := r.validateOwner(h); err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	history, err := r.resources()
-	if err != nil {
-		return nil, false, err
-	}
-	if len(history) == 0 {
-		return nil, false, nil
+	if err != nil || len(history) == 0 {
+		return nil, nil, false, err
 	}
 	s := history[len(history)-1]
-	if len(current) != len(s.Teardown) {
-		return nil, false, errors.New("restore all original teardown hooks before recovery")
+	selected, err = selectRecordedScripts(s.Teardown, current)
+	if err != nil {
+		return nil, nil, false, err
 	}
-	for i := range current {
-		if current[i].Path != s.Teardown[i].Path {
-			return nil, false, errors.New("restore original teardown hook paths")
-		}
-	}
-	return s.Teardown, !r.scriptsApproved(s, current), nil
+	return s.Teardown, selected, !r.scriptsApproved(s, selected), nil
 }
+
 func (r *Registry) ApproveScripts(h *runowner.Handle, current []Script) error {
-	_, changed, err := r.ScriptChange(h, current)
-	if err != nil || !changed {
+	_, selected, needsApproval, err := r.ScriptChange(h, current)
+	if err != nil || !needsApproval {
 		return err
+	}
+	if !reflect.DeepEqual(selected, current) {
+		return errors.New("approval must name exactly the recorded teardown paths")
 	}
 	paths := make([]string, len(current))
 	for i, s := range current {

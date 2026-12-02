@@ -208,6 +208,7 @@ func TestCloneGCRealResourcesAndNoisyJSON(t *testing.T) {
 	gittest.Run(t, root, "add", script)
 	gittest.Commit(t, root, "noisy teardown fixture")
 	resources := allocateCloseResources(t, root, "tele", "finish")
+	writeHookScript(t, root, "tele", "dev-env-teardown", "05-added.sh", "#!/bin/sh\nexit 97\n")
 	commitGCState(t, root, run.StatusMerged, time.Now().UTC().Add(-time.Hour))
 	cache, err := os.ReadFile(filepath.Join(path, devEnvCacheRel))
 	if err != nil {
@@ -238,6 +239,7 @@ func TestCloneGCRealResourcesAndNoisyJSON(t *testing.T) {
 		t.Fatalf("resource apply: %+v", report)
 	}
 	resources.assertReleased(t)
+	t.Log("clone gc inspect and apply succeeded; only the recorded hook ran")
 }
 
 func TestCloneRecoveryRepairsActiveRefreshWithoutClosingOrDeleting(t *testing.T) {
@@ -265,9 +267,30 @@ func TestCloneRecoveryRepairsActiveRefreshWithoutClosingOrDeleting(t *testing.T)
 	if err := os.Remove(filepath.Join(parent, "fail")); err != nil {
 		t.Fatal(err)
 	}
-	var log bytes.Buffer
-	if err := recoverClone(h, bufio.NewReader(strings.NewReader("tele/finish stopped\n")), &log, &log); err != nil {
+	added := writeHookScript(t, root, "tele", "dev-env-teardown", "05-added.sh", "#!/bin/sh\ntest -f \"$TEST_CLOSE_PARENT/allow-added\"\n")
+	original, err := os.ReadFile(filepath.Join(path, devEnvCacheRel))
+	if err != nil {
 		t.Fatal(err)
+	}
+	writeFile(t, script, string(body)+"printf 'replacement ran\\n'\n")
+	if err := devEnvTeardownOwned(t.Context(), h, md, "refresh", true, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "teardown scripts missing or changed") {
+		t.Fatalf("retry accepted an unapproved replacement: %v", err)
+	}
+	var log bytes.Buffer
+	if err := recoverClone(h, bufio.NewReader(strings.NewReader("tele/finish stopped\nno\n")), &log, &log); err == nil || !strings.Contains(err.Error(), "confirmation declined") {
+		t.Fatalf("expected refusal without approval: %v %s", err, &log)
+	}
+	resources.assertRetained(t)
+	if after, err := os.ReadFile(filepath.Join(path, devEnvCacheRel)); err != nil || !bytes.Equal(original, after) {
+		t.Fatalf("refusal lost original cache: %v", err)
+	}
+	log.Reset()
+	if err := recoverClone(h, bufio.NewReader(strings.NewReader("tele/finish stopped\ntele/finish approve teardown\n")), &log, &log); err != nil {
+		t.Fatalf("exact recovery: %v %s", err, &log)
+	}
+	if strings.Contains(log.String(), filepath.Base(added)) || !strings.Contains(log.String(), filepath.Base(script)+": ") ||
+		!strings.Contains(log.String(), "replacement ran") {
+		t.Fatalf("recovery showed or ran the wrong hook: %s", &log)
 	}
 	if loadRun(t, root, "tele", "finish").Status != run.StatusInProgress {
 		t.Fatal("refresh recovery terminalized active run")
@@ -281,12 +304,39 @@ func TestCloneRecoveryRepairsActiveRefreshWithoutClosingOrDeleting(t *testing.T)
 	if _, err := os.Stat(filepath.Join(path, devEnvCacheRel)); !os.IsNotExist(err) {
 		t.Fatal("refresh recovery left reusable old cache")
 	}
+	if err := devEnvTeardownOwned(t.Context(), h, md, "refresh", true, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if trace, err := os.ReadFile(resources.receipt); err != nil || string(trace) != resources.owned+"\n" {
+		t.Fatalf("cleanup did not run exactly once on the original address: %q %v", trace, err)
+	}
+	writeFile(t, filepath.Join(parent, "allow-added"), "next setup owns added hook")
 	if _, fresh, err := devEnvSetupOwned(h, md, io.Discard, io.Discard); err != nil || !fresh {
 		t.Fatalf("resume setup fresh=%v %v", fresh, err)
 	}
 	if err := devEnvTeardownOwned(context.Background(), h, md, "refresh", false, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	t.Log("recovery declined without approval, accepted the recorded path's replacement, and never replayed the completed attempt")
+}
+
+func TestStageWorkspaceRebindUsesRecordedTeardown(t *testing.T) {
+	root := stageWorkspaceFixture(t)
+	installCloseResourceHooks(t, root, "tele")
+	resources := allocateCloseResources(t, root, "tele", "fix-it")
+	added := writeHookScript(t, root, "tele", "dev-env-teardown", "05-added.sh", "#!/bin/sh\nexit 97\n")
+	gittest.Run(t, root, "add", added)
+	gittest.Commit(t, root, "add a hook after the per-run setup")
+	stages := stubOpenSdlcStage(t, nil)
+	var out, stderr bytes.Buffer
+	if code := runBuild([]string{"--workspace", "tele/dev", "--once", "tele/fix-it"}, &out, &stderr); code != 0 {
+		t.Fatalf("rebind exit=%d stderr=%q", code, &stderr)
+	}
+	if got := loadRun(t, root, "tele", "fix-it").Workspace; got != "dev" || len(*stages) != 1 {
+		t.Fatalf("workspace=%q stage dispatches=%d", got, len(*stages))
+	}
+	resources.assertReleased(t)
+	t.Log("workspace rebind disposed the old clone and ran only the recorded teardown")
 }
 
 type recoveryInput struct {

@@ -177,13 +177,13 @@ func recoverClone(h *runowner.Handle, input *bufio.Reader, stdout, stderr io.Wri
 			return err
 		}
 	}
-	original, changed, err := r.ScriptChange(h, scripts)
+	original, selected, needsApproval, err := r.ScriptChange(h, scripts)
 	if err != nil {
 		return err
 	}
-	if changed {
+	if needsApproval {
 		moePrintln(stdout, "Teardown digest change against retained ORIGINAL resource addresses:")
-		for i, s := range scripts {
+		for i, s := range selected {
 			moePrintf(stdout, "%s: %s -> %s\n", s.Path, original[i].Digest, s.Digest)
 		}
 		if err := confirm("Approve these exact replacement teardown digests? Missing hooks must be restored.", h.Project+"/"+h.Run+" approve teardown"); err != nil {
@@ -196,7 +196,7 @@ func recoverClone(h *runowner.Handle, input *bufio.Reader, stdout, stderr io.Wri
 		if !reflect.DeepEqual(fresh, md) {
 			return errors.New("run changed while script approval was pending")
 		}
-		if err := r.ApproveScripts(h, scripts); err != nil {
+		if err := r.ApproveScripts(h, selected); err != nil {
 			return err
 		}
 	}

@@ -5,9 +5,11 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,15 +47,17 @@ func ownedEnvFixture(t *testing.T) (*runowner.Handle, *run.Metadata, string) {
 	t.Setenv("OWNED_ROOT", filepath.Join(parent, "sibling"))
 	t.Setenv("MOE_HOME", filepath.Join(parent, "sibling"))
 	t.Setenv("MOE_DEV_TMPDIR", filepath.Join(parent, "sibling"))
-	writeHookScript(t, root, md.Project, "dev-env", "10-own.sh", `#!/bin/sh
+	writeHookScript(t, root, md.Project, "dev-env", "10-own.sh", ownedSetupScript)
+	writeHookScript(t, root, md.Project, "dev-env-teardown", "10-down.sh", ownedCleanupScript)
+	return h, md, parent
+}
+
+const ownedSetupScript = `#!/bin/sh
 set -eu
 owned=$(mktemp -d "$TEST_OWNED_PARENT/owned.XXXXXX")
 printf 'create\n' >> "$TEST_OWNED_PARENT/setup"
 printf 'OWNED_ROOT=%s\nMOE_DEV_TMPDIR=%s\nOWNED_TRACE=%s\n' "$owned" "$owned" "$TEST_OWNED_PARENT/cleanup"
-`)
-	writeHookScript(t, root, md.Project, "dev-env-teardown", "10-down.sh", ownedCleanupScript)
-	return h, md, parent
-}
+`
 
 const ownedCleanupScript = `#!/bin/sh
 set -eu
@@ -114,6 +118,191 @@ func TestOwnedDevEnvSetupRefreshAndTeardownUseOriginalAddresses(t *testing.T) {
 	}
 	if _, err := os.Stat(sandbox.Path(h.Root, md.Project, md.ID)); err != nil {
 		t.Fatal("environment cleanup removed clone")
+	}
+}
+
+func TestOwnedDevEnvRefreshUsesRecordedTeardown(t *testing.T) {
+	for _, kind := range []string{"resource-free", "allocated"} {
+		t.Run(kind, func(t *testing.T) {
+			h, md, parent := ownedEnvFixture(t)
+			setup := filepath.Join(h.Root, "projects", md.Project, "hooks", devEnvDirRel, "10-own.sh")
+			free := kind == "resource-free"
+			if free {
+				if err := os.Remove(setup); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gittest.Run(t, h.Root, "add", "projects")
+			gittest.Run(t, h.Root, "commit", "-m", "original hooks\n\nMoE-Project: tele\nMoE-Run: verify")
+			firstRevision := gittest.HeadSHA(t, h.Root)
+			if free {
+				firstRevision = devEnvNoHookRevision
+			}
+			oldEnv, fresh, err := devEnvSetupOwned(h, md, io.Discard, io.Discard)
+			if err != nil || !fresh {
+				t.Fatalf("old setup: fresh=%v err=%v", fresh, err)
+			}
+			r, err := clonereclaim.LoadRegistry(h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			cachePath := filepath.Join(r.Identity.Path, devEnvCacheRel)
+			cache, ok, err := readDevEnvCacheRevision(cachePath)
+			if err != nil || !ok || cache.revision != firstRevision {
+				t.Fatalf("old cache: ok=%v err=%v revision=%s", ok, err, cache.revision)
+			}
+			oldScripts, err := ownedDevEnvScripts(h.Root, md.Project, devEnvTeardownDirRel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old, err := r.PlanCleanup(h, "refresh", oldScripts, false)
+			if err != nil || old.Resources.ResourceFree != free || len(oldScripts) != 1 {
+				t.Fatalf("old ownership: free=%v scripts=%v err=%v", free, oldScripts, err)
+			}
+			if free && string(old.Resources.Cache) != "# moe-dev-env-v1 tele/verify none\n" {
+				t.Fatal("initial environment did not save a header-only cache")
+			}
+
+			writeHookScript(t, h.Root, md.Project, "dev-env", "20-revision.sh", "#!/bin/sh\nprintf 'SETUP_REVISION=new\\n'\n")
+			if free {
+				writeHookScript(t, h.Root, md.Project, "dev-env", "10-own.sh", ownedSetupScript)
+			}
+			writeHookScript(t, h.Root, md.Project, "dev-env-teardown", "05-new.sh", `#!/bin/sh
+set -eu
+printf 'new %s\n' "$OWNED_ROOT" >> "$OWNED_TRACE"
+`)
+			gittest.Run(t, h.Root, "add", "projects")
+			gittest.Run(t, h.Root, "commit", "-m", "successor setup\n\nMoE-Project: tele\nMoE-Run: verify")
+			var stderr bytes.Buffer
+			env, fresh, err := devEnvSetupOwned(h, md, io.Discard, &stderr)
+			if err != nil || !fresh || env["SETUP_REVISION"] != "new" || env["OWNED_ROOT"] == oldEnv["OWNED_ROOT"] {
+				t.Fatalf("refresh: fresh=%v err=%v log=%s", fresh, err, &stderr)
+			}
+			if !strings.Contains(stderr.String(), "predates this run's hook revision") {
+				t.Fatalf("refresh did not use revision invalidation: %s", &stderr)
+			}
+			cache, ok, err = readDevEnvCacheRevision(cachePath)
+			if err != nil || !ok || cache.revision != gittest.HeadSHA(t, h.Root) {
+				t.Fatalf("successor cache: ok=%v err=%v revision=%s", ok, err, cache.revision)
+			}
+			assertOwnedCleanupReceipt(t, old, oldScripts)
+			tracePath := filepath.Join(parent, "cleanup")
+			var wantTrace string
+			if free {
+				if _, err := os.Stat(tracePath); !os.IsNotExist(err) {
+					t.Fatalf("free cleanup ran hooks: %v", err)
+				}
+			} else {
+				first := oldEnv["OWNED_ROOT"]
+				wantTrace = first + "\n"
+				if _, err := os.Stat(first); !os.IsNotExist(err) {
+					t.Fatalf("old allocation survived refresh: %v", err)
+				}
+			}
+			if _, fresh, err := devEnvSetupOwned(h, md, io.Discard, io.Discard); err != nil || fresh {
+				t.Fatalf("successor cache hit: fresh=%v err=%v", fresh, err)
+			}
+			wantSetups := "create\n"
+			if !free {
+				wantSetups += "create\n"
+			}
+			if setups, err := os.ReadFile(filepath.Join(parent, "setup")); err != nil || string(setups) != wantSetups {
+				t.Fatalf("setup effects=%q err=%v want=%q", setups, err, wantSetups)
+			}
+			current, err := ownedDevEnvScripts(h.Root, md.Project, devEnvTeardownDirRel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next, err := r.PlanCleanup(h, "terminal", current, false)
+			if err != nil || len(current) != 2 || !slices.Equal(next.Resources.Teardown, current) || next.Resources.Previous != old.Resources.ID {
+				t.Fatalf("successor receipt: scripts=%v err=%v", current, err)
+			}
+			if err := devEnvTeardownOwned(t.Context(), h, md, "terminal", false, io.Discard, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			assertOwnedCleanupReceipt(t, next, current)
+			wantTrace += "new " + env["OWNED_ROOT"] + "\n" + env["OWNED_ROOT"] + "\n"
+			if trace, err := os.ReadFile(tracePath); err != nil || string(trace) != wantTrace {
+				t.Fatalf("cleanup effects=%q err=%v want=%q", trace, err, wantTrace)
+			}
+			if _, err := os.Stat(env["OWNED_ROOT"]); !os.IsNotExist(err) {
+				t.Fatalf("successor allocation survived cleanup: %v", err)
+			}
+			t.Logf("%s cache refreshed at its owning revision, then reused; both cleanup receipts match the effects", kind)
+		})
+	}
+}
+
+func assertOwnedCleanupReceipt(t *testing.T, plan clonereclaim.CleanupPlan, scripts []clonereclaim.Script) {
+	t.Helper()
+	var clear struct{ Attempt string }
+	read := func(path string, dest any) {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, dest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(filepath.Join(plan.Receipt, "cache-cleared.json"), &clear)
+	attempt := filepath.Join(plan.Receipt, "attempts", clear.Attempt)
+	var intent clonereclaim.CleanupIntent
+	var result clonereclaim.CleanupCompletion
+	read(filepath.Join(attempt, "intent.json"), &intent)
+	read(filepath.Join(attempt, "teardown-complete.json"), &result)
+	if intent.ID != clear.Attempt || result.Attempt != clear.Attempt || intent.Resource != plan.Resources.ID ||
+		result.Resource != plan.Resources.ID || intent.CacheDigest != plan.Resources.Digest ||
+		intent.Purpose != plan.Purpose || result.ExitCode != 0 || !slices.Equal(intent.Scripts, scripts) {
+		t.Fatalf("cleanup receipt disagrees with ownership or selected hooks: %+v, %+v", intent, result)
+	}
+}
+
+func TestOwnedDevEnvUnavailableRecordedHookHoldsDespiteAddition(t *testing.T) {
+	for _, kind := range []string{"removed", "renamed", "non-executable"} {
+		t.Run(kind, func(t *testing.T) {
+			h, md, parent := ownedEnvFixture(t)
+			env, _, err := devEnvSetupOwned(h, md, io.Discard, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cachePath := filepath.Join(sandbox.Path(h.Root, md.Project, md.ID), devEnvCacheRel)
+			before, err := os.ReadFile(cachePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			added := writeHookScript(t, h.Root, md.Project, "dev-env-teardown", "05-new.sh", `#!/bin/sh
+printf 'unexpected\n' >> "$OWNED_TRACE"
+`)
+			original := filepath.Join(filepath.Dir(added), "10-down.sh")
+			switch kind {
+			case "removed":
+				err = os.Remove(original)
+			case "renamed":
+				err = os.Rename(original, filepath.Join(filepath.Dir(added), "11-down.sh"))
+			case "non-executable":
+				err = os.Chmod(original, 0o644)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := devEnvTeardownOwned(t.Context(), h, md, "terminal", false, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "teardown scripts missing or changed") {
+				t.Fatalf("expected cleanup hold, got %v", err)
+			}
+			after, err := os.ReadFile(cachePath)
+			if err != nil || !bytes.Equal(after, before) {
+				t.Fatalf("refusal changed owned cache: %v", err)
+			}
+			if _, err := os.Stat(env["OWNED_ROOT"]); err != nil {
+				t.Fatalf("refusal lost original resource: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(parent, "cleanup")); !os.IsNotExist(err) {
+				t.Fatalf("cleanup ran despite unavailable recorded hook: %v", err)
+			}
+			t.Logf("%s recorded path held cleanup with the cache and resource intact", kind)
+		})
 	}
 }
 
