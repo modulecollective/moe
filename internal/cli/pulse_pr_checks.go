@@ -7,18 +7,27 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 )
 
 // ownedPRChecks is evidence from the recorded PR, never inferred from a
 // branch name or a historical workflow run. Error means unavailable.
 type ownedPRChecks struct {
-	Run    string
-	PR     string
-	State  string
-	Head   string
-	Checks []prCheck
-	Error  string
+	Run       string
+	PR        string
+	State     string
+	Head      string
+	Mergeable string
+	Draft     bool
+	Checks    []prCheck
+	Error     string
+	// MergeHold is the heartbeat's own reason it did not merge this green
+	// PR — GitHub's refusal, or a hold it found under the run's guard —
+	// carried so the sweep it wakes reads the same exception.
+	MergeHold string `json:",omitempty"`
 }
 
 type prCheck struct {
@@ -47,7 +56,99 @@ func (p ownedPRChecks) actionable() bool {
 	return false
 }
 
-const prCheckFields = "state,url,headRefOid,statusCheckRollup"
+// green is an allow-list: every check passed or deliberately did not
+// run, and at least one passed. Pending, cancelled, stale and unknown
+// verdicts are neither green nor failures, so they neither merge nor
+// trigger repair.
+func (p ownedPRChecks) green() bool {
+	if p.Error != "" || p.State != "OPEN" || p.Head == "" {
+		return false
+	}
+	passed := false
+	for _, c := range p.Checks {
+		switch c.Verdict {
+		case "SUCCESS":
+			passed = true
+		case "NEUTRAL", "SKIPPED":
+		default:
+			return false
+		}
+	}
+	return passed
+}
+
+// mergeHold says why the clock must not merge a green owned PR, or ""
+// when it may. Local reads only, plus the PR facts already observed; the
+// heartbeat asks it before taking the run's guard and again under it, and
+// the survey's PR block prints it. It decides only whether to ask GitHub:
+// what makes the merge safe is --match-head-commit with the recorded head.
+func mergeHold(sc *pulseScan, p ownedPRChecks) string {
+	md := sc.byKey[p.Run]
+	if md == nil || md.Workflow != sdlcWorkflow || md.Status != run.StatusPushed || sc.idx.PRURL[p.Run] != p.PR {
+		return "run is no longer a pushed sdlc run with this recorded PR"
+	}
+	pj, err := project.Load(sc.root, md.Project)
+	if err != nil {
+		return "could not read the project: " + err.Error()
+	}
+	if project.ModeOf(pj) == project.ModePaused {
+		return "project is paused; the PR waits for a human"
+	}
+	if project.ShipOf(pj) != project.ShipPR {
+		return "project ships by merge; a PR opened with --pr waits for a human"
+	}
+	recorded := sc.idx.PRHead[p.Run]
+	if recorded == "" {
+		return "MoE recorded no head for this PR; a push records one"
+	}
+	if p.Head != recorded {
+		return fmt.Sprintf("PR head %s is not the head MoE shipped (%s)", git.ShortSHA(p.Head), git.ShortSHA(recorded))
+	}
+	clone, err := sandboxClonePath(sc.root, md)
+	if err != nil {
+		return "could not find the run's clone: " + err.Error()
+	}
+	tip, err := git.RevParse(clone, "refs/heads/"+branchPrefix+md.ID)
+	if err != nil {
+		return "could not read the clone's " + branchPrefix + md.ID + ": " + err.Error()
+	}
+	if tip != recorded {
+		return fmt.Sprintf("the clone's %s%s is at %s, past the shipped head %s; push it first",
+			branchPrefix, md.ID, git.ShortSHA(tip), git.ShortSHA(recorded))
+	}
+	notes, err := input.Load(sc.root, md.Project, md.ID)
+	if err != nil {
+		return "could not read operator input: " + err.Error()
+	}
+	if len(notes.Pending()) != 0 {
+		return "run has a pending operator note"
+	}
+	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[p.Run]); why != "" {
+		return "run is held — " + why
+	}
+	if stage := openSessionStage(sc.root, md); stage != "" {
+		return "run has an open session at " + stage
+	}
+	if hold := runOwnerHold(sc.root, md); hold != "" {
+		return "run " + hold
+	}
+	if hold := controlHoldPhrase(sc.root, md); hold != "" {
+		return "run " + hold
+	}
+	if p.Draft {
+		return "PR is a draft"
+	}
+	switch p.Mergeable {
+	case "MERGEABLE":
+		return ""
+	case "CONFLICTING":
+		return "PR conflicts with its base; a fresh push rebases it"
+	default:
+		return "GitHub has not computed whether the PR can merge yet"
+	}
+}
+
+const prCheckFields = "state,url,headRefOid,mergeable,isDraft,statusCheckRollup"
 
 func gatherPRChecks(key, url string) ownedPRChecks {
 	p := ownedPRChecks{Run: key, PR: url}
@@ -60,6 +161,8 @@ func gatherPRChecks(key, url string) ownedPRChecks {
 		State             string
 		URL               string
 		HeadRefOid        string
+		Mergeable         string
+		IsDraft           bool
 		StatusCheckRollup []struct {
 			Type         string `json:"__typename"`
 			Name         string
@@ -80,7 +183,7 @@ func gatherPRChecks(key, url string) ownedPRChecks {
 		p.Error = "gh pr view returned incomplete or mismatched PR identity"
 		return p
 	}
-	p.State, p.Head = v.State, v.HeadRefOid
+	p.State, p.Head, p.Mergeable, p.Draft = v.State, v.HeadRefOid, v.Mergeable, v.IsDraft
 	for _, row := range v.StatusCheckRollup {
 		var c prCheck
 		switch row.Type {
@@ -180,6 +283,15 @@ func renderOwnedPRChecks(sc *pulseScan, prs []ownedPRChecks) string {
 		if p.actionable() {
 			if _, hold := ciRepairEligibility(sc, p); hold != "" {
 				fmt.Fprintf(&b, "  repair hold: %s\n", hold)
+			}
+		}
+		if p.green() {
+			hold := p.MergeHold
+			if hold == "" {
+				hold = mergeHold(sc, p)
+			}
+			if hold != "" {
+				fmt.Fprintf(&b, "  merge hold: %s\n", hold)
 			}
 		}
 	}

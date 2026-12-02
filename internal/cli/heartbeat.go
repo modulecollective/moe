@@ -91,7 +91,19 @@ type heartbeatGate struct {
 	// tickPRs is this tick's observation per project, so a project with
 	// nothing due still shows the one sweep its PR state.
 	tickPRs map[string][]ownedPRChecks
-	log     io.Writer
+	// greenSeen and mergeTried pace the merge on green (mergeGreen): the
+	// head each run's PR was green at last tick, and the last refused
+	// attempt per run. In-memory like the cursors — a restart costs one
+	// extra green tick, or one early retry.
+	greenSeen  map[string]string
+	mergeTried map[string]mergeAttempt
+	log        io.Writer
+}
+
+type mergeAttempt struct {
+	head   string
+	at     time.Time
+	reason string
 }
 
 func newHeartbeatGate(root string) *heartbeatGate {
@@ -104,6 +116,8 @@ func newHeartbeatGate(root string) *heartbeatGate {
 		prSeen:     map[string]string{},
 		prOffered:  map[string][]ownedPRChecks{},
 		tickPRs:    map[string][]ownedPRChecks{},
+		greenSeen:  map[string]string{},
+		mergeTried: map[string]mergeAttempt{},
 	}
 }
 
@@ -426,6 +440,9 @@ func (g *heartbeatGate) projectDue(sc *pulseScan, p *project.Metadata, now time.
 		log = io.Discard
 	}
 	prs := gatherOwnedPRChecks(sc, projectID, log)
+	// Ahead of every wake leg: a PR this merges reads MERGED below, so the
+	// existing finished-PR leg wakes the sweep whose reconcile settles it.
+	g.mergeGreen(sc, prs, now, log)
 	// A red head whose one repair attempt is spent, with no fresh note on
 	// the run, does not wake: the survey could only read its own repair
 	// hold and pick nothing. Only this durable hold suppresses; transient
