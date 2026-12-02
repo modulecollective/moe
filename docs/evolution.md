@@ -61,11 +61,14 @@ its own history if the history is legible, and a canvas is legible in a way a
 transcript is not.
 
 The second bet, made at the same time, was that agent behavior belongs in
-markdown rather than in Go. `SOUL.md` sets the operating philosophy; a stage
-fragment sets the lens for the current stage; the twin records project intent.
-When an agent gets something wrong, the fix is an edit to the file it already
-reads. That rule is why the later steps were cheap: teaching the harness a new
-kind of judgment mostly meant writing better prose.
+markdown rather than in Go. `SOUL.md` set the operating philosophy; a stage
+fragment set the lens for the current stage; the twin recorded project intent.
+When an agent got something wrong, the fix was an edit to the file it already
+read. That rule is why the later steps were cheap: teaching the harness a new
+kind of judgment mostly meant writing better prose. It also let the prompts
+accrete technique, and in 2026-12 MoE reversed it: `SOUL.md` went, and the
+fragments now say what a stage must deliver rather than how to work (see [How
+Agents Are Steered](concepts.md#how-agents-are-steered)).
 
 ## Step 2: the bang
 

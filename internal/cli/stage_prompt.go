@@ -21,7 +21,6 @@ import (
 // buildSystemPrompt assembles the `--append-system-prompt` payload in the
 // order described in docs/concepts.md §"How Agents Are Steered":
 //
-//	SOUL.md                → global philosophy / quality bar
 //	stages/<stage>.md      → lifecycle-phase lens (for the doc being edited)
 //	operational core       → what specifically this invocation is doing
 //	project AGENTS.md      → project-specific guidance from the clone
@@ -45,10 +44,6 @@ import (
 // runs — nearly all of them — carrying no input record.
 func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, sandboxReadOnly bool, agent string) (string, []int, error) {
 	var sections []string
-
-	if soul := moe.Soul(); soul != "" {
-		sections = append(sections, soul)
-	}
 
 	// Stage-location header lands before the stage fragment so the
 	// agent reads "you are at code, downstream is test, then push"

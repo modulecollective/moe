@@ -2,8 +2,8 @@
 
 This file applies when you are editing the moe CLI itself (this repo).
 It does not apply to agents dispatched by moe to work on target
-projects — those get their own guidance assembled from `SOUL.md` and
-`stages/*`.
+projects — those get their own prompt assembled from `workflows/*` and
+the sections `internal/cli/stage_prompt.go` generates.
 
 ## Ground rules
 

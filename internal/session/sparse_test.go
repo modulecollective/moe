@@ -27,7 +27,7 @@ func TestSparseSessionPreservesArchive(t *testing.T) {
 		"projects/alpha/runs/active/diagnostics/design/attempt/stderr-codex.log",
 		run.ContentPath("alpha", "active", "design"),
 		"projects/alpha/runs/active/run.json",
-		"lore/sparse-checkout.md", "SOUL.md", "AGENTS.md",
+		"lore/sparse-checkout.md", "AGENTS.md",
 		"projects/_cabinet/conversation/state.json",
 	}
 	omitted := []string{"projects/_cabinet/conversation/2026-11-29/turn-original.jsonl"}

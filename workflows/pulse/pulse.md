@@ -102,7 +102,7 @@ question* — not the answer, and not the dig.
   plus one line of why is a *successful* report. Never manufacture
   findings to justify the turn. Write the report anyway — an empty
   sweep still writes its canvas.
-- **The judgment bar** (from the soul): a followups file full of
+- **The judgment bar**: a followups file full of
   trivia is as useless as an empty one. File what a future run would
   thank you for; let the rest go.
 

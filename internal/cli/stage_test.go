@@ -119,14 +119,6 @@ func TestEmbeddedFragmentsCoverRegisteredStages(t *testing.T) {
 	}
 }
 
-// TestEmbeddedSoulIsNonEmpty catches a busted //go:embed directive on
-// SOUL.md — trivial to check, would otherwise degrade silently.
-func TestEmbeddedSoulIsNonEmpty(t *testing.T) {
-	if moe.Soul() == "" {
-		t.Fatal("moe.Soul() is empty; //go:embed SOUL.md likely broken")
-	}
-}
-
 // TestBuildSystemPromptInjectsSdlcDesignFragment is the end-to-end
 // wiring check: the real sdlc/design.md fragment should land in the
 // prompt when the run names the sdlc workflow. Uses a known
@@ -248,11 +240,11 @@ func TestSdlcOneShotNamesBakedDesignReviewNote(t *testing.T) {
 // TestBuildSystemPromptMissingFragmentIsNotAnError registers a
 // throwaway workflow with a stage that has no embedded fragment and
 // confirms buildSystemPrompt still returns (no error, no ghost empty
-// section). Soul, the stage-location header, the followups nudge, and
-// the operational core are all unconditional for a registered stage,
-// so we expect four sections joined by three separators
-// (soul → location → followups → core). A regression that re-introduced
-// an empty fragment insert would push the count to four in a row.
+// section). The stage-location header, the followups nudge, and the
+// operational core are all unconditional for a registered stage, so we
+// expect three sections joined by two separators
+// (location → followups → core). A regression that re-introduced an
+// empty fragment insert would push the count to three.
 func TestBuildSystemPromptMissingFragmentIsNotAnError(t *testing.T) {
 	root := newTestBureaucracy(t)
 	wf := registerThrowawayWorkflow(t, "noFragment")
@@ -268,15 +260,15 @@ func TestBuildSystemPromptMissingFragmentIsNotAnError(t *testing.T) {
 	if !strings.Contains(got, "## Stage location") {
 		t.Fatalf("stage-location header missing:\n%s", got)
 	}
-	// Four sections (soul, location, followups, core) → three separators.
-	// If Stage() had leaked an empty section we'd see four.
-	if strings.Count(got, "\n---\n") != 3 {
-		t.Fatalf("expected exactly three separators (soul→location→followups→core), got %d:\n%s",
+	// Three sections (location, followups, core) → two separators.
+	// If Stage() had leaked an empty section we'd see three.
+	if strings.Count(got, "\n---\n") != 2 {
+		t.Fatalf("expected exactly two separators (location→followups→core), got %d:\n%s",
 			strings.Count(got, "\n---\n"), got)
 	}
 }
 
-func TestBuildSystemPromptOrdersSoulBeforeStageBeforeOperational(t *testing.T) {
+func TestBuildSystemPromptOrdersStageBeforeOperational(t *testing.T) {
 	root := newTestBureaucracy(t)
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
@@ -284,16 +276,16 @@ func TestBuildSystemPromptOrdersSoulBeforeStageBeforeOperational(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Sentinels: SOUL.md heading, stage heading, first line of
-	// operationalCore. All three must appear in order.
-	soulIdx := strings.Index(got, "# Soul")
+	// Sentinels: location header, stage heading, first line of
+	// operationalCore. All three must appear in order, location first.
+	locIdx := strings.Index(got, "## Stage location")
 	stageIdx := strings.Index(got, "# Stage: design")
 	opIdx := strings.Index(got, "You are collaborating")
-	if soulIdx < 0 || stageIdx < 0 || opIdx < 0 {
-		t.Fatalf("missing section(s) soul=%d stage=%d op=%d in:\n%s", soulIdx, stageIdx, opIdx, got)
+	if locIdx != 0 || stageIdx < 0 || opIdx < 0 {
+		t.Fatalf("missing or misplaced section(s) location=%d stage=%d op=%d in:\n%s", locIdx, stageIdx, opIdx, got)
 	}
-	if !(soulIdx < stageIdx && stageIdx < opIdx) {
-		t.Fatalf("expected soul < stage < operational, got soul=%d stage=%d op=%d", soulIdx, stageIdx, opIdx)
+	if !(stageIdx < opIdx) {
+		t.Fatalf("expected location < stage < operational, got stage=%d op=%d", stageIdx, opIdx)
 	}
 }
 
@@ -332,7 +324,7 @@ func assertPromptSectionsEndWithNewline(t *testing.T, got string, minSections in
 
 // TestBuildSystemPromptSectionsEndWithNewline is the originating
 // caller of assertPromptSectionsEndWithNewline. Every existing
-// optional section is wired in (soul, stage, twin reference, followups
+// optional section is wired in (stage, twin reference, followups
 // reference, operational core); the upstream-change banner has its own
 // dedicated tests above and would require a prereq+prior-turn fixture
 // to fire here for marginal coverage.

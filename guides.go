@@ -1,6 +1,6 @@
 // Package moe exposes the hand-authored guidance shipped inside the moe
-// binary: SOUL.md (workflow-agnostic philosophy) and the per-workflow
-// stage fragments under workflows/<workflow>/<stage>.md. Keeping these as
+// binary: the per-workflow stage fragments under
+// workflows/<workflow>/<stage>.md and the skills. Keeping these as
 // embedded assets at the repo root means the Go code and the guidance
 // it injects always ship together — renaming a stage in code without
 // updating its fragment becomes a failing test, not a silent drift.
@@ -11,9 +11,6 @@ import (
 	"io/fs"
 	"path"
 )
-
-//go:embed SOUL.md
-var soulContent string
 
 //go:embed workflows
 var workflowsFS embed.FS
@@ -29,12 +26,6 @@ var moeRexSkill string
 
 //go:embed skills/moe-twin/SKILL.md
 var moeTwinSkill string
-
-// Soul returns the embedded SOUL.md content. Never empty in a correctly
-// built binary; an empty return means the embed directive is broken.
-func Soul() string {
-	return soulContent
-}
 
 // Stage returns the embedded workflows/<workflow>/<docID>.md fragment,
 // or "" if no fragment exists for this (workflow, docID) pair. The empty
