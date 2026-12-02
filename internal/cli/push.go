@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -640,9 +641,16 @@ func openPRPath(root string, md *run.Metadata, pj *project.Metadata, branch, shi
 			return 1
 		}
 		defer cleanup()
-		url, err = push.CreatePR(ghRepo, branch, pj.DefaultBranch, md.ID, bodyPath, stderr)
+		url, err = push.CreatePR(ghRepo, branch, pj.DefaultBranch, md.ID, bodyPath)
 		if err != nil {
 			moePrintf(stderr, "%v\n", err)
+			if errors.Is(err, context.DeadlineExceeded) {
+				// FindOpenPR runs first on every push, so a re-run
+				// re-uses whatever PR GitHub opened before the kill.
+				moePrintf(stderr, "       the PR may have been opened anyway — re-run "+
+					"`moe %s push --pr %s/%s`; it re-uses an open PR\n",
+					md.Workflow, md.Project, md.ID)
+			}
 			return 1
 		}
 		moePrintf(stdout, "opened PR: %s\n", url)

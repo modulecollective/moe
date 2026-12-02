@@ -16,18 +16,16 @@
 package push
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/sync"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
@@ -373,27 +371,22 @@ func GHRepoSpec(remote string) (string, error) {
 // `repo`. Uses `gh pr list` rather than `gh pr view` because list
 // returns an empty array on no-match (exit 0) while view exits non-zero
 // in the same case, and distinguishing "no PR" from "gh failed" matters.
+// Bounded by sync.GH's deadline, like every other gh call moe makes.
 func FindOpenPR(repo, branch string) (string, bool, error) {
-	cmd := exec.Command("gh", "pr", "list",
+	out, err := sync.GH("pr", "list",
 		"--repo", repo,
 		"--head", branch,
 		"--state", "open",
 		"--json", "url",
 		"--limit", "1",
 	)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return "", false, fmt.Errorf("push: gh CLI not found on PATH; install https://cli.github.com/")
-		}
-		return "", false, fmt.Errorf("push: gh pr list: %w", err)
+	if err != nil {
+		return "", false, fmt.Errorf("push: %w", err)
 	}
 	var items []struct {
 		URL string `json:"url"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &items); err != nil {
+	if err := json.Unmarshal(out, &items); err != nil {
 		return "", false, fmt.Errorf("push: parse gh pr list output: %w", err)
 	}
 	if len(items) == 0 {
@@ -402,33 +395,29 @@ func FindOpenPR(repo, branch string) (string, bool, error) {
 	return items[0].URL, true, nil
 }
 
-// CreatePR shells out to `gh pr create` and returns the URL printed on
-// stdout. Errors from gh (auth, permissions, repo not found) propagate
-// with their stderr attached.
-func CreatePR(repo, head, base, title, bodyFile string, stderr io.Writer) (string, error) {
-	cmd := exec.Command("gh", "pr", "create",
+// CreatePR runs `gh pr create` through sync.GH and returns the URL
+// printed on stdout. Errors from gh (auth, permissions, repo not found)
+// carry its stderr. A timeout wraps context.DeadlineExceeded and leaves
+// the outcome unknown — GitHub may have opened the PR — which is safe
+// because every push asks FindOpenPR before it creates.
+func CreatePR(repo, head, base, title, bodyFile string) (string, error) {
+	out, err := sync.GH("pr", "create",
 		"--repo", repo,
 		"--head", head,
 		"--base", base,
 		"--title", title,
 		"--body-file", bodyFile,
 	)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return "", fmt.Errorf("push: gh CLI not found on PATH; install https://cli.github.com/")
-		}
-		return "", fmt.Errorf("push: gh pr create: %w", err)
+	if err != nil {
+		return "", fmt.Errorf("push: %w", err)
 	}
-	for line := range strings.SplitSeq(out.String(), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "https://") {
 			return line, nil
 		}
 	}
-	return "", fmt.Errorf("push: gh pr create succeeded but printed no URL: %q", out.String())
+	return "", fmt.Errorf("push: gh pr create succeeded but printed no URL: %q", out)
 }
 
 // MergedSHA returns the merge SHA recorded in the most recent
