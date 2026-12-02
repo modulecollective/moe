@@ -82,6 +82,10 @@ type Block struct {
 	// is the only durable marker that the ending was a kill.
 	TimedOut string
 	PR       string
+	// PRHead is the branch tip a PR-route push shipped. The first push
+	// carries it beside PR; a later push that moved the head writes it
+	// alone. The heartbeat merges only this commit.
+	PRHead string
 	// CIRepair is the JSON claim for a bounded same-PR CI repair.
 	CIRepair   string
 	QuotaRetry string
@@ -165,6 +169,7 @@ func (b Block) String() string {
 	write(&sb, "MoE-Session", b.Session)
 	write(&sb, "MoE-Timed-Out", b.TimedOut)
 	write(&sb, "MoE-PR", b.PR)
+	write(&sb, "MoE-PR-Head", b.PRHead)
 	write(&sb, "MoE-CI-Repair", b.CIRepair)
 	write(&sb, "MoE-Quota-Retry", b.QuotaRetry)
 	write(&sb, "MoE-Merged", b.Merged)

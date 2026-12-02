@@ -1082,6 +1082,9 @@ type JournalIndex struct {
 	// the most recent commit scoped to the run. Replaces a per-row
 	// trailerValue fork.
 	PRURL map[string]string
+	// PRHead maps "<project>/<slug>" → the newest MoE-PR-Head: the
+	// commit MoE's gated push last shipped to the run's PR.
+	PRHead map[string]string
 	// CIRepairAttempts retains every claimed attempt, including workers that died.
 	CIRepairAttempts map[string][]CIRepairAttempt
 	// QuotaRetries holds outstanding clock obligations by originating pulse.
@@ -1313,10 +1316,10 @@ type journalCommit struct {
 
 	// First-wins string trailers: the first line carrying the key sets
 	// the field, later duplicates are ignored.
-	slug, project, doc, kind                string
-	promotedTo, prURL, reopenOf, fromRun    string
-	merged, closed                          string
-	spawnedBy, consent, chore, choreSkipped string
+	slug, project, doc, kind                     string
+	promotedTo, prURL, prHead, reopenOf, fromRun string
+	merged, closed                               string
+	spawnedBy, consent, chore, choreSkipped      string
 
 	choreTouched []string
 	ciRepair     *CIRepairAttempt
@@ -1403,6 +1406,8 @@ func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
 			setFirst(&c.fromRun, v)
 		case "MoE-PR":
 			setFirst(&c.prURL, v)
+		case "MoE-PR-Head":
+			setFirst(&c.prHead, v)
 		case "MoE-Reopen-Of":
 			setFirst(&c.reopenOf, v)
 		case "MoE-Spawned-By":
@@ -1454,6 +1459,7 @@ func newJournalWalk() *journalWalk {
 			LastOperatorActivity: make(map[string]time.Time),
 			PromotedTo:           make(map[string]string),
 			PRURL:                make(map[string]string),
+			PRHead:               make(map[string]string),
 			CIRepairAttempts:     make(map[string][]CIRepairAttempt),
 			QuotaRetries:         make(map[string]QuotaRetry),
 			WorkTurnTime:         make(map[WorkTurnKey]time.Time),
@@ -1598,6 +1604,11 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 	if c.prURL != "" {
 		if _, ok := idx.PRURL[runKey]; !ok {
 			idx.PRURL[runKey] = c.prURL
+		}
+	}
+	if c.prHead != "" {
+		if _, ok := idx.PRHead[runKey]; !ok {
+			idx.PRHead[runKey] = c.prHead
 		}
 	}
 	if c.reopenOf != "" {

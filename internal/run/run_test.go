@@ -779,6 +779,33 @@ func TestJournalIndexPicksMostRecentTrailerValue(t *testing.T) {
 	}
 }
 
+// TestJournalIndexPRHeadIsNewestAndLeavesPushFactsAlone: a head-only
+// update record (MoE-PR-Head, no MoE-PR) moves PRHead to the newer sha
+// while the PR URL and the push-consent pin stay on the first record.
+func TestJournalIndexPRHeadIsNewestAndLeavesPushFactsAlone(t *testing.T) {
+	root := newTestRoot(t)
+	commitWith := func(subject, body string) {
+		t.Helper()
+		gittest.Run(t, root, "commit", "--allow-empty", "-m", subject+"\n\n"+body)
+	}
+	commitWith("Push p/r", "MoE-Run: r\nMoE-Project: p\nMoE-Document: push\nMoE-PR: https://example.com/pr/1\nMoE-PR-Head: aaa\nMoE-Consent: dynamic\n")
+	commitWith("Push p/r — PR head", "MoE-Run: r\nMoE-Project: p\nMoE-Document: push\nMoE-PR-Head: bbb\nMoE-Consent: static\n")
+
+	idx, err := BuildJournalIndex(root)
+	if err != nil {
+		t.Fatalf("BuildJournalIndex: %v", err)
+	}
+	if got := idx.PRHead["p/r"]; got != "bbb" {
+		t.Errorf("PRHead[p/r] = %q, want bbb (newest wins)", got)
+	}
+	if got := idx.PRURL["p/r"]; got != "https://example.com/pr/1" {
+		t.Errorf("PRURL[p/r] = %q, want the first record's URL", got)
+	}
+	if got := idx.PushConsent["p/r"]; got != "dynamic" {
+		t.Errorf("PushConsent[p/r] = %q, want dynamic (the head record must not pin push consent)", got)
+	}
+}
+
 // TestJournalIndexCapturesReopenedFrom: a reopen commit's
 // MoE-Reopen-Of trailer lands in the index keyed by the new run's
 // slug (the commit's MoE-Run value) → the prior slug. Mirrors the
