@@ -510,7 +510,7 @@ func ThreadPathFor(agent, projectID, id, docID string) string {
 // PromptPathFor returns the per-agent assembled-prompt snapshot path
 // (`prompt-<agent>.md`) relative to the bureaucracy root. Stage
 // sessions overwrite this file each turn with the full
-// `--append-system-prompt` payload (soul, stage fragment, operational
+// `--append-system-prompt` payload (stage fragment, operational
 // core, project guidance, banners, …) so the operator can see what
 // the agent actually received. The per-turn diff lands in git history
 // via commitTurn's docDir staging.

@@ -284,8 +284,7 @@ func renderStageLadder(stages []string, current string) string {
 //   - At least one prerequisite document had its latest work-turn
 //     commit land *after* the active doc's last work turn.
 //
-// The banner is advisory. Per stages/code.md "Match the design" the
-// contract is still social — we're just making the social cue legible
+// The banner is advisory: it makes a prerequisite's move legible
 // instead of trusting the agent to notice on its own.
 func upstreamChangeBanner(root string, md *run.Metadata, docID string) (string, error) {
 	wf, err := LookupWorkflow(md.Workflow)
