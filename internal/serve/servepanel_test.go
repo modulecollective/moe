@@ -267,9 +267,7 @@ func modeServer(t *testing.T) *Server {
 	return s
 }
 
-// TestProjectModeRouteSetsAndBadgesTheProject: the hub's switch is the
-// whole of the web-side brake, and what it writes is the same file the
-// gate reads.
+// The hub's mode switch writes the same setting the heartbeat reads.
 func TestProjectModeRouteSetsAndBadgesTheProject(t *testing.T) {
 	s := modeServer(t)
 	if rec := postForm(t, s, "/projects/alpha/mode", "mode=paused"); rec.Code != http.StatusSeeOther {
