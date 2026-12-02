@@ -628,6 +628,7 @@ var openPulse = func(projectID, runID string, headless bool, pi *pulseInterrupt,
 				if err != nil {
 					return "", err
 				}
+				sc.local = canonical
 				prompt := pulseKickoffFromScan(sc, canonical, runID, stderr)
 				out.prChecks = sc.allPRChecks(stderr)
 				return prompt, nil

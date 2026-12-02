@@ -248,7 +248,12 @@ func judgedChoresBlock(sc *pulseScan, projectID string) string {
 // point, coherent: the blocks the agent reads all describe the same
 // instant.
 type pulseScan struct {
-	root  string
+	root string
+	// local is where machine-local state (.moe/clones, .moe/named,
+	// .moe/run-owners) lives — the canonical root. It equals root except
+	// for the survey, which scans its session worktree; a worktree has
+	// no .moe/ of its own.
+	local string
 	mds   []*run.Metadata
 	idx   *run.JournalIndex
 	byKey map[string]*run.Metadata
@@ -303,7 +308,7 @@ func newPulseScan(root string) (*pulseScan, bool) {
 	for _, md := range mds {
 		byKey[md.Project+"/"+md.ID] = md
 	}
-	return &pulseScan{root: root, mds: mds, idx: idx, byKey: byKey}, true
+	return &pulseScan{root: root, local: root, mds: mds, idx: idx, byKey: byKey}, true
 }
 
 func (sc *pulseScan) prChecks(projectID string, stderr io.Writer) []ownedPRChecks {

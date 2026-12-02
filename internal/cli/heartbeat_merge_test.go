@@ -388,3 +388,80 @@ func TestRenderMergeHoldOnlyForGreen(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderMergeHoldFromSessionWorktree is the survey's shape: its scan
+// is rooted at the pulse's session worktree, which has no .moe/ of its
+// own, so mergeHold must resolve the clone and the run-owner lock under
+// sc.local, the canonical root.
+func TestRenderMergeHoldFromSessionWorktree(t *testing.T) {
+	f := newMergeFixture(t)
+	pulseSess, err := session.Open(f.root, "moe", "the-pulse", "pulse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	green := gatherPRChecks("moe/fix-ci", repairURL)
+	if !green.green() {
+		t.Fatalf("precondition: fixture PR is not green: %+v", green)
+	}
+
+	// Negative control: left at its default, local is the worktree, and
+	// the clone lookup fails exactly as the reported survey did.
+	sc := mustPulseScan(t, pulseSess.WorktreePath)
+	if out := renderOwnedPRChecks(sc, []ownedPRChecks{green}); !strings.Contains(out, "merge hold: could not find the run's clone") {
+		t.Fatalf("worktree scan without a canonical local root did not reproduce the false hold:\n%s", out)
+	}
+
+	sc = mustPulseScan(t, pulseSess.WorktreePath)
+	sc.local = f.root
+	if out := renderOwnedPRChecks(sc, []ownedPRChecks{green}); strings.Contains(out, "merge hold") {
+		t.Fatalf("mergeable PR printed a merge hold from the worktree scan:\n%s", out)
+	}
+
+	h, err := runowner.Acquire(f.root, "moe", "fix-ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Release() })
+	if out := renderOwnedPRChecks(sc, []ownedPRChecks{green}); !strings.Contains(out, "  merge hold: run is owned by an active moe invocation") {
+		t.Fatalf("owner held under the canonical root shows no hold from the worktree scan:\n%s", out)
+	}
+}
+
+// TestPulseSurveyKickoffResolvesCloneFromCanonicalRoot drives a real
+// survey turn with a fake agent over the merge fixture, so the prompt
+// builder's own wiring of sc.local is what the kickoff renders through.
+func TestPulseSurveyKickoffResolvesCloneFromCanonicalRoot(t *testing.T) {
+	f := newMergeFixture(t)
+	t.Setenv("NO_COLOR", "1")
+	argv := filepath.Join(t.TempDir(), "argv")
+	fakeClaudeOnPath(t, `#!/bin/sh
+printf '%s\n' "$@" > `+argv+`
+prompt=
+next=0
+for a in "$@"; do
+  if [ "$next" = "1" ]; then prompt=$a; next=0; fi
+  case "$a" in --append-system-prompt) next=1 ;; esac
+done
+canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
+ticks=$(printf '\140\140\140')
+printf '%s\n' '# Pulse' '' '## Gate' '' "${ticks}json" '{"status":"ok"}' "$ticks" > "$canvas"
+exit 0
+`)
+	var out, errb bytes.Buffer
+	if code := runPulseSurvey(f.root, "moe", "", nil, &out, &errb); code != 0 {
+		t.Fatalf("pulse exit=%d stderr=%s", code, errb.String())
+	}
+	b, err := os.ReadFile(argv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kickoff := string(b)
+	if !strings.Contains(kickoff, "moe/fix-ci — "+repairURL) {
+		t.Fatalf("kickoff lacks the owned PR's checks block:\n%s", kickoff)
+	}
+	// The stage guidance names "`merge hold:`" itself; the rendered
+	// line is indented under its PR.
+	if strings.Contains(kickoff, "\n  merge hold: ") {
+		t.Fatalf("kickoff printed a merge hold for a mergeable PR:\n%s", kickoff)
+	}
+}
