@@ -1,10 +1,13 @@
 package serve
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +15,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/project"
 )
 
 // writeFile creates parent dirs and writes a browse-corpus file under
@@ -108,6 +112,142 @@ func TestProjectsIndexAndHub(t *testing.T) {
 	// A project with no knowledge/twin reads as empty-state, not broken.
 	betaHub := get(t, s, "/projects/beta")
 	mustContain(t, betaHub, "no knowledge base yet", "no twin yet")
+}
+
+func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
+	root := gittest.Init(t)
+	seedProject(t, root, "alpha") // legacy record with both settings absent
+	writeFile(t, root, "projects/beta/project.json",
+		`{"id":"beta","remote":"git@example.test:beta.git","mode":"paused","ship":"merge"}`)
+	writeFile(t, root, "projects/alpha/digital-twin/architecture.md", "# Architecture\n")
+	writeFile(t, root, "projects/alpha/knowledge/topics/foo.md", "# Foo\n")
+	gittest.Commit(t, root, "seed projects")
+	if err := project.EnsureRoot(root, ""); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t, Options{Root: root, GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+		return []dash.Row{
+			{Project: "alpha", Run: "fix", Bucket: dash.BucketActiveRuns},
+			{Project: "alpha", Run: "old", Bucket: dash.BucketCompletedRuns},
+			{Project: "alpha", Run: "tidy", Bucket: dash.BucketChores},
+			{Project: "beta", Run: "other", Bucket: dash.BucketActiveRuns},
+		}, 2, 2, nil, nil
+	}})
+	body := getBody(t, s, "/projects")
+	cabinet := projectIndexRow(t, body, project.RootID, "0 runs · 0 chores · 0 topics · 0 twin docs")
+	for _, page := range []string{cabinet, getBody(t, s, "/projects/"+project.RootID)} {
+		if strings.Contains(page, `action="/projects/_cabinet/`) {
+			t.Fatalf("cabinet offers a settings form:\n%s", page)
+		}
+		for _, value := range []string{"auto", "pr"} {
+			if !strings.Contains(page, `aria-disabled="true">`+value+"</span>") {
+				t.Fatalf("cabinet missing inert %s:\n%s", value, page)
+			}
+		}
+	}
+
+	checkRow := func(body, id, counts, mode, ship string) map[string]settingsForm {
+		t.Helper()
+		row := projectIndexRow(t, body, id, counts)
+		if got, err := project.ReadMode(root, id); err != nil || string(got) != mode {
+			t.Fatalf("ReadMode(%s) = %q, %v, want %q", id, got, err, mode)
+		}
+		if got := project.ReadShip(root, id); string(got) != ship {
+			t.Fatalf("ReadShip(%s) = %q, want %q", id, got, ship)
+		}
+		return map[string]settingsForm{
+			"mode": checkIndexSetting(t, row, id, "mode", mode),
+			"ship": checkIndexSetting(t, row, id, "ship", ship),
+		}
+	}
+	checkRows := func(body, mode, ship string) map[string]settingsForm {
+		t.Helper()
+		checkRow(body, "beta", "1 run · 0 chores · 0 topics · 0 twin docs", "paused", "merge")
+		return checkRow(body, "alpha", "2 runs · 1 chore · 1 topic · 1 twin doc", mode, ship)
+	}
+
+	forms := checkRows(body, "auto", "pr")
+	for _, step := range []struct{ field, mode, ship string }{
+		{"mode", "paused", "pr"},
+		{"ship", "paused", "merge"},
+		{"mode", "auto", "merge"},
+		{"ship", "auto", "pr"},
+	} {
+		form := forms[step.field]
+		rec := postForm(t, s, form.path, form.fields.Encode())
+		location := rec.Header().Get("Location")
+		if rec.Code != http.StatusSeeOther || location != "/projects" {
+			t.Fatalf("%s index POST: status=%d location=%q body=%s", step.field, rec.Code, location, rec.Body)
+		}
+		forms = checkRows(getBody(t, s, location), step.mode, step.ship)
+		if step.field == "mode" && step.mode == "paused" {
+			head := gittest.HeadSHA(t, root)
+			replay := postForm(t, s, form.path, form.fields.Encode())
+			if replay.Code != http.StatusSeeOther || replay.Header().Get("Location") != location || gittest.HeadSHA(t, root) != head {
+				t.Fatalf("repeat POST changed HEAD or failed: %d %s", replay.Code, replay.Body)
+			}
+		}
+	}
+}
+
+func projectIndexRow(t *testing.T, body, id, counts string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(body, `href="/projects/`+id+`">`+id+"</a>")
+	row, _, closed := strings.Cut(rest, "</li>")
+	if !found || !closed || !strings.Contains(row, counts) {
+		t.Fatalf("index missing project %s link and counts %q:\n%s", id, counts, body)
+	}
+	return row
+}
+
+var (
+	indexSettingCurrent = regexp.MustCompile(`<span [^>]*title="([^"]+)" aria-disabled="true">([^<]+)</span>`)
+	indexSettingForm    = regexp.MustCompile(`(?s)<form method="post" action="([^"]+)"[^>]*>(.*?)</form>`)
+	indexSettingField   = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]+)">`)
+)
+
+type settingsForm struct {
+	path   string
+	fields url.Values
+}
+
+func checkIndexSetting(t *testing.T, row, id, field, selected string) settingsForm {
+	t.Helper()
+	label, first, second := "Mode", "paused", "auto"
+	if field == "ship" {
+		label, first, second = "Ship", "pr", "merge"
+	}
+	_, rest, found := strings.Cut(row, `role="group" aria-label="`+label+`">`)
+	group, _, closed := strings.Cut(rest, "</div>")
+	if !found || !closed || !strings.Contains(group, ">"+label+"</span>") {
+		t.Fatalf("%s missing %s group or label:\n%s", id, label, row)
+	}
+	current := indexSettingCurrent.FindAllStringSubmatch(group, -1)
+	form := indexSettingForm.FindAllStringSubmatch(group, -1)
+	if len(current) != 1 || len(form) != 1 || strings.Count(group, "<button ") != 1 {
+		t.Fatalf("%s %s needs one inert choice and one submit form:\n%s", id, label, group)
+	}
+	if current[0][2] != selected {
+		t.Fatalf("%s %s renders %q as current, want %q", id, label, current[0][2], selected)
+	}
+	alternative := first
+	if selected == first {
+		alternative = second
+	}
+	if (strings.Index(group, current[0][0]) < strings.Index(group, form[0][0])) != (selected == first) {
+		t.Errorf("%s %s choices out of order:\n%s", id, label, group)
+	}
+	path := form[0][1]
+	fields := url.Values{}
+	for _, input := range indexSettingField.FindAllStringSubmatch(form[0][2], -1) {
+		fields.Add(input[1], input[2])
+	}
+	button := `type="submit" title="` + html.EscapeString(tip(alternative)) + `">` + alternative + "</button>"
+	if path != "/projects/"+id+"/"+field || fields.Encode() != (url.Values{field: {alternative}, "from": {"projects"}}).Encode() ||
+		html.UnescapeString(current[0][1]) != tip(selected) || !strings.Contains(form[0][2], button) {
+		t.Fatalf("%s %s choices have wrong actions, fields or titles:\n%s", id, label, group)
+	}
+	return settingsForm{path: path, fields: fields}
 }
 
 // TestProjectHubRendersBannerArt pins requirement 2: the project hub

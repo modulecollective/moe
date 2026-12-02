@@ -281,6 +281,13 @@ section h2 .count {
 .row .when { color: var(--muted); font-size: 0.85rem; }
 .row .note { color: var(--muted); font-size: 0.9rem; flex-basis: 100%; }
 .note a { color: inherit; }
+.project-setting {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+.project-setting-label { color: var(--muted); font-size: 0.85rem; }
 @media (min-width: 640px) {
   .row .note { flex-basis: auto; flex-grow: 1; }
 }
@@ -332,13 +339,7 @@ section h2 .count {
    not "is it running now", and the two badges can sit on one row. */
 .badge.agent { color: var(--accent); }
 .status.exited { color: var(--muted); }
-/* The per-project mode. Muted throughout, auto included: it is a state
-   the operator set, not an alarm, and the projects index wears one on
-   every row. */
 .badge.mode { color: var(--muted); }
-/* The per-project ship route, muted for the same reason: merge is a
-   standing choice the operator made, not a deviant state. */
-.badge.ship { color: var(--muted); }
 
 .empty { color: var(--muted); font-style: italic; margin: 0.5rem 0 0; }
 

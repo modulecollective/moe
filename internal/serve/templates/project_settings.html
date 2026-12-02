@@ -1,0 +1,13 @@
+{{define "project-setting-choices" -}}
+{{range .Choices}}
+  {{if eq . $.Current}}
+  <span class="action disabled" title="{{tip .}}" aria-disabled="true">{{.}}</span>
+  {{else}}
+  <form method="post" action="/projects/{{$.Project}}/{{$.Field}}" class="action-form">
+    {{if $.FromIndex}}<input type="hidden" name="from" value="projects">{{end}}
+    <input type="hidden" name="{{$.Field}}" value="{{.}}">
+    <button class="action" type="submit" title="{{tip .}}">{{.}}</button>
+  </form>
+  {{end}}
+{{end -}}
+{{end}}

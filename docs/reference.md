@@ -188,10 +188,9 @@ to change the standing cap on what the heartbeat may start in that project.
   PR](workflows.md#project-mode-and-ship-route).
 
 The mode is stored in `projects/<id>/project.json` (absent means `auto`; any
-other stored value reads as `paused`) and is settable from the project hub's
-switch as well. [Project mode and ship
-route](workflows.md#project-mode-and-ship-route) explains what the mode does and
-does not bind.
+other stored value reads as `paused`). Change it from the Projects index or the
+project hub. [Project mode and ship route](workflows.md#project-mode-and-ship-route)
+explains the mode's effect on the heartbeat.
 
 `moe project ship <id>` displays the project's current ship route. Add a final
 value to change how a finished run lands in the project.
@@ -206,10 +205,10 @@ value to change how a finished run lands in the project.
 
 `--pr` and `--merge` on push, and `m` / `p` at the chain prompt, override the
 setting for one invocation; giving both flags is a usage error. It is stored in
-`projects/<id>/project.json` (absent means `pr`) and settable from the project
-hub's switch as well. New registrations store `merge`; existing projects keep
-their settings. To select PRs for a new project, run `moe project ship <id> pr`;
-this removes the field.
+`projects/<id>/project.json` (absent means `pr`). Change it from the Projects
+index or the project hub. New registrations store `merge`; existing projects
+keep their settings. To select PRs for a new project, run
+`moe project ship <id> pr`; this removes the field.
 
 ## Original MoE Exchanges
 

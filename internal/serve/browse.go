@@ -135,20 +135,42 @@ type projectsIndexVM struct {
 
 type projectItemVM struct {
 	ID string
-	// Mode is always rendered here, auto included. The index is the one
-	// place the operator goes to compare projects, so a column that
-	// vanished on the common value would make "which of these is capped"
-	// a question you answer by elimination.
-	Mode string
-	// Ship is rendered here for the same reason as Mode: the index is
-	// where the operator compares projects, and "which of these merges
-	// straight to main" should not be a question you answer by
-	// elimination.
-	Ship     string
+	projectSettingsVM
 	Runs     int
 	Chores   int
 	Topics   int
 	TwinDocs int
+}
+
+type projectSettingsVM struct {
+	Mode projectSettingVM
+	Ship projectSettingVM
+}
+
+type projectSettingVM struct {
+	Project   string
+	Field     string
+	Current   string
+	Choices   []string
+	FromIndex bool
+}
+
+func newProjectSettings(projectID string, md *project.Metadata, fromIndex bool) projectSettingsVM {
+	mode := projectSettingVM{Project: projectID, Field: "mode", Current: string(project.ModeOf(md)), FromIndex: fromIndex}
+	ship := projectSettingVM{Project: projectID, Field: "ship", Current: string(project.ShipOf(md)), FromIndex: fromIndex}
+	// The settings writers only accept registered projects.
+	if projectID == project.RootID {
+		mode.Choices = []string{mode.Current}
+		ship.Choices = []string{ship.Current}
+	} else {
+		for _, choice := range project.Modes {
+			mode.Choices = append(mode.Choices, string(choice))
+		}
+		for _, choice := range project.Ships {
+			ship.Choices = append(ship.Choices, string(choice))
+		}
+	}
+	return projectSettingsVM{Mode: mode, Ship: ship}
 }
 
 // handleProjectsIndex lists registered projects with cheap counts. No
@@ -164,13 +186,12 @@ func (s *Server) handleProjectsIndex(w http.ResponseWriter, r *http.Request) {
 	var vm projectsIndexVM
 	for _, p := range mds {
 		vm.Projects = append(vm.Projects, projectItemVM{
-			ID:       p.ID,
-			Mode:     string(project.ModeOf(p)),
-			Ship:     string(project.ShipOf(p)),
-			Runs:     runCounts[p.ID],
-			Chores:   choreCounts[p.ID],
-			Topics:   countMarkdown(s.knowledgeTopicsDir(p.ID)),
-			TwinDocs: countMarkdown(twin.Dir(s.opts.Root, p.ID)),
+			ID:                p.ID,
+			projectSettingsVM: newProjectSettings(p.ID, p, true),
+			Runs:              runCounts[p.ID],
+			Chores:            choreCounts[p.ID],
+			Topics:            countMarkdown(s.knowledgeTopicsDir(p.ID)),
+			TwinDocs:          countMarkdown(twin.Dir(s.opts.Root, p.ID)),
 		})
 	}
 	s.renderPage(w, r, "projects_index.html", vm)
@@ -184,18 +205,7 @@ type hubVM struct {
 	// home dash renders, over this project's rows alone.
 	rowBuckets
 	Project string
-	// Mode is this project's mode, and Modes the two the switch offers.
-	// Both always render: the hub is where the mode is *set*, so hiding
-	// the control at the default value would leave auto unreachable
-	// without the CLI.
-	Mode  string
-	Modes []string
-	// Ship is this project's ship route, and Ships the two the switch
-	// offers. Same always-render rule as the mode switch, and for the
-	// same reason: the hub is where the route is set, so hiding the
-	// control at the default would leave pr unreachable without the CLI.
-	Ship         string
-	Ships        []string
+	projectSettingsVM
 	HasKnowledge bool
 	TopicCount   int
 	// InputCount is this project's open questions, matching what the
@@ -248,22 +258,13 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 	}
 
 	vm.InputCount = s.openPingCount(projectID)
-	// After the fragment return: the switch is full-page furniture, and a
-	// show-more fetch has no business re-reading project.json for it. A
-	// project.json that won't load leaves the switch at auto rather than
-	// failing the page — the CLI is still the authoritative surface.
+	// Completed fragments have no settings. A full page can still render
+	// with the default choices if its metadata is unavailable.
 	pmd, err := project.Load(s.opts.Root, projectID)
 	if err != nil {
-		s.logf("project hub %s: read mode: %v", projectID, err)
+		s.logf("project hub %s: read settings: %v", projectID, err)
 	}
-	vm.Mode = string(project.ModeOf(pmd))
-	for _, m := range project.Modes {
-		vm.Modes = append(vm.Modes, string(m))
-	}
-	vm.Ship = string(project.ShipOf(pmd))
-	for _, sh := range project.Ships {
-		vm.Ships = append(vm.Ships, string(sh))
-	}
+	vm.projectSettingsVM = newProjectSettings(projectID, pmd, false)
 	vm.TopicCount = countMarkdown(s.knowledgeTopicsDir(projectID))
 	if _, err := os.Stat(filepath.Join(s.knowledgeDir(projectID), "index.md")); err == nil {
 		vm.HasKnowledge = true
@@ -277,14 +278,8 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, "project_hub.html", vm)
 }
 
-// handleProjectMode sets one project's mode from the hub's switch. The
-// two-way choice is the whole payload; anything else is a 400 rather
-// than a silent normalization, because a mode nobody recognises is
-// exactly the case where guessing would arm the machine.
-//
-// Idempotent: re-posting the mode a project already has is a no-op
-// commit-wise and still redirects, so a double-tap on the switch costs
-// nothing and 500s nothing.
+// handleProjectMode sets the explicit mode selected on the index or hub.
+// The locked writer makes repeated submissions of that mode a no-op.
 func (s *Server) handleProjectMode(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	if !project.ValidID(projectID) {
@@ -305,14 +300,10 @@ func (s *Server) handleProjectMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logf("project %s mode: %s", projectID, mode)
-	http.Redirect(w, r, "/projects/"+projectID, http.StatusSeeOther)
+	redirectAfterProjectSetting(w, r, projectID)
 }
 
-// handleProjectShip sets one project's ship route from the hub's
-// switch, mirroring handleProjectMode: the two-way choice is the whole
-// payload, an unrecognised route is a 400 rather than a silent
-// normalization, and re-posting the current route is a no-op that still
-// redirects so a double-tap costs nothing.
+// handleProjectShip sets the explicit ship route selected on the index or hub.
 func (s *Server) handleProjectShip(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	if !project.ValidID(projectID) {
@@ -333,7 +324,15 @@ func (s *Server) handleProjectShip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logf("project %s ship: %s", projectID, ship)
-	http.Redirect(w, r, "/projects/"+projectID, http.StatusSeeOther)
+	redirectAfterProjectSetting(w, r, projectID)
+}
+
+func redirectAfterProjectSetting(w http.ResponseWriter, r *http.Request, projectID string) {
+	destination := "/projects/" + projectID
+	if r.PostFormValue("from") == "projects" {
+		destination = "/projects"
+	}
+	http.Redirect(w, r, destination, http.StatusSeeOther)
 }
 
 // --- knowledge --------------------------------------------------------

@@ -22,8 +22,14 @@
       {{range .Projects}}
       <li class="row">
         <a class="slug" href="/projects/{{.ID}}">{{.ID}}</a>
-        <span class="badge mode">{{.Mode}}</span>
-        <span class="badge ship">{{.Ship}}</span>
+        <div class="project-setting" role="group" aria-label="Mode">
+          <span class="project-setting-label" aria-hidden="true">Mode</span>
+          {{template "project-setting-choices" .Mode}}
+        </div>
+        <div class="project-setting" role="group" aria-label="Ship">
+          <span class="project-setting-label" aria-hidden="true">Ship</span>
+          {{template "project-setting-choices" .Ship}}
+        </div>
         <span class="note">{{.Runs}} run{{if ne .Runs 1}}s{{end}} · {{.Chores}} chore{{if ne .Chores 1}}s{{end}} · {{.Topics}} topic{{if ne .Topics 1}}s{{end}} · {{.TwinDocs}} twin doc{{if ne .TwinDocs 1}}s{{end}}</span>
       </li>
       {{end}}

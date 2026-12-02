@@ -2,6 +2,7 @@ package serve
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -70,15 +71,42 @@ func TestProjectShipRouteWritesConfig(t *testing.T) {
 	}
 }
 
-// TestProjectsIndexBadgesTheShipRoute: the index is where projects get
-// compared, so the route rides every row — pr included.
-func TestProjectsIndexBadgesTheShipRoute(t *testing.T) {
+func TestProjectSettingsHubRedirects(t *testing.T) {
 	s := modeServer(t)
-	if err := project.SetShip(s.opts.Root, "alpha", project.ShipMerge); err != nil {
-		t.Fatal(err)
+	const hub = "/projects/alpha"
+	if body := getBody(t, s, hub); strings.Contains(body, `name="from" value="projects"`) {
+		t.Fatalf("hub renders an index return marker:\n%s", body)
 	}
-	body := getBody(t, s, "/projects")
-	if !strings.Contains(body, `<span class="badge ship">merge</span>`) {
-		t.Errorf("projects index missing the ship badge:\n%s", body)
+	for _, setting := range []struct{ field, on, off string }{
+		{"mode", "paused", "auto"},
+		{"ship", "merge", "pr"},
+	} {
+		t.Run(setting.field, func(t *testing.T) {
+			path := hub + "/" + setting.field
+			form := url.Values{setting.field: {setting.on}}
+			if rec := postForm(t, s, path, form.Encode()); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != hub {
+				t.Fatalf("hub POST: status=%d location=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body)
+			}
+
+			form.Set(setting.field, setting.off)
+			form.Set("from", "https://example.test/")
+			if rec := postForm(t, s, path, form.Encode()); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != hub {
+				t.Fatalf("unknown marker: status=%d location=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body)
+			}
+
+			form.Set("from", "projects ")
+			head := gittest.HeadSHA(t, s.opts.Root)
+			if rec := postForm(t, s, path+"?from=projects", form.Encode()); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != hub {
+				t.Fatalf("query and inexact form marker: status=%d location=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body)
+			}
+			form.Set(setting.field, "invalid")
+			form.Set("from", "projects")
+			if rec := postForm(t, s, path, form.Encode()); rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" {
+				t.Fatalf("invalid setting: status=%d location=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body)
+			}
+			if got := gittest.HeadSHA(t, s.opts.Root); got != head {
+				t.Fatalf("repeat and invalid submission moved HEAD from %s to %s", head, got)
+			}
+		})
 	}
 }
