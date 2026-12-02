@@ -217,11 +217,11 @@ func openCodeRecoverySession(md *run.Metadata, recovery string, headless bool, k
 //   - override is the stage to re-offer once the document commits —
 //     "push" for push recovery, or the blocked stage ("review")
 //     for a kickback, so the chain re-runs the gate that blocked.
-//   - headless runs it as a one-shot (the push cascade's recovery loop);
-//     interactive keeps the post-turn chain prompt.
+//   - headless runs one recovery turn and returns to the cascade.
+//     Interactive recovery keeps the post-turn chain prompt.
 //
 // Push recovery wraps this with its *PushDeferredError contract; the
-// kickback path (interactive only) just returns the exit code. Keeping
+// kickback path returns the exit code in either mode. Keeping
 // the deferred-error bookkeeping in openCodeRecoverySession rather than
 // here is deliberate: a kickback is not a push deferral, so it should
 // not manufacture one.
