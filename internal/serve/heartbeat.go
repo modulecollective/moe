@@ -115,9 +115,9 @@ const (
 // cli's heartbeatGate; nil on Options disables the heartbeat entirely,
 // which is how every test that doesn't care about it opts out.
 type Heartbeat interface {
-	// Due returns one decision per project the gate looked at. It runs the
-	// reap of dead machine sessions. Otherwise it only decides: it pins
-	// nothing for a sweep the ticker may still hold (see Dispatching).
+	// Due returns one decision per project after session cleanup and any
+	// eligible PR merges or reconciliation. Dispatching pins the survey
+	// observations once the ticker admits a sweep.
 	// Warn-only: a failed read drops a project rather than the tick.
 	//
 	// Every project's verdict crosses the seam, not just the ones to
