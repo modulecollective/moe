@@ -973,6 +973,17 @@ the heartbeat starts no other run or tagged idea there; the hold lifts when
 reconcile flips that run to merged or closed. The PR's own CI repair is not
 held.
 
+In an `auto` project on the `pr` route, the heartbeat merges an owned PR once
+its checks pass. Every check must be successful, neutral or skipped, with at
+least one success, on two consecutive ticks. MoE merges only the head its last
+push recorded, and only when the run's clone is still at that head. It does
+not merge a draft, a PR that conflicts with its base, or a run with a pending
+note, an open session or an operator hold. It uses the first method the
+repository allows of rebase, squash and merge. A refusal shows as a `merge
+hold:` line in the pulse's PR block and is retried after 30 minutes. To keep
+one PR open, leave a note on the run, mark the PR a draft, or pause the
+project.
+
 Per project, `moe project mode <id> paused|auto` caps what an armed heartbeat
 may start. Bangs, stage verbs, a hand-typed `moe pulse new --dynamic` and
 explicit conversation requests carry the operator's consent in every mode.

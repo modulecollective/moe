@@ -178,7 +178,9 @@ to change the standing cap on what the heartbeat may start in that project.
 - `paused` — the survey leaves the project alone and a pick there starts
   nothing. Pushed runs whose PRs merge or close still [flip on the
   heartbeat](workflows.md#the-heartbeat).
-- `auto` — the default: a pick starts whenever it clears the floor.
+- `auto` — the default: a pick starts whenever it clears the floor, and on the
+  `pr` route the heartbeat [merges a green owned
+  PR](workflows.md#project-mode-and-ship-route).
 
 The mode is stored in `projects/<id>/project.json` (absent means `auto`; any
 other stored value reads as `paused`) and is settable from the project hub's
@@ -190,8 +192,9 @@ does not bind.
 value to change how a finished run lands in the project.
 
 - `pr` — push `moe/<run>`, open (or re-use) a PR, mark the run `pushed`, and
-  keep the sandbox until the PR merges. `moe sync`'s reconcile, or the next
-  pulse's, flips it to merged or closed on its own.
+  keep the sandbox until the PR merges. In an `auto` project the heartbeat
+  merges it once its checks pass. `moe sync`'s reconcile, or the next pulse's,
+  flips it to merged or closed on its own.
 - `merge` — the default for new registrations: fast-forward the target repo's
   default branch, delete the remote branch, drop the sandbox, mark the run
   `merged`.
@@ -1152,6 +1155,9 @@ Changed teardown scripts need a separate approval of their exact new digests
 against the original resource snapshot; missing hooks must be restored.
 Mount-namespace changes require explicit host revalidation. Do not enable
 unattended apply until old binaries and unmanaged use have been drained.
+
+A PR pushed by an older binary has no recorded head, so the heartbeat will not
+merge it. Its next `moe sdlc push` records the head.
 
 Older runs' scalar session IDs are adopted lazily using the selected backend's
 native cache or mirror identity. The legacy value stays intact while new turns

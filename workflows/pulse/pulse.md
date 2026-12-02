@@ -55,7 +55,9 @@ project, so the delta is normally small. Start from it:
   pushed sdlc runs with a recorded PR. Treat unavailable data as unknown.
   A failed check is evidence to pick repair on that existing run,
   branch and PR; see "Repairing PR checks". Do not spawn a second fix run
-  for work its owning run can continue.
+  for work its owning run can continue. In an `auto` project on the `pr`
+  route the heartbeat merges a green PR itself; a `merge hold:` line is
+  an exception to report, not a repair to pick.
 - **What is parked** — each section lists the runs a `next` could name,
   and says when the floor would hold one. A dependency between runs is
   prose on the blocked run's own canvas, so read a candidate's canvas
