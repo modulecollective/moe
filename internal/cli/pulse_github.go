@@ -1,19 +1,16 @@
 package cli
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/push"
+	"github.com/modulecollective/moe/internal/sync"
 )
 
 // GitHub awareness for the pulse. The journal only sees what moved
@@ -74,26 +71,9 @@ type ghCIRun struct {
 	URL          string `json:"url"`
 }
 
-// runGH shells out to the `gh` CLI and returns its stdout. It is a var
-// so tests can drive the renderers without a real GitHub (or a fake gh
-// on PATH). Stderr is kept separate from stdout — unlike sync.PRStateOf,
-// which shares one buffer — so gh chatter can't corrupt the JSON parse.
-var runGH = func(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "gh", args...)
-	cmd.WaitDelay = time.Second
-	var out, errb bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errb
-	if err := cmd.Run(); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return nil, fmt.Errorf("gh CLI not found on PATH; install https://cli.github.com/")
-		}
-		return nil, fmt.Errorf("gh %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
-	}
-	return out.Bytes(), nil
-}
+// runGH is the bounded `gh` runner, sync.GH. It is a var so tests can
+// drive the renderers without a real GitHub (or a fake gh on PATH).
+var runGH = sync.GH
 
 // gatherMergedPRs lists PRs merged into repo since the given time.
 // `gh pr list` has no merged-since filter, so the window is applied

@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/git"
@@ -450,21 +451,51 @@ func pointerBumpCommitMessage(bumps []Bump, consent string) string {
 	return sb.String()
 }
 
-// PRStateOf shells out to `gh pr view <url> --json state,mergeCommit`
-// and decodes the response.
-func PRStateOf(prURL string) (*PRState, error) {
-	cmd := exec.Command("gh", "pr", "view", prURL, "--json", "state,mergeCommit")
-	var out bytes.Buffer
+// GHTimeout bounds every `gh` call made through GH. Exported so tests in
+// packages that drive GH through a fake gh on PATH can shorten it.
+var GHTimeout = 15 * time.Second
+
+// GH shells out to the `gh` CLI and returns its stdout. Every call is
+// bounded by GHTimeout: serve's heartbeat runs these reads on its one
+// goroutine, and a stalled GitHub would otherwise hold the tick — reap,
+// gc, every project's verdict — with nothing logged. A timeout comes
+// back as an error wrapping context.DeadlineExceeded, which the
+// reconcile walk keys on to leave a run `pushed` for the next tick.
+//
+// Stderr is kept separate from stdout so gh chatter can't corrupt a
+// JSON parse; its trimmed text is folded into the error. WaitDelay
+// only, no process-group kill: `gh` is one Go process with no helper
+// child to inherit the pipe.
+func GH(args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), GHTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd.WaitDelay = time.Second
+	var out, errb bytes.Buffer
 	cmd.Stdout = &out
-	cmd.Stderr = &out
+	cmd.Stderr = &errb
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, fmt.Errorf("gh CLI not found on PATH; install https://cli.github.com/")
 		}
-		return nil, fmt.Errorf("gh pr view %s: %w (%s)", prURL, err, strings.TrimSpace(out.String()))
+		if ctx.Err() != nil {
+			// cmd.Run reports a bare "signal: killed" here; say why.
+			return nil, fmt.Errorf("gh %s: timed out after %s: %w", strings.Join(args, " "), GHTimeout, ctx.Err())
+		}
+		return nil, fmt.Errorf("gh %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+	}
+	return out.Bytes(), nil
+}
+
+// PRStateOf asks `gh pr view <url> --json state,mergeCommit` through GH
+// and decodes the response.
+func PRStateOf(prURL string) (*PRState, error) {
+	raw, err := GH("pr", "view", prURL, "--json", "state,mergeCommit")
+	if err != nil {
+		return nil, err
 	}
 	var s PRState
-	if err := json.Unmarshal(out.Bytes(), &s); err != nil {
+	if err := json.Unmarshal(raw, &s); err != nil {
 		return nil, fmt.Errorf("parse gh pr view output: %w", err)
 	}
 	return &s, nil
@@ -653,22 +684,17 @@ func PushMain(ctx context.Context, root string) error {
 // treated as success (someone — auto-delete on merge, an earlier
 // reconcile — already removed it).
 func DeleteRemoteBranch(repo, branch string) error {
-	cmd := exec.Command("gh", "api", "--method", "DELETE",
+	_, err := GH("api", "--method", "DELETE",
 		"/repos/"+repo+"/git/refs/heads/"+branch,
 		"--silent",
 	)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	if err := cmd.Run(); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return fmt.Errorf("gh CLI not found on PATH")
-		}
-		msg := strings.TrimSpace(out.String())
-		if strings.Contains(msg, "Reference does not exist") {
-			return nil
-		}
-		return fmt.Errorf("delete remote %s: %w (%s)", branch, err, msg)
+	if err == nil {
+		return nil
 	}
-	return nil
+	// GH folds gh's stderr into the error text, which is where the 422
+	// body lands.
+	if strings.Contains(err.Error(), "Reference does not exist") {
+		return nil
+	}
+	return fmt.Errorf("delete remote %s: %w", branch, err)
 }
