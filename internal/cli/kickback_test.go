@@ -54,19 +54,17 @@ func sdlcGroup(t *testing.T) *CommandGroup {
 	return g
 }
 
-// TestBuildKickbackKickoff: the agent-facing kickoff names the blocked
-// stage, inlines the canvas verbatim (findings and all), asks build to
-// sweep each finding's class rather than its one cited site, and tells
-// the agent the chain will re-offer that stage after the fix.
+// The same kickoff serves a design or build recovery.
 func TestBuildKickbackKickoff(t *testing.T) {
 	got := buildKickbackKickoff("sdlc", "review", blockedReviewCanvas)
 	for _, want := range []string{
-		"`moe sdlc review` closed with a blocked gate",
-		"the review stage found a problem",
-		"The retry loop in foo.go:42 never resets the counter", // inlined findings
-		"re-offer `moe sdlc review`",
-		"Treat each finding as a sample of its class", // sweep siblings, not just the cited site
-		"list the sites you swept on your canvas",
+		"`moe sdlc review` returned a blocked gate",
+		blockedReviewCanvas,
+		"disposition and verification for each blocking finding",
+		"In design, address findings on the canvas with the source tree read-only",
+		"In build, cover every site in the diff with the same defect",
+		"list the sites you swept",
+		"the harness offers or retries `moe sdlc review`",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("kickoff missing %q:\n%s", want, got)

@@ -28,10 +28,10 @@ func TestMoeBureaucracySkillEmbedded(t *testing.T) {
 		"{{.LoreFeedback}}",
 		"{{.Followups}}",
 		"supersedes:",
-		"opening binary does not support superseding lore",
+		"not support superseding lore",
 		// A patch-shaped amendment ("keep the existing body and add
 		// this") once replaced two lore entries' bodies with itself.
-		"An amendment replaces the body; it does not patch it.",
+		"whole replacement body",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("embedded skill missing %q in body", want)
@@ -118,16 +118,15 @@ func TestMaterializeMoeBureaucracySkillWritesUnderSessionCwd(t *testing.T) {
 		got := strings.Join(strings.Fields(chores), " ")
 		for _, want := range []string{
 			"a nonempty `trigger`, a positive `cadence`, or a nonempty `when`",
-			"empty and cooldown-only definitions are invalid",
-			"Durations are strings like `\"720h\"` / `\"30d\"`",
+			"Empty and cooldown-only definitions are invalid",
+			"Durations are strings such as `\"720h\"` and `\"30d\"`",
 			"must be non-negative and fit `time.Duration`",
-			"omitted or zero `cadence` supplies no schedule",
-			"omitted or zero `cooldown` imposes no cooldown",
-			"When both `cadence` and `cooldown` are positive, `cadence` must be at least `cooldown`",
+			"Omitted or zero `cadence` supplies no schedule, including with `when`",
+			"Omitted or zero `cooldown` imposes no cooldown",
+			"When both are positive, `cadence` must be at least `cooldown`",
 			"Trigger and positive cadence may coexist",
-			"Exclusive with a nonempty `trigger` or positive `cadence`",
-			"Zero cadence is inactive, including with `when`",
-			"`cooldown` still applies",
+			"excludes a nonempty `trigger` and a positive `cadence`",
+			"Cooldown still applies",
 		} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s missing chore guidance %q", path, want)

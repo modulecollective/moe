@@ -276,54 +276,34 @@ func requireStageReady(root string, md *run.Metadata, stage string, stderr io.Wr
 	return 0
 }
 
-// buildHookFailureKickoff is the agent-facing kickoff for a generic
-// hook failure. Names the event and script, dumps the captured output
-// verbatim, and tells the agent what "done" looks like — fix, commit,
-// exit; the post-turn chain prompt will offer push.
+// buildHookFailureKickoff carries the failed hook's evidence into build.
 func buildHookFailureKickoff(workflow string, f *hookFailure) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "`moe %s push` ran the %s hook `%s` and it exited non-zero.\n\n", workflow, f.event, f.script)
-	if strings.TrimSpace(f.output) != "" {
+	fmt.Fprintf(&b, "`moe %s push`: %s hook `%s` failed.\n\n", workflow, f.event, f.script)
+	if f.output == "" {
+		b.WriteString("(the hook produced no output)\n\n")
+	} else {
 		b.WriteString("Output:\n\n")
 		b.WriteString(f.output)
 		if !strings.HasSuffix(f.output, "\n") {
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")
-	} else {
-		b.WriteString("(the hook produced no output)\n\n")
 	}
-	b.WriteString("This needs to be fixed before we can continue. Investigate the failure, ")
-	b.WriteString("apply the fix in the sandbox, commit, and exit the session. The post-turn ")
-	fmt.Fprintf(&b, "chain prompt will offer `moe %s push` next.\n", workflow)
+	b.WriteString("Leave a committed fix in the sandbox. After a ready recovery, the harness offers or retries push.\n")
 	return b.String()
 }
 
-// buildKickbackKickoff is the agent-facing kickoff for a review/test
-// gate that closed `blocked`. It names the stage that blocked, inlines
-// the blocking canvas verbatim (the findings the reviewer/tester wrote),
-// and tells the agent what "done" looks like — fix, commit, exit; the
-// post-turn chain prompt re-offers the blocked stage so the gate gets
-// another look. Inlining the whole canvas mirrors the hook/rebase
-// kickoffs (raw signal in the prompt, no tool round-trip): the canvas is
-// terse, and keeping the gate note alongside the findings is strictly
-// more context than slicing out a single section would give.
-//
-// The class-sweep sentence exists because a reviewer samples the diff:
-// fixing only the cited line leaves its siblings for the next round to
-// find, and the loop never converges (moe/kickbacks).
+// buildKickbackKickoff is shared by recovery turns in build and design.
 func buildKickbackKickoff(workflow, blockedStage, canvas string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "`moe %s %s` closed with a blocked gate — the %s stage found a problem that should be fixed before the run advances.\n\n", workflow, blockedStage, blockedStage)
-	fmt.Fprintf(&b, "Here is the %s canvas, verbatim:\n\n", blockedStage)
+	fmt.Fprintf(&b, "`moe %s %s` returned a blocked gate. Canvas verbatim:\n\n", workflow, blockedStage)
 	b.WriteString(canvas)
 	if !strings.HasSuffix(canvas, "\n") {
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("Every blocking finding above needs a disposition before you hand back: fix it and verify the fix, or say why it does not apply. ")
-	b.WriteString("Treat each finding as a sample of its class, not a single site: find the sibling sites in the diff with the same shape, repair them together at a shared seam where one exists, and list the sites you swept on your canvas. ")
-	b.WriteString("Record each disposition and its verification on your canvas, commit the fixes in the sandbox, and exit the session. ")
-	fmt.Fprintf(&b, "The post-turn chain prompt will re-offer `moe %s %s` so the gate that blocked gets another look.\n", workflow, blockedStage)
+	b.WriteString("Record a disposition and verification for each blocking finding. In design, address findings on the canvas with the source tree read-only. In build, cover every site in the diff with the same defect and list the sites you swept. ")
+	fmt.Fprintf(&b, "After a ready recovery, the harness offers or retries `moe %s %s`.\n", workflow, blockedStage)
 	return b.String()
 }

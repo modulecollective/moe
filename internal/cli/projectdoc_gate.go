@@ -55,7 +55,7 @@ type projectDocScanner struct {
 var projectDocScanners = []projectDocScanner{
 	{
 		subdir:  knowledgeSubdir,
-		fixHint: "Topic docs live flat under topics/; index.md is the catalog and every topic must appear in it.",
+		fixHint: "Every flat topics/ file appears in index.md.",
 		scan: func(dir string) (int, string, error) {
 			f, err := knowledge.Scan(dir)
 			if err != nil {
@@ -66,7 +66,7 @@ var projectDocScanners = []projectDocScanner{
 	},
 	{
 		subdir:  twin.DirRel,
-		fixHint: "The doc set is fixed (vision, architecture, patterns, operations, glossary); a cross-reference must name a heading that exists in the doc it cites.",
+		fixHint: "The five twin docs are vision, architecture, patterns, operations and glossary. Cross-references name existing headings.",
 		scan: func(dir string) (int, string, error) {
 			f, err := twin.Scan(dir)
 			if err != nil {
@@ -225,17 +225,14 @@ func touchedRels(projectID string, subdirs []string) string {
 // fix turn that only edits index.md would fail on the way out.
 func projectDocFixKickoff(projectID string, touched []string, rendered string) string {
 	var b strings.Builder
-	b.WriteString("Your project-doc edits committed, but the structural check " +
-		"found problems the stage won't close on. Fix them now — nothing else. " +
-		"Then add one line to your canvas naming what you fixed, so the turn " +
-		"has something to land.\n\n")
+	b.WriteString("Repair only the structural findings below and add one line to your canvas naming the fix. The harness rescans after this turn.\n\n")
 	b.WriteString(rendered)
 	b.WriteString("\n")
 	for _, s := range projectDocScanners {
 		if !slices.Contains(touched, s.subdir) {
 			continue
 		}
-		fmt.Fprintf(&b, "%s is at %s. %s\n", s.subdir, projectDocRel(projectID, s.subdir), s.fixHint)
+		fmt.Fprintf(&b, "%s — %s\n", projectDocRel(projectID, s.subdir), s.fixHint)
 	}
 	return b.String()
 }

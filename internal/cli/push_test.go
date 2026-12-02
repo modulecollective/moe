@@ -551,8 +551,7 @@ func TestPushRebaseConflictOpensCodeSession(t *testing.T) {
 		t.Fatalf("sandbox should be clean after rebase --abort, got %d entries", len(entries))
 	}
 
-	// Kickoff prompt should name the conflicting file, the target branch,
-	// and the workflow verb the post-turn chain prompt will offer.
+	// The kickoff records the aborted rebase and the recovery outcome.
 	kickoff := buildRebaseConflictKickoff("sdlc", captured)
 	if !strings.Contains(kickoff, "feature.txt") {
 		t.Fatalf("kickoff prompt missing feature.txt: %s", kickoff)
@@ -563,8 +562,10 @@ func TestPushRebaseConflictOpensCodeSession(t *testing.T) {
 	if !strings.Contains(kickoff, "moe sdlc push") {
 		t.Fatalf("kickoff prompt missing `moe sdlc push`: %s", kickoff)
 	}
-	if !strings.Contains(kickoff, "chain prompt") {
-		t.Fatalf("kickoff prompt should point the agent at the post-turn chain prompt rather than asking the operator to re-run: %s", kickoff)
+	for _, want := range []string{"resolution committed and verified against the design", "the harness offers or retries push"} {
+		if !strings.Contains(kickoff, want) {
+			t.Fatalf("kickoff missing %q: %s", want, kickoff)
+		}
 	}
 }
 
@@ -2281,7 +2282,7 @@ func TestPushHookFailureChainsBackToCodeSession(t *testing.T) {
 	f.writeReviewGate(blockedPushReview)
 
 	writeHookScript(t, f.root, f.projectID, "pre-push", "10-fail.sh", `#!/bin/sh
-echo "intentional hook output"
+printf 'intentional hook output\n  continued output\n\n'
 exit 7
 `)
 
@@ -2315,8 +2316,9 @@ exit 7
 	if !strings.HasSuffix(captured.script, "10-fail.sh") {
 		t.Fatalf("script: want suffix 10-fail.sh, got %q", captured.script)
 	}
-	if !strings.Contains(captured.output, "intentional hook output") {
-		t.Fatalf("captured output: want hook stdout, got %q", captured.output)
+	const output = "intentional hook output\n  continued output\n\n"
+	if captured.output != output {
+		t.Fatalf("captured output = %q, want %q", captured.output, output)
 	}
 
 	if got := f.originHead(); got != mainBefore {
@@ -2336,14 +2338,16 @@ exit 7
 	if !strings.Contains(kickoff, "10-fail.sh") {
 		t.Fatalf("kickoff missing script name: %s", kickoff)
 	}
-	if !strings.Contains(kickoff, "intentional hook output") {
+	if !strings.Contains(kickoff, output) {
 		t.Fatalf("kickoff missing captured output: %s", kickoff)
 	}
 	if !strings.Contains(kickoff, "moe sdlc push") {
 		t.Fatalf("kickoff missing `moe sdlc push`: %s", kickoff)
 	}
-	if !strings.Contains(kickoff, "chain prompt") {
-		t.Fatalf("kickoff should point the agent at the post-turn chain prompt rather than asking the operator to re-run: %s", kickoff)
+	for _, want := range []string{"committed fix in the sandbox", "the harness offers or retries push"} {
+		if !strings.Contains(kickoff, want) {
+			t.Fatalf("kickoff missing %q: %s", want, kickoff)
+		}
 	}
 }
 

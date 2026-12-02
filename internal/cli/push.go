@@ -577,26 +577,19 @@ var openCodeSessionForRebaseConflict = func(md *run.Metadata, conflict *push.Reb
 	return openCodeRecoverySession(md, "rebase-conflict", headless, kickoff, stdout, stderr)
 }
 
-// buildRebaseConflictKickoff is the agent-facing kickoff prompt for a
-// chain-back code session. Names the target branch, lists the
-// conflicting paths (when git left any), and tells the agent what
-// "done" looks like — resolve, commit, exit; the post-turn chain
-// prompt will offer push.
+// buildRebaseConflictKickoff carries the aborted rebase's evidence into build.
 func buildRebaseConflictKickoff(workflow string, c *push.RebaseConflictError) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "`moe %s push` just tried to rebase %s onto origin/%s and hit conflicts. ",
+	fmt.Fprintf(&b, "`moe %s push` hit conflicts rebasing %s onto origin/%s. The rebase was aborted. The sandbox is clean at the pre-rebase tip.\n\n",
 		workflow, c.Branch, c.DefaultBranch)
-	b.WriteString("The rebase has been aborted, so the working tree is clean and the branch is back at its pre-rebase tip — you are starting from the conflict state, not mid-rebase.\n\n")
 	if len(c.Conflicts) > 0 {
-		b.WriteString("Files git flagged as conflicting on the abandoned rebase:\n")
+		b.WriteString("Conflicting paths:\n")
 		for _, p := range c.Conflicts {
 			fmt.Fprintf(&b, "  - %s\n", p)
 		}
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "Re-run the rebase yourself (`git rebase origin/%s` from the sandbox), resolve the conflicts, ",
-		c.DefaultBranch)
-	fmt.Fprintf(&b, "verify the result still does what the design intended, and commit. Then exit the session — the post-turn chain prompt will offer `moe %s push` next.\n", workflow)
+	b.WriteString("Leave the branch rebased onto that target with the resolution committed and verified against the design. After a ready recovery, the harness offers or retries push.\n")
 	return b.String()
 }
 

@@ -149,7 +149,8 @@ func TestConversationWorkerExactResumeAndBackendHandoffUseCurrentOriginals(t *te
 		t.Fatalf("old Claude session reused across missed exchange: %+v %v", result, err)
 	}
 	for _, call := range f.calls {
-		if !strings.Contains(call.Instructions, "At the start of every turn, use read_state") || call.MCP.Env["MOE_CONVERSATION_ROOT"] != store.Root || call.MCP.Env["MOE_CONVERSATION_MESSAGE"] == "" || !slices.Equal(call.MCP.Tools, mustCommandCatalog(store.Root).Names()) {
+		if !strings.HasPrefix(call.Instructions, "Start each turn with read_state") ||
+			!strings.Contains(call.Instructions, "Before preparing project work, use read_context") || call.MCP.Env["MOE_CONVERSATION_ROOT"] != store.Root || call.MCP.Env["MOE_CONVERSATION_MESSAGE"] == "" || !slices.Equal(call.MCP.Tools, mustCommandCatalog(store.Root).Names()) {
 			t.Fatalf("role/tool authority missing: %+v", call)
 		}
 	}

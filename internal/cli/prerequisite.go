@@ -295,9 +295,8 @@ func prerequisiteResumeKickoff(root string, md *run.Metadata, stage string) stri
 	if f == nil {
 		return ""
 	}
-	return fmt.Sprintf("Resumed because `%s`, which your gate names, %s since your last turn. "+
-		"Verify the evidence your gate says the re-check needs before stamping ready; "+
-		"if it is not there, keep the gate blocked and say what is missing.", f.Key(), f.How)
+	return fmt.Sprintf("Your gate names `%s`, which %s since your last turn. "+
+		"Ready requires the evidence named on the gate. Keep it blocked with a reason if evidence is missing.", f.Key(), f.How)
 }
 
 // filingExitLines tells the operator, at a not-ready park, where each of

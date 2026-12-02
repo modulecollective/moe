@@ -442,7 +442,7 @@ printf '\nRe-checked; still waiting.\n' >> "$canvas"
 	if code := openSdlcStage("design", "tele", md.ID, true, &out, &out); code != 0 {
 		t.Fatalf("unsettled turn exit %d: %s", code, &out)
 	}
-	if b, _ := os.ReadFile(argv); strings.Contains(string(b), "Resumed because") {
+	if b, _ := os.ReadFile(argv); strings.Contains(string(b), "since your last turn") {
 		t.Fatalf("an unsettled run's kickoff claimed a resume:\n%s", b)
 	}
 
@@ -455,8 +455,14 @@ printf '\nRe-checked; still waiting.\n' >> "$canvas"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), "Resumed because `tele/fix`, which your gate names, merged since your last turn.") {
-		t.Fatalf("resumed kickoff argv missing the settled filing:\n%s", b)
+	for _, want := range []string{
+		"Your gate names `tele/fix`, which merged since your last turn.",
+		"Ready requires the evidence named on the gate.",
+		"Keep it blocked with a reason if evidence is missing.",
+	} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("resumed kickoff argv missing %q:\n%s", want, b)
+		}
 	}
 }
 
