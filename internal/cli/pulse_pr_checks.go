@@ -309,7 +309,11 @@ func renderOwnedPRChecks(sc *pulseScan, prs []ownedPRChecks) string {
 			fmt.Fprintf(&b, "  %s: %s — %s\n", c.Name, c.Verdict, c.URL)
 		}
 		for _, a := range sc.idx.CIRepairAttempts[p.Run] {
-			fmt.Fprintf(&b, "  prior CI repair claim: PR %s, head %s, input IDs %v\n", a.PR, a.Head, a.InputIDs)
+			kind := "CI repair"
+			if a.Note {
+				kind = "note follow-up"
+			}
+			fmt.Fprintf(&b, "  prior %s claim: PR %s, head %s, input IDs %v\n", kind, a.PR, a.Head, a.InputIDs)
 		}
 		noted := false
 		if md := sc.byKey[p.Run]; md != nil {

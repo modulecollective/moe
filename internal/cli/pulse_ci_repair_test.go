@@ -813,7 +813,7 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 	if _, hold := ciRepairEligibility(sc, p); hold != "PR has no current actionable failure and no unused operator note" {
 		t.Fatalf("spent note re-admitted: %q", hold)
 	}
-	if got := renderOwnedPRChecks(sc, []ownedPRChecks{p}); strings.Contains(got, "operator note waiting") {
+	if got := renderOwnedPRChecks(sc, []ownedPRChecks{p}); strings.Contains(got, "operator note waiting") || !strings.Contains(got, "  prior note follow-up claim: PR "+repairURL+", head head-one") {
 		t.Fatalf("spent note still shown as waiting:\n%s", got)
 	}
 
