@@ -388,27 +388,25 @@ func TestLegacySurveyRetryIsGlobalAndResolvesWithoutEditingRun(t *testing.T) {
 
 func TestSurveyHoldPreservesPRObservations(t *testing.T) {
 	root, p := pushedRepairFixture(t)
-	t.Setenv("MOE_FORCE_AGENT", "")
-	if err := project.EnsureRoot(root, ""); err != nil {
-		t.Fatal(err)
-	}
+	holdHeartbeatSurvey(t, root)
 	current := p
 	stubPRChecks(t, &current)
-	e := run.QuotaRetry{Survey: true, Project: project.RootID, Token: "_cabinet/hold", NotBefore: time.Now().Add(time.Hour), Targets: []run.QuotaTarget{{Backend: "claude", Reason: "spent"}}}
-	if err := commitSurveyRetry(root, e); err != nil {
-		t.Fatal(err)
-	}
+	fakeGh(t, nil) // sync rereads fail, leaving the terminal PR outstanding
+	calls := ghCallLog(t)
 	g := newHeartbeatGate(root)
 	for _, state := range []string{"OPEN", "MERGED", "CLOSED"} {
 		current.Head = "new-head"
 		current.State = state
-		if got := g.Due(io.Discard); len(sweepIDs(got)) != 0 {
-			t.Fatalf("PR bypassed hold: %+v", got)
-		}
-		// tickPRs is filled: a held tick still observes, for the board.
+		assertSurveyHeld(t, g.Due(io.Discard), "moe")
 		if len(g.prSeen) != 0 || len(g.pending) != 0 {
 			t.Fatal("acknowledged held PR")
 		}
+	}
+	if len(calls()) != 2 {
+		t.Fatalf("sync rereads = %d, want one per terminal poll", len(calls()))
+	}
+	if md, err := run.Load(root, "moe", "fix-ci"); err != nil || md.Status != run.StatusPushed {
+		t.Fatalf("failed sync rereads did not leave the run pushed: %+v %v", md, err)
 	}
 	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
 		t.Fatal(err)

@@ -170,6 +170,23 @@ func TestHeartbeatMergesGreenPROnSecondTick(t *testing.T) {
 	}
 }
 
+func TestHeartbeatSurveyHoldDoesNotMergeGreenPR(t *testing.T) {
+	f := newMergeFixture(t)
+	holdHeartbeatSurvey(t, f.root)
+	before := gittest.HeadSHA(t, f.root)
+
+	for range 2 {
+		assertSurveyHeld(t, f.gate.Due(&f.log), "moe")
+		if p := f.observed(t); !p.green() {
+			t.Fatalf("fixture must poll green on both ticks: %+v", p)
+		}
+	}
+	if len(f.gh.merges) != 0 || f.gh.views != 2 || f.gh.state != "OPEN" || gittest.HeadSHA(t, f.root) != before {
+		t.Fatalf("held ticks did more than poll the open PR: merges=%v views=%d state=%s\n%s",
+			f.gh.merges, f.gh.views, f.gh.state, f.log.String())
+	}
+}
+
 func TestHeartbeatMergeNegativeControls(t *testing.T) {
 	for _, tc := range []struct {
 		name string

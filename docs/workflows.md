@@ -887,34 +887,36 @@ shows what the last poll saw: `CI failed: #N` when a check failed,
 `awaiting CI: #N` while one is pending, and `awaiting merge: #N` otherwise. The
 row reads serve's status file, so it lags GitHub by up to a tick, and without an
 armed serve, or once its last tick is more than one interval overdue, every row
-reads `awaiting merge`. In a paused or held project the poll is for the row
-only. A merged or closed owned PR wakes a pulse to reconcile its still-pushed
-run before the survey reads the board. It keeps waking eligible ticks until
-reconciliation succeeds, including after a restart. This follows the five-minute
-cadence and existing holds and failure backoff; it is not an immediate refresh.
-In a paused project no pulse wakes: the heartbeat reconciles the run itself on
-the next tick, as `moe sync` would, spending no agent turn and ignoring quota
-holds, backoff and a snooze. Its commits carry `MoE-Consent: dynamic`. Run
-`moe sync` for immediate reconciliation. A new actionable failure can also wake
-a survey even when the journal has not moved. Stable failure observations are
-acknowledged only after a successful sweep, against the exact snapshot handed to
-that survey; failures arriving during its rides remain visible to the next tick.
-Healthy and pending changes alone spend no turn. No recorded pushed PR means no
-added network read.
+reads `awaiting merge`. On eligible auto-project ticks, a merged or closed
+owned PR wakes a pulse to reconcile its still-pushed run before the survey reads
+the board. It keeps waking eligible ticks until reconciliation succeeds,
+including after a restart. During a recorded survey quota hold, the heartbeat
+in serve reconciles only the auto-project PRs this tick observed as merged or
+closed. It checks GitHub again before recording the result. Paused projects
+keep their own reconciliation pass on every armed tick. Both in-serve paths
+carry `MoE-Consent: dynamic` on their terminal commits and spend no agent turn.
+Run `moe sync` for immediate reconciliation. A new actionable failure can also
+wake a survey even when the journal has not moved. A successful sweep
+acknowledges only the failure observations in the snapshot it received.
+Failures arriving during its rides remain visible to the next tick. Healthy
+and pending changes alone spend no turn. No recorded pushed PR means no added
+network read.
 
 The per-stage wait policy, its controls and exit codes are in [Subscription
 quota cooldown](reference.md#subscription-quota-cooldown). Known survey quota
 exhaustion records a retry before opening a pulse run. Until its deadline, every
-automatic wake waits for the same effective survey backend/model, including new
-notes, journal changes, chores and PR changes. Held ticks make no provider calls
-or journal commits. A changed selection can recheck on the next eligible tick.
-Ride deferrals remain scoped to existing runs and do not hold other survey
-wakes. The survey rejudges the current board; it never resumes an old pick.
-Project mode, global pause, ownership and failure backoff still bind. Stopping
-or unarming serve leaves retry dates inert. Pure quota deferral neither
-acknowledges the board or PR checks as fully surveyed nor increases the failure
-streak, and sends no routine exit webhook. Existing failure history stays until
-a fully clean sweep.
+automatic wake waits for the same effective survey backend and model, including
+new notes, journal changes, chores and PR changes. Held ticks skip quota
+probes, automatic PR merges and CI repair. Terminal PR reconciliation can
+write its own commit while the survey retry stays pending. If the admission
+record is unavailable, auto projects keep polling for the board and wait to
+reconcile. A changed selection can recheck on the next eligible tick. Ride
+deferrals remain scoped to existing runs and allow other survey wakes. The
+survey rejudges the current board each time. Project mode, global pause,
+ownership and failure backoff still bind. Stopping or unarming serve leaves
+retry dates inert. Pure quota deferral leaves survey cursors, PR
+acknowledgements and the failure streak where they were and sends no routine
+exit webhook. A fully clean sweep resets the failure history.
 
 PULSE on the web and in `moe ui` shows the recorded backend/model, waiting
 reason, local eligibility time and last real pulse link, including after a

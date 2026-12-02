@@ -144,21 +144,24 @@ func TestHeartbeatPublishesPRStatesForPausedProject(t *testing.T) {
 // A quota hold returns before projectDue, but the board still sees the PR.
 func TestHeartbeatPublishesPRStatesUnderQuotaHold(t *testing.T) {
 	root, p := pushedRepairFixture(t)
-	if err := project.EnsureRoot(root, ""); err != nil {
-		t.Fatal(err)
-	}
+	holdHeartbeatSurvey(t, root)
 	current := p
-	current.Checks = []prCheck{{Name: "CI / test", Verdict: "IN_PROGRESS"}}
 	stubPRChecks(t, &current)
-	e := run.QuotaRetry{Survey: true, Project: project.RootID, Token: "_cabinet/hold", NotBefore: time.Now().Add(time.Hour), Targets: []run.QuotaTarget{{Backend: "claude", Reason: "spent"}}}
-	if err := commitSurveyRetry(root, e); err != nil {
-		t.Fatal(err)
-	}
+	fakeGh(t, nil)
+	calls := ghCallLog(t)
+	before := gittest.HeadSHA(t, root)
 	g := newHeartbeatGate(root)
-	d := decisionFor(t, g.Due(io.Discard), "moe")
-	want := []serve.PRState{{Run: "moe/fix-ci", PR: repairURL, CI: serve.PRCIPending}}
-	if !d.Held || d.Sweep || !slices.Equal(d.PRStates, want) {
-		t.Fatalf("held verdict = %+v, want held with %+v", d, want)
+	want := []serve.PRState{{Run: "moe/fix-ci", PR: repairURL, CI: serve.PRCIFailed}}
+	if d := assertSurveyHeld(t, g.Due(io.Discard), "moe"); !slices.Equal(d.PRStates, want) {
+		t.Fatalf("held verdict = %+v, want failed CI state %+v", d, want)
+	}
+	current.Checks = []prCheck{{Name: "CI / test", Verdict: "IN_PROGRESS"}}
+	want[0].CI = serve.PRCIPending
+	if d := assertSurveyHeld(t, g.Due(io.Discard), "moe"); !slices.Equal(d.PRStates, want) {
+		t.Fatalf("held verdict = %+v, want pending CI state %+v", d, want)
+	}
+	if gittest.HeadSHA(t, root) != before || len(g.prSeen) != 0 || len(calls()) != 0 {
+		t.Fatal("held ticks wrote, acknowledged or reread an open PR")
 	}
 	// Lifting the hold changes nothing about the observation's shape.
 	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {

@@ -24,9 +24,9 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// The cli half of serve's resident heartbeat: the read-only gate that
-// decides whether a tick is worth an agent turn, and the two reaping
-// steps that run ahead of it.
+// The CLI half of serve's resident heartbeat: the gate that decides
+// whether a tick is worth an agent turn, plus the reaping and PR
+// maintenance the tick performs in serve.
 //
 // The split is the same one every other serve seam takes. Serve owns the
 // clock, the backoff and the child; every question that needs the
@@ -137,19 +137,17 @@ func (g *heartbeatGate) withRepo(opts repolock.Options, fn func() error) error {
 // Due answers one tick: for every project the gate looked at, whether it
 // warrants a sweep right now and the gate's own words for why.
 //
-// Read-only and cheap by construction — one run scan, one journal index
-// (memoized on HEAD), one ref listing, and a HEAD read plus two bounded
-// `git log -1` queries per project (path changes and project trailers).
-// Recorded pushed PRs also pay one bounded `gh pr view` per tick, outside
-// the journal lock, in every project — paused and quota-held ones too, for
-// the board row (pollPRs) — and a red one reads its run's input file; a
-// project without them pays no added network read.
+// The verdict uses one run scan, one journal index (memoized on HEAD),
+// one ref listing, and a HEAD read plus two bounded `git log -1` queries
+// per project (path changes and project trailers). The board poll pays
+// one bounded `gh pr view` per recorded pushed PR, outside the journal
+// lock. A red PR can also read its run's input file.
 // A quiet board costs no agent turn, run or journal noise, which is the
 // whole reason a fixed cadence can be baked rather than tuned.
 //
-// Paused projects are the one exception to "read-only": a pushed run
-// there whose PR merged or closed is reconciled here, ahead of the
-// admission check. See reconcilePaused.
+// Paused projects reconcile before the admission check. During a known
+// survey quota hold, auto projects reconcile only PRs this poll saw
+// finish. Both paths settle runs in serve without opening a survey.
 //
 // Warn-only throughout, mirroring the pulse itself: a read that fails
 // drops the project from this tick rather than failing the tick. The
@@ -182,6 +180,8 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 			decision := serve.HeartbeatDecision{Project: p.ID, Held: true, Reason: state.Summary(now), PRStates: g.prStates(p.ID)}
 			if project.ModeOf(p) == project.ModePaused {
 				decision.Held, decision.Reason = false, "paused"
+			} else if state.Error == "" && state.NotBefore.After(now) {
+				g.reconcileFinishedPRs(log, sc, p.ID)
 			}
 			decisions = append(decisions, decision)
 		}
@@ -260,12 +260,30 @@ func (g *heartbeatGate) reconcilePaused(log io.Writer, projects []*project.Metad
 	}
 }
 
+// reconcileFinishedPRs gives sync only the terminal candidates from this
+// tick. Sync rereads GitHub for the latest state and landing details.
+func (g *heartbeatGate) reconcileFinishedPRs(log io.Writer, sc *pulseScan, projectID string) {
+	g.mu.Lock()
+	prs := g.tickPRs[projectID]
+	g.mu.Unlock()
+
+	via := reconcileVia{gate: g.journalGate, consent: rideDynamic.String()}
+	for _, p := range prs {
+		if p.Error != "" || (p.State != "MERGED" && p.State != "CLOSED") {
+			continue
+		}
+		if md := sc.byKey[p.Run]; md != nil {
+			if _, err := reconcileOnePushedRun(g.root, md, via, log, log); err != nil {
+				fmt.Fprintf(log, "heartbeat: reconcile %s: %v\n", p.Run, err)
+			}
+		}
+	}
+}
+
 // pollPRs replaces tickPRs with this tick's observation of every
-// project's recorded pushed PRs. Every project, paused and quota-held
-// ones included, because the board row shows the result: a paused
-// project's PR is observed for display only — projectDue stands down
-// before anything acts on it, and a held tick returns before projectDue.
-// One bounded `gh pr view` per recorded PR; none for a project without.
+// project's recorded pushed PRs for the board, including paused and
+// quota-held projects. The quota-held path also uses the poll to select
+// terminal PRs for sync. One bounded `gh pr view` per recorded PR.
 func (g *heartbeatGate) pollPRs(sc *pulseScan, projects []*project.Metadata, log io.Writer) {
 	tick := make(map[string][]ownedPRChecks, len(projects))
 	for _, p := range projects {
