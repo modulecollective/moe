@@ -425,13 +425,21 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		}
 
 		if openPR {
+			// What just reached the remote, read before synthesis so
+			// nothing can move the branch in between. The heartbeat merges
+			// only this recorded head.
+			shipped, err := git.RevParse(clonePath, "refs/heads/"+branch)
+			if err != nil {
+				moePrintf(stderr, "push: read shipped head of %s: %v\n", branch, err)
+				return 1, nil
+			}
 			// The PR route never ff-pushes, so there's no advance race
 			// and no retry — this returns out of the loop on the first
 			// pass.
 			if code := runPushSynthesisSession(md.Project, md.ID, true, stdout, stderr); code != 0 {
 				return code, nil
 			}
-			return openPRPath(root, md, pj, branch, opts.RepairPR, stdout, stderr), nil
+			return openPRPath(root, md, pj, branch, shipped, opts.RepairPR, stdout, stderr), nil
 		}
 
 		code, err := mergePath(root, md, pj, clonePath, branch, stdout, stderr)
@@ -597,7 +605,7 @@ func buildRebaseConflictKickoff(workflow string, c *push.RebaseConflictError) st
 // `moe <wf> code` stays a one-liner until the PR merges. Synthesis
 // already ran in runPushTyped, so this path only consumes the push
 // canvas when a new PR needs a body.
-func openPRPath(root string, md *run.Metadata, pj *project.Metadata, branch, requiredPR string, stdout, stderr io.Writer) int {
+func openPRPath(root string, md *run.Metadata, pj *project.Metadata, branch, shipped, requiredPR string, stdout, stderr io.Writer) int {
 	ghRepo, err := push.GHRepoSpec(pj.Remote)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
@@ -664,6 +672,7 @@ func openPRPath(root string, md *run.Metadata, pj *project.Metadata, branch, req
 				Workflow: md.Workflow,
 				Document: "push",
 				PR:       url,
+				PRHead:   shipped,
 				Consent:  consent,
 			}.String()
 		if err := commitPRRecord(root, md, msg); err != nil {
@@ -679,8 +688,43 @@ func openPRPath(root string, md *run.Metadata, pj *project.Metadata, branch, req
 		if err := removePRRecordPending(root, md); err != nil {
 			moePrintf(stderr, "warning: remove %s: %v\n", prRecordPendingName, err)
 		}
+		return 0
+	}
+	if err := commitPRHeadRecord(root, md, shipped); err != nil {
+		moePrintf(stderr, "commit PR head record: %v\n", err)
+		moePrintf(stderr, "       the branch is updated; only the record of its head is missing —\n"+
+			"       re-run `moe %s push --pr %s/%s` to write it (nothing new ships)\n",
+			md.Workflow, md.Project, md.ID)
+		return 1
 	}
 	return 0
+}
+
+// commitPRHeadRecord journals a later push's head on an already-recorded
+// PR, inside the same push-pr window as the first record. It carries no
+// MoE-PR, so neither the first-push test nor the push-consent pin moves,
+// and a re-push of the recorded head writes nothing. No pending marker:
+// a re-run recomputes every input, and a missing record fails safe — the
+// heartbeat holds the merge until the recorded head matches the PR.
+func commitPRHeadRecord(root string, md *run.Metadata, shipped string) error {
+	return repolock.With(root, repolock.Options{
+		Purpose: "push-pr",
+		Run:     md.Project + "/" + md.ID,
+	}, func() error {
+		if push.TrailerValue(root, md.Project, md.ID, "MoE-PR-Head") == shipped {
+			return nil
+		}
+		msg := run.PushSubject(md.Project, md.ID, "PR head") + "\n\n" +
+			trailers.Block{
+				Run:      md.ID,
+				Project:  md.Project,
+				Workflow: md.Workflow,
+				Document: "push",
+				PRHead:   shipped,
+				Consent:  walkConsent(),
+			}.String()
+		return git.Run(root, "commit", "--only", "--allow-empty", "-m", msg)
+	})
 }
 
 // commitPRRecord is the PR record's whole tracked write: flip run.json
