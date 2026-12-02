@@ -645,8 +645,7 @@ func openPRPath(root string, md *run.Metadata, pj *project.Metadata, branch, shi
 		if err != nil {
 			moePrintf(stderr, "%v\n", err)
 			if errors.Is(err, context.DeadlineExceeded) {
-				// FindOpenPR runs first on every push, so a re-run
-				// re-uses whatever PR GitHub opened before the kill.
+				// A retry looks up the branch's open PR before attempting another create.
 				moePrintf(stderr, "       the PR may have been opened anyway — re-run "+
 					"`moe %s push --pr %s/%s`; it re-uses an open PR\n",
 					md.Workflow, md.Project, md.ID)
