@@ -79,6 +79,11 @@ func (g *heartbeatGate) mergeOne(p *ownedPRChecks, now time.Time, log io.Writer)
 	if err != nil {
 		return
 	}
+	// ownRun borrows a guard this process already holds. A serve action
+	// that owns the run is busy to us, not consent to merge under it.
+	if heldRun(g.root, projectID, runID) != nil {
+		return
+	}
 	release, err := ownRun(g.root, projectID, runID, false)
 	if runowner.IsBusy(err) {
 		return

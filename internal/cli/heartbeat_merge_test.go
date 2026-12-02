@@ -197,6 +197,13 @@ func TestHeartbeatMergeNegativeControls(t *testing.T) {
 			}
 			t.Cleanup(func() { h.Release() })
 		}, "owned by an active moe invocation"},
+		{"run owned by this process", func(t *testing.T, f *mergeFixture) {
+			release, err := ownRun(f.root, "moe", "fix-ci", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { release() })
+		}, ""},
 		{"control hold", func(t *testing.T, f *mergeFixture) {
 			if _, err := runcontrol.Submit(f.root, "moe", "fix-ci", runcontrol.Request{ID: "h1", Kind: runcontrol.KindHandoff}); err != nil {
 				t.Fatal(err)
