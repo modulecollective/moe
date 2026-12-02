@@ -311,7 +311,15 @@ func renderOwnedPRChecks(sc *pulseScan, prs []ownedPRChecks) string {
 		for _, a := range sc.idx.CIRepairAttempts[p.Run] {
 			fmt.Fprintf(&b, "  prior CI repair claim: PR %s, head %s, input IDs %v\n", a.PR, a.Head, a.InputIDs)
 		}
-		if p.actionable() {
+		noted := false
+		if md := sc.byKey[p.Run]; md != nil {
+			fresh, _, _ := ciRepairSpent(sc, md, p)
+			noted = len(fresh) != 0
+		}
+		if noted {
+			b.WriteString("  operator note waiting\n")
+		}
+		if p.actionable() || noted {
 			if _, hold := ciRepairEligibility(sc, p); hold != "" {
 				fmt.Fprintf(&b, "  repair hold: %s\n", hold)
 			}

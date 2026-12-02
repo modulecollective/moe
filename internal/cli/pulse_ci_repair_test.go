@@ -415,7 +415,7 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 			if err := run.Save(f.root, md); err != nil {
 				t.Fatal(err)
 			}
-			p := redPR(md.Project+"/"+md.ID, "observed-head")
+			p := redPR(md.Project+"/"+md.ID, cloneTip(t, f.clonePath, md.ID))
 			var stages []string
 			priorSession := runStageSession
 			runStageSession = func(projectID, runID, doc string, opts stageSessionOpts, _, _ io.Writer) int {
@@ -500,14 +500,14 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 				}
 			}
 			nothingLine := map[string]string{
-				"no change":    "no repair commit or nominated close",
-				"build close":  "no repair commit or nominated close",
+				"no change":    "at the PR head or nominated close",
+				"build close":  "at the PR head or nominated close",
 				"review close": "stage nominated close",
 			}[stop]
 			if nothingLine != "" && !strings.Contains(log.String(), nothingLine) {
 				t.Fatalf("%s: stop line %q missing: %s", stop, nothingLine, log.String())
 			}
-			if stop == "lost branch" && strings.Contains(log.String(), "no repair commit") {
+			if stop == "lost branch" && strings.Contains(log.String(), "at the PR head") {
 				t.Fatalf("lost branch read as nothing to ship: %s", log.String())
 			}
 			if stop == "" {
@@ -551,7 +551,7 @@ func TestKickCIRepairParkedIsClean(t *testing.T) {
 	pushes := stubPushFromCascade(t, 0, nil)
 	key := md.Project + "/" + md.ID
 	var log bytes.Buffer
-	code := kickCIRepair(f.root, key, []ownedPRChecks{redPR(key, "observed-head")}, io.Discard, &log)
+	code := kickCIRepair(f.root, key, []ownedPRChecks{redPR(key, cloneTip(t, f.clonePath, md.ID))}, io.Discard, &log)
 	if code != exitParked || combinePulseExit(0, code) != 0 {
 		t.Fatalf("kick exit %d (folded %d), want exitParked folding to 0: %s", code, combinePulseExit(0, code), log.String())
 	}
@@ -583,11 +583,11 @@ func TestKickCIRepairNothingToShipIsClean(t *testing.T) {
 	pushes := stubPushFromCascade(t, 0, nil)
 	key := md.Project + "/" + md.ID
 	var log bytes.Buffer
-	code := kickCIRepair(f.root, key, []ownedPRChecks{redPR(key, "observed-head")}, io.Discard, &log)
+	code := kickCIRepair(f.root, key, []ownedPRChecks{redPR(key, cloneTip(t, f.clonePath, md.ID))}, io.Discard, &log)
 	if code != exitParked || combinePulseExit(0, code) != 0 {
 		t.Fatalf("kick exit %d (folded %d), want exitParked folding to 0: %s", code, combinePulseExit(0, code), log.String())
 	}
-	if strings.Contains(log.String(), "exited ") || !strings.Contains(log.String(), "no repair commit or nominated close") {
+	if strings.Contains(log.String(), "exited ") || !strings.Contains(log.String(), "at the PR head or nominated close") {
 		t.Fatalf("nothing-to-ship kick log: %s", log.String())
 	}
 	if len(*pushes) != 0 {
@@ -748,5 +748,186 @@ func TestRepairManualDynamicConsentIgnoresPausedMode(t *testing.T) {
 	defer withRideMode(rideDynamic)()
 	if _, err := claimCIRepair(root, p); err != nil {
 		t.Fatalf("manual consent held: %v", err)
+	}
+}
+
+// cloneTip is the run branch's tip in the clone: the head a PR shipped
+// from it reports until something moves either side.
+func cloneTip(t *testing.T, clone, runID string) string {
+	t.Helper()
+	return gittest.Output(t, clone, "rev-parse", "refs/heads/"+branchPrefix+runID)
+}
+
+func greenPR(key, head string) ownedPRChecks {
+	return ownedPRChecks{Run: key, PR: repairURL, State: "OPEN", Head: head, Checks: []prCheck{{Name: "CI / test", Verdict: "SUCCESS", URL: "https://example.com/job/1"}}}
+}
+
+// A pending note on a pushed run admits a follow-up on its green PR, with
+// or without "repair":"ci" on the pick. The claim spends the note, not
+// the head: one ride per note, and a later red on the same head still
+// earns its CI repair.
+func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
+	root, _ := pushedRepairFixture(t)
+	defer withClockInvoked()()
+	defer withRideMode(rideDynamic)()
+	p := greenPR("moe/fix-ci", "head-one")
+	stubPRChecks(t, &p)
+
+	sc := mustPulseScan(t, root)
+	if _, hold := ciRepairEligibility(sc, p); hold != "PR has no current actionable failure and no unused operator note" {
+		t.Fatalf("green PR without a note: hold %q", hold)
+	}
+	if pick := planPick(sc, &pulseNext{Run: p.Run, Why: "w"}, nil, []ownedPRChecks{p}); pick.Hold == "" || !pick.Repair {
+		t.Fatalf("green PR without a note picked: %+v", pick)
+	}
+
+	note, err := input.Add(root, "moe", "fix-ci", "Ship the hand fix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc = mustPulseScan(t, root)
+	for _, repair := range []string{"", "ci"} {
+		pick := planPick(sc, &pulseNext{Run: p.Run, Why: "w", Repair: repair}, nil, []ownedPRChecks{p})
+		if pick.Hold != "" || !pick.Repair {
+			t.Fatalf("repair=%q: pick %+v, want an admitted follow-up", repair, pick)
+		}
+	}
+	if got := renderOwnedPRChecks(sc, []ownedPRChecks{p}); !strings.Contains(got, "  operator note waiting\n") || strings.Contains(got, "repair hold") {
+		t.Fatalf("PR block does not surface the note:\n%s", got)
+	}
+
+	if _, err := claimCIRepair(root, p); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := run.BuildJournalIndex(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts := idx.CIRepairAttempts[p.Run]
+	if len(attempts) != 1 || !attempts[0].Note || attempts[0].Head != p.Head || !slices.Equal(attempts[0].InputIDs, []int{note.ID}) {
+		t.Fatalf("note claim = %+v", attempts)
+	}
+
+	// The same note, still pending after a failed ride, is spent.
+	sc = mustPulseScan(t, root)
+	if _, hold := ciRepairEligibility(sc, p); hold != "PR has no current actionable failure and no unused operator note" {
+		t.Fatalf("spent note re-admitted: %q", hold)
+	}
+	if got := renderOwnedPRChecks(sc, []ownedPRChecks{p}); strings.Contains(got, "operator note waiting") {
+		t.Fatalf("spent note still shown as waiting:\n%s", got)
+	}
+
+	// The head turning red earns its one CI repair: the note claim did not
+	// spend it.
+	red := redPR(p.Run, p.Head)
+	if ids, hold := ciRepairEligibility(sc, red); hold != "" || len(ids) != 0 {
+		t.Fatalf("red head after a note claim: ids %v hold %q", ids, hold)
+	}
+
+	// A second note admits again.
+	if _, err := input.Add(root, "moe", "fix-ci", "One more thing"); err != nil {
+		t.Fatal(err)
+	}
+	sc = mustPulseScan(t, root)
+	if _, hold := ciRepairEligibility(sc, p); hold != "" {
+		t.Fatalf("second note held: %q", hold)
+	}
+}
+
+// The note widens admission and nothing else: a closed or unreadable PR,
+// paused mode on the clock, and a spent red head with no new note still
+// hold.
+func TestNoteFollowUpHolds(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		pr         func(ownedPRChecks) ownedPRChecks
+		paused     bool
+	}{
+		{"closed", "PR is not open or could not be read", func(p ownedPRChecks) ownedPRChecks { p.State = "CLOSED"; return p }, false},
+		{"unreadable", "PR is not open or could not be read", func(p ownedPRChecks) ownedPRChecks { p.Error = "offline"; return p }, false},
+		{"paused", "held by paused mode", func(p ownedPRChecks) ownedPRChecks { return p }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, _ := pushedRepairFixture(t)
+			defer withClockInvoked()()
+			if tc.paused {
+				if err := project.SetMode(root, "moe", project.ModePaused); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := input.Add(root, "moe", "fix-ci", "Ship it"); err != nil {
+				t.Fatal(err)
+			}
+			p := tc.pr(greenPR("moe/fix-ci", "head-one"))
+			sc := mustPulseScan(t, root)
+			if _, hold := ciRepairEligibility(sc, p); hold != tc.want {
+				t.Fatalf("hold %q, want %q", hold, tc.want)
+			}
+			// A held green row with a note says so in the survey's PR block.
+			if tc.paused {
+				got := renderOwnedPRChecks(sc, []ownedPRChecks{p})
+				if !strings.Contains(got, "  operator note waiting\n") || !strings.Contains(got, "  repair hold: held by paused mode\n") {
+					t.Fatalf("PR block:\n%s", got)
+				}
+			}
+		})
+	}
+}
+
+// A note ride on a clone already ahead of its PR ships with no new
+// commit: nothing-to-ship compares against the PR head. With the clone at
+// the PR head and no commit, it stops as before.
+func TestNoteFollowUpShipsCloneAheadOfPR(t *testing.T) {
+	for _, ahead := range []bool{true, false} {
+		t.Run(map[bool]string{true: "ahead", false: "at head"}[ahead], func(t *testing.T) {
+			f := newPushFixture(t)
+			t.Chdir(f.root)
+			t.Setenv("MOE_HOME", f.root)
+			md, _ := run.Load(f.root, f.projectID, f.runID)
+			md.Status = run.StatusPushed
+			if err := run.Save(f.root, md); err != nil {
+				t.Fatal(err)
+			}
+			p := greenPR(md.Project+"/"+md.ID, cloneTip(t, f.clonePath, md.ID))
+			if ahead {
+				// The operator's hand fix, committed before the note.
+				gittest.Run(t, f.clonePath, "commit", "--allow-empty", "-m", "hand fix")
+			}
+			var kickoff string
+			var stages []string
+			prior := runStageSession
+			runStageSession = func(_, _, doc string, opts stageSessionOpts, _, _ io.Writer) int {
+				stages = append(stages, doc)
+				kickoff = opts.InitialPrompt
+				writeStampedBuild(t, f.root, md)
+				return 0 // no new commit
+			}
+			t.Cleanup(func() { runStageSession = prior })
+			priorStage := openSdlcStage
+			openSdlcStage = func(stage, _, _ string, _ bool, _, _ io.Writer) int {
+				stages = append(stages, stage)
+				return 0
+			}
+			t.Cleanup(func() { openSdlcStage = priorStage })
+			priorGate := checkCascadeStageGate
+			checkCascadeStageGate = func(*Workflow, *run.Metadata, string, io.Writer) (bool, int) { return true, 0 }
+			t.Cleanup(func() { checkCascadeStageGate = priorGate })
+			pushes := stubPushFromCascade(t, 0, nil)
+
+			var log bytes.Buffer
+			code := driveCIRepair(f.root, md, p, io.Discard, &log)
+			if !strings.Contains(kickoff, "The operator left a note on this pushed run; its PR "+p.PR) || strings.Contains(kickoff, "Repair failing CI") {
+				t.Fatalf("note kickoff = %q", kickoff)
+			}
+			if ahead {
+				if code != 0 || !slices.Equal(stages, []string{"build", "review"}) || len(*pushes) != 1 || (*pushes)[0].options.RepairHead != p.Head {
+					t.Fatalf("ahead: code=%d stages=%v pushes=%+v log=%s", code, stages, *pushes, log.String())
+				}
+				return
+			}
+			if code != exitParked || len(*pushes) != 0 || !strings.Contains(log.String(), "note follow-up: build left the branch at the PR head") {
+				t.Fatalf("at head: code=%d pushes=%+v log=%s", code, *pushes, log.String())
+			}
+		})
 	}
 }

@@ -266,6 +266,8 @@ prefer that PR's repair or another project.
 **A run marked `operator note waiting` comes first.** The operator
 pushed it on purpose, so pick it ahead of everything else unless the
 floor holds it. With several, take the one whose note is most urgent.
+The mark also appears on a pushed run in the owned-PR block; picking
+that run rides the note as a follow-up on its existing PR.
 
 **The floor is the harness's and you do not re-derive it.** Follow the
 parked list's reported holds: the harness owns readiness and admission,
@@ -295,8 +297,10 @@ run with `repair`:
 
 This requests build → fresh review → update the same PR. It replays no
 design and never merges the PR. Only `"ci"` is accepted. You supply the
-run; the harness supplies and rechecks the PR and head. A `next` without
-`repair` means parked work, not PR repair.
+run; the harness supplies and rechecks the PR and head. Picking a pushed
+run is that follow-up with or without `repair`: an unspent failing head
+or an unused operator note admits it, and a `repair hold:` line says why
+not.
 
 Failure/error, timeout and action-required verdicts are candidates even
 while other checks are pending. Pending, cancelled, neutral, skipped,

@@ -248,8 +248,8 @@ close, or while it waits for quota or at the next-stage prompt (both wake on a
 control). A yield exits 77, which a sweep reads as the operator's decision: no
 failure backoff. A pulse ride that parks at a stage's gate is clean the same
 way: the stage's turn ran and committed, and the run waits on what its canvas
-says. So is a CI repair whose turns ran cleanly and found nothing to ship: no
-repair commit, or a nominated close.
+says. So is a CI repair whose turns ran cleanly and found nothing to ship: the
+branch still at the PR's head, or a nominated close.
 
 **Pause and handoff hold the run** from the moment they are accepted until
 an explicit resume — across sweeps, restarts and disconnects, and against
@@ -670,15 +670,19 @@ branch. It's what makes "what landed" honest when work reaches the repo without
 going through a run.
 
 Current checks on recorded PRs belonging to pushed sdlc runs appear in a
-separate block, including the head, check URLs and prior repair claims. A survey
-can pick `{"run":"<project>/<slug>","why":"…","repair":"ci"}` as its `next`.
-Under dynamic consent, build first passes quota admission; the harness then
-rechecks the current PR and claims an attempt in the journal before
-implementation. That build turn implements and verifies the repair, stamping
-both build canvases ready before a fresh review follows. Then that PR is updated
-without merging. One automatic attempt is allowed per head across restarts. A
-fresh note can authorize a retry on the same head, and each note can license
-only one claim. Quota deferral before the claim spends no attempt. Deferral
+separate block, including the head, check URLs, prior repair claims and an
+`operator note waiting` mark. A survey can pick a pushed run as its `next`,
+optionally as `{"run":"<project>/<slug>","why":"…","repair":"ci"}`. It is
+admitted for an actionable failure on a head with no spent attempt, or for an
+operator note no claim has used; the note reaches the build turn through the
+run's input channel. Under dynamic consent, build first passes quota admission;
+the harness then rechecks the current PR and claims an attempt in the journal
+before implementation. That build turn implements and verifies the repair,
+stamping both build canvases ready before a fresh review follows. Then that PR
+is updated without merging. One automatic attempt is allowed per head across
+restarts. A fresh note can authorize a retry on the same head, and each note can
+license only one claim; a claim made for a note alone spends the note, not the
+head's attempt. Quota deferral before the claim spends no attempt. Deferral
 after the claim stops the repair, keeps the claim spent, and requires operator
 recovery or fresh input; it creates no automatic repair continuation.
 Unavailable checks are unknown, and successful, pending or cancelled checks do
@@ -987,13 +991,13 @@ held.
 In an `auto` project on the `pr` route, the heartbeat merges an owned PR once
 its checks pass. Every check must be successful, neutral or skipped, with at
 least one success, on two consecutive ticks. MoE merges only the head its last
-push recorded, and only when the run's clone is still at that head. It does
-not merge a draft, a PR that conflicts with its base, or a run with a pending
-note, an open session or an operator hold. It uses the first method the
-repository allows of rebase, squash and merge. A refusal shows as a `merge
-hold:` line in the pulse's PR block and is retried after 30 minutes. To keep
-one PR open, leave a note on the run, mark the PR a draft, or pause the
-project.
+push recorded, and only when the run's clone is still at that head. It does not
+merge a draft, a PR that conflicts with its base, or a run with a pending note,
+an open session or an operator hold. It uses the first method the repository
+allows of rebase, squash and merge. A refusal shows as a `merge hold:` line in
+the pulse's PR block and is retried after 30 minutes. A note holds the merge
+only until a sweep rides it as a follow-up on the PR (see [Pulse](#pulse)); to
+keep one PR open, mark it a draft or pause the project.
 
 Per project, `moe project mode <id> paused|auto` caps what an armed heartbeat
 may start. Bangs, stage verbs, a hand-typed `moe pulse new --dynamic` and

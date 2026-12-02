@@ -269,7 +269,7 @@ func TestCIRepairClaimsAfterQuotaAdmission(t *testing.T) {
 			}
 			gittest.Run(t, f.root, "add", run.Dir(md.Project, md.ID))
 			gittest.Run(t, f.root, "commit", "-m", "push PR\n\n"+trailers.Block{Project: md.Project, Run: md.ID, Workflow: sdlcWorkflow, PR: repairURL, Consent: "dynamic"}.String())
-			p := redPR(md.Project+"/"+md.ID, "observed")
+			p := redPR(md.Project+"/"+md.ID, cloneTip(t, f.clonePath, md.ID))
 			current := p
 			stubPRChecks(t, &current)
 			pulse, err := run.New(f.root, md.Project, run.Options{ID: "quota-pulse", Workflow: pulseWorkflow, SeedDocs: map[string]string{pulseDoc: pulseCanvasSkeleton}})
@@ -363,7 +363,7 @@ func TestCIRepairClaimsAfterQuotaAdmission(t *testing.T) {
 			if scenario == "build unstamped" && !strings.Contains(log.String(), "parked at its build gate") {
 				t.Fatal(log.String())
 			}
-			if scenario == "no change" && !strings.Contains(log.String(), "no repair commit or nominated close") {
+			if scenario == "no change" && !strings.Contains(log.String(), "at the PR head or nominated close") {
 				t.Fatal(log.String())
 			}
 			if scenario == "review blocked" || scenario == "occupied" || scenario == "build unstamped" || scenario == "no change" {

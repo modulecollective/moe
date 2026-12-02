@@ -1854,4 +1854,7 @@ type CIRepairAttempt struct {
 	PR       string `json:"pr"`
 	Head     string `json:"head"`
 	InputIDs []int  `json:"input_ids,omitempty"`
+	// Note marks a claim made with no actionable failure: it spends its
+	// note ids but not the head's one CI attempt.
+	Note bool `json:"note,omitempty"`
 }

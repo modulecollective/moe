@@ -48,10 +48,13 @@ func planPick(sc *pulseScan, next *pulseNext, minted map[string]string, prChecks
 		return pick
 	}
 	switch {
-	case pick.Repair:
+	case pick.Repair || (md.Workflow == sdlcWorkflow && md.Status == run.StatusPushed):
+		// A pushed run's only work is a follow-up on its PR: a failure to
+		// repair or a note to ride. "repair":"ci" is accepted, not needed.
+		pick.Repair = true
 		p, ok := repairEvidence(prChecks, pick.Key)
 		if !ok {
-			pick.Hold = "is held — no actionable PR evidence from this survey"
+			pick.Hold = "is held — no PR evidence from this survey"
 			return pick
 		}
 		_, pick.Hold = ciRepairEligibility(sc, p)
@@ -250,7 +253,7 @@ func renderNextSection(pick *pulsePick) string {
 		kind := "queued — floor re-checked at start"
 		switch {
 		case pick.Repair:
-			kind = "queued — repair CI on the existing PR; claim re-checked at start"
+			kind = "queued — follow up on the existing PR; claim re-checked at start"
 		case pick.Idea:
 			kind = "queued — promote the tagged idea, then ride it"
 		case pick.OneStage:
