@@ -65,10 +65,8 @@ read. Detailed, task-dependent procedure belongs in an on-demand skill.
 
 ## Before you say you're done
 
-**Run `gofmt -l -w . && go vet ./...` at the end of every round of Go
-edits.** Not optional — not even for a one-line fix, not even if the
-tests already pass. If you're about to write "fixed it" or "done",
-you're about to run these two commands first.
+Run `gofmt -l -w . && go vet ./...` at the end of every round of Go
+edits.
 
 For the full race suite, run `make test-race`, the same target CI uses.
 
@@ -111,15 +109,3 @@ both detach into their own network namespace (curl from a later call
 can't reach them) and wedge the turn. Browser- or TTY-only checks
 can't be curled at all; record them under `What wasn't verified`,
 don't defer them to a human.
-
-## Tools worth reaching for
-
-Go's off-putting CLIs are agent superpowers — the ergonomics that make
-them awkward for humans make them clean for tools.
-
-- `go doc <pkg>` / `go doc <pkg>.<Symbol>` — the fastest way to check a
-  signature or a package's public surface. Reach for it before guessing
-  an API, including on the stdlib.
-- `gopls` — find-references, go-to-def, and workspace symbol search.
-  Beats grepping by name when navigating unfamiliar code; catches
-  shadowed names and renames grep misses.
