@@ -171,6 +171,10 @@ func serveSubmitControl(root, projectID, runID string, req runcontrol.Request) (
 	if req.Kind == runcontrol.KindReleaseMerge && req.MergeHoldID == "" {
 		return "", refusedOr(refusal.Mark(runcontrol.ErrStale))
 	}
+	// Every form posts the shown hold revision, but only a resume is bound
+	// to it. A recorded request carries none, so passing it on would make a
+	// resubmitted form conflict with its own first submission.
+	req.Revision = 0
 	r, note, err := deliverControl(root, md, req)
 	if err != nil {
 		return "", refusedOr(err)

@@ -189,3 +189,19 @@ func TestRexStatusNamesRunsWaitingForOperator(t *testing.T) {
 		t.Fatal("no control report for a handed-off run")
 	}
 }
+
+// The web form posts the shown hold revision with every action. A
+// resubmitted pause must read back its first submission, not conflict.
+func TestServeControlResubmittedFormReadsBack(t *testing.T) {
+	root, _ := controlFixture(t)
+	submit := func(kind runcontrol.Kind, id string, revision int) {
+		t.Helper()
+		if _, err := serveSubmitControl(root, "moe", "change-auth", runcontrol.Request{Kind: kind, ID: id, Revision: revision}); err != nil {
+			t.Fatalf("%s %s at revision %d: %v", kind, id, revision, err)
+		}
+	}
+	submit(runcontrol.KindPause, "w1", 0)
+	submit(runcontrol.KindResume, "w2", 1)
+	submit(runcontrol.KindPause, "w3", 2)
+	submit(runcontrol.KindPause, "w3", 2)
+}
