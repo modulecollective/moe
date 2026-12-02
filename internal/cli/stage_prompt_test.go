@@ -386,7 +386,6 @@ func TestFollowupsReferenceSection(t *testing.T) {
 	for _, want := range []string{
 		"## Out-of-scope work",
 		"`moe-bureaucracy`",
-		"`moe-context`",
 		wantPath,
 		// The entry grammar is inlined so an agent that never opens
 		// the skill still writes a parseable shape, plus the loud-at-close

@@ -545,76 +545,59 @@ Read it before substantive work, then open the topics under
 `, path, lines)
 }
 
-// followupsReferenceSection emits a one-paragraph nudge naming the
-// run's followups path and pointing at the moe-bureaucracy skill.
-// Sibling of TwinReferenceSection / LoreReferenceSection: each of the
-// three trace channels gets one recognise-and-contribute cue in the
-// stage prompt so the agent has *capture* as a live category, while
-// the skill body retains the *how* (format, inclusion bar) and only
-// loads when the agent reaches for it.
+// followupsReferenceSection names the run's followups path and carries
+// what the close-time harvest parses and acts on: the entry grammar, the
+// tag rule, channel routing, and the prerequisite and live-dependency
+// contract. This section is the single home of that contract in the
+// prompt; the stage fragments do not restate it. It is inlined rather
+// than left to the moe-bureaucracy skill because an agent that never
+// opens the skill still has to write a shape the harvest can parse.
 func followupsReferenceSection(root string, md *run.Metadata) string {
 	if root == "" || md == nil || md.Project == "" || md.ID == "" {
 		return ""
 	}
 	path := filepath.Join(root, run.FollowupsPath(md.Project, md.ID))
-	var b strings.Builder
-	b.WriteString("## Out-of-scope work\n\n")
-	b.WriteString("If you spot work worth doing but out of scope for this canvas,\n")
-	b.WriteString("leave it via the `moe-bureaucracy` skill at:\n")
-	fmt.Fprintf(&b, "  %s\n", path)
-	// Inline the entry grammar so an agent that never opens the skill
-	// still writes the shape the close-time harvest can parse. A wrong
-	// shape is now rejected loud at close, not silently dropped. The
-	// body floor rides along for the same reason the grammar does: the
-	// harvest renders the entry into an idea canvas verbatim, so a
-	// bodyless entry becomes a bare-title seed that forces a later
-	// design stage to rediscover what the filer already knew.
-	b.WriteString("Each entry is `- [ ] `slug` — Title` (backticked lowercase\n")
-	b.WriteString("slug, em-dash separator) plus an indented body of a sentence or\n")
-	b.WriteString("two — the entry becomes an idea canvas verbatim, so give the\n")
-	b.WriteString("symptom and why it matters, not just a path. The skill has the\n")
-	b.WriteString("full format; a wrong shape is rejected at harvest, not silently\n")
-	b.WriteString("dropped.\n")
-	b.WriteString("Decide whether to tag every entry: use (sdlc) only for work that is\n")
-	b.WriteString("mechanical, bounded AND verifiable; leave human decisions untagged.\n")
-	b.WriteString("Example: - [ ] `required-fix` (sdlc) — Implement the decided contract.\n")
-	b.WriteString("Followups, lore and twin notes are all harvested when this turn ends\n")
-	b.WriteString("successfully, even on a blocked gate: a tagged followup becomes an idea\n")
-	b.WriteString("the machine may start, an untagged one an idea the operator promotes.\n")
-	b.WriteString("Write each entry complete the first time; later edits do not reach\n")
-	b.WriteString("what it became. Here, checked means extracted, never done. Do not tell\n")
-	b.WriteString("the operator to harvest or promote; the turn's exit prints the command.\n")
-	b.WriteString("When this run needs something that does not exist yet, widen the design\n")
-	b.WriteString("and build it here, first, unless it belongs to another project, it\n")
-	b.WriteString("should land whether or not this run does, or this design cannot be\n")
-	b.WriteString("finished until the built thing produces evidence. Only then file it as\n")
-	b.WriteString("a prerequisite and keep the first gate blocked, saying in one clause\n")
-	b.WriteString("which of the three applies. Name its followup slug in backticks inside\n")
-	b.WriteString("the `## Gate` section, with the evidence the re-check must verify: when\n")
-	b.WriteString("that filing merges or closes, the pulse resumes this run, design\n")
-	b.WriteString("re-checks, and a ready gate rides on to build without the operator.\n")
-	b.WriteString("Code prerequisites must land on default through the existing merge/PR\n")
-	b.WriteString("route; a pushed PR alone is insufficient. Chains batch independent work.\n")
-	b.WriteString("For a dependency on live work, file an entry under the owner's slug: it\n")
-	b.WriteString("links rather than duplicates, and this run becomes due when the owner\n")
-	b.WriteString("settles. A finished owner matches nothing; name it on the canvas and\n")
-	b.WriteString("re-check its evidence in this turn. A separate request needs a new slug.\n")
-	// Routing, not format. All three channels harvest into ideas now, so
-	// the rule is no longer "this workflow can't make that edit" — it's
-	// that a twin note's harvested idea opens with a provenance line
-	// naming the tree it edits, and a lore entry doesn't become an idea
-	// at all. Filing in the wrong channel loses that. The rule travels
-	// with the inlined grammar for the same reason the grammar is
-	// inlined: an agent that never opens the skill still has to route.
-	b.WriteString("Check the channel before you file: if acting on the entry would\n")
-	b.WriteString("edit a digital-twin doc, it belongs in `feedback/twin.md` instead\n")
-	b.WriteString("(same grammar, different destination); if it's a portable fact\n")
-	b.WriteString("that applies to other projects, `feedback/lore.md`. Only what's\n")
-	b.WriteString("left is a followup.\n")
-	b.WriteString("To check what prior runs have already filed for this project (so\n")
-	b.WriteString("you don't duplicate a followup or re-decide a settled question),\n")
-	b.WriteString("use `moe-context`.\n")
-	return b.String()
+	return fmt.Sprintf(`## Out-of-scope work
+
+Work worth doing but out of scope for this canvas goes to
+  %s
+Each entry is `+"`- [ ] `slug` — Title`"+` (backticked lowercase
+slug, em-dash separator) plus an indented body of a sentence or
+two — the entry becomes an idea canvas verbatim, so it gives the
+symptom and why it matters, not just a path. A wrong shape is
+rejected at harvest, not silently dropped; the `+"`moe-bureaucracy`"+`
+skill has the full format.
+Tag an entry (sdlc) only when the work is mechanical, bounded AND
+verifiable; human decisions stay untagged.
+Example: - [ ] `+"`required-fix`"+` (sdlc) — Implement the decided contract.
+Followups, lore and twin notes are all harvested when this turn ends
+successfully, even on a blocked gate: a tagged followup becomes an idea
+the machine may start, an untagged one an idea the operator promotes.
+Later edits to an entry do not reach what it became; here, checked
+means extracted, never done. The turn's exit prints the harvest
+command, so the operator needs no instruction to harvest or promote.
+An entry whose action would edit a digital-twin doc belongs in
+`+"`feedback/twin.md`"+` (same grammar); a portable fact that applies to
+other projects belongs in `+"`feedback/lore.md`"+`. Only what's left is a
+followup.
+
+When this run needs something that does not exist yet, the design
+widens to build it here, first, unless it belongs to another project, it
+should land whether or not this run does, or this design cannot be
+finished until the built thing produces evidence. Only then is it filed
+as a prerequisite with the first gate kept blocked, the gate saying in
+one clause which of the three applies and naming the followup slug in
+backticks inside the `+"`## Gate`"+` section, with the evidence the
+re-check must verify: when that filing merges or closes, the pulse
+resumes this run, design re-checks, and a ready gate rides on to build
+without the operator. Code prerequisites must land on default through
+the existing merge/PR route; a pushed PR alone is insufficient. Chains
+batch independent work. For a dependency on live work, file an entry
+under the owner's slug: it links rather than duplicates, and this run
+becomes due when the owner settles. A finished owner matches nothing;
+name it on the canvas and re-check its evidence in this turn. A separate
+request needs a new slug.
+`, path)
 }
 
 // operationalCore is the "what are you doing right now" framing: canvas
@@ -641,10 +624,8 @@ func operationalCore(root string, md *run.Metadata, docID, clonePath string, san
 	canvasPara := fmt.Sprintf(`Your canvas for this document is the single file:
   %s
 
-Treat the conversation as exploratory, and the file as the compressed
-artifact. When the operator asks for edits, write them directly to that
-file (create it if it doesn't exist). Keep the file tidy — it becomes
-upstream context for downstream agents once the operator moves on.
+The file is this stage's artifact (create it if it doesn't exist); later
+stages read it as upstream context.
 `, filepath.Join(root, run.ContentPath(md.Project, md.ID, docID)))
 	if files := stageCanvasFiles(md.Workflow, docID); files != nil {
 		var paths strings.Builder
@@ -653,10 +634,8 @@ upstream context for downstream agents once the operator moves on.
 		}
 		canvasPara = `Your canvases for this document are these files, all writable:
 ` + paths.String() + `
-Treat the conversation as exploratory, and the files as the compressed
-artifact. Update whichever file the work touches, as you go — you need
-not finish one before writing the other. Keep them tidy; they become
-upstream context for downstream agents.
+The files are this stage's artifact; later stages read them as upstream
+context.
 
 Each file carries its own ` + "`## Gate`" + `, reset to blocked when this
 stage opens. The stage advances only when every file is stamped ready
@@ -668,10 +647,9 @@ and none of its sections is empty or still on its placeholder.
 for run %q (project %q) in a Ministry of Everything bureaucracy repo.
 
 %s`, docID, md.ID, md.Project, canvasPara) + `
-Prior runs of this project (their canvases, their stage transcripts,
-the journal sliced by run / doc / workflow) are reachable via the
-` + "`moe-context`" + ` skill. Reach for it before asking the operator a
-question whose answer might already be in a prior run.
+The ` + "`moe-context`" + ` skill reaches this project's prior runs: their
+canvases, their stage transcripts, and the journal sliced by run, doc or
+workflow.
 
 Before using Rex for MoE work, read the ` + "`moe-rex`" + ` skill and the
 installed Rex guide (or ` + "`rex skill show`" + `). Terminal access does
@@ -679,22 +657,15 @@ not expand stage permissions.
 `
 
 	if clonePath != "" && sandboxReadOnly {
-		// Read-only variant for the strict-boundary stages. Without it
-		// they inherit the writable wording below and have to contradict
-		// it downstream in their own fragments — which is what
-		// workflows/sdlc/design.md's "The project sandbox is read-only"
-		// section was doing alone. That section stays: it adds
-		// stage-specific framing (verify while drafting) on top of this
-		// generic contract.
+		// Read-only variant for the strict-boundary stages: the single
+		// home of the read-only sandbox contract, so no fragment
+		// restates it.
 		out += fmt.Sprintf(`
 Your project's source tree is exposed read-only as an additional
 directory at:
   %s
-That's a private per-run clone of the target project's submodule.
-Read it to check facts against the code — an API shape, a symbol's
-callers, what a command actually prints — instead of reasoning from
-memory. The project's dev-env is set up there, so its toolchain
-works.
+That's a private per-run clone of the target project's submodule,
+with the project's dev-env set up so its toolchain works.
 
 The stage refuses to close if any tracked file in the clone changed,
 so don't commit and don't leave modified or deleted tracked files
@@ -767,9 +738,8 @@ pruned.
 
 Write to `+"`knowledge/`"+` on your own initiative, not only when asked: a
 fact about the project's domain that a future run would want to cite
-belongs in a topic file there. Read `+"`index.md`"+` first, fold into an
-existing topic before minting a new one, and add the topic to
-`+"`index.md`"+`. The stage refuses to close on a structurally broken
+belongs in a topic file there, folded into an existing topic where one
+fits, and listed in `+"`index.md`"+`. The stage refuses to close on a structurally broken
 `+"`knowledge/`"+` or `+"`digital-twin/`"+` — orphaned topics, broken links,
 empty docs, dangling cross-references.
 
