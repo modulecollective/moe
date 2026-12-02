@@ -71,7 +71,7 @@ func ciRepairEligibilityExcept(sc *pulseScan, p ownedPRChecks, ownBranch string)
 	if stage := openSessionStageExcept(sc.root, md, ownBranch); stage != "" {
 		return nil, "run has an open session at " + stage
 	}
-	if hold := runOwnerHold(sc.root, md); hold != "" {
+	if hold := runOwnerHold(sc.local, md); hold != "" {
 		return nil, "run " + hold
 	}
 	if hold := controlHoldPhrase(sc.root, md); hold != "" {

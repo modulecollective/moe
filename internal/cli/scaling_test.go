@@ -160,3 +160,40 @@ func TestPauseDoesNotAcknowledgeUnseenHumanOrRideWork(t *testing.T) {
 		})
 	}
 }
+
+// TestKickFloorOwnerHoldFromSessionWorktree is the survey's shape: its
+// scan is rooted at the pulse's session worktree, which has no .moe/ of
+// its own, so the owner probe must read the guard under sc.local, the
+// canonical root.
+func TestKickFloorOwnerHoldFromSessionWorktree(t *testing.T) {
+	root, _ := nextFixture(t)
+	a := mintIn(t, root, "moe", "between-stages")
+	key := "moe/" + a
+	pulseSess, err := session.Open(root, "moe", "the-pulse", "pulse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := holdElsewhere(t, root, "moe", a)
+
+	// Negative control: left at its default, local is the worktree, and
+	// the guard reads as free.
+	sc := mustPulseScan(t, pulseSess.WorktreePath)
+	if hold := kickFloorHold(sc.root, key, sc); strings.Contains(hold, "owned") {
+		t.Fatalf("worktree scan without a canonical local root saw the owner: %s", hold)
+	}
+
+	sc.local = root
+	if hold := kickFloorHold(sc.root, key, sc); !strings.Contains(hold, "owned by an active moe invocation") {
+		t.Fatalf("owner held under the canonical root shows no hold from the worktree scan: %q", hold)
+	}
+	if block := parkedRunsBlock(sc, "moe"); !strings.Contains(block, "`"+key+"` (sdlc) — held: is owned by an active moe invocation") {
+		t.Fatalf("parked block lacks the owner hold:\n%s", block)
+	}
+
+	if err := owner.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if hold := kickFloorHold(sc.root, key, sc); hold != "" {
+		t.Fatalf("hold survived the owner's release: %q", hold)
+	}
+}

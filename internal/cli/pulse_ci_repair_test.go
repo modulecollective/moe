@@ -17,6 +17,7 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
@@ -929,5 +930,31 @@ func TestNoteFollowUpShipsCloneAheadOfPR(t *testing.T) {
 				t.Fatalf("at head: code=%d pushes=%+v log=%s", code, *pushes, log.String())
 			}
 		})
+	}
+}
+
+// TestRepairOwnerHoldFromSessionWorktree is the survey's `repair hold:`
+// shape: the scan is rooted at the pulse's session worktree, so the
+// owner probe must read the guard under sc.local, the canonical root.
+func TestRepairOwnerHoldFromSessionWorktree(t *testing.T) {
+	root, p := pushedRepairFixture(t)
+	pulseSess, err := session.Open(root, "moe", "the-pulse", "pulse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := mustPulseScan(t, pulseSess.WorktreePath)
+	sc.local = root
+	if _, hold := ciRepairEligibility(sc, p); hold != "" {
+		t.Fatalf("precondition: unowned red PR held: %q", hold)
+	}
+
+	holdElsewhere(t, root, "moe", "fix-ci")
+	// Negative control: left at its default, local is the worktree, and
+	// the guard reads as free.
+	if _, hold := ciRepairEligibility(mustPulseScan(t, pulseSess.WorktreePath), p); hold != "" {
+		t.Fatalf("worktree scan without a canonical local root saw a hold: %q", hold)
+	}
+	if _, hold := ciRepairEligibility(sc, p); !strings.HasPrefix(hold, "run is owned by an active moe invocation") {
+		t.Fatalf("owner held under the canonical root shows no repair hold from the worktree scan: %q", hold)
 	}
 }
