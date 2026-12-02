@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/sandbox"
 )
 
 const blockedReviewCanvas = `# Review
@@ -110,6 +112,156 @@ func TestPromptKickbackDToDesign(t *testing.T) {
 	}
 	if !*ran || *doc != "design" {
 		t.Fatalf("expected kickback to design, ran=%v doc=%q", *ran, *doc)
+	}
+}
+
+func TestReviewKickbackSandboxBoundary(t *testing.T) {
+	const marker = "The retry counter resets before the next attempt."
+	const readOnly = "Your project's source tree is exposed read-only as an additional"
+	const writable = "Your project's source tree is exposed as an additional writable"
+	for _, tc := range []struct {
+		name, stage, key, action string
+		headless                 bool
+		wantPrompt, wantError    string
+		wantStatus               string
+	}{
+		{
+			name: "design-tracked-edit", stage: "design", key: "d", action: "edit",
+			wantPrompt: readOnly, wantError: "sandbox has uncommitted tracked-file changes (design must not modify the project repo)",
+			wantStatus: "M README.md",
+		},
+		{
+			name: "design-commit", stage: "design", key: "d", action: "commit",
+			wantPrompt: readOnly, wantError: "sandbox HEAD advanced during design",
+		},
+		{
+			name: "design-untracked-scratch", stage: "design", key: "d", action: "scratch",
+			wantPrompt: readOnly, wantStatus: "?? scratch.txt",
+		},
+		{
+			name: "build-commit", stage: "build", key: "y", action: "commit", wantPrompt: writable,
+		},
+		{
+			name: "headless-design-commit", stage: "design", headless: true, action: "commit",
+			wantPrompt: readOnly, wantError: "sandbox HEAD advanced during design",
+		},
+		{
+			name: "headless-build-commit", stage: "build", headless: true, action: "commit", wantPrompt: writable,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const projectID, runID = "tele", "kickback-boundary"
+			root := newTestBureaucracy(t)
+			markBureaucracy(t, root)
+			seedSdlcOneShotProject(t, root, projectID)
+			t.Setenv("MOE_HOME", root)
+			t.Setenv("MOE_FORCE_AGENT", "claude")
+			t.Setenv("MOE_SERVE_AGENT", "")
+			t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+			t.Setenv("NO_COLOR", "1")
+			stubEditor(t)
+			var stdout, stderr bytes.Buffer
+			if code := runNew("sdlc", []string{"--park", projectID + "/" + runID}, &stdout, &stderr); code != 0 {
+				t.Fatalf("open run: exit=%d stderr=%q", code, &stderr)
+			}
+			md, err := run.Load(root, projectID, runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeStageCanvas(t, root, md, "design", readyDesign)
+			writeStampedBuild(t, root, md)
+			writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+			gittest.Commit(t, root, "seed blocked review")
+			originalHEAD := gittest.Output(t, filepath.Join(root, "projects", projectID, "src"), "rev-parse", "HEAD")
+
+			observedPrompt := filepath.Join(t.TempDir(), "prompt")
+			t.Setenv("MOE_TEST_KICKBACK_PROMPT", observedPrompt)
+			t.Setenv("MOE_TEST_KICKBACK_ACTION", tc.action)
+			fakeClaudeOnPath(t, `#!/bin/sh
+set -eu
+while [ "$1" != --append-system-prompt ]; do shift; done
+prompt=$2
+printf '%s\n' "$prompt" > "$MOE_TEST_KICKBACK_PROMPT"
+canvas=$(printf '%s\n' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; sub(/^ +/, ""); print; exit}')
+if [ -n "$canvas" ]; then
+  printf '# Design\n\n## Gate\n\n`+"\x60\x60\x60"+`json\n{"status":"ready"}\n`+"\x60\x60\x60"+`\n\n## Design review\n\n%s\n' '`+marker+`' > "$canvas"
+else
+`+fakeBuildCanvasesSnippet(marker)+`fi
+clone=$(printf '%s\n' "$prompt" | awk '/^Your project.s source tree is exposed/ {getline; getline; sub(/^ +/, ""); print; exit}')
+cd "$clone"
+case "$MOE_TEST_KICKBACK_ACTION" in
+  edit) printf 'tracked edit\n' >> README.md ;;
+  commit)
+    printf 'tracked edit\n' >> README.md
+    git commit -am 'Reset the retry counter'
+    ;;
+  scratch) printf 'scratch notes\n' > scratch.txt ;;
+esac
+`)
+			stdout.Reset()
+			stderr.Reset()
+			var code int
+			if tc.headless {
+				code = runKickbackSession(md, tc.stage, "review", blockedReviewCanvas, true, &stdout, &stderr)
+			} else {
+				feedStdin(t, tc.key)
+				code = promptKickback(sdlcGroup(t), nil, root, md, "review", blockedReviewCanvas, &stdout, &stderr)
+			}
+
+			refused := tc.wantError != ""
+			if (code != 0) != refused || (refused && !strings.Contains(stderr.String(), tc.wantError)) {
+				t.Fatalf("exit=%d, want refusal %q; stdout=%q stderr=%q", code, tc.wantError, &stdout, &stderr)
+			}
+			if tc.action == "edit" && !strings.Contains(stderr.String(), "README.md") {
+				t.Errorf("tracked-edit refusal did not name README.md: %s", &stderr)
+			}
+			next := "next: moe sdlc review " + projectID + "/" + runID
+			if got, want := strings.Contains(stdout.String(), next), !refused && !tc.headless; got != want {
+				t.Errorf("review offer present=%t, want %t; stdout=%q", got, want, &stdout)
+			}
+			prompt, err := os.ReadFile(observedPrompt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(prompt), tc.wantPrompt) {
+				t.Errorf("agent prompt missing %q", tc.wantPrompt)
+			}
+
+			wf, err := LookupWorkflow(md.Workflow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := wf.CheckStageGate(root, md, tc.stage); err != nil || !ok {
+				t.Fatalf("%s canvas gate: ready=%t err=%v", tc.stage, ok, err)
+			}
+			canvases := []string{run.ContentPath(projectID, runID, "design")}
+			if tc.stage == "build" {
+				canvases = []string{
+					run.ContentFilePath(projectID, runID, "build", "code.md"),
+					run.ContentFilePath(projectID, runID, "build", "test.md"),
+				}
+			}
+			for _, path := range canvases {
+				if got := gittest.Output(t, root, "show", "main:"+path); !strings.Contains(got, marker) {
+					t.Errorf("%s on main missing the recovery result: %q", path, got)
+				}
+			}
+
+			clone := sandbox.Path(root, projectID, runID)
+			if got := gittest.Output(t, clone, "status", "--porcelain"); got != tc.wantStatus {
+				t.Errorf("source status=%q, want %q", got, tc.wantStatus)
+			}
+			branch := "refs/heads/moe/" + runID
+			if tc.action == "commit" {
+				if got := gittest.Output(t, clone, "log", "-1", "--format=%P %s", branch); got != originalHEAD+" Reset the retry counter" {
+					t.Errorf("source branch lost the recovery commit: %q", got)
+				}
+			} else if got := gittest.Output(t, clone, "rev-parse", "HEAD"); got != originalHEAD {
+				t.Errorf("source HEAD=%s, want %s", got, originalHEAD)
+			}
+			t.Logf("exit=%d, refusal=%q, review offer=%t, source status=%q; %s prompt and ready canvas on main verified",
+				code, tc.wantError, strings.Contains(stdout.String(), next), tc.wantStatus, tc.stage)
+		})
 	}
 }
 
