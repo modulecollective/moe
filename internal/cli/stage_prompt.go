@@ -569,14 +569,14 @@ two — the entry becomes an idea canvas verbatim, so it gives the
 symptom and why it matters, not just a path. A wrong shape is
 rejected at harvest, not silently dropped; the `+"`moe-bureaucracy`"+`
 skill has the full format.
-Tag an entry (sdlc) only when the work is mechanical, bounded AND
-verifiable; human decisions stay untagged.
+Tag an entry (sdlc) only for work that is
+mechanical, bounded AND verifiable; human decisions stay untagged.
 Example: - [ ] `+"`required-fix`"+` (sdlc) — Implement the decided contract.
 Followups, lore and twin notes are all harvested when this turn ends
 successfully, even on a blocked gate: a tagged followup becomes an idea
 the machine may start, an untagged one an idea the operator promotes.
-Later edits to an entry do not reach what it became; here, checked
-means extracted, never done. The turn's exit prints the harvest
+Later edits to an entry do not reach what it became; here,
+checked means extracted, never done. The turn's exit prints the harvest
 command, so the operator needs no instruction to harvest or promote.
 An entry whose action would edit a digital-twin doc belongs in
 `+"`feedback/twin.md`"+` (same grammar); a portable fact that applies to
@@ -590,8 +590,8 @@ finished until the built thing produces evidence. Only then is it filed
 as a prerequisite with the first gate kept blocked, the gate saying in
 one clause which of the three applies and naming the followup slug in
 backticks inside the `+"`## Gate`"+` section, with the evidence the
-re-check must verify: when that filing merges or closes, the pulse
-resumes this run, design re-checks, and a ready gate rides on to build
+re-check must verify: when that filing merges or closes,
+the pulse resumes this run, design re-checks, and a ready gate rides on to build
 without the operator. Code prerequisites must land on default through
 the existing merge/PR route; a pushed PR alone is insufficient. Chains
 batch independent work. For a dependency on live work, file an entry
