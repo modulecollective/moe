@@ -182,7 +182,7 @@ func TestIntentsReferenceSection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := intentsReferenceSection(root, "tele")
+	got := intentsReferenceSection(root, "tele", true)
 	for _, want := range []string{
 		"## Project intents",
 		"### `north-star` — Be the fastest dash\n\nThe bet body.\n\n#### Done when\n\n```sh\n# not a heading\n```\n#hashtag\n\n#### Status\n\n2026-11-24, pulse\n- Landed: half.\n",
@@ -205,8 +205,63 @@ func TestIntentsReferenceSection(t *testing.T) {
 
 	// A project with no open intents produces no section — the empty
 	// case pays zero prompt cost.
-	if empty := intentsReferenceSection(root, "no-such-project"); empty != "" {
+	if empty := intentsReferenceSection(root, "no-such-project", false); empty != "" {
 		t.Errorf("expected empty section for a project with no open intents, got:\n%s", empty)
+	}
+}
+
+// TestIntentsReferenceSectionSummary: outside the pulse and the intent
+// workflow each open intent renders as its title, the canvas's first
+// paragraph and the canvas path with its line count — nothing from its
+// later sections and no status.
+func TestIntentsReferenceSectionSummary(t *testing.T) {
+	root := newTestBureaucracy(t)
+	canvas := "# Be the fastest dash\n\nThe bet body,\nwrapped.\n\nSECOND-PARA\n\n## Done when\n\nDONE-SENTINEL\n"
+	seedIntentRun(t, root, "tele", "north-star", run.StatusInProgress, canvas)
+	seedIntentRun(t, root, "tele", "heading-first", run.StatusInProgress, "# Heading first\n\n## Why\n\nThe reason.\n")
+	if err := os.WriteFile(filepath.Join(root, run.StatusPath("tele", "north-star")), []byte("STATUS-SENTINEL\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := intentsReferenceSection(root, "tele", false)
+	path := filepath.Join(root, run.ContentPath("tele", "north-star", "intent"))
+	for _, want := range []string{
+		"## Project intents",
+		"### `north-star` — Be the fastest dash\n\nThe bet body,\nwrapped.\n\nCanvas: " + path + " (10 lines)\n",
+		"### `heading-first` — Heading first\n\nThe reason.\n",
+		"the pulse keeps each one's Status",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("summary section missing %q in:\n%s", want, got)
+		}
+	}
+	for _, banned := range []string{"SECOND-PARA", "DONE-SENTINEL", "Done when", "STATUS-SENTINEL", "#### Status"} {
+		if strings.Contains(got, banned) {
+			t.Errorf("summary section carries %q:\n%s", banned, got)
+		}
+	}
+}
+
+// TestBuildSystemPromptIntentsFullOnlyForPulseAndIntent: the workflow
+// picks the form — sdlc stages get the summary, the intent workflow the
+// whole body.
+func TestBuildSystemPromptIntentsFullOnlyForPulseAndIntent(t *testing.T) {
+	root := newTestBureaucracy(t)
+	seedIntentRun(t, root, "tele", "aim", run.StatusInProgress, "# Aim\n\nOpening.\n\n## Later\n\nLATER-SENTINEL\n")
+	for _, tc := range []struct {
+		workflow, doc string
+		full          bool
+	}{{"sdlc", "design", false}, {"sdlc", "build", false}, {"idea", "idea", false}, {"intent", "intent", true}} {
+		md := &run.Metadata{ID: "x", Project: "tele", Workflow: tc.workflow}
+		got, _, err := buildSystemPrompt(root, md, tc.doc, "", false, "claude")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got, "Opening.") {
+			t.Errorf("%s/%s: opening paragraph missing", tc.workflow, tc.doc)
+		}
+		if strings.Contains(got, "LATER-SENTINEL") != tc.full {
+			t.Errorf("%s/%s: later section present=%v, want %v", tc.workflow, tc.doc, !tc.full, tc.full)
+		}
 	}
 }
 

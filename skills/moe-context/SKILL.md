@@ -57,9 +57,9 @@ The shape under `{{.BureaucracyRoot}}` is the same for every project:
   read-only context — the operator authors them, agents never do (see
   the write-side rule in `moe-bureaucracy`). When you're making a
   judgment call about direction (what to propose, what to prioritise),
-  the open intents are the aim. The always-on stage prompt inlines
-  their bodies, so you already have them; the pulse's fragment makes
-  steering by them mandatory.
+  the open intents are the aim. The always-on stage prompt carries each
+  one's title, opening paragraph and canvas path (the pulse gets whole
+  bodies); the pulse's fragment makes steering by them mandatory.
 - `projects/<p>/knowledge/index.md` — the project's knowledge catalog;
   `knowledge/topics/` holds the topic bodies.
 - `lore/<slug>.md` — cross-project facts; the always-on stage prompt

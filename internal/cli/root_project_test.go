@@ -69,7 +69,7 @@ func TestBureaucracyIntentsReachEveryProjectsPrompt(t *testing.T) {
 			t.Fatalf("%v: exit=%d stderr=%q", args, code, errb.String())
 		}
 	}
-	got := intentsReferenceSection(root, "tele")
+	got := intentsReferenceSection(root, "tele", false)
 	top, own := strings.Index(got, "## Bureaucracy intents"), strings.Index(got, "## Project intents")
 	if top < 0 || own < top || !strings.Contains(got, "`ship-less`") || !strings.Contains(got, "`faster-everything`") {
 		t.Fatalf("section:\n%s", got)
@@ -77,7 +77,7 @@ func TestBureaucracyIntentsReachEveryProjectsPrompt(t *testing.T) {
 	if n := strings.Count(got, "the pulse keeps each one's"); n != 1 {
 		t.Fatalf("keeper rule rendered %d times", n)
 	}
-	inRoot := intentsReferenceSection(root, project.RootID)
+	inRoot := intentsReferenceSection(root, project.RootID, true)
 	if strings.Count(inRoot, "## Bureaucracy intents") != 1 || strings.Count(inRoot, "`ship-less`") != 1 || !strings.Contains(inRoot, "`faster-everything`") {
 		t.Fatalf("root section repeats itself:\n%s", inRoot)
 	}

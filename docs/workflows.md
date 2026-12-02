@@ -446,12 +446,14 @@ no fields, no priority, no until-date. Parked = open.
 Where intents reach the robots:
 
 - **Stage prompts.** Every agent-facing stage on a project with open intents
-  gets their bodies inlined between the digital twin and the lore catalog, each
-  under a `slug — title` heading, framed as where the project is going. They
-  aim the discretionary calls (what to propose, what to prioritise); they don't
-  fence what's allowed. Intents are short by design; one too long to inline is
-  a reason to shorten it. The pulse, in the `_cabinet` root project, gets every
-  project's open intents, each project under its own heading.
+  gets them between the digital twin and the lore catalog, each under a `slug —
+  title` heading, framed as where the project is going: the canvas's opening
+  paragraph and its path. They aim the discretionary calls (what to propose,
+  what to prioritise); they don't fence what's allowed. Write the opening
+  paragraph as the summary, because it is all most stages see. The pulse and
+  the intent workflow get the whole body and the status, and the pulse, in the
+  `_cabinet` root project, gets every project's open intents, each project
+  under its own heading.
 - **The pulse.** The pulse keeps three things about intents. It rewrites each
   intent's `status.md` (plan, landed, blocked, needs you; a few lines, dated
   when it last changed), a companion file beside `run.json` that every reader

@@ -73,7 +73,8 @@ func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, s
 	// project-specific direction reads before project-agnostic facts.
 	// Empty when the project has no open intents, so most turns pay
 	// nothing.
-	if ref := intentsReferenceSection(root, md.Project); ref != "" {
+	fullIntents := md.Workflow == dash.PulseWorkflow || md.Workflow == dash.IntentWorkflow
+	if ref := intentsReferenceSection(root, md.Project, fullIntents); ref != "" {
 		sections = append(sections, ref)
 	}
 
@@ -343,23 +344,23 @@ func upstreamChangeBanner(root string, md *run.Metadata, docID string) (string, 
 	return b.String(), nil
 }
 
-// intentsReferenceSection inlines the project's open intents — the
+// intentsReferenceSection renders the project's open intents — the
 // operator's standing direction — under one `### `slug` — Title` heading
-// each, title from the canvas's first heading, body below it with that
-// heading dropped and the rest demoted two levels so an intent's own
-// `## ` sections can't pose as prompt sections.
+// each, title from the canvas's first heading.
 //
-// It was a slug/title/path catalog, the lore trade (bodies on disk,
-// ambient cheapness over guaranteed ingestion). The 2026-11 transcript
-// audit found most sessions never opened the files, even in the pulse
-// that mandates the read. Intents are operator-authored and short by
-// design, so the bodies ride every turn instead; an intent too long to
-// inline is a reason to shorten the intent.
+// With full set (the pulse and the intent workflow) each body follows,
+// that heading dropped and the rest demoted two levels so an intent's own
+// `## ` sections can't pose as prompt sections, plus the pulse-kept
+// status. Keeping the status is the pulse's job, so the bodies are its
+// input and ride inline. Every other stage gets the opening paragraph —
+// the intent format asks for a title and a paragraph, so that paragraph
+// is the operator's own summary — and the canvas path with its line
+// count; later sections and the status stay on disk.
 //
 // Returns "" when the project has no open intents (or on any scan
 // error), so the empty case slots cleanly into buildSystemPrompt's
 // section join and most turns pay nothing.
-func intentsReferenceSection(root, projectID string) string {
+func intentsReferenceSection(root, projectID string, full bool) string {
 	if root == "" || projectID == "" {
 		return ""
 	}
@@ -379,30 +380,34 @@ func intentsReferenceSection(root, projectID string) string {
 		open[md.Project] = append(open[md.Project], md)
 	}
 	sort.Strings(projects)
+	shown := "inlined below"
+	if !full {
+		shown = "listed below by opening paragraph, each canvas on disk"
+	}
 	var sections []string
 	add := func(s string) {
 		if s != "" {
 			sections = append(sections, s)
 		}
 	}
-	add(intentsSection(root, open[project.RootID], "Bureaucracy intents",
+	add(intentsSection(root, open[project.RootID], full, "Bureaucracy intents",
 		`The bureaucracy has open intents that span its projects — short,
 operator-authored statements of where the whole of it is going. They are
-inlined below, and aim the discretionary calls the way a project's own do.
+`+shown+`, and aim the discretionary calls the way a project's own do.
 `))
 	if projectID == project.RootID {
 		// The pulse lives here and keeps every project's intents, so it
 		// reads all of them, each project under its own heading.
 		for _, p := range projects {
 			if p != project.RootID {
-				add(intentsSection(root, open[p], "Intents of `"+p+"`", ""))
+				add(intentsSection(root, open[p], full, "Intents of `"+p+"`", ""))
 			}
 		}
 	} else {
-		add(intentsSection(root, open[projectID], "Project intents",
+		add(intentsSection(root, open[projectID], full, "Project intents",
 			`This project has open intents — short, operator-authored statements
 of where it's going: a theme, a bet, a direction it's heading. They are
-inlined below. They aim the discretionary calls (what to propose, what
+`+shown+`. They aim the discretionary calls (what to propose, what
 to prioritise); they don't fence what's allowed.
 `))
 	}
@@ -425,7 +430,9 @@ the pulse keeps them.
 
 // intentsSection renders one project's open intents under heading, or ""
 // when it has none. An intent a pulse opened says so beside its title.
-func intentsSection(root string, intents []*run.Metadata, heading, intro string) string {
+// full selects the whole body and status over the opening paragraph and
+// path; see intentsReferenceSection.
+func intentsSection(root string, intents []*run.Metadata, full bool, heading, intro string) string {
 	if len(intents) == 0 {
 		return ""
 	}
@@ -436,11 +443,20 @@ func intentsSection(root string, intents []*run.Metadata, heading, intro string)
 	for _, md := range intents {
 		title := intentTitle(root, md.Project, md.ID)
 		fmt.Fprintf(&b, "\n### `%s` — %s%s\n", md.ID, title, intentMarks(md))
-		content, err := os.ReadFile(filepath.Join(root, run.ContentPath(md.Project, md.ID, dash.IntentDocID)))
+		path := filepath.Join(root, run.ContentPath(md.Project, md.ID, dash.IntentDocID))
+		content, err := os.ReadFile(path)
 		if err != nil {
 			continue
 		}
-		if body := intentPromptBody(string(content)); body != "" {
+		body := intentPromptBody(string(content))
+		if !full {
+			if para := firstParagraph(body); para != "" {
+				b.WriteString("\n" + para + "\n")
+			}
+			fmt.Fprintf(&b, "\nCanvas: %s (%d lines)\n", path, strings.Count(string(content), "\n"))
+			continue
+		}
+		if body != "" {
 			b.WriteString("\n" + body + "\n")
 		}
 		if status, err := os.ReadFile(filepath.Join(root, run.StatusPath(md.Project, md.ID))); err == nil {
@@ -450,6 +466,18 @@ func intentsSection(root string, intents []*run.Metadata, heading, intro string)
 		}
 	}
 	return b.String()
+}
+
+// firstParagraph returns the first blank-line-delimited block of body
+// that is not a heading, or "" when there is none.
+func firstParagraph(body string) string {
+	for block := range strings.SplitSeq(body, "\n\n") {
+		block = strings.TrimSpace(block)
+		if block != "" && !strings.HasPrefix(block, "#") {
+			return block
+		}
+	}
+	return ""
 }
 
 // intentMarks is the provenance note beside an intent's title: who

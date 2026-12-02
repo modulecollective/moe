@@ -318,12 +318,12 @@ func TestPulsePromptSeesEveryProjectsIntents(t *testing.T) {
 	root := intentFixture(t)
 	seedIntent(t, root, project.RootID, "whole", "# Whole bureaucracy\n")
 	seedIntent(t, root, "moe", "goal", "# Moe goal\n")
-	got := intentsReferenceSection(root, project.RootID)
+	got := intentsReferenceSection(root, project.RootID, true)
 	top, own := strings.Index(got, "## Bureaucracy intents"), strings.Index(got, "## Intents of `moe`")
 	if top < 0 || own < top || !strings.Contains(got, "### `goal` — Moe goal") {
 		t.Fatalf("root section:\n%s", got)
 	}
-	other := intentsReferenceSection(root, "moe")
+	other := intentsReferenceSection(root, "moe", false)
 	if strings.Contains(other, "Intents of") || !strings.Contains(other, "## Project intents") || !strings.Contains(other, "the pulse keeps each one's Status") {
 		t.Fatalf("project section:\n%s", other)
 	}
