@@ -1352,6 +1352,11 @@ if [ "$1" = "pr" ] && [ "$2" = "create" ]; then
   echo "unexpected gh pr create" >&2
   exit 9
 fi
+# A pushed run's walk pins its ship to the recorded PR, read here.
+if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$3" = "` + url + `" ]; then
+  echo '{"state":"OPEN","url":"` + url + `","headRefOid":"fake-pr-head","statusCheckRollup":[]}'
+  exit 0
+fi
 echo "fake gh existing PR: unsupported invocation: $*" >&2
 exit 2
 `

@@ -11,6 +11,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/trailers"
 )
 
 // markRunStatus rewrites run.json's status field directly. Test helper
@@ -378,8 +379,8 @@ func TestSDLCStageRejectsToAtOrBehindStart(t *testing.T) {
 }
 
 // TestSDLCStageRefusesTerminalRunInCascadeMode: each verb's
-// cascade-mode path refuses a terminal (merged/closed/promoted) or
-// pushed run at the boundary, before any session work. Mirrors the
+// cascade-mode path refuses a terminal (merged/closed/promoted) run at
+// the boundary, before any session work. Mirrors the
 // shape sdlc resume used to enforce — the guards moved into
 // resolveAndGuardForCascade when the cascade-flag rewrite landed.
 func TestSDLCStageRefusesTerminalRunInCascadeMode(t *testing.T) {
@@ -412,6 +413,44 @@ func TestSDLCStageRefusesTerminalRunInCascadeMode(t *testing.T) {
 				t.Fatalf("expected nothing-to-cascade phrasing, got: %q", errb.String())
 			}
 		})
+	}
+}
+
+// TestSDLCReviewShipOnPushedRun: the typed door admits a pushed run —
+// `moe sdlc review --ship` reviews what sits in the clone and ships it to
+// the run's recorded PR.
+func TestSDLCReviewShipOnPushedRun(t *testing.T) {
+	root := newTestBureaucracy(t)
+	markBureaucracy(t, root)
+	seedSdlcOneShotProject(t, root, "tele")
+	t.Setenv("MOE_HOME", root)
+	t.Setenv("NO_COLOR", "1")
+	stubEditor(t)
+	suppressNextStagePrompt(t)
+
+	var out, errb bytes.Buffer
+	if code := runNew("sdlc", []string{"tele/follow-up"}, &out, &errb); code != 0 {
+		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
+	}
+	markRunStatus(t, root, "tele", "follow-up", run.StatusPushed)
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "push: tele/follow-up\n\n"+
+		trailers.Block{Run: "follow-up", Project: "tele", Workflow: "sdlc", PR: repairURL}.String())
+	pr := ownedPRChecks{Run: "tele/follow-up", PR: repairURL, State: "OPEN", Head: "pr-head"}
+	stubPRChecks(t, &pr)
+	stages := stubOpenSdlcStage(t, nil)
+	pushes := stubPushFromCascade(t, 0, nil)
+
+	out.Reset()
+	errb.Reset()
+	if code := runReview([]string{"--ship", "tele/follow-up"}, &out, &errb); code != 0 {
+		t.Fatalf("exit=%d stderr=%q", code, errb.String())
+	}
+	if len(*stages) != 1 || (*stages)[0].stage != "review" {
+		t.Fatalf("dispatched %+v, want review", *stages)
+	}
+	if len(*pushes) != 1 || (*pushes)[0].args[0] != "--pr" || (*pushes)[0].options.RepairPR != repairURL {
+		t.Fatalf("pushes = %+v, want one pinned to %s", *pushes, repairURL)
 	}
 }
 

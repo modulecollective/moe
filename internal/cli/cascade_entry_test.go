@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/trailers"
 )
 
 // seedCascadeEntryRun stands up an isolated bureaucracy holding one
@@ -59,24 +62,100 @@ func TestDispatchCascadeRefusesTerminalRun(t *testing.T) {
 	}
 }
 
-// TestDispatchCascadeRefusesPushedRun: pushed is its own refusal —
-// the run isn't sealed, but a cascade can't drive it (push is the last
-// stage, and its work is already out for review).
-func TestDispatchCascadeRefusesPushedRun(t *testing.T) {
+// seedPushedCascadeRun is seedCascadeEntryRun for a pushed run in a
+// project that ships by merge, with its MoE-PR recorded when withPR. The
+// merge setting is the point: the walk must still take the PR route.
+func seedPushedCascadeRun(t *testing.T, withPR bool) (string, *run.Metadata) {
+	t.Helper()
 	root, stale := seedCascadeEntryRun(t, run.StatusPushed)
-	stages := stubOpenSdlcStage(t, nil)
-
-	var stdout, stderr bytes.Buffer
-	code := dispatchCascade("!", "code", root, stale, &stdout, &stderr)
-
-	if code != 1 {
-		t.Fatalf("exit=%d, want 1; stderr=%q", code, stderr.String())
+	dir := filepath.Join(root, "projects", "tele")
+	body := `{"id":"tele","remote":"https://github.com/owner/repo.git","default_branch":"main","ship":"merge"}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "project.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if want := "cascade: tele/fix-it already pushed; cascade cannot drive a pushed run"; !strings.Contains(stderr.String(), want) {
-		t.Errorf("stderr = %q, want it to contain %q", stderr.String(), want)
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "seed pushed run")
+	if withPR {
+		gittest.Run(t, root, "commit", "--allow-empty", "-m", "push: tele/fix-it\n\n"+
+			trailers.Block{Run: "fix-it", Project: "tele", Workflow: "sdlc", PR: repairURL}.String())
 	}
-	if len(*stages) != 0 {
-		t.Errorf("dispatched %+v against a pushed run, want none", *stages)
+	return root, stale
+}
+
+// TestDispatchCascadeOnPushedRunShipsToItsPR: a bang at a pushed run's
+// chain prompt walks like any other, and its ship is pinned to the run's
+// recorded PR at the head GitHub reports — --pr even though the project
+// ships by merge. Without a recorded PR, or on a run not yet pushed, the
+// ship carries no pin (the negative controls).
+func TestDispatchCascadeOnPushedRunShipsToItsPR(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   string
+		withPR   bool
+		wantArgs []string
+		wantPR   string
+	}{
+		{"pushed with PR", run.StatusPushed, true, []string{"--pr", "tele/fix-it"}, repairURL},
+		{"pushed without PR", run.StatusPushed, false, []string{"tele/fix-it"}, ""},
+		{"in progress", run.StatusInProgress, false, []string{"tele/fix-it"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var root string
+			var stale *run.Metadata
+			if tc.status == run.StatusPushed {
+				root, stale = seedPushedCascadeRun(t, tc.withPR)
+			} else {
+				root, stale = seedCascadeEntryRun(t, tc.status)
+			}
+			pr := ownedPRChecks{Run: "tele/fix-it", PR: repairURL, State: "OPEN", Head: "pr-head"}
+			stubPRChecks(t, &pr)
+			stages := stubOpenSdlcStage(t, nil)
+			pushes := stubPushFromCascade(t, 0, nil)
+
+			var stdout, stderr bytes.Buffer
+			if code := dispatchCascade("!!", "review", root, stale, &stdout, &stderr); code != 0 {
+				t.Fatalf("exit=%d, want 0; stderr=%q", code, stderr.String())
+			}
+			if len(*stages) != 1 || (*stages)[0].stage != "review" {
+				t.Fatalf("dispatched %+v, want review only", *stages)
+			}
+			if len(*pushes) != 1 {
+				t.Fatalf("pushes = %+v, want one", *pushes)
+			}
+			got := (*pushes)[0]
+			if !slices.Equal(got.args, tc.wantArgs) || got.options.RepairPR != tc.wantPR {
+				t.Fatalf("push args=%v RepairPR=%q, want %v %q", got.args, got.options.RepairPR, tc.wantArgs, tc.wantPR)
+			}
+			if wantHead := map[bool]string{true: "pr-head"}[tc.wantPR != ""]; got.options.RepairHead != wantHead {
+				t.Fatalf("RepairHead=%q, want %q", got.options.RepairHead, wantHead)
+			}
+		})
+	}
+}
+
+// TestDispatchCascadeOnPushedRunRefusesClosedPR: a pushed run whose PR is
+// closed, merged or unreadable walks its stages but refuses the ship —
+// the pin never lets push open a replacement.
+func TestDispatchCascadeOnPushedRunRefusesClosedPR(t *testing.T) {
+	for _, tc := range []struct{ state, err string }{{"CLOSED", ""}, {"MERGED", ""}, {"OPEN", "offline"}} {
+		t.Run(tc.state+tc.err, func(t *testing.T) {
+			root, stale := seedPushedCascadeRun(t, true)
+			pr := ownedPRChecks{Run: "tele/fix-it", PR: repairURL, State: tc.state, Head: "pr-head", Error: tc.err}
+			stubPRChecks(t, &pr)
+			stubOpenSdlcStage(t, nil)
+			pushes := stubPushFromCascade(t, 0, nil)
+
+			var stdout, stderr bytes.Buffer
+			if code := dispatchCascade("!!", "review", root, stale, &stdout, &stderr); code != 1 {
+				t.Fatalf("exit=%d, want 1; stderr=%q", code, stderr.String())
+			}
+			if want := "push: PR " + repairURL + " is unavailable or not open; refusing ship"; !strings.Contains(stderr.String(), want) {
+				t.Fatalf("stderr = %q, want %q", stderr.String(), want)
+			}
+			if len(*pushes) != 0 {
+				t.Fatalf("pushed %+v past a %s PR", *pushes, tc.state)
+			}
+		})
 	}
 }
 

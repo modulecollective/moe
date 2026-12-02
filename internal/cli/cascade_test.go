@@ -303,7 +303,7 @@ func TestCascadeFromGateStopsWhenStageGateUnsatisfied(t *testing.T) {
 func TestCascadeFromGateYoloShipsAtPush(t *testing.T) {
 	openCaptured := stubOpenSdlcStage(t, nil)
 	pushCaptured := stubPushFromCascade(t, 0, nil)
-	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+	_, md := seedCascadeEntryRun(t, run.StatusInProgress)
 
 	var stdout, stderr bytes.Buffer
 	res, code := cascadeFromGate("build", "", false, md, &stdout, &stderr)
@@ -639,7 +639,7 @@ func TestPromptStageNextStageBangBangDispatchesHeadless(t *testing.T) {
 	captured := stubOpenSdlcStage(t, nil)
 	stubPushFromCascade(t, 0, nil)
 	next := &Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
-	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+	_, md := seedCascadeEntryRun(t, run.StatusInProgress)
 
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -683,7 +683,7 @@ func TestPromptStageNextStageBangBangBangDispatchesHeadless(t *testing.T) {
 	captured := stubOpenSdlcStage(t, nil)
 	stubPushFromCascade(t, 0, nil)
 	next := &Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
-	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+	_, md := seedCascadeEntryRun(t, run.StatusInProgress)
 
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -838,7 +838,7 @@ func TestPromptPushNextStageBangBangShips(t *testing.T) {
 				},
 			}
 			pushCaptured := stubPushFromCascade(t, 0, nil)
-			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+			_, md := seedCascadeEntryRun(t, run.StatusInProgress)
 
 			r, w, err := os.Pipe()
 			if err != nil {
@@ -959,7 +959,7 @@ func TestCascadeFromGateHeadlessRecoveryFailedStops(t *testing.T) {
 	deferred := &PushDeferredError{Recovery: "hook-failure", Project: "tele", Run: "fix-it"}
 	// Recovery exited 1 — the agent could not fix it.
 	pushCaptured := stubPushFromCascadeSeq(t, []pushOutcome{{exit: 1, deferred: deferred}})
-	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+	_, md := seedCascadeEntryRun(t, run.StatusInProgress)
 
 	var stdout, stderr bytes.Buffer
 	res, code := cascadeFromGate("build", "", false, md, &stdout, &stderr)
@@ -996,7 +996,7 @@ func TestCascadeFromGateHeadlessCleanRecoveryRetriesAndShips(t *testing.T) {
 				{exit: 0, deferred: deferred},
 				{exit: 0, deferred: nil},
 			})
-			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+			_, md := seedCascadeEntryRun(t, run.StatusInProgress)
 
 			var stdout, stderr bytes.Buffer
 			res, code := cascadeFromGate("build", "", false, md, &stdout, &stderr)
@@ -1062,7 +1062,7 @@ func TestCascadeFromGateHeadlessRetryRedefersStopsAtBound(t *testing.T) {
 		{exit: 0, deferred: deferred},
 		{exit: 0, deferred: deferred},
 	})
-	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+	_, md := seedCascadeEntryRun(t, run.StatusInProgress)
 
 	var stdout, stderr bytes.Buffer
 	res, code := cascadeFromGate("build", "", false, md, &stdout, &stderr)

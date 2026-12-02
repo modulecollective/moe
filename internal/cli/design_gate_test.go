@@ -125,6 +125,9 @@ func TestDesignCascadeVerdicts(t *testing.T) {
 			t.Run(verdict+map[bool]string{false: "/bounded", true: "/ship"}[yolo], func(t *testing.T) {
 				root := isolateCascadeMoeHome(t)
 				md := stageMetadata("tele", "r", "sdlc")
+				if err := run.Save(root, md); err != nil {
+					t.Fatal(err)
+				}
 				body := strings.Replace(designCanvasSkeleton, `"blocked"`, `"`+verdict+`"`, 1)
 				if verdict == "bare" {
 					body = strings.Replace(body, "```json", "", 1)

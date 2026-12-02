@@ -716,6 +716,9 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 				if code == 0 {
 					t.Fatalf("%s PR shipped: %s", state, log.String())
 				}
+				if want := "push: PR " + repairURL + " moved or is unavailable/closed; refusing ship"; !strings.Contains(log.String(), want) {
+					t.Fatalf("%s refusal %q missing: %s", state, want, log.String())
+				}
 				remoteHead := strings.TrimSpace(gittest.Output(t, f.origin, "rev-parse", "refs/heads/"+f.branch))
 				if remoteHead != f.tipSHA {
 					t.Fatalf("%s PR changed remote: %s", state, remoteHead)

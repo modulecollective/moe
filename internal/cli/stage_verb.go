@@ -335,7 +335,7 @@ func cascadeAnswerFromFlags(once bool, to string, ship bool) (answer string, ok 
 // prompt's bang dispatch: validate the --to=<stage> destination up
 // front so a typo exits 2 (a real parse error) instead of falling
 // through to dispatchCascade's chain-prompt-shaped no-op return of
-// 0; resolve and guard the run (terminal / pushed / wrong-workflow
+// 0; resolve and guard the run (terminal / wrong-workflow
 // refused fast); then hand to dispatchCascade exactly as the chain
 // prompt does. cfg.verb is the "<wf> <stage>" preamble used in stderr
 // so unknown-destination errors surface under the command the operator
@@ -384,7 +384,7 @@ func dispatchCascadeForStage(cfg stageVerbCfg, projectID, runID, answer, to stri
 // `moe <wf> <stage> --<mode>` invocation shares: resolve the typed
 // slug (cfg.resolveSlug — sdlc's descendant walk for promoted/reopened
 // lineage, plain pass-through elsewhere), load the run, refuse a
-// wrong-workflow / terminal / pushed run. Returns the resolved
+// wrong-workflow / terminal run. Returns the resolved
 // metadata, the bureaucracy root, and 0 on success; a non-zero exit
 // code (with stderr already written) on refusal.
 //
@@ -392,10 +392,8 @@ func dispatchCascadeForStage(cfg stageVerbCfg, projectID, runID, answer, to stri
 // backstop for every entry, so these guards are not the only thing
 // standing between a sealed run and a cascade. They stay because the
 // typed leg earns the verb-prefixed refusal ("moe sdlc build: …", not
-// "cascade: …") and refuses before resolving anything further. The pushed
-// case can only occur for a workflow with a push stage (sdlc today);
-// leaving it in the shared switch is harmless for the workflows that
-// never reach StatusPushed and keeps the guard in one place.
+// "cascade: …") and refuses before resolving anything further. A pushed
+// run passes: its walk ships only to its recorded PR (cascadeShipPin).
 func resolveAndGuardForCascade(cfg stageVerbCfg, projectID, runID string, stdout, stderr io.Writer) (*run.Metadata, string, int) {
 	resolved, code := cfg.resolveSlug(cfg.verb, projectID, runID, stdout, stderr)
 	if code != 0 {
@@ -422,9 +420,6 @@ func resolveAndGuardForCascade(cfg stageVerbCfg, projectID, runID string, stdout
 	switch md.Status {
 	case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
 		moePrintf(stderr, "%s: %s/%s is %s; nothing to cascade\n", cfg.verb, projectID, runID, md.Status)
-		return nil, "", 1
-	case run.StatusPushed:
-		moePrintf(stderr, "%s: %s/%s already pushed; cascade cannot drive a pushed run\n", cfg.verb, projectID, runID)
 		return nil, "", 1
 	}
 	return md, root, 0

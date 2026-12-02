@@ -794,9 +794,10 @@ func promptPushCascadeShip(md *run.Metadata, stdout, stderr io.Writer) int {
 // Every entry into the cascade dispatchers passes through here, so the
 // terminal-status refusal lives here rather than at each door: the md a
 // caller hands in may be a stale in-memory load (a chain prompt left
-// open in a pane while the run was scuttled, shipped, or ridden to a
-// merge from somewhere else), and a stale load is exactly how a cascade
-// ends up driving stages onto a sealed run.
+// open in a pane while the run was scuttled or ridden to a merge from
+// somewhere else), and a stale load is exactly how a cascade ends up
+// driving stages onto a sealed run. A pushed run is not sealed: its walk
+// is a follow-up that ships only to its recorded PR (cascadeShipPin).
 func dispatchCascade(answer, startStage, root string, md *run.Metadata, stdout, stderr io.Writer) int {
 	fresh, err := run.Load(root, md.Project, md.ID)
 	if err != nil {
@@ -806,9 +807,6 @@ func dispatchCascade(answer, startStage, root string, md *run.Metadata, stdout, 
 	switch fresh.Status {
 	case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
 		moePrintf(stderr, "cascade: %s/%s is %s; nothing to cascade\n", fresh.Project, fresh.ID, fresh.Status)
-		return 1
-	case run.StatusPushed:
-		moePrintf(stderr, "cascade: %s/%s already pushed; cascade cannot drive a pushed run\n", fresh.Project, fresh.ID)
 		return 1
 	}
 	// Walk on the fresh metadata. The workflow can't have changed, but
@@ -1297,13 +1295,15 @@ func closeNominatedRun(md *run.Metadata, stage string, stdout, stderr io.Writer)
 // ORs shipped into its result, and returns early unless shipped is true
 // and code is 0.
 func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer) (steps []cascadeStepResult, shipped bool, code int) {
+	args, opts, code := cascadeShipPin(md, stderr)
+	if code != 0 {
+		return []cascadeStepResult{{stage: "push", code: code}}, false, code
+	}
 	retries := 0
 	for {
 		// The push entry itself is the ship's control checkpoint, on the
 		// first attempt and on the retry after recovery alike.
-		ship, err := pushFromCascade(workflow, []string{md.Project + "/" + md.ID}, pushRunOptions{
-			HeadlessRecovery: true,
-		}, stdout, stderr)
+		ship, err := pushFromCascade(workflow, args, opts, stdout, stderr)
 		if deferred, ok := errors.AsType[*PushDeferredError](err); ok {
 			// Record the deferred step even when a retry will follow: a
 			// recover-then-ship reads honestly as two steps (`push
@@ -1333,6 +1333,50 @@ func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer
 		finishAtShip(md, stderr)
 		return steps, true, 0
 	}
+}
+
+// cascadeShipPin is the push a walk hands off: the project's route for a
+// run not yet pushed, and for a pushed run with a recorded PR, that PR
+// only — --pr with RepairPR/RepairHead pinned to its current head, so the
+// push refuses a closed, merged or moved PR, never opens a replacement and
+// never takes the merge route. Read fresh: md may be a stale prompt load.
+// A PR that cannot be read refuses the ship; `moe sdlc push --pr` is the
+// operator's way past it.
+func cascadeShipPin(md *run.Metadata, stderr io.Writer) ([]string, pushRunOptions, int) {
+	key := md.Project + "/" + md.ID
+	opts := pushRunOptions{HeadlessRecovery: true}
+	root, err := findRoot(stderr)
+	if err != nil {
+		return nil, opts, 1
+	}
+	fresh, err := run.Load(root, md.Project, md.ID)
+	if err != nil {
+		moePrintf(stderr, "push: %v\n", err)
+		return nil, opts, 1
+	}
+	if fresh.Status != run.StatusPushed {
+		return []string{key}, opts, 0
+	}
+	idx, err := run.BuildJournalIndex(root)
+	if err != nil {
+		moePrintf(stderr, "push: %v\n", err)
+		return nil, opts, 1
+	}
+	url := idx.PRURL[key]
+	if url == "" {
+		return []string{key}, opts, 0
+	}
+	p := gatherPRChecks(key, url)
+	if p.Error != "" || p.State != "OPEN" {
+		why := p.Error
+		if why == "" {
+			why = "PR is " + strings.ToLower(p.State)
+		}
+		moePrintf(stderr, "push: PR %s is unavailable or not open; refusing ship (%s)\n", url, why)
+		return nil, opts, 1
+	}
+	opts.RepairPR, opts.RepairHead = url, p.Head
+	return []string{"--pr", key}, opts, 0
 }
 
 // renderCascadeSummary formats the single-line summary printed after

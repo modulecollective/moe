@@ -208,7 +208,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	if opts.RepairPR != "" {
 		idx, err := run.BuildJournalIndex(root)
 		if err != nil || md.Status != run.StatusPushed || idx.PRURL[projectID+"/"+runID] != opts.RepairPR || !*prFlag || *mergeFlag {
-			moePrintln(stderr, "CI repair push: run or recorded PR changed; refusing ship")
+			moePrintln(stderr, "push: run or its recorded PR changed; refusing ship")
 			return 1, nil
 		}
 	}
@@ -343,7 +343,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	// closes rather than opening a PR for an empty branch.
 	if shipNone {
 		if opts.RepairPR != "" {
-			moePrintln(stderr, "CI repair push: test declares no ship; keeping the existing PR")
+			moePrintln(stderr, "push: test declares no ship; keeping the existing PR")
 			return 1, nil
 		}
 		return closeNoShipRun(root, md, pj, clonePath, branch, stdout, stderr), nil
@@ -415,7 +415,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		if opts.RepairPR != "" {
 			p := gatherPRChecks(md.Project+"/"+md.ID, opts.RepairPR)
 			if p.Error != "" || p.State != "OPEN" || p.Head != opts.RepairHead {
-				moePrintf(stderr, "CI repair push: PR moved or is unavailable/closed; refusing ship (%s)\n", p.Error)
+				moePrintf(stderr, "push: PR %s moved or is unavailable/closed; refusing ship (%s)\n", opts.RepairPR, p.Error)
 				return 1, nil
 			}
 		}
@@ -617,7 +617,7 @@ func openPRPath(root string, md *run.Metadata, pj *project.Metadata, branch, shi
 	if requiredPR != "" {
 		p := gatherPRChecks(md.Project+"/"+md.ID, requiredPR)
 		if p.Error != "" || p.State != "OPEN" {
-			moePrintln(stderr, "CI repair: existing PR closed or unavailable after push")
+			moePrintln(stderr, "push: existing PR closed or unavailable after push")
 			return 1
 		}
 		url, existing = requiredPR, true

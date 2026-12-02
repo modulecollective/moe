@@ -108,14 +108,19 @@ Every cascade is headless — the axis is *how far*, not *how*:
 - `!!` runs every remaining stage headlessly and ships **this run** (or
   auto-closes, for workflows without a push gate), then stops.
 
-The cascade mode flags on `design`/`build`/`review` mirror the chain
-prompt's bang vocabulary at the CLI: `--once` (= `!`) dispatches one stage
-headless and parks at the next gate; `--to=<stage>` (= `!<stage>`) walks
-headless to a named gate; `--ship` (= `!!`) cascades headless through push
-and ships this run. The three
-cascade flags are mutually exclusive; `--agent` combines
-with them by switching the run's persisted agent before the cascade walks the
-stages, so every cascaded stage runs on the switched agent.
+The cascade mode flags on `design`/`build`/`review` mirror the chain prompt's
+bang vocabulary at the CLI: `--once` (= `!`) dispatches one stage headless and
+parks at the next gate; `--to=<stage>` (= `!<stage>`) walks headless to a named
+gate; `--ship` (= `!!`) cascades headless through push and ships this run. The
+three cascade flags are mutually exclusive; `--agent` combines with them by
+switching the run's persisted agent before the cascade walks the stages, so
+every cascaded stage runs on the switched agent.
+
+Both work on a pushed run, to follow up on its open PR: `moe sdlc review --ship
+<project>/<run>` reviews what sits in the clone and ships it, and `moe sdlc
+build --ship` is the whole walk. That ship goes only to the run's recorded PR,
+whatever the project's ship route: it refuses a closed, merged or moved PR and
+never opens a replacement.
 
 **Leaving a prompt.** At every chain prompt, Ctrl-C and Ctrl-D both decline,
 whatever the default is — a `[Y/n]` gate does not run the next stage, kick

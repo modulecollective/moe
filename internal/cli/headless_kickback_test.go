@@ -213,6 +213,9 @@ func TestCascadeStageGateNoRecoveryWhenReady(t *testing.T) {
 func TestCascadeFromGateHeadlessReviewRecoversAndShips(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+	if err := run.Save(root, md); err != nil {
+		t.Fatal(err)
+	}
 	writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
 	writeStampedBuild(t, root, md)
 
