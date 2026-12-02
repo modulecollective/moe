@@ -188,3 +188,4 @@ MIT. See [`LICENSE`](LICENSE).
 - [Chad Fowler: The Phoenix Architecture](https://aicoding.leaflet.pub/)
 - [Andrej Karpathy: LLM Wiki gist](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f)
 - [Alasdair Monk: Quality Software](https://x.com/almonk/status/2079461952577802549)
+- [Stanislav Zmiev: The Bitter Lesson Ate Your AI Factory](https://zmievsa.org/posts/the-bitter-lesson-ate-your-ai-factory/)
