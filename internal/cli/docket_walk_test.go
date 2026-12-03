@@ -364,7 +364,9 @@ func TestEmptyDocketStartsNothing(t *testing.T) {
 	if md := mustLoad(t, root, "moe", "legacy-idea"); md.Status != run.StatusInProgress {
 		t.Fatalf("legacy idea touched: %+v", md)
 	}
-	// One entry makes the same tick offer the ride.
+	// One entry makes the same tick offer the ride. A docketed project's
+	// default branch is read, so the gh behind that read is a fake.
+	(&fakeBranchCI{}).install(t)
 	docketRuns(t, root, "moe/parked")
 	if ids := dueProjects(t, g); len(ids) != 1 || ids[0] != "docket" {
 		t.Fatalf("a docket entry offered %v", ids)
