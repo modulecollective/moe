@@ -164,8 +164,7 @@ func (h *hub) sampleCount() int {
 }
 
 // runSampler observes the board on the cadence and publishes once per
-// observed change. The first observation is the baseline: a subscriber
-// refetches on connect, so there is nothing to announce yet.
+// observed change. The first observation is the baseline for later samples.
 func (h *hub) runSampler(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	var last [sha256.Size]byte
