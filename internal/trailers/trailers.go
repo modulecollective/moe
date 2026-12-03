@@ -122,19 +122,14 @@ type Block struct {
 	// redundant sweep — so a new emit site owes the stamp.
 	Consent string
 	Chore   string
-	// InputAdded / InputAsked / InputAnswered / InputDelivered carry
-	// "<project>/<run>#<id>" on the four commits of a human-input
-	// entry's life: the operator's own note (InputAdded), the harness's
-	// ping at a spent review park (InputAsked, which also carries the
-	// walk's Consent when a machine walk made the ask), the operator's
-	// reply to one (InputAnswered), and the post-turn stamp saying a
-	// stage consumed it (InputDelivered, whose value is
-	// "<project>/<run>#<ids> <doc>" — ids comma-joined because one turn
-	// may consume several entries). Never two on one commit: they are
-	// separate events, one commit each.
+	// InputAdded, InputAsked, InputAnswered and InputWithdrawn name
+	// "<project>/<run>#<id>". InputDelivered names
+	// "<project>/<run>#<ids> <doc>", with comma-joined IDs for entries
+	// consumed by the same turn. Each operation has its own commit.
 	InputAdded     string
 	InputAsked     string
 	InputAnswered  string
+	InputWithdrawn string
 	InputCarried   string
 	InputDelivered string
 	// ChoreSkipped carries "<project>/<chore>" on the empty commit
@@ -187,6 +182,7 @@ func (b Block) String() string {
 	write(&sb, "MoE-Input-Added", b.InputAdded)
 	write(&sb, "MoE-Input-Asked", b.InputAsked)
 	write(&sb, "MoE-Input-Answered", b.InputAnswered)
+	write(&sb, "MoE-Input-Withdrawn", b.InputWithdrawn)
 	write(&sb, "MoE-Input-Carried", b.InputCarried)
 	write(&sb, "MoE-Input-Delivered", b.InputDelivered)
 	for _, v := range b.ChoreTouched {

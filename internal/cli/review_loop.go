@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -76,7 +77,7 @@ func askSpentReview(root string, md *run.Metadata, reason string, stderr io.Writ
 		reason += "."
 	}
 	question := "Review stopped: " + reason + " Reply with direction for one more review turn, or close the run."
-	e, err := input.Ask(root, md.Project, md.ID, md.Project+"/"+md.ID, question, walkConsent())
+	e, err := input.AskSpentReview(root, md.Project, md.ID, question, walkConsent())
 	if errors.Is(err, input.ErrOpenPing) {
 		moePrintf(stderr, "cascade: review: operator already has an open question on this run\n")
 		return
@@ -86,6 +87,19 @@ func askSpentReview(root string, md *run.Metadata, reason string, stderr io.Writ
 		return
 	}
 	moePrintf(stderr, "cascade: review: asked the operator %s/%s#%d\n", md.Project, md.ID, e.ID)
+}
+
+// withdrawClearedReview runs after the outer review has landed.
+func withdrawClearedReview(root string, md *run.Metadata, questionID int, stderr io.Writer) {
+	body, exists, err := journal.Read(root, run.ContentPath(md.Project, md.ID, "review"))
+	if err == nil && exists {
+		if status, ok := stageGateStatus(string(body)); ok && status == "ready" {
+			err = input.WithdrawSpentReview(root, md.Project, md.ID, questionID, walkConsent())
+		}
+	}
+	if err != nil {
+		moePrintf(stderr, "input: withdraw %s/%s#%d: %v\n", md.Project, md.ID, questionID, err)
+	}
 }
 
 // reviewGateEscalation reports whether the review gate explicitly

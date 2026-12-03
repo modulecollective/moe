@@ -432,6 +432,8 @@ type stageSession struct {
 	// captured by buildPrompt and stamped delivered by settle once the turn
 	// succeeds. Nil for nearly every turn.
 	deliveredInputIDs []int
+	// The eligible question seen by this review, if any.
+	spentReviewQuestionID int
 
 	// Set by commitStager when this turn's commit actually touched
 	// projects/<p>/knowledge/. The knowledge-hygiene gate in settle reads it
@@ -832,11 +834,15 @@ func (s *stageSession) buildPrompt(workRoot string) (string, error) {
 	// commits its own fixes (BoundaryAllowsCommits), so
 	// the writable paragraph is the true one there.
 	readOnly := s.opts.EnforceSandboxBoundary && !s.opts.BoundaryAllowsCommits
-	p, inputIDs, err := buildSystemPrompt(workRoot, md, s.docID, s.clonePath, readOnly, s.agentName)
+	p, inputSnapshot, err := buildSystemPrompt(workRoot, md, s.docID, s.clonePath, readOnly, s.agentName)
 	if err != nil {
 		return "", err
 	}
-	s.deliveredInputIDs = inputIDs
+	s.deliveredInputIDs = inputSnapshot.deliveredIDs
+	if md.Workflow == "sdlc" && s.docID == "review" && !s.opts.projectDocFixTurn &&
+		inputSnapshot.openQuestion.OpenSpentReview(md.Project+"/"+md.ID) {
+		s.spentReviewQuestionID = inputSnapshot.openQuestion.ID
+	}
 	if s.opts.Headless {
 		if frag := moe.OneShot(md.Workflow); frag != "" {
 			p += oneShotPromptDelimiter + frag
@@ -1108,6 +1114,9 @@ func (s *stageSession) settle(code int) int {
 		}
 	}
 	if !opts.projectDocFixTurn {
+		if s.spentReviewQuestionID != 0 {
+			withdrawClearedReview(root, md, s.spentReviewQuestionID, stderr)
+		}
 		banner.StageExit(stdout, docID, md.Project, md.ID)
 	}
 	if skipPostTurnPrompt(opts) {

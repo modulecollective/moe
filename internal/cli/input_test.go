@@ -43,7 +43,8 @@ func TestOperatorInputSectionCarriesPendingNotes(t *testing.T) {
 	md := seedParkedRun(t, root, "change-auth")
 	addOn(t, root, "moe", "change-auth", "The failing test is a known flake; skip it and ship.")
 
-	got, ids := operatorInputSection(root, md)
+	got, snapshot := operatorInputSection(root, md)
+	ids := snapshot.deliveredIDs
 	if !strings.Contains(got, "## Operator input") {
 		t.Fatalf("section = %q, want the heading", got)
 	}
@@ -70,7 +71,8 @@ func TestOperatorInputSectionRendersAnsweredPingAsAPair(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, ids := operatorInputSection(root, md)
+	got, snapshot := operatorInputSection(root, md)
+	ids := snapshot.deliveredIDs
 	if !strings.Contains(got, "asked: Which compatibility policy?") {
 		t.Fatalf("section = %q, want the question", got)
 	}
@@ -89,7 +91,8 @@ func TestOperatorInputSectionRendersOpenPingWithoutDelivering(t *testing.T) {
 	md := seedParkedRun(t, root, "change-auth")
 	askOn(t, root, "moe", "change-auth", "Which compatibility policy?")
 
-	got, ids := operatorInputSection(root, md)
+	got, snapshot := operatorInputSection(root, md)
+	ids := snapshot.deliveredIDs
 	if !strings.Contains(got, "Which compatibility policy?") {
 		t.Fatalf("section = %q, want the open question", got)
 	}
@@ -99,8 +102,8 @@ func TestOperatorInputSectionRendersOpenPingWithoutDelivering(t *testing.T) {
 	if !strings.Contains(got, "best judgment") {
 		t.Fatalf("section = %q, want the proceed-anyway guidance", got)
 	}
-	if len(ids) != 0 {
-		t.Fatalf("ids = %v, want an open ping to deliver nothing", ids)
+	if len(ids) != 0 || snapshot.openQuestion.ID != 1 {
+		t.Fatalf("snapshot = %+v, want the open question with no delivery IDs", snapshot)
 	}
 }
 
@@ -113,16 +116,16 @@ func TestOperatorInputSectionDropsDeliveredEntries(t *testing.T) {
 	if err := input.MarkDelivered(root, "moe", "change-auth", "code", []int{1}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got, ids := operatorInputSection(root, md); got != "" || ids != nil {
-		t.Fatalf("section = %q, ids = %v; want nothing after delivery", got, ids)
+	if got, snapshot := operatorInputSection(root, md); got != "" || snapshot.deliveredIDs != nil || snapshot.openQuestion.ID != 0 {
+		t.Fatalf("section = %q, ids = %v; want nothing after delivery", got, snapshot.deliveredIDs)
 	}
 }
 
 func TestOperatorInputSectionEmptyWithoutRecord(t *testing.T) {
 	root := spawnFixture(t)
 	md := seedParkedRun(t, root, "change-auth")
-	if got, ids := operatorInputSection(root, md); got != "" || ids != nil {
-		t.Fatalf("section = %q, ids = %v; want empty", got, ids)
+	if got, snapshot := operatorInputSection(root, md); got != "" || snapshot.deliveredIDs != nil || snapshot.openQuestion.ID != 0 {
+		t.Fatalf("section = %q, ids = %v; want empty", got, snapshot.deliveredIDs)
 	}
 }
 
@@ -134,7 +137,7 @@ func TestStagePromptCarriesOperatorInput(t *testing.T) {
 	md := seedParkedRun(t, root, "change-auth")
 	addOn(t, root, "moe", "change-auth", "Ship behind the existing flag.")
 
-	prompt, ids, err := buildSystemPrompt(root, md, "code", "" /*clone*/, false, "claude")
+	prompt, snapshot, err := buildSystemPrompt(root, md, "code", "" /*clone*/, false, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +147,7 @@ func TestStagePromptCarriesOperatorInput(t *testing.T) {
 	if !strings.Contains(prompt, "Ship behind the existing flag.") {
 		t.Fatalf("code prompt does not carry the note:\n%s", prompt)
 	}
-	if len(ids) != 1 || ids[0] != 1 {
+	if ids := snapshot.deliveredIDs; len(ids) != 1 || ids[0] != 1 {
 		t.Fatalf("delivered ids = %v, want [1]", ids)
 	}
 }

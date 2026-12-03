@@ -639,6 +639,11 @@ func inputLines(ex uiExtra) []string {
 	out := []string{plural(len(ex.input.Pending()), "pending note")}
 	for _, e := range ex.input.Notes {
 		out = append(out, "")
+		if e.Withdrawn {
+			out = append(out, fmt.Sprintf("question #%d · Withdrawn", e.ID))
+			out = append(out, strings.Split(e.Question, "\n")...)
+			continue
+		}
 		if e.Open() {
 			out = append(out, fmt.Sprintf("open question #%d", e.ID))
 			out = append(out, strings.Split(e.Question, "\n")...)

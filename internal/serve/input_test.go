@@ -64,6 +64,41 @@ func TestInputQueueListsOpenQuestionsWithReplyBoxes(t *testing.T) {
 	)
 }
 
+func TestWithdrawnQuestionStaysInHistoryAndLeavesTheWebQueue(t *testing.T) {
+	root := seedInputRoot(t)
+	seedRun(t, root, "alpha", "still-asking", "sdlc")
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "seed another run")
+	e, err := input.AskSpentReview(root, "alpha", "fix-it", "Which policy should this review use?", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := askOn(t, root, "still-asking", "Should we change the default?")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+	mustContain(t, get(t, s, "/input"), e.Question, other.Question, `aria-label="2 waiting"`)
+
+	if err := input.WithdrawSpentReview(root, "alpha", "fix-it", e.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	s.refreshSnapshot()
+	queue := get(t, s, "/input")
+	mustContain(t, queue, other.Question, `aria-label="1 waiting"`, `action="/run/alpha/still-asking/input"`)
+	if body := queue.Body.String(); strings.Contains(body, e.Question) ||
+		strings.Contains(body, `action="/run/alpha/fix-it/input"`) || strings.Count(body, `name="ping"`) != 1 {
+		t.Fatalf("withdrawn question in queue: %s", body)
+	}
+	page := get(t, s, "/run/alpha/fix-it")
+	mustContain(t, page, e.Question, `<span class="badge">Withdrawn</span>`, "Note for the next turn")
+	if body := page.Body.String(); strings.Contains(body, `name="ping"`) || strings.Contains(body, `class="prose-note"`) {
+		t.Fatalf("withdrawn question still offers a reply or shows an answer: %s", body)
+	}
+	reply := postInput(t, s, "/run/alpha/fix-it/input", "http://x/input",
+		url.Values{"ping": {"1"}, "text": {"A stale answer."}})
+	if reply.Code != http.StatusConflict {
+		t.Fatalf("stale reply returned %d, want 409: %s", reply.Code, reply.Body.String())
+	}
+}
+
 // Below the questions, what has already been given and is waiting on a
 // turn — so one page answers "what needs me, and what's already moving."
 func TestInputQueueListsPendingNotesReadOnly(t *testing.T) {

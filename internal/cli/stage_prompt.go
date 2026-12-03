@@ -11,12 +11,18 @@ import (
 
 	moe "github.com/modulecollective/moe"
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/lore"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/stylesheet"
 	"github.com/modulecollective/moe/internal/twin"
 )
+
+type stagePromptInput struct {
+	deliveredIDs []int
+	openQuestion input.Entry
+}
 
 // buildSystemPrompt assembles the `--append-system-prompt` payload in the
 // order described in docs/concepts.md §"How Agents Are Steered":
@@ -38,11 +44,8 @@ import (
 // agent is the backend name ("claude", "codex"); the twin section uses it
 // to spell out the codex tool-result cap.
 //
-// The second return is the operator-input entry ids this prompt
-// rendered. The caller stamps them delivered once the turn succeeds, so
-// what was consumed is exactly what the agent was shown. Nil for the
-// runs — nearly all of them — carrying no input record.
-func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, sandboxReadOnly bool, agent string) (string, []int, error) {
+// The second return identifies the operator input this prompt rendered.
+func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, sandboxReadOnly bool, agent string) (string, stagePromptInput, error) {
 	var sections []string
 
 	// Stage-location header lands before the stage fragment so the
@@ -118,7 +121,7 @@ func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, s
 	// run* reads closer to the work than the history of a run before it.
 	// Empty for every run with no input record, which is nearly all of
 	// them.
-	inputs, deliveredIDs := operatorInputSection(root, md)
+	inputs, inputSnapshot := operatorInputSection(root, md)
 	if inputs != "" {
 		sections = append(sections, inputs)
 	}
@@ -134,13 +137,13 @@ func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, s
 
 	banner, err := upstreamChangeBanner(root, md, docID)
 	if err != nil {
-		return "", nil, err
+		return "", stagePromptInput{}, err
 	}
 	if banner != "" {
 		sections = append(sections, banner)
 	}
 
-	return strings.Join(sections, "\n---\n\n"), deliveredIDs, nil
+	return strings.Join(sections, "\n---\n\n"), inputSnapshot, nil
 }
 
 // stageLocationSection renders the generated "Stage location" block that

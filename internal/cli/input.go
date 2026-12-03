@@ -255,10 +255,9 @@ func partitionWaiting(waiting []input.Waiting) (open, pending []input.Waiting) {
 // carries when the run has anything live: every pending entry verbatim,
 // plus an open ping's standing "no reply yet" line.
 //
-// The returned ids are the pending entries this prompt rendered, which
-// runStageSession stamps as delivered after the turn succeeds. An open
-// ping contributes no id: it delivers nothing, so it consumes nothing,
-// and it keeps reappearing until the operator answers.
+// The snapshot identifies the pending entries this prompt rendered for
+// delivery stamping. An open question is tracked separately and never
+// counts as delivered input.
 //
 // An answered ping renders as the question/answer pair rather than the
 // answer alone — "B" is cryptic where "asked: which policy? — B" is
@@ -271,15 +270,15 @@ func partitionWaiting(waiting []input.Waiting) (open, pending []input.Waiting) {
 //
 // Returns "" for the overwhelming majority of runs, which have no record
 // at all.
-func operatorInputSection(root string, md *run.Metadata) (string, []int) {
+func operatorInputSection(root string, md *run.Metadata) (string, stagePromptInput) {
 	f, err := input.Load(root, md.Project, md.ID)
 	if err != nil {
-		return "", nil
+		return "", stagePromptInput{}
 	}
 	pending := f.Pending()
 	openPing, hasOpen := f.OpenPing()
 	if len(pending) == 0 && !hasOpen {
-		return "", nil
+		return "", stagePromptInput{}
 	}
 
 	var b strings.Builder
@@ -308,7 +307,7 @@ func operatorInputSection(root string, md *run.Metadata) (string, []int) {
 		b.WriteString("No reply yet. Proceed on your best judgment and note the call you made\n")
 		b.WriteString("on the canvas — nothing is waiting on this.\n")
 	}
-	return b.String(), ids
+	return b.String(), stagePromptInput{deliveredIDs: ids, openQuestion: openPing}
 }
 
 // indentContinuation keeps a multi-line note readable inside a markdown

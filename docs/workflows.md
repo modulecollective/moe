@@ -804,11 +804,13 @@ the question and your answer as a pair. Each run can have one open question.
 While it is unanswered, turns see the question, proceed on their best judgment
 and note the call on the canvas.
 
-A stopped review loop opens such a question on the run. Its hold is separate
-from the question; answering it or adding any note releases that hold for one
-more review turn. See [Blocked gates](#cascades-the-bang-vocabulary) for the
-recovery path. Input starts no agent and does not clear an explicit pause or
-handoff.
+A stopped review loop opens such a question on the run. Answering it or adding
+any note releases the review hold for one more turn. When a later review
+finishes with a ready gate, it withdraws the still-unanswered question it saw,
+even if the run stops before push. The question leaves the input queue and
+appears as **Withdrawn** in the run's input history. See [Blocked
+gates](#cascades-the-bang-vocabulary) for the recovery path. Input starts no
+agent and does not clear an explicit pause or handoff.
 
 There is no dismiss verb. A question you'd rather not answer is discharged by
 answering it — "not relevant, proceed" is prose the next turn can read.

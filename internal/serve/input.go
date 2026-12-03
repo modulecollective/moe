@@ -210,8 +210,7 @@ type runInputVM struct {
 	// Question is empty on an operator note.
 	Question string
 	Text     string
-	// State is the entry's one-word status for the badge: "unanswered",
-	// "pending", or the doc that consumed it.
+	// State is the status displayed on the history badge.
 	State string
 }
 
@@ -245,6 +244,8 @@ func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runIn
 
 func entryState(e input.Entry) string {
 	switch {
+	case e.Withdrawn:
+		return "Withdrawn"
 	case e.Open():
 		return "Unanswered"
 	case e.Delivered():

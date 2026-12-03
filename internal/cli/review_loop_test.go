@@ -335,8 +335,8 @@ func TestSpentReviewAsksTheOperator(t *testing.T) {
 				t.Fatalf("open pings = %+v, want one; stderr=%q", open, stderr)
 			}
 			want := "Review stopped: " + tc.reason + tc.endMark + " Reply with direction for one more review turn, or close the run."
-			if open[0].Question != want || open[0].FirstLine() != want || open[0].AskedBy != "tele/fix-it" {
-				t.Fatalf("ping = %+v, want question %q asked by tele/fix-it", open[0], want)
+			if open[0].Question != want || open[0].FirstLine() != want || open[0].AskedBy != "tele/fix-it" || open[0].AskKind != "spent-review" {
+				t.Fatalf("ping = %+v, want spent-review question %q asked by tele/fix-it", open[0], want)
 			}
 			if !strings.Contains(stderr, "cascade: review stays blocked: "+tc.reason+"\n") ||
 				!strings.Contains(stderr, "cascade: review: asked the operator tele/fix-it#1") {

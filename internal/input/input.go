@@ -15,6 +15,7 @@
 //     needing a human.
 //   - question and text — an answered ping, which is a pending note with
 //     its context attached, delivered as the pair.
+//   - question and withdrawn — an unanswered ping kept as history.
 //
 // Nothing here holds anything. An open ping does not stop a stage turn
 // or a kick; a spent review's hold is reviewLoopHold's, read from the
@@ -24,13 +25,9 @@
 // A run may carry at most one open ping — that is what lets a reply
 // address the run rather than an id. Notes are unlimited.
 //
-// Add, Ask, Answer, MarkDelivered, and Carry each write one journal
-// commit through the shared lock/pull/push pipeline. Each reads the
-// record and rewrites it inside that lock — the file is rewritten
-// whole, so a read taken before the acquire would clobber whatever a
-// concurrent writer landed in between. None starts an agent: the commit
-// moves the journal, and the next heartbeat sweep is what picks the
-// work back up.
+// Each input mutation reads and rewrites the whole record under the
+// shared journal lock, preserving other writers' changes. Input writes
+// start no agents.
 package input
 
 import (
@@ -78,8 +75,8 @@ var (
 	ErrNotLive = errors.New("input: run is not in progress")
 )
 
-// Entry is one item in a run's input record — an operator note, an open
-// ping, or an answered ping. See the package comment for the grammar.
+// Entry is one item in a run's input record. See the package comment
+// for the grammar.
 type Entry struct {
 	// ID is one-based and dense within the file: entry n is at index
 	// n-1. Ids are per-run, so an entry's address is <project>/<run>#<id>.
@@ -88,11 +85,14 @@ type Entry struct {
 	// the run itself, at a spent review park — set on pings and empty on
 	// operator notes.
 	AskedBy string `json:"asked_by,omitempty"`
+	// AskKind identifies a harness question independently of its wording.
+	AskKind string `json:"ask_kind,omitempty"`
 	// Question is the asker's prose question, empty on an operator note.
 	Question string `json:"question,omitempty"`
 	// Text is the operator's prose — the note, or the ping's answer.
-	// Empty means the ping is still open.
 	Text string `json:"text,omitempty"`
+	// Withdrawn keeps a superseded question in history.
+	Withdrawn bool `json:"withdrawn,omitempty"`
 	// DeliveredTo names the stage doc whose turn consumed this entry.
 	// Empty means pending. Only ever set on an entry with text: an open
 	// ping delivers nothing, so it consumes nothing.
@@ -104,7 +104,7 @@ type Entry struct {
 func (e Entry) IsPing() bool { return e.Question != "" }
 
 // Open reports whether this is a ping still awaiting the operator.
-func (e Entry) Open() bool { return e.Question != "" && e.Text == "" }
+func (e Entry) Open() bool { return e.IsPing() && e.Text == "" && !e.Withdrawn }
 
 // Pending reports whether this entry has prose no turn has consumed yet.
 func (e Entry) Pending() bool { return e.Text != "" && e.DeliveredTo == "" }
@@ -128,12 +128,44 @@ func (e Entry) FirstLine() string {
 	return strings.TrimSpace(line)
 }
 
+const spentReviewAskKind = "spent-review"
+
+// OpenSpentReview reports whether this is the run's own outstanding
+// spent-review question. Older self-asks need the full harness wording.
+func (e Entry) OpenSpentReview(qualifiedRun string) bool {
+	if !e.Open() || e.AskedBy != qualifiedRun {
+		return false
+	}
+	switch e.AskKind {
+	case spentReviewAskKind:
+		return true
+	case "":
+		return hasLegacySpentReviewWording(e.Question)
+	default:
+		return false
+	}
+}
+
+func hasLegacySpentReviewWording(question string) bool {
+	for _, format := range [...]struct{ prefix, suffix string }{
+		{"Review is blocked and the loop has stopped: ", ".\nReply with direction and review gets one more turn with your answer; or kick it back by hand, or close the run."},
+		{"Review stopped: ", " Reply with direction for one more review turn, or close the run."},
+	} {
+		reason, hasPrefix := strings.CutPrefix(question, format.prefix)
+		reason, hasSuffix := strings.CutSuffix(reason, format.suffix)
+		if hasPrefix && hasSuffix && strings.TrimSpace(reason) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // File is the on-disk shape of inputs.json.
 type File struct {
 	Notes []Entry `json:"notes"`
 }
 
-// OpenPing returns the run's single unanswered ping, if it has one.
+// OpenPing returns the run's single open ping, if it has one.
 func (f File) OpenPing() (Entry, bool) {
 	for _, e := range f.Notes {
 		if e.Open() {
@@ -221,6 +253,9 @@ func (f File) validate() error {
 		if e.Text != "" && strings.TrimSpace(e.Text) == "" {
 			return fmt.Errorf("entry %d has blank text", e.ID)
 		}
+		if e.Withdrawn && (!e.IsPing() || e.Text != "" || e.Delivered()) {
+			return fmt.Errorf("entry %d is withdrawn without an unanswered, undelivered question", e.ID)
+		}
 		if e.DeliveredTo != "" && e.Text == "" {
 			return fmt.Errorf("entry %d is marked delivered with no text", e.ID)
 		}
@@ -288,6 +323,15 @@ func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Ori
 // three are the caller's cue to warn and carry on rather than fail the
 // park.
 func Ask(root, projectID, runID, askedBy, question, consent string) (Entry, error) {
+	return askQuestion(root, projectID, runID, askedBy, "", question, consent)
+}
+
+// AskSpentReview records a spent-review question on its own run.
+func AskSpentReview(root, projectID, runID, question, consent string) (Entry, error) {
+	return askQuestion(root, projectID, runID, projectID+"/"+runID, spentReviewAskKind, question, consent)
+}
+
+func askQuestion(root, projectID, runID, askedBy, kind, question, consent string) (Entry, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
 		return Entry{}, refusal.Mark(fmt.Errorf("%w: question has no text", ErrEmpty))
@@ -301,7 +345,7 @@ func Ask(root, projectID, runID, askedBy, question, consent string) (Entry, erro
 		if open, ok := f.OpenPing(); ok {
 			return File{}, "", refusal.Mark(fmt.Errorf("%w: %s/%s#%d — %s", ErrOpenPing, projectID, runID, open.ID, open.Question))
 		}
-		e = Entry{ID: len(f.Notes) + 1, AskedBy: askedBy, Question: question}
+		e = Entry{ID: len(f.Notes) + 1, AskedBy: askedBy, AskKind: kind, Question: question}
 		f.Notes = append(f.Notes, e)
 
 		ref := fmt.Sprintf("%s/%s#%d", projectID, runID, e.ID)
@@ -318,6 +362,40 @@ func Ask(root, projectID, runID, askedBy, question, consent string) (Entry, erro
 		return Entry{}, err
 	}
 	return e, nil
+}
+
+// WithdrawSpentReview withdraws the spent-review question seen by the
+// reviewer if that exact entry is still eligible. An answer or newer
+// question committed during the turn takes precedence.
+func WithdrawSpentReview(root, projectID, runID string, id int, consent string) error {
+	if id <= 0 {
+		return nil
+	}
+	qualified := projectID + "/" + runID
+	return commit(root, Path(projectID, runID), qualified, "input-withdrawn", func() (File, string, error) {
+		f, err := loadCommitted(root, projectID, runID)
+		if err != nil {
+			return File{}, "", err
+		}
+		if id > len(f.Notes) || !f.Notes[id-1].OpenSpentReview(qualified) {
+			return File{}, "", run.ErrNothingToCommit
+		}
+		md, err := run.Load(root, projectID, runID)
+		if err != nil {
+			return File{}, "", err
+		}
+		f.Notes[id-1].Withdrawn = true
+		ref := fmt.Sprintf("%s#%d", qualified, id)
+		// Omit MoE-Document so the withdrawal cannot count as a review turn.
+		return f, fmt.Sprintf("Withdraw question %s\n\n", ref) +
+			trailers.Block{
+				Run:            runID,
+				Project:        projectID,
+				Workflow:       md.Workflow,
+				Consent:        consent,
+				InputWithdrawn: ref,
+			}.String(), nil
+	})
 }
 
 // Answer fills a run's open ping with the operator's prose and commits
@@ -512,7 +590,7 @@ func CarryWithOrigin(root, srcProject, srcRun, dstProject, dstRun, consent strin
 
 		var srcIDs, dstIDs []string
 		for _, e := range carry {
-			copied := Entry{ID: len(dst.Notes) + 1, AskedBy: e.AskedBy, Question: e.Question, Text: e.Text}
+			copied := Entry{ID: len(dst.Notes) + 1, AskedBy: e.AskedBy, AskKind: e.AskKind, Question: e.Question, Text: e.Text}
 			dst.Notes = append(dst.Notes, copied)
 			srcIDs = append(srcIDs, strconv.Itoa(e.ID))
 			dstIDs = append(dstIDs, strconv.Itoa(copied.ID))
