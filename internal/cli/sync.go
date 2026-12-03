@@ -419,7 +419,7 @@ func deleteRemoteBranchForRun(root string, md *run.Metadata) error {
 	if err != nil {
 		return fmt.Errorf("load project: %w", err)
 	}
-	repo, err := push.GHRepoSpec(pj.Remote)
+	repo, err := push.GHRepoSpec(pj)
 	if err != nil {
 		return err
 	}

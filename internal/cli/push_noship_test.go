@@ -137,105 +137,111 @@ func TestPushNoShipComparesWithRegisteredDefault(t *testing.T) {
 	}
 }
 
-func TestPushRelativeProjectRemote(t *testing.T) {
+func TestPushRefusesStoredRelativeProjectRemote(t *testing.T) {
 	scratch := t.TempDir()
-	root := filepath.Join(scratch, "bureaucracy")
-	if err := os.Mkdir(root, 0o755); err != nil {
-		t.Fatal(err)
+	firstRoot := filepath.Join(scratch, "first", "bureaucracy")
+	secondRoot := filepath.Join(scratch, "second", "bureaucracy")
+	for _, path := range []string{firstRoot, filepath.Dir(secondRoot)} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	gittest.InitAt(t, root)
-	gittest.Run(t, root, "config", "--global", "protocol.file.allow", "always")
-	markBureaucracy(t, root)
-	gittest.Commit(t, root, "Initialize bureaucracy")
-	t.Chdir(root)
+	gittest.InitAt(t, firstRoot)
+	gittest.Run(t, firstRoot, "config", "--global", "protocol.file.allow", "always")
+	markBureaucracy(t, firstRoot)
+	gittest.Commit(t, firstRoot, "Initialize bureaucracy")
 	stubEditor(t)
 
 	const registered = "../tele.git"
-	origin := filepath.Join(scratch, "tele.git")
+	origin := filepath.Join(filepath.Dir(firstRoot), "tele.git")
+	decoy := filepath.Join(filepath.Dir(secondRoot), "tele.git")
 	upstream := filepath.Join(scratch, "upstream")
-	gittest.Run(t, root, "init", "--bare", "-b", "main", origin)
-	gittest.Run(t, root, "clone", origin, upstream)
-	gittest.Commit(t, upstream, "Seed registered main")
+	gittest.Run(t, firstRoot, "init", "--bare", "-b", "main", origin)
+	gittest.Run(t, firstRoot, "clone", origin, upstream)
+	seed := gittest.Commit(t, upstream, "Seed registered main")
 	gittest.Run(t, upstream, "push", "origin", "main")
+	gittest.Run(t, firstRoot, "clone", "--bare", origin, decoy)
 
-	f := &pushFixture{t: t, root: root, projectID: "tele", origin: origin}
-	out, errs, code := f.runInRoot("project", "add", registered)
-	t.Logf("moe project add %s exit %d\n%s%s", registered, code, out, errs)
-	if code != 0 {
-		t.Fatal("expected project registration")
+	pj := &project.Metadata{
+		ID: "tele", Ship: string(project.ShipMerge), Submodule: project.SubmoduleDir("tele"),
+		Remote: registered, DefaultBranch: "main",
 	}
-	pj, err := project.Load(root, f.projectID)
-	if err != nil || pj.Remote != registered {
-		t.Fatalf("want stored remote %q, got %+v (%v)", registered, pj, err)
+	gittest.Run(t, firstRoot, "submodule", "add", "-b", "main", origin, pj.Submodule)
+	writeProjectMetadata(t, firstRoot, pj)
+	gittest.Commit(t, firstRoot, "Register project with legacy relative metadata")
+	const id = "fix-it"
+	if _, err := run.New(firstRoot, pj.ID, run.Options{ID: id, Workflow: "sdlc"}); err != nil {
+		t.Fatal(err)
+	}
+	gittest.WriteAndCommit(t, firstRoot, run.ContentFilePath(pj.ID, id, "build", "code.md"), "# Code\n", "Write build canvas")
+	gittest.Run(t, firstRoot, "clone", "--recurse-submodules", firstRoot, secondRoot)
+	// Keep auto-pull from advancing the journal while the second checkout
+	// edits its local build declaration for each push route.
+	gittest.Run(t, secondRoot, "remote", "remove", "origin")
+	t.Chdir(secondRoot)
+
+	f := &pushFixture{t: t, root: secondRoot, projectID: pj.ID, origin: origin, runID: id, branch: branchPrefix + id}
+	f.writeTestGate(noShipGate)
+	var err error
+	f.clonePath, err = sandbox.Ensure(secondRoot, pj.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enrollTestClone(t, secondRoot, pj.ID, id)
+	if err := sandbox.CheckoutBranch(f.clonePath, f.branch); err != nil {
+		t.Fatal(err)
+	}
+	runRef := "refs/heads/" + f.branch
+	landed := gittest.WriteAndCommit(t, f.clonePath, "feature.txt", "landed in sibling only\n", "Add run work")
+	gittest.Run(t, f.clonePath, "push", decoy, runRef+":refs/heads/main")
+	if f.originHead() != seed || gittest.Output(t, decoy, "rev-parse", "main") != landed {
+		t.Fatal("expected only the second checkout's sibling to contain the run tip")
+	}
+	originRefs := gittest.Output(t, origin, "show-ref")
+	decoyRefs := gittest.Output(t, decoy, "show-ref")
+	cloneOrigin := gittest.Output(t, f.clonePath, "remote", "get-url", "origin")
+	diagnostic := `update the remote in projects/tele/project.json: relative local repository path "../tele.git"`
+
+	checkRefusal := func(args ...string) {
+		journal := gittest.HeadSHA(t, secondRoot)
+		cloneRefs := gittest.Output(t, f.clonePath, "show-ref")
+		out, errs, code := f.runInRoot(args...)
+		t.Logf("moe %s exit %d\n%s%s", strings.Join(args, " "), code, out, errs)
+		if code != 1 || !strings.Contains(errs, diagnostic) ||
+			!strings.Contains(errs, "Use an absolute local path or Git remote URL") {
+			t.Fatal("expected an actionable refusal of the stored relative path")
+		}
+		if f.reloadRun().Status != run.StatusInProgress || gittest.HeadSHA(t, secondRoot) != journal {
+			t.Fatal("refusal changed the run or journal")
+		}
+		if gittest.Output(t, origin, "show-ref") != originRefs || gittest.Output(t, decoy, "show-ref") != decoyRefs {
+			t.Fatal("refusal changed the registered remote or the second checkout's sibling")
+		}
+		if gittest.Output(t, f.clonePath, "show-ref") != cloneRefs ||
+			gittest.Output(t, f.clonePath, "remote", "get-url", "origin") != cloneOrigin {
+			t.Fatal("refusal changed the clone refs or configured origin")
+		}
+		if _, err := os.Stat(filepath.Join(f.clonePath, ".git", "FETCH_HEAD")); !os.IsNotExist(err) {
+			t.Fatalf("expected no fetch, stat FETCH_HEAD: %v", err)
+		}
 	}
 
-	openRun := func(t *testing.T, id, gate string) *pushFixture {
-		t.Helper()
-		f := &pushFixture{t: t, root: root, projectID: pj.ID, origin: origin, runID: id, branch: branchPrefix + id}
-		if _, err := run.New(root, f.projectID, run.Options{ID: id, Workflow: "sdlc"}); err != nil {
-			t.Fatal(err)
-		}
-		gittest.WriteAndCommit(t, root, run.ContentFilePath(f.projectID, id, "build", "code.md"), "# Code\n", "Write build canvas")
-		f.writeTestGate(gate)
-		var err error
-		f.clonePath, err = sandbox.Ensure(root, f.projectID, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		enrollTestClone(t, root, f.projectID, id)
-		if err := sandbox.CheckoutBranch(f.clonePath, f.branch); err != nil {
-			t.Fatal(err)
-		}
-		return f
+	target := pj.ID + "/" + id
+	checkRefusal("sdlc", "push", target)
+	f.writeTestGate(plainReadyGate)
+	shipTip := gittest.WriteAndCommit(t, f.clonePath, "ship.txt", "ready to ship\n", "Advance run beyond both remotes")
+	checkRefusal("sdlc", "push", "--merge", target)
+	checkRefusal("sdlc", "push", "--pr", target)
+
+	pj.Remote = origin
+	writeProjectMetadata(t, secondRoot, pj)
+	gittest.Commit(t, secondRoot, "Correct the saved project remote")
+	out, errs, code := f.runInRoot("sdlc", "push", "--merge", target)
+	t.Logf("retry moe sdlc push --merge %s exit %d\n%s%s", target, code, out, errs)
+	if code != 0 || f.reloadRun().Status != run.StatusMerged || f.originHead() != shipTip ||
+		f.originHasRef(runRef) || gittest.Output(t, decoy, "show-ref") != decoyRefs {
+		t.Fatal("expected the corrected registration to ship only to the intended repository")
 	}
-
-	t.Run("no ship", func(t *testing.T) {
-		f := openRun(t, "no-ship", noShipGate)
-		t.Chdir(f.clonePath)
-		base := f.originHead()
-		tip := gittest.WriteAndCommit(t, f.clonePath, "no-ship.txt", "run-only work\n", "Add run-only work")
-		runRef := "refs/heads/" + f.branch
-		out, errs, code := f.runInRoot("sdlc", "push", "tele/no-ship")
-		t.Logf("moe sdlc push tele/no-ship exit %d\n%s%s", code, out, errs)
-		inspection := base + ".." + runRef
-		if code != 1 || f.reloadRun().Status != run.StatusInProgress ||
-			!strings.Contains(errs, "1 commit(s) ahead of registered default branch \"main\"") ||
-			!strings.Contains(errs, "`git log "+inspection+"`") {
-			t.Fatal("expected refusal naming the run-only commit range")
-		}
-		if got := gittest.Output(t, f.clonePath, "log", "--format=%H", inspection); got != tip {
-			t.Fatalf("inspection lists %s, want %s", got, tip)
-		}
-		if f.originHead() != base || f.originHasRef(runRef) {
-			t.Fatal("no-ship refusal changed the registered remote")
-		}
-
-		gittest.Run(t, upstream, "fetch", f.clonePath, runRef)
-		gittest.Run(t, upstream, "merge", "--ff-only", "FETCH_HEAD")
-		gittest.Run(t, upstream, "push", "origin", "main")
-		out, errs, code = f.runInRoot("sdlc", "push", "tele/no-ship")
-		t.Logf("moe sdlc push tele/no-ship exit %d\n%s%s", code, out, errs)
-		if code != 0 || f.reloadRun().Status != run.StatusClosed ||
-			!strings.Contains(out, "no project change to ship — closed "+f.branch) {
-			t.Fatal("expected no-ship close after upstream landed the run commit")
-		}
-		if f.originHead() != tip || f.originHasRef(runRef) {
-			t.Fatal("no-ship close changed the registered remote")
-		}
-	})
-
-	t.Run("merge route", func(t *testing.T) {
-		f := openRun(t, "ordinary-merge", plainReadyGate)
-		gittest.WriteAndCommit(t, f.clonePath, "merge.txt", "ordinary work\n", "Add ordinary work")
-		out, errs, code := f.runInRoot("sdlc", "push", "tele/ordinary-merge")
-		t.Logf("moe sdlc push tele/ordinary-merge exit %d\n%s%s", code, out, errs)
-		if code != 0 || f.reloadRun().Status != run.StatusMerged {
-			t.Fatal("expected ordinary merge to the relative project remote")
-		}
-		if f.originHasRef("refs/heads/"+f.branch) || gittest.Output(t, origin, "show", "main:merge.txt") != "ordinary work" {
-			t.Fatal("expected ordinary work on main and the temporary branch removed")
-		}
-	})
 }
 
 // TestPushNoShipGateClosesRun is the headline path: a bureaucracy-only
@@ -417,11 +423,17 @@ func TestPushNoShipExactRunRef(t *testing.T) {
 				f.requireNoShipVerificationRefusal(tc.diagnostic, args)
 				return
 			}
-			gittest.Run(t, f.origin, "update-ref", "-d", "refs/heads/main")
+			pj, err := project.Load(f.root, f.projectID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pj.Remote = "../tele.git"
+			writeProjectMetadata(t, f.root, pj)
+			gittest.Commit(t, f.root, "Set a legacy relative remote")
 			out, errs, code := f.runInRoot(args...)
 			t.Logf("moe %s exit %d\n%s%s", strings.Join(args, " "), code, out, errs)
 			if code != 0 || f.reloadRun().Status != run.StatusClosed {
-				t.Fatal("expected an absent branch to close even with no fetchable default")
+				t.Fatal("expected an absent branch to close even with a legacy relative remote")
 			}
 		})
 	}

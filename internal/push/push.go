@@ -26,6 +26,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/sync"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -415,7 +416,11 @@ func clearSandboxConfigLock(clonePath string) error {
 // project's remote URL. Accepts HTTPS
 // (https://github.com/owner/repo[.git]) and SSH
 // (git@github.com:owner/repo[.git]) forms.
-func GHRepoSpec(remote string) (string, error) {
+func GHRepoSpec(pj *project.Metadata) (string, error) {
+	remote, err := pj.RegisteredRemote()
+	if err != nil {
+		return "", err
+	}
 	s := strings.TrimSuffix(remote, ".git")
 	// SSH form: git@host:owner/repo
 	if i := strings.Index(s, "@"); i >= 0 {

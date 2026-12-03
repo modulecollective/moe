@@ -385,8 +385,6 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	if opts.Headless {
 		remoteGit = push.RemoteGit{Context: ctx, Timeout: headlessPushGitTimeout}
 	}
-	remote := project.ResolveRemote(root, pj.Remote)
-
 	// A bureaucracy-only run can close once its branch is verified.
 	// Both ship routes bypass origin setup, rebase, hooks and publication.
 	if shipNone {
@@ -394,7 +392,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			moePrintln(stderr, "push: test declares no ship; keeping the existing PR")
 			return 1, nil
 		}
-		if code := verifyNoShipBranch(md, remoteGit, clonePath, branch, remote, pj.DefaultBranch, stderr); code != 0 {
+		if code := verifyNoShipBranch(md, pj, remoteGit, clonePath, branch, stderr); code != 0 {
 			return code, nil
 		}
 		if pushInterrupted(ctx, stderr) {
@@ -404,6 +402,11 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	}
 	if err := push.CheckBranchHasCommits(clonePath, branch, pj.DefaultBranch, md.Workflow); err != nil {
 		moePrintf(stderr, "%v\n", err)
+		return 1, nil
+	}
+	remote, err := pj.RegisteredRemote()
+	if err != nil {
+		moePrintf(stderr, "push: %v\n", err)
 		return 1, nil
 	}
 	if err := push.EnsureOrigin(clonePath, remote); err != nil {
@@ -488,7 +491,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		if pushInterrupted(ctx, stderr) {
 			return exitInterrupted, nil
 		}
-		if err := remoteGit.PushBranch(clonePath, branch, pj.Remote, force, stdout, stderr); err != nil {
+		if err := remoteGit.PushBranch(clonePath, branch, remote, force, stdout, stderr); err != nil {
 			moePrintf(stderr, "%v\n", err)
 			if transferOutcomeUnknown(err) {
 				route := "merge"
@@ -552,7 +555,7 @@ var errFFRetryable = errors.New("ff-push rejected: origin default advanced durin
 
 // verifyNoShipBranch requires evidence that the run has no commits to ship.
 // An unknown count holds the run because closing can reclaim its sandbox.
-func verifyNoShipBranch(md *run.Metadata, remoteGit push.RemoteGit, clonePath, branch, remote, defaultBranch string, stderr io.Writer) int {
+func verifyNoShipBranch(md *run.Metadata, pj *project.Metadata, remoteGit push.RemoteGit, clonePath, branch string, stderr io.Writer) int {
 	reportError := func(err error) int {
 		moePrintf(stderr, "push: test gate declares `ship: none`, but %q's commit count could not be computed: %v\n", branch, err)
 		moePrintf(stderr, "       after resolving the error, retry `moe %s push %s/%s`\n", md.Workflow, md.Project, md.ID)
@@ -570,7 +573,11 @@ func verifyNoShipBranch(md *run.Metadata, remoteGit push.RemoteGit, clonePath, b
 	if _, err := git.ResolveCommit(clonePath, runRef); err != nil {
 		return reportError(fmt.Errorf("resolve run ref %s: %w", runRef, err))
 	}
-	tip, err := remoteGit.FetchRegisteredDefault(clonePath, remote, defaultBranch)
+	remote, err := pj.RegisteredRemote()
+	if err != nil {
+		return reportError(err)
+	}
+	tip, err := remoteGit.FetchRegisteredDefault(clonePath, remote, pj.DefaultBranch)
 	if err != nil {
 		return reportError(err)
 	}
@@ -579,7 +586,7 @@ func verifyNoShipBranch(md *run.Metadata, remoteGit push.RemoteGit, clonePath, b
 		return reportError(err)
 	}
 	if ahead > 0 {
-		moePrintf(stderr, "push: test gate declares `ship: none`, but %q has %d commit(s) ahead of registered default branch %q\n", branch, ahead, defaultBranch)
+		moePrintf(stderr, "push: test gate declares `ship: none`, but %q has %d commit(s) ahead of registered default branch %q\n", branch, ahead, pj.DefaultBranch)
 		moePrintf(stderr, "       in the sandbox at %s, `git log %s..%s` lists them\n"+
 			"       to ship them, remove `\"ship\":\"none\"` from build's test.md gate and re-run push\n"+
 			"       to verify a no-ship close, re-run `moe %s build %s/%s`\n",
@@ -682,7 +689,7 @@ func openPRPath(ctx context.Context, root string, md *run.Metadata, pj *project.
 	if pushInterrupted(ctx, stderr) {
 		return exitInterrupted
 	}
-	ghRepo, err := push.GHRepoSpec(pj.Remote)
+	ghRepo, err := push.GHRepoSpec(pj)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1

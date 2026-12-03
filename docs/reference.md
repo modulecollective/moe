@@ -101,8 +101,8 @@ recent journal activity in that project and workflow.
 - `moe init [--remote <url>] [dir]` creates a bureaucracy in the explicit
   directory, otherwise `$MOE_HOME` if set, otherwise the current directory.
 - `moe project add <repo-url>` registers a target project with `merge` as its
-  ship route. MoE resolves relative local repository paths from the bureaucracy
-  root. Existing projects keep their settings.
+  ship route. Supply a Git remote URL (including SCP-style SSH) or an absolute
+  local repository path.
 - `moe project list` lists registered projects with their mode and ship route.
 - `moe project mode <id> [paused|auto]` reads or sets a project's mode, the
   standing cap on what the heartbeat may start there. See [Project Mode And Ship
@@ -1140,6 +1140,14 @@ when recovery needs that mirror.
 ### After An Upgrade
 
 These notes apply only to state or processes left by an older MoE binary.
+
+If a registered project's `remote` is a relative local path, operations that
+contact that remote refuse. Verify the intended repository, then update
+`remote` in `projects/<id>/project.json` to its Git URL or absolute path. If
+`.gitmodules` also contains a relative local path for that project, update its
+URL to the same endpoint and run
+`git submodule sync -- projects/<id>/src` to refresh local Git configuration.
+Commit the updated registration before retrying.
 
 Restart serve after upgrading to use the shared [MoE
 conversation](workflows.md#moe-conversation). It has its own history and

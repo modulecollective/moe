@@ -142,7 +142,7 @@ func pulseGitHubContext(sc *pulseScan, projectID, currentRunID string, stderr io
 		moePrintf(stderr, "pulse: github context: load project %s: %v\n", projectID, err)
 		return ""
 	}
-	repo, err := push.GHRepoSpec(pj.Remote)
+	repo, err := push.GHRepoSpec(pj)
 	if err != nil {
 		moePrintf(stderr, "pulse: github context: %v\n", err)
 		return ""

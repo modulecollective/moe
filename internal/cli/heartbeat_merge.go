@@ -116,7 +116,7 @@ func (g *heartbeatGate) mergeOne(p *ownedPRChecks, now time.Time, log io.Writer)
 		g.refused(p, head, now, "could not read the project: "+err.Error())
 		return
 	}
-	repo, err := push.GHRepoSpec(pj.Remote)
+	repo, err := push.GHRepoSpec(pj)
 	if err != nil {
 		g.refused(p, head, now, err.Error())
 		return

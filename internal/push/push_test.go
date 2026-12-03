@@ -9,8 +9,18 @@ import (
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/sandbox"
 )
+
+func TestGHRepoSpecRefusesStoredRelativeRemote(t *testing.T) {
+	// A relative path can also match the owner/repo parser's SSH pattern.
+	pj := &project.Metadata{ID: "repo", Remote: "../git@host:owner/repo.git"}
+	if repo, err := GHRepoSpec(pj); repo != "" || err == nil ||
+		!strings.Contains(err.Error(), "update the remote in projects/repo/project.json") {
+		t.Fatalf("GHRepoSpec = %q, %v; want a refusal naming the saved remote setting", repo, err)
+	}
+}
 
 // TestFilterSandboxBindMountsDropsCharDevices pins the bind-mount
 // carve-out: a status entry whose on-disk file is a character device

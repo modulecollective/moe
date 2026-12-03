@@ -70,9 +70,12 @@ func Dir(id string) string {
 }
 
 // Register adds the repo at url as a submodule of the bureaucracy at root and
-// writes projects/<id>/project.json. Relative paths are based at the
-// bureaucracy's absolute root.
+// writes projects/<id>/project.json. The remote must be a Git URL or an
+// absolute local path.
 func Register(root, url string, opts Options) (*Metadata, error) {
+	if err := validateRemote(url); err != nil {
+		return nil, fmt.Errorf("project: %w", err)
+	}
 	id, err := deriveID(url)
 	if err != nil {
 		return nil, err
@@ -91,13 +94,12 @@ func Register(root, url string, opts Options) (*Metadata, error) {
 		return nil, fmt.Errorf("project: %s already exists", projectJSONPath)
 	}
 
-	endpoint := ResolveRemote(root, url)
-	branch, err := detectDefaultBranch(endpoint)
+	branch, err := detectDefaultBranch(url)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := git.Run(root, "submodule", "add", "-b", branch, "--", endpoint, submodulePath); err != nil {
+	if err := git.Run(root, "submodule", "add", "-b", branch, "--", url, submodulePath); err != nil {
 		return nil, fmt.Errorf("project: git submodule add: %w", err)
 	}
 
@@ -227,16 +229,22 @@ func deriveID(url string) (string, error) {
 	return trimmed, nil
 }
 
-// ResolveRemote anchors local relative paths at the bureaucracy root before
-// Git uses them from another directory. Metadata keeps the registered spelling.
-func ResolveRemote(root, remote string) string {
+// RegisteredRemote returns the saved endpoint for operations that need to
+// contact it. Older records can still be loaded for local-only operations.
+func (md *Metadata) RegisteredRemote() (string, error) {
+	if err := validateRemote(md.Remote); err != nil {
+		return "", fmt.Errorf("project: update the remote in %s: %w", filepath.Join(Dir(md.ID), "project.json"), err)
+	}
+	return md.Remote, nil
+}
+
+func validateRemote(remote string) error {
 	colon, slash := strings.IndexByte(remote, ':'), strings.IndexByte(remote, '/')
 	// Git recognizes URLs and scp-style remotes by a colon before any slash.
-	if remote == "" || filepath.IsAbs(remote) || (colon >= 0 && (slash < 0 || colon < slash)) {
-		return remote
+	if filepath.IsAbs(remote) || (colon >= 0 && (slash < 0 || colon < slash)) {
+		return nil
 	}
-	// Preserve path components so Git resolves ".." after following symlinks.
-	return strings.TrimRight(root, string(filepath.Separator)) + string(filepath.Separator) + remote
+	return fmt.Errorf("relative local repository path %q. Use an absolute local path or Git remote URL", remote)
 }
 
 // detectDefaultBranch asks the remote which ref HEAD points at, so we don't

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/project"
 )
 
@@ -28,6 +30,80 @@ func writeProjectMetadata(t *testing.T, root string, md *project.Metadata) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "project.json"), b, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestProjectAddRemotePaths(t *testing.T) {
+	root := newMoeHome(t)
+	t.Chdir(root)
+	gittest.Commit(t, root, "Initialize bureaucracy")
+	gittest.Run(t, root, "config", "--global", "protocol.file.allow", "always")
+
+	origin := filepath.Join(filepath.Dir(root), "tele.git")
+	upstream := t.TempDir()
+	gittest.Run(t, root, "init", "--bare", "-b", "main", origin)
+	gittest.Run(t, root, "clone", origin, upstream)
+	seed := gittest.Commit(t, upstream, "Seed registered main")
+	gittest.Run(t, upstream, "push", "origin", "main")
+	gittest.Run(t, root, "clone", "--bare", origin, "dot.git")
+	gittest.Run(t, root, "clone", "--bare", origin, "bare.git")
+	journal := gittest.HeadSHA(t, root)
+	configPath := filepath.Join(root, ".git", "config")
+	config, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, remote := range []string{"../tele.git", "./dot.git", "bare.git"} {
+		t.Run(remote, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := Run([]string{"project", "add", remote}, &stdout, &stderr)
+			t.Logf("moe project add %s exit %d\n%s%s", remote, code, &stdout, &stderr)
+			if code != 1 || !strings.Contains(stderr.String(), "relative local repository path "+strconv.Quote(remote)) ||
+				!strings.Contains(stderr.String(), "Use an absolute local path or Git remote URL") {
+				t.Fatal("expected an actionable relative path refusal")
+			}
+			if gittest.HeadSHA(t, root) != journal ||
+				gittest.Output(t, root, "ls-files", "--stage", "--", ".gitmodules", "projects") != "" {
+				t.Fatal("refusal wrote a commit or added project paths to the index")
+			}
+			for _, path := range []string{".gitmodules", "projects", ".git/modules"} {
+				if _, err := os.Stat(filepath.Join(root, path)); !os.IsNotExist(err) {
+					t.Fatalf("registration left %s on disk, stat: %v", path, err)
+				}
+			}
+			if after, err := os.ReadFile(configPath); err != nil || !bytes.Equal(after, config) {
+				t.Fatalf("registration changed the local Git config, read: %v", err)
+			}
+		})
+	}
+
+	for id, remote := range map[string]string{
+		"tele":  origin,
+		"ssh":   "git@example.invalid:owner/ssh.git",
+		"https": "https://example.invalid/owner/https.git",
+	} {
+		t.Run(id, func(t *testing.T) {
+			if remote != origin {
+				addInsteadOfRewrite(t, remote, origin)
+			}
+			var stdout, stderr bytes.Buffer
+			code := Run([]string{"project", "add", remote}, &stdout, &stderr)
+			t.Logf("moe project add %s exit %d\n%s%s", remote, code, &stdout, &stderr)
+			if code != 0 || gittest.Output(t, root, "log", "-1", "--format=%s") != "Register project "+id {
+				t.Fatal("expected a registration commit")
+			}
+			pj, err := project.Load(root, id)
+			if err != nil || pj.Remote != remote || pj.DefaultBranch != "main" {
+				t.Fatalf("expected the supplied remote and discovered main, got %+v (%v)", pj, err)
+			}
+			if url := gittest.Output(t, root, "config", "-f", ".gitmodules", "--get", "submodule."+pj.Submodule+".url"); url != remote {
+				t.Fatalf("submodule URL = %q, want %q", url, remote)
+			}
+			wantEntry := "160000 commit " + seed + "\t" + pj.Submodule
+			if got := gittest.Output(t, root, "ls-tree", "HEAD", pj.Submodule); got != wantEntry {
+				t.Fatalf("gitlink = %q, want %q", got, wantEntry)
+			}
+		})
 	}
 }
 
