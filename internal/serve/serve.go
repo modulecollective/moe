@@ -800,8 +800,8 @@ type serveVM struct {
 	Sweeps switchVM
 }
 
-// serveStatus is the serve page's and the Board's status line: armed or
-// not, then the next sweep and uptime, then whatever is wrong.
+// serveStatus is the serve page's status line: armed or not, then the
+// next sweep and uptime, then whatever is wrong.
 func serveStatus(p servePanelVM) statusVM {
 	st := statusVM{Label: "Unarmed", Dot: "dot-idle"}
 	if p.Armed {
@@ -853,10 +853,12 @@ func serveExceptions(p servePanelVM) []string {
 	return out
 }
 
-// boardStatus is the Board header's status line.
+// boardStatus is the Board header's status line after the project counts.
+// Serve's own state is not on it: the nav's status block shows that on
+// every page.
 func (s *Server) boardStatus(now time.Time, rows []dash.Row) boardStatusVM {
 	pulse := s.pulseView(now, rows)
-	vm := boardStatusVM{Serve: serveStatus(s.activity.panel(now)), LastRun: pulse.LastRun, Quota: pulse.Quota}
+	vm := boardStatusVM{LastRun: pulse.LastRun, Quota: pulse.Quota}
 	if last := dash.LastPulse(rows); last != nil {
 		vm.LastWhen, _ = relTime(now, last.When)
 	}

@@ -63,8 +63,7 @@ func reviewLoopSpent(root string, md *run.Metadata, canvas string) string {
 // run already has a question in front of the operator, and one open
 // ping per run stays the rule.
 func askSpentReview(root string, md *run.Metadata, reason string, stderr io.Writer) {
-	question := "Review is blocked and the loop has stopped: " + reason + ".\n" +
-		"Reply with direction and review gets one more turn with your answer; or kick it back by hand, or close the run."
+	question := "Review stopped: " + reason + ". Reply with direction for one more review turn, or close the run."
 	e, err := input.Ask(root, md.Project, md.ID, md.Project+"/"+md.ID, question, walkConsent())
 	if errors.Is(err, input.ErrOpenPing) {
 		moePrintf(stderr, "cascade: review: operator already has an open question on this run\n")

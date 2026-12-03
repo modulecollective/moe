@@ -854,16 +854,17 @@ rebase stopped in the bureaucracy root reads `rebase paused` (or the operation's
 name) ahead of the queue, and the Console names the way out, because every moe
 commit refuses until it is finished or aborted. The count and the pause come
 from git at render, so they are honest about a serve that has crashed or was
-never running; the rest comes from the pusher's own record. On the web the
-Board's status line carries the same facts, and every page's side nav shows
-serve's state; pages update while visible and on return to the tab. Without
-JavaScript, reload refreshes status. The nav status links to `/serve` for the
-trace of recent tick decisions and failed sweep output tails. Repeated identical
-tick decisions can share one row, dated by the latest tick and showing the count
-and first occurrence (for example, `48 ticks, first 4h ago`). Quiet ticks add no
-rows, and a sweep event separates groups. That trace is the running process's
-memory rather than history — a restart starts it over, and the durable record of
-a sweep is still the run it opened.
+never running; the rest comes from the pusher's own record. On the web every
+page's side nav shows serve's state with the same facts, and `/serve`'s status
+line adds the uptime and host; the Board's status line leaves them to the nav
+and leads with the project counts. Pages update while visible and on return to
+the tab. Without JavaScript, reload refreshes status. The nav status links to
+`/serve` for the trace of recent tick decisions and failed sweep output tails.
+Repeated identical tick decisions can share one row, dated by the latest tick
+and showing the count and first occurrence (for example, `48 ticks, first 4h
+ago`). Quiet ticks add no rows, and a sweep event separates groups. That trace
+is the running process's memory rather than history — a restart starts it over,
+and the durable record of a sweep is still the run it opened.
 
 The tick decides nothing. It only asks the question you used to ask by typing a
 verb — everything about what a sweep may *do* is unchanged, including the

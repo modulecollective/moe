@@ -12,9 +12,8 @@
   </div>
 </header>
 {{template "board_sections" .}}
-<footer class="page-footer">{{.ProjectCount}} project{{if ne .ProjectCount 1}}s{{end}}, {{.ActiveProjects}} with active runs</footer>
 {{template "shell_close" $.Shell}}{{end}}
-{{define "board_status"}}<p class="status-line" id="board-status" data-live>{{template "status" .Status.Serve}}{{with .Status.LastRun}} · Last sweep <a href="/run/{{.}}">{{.}}</a> {{$.Status.LastWhen}}{{end}}{{with .Status.Quota}} · {{.}}{{end}}</p>{{end}}
+{{define "board_status"}}<p class="status-line" id="board-status" data-live>{{.ProjectCount}} project{{if ne .ProjectCount 1}}s{{end}}, {{.ActiveProjects}} with active runs{{with .Status.LastRun}} · Last sweep <a href="/run/{{.}}">{{.}}</a> {{$.Status.LastWhen}}{{end}}{{with .Status.Quota}} · {{.}}{{end}}</p>{{end}}
 {{define "board_sections"}}
 {{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
 {{template "rowsection" (dict "ID" "intents" "Title" "Intents" "Rows" .Intents "Empty" "No intents")}}

@@ -23,10 +23,13 @@ func TestDashRendersLinkifiedNotes(t *testing.T) {
 			{Project: "moe", Run: "head", Note: "sdlc:merged · spawned → moe/pulse-child",
 				Bucket: dash.BucketCompletedRuns, When: now.Add(-time.Hour)},
 			// Qualified spawned target → links as-is.
+			// An active row renders Detail (the note after the stage) beside
+			// its stage pill; the lineage there links the same way.
 			{Project: "alpha", Run: "worker", Note: "sdlc:code · spawned → beta/child-run",
+				Workflow: "sdlc", Stage: "code", Detail: "spawned → beta/child-run",
 				Bucket: dash.BucketActiveRuns, When: now},
 			// Free text with HTML metachars → escaped, no anchor.
-			{Project: "moe", Run: "plain", Note: "pull: <b>rebalance</b> now",
+			{Project: "moe", Run: "plain", Note: "pull: <b>rebalance</b> now", Detail: "pull: <b>rebalance</b> now",
 				Bucket: dash.BucketActiveRuns, When: now.Add(-2 * time.Hour)},
 		}, 1, 1, nil, nil
 	}
@@ -69,6 +72,7 @@ func TestProjectHubRendersLinkifiedNotes(t *testing.T) {
 	gather := func(string) ([]dash.Row, int, int, []int, error) {
 		return []dash.Row{
 			{Project: "alpha", Run: "fix-1", Note: "sdlc:code · spawned → alpha/downstream",
+				Workflow: "sdlc", Stage: "code", Detail: "spawned → alpha/downstream",
 				Bucket: dash.BucketActiveRuns, When: time.Now()},
 		}, 1, 1, nil, nil
 	}

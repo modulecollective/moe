@@ -20,8 +20,7 @@
 .msg-actions { display: flex; gap: .15rem; margin-top: .35rem; opacity: 0; transition: opacity .12s; }
 .moe-entry:hover .msg-actions, .moe-entry:focus-within .msg-actions, .moe-entry.latest .msg-actions { opacity: 1; }
 @media (hover: none) { .msg-actions { opacity: 1; } .code-copy { opacity: 1; } }
-.icon-btn { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); cursor: pointer; }
-.icon-btn:hover { background: var(--hover); color: var(--fg); }
+.moe-timeline .icon-btn { width: 1.9rem; height: 1.9rem; }
 .icon-btn.done { color: var(--live); }
 .moe-tools { color: var(--muted); font-size: .85rem; margin: .4rem 0 1rem; }
 .moe-tools > summary { cursor: pointer; list-style: none; }

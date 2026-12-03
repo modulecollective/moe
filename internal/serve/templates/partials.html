@@ -62,8 +62,7 @@
 </header>
 <nav class="nav" id="nav" aria-label="Main">
   <div class="nav-head">
-    <a class="wordmark" href="/"><span class="art">▓▒░</span> MoE <span class="art">░▒▓</span></a>
-    <button class="icon-btn" id="nav-rail" type="button" aria-label="Collapse navigation" title="Collapse navigation">{{template "icon" "rail"}}</button>
+    <a class="wordmark wordmark-full" href="/"><span class="art">▓▒░</span> MINISTRY OF EVERYTHING <span class="art">░▒▓</span></a>
     <button class="icon-btn nav-close" id="nav-close" type="button" aria-label="Close navigation">{{template "icon" "close"}}</button>
   </div>
   <form class="nav-search" role="search" method="get" action="/search">
@@ -90,7 +89,7 @@
   <div class="nav-foot">
     {{template "nav_status" .}}
     <div class="foot-row">
-      <span>Theme</span>
+      <button class="icon-btn" id="nav-rail" type="button" aria-label="Collapse navigation" title="Collapse navigation">{{template "icon" "rail"}}</button>
       <div class="segmented small" role="group" aria-label="Theme" id="theme-toggle">
         <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
         <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
@@ -169,9 +168,9 @@
 {{define "when"}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}{{end}}
 
 {{define "runrow"}}<li class="row">
-  <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
-  <span class="note">{{.Note}}</span>
-  <span class="row-meta">{{if .StageBlocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{template "status" .Status}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{template "when" .}}</span>
+  <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{with .StagePill}}<span class="badge badge-stage">{{.}}</span>{{end}}
+  {{if or .Note (not .StagePill)}}<span class="note">{{.Note}}</span>{{end}}
+  <span class="row-meta">{{if .StageBlocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{range .Marks}}<span class="badge badge-mark">{{.}}</span>{{end}}{{template "status" .Status}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{template "when" .}}</span>
 </li>{{end}}
 
 {{/* A board section: id, title, rows, empty text, optional action link. */}}

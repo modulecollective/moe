@@ -65,6 +65,39 @@ type dashRowVM struct {
 	// the status display's words.
 	Status       statusVM
 	StageBlocked bool
+	// StagePill is an ACTIVE row's "<workflow> · <stage>", shown as a pill
+	// after the slug in place of the note; Note then holds only
+	// dash.Row.Detail. Empty on every other row, which keeps its note.
+	StagePill string
+	// Marks are an ACTIVE row's input and reap marks as pill labels.
+	Marks []string
+}
+
+// statusAgeRE matches the age a live status already states ("Running
+// build 2m ago"); a row whose status carries one shows no second time.
+var statusAgeRE = regexp.MustCompile(`\b(?:\d+[mhd] ago|just now)\b`)
+
+// activeRowVM composes an ACTIVE row from dash.Row's fields rather than
+// its note: the stage as a pill, the marks as pills, the rest as text.
+// The running marker is dropped, since the status beside it says so.
+func activeRowVM(row *dashRowVM, r dash.Row) {
+	row.StagePill = r.Stage
+	if r.Workflow != "" {
+		row.StagePill = r.Workflow + " · " + r.Stage
+	}
+	row.Note = noteHTML(r.Project, r.Detail)
+	if r.AwaitingAnswer {
+		row.Marks = append(row.Marks, "Question")
+	}
+	if r.PendingInput {
+		row.Marks = append(row.Marks, "Input pending")
+	}
+	if r.Unfinished {
+		row.Marks = append(row.Marks, "Unfinished")
+	}
+	if statusAgeRE.MatchString(row.Status.Detail) {
+		row.WhenText, row.WhenTitle = "", ""
+	}
 }
 
 // agentMark decides whether a row wears the `agent` badge and what its
@@ -132,6 +165,7 @@ func newRowBuckets(now time.Time, rows []dash.Row, topCap int) rowBuckets {
 		row.Agent, row.AgentTitle = agentMark(r)
 		switch r.Bucket {
 		case dash.BucketActiveRuns:
+			activeRowVM(&row, r)
 			out.Active = append(out.Active, row)
 		case dash.BucketIntents:
 			out.Intents = append(out.Intents, row)
@@ -513,14 +547,13 @@ type dashVM struct {
 	Pulse          pulseVM
 	ProjectCount   int
 	ActiveProjects int
-	// Status is the board's status line: serve's state, the last sweep and
-	// quota admission.
+	// Status is the rest of the board's status line after the project
+	// counts: the last sweep and quota admission.
 	Status boardStatusVM
 }
 
 // boardStatusVM is the Board header's status line.
 type boardStatusVM struct {
-	Serve    statusVM
 	LastRun  string
 	LastWhen string
 	Quota    string

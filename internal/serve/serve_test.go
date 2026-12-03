@@ -861,7 +861,7 @@ func TestIdeaPageRendersActionsForInProgressIdea(t *testing.T) {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	body := htmlSection(t, rr.Body.String(), `<main class="main" id="main">`, "</main>")
-	assertTitled(t, body, "Edit the text.", "License the machine to start this idea as a sdlc run", "License one design turn", "Close this capture")
+	assertTitled(t, body, "Edit the text.", "Let MoE start this idea as a sdlc run", "Let MoE run the design stage", "Close this and take it off the board")
 	for _, want := range []string{
 		`id="actions"`,
 		`href="/run/alpha/my-idea/edit"`,
@@ -1080,7 +1080,7 @@ func TestRunPageRendersTheAdvanceMark(t *testing.T) {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	body := rr.Body.String()
-	assertTitled(t, body, "Approve the code canvas.", "Close without shipping")
+	assertTitled(t, body, "Approve the code stage as it stands.", "Close this run without shipping")
 	for _, want := range []string{
 		`action="/run/alpha/fix-it/advance"`,
 		`>Advance</button>`,
@@ -2156,7 +2156,7 @@ func TestNewDashVMCaptureSessionRowIsActive(t *testing.T) {
 	now := time.Now().UTC()
 	rows := []dash.Row{
 		{Project: "tele", Run: "sharpen-me", Bucket: dash.BucketActiveRuns, When: now,
-			Note: "intent:edit --chat [running]", Stage: dash.IntentDocID, RunningDoc: dash.IntentDocID},
+			Note: "intent:edit --chat [running]", Detail: "edit --chat", Stage: dash.IntentDocID, RunningDoc: dash.IntentDocID},
 		{Project: "tele", Run: "sharpen-me", Bucket: dash.BucketIntents, Note: "Sharpen me"},
 	}
 	vm := newDashVM(now, rows, 1, 1, dash.CompletedCap)

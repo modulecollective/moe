@@ -150,6 +150,16 @@ type Row struct {
 	Control string
 	// StageBlocked is supplied by workflow observation, after live suppression.
 	StageBlocked bool
+	// AwaitingAnswer, PendingInput and Unfinished are an ACTIVE row's
+	// " · ask?", " · input" and " · unfinished" marks as facts, set where
+	// BuildRows appends them to Note; the web renders them as pills.
+	AwaitingAnswer, PendingInput, Unfinished bool
+	// Detail is the rest of an ACTIVE row's note once the workflow, stage,
+	// running marker and those three marks are taken out: a PR number, a
+	// close? hint, the @workspace label, spawn lineage. Empty elsewhere.
+	// Note stays the terminal's whole line; Detail is for surfaces that
+	// show the rest as separate fields.
+	Detail string
 }
 
 // NextDecision is the per-run "what's next" decision the caller
@@ -264,7 +274,7 @@ func BuildRows(in Inputs) ([]Row, error) {
 		if row, ok := captureSessionRow(md, in.SessionDocsByRun[runKey], in.SessionWhenByRun[runKey], last); ok {
 			rows = append(rows, row)
 		}
-		b, note, stage, runningDoc := classify(md, byRunKey, in.Index, in.SessionDocsByRun[runKey], in.NextByRun, in.PRCIByRun[runKey])
+		b, note, stage, runningDoc, detail := classify(md, byRunKey, in.Index, in.SessionDocsByRun[runKey], in.NextByRun, in.PRCIByRun[runKey])
 		if b == BucketNone {
 			continue
 		}
@@ -273,11 +283,13 @@ func BuildRows(in Inputs) ([]Row, error) {
 		// label, which is a location rather than a thing to do. Pending
 		// prose sits beside it without the question mark: it is state the
 		// operator caused, not something asked of them.
+		var awaiting, pending, unfinished bool
 		if b == BucketActiveRuns {
-			if in.AwaitingAnswer[runKey] {
+			awaiting, pending = in.AwaitingAnswer[runKey], in.PendingInput[runKey]
+			if awaiting {
 				note = note + " · ask?"
 			}
-			if in.PendingInput[runKey] {
+			if pending {
 				note = note + " · input"
 			}
 			// The reap's tombstone, and the sweep will not re-offer the
@@ -290,6 +302,7 @@ func BuildRows(in Inputs) ([]Row, error) {
 			// otherwise. It describes the unfinished outcome, not its cause;
 			// the run page points to the evidence.
 			if md.Reaped != nil {
+				unfinished = true
 				note = note + " · unfinished"
 			}
 		}
@@ -300,17 +313,22 @@ func BuildRows(in Inputs) ([]Row, error) {
 		// label is the cwd the operator's about to type into.
 		if md.Workspace != "" && b == BucketActiveRuns {
 			note = note + " @" + md.Workspace
+			detail = joinDetail(detail, "@"+md.Workspace)
 		}
 		rows = append(rows, Row{
-			Project:    md.Project,
-			Run:        md.ID,
-			Workflow:   md.Workflow,
-			Note:       note,
-			Stage:      stage,
-			RunningDoc: runningDoc,
-			When:       last,
-			Bucket:     b,
-			Agent:      in.Index.SpawnedBy[runKey] != "",
+			Project:        md.Project,
+			Run:            md.ID,
+			Workflow:       md.Workflow,
+			Note:           note,
+			Stage:          stage,
+			RunningDoc:     runningDoc,
+			AwaitingAnswer: awaiting,
+			PendingInput:   pending,
+			Unfinished:     unfinished,
+			Detail:         detail,
+			When:           last,
+			Bucket:         b,
+			Agent:          in.Index.SpawnedBy[runKey] != "",
 		})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -409,8 +427,23 @@ func annotateSpawnLineage(rows []Row, idx *run.JournalIndex) {
 		}
 		if p, ok := rowIdx[spawner]; ok {
 			rows[p].Note += " · spawned → " + key
+			if rows[p].Bucket == BucketActiveRuns {
+				rows[p].Detail = joinDetail(rows[p].Detail, "spawned → "+key)
+			}
 		}
 	}
+}
+
+// joinDetail appends part to a Row.Detail with the note's own " · "
+// separator; the workspace label joins with a space, as in the note.
+func joinDetail(detail, part string) string {
+	switch {
+	case detail == "":
+		return part
+	case strings.HasPrefix(part, "@"):
+		return detail + " " + part
+	}
+	return detail + " · " + part
 }
 
 // captureSessionRow emits the extra ACTIVE row a capture run earns
@@ -448,6 +481,7 @@ func captureSessionRow(md *run.Metadata, openSessionDocs []string, sessionWhen, 
 		Project:    md.Project,
 		Run:        md.ID,
 		Note:       md.Workflow + ":edit --chat [running]",
+		Detail:     "edit --chat",
 		Stage:      docID,
 		RunningDoc: docID,
 		When:       when,
@@ -456,14 +490,16 @@ func captureSessionRow(md *run.Metadata, openSessionDocs []string, sessionWhen, 
 }
 
 // classify decides which section a run lands in, what note to render,
-// the bare next-stage name, and the doc with an open session that "wins" the liveness
-// slot. Pure over its inputs — no disk I/O.
-func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.JournalIndex, openSessionDocs []string, nextByRun map[string]NextDecision, prCI string) (Bucket, string, string, string) {
+// the bare next-stage name, the doc with an open session that "wins" the liveness
+// slot, and an active note's tail after the stage and its running marker
+// (a PR number, a close? hint; Row.Detail starts from it). Pure over its
+// inputs — no disk I/O.
+func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.JournalIndex, openSessionDocs []string, nextByRun map[string]NextDecision, prCI string) (Bucket, string, string, string, string) {
 	runKey := md.Project + "/" + md.ID
 	prefix := md.Workflow + ":"
 	if md.Workflow == ChatWorkflow {
 		running := winningRunningDoc(openSessionDocs, ChatDocID)
-		return BucketCompletedRuns, prefix + "retired · history" + openSessionMarker(running, ChatDocID), "", running
+		return BucketCompletedRuns, prefix + "retired · history" + openSessionMarker(running, ChatDocID), "", running, ""
 	}
 	if md.Workflow == IntentWorkflow {
 		// Open intents render in the INTENTS section (fed from
@@ -475,9 +511,9 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 			if md.ClosedBy != "" {
 				note += " by pulse"
 			}
-			return BucketCompletedRuns, note, "", ""
+			return BucketCompletedRuns, note, "", "", ""
 		}
-		return BucketNone, "", "", ""
+		return BucketNone, "", "", "", ""
 	}
 	if md.Workflow == IdeaWorkflow {
 		switch md.Status {
@@ -498,17 +534,17 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 					note += ", design only"
 				}
 			}
-			return BucketBacklog, note, "", ""
+			return BucketBacklog, note, "", "", ""
 		case run.StatusPromoted:
 			note := prefix + "promoted"
 			if slug, ok := promotedToRun(idx, runKey, byRunKey); ok {
 				note += " → " + slug
 			}
-			return BucketCompletedRuns, note, "", ""
+			return BucketCompletedRuns, note, "", "", ""
 		case run.StatusClosed:
-			return BucketCompletedRuns, prefix + "closed", "", ""
+			return BucketCompletedRuns, prefix + "closed", "", "", ""
 		}
-		return BucketNone, "", "", ""
+		return BucketNone, "", "", "", ""
 	}
 	switch md.Status {
 	case run.StatusPushed:
@@ -521,12 +557,13 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 		case "pending":
 			stage = "awaiting CI"
 		}
-		note := stage
+		note, detail := stage, ""
 		if n, ok := prNumberForRun(idx, runKey); ok {
 			note = fmt.Sprintf("%s: #%s", stage, n)
+			detail = "#" + n
 		}
 		runningDoc := winningRunningDoc(openSessionDocs, "")
-		return BucketActiveRuns, prefix + note + openSessionMarker(runningDoc, ""), stage, runningDoc
+		return BucketActiveRuns, prefix + note + openSessionMarker(runningDoc, ""), stage, runningDoc, detail
 	case run.StatusMerged:
 		note := prefix + "merged"
 		// Merged sdlc runs are reopen candidates for the same reason
@@ -537,7 +574,7 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 		if md.Workflow == "sdlc" && !hasBeenReopened(idx, md.Project, md.ID) {
 			note += " · reopen?"
 		}
-		return BucketCompletedRuns, note, "", ""
+		return BucketCompletedRuns, note, "", "", ""
 	case run.StatusClosed:
 		note := prefix + "closed"
 		switch {
@@ -550,12 +587,12 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 			note += " · reopen?"
 
 		}
-		return BucketCompletedRuns, note, "", ""
+		return BucketCompletedRuns, note, "", "", ""
 	case run.StatusPromoted:
-		return BucketCompletedRuns, prefix + "promoted", "", ""
+		return BucketCompletedRuns, prefix + "promoted", "", "", ""
 	}
 	if md.Status != run.StatusInProgress {
-		return BucketNone, "", "", ""
+		return BucketNone, "", "", "", ""
 	}
 	dec, ok := nextByRun[runKey]
 	if !ok {
@@ -563,12 +600,12 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 		// next stage. Shouldn't happen for in-progress non-idea runs
 		// in practice; surfaces as bucketNone so the row drops out
 		// rather than rendering a blank stage cell.
-		return BucketNone, "", "", ""
+		return BucketNone, "", "", "", ""
 	}
 	if dec.Done {
 		if dec.Perpetual && dec.Stage != "" {
 			runningDoc := winningRunningDoc(openSessionDocs, dec.Stage)
-			return BucketActiveRuns, prefix + dec.Stage + openSessionMarker(runningDoc, dec.Stage), dec.Stage, runningDoc
+			return BucketActiveRuns, prefix + dec.Stage + openSessionMarker(runningDoc, dec.Stage), dec.Stage, runningDoc, ""
 		}
 		// The run has walked every stage but isn't terminal yet — it
 		// still needs an operator action (`moe <wf> close`) to land in
@@ -576,10 +613,10 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 		// same shape as the `· reopen?` hint on closed sdlc runs.
 		// Twin is the canonical case (`done → close` is the only path);
 		// sdlc-without-push hits the same shape.
-		return BucketActiveRuns, prefix + "done · close?", "done", ""
+		return BucketActiveRuns, prefix + "done · close?", "done", "", "close?"
 	}
 	runningDoc := winningRunningDoc(openSessionDocs, dec.Stage)
-	return BucketActiveRuns, prefix + dec.Stage + openSessionMarker(runningDoc, dec.Stage), dec.Stage, runningDoc
+	return BucketActiveRuns, prefix + dec.Stage + openSessionMarker(runningDoc, dec.Stage), dec.Stage, runningDoc, ""
 }
 
 // winningRunningDoc picks the open-session doc that "wins" the row's

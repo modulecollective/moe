@@ -90,7 +90,7 @@ func TestTopLineIsTheClockAndTheClusterLivesInThePulseSection(t *testing.T) {
 
 // TestServeClusterRendersUnarmed: "it's up but will never pulse" is
 // exactly the confusion this exists to fix, so an unarmed serve says so
-// in the header rather than going quiet.
+// in its status line and the nav rather than going quiet.
 func TestServeClusterRendersUnarmed(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
@@ -100,9 +100,12 @@ func TestServeClusterRendersUnarmed(t *testing.T) {
 		},
 	})
 	body := getBody(t, s, "/")
-	status := htmlSection(t, body, `id="board-status" data-live>`, "</p>")
+	if nav := htmlSection(t, body, `id="nav-status" data-live>`, "</div>"); !strings.Contains(nav, ">Unarmed<") || strings.Contains(nav, "Next sweep") {
+		t.Errorf("an unarmed serve should say so in the nav: %s", nav)
+	}
+	status := htmlSection(t, getBody(t, s, "/serve"), `id="serve-status" data-live>`, "</p>")
 	if !strings.Contains(status, ">Unarmed<") || !strings.Contains(status, "Up ") {
-		t.Errorf("an unarmed serve should say so in the board status: %s", status)
+		t.Errorf("an unarmed serve should say so in the serve status: %s", status)
 	}
 	if strings.Contains(status, "Next sweep") {
 		t.Error("an unarmed serve promised a sweep it will never run")
@@ -271,8 +274,8 @@ func TestProjectModeRouteSetsAndBadgesTheProject(t *testing.T) {
 	// The hub renders the mode it now sits at as inert, and still offers
 	// the other — the switch shows the state as much as it sets it.
 	body := getBody(t, s, "/projects/alpha")
-	assertTitled(t, body, "The survey leaves this project", "The next pick starts", "Finished runs push a branch", "Finished runs fast-forward")
-	if !strings.Contains(body, `aria-pressed="true" title="The survey leaves this project`) {
+	assertTitled(t, body, "MoE starts no new work", "MoE may start this project", "Finished runs open a pull request", "Finished runs merge straight")
+	if !strings.Contains(body, `aria-pressed="true" title="MoE starts no new work`) {
 		t.Errorf("hub should render paused as the current, inert choice:\n%s", body)
 	}
 	if strings.Contains(body, `>safe<`) || strings.Contains(body, `value="safe"`) {
@@ -442,8 +445,8 @@ func TestServePanelShowsAPausedOperation(t *testing.T) {
 	if !strings.HasSuffix(cluster, " · merge paused · 1 unpushed") {
 		t.Errorf("cluster = %q, want it to end with the pause then the queue", cluster)
 	}
-	if status := htmlSection(t, getBody(t, s, "/"), `id="board-status" data-live>`, "</p>"); !strings.Contains(status, "Merge paused · 1 unpushed") {
-		t.Errorf("board status did not carry the pause then the queue:\n%s", status)
+	if nav := htmlSection(t, getBody(t, s, "/"), `id="nav-status" data-live>`, "</div>"); !strings.Contains(nav, "Merge paused · 1 unpushed") {
+		t.Errorf("nav status did not carry the pause then the queue:\n%s", nav)
 	}
 	body := getBody(t, s, "/serve")
 	row := `<span class="slug">bureaucracy</span><span class="serve-state failed">merge paused</span><span class="note">moe commits refuse; git merge --continue or --abort</span>`
@@ -486,15 +489,14 @@ func TestServePanelOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
 		},
 	})
 
-	// Read off the rendered board: the page is the surface, and it is
-	// where the two assembly steps used to meet.
+	// Read off the rendered /serve status line: the page is the surface.
 	pulseCluster := func() string {
 		t.Helper()
-		status := htmlSection(t, getBody(t, s, "/"), `id="board-status" data-live>`, "</p>")
+		status := htmlSection(t, getBody(t, s, "/serve"), `id="serve-status" data-live>`, "</p>")
 		return htmlSection(t, status, `<span class="status-detail">`, "</span>")
 	}
 	if got, want := pulseCluster(), " · "+sentence(state.Summary(time.Now()))+" · merge paused · 2 unpushed"; !strings.HasSuffix(got, want) {
-		t.Errorf("board status = %q, want it to end with %q", got, want)
+		t.Errorf("serve status = %q, want it to end with %q", got, want)
 	}
 
 	if err := os.WriteFile(filepath.Join(root, servepause.FileName), []byte("bad"), 0o644); err != nil {
@@ -502,7 +504,7 @@ func TestServePanelOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
 	}
 	const want = " · Automatic sweep pause unavailable · merge paused · 2 unpushed"
 	if got := pulseCluster(); !strings.HasSuffix(got, want) {
-		t.Errorf("board status = %q, want it to end with %q", got, want)
+		t.Errorf("serve status = %q, want it to end with %q", got, want)
 	}
 }
 

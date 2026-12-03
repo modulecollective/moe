@@ -46,7 +46,7 @@ func TestRunPageLayoutOrder(t *testing.T) {
 	if strings.Count(bar, `name="revision" value="7"`) != 4 || strings.Count(bar, `name="id" value="web-fixed"`) != 4 {
 		t.Fatalf("control slots lost their hidden fields:\n%s", bar)
 	}
-	assertTitled(t, bar, "Hold this run.", "The same hold as pause", "Ask the current owner", "Ship this run.")
+	assertTitled(t, bar, "Stop this run after its current step. It stays", "Stop this run after its current step so you can take it over", "Ask the agent to stop", "Run the remaining stages unattended")
 	details := body[strings.Index(body, `id="run-status"`):]
 	if strings.Contains(details, "<form") {
 		t.Fatal("diagnostics and controls are mixed")

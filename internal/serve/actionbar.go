@@ -140,7 +140,7 @@ func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 		if markable {
 			adv.Title = advanceTip(nextStage)
 		} else {
-			adv.Title = "Approve the current stage's canvas so the next pickup starts at the following stage."
+			adv.Title = advanceAnyTip
 		}
 		out = append(out, adv)
 	}
@@ -162,7 +162,7 @@ func sentenceLower(s string) string { return strings.ReplaceAll(s, "_", " ") }
 // tagSlot is an idea's licence: a menu of the workflows it may be tagged
 // for, with or without the design-only narrowing, and Untag once tagged.
 func (s *Server) tagSlot(base string, md *run.Metadata) slotVM {
-	slot := slotVM{ID: "tag", Label: "Tag", Kind: "menu", Title: "License the machine to start this idea."}
+	slot := slotVM{ID: "tag", Label: "Tag", Kind: "menu", Title: tagMenuTip}
 	if md.PromoteTo != "" {
 		slot.Label = "Tagged"
 		slot.Title = "Tagged " + md.PromoteTo

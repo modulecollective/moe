@@ -42,7 +42,6 @@
   --r-md: 10px;
   --r-lg: 18px;
   --r-pill: 999px;
-  --nav-w: 16rem;
   --prose: 46rem;
   --shadow: 0 2px 10px rgb(0 0 0 / .08);
 }
@@ -70,7 +69,7 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 /* ---- shell -------------------------------------------------------- */
 
 .app { min-height: 100dvh; }
-.wordmark { font-family: var(--mono); font-weight: 600; color: var(--fg); white-space: nowrap; letter-spacing: .02em; }
+.wordmark { font-family: var(--mono); font-weight: 600; color: var(--amber); white-space: nowrap; letter-spacing: .02em; }
 .wordmark:hover { text-decoration: none; }
 .wordmark .art { color: var(--amber); }
 .topbar { display: none; }
@@ -85,7 +84,10 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
   background: var(--surface); border-right: 1px solid var(--hairline);
   padding: .75rem .6rem; font-size: .9rem; overflow-y: auto;
 }
-.nav-head { display: flex; align-items: center; justify-content: space-between; padding: 0 .35rem .35rem; }
+.nav-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 0 .35rem .35rem; }
+/* The full wordmark is one line, both art blocks kept; its size is the one
+   knob for the nav column's width (see the wide layout below). */
+.wordmark-full { font-size: .82rem; letter-spacing: 0; }
 .nav-close { display: none; }
 .nav-search { position: relative; margin: .2rem 0 .4rem; }
 .nav-search .icon { position: absolute; left: .6rem; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
@@ -145,15 +147,21 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 
 .main { min-width: 0; padding: 1.25rem 1rem 3rem; }
 
-/* Wide: fixed nav column, collapsible to a rail. */
+/* Wide: a nav column sized by its wordmark, collapsible to a fixed rail. */
 @media (min-width: 64rem) {
-  .app { display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); }
+  /* The expanded column is as wide as the head's wordmark, measured by the
+     browser. Every other nav block has inline-size containment, so it fills
+     that width (recents truncate) and never widens it. Not in rail mode: the
+     rail centres its blocks, and a contained block would shrink to nothing. */
+  .app { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
+  html:not(.rail) .nav > :not(.nav-head) { contain: inline-size; }
   .nav { position: sticky; top: 0; height: 100dvh; }
   .main { padding: 1.5rem 2.5rem 4rem; }
   html.rail .app { grid-template-columns: 3.5rem minmax(0, 1fr); }
   html.rail .nav { padding-inline: .4rem; align-items: center; }
   html.rail .nav .label, html.rail .nav .count-badge, html.rail .nav-section, html.rail .nav-search,
-  html.rail .nav-foot .serve-status .muted, html.rail .nav-foot .foot-row, html.rail .nav-head .wordmark { display: none; }
+  html.rail .nav-foot .serve-status .muted, html.rail #theme-toggle, html.rail .nav-head { display: none; }
+  html.rail .foot-row { justify-content: center; padding: 0; }
   html.rail .nav-item { justify-content: center; padding: .5rem; }
   html.rail .serve-status { padding: .5rem; }
 }
@@ -259,13 +267,19 @@ section { margin-top: 1.75rem; }
 .row .row-meta { margin-left: auto; display: inline-flex; gap: .6rem; align-items: baseline; color: var(--muted); font-size: .8rem; }
 .row time { color: var(--muted); font-size: .8rem; white-space: nowrap; }
 @media (min-width: 48rem) { .row .note { flex-basis: auto; flex: 1 1 12rem; } .row .row-meta { order: 3; } }
+/* Stacked rows (lore): a sentence-long title on its own line, the note full
+   width under it at every width. */
+.rows-stacked .row { display: block; }
+.rows-stacked .row .note { display: block; margin-top: .2rem; }
+.rows-stacked code { font-size: .92em; }
 .badge { display: inline-flex; align-items: center; gap: .3rem; font-size: .72rem; font-weight: 600; padding: .1rem .45rem; border-radius: var(--r-pill); background: var(--hover); color: var(--muted); white-space: nowrap; }
 .badge-fail { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .badge-live { color: var(--live); background: color-mix(in srgb, var(--live) 14%, transparent); }
 .badge-agent { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.badge-mark { color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); font-weight: 500; }
+.row .badge-stage { font-family: var(--mono); font-weight: 500; }
 .empty { color: var(--muted); margin: .4rem 0 0; font-size: .9rem; }
 .show-more { margin-top: .5rem; }
-.page-footer { margin-top: 2.5rem; color: var(--muted); font-size: .84rem; }
 
 .error, .reaped { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); padding: .6rem .85rem; border-radius: var(--r-md); margin: 0 0 1rem; }
 .reaped code { color: inherit; }
@@ -338,6 +352,9 @@ form.stack button[type=submit] { justify-self: start; }
 .plain-list .slug { color: var(--fg); font-size: .85rem; }
 .plain-list .why { flex-basis: 100%; margin: .1rem 0 0 1.1rem; font-style: italic; }
 .plain-list .prose-note { color: var(--fg); white-space: pre-wrap; flex-basis: 100%; }
+/* A run's question, under the operator's text in weight: small, muted, labelled. */
+.plain-list .input-asked { flex-basis: 100%; color: var(--muted); font-size: .8rem; white-space: pre-wrap; }
+.input-asked-label { font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: .72rem; margin-right: .3rem; }
 .trace-body { flex-basis: 100%; }
 .trace-body > summary { cursor: pointer; font-size: .84rem; }
 .trace-body .prose { font-size: .95rem; }

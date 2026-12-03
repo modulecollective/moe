@@ -65,10 +65,14 @@ func TestPulseQuotaRunningAndPrimaryBrakes(t *testing.T) {
 	if _, err := servepause.Set(s.opts.Root, true, nil, time.Now); err != nil {
 		t.Fatal(err)
 	}
-	if sec := pulseSection(t, s); strings.Count(sec, "new automatic sweeps paused") != 1 ||
+	if sec := pulseSection(t, s); strings.Contains(sec, "automatic sweeps paused") ||
 		!strings.Contains(sec, `href="/run/_cabinet/pulse-7"`) || !strings.Contains(sec, "retry after") ||
 		strings.Contains(sec, "<form") {
 		t.Fatal(sec)
+	}
+	// The sweep pause is serve's state: /serve says it, the Board does not.
+	if st := strings.ToLower(htmlSection(t, getBody(t, s, "/serve"), `id="serve-status" data-live>`, "</p>")); strings.Count(st, "new automatic sweeps paused") != 1 {
+		t.Fatal(st)
 	}
 	s.activity.recordSweepStart("_cabinet", now)
 	if sec := pulseSection(t, s); !strings.Contains(sec, "survey running") || strings.Contains(sec, "retry after") {

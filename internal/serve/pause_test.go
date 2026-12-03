@@ -19,26 +19,29 @@ import (
 func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	s := pulseServer(t, true)
 	root := s.opts.Root
-	// The Board reports the pause in its status line and offers no control:
-	// the switch lives on /serve.
+	// The Board offers no pause control and leaves serve's state to the
+	// nav; /serve's status line reports the pause.
 	assertBoard := func(pause string) {
 		t.Helper()
 		body := getBody(t, s, "/")
-		status := strings.ToLower(htmlSection(t, body, `id="board-status" data-live>`, "</p>"))
 		if strings.Contains(body, `id="serve-pause"`) || strings.Contains(body, `action="/serve/`) {
 			t.Fatalf("board rendered a pause control: %s", body)
 		}
+		if board := strings.ToLower(htmlSection(t, body, `id="board-status" data-live>`, "</p>")); strings.Contains(board, "armed") || strings.Contains(board, "automatic sweep") {
+			t.Fatalf("board status repeats serve's state: %s", board)
+		}
+		status := strings.ToLower(htmlSection(t, getBody(t, s, "/serve"), `id="serve-status" data-live>`, "</p>"))
 		for _, want := range []string{"armed", "next sweep"} {
 			if !strings.Contains(status, want) {
-				t.Fatalf("board status missing %q: %s", want, status)
+				t.Fatalf("serve status missing %q: %s", want, status)
 			}
 		}
 		if pause == "" {
 			if strings.Contains(status, "automatic sweep") {
-				t.Fatalf("board reported inactive pause: %s", status)
+				t.Fatalf("serve status reported inactive pause: %s", status)
 			}
 		} else if strings.Count(status, strings.ToLower(pause)) != 1 {
-			t.Fatalf("board should report %q once: %s", pause, status)
+			t.Fatalf("serve status should report %q once: %s", pause, status)
 		}
 	}
 	sweeps := func(body string) string {

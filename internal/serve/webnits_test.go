@@ -1,0 +1,341 @@
+package serve
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/input"
+)
+
+// cssRuleRE matches one innermost rule: its selector list and body. An
+// @media header never matches, because its body holds braces; the rules
+// inside it do.
+var cssRuleRE = regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`)
+
+type cssRule struct {
+	Selectors []string
+	Body      string
+}
+
+// cssRules reads an embedded stylesheet as rules, so assertions name a
+// selector exactly rather than a substring of some other rule.
+func cssRules(t *testing.T, name string) []cssRule {
+	t.Helper()
+	b, err := assets.ReadFile("static/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(b), "")
+	var out []cssRule
+	for _, m := range cssRuleRE.FindAllStringSubmatch(src, -1) {
+		var sels []string
+		for _, s := range strings.Split(m[1], ",") {
+			sels = append(sels, strings.Join(strings.Fields(s), " "))
+		}
+		out = append(out, cssRule{Selectors: sels, Body: m[2]})
+	}
+	if len(out) == 0 {
+		t.Fatalf("no rules read from %s", name)
+	}
+	return out
+}
+
+func hasSelector(rules []cssRule, sel string) (cssRule, bool) {
+	for _, r := range rules {
+		for _, s := range r.Selectors {
+			if s == sel {
+				return r, true
+			}
+		}
+	}
+	return cssRule{}, false
+}
+
+// Nit 1: the chat sheet loads after style.css, so a bare .icon-btn rule
+// there beat style.css's .nav-close hide and showed the drawer's close X
+// at desktop width. Only the chat timeline's own buttons are resized.
+func TestChatSheetLeavesShellIconButtonsAlone(t *testing.T) {
+	chat := cssRules(t, "moe.css")
+	for _, bare := range []string{".icon-btn", ".icon-btn:hover"} {
+		if _, ok := hasSelector(chat, bare); ok {
+			t.Errorf("moe.css redeclares the shared %s", bare)
+		}
+	}
+	if r, ok := hasSelector(chat, ".moe-timeline .icon-btn"); !ok || !strings.Contains(r.Body, "1.9rem") {
+		t.Errorf("moe.css lost the chat buttons' 1.9rem size: %+v", r)
+	}
+	if _, ok := hasSelector(chat, ".icon-btn.done"); !ok {
+		t.Error("moe.css lost .icon-btn.done")
+	}
+	if r, ok := hasSelector(cssRules(t, "style.css"), ".nav-close"); !ok || !strings.Contains(r.Body, "display: none") {
+		t.Errorf("style.css no longer hides .nav-close by default: %+v", r)
+	}
+}
+
+// Nit 2: lore rows stack, and backtick spans in front matter render as
+// code while everything else stays escaped text.
+func TestLoreIndexStacksRowsAndRendersCodeSpans(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "lore/json-attr.md",
+		"---\ntitle: A PATH shim plus `go test -json` <b>attributes</b> it\napplies-when: a `*reflowing*` run & an *emphasis* that stays\n---\n\nbody\n")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+	body := get(t, s, "/lore").Body.String()
+
+	list := htmlSection(t, body, `<ul class="rows rows-stacked">`, "</ul>")
+	want := `<li class="row"><a href="/lore/json-attr">A PATH shim plus <code>go test -json</code> &lt;b&gt;attributes&lt;/b&gt; it</a>` +
+		`<span class="note">a <code>*reflowing*</code> run &amp; an *emphasis* that stays</span></li>`
+	if !strings.Contains(list, want) {
+		t.Errorf("lore row:\n got %s\nwant %s", list, want)
+	}
+	if strings.Contains(list, "`") {
+		t.Errorf("lore row still shows backticks: %s", list)
+	}
+}
+
+func TestCodeSpansHTML(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain & simple":       "plain &amp; simple",
+		"`a` and `b<c>`":       "<code>a</code> and <code>b&lt;c&gt;</code>",
+		"an unpaired ` stays":  "an unpaired ` stays",
+		"`x` then ` dangling":  "<code>x</code> then ` dangling",
+		"**bold** and _under_": "**bold** and _under_",
+		"":                     "",
+	} {
+		if got := string(codeSpansHTML(in)); got != want {
+			t.Errorf("codeSpansHTML(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Nit 3: the Board's line leads with the project counts and leaves
+// serve's own state to the nav; the footer that held the counts is gone.
+func TestBoardStatusLeadsWithProjectCounts(t *testing.T) {
+	s := pulseServer(t, true)
+	for _, path := range []string{"/", "/?live=1"} {
+		body := getBody(t, s, path)
+		status := htmlSection(t, body, `id="board-status" data-live>`, "</p>")
+		if !strings.HasPrefix(status, "1 project, 0 with active runs · Last sweep ") ||
+			!strings.Contains(status, `<a href="/run/_cabinet/pulse-7">_cabinet/pulse-7</a>`) {
+			t.Errorf("%s board status = %q, want counts then the last-sweep link", path, status)
+		}
+		for _, serveState := range []string{`class="status"`, "Armed", "Next sweep", "Up "} {
+			if strings.Contains(status, serveState) {
+				t.Errorf("%s board status repeats serve's state %q: %s", path, serveState, status)
+			}
+		}
+		if strings.Contains(body, "page-footer") {
+			t.Errorf("%s still renders the page footer", path)
+		}
+	}
+}
+
+// Nit 4: hover text says what happens to the run in plain words. These
+// are the words that needed a tooltip of their own.
+func TestTooltipsAvoidInternalVocabulary(t *testing.T) {
+	banned := []string{"!!", "boundary", "status block", "floor", "licen", "owner"}
+	texts := map[string]string{
+		"advanceTip":    advanceTip("build"),
+		"advanceAnyTip": advanceAnyTip,
+		"tagTip":        tagTip("sdlc"),
+		"closeRun":      closeRunTip, "closeCapture": closeCaptureTip,
+		"reopenIdea": reopenIdeaTip, "reopenIntent": reopenIntentTip,
+		"edit": editTip, "tagMenu": tagMenuTip, "untag": untagTip, "tagDesignOnly": tagDesignOnlyTip,
+	}
+	for k, v := range tips {
+		texts["tips["+k+"]"] = v
+	}
+	// The run page's own bar and input section, rendered.
+	root := seedInputRoot(t)
+	askOn(t, root, "fix-it", "Which policy?")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		RunControl: func(string, string) (RunControlView, bool, error) {
+			return RunControlView{Revision: 1, Actions: []string{"pause", "handoff", "park", "finish", "hold-merge"}}, true, nil
+		},
+	})
+	for i, m := range regexp.MustCompile(`title="([^"]*)"`).FindAllStringSubmatch(getBody(t, s, "/run/alpha/fix-it"), -1) {
+		texts[fmt.Sprintf("run page title %d", i)] = m[1]
+	}
+	for name, text := range texts {
+		lower := strings.ToLower(text)
+		for _, word := range banned {
+			if strings.Contains(lower, word) {
+				t.Errorf("%s says %q: %s", name, word, text)
+			}
+		}
+	}
+}
+
+// Nit 5a/5b: the Input section sits above the canvases, and a question
+// reads as the run's (labelled, muted) while the operator's text does not.
+func TestRunInputsSitAboveCanvasesAndMarkTheQuestion(t *testing.T) {
+	root := seedInputRoot(t)
+	e := askOn(t, root, "fix-it", "Which compatibility policy?")
+	if _, err := input.Answer(root, "alpha", "fix-it", e.ID, "Keep the old flag."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := input.Add(root, "alpha", "fix-it", "Skip the flake."); err != nil {
+		t.Fatal(err)
+	}
+	writeCanvas(t, root, "alpha", "fix-it", "design", "# design body\n")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		CanvasCheckout: func(_, _, _ string) (string, error) { return root, nil },
+		RunStages:      func(_, _ string) ([]string, error) { return []string{"design", "code", "review", "push"}, nil },
+	})
+	body := getBody(t, s, "/run/alpha/fix-it")
+	inputs, canvases := strings.Index(body, `<section id="run-inputs"`), strings.Index(body, `<section class="canvases"`)
+	if inputs < 0 || canvases < 0 || inputs > canvases {
+		t.Fatalf("want #run-inputs before the canvases: inputs=%d canvases=%d\n%s", inputs, canvases, body)
+	}
+	section := htmlSection(t, body, `<section id="run-inputs"`, "</section>")
+	var answered, note string
+	for _, li := range strings.Split(section, "<li>")[1:] {
+		switch {
+		case strings.Contains(li, "Keep the old flag."):
+			answered = li
+		case strings.Contains(li, "Skip the flake."):
+			note = li
+		}
+	}
+	if !strings.Contains(answered, `<span class="input-asked"><span class="input-asked-label">Asked</span> Which compatibility policy?</span>`) ||
+		!strings.Contains(answered, `<span class="prose-note">Keep the old flag.</span>`) {
+		t.Errorf("answered entry should label the question and keep the reply plain: %s", answered)
+	}
+	if note == "" || strings.Contains(note, "Asked") || strings.Contains(note, "input-asked") {
+		t.Errorf("an operator note has no question label: %q", note)
+	}
+	// The live fragment carries the same section, so refresh is unchanged.
+	if live := getBody(t, s, "/run/alpha/fix-it?live=1"); !strings.Contains(live, `<section id="run-inputs" data-live>`) {
+		t.Errorf("live fragment lost #run-inputs: %s", live)
+	}
+}
+
+// Nit 6: an ACTIVE row on the Board and the hub carries its stage as a
+// pill and its marks as pills, drops the running marker, and states its
+// age once.
+func TestBoardActiveRowsComposeFromFields(t *testing.T) {
+	now := time.Now()
+	rows := []dash.Row{
+		{Project: "alpha", Run: "building", Workflow: "sdlc", Stage: "build", RunningDoc: "build",
+			Note: "sdlc:build [running] · ask? @main", Detail: "@main", AwaitingAnswer: true,
+			Control: "agent running build 2m ago", Bucket: dash.BucketActiveRuns, When: now.Add(-2 * time.Minute)},
+		{Project: "alpha", Run: "waiting", Workflow: "sdlc", Stage: "review",
+			Note: "sdlc:review · input · unfinished", PendingInput: true, Unfinished: true,
+			Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
+		{Project: "alpha", Run: "shipped", Workflow: "sdlc", Stage: "awaiting merge",
+			Note: "sdlc:awaiting merge: #42", Detail: "#42", Bucket: dash.BucketActiveRuns, When: now.Add(-3 * time.Hour)},
+		{Project: "alpha", Run: "done-one", Workflow: "sdlc", Note: "sdlc:merged · reopen?",
+			Bucket: dash.BucketCompletedRuns, When: now.Add(-5 * time.Hour)},
+	}
+	root := t.TempDir()
+	seedProject(t, root, "alpha")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil },
+	})
+	for _, path := range []string{"/", "/projects/alpha"} {
+		body := getBody(t, s, path)
+		row := func(slug string) string {
+			return htmlSection(t, body, `href="/run/alpha/`+slug+`">`, "</li>")
+		}
+		building := row("building")
+		for _, want := range []string{
+			`alpha/building</a><span class="badge badge-stage">sdlc · build</span>`,
+			`<span class="note">@main</span>`,
+			`<span class="badge badge-mark">Question</span>`,
+			`<span class="status-label">Running</span><span class="status-detail">build 2m ago</span>`,
+		} {
+			if !strings.Contains(building, want) {
+				t.Errorf("%s building row lacks %s:\n%s", path, want, building)
+			}
+		}
+		for _, unwanted := range []string{"running]", "ask?", "sdlc:build", "<time"} {
+			if strings.Contains(building, unwanted) {
+				t.Errorf("%s building row still carries %q:\n%s", path, unwanted, building)
+			}
+		}
+		waiting := row("waiting")
+		for _, want := range []string{`<span class="badge badge-stage">sdlc · review</span>`,
+			`<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`, "<time"} {
+			if !strings.Contains(waiting, want) {
+				t.Errorf("%s waiting row lacks %s:\n%s", path, want, waiting)
+			}
+		}
+		if strings.Contains(waiting, `class="note"`) || strings.Contains(waiting, "· input") {
+			t.Errorf("%s waiting row has note text left over:\n%s", path, waiting)
+		}
+		if shipped := row("shipped"); !strings.Contains(shipped, `<span class="badge badge-stage">sdlc · awaiting merge</span>`) ||
+			!strings.Contains(shipped, `<span class="note">#42</span>`) {
+			t.Errorf("%s shipped row:\n%s", path, shipped)
+		}
+		// Completed rows keep their note as before.
+		if done := row("done-one"); !strings.Contains(done, `<span class="note">sdlc:merged · reopen?</span>`) || strings.Contains(done, "badge-stage") {
+			t.Errorf("%s completed row changed:\n%s", path, done)
+		}
+	}
+}
+
+// Nit 9: the nav head carries the full wordmark; the rail button lives in
+// the foot row beside the theme switch, which keeps its label but loses
+// the visible word; rail mode no longer hides that row.
+func TestNavHeadWordmarkAndFootRailButton(t *testing.T) {
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil },
+	})
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
+	body := rr.Body.String()
+	head := htmlSection(t, body, `<div class="nav-head">`, "</div>")
+	if !strings.Contains(head, `<span class="art">▓▒░</span> MINISTRY OF EVERYTHING <span class="art">░▒▓</span>`) {
+		t.Errorf("nav head lacks the full wordmark: %s", head)
+	}
+	if strings.Contains(head, `id="nav-rail"`) || !strings.Contains(head, `id="nav-close"`) {
+		t.Errorf("nav head should hold the drawer close and not the rail button: %s", head)
+	}
+	foot := htmlSection(t, body, `<div class="foot-row">`, "</div>\n    </div>")
+	rail, theme := strings.Index(foot, `id="nav-rail"`), strings.Index(foot, `aria-label="Theme"`)
+	if rail < 0 || theme < 0 || rail > theme {
+		t.Errorf("foot row wants the rail button, then the labelled theme switch: %s", foot)
+	}
+	if strings.Contains(body, "<span>Theme</span>") {
+		t.Error("the visible Theme word is still rendered")
+	}
+	if topbar := htmlSection(t, body, `<header class="topbar">`, "</header>"); !strings.Contains(topbar, "</span> MoE <span") {
+		t.Errorf("the top bar keeps the short wordmark: %s", topbar)
+	}
+
+	style := cssRules(t, "style.css")
+	for _, r := range style {
+		if !strings.Contains(r.Body, "display: none") {
+			continue
+		}
+		for _, sel := range r.Selectors {
+			if strings.HasPrefix(sel, "html.rail") && (strings.Contains(sel, "foot-row") || strings.Contains(sel, "nav-rail") || strings.HasSuffix(sel, ".nav-foot")) {
+				t.Errorf("rail mode hides the rail button's row: %s", sel)
+			}
+		}
+	}
+	if r, ok := hasSelector(style, "html.rail #theme-toggle"); !ok || !strings.Contains(r.Body, "display: none") {
+		t.Error("rail mode should hide the theme switch alone")
+	}
+	if r, ok := hasSelector(style, ".wordmark"); !ok || !strings.Contains(r.Body, "color: var(--amber)") {
+		t.Errorf("the wordmark should be amber throughout: %+v", r)
+	}
+	wide := false
+	for _, r := range style {
+		for _, sel := range r.Selectors {
+			if sel == ".app" && strings.Contains(r.Body, "grid-template-columns: max-content minmax(0, 1fr)") {
+				wide = true
+			}
+		}
+	}
+	if !wide {
+		t.Error("the expanded nav column should size to its content, not a fixed --nav-w")
+	}
+	if r, ok := hasSelector(style, "html:not(.rail) .nav > :not(.nav-head)"); !ok || !strings.Contains(r.Body, "contain: inline-size") {
+		t.Error("nav blocks other than the head must not widen the column")
+	}
+}

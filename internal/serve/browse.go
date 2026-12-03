@@ -50,9 +50,34 @@ type loreIndexVM struct {
 }
 
 type loreItemVM struct {
-	Name        string // slug for the link
-	Title       string
-	AppliesWhen string
+	Name        string        // slug for the link
+	Title       template.HTML // codeSpansHTML of the front-matter title
+	AppliesWhen template.HTML // codeSpansHTML of applies-when
+}
+
+// codeSpansHTML escapes s and renders each `backtick` span as <code>.
+// Nothing else is interpreted: a front-matter string is plain text that
+// quotes commands, so emphasis markers and the rest stay literal. An
+// unpaired backtick stays as text.
+func codeSpansHTML(s string) template.HTML {
+	var b strings.Builder
+	for {
+		open := strings.IndexByte(s, '`')
+		if open < 0 {
+			break
+		}
+		end := strings.IndexByte(s[open+1:], '`')
+		if end < 0 {
+			break
+		}
+		b.WriteString(template.HTMLEscapeString(s[:open]))
+		b.WriteString("<code>")
+		b.WriteString(template.HTMLEscapeString(s[open+1 : open+1+end]))
+		b.WriteString("</code>")
+		s = s[open+1+end+1:]
+	}
+	b.WriteString(template.HTMLEscapeString(s))
+	return template.HTML(b.String())
 }
 
 // handleLoreIndex lists lore/*.md. Cheap: a frontmatter read per file,
@@ -81,8 +106,8 @@ func (s *Server) handleLoreIndex(w http.ResponseWriter, r *http.Request) {
 		}
 		vm.Entries = append(vm.Entries, loreItemVM{
 			Name:        slug,
-			Title:       title,
-			AppliesWhen: front["applies-when"],
+			Title:       codeSpansHTML(title),
+			AppliesWhen: codeSpansHTML(front["applies-when"]),
 		})
 	}
 	sort.Slice(vm.Entries, func(i, j int) bool { return vm.Entries[i].Name < vm.Entries[j].Name })

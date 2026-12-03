@@ -201,6 +201,9 @@
   let follow = true;
   let scrollRemainder = 0;
   let latestMode = true;
+  // latestSeq is the newest turn the server has listed (0 until it has):
+  // a restored view scrolled to the bottom with it loaded is caught up.
+  let latestSeq = 0;
   let current = { state: 'unavailable' };
   let sending = false;
   let historyLoading = false;
@@ -596,6 +599,7 @@
   async function history(cursor, display) {
     const refs = (await api('/chat/api/history?limit=10&before=' + cursor)) || [];
     for (const ref of refs) ack(ref);
+    if (!cursor) latestSeq = Math.max(latestSeq, ...refs.map(ref => ref.sequence));
     if (!display) {
       const last = Math.max(0, ...Array.from(turns.values(), t => t.ref.sequence));
       if (refs.some(ref => ref.sequence > last)) newer.hidden = false;
@@ -707,9 +711,19 @@
   });
   earlier.addEventListener('click', loadEarlier);
   newer.addEventListener('click', () => { if (latestMode) { follow = true; pane.scrollTop = pane.scrollHeight; newer.hidden = true; applyPending(); } else followLatest(); });
+  // The saved reading position exists only while the operator reads
+  // something older than the latest reply. At the bottom with the latest
+  // turn loaded, a restored view goes back to following, and nothing is
+  // saved, so the next visit opens following too.
+  const caughtUp = () => latestSeq > 0 && Math.max(0, ...Array.from(turns.values(), t => t.ref.sequence)) >= latestSeq;
   pane.addEventListener('scroll', () => {
     follow = atBottom();
-    if (follow && latestMode) newer.hidden = true;
+    if (follow && !latestMode && !pinned && !historyLoading && caughtUp()) { latestMode = true; restore = null; applyPending(); }
+    if (follow && latestMode) {
+      newer.hidden = true;
+      try { sessionStorage.removeItem(positionKey); } catch (_) {}
+      return;
+    }
     const held = anchor();
     if (held) {
       const turnNode = held.node.closest('.moe-turn'); const turn = turns.get(turnNode.dataset.turn);

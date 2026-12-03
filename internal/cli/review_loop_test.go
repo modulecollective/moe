@@ -283,9 +283,11 @@ func TestSpentReviewAsksTheOperator(t *testing.T) {
 			if len(open) != 1 {
 				t.Fatalf("open pings = %+v, want one; stderr=%q", open, stderr)
 			}
-			want := "Review is blocked and the loop has stopped: " + tc.reason + "."
-			if open[0].FirstLine() != want || open[0].AskedBy != "tele/fix-it" {
-				t.Fatalf("ping = %+v, want first line %q asked by tele/fix-it", open[0], want)
+			// One sentence, one line: the question repeats once per
+			// escalation, so it carries the reason and the two ways out only.
+			want := "Review stopped: " + tc.reason + ". Reply with direction for one more review turn, or close the run."
+			if open[0].Question != want || open[0].FirstLine() != want || open[0].AskedBy != "tele/fix-it" {
+				t.Fatalf("ping = %+v, want question %q asked by tele/fix-it", open[0], want)
 			}
 			if !strings.Contains(stderr, "cascade: review: asked the operator tele/fix-it#1") {
 				t.Fatalf("stderr should name the ask: %q", stderr)
