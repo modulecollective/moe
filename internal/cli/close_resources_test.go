@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -114,6 +115,26 @@ func (r closeResources) assertRetained(t *testing.T) {
 	}
 }
 
+func seedIgnoredDependencies(t *testing.T, clone string) string {
+	t.Helper()
+	exclude := filepath.Join(clone, ".git", "info", "exclude")
+	body, err := os.ReadFile(exclude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, exclude, string(body)+"\n/node_modules/\n")
+	deps := filepath.Join(clone, "node_modules")
+	if err := os.Mkdir(deps, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 8193 {
+		if err := os.WriteFile(filepath.Join(deps, fmt.Sprint(i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return deps
+}
+
 func assertCloseRecorded(t *testing.T, root, projectID, runID, workflow string) {
 	t.Helper()
 	if got := loadRun(t, root, projectID, runID).Status; got != run.StatusClosed {
@@ -140,6 +161,16 @@ func TestWorkflowCloseReleasesResources(t *testing.T) {
 				var resources closeResources
 				if state != "no-clone" {
 					resources = allocateCloseResources(t, root, "tele", "finish")
+					if workflow == "sdlc" && state == "cached" {
+						seedIgnoredDependencies(t, resources.clone)
+						gittest.WriteAndCommit(t, resources.clone, "tracked", "local commit\n", "unpublished work")
+						tip := gittest.HeadSHA(t, resources.clone)
+						gittest.RunFails(t, filepath.Join(root, "projects", "tele", "src"), "cat-file", "-e", tip+"^{commit}")
+						writeFile(t, filepath.Join(resources.clone, "tracked"), "stash only\n")
+						gittest.Run(t, resources.clone, "stash", "push")
+						gittest.Run(t, resources.clone, "rev-parse", "--verify", "refs/stash")
+						writeFile(t, filepath.Join(resources.clone, "untracked"), "local output\n")
+					}
 					if state == "no-cache" {
 						if err := devEnvClearCache(resources.clone); err != nil {
 							t.Fatal(err)
@@ -177,6 +208,7 @@ func TestWorkflowCloseReleasesResources(t *testing.T) {
 				assertCloseRecorded(t, root, "tele", "finish", workflow)
 				if state == "cached" {
 					resources.assertReleased(t)
+					t.Logf("moe %s close tele/finish exit %d: %s", workflow, code, strings.TrimSpace(log.String()))
 				} else {
 					if sandbox.Exists(root, "tele", "finish") {
 						t.Error("close retained or allocated clone")
@@ -548,12 +580,17 @@ func TestWorkflowCloseKeepsNamedWorkspaceWarm(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			sentinel := filepath.Join(tree, ".moe", "local-sentinel")
+			writeFile(t, sentinel, "keep local contents\n")
 			var log bytes.Buffer
 			if code := Run([]string{workflow, "close", "tele/fix-it"}, &log, &log); code != 0 {
 				t.Fatalf("close exit=%d: %s", code, &log)
 			}
 			if _, err := os.Stat(env["TEST_CLOSE_ROOT"]); err != nil {
 				t.Errorf("named dev root removed: %v", err)
+			}
+			if body, err := os.ReadFile(sentinel); err != nil || string(body) != "keep local contents\n" {
+				t.Errorf("named workspace sentinel changed: %q, %v", body, err)
 			}
 			if after, err := os.ReadFile(filepath.Join(tree, devEnvCacheRel)); err != nil || !bytes.Equal(after, cache) {
 				t.Errorf("warm cache changed: %s, %v", after, err)
@@ -568,6 +605,7 @@ func TestWorkflowCloseKeepsNamedWorkspaceWarm(t *testing.T) {
 				t.Errorf("workspace not parked: %s", got)
 			}
 			assertCloseRecorded(t, root, "tele", "fix-it", workflow)
+			t.Logf("moe %s close tele/fix-it kept the workspace, local sentinel, dev root and cache: %s", workflow, strings.TrimSpace(log.String()))
 		})
 	}
 }

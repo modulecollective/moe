@@ -55,6 +55,24 @@ func (f *pushFixture) rewindBranchToDefault() {
 	gittest.Run(f.t, f.clonePath, "reset", "--hard", "main")
 }
 
+func (f *pushFixture) onNoShipClose(body string) {
+	f.t.Helper()
+	f.t.Setenv("TEST_CLOSE_CLONE", f.clonePath)
+	hook := filepath.Join(f.t.TempDir(), "post-commit")
+	writeFile(f.t, hook, `#!/bin/sh
+set -eu
+case "$(git log -1 --format=%s)" in
+  *"no ship: no project change"*)
+`+body+`
+    ;;
+esac
+`)
+	if err := os.Chmod(hook, 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	gittest.Run(f.t, f.root, "config", "core.hooksPath", filepath.Dir(hook))
+}
+
 func TestPushNoShipComparesWithRegisteredDefault(t *testing.T) {
 	for _, tc := range []struct {
 		name                         string
@@ -105,6 +123,13 @@ func TestPushNoShipComparesWithRegisteredDefault(t *testing.T) {
 				gittest.Run(t, f.clonePath, "tag", "local-only")
 			}
 			refsBefore := gittest.Output(t, f.clonePath, "show-ref")
+			inspectionPath := f.clonePath
+			if !tc.ahead {
+				// Record Git state after verification and before terminal disposal.
+				inspectionPath = t.TempDir()
+				t.Setenv("TEST_CLOSE_SNAPSHOT", inspectionPath)
+				f.onNoShipClose(`cp -a "$TEST_CLOSE_CLONE/.git" "$TEST_CLOSE_SNAPSHOT/.git"`)
+			}
 			args := []string{"sdlc", "push", f.projectID + "/" + f.runID}
 			out, errs, code := f.runInRoot(args...)
 			t.Logf("moe %s exit %d\n%s%s", strings.Join(args, " "), code, out, errs)
@@ -118,19 +143,24 @@ func TestPushNoShipComparesWithRegisteredDefault(t *testing.T) {
 				if got := gittest.Output(t, f.clonePath, "log", "--format=%H", inspection); got != wantRun {
 					t.Fatalf("inspection lists %s, want only %s", got, wantRun)
 				}
-			} else if code != 0 || f.reloadRun().Status != run.StatusClosed ||
-				!strings.Contains(out, "no project change to ship — closed "+f.branch) {
-				t.Fatal("expected the no-ship close")
+			} else {
+				if code != 0 || f.reloadRun().Status != run.StatusClosed ||
+					!strings.Contains(out, "no project change to ship — closed "+f.branch) {
+					t.Fatal("expected the no-ship close")
+				}
+				if _, err := os.Stat(f.clonePath); !os.IsNotExist(err) {
+					t.Fatalf("closed clone remains: %v", err)
+				}
 			}
 			if f.originHead() != wantDefault || f.originHasRef(runRef) {
 				t.Fatal("no-ship verification changed the registered remote")
 			}
-			if gittest.Output(t, f.clonePath, "remote", "get-url", "origin") != origin ||
-				gittest.Output(t, f.clonePath, "show-ref") != refsBefore ||
-				gittest.Output(t, f.clonePath, "symbolic-ref", "HEAD") != runRef {
+			if gittest.Output(t, inspectionPath, "remote", "get-url", "origin") != origin ||
+				gittest.Output(t, inspectionPath, "show-ref") != refsBefore ||
+				gittest.Output(t, inspectionPath, "symbolic-ref", "HEAD") != runRef {
 				t.Fatal("no-ship verification changed the clone origin, refs or checkout")
 			}
-			if got := gittest.Output(t, f.clonePath, "rev-parse", "FETCH_HEAD^{commit}"); got != wantDefault {
+			if got := gittest.Output(t, inspectionPath, "rev-parse", "FETCH_HEAD^{commit}"); got != wantDefault {
 				t.Fatalf("FETCH_HEAD = %s, want registered default tip %s", got, wantDefault)
 			}
 		})
@@ -253,7 +283,23 @@ func TestPushNoShipGateClosesRun(t *testing.T) {
 	f.writeReviewGate(blockedPushReview)
 	f.rewindBranchToDefault()
 	f.writeTestGate(noShipGate)
-	originBefore := f.originHead()
+	installCloseResourceHooks(t, f.root, f.projectID)
+	teardown := filepath.Join(f.root, "projects", f.projectID, "hooks", devEnvTeardownDirRel, "10-resources.sh")
+	body, err := os.ReadFile(teardown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, teardown, strings.Replace(string(body), "set -eu\n", "set -eu\ntest -f \"$MOE_SANDBOX/after-close\"\n", 1))
+	gittest.Run(t, f.root, "add", teardown)
+	gittest.Commit(t, f.root, "Require the untracked file from the close commit hook")
+	resources := allocateCloseResources(t, f.root, f.projectID, f.runID)
+	seedIgnoredDependencies(t, f.clonePath)
+	writeFile(t, filepath.Join(f.clonePath, "README.md"), "unpublished stash\n")
+	gittest.Run(t, f.clonePath, "stash", "push", "--", "README.md")
+	gittest.Run(t, f.clonePath, "rev-parse", "--verify", "refs/stash")
+	gittest.RunFails(t, filepath.Join(f.root, "projects", f.projectID, "src"), "cat-file", "-e", f.tipSHA+"^{commit}")
+	f.onNoShipClose(`touch "$TEST_CLOSE_CLONE/after-close"`)
+	originBefore := gittest.Output(t, f.origin, "show-ref")
 
 	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
 	if code != 0 {
@@ -265,15 +311,11 @@ func TestPushNoShipGateClosesRun(t *testing.T) {
 	if md := f.reloadRun(); md.Status != run.StatusClosed {
 		t.Fatalf("status = %s, want closed", md.Status)
 	}
-	if !sandbox.Exists(f.root, f.projectID, f.runID) {
-		t.Error("no-ship close discarded reflog-only feature work before retention expired")
+	resources.assertReleased(t)
+	if got := gittest.Output(t, f.origin, "show-ref"); got != originBefore {
+		t.Errorf("origin refs changed:\nbefore %s\nafter %s", originBefore, got)
 	}
-	if got := f.originHead(); got != originBefore {
-		t.Errorf("origin/main moved to %s; a no-ship close must not touch the target repo", got)
-	}
-	if f.originHasRef("refs/heads/" + f.branch) {
-		t.Errorf("expected %s never pushed to origin", f.branch)
-	}
+	t.Logf("moe sdlc push %s/%s exit %d: %s", f.projectID, f.runID, code, strings.TrimSpace(stdout))
 	// The close commit subject is the run's record — it has to say the
 	// run ended without a ship, not merely that it was closed.
 	subject := gittest.Output(t, f.root, "log", "-1", "--format=%s")
@@ -317,6 +359,7 @@ func TestPushNoShipGateRefusesBranchWithCommits(t *testing.T) {
 	if !strings.Contains(stderr, "1 commit(s) ahead") {
 		t.Errorf("stderr = %q, want the count that contradicts the gate", stderr)
 	}
+	t.Logf("moe sdlc push %s/%s exit %d: %s", f.projectID, f.runID, code, strings.TrimSpace(stderr))
 	if md := f.reloadRun(); md.Status != run.StatusInProgress {
 		t.Fatalf("status = %s, want in_progress — the refusal must not terminate the run", md.Status)
 	}
@@ -534,6 +577,10 @@ func TestPushNoShipGateRefusesDirtySandbox(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("exit=0, want a refusal\nstdout=%s\nstderr=%s", stdout, stderr)
 	}
+	if !strings.Contains(stderr, "uncommitted") {
+		t.Fatalf("did not reach the clean-tree guard: %s", stderr)
+	}
+	t.Logf("moe sdlc push %s/%s exit %d: %s", f.projectID, f.runID, code, strings.TrimSpace(stderr))
 	if md := f.reloadRun(); md.Status != run.StatusInProgress {
 		t.Fatalf("status = %s, want in_progress — the uncommitted edits would have gone with the clone", md.Status)
 	}

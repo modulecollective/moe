@@ -4,7 +4,7 @@ package cli
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,7 +19,7 @@ import (
 	"github.com/modulecollective/moe/internal/runowner"
 )
 
-func TestCloneGCMergedDiscardsLocalContents(t *testing.T) {
+func TestCloneGCTerminalDiscardsLocalContents(t *testing.T) {
 	for _, status := range []string{run.StatusMerged, run.StatusClosed} {
 		for _, kind := range []string{"tracked", "untracked", "ignored", "stash", "history", "dangling"} {
 			t.Run(status+"/"+kind, func(t *testing.T) {
@@ -58,27 +58,24 @@ func TestCloneGCMergedDiscardsLocalContents(t *testing.T) {
 					}
 					report, code := gcReport(t, args...)
 					result := report.Candidates[0]
-					want := "held"
-					if status == run.StatusMerged {
-						want = "eligible"
-						if apply {
-							want = "removed"
-						}
+					want := "eligible"
+					if apply {
+						want = "removed"
 					}
 					if code != 0 || result.Outcome != want {
 						t.Fatalf("apply=%t: %d %+v", apply, code, result)
 					}
-					if status == run.StatusMerged && result.Reason != "merged_disposable" {
-						t.Fatalf("merged reason: %+v", result)
+					if result.Reason != status+"_disposable" {
+						t.Fatalf("terminal reason: %+v", result)
 					}
-					if !apply || status == run.StatusClosed {
+					if !apply {
 						after, err := os.ReadFile(filepath.Join(path, ".git", "index"))
 						if err != nil || string(after) != string(index) {
-							t.Fatal("inspection/hold changed index", err)
+							t.Fatal("inspection changed index", err)
 						}
 					} else {
 						if _, err := os.Stat(path); !os.IsNotExist(err) {
-							t.Fatal("merged clone survives", err)
+							t.Fatal("terminal clone survives", err)
 						}
 						if _, err := os.Stat(result.Receipt); err != nil {
 							t.Fatal("receipt lost", err)
@@ -93,58 +90,34 @@ func TestCloneGCMergedDiscardsLocalContents(t *testing.T) {
 	}
 }
 
-func TestCloneGCMergedLargeFiles(t *testing.T) {
-	for _, tracked := range []bool{false, true} {
-		for _, status := range []string{run.StatusMerged, run.StatusClosed} {
-			t.Run(status+map[bool]string{false: "/untracked", true: "/tracked"}[tracked], func(t *testing.T) {
-				root, path := gcFixture(t, status, time.Now().UTC().Add(-time.Hour))
-				if tracked {
-					source := filepath.Join(root, "projects", "tele", "src")
-					gittest.WriteAndCommit(t, source, "large", "small retained blob\n", "tracked seed")
-					gittest.Run(t, path, "fetch", "origin")
-					gittest.Run(t, path, "reset", "--hard", "origin/main")
-				} else {
-					writeFile(t, filepath.Join(path, "large"), "")
+func TestCloneGCTerminalDisposesLargeFiles(t *testing.T) {
+	for _, status := range []string{run.StatusMerged, run.StatusClosed} {
+		t.Run(status, func(t *testing.T) {
+			root, path := gcFixture(t, status, time.Now().UTC().Add(-time.Hour))
+			source := filepath.Join(root, "projects", "tele", "src")
+			gittest.WriteAndCommit(t, source, "large", "small retained blob\n", "tracked seed")
+			gittest.Run(t, path, "fetch", "origin")
+			gittest.Run(t, path, "reset", "--hard", "origin/main")
+			if err := os.Truncate(filepath.Join(path, "large"), (1<<30)+1); err != nil {
+				t.Fatal(err)
+			}
+			for _, apply := range []bool{false, true} {
+				args := []string{"tele/finish"}
+				want := "eligible"
+				if apply {
+					args = append(args, "--apply")
+					want = "removed"
 				}
-				if err := os.Truncate(filepath.Join(path, "large"), (1<<30)+1); err != nil {
-					t.Fatal(err)
+				report, code := gcReport(t, args...)
+				result := report.Candidates[0]
+				if code != 0 || result.Outcome != want || result.Reason != status+"_disposable" {
+					t.Fatalf("large terminal clone: %d %+v", code, result)
 				}
-				if status == run.StatusClosed && tracked {
-					// Exercise the separate tracked-byte bound directly; the collector's
-					// whole-tree bound would otherwise refuse first.
-					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-					defer cancel()
-					_, err := clonereclaim.InspectPreservation(ctx, path, filepath.Join(root, "projects", "tele", "src"), nil)
-					if err == nil || !strings.Contains(err.Error(), "tracked byte inventory limit exceeded") {
-						t.Fatalf("tracked control: %v", err)
-					}
-				}
-				for _, apply := range []bool{false, true} {
-					result := collectClone(root, "tele", "finish", apply, true, time.Now().UTC(), io.Discard, io.Discard)
-					if status == run.StatusClosed {
-						if result.Outcome != "failed" || !strings.Contains(result.Detail, "clone byte inventory limit exceeded") {
-							t.Fatalf("bound changed: %+v", result)
-						}
-						if _, err := os.Stat(path); err != nil {
-							t.Fatal(err)
-						}
-					} else {
-						want := "eligible"
-						if apply {
-							want = "removed"
-						}
-						if result.Outcome != want || result.Reason != "merged_disposable" {
-							t.Fatalf("large merged: %+v", result)
-						}
-						if apply {
-							if _, err := os.Stat(path); !os.IsNotExist(err) {
-								t.Fatal("large clone survives", err)
-							}
-						}
-					}
-				}
-			})
-		}
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatal("large clone survives", err)
+			}
+		})
 	}
 }
 
@@ -154,9 +127,10 @@ func TestCloneGCDisposesLargeTreeWithoutInventory(t *testing.T) {
 		age                  time.Duration
 	}{
 		{"merged", run.StatusMerged, "merged_disposable", time.Hour},
-		{"expired-closed", run.StatusClosed, "retention_expired", run.CloneRetention + time.Hour},
-		{"expired-promoted", run.StatusPromoted, "retention_expired", run.CloneRetention + time.Hour},
-		{"fresh-closed", run.StatusClosed, "tree_probe_failed", time.Hour},
+		{"fresh-closed", run.StatusClosed, "closed_disposable", time.Minute},
+		{"fresh-promoted", run.StatusPromoted, "promoted_disposable", time.Minute},
+		{"old-closed", run.StatusClosed, "closed_disposable", 30 * 24 * time.Hour},
+		{"old-promoted", run.StatusPromoted, "promoted_disposable", 30 * 24 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, path := gcFixture(t, run.StatusInProgress, time.Now().UTC())
@@ -179,15 +153,7 @@ fi
 			resources := allocateCloseResources(t, root, "tele", "finish")
 			commitGCState(t, root, tc.status, time.Now().UTC().Add(-tc.age))
 
-			large := filepath.Join(path, "entries")
-			if err := os.Mkdir(large, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			for i := range 8193 {
-				if err := os.WriteFile(filepath.Join(large, fmt.Sprint(i)), nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
+			large := seedIgnoredDependencies(t, path)
 			gittest.Run(t, path, "init", "nested")
 			gittest.Run(t, path, "init", "--bare", "nested-bare.git")
 			if err := syscall.Mkfifo(filepath.Join(path, "pipe"), 0o600); err != nil {
@@ -213,28 +179,17 @@ fi
 			}
 			report, code := gcReport(t, "tele/finish")
 			result := report.Candidates[0]
-			if tc.reason == "tree_probe_failed" {
-				if code != 1 || result.Outcome != "failed" || result.Reason != tc.reason || !strings.Contains(result.Detail, "clone inventory limit exceeded") {
-					t.Fatalf("preservation inventory: %d %+v", code, result)
-				}
-				if n, err := syscall.Read(fd, events); err != nil || n <= 0 {
-					t.Fatalf("preservation inventory visit was not observed: %d bytes, %v", n, err)
-				}
-				report, code = gcReport(t, "--apply", "tele/finish")
-				if code != 1 || report.Candidates[0].Reason != tc.reason {
-					t.Fatalf("preservation apply: %d %+v", code, report)
-				}
-				if _, err := os.Stat(filepath.Join(parent, "entered")); !os.IsNotExist(err) {
-					t.Fatal("preservation hold ran teardown", err)
-				}
-				resources.assertRetained(t)
-				t.Log("preservation inventory held before teardown")
-				return
-			}
 			if code != 0 || result.Outcome != "eligible" || result.Reason != tc.reason {
 				t.Fatalf("inspect: %d %+v", code, result)
 			}
 			assertUnopened("inspect")
+			resources.assertRetained(t)
+			var output strings.Builder
+			if code := Run([]string{"clone", "gc", "tele/finish"}, &output, &output); code != 0 ||
+				!strings.Contains(output.String(), "tele/finish: eligible ("+tc.reason+")") {
+				t.Fatalf("text inspect: %d %s", code, &output)
+			}
+			assertUnopened("text inspect")
 			report, code = gcReport(t, "--apply", "tele/finish")
 			if code != 1 || report.Candidates[0].Reason != "teardown_failed" {
 				t.Fatalf("first apply: %d %+v", code, report)
@@ -249,28 +204,47 @@ fi
 				t.Fatalf("retry: %d %+v", code, report)
 			}
 			resources.assertReleased(t)
-			t.Logf("inspect and pre-teardown apply never opened interior; exact-run retry removed (%s)", tc.reason)
+			paths, err := filepath.Glob(filepath.Join(report.Candidates[0].Receipt, "disposals", "*", "removal-authorized.json"))
+			if err != nil || len(paths) != 1 {
+				t.Fatalf("expected one authorized attempt: %v %v", paths, err)
+			}
+			body, err = os.ReadFile(paths[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var auth struct {
+				Inventory json.RawMessage
+			}
+			if err := json.Unmarshal(body, &auth); err != nil || string(auth.Inventory) != "[]" {
+				t.Fatalf("expected an empty authorized inventory: %s %v", body, err)
+			}
+			t.Logf("moe clone gc tele/finish: %s", strings.TrimSpace(output.String()))
+			t.Logf("moe clone gc --json --apply tele/finish: first exit 1 (teardown_failed), retry exit %d: removed (%s), authorization inventory %s", code, tc.reason, auth.Inventory)
 		})
 	}
 }
 
-func TestCloneGCMergedStillRequiresAuthorityAndConfinement(t *testing.T) {
-	for _, kind := range []string{"uncommitted", "contradictory", "session", "pending-close", "owner", "unknown-generation", "replacement", "shell"} {
+func TestCloneGCTerminalStillRequiresAuthorityAndConfinement(t *testing.T) {
+	for _, kind := range []string{"uncommitted", "contradictory", "future", "session", "pending-close", "owner", "unknown-generation", "replacement", "shell"} {
 		t.Run(kind, func(t *testing.T) {
-			root, path := gcFixture(t, run.StatusMerged, time.Now().UTC().Add(-time.Hour))
+			root, path := gcFixture(t, run.StatusClosed, time.Now().UTC().Add(-time.Hour))
 			want := ""
 			switch kind {
 			case "uncommitted":
 				commitGCState(t, root, run.StatusInProgress, time.Now().UTC().Add(-time.Minute))
 				md := loadRun(t, root, "tele", "finish")
-				md.Status = run.StatusMerged
+				md.Status = run.StatusClosed
 				if err := run.Save(root, md); err != nil {
 					t.Fatal(err)
 				}
 				want = "terminal_history_unproven"
 			case "contradictory":
+				commitGCState(t, root, run.StatusPromoted, time.Now().UTC().Add(-time.Minute))
 				commitGCState(t, root, run.StatusClosed, time.Now().UTC().Add(-time.Minute))
-				commitGCState(t, root, run.StatusMerged, time.Now().UTC().Add(-time.Minute))
+				want = "terminal_history_unproven"
+			case "future":
+				commitGCState(t, root, run.StatusInProgress, time.Now().UTC())
+				commitGCState(t, root, run.StatusClosed, time.Now().UTC().Add(time.Hour))
 				want = "terminal_history_unproven"
 			case "session":
 				gittest.Run(t, root, "update-ref", "refs/heads/session/tele/finish/old/claude", "HEAD")
@@ -321,7 +295,8 @@ func TestCloneGCMergedStillRequiresAuthorityAndConfinement(t *testing.T) {
 				h.Release()
 				want = "cleanup_probe_failed"
 			}
-			result := collectClone(root, "tele", "finish", true, true, time.Now().UTC(), io.Discard, io.Discard)
+			report, code := gcReport(t, "--apply", "tele/finish")
+			result := report.Candidates[0]
 			outcome := "held"
 			if kind == "shell" {
 				outcome = "failed"
@@ -329,6 +304,7 @@ func TestCloneGCMergedStillRequiresAuthorityAndConfinement(t *testing.T) {
 			if result.Outcome != outcome || result.Reason != want {
 				t.Fatalf("guard %s: %+v", kind, result)
 			}
+			t.Logf("moe clone gc --json --apply tele/finish exit %d: %s (%s)", code, result.Outcome, result.Reason)
 			if _, err := os.Stat(path); err != nil {
 				t.Fatal("guard lost tree", err)
 			}
@@ -336,10 +312,18 @@ func TestCloneGCMergedStillRequiresAuthorityAndConfinement(t *testing.T) {
 	}
 }
 
-func TestCloneGCMergedPendingRemoval(t *testing.T) {
-	for _, change := range []string{"none", "reopened", "new-transition"} {
+func TestCloneGCResumesLegacyTerminalRemoval(t *testing.T) {
+	for _, change := range []string{"early", "expired", "reopened", "new-transition", "disagree", "unknown-field"} {
 		t.Run(change, func(t *testing.T) {
-			root, path := gcFixture(t, run.StatusMerged, time.Now().UTC().Add(-time.Hour))
+			root, path := gcFixture(t, run.StatusInProgress, time.Now().UTC())
+			installCloseResourceHooks(t, root, "tele")
+			resources := allocateCloseResources(t, root, "tele", "finish")
+			age := time.Hour
+			if change == "expired" {
+				age = 30 * 24 * time.Hour
+			}
+			commitGCState(t, root, run.StatusClosed, time.Now().UTC().Add(-age))
+			md := loadRun(t, root, "tele", "finish")
 			h, err := runowner.Acquire(root, "tele", "finish")
 			if err != nil {
 				t.Fatal(err)
@@ -351,19 +335,78 @@ func TestCloneGCMergedPendingRemoval(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			evidence, err := run.LatestTerminalTransition(ctx, root, loadRun(t, root, "tele", "finish"), time.Now().UTC())
+			evidence, err := run.LatestTerminalTransition(ctx, root, md, time.Now().UTC())
 			if err != nil {
 				t.Fatal(err)
 			}
 			writeFile(t, filepath.Join(path, "partial"), "before deletion")
-			d, err := r.BeginDisposal(h, clonereclaim.DisposalBasis{Purpose: "terminal", Terminal: evidence}, clonereclaim.CleanupPlan{})
+			scripts, err := ownedDevEnvScripts(root, "tele", devEnvTeardownDirRel)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.AuthorizeRemoval(h, d, clonereclaim.CleanupPlan{}); err != nil {
+			plan, err := r.PlanCleanup(h, "terminal", scripts, false)
+			if err != nil {
 				t.Fatal(err)
 			}
-			tree := filepath.Join(r.Receipt(), "disposals", d.ID, "tree")
+			basis := clonereclaim.DisposalBasis{Purpose: "terminal"}
+			basis.Terminal.TerminalEvidence = evidence
+			d, err := r.BeginDisposal(h, basis, plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := devEnvTeardownOwned(ctx, h, md, "terminal", false, io.Discard, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			plan, err = r.PlanCleanup(h, "terminal", scripts, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.AuthorizeRemoval(h, d, plan); err != nil {
+				t.Fatal(err)
+			}
+			attempt := filepath.Join(r.Receipt(), "disposals", d.ID)
+			inventory := []clonereclaim.TreeEntry{}
+			if change != "expired" {
+				inventory, err = r.CheckTree(h, true)
+				if err != nil || len(inventory) == 0 {
+					t.Fatalf("early receipt needs a populated inventory: %v", err)
+				}
+				d.Basis.Preservation = "independently_preserved"
+			}
+			deadline := evidence.At.Add(168 * time.Hour)
+			expired := change == "expired"
+			d.Basis.Terminal.LegacyDeadline = &deadline
+			d.Basis.LegacyExpired = &expired
+			writeRecord := func(name string, record any) {
+				t.Helper()
+				body, err := json.Marshal(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(attempt, name), body, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeRecord("intent.json", d)
+			if change == "disagree" {
+				otherDeadline := deadline.Add(time.Hour)
+				d.Basis.Terminal.LegacyDeadline = &otherDeadline
+			}
+			writeRecord("removal-authorized.json", map[string]any{
+				"disposal": d, "identity": r.Identity, "inventory": inventory,
+			})
+			if change == "unknown-field" {
+				intentPath := filepath.Join(attempt, "intent.json")
+				body, err := os.ReadFile(intentPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body = []byte(strings.Replace(string(body), `"retention_deadline":`, `"unexpected":true,"retention_deadline":`, 1))
+				if err := os.WriteFile(intentPath, body, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tree := filepath.Join(attempt, "tree")
 			if err := os.Rename(path, tree); err != nil {
 				t.Fatal(err)
 			}
@@ -374,10 +417,10 @@ func TestCloneGCMergedPendingRemoval(t *testing.T) {
 			writeFile(t, filepath.Join(path, "replacement"), "survives")
 			r.Close()
 			h.Release()
-			if change != "none" {
+			if change == "reopened" || change == "new-transition" {
 				commitGCState(t, root, run.StatusInProgress, time.Now().UTC().Add(-time.Minute))
 				if change == "new-transition" {
-					commitGCState(t, root, run.StatusMerged, time.Now().UTC().Add(-time.Minute))
+					commitGCState(t, root, run.StatusClosed, time.Now().UTC().Add(-time.Minute))
 				}
 			}
 			for _, apply := range []bool{false, true} {
@@ -387,21 +430,25 @@ func TestCloneGCMergedPendingRemoval(t *testing.T) {
 				}
 				report, code := gcReport(t, args...)
 				result := report.Candidates[0]
-				want, reason := "held", "nonterminal"
-				if change == "none" {
+				wantCode, want, reason := 0, "held", "nonterminal"
+				resumes := change == "early" || change == "expired"
+				if resumes {
 					want, reason = "eligible", "pending_removal"
 					if apply {
 						want = "removed"
 					}
 				}
-				if change == "new-transition" {
+				if change == "new-transition" || change == "disagree" {
 					reason = "pending_removal_unproven"
 				}
-				if code != 0 || result.Outcome != want || result.Reason != reason {
+				if change == "unknown-field" {
+					wantCode, want, reason = 1, "failed", "receipt_probe_failed"
+				}
+				if code != wantCode || result.Outcome != want || result.Reason != reason {
 					t.Fatalf("pending retry: %d %+v", code, result)
 				}
 				_, err := os.Stat(tree)
-				if change == "none" && apply {
+				if resumes && apply {
 					if !os.IsNotExist(err) {
 						t.Fatal("pending tree survives", err)
 					}
@@ -411,6 +458,13 @@ func TestCloneGCMergedPendingRemoval(t *testing.T) {
 				if b, err := os.ReadFile(filepath.Join(path, "replacement")); err != nil || string(b) != "survives" {
 					t.Fatal("replacement lost", err)
 				}
+				t.Logf("moe clone gc --json %s exit %d: %s (%s)", strings.Join(args, " "), code, result.Outcome, result.Reason)
+			}
+			if b, err := os.ReadFile(resources.receipt); err != nil || string(b) != resources.owned+"\n" {
+				t.Fatalf("completed hook was replayed: %q %v", b, err)
+			}
+			if _, err := os.Stat(resources.owned); !os.IsNotExist(err) {
+				t.Fatalf("owned dev root survived teardown: %v", err)
 			}
 		})
 	}

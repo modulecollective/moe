@@ -72,8 +72,7 @@ func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, 
 			return hold("terminal_history_unproven", err)
 		}
 		result.Terminal = &evidence
-		basis.Terminal = evidence
-		basis.Expired = evidence.RetentionExpired(now)
+		basis.Terminal.TerminalEvidence = evidence
 	} else if md.Status != run.StatusInProgress {
 		return hold("not_rebindable", nil)
 	}
@@ -175,14 +174,11 @@ func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, 
 		}
 		return hold("local_work_retained", err)
 	}
-	basis.Preservation = "independently_preserved"
-	result.Reason = "independently_preserved"
-	if !basis.RequiresPreservation() {
-		basis.Preservation = ""
-		result.Reason = "retention_expired"
-		if basis.Terminal.Status == run.StatusMerged {
-			result.Reason = "merged_disposable"
-		}
+	if basis.RequiresPreservation() {
+		basis.Preservation = "independently_preserved"
+		result.Reason = basis.Preservation
+	} else {
+		result.Reason = basis.Terminal.Status + "_disposable"
 	}
 	result.Outcome = "eligible"
 	if !apply {
@@ -211,7 +207,7 @@ func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, 
 		if err != nil {
 			return fail("terminal_recheck_failed", err)
 		}
-		if e != basis.Terminal {
+		if e != basis.Terminal.TerminalEvidence {
 			return fail("terminal_changed", errors.New("terminal authority changed"))
 		}
 	}
@@ -247,7 +243,7 @@ func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteG
 		return fmt.Errorf("%s: %s; evidence: %s; retry `moe clone gc --apply %s/%s`", result.Reason, result.Detail, result.Receipt, md.Project, md.ID)
 	}
 	if result.Outcome == "held" && result.Reason != "already_absent" {
-		if result.Reason == "local_work_retained" || result.Reason == "post_teardown_work_retained" || result.Reason == "terminal_history_unproven" {
+		if result.Reason == "terminal_history_unproven" {
 			fmt.Fprintf(os.Stderr, "retained clone %s: %s; inspect with `moe clone gc %s/%s`\n", result.Path, result.Reason, md.Project, md.ID)
 			return nil
 		}

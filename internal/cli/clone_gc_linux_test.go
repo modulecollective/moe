@@ -43,10 +43,13 @@ func commitGCState(t *testing.T, root, status string, at time.Time) {
 func gcReport(t *testing.T, args ...string) (cloneReport, int) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	code := runCloneGC(append(args, "--json"), &out, &errb)
+	code := Run(append([]string{"clone", "gc", "--json"}, args...), &out, &errb)
 	var report cloneReport
 	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 		t.Fatalf("JSON exit %d: %s stderr %s: %v", code, &out, &errb, err)
+	}
+	if report.Version != 2 || bytes.Contains(out.Bytes(), []byte(`"retention_deadline"`)) {
+		t.Fatalf("wrong GC output schema: %s", &out)
 	}
 	return report, code
 }
@@ -61,7 +64,7 @@ func TestCloneGCInspectApplyAndRetainedReceipts(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal("inspection removed clone")
 	}
-	if report.Version != 1 || report.Invocation == "" || report.Root != root || report.Candidates[0].Terminal == nil {
+	if report.Invocation == "" || report.Root != root || report.Candidates[0].Terminal == nil {
 		t.Fatalf("missing JSON authority: %+v", report)
 	}
 	report, code = gcReport(t, "--apply", "tele/finish")
@@ -84,39 +87,40 @@ func TestCloneGCInspectApplyAndRetainedReceipts(t *testing.T) {
 	}
 }
 
-func TestCloneGCTwoTiersAndIndefiniteNonterminalRetention(t *testing.T) {
-	for _, status := range []string{run.StatusClosed, run.StatusMerged, run.StatusPromoted, run.StatusInProgress, run.StatusPushed} {
+func TestCloneGCKeepsNonterminalClones(t *testing.T) {
+	for _, status := range []string{run.StatusInProgress, run.StatusPushed} {
 		t.Run(status, func(t *testing.T) {
-			at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-			root, path := gcFixture(t, status, at)
+			_, path := gcFixture(t, status, time.Now().UTC().AddDate(-1, 0, 0))
 			writeFile(t, filepath.Join(path, "experiment.out"), "local work")
-			early := collectClone(root, "tele", "finish", false, true, at.Add(run.CloneRetention-time.Nanosecond), io.Discard, io.Discard)
-			if status == run.StatusMerged {
-				if early.Outcome != "eligible" || early.Reason != "merged_disposable" {
-					t.Fatalf("merged disposal: %+v", early)
-				}
-			} else if early.Outcome != "held" {
-				t.Fatalf("early disposal: %+v", early)
+			report, code := gcReport(t, "--apply", "tele/finish")
+			result := report.Candidates[0]
+			if code != 0 || result.Outcome != "held" || result.Reason != "nonterminal" {
+				t.Fatalf("nonterminal apply: %d %+v", code, result)
 			}
-			deadline := collectClone(root, "tele", "finish", true, true, at.Add(run.CloneRetention), io.Discard, io.Discard)
-			if run.IsTerminal(status) {
-				want := "retention_expired"
-				if status == run.StatusMerged {
-					want = "merged_disposable"
-				}
-				if deadline.Outcome != "removed" || deadline.Reason != want {
-					t.Fatalf("expiry: %+v", deadline)
-				}
-			} else {
-				if deadline.Outcome != "held" || deadline.Reason != "nonterminal" {
-					t.Fatalf("nonterminal expiry: %+v", deadline)
-				}
-				if _, err := os.Stat(filepath.Join(path, "experiment.out")); err != nil {
-					t.Fatal(err)
-				}
+			if _, err := os.Stat(filepath.Join(path, "experiment.out")); err != nil {
+				t.Fatal(err)
 			}
+			t.Logf("moe clone gc --json --apply tele/finish with status %s exited %d: %s (%s)", status, code, result.Outcome, result.Reason)
 		})
 	}
+}
+
+func TestCloneGCHoldsNamedWorkspaceBinding(t *testing.T) {
+	root := stageWorkspaceFixture(t, "--workspace", "tele/dev")
+	path := cleanTestClone(t, root, "tele", "fix-it")
+	var log bytes.Buffer
+	if code := Run([]string{"sdlc", "close", "tele/fix-it"}, &log, &log); code != 0 {
+		t.Fatalf("close: %d %s", code, &log)
+	}
+	report, code := gcReport(t, "--apply", "tele/fix-it")
+	result := report.Candidates[0]
+	if code != 0 || result.Outcome != "held" || result.Reason != "named_workspace" {
+		t.Fatalf("named workspace binding: %d %+v", code, result)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("collector removed clone for named workspace run:", err)
+	}
+	t.Logf("moe clone gc --json --apply tele/fix-it exit %d: %s (%s)", code, result.Outcome, result.Reason)
 }
 
 func TestCloneGCLegacyBusyAndRecovery(t *testing.T) {
@@ -393,8 +397,8 @@ func TestCloneRecoveryRefusesStalePromptAndIndependentDebts(t *testing.T) {
 	}
 }
 
-func TestCloneGCPostTeardownOutputRetainsTreeWithoutRepeatingHooks(t *testing.T) {
-	root, path := gcFixture(t, run.StatusInProgress, time.Now().UTC())
+func TestStageWorkspaceRebindRetainsPostTeardownOutput(t *testing.T) {
+	root := stageWorkspaceFixture(t)
 	installCloseResourceHooks(t, root, "tele")
 	script := filepath.Join(root, "projects", "tele", "hooks", devEnvTeardownDirRel, "10-resources.sh")
 	body, err := os.ReadFile(script)
@@ -404,28 +408,31 @@ func TestCloneGCPostTeardownOutputRetainsTreeWithoutRepeatingHooks(t *testing.T)
 	writeFile(t, script, string(body)+"printf 'late evidence\\n' > \"$MOE_SANDBOX/after-hook\"\n")
 	gittest.Run(t, root, "add", script)
 	gittest.Commit(t, root, "cleanup emits local evidence")
-	resources := allocateCloseResources(t, root, "tele", "finish")
-	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-	commitGCState(t, root, run.StatusClosed, at)
-	result := collectClone(root, "tele", "finish", true, true, at.Add(time.Hour), io.Discard, io.Discard)
-	if result.Outcome != "held" || result.Reason != "post_teardown_work_retained" {
-		t.Fatalf("late output discarded: %+v", result)
+	resources := allocateCloseResources(t, root, "tele", "fix-it")
+	stages := stubOpenSdlcStage(t, nil)
+	args := []string{"sdlc", "build", "--workspace", "tele/dev", "--once", "tele/fix-it"}
+	for _, reason := range []string{"post_teardown_work_retained", "local_work_retained"} {
+		var log bytes.Buffer
+		if code := Run(args, &log, &log); code != 1 || !strings.Contains(log.String(), reason) {
+			t.Fatalf("rebind with late output: %d %s", code, &log)
+		}
+		if body, err := os.ReadFile(filepath.Join(resources.clone, "after-hook")); err != nil || string(body) != "late evidence\n" {
+			t.Fatalf("late output lost: %q %v", body, err)
+		}
+		t.Logf("moe %s exit 1: %s", strings.Join(args, " "), strings.TrimSpace(log.String()))
 	}
-	if _, err := os.Stat(filepath.Join(path, "after-hook")); err != nil {
+	if err := os.Remove(filepath.Join(resources.clone, "after-hook")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(resources.owned); !os.IsNotExist(err) {
-		t.Fatal("teardown did not run")
+	var log bytes.Buffer
+	if code := Run(args, &log, &log); code != 0 {
+		t.Fatalf("rebind after clearing output: %d %s", code, &log)
 	}
-	result = collectClone(root, "tele", "finish", true, true, at.Add(2*time.Hour), io.Discard, io.Discard)
-	if result.Outcome != "held" {
-		t.Fatalf("repeat discarded output: %+v", result)
-	}
-	result = collectClone(root, "tele", "finish", true, true, at.Add(run.CloneRetention), io.Discard, io.Discard)
-	if result.Outcome != "removed" {
-		t.Fatalf("expiry could not finish disposal: %+v", result)
+	if len(*stages) != 1 || loadRun(t, root, "tele", "fix-it").Workspace != "dev" {
+		t.Fatal("only a successful rebind should bind and dispatch the stage")
 	}
 	resources.assertReleased(t)
+	t.Logf("moe %s exit 0 after removing late output: %s", strings.Join(args, " "), strings.TrimSpace(log.String()))
 }
 
 func TestCloneShellAndCloseRefuseIndependentDebts(t *testing.T) {
@@ -561,7 +568,7 @@ func TestCloneGCSkipsInvalidInventoryNames(t *testing.T) {
 				if err := decoder.Decode(new(any)); err != io.EOF {
 					t.Fatalf("extra stdout: %v", err)
 				}
-				if report.Version != 1 || report.Root != root || report.Invocation == "" || report.Error != "" || len(report.Candidates) != 1 || report.Candidates[0].Project != "tele" || report.Candidates[0].Run != "finish" || report.Candidates[0].Outcome != want {
+				if report.Version != 2 || report.Root != root || report.Invocation == "" || report.Error != "" || len(report.Candidates) != 1 || report.Candidates[0].Project != "tele" || report.Candidates[0].Run != "finish" || report.Candidates[0].Outcome != want {
 					t.Fatalf("report = %+v; want %s", report, want)
 				}
 				if mode == "json retry" && report.Candidates[0].Reason != "already_absent" {
@@ -605,7 +612,7 @@ func TestCloneGCAllInvalidInventorySucceeds(t *testing.T) {
 		}
 		if slices.Contains(args, "--json") {
 			var report cloneReport
-			if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.Version != 1 || report.Error != "" || len(report.Candidates) != 0 {
+			if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.Version != 2 || report.Error != "" || len(report.Candidates) != 0 {
 				t.Fatalf("empty JSON: %+v %v", report, err)
 			}
 		} else if out.String() != "clone gc: no candidates\n" {

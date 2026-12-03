@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/modulecollective/moe/internal/run"
@@ -22,19 +23,28 @@ import (
 )
 
 // DisposalBasis is the journal and preservation evidence saved BEFORE hooks.
-// A rebind has no terminal clock and always requires conservative preservation.
 type DisposalBasis struct {
-	Purpose      string               `json:"purpose"`
-	Terminal     run.TerminalEvidence `json:"terminal"`
-	Expired      bool                 `json:"retention_expired"`
-	Preservation string               `json:"preservation"`
+	Purpose      string           `json:"purpose"`
+	Terminal     disposalTerminal `json:"terminal"`
+	Preservation string           `json:"preservation"`
+	// Legacy fields serve only to decode and compare saved version-1 records.
+	LegacyExpired *bool `json:"retention_expired,omitempty"`
+}
+
+type disposalTerminal struct {
+	run.TerminalEvidence
+	LegacyDeadline *time.Time `json:"retention_deadline,omitempty"`
 }
 
 // RequiresPreservation applies after the caller validates terminal journal
-// authority. Merge makes local leftovers disposable; expiry remains factual.
-// Live rebind always requires preservation, regardless of terminal fields.
+// authority. A live rebind requires preservation of the clone's local work.
 func (b DisposalBasis) RequiresPreservation() bool {
-	return b.Purpose != "terminal" || (!b.Expired && b.Terminal.Status != run.StatusMerged)
+	return b.Purpose != "terminal"
+}
+
+func (b DisposalBasis) sameAuthority(other DisposalBasis) bool {
+	a, fresh := b.Terminal, other.Terminal
+	return b.Purpose == other.Purpose && a.Commit == fresh.Commit && a.Status == fresh.Status && a.At.Equal(fresh.At)
 }
 
 type Disposal struct {
@@ -273,7 +283,6 @@ func scanTree(root *os.File, mount string, hash bool) ([]TreeEntry, error) {
 func (r *Registry) BeginDisposal(h *runowner.Handle, basis DisposalBasis, plan CleanupPlan) (Disposal, error) {
 	var d Disposal
 	basis.Terminal.At = basis.Terminal.At.UTC()
-	basis.Terminal.Deadline = basis.Terminal.Deadline.UTC()
 	if err := r.validateOwner(h); err != nil {
 		return d, err
 	}
@@ -282,9 +291,6 @@ func (r *Registry) BeginDisposal(h *runowner.Handle, basis DisposalBasis, plan C
 	}
 	if basis.Purpose == "terminal" && (!run.IsTerminal(basis.Terminal.Status) || basis.Terminal.Commit == "") {
 		return d, errors.New("missing terminal basis")
-	}
-	if basis.Purpose == "rebind" && basis.Expired {
-		return d, errors.New("live rebind cannot expire local work")
 	}
 	if basis.RequiresPreservation() {
 		if basis.Preservation != "independently_preserved" {
@@ -399,7 +405,7 @@ func (r *Registry) InspectRemoval(h *runowner.Handle, id string, basis DisposalB
 	if err != nil {
 		return err
 	}
-	if auth.Identity != r.Identity || !reflect.DeepEqual(auth.Disposal, intent) || intent.ID != id || intent.Generation != r.Identity.Generation || intent.Version != protocolVersion || intent.Basis.Purpose != basis.Purpose || !sameTerminal(intent.Basis.Terminal, basis.Terminal) || (intent.Basis.Expired && !basis.Expired) {
+	if auth.Identity != r.Identity || !reflect.DeepEqual(auth.Disposal, intent) || intent.ID != id || intent.Generation != r.Identity.Generation || intent.Version != protocolVersion || !intent.Basis.sameAuthority(basis) {
 		return errors.New("pending removal authority changed")
 	}
 	plan, err := readRecord[CleanupPlan](attempt, "teardown-complete.json")
@@ -448,7 +454,7 @@ func (r *Registry) InspectRemoval(h *runowner.Handle, id string, basis DisposalB
 	}
 	for _, e := range current {
 		if saved[e.Path] != e {
-			return errors.New("pending early tree has changed since authorization")
+			return errors.New("pending rebind tree has changed since authorization")
 		}
 	}
 	return nil
@@ -485,8 +491,8 @@ func (r *Registry) FinishRemoval(h *runowner.Handle, id string, basis DisposalBa
 	if auth.Identity != r.Identity || auth.Disposal.ID != id || auth.Disposal.Generation != r.Identity.Generation || auth.Disposal.Version != protocolVersion {
 		return errors.New("removal authorization identity mismatch")
 	}
-	if auth.Disposal.Basis.Purpose != basis.Purpose || !sameTerminal(auth.Disposal.Basis.Terminal, basis.Terminal) || (auth.Disposal.Basis.Expired && !basis.Expired) {
-		return errors.New("removal journal/retention authority changed")
+	if !intent.Basis.sameAuthority(basis) {
+		return errors.New("removal journal authority changed")
 	}
 	plan, err := readRecord[CleanupPlan](attempt, "teardown-complete.json")
 	if err != nil {
@@ -668,10 +674,6 @@ func (r *Registry) checkRemovalTeardown(plan CleanupPlan) error {
 		return errors.New("removal teardown/clear authority missing")
 	}
 	return nil
-}
-
-func sameTerminal(a, b run.TerminalEvidence) bool {
-	return a.Commit == b.Commit && a.Status == b.Status && a.At.Equal(b.At) && a.Deadline.Equal(b.Deadline)
 }
 
 func matchesTree(f *os.File, id Identity) error {

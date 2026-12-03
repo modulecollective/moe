@@ -39,24 +39,18 @@ func TestLatestTerminalTransition(t *testing.T) {
 			terminalCommit(t, root, md, at.Add(-time.Hour))
 			md.Status = status
 			want := terminalCommit(t, root, md, at)
-			// A later metadata edit and unrelated commit must not reset age.
+			// A later metadata edit and unrelated commit must not replace the transition.
 			md.Agent = "codex"
 			terminalCommit(t, root, md, at.Add(time.Hour))
 			gittest.Commit(t, root, "unrelated")
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			evidence, err := LatestTerminalTransition(ctx, root, md, at.Add(CloneRetention))
+			evidence, err := LatestTerminalTransition(ctx, root, md, at.Add(4*time.Hour))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if evidence.Commit != want || !evidence.At.Equal(at) {
 				t.Fatalf("wrong transition: %+v", evidence)
-			}
-			if evidence.RetentionExpired(at.Add(CloneRetention - time.Nanosecond)) {
-				t.Fatal("expired early")
-			}
-			if !evidence.RetentionExpired(at.Add(CloneRetention)) {
-				t.Fatal("not expired at exactly 168h")
 			}
 			md.Status = StatusInProgress
 			terminalCommit(t, root, md, at.Add(2*time.Hour))
@@ -65,8 +59,8 @@ func TestLatestTerminalTransition(t *testing.T) {
 			}
 			md.Status = status
 			want = terminalCommit(t, root, md, at.Add(3*time.Hour))
-			evidence, err = LatestTerminalTransition(ctx, root, md, at.Add(CloneRetention))
-			if err != nil || evidence.Commit != want || evidence.RetentionExpired(at.Add(CloneRetention)) {
+			evidence, err = LatestTerminalTransition(ctx, root, md, at.Add(4*time.Hour))
+			if err != nil || evidence.Commit != want || !evidence.At.Equal(at.Add(3*time.Hour)) {
 				t.Fatalf("reclose: %+v, %v", evidence, err)
 			}
 		})
@@ -88,7 +82,7 @@ func TestTerminalEvidenceRefusesUnprovableHistory(t *testing.T) {
 			}
 			md.Status = StatusClosed
 			sha := terminalCommit(t, root, md, at)
-			now := at.Add(CloneRetention)
+			now := at.Add(4 * time.Hour)
 			switch kind {
 			case "future":
 				now = at.Add(-time.Second)
@@ -122,7 +116,7 @@ func TestTerminalEvidenceRefusesUnprovableHistory(t *testing.T) {
 	}
 }
 
-func TestNonterminalNeverExpires(t *testing.T) {
+func TestNonterminalHasNoTerminalEvidence(t *testing.T) {
 	for _, status := range []string{StatusInProgress, StatusPushed, "paused", "unknown"} {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		_, err := LatestTerminalTransition(ctx, t.TempDir(), &Metadata{Status: status}, time.Now().AddDate(100, 0, 0))
@@ -144,11 +138,11 @@ func TestTerminalTransitionAcceptsSyncAttributionAndRejectsConflictingWorkflow(t
 	gittest.RunWithEnv(t, root, []string{"GIT_COMMITTER_DATE=" + at.Format(time.RFC3339)}, "commit", "--amend", "-m", message)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if got, err := LatestTerminalTransition(ctx, root, md, at.Add(CloneRetention)); err != nil || !got.At.Equal(at) {
+	if got, err := LatestTerminalTransition(ctx, root, md, at.Add(4*time.Hour)); err != nil || !got.At.Equal(at) {
 		t.Fatalf("sync evidence rejected: %+v %v", got, err)
 	}
 	gittest.RunWithEnv(t, root, []string{"GIT_COMMITTER_DATE=" + at.Format(time.RFC3339)}, "commit", "--amend", "-m", message+"MoE-Workflow: chat\n")
-	if _, err := LatestTerminalTransition(ctx, root, md, at.Add(CloneRetention)); err == nil {
+	if _, err := LatestTerminalTransition(ctx, root, md, at.Add(4*time.Hour)); err == nil {
 		t.Fatal("conflicting workflow trailer accepted")
 	}
 }

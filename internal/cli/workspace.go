@@ -114,9 +114,8 @@ func resolveRunWorkspacePath(root string, md *run.Metadata) (string, error) {
 	return workspace.Path(root, md.Project, md.Workspace), nil
 }
 
-// releaseRunWorkspace follows the terminal reclamation policy under the
-// caller's explicit owner. Per-run preservation holds retain both tree and
-// resources; eligible generations use the same teardown/removal as clone gc.
+// releaseRunWorkspace uses the caller's run ownership. Private clones use
+// the same terminal teardown and removal transaction as clone gc.
 // Named workspaces park on the project's default branch, delete the local run
 // branch and release the claim. Their directory and dev-env remain warm until
 // explicit workspace refresh or removal.

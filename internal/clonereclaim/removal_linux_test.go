@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -17,9 +16,18 @@ import (
 	"github.com/modulecollective/moe/internal/runowner"
 )
 
-func disposalFixture(t *testing.T, expired bool) (*runowner.Handle, *Registry, Disposal) {
+func terminalTestBasis(status string) DisposalBasis {
+	return DisposalBasis{
+		Purpose: "terminal",
+		Terminal: disposalTerminal{TerminalEvidence: run.TerminalEvidence{
+			Commit: strings.Repeat("a", 40), Status: status, At: time.Now().UTC().Truncate(time.Second),
+		}},
+	}
+}
+
+func disposalFixture(t *testing.T) (*runowner.Handle, *Registry, Disposal) {
 	t.Helper()
-	return disposalWithBasis(t, DisposalBasis{Purpose: "terminal", Terminal: run.TerminalEvidence{Commit: strings.Repeat("a", 40), Status: run.StatusClosed, At: time.Now().Add(-run.CloneRetention), Deadline: time.Now()}, Expired: expired, Preservation: "independently_preserved"})
+	return disposalWithBasis(t, terminalTestBasis(run.StatusClosed))
 }
 
 func disposalWithBasis(t *testing.T, basis DisposalBasis) (*runowner.Handle, *Registry, Disposal) {
@@ -85,7 +93,7 @@ func TestCheckNestedMounts(t *testing.T) {
 }
 
 func TestConfinedRemovalAndNewGeneration(t *testing.T) {
-	h, r, d := disposalFixture(t, false)
+	h, r, d := disposalFixture(t)
 	outside := filepath.Join(h.Root, "sibling")
 	// A link added before authorization is removed as a link, never traversed.
 	if err := r.FinishRemoval(h, d.ID, d.Basis); err != nil {
@@ -124,38 +132,6 @@ func TestConfinedRemovalAndNewGeneration(t *testing.T) {
 	}
 }
 
-func TestConfinedRemovalResumeRetainsNewEarlyWork(t *testing.T) {
-	for _, expired := range []bool{false, true} {
-		t.Run(map[bool]string{false: "early", true: "expired"}[expired], func(t *testing.T) {
-			h, r, d := disposalFixture(t, expired)
-			attempt, err := r.disposalDir(d.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer attempt.Close()
-			parent, err := openAbsoluteDir(filepath.Dir(r.Identity.Path))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer parent.Close()
-			if err := renameNoReplace(parent, filepath.Base(r.Identity.Path), attempt, "tree"); err != nil {
-				t.Fatal(err)
-			}
-			writeFixture(t, filepath.Join(attempt.Name(), "tree", "new-output"), "new evidence")
-			// A future replacement at the original path survives every retry.
-			writeFixture(t, filepath.Join(r.Identity.Path, "replacement"), "survives")
-			if err := r.FinishRemoval(h, d.ID, d.Basis); expired && err != nil {
-				t.Fatal(err)
-			} else if !expired && err == nil {
-				t.Fatal("new output deleted before expiry")
-			}
-			if b, err := os.ReadFile(filepath.Join(r.Identity.Path, "replacement")); err != nil || string(b) != "survives" {
-				t.Fatal("replacement changed")
-			}
-		})
-	}
-}
-
 func TestConfinedRemovalRejectsNestedReposAndReceiptFault(t *testing.T) {
 	h, path := registryFixture(t)
 	r, err := Enroll(h)
@@ -189,7 +165,7 @@ func TestConfinedRemovalRejectsNestedReposAndReceiptFault(t *testing.T) {
 }
 
 func TestConfinedRemovalReconcilesMissingFinalReceipt(t *testing.T) {
-	h, r, d := disposalFixture(t, true)
+	h, r, d := disposalFixture(t)
 	attempt, err := r.disposalDir(d.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -208,7 +184,7 @@ func TestConfinedRemovalReconcilesMissingFinalReceipt(t *testing.T) {
 }
 
 func TestConfinedRemovalRejectsSubstitutionAtRename(t *testing.T) {
-	h, r, d := disposalWithBasis(t, DisposalBasis{Purpose: "terminal", Terminal: run.TerminalEvidence{Commit: strings.Repeat("a", 40), Status: run.StatusMerged}})
+	h, r, d := disposalWithBasis(t, terminalTestBasis(run.StatusMerged))
 	rename := renameCloneTree
 	defer func() { renameCloneTree = rename }()
 	renameCloneTree = func(parent *os.File, old string, attempt *os.File, name string) error {
@@ -229,7 +205,7 @@ func TestConfinedRemovalRejectsSubstitutionAtRename(t *testing.T) {
 }
 
 func TestConfinedRemovalResumesParentSyncFailure(t *testing.T) {
-	h, r, d := disposalFixture(t, false)
+	h, r, d := disposalFixture(t)
 	sync := syncRecordFile
 	injected := false
 	syncRecordFile = func(file *os.File) error {
@@ -260,7 +236,7 @@ func TestConfinedRemovalResumesParentSyncFailure(t *testing.T) {
 }
 
 func TestConfinedRemovalRequiresExactAuthorization(t *testing.T) {
-	h, r, d := disposalWithBasis(t, DisposalBasis{Purpose: "terminal", Terminal: run.TerminalEvidence{Commit: strings.Repeat("a", 40), Status: run.StatusMerged}})
+	h, r, d := disposalWithBasis(t, terminalTestBasis(run.StatusMerged))
 	attempt, err := r.disposalDir(d.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -287,7 +263,7 @@ func TestConfinedRemovalRequiresExactAuthorization(t *testing.T) {
 }
 
 func TestConfinedRemovalResumesPartialInventoryWithoutTouchingReplacement(t *testing.T) {
-	h, r, d := disposalFixture(t, false)
+	h, r, d := disposalWithBasis(t, DisposalBasis{Purpose: "rebind", Preservation: "independently_preserved"})
 	attempt, err := r.disposalDir(d.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -316,116 +292,58 @@ func TestConfinedRemovalResumesPartialInventoryWithoutTouchingReplacement(t *tes
 	}
 }
 
-func TestMergedRemovalPolicyAndReceipts(t *testing.T) {
-	for _, kind := range []string{"merged", "old-merged", "closed", "rebind"} {
+func TestLegacyRebindRemovalRefusesChangedInventory(t *testing.T) {
+	for _, kind := range []string{"new", "changed"} {
 		t.Run(kind, func(t *testing.T) {
-			at := time.Now().UTC().Truncate(time.Second)
-			basis := DisposalBasis{Purpose: "terminal", Terminal: run.TerminalEvidence{Commit: strings.Repeat("b", 40), Status: run.StatusMerged, At: at, Deadline: at.Add(run.CloneRetention)}}
-			merged := strings.Contains(kind, "merged")
-			if kind == "closed" || kind == "old-merged" {
-				basis.Terminal.Status = run.StatusClosed
-				basis.Preservation = "independently_preserved"
+			fresh := DisposalBasis{Purpose: "rebind", Preservation: "independently_preserved"}
+			legacy := fresh
+			expired := false
+			deadline := time.Time{}
+			legacy.LegacyExpired = &expired
+			legacy.Terminal.LegacyDeadline = &deadline
+			h, r, d := disposalWithBasis(t, legacy)
+			if err := r.InspectRemoval(h, d.ID, fresh); err != nil {
+				t.Fatalf("legacy rebind receipt: %v", err)
 			}
-			if kind == "rebind" {
-				basis.Purpose = "rebind"
-				basis.Preservation = "independently_preserved"
-			}
-			h, r, d := disposalWithBasis(t, basis)
 			attempt, err := r.disposalDir(d.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer attempt.Close()
-			auth, err := readRecord[removalAuthorization](attempt, "removal-authorized.json")
-			if err != nil {
+			tree := filepath.Join(attempt.Name(), "tree")
+			if err := os.Rename(r.Identity.Path, tree); err != nil {
 				t.Fatal(err)
 			}
-			if kind == "old-merged" {
-				// An old binary saved fingerprints and preservation text for merged runs.
-				// Retain that exact receipt shape; fresh matching authority changes policy.
-				if len(auth.Inventory) == 0 {
-					t.Fatal("legacy fixture needs a populated inventory")
-				}
-				d.Basis.Terminal.Status = run.StatusMerged
-				auth.Disposal = d
-				for name, record := range map[string]any{"intent.json": d, "removal-authorized.json": auth} {
-					b, err := json.Marshal(record)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(filepath.Join(attempt.Name(), name), b, 0600); err != nil {
-						t.Fatal(err)
-					}
-				}
-			} else if kind == "merged" {
-				if d.Basis.Expired || d.Basis.Preservation != "" || d.Basis.Terminal != basis.Terminal {
-					t.Fatalf("fabricated basis: %+v", d.Basis)
-				}
-				if auth.Inventory == nil || len(auth.Inventory) != 0 {
-					t.Fatal("merged authorization did not record an empty inventory")
-				}
+			path := filepath.Join(tree, "new-output")
+			if kind == "changed" {
+				path = filepath.Join(tree, "nested", "evidence")
 			}
-			if err := r.InspectRemoval(h, d.ID, d.Basis); err != nil {
-				t.Fatal("initial receipt:", err)
-			}
-			parent, err := openAbsoluteDir(filepath.Dir(r.Identity.Path))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer parent.Close()
-			if err := renameNoReplace(parent, filepath.Base(r.Identity.Path), attempt, "tree"); err != nil {
-				t.Fatal(err)
-			}
-			// Partial deletion, changed regular-file bytes, and new output are all
-			// disposable only for merged authority (or existing expiry policy).
-			if err := os.Remove(filepath.Join(attempt.Name(), "tree", "outside-link")); err != nil {
-				t.Fatal(err)
-			}
-			writeFixture(t, filepath.Join(attempt.Name(), "tree", "nested", "evidence"), "changed evidence")
-			writeFixture(t, filepath.Join(attempt.Name(), "tree", "new-output"), "new evidence")
-			if merged {
-				if err := syscall.Mkfifo(filepath.Join(attempt.Name(), "tree", "pipe"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
+			writeFixture(t, path, "local work")
 			writeFixture(t, filepath.Join(r.Identity.Path, "replacement"), "survives")
 			for _, operation := range []func() error{
-				func() error { return r.InspectRemoval(h, d.ID, d.Basis) },
-				func() error { return r.FinishRemoval(h, d.ID, d.Basis) },
+				func() error { return r.InspectRemoval(h, d.ID, fresh) },
+				func() error { return r.FinishRemoval(h, d.ID, fresh) },
 			} {
-				err := operation()
-				if merged && err != nil {
-					t.Fatal("merged resume:", err)
-				}
-				if !merged && (err == nil || !strings.Contains(err.Error(), "changed since")) {
-					t.Fatal("preservation-required retry admitted", err)
+				if err := operation(); err == nil || !strings.Contains(err.Error(), "changed since") {
+					t.Fatal("rebind retry admitted changed inventory:", err)
 				}
 			}
-			if merged {
-				if _, err := os.Stat(filepath.Join(attempt.Name(), "tree")); !os.IsNotExist(err) {
-					t.Fatal("partial tree survives", err)
-				}
-				if err := os.Remove(filepath.Join(attempt.Name(), "removed.json")); err != nil {
-					t.Fatal(err)
-				}
-				if err := r.InspectRemoval(h, d.ID, d.Basis); err != nil {
-					t.Fatal("inspect missing final receipt:", err)
-				}
-				if err := r.FinishRemoval(h, d.ID, d.Basis); err != nil {
-					t.Fatal("recover missing final receipt:", err)
+			for file, want := range map[string]string{
+				path: "local work", filepath.Join(r.Identity.Path, "replacement"): "survives",
+			} {
+				if b, err := os.ReadFile(file); err != nil || string(b) != want {
+					t.Fatalf("lost %s: %q %v", file, b, err)
 				}
 			}
-			if b, err := os.ReadFile(filepath.Join(r.Identity.Path, "replacement")); err != nil || string(b) != "survives" {
-				t.Fatal("replacement lost", err)
-			}
+			t.Logf("inspect and finish held with %s files in the legacy rebind inventory", kind)
 		})
 	}
 }
 
-func TestMergedRemovalRequiresExactTerminalAuthority(t *testing.T) {
-	for _, field := range []string{"commit", "status", "time", "deadline", "purpose", "expiry"} {
+func TestRemovalRequiresExactTerminalAuthority(t *testing.T) {
+	for _, field := range []string{"commit", "status", "time", "purpose"} {
 		t.Run(field, func(t *testing.T) {
-			basis := DisposalBasis{Purpose: "terminal", Terminal: run.TerminalEvidence{Commit: strings.Repeat("c", 40), Status: run.StatusMerged}, Expired: field == "expiry"}
+			basis := terminalTestBasis(run.StatusClosed)
 			h, r, d := disposalWithBasis(t, basis)
 			fresh := d.Basis
 			switch field {
@@ -435,12 +353,8 @@ func TestMergedRemovalRequiresExactTerminalAuthority(t *testing.T) {
 				fresh.Terminal.Status = run.StatusInProgress
 			case "time":
 				fresh.Terminal.At = time.Now()
-			case "deadline":
-				fresh.Terminal.Deadline = time.Now()
 			case "purpose":
 				fresh.Purpose = "rebind"
-			case "expiry":
-				fresh.Expired = false
 			}
 			if err := r.InspectRemoval(h, d.ID, fresh); err == nil {
 				t.Fatal("changed authority inspected")
@@ -459,8 +373,10 @@ func TestDisposalRequiresPreservation(t *testing.T) {
 	for _, purpose := range []string{"terminal", "rebind"} {
 		for _, status := range []string{run.StatusMerged, run.StatusClosed, run.StatusPromoted} {
 			for _, expired := range []bool{false, true} {
-				basis := DisposalBasis{Purpose: purpose, Terminal: run.TerminalEvidence{Status: status, Commit: strings.Repeat("a", 40)}, Expired: expired}
-				want := purpose == "rebind" || (!expired && status != run.StatusMerged)
+				basis := terminalTestBasis(status)
+				basis.Purpose = purpose
+				basis.LegacyExpired = &expired
+				want := purpose == "rebind"
 				if got := basis.RequiresPreservation(); got != want {
 					t.Fatalf("%+v: got %v want %v", basis, got, want)
 				}
@@ -474,10 +390,10 @@ func TestDisposalRequiresPreservation(t *testing.T) {
 	}
 	defer r.Close()
 	for _, basis := range []DisposalBasis{
-		{Purpose: "terminal", Terminal: run.TerminalEvidence{Status: run.StatusMerged}},
-		{Purpose: "terminal", Terminal: run.TerminalEvidence{Status: run.StatusClosed, Commit: strings.Repeat("a", 40)}},
-		{Purpose: "rebind", Terminal: run.TerminalEvidence{Status: run.StatusMerged}},
-		{Purpose: "rebind", Expired: true, Preservation: "independently_preserved"},
+		{Purpose: "terminal"},
+		terminalTestBasis(run.StatusPushed),
+		{Purpose: "rebind"},
+		{Purpose: "invalid"},
 	} {
 		if _, err := r.BeginDisposal(h, basis, CleanupPlan{}); err == nil {
 			t.Fatalf("invalid basis admitted: %+v", basis)

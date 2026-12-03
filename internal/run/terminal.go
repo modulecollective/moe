@@ -16,31 +16,22 @@ import (
 	projectpkg "github.com/modulecollective/moe/internal/project"
 )
 
-// CloneRetention is elapsed time since the latest proven terminal transition.
-// It never applies to resumable runs, regardless of inactivity.
-const CloneRetention = 168 * time.Hour
-
 // TerminalEvidence identifies the committed transition, rather than an activity
 // timestamp or a local observation of the run. It authorizes no mutation alone.
 type TerminalEvidence struct {
-	Commit   string    `json:"commit"`
-	Status   string    `json:"status"`
-	At       time.Time `json:"at"`
-	Deadline time.Time `json:"retention_deadline"`
+	Commit string    `json:"commit"`
+	Status string    `json:"status"`
+	At     time.Time `json:"at"`
 }
 
 func IsTerminal(status string) bool {
 	return status == StatusClosed || status == StatusMerged || status == StatusPromoted
 }
 
-func (e TerminalEvidence) RetentionExpired(now time.Time) bool {
-	return IsTerminal(e.Status) && !e.At.IsZero() && !now.Before(e.Deadline) && e.Deadline.Equal(e.At.Add(CloneRetention))
-}
-
 // LatestTerminalTransition reads only canonical main history for the exact
 // run.json path. The caller freshly loads md under ownership. Any mismatch,
 // uncommitted status, absent boundary or ambiguous history refuses evidence.
-// Later commits which merely edit an already terminal run do not reset age.
+// Later commits that edit an already terminal run are not transitions.
 func LatestTerminalTransition(ctx context.Context, root string, md *Metadata, now time.Time) (TerminalEvidence, error) {
 	var none TerminalEvidence
 	if !IsTerminal(md.Status) {
@@ -145,7 +136,7 @@ func LatestTerminalTransition(ctx context.Context, root string, md *Metadata, no
 			if at.After(now) {
 				return none, errors.New("future terminal commit time")
 			}
-			candidate = TerminalEvidence{Commit: commit, Status: md.Status, At: at, Deadline: at.Add(CloneRetention)}
+			candidate = TerminalEvidence{Commit: commit, Status: md.Status, At: at}
 		case StatusInProgress, StatusPushed:
 			if candidate.Commit == "" {
 				return none, errors.New("terminal transition missing")

@@ -975,10 +975,10 @@ from the session worktree (or use the corresponding diagnostic path).
 - `moe clone gc [--apply] [--json] [<project>/<run>]` inspects reclamation;
   `--apply` performs eligible cleanup. The optional filter is an exact run,
   never a path or glob. Holds and an empty inventory exit 0; inventory, probe or
-  application failures exit 1; argument errors exit 2. JSON includes a schema
-  version, invocation ID, physical generation, terminal transition, deadline,
-  outcome, reason and retained receipt path. Hook output goes to stderr in JSON
-  mode.
+  application failures exit 1; argument errors exit 2. JSON schema version 2
+  includes the invocation ID, physical generation, terminal transition
+  commit, status and time, outcome, reason and retained receipt path. Hook
+  output goes to stderr in JSON mode.
 - `moe clone recover <project>/<run>` is interactive host recovery for one
   stopped run's legacy enrollment, shell lifetime or resource cleanup debt.
 - `moe workspace release` clears a stale named-workspace claim.
@@ -1025,7 +1025,7 @@ no candidates. Directory access/read failures and inventory-limit failures
 still stop the entire scan before any candidates are processed, exiting 1;
 JSON reports `inventory_failed`. Warnings already emitted remain visible.
 Valid names, including unfamiliar or unregistered entries, still undergo the
-existing retention, ownership and deletion checks.
+existing authority, ownership and deletion checks.
 
 A session branch reserves its entire run across documents and backends. Close
 and advance refuse while any such branch remains, including interrupted or
@@ -1045,25 +1045,22 @@ unfinished durable start blocks stages, mutation and collection even when the
 lock is free. Shells publish `shell running` and `waiting for shell jobs`;
 exiting a shell starts no workflow continuation.
 
-Nonterminal runs, including pushed and interrupted runs, remain indefinitely.
-A proven merged transition committed in the canonical journal makes the private
-run clone immediately disposable, including tracked edits, untracked or ignored
-output, stashes and unique local Git history. GC reports `merged_disposable`
-even after the retention deadline. A remote push alone supplies no disposal
-authority.
+A proven transition to closed, merged or promoted in the canonical journal makes
+the private run clone immediately disposable. This includes tracked edits,
+untracked or ignored files, stashes, unfinished Git operations and unique local
+Git history. GC reports `closed_disposable`, `merged_disposable` or
+`promoted_disposable` for these transitions and `pending_removal` when resuming
+an authorized attempt. Nonterminal runs, including pushed and interrupted runs,
+remain indefinitely. All disposal requires valid lifetime, generation, session,
+resource and path evidence. Missing or unprovable journal history holds the
+clone. GC never closes or abandons a run.
 
-For closed and promoted runs, the latest committed terminal transition starts a
-fixed 168-hour interval. Before its deadline, cleanup requires clean local
-contents and independent canonical retention of every available Git object,
-including reflog-only and unreachable objects. Clean Git status alone does not
-suffice: actual tracked bytes must match retained blobs without content filters.
-Converted line endings or expanded ident strings can therefore hold cleanup
-until expiry. A preservation hold also prevents teardown. At the deadline, the
-clone becomes disposable. Live rebind always requires preservation. Inventory
-bounds and holds for nested repositories and special files apply when
-preservation is required. All disposal retains lifetime, generation, session,
-resource and path checks. Missing or unprovable journal history holds. GC never
-closes or abandons a run.
+Moving an active run from its private clone to a named workspace requires clean
+local contents and independent canonical preservation of every available Git
+object, including reflog-only and unreachable objects. Actual tracked bytes
+must match retained blobs without content filters, so converted line endings or
+expanded ident strings can hold a rebind. Inventory bounds, nested repositories
+and special files can also hold a rebind before teardown.
 
 Per-run setup retains original cache bytes and ordered hook digests outside the
 clone. Terminal status commits before cleanup, so a failed close commit leaves
@@ -1079,11 +1076,12 @@ mounts before teardown and visits the contents only to delete them. Nested
 repositories and special files go with the clone. Deletion uses descriptor and
 mount checks inside the authorized private quarantine, leaving symlink targets
 and mounted contents outside its reach. Interrupted removal stays discoverable
-even without a live clone path, and pending removal blocks recreation. Recovery
-receipts under `.moe/clone-reclamation/` and named-shell lifetime records under
-`.moe/run-shells/` remain permanently. Unsupported platforms hold unattended
-deletion; there is no force option, recursive pathname fallback, Docker cleanup
-or permission repair.
+even without a live clone path, and pending removal blocks recreation. Existing
+version-1 disposal receipts resume in place when their journal and generation
+evidence still match. Recovery receipts under `.moe/clone-reclamation/` and
+named-shell lifetime records under `.moe/run-shells/` remain permanently.
+Unsupported platforms hold unattended deletion; there is no force option,
+recursive pathname fallback, Docker cleanup or permission repair.
 
 The first Ctrl-C stops forward work and unwinds through commit and cleanup,
 then releases ownership and exits 130 without cascading. A second Ctrl-C may
@@ -1177,7 +1175,8 @@ descendants and unmanaged users of that clone and its resources, then run
 `moe clone recover <project>/<run>` from an interactive host terminal. Recovery
 inspects and validates enrollment; malformed records, changed identities or
 independent debts may still hold. After successful recovery, rerun the original
-stage command. Recovery never deletes a clone or waives its retention checks.
+stage command. To reclaim an eligible terminal clone after recovery, run
+`moe clone gc --apply <project>/<run>`.
 Recorded teardown scripts that changed need separate approval of their exact
 new digests against the original resource snapshot. Restore missing recorded
 paths before retrying cleanup.

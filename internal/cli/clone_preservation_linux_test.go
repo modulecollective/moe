@@ -14,14 +14,24 @@ import (
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runowner"
 )
 
-func TestCloneGCInspectsRawTrackedBytesWithoutFilters(t *testing.T) {
+func inspectRebind(t *testing.T, root string, apply bool) cloneResult {
+	t.Helper()
+	h, err := runowner.Acquire(root, "tele", "finish")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	return disposeClone(h, nil, apply, true, "rebind", time.Now().UTC(), io.Discard, io.Discard)
+}
+
+func TestCloneRebindInspectsRawTrackedBytesWithoutFilters(t *testing.T) {
 	for _, kind := range []string{"clean", "dirty", "clean-filter", "process-filter", "clean-with-filter", "crlf", "ident"} {
 		for _, apply := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/apply=%t", kind, apply), func(t *testing.T) {
-				at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-				root, path := gcFixture(t, run.StatusClosed, at)
+				root, path := gcFixture(t, run.StatusInProgress, time.Now().UTC())
 				source := filepath.Join(root, "projects", "tele", "src")
 				canonical := "canonical bytes\n"
 				attribute := "tracked filter=strip-local\n"
@@ -70,9 +80,9 @@ func TestCloneGCInspectsRawTrackedBytesWithoutFilters(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				result := collectClone(root, "tele", "finish", apply, true, at.Add(time.Hour), io.Discard, io.Discard)
+				result := inspectRebind(t, root, apply)
 				if _, err := os.Stat(marker); !os.IsNotExist(err) {
-					t.Errorf("collector executed a content filter: %v", err)
+					t.Errorf("rebind executed a content filter: %v", err)
 				}
 				clean := kind == "clean" || kind == "clean-with-filter"
 				if clean {
@@ -98,18 +108,17 @@ func TestCloneGCInspectsRawTrackedBytesWithoutFilters(t *testing.T) {
 				}
 				indexAfter, err := os.ReadFile(filepath.Join(path, ".git", "index"))
 				if err != nil || !bytes.Equal(indexBefore, indexAfter) {
-					t.Errorf("collector changed index: %v", err)
+					t.Errorf("rebind changed index: %v", err)
 				}
 			})
 		}
 	}
 }
 
-func TestCloneGCRefusesHiddenTrackedEdits(t *testing.T) {
-	for _, kind := range []string{"clean", "dirty", "assume-unchanged", "skip-worktree", "core-worktree", "expired-core-worktree", "common-dir"} {
+func TestCloneRebindRefusesHiddenTrackedEdits(t *testing.T) {
+	for _, kind := range []string{"clean", "dirty", "assume-unchanged", "skip-worktree", "core-worktree", "common-dir"} {
 		t.Run(kind, func(t *testing.T) {
-			at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-			root, path := gcFixture(t, run.StatusClosed, at)
+			root, path := gcFixture(t, run.StatusInProgress, time.Now().UTC())
 			source := filepath.Join(root, "projects", "tele", "src")
 			gittest.WriteAndCommit(t, source, "tracked", "canonical bytes\n", "tracked file")
 			gittest.Run(t, path, "fetch", "origin")
@@ -117,7 +126,7 @@ func TestCloneGCRefusesHiddenTrackedEdits(t *testing.T) {
 			switch kind {
 			case "assume-unchanged", "skip-worktree":
 				gittest.Run(t, path, "update-index", "--"+kind, "tracked")
-			case "core-worktree", "expired-core-worktree":
+			case "core-worktree":
 				gittest.Run(t, path, "config", "core.worktree", source)
 			case "common-dir":
 				writeFile(t, filepath.Join(path, ".git", "commondir"), filepath.Join(source, ".git")+"\n")
@@ -129,11 +138,7 @@ func TestCloneGCRefusesHiddenTrackedEdits(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			now := at.Add(time.Hour)
-			if kind == "expired-core-worktree" {
-				now = at.Add(run.CloneRetention)
-			}
-			result := collectClone(root, "tele", "finish", true, true, now, io.Discard, io.Discard)
+			result := inspectRebind(t, root, true)
 			if kind == "clean" {
 				if result.Outcome != "removed" || result.Reason != "independently_preserved" {
 					t.Fatalf("clean positive: %+v", result)

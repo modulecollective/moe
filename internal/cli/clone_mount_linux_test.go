@@ -56,7 +56,7 @@ func TestCloneGCBindMountHelper(t *testing.T) {
 	gittest.Run(t, root, "add", script)
 	gittest.Commit(t, root, "exercise bind introduced by teardown")
 	resources := allocateCloseResources(t, root, "tele", "finish")
-	commitGCState(t, root, run.StatusMerged, time.Now().UTC().Add(-time.Hour))
+	commitGCState(t, root, run.StatusClosed, time.Now().UTC())
 	outside := filepath.Join(parent, "outside")
 	writeFile(t, filepath.Join(outside, "sentinel"), "survives")
 	target := filepath.Join(path, "mounted dir")
