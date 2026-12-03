@@ -643,7 +643,15 @@ func TestMergePointerTransportErrorsUnwrapDeadline(t *testing.T) {
 				t.Fatalf("unexpected init error wrapping: %v", err)
 			}
 			waitPointerTransport(t, dir, phase)
-			checkPointerLease(t, dir, phase, false)
+			// Git's pipes can close before the dying transport releases
+			// its lease. The ship tests check the repolock handoff separately.
+			deadline := time.Now().Add(time.Second)
+			for err := tryPointerLease(dir, phase); err != nil; err = tryPointerLease(dir, phase) {
+				if !errors.Is(err, syscall.EWOULDBLOCK) || !time.Now().Before(deadline) {
+					t.Fatalf("%s transport did not release its lease: %v", phase, err)
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
 			t.Log(err)
 		})
 	}
