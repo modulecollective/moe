@@ -1068,15 +1068,23 @@ Per-run setup retains original cache bytes and ordered hook digests outside the
 clone. Terminal status commits before cleanup, so a failed close commit leaves
 its environment intact. After a committed merge or no-ship close, a push
 cascade reports the completed outcome and the cleanup error on separate lines.
-Both standalone push and the cascade exit 1 when cleanup fails. Known nonzero
-teardown completion can be retried with exact-run
-`moe clone gc --apply <project>/<run>`. If teardown was interrupted without a
-completion receipt, confirm the workers have stopped and run
-`moe clone recover <project>/<run>` from an interactive host terminal before
-retrying exact-run GC. MoE records successful teardown before clearing its
-cache and retries cache clearance without rerunning hooks. Recovery can repair
-active refresh debt without closing the run. Named workspaces keep their
-existing warm lifecycle.
+Both standalone push and the cascade exit 1 when cleanup fails. If teardown
+recorded a nonzero exit, fix the reported cause and run
+`moe clone gc --apply <project>/<run>`. If teardown left an intent without a
+completion receipt, use the run ID from the cleanup report in each step below.
+
+1. Stop any processes still using the clone or its resources, including shells
+   and their descendants.
+2. From an interactive terminal on the host, run
+   `moe clone recover <project>/<run>` and type `<project>/<run> stopped` when
+   prompted.
+3. When recovery reports `clone retained`, run
+   `moe clone gc --apply <project>/<run>`. Look for `removed` on the run's
+   output line. A `held` result leaves cleanup pending.
+
+MoE records successful teardown before clearing its cache and retries cache
+clearance without rerunning hooks. Recovery can repair active refresh debt
+without closing the run. Named workspaces keep their existing warm lifecycle.
 
 For disposable clones, the collector checks the Linux mount table for nested
 mounts before teardown and visits the contents only to delete them. Nested
