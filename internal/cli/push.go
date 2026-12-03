@@ -385,6 +385,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	if opts.Headless {
 		remoteGit = push.RemoteGit{Context: ctx, Timeout: headlessPushGitTimeout}
 	}
+	remote := project.ResolveRemote(root, pj.Remote)
 
 	// A bureaucracy-only run can close once its branch is verified.
 	// Both ship routes bypass origin setup, rebase, hooks and publication.
@@ -393,7 +394,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			moePrintln(stderr, "push: test declares no ship; keeping the existing PR")
 			return 1, nil
 		}
-		if code := verifyNoShipBranch(md, pj, remoteGit, clonePath, branch, stderr); code != 0 {
+		if code := verifyNoShipBranch(md, remoteGit, clonePath, branch, remote, pj.DefaultBranch, stderr); code != 0 {
 			return code, nil
 		}
 		if pushInterrupted(ctx, stderr) {
@@ -405,7 +406,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		moePrintf(stderr, "%v\n", err)
 		return 1, nil
 	}
-	if err := push.EnsureOrigin(clonePath, pj.Remote); err != nil {
+	if err := push.EnsureOrigin(clonePath, remote); err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1, nil
 	}
@@ -551,7 +552,7 @@ var errFFRetryable = errors.New("ff-push rejected: origin default advanced durin
 
 // verifyNoShipBranch requires evidence that the run has no commits to ship.
 // An unknown count holds the run because closing can reclaim its sandbox.
-func verifyNoShipBranch(md *run.Metadata, pj *project.Metadata, remoteGit push.RemoteGit, clonePath, branch string, stderr io.Writer) int {
+func verifyNoShipBranch(md *run.Metadata, remoteGit push.RemoteGit, clonePath, branch, remote, defaultBranch string, stderr io.Writer) int {
 	reportError := func(err error) int {
 		moePrintf(stderr, "push: test gate declares `ship: none`, but %q's commit count could not be computed: %v\n", branch, err)
 		moePrintf(stderr, "       after resolving the error, retry `moe %s push %s/%s`\n", md.Workflow, md.Project, md.ID)
@@ -569,7 +570,7 @@ func verifyNoShipBranch(md *run.Metadata, pj *project.Metadata, remoteGit push.R
 	if _, err := git.ResolveCommit(clonePath, runRef); err != nil {
 		return reportError(fmt.Errorf("resolve run ref %s: %w", runRef, err))
 	}
-	tip, err := remoteGit.FetchRegisteredDefault(clonePath, pj.Remote, pj.DefaultBranch)
+	tip, err := remoteGit.FetchRegisteredDefault(clonePath, remote, defaultBranch)
 	if err != nil {
 		return reportError(err)
 	}
@@ -578,7 +579,7 @@ func verifyNoShipBranch(md *run.Metadata, pj *project.Metadata, remoteGit push.R
 		return reportError(err)
 	}
 	if ahead > 0 {
-		moePrintf(stderr, "push: test gate declares `ship: none`, but %q has %d commit(s) ahead of registered default branch %q\n", branch, ahead, pj.DefaultBranch)
+		moePrintf(stderr, "push: test gate declares `ship: none`, but %q has %d commit(s) ahead of registered default branch %q\n", branch, ahead, defaultBranch)
 		moePrintf(stderr, "       in the sandbox at %s, `git log %s..%s` lists them\n"+
 			"       to ship them, remove `\"ship\":\"none\"` from build's test.md gate and re-run push\n"+
 			"       to verify a no-ship close, re-run `moe %s build %s/%s`\n",

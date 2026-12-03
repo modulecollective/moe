@@ -101,7 +101,8 @@ recent journal activity in that project and workflow.
 - `moe init [--remote <url>] [dir]` creates a bureaucracy in the explicit
   directory, otherwise `$MOE_HOME` if set, otherwise the current directory.
 - `moe project add <repo-url>` registers a target project with `merge` as its
-  ship route. Existing projects keep their settings.
+  ship route. MoE resolves relative local repository paths from the bureaucracy
+  root. Existing projects keep their settings.
 - `moe project list` lists registered projects with their mode and ship route.
 - `moe project mode <id> [paused|auto]` reads or sets a project's mode, the
   standing cap on what the heartbeat may start there. See [Project Mode And Ship

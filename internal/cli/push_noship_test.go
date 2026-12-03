@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/sandbox"
 )
@@ -134,6 +135,107 @@ func TestPushNoShipComparesWithRegisteredDefault(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPushRelativeProjectRemote(t *testing.T) {
+	scratch := t.TempDir()
+	root := filepath.Join(scratch, "bureaucracy")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.InitAt(t, root)
+	gittest.Run(t, root, "config", "--global", "protocol.file.allow", "always")
+	markBureaucracy(t, root)
+	gittest.Commit(t, root, "Initialize bureaucracy")
+	t.Chdir(root)
+	stubEditor(t)
+
+	const registered = "../tele.git"
+	origin := filepath.Join(scratch, "tele.git")
+	upstream := filepath.Join(scratch, "upstream")
+	gittest.Run(t, root, "init", "--bare", "-b", "main", origin)
+	gittest.Run(t, root, "clone", origin, upstream)
+	gittest.Commit(t, upstream, "Seed registered main")
+	gittest.Run(t, upstream, "push", "origin", "main")
+
+	f := &pushFixture{t: t, root: root, projectID: "tele", origin: origin}
+	out, errs, code := f.runInRoot("project", "add", registered)
+	t.Logf("moe project add %s exit %d\n%s%s", registered, code, out, errs)
+	if code != 0 {
+		t.Fatal("expected project registration")
+	}
+	pj, err := project.Load(root, f.projectID)
+	if err != nil || pj.Remote != registered {
+		t.Fatalf("want stored remote %q, got %+v (%v)", registered, pj, err)
+	}
+
+	openRun := func(t *testing.T, id, gate string) *pushFixture {
+		t.Helper()
+		f := &pushFixture{t: t, root: root, projectID: pj.ID, origin: origin, runID: id, branch: branchPrefix + id}
+		if _, err := run.New(root, f.projectID, run.Options{ID: id, Workflow: "sdlc"}); err != nil {
+			t.Fatal(err)
+		}
+		gittest.WriteAndCommit(t, root, run.ContentFilePath(f.projectID, id, "build", "code.md"), "# Code\n", "Write build canvas")
+		f.writeTestGate(gate)
+		var err error
+		f.clonePath, err = sandbox.Ensure(root, f.projectID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		enrollTestClone(t, root, f.projectID, id)
+		if err := sandbox.CheckoutBranch(f.clonePath, f.branch); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+
+	t.Run("no ship", func(t *testing.T) {
+		f := openRun(t, "no-ship", noShipGate)
+		t.Chdir(f.clonePath)
+		base := f.originHead()
+		tip := gittest.WriteAndCommit(t, f.clonePath, "no-ship.txt", "run-only work\n", "Add run-only work")
+		runRef := "refs/heads/" + f.branch
+		out, errs, code := f.runInRoot("sdlc", "push", "tele/no-ship")
+		t.Logf("moe sdlc push tele/no-ship exit %d\n%s%s", code, out, errs)
+		inspection := base + ".." + runRef
+		if code != 1 || f.reloadRun().Status != run.StatusInProgress ||
+			!strings.Contains(errs, "1 commit(s) ahead of registered default branch \"main\"") ||
+			!strings.Contains(errs, "`git log "+inspection+"`") {
+			t.Fatal("expected refusal naming the run-only commit range")
+		}
+		if got := gittest.Output(t, f.clonePath, "log", "--format=%H", inspection); got != tip {
+			t.Fatalf("inspection lists %s, want %s", got, tip)
+		}
+		if f.originHead() != base || f.originHasRef(runRef) {
+			t.Fatal("no-ship refusal changed the registered remote")
+		}
+
+		gittest.Run(t, upstream, "fetch", f.clonePath, runRef)
+		gittest.Run(t, upstream, "merge", "--ff-only", "FETCH_HEAD")
+		gittest.Run(t, upstream, "push", "origin", "main")
+		out, errs, code = f.runInRoot("sdlc", "push", "tele/no-ship")
+		t.Logf("moe sdlc push tele/no-ship exit %d\n%s%s", code, out, errs)
+		if code != 0 || f.reloadRun().Status != run.StatusClosed ||
+			!strings.Contains(out, "no project change to ship — closed "+f.branch) {
+			t.Fatal("expected no-ship close after upstream landed the run commit")
+		}
+		if f.originHead() != tip || f.originHasRef(runRef) {
+			t.Fatal("no-ship close changed the registered remote")
+		}
+	})
+
+	t.Run("merge route", func(t *testing.T) {
+		f := openRun(t, "ordinary-merge", plainReadyGate)
+		gittest.WriteAndCommit(t, f.clonePath, "merge.txt", "ordinary work\n", "Add ordinary work")
+		out, errs, code := f.runInRoot("sdlc", "push", "tele/ordinary-merge")
+		t.Logf("moe sdlc push tele/ordinary-merge exit %d\n%s%s", code, out, errs)
+		if code != 0 || f.reloadRun().Status != run.StatusMerged {
+			t.Fatal("expected ordinary merge to the relative project remote")
+		}
+		if f.originHasRef("refs/heads/"+f.branch) || gittest.Output(t, origin, "show", "main:merge.txt") != "ordinary work" {
+			t.Fatal("expected ordinary work on main and the temporary branch removed")
+		}
+	})
 }
 
 // TestPushNoShipGateClosesRun is the headline path: a bureaucracy-only
