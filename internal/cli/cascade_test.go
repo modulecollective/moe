@@ -344,8 +344,8 @@ func TestCascadeFromGateYoloShipsAtPush(t *testing.T) {
 	if got, want := strings.Join((*pushCaptured)[0].args, " "), "tele/fix-it"; got != want {
 		t.Fatalf("push ship args = %q, want %q (merge path, no flags)", got, want)
 	}
-	if !(*pushCaptured)[0].options.HeadlessRecovery {
-		t.Fatalf("!!! push recovery option HeadlessRecovery = false, want true")
+	if !(*pushCaptured)[0].options.Headless {
+		t.Fatalf("!!! push recovery option Headless = false, want true")
 	}
 	// Summary line tags the headless mode per stage.
 	if got := stdout.String(); !strings.Contains(got, "cascade: build (headless)") {
@@ -866,8 +866,8 @@ func TestPromptPushNextStageBangBangShips(t *testing.T) {
 			if got, want := strings.Join((*pushCaptured)[0].args, " "), "tele/fix-it"; got != want {
 				t.Fatalf("push args = %q, want %q (merge path, no flags)", got, want)
 			}
-			if !(*pushCaptured)[0].options.HeadlessRecovery {
-				t.Fatalf("push HeadlessRecovery = false, want true")
+			if !(*pushCaptured)[0].options.Headless {
+				t.Fatalf("push Headless = false, want true")
 			}
 			if strings.Contains(stdout.String()+stderr.String(), "!!!") {
 				t.Fatalf("push prompt must not advertise the legacy alias: stdout=%q stderr=%q", stdout.String(), stderr.String())
@@ -1027,8 +1027,8 @@ func TestCascadeFromGateHeadlessCleanRecoveryRetriesAndShips(t *testing.T) {
 				t.Fatalf("push dispatched %d times, want 2 (deferral + one retry): %+v", len(*pushCaptured), *pushCaptured)
 			}
 			for i, inv := range *pushCaptured {
-				if !inv.options.HeadlessRecovery {
-					t.Fatalf("push call %d HeadlessRecovery = false, want true (cascade push)", i)
+				if !inv.options.Headless {
+					t.Fatalf("push call %d Headless = false, want true (cascade push)", i)
 				}
 			}
 			// Summary shows the recover-then-ship as two steps and

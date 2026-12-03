@@ -8,26 +8,41 @@
 // The entry-point handler (cli/push.go) keeps the bureaucracy-side
 // glue (run.json status flips through enterTerminal, repolock around
 // commits, the chain-back to a fresh code session on conflict). This
-// package is the operations layer those steps delegate to: every
-// function here takes explicit clonePath / branch / remote arguments
-// and emits styled progress through cliout, so the same primitives
-// can be reused by a future non-CLI caller (engine API, scheduler)
-// without going through `cli.Run`.
+// package is the operations layer those steps delegate to. The Git
+// primitives take explicit clone paths and refs and emit progress
+// through cliout.
 package push
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/sync"
 	"github.com/modulecollective/moe/internal/trailers"
 )
+
+// RemoteGit carries the budget for each explicit transfer in a ship.
+// Its zero value keeps Git in foreground mode.
+type RemoteGit struct {
+	Timeout time.Duration
+}
+
+func (g RemoteGit) commandContext() (context.Context, context.CancelFunc) {
+	ctx := context.Background()
+	if g.Timeout > 0 {
+		return context.WithTimeout(ctx, g.Timeout)
+	}
+	return ctx, func() {}
+}
 
 // RebaseConflictError carries the failed rebase's diagnostic context
 // from EnsureRebasedOntoDefault up to the caller, where it triggers
@@ -51,10 +66,10 @@ func (e *RebaseConflictError) Error() string {
 // rebase, and *RebaseConflictError on a rebase conflict (the rebase
 // is aborted before returning so the clone is left clean for the
 // chain-back).
-func EnsureRebasedOntoDefault(clonePath, branch, defaultBranch string, stdout io.Writer) error {
+func (g RemoteGit) EnsureRebasedOntoDefault(clonePath, branch, defaultBranch string, stdout io.Writer) error {
 	cliout.Printf(stdout, "fetching origin/%s...\n", defaultBranch)
-	if out, err := git.Combined(clonePath, "fetch", "origin", defaultBranch); err != nil {
-		return fmt.Errorf("push: fetch origin/%s: %w (%s)", defaultBranch, err, out)
+	if err := g.fetchDefault(clonePath, defaultBranch); err != nil {
+		return err
 	}
 
 	originRef := "refs/remotes/origin/" + defaultBranch
@@ -111,9 +126,9 @@ func EnsureRebasedOntoDefault(clonePath, branch, defaultBranch string, stdout io
 // turn the push into a fast-forward. Gating retry on it also stops an
 // infinite loop on a persistent non-advance rejection: those return
 // false and give up on the first attempt.
-func DefaultAdvanced(clonePath, branch, defaultBranch string) (bool, error) {
-	if out, err := git.Combined(clonePath, "fetch", "origin", defaultBranch); err != nil {
-		return false, fmt.Errorf("push: fetch origin/%s: %w (%s)", defaultBranch, err, out)
+func (g RemoteGit) DefaultAdvanced(clonePath, branch, defaultBranch string) (bool, error) {
+	if err := g.fetchDefault(clonePath, defaultBranch); err != nil {
+		return false, err
 	}
 	originRef := "refs/remotes/origin/" + defaultBranch
 	originSHA, err := git.RevParse(clonePath, originRef)
@@ -132,6 +147,15 @@ func DefaultAdvanced(clonePath, branch, defaultBranch string) (bool, error) {
 	return true, nil
 }
 
+func (g RemoteGit) fetchDefault(clonePath, defaultBranch string) error {
+	ctx, cancel := g.commandContext()
+	defer cancel()
+	if out, err := git.CombinedContext(ctx, clonePath, "fetch", "origin", defaultBranch); err != nil {
+		return fmt.Errorf("push: fetch origin/%s: %w (%s)", defaultBranch, err, out)
+	}
+	return nil
+}
+
 // PushBranch pushes `branch` to `remote` with -u so a fresh branch
 // gets tracking set. Streams stdout/stderr so credential prompts and
 // progress stay visible. force=true switches to --force-with-lease
@@ -139,15 +163,17 @@ func DefaultAdvanced(clonePath, branch, defaultBranch string) (bool, error) {
 // copy may have been rewritten (rebased) since the previous push;
 // the lease still refuses to overwrite a concurrent third-party
 // update.
-func PushBranch(clonePath, branch, remote string, force bool, stdout, stderr io.Writer) error {
+func (g RemoteGit) PushBranch(clonePath, branch, remote string, force bool, stdout, stderr io.Writer) error {
 	cliout.Printf(stdout, "pushing %s to %s...\n", branch, remote)
 	args := []string{"push", "-u"}
 	if force {
 		args = append(args, "--force-with-lease")
 	}
 	args = append(args, "origin", branch)
-	if err := git.Stream(clonePath, stdout, stderr, args...); err != nil {
-		return fmt.Errorf("push: git push: %w", err)
+	ctx, cancel := g.commandContext()
+	defer cancel()
+	if err := git.StreamContext(ctx, clonePath, stdout, stderr, args...); err != nil {
+		return fmt.Errorf("push: publish branch %s: %w", branch, err)
 	}
 	return nil
 }
@@ -157,22 +183,34 @@ func PushBranch(clonePath, branch, remote string, force bool, stdout, stderr io.
 // branch and the upcoming push needs --force-with-lease (when paired
 // with a rebase). Uses `git ls-remote` because the clone may not have
 // a remote-tracking ref for the run branch.
-func OriginHasBranch(clonePath, branch string) bool {
-	out, err := git.Output(clonePath, "ls-remote", "--heads", "origin", branch)
+func (g RemoteGit) OriginHasBranch(clonePath, branch string) (bool, error) {
+	ctx, cancel := g.commandContext()
+	defer cancel()
+	out, err := git.OutputContext(ctx, clonePath, "ls-remote", "--heads", "origin", branch)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return false, fmt.Errorf("push: advertise branch %s: %w", branch, err)
+	}
 	if err != nil {
 		// Treat ls-remote failure as "unknown" → fall back to plain push.
 		// A real network failure will surface again on the actual push.
-		return false
+		return false, nil
 	}
-	return strings.TrimSpace(out) != ""
+	for line := range strings.SplitSeq(out, "\n") {
+		if _, ref, ok := strings.Cut(line, "\t"); ok && ref == "refs/heads/"+branch {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // FastForwardToDefault fast-forwards the remote's default branch to
 // the tip of `branch` via `git push origin <branch>:<default>`. The
 // push is rejected server-side if it isn't a fast-forward — no
 // --force, ever.
-func FastForwardToDefault(clonePath, branch, defaultBranch string, stdout, stderr io.Writer) error {
-	if err := git.Stream(clonePath, stdout, stderr, "push", "origin", branch+":"+defaultBranch); err != nil {
+func (g RemoteGit) FastForwardToDefault(clonePath, branch, defaultBranch string, stdout, stderr io.Writer) error {
+	ctx, cancel := g.commandContext()
+	defer cancel()
+	if err := git.StreamContext(ctx, clonePath, stdout, stderr, "push", "origin", branch+":"+defaultBranch); err != nil {
 		return fmt.Errorf("push: ff-merge %s into %s: %w", branch, defaultBranch, err)
 	}
 	return nil
@@ -181,9 +219,11 @@ func FastForwardToDefault(clonePath, branch, defaultBranch string, stdout, stder
 // DeleteRemoteBranch removes `branch` from origin. The caller decides
 // whether failure is fatal — the merge path treats it as a soft
 // warning because the merge has already landed by then.
-func DeleteRemoteBranch(clonePath, branch string, stdout, stderr io.Writer) error {
+func (g RemoteGit) DeleteRemoteBranch(clonePath, branch string, stdout, stderr io.Writer) error {
 	cliout.Printf(stdout, "deleting %s on origin...\n", branch)
-	if err := git.Stream(clonePath, stdout, stderr, "push", "origin", "--delete", branch); err != nil {
+	ctx, cancel := g.commandContext()
+	defer cancel()
+	if err := git.StreamContext(ctx, clonePath, stdout, stderr, "push", "origin", "--delete", branch); err != nil {
 		return fmt.Errorf("push: delete remote branch %s: %w", branch, err)
 	}
 	return nil

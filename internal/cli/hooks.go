@@ -12,6 +12,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/banner"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/push"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -52,6 +53,7 @@ type hookEnv struct {
 	Sandbox      string
 	Bureaucracy  string
 	TargetBranch string
+	remoteGit    push.RemoteGit
 }
 
 func (e hookEnv) envVars() []string {

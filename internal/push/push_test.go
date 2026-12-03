@@ -168,7 +168,7 @@ func TestDefaultAdvanced(t *testing.T) {
 
 	// origin/main is still the seed (an ancestor of the branch) → not
 	// advanced.
-	if advanced, err := DefaultAdvanced(clone, branch, "main"); err != nil || advanced {
+	if advanced, err := (RemoteGit{}).DefaultAdvanced(clone, branch, "main"); err != nil || advanced {
 		t.Fatalf("DefaultAdvanced with origin at seed: got (%v, %v), want (false, nil)", advanced, err)
 	}
 
@@ -179,7 +179,7 @@ func TestDefaultAdvanced(t *testing.T) {
 	gittest.Run(t, work, "push", "origin", "main")
 
 	// Now origin/main carries a commit the branch doesn't → advanced.
-	if advanced, err := DefaultAdvanced(clone, branch, "main"); err != nil || !advanced {
+	if advanced, err := (RemoteGit{}).DefaultAdvanced(clone, branch, "main"); err != nil || !advanced {
 		t.Fatalf("DefaultAdvanced after origin advanced: got (%v, %v), want (true, nil)", advanced, err)
 	}
 }

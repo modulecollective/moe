@@ -1344,7 +1344,7 @@ func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer
 // operator's way past it.
 func cascadeShipPin(md *run.Metadata, stderr io.Writer) ([]string, pushRunOptions, int) {
 	key := md.Project + "/" + md.ID
-	opts := pushRunOptions{HeadlessRecovery: true}
+	opts := pushRunOptions{Headless: true}
 	root, err := findRoot(stderr)
 	if err != nil {
 		return nil, opts, 1

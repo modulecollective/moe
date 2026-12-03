@@ -320,13 +320,21 @@ if [ ! -f %q ]; then
 fi
 `, marker, advanceRepo, marker))
 
-	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
-	if code != 0 {
-		t.Fatalf("exit=%d\nstdout=%s\nstderr=%s", code, stdout, stderr)
+	setPushGitBudget(t)
+	logPath := installPushGitShim(t, f, "passthrough")
+	t.Setenv("MOE_HOME", f.root)
+	var stdout, stderr bytes.Buffer
+	code, err := runPushTypedWithOptions("sdlc", []string{f.projectID + "/" + f.runID}, pushRunOptions{Headless: true}, &stdout, &stderr)
+	if code != 0 || err != nil {
+		t.Fatalf("ship returned (%d, %v)\nstdout=%s\nstderr=%s", code, err, &stdout, &stderr)
 	}
-	if !strings.Contains(stdout, "rebasing and retrying (attempt 2/3)") {
-		t.Fatalf("expected retry line in stdout, got:\n%s", stdout)
+	if !strings.Contains(stdout.String(), "rebasing and retrying (attempt 2/3)") {
+		t.Fatalf("expected retry line in stdout, got:\n%s", &stdout)
 	}
+	calls := pushTransferArgs(f)
+	requirePushGitCalls(t, f, logPath, []string{calls[0], calls[1], calls[2], calls[3],
+		calls[0], calls[0], "rebase refs/remotes/origin/main", calls[1],
+		"push -u --force-with-lease origin " + f.branch, calls[3], calls[4]})
 	if md := f.reloadRun(); md.Status != run.StatusMerged {
 		t.Fatalf("status: want %s, got %s", run.StatusMerged, md.Status)
 	}
@@ -754,7 +762,7 @@ func TestRunPushHeadlessRecoveryOptionReachesRebaseChainBack(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	var stdout, stderr bytes.Buffer
 	code, err := runPushTypedWithOptions("sdlc", []string{f.projectID + "/" + f.runID}, pushRunOptions{
-		HeadlessRecovery: true,
+		Headless: true,
 	}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("runPushTypedWithOptions exit: want 0, got %d; stderr=%s", code, stderr.String())
@@ -795,7 +803,7 @@ exit 7
 	t.Setenv("NO_COLOR", "1")
 	var stdout, stderr bytes.Buffer
 	code, err := runPushTypedWithOptions("sdlc", []string{f.projectID + "/" + f.runID}, pushRunOptions{
-		HeadlessRecovery: true,
+		Headless: true,
 	}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("runPushTypedWithOptions exit: want 0, got %d; stderr=%s", code, stderr.String())
@@ -906,7 +914,7 @@ func TestCascadePushHarvestsFollowupsWithoutEditor(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	var stdout, stderr bytes.Buffer
 	code, err := runPushTypedWithOptions("sdlc", []string{f.projectID + "/" + f.runID}, pushRunOptions{
-		HeadlessRecovery: true,
+		Headless: true,
 	}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("runPushTypedWithOptions error: %v", err)
@@ -947,7 +955,7 @@ func TestCascadePushStampsConsentOnMergeRecord(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	var stdout, stderr bytes.Buffer
 	code, err := runPushTypedWithOptions("sdlc", []string{f.projectID + "/" + f.runID}, pushRunOptions{
-		HeadlessRecovery: true,
+		Headless: true,
 	}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("runPushTypedWithOptions error: %v", err)

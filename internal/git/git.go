@@ -7,8 +7,7 @@
 // kept reaching past internal/git to get: Probe for silent exit-code
 // answers and Stream for live stdio passthrough on interactive ops
 // (push, pull) where progress and credential prompts need to reach the
-// operator. CombinedContext is Combined under a deadline, for the one
-// caller that runs with nobody watching (serve's pusher).
+// operator. The Context variants support bounded, non-interactive Git.
 //
 // Every primitive except Stream funnels through one private execGit,
 // so the worktree-shared index.lock retry, the error shape, and the
@@ -124,17 +123,22 @@ func Run(dir string, args ...string) error {
 // folded into the returned error message. Index-lock retry uses the
 // shorter read cap.
 func Output(dir string, args ...string) (string, error) {
-	return output(dir, args)
+	return OutputContext(context.Background(), dir, args...)
+}
+
+// OutputContext is Output with the cancellation behavior of CombinedContext.
+func OutputContext(ctx context.Context, dir string, args ...string) (string, error) {
+	return output(ctx, dir, args)
 }
 
 // OutputLocal is Output with implicit object fetches disabled in partial clones.
 // Callers can handle missing objects with their own bounded fetch.
 func OutputLocal(dir string, args ...string) (string, error) {
-	return output(dir, args, "GIT_NO_LAZY_FETCH=1")
+	return output(context.Background(), dir, args, "GIT_NO_LAZY_FETCH=1")
 }
 
-func output(dir string, args []string, env ...string) (string, error) {
-	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, readRetryCap, 0, nil, env...)
+func output(ctx context.Context, dir string, args []string, env ...string) (string, error) {
+	stdout, stderr, err := execGitLimited(ctx, dir, args, false, readRetryCap, 0, nil, env...)
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stderr)))
 	}
@@ -219,8 +223,7 @@ func Combined(dir string, args ...string) (string, error) {
 // Cancellation reaps git's whole process group, not just the leader:
 // git-remote-https inherits the captured output pipe, so a leader-only
 // kill leaves Wait blocked on a helper still sitting on a dead socket.
-// Callers passing a non-cancellable context (every other primitive
-// here) keep stock exec behaviour.
+// Callers passing a non-cancellable context keep stock exec behaviour.
 func CombinedContext(ctx context.Context, dir string, args ...string) (string, error) {
 	out, _, err := execGit(ctx, dir, args, true, readRetryCap)
 	return strings.TrimSpace(string(out)), err
@@ -242,15 +245,21 @@ func Probe(dir string, args ...string) bool {
 // progress). No retry — interactive callers see errors directly and a
 // retry would replay prompts.
 func Stream(dir string, stdout, stderr io.Writer, args ...string) error {
+	return StreamContext(context.Background(), dir, stdout, stderr, args...)
+}
+
+// StreamContext runs Git once with both outputs live. A cancellable context
+// isolates the process group and leaves stdin disconnected. A background
+// context retains Stream's foreground terminal and stdin.
+func StreamContext(ctx context.Context, dir string, stdout, stderr io.Writer, args ...string) error {
 	if err := refuseCommitWhilePaused(dir, args); err != nil {
 		return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	start := time.Now()
-	cmd := exec.Command("git", args...)
-	if dir != "" {
-		cmd.Dir = dir
+	cmd := gitCommand(ctx, dir, args)
+	if ctx.Done() == nil {
+		cmd.Stdin = os.Stdin
 	}
-	cmd.Stdin = os.Stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	err := cmd.Run()
@@ -258,12 +267,31 @@ func Stream(dir string, stdout, stderr io.Writer, args ...string) error {
 		Hook(dir, args, time.Since(start), err)
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			err = contextError(ctx, start)
+		}
 		return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	return nil
 }
 
-// execGit is the one place git actually runs. combined==true shares
+func gitCommand(ctx context.Context, dir string, args []string, extraEnv ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	if len(extraEnv) != 0 {
+		cmd.Env = append(cmd.Environ(), extraEnv...)
+	}
+	if ctx.Done() != nil {
+		// Kill the transport helper along with Git. Interactive Git must
+		// stay in the foreground group to read credentials from /dev/tty.
+		procgroup.Isolate(cmd)
+		cmd.WaitDelay = waitDelay
+		cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0")
+	}
+	return cmd
+}
+
+// execGit runs Git with captured output. combined==true shares
 // one buffer between stdout and stderr (preserving git's interleave
 // order, used by Run/Combined/Probe); combined==false captures them
 // separately (used by Output and typed wrappers that parse stdout).
@@ -283,25 +311,14 @@ func execGitLimited(ctx context.Context, dir string, args []string, combined boo
 	deadline := callStart.Add(retryCap)
 	for {
 		start := time.Now()
-		attemptCtx, cancel := context.WithCancel(ctx)
-		cmd := exec.CommandContext(attemptCtx, "git", args...)
+		attemptCtx := ctx
+		cancel := func() {}
+		if limit > 0 {
+			attemptCtx, cancel = context.WithCancel(ctx)
+		}
+		cmd := gitCommand(attemptCtx, dir, args, extraEnv...)
 		if input != nil {
 			cmd.Stdin = bytes.NewReader(input)
-		}
-		if dir != "" {
-			cmd.Dir = dir
-		}
-		if len(extraEnv) != 0 {
-			cmd.Env = append(cmd.Environ(), extraEnv...)
-		}
-		if ctx.Done() != nil {
-			// See CombinedContext: a cancellable caller needs git's
-			// transport child reaped alongside the leader. Background
-			// callers must not take this path — an interactive git
-			// moved out of the terminal's foreground group would stop
-			// on SIGTTIN at a credential prompt.
-			procgroup.Isolate(cmd)
-			cmd.WaitDelay = waitDelay
 		}
 		var outBuf, errBuf bytes.Buffer
 		cmd.Stdout = &outBuf
@@ -341,8 +358,12 @@ func execGitLimited(ctx context.Context, dir string, args []string, combined boo
 			check = outBuf.Bytes()
 		}
 		if retryCap > 0 && bytes.Contains(check, []byte(indexLockSubstr)) && time.Now().Before(deadline) {
-			time.Sleep(indexLockRetryStep)
-			continue
+			select {
+			case <-ctx.Done():
+				return outBuf.Bytes(), errBuf.Bytes(), contextError(ctx, callStart)
+			case <-time.After(indexLockRetryStep):
+				continue
+			}
 		}
 		return outBuf.Bytes(), errBuf.Bytes(), err
 	}

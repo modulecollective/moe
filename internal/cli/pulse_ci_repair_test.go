@@ -647,7 +647,7 @@ func TestRepairClaimChild(t *testing.T) {
 }
 
 func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
-	for _, state := range []string{"OPEN", "CLOSED", "MOVED"} {
+	for _, state := range []string{"OPEN", "CLOSED", "MOVED", "LOST_REPLY"} {
 		t.Run(state, func(t *testing.T) {
 			f := newPushFixture(t)
 			t.Chdir(f.root)
@@ -661,13 +661,21 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 				t.Fatal(err)
 			}
 			gittest.Run(t, f.root, "add", "-A")
-			gittest.Run(t, f.root, "commit", "-m", "push\n\n"+trailers.Block{Project: md.Project, Run: md.ID, PR: repairURL}.String())
+			gittest.Run(t, f.root, "commit", "-m", "push\n\n"+trailers.Block{Project: md.Project, Run: md.ID, PR: repairURL, PRHead: f.tipSHA}.String())
 			gittest.Run(t, f.clonePath, "remote", "set-url", "origin", f.origin)
 			gittest.Run(t, f.clonePath, "push", "-u", "origin", f.branch)
 			mainBefore := gittest.Output(t, f.origin, "rev-parse", "refs/heads/main")
 			p := redPR(md.Project+"/"+md.ID, f.tipSHA)
 			current := p
 			stubPRChecks(t, &current)
+			var transferLog string
+			if state == "LOST_REPLY" {
+				if _, err := claimCIRepair(f.root, p); err != nil {
+					t.Fatal(err)
+				}
+				setPushGitBudget(t)
+				transferLog = installPushGitShim(t, f, "leased")
+			}
 			var stages []string
 			prev := runStageSession
 			runStageSession = func(projectID, runID, doc string, opts stageSessionOpts, _, _ io.Writer) int {
@@ -713,6 +721,23 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 				if remoteHead == f.tipSHA {
 					t.Fatal("existing branch was not updated")
 				}
+			} else if state == "LOST_REPLY" {
+				if code != 1 || !slices.Equal(stages, []string{"build", "review"}) ||
+					!strings.Contains(log.String(), "PR branch updated, reply withheld") ||
+					!strings.Contains(log.String(), "git push -u --force-with-lease origin "+f.branch+": timed out after") ||
+					!strings.Contains(log.String(), "origin ref refs/heads/"+f.branch+" may have updated") {
+					t.Fatalf("code=%d stages=%v log=%s", code, stages, &log)
+				}
+				calls := pushTransferArgs(f)[:3]
+				calls[2] = "push -u --force-with-lease origin " + f.branch
+				requirePushGitCalls(t, f, transferLog, calls)
+				if got, want := gittest.Output(t, f.origin, "rev-parse", "refs/heads/"+f.branch), cloneTip(t, f.clonePath, f.runID); got != want || got == f.tipSHA {
+					t.Fatalf("remote PR branch = %s, want new tip %s", got, want)
+				}
+				if prPendingExists(f) {
+					t.Fatal("lost Git reply wrote a pending PR record")
+				}
+				t.Logf("exit %d after real ref update; stderr:\n%s", code, strings.TrimSpace(log.String()))
 			} else {
 				if code == 0 {
 					t.Fatalf("%s PR shipped: %s", state, log.String())
@@ -735,6 +760,9 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 			idx, _ := run.BuildJournalIndex(f.root)
 			if idx.PRURL[p.Run] != repairURL {
 				t.Fatal("repair replaced the recorded PR")
+			}
+			if state == "LOST_REPLY" && (idx.PRHead[p.Run] != f.tipSHA || len(idx.CIRepairAttempts[p.Run]) != 1) {
+				t.Fatalf("lost reply changed the recorded head or spent claim: %s / %+v", idx.PRHead[p.Run], idx.CIRepairAttempts[p.Run])
 			}
 		})
 	}

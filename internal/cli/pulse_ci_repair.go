@@ -330,7 +330,7 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 	// ride. The push revalidates the recorded PR again after hooks, before
 	// moving the remote, and cannot fall back to creating a replacement PR.
 	code, err = pushFromCascade(md.Workflow, []string{"--pr", md.Project + "/" + md.ID}, pushRunOptions{
-		HeadlessRecovery: true, RepairPR: p.PR, RepairHead: p.Head,
+		Headless: true, RepairPR: p.PR, RepairHead: p.Head,
 	}, stdout, stderr)
 	if err != nil {
 		moePrintf(stderr, "%s: %v; attempt remains spent\n", label, err)
