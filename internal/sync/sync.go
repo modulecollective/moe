@@ -204,6 +204,10 @@ func GitlinkSHA(root, subPath string) (string, error) {
 // with local commits diverged from origin, or with a detached HEAD
 // carrying commits that the tracking-branch checkout would orphan.
 func AdvanceSubmodule(root string, e GitmoduleEntry, stdout io.Writer) (*Bump, error) {
+	return advanceSubmodule(context.Background(), root, e, stdout, nil)
+}
+
+func advanceSubmodule(ctx context.Context, root string, e GitmoduleEntry, stdout io.Writer, cleanup *project.MaterializeCleanup) (*Bump, error) {
 	subAbs := filepath.Join(root, e.Path)
 	// Cold submodule: materialize it before fetching. Without this,
 	// sync silently no-ops on projects that no one has opened a stage
@@ -212,7 +216,7 @@ func AdvanceSubmodule(root string, e GitmoduleEntry, stdout io.Writer) (*Bump, e
 	// gate (see internal/project/materialize.go); it short-circuits when
 	// src is already populated.
 	if id := ProjectIDForSubmodulePath(e.Path); id != "" {
-		if err := project.EnsureMaterialized(root, id); err != nil {
+		if err := project.EnsureMaterializedContext(ctx, root, id, cleanup); err != nil {
 			return nil, fmt.Errorf("moe sync: %w", err)
 		}
 	}
@@ -240,7 +244,7 @@ func AdvanceSubmodule(root string, e GitmoduleEntry, stdout io.Writer) (*Bump, e
 	branch := resolveTrackingBranch(root, e)
 
 	cliout.Printf(stdout, "moe sync: fetching %s\n", e.Path)
-	if out, err := git.Combined(subAbs, "fetch", "origin"); err != nil {
+	if out, err := project.FetchPointerOrigin(ctx, subAbs); err != nil {
 		return nil, fmt.Errorf("moe sync: fetch %s: %w (%s)", e.Path, err, out)
 	}
 
@@ -384,11 +388,22 @@ func BumpProjectPointers(root string, stdout io.Writer) error {
 // sweep-exit walk reads, and a sweep whose ride ships a run would
 // otherwise leave it there unmarked and freeze both cursors.
 func BumpOne(root, projectID, consent string, stdout io.Writer) error {
+	return BumpOneContext(context.Background(), root, projectID, consent, stdout, nil)
+}
+
+// BumpOneContext is BumpOne with a shared context for its Git transfers.
+// A cancellable caller holds repolock and removes quarantined init residue
+// with cleanup.Remove after releasing it.
+func BumpOneContext(ctx context.Context, root, projectID, consent string, stdout io.Writer, cleanup *project.MaterializeCleanup) error {
+	target := project.SubmoduleDir(projectID)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("moe sync: update %s: %w", target, err)
+	}
+
 	entries, err := ParseGitmodules(filepath.Join(root, ".gitmodules"))
 	if err != nil {
 		return err
 	}
-	target := "projects/" + projectID + "/src"
 	var entry *GitmoduleEntry
 	for i := range entries {
 		if entries[i].Path == target {
@@ -400,7 +415,7 @@ func BumpOne(root, projectID, consent string, stdout io.Writer) error {
 		return nil
 	}
 
-	bump, err := AdvanceSubmodule(root, *entry, stdout)
+	bump, err := advanceSubmodule(ctx, root, *entry, stdout, cleanup)
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,10 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -157,5 +161,42 @@ func TestCombinedContext_CancelIsNotReportedAsATimeout(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "timed out") {
 		t.Errorf("error = %q, want no timeout claim on a plain cancel", err)
+	}
+}
+
+func TestCombinedHeadless_SuppressesAskpass(t *testing.T) {
+	gittest.RequireHTTPSTransport(t)
+	dir := gittest.Init(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", "Basic realm=test")
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	askpass := filepath.Join(t.TempDir(), "askpass")
+	called := filepath.Join(t.TempDir(), "called")
+	if err := os.WriteFile(askpass, []byte("#!/bin/sh\ntouch \"$MOE_ASKPASS_CALLED\"\nprintf 'fixture\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MOE_ASKPASS_CALLED", called)
+	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	t.Setenv("GIT_ASKPASS", askpass)
+	args := []string{"-c", "credential.helper=", "ls-remote", server.URL}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	out, err := CombinedHeadless(ctx, dir, args...)
+	if err == nil || !strings.Contains(out, "terminal prompts disabled") {
+		t.Fatalf("expected Git to reject the auth challenge with prompts disabled: %v (%s)", err, out)
+	}
+	if _, err := os.Stat(called); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("headless Git invoked askpass: %v", err)
+	}
+
+	// A deadline by itself retains askpass even with GIT_TERMINAL_PROMPT=0.
+	if _, err := CombinedContext(ctx, dir, args...); err == nil {
+		t.Fatal("the test server unexpectedly accepted the fixture credentials")
+	}
+	if _, err := os.Stat(called); err != nil {
+		t.Fatalf("foreground Git lost askpass: %v", err)
 	}
 }

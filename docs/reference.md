@@ -200,8 +200,12 @@ value to change how a finished run lands in the project.
   merges it once its checks pass. `moe sync`'s reconcile, or the next pulse's,
   flips it to merged or closed on its own.
 - `merge` — the default for new registrations: fast-forward the target repo's
-  default branch, delete the remote branch, drop the sandbox, mark the run
-  `merged`.
+  default branch, delete the remote branch, drop the sandbox, and mark the run
+  `merged`. After the record commits, the headless pointer update shares one
+  minute across submodule initialization and fetch and honors ship
+  cancellation. Run `moe sync` to retry a warned pointer update. If the warning
+  names a retained `packed-refs.new`, confirm Git is idle and set the file
+  aside if you confirm it is stale before retrying.
 
 `--pr` and `--merge` on push, and `m` / `p` at the chain prompt, override the
 setting for one invocation; giving both flags is a usage error. It is stored in

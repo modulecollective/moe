@@ -154,7 +154,11 @@ func (g RemoteGit) DefaultAdvanced(clonePath, branch, defaultBranch string) (boo
 func (g RemoteGit) fetchDefault(clonePath, defaultBranch string) error {
 	ctx, cancel := g.commandContext()
 	defer cancel()
-	if out, err := git.CombinedContext(ctx, clonePath, "fetch", "origin", defaultBranch); err != nil {
+	fetch := git.CombinedContext
+	if ctx.Done() != nil {
+		fetch = git.CombinedHeadless
+	}
+	if out, err := fetch(ctx, clonePath, "fetch", "origin", defaultBranch); err != nil {
 		return fmt.Errorf("push: fetch origin/%s: %w (%s)", defaultBranch, err, out)
 	}
 	return nil

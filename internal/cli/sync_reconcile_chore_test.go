@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -201,6 +204,70 @@ func TestReconcilePRFilesFetchesOriginalHead(t *testing.T) {
 	}
 	f.assertPRMerge("landing", "literal")
 	gittest.Run(t, src, "cat-file", "-e", head)
+}
+
+func TestExplicitSyncRetainsAskpassForPRComparison(t *testing.T) {
+	gittest.RequireHTTPSTransport(t)
+	f := newReconcileFixture(t, run.StatusPushed)
+	f.addChore("deps", "go.mod")
+	src := filepath.Join(f.root, project.SubmoduleDir(f.projectID))
+	base := gittest.HeadSHA(t, src)
+
+	// Serve a real private Git origin. The ordinary fetch is restricted to
+	// main, so the comparison must fetch the original PR head separately.
+	origin := filepath.Join(t.TempDir(), "project.git")
+	gittest.Run(t, "", "clone", "--bare", src, origin)
+	writer := gittest.InitSeeded(t)
+	gittest.Run(t, writer, "fetch", origin, "main")
+	gittest.Run(t, writer, "switch", "--detach", "FETCH_HEAD")
+	head := gittest.WriteAndCommit(t, writer, "go.mod", "module example.com/pr\n", "PR change")
+	gittest.Run(t, writer, "push", origin, "HEAD:refs/heads/topic")
+	gittest.Run(t, origin, "update-server-info")
+	files := http.FileServer(http.Dir(origin))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, token, ok := r.BasicAuth()
+		if !ok || user != "fixture" || token != "fixture" {
+			w.Header().Set("WWW-Authenticate", "Basic realm=project")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		files.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+
+	askpass := filepath.Join(t.TempDir(), "askpass")
+	called := filepath.Join(t.TempDir(), "prompts")
+	if err := os.WriteFile(askpass, []byte(`#!/bin/sh
+printf '%s\n' "$1" >>"$MOE_SYNC_ASKPASS_LOG"
+printf 'fixture\n'
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MOE_SYNC_ASKPASS_LOG", called)
+	t.Setenv("GIT_ASKPASS", askpass)
+	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	gittest.Run(t, src, "config", "credential.helper", "")
+	gittest.Run(t, src, "remote", "set-url", "origin", server.URL)
+	gittest.Run(t, src, "config", "--replace-all", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
+	gittest.RunFails(t, src, "cat-file", "-e", head)
+
+	bureaucOrigin := filepath.Join(t.TempDir(), "bureaucracy.git")
+	gittest.Run(t, "", "init", "--bare", "-b", "main", bureaucOrigin)
+	gittest.Run(t, f.root, "remote", "add", "origin", bureaucOrigin)
+	gittest.Run(t, f.root, "push", "-u", "origin", "HEAD:refs/heads/main")
+	fakeGh(t, map[string]string{f.prURL: mergedPRState(base, head, base)})
+
+	t.Setenv("MOE_HOME", f.root)
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"sync"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), f.runID+": pushed -> merged") {
+		t.Fatalf("explicit moe sync: exit %d\nstdout: %s\nstderr: %s", code, &stdout, &stderr)
+	}
+	f.assertPRMerge(base, "deps")
+	gittest.Run(t, src, "cat-file", "-e", head)
+	if prompts, err := os.ReadFile(called); err != nil || strings.Count(string(prompts), "Username") < 2 {
+		t.Fatalf("ordinary and comparison fetches did not both use askpass: %q, %v", prompts, err)
+	}
+	t.Log(stdout.String())
 }
 
 func TestReconcilePRFilesEmpty(t *testing.T) {

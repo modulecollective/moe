@@ -277,7 +277,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		// would be a lie with no SHA to print. mergePath leaves the
 		// built record behind for exactly this — finish it instead.
 		if pending, ok := loadMergeRecordPending(root, md, stderr); ok {
-			return resumeMergeRecord(root, md, pending, stdout, stderr), nil
+			return resumeMergeRecord(ctx, root, md, pending, stdout, stderr), nil
 		}
 		if sha := push.MergedSHA(root, md.Project, md.ID); sha != "" {
 			moePrintf(stdout, "already merged at %s\n", git.ShortSHA(sha))
@@ -1033,10 +1033,7 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 		}.String()
 	var paths []string
 	flipped := false
-	err = repolock.With(root, repolock.Options{
-		Purpose: "push-merge",
-		Run:     md.Project + "/" + md.ID,
-	}, func() error {
+	err = recordMergeAndBump(ctx, root, md, stdout, stderr, func() error {
 		// The flip goes first, ahead of journal content preparation: the
 		// pending-marker resume below is gated on run.json reading
 		// merged, so a save that fails here must leave a run that a
@@ -1061,17 +1058,7 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 		if sheetRel != "" {
 			paths = append(paths, sheetRel)
 		}
-		if err := run.StageAndCommit(root, msg, paths...); err != nil {
-			return err
-		}
-		// Advance the bureaucracy's gitlink for this project now that
-		// origin's default branch has moved to the merged tip. Soft-warn
-		// on failure: the remote merge already landed, so the operator
-		// can recover with an explicit `moe sync`.
-		if err := sync.BumpOne(root, md.Project, walkConsent(), stdout); err != nil {
-			moePrintf(stderr, "warning: auto-bump project pointer: %v\n", err)
-		}
-		return nil
+		return run.StageAndCommit(root, msg, paths...)
 	})
 	if err != nil && !flipped {
 		// The window never opened or the flip never saved, so nothing was
@@ -1112,6 +1099,40 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 		return 1, nil
 	}
 	return 0, nil
+}
+
+// The two transfers share one budget. Keep it injectable for tests that
+// stall the real Git transport.
+var mergePointerBudget = 60 * time.Second
+
+func recordMergeAndBump(shipCtx context.Context, root string, md *run.Metadata, stdout, stderr io.Writer, record func() error) error {
+	var cleanup project.MaterializeCleanup
+	err := repolock.With(root, repolock.Options{
+		Purpose: "push-merge",
+		Run:     md.Project + "/" + md.ID,
+	}, func() error {
+		if err := record(); err != nil {
+			return err
+		}
+
+		ctx := shipCtx
+		if shipCtx.Done() != nil {
+			// Give the pointer transfers their own budget after the record
+			// lands, while honoring any interrupt already received by the ship.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(shipCtx, mergePointerBudget)
+			defer cancel()
+		}
+		if err := sync.BumpOneContext(ctx, root, md.Project, walkConsent(), stdout, &cleanup); err != nil {
+			moePrintf(stderr, "warning: auto-bump project pointer: %v\n", err)
+			moePrintln(stderr, "       run `moe sync` once the underlying issue is resolved")
+		}
+		return nil
+	})
+	if cleanupErr := cleanup.Remove(); cleanupErr != nil {
+		moePrintf(stderr, "warning: auto-bump project pointer: %v\n", cleanupErr)
+	}
+	return err
 }
 
 // mergeRecordPendingName is the untracked marker mergePath leaves in
@@ -1177,16 +1198,10 @@ func loadMergeRecordPending(root string, md *run.Metadata, stderr io.Writer) (*p
 // Cleanup starts only after the record is committed and its pending receipt
 // cleared. ErrNothingToCommit is success: it means the operator
 // committed the staged record by hand.
-func resumeMergeRecord(root string, md *run.Metadata, pending *pendingMergeRecord, stdout, stderr io.Writer) int {
-	err := repolock.With(root, repolock.Options{
-		Purpose: "push-merge",
-		Run:     md.Project + "/" + md.ID,
-	}, func() error {
+func resumeMergeRecord(ctx context.Context, root string, md *run.Metadata, pending *pendingMergeRecord, stdout, stderr io.Writer) int {
+	err := recordMergeAndBump(ctx, root, md, stdout, stderr, func() error {
 		if err := run.StageAndCommit(root, pending.Msg, pending.Paths...); err != nil && !errors.Is(err, run.ErrNothingToCommit) {
 			return err
-		}
-		if err := sync.BumpOne(root, md.Project, walkConsent(), stdout); err != nil {
-			moePrintf(stderr, "warning: auto-bump project pointer: %v\n", err)
 		}
 		return nil
 	})

@@ -2,13 +2,12 @@ package project
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/modulecollective/moe/internal/git"
 )
 
 // SubmoduleInitError is returned by EnsureMaterialized when the
@@ -62,6 +61,13 @@ func (e *SubmoduleInitError) Unwrap() error { return e.Err }
 // (already materialised); .gitmodules absent or missing this
 // submodule's stanza (not a registered submodule on this checkout).
 func EnsureMaterialized(root, projectID string) error {
+	return EnsureMaterializedContext(context.Background(), root, projectID, nil)
+}
+
+// EnsureMaterializedContext bounds recursive init with ctx. A cancellable
+// caller holds repolock and supplies cleanup to remove quarantined residue
+// after unlocking.
+func EnsureMaterializedContext(ctx context.Context, root, projectID string, cleanup *MaterializeCleanup) error {
 	src := filepath.Join(root, SubmoduleDir(projectID))
 	info, err := os.Stat(src)
 	if err != nil {
@@ -86,6 +92,17 @@ func EnsureMaterialized(root, projectID string) error {
 		return nil
 	}
 
+	var snapshot *materializeSnapshot
+	if ctx.Done() != nil {
+		if cleanup == nil {
+			return fmt.Errorf("project: cancellable initialization of %s needs a cleanup owner", src)
+		}
+		snapshot, err = snapshotMaterialize(root, SubmoduleDir(projectID))
+		if err != nil {
+			return fmt.Errorf("project: prepare interrupted-init recovery for %s: %w", src, err)
+		}
+	}
+
 	fmt.Fprintf(os.Stderr, "project: initialising submodule %s ...\n", SubmoduleDir(projectID))
 	// -c protocol.file.allow=always relaxes CVE-2022-39253 hardening for
 	// this one invocation. A submodule URL can be a local path — an
@@ -97,8 +114,15 @@ func EnsureMaterialized(root, projectID string) error {
 	// protects against is malicious upstream submodule URLs, not a
 	// path the operator chose — and the flag is scoped per-invocation,
 	// not written into persistent config.
-	out, err := git.Combined(root, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive", SubmoduleDir(projectID))
+	var locks transferLocks
+	if snapshot != nil {
+		locks = snapshot.locks
+	}
+	out, err := runPointerTransfer(ctx, root, locks, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive", SubmoduleDir(projectID))
 	if err != nil {
+		if snapshot != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+			err = errors.Join(err, snapshot.restore(cleanup))
+		}
 		return &SubmoduleInitError{
 			Root:      root,
 			ProjectID: projectID,

@@ -7,7 +7,8 @@
 // kept reaching past internal/git to get: Probe for silent exit-code
 // answers and Stream for live stdio passthrough on interactive ops
 // (push, pull) where progress and credential prompts need to reach the
-// operator. The Context variants support bounded, non-interactive Git.
+// operator. The context variants bound commands. Headless transfers also
+// disable interactive credential fallbacks.
 //
 // Every primitive except Stream funnels through one private execGit,
 // so the worktree-shared index.lock retry, the error shape, and the
@@ -126,7 +127,7 @@ func Output(dir string, args ...string) (string, error) {
 	return OutputContext(context.Background(), dir, args...)
 }
 
-// OutputContext is Output with the cancellation behavior of CombinedContext.
+// OutputContext bounds a headless command when ctx is cancellable.
 func OutputContext(ctx context.Context, dir string, args ...string) (string, error) {
 	return output(ctx, dir, args)
 }
@@ -138,7 +139,7 @@ func OutputLocal(dir string, args ...string) (string, error) {
 }
 
 func output(ctx context.Context, dir string, args []string, env ...string) (string, error) {
-	stdout, stderr, err := execGitLimited(ctx, dir, args, false, readRetryCap, 0, nil, env...)
+	stdout, stderr, err := execGitLimited(ctx, dir, args, false, ctx.Done() != nil, readRetryCap, 0, nil, env...)
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stderr)))
 	}
@@ -148,7 +149,7 @@ func output(ctx context.Context, dir string, args []string, env ...string) (stri
 // WithIndex runs Git against a caller-owned alternate index. Its path must
 // be absolute because Git and its hooks can run from different directories.
 func WithIndex(dir, index string, args ...string) (string, error) {
-	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, writeRetryCap, 0, nil, "GIT_INDEX_FILE="+index)
+	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, false, writeRetryCap, 0, nil, "GIT_INDEX_FILE="+index)
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stdout)+"\n"+string(stderr)))
 	}
@@ -158,7 +159,7 @@ func WithIndex(dir, index string, args ...string) (string, error) {
 // OutputInput is Output with body on stdin. Writing commands (hash-object -w)
 // get the index-lock retry budget like Run.
 func OutputInput(dir string, body []byte, args ...string) (string, error) {
-	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, writeRetryCap, 0, body)
+	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, false, writeRetryCap, 0, body)
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stderr)))
 	}
@@ -176,7 +177,7 @@ func SparseIncluded(dir string, paths []string) ([]string, error) {
 		return paths, nil
 	}
 	args := []string{"sparse-checkout", "check-rules", "-z"}
-	out, stderr, err := execGitLimited(context.Background(), dir, args, false, readRetryCap, 0, []byte(strings.Join(paths, "\x00")+"\x00"))
+	out, stderr, err := execGitLimited(context.Background(), dir, args, false, false, readRetryCap, 0, []byte(strings.Join(paths, "\x00")+"\x00"))
 	if err != nil {
 		return nil, fmt.Errorf("git sparse-checkout check-rules: %w (%s)", err, strings.TrimSpace(string(stderr)))
 	}
@@ -196,7 +197,7 @@ func Inspect(ctx context.Context, dir string, limit int, args ...string) (string
 		return "", errors.New("git inspection requires a context deadline and positive output limit")
 	}
 	args = append([]string{"--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.commitGraph=false", "-c", "diff.external=", "-c", "core.pager=cat"}, args...)
-	out, stderr, err := execGitLimited(ctx, dir, args, false, readRetryCap, limit, nil)
+	out, stderr, err := execGitLimited(ctx, dir, args, false, false, readRetryCap, limit, nil)
 	if err != nil {
 		return "", fmt.Errorf("git inspect %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stderr)))
 	}
@@ -212,9 +213,8 @@ func Combined(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// CombinedContext is Combined bounded by a caller-supplied context —
-// the shape for a git call nobody is watching, where the transport can
-// black-hole and there is no operator to hit Ctrl-C. On expiry the
+// CombinedContext is Combined bounded by a caller-supplied context. It
+// retains the caller's credential environment. On expiry the
 // error names the nonnegative remaining budget at execGitLimited entry,
 // rounded by roundBudget, and unwraps to ctx.Err(), so
 // errors.Is(err, context.DeadlineExceeded) holds. Dispatch delay can
@@ -226,6 +226,13 @@ func Combined(dir string, args ...string) (string, error) {
 // Callers passing a non-cancellable context keep stock exec behaviour.
 func CombinedContext(ctx context.Context, dir string, args ...string) (string, error) {
 	out, _, err := execGit(ctx, dir, args, true, readRetryCap)
+	return strings.TrimSpace(string(out)), err
+}
+
+// CombinedHeadless bounds an unattended Git command. It detaches from the
+// controlling terminal and disables interactive credential fallbacks.
+func CombinedHeadless(ctx context.Context, dir string, args ...string) (string, error) {
+	out, _, err := execGitLimited(ctx, dir, args, true, true, readRetryCap, 0, nil)
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -249,14 +256,14 @@ func Stream(dir string, stdout, stderr io.Writer, args ...string) error {
 }
 
 // StreamContext runs Git once with both outputs live. A cancellable context
-// isolates the process group and leaves stdin disconnected. A background
-// context retains Stream's foreground terminal and stdin.
+// detaches the transfer, disables interactive credential fallbacks and leaves
+// stdin disconnected. A background context retains Stream's foreground terminal and stdin.
 func StreamContext(ctx context.Context, dir string, stdout, stderr io.Writer, args ...string) error {
 	if err := refuseCommitWhilePaused(dir, args); err != nil {
 		return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	start := time.Now()
-	cmd := gitCommand(ctx, dir, args)
+	cmd := gitCommand(ctx, dir, args, ctx.Done() != nil)
 	if ctx.Done() == nil {
 		cmd.Stdin = os.Stdin
 	}
@@ -275,18 +282,20 @@ func StreamContext(ctx context.Context, dir string, stdout, stderr io.Writer, ar
 	return nil
 }
 
-func gitCommand(ctx context.Context, dir string, args []string, extraEnv ...string) *exec.Cmd {
+func gitCommand(ctx context.Context, dir string, args []string, headless bool, extraEnv ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	if len(extraEnv) != 0 {
 		cmd.Env = append(cmd.Environ(), extraEnv...)
 	}
-	if ctx.Done() != nil {
-		// Kill the transport helper along with Git. Interactive Git must
-		// stay in the foreground group to read credentials from /dev/tty.
+	switch {
+	case headless:
+		procgroup.Detach(cmd)
+		cmd.Env = append(cmd.Environ(), unattendedEnv...)
+		cmd.WaitDelay = waitDelay
+	case ctx.Done() != nil:
 		procgroup.Isolate(cmd)
 		cmd.WaitDelay = waitDelay
-		cmd.Env = noninteractiveEnv(cmd.Environ())
 	}
 	return cmd
 }
@@ -300,10 +309,10 @@ func gitCommand(ctx context.Context, dir string, args []string, extraEnv ...stri
 // Hook (if set) fires once per attempt — retries are visible to a
 // tracer, not hidden inside this loop.
 func execGit(ctx context.Context, dir string, args []string, combined bool, retryCap time.Duration) (stdoutBuf, stderrBuf []byte, err error) {
-	return execGitLimited(ctx, dir, args, combined, retryCap, 0, nil)
+	return execGitLimited(ctx, dir, args, combined, false, retryCap, 0, nil)
 }
 
-func execGitLimited(ctx context.Context, dir string, args []string, combined bool, retryCap time.Duration, limit int, input []byte, extraEnv ...string) (stdoutBuf, stderrBuf []byte, err error) {
+func execGitLimited(ctx context.Context, dir string, args []string, combined, headless bool, retryCap time.Duration, limit int, input []byte, extraEnv ...string) (stdoutBuf, stderrBuf []byte, err error) {
 	if err := refuseCommitWhilePaused(dir, args); err != nil {
 		return nil, nil, err
 	}
@@ -316,7 +325,7 @@ func execGitLimited(ctx context.Context, dir string, args []string, combined boo
 		if limit > 0 {
 			attemptCtx, cancel = context.WithCancel(ctx)
 		}
-		cmd := gitCommand(attemptCtx, dir, args, extraEnv...)
+		cmd := gitCommand(attemptCtx, dir, args, headless, extraEnv...)
 		if input != nil {
 			cmd.Stdin = bytes.NewReader(input)
 		}
@@ -329,7 +338,7 @@ func execGitLimited(ctx context.Context, dir string, args []string, combined boo
 		}
 		var cappedOut, cappedErr *cappedWriter
 		if limit > 0 {
-			cmd.Env = noninteractiveEnv(inspectionEnv())
+			cmd.Env = inspectionEnv()
 			cappedOut = &cappedWriter{dst: &outBuf, remaining: limit, cancel: cancel}
 			cappedErr = &cappedWriter{dst: &errBuf, remaining: limit, cancel: cancel}
 			cmd.Stdout, cmd.Stderr = cappedOut, cappedErr
@@ -386,6 +395,16 @@ func (w *cappedWriter) Write(p []byte) (int, error) {
 	return w.dst.Write(p)
 }
 
+// Git can invoke askpass even when terminal prompts are disabled. Keep
+// credential helpers and agent sockets while disabling interactive fallbacks.
+var unattendedEnv = []string{
+	"GIT_TERMINAL_PROMPT=0",
+	"GIT_ASKPASS=",
+	"SSH_ASKPASS=",
+	"SSH_ASKPASS_REQUIRE=never",
+	"GCM_INTERACTIVE=0",
+}
+
 func inspectionEnv() []string {
 	var env []string
 	for _, entry := range os.Environ() {
@@ -395,16 +414,7 @@ func inspectionEnv() []string {
 		}
 		env = append(env, entry)
 	}
-	return append(env, "GIT_NO_LAZY_FETCH=1")
-}
-
-// Git treats an empty GIT_ASKPASS as configured, masking core.askPass
-// and its SSH_ASKPASS fallback. OpenSSH and Git Credential Manager also
-// have their own prompt paths. Leave credential helpers and SSH agents
-// available for unattended authentication.
-func noninteractiveEnv(env []string) []string {
-	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=",
-		"SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=0")
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
 }
 
 // contextError renders a finished context as the error the caller

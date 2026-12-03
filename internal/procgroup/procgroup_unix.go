@@ -33,10 +33,24 @@ import (
 // foreground group earns it SIGTTIN stops and breaks direct Ctrl-C
 // delivery.
 func Isolate(cmd *exec.Cmd) {
+	isolate(cmd, false)
+}
+
+// Detach creates an isolated process group with no controlling terminal.
+// Like Isolate, cancellation kills the entire group.
+func Detach(cmd *exec.Cmd) {
+	isolate(cmd, true)
+}
+
+func isolate(cmd *exec.Cmd, detach bool) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
-	cmd.SysProcAttr.Setpgid = true
+	if detach {
+		cmd.SysProcAttr.Setsid = true
+	} else {
+		cmd.SysProcAttr.Setpgid = true
+	}
 	cmd.Cancel = func() error {
 		// Negative pid targets the whole group. With Setpgid and Pgid 0
 		// the child becomes its own group leader, so its pid is the

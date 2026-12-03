@@ -10,3 +10,6 @@ import "os/exec"
 // kill run on the linux box; stock CommandContext behavior (leader-only
 // SIGKILL on cancel) stays.
 func Isolate(*exec.Cmd) {}
+
+// Detach is a no-op off unix, like Isolate.
+func Detach(*exec.Cmd) {}
