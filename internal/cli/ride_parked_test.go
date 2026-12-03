@@ -43,7 +43,7 @@ func TestRideFailedStageOverUnreadyGateStillFails(t *testing.T) {
 // same walk under the operator's `!!` keeps its exit 1.
 func TestRideSpentReviewLoopParks(t *testing.T) {
 	root, md := machineParkFixture(t)
-	writeStageCanvas(t, root, md, "review", escalatedReviewCanvas)
+	commitReviewCanvas(t, root, md, escalatedReviewCanvas)
 	stubSdlcStageWritingCanvas(t, root, md, "review", escalatedReviewCanvas)
 	realGate := checkCascadeStageGate
 	checkCascadeStageGate = func(wf *Workflow, md *run.Metadata, stage string, stderr io.Writer) (bool, int) {
