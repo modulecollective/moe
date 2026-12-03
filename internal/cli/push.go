@@ -381,18 +381,25 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		moePrintf(stderr, "conversation launch admission: %v\n", err)
 		return 1, nil
 	}
-	// A run whose whole deliverable landed in bureaucracy commits has
-	// nothing to ship from the sandbox. Route it to close before the
-	// nothing-to-push refusal, origin work, or the pre-push hooks —
-	// there is no tree to vet and nothing to rebase. Route selection is
-	// already done and neither route reaches past this, so a no-ship run
-	// closes rather than opening a PR for an empty branch.
+	remoteGit := push.RemoteGit{}
+	if opts.Headless {
+		remoteGit = push.RemoteGit{Context: ctx, Timeout: headlessPushGitTimeout}
+	}
+
+	// A bureaucracy-only run can close once its branch is verified.
+	// Both ship routes bypass origin setup, rebase, hooks and publication.
 	if shipNone {
 		if opts.RepairPR != "" {
 			moePrintln(stderr, "push: test declares no ship; keeping the existing PR")
 			return 1, nil
 		}
-		return closeNoShipRun(root, md, pj, clonePath, branch, stdout, stderr), nil
+		if code := verifyNoShipBranch(md, pj, remoteGit, clonePath, branch, stderr); code != 0 {
+			return code, nil
+		}
+		if pushInterrupted(ctx, stderr) {
+			return exitInterrupted, nil
+		}
+		return closeNoShipRun(root, md, branch, stdout, stderr), nil
 	}
 	if err := push.CheckBranchHasCommits(clonePath, branch, pj.DefaultBranch, md.Workflow); err != nil {
 		moePrintf(stderr, "%v\n", err)
@@ -403,10 +410,6 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		return 1, nil
 	}
 
-	remoteGit := push.RemoteGit{}
-	if opts.Headless {
-		remoteGit = push.RemoteGit{Context: ctx, Timeout: headlessPushGitTimeout}
-	}
 	hooks := hookEnv{
 		Project:      md.Project,
 		Run:          md.ID,
@@ -546,45 +549,46 @@ const maxPushAttempts = 3
 // error, so the loop falls straight through to today's behavior.
 var errFFRetryable = errors.New("ff-push rejected: origin default advanced during checks")
 
-// closeNoShipRun handles a run whose test gate declared
-// `{"status":"ready","ship":"none"}` — the run's work already landed as
-// bureaucracy commits, so there is nothing for push to ship.
-//
-// Two keys are required, and they guard each other. The signal alone
-// would let a mis-written gate close a run that really does carry
-// commits — the cleanup deletes the sandbox clone, so that discards
-// reviewed work. Determinism alone would erase the accident detector:
-// a code stage that was meant to produce a diff and committed nothing
-// must keep hitting today's loud refusal. So the declaration only
-// closes when the branch verifiably agrees, and disagreement refuses
-// instead of picking a side.
-//
-// A commit count that can't be computed refuses too, deliberately
-// inverting CheckBranchHasCommits's fail-open stance. There, failing
-// open flows into a push whose own errors surface a moment later; here
-// it would delete a sandbox that might hold unpushed commits.
-func closeNoShipRun(root string, md *run.Metadata, pj *project.Metadata, clonePath, branch string, stdout, stderr io.Writer) int {
-	// A branch that was never created is the zero-commit case a fortiori
-	// — the code stage attached a sandbox and committed nothing to it.
-	if git.HasRef(clonePath, "refs/heads/"+branch) {
-		ahead, err := git.AheadOf(clonePath, pj.DefaultBranch, branch)
-		if err != nil {
-			moePrintf(stderr, "push: test gate declares `ship: none`, but %q's commit count could not be computed: %v\n", branch, err)
-			moePrintf(stderr, "       closing the run removes the sandbox clone, so this refuses rather than guess —\n"+
-				"       check `git -C %s log %s..%s` and re-run `moe %s push %s/%s`\n",
-				clonePath, pj.DefaultBranch, branch, md.Workflow, md.Project, md.ID)
-			return 1
-		}
-		if ahead > 0 {
-			moePrintf(stderr, "push: test gate declares `ship: none`, but %q has %d commit(s) ahead of %q\n", branch, ahead, pj.DefaultBranch)
-			moePrintf(stderr, "       the gate contradicts the branch — to ship them, drop `\"ship\":\"none\"` from the\n"+
-				"       build test.md gate and re-run push; to confirm they shouldn't ship, re-run\n"+
-				"       `moe %s build %s/%s` (`git -C %s log %s..%s` lists them)\n",
-				md.Workflow, md.Project, md.ID, clonePath, pj.DefaultBranch, branch)
-			return 1
-		}
+// verifyNoShipBranch requires evidence that the run has no commits to ship.
+// An unknown count holds the run because closing can reclaim its sandbox.
+func verifyNoShipBranch(md *run.Metadata, pj *project.Metadata, remoteGit push.RemoteGit, clonePath, branch string, stderr io.Writer) int {
+	reportError := func(err error) int {
+		moePrintf(stderr, "push: test gate declares `ship: none`, but %q's commit count could not be computed: %v\n", branch, err)
+		moePrintf(stderr, "       after resolving the error, retry `moe %s push %s/%s`\n", md.Workflow, md.Project, md.ID)
+		return pushErrorCode(err)
 	}
+	runRef := "refs/heads/" + branch
+	exists, err := git.RefExists(clonePath, runRef)
+	if err != nil {
+		return reportError(fmt.Errorf("look up run ref %s: %w", runRef, err))
+	}
+	if !exists {
+		return 0
+	}
+	// rev-list can silently ignore a range endpoint that names a blob.
+	if _, err := git.ResolveCommit(clonePath, runRef); err != nil {
+		return reportError(fmt.Errorf("resolve run ref %s: %w", runRef, err))
+	}
+	tip, err := remoteGit.FetchRegisteredDefault(clonePath, pj.Remote, pj.DefaultBranch)
+	if err != nil {
+		return reportError(err)
+	}
+	ahead, err := git.AheadOf(clonePath, tip, runRef)
+	if err != nil {
+		return reportError(err)
+	}
+	if ahead > 0 {
+		moePrintf(stderr, "push: test gate declares `ship: none`, but %q has %d commit(s) ahead of registered default branch %q\n", branch, ahead, pj.DefaultBranch)
+		moePrintf(stderr, "       in the sandbox at %s, `git log %s..%s` lists them\n"+
+			"       to ship them, remove `\"ship\":\"none\"` from build's test.md gate and re-run push\n"+
+			"       to verify a no-ship close, re-run `moe %s build %s/%s`\n",
+			clonePath, tip, runRef, md.Workflow, md.Project, md.ID)
+		return 1
+	}
+	return 0
+}
 
+func closeNoShipRun(root string, md *run.Metadata, branch string, stdout, stderr io.Writer) int {
 	reg, ok := lookupCloseRegistration(md.Workflow)
 	if !ok {
 		moePrintf(stderr, "push: %s has no close command, so a `ship: none` run has no terminal action\n", md.Workflow)

@@ -43,18 +43,19 @@ func installPushGitShim(t *testing.T, f *pushFixture, mode string) string {
 	t.Setenv("PUSH_TEST_REAL_GIT", realGit)
 	t.Setenv("PUSH_TEST_CLONE", f.clonePath)
 	t.Setenv("PUSH_TEST_BRANCH", f.branch)
+	t.Setenv("PUSH_TEST_REGISTERED_FETCH", registeredDefaultFetchArgs(f))
 	t.Setenv("PUSH_TEST_CALLS", logPath)
 	t.Setenv("PUSH_TEST_MODE", mode)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	script := `#!/bin/sh
 if [ "$PWD" = "$PUSH_TEST_CLONE" ]; then
   case "$*" in
-    "fetch origin main"|"ls-remote --heads origin $PUSH_TEST_BRANCH"|"push -u origin $PUSH_TEST_BRANCH"|"push -u --force-with-lease origin $PUSH_TEST_BRANCH"|"push origin $PUSH_TEST_BRANCH:main"|"push origin --delete $PUSH_TEST_BRANCH"|rebase*)
+    "fetch origin main"|"$PUSH_TEST_REGISTERED_FETCH"|"ls-remote --heads origin $PUSH_TEST_BRANCH"|"push -u origin $PUSH_TEST_BRANCH"|"push -u --force-with-lease origin $PUSH_TEST_BRANCH"|"push origin $PUSH_TEST_BRANCH:main"|"push origin --delete $PUSH_TEST_BRANCH"|rebase*)
       printf '%s\t%s\n' "$PWD" "$*" >>"$PUSH_TEST_CALLS"
       ;;
   esac
   case "$PUSH_TEST_MODE:$*" in
-    'interrupt-fetch:fetch origin main'|"interrupt-advertise:ls-remote --heads origin $PUSH_TEST_BRANCH")
+    'interrupt-fetch:fetch origin main'|"interrupt-registered-fetch:$PUSH_TEST_REGISTERED_FETCH"|"interrupt-advertise:ls-remote --heads origin $PUSH_TEST_BRANCH")
       exec "$PUSH_TEST_INTERRUPT_GATE"
       ;;
     'interrupt-advance:fetch origin main')
@@ -65,6 +66,11 @@ if [ "$PWD" = "$PUSH_TEST_CLONE" ]; then
       ;;
     'prefetch:fetch origin main'|"advertise:ls-remote --heads origin $PUSH_TEST_BRANCH"|"branch:push -u origin $PUSH_TEST_BRANCH"|"delete:push origin --delete $PUSH_TEST_BRANCH")
       echo 'transport waiting for reply' >&2
+      exec sleep 5
+      ;;
+    "no-ship-timeout:$PUSH_TEST_REGISTERED_FETCH")
+      [ "$GIT_TERMINAL_PROMPT" = 0 ] && [ "${GIT_ASKPASS-unset}" = "" ] || exit 4
+      echo 'registered default fetch waiting for reply with prompts disabled' >&2
       exec sleep 5
       ;;
     "ff:push origin $PUSH_TEST_BRANCH:main")
@@ -145,6 +151,39 @@ func pushTransferArgs(f *pushFixture) []string {
 		"push origin " + f.branch + ":main",
 		"push origin --delete " + f.branch,
 	}
+}
+
+func registeredDefaultFetchArgs(f *pushFixture) string {
+	return "fetch --no-tags --no-prune --no-prune-tags --no-recurse-submodules --refmap= -- " + f.origin + " refs/heads/main"
+}
+
+func TestHeadlessPushNoShipFetchDeadlineAndRetry(t *testing.T) {
+	f := newPushFixture(t)
+	f.rewindBranchToDefault()
+	f.writeTestGate(noShipGate)
+	setPushGitBudget(t)
+	logPath := installPushGitShim(t, f, "no-ship-timeout")
+	t.Setenv("MOE_HOME", f.root)
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("GIT_TERMINAL_PROMPT", "1")
+	t.Setenv("GIT_ASKPASS", "/unused-test-askpass")
+	key := f.projectID + "/" + f.runID
+	var stdout, stderr bytes.Buffer
+	code, err := runPushTypedWithOptions("sdlc", []string{key}, pushRunOptions{Headless: true}, &stdout, &stderr)
+	t.Logf("headless push exit %d\n%s%s", code, &stdout, &stderr)
+	if code != 1 || err != nil || !strings.Contains(stderr.String(), "fetch registered default refs/heads/main: timed out after") ||
+		!strings.Contains(stderr.String(), "registered default fetch waiting for reply with prompts disabled") ||
+		f.reloadRun().Status != run.StatusInProgress || !sandbox.Exists(f.root, f.projectID, f.runID) {
+		t.Fatal("expected the bounded fetch to expire and leave the run open")
+	}
+	requirePushGitCalls(t, f, logPath, []string{registeredDefaultFetchArgs(f)})
+	t.Setenv("PUSH_TEST_MODE", "passthrough")
+	out, errs, code := f.runInRoot("sdlc", "push", key)
+	t.Logf("retry moe sdlc push %s exit %d\n%s%s", key, code, out, errs)
+	if code != 0 || f.reloadRun().Status != run.StatusClosed {
+		t.Fatal("expected the same run to close after a successful fresh fetch")
+	}
+	requirePushGitCalls(t, f, logPath, []string{registeredDefaultFetchArgs(f), registeredDefaultFetchArgs(f)})
 }
 
 func TestHeadlessPushGitDeadlines(t *testing.T) {

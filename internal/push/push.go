@@ -164,6 +164,23 @@ func (g RemoteGit) fetchDefault(clonePath, defaultBranch string) error {
 	return nil
 }
 
+// FetchRegisteredDefault reads the project's default tip into FETCH_HEAD.
+// The run clone's origin may still point at the bureaucracy's submodule.
+func (g RemoteGit) FetchRegisteredDefault(clonePath, remote, defaultBranch string) (string, error) {
+	ctx, cancel := g.commandContext()
+	defer cancel()
+	ref := "refs/heads/" + defaultBranch
+	if out, err := git.CombinedContext(ctx, clonePath, "fetch", "--no-tags", "--no-prune", "--no-prune-tags",
+		"--no-recurse-submodules", "--refmap=", "--", remote, ref); err != nil {
+		return "", fmt.Errorf("fetch registered default %s: %w (%s)", ref, err, out)
+	}
+	tip, err := git.ResolveCommit(clonePath, "FETCH_HEAD")
+	if err != nil {
+		return "", fmt.Errorf("resolve fetched default %s: %w", ref, err)
+	}
+	return tip, nil
+}
+
 // PushBranch pushes `branch` to `remote` with -u so a fresh branch
 // gets tracking set. Streams stdout/stderr so credential prompts and
 // progress stay visible. force=true switches to --force-with-lease

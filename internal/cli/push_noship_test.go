@@ -54,6 +54,88 @@ func (f *pushFixture) rewindBranchToDefault() {
 	gittest.Run(f.t, f.clonePath, "reset", "--hard", "main")
 }
 
+func TestPushNoShipComparesWithRegisteredDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name                         string
+		freshTracking, behind, ahead bool
+	}{
+		{name: "local default stale", freshTracking: true},
+		{name: "both cached refs stale"},
+		{name: "run behind upstream", behind: true},
+		{name: "one run-only commit", ahead: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPushFixture(t)
+			f.writeTestGate(noShipGate)
+			seed := f.originHead()
+			upstream := t.TempDir()
+			gittest.Run(t, "", "clone", f.origin, upstream)
+			landed := gittest.WriteAndCommit(t, upstream, "landed.txt", "upstream work\n", "Land work upstream")
+			gittest.Run(t, upstream, "push", "origin", "main")
+			gittest.Run(t, f.clonePath, "fetch", "--refmap=", f.origin, "refs/heads/main")
+			gittest.Run(t, f.clonePath, "reset", "--hard", landed)
+			wantTracking, wantRun, wantDefault := seed, landed, landed
+			if tc.freshTracking {
+				wantTracking = landed
+				gittest.Run(t, f.clonePath, "fetch", "--refmap=", f.origin, "refs/heads/main:refs/remotes/origin/main")
+			}
+			if tc.behind || tc.ahead {
+				wantDefault = gittest.WriteAndCommit(t, upstream, "later.txt", "more upstream work\n", "Advance upstream again")
+				gittest.Run(t, upstream, "push", "origin", "main")
+			}
+			if tc.ahead {
+				wantRun = gittest.WriteAndCommit(t, f.clonePath, "run-only.txt", "local work\n", "Commit only on the run")
+			}
+			runRef := "refs/heads/" + f.branch
+			for ref, want := range map[string]string{
+				"refs/heads/main": seed, "refs/remotes/origin/main": wantTracking, runRef: wantRun,
+			} {
+				if got := gittest.Output(t, f.clonePath, "rev-parse", ref); got != want {
+					t.Fatalf("fixture %s = %s, want %s", ref, got, want)
+				}
+			}
+			origin := gittest.Output(t, f.clonePath, "remote", "get-url", "origin")
+			if origin != filepath.Join(f.root, "projects", f.projectID, "src") || f.originHead() != wantDefault {
+				t.Fatalf("fixture clone origin = %s, upstream main = %s", origin, f.originHead())
+			}
+			if tc.freshTracking || tc.behind {
+				gittest.Run(t, f.clonePath, "config", "fetch.prune", "true")
+				gittest.Run(t, f.clonePath, "config", "fetch.pruneTags", "true")
+				gittest.Run(t, f.clonePath, "tag", "local-only")
+			}
+			refsBefore := gittest.Output(t, f.clonePath, "show-ref")
+			args := []string{"sdlc", "push", f.projectID + "/" + f.runID}
+			out, errs, code := f.runInRoot(args...)
+			t.Logf("moe %s exit %d\n%s%s", strings.Join(args, " "), code, out, errs)
+			if tc.ahead {
+				inspection := wantDefault + ".." + runRef
+				if code != 1 || f.reloadRun().Status != run.StatusInProgress ||
+					!strings.Contains(errs, "1 commit(s) ahead of registered default branch \"main\"") ||
+					!strings.Contains(errs, "`git log "+inspection+"`") {
+					t.Fatalf("expected a one-commit refusal with range %s", inspection)
+				}
+				if got := gittest.Output(t, f.clonePath, "log", "--format=%H", inspection); got != wantRun {
+					t.Fatalf("inspection lists %s, want only %s", got, wantRun)
+				}
+			} else if code != 0 || f.reloadRun().Status != run.StatusClosed ||
+				!strings.Contains(out, "no project change to ship — closed "+f.branch) {
+				t.Fatal("expected the no-ship close")
+			}
+			if f.originHead() != wantDefault || f.originHasRef(runRef) {
+				t.Fatal("no-ship verification changed the registered remote")
+			}
+			if gittest.Output(t, f.clonePath, "remote", "get-url", "origin") != origin ||
+				gittest.Output(t, f.clonePath, "show-ref") != refsBefore ||
+				gittest.Output(t, f.clonePath, "symbolic-ref", "HEAD") != runRef {
+				t.Fatal("no-ship verification changed the clone origin, refs or checkout")
+			}
+			if got := gittest.Output(t, f.clonePath, "rev-parse", "FETCH_HEAD^{commit}"); got != wantDefault {
+				t.Fatalf("FETCH_HEAD = %s, want registered default tip %s", got, wantDefault)
+			}
+		})
+	}
+}
+
 // TestPushNoShipGateClosesRun is the headline path: a bureaucracy-only
 // run whose test gate declares `ship: none` and whose branch carries no
 // commits gets closed by push instead of refused, exits 0 so a cascade
@@ -174,33 +256,100 @@ func TestPushWithoutNoShipGateKeepsNothingToPushRefusal(t *testing.T) {
 	}
 }
 
-// TestPushNoShipGateRefusesUncomputableCount: when the ahead-count can't
-// be computed the routing fails closed, the opposite of
-// CheckBranchHasCommits's fail-open guard. Closing is destructive — it
-// deletes the clone — so an unverifiable branch never reaches it. The
-// unknown base is induced by pointing the project's default branch at a
-// ref the clone doesn't have.
-func TestPushNoShipGateRefusesUncomputableCount(t *testing.T) {
+func TestPushNoShipMissingRegisteredDefaultCanBeRetried(t *testing.T) {
 	f := newPushFixture(t)
 	f.rewindBranchToDefault()
 	f.writeTestGate(noShipGate)
-	writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
-		`{"id":"`+f.projectID+`","submodule":"projects/`+f.projectID+`/src","remote":"`+f.origin+`","default_branch":"trunk"}`+"\n")
-	gittest.Run(t, f.root, "add", filepath.Join("projects", f.projectID, "project.json"))
-	gittest.Run(t, f.root, "commit", "-m", "point default_branch at a ref the clone lacks")
+	gittest.WriteAndCommit(t, f.root, filepath.Join("projects", f.projectID, "project.json"),
+		`{"id":"`+f.projectID+`","submodule":"projects/`+f.projectID+`/src","remote":"`+f.origin+`","default_branch":"trunk"}`+"\n",
+		"Configure the registered default branch")
+	gittest.Run(t, f.clonePath, "fetch", "origin", "main")
+	gittest.Run(t, f.clonePath, "branch", "trunk", "main")
+	gittest.Run(t, f.clonePath, "update-ref", "refs/remotes/origin/trunk", "main")
+	for _, base := range []string{"refs/heads/trunk", "refs/remotes/origin/trunk", "FETCH_HEAD"} {
+		if got := gittest.Output(t, f.clonePath, "rev-list", "--count", base+"..refs/heads/"+f.branch); got != "0" {
+			t.Fatalf("fixture count for %s = %s, want a locally plausible zero", base, got)
+		}
+	}
+	args := []string{"sdlc", "push", f.projectID + "/" + f.runID}
+	f.requireNoShipVerificationRefusal("fetch registered default refs/heads/trunk", args)
+	gittest.Run(t, f.origin, "branch", "trunk", "main")
+	out, errs, code := f.runInRoot(args...)
+	t.Logf("retry moe %s exit %d\n%s%s", strings.Join(args, " "), code, out, errs)
+	if code != 0 || f.reloadRun().Status != run.StatusClosed {
+		t.Fatal("expected a fresh verification of trunk to close the same run")
+	}
+}
 
-	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
-	if code == 0 {
-		t.Fatalf("exit=0, want a refusal\nstdout=%s\nstderr=%s", stdout, stderr)
+func TestPushNoShipExactRunRef(t *testing.T) {
+	for _, tc := range []struct {
+		name, diagnostic string
+	}{
+		{name: "absent branch"},
+		{name: "lookup error", diagnostic: "look up run ref"},
+		{name: "non-commit run ref", diagnostic: "resolve run ref"},
+		{name: "count error", diagnostic: "git rev-list --count"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPushFixture(t)
+			f.writeTestGate(noShipGate)
+			gittest.Run(t, f.clonePath, "checkout", "--detach", "main")
+			gittest.Run(t, f.clonePath, "tag", f.branch, f.tipSHA)
+			gittest.Run(t, f.clonePath, "branch", "-D", f.branch)
+			args := []string{"sdlc", "push", f.projectID + "/" + f.runID}
+			var refContents string
+			switch tc.name {
+			case "lookup error":
+				refContents = "broken"
+			case "non-commit run ref":
+				refContents = gittest.Output(t, f.clonePath, "rev-parse", "main:README.md")
+			case "count error":
+				tree := gittest.Output(t, f.clonePath, "rev-parse", "main^{tree}")
+				object := filepath.Join(t.TempDir(), "commit")
+				writeFile(t, object, "tree "+tree+"\nparent "+strings.Repeat("a", len(tree))+"\n"+
+					"author Test <test@example.invalid> 0 +0000\ncommitter Test <test@example.invalid> 0 +0000\n\nMissing parent\n")
+				refContents = gittest.Output(t, f.clonePath, "hash-object", "-t", "commit", "-w", object)
+			}
+			if refContents != "" {
+				writeFile(t, filepath.Join(f.clonePath, ".git", "refs", "heads", f.branch), refContents+"\n")
+				f.requireNoShipVerificationRefusal(tc.diagnostic, args)
+				return
+			}
+			gittest.Run(t, f.origin, "update-ref", "-d", "refs/heads/main")
+			out, errs, code := f.runInRoot(args...)
+			t.Logf("moe %s exit %d\n%s%s", strings.Join(args, " "), code, out, errs)
+			if code != 0 || f.reloadRun().Status != run.StatusClosed {
+				t.Fatal("expected an absent branch to close even with no fetchable default")
+			}
+		})
 	}
-	if !strings.Contains(stderr, "could not be computed") {
-		t.Errorf("stderr = %q, want the uncomputable-count refusal", stderr)
+}
+
+func TestPushNoShipRefusesUnresolvableFetchedTip(t *testing.T) {
+	f := newPushFixture(t)
+	f.rewindBranchToDefault()
+	f.writeTestGate(noShipGate)
+	blob := gittest.Output(t, f.origin, "rev-parse", "main:README.md")
+	// Simulate a corrupt remote branch ref. Git can fetch the object into
+	// FETCH_HEAD without updating a local branch.
+	writeFile(t, filepath.Join(f.origin, "refs", "heads", "main"), blob+"\n")
+	f.requireNoShipVerificationRefusal("resolve fetched default refs/heads/main", []string{"sdlc", "push", f.projectID + "/" + f.runID})
+	if got := gittest.Output(t, f.clonePath, "rev-parse", "FETCH_HEAD"); got != blob {
+		t.Fatalf("FETCH_HEAD = %s, want fetched object %s", got, blob)
 	}
-	if md := f.reloadRun(); md.Status != run.StatusInProgress {
-		t.Fatalf("status = %s, want in_progress", md.Status)
+}
+
+func (f *pushFixture) requireNoShipVerificationRefusal(diagnostic string, args []string) {
+	f.t.Helper()
+	previous := gittest.HeadSHA(f.t, f.root)
+	out, errs, code := f.runInRoot(args...)
+	f.t.Logf("moe %s exit %d\n%s%s", strings.Join(args, " "), code, out, errs)
+	if code != 1 || !strings.Contains(errs, "could not be computed") || !strings.Contains(errs, diagnostic) {
+		f.t.Fatalf("expected an unverifiable-count refusal with %q", diagnostic)
 	}
-	if !sandbox.Exists(f.root, f.projectID, f.runID) {
-		t.Error("expected the sandbox kept: the count that would have justified deleting it is unknown")
+	if f.reloadRun().Status != run.StatusInProgress || gittest.HeadSHA(f.t, f.root) != previous ||
+		!sandbox.Exists(f.root, f.projectID, f.runID) {
+		f.t.Fatal("verification refusal must retain the run, journal and clone")
 	}
 }
 

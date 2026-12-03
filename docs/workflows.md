@@ -68,13 +68,12 @@ it at once, though any session branch it left still blocks as above. A prompt
 whose run finished elsewhere in the meantime reports the run's current status
 and launches nothing.
 
-A run whose work landed entirely as bureaucracy commits — project hooks,
-chores, knowledge topics, the bureaucracy's own docs — can declare `ship: none`
-on build's test.md gate, and `push` then closes the run rather than refusing an
-empty branch, so a ride carries on instead of stalling. It honors that only
-when the branch verifiably has zero commits ahead of the default branch: a gate
-and a branch that disagree refuse loudly, because the alternative is a
-mis-written gate deleting a sandbox that still held reviewed work.
+A run whose work landed entirely as bureaucracy commits, such as project
+hooks, chores or knowledge topics, can declare `ship: none` on build's
+`test.md` gate. Push closes the run without publishing it if the run branch
+is absent or has zero commits ahead of the default branch tip fetched from
+the registered project remote. If push finds commits ahead or cannot verify
+the count, it leaves the run open and reports the reason.
 
 `moe sdlc new --from-idea <project>/<slug>` promotes an idea into a run and
 seeds the design canvas from the idea body. `moe sdlc reopen <project>/<slug>`

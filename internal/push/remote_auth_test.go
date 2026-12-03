@@ -75,7 +75,7 @@ esac
 			// A foreground command proves this particular setup can really
 			// execute the helper and send its replies.
 			before := authenticated.Load()
-			_, _ = (RemoteGit{}).OriginHasBranch(clone, branch)
+			_, _ = (RemoteGit{}).FetchRegisteredDefault(clone, server.URL, "main")
 			if authenticated.Load() == before {
 				t.Fatal("foreground Git did not authenticate with configured askpass")
 			}
@@ -91,6 +91,10 @@ esac
 				}},
 				{"fetch origin main (advance probe)", func() error {
 					_, err := bounded.DefaultAdvanced(clone, branch, "main")
+					return err
+				}},
+				{"fetch registered default", func() error {
+					_, err := bounded.FetchRegisteredDefault(clone, server.URL, "main")
 					return err
 				}},
 				{"ls-remote --heads origin " + branch, func() error {

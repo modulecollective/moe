@@ -502,6 +502,25 @@ func HasRef(dir, ref string) bool {
 	return Probe(dir, "rev-parse", "--verify", "--quiet", ref)
 }
 
+// RefExists checks an exact ref name, distinguishing absence from a lookup
+// failure. A present ref may still fail to resolve to an object.
+func RefExists(dir, ref string) (bool, error) {
+	_, err := Output(dir, "show-ref", "--exists", ref)
+	if err == nil {
+		return true, nil
+	}
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 2 {
+		return false, nil
+	}
+	return false, err
+}
+
+// ResolveCommit verifies that ref names a commit and returns its object ID.
+func ResolveCommit(dir, ref string) (string, error) {
+	out, err := Output(dir, "rev-parse", "--verify", ref+"^{commit}")
+	return strings.TrimSpace(out), err
+}
+
 // Upstream returns the upstream ref name (e.g. "origin/main") for the
 // branch checked out in dir, or "" if no upstream is configured (or
 // HEAD is detached, or any other rev-parse @{u} failure). The "" case

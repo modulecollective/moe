@@ -95,6 +95,7 @@ func TestHeadlessPushInterruptUnderPTY(t *testing.T) {
 		{"direct cascade branch", "direct-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", syscall.SIGINT, 3, false, false, false},
 		{"typed headless SIGTERM", "typed-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", syscall.SIGTERM, 3, false, false, false},
 		{"initial fetch", "direct-interrupt", "fetch", "fetch origin/main: context canceled", syscall.SIGINT, 1, false, false, false},
+		{"no-ship fetch", "direct-interrupt", "registered-fetch", "fetch registered default refs/heads/main: context canceled", syscall.SIGINT, 1, false, false, false},
 		{"advertisement", "direct-interrupt", "advertise", "advertise branch moe/fix-it", syscall.SIGINT, 2, false, false, false},
 		{"advance probe", "direct-interrupt", "advance", "could not determine whether origin/main advanced", syscall.SIGINT, 5, true, false, false},
 		{"fast-forward lost reply", "direct-interrupt", "fast-forward", "origin ref refs/heads/main may have updated", syscall.SIGINT, 4, true, true, false},
@@ -115,6 +116,10 @@ func TestHeadlessPushInterruptUnderPTY(t *testing.T) {
 				gittest.Run(t, f.clonePath, "config", "url."+f.origin+".insteadOf", "https://github.com/owner/repo.git")
 			} else {
 				f = newPushFixture(t)
+			}
+			if tc.transfer == "registered-fetch" {
+				f.rewindBranchToDefault()
+				f.writeTestGate(noShipGate)
 			}
 			seed := f.originHead()
 			t.Setenv("MOE_HOME", f.root)
@@ -249,6 +254,9 @@ read -r old_oid new_oid ref
 			wantCalls := pushTransferArgs(f)
 			if tc.transfer == "advance" {
 				wantCalls = append(wantCalls[:4], wantCalls[0])
+			}
+			if tc.transfer == "registered-fetch" {
+				wantCalls = []string{registeredDefaultFetchArgs(f)}
 			}
 			requirePushGitCalls(t, f, log, wantCalls[:tc.calls])
 			wantMain := seed
