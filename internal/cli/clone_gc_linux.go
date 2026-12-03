@@ -248,9 +248,12 @@ func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteG
 	result := disposeClone(h, gate, true, false, "terminal", time.Now().UTC(), os.Stdout, os.Stderr)
 	gc := fmt.Sprintf("`moe clone gc --apply %s/%s`", md.Project, md.ID)
 	if hold, ok := errors.AsType[*clonereclaim.HoldError](result.cause); ok && hold.StoppedWorkerRecovery {
+		key := md.Project + "/" + md.ID
 		return &cloneReleaseError{
-			cause:  fmt.Errorf("%s: %w", result.Reason, result.cause),
-			advice: fmt.Sprintf("Confirm all workers using the clone or its resources have stopped, then run `moe clone recover %s/%s` from an interactive host terminal. After recovery succeeds, retry cleanup with %s.", md.Project, md.ID, gc),
+			cause: fmt.Errorf("%s: %w", result.Reason, result.cause),
+			advice: fmt.Sprintf("Stop any processes still using this clone or its resources, including shells and their descendants. "+
+				"In an interactive terminal on the host, run `moe clone recover %s` and type `%s stopped` when prompted. "+
+				"When recovery reports `clone retained`, run %s. Look for `removed` on the run's output line. A `held` result leaves cleanup pending.", key, key, gc),
 		}
 	}
 	if result.Outcome == "failed" {

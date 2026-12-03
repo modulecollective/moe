@@ -434,6 +434,27 @@ func (r *Registry) readCleared(snapshot Resources) (*cacheCleared, error) {
 	return &cleared, nil
 }
 
+// readCleanupCompletion classifies a saved intent with no completion receipt
+// the same way during the original cleanup and during later inspection.
+func readCleanupCompletion(attempt *os.File, intent CleanupIntent) (CleanupCompletion, error) {
+	result, err := readRecord[CleanupCompletion](attempt, "teardown-complete.json")
+	if errors.Is(err, os.ErrNotExist) && stopped(attempt, intent.Generation, intent.ID) != nil {
+		return result, &HoldError{
+			Reason: "interrupted teardown needs stopped-worker recovery", Receipt: attempt.Name(), StoppedWorkerRecovery: true,
+		}
+	}
+	return result, err
+}
+
+func cleanupAttemptError(attempt *os.File, intent CleanupIntent, cause error) error {
+	_, err := readCleanupCompletion(attempt, intent)
+	if hold, ok := errors.AsType[*HoldError](err); ok {
+		hold.Reason, hold.cause = cause.Error(), cause
+		return hold
+	}
+	return cause
+}
+
 func (r *Registry) inspectAttempts(snapshot Resources) (CleanupIntent, bool, error) {
 	dir, err := r.resourceDir(snapshot.ID, false)
 	if err != nil {
@@ -466,26 +487,21 @@ func (r *Registry) inspectAttempts(snapshot Resources) (CleanupIntent, bool, err
 			return CleanupIntent{}, false, err
 		}
 		intent, readErr := readRecord[CleanupIntent](attempt, "intent.json")
-		result, resultErr := readRecord[CleanupCompletion](attempt, "teardown-complete.json")
-		resolved := errors.Is(resultErr, os.ErrNotExist) && stopped(attempt, r.Identity.Generation, entry.Name()) == nil
-		path := attempt.Name()
-		attempt.Close()
 		if readErr != nil {
-			return CleanupIntent{}, false, fmt.Errorf("unreadable cleanup intent at %s: %w", path, readErr)
+			attempt.Close()
+			return CleanupIntent{}, false, fmt.Errorf("unreadable cleanup intent at %s: %w", attempt.Name(), readErr)
 		}
 		if intent.Version != protocolVersion || intent.Generation != snapshot.Generation || intent.Resource != snapshot.ID || intent.ID != entry.Name() || intent.CacheDigest != snapshot.Digest || !r.scriptsApproved(snapshot, intent.Scripts) || !cleanupPurpose(intent.Purpose) {
+			attempt.Close()
 			return CleanupIntent{}, false, errors.New("cleanup intent contradicts resource ownership")
 		}
+		result, resultErr := readCleanupCompletion(attempt, intent)
+		attempt.Close()
+		if errors.Is(resultErr, os.ErrNotExist) {
+			failed = true
+			continue
+		}
 		if resultErr != nil {
-			if resolved {
-				failed = true
-				continue
-			}
-			if errors.Is(resultErr, os.ErrNotExist) {
-				return CleanupIntent{}, false, &HoldError{
-					Reason: "interrupted teardown needs stopped-worker recovery", Receipt: path, StoppedWorkerRecovery: true,
-				}
-			}
 			return CleanupIntent{}, false, resultErr
 		}
 		if result.Version != protocolVersion || result.Generation != snapshot.Generation || result.Resource != snapshot.ID || result.Attempt != intent.ID || result.ExitCode < 0 || result.ExitCode > 255 {
@@ -611,6 +627,11 @@ func (r *Registry) beginCleanup(h *runowner.Handle, plan CleanupPlan) (CleanupIn
 		return intent, nil, err
 	}
 	if err := publishRecord(dir, "intent.json", intent); err != nil {
+		// Publication can fail after linking a readable intent. Check
+		// that saved attempt just as the next cleanup invocation will.
+		if saved, readErr := readRecord[CleanupIntent](dir, "intent.json"); readErr == nil && reflect.DeepEqual(saved, intent) {
+			err = cleanupAttemptError(dir, saved, err)
+		}
 		dir.Close()
 		return intent, nil, err
 	}

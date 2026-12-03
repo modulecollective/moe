@@ -73,9 +73,7 @@ func (r *Registry) ExecuteCleanup(ctx context.Context, h *runowner.Handle, plan 
 		if hold, ok := errors.AsType[*HoldError](err); ok && hold.StoppedWorkerRecovery {
 			return
 		}
-		if _, readErr := readRecord[CleanupCompletion](attempt, "teardown-complete.json"); errors.Is(readErr, os.ErrNotExist) {
-			err = &HoldError{Reason: err.Error(), Receipt: attempt.Name(), StoppedWorkerRecovery: true, cause: err}
-		}
+		err = cleanupAttemptError(attempt, intent, err)
 	}()
 	if plan.Resources.ResourceFree {
 		if err := publishRecord(attempt, "teardown-complete.json", CleanupCompletion{Version: protocolVersion, Generation: intent.Generation, Resource: intent.Resource, Attempt: intent.ID}); err != nil {
@@ -121,12 +119,12 @@ func (r *Registry) ExecuteCleanup(ctx context.Context, h *runowner.Handle, plan 
 		if err := errors.Join(configErr, outErr, errErr); err != nil {
 			return fmt.Errorf("cleanup output/config failure; retain %s: %w", attempt.Name(), err)
 		}
-		result, readErr := readRecord[CleanupCompletion](attempt, "teardown-complete.json")
+		result, readErr := readCleanupCompletion(attempt, intent)
 		if readErr != nil {
-			return &HoldError{
-				Reason: "cleanup worker completion uncertain", Receipt: attempt.Name(),
-				StoppedWorkerRecovery: errors.Is(readErr, os.ErrNotExist),
+			if hold, ok := errors.AsType[*HoldError](readErr); ok {
+				return hold
 			}
+			return &HoldError{Reason: "cleanup worker completion uncertain", Receipt: attempt.Name(), cause: readErr}
 		}
 		if result.Version != protocolVersion || result.Generation != intent.Generation || result.Resource != intent.Resource || result.Attempt != intent.ID || result.ExitCode < 0 || result.ExitCode > 255 {
 			return errors.New("cleanup worker receipt mismatch")

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -186,6 +187,58 @@ func TestCleanupCacheClearFailureNeverRerunsHooks(t *testing.T) {
 			}
 			if f.count(t) != 1 {
 				t.Fatal("cache-clear retry ran hooks")
+			}
+		})
+	}
+}
+
+func TestCleanupIntentPublicationFailureRequiresStoppedRecovery(t *testing.T) {
+	for i, name := range []string{"sync-link", "sync-unlink"} {
+		t.Run(name, func(t *testing.T) {
+			f := ownedResourceFixture(t, "")
+			plan := f.plan(t, false)
+			original := syncRecordFile
+			defer func() { syncRecordFile = original }()
+			var attemptPath string
+			syncs := 0
+			syncRecordFile = func(file *os.File) error {
+				path := file.Name()
+				if filepath.Base(filepath.Dir(path)) == "attempts" && fileExists(filepath.Join(path, "intent.json")) {
+					syncs++
+					if syncs == i+1 {
+						attemptPath = path
+						return syscall.EIO
+					}
+				}
+				return original(file)
+			}
+			err := f.r.ExecuteCleanup(context.Background(), f.h, plan, f.env, io.Discard, io.Discard)
+			syncRecordFile = original
+
+			hold, ok := errors.AsType[*HoldError](err)
+			if !errors.Is(err, syscall.EIO) || !ok || !hold.StoppedWorkerRecovery || attemptPath == "" || hold.Receipt != attemptPath {
+				t.Fatalf("publication error did not preserve the cause and identify the required recovery at %q: %v", attemptPath, err)
+			}
+			if !fileExists(filepath.Join(attemptPath, "intent.json")) || f.count(t) != 0 {
+				t.Fatal("publication failure lost the intent or started teardown")
+			}
+			if _, err := os.Stat(filepath.Join(attemptPath, "teardown-complete.json")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected no completion receipt: %v", err)
+			}
+
+			_, err = f.r.PlanCleanup(f.h, plan.Purpose, f.scripts, true)
+			hold, ok = errors.AsType[*HoldError](err)
+			if !ok || !hold.StoppedWorkerRecovery || hold.Receipt != attemptPath {
+				t.Fatalf("exact-run retry did not require the same recovery: %v", err)
+			}
+			if err := f.r.ConfirmStopped(f.h); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.r.ExecuteCleanup(context.Background(), f.h, f.plan(t, true), f.env, io.Discard, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			if f.count(t) != 1 {
+				t.Fatal("recovered teardown did not run exactly once")
 			}
 		})
 	}

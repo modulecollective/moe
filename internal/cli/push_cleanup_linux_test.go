@@ -321,8 +321,11 @@ fi
 	if _, err := os.Stat(filepath.Join(attempt, "teardown-complete.json")); !os.IsNotExist(err) {
 		t.Fatalf("interrupted teardown has a completion receipt: %v", err)
 	}
-	want := "Confirm all workers using the clone or its resources have stopped, then run `moe clone recover tele/fix-it` from an interactive host terminal. After recovery succeeds, retry cleanup with `moe clone gc --apply tele/fix-it`."
-	if !strings.Contains(report, "cleanup worker completion uncertain") || !strings.Contains(report, attempt) ||
+	want := "Stop any processes still using this clone or its resources, including shells and their descendants. " +
+		"In an interactive terminal on the host, run `moe clone recover tele/fix-it` and type `tele/fix-it stopped` when prompted. " +
+		"When recovery reports `clone retained`, run `moe clone gc --apply tele/fix-it`. " +
+		"Look for `removed` on the run's output line. A `held` result leaves cleanup pending."
+	if !strings.Contains(report, "interrupted teardown needs stopped-worker recovery") || !strings.Contains(report, attempt) ||
 		!strings.Contains(report, want) || strings.Count(report, "moe clone gc --apply") != 1 {
 		t.Fatalf("bad interrupted teardown report: %s", report)
 	}
