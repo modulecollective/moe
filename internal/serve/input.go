@@ -95,7 +95,11 @@ func (s *Server) handleInputQueue(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	s.renderPage(w, r, "input.html", vm)
+	meta := pageMeta{Title: "Input", Current: "input"}
+	if projectID != "" {
+		meta.Crumbs = []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: "Input"}}
+	}
+	s.renderPage(w, r, "input.html", meta, vm)
 }
 
 // openPingCount is how many questions are waiting on the operator, for
@@ -242,10 +246,10 @@ func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runIn
 func entryState(e input.Entry) string {
 	switch {
 	case e.Open():
-		return "unanswered"
+		return "Unanswered"
 	case e.Delivered():
-		return "read at " + e.DeliveredTo
+		return "Read at " + e.DeliveredTo
 	default:
-		return "pending"
+		return "Pending"
 	}
 }

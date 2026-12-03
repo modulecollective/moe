@@ -57,44 +57,34 @@ func getBody(t *testing.T, s *Server, path string) string {
 	return rec.Body.String()
 }
 
-// TestTopLineIsTheClockAndTheClusterLivesInThePulseSection: every
-// page's top line is the logo and the local date and time; the serve
-// cluster moved to the dash's PULSE section, ahead of ACTIVE, and is
-// gone from every other board's header. The trace stays on /serve.
+// TestTopLineIsTheClockAndTheClusterLivesInThePulseSection: every page's
+// nav foot carries serve's state and the box clock; the Board's status line
+// carries the serve status ahead of its sections, with no pause control;
+// the trace stays on /serve.
 func TestTopLineIsTheClockAndTheClusterLivesInThePulseSection(t *testing.T) {
 	s := panelServer(t)
-	panel := s.activity.panel(time.Now())
 	for _, path := range []string{"/", "/projects/alpha", "/input"} {
 		body := getBody(t, s, path)
-		const clockMarkup = `<div class="banner-serve"><span data-clock>`
-		sub := strings.Index(body, `<div class="banner-sub">`)
-		clockPos := strings.Index(body, clockMarkup)
-		menu := strings.Index(body, `class="menu"`)
-		if sub < 0 || clockPos < 0 || menu < 0 || !(sub < clockPos && clockPos < menu) {
-			t.Errorf("%s header order is banner, clock, menu", path)
+		nav := htmlSection(t, body, `<div id="nav-status" data-live>`, "</div>")
+		if !strings.Contains(nav, ">Armed<") || !strings.Contains(nav, "<time title=") {
+			t.Errorf("%s nav status lacks state or clock: %s", path, nav)
 		}
-		header := body[:strings.Index(body, "</header>")]
-		if strings.Contains(header, "data-serve-cluster") || strings.Contains(header, panel.Cluster) {
-			t.Errorf("%s header still carries the serve cluster", path)
-		}
-		if strings.Contains(header, `id="serve-pause"`) {
-			t.Errorf("%s menu still carries the pause control", path)
+		if strings.Contains(body, `id="serve-pause"`) {
+			t.Errorf("%s carries the pause control", path)
 		}
 		for _, unwanted := range []string{"serve-panel", "the journal moved", "credit limit reached"} {
 			if strings.Contains(body, unwanted) {
 				t.Errorf("%s still carries %q — the trace belongs on /serve", path, unwanted)
 			}
 		}
-		if path != "/" && strings.Contains(body, "data-serve-cluster>") {
-			t.Errorf("%s renders the serve cluster; only the dash and /serve do", path)
+		if path != "/" && strings.Contains(body, `id="board-status"`) {
+			t.Errorf("%s renders the board status; only the Board does", path)
 		}
 	}
 	body := getBody(t, s, "/")
-	clusterMarkup := `<p class="pulse-status"><a href="/serve" data-serve-cluster>` + panel.Cluster + `</a>`
-	pulse, cluster, active := strings.Index(body, `id="pulse"`), strings.Index(body, clusterMarkup),
-		strings.Index(body, `<span>active`)
-	if pulse < 0 || cluster < pulse || active < cluster || strings.Contains(body, `id="serve-pause"`) {
-		t.Errorf("want the PULSE status before active and no pause form: %s", body)
+	status, active := strings.Index(body, `id="board-status"`), strings.Index(body, `<section id="active"`)
+	if status < 0 || active < status {
+		t.Errorf("want the board status before active: %s", body)
 	}
 }
 
@@ -110,10 +100,11 @@ func TestServeClusterRendersUnarmed(t *testing.T) {
 		},
 	})
 	body := getBody(t, s, "/")
-	if !strings.Contains(body, "serve unarmed · up") {
-		t.Error("an unarmed serve should say so in the dash header")
+	status := htmlSection(t, body, `id="board-status" data-live>`, "</p>")
+	if !strings.Contains(status, ">Unarmed<") || !strings.Contains(status, "Up ") {
+		t.Errorf("an unarmed serve should say so in the board status: %s", status)
 	}
-	if strings.Contains(body, "· next ") {
+	if strings.Contains(status, "Next sweep") {
 		t.Error("an unarmed serve promised a sweep it will never run")
 	}
 }
@@ -125,14 +116,14 @@ func TestServePageCarriesTheWholeTrace(t *testing.T) {
 	body := getBody(t, panelServer(t), "/serve")
 	for _, want := range []string{
 		"serve-panel",
-		"armed",
-		"next sweep in",
-		"last tick 3m ago",
+		">Armed<",
+		"Next sweep ",
+		"Last tick 3m ago",
 		"sweeping",
 		"the journal moved",
 		"held",
 		"somebody is already inside the project",
-		"<summary>output</summary>",
+		"<summary>Output</summary>",
 		"credit limit reached",
 	} {
 		if !strings.Contains(body, want) {
@@ -183,10 +174,10 @@ func TestServePageRendersAnAllQuietBoard(t *testing.T) {
 	})
 
 	body := getBody(t, s, "/serve")
-	if !strings.Contains(body, "last tick 4m ago") || !strings.Contains(body, "2 quiet") {
+	if !strings.Contains(body, "Last tick 4m ago") || !strings.Contains(body, "2 quiet") {
 		t.Error("/serve should say the heartbeat is alive and how much of the board is idle")
 	}
-	if strings.Contains(body, "nothing yet — no tick has run") {
+	if strings.Contains(body, "No sweeps yet") {
 		t.Error("/serve read as never-ticked on a board that ticked and found nothing")
 	}
 }
@@ -195,7 +186,7 @@ func TestServePageRendersAnAllQuietBoard(t *testing.T) {
 // that says so rather than a blank one.
 func TestServePageEmptyState(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir()})
-	if body := getBody(t, s, "/serve"); !strings.Contains(body, "nothing yet — no tick has run") {
+	if body := getBody(t, s, "/serve"); !strings.Contains(body, "No sweeps yet") {
 		t.Error("/serve should name its empty state")
 	}
 }
@@ -281,7 +272,7 @@ func TestProjectModeRouteSetsAndBadgesTheProject(t *testing.T) {
 	// the other — the switch shows the state as much as it sets it.
 	body := getBody(t, s, "/projects/alpha")
 	assertTitled(t, body, "The survey leaves this project", "The next pick starts", "Finished runs push a branch", "Finished runs fast-forward")
-	if !strings.Contains(body, `aria-disabled="true">paused<`) {
+	if !strings.Contains(body, `aria-pressed="true" title="The survey leaves this project`) {
 		t.Errorf("hub should render paused as the current, inert choice:\n%s", body)
 	}
 	if strings.Contains(body, `>safe<`) || strings.Contains(body, `value="safe"`) {
@@ -451,18 +442,16 @@ func TestServePanelShowsAPausedOperation(t *testing.T) {
 	if !strings.HasSuffix(cluster, " · merge paused · 1 unpushed") {
 		t.Errorf("cluster = %q, want it to end with the pause then the queue", cluster)
 	}
-	if body := getBody(t, s, "/"); !strings.Contains(body, "data-serve-cluster>"+cluster+"</a>") {
-		t.Errorf("dash PULSE line did not carry %q:\n%s", cluster, body)
+	if status := htmlSection(t, getBody(t, s, "/"), `id="board-status" data-live>`, "</p>"); !strings.Contains(status, "Merge paused · 1 unpushed") {
+		t.Errorf("board status did not carry the pause then the queue:\n%s", status)
 	}
 	body := getBody(t, s, "/serve")
-	row := `<span class="slug">bureaucracy</span>
-        <span class="serve-state failed">merge paused</span>
-        <span class="note">moe commits refuse; git merge --continue or --abort</span>`
+	row := `<span class="slug">bureaucracy</span><span class="serve-state failed">merge paused</span><span class="note">moe commits refuse; git merge --continue or --abort</span>`
 	if !strings.Contains(body, row) {
 		t.Errorf("/serve did not spend the bureaucracy row:\n%s", body)
 	}
-	if !strings.Contains(body, " · merge paused · 1 unpushed)</span>") {
-		t.Errorf("/serve header did not carry the item before the queue:\n%s", body)
+	if !strings.Contains(htmlSection(t, body, `id="serve-status" data-live>`, "</p>"), "Merge paused · 1 unpushed") {
+		t.Errorf("/serve status did not carry the item before the queue:\n%s", body)
 	}
 
 	gittest.Run(t, root, "merge", "--abort")
@@ -501,18 +490,19 @@ func TestServePanelOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
 	// where the two assembly steps used to meet.
 	pulseCluster := func() string {
 		t.Helper()
-		return htmlSection(t, getBody(t, s, "/"), "data-serve-cluster>", "</a>")
+		status := htmlSection(t, getBody(t, s, "/"), `id="board-status" data-live>`, "</p>")
+		return htmlSection(t, status, `<span class="status-detail">`, "</span>")
 	}
-	if got, want := pulseCluster(), " · "+state.Summary(time.Now())+" · merge paused · 2 unpushed"; !strings.HasSuffix(got, want) {
-		t.Errorf("PULSE line = %q, want it to end with %q", got, want)
+	if got, want := pulseCluster(), " · "+sentence(state.Summary(time.Now()))+" · merge paused · 2 unpushed"; !strings.HasSuffix(got, want) {
+		t.Errorf("board status = %q, want it to end with %q", got, want)
 	}
 
 	if err := os.WriteFile(filepath.Join(root, servepause.FileName), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	const want = " · automatic sweep pause unavailable · merge paused · 2 unpushed"
+	const want = " · Automatic sweep pause unavailable · merge paused · 2 unpushed"
 	if got := pulseCluster(); !strings.HasSuffix(got, want) {
-		t.Errorf("PULSE line = %q, want it to end with %q", got, want)
+		t.Errorf("board status = %q, want it to end with %q", got, want)
 	}
 }
 

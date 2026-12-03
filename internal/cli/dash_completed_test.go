@@ -53,7 +53,7 @@ func TestCompletedChildVisibleAcrossDashSurfaces(t *testing.T) {
 		body := rr.Body.String()
 		first := strings.Index(body, `class="slug" href="/run/p/child"`)
 		other := strings.Index(body, `class="slug" href="/run/p/other-0"`)
-		if first < 0 || other < first || !strings.Contains(body, "· from p/pulse") || strings.Contains(body, `class="row nested`) || strings.Contains(body, "↳") || !strings.Contains(body, `badge agent`) {
+		if first < 0 || other < first || !strings.Contains(body, "· from p/pulse") || strings.Contains(body, `class="row nested`) || strings.Contains(body, "↳") || !strings.Contains(body, `badge badge-agent`) {
 			t.Fatalf("GET %s: child must be first, flat, with lineage and badge:\n%s", path, body)
 		}
 		want := dash.CompletedCap

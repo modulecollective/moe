@@ -1,58 +1,23 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>{{.Key}} — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/{{.Project}}">{{.Project}}</a> → {{.Name}}</div>
-    </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  <div class="run-fragment">
-    <p class="meta">
-      <span class="note">workflow {{.Workflow}}</span>
-      {{if .Due}}<span class="badge live">due</span>{{end}}
-    </p>
-
-    <section class="actions">
-      {{if .Waiting}}<span class="action disabled" aria-disabled="true">waiting — {{.Waiting}}</span>{{end}}
-      {{if .OpenRun}}<a class="action" href="{{.OpenRunURL}}">open run: {{.OpenRun}}</a>{{else}}
-      <form method="post" action="/chore/{{.Project}}/{{.Name}}/open" class="action-form"><button class="action" type="submit" title="opens the run now, ahead of its schedule; starts no agent — an armed heartbeat picks it up">open now</button></form>
-      {{end}}
-      <a class="action" href="/chore/{{.Project}}/{{.Name}}/edit" title="change the schedule or prompt, or delete the chore">edit</a>
-    </section>
-
-    <section class="canvases">
-      <h2>schedule</h2>
-      <ul>
-        {{if .Judged}}
-        <li><span class="slug">when</span> <span class="when">{{.When}}</span></li>
-        {{else}}
-        <li><span class="slug">trigger</span> <span class="when">{{if .Trigger}}{{.Trigger}}{{else}}—{{end}}</span></li>
-        <li><span class="slug">cadence</span> <span class="when">{{.Cadence}}</span></li>
-        {{end}}
-        <li><span class="slug">cooldown</span> <span class="when">{{.Cooldown}}</span></li>
-        <li><span class="slug">last completed</span> <span class="when">{{.LastCompleted}}</span></li>
-        {{if .NextEligible}}<li><span class="slug">next eligible</span> <span class="when">{{.NextEligible}}</span></li>{{end}}
-        <li><span class="slug">due</span> <span class="when">{{if .Judged}}judged — the pulse decides{{else if .Due}}yes — {{.Reasons}}{{else}}no{{end}}</span></li>
-      </ul>
-    </section>
-
-    {{if .Prompt}}
-    <section class="canvases">
-      <h2>prompt</h2>
-      <pre class="chore-prompt">{{.Prompt}}</pre>
-    </section>
-    {{end}}
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row">
+  <div class="page-title"><h1 class="mono">{{.Name}}</h1>
+    <p class="status-line">{{if .Due}}<span class="status"><span class="dot dot-live"></span><span class="status-label">Due</span></span>{{else}}<span class="status"><span class="dot dot-idle"></span><span class="status-label">Waiting</span>{{with .Waiting}}<span class="status-detail">{{.}}</span>{{end}}</span>{{end}} · <span class="badge">{{.Workflow}}</span>{{with .OpenRun}} · Open run <a href="{{$.Page.OpenRunURL}}">{{.}}</a>{{end}}</p></div>
+  <div class="action-bar" id="actions">
+    <a class="btn primary" data-slot="edit" href="/chore/{{.Project}}/{{.Name}}/edit" title="Change the schedule or prompt.">Edit</a>
+    {{if .OpenRun}}<span class="slot" data-slot="open"><button class="btn" type="button" aria-disabled="true" title="A run is already open." aria-describedby="why-open">Open now</button><span class="slot-reason" id="why-open" role="tooltip">A run is already open.</span></span>
+    {{else}}<form method="post" action="/chore/{{.Project}}/{{.Name}}/open" data-slot="open"><button class="btn" type="submit" title="Opens the run now, ahead of its schedule. Starts no agent; an armed heartbeat picks it up.">Open now</button></form>{{end}}
+    <form method="post" action="/chore/{{.Project}}/{{.Name}}/delete" data-slot="delete"><button class="btn danger" type="submit" title="Removes the definition in one commit. An open run carries on, and git history is the undo.">Delete</button></form>
   </div>
-</main>
-</body>
-</html>
-{{end}}
+</div></header>
+<section>
+  <div class="section-head"><h2>Schedule</h2></div>
+  <dl class="facts">
+    {{if .Judged}}<dt>When</dt><dd>{{.When}}</dd>{{else}}<dt>Trigger</dt><dd>{{if .Trigger}}<code>{{.Trigger}}</code>{{else}}—{{end}}</dd><dt>Cadence</dt><dd>{{.Cadence}}</dd>{{end}}
+    <dt>Cooldown</dt><dd>{{.Cooldown}}</dd>
+    <dt>Last completed</dt><dd>{{.LastCompleted}}</dd>
+    {{with .NextEligible}}<dt>Next eligible</dt><dd>{{.}}</dd>{{end}}
+    <dt>Due</dt><dd>{{if .Judged}}Judged; the pulse decides{{else if .Due}}Yes: {{.Reasons}}{{else}}No{{end}}</dd>
+  </dl>
+</section>
+{{if .Prompt}}<section><div class="section-head"><h2>Prompt</h2></div><pre class="prose" style="white-space:pre-wrap">{{.Prompt}}</pre></section>{{end}}
+{{template "shell_close" $.Shell}}{{end}}

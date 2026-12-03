@@ -393,7 +393,7 @@ func TestMergeControlWebChatAndTerminal(t *testing.T) {
 		}
 		return values
 	}
-	holdForm := form(get(path+"/status"), "hold-merge")
+	holdForm := form(get(path), "hold-merge")
 	holdForm.Set("reason", reason)
 	post(holdForm, http.StatusSeeOther)
 	head := gittest.HeadSHA(t, f.root)
@@ -403,14 +403,18 @@ func TestMergeControlWebChatAndTerminal(t *testing.T) {
 	}
 	f.gh.verdicts = []string{"PENDING"}
 	f.tick(t)
-	fragment := get(path + "/status")
+	fragment := get(path)
 	releaseForm := form(fragment, "release-merge")
 	if releaseForm.Get("merge_hold_id") != holdForm.Get("id") {
 		t.Fatalf("release form did not carry the displayed hold: %v", releaseForm)
 	}
-	for _, text := range []string{fragment, get("/run-status"), get("/")} {
-		if !strings.Contains(text, "automatic merge held — "+reason) {
-			t.Fatalf("status or board lost hold with pending CI")
+	if !strings.Contains(get("/run-status"), "automatic merge held — "+reason) {
+		t.Fatal("run status lost hold with pending CI")
+	}
+	// The pages show it in the status display's words.
+	for _, text := range []string{fragment, get("/")} {
+		if !strings.Contains(text, `<span class="status-label">Merge held</span><span class="status-detail">`+reason+`</span>`) {
+			t.Fatalf("page or board lost hold with pending CI: %s", text)
 		}
 	}
 	var list, stderr bytes.Buffer

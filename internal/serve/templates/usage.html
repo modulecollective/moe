@@ -1,60 +1,45 @@
-{{ $header := .Header }}{{with .Page}}{{ $ := . -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>usage — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a>{{if .Project}} → <a href="/projects">projects</a> → <a href="/projects/{{.Project}}">{{.Project}}</a>{{end}} → usage</div>
-    </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  {{/* No JS: the scope and the window are a plain GET form, so the page
+{{with .Page}}{{$p := .}}{{template "shell_open" $.Shell}}
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Usage</h1><p class="status-line">{{if .Project}}{{.Project}}{{else}}All projects{{end}} · Last {{.Since}} · {{.Transcripts}} transcripts</p></div></div></header>
+{{/* No JS: the scope and the window are a plain GET form, so the page
        is bookmarkable and the project hub's link is just this form
        pre-filled. */}}
   <form class="usage-filter" method="get" action="/usage">
-    <label>scope
+    <label>Scope
       <select name="project">
-        <option value=""{{if not .Project}} selected{{end}}>all projects</option>
-        {{range .Projects}}<option value="{{.}}"{{if eq . $.Project}} selected{{end}}>{{.}}</option>{{end}}
+        <option value=""{{if not .Project}} selected{{end}}>All projects</option>
+        {{range .Projects}}<option value="{{.}}"{{if eq . $p.Project}} selected{{end}}>{{.}}</option>{{end}}
       </select>
     </label>
-    <label>window
+    <label>Window
       <input type="text" name="since" value="{{.Since}}" size="6" aria-label="window, e.g. 7d or 24h">
     </label>
-    <button class="action" type="submit" title="Recompute usage for this scope and window.">show</button>
+    <button class="btn" type="submit" title="Recompute usage for this scope and window.">Show</button>
   </form>
 
-  <section class="dash-section">
-    <h2><span>usage <span class="count">({{.Scope}} · last {{.Since}} · {{.Transcripts}} transcripts)</span></span></h2>
+  <section>
+    <div class="section-head"><h2>Totals</h2></div>
     {{if .Transcripts}}
     <ul class="usage-totals">
-      <li><span class="k">steps</span> <span class="v">{{.Totals.Steps.Text}}</span></li>
-      <li><span class="k">input</span> <span class="v">{{.Totals.Input.Text}}</span></li>
-      <li><span class="k">output</span> <span class="v">{{.Totals.Output.Text}}</span></li>
-      <li><span class="k">total</span> <span class="v">{{.Totals.Total.Text}}</span></li>
-      <li><span class="k">notional</span> <span class="v">{{.Totals.Notional.Text}}</span></li>
+      <li><span class="k">Steps</span> <span class="v">{{.Totals.Steps.Text}}</span></li>
+      <li><span class="k">Input</span> <span class="v">{{.Totals.Input.Text}}</span></li>
+      <li><span class="k">Output</span> <span class="v">{{.Totals.Output.Text}}</span></li>
+      <li><span class="k">Total</span> <span class="v">{{.Totals.Total.Text}}</span></li>
+      <li><span class="k">Notional</span> <span class="v">{{.Totals.Notional.Text}}</span></li>
     </ul>
 
     <div class="table-scroll">
       <table class="usage-table">
         <thead>
           <tr>
-            <th scope="col">workflow</th>
-            <th scope="col">stage</th>
-            <th scope="col">model</th>
-            <th scope="col" class="num">notional</th>
-            <th scope="col" class="num">runs</th>
-            <th scope="col" class="num">steps</th>
-            <th scope="col" class="num">cache-w</th>
-            <th scope="col" class="num">cache-r</th>
-            <th scope="col" class="num">output</th>
+            <th scope="col">Workflow</th>
+            <th scope="col">Stage</th>
+            <th scope="col">Model</th>
+            <th scope="col" class="num">Notional</th>
+            <th scope="col" class="num">Runs</th>
+            <th scope="col" class="num">Steps</th>
+            <th scope="col" class="num">Cache write</th>
+            <th scope="col" class="num">Cache read</th>
+            <th scope="col" class="num">Output</th>
           </tr>
         </thead>
         <tbody>
@@ -76,30 +61,30 @@
     </div>
 
     {{range .Unpriced}}
-    <p class="note">no price on record for {{.Model}} ({{.Tokens}} tokens uncounted in the notional column)</p>
+    <p class="foot-note">No price on record for {{.Model}}; {{.Tokens}} tokens are left out of the notional column.</p>
     {{end}}
-    {{if .Starred}}<p class="note">* starred totals exclude tokens from models with no price on record</p>{{end}}
-    {{if .Untimed}}<p class="note">{{.Untimed}} untimed transcript(s) included in the totals above</p>{{end}}
-    <p class="note">Notional dollars are API sticker prices, for comparing workflows — not a bill.</p>
-    {{else}}<p class="empty">no stage transcripts in the window</p>{{end}}
+    {{if .Starred}}<p class="foot-note">* Starred totals leave out tokens from models with no price on record.</p>{{end}}
+    {{if .Untimed}}<p class="foot-note">{{.Untimed}} untimed transcripts are included in the totals above.</p>{{end}}
+    <p class="foot-note">Notional dollars are API sticker prices, for comparing workflows — not a bill.</p>
+    {{else}}<p class="empty">No stage transcripts in the window</p>{{end}}
   </section>
 
   {{if .Runs}}
-  <section class="dash-section">
-    <h2><span>runs <span class="count">({{len .Runs}})</span></span></h2>
+  <section>
+    <div class="section-head"><h2>Runs<span class="n">{{len .Runs}}</span></h2></div>
     <div class="table-scroll">
       <table class="usage-table">
         <thead>
           <tr>
-            <th scope="col">run</th>
-            <th scope="col" class="num">notional</th>
-            <th scope="col">workflow</th>
-            <th scope="col" class="num">stages</th>
-            <th scope="col" class="num">steps</th>
-            <th scope="col" class="num">input</th>
-            <th scope="col" class="num">output</th>
-            <th scope="col" class="num">total</th>
-            <th scope="col" class="num">last</th>
+            <th scope="col">Run</th>
+            <th scope="col" class="num">Notional</th>
+            <th scope="col">Workflow</th>
+            <th scope="col" class="num">Stages</th>
+            <th scope="col" class="num">Steps</th>
+            <th scope="col" class="num">Input</th>
+            <th scope="col" class="num">Output</th>
+            <th scope="col" class="num">Total</th>
+            <th scope="col" class="num">Last</th>
           </tr>
         </thead>
         <tbody>
@@ -121,11 +106,8 @@
     </div>
   </section>
   {{end}}
-</main>
 {{template "usagesortjs" .}}
-</body>
-</html>
-{{end}}
+{{template "shell_close" $.Shell}}{{end}}
 
 {{/* One numeric cell. data-v is the raw figure the sort compares; the
      text is the humanized form the reader gets. A cell with no raw

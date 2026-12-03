@@ -1,34 +1,5 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>lore — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a> → lore</div>
-    </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  <section class="dash-section">
-    <h2><span>lore <span class="count">({{len .Entries}})</span></span></h2>
-    {{if .Entries}}
-    <ul class="rows">
-      {{range .Entries}}
-      <li class="row lore-row">
-        <a class="slug" href="/lore/{{.Name}}">{{.Title}}</a>
-        {{if .AppliesWhen}}<span class="note">{{.AppliesWhen}}</span>{{end}}
-      </li>
-      {{end}}
-    </ul>
-    {{else}}<p class="empty">no lore yet</p>{{end}}
-  </section>
-</main>
-</body>
-</html>
-{{end}}
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head"><div class="page-head-row"><div class="page-title"><h1>Lore</h1><p class="status-line">{{len .Entries}} entries: portable facts found in one project and true in many.</p></div></div></header>
+{{if .Entries}}<ul class="rows">{{range .Entries}}<li class="row"><a href="/lore/{{.Name}}">{{.Title}}</a>{{with .AppliesWhen}}<span class="note">{{.}}</span>{{end}}</li>{{end}}</ul>
+{{else}}<p class="empty">No lore yet</p>{{end}}
+{{template "shell_close" $.Shell}}{{end}}

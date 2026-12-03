@@ -85,7 +85,7 @@ func newChoreVM(now time.Time, st chore.State) choreVM {
 	// judged chore, which is never mechanically due and waits on the
 	// sweep's judgment.
 	if !st.Due {
-		vm.Waiting = st.Status()
+		vm.Waiting = sentence(st.Status())
 	}
 	return vm
 }
@@ -111,7 +111,9 @@ func (s *Server) handleChorePage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	s.renderPage(w, r, "chore.html", vm)
+	s.renderPage(w, r, "chore.html", pageMeta{Title: vm.Name, Current: "project:" + vm.Project, Crumbs: []crumb{
+		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project}, {Label: "Chores"}, {Label: vm.Name},
+	}}, vm)
 }
 
 // gatherChoreVM looks the chore up through the GatherChore callback and
@@ -164,7 +166,7 @@ func (s *Server) handleChoreNewForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	s.renderPage(w, r, "chore_form.html", choreFormVM{Project: project, Create: true})
+	s.renderChoreForm(w, r, choreFormVM{Project: project, Create: true})
 }
 
 // handleChoreNewSubmit registers a chore and lands on its page. The
@@ -203,7 +205,7 @@ func (s *Server) handleChoreEditForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "chore edit: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderPage(w, r, "chore_form.html", choreFormVM{Project: project, Name: name, Spec: spec})
+	s.renderChoreForm(w, r, choreFormVM{Project: project, Name: name, Spec: spec})
 }
 
 func (s *Server) handleChoreEditSubmit(w http.ResponseWriter, r *http.Request) {
@@ -232,7 +234,7 @@ func (s *Server) handleChoreEditSubmit(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderChoreFormError(w http.ResponseWriter, r *http.Request, vm choreFormVM, err error) {
 	vm.ErrorBanner = err.Error()
 	w.WriteHeader(http.StatusUnprocessableEntity)
-	s.renderPage(w, r, "chore_form.html", vm)
+	s.renderChoreForm(w, r, vm)
 }
 
 // handleChoreDelete removes the definition and lands on the project
@@ -276,4 +278,16 @@ func (s *Server) handleChoreOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/run/"+project+"/"+runID, http.StatusSeeOther)
+}
+
+func (s *Server) renderChoreForm(w http.ResponseWriter, r *http.Request, vm choreFormVM) {
+	meta := pageMeta{Title: "New chore", Current: "project:" + vm.Project, Crumbs: []crumb{
+		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project}, {Label: "New chore"},
+	}}
+	if !vm.Create {
+		meta.Title = "Edit " + vm.Name
+		meta.Crumbs = []crumb{{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
+			{Label: vm.Name, Href: "/chore/" + vm.Project + "/" + vm.Name}, {Label: "Edit"}}
+	}
+	s.renderPage(w, r, "chore_form.html", meta, vm)
 }

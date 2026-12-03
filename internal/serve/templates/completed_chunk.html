@@ -1,1 +1,30 @@
-<div class="completed-chunk" data-next="{{.Next}}" data-shown="{{len .Rows}}" data-total="{{.Total}}" data-count="{{if lt (len .Rows) .Total}}({{len .Rows}} of {{.Total}}){{else}}({{.Total}}){{end}}">{{template "completedrows" .Rows}}</div>
+<div class="completed-chunk" data-next="{{.Next}}" data-shown="{{len .Rows}}" data-total="{{.Total}}">{{template "completedrows" .Rows}}</div>
+{{define "completedjs"}}<script>
+// Show more: fetch the completed list at the next cap and swap it in. The
+// URL keeps the cap, so a live refresh re-renders the same length. With
+// script off the same link loads the fuller page.
+(function () {
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest && e.target.closest('#completed-more');
+    if (!btn) return;
+    var list = document.getElementById('completed-rows');
+    if (!list || btn.dataset.next === '0') return;
+    e.preventDefault();
+    var next = btn.dataset.next;
+    var url = new URL(location.href);
+    url.searchParams.set('completed', next);
+    fetch(url.pathname + '?completed=' + next + '&fragment=1').then(function (r) { return r.text(); }).then(function (html) {
+      var tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      var chunk = tmp.querySelector('.completed-chunk');
+      if (!chunk) return;
+      list.innerHTML = chunk.innerHTML;
+      history.replaceState(history.state, '', url.pathname + url.search + '#completed');
+      var count = document.getElementById('completed-count');
+      if (count) count.textContent = chunk.dataset.shown === chunk.dataset.total ? chunk.dataset.total : chunk.dataset.shown + ' of ' + chunk.dataset.total;
+      if (chunk.dataset.next === '0') btn.parentNode.remove();
+      else { btn.dataset.next = chunk.dataset.next; btn.setAttribute('href', '?completed=' + chunk.dataset.next + '#completed'); }
+    });
+  });
+})();
+</script>{{end}}

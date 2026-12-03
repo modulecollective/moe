@@ -121,7 +121,7 @@ func TestUsagePageCarriesRawValuesForSorting(t *testing.T) {
 func TestUsagePageDefaultsToRunOrder(t *testing.T) {
 	s := usageFixture(t)
 	body := get(t, s, "/usage").Body.String()
-	runs := body[strings.Index(body, ">runs "):]
+	runs := body[strings.Index(body, ">Runs<"):]
 	if strings.Index(runs, "beta/small-one") > strings.Index(runs, "alpha/big-one") {
 		t.Errorf("runs table = %s\nwant the more recent run first", runs)
 	}
@@ -134,7 +134,7 @@ func TestUsagePageProjectFilter(t *testing.T) {
 	s := usageFixture(t)
 	rr := get(t, s, "/usage?project=beta")
 	mustContain(t, rr,
-		`<a href="/projects/beta">beta</a> → usage`,
+		`<li><a href="/projects/beta">beta</a></li><li><span>Usage</span></li>`,
 		"beta/small-one",
 	)
 	if strings.Contains(rr.Body.String(), "alpha/big-one") {
@@ -146,7 +146,7 @@ func TestUsagePageWindowFilter(t *testing.T) {
 	s := usageFixture(t)
 	// Both stages are hours old, so a 2-hour window keeps only beta's.
 	rr := get(t, s, "/usage?since=2h")
-	mustContain(t, rr, "beta/small-one", "last 2h")
+	mustContain(t, rr, "beta/small-one", "Last 2h")
 	if strings.Contains(rr.Body.String(), "alpha/big-one") {
 		t.Error("2h window still lists a 6-hour-old stage")
 	}
@@ -181,15 +181,12 @@ func TestUsageIsReachableFromTheBoards(t *testing.T) {
 			return nil, 1, 0, nil, nil
 		},
 	})
-	for path, link := range map[string]string{
-		"/":               `<a href="/usage">usage</a>`,
-		"/projects/alpha": `<a href="/usage?project=alpha">usage</a>`,
-	} {
-		header := pageHeader(t, getBody(t, s, path))
-		crumb := htmlSection(t, header, `<div class="banner-sub">`, "</div>")
-		if !strings.Contains(crumb, link) {
-			t.Errorf("%s breadcrumb missing %s: %s", path, link, crumb)
-		}
+	// Usage is a nav entry on every page, and the hub links its own scope.
+	if nav := htmlSection(t, getBody(t, s, "/"), `<nav class="nav"`, "</nav>"); !strings.Contains(nav, `href="/usage"`) {
+		t.Errorf("nav missing usage: %s", nav)
+	}
+	if hub := getBody(t, s, "/projects/alpha"); !strings.Contains(hub, `<a href="/usage?project=alpha">Usage</a>`) {
+		t.Errorf("hub missing its usage link")
 	}
 }
 

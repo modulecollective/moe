@@ -1,67 +1,65 @@
-.moe-shell {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  height: 100dvh;
-  min-height: 24rem;
-  padding-bottom: 0;
-}
-.moe-column {
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 48rem);
-  min-width: 0;
-  min-height: 0;
-  margin: 0 auto;
-}
-.moe-status {
-  margin: 0;
-  padding-bottom: .65rem;
-  border-bottom: 1px solid var(--hairline);
-  color: var(--muted);
-  font-size: .75rem;
-  overflow-wrap: anywhere;
-}
-.moe-timeline { min-height: 0; flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: none; padding: 1rem .25rem 1rem 0; scrollbar-gutter: stable; }
-.moe-earlier { display: block; margin: .1rem auto 1.25rem; border: 0; border-bottom: 1px dotted var(--accent); background: transparent; color: var(--accent); font: inherit; cursor: pointer; }
-.moe-earlier[hidden] { display: none; }
-.moe-day { color: var(--muted); font-size: .7rem; text-align: center; margin: 1.5rem 0; }
-.moe-turn { margin: 0; }
-.moe-entry { margin: 1rem 0 1.6rem; min-width: 0; overflow-wrap: anywhere; }
-.moe-role { color: var(--muted); font-size: .7rem; margin: 0 0 .4rem; }
-.moe-markdown { font-family: system-ui, -apple-system, sans-serif; font-size: 1rem; line-height: 1.7; }
-.moe-markdown > :first-child { margin-top: 0; }
-.moe-markdown > :last-child { margin-bottom: 0; }
-.moe-markdown p { margin: .75rem 0; }
-.moe-markdown h1, .moe-markdown h2, .moe-markdown h3 { font-size: 1.1em; line-height: 1.4; margin: 1.2em 0 .5em; }
-.moe-markdown h4, .moe-markdown h5, .moe-markdown h6 { font-size: 1em; margin: 1em 0 .5em; }
-.moe-markdown pre, .moe-detail pre { max-width: 100%; overflow: auto; padding: .8rem; border: 1px solid var(--hairline); font-size: .8rem; line-height: 1.6; white-space: pre; }
-.moe-markdown code { font-family: ui-monospace, monospace; font-size: .85em; }
-.moe-markdown table { display: block; max-width: 100%; overflow-x: auto; }
+/* Chat: a centred reading column, the timeline filling the height, the
+   composer a raised card pinned to the bottom. Tokens come from style.css. */
+.page-chat .main { display: flex; flex-direction: column; height: 100dvh; padding-bottom: 0; }
+@media (max-width: 63.99rem) { html.js .page-chat .main { height: calc(100dvh - 3.1rem); } }
+.moe-column { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; width: min(100%, var(--prose) + 4rem); margin: 0 auto; }
+.moe-timeline { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: none; padding: 1rem 0 2rem; scrollbar-gutter: stable; }
+.moe-earlier { display: block; margin: 0 auto 1.5rem; }
+.moe-day { color: var(--muted); font-size: .75rem; text-align: center; margin: 2rem 0 1.5rem; }
+.moe-entry { margin: 0 0 1.6rem; min-width: 0; overflow-wrap: anywhere; position: relative; }
+.moe-entry.mine { display: flex; flex-direction: column; align-items: flex-end; margin: 3rem 0 3rem; }
+.moe-turn:first-child .moe-entry.mine:first-of-type { margin-top: .5rem; }
+.moe-bubble { max-width: 85%; background: var(--bubble); border-radius: 1.1rem; padding: .6rem 1rem; font-size: 1rem; line-height: 1.55; }
+.moe-bubble > :first-child, .moe-markdown > :first-child { margin-top: 0; }
+.moe-bubble > :last-child, .moe-markdown > :last-child { margin-bottom: 0; }
+.moe-bubble p { margin: .4rem 0; }
 .moe-plain { margin: 0; white-space: pre-wrap; font: inherit; }
-.moe-receipt { font-size: .82rem; border-left: 2px solid var(--hairline); padding-left: .8rem; margin: .8rem 0; }
-.moe-current { color: var(--muted); font-size: .75rem; margin: .25rem 0; }
-.moe-detail { color: var(--muted); font-size: .75rem; margin: .5rem 0; }
+.moe-markdown pre { position: relative; overflow-x: auto; white-space: pre; }
+.code-copy { position: absolute; top: .3rem; right: .3rem; opacity: 0; }
+.moe-markdown pre:hover .code-copy, .code-copy:focus-visible { opacity: 1; }
+.msg-actions { display: flex; gap: .15rem; margin-top: .35rem; opacity: 0; transition: opacity .12s; }
+.moe-entry:hover .msg-actions, .moe-entry:focus-within .msg-actions, .moe-entry.latest .msg-actions { opacity: 1; }
+@media (hover: none) { .msg-actions { opacity: 1; } .code-copy { opacity: 1; } }
+.icon-btn { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); cursor: pointer; }
+.icon-btn:hover { background: var(--hover); color: var(--fg); }
+.icon-btn.done { color: var(--live); }
+.moe-tools { color: var(--muted); font-size: .85rem; margin: .4rem 0 1rem; }
+.moe-tools > summary { cursor: pointer; list-style: none; }
+.moe-tools > summary::before { content: '▸ '; }
+.moe-tools[open] > summary::before { content: '▾ '; }
+.moe-tools.running > summary { animation: moe-pulse 1.6s ease-in-out infinite; }
+.moe-tools.failed > summary { color: var(--warn); }
+.moe-tool-list { padding-left: 1rem; border-left: 1px solid var(--hairline); margin-top: .4rem; }
+@keyframes moe-pulse { 50% { opacity: .45; } }
+.moe-receipt { font-size: .85rem; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: .6rem .8rem; margin: .8rem 0 1.2rem; }
+.moe-receipt p { margin: 0; }
+.moe-current { color: var(--muted); font-size: .8rem; }
+.moe-detail { color: var(--muted); font-size: .8rem; margin: .4rem 0; }
 .moe-detail summary { cursor: pointer; }
-.moe-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); max-height: 26rem; }
-.moe-original { background: transparent; border: 0; border-bottom: 1px dotted var(--accent); padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
-.moe-notice { color: var(--muted); font-size: .75rem; margin: .6rem 0; }
+.moe-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); max-height: 26rem; overflow: auto; font-size: .78rem; }
+.moe-original { background: transparent; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline dotted; }
+.moe-notice { color: var(--muted); font-size: .85rem; margin: .6rem 0 1rem; }
 .moe-failed { color: var(--warn); }
-.moe-empty { color: var(--muted); margin: 2.5rem 0; font-family: system-ui, sans-serif; }
-.moe-composer { padding: .85rem 0 max(.9rem, env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); background: var(--bg); }
-.moe-composer textarea { display: block; width: 100%; min-height: 3.6rem; max-height: 26dvh; margin: 0; padding: .7rem .8rem; resize: none; overflow-y: auto; border: 1px solid var(--hairline); background: var(--bg); color: var(--fg); font: inherit; line-height: 1.5; border-radius: .25rem; }
-.moe-compose-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; margin-top: .6rem; }
-.moe-keyhint { color: var(--muted); font-size: .65rem; margin-right: auto; }
-.moe-error { color: var(--warn); flex-basis: 100%; margin: 0 0 .2rem; font-size: .8rem; overflow-wrap: anywhere; }
-.moe-new { align-self: flex-end; margin: .25rem .25rem .5rem; }
-.moe-page :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-@media (max-width: 720px) {
-  .moe-keyhint { flex-basis: 100%; }
-  .moe-markdown { font-size: .97rem; }
-}
-.moe-page [hidden] { display: none !important; }
-
-.moe-composer { max-height: 65dvh; overflow-y: auto; flex-shrink: 0; }
-.moe-pending { color: var(--muted); font-size: .75rem; margin-bottom: .6rem; }
+.moe-empty { color: var(--muted); text-align: center; font-size: 1.25rem; margin: 0 0 1.5rem; }
+.moe-column.is-empty .moe-timeline { flex: 0 1 auto; margin-top: auto; }
+.moe-column.is-empty .moe-composer { margin-bottom: auto; }
+.moe-new { position: absolute; right: 50%; transform: translateX(50%); bottom: 7.5rem; box-shadow: var(--shadow); }
+.moe-composer { flex-shrink: 0; padding: 0 0 max(.6rem, env(safe-area-inset-bottom)); background: var(--bg); }
+.moe-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 1.4rem; box-shadow: var(--shadow); padding: .4rem .45rem .4rem 1rem; }
+.moe-input-row { display: flex; align-items: flex-end; gap: .5rem; }
+.moe-input-row textarea { flex: 1; min-height: 2.2rem; max-height: 26dvh; padding: .45rem 0; border: 0; resize: none; background: transparent; color: var(--fg); font: inherit; font-size: 1rem; line-height: 1.45; outline: none; }
+.moe-pending { font-size: .8rem; color: var(--muted); background: var(--hover); border-radius: var(--r-md); padding: .4rem .6rem; margin: .2rem .4rem .4rem 0; }
 .moe-pending summary { cursor: pointer; }
 .moe-pending pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 8rem; overflow: auto; color: var(--fg); }
+.moe-error { color: var(--warn); margin: .4rem .5rem 0; font-size: .85rem; overflow-wrap: anywhere; }
+.moe-foot { display: flex; justify-content: space-between; gap: 1rem; min-height: 1.4rem; padding: .3rem .9rem 0; color: var(--muted); font-size: .75rem; }
+.moe-live.running { animation: moe-pulse 1.6s ease-in-out infinite; }
+.round-btn[data-mode="stop"] { background: var(--fg); color: var(--bg); }
+.fade { animation: moe-fade .15s ease-out; }
+@keyframes moe-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fade, .moe-tools.running > summary, .moe-live.running { animation: none; } }
+.moe-skeleton { display: grid; gap: .8rem; padding: 2rem 0; }
+.moe-skeleton span { display: block; height: .9rem; border-radius: var(--r-sm); background: var(--hover); animation: moe-pulse 1.6s ease-in-out infinite; }
+.moe-skeleton span:nth-child(2) { width: 80%; }
+.moe-skeleton span:nth-child(3) { width: 60%; }
+.moe-archive .badge { margin-left: .4rem; }

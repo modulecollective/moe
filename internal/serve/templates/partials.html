@@ -3,241 +3,231 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script>
-// Pick the palette before paint to avoid a flash. Saved choice wins,
-// else honour the OS preference.
+// Before paint: the saved theme (else the OS preference), the rail choice,
+// and a js class the drawer and composer styles key on.
 (function () {
-  var t = localStorage.getItem('moe-theme') ||
-    (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
-  document.documentElement.dataset.theme = t;
+  var d = document.documentElement, t = null, rail = null;
+  try { t = localStorage.getItem('moe-theme'); rail = localStorage.getItem('moe-rail'); } catch (_) {}
+  d.dataset.theme = t || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
+  d.classList.add('js');
+  if (rail === '1') d.classList.add('rail');
 })();
 </script>
 <link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/header.js"></script>
+<script defer src="/static/live.js"></script>
 {{end}}
 
-{{define "wordmark"}}
-<a href="/" class="banner-bar">▓▒░ MINISTRY OF EVERYTHING ░▒▓</a>
-{{end}}
+{{define "sprite"}}<svg xmlns="http://www.w3.org/2000/svg" hidden>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4 3.5V17H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></symbol>
+<symbol id="i-board" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="7" rx="1"/><rect x="13.5" y="4" width="6.5" height="4" rx="1"/><rect x="4" y="14" width="6.5" height="6" rx="1"/><rect x="13.5" y="11" width="6.5" height="9" rx="1"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13 6.5 5h11L20 13v6H4z"/><path d="M4 13h4.5l1 2.5h5l1-2.5H20"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 6.5h6l2 2h8V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v14H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19V11M10 19V6M15 19v-5M20 19V9"/></symbol>
+<symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M8 8h.01M8 16h.01"/></symbol>
+<symbol id="i-rail" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9.5 5v14"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></symbol>
+</svg>{{end}}
 
-{{define "headeractions"}}
-<div class="banner-serve"><span data-clock>{{.Clock}}</span></div>
-<details class="menu">
-  <summary class="menu-button" aria-label="menu" title="menu">☰</summary>
-  <div class="menu-panel" data-header-refresh="{{.RefreshURL}}">
-    <button id="theme-toggle" class="theme-toggle" type="button"><span class="theme-label-dark">dark mode</span><span class="theme-label-light">light mode</span></button>
-    {{template "agent_control.html" .Agent}}
+{{define "icon"}}<svg class="icon" aria-hidden="true"><use href="#i-{{.}}"/></svg>{{end}}
+
+{{/* shell_open / shell_close wrap every full page. Data is the shellVM. */}}
+{{define "shell_open"}}<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>{{.Title}} · MoE</title>
+<meta name="moe-root" content="{{.RootKey}}">
+{{if .Chat}}<link rel="stylesheet" href="/static/moe.css">
+<script defer src="/static/moe.js"></script>{{end}}
+{{if and .Composer (not .Chat)}}<script defer src="/static/moe.js"></script>{{end}}
+</head>
+<body{{if .Chat}} class="page-chat"{{end}}>
+{{template "sprite"}}
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+<header class="topbar">
+  <button class="icon-btn" id="nav-open" type="button" aria-controls="nav" aria-expanded="false" aria-label="Open navigation">{{template "icon" "menu"}}</button>
+  <a class="wordmark" href="/"><span class="art">▓▒░</span> MoE</a>
+  <span class="topbar-title">{{.Title}}</span>
+</header>
+<nav class="nav" id="nav" aria-label="Main">
+  <div class="nav-head">
+    <a class="wordmark" href="/"><span class="art">▓▒░</span> MoE</a>
+    <button class="icon-btn" id="nav-rail" type="button" aria-label="Collapse navigation" title="Collapse navigation">{{template "icon" "rail"}}</button>
+    <button class="icon-btn nav-close" id="nav-close" type="button" aria-label="Close navigation">{{template "icon" "close"}}</button>
   </div>
-</details>
+  <form class="nav-search" role="search" method="get" action="/search">
+    <label class="sr-only" for="nav-q">Search</label>
+    {{template "icon" "search"}}
+    <input id="nav-q" name="q" type="search" placeholder="Search" autocomplete="off" spellcheck="false" value="{{.Query}}" aria-controls="search-pop" title="Search runs, ideas, projects and the library. Press / to focus.">
+    <div class="search-pop" id="search-pop" role="listbox" hidden></div>
+  </form>
+  <ul>
+    <li><a class="nav-item nav-new" href="/idea/new"{{if eq .Current "new"}} aria-current="page"{{end}}>{{template "icon" "plus"}}<span class="label">New idea</span></a></li>
+    <li><a class="nav-item" href="/chat"{{if eq .Current "chat"}} aria-current="page"{{end}}>{{template "icon" "chat"}}<span class="label">Chat</span></a></li>
+    <li><a class="nav-item" href="/"{{if eq .Current "board"}} aria-current="page"{{end}}>{{template "icon" "board"}}<span class="label">Board</span></a></li>
+    {{template "nav_inbox" .}}
+  </ul>
+  {{template "nav_projects" .}}
+  <div class="nav-section">
+    <h2>Library</h2>
+    <ul>
+      <li><a class="nav-item" href="/lore"{{if eq .Current "lore"}} aria-current="page"{{end}}>{{template "icon" "book"}}<span class="label">Lore</span></a></li>
+      <li><a class="nav-item" href="/usage"{{if eq .Current "usage"}} aria-current="page"{{end}}>{{template "icon" "chart"}}<span class="label">Usage</span></a></li>
+    </ul>
+  </div>
+  {{template "nav_recents" .}}
+  <div class="nav-foot">
+    {{template "nav_status" .}}
+    <div class="foot-row">
+      <span>Theme</span>
+      <div class="segmented small" role="group" aria-label="Theme" id="theme-toggle">
+        <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+  </div>
+</nav>
+<div class="nav-scrim" id="nav-scrim" hidden></div>
+<main class="main" id="main">
 {{end}}
 
-{{define "bannerart"}}
-  {{if .Activity}}<div class="activity-chart">
-    <span class="activity-measure" aria-hidden="true"></span>
-    <script type="application/json">{{.Activity}}</script>
-    <script defer src="/static/activity.js"></script>
+{{define "shell_close"}}
+</main>
+</div>
+</body>
+</html>
+{{end}}
+
+{{define "nav_inbox"}}<li id="nav-inbox" data-live><a class="nav-item" href="/input"{{if eq .Current "input"}} aria-current="page"{{end}}>{{template "icon" "inbox"}}<span class="label">Input</span>{{if .Nav.InputCount}}<span class="count-badge" aria-label="{{.Nav.InputCount}} waiting">{{.Nav.InputCount}}</span>{{end}}</a></li>{{end}}
+
+{{define "nav_projects"}}<div class="nav-section" id="nav-projects" data-live>
+  <h2><a href="/projects"{{if eq .Current "projects"}} aria-current="page"{{end}}>Projects</a></h2>
+  <ul>
+    {{range .Nav.Projects}}<li><a class="nav-item" href="/projects/{{.ID}}"{{if .Current}} aria-current="page"{{end}}>{{template "icon" "folder"}}<span class="label">{{.ID}}</span>{{if .Live}}<span class="live-mark" title="A session is open now" role="img" aria-label="Live"></span>{{end}}{{with .Badge}}<span class="badge">{{.}}</span>{{end}}</a></li>
+    {{else}}<li class="nav-empty">No projects</li>{{end}}
+  </ul>
+</div>{{end}}
+
+{{define "nav_recents"}}<div class="nav-section nav-recents" id="nav-recents" data-live>
+  <h2>Recents</h2>
+  <ul>
+    {{range .Nav.Recents}}<li><a class="nav-item" href="{{.URL}}" title="{{.ID}} · {{.Title}}"><span class="label">{{.ID}}</span>{{if eq .Mark "asking"}}<span class="dot dot-warn" role="img" aria-label="Asking"></span>{{else if eq .Mark "blocked"}}<span class="dot dot-fail" role="img" aria-label="Blocked"></span>{{end}}</a></li>
+    {{else}}<li class="nav-empty">No runs yet</li>{{end}}
+  </ul>
+</div>{{end}}
+
+{{define "nav_status"}}<div id="nav-status" data-live>
+  <a class="serve-status" href="/serve"{{if eq .Current "serve"}} aria-current="page"{{end}} title="Serve status">
+    <span class="line"><span class="dot {{.Nav.Serve.Dot}}"></span><span class="label">{{.Nav.Serve.State}}</span></span>
+    {{with .Nav.Serve.Detail}}<span class="muted">{{.}}</span>{{end}}
+    {{with .Nav.Serve.Paused}}<span class="muted">{{.}}</span>{{end}}
+    {{with .Nav.Serve.Agent}}<span class="muted">{{.}}</span>{{end}}
+    <span class="muted"><time title="{{.ClockTitle}}">{{.Clock}}</time></span>
+  </a>
+</div>{{end}}
+
+{{define "nav_live"}}{{template "nav_inbox" .}}{{template "nav_projects" .}}{{template "nav_recents" .}}{{template "nav_status" .}}{{end}}
+
+{{define "crumbs"}}{{if .Crumbs}}<ol class="crumbs">{{range .Crumbs}}<li>{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}</li>{{end}}</ol>{{end}}{{end}}
+
+{{/* One action-bar slot. */}}
+{{define "slot"}}{{if .Disabled}}<span class="slot" data-slot="{{.ID}}"><button class="btn" type="button" aria-disabled="true" title="{{.Reason}}" aria-describedby="why-{{.ID}}">{{.Label}}</button><span class="slot-reason" id="why-{{.ID}}" role="tooltip">{{.Reason}}</span></span>
+{{else if eq .Kind "link"}}<a class="btn{{if .Primary}} primary{{end}}" data-slot="{{.ID}}" href="{{.Href}}" title="{{.Title}}">{{.Label}}</a>
+{{else if eq .Kind "menu"}}<details class="slot" data-slot="{{.ID}}"><summary class="btn" title="{{.Title}}">{{.Label}}</summary><div class="slot-menu">{{range .Menu}}<form method="post" action="{{.Href}}"><button type="submit" title="{{.Title}}">{{.Label}}</button></form>{{end}}</div></details>
+{{else if eq .Kind "text"}}<details class="slot" data-slot="{{.ID}}"><summary class="btn" title="{{.Title}}">{{.Label}}</summary><form class="slot-menu slot-text" method="post" action="{{.Href}}">{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<label>{{.TextLabel}} <input type="text" name="{{.TextName}}"></label><button class="btn primary small" type="submit">{{.Label}}</button></form></details>
+{{else}}<form method="post" action="{{.Href}}" data-slot="{{.ID}}">{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button class="btn{{if .Primary}} primary{{end}}{{if .Destructive}} danger{{end}}" type="submit" title="{{.Title}}">{{.Label}}</button></form>
+{{end}}{{end}}
+
+{{define "segmented"}}<div class="setting" id="{{.ID}}">
+  <span class="setting-name" id="{{.ID}}-name">{{.Name}}</span>
+  <form method="post" action="{{.Action}}" class="segmented" role="group" aria-labelledby="{{.ID}}-name">
+    {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+    {{range .Options}}{{if .Current}}<button type="button" aria-pressed="true" title="{{.Title}}">{{.Label}}</button>{{else}}<button type="submit" name="{{$.Field}}" value="{{.Value}}" aria-pressed="false" title="{{.Title}}">{{.Label}}</button>{{end}}{{end}}
+  </form>
+  {{with .Help}}<p class="setting-help">{{.}}</p>{{end}}
+</div>{{end}}
+
+{{define "switch"}}<div class="setting" id="{{.ID}}">
+  <span class="setting-name" id="{{.ID}}-name">{{.Name}}</span>
+  <form method="post" action="{{.Action}}">
+    {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+    <button class="switch" type="submit" role="switch" aria-checked="{{.On}}" aria-labelledby="{{.ID}}-name" title="{{.Title}}"{{if .Disabled}} disabled{{end}}></button>
+  </form>
+  {{with .Help}}<p class="setting-help">{{.}}</p>{{end}}
+  {{with .Note}}<p class="setting-help">{{.}}</p>{{end}}
+</div>{{end}}
+
+{{define "status"}}{{if .Label}}<span class="status"><span class="dot {{.Dot}}"></span><span class="status-label">{{.Label}}</span>{{with .Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{end}}{{end}}
+
+{{define "when"}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}{{end}}
+
+{{define "runrow"}}<li class="row">
+  <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
+  <span class="note">{{.Note}}</span>
+  <span class="row-meta">{{if .StageBlocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{template "status" .Status}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{template "when" .}}</span>
+</li>{{end}}
+
+{{/* A board section: id, title, rows, empty text, optional action link. */}}
+{{define "rowsection"}}<section id="{{.ID}}" data-live>
+  <div class="section-head"><h2>{{.Title}}{{if .Rows}}<span class="n">{{len .Rows}}</span>{{end}}</h2>{{with .Action}}<a class="btn small" href="{{.Href}}" title="{{.Title}}">{{.Label}}</a>{{end}}</div>
+  {{if .Rows}}<ul class="rows">{{range .Rows}}{{template "runrow" .}}{{end}}</ul>
+  {{else}}<p class="empty">{{.Empty}}</p>{{end}}
+</section>{{end}}
+
+{{define "completedrows"}}{{range .}}{{template "runrow" .}}{{end}}{{end}}
+
+{{define "completedsection"}}<section id="completed" data-live>
+  <div class="section-head"><h2>Completed{{if .Total}}<span class="n" id="completed-count">{{if lt (len .Rows) .Total}}{{len .Rows}} of {{.Total}}{{else}}{{.Total}}{{end}}</span>{{end}}</h2></div>
+  {{if .Rows}}
+  <ul class="rows" id="completed-rows">{{template "completedrows" .Rows}}</ul>
+  {{if .Next}}<p class="show-more"><a class="btn small" id="completed-more" href="?completed={{.Next}}#completed" data-next="{{.Next}}">Show more</a></p>{{end}}
+  {{else}}<p class="empty">No completed runs</p>{{end}}
+</section>{{end}}
+
+{{define "pagecomposer"}}<form class="page-composer" id="page-composer" data-subject="{{.Subject}}" hidden>
+  <label class="sr-only" for="page-composer-text">{{.Placeholder}}</label>
+  <textarea id="page-composer-text" rows="1" placeholder="{{.Placeholder}}"></textarea>
+  <button class="round-btn" type="submit" aria-label="Send" title="Send to chat (Enter)" disabled>{{template "icon" "send"}}</button>
+</form>
+<p class="composer-note" id="page-composer-note" role="alert" hidden></p>{{end}}
+
+{{define "servepanel"}}<section class="serve-panel" id="serve-panel" data-live>
+  <div class="section-head"><h2>Projects</h2></div>
+  {{with .HostError}}<p class="serve-state failed">{{.}}</p>{{end}}
+  {{if or .Projects .QuietCount .Push.State .GitPaused.Item}}
+  <ul class="rows serve-rows">
+    {{with .GitPaused.Item}}<li class="row"><span class="slug">bureaucracy</span><span class="serve-state failed">{{.}}</span><span class="note">moe commits refuse; {{$.GitPaused.Recovery}}</span></li>{{end}}
+    {{if .Push.State}}<li class="row"><span class="slug">origin</span><span class="serve-state failed">{{.Push.State}} {{.Push.Detail}}</span><span class="note">{{.Push.Reason}}</span></li>{{end}}
+    {{range .Projects}}<li class="row">
+      <a class="slug" href="/projects/{{.Project}}">{{.Project}}</a>
+      <span class="serve-state{{if .Failed}} failed{{end}}">{{.State}}{{with .Detail}} {{.}}{{end}}</span>
+      {{with .Mode}}<span class="badge mode">{{.}}</span>{{end}}
+      <span class="note">{{.Reason}}</span>
+      {{if .Run}}<a class="slug" href="/run/{{.Project}}/{{.Run}}">{{.Run}}</a>{{end}}
+    </li>{{end}}
+    {{if .QuietCount}}<li class="row"><span class="note">{{.QuietCount}} quiet</span></li>{{end}}
+  </ul>
+  {{else}}<p class="empty">No sweeps yet</p>{{end}}
+  {{if .Events}}
+  <div class="section-head"><h2>Activity</h2></div>
+  <ul class="rows serve-rows">
+    {{range .Events}}<li class="row">
+      <span class="kind">{{.Kind}}</span>
+      <span class="note{{if .Failed}} failed{{end}}">{{if .Subject}}{{if .RunURL}}<a class="slug" href="{{.RunURL}}">{{.Subject}}</a>{{else}}{{.Subject}}{{end}} {{end}}{{.Text}}</span>
+      <span class="row-meta"><time>{{.When}}</time></span>
+      {{if .Tail}}<details class="serve-tail"><summary>Output</summary><pre>{{.Tail}}</pre></details>{{end}}
+    </li>{{end}}
+  </ul>
   {{end}}
-  <pre class="banner-art">{{range .Histogram}}{{.}}
-{{end}}</pre>
-  {{if .Activity}}</div>{{end}}
-{{end}}
-
-{{define "pulsesection"}}
-  <section class="dash-section pulse-section" id="pulse">
-    <h2><span>pulse</span></h2>
-    <p class="pulse-status"><a href="/serve" data-serve-cluster>{{.Serve.Cluster}}</a>{{with .Pulse.LastRun}} · last <a href="/run/{{.}}">{{.}}</a> {{$.Pulse.LastAgo}}{{end}}</p>
-    <p class="pulse-status" data-pulse-quota {{if not .Pulse.Quota}}hidden{{end}}>{{.Pulse.Quota}}</p>
-  </section>
-{{end}}
-
-{{define "servepanel"}}
-  <section class="dash-section serve-panel">
-    {{/* The mode counts ride the status line rather than the rows below
-         it: a paused project never ticks, so it earns no row to badge,
-         and "why has nothing happened in alpha" has to be answerable
-         here. Compact by exception — an all-auto board says nothing. */}}
-    <h2><span>serve
-      {{if .Armed}}<span class="count">(armed · up {{.Up}}{{with .Host}} · {{.}}{{end}}{{if .NextSweep}} · next sweep in {{.NextSweep}}{{end}}{{if .LastTick}} · last tick {{.LastTick}}{{end}}{{if .Paused}} · {{.Paused}} paused{{end}}{{with .GitPaused.Item}} · {{.}}{{end}}{{with .Push.Item}} · {{.}}{{end}})</span>
-      {{else}}<span class="count">(unarmed · up {{.Up}}{{if .Paused}} · {{.Paused}} paused{{end}}{{with .GitPaused.Item}} · {{.}}{{end}}{{with .Push.Item}} · {{.}}{{end}})</span>{{end}}
-    </span></h2>
-    {{with .HostError}}<p class="serve-state failed">{{.}}</p>{{end}}
-    {{if or .Projects .QuietCount .Push.State .GitPaused.Item}}
-    <ul class="rows">
-      {{/* The drain to origin, above the projects: it is board-wide, and
-           it only appears when origin is refusing the push. Same row
-           shape and same `failed` styling as a project in trouble. A Git
-           operation paused in the root goes above it: while it holds,
-           nothing new reaches the queue. */}}
-      {{with .GitPaused.Item}}
-      <li class="row">
-        <span class="slug">bureaucracy</span>
-        <span class="serve-state failed">{{.}}</span>
-        <span class="note">moe commits refuse; {{$.GitPaused.Recovery}}</span>
-      </li>
-      {{end}}
-      {{if .Push.State}}
-      <li class="row">
-        <span class="slug">origin</span>
-        <span class="serve-state failed">{{.Push.State}} {{.Push.Detail}}</span>
-        <span class="note">{{.Push.Reason}}</span>
-      </li>
-      {{end}}
-      {{range .Projects}}
-      <li class="row">
-        <a class="slug" href="/projects/{{.Project}}">{{.Project}}</a>
-        <span class="serve-state{{if .Failed}} failed{{end}}">{{.State}}{{if .Detail}} {{.Detail}}{{end}}</span>
-        {{/* Marked-state only: auto is silent, so an all-auto board reads
-             exactly as it did before modes existed. */}}
-        {{if .Mode}}<span class="badge mode">{{.Mode}}</span>{{end}}
-        <span class="note">{{.Reason}}</span>
-        {{/* The sweep's own pulse run, once serve knows it — "what is that
-             sweep actually doing" is one click, not a hunt on the dash. */}}
-        {{if .Run}}<a class="slug" href="/run/{{.Project}}/{{.Run}}">{{.Run}}</a>{{end}}
-      </li>
-      {{end}}
-      {{/* Every quiet project's reason restates "nothing to do", so they
-           collapse to a tally rather than a wall of identical rows. */}}
-      {{if .QuietCount}}<li class="row"><span class="note">{{.QuietCount}} quiet</span></li>{{end}}
-    </ul>
-    {{end}}
-    {{if .Events}}
-    <ul class="rows serve-events">
-      {{range .Events}}
-      <li class="row">
-        <span class="when">{{.When}}</span>
-        <span class="serve-kind">{{.Kind}}</span>
-        <span class="note{{if .Failed}} failed{{end}}">
-          {{- if .Subject}}
-            {{- if .RunURL}}<a class="slug" href="{{.RunURL}}">{{.Subject}}</a>{{else}}{{.Subject}}{{end}} {{end -}}
-          {{.Text}}</span>
-        {{if .Tail}}
-        <details class="serve-tail">
-          <summary>output</summary>
-          <pre>{{.Tail}}</pre>
-        </details>
-        {{end}}
-      </li>
-      {{end}}
-    </ul>
-    {{else if and (not .Projects) (not .QuietCount) (not .Push.State) (not .GitPaused.Item)}}<p class="empty">nothing yet — no tick has run</p>{{end}}
-  </section>
-{{end}}
-
-{{define "completedrows"}}
-  {{range .}}
-  <li class="row">
-    <a class="slug" href="/run/{{.Project}}/{{.Run}}">{{.Project}}/{{.Run}}</a>
-    <span class="when">{{.When}}</span>
-    <span class="note">{{.Note}}</span>
-    {{if .Agent}}<span class="badge agent" title="{{.AgentTitle}}">agent</span>{{end}}
-  </li>
-  {{end}}
-{{end}}
-
-{{define "completedsection"}}
-  <section class="dash-section" id="completed">
-    <h2>
-      <span>completed
-        <span class="count" id="completed-count">{{if lt (len .Rows) .Total}}({{len .Rows}} of {{.Total}}){{else}}({{.Total}}){{end}}</span>
-      </span>
-    </h2>
-    {{if .Rows}}
-    <ul class="rows" id="completed-rows">
-      {{template "completedrows" .Rows}}
-    </ul>
-    {{if .Next}}
-    <p><a class="show-more" id="completed-more" href="?completed={{.Next}}#completed" data-next="{{.Next}}">show more ({{len .Rows}} of {{.Total}})</a></p>
-    {{end}}
-    {{else}}<p class="empty">(none)</p>{{end}}
-  </section>
-{{end}}
-
-{{define "completedjs"}}
-<script>
-// Show-more: fetch the completed list at the next cap and swap it in,
-// then rewrite the link for the click after. Same shape as the
-// transcript's load-earlier, except this replaces the list rather than
-// appending to it — completed rows shift as runs finish, so a cursor
-// could drift; re-rendering at a bigger cap can't. Progressive
-// enhancement: with JS off the same <a href> loads the fuller page.
-// The fetch URL is rebuilt from data-next rather than taken from href,
-// which carries a #completed hash that '&fragment=1' would land inside.
-(function () {
-  var btn = document.getElementById('completed-more');
-  var list = document.getElementById('completed-rows');
-  if (!btn || !list) return;
-  btn.addEventListener('click', function (e) {
-    e.preventDefault();
-    // A spent chip keeps its listener. Without this the stale data-next
-    // refetches the whole list — a quarter-megabyte no-op on the real
-    // board. The server only draws the link with a non-zero next cap, so
-    // '0' means spent and nothing else.
-    if (btn.dataset.next === '0') return;
-    fetch('?completed=' + btn.dataset.next + '&fragment=1').then(function (r) {
-      return r.text();
-    }).then(function (html) {
-      var tmp = document.createElement('div');
-      tmp.innerHTML = html;
-      var chunk = tmp.querySelector('.completed-chunk');
-      if (!chunk) return;
-      list.innerHTML = chunk.innerHTML;
-      var count = document.getElementById('completed-count');
-      if (count) count.textContent = chunk.dataset.count;
-      if (chunk.dataset.next === '0') {
-        btn.dataset.next = '0';
-        btn.textContent = 'all ' + chunk.dataset.total + ' shown';
-        btn.classList.add('inert');
-        btn.removeAttribute('href');
-      } else {
-        btn.dataset.next = chunk.dataset.next;
-        btn.setAttribute('href', '?completed=' + chunk.dataset.next + '#completed');
-        btn.textContent = 'show more (' + chunk.dataset.shown + ' of ' + chunk.dataset.total + ')';
-      }
-    });
-  });
-})();
-</script>
-{{end}}
-
-{{/* Refresh both live slots from one observation, leaving the rest of the
-     page intact. No-JS forms still POST and redirect to fresh readback. */}}
-{{define "runstatusjs"}}
-<script>
-(function () {
-  var timer = null;
-  function block() { return document.getElementById('run-status'); }
-  function controls() { return document.getElementById('run-controls'); }
-  function occupied(status, actions) {
-    return status.contains(document.activeElement) || actions.contains(document.activeElement);
-  }
-  function tick() {
-    var cur = block(), actions = controls();
-    if (document.hidden || !cur || !actions || occupied(cur, actions)) return;
-    fetch(cur.dataset.refresh, {credentials: 'same-origin', cache: 'no-store'})
-      .then(function (r) { return r.ok ? r.text() : null; })
-      .then(function (html) {
-        var now = block(), actions = controls();
-        if (!html || document.hidden || !now || !actions || occupied(now, actions)) return;
-        var holder = document.createElement('div');
-        holder.innerHTML = html;
-        var next = holder.querySelector('#run-status');
-        var nextActions = holder.querySelector('#run-controls');
-        if (!next || !nextActions) return;
-        var receipts = now.querySelector('.control-requests');
-        var nextReceipts = next.querySelector('.control-requests');
-        if (receipts && nextReceipts) nextReceipts.open = receipts.open;
-        var x = window.scrollX, y = window.scrollY;
-        now.replaceWith(next);
-        actions.replaceWith(nextActions);
-        window.scrollTo(x, y);
-      })
-      .catch(function () {});
-  }
-  function start() { if (!timer) timer = setInterval(tick, 5000); }
-  function stop() { clearInterval(timer); timer = null; }
-  document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { stop(); } else { tick(); start(); }
-  });
-  if (block() && controls() && !document.hidden) start();
-})();
-</script>
-{{end}}
+</section>{{end}}

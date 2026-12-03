@@ -60,7 +60,7 @@ func TestInputQueueListsOpenQuestionsWithReplyBoxes(t *testing.T) {
 		"Which compatibility policy?",
 		`action="/run/alpha/fix-it/input"`,
 		`name="ping" value="1"`,
-		`<textarea name="text"`,
+		`name="text"`,
 	)
 }
 
@@ -74,7 +74,7 @@ func TestInputQueueListsPendingNotesReadOnly(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	rr := get(t, s, "/input")
-	mustContain(t, rr, "given, awaiting pickup", "Ship behind the flag.")
+	mustContain(t, rr, "<h2>Sent", "Ship behind the flag.")
 	if strings.Contains(rr.Body.String(), "Details follow.") {
 		t.Fatalf("the queue relays the whole note:\n%s", rr.Body.String())
 	}
@@ -86,12 +86,12 @@ func TestInputQueueListsPendingNotesReadOnly(t *testing.T) {
 func TestInputQueueEmptyState(t *testing.T) {
 	root := seedInputRoot(t)
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	mustContain(t, get(t, s, "/input"), "(nothing waiting)")
+	mustContain(t, get(t, s, "/input"), "No questions")
 }
 
-// The link is a count where there is something to count — a board with
-// nothing asking gets no new navigation landmark. A pending note is not
-// something asking: it needs a turn, not a tap.
+// The nav's Input entry carries a count where there is something to count.
+// A pending note is not something asking: it needs a turn, not a tap. The
+// count rides the nav snapshot, which the sampler refreshes on change.
 func TestDashLinksInputOnlyWhenSomethingIsAsking(t *testing.T) {
 	root := seedInputRoot(t)
 	s := newTestServer(t, Options{
@@ -99,17 +99,19 @@ func TestDashLinksInputOnlyWhenSomethingIsAsking(t *testing.T) {
 		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 1, 0, nil, nil },
 	})
 
-	if body := get(t, s, "/").Body.String(); strings.Contains(body, `href="/input"`) {
-		t.Fatalf("quiet dash advertises the queue:\n%s", body)
+	if body := get(t, s, "/").Body.String(); strings.Contains(body, `class="count-badge"`) {
+		t.Fatalf("quiet board counts the queue:\n%s", body)
 	}
 	if _, err := input.Add(root, "alpha", "fix-it", "a note"); err != nil {
 		t.Fatal(err)
 	}
-	if body := get(t, s, "/").Body.String(); strings.Contains(body, `href="/input"`) {
-		t.Fatalf("a pending note advertised the queue:\n%s", body)
+	s.refreshSnapshot()
+	if body := get(t, s, "/").Body.String(); strings.Contains(body, `class="count-badge"`) {
+		t.Fatalf("a pending note counted in the queue:\n%s", body)
 	}
 	askOn(t, root, "fix-it", "Which policy?")
-	mustContain(t, get(t, s, "/"), `href="/input">input (1)`)
+	s.refreshSnapshot()
+	mustContain(t, get(t, s, "/"), `<span class="count-badge" aria-label="1 waiting">1</span>`)
 }
 
 // The reply route is journal-only: it writes a commit, redirects, and
@@ -214,11 +216,11 @@ func TestRunPageShowsInputHistoryAndForms(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	mustContain(t, get(t, s, "/run/alpha/fix-it"),
-		"operator input",
-		"Which compatibility policy?", "Adopt.", "read at code",
-		"And the migration?", "unanswered",
+		"<h2>Input</h2>",
+		"Which compatibility policy?", "Adopt.", "Read at code",
+		"And the migration?", "Unanswered",
 		`name="ping" value="2"`,
-		"push a note at this run",
+		"Note for the next turn",
 	)
 }
 
@@ -227,7 +229,7 @@ func TestRunPageShowsInputHistoryAndForms(t *testing.T) {
 func TestLiveRunPageOffersTheNoteBoxWithNoRecord(t *testing.T) {
 	root := seedInputRoot(t)
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	mustContain(t, get(t, s, "/run/alpha/fix-it"), "operator input", "push a note at this run")
+	mustContain(t, get(t, s, "/run/alpha/fix-it"), "<h2>Input</h2>", "Note for the next turn")
 }
 
 // A terminal run keeps its history and loses its forms: there is no next
@@ -246,12 +248,12 @@ func TestTerminalRunPageShowsHistoryWithoutForms(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	rr := get(t, s, "/run/alpha/fix-it")
-	mustContain(t, rr, "operator input", "Which compatibility policy?")
+	mustContain(t, rr, "<h2>Input</h2>", "Which compatibility policy?")
 	if strings.Contains(rr.Body.String(), `/fix-it/input`) {
 		t.Fatalf("a terminal run still offers input forms:\n%s", rr.Body.String())
 	}
 	// And it has dropped out of the queue.
-	mustContain(t, get(t, s, "/input"), "(nothing waiting)")
+	mustContain(t, get(t, s, "/input"), "No questions")
 }
 
 func TestPushedRunPageAcceptsRepairNotes(t *testing.T) {
@@ -267,7 +269,7 @@ func TestPushedRunPageAcceptsRepairNotes(t *testing.T) {
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "push fixture")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	mustContain(t, get(t, s, "/run/alpha/fix-it"), `action="/run/alpha/fix-it/input"`, `<textarea name="text"`)
+	mustContain(t, get(t, s, "/run/alpha/fix-it"), `action="/run/alpha/fix-it/input"`, `name="text"`)
 	rr := postInput(t, s, "/run/alpha/fix-it/input", "", url.Values{"text": {"Fix the failing CI on this PR"}})
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())

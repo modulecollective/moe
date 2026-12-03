@@ -1,99 +1,92 @@
 package serve
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
-	"html/template"
-	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/modulecollective/moe/internal/run"
 )
 
-func TestRunControlLayout(t *testing.T) {
-	s, _, _ := controlServer(t, RunControlView{}, nil)
-	for _, provenance := range []bool{false, true} {
-		for _, ordinary := range []bool{false, true} {
-			vm := runVM{
-				RowNote: "concise note", CanvasLinks: []canvasLink{{Stage: "code", Body: template.HTML("<p>the work</p>")}},
-				RunStatus: runStatusVM{StatusURL: "/status", ControlURL: "/control", ControlID: "request-id", Control: &RunControlView{
-					Summary: "detailed summary", Lines: []string{"owner: generation"}, Revision: 7,
-					Actions: []string{"pause", "handoff", "park", "finish", "resume"}, Requests: []string{"receipt"},
-				}},
-				Traces: runTracesVM{Followups: []runTraceVM{{Title: "trace"}}},
-			}
-			if provenance {
-				vm.Provenance = []ProvHop{{Verb: "opened by operator"}}
-			}
-			if ordinary {
-				vm.Actions = []runAction{{Label: "Close Run", Href: "/close", Method: "POST", Title: closeRunTip}}
-			}
-			var out bytes.Buffer
-			if err := s.tmpl.ExecuteTemplate(&out, "run_fragment.html", vm); err != nil {
-				t.Fatal(err)
-			}
-			body := out.String()
-			order := []string{"concise note", `<section class="actions">`, `id="run-controls"`, `<section class="canvases">`}
-			if provenance {
-				order = append(order, `<section class="provenance">`)
-			}
-			order = append(order, `<section class="traces">`, `id="run-status"`, "detailed summary", "owner: generation", "receipt")
-			last := -1
-			for _, marker := range order {
-				pos := strings.Index(body, marker)
-				if pos <= last {
-					t.Fatalf("provenance=%v ordinary=%v: %q out of order", provenance, ordinary, marker)
-				}
-				last = pos
-			}
-			actions := body[strings.Index(body, `<section class="actions">`):strings.Index(body, `<section class="canvases">`)]
-			if strings.Count(actions, `class="action-form"`) != 5+len(vm.Actions) || strings.Count(actions, `class="action"`) != 5+len(vm.Actions) || strings.Count(actions, `name="revision" value="7"`) != 5 || strings.Count(actions, `name="id" value="request-id"`) != 5 {
-				t.Fatal("controls lost shared action styling or hidden fields")
-			}
-			// Every control word the CLI offers renders its hover help.
-			assertTitled(t, actions, "Hold this run.", "The same hold as pause", "Ask the current owner", "Ship this run.", "Release the hold.")
-			if strings.Contains(body[strings.Index(body, `id="run-status"`):], "<form") || strings.Contains(actions, "owner:") {
-				t.Fatal("diagnostics and controls are mixed")
-			}
+// slotIDs is the action bar's slot ids in order, read from the run page.
+func slotIDs(t *testing.T, body string) []string {
+	t.Helper()
+	start := strings.Index(body, `<div class="action-bar" id="actions"`)
+	if start < 0 {
+		t.Fatalf("no action bar:\n%s", body)
+	}
+	bar := body[start:]
+	bar = bar[:strings.Index(bar, "\n</div>")+1]
+	var ids []string
+	for _, m := range regexp.MustCompile(`data-slot="([a-z-]+)"`).FindAllStringSubmatch(bar, -1) {
+		ids = append(ids, m[1])
+	}
+	return ids
+}
+
+// The run page's sections keep their order under the new header: status
+// line and action bar first, then canvases, provenance, traces, and the
+// details disclosure last.
+func TestRunPageLayoutOrder(t *testing.T) {
+	view := RunControlView{Summary: "detailed summary", Lines: []string{"owner: generation"}, Revision: 7,
+		Actions: []string{"pause", "handoff", "park", "finish"}, Requests: []string{"receipt"}}
+	s, _, _ := controlServer(t, view, nil)
+	body := get(t, s, "/run/alpha/fix-it").Body.String()
+	order := []string{`id="run-statusline"`, `id="actions"`, `id="page-composer"`, `id="run-status"`, "owner: generation", "receipt"}
+	last := -1
+	for _, marker := range order {
+		pos := strings.Index(body, marker)
+		if pos <= last {
+			t.Fatalf("%q out of order", marker)
 		}
+		last = pos
+	}
+	bar := body[strings.Index(body, `id="actions"`):strings.Index(body, `id="page-composer"`)]
+	if strings.Count(bar, `name="revision" value="7"`) != 4 || strings.Count(bar, `name="id" value="web-fixed"`) != 4 {
+		t.Fatalf("control slots lost their hidden fields:\n%s", bar)
+	}
+	assertTitled(t, bar, "Hold this run.", "The same hold as pause", "Ask the current owner", "Ship this run.")
+	details := body[strings.Index(body, `id="run-status"`):]
+	if strings.Contains(details, "<form") {
+		t.Fatal("diagnostics and controls are mixed")
 	}
 }
 
-// Execute the served script against real page/fragment bytes, with a small
-// DOM substitute for the two live slots. This covers refresh races and form
-// data; browser layout and native focus/scroll behavior need separate probes.
-func TestRunControlRefreshScript(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to exercise the served JavaScript")
+// A run's action bar has the same slots in the same order whatever state
+// the run is in; what is unavailable is disabled with its reason, and a
+// toggling pair (pause/resume, hold/release merge) shares one slot.
+func TestRunActionSlotsAreStable(t *testing.T) {
+	states := map[string]RunControlView{
+		"active":  {Revision: 1, Actions: []string{"pause", "handoff", "finish", "hold-merge"}},
+		"held":    {Revision: 2, Actions: []string{"resume", "park", "finish"}},
+		"parked":  {Revision: 3, Actions: []string{"resume"}},
+		"pushed":  {Revision: 4, Actions: []string{"release-merge"}, MergeHoldID: "h-1"},
+		"nothing": {Revision: 5},
 	}
-	view := RunControlView{Actions: []string{"pause", "handoff", "park", "finish"}, Requests: []string{"receipt"}}
-	s, _, _ := controlServer(t, view, nil)
-	reads := 0
-	s.opts.RunControl = func(string, string) (RunControlView, bool, error) {
-		reads++
-		return view, true, nil
+	want := []string{"advance", "pause", "handoff", "park", "finish", "merge", "close"}
+	for name, view := range states {
+		s, _, _ := controlServer(t, view, nil)
+		body := get(t, s, "/run/alpha/fix-it").Body.String()
+		if got := slotIDs(t, body); !slices.Equal(got, want) {
+			t.Errorf("%s: slots %v, want %v", name, got, want)
+		}
+		bar := body[strings.Index(body, `id="actions"`):]
+		bar = bar[:strings.Index(bar, `id="page-composer"`)]
+		disabled := strings.Count(bar, `aria-disabled="true"`)
+		reasons := strings.Count(bar, `class="slot-reason"`)
+		if disabled == 0 || disabled != reasons {
+			t.Errorf("%s: %d disabled slots, %d reasons", name, disabled, reasons)
+		}
+		if strings.Contains(bar, `role="tooltip"></span>`) {
+			t.Errorf("%s: a disabled slot without its reason", name)
+		}
 	}
-	oldID := newControlID
-	t.Cleanup(func() { newControlID = oldID })
-	newControlID = func() string { return fmt.Sprintf("web-%d", reads) }
-	fixtures := map[string]string{"page": get(t, s, "/run/alpha/fix-it").Body.String()}
-	view.Actions, view.Revision, view.MergeHoldID = []string{"resume", "release-merge"}, 7, "hold-1"
-	fixtures["resume"] = get(t, s, "/run/alpha/fix-it/status").Body.String()
-	view.Actions = nil
-	fixtures["empty"] = get(t, s, "/run/alpha/fix-it/status").Body.String()
-	view.Actions, view.Revision, view.MergeHoldID = []string{"pause", "finish", "release-merge"}, 8, "hold-2"
-	fixtures["active"] = get(t, s, "/run/alpha/fix-it/status").Body.String()
-	if reads != 4 {
-		t.Fatalf("each page/fragment must use one observation, got %d", reads)
-	}
-	input, err := json.Marshal(fixtures)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(node, "testdata/run_control_refresh.js")
-	cmd.Stdin = bytes.NewReader(input)
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("refresh script: %v\n%s", err, output)
+	// A closed run keeps the same bar, everything disabled.
+	s, _, _ := controlServer(t, RunControlView{}, nil)
+	setStatus(t, s.opts.Root, "alpha", "fix-it", run.StatusClosed)
+	body := get(t, s, "/run/alpha/fix-it").Body.String()
+	if got := slotIDs(t, body); !slices.Equal(got, want) {
+		t.Errorf("closed: slots %v, want %v", got, want)
 	}
 }

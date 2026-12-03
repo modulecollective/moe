@@ -211,7 +211,7 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 				t.Fatalf("%s missing %q", path, want)
 			}
 		}
-		if !(strings.Index(body, "<span>intents") < strings.Index(body, "<span>chores") && strings.Index(body, "<span>chores") < strings.Index(body, "<span>backlog")) {
+		if !(strings.Index(body, `<section id="intents"`) < strings.Index(body, `<section id="chores"`) && strings.Index(body, `<section id="chores"`) < strings.Index(body, `<section id="backlog"`)) {
 			t.Fatalf("%s section order", path)
 		}
 		if !strings.Contains(body, html.EscapeString(criterion)) || strings.Contains(body, "landed <artifact>") {

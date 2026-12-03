@@ -68,6 +68,7 @@ func lookupServeWorkflowUI(workflow string) (serve.WorkflowUI, bool) {
 		Stages:    stages,
 		Perpetual: wf.Perpetual(),
 		Close:     hasClose,
+		Control:   operatorCascades(workflow),
 	}, true
 }
 

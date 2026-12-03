@@ -1,7 +1,7 @@
 package serve
 
 import (
-	"io/fs"
+	"github.com/modulecollective/moe/internal/chore"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,54 +15,40 @@ var (
 	classAttrRE = regexp.MustCompile(`\sclass="([^"]*)"`)
 )
 
-// TestEveryActionChipHasATitle keeps "tooltips everywhere" true as chips
-// are added: every opening tag in a template whose class list carries the
-// action token must carry a title attribute. Matching the class token on
-// the opening tag — not a substring of the file — keeps action-form,
-// actions and the chip's own text out of the count.
+// TestEveryActionChipHasATitle keeps "tooltips everywhere" true as slots
+// are added: every control in a rendered action bar, across an idea, a
+// staged run and a chore, carries a title, and a disabled one carries its
+// reason.
 func TestEveryActionChipHasATitle(t *testing.T) {
-	// The chore page's two chips are out of scope: the waiting span
-	// already carries its reason inline, and open-run is a navigation.
-	exempt := map[string][]string{
-		"templates/chore.html": {`aria-disabled="true">`, `href="{{.OpenRunURL}}"`},
-	}
-	used := map[string]int{}
-
-	files, err := fs.Glob(assets, "templates/*.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	chips := 0
-	for _, name := range files {
-		b, err := fs.ReadFile(assets, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, tag := range openTagRE.FindAllString(string(b), -1) {
+	root := t.TempDir()
+	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	seedRun(t, root, "alpha", "my-idea", "idea")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		RunControl: func(string, string) (RunControlView, bool, error) {
+			return RunControlView{Revision: 1, Actions: []string{"pause", "hold-merge"}}, true, nil
+		},
+		GatherChore: func(_, _ string) (chore.State, bool, error) { return dueChoreState(), true, nil },
+	})
+	controls := 0
+	for _, path := range []string{"/run/alpha/fix-it", "/run/alpha/my-idea", "/chore/alpha/readme-refresh"} {
+		body := getBody(t, s, path)
+		bar := htmlSection(t, body, `id="actions"`, "</header>")
+		for _, tag := range openTagRE.FindAllString(bar, -1) {
 			m := classAttrRE.FindStringSubmatch(tag)
-			if m == nil || !slices.Contains(strings.Fields(m[1]), "action") {
+			if m == nil || !slices.Contains(strings.Fields(m[1]), "btn") && !strings.HasPrefix(tag, "<button") {
 				continue
 			}
-			chips++
-			if strings.Contains(tag, ` title="`) {
-				continue
+			if strings.Contains(tag, `type="submit"`) && strings.Contains(tag, "small") {
+				continue // a text slot's submit, inside its titled summary
 			}
-			if i := slices.IndexFunc(exempt[name], func(s string) bool { return strings.Contains(tag, s) }); i >= 0 {
-				used[name+exempt[name][i]]++
-				continue
+			controls++
+			if !strings.Contains(tag, ` title="`) || strings.Contains(tag, `title=""`) {
+				t.Errorf("%s: control without a title: %s", path, tag)
 			}
-			t.Errorf("%s: action chip without a title: %s", name, tag)
 		}
 	}
-	if chips == 0 {
-		t.Fatal("swept no action chips; the matcher is broken")
-	}
-	for name, subs := range exempt {
-		for _, s := range subs {
-			if used[name+s] != 1 {
-				t.Errorf("exemption %s %q matched %d chips, want 1", name, s, used[name+s])
-			}
-		}
+	if controls == 0 {
+		t.Fatal("swept no controls; the matcher is broken")
 	}
 }
 

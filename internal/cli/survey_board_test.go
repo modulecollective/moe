@@ -61,13 +61,13 @@ func TestSurveyQuotaOnWebDashAndUI(t *testing.T) {
 				t.Fatal(rec.Code, rec.Body.String())
 			}
 			body := rec.Body.String()
-			for _, text := range []string{"data-pulse-quota", "/run/_cabinet/last-real"} {
+			for _, text := range []string{`id="board-status"`, "/run/_cabinet/last-real"} {
 				if !strings.Contains(body, text) {
 					t.Fatal("web missing", text)
 				}
 			}
 			refresh := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(refresh, httptest.NewRequest(http.MethodGet, "/run-status", nil))
+			srv.Handler().ServeHTTP(refresh, httptest.NewRequest(http.MethodGet, "/?live=1", nil))
 			state := readServeState(root)
 			var out bytes.Buffer
 			dash.RenderPulse(&out, now, state.pulse(now, rows))

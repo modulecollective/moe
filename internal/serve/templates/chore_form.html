@@ -1,64 +1,14 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>{{if .Create}}new chore{{else}}edit {{.Project}}/{{.Name}}{{end}} — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/{{.Project}}">{{.Project}}</a> → {{if .Create}}new chore{{else}}<a href="/chore/{{.Project}}/{{.Name}}">{{.Name}}</a> → edit{{end}}</div>
-    </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  {{if .ErrorBanner}}<p class="error">{{.ErrorBanner}}</p>{{end}}
-
-  <form method="post" action="{{if .Create}}/projects/{{.Project}}/chores/new{{else}}/chore/{{.Project}}/{{.Name}}/edit{{end}}" class="new-run">
-    {{if .Create}}
-    <label>
-      name
-      <input type="text" name="name" required autofocus value="{{.Name}}"
-             pattern="[a-z0-9][a-z0-9-]*"
-             autocapitalize="none" autocorrect="off" spellcheck="false"
-             placeholder="chore-name">
-    </label>
-    {{end}}
-    <p class="hint">Set one of trigger, cadence or when. Durations take h, m, s or d (e.g. <code>30d</code>).</p>
-    <label>trigger <span class="hint">(path glob; <code>*</code> for any change)</span>
-      <input type="text" name="trigger" value="{{.Trigger}}" autocapitalize="none" spellcheck="false">
-    </label>
-    <label>cadence <span class="hint">(due again after this long)</span>
-      <input type="text" name="cadence" value="{{.Cadence}}" autocapitalize="none" spellcheck="false">
-    </label>
-    <label>cooldown <span class="hint">(minimum gap between runs)</span>
-      <input type="text" name="cooldown" value="{{.Cooldown}}" autocapitalize="none" spellcheck="false">
-    </label>
-    <label>when <span class="hint">(prose condition the pulse judges; not with trigger or cadence)</span>
-      <input type="text" name="when" value="{{.When}}">
-    </label>
-    <label>workflow <span class="hint">(blank for sdlc)</span>
-      <input type="text" name="workflow" value="{{.Workflow}}" autocapitalize="none" spellcheck="false">
-    </label>
-    <label>
-      prompt <span class="hint">(markdown; seeds the run's first stage; blank stubs to <code># name</code>)</span>
-      <textarea name="prompt" rows="14" class="idea-body">{{.Prompt}}</textarea>
-    </label>
-
-    <button type="submit">{{if .Create}}add chore{{else}}save{{end}}</button>
-  </form>
-
-  {{if not .Create}}
-  <section class="actions">
-    <form method="post" action="/chore/{{.Project}}/{{.Name}}/delete" class="action-form">
-      <button class="action" type="submit" title="removes the definition in one commit; an open run carries on and git history is the undo">delete chore</button>
-    </form>
-  </section>
-  {{end}}
-</main>
-</body>
-</html>
-{{end}}
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>{{if .Create}}New chore{{else}}Edit {{.Name}}{{end}}</h1><p class="status-line">Set one of trigger, cadence or when. Durations take h, m, s or d, as in <code>30d</code>.</p></div></div></header>
+{{with .ErrorBanner}}<p class="error">{{.}}</p>{{end}}
+<form method="post" action="{{if .Create}}/projects/{{.Project}}/chores/new{{else}}/chore/{{.Project}}/{{.Name}}/edit{{end}}" class="stack">
+  {{if .Create}}<label>Name <input type="text" name="name" required autofocus value="{{.Name}}" pattern="[a-z0-9][a-z0-9-]*" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="chore-name"></label>{{end}}
+  <label>Trigger <span class="hint">A path glob; <code>*</code> for any change.</span><input type="text" name="trigger" value="{{.Trigger}}" autocapitalize="none" spellcheck="false"></label>
+  <label>Cadence <span class="hint">Due again after this long.</span><input type="text" name="cadence" value="{{.Cadence}}" autocapitalize="none" spellcheck="false"></label>
+  <label>Cooldown <span class="hint">Minimum gap between runs.</span><input type="text" name="cooldown" value="{{.Cooldown}}" autocapitalize="none" spellcheck="false"></label>
+  <label>When <span class="hint">A condition the pulse judges. Not with trigger or cadence.</span><input type="text" name="when" value="{{.When}}"></label>
+  <label>Workflow <span class="hint">Blank for sdlc.</span><input type="text" name="workflow" value="{{.Workflow}}" autocapitalize="none" spellcheck="false"></label>
+  <label>Prompt <span class="hint">Markdown; seeds the run's first stage. Left blank, it starts as a heading with the name.</span><textarea name="prompt" rows="14">{{.Prompt}}</textarea></label>
+  <button class="btn primary" type="submit">{{if .Create}}Add chore{{else}}Save{{end}}</button>
+</form>
+{{template "shell_close" $.Shell}}{{end}}

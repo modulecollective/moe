@@ -46,19 +46,19 @@ func TestRunPageRendersTraces(t *testing.T) {
 	body := getRunPage(t, s, "/run/alpha/src")
 
 	for _, want := range []string{
-		`<h2>follow-ups</h2>`,
+		`<h2>Followups</h2>`,
 		`href="/run/alpha/landed">landed</a>`,
-		`<span class="badge">closed</span>`,
+		`<span class="status-label">Closed</span>`,
 		`Why: foo reaches into bar.`,
 		// Unharvested and hand-dropped entries render, unlinked.
 		`>still-open</span>`,
 		`>vanished</span>`,
 		`- [x] never matched the grammar`,
-		`<h2>lore</h2>`,
+		`<h2>Lore</h2>`,
 		`href="/lore/portable-fact">portable-fact</a>`,
-		`<h2>twin notes</h2>`,
+		`<h2>Twin notes</h2>`,
 		`href="/run/alpha/arch-serve-seam">arch-serve-seam</a>`,
-		`<span class="badge">in_progress</span>`,
+		`<span class="status-label">Active</span>`,
 		`The component list predates the split.`,
 	} {
 		if !strings.Contains(body, want) {
@@ -109,7 +109,7 @@ func TestRunPageTracesDegradeNotFail(t *testing.T) {
 		"gather errors": tracesServer(t, RunTraces{}, errors.New("followups.md is a directory")),
 	} {
 		body := getRunPage(t, s, "/run/alpha/src")
-		for _, absent := range []string{"<h2>follow-ups</h2>", "<h2>lore</h2>", "<h2>twin notes</h2>"} {
+		for _, absent := range []string{"<h2>Followups</h2>", "<h2>Lore</h2>", "<h2>Twin notes</h2>"} {
 			if strings.Contains(body, absent) {
 				t.Errorf("%s: page should carry no %q section\n%s", name, absent, body)
 			}
@@ -122,7 +122,7 @@ func TestRunPageTracesDegradeNotFail(t *testing.T) {
 func TestRunPageEmptyTracesRenderNoSections(t *testing.T) {
 	s := tracesServer(t, RunTraces{}, nil)
 	body := getRunPage(t, s, "/run/alpha/src")
-	for _, absent := range []string{"<h2>follow-ups</h2>", "<h2>lore</h2>", "<h2>twin notes</h2>"} {
+	for _, absent := range []string{"<h2>Followups</h2>", "<h2>Lore</h2>", "<h2>Twin notes</h2>"} {
 		if strings.Contains(body, absent) {
 			t.Errorf("empty traces should not render %q\n%s", absent, body)
 		}

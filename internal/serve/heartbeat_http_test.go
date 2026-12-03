@@ -106,8 +106,8 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 		return rr.Body.String()
 	}
 	body := get("/")
-	if !strings.Contains(body, `href="/serve"`) || !strings.Contains(body, "serve armed") {
-		t.Errorf("dash header lost the serve status: %s", body)
+	if nav := htmlSection(t, body, `<div id="nav-status" data-live>`, "</div>"); !strings.Contains(nav, `href="/serve"`) || !strings.Contains(nav, ">Armed<") {
+		t.Errorf("nav lost the serve status: %s", nav)
 	}
 	start := strings.Index(body, `href="/run/_cabinet/survey"`)
 	if start < 0 {
@@ -124,21 +124,16 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 		}
 	}
 	body = get("/run/_cabinet/survey")
-	for _, want := range []string{"pulse:survey", "<h1>survey findings</h1>", `href="/run/_cabinet/survey/canvas/pulse"`} {
+	for _, want := range []string{"<h1>survey findings</h1>", `href="/run/_cabinet/survey/canvas/pulse"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("survey page missing %q", want)
 		}
 	}
-	start = strings.Index(body, `<p class="meta">`)
-	if start < 0 {
-		t.Fatal("survey page lost the metadata region")
+	if line := htmlSection(t, body, `id="run-statusline" data-live>`, "</p>"); strings.Contains(line, `class="badge live"`) {
+		t.Error("run status line should render without a child live badge")
 	}
-	end = strings.Index(body[start:], "</p>")
-	if end < 0 || strings.Contains(body[start:start+end], `class="badge live"`) {
-		t.Error("run metadata should render without a child live badge")
-	}
-	if body := get("/run/alpha/fix-it"); !strings.Contains(body, `class="status exited">in_progress`) {
-		t.Error("run without a dash row should show its stored status")
+	if line := htmlSection(t, get("/run/alpha/fix-it"), `id="run-statusline" data-live>`, "</p>"); !strings.Contains(line, `<span class="status-label">Active</span>`) {
+		t.Errorf("run without a dash row should show its stored status: %s", line)
 	}
 
 	// Closing another run must not retire or refuse for the project's
@@ -161,7 +156,7 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 		t.Fatalf("completed sweep callbacks=%v, want one clean sweep", got)
 	}
 	body = get("/serve")
-	if !strings.Contains(body, `class="serve-kind">exit`) || !strings.Contains(body, `href="/run/_cabinet/survey"`) {
+	if !strings.Contains(body, `<span class="kind">exit`) || !strings.Contains(body, `href="/run/_cabinet/survey"`) {
 		t.Error("settled sweep lost its exit event or survey link")
 	}
 	s.heartbeatTick()

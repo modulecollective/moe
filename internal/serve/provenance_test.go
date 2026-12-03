@@ -40,14 +40,14 @@ func TestRunPageRendersProvenance(t *testing.T) {
 	body := getRunPage(t, s, "/run/alpha/fix-ci")
 
 	for _, want := range []string{
-		`<h2>provenance</h2>`,
+		`<h2>Provenance</h2>`,
 		`operator`,
 		`opened`,
 		`href="/run/alpha/pulse-2026-07-20"`,
 		`spawned`,
-		`class="badge agent"`,
+		`class="badge badge-agent"`,
 		`>dynamic<`,
-		`why: reflect flagged due`,
+		`Why: reflect flagged due`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("run page missing %q\nbody:\n%s", want, body)
@@ -113,7 +113,7 @@ func TestRunPageOmitsProvenanceSectionWhenEmpty(t *testing.T) {
 		"gather failed": provenanceServer(t, nil, errors.New("git log exploded")),
 	} {
 		body := getRunPage(t, s, "/run/alpha/fix-ci")
-		if strings.Contains(body, "<h2>provenance</h2>") {
+		if strings.Contains(body, "<h2>Provenance</h2>") {
 			t.Errorf("%s: provenance section rendered anyway", name)
 		}
 	}
@@ -130,7 +130,7 @@ func TestRunPageOmitsConsentWhenUnrecorded(t *testing.T) {
 	}}, nil)
 	body := getRunPage(t, s, "/run/alpha/fix-ci")
 
-	if !strings.Contains(body, `class="badge agent"`) {
+	if !strings.Contains(body, `class="badge badge-agent"`) {
 		t.Error("the agent badge must survive an unrecorded consent level")
 	}
 	if strings.Contains(body, `class="consent"`) {
@@ -157,12 +157,12 @@ func TestDashBadgesAgentRows(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	body := rr.Body.String()
-	if got := strings.Count(body, `class="badge agent"`); got != 1 {
+	if got := strings.Count(body, `class="badge badge-agent"`); got != 1 {
 		t.Errorf("agent badges = %d, want 1 (the operator's own run stays unbadged)\n%s", got, body)
 	}
 	for _, want := range []string{
 		`title="opened by the machine"`,
-		`data-blocked-key="p/spawned">blocked</span>`,
+		`<span class="badge badge-fail">Blocked</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dash missing %q", want)
@@ -194,11 +194,11 @@ func TestRunPageRendersACaptureChain(t *testing.T) {
 	body := getRunPage(t, s, "/run/alpha/fix-ci")
 
 	for _, want := range []string{
-		`<h2>provenance</h2>`,
+		`<h2>Provenance</h2>`,
 		`href="/run/alpha/design-only-spawn"`,
 		`promoted to`,
 		`captured`,
-		`class="badge agent"`,
+		`class="badge badge-agent"`,
 		`>none<`,
 	} {
 		if !strings.Contains(body, want) {
@@ -238,7 +238,7 @@ func TestRunPageRendersAMachineWalkOpen(t *testing.T) {
 	}, nil)
 	body := getRunPage(t, s, "/run/alpha/fix-ci")
 
-	for _, want := range []string{"opened by a machine walk", `class="badge agent"`, `>dynamic<`} {
+	for _, want := range []string{"opened by a machine walk", `class="badge badge-agent"`, `>dynamic<`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("machine-walk open missing %q\nbody:\n%s", want, body)
 		}

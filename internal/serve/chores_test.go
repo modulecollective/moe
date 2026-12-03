@@ -51,10 +51,10 @@ func TestChorePageRendersDefinition(t *testing.T) {
 	body := rr.Body.String()
 	for _, want := range []string{
 		"alpha/readme-refresh",
-		"workflow sdlc",
+		`<span class="badge">sdlc</span>`,
 		"README.md",
 		"refresh the readme",
-		`<span class="badge live">due</span>`,
+		`<span class="status-label">Due</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q\n%s", want, body)
@@ -91,7 +91,7 @@ func TestChorePageNamesWhatAChoreIsWaitingOn(t *testing.T) {
 	}
 	body := rr.Body.String()
 	for _, want := range []string{
-		"waiting — open run readme-refresh-2026-05-20",
+		`<span class="status-label">Waiting</span><span class="status-detail">Open run readme-refresh-2026-05-20</span>`,
 		`href="/run/alpha/readme-refresh-2026-05-20"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -144,9 +144,9 @@ func TestNewChoreVMWaitingPrecedence(t *testing.T) {
 		mut  func(*chore.State)
 		want string
 	}{
-		{"open-run", func(st *chore.State) { st.OpenRun = "r1" }, "open run r1"},
-		{"cooldown", func(st *chore.State) { st.CooldownBlocking = true; st.NextEligible = next }, "cooling down until "},
-		{"not-due", func(st *chore.State) {}, "not due"},
+		{"open-run", func(st *chore.State) { st.OpenRun = "r1" }, "Open run r1"},
+		{"cooldown", func(st *chore.State) { st.CooldownBlocking = true; st.NextEligible = next }, "Cooling down until "},
+		{"not-due", func(st *chore.State) {}, "Not due"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -220,7 +220,7 @@ func TestChorePageNextEligibleIsLocal(t *testing.T) {
 	want := next.In(fz).Format("2006-01-02 15:04 MST")
 	// Both the next-eligible row and the disabled-open banner, which
 	// reuses the same string.
-	if !strings.Contains(body, want) || !strings.Contains(body, "cooling down until "+want) {
+	if !strings.Contains(body, want) || !strings.Contains(body, "Cooling down until "+want) {
 		t.Errorf("page missing local stamp %q\n%s", want, body)
 	}
 	if strings.Contains(body, next.Format("2006-01-02 15:04 MST")) {

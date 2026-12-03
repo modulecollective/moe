@@ -1,24 +1,5 @@
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>Agent default changed — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a> → agent default</div>
-    </div>
-    {{template "headeractions" .Header}}
-  </header>
-
-  <div class="agent-retry">
-    <p role="status">{{.Page}}</p>
-    {{template "agent_control.html" .Header.Agent}}
-  </div>
-  <p><a href="/">Return to dashboard</a></p>
-</main>
-</body>
-</html>
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Agent default changed</h1></div></div></header>
+<p class="error" role="status">{{.Error}} Choose again below.</p>
+<div class="settings">{{template "segmented" .Agent}}</div>
+{{template "shell_close" $.Shell}}{{end}}

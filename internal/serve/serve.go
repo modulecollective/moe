@@ -273,6 +273,9 @@ type WorkflowUI struct {
 	// pipeline. Per-run pages use Perpetual to decide whether close is
 	// a routine idle-page chip or only a live-child lifecycle affordance.
 	Close bool
+	// Control reports that the workflow's runs take run controls (pause,
+	// hand off, park, finish, merge hold), so its action bar carries them.
+	Control bool
 }
 
 // Server owns the HTTP listener and the registry of background jobs.
@@ -301,6 +304,10 @@ type Server struct {
 	stopped bool
 	// now is the clock Handler times requests with; a seam for tests.
 	now func() time.Time
+	// hub carries the live channel's change signals (hub.go); navCache
+	// holds the board snapshot the shell's nav renders (shell.go).
+	hub      *hub
+	navCache navCache
 }
 
 //go:embed templates/*.html static/*
@@ -321,7 +328,7 @@ func New(opts Options) (*Server, error) {
 
 	addr := resolveAddr(opts.Addr, opts.Port)
 
-	tmpl, err := template.New("").Funcs(template.FuncMap{"tip": tip}).ParseFS(assets, "templates/*.html")
+	tmpl, err := template.New("").Funcs(template.FuncMap{"tip": tip, "dict": dict, "status": displayStatus, "sentence": sentence}).ParseFS(assets, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("serve: parse templates: %w", err)
 	}
@@ -335,7 +342,10 @@ func New(opts Options) (*Server, error) {
 		heartbeat: newHeartbeat(),
 		activity:  newActivity(opts.Root, os.Getpid(), addr, opts.Dynamic, time.Now()),
 		now:       time.Now,
+		hub:       newHub(),
 	}
+	s.hub.sample = s.boardSample
+	s.hub.onBoard = s.refreshSnapshot
 	if gate, ok := opts.Heartbeat.(interface {
 		SetJournalWriteGate(func(func() error) error)
 	}); ok {
@@ -433,7 +443,12 @@ func (s *Server) Handler() http.Handler {
 		start := s.now()
 		rec := &statusRecorder{ResponseWriter: w}
 		routed.ServeHTTP(rec, r)
-		if elapsed := s.now().Sub(start); elapsed > slowRequest {
+		// A write's redirect must not render the board from before it.
+		if r.Method == http.MethodPost {
+			s.staleSnapshot()
+		}
+		// A held event stream is long by design.
+		if elapsed := s.now().Sub(start); elapsed > slowRequest && r.URL.Path != "/events" {
 			s.logf("slow: %s %s %d %s", r.Method, r.URL.Path, rec.status(), elapsed.Round(time.Millisecond))
 		}
 	})
@@ -580,6 +595,9 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 		jobsCancel()
 		<-jobsDone
 	}
+	// Held event streams return now, so graceful shutdown does not wait
+	// them out.
+	s.hub.close()
 	httpCtx, httpCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer httpCancel()
 	if err := srv.Shutdown(httpCtx); err != nil {
@@ -600,6 +618,9 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 func (s *Server) registerRoutes() {
 	s.router.HandleFunc("/", s.handleDash)
 	s.router.HandleFunc("/chat", s.handleConversation)
+	// The live channel: change signals only (hub.go).
+	s.router.HandleFunc("GET /events", s.handleEvents)
+	s.router.HandleFunc("GET /search", s.handleSearch)
 	s.router.Handle("/chat/api/", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleConversationAPI)))
 	// Both capture doors run through one handler keyed by workflow; the
 	// form, validation and open are identical either side of the kind.
@@ -736,14 +757,14 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "dash not configured (Options.GatherDash is nil)", http.StatusInternalServerError)
 		return
 	}
-	rows, projectCount, activeProjects, histogram, err := s.opts.GatherDash("")
-	if err != nil {
-		s.logf("dash gather: %v", err)
-		http.Error(w, "dash error: "+err.Error(), http.StatusInternalServerError)
+	now := time.Now().UTC()
+	snap := s.boardSnapshot(now)
+	if snap.err != nil {
+		http.Error(w, "dash error: "+snap.err.Error(), http.StatusInternalServerError)
 		return
 	}
-	now := time.Now().UTC()
-	vm := newDashVM(now, rows, projectCount, activeProjects, histogram, completedCap(r))
+	rows := snap.rows
+	vm := newDashVM(now, rows, snap.projectCount, snap.activeProjects, completedCap(r))
 	if r.URL.Query().Get("fragment") != "" {
 		// A show-more fetch wants COMPLETED rows and nothing else.
 		s.render(w, r, "completed_chunk.html", vm.Completed)
@@ -751,10 +772,8 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 	}
 	// From memory, not from the state file: serve holds the record, and a
 	// round trip through its own snapshot would only add a beat of lag.
-	vm.Serve = s.activity.panel(now)
-	vm.Pulse = s.pulseView(now, rows)
-	vm.InputCount = s.openPingCount("")
-	s.renderPage(w, r, "dash.html", vm)
+	vm.Status = s.boardStatus(now, rows)
+	s.renderPage(w, r, "dash.html", pageMeta{Title: "Board", Current: "board"}, vm)
 }
 
 // handleServePage renders the heartbeat's trace: the process status, a
@@ -763,29 +782,84 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 // single operator, at most 50 events, so one page and one scan beat a
 // per-project filter.
 func (s *Server) handleServePage(w http.ResponseWriter, r *http.Request) {
-	s.renderPage(w, r, "serve.html", s.activity.panel(time.Now().UTC()))
-}
-
-type headerVM struct {
-	Clock      string
-	Agent      agentVM
-	RefreshURL string
-}
-
-func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, name string, page any) {
-	now := time.Now()
-	refresh := "/run-status?header=1"
-	switch name {
-	case "dash.html", "project_hub.html", "serve.html", "input.html", "usage.html":
-		refresh = "/run-status"
-	}
-	s.render(w, r, name, struct {
-		Header headerVM
-		Page   any
-	}{
-		Header: headerVM{Clock: dash.Clock(now), Agent: defaultAgentView(s.opts.Root, now), RefreshURL: refresh},
-		Page:   page,
+	panel := s.activity.panel(time.Now().UTC())
+	s.renderPage(w, r, "serve.html", pageMeta{Title: "Serve", Current: "serve"}, serveVM{
+		Panel:  panel,
+		Status: serveStatus(panel),
+		Agent:  agentSetting(defaultAgentView(s.opts.Root, time.Now())),
+		Sweeps: sweepSwitch(panel.Pause),
 	})
+}
+
+// serveVM is the serve page: the machine's settings, then the trace.
+type serveVM struct {
+	Panel  servePanelVM
+	Status statusVM
+	Agent  segmentedVM
+	Sweeps switchVM
+}
+
+// serveStatus is the serve page's and the Board's status line: armed or
+// not, then the next sweep and uptime, then whatever is wrong.
+func serveStatus(p servePanelVM) statusVM {
+	st := statusVM{Label: "Unarmed", Dot: "dot-idle"}
+	if p.Armed {
+		st.Label, st.Dot = "Armed", "dot-live"
+	}
+	var detail []string
+	if p.NextSweep != "" {
+		detail = append(detail, "Next sweep "+p.NextSweep)
+	}
+	detail = append(detail, "Up "+p.Up)
+	if p.Host != "" {
+		detail = append(detail, sentence(p.Host))
+	}
+	if p.LastTick != "" {
+		detail = append(detail, "Last tick "+p.LastTick)
+	}
+	ex := serveExceptions(p)
+	switch {
+	case p.Pause.Error != "":
+		ex = append([]string{"automatic sweep pause unavailable"}, ex...)
+	case p.Pause.Active:
+		ex = append([]string{p.Pause.Summary}, ex...)
+	}
+	if len(ex) > 0 {
+		st.Dot = "dot-warn"
+		detail = append(detail, sentence(strings.Join(ex, " · ")))
+	}
+	st.Detail = strings.Join(detail, " · ")
+	return st
+}
+
+// serveExceptions are what is wrong in the serve cluster, in the CLI
+// banner's order: paused projects, failing sweeps, a stopped git
+// operation, the push queue and its failure.
+func serveExceptions(p servePanelVM) []string {
+	var out []string
+	if p.Paused > 0 {
+		out = append(out, strconv.Itoa(p.Paused)+" paused")
+	}
+	if p.Failing > 0 {
+		out = append(out, strconv.Itoa(p.Failing)+" failing")
+	}
+	if p.GitPaused.Item != "" {
+		out = append(out, p.GitPaused.Item)
+	}
+	if p.Push.Item != "" {
+		out = append(out, p.Push.Item)
+	}
+	return out
+}
+
+// boardStatus is the Board header's status line.
+func (s *Server) boardStatus(now time.Time, rows []dash.Row) boardStatusVM {
+	pulse := s.pulseView(now, rows)
+	vm := boardStatusVM{Serve: serveStatus(s.activity.panel(now)), LastRun: pulse.LastRun, Quota: pulse.Quota}
+	if last := dash.LastPulse(rows); last != nil {
+		vm.LastWhen, _ = relTime(now, last.When)
+	}
+	return vm
 }
 
 // render runs a named template with data and surfaces template

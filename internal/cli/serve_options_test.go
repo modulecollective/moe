@@ -55,7 +55,7 @@ func TestServeOptionsRendersRealWiring(t *testing.T) {
 	if !strings.Contains(choreBody, "readme-refresh") {
 		t.Errorf("chore page missing its own name:\n%s", choreBody)
 	}
-	if !strings.Contains(choreBody, `<span class="badge live">due</span>`) {
+	if !strings.Contains(choreBody, `<span class="status-label">Due</span>`) {
 		t.Errorf("chore page should show the due badge:\n%s", choreBody)
 	}
 }

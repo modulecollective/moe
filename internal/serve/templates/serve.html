@@ -1,23 +1,12 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>serve — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a> → serve</div>
-    </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  {{template "pause_control.html" .Pause}}
-  {{template "servepanel" .}}
-</main>
-</body>
-</html>
-{{end}}
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">
+  <div class="page-head-row">
+    <div class="page-title"><h1>Serve</h1>{{template "serve_status" .}}</div>
+  </div>
+</header>
+{{template "serve_settings" .}}
+{{template "servepanel" .Panel}}
+{{template "shell_close" $.Shell}}{{end}}
+{{define "serve_status"}}<p class="status-line" id="serve-status" data-live>{{template "status" .Status}}</p>{{end}}
+{{define "serve_settings"}}<div class="settings" id="actions" data-live>{{template "switch" .Sweeps}}{{template "segmented" .Agent}}</div>{{end}}
+{{define "serve.html:live"}}{{with .Page}}{{template "serve_status" .}}{{template "serve_settings" .}}{{template "servepanel" .Panel}}{{end}}{{end}}

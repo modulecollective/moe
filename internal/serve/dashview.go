@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
@@ -52,7 +51,8 @@ type dashRowVM struct {
 	Project string
 	Run     string
 	Note    template.HTML // escaped note with lineage targets linkified (noteHTML)
-	When    string        // dash.HumanAgo output
+	// WhenText / WhenTitle are the row's time as relTime prints it.
+	WhenText, WhenTitle string
 	// URL is where the row's slug links. Runs, ideas and intents go to
 	// /run/; a chore registration goes to /chore/. Shared row templates
 	// use this rather than building the path themselves.
@@ -61,8 +61,9 @@ type dashRowVM struct {
 	// AgentTitle names the ride level when the journal recorded one.
 	Agent      bool
 	AgentTitle string
-	// Control is the row's live and control overlay (dash.Row.Control).
-	Control      string
+	// Status is the row's live and control overlay (dash.Row.Control) in
+	// the status display's words.
+	Status       statusVM
 	StageBlocked bool
 }
 
@@ -73,120 +74,6 @@ func agentMark(r dash.Row) (bool, string) {
 		return true, "opened by the machine"
 	}
 	return false, ""
-}
-
-// bannerArtVM is the shared banner-art block both the home dash and a
-// project hub draw between the banner and the run sections: the daily
-// activity histogram, its last column capped with a star while a session
-// is open. Embedded in dashVM and hubVM so the {{define "bannerart"}}
-// partial renders the same way on both pages.
-type bannerArtVM struct {
-	// Histogram is the trailing-window fallback for first paint.
-	Histogram []template.HTML
-	Activity  *activityChartVM
-}
-
-const activityMaxHeight = dash.HistRows * 8
-
-type activityCell struct {
-	Glyph string `json:"glyph"`
-	Class string `json:"class,omitempty"`
-}
-
-type activityColumn [dash.HistRows]activityCell
-
-type activityChartVM struct {
-	Counts  []int                                     `json:"counts"`
-	Live    bool                                      `json:"live"`
-	Columns *[2][activityMaxHeight + 1]activityColumn `json:"columns"`
-}
-
-// The first day fixes the scale so the second day's count directly selects
-// its height. The browser uses the second table only for a live today.
-var activityColumns = func() [2][activityMaxHeight + 1]activityColumn {
-	var columns [2][activityMaxHeight + 1]activityColumn
-	for mode := range columns {
-		for height := range columns[mode] {
-			spans := dash.HistogramSpans(dash.BuildActivityHistogram([]int{activityMaxHeight, height}, mode == 1))
-			for row := range dash.HistRows {
-				last := spans[row][len(spans[row])-1]
-				glyph, _ := utf8.DecodeLastRuneInString(last.Text)
-				columns[mode][height][row] = activityCell{Glyph: string(glyph), Class: artClass(last.Band)}
-			}
-		}
-	}
-	return columns
-}()
-
-// artClass is the web half of the band mapping: one CSS class per band,
-// each pointing at an --art-* custom property. BandNone is the padding
-// between glyphs and stays bare — a class per space would triple the
-// markup for no paint.
-func artClass(b dash.Band) string {
-	switch b {
-	case dash.BandDim:
-		return "art-dim"
-	case dash.BandMid:
-		return "art-mid"
-	case dash.BandBright:
-		return "art-bright"
-	case dash.BandPlasma:
-		return "art-plasma"
-	case dash.BandStar:
-		return "art-star"
-	}
-	return ""
-}
-
-// artHTML renders one art line's spans as markup. Span text is escaped
-// even though the glyph set is entirely builder-owned (no user content
-// reaches an art line) — the art is written into the page as HTML now,
-// so the escape is what keeps that true if a builder ever grows a glyph
-// with meaning in HTML.
-func artHTML(spans []dash.Span) template.HTML {
-	var b strings.Builder
-	for _, sp := range spans {
-		class := artClass(sp.Band)
-		if class != "" {
-			b.WriteString(`<span class="`)
-			b.WriteString(class)
-			b.WriteString(`">`)
-		}
-		template.HTMLEscape(&b, []byte(sp.Text))
-		if class != "" {
-			b.WriteString(`</span>`)
-		}
-	}
-	return template.HTML(b.String())
-}
-
-// artLines renders a whole art block — one HTML string per line, ready
-// for the <pre>.
-func artLines(spans [][]dash.Span) []template.HTML {
-	out := make([]template.HTML, len(spans))
-	for i, line := range spans {
-		out[i] = artHTML(line)
-	}
-	return out
-}
-
-// newBannerArt builds the banner-art block from the (already
-// project-scoped, if filtering) dash rows and daily activity counts.
-// Both the fallback and the browser chart use this snapshot's liveness.
-func newBannerArt(rows []dash.Row, histogram []int) bannerArtVM {
-	live := dash.Live(rows)
-	fallback := histogram[max(len(histogram)-dash.HistDays, 0):]
-	vm := bannerArtVM{
-		Histogram: artLines(dash.HistogramSpans(dash.BuildActivityHistogram(fallback, live))),
-	}
-	if len(histogram) > 0 {
-		vm.Activity = &activityChartVM{
-			Counts:  histogram[max(len(histogram)-dash.HistMaxDays, 0):],
-			Live:    live,
-			Columns: &activityColumns,
-		}
-	}
-	return vm
 }
 
 // completedVM is one COMPLETED section: the rows that fit the requested
@@ -235,10 +122,12 @@ func newRowBuckets(now time.Time, rows []dash.Row, topCap int) rowBuckets {
 			Project:      r.Project,
 			Run:          r.Run,
 			Note:         noteHTML(r.Project, r.Note),
-			When:         dash.HumanAgo(now, r.When),
 			URL:          rowURL(r),
-			Control:      r.Control,
+			Status:       displayStatus(r.Control),
 			StageBlocked: r.StageBlocked,
+		}
+		if r.Bucket != dash.BucketIntents && r.Bucket != dash.BucketChores {
+			row.WhenText, row.WhenTitle = relTime(now, r.When)
 		}
 		row.Agent, row.AgentTitle = agentMark(r)
 		switch r.Bucket {
@@ -290,6 +179,8 @@ type servePanelVM struct {
 	// the ordinary board, which is what keeps the cluster line unchanged
 	// for an operator who never sets one.
 	Paused int
+	// Failing counts the project rows whose last sweep failed.
+	Failing int
 	// Cluster is the serve status the dash's PULSE section leads with —
 	// the same line, byte for byte, that the CLI dash's section carries.
 	Cluster string
@@ -447,6 +338,7 @@ func (a *activity) panel(now time.Time) servePanelVM {
 		}
 		vm.Projects = append(vm.Projects, line)
 	}
+	vm.Failing = failing
 	vm.Cluster = dash.ServeCluster(vm.Armed, vm.Up, vm.Host, vm.NextSweep,
 		dash.ModeCounts{Paused: vm.Paused}, failing)
 	// Git's current queue outranks historical push outcomes, including a
@@ -616,16 +508,22 @@ func eventRunURL(ev activityEvent) string {
 // buckets as the CLI dash; COMPLETED arrives pre-capped so the template
 // needs no slice math.
 type dashVM struct {
-	bannerArtVM
 	rowBuckets
 	Serve          servePanelVM
 	Pulse          pulseVM
 	ProjectCount   int
 	ActiveProjects int
-	// InputCount is how many questions are waiting on an answer. The
-	// header links the queue only when this is non-zero — a count where
-	// there is something to count, not a permanent landmark.
-	InputCount int
+	// Status is the board's status line: serve's state, the last sweep and
+	// quota admission.
+	Status boardStatusVM
+}
+
+// boardStatusVM is the Board header's status line.
+type boardStatusVM struct {
+	Serve    statusVM
+	LastRun  string
+	LastWhen string
+	Quota    string
 }
 
 // rowURL is where a dash row's slug links. Only a chore row differs: it
@@ -637,9 +535,8 @@ func rowURL(r dash.Row) string {
 	return "/run/" + r.Project + "/" + r.Run
 }
 
-func newDashVM(now time.Time, rows []dash.Row, projectCount, activeProjects int, histogram []int, topCap int) dashVM {
+func newDashVM(now time.Time, rows []dash.Row, projectCount, activeProjects int, topCap int) dashVM {
 	return dashVM{
-		bannerArtVM:    newBannerArt(rows, histogram),
 		rowBuckets:     newRowBuckets(now, rows, topCap),
 		ProjectCount:   projectCount,
 		ActiveProjects: activeProjects,

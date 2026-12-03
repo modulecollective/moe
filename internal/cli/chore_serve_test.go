@@ -93,7 +93,7 @@ func TestServeChoreCreateEditDelete(t *testing.T) {
 
 	// Edit: the form is prefilled; a save lands one commit.
 	form := do(t, h, "GET", "/chore/moe/new/edit", nil)
-	if form.Code != http.StatusOK || !strings.Contains(form.Body.String(), `value="30d"`) || !strings.Contains(form.Body.String(), `/chore/moe/new/delete`) {
+	if form.Code != http.StatusOK || !strings.Contains(form.Body.String(), `value="30d"`) || !strings.Contains(page.Body.String(), `/chore/moe/new/delete`) {
 		t.Fatalf("edit form: %d", form.Code)
 	}
 	rr = do(t, h, "POST", "/chore/moe/new/edit", url.Values{"cadence": {"30d"}, "cooldown": {"7d"}, "prompt": {"# new\n"}})

@@ -86,7 +86,7 @@ func (s *Server) handleLoreIndex(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	sort.Slice(vm.Entries, func(i, j int) bool { return vm.Entries[i].Name < vm.Entries[j].Name })
-	s.renderPage(w, r, "lore_index.html", vm)
+	s.renderPage(w, r, "lore_index.html", pageMeta{Title: "Lore", Current: "lore"}, vm)
 }
 
 // handleLoreEntry renders a single lore/*.md entry.
@@ -117,14 +117,23 @@ func (s *Server) handleLoreEntry(w http.ResponseWriter, r *http.Request) {
 		Title:       title,
 		AppliesWhen: front["applies-when"],
 		Crumbs: []crumb{
-			{Label: "dashboard", Href: "/"},
-			{Label: "lore", Href: "/lore"},
+			{Label: "Lore", Href: "/lore"},
 			{Label: name},
 		},
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
 		Body: template.HTML(md.Render(body, resolve)),
 	}
-	s.renderPage(w, r, "doc.html", vm)
+	s.renderDoc(w, r, vm)
+}
+
+// renderDoc renders a rendered-markdown page: its crumbs are the path, its
+// title the doc's own.
+func (s *Server) renderDoc(w http.ResponseWriter, r *http.Request, vm docVM) {
+	current := "lore"
+	if len(vm.Crumbs) > 0 && vm.Crumbs[0].Label == "Projects" {
+		current = "project:" + vm.Crumbs[1].Label
+	}
+	s.renderPage(w, r, "doc.html", pageMeta{Title: vm.Title, Crumbs: vm.Crumbs, Current: current}, vm)
 }
 
 // --- projects ---------------------------------------------------------
@@ -134,43 +143,43 @@ type projectsIndexVM struct {
 }
 
 type projectItemVM struct {
-	ID string
-	projectSettingsVM
+	ID       string
+	Mode     string
+	Ship     string
 	Runs     int
 	Chores   int
 	Topics   int
 	TwinDocs int
 }
 
-type projectSettingsVM struct {
-	Mode projectSettingVM
-	Ship projectSettingVM
-}
-
-type projectSettingVM struct {
-	Project   string
-	Field     string
-	Current   string
-	Choices   []string
-	FromIndex bool
-}
-
-func newProjectSettings(projectID string, md *project.Metadata, fromIndex bool) projectSettingsVM {
-	mode := projectSettingVM{Project: projectID, Field: "mode", Current: string(project.ModeOf(md)), FromIndex: fromIndex}
-	ship := projectSettingVM{Project: projectID, Field: "ship", Current: string(project.ShipOf(md)), FromIndex: fromIndex}
-	// The settings writers only accept registered projects.
-	if projectID == project.RootID {
-		mode.Choices = []string{mode.Current}
-		ship.Choices = []string{ship.Current}
-	} else {
-		for _, choice := range project.Modes {
-			mode.Choices = append(mode.Choices, string(choice))
-		}
-		for _, choice := range project.Ships {
-			ship.Choices = append(ship.Choices, string(choice))
-		}
+// shipLabel is a ship route's display word.
+func shipLabel(s string) string {
+	if s == string(project.ShipPR) {
+		return "PR"
 	}
-	return projectSettingsVM{Mode: mode, Ship: ship}
+	return sentence(s)
+}
+
+// projectSettings are the hub's mode and ship segmented controls. The root
+// project's settings are fixed: the writers accept registered projects only,
+// so it shows its one value as the only segment.
+func projectSettings(projectID string, md *project.Metadata) []segmentedVM {
+	mode := segmentedVM{ID: "project-mode", Name: "Mode", Action: "/projects/" + projectID + "/mode", Field: "mode"}
+	ship := segmentedVM{ID: "project-ship", Name: "Ship", Action: "/projects/" + projectID + "/ship", Field: "ship"}
+	curMode, curShip := string(project.ModeOf(md)), string(project.ShipOf(md))
+	modes, ships := project.Modes, project.Ships
+	if projectID == project.RootID {
+		modes, ships = []project.Mode{project.ModeOf(md)}, []project.ShipMode{project.ShipOf(md)}
+	}
+	for _, m := range modes {
+		mode.add(string(m), sentence(string(m)), curMode, tip(string(m)))
+	}
+	for _, sh := range ships {
+		ship.add(string(sh), shipLabel(string(sh)), curShip, tip(string(sh)))
+	}
+	mode.Help = tip(curMode)
+	ship.Help = tip(curShip)
+	return []segmentedVM{mode, ship}
 }
 
 // handleProjectsIndex lists registered projects with cheap counts. No
@@ -186,32 +195,39 @@ func (s *Server) handleProjectsIndex(w http.ResponseWriter, r *http.Request) {
 	var vm projectsIndexVM
 	for _, p := range mds {
 		vm.Projects = append(vm.Projects, projectItemVM{
-			ID:                p.ID,
-			projectSettingsVM: newProjectSettings(p.ID, p, true),
-			Runs:              runCounts[p.ID],
-			Chores:            choreCounts[p.ID],
-			Topics:            countMarkdown(s.knowledgeTopicsDir(p.ID)),
-			TwinDocs:          countMarkdown(twin.Dir(s.opts.Root, p.ID)),
+			ID:       p.ID,
+			Mode:     sentence(string(project.ModeOf(p))),
+			Ship:     shipLabel(string(project.ShipOf(p))),
+			Runs:     runCounts[p.ID],
+			Chores:   choreCounts[p.ID],
+			Topics:   countMarkdown(s.knowledgeTopicsDir(p.ID)),
+			TwinDocs: countMarkdown(twin.Dir(s.opts.Root, p.ID)),
 		})
 	}
-	s.renderPage(w, r, "projects_index.html", vm)
+	s.renderPage(w, r, "projects_index.html", pageMeta{Title: "Projects", Current: "projects"}, vm)
 }
 
 type hubVM struct {
-	// bannerArtVM carries the project-scoped histogram and star the
-	// "bannerart" partial draws under the header, same as the home dash.
-	bannerArtVM
 	// rowBuckets is the same Active/Intents/Chores/Backlog/Completed split the
 	// home dash renders, over this project's rows alone.
 	rowBuckets
-	Project string
-	projectSettingsVM
+	Project  string
+	Settings []segmentedVM
+	// Live marks a session open now in this project.
+	Live         bool
 	HasKnowledge bool
 	TopicCount   int
 	// InputCount is this project's open questions, matching what the
-	// header's link opens (/input?project=…).
+	// status line's link opens (/input?project=…).
 	InputCount int
 	Twin       []twinDocVM
+	Composer   composerVM
+}
+
+// composerVM is the page composer: the subject line its sends lead with.
+type composerVM struct {
+	Subject     string
+	Placeholder string
 }
 
 type twinDocVM struct {
@@ -237,15 +253,20 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	vm := hubVM{Project: projectID}
 	if s.opts.GatherDash != nil {
-		rows, _, _, histogram, err := s.opts.GatherDash(projectID)
-		if err != nil {
-			http.Error(w, "hub gather: "+err.Error(), http.StatusInternalServerError)
+		// The hub's rows are the board snapshot's, filtered: the same
+		// rows a scoped gather returns, and the page's only gather.
+		snap := s.boardSnapshot(now)
+		if snap.err != nil {
+			http.Error(w, "hub gather: "+snap.err.Error(), http.StatusInternalServerError)
 			return
 		}
-		// The snapshot is already scoped to projectID, so every row
-		// belongs here — no re-filter — and the histogram and its star
-		// reflect this project alone.
-		vm.bannerArtVM = newBannerArt(rows, histogram)
+		var rows []dash.Row
+		for _, row := range snap.rows {
+			if row.Project == projectID {
+				rows = append(rows, row)
+			}
+		}
+		vm.Live = dash.Live(rows)
 		vm.rowBuckets = newRowBuckets(now, rows, completedCap(r))
 	}
 
@@ -264,7 +285,8 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.logf("project hub %s: read settings: %v", projectID, err)
 	}
-	vm.projectSettingsVM = newProjectSettings(projectID, pmd, false)
+	vm.Settings = projectSettings(projectID, pmd)
+	vm.Composer = composerVM{Subject: "project " + projectID, Placeholder: "Message MoE about " + projectID}
 	vm.TopicCount = countMarkdown(s.knowledgeTopicsDir(projectID))
 	if _, err := os.Stat(filepath.Join(s.knowledgeDir(projectID), "index.md")); err == nil {
 		vm.HasKnowledge = true
@@ -275,7 +297,7 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		slug := strings.TrimSuffix(name, ".md")
 		vm.Twin = append(vm.Twin, twinDocVM{Name: slug})
 	}
-	s.renderPage(w, r, "project_hub.html", vm)
+	s.renderPage(w, r, "project_hub.html", pageMeta{Title: projectID, Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID}}, Current: "project:" + projectID, Composer: true}, vm)
 }
 
 // handleProjectMode sets the explicit mode selected on the index or hub.
@@ -328,11 +350,7 @@ func (s *Server) handleProjectShip(w http.ResponseWriter, r *http.Request) {
 }
 
 func redirectAfterProjectSetting(w http.ResponseWriter, r *http.Request, projectID string) {
-	destination := "/projects/" + projectID
-	if r.PostFormValue("from") == "projects" {
-		destination = "/projects"
-	}
-	http.Redirect(w, r, destination, http.StatusSeeOther)
+	http.Redirect(w, r, "/projects/"+projectID, http.StatusSeeOther)
 }
 
 // --- knowledge --------------------------------------------------------
@@ -386,7 +404,7 @@ func (s *Server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 		slug := strings.TrimSuffix(name, ".md")
 		vm.Topics = append(vm.Topics, topicItemVM{Name: slug})
 	}
-	s.renderPage(w, r, "knowledge_index.html", vm)
+	s.renderPage(w, r, "knowledge_index.html", pageMeta{Title: "Knowledge", Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: "Knowledge"}}, Current: "project:" + projectID}, vm)
 }
 
 // handleKnowledgeTopic renders one topics/*.md.
@@ -415,16 +433,15 @@ func (s *Server) handleKnowledgeTopic(w http.ResponseWriter, r *http.Request) {
 	vm := docVM{
 		Title: topic,
 		Crumbs: []crumb{
-			{Label: "dashboard", Href: "/"},
-			{Label: "projects", Href: "/projects"},
+			{Label: "Projects", Href: "/projects"},
 			{Label: projectID, Href: "/projects/" + projectID},
-			{Label: "knowledge", Href: "/projects/" + projectID + "/knowledge"},
+			{Label: "Knowledge", Href: "/projects/" + projectID + "/knowledge"},
 			{Label: topic},
 		},
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
 		Body: template.HTML(md.Render(body, resolve)),
 	}
-	s.renderPage(w, r, "doc.html", vm)
+	s.renderDoc(w, r, vm)
 }
 
 // handleTwinDoc renders one digital-twin/*.md.
@@ -450,15 +467,14 @@ func (s *Server) handleTwinDoc(w http.ResponseWriter, r *http.Request) {
 	vm := docVM{
 		Title: doc,
 		Crumbs: []crumb{
-			{Label: "dashboard", Href: "/"},
-			{Label: "projects", Href: "/projects"},
+			{Label: "Projects", Href: "/projects"},
 			{Label: projectID, Href: "/projects/" + projectID},
 			{Label: doc},
 		},
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
 		Body: template.HTML(md.Render(body, resolve)),
 	}
-	s.renderPage(w, r, "doc.html", vm)
+	s.renderDoc(w, r, vm)
 }
 
 // --- helpers ----------------------------------------------------------
@@ -494,11 +510,11 @@ func (s *Server) runChoreCounts() (runs, chores map[string]int) {
 	if s.opts.GatherDash == nil {
 		return runs, chores
 	}
-	rows, _, _, _, err := s.opts.GatherDash("")
-	if err != nil {
+	snap := s.boardSnapshot(time.Now())
+	if snap.err != nil {
 		return runs, chores
 	}
-	for _, row := range rows {
+	for _, row := range snap.rows {
 		if row.Bucket == dash.BucketChores {
 			chores[row.Project]++
 		} else {

@@ -20,12 +20,12 @@ func TestConversationPageAndNavigationAreAvailableWithoutExecution(t *testing.T)
 		t.Fatalf("page: %d %s", response.Code, response.Body.String())
 	}
 	body := response.Body.String()
-	for _, want := range []string{`id="moe-message"`, `id="moe-earlier"`, `id="moe-stop"`, `<span aria-current="page">chat</span>`, `id="moe-status"`, `href="/"`, `/static/moe.js`, `/static/moe.css`, `Message MoE`, `Enter to send`} {
+	for _, want := range []string{`id="moe-message"`, `id="moe-earlier"`, `id="moe-primary"`, `href="/chat" aria-current="page"`, `id="moe-live"`, `id="moe-model"`, `href="/"`, `/static/moe.js`, `/static/moe.css`, `Message MoE`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}
 	}
-	if strings.Contains(body, "moe-navigation") || strings.Contains(body, "moe-board-link") {
+	if strings.Contains(body, "moe-navigation") || strings.Contains(body, "moe-board-link") || strings.Contains(body, "Enter to send") {
 		t.Fatal("conversation rendered its old navigation")
 	}
 	if response.Header().Get("Cache-Control") != "no-store" {

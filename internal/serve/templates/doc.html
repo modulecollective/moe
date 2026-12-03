@@ -1,30 +1,5 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>{{.Title}} — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub">
-        {{range $i, $c := .Crumbs}}{{if $i}} → {{end}}{{if $c.Href}}<a href="{{$c.Href}}">{{$c.Label}}</a>{{else}}{{$c.Label}}{{end}}{{end}}
-      </div>
-    </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  {{if .AppliesWhen}}<p class="meta applies-when">applies when: {{.AppliesWhen}}</p>{{end}}
-  <p class="meta">
-    {{if .Meta.Created}}created {{.Meta.Created}}{{end}}
-    {{if .Meta.Updated}}· updated {{.Meta.Updated}}{{end}}
-    {{if .Meta.RunLink}}· <a href="{{.Meta.RunLink}}">{{.Meta.Run}}</a>{{end}}
-  </p>
-  <article class="doc">{{.Body}}</article>
-</main>
-</body>
-</html>
-{{end}}
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>{{.Title}}</h1>
+  <p class="status-line">{{with .AppliesWhen}}Applies when {{.}}{{end}}{{if and .AppliesWhen (or .Meta.Created .Meta.Updated)}} · {{end}}{{with .Meta.Created}}Created {{.}}{{end}}{{with .Meta.Updated}} · Updated {{.}}{{end}}{{if .Meta.RunLink}} · <a href="{{.Meta.RunLink}}">{{.Meta.Run}}</a>{{end}}</p></div></div></header>
+<article class="prose">{{.Body}}</article>
+{{template "shell_close" $.Shell}}{{end}}

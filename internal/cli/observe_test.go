@@ -163,7 +163,7 @@ func TestServeContinuationEligibility(t *testing.T) {
 				if rr.Code != 200 || !strings.Contains(body, `id="run-status"`) || !strings.Contains(body, "owner:") {
 					t.Fatalf("live=%v: status = %d %s", live, rr.Code, body)
 				}
-				if got := strings.Contains(body, "continue the conversation at a terminal:"); got != (want != "") || (want != "" && !strings.Contains(body, want)) {
+				if got := strings.Contains(body, "Continue at a terminal:"); got != (want != "") || (want != "" && !strings.Contains(body, want)) {
 					t.Errorf("live=%v: continuation guidance = %s", live, body)
 				}
 			}

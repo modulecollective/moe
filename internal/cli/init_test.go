@@ -88,11 +88,11 @@ func TestRunInitWithDevNullStdinLeavesStaged(t *testing.T) {
 		t.Fatalf("fresh init GET / = %d: %s", response.Code, response.Body.String())
 	}
 	for _, section := range []string{"active", "intents", "chores", "backlog"} {
-		if !strings.Contains(response.Body.String(), section+` <span class="count">(0)</span>`) {
+		if !strings.Contains(response.Body.String(), `<section id="`+section+`" data-live>`) || strings.Contains(htmlBetween(response.Body.String(), `<section id="`+section+`"`, "</section>"), `class="n"`) {
 			t.Errorf("missing empty %s section", section)
 		}
 	}
-	if !strings.Contains(response.Body.String(), "0 projects registered") {
+	if !strings.Contains(response.Body.String(), "0 projects, 0 with active runs") {
 		t.Fatal("missing empty project count")
 	}
 	t.Setenv("MOE_HOME", dir)

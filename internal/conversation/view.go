@@ -36,6 +36,11 @@ type ViewPage struct {
 	More       bool        `json:"more"`
 	Sealed     bool        `json:"sealed"`
 	EventCount int         `json:"event_count"`
+	// OpenStreams holds, for each assistant stream still open after this
+	// page's last event, its text so far (control bytes made visible). A
+	// stream past the text excerpt limit is left out; its reader keeps the
+	// plain deltas. Empty once every stream in the page has completed.
+	OpenStreams map[string]string `json:"open_streams,omitempty"`
 }
 
 // VisibleText makes control bytes visible while retaining line breaks and tabs.
@@ -150,7 +155,52 @@ func viewEvents(turn Turn, q EventsRequest) (ViewPage, error) {
 		page.Events = append(page.Events, v)
 	}
 	page.More = int(q.After)+len(page.Events) < len(turn.Events)
+	page.OpenStreams = openStreams(turn.Events[:int(q.After)+len(page.Events)])
 	return page, nil
+}
+
+// openStreams folds the partial deltas of every stream that has not
+// completed within events into its text so far.
+func openStreams(events []Event) map[string]string {
+	var open map[string]*strings.Builder
+	closed := map[string]bool{}
+	for _, e := range events {
+		if e.Kind != Assistant {
+			continue
+		}
+		var p Message
+		if json.Unmarshal(e.Payload, &p) != nil || p.StreamID == "" {
+			continue
+		}
+		if !p.Partial {
+			closed[p.StreamID] = true
+			delete(open, p.StreamID)
+			continue
+		}
+		if closed[p.StreamID] {
+			continue
+		}
+		if open == nil {
+			open = map[string]*strings.Builder{}
+		}
+		b := open[p.StreamID]
+		if b == nil {
+			b = &strings.Builder{}
+			open[p.StreamID] = b
+		}
+		b.WriteString(p.Text)
+	}
+	var out map[string]string
+	for id, b := range open {
+		if b.Len() > 48<<10 {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[id] = VisibleText(b.String())
+	}
+	return out
 }
 
 func (s *Store) View(q EventsRequest) (ViewPage, error) {

@@ -6,7 +6,6 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -59,15 +58,19 @@ type runVM struct {
 	// strings when the row gathered as "no row" (e.g. the run classified
 	// into BucketNone, or no GatherRunRow callback wired) — template
 	// falls back to the run status in that case.
-	RowNote template.HTML
-	RowWhen string
+	RowNote               template.HTML
+	RowWhen, RowWhenTitle string
+	// Workflow is the run's workflow, shown as the status line's kind.
+	Workflow string
+	// Status is the run's live status in the status display's words.
+	Status statusVM
 	// NextStage is the run's bare next-stage name (row.Stage), or "" when
 	// there's no next stage / no row. The advance mark keys off it,
 	// rendering only when the next stage is markable (see
 	// composeRunActions).
 	NextStage string
-	// Status is the fallback meta line when the dash-row lookup has no row.
-	Status      string
+	// RunState is the run record's status, the fallback status line.
+	RunState    string
 	CanvasLinks []canvasLink
 	// Provenance is the run's origin story, root first: the actor or run
 	// it descends from, then a step per hop down the spawn chain — by
@@ -75,10 +78,10 @@ type runVM struct {
 	// callback is wired or the walk failed; the section then doesn't
 	// render.
 	Provenance []ProvHop
-	// Actions is the peer-affordances block on the per-run page. For
-	// an in-progress idea this is edit, promote, and close; for a
-	// closed idea this is reopen; other runs render no actions.
-	Actions []runAction
+	// Slots is the run's action bar (actionbar.go): a fixed set per kind.
+	Slots []slotVM
+	// Composer is the "Message MoE about this run" composer.
+	Composer composerVM
 	// Inputs is the run's human-input history: every question it put to
 	// the operator, the answers, and the choice buttons for the one still
 	// open. Zero value renders no section, which is nearly every run.
@@ -211,21 +214,12 @@ func traceVMs(traces []RunTrace) []runTraceVM {
 	return out
 }
 
-// runAction is one peer affordance on the per-run page. Empty Method
-// renders as a link; POST renders as a small form button.
-type runAction struct {
-	Label  string
-	Href   string
-	Method string
-	Title  string // hover help: what a press does (help.go)
-}
-
 // canvasLink is one stage's canvas on the per-run page: a disclosure
 // whose summary is the stage link and whose body is the canvas itself.
 type canvasLink struct {
-	Stage   string
-	URL     string // /run/<p>/<r>/canvas/<stage>
-	ModTime string // human "Xm ago"
+	Stage             string
+	URL               string // /run/<p>/<r>/canvas/<stage>
+	ModTime, ModTitle string // relTime
 	// Transcripts are the per-agent transcript links for this stage (one
 	// per backend thread on disk), rendered beside the canvas link.
 	Transcripts []transcriptLink
@@ -336,7 +330,9 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "run page: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderPage(w, r, "run.html", vm)
+	s.renderPage(w, r, "run.html", pageMeta{Title: slug, Current: "project:" + projectID, Composer: true, Crumbs: []crumb{
+		{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: slug},
+	}}, vm)
 }
 
 const closeRunRoute = "POST /run/{project}/{slug}/close"
@@ -647,7 +643,8 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 		ID:          id,
 		Project:     projectID,
 		Slug:        slug,
-		Status:      md.Status,
+		Workflow:    md.Workflow,
+		RunState:    md.Status,
 		CanvasLinks: s.canvasLinks(projectID, slug, now),
 		Traces:      s.gatherRunTraces(projectID, slug),
 		Inputs:      s.gatherRunInputs(projectID, slug, md),
@@ -655,8 +652,13 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 	}
 	s.fillRunRow(&vm, projectID, slug, now)
 	vm.Provenance = s.gatherProvenance(projectID, slug)
-	vm.Actions = s.composeRunActions(projectID, slug, vm.NextStage, md)
 	vm.RunStatus = s.runStatusVM(projectID, slug)
+	vm.Slots = s.runSlots(projectID, slug, vm.NextStage, md, vm.RunStatus)
+	vm.Status = displayStatus(md.Status)
+	if c := vm.RunStatus.Control; c != nil && c.Summary != "" {
+		vm.Status = displayStatus(c.Summary)
+	}
+	vm.Composer = composerVM{Subject: id, Placeholder: "Message MoE about " + slug}
 	if md.Workflow == dash.IntentWorkflow {
 		vm.Work = s.intentWork(id)
 	}
@@ -711,79 +713,6 @@ func (s *Server) intentWork(key string) []intentWorkGroupVM {
 	return out
 }
 
-// composeRunActions returns the peer-affordances list for the per-run
-// page. Every chip here writes a journal commit or nothing at all —
-// none of them starts an agent, which is the heartbeat's job alone — so
-// none is gated on dynamic mode.
-//
-// Ideas keep their bespoke chips (edit / tag / untag / close / reopen —
-// idea has no stage ladder to derive from). Staged workflows get the
-// advance mark, keyed off the re-derived next stage and its declared
-// stage set (Options.WorkflowUI). Workflows with a close pipeline get a
-// close-run chip on non-perpetual pages. A legacy chain run gets nothing:
-// it has no stages to mark.
-//
-// nextStage is the bare next-stage name re-derived from the dash row.
-func (s *Server) composeRunActions(projectID, slug, nextStage string, md *run.Metadata) []runAction {
-	base := "/run/" + projectID + "/" + slug
-	if md.Workflow == dash.ChainWorkflow {
-		return nil
-	}
-	if dash.IsCapture(md.Workflow) {
-		switch md.Status {
-		case run.StatusInProgress:
-			// edit / close are journal-only, so both captures get them
-			// on an unarmed serve. So is tagging: the tag parks a
-			// licence, and the sweep that spends it rides under its own
-			// consent. Tag chips stay idea-only — ideas are the only
-			// capture that promotes, and promotion is now the sweep's
-			// move, not a button's.
-			out := []runAction{{Label: "edit " + md.Workflow, Href: base + "/edit", Title: editTip}}
-			if md.Workflow == dash.IdeaWorkflow {
-				out = append(out, ideaTagActions(base, md, s.opts.TagWorkflows)...)
-			}
-			return append(out, runAction{Label: "close " + md.Workflow, Href: base + "/close", Method: "POST", Title: closeCaptureTip})
-		case run.StatusClosed:
-			tip := reopenIdeaTip
-			if md.Workflow == dash.IntentWorkflow {
-				tip = reopenIntentTip
-			}
-			return []runAction{
-				{Label: "reopen " + md.Workflow, Href: base + "/reopen", Method: "POST", Title: tip},
-			}
-		}
-		return nil
-	}
-	if s.opts.WorkflowUI == nil {
-		return nil
-	}
-	ui, ok := s.opts.WorkflowUI(md.Workflow)
-	if !ok || md.Status != run.StatusInProgress {
-		return nil
-	}
-	var out []runAction
-	// A "" or excluded next stage (sdlc's push) yields no stage chips:
-	// push stays terminal/CLI-only — the bang vocabulary collapses there
-	// — so a run parked right before push shows only the close chip.
-	markable := slices.Contains(ui.Stages, nextStage)
-	// The advance mark is journal-only — an empty marker commit a later
-	// tick rides — so it stays on an unarmed serve, beside the idea
-	// chips. It renders only where the mark would mean something:
-	// stageSatisfied wants a marker, a work turn, *and* the stage's own
-	// gate, so a mark on a never-worked stage or one whose canvas says
-	// blocked is a mark the ladder ignores. The gate check trails the
-	// work-turn check so the canvas read only happens for a worked
-	// stage.
-	if markable && s.stageWorked(projectID, slug, nextStage) &&
-		s.stageGateOK(projectID, slug, nextStage, md) {
-		out = append(out, runAction{Label: "advance past " + nextStage, Href: base + "/advance", Method: "POST", Title: advanceTip(nextStage)})
-	}
-	if ui.Close && !ui.Perpetual {
-		out = append(out, runAction{Label: "close run", Href: base + "/close", Method: "POST", Title: closeRunTip})
-	}
-	return out
-}
-
 // fillRunRow populates RowNote / RowWhen from the dash-row lookup.
 // Errors are swallowed (logged) so a row-gather hiccup never breaks
 // the per-run page; the template falls back to the run status when the
@@ -801,49 +730,8 @@ func (s *Server) fillRunRow(vm *runVM, projectID, slug string, now time.Time) {
 		return
 	}
 	vm.RowNote = noteHTML(row.Project, row.Note)
-	vm.RowWhen = dash.HumanAgo(now, row.When)
+	vm.RowWhen, vm.RowWhenTitle = relTime(now, row.When)
 	vm.NextStage = row.Stage
-}
-
-// ideaTagActions are the tag/untag chips on an in-progress idea — the
-// dash face of `moe idea tag`, and the operator's one-tap way to hand
-// the machine a license to start a parked idea.
-//
-// Two chips per entry in Options.TagWorkflows — the same list the tag
-// route resolves against, so the two surfaces can't disagree on what a
-// valid destination is — rendered as chips rather than a select because
-// the chip row carries no form fields. "tag <workflow>" is the ship
-// licence; "tag <workflow>, design only" narrows it to one design turn
-// and a hold, which is the phone-shaped rung between shipping and
-// waiting for a terminal. The pair the idea already carries gets no
-// chip (re-tapping it would be a no-op), so the row always shows the
-// states the idea isn't in. An "untag" chip appears once any tag is on,
-// which is the per-idea pause.
-func ideaTagActions(base string, md *run.Metadata, workflows []string) []runAction {
-	var out []runAction
-	for _, wf := range workflows {
-		current := wf == md.PromoteTo
-		if !current || md.DesignOnly {
-			out = append(out, runAction{
-				Label:  "tag " + wf,
-				Href:   base + "/tag?workflow=" + url.QueryEscape(wf),
-				Method: "POST",
-				Title:  tagTip(wf),
-			})
-		}
-		if !current || !md.DesignOnly {
-			out = append(out, runAction{
-				Label:  "tag " + wf + ", design only",
-				Href:   base + "/tag?workflow=" + url.QueryEscape(wf) + "&design_only=1",
-				Method: "POST",
-				Title:  tagDesignOnlyTip,
-			})
-		}
-	}
-	if md.PromoteTo != "" {
-		out = append(out, runAction{Label: "untag", Href: base + "/untag", Method: "POST", Title: untagTip})
-	}
-	return out
 }
 
 // canvasLinks enumerates the run's stage canvas files (rendered in
@@ -904,14 +792,12 @@ func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 		if err != nil {
 			s.logf("run page canvas %s/%s/%s: %v", projectID, slug, stage, err)
 		}
-		modTime := ""
-		if !mod.IsZero() {
-			modTime = dash.HumanAgo(now, mod)
-		}
+		modTime, modTitle := relTime(now, mod)
 		out = append(out, canvasLink{
 			Stage:       stage,
 			URL:         "/run/" + projectID + "/" + slug + "/canvas/" + stage,
 			ModTime:     modTime,
+			ModTitle:    modTitle,
 			Transcripts: s.transcriptLinks(artifacts, projectID, slug, stage),
 			Body:        body,
 		})
@@ -1009,7 +895,15 @@ func (s *Server) handleNewCaptureForm(w http.ResponseWriter, r *http.Request, ki
 		http.Error(w, "new-"+kind+" form: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderPage(w, r, "new_idea.html", vm)
+	s.renderCaptureForm(w, r, vm)
+}
+
+func (s *Server) renderCaptureForm(w http.ResponseWriter, r *http.Request, vm newCaptureVM) {
+	meta := pageMeta{Title: "New idea", Current: "new"}
+	if vm.Kind == dash.IntentWorkflow {
+		meta = pageMeta{Title: "New intent", Current: "board"}
+	}
+	s.renderPage(w, r, "new_idea.html", meta, vm)
 }
 
 // handleNewCaptureSubmit validates the form and opens a capture run
@@ -1075,7 +969,7 @@ func (s *Server) renderCaptureFormError(w http.ResponseWriter, r *http.Request, 
 	vm.ID = id
 	vm.Body = body
 	w.WriteHeader(http.StatusUnprocessableEntity)
-	s.renderPage(w, r, "new_idea.html", vm)
+	s.renderCaptureForm(w, r, vm)
 }
 
 func (s *Server) gatherNewCaptureVM(kind string) (newCaptureVM, error) {
@@ -1126,7 +1020,7 @@ func (s *Server) handleCaptureEditForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "edit form: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderPage(w, r, "edit_idea.html", editCaptureVM{
+	s.renderCaptureEdit(w, r, editCaptureVM{
 		Project: projectID,
 		Slug:    slug,
 		Kind:    md.Workflow,
@@ -1180,11 +1074,18 @@ func (s *Server) renderCaptureEditError(w http.ResponseWriter, r *http.Request, 
 		kind = md.Workflow
 	}
 	w.WriteHeader(http.StatusUnprocessableEntity)
-	s.renderPage(w, r, "edit_idea.html", editCaptureVM{
+	s.renderCaptureEdit(w, r, editCaptureVM{
 		Project:     projectID,
 		Slug:        slug,
 		Kind:        kind,
 		Body:        body,
 		ErrorBanner: msg,
 	})
+}
+
+func (s *Server) renderCaptureEdit(w http.ResponseWriter, r *http.Request, vm editCaptureVM) {
+	s.renderPage(w, r, "edit_idea.html", pageMeta{Title: "Edit " + vm.Slug, Current: "project:" + vm.Project, Crumbs: []crumb{
+		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
+		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, {Label: "Edit"},
+	}}, vm)
 }

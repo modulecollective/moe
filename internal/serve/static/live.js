@@ -1,0 +1,263 @@
+// live.js: the shell's behaviour on every page.
+//
+// One EventSource on /events carries change signals, never content. A
+// `board` signal refetches the page with ?live=1 and swaps each region (an
+// element with an id and data-live) whose id the response carries; a region
+// the operator is in (focus, a selection, an edited field) is left alone
+// until the next signal. Signals that land while a fetch runs collapse into
+// one follow-up fetch. The stream closes while the tab is hidden and
+// reconnects, with one refetch, when it shows again. Each signal is also
+// re-dispatched on the document as `moe:<topic>` for chat.
+//
+// Also here: the theme toggle, the narrow-screen drawer, the rail, and the
+// search dropdown. Without script every one of these degrades to a link, a
+// block nav or a plain GET form.
+(function (root) {
+  'use strict';
+
+  function edited(field) {
+    if (field.type === 'hidden' || field.type === 'submit' || field.type === 'button') return false;
+    if (field.tagName === 'SELECT') return Array.from(field.options || []).some(o => o.selected !== o.defaultSelected);
+    if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked;
+    return field.value !== field.defaultValue;
+  }
+  function busy(el, doc, selection) {
+    const active = doc.activeElement;
+    if (active && active !== doc.body && el.contains(active)) return true;
+    if (selection && !selection.isCollapsed && (el.contains(selection.anchorNode) || el.contains(selection.focusNode))) return true;
+    return Array.from(el.querySelectorAll('input, textarea, select')).some(edited);
+  }
+  // keepOpen reopens, in the fresh region, each <details> open in the old
+  // one: matched by id, else by position.
+  function keepOpen(old, fresh) {
+    const before = Array.from(old.querySelectorAll('details'));
+    const after = Array.from(fresh.querySelectorAll('details'));
+    before.forEach((d, i) => {
+      if (!d.open) return;
+      const match = d.id ? after.find(f => f.id === d.id) : after[i];
+      if (match) match.open = true;
+    });
+  }
+  // swapRegions replaces each live region the fresh nodes carry. It returns
+  // the ids it left alone because the operator was in them.
+  function swapRegions(doc, fresh, selection) {
+    const skipped = [];
+    for (const node of fresh) {
+      if (!node.id) continue;
+      const old = doc.getElementById(node.id);
+      if (!old || !old.hasAttribute('data-live')) continue;
+      if (busy(old, doc, selection)) { skipped.push(node.id); continue; }
+      keepOpen(old, node);
+      const top = old.scrollTop;
+      old.replaceWith(node);
+      if (top) node.scrollTop = top;
+    }
+    return skipped;
+  }
+  function liveURL(location) {
+    const params = new URLSearchParams(location.search);
+    params.set('live', '1');
+    return location.pathname + '?' + params.toString();
+  }
+
+  // createLive wires the signal stream to region refreshes. env carries the
+  // browser pieces (doc, fetch, EventSource, parse, getSelection, location,
+  // CustomEvent) so a test can drive it on a stub.
+  function createLive(env) {
+    const doc = env.doc;
+    let source = null;
+    let fetching = false;
+    let again = false;
+    let stale = false;
+    const live = { fetches: 0 };
+    async function refresh() {
+      if (fetching) { again = true; return; }
+      fetching = true;
+      try {
+        do {
+          again = false;
+          live.fetches++;
+          const response = await env.fetch(liveURL(env.location), { cache: 'no-store' });
+          if (!response.ok) break;
+          const skipped = swapRegions(doc, env.parse(await response.text()), env.getSelection());
+          stale = skipped.length > 0;
+        } while (again);
+      } catch (_) {
+        // A failed refresh leaves the page as it was; the next signal retries.
+      } finally { fetching = false; }
+    }
+    function signal(topic) {
+      doc.dispatchEvent(new env.CustomEvent('moe:' + topic));
+      if (topic === 'board') return refresh();
+    }
+    function connect() {
+      if (source) return;
+      source = new env.EventSource('/events');
+      source.addEventListener('board', () => signal('board'));
+      source.addEventListener('chat', () => signal('chat'));
+    }
+    function disconnect() {
+      if (source) { source.close(); source = null; }
+    }
+    doc.addEventListener('visibilitychange', () => {
+      if (doc.hidden) disconnect();
+      else { connect(); refresh(); }
+    });
+    // A region skipped because the operator was in it catches up once they
+    // leave it.
+    doc.addEventListener('focusout', () => { if (stale) env.setTimeout(() => { if (stale) refresh(); }, 400); });
+    live.refresh = refresh; live.signal = signal; live.connect = connect; live.disconnect = disconnect;
+    live.connected = () => !!source;
+    return live;
+  }
+
+  // moveSelection steps an option index with wraparound; -1 is none.
+  function moveSelection(count, current, delta) {
+    if (!count) return -1;
+    if (current < 0) return delta > 0 ? 0 : count - 1;
+    return (current + delta + count) % count;
+  }
+  // focusesSearch reports whether a `/` keypress on target should focus the
+  // nav's search: never while the operator is typing somewhere.
+  function focusesSearch(event) {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return false;
+    const t = event.target || {};
+    const tag = (t.tagName || '').toUpperCase();
+    return !(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable);
+  }
+  // createSearch drives the nav dropdown: debounced fragment fetches, arrow
+  // keys over the options, Enter to open the selected one.
+  function createSearch(env, input, pop) {
+    let timer = null;
+    let index = -1;
+    let seq = 0;
+    const options = () => Array.from(pop.querySelectorAll('[role="option"]'));
+    function paint() {
+      options().forEach((o, i) => o.setAttribute('aria-selected', i === index ? 'true' : 'false'));
+    }
+    async function run() {
+      const q = input.value.trim();
+      const mine = ++seq;
+      if (!q) { pop.hidden = true; pop.innerHTML = ''; index = -1; return; }
+      try {
+        const response = await env.fetch('/search?fragment=1&q=' + encodeURIComponent(q), { cache: 'no-store' });
+        const html = await response.text();
+        if (mine !== seq) return;
+        pop.innerHTML = html;
+        pop.hidden = false;
+        index = -1;
+        paint();
+      } catch (_) { /* the form still submits to /search */ }
+    }
+    input.addEventListener('input', () => {
+      if (timer) env.clearTimeout(timer);
+      timer = env.setTimeout(run, 150);
+    });
+    input.addEventListener('keydown', event => {
+      const list = options();
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (pop.hidden || !list.length) return;
+        event.preventDefault();
+        index = moveSelection(list.length, index, event.key === 'ArrowDown' ? 1 : -1);
+        paint();
+      } else if (event.key === 'Enter' && index >= 0 && list[index] && !pop.hidden) {
+        event.preventDefault();
+        env.navigate(list[index].getAttribute('href'));
+      } else if (event.key === 'Escape' && !pop.hidden) {
+        event.preventDefault();
+        pop.hidden = true; index = -1;
+      }
+    });
+    input.addEventListener('blur', () => env.setTimeout(() => { pop.hidden = true; }, 150));
+    return { run, state: () => ({ index, hidden: pop.hidden }) };
+  }
+
+  const exported = { edited, busy, swapRegions, keepOpen, liveURL, createLive, moveSelection, focusesSearch, createSearch };
+  if (typeof module !== 'undefined' && module.exports) module.exports = exported;
+  if (!root.document || !root.EventSource) return;
+  const doc = root.document;
+  const html = doc.documentElement;
+  const parse = text => {
+    const t = doc.createElement('template');
+    t.innerHTML = text;
+    return Array.from(t.content.children);
+  };
+  const env = {
+    doc, parse, fetch: root.fetch.bind(root), EventSource: root.EventSource, CustomEvent: root.CustomEvent,
+    location: root.location, getSelection: () => root.getSelection(), setTimeout: root.setTimeout.bind(root),
+    clearTimeout: root.clearTimeout.bind(root), navigate: href => { root.location.href = href; },
+  };
+  const live = createLive(env);
+  if (!doc.hidden) live.connect();
+  root.addEventListener('pagehide', live.disconnect);
+  root.addEventListener('pageshow', e => { if (e.persisted) { live.connect(); live.refresh(); } });
+
+  // Theme: the segmented Light / Dark control in the nav foot.
+  function paintTheme() {
+    for (const b of doc.querySelectorAll('[data-theme-set]')) b.setAttribute('aria-pressed', b.dataset.themeSet === html.dataset.theme ? 'true' : 'false');
+  }
+  doc.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-theme-set]');
+    if (!b) return;
+    html.dataset.theme = b.dataset.themeSet;
+    try { localStorage.setItem('moe-theme', b.dataset.themeSet); } catch (_) {}
+    paintTheme();
+  });
+  paintTheme();
+
+  // Drawer (narrow screens) with a focus trap, and the rail (wide screens).
+  const nav = doc.getElementById('nav');
+  const opener = doc.getElementById('nav-open');
+  const scrim = doc.getElementById('nav-scrim');
+  function setDrawer(open) {
+    html.classList.toggle('nav-open', open);
+    html.classList.toggle('drawer-open', open);
+    if (scrim) scrim.hidden = !open;
+    if (opener) opener.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) { const first = nav.querySelector('a, button, input'); if (first) first.focus(); }
+    else if (opener) opener.focus();
+  }
+  if (opener && nav) {
+    opener.addEventListener('click', () => setDrawer(true));
+    doc.getElementById('nav-close').addEventListener('click', () => setDrawer(false));
+    if (scrim) scrim.addEventListener('click', () => setDrawer(false));
+    doc.addEventListener('keydown', e => {
+      if (!html.classList.contains('nav-open')) return;
+      if (e.key === 'Escape') { e.preventDefault(); setDrawer(false); return; }
+      if (e.key !== 'Tab') return;
+      const items = Array.from(nav.querySelectorAll('a[href], button:not([disabled]), input')).filter(n => n.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && doc.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && doc.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+  }
+  const rail = doc.getElementById('nav-rail');
+  if (rail) {
+    const paintRail = () => {
+      const on = html.classList.contains('rail');
+      rail.setAttribute('aria-label', on ? 'Expand navigation' : 'Collapse navigation');
+      rail.title = rail.getAttribute('aria-label');
+    };
+    rail.addEventListener('click', () => {
+      html.classList.toggle('rail');
+      try { localStorage.setItem('moe-rail', html.classList.contains('rail') ? '1' : '0'); } catch (_) {}
+      paintRail();
+    });
+    paintRail();
+  }
+
+  // Search: the dropdown, and `/` to focus it.
+  const q = doc.getElementById('nav-q');
+  const pop = doc.getElementById('search-pop');
+  if (q && pop) {
+    createSearch(env, q, pop);
+    doc.addEventListener('keydown', e => {
+      if (!focusesSearch(e)) return;
+      e.preventDefault();
+      if (html.classList.contains('rail')) html.classList.remove('rail');
+      if (getComputedStyle(nav).visibility === 'hidden') setDrawer(true);
+      q.focus(); q.select();
+    });
+  }
+})(globalThis);

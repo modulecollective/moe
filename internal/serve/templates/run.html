@@ -1,23 +1,90 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>{{.ID}} — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/{{.Project}}">{{.Project}}</a> → {{.Slug}}</div>
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">
+  {{template "crumbs" $.Shell}}
+  <div class="page-head-row">
+    <div class="page-title">
+      <h1 class="mono">{{.Slug}}</h1>
+      {{template "run_statusline" .}}
     </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  {{template "run_fragment.html" .}}
-</main>
-{{template "runstatusjs" .}}
-</body>
-</html>
+    {{template "run_actions" .}}
+  </div>
+</header>
+{{with .Reaped}}<p class="reaped">The last machine turn at <strong>{{.Doc}}</strong> was unfinished;
+  the heartbeat abandoned its session branch{{if .Ago}} <span title="{{.At}}">{{.Ago}}</span>{{else}} at {{.At}}{{end}}.
+  Read <code>{{.LogCommand}}</code> for the recorded outcome, when available.
+  Reaping alone does not establish the cause. Session evidence may remain at <code>{{.Tip}}</code>
+  until Git GC prunes it; archived diagnostics are retained separately.
+  The sweep will not start this thread again while the note stands. An operator touch on
+  the thread releases it, and opening any stage here clears it outright.</p>{{end}}
+{{template "pagecomposer" .Composer}}
+{{if .CanvasLinks}}
+<section class="canvases" aria-label="Canvases">
+  {{range .CanvasLinks}}<details class="canvas"{{if .Open}} open{{end}}>
+    <summary><span class="stage">{{sentence .Stage}}</span>{{if .ModTime}}<time title="{{.ModTitle}}">{{.ModTime}}</time>{{end}}<a href="{{.URL}}">Open</a>{{range .Transcripts}}<a href="{{.URL}}">{{sentence .Agent}} transcript</a>{{end}}</summary>
+    {{if .Body}}<article class="prose">{{.Body}}</article>{{end}}
+  </details>{{end}}
+</section>
 {{end}}
+{{template "run_inputs" .}}
+{{if .Work}}<section class="intent-work">
+  <div class="section-head"><h2>Work</h2></div>
+  {{range .Work}}<h3 class="muted">{{sentence .Name}}</h3>
+  <ul class="plain-list">{{range .Runs}}<li><a class="slug" href="{{.URL}}">{{.ID}}</a><span class="badge">{{.Workflow}}</span>{{template "status" (status .Status)}}</li>{{end}}</ul>{{end}}
+</section>{{end}}
+{{if .Provenance}}<section class="provenance">
+  <div class="section-head"><h2>Provenance</h2></div>
+  <ul class="plain-list">
+    {{range $i, $hop := .Provenance}}{{with $hop}}<li>
+      {{if $i}}<span class="arrow" aria-hidden="true">&rarr;</span> {{end}}{{if .Subject}}{{if .SubjectURL}}<a class="slug" href="{{.SubjectURL}}">{{.Subject}}</a>{{else}}<span class="slug">{{.Subject}}</span>{{end}} {{end}}{{.Verb}}{{if .Object}} {{if .ObjectURL}}<a class="slug" href="{{.ObjectURL}}">{{.Object}}</a>{{else}}{{.Object}}{{end}}{{end}}
+      {{if .Agent}}<span class="badge badge-agent" title="Written by a machine turn, not the operator">Agent</span>{{end}}
+      {{with .Consent}}<span class="badge" title="Ride mode the machine acted under">{{.}}</span>{{end}}
+      {{with .Why}}<p class="why">Why: {{.}}</p>{{end}}
+    </li>{{end}}{{end}}
+  </ul>
+</section>{{end}}
+{{template "traces" (dict "Title" "Followups" "Items" .Traces.Followups)}}
+{{template "traces" (dict "Title" "Lore" "Items" .Traces.Lore)}}
+{{template "traces" (dict "Title" "Twin notes" "Items" .Traces.Twin)}}
+{{template "run_details" .RunStatus}}
+{{template "shell_close" $.Shell}}{{end}}
+
+{{define "run_statusline"}}<p class="status-line" id="run-statusline" data-live>{{template "status" .Status}}{{if .RunStatus.Control}}{{if .RunStatus.Control.StageBlocked}} <span class="badge badge-fail">Blocked</span>{{end}}{{end}} · <span class="badge">{{.Workflow}}</span>{{with .RowNote}} · {{.}}{{end}}{{if .RowWhen}} · <time title="{{.RowWhenTitle}}">{{.RowWhen}}</time>{{end}}</p>{{end}}
+
+{{define "run_actions"}}<div class="action-bar" id="actions" data-live>{{range .Slots}}{{template "slot" .}}{{end}}</div>{{end}}
+
+{{define "run_inputs"}}{{if .Inputs.Any}}<section id="run-inputs" data-live>
+  <div class="section-head"><h2>Input</h2></div>
+  {{if .Inputs.Entries}}<ul class="plain-list">
+    {{range .Inputs.Entries}}<li>{{with .Question}}<span class="prose-note">{{.}}</span>{{end}}{{with .Text}}<span class="prose-note">{{.}}</span>{{end}}<span class="badge">{{.State}}</span></li>{{end}}
+  </ul>{{end}}
+  {{with .Inputs.Open}}<form method="post" action="{{$.Inputs.PostURL}}" class="input-reply">
+    <input type="hidden" name="ping" value="{{.PingID}}">
+    <label class="sr-only" for="answer-{{.PingID}}">Answer</label>
+    <textarea id="answer-{{.PingID}}" name="text" rows="3" placeholder="Answer" required></textarea>
+    <button class="btn primary" type="submit" title="{{tip "answer"}}">Answer</button>
+  </form>{{end}}
+  {{if .Inputs.Live}}<form method="post" action="{{.Inputs.PostURL}}" class="input-reply">
+    <label class="sr-only" for="run-note">Note for the next turn</label>
+    <textarea id="run-note" name="text" rows="2" placeholder="Note for the next turn" required></textarea>
+    <button class="btn" type="submit" title="Queue this note for the run's next turn. A note never holds the run.">Send note</button>
+  </form>{{end}}
+</section>{{end}}{{end}}
+
+{{define "run_details"}}<section class="run-details" id="run-status" data-refresh="{{.StatusURL}}" data-live>{{with .Control}}
+  <details><summary>Details</summary>
+  {{if .Lines}}<ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{with .Conversation}}<p>Continue at a terminal: <code>{{.}}</code></p>{{end}}
+  {{if .Requests}}<p>Control requests</p><ul>{{range .Requests}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  </details>
+{{end}}</section>{{end}}
+
+{{define "traces"}}{{if .Items}}<section class="traces">
+  <div class="section-head"><h2>{{.Title}}</h2></div>
+  <ul class="plain-list">{{range .Items}}<li>
+    <span class="badge" title="{{if .Done}}Harvested into its target{{else}}Not harvested yet{{end}}">{{if .Done}}Harvested{{else}}Pending{{end}}</span>
+    {{if .Raw}}<span>{{.Raw}}</span>{{else}}{{if .TargetURL}}<a class="slug" href="{{.TargetURL}}">{{.Slug}}</a>{{else}}<span class="slug">{{.Slug}}</span>{{end}}<span>{{.Title}}</span>{{with .TargetStatus}}{{template "status" (status .)}}{{end}}{{end}}
+    {{if .BodyHTML}}<details class="trace-body"><summary>Why</summary><div class="prose">{{.BodyHTML}}</div></details>{{end}}
+  </li>{{end}}</ul>
+</section>{{end}}{{end}}
+
+{{define "run.html:live"}}{{with .Page}}{{template "run_statusline" .}}{{template "run_actions" .}}{{template "run_inputs" .}}{{template "run_details" .RunStatus}}{{end}}{{end}}

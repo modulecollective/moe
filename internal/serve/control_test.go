@@ -57,7 +57,7 @@ func TestRunPageRendersStatusAndControls(t *testing.T) {
 		"hold: handoff c-1", "moe sdlc code alpha/fix-it --agent codex",
 		`action="/run/alpha/fix-it/control"`, `name="action" value="resume"`,
 		`name="id" value="web-fixed"`, `name="revision" value="3"`,
-		"control requests", `class="badge blocked">blocked</span>`, "test&lt;script&gt;.md: missing",
+		"Control requests", `class="badge badge-fail">Blocked</span>`, "test&lt;script&gt;.md: missing",
 	)
 	if strings.Contains(body.Body.String(), `value="pause"`) {
 		t.Fatal("an action the view did not offer was rendered")

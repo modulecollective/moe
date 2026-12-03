@@ -162,7 +162,11 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "usage: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderPage(w, r, "usage.html", s.newUsageVM(rep, projectID, since))
+	meta := pageMeta{Title: "Usage", Current: "usage"}
+	if projectID != "" {
+		meta.Crumbs = []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: "Usage"}}
+	}
+	s.renderPage(w, r, "usage.html", meta, s.newUsageVM(rep, projectID, since))
 }
 
 func (s *Server) newUsageVM(rep usage.Report, projectID, since string) usageVM {

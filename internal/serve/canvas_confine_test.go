@@ -226,14 +226,17 @@ func TestCanvasRouteModTimeIsNewestFile(t *testing.T) {
 
 	s := checkoutServer(t, root)
 	for route, want := range map[string]string{
-		"/run/alpha/fix-it/canvas/build":       `<p class="meta">3h ago</p>`,
-		"/run/alpha/ship-faster/canvas/intent": `<p class="meta">5h ago</p>`,
+		"/run/alpha/fix-it/canvas/build":       `Modified <time title="`,
+		"/run/alpha/ship-faster/canvas/intent": `Modified <time title="`,
 	} {
 		body := getOK(t, s, route)
 		if !strings.Contains(body, want) {
 			t.Errorf("%s: missing %q\n%s", route, want, body)
 		}
-		if strings.Contains(body, "2d ago") {
+		if !strings.Contains(body, map[string]string{"/run/alpha/fix-it/canvas/build": ">3h</time>", "/run/alpha/ship-faster/canvas/intent": ">5h</time>"}[route]) {
+			t.Errorf("%s: wrong age\n%s", route, body)
+		}
+		if strings.Contains(body, ">2d</time>") {
 			t.Errorf("%s: shows the older file's age\n%s", route, body)
 		}
 	}

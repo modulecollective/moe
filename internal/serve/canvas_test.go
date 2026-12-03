@@ -41,7 +41,7 @@ func TestCanvasRouteRendersBody(t *testing.T) {
 	}
 	out := rr.Body.String()
 	for _, want := range []string{
-		`<article class="doc">`,
+		`<article class="prose">`,
 		"<h1>Design body</h1>",
 		"<p>first paragraph.</p>",
 		`href="/run/alpha/fix-it"`,
@@ -79,7 +79,7 @@ func TestCanvasTableOnStandaloneAndRunPage(t *testing.T) {
 			}
 			body := rr.Body.String()
 			for _, want := range []string{
-				`class="doc"`,
+				`class="prose"`,
 				`<div class="table-scroll"><table>`,
 				`<thead><tr><th scope="col" class="align-left">Reference</th><th scope="col" class="align-right">Detail</th></tr></thead>`,
 				"<tbody>\n<tr><td class=\"align-left\"><code><a href=\"/run/alpha/target-run\">target-run</a></code></td>",
@@ -106,13 +106,18 @@ func TestDocumentTableStylesServed(t *testing.T) {
 		selector string
 		want     []string
 	}{
-		{".doc .table-scroll {", []string{"max-width: 100%;", "overflow-x: auto;"}},
-		{".doc table {", []string{"border-collapse: collapse;"}},
-		{".doc th, .doc td {", []string{"border: 1px solid var(--hairline);", "padding: 0.35rem 0.6rem;", "vertical-align: top;"}},
-		{".doc th {", []string{"font-weight: 600;"}},
-		{".doc .align-left {", []string{"text-align: left;"}},
-		{".doc .align-center {", []string{"text-align: center;"}},
-		{".doc .align-right {", []string{"text-align: right;"}},
+		// Documents read in one prose class: a sans family for the text,
+		// the monospace one for code inside it.
+		{".prose { ", []string{"var(--sans)"}},
+		{".prose code { ", []string{"font-family: var(--mono);"}},
+		{".prose pre { ", []string{"font-family: var(--mono);", "overflow-x: auto;"}},
+		{".prose .table-scroll { ", []string{"overflow-x: auto;"}},
+		{".prose table { ", []string{"border-collapse: collapse;"}},
+		{".prose th, .prose td { ", []string{"border: 1px solid var(--hairline);", "vertical-align: top;"}},
+		{".prose th { ", []string{"font-weight: 600;"}},
+		{".prose .align-left { ", []string{"text-align: left;"}},
+		{".prose .align-center { ", []string{"text-align: center;"}},
+		{".prose .align-right { ", []string{"text-align: right;"}},
 	} {
 		start := strings.Index(css, tc.selector)
 		if start < 0 {
@@ -124,6 +129,9 @@ func TestDocumentTableStylesServed(t *testing.T) {
 			t.Fatalf("unterminated rule %s", tc.selector)
 		}
 		rule := css[start : start+end]
+		if tc.selector == ".prose { " && strings.Contains(rule, "mono") {
+			t.Errorf(".prose sets a monospace family: %q", rule)
+		}
 		for _, want := range tc.want {
 			if !strings.Contains(rule, want) {
 				t.Errorf("%s missing %q: %q", tc.selector, want, rule)
@@ -223,7 +231,7 @@ func TestCanvasRouteMissingFileEmptyState(t *testing.T) {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	out := rr.Body.String()
-	if !strings.Contains(out, "no canvas yet at <code>"+ghost+"</code>") {
+	if !strings.Contains(out, "No canvas yet at <code>"+ghost+"</code>") {
 		t.Errorf("body should announce empty state at %s, got:\n%s", ghost, out)
 	}
 	if strings.Contains(out, `<pre class="canvas-body">`) {

@@ -46,9 +46,9 @@ func TestIntentPageRendersEditAndCloseChips(t *testing.T) {
 	rr := get(t, s, "/run/alpha/ship-faster")
 	mustContain(t, rr,
 		`href="/run/alpha/ship-faster/edit"`,
-		`>edit intent<`,
+		`>Edit</a>`,
 		`action="/run/alpha/ship-faster/close"`,
-		`>close intent<`,
+		`>Close</button>`,
 	)
 	if strings.Contains(rr.Body.String(), `/promote`) {
 		t.Errorf("intent page must not offer promote\n%s", rr.Body.String())
@@ -68,8 +68,8 @@ func TestClosedIntentPageOffersReopen(t *testing.T) {
 	setStatus(t, root, "alpha", "ship-faster", run.StatusClosed)
 
 	rr := get(t, s, "/run/alpha/ship-faster")
-	mustContain(t, rr, `action="/run/alpha/ship-faster/reopen"`, `>reopen intent<`)
-	for _, deny := range []string{`>edit intent<`, `>close intent<`} {
+	mustContain(t, rr, `action="/run/alpha/ship-faster/reopen"`, `>Reopen</button>`)
+	for _, deny := range []string{`href="/run/alpha/ship-faster/edit"`, `action="/run/alpha/ship-faster/close"`} {
 		if strings.Contains(rr.Body.String(), deny) {
 			t.Errorf("closed intent offers %s", deny)
 		}
@@ -116,7 +116,7 @@ func TestIntentReopenRouteKeepsLinksAndMark(t *testing.T) {
 		t.Fatalf("reopened = %+v", md)
 	}
 	page := get(t, s, "/run/alpha/ship-faster")
-	mustContain(t, page, `<section class="intent-work">`, `<h3>live</h3>`, `<h3>landed</h3>`,
+	mustContain(t, page, `<section class="intent-work">`, `>Live</h3>`, `>Landed</h3>`,
 		`href="/run/alpha/fix-a"`, `href="/run/alpha/fix-b"`)
 	if strings.Contains(page.Body.String(), `href="/run/alpha/unrelated"`) {
 		t.Error("unlinked run listed as the intent's work")
@@ -138,7 +138,7 @@ func TestIntentEditPageRendersBodyAndKind(t *testing.T) {
 	mustContain(t, get(t, s, "/run/alpha/ship-faster/edit"),
 		`action="/run/alpha/ship-faster/edit"`,
 		"standing direction",
-		"edit intent",
+		"Edit intent",
 	)
 }
 
@@ -227,7 +227,7 @@ func TestUnarmedServeKeepsIntentEditAndClose(t *testing.T) {
 	seedRun(t, root, "alpha", "ship-faster", dash.IntentWorkflow)
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
-	mustContain(t, get(t, s, "/run/alpha/ship-faster"), `>edit intent<`, `>close intent<`)
+	mustContain(t, get(t, s, "/run/alpha/ship-faster"), `>Edit</a>`, `>Close</button>`)
 }
 
 func setStatus(t *testing.T, root, projectID, slug, status string) {
@@ -250,14 +250,14 @@ func TestNewIntentFormRendersIntentKind(t *testing.T) {
 	seedProject(t, root, "beta")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
-	body := htmlSection(t, getBody(t, s, "/intent/new"), "</header>", "</main>")
+	body := htmlSection(t, getBody(t, s, "/intent/new"), `<main class="main" id="main">`, "</main>")
 	for _, want := range []string{
 		`<form`, `action="/intent/new"`,
 		`name="id"`, `name="body"`,
 		`placeholder="project/slug"`,
 		`<datalist`, `value="alpha/"`, `value="beta/"`,
 		`<textarea`,
-		`park intent`,
+		`Park intent`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("intent form missing %q\n%s", want, body)
@@ -272,8 +272,8 @@ func TestNewIntentFormRendersIntentKind(t *testing.T) {
 
 func TestNewIntentFormEmptyRoot(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir()})
-	body := htmlSection(t, getBody(t, s, "/intent/new"), "</header>", "</main>")
-	if !strings.Contains(body, "no projects registered") || strings.Contains(body, "<form") {
+	body := htmlSection(t, getBody(t, s, "/intent/new"), `<main class="main" id="main">`, "</main>")
+	if !strings.Contains(body, "No projects registered") || strings.Contains(body, "<form") {
 		t.Errorf("want the empty state in place of a capture form\n%s", body)
 	}
 }

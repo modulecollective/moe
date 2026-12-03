@@ -25,6 +25,7 @@ func (s *Server) prepareConversation() error {
 	c, err := conversation.NewCoordinator(s.opts.Root, conversation.CoordinatorOptions{
 		Worker: s.opts.ConversationWorker, Catalog: s.opts.ConversationCatalog,
 		Serialize: s.journalWrite,
+		OnChange:  func() { s.hub.publish(topicChat) },
 	})
 	if err != nil {
 		return err
@@ -242,19 +243,23 @@ func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 			html := map[uint64]string{}
 			for _, e := range page.Events {
 				if (e.Kind == conversation.Accepted || e.Kind == conversation.Assistant) && !e.Partial && !e.Excerpted {
-					html[e.Sequence] = md.RenderWithReferences(e.Text, nil, func(ref md.Reference) string {
-						p, r, ok := strings.Cut(ref.Text, "/")
-						if ref.Kind == md.ReferenceRun && ok && project.ValidID(p) && run.ValidID(r) {
-							return "/run/" + p + "/" + r
-						}
-						return ""
-					})
+					html[e.Sequence] = chatHTML(e.Text)
 				}
+			}
+			// A stream still open renders as markdown while it streams:
+			// the client patches it block by block.
+			var streams map[string]string
+			for id, text := range page.OpenStreams {
+				if streams == nil {
+					streams = map[string]string{}
+				}
+				streams[id] = chatHTML(text)
 			}
 			result = struct {
 				conversation.ViewPage
-				HTML map[uint64]string `json:"html"`
-			}{page, html}
+				HTML       map[uint64]string `json:"html"`
+				StreamHTML map[string]string `json:"stream_html,omitempty"`
+			}{page, html, streams}
 		}
 	case "/chat/api/event":
 		seq, seqErr := conversationQuery(r, "sequence", 0)
@@ -311,4 +316,16 @@ func validateConversationQuery(r *http.Request, allowed []string) error {
 		}
 	}
 	return nil
+}
+
+// chatHTML renders chat text through internal/md, linking qualified run ids
+// to their run pages.
+func chatHTML(text string) string {
+	return md.RenderWithReferences(text, nil, func(ref md.Reference) string {
+		p, r, ok := strings.Cut(ref.Text, "/")
+		if ref.Kind == md.ReferenceRun && ok && project.ValidID(p) && run.ValidID(r) {
+			return "/run/" + p + "/" + r
+		}
+		return ""
+	})
 }

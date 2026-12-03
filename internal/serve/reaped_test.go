@@ -38,14 +38,14 @@ func TestRunPageRendersTheReapTombstone(t *testing.T) {
 		`<strong>design</strong>`,
 		// Short sha, the form the operator pastes into `git show`.
 		`<code>81c2d5a</code>`,
-		`the last machine turn at <strong>design</strong> was unfinished;`,
+		`The last machine turn at <strong>design</strong> was unfinished;`,
 		`the heartbeat abandoned its session branch <span title="2026-08-23T23:46:03Z">`,
 		`<code>moe sdlc log alpha/src design</code>`,
 		`recorded outcome, when available`,
 		`Reaping alone does not establish the cause`,
 		`Session evidence`,
 		`until Git GC prunes it`,
-		`an operator touch on`,
+		`An operator touch on`,
 		`the thread releases it, and opening any stage here clears it outright`,
 	} {
 		if !strings.Contains(body, want) {

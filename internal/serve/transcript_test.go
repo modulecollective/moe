@@ -73,7 +73,7 @@ func TestTranscriptRouteRendersPage(t *testing.T) {
 		t.Errorf("single-model transcript should not carry per-block chips\n%s", out)
 	}
 	// Whole file fits one window: the load-earlier control is inert.
-	if !strings.Contains(out, "start of transcript") {
+	if !strings.Contains(out, "Start of transcript") {
 		t.Errorf("short transcript should show an inert start marker\n%s", out)
 	}
 	if strings.Contains(out, `id="load-earlier"`) {
@@ -136,7 +136,7 @@ func TestTranscriptRouteMissingThreadEmptyState(t *testing.T) {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	out := rr.Body.String()
-	if !strings.Contains(out, "no transcript yet") {
+	if !strings.Contains(out, "No transcript yet") {
 		t.Errorf("body should announce empty state, got:\n%s", out)
 	}
 	if !strings.Contains(out, "thread-claude.jsonl") {
@@ -300,7 +300,7 @@ func TestRunPageShowsTranscriptLinks(t *testing.T) {
 	if !strings.Contains(out, `href="/run/alpha/fix-it/transcript/design?agent=claude"`) {
 		t.Errorf("design stage should link to its claude transcript\n%s", out)
 	}
-	if !strings.Contains(out, "claude transcript") {
+	if !strings.Contains(out, "Claude transcript") {
 		t.Errorf("transcript link should be labelled\n%s", out)
 	}
 	// The code stage has a canvas but no thread — no transcript link.

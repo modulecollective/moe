@@ -179,7 +179,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			vm.Missing = true
-			s.renderPage(w, r, "transcript.html", vm)
+			s.renderPage(w, r, "transcript.html", transcriptMeta(vm), vm)
 			return
 		}
 		s.logf("transcript open %s: %v", path, err)
@@ -200,7 +200,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request) {
 	units := pairUnits(events)
 	if len(units) == 0 {
 		vm.Empty = true
-		s.renderPage(w, r, "transcript.html", vm)
+		s.renderPage(w, r, "transcript.html", transcriptMeta(vm), vm)
 		return
 	}
 
@@ -233,7 +233,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "transcript_chunk.html", vm)
 		return
 	}
-	s.renderPage(w, r, "transcript.html", vm)
+	s.renderPage(w, r, "transcript.html", transcriptMeta(vm), vm)
 }
 
 // unit is a tool call paired with its adjacent result, or any other
@@ -373,4 +373,11 @@ func countLines(s string) int {
 		return 0
 	}
 	return strings.Count(strings.TrimRight(s, "\n"), "\n") + 1
+}
+
+func transcriptMeta(vm transcriptVM) pageMeta {
+	return pageMeta{Title: sentence(vm.Stage) + " transcript", Current: "project:" + vm.Project, Crumbs: []crumb{
+		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
+		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, {Label: vm.Stage + " transcript"},
+	}}
 }

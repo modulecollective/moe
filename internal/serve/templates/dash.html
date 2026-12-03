@@ -1,98 +1,31 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>▓▒░ MINISTRY OF EVERYTHING ░▒▓</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub">dashboard → <a href="/chat">chat</a> · <a href="/projects">projects</a> · <a href="/lore">lore</a> · <a href="/usage">usage</a> · <a href="/serve">serve</a>{{if .InputCount}} · <a href="/input">input ({{.InputCount}})</a>{{end}}</div>
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">
+  <div class="page-head-row">
+    <div class="page-title">
+      <h1>Board</h1>
+      {{template "board_status" .}}
     </div>
-    {{template "headeractions" $header}}
-  </header>
-  {{template "bannerart" .}}
-
-  {{template "pulsesection" .}}
-
-  <section class="dash-section">
-    <h2>
-      <span>active <span class="count">({{len .Active}})</span></span>
-    </h2>
-    {{if .Active}}
-    <ul class="rows">
-      {{range .Active}}
-      <li class="row">
-        <a class="slug" href="/run/{{.Project}}/{{.Run}}">{{.Project}}/{{.Run}}</a>
-        <span class="when">{{.When}}</span>
-        <span class="note">{{.Note}} <span class="badge blocked" data-blocked-key="{{.Project}}/{{.Run}}"{{if not .StageBlocked}} hidden{{end}}>blocked</span></span>
-        <span class="note run-status" data-key="{{.Project}}/{{.Run}}">{{.Control}}</span>
-        {{if .Agent}}<span class="badge agent" title="{{.AgentTitle}}">agent</span>{{end}}
-      </li>
-      {{end}}
-    </ul>
-    {{else}}<p class="empty">(none)</p>{{end}}
-  </section>
-
-  <section class="dash-section">
-    <h2>
-      <span>intents <span class="count">({{len .Intents}})</span></span>
-      <a class="section-action" href="/intent/new">new intent</a>
-    </h2>
-    {{if .Intents}}
-    <ul class="rows">
-      {{range .Intents}}
-      <li class="row">
-        <a class="slug" href="/run/{{.Project}}/{{.Run}}">{{.Project}}/{{.Run}}</a>
-        <span class="note">{{.Note}}</span>
-      </li>
-      {{end}}
-    </ul>
-    {{else}}<p class="empty">(none)</p>{{end}}
-  </section>
-
-  <section class="dash-section">
-    <h2><span>chores <span class="count">({{len .Chores}})</span></span></h2>
-    {{if .Chores}}
-    <ul class="rows">
-      {{range .Chores}}
-      <li class="row">
-        <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
-        <span class="note">{{.Note}}</span>
-      </li>
-      {{end}}
-    </ul>
-    {{else}}<p class="empty">(none)</p>{{end}}
-  </section>
-
-  <section class="dash-section">
-    <h2>
-      <span>backlog <span class="count">({{len .Backlog}})</span></span>
-      <a class="section-action" href="/idea/new">new idea</a>
-    </h2>
-    {{if .Backlog}}
-    <ul class="rows">
-      {{range .Backlog}}
-      <li class="row">
-        <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
-        <span class="when">{{.When}}</span>
-        <span class="note">{{.Note}}</span>
-      </li>
-      {{end}}
-    </ul>
-    {{else}}<p class="empty">(none)</p>{{end}}
-  </section>
-
-  {{template "completedsection" .Completed}}
-
-  <footer class="page-footer">
-    <p>{{.ProjectCount}} project{{if ne .ProjectCount 1}}s{{end}} registered · {{.ActiveProjects}} with active runs</p>
-  </footer>
-</main>
-{{template "completedjs" .}}
-</body>
-</html>
+    <div class="action-bar" id="actions">
+      <a class="btn primary" data-slot="new-idea" href="/idea/new" title="Capture an idea for the backlog.">New idea</a>
+      <a class="btn" data-slot="new-intent" href="/intent/new" title="Park an intent: a direction the board is heading.">New intent</a>
+    </div>
+  </div>
+</header>
+{{template "board_sections" .}}
+<footer class="page-footer">{{.ProjectCount}} project{{if ne .ProjectCount 1}}s{{end}}, {{.ActiveProjects}} with active runs</footer>
+{{template "shell_close" $.Shell}}{{end}}
+{{define "board_status"}}<p class="status-line" id="board-status" data-live>{{template "status" .Status.Serve}}{{with .Status.LastRun}} · Last sweep <a href="/run/{{.}}">{{.}}</a> {{$.Status.LastWhen}}{{end}}{{with .Status.Quota}} · {{.}}{{end}}</p>{{end}}
+{{define "board_sections"}}
+{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
+{{template "rowsection" (dict "ID" "intents" "Title" "Intents" "Rows" .Intents "Empty" "No intents")}}
+{{template "rowsection" (dict "ID" "chores" "Title" "Chores" "Rows" .Chores "Empty" "No chores")}}
+{{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "No ideas waiting")}}
+{{template "completedsection" .Completed}}
+{{template "completedjs"}}
 {{end}}
+{{define "dash.html:live"}}{{with .Page}}{{template "board_status" .}}
+{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
+{{template "rowsection" (dict "ID" "intents" "Title" "Intents" "Rows" .Intents "Empty" "No intents")}}
+{{template "rowsection" (dict "ID" "chores" "Title" "Chores" "Rows" .Chores "Empty" "No chores")}}
+{{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "No ideas waiting")}}
+{{template "completedsection" .Completed}}{{end}}{{end}}

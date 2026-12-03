@@ -1,7 +1,6 @@
 package serve
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,24 +40,16 @@ func pulseServer(t *testing.T, armed bool) *Server {
 
 func pulseSection(t *testing.T, s *Server) string {
 	t.Helper()
-	body := getBody(t, s, "/")
-	start := strings.Index(body, `id="pulse"`)
-	end := strings.Index(body, `<span>active`)
-	if start < 0 || end < start {
-		t.Fatalf("no PULSE section above active:\n%s", body)
-	}
-	return body[start:end]
+	return strings.ToLower(htmlSection(t, getBody(t, s, "/"), `id="board-status" data-live>`, "</p>"))
 }
 
-// The five-second refresh carries the header clock beside the cluster.
+// The nav's status block carries the box clock on every render, live
+// refreshes included.
 func TestRunStatusCarriesTheClock(t *testing.T) {
 	s := pulseServer(t, true)
-	var m map[string]any
-	if err := json.Unmarshal([]byte(getBody(t, s, "/run-status")), &m); err != nil {
-		t.Fatal(err)
-	}
-	if m["__clock"] != dash.Clock(time.Now()) && m["__clock"] != dash.Clock(time.Now().Add(-time.Minute)) {
-		t.Fatalf("__clock = %v", m["__clock"])
+	body := getBody(t, s, "/?live=1")
+	if !strings.Contains(body, `<time title="`+dash.Clock(time.Now())+`">`) && !strings.Contains(body, `<time title="`+dash.Clock(time.Now().Add(-time.Minute))+`">`) {
+		t.Fatalf("nav status lacks the clock: %s", body)
 	}
 }
 

@@ -1,53 +1,24 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>input — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a>{{if .Project}} → <a href="/projects/{{.Project}}">{{.Project}}</a>{{end}} → input</div>
-    </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  <section class="dash-section">
-    <h2><span>asked you <span class="count">({{len .Asked}})</span></span></h2>
-    {{if .Asked}}
-    <ul class="rows">
-      {{range .Asked}}
-      <li class="row input-ping">
-        <a class="slug" href="{{.URL}}">{{.ID}}</a>
-        <span class="note">{{.Question}}</span>
-        <form method="post" action="/run/{{.Project}}/{{.Slug}}/input" class="input-reply">
-          <input type="hidden" name="ping" value="{{.PingID}}">
-          <textarea name="text" rows="3" placeholder="your answer, in prose" required></textarea>
-          <button class="action" type="submit" title="{{tip "answer"}}">answer</button>
-        </form>
-      </li>
-      {{end}}
-    </ul>
-    {{else}}<p class="empty">(nothing waiting)</p>{{end}}
-  </section>
-
-  {{if .Given}}
-  <section class="dash-section">
-    <h2><span>given, awaiting pickup <span class="count">({{len .Given}})</span></span></h2>
-    <ul class="rows">
-      {{range .Given}}
-      <li class="row">
-        <a class="slug" href="{{.URL}}">{{.ID}}</a>
-        <span class="note">{{.Line}}</span>
-      </li>
-      {{end}}
-    </ul>
-  </section>
-  {{end}}
-</main>
-</body>
-</html>
-{{end}}
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Input</h1><p class="status-line">Questions from runs, and notes on their way to them.</p></div></div></header>
+{{template "input_questions" .}}
+{{template "input_sent" .}}
+{{template "shell_close" $.Shell}}{{end}}
+{{define "input_questions"}}<section id="questions" data-live>
+  <div class="section-head"><h2>Questions{{if .Asked}}<span class="n">{{len .Asked}}</span>{{end}}</h2></div>
+  {{if .Asked}}<ul class="rows">{{range .Asked}}<li class="row">
+    <a class="slug" href="{{.URL}}">{{.ID}}</a>
+    <span class="note">{{.Question}}</span>
+    <form method="post" action="/run/{{.Project}}/{{.Slug}}/input" class="input-reply">
+      <input type="hidden" name="ping" value="{{.PingID}}">
+      <label class="sr-only" for="q-{{.Project}}-{{.Slug}}-{{.PingID}}">Answer</label>
+      <textarea id="q-{{.Project}}-{{.Slug}}-{{.PingID}}" name="text" rows="3" placeholder="Answer" required></textarea>
+      <button class="btn primary" type="submit" title="{{tip "answer"}}">Answer</button>
+    </form>
+  </li>{{end}}</ul>
+  {{else}}<p class="empty">No questions</p>{{end}}
+</section>{{end}}
+{{define "input_sent"}}<section id="sent" data-live>{{if .Given}}
+  <div class="section-head"><h2>Sent<span class="n">{{len .Given}}</span></h2></div>
+  <ul class="rows">{{range .Given}}<li class="row"><a class="slug" href="{{.URL}}">{{.ID}}</a><span class="note">{{.Line}}</span></li>{{end}}</ul>
+{{end}}</section>{{end}}
+{{define "input.html:live"}}{{with .Page}}{{template "input_questions" .}}{{template "input_sent" .}}{{end}}{{end}}

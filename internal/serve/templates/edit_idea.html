@@ -1,33 +1,8 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>edit {{.Project}}/{{.Slug}} — MoE</title>
-{{/* Kind is the capture's workflow (idea|intent); empty only when the
-     error re-render could not re-load the run. */}}
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/{{.Project}}">{{.Project}}</a> → <a href="/run/{{.Project}}/{{.Slug}}">{{.Slug}}</a> → edit {{if .Kind}}{{.Kind}}{{else}}capture{{end}}</div>
-    </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  {{if .ErrorBanner}}<p class="error">{{.ErrorBanner}}</p>{{end}}
-
-  <form method="post" action="/run/{{.Project}}/{{.Slug}}/edit" class="new-run">
-    <label>
-      body <span class="hint">(markdown)</span>
-      <textarea name="body" rows="16" class="idea-body" autofocus>{{.Body}}</textarea>
-    </label>
-
-    <button type="submit">save</button>
-  </form>
-</main>
-</body>
-</html>
-{{end}}
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Edit {{if .Kind}}{{.Kind}}{{else}}capture{{end}}</h1></div></div></header>
+{{with .ErrorBanner}}<p class="error">{{.}}</p>{{end}}
+<form method="post" action="/run/{{.Project}}/{{.Slug}}/edit" class="stack">
+  <label>Body <span class="hint">Markdown.</span><textarea name="body" rows="16" autofocus>{{.Body}}</textarea></label>
+  <button class="btn primary" type="submit">Save</button>
+</form>
+{{template "shell_close" $.Shell}}{{end}}

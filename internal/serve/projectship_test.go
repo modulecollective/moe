@@ -21,7 +21,7 @@ func TestProjectShipRouteSetsAndRendersTheSwitch(t *testing.T) {
 		t.Fatalf("ReadShip after the click = %q, want merge", got)
 	}
 	body := getBody(t, s, "/projects/alpha")
-	if !strings.Contains(body, `aria-disabled="true">merge<`) {
+	if !strings.Contains(body, `aria-pressed="true" title="Finished runs fast-forward`) {
 		t.Errorf("hub should render merge as the current, inert choice:\n%s", body)
 	}
 	if !strings.Contains(body, `value="pr"`) {

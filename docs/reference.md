@@ -34,9 +34,9 @@ controls, exit codes, and consequences of choosing to bypass it.
 - `moe agent [codex|claude|reset]` reports or sets the global default backend
   for 24 hours. Flags, persisted run bindings and `MOE_FORCE_AGENT` still win.
   Re-selecting an active backend keeps its expiry; choosing the other starts a
-  fresh window. Reset returns to the current stylesheet. The web header menu,
-  even when serve is unarmed, and `moe ui`'s `:agent` command offer the same
-  control. The status describes defaults; stage banners identify executing
+  fresh window. Reset returns to the current stylesheet. The web `/serve`
+  page, even when serve is unarmed, and `moe ui`'s `:agent` command offer the
+  same control. The status describes defaults; stage banners identify executing
   backends.
 - `moe ui [--project <id>] [--workflow <name>]` is the dashboard as a console:
   the whole board, every completed run included, above the selected item's
@@ -256,14 +256,18 @@ board heading's `lines … of …` counts scrollable display lines (including
 headings and blanks), not runs.
 
 The shared dash banner stays visible, its clock at the right edge. The
-[activity chart](#the-server-moe-serve) is pinned above the scrolling board
-when it fits and collapses on short or narrow terminals. Resizing restores
-it. While a run has an open session, today's bar wears a star that twinkles
-every 500 ms from cached frames, without scans, socket reads or status
-reports. Nothing else on the board moves, and an idle board does not repaint.
-Pane separators have a blank row on either side, and the console shows six
-message rows even on short terminals. The minimum terminal size is 40 columns
-by 20 rows.
+activity chart is pinned above the scrolling board when it fits and collapses
+on short or narrow terminals. Resizing restores it. Each column counts
+distinct runs active on one UTC day, with today on the right. The chart shows
+the newest days that fit the board column, up to 365. The caption gives the
+visible window and its peak. Bars are scaled to that peak, so widening the
+board can bring a busier day into view and make today's bar look smaller. An
+all-zero window reads `(quiet)`. While a run has an open session, today's bar
+wears a star that twinkles every 500 ms from cached frames, without scans,
+socket reads or status reports. Nothing else on the board moves, and an idle
+board does not repaint. Pane separators have a blank row on either side, and
+the console shows six message rows even on short terminals. The minimum
+terminal size is 40 columns by 20 rows.
 
 Runs update as their owners publish. The 3s refresh also checks for changes.
 A lost owner's facts stay visible, labelled stale. The board opens with a
@@ -379,13 +383,15 @@ Beyond runs and canvases, its read-only surface browses lore, a projects index
 with per-project hubs, project knowledge topics, twin documents, the token-spend
 report at `/usage`, and a dashboard.
 
-Each activity chart column counts distinct runs active on one UTC day, with
-today on the right. The dashboard covers all projects, and a project hub
-covers its own. The chart shows the newest days that fit the board column,
-up to 365. The caption gives the visible window and its peak. Bars are
-scaled to that peak, so widening the board can bring a busier day into view
-and make today's bar look smaller. An all-zero window reads `(quiet)`. The
-initial web chart shows up to 60 days and remains available without JavaScript.
+Every web page shares one side nav: Chat, the Board, Input with its open
+count, projects, the library, usage, and serve's status and clock at the
+foot, with a search field (`/` focuses it) over runs, ideas, intents, chores,
+projects, lore, knowledge and twin docs. Settings sit on the page they govern:
+the agent default and the automatic-sweeps switch on `/serve`, mode and ship
+on each project hub. Pages update while visible over one change-signal stream
+at `/events`, re-reading their own content when the board or chat moves; a
+region you are typing or selecting in waits until you leave it. Every control
+is a plain form, so the pages work without JavaScript.
 
 Ordinary capture and control forms commit to the journal. See [MoE
 Conversation](workflows.md#moe-conversation) for what you can ask MoE to do.

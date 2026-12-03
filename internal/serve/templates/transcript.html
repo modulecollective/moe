@@ -1,43 +1,27 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>{{.Project}}/{{.Slug}} {{.Stage}} transcript — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/{{.Project}}">{{.Project}}</a> → <a href="/run/{{.Project}}/{{.Slug}}">{{.Slug}}</a> → {{.Stage}} transcript</div>
-    </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  <p class="meta transcript-meta">
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>{{sentence .Stage}} transcript</h1>
+<p class="status-line transcript-meta">
     <span class="t-agent">{{.Agent}}</span>
-    {{if .OtherAgent}}<a class="t-other" href="?agent={{.OtherAgent}}">view {{.OtherAgent}}</a>{{end}}
+    {{if .OtherAgent}}<a class="t-other" href="?agent={{.OtherAgent}}">View {{.OtherAgent}}</a>{{end}}
     {{range .Models}}<span class="badge t-model">{{.}}</span>{{end}}
-  </p>
+  </p></div></div></header>
 
   {{if .Missing}}
-  <p class="empty">no transcript yet at <code>{{.Path}}</code></p>
+  <p class="empty">No transcript yet at <code>{{.Path}}</code></p>
   {{else if .Empty}}
-  <p class="empty">no rendered events in this transcript</p>
+  <p class="empty">No rendered events in this transcript</p>
   {{else}}
   <section class="transcript">
     {{if .AtStart}}
-    <p class="t-earlier inert">start of transcript</p>
+    <p class="t-earlier inert">Start of transcript</p>
     {{else}}
-    <a class="t-earlier" id="load-earlier" href="?before={{.EarlierBefore}}&amp;agent={{.Agent}}" data-agent="{{.Agent}}" data-atstart="false">load earlier</a>
+    <a class="t-earlier btn small" id="load-earlier" href="?before={{.EarlierBefore}}&amp;agent={{.Agent}}" data-agent="{{.Agent}}" data-atstart="false">Load earlier</a>
     {{end}}
     <div id="transcript-units" class="t-units">
       {{range .Units}}{{template "tunit" .}}{{end}}
     </div>
   </section>
   {{end}}
-</main>
 <script>
 // Load-earlier: fetch the previous chunk as a fragment and prepend it,
 // then rewrite the button's cursor. Progressive enhancement — with JS
@@ -62,7 +46,7 @@
         container.insertBefore(chunk.firstElementChild, anchor);
       }
       if (chunk.dataset.atstart === 'true') {
-        btn.textContent = 'start of transcript';
+        btn.textContent = 'Start of transcript';
         btn.classList.add('inert');
         btn.dataset.atstart = 'true';
         btn.removeAttribute('href');
@@ -73,9 +57,7 @@
   });
 })();
 </script>
-</body>
-</html>
-{{end}}
+{{template "shell_close" $.Shell}}{{end}}
 
 {{define "tunit"}}
 <div class="t-unit t-{{.Kind}}">
@@ -83,12 +65,12 @@
     {{if .Tool}}<div class="t-toolcall"><span class="t-tool">{{.Tool}}</span>{{if .Args}} <span class="t-args">{{.Args}}</span>{{end}}</div>{{end}}
     {{if .HasResult}}
     <details class="t-result{{if .ResultError}} error{{end}}"{{if .ResultOpen}} open{{end}}>
-      <summary>{{if .ResultError}}✗ failed{{else}}output{{end}}{{if .ResultLines}} · {{.ResultLines}} lines{{end}}</summary>
+      <summary>{{if .ResultError}}Failed{{else}}Output{{end}}{{if .ResultLines}} · {{.ResultLines}} lines{{end}}</summary>
       <pre class="t-output">{{.Result}}</pre>
     </details>
     {{end}}
   {{else}}
-    <div class="t-role">{{.Kind}}{{if .ShowModel}} · {{.Model}}{{end}}</div>
+    <div class="t-role">{{sentence .Kind}}{{if .ShowModel}} · {{.Model}}{{end}}</div>
     <pre class="t-text">{{.Text}}</pre>
   {{end}}
 </div>

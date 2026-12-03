@@ -19,7 +19,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/runcontrol"
 )
 
@@ -126,36 +125,19 @@ func (s *Server) handleRunControl(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/run/"+projectID+"/"+slug+"#run-status", http.StatusSeeOther)
 }
 
-// handleRunStatuses is the dash's compact status refresh: one
-// observation pass, keyed by project/run. The header-only read skips
-// run and pulse observation.
+// handleRunStatuses is chat receipts' run status read: one
+// observation pass, keyed by project/run.
 func (s *Server) handleRunStatuses(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{}
-	now := time.Now()
-	if r.URL.Query().Get("header") != "1" {
-		if s.opts.RunStatuses != nil {
-			statuses, err := s.opts.RunStatuses(r.URL.Query().Get("project"))
-			if err != nil {
-				s.logf("run statuses: %v", err)
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			for key, status := range statuses {
-				out[key] = status
-			}
+	out := map[string]RunRowStatus{}
+	if s.opts.RunStatuses != nil {
+		statuses, err := s.opts.RunStatuses(r.URL.Query().Get("project"))
+		if err != nil {
+			s.logf("run statuses: %v", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
 		}
-		panel := s.activity.panel(now)
-		out["__serve_cluster"] = panel.Cluster
-		out["__pulse_quota"] = s.pulseView(now, nil).Quota
-		pause := panel.Pause
-		out["__pause_summary"], out["__pause_error"] = pause.Summary, pause.Error
-		out["__pause_revision"] = strconv.Itoa(pause.Revision)
-		out["__pause_active"] = strconv.FormatBool(pause.Active)
+		out = statuses
 	}
-	view := defaultAgentView(s.opts.Root, now)
-	out["__clock"] = dash.Clock(now)
-	out["__agent_summary"], out["__agent_error"] = view.Summary, view.Error
-	out["__agent_revision"] = strconv.Itoa(view.Revision)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(out)

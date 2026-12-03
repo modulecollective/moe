@@ -225,7 +225,9 @@ result. UI/web run details and `moe control show` name the stage, gate problems
 and the canvas command for the explanation.
 
 Use these controls to steer a stageful run (SDLC today) from the terminal or
-the run's web page.
+the run's web page. The web page's action bar keeps each control in the same
+place whatever the run's state; one that does not apply now is greyed, with
+the reason on hover.
 
 ```
 moe control pause   moe/change-auth   # hold it once its current work settles
@@ -311,18 +313,21 @@ can still finish its reply.
 Ask MoE, “Ship the batch support fix in my-project.” It can create a run or
 start an existing one. The conversation can show that work started and later
 report `held` if the run parks at review or exhausts its push retry. If push
-succeeds on the retry, the outcome is `completed`. Look for the run's status
-on the **Current** line. On the web, follow the run link for details.
+succeeds on the retry, the outcome is `completed`. On the web, the receipt
+carries the run's live status beside its link; follow the link for details.
 
-On the web, Enter sends and Shift-Enter adds a line. Use **Stop reply** to
-stop the conversation's reply. For handed-off work, use the linked run's
+On the web, Enter sends and Shift-Enter adds a line. While a reply runs and
+the draft is empty, the send button becomes **Stop**; Escape does the same.
+For handed-off work, use the linked run's
 [controls](#seeing-and-steering-a-running-run). Use **Earlier** to load older
-turns and **New messages** to return to live output. See [The
-console](reference.md#the-console-moe-ui) for terminal keys.
+turns and the arrow button to return to live output. A run page and a project
+hub carry a composer that sends to the same conversation, its message opening
+with the run or project. See [The console](reference.md#the-console-moe-ui) for
+terminal keys.
 
 If a send is unconfirmed, retry it to send the same text with the same
-identity. On the web, choose **Retry send** or open **Unconfirmed send**,
-choose **Discard local retry** and confirm. The next draft survives either
+identity. On the web, choose **Retry** or open **Not sent**, choose
+**Discard** and confirm. The next draft survives either
 choice, and accepted messages stay in history. Serve must be running to
 accept new messages. The terminal can still read committed history and
 retain local drafts while serve is stopped.
@@ -406,13 +411,13 @@ tagged ideas**, whoever filed them — so `idea untag` is the per-idea pause, an
 an untagged idea stays operator-only forever. Agents can tag at capture time
 with the followups grammar (`` - [ ] `slug` (sdlc) — Title ``); `idea tag` is
 how the operator stamps one that was filed without it. Tagged ideas say so on
-the dash, and both verbs have a chip on the idea's page.
+the dash, and the idea page's **Tag** menu offers both rungs and untagging.
 
 `--design-only` narrows that licence to one headless design turn: the promoted
 run rides design and then holds until you read the canvas and advance it, which
 is the middle rung between "ship it" and "wait until I'm at a terminal". The
 plain tag is the ship licence, so re-tagging without the flag clears the
-narrowing, and `untag` clears both. The idea page carries a chip for each rung.
+narrowing, and `untag` clears both. The idea page's **Tag** menu has each rung.
 
 ## Intents
 
@@ -705,7 +710,7 @@ headless design turn — then parks at design. The `design` body is the survey's
 designer's hour, not a fix worth a ride. An idea the operator tagged design-only
 (`moe idea tag --design-only`) reaches the same rung from the other side: the
 tag carries the bit, and the promoted run gets the identical one-stage ride with
-the idea canvas as its brief. Use the run page's advance chip or
+the idea canvas as its brief. Use the run page's **Advance** button or
 [`moe run advance`](reference.md#re-entry-and-supervision) to mark a ready design
 for a full ride when a later sweep picks it. A note buys one more design turn.
 You can also close the run.
@@ -792,9 +797,9 @@ that turn writes is where durable direction is supposed to persist. A turn that
 fails marks nothing, so the next attempt redelivers.
 
 An open question appears on the dash as `· ask?` and in `moe input list`.
-When questions are open, the web dashboard shows an **input (N)** link to the
-`/input` queue. The queue has reply boxes for open questions and lists notes
-awaiting pickup. Answer there or use
+The web side nav's **Input** entry carries the open count and leads to the
+`/input` queue, which has an answer box for each open question and lists the
+notes sent but not yet picked up. Answer there or use
 `moe input answer moe/change-auth-defaults "<prose>"`. The run's next turn gets
 the question and your answer as a pair. Each run can have one open question.
 While it is unanswered, turns see the question, proceed on their best judgment
@@ -850,10 +855,11 @@ rebase stopped in the bureaucracy root reads `rebase paused` (or the operation's
 name) ahead of the queue, and the Console names the way out, because every moe
 commit refuses until it is finished or aborted. The count and the pause come
 from git at render, so they are honest about a serve that has crashed or was
-never running; the rest comes from the pusher's own record. The web dash's PULSE
-section carries the same line and refreshes every five seconds while visible,
-plus on return to the tab. Without JavaScript, reload refreshes status. The
-status line links to `/serve` for the trace of recent tick decisions and failed
+never running; the rest comes from the pusher's own record. On the web the
+Board's status line carries the same facts, and every page's side nav shows
+serve's state; pages update while visible and on return to the tab. Without
+JavaScript, reload refreshes status. The nav status links to `/serve` for the
+trace of recent tick decisions and failed
 sweep output tails. Repeated identical tick decisions can share one row, dated
 by the latest tick and showing the count and first occurrence (for example, `48
 ticks, first 4h ago`). Quiet ticks add no rows, and a sweep event separates

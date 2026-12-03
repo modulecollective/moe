@@ -62,7 +62,7 @@ func TestLoreIndexAndEntry(t *testing.T) {
 	mustContain(t, idx, "Widgets jam on Tuesdays", "a widget is involved", `href="/lore/widget-thing"`)
 
 	entry := get(t, s, "/lore/widget-thing")
-	mustContain(t, entry, "<h1>Widgets</h1>", "<strong>body</strong>", "applies when: a widget is involved")
+	mustContain(t, entry, "<h1>Widgets</h1>", "<strong>body</strong>", "Applies when a widget is involved")
 	// Frontmatter must not leak into the rendered body.
 	if strings.Contains(entry.Body.String(), "applies-when:") {
 		t.Errorf("frontmatter leaked into body:\n%s", entry.Body.String())
@@ -111,7 +111,7 @@ func TestProjectsIndexAndHub(t *testing.T) {
 
 	// A project with no knowledge/twin reads as empty-state, not broken.
 	betaHub := get(t, s, "/projects/beta")
-	mustContain(t, betaHub, "no knowledge base yet", "no twin yet")
+	mustContain(t, betaHub, "No twin or knowledge yet")
 }
 
 func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
@@ -133,60 +133,71 @@ func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
 			{Project: "beta", Run: "other", Bucket: dash.BucketActiveRuns},
 		}, 2, 2, nil, nil
 	}})
+	// The index shows each project's settings as values; the controls
+	// live on the hub.
 	body := getBody(t, s, "/projects")
-	cabinet := projectIndexRow(t, body, project.RootID, "0 runs · 0 chores · 0 topics · 0 twin docs")
-	for _, page := range []string{cabinet, getBody(t, s, "/projects/"+project.RootID)} {
-		if strings.Contains(page, `action="/projects/_cabinet/`) {
-			t.Fatalf("cabinet offers a settings form:\n%s", page)
+	if strings.Contains(body, `action="/projects/`) {
+		t.Fatalf("index renders a settings form:\n%s", body)
+	}
+	projectIndexRow(t, body, project.RootID, "0 runs · 0 chores · 0 topics · 0 twin docs")
+	beta := projectIndexRow(t, body, "beta", "1 run · 0 chores · 0 topics · 0 twin docs")
+	if !strings.Contains(beta, `title="Mode">Paused<`) || !strings.Contains(beta, `title="Ship">Merge<`) {
+		t.Fatalf("beta values:\n%s", beta)
+	}
+	projectIndexRow(t, body, "alpha", "2 runs · 1 chore · 1 topic · 1 twin doc")
+
+	// The root project's settings are fixed: one current segment each and
+	// nothing to submit.
+	cabinet := htmlSection(t, getBody(t, s, "/projects/"+project.RootID), `<div class="settings" id="actions" data-live>`, "</div>\n<")
+	if strings.Contains(cabinet, `type="submit"`) || strings.Count(cabinet, `aria-pressed="true"`) != 2 {
+		t.Fatalf("cabinet settings:\n%s", cabinet)
+	}
+
+	check := func(mode, ship string) map[string]url.Values {
+		t.Helper()
+		if got, err := project.ReadMode(root, "alpha"); err != nil || string(got) != mode {
+			t.Fatalf("ReadMode = %q, %v, want %q", got, err, mode)
 		}
-		for _, value := range []string{"auto", "pr"} {
-			if !strings.Contains(page, `aria-disabled="true">`+value+"</span>") {
-				t.Fatalf("cabinet missing inert %s:\n%s", value, page)
+		if got := project.ReadShip(root, "alpha"); string(got) != ship {
+			t.Fatalf("ReadShip = %q, want %q", got, ship)
+		}
+		hub := getBody(t, s, "/projects/alpha")
+		forms := map[string]url.Values{}
+		for field, want := range map[string]string{"mode": mode, "ship": ship} {
+			seg := htmlSection(t, hub, `<div class="setting" id="project-`+field+`">`, "</form>")
+			if strings.Count(seg, `aria-pressed="true"`) != 1 || !strings.Contains(seg, `aria-pressed="true" title="`+html.EscapeString(tip(want))+`">`) {
+				t.Fatalf("%s current is not %s:\n%s", field, want, seg)
 			}
+			if !strings.Contains(seg, `action="/projects/alpha/`+field+`"`) {
+				t.Fatalf("%s posts elsewhere:\n%s", field, seg)
+			}
+			m := regexp.MustCompile(`name="` + field + `" value="([a-z]+)"`).FindStringSubmatch(seg)
+			if m == nil {
+				t.Fatalf("%s has no other segment:\n%s", field, seg)
+			}
+			forms[field] = url.Values{field: {m[1]}}
 		}
+		return forms
 	}
-
-	checkRow := func(body, id, counts, mode, ship string) map[string]settingsForm {
-		t.Helper()
-		row := projectIndexRow(t, body, id, counts)
-		if got, err := project.ReadMode(root, id); err != nil || string(got) != mode {
-			t.Fatalf("ReadMode(%s) = %q, %v, want %q", id, got, err, mode)
-		}
-		if got := project.ReadShip(root, id); string(got) != ship {
-			t.Fatalf("ReadShip(%s) = %q, want %q", id, got, ship)
-		}
-		return map[string]settingsForm{
-			"mode": checkIndexSetting(t, row, id, "mode", mode),
-			"ship": checkIndexSetting(t, row, id, "ship", ship),
-		}
-	}
-	checkRows := func(body, mode, ship string) map[string]settingsForm {
-		t.Helper()
-		checkRow(body, "beta", "1 run · 0 chores · 0 topics · 0 twin docs", "paused", "merge")
-		return checkRow(body, "alpha", "2 runs · 1 chore · 1 topic · 1 twin doc", mode, ship)
-	}
-
-	forms := checkRows(body, "auto", "pr")
+	forms := check("auto", "pr")
 	for _, step := range []struct{ field, mode, ship string }{
 		{"mode", "paused", "pr"},
 		{"ship", "paused", "merge"},
 		{"mode", "auto", "merge"},
 		{"ship", "auto", "pr"},
 	} {
-		form := forms[step.field]
-		rec := postForm(t, s, form.path, form.fields.Encode())
-		location := rec.Header().Get("Location")
-		if rec.Code != http.StatusSeeOther || location != "/projects" {
-			t.Fatalf("%s index POST: status=%d location=%q body=%s", step.field, rec.Code, location, rec.Body)
+		rec := postForm(t, s, "/projects/alpha/"+step.field, forms[step.field].Encode())
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/projects/alpha" {
+			t.Fatalf("%s POST: status=%d location=%q body=%s", step.field, rec.Code, rec.Header().Get("Location"), rec.Body)
 		}
-		forms = checkRows(getBody(t, s, location), step.mode, step.ship)
 		if step.field == "mode" && step.mode == "paused" {
 			head := gittest.HeadSHA(t, root)
-			replay := postForm(t, s, form.path, form.fields.Encode())
-			if replay.Code != http.StatusSeeOther || replay.Header().Get("Location") != location || gittest.HeadSHA(t, root) != head {
+			replay := postForm(t, s, "/projects/alpha/mode", forms["mode"].Encode())
+			if replay.Code != http.StatusSeeOther || gittest.HeadSHA(t, root) != head {
 				t.Fatalf("repeat POST changed HEAD or failed: %d %s", replay.Code, replay.Body)
 			}
 		}
+		forms = check(step.mode, step.ship)
 	}
 }
 
@@ -200,93 +211,32 @@ func projectIndexRow(t *testing.T, body, id, counts string) string {
 	return row
 }
 
-var (
-	indexSettingCurrent = regexp.MustCompile(`<span [^>]*title="([^"]+)" aria-disabled="true">([^<]+)</span>`)
-	indexSettingForm    = regexp.MustCompile(`(?s)<form method="post" action="([^"]+)"[^>]*>(.*?)</form>`)
-	indexSettingField   = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]+)">`)
-)
-
-type settingsForm struct {
-	path   string
-	fields url.Values
-}
-
-func checkIndexSetting(t *testing.T, row, id, field, selected string) settingsForm {
-	t.Helper()
-	label, first, second := "Mode", "paused", "auto"
-	if field == "ship" {
-		label, first, second = "Ship", "pr", "merge"
-	}
-	_, rest, found := strings.Cut(row, `role="group" aria-label="`+label+`">`)
-	group, _, closed := strings.Cut(rest, "</div>")
-	if !found || !closed || !strings.Contains(group, ">"+label+"</span>") {
-		t.Fatalf("%s missing %s group or label:\n%s", id, label, row)
-	}
-	current := indexSettingCurrent.FindAllStringSubmatch(group, -1)
-	form := indexSettingForm.FindAllStringSubmatch(group, -1)
-	if len(current) != 1 || len(form) != 1 || strings.Count(group, "<button ") != 1 {
-		t.Fatalf("%s %s needs one inert choice and one submit form:\n%s", id, label, group)
-	}
-	if current[0][2] != selected {
-		t.Fatalf("%s %s renders %q as current, want %q", id, label, current[0][2], selected)
-	}
-	alternative := first
-	if selected == first {
-		alternative = second
-	}
-	if (strings.Index(group, current[0][0]) < strings.Index(group, form[0][0])) != (selected == first) {
-		t.Errorf("%s %s choices out of order:\n%s", id, label, group)
-	}
-	path := form[0][1]
-	fields := url.Values{}
-	for _, input := range indexSettingField.FindAllStringSubmatch(form[0][2], -1) {
-		fields.Add(input[1], input[2])
-	}
-	button := `type="submit" title="` + html.EscapeString(tip(alternative)) + `">` + alternative + "</button>"
-	if path != "/projects/"+id+"/"+field || fields.Encode() != (url.Values{field: {alternative}, "from": {"projects"}}).Encode() ||
-		html.UnescapeString(current[0][1]) != tip(selected) || !strings.Contains(form[0][2], button) {
-		t.Fatalf("%s %s choices have wrong actions, fields or titles:\n%s", id, label, group)
-	}
-	return settingsForm{path: path, fields: fields}
-}
-
-// TestProjectHubRendersBannerArt pins requirement 2: the project hub
-// gathers scoped to its own project (the projectID reaches GatherDash)
-// and draws the project-scoped histogram under the header, its star
-// reading this project's liveness.
-func TestProjectHubRendersBannerArt(t *testing.T) {
+// The hub's rows are the board snapshot's filtered to the project: one
+// unscoped gather serves the nav and the hub, another project's rows never
+// show, and an open session marks the hub live.
+func TestProjectHubFiltersSnapshotRows(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
-
-	counts := make([]int, dash.HistDays)
-	counts[dash.HistDays-1] = 7
-	var gotProject string
+	seedProject(t, root, "beta")
+	var scopes []string
 	gather := func(projectID string) ([]dash.Row, int, int, []int, error) {
-		gotProject = projectID
+		scopes = append(scopes, projectID)
 		return []dash.Row{
 			{Project: "alpha", Run: "fix-1", Bucket: dash.BucketActiveRuns, RunningDoc: "build", When: time.Now()},
-		}, 1, 1, counts, nil
+			{Project: "beta", Run: "other-1", Bucket: dash.BucketActiveRuns, When: time.Now()},
+		}, 2, 2, nil, nil
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
-
-	hub := get(t, s, "/projects/alpha")
-	mustContain(t, hub,
-		`class="banner-art"`,      // histogram <pre>
-		`<span class="art-mid">`,  // glyphs banded, not flat-tinted
-		`<span class="art-star">`, // the project's open session
-	)
-	// The caption's words land in separate band spans; strip the markup to
-	// assert the text a reader sees.
-	for _, want := range []string{
-		"activity · last 60 days", // the histogram caption
-		"peak 7 runs/day",         // scaled to the project's window
-	} {
-		if !strings.Contains(artText(hub.Body.String()), want) {
-			t.Errorf("hub art missing %q\n%s", want, hub.Body.String())
-		}
+	hub := get(t, s, "/projects/alpha").Body.String()
+	main := hub[strings.Index(hub, `<main`):]
+	if !strings.Contains(main, "alpha/fix-1") || strings.Contains(main, "beta/other-1") {
+		t.Errorf("hub rows not filtered to alpha:\n%s", main)
 	}
-	if gotProject != "alpha" {
-		t.Errorf("GatherDash got projectID %q, want \"alpha\"", gotProject)
+	if !strings.Contains(main, `<span class="status-label">Live</span>`) {
+		t.Error("hub with an open session is not marked live")
+	}
+	if len(scopes) != 1 || scopes[0] != "" {
+		t.Errorf("gathers = %q, want one unscoped", scopes)
 	}
 }
 

@@ -218,12 +218,15 @@ func TestStageBlockedBoardAndWeb(t *testing.T) {
 	}
 	for _, path := range []string{"/", "/projects/moe"} {
 		body := get(path)
-		if !strings.Contains(body, `data-blocked-key="moe/change-auth">blocked</span>`) || !strings.Contains(body, `data-blocked-key="moe/fresh" hidden>blocked</span>`) {
+		if row := htmlBetween(body, `class="slug" href="/run/moe/change-auth"`, "</li>"); !strings.Contains(row, `<span class="badge badge-fail">Blocked</span>`) {
+			t.Fatalf("%s: blocked badge missing: %s", path, row)
+		}
+		if row := htmlBetween(body, `class="slug" href="/run/moe/fresh"`, "</li>"); strings.Contains(row, "Blocked") {
 			t.Fatalf("%s: badges missing", path)
 		}
 	}
 	body := get("/run/moe/change-auth")
-	for _, want := range []string{`class="badge blocked">blocked</span>`, "last authored stage result: design blocked", "gate not satisfied", "moe sdlc cat moe/change-auth design", `value="pause"`, `value="finish"`} {
+	for _, want := range []string{`<span class="badge badge-fail">Blocked</span>`, "last authored stage result: design blocked", "gate not satisfied", "moe sdlc cat moe/change-auth design", `value="pause"`, `value="finish"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("run page lacks %s", want)
 		}
@@ -233,11 +236,6 @@ func TestStageBlockedBoardAndWeb(t *testing.T) {
 		var m map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(get("/run-status")), &m); err != nil {
 			t.Fatal(err)
-		}
-		for _, key := range []string{"__serve_cluster", "__agent_summary", "__agent_error", "__agent_revision"} {
-			if _, ok := m[key]; !ok {
-				t.Errorf("refresh missing %s", key)
-			}
 		}
 		return m
 	}

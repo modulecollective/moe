@@ -1,42 +1,12 @@
-{{ $header := .Header }}{{with .Page -}}
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>projects — MoE</title>
-</head>
-<body>
-<main>
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a> → projects</div>
-    </div>
-    {{template "headeractions" $header}}
-  </header>
-
-  <section class="dash-section">
-    <h2><span>projects <span class="count">({{len .Projects}})</span></span></h2>
-    {{if .Projects}}
-    <ul class="rows">
-      {{range .Projects}}
-      <li class="row">
-        <a class="slug" href="/projects/{{.ID}}">{{.ID}}</a>
-        <div class="project-setting" role="group" aria-label="Mode">
-          <span class="project-setting-label" aria-hidden="true">Mode</span>
-          {{template "project-setting-choices" .Mode}}
-        </div>
-        <div class="project-setting" role="group" aria-label="Ship">
-          <span class="project-setting-label" aria-hidden="true">Ship</span>
-          {{template "project-setting-choices" .Ship}}
-        </div>
-        <span class="note">{{.Runs}} run{{if ne .Runs 1}}s{{end}} · {{.Chores}} chore{{if ne .Chores 1}}s{{end}} · {{.Topics}} topic{{if ne .Topics 1}}s{{end}} · {{.TwinDocs}} twin doc{{if ne .TwinDocs 1}}s{{end}}</span>
-      </li>
-      {{end}}
-    </ul>
-    {{else}}<p class="empty">no projects registered</p>{{end}}
-  </section>
-</main>
-</body>
-</html>
-{{end}}
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head"><div class="page-head-row"><div class="page-title"><h1>Projects</h1><p class="status-line">{{len .Projects}} registered</p></div></div></header>
+{{if .Projects}}
+<ul class="rows">
+  {{range .Projects}}<li class="row">
+    <a class="slug" href="/projects/{{.ID}}">{{.ID}}</a>
+    <span class="note">{{.Runs}} run{{if ne .Runs 1}}s{{end}} · {{.Chores}} chore{{if ne .Chores 1}}s{{end}} · {{.Topics}} topic{{if ne .Topics 1}}s{{end}} · {{.TwinDocs}} twin doc{{if ne .TwinDocs 1}}s{{end}}</span>
+    <span class="row-meta"><span class="badge" title="Mode">{{.Mode}}</span><span class="badge" title="Ship">{{.Ship}}</span></span>
+  </li>{{end}}
+</ul>
+{{else}}<p class="empty">No projects registered</p>{{end}}
+{{template "shell_close" $.Shell}}{{end}}

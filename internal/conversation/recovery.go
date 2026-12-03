@@ -232,6 +232,7 @@ func (c *Coordinator) repair(ctx context.Context) bool {
 			return nil
 		})
 		if err == nil {
+			c.changed()
 			return true
 		}
 		if errors.Is(err, ErrUnavailable) {

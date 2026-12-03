@@ -62,6 +62,11 @@ type CoordinatorOptions struct {
 	// Serialize is serve's short journal-write gate, also used by its other HTTP
 	// writers. It is not repolock; domain writers still take their own repo lock.
 	Serialize func(func() error) error
+	// OnChange is called after the conversation publishes something a reader
+	// can see: an event readable through View, a status or admission change,
+	// a terminal or a poison transition. It must not block; serve wires it to
+	// a coalescing, non-blocking signal.
+	OnChange func()
 }
 
 type activeTurn struct {
@@ -217,6 +222,14 @@ func (c *Coordinator) Close() error {
 	return c.closeErr
 }
 
+// changed tells the change hook that View or Status may now answer
+// differently. Called after the publication, never under mu.
+func (c *Coordinator) changed() {
+	if c.opts.OnChange != nil {
+		c.opts.OnChange()
+	}
+}
+
 func (c *Coordinator) notify() {
 	select {
 	case c.wake <- struct{}{}:
@@ -252,6 +265,9 @@ func (c *Coordinator) Submit(requestID, text string) (Turn, error) {
 	// A retry also wakes reconciliation; it does not acknowledge or queue a
 	// message while the service is unhealthy. The draft keeps its request ID.
 	c.notify()
+	if err == nil {
+		c.changed()
+	}
 	return turn, err
 }
 
@@ -340,6 +356,7 @@ func (c *Coordinator) Cancel(id string) error {
 			a.stopping = true
 			a.cancel()
 			c.mu.Unlock()
+			c.changed()
 			return nil
 		}
 		c.mu.Unlock()
@@ -366,6 +383,7 @@ func (c *Coordinator) Cancel(id string) error {
 			}
 			c.mu.Unlock()
 			c.notify()
+			c.changed()
 		} else {
 			c.Inhibit(err)
 		}
@@ -375,11 +393,12 @@ func (c *Coordinator) Cancel(id string) error {
 
 func (c *Coordinator) fail(err error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.poison = err
 	if a := c.active; a != nil {
 		a.cancel()
 	}
+	c.mu.Unlock()
+	c.changed()
 }
 
 // emitLocked is called under the short journal-write gate, never under mu.
@@ -404,6 +423,7 @@ func (c *Coordinator) emitLocked(a *activeTurn, kind string, payload any) error 
 			// The fsynced spool is the publication boundary for text deltas.
 			// Completed messages/tools/status flush the suffix in one journal
 			// checkpoint; streaming must never create a commit for each token.
+			c.changed()
 			return nil
 		}
 	}
@@ -411,6 +431,7 @@ func (c *Coordinator) emitLocked(a *activeTurn, kind string, payload any) error 
 		c.fail(err)
 		return err
 	}
+	c.changed()
 	return nil
 }
 
@@ -521,6 +542,7 @@ func (c *Coordinator) run(ctx context.Context) {
 			c.fail(errors.Join(err, spool.Close()))
 			continue
 		}
+		c.changed()
 		result, workErr := c.opts.Worker(workCtx, Execution{Turn: turn, Generation: a.generation, Native: state.Native, Pending: pending}, func(kind string, payload any) error { return c.emit(a, kind, payload) })
 		cancelled := workCtx.Err()
 		cancel()
@@ -622,6 +644,7 @@ func (c *Coordinator) run(ctx context.Context) {
 		// endpoint even though its worker has drained and lost authority.
 		c.mu.Unlock()
 		c.dispatch.Unlock()
+		c.changed()
 		if poisoned {
 			continue
 		}

@@ -1,46 +1,27 @@
-<!doctype html>
-<html lang="en">
-<head>
-{{template "head" .}}
-<title>chat — MoE</title>
-<meta name="moe-root" content="{{.Page.RootKey}}">
-<link rel="stylesheet" href="/static/moe.css">
-<script defer src="/static/moe.js"></script>
-</head>
-<body class="moe-page">
-<main class="moe-shell">
-  <header class="page-header">
-    <div class="banner">
-      {{template "wordmark" .}}
-      <div class="banner-sub"><a href="/">dashboard</a> → <span aria-current="page">chat</span></div>
-    </div>
-    {{template "headeractions" .Header}}
-  </header>
-
-  <section class="moe-column" aria-label="Conversation">
-    <p class="moe-status" id="moe-status" role="status">Loading history…</p>
-    <div class="moe-timeline" id="moe-timeline" tabindex="0" aria-label="Message history">
-      <button class="moe-earlier" id="moe-earlier" type="button" hidden>Earlier</button>
-      <div id="moe-turns"></div>
-      <p class="moe-empty" id="moe-empty" hidden>What would you like to work on?</p>
-    </div>
-    <button class="moe-new action" id="moe-new" type="button" title="Follow latest messages" hidden>New messages ↓</button>
-    <form class="moe-composer" id="moe-form">
-      <details class="moe-pending" id="moe-pending" hidden><summary>Unconfirmed send</summary>
+{{template "shell_open" $.Shell}}
+<section class="moe-column" id="moe-column" aria-label="Conversation">
+  <div class="moe-timeline" id="moe-timeline" tabindex="0" aria-label="Message history">
+    <button class="btn small moe-earlier" id="moe-earlier" type="button" hidden>Earlier</button>
+    <div class="moe-skeleton" id="moe-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div id="moe-turns"></div>
+    <p class="moe-empty" id="moe-empty" hidden>What would you like to work on?</p>
+  </div>
+  <button class="round-btn moe-new" id="moe-new" type="button" title="Latest" aria-label="Latest" hidden>{{template "icon" "down"}}</button>
+  <form class="moe-composer" id="moe-form">
+    <div class="moe-card">
+      <details class="moe-pending" id="moe-pending" hidden><summary title="The server may not have this message. Retry sends it again with its original identity, so it cannot arrive twice.">Not sent</summary>
         <pre id="moe-pending-text"></pre>
-        <button class="moe-original" id="moe-discard-retry" type="button">Discard local retry</button>
+        <button class="btn small" id="moe-discard-retry" type="button" title="Forget the local copy. Accepted messages stay in history.">Discard</button>
       </details>
-      <label class="sr-only" for="moe-message">Message MoE</label>
-      <textarea id="moe-message" name="message" rows="2" placeholder="Message MoE…" aria-describedby="moe-error" required></textarea>
-      <div class="moe-compose-actions">
-        <p class="moe-error" id="moe-error" role="alert" hidden></p>
-        <span class="moe-keyhint">Enter to send · Shift-Enter for a new line</span>
-        <button class="action" id="moe-stop" type="button" title="Stop this reply; handed-off runs keep their own controls" hidden>Stop reply</button>
-        <button class="action" id="moe-send" type="submit" title="Send message">Send</button>
+      <div class="moe-input-row">
+        <label class="sr-only" for="moe-message">Message MoE</label>
+        <textarea id="moe-message" name="message" rows="1" placeholder="Message MoE" aria-describedby="moe-error"></textarea>
+        <button class="round-btn primary" id="moe-primary" type="submit" data-mode="send" aria-label="Send" disabled>{{template "icon" "send"}}</button>
       </div>
-    </form>
-    <noscript><p>JavaScript is needed to send messages here. The board and run history remain available.</p></noscript>
-  </section>
-</main>
-</body>
-</html>
+    </div>
+    <p class="moe-error" id="moe-error" role="alert" hidden></p>
+    <div class="moe-foot"><span class="moe-live" id="moe-live" role="status"></span><span class="moe-model mono" id="moe-model"></span></div>
+  </form>
+  <noscript><p class="empty">Chat needs script to send messages. The board and run history work without it.</p></noscript>
+</section>
+{{template "shell_close" $.Shell}}

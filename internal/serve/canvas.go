@@ -19,13 +19,14 @@ import (
 
 // canvasVM backs the canvas read-only page.
 type canvasVM struct {
-	Project string
-	Slug    string
-	Stage   string
-	Body    template.HTML // rendered markdown (empty when no file)
-	ModTime string        // human "Xm ago", empty when no file
-	Missing bool          // true when the canvas file isn't on disk yet
-	Path    string        // absolute path; surfaced in the empty-state message
+	Project  string
+	Slug     string
+	Stage    string
+	Body     template.HTML // rendered markdown (empty when no file)
+	ModTime  string        // relTime text, empty when no file
+	ModTitle string        // the exact modified time
+	Missing  bool          // true when the canvas file isn't on disk yet
+	Path     string        // absolute path; surfaced in the empty-state message
 }
 
 // handleCanvas renders a single stage canvas at
@@ -63,7 +64,7 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			vm.Missing = true
-			s.renderPage(w, r, "canvas.html", vm)
+			s.renderPage(w, r, "canvas.html", canvasMeta(vm), vm)
 			return
 		}
 		s.logf("canvas read %s: %v", vm.Path, err)
@@ -72,9 +73,16 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	}
 	vm.Body = body
 	if !mod.IsZero() {
-		vm.ModTime = dash.HumanAgo(time.Now(), mod)
+		vm.ModTime, vm.ModTitle = relTime(time.Now(), mod)
 	}
-	s.renderPage(w, r, "canvas.html", vm)
+	s.renderPage(w, r, "canvas.html", canvasMeta(vm), vm)
+}
+
+func canvasMeta(vm canvasVM) pageMeta {
+	return pageMeta{Title: sentence(vm.Stage), Current: "project:" + vm.Project, Crumbs: []crumb{
+		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
+		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, {Label: vm.Stage},
+	}}
 }
 
 // canvasFiles is Options.CanvasFiles, nil-safe.

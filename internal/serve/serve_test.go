@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
-	"html/template"
 	"io"
 	"io/fs"
 	"maps"
@@ -53,7 +51,7 @@ func TestDashRouteRendersBuckets(t *testing.T) {
 	for _, want := range []string{
 		"p1/r1", "p2/r2", "p1/r0",
 		"active", "backlog", "completed",
-		"3 projects registered",
+		"3 projects, 1 with active runs",
 		"sdlc:design", "idea:capture", "sdlc:merged",
 	} {
 		if !strings.Contains(body, want) {
@@ -114,6 +112,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		"/projects/alpha/knowledge",           // knowledge_index
 		"/input",                              // input queue (empty state)
 		"/usage",                              // usage report (empty state)
+		"/search?q=fix",                       // search
 	}
 
 	// One route per full-page template, no exceptions: a template carrying
@@ -131,7 +130,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
-		if strings.Contains(strings.ToLower(string(b)), "<!doctype") {
+		if strings.Contains(strings.ToLower(string(b)), "<!doctype") && !strings.HasSuffix(name, "partials.html") || strings.Contains(string(b), `{{template "shell_open"`) {
 			pages++
 		}
 	}
@@ -159,45 +158,55 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 				t.Fatalf("want %d, got %d body=%s", want, rr.Code, rr.Body.String())
 			}
 			assertSharedHead(t, rr.Body.String())
+			if n := strings.Count(rr.Body.String(), `aria-current="page"`); n != 1 && path != "/search?q=fix" {
+				t.Errorf("%d current items, want 1", n)
+			}
+			// The live response carries regions, never the shell.
+			live := httptest.NewRecorder()
+			sep := "?"
+			if strings.Contains(path, "?") {
+				sep = "&"
+			}
+			s.Handler().ServeHTTP(live, httptest.NewRequest("GET", path+sep+"live=1", nil))
+			if body := live.Body.String(); rr.Code == http.StatusOK && (strings.Contains(body, "<html") || strings.Contains(body, `<nav class="nav"`) || !strings.Contains(body, `id="nav-inbox"`)) {
+				t.Errorf("live response is not regions only:\n%s", body)
+			}
 		})
 	}
 }
 
 func assertSharedHead(t *testing.T, body string) {
 	t.Helper()
-	button := `<button id="theme-toggle" class="theme-toggle" type="button"><span class="theme-label-dark">dark mode</span><span class="theme-label-light">light mode</span></button>`
-	wordmark := `<a href="/" class="banner-bar">▓▒░ MINISTRY OF EVERYTHING ░▒▓</a>`
 	for _, fragment := range []string{
 		`<meta charset="utf-8">`,
 		`<meta name="viewport" content="width=device-width,initial-scale=1">`,
 		`<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">`,
 		`<link rel="stylesheet" href="/static/style.css">`,
-		`<script defer src="/static/header.js"></script>`,
+		`<script defer src="/static/live.js"></script>`,
 		`localStorage.getItem('moe-theme')`,
 		`<title>`,
-		`<header class="page-header">`,
-		wordmark,
-		`<span data-clock>`,
-		`<details class="menu">`,
-		button,
+		`<nav class="nav" id="nav" aria-label="Main">`,
+		`<main class="main" id="main">`,
+		`id="theme-toggle"`,
+		`href="/input"`,
 	} {
 		if got := strings.Count(body, fragment); got != 1 {
 			t.Fatalf("want exactly one %q, got %d\n%s", fragment, got, body)
 		}
 	}
-	header := pageHeader(t, body)
-	banner, clock, hasClock := strings.Cut(header, `<span data-clock>`)
-	menu := htmlSection(t, header, `<details class="menu">`, "</details>")
-	if !hasClock || !strings.Contains(banner, wordmark) || !strings.Contains(clock, menu) || !strings.Contains(clock, "</span>") {
-		t.Fatalf("expected wordmark, clock and menu in order: %s", header)
+	if strings.Count(body, "<nav") != 1 {
+		t.Fatal("more than one nav landmark")
 	}
-	for _, want := range []string{button, "Default: stylesheet", `action="/agent"`, `name="revision" value="0"`, "Use Codex for 24h", "Use Claude for 24h", "Return to stylesheet"} {
-		if !strings.Contains(menu, want) {
-			t.Errorf("menu missing %q: %s", want, menu)
+	for _, gone := range []string{`class="menu"`, "header.js", `class="page-header"`, "banner-art"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("page still carries %s", gone)
 		}
 	}
-	if strings.Contains(menu, "<a ") || strings.Contains(header, "moe-nav-shortcut") {
-		t.Errorf("header still carries the old navigation: %s", header)
+	// Nothing in the nav acts: the search form is a GET and the theme
+	// buttons post nothing.
+	nav := htmlSection(t, body, `<nav class="nav"`, "</nav>")
+	if strings.Contains(strings.ToLower(nav), `method="post"`) {
+		t.Errorf("nav carries a POST form: %s", nav)
 	}
 	ids := make(map[string]bool)
 	for _, match := range regexp.MustCompile(`\sid="([^"]+)"`).FindAllStringSubmatch(body, -1) {
@@ -208,27 +217,11 @@ func assertSharedHead(t *testing.T, body string) {
 	}
 }
 
-func htmlSection(t *testing.T, body, open, close string) string {
-	t.Helper()
-	_, section, ok := strings.Cut(body, open)
-	if !ok {
-		t.Fatalf("missing %s in %s", open, body)
-	}
-	section, _, ok = strings.Cut(section, close)
-	if !ok {
-		t.Fatalf("unclosed %s in %s", open, body)
-	}
-	return section
-}
-
-func pageHeader(t *testing.T, body string) string {
-	t.Helper()
-	return htmlSection(t, body, `<header class="page-header">`, "</header>")
-}
-
+// Each page's crumbs are its path, every step but the page itself a link.
 func TestBannerSubCarriesDashboardCrumb(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	seedProject(t, root, "alpha")
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
@@ -239,17 +232,19 @@ func TestBannerSubCarriesDashboardCrumb(t *testing.T) {
 			return []string{"design", "code"}, nil
 		},
 	})
-
 	for path, want := range map[string]string{
-		"/":                    `dashboard → <a href="/chat">chat</a> · <a href="/projects">projects</a> · <a href="/lore">lore</a> · <a href="/usage">usage</a> · <a href="/serve">serve</a>`,
-		"/chat":                `<a href="/">dashboard</a> → <span aria-current="page">chat</span>`,
-		"/run/alpha/fix-it":    `<a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/alpha">alpha</a> → fix-it`,
-		"/usage?project=alpha": `<a href="/">dashboard</a> → <a href="/projects">projects</a> → <a href="/projects/alpha">alpha</a> → usage`,
-		"/input?project=alpha": `<a href="/">dashboard</a> → <a href="/projects/alpha">alpha</a> → input`,
+		"/run/alpha/fix-it":    `<li><a href="/projects">Projects</a></li><li><a href="/projects/alpha">alpha</a></li><li><span>fix-it</span></li>`,
+		"/usage?project=alpha": `<li><a href="/projects">Projects</a></li><li><a href="/projects/alpha">alpha</a></li><li><span>Usage</span></li>`,
+		"/input?project=alpha": `<li><a href="/projects">Projects</a></li><li><a href="/projects/alpha">alpha</a></li><li><span>Input</span></li>`,
 	} {
-		header := pageHeader(t, getBody(t, s, path))
-		if got := htmlSection(t, header, `<div class="banner-sub">`, "</div>"); got != want {
+		if got := htmlSection(t, getBody(t, s, path), `<ol class="crumbs">`, "</ol>"); got != want {
 			t.Errorf("%s breadcrumb = %q, want %q", path, got, want)
+		}
+	}
+	// The Board and chat are top-level: no crumbs.
+	for _, path := range []string{"/", "/chat"} {
+		if strings.Contains(getBody(t, s, path), `class="crumbs"`) {
+			t.Errorf("%s renders crumbs", path)
 		}
 	}
 }
@@ -328,9 +323,9 @@ func TestDashCompletedPaging(t *testing.T) {
 	if n := countRows(body); n != dash.CompletedCap {
 		t.Errorf("default row count = %d, want %d", n, dash.CompletedCap)
 	}
-	want := fmt.Sprintf("(%d of %d)", dash.CompletedCap, total)
-	if strings.Count(body, want) != 2 { // section header + link label
-		t.Errorf("default render missing header/link %q\n%s", want, body)
+	want := fmt.Sprintf(`id="completed-count">%d of %d<`, dash.CompletedCap, total)
+	if strings.Count(body, want) != 1 {
+		t.Errorf("default render missing header count %q\n%s", want, body)
 	}
 	wantHref := fmt.Sprintf(`href="?completed=%d#completed"`, dash.CompletedCap+dash.CompletedStep)
 	if !strings.Contains(body, wantHref) {
@@ -354,10 +349,10 @@ func TestDashCompletedPaging(t *testing.T) {
 	}
 	// The enhancement script still names the id; it's the anchor that
 	// must be gone.
-	if strings.Contains(body, `<a class="show-more"`) {
+	if strings.Contains(body, `id="completed-more"`) {
 		t.Errorf("show-more link survived a full page\n%s", body)
 	}
-	if want := fmt.Sprintf("(%d)", total); !strings.Contains(body, want) {
+	if want := fmt.Sprintf(`id="completed-count">%d<`, total); !strings.Contains(body, want) {
 		t.Errorf("full render header missing %q", want)
 	}
 }
@@ -387,7 +382,7 @@ func TestCompletedFragmentIsRowsOnly(t *testing.T) {
 
 	for _, url := range []string{"/?completed=7&fragment=1", "/projects/p?completed=7&fragment=1"} {
 		body := getOK(t, s, url)
-		if strings.Contains(body, "<html") || strings.Contains(body, "dash-section") {
+		if strings.Contains(body, "<html") || strings.Contains(body, `<section`) {
 			t.Errorf("GET %s returned a full page, not a fragment\n%s", url, body)
 		}
 		if n := countRows(body); n != 7 {
@@ -397,7 +392,6 @@ func TestCompletedFragmentIsRowsOnly(t *testing.T) {
 			fmt.Sprintf(`data-next="%d"`, 7+dash.CompletedStep),
 			`data-shown="7"`,
 			fmt.Sprintf(`data-total="%d"`, total),
-			fmt.Sprintf(`data-count="(7 of %d)"`, total),
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("GET %s chunk missing %s\n%s", url, want, body)
@@ -433,189 +427,6 @@ func TestProjectHubCompletedIsCapped(t *testing.T) {
 	// The link is relative, so it resolves against /projects/p.
 	if n := countRows(getOK(t, s, "/projects/p?completed=12")); n != 12 {
 		t.Errorf("hub stepped row count = %d, want 12", n)
-	}
-}
-
-// artTagRE matches the band spans serve wraps art glyphs in.
-var artTagRE = regexp.MustCompile(`</?span[^>]*>`)
-
-// artText strips a rendered art line back to the glyphs underneath, so a
-// test can assert on the text without pinning where the bands split it.
-func artText(s string) string { return html.UnescapeString(artTagRE.ReplaceAllString(s, "")) }
-
-// joinArt flattens a rendered art block to one string.
-func joinArt(lines []template.HTML) string {
-	out := make([]string, len(lines))
-	for i, l := range lines {
-		out[i] = string(l)
-	}
-	return strings.Join(out, "\n")
-}
-
-// TestBannerArtCarriesBands: the histogram's bands reach the page as
-// classes pointing at the --art-* custom properties — the whole heat
-// ramp plus the plasma peak — and a live run adds exactly one star.
-func TestBannerArtCarriesBands(t *testing.T) {
-	now := time.Now().UTC()
-	rows := []dash.Row{
-		{Project: "p", Run: "r1", Bucket: dash.BucketActiveRuns, Stage: "code", RunningDoc: "code", When: now},
-		{Project: "p", Run: "b1", Bucket: dash.BucketBacklog, When: now},
-	}
-	counts := make([]int, dash.HistDays)
-	counts[0] = 9 // the peak: plasma cap
-	counts[1] = 8 // reaches the top row short of a full cell: bright
-	counts[dash.HistDays-1] = 4
-	vm := newDashVM(now, rows, 1, 1, counts, dash.CompletedCap)
-
-	art := joinArt(vm.Histogram)
-	for _, class := range []string{"art-dim", "art-mid", "art-bright", "art-plasma"} {
-		if !strings.Contains(art, `<span class="`+class+`">`) {
-			t.Errorf("histogram missing %s span: %q", class, art)
-		}
-	}
-	if n := strings.Count(art, `<span class="art-star">*</span>`); n != 1 {
-		t.Errorf("live histogram has %d stars, want 1: %q", n, art)
-	}
-}
-
-// TestArtHTMLEscapes: art glyphs are builder-owned, but they are written
-// into the page as HTML now — so span text goes through the escaper and
-// nothing in a line can open a tag.
-func TestArtHTMLEscapes(t *testing.T) {
-	got := string(artHTML([]dash.Span{
-		{Text: "<b>&", Band: dash.BandBright},
-		{Text: " ", Band: dash.BandNone},
-		{Text: `"x"`, Band: dash.BandNone},
-	}))
-	const want = `<span class="art-bright">&lt;b&gt;&amp;</span> &#34;x&#34;`
-	if got != want {
-		t.Errorf("artHTML = %q, want %q", got, want)
-	}
-	if artText(got) != `<b>& "x"` {
-		t.Errorf("artHTML text = %q, want the original glyphs", artText(got))
-	}
-}
-
-// TestDashRendersLiveStar drives the dash route: a board with an open
-// session gets exactly one star, an idle one none, and neither carries
-// the retired factory markup or any animation script. The snapshot
-// carries a year of counts. The server fallback charts the trailing HistDays.
-func TestDashRendersLiveStar(t *testing.T) {
-	now := time.Now().UTC()
-	counts := make([]int, dash.HistMaxDays)
-	counts[0] = 50 // outside the charted window: must not set the peak
-	counts[dash.HistMaxDays-1] = 3
-	for _, tc := range []struct {
-		name  string
-		doc   string
-		stars int
-	}{{"live", "build", 1}, {"idle", "", 0}} {
-		t.Run(tc.name, func(t *testing.T) {
-			gather := func(string) ([]dash.Row, int, int, []int, error) {
-				return []dash.Row{{Project: "p", Run: "r1", Bucket: dash.BucketActiveRuns, RunningDoc: tc.doc, When: now}}, 1, 1, counts, nil
-			}
-			s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), GatherDash: gather})
-			rr := httptest.NewRecorder()
-			s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
-			if rr.Code != http.StatusOK {
-				t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-			}
-			body := rr.Body.String()
-			if n := strings.Count(body, `class="art-star"`); n != tc.stars {
-				t.Errorf("%d art-star spans, want %d", n, tc.stars)
-			}
-			for _, gone := range []string{"factory-art", "factory-frames", "banner-art-stack"} {
-				if strings.Contains(body, gone) {
-					t.Errorf("page still carries %s", gone)
-				}
-			}
-			text := artText(body)
-			for _, want := range []string{"activity · last 60 days", "peak 3 runs/day"} {
-				if !strings.Contains(text, want) {
-					t.Errorf("page missing %q", want)
-				}
-			}
-		})
-	}
-}
-
-// TestArtStarTwinkleServed pins the star's CSS: a still bright colour
-// outside any media query, and the animation only inside the
-// reduced-motion opt-in block. Scoped to rule blocks, not substrings of
-// the whole sheet.
-func TestArtStarTwinkleServed(t *testing.T) {
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir()})
-	css := getOK(t, s, "/static/style.css")
-	block := func(from, open string) string {
-		t.Helper()
-		start := strings.Index(from, open)
-		if start < 0 {
-			t.Fatalf("stylesheet missing %q", open)
-		}
-		start += len(open)
-		end := strings.Index(from[start:], "}")
-		if end < 0 {
-			t.Fatalf("%q unterminated", open)
-		}
-		return from[start : start+end]
-	}
-	still := block(css, ".banner-art .art-star { ")
-	if !strings.Contains(still, "color: var(--art-bright);") || strings.Contains(still, "animation") {
-		t.Errorf("still star rule = %q", still)
-	}
-	media := css[strings.Index(css, "@media (prefers-reduced-motion: no-preference) {"):]
-	if anim := block(media, ".banner-art .art-star { "); !strings.Contains(anim, "animation: art-star-twinkle") {
-		t.Errorf("motion star rule = %q", anim)
-	}
-	if strings.Count(css, "animation: art-star-twinkle") != 1 {
-		t.Error("the twinkle must be declared once, inside the motion opt-in")
-	}
-	frames := block(css, "@keyframes art-star-twinkle {\n  0%, 100% {")
-	if !strings.Contains(frames, "text-shadow") {
-		t.Errorf("keyframes carry no glow: %q", frames)
-	}
-}
-
-// TestNewDashVMCarriesHistogram: the VM renders the activity counts to
-// chart lines through dash.BuildActivityHistogram, and an all-zero
-// window collapses to the single "(quiet)" line.
-func TestNewDashVMCarriesHistogram(t *testing.T) {
-	now := time.Now().UTC()
-	counts := make([]int, dash.HistDays)
-	counts[dash.HistDays-1] = 9
-
-	vm := newDashVM(now, nil, 1, 1, counts, dash.CompletedCap)
-	if len(vm.Histogram) != dash.HistRows+2 {
-		t.Fatalf("histogram line count = %d, want %d", len(vm.Histogram), dash.HistRows+2)
-	}
-	if caption := artText(string(vm.Histogram[dash.HistRows+1])); !strings.Contains(caption, "peak 9 runs/day") {
-		t.Errorf("histogram caption missing peak: %q", caption)
-	}
-
-	quiet := newDashVM(now, nil, 1, 1, make([]int, dash.HistDays), dash.CompletedCap)
-	if len(quiet.Histogram) != 1 || !strings.Contains(artText(string(quiet.Histogram[0])), "(quiet)") {
-		t.Errorf("cold histogram = %q, want single (quiet) line", quiet.Histogram)
-	}
-}
-
-// TestDashRendersHistogram: the handler emits the histogram in its own
-// banner-art <pre>, so the caption reaches the page above the run
-// sections.
-func TestDashRendersHistogram(t *testing.T) {
-	now := time.Now().UTC()
-	counts := make([]int, dash.HistDays)
-	counts[0] = 4
-	gather := func(string) ([]dash.Row, int, int, []int, error) {
-		return []dash.Row{{Project: "p", Run: "r1", Bucket: dash.BucketActiveRuns, When: now}}, 1, 1, counts, nil
-	}
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), GatherDash: gather})
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
-	if !strings.Contains(artText(rr.Body.String()), "activity · last 60 days") {
-		t.Fatalf("dash body missing histogram caption\n%s", rr.Body.String())
 	}
 }
 
@@ -667,72 +478,6 @@ func TestStaticAssetServed(t *testing.T) {
 	}
 }
 
-// TestHeaderWrapRulesServed pins the shared layout rules in the embedded
-// stylesheet. Browser probes cover geometry; this guards their delivery at
-// every width. TestServeClusterRidesTheBoardHeaders guards the DOM order.
-func TestHeaderWrapRulesServed(t *testing.T) {
-	s := newTestServer(t, Options{
-		Addr: "127.0.0.1:0",
-		Root: t.TempDir(),
-	})
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/static/style.css", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("want 200, got %d", rr.Code)
-	}
-	css := rr.Body.String()
-	// Scope declarations to their selector block so unrelated rules (or
-	// border: 1px) cannot satisfy an assertion. Narrow main keeps status
-	// below the banner/menu; only the wide-main breakpoint restores it.
-	base, _, _ := strings.Cut(css, "@media")
-	block := func(scope, selector string) string {
-		_, rest, found := strings.Cut(scope, selector)
-		if !found {
-			t.Fatalf("stylesheet scope lost its %s rule", selector)
-		}
-		rule, _, found := strings.Cut(rest, "}")
-		if !found {
-			t.Fatalf("%s rule is unterminated", selector)
-		}
-		return rule
-	}
-	for selector, declarations := range map[string][]string{
-		".page-header {":  {"flex-wrap: wrap;", "row-gap: 0.2rem;"},
-		".banner-serve {": {"order: 1;", "flex-basis: 100%;", "line-height: inherit;", "min-width: 0;", "overflow-wrap: anywhere;"},
-		"a.banner-bar {":  {"overflow-wrap: anywhere;", "font-weight: 600;", "color: var(--fg);", "border-bottom: none;"},
-		".banner-sub {":   {"overflow-wrap: anywhere;"},
-	} {
-		rule := block(base, selector)
-		for _, decl := range declarations {
-			if !strings.Contains(rule, decl) {
-				t.Errorf("base %s is missing %q: %q", selector, decl, rule)
-			}
-		}
-	}
-	logo := block(base, "a.banner-bar {")
-	for _, decl := range []string{"white-space: nowrap;", "overflow-x: auto;"} {
-		if strings.Contains(logo, decl) {
-			t.Errorf("logo still scrolls instead of wrapping: %q", decl)
-		}
-	}
-	_, wide, found := strings.Cut(css, "@media (min-width: 64rem) {")
-	if !found {
-		t.Fatal("stylesheet lost its wide-main breakpoint")
-	}
-	// The unindented closing brace ends this media query, so later
-	// selector blocks cannot satisfy a missing wide rule.
-	wide, _, found = strings.Cut(wide, "\n}")
-	if !found {
-		t.Fatal("wide-main breakpoint is unterminated")
-	}
-	rule := block(wide, ".banner-serve {")
-	for _, decl := range []string{"order: 0;", "flex-basis: auto;", "max-width: 50%;", "line-height: 2rem;"} {
-		if !strings.Contains(rule, decl) {
-			t.Errorf("wide .banner-serve is missing %q: %q", decl, rule)
-		}
-	}
-}
-
 func TestFaviconServed(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
@@ -760,8 +505,8 @@ func TestNewIdeaFormEmptyRoot(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
-	body := htmlSection(t, rr.Body.String(), "</header>", "</main>")
-	if !strings.Contains(body, "no projects registered") {
+	body := htmlSection(t, rr.Body.String(), `<main class="main" id="main">`, "</main>")
+	if !strings.Contains(body, "No projects registered") {
 		t.Errorf("empty-root form should suggest `moe project add`, got:\n%s", body)
 	}
 	if strings.Contains(body, "<form") {
@@ -779,7 +524,7 @@ func TestNewIdeaFormWithProjects(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
-	body := htmlSection(t, rr.Body.String(), "</header>", "</main>")
+	body := htmlSection(t, rr.Body.String(), `<main class="main" id="main">`, "</main>")
 	for _, want := range []string{
 		`<form`, `action="/idea/new"`,
 		`name="id"`, `name="body"`,
@@ -936,7 +681,7 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 		`href="/run/alpha/fix-it/canvas/design"`,
 		`href="/run/alpha/fix-it/canvas/code"`,
 		"alpha/fix-it",
-		"in_progress",
+		`<span class="status-label">Active</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q\n%s", want, body)
@@ -1115,14 +860,14 @@ func TestIdeaPageRendersActionsForInProgressIdea(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
-	body := htmlSection(t, rr.Body.String(), "</header>", "</main>")
+	body := htmlSection(t, rr.Body.String(), `<main class="main" id="main">`, "</main>")
 	assertTitled(t, body, "Edit the text.", "License the machine to start this idea as a sdlc run", "License one design turn", "Close this capture")
 	for _, want := range []string{
-		`<section class="actions">`,
+		`id="actions"`,
 		`href="/run/alpha/my-idea/edit"`,
 		`/run/alpha/my-idea/tag?workflow=sdlc`,
-		`>edit idea<`,
-		`>tag sdlc<`,
+		`>Edit</a>`,
+		`>sdlc<`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q\n%s", want, body)
@@ -1158,9 +903,9 @@ func TestSDLCPageRendersCloseChipNotIdeaAffordances(t *testing.T) {
 	}
 	body := rr.Body.String()
 	for _, want := range []string{
-		`<section class="actions">`,
+		`id="actions"`,
 		`<form method="post" action="/run/alpha/fix-it/close"`,
-		`>close run</button>`,
+		`>Close</button>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("sdlc page missing %q\n%s", want, body)
@@ -1338,7 +1083,7 @@ func TestRunPageRendersTheAdvanceMark(t *testing.T) {
 	assertTitled(t, body, "Approve the code canvas.", "Close without shipping")
 	for _, want := range []string{
 		`action="/run/alpha/fix-it/advance"`,
-		`>advance past code</button>`,
+		`>Advance</button>`,
 		`action="/run/alpha/fix-it/close"`, // base close chip still present
 	} {
 		if !strings.Contains(body, want) {
@@ -1734,7 +1479,7 @@ func TestRunPageRendersDashRowMeta(t *testing.T) {
 	body := rr.Body.String()
 	for _, want := range []string{
 		"sdlc:design @workspace-name",
-		"3m ago",
+		">3m</time>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q\n%s", want, body)
@@ -1762,7 +1507,7 @@ func TestRunPageFallbackMetaWhenNoRow(t *testing.T) {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	body := rr.Body.String()
-	if !strings.Contains(body, "in_progress") {
+	if !strings.Contains(body, `<span class="status-label">Active</span>`) {
 		t.Errorf("fallback meta should carry run.Status, got:\n%s", body)
 	}
 }
@@ -1959,7 +1704,7 @@ var testTagWorkflows = []string{"sdlc"}
 func testWorkflowUI(workflow string) (WorkflowUI, bool) {
 	switch workflow {
 	case "sdlc":
-		return WorkflowUI{Stages: []string{"design", "code", "test", "review"}, Close: true}, true
+		return WorkflowUI{Stages: []string{"design", "code", "test", "review"}, Close: true, Control: true}, true
 	}
 	return WorkflowUI{}, false
 }
@@ -2002,7 +1747,7 @@ func TestIdeaPageRendersCloseAndReopenActions(t *testing.T) {
 	for _, want := range []string{
 		`href="/run/alpha/my-idea/edit"`,
 		`<form method="post" action="/run/alpha/my-idea/close"`,
-		`>close idea</button>`,
+		`>Close</button>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q\n%s", want, body)
@@ -2026,7 +1771,7 @@ func TestIdeaPageRendersCloseAndReopenActions(t *testing.T) {
 	body = rr.Body.String()
 	for _, want := range []string{
 		`<form method="post" action="/run/alpha/my-idea/reopen"`,
-		`>reopen idea</button>`,
+		`>Reopen</button>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q\n%s", want, body)
@@ -2208,7 +1953,7 @@ func TestIdeaPageRendersDesignOnlyTagChip(t *testing.T) {
 	if !strings.Contains(body, plain) || !strings.Contains(body, designOnly) {
 		t.Errorf("untagged idea should offer both rungs\n%s", body)
 	}
-	if !strings.Contains(body, "tag sdlc, design only") {
+	if !strings.Contains(body, "sdlc, design only") {
 		t.Errorf("design-only chip should say what it buys\n%s", body)
 	}
 
@@ -2414,7 +2159,7 @@ func TestNewDashVMCaptureSessionRowIsActive(t *testing.T) {
 			Note: "intent:edit --chat [running]", Stage: dash.IntentDocID, RunningDoc: dash.IntentDocID},
 		{Project: "tele", Run: "sharpen-me", Bucket: dash.BucketIntents, Note: "Sharpen me"},
 	}
-	vm := newDashVM(now, rows, 1, 1, nil, dash.CompletedCap)
+	vm := newDashVM(now, rows, 1, 1, dash.CompletedCap)
 	if len(vm.Active) != 1 {
 		t.Fatalf("active len = %d, want 1", len(vm.Active))
 	}
@@ -2427,4 +2172,17 @@ func TestNewDashVMCaptureSessionRowIsActive(t *testing.T) {
 	if len(vm.Intents) != 1 || vm.Intents[0].Run != "sharpen-me" {
 		t.Errorf("intents = %+v, want the standing row intact", vm.Intents)
 	}
+}
+
+func htmlSection(t *testing.T, body, open, close string) string {
+	t.Helper()
+	_, section, ok := strings.Cut(body, open)
+	if !ok {
+		t.Fatalf("missing %s in %s", open, body)
+	}
+	section, _, ok = strings.Cut(section, close)
+	if !ok {
+		t.Fatalf("unclosed %s in %s", open, body)
+	}
+	return section
 }
