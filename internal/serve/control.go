@@ -24,9 +24,10 @@ import (
 
 // RunRowStatus is the typed per-run payload in the compact refresh.
 type RunRowStatus struct {
-	Status       string `json:"status,omitempty"`
-	Summary      string `json:"summary"`
-	StageBlocked bool   `json:"stage_blocked"`
+	Status          string `json:"status,omitempty"`
+	Summary         string `json:"summary"`
+	StageBlocked    bool   `json:"stage_blocked"`
+	ControlRevision int    `json:"control_revision,omitempty"` // Invalidates live forms when their revision changes.
 }
 
 // RunControlView is one run's status block.

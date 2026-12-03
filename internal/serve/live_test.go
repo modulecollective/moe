@@ -1,7 +1,9 @@
 package serve
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -183,6 +185,35 @@ func TestSamplerRunsOnlyWithSubscribersAndPublishesOncePerChange(t *testing.T) {
 	}
 	h.close()
 	waitFor(t, "goroutines settle", func() bool { return runtime.NumGoroutine() <= before })
+}
+
+func TestBoardSampleIncludesControlRevision(t *testing.T) {
+	row := RunRowStatus{Status: "in_progress", Summary: "held", ControlRevision: 1}
+	s := newTestServer(t, Options{
+		Root: newGitServeRoot(t),
+		RunStatuses: func(string) (map[string]RunRowStatus, error) {
+			return map[string]RunRowStatus{"alpha/fix-it": row}, nil
+		},
+	})
+	statuses := func() json.RawMessage {
+		t.Helper()
+		// The rest of the sample includes a minute clock.
+		var sample struct{ Statuses json.RawMessage }
+		if err := json.Unmarshal(s.boardSample(), &sample); err != nil || len(sample.Statuses) == 0 {
+			t.Fatalf("board statuses = %s, %v", sample.Statuses, err)
+		}
+		return sample.Statuses
+	}
+	before := statuses()
+	row.ControlRevision = 3
+	after := statuses()
+	if bytes.Equal(before, after) {
+		t.Fatalf("board statuses stayed %s after the control revision changed", before)
+	}
+	if again := statuses(); !bytes.Equal(after, again) {
+		t.Fatalf("unchanged board statuses changed from %s to %s", after, again)
+	}
+	t.Logf("serialized board statuses changed from %s to %s, then held steady", before, after)
 }
 
 // The chat coordinator's change hook reaches the hub.

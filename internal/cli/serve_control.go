@@ -136,7 +136,12 @@ func serveRunStatuses(root, projectID string) (map[string]serve.RunRowStatus, er
 		}
 	}
 	for key, o := range observeRuns(root, live, now, nil, progress, idx) {
-		out[key] = serve.RunRowStatus{Status: o.Status, Summary: o.Summary(now), StageBlocked: o.StageBlocked()}
+		out[key] = serve.RunRowStatus{
+			Status:          o.Status,
+			Summary:         o.Summary(now),
+			StageBlocked:    o.StageBlocked(),
+			ControlRevision: o.Control.Revision,
+		}
 	}
 	return out, nil
 }
