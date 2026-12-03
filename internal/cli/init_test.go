@@ -87,9 +87,15 @@ func TestRunInitWithDevNullStdinLeavesStaged(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("fresh init GET / = %d: %s", response.Code, response.Body.String())
 	}
-	for _, section := range []string{"active", "intents", "chores", "backlog"} {
+	for _, section := range []string{"active", "backlog"} {
 		if !strings.Contains(response.Body.String(), `<section id="`+section+`" data-live>`) || strings.Contains(htmlBetween(response.Body.String(), `<section id="`+section+`"`, "</section>"), `class="n"`) {
 			t.Errorf("missing empty %s section", section)
+		}
+	}
+	// Intents and chores live on each project hub, not the board.
+	for _, section := range []string{"intents", "chores"} {
+		if strings.Contains(response.Body.String(), `<section id="`+section+`"`) {
+			t.Errorf("board still renders the %s section", section)
 		}
 	}
 	if !strings.Contains(response.Body.String(), "0 projects, 0 with active runs") {

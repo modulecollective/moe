@@ -204,20 +204,25 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 		}
 		return rr.Body.String()
 	}
-	for _, path := range []string{"/", "/projects/alpha"} {
+	// The board lists no registrations; each project hub does, above its
+	// runs.
+	if body := request("/"); strings.Contains(body, `<section id="chores"`) || strings.Contains(body, `href="/chore/`) {
+		t.Fatal("the board should not list chores")
+	}
+	for _, path := range []string{"/projects/alpha"} {
 		body := request(path)
 		for _, want := range []string{`href="/chore/alpha/judged"`, `href="/chore/alpha/cooling"`, `href="/chore/alpha/linked"`, `href="/run/alpha/linked"`, "judged — pulse decides", "cooling down until", "open run linked"} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s missing %q", path, want)
 			}
 		}
-		if !(strings.Index(body, `<section id="intents"`) < strings.Index(body, `<section id="chores"`) && strings.Index(body, `<section id="chores"`) < strings.Index(body, `<section id="backlog"`)) {
+		if !(strings.Index(body, `<section id="intents"`) < strings.Index(body, `<section id="chores"`) && strings.Index(body, `<section id="chores"`) < strings.Index(body, `<section id="active"`) && strings.Index(body, `<section id="active"`) < strings.Index(body, `<section id="backlog"`)) {
 			t.Fatalf("%s section order", path)
 		}
 		if !strings.Contains(body, html.EscapeString(criterion)) || strings.Contains(body, "landed <artifact>") {
 			t.Fatalf("%s criterion escaping", path)
 		}
-		if path != "/" && strings.Contains(body, `href="/chore/beta/other"`) {
+		if strings.Contains(body, `href="/chore/beta/other"`) {
 			t.Fatal("unfiltered hub")
 		}
 	}

@@ -43,11 +43,11 @@ func TestServeOptionsRendersRealWiring(t *testing.T) {
 		return rr.Body.String()
 	}
 
-	// The due chore reaches the dash through GatherDash and folds into
-	// BACKLOG, linking to its own /chore/ page rather than a /run/ one.
-	dashBody := get("/")
-	if !strings.Contains(dashBody, `href="/chore/moe/readme-refresh"`) {
-		t.Errorf("dash missing the due chore row:\n%s", dashBody)
+	// The due chore reaches its project hub through GatherDash, linking
+	// to its own /chore/ page rather than a /run/ one.
+	hubBody := get("/projects/moe")
+	if !strings.Contains(hubBody, `href="/chore/moe/readme-refresh"`) {
+		t.Errorf("project hub missing the due chore row:\n%s", hubBody)
 	}
 
 	// And the page that link points at renders through GatherChore.
