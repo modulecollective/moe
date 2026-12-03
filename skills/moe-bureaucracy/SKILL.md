@@ -80,8 +80,8 @@ and appends the amending run to `updated-in`.
 
 **Before** — “A five-second poll timeout means the worker is stuck.”
 
-**After** — The catalog already covers this decision under the slug
-shown here.
+**After** — The source bureaucracy's catalog already covers this
+decision under the slug below, so it needs no new filing.
 
 ```markdown
 - [ ] `record-child-state-before-the-spawn` — A post-spawn reset can erase a child's exit update
