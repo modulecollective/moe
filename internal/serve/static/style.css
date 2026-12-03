@@ -179,6 +179,9 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
   }
   html.js.nav-open .nav { transform: none; visibility: visible; box-shadow: 0 0 40px rgb(0 0 0 / .25); }
   html.js .nav-close { display: inline-grid; }
+  /* Below about 23rem of viewport the drawer is narrower than the wordmark
+     plus the close button, so the wordmark's type follows the viewport. */
+  html.js .wordmark-full { font-size: min(.82rem, 3.3vw); }
   html.js #nav-rail { display: none; }
   .nav-scrim { position: fixed; inset: 0; z-index: 35; background: rgb(0 0 0 / .35); }
   html:not(.js) .nav { border-right: 0; border-bottom: 1px solid var(--hairline); }
