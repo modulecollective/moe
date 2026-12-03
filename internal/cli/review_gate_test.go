@@ -131,6 +131,17 @@ func TestReviewChoresOpenJudgedChoresOntoTheDocket(t *testing.T) {
 	}
 
 	docketRuns(t, root, "moe/work")
+
+	// A ready canvas the gate refuses (its serves names no intent) opens
+	// nothing.
+	commitReview(t, root, md, `{"status":"ready","serves":"moe/no-such","chores":["readme-sync"]}`)
+	head := gittest.HeadSHA(t, root)
+	var refused bytes.Buffer
+	applyReviewChores(root, md, &refused)
+	if refused.Len() != 0 || gittest.HeadSHA(t, root) != head {
+		t.Fatalf("a refused gate opened chores: %s", &refused)
+	}
+
 	commitReview(t, root, md, `{"status":"ready","chores":["readme-sync","deps","cooling"]}`)
 	if pass, err := reviewStageGate(root, md); err != nil || !pass {
 		t.Fatalf("chores held the gate: %v %v", pass, err)
@@ -149,6 +160,16 @@ func TestReviewChoresOpenJudgedChoresOntoTheDocket(t *testing.T) {
 	chore := mustLoad(t, root, "moe", doc.Entries[1].Slug)
 	if chore.Workflow != "sdlc" {
 		t.Fatalf("chore run %+v", chore)
+	}
+	// The agent chose these, so neither commit reads as the operator's,
+	// though no walk was active.
+	for _, path := range []string{docket.FileName, filepath.Join(run.Dir("moe", chore.ID), "run.json")} {
+		if body := gittest.Output(t, root, "log", "-1", "--format=%B", "--", path); !strings.Contains(body, "MoE-Consent: none") {
+			t.Errorf("%s commit carries no machine mark:\n%s", path, body)
+		}
+	}
+	if rideWalkActive {
+		t.Fatal("the chore walk leaked past applyReviewChores")
 	}
 	if section := reviewChoresSection(root, md); section != "" {
 		t.Fatalf("a chore with an open run is still offered:\n%s", section)

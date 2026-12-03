@@ -441,9 +441,13 @@ func openSdlcReview(projectID, runID string, headless bool, agentOverride string
 			Agent:                  agentOverride,
 			ExtraStagePaths:        reviewStagePaths,
 		}, stdout, stderr)
-	if root, err := findRoot(io.Discard); err == nil {
-		if md, err := run.Load(root, projectID, runID); err == nil {
-			applyReviewChores(root, md, stderr)
+	// Only a review that closed cleanly nominates chores; applyReviewChores
+	// asks the gate itself.
+	if code == 0 {
+		if root, err := findRoot(io.Discard); err == nil {
+			if md, err := run.Load(root, projectID, runID); err == nil {
+				applyReviewChores(root, md, stderr)
+			}
 		}
 	}
 	return code

@@ -112,14 +112,21 @@ func reviewStagePaths(workRoot string, md *run.Metadata) ([]string, error) {
 // applyReviewChores opens the chores a passing review gate names and
 // appends their runs to the docket. Warn-only: a mechanical or cooling
 // chore is refused with a line and the rest still open.
+//
+// The agent chose these chores, so both commits carry MoE-Consent whoever
+// started the review: the ride's level under a docket ride, and "none" (a
+// machine turn with no ride in flight) under a hand-typed review.
 func applyReviewChores(root string, md *run.Metadata, stderr io.Writer) {
+	if passed, err := reviewStageGate(root, md); err != nil || !passed {
+		return
+	}
 	body, exists, err := journal.Read(root, run.ContentPath(md.Project, md.ID, "review"))
 	if err != nil || !exists {
 		return
 	}
 	canvas := string(body)
-	if s, ok := stageGateStatus(canvas); !ok || s != "ready" {
-		return
+	if !rideWalkActive {
+		defer withRideMode(rideNone)()
 	}
 	var opened []docket.Entry
 	for _, name := range readReviewGateExtras(canvas).Chores {
