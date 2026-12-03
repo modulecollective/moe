@@ -456,10 +456,10 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 					t.Fatal("interactive repair stage")
 				}
 				if stop == "review" || stop == "blocked review" {
-					writeStageCanvas(t, f.root, md, "review", escalatedReviewCanvas)
+					commitReviewCanvas(t, f.root, md, escalatedReviewCanvas)
 				}
 				if stop == "review close" {
-					writeStageCanvas(t, f.root, md, "review", closedReviewCanvas)
+					commitReviewCanvas(t, f.root, md, closedReviewCanvas)
 				}
 				if stage == stop {
 					return 8

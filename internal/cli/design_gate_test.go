@@ -146,7 +146,7 @@ func TestDesignCascadeVerdicts(t *testing.T) {
 							writeStampedBuild(t, root, md)
 						}
 						if s == "review" {
-							writeStageCanvas(t, root, md, "review", readyDesign)
+							commitReviewCanvas(t, root, md, readyDesign)
 						}
 						return code
 					}

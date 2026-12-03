@@ -66,7 +66,7 @@ func TestCascadeStageGateRecoversBlockedReview(t *testing.T) {
 			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 			ready := readyReviewCanvas
 			blocked := blockedReviewCanvas
-			writeStageCanvas(t, root, md, stage, blocked)
+			commitReviewCanvas(t, root, md, blocked)
 
 			// The re-dispatch (second openSdlcStage call for this stage)
 			// stands in for the reviewer/tester re-running clean after the
@@ -77,7 +77,7 @@ func TestCascadeStageGateRecoversBlockedReview(t *testing.T) {
 				if s == stage {
 					calls++
 					if calls >= 1 {
-						writeStageCanvas(t, root, md, stage, ready)
+						commitReviewCanvas(t, root, md, ready)
 					}
 				}
 				return 0
@@ -120,7 +120,7 @@ func TestCascadeStageGateRecoversBlockedReview(t *testing.T) {
 func TestCascadeStageGateKickbackTurnFails(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+	commitReviewCanvas(t, root, md, blockedReviewCanvas)
 
 	dispatched := 0
 	prev := openSdlcStage
@@ -154,7 +154,7 @@ func TestCascadeStageGateKickbackTurnFails(t *testing.T) {
 func TestCascadeStageGateParksWhenNotYolo(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+	commitReviewCanvas(t, root, md, blockedReviewCanvas)
 
 	kicks := stubHeadlessKickback(t, 0, nil)
 
@@ -216,7 +216,7 @@ func TestCascadeFromGateHeadlessReviewRecoversAndShips(t *testing.T) {
 	if err := run.Save(root, md); err != nil {
 		t.Fatal(err)
 	}
-	writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+	commitReviewCanvas(t, root, md, blockedReviewCanvas)
 	writeStampedBuild(t, root, md)
 
 	reviewCalls := 0
@@ -290,7 +290,7 @@ func TestDispatchCascadeBlockedReviewParksToPrompt(t *testing.T) {
 			if err := run.Save(root, md); err != nil {
 				t.Fatal(err)
 			}
-			writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+			commitReviewCanvas(t, root, md, blockedReviewCanvas)
 
 			reviewDispatches := 0
 			prev := openSdlcStage

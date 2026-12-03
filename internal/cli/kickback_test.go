@@ -392,16 +392,10 @@ func TestPromptNextStageOverrideKickbackRouting(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			canvas := filepath.Join(root, run.ContentPath("tele", "fix-it", "review"))
-			if err := os.MkdirAll(filepath.Dir(canvas), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			root := newTestBureaucracy(t)
 			body := "# Review\n\n## Gate\n\n```json\n{\"status\":\"" + tc.status + "\"}\n```\n\n## Findings\n\nx\n"
-			if err := os.WriteFile(canvas, []byte(body), 0o644); err != nil {
-				t.Fatal(err)
-			}
 			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+			commitReviewCanvas(t, root, md, body)
 			var stdout, stderr bytes.Buffer
 			if code := promptNextStageOverride(root, md, "review", "", false, &stdout, &stderr); code != 0 {
 				t.Fatalf("exit=%d stderr=%s", code, stderr.String())

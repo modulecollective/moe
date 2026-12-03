@@ -222,7 +222,7 @@ exit "$MOE_TEST_REVIEW_EXIT"
 		t.Fatalf("second spent park exit = %d, stdout = %q, stderr = %q", code, &out, &errs)
 	}
 	t.Setenv("MOE_SERVE_AGENT", "")
-	if code := review(placeholderReview + "\nDirect retry.\n"); code != 0 ||
+	if code := review(placeholderReview); code != 0 ||
 		!strings.Contains(out.String(), "review not ready — parked at review") ||
 		strings.Contains(out.String(), "next: moe sdlc push") {
 		t.Fatalf("incomplete direct review exit = %d, stdout = %q, stderr = %q", code, &out, &errs)

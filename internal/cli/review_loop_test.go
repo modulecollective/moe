@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
@@ -42,8 +43,8 @@ func reviewCanvasWithReason(reasonJSON string) string {
 }
 
 // stubReviewDispatch swaps openSdlcStage for one that, on each review
-// dispatch, optionally lands a review work-turn (as a real review turn
-// would) and rewrites the canvas to whatever next returns.
+// dispatch, commits the canvas and optionally records a review work
+// turn in the same commit.
 func stubReviewDispatch(t *testing.T, root string, md *run.Metadata, commitTurn bool, next func(n int) string) *int {
 	t.Helper()
 	n := 0
@@ -51,10 +52,14 @@ func stubReviewDispatch(t *testing.T, root string, md *run.Metadata, commitTurn 
 	openSdlcStage = func(s, _, _ string, _ bool, _, _ io.Writer) int {
 		if s == "review" {
 			n++
+			body := next(n)
 			if commitTurn {
+				writeStageCanvas(t, root, md, "review", body)
+				gittest.Run(t, root, "add", "--", run.ContentPath(md.Project, md.ID, "review"))
 				trailerstest.CommitWorkTurnAt(t, root, md.Project, md.ID, "sdlc", "review", time.Time{})
+			} else if body != readPrintableCanvas(root, md, "review") {
+				commitReviewCanvas(t, root, md, body)
 			}
-			writeStageCanvas(t, root, md, "review", next(n))
 		}
 		return 0
 	}
@@ -87,7 +92,7 @@ func TestReviewLoopRunsUntilReady(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 	commitReviewTurns(t, root, md, 1)
-	writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+	commitReviewCanvas(t, root, md, blockedReviewCanvas)
 	dispatches := stubReviewDispatch(t, root, md, true, func(n int) string {
 		if n < 3 {
 			return blockedReviewCanvas
@@ -118,7 +123,7 @@ func TestReviewLoopRunsUntilReady(t *testing.T) {
 func TestReviewLoopStopsOnEscalation(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeStageCanvas(t, root, md, "review", escalatedReviewCanvas)
+	commitReviewCanvas(t, root, md, escalatedReviewCanvas)
 	kicks := stubHeadlessKickback(t, 0, nil)
 
 	steps, code, stderr := runReviewGate(t, md)
@@ -137,7 +142,7 @@ func TestReviewLoopStopsOnEscalation(t *testing.T) {
 func TestReviewLoopEscalatesMidLoop(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+	commitReviewCanvas(t, root, md, blockedReviewCanvas)
 	stubReviewDispatch(t, root, md, true, func(int) string { return escalatedReviewCanvas })
 	kicks := stubHeadlessKickback(t, 0, nil)
 
@@ -161,7 +166,7 @@ func TestReviewLoopJournalCap(t *testing.T) {
 			root := isolateCascadeMoeHome(t)
 			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 			commitReviewTurns(t, root, md, tc.prior)
-			writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+			commitReviewCanvas(t, root, md, blockedReviewCanvas)
 			stubReviewDispatch(t, root, md, true, func(int) string { return blockedReviewCanvas })
 			kicks := stubHeadlessKickback(t, 0, nil)
 
@@ -182,7 +187,7 @@ func TestReviewLoopCountErrorParks(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 	seedLiveReviewRun(t, root, md)
-	writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+	commitReviewCanvas(t, root, md, blockedReviewCanvas)
 	prev := reviewTurns
 	reviewTurns = func(string, *run.Metadata) (int, bool, error) { return 0, false, errors.New("boom") }
 	t.Cleanup(func() { reviewTurns = prev })
@@ -212,7 +217,7 @@ func TestReviewLoopInProcessBound(t *testing.T) {
 			root := isolateCascadeMoeHome(t)
 			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 			seedLiveReviewRun(t, root, md)
-			writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+			commitReviewCanvas(t, root, md, blockedReviewCanvas)
 			dispatches := stubReviewDispatch(t, root, md, false, func(n int) string {
 				if n == maxReviewTurns {
 					return tc.finalCanvas
@@ -270,7 +275,7 @@ func TestReviewGateEscalateParse(t *testing.T) {
 func TestReviewEscalatedStillOffersInteractiveKickback(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeStageCanvas(t, root, md, "review", reviewCanvasWithReason(reviewReasonJSON))
+	commitReviewCanvas(t, root, md, reviewCanvasWithReason(reviewReasonJSON))
 	if _, blocked := cascadeStageBlocked(md, "review", io.Discard); !blocked {
 		t.Fatal("an escalated review must read as blocked to the kickback readers")
 	}
@@ -323,7 +328,7 @@ func TestSpentReviewAsksTheOperator(t *testing.T) {
 			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 			seedLiveReviewRun(t, root, md)
 			commitReviewTurns(t, root, md, tc.prior)
-			writeStageCanvas(t, root, md, "review", tc.canvas)
+			commitReviewCanvas(t, root, md, tc.canvas)
 			kicks := stubHeadlessKickback(t, 0, nil)
 
 			steps, code, stderr := runReviewGate(t, md)
@@ -361,7 +366,7 @@ func TestSpentReviewKeepsAnExistingPing(t *testing.T) {
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 	seedLiveReviewRun(t, root, md)
 	kicks := stubHeadlessKickback(t, 0, nil)
-	writeStageCanvas(t, root, md, "review", escalatedReviewCanvas)
+	commitReviewCanvas(t, root, md, escalatedReviewCanvas)
 	if _, code, stderr := runReviewGate(t, md); code != 1 {
 		t.Fatalf("first park: code=%d, stderr=%q", code, stderr)
 	}
@@ -370,7 +375,7 @@ func TestSpentReviewKeepsAnExistingPing(t *testing.T) {
 		t.Fatalf("open pings after first park = %+v, want one", original)
 	}
 
-	writeStageCanvas(t, root, md, "review", reviewCanvasWithReason(reviewReasonJSON))
+	commitReviewCanvas(t, root, md, reviewCanvasWithReason(reviewReasonJSON))
 	steps, code, stderr := runReviewGate(t, md)
 	if code != 1 || len(*kicks) != 0 || len(steps) != 0 {
 		t.Fatalf("code=%d kicks=%d steps=%v, want the same park", code, len(*kicks), steps)
@@ -392,7 +397,7 @@ func TestReviewLoopHoldReleasesOnOperatorInput(t *testing.T) {
 			trailerstest.SeedProject(t, root, md.Project)
 			seedLiveReviewRun(t, root, md)
 			commitReviewTurns(t, root, md, 1)
-			writeStageCanvas(t, root, md, "review", reviewCanvasWithReason(reviewReasonJSON))
+			commitReviewCanvas(t, root, md, reviewCanvasWithReason(reviewReasonJSON))
 			stubHeadlessKickback(t, 0, nil)
 			if _, code, stderr := runReviewGate(t, md); code != 1 {
 				t.Fatalf("park: code=%d, stderr=%q", code, stderr)
@@ -434,7 +439,7 @@ func TestUnspentReviewAsksNothing(t *testing.T) {
 		root := isolateCascadeMoeHome(t)
 		md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 		seedLiveReviewRun(t, root, md)
-		writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+		commitReviewCanvas(t, root, md, blockedReviewCanvas)
 		stubReviewDispatch(t, root, md, true, func(n int) string {
 			if n < 3 {
 				return blockedReviewCanvas
@@ -453,7 +458,7 @@ func TestUnspentReviewAsksNothing(t *testing.T) {
 		root := isolateCascadeMoeHome(t)
 		md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 		seedLiveReviewRun(t, root, md)
-		writeStageCanvas(t, root, md, "review", reviewCanvasWithReason(reviewReasonJSON))
+		commitReviewCanvas(t, root, md, reviewCanvasWithReason(reviewReasonJSON))
 		stubHeadlessKickback(t, 0, nil)
 		wf, _ := LookupWorkflow("sdlc")
 		var stdout, stderr bytes.Buffer
@@ -474,7 +479,7 @@ func TestCascadeFromGateSpentReviewAsks(t *testing.T) {
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 	seedLiveReviewRun(t, root, md)
 	canvas := reviewCanvasWithReason(reviewReasonJSON)
-	writeStageCanvas(t, root, md, "review", canvas)
+	commitReviewCanvas(t, root, md, canvas)
 	writeStampedBuild(t, root, md)
 	stubReviewDispatch(t, root, md, true, func(int) string { return canvas })
 	kicks := stubHeadlessKickback(t, 0, nil)
