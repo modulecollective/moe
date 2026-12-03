@@ -40,6 +40,21 @@ derived from their repos at:
 
   {{.LoreFeedback}}
 
+Useful lore names the concrete symptom, the decision or action it
+changes, and the environment or version where it was verified. Include
+a source run or a reproducible observation when it helps readers check
+the claim. Scope timing and version claims to the evidence. A poll
+timeout shows only that the expected result went unobserved by the
+deadline.
+
+Check the catalog for the same decision or failure mode before filing.
+Keep an existing entry that already covers the finding. Use
+`supersedes:` when better evidence warrants a replacement or when
+related entries can be merged. Routine manual facts qualify only when
+they add a hard-to-find interaction, diagnostic signal, or proven
+workaround. Deployment-specific facts belong in the owning project's
+durable docs. One-off incident evidence belongs on the run's canvas.
+
 Use a bare slug. The title states the fact. The
 prompt catalog shows the title and filename of `lore/<slug>.md`. The
 `applies-when:` paragraph stays in that file.
@@ -62,6 +77,25 @@ the named entries. Missing superseded files count as already removed.
 Including the new slug in the list amends that file in place. Supply the
 whole replacement body. An in-place amendment preserves `discovered-in`
 and appends the amending run to `updated-in`.
+
+**Before** — “A five-second poll timeout means the worker is stuck.”
+
+**After** — The catalog already covers this decision under the slug
+shown here.
+
+```markdown
+- [ ] `record-child-state-before-the-spawn` — A post-spawn reset can erase a child's exit update
+
+  applies-when: a parent resets a field after spawning a child
+  whose exit path writes that field
+
+  In MoE's Go supervisor test, delaying the parent after spawn and
+  restoring the reset reproduced a missing run ID on the cool-off
+  row in three of three trials. Clear the previous result before
+  spawning the child. The test canvas at bureaucracy revision
+  `d92cc9b3` records the experiment for
+  `moe/flaky-failed-sweep-row-run-link-2026-08-13`.
+```
 
 Compatibility depends on the session's opening binary. A materialized
 skill with no supersession guidance signals an opening binary that does
