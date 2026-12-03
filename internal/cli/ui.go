@@ -18,9 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/cliout"
@@ -28,13 +26,13 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/journal"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runsock"
-	"github.com/modulecollective/moe/internal/servepause"
 	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/ui"
 )
@@ -123,31 +121,31 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 func uiDo(ctx context.Context, root string, a ui.Action) ui.Result {
 	switch a.Kind {
 	case ui.ActServePause:
-		s, err := servepause.Set(root, a.Pause, &a.PauseRevision, time.Now)
+		s, err := overrides.SetSweepsPaused(root, a.Pause, &a.OverridesRevision)
 		if err != nil {
-			current, readErr := servepause.Read(root)
+			current, readErr := overrides.Read(root)
 			var lines []string
 			if readErr == nil {
-				lines = append(lines, current.Summary(time.Now()))
+				lines = append(lines, current.PauseSummary())
 			}
-			return ui.Result{Uncertain: errors.Is(err, servepause.ErrRollback), Message: err.Error(), Lines: lines}
+			return ui.Result{Uncertain: errors.Is(err, overrides.ErrRollback), Message: err.Error(), Lines: lines}
 		}
-		return ui.Result{OK: true, Message: s.Summary(time.Now())}
+		return ui.Result{OK: true, Message: s.PauseSummary()}
 	case ui.ActAgent:
 		desired := a.Agent
 		if desired == "reset" {
 			desired = ""
 		}
-		s, err := agentdefault.Set(root, desired, &a.AgentRevision, time.Now)
+		s, err := overrides.SetAgent(root, desired, &a.OverridesRevision)
 		if err != nil {
-			current, readErr := agentdefault.Read(root)
+			current, readErr := overrides.Read(root)
 			lines := []string{}
 			if readErr == nil {
-				lines = append(lines, current.Summary(time.Now()))
+				lines = append(lines, current.AgentSummary())
 			}
-			return ui.Result{Uncertain: errors.Is(err, agentdefault.ErrRollback), Message: err.Error(), Lines: lines}
+			return ui.Result{Uncertain: errors.Is(err, overrides.ErrRollback), Message: err.Error(), Lines: lines}
 		}
-		return ui.Result{OK: true, Message: s.Summary(time.Now())}
+		return ui.Result{OK: true, Message: s.AgentSummary()}
 	case ui.ActNote:
 		return uiNote(root, a)
 	case ui.ActAnswer:

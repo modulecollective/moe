@@ -134,7 +134,7 @@ func TestHeartbeatReconcilesPausedUnderAdmissionHold(t *testing.T) {
 	if _, code := admitPulseSurvey(f.root, io.Discard); code != exitQuotaDeferred {
 		t.Fatalf("fixture: admission code = %d, want a deferral", code)
 	}
-	if state := surveyAdmissionState(f.root, time.Now()); !state.Held(time.Now()) {
+	if state := surveyAdmissionState(f.root); !state.Held(time.Now()) {
 		t.Fatal("fixture: survey admission should be held")
 	}
 	fakeGh(t, map[string]string{f.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`})

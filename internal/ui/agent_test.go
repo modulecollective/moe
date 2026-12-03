@@ -12,7 +12,7 @@ func TestAgentCommandOnEmptyAndFilteredBoards(t *testing.T) {
 	for _, items := range [][]Item{nil, {run("p", "a")}} {
 		m, q := testModel(t)
 		b := board(1, items...)
-		b.AgentRevision, b.AgentSummary, b.ProjectFilter = 17, "Default: Codex until tomorrow", "p"
+		b.OverridesRevision, b.AgentSummary, b.ProjectFilter = 17, "Default: Codex", "p"
 		m.setBoard(b)
 		keyboard(m, ":agent\r")
 		if len(q) != 0 || !strings.Contains(consoleText(m), b.AgentSummary) {
@@ -20,12 +20,12 @@ func TestAgentCommandOnEmptyAndFilteredBoards(t *testing.T) {
 		}
 		keyboard(m, ":agent claude\r")
 		j := <-q
-		if len(j.steps) != 1 || j.steps[0].Kind != ActAgent || j.steps[0].AgentRevision != 17 || j.steps[0].Agent != "claude" || j.steps[0].Project != "" {
+		if len(j.steps) != 1 || j.steps[0].Kind != ActAgent || j.steps[0].OverridesRevision != 17 || j.steps[0].Agent != "claude" || j.steps[0].Project != "" {
 			t.Fatalf("action: %+v", j)
 		}
-		m.finished(jobResult{job: j, results: []Result{{OK: true, Message: "Default: Claude until tomorrow"}}})
+		m.finished(jobResult{job: j, results: []Result{{OK: true, Message: "Default: Claude"}}})
 		keyboard(m, ":agent reset\r")
-		if a := (<-q).steps[0]; a.Agent != "reset" || a.AgentRevision != 17 {
+		if a := (<-q).steps[0]; a.Agent != "reset" || a.OverridesRevision != 17 {
 			t.Fatalf("reset: %+v", a)
 		}
 	}
@@ -60,7 +60,7 @@ func TestAgentConsoleLabelFitsWithoutMovingContent(t *testing.T) {
 				t.Run(fmt.Sprintf("width=%d/unread=%d/focused=%t", width, unread, focused), func(t *testing.T) {
 					m, _ := testModel(t)
 					b := dashboardBoard()
-					b.AgentSummary = "Default: Codex until 2026-11-25 12:00 UTC"
+					b.AgentSummary = "Default: Codex"
 					m.resize(40, width)
 					m.setBoard(b)
 					for range 50 {
@@ -109,7 +109,7 @@ func TestAgentConsoleLabelFitsWithoutMovingContent(t *testing.T) {
 					}
 					m.resize(20, 40)
 					keyboard(m, ":agent\r")
-					if !strings.Contains(consoleText(m), "Default: Codex until") {
+					if !strings.Contains(consoleText(m), "Default: Codex") {
 						t.Fatal("narrow readback lost")
 					}
 				})

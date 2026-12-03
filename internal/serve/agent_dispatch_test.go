@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 )
 
 // One resident server, real heartbeat children, real CLI stage orchestration,
@@ -102,11 +102,11 @@ esac
 	tick("claude c1")
 	gittest.WriteAndCommit(t, root, "model-stylesheet.css", "pulse.pulse {agent:claude;model-claude:c2;model-codex:x2;}", "change policy without restart")
 	tick("claude c2")
-	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	tick("codex x2")
-	if _, err := agentdefault.Set(root, "", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	tick("claude c2")

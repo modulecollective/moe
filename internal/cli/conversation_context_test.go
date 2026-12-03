@@ -9,16 +9,15 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/servepause"
 )
 
 func contextRequest(t *testing.T, value any) json.RawMessage {
@@ -47,7 +46,7 @@ func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) 
 	if _, err := input.Add(root, "tele", "work", "an ordinary pending note"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := servepause.Set(root, true, nil, time.Now); err != nil {
+	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	raw := contextRequest(t, map[string]any{"project": "tele", "offset": 0, "limit": 100})

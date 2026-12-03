@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
@@ -290,7 +290,7 @@ func TestSurveyRetryPreservesRideAndConcurrentEvidence(t *testing.T) {
 	gate := newHeartbeatGate(root)
 	gate.Due(io.Discard)
 	journalCommit(t, root, "tele", "fresh work beside a deferred ride", "")
-	if state := surveyAdmissionState(root, time.Now()); state.Held(time.Now()) {
+	if state := surveyAdmissionState(root); state.Held(time.Now()) {
 		t.Fatal("ride became survey hold", state)
 	}
 	if got := gate.Due(io.Discard); len(sweepIDs(got)) == 0 {
@@ -378,7 +378,7 @@ func TestLegacySurveyRetryIsGlobalAndResolvesWithoutEditingRun(t *testing.T) {
 	if err := commitSurveyRetry(root, r); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(sweepIDs(newHeartbeatGate(root).Due(io.Discard))) == 0 {
@@ -408,7 +408,7 @@ func TestSurveyHoldPreservesPRObservations(t *testing.T) {
 	if md, err := run.Load(root, "moe", "fix-ci"); err != nil || md.Status != run.StatusPushed {
 		t.Fatalf("failed sync rereads did not leave the run pushed: %+v %v", md, err)
 	}
-	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := g.Due(io.Discard); len(sweepIDs(got)) == 0 || !strings.Contains(reasonFor(got, "moe"), "finished") {
@@ -469,11 +469,11 @@ func TestTypedSurveyWaitAndCancellationBeforeMint(t *testing.T) {
 	}
 }
 
-func TestSurveySameEvidenceDoesNotCommitAndTemporaryExpiryReleases(t *testing.T) {
+func TestSurveySameEvidenceDoesNotCommitAndDefaultResetReleases(t *testing.T) {
 	root := surveyFixture(t)
 	t.Setenv("MOE_FORCE_AGENT", "")
 	now := time.Now()
-	if _, err := agentdefault.Set(root, "codex", nil, func() time.Time { return now }); err != nil {
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	defer withClockInvoked()()
@@ -492,10 +492,13 @@ func TestSurveySameEvidenceDoesNotCommitAndTemporaryExpiryReleases(t *testing.T)
 	if after := gittest.Output(t, root, "rev-parse", "HEAD"); after != before {
 		t.Fatal("identical evidence committed")
 	}
-	if state := surveyAdmissionState(root, now.Add(23*time.Hour)); !state.Held(now.Add(23 * time.Hour)) {
+	if state := surveyAdmissionState(root); !state.Held(now.Add(23 * time.Hour)) {
 		t.Fatal(state)
 	}
-	if state := surveyAdmissionState(root, now.Add(24*time.Hour)); state.Held(now.Add(24*time.Hour)) || state.Summary(now.Add(24*time.Hour)) != "" {
-		t.Fatal("expired default still blocked new selection", state)
+	if _, err := overrides.SetAgent(root, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if state := surveyAdmissionState(root); state.Held(now.Add(23*time.Hour)) || state.Summary(now.Add(23*time.Hour)) != "" {
+		t.Fatal("reset default still blocked new selection", state)
 	}
 }

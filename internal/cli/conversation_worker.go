@@ -68,14 +68,14 @@ var readConversationQuota = func(ctx context.Context, name, model string) (agent
 	return reader.ReadQuota(ctx, agent.QuotaRequest{Model: model, WorkerProcessGroup: true})
 }
 
-func conversationAdmission(ctx context.Context, root string, turn conversation.Turn, now time.Time) (string, string, *conversation.TurnStatus, time.Time, error) {
+func conversationAdmission(ctx context.Context, root string, turn conversation.Turn, now time.Time) (string, string, *conversation.TurnStatus, error) {
 	var firstWait time.Time
 	var previous conversation.TurnStatus
 	for _, event := range turn.Events {
 		if event.Kind == conversation.Status {
 			var status conversation.TurnStatus
 			if err := json.Unmarshal(event.Payload, &status); err != nil {
-				return "", "", nil, time.Time{}, err
+				return "", "", nil, err
 			}
 			if status.State == "waiting" {
 				if firstWait.IsZero() {
@@ -89,24 +89,24 @@ func conversationAdmission(ctx context.Context, root string, turn conversation.T
 		}
 	}
 	if !firstWait.IsZero() && now.Sub(firstWait) >= cooldownBudget {
-		return "", "", nil, time.Time{}, errors.New("conversation exceeded the six-hour quota wait cap; a new explicit message is required")
+		return "", "", nil, errors.New("conversation exceeded the six-hour quota wait cap; a new explicit message is required")
 	}
 	if firstWait.IsZero() {
 		firstWait = now
 	}
 	for {
-		name, model, expiry, err := conversationSelection(root, now)
+		name, model, err := conversationSelection(root)
 		if err != nil {
-			return "", "", nil, time.Time{}, err
+			return "", "", nil, err
 		}
 		if previous.Backend == name && previous.Model == model && previous.RetryAt.After(now) {
-			return name, model, &previous, expiry, nil
+			return name, model, &previous, nil
 		}
 		readCtx, cancel := context.WithTimeout(ctx, min(cooldownReadTimeout, cooldownBudget-now.Sub(firstWait)))
 		q, err := readConversationQuota(readCtx, name, model)
 		cancel()
 		if ctx.Err() != nil {
-			return "", "", nil, time.Time{}, ctx.Err()
+			return "", "", nil, ctx.Err()
 		}
 		if err != nil {
 			failures := 1
@@ -114,14 +114,14 @@ func conversationAdmission(ctx context.Context, root string, turn conversation.T
 				failures += previous.ReadFailures
 			}
 			if agent.QuotaPermanent(err) || failures > cooldownReadRetries {
-				return "", "", nil, time.Time{}, fmt.Errorf("%s quota check failed: %w", name, err)
+				return "", "", nil, fmt.Errorf("%s quota check failed: %w", name, err)
 			}
 			return name, model, &conversation.TurnStatus{State: "waiting", Backend: name, Model: model, ReadFailures: failures, WaitStarted: firstWait,
-				RetryAt: now.Add(cooldownPollInterval).UTC(), Detail: fmt.Sprintf("%s quota check failed (%v); retrying in one minute", name, err)}, expiry, nil
+				RetryAt: now.Add(cooldownPollInterval).UTC(), Detail: fmt.Sprintf("%s quota check failed (%v); retrying in one minute", name, err)}, nil
 		}
 		blocking, until, poll, err := quotaDecision(q, name, now)
 		if err != nil {
-			return "", "", nil, time.Time{}, err
+			return "", "", nil, err
 		}
 		if len(blocking) > 0 || q.Denied {
 			retryAt := until.Add(cooldownResetSlack)
@@ -133,21 +133,21 @@ func conversationAdmission(ctx context.Context, root string, turn conversation.T
 				remaining -= now.Sub(firstWait)
 			}
 			if retryAt.Sub(now) > remaining {
-				return "", "", nil, time.Time{}, fmt.Errorf("%s — beyond the six-hour quota wait cap", describeQuotaBlock(name, blocking, q))
+				return "", "", nil, fmt.Errorf("%s — beyond the six-hour quota wait cap", describeQuotaBlock(name, blocking, q))
 			}
-			return name, model, &conversation.TurnStatus{State: "waiting", Backend: name, Model: model, RetryAt: retryAt.UTC(), WaitStarted: firstWait, Detail: describeQuotaBlock(name, blocking, q)}, expiry, nil
+			return name, model, &conversation.TurnStatus{State: "waiting", Backend: name, Model: model, RetryAt: retryAt.UTC(), WaitStarted: firstWait, Detail: describeQuotaBlock(name, blocking, q)}, nil
 		}
-		// A settings edit or temporary expiry during the quota subprocess must
-		// not admit the stale selection. Recheck before starting inference.
-		currentName, currentModel, _, err := conversationSelection(root, conversationNow())
+		// A settings edit during the quota subprocess must not admit the
+		// stale selection. Recheck before starting inference.
+		currentName, currentModel, err := conversationSelection(root)
 		if err != nil {
-			return "", "", nil, time.Time{}, err
+			return "", "", nil, err
 		}
 		if currentName == name && currentModel == model {
 			if conversationNow().Sub(firstWait) >= cooldownBudget {
-				return "", "", nil, time.Time{}, errors.New("conversation exceeded the six-hour quota wait cap")
+				return "", "", nil, errors.New("conversation exceeded the six-hour quota wait cap")
 			}
-			return name, model, nil, expiry, nil
+			return name, model, nil, nil
 		}
 		now = conversationNow()
 	}
@@ -176,9 +176,9 @@ func executeConversation(ctx context.Context, req conversation.WorkerRequest, em
 	if turn.Sealed() {
 		return conversation.WorkerResult{}, conversation.ErrSealed
 	}
-	name, model, wait, expiry, err := conversationAdmission(ctx, root, turn, conversationNow())
+	name, model, wait, err := conversationAdmission(ctx, root, turn, conversationNow())
 	if err != nil || wait != nil {
-		return conversation.WorkerResult{Wait: wait, RecheckAt: expiry}, err
+		return conversation.WorkerResult{Wait: wait}, err
 	}
 	a, err := conversationAgent(name)
 	if err != nil {

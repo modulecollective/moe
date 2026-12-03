@@ -787,7 +787,7 @@ func (s *Server) handleServePage(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, "serve.html", pageMeta{Title: "Serve", Current: "serve"}, serveVM{
 		Panel:  panel,
 		Status: serveStatus(panel),
-		Agent:  agentSetting(defaultAgentView(s.opts.Root, time.Now())),
+		Agent:  agentSetting(defaultAgentView(s.opts.Root)),
 		Sweeps: sweepSwitch(panel.Pause),
 	})
 }

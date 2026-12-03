@@ -1056,9 +1056,9 @@ func commandHint(line string, target *Item) string {
 	case "moe":
 		return "shared conversation · Esc returns to board"
 	case "serve":
-		return "global 24h pause; admitted sweeps and rides may finish"
+		return "global pause; admitted sweeps and rides may finish"
 	case "agent":
-		return "global default for 24h; flags and run bindings still win"
+		return "global default; flags and run bindings still win"
 	case "finish":
 		if target != nil {
 			return "→ " + target.Label() + ": ships this run with !! from its next boundary"
@@ -1144,7 +1144,7 @@ func (m *model) runCommand(line string, target *Item) effect {
 		if !need(m.board.PauseError == "", m.board.PauseError) {
 			return effNone
 		}
-		m.start(job{label: "global automatic sweep " + f[1], steps: []Action{{Kind: ActServePause, Pause: f[1] == "pause", PauseRevision: m.board.PauseRevision}}})
+		m.start(job{label: "global automatic sweep " + f[1], steps: []Action{{Kind: ActServePause, Pause: f[1] == "pause", OverridesRevision: m.board.OverridesRevision}}})
 	case "agent":
 		if !need(len(f) <= 2, "usage: :agent [codex|claude|reset]") {
 			return effNone
@@ -1162,7 +1162,7 @@ func (m *model) runCommand(line string, target *Item) effect {
 		if !need(m.board.AgentError == "", m.board.AgentError) {
 			return effNone
 		}
-		m.start(job{label: "set global default agent: " + f[1], steps: []Action{{Kind: ActAgent, Agent: f[1], AgentRevision: m.board.AgentRevision}}})
+		m.start(job{label: "set global default agent: " + f[1], steps: []Action{{Kind: ActAgent, Agent: f[1], OverridesRevision: m.board.OverridesRevision}}})
 	case "help":
 		if !need(len(f) == 1, "takes no arguments") {
 			return effNone

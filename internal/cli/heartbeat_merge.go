@@ -9,10 +9,10 @@ import (
 
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/push"
 	"github.com/modulecollective/moe/internal/runowner"
-	"github.com/modulecollective/moe/internal/servepause"
 )
 
 // mergeRetryInterval spaces attempts at a head GitHub refused, so a
@@ -64,7 +64,7 @@ func (g *heartbeatGate) mergeGreen(sc *pulseScan, prs []ownedPRChecks, now time.
 		}
 		if !pauseChecked {
 			pauseChecked = true
-			paused = servepause.Check(g.root, time.Now) != nil
+			paused = overrides.Check(g.root) != nil
 		}
 		if paused {
 			continue

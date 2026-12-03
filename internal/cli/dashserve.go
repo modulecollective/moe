@@ -6,11 +6,11 @@ import (
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
-	"github.com/modulecollective/moe/internal/servepause"
 	"github.com/modulecollective/moe/internal/sync"
 )
 
@@ -48,7 +48,7 @@ const (
 // file was truncated would have the priorities backwards.
 type serveState struct {
 	quota    run.SurveyAdmission
-	pause    servepause.State
+	pause    overrides.State
 	pauseErr error
 	snap     serve.ActivitySnapshot
 	ok       bool // a serve has written a state file here
@@ -80,8 +80,8 @@ type serveState struct {
 // readServeState reads the snapshot for one dash frame.
 func readServeState(root string) serveState {
 	snap, ok, err := serve.ReadActivitySnapshot(root)
-	pause, pauseErr := servepause.Read(root)
-	st := serveState{quota: surveyAdmissionState(root, time.Now()), pause: pause, pauseErr: pauseErr, snap: snap, ok: ok, err: err, live: serveDead}
+	pause, pauseErr := overrides.Read(root)
+	st := serveState{quota: surveyAdmissionState(root), pause: pause, pauseErr: pauseErr, snap: snap, ok: ok, err: err, live: serveDead}
 	if ok {
 		st.live = probeLiveness(snap)
 	}
@@ -154,8 +154,8 @@ func (s serveState) bannerCluster(now time.Time) string {
 	pause := ""
 	if s.pauseErr != nil {
 		pause = "automatic sweep pause unavailable: " + s.pauseErr.Error()
-	} else if s.pause.Active(now) {
-		pause = s.pause.Summary(now)
+	} else if s.pause.SweepsPaused {
+		pause = s.pause.PauseSummary()
 	}
 	if pause != "" {
 		if cluster != "" {

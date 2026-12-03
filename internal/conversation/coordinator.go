@@ -33,8 +33,7 @@ type WorkerResult struct {
 	Native *NativeCheckpoint `json:"native,omitempty"`
 	// A known admission deferral spends no model turn. Selection is re-resolved
 	// on retry; the worker uses this evidence to avoid re-probing unchanged quota.
-	Wait      *TurnStatus `json:"wait,omitempty"`
-	RecheckAt time.Time   `json:"recheck_at,omitzero"`
+	Wait *TurnStatus `json:"wait,omitempty"`
 }
 
 type Worker func(context.Context, Execution, func(string, any) error) (WorkerResult, error)
@@ -662,9 +661,6 @@ func (c *Coordinator) run(ctx context.Context) {
 			wait := time.Minute
 			if result.Wait.RetryAt.After(time.Now()) {
 				wait = min(wait, time.Until(result.Wait.RetryAt))
-			}
-			if result.RecheckAt.After(time.Now()) {
-				wait = min(wait, time.Until(result.RecheckAt))
 			}
 			timer := time.NewTimer(wait)
 			select {

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -53,7 +53,7 @@ func TestChangedDefaultWakesDeferredSurveyAcrossRestart(t *testing.T) {
 		}
 	}
 	check(false)
-	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	check(true)
@@ -85,7 +85,7 @@ func TestChangedDefaultWakesDeferredSurveyAcrossRestart(t *testing.T) {
 		}
 	}
 	// Unavailable configuration is unknown and leaves the obligation untouched.
-	if err := os.WriteFile(filepath.Join(root, agentdefault.FileName), []byte("bad"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, overrides.FileName), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	check(false)
@@ -107,13 +107,13 @@ func TestDeferredRideSelectionUsesCurrentBindingAndStage(t *testing.T) {
 	sc := &pulseScan{root: root, idx: idx, byKey: map[string]*run.Metadata{"moe/" + md.ID: md}}
 	check := func(want bool) {
 		t.Helper()
-		got, err := quotaSelectionChanged(root, sc, project.RootID, time.Now())
+		got, err := quotaSelectionChanged(root, sc, project.RootID)
 		if err != nil || got != want {
 			t.Fatalf("changed=%v want=%v err=%v", got, want, err)
 		}
 	}
 	check(false)
-	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	check(true)
@@ -136,7 +136,7 @@ func TestDeferredRideSelectionUsesCurrentBindingAndStage(t *testing.T) {
 	idx.QuotaRetries["_cabinet/pulse"] = run.QuotaRetry{Project: project.RootID, Targets: []run.QuotaTarget{target}}
 	check(true)
 	gittest.WriteAndCommit(t, root, "model-stylesheet.css", "bad sheet", "malformed sheet")
-	if got, err := quotaSelectionChanged(root, sc, project.RootID, time.Now()); err == nil || got {
+	if got, err := quotaSelectionChanged(root, sc, project.RootID); err == nil || got {
 		t.Fatalf("bad config woke: %v %v", got, err)
 	}
 }
@@ -182,7 +182,7 @@ func TestChangedDefaultWakesJournaledRideRetryAcrossRestart(t *testing.T) {
 		}
 	}
 	check(false)
-	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	check(true)
@@ -201,7 +201,7 @@ func TestChangedDefaultWakesJournaledRideRetryAcrossRestart(t *testing.T) {
 	t.Setenv("MOE_FORCE_AGENT", "claude")
 	check(false)
 	t.Setenv("MOE_FORCE_AGENT", "")
-	if _, err := agentdefault.Set(root, "", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	check(false)

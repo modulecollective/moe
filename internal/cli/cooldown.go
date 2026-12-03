@@ -143,7 +143,7 @@ type cooldownGate struct {
 	onWait func(status string) error
 	// selection observes configuration only, never provider quota. It allows
 	// a long provider reset sleep to yield to a newly selected plan.
-	selection func() (string, string, time.Time, error)
+	selection func() (string, string, error)
 	stderr    io.Writer
 	// resume is the ordinary invocation that re-runs this stage, printed
 	// when the gate stops it.
@@ -228,7 +228,7 @@ func (g *cooldownGate) check(ctx context.Context, agentName, model string) (outc
 				return g.stop(err.Error()), waited
 			}
 			if len(blocking) == 0 && !q.Denied {
-				if changed, _, err := g.selectionChanged(agentName, model); err != nil {
+				if changed, err := g.selectionChanged(agentName, model); err != nil {
 					return g.stop(err.Error()), waited
 				} else if changed {
 					return cooldownChanged, true
@@ -274,11 +274,11 @@ func (g *cooldownGate) check(ctx context.Context, agentName, model string) (outc
 		}
 		waited = true
 		// Preserve the provider deadline while checking local selection at
-		// minute boundaries and at temporary expiry. Unchanged configuration
-		// never causes an extra provider call.
+		// minute boundaries. Unchanged configuration never causes an extra
+		// provider call.
 		deadline := g.now().Add(pause)
 		for g.now().Before(deadline) {
-			changed, expiry, err := g.selectionChanged(agentName, model)
+			changed, err := g.selectionChanged(agentName, model)
 			if err != nil {
 				return g.stop(err.Error()), waited
 			}
@@ -288,9 +288,6 @@ func (g *cooldownGate) check(ctx context.Context, agentName, model string) (outc
 			d := deadline.Sub(g.now())
 			if g.selection != nil {
 				d = min(d, cooldownPollInterval)
-				if expiry.After(g.now()) {
-					d = min(d, expiry.Sub(g.now()))
-				}
 			}
 			select {
 			case <-ctx.Done():
@@ -306,12 +303,12 @@ func (g *cooldownGate) check(ctx context.Context, agentName, model string) (outc
 	}
 }
 
-func (g *cooldownGate) selectionChanged(name, model string) (bool, time.Time, error) {
+func (g *cooldownGate) selectionChanged(name, model string) (bool, error) {
 	if g.selection == nil {
-		return false, time.Time{}, nil
+		return false, nil
 	}
-	n, m, expiry, err := g.selection()
-	return n != name || m != model, expiry, err
+	n, m, err := g.selection()
+	return n != name || m != model, err
 }
 
 // yield reads once without opening controls or entering the wait budget.

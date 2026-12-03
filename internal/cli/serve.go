@@ -43,8 +43,8 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe serve [--addr <host[:port]>] [--port <n>] [--dynamic]")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "moe serve pause|unpause|status: global pause of new automatic sweeps for 24 hours.")
-		moePrintln(stderr, "Pausing again does not extend it. An admitted sweep and its ride may finish.")
+		moePrintln(stderr, "moe serve pause|unpause|status: global pause of new automatic sweeps.")
+		moePrintln(stderr, "An admitted sweep and its ride may finish.")
 		moePrintln(stderr, "These commands work with serve stopped; unpause grants no consent.")
 		moePrintln(stderr, "Runs the moe server: serves the web UI, pushes pending bureaucracy")
 		moePrintln(stderr, "journal commits to origin, and optionally runs the heartbeat with")
@@ -143,7 +143,7 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 			}
 			return conversation.ProcessWorker(root, bin, "conversation-worker")(ctx, x, emit)
 		},
-		SurveyAdmission: func(now time.Time) run.SurveyAdmission { return surveyAdmissionState(root, now) },
+		SurveyAdmission: func(now time.Time) run.SurveyAdmission { return surveyAdmissionState(root) },
 		Root:            root,
 		Logger:          stderr,
 		// The resident heartbeat's gate. Serve owns the clock, the

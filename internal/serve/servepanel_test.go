@@ -12,8 +12,8 @@ import (
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
-	"github.com/modulecollective/moe/internal/servepause"
 )
 
 // panelServer is an armed serve with projects registered on disk (so the
@@ -477,7 +477,7 @@ func TestServePanelOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
 	root, _ := pusherFixture(t)
 	// Before the Git pause: Set commits, and moe commits refuse while a
 	// merge is paused.
-	state, err := servepause.Set(root, true, nil, time.Now)
+	state, err := overrides.SetSweepsPaused(root, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,11 +495,11 @@ func TestServePanelOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
 		status := htmlSection(t, getBody(t, s, "/serve"), `id="serve-status" data-live>`, "</p>")
 		return htmlSection(t, status, `<span class="status-detail">`, "</span>")
 	}
-	if got, want := pulseCluster(), " · "+sentence(state.Summary(time.Now()))+" · merge paused · 2 unpushed"; !strings.HasSuffix(got, want) {
+	if got, want := pulseCluster(), " · "+sentence(state.PauseSummary())+" · merge paused · 2 unpushed"; !strings.HasSuffix(got, want) {
 		t.Errorf("serve status = %q, want it to end with %q", got, want)
 	}
 
-	if err := os.WriteFile(filepath.Join(root, servepause.FileName), []byte("bad"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, overrides.FileName), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	const want = " · Automatic sweep pause unavailable · merge paused · 2 unpushed"

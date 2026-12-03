@@ -2,10 +2,9 @@ package cli
 
 import (
 	"testing"
-	"time"
 
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/stylesheet"
 )
 
@@ -41,32 +40,34 @@ func TestConversationSelectorIsNotAWorkflowOrLegacyAlias(t *testing.T) {
 
 func TestConversationSelectionRereadsCanonicalPolicyAtEachBoundary(t *testing.T) {
 	root := gittest.InitSeeded(t)
-	now := time.Now().UTC()
 	t.Setenv("MOE_FORCE_AGENT", "")
 	gittest.WriteAndCommit(t, root, stylesheet.FileName, `* {agent:codex;model-codex:x;model-claude:c;} pulse.pulse {agent:claude;} conversation.turn {model-codex:conversation-x;}`, "policy")
-	name, model, _, err := conversationSelection(root, now)
+	name, model, err := conversationSelection(root)
 	if err != nil || name != "codex" || model != "conversation-x" {
 		t.Fatalf("first: %s %s %v", name, model, err)
 	}
-	if _, err := agentdefault.Set(root, "claude", nil, func() time.Time { return now }); err != nil {
+	if _, err := overrides.SetAgent(root, "claude", nil); err != nil {
 		t.Fatal(err)
 	}
-	name, model, expires, err := conversationSelection(root, now)
-	if err != nil || name != "claude" || model != "c" || expires.IsZero() {
-		t.Fatalf("temporary: %s %s %v", name, model, err)
+	name, model, err = conversationSelection(root)
+	if err != nil || name != "claude" || model != "c" {
+		t.Fatalf("global default: %s %s %v", name, model, err)
 	}
 	t.Setenv("MOE_FORCE_AGENT", "codex")
-	name, model, _, err = conversationSelection(root, now)
+	name, model, err = conversationSelection(root)
 	if err != nil || name != "codex" || model != "conversation-x" {
 		t.Fatalf("emergency: %s %s %v", name, model, err)
 	}
 	t.Setenv("MOE_FORCE_AGENT", "")
-	name, model, _, err = conversationSelection(root, now.Add(25*time.Hour))
+	if _, err := overrides.SetAgent(root, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	name, model, err = conversationSelection(root)
 	if err != nil || name != "codex" || model != "conversation-x" {
-		t.Fatalf("expired: %s %s %v", name, model, err)
+		t.Fatalf("reset: %s %s %v", name, model, err)
 	}
 	gittest.WriteAndCommit(t, root, stylesheet.FileName, `* {agent:codex;model-codex:next-x;}`, "changed effective model")
-	name, model, _, err = conversationSelection(root, now.Add(25*time.Hour))
+	name, model, err = conversationSelection(root)
 	if err != nil || name != "codex" || model != "next-x" {
 		t.Fatalf("reload: %s %s %v", name, model, err)
 	}

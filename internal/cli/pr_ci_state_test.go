@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
@@ -164,7 +164,7 @@ func TestHeartbeatPublishesPRStatesUnderQuotaHold(t *testing.T) {
 		t.Fatal("held ticks wrote, acknowledged or reread an open PR")
 	}
 	// Lifting the hold changes nothing about the observation's shape.
-	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	if d := decisionFor(t, g.Due(io.Discard), "moe"); d.Held || !slices.Equal(d.PRStates, want) {

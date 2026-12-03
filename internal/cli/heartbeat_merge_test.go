@@ -13,12 +13,12 @@ import (
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/sandbox"
-	"github.com/modulecollective/moe/internal/servepause"
 	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
@@ -241,7 +241,7 @@ func TestHeartbeatMergeNegativeControls(t *testing.T) {
 		{"one cancelled check", func(t *testing.T, f *mergeFixture) { f.gh.verdicts = []string{"SUCCESS", "CANCELLED"} }, ""},
 		{"all skipped", func(t *testing.T, f *mergeFixture) { f.gh.verdicts = []string{"SKIPPED", "NEUTRAL"} }, ""},
 		{"global pause", func(t *testing.T, f *mergeFixture) {
-			if _, err := servepause.Set(f.root, true, nil, time.Now); err != nil {
+			if _, err := overrides.SetSweepsPaused(f.root, true, nil); err != nil {
 				t.Fatal(err)
 			}
 		}, ""},

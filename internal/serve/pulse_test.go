@@ -11,8 +11,8 @@ import (
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/servepause"
 )
 
 // pulseServer is a git-backed board whose gather shows one closed pulse
@@ -62,7 +62,7 @@ func TestPulseQuotaRunningAndPrimaryBrakes(t *testing.T) {
 	if sec := pulseSection(t, s); !strings.Contains(sec, "retry after") {
 		t.Fatal(sec)
 	}
-	if _, err := servepause.Set(s.opts.Root, true, nil, time.Now); err != nil {
+	if _, err := overrides.SetSweepsPaused(s.opts.Root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if sec := pulseSection(t, s); strings.Contains(sec, "automatic sweeps paused") ||

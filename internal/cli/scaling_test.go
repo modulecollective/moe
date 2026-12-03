@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
-	"github.com/modulecollective/moe/internal/servepause"
 	"github.com/modulecollective/moe/internal/session"
 )
 
@@ -139,7 +139,7 @@ func TestPauseDoesNotAcknowledgeUnseenHumanOrRideWork(t *testing.T) {
 			g.Dispatching()
 			before := g.tips["moe"]
 			// The already-admitted survey may finish even after pause commits.
-			if _, err := servepause.Set(root, true, nil, time.Now); err != nil {
+			if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
 				t.Fatal(err)
 			}
 			journalCommit(t, root, "moe", "human: unseen work", "")
@@ -148,7 +148,7 @@ func TestPauseDoesNotAcknowledgeUnseenHumanOrRideWork(t *testing.T) {
 			if g.tips["moe"] != before || g.surveyed["moe"] != "" {
 				t.Fatal("paused completion acknowledged unseen work")
 			}
-			if _, err := servepause.Set(root, false, nil, time.Now); err != nil {
+			if _, err := overrides.SetSweepsPaused(root, false, nil); err != nil {
 				t.Fatal(err)
 			}
 			if got := sweepIDs(g.Due(io.Discard)); len(got) != 1 {

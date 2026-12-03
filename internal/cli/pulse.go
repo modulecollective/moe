@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
@@ -142,9 +143,10 @@ func runPulse(root, emitRun string, stdout, stderr io.Writer) (int, bool) {
 		defer func() { clockQuota = prior }()
 	}
 	if clockInvoked {
-		state := surveyAdmissionState(root, agentDefaultNow())
-		if state.Held(agentDefaultNow()) {
-			moePrintf(stderr, "pulse: %s\n", state.Summary(agentDefaultNow()))
+		now := time.Now()
+		state := surveyAdmissionState(root)
+		if state.Held(now) {
+			moePrintf(stderr, "pulse: %s\n", state.Summary(now))
 			if state.Error != "" {
 				return 1, false
 			}

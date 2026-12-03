@@ -88,14 +88,15 @@ type Art struct {
 // Board is one complete board: its painted lines and the items on them,
 // ordered by Line.
 type Board struct {
-	PauseSummary  string
-	PauseRevision int
-	PauseError    string
-	// AgentLabel is optional Console metadata for an active temporary default.
-	AgentLabel    string
-	AgentSummary  string
-	AgentRevision int
-	AgentError    string
+	// OverridesRevision is the one revision of the overrides record behind
+	// both the sweep switch and the agent default.
+	OverridesRevision int
+	PauseSummary      string
+	PauseError        string
+	// AgentLabel is optional Console metadata for a set global default.
+	AgentLabel   string
+	AgentSummary string
+	AgentError   string
 	// Banner, Clock and Overview are trusted renderer output, separate
 	// from scrolling lines. The title row puts Clock at its right edge.
 	Banner string
@@ -144,12 +145,12 @@ const (
 // Action is one mutation, bound to the identity it was captured against
 // when the operator committed to it. The console never retargets it.
 type Action struct {
-	Pause         bool
-	PauseRevision int
-	Agent         string
-	AgentRevision int
-	Kind          ActionKind
-	Project, Run  string
+	Pause bool
+	Agent string
+	// OverridesRevision is the overrides revision the board showed.
+	OverridesRevision int
+	Kind              ActionKind
+	Project, Run      string
 	// Text is a note, answer or capture body.
 	Text string
 	// QuestionID binds an answer to the question it answers.

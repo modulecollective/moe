@@ -31,13 +31,12 @@ controls, exit codes, and consequences of choosing to bypass it.
 - `moe run advance <project>/<run> <stage>` marks the current, authored SDLC
   stage advanced once its gate is ready. A separate pickup starts the
   successor.
-- `moe agent [codex|claude|reset]` reports or sets the global default backend
-  for 24 hours. Flags, persisted run bindings and `MOE_FORCE_AGENT` still win.
-  Re-selecting an active backend keeps its expiry; choosing the other starts a
-  fresh window. Reset returns to the current stylesheet. The web `/serve`
-  page, even when serve is unarmed, and `moe ui`'s `:agent` command offer the
-  same control. The status describes defaults; stage banners identify executing
-  backends.
+- `moe agent [codex|claude|reset]` reports or sets the global default backend,
+  which holds until it is changed. Flags, persisted run bindings and
+  `MOE_FORCE_AGENT` still win. Reset returns to the current stylesheet. The web
+  `/serve` page, even when serve is unarmed, and `moe ui`'s `:agent` command
+  offer the same control. The status describes defaults; stage banners identify
+  executing backends. See [Precedence](#model-stylesheet).
 - `moe ui [--project <id>] [--workflow <name>]` is the dashboard as a console:
   the whole board, every completed run included, above the selected item's
   details and a console of recent outcomes. See [The
@@ -46,9 +45,9 @@ controls, exit codes, and consequences of choosing to bypass it.
   server: the web UI, journal pushing, and an optional heartbeat. See [The
   server](#the-server-moe-serve).
 - `moe serve pause|unpause|status` controls a global pause of new automatic
-  sweeps. Pause lasts 24 hours; repeating it while active does not extend it.
-  These commands work with serve stopped. See [The
-  heartbeat](workflows.md#the-heartbeat) for what a pause holds.
+  sweeps, which holds until it is unpaused. These commands work with serve
+  stopped. See [The heartbeat](workflows.md#the-heartbeat) for what a pause
+  holds.
 - `moe chore list|check|open|skip` lists due project chores, dry-runs a chore
   definition, opens the run a due chore configures, or clears a due chore until
   it is next triggered. `moe chore new|edit|rm` registers, changes or removes
@@ -319,11 +318,11 @@ tokens stay together. Saving an idea offers save only, save and tag sdlc, or
 save and tag design-only. An edit refuses to overwrite a canvas someone else
 changed meanwhile.
 
-The Console heading quietly labels an active temporary default when space
-allows. `:agent codex` or `:agent claude` chooses that backend for 24 hours;
+The Console heading quietly labels a set global default when space allows.
+`:agent codex` or `:agent claude` makes that backend the default until changed;
 `:agent reset` returns to the current stylesheet, and `:agent` shows full status
-and local expiry at every width. These work without a selected row, serve or
-Rex. Status refreshes with the normal three-second discovery pass.
+at every width. These work without a selected row, serve or Rex. Status
+refreshes with the normal three-second discovery pass.
 
 `/` opens temporary board search from any pane. Type a case-insensitive literal
 substring of `project/run`; surrounding spaces are ignored. Search covers all
@@ -479,10 +478,10 @@ applicable blocking windows to reset, then read usage again. The wait has a
 six-hour total budget per stage; a reset beyond that budget stops immediately.
 Unsupported quota interfaces and malformed readings stop clearly. Transport
 errors retry twice, one minute apart. While waiting, configuration is checked
-once a minute and at temporary-default expiry. An effective backend or model
-change reconciles the session and checks the new selection's quota under the
-original budget. This does not increase provider polling. Explicit choices
-that mask a default change keep their selection; executing agents stay put.
+once a minute. An effective backend or model change reconciles the session and
+checks the new selection's quota under the original budget. This does not
+increase provider polling. Explicit choices that mask a default change keep
+their selection; executing agents stay put.
 
 Heartbeat-invoked stages instead read once and yield immediately when blocked.
 A survey admits before minting its run, then carries that exact selection into
@@ -649,8 +648,8 @@ can appear in multiple workflows, stage-only selectors take a leading dot:
 
 `conversation.turn` selects the non-workflow MoE reply surface. It reads current
 policy at every turn and quota recheck, below explicit emergency override and
-the temporary global agent default. Retired chat has no stage selectors;
-`chat.chat` and `.chat` are invalid and never select this surface.
+the global agent default. Retired chat has no stage selectors; `chat.chat` and
+`.chat` are invalid and never select this surface.
 
 Highest specificity wins per property; equal specificity breaks to the last
 rule in the file. Every property cascades independently: a `model-codex` rule
@@ -661,31 +660,37 @@ A selector naming a retired stage — sdlc's `code` or `test`, both replaced by
 silently selects build, because the two retired stages' settings may have
 differed.
 
-**Precedence.** Explicit choices beat defaults. A temporary default overrides
+**Precedence.** Explicit choices beat defaults. The global default overrides
 stylesheet agent declarations at every selector specificity:
 
-- Agent: `$MOE_FORCE_AGENT` → `--agent` flag → `run.json` agent → active
-  **temporary default** → **stylesheet** → `claude`.
+- Agent: `$MOE_FORCE_AGENT` → `--agent` flag → `run.json` agent → **global
+  default** → **stylesheet** → `claude`.
 - Model, after resolving the agent: internal explicit model →
   **`model-<resolved-agent>`** → backend CLI default. There is no public
   `--model` flag or `$MOE_MODEL`; internal curation callers may supply an
   explicit model.
 
 Steer a run with `--agent`, the whole process with `$MOE_FORCE_AGENT`, or the
-permanent default with a stylesheet `agent:` rule. `moe agent codex` temporarily
-changes defaults across this bureaucracy without writing a run binding or
-changing model IDs. The tracked root `agent-default.json` records `revision`,
-`agent` and UTC `expires_at`; clear records retain only the revision. Missing
-means stylesheet. Malformed records refuse selection and show observation
-errors. Web and terminal controls refuse stale revisions; duplicate requests
-make no commit and do not extend expiry.
+stylesheet default with an `agent:` rule. `moe agent codex` changes the default
+across this bureaucracy, until it is changed again, without writing a run
+binding or changing model IDs.
 
-Expiry is checked on read, with no cleanup commit. Reset and expiry expose the
-current stylesheet, including changes made during the window. Commit hand
-edits to the root stylesheet so session worktrees receive them. Subsequent
-turns, including cascades and heartbeat children, read fresh policy without a
-serve restart; executing agents keep their admitted backend and model. A
-locally known `MOE_FORCE_AGENT` is labelled for that process only.
+The global default and the [sweep pause](workflows.md#the-heartbeat) are
+operator overrides, kept in one tracked root file, `overrides.json`. It holds a
+`revision`, plus `"sweeps_paused": true` and `"agent": "<backend>"` only while
+each is set; neither carries a time. A missing file means sweeps on and
+stylesheet agents. A malformed or unreadable record refuses agent selection,
+holds automatic sweeps and shows observation errors. Each change is one commit,
+`Set override: agent <name|stylesheet>` or `Set override: sweeps paused|on`,
+and bumps the one revision. Web and terminal controls refuse a stale revision,
+so a control rendered before a change to either setting shows current state
+instead. A request matching the current value makes no commit.
+
+Reset exposes the current stylesheet. Commit hand edits to the root stylesheet
+so session worktrees receive them. Subsequent turns, including cascades and
+heartbeat children, read fresh policy without a serve restart; executing agents
+keep their admitted backend and model. A locally known `MOE_FORCE_AGENT` is
+labelled for that process only.
 
 With the example file above, `MOE_FORCE_AGENT=claude moe sdlc design moe/<run>`
 uses `fable`, and the same command with `MOE_FORCE_AGENT=codex` uses
@@ -1154,6 +1159,11 @@ when recovery needs that mirror.
 ### After An Upgrade
 
 These notes apply only to state or processes left by an older MoE binary.
+
+The expiring `serve-pause.json` and `agent-default.json` records are ignored:
+sweeps run and agents follow the stylesheet until you set them again with
+`moe serve pause` or `moe agent`. The next change to either setting removes both
+old files in its commit.
 
 If a registered project's `remote` is a relative local path, operations that
 contact that remote refuse. Verify the intended repository, then update

@@ -173,7 +173,7 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 	g.reconcilePaused(log, projects, sc)
 	g.pollPRs(sc, projects, log)
 	now := time.Now()
-	state := surveyAdmissionState(g.root, now)
+	state := surveyAdmissionState(g.root)
 	if state.Held(now) {
 		decisions := make([]serve.HeartbeatDecision, 0, len(projects))
 		for _, p := range projects {
@@ -547,7 +547,7 @@ func (g *heartbeatGate) projectDue(sc *pulseScan, p *project.Metadata, now time.
 	retryChanged := false
 	if !retryAt.IsZero() && !retryDue {
 		var err error
-		retryChanged, err = quotaSelectionChanged(g.root, sc, projectID, now)
+		retryChanged, err = quotaSelectionChanged(g.root, sc, projectID)
 		if err != nil {
 			fmt.Fprintf(log, "quota retry selection %s: %v\n", projectID, err)
 		}
@@ -672,7 +672,7 @@ func (g *heartbeatGate) projectDue(sc *pulseScan, p *project.Metadata, now time.
 // A retry is evidence about the backend/model it checked, not a hold on all
 // future selections. Read configuration only; the new survey owns quota reads
 // and resolution/replacement of this journal evidence.
-func quotaSelectionChanged(root string, sc *pulseScan, projectID string, now time.Time) (bool, error) {
+func quotaSelectionChanged(root string, sc *pulseScan, projectID string) (bool, error) {
 	sheet, err := stylesheet.Load(root)
 	if err == nil {
 		err = sheet.Validate(stylesheetVocab())
@@ -710,7 +710,7 @@ func quotaSelectionChanged(root string, sc *pulseScan, projectID string, now tim
 					continue
 				}
 			}
-			name, model, _, err := selectStageAgent(root, sheet, stageSessionOpts{}, md, target.Stage, "", now)
+			name, model, err := selectStageAgent(root, sheet, stageSessionOpts{}, md, target.Stage, "")
 			if err != nil {
 				return false, err
 			}

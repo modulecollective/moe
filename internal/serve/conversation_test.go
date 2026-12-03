@@ -14,8 +14,8 @@ import (
 
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/runsock/runsocktest"
-	"github.com/modulecollective/moe/internal/servepause"
 )
 
 func conversationServer(t *testing.T, root string) (*Server, <-chan conversation.Execution) {
@@ -55,7 +55,7 @@ func conversationJSON(s *Server, path, body, origin string) *httptest.ResponseRe
 
 func TestConversationHTTPAndLocalShareUnarmedPausedCoordinator(t *testing.T) {
 	root := newGitServeRoot(t)
-	if _, err := servepause.Set(root, true, nil, time.Now); err != nil {
+	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	s, entered := conversationServer(t, root)
@@ -110,8 +110,8 @@ func TestConversationHTTPAndLocalShareUnarmedPausedCoordinator(t *testing.T) {
 	if s.opts.Dynamic {
 		t.Fatal("explicit chat armed serve")
 	}
-	pause, err := servepause.Read(root)
-	if err != nil || !pause.Active(time.Now()) {
+	pause, err := overrides.Read(root)
+	if err != nil || !pause.SweepsPaused {
 		t.Fatalf("explicit chat cleared pause: %+v %v", pause, err)
 	}
 	stopped := conversationJSON(s, "/chat/api/messages", `{"request_id":"offline","text":"draft"}`, "http://moe.test")

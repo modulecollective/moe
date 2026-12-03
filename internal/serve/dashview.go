@@ -435,7 +435,7 @@ func (a *activity) panel(now time.Time) servePanelVM {
 	// The sweep pause, then the Git pause, then origin: the order the CLI
 	// banner's tail carries (bannerCluster), so the two stay one string.
 	// A plain file read, no repo lock.
-	vm.Pause = pauseView(a.root, now)
+	vm.Pause = pauseView(a.root)
 	if vm.Pause.Error != "" {
 		vm.Cluster += " · automatic sweep pause unavailable"
 	} else if vm.Pause.Active {

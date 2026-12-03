@@ -2,9 +2,8 @@ package cli
 
 import (
 	"io"
-	"time"
 
-	"github.com/modulecollective/moe/internal/servepause"
+	"github.com/modulecollective/moe/internal/overrides"
 )
 
 func runServePause(args []string, stdout, stderr io.Writer) int {
@@ -16,16 +15,16 @@ func runServePause(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	var s servepause.State
+	var s overrides.State
 	if args[0] == "status" {
-		s, err = servepause.Read(root)
+		s, err = overrides.Read(root)
 	} else {
-		s, err = servepause.Set(root, args[0] == "pause", nil, time.Now)
+		s, err = overrides.SetSweepsPaused(root, args[0] == "pause", nil)
 	}
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
-	moePrintln(stdout, s.Summary(time.Now()))
+	moePrintln(stdout, s.PauseSummary())
 	return 0
 }

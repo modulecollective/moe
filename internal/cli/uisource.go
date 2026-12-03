@@ -21,15 +21,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/banner"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runsock"
-	"github.com/modulecollective/moe/internal/servepause"
 	"github.com/modulecollective/moe/internal/ui"
 )
 
@@ -467,24 +466,18 @@ func (s *uiSource) buildBoard(now time.Time) (ui.Board, []cliout.ProgramStatus) 
 	dash.RenderPulse(buf, now, pulse)
 	serviceLines := buf.String()
 	buf.Reset()
-	pauseState, pauseErr := servepause.Read(s.root)
-	b.PauseSummary, b.PauseRevision = pauseState.Summary(now), pauseState.Revision
-	if pauseErr != nil {
-		b.PauseSummary, b.PauseError = "automatic sweep pause unavailable", pauseErr.Error()
-		b.Issues = append(b.Issues, b.PauseSummary+": "+b.PauseError)
-	}
-	b.Overview = s.overview(snap.Histogram, dash.Live(rows))
-	defaultState, err := agentdefault.Read(s.root)
-	b.AgentSummary, b.AgentRevision = defaultState.Summary(now), defaultState.Revision
+	settings, err := overrides.Read(s.root)
+	b.OverridesRevision = settings.Revision
+	b.PauseSummary, b.AgentSummary = settings.PauseSummary(), settings.AgentSummary()
 	if err != nil {
+		b.PauseSummary, b.PauseError = "automatic sweep pause unavailable", err.Error()
+		b.Issues = append(b.Issues, b.PauseSummary+": "+b.PauseError)
 		b.AgentSummary, b.AgentError = "Default: unavailable", err.Error()
 		b.Issues = append(b.Issues, "agent default: "+err.Error())
+	} else if settings.Agent != "" {
+		b.AgentLabel = "default: " + settings.Agent
 	}
-	if err == nil {
-		if active := defaultState.Active(now); active != "" {
-			b.AgentLabel = "default: " + active
-		}
-	}
+	b.Overview = s.overview(snap.Histogram, dash.Live(rows))
 	buf.Reset()
 	// Escape external labels before the renderer adds its own trusted SGR.
 	paintRows := slices.Clone(rows)

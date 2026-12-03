@@ -24,7 +24,7 @@ func holdHeartbeatSurvey(t *testing.T, root string) run.SurveyAdmission {
 	if err := project.EnsureRoot(root, ""); err != nil {
 		t.Fatal(err)
 	}
-	backend, model, _, err := surveySelection(root, time.Now())
+	backend, model, err := surveySelection(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func holdHeartbeatSurvey(t *testing.T, root string) run.SurveyAdmission {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	state := surveyAdmissionState(root, now)
+	state := surveyAdmissionState(root)
 	if state.Error != "" || !state.NotBefore.After(now) {
 		t.Fatalf("want a recorded future survey hold, got %+v", state)
 	}
@@ -125,7 +125,7 @@ func TestHeartbeatReconcilesFinishedPRsUnderSurveyHold(t *testing.T) {
 			if gittest.HeadSHA(t, f.root) != after || len(spy.LockProbes()) != len(views)+2 {
 				t.Fatal("next held tick did more than poll the open sibling")
 			}
-			if state := surveyAdmissionState(f.root, time.Now()); state != hold {
+			if state := surveyAdmissionState(f.root); state != hold {
 				t.Fatalf("survey hold changed from %+v to %+v", hold, state)
 			}
 			if len(g.pending)+len(g.tips)+len(g.surveyed)+len(g.prSeen)+len(g.prOffered) != 0 {

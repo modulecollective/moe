@@ -9,7 +9,7 @@ func TestServeCommandsOnEmptyAndFilteredBoards(t *testing.T) {
 	for _, items := range [][]Item{nil, {run("p", "a")}} {
 		m, q := testModel(t)
 		b := board(1, items...)
-		b.PauseSummary, b.PauseRevision, b.ProjectFilter = "new automatic sweeps paused until tomorrow", 17, "p"
+		b.PauseSummary, b.OverridesRevision, b.ProjectFilter = "new automatic sweeps paused", 17, "p"
 		m.setBoard(b)
 		keyboard(m, ":serve status\r")
 		if len(q) != 0 || !strings.Contains(consoleText(m), b.PauseSummary) {
@@ -22,7 +22,7 @@ func TestServeCommandsOnEmptyAndFilteredBoards(t *testing.T) {
 				t.Fatalf("job: %+v", j)
 			}
 			a := j.steps[0]
-			if a.Kind != ActServePause || a.PauseRevision != 17 || a.Pause != (command == "pause") || a.Project != "" || a.Run != "" {
+			if a.Kind != ActServePause || a.OverridesRevision != 17 || a.Pause != (command == "pause") || a.Project != "" || a.Run != "" {
 				t.Fatalf("action: %+v", a)
 			}
 			m.finished(jobResult{job: j, results: []Result{{OK: true, Message: "changed"}}})
@@ -52,7 +52,7 @@ func TestNarrowServeStatusPreservesSelection(t *testing.T) {
 		m, _ := testModel(t)
 		m.resize(50, width)
 		b := dashboardBoard()
-		b.PauseSummary = "new automatic sweeps paused until 2026-11-26 12:00 PST"
+		b.PauseSummary = "new automatic sweeps paused"
 		m.setBoard(b)
 		selected := m.sel
 		frame := m.view()

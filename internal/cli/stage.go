@@ -28,11 +28,11 @@ import (
 	"github.com/modulecollective/moe/internal/agent"
 	_ "github.com/modulecollective/moe/internal/agent/claude"
 	_ "github.com/modulecollective/moe/internal/agent/codex"
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/banner"
 	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -239,8 +239,8 @@ func stylesheetVocab() stylesheet.Vocab {
 // this helper as the single source for the operator-facing ladder;
 // stage call sites should go through stageAgentName.
 //
-// selectStageAgent supplies the active temporary default or stylesheet
-// agent as fallback, below all explicit bindings.
+// selectStageAgent supplies the global default or stylesheet agent as
+// fallback, below all explicit bindings.
 //
 // $MOE_FORCE_AGENT wins over everything, including an explicit --agent
 // flag, so an operator can flip every stage of every run in the process
@@ -492,7 +492,7 @@ func (s *stageSession) enter(freshOwner bool, acquired time.Time) int {
 			return 1
 		}
 		s.explicitModel = s.opts.Model
-		s.agentName, s.opts.Model, _, err = selectStageAgent(s.root, sheet, s.opts, s.md, s.docID, s.explicitModel, agentDefaultNow())
+		s.agentName, s.opts.Model, err = selectStageAgent(s.root, sheet, s.opts, s.md, s.docID, s.explicitModel)
 		if err != nil {
 			moePrintf(s.stderr, "%v\n", err)
 			return 1
@@ -579,7 +579,7 @@ func (s *stageSession) resolveSelection(workRoot string, fresh *run.Metadata) (s
 	if err := currentSheet.Validate(stylesheetVocab()); err != nil {
 		return "", "", err
 	}
-	name, model, _, err := selectStageAgent(s.root, currentSheet, s.opts, fresh, s.docID, s.explicitModel, agentDefaultNow())
+	name, model, err := selectStageAgent(s.root, currentSheet, s.opts, fresh, s.docID, s.explicitModel)
 	if err != nil {
 		return "", "", err
 	}
@@ -587,37 +587,35 @@ func (s *stageSession) resolveSelection(workRoot string, fresh *run.Metadata) (s
 	return name, model, nil
 }
 
-var agentDefaultNow = time.Now
-
-// selectStageAgent is shared by admission, occupied waits and clock retry
-// comparisons. Temporary state always comes from the canonical root, even
+// selectStageAgent is shared by admission, occupied waits and retry
+// comparisons. The global default always comes from the canonical root, even
 // when model policy is read from an existing reserved session.
-func selectStageAgent(root string, sheet *stylesheet.Sheet, opts stageSessionOpts, md *run.Metadata, stage, explicitModel string, now time.Time) (string, string, time.Time, error) {
-	state, err := agentdefault.Read(root)
+func selectStageAgent(root string, sheet *stylesheet.Sheet, opts stageSessionOpts, md *run.Metadata, stage, explicitModel string) (string, string, error) {
+	state, err := overrides.Read(root)
 	if err != nil {
-		return "", "", time.Time{}, err
+		return "", "", err
 	}
-	defaultAgent := cmp.Or(state.Active(now), sheet.Agent(md.Workflow, stage))
+	defaultAgent := cmp.Or(state.Agent, sheet.Agent(md.Workflow, stage))
 	name := stageAgentName(opts, md, defaultAgent)
 	if _, err := agent.Get(name); err != nil {
-		return "", "", time.Time{}, err
+		return "", "", err
 	}
-	return name, cmp.Or(explicitModel, sheet.ModelForAgent(md.Workflow, stage, name)), state.ExpiresAt, nil
+	return name, cmp.Or(explicitModel, sheet.ModelForAgent(md.Workflow, stage, name)), nil
 }
 
-func (s *stageSession) selectionFrom(workRoot string, now time.Time) (string, string, time.Time, error) {
+func (s *stageSession) selectionFrom(workRoot string) (string, string, error) {
 	fresh, err := run.Load(workRoot, s.projectID, s.runID)
 	if err != nil {
-		return "", "", time.Time{}, err
+		return "", "", err
 	}
 	sheet, err := stylesheet.Load(workRoot)
 	if err == nil {
 		err = sheet.Validate(stylesheetVocab())
 	}
 	if err != nil {
-		return "", "", time.Time{}, err
+		return "", "", err
 	}
-	return selectStageAgent(s.root, sheet, s.opts, fresh, s.docID, s.explicitModel, now)
+	return selectStageAgent(s.root, sheet, s.opts, fresh, s.docID, s.explicitModel)
 }
 
 // turnInputs is what runStageTurn drives: this session's identity, plus
@@ -941,7 +939,7 @@ func (s *stageSession) admit(sess *session.Session) int {
 	// Capture canonical configuration before resolving the reservation, so a
 	// recovered session's pre-existing policy difference is not itself a
 	// reconciliation cue.
-	observedName, observedModel, _, err := s.selectionFrom(root, agentDefaultNow())
+	observedName, observedModel, err := s.selectionFrom(root)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
@@ -976,18 +974,18 @@ func (s *stageSession) admit(sess *session.Session) int {
 	g.read = func(ctx context.Context, name, model string) (agent.Quota, error) {
 		return readStageQuota(ctx, name, model, mapToEnv(s.devEnv))
 	}
-	g.selection = func() (string, string, time.Time, error) {
-		name, model, expiry, err := s.selectionFrom(root, g.now())
+	g.selection = func() (string, string, error) {
+		name, model, err := s.selectionFrom(root)
 		if err != nil {
-			return "", "", time.Time{}, err
+			return "", "", err
 		}
 		if name != observedName || model != observedModel {
 			observedName, observedModel = name, model
-			return name, model, expiry, nil
+			return name, model, nil
 		}
-		// Canonical policy can stay constant while a temporary default starts
+		// Canonical policy can stay constant while a global default starts
 		// or stops overriding a recovered session's different stylesheet.
-		return s.selectionFrom(sess.WorktreePath, g.now())
+		return s.selectionFrom(sess.WorktreePath)
 	}
 	code := stageCooldown(g, &s.agentName, &s.opts.Model,
 		func(fresh *run.Metadata) (string, string, error) {

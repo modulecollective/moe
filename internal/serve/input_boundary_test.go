@@ -8,11 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -23,14 +22,14 @@ func TestFormBoundariesRejectHostileValuesWithoutWriting(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "my-idea", "idea")
 	gittest.Commit(t, root, "seed idea")
-	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	s := newTestServer(t, Options{Root: root})
 	for _, tc := range []struct {
 		path, field, valid, metadata string
 	}{
-		{"/agent", "agent", "codex", agentdefault.FileName},
+		{"/agent", "agent", "codex", overrides.FileName},
 		{"/projects/alpha/mode", "mode", "paused", "projects/alpha/project.json"},
 		{"/projects/alpha/ship", "ship", "merge", "projects/alpha/project.json"},
 		{"/run/alpha/my-idea/tag", "workflow", "sdlc", "projects/alpha/runs/my-idea/run.json"},
@@ -128,7 +127,7 @@ func TestAgentFormSelectionsUseRegistryAndReset(t *testing.T) {
 			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body.String())
 		}
 		revision++
-		state, err := agentdefault.Read(root)
+		state, err := overrides.Read(root)
 		want, label := name, name
 		if name == "reset" {
 			want, label = "", "stylesheet"
@@ -136,7 +135,7 @@ func TestAgentFormSelectionsUseRegistryAndReset(t *testing.T) {
 		if err != nil || state.Agent != want || state.Revision != revision {
 			t.Fatalf("%s: state=%+v, err=%v", name, state, err)
 		}
-		if got := gittest.Output(t, root, "log", "-1", "--format=%s"); got != "Set temporary default agent: "+label {
+		if got := gittest.Output(t, root, "log", "-1", "--format=%s"); got != "Set override: agent "+label {
 			t.Fatalf("commit subject=%q", got)
 		}
 		head := gittest.HeadSHA(t, root)

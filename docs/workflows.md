@@ -832,24 +832,23 @@ new sweeps. A sweep hosted in Rex and the ride it carries can finish after
 serve stops. Ctrl-C in its Rex block cancels them. [The
 server](reference.md#the-server-moe-serve) covers hosting.
 
-`moe serve pause` pauses new automatic sweeps across the bureaucracy for 24
-hours; `moe serve unpause` clears it early, and `moe serve status` reports its
-expiry in local time. The commands work with serve stopped. Pausing an active
-pause is a no-op and does not extend the window. On the web, every page's side
-nav shows the active pause deadline and links to `/serve`, where the **Automatic
-sweeps** switch pauses and unpauses and reports a read error. In `moe ui`, use
-`:serve pause`, `:serve unpause`, or `:serve status` without a selected run.
-Refresh observes remote writes and expiry. Stale opposing web and UI controls
-refuse and show current state.
+`moe serve pause` pauses new automatic sweeps across the bureaucracy until
+`moe serve unpause` clears it; `moe serve status` reports it. The commands work
+with serve stopped. Pausing an active pause is a no-op. On the web, every page's
+side nav shows "Sweeps paused" while it holds and links to `/serve`, where the
+**Automatic sweeps** switch pauses and unpauses and reports a read error. In
+`moe ui`, use `:serve pause`, `:serve unpause`, or `:serve status` without a
+selected run. Refresh observes remote writes. Stale web and UI controls refuse
+and show current state.
 
 A pause caps admission of new automatic sweeps: an already-admitted survey and
 its selected ride may finish. It does not stop current work, arm serve, clear
-project modes or reset failure/quota history. Unpause and expiry permit the next
-otherwise-eligible five-minute tick; neither starts anything immediately. Human
-stage commands and typed dynamic pulses remain usable, as do HTTP, journal
-pushing and reap/GC hygiene. The tracked root `serve-pause.json` stores a
-revision and optional UTC expiry; malformed or unreadable state holds automatic
-starts and reports an error. Expiry is read-time only and creates no commit.
+project modes or reset failure/quota history. Unpause permits the next
+otherwise-eligible five-minute tick; it starts nothing immediately. Human stage
+commands and typed dynamic pulses remain usable, as do HTTP, journal pushing and
+reap/GC hygiene. The pause is kept in the tracked root
+[`overrides.json`](reference.md#model-stylesheet); malformed or unreadable state
+holds automatic starts and reports an error.
 
 Both surfaces show what the heartbeat is doing, in the PULSE section that opens
 the board. `moe ui` reads the snapshot serve keeps on disk and carries its

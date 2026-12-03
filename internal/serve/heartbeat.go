@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/servepause"
 )
 
 // The resident heartbeat: the clock that makes MoE's find → order →
@@ -284,7 +284,7 @@ func (s *Server) heartbeatTick() {
 	}
 	// The successful locked read is the admission boundary. Release before
 	// host/process work; a later pause lets this sweep and its ride finish.
-	if err := servepause.Check(s.opts.Root, time.Now); err != nil {
+	if err := overrides.Check(s.opts.Root); err != nil {
 		holdDue(decisions, err.Error(), true)
 		record()
 		return

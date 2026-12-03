@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/serve"
-	"github.com/modulecollective/moe/internal/servepause"
 )
 
 // writeServeState plants a state file the way a running serve would.
@@ -556,7 +556,7 @@ func TestDashBannerOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
 	root := aheadOfOriginRoot(t, 0)
 	// Before the Git pause: Set commits, and moe commits refuse while a
 	// merge is paused.
-	state, err := servepause.Set(root, true, nil, time.Now)
+	state, err := overrides.SetSweepsPaused(root, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -564,7 +564,7 @@ func TestDashBannerOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
 	now := time.Now()
 	writeServeState(t, root, serve.ActivitySnapshot{Pid: os.Getpid(), Armed: true, Started: now.Add(-time.Hour)})
 
-	if got, want := serveCluster(t, root, now), " · "+state.Summary(now)+" · merge paused · 2 unpushed"; !strings.HasSuffix(got, want) {
+	if got, want := serveCluster(t, root, now), " · "+state.PauseSummary()+" · merge paused · 2 unpushed"; !strings.HasSuffix(got, want) {
 		t.Errorf("banner tail = %q, want it to end with %q", got, want)
 	}
 }

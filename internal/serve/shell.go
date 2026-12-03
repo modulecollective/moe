@@ -70,8 +70,8 @@ type navServeVM struct {
 	State  string // "Armed" or "Unarmed"
 	Dot    string // status dot class
 	Detail string // "Next sweep 4m"
-	Paused string // "Sweeps paused until Tue 14:02"
-	Agent  string // "Claude until Tue 14:02" while a temporary default holds
+	Paused string // "Sweeps paused"
+	Agent  string // "Claude default" while a global default is set
 }
 
 // navSnapshot is the board as the nav last saw it. The sampler refreshes it
@@ -177,7 +177,7 @@ func (s *Server) buildNav(now time.Time, rows []dash.Row) navVM {
 }
 
 // navServe is the foot's read-only status: armed or not, the next sweep, a
-// sweep pause, a temporary agent default.
+// sweep pause, a global agent default.
 func (s *Server) navServe(now time.Time) navServeVM {
 	panel := s.activity.panel(now.UTC())
 	vm := navServeVM{State: "Unarmed", Dot: "dot-idle"}
@@ -192,11 +192,11 @@ func (s *Server) navServe(now time.Time) navServeVM {
 		vm.Detail = strings.TrimPrefix(vm.Detail+" · ", " · ") + sentence(strings.Join(ex, " · "))
 	}
 	if panel.Pause.Active {
-		vm.Paused = "Sweeps paused until " + panel.Pause.Until
+		vm.Paused = "Sweeps paused"
 		vm.Dot = "dot-warn"
 	}
-	if a := defaultAgentView(s.opts.Root, now); a.Current != "reset" && a.Current != "" {
-		vm.Agent = sentence(a.Current) + " until " + a.Until
+	if a := defaultAgentView(s.opts.Root); a.Current != "reset" && a.Current != "" {
+		vm.Agent = sentence(a.Current) + " default"
 	}
 	return vm
 }
@@ -282,11 +282,6 @@ func relTime(now, t time.Time) (text, title string) {
 		return t.Format("Mon"), title
 	}
 	return t.Format("Jan 2, 2006"), title
-}
-
-// until is a future deadline as helper text: "Tue 14:02".
-func until(t time.Time) string {
-	return t.Local().Format("Mon 15:04")
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

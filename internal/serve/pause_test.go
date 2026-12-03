@@ -9,11 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
-	"github.com/modulecollective/moe/internal/servepause"
 )
 
 func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
@@ -63,8 +62,8 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	if r := postForm(t, s, "/serve/pause", "revision=0"); r.Code != http.StatusSeeOther {
 		t.Fatalf("pause: %d %s", r.Code, r.Body.String())
 	}
-	state, err := servepause.Read(root)
-	if err != nil || !state.Active(time.Now()) {
+	state, err := overrides.Read(root)
+	if err != nil || !state.SweepsPaused {
 		t.Fatalf("state: %+v %v", state, err)
 	}
 	head := gittest.HeadSHA(t, root)
@@ -77,22 +76,22 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 		!strings.Contains(retry, `action="/serve/unpause"`) || !strings.Contains(retry, `aria-checked="false"`) {
 		t.Fatalf("stale: %d %s", stale.Code, stale.Body)
 	}
-	deadline := state.Summary(time.Now())
-	assertBoard(deadline)
+	summary := state.PauseSummary()
+	assertBoard(summary)
 	hub := getBody(t, s, "/projects/alpha")
 	if !strings.Contains(hub, `action="/projects/alpha/mode"`) {
 		t.Fatal("project hub lacks the alpha mode control")
 	}
-	for _, unwanted := range []string{`id="board-status"`, deadline, `id="serve-pause"`} {
+	for _, unwanted := range []string{`id="board-status"`, summary, `id="serve-pause"`} {
 		if strings.Contains(hub, unwanted) {
 			t.Fatalf("project hub rendered global pause UI %q", unwanted)
 		}
 	}
 	sw = sweeps(getBody(t, s, "/serve"))
-	if !strings.Contains(sw, "Paused until ") || !strings.Contains(sw, `action="/serve/unpause"`) || !strings.Contains(sw, `aria-checked="false"`) {
+	if !strings.Contains(sw, "Paused. A sweep that had already started still finishes.") || !strings.Contains(sw, `action="/serve/unpause"`) || !strings.Contains(sw, `aria-checked="false"`) {
 		t.Fatalf("paused view: %s", sw)
 	}
-	if nav := getBody(t, s, "/serve?live=1"); !strings.Contains(nav, "Sweeps paused until ") {
+	if nav := getBody(t, s, "/serve?live=1"); !strings.Contains(nav, "Sweeps paused") {
 		t.Fatalf("nav status lacks the pause: %s", nav)
 	}
 	revision := htmlSection(t, retry, `name="revision" value="`, `"`)
@@ -100,21 +99,21 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 		t.Fatalf("unpause: %d %s", r.Code, r.Body.String())
 	}
 	assertBoard("")
-	// A remote write and read-time expiry appear without a new server or commit.
-	state, err = servepause.Set(root, true, nil, func() time.Time { return time.Now().Add(-25 * time.Hour) })
+	// A remote write appears without a new server, and reading commits nothing.
+	state, err = overrides.SetSweepsPaused(root, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	head = gittest.HeadSHA(t, root)
-	assertBoard("")
+	assertBoard(summary)
 	sw = sweeps(getBody(t, s, "/serve"))
-	if !strings.Contains(sw, `aria-checked="true"`) || !strings.Contains(sw, fmt.Sprintf(`name="revision" value="%d"`, state.Revision)) {
-		t.Fatalf("expired view: %s", sw)
+	if !strings.Contains(sw, `aria-checked="false"`) || !strings.Contains(sw, fmt.Sprintf(`name="revision" value="%d"`, state.Revision)) {
+		t.Fatalf("remote view: %s", sw)
 	}
 	if gittest.HeadSHA(t, root) != head {
 		t.Fatal("observation committed")
 	}
-	if err := os.WriteFile(filepath.Join(root, servepause.FileName), []byte("bad"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, overrides.FileName), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	const unavailable = "automatic sweep pause unavailable"
@@ -138,7 +137,7 @@ type pauseDuringDue struct {
 
 func (g *pauseDuringDue) Due(log io.Writer) []HeartbeatDecision {
 	decisions := g.fakeHeartbeat.Due(log)
-	if _, err := servepause.Set(g.root, true, nil, time.Now); err != nil {
+	if _, err := overrides.SetSweepsPaused(g.root, true, nil); err != nil {
 		g.t.Fatal(err)
 	}
 	return decisions
@@ -153,7 +152,7 @@ func TestPauseDuringDueWinsFinalAdmission(t *testing.T) {
 	if gate.dispatchingCount() != 0 || argv() != "" || len(gate.sweptList()) != 0 {
 		t.Fatal("pause during evaluation admitted a child")
 	}
-	if lines := tickLines(s); !strings.Contains(strings.Join(lines, " "), "automatic sweeps paused until") {
+	if lines := tickLines(s); !strings.Contains(strings.Join(lines, " "), "automatic sweeps paused") {
 		t.Fatalf("pause verdict missing: %v", lines)
 	}
 	// Paused ticks are normal pacing and continue read-only evaluation.
@@ -185,7 +184,7 @@ func TestPauseLetsAdmittedSweepFinishAndHoldsNext(t *testing.T) {
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o644); s.children.shutdown(context.Background(), io.Discard) })
 	s.heartbeatTick()
 	waitFor(t, "admitted child", func() bool { _, err := os.Stat(started); return err == nil })
-	if _, err := servepause.Set(root, true, nil, time.Now); err != nil {
+	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -208,7 +207,7 @@ func TestPauseLetsAdmittedSweepFinishAndHoldsNext(t *testing.T) {
 	if gate.dispatchingCount() != 1 {
 		t.Fatal("paused next child admitted")
 	}
-	if _, err := servepause.Set(root, false, nil, time.Now); err != nil {
+	if _, err := overrides.SetSweepsPaused(root, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if gate.dispatchingCount() != 1 {
@@ -221,21 +220,21 @@ func TestPauseLetsAdmittedSweepFinishAndHoldsNext(t *testing.T) {
 	}
 }
 
-func TestPauseExpiryAndBackoffRemainIndependent(t *testing.T) {
+func TestPauseAndBackoffRemainIndependent(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	bin, _ := argvRecorder(t, 0)
 	gate := &fakeHeartbeat{due: []string{"alpha"}}
 	s := newTestServer(t, Options{Root: root, MoeBin: bin, Heartbeat: gate})
-	if _, err := servepause.Set(root, true, nil, func() time.Time { return time.Now().Add(-25 * time.Hour) }); err != nil {
+	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	s.heartbeat.record(project.RootID, true)
 	s.heartbeat.record(project.RootID, true) // two cooling ticks
 	s.heartbeatTick()
 	if gate.dispatchingCount() != 0 {
-		t.Fatal("expiry bypassed backoff")
+		t.Fatal("paused tick dispatched")
 	}
-	if _, err := servepause.Set(root, false, nil, time.Now); err != nil {
+	if _, err := overrides.SetSweepsPaused(root, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	s.heartbeatTick()
@@ -248,7 +247,7 @@ func TestPauseExpiryAndBackoffRemainIndependent(t *testing.T) {
 		t.Fatalf("swept = %v, want one sweep", got)
 	}
 	// A malformed record also holds final admission without changing completion.
-	if err := os.WriteFile(filepath.Join(root, servepause.FileName), []byte("bad"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, overrides.FileName), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s.heartbeatTick()
@@ -281,7 +280,7 @@ func TestPausePreservesAdoptedRexSweep(t *testing.T) {
 	if !ok {
 		t.Fatal("sweep not adopted")
 	}
-	if _, err := servepause.Set(root, true, nil, time.Now); err != nil {
+	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -302,5 +301,36 @@ func TestPausePreservesAdoptedRexSweep(t *testing.T) {
 	s.heartbeatTick()
 	if gate.dispatchingCount() != 0 || fake.called("run ") || argv() != "" {
 		t.Fatal("next child launched through pause")
+	}
+}
+
+// The pause has no clock, and the expiring record it replaced is never read:
+// a pause set long ago still holds, and an unexpired legacy serve-pause.json
+// alone does not.
+func TestPauseHoldsWithoutClockAndLegacyRecordIsIgnored(t *testing.T) {
+	root := gittest.InitSeeded(t)
+	gittest.WriteAndCommit(t, root, "serve-pause.json", "{\"revision\":3,\"expires_at\":\"2099-01-01T00:00:00Z\"}\n", "legacy pause")
+	bin, _ := argvRecorder(t, 0)
+	gate := &fakeHeartbeat{due: []string{"alpha"}}
+	s := newTestServer(t, Options{Root: root, MoeBin: bin, Heartbeat: gate})
+	gittest.WriteAndCommit(t, root, overrides.FileName, "{\"revision\": 1, \"sweeps_paused\": true}\n", "pause set long ago")
+	gittest.Run(t, root, "commit", "--amend", "--no-edit", "--date=2001-01-01T00:00:00Z")
+	for range 2 {
+		s.heartbeatTick()
+	}
+	if gate.dispatchingCount() != 0 {
+		t.Fatal("old pause admitted a sweep")
+	}
+	if _, err := overrides.SetSweepsPaused(root, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "serve-pause.json")); !os.IsNotExist(err) {
+		t.Fatalf("legacy record survived the write: %v", err)
+	}
+	gittest.WriteAndCommit(t, root, "serve-pause.json", "{\"revision\":3,\"expires_at\":\"2099-01-01T00:00:00Z\"}\n", "legacy pause again")
+	s.heartbeatTick()
+	waitForSweepSettled(t, s)
+	if gate.dispatchingCount() != 1 {
+		t.Fatal("legacy record held admission")
 	}
 }

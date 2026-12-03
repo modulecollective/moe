@@ -7,32 +7,30 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
-	"github.com/modulecollective/moe/internal/agentdefault"
+	"github.com/modulecollective/moe/internal/overrides"
 )
 
 type agentVM struct {
 	Summary  string
 	Revision int
 	Error    string
-	// Current is the segment that is on: "reset" (the stylesheet) or a
-	// backend name while a temporary default holds. Until is its expiry.
+	// Current is the segment that is on: "reset" (the stylesheet) or the
+	// backend name set as the global default.
 	Current string
-	Until   string
 	// Forced is MOE_FORCE_AGENT, which overrides any default in this process.
 	Forced string
 }
 
-func defaultAgentView(root string, now time.Time) agentVM {
-	s, err := agentdefault.Read(root)
+func defaultAgentView(root string) agentVM {
+	s, err := overrides.Read(root)
 	if err != nil {
 		return agentVM{Summary: "Default: unavailable", Error: err.Error()}
 	}
-	vm := agentVM{Summary: s.Summary(now), Revision: s.Revision, Current: "reset", Forced: os.Getenv("MOE_FORCE_AGENT")}
-	if name := s.Active(now); name != "" {
-		vm.Current, vm.Until = name, until(s.ExpiresAt)
+	vm := agentVM{Summary: s.AgentSummary(), Revision: s.Revision, Current: "reset", Forced: os.Getenv("MOE_FORCE_AGENT")}
+	if s.Agent != "" {
+		vm.Current = s.Agent
 	}
 	return vm
 }
@@ -43,13 +41,10 @@ func agentSetting(v agentVM) segmentedVM {
 		Hidden: []hiddenField{{"revision", strconvItoa(v.Revision)}}}
 	seg.add("reset", "Stylesheet", v.Current, "Use each stage's model stylesheet.")
 	for _, name := range agent.Names() {
-		seg.add(name, sentence(name), v.Current, "Use "+sentence(name)+" for every stage for 24 hours.")
+		seg.add(name, sentence(name), v.Current, "Use "+sentence(name)+" for every stage.")
 	}
-	switch {
-	case v.Error != "":
+	if v.Error != "" {
 		seg.Help = v.Error
-	case v.Until != "":
-		seg.Help = "Until " + v.Until + "."
 	}
 	if v.Forced != "" {
 		seg.Help = strings.TrimSpace(seg.Help + " This process forces " + v.Forced + ".")
@@ -79,14 +74,14 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "agent: revision is required", http.StatusBadRequest)
 		return
 	}
-	_, err = agentdefault.Set(s.opts.Root, desired, &revision, time.Now)
-	if errors.Is(err, agentdefault.ErrStale) {
+	_, err = overrides.SetAgent(s.opts.Root, desired, &revision)
+	if errors.Is(err, overrides.ErrStale) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
 		s.renderPage(w, r, "agent_conflict.html", pageMeta{Title: "Agent default changed", Crumbs: []crumb{{Label: "Serve", Href: "/serve"}}, Current: "serve"}, struct {
 			Error string
 			Agent segmentedVM
-		}{err.Error(), agentSetting(defaultAgentView(s.opts.Root, time.Now()))})
+		}{err.Error(), agentSetting(defaultAgentView(s.opts.Root))})
 		return
 	}
 	if err != nil {

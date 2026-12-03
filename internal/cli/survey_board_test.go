@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
-	"github.com/modulecollective/moe/internal/servepause"
+	"github.com/modulecollective/moe/internal/stylesheet"
 )
 
 func TestSurveyQuotaOnWebDashAndUI(t *testing.T) {
@@ -47,12 +47,12 @@ func TestSurveyQuotaOnWebDashAndUI(t *testing.T) {
 				}
 				want = "eligible for quota recheck"
 			case "changed selection":
-				if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+				if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 					t.Fatal(err)
 				}
 				want = ""
 			case "unreadable":
-				gittest.WriteAndCommit(t, root, agentdefault.FileName, "bad", "malformed setting")
+				gittest.WriteAndCommit(t, root, overrides.FileName, "bad", "malformed setting")
 				want = "survey quota status unavailable"
 			}
 			rec := httptest.NewRecorder()
@@ -91,12 +91,13 @@ func TestSurveyQuotaOnWebDashAndUI(t *testing.T) {
 		})
 	}
 	// Unreadable quota remains additional context when globally paused/stopped.
-	if _, err := servepause.Set(root, true, nil, time.Now); err != nil {
-		t.Fatal(err)
-	}
+	// One record holds both overrides, so the selection is made unreadable
+	// through the stylesheet instead.
+	gittest.WriteAndCommit(t, root, overrides.FileName, "{\"revision\": 9, \"sweeps_paused\": true}\n", "pause")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, "* {agent: nope;}", "unusable selection")
 	state := readServeState(root)
 	pulse := state.pulse(now, rows)
-	if !strings.Contains(pulse.Status, "paused until") || !strings.Contains(pulse.Quota, "unavailable") {
+	if !strings.Contains(pulse.Status, "new automatic sweeps paused") || !strings.Contains(pulse.Quota, "unavailable") {
 		t.Fatal(pulse)
 	}
 	// Running replaces recorded quota context without adding routine activity rows.

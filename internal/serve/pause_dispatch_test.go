@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
-	"github.com/modulecollective/moe/internal/servepause"
 	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -109,7 +109,7 @@ printf '{"type":"result","subtype":"success","session_id":"12345678-1234-4234-82
 	})
 	s.heartbeatTick()
 	waitFor(t, "real survey", func() bool { _, err := os.Stat(entered); return err == nil })
-	if _, err := servepause.Set(root, true, nil, time.Now); err != nil {
+	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {

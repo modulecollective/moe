@@ -11,9 +11,9 @@ import (
 
 	_ "github.com/modulecollective/moe/internal/agent/claude"
 	_ "github.com/modulecollective/moe/internal/agent/codex"
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 )
 
@@ -37,30 +37,30 @@ func TestAgentControlAndRefreshWithoutArming(t *testing.T) {
 	if r := postForm(t, s, "/agent", "agent=codex&revision=0"); r.Code != http.StatusSeeOther || gittest.HeadSHA(t, root) != head {
 		t.Fatal("duplicate committed")
 	}
-	if r := postForm(t, s, "/agent", "agent=claude&revision=0"); r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), `aria-pressed="true" title="Use Codex for every stage for 24 hours.">Codex<`) || !strings.Contains(r.Body.String(), `value="1"`) {
+	if r := postForm(t, s, "/agent", "agent=claude&revision=0"); r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), `aria-pressed="true" title="Use Codex for every stage.">Codex<`) || !strings.Contains(r.Body.String(), `value="1"`) {
 		t.Fatalf("stale %d %s", r.Code, r.Body.String())
 	}
 	if r := postForm(t, s, "/agent", "agent=reset&revision=1"); r.Code != http.StatusSeeOther {
 		t.Fatalf("reset %d %s", r.Code, r.Body.String())
 	}
-	state, err := agentdefault.Set(root, "claude", nil, func() time.Time { return time.Now().Add(-25 * time.Hour) })
+	state, err := overrides.SetAgent(root, "claude", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	head = gittest.HeadSHA(t, root)
-	// An expired default reads as the stylesheet at its latest revision,
-	// and reading it commits nothing.
-	if body := setting(); !strings.Contains(body, `aria-pressed="true" title="Use each stage&#39;s model stylesheet.">Stylesheet<`) || !strings.Contains(body, `name="revision" value="3"`) || state.Revision != 3 {
-		t.Fatalf("expiry: %s", body)
+	// A remote write reads as set at its latest revision, and reading it
+	// commits nothing.
+	if body := setting(); !strings.Contains(body, `aria-pressed="true" title="Use Claude for every stage.">Claude<`) || !strings.Contains(body, `name="revision" value="3"`) || state.Revision != 3 {
+		t.Fatalf("remote write: %s", body)
 	}
 	getBody(t, s, "/")
 	if gittest.HeadSHA(t, root) != head {
-		t.Fatal("read or expiry committed")
+		t.Fatal("read committed")
 	}
-	if err := os.WriteFile(filepath.Join(root, agentdefault.FileName), []byte("bad"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, overrides.FileName), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if body := setting(); !strings.Contains(body, "agent-default.json") {
+	if body := setting(); !strings.Contains(body, "overrides.json") {
 		t.Fatalf("malformed record hidden: %s", body)
 	}
 	if c, _ := s.children.get("heartbeat:_cabinet"); c != nil {
@@ -79,7 +79,7 @@ func TestAgentBadRequests(t *testing.T) {
 
 func TestTemporaryAgentDoesNotFreezeRexLaunchArguments(t *testing.T) {
 	root := gittest.InitSeeded(t)
-	if _, err := agentdefault.Set(root, "codex", nil, time.Now); err != nil {
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	fake := newFakeRex(t)
@@ -114,7 +114,7 @@ func TestAgentMenuStatesAndConflictRecovery(t *testing.T) {
 	s := newTestServer(t, Options{Root: root, GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
 	t.Setenv("MOE_FORCE_AGENT", "claude")
 	for _, name := range []string{"", "codex", "claude", ""} {
-		if _, err := agentdefault.Set(root, name, nil, time.Now); err != nil {
+		if _, err := overrides.SetAgent(root, name, nil); err != nil {
 			t.Fatal(err)
 		}
 		body := getBody(t, s, "/serve")
@@ -139,7 +139,7 @@ func TestAgentMenuStatesAndConflictRecovery(t *testing.T) {
 			t.Fatal("agent setting rendered off /serve")
 		}
 	}
-	state, err := agentdefault.Set(root, "codex", nil, time.Now)
+	state, err := overrides.SetAgent(root, "codex", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,5 +209,88 @@ func TestHeaderObservationTracksExceptions(t *testing.T) {
 				t.Fatal(got)
 			}
 		})
+	}
+}
+
+// Neither setting carries a clock: in every state the serve page and the nav
+// status on another page show no duration or deadline, and each reads back
+// what was last committed.
+func TestOverridesRenderWithoutDeadline(t *testing.T) {
+	root := gittest.InitSeeded(t)
+	t.Setenv("MOE_FORCE_AGENT", "")
+	s := newTestServer(t, Options{Root: root, GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
+	clockless := func(label, body string) {
+		t.Helper()
+		for _, bad := range []string{"24 hours", "24h", "Until", "until"} {
+			if strings.Contains(body, bad) {
+				i := strings.Index(body, bad)
+				t.Fatalf("%s: %q at %q", label, bad, body[max(0, i-80):min(len(body), i+80)])
+			}
+		}
+	}
+	navStatus := func() string {
+		t.Helper()
+		return htmlSection(t, getBody(t, s, "/"), `<div id="nav-status" data-live>`, "</div>")
+	}
+	settings := func() (string, string, string) {
+		t.Helper()
+		body := getBody(t, s, "/serve")
+		clockless("/serve", body)
+		return body,
+			htmlSection(t, body, `<div class="setting" id="serve-pause">`, "\n</div>"),
+			htmlSection(t, body, `<div class="setting" id="agent-default">`, "\n</div>")
+	}
+	revision := 0
+	post := func(path, form string) {
+		t.Helper()
+		if r := postForm(t, s, path, fmt.Sprintf("%s&revision=%d", form, revision)); r.Code != http.StatusSeeOther {
+			t.Fatalf("%s %s: %d %s", path, form, r.Code, r.Body.String())
+		}
+		revision++
+	}
+
+	// Sweeps on, stylesheet agent.
+	_, sweeps, agentSeg := settings()
+	if !strings.Contains(sweeps, `aria-checked="true"`) || !strings.Contains(sweeps, "Serve starts a sweep when a project has new work.") || !strings.Contains(sweeps, `title="Stop starting new sweeps."`) {
+		t.Fatalf("on: %s", sweeps)
+	}
+	if !strings.Contains(agentSeg, `aria-pressed="true" title="Use each stage&#39;s model stylesheet.">Stylesheet<`) || strings.Contains(agentSeg, `class="setting-help"`) {
+		t.Fatalf("stylesheet: %s", agentSeg)
+	}
+	if nav := navStatus(); strings.Contains(nav, "Sweeps paused") || strings.Contains(nav, " default") {
+		t.Fatalf("clear nav: %s", nav)
+	}
+
+	// Paused: the switch turns off and stays off.
+	post("/serve/pause", "")
+	_, sweeps, _ = settings()
+	if !strings.Contains(sweeps, `aria-checked="false"`) || !strings.Contains(sweeps, "Paused. A sweep that had already started still finishes.") || !strings.Contains(sweeps, `title="Start sweeping again."`) {
+		t.Fatalf("paused: %s", sweeps)
+	}
+
+	// Codex: selected, with an empty help line.
+	post("/agent", "agent=codex")
+	_, sweeps, agentSeg = settings()
+	if !strings.Contains(agentSeg, `aria-pressed="true" title="Use Codex for every stage.">Codex<`) || strings.Contains(agentSeg, `class="setting-help"`) {
+		t.Fatalf("codex: %s", agentSeg)
+	}
+	if !strings.Contains(sweeps, `aria-checked="false"`) {
+		t.Fatalf("agent change released the pause: %s", sweeps)
+	}
+	nav := navStatus()
+	clockless("nav", nav)
+	if !strings.Contains(nav, "Sweeps paused") || !strings.Contains(nav, "Codex default") {
+		t.Fatalf("set nav: %s", nav)
+	}
+
+	// Back to on and stylesheet; the nav lines go.
+	post("/serve/unpause", "")
+	post("/agent", "agent=reset")
+	if nav := navStatus(); strings.Contains(nav, "Sweeps paused") || strings.Contains(nav, " default") {
+		t.Fatalf("cleared nav: %s", nav)
+	}
+	_, sweeps, agentSeg = settings()
+	if !strings.Contains(sweeps, `aria-checked="true"`) || !strings.Contains(agentSeg, `aria-pressed="true" title="Use each stage&#39;s model stylesheet.">Stylesheet<`) {
+		t.Fatalf("cleared: %s %s", sweeps, agentSeg)
 	}
 }

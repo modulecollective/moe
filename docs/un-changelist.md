@@ -237,8 +237,8 @@ human commit, on the theory that the operator was probably working there. It
 held back work that had nothing to do with the operator's session, and an
 operator note had to be taught to lift it for its own run (`16febf5`). In
 November 2026 the window went. A human session now holds only its own run, and
-an operator who wants the machine quiet says so with a global pause that expires
-after 24 hours and lives in the journal (`9beb54d`, `f548428`).
+an operator who wants the machine quiet says so with a global pause that lives
+in the journal (`9beb54d`, `f548428`).
 
 What survived is explicit state the operator wrote: a project mode, a pause, a
 hold on one run. Inference about presence is cheap to build and impossible to

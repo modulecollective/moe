@@ -49,8 +49,8 @@ Editor
 
 Commands (:)
   moe                                        shared conversation; Esc returns to board
-  serve pause|unpause|status                 global 24h pause; admitted work may finish
-  agent [codex|claude|reset]                  global default for 24h; no argument shows status
+  serve pause|unpause|status                 global pause; admitted work may finish
+  agent [codex|claude|reset]                  global default; no argument shows status
   Tab / Shift-Tab complete command names, cycle forward / backward
   Type a space before arguments; Enter submits
   pause | handoff | park | finish | resume    the selected run

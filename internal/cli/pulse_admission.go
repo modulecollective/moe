@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
@@ -16,19 +15,19 @@ import (
 // newly minted survey receives it; rides still pass ordinary stage admission.
 type pulseAdmission struct{ backend, model string }
 
-func surveySelection(root string, now time.Time) (string, string, time.Time, error) {
+func surveySelection(root string) (string, string, error) {
 	sheet, err := stylesheet.Load(root)
 	if err == nil {
 		err = sheet.Validate(stylesheetVocab())
 	}
 	if err != nil {
-		return "", "", time.Time{}, err
+		return "", "", err
 	}
-	return selectStageAgent(root, sheet, stageSessionOpts{}, &run.Metadata{Workflow: pulseWorkflow}, pulseDoc, "", now)
+	return selectStageAgent(root, sheet, stageSessionOpts{}, &run.Metadata{Workflow: pulseWorkflow}, pulseDoc, "")
 }
 
-func surveyAdmissionState(root string, now time.Time) run.SurveyAdmission {
-	name, model, _, err := surveySelection(root, now)
+func surveyAdmissionState(root string) run.SurveyAdmission {
+	name, model, err := surveySelection(root)
 	if err != nil {
 		return run.SurveyAdmission{Error: err.Error()}
 	}
@@ -76,7 +75,7 @@ func admitPulseSurvey(root string, stderr io.Writer) (*pulseAdmission, int) {
 	for token, r := range retries {
 		observed[token] = r.Fingerprint()
 	}
-	name, model, _, err := surveySelection(root, agentDefaultNow())
+	name, model, err := surveySelection(root)
 	if err != nil {
 		moePrintf(stderr, "pulse: selection: %v\n", err)
 		return nil, 1
@@ -87,12 +86,9 @@ func admitPulseSurvey(root string, stderr io.Writer) (*pulseAdmission, int) {
 	g.onWait = func(status string) error {
 		return recordConversationLaunchAdmission(root, &run.Metadata{Project: project.RootID, Workflow: pulseWorkflow}, pulseDoc, status)
 	}
-	g.selection = func() (string, string, time.Time, error) { return surveySelection(root, g.now()) }
+	g.selection = func() (string, string, error) { return surveySelection(root) }
 	code := stageCooldown(g, &name, &model,
-		func(*run.Metadata) (string, string, error) {
-			n, m, _, err := surveySelection(root, g.now())
-			return n, m, err
-		},
+		func(*run.Metadata) (string, string, error) { return surveySelection(root) },
 		func() (*run.Metadata, error) { return &run.Metadata{Workflow: pulseWorkflow}, nil }, stderr)
 	if code == exitQuotaDeferred {
 		id, err := run.NewSessionID()

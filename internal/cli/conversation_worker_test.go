@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
-	"github.com/modulecollective/moe/internal/agentdefault"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/stylesheet"
 	"github.com/modulecollective/moe/internal/transcript"
@@ -279,7 +279,7 @@ func TestConversationQuotaWaitRechecksSelectionWithoutRepeatedProviderCalls(t *t
 		}
 		return agent.Quota{Windows: []agent.QuotaWindow{{ID: "window", UsedPercent: used, ResetsAt: now.Add(time.Hour)}}}, nil
 	}
-	name, model, wait, _, err := conversationAdmission(context.Background(), store.Root, turn, now)
+	name, model, wait, err := conversationAdmission(context.Background(), store.Root, turn, now)
 	if err != nil || wait == nil || name != "claude" || model != "chosen-model" || !wait.RetryAt.Equal(now.Add(time.Hour+cooldownResetSlack)) || !wait.WaitStarted.Equal(now) {
 		t.Fatalf("quota wait: %+v %v", wait, err)
 	}
@@ -292,28 +292,27 @@ func TestConversationQuotaWaitRechecksSelectionWithoutRepeatedProviderCalls(t *t
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
-	_, _, again, _, err := conversationAdmission(context.Background(), store.Root, turn, now)
+	_, _, again, err := conversationAdmission(context.Background(), store.Root, turn, now)
 	if err != nil || again == nil || calls != 1 || len(f.calls) != 0 {
 		t.Fatalf("unchanged wait spent a probe/model: reads %d %+v %v", calls, again, err)
 	}
 	gittest.WriteAndCommit(t, store.Root, stylesheet.FileName, `conversation.turn {agent:codex;model-codex:new-selection;}`, "switch during quota wait")
-	name, model, wait, _, err = conversationAdmission(context.Background(), store.Root, turn, now)
+	name, model, wait, err = conversationAdmission(context.Background(), store.Root, turn, now)
 	if err != nil || wait != nil || name != "codex" || model != "new-selection" || calls != 2 {
 		t.Fatalf("selection change ignored: %s %s %+v %v", name, model, wait, err)
 	}
 	now = now.Add(6 * time.Hour)
-	_, _, _, _, err = conversationAdmission(context.Background(), store.Root, turn, now)
+	_, _, _, err = conversationAdmission(context.Background(), store.Root, turn, now)
 	if err == nil || calls != 2 {
 		t.Fatalf("wait cap renewed: reads %d %v", calls, err)
 	}
 }
 
-func TestConversationQuotaExpiryDuringReadCannotAdmitStaleBackend(t *testing.T) {
+func TestConversationDefaultChangeDuringReadCannotAdmitStaleBackend(t *testing.T) {
 	store, _ := conversationWorkerFixture(t)
 	now := time.Now().UTC()
 	conversationNow = func() time.Time { return now }
-	// Select the temporary backend one minute before its existing 24-hour expiry.
-	if _, err := agentdefault.Set(store.Root, "codex", nil, func() time.Time { return now.Add(-24*time.Hour + time.Minute) }); err != nil {
+	if _, err := overrides.SetAgent(store.Root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
 	turn, err := store.Accept("request", "reselect before execution", now)
@@ -323,11 +322,16 @@ func TestConversationQuotaExpiryDuringReadCannotAdmitStaleBackend(t *testing.T) 
 	var names []string
 	readConversationQuota = func(_ context.Context, name, model string) (agent.Quota, error) {
 		names = append(names, name)
-		now = now.Add(2 * time.Minute)
+		if len(names) == 1 {
+			// The operator resets the default while the quota subprocess runs.
+			if _, err := overrides.SetAgent(store.Root, "", nil); err != nil {
+				t.Error(err)
+			}
+		}
 		return agent.Quota{Windows: []agent.QuotaWindow{{ID: "window", UsedPercent: 10}}}, nil
 	}
-	name, _, wait, _, err := conversationAdmission(context.Background(), store.Root, turn, now)
+	name, _, wait, err := conversationAdmission(context.Background(), store.Root, turn, now)
 	if err != nil || wait != nil || name != "claude" || strings.Join(names, ",") != "codex,claude" {
-		t.Fatalf("expired selection admitted: %s %+v reads %+v %v", name, wait, names, err)
+		t.Fatalf("stale selection admitted: %s %+v reads %+v %v", name, wait, names, err)
 	}
 }
