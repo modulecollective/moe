@@ -56,8 +56,7 @@ Run `moe serve --dynamic` and leave it. Every few minutes it looks across your
 projects for something ready to do: a recurring chore that came due, an idea
 you tagged, a run waiting for its next stage. It picks one, carries it through
 build, review and ship, and then looks again. Starting the server is your
-consent; you can pause it for a day, or switch a project to start only what you
-marked.
+consent; you can pause it, or switch a project to start only what you marked.
 
 That is where the economics turn. Shape a few runs during the day, tag the
 ideas you want done, and step away. The server works through them one at a
