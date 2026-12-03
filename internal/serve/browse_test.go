@@ -108,10 +108,20 @@ func TestProjectsIndexAndHub(t *testing.T) {
 		`href="/projects/alpha/twin/architecture"`,
 		`href="/run/alpha/pulse-1"`,
 	)
+	// The twin is its own section after the library, not rows inside it.
+	library := htmlSection(t, hub.Body.String(), `<section id="library">`, "</section>")
+	twinSec := htmlSection(t, hub.Body.String(), `<section id="twin">`, "</section>")
+	if strings.Contains(library, "/twin/") || !strings.Contains(twinSec, `href="/projects/alpha/twin/architecture"`) || !strings.Contains(twinSec, "<h2>Digital twin") {
+		t.Errorf("library and twin not split:\n%s\n%s", library, twinSec)
+	}
 
-	// A project with no knowledge/twin reads as empty-state, not broken.
+	// A project with no knowledge/twin reads as empty-state, not broken,
+	// and spends no section on an absent twin.
 	betaHub := get(t, s, "/projects/beta")
-	mustContain(t, betaHub, "No twin or knowledge yet")
+	mustContain(t, betaHub, "No knowledge yet")
+	if strings.Contains(betaHub.Body.String(), `<section id="twin">`) {
+		t.Error("an empty twin rendered a section")
+	}
 }
 
 func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
