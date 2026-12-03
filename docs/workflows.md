@@ -605,14 +605,18 @@ entry to start. An entry is:
   on the board. The heartbeat drops leaving entries in one commit.
 - **held** when an entry above it carries `blocks`, when an earlier entry of
   the same project is still on the docket (one project's entries run in
-  order), or when the floor holds it, with the reason.
+  order), or when the floor holds it, with the reason. A pushed run is the
+  exception to project order: its open PR already holds the rest of its
+  project, so it does not also wait behind them, and its reason says it went
+  ahead. Only an earlier `blocks` entry holds it.
 - **riding** when a stage of it is running now.
 - **eligible** when nothing holds it. The first eligible entry is **next**.
   A CI repair goes ahead of any ride.
 
 A held head stalls only its own project unless it carries `blocks`; moving an
 entry above a stalled one is how you let it go first. A pushed run stays on the
-docket until its PR merges or closes, and holds its project meanwhile.
+docket until its PR merges or closes, and holds its project meanwhile, wherever
+it sits in the project's order.
 
 The floor is what holds a run whatever its place: an open session or live
 owner on it, an operator hold or handoff, a review loop that stopped and asked,

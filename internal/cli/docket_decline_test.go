@@ -100,3 +100,40 @@ func TestIdeaWithALiveRunBesideItIsHeld(t *testing.T) {
 		t.Fatalf("idea reason %q", w.Items[0].Reason)
 	}
 }
+
+// A pushed entry below an open entry of its project does not wait for
+// project order: the floor already holds the open entry on the PR, so
+// waiting would hold both. An earlier blocks entry still holds it.
+func TestPushedEntryGoesAheadOfItsProject(t *testing.T) {
+	root, p := pushedRepairFixture(t)
+	if _, err := run.New(root, "moe", run.Options{ID: "a", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# a\n"}}); err != nil {
+		t.Fatal(err)
+	}
+	green := p
+	green.Checks = []prCheck{{Name: "CI / test", Verdict: "SUCCESS"}}
+	for _, tc := range []struct {
+		name, docket string
+		prs          []ownedPRChecks
+		pick         string
+		reasonA      string
+		reasonFix    string
+	}{
+		{"red PR: the repair goes ahead and the open run waits on it", "moe/a\nmoe/fix-ci\n", []ownedPRChecks{p},
+			"moe/fix-ci", "moe/fix-ci's PR", "goes ahead of moe/a: its open PR comes first in its project"},
+		{"an earlier blocks entry still holds it", "moe/a blocks\nmoe/fix-ci\n", []ownedPRChecks{p},
+			"", "moe/fix-ci's PR", "waits behind moe/a (blocks)"},
+		{"green PR: it reads as awaiting merge, not as waiting behind moe/a", "moe/a\nmoe/fix-ci\n", []ownedPRChecks{green},
+			"", "moe/fix-ci's PR", "awaits merge of " + repairURL},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := walkDocket(mustBoardScan(t, root), parseEntries(t, tc.docket), tc.prs)
+			got := ""
+			if w.Picked() != nil {
+				got = w.Picked().Entry.Key()
+			}
+			if got != tc.pick || !strings.Contains(w.Items[0].Reason, tc.reasonA) || !strings.Contains(w.Items[1].Reason, tc.reasonFix) {
+				t.Fatalf("pick %q: %+v", got, w.Items)
+			}
+		})
+	}
+}

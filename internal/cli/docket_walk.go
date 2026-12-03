@@ -102,6 +102,9 @@ func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) dock
 	w := docketWalk{Pick: -1}
 	firstRide := -1
 	var present []docket.Entry
+	// ahead names, per item, the earlier entry of its project a pushed
+	// entry went ahead of.
+	ahead := map[int]string{}
 	for _, e := range entries {
 		it := docketItem{Entry: e}
 		if why := docketLeaves(sc, e); why != "" {
@@ -115,9 +118,17 @@ func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) dock
 		switch {
 		case blockingAbove(present) != "":
 			it.State, it.Reason = docketHeld, "waits behind "+blockingAbove(present)+" (blocks)"
-		case projectAbove(present, e.Project) != "":
+		// A pushed entry does not wait for its project's order: the floor
+		// holds the project's other runs while its PR is open, so waiting
+		// here would hold both until the operator reordered.
+		case !it.Repair && projectAbove(present, e.Project) != "":
 			it.State, it.Reason = docketHeld, "waits behind "+projectAbove(present, e.Project)
 		default:
+			if it.Repair {
+				if above := projectAbove(present, e.Project); above != "" {
+					ahead[len(w.Items)] = above
+				}
+			}
 			it.State, it.Reason = docketEntryFloor(sc, md, prs)
 		}
 		present = append(present, e)
@@ -140,6 +151,9 @@ func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) dock
 	for i := range w.Items {
 		if w.Items[i].State == docketEligible {
 			w.Items[i].Reason = "clears the floor; one start per tick"
+		}
+		if above := ahead[i]; above != "" && (w.Items[i].State == docketNext || w.Items[i].State == docketEligible) {
+			w.Items[i].Reason = "goes ahead of " + above + ": its open PR comes first in its project"
 		}
 	}
 	return w
