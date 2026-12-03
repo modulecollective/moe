@@ -10,9 +10,8 @@
 // One entry grammar carries both directions:
 //
 //   - text, no question — an operator note, pending until delivered.
-//   - question, no text — an open ping: the run's question awaiting the
-//     operator. It delivers nothing, and is what the queue surfaces as
-//     needing a human.
+//   - question, empty text and withdrawn false — an open ping awaiting
+//     the operator's answer.
 //   - question and text — an answered ping, which is a pending note with
 //     its context attached, delivered as the pair.
 //   - question and withdrawn — an unanswered ping kept as history.
@@ -96,8 +95,7 @@ type Entry struct {
 	// Withdrawn keeps a superseded question in history.
 	Withdrawn bool `json:"withdrawn,omitempty"`
 	// DeliveredTo names the stage doc whose turn consumed this entry.
-	// Empty means pending. Only ever set on an entry with text: an open
-	// ping delivers nothing, so it consumes nothing.
+	// An entry with operator text is pending until this field is set.
 	DeliveredTo string `json:"delivered_to,omitempty"`
 }
 
