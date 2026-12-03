@@ -152,14 +152,18 @@ func (g RemoteGit) DefaultAdvanced(clonePath, branch, defaultBranch string) (boo
 	return true, nil
 }
 
-func (g RemoteGit) fetchDefault(clonePath, defaultBranch string) error {
+func (g RemoteGit) fetch(clonePath string, args ...string) (string, error) {
 	ctx, cancel := g.commandContext()
 	defer cancel()
-	fetch := git.CombinedContext
+	args = append([]string{"fetch"}, args...)
 	if ctx.Done() != nil {
-		fetch = git.CombinedHeadless
+		return git.CombinedHeadless(ctx, clonePath, args...)
 	}
-	if out, err := fetch(ctx, clonePath, "fetch", "origin", defaultBranch); err != nil {
+	return git.CombinedContext(ctx, clonePath, args...)
+}
+
+func (g RemoteGit) fetchDefault(clonePath, defaultBranch string) error {
+	if out, err := g.fetch(clonePath, "origin", defaultBranch); err != nil {
 		return fmt.Errorf("push: fetch origin/%s: %w (%s)", defaultBranch, err, out)
 	}
 	return nil
@@ -168,10 +172,8 @@ func (g RemoteGit) fetchDefault(clonePath, defaultBranch string) error {
 // FetchRegisteredDefault reads the project's default tip into FETCH_HEAD.
 // The run clone's origin may still point at the bureaucracy's submodule.
 func (g RemoteGit) FetchRegisteredDefault(clonePath, remote, defaultBranch string) (string, error) {
-	ctx, cancel := g.commandContext()
-	defer cancel()
 	ref := "refs/heads/" + defaultBranch
-	if out, err := git.CombinedContext(ctx, clonePath, "fetch", "--no-tags", "--no-prune", "--no-prune-tags",
+	if out, err := g.fetch(clonePath, "--no-tags", "--no-prune", "--no-prune-tags",
 		"--no-recurse-submodules", "--refmap=", "--", remote, ref); err != nil {
 		return "", fmt.Errorf("fetch registered default %s: %w (%s)", ref, err, out)
 	}

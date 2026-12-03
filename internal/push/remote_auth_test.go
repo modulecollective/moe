@@ -41,8 +41,7 @@ func TestHeadlessRemoteGitAuthentication(t *testing.T) {
 	t.Setenv("NO_PROXY", "127.0.0.1")
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
 	dir := t.TempDir()
-	askpass, log := filepath.Join(dir, "askpass"), filepath.Join(dir, "calls")
-	t.Setenv("MOE_TEST_ASKPASS_LOG", log)
+	askpass := filepath.Join(dir, "askpass")
 	if err := os.WriteFile(askpass, []byte(`#!/bin/sh
 echo invoked >> "$MOE_TEST_ASKPASS_LOG"
 case "$1" in
@@ -74,12 +73,14 @@ esac
 
 			// A foreground command proves this particular setup can really
 			// execute the helper and send its replies.
+			logPath := filepath.Join(t.TempDir(), "calls")
+			t.Setenv("MOE_TEST_ASKPASS_LOG", logPath)
 			before := authenticated.Load()
 			_, _ = (RemoteGit{}).FetchRegisteredDefault(clone, server.URL, "main")
 			if authenticated.Load() == before {
 				t.Fatal("foreground Git did not authenticate with configured askpass")
 			}
-			if err := os.Remove(log); err != nil {
+			if _, err := os.Stat(logPath); err != nil {
 				t.Fatal(err)
 			}
 			for _, tc := range []struct {
@@ -112,12 +113,14 @@ esac
 				}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
+					logPath := filepath.Join(t.TempDir(), "calls")
+					t.Setenv("MOE_TEST_ASKPASS_LOG", logPath)
 					challenged, auth := challenges.Load(), authenticated.Load()
 					err := tc.call()
 					if challenges.Load() == challenged {
 						t.Fatalf("Git never reached the Basic challenge: %v", err)
 					}
-					if _, err := os.Stat(log); !os.IsNotExist(err) || authenticated.Load() != auth {
+					if _, err := os.Stat(logPath); !os.IsNotExist(err) || authenticated.Load() != auth {
 						t.Errorf("bounded Git invoked askpass or sent its credentials, marker stat = %v", err)
 					}
 				})
@@ -127,6 +130,8 @@ esac
 
 	t.Run("stored credentials", func(t *testing.T) {
 		t.Setenv("GIT_ASKPASS", askpass)
+		logPath := filepath.Join(t.TempDir(), "calls")
+		t.Setenv("MOE_TEST_ASKPASS_LOG", logPath)
 		store := filepath.Join(dir, "credentials")
 		credentials := strings.Replace(server.URL, "http://", "http://test-user:test-password@", 1) + "\n"
 		if err := os.WriteFile(store, []byte(credentials), 0o600); err != nil {
@@ -139,7 +144,7 @@ esac
 		if authenticated.Load() == before || !strings.Contains(stderr.String(), "403") {
 			t.Fatalf("bounded Git did not reuse stored credentials: %v\n%s", err, &stderr)
 		}
-		if _, err := os.Stat(log); !os.IsNotExist(err) {
+		if _, err := os.Stat(logPath); !os.IsNotExist(err) {
 			t.Errorf("bounded Git ran askpass with stored credentials, marker stat = %v", err)
 		}
 	})
