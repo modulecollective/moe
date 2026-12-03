@@ -156,7 +156,7 @@ esac
 exec 9>"$PUSH_TEST_INTERRUPT_LOCK"
 flock -xn 9 || exit 1
 exec 8>"$PUSH_TEST_INTERRUPT_RELEASE"
-touch "$PUSH_TEST_INTERRUPT_READY"
+: >"$PUSH_TEST_INTERRUPT_READY"
 exec flock -x -w 30 8
 `)
 			switch tc.transfer {
