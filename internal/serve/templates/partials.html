@@ -77,8 +77,9 @@
     <li><a class="nav-item" href="/chat"{{if eq .Current "chat"}} aria-current="page"{{end}}>{{template "icon" "chat"}}<span class="label">Chat</span></a></li>
     <li><a class="nav-item" href="/"{{if eq .Current "board"}} aria-current="page"{{end}}>{{template "icon" "board"}}<span class="label">Board</span></a></li>
     {{template "nav_inbox" .}}
+    <li><a class="nav-item" href="/projects"{{if .InProjects}} aria-current="page"{{end}}>{{template "icon" "folder"}}<span class="label">Projects</span></a></li>
   </ul>
-  {{template "nav_projects" .}}
+  {{template "nav_recents" .}}
   <div class="nav-section">
     <h2>Library</h2>
     <ul>
@@ -86,7 +87,6 @@
       <li><a class="nav-item" href="/usage"{{if eq .Current "usage"}} aria-current="page"{{end}}>{{template "icon" "chart"}}<span class="label">Usage</span></a></li>
     </ul>
   </div>
-  {{template "nav_recents" .}}
   <div class="nav-foot">
     {{template "nav_status" .}}
     <div class="foot-row">
@@ -111,14 +111,6 @@
 
 {{define "nav_inbox"}}<li id="nav-inbox" data-live><a class="nav-item" href="/input"{{if eq .Current "input"}} aria-current="page"{{end}}>{{template "icon" "inbox"}}<span class="label">Input</span>{{if .Nav.InputCount}}<span class="count-badge" aria-label="{{.Nav.InputCount}} waiting">{{.Nav.InputCount}}</span>{{end}}</a></li>{{end}}
 
-{{define "nav_projects"}}<div class="nav-section" id="nav-projects" data-live>
-  <h2><a href="/projects"{{if eq .Current "projects"}} aria-current="page"{{end}}>Projects</a></h2>
-  <ul>
-    {{range .Nav.Projects}}<li><a class="nav-item" href="/projects/{{.ID}}"{{if .Current}} aria-current="page"{{end}}>{{template "icon" "folder"}}<span class="label">{{.ID}}</span>{{if .Live}}<span class="live-mark" title="A session is open now" role="img" aria-label="Live"></span>{{end}}{{with .Badge}}<span class="badge">{{.}}</span>{{end}}</a></li>
-    {{else}}<li class="nav-empty">No projects</li>{{end}}
-  </ul>
-</div>{{end}}
-
 {{define "nav_recents"}}<div class="nav-section nav-recents" id="nav-recents" data-live>
   <h2>Recents</h2>
   <ul>
@@ -137,7 +129,7 @@
   </a>
 </div>{{end}}
 
-{{define "nav_live"}}{{template "nav_inbox" .}}{{template "nav_projects" .}}{{template "nav_recents" .}}{{template "nav_status" .}}{{end}}
+{{define "nav_live"}}{{template "nav_inbox" .}}{{template "nav_recents" .}}{{template "nav_status" .}}{{end}}
 
 {{define "crumbs"}}{{if .Crumbs}}<ol class="crumbs">{{range .Crumbs}}<li>{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}</li>{{end}}</ol>{{end}}{{end}}
 
@@ -151,12 +143,16 @@
 
 {{define "segmented"}}<div class="setting" id="{{.ID}}">
   <span class="setting-name" id="{{.ID}}-name">{{.Name}}</span>
-  <form method="post" action="{{.Action}}" class="segmented" role="group" aria-labelledby="{{.ID}}-name">
-    {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-    {{range .Options}}{{if .Current}}<button type="button" aria-pressed="true" title="{{.Title}}">{{.Label}}</button>{{else}}<button type="submit" name="{{$.Field}}" value="{{.Value}}" aria-pressed="false" title="{{.Title}}">{{.Label}}</button>{{end}}{{end}}
-  </form>
+  {{template "segmented_form" .}}
   {{with .Help}}<p class="setting-help">{{.}}</p>{{end}}
 </div>{{end}}
+
+{{/* A segmented control's form alone: the settings row above and the
+     compact inline setting on a hub share it. */}}
+{{define "segmented_form"}}<form method="post" action="{{.Action}}" class="segmented{{if .Small}} small{{end}}" role="group" aria-labelledby="{{.ID}}-name">
+    {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+    {{range .Options}}{{if .Current}}<button type="button" aria-pressed="true" title="{{.Title}}">{{.Label}}</button>{{else}}<button type="submit" name="{{$.Field}}" value="{{.Value}}" aria-pressed="false" title="{{.Title}}">{{.Label}}</button>{{end}}{{end}}
+  </form>{{end}}
 
 {{define "switch"}}<div class="setting" id="{{.ID}}">
   <span class="setting-name" id="{{.ID}}-name">{{.Name}}</span>

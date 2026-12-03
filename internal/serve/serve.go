@@ -688,6 +688,7 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("POST /projects/{project}/ship", s.handleProjectShip)
 	s.router.HandleFunc("GET /projects/{project}/knowledge", s.handleKnowledge)
 	s.router.HandleFunc("GET /projects/{project}/knowledge/{topic}", s.handleKnowledgeTopic)
+	s.router.HandleFunc("GET /projects/{project}/twin", s.handleTwinIndex)
 	s.router.HandleFunc("GET /projects/{project}/twin/{doc}", s.handleTwinDoc)
 
 	// Static assets are embedded under static/; strip the URL prefix

@@ -19,7 +19,6 @@ import (
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/project"
 )
 
 // recentCount is how many runs the nav's Recents lists.
@@ -44,7 +43,10 @@ type pageMeta struct {
 // shellVM is the shell's template input.
 type shellVM struct {
 	pageMeta
-	Nav        navVM
+	Nav navVM
+	// InProjects marks the nav's Projects entry current on the index and on
+	// every project's own pages.
+	InProjects bool
 	Clock      string
 	ClockTitle string
 	Query      string
@@ -53,16 +55,8 @@ type shellVM struct {
 
 type navVM struct {
 	InputCount int
-	Projects   []navProjectVM
 	Recents    []navRecentVM
 	Serve      navServeVM
-}
-
-type navProjectVM struct {
-	ID      string
-	Live    bool
-	Badge   string
-	Current bool
 }
 
 type navRecentVM struct {
@@ -161,24 +155,6 @@ func (s *Server) buildNav(now time.Time, rows []dash.Row) navVM {
 			asking[wt.Project+"/"+wt.Run] = true
 		}
 	}
-	live := map[string]bool{}
-	for _, r := range rows {
-		if r.Bucket == dash.BucketActiveRuns && r.RunningDoc != "" {
-			live[r.Project] = true
-		}
-	}
-	if mds, _, err := project.List(s.opts.Root); err == nil {
-		for _, md := range mds {
-			if md.ID == project.RootID {
-				continue
-			}
-			p := navProjectVM{ID: md.ID, Live: live[md.ID]}
-			if m := project.ModeOf(md); m != project.ModeAuto {
-				p.Badge = sentence(string(m))
-			}
-			nav.Projects = append(nav.Projects, p)
-		}
-	}
 	var recent []dash.Row
 	for _, r := range rows {
 		if r.Bucket == dash.BucketActiveRuns || r.Bucket == dash.BucketCompletedRuns {
@@ -234,17 +210,13 @@ func (s *Server) rootKey() string {
 func (s *Server) shell(r *http.Request, meta pageMeta) shellVM {
 	now := time.Now()
 	nav := s.boardSnapshot(now).nav
-	projects := slices.Clone(nav.Projects)
-	for i := range projects {
-		projects[i].Current = meta.Current == "project:"+projects[i].ID
-	}
-	nav.Projects = projects
 	// The serve status is read per render: it is in-process state and the
 	// agent record, cheap next to the board gather the snapshot saves.
 	nav.Serve = s.navServe(now)
 	return shellVM{
 		pageMeta:   meta,
 		Nav:        nav,
+		InProjects: meta.Current == "projects" || strings.HasPrefix(meta.Current, "project:"),
 		Clock:      now.Local().Format("15:04"),
 		ClockTitle: dash.Clock(now),
 		Query:      r.URL.Query().Get("q"),

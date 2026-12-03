@@ -138,7 +138,6 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 .dot-warn { background: var(--amber); }
 .dot-fail { background: var(--warn); }
 .dot-done, .dot-idle { background: var(--muted); }
-.live-mark { width: .45rem; height: .45rem; border-radius: 50%; background: var(--live); flex: none; }
 .status { display: inline-flex; align-items: baseline; gap: .4rem; flex-wrap: wrap; }
 .status .dot { align-self: center; }
 .status-label { font-weight: 600; }
@@ -224,6 +223,10 @@ details.slot > summary::after { content: ""; width: .4rem; height: .4rem; border
 .slot-text input { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: .45rem .6rem; }
 
 /* settings rows: name left, control right, helper beneath */
+.hub-settings { gap: .5rem 1rem; }
+.setting-inline { display: flex; align-items: center; gap: .45rem; }
+.setting-inline .setting-name { font-weight: 400; font-size: .8rem; color: var(--muted); }
+.setting-inline form { margin: 0; }
 .settings { display: grid; gap: 0; margin: 0 0 1.5rem; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface); }
 .setting { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .3rem 1rem; padding: .75rem 1rem; }
 .setting + .setting { border-top: 1px solid var(--hairline); }
@@ -404,7 +407,3 @@ form.stack button[type=submit] { justify-self: start; }
 .t-earlier { display: inline-block; margin: 0 0 .75rem; }
 .t-earlier.inert { color: var(--muted); font-style: italic; }
 
-@media (prefers-reduced-motion: no-preference) {
-  .live-mark { animation: live-pulse 2.4s ease-in-out infinite; }
-}
-@keyframes live-pulse { 50% { opacity: .35; } }

@@ -164,8 +164,8 @@ func shipLabel(s string) string {
 // project's settings are fixed: the writers accept registered projects only,
 // so it shows its one value as the only segment.
 func projectSettings(projectID string, md *project.Metadata) []segmentedVM {
-	mode := segmentedVM{ID: "project-mode", Name: "Mode", Action: "/projects/" + projectID + "/mode", Field: "mode"}
-	ship := segmentedVM{ID: "project-ship", Name: "Ship", Action: "/projects/" + projectID + "/ship", Field: "ship"}
+	mode := segmentedVM{ID: "project-mode", Name: "Mode", Small: true, Action: "/projects/" + projectID + "/mode", Field: "mode"}
+	ship := segmentedVM{ID: "project-ship", Name: "Ship", Small: true, Action: "/projects/" + projectID + "/ship", Field: "ship"}
 	curMode, curShip := string(project.ModeOf(md)), string(project.ShipOf(md))
 	modes, ships := project.Modes, project.Ships
 	if projectID == project.RootID {
@@ -177,8 +177,6 @@ func projectSettings(projectID string, md *project.Metadata) []segmentedVM {
 	for _, sh := range ships {
 		ship.add(string(sh), shipLabel(string(sh)), curShip, tip(string(sh)))
 	}
-	mode.Help = tip(curMode)
-	ship.Help = tip(curShip)
 	return []segmentedVM{mode, ship}
 }
 
@@ -355,8 +353,13 @@ func redirectAfterProjectSetting(w http.ResponseWriter, r *http.Request, project
 
 // --- knowledge --------------------------------------------------------
 
-type knowledgeVM struct {
+// libraryIndexVM is a project library's landing page: knowledge topics or
+// digital-twin docs, one template for both.
+type libraryIndexVM struct {
 	Project  string
+	Title    string // "Knowledge" or "Digital twin"
+	Unit     string // "topic" or "doc"
+	Base     string // the route each entry hangs off
 	HasIndex bool
 	Index    template.HTML
 	Topics   []topicItemVM
@@ -381,7 +384,7 @@ func (s *Server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vm := knowledgeVM{Project: projectID}
+	vm := libraryIndexVM{Project: projectID, Title: "Knowledge", Unit: "topic", Base: "/projects/" + projectID + "/knowledge"}
 
 	// Curated index.md (optional): rewrite its topics/*.md links to the
 	// topic routes so the rendered front door is clickable.
@@ -404,7 +407,26 @@ func (s *Server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 		slug := strings.TrimSuffix(name, ".md")
 		vm.Topics = append(vm.Topics, topicItemVM{Name: slug})
 	}
-	s.renderPage(w, r, "knowledge_index.html", pageMeta{Title: "Knowledge", Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: "Knowledge"}}, Current: "project:" + projectID}, vm)
+	s.renderPage(w, r, "library_index.html", pageMeta{Title: "Knowledge", Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: "Knowledge"}}, Current: "project:" + projectID}, vm)
+}
+
+// handleTwinIndex lists a project's digital-twin docs, the twin's landing
+// page beside knowledge's.
+func (s *Server) handleTwinIndex(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("project")
+	if !project.ValidID(projectID) {
+		http.NotFound(w, r)
+		return
+	}
+	if _, err := os.Stat(filepath.Join(s.opts.Root, project.Dir(projectID))); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	vm := libraryIndexVM{Project: projectID, Title: "Digital twin", Unit: "doc", Base: "/projects/" + projectID + "/twin"}
+	for _, name := range listMarkdown(twin.Dir(s.opts.Root, projectID)) {
+		vm.Topics = append(vm.Topics, topicItemVM{Name: strings.TrimSuffix(name, ".md")})
+	}
+	s.renderPage(w, r, "library_index.html", pageMeta{Title: "Digital twin", Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: "Digital twin"}}, Current: "project:" + projectID}, vm)
 }
 
 // handleKnowledgeTopic renders one topics/*.md.
@@ -469,6 +491,7 @@ func (s *Server) handleTwinDoc(w http.ResponseWriter, r *http.Request) {
 		Crumbs: []crumb{
 			{Label: "Projects", Href: "/projects"},
 			{Label: projectID, Href: "/projects/" + projectID},
+			{Label: "Digital twin", Href: "/projects/" + projectID + "/twin"},
 			{Label: doc},
 		},
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),

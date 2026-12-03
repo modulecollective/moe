@@ -1,0 +1,9 @@
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>{{.Title}}</h1><p class="status-line">{{len .Topics}} {{.Unit}}{{if ne (len .Topics) 1}}s{{end}}</p></div></div></header>
+{{if .HasIndex}}<article class="prose">{{.Index}}</article>{{end}}
+<section>
+  <div class="section-head"><h2>All {{.Unit}}s</h2></div>
+  {{if .Topics}}<ul class="rows">{{range .Topics}}<li class="row"><a class="slug" href="{{$.Page.Base}}/{{.Name}}">{{.Name}}</a></li>{{end}}</ul>
+  {{else}}<p class="empty">No {{.Unit}}s yet</p>{{end}}
+</section>
+{{template "shell_close" $.Shell}}{{end}}

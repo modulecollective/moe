@@ -34,12 +34,13 @@ func pauseView(root string, now time.Time) pauseVM {
 // are allowed, off while the 24-hour pause holds.
 func sweepSwitch(p pauseVM) switchVM {
 	sw := switchVM{ID: "serve-pause", Name: "Automatic sweeps", On: !p.Active,
-		Hidden: []hiddenField{{"revision", strconvItoa(p.Revision)}},
-		Note:   "An admitted sweep may finish. Pausing again does not extend the pause."}
+		Hidden: []hiddenField{{"revision", strconvItoa(p.Revision)}}}
 	if p.Active {
-		sw.Action, sw.Title, sw.Help = "/serve/unpause", "Allow automatic sweeps again.", "Paused until "+p.Until
+		sw.Action, sw.Title = "/serve/unpause", "Start sweeping again now."
+		sw.Help = "Paused until " + p.Until + ". A sweep that had already started still finishes."
 	} else {
-		sw.Action, sw.Title = "/serve/pause", "Pause new automatic sweeps for 24 hours."
+		sw.Action, sw.Title = "/serve/pause", "Stop starting new sweeps for 24 hours."
+		sw.Help = "Serve starts a sweep when a project has new work. Turn off to pause for 24 hours."
 	}
 	if p.Error != "" {
 		sw.Disabled, sw.Help = true, p.Error

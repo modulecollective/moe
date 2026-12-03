@@ -32,6 +32,8 @@ type segmentedVM struct {
 	Hidden  []hiddenField
 	Options []segmentVM
 	Help    string
+	// Small draws the compact control a page header carries.
+	Small bool
 }
 
 type segmentVM struct {

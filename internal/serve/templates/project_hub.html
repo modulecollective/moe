@@ -6,9 +6,9 @@
       <h1 class="mono">{{.Project}}</h1>
       {{template "hub_status" .}}
     </div>
+    {{template "hub_settings" .}}
   </div>
 </header>
-<div class="settings" id="actions" data-live>{{range .Settings}}{{template "segmented" .}}{{end}}</div>
 {{template "pagecomposer" .Composer}}
 {{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
 {{template "rowsection" (dict "ID" "intents" "Title" "Intents" "Rows" .Intents "Empty" "No intents")}}
@@ -17,20 +17,22 @@
 {{template "completedsection" .Completed}}
 <section id="library">
   <div class="section-head"><h2>Library</h2></div>
-  {{if .HasKnowledge}}<ul class="rows"><li class="row"><a href="/projects/{{.Project}}/knowledge">Knowledge</a><span class="note">{{.TopicCount}} topic{{if ne .TopicCount 1}}s{{end}}</span></li></ul>
-  {{else}}<p class="empty">No knowledge yet</p>{{end}}
+  {{if or .HasKnowledge .Twin}}<ul class="rows">
+    {{if .HasKnowledge}}<li class="row"><a href="/projects/{{.Project}}/knowledge">Knowledge</a><span class="note">{{.TopicCount}} topic{{if ne .TopicCount 1}}s{{end}}</span></li>{{end}}
+    {{with .Twin}}<li class="row"><a href="/projects/{{$.Page.Project}}/twin">Digital twin</a><span class="note">{{len .}} doc{{if ne (len .) 1}}s{{end}}</span></li>{{end}}
+  </ul>
+  {{else}}<p class="empty">No knowledge or twin yet</p>{{end}}
 </section>
-{{if .Twin}}<section id="twin">
-  <div class="section-head"><h2>Digital twin<span class="n">{{len .Twin}}</span></h2></div>
-  <ul class="rows">{{range .Twin}}<li class="row"><a class="slug" href="/projects/{{$.Page.Project}}/twin/{{.Name}}">{{.Name}}</a></li>{{end}}</ul>
-</section>{{end}}
 {{template "completedjs"}}
 {{template "shell_close" $.Shell}}{{end}}
 {{define "hub_status"}}<p class="status-line" id="hub-status" data-live>{{if .Live}}<span class="status"><span class="dot dot-live"></span><span class="status-label">Live</span></span> · {{end}}{{len .Active}} active · <a href="/usage?project={{.Project}}">Usage</a>{{if .InputCount}} · <a href="/input?project={{.Project}}">{{.InputCount}} waiting</a>{{end}}</p>{{end}}
 {{define "project_hub.html:live"}}{{with .Page}}{{template "hub_status" .}}
-<div class="settings" id="actions" data-live>{{range .Settings}}{{template "segmented" .}}{{end}}</div>
+{{template "hub_settings" .}}
 {{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
 {{template "rowsection" (dict "ID" "intents" "Title" "Intents" "Rows" .Intents "Empty" "No intents")}}
 {{template "rowsection" (dict "ID" "chores" "Title" "Chores" "Rows" .Chores "Empty" "No chores" "Action" (dict "Href" (printf "/projects/%s/chores/new" .Project) "Label" "New chore" "Title" "Add a chore to this project."))}}
 {{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "No ideas waiting")}}
 {{template "completedsection" .Completed}}{{end}}{{end}}
+{{define "hub_settings"}}<div class="action-bar hub-settings" id="actions" data-live>{{range .Settings}}<div class="setting-inline" id="{{.ID}}">
+  <span class="setting-name" id="{{.ID}}-name">{{.Name}}</span>{{template "segmented_form" .}}
+</div>{{end}}</div>{{end}}

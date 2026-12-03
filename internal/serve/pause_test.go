@@ -47,7 +47,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	}
 	assertBoard("")
 	sw := sweeps(getBody(t, s, "/serve"))
-	for _, want := range []string{"Automatic sweeps", `role="switch" aria-checked="true"`, `action="/serve/pause"`, `name="revision" value="0"`, "An admitted sweep may finish."} {
+	for _, want := range []string{"Automatic sweeps", `role="switch" aria-checked="true"`, `action="/serve/pause"`, `name="revision" value="0"`, "Serve starts a sweep when a project has new work."} {
 		if !strings.Contains(sw, want) {
 			t.Fatalf("/serve sweeps lacks %s: %s", want, sw)
 		}

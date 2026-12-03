@@ -105,23 +105,22 @@ func TestProjectsIndexAndHub(t *testing.T) {
 		`href="/run/alpha/fix-1"`,
 		`href="/chore/alpha/tidy"`,
 		`href="/projects/alpha/knowledge"`,
-		`href="/projects/alpha/twin/architecture"`,
 		`href="/run/alpha/pulse-1"`,
 	)
-	// The twin is its own section after the library, not rows inside it.
+	// Library holds one row each for knowledge and the twin, each leading
+	// to a landing page that lists its entries.
 	library := htmlSection(t, hub.Body.String(), `<section id="library">`, "</section>")
-	twinSec := htmlSection(t, hub.Body.String(), `<section id="twin">`, "</section>")
-	if strings.Contains(library, "/twin/") || !strings.Contains(twinSec, `href="/projects/alpha/twin/architecture"`) || !strings.Contains(twinSec, "<h2>Digital twin") {
-		t.Errorf("library and twin not split:\n%s\n%s", library, twinSec)
+	if !strings.Contains(library, `href="/projects/alpha/twin">Digital twin</a><span class="note">1 doc</span>`) || strings.Contains(library, "/twin/") {
+		t.Errorf("library twin row:\n%s", library)
 	}
+	twinIndex := get(t, s, "/projects/alpha/twin")
+	mustContain(t, twinIndex, "<h1>Digital twin</h1>", "1 doc", `href="/projects/alpha/twin/architecture"`)
+	mustContain(t, get(t, s, "/projects/alpha/twin/architecture"), `href="/projects/alpha/twin">Digital twin</a>`)
 
-	// A project with no knowledge/twin reads as empty-state, not broken,
-	// and spends no section on an absent twin.
+	// A project with no knowledge/twin reads as empty-state, not broken.
 	betaHub := get(t, s, "/projects/beta")
-	mustContain(t, betaHub, "No knowledge yet")
-	if strings.Contains(betaHub.Body.String(), `<section id="twin">`) {
-		t.Error("an empty twin rendered a section")
-	}
+	mustContain(t, betaHub, "No knowledge or twin yet")
+	mustContain(t, get(t, s, "/projects/beta/twin"), "No docs yet")
 }
 
 func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
@@ -158,7 +157,7 @@ func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
 
 	// The root project's settings are fixed: one current segment each and
 	// nothing to submit.
-	cabinet := htmlSection(t, getBody(t, s, "/projects/"+project.RootID), `<div class="settings" id="actions" data-live>`, "</div>\n<")
+	cabinet := htmlSection(t, getBody(t, s, "/projects/"+project.RootID), `<div class="action-bar hub-settings" id="actions" data-live>`, "</div></div>")
 	if strings.Contains(cabinet, `type="submit"`) || strings.Count(cabinet, `aria-pressed="true"`) != 2 {
 		t.Fatalf("cabinet settings:\n%s", cabinet)
 	}
@@ -174,7 +173,7 @@ func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
 		hub := getBody(t, s, "/projects/alpha")
 		forms := map[string]url.Values{}
 		for field, want := range map[string]string{"mode": mode, "ship": ship} {
-			seg := htmlSection(t, hub, `<div class="setting" id="project-`+field+`">`, "</form>")
+			seg := htmlSection(t, hub, `<div class="setting-inline" id="project-`+field+`">`, "</form>")
 			if strings.Count(seg, `aria-pressed="true"`) != 1 || !strings.Contains(seg, `aria-pressed="true" title="`+html.EscapeString(tip(want))+`">`) {
 				t.Fatalf("%s current is not %s:\n%s", field, want, seg)
 			}
@@ -272,7 +271,7 @@ func TestProjectHubListsTwinDocsWithoutGitProvenance(t *testing.T) {
 
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	hub := get(t, s, "/projects/alpha")
-	mustContain(t, hub, `<a class="slug" href="/projects/alpha/twin/architecture">architecture</a>`)
+	mustContain(t, hub, `<a href="/projects/alpha/twin">Digital twin</a><span class="note">1 doc</span>`)
 
 	// What this pin protects is the history walk: provenance was a
 	// `git log -1` per twin doc, so the hub's git cost grew with the

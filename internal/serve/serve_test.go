@@ -109,7 +109,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		"/lore/widget-thing",                  // doc
 		"/projects",                           // projects_index
 		"/projects/alpha",                     // project_hub
-		"/projects/alpha/knowledge",           // knowledge_index
+		"/projects/alpha/knowledge",           // library_index
 		"/input",                              // input queue (empty state)
 		"/usage",                              // usage report (empty state)
 		"/search?q=fix",                       // search
