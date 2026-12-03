@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -35,12 +38,17 @@ var reviewTurns = func(root string, md *run.Metadata) (count int, reviewLast boo
 // reviewLoopSpent reports why the headless loop must stop kicking a
 // blocked review back to build, or "" when another round may run.
 // canvas is the review canvas, already known to be blocked. The
-// reviewer's escalation is read first — it is the judged exit, the cap
-// the mechanical one. A journal read error counts as spent: park rather
-// than spin.
-func reviewLoopSpent(root string, md *run.Metadata, canvas string) string {
-	if reviewGateEscalated(canvas) {
+// reviewer's escalation takes precedence over the in-process and journal
+// caps. A journal read error also counts as spent.
+func reviewLoopSpent(root string, md *run.Metadata, canvas string, rounds int) string {
+	if escalated, reason := reviewGateEscalation(canvas); escalated {
+		if reason != "" {
+			return "the reviewer escalated — " + reason
+		}
 		return "the reviewer escalated — another build round won't clear it"
+	}
+	if rounds >= maxReviewTurns {
+		return fmt.Sprintf("%d rounds in this cascade (cap %d)", rounds, maxReviewTurns)
 	}
 	n, _, err := reviewTurns(root, md)
 	if err != nil {
@@ -63,7 +71,11 @@ func reviewLoopSpent(root string, md *run.Metadata, canvas string) string {
 // run already has a question in front of the operator, and one open
 // ping per run stays the rule.
 func askSpentReview(root string, md *run.Metadata, reason string, stderr io.Writer) {
-	question := "Review stopped: " + reason + ". Reply with direction for one more review turn, or close the run."
+	last, _ := utf8.DecodeLastRuneInString(strings.TrimRight(reason, "\"'”’)]}"))
+	if !unicode.IsPunct(last) {
+		reason += "."
+	}
+	question := "Review stopped: " + reason + " Reply with direction for one more review turn, or close the run."
 	e, err := input.Ask(root, md.Project, md.ID, md.Project+"/"+md.ID, question, walkConsent())
 	if errors.Is(err, input.ErrOpenPing) {
 		moePrintf(stderr, "cascade: review: operator already has an open question on this run\n")
@@ -76,23 +88,26 @@ func askSpentReview(root string, md *run.Metadata, reason string, stderr io.Writ
 	moePrintf(stderr, "cascade: review: asked the operator %s/%s#%d\n", md.Project, md.ID, e.ID)
 }
 
-// reviewGateEscalated reports whether a review canvas closed
-// `{"status":"blocked","escalate":true}`. escalate only means something
-// on a blocked gate; every other reader sees the status alone, so an
-// escalated block still reads as blocked everywhere else.
-func reviewGateEscalated(canvas string) bool {
+// reviewGateEscalation reports whether the review gate explicitly
+// escalates and returns its optional single-line reason. A bad reason
+// still leaves a valid escalation.
+func reviewGateEscalation(canvas string) (escalated bool, reason string) {
 	payload, ok := stageGateJSON(canvas)
 	if !ok {
-		return false
+		return false, ""
 	}
 	var p struct {
-		Status   string `json:"status"`
-		Escalate bool   `json:"escalate"`
+		Status   string          `json:"status"`
+		Escalate bool            `json:"escalate"`
+		Reason   json.RawMessage `json:"reason"`
 	}
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return false
+	if err := json.Unmarshal(payload, &p); err != nil || p.Status != "blocked" || !p.Escalate {
+		return false, ""
 	}
-	return p.Status == "blocked" && p.Escalate
+	if err := json.Unmarshal(p.Reason, &reason); err != nil {
+		return true, ""
+	}
+	return true, strings.Join(strings.Fields(reason), " ")
 }
 
 // reviewLoopHold is the kick floor's leg for a run parked at a blocked
@@ -113,7 +128,7 @@ func reviewLoopHold(root string, md *run.Metadata) string {
 	if _, reviewLast, err := reviewTurns(root, md); err == nil && !reviewLast {
 		return ""
 	}
-	reason := reviewLoopSpent(root, md, canvas)
+	reason := reviewLoopSpent(root, md, canvas, 0)
 	if reason == "" || pendingInputOnRun(root, md) {
 		return ""
 	}

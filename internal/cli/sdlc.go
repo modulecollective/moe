@@ -529,7 +529,7 @@ const reviewCanvasSkeleton = `# Review
 {"status":"blocked"}
 ` + "```" + `
 
-Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the cascade; add "escalate": true when another build round won't clear it (a finding came back unrepaired, a class already in Rounds recurred, no net progress, or it needs a design change or operator decision). Non-blocking observations that shape verification can be recorded under Findings while leaving status "ready"; out-of-scope work worth doing later goes to the run's followups.md.
+Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the cascade. When another build round won't clear it, use ` + "`" + `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` + "`" + ` with a short plain-text reason naming this round's blocker or the operator decision. The cascade puts that reason in its question. Non-blocking observations that shape verification can be recorded under Findings while leaving status "ready". Out-of-scope work worth doing later goes to the run's followups.md.
 
 ## Findings
 

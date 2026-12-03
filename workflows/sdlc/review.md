@@ -75,8 +75,9 @@ problems, not a demand for perfect confidence.
 A headless ship cascade sends a blocked review back to build and then
 back to you, round after round, for as long as you keep saying build
 can fix it (up to ten review turns). When another build round won't
-clear the block, write `{"status":"blocked","escalate":true}` instead
-and the run parks for the operator. Escalate when:
+clear the block, write `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}`. The run parks and
+uses your short plain-text reason in the operator's question. Name this
+round's blocker or the decision the operator needs to make. Escalate when:
 
 - a finding you already raised came back unrepaired after a build round;
 - a finding is a new instance of a class already named in `## Rounds`.
@@ -108,7 +109,7 @@ ready canvas that leaves `Followups filed` on its placeholder.
 {"status":"blocked"}
 ```
 
-Allowed values: "ready" or "blocked" — this is the ship verdict the operator reads at the push prompt. Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the change leaving; add "escalate": true when another build round won't clear it. Non-blocking observations can be recorded under Findings while leaving status "ready"; out-of-scope work worth doing later goes to the run's followups.md.
+Allowed values: "ready" or "blocked". Use "blocked" for a known correctness, scope, maintainability, or reviewability problem that should stop shipment. When another build round won't clear it, use `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` with a short plain-text reason naming this round's blocker or the operator decision. Non-blocking observations belong in Findings and out-of-scope work worth doing later goes to the run's followups.md.
 
 ## Findings
 

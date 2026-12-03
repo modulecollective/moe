@@ -31,6 +31,16 @@ finding as last round, unrepaired.
 diff of foo.go; ran go test ./internal/foo.
 `
 
+const (
+	reviewReasonJSON = `" Retrying   a timed-out publish\n\tcan send the same invoice twice. "`
+	reviewReason     = "Retrying a timed-out publish can send the same invoice twice."
+	legacyEscalation = "the reviewer escalated — another build round won't clear it"
+)
+
+func reviewCanvasWithReason(reasonJSON string) string {
+	return strings.Replace(escalatedReviewCanvas, `"escalate":true}`, `"escalate":true,"reason":`+reasonJSON+"}", 1)
+}
+
 // stubReviewDispatch swaps openSdlcStage for one that, on each review
 // dispatch, optionally lands a review work-turn (as a real review turn
 // would) and rewrites the canvas to whatever next returns.
@@ -171,6 +181,7 @@ func TestReviewLoopJournalCap(t *testing.T) {
 func TestReviewLoopCountErrorParks(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+	seedLiveReviewRun(t, root, md)
 	writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
 	prev := reviewTurns
 	reviewTurns = func(string, *run.Metadata) (int, bool, error) { return 0, false, errors.New("boom") }
@@ -181,41 +192,74 @@ func TestReviewLoopCountErrorParks(t *testing.T) {
 	if code != 1 || len(*kicks) != 0 || !strings.Contains(stderr, "review turns could not be counted (boom)") {
 		t.Fatalf("code=%d kicks=%d stderr=%q, want a park naming the read error", code, len(*kicks), stderr)
 	}
+	want := "Review stopped: review turns could not be counted (boom). Reply with direction for one more review turn, or close the run."
+	if open := openPings(t, root, md); len(open) != 1 || open[0].Question != want {
+		t.Fatalf("open pings = %+v, want one with %q", open, want)
+	}
 }
 
 // TestReviewLoopInProcessBound: a review that blocks forever while the
 // journal count never grows (a round that lands no review turn) still
 // terminates, at the cap's worth of rounds in this call.
 func TestReviewLoopInProcessBound(t *testing.T) {
-	root := isolateCascadeMoeHome(t)
-	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
-	dispatches := stubReviewDispatch(t, root, md, false, func(int) string { return blockedReviewCanvas })
-	kicks := stubHeadlessKickback(t, 0, nil)
+	for _, tc := range []struct {
+		name, finalCanvas, wantReason, wantSentence string
+	}{
+		{"cap only", blockedReviewCanvas, "10 rounds in this cascade (cap 10)", "10 rounds in this cascade (cap 10)."},
+		{"escalation on final round", reviewCanvasWithReason(reviewReasonJSON), "the reviewer escalated — " + reviewReason, "the reviewer escalated — " + reviewReason},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := isolateCascadeMoeHome(t)
+			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+			seedLiveReviewRun(t, root, md)
+			writeStageCanvas(t, root, md, "review", blockedReviewCanvas)
+			dispatches := stubReviewDispatch(t, root, md, false, func(n int) string {
+				if n == maxReviewTurns {
+					return tc.finalCanvas
+				}
+				return blockedReviewCanvas
+			})
+			kicks := stubHeadlessKickback(t, 0, nil)
 
-	_, code, stderr := runReviewGate(t, md)
-	if code != 1 || len(*kicks) != maxReviewTurns || *dispatches != maxReviewTurns {
-		t.Fatalf("code=%d kicks=%d dispatches=%d, want 1, %d, %d", code, len(*kicks), *dispatches, maxReviewTurns, maxReviewTurns)
-	}
-	if !strings.Contains(stderr, "10 rounds in this cascade (cap 10)") {
-		t.Fatalf("stderr should name the in-process bound: %q", stderr)
+			_, code, stderr := runReviewGate(t, md)
+			if code != 1 || len(*kicks) != maxReviewTurns || *dispatches != maxReviewTurns {
+				t.Fatalf("code=%d kicks=%d dispatches=%d, want 1, %d, %d", code, len(*kicks), *dispatches, maxReviewTurns, maxReviewTurns)
+			}
+			if !strings.Contains(stderr, "cascade: review stays blocked: "+tc.wantReason+"\n") {
+				t.Fatalf("stderr should name %q: %q", tc.wantReason, stderr)
+			}
+			wantQuestion := "Review stopped: " + tc.wantSentence + " Reply with direction for one more review turn, or close the run."
+			if open := openPings(t, root, md); len(open) != 1 || open[0].Question != wantQuestion {
+				t.Fatalf("open pings = %+v, want one with %q", open, wantQuestion)
+			}
+		})
 	}
 }
 
 // TestReviewGateEscalateParse: escalate is read only on a blocked gate,
 // and never changes what the status-only readers see.
 func TestReviewGateEscalateParse(t *testing.T) {
-	readyEscalated := strings.Replace(escalatedReviewCanvas, `"status":"blocked"`, `"status":"ready"`, 1)
-	if reviewGateEscalated(readyEscalated) {
-		t.Error("escalate on a ready gate must be ignored")
+	withReason := reviewCanvasWithReason(reviewReasonJSON)
+	quotedGate := "\n## Quoted prior review\n\n````markdown\n" + reviewCanvasWithReason(`"An older blocker."`) + "````\n"
+	for _, tc := range []struct {
+		name, canvas string
+		escalated    bool
+		reason       string
+	}{
+		{name: "ready", canvas: strings.Replace(withReason, `"status":"blocked"`, `"status":"ready"`, 1)},
+		{name: "reason alone", canvas: strings.Replace(withReason, `"escalate":true,`, "", 1)},
+		{name: "non-boolean escalation", canvas: strings.Replace(withReason, `"escalate":true`, `"escalate":"true"`, 1)},
+		{name: "later quote cannot escalate", canvas: blockedReviewCanvas + quotedGate},
+		{name: "later quote cannot replace reason", canvas: withReason + quotedGate, escalated: true, reason: reviewReason},
+		{name: "later quote cannot supply reason", canvas: escalatedReviewCanvas + quotedGate, escalated: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if escalated, reason := reviewGateEscalation(tc.canvas); escalated != tc.escalated || reason != tc.reason {
+				t.Fatalf("escalation = %t, %q; want %t, %q", escalated, reason, tc.escalated, tc.reason)
+			}
+		})
 	}
-	if reviewGateEscalated(blockedReviewCanvas) {
-		t.Error("a plain blocked gate is not escalated")
-	}
-	if !reviewGateEscalated(escalatedReviewCanvas) {
-		t.Error("blocked + escalate must read as escalated")
-	}
-	if status, ok := stageGateStatus(escalatedReviewCanvas); !ok || status != "blocked" {
+	if status, ok := stageGateStatus(withReason); !ok || status != "blocked" {
 		t.Errorf("stageGateStatus = %q, %v; an escalated gate must still read blocked", status, ok)
 	}
 }
@@ -226,7 +270,7 @@ func TestReviewGateEscalateParse(t *testing.T) {
 func TestReviewEscalatedStillOffersInteractiveKickback(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeStageCanvas(t, root, md, "review", escalatedReviewCanvas)
+	writeStageCanvas(t, root, md, "review", reviewCanvasWithReason(reviewReasonJSON))
 	if _, blocked := cascadeStageBlocked(md, "review", io.Discard); !blocked {
 		t.Fatal("an escalated review must read as blocked to the kickback readers")
 	}
@@ -263,9 +307,16 @@ func TestSpentReviewAsksTheOperator(t *testing.T) {
 	for _, tc := range []struct {
 		name, canvas, reason string
 		prior                int
+		endMark              string
 	}{
-		{name: "escalated", canvas: escalatedReviewCanvas, reason: "the reviewer escalated — another build round won't clear it"},
-		{name: "cap", canvas: blockedReviewCanvas, prior: maxReviewTurns, reason: "review has run 10 times (cap 10)"},
+		{name: "multiline at journal cap", canvas: reviewCanvasWithReason(reviewReasonJSON), prior: maxReviewTurns, reason: "the reviewer escalated — " + reviewReason},
+		{name: "question mark", canvas: reviewCanvasWithReason(`"Which store owns the retry?"`), prior: 1, reason: "the reviewer escalated — Which store owns the retry?"},
+		{name: "no punctuation", canvas: reviewCanvasWithReason(`"Choose a retry policy"`), prior: 1, reason: "the reviewer escalated — Choose a retry policy", endMark: "."},
+		{name: "legacy", canvas: escalatedReviewCanvas, prior: 1, reason: legacyEscalation, endMark: "."},
+		{name: "blank", canvas: reviewCanvasWithReason(`" \n\t "`), prior: 1, reason: legacyEscalation, endMark: "."},
+		{name: "null", canvas: reviewCanvasWithReason("null"), prior: 1, reason: legacyEscalation, endMark: "."},
+		{name: "wrong type", canvas: reviewCanvasWithReason(`{"blocker":"duplicate invoice"}`), prior: 1, reason: legacyEscalation, endMark: "."},
+		{name: "cap", canvas: blockedReviewCanvas, prior: maxReviewTurns, reason: "review has run 10 times (cap 10)", endMark: "."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := isolateCascadeMoeHome(t)
@@ -283,14 +334,20 @@ func TestSpentReviewAsksTheOperator(t *testing.T) {
 			if len(open) != 1 {
 				t.Fatalf("open pings = %+v, want one; stderr=%q", open, stderr)
 			}
-			// One sentence, one line: the question repeats once per
-			// escalation, so it carries the reason and the two ways out only.
-			want := "Review stopped: " + tc.reason + ". Reply with direction for one more review turn, or close the run."
+			want := "Review stopped: " + tc.reason + tc.endMark + " Reply with direction for one more review turn, or close the run."
 			if open[0].Question != want || open[0].FirstLine() != want || open[0].AskedBy != "tele/fix-it" {
 				t.Fatalf("ping = %+v, want question %q asked by tele/fix-it", open[0], want)
 			}
-			if !strings.Contains(stderr, "cascade: review: asked the operator tele/fix-it#1") {
-				t.Fatalf("stderr should name the ask: %q", stderr)
+			if !strings.Contains(stderr, "cascade: review stays blocked: "+tc.reason+"\n") ||
+				!strings.Contains(stderr, "cascade: review: asked the operator tele/fix-it#1") {
+				t.Fatalf("stderr should name the reason and the ask: %q", stderr)
+			}
+			if hold := reviewLoopHold(root, md); hold != "is parked at a blocked review: "+tc.reason+" — answer its question, kick it back by hand, or close it" {
+				t.Fatalf("hold = %q, want reason %q", hold, tc.reason)
+			}
+			var out, errb bytes.Buffer
+			if code := runInputList(nil, &out, &errb); code != 0 || !strings.Contains(out.String(), "  tele/fix-it — "+want+"\n") {
+				t.Fatalf("input list: code=%d, stdout=%q, stderr=%q", code, out.String(), errb.String())
 			}
 		})
 	}
@@ -303,22 +360,68 @@ func TestSpentReviewKeepsAnExistingPing(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 	seedLiveReviewRun(t, root, md)
-	if _, err := input.Ask(root, md.Project, md.ID, "tele/pulse-one", "Which store?", ""); err != nil {
-		t.Fatal(err)
-	}
-	writeStageCanvas(t, root, md, "review", escalatedReviewCanvas)
 	kicks := stubHeadlessKickback(t, 0, nil)
+	writeStageCanvas(t, root, md, "review", escalatedReviewCanvas)
+	if _, code, stderr := runReviewGate(t, md); code != 1 {
+		t.Fatalf("first park: code=%d, stderr=%q", code, stderr)
+	}
+	original := openPings(t, root, md)
+	if len(original) != 1 {
+		t.Fatalf("open pings after first park = %+v, want one", original)
+	}
 
+	writeStageCanvas(t, root, md, "review", reviewCanvasWithReason(reviewReasonJSON))
 	steps, code, stderr := runReviewGate(t, md)
 	if code != 1 || len(*kicks) != 0 || len(steps) != 0 {
 		t.Fatalf("code=%d kicks=%d steps=%v, want the same park", code, len(*kicks), steps)
 	}
 	open := openPings(t, root, md)
-	if len(open) != 1 || open[0].Question != "Which store?" {
-		t.Fatalf("open pings = %+v, want only the original", open)
+	if len(open) != 1 || open[0] != original[0] {
+		t.Fatalf("open pings = %+v, want only the original %+v", open, original[0])
 	}
 	if !strings.Contains(stderr, "cascade: review: operator already has an open question on this run") {
 		t.Fatalf("stderr should name the existing question: %q", stderr)
+	}
+}
+
+func TestReviewLoopHoldReleasesOnOperatorInput(t *testing.T) {
+	for _, verb := range []string{"answer", "add"} {
+		t.Run(verb, func(t *testing.T) {
+			root := isolateCascadeMoeHome(t)
+			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+			trailerstest.SeedProject(t, root, md.Project)
+			seedLiveReviewRun(t, root, md)
+			commitReviewTurns(t, root, md, 1)
+			writeStageCanvas(t, root, md, "review", reviewCanvasWithReason(reviewReasonJSON))
+			stubHeadlessKickback(t, 0, nil)
+			if _, code, stderr := runReviewGate(t, md); code != 1 {
+				t.Fatalf("park: code=%d, stderr=%q", code, stderr)
+			}
+			wantHold := reviewLoopHold(root, md)
+			if !strings.Contains(wantHold, reviewReason) {
+				t.Fatalf("hold = %q, want the reviewer's reason", wantHold)
+			}
+
+			writeInput := runInputAdd
+			id := 2 // The open question stays first when adding a note.
+			if verb == "answer" {
+				writeInput = runInputAnswer
+				id = 1
+			}
+			var out, errb bytes.Buffer
+			if code := writeInput([]string{"tele/fix-it", "Keep the invoice ID stable."}, &out, &errb); code != 0 {
+				t.Fatalf("input %s: code=%d, stdout=%q, stderr=%q", verb, code, out.String(), errb.String())
+			}
+			if hold := reviewLoopHold(root, md); hold != "" {
+				t.Fatalf("hold after input %s = %q, want release", verb, hold)
+			}
+			if err := input.MarkDelivered(root, md.Project, md.ID, "review", []int{id}, ""); err != nil {
+				t.Fatal(err)
+			}
+			if hold := reviewLoopHold(root, md); hold != wantHold {
+				t.Fatalf("hold after delivery = %q, want %q", hold, wantHold)
+			}
+		})
 	}
 }
 
@@ -350,7 +453,7 @@ func TestUnspentReviewAsksNothing(t *testing.T) {
 		root := isolateCascadeMoeHome(t)
 		md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 		seedLiveReviewRun(t, root, md)
-		writeStageCanvas(t, root, md, "review", escalatedReviewCanvas)
+		writeStageCanvas(t, root, md, "review", reviewCanvasWithReason(reviewReasonJSON))
 		stubHeadlessKickback(t, 0, nil)
 		wf, _ := LookupWorkflow("sdlc")
 		var stdout, stderr bytes.Buffer
@@ -370,9 +473,10 @@ func TestCascadeFromGateSpentReviewAsks(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 	seedLiveReviewRun(t, root, md)
-	writeStageCanvas(t, root, md, "review", escalatedReviewCanvas)
+	canvas := reviewCanvasWithReason(reviewReasonJSON)
+	writeStageCanvas(t, root, md, "review", canvas)
 	writeStampedBuild(t, root, md)
-	stubReviewDispatch(t, root, md, false, func(int) string { return escalatedReviewCanvas })
+	stubReviewDispatch(t, root, md, true, func(int) string { return canvas })
 	kicks := stubHeadlessKickback(t, 0, nil)
 	pushes := stubPushFromCascade(t, 0, nil)
 
@@ -381,7 +485,17 @@ func TestCascadeFromGateSpentReviewAsks(t *testing.T) {
 	if code == 0 || res.shipped || len(*kicks) != 0 || len(*pushes) != 0 {
 		t.Fatalf("code=%d shipped=%v kicks=%d pushes=%d, want a park; stderr=%q", code, res.shipped, len(*kicks), len(*pushes), stderr.String())
 	}
-	if open := openPings(t, root, md); len(open) != 1 || open[0].AskedBy != "tele/fix-it" {
-		t.Fatalf("open pings = %+v, want the run's own question; stderr=%q", open, stderr.String())
+	open := openPings(t, root, md)
+	want := "Review stopped: the reviewer escalated — " + reviewReason + " Reply with direction for one more review turn, or close the run."
+	if len(open) != 1 || open[0].AskedBy != "tele/fix-it" || open[0].Question != want {
+		t.Fatalf("open pings = %+v, want question %q; stderr=%q", open, want, stderr.String())
+	}
+	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
+	if err != nil || snap.Questions["tele/fix-it"] != want {
+		t.Fatalf("dash questions = %v, err=%v, want %q", snap.Questions, err, want)
+	}
+	report := reportSlot(dashStatusReports(snap, nil, serveState{}, DashFilter{}), "questions")
+	if !strings.Contains(report.Message, "tele/fix-it: "+want) {
+		t.Fatalf("Rex question report = %+v, want %q", report, want)
 	}
 }

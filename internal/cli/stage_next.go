@@ -1172,19 +1172,14 @@ func cascadeStageGate(wf *Workflow, dispatcher cascadeDispatcher, md *run.Metada
 	}
 }
 
-// cascadeReviewLoopSpent is reviewLoopSpent for the cascade, plus the
-// in-process bound: the rounds this call has already run can't pass
-// the cap even if the journal count never grows. It returns the root it
-// resolved too, "" when there is none, so a spent park can ask in it.
+// cascadeReviewLoopSpent also returns the root it resolved, "" when
+// there is none, so a spent park can ask in it.
 func cascadeReviewLoopSpent(md *run.Metadata, canvas string, rounds int, stderr io.Writer) (root, reason string) {
 	root, err := findRoot(stderr)
 	if err != nil {
 		return "", "no bureaucracy root to count review turns in"
 	}
-	if rounds >= maxReviewTurns {
-		return root, fmt.Sprintf("%d rounds in this cascade (cap %d)", rounds, maxReviewTurns)
-	}
-	return root, reviewLoopSpent(root, md, canvas)
+	return root, reviewLoopSpent(root, md, canvas, rounds)
 }
 
 // cascadeStageBlocked reports whether stage's canvas closed with a

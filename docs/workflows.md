@@ -131,27 +131,28 @@ typed before the Ctrl-D still counts as the answer.
 above its menu. Review source changes with ordinary tools — `git diff`, an
 editor, a pager.
 
-**Blocked gates.** When a `review` session closes blocked, the gate kicks the
-run back rather than parking. Interactively the chain prompt becomes a kickback
-offer `[Y/n/d/x]`: `Y` (default) reopens `build` seeded with the blocking
-canvas, `d` kicks back to `design`, `n` parks, and `x` scuttles the run; after
-the fix, MoE re-offers the gate that blocked instead of walking forward.
-Headless ship cascades (`!!`, and serve's ship) kick back to `build` headlessly
-with the blocking canvas, re-dispatch review, and repeat until review passes,
-the reviewer writes `{"status":"blocked","escalate":true}` (another build round
-won't help), or the run's journal holds ten review turns; then it parks and asks
-you a question on the run, which shows wherever open questions do:
-`moe input list`, serve's input page, the dash and Rex. A sweep won't re-ride a
-run parked that way until you answer it (or push any note), kick it back by hand
-(uncapped), or close it; an answer buys one more review turn with your reply in
-its prompt. `!` and `!<stage>` take no recovery turn of their own: they stop at
-the blocked gate and fall through to that same chain prompt (headless, a
-back-pointing `kick back to fix` nudge prints instead).
+**Blocked gates.** When a `review` session closes blocked, the interactive
+chain prompt offers `[Y/n/d/x]`. `Y` (default) reopens `build` with the
+blocking canvas, `d` kicks back to `design`, `n` parks, and `x` scuttles the
+run. After the fix, MoE re-offers the gate that blocked. `!` and `!<stage>`
+stop at the blocked gate and fall through to that prompt, or print a
+`kick back to fix` nudge when headless.
 
-To see why a review escalated early, open its canvas with `moe sdlc cat
-<project>/<run> review`. The **Rounds** section records each completed round,
-including the reviewed commit, blocking finding count and defect classes. A
-reviewer can escalate when the same defect class returns.
+Headless ship cascades (`!!` and serve's ship) kick back to `build` with
+the blocking canvas, re-dispatch review, and repeat until review passes,
+the reviewer escalates, or the run's journal holds ten review turns. To
+escalate, the reviewer sets `"escalate":true` on a blocked gate and gives a
+short plain-text `"reason"` naming the blocker or decision. On escalation
+or at the cap, MoE parks and files a question shown by `moe input list`,
+serve's input page, the dash and Rex. The question includes the reviewer's
+reason on one line when supplied, and uses generic escalation wording for
+older gates without one. Answering or adding any note releases one more
+review turn. You can also kick the run back by hand or close it.
+
+Open the review canvas with `moe sdlc cat <project>/<run> review` for
+supporting evidence in **Findings** and **Rounds**. **Rounds** records
+each completed round's reviewed commit, blocking finding count and defect
+classes.
 
 A recorded blocked review also stops a fresh `moe sdlc push` on either route,
 including updates to an open PR. A ready review clears the block. To ship

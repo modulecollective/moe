@@ -16,7 +16,7 @@ import (
 //
 // The token lists come from the parsers: stageGateStatus and the
 // directory-form stamp check (canvasFileProblem), testGateShipNone,
-// review_loop's escalate field, reviewStageGate's Followups filed
+// review_loop's escalate and reason fields, reviewStageGate's Followups filed
 // check, writePRBodyFile's `## PR body` slice, the push skeleton, and
 // the harvest's followup grammar.
 func TestStagePromptsTeachEveryParsedToken(t *testing.T) {
@@ -26,7 +26,7 @@ func TestStagePromptsTeachEveryParsedToken(t *testing.T) {
 		"design": {`"status"`, "**blocked:**", "**ready:**", "**close:**", "## Design review"},
 		"build": {"code.md", "test.md", `{"status":"close"}`, `{"status":"ready","ship":"none"}`,
 			"`ready`", "(agent fills: …)", "What wasn't verified"},
-		"review": {`{"status":"ready"}`, `{"status":"blocked","escalate":true}`,
+		"review": {`{"status":"ready"}`, `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}`,
 			"## Findings", "## Rounds", "## Evidence Reviewed", "## Fixes applied", "## Followups filed"},
 		"push": {"## PR body", "## Ship readiness", "## Conflicts surfaced"},
 	}
