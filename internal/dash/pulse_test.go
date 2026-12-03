@@ -1,7 +1,6 @@
 package dash
 
 import (
-	"bytes"
 	"testing"
 	"time"
 )
@@ -16,51 +15,6 @@ func TestClockIsLocal(t *testing.T) {
 	if got := Clock(now); got != "Thu 26 Nov 14:07" {
 		t.Fatalf("Clock = %q, want the local wall clock", got)
 	}
-}
-
-func TestRenderPulseGolden(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
-	now := time.Date(2026, 11, 26, 14, 7, 0, 0, time.UTC)
-	last := &Row{Project: "_cabinet", Run: "pulse-2026-11-26-12", Workflow: PulseWorkflow, When: now.Add(-12 * time.Minute)}
-	for _, tc := range []struct {
-		name string
-		p    Pulse
-		want string
-	}{
-		{
-			name: "no serve",
-			p:    Pulse{},
-			want: "PULSE\n  serve not running\n\n",
-		},
-		{
-			name: "armed with last sweep",
-			p: Pulse{
-				Status: "serve armed · up 4m · rex · next 15m",
-				Last:   last,
-			},
-			want: "PULSE\n" +
-				"  serve armed · up 4m · rex · next 15m · last pulse 12m ago (pulse-2026-11-26-12)\n" +
-				"\n",
-		},
-		{
-			name: "paused, dead serve",
-			p: Pulse{
-				Status: "serve dead (pid 42) · stale 3h 0m",
-			},
-			want: "PULSE\n" +
-				"  serve dead (pid 42) · stale 3h 0m\n" +
-				"\n",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var buf bytes.Buffer
-			RenderPulse(&buf, now, tc.p)
-			if got := buf.String(); got != tc.want {
-				t.Fatalf("RenderPulse =\n%s\nwant\n%s", got, tc.want)
-			}
-		})
-	}
-
 }
 
 func TestLastPulsePicksTheNewestPulseRow(t *testing.T) {

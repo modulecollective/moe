@@ -147,9 +147,9 @@ cap, MoE parks and files a question shown by `moe input list`, serve's input
 page, the dash and Rex. The question is `Review stopped:` and the reason: the
 reviewer's on one line when supplied, generic escalation wording for older
 gates without one, or the cap reached. Where there is an answer box (the web
-run page, serve's input page, `moe ui`'s run details) a hint beside it says
-what a reply does. Answering or adding any note releases one more review turn.
-You can also kick the run back by hand or close it.
+run page, serve's input page) a hint beside it says what a reply does.
+Answering or adding any note releases one more review turn. You can also kick
+the run back by hand or close it.
 
 Open the review canvas with `moe sdlc cat <project>/<run> review` for
 supporting evidence in **Findings** and **Rounds**. **Rounds** records
@@ -206,8 +206,8 @@ dirty tree — warns and leaves the run open. sdlc only.
 
 Every invocation that runs workflow work — a stage, the next-stage prompt, a
 kick, a CI repair, a push — serves a small live endpoint for its run while it
-owns it. The board (`moe ui`, and the note `moe run list` prints) appends what
-that owner reports to the run's row, in brackets: `[agent running build 4m]`,
+owns it. The web board, and the note `moe run list` prints, append what that
+owner reports to the run's row, in brackets: `[agent running build 4m]`,
 `[waiting for operator]`, `[pause pending]`, `[handed off]`, `[owned · no live
 status]`. `moe control show <project>/<run>` prints the long form: owner and
 generation, phase and since when, why it is waiting, its continuation (`prompt`,
@@ -223,8 +223,8 @@ successor stay quiet. The badge describes automatic advancement, not who must
 act; explicit stage commands and controls keep their usual behavior. A
 confirmed live retry hides the previous badge until the owner returns to its
 next-stage decision or exits. An unreachable owner preserves the last authored
-result. UI/web run details and `moe control show` name the stage, gate problems
-and the canvas command for the explanation.
+result. Web run details and `moe control show` name the stage, gate problems and
+the canvas command for the explanation.
 
 Use these controls to steer a stageful run (SDLC today) from the terminal or
 the run's web page. The web page's action bar keeps each control in the same
@@ -238,12 +238,6 @@ moe control park    moe/change-auth   # have its current owner yield, once
 moe control finish  moe/change-auth   # ship it (!!) from its next boundary
 moe control resume  moe/change-auth   # release a hold; starts nothing
 ```
-
-`moe ui` puts all of this on one screen: the board with a selection, the
-selected run's `control show` facts below it, updated as the owner publishes,
-and the same controls as `:pause`, `:finish` and so on, alongside notes, answers
-and the run's Rex terminal (`t`). Its keys, search, layout and service logging
-are in [The console](reference.md#the-console-moe-ui).
 
 None of them interrupts an agent. The owner finishes the turn it is on — commit,
 transcript, input stamps, any recovery that turn needs — and acts at its next
@@ -290,8 +284,8 @@ replayed.
 
 ## MoE Conversation
 
-Select **chat** (`/chat`) on the web dashboard or type `:moe` inside `moe ui`.
-Both views share one conversation across projects through `moe serve`.
+Select **chat** (`/chat`) on the web dashboard. It holds one conversation across
+projects through `moe serve`.
 
 Ask about current work or a project's guidance and source. With an explicit
 request in your current message, you can file an idea, leave a note on a run,
@@ -307,10 +301,9 @@ through push using the project's PR or merge route. Run holds, ownership, quota
 and gates still apply. You can make these requests while automatic sweeps are
 unarmed or paused.
 
-To inspect a board read on the web, open the tool call's **Details** and expand
-**Output** or **Tool failed**. In the terminal, select the call's **Details**
-row and press Enter to see the result. **Tool failed** marks that call, and MoE
-can still finish its reply.
+To inspect a board read, open the tool call's **Details** and expand **Output**
+or **Tool failed**. **Tool failed** marks that call, and MoE can still finish
+its reply.
 
 Ask MoE, “Ship the batch support fix in my-project.” It can create a run or
 start an existing one. The conversation can show that work started and later
@@ -324,14 +317,12 @@ handed-off work, use the linked run's
 [controls](#seeing-and-steering-a-running-run). Use **Earlier** to load older
 turns and the arrow button to return to live output. A run page and a project
 hub carry a composer that sends to the same conversation, its message opening
-with the run or project. See [The console](reference.md#the-console-moe-ui) for
-terminal keys.
+with the run or project.
 
 If a send is unconfirmed, retry it to send the same text with the same identity.
 On the web, choose **Retry** or open **Not sent**, choose **Discard** and
 confirm. The next draft survives either choice, and accepted messages stay in
-history. Serve must be running to accept new messages. The terminal can still
-read committed history and retain local drafts while serve is stopped.
+history. Serve must be running to accept new messages.
 
 See [Original MoE Exchanges](reference.md#original-moe-exchanges) to find and
 read past messages and tool results, [Model
@@ -477,14 +468,13 @@ Where intents reach the robots:
   clause. Both bars are high and held in its stage guidance. A pulse never
   closes the same intent twice: after `moe intent reopen`, only the operator
   closes it again.
-- **The dash.** Open intents render in a standing `INTENTS` section above the
-  backlog on `moe ui`, and at the top of each project hub on `moe serve`
-  (bureaucracy-wide ones on the `_cabinet` hub), with the counts of linked work
-  open and landed and a `pulse` mark on one a pulse opened. The heading renders
-  even at zero: an empty list is itself a signal that the robots are running
-  unaimed. A closed intent is a finished goal and gets a `COMPLETED` row, noted
-  `closed by pulse` when it was; the web intent page lists its linked work and
-  offers reopen once it is closed.
+- **The dash.** Open intents render in a standing `INTENTS` section at the top
+  of each project hub on `moe serve` (bureaucracy-wide ones on the `_cabinet`
+  hub), with the counts of linked work open and landed and a `pulse` mark on one
+  a pulse opened. The heading renders even at zero: an empty list is itself a
+  signal that the robots are running unaimed. A closed intent is a finished goal
+  and gets a `COMPLETED` row, noted `closed by pulse` when it was; the web
+  intent page lists its linked work and offers reopen once it is closed.
 
 A link follows its work when an idea is promoted and to an `sdlc reopen`
 successor. Followups harvested from a linked run start unlinked: some serve the
@@ -536,19 +526,17 @@ chore it is the anti-flap on a judgment that over-fires).
 Every family shares the same guards: a chore never goes due while it is cooling
 down or already has an open run.
 
-All registrations appear in CHORES between INTENTS and BACKLOG on `moe ui`, and
-after INTENTS at the top of each project hub on the web. Due chores come first;
-the rest sort by project/name. Rows show an open run, a local cooldown
-eligibility time, a due reason, `judged — pulse decides`, or `not due`,
-alongside the condition or schedule. A judged row records no recent LLM
-verdict, and an eligibility time promises no execution time. A linked run keeps
-its ordinary run row; registrations count neither as active runs nor as backlog
-ideas. Project filters apply, while workflow filters omit registrations.
+All registrations appear in CHORES after INTENTS at the top of each project hub
+on the web. Due chores come first; the rest sort by project/name. Rows show an
+open run, a local cooldown eligibility time, a due reason, `judged — pulse
+decides`, or `not due`, alongside the condition or schedule. A judged row
+records no recent LLM verdict, and an eligibility time promises no execution
+time. A linked run keeps its ordinary run row; registrations count neither as
+active runs nor as backlog ideas.
 
-Select a chore in `moe ui` to inspect its full condition or trigger/cadence,
-cooldown, last completion, cooldown eligibility, linked run, workflow and seed
-prompt. Tab to the details pane and scroll to reach long text. Web rows link to
-the chore detail page and its open run. `moe chore list` remains due-only and
+Rows link to the chore's page and its open run. The page shows the full
+condition or trigger/cadence, cooldown, last completion, cooldown eligibility,
+linked run, workflow and seed prompt. `moe chore list` remains due-only and
 omits judged chores; `moe chore check` dry-runs all families.
 
 Manage definitions and open runs from the CLI:
@@ -570,18 +558,14 @@ recovery after a refused save. Removing a definition leaves an existing run
 intact; it retires the registration.
 
 On the web, use the project's `new chore` link to create a definition. A chore's
-page offers edit, delete from the edit page, and open-now. In `moe ui`, use
-`:new-chore <project>/<name>` to create one, or select a CHORES row and use `e`
-or `:edit` to edit, `:delete` to remove, and `o` or `:open` to open its run now.
-Save the console form with `Ctrl-S`; see the [console
-reference](reference.md#the-console-moe-ui) for details.
+page offers edit, delete from the edit page, and open-now.
 
 `moe chore open` refuses if the chore isn't due, already has an open run, or is
 cooling down. Pass `--now` to open it anyway when it's cooling down or not yet
-due — it still refuses if a run is already open. Web and console open-now also
-waive due-ness and cooldown, refuse an already-open run, and start no agent.
-Work starts through a later eligible [armed sweep](#the-heartbeat) or an
-explicit terminal stage command.
+due — it still refuses if a run is already open. Web open-now also waives
+due-ness and cooldown, refuses an already-open run, and starts no agent. Work
+starts through a later eligible [armed sweep](#the-heartbeat) or an explicit
+terminal stage command.
 
 You can also edit a definition's files directly or use an sdlc run: a stage's
 per-turn commit picks up `projects/<project>/chores/`, so
@@ -795,10 +779,9 @@ accompany an idea into its eventual run. A note neither tags an untagged idea
 nor advances a stage.
 
 Delivery is once. A pending note reaches exactly one *successful* turn, then
-lives on the web run page and in the selected item's details in
-[`moe ui`](reference.md#the-console-moe-ui) as saved history. The canvas
-that turn writes is where durable direction is supposed to persist. A turn that
-fails marks nothing, so the next attempt redelivers.
+lives on the web run page as saved history. The canvas that turn writes is where
+durable direction is supposed to persist. A turn that fails marks nothing, so
+the next attempt redelivers.
 
 An open question appears on the dash as `· ask?` and in `moe input list`.
 The web side nav's **Input** entry carries the open count and leads to the
@@ -838,10 +821,9 @@ server](reference.md#the-server-moe-serve) covers hosting.
 `moe serve unpause` clears it; `moe serve status` reports it. The commands work
 with serve stopped. Pausing an active pause is a no-op. On the web, every page's
 side nav shows "Sweeps paused" while it holds and links to `/serve`, where the
-**Automatic sweeps** switch pauses and unpauses and reports a read error. In
-`moe ui`, use `:serve pause`, `:serve unpause`, or `:serve status` without a
-selected run. Refresh observes remote writes. Stale web and UI controls refuse
-and show current state.
+**Automatic sweeps** switch pauses and unpauses and reports a read error.
+Refresh observes remote writes. A stale web control refuses and shows current
+state.
 
 A pause caps admission of new automatic sweeps: an already-admitted survey and
 its selected ride may finish. It does not stop current work, arm serve, clear
@@ -852,21 +834,19 @@ reap/GC hygiene. The pause is kept in the tracked root
 [`overrides.json`](reference.md#model-stylesheet); malformed or unreadable state
 holds automatic starts and reports an error.
 
-Both surfaces show what the heartbeat is doing. `moe ui` opens its board with a
-PULSE section: it reads the snapshot serve keeps on disk and carries its status
-on the section's first line — armed or not, how long it has been up, when the
-next tick lands. The same line reports `N unpushed` while commits are waiting
-and `push failing 12m · 3 unpushed` when origin is refusing; the Console logs
-git's reason. An empty queue stays quiet. A merge, cherry-pick, revert or rebase
-stopped in the bureaucracy root reads `rebase paused` (or the operation's name)
-ahead of the queue, and the Console names the way out, because every moe commit
-refuses until it is finished or aborted. The count and the pause come from git
-at render, so they are honest about a serve that has crashed or was never
-running; the rest comes from the pusher's own record. On the web every page's
-side nav shows serve's state with the same facts, and `/serve`'s status line
-adds the uptime and host; the Board's status line leaves them to the nav and
-leads with the project counts. Pages update while visible and on return to the
-tab. Without JavaScript, reload refreshes status. The nav status links to
+The web shows what the heartbeat is doing. Every page's side nav reads the
+snapshot serve keeps on disk and carries its status — armed or not, when the
+next tick lands — and `/serve`'s status line adds the uptime and host; the
+Board's status line leaves them to the nav and leads with the project counts.
+The status reports `N unpushed` while commits are waiting and `push failing 12m
+· 3 unpushed` when origin is refusing; `/serve` shows git's reason. An empty
+queue stays quiet. A merge, cherry-pick, revert or rebase stopped in the
+bureaucracy root reads `rebase paused` (or the operation's name) ahead of the
+queue, and `/serve` names the way out, because every moe commit refuses until it
+is finished or aborted. The count and the pause come from git at render, so
+they are honest about a serve that has crashed or was never running; the rest
+comes from the pusher's own record. Pages update while visible and on return to
+the tab. Without JavaScript, reload refreshes status. The nav status links to
 `/serve` for the trace of recent tick decisions and failed sweep output tails.
 Repeated identical tick decisions can share one row, dated by the latest tick
 and showing the count and first occurrence (for example, `48 ticks, first 4h
@@ -931,12 +911,12 @@ retry dates inert. Pure quota deferral leaves survey cursors, PR
 acknowledgements and the failure streak where they were and sends no routine
 exit webhook. A fully clean sweep resets the failure history.
 
-`moe ui`'s PULSE section and the web Board's status line show the recorded
-backend/model, waiting reason, local eligibility time and last real pulse link,
-including after a restart. At expiry it reports eligibility for a quota recheck.
-The countdown gives the next check time. A global pause or an unarmed heartbeat
-takes precedence over quota when explaining why a sweep is waiting. The web
-status refresh updates this evidence in place.
+The web Board's status line shows the recorded backend/model, waiting reason,
+local eligibility time and last real pulse link, including after a restart. At
+expiry it reports eligibility for a quota recheck. The countdown gives the next
+check time. A global pause or an unarmed heartbeat takes precedence over quota
+when explaining why a sweep is waiting. The web status refresh updates this
+evidence in place.
 
 Failure cools itself off: consecutive failed sweeps back the one sweep off
 exponentially, so a dead network or unavailable quota interface does not mint a
@@ -1032,8 +1012,7 @@ on its own only holds the PR while delivery is pending. Manual merge and
 close on GitHub still reconcile normally.
 
 Use `moe control release-merge <project>/<run>` to let the next eligible tick
-merge. Both controls work with serve stopped. The web run page, shared chat
-and the terminal board's `:hold-merge [reason]` and `:release-merge` commands
+merge. Both controls work with serve stopped. The web run page and shared chat
 also take these actions. A release from a view or chat names the hold it was
 shown. If an automatic merge already owns the run, the control reports
 contention. A merge request already received by GitHub can still finish.
@@ -1042,9 +1021,8 @@ Per project, `moe project mode <id> paused|auto` caps what an armed heartbeat
 may start. Bangs, stage verbs, a hand-typed `moe pulse new --dynamic` and
 explicit conversation requests carry the operator's consent in every mode.
 Serve's **advance mark** records the stage you just read as done. Paused
-projects are counted on the PULSE line of `moe ui` and in the web side nav's
-serve status. Change a project's mode or ship route on its hub; the Projects
-index only shows both as badges.
+projects are counted in the web side nav's serve status. Change a project's mode
+or ship route on its hub; the Projects index only shows both as badges.
 
 [Project mode and ship route](reference.md#project-mode-and-ship-route) lists
 each value, the per-invocation overrides and where the setting is stored.

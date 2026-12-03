@@ -32,21 +32,19 @@ func TestChoresStandingSection(t *testing.T) {
 	if got, want := strings.Join(order, ","), "moe/north-star,moe/z-due,other/a-due,moe/a-judged,moe/b-idle,moe/an-idea"; got != want {
 		t.Fatalf("order %s, want %s", got, want)
 	}
-	var out strings.Builder
-	positions := RenderIndexedRows(&out, now, rows, 2, 0)
-	lines := strings.Split(out.String(), "\n")
-	for i, pos := range positions {
-		if pos < 0 || !strings.Contains(lines[pos], rows[i].Project+"/"+rows[i].Run) {
-			t.Fatalf("row %d at %d", i, pos)
-		}
+	buckets := map[Bucket]int{}
+	notes := map[string]string{}
+	for _, r := range rows {
+		buckets[r.Bucket]++
+		notes[r.Project+"/"+r.Run] = r.Note
 	}
-	for _, s := range []string{"CHORES (4)", "BACKLOG (1)", "judged — pulse decides · when docs change", "due — cadence · every 30d"} {
-		if !strings.Contains(out.String(), s) {
-			t.Fatalf("missing %q:\n%s", s, out.String())
-		}
+	if buckets[BucketIntents] != 1 || buckets[BucketChores] != 4 || buckets[BucketBacklog] != 1 {
+		t.Fatalf("buckets %v", buckets)
 	}
-	if !(strings.Index(out.String(), "INTENTS") < strings.Index(out.String(), "CHORES") && strings.Index(out.String(), "CHORES") < strings.Index(out.String(), "BACKLOG")) {
-		t.Fatal("section order")
+	for key, want := range map[string]string{"moe/a-judged": "judged — pulse decides · when docs change", "moe/z-due": "due — cadence · every 30d"} {
+		if notes[key] != want {
+			t.Fatalf("%s note %q, want %q", key, notes[key], want)
+		}
 	}
 	if Live(rows) {
 		t.Fatal("chore rows read as live")
@@ -70,10 +68,5 @@ func TestChoresStandingSection(t *testing.T) {
 		if r.Bucket == BucketChores {
 			t.Fatal("workflow filter", r)
 		}
-	}
-	out.Reset()
-	RenderIndexedRows(&out, now, nil, 0, 0)
-	if !strings.Contains(out.String(), "CHORES (0)\n  (none)") {
-		t.Fatalf("empty section: %s", out.String())
 	}
 }

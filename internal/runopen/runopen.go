@@ -744,16 +744,7 @@ var ErrCaptureChanged = errors.New("runopen: capture changed since it was opened
 // the destination's design stage and must not be rewritten through
 // this path).
 func EditCapture(root, projectID, slug, body string) error {
-	return editCapture(root, projectID, slug, nil, "", "", body, nil, false)
-}
-
-// EditCaptureChecked is EditCapture for an editor held open a while (moe
-// ui): it writes only if the canvas still reads expected, the body the
-// editor started from, and no session holds the capture. Otherwise it
-// returns ErrCaptureChanged, ErrNotCapture or the reservation error and
-// writes nothing.
-func EditCaptureChecked(root, projectID, slug, expected, body string) error {
-	return editCapture(root, projectID, slug, &expected, "", "", body, nil, false)
+	return editCapture(root, projectID, slug, "", "", body, nil, false)
 }
 
 // editCapture is the one writer behind both: read, validate, write and
@@ -764,10 +755,10 @@ func EditCaptureWithOrigin(root, projectID, slug, workflow, revision, body strin
 	if revision == "" {
 		return refusal.Mark(ErrCaptureChanged)
 	}
-	return editCapture(root, projectID, slug, nil, workflow, revision, body, origin, recoverOnly)
+	return editCapture(root, projectID, slug, workflow, revision, body, origin, recoverOnly)
 }
 
-func editCapture(root, projectID, slug string, expected *string, workflow, revision, body string, origin *actionorigin.Origin, recoverOnly bool) error {
+func editCapture(root, projectID, slug string, workflow, revision, body string, origin *actionorigin.Origin, recoverOnly bool) error {
 	bound, err := origin.Bind(struct{ Kind, Project, Slug, Workflow, Revision, Body string }{"edit-capture", projectID, slug, workflow, revision, body})
 	if err != nil {
 		return err
@@ -801,11 +792,11 @@ func editCapture(root, projectID, slug string, expected *string, workflow, revis
 		if err != nil {
 			return err
 		}
-		if expected != nil || revision != "" {
+		if revision != "" {
 			if err := session.RequireUnreserved(root, projectID, slug); err != nil {
 				return err
 			}
-			if (expected != nil && string(prev) != *expected) || (revision != "" && revision != fmt.Sprintf("%x", sha256.Sum256(prev))) {
+			if revision != fmt.Sprintf("%x", sha256.Sum256(prev)) {
 				return refusal.Mark(ErrCaptureChanged)
 			}
 		}

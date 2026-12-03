@@ -28,8 +28,8 @@ import (
 // from.
 //
 // This is the one model both surfaces read. The web dash renders it from
-// memory on page load; `moe ui` reads the JSON snapshot serve keeps at
-// <root>/.moe/serve.json (see writeSnapshot).
+// memory on page load; the CLI (chat's board context) reads the JSON
+// snapshot serve keeps at <root>/.moe/serve.json (see writeSnapshot).
 //
 // Runtime state, not history. It resets on restart, exactly like the
 // gate's own cursors — a fresh serve has honestly never looked, and
@@ -85,7 +85,7 @@ type activityProject struct {
 	// held is the last tick's HeartbeatDecision.Held: a stand-down worth
 	// a row on /serve rather than a tally mark. Runtime-only, like the
 	// rest of this struct — it never reaches the state file, because the
-	// CLI dash's earned rows stay sweeping/cooling/failed.
+	// CLI's readers see only sweeping/cooling/failed.
 	held bool
 	// runID is the pulse run the current-or-last sweep minted, learned
 	// from the child's emit file — lazily while the sweep is live, and at
@@ -383,7 +383,7 @@ func (a *activity) nextTick() time.Time {
 // ActivitySnapshot is the JSON serve keeps at <root>/.moe/serve.json:
 // the activity record minus the per-child output tails.
 //
-// The file is the terminal board's whole transport. `moe ui` would need a
+// The file is the CLI's whole transport. A CLI reader would need a
 // record like this to *discover* a running serve before it could probe
 // one over HTTP, so the record might as well carry the payload: one
 // writer, one reader, no HTTP client in the CLI, no new API surface, and
@@ -533,7 +533,7 @@ func ActivityPath(root string) string {
 
 // ReadActivitySnapshot reads the state file. ok is false when no serve
 // has written one — the ordinary case for an operator who doesn't run
-// serve, and the case that keeps `moe ui`'s PULSE section quiet about
+// serve, and the case that keeps chat's board context quiet about
 // serve. A file that exists but won't parse is an error: a truncated write
 // is worth a word rather than a silently missing panel.
 func ReadActivitySnapshot(root string) (snap ActivitySnapshot, ok bool, err error) {

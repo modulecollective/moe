@@ -10,11 +10,16 @@ import (
 )
 
 // RexStatusEnabled checks the destination, not stdin. Inherited Rex context
-// inside a multiplexer does not prove that OSC reports reach Rex.
+// inside a multiplexer does not prove that OSC reports reach Rex. A child
+// serve launched reports only when serve hosted it in a Rex pane
+// (MOE_LAUNCH_HOST=rex): a local-pty child or a conversation agent never
+// reaches a Rex pane, and any Rex variables it inherited name someone
+// else's.
 func RexStatusEnabled(w io.Writer) bool {
 	term := os.Getenv("TERM")
+	serveChild := os.Getenv("MOE_SERVE_AGENT") == "1" && os.Getenv("MOE_LAUNCH_HOST") != "rex"
 	return IsTTY(w) && os.Getenv("REX_BLOCK") != "" && os.Getenv("REX_SESSION") != "" &&
-		os.Getenv("MOE_SERVE_AGENT") != "1" && os.Getenv("TMUX") == "" && os.Getenv("STY") == "" &&
+		!serveChild && os.Getenv("TMUX") == "" && os.Getenv("STY") == "" &&
 		!strings.HasPrefix(term, "tmux") && !strings.HasPrefix(term, "screen")
 }
 

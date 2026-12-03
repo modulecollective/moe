@@ -13,10 +13,10 @@ import (
 )
 
 // `moe run list` is the board's run rows as plain text: the read an agent
-// or a script takes where `moe ui` refuses a non-terminal stdout. One
-// tab-separated line per run, no header, colour or ages, so the output is
-// stable to read and to diff. Rows and notes come from the same gather
-// moe ui paints, so the list and the board cannot disagree.
+// or a script takes. One tab-separated line per run, no header, colour or
+// ages, so the output is stable to read and to diff. Rows and notes come
+// from the same gather the web board renders, so the list and the board
+// cannot disagree.
 func init() {
 	g := NewCommandGroup("run", "runs across the bureaucracy")
 	g.Register(&Command{Shared: []sharedOperation{runListOperation},

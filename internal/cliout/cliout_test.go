@@ -56,9 +56,3 @@ func TestIsTTYRejectsDevNull(t *testing.T) {
 		t.Fatalf("IsTTY(%s) = true; expected false", os.DevNull)
 	}
 }
-
-func TestTerminalSizeRejectsNonTerminal(t *testing.T) {
-	if _, _, err := TerminalSize(unwrapWriter{w: io.Discard}); err == nil {
-		t.Fatal("TerminalSize(wrapped io.Discard) succeeded; expected sizing-unavailable error")
-	}
-}

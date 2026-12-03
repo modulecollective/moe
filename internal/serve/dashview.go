@@ -269,8 +269,8 @@ type servePanelVM struct {
 	Paused int
 	// Failing counts the project rows whose last sweep failed.
 	Failing int
-	// Cluster is the serve status the dash's PULSE section leads with —
-	// the same line, byte for byte, that the CLI dash's section carries.
+	// Cluster is the serve status the PULSE line leads with — the same
+	// line, byte for byte, that chat's board context carries.
 	Cluster string
 	// Push is the drain to origin: the item that rides the cluster, and
 	// the row the panel spends when the push is being refused. Item is
@@ -593,7 +593,7 @@ func eventRunURL(ev activityEvent) string {
 }
 
 // dashVM is the data the dash template renders against. Same five
-// buckets as the CLI dash; COMPLETED arrives pre-capped so the template
+// buckets as dash.BuildRows; COMPLETED arrives pre-capped so the template
 // needs no slice math.
 type dashVM struct {
 	rowBuckets

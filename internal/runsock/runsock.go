@@ -17,9 +17,8 @@
 // that the run finished, and never permission to start a replacement.
 //
 // The wire is newline-terminated JSON frames of at most 64 KiB. status
-// and control are one request and one reply per connection; watch is one
-// request and then a stream of full snapshots (watch.go). Every reply is
-// checked for the protocol version and the identity it describes.
+// and control are one request and one reply per connection. Every reply
+// is checked for the protocol version and the identity it describes.
 // Durable state (control.json, trailers) is what correctness rests on;
 // this is the live overlay.
 package runsock
@@ -172,7 +171,7 @@ func Path(dir string, id Identity) string {
 }
 
 // Server is one owner's endpoint. Publish status through Update; set
-// Submit to persist control requests.
+// Submit to persist control requests; Observe follows the published status.
 type Server struct {
 	id   Identity
 	path string
@@ -186,13 +185,12 @@ type Server struct {
 
 	dispatch sync.Mutex
 
-	mu     sync.Mutex
-	status Status
-	conns  map[net.Conn]struct{}
-	subs   map[*subscriber]struct{}
-	done   chan struct{} // closed by Close; wakes idle watchers
-	closed bool
-	wg     sync.WaitGroup
+	mu      sync.Mutex
+	status  Status
+	observe func(st Status, closed bool)
+	conns   map[net.Conn]struct{}
+	closed  bool
+	wg      sync.WaitGroup
 }
 
 // Listen binds id's endpoint under dir. The caller must hold the run's
@@ -227,7 +225,7 @@ func Listen(dir string, id Identity, initial Status) (*Server, error) {
 	if st.PhaseSince.IsZero() {
 		st.PhaseSince = now
 	}
-	s := &Server{id: id, path: p, ln: ln, conns: map[net.Conn]struct{}{}, subs: map[*subscriber]struct{}{}, done: make(chan struct{}), status: st}
+	s := &Server{id: id, path: p, ln: ln, conns: map[net.Conn]struct{}{}, status: st}
 	s.wg.Add(1)
 	go s.accept()
 	return s, nil
@@ -249,7 +247,26 @@ func (s *Server) Update(change func(*Status)) {
 	}
 	s.status.Revision++
 	s.status.UpdatedAt = now
-	s.notifyLocked()
+	if s.observe != nil {
+		s.observe(s.status, false)
+	}
+}
+
+// Observe sets fn to follow the published status: it is called at once
+// with the current snapshot, then with every snapshot Update publishes,
+// in publish order, and once more with closed true when the endpoint
+// closes. fn runs under the status lock, so it must not block or call
+// back into the Server. A closed Server never calls it.
+func (s *Server) Observe(fn func(st Status, closed bool)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.observe = fn
+	if fn != nil {
+		fn(s.status, false)
+	}
 }
 
 // Checkpoint runs fn under the dispatch lock. fn reads the control
@@ -283,9 +300,11 @@ func (s *Server) Close() error {
 		return nil
 	}
 	s.closed = true
-	close(s.done)
 	for c := range s.conns {
 		c.Close()
+	}
+	if s.observe != nil {
+		s.observe(s.status, true)
 	}
 	s.mu.Unlock()
 	err := s.ln.Close()
@@ -349,8 +368,6 @@ func (s *Server) handle(c net.Conn) {
 	case "status":
 		snap := s.Snapshot()
 		answer(reply{OK: true, Status: &snap})
-	case "watch":
-		s.serveWatch(c)
 	case "control":
 		if f.Control == nil || s.Submit == nil {
 			answer(reply{Error: "no control request", ControlError: controlFailed})
@@ -448,6 +465,16 @@ func roundTrip(ctx context.Context, dir string, id Identity, f frame) (_ reply, 
 		return r, fmt.Errorf("runsock: reply from %s is incomplete", id)
 	}
 	return r, nil
+}
+
+func checkReply(id Identity, r reply) error {
+	if r.Version != Version {
+		return fmt.Errorf("runsock: reply from %s speaks protocol version %d, not %d", id, r.Version, Version)
+	}
+	if r.Status != nil && r.Status.Identity != id {
+		return fmt.Errorf("runsock: reply for %s carries status for %s in %s", id, r.Status.Identity, r.Status.Identity.Root)
+	}
+	return nil
 }
 
 // ReadStatus asks id's owner for one snapshot.

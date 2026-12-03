@@ -1,11 +1,7 @@
 package dash
 
 import (
-	"fmt"
-	"io"
 	"time"
-
-	"github.com/modulecollective/moe/internal/cliout"
 )
 
 // PulseWorkflow is the survey's workflow id, as BuildRows records it on
@@ -13,19 +9,9 @@ import (
 const PulseWorkflow = "pulse"
 
 // Clock is the board's top-line timestamp in the box's local zone:
-// "Thu 26 Nov 14:07". Both dashes' first line is the logo and this.
+// "Thu 26 Nov 14:07".
 func Clock(now time.Time) string {
 	return now.Local().Format("Mon 2 Jan 15:04")
-}
-
-// Pulse is the survey state and last sweep. The caller supplies serve
-// status; the board supplies the last sweep.
-type Pulse struct {
-	// Status is the serve cluster line; empty renders "serve not running".
-	Status string
-	Quota  string
-	// Last is the newest pulse run on the board, if any.
-	Last *Row
 }
 
 // LastPulse returns the newest pulse run among rows. Rows carry each
@@ -59,22 +45,4 @@ func mintedAfter(a, b string) bool {
 		return len(a) > len(b)
 	}
 	return a > b
-}
-
-// RenderPulse writes the PULSE section the terminal boards open with:
-// the serve state, quota admission and last completed sweep.
-func RenderPulse(w io.Writer, now time.Time, p Pulse) {
-	cliout.Printf(w, "PULSE\n")
-	status := p.Status
-	if status == "" {
-		status = "serve not running"
-	}
-	if p.Last != nil {
-		status += fmt.Sprintf(" · last pulse %s (%s)", HumanAgo(now, p.Last.When), p.Last.Run)
-	}
-	fmt.Fprintf(w, "  %s\n", status)
-	if p.Quota != "" {
-		fmt.Fprintf(w, "  %s\n", p.Quota)
-	}
-	fmt.Fprintln(w)
 }

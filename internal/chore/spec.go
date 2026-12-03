@@ -223,8 +223,7 @@ func (s *Spec) field(key string) *string {
 }
 
 // Text is the chore as one editable document — the header keys, a
-// `---` line, then the prompt verbatim — for $EDITOR and the moe ui
-// editor. Every key is written, blank when unset, so the form shows
+// `---` line, then the prompt verbatim — for $EDITOR. Every key is written, blank when unset, so the form shows
 // what can be set. It is an editor-buffer format only; on disk the
 // chore stays chore.json + prompt.md.
 func (s Spec) Text() string {
@@ -293,7 +292,7 @@ func Update(root, projectID, name string, s Spec) error {
 	return write(root, projectID, name, nil, s, false, choreEffect{})
 }
 
-// UpdateChecked is Update for an editor held open a while (moe ui): it
+// UpdateChecked is Update for an editor held open a while ($EDITOR): it
 // writes only if the definition on disk still equals expected, the one
 // the editor started from, and otherwise returns ErrChanged.
 func UpdateChecked(root, projectID, name string, expected, s Spec) error {

@@ -23,7 +23,7 @@ type DashSnapshot struct {
 	ActiveProjects int
 	// Histogram is the trailing-HistMaxDays daily run-activity window,
 	// oldest→newest, projected from the journal index relative to now.
-	// The terminal and web boards select a window that fits their width.
+	// The web board selects a window that fits its width.
 	Histogram []int
 	// Questions are keyed by project/run, independently of rendered rows:
 	// a run may appear twice, and an open question never holds execution.
@@ -35,12 +35,11 @@ type DashSnapshot struct {
 	Observations map[string]RunObservation
 	// Runs is the scanned metadata, keyed by project/run.
 	Runs map[string]*run.Metadata
-	// Chores retains the evaluated definitions used by rows, keyed by project/name.
-	Chores map[string]chore.State
 }
 
 // DashFilter is the board's --project / --workflow pair, so the gatherer
-// is reached identically from `moe ui`, `moe run list` and `moe serve`.
+// is reached identically from `moe run list`, chat's board context and
+// `moe serve`.
 type DashFilter struct {
 	ProjectFilter  string
 	WorkflowFilter string
@@ -55,10 +54,6 @@ type DashFilter struct {
 // (`LookupWorkflow` / `NextKindDone`) and `internal/dash` deliberately
 // stays free of that plumbing.
 func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnapshot, error) {
-	return gatherDashSnapshot(root, now, filter, nil)
-}
-
-func gatherDashSnapshot(root string, now time.Time, filter DashFilter, cached liveLookup) (DashSnapshot, error) {
 	mds, err := run.Scan(root)
 	if err != nil {
 		return DashSnapshot{}, err
@@ -126,7 +121,6 @@ func gatherDashSnapshot(root string, now time.Time, filter DashFilter, cached li
 		nextByRun[md.Project+"/"+md.ID] = dec
 	}
 	var choreInputs []dash.ChoreInput
-	choreStates := map[string]chore.State{}
 	if filter.WorkflowFilter == "" {
 		defs, err := chore.LoadAll(root)
 		if err != nil {
@@ -136,7 +130,6 @@ func gatherDashSnapshot(root string, now time.Time, filter DashFilter, cached li
 			if filter.ProjectFilter != "" && s.Definition.Project != filter.ProjectFilter {
 				continue
 			}
-			choreStates[s.Definition.Key()] = s
 			choreInputs = append(choreInputs, dash.ChoreInput{
 				Project: s.Definition.Project,
 				Name:    s.Definition.Name,
@@ -203,7 +196,7 @@ func gatherDashSnapshot(root string, now time.Time, filter DashFilter, cached li
 		return DashSnapshot{}, err
 	}
 
-	observations := observeRows(root, rows, mds, now, cached, progressByRun, idx)
+	observations := observeRows(root, rows, mds, now, progressByRun, idx)
 
 	projectCount, err := dash.CountProjects(root)
 	if err != nil {
@@ -227,7 +220,6 @@ func gatherDashSnapshot(root string, now time.Time, filter DashFilter, cached li
 		SessionError:   sessionErr,
 		Observations:   observations,
 		Runs:           runsByKey(mds),
-		Chores:         choreStates,
 	}, nil
 }
 
@@ -263,7 +255,7 @@ func sessionBranchTips(root string) map[string]time.Time {
 
 // dailyRunCounts projects the journal index's daily run-activity onto the
 // trailing HistMaxDays window ending at now (UTC), oldest→newest, so
-// each surface can slice the strip it charts (trailingDays). An
+// the web board can slice the strip it charts. An
 // empty projectFilter reads the global idx.DailyRunCount; otherwise it
 // reads that project's slice — a project with no recent activity (nil
 // inner map) reads as all-zero, which collapses to the (quiet) state.
@@ -280,11 +272,6 @@ func dailyRunCounts(idx *run.JournalIndex, now time.Time, projectFilter string) 
 		counts[i] = daily[day]
 	}
 	return counts
-}
-
-// trailingDays is the newest n of counts (all of them when shorter).
-func trailingDays(counts []int, n int) []int {
-	return counts[max(len(counts)-n, 0):]
 }
 
 // GatherRunRow returns the dash.Row for a single run, computed the same

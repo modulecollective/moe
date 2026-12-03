@@ -14,7 +14,7 @@ stage sandbox and dev-env. Stage permissions still bind.
 `moe control show <project>/<run>` gives the run owner's Rex session
 and block IDs when known. Confirm the target in Rex using full IDs.
 `REX_BLOCK` identifies this agent's terminal. Unreachable state remains
-unknown. In `moe ui`, `t` reveals the selected run's terminal.
+unknown.
 
 Journal, owner status and gates establish workflow state. A bounded Rex
 capture establishes displayed state and available scrollback. Silence

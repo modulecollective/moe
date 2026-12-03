@@ -69,36 +69,6 @@ func TestBuildRowsIntentsRespectProjectFilter(t *testing.T) {
 	}
 }
 
-// TestRenderIntentsSectionAlwaysPresent: the INTENTS heading renders even
-// with zero intents (an empty list is itself a signal), and above
-// BACKLOG. With intents, each renders as project/slug + title.
-func TestRenderIntentsSectionAlwaysPresent(t *testing.T) {
-	// Zero intents: heading present, "(none)", above BACKLOG.
-	var buf strings.Builder
-	RenderIndexedRows(&buf, time.Now().UTC(), nil, 0, 0)
-	out := buf.String()
-	intentsIdx := strings.Index(out, "INTENTS (0)")
-	backlogIdx := strings.Index(out, "BACKLOG")
-	if intentsIdx < 0 {
-		t.Fatalf("INTENTS heading missing at zero:\n%s", out)
-	}
-	if backlogIdx < 0 || intentsIdx > backlogIdx {
-		t.Fatalf("INTENTS must render above BACKLOG:\n%s", out)
-	}
-
-	// With an intent row: slug + title both appear under the heading.
-	rows := buildIntentRows(t, []IntentInput{{Project: "tele", Slug: "north-star", Title: "Be fastest"}}, "")
-	var buf2 strings.Builder
-	RenderIndexedRows(&buf2, time.Now().UTC(), rows, 0, 0)
-	out2 := buf2.String()
-	if !strings.Contains(out2, "INTENTS (1)") {
-		t.Fatalf("expected INTENTS (1) header:\n%s", out2)
-	}
-	if !strings.Contains(out2, "tele/north-star") || !strings.Contains(out2, "Be fastest") {
-		t.Fatalf("expected slug + title in INTENTS section:\n%s", out2)
-	}
-}
-
 // TestIntentRowCarriesMarkAndCounts: a pulse-opened intent says so, and
 // linked work shows as open and landed counts. No work renders no counts.
 func TestIntentRowCarriesMarkAndCounts(t *testing.T) {

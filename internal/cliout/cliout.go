@@ -15,34 +15,15 @@ import (
 	"os"
 )
 
-// The moe palette: the operator's "gas plasma" tmux theme (amber chrome
-// on warm black), mapped to xterm-256 indices. 256-colour rather than
-// truecolour on purpose — the indices are visually indistinguishable
-// from the theme's hexes and they sidestep the question of whether tmux
-// negotiates RGB passthrough with the outer terminal.
-//
-// DIM/MID/BRIGHT are one hue, lightness-monotonic: a valid sequential
-// ramp for the dash's activity histogram. PLASMA is the theme's
-// attention hue, reserved for accents (the histogram's peak day, the
-// live star's glint).
-const (
-	Dim    = "\x1b[38;5;94m"  // #875f00 — structure, chrome, "low"
-	Mid    = "\x1b[38;5;172m" // #d78700 — idle, mid-ramp, captions
-	Bright = "\x1b[38;5;214m" // #ffaf00 — live, top-of-ramp, moe's voice
-	Plasma = "\x1b[38;5;202m" // #ff5f00 — heat accent
-	Reset  = ansiReset
-)
-
-// ansiMoe is Bright plus bold: every moe-originated line's wrap.
+// ansiMoe is the operator's tmux theme amber (xterm-256 214) in bold:
+// every moe-originated line's wrap.
 const (
 	ansiMoe   = "\x1b[1;38;5;214m"
 	ansiReset = "\x1b[0m"
 )
 
 // Enabled reports whether w is a TTY we should style. Non-file writers
-// (test buffers) and NO_COLOR=1 disable styling. Exported so callers
-// that compose their own SGR (dash's histogram styler)
-// gate on exactly the same predicate these helpers do.
+// (test buffers) and NO_COLOR=1 disable styling.
 func Enabled(w io.Writer) bool {
 	if os.Getenv("NO_COLOR") != "" {
 		return false
@@ -93,18 +74,6 @@ func terminalFile(w io.Writer) (*os.File, bool) {
 func IsTTY(w io.Writer) bool {
 	_, ok := terminalFile(w)
 	return ok
-}
-
-// TerminalSize returns the current row and column counts of the terminal
-// behind w. Decorators exposing Unwrap are followed through the same path as
-// IsTTY, so layout and styling agree about which file is the operator's
-// terminal.
-func TerminalSize(w io.Writer) (rows, columns int, err error) {
-	f, ok := terminalFile(w)
-	if !ok {
-		return 0, 0, fmt.Errorf("terminal sizing unavailable")
-	}
-	return terminalSize(f)
 }
 
 // Printf writes a styled line to w.

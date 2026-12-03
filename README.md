@@ -124,8 +124,8 @@ moe init
 moe project add <repo-url>
 ```
 
-`moe ui` is the terminal home screen: every run, idea and chore on one board,
-with the controls to steer them. MoE uses `claude` unless you choose otherwise.
+`moe serve` is the home screen: a web board with every run, idea and chore,
+and the controls to steer them. MoE uses `claude` unless you choose otherwise.
 With only Codex installed, run `moe agent codex` once after `moe init`.
 [docs/reference.md](docs/reference.md#model-stylesheet) covers choosing a
 backend and model, and `moe help` lists every command.
@@ -159,8 +159,8 @@ land them: a stage's per-turn commit picks all four up.
 - [docs/concepts.md](docs/concepts.md) — the moving parts: runs and canvases,
   the bureaucracy repo, sandboxes and workspaces, feedback channels, and how
   agents are steered.
-- [docs/reference.md](docs/reference.md) — the command catalog, the console and
-  server, Codex setup, shell completion, hooks/dev-env/secrets, and cleanup and
+- [docs/reference.md](docs/reference.md) — the command catalog, the server,
+  Codex setup, shell completion, hooks/dev-env/secrets, and cleanup and
   recovery.
 - [docs/evolution.md](docs/evolution.md) — how MoE moved from supervised
   sessions to work that finds, orders, and starts itself.

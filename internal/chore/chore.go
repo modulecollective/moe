@@ -327,7 +327,7 @@ func lastDefinitionEdit(root, rel string) time.Time {
 // commit drops the root's whole map and each path re-walks once. The
 // walk is a path-limited trip back through the whole journal (~100ms
 // per chore on a long one) and LoadAll runs it per definition on every
-// `moe ui` discovery pass, so this memo is what keeps an idle board
+// board gather, so this memo is what keeps an idle board
 // cheap. Same shape as run's journalMemo: HEAD lives in the value so a
 // new commit replaces the entry, and the lock is held across the walk
 // so concurrent misses cost one walk.

@@ -34,13 +34,9 @@ controls, exit codes, and consequences of choosing to bypass it.
 - `moe agent [codex|claude|reset]` reports or sets the global default backend,
   which holds until it is changed. Flags, persisted run bindings and
   `MOE_FORCE_AGENT` still win. Reset returns to the current stylesheet. The web
-  `/serve` page, even when serve is unarmed, and `moe ui`'s `:agent` command
-  offer the same control. The status describes defaults; stage banners identify
-  executing backends. See [Precedence](#model-stylesheet).
-- `moe ui [--project <id>] [--workflow <name>]` is the dashboard as a console:
-  the whole board, every completed run included, above the selected item's
-  details and a console of recent outcomes. See [The
-  console](#the-console-moe-ui).
+  `/serve` page, even when serve is unarmed, offers the same control. The
+  status describes defaults; stage banners identify executing backends. See
+  [Precedence](#model-stylesheet).
 - `moe serve [--addr <host[:port]>] [--port <n>] [--dynamic]` runs the moe
   server: the web UI, journal pushing, and an optional heartbeat. See [The
   server](#the-server-moe-serve).
@@ -230,155 +226,20 @@ Pin `MOE_HOME` to a stage session to read that session's committed snapshot;
 archive never redirects to live serve or starts a model. For live chat, see
 [MoE Conversation](workflows.md#moe-conversation).
 
-## The Console (moe ui)
+## Rex Status
 
-`moe ui [--project <id>] [--workflow <name>]` is the dashboard as a console: the
-whole board, every completed run included, above the selected item's details and
-a console of recent outcomes. It needs a terminal on stdout (Linux or macOS) and
-restores it on every exit; quitting mid-save waits for and prints that save's
-outcome. The console retains 100 events in memory, with bounded, labelled
-message truncation; it never logs note or capture bodies.
-
-Type `:moe` for the full shared conversation, independent of board filters.
-In the composer, Enter adds a line and Ctrl-S sends. Tab switches between
-history and the composer. Ctrl-T stops the reply, and Escape returns to the
-board without cancelling work. In history, `e` loads earlier turns, `d` opens
-the event index, `o` reads the original, `n` reads the next original chunk,
-Enter expands details, and End follows new output.
-
-For an unconfirmed send, Ctrl-S retries the original. Ctrl-X opens a
-confirmation to discard the local retry. Press `y` to discard or Escape to
-keep it. Drafts and pending retries survive terminal restarts on the same
-device in `.moe/ui-drafts/`. See [MoE
-conversation](workflows.md#moe-conversation) for how retries and drafts behave.
-
-Arrows or `j`/`k` select; `Tab` / `Shift-Tab` cycle board, details and console.
-A heavy, bright amber pane heading identifies where keys go; without color the
-heavy rule remains. The selected target retains its `>` marker. In the console,
-arrows, page keys and Home scroll history; End follows new messages. `?` lists
-keys. Moving to the first board item reveals the section headings above it. A
-board heading's `lines … of …` counts scrollable display lines (including
-headings and blanks), not runs.
-
-The shared dash banner stays visible, its clock at the right edge. The
-activity chart is pinned above the scrolling board when it fits and collapses
-on short or narrow terminals. Resizing restores it. Each column counts
-distinct runs active on one UTC day, with today on the right. The chart shows
-the newest days that fit the board column, up to 365. The caption gives the
-visible window and its peak. Bars are scaled to that peak, so widening the
-board can bring a busier day into view and make today's bar look smaller. An
-all-zero window reads `(quiet)`. While a run has an open session, today's bar
-wears a star that twinkles every 500 ms from cached frames, without scans,
-socket reads or status reports. Nothing else on the board moves, and an idle
-board does not repaint. Pane separators have a blank row on either side, and
-the console shows six message rows even on short terminals. The minimum
-terminal size is 40 columns by 20 rows.
-
-Runs update as their owners publish. The 3s refresh also checks for changes.
-A lost owner's facts stay visible, labelled stale. The board opens with a
-PULSE section showing serve's armed state, uptime, next sweep, global pause and
-last pulse run. [The heartbeat](workflows.md#the-heartbeat) describes the
-status line.
-
-`n` writes a note to the selected run or idea, `a` answers its open question,
-`e` edits an open idea or intent, and `t` reveals the run's existing Rex
-terminal. On an open idea, `g` sets the SDLC licence, `d` sets design only, and
-`u` clears either licence. Repeating a setting leaves it unchanged and creates
-no extra commit. Setting a licence launches nothing; a later sweep may pick up a
-tagged idea. These keys keep the selection and work from any pane in normal
-navigation; in editors and the command line they remain text.
-
-`:` opens a closed command line — `pause|handoff|park|finish|resume` and
-`hold-merge [reason]` / `release-merge` for the selected run, `moe`, `new-idea
-<project>/<slug>`, `new-intent <project>/<slug>`, `edit`, `close`, `tag-sdlc`,
-`tag-design`, `untag`, the chore commands below, `agent`, `serve`, `terminal`,
-`help` and `quit` — never a shell. These go through the same writers as `moe
-input`, `moe control` and `moe idea|intent`, so they mean the same thing: a note
-reaches the run's next prompt, resume and tagging start nothing, and only
-submitting `finish` ships. The merge holds are the [PR
-hold](workflows.md#project-mode-and-ship-route) `moe control` sets. `:serve
-pause`, `:serve unpause` and `:serve status` control the global pause without a
-selected run.
-
-In the command prompt, Tab completes command names and cycles matches in lexical
-order; Shift-Tab cycles backward. Type a space before arguments; Enter submits.
-`new-i` matches `new-idea|new-intent` and `tag-` matches `tag-design|tag-sdlc`.
-`agent` completes `codex`, `claude` and `reset`, and `serve` completes `pause`,
-`unpause` and `status`; other values are typed in full. Completion replaces the
-word at the cursor, preserves surrounding text and starts no work. For example,
-`:new-i<Tab> p/example` becomes `:new-idea p/example`.
-
-Use `:new-idea <project>/<slug>` or `:new-intent <project>/<slug>` to open a
-capture draft. Creation requires a lowercase slug using letters, digits and
-hyphens, e.g. `:new-idea p/my-idea`; uppercase is refused before a draft opens.
-The draft names its target even on an empty or filtered board. Text is edited
-inline (`Ctrl-S` saves, `Esc` keeps the draft, `Ctrl-X` discards); nothing is
-created until Ctrl-S. In multiline editors, Enter or Shift+Enter inserts a
-newline. Alt-Backspace or Ctrl-W deletes the previous word; Alt-Left/Right or
-Alt-b/f moves by whitespace-delimited words, including newlines, so project/run
-tokens stay together. Saving an idea offers save only, save and tag sdlc, or
-save and tag design-only. An edit refuses to overwrite a canvas someone else
-changed meanwhile.
-
-The Console heading quietly labels a set global default when space allows.
-`:agent codex` or `:agent claude` makes that backend the default until changed;
-`:agent reset` returns to the current stylesheet, and `:agent` shows full status
-at every width. These work without a selected row, serve or Rex. Status
-refreshes with the normal three-second discovery pass.
-
-`/` opens temporary board search from any pane. Type a case-insensitive literal
-substring of `project/run`; surrounding spaces are ignored. Search covers all
-selectable rows within the current filters, including off-screen rows, captures,
-completed items, chores and kept drafts. It preserves board order and groups:
-`*` marks matches, and `>` marks the selected match. Up/Down step through
-matching occurrences without wrapping. Enter accepts the selection and returns
-to board navigation without taking an action; Esc or Ctrl-C cancels and restores
-the previous selection, pane and scroll positions against the latest board. An
-empty query includes all items without match marks. `No matches` clears the
-preview; edit or cancel to recover. Query editing uses the single-line editor,
-including word keys and literal paste (newlines become spaces). Printable
-shortcuts remain text; Tab, page and save/discard keys have no search action.
-Search covers labels, not titles or bodies. The footer shows the query, cursor,
-position/count and hints. Ctrl-L redraws and Ctrl-Z suspends. In editors and the
-command line, `/` remains text.
-
-On a CHORES row, `e` (or `:edit`) opens the chore's definition in the text form
-described under [Chore definitions](#chore-definitions) and `Ctrl-S` saves it,
-refusing if the definition changed meanwhile. `:new-chore <project>/<name>`
-opens a blank form and adds the chore on save. `:delete` asks, then removes the
-definition. `o` (or `:open`) opens the chore's run now, ahead of its schedule,
-and selects it without starting an agent.
-
-Closed ideas and intents remain selectable with their full capture text
-scrollable in the details. Closed intents appear under `COMPLETED` like any
-other finished work; inspection remains available after discarding a draft or
-restarting the console. Closed captures accept no new edits.
-
-Saved input appears in the selected run or idea's details: notes, open questions
-and answered pairs. Notes and answered pairs are labelled `pending` or
-`delivered to <stage>`. Focus details with Tab and scroll with arrows or page
-keys. Saved history remains readable after delivery, console restart and
-completion; completed items remain available for inspection only.
-
-Close and discard confirmations show their question on a separate screen,
-independent of console history. Press `y` to accept or `Esc` to cancel; arrows,
-page keys, Home and End scroll long questions.
-
-In a Rex terminal, UI reports live sweeps, outstanding operator questions,
-control state and observation health through OSC 7501. Activity and questions
-follow the board filters; health explicitly includes serve-wide failures. An
-open session does not prove an agent is thinking, and a question does not stop
-its run. Reports update only when their content changes and clear on orderly
-exit. They require UI to keep running; restarting it clears its report subtree
-and reseeds current state. Nested tmux/screen terminals and serve children do
-not emit reports. These are current observations, not an event feed or a
-complete account of stage failures.
-
-The UI board carries no service rows. Cooling, failed or quota-deferred projects
-and host/origin errors are logged once to the Console, with clock times, when
-they appear or change; the banner's `N failing` count and push item are the
-standing signal. For routine `sweeping` status and standing detail, use the web
-`/serve` page.
+A run owner in a Rex terminal reports that run to its own pane through OSC
+7501: every `moe sdlc` stage, cascade, other stage workflow and clone recovery
+that owns a run, whether started by hand or hosted by serve in the Rex session.
+The record's ID is `moe/run/<project>/<run>`, so a sweep and the run it kicks
+can share a pane. Its title is `<project>/<run>`, plus the stage once known.
+`awaiting operator` reads `blocked` with what it waits for, `quota wait` reads
+`idle`, and every other phase reads `working` with the phase and the agent
+when known. A record is written only when that content changes, and the owner
+clears it when it lets go of the run; outcomes stay in the journal and the web
+board. Reports need a terminal on stdout with `REX_SESSION` and `REX_BLOCK`
+set, outside tmux and screen. Children serve hosts on a local PTY and
+conversation agents never report.
 
 ## The Server (moe serve)
 
@@ -417,29 +278,28 @@ heartbeat. See [The heartbeat](workflows.md#the-heartbeat) for how it admits
 and schedules sweeps.
 
 When automatic sweeps or the conversation are enabled, serve looks for a local
-Rex server. With a usable server, serve hosts sweeps and explicit handoffs in
-a Rex session named `moe`. The first sweep or handoff that needs the session
-creates it. The Rex client can open that session. Run `moe ui` wherever you
-like. Session creation runs a bootstrap, and serve records the session
-identity before launching a job. The sweep runs in that session as a block
-labelled `heartbeat:_cabinet`, after the root project the pulse lives in. Such
-a sweep finishes even if serve stops or crashes; an armed restart with a
-usable Rex host picks it up rather than starting another, and Ctrl-C in its
-block is how to stop it. After reporting an exit, serve renames the block to
-`done:heartbeat:_cabinet`; `done` acknowledges reporting, including a failed
-notification attempt. Successful blocks and quota deferrals close; failed
-screens stay readable until the next sweep. Restart skips done blocks; the
-next sweep cleans them up before launching. A crash between reporting and
-renaming can still duplicate a report, and failure cooldown remains
-process-local. With no recorded Rex identity and no reachable Rex server,
-sweeps run on serve's own terminals and stop with it. A recorded or unreadable
-identity holds new sweeps through discovery failures, even if the CLI is
-missing. Serve retries discovery and adoption on each heartbeat tick,
+Rex server. With a usable server, serve hosts sweeps and explicit handoffs in a
+Rex session named `moe`. The first sweep or handoff that needs the session
+creates it. The Rex client can open that session. Session creation runs a
+bootstrap, and serve records the session identity before launching a job. The
+sweep runs in that session as a block labelled `heartbeat:_cabinet`, after the
+root project the pulse lives in. Such a sweep finishes even if serve stops or
+crashes; an armed restart with a usable Rex host picks it up rather than
+starting another, and Ctrl-C in its block is how to stop it. After reporting an
+exit, serve renames the block to `done:heartbeat:_cabinet`; `done` acknowledges
+reporting, including a failed notification attempt. Successful blocks and quota
+deferrals close; failed screens stay readable until the next sweep. Restart
+skips done blocks; the next sweep cleans them up before launching. A crash
+between reporting and renaming can still duplicate a report, and failure
+cooldown remains process-local. With no recorded Rex identity and no reachable
+Rex server, sweeps run on serve's own terminals and stop with it. A recorded or
+unreadable identity holds new sweeps through discovery failures, even if the CLI
+is missing. Serve retries discovery and adoption on each heartbeat tick,
 including idle ticks, preserving known identity until replacement is recorded.
 Only a valid session listing proving absence permits replacement. Session
-establishment and reconciliation must succeed before sweeps. An incompatible
-Rex discovery reply instead requires fixing the host and restarting serve. The
-startup log, `moe ui` and `/serve` name which host is in use.
+establishment and reconciliation must succeed before sweeps. An incompatible Rex
+discovery reply instead requires fixing the host and restarting serve. The
+startup log and `/serve` name which host is in use.
 
 The serve status at the foot of every page's side nav opens `/serve`, which
 shows the ticker's status, recent decisions and failed sweep output tails, and
@@ -828,15 +688,14 @@ and prints its path. Creation checks both definition paths for local changes,
 including an untracked prompt. Move the draft aside before retrying. `rm`
 removes the directory and Git history is the undo. The web chore page offers
 edit (delete is on the edit page) and the project page has a `new chore` link.
-`moe ui` offers the same actions on a CHORES row. An unchanged edit commits
-nothing. Saving a valid new form creates the chore even if its prefilled text
-is unchanged. A real edit makes a mechanical chore due ("definition changed")
-unless it is cooling down. Rename with `rm` then `new`. A recreated name inherits
-its history.
+An unchanged edit commits nothing. Saving a valid new form creates the chore
+even if its prefilled text is unchanged. A real edit makes a mechanical chore
+due ("definition changed") unless it is cooling down. Rename with `rm` then
+`new`. A recreated name inherits its history.
 
-The text form, used by `$EDITOR` and `moe ui` (never on disk), is five
-`key: value` lines, each shown even when blank, then a line that is exactly
-`---`, then the prompt verbatim:
+The text form, used by `$EDITOR` (never on disk), is five `key: value` lines,
+each shown even when blank, then a line that is exactly `---`, then the prompt
+verbatim:
 
 ```
 trigger:
@@ -850,11 +709,10 @@ workflow:
 Prompt text, verbatim to the end of the buffer.
 ```
 
-The web chore page and `moe ui` can also open a chore's run now: due-ness and
-cooldown are waived, an already-open run is not. It writes the open commit and
-starts no agent; a later eligible armed sweep or an explicit terminal stage
-command starts work. See [The heartbeat](workflows.md#the-heartbeat) for the
-scheduling guards.
+The web chore page can also open a chore's run now: due-ness and cooldown are
+waived, an already-open run is not. It writes the open commit and starts no
+agent; a later eligible armed sweep or an explicit terminal stage command starts
+work. See [The heartbeat](workflows.md#the-heartbeat) for the scheduling guards.
 
 ### Knowledge topics
 
@@ -1161,6 +1019,9 @@ when recovery needs that mirror.
 ### After An Upgrade
 
 These notes apply only to state or processes left by an older MoE binary.
+
+`moe ui` is gone, with no alias: use the web UI (`moe serve`). A
+`.moe/ui-drafts/` directory left by its chat drafts is safe to delete.
 
 The expiring `serve-pause.json` and `agent-default.json` records are ignored:
 sweeps run and agents follow the stylesheet until you set them again with

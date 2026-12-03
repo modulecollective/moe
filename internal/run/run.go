@@ -948,8 +948,8 @@ func notDir(err error) bool {
 }
 
 // scanMemo caches every run.json Scan has parsed, per bureaucracy root,
-// keyed by path and validated by mtime and size. `moe ui` and `moe
-// serve` scan every few seconds and nearly every run is terminal and
+// keyed by path and validated by mtime and size. `moe serve` scans
+// every few seconds and nearly every run is terminal and
 // untouched for weeks, so re-reading and re-parsing all of them was
 // ~40ms per pass of re-deriving an answer already in hand; a stat per
 // run is the cheapest check that still sees an uncommitted write, a

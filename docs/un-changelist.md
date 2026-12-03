@@ -92,10 +92,17 @@ reshape when the habit changes.
 
 Commands follow the same rule. `moe dash` printed the board once to the
 terminal, and for a while a watch mode redrew it. The operator read the board in
-`moe ui` or on the web, and the only steady reader of the one-shot print was an
-agent that needed runs as plain text. The watch mode went first (`83312d1`);
-then `moe dash` was replaced by `moe run list`, a tab-separated listing built
-from the same helpers the console paints with (`ac47209`).
+the terminal console (`moe ui`) or on the web, and the only steady reader of the
+one-shot print was an agent that needed runs as plain text. The watch mode went
+first (`83312d1`); then `moe dash` was replaced by `moe run list`, a
+tab-separated listing built from the same helpers the console painted with
+(`ac47209`).
+
+The console itself went in December 2026. `moe ui` — the terminal board with its
+own chat, commands and run details — was removed in favour of the web UI (`moe
+serve`), with no alias. The board-wide Rex status it wrote went with it; each
+run owner now reports its own run to its pane ([Rex
+Status](reference.md#rex-status)).
 
 The last four went for a different reason: their deliverables were fine and
 the machinery around them was the problem. `kb` wrapped an engine — an

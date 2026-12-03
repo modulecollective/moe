@@ -34,7 +34,7 @@ func serveRunControl(root, projectID, runID string) (serve.RunControlView, bool,
 			return serve.RunControlView{}, false, err
 		}
 	}
-	o := observeRuns(root, []*run.Metadata{md}, now, nil, nil, idx)[projectID+"/"+runID]
+	o := observeRuns(root, []*run.Metadata{md}, now, nil, idx)[projectID+"/"+runID]
 	if o.ProgressErr != nil {
 		return serve.RunControlView{}, false, o.ProgressErr
 	}
@@ -135,7 +135,7 @@ func serveRunStatuses(root, projectID string) (map[string]serve.RunRowStatus, er
 			out[md.Project+"/"+md.ID] = serve.RunRowStatus{Status: md.Status}
 		}
 	}
-	for key, o := range observeRuns(root, live, now, nil, progress, idx) {
+	for key, o := range observeRuns(root, live, now, progress, idx) {
 		out[key] = serve.RunRowStatus{
 			Status:          o.Status,
 			Summary:         o.Summary(now),

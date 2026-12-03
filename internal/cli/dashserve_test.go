@@ -48,12 +48,6 @@ func serveCluster(t *testing.T, root string, now time.Time) string {
 	return readServeState(root).bannerCluster(now)
 }
 
-// serveIssues is what moe ui's Console logs for serve, one line each.
-func serveIssues(t *testing.T, root string) string {
-	t.Helper()
-	return strings.Join(readServeState(root).issues(), "\n")
-}
-
 func TestQuotaDeferralDashRetainsFailureHistory(t *testing.T) {
 	p := serve.ActivityProject{
 		Project: "tele", SweptAt: time.Now(), SweepDeferred: true,
@@ -61,10 +55,6 @@ func TestQuotaDeferralDashRetainsFailureHistory(t *testing.T) {
 	}
 	if state, detail := serveProjectState(time.Now(), p); state != "deferred" || detail != p.Decision {
 		t.Fatalf("state=%q detail=%q", state, detail)
-	}
-	st := serveState{ok: true, live: serveAlive, snap: serve.ActivitySnapshot{Projects: []serve.ActivityProject{p}}}
-	if health := reportSlot(dashStatusReports(DashSnapshot{}, nil, st, DashFilter{}), "health"); health.State != "" {
-		t.Fatalf("quota pacing reported as a failure: %+v", health)
 	}
 }
 
@@ -75,9 +65,6 @@ func TestDashSaysNothingWithoutAServe(t *testing.T) {
 	root, now := t.TempDir(), time.Now()
 	if got := serveCluster(t, root, now); got != "" {
 		t.Errorf("banner tail = %q with no serve running, want nothing at all", got)
-	}
-	if got := serveIssues(t, root); got != "" {
-		t.Errorf("dash printed %q with no serve running, want nothing at all", got)
 	}
 }
 
@@ -100,9 +87,6 @@ func TestDashBannerCarriesAnArmedServe(t *testing.T) {
 
 	if got, want := serveCluster(t, root, now), "serve armed · up 3d 2h · next 3m"; got != want {
 		t.Errorf("banner tail = %q, want %q", got, want)
-	}
-	if got := serveIssues(t, root); got != "" {
-		t.Errorf("a healthy quiet board spent %q below the banner, want nothing", got)
 	}
 }
 
@@ -179,51 +163,11 @@ func TestDashShowsACrashedServe(t *testing.T) {
 	if strings.Contains(got, "armed") {
 		t.Errorf("banner tail = %q, want a dead serve to stop claiming it will pulse", got)
 	}
-	if lines := serveIssues(t, root); lines != "" {
-		t.Errorf("a dead serve printed %q from its stale records, want nothing", lines)
-	}
-}
-
-// TestDashSpendsProjectLinesOnlyOnNoteworthyProjects is the rest of the
-// budget: a quiet board stays quiet. A project earns a line when it is
-// sweeping, cooling, or its last sweep died — and not otherwise.
-func TestDashSpendsProjectLinesOnlyOnNoteworthyProjects(t *testing.T) {
-	root := t.TempDir()
-	now := time.Now()
-	writeServeState(t, root, serve.ActivitySnapshot{
-		Pid: os.Getpid(), Armed: true, Started: now.Add(-time.Hour), NextTick: now.Add(time.Minute),
-		Projects: []serve.ActivityProject{
-			{Project: "sweeper", Decision: "the journal moved", Sweep: true,
-				SweepStarted: now.Add(-3 * time.Minute)},
-			{Project: "cooler", Fails: 2, CoolTicks: 2, SweptAt: now.Add(-40 * time.Minute)},
-			{Project: "faller", Decision: "the journal moved", SweptAt: now.Add(-5 * time.Minute)},
-			{Project: "quiet", Decision: "a sweep already surveyed the current tip"},
-			{Project: "cleanly", Decision: "the journal moved",
-				SweptAt: now.Add(-time.Hour), SweepClean: true},
-		},
-	})
-
-	got := serveIssues(t, root)
-	for _, want := range []string{
-		"serve: cooler sweep failed at " + now.Add(-40*time.Minute).Local().Format("15:04") + " (2 in a row)",
-		"serve: faller sweep failed at ",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("serve issues are missing %q:\n%s", want, got)
-		}
-	}
-	// A live sweep is routine, not an issue; nor is a quiet project.
-	for _, unwanted := range []string{"sweeper", "quiet", "cleanly"} {
-		if strings.Contains(got, unwanted) {
-			t.Errorf("a project with nothing to report (%s) spent a line:\n%s", unwanted, got)
-		}
-	}
 }
 
 // TestDashSurvivesATruncatedStateFile: a dashboard that refused to draw
 // because a monitor file was half-written would have the priorities
-// backwards. The warning keeps its own line — it names a file, and that's
-// a warning rather than status.
+// backwards; the banner tail says nothing rather than a guess.
 func TestDashSurvivesATruncatedStateFile(t *testing.T) {
 	root := t.TempDir()
 	now := time.Now()
@@ -232,10 +176,6 @@ func TestDashSurvivesATruncatedStateFile(t *testing.T) {
 	}
 	if err := os.WriteFile(serve.ActivityPath(root), []byte("{half"), 0o644); err != nil {
 		t.Fatal(err)
-	}
-	got := serveIssues(t, root)
-	if !strings.HasPrefix(got, "serve:") || strings.Count(got, "\n") != 0 {
-		t.Errorf("serve lines = %q, want one warning line", got)
 	}
 	if tail := serveCluster(t, root, now); tail != "" {
 		t.Errorf("banner tail = %q for an unreadable state file, want nothing", tail)
@@ -321,9 +261,6 @@ func TestDashWontCallAServeDeadItCannotSee(t *testing.T) {
 			t.Errorf("banner tail = %q, want no %q claim from a reader that can't see the pid", got, forbidden)
 		}
 	}
-	if lines := serveIssues(t, root); !strings.Contains(lines, "serve: deferrer deferred — deferred for quota") {
-		t.Errorf("serve issues = %q, want the rows an unknown serve still earns", lines)
-	}
 }
 
 // TestDashStillCallsADeadServeDeadInItsOwnNamespace: the guard is a
@@ -380,9 +317,6 @@ func TestDashCountsUnpushedWithoutAServe(t *testing.T) {
 	}
 	// It is a count, not an alarm: nothing is wrong yet, so nothing earns
 	// a row.
-	if got := serveIssues(t, root); got != "" {
-		t.Errorf("dash printed %q below the banner for a plain backlog, want nothing", got)
-	}
 }
 
 // Successful drains remain recorded, but no longer spend banner space.
@@ -421,10 +355,8 @@ func TestDashWontVouchForADeadServesPush(t *testing.T) {
 	}
 }
 
-// TestDashSpendsARowOnARefusedPush: trouble earns a row, health doesn't
-// — the same rule the project lines follow. The error text is the point:
-// a rejected non-fast-forward and a dead network want different
-// responses from the operator, and the banner's item can't say which.
+// TestDashSpendsARowOnARefusedPush: a refused push rides the banner tail
+// beside the unpushed count, with how long it has been failing.
 func TestDashSpendsARowOnARefusedPush(t *testing.T) {
 	root, now := aheadOfOriginRoot(t, 3), time.Now()
 	writeServeState(t, root, serve.ActivitySnapshot{
@@ -438,14 +370,6 @@ func TestDashSpendsARowOnARefusedPush(t *testing.T) {
 	if got, want := serveCluster(t, root, now),
 		"serve armed · up 1h 0m · push failing 12m · 3 unpushed"; got != want {
 		t.Errorf("banner tail = %q, want %q", got, want)
-	}
-	lines := serveIssues(t, root)
-	for _, want := range []string{
-		"serve: push failing since " + now.Add(-12*time.Minute).Local().Format("15:04"), "could not read from remote",
-	} {
-		if !strings.Contains(lines, want) {
-			t.Errorf("serve lines = %q, want it to carry %q", lines, want)
-		}
 	}
 }
 
@@ -465,9 +389,6 @@ func TestDashDropsAFailureOnceTheQueueIsEmpty(t *testing.T) {
 	if got := serveCluster(t, root, now); strings.Contains(got, "failing") {
 		t.Errorf("banner tail = %q, want no failure with nothing left to push", got)
 	}
-	if got := serveIssues(t, root); got != "" {
-		t.Errorf("dash printed %q for a failure with an empty queue, want nothing", got)
-	}
 }
 
 // TestDashBannerNamesTheHost: where serve runs its jobs rides the banner
@@ -485,9 +406,6 @@ func TestDashBannerNamesTheHost(t *testing.T) {
 	if got, want := serveCluster(t, root, now), "serve armed · up 4m · rex · next 15m"; got != want {
 		t.Errorf("banner tail = %q, want %q", got, want)
 	}
-	if got := serveIssues(t, root); got != "" {
-		t.Errorf("a usable host spent %q below the banner, want nothing", got)
-	}
 
 	writeServeState(t, root, serve.ActivitySnapshot{
 		Pid: os.Getpid(), Armed: true, Host: "rex unusable",
@@ -498,10 +416,6 @@ func TestDashBannerNamesTheHost(t *testing.T) {
 	})
 	if got, want := serveCluster(t, root, now), "serve armed · up 4m · rex unusable · next 15m · 1 failing"; got != want {
 		t.Errorf("banner tail = %q, want %q", got, want)
-	}
-	lines := readServeState(root).issues()
-	if len(lines) != 2 || lines[0] != "serve: host rex unusable — rex API revision 7 is older than 8" {
-		t.Errorf("rows = %q, want the host row first, then the project", lines)
 	}
 
 	// A dead serve's line is its own sentence; the host is not on it.
@@ -519,13 +433,11 @@ func TestDashBannerNamesTheHost(t *testing.T) {
 // unpushed, so the pause is the only item. Aborting clears both.
 func TestDashShowsAPausedOperationWithoutAServe(t *testing.T) {
 	for _, tc := range []struct {
-		op             []string
-		cluster, issue string
+		op      []string
+		cluster string
 	}{
-		{[]string{"merge", "side"}, "merge paused · 2 unpushed",
-			"git: merge paused in the bureaucracy; moe commits refuse until git merge --continue or --abort"},
-		{[]string{"rebase", "main"}, "rebase paused",
-			"git: rebase paused in the bureaucracy; moe commits refuse until git rebase --continue or --abort"},
+		{[]string{"merge", "side"}, "merge paused · 2 unpushed"},
+		{[]string{"rebase", "main"}, "rebase paused"},
 	} {
 		t.Run(tc.op[0], func(t *testing.T) {
 			root, now := aheadOfOriginRoot(t, 1), time.Now()
@@ -533,15 +445,9 @@ func TestDashShowsAPausedOperationWithoutAServe(t *testing.T) {
 			if got := serveCluster(t, root, now); got != tc.cluster {
 				t.Errorf("banner tail = %q, want %q", got, tc.cluster)
 			}
-			if got := serveIssues(t, root); got != tc.issue {
-				t.Errorf("console = %q, want %q", got, tc.issue)
-			}
 			gittest.Run(t, root, tc.op[0], "--abort")
 			if got := serveCluster(t, root, now); strings.Contains(got, "paused") {
 				t.Errorf("banner tail = %q after --abort, want no paused item", got)
-			}
-			if got := serveIssues(t, root); got != "" {
-				t.Errorf("console = %q after --abort, want nothing", got)
 			}
 		})
 	}
@@ -570,7 +476,7 @@ func TestDashBannerOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
 }
 
 // The pause is read from git, not from serve's record, so a dead serve's
-// early return in issues() must not swallow it, and the serve pause and
+// early return must not swallow it, and the serve pause and
 // the Git pause keep their order on the tail.
 func TestDashShowsAPausedOperationBesideADeadServe(t *testing.T) {
 	root, now := gittest.InitSeeded(t), time.Now()
@@ -578,8 +484,5 @@ func TestDashShowsAPausedOperationBesideADeadServe(t *testing.T) {
 	writeServeState(t, root, serve.ActivitySnapshot{Pid: deadPid(t), WrittenAt: now.Add(-time.Hour)})
 	if got := serveCluster(t, root, now); !strings.HasSuffix(got, " · merge paused") || !strings.HasPrefix(got, "serve dead") {
 		t.Errorf("banner tail = %q, want the dead serve then merge paused", got)
-	}
-	if got := serveIssues(t, root); !strings.Contains(got, "merge paused in the bureaucracy") {
-		t.Errorf("console = %q, want the paused line despite the dead serve", got)
 	}
 }

@@ -8,7 +8,7 @@
 //
 //	▓▒░ MINISTRY OF EVERYTHING ░▒▓  <suffix>
 //
-// rendered at every stage-session entry and atop `moe ui`. The stage-exit
+// rendered at every stage-session entry. The stage-exit
 // footer mirrors the same gradient blocks (flipped) as a closing bookend
 // so the top/bottom pair frames the stage block in scrollback without
 // spending an extra line.
@@ -76,12 +76,6 @@ func titleSeq(status, run string) string {
 		return r
 	}, strings.ToValidUTF8(title, ""))
 	return "\x1b]2;" + title + "\x07"
-}
-
-// DashBar prints the dash mark's bar alone, unterminated, for moe ui,
-// which places the clock itself at the far edge of its title row.
-func DashBar(w io.Writer) {
-	cliout.Print(w, bar)
 }
 
 // HookSection prints the section header for a hook-walker pass:

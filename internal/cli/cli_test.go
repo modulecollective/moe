@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -31,8 +32,8 @@ func TestRunNoArgsPrintsUsage(t *testing.T) {
 	if !strings.Contains(out.String(), "usage: moe") {
 		t.Fatalf("expected usage in stdout, got %q", out.String())
 	}
-	if !strings.Contains(out.String(), "try 'moe ui'") {
-		t.Fatalf("expected ui hint, got %q", out.String())
+	if !strings.Contains(out.String(), "try 'moe serve'") {
+		t.Fatalf("expected serve hint, got %q", out.String())
 	}
 	if errb.Len() != 0 {
 		t.Fatalf("stderr should be empty, got %q", errb.String())
@@ -58,6 +59,31 @@ func TestQuickCommandRemoved(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), `unknown command "quick"`) {
 		t.Fatalf("stderr=%q", errb.String())
+	}
+}
+
+// TestUICommandRemoved: the terminal console is gone with no alias, so
+// `moe ui` is an unknown command and neither help nor completion offers it.
+func TestUICommandRemoved(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := Run([]string{"ui"}, &out, &errb); code == 0 {
+		t.Fatal("expected non-zero exit for removed ui command")
+	}
+	if !strings.Contains(errb.String(), `unknown command "ui"`) {
+		t.Fatalf("stderr=%q", errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if code := Run([]string{"help"}, &out, &errb); code != 0 {
+		t.Fatalf("help exit=%d stderr=%q", code, errb.String())
+	}
+	for _, line := range strings.Split(out.String(), "\n") {
+		if f := strings.Fields(line); len(f) > 0 && f[0] == "ui" {
+			t.Fatalf("help lists ui: %q", line)
+		}
+	}
+	if got := completeWords("", []string{"u"}); slices.Contains(got, "ui") {
+		t.Fatalf("completion offers ui: %v", got)
 	}
 }
 

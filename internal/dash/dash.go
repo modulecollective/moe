@@ -1,27 +1,21 @@
-// Package dash assembles the home-screen dashboard: runs, ideas, and
-// the activity-histogram header. The cli/dash.go entry point gathers inputs
-// (run scan, journal index, open-session list, per-run next-stage
-// decisions) and hands them to BuildRows / Render here.
+// Package dash assembles the board's rows: runs, intents, chores and
+// ideas. The cli gatherer (dashgather.go) collects inputs (run scan,
+// journal index, open-session list, per-run next-stage decisions) and
+// hands them to BuildRows here; the web board and `moe run list` read
+// the result.
 //
 // The package is pure over its inputs except for CountProjects, which
-// globs the projects/ tree. Refactoring the cli command into thin glue
-// lets a second caller (an HTTP shim, an IDE plugin, a screen-
-// recording snapshot) compose the same data without going through
-// `cli.Run`.
+// globs the projects/ tree.
 package dash
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
-	"text/tabwriter"
 	"time"
 
-	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -94,6 +88,10 @@ const ChainWorkflow = "chain"
 // shows the newest N and lets the bureaucracy repo itself be the
 // archive.
 const CompletedCap = 5
+
+// HistMaxDays is how many daily run-activity counts a snapshot carries
+// for the web board's width-dependent chart.
+const HistMaxDays = 365
 
 // CompletedStep is how many more completed runs each "show
 // more" click on the web dash asks for. Fixed rather than doubling:
@@ -836,114 +834,6 @@ func Live(rows []Row) bool {
 	return false
 }
 
-// RenderIndexedRows renders only run sections and project totals. Positions
-// are relative to this output; omitted rows have position -1.
-func RenderIndexedRows(w io.Writer, now time.Time, rows []Row, projectCount, activeCount int) (lines []int) {
-	lw := &lineWriter{w: w}
-	w = lw
-	lines = make([]int, len(rows))
-	for i := range lines {
-		lines[i] = -1
-	}
-	// place records that the next len(at) lines are those rows.
-	place := func(at []int) {
-		for k, i := range at {
-			lines[i] = lw.n + k
-		}
-	}
-	var active, intents, chores, backlog, completed []Row
-	var activeAt, intentsAt, choresAt, backlogAt, completedAt []int // each row's index in rows
-	for i, r := range rows {
-		switch r.Bucket {
-		case BucketActiveRuns:
-			active, activeAt = append(active, r), append(activeAt, i)
-		case BucketIntents:
-			intents, intentsAt = append(intents, r), append(intentsAt, i)
-		case BucketChores:
-			chores, choresAt = append(chores, r), append(choresAt, i)
-		case BucketBacklog:
-			backlog, backlogAt = append(backlog, r), append(backlogAt, i)
-		case BucketCompletedRuns:
-			completed, completedAt = append(completed, r), append(completedAt, i)
-		}
-	}
-
-	cliout.Printf(w, "ACTIVE (%d)\n", len(active))
-	if len(active) == 0 {
-		fmt.Fprintln(w, "  (none)")
-	} else {
-		place(activeAt)
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		for _, r := range active {
-			slug := r.Project + "/" + r.Run
-			fmt.Fprintf(tw, "  %s\t%s\t%s\n", slug, HumanAgo(now, r.When), NoteWithControl(r))
-		}
-		tw.Flush()
-	}
-	fmt.Fprintln(w)
-
-	// INTENTS renders even at zero: an empty list is itself a signal
-	// (the robots are running unaimed), and the standing heading keeps
-	// the noun discoverable. slug + title, no timestamp — intents are
-	// parked, not dated.
-	cliout.Printf(w, "INTENTS (%d)\n", len(intents))
-	if len(intents) == 0 {
-		fmt.Fprintln(w, "  (none)")
-	} else {
-		place(intentsAt)
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		for _, r := range intents {
-			fmt.Fprintf(tw, "  %s/%s\t%s\n", r.Project, r.Run, r.Note)
-		}
-		tw.Flush()
-	}
-	fmt.Fprintln(w)
-
-	cliout.Printf(w, "CHORES (%d)\n", len(chores))
-	if len(chores) == 0 {
-		fmt.Fprintln(w, "  (none)")
-	} else {
-		place(choresAt)
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		for _, r := range chores {
-			fmt.Fprintf(tw, "  %s/%s\t%s\n", r.Project, r.Run, r.Note)
-		}
-		tw.Flush()
-	}
-	fmt.Fprintln(w)
-
-	cliout.Printf(w, "BACKLOG (%d)\n", len(backlog))
-	if len(backlog) == 0 {
-		fmt.Fprintln(w, "  (none)")
-	} else {
-		place(backlogAt)
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		for _, r := range backlog {
-			fmt.Fprintf(tw, "  %s/%s\t%s\t%s\n", r.Project, r.Run, HumanAgo(now, r.When), r.Note)
-		}
-		tw.Flush()
-	}
-	fmt.Fprintln(w)
-
-	// The terminal board scrolls, so it shows every completed run.
-	cliout.Printf(w, "COMPLETED (%d)\n", len(completed))
-	if len(completed) == 0 {
-		fmt.Fprintln(w, "  (none)")
-	} else {
-		place(completedAt)
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		for _, r := range completed {
-			slug := r.Project + "/" + r.Run
-			fmt.Fprintf(tw, "  %s\t%s\t%s\n", slug, HumanAgo(now, r.When), NoteWithControl(r))
-		}
-		tw.Flush()
-	}
-	fmt.Fprintln(w)
-
-	cliout.Printf(w, "%d project(s) registered · %d with active runs\n", projectCount, activeCount)
-	return lines
-}
-
 // NoteWithControl is a run row's note as the board prints it, with the
 // blocked marker and control overlay. The control goes before the note so
 // a narrow viewport keeps the operator's hold and clips the workflow detail.
@@ -959,18 +849,3 @@ func NoteWithControl(r Row) string {
 	}
 	return "[" + r.Control + "]  " + r.Note
 }
-
-// lineWriter counts the lines written through it. Unwrap keeps the
-// colour gates seeing the terminal behind it.
-type lineWriter struct {
-	w io.Writer
-	n int
-}
-
-func (l *lineWriter) Write(p []byte) (int, error) {
-	n, err := l.w.Write(p)
-	l.n += bytes.Count(p[:n], []byte{'\n'})
-	return n, err
-}
-
-func (l *lineWriter) Unwrap() io.Writer { return l.w }

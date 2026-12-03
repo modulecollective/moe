@@ -503,8 +503,4 @@ func TestCascadeFromGateSpentReviewAsks(t *testing.T) {
 	if err != nil || snap.Questions["tele/fix-it"] != want {
 		t.Fatalf("dash questions = %v, err=%v, want %q", snap.Questions, err, want)
 	}
-	report := reportSlot(dashStatusReports(snap, nil, serveState{}, DashFilter{}), "questions")
-	if !strings.Contains(report.Message, "tele/fix-it: "+want) {
-		t.Fatalf("Rex question report = %+v, want %q", report, want)
-	}
 }

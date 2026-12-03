@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
@@ -30,7 +29,6 @@ import (
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/trailers"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
-	"github.com/modulecollective/moe/internal/ui"
 )
 
 func runMergeControl(t *testing.T, verb, target string, args ...string) (int, string) {
@@ -352,7 +350,7 @@ func TestMergeControlRefusesIneligibleAndRecoversFromCommitFailure(t *testing.T)
 	}
 }
 
-func TestMergeControlWebChatAndTerminal(t *testing.T) {
+func TestMergeControlWebAndChat(t *testing.T) {
 	f := newMergeFixture(t)
 	t.Setenv("MOE_HOME", f.root)
 	key, path := "moe/fix-ci", "/run/moe/fix-ci"
@@ -456,38 +454,6 @@ func TestMergeControlWebChatAndTerminal(t *testing.T) {
 	if err != nil || recovered != chatHold {
 		t.Fatalf("chat hold readback after release = %+v, %v, want %+v", recovered, err, chatHold)
 	}
-
-	res := uiDo(t.Context(), f.root, ui.Action{Kind: ui.ActControl, Project: "moe", Run: "fix-ci",
-		Control: "hold-merge", RequestID: "terminal-hold", Reason: reason})
-	if !res.OK || !strings.Contains(strings.Join(res.Lines, " "), reason) {
-		t.Fatalf("terminal hold = %+v", res)
-	}
-	current, err := runcontrol.Load(f.root, "moe", "fix-ci")
-	if err != nil || current.MergeHoldID != "terminal-hold" || current.MergeHoldPhrase() != "automatic merge held — "+reason {
-		t.Fatalf("web and chat receipts disturbed terminal hold: %+v, %v", current, err)
-	}
-	view := newUISource(f.root, DashFilter{}, nil)
-	view.snap, err = GatherDashSnapshot(f.root, time.Now(), DashFilter{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range view.snap.Rows {
-		if row.Project+"/"+row.Run != key {
-			continue
-		}
-		item := view.item(row, time.Now(), view.snap.Observations)
-		if !item.PushedPR || item.MergeHoldID != "terminal-hold" ||
-			!strings.Contains(strings.Join(item.Detail, "\n"), "moe control release-merge "+key) {
-			t.Fatalf("terminal item: %+v", item)
-		}
-		res = uiDo(t.Context(), f.root, ui.Action{Kind: ui.ActControl, Project: item.Project, Run: item.Run,
-			Control: "release-merge", MergeHoldID: item.MergeHoldID})
-		if !res.OK {
-			t.Fatalf("terminal release: %+v", res)
-		}
-		return
-	}
-	t.Fatal("pushed run missing from terminal board")
 }
 
 func TestMergeControlRequiresGuardAndReadableRecord(t *testing.T) {

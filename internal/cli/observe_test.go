@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"errors"
 	"io"
 	"net/http/httptest"
@@ -42,11 +41,8 @@ func TestDashRowsCarryControlOverlay(t *testing.T) {
 	if got := rowFor(t, snap, "moe/change-auth").Control; got != "handed off" {
 		t.Fatalf("held row = %q", got)
 	}
-	var out bytes.Buffer
-	t.Setenv("NO_COLOR", "1")
-	dash.RenderIndexedRows(&out, time.Now(), snap.Rows, 1, 1)
-	if !strings.Contains(out.String(), "[handed off]") {
-		t.Fatalf("terminal dash lacks the overlay:\n%s", out.String())
+	if got := dash.NoteWithControl(rowFor(t, snap, "moe/change-auth")); !strings.Contains(got, "[handed off]") {
+		t.Fatalf("run list note lacks the overlay: %q", got)
 	}
 
 	// Resume, then own it the way a running stage does.
@@ -171,22 +167,6 @@ func TestServeContinuationEligibility(t *testing.T) {
 				t.Fatal("status reads mutated the journal")
 			}
 		})
-	}
-}
-
-// The dash's Rex status names runs that wait on the operator.
-func TestRexStatusNamesRunsWaitingForOperator(t *testing.T) {
-	root, _ := controlFixture(t)
-	submitControl(t, root, runcontrol.KindHandoff, "h1")
-	snap, _ := GatherDashSnapshot(root, time.Now(), DashFilter{})
-	var found bool
-	for _, r := range dashStatusReports(snap, nil, serveState{}, DashFilter{}) {
-		if r.ID == "moe/dash/control" {
-			found = strings.Contains(r.Message, "moe/change-auth (handed off)") && r.State == "blocked"
-		}
-	}
-	if !found {
-		t.Fatal("no control report for a handed-off run")
 	}
 }
 

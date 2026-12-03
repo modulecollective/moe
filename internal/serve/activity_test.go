@@ -253,7 +253,7 @@ func TestActivityUnarmedServeHasNoNextTick(t *testing.T) {
 }
 
 // TestActivityStateFileRoundTrips is the CLI transport: serve writes,
-// `moe ui` reads, and a clean shutdown takes the file with it — which
+// the CLI reads, and a clean shutdown takes the file with it — which
 // is what makes a file left behind mean "crashed".
 func TestActivityStateFileRoundTrips(t *testing.T) {
 	root := t.TempDir()

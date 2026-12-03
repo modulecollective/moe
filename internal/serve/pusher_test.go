@@ -74,7 +74,7 @@ func TestUnarmedServeStillPushes(t *testing.T) {
 // the outage has to reach the state file while it is happening (that is
 // the whole point of putting the push on the record), and a landed push
 // has to clear it. Both are read from the file rather than the record,
-// since the file is the CLI dash's entire transport.
+// since the file is the CLI's entire transport.
 func TestPusherLogsOnceThenRecovers(t *testing.T) {
 	root, origin := pusherFixture(t)
 	gittest.Commit(t, root, "journal: record something")
@@ -110,7 +110,7 @@ func TestPusherLogsOnceThenRecovers(t *testing.T) {
 	go func() {
 		defer cancel()
 		// The file, not the log line: the record is written after the
-		// logf, and the file is what the CLI dash actually reads.
+		// logf, and the file is what the CLI actually reads.
 		settle(failing)
 		outage, _, _ = ReadActivitySnapshot(root)
 		if err := os.Rename(away, origin); err != nil {

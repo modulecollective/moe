@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -247,5 +248,53 @@ func TestCheckpointSerialisesWithSubmit(t *testing.T) {
 	}
 	if phaseAtSubmit != PhaseShipping {
 		t.Fatalf("submit saw phase %q, want the admitted %q", phaseAtSubmit, PhaseShipping)
+	}
+}
+
+// An observer sees the snapshot current when it is set, then every
+// Update in publish order (Checkpoint's admission included), then the
+// close once; nothing after it.
+func TestObserverSeesEveryUpdateAndTheClose(t *testing.T) {
+	dir := sockDir(t, false)
+	id := Identity{Root: "/r", Project: "p", Run: "r"}
+	srv := listen(t, dir, id)
+	type seen struct {
+		rev    uint64
+		phase  string
+		closed bool
+	}
+	var got []seen
+	srv.Observe(func(st Status, closed bool) { got = append(got, seen{st.Revision, st.Phase, closed}) })
+	srv.Update(func(s *Status) { s.Phase = PhaseRunning })
+	srv.Update(func(s *Status) { s.Agent = "claude" })
+	srv.Checkpoint(func() bool { return true }, func(s *Status) { s.Phase = PhaseShipping })
+	srv.Checkpoint(func() bool { return false }, func(s *Status) { s.Phase = PhaseDeciding })
+	if err := srv.Close(); err != nil {
+		t.Fatal(err)
+	}
+	srv.Update(func(s *Status) { s.Phase = PhaseBetween })
+	srv.Close()
+	want := []seen{{1, PhaseAdmission, false}, {2, PhaseRunning, false}, {3, PhaseRunning, false}, {4, PhaseShipping, false}, {4, PhaseShipping, true}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("observed %+v, want %+v", got, want)
+	}
+	// Status still round-trips without the removed watch op.
+	if _, err := ReadStatus(ctx(t), dir, id); !errors.Is(err, ErrNoOwner) {
+		t.Fatalf("closed endpoint answered: %v", err)
+	}
+}
+
+// The watch op is gone: an owner answers it as unknown rather than
+// streaming.
+func TestWatchOpIsUnknown(t *testing.T) {
+	dir := sockDir(t, false)
+	id := Identity{Root: "/r", Project: "p", Run: "r"}
+	listen(t, dir, id)
+	r, err := roundTrip(ctx(t), dir, id, frame{Op: "watch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.OK || !strings.Contains(r.Error, `unknown op "watch"`) {
+		t.Fatalf("watch reply = %+v", r)
 	}
 }

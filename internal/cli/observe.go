@@ -1,8 +1,8 @@
 package cli
 
-// The one read seam behind every status surface — `moe ui`, `moe run
-// list`, `moe control show`, serve's dash and run page, and the Rex status
-// the dash reports. It overlays three observations on a run the journal gatherer
+// The one read seam behind every status surface — `moe run list`,
+// `moe control show`, chat's board context, and serve's dash and run
+// page. It overlays three observations on a run the journal gatherer
 // already found: the durable control record, the run guard, and the
 // owner's live endpoint. Each source degrades on its own: a slow or
 // missing endpoint costs one row its live phase, never the board, and an
@@ -69,15 +69,10 @@ func (o RunObservation) key() string { return o.Project + "/" + o.Run }
 // whose guard is held, with bounded concurrency and an overall budget.
 // Callers pass runs already narrowed by their own filters.
 func ObserveRuns(root string, mds []*run.Metadata, now time.Time) map[string]RunObservation {
-	return observeRuns(root, mds, now, nil, nil, nil)
+	return observeRuns(root, mds, now, nil, nil)
 }
 
-// liveLookup supplies an owner snapshot a caller already holds fresh —
-// moe ui's watch subscriptions — keyed by project/run, so the
-// observation pass does not poll that endpoint again.
-type liveLookup func(key string) (runsock.Status, bool)
-
-func observeRuns(root string, mds []*run.Metadata, now time.Time, cached liveLookup, progress map[string]WorkflowProgress, idx *run.JournalIndex) map[string]RunObservation {
+func observeRuns(root string, mds []*run.Metadata, now time.Time, progress map[string]WorkflowProgress, idx *run.JournalIndex) map[string]RunObservation {
 	out := make(map[string]RunObservation, len(mds))
 	var probe []*run.Metadata
 	for _, md := range mds {
@@ -95,13 +90,8 @@ func observeRuns(root string, mds []*run.Metadata, now time.Time, cached liveLoo
 		o.Control, o.ControlErr = runcontrol.Load(root, md.Project, md.ID)
 		o.Unrecorded, o.UnrecordedErr = runcontrol.Unrecorded(root, md.Project, md.ID)
 		o.Owned, o.OwnerErr = runowner.Busy(root, md.Project, md.ID)
-		if o.Owned && cached != nil {
-			if st, ok := cached(o.key()); ok {
-				o.Live = &st
-			}
-		}
 		out[o.key()] = o
-		if o.Owned && o.Live == nil {
+		if o.Owned {
 			probe = append(probe, md)
 		}
 	}
@@ -398,7 +388,7 @@ func (o RunObservation) Details(now time.Time) []string {
 
 // observeRows fills each active row's Control text from one observation
 // pass over the live runs behind those rows.
-func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Time, cached liveLookup, progress map[string]WorkflowProgress, idx *run.JournalIndex) map[string]RunObservation {
+func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Time, progress map[string]WorkflowProgress, idx *run.JournalIndex) map[string]RunObservation {
 	byKey := make(map[string]*run.Metadata, len(mds))
 	for _, md := range mds {
 		byKey[md.Project+"/"+md.ID] = md
@@ -417,7 +407,7 @@ func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Tim
 		seen[key] = true
 		live = append(live, md)
 	}
-	obs := observeRuns(root, live, now, cached, progress, idx)
+	obs := observeRuns(root, live, now, progress, idx)
 	for i := range rows {
 		if rows[i].Bucket == dash.BucketChores {
 			continue

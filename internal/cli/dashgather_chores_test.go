@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"html"
 	"io"
 	"net/http"
@@ -13,13 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
-	"github.com/modulecollective/moe/internal/ui"
 )
 
 // Real definitions and journal timestamps exercise the gatherer's due filter,
@@ -83,8 +80,8 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 		return s
 	}
 	snap := gather(now, DashFilter{})
-	if len(snap.Chores) != 7 || snap.ActiveProjects != 1 {
-		t.Fatalf("snapshot chores=%d active=%d", len(snap.Chores), snap.ActiveProjects)
+	if n := len(bucketRows(snap, dash.BucketChores)); n != 7 || snap.ActiveProjects != 1 {
+		t.Fatalf("snapshot chores=%d active=%d", n, snap.ActiveProjects)
 	}
 	wantStates := map[string]string{"judged": "judged — pulse decides", "due": "due — ", "idle": "not due", "cooling": "cooling down until ", "expired": "judged — pulse decides", "linked": "open run linked"}
 	var choreOrder []string
@@ -113,80 +110,37 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 				t.Fatalf("filter %+v: %+v", f, r)
 			}
 		}
-		if f.ProjectFilter != "" && len(s.Chores) != 6 || f.WorkflowFilter != "" && len(s.Chores) != 0 {
+		if n := len(bucketRows(s, dash.BucketChores)); f.ProjectFilter != "" && n != 6 || f.WorkflowFilter != "" && n != 0 {
 			t.Fatalf("filtered states %+v", f)
 		}
 	}
-	board := boardText(t, root, DashFilter{ProjectFilter: "alpha"})
-	for _, want := range []string{"CHORES (6)", "BACKLOG (1)", "judged — pulse decides", "open run linked"} {
-		if !strings.Contains(board, want) {
-			t.Fatalf("board missing %q:\n%s", want, board)
-		}
-	}
-	source := newUISource(root, DashFilter{ProjectFilter: "alpha"}, os.Stdout)
-	at := now
-	source.gather = func(_ time.Time, cached liveLookup) (DashSnapshot, error) {
-		return gatherDashSnapshot(root, at, source.filter, cached)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := source.refresh(ctx); err != nil {
-		t.Fatal(err)
-	}
-	b := takeBoard(t, source)
-	for _, it := range b.Items {
-		if !strings.Contains(b.Lines[it.Line], it.Label()) {
-			t.Fatalf("bad index: %+v", it)
-		}
-	}
-	judged := uiItem(t, b, "alpha", "judged", ui.ItemChore)
-	if d := strings.Join(judged.Detail, "\n"); !strings.Contains(d, criterion) || !strings.Contains(d, prompt) || !strings.Contains(d, "last completion: never") {
-		t.Fatalf("incomplete detail: %s", d)
-	}
-	for _, it := range b.Items {
-		// A chore is editable (its definition, in the text form) and takes
-		// none of a run's capabilities.
-		if it.Kind == ui.ItemChore && (it.Controls || !it.Editable || it.Notes || it.Terminal || it.Question != nil || it.Generation != "") {
-			t.Fatalf("chore capabilities: %+v", it)
-		}
-		if it.Kind == ui.ItemChore {
-			spec, err := chore.ParseSpecText(it.Body)
-			if want, _ := chore.LoadSpec(root, it.Project, it.Run); err != nil || spec != want {
-				t.Fatalf("chore body %q does not round-trip: %v", it.Body, err)
-			}
-		}
-	}
-	rows, _ := source.overlay(now)
-	for _, r := range rows {
-		if r.Bucket == dash.BucketChores && r.Control != "" {
-			t.Fatalf("live overlay on registration: %+v", r)
-		}
-	}
-	linked := uiItem(t, b, "alpha", "linked", ui.ItemChore)
-	runItem := uiItem(t, b, "alpha", "linked", ui.ItemRun)
-	if linked.Bucket == runItem.Bucket || !runItem.Controls || !runItem.Notes || !strings.Contains(strings.Join(linked.Detail, "\n"), "linked run: linked") {
-		t.Fatalf("identity/capabilities: chore=%+v run=%+v", linked, runItem)
+	alpha := gather(now, DashFilter{ProjectFilter: "alpha"})
+	if n, b := len(bucketRows(alpha, dash.BucketChores)), len(bucketRows(alpha, dash.BucketBacklog)); n != 6 || b != 1 {
+		t.Fatalf("alpha board chores=%d backlog=%d", n, b)
 	}
 	row, ok, err := GatherRunRow(root, "alpha", "linked", now)
 	if err != nil || !ok || row.Bucket == dash.BucketChores {
 		t.Fatalf("run lookup: %+v %v %v", row, ok, err)
 	}
-	cooling := uiItem(t, b, "alpha", "cooling", ui.ItemChore)
-	if d := strings.Join(cooling.Detail, "\n"); !strings.Contains(d, "cooldown: 12h0m0s") || !strings.Contains(d, "cooldown eligible:") || !strings.Contains(d, "last completion: ") {
-		t.Fatal(d)
+	choreNote := func(at time.Time, name string) string {
+		t.Helper()
+		for _, r := range bucketRows(gather(at, DashFilter{ProjectFilter: "alpha"}), dash.BucketChores) {
+			if r.Run == name {
+				return r.Note
+			}
+		}
+		t.Fatalf("no chore row %s at %s", name, at)
+		return ""
+	}
+	if note := choreNote(now, "linked"); !strings.HasPrefix(note, "open run linked") {
+		t.Fatalf("linked chore note %q", note)
 	}
 	for _, advance := range []struct {
 		d     time.Duration
 		state string
 	}{{6 * time.Hour, "not due"}, {18 * time.Hour, "due — cadence"}} {
-		at = now.Add(advance.d)
-		if err := source.refresh(ctx); err != nil {
-			t.Fatal(err)
-		}
-		b = takeBoard(t, source)
-		it := uiItem(t, b, "alpha", "cooling", ui.ItemChore)
-		if it.Bucket != cooling.Bucket || !strings.Contains(b.Lines[it.Line], advance.state) {
-			t.Fatalf("time-only transition %s: %+v", advance.d, it)
+		if note := choreNote(now.Add(advance.d), "cooling"); !strings.HasPrefix(note, advance.state) {
+			t.Fatalf("time-only transition %s: %q", advance.d, note)
 		}
 	}
 	// Use the same callbacks as moe serve, including its real GatherChore and

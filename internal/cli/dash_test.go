@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,20 +48,26 @@ func newMoeHome(t *testing.T) string {
 	return root
 }
 
-// boardText renders the board's sections — ACTIVE, INTENTS, CHORES,
-// BACKLOG, COMPLETED and the footer — from the same gather and renderer
-// moe ui paints with, for tests that assert what the run list does not
-// carry.
-func boardText(t *testing.T, root string, filter DashFilter) string {
+// gatherBoard is the snapshot every board surface reads, for tests that
+// assert what the run list does not carry (backlog, counts, ages).
+func gatherBoard(t *testing.T, root string, filter DashFilter) DashSnapshot {
 	t.Helper()
-	now := time.Now()
-	snap, err := GatherDashSnapshot(root, now, filter)
+	snap, err := GatherDashSnapshot(root, time.Now(), filter)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out bytes.Buffer
-	dash.RenderIndexedRows(&out, now, snap.Rows, snap.ProjectCount, snap.ActiveProjects)
-	return out.String()
+	return snap
+}
+
+// bucketRows is the snapshot's rows in bucket b, in board order.
+func bucketRows(snap DashSnapshot, b dash.Bucket) []dash.Row {
+	var out []dash.Row
+	for _, r := range snap.Rows {
+		if r.Bucket == b {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // runList runs `moe run list` with args and returns its stdout.
@@ -85,16 +92,8 @@ func TestDashEmptyBureaucracy(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
 
-	got := boardText(t, root, DashFilter{})
-	for _, want := range []string{
-		"ACTIVE (0)",
-		"BACKLOG (0)",
-		"COMPLETED (0)",
-		"0 project(s) registered · 0 with active runs",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("missing %q in output:\n%s", want, got)
-		}
+	if snap := gatherBoard(t, root, DashFilter{}); len(snap.Rows) != 0 || snap.ProjectCount != 0 || snap.ActiveProjects != 0 {
+		t.Fatalf("empty bureaucracy snapshot = %+v", snap)
 	}
 	if out := runList(t, "--all"); out != "" {
 		t.Fatalf("run list on an empty bureaucracy = %q, want nothing", out)
@@ -241,13 +240,13 @@ func TestDashStaleInProgressRunSurfacesInActive(t *testing.T) {
 	if got := runList(t); !strings.HasPrefix(got, "tele/old-one\t") {
 		t.Fatalf("stale in-progress run should be listed as active, got:\n%s", got)
 	}
-	got := boardText(t, root, DashFilter{})
-	if !strings.Contains(got, "ACTIVE (1)") {
-		t.Fatalf("stale in-progress run should surface in ACTIVE, got:\n%s", got)
+	active := bucketRows(gatherBoard(t, root, DashFilter{}), dash.BucketActiveRuns)
+	if len(active) != 1 {
+		t.Fatalf("stale in-progress run should surface in ACTIVE, got:\n%+v", active)
 	}
 	// The age is the grooming signal: 60 days reads as "60d ago".
-	if !strings.Contains(got, "60d ago") {
-		t.Fatalf("expected the stale run to show its real age '60d ago', got:\n%s", got)
+	if got := dash.HumanAgo(time.Now(), active[0].When); got != "60d ago" {
+		t.Fatalf("expected the stale run to show its real age '60d ago', got %q", got)
 	}
 }
 
@@ -266,9 +265,8 @@ func TestDashStaleMergedRunCountsInCompleted(t *testing.T) {
 		"MoE-Run: long-merged\nMoE-Project: tele\nMoE-Merged: abc1234567890",
 		time.Now().UTC().Add(-60*24*time.Hour))
 
-	got := boardText(t, root, DashFilter{})
-	if !strings.Contains(got, "COMPLETED (1)") {
-		t.Fatalf("stale merged run should still count in COMPLETED, got:\n%s", got)
+	if got := bucketRows(gatherBoard(t, root, DashFilter{}), dash.BucketCompletedRuns); len(got) != 1 {
+		t.Fatalf("stale merged run should still count in COMPLETED, got:\n%+v", got)
 	}
 	if !containsRunRow(runList(t, "--all"), "tele", "long-merged", "sdlc:merged · reopen?") {
 		t.Fatalf("expected the stale merged run row")
@@ -316,32 +314,22 @@ func TestDashBacklogShowsCapturedIdeas(t *testing.T) {
 		}
 	}
 
-	got := boardText(t, root, DashFilter{})
-	if !strings.Contains(got, "BACKLOG (2)") {
-		t.Fatalf("expected BACKLOG (2), got:\n%s", got)
+	backlog := bucketRows(gatherBoard(t, root, DashFilter{}), dash.BucketBacklog)
+	if len(backlog) != 2 {
+		t.Fatalf("expected two backlog rows, got:\n%+v", backlog)
 	}
 	for _, want := range []string{"cross-project-search", "faster-dash-load"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("backlog missing %q in:\n%s", want, got)
+		if !slices.ContainsFunc(backlog, func(r dash.Row) bool { return r.Run == want }) {
+			t.Fatalf("backlog missing %q in:\n%+v", want, backlog)
 		}
 	}
 	// Each backlog row carries an `idea:capture` note so the workflow
-	// identity is visible even on the backlog rail. The idea's title
-	// already appears in the run-slug column, so the note surfaces the
-	// stage instead of repeating it.
-	_, after, ok := strings.Cut(got, "idea:capture")
-	if !ok {
-		t.Fatalf("backlog missing `idea:capture` stage note in:\n%s", got)
-	}
-	if !strings.Contains(after, "idea:capture") {
-		t.Fatalf("expected two `idea:capture` rows in backlog, got:\n%s", got)
-	}
-	// Sections render top-to-bottom: ACTIVE → BACKLOG → COMPLETED.
-	activeIdx := strings.Index(got, "ACTIVE")
-	backlogIdx := strings.Index(got, "BACKLOG")
-	completedIdx := strings.Index(got, "COMPLETED")
-	if !(activeIdx >= 0 && backlogIdx >= 0 && completedIdx >= 0 && activeIdx < backlogIdx && backlogIdx < completedIdx) {
-		t.Fatalf("section order wrong (active=%d backlog=%d completed=%d):\n%s", activeIdx, backlogIdx, completedIdx, got)
+	// identity is visible even on the backlog rail; the idea's title is
+	// already its slug, so the note surfaces the stage instead.
+	for _, r := range backlog {
+		if !strings.Contains(r.Note, "idea:capture") {
+			t.Fatalf("backlog row %s missing `idea:capture` stage note: %q", r.Run, r.Note)
+		}
 	}
 	// Open ideas are the backlog, not runs: the run list leaves them to
 	// `moe idea list`.
@@ -354,8 +342,8 @@ func TestDashBacklogEmptyShowsNone(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
 
-	if got := boardText(t, root, DashFilter{}); !strings.Contains(got, "BACKLOG (0)") {
-		t.Fatalf("expected empty BACKLOG section, got:\n%s", got)
+	if got := bucketRows(gatherBoard(t, root, DashFilter{}), dash.BucketBacklog); len(got) != 0 {
+		t.Fatalf("expected empty backlog, got:\n%+v", got)
 	}
 }
 
@@ -376,8 +364,8 @@ func TestDashProjectCountReflectsProjectJSON(t *testing.T) {
 		}
 	}
 
-	if got := boardText(t, root, DashFilter{}); !strings.Contains(got, "3 project(s) registered") {
-		t.Fatalf("expected 3 projects in footer, got:\n%s", got)
+	if got := gatherBoard(t, root, DashFilter{}).ProjectCount; got != 3 {
+		t.Fatalf("expected 3 registered projects, got %d", got)
 	}
 }
 
@@ -393,33 +381,12 @@ func TestDashFooterActiveCountsProjectsNotRuns(t *testing.T) {
 	trailerstest.SeedRun(t, root, "tele", "fix-a", "sdlc", run.StatusInProgress)
 	trailerstest.SeedRun(t, root, "tele", "fix-b", "sdlc", run.StatusInProgress)
 
-	got := boardText(t, root, DashFilter{})
-	if !strings.Contains(got, "ACTIVE (2)") {
-		t.Fatalf("expected two active rows, got:\n%s", got)
+	snap := gatherBoard(t, root, DashFilter{})
+	if got := bucketRows(snap, dash.BucketActiveRuns); len(got) != 2 {
+		t.Fatalf("expected two active rows, got:\n%+v", got)
 	}
-	if !strings.Contains(got, "1 project(s) registered · 1 with active runs") {
-		t.Fatalf("expected footer to count the single project once, got:\n%s", got)
-	}
-}
-
-// TestDashSectionHeadingsDropRuns pins the operator-facing section
-// labels: "ACTIVE" and "COMPLETED" — the bare nouns, without the
-// implementation-flavored "RUNS" suffix that used to read like a
-// schema label rather than a status.
-func TestDashSectionHeadingsDropRuns(t *testing.T) {
-	root := newMoeHome(t)
-	t.Setenv("NO_COLOR", "1")
-
-	got := boardText(t, root, DashFilter{})
-	for _, want := range []string{"ACTIVE (0)", "BACKLOG (0)", "COMPLETED (0)"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("missing %q in output:\n%s", want, got)
-		}
-	}
-	for _, banned := range []string{"ACTIVE RUNS", "COMPLETED RUNS"} {
-		if strings.Contains(got, banned) {
-			t.Fatalf("unexpected %q in output:\n%s", banned, got)
-		}
+	if snap.ProjectCount != 1 || snap.ActiveProjects != 1 {
+		t.Fatalf("expected the single project counted once, got projects=%d active=%d", snap.ProjectCount, snap.ActiveProjects)
 	}
 }
 
@@ -702,8 +669,8 @@ func TestDashNoOpenSessionLeavesNoteUnchanged(t *testing.T) {
 }
 
 // TestDashStarsLiveSession: end-to-end, an open stage session threads
-// classify → Row.RunningDoc → dash.Live and caps today's histogram bar
-// with the star; the same run with no session draws none.
+// classify → Row.RunningDoc → dash.Live, which the web board's chart
+// reads for its star; the same run with no session is not live.
 func TestDashStarsLiveSession(t *testing.T) {
 	for _, live := range []bool{false, true} {
 		t.Run(fmt.Sprint("live=", live), func(t *testing.T) {
@@ -721,15 +688,14 @@ func TestDashStarsLiveSession(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			chart := strings.Join(dash.BuildActivityHistogram(trailingDays(snap.Histogram, dash.HistDays), dash.Live(snap.Rows)), "\n")
-			if n := strings.Count(chart, "*"); n != map[bool]int{false: 0, true: 1}[live] {
-				t.Fatalf("live=%v: %d stars in the chart:\n%s", live, n, chart)
+			if got := dash.Live(snap.Rows); got != live {
+				t.Fatalf("live=%v: dash.Live = %v", live, got)
 			}
 		})
 	}
 }
 
-// containsRunRow checks that dash output has a row for (project, run)
+// containsRunRow checks that run list output has a row for (project, run)
 // whose last tabwriter field matches stage — ignores the humanAgo
 // middle column so tests can be written without pinning wall-clock
 // deltas. Project and run are joined in one slash-form column now.

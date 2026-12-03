@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,7 +12,6 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/ui"
 )
 
 func TestReviewSettlementWithdrawsSpentQuestion(t *testing.T) {
@@ -198,24 +196,6 @@ exit "$MOE_TEST_REVIEW_EXIT"
 	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
 	if err != nil || len(snap.Questions) != 1 || snap.Questions["tele/still-asking"] != otherQuestion {
 		t.Fatalf("dashboard questions = %v, err = %v", snap.Questions, err)
-	}
-	report := reportSlot(dashStatusReports(snap, nil, serveState{}, DashFilter{}), "questions")
-	if strings.Contains(report.Message, qualified) || !strings.Contains(report.Message, otherQuestion) {
-		t.Fatalf("Rex question report = %+v", report)
-	}
-	source := newUISource(root, DashFilter{}, os.Stdout)
-	if err := source.refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	board := takeBoard(t, source)
-	it := uiItem(t, board, "tele", "clear-block", ui.ItemRun)
-	detail := strings.Join(it.Detail, "\n")
-	if it.Question != nil || !strings.Contains(detail, "question #1 · Withdrawn\n"+question.Question) ||
-		strings.Contains(detail, "answer:") || strings.Contains(detail, "delivered to") {
-		t.Fatalf("withdrawn input in terminal: question = %+v, detail = %q", it.Question, detail)
-	}
-	if it := uiItem(t, board, "tele", "still-asking", ui.ItemRun); it.Question == nil || it.Question.Text != otherQuestion {
-		t.Fatalf("live question in terminal: %+v", it.Question)
 	}
 
 	if code := review(escalatedReviewCanvas, "--ship"); code != 1 || !strings.Contains(errs.String(), "asked the operator "+qualified+"#2") {

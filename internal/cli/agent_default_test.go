@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +15,6 @@ import (
 	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/stylesheet"
-	"github.com/modulecollective/moe/internal/ui"
 )
 
 func TestGlobalDefaultSelectionLadder(t *testing.T) {
@@ -141,50 +139,31 @@ func TestGlobalDefaultReachesSuccessiveStageDispatch(t *testing.T) {
 	}
 }
 
-func TestAgentCLIAndUIWriterParity(t *testing.T) {
+func TestAgentCLIWriter(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("MOE_FORCE_AGENT", "")
 	var out bytes.Buffer
 	if code := runAgent([]string{"codex"}, &out, &out); code != 0 || out.String() != "Default: Codex\n" {
 		t.Fatalf("CLI: %d %s", code, &out)
 	}
-	state, err := overrides.Read(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := uiDo(context.Background(), root, ui.Action{Kind: ui.ActAgent, Agent: "claude", OverridesRevision: 0})
-	if r.OK || r.Uncertain || !strings.Contains(r.Message, "refresh") {
-		t.Fatalf("stale UI: %+v", r)
-	}
-	r = uiDo(context.Background(), root, ui.Action{Kind: ui.ActAgent, Agent: "claude", OverridesRevision: state.Revision})
-	if !r.OK || r.Message != "Default: Claude" {
-		t.Fatalf("UI: %+v", r)
-	}
 	head := gittest.HeadSHA(t, root)
 	out.Reset()
-	if code := runAgent(nil, &out, &out); code != 0 || out.String() != "Default: Claude\n" {
+	if code := runAgent(nil, &out, &out); code != 0 || out.String() != "Default: Codex\n" {
 		t.Fatalf("status: %d %s", code, &out)
 	}
 	if gittest.HeadSHA(t, root) != head {
 		t.Fatal("status wrote")
 	}
-	src := newUISource(root, DashFilter{}, os.Stdout)
-	if err := src.refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	b := takeBoard(t, src)
-	if b.AgentLabel != "default: claude" || b.AgentSummary != "Default: Claude" || b.OverridesRevision != 2 {
-		t.Fatalf("overview: %+v", b)
-	}
+	out.Reset()
 	if code := runAgent([]string{"reset"}, io.Discard, &out); code != 0 {
 		t.Fatal(&out)
 	}
-	if err := src.refresh(context.Background()); err != nil {
+	state, err := overrides.Read(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	b = takeBoard(t, src)
-	if b.AgentSummary != "Default: stylesheet" || b.OverridesRevision != 3 || b.AgentLabel != "" {
-		t.Fatalf("remote refresh: %+v", b)
+	if state.Agent != "" || state.Revision != 2 {
+		t.Fatalf("after reset: %+v", state)
 	}
 }
 
@@ -476,50 +455,5 @@ func TestGlobalDefaultChangesRecoveredQuotaWait(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestUIAgentDefaultPresentationLifecycle(t *testing.T) {
-	root := newMoeHome(t)
-	t.Setenv("MOE_FORCE_AGENT", "claude")
-	now := time.Now()
-	src := newUISource(root, DashFilter{ProjectFilter: "absent"}, os.Stdout)
-	baseline, _ := src.buildBoard(now)
-	check := func(label, summary string) {
-		t.Helper()
-		b, _ := src.buildBoard(now)
-		if b.AgentLabel != label || !strings.Contains(b.AgentSummary, summary) {
-			t.Fatalf("label=%q summary=%q", b.AgentLabel, b.AgentSummary)
-		}
-		lines, art := b.Overview(120)
-		baseLines, baseArt := baseline.Overview(120)
-		if !slices.Equal(lines, baseLines) || art.Start != baseArt.Start || art.Height != baseArt.Height || !slices.Equal(b.Lines, baseline.Lines) {
-			t.Fatal("agent state changed overview, artwork or board geometry")
-		}
-		if !strings.Contains(b.AgentSummary, "this process forces claude") && b.AgentError == "" {
-			t.Fatal("force readback missing")
-		}
-	}
-	check("", "Default: stylesheet")
-	for _, name := range []string{"codex", "claude"} {
-		if _, err := overrides.SetAgent(root, name, nil); err != nil {
-			t.Fatal(err)
-		}
-		check("default: "+name, "Default: "+strings.ToUpper(name[:1])+name[1:])
-	}
-	// No clock: a day later the default still shows.
-	now = now.Add(25 * time.Hour)
-	check("default: claude", "Default: Claude")
-	if _, err := overrides.SetAgent(root, "", nil); err != nil {
-		t.Fatal(err)
-	}
-	check("", "Default: stylesheet")
-	if err := os.WriteFile(filepath.Join(root, overrides.FileName), []byte("bad"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	check("", "Default: unavailable")
-	b, _ := src.buildBoard(now)
-	if b.AgentError == "" || len(b.Issues) == 0 {
-		t.Fatal("unavailable state hidden")
 	}
 }

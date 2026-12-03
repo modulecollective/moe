@@ -14,13 +14,12 @@ import (
 	"github.com/modulecollective/moe/internal/sync"
 )
 
-// The terminal board's window onto a running serve.
+// The CLI's window onto a running serve.
 //
-// `moe ui` is compute-on-read from the journal and has no channel to a
+// The CLI is compute-on-read from the journal and has no channel to a
 // resident serve, so a heartbeat that is about to pulse — or one that died
-// three hours ago — is invisible from the terminal. This reads the
-// snapshot serve keeps at <root>/.moe/serve.json for the PULSE section and
-// the Console.
+// three hours ago — is invisible from it. This reads the snapshot serve
+// keeps at <root>/.moe/serve.json for chat's board context.
 //
 // The line budget is the point. Status costs no line at all: it rides the
 // banner's tail as one cluster, in the same slot for every state, so an
@@ -213,23 +212,6 @@ func (s serveState) serveCluster(now time.Time) string {
 		s.snap.Host, next, s.modes, s.failing(now))
 }
 
-// pulse assembles the PULSE section from this read of serve, the board's
-// rows. Status is the same cluster the
-// banner's tail used to carry.
-func (s serveState) pulse(now time.Time, rows []dash.Row) dash.Pulse {
-	p := dash.Pulse{Status: s.bannerCluster(now), Last: dash.LastPulse(rows)}
-	p.Quota = s.quota.Summary(now)
-	if p.Quota != "" && s.ok && s.live != serveDead {
-		for _, project := range s.snap.Projects {
-			if project.Sweeping() {
-				p.Quota = "survey running"
-				break
-			}
-		}
-	}
-	return p
-}
-
 // pushItem reports the current origin queue. Only a live or unknown serve
 // vouches for failure age; a dead or absent one reports the Git count alone.
 func (s serveState) pushItem(now time.Time) string {
@@ -254,55 +236,8 @@ func (s serveState) failing(now time.Time) int {
 	return n
 }
 
-// issues is what moe ui's Console logs for serve: the parse warning, an
-// unusable host, a refused push, and cooling, failed or deferred
-// projects — never routine sweeps — one line each. The Console logs a line once
-// per change of text, so these carry clock times rather than ages or
-// countdowns — a relative "31m ago" would relog on every repaint.
-func (s serveState) issues() []string {
-	// First and independent of serve: the pause is read from git, not from
-	// serve's record, and a dead serve is no reason to hide it.
-	var out []string
-	if line := s.pausedLine(); line != "" {
-		out = append(out, line)
-	}
-	if s.err != nil {
-		return append(out, s.err.Error()) // already "serve:"-prefixed
-	}
-	if s.live == serveDead {
-		return out // the banner's "dead" is the whole message; its records are stale
-	}
-	if s.snap.HostError != "" {
-		out = append(out, fmt.Sprintf("serve: host %s — %s", s.snap.Host, s.snap.HostError))
-	}
-	if !s.snap.PushFailingSince.IsZero() && s.ahead > 0 { // pushLine's condition
-		out = append(out, fmt.Sprintf("serve: push failing since %s — %s",
-			s.snap.PushFailingSince.Local().Format("15:04"), s.snap.PushError))
-	}
-	for _, p := range s.snap.Projects {
-		// Only the state is wanted; its detail is relative to now.
-		switch state, _ := serveProjectState(time.Time{}, p); state {
-		case "cooling", "failed":
-			// One shape for both: Decision is the gate's latest verdict, not
-			// the failure's cause, so it stays out.
-			line := "serve: " + p.Project + " sweep failed"
-			if !p.SweptAt.IsZero() {
-				line += " at " + p.SweptAt.Local().Format("15:04")
-			}
-			if p.Fails > 0 {
-				line += fmt.Sprintf(" (%d in a row)", p.Fails)
-			}
-			out = append(out, line)
-		case "deferred":
-			out = append(out, "serve: "+p.Project+" deferred — "+p.Decision)
-		}
-	}
-	return out
-}
-
-// pausedLine is the paused operation with its way out, for the surfaces
-// that have room for a sentence (the Console, chat's warnings). Empty when
-// nothing is paused. Stable text, so the Console logs it once.
+// pausedLine is the paused operation with its way out, for chat's
+// warnings. Empty when nothing is paused.
 func (s serveState) pausedLine() string {
 	if s.paused == nil {
 		return ""

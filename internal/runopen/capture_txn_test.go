@@ -1,7 +1,9 @@
 package runopen
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,23 +34,32 @@ func canvas(t *testing.T, root string) string {
 	return string(b)
 }
 
+// editRevision is the revision a web editor holds for body: the hex
+// SHA-256 EditCaptureWithOrigin compares against the canvas on disk.
+func editRevision(body string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(body))) }
+
+// editChecked saves body over the canvas the editor opened as from.
+func editChecked(root, from, body string) error {
+	return EditCaptureWithOrigin(root, "alpha", "my-idea", "", editRevision(from), body, nil, false)
+}
+
 // A checked save lands only over the body the editor opened; anything
 // else is refused with the canvas, journal and tree untouched.
-func TestEditCaptureCheckedRefusesIntervening(t *testing.T) {
+func TestEditCaptureRevisionRefusesIntervening(t *testing.T) {
 	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# one\n")
-	if err := EditCaptureChecked(root, "alpha", "my-idea", "# one\n", "# two\n"); err != nil {
+	if err := editChecked(root, "# one\n", "# two\n"); err != nil {
 		t.Fatal(err)
 	}
 	head := gittest.Output(t, root, "rev-parse", "HEAD")
 	// A second editor opened at "# one" is now stale.
-	err := EditCaptureChecked(root, "alpha", "my-idea", "# one\n", "# three\n")
+	err := editChecked(root, "# one\n", "# three\n")
 	if !errors.Is(err, ErrCaptureChanged) {
 		t.Fatalf("stale save = %v", err)
 	}
 	if canvas(t, root) != "# two\n" || gittest.Output(t, root, "rev-parse", "HEAD") != head {
 		t.Fatal("stale save wrote")
 	}
-	if err := EditCaptureChecked(root, "alpha", "my-idea", "# two\n", "# two\n"); !errors.Is(err, run.ErrNothingToCommit) {
+	if err := editChecked(root, "# two\n", "# two\n"); !errors.Is(err, run.ErrNothingToCommit) {
 		t.Fatalf("unchanged save = %v", err)
 	}
 	if gittest.Output(t, root, "rev-parse", "HEAD") != head {
@@ -59,17 +70,17 @@ func TestEditCaptureCheckedRefusesIntervening(t *testing.T) {
 	if err := CloseCapture(root, "alpha", "my-idea"); err != nil {
 		t.Fatal(err)
 	}
-	if err := EditCaptureChecked(root, "alpha", "my-idea", "# two\n", "# four\n"); !errors.Is(err, ErrNotCapture) {
+	if err := editChecked(root, "# two\n", "# four\n"); !errors.Is(err, ErrNotCapture) {
 		t.Fatalf("closed save = %v", err)
 	}
 }
 
 // A session reservation (an open edit --chat) refuses a checked save.
-func TestEditCaptureCheckedRefusesReservedSession(t *testing.T) {
+func TestEditCaptureRevisionRefusesReservedSession(t *testing.T) {
 	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# one\n")
 	gittest.Run(t, root, "branch", "session/alpha/my-idea/idea")
 	var conflict *session.UnresolvedError
-	if err := EditCaptureChecked(root, "alpha", "my-idea", "# one\n", "# two\n"); !errors.As(err, &conflict) {
+	if err := editChecked(root, "# one\n", "# two\n"); !errors.As(err, &conflict) {
 		t.Fatalf("reserved save = %v", err)
 	}
 	if canvas(t, root) != "# one\n" {
@@ -87,7 +98,7 @@ func TestEditCaptureCommitFailureRestores(t *testing.T) {
 	}
 	head := gittest.Output(t, root, "rev-parse", "HEAD")
 	failCommits(t, root)
-	err := EditCaptureChecked(root, "alpha", "my-idea", "# one\n", "# two\n")
+	err := EditCapture(root, "alpha", "my-idea", "# two\n")
 	if err == nil || !strings.Contains(err.Error(), "nothing recorded") {
 		t.Fatalf("failed commit = %v", err)
 	}

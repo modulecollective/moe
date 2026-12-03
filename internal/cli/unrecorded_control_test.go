@@ -102,11 +102,13 @@ func TestOwedFinishReadsAsItsLocalOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var board bytes.Buffer
-	t.Setenv("NO_COLOR", "1")
-	dash.RenderIndexedRows(&board, time.Now(), snap.Rows, 1, 1)
-	if !strings.Contains(board.String(), "[finish failed · receipt not recorded]") || strings.Contains(board.String(), "finish pending") {
-		t.Fatalf("dash row:\n%s", board.String())
+	for _, r := range snap.Rows {
+		if r.Project+"/"+r.Run != "moe/change-auth" {
+			continue
+		}
+		if note := dash.NoteWithControl(r); !strings.Contains(note, "[finish failed · receipt not recorded]") || strings.Contains(note, "finish pending") {
+			t.Fatalf("run list note: %q", note)
+		}
 	}
 
 	out, code := runShow(t)

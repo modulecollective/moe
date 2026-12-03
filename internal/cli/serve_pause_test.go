@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,10 +10,9 @@ import (
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
-	"github.com/modulecollective/moe/internal/ui"
 )
 
-func TestServePauseCLIAndTerminalWriter(t *testing.T) {
+func TestServePauseCLIWriter(t *testing.T) {
 	root := spawnFixture(t)
 	t.Setenv("MOE_HOME", root)
 	var out bytes.Buffer
@@ -42,48 +40,17 @@ func TestServePauseCLIAndTerminalWriter(t *testing.T) {
 	if gittest.HeadSHA(t, root) != head {
 		t.Fatal("duplicate/status committed")
 	}
-	if r := uiDo(context.Background(), root, ui.Action{Kind: ui.ActServePause, OverridesRevision: 0}); r.OK || !strings.Contains(r.Message, "refresh") {
-		t.Fatalf("stale UI: %+v", r)
-	}
-	if r := uiDo(context.Background(), root, ui.Action{Kind: ui.ActServePause, OverridesRevision: state.Revision}); !r.OK || !strings.Contains(r.Message, "unpaused") {
-		t.Fatalf("UI unpause: %+v", r)
-	}
-	src := newUISource(root, DashFilter{ProjectFilter: "missing"}, os.Stdout)
-	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := src.refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	b := takeBoard(t, src)
-	// The PULSE status row is the pause's one home on the board; the
-	// overview above it carries only the chart.
-	if b.OverridesRevision != 3 || !strings.Contains(strings.Join(b.Lines, "\n"), "new automatic sweeps paused") || b.PauseError != "" {
-		t.Fatalf("PULSE row: %+v", b)
-	}
-	if strings.Contains(strings.Join(overviewAt(b, 120), "\n"), "sweeps paused") {
-		t.Fatalf("pause repeated in the overview: %q", overviewAt(b, 120))
+	if state.Revision != 1 {
+		t.Fatalf("pause revision = %d", state.Revision)
 	}
 	if got := readServeState(root).bannerCluster(time.Now()); !strings.Contains(got, "new automatic sweeps paused") {
 		t.Fatal("pause invisible with serve stopped: " + got)
 	}
-	command("unpause")
-	if err := src.refresh(context.Background()); err != nil {
-		t.Fatal(err)
+	if got := command("unpause"); !strings.Contains(got, "unpaused") {
+		t.Fatal(got)
 	}
-	b = takeBoard(t, src)
-	if b.OverridesRevision != 4 || strings.Contains(strings.Join(b.Lines, "\n"), "new automatic sweeps paused") || b.PauseSummary != "new automatic sweeps unpaused" {
-		t.Fatalf("remote unpause: %+v", b)
-	}
-	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := src.refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	b = takeBoard(t, src)
-	if b.OverridesRevision != 5 || b.PauseSummary != "new automatic sweeps paused" || !strings.Contains(strings.Join(b.Lines, "\n"), "new automatic sweeps paused") {
-		t.Fatalf("remote pause: %+v", b)
+	if got := readServeState(root).bannerCluster(time.Now()); strings.Contains(got, "sweeps paused") {
+		t.Fatal("unpause still on the banner: " + got)
 	}
 	for _, args := range [][]string{{"pause", "extra"}, {"unpause", "--dynamic"}, {"status", "extra"}} {
 		out.Reset()
@@ -100,13 +67,6 @@ func TestServePauseCLIAndTerminalWriter(t *testing.T) {
 	out.Reset()
 	if code := Run([]string{"serve", "status"}, &out, &out); code != 1 || !strings.Contains(out.String(), "overrides.json") {
 		t.Fatalf("malformed status: %d %s", code, &out)
-	}
-	if err := src.refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	b = takeBoard(t, src)
-	if b.PauseError == "" || !strings.Contains(strings.Join(b.Lines, "\n"), "pause unavailable") {
-		t.Fatal("PULSE pause error missing")
 	}
 	if got := readServeState(root).bannerCluster(time.Now()); !strings.Contains(got, "pause unavailable") {
 		t.Fatal("dash error missing: " + got)

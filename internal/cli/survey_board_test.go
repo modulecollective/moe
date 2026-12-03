@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -68,24 +67,16 @@ func TestSurveyQuotaOnWebDashAndUI(t *testing.T) {
 			}
 			refresh := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(refresh, httptest.NewRequest(http.MethodGet, "/?live=1", nil))
-			state := readServeState(root)
-			var out bytes.Buffer
-			dash.RenderPulse(&out, now, state.pulse(now, rows))
-			source := newUISource(root, DashFilter{}, nil)
-			source.snap = DashSnapshot{Rows: rows}
-			source.serveNow = state
-			board, _ := source.buildBoard(now)
-			terminal := out.String() + strings.Join(board.Lines, "\n")
 			if want != "" {
-				for _, render := range []string{body, refresh.Body.String(), terminal} {
+				for _, render := range []string{body, refresh.Body.String()} {
 					if !strings.Contains(render, want) {
 						t.Fatalf("%s missing %q: %s", scenario, want, render)
 					}
 				}
-			} else if strings.Contains(body, "retry after") || strings.Contains(terminal, "retry after") || strings.Contains(refresh.Body.String(), "retry after") {
+			} else if strings.Contains(body, "retry after") || strings.Contains(refresh.Body.String(), "retry after") {
 				t.Fatal("old backend still blocks new selection")
 			}
-			if scenario == "waiting" && (!strings.Contains(body, "PST") || !strings.Contains(terminal, "PST")) {
+			if scenario == "waiting" && !strings.Contains(body, "PST") {
 				t.Fatal("missing local zone")
 			}
 		})
@@ -96,14 +87,7 @@ func TestSurveyQuotaOnWebDashAndUI(t *testing.T) {
 	gittest.WriteAndCommit(t, root, overrides.FileName, "{\"revision\": 9, \"sweeps_paused\": true}\n", "pause")
 	gittest.WriteAndCommit(t, root, stylesheet.FileName, "* {agent: nope;}", "unusable selection")
 	state := readServeState(root)
-	pulse := state.pulse(now, rows)
-	if !strings.Contains(pulse.Status, "new automatic sweeps paused") || !strings.Contains(pulse.Quota, "unavailable") {
-		t.Fatal(pulse)
-	}
-	// Running replaces recorded quota context without adding routine activity rows.
-	state.ok, state.live = true, serveAlive
-	state.snap.Projects = []serve.ActivityProject{{Project: project.RootID, SweepStarted: now}}
-	if got := state.pulse(now, rows).Quota; got != "survey running" {
-		t.Fatal(got)
+	if status, quota := state.bannerCluster(now), state.quota.Summary(now); !strings.Contains(status, "new automatic sweeps paused") || !strings.Contains(quota, "unavailable") {
+		t.Fatal(status, quota)
 	}
 }

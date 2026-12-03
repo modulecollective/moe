@@ -1,9 +1,7 @@
 package dash
 
 import (
-	"bytes"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -58,12 +56,6 @@ func TestSpawnCompletionKeepsOwnRecency(t *testing.T) {
 	}
 	if got := byKey["p/child"]; got.Note != "sdlc:closed · reopen? · from p/pulse" || !got.Agent || !got.When.Equal(base) {
 		t.Fatalf("child = %+v", got)
-	}
-	var buf bytes.Buffer
-	RenderIndexedRows(&buf, base, completed, 1, 0)
-	out := buf.String()
-	if !strings.Contains(out, "COMPLETED (8)") || !strings.Contains(out, "\n  p/child ") || strings.Index(out, "\n  p/child ") > strings.Index(out, "\n  p/pulse ") || strings.Contains(out, "↳") {
-		t.Fatalf("the board must show the child flat, above the old pulse:\n%s", out)
 	}
 }
 

@@ -694,9 +694,9 @@ func TestHeartbeatTickRecordsTheWholeVerdictSet(t *testing.T) {
 	}
 }
 
-// TestHeartbeatTickWritesTheStateFile: `moe ui` has no channel to a
+// TestHeartbeatTickWritesTheStateFile: the CLI has no channel to a
 // running serve but the file, so a tick that doesn't write it is a tick
-// the terminal can't see.
+// chat's board context and the serve banner can't see.
 func TestHeartbeatTickWritesTheStateFile(t *testing.T) {
 	bin, _ := argvRecorder(t, 0)
 	root := t.TempDir()

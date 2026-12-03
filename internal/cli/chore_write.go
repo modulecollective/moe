@@ -31,7 +31,7 @@ func checkChoreWorkflow(name string) error {
 }
 
 // choreCreate, choreUpdate and choreUpdateChecked are the chore writer
-// behind the CLI verbs, the web form and moe ui, with the workflow
+// behind the CLI verbs and the web form, with the workflow
 // checked against the registry first.
 func choreCreate(root, projectID, name string, s chore.Spec) error {
 	if err := checkChoreWorkflow(s.Workflow); err != nil {

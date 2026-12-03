@@ -8,10 +8,12 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -69,7 +71,80 @@ func startRunEndpoint(owner *runowner.Handle) (*runsock.Server, error) {
 	srv.Submit = func(r runcontrol.Request) (runcontrol.Request, error) {
 		return submitFromEndpoint(owner, r)
 	}
+	if rexStatusEnabled(rexStatusOut) {
+		srv.Observe(runStatusReporter(rexStatusOut))
+	}
 	return srv, nil
+}
+
+// Where an execution owner reports its run's Rex program status, and
+// whether that destination is a Rex pane. Tests swap both.
+var (
+	rexStatusOut     io.Writer = os.Stdout
+	rexStatusEnabled           = cliout.RexStatusEnabled
+)
+
+// runStatusReporter follows an owner's published status and reports it
+// to the Rex pane behind w as one OSC 7501 record per change, under an ID
+// naming the run, so a sweep and the run it kicks can share a pane. A
+// record is written only when it differs from the last one written, so
+// activity and revision ticks say nothing. Closing the endpoint clears
+// the ID rather than leaving a done or error record behind: the pane no
+// longer holds the run, and the journal carries the outcome. A failed
+// write is dropped and retried at the next change; it never fails the
+// run.
+func runStatusReporter(w io.Writer) func(runsock.Status, bool) {
+	var last cliout.ProgramStatus
+	tried := false
+	return func(st runsock.Status, closed bool) {
+		id := "moe/run/" + st.Identity.Project + "/" + st.Identity.Run
+		if closed {
+			if tried {
+				_, _ = cliout.ProgramStatus{ID: id, State: "clear"}.WriteTo(w)
+			}
+			return
+		}
+		r := runProgramStatus(id, st).Normalized()
+		if r == last {
+			return
+		}
+		tried = true
+		if _, err := r.WriteTo(w); err != nil {
+			last = cliout.ProgramStatus{}
+			return
+		}
+		last = r
+	}
+}
+
+// runProgramStatus projects one owner snapshot onto a Rex record. State
+// and message come from the phase the owner published, never inferred:
+// only a run awaiting the operator reads blocked, so a blocked Rex tab
+// always means "come here"; a quota wait is idle.
+func runProgramStatus(id string, st runsock.Status) cliout.ProgramStatus {
+	title := st.Identity.Project + "/" + st.Identity.Run
+	if st.Stage != "" {
+		title += " · " + st.Stage
+	}
+	r := cliout.ProgramStatus{ID: id, App: "moe", Title: title}
+	switch st.Phase {
+	case runsock.PhaseDeciding:
+		r.State, r.Message = "blocked", st.Phase
+		if st.Waiting != "" {
+			r.Message = st.Waiting
+		}
+	case runsock.PhaseQuotaWait:
+		r.State, r.Message = "idle", st.Phase
+		if st.Waiting != "" {
+			r.Message += " — " + st.Waiting
+		}
+	default:
+		r.State, r.Message = "working", st.Phase
+		if st.Agent != "" {
+			r.Message += " · " + st.Agent
+		}
+	}
+	return r
 }
 
 // submitNestedBudget bounds how long an endpoint submit waits for this

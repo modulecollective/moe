@@ -249,10 +249,6 @@ func TestDashPushedRowShowsCIState(t *testing.T) {
 			if len(listLines(list)) != 1 || !containsRunRow(list, "tele", "fix-it", tc.want) {
 				t.Fatalf("run list: want %q, got:\n%s", tc.want, list)
 			}
-			board := boardText(t, root, DashFilter{})
-			if !strings.Contains(board, tc.want) {
-				t.Fatalf("board: want %q, got:\n%s", tc.want, board)
-			}
 			snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
 			if err != nil {
 				t.Fatal(err)
