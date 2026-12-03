@@ -6,9 +6,9 @@
 // the operator is in (focus, a selection, an edited field) is left alone
 // until the next signal. Signals that land while a fetch runs collapse into
 // one follow-up fetch. The stream closes while the tab is hidden and
-// reconnects, with one refetch, when it shows again. A visible stream also
-// refetches once when it reopens after an error. Each signal is re-dispatched
-// on the document as `moe:<topic>` for chat.
+// reconnects, with one refetch, when it shows again. A visible page also
+// refetches once when its stream reopens after an error. Each signal is
+// re-dispatched on the document as `moe:<topic>` for chat.
 //
 // Also here: the theme toggle, the narrow-screen drawer, the rail, and the
 // search dropdown. Without script every one of these degrades to a link, a
@@ -78,13 +78,15 @@
         do {
           again = false;
           live.fetches++;
-          const response = await env.fetch(liveURL(env.location), { cache: 'no-store' });
-          if (!response.ok) break;
-          const skipped = swapRegions(doc, env.parse(await response.text()), env.getSelection());
-          stale = skipped.length > 0;
+          try {
+            const response = await env.fetch(liveURL(env.location), { cache: 'no-store' });
+            if (!response.ok) continue;
+            const skipped = swapRegions(doc, env.parse(await response.text()), env.getSelection());
+            stale = skipped.length > 0;
+          } catch (_) {
+            // A queued refresh still runs after a failed attempt.
+          }
         } while (again);
-      } catch (_) {
-        // A failed refresh leaves the page as it was; the next signal retries.
       } finally { fetching = false; }
     }
     function signal(topic) {

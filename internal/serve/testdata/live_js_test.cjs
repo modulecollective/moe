@@ -61,7 +61,7 @@ test('liveURL keeps the query and adds live=1', () => {
 
 function liveEnv() {
   const listeners = {}; const sources = []; const dispatched = []; const requests = [];
-  let release = null;
+  let pending = null;
   const env = {
     doc: {
       hidden: false, body: {}, activeElement: null,
@@ -71,8 +71,8 @@ function liveEnv() {
     },
     fetch(url) {
       requests.push(url);
-      return new Promise(resolve => {
-        release = () => resolve({ ok: true, text: async () => '' });
+      return new Promise((resolve, reject) => {
+        pending = { resolve, reject };
       });
     },
     parse: () => [], getSelection: () => null, location: { pathname: '/', search: '' },
@@ -81,7 +81,11 @@ function liveEnv() {
       addEventListener(t, fn) { this.on[t] = fn; } close() { this.closed = true; } },
     setTimeout: fn => fn(),
   };
-  return { env, listeners, sources, dispatched, requests, release: () => release && release() };
+  return {
+    env, listeners, sources, dispatched, requests,
+    release: (ok = true) => pending?.resolve({ ok, text: async () => '' }),
+    fail: () => pending?.reject(new Error('network')),
+  };
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -137,20 +141,26 @@ test('the first open catches up after a failed initial connection', async () => 
   h.release(); await settle();
 });
 
-test('stream recovery queues one follow-up to a board fetch already in flight', async () => {
-  const h = liveEnv(); const l = live.createLive(h.env);
-  l.connect();
-  const [source] = h.sources;
-  source.on.open?.();
-  source.on.board();
-  source.on.error?.();
-  source.on.open?.();
-  assert.equal(h.requests.length, 1, 'recovery shares the active fetch');
-  h.release(); await settle();
-  assert.equal(h.requests.length, 2, 'recovery fetches again after the board response');
-  h.release(); await settle();
-  assert.equal(h.requests.length, 2);
-});
+for (const [outcome, finish] of [
+  ['a successful board response', h => h.release()],
+  ['a failed board response', h => h.release(false)],
+  ['a board network error', h => h.fail()],
+]) {
+  test(`stream recovery queues one follow-up after ${outcome}`, async () => {
+    const h = liveEnv(); const l = live.createLive(h.env);
+    l.connect();
+    const [source] = h.sources;
+    source.on.open?.();
+    source.on.board();
+    source.on.error?.();
+    source.on.open?.();
+    assert.equal(h.requests.length, 1, 'recovery shares the active fetch');
+    finish(h); await settle();
+    assert.equal(h.requests.length, 2, 'recovery fetches again after the board request settles');
+    h.release(); await settle();
+    assert.equal(h.requests.length, 2);
+  });
+}
 
 test('the stream closes when hidden and reconnects with one refetch when shown', async () => {
   const h = liveEnv(); const l = live.createLive(h.env);
