@@ -316,21 +316,20 @@ report `held` if the run parks at review or exhausts its push retry. If push
 succeeds on the retry, the outcome is `completed`. On the web, the receipt
 carries the run's live status beside its link; follow the link for details.
 
-On the web, Enter sends and Shift-Enter adds a line. While a reply runs and
-the draft is empty, the send button becomes **Stop**; Escape does the same.
-For handed-off work, use the linked run's
+On the web, Enter sends and Shift-Enter adds a line. While a reply runs and the
+draft is empty, the send button becomes **Stop**; Escape does the same. For
+handed-off work, use the linked run's
 [controls](#seeing-and-steering-a-running-run). Use **Earlier** to load older
 turns and the arrow button to return to live output. A run page and a project
 hub carry a composer that sends to the same conversation, its message opening
 with the run or project. See [The console](reference.md#the-console-moe-ui) for
 terminal keys.
 
-If a send is unconfirmed, retry it to send the same text with the same
-identity. On the web, choose **Retry** or open **Not sent**, choose
-**Discard** and confirm. The next draft survives either
-choice, and accepted messages stay in history. Serve must be running to
-accept new messages. The terminal can still read committed history and
-retain local drafts while serve is stopped.
+If a send is unconfirmed, retry it to send the same text with the same identity.
+On the web, choose **Retry** or open **Not sent**, choose **Discard** and
+confirm. The next draft survives either choice, and accepted messages stay in
+history. Serve must be running to accept new messages. The terminal can still
+read committed history and retain local drafts while serve is stopped.
 
 See [Original MoE Exchanges](reference.md#original-moe-exchanges) to find and
 read past messages and tool results, [Model
@@ -829,12 +828,12 @@ server](reference.md#the-server-moe-serve) covers hosting.
 `moe serve pause` pauses new automatic sweeps across the bureaucracy for 24
 hours; `moe serve unpause` clears it early, and `moe serve status` reports its
 expiry in local time. The commands work with serve stopped. Pausing an active
-pause is a no-op and does not extend the window. The dashboard's PULSE status
-line shows the active pause deadline or a read error and links to `/serve` for
-**Pause for 24 hours** and **Unpause**. In `moe ui`, use `:serve pause`,
-`:serve unpause`, or `:serve status` without a selected run. Refresh observes
-remote writes and expiry. Stale opposing web and UI controls refuse and show
-current state.
+pause is a no-op and does not extend the window. On the web, every page's side
+nav shows the active pause deadline and links to `/serve`, where the **Automatic
+sweeps** switch pauses and unpauses and reports a read error. In `moe ui`, use
+`:serve pause`, `:serve unpause`, or `:serve status` without a selected run.
+Refresh observes remote writes and expiry. Stale opposing web and UI controls
+refuse and show current state.
 
 A pause caps admission of new automatic sweeps: an already-admitted survey and
 its selected ride may finish. It does not stop current work, arm serve, clear
@@ -859,13 +858,12 @@ never running; the rest comes from the pusher's own record. On the web the
 Board's status line carries the same facts, and every page's side nav shows
 serve's state; pages update while visible and on return to the tab. Without
 JavaScript, reload refreshes status. The nav status links to `/serve` for the
-trace of recent tick decisions and failed
-sweep output tails. Repeated identical tick decisions can share one row, dated
-by the latest tick and showing the count and first occurrence (for example, `48
-ticks, first 4h ago`). Quiet ticks add no rows, and a sweep event separates
-groups. That trace is the running process's memory rather than history — a
-restart starts it over, and the durable record of a sweep is still the run it
-opened.
+trace of recent tick decisions and failed sweep output tails. Repeated identical
+tick decisions can share one row, dated by the latest tick and showing the count
+and first occurrence (for example, `48 ticks, first 4h ago`). Quiet ticks add no
+rows, and a sweep event separates groups. That trace is the running process's
+memory rather than history — a restart starts it over, and the durable record of
+a sweep is still the run it opened.
 
 The tick decides nothing. It only asks the question you used to ask by typing a
 verb — everything about what a sweep may *do* is unchanged, including the
