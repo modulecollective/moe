@@ -29,15 +29,17 @@ import (
 // name so the Usage closure can render a runnable banner instead of a
 // `<wf>` placeholder. runPushTyped itself stays workflow-agnostic: it
 // loads the run, reads md.Workflow, and threads it into the per-call
-// messages that need it. The wrapper discards the typed error so the
-// Command.Run contract stays `int`; the cascade calls runPushTyped
-// directly to pick up the deferred-to-recovery signal.
+// messages that need it. The wrapper reports terminal cleanup errors and
+// returns the exit code. Cascades consume the typed outcome themselves.
 func pushCommand(workflow string) *Command {
 	return &Command{CLIOnly: true,
 		Name:    "push",
 		Summary: "ship the run's code branch by the project's ship route (--pr / --merge to override)",
 		Run: func(args []string, stdout, stderr io.Writer) int {
-			code, _ := runPushTyped(workflow, args, stdout, stderr)
+			code, err := runPushTyped(workflow, args, stdout, stderr)
+			if cleanup, ok := errors.AsType[*terminalCleanupError](err); ok {
+				moePrintf(stderr, "run %s/%s is %s; %s\n", cleanup.Project, cleanup.Run, cleanup.Status, pushCleanupReport(cleanup))
+			}
 			return code
 		},
 		argKind: argProjectRun,
@@ -160,11 +162,9 @@ func runPushSynthesisSession(projectID, runID string, headless bool, stdout, std
 // Returns (exitCode, error). The exit code is what `moe sdlc push`
 // hands back to the shell: 0 on a real ship; 0 on a recovery session
 // that exited cleanly; non-zero on any other failure. The error is
-// non-nil only on the deferred-to-recovery paths — `*PushDeferredError`
-// carrying the recovery flavour — so the cascade can render
-// `push deferred to recovery (...) — stopped` instead of claiming a
-// ship that never happened. Standalone callers (pushCmd.Run) discard
-// the error and propagate just the exit code.
+// a *PushDeferredError when recovery took over, or a
+// *terminalCleanupError when the terminal record committed and releasing
+// the workspace failed. The caller reports the terminal cleanup error.
 func runPushTyped(workflow string, args []string, stdout, stderr io.Writer) (int, error) {
 	return runPushTypedWithOptions(workflow, args, pushRunOptions{}, stdout, stderr)
 }
@@ -277,7 +277,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		// would be a lie with no SHA to print. mergePath leaves the
 		// built record behind for exactly this — finish it instead.
 		if pending, ok := loadMergeRecordPending(root, md, stderr); ok {
-			return resumeMergeRecord(ctx, root, md, pending, stdout, stderr), nil
+			return resumeMergeRecord(ctx, root, md, pending, stdout, stderr)
 		}
 		if sha := push.MergedSHA(root, md.Project, md.ID); sha != "" {
 			moePrintf(stdout, "already merged at %s\n", git.ShortSHA(sha))
@@ -398,7 +398,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		if pushInterrupted(ctx, stderr) {
 			return exitInterrupted, nil
 		}
-		return closeNoShipRun(root, md, branch, stdout, stderr), nil
+		return closeNoShipRun(root, md, branch, stdout, stderr)
 	}
 	if err := push.CheckBranchHasCommits(clonePath, branch, pj.DefaultBranch, md.Workflow); err != nil {
 		moePrintf(stderr, "%v\n", err)
@@ -535,7 +535,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 				pj.DefaultBranch, maxPushAttempts, md.Workflow, md.Project, md.ID)
 			return code, nil
 		}
-		return code, nil
+		return code, err
 	}
 }
 
@@ -549,8 +549,7 @@ const maxPushAttempts = 3
 // exit when an ff-push was rejected *because origin's default branch
 // advanced* during the pre-push checks — the one ff failure a retry can
 // fix. runPushTypedWithOptions's loop reads it to decide whether to loop
-// back through the hooks. Any other mergePath failure returns a nil
-// error, so the loop falls straight through to today's behavior.
+// back through the hooks. Other outcomes pass directly to the caller.
 var errFFRetryable = errors.New("ff-push rejected: origin default advanced during checks")
 
 // verifyNoShipBranch requires evidence that the run has no commits to ship.
@@ -596,11 +595,11 @@ func verifyNoShipBranch(md *run.Metadata, pj *project.Metadata, remoteGit push.R
 	return 0
 }
 
-func closeNoShipRun(root string, md *run.Metadata, branch string, stdout, stderr io.Writer) int {
+func closeNoShipRun(root string, md *run.Metadata, branch string, stdout, stderr io.Writer) (int, error) {
 	reg, ok := lookupCloseRegistration(md.Workflow)
 	if !ok {
 		moePrintf(stderr, "push: %s has no close command, so a `ship: none` run has no terminal action\n", md.Workflow)
-		return 1
+		return 1, nil
 	}
 	// The workflow's own close subject, extended so the journal reads
 	// honestly at a glance: this close ended a run that shipped nothing,
@@ -609,14 +608,35 @@ func closeNoShipRun(root string, md *run.Metadata, branch string, stdout, stderr
 	prepare, restoreStylesheet := stylesheetClosePreparation()
 	if err := closeRunPrepared(root, md.Workflow, subject, reg.cleanup, prepare, md.Project, md.ID,
 		stderr); err != nil {
-		if _, cleanupFailed := errors.AsType[*terminalCleanupError](err); !cleanupFailed && !errors.Is(err, git.ErrCommitOutcomeUnknown) {
+		if _, cleanupFailed := errors.AsType[*terminalCleanupError](err); cleanupFailed {
+			return 1, err
+		}
+		if !errors.Is(err, git.ErrCommitOutcomeUnknown) {
 			restoreStylesheet(root)
 		}
 		moePrintf(stderr, "%v\n", err)
-		return 1
+		return 1, nil
 	}
 	moePrintf(stdout, "no project change to ship — closed %s (test gate: ship none)\n", branch)
-	return 0
+	return 0, nil
+}
+
+func pushCleanupReport(e *terminalCleanupError) string {
+	if e.Workspace != "" {
+		return fmt.Sprintf("cleanup failed while releasing named workspace %s/%s for run %s/%s: %v", e.Project, e.Workspace, e.Project, e.Run, e.Err)
+	}
+	key := e.Project + "/" + e.Run
+	clone := "per-run clone"
+	if e.cloneRetained {
+		clone = "retained clone"
+	}
+	reason := e.Err.Error()
+	retry := "moe clone gc --apply " + key
+	report := fmt.Sprintf("cleanup failed for the %s of %s: %s", clone, key, reason)
+	if !strings.Contains(reason, "`"+retry+"`") {
+		report += fmt.Sprintf(". After resolving the reported issue, retry cleanup with `%s`.", retry)
+	}
+	return report
 }
 
 // init registers the ordered pre-push built-ins: rebase first, then
@@ -941,9 +961,8 @@ func resumePRRecord(root string, md *run.Metadata, pending *pendingPRRecord, std
 // the sandbox, and mark the run merged. Sandbox and branch deletion
 // happen after the merge-push succeeds so a failure mid-flight leaves
 // both intact for retry.
-// The int is the shell exit code; the error is errFFRetryable only when
-// the ff-push was rejected because origin's default advanced during the
-// checks (the caller's loop retries on it) and nil otherwise.
+// It returns errFFRetryable if origin's default advanced during checks,
+// and a terminalCleanupError if the recorded merge's cleanup failed.
 func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.Metadata, remoteGit push.RemoteGit, clonePath, branch string, stdout, stderr io.Writer) (int, error) {
 	tipSHA, err := git.RevParse(clonePath, "refs/heads/"+branch)
 	if err != nil {
@@ -1105,12 +1124,7 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 			pj.DefaultBranch, md.Workflow, md.Project, md.ID)
 		return 1, nil
 	}
-	moePrintf(stdout, "merged %s/%s at %s\n", md.Project, md.ID, git.ShortSHA(tipSHA))
-	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md, nil); err != nil {
-		moePrintf(stderr, "%v\n", &terminalCleanupError{Project: md.Project, Run: md.ID, Status: md.Status, Err: err})
-		return 1, nil
-	}
-	return 0, nil
+	return finishRecordedMerge(root, md, tipSHA, stdout)
 }
 
 // The two transfers share one budget. Keep it injectable for tests that
@@ -1210,7 +1224,7 @@ func loadMergeRecordPending(root string, md *run.Metadata, stderr io.Writer) (*p
 // Cleanup starts only after the record is committed and its pending receipt
 // cleared. ErrNothingToCommit is success: it means the operator
 // committed the staged record by hand.
-func resumeMergeRecord(ctx context.Context, root string, md *run.Metadata, pending *pendingMergeRecord, stdout, stderr io.Writer) int {
+func resumeMergeRecord(ctx context.Context, root string, md *run.Metadata, pending *pendingMergeRecord, stdout, stderr io.Writer) (int, error) {
 	err := recordMergeAndBump(ctx, root, md, stdout, stderr, func() error {
 		if err := run.StageAndCommit(root, pending.Msg, pending.Paths...); err != nil && !errors.Is(err, run.ErrNothingToCommit) {
 			return err
@@ -1222,18 +1236,21 @@ func resumeMergeRecord(ctx context.Context, root string, md *run.Metadata, pendi
 		moePrintf(stderr, "commit merge record: %v\n", err)
 		moePrintf(stderr, "       the record is still pending — re-run `moe %s push %s/%s` once the commit can land\n",
 			md.Workflow, md.Project, md.ID)
-		return 1
+		return 1, nil
 	}
 	if err := os.Remove(mergeRecordPendingPath(root, md)); err != nil && !os.IsNotExist(err) {
 		moePrintf(stderr, "warning: remove %s: %v\n", mergeRecordPendingName, err)
-		return 1
+		return 1, nil
 	}
-	moePrintf(stdout, "merged %s/%s at %s\n", md.Project, md.ID, git.ShortSHA(pending.Tip))
+	return finishRecordedMerge(root, md, pending.Tip, stdout)
+}
+
+func finishRecordedMerge(root string, md *run.Metadata, tip string, stdout io.Writer) (int, error) {
+	moePrintf(stdout, "merged %s/%s at %s\n", md.Project, md.ID, git.ShortSHA(tip))
 	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md, nil); err != nil {
-		moePrintf(stderr, "%v\n", &terminalCleanupError{Project: md.Project, Run: md.ID, Status: md.Status, Err: err})
-		return 1
+		return 1, newTerminalCleanupError(root, md, err)
 	}
-	return 0
+	return 0, nil
 }
 
 // writeMechanicalPushNote leaves an explicit push canvas for the

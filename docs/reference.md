@@ -1066,12 +1066,15 @@ and special files can also hold a rebind before teardown.
 
 Per-run setup retains original cache bytes and ordered hook digests outside the
 clone. Terminal status commits before cleanup, so a failed close commit leaves
-its environment intact and a failed teardown cannot undo a completed merge.
-Known nonzero teardown completion can be retried with exact-run
-`moe clone gc --apply <project>/<run>`; interrupted workers need stopped-use
-recovery first. Successful teardown is recorded before clearing its cache; a
-cache-clear retry never reruns hooks. Recovery can repair active refresh debt
-without closing the run. Named workspaces keep their existing warm lifecycle.
+its environment intact. After a committed merge or no-ship close, a push
+cascade reports the completed outcome and the cleanup error on separate lines.
+Both standalone push and the cascade exit 1 when cleanup fails. Known nonzero
+teardown completion can be retried with exact-run
+`moe clone gc --apply <project>/<run>`. Interrupted workers require stopped-use
+recovery first. MoE records successful teardown before clearing its cache and
+retries cache clearance without rerunning hooks. Recovery can repair active
+refresh debt without closing the run. Named workspaces keep their existing
+warm lifecycle.
 
 For disposable clones, the collector checks the Linux mount table for nested
 mounts before teardown and visits the contents only to delete them. Nested

@@ -879,9 +879,7 @@ func dispatchCascade(answer, startStage, root string, md *run.Metadata, stdout, 
 // cascadeFromGate → runPushTyped → openCodeSessionFor… (var) →
 // runStageSession (var) → promptNextStage → … → cascadeFromGate and
 // flag the chain as an initialization cycle. Tests override this
-// var to stub the cascade's push step without touching the standalone
-// `moe sdlc push` path (which still goes through pushCmd.Run →
-// runPushTyped → discard-error).
+// var to stub the cascade's push step independently of standalone push.
 var pushFromCascade func(workflow string, args []string, opts pushRunOptions, stdout, stderr io.Writer) (int, error)
 
 func init() {
@@ -898,6 +896,7 @@ type cascadeStepResult struct {
 	stage    string
 	code     int
 	deferred string
+	cleanup  *terminalCleanupError
 }
 
 // cascadeResult carries the dispatched steps, whether the run reached a
@@ -996,9 +995,8 @@ func cascadeFromGate(startStage, destination string, oneStep bool, md *run.Metad
 		if stage == "push" && yolo {
 			// The sdlc terminal ship — merge-path push and its bounded
 			// retry-after-recovery loop — lives in cascadeShipStep so this loop body reads uniformly.
-			// shipped is false for any deferred-stop or push failure;
-			// code carries the exit to propagate. Return early unless the
-			// ship completed cleanly.
+			// Cleanup can fail after a committed outcome. Carry both the
+			// outcome and the exit code back to the caller.
 			steps, shipped, code := cascadeShipStep(md.Workflow, md, stdout, stderr)
 			res.ran = append(res.ran, steps...)
 			res.shipped = res.shipped || shipped
@@ -1291,11 +1289,9 @@ func closeNominatedRun(md *run.Metadata, stage string, stdout, stderr io.Writer)
 // bounds the loop at one: if the retry still defers, the fix didn't stick
 // — stop with the deferred marker and let the operator look.
 //
-// Returns the dispatched step(s), whether the ship completed (false for
-// any deferred-stop or push failure, true only for a real ship), and the
-// exit code the cascade should propagate. The caller appends the steps,
-// ORs shipped into its result, and returns early unless shipped is true
-// and code is 0.
+// Returns the dispatched steps, whether push completed its intended
+// outcome, and the exit code. A terminal cleanup error carries a completed
+// outcome and a nonzero exit code.
 func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer) (steps []cascadeStepResult, shipped bool, code int) {
 	ctx, stop := watchHeadlessShip()
 	defer stop()
@@ -1332,15 +1328,26 @@ func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer
 			retries++
 			continue
 		}
-		if ship != 0 {
-			steps = append(steps, cascadeStepResult{stage: "push", code: ship})
+		cleanup, _ := errors.AsType[*terminalCleanupError](err)
+		steps = append(steps, cascadeStepResult{stage: "push", code: ship, cleanup: cleanup})
+		if ship != 0 && cleanup == nil {
 			return steps, false, ship
 		}
-		steps = append(steps, cascadeStepResult{stage: "push", code: ship})
 		// An operator finish asked for this ship; settle it here.
-		finishAtShip(md, stderr)
-		return steps, true, 0
+		outcome := "shipped"
+		if cleanup != nil {
+			outcome = terminalPushOutcome(cleanup)
+		}
+		finishAtShip(md, outcome, stderr)
+		return steps, true, ship
 	}
+}
+
+func terminalPushOutcome(cleanup *terminalCleanupError) string {
+	if cleanup.Status == run.StatusClosed {
+		return "run closed (no project change to ship)"
+	}
+	return "run " + cleanup.Status
 }
 
 // cascadeShipPin is the push a walk hands off: the project's route for a
@@ -1387,7 +1394,7 @@ func cascadeShipPin(md *run.Metadata, stderr io.Writer) ([]string, pushRunOption
 	return []string{"--pr", key}, opts, 0
 }
 
-// renderCascadeSummary formats the single-line summary printed after
+// renderCascadeSummary formats the summary printed after
 // a cascade finishes (success or failure). runKey is the project/run
 // the cascade ran, rendered on the line so stacked summaries (a `!!`
 // chain riding from one run into the next) are told apart. Empty res
@@ -1410,6 +1417,8 @@ func renderCascadeSummary(runKey string, res cascadeResult) string {
 	parts := make([]string, 0, len(res.ran))
 	for _, r := range res.ran {
 		switch {
+		case r.cleanup != nil:
+			parts = append(parts, r.stage+" ok")
 		case r.deferred != "":
 			parts = append(parts, fmt.Sprintf("%s deferred to recovery (%s)", r.stage, deferredLabel(r.deferred)))
 		case r.code == exitNotStarted:
@@ -1441,6 +1450,8 @@ func renderCascadeSummary(runKey string, res cascadeResult) string {
 	// (the cascade really stopped there) renders "— stopped".
 	last := res.ran[len(res.ran)-1]
 	switch {
+	case last.cleanup != nil:
+		s += " — " + terminalPushOutcome(last.cleanup) + "\n" + pushCleanupReport(last.cleanup)
 	case last.deferred != "" || last.code != 0:
 		s += " — stopped"
 	case res.shipped:

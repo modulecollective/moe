@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/dash"
@@ -14,6 +15,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runowner"
+	"github.com/modulecollective/moe/internal/sandbox"
 	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -34,8 +36,19 @@ type closeCleanup func(root string, md *run.Metadata) error
 
 type terminalCleanupError struct {
 	Project, Run, Status string
+	Workspace            string
 	Err                  error
+	cloneRetained        bool
 	ownerRelease         bool
+}
+
+func newTerminalCleanupError(root string, md *run.Metadata, err error) *terminalCleanupError {
+	e := &terminalCleanupError{Project: md.Project, Run: md.ID, Status: md.Status, Workspace: md.Workspace, Err: err}
+	if md.Workspace == "" {
+		info, statErr := os.Lstat(sandbox.Path(root, md.Project, md.ID))
+		e.cloneRetained = statErr == nil && info.IsDir()
+	}
+	return e
 }
 
 func (e *terminalCleanupError) Error() string {
@@ -314,7 +327,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 	}
 	if cleanup != nil {
 		if err := cleanup(root, md); err != nil {
-			return &terminalCleanupError{Project: md.Project, Run: md.ID, Status: md.Status, Err: err}
+			return newTerminalCleanupError(root, md, err)
 		}
 	}
 

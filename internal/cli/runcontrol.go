@@ -428,10 +428,10 @@ func finishWalkStopped(root string, md *run.Metadata, res cascadeResult, code in
 	return true
 }
 
-// finishAtShip settles open finish requests once this run has shipped.
+// finishAtShip settles open finish requests once push reaches its outcome.
 // Reports whether it found an open finish request to settle, even if
 // recording the settlement failed.
-func finishAtShip(md *run.Metadata, stderr io.Writer) bool {
+func finishAtShip(md *run.Metadata, outcome string, stderr io.Writer) bool {
 	root, err := findRoot(io.Discard)
 	if err != nil || !operatorCascades(md.Workflow) {
 		return false
@@ -443,7 +443,7 @@ func finishAtShip(md *run.Metadata, stderr io.Writer) bool {
 	withheld := false
 	for _, r := range f.Open(runcontrol.KindFinish) {
 		settleControl(root, md, r.ID, runcontrol.Settlement{
-			State: runcontrol.StateCompleted, Boundary: "push", Outcome: "shipped",
+			State: runcontrol.StateCompleted, Boundary: "push", Outcome: outcome,
 		}, stderr)
 		withheld = true
 	}

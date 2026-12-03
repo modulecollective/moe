@@ -69,6 +69,20 @@ func TestRenderCascadeSummaryShapes(t *testing.T) {
 			want: "cascade moe/run: code ok · test interrupted — stopped",
 		},
 		{
+			name: "cleanup-after-push-recovery",
+			res: cascadeResult{
+				ran: []cascadeStepResult{
+					{stage: "push", deferred: "hook-failure"},
+					{stage: "push", code: 1, cleanup: &terminalCleanupError{
+						Project: "moe", Run: "run", Status: run.StatusMerged, Err: io.ErrUnexpectedEOF,
+					}},
+				},
+				shipped: true,
+			},
+			want: "cascade moe/run: push deferred to recovery (pre-push hook) · push ok — run merged\n" +
+				"cleanup failed for the per-run clone of moe/run: unexpected EOF. After resolving the reported issue, retry cleanup with `moe clone gc --apply moe/run`.",
+		},
+		{
 			name: "empty-no-summary",
 			res:  cascadeResult{},
 			want: "",
