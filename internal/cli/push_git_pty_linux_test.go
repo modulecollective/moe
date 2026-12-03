@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/push"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -98,6 +99,8 @@ func TestHeadlessPushInterruptUnderPTY(t *testing.T) {
 			var f *pushFixture
 			if strings.HasPrefix(tc.transfer, "pr-") {
 				f = routeFixture(t, "pr")
+				// The PTY subprocess's TestMain resets GIT_CONFIG_GLOBAL.
+				gittest.Run(t, f.clonePath, "config", "url."+f.origin+".insteadOf", "https://github.com/owner/repo.git")
 			} else {
 				f = newPushFixture(t)
 			}
@@ -155,7 +158,7 @@ read -r old_oid new_oid ref
 			output := drivePushPTY(t, tc.mode, f.projectID+"/"+f.runID, ready, tc.mode == "typed-interrupt")
 			fd, err := os.Open(lock)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("open Git helper lock: %v\n%s", err, output)
 			}
 			defer fd.Close()
 			if err := syscall.Flock(int(fd.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
@@ -236,8 +239,9 @@ func drivePushPTY(t *testing.T, mode, key, interruptReady string, terminate bool
 	}
 	_ = slave.Close()
 	done := make(chan struct{})
+	var waitErr error
 	go func() {
-		_ = cmd.Wait()
+		waitErr = cmd.Wait()
 		close(done)
 	}()
 	chunks := make(chan string)
@@ -305,9 +309,8 @@ func drivePushPTY(t *testing.T, mode, key, interruptReady string, terminate bool
 			if !ok {
 				select {
 				case <-done:
-					state := cmd.ProcessState
-					if !state.Exited() || !strings.Contains(output.String(), fmt.Sprintf("push exit: %d", state.ExitCode())) {
-						t.Fatalf("PTY child: %s\n%s", state, output.String())
+					if waitErr != nil {
+						t.Fatalf("PTY child: %v\n%s", waitErr, output.String())
 					}
 					return output.String()
 				case <-timer.C:
@@ -370,5 +373,4 @@ func TestPushGitPTYHelper(t *testing.T) {
 		}
 	}
 	fmt.Printf("push exit: %d\n", code)
-	os.Exit(code)
 }
