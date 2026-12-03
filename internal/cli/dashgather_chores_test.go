@@ -83,7 +83,7 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 	if n := len(bucketRows(snap, dash.BucketChores)); n != 7 || snap.ActiveProjects != 1 {
 		t.Fatalf("snapshot chores=%d active=%d", n, snap.ActiveProjects)
 	}
-	wantStates := map[string]string{"judged": "judged — pulse decides", "due": "due — ", "idle": "not due", "cooling": "cooling down until ", "expired": "judged — pulse decides", "linked": "open run linked"}
+	wantStates := map[string]string{"judged": "judged — review decides", "due": "due — ", "idle": "not due", "cooling": "cooling down until ", "expired": "judged — review decides", "linked": "open run linked"}
 	var choreOrder []string
 	for _, r := range snap.Rows {
 		if r.Bucket != dash.BucketChores {
@@ -165,7 +165,7 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 	}
 	for _, path := range []string{"/projects/alpha"} {
 		body := request(path)
-		for _, want := range []string{`href="/chore/alpha/judged"`, `href="/chore/alpha/cooling"`, `href="/chore/alpha/linked"`, `href="/run/alpha/linked"`, "judged — pulse decides", "cooling down until", "open run linked"} {
+		for _, want := range []string{`href="/chore/alpha/judged"`, `href="/chore/alpha/cooling"`, `href="/chore/alpha/linked"`, `href="/run/alpha/linked"`, "judged — review decides", "cooling down until", "open run linked"} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s missing %q", path, want)
 			}

@@ -13,13 +13,9 @@ import (
 
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/git"
-	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
-	"github.com/modulecollective/moe/internal/trailers"
-	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 func TestClockCooldownReadsOnceWithoutWaiting(t *testing.T) {
@@ -115,66 +111,6 @@ func TestQuotaCleanupFailureIsAnError(t *testing.T) {
 	}
 }
 
-func TestQuotaRetryAggregationAndObservedTokens(t *testing.T) {
-	root := quietFixture(t)
-	defer withRideMode(rideDynamic)()
-	seed := func(slug string) *pulseQuotaRetries {
-		trailerstest.SeedRun(t, root, "moe", slug, pulseWorkflow, run.StatusClosed)
-		writePulseGate(t, root, "moe", slug, `{"status":"ok"}`)
-		q, err := newPulseQuotaRetries(root, "moe")
-		if err != nil {
-			t.Fatal(err)
-		}
-		q.pulse = slug
-		return q
-	}
-	def := func(stage string, after time.Duration) quotaDeferral {
-		return quotaDeferral{target: run.QuotaTarget{Project: "moe", Run: "work", Stage: stage, Backend: "codex", Reason: "weekly 99%"}, retryAt: time.Now().Add(after).UTC()}
-	}
-	first := seed("pulse-a")
-	if err := first.record(def("code", 48*time.Hour), io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	observed := seed("pulse-observer")
-	newer := seed("pulse-newer")
-	if err := newer.record(def("test", 24*time.Hour), io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	if err := observed.finish(); err != nil {
-		t.Fatal(err)
-	}
-	idx, err := run.BuildJournalIndex(root)
-	if err != nil || len(idx.QuotaRetries) != 1 || idx.QuotaRetries["moe/pulse-newer"].Token == "" {
-		t.Fatalf("newer token lost: %+v err=%v", idx, err)
-	}
-	earlier := def("review", time.Hour)
-	if err := newer.record(earlier, io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	idx, err = run.BuildJournalIndex(root)
-	r := idx.QuotaRetries["moe/pulse-newer"]
-	if err != nil || len(r.Targets) != 2 || !r.NotBefore.Equal(earlier.retryAt) {
-		t.Fatalf("aggregate=%+v err=%v", r, err)
-	}
-	// Future quota pacing does not suppress a fresh operator edit.
-	g := newHeartbeatGate(root)
-	dueProjectsPastTheWindow(t, g)
-	journalCommit(t, root, "moe", "operator: new direction", "")
-	if got := dueProjectsPastTheWindow(t, g); len(got) != 1 {
-		t.Fatalf("future retry swallowed new work: %v", got)
-	}
-	if heldFor(dueDecisions(t, newHeartbeatGate(root), testTick), "moe") {
-		t.Fatal("fresh work held by retry")
-	}
-	// Force the operator edit into the retry event's exact second. A
-	// restarted gate has no cursor and must compare commits, not dates.
-	when := strings.TrimSpace(gittest.Output(t, root, "log", "-1", "--format=%cI", "--grep", "^MoE-Quota-Retry:"))
-	gittest.RunWithEnv(t, root, []string{"GIT_COMMITTER_DATE=" + when, "GIT_AUTHOR_DATE=" + when}, "commit", "--amend", "--no-edit", "--date="+when)
-	if got := dueProjectsPastTheWindow(t, newHeartbeatGate(root)); len(got) != 1 {
-		t.Fatalf("restart swallowed a same-second edit: %v", got)
-	}
-}
-
 func TestClockAdmissionPreservesInputAndResumedDirtyWork(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
@@ -220,160 +156,9 @@ func TestClockAdmissionPreservesInputAndResumedDirtyWork(t *testing.T) {
 	}
 }
 
-func TestQuotaRecordFailureRestoresJournal(t *testing.T) {
-	root := quietFixture(t)
-	trailerstest.SeedRun(t, root, "moe", "pulse", pulseWorkflow, run.StatusClosed)
-	writePulseGate(t, root, "moe", "pulse", `{"status":"ok"}`)
-	q, err := newPulseQuotaRetries(root, "moe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	q.pulse = "pulse"
-	hooks := t.TempDir()
-	writeFile(t, filepath.Join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n")
-	if err := os.Chmod(filepath.Join(hooks, "pre-commit"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, root, "config", "core.hooksPath", hooks)
-	before, _ := git.HEAD(root)
-	err = q.record(quotaDeferral{target: run.QuotaTarget{Project: "moe", Run: "r", Stage: "code", Backend: "claude", Reason: "spent"}, retryAt: time.Now().UTC()}, io.Discard)
-	after, _ := git.HEAD(root)
-	status, _ := git.Status(root)
-	if err == nil || before != after || len(status) != 0 || q.event.Token != "" {
-		t.Fatalf("err=%v status=%v event=%+v", err, status, q.event)
-	}
-}
-
 type quotaTestAgent struct {
 	fakeAgent
 	exec func(agent.OneShotRequest) (string, error)
 }
 
 func (a *quotaTestAgent) ExecuteOneShot(r agent.OneShotRequest) (string, error) { return a.exec(r) }
-
-func TestCIRepairClaimsAfterQuotaAdmission(t *testing.T) {
-	for _, scenario := range []string{"blocked", "review blocked", "build unstamped", "no change", "occupied", "moved"} {
-		t.Run(scenario, func(t *testing.T) {
-			realStageSession := runStageSession
-			f := newPushFixture(t)
-			runStageSession = realStageSession
-			t.Chdir(f.root)
-			t.Setenv("MOE_HOME", f.root)
-			t.Setenv("MOE_FORCE_AGENT", "")
-			defer withClockInvoked()()
-			defer withRideMode(rideDynamic)()
-			md, _ := run.Load(f.root, f.projectID, f.runID)
-			md.Status, md.Agent = run.StatusPushed, "quota-repair"
-			if err := run.Save(f.root, md); err != nil {
-				t.Fatal(err)
-			}
-			gittest.Run(t, f.root, "add", run.Dir(md.Project, md.ID))
-			gittest.Run(t, f.root, "commit", "-m", "push PR\n\n"+trailers.Block{Project: md.Project, Run: md.ID, Workflow: sdlcWorkflow, PR: repairURL, Consent: "dynamic"}.String())
-			p := redPR(md.Project+"/"+md.ID, cloneTip(t, f.clonePath, md.ID))
-			current := p
-			stubPRChecks(t, &current)
-			pulse, err := run.New(f.root, md.Project, run.Options{ID: "quota-pulse", Workflow: pulseWorkflow, SeedDocs: map[string]string{pulseDoc: pulseCanvasSkeleton}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := disposePulseRunReason(f.root, md.Project, pulse.ID, "test setup", io.Discard); err != nil {
-				t.Fatal(err)
-			}
-			q, err := newPulseQuotaRetries(f.root, md.Project)
-			if err != nil {
-				t.Fatal(err)
-			}
-			q.pulse = pulse.ID
-			previousQuota := clockQuota
-			clockQuota = q
-			t.Cleanup(func() { clockQuota = previousQuota })
-			if scenario == "occupied" {
-				gittest.Run(t, f.root, "branch", session.BranchName(md.Project, "other-run", "design"))
-			}
-			prev := readStageQuota
-			reads, executions := 0, 0
-			readStageQuota = func(context.Context, string, string, []string) (agent.Quota, error) {
-				reads++
-				idx, err := run.BuildJournalIndex(f.root)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if reads == 1 && len(idx.CIRepairAttempts[p.Run]) != 0 {
-					t.Fatal("quota read spent repair claim")
-				}
-				if scenario == "moved" {
-					current.Head = "new-head"
-				}
-				if scenario == "blocked" || reads > 1 {
-					return quota(99, time.Now().Add(time.Hour)), nil
-				}
-				return quota(1, time.Time{}), nil
-			}
-			t.Cleanup(func() { readStageQuota = prev })
-			a := &quotaTestAgent{exec: func(r agent.OneShotRequest) (string, error) {
-				executions++
-				idx, err := run.BuildJournalIndex(r.Root)
-				if err != nil || len(idx.CIRepairAttempts[p.Run]) != 1 {
-					t.Fatalf("executor did not see exactly one claim: %v %v", idx, err)
-				}
-				if err := repolock.With(f.root, repolock.Options{Purpose: "test-outside-lock", Budget: time.Millisecond}, func() error { return nil }); err != nil {
-					t.Fatal(err)
-				}
-				// A turn that finds nothing to repair commits nothing.
-				if scenario != "no change" {
-					gittest.Run(t, f.clonePath, "commit", "--allow-empty", "-m", "repair CI")
-				}
-				if scenario == "build unstamped" {
-					// The turn wrote its canvas but left the gate blocked.
-					writeBuildCanvas(t, r.Root, md, "code.md", strings.Replace(stampedBuildCanvas, "ready", "blocked", 1))
-				} else {
-					writeStampedBuild(t, r.Root, md)
-				}
-				return "", nil
-			}}
-			agent.Register("quota-repair", a)
-			t.Cleanup(func() { agent.Unregister("quota-repair") })
-			var log bytes.Buffer
-			code := driveCIRepair(f.root, md, p, io.Discard, &log)
-			idx, err := run.BuildJournalIndex(f.root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantCode, wantClaims, wantExec, wantReads, wantRetries := 1, 0, 0, 1, 0
-			if scenario == "blocked" {
-				wantCode = exitQuotaDeferred
-				wantRetries = 1
-			}
-			if scenario == "review blocked" || scenario == "occupied" {
-				wantClaims, wantExec, wantReads = 1, 1, 2
-			}
-			// A claimed repair that leaves build unstamped parks at the
-			// build gate: clean for the sweep, the attempt still spent.
-			if scenario == "build unstamped" {
-				wantCode, wantClaims, wantExec = exitParked, 1, 1
-			}
-			// A claimed repair that finds nothing to ship is clean the
-			// same way, and still cannot be re-picked for this head.
-			if scenario == "no change" {
-				wantCode, wantClaims, wantExec = exitParked, 1, 1
-			}
-			if code != wantCode || len(idx.CIRepairAttempts[p.Run]) != wantClaims || executions != wantExec || reads != wantReads || len(idx.QuotaRetries) != wantRetries {
-				t.Fatalf("code=%d claims=%v executions=%d reads=%d retries=%v: %s", code, idx.CIRepairAttempts[p.Run], executions, reads, idx.QuotaRetries, &log)
-			}
-			if scenario == "build unstamped" && !strings.Contains(log.String(), "parked at its build gate") {
-				t.Fatal(log.String())
-			}
-			if scenario == "no change" && !strings.Contains(log.String(), "at the PR head or nominated close") {
-				t.Fatal(log.String())
-			}
-			if scenario == "review blocked" || scenario == "occupied" || scenario == "build unstamped" || scenario == "no change" {
-				if !strings.Contains(log.String(), "attempt remains spent") {
-					t.Fatal(log.String())
-				}
-				if _, err := claimCIRepair(f.root, p); err == nil {
-					t.Fatal("spent repair automatically admitted again")
-				}
-			}
-		})
-	}
-}

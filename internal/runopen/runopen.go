@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +37,6 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/journal"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -56,11 +56,6 @@ var ErrNotCapture = errors.New("runopen: not an in-progress capture (workflow no
 // an idea that can be flipped back to in_progress. The wrapped error
 // text names the specific status or destination-state problem.
 var ErrNotReopenableIdea = errors.New("runopen: not a reopenable idea")
-
-// ErrNotTaggableIdea is returned by TagIdea when the slug is not an
-// in-progress idea run. The wrapped error text names which of the two
-// (workflow, status) failed.
-var ErrNotTaggableIdea = errors.New("runopen: not a taggable idea")
 
 // ErrNotReopenableIntent is returned by ReopenIntent when the slug is
 // not a closed intent.
@@ -104,14 +99,11 @@ type PromoteOptions struct {
 	// together — a promote the machine made); empty for the operator's
 	// `moe idea promote`, which stamps no consent trailer at all.
 	Consent string
-	// DesignOnly persists run.Options.DesignOnly onto the destination:
-	// the seed is a brief, not a design, so the run gets one headless
-	// design turn and then holds until the operator advances it. Set by
-	// the pulse's tagged-idea promote when the idea itself carries the
-	// bit, and left false by `moe <wf> new --from-idea` — there the
-	// operator's own --park/--ship/--chain rung is typed consent and
-	// outranks a licence written for the machine.
-	DesignOnly bool
+	// MarkFiles, when set, returns further journal files the promote mark
+	// commits beside the idea's status flip, under the same lock: the
+	// docket rewrites a picked idea's entry to its destination there. It
+	// is handed the destination run's qualified key.
+	MarkFiles func(destination string) (map[string][]byte, error)
 }
 
 // Promoted is Promote's result. Run is the destination run's
@@ -217,7 +209,6 @@ func Promote(root, projectID, ideaSlug string, opts PromoteOptions, stdout, stde
 		SeedDocs:    map[string]string{opts.FirstStage: seed},
 		SubjectFrom: "idea " + ideaSlug,
 		SpawnedBy:   opts.SpawnedBy,
-		DesignOnly:  opts.DesignOnly,
 		// The link follows the work across the slug change.
 		Intent:   src.Intent,
 		Trailers: trailers.Block{Idea: ideaSlug, SpawnedBy: opts.SpawnedBy, Consent: opts.Consent},
@@ -227,7 +218,7 @@ func Promote(root, projectID, ideaSlug string, opts PromoteOptions, stdout, stde
 	if err != nil {
 		return Promoted{}, err
 	}
-	markErr := markIdeaPromoted(root, src, md.Project, md.ID, opts.Consent, stdout, stderr)
+	markErr := markIdeaPromoted(root, src, md.Project, md.ID, opts.Consent, opts.MarkFiles, stdout, stderr)
 	return Promoted{Run: md, MarkErr: markErr}, nil
 }
 
@@ -241,9 +232,6 @@ func (e *IdeaUnavailableError) Error() string { return e.Reason }
 // is the full file — H1 included — so the agent that opens the first
 // stage starts on a canvas that already names what it's about.
 func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, string, error) {
-	if err := project.RequireRunnable(projectID, workflow); err != nil {
-		return nil, "", refusal.Mark(&IdeaUnavailableError{Reason: err.Error()})
-	}
 	// Through the journal: the promote mark later commits this run.json, so
 	// an unsettled source is refused before the destination opens.
 	md, err := run.LoadCommitted(root, projectID, slug)
@@ -289,8 +277,8 @@ func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, 
 // pulse's promote leaves two machine-marked commits rather than a
 // marked open beside an unmarked status bump sitting in the same sweep
 // window.
-func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, stdout, stderr io.Writer) error {
-	if err := bumpIdeaPromoted(root, md, destProjectID, destSlug, consent); err != nil {
+func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, markFiles func(string) (map[string][]byte, error), stdout, stderr io.Writer) error {
+	if err := bumpIdeaPromoted(root, md, destProjectID, destSlug, consent, markFiles); err != nil {
 		return err
 	}
 	n, err := input.Carry(root, md.Project, md.ID, destProjectID, destSlug, consent)
@@ -307,7 +295,7 @@ func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, co
 }
 
 // bumpIdeaPromoted is the status flip and its commit.
-func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string) error {
+func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, markFiles func(string) (map[string][]byte, error)) error {
 	md.Status = run.StatusPromoted
 	runJSONRel := filepath.Join(run.Dir(md.Project, md.ID), "run.json")
 	msg := fmt.Sprintf("Promote idea %s/%s → %s/%s\n\n", md.Project, md.ID, destProjectID, destSlug) +
@@ -330,85 +318,13 @@ func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, co
 			return refusal.Mark(ErrNotCapture)
 		}
 		fresh.Status = run.StatusPromoted
-		return saveCaptureMetadata(root, msg, runJSONRel, fresh)
-	})
-}
-
-// TagIdea stamps workflow onto an in-progress idea's PromoteTo — the
-// license a dynamic pulse sweep needs before it will promote the idea into a
-// run of its own. An empty workflow clears the tag (`moe idea untag`),
-// which is the per-idea pause: an untagged idea is operator-fenced,
-// always, whoever filed it.
-//
-// designOnly narrows that licence: the promoted run gets one headless
-// design turn and then holds for the operator, which is what
-// Metadata.DesignOnly already means on a run. The two fields are one
-// claim and are written together — "ship it" or "design it, then I
-// look", never both — so an untag clears both and a plain re-tag of an
-// already design-only idea clears the bit. designOnly with an empty
-// workflow is a caller bug: there is no licence for it to narrow.
-//
-// The tag is the licence and, under dynamic consent, the schedule: the
-// next dynamic sweep promotes the idea. Nothing here starts anything.
-//
-// The workflow name is deliberately NOT validated here — runopen has no
-// workflow registry. Callers vet it against theirs first (cli's
-// validatePromoteTag, serve's promote-form list). Refuses anything that
-// isn't an in-progress idea with ErrNotTaggableIdea, and returns
-// run.ErrNothingToCommit when the idea already carries this exact tag —
-// callers treat that as success.
-func TagIdea(root, projectID, slug, workflow string, designOnly bool) error {
-	return TagIdeaWithOrigin(root, projectID, slug, workflow, designOnly, nil, false)
-}
-
-func TagIdeaWithOrigin(root, projectID, slug, workflow string, designOnly bool, origin *actionorigin.Origin, recoverOnly bool) error {
-	bound, err := origin.Bind(struct {
-		Kind, Project, Slug, Workflow string
-		DesignOnly                    bool
-	}{"tag-idea", projectID, slug, workflow, designOnly})
-	if err != nil {
-		return err
-	}
-	bound.Run, bound.Project, bound.Workflow = slug, projectID, dash.IdeaWorkflow
-	if designOnly && workflow == "" {
-		return refusal.Mark(fmt.Errorf("%w: cannot untag %s/%s design-only — design-only narrows a tag, it is not one", ErrNotTaggableIdea, projectID, slug))
-	}
-	subject := fmt.Sprintf("Tag idea %s/%s (%s)", projectID, slug, workflow)
-	if designOnly {
-		subject = fmt.Sprintf("Tag idea %s/%s (%s, design only)", projectID, slug, workflow)
-	}
-	purpose := "idea-tag"
-	if workflow == "" {
-		subject = fmt.Sprintf("Untag idea %s/%s", projectID, slug)
-		purpose = "idea-untag"
-	}
-	msg := subject + "\n\n" + bound.String()
-	runJSONRel := filepath.Join(run.Dir(projectID, slug), "run.json")
-	// Read and check inside the lock: an idea promoted or closed while
-	// the caller waited must refuse, not have its old status saved back.
-	return repolock.With(root, repolock.Options{
-		Purpose: purpose,
-		Run:     projectID + "/" + slug,
-	}, func() error {
-		if found, err := checkCaptureOrigin(root, bound, recoverOnly); found || err != nil {
-			return err
+		var extra map[string][]byte
+		if markFiles != nil {
+			if extra, err = markFiles(destProjectID + "/" + destSlug); err != nil {
+				return err
+			}
 		}
-		md, err := run.LoadCommittedTarget(root, projectID, slug)
-		if err != nil {
-			return err
-		}
-		if md.Workflow != dash.IdeaWorkflow {
-			return refusal.Mark(fmt.Errorf("%w: run %s/%s is a %s run, not an idea", ErrNotTaggableIdea, projectID, slug, md.Workflow))
-		}
-		if md.Status != run.StatusInProgress {
-			return refusal.Mark(fmt.Errorf("%w: idea %s/%s is %s, not in progress", ErrNotTaggableIdea, projectID, slug, md.Status))
-		}
-		if md.PromoteTo == workflow && md.DesignOnly == designOnly {
-			return run.ErrNothingToCommit
-		}
-		md.PromoteTo = workflow
-		md.DesignOnly = designOnly
-		return saveCaptureMetadata(root, msg, runJSONRel, md)
+		return saveCaptureMetadata(root, msg, runJSONRel, fresh, extra)
 	})
 }
 
@@ -812,10 +728,9 @@ func editCapture(root, projectID, slug string, workflow, revision, body string, 
 
 func bindOpenOrigin(projectID string, opts run.Options, origin *actionorigin.Origin) (trailers.Block, error) {
 	return origin.Bind(struct {
-		Project, ID, IDBase, Workflow, Workspace, Agent, SubjectFrom, ReopenOf, PromoteTo, SpawnedBy, Intent, Consent string
-		SeedDocs                                                                                                      map[string]string
-		DesignOnly                                                                                                    bool
-	}{projectID, opts.ID, opts.IDBase, opts.Workflow, opts.Workspace, opts.Agent, opts.SubjectFrom, opts.ReopenOf, opts.PromoteTo, opts.SpawnedBy, opts.Intent, opts.Trailers.Consent, opts.SeedDocs, opts.DesignOnly})
+		Project, ID, IDBase, Workflow, Workspace, Agent, SubjectFrom, ReopenOf, SpawnedBy, Intent, Consent string
+		SeedDocs                                                                                           map[string]string
+	}{projectID, opts.ID, opts.IDBase, opts.Workflow, opts.Workspace, opts.Agent, opts.SubjectFrom, opts.ReopenOf, opts.SpawnedBy, opts.Intent, opts.Trailers.Consent, opts.SeedDocs})
 }
 
 // FindOpenOrigin recovers creation alone. It does not allocate another slug,
@@ -853,12 +768,16 @@ func checkCaptureOrigin(root string, bound trailers.Block, recoverOnly bool) (bo
 
 // saveCaptureMetadata commits run.json through the journal. The caller
 // holds the lock and decided from run.LoadCommitted.
-func saveCaptureMetadata(root, msg, path string, md *run.Metadata) error {
+func saveCaptureMetadata(root, msg, path string, md *run.Metadata, extra ...map[string][]byte) error {
 	body, err := json.MarshalIndent(md, "", "  ")
 	if err != nil {
 		return err
 	}
-	res, err := journal.Commit(root, journal.Change{Message: msg, Files: map[string][]byte{path: append(body, '\n')}})
+	files := map[string][]byte{path: append(body, '\n')}
+	for _, more := range extra {
+		maps.Copy(files, more)
+	}
+	res, err := journal.Commit(root, journal.Change{Message: msg, Files: files})
 	if err == nil && !res.Changed {
 		return run.ErrNothingToCommit
 	}

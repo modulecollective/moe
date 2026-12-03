@@ -103,12 +103,9 @@ type Metadata struct {
 	// empty on every other path. omitempty keeps pre-existing run.json
 	// bodies unchanged.
 	ReopenOf string `json:"reopen_of,omitempty"`
-	// PromoteTo, when non-empty, names the workflow an idea is licensed
-	// to become. Stamped by a filer's followup tag at harvest or by
-	// `moe idea tag` (cleared by `moe idea untag`); the next dynamic
-	// sweep promotes a tagged idea. Untagged ideas remain
-	// operator-triaged and cannot be machine-promoted. On an idea,
-	// DesignOnly below may ride alongside it to narrow the licence.
+	// PromoteTo is a retired idea tag, the machine's old licence to
+	// promote an idea. Read so old records load; nothing writes or acts
+	// on it — the docket is the one licence.
 	PromoteTo string `json:"promote_to,omitempty"`
 	// SpawnedBy, when non-empty, names the run that machine-opened this
 	// run as a consequence of a terminal transition (the pulse a
@@ -120,24 +117,9 @@ type Metadata struct {
 	// standalone runs (`moe pulse new` passes none), which is what makes
 	// them render un-nested on the dash.
 	SpawnedBy string `json:"spawned_by,omitempty"`
-	// DesignOnly, when true, says this machine-minted run's seed is a
-	// *brief* rather than a baked design: the spawner asked for one
-	// headless design turn and nothing more. It is a bound on a ride's
-	// length — the machine's `!<stage>` — written as a run field rather
-	// than a trailer because every reader of it already has run.json in
-	// hand. The kick floor reads it to decline calling such a run
-	// settled until the operator advances it, and the design stage's
-	// prompt reads it to tell the agent who it is writing for. Nothing
-	// reads it once the design stage is satisfied; from then on it is
-	// provenance, like SpawnedBy.
-	//
-	// Two writers, same claim. On a run: a pulse gate's `design_only`
-	// spec. On an *idea*: `moe idea tag --design-only` (and the idea
-	// page's chip), where it says "when this becomes a run, that" — the
-	// idea canvas travels verbatim into the run's first stage, so the
-	// claim about the seed travels with it. The pulse's tagged-idea
-	// promote copies the bit onto the run it mints; `--from-idea`
-	// deliberately does not.
+	// DesignOnly is a retired bound of one headless design turn. Read so
+	// old records load; nothing writes or acts on it — a docket entry's
+	// to:design is the bound now.
 	DesignOnly bool `json:"design_only,omitempty"`
 	// Intent, when non-empty, names the open intent this run serves, as
 	// "<project>/<slug>". One per run. The pulse writes it through its
@@ -266,12 +248,6 @@ type Options struct {
 	// cheap read path. Empty on every other path.
 	ReopenOf string
 
-	// PromoteTo, when non-empty, persists the workflow tag carried by a
-	// harvested follow-up idea. It is deliberately not exposed by `idea
-	// new`: create-then-tag (`moe idea tag`) is two commands the rare
-	// time a tag is wanted at capture.
-	PromoteTo string
-
 	// SpawnedBy, when non-empty, names the qualified "<project>/<slug>" of
 	// the run that machine-opened this run. Persisted to Metadata.SpawnedBy.
 	// The caller also sets Trailers.SpawnedBy so the MoE-Spawned-By trailer
@@ -279,12 +255,6 @@ type Options struct {
 	// exactly as `moe sdlc reopen` pairs Options.ReopenOf with
 	// Trailers.ReopenOf. Empty on operator-opened and standalone runs.
 	SpawnedBy string
-
-	// DesignOnly persists Metadata.DesignOnly: the seed is a brief, not
-	// a design, and the spawner is asking for exactly one design turn.
-	// Only ever set alongside SpawnedBy — an operator-opened run is held
-	// at its first stage without needing it.
-	DesignOnly bool
 
 	// Intent persists Metadata.Intent: the "<project>/<slug>" of the
 	// intent the new run serves. Set where a run continues one that was
@@ -416,19 +386,17 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 	}
 
 	md = &Metadata{
-		ID:         id,
-		Project:    projectID,
-		Status:     StatusInProgress,
-		Workflow:   opts.Workflow,
-		Agent:      opts.Agent,
-		Created:    now().Local().Format("2006-01-02"),
-		Workspace:  opts.Workspace,
-		ReopenOf:   opts.ReopenOf,
-		PromoteTo:  opts.PromoteTo,
-		SpawnedBy:  opts.SpawnedBy,
-		DesignOnly: opts.DesignOnly,
-		Intent:     opts.Intent,
-		Documents:  map[string]*Document{},
+		ID:        id,
+		Project:   projectID,
+		Status:    StatusInProgress,
+		Workflow:  opts.Workflow,
+		Agent:     opts.Agent,
+		Created:   now().Local().Format("2006-01-02"),
+		Workspace: opts.Workspace,
+		ReopenOf:  opts.ReopenOf,
+		SpawnedBy: opts.SpawnedBy,
+		Intent:    opts.Intent,
+		Documents: map[string]*Document{},
 	}
 
 	runJSONRel := filepath.Join(runDirRel, "run.json")

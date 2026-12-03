@@ -51,7 +51,7 @@ func TestSDLCRecoveryTaggedFollowups(t *testing.T) {
 							t.Fatal("failed harvest lost the filing")
 						}
 					} else {
-						if err != nil || idea.Workflow != "idea" || idea.PromoteTo != "sdlc" {
+						if err != nil || idea.Workflow != "idea" || idea.PromoteTo != "" {
 							t.Fatalf("saved blocked recovery stranded tagged prerequisite: %+v %v; %s", idea, err, &out)
 						}
 						if !strings.Contains(out.String(), tc.stage+" not ready — parked at "+tc.stage) {

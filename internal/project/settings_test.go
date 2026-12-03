@@ -15,7 +15,6 @@ func TestProjectSettingsPreserveUnrelatedStaging(t *testing.T) {
 		value string
 		set   func(root, id string) error
 	}{
-		{"mode", "paused", func(root, id string) error { return SetMode(root, id, ModePaused) }},
 		{"ship", "merge", func(root, id string) error { return SetShip(root, id, ShipMerge) }},
 	} {
 		t.Run(tc.field, func(t *testing.T) {

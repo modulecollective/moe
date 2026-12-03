@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
@@ -860,9 +861,17 @@ func TestRunNewFromIdeaDoesNotCarryDesignOnly(t *testing.T) {
 	stubEditor(t)
 
 	captureIdea(t, "tele", "briefed-by-hand")
-	if code := Run([]string{"idea", "tag", "tele/briefed-by-hand", "--design-only"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
-		t.Fatal("setup design-only tag failed")
+	// A legacy design-only idea, as the retired tag verb left it.
+	idea, err := run.Load(root, "tele", "briefed-by-hand")
+	if err != nil {
+		t.Fatal(err)
 	}
+	idea.DesignOnly, idea.PromoteTo = true, "sdlc"
+	if err := run.Save(root, idea); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "legacy tag")
 
 	var out, errb bytes.Buffer
 	if code := runNew("sdlc", []string{"--from-idea=tele/briefed-by-hand", "--park"}, &out, &errb); code != 0 {

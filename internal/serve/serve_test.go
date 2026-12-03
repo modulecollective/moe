@@ -861,13 +861,11 @@ func TestIdeaPageRendersActionsForInProgressIdea(t *testing.T) {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	body := htmlSection(t, rr.Body.String(), `<main class="main" id="main">`, "</main>")
-	assertTitled(t, body, "Edit the text.", "Let MoE start this idea as a sdlc run", "Let MoE run the design stage", "Close this and take it off the board")
+	assertTitled(t, body, "Edit the text.", "Close this and take it off the board")
 	for _, want := range []string{
 		`id="actions"`,
 		`href="/run/alpha/my-idea/edit"`,
-		`/run/alpha/my-idea/tag?workflow=sdlc`,
 		`>Edit</a>`,
-		`>sdlc<`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q\n%s", want, body)
@@ -877,6 +875,7 @@ func TestIdeaPageRendersActionsForInProgressIdea(t *testing.T) {
 	// promote surface to link to at all.
 	for _, banned := range []string{
 		`/run/alpha/my-idea/promote`,
+		`/run/alpha/my-idea/tag`,
 		`name="agent"`,
 		`name="workspace"`,
 	} {
@@ -1667,12 +1666,12 @@ func newTestServer(t *testing.T, opts Options) *Server {
 	if opts.WorkflowUI == nil {
 		opts.WorkflowUI = testWorkflowUI
 	}
-	if opts.TagWorkflows == nil {
-		opts.TagWorkflows = testTagWorkflows
-	}
 	s, err := New(opts)
 	if err != nil {
 		t.Fatalf("New: %v", err)
+	}
+	if o, ok := opts.Heartbeat.(sweepObserver); ok {
+		s.sweepObserver = o
 	}
 	// Serve's state-file writers outlive the assertions: a sweep watcher
 	// and a child's exit hook both save after the condition a test waits
@@ -1691,10 +1690,6 @@ func newTestServer(t *testing.T, opts Options) *Server {
 	})
 	return s
 }
-
-// testTagWorkflows mirrors the production tag-destination list
-// cli/serve.go wires: sdlc, the one workflow an idea can be tagged for.
-var testTagWorkflows = []string{"sdlc"}
 
 // testWorkflowUI is the sdlc slice of the production declarations
 // cli/serve.go wires (the cli registry is unreachable from here —
@@ -1896,257 +1891,6 @@ func TestUndeclaredWorkflowPageRendersNoChips(t *testing.T) {
 	}
 	if strings.Contains(rr.Body.String(), `<section class="actions">`) {
 		t.Errorf("undeclared workflow must render no action chips\n%s", rr.Body.String())
-	}
-}
-
-// TestIdeaPageRendersTagChips: the tag chip is the dash face of `moe
-// idea tag` — one chip per tag destination serve offers, and an untag
-// chip once a tag is on. An already-tagged workflow drops its own chip:
-// re-tagging it does nothing.
-func TestIdeaPageRendersTagChips(t *testing.T) {
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea", nil))
-	body := rr.Body.String()
-	if !strings.Contains(body, `action="/run/alpha/my-idea/tag?workflow=sdlc"`) {
-		t.Errorf("untagged idea should offer the tag chip\n%s", body)
-	}
-	if strings.Contains(body, `action="/run/alpha/my-idea/untag"`) {
-		t.Errorf("untagged idea should not offer untag\n%s", body)
-	}
-
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	md.PromoteTo = "sdlc"
-	writeRunJSON(t, root, md)
-	rr = httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea", nil))
-	body = rr.Body.String()
-	if !strings.Contains(body, `action="/run/alpha/my-idea/untag"`) {
-		t.Errorf("tagged idea should offer untag\n%s", body)
-	}
-	if strings.Contains(body, `action="/run/alpha/my-idea/tag?workflow=sdlc"`) {
-		t.Errorf("tagged idea should not re-offer its own tag\n%s", body)
-	}
-}
-
-// TestIdeaPageRendersDesignOnlyTagChip: the second chip is the
-// phone-shaped middle rung — a licence to design and then hold, rather
-// than to ship. Same route, one form value, so the pair is one write
-// and the row always shows the states the idea is not in.
-func TestIdeaPageRendersDesignOnlyTagChip(t *testing.T) {
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	page := func() string {
-		rr := httptest.NewRecorder()
-		s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea", nil))
-		return rr.Body.String()
-	}
-	const plain = `action="/run/alpha/my-idea/tag?workflow=sdlc"`
-	const designOnly = `action="/run/alpha/my-idea/tag?workflow=sdlc&amp;design_only=1"`
-
-	body := page()
-	if !strings.Contains(body, plain) || !strings.Contains(body, designOnly) {
-		t.Errorf("untagged idea should offer both rungs\n%s", body)
-	}
-	if !strings.Contains(body, "sdlc, design only") {
-		t.Errorf("design-only chip should say what it buys\n%s", body)
-	}
-
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	md.PromoteTo, md.DesignOnly = "sdlc", true
-	writeRunJSON(t, root, md)
-	body = page()
-	if strings.Contains(body, designOnly) {
-		t.Errorf("a design-only idea should not re-offer the rung it is on\n%s", body)
-	}
-	if !strings.Contains(body, plain) {
-		t.Errorf("a design-only idea should offer the plain ship licence\n%s", body)
-	}
-	if !strings.Contains(body, `action="/run/alpha/my-idea/untag"`) {
-		t.Errorf("a design-only idea should offer untag\n%s", body)
-	}
-}
-
-// TestIdeaTagChipsRenderUnarmed: tagging performs no motion — it
-// parks a license the pulse acts on under its own consent — so the
-// chips follow promote/edit/close rather than the dynamic-gated spawn
-// trio.
-func TestIdeaTagChipsRenderUnarmed(t *testing.T) {
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea", nil))
-	if !strings.Contains(rr.Body.String(), `action="/run/alpha/my-idea/tag?workflow=sdlc"`) {
-		t.Errorf("an unarmed serve should still offer the tag chip\n%s", rr.Body.String())
-	}
-}
-
-// TestIdeaTagRoutesWriteAndRedirect walks the round trip the chips
-// drive: tag stamps promote_to, a replayed tag is still a 303 (the
-// no-op commit isn't an error), and untag clears it again.
-func TestIdeaTagRoutesWriteAndRedirect(t *testing.T) {
-	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	gittest.Commit(t, root, "seed idea")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	post := func(path string) *httptest.ResponseRecorder {
-		rr := httptest.NewRecorder()
-		s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", path, strings.NewReader("")))
-		return rr
-	}
-	promoteTo := func() string {
-		md, err := run.Load(root, "alpha", "my-idea")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return md.PromoteTo
-	}
-
-	for _, path := range []string{
-		"/run/alpha/my-idea/tag?workflow=sdlc",
-		"/run/alpha/my-idea/tag?workflow=sdlc", // replay: already tagged
-	} {
-		rr := post(path)
-		if rr.Code != http.StatusSeeOther {
-			t.Fatalf("%s: want 303, got %d body=%s", path, rr.Code, rr.Body.String())
-		}
-		if got := rr.Header().Get("Location"); got != "/run/alpha/my-idea" {
-			t.Fatalf("%s: Location=%q", path, got)
-		}
-		if got := promoteTo(); got != "sdlc" {
-			t.Fatalf("%s: promote_to=%q, want sdlc", path, got)
-		}
-	}
-
-	if rr := post("/run/alpha/my-idea/untag"); rr.Code != http.StatusSeeOther {
-		t.Fatalf("untag: want 303, got %d body=%s", rr.Code, rr.Body.String())
-	}
-	if got := promoteTo(); got != "" {
-		t.Fatalf("promote_to=%q after untag, want empty", got)
-	}
-}
-
-// TestIdeaTagRouteCarriesDesignOnly walks the second chip's round trip:
-// the same route with design_only=1 writes both fields, a plain re-tag
-// clears the narrowing again (the tag is one claim, not two), and untag
-// clears the pair.
-func TestIdeaTagRouteCarriesDesignOnly(t *testing.T) {
-	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	gittest.Commit(t, root, "seed idea")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	post := func(path string) {
-		t.Helper()
-		rr := httptest.NewRecorder()
-		s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", path, strings.NewReader("")))
-		if rr.Code != http.StatusSeeOther {
-			t.Fatalf("%s: want 303, got %d body=%s", path, rr.Code, rr.Body.String())
-		}
-	}
-	state := func() (string, bool) {
-		t.Helper()
-		md, err := run.Load(root, "alpha", "my-idea")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return md.PromoteTo, md.DesignOnly
-	}
-
-	post("/run/alpha/my-idea/tag?workflow=sdlc&design_only=1")
-	if wf, only := state(); wf != "sdlc" || !only {
-		t.Fatalf("after design-only tag: promote_to=%q design_only=%v, want sdlc/true", wf, only)
-	}
-	post("/run/alpha/my-idea/tag?workflow=sdlc")
-	if wf, only := state(); wf != "sdlc" || only {
-		t.Fatalf("after plain re-tag: promote_to=%q design_only=%v, want the narrowing cleared", wf, only)
-	}
-	post("/run/alpha/my-idea/tag?workflow=sdlc&design_only=1")
-	post("/run/alpha/my-idea/untag")
-	if wf, only := state(); wf != "" || only {
-		t.Fatalf("after untag: promote_to=%q design_only=%v, want both cleared", wf, only)
-	}
-}
-
-// TestIdeaTagRouteDefaultsToTheFormsFirstWorkflow: an absent workflow
-// param takes the promote selector's default rather than untagging by
-// accident.
-func TestIdeaTagRouteDefaultsToTheFormsFirstWorkflow(t *testing.T) {
-	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	gittest.Commit(t, root, "seed idea")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", "/run/alpha/my-idea/tag", strings.NewReader("")))
-	if rr.Code != http.StatusSeeOther {
-		t.Fatalf("want 303, got %d body=%s", rr.Code, rr.Body.String())
-	}
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if md.PromoteTo != "sdlc" {
-		t.Fatalf("promote_to=%q, want the selector default sdlc", md.PromoteTo)
-	}
-}
-
-// The requested workflow must be one the selector offers. Local metadata
-// edits and a terminal idea both make a tag request conflict.
-func TestIdeaTagRouteRefusesUnknownWorkflowAndConflictingIdeas(t *testing.T) {
-	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	gittest.Commit(t, root, "seed idea")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", "/run/alpha/my-idea/tag?workflow=nosuchflow", strings.NewReader("")))
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("unknown workflow: want 400, got %d body=%s", rr.Code, rr.Body.String())
-	}
-
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	md.Agent = "codex"
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
-	postPath := "/run/alpha/my-idea/tag?workflow=sdlc"
-	rr = httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", postPath, strings.NewReader("")))
-	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "uncommitted edit in the checkout") {
-		t.Fatalf("locally edited metadata: want 409, got %d body=%s", rr.Code, rr.Body.String())
-	}
-
-	md.Status = run.StatusPromoted
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{
-		"/run/alpha/my-idea/tag?workflow=sdlc",
-		"/run/alpha/my-idea/untag",
-	} {
-		rr := httptest.NewRecorder()
-		s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", path, strings.NewReader("")))
-		if rr.Code != http.StatusConflict {
-			t.Fatalf("%s: want 409, got %d body=%s", path, rr.Code, rr.Body.String())
-		}
 	}
 }
 

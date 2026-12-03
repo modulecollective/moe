@@ -166,12 +166,12 @@ func TestControlRefusals(t *testing.T) {
 	root := spawnFixture(t)
 	t.Chdir(root)
 	seedParkedRun(t, root, "change-auth")
-	if _, err := run.New(root, "moe", run.Options{ID: "pulse-one", Workflow: pulseWorkflow}); err != nil {
+	if _, err := run.New(root, "moe", run.Options{ID: "intent-one", Workflow: "intent"}); err != nil {
 		t.Fatal(err)
 	}
-	code, _, errs := runControl(t, "finish", "moe/pulse-one")
+	code, _, errs := runControl(t, "finish", "moe/intent-one")
 	if code == 0 || !strings.Contains(errs, "operator-paced stage workflows") {
-		t.Fatalf("finish on a pulse = %d: %s", code, errs)
+		t.Fatalf("finish on an intent = %d: %s", code, errs)
 	}
 	code, _, errs = runControl(t, "park", "moe/change-auth")
 	if code == 0 || !strings.Contains(errs, "no owner of moe/change-auth answered") {

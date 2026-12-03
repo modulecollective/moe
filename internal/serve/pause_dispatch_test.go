@@ -11,17 +11,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/session"
-	"github.com/modulecollective/moe/internal/trailers"
 )
 
 // The ticker's due verdict is supplied; every path after it is production:
-// real child CLI, pulse session, fake survey, actual floor and sibling stage.
-func TestPauseAfterAdmissionAllowsRealSurveyRideBesideHuman(t *testing.T) {
+// real child CLI, docket walk, actual floor and the docketed sibling's
+// design stage, beside a human session on another run of the project.
+func TestPauseAfterAdmissionAllowsDocketRideBesideHuman(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	gittest.WriteAndCommit(t, root, "bureaucracy.conf", "", "mark bureaucracy")
 	source := gittest.InitSeeded(t)
@@ -30,9 +31,10 @@ func TestPauseAfterAdmissionAllowsRealSurveyRideBesideHuman(t *testing.T) {
 	if _, err := run.New(root, "widget", run.Options{ID: "human", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Human draft\n"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run.New(root, "widget", run.Options{ID: "sibling", Workflow: "sdlc", DesignOnly: true, SpawnedBy: "_cabinet/seed", Trailers: trailers.Block{Workflow: "sdlc", Consent: "dynamic", SpawnedBy: "_cabinet/seed"}, SeedDocs: map[string]string{"design": "# Sibling brief\n"}}); err != nil {
+	if _, err := run.New(root, "widget", run.Options{ID: "sibling", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Sibling brief\n"}}); err != nil {
 		t.Fatal(err)
 	}
+	gittest.WriteAndCommit(t, root, docket.FileName, "widget/sibling to:design\n", "docket the sibling")
 	gittest.WriteAndCommit(t, root, "model-stylesheet.css", "* {agent:claude;}\n", "policy")
 	human, err := session.Open(root, "widget", "human", "design")
 	if err != nil {
@@ -75,13 +77,10 @@ canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the sing
 test -n "$canvas"
 printf '%s\n' "$canvas" >> "$MOE_SCALING_TURNS"
 case "$canvas" in
- */documents/pulse/content.md)
+ */runs/sibling/documents/design/content.md)
   touch "$MOE_SCALING_ENTERED"
   i=0
   while [ ! -e "$MOE_SCALING_RELEASE" ] && [ "$i" -lt 1000 ]; do sleep 0.01; i=$((i+1)); done
-  printf '# Pulse\n\n## Gate\n\nFENCEjson\n{"status":"ok","next":{"run":"widget/sibling","why":"ready sibling"}}\nFENCE\n' > "$canvas"
-  ;;
- */runs/sibling/documents/design/content.md)
   printf '# Design\n\n## Gate\n\nFENCEjson\n{"status":"ready"}\nFENCE\n\n## Decision\n\nVerified sibling turn.\n' > "$canvas"
   ;;
  *) exit 9 ;;
@@ -108,7 +107,7 @@ printf '{"type":"result","subtype":"success","session_id":"12345678-1234-4234-82
 		s.children.shutdown(ctx, io.Discard)
 	})
 	s.heartbeatTick()
-	waitFor(t, "real survey", func() bool { _, err := os.Stat(entered); return err == nil })
+	waitFor(t, "the ridden design turn", func() bool { _, err := os.Stat(entered); return err == nil })
 	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -116,12 +115,12 @@ printf '{"type":"result","subtype":"success","session_id":"12345678-1234-4234-82
 		s.heartbeatTick()
 	}
 	if gate.dispatchingCount() != 1 {
-		t.Fatal("running survey replaced")
+		t.Fatal("running ride replaced")
 	}
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c, ok := s.children.get("heartbeat:_cabinet")
+	c, ok := s.children.get("heartbeat:docket")
 	if !ok {
 		t.Fatal("missing child")
 	}
@@ -151,5 +150,5 @@ printf '{"type":"result","subtype":"success","session_id":"12345678-1234-4234-82
 	if gate.dispatchingCount() != 1 || len(gate.cleanList()) != 1 || !gate.cleanList()[0] {
 		t.Fatalf("pause/completion: %s", output.String())
 	}
-	t.Log("heartbeat → real pulse CLI → fake survey → sibling design; human branch, claim, owner and draft preserved; next sweep paused")
+	t.Log("heartbeat → real docket ride → sibling design; human branch, claim, owner and draft preserved; next ride paused")
 }

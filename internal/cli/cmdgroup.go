@@ -23,7 +23,10 @@ type CommandGroup struct {
 	// Summary is a short prefix ("sdlc workflow"); Command() appends
 	// the registered verb list, so the top-level one-liner can't
 	// drift from the dispatch table.
-	Summary  string
+	Summary string
+	// Default, when set, is the subcommand a bare `moe <group>` runs
+	// instead of printing usage.
+	Default  string
 	commands map[string]*Command
 	// order holds registration order — the source for both the
 	// composed summary and printUsage, so the two listings agree.
@@ -95,6 +98,9 @@ func (g *CommandGroup) visibleNames() []string {
 
 func (g *CommandGroup) run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
+		if g.Default != "" {
+			return g.commands[g.Default].Run(nil, stdout, stderr)
+		}
 		g.printUsage(stdout)
 		return 0
 	}

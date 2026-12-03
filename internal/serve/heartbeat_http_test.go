@@ -1,7 +1,6 @@
 package serve
 
 import (
-	"github.com/modulecollective/moe/internal/project"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,12 +13,13 @@ import (
 )
 
 // Exercise HTTP consumers with a child dispatched by the real production
-// caller. A sweep owns a project job, not the survey or any ridden run.
+// caller. The docket ride owns its own job, not the run it rides: that
+// run's page and another run's close are independent of it.
 func TestHeartbeatKeepsRunPagesAndCloseIndependent(t *testing.T) {
 	root := t.TempDir()
-	seedRun(t, root, project.RootID, "survey", "pulse")
+	seedRun(t, root, "alpha", "ridden", "sdlc")
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	writeCanvas(t, root, project.RootID, "survey", "pulse", "# survey findings\n")
+	writeCanvas(t, root, "alpha", "ridden", "design", "# design findings\n")
 	bin := filepath.Join(t.TempDir(), "fake-moe")
 	// Honor heartbeatTick's actual emit-file argument. The release file
 	// keeps the sweep live until all requests have completed.
@@ -31,14 +31,14 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 test -n "$emit"
-printf 'survey\n' > "$emit"
+printf 'alpha/ridden\n' > "$emit"
 while [ ! -f "$emit.release" ]; do sleep 0.01; done
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	gate := &fakeHeartbeat{due: []string{"alpha"}}
-	row := dash.Row{Project: project.RootID, Run: "survey", Note: "pulse:survey",
+	row := dash.Row{Project: "alpha", Run: "ridden", Note: "sdlc:design",
 		Bucket: dash.BucketActiveRuns, When: time.Now()}
 	calls := 0
 	s := newTestServer(t, Options{
@@ -47,15 +47,12 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 			return []dash.Row{row}, 1, 1, nil, nil
 		},
 		GatherRunRow: func(p, slug string) (dash.Row, bool, error) {
-			return row, p == project.RootID && slug == "survey", nil
+			return row, p == "alpha" && slug == "ridden", nil
 		},
 		CanvasCheckout: func(_, _, _ string) (string, error) {
 			return root, nil
 		},
 		RunStages: func(_, slug string) ([]string, error) {
-			if slug == "survey" {
-				return []string{"pulse"}, nil
-			}
 			return []string{"design", "code", "test", "review", "push"}, nil
 		},
 		CloseRun: func(p, slug string, _ func(func() error) error) error {
@@ -68,31 +65,31 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 	})
 	release := func() {
 		t.Helper()
-		if err := os.WriteFile(sweepRunPath(root, project.RootID)+".release", nil, 0o644); err != nil {
+		if err := os.WriteFile(sweepRunPath(root, DocketSubject)+".release", nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Cleanup(func() {
 		release()
-		if c, ok := s.children.get(heartbeatChildPrefix + project.RootID); ok {
+		if c, ok := s.children.get(heartbeatChildPrefix + DocketSubject); ok {
 			waitFor(t, "final child settlement", c.isSettled)
 		}
 	})
 
 	s.heartbeatTick()
-	c, ok := s.children.get(heartbeatChildPrefix + project.RootID)
+	c, ok := s.children.get(heartbeatChildPrefix + DocketSubject)
 	if !ok {
-		t.Fatal("heartbeatTick did not register heartbeat:_cabinet")
+		t.Fatal("heartbeatTick did not register heartbeat:docket")
 	}
-	waitFor(t, "the child to emit its survey", func() bool {
-		body, err := os.ReadFile(sweepRunPath(root, project.RootID))
-		return err == nil && string(body) == "survey\n"
+	waitFor(t, "the child to name the run it rides", func() bool {
+		body, err := os.ReadFile(sweepRunPath(root, DocketSubject))
+		return err == nil && string(body) == "alpha/ridden\n"
 	})
 	if exited, _ := c.snapshot(); exited || c.isSettled() {
 		t.Fatal("sweep exited before the HTTP requests")
 	}
 	s.heartbeatTick()
-	if current, _ := s.children.get(heartbeatChildPrefix + project.RootID); current != c {
+	if current, _ := s.children.get(heartbeatChildPrefix + DocketSubject); current != c {
 		t.Fatal("a second tick replaced the live sweep")
 	}
 
@@ -109,24 +106,24 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 	if nav := htmlSection(t, body, `<div id="nav-status" data-live>`, "</div>"); !strings.Contains(nav, `href="/serve"`) || !strings.Contains(nav, ">Armed<") {
 		t.Errorf("nav lost the serve status: %s", nav)
 	}
-	start := strings.Index(body, `href="/run/_cabinet/survey"`)
+	start := strings.Index(body, `href="/run/alpha/ridden"`)
 	if start < 0 {
-		t.Fatal("dash lost the survey row")
+		t.Fatal("dash lost the ridden run's row")
 	}
 	end := strings.Index(body[start:], "</li>")
 	if end < 0 || strings.Contains(body[start:start+end], `class="badge live"`) {
 		t.Error("dash row should render without a child live badge")
 	}
 	body = get("/serve")
-	for _, want := range []string{`class="serve-state">sweeping`, `href="/run/_cabinet/survey"`} {
+	for _, want := range []string{`class="serve-state">riding`, `href="/run/alpha/ridden"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("activity panel missing %q", want)
 		}
 	}
-	body = get("/run/_cabinet/survey")
-	for _, want := range []string{"<h1>survey findings</h1>", `href="/run/_cabinet/survey/canvas/pulse"`} {
+	body = get("/run/alpha/ridden")
+	for _, want := range []string{"<h1>design findings</h1>", `href="/run/alpha/ridden/canvas/design"`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("survey page missing %q", want)
+			t.Errorf("ridden run page missing %q", want)
 		}
 	}
 	if line := htmlSection(t, body, `id="run-statusline" data-live>`, "</p>"); strings.Contains(line, `class="badge live"`) {
@@ -143,7 +140,7 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 	if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/run/alpha/fix-it" || calls != 1 {
 		t.Fatalf("close: status=%d location=%q calls=%d body=%s", rr.Code, rr.Header().Get("Location"), calls, rr.Body.String())
 	}
-	if current, _ := s.children.get(heartbeatChildPrefix + project.RootID); current != c {
+	if current, _ := s.children.get(heartbeatChildPrefix + DocketSubject); current != c {
 		t.Fatal("close removed the heartbeat job")
 	}
 	if exited, _ := c.snapshot(); exited {
@@ -156,11 +153,11 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 		t.Fatalf("completed sweep callbacks=%v, want one clean sweep", got)
 	}
 	body = get("/serve")
-	if !strings.Contains(body, `<span class="kind">exit`) || !strings.Contains(body, `href="/run/_cabinet/survey"`) {
-		t.Error("settled sweep lost its exit event or survey link")
+	if !strings.Contains(body, `<span class="kind">exit`) || !strings.Contains(body, `href="/run/alpha/ridden"`) {
+		t.Error("settled ride lost its exit event or run link")
 	}
 	s.heartbeatTick()
-	next, ok := s.children.get(heartbeatChildPrefix + project.RootID)
+	next, ok := s.children.get(heartbeatChildPrefix + DocketSubject)
 	if !ok || next == c {
 		t.Fatal("a settled sweep blocked the next dispatch")
 	}

@@ -189,15 +189,15 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 func TestConversationIdeaScopeAndExactQuestionGuards(t *testing.T) {
 	root := conversationContextFixture(t)
 	opts := serveOptions(root, io.Discard)
-	for _, scope := range []string{"none", "sdlc", "design"} {
-		a := conversation.Action{Kind: "open_idea", Target: "tele/" + scope, Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": scope, "body": "# Original body", "automatic": scope})}
+	for _, scope := range []string{"plain"} {
+		a := conversation.Action{Kind: "open_idea", Target: "tele/" + scope, Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": scope, "body": "# Original body"})}
 		origin := &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: scope}
 		result, err := testTool(opts.ConversationCatalog, a.Kind).Apply(context.Background(), a, origin)
 		if err != nil || result.State != "created" {
 			t.Fatalf("idea: %+v %v", result, err)
 		}
 		md, err := run.Load(root, "tele", scope)
-		if err != nil || (md.PromoteTo == "sdlc") != (scope != "none") || md.DesignOnly != (scope == "design") || len(md.Documents) != 0 {
+		if err != nil || md.PromoteTo != "" || md.DesignOnly || len(md.Documents) != 0 {
 			t.Fatalf("wrong scope: %+v %v", md, err)
 		}
 	}

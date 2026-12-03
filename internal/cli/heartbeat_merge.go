@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,22 +23,29 @@ import (
 // without a restart.
 const mergeRetryInterval = 30 * time.Minute
 
-// mergeGreen merges the green owned PRs of an auto project on the pr
+// mergeGreen merges the green PRs of docketed runs in projects on the pr
 // route: the clock's half of "merge when CI is good". It runs in serve's
-// tick with no agent turn, and only from projectDue, which a paused
-// project never reaches. It mutates prs in place — a merged PR reads
-// MERGED, a refused one carries its MergeHold — so this tick's one
-// observation drives the wake and is what the sweep is handed.
+// tick with no agent turn, and not while sweeps are paused. It updates
+// this tick's observation in place — a merged PR reads MERGED, a held or
+// refused one carries its MergeHold — so the docket walk that follows
+// reads the reason a green entry is still waiting.
 //
 // The local checks only decide whether to ask. What guarantees MoE never
 // merges a commit its gated push did not ship is --match-head-commit with
 // the journal's recorded head, which GitHub enforces atomically. A lost
 // or timed-out reply needs no recovery record: the re-read after the call,
 // and every later tick, ask GitHub whether the merge happened.
-func (g *heartbeatGate) mergeGreen(sc *pulseScan, prs []ownedPRChecks, now time.Time, log io.Writer) {
+func (g *heartbeatGate) mergeGreen(sc *pulseScan, now time.Time, log io.Writer) {
+	g.mu.Lock()
+	var prs []*ownedPRChecks
+	for _, id := range slices.Sorted(maps.Keys(g.tickPRs)) {
+		for i := range g.tickPRs[id] {
+			prs = append(prs, &g.tickPRs[id][i])
+		}
+	}
+	g.mu.Unlock()
 	pauseChecked, paused := false, false
-	for i := range prs {
-		p := &prs[i]
+	for _, p := range prs {
 		g.mu.Lock()
 		if !p.green() {
 			delete(g.greenSeen, p.Run)

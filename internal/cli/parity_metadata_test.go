@@ -91,105 +91,12 @@ func TestChoreCreateRefusesExistingPrompt(t *testing.T) {
 	}
 }
 
-func TestIdeaTagsPreserveStagedMetadata(t *testing.T) {
-	for _, verb := range []string{"tag", "untag"} {
-		t.Run(verb, func(t *testing.T) {
-			root := conversationContextFixture(t)
-			t.Setenv("MOE_HOME", root)
-			md, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantTag := "sdlc"
-			if verb == "untag" {
-				if err := runopen.TagIdea(root, "tele", "capture", wantTag, false); err != nil {
-					t.Fatal(err)
-				}
-				wantTag = ""
-				md.PromoteTo = "sdlc"
-			}
-			rel := filepath.Join(run.Dir("tele", "capture"), "run.json")
-			abs := filepath.Join(root, rel)
-			original, err := os.ReadFile(abs)
-			if err != nil {
-				t.Fatal(err)
-			}
-			client, generation, message := openRegisteredToolTurn(t, root, verb+" tele/capture (use sdlc for a tag).")
-			md.Agent = "codex"
-			if err := run.Save(root, md); err != nil {
-				t.Fatal(err)
-			}
-			gittest.Run(t, root, "add", "--", rel)
-			staged := gittest.Output(t, root, "rev-parse", ":"+rel)
-			writeFile(t, abs, string(original))
-			before := gittest.Output(t, root, "rev-parse", "HEAD:"+rel)
-			argv := []string{"idea", verb, "tele/capture"}
-			var out, stderr bytes.Buffer
-			if code := Run(argv, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "uncommitted changes") {
-				t.Errorf("CLI %s with staged metadata: %d %s %s", verb, code, &out, &stderr)
-			}
-			a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
-				Kind: "idea_" + verb, ID: "staged", MessageID: message, Target: "tele/capture",
-				Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
-			}}
-			var result conversation.ActionResult
-			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, rel) {
-				t.Errorf("registered %s with staged metadata: %+v %v", verb, result, err)
-			}
-			if got := gittest.Output(t, root, "rev-parse", ":"+rel); got != staged {
-				t.Errorf("staged metadata = %s, want %s", got, staged)
-			}
-			if got := gittest.Output(t, root, "rev-parse", "HEAD:"+rel); got != before {
-				t.Errorf("HEAD metadata = %s, want %s", got, before)
-			}
-			if body, err := os.ReadFile(abs); err != nil || !bytes.Equal(body, original) {
-				t.Errorf("working metadata after refusal: %s %v", body, err)
-			}
-			gittest.Run(t, root, "restore", "--staged", "--", rel)
-			gittest.Run(t, root, "update-index", "--assume-unchanged", "--", rel)
-			if err := run.Save(root, md); err != nil {
-				t.Fatal(err)
-			}
-			a.Action.ID = "hidden-edit"
-			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "assume-unchanged index entry") {
-				t.Errorf("registered %s with an assume-unchanged edit: %+v %v", verb, result, err)
-			}
-			if md, err := run.Load(root, "tele", "capture"); err != nil || md.Agent != "codex" {
-				t.Errorf("hidden edit after refusal: %+v %v", md, err)
-			}
-			gittest.Run(t, root, "update-index", "--no-assume-unchanged", "--", rel)
-			writeFile(t, abs, string(original))
-			const unrelated = "operator-draft.txt"
-			writeFile(t, filepath.Join(root, unrelated), "staged separately\n")
-			gittest.Run(t, root, "add", "--", unrelated)
-			a.Action.ID = "clean"
-			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != verb+"ged" {
-				t.Fatalf("registered %s after cleaning metadata: %+v %v", verb, result, err)
-			}
-			effect := gittest.Output(t, root, "log", "-1", "--format=%H", "--", rel)
-			assertCommitPaths(t, root, effect, rel)
-			if md, err := run.Load(root, "tele", "capture"); err != nil || md.PromoteTo != wantTag || md.Agent != "" {
-				t.Errorf("metadata after %s: %+v %v", verb, md, err)
-			}
-			body, err := os.ReadFile(abs)
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertGitFile(t, root, effect+":"+rel, string(body))
-			assertGitFile(t, root, ":"+rel, string(body))
-			assertGitFile(t, root, ":"+unrelated, "staged separately\n")
-		})
-	}
-}
-
 func TestCLIMetadataCommitRecovery(t *testing.T) {
 	for _, command := range []struct {
-		workflow, verb, tag string
+		workflow, verb string
 	}{
-		{"idea", "tag", "sdlc"},
-		{"idea", "untag", ""},
-		{"idea", "reopen", ""},
-		{"intent", "reopen", ""},
+		{"idea", "reopen"},
+		{"intent", "reopen"},
 	} {
 		for _, lostReply := range []bool{true, false} {
 			outcome := "commit refused"
@@ -204,11 +111,6 @@ func TestCLIMetadataCommitRecovery(t *testing.T) {
 				}
 				if command.verb == "reopen" {
 					if err := runopen.CloseCapture(root, "tele", "capture"); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if command.verb == "untag" {
-					if err := runopen.TagIdea(root, "tele", "capture", "sdlc", false); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -250,7 +152,7 @@ func TestCLIMetadataCommitRecovery(t *testing.T) {
 				}
 				assertCommitPaths(t, root, "HEAD", rel)
 				md, err := run.Load(root, "tele", "capture")
-				if err != nil || md.Status != run.StatusInProgress || md.PromoteTo != command.tag {
+				if err != nil || md.Status != run.StatusInProgress {
 					t.Errorf("committed metadata: %+v %v", md, err)
 				}
 				body, err := os.ReadFile(abs)
@@ -324,7 +226,7 @@ func TestRegisteredDirtyCreationLeavesTurnAvailable(t *testing.T) {
 		kind, success string
 		request       any
 	}{
-		{"open_idea", "created", openIdeaRequest{Project: "tele", Slug: "fresh", Body: "# New idea\n", Automatic: "none"}},
+		{"open_idea", "created", openIdeaRequest{Project: "tele", Slug: "fresh", Body: "# New idea\n"}},
 		{"intent_new", "created", intentOpenRequest{"tele", "fresh", "# New intent\n"}},
 		{"sdlc_new", "created", parkedRunRequest{"tele", "fresh", "# New work\n"}},
 		{"start_run", "launching", startRunRequest{"tele", "fresh", "new", "# New design\n", "design"}},

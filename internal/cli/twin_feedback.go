@@ -23,19 +23,15 @@ import (
 //
 // Each unchecked entry becomes one idea whose canvas opens with a
 // provenance line naming the source run and the dir acting on it would
-// edit. The tag rule is the followups rule verbatim: `(sdlc)` when the
-// fix is mechanical, bounded, and verifiable; untagged means operator
-// triage. Twin-ness lives in the idea's body, not in a tag —
-// validatePromoteTag accepts only staged, chainable workflows, and
-// there is no twin workflow to name.
+// edit. A parenthesised workflow tag is accepted and discarded, as for
+// followups; twin-ness lives in the idea's body.
 
 // parsedTwinNote is one harvest candidate plucked from feedback/twin.md.
 type parsedTwinNote struct {
-	lineIdx   int
-	slug      string
-	promoteTo string
-	title     string
-	body      string
+	lineIdx int
+	slug    string
+	title   string
+	body    string
 }
 
 // parseTwinFeedback scans body into raw lines plus the unchecked
@@ -58,12 +54,7 @@ func parseTwinFeedback(body []byte) (lines []string, todo []parsedTwinNote, err 
 		if strings.Contains(e.slug, "/") {
 			return nil, nil, fmt.Errorf("line %d: twin observation slug must not contain '/' (a twin note is about this project's twin)", e.lineIdx+1)
 		}
-		if e.promoteTo != "" {
-			if err := validatePromoteTag(e.promoteTo); err != nil {
-				return nil, nil, fmt.Errorf("line %d: twin observation %w", e.lineIdx+1, err)
-			}
-		}
-		todo = append(todo, parsedTwinNote(e))
+		todo = append(todo, parsedTwinNote{lineIdx: e.lineIdx, slug: e.slug, title: e.title, body: e.body})
 	}
 	return lines, todo, nil
 }
@@ -106,7 +97,7 @@ func harvestTwinFeedback(root, projectID, runID, workflow string, progressed *bo
 			if n.body != "" {
 				canvasBody += "\n" + n.body + "\n"
 			}
-			md, err := createIdea(root, projectID, n.slug, canvasBody, n.promoteTo, openTrailers)
+			md, err := createIdea(root, projectID, n.slug, canvasBody, openTrailers)
 			if err != nil {
 				return "", err
 			}

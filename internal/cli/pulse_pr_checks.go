@@ -6,7 +6,6 @@ import (
 	"io"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
@@ -133,12 +132,12 @@ func mergeHold(sc *pulseScan, p ownedPRChecks, owner *runowner.Handle) string {
 	if hold := f.MergeHoldPhrase(); hold != "" {
 		return hold
 	}
+	if !sc.docketed[p.Run] {
+		return "run is not on the docket; the PR waits for a human"
+	}
 	pj, err := project.Load(sc.root, md.Project)
 	if err != nil {
 		return "could not read the project: " + err.Error()
-	}
-	if project.ModeOf(pj) == project.ModePaused {
-		return "project is paused; the PR waits for a human"
 	}
 	if project.ShipOf(pj) != project.ShipPR {
 		return "project ships by merge; a PR opened with --pr waits for a human"
@@ -279,86 +278,10 @@ func gatherOwnedPRChecks(sc *pulseScan, projectID string, stderr io.Writer) []ow
 		}
 		p := gatherPRChecks(key, url)
 		if p.Error != "" {
-			moePrintf(stderr, "pulse: PR checks: %s: %s\n", key, p.Error)
+			moePrintf(stderr, "docket: PR checks: %s: %s\n", key, p.Error)
 		}
 		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Run < out[j].Run })
 	return out
 }
-
-// Only actionable verdicts enter the wake-up fingerprint. Sorting removes
-// API ordering and timestamps; healthy and pending changes spend no turn.
-func prFailureSnapshot(prs []ownedPRChecks) string {
-	var rows []string
-	for _, p := range prs {
-		if !p.actionable() {
-			continue
-		}
-		for _, c := range p.Checks {
-			if !c.failed() {
-				continue
-			}
-			row, _ := json.Marshal([]string{p.Run, p.PR, p.Head, c.Name, c.URL, c.Verdict})
-			rows = append(rows, string(row))
-		}
-	}
-	sort.Strings(rows)
-	return strings.Join(rows, "\n")
-}
-
-func renderOwnedPRChecks(sc *pulseScan, prs []ownedPRChecks) string {
-	if len(prs) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("Checks on PRs owned by pushed runs (current PR rollup):\n")
-	for _, p := range prs {
-		fmt.Fprintf(&b, "- %s — %s, %s, head %s\n", p.Run, p.PR, p.State, p.Head)
-		if p.Error != "" {
-			fmt.Fprintf(&b, "  unavailable: %s\n", p.Error)
-			continue
-		}
-		if len(p.Checks) == 0 {
-			b.WriteString("  no checks reported (not a green verdict)\n")
-		}
-		for _, c := range p.Checks {
-			fmt.Fprintf(&b, "  %s: %s — %s\n", c.Name, c.Verdict, c.URL)
-		}
-		for _, a := range sc.idx.CIRepairAttempts[p.Run] {
-			kind := "CI repair"
-			if a.Note {
-				kind = "note follow-up"
-			}
-			fmt.Fprintf(&b, "  prior %s claim: PR %s, head %s, input IDs %v\n", kind, a.PR, a.Head, a.InputIDs)
-		}
-		noted := false
-		if md := sc.byKey[p.Run]; md != nil {
-			fresh, _, _ := ciRepairSpent(sc, md, p)
-			noted = len(fresh) != 0
-		}
-		if noted {
-			b.WriteString("  operator note waiting\n")
-		}
-		if p.actionable() || noted {
-			if _, hold := ciRepairEligibility(sc, p); hold != "" {
-				fmt.Fprintf(&b, "  repair hold: %s\n", hold)
-			}
-		}
-		if p.green() {
-			hold := p.MergeHold
-			if hold == "" {
-				hold = mergeHold(sc, p, nil)
-			}
-			if hold != "" {
-				fmt.Fprintf(&b, "  merge hold: %s\n", hold)
-			}
-		}
-	}
-	return b.String()
-}
-
-// The heartbeat hands its exact observation to its child. The child uses
-// it for the survey as well as nomination resolution, so exit acknowledges
-// only evidence actually offered, even if GitHub changes during a ride.
-var heartbeatPRChecks []ownedPRChecks

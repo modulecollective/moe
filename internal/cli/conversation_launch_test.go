@@ -17,7 +17,6 @@ import (
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runopen"
@@ -470,7 +469,7 @@ func TestConversationStartCreationAndPromotionDoNotExecute(t *testing.T) {
 				t.Fatalf("start: %+v", result)
 			}
 			md, err := run.Load(root, "tele", strings.TrimPrefix(result.Reference, "tele/"))
-			if err != nil || md.Agent != "" || !md.DesignOnly || len(md.Documents) != 0 {
+			if err != nil || md.Agent != "" || md.DesignOnly || len(md.Documents) != 0 {
 				t.Fatalf("creation bound agent or executed: %+v %v", md, err)
 			}
 			head := gittest.HeadSHA(t, root)
@@ -738,37 +737,6 @@ func TestConversationStartRespectsAuthoredStageBlock(t *testing.T) {
 			}
 			if result.State != "held" || result.Reference != "tele/fix-it" || !strings.Contains(result.Detail, "design gate") {
 				t.Fatalf("missing gate reason or target: %+v", result)
-			}
-		})
-	}
-}
-
-func TestConversationStartRefusesCabinetCreationAndPromotion(t *testing.T) {
-	for _, source := range []string{"new", "idea"} {
-		t.Run(source, func(t *testing.T) {
-			root := stageWorkspaceFixture(t)
-			if err := project.EnsureRoot(root, ""); err != nil {
-				t.Fatal(err)
-			}
-			const slug = "cabinet-request"
-			if source == "idea" {
-				if _, err := runopen.Open(root, project.RootID, run.Options{ID: slug, Workflow: "idea", SeedDocs: map[string]string{"idea": "# Original cabinet idea"}}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			result, _, _ := prepareConversationStartInProject(t, root, project.RootID, source, slug, "design")
-			if result.State != "refused" || !strings.Contains(result.Detail, "has no submodule") {
-				t.Fatalf("unexpected eligibility result: %+v", result)
-			}
-			runs, err := run.ScanPrefix(root, project.RootID+"/")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if source == "new" && len(runs) != 0 || source == "idea" && (len(runs) != 1 || runs[0].ID != slug || runs[0].Workflow != "idea" || runs[0].Status != run.StatusInProgress) {
-				t.Fatalf("refusal changed cabinet runs: %+v", runs)
-			}
-			if state, err := (&conversation.Store{Root: root}).Snapshot(); err != nil || len(state.Launches) != 0 {
-				t.Fatalf("refusal created launch: %+v %v", state.Launches, err)
 			}
 		})
 	}

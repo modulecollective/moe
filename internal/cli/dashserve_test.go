@@ -182,16 +182,11 @@ func TestDashSurvivesATruncatedStateFile(t *testing.T) {
 	}
 }
 
-// TestDashBannerCarriesTheModeCounts: modes are read off project.json
-// rather than out of serve.json, so `moe project mode` shows up in `moe
-// ui` on the next frame instead of the next tick — minutes of
-// the dash disagreeing with the command just typed.
-func TestDashBannerCarriesTheModeCounts(t *testing.T) {
+// TestDashBannerIgnoresALegacyMode: a project.json still carrying the
+// retired mode adds nothing to the banner.
+func TestDashBannerIgnoresALegacyMode(t *testing.T) {
 	root := t.TempDir()
 	now := time.Now()
-	// The snapshot is deliberately the *pre-flip* one: serve only rewrites
-	// it on its own events, so this is exactly the state a dash frame finds
-	// seconds after the verb ran.
 	writeServeState(t, root, serve.ActivitySnapshot{
 		Pid: os.Getpid(), Armed: true,
 		Started:  now.Add(-4 * time.Minute),
@@ -199,29 +194,6 @@ func TestDashBannerCarriesTheModeCounts(t *testing.T) {
 	})
 	writeProjectMetadata(t, root, &project.Metadata{
 		ID: "alpha", Mode: "paused", Remote: "x", DefaultBranch: "main"})
-	writeProjectMetadata(t, root, &project.Metadata{
-		ID: "beta", Mode: "auto", Remote: "x", DefaultBranch: "main"})
-	writeProjectMetadata(t, root, &project.Metadata{
-		ID: "gamma", Remote: "x", DefaultBranch: "main"})
-
-	want := "serve armed · up 4m · next 12m · 1 paused"
-	if got := serveCluster(t, root, now); got != want {
-		t.Errorf("banner tail = %q, want %q", got, want)
-	}
-}
-
-// TestDashBannerSpendsNothingOnAnAllAutoBoard: the common case has to
-// read exactly as it did before modes existed.
-func TestDashBannerSpendsNothingOnAnAllAutoBoard(t *testing.T) {
-	root := t.TempDir()
-	now := time.Now()
-	writeServeState(t, root, serve.ActivitySnapshot{
-		Pid: os.Getpid(), Armed: true,
-		Started:  now.Add(-4 * time.Minute),
-		NextTick: now.Add(12 * time.Minute),
-	})
-	writeProjectMetadata(t, root, &project.Metadata{
-		ID: "alpha", Remote: "x", DefaultBranch: "main"})
 
 	if got, want := serveCluster(t, root, now), "serve armed · up 4m · next 12m"; got != want {
 		t.Errorf("banner tail = %q, want %q", got, want)

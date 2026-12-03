@@ -120,7 +120,7 @@ func (h *rexHost) register(id, block string, adopted bool, logger io.Writer) *ch
 	if adopted {
 		how = "adopted"
 	}
-	c := &child{id: id, host: "rex", job: block, started: time.Now(), done: make(chan struct{}), settled: make(chan struct{}), dispatched: !adopted}
+	c := &child{id: id, host: "rex", job: block, started: time.Now(), done: make(chan struct{}), settled: make(chan struct{})}
 	cs.mu.Lock()
 	delete(h.jobs, cs.all[id])
 	h.jobs[c] = block

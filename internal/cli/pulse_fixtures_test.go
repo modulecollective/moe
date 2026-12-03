@@ -4,7 +4,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/modulecollective/moe/internal/run"
@@ -37,34 +36,6 @@ func kickStages(invs []openSdlcStageInvocation) []string {
 		out = append(out, inv.runID+":"+inv.stage)
 	}
 	return out
-}
-
-// mintSpecs mints specs in one project and returns slug → minted id.
-// Specs the minter skipped are absent.
-func mintSpecs(root, projectID, pulseSlug string, specs []pulseRunSpec, stdout, stderr io.Writer) map[string]string {
-	m := &pulseMinter{root: root, projectID: projectID, spawnedBy: projectID + "/" + pulseSlug}
-	out := map[string]string{}
-	for _, s := range specs {
-		if id := m.mint(s, stdout, stderr); id != "" {
-			out[strings.TrimSpace(s.Slug)] = id
-		}
-	}
-	return out
-}
-
-// groomFixture mints parked sdlc runs through the real spawn step and
-// returns the slug → id map.
-func groomFixture(t *testing.T, root string, slugs ...string) map[string]string {
-	t.Helper()
-	spawns := make([]pulseRunSpec, 0, len(slugs))
-	for _, s := range slugs {
-		spawns = append(spawns, pulseRunSpec{Slug: s, Title: s})
-	}
-	minted := mintSpecs(root, "moe", "pulse-groom", spawns, io.Discard, os.Stderr)
-	if len(minted) != len(slugs) {
-		t.Fatalf("minted %v, want all of %v", minted, slugs)
-	}
-	return minted
 }
 
 // runsWithWorkflow lists the project's in-progress runs for a workflow.

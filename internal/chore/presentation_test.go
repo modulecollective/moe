@@ -24,7 +24,7 @@ func TestStateStatusPrecedenceAndLocalTime(t *testing.T) {
 		t.Fatal(got)
 	}
 	st.Due = false
-	if got := st.Status(); got != "judged — pulse decides" || strings.Contains(got, "2026") {
+	if got := st.Status(); got != "judged — review decides" || strings.Contains(got, "2026") {
 		t.Fatal(got)
 	}
 	st.Definition.When = ""

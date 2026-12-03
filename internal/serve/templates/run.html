@@ -38,7 +38,6 @@
       {{if $i}}<span class="arrow" aria-hidden="true">&rarr;</span> {{end}}{{if .Subject}}{{if .SubjectURL}}<a class="slug" href="{{.SubjectURL}}">{{.Subject}}</a>{{else}}<span class="slug">{{.Subject}}</span>{{end}} {{end}}{{.Verb}}{{if .Object}} {{if .ObjectURL}}<a class="slug" href="{{.ObjectURL}}">{{.Object}}</a>{{else}}{{.Object}}{{end}}{{end}}
       {{if .Agent}}<span class="badge badge-agent" title="Written by a machine turn, not the operator">Agent</span>{{end}}
       {{with .Consent}}<span class="badge" title="Ride mode the machine acted under">{{.}}</span>{{end}}
-      {{with .Why}}<p class="why">Why: {{.}}</p>{{end}}
     </li>{{end}}{{end}}
   </ul>
 </section>{{end}}

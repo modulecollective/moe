@@ -63,20 +63,11 @@ func TestLookupServeWorkflowUIUndeclared(t *testing.T) {
 	}
 }
 
-// The tag destinations serve offers, and their order: sdlc is pinned
-// first because an untagged POST falls back to the list's head.
-func TestServeTagWorkflows(t *testing.T) {
-	got := serveTagWorkflows()
-	if !slices.Equal(got, []string{"sdlc"}) {
-		t.Errorf("tag workflows = %v, want [sdlc]", got)
-	}
-}
-
 // Every workflow that registered the shared close skeleton is
 // reachable through the registry serve's CloseRun callback dispatches
 // by; idea's bespoke close stays out.
 func TestCloseRegistrationsCoverCloseCommandWorkflows(t *testing.T) {
-	for _, wf := range []string{"sdlc", "chat", "pulse"} {
+	for _, wf := range []string{"sdlc", "chat"} {
 		if _, ok := lookupCloseRegistration(wf); !ok {
 			t.Errorf("workflow %q registered closeCommand but has no close registration", wf)
 		}

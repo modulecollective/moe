@@ -29,7 +29,6 @@ type provEdge struct {
 	source  string
 	agent   bool
 	consent string
-	why     string
 }
 
 type provKind int
@@ -142,7 +141,6 @@ func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 				// whole history, even where the consent level isn't.
 				agent:   true,
 				consent: idx.SpawnConsent[cur],
-				why:     spawnWhy(root, spawner, curSlug),
 			})
 			cur = spawner
 			continue
@@ -330,44 +328,7 @@ func provHops(edges []provEdge, self string, gone map[string]bool, choreGone boo
 			ObjectURL: objectURL,
 			Agent:     e.agent,
 			Consent:   e.consent,
-			Why:       e.why,
 		})
 	}
 	return hops
-}
-
-// spawnWhy recovers the reason a spawner recorded for the run it opened.
-// Today that means a pulse: its survey canvas's `## Gate` fence carries
-// one spec per run it asked for, each with the `why` the operator would otherwise have to reconstruct
-// from the journal.
-//
-// Returns "" for every shape that can't answer — a non-pulse spawner, a
-// closed pulse whose canvas was edited, a gate that predates the field,
-// no matching entry. The hop then renders without a reason.
-func spawnWhy(root, spawner, childSlug string) string {
-	spawnerProject, spawnerSlug, ok := strings.Cut(spawner, "/")
-	if !ok {
-		return ""
-	}
-	gate, err := readPulseGate(root, spawnerProject, spawnerSlug)
-	if err != nil {
-		return ""
-	}
-	specs := gate.Loose
-	for _, s := range specs {
-		if s.Slug == "" {
-			continue
-		}
-		// The harness dates a slug on collision ("foo" → "foo-2026-07-20"),
-		// so an exact match is the common case and a dated suffix is the
-		// collision case.
-		slug := s.Slug
-		if _, bare, qualified := strings.Cut(slug, "/"); qualified {
-			slug = bare
-		}
-		if slug == childSlug || strings.HasPrefix(childSlug, slug+"-") {
-			return strings.TrimSpace(s.Why)
-		}
-	}
-	return ""
 }

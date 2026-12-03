@@ -9,7 +9,6 @@ import (
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
@@ -18,7 +17,7 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// repairEvidence is the survey's PR row for a pushed run. It does not
+// repairEvidence is this tick's PR row for a pushed run. It does not
 // require a failure: a pending note also admits a follow-up, and
 // eligibility is what judges the row.
 func repairEvidence(prs []ownedPRChecks, key string) (ownedPRChecks, bool) {
@@ -30,7 +29,7 @@ func repairEvidence(prs []ownedPRChecks, key string) (ownedPRChecks, bool) {
 	return ownedPRChecks{}, false
 }
 
-// This predicate is shared by the survey's evidence, kick plan and locked
+// This predicate is shared by the docket walk, the ride and the locked
 // claim. It does not authorize execution without a live GitHub recheck.
 func ciRepairEligibility(sc *pulseScan, p ownedPRChecks) ([]int, string) {
 	return ciRepairEligibilityExcept(sc, p, "")
@@ -56,14 +55,8 @@ func ciRepairEligibilityExcept(sc *pulseScan, p ownedPRChecks, ownBranch string)
 	if spent {
 		return nil, "CI repair attempt already spent for this head; add a fresh operator note to retry"
 	}
-	if clockInvoked {
-		mode, err := project.ReadMode(sc.root, md.Project)
-		if err != nil {
-			return nil, "could not read project mode: " + err.Error()
-		}
-		if mode == project.ModePaused {
-			return nil, "held by paused mode"
-		}
+	if !sc.docketed[p.Run] {
+		return nil, "run is not on the docket"
 	}
 	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[p.Run]); why != "" {
 		return nil, "is held — " + why
@@ -83,8 +76,8 @@ func ciRepairEligibilityExcept(sc *pulseScan, p ownedPRChecks, ownBranch string)
 // ciRepairSpent is the durable half of eligibility: the journal's claims
 // for this PR head and the run's unspent pending notes. A note-only claim
 // spends its note ids, not the head's one CI attempt. Nothing here
-// changes without a journal commit, which is why the heartbeat gate may
-// suppress a PR wake on it (see projectDue) and on no other hold.
+// changes without a journal commit, so a spent head stays held across
+// ticks and restarts until a note or a new head arrives.
 func ciRepairSpent(sc *pulseScan, md *run.Metadata, p ownedPRChecks) (fresh []int, spent bool, err error) {
 	f, err := input.Load(sc.root, md.Project, md.ID)
 	if err != nil {
@@ -154,47 +147,47 @@ func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Ses
 func kickCIRepair(root, key string, prChecks []ownedPRChecks, stdout, stderr io.Writer) int {
 	observed, ok := repairEvidence(prChecks, key)
 	if !ok {
-		moePrintf(stderr, "pulse: CI repair %s skipped — no PR evidence from this survey\n", key)
+		moePrintf(stderr, "docket: CI repair %s skipped — no PR evidence from this tick\n", key)
 		return 0
 	}
 	label := followUpLabel(observed)
 	projectID, runID, err := splitProjectRun(key)
 	if err != nil {
-		moePrintf(stderr, "pulse: %s: %v\n", label, err)
+		moePrintf(stderr, "docket: %s: %v\n", label, err)
 		return 1
 	}
 	// Taken before the reload and held through the repair's push, so the
 	// planner's busy read cannot be overtaken between scan and start.
 	h, err := ownRun(root, projectID, runID, true)
 	if runowner.IsBusy(err) {
-		moePrintf(stderr, "pulse: %s %s skipped — %v\n", label, key, err)
+		moePrintf(stderr, "docket: %s %s skipped — %v\n", label, key, err)
 		return 0
 	}
 	if err != nil {
-		moePrintf(stderr, "pulse: %s: %v\n", label, err)
+		moePrintf(stderr, "docket: %s: %v\n", label, err)
 		return 1
 	}
 	defer func() {
 		if err := h(); err != nil {
-			moePrintf(stderr, "pulse: %s: %v\n", label, err)
+			moePrintf(stderr, "docket: %s: %v\n", label, err)
 		}
 	}()
 	md, err := run.Load(root, projectID, runID)
 	if err != nil {
-		moePrintf(stderr, "pulse: %s %s skipped — %v\n", label, key, err)
+		moePrintf(stderr, "docket: %s %s skipped — %v\n", label, key, err)
 		return 0
 	}
 	code := driveCIRepair(root, md, observed, stdout, stderr)
 	switch code {
 	case exitYielded:
-		moePrintf(stderr, "pulse: %s %s yielded to operator control\n", label, key)
+		moePrintf(stderr, "docket: %s %s yielded to operator control\n", label, key)
 	case exitParked:
 		// rideParked already named the gate it parked at, or a
 		// nothing-to-ship stop printed its own line.
 	case 0:
-		moePrintf(stderr, "pulse: %s %s updated existing PR %s\n", label, key, observed.PR)
+		moePrintf(stderr, "docket: %s %s updated existing PR %s\n", label, key, observed.PR)
 	default:
-		moePrintf(stderr, "pulse: %s %s exited %d\n", label, key, code)
+		moePrintf(stderr, "docket: %s %s exited %d\n", label, key, code)
 	}
 	return code
 }
@@ -270,7 +263,7 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 			if clockQuota != nil {
 				clockQuota.repairClaimed = true
 			}
-			moePrintf(stderr, "pulse: %s %s claimed for head %s\n", label, p.Run, p.Head)
+			moePrintf(stderr, "docket: %s %s claimed for head %s\n", label, p.Run, p.Head)
 			return repolock.With(root, repolock.Options{Purpose: "ci-repair-refresh", Run: p.Run}, func() error { return session.Reconcile(sess) })
 		},
 	}, stdout, stderr); code != 0 {

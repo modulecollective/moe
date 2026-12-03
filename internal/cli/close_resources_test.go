@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,13 +16,11 @@ import (
 
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/sandbox"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/session"
-	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 	"github.com/modulecollective/moe/internal/workspace"
 )
 
@@ -152,7 +149,7 @@ func assertCloseRecorded(t *testing.T, root, projectID, runID, workflow string) 
 }
 
 func TestWorkflowCloseReleasesResources(t *testing.T) {
-	for _, workflow := range []string{"sdlc", "pulse", "chat"} {
+	for _, workflow := range []string{"sdlc", "chat"} {
 		for _, state := range []string{"cached", "no-cache", "no-clone"} {
 			t.Run(workflow+"/"+state, func(t *testing.T) {
 				root := seedCloseFixture(t, "tele", "finish", workflow, run.StatusInProgress)
@@ -228,7 +225,7 @@ func TestWorkflowCloseReleasesResources(t *testing.T) {
 }
 
 func TestServeCloseReleasesResources(t *testing.T) {
-	for _, workflow := range []string{"pulse", "chat"} {
+	for _, workflow := range []string{"chat"} {
 		t.Run(workflow, func(t *testing.T) {
 			root := seedCloseFixture(t, "tele", "finish", workflow, run.StatusInProgress)
 			installCloseResourceHooks(t, root, "tele")
@@ -312,7 +309,7 @@ while [ ! -f "$TEST_CLOSE_RECEIPT.release" ]; do sleep 0.02; done
 }
 
 func TestWorkflowClosePreservesReservedResources(t *testing.T) {
-	for _, workflow := range []string{"pulse", "chat"} {
+	for _, workflow := range []string{"chat"} {
 		t.Run(workflow, func(t *testing.T) {
 			root := seedCloseFixture(t, "tele", "finish", workflow, run.StatusInProgress)
 			t.Setenv("MOE_HOME", root)
@@ -335,229 +332,8 @@ func TestWorkflowClosePreservesReservedResources(t *testing.T) {
 	}
 }
 
-func TestPulseStampedCloseCleanupFailureKeepsCommittedStamp(t *testing.T) {
-	root := seedCloseFixture(t, "tele", "finish", pulseWorkflow, run.StatusInProgress)
-	writePulseGate(t, root, "tele", "finish", `{"status":"ok"}`)
-	installCloseResourceHooks(t, root, "tele")
-	resources := allocateCloseResources(t, root, "tele", "finish")
-	before := readPulseCanvas(t, root, "tele", "finish")
-	reg := closeRegistrations[pulseWorkflow]
-	t.Cleanup(func() { closeRegistrations[pulseWorkflow] = reg })
-	called := false
-	broken := reg
-	broken.cleanup = func(root string, md *run.Metadata) error {
-		called = true
-		if !strings.Contains(readPulseCanvas(t, root, "tele", "finish"), "Stamped") {
-			t.Error("cleanup ran before stamp")
-		}
-		if staged := gittest.Output(t, root, "diff", "--cached", "--name-only"); staged != "" {
-			t.Errorf("cleanup ran before stamp commit: %s", staged)
-		}
-		if md.Status != run.StatusClosed {
-			t.Errorf("cleanup preceded terminal state: %s", md.Status)
-		}
-		if err := repolock.With(root, repolock.Options{Purpose: "test cleanup outside lock"}, func() error { return nil }); err != nil {
-			t.Errorf("cleanup still holds repolock: %v", err)
-		}
-		return errors.New("cleanup refused")
-	}
-	closeRegistrations[pulseWorkflow] = broken
-	err := closePulseRunStamped(root, "tele", "finish", "test", func(body []byte) []byte { return append(body, []byte("\nStamped\n")...) }, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "cleanup refused") || !called {
-		t.Fatalf("err=%v called=%v", err, called)
-	}
-	resources.assertRetained(t)
-	if got := readPulseCanvas(t, root, "tele", "finish"); got != before+"\nStamped\n" {
-		t.Errorf("committed stamp was changed: %q", got)
-	}
-	if got := loadRun(t, root, "tele", "finish").Status; got != run.StatusClosed {
-		t.Errorf("status=%s", got)
-	}
-	if got := strings.TrimSpace(gittest.Output(t, root, "status", "--porcelain", "--untracked-files=no")); got != "" {
-		t.Errorf("rollback left dirty tree: %s", got)
-	}
-}
-
-func TestPulseStampedCloseCommitFailurePreservesResourcesForRetry(t *testing.T) {
-	root := seedCloseFixture(t, "tele", "finish", pulseWorkflow, run.StatusInProgress)
-	writePulseGate(t, root, "tele", "finish", `{"status":"ok"}`)
-	installCloseResourceHooks(t, root, "tele")
-	resources := allocateCloseResources(t, root, "tele", "finish")
-	before := readPulseCanvas(t, root, "tele", "finish")
-	allow := failCommits(t, root)
-	if err := disposePulseRunReason(root, "tele", "finish", "test disposal", io.Discard); err == nil {
-		t.Fatal("commit unexpectedly succeeded")
-	}
-	resources.assertRetained(t)
-	if got := readPulseCanvas(t, root, "tele", "finish"); got != before {
-		t.Errorf("canvas not restored: %q", got)
-	}
-	if got := loadRun(t, root, "tele", "finish").Status; got != run.StatusInProgress {
-		t.Errorf("status=%s", got)
-	}
-	if got := strings.TrimSpace(gittest.Output(t, root, "status", "--porcelain", "--untracked-files=no")); got != "" {
-		t.Errorf("rollback left dirty tree: %s", got)
-	}
-	allow()
-	if err := disposePulseRunReason(root, "tele", "finish", "test disposal", io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	resources.assertReleased(t)
-	assertCloseRecorded(t, root, "tele", "finish", pulseWorkflow)
-}
-
-func TestPulseSurveyResourceLifecycle(t *testing.T) {
-	for _, scenario := range []string{"static", "dynamic", "skip", "invalid", "failed"} {
-		t.Run(scenario, func(t *testing.T) {
-			root := newTestBureaucracy(t)
-			markBureaucracy(t, root)
-			trailerstest.SeedProject(t, root, "moe")
-			installCloseResourceHooks(t, root, "moe")
-			mode := rideDynamic
-			if scenario == "dynamic" {
-				mode = rideDynamic
-			}
-			defer withRideMode(mode)()
-			var resources closeResources
-			orig := openPulse
-			t.Cleanup(func() { openPulse = orig })
-			openPulse = func(projectID, runID string, _ bool, pi *pulseInterrupt, admission *pulseAdmission, _, _ io.Writer) surveyOutcome {
-				resources = allocateCloseResources(t, root, projectID, runID)
-				if scenario == "skip" {
-					pi.mark()
-					return surveyOutcome{code: 1}
-				}
-				if scenario == "failed" {
-					return surveyOutcome{code: 1, agentStarted: true}
-				}
-				gate := `{"status":"ok"}`
-				if scenario == "invalid" {
-					gate = `{"unknown":true}`
-				}
-				writePulseGate(t, root, projectID, runID, gate)
-				return surveyOutcome{code: 0, agentStarted: true}
-			}
-			var log bytes.Buffer
-			code := runPulseSurvey(root, "moe", "", newTestPulseInterrupt(t), io.Discard, &log)
-			if scenario == "invalid" || scenario == "failed" {
-				if code == 0 {
-					t.Fatalf("invalid/failed survey succeeded: %s", &log)
-				}
-				resources.assertRetained(t)
-				if len(openPulseRuns(t, root, "moe")) != 1 {
-					t.Fatal("failed survey closed")
-				}
-				return
-			}
-			if code != 0 {
-				t.Fatalf("survey exit=%d: %s", code, &log)
-			}
-			resources.assertReleased(t)
-			closed := closedPulseRuns(t, root)
-			if len(closed) != 1 {
-				t.Fatalf("closed=%v", closed)
-			}
-			assertCloseRecorded(t, root, "moe", closed[0], pulseWorkflow)
-			body := readPulseCanvas(t, root, "moe", closed[0])
-			if scenario == "dynamic" && !strings.Contains(body, "## Next") {
-				t.Fatalf("next section lost: %s", body)
-			}
-			if scenario == "skip" && !strings.Contains(body, "Sweep skipped") {
-				t.Fatalf("skip note lost: %s", body)
-			}
-		})
-	}
-}
-
-func TestPulseStampedCloseStampFailurePreservesResources(t *testing.T) {
-	for _, failure := range []string{"write", "stage"} {
-		t.Run(failure, func(t *testing.T) {
-			if failure == "write" && os.Geteuid() == 0 {
-				t.Skip("root ignores the write bit")
-			}
-			root := seedCloseFixture(t, "tele", "finish", pulseWorkflow, run.StatusInProgress)
-			writePulseGate(t, root, "tele", "finish", `{"status":"ok"}`)
-			installCloseResourceHooks(t, root, "tele")
-			resources := allocateCloseResources(t, root, "tele", "finish")
-			before := readPulseCanvas(t, root, "tele", "finish")
-			canvas := filepath.Join(root, run.ContentPath("tele", "finish", pulseDoc))
-			lock := filepath.Join(root, ".git", "index.lock")
-			rewrite := func(body []byte) []byte {
-				if failure == "stage" {
-					writeFile(t, lock, "held\n")
-				}
-				return append(body, []byte("\nStamped\n")...)
-			}
-			if failure == "write" {
-				if err := os.Chmod(canvas, 0o444); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = os.Chmod(canvas, 0o644) })
-			}
-			err := closePulseRunStamped(root, "tele", "finish", "test", rewrite, io.Discard)
-			if failure == "stage" {
-				if removeErr := os.Remove(lock); removeErr != nil {
-					t.Fatal(removeErr)
-				}
-			}
-			if err == nil {
-				t.Fatal("stamp unexpectedly succeeded")
-			}
-			resources.assertRetained(t)
-			if got := readPulseCanvas(t, root, "tele", "finish"); got != before {
-				t.Errorf("canvas not restored: %q", got)
-			}
-			if got := loadRun(t, root, "tele", "finish").Status; got != run.StatusInProgress {
-				t.Errorf("status=%s", got)
-			}
-			if got := strings.TrimSpace(gittest.Output(t, root, "status", "--porcelain", "--untracked-files=no")); got != "" {
-				t.Errorf("rollback left dirty tree: %s", got)
-			}
-		})
-	}
-}
-
-func TestPulseRealStageAllocatesAndReleasesResources(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	seedSdlcOneShotProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("MOE_FORCE_AGENT", "claude")
-	parent := installCloseResourceHooks(t, root, "tele")
-	fakeClaudeOnPath(t, `#!/bin/sh
-set -eu
-prompt=
-next=0
-for a in "$@"; do
- if [ "$next" = "1" ]; then prompt=$a; next=0; fi
- case "$a" in --append-system-prompt) next=1 ;; esac
-done
-canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
-fence=$(printf '\140\140\140')
-printf '# Pulse\n\n## Gate\n\n%sjson\n{"status":"ok"}\n%s\n' "$fence" "$fence" > "$canvas"
-`)
-	var log bytes.Buffer
-	defer withRideMode(rideDynamic)()
-	if code := runPulseSurvey(root, "tele", "", nil, &log, &log); code != 0 {
-		t.Fatalf("real survey exit=%d: %s", code, &log)
-	}
-	closed := closedPulseRuns(t, root)
-	if len(closed) != 1 {
-		t.Fatalf("closed=%v: %s", closed, &log)
-	}
-	// The survey reads canonical checkouts, so it allocates no clone and
-	// runs no dev-env setup.
-	if _, err := os.Stat(filepath.Join(parent, "setup")); !os.IsNotExist(err) {
-		t.Fatalf("survey ran dev-env setup: %v", err)
-	}
-	if _, err := os.Stat(sandbox.Path(root, "tele", closed[0])); !os.IsNotExist(err) {
-		t.Fatalf("survey allocated a clone: %v", err)
-	}
-	assertCloseRecorded(t, root, "tele", closed[0], pulseWorkflow)
-}
-
 func TestWorkflowCloseKeepsNamedWorkspaceWarm(t *testing.T) {
-	for _, workflow := range []string{"sdlc", "pulse", "chat"} {
+	for _, workflow := range []string{"sdlc", "chat"} {
 		t.Run(workflow, func(t *testing.T) {
 			root := stageWorkspaceFixture(t, "--workspace", "tele/dev")
 			parent := installCloseResourceHooks(t, root, "tele")

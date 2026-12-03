@@ -115,7 +115,6 @@ func init() {
 	// A web advance marker on push would complete the ladder without shipping.
 	registerServeWorkflow("sdlc", serveWorkflowDecl{
 		excludeStages: []string{"push"},
-		tagTarget:     true,
 	})
 }
 
@@ -430,7 +429,7 @@ func openSdlcReview(projectID, runID string, headless bool, agentOverride string
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
-	return runStageSession(projectID, runID, "review",
+	code = runStageSession(projectID, runID, "review",
 		stageSessionOpts{
 			ValidateEntry:          sdlcSessionEntry,
 			HarvestOnExit:          true,
@@ -440,8 +439,14 @@ func openSdlcReview(projectID, runID string, headless bool, agentOverride string
 			Headless:               headless,
 			CanvasSkeleton:         reviewCanvasSkeleton,
 			Agent:                  agentOverride,
-			ExtraStagePaths:        stageCommitPathsPresent,
+			ExtraStagePaths:        reviewStagePaths,
 		}, stdout, stderr)
+	if root, err := findRoot(io.Discard); err == nil {
+		if md, err := run.Load(root, projectID, runID); err == nil {
+			applyReviewChores(root, md, stderr)
+		}
+	}
+	return code
 }
 
 // openSdlcStage routes the chain prompt's cascade driver
@@ -529,7 +534,7 @@ const reviewCanvasSkeleton = `# Review
 {"status":"blocked"}
 ` + "```" + `
 
-Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the cascade. When another build round won't clear it, use ` + "`" + `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` + "`" + ` with a short plain-text reason naming this round's blocker or the operator decision. The cascade puts that reason in its question. Non-blocking observations that shape verification can be recorded under Findings while leaving status "ready". Out-of-scope work worth doing later goes to the run's followups.md.
+Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the cascade. When another build round won't clear it, use ` + "`" + `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` + "`" + ` with a short plain-text reason naming this round's blocker or the operator decision. The cascade puts that reason in its question. Non-blocking observations that shape verification can be recorded under Findings while leaving status "ready". Out-of-scope work worth doing later goes to the run's followups.md. A ready gate may also carry ` + "`" + `"serves":"<project>/<intent>"` + "`" + ` naming the one open intent this run serves (the harness links the run; you may update that intent's status.md in the same turn) and ` + "`" + `"chores":["<name>"]` + "`" + ` naming judged chores whose ` + "`" + `when` + "`" + ` this change satisfies (the harness opens them and appends them to the docket).
 
 ## Findings
 

@@ -125,15 +125,14 @@ func TestProjectsIndexAndHub(t *testing.T) {
 
 func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
 	root := gittest.Init(t)
-	seedProject(t, root, "alpha") // legacy record with both settings absent
+	seedProject(t, root, "alpha") // legacy record with ship absent
 	writeFile(t, root, "projects/beta/project.json",
 		`{"id":"beta","remote":"git@example.test:beta.git","mode":"paused","ship":"merge"}`)
+	// A bureaucracy from before the root project was retired still holds it.
+	writeFile(t, root, "projects/_cabinet/project.json", `{"id":"_cabinet"}`)
 	writeFile(t, root, "projects/alpha/digital-twin/architecture.md", "# Architecture\n")
 	writeFile(t, root, "projects/alpha/knowledge/topics/foo.md", "# Foo\n")
 	gittest.Commit(t, root, "seed projects")
-	if err := project.EnsureRoot(root, ""); err != nil {
-		t.Fatal(err)
-	}
 	s := newTestServer(t, Options{Root: root, GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
 		return []dash.Row{
 			{Project: "alpha", Run: "fix", Bucket: dash.BucketActiveRuns},
@@ -143,70 +142,52 @@ func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
 		}, 2, 2, nil, nil
 	}})
 	// The index shows each project's settings as values; the controls
-	// live on the hub.
+	// live on the hub. A retired mode in project.json shows nowhere.
 	body := getBody(t, s, "/projects")
 	if strings.Contains(body, `action="/projects/`) {
 		t.Fatalf("index renders a settings form:\n%s", body)
 	}
-	projectIndexRow(t, body, project.RootID, "0 runs · 0 chores · 0 topics · 0 twin docs")
+	if strings.Contains(body, "_cabinet") || strings.Contains(body, "Paused") {
+		t.Fatalf("index shows the retired root project or mode:\n%s", body)
+	}
 	beta := projectIndexRow(t, body, "beta", "1 run · 0 chores · 0 topics · 0 twin docs")
-	if !strings.Contains(beta, `title="Mode">Paused<`) || !strings.Contains(beta, `title="Ship">Merge<`) {
+	if !strings.Contains(beta, `title="Ship">Merge<`) {
 		t.Fatalf("beta values:\n%s", beta)
 	}
 	projectIndexRow(t, body, "alpha", "2 runs · 1 chore · 1 topic · 1 twin doc")
-
-	// The root project's settings are fixed: one current segment each and
-	// nothing to submit.
-	cabinet := htmlSection(t, getBody(t, s, "/projects/"+project.RootID), `<div class="action-bar hub-settings" id="actions" data-live>`, "</div></div>")
-	if strings.Contains(cabinet, `type="submit"`) || strings.Count(cabinet, `aria-pressed="true"`) != 2 {
-		t.Fatalf("cabinet settings:\n%s", cabinet)
+	if rr := get(t, s, "/projects/_cabinet"); rr.Code != http.StatusNotFound {
+		t.Fatalf("/projects/_cabinet = %d, want 404", rr.Code)
+	}
+	if rr := postForm(t, s, "/projects/alpha/mode", "mode=paused"); rr.Code != http.StatusNotFound && rr.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /projects/alpha/mode = %d, want the route gone", rr.Code)
 	}
 
-	check := func(mode, ship string) map[string]url.Values {
+	check := func(ship string) url.Values {
 		t.Helper()
-		if got, err := project.ReadMode(root, "alpha"); err != nil || string(got) != mode {
-			t.Fatalf("ReadMode = %q, %v, want %q", got, err, mode)
-		}
 		if got := project.ReadShip(root, "alpha"); string(got) != ship {
 			t.Fatalf("ReadShip = %q, want %q", got, ship)
 		}
 		hub := getBody(t, s, "/projects/alpha")
-		forms := map[string]url.Values{}
-		for field, want := range map[string]string{"mode": mode, "ship": ship} {
-			seg := htmlSection(t, hub, `<div class="setting-inline" id="project-`+field+`">`, "</form>")
-			if strings.Count(seg, `aria-pressed="true"`) != 1 || !strings.Contains(seg, `aria-pressed="true" title="`+html.EscapeString(tip(want))+`">`) {
-				t.Fatalf("%s current is not %s:\n%s", field, want, seg)
-			}
-			if !strings.Contains(seg, `action="/projects/alpha/`+field+`"`) {
-				t.Fatalf("%s posts elsewhere:\n%s", field, seg)
-			}
-			m := regexp.MustCompile(`name="` + field + `" value="([a-z]+)"`).FindStringSubmatch(seg)
-			if m == nil {
-				t.Fatalf("%s has no other segment:\n%s", field, seg)
-			}
-			forms[field] = url.Values{field: {m[1]}}
+		if strings.Contains(hub, `id="project-mode"`) {
+			t.Fatalf("hub still renders a mode setting:\n%s", hub)
 		}
-		return forms
+		seg := htmlSection(t, hub, `<div class="setting-inline" id="project-ship">`, "</form>")
+		if strings.Count(seg, `aria-pressed="true"`) != 1 || !strings.Contains(seg, `aria-pressed="true" title="`+html.EscapeString(tip(ship))+`">`) {
+			t.Fatalf("ship current is not %s:\n%s", ship, seg)
+		}
+		m := regexp.MustCompile(`name="ship" value="([a-z]+)"`).FindStringSubmatch(seg)
+		if m == nil {
+			t.Fatalf("ship has no other segment:\n%s", seg)
+		}
+		return url.Values{"ship": {m[1]}}
 	}
-	forms := check("auto", "pr")
-	for _, step := range []struct{ field, mode, ship string }{
-		{"mode", "paused", "pr"},
-		{"ship", "paused", "merge"},
-		{"mode", "auto", "merge"},
-		{"ship", "auto", "pr"},
-	} {
-		rec := postForm(t, s, "/projects/alpha/"+step.field, forms[step.field].Encode())
+	form := check("pr")
+	for _, want := range []string{"merge", "pr"} {
+		rec := postForm(t, s, "/projects/alpha/ship", form.Encode())
 		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/projects/alpha" {
-			t.Fatalf("%s POST: status=%d location=%q body=%s", step.field, rec.Code, rec.Header().Get("Location"), rec.Body)
+			t.Fatalf("ship POST: status=%d location=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body)
 		}
-		if step.field == "mode" && step.mode == "paused" {
-			head := gittest.HeadSHA(t, root)
-			replay := postForm(t, s, "/projects/alpha/mode", forms["mode"].Encode())
-			if replay.Code != http.StatusSeeOther || gittest.HeadSHA(t, root) != head {
-				t.Fatalf("repeat POST changed HEAD or failed: %d %s", replay.Code, replay.Body)
-			}
-		}
-		forms = check(step.mode, step.ship)
+		form = check(want)
 	}
 }
 

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/docket"
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -141,57 +141,6 @@ func scanOf(t *testing.T, root string) *pulseScan {
 	return sc
 }
 
-// TestPrerequisiteResumeRidesTheBlockedDesign is the incident end to end:
-// an operator-opened design parks blocked on a tagged filing its gate
-// names; while the prerequisite is open the pick is held with today's
-// reason, and once it merges the same pick rides from design on.
-func TestPrerequisiteResumeRidesTheBlockedDesign(t *testing.T) {
-	defer withRideMode(rideDynamic)()
-	root, stages := nextFixture(t)
-	t0 := time.Now().Add(-3 * time.Hour)
-	tagIdea(t, root, "beta", "update-metric")
-	operatorSourceBlocked(t, root, "study",
-		"Blocked on `update-metric`: it belongs on default whether or not this study lands. Verify the metric exists.",
-		"- [x] `update-metric` (sdlc) — Update the metric\n", t0)
-	prereq := promoteIdea(t, root, "beta", "update-metric", t0.Add(time.Hour))
-
-	code, stderr := sweepWithGate(t, root, `{"status":"ok","next":{"run":"beta/study","why":"its prerequisite"}}`)
-	if code != 0 || len(*stages) != 0 || !strings.Contains(stderr, "its turn closed but not advanced — the operator holds the trigger") {
-		t.Fatalf("before the merge: exit=%d stages=%v stderr=%s", code, kickStages(*stages), stderr)
-	}
-	if got := filingExitLines(root, mustLoad(t, root, "beta", "study"), "design"); !strings.Contains(got, "filed: beta/update-metric (sdlc run, in_progress") ||
-		!strings.Contains(got, "this run resumes when it settles") {
-		t.Fatalf("exit lines before the merge:\n%s", got)
-	}
-
-	if got := parkedKickableThread(root, scanOf(t, root), "beta"); got == "beta/study" {
-		t.Fatal("heartbeat woke for a source whose prerequisite is still open")
-	}
-
-	settleRun(t, root, "beta", prereq, run.StatusMerged, t0.Add(2*time.Hour))
-	sc := scanOf(t, root)
-	if got := parkedKickableThread(root, sc, "beta"); got != "beta/study" {
-		t.Fatalf("heartbeat named %q for a due source", got)
-	}
-	if block := parkedRunsBlock(sc, "beta"); !strings.Contains(block, "`beta/study` (sdlc) — due: its gate names `beta/"+prereq+"`, merged since its last turn") {
-		t.Fatalf("parked line:\n%s", block)
-	}
-	if got := prerequisiteResumeKickoff(root, mustLoad(t, root, "beta", "study"), "design"); !strings.Contains(got, "`beta/"+prereq+"`") || !strings.Contains(got, "merged since your last turn") {
-		t.Fatalf("kickoff line = %q", got)
-	}
-	if oneStageRide(root, "beta/study", sc) {
-		t.Fatal("a settled prerequisite bounded the ride to one stage")
-	}
-	code, stderr = sweepWithGate(t, root, `{"status":"ok","next":{"run":"beta/study","why":"its prerequisite merged"}}`)
-	got := kickStages(*stages)
-	if code != 0 || len(got) < 2 || got[0] != "study:design" || got[1] != "study:build" {
-		t.Fatalf("after the merge: exit=%d stages=%v stderr=%s", code, got, stderr)
-	}
-	if !strings.Contains(stderr, "pulse: riding beta/study (dynamic)") {
-		t.Fatalf("ride label: %s", stderr)
-	}
-}
-
 // TestPrerequisiteResumeNeedsTheGateToNameIt: only a backticked token in the
 // gate section admits. The slug elsewhere on the canvas, or bare, does not,
 // and the exit says nothing will resume the run. A token hard-wrapped onto
@@ -220,6 +169,7 @@ func TestPrerequisiteResumeNeedsTheGateToNameIt(t *testing.T) {
 				t.Fatalf("exit lines (admit=%v):\n%s", tc.admit, exit)
 			}
 			settleRun(t, root, "beta", "fix-metric", run.StatusMerged, t0.Add(time.Hour))
+			docketRuns(t, root, "beta/study")
 			hold := kickFloorHold(root, "beta/study", scanOf(t, root))
 			if (hold == "") != tc.admit {
 				t.Fatalf("hold = %q, want admit=%v", hold, tc.admit)
@@ -255,6 +205,7 @@ func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 			if tc.status != run.StatusInProgress {
 				settleRun(t, root, proj, id, tc.status, t0.Add(time.Hour))
 			}
+			docketRuns(t, root, "beta/study")
 			hold := kickFloorHold(root, "beta/study", scanOf(t, root))
 			if (hold == "") != tc.admit {
 				t.Fatalf("hold = %q, want admit=%v", hold, tc.admit)
@@ -263,155 +214,35 @@ func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 	}
 }
 
-// TestPrerequisiteResumeIsSelfLimiting: the re-check's turn moves the
-// work-turn time past the settlement, so a gate that stays blocked is held
-// again, the heartbeat no longer names it, and no second ride follows.
-func TestPrerequisiteResumeIsSelfLimiting(t *testing.T) {
-	defer withRideMode(rideDynamic)()
-	root, stages := nextFixture(t)
-	t0 := time.Now().Add(-3 * time.Hour)
-	seedOwner(t, root, "beta", "fix", "sdlc")
-	operatorSourceBlocked(t, root, "study", "Waiting on `fix`.", "- [x] `fix` — Fix\n", t0)
-	settleRun(t, root, "beta", "fix", run.StatusMerged, t0.Add(time.Hour))
-	if got := parkedKickableThread(root, scanOf(t, root), "beta"); got != "beta/study" {
-		t.Fatalf("heartbeat before the re-check named %q", got)
-	}
-	// The re-check ran and left the gate blocked.
-	commitDesignTurn(t, root, "beta", "study", blockedDesignGate("Still waiting on `fix`: the evidence is not there."), "", t0.Add(2*time.Hour))
-	sc := scanOf(t, root)
-	if hold := kickFloorHold(root, "beta/study", sc); !strings.Contains(hold, "the operator holds the trigger") {
-		t.Fatalf("hold after the re-check = %q", hold)
-	}
-	if got := parkedKickableThread(root, sc, "beta"); got != "" {
-		t.Fatalf("heartbeat after the re-check named %q", got)
-	}
-	code, stderr := sweepWithGate(t, root, `{"status":"ok","next":{"run":"beta/study","why":"again"}}`)
-	if code != 0 || len(*stages) != 0 {
-		t.Fatalf("second ride: exit=%d stages=%v stderr=%s", code, kickStages(*stages), stderr)
-	}
-}
-
-// TestOperatorNoteBuysOneStageOnAnOperatorRun: an undelivered note admits
-// one stage on any first-stage run, seed-only or worked; delivered, the run
-// is held again.
-func TestOperatorNoteBuysOneStageOnAnOperatorRun(t *testing.T) {
-	for _, worked := range []bool{false, true} {
-		name := "seed-only"
-		if worked {
-			name = "turn closed"
-		}
-		t.Run(name, func(t *testing.T) {
-			defer withRideMode(rideDynamic)()
-			root, stages := nextFixture(t)
-			if _, err := runopen.Open(root, "beta", run.Options{
-				ID: "sketch", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Seed\n"},
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if worked {
-				commitDesignTurn(t, root, "beta", "sketch", blockedDesignGate("Undecided."), "", time.Now().Add(-time.Hour))
-			}
-			if _, err := input.Add(root, "beta", "sketch", "Take another pass."); err != nil {
-				t.Fatal(err)
-			}
-			sc := scanOf(t, root)
-			if hold := kickFloorHold(root, "beta/sketch", sc); hold != "" {
-				t.Fatalf("noted run held: %s", hold)
-			}
-			if !oneStageRide(root, "beta/sketch", sc) {
-				t.Fatal("a note did not bound the ride to one stage")
-			}
-			if got := parkedKickableThread(root, sc, "beta"); got != "beta/sketch" {
-				t.Fatalf("heartbeat named %q", got)
-			}
-			code, stderr := sweepWithGate(t, root, `{"status":"ok","next":{"run":"beta/sketch","why":"the operator pushed it"}}`)
-			if got := kickStages(*stages); code != 0 || len(got) != 1 || got[0] != "sketch:design" {
-				t.Fatalf("exit=%d stages=%v stderr=%s", code, got, stderr)
-			}
-			if !strings.Contains(stderr, "(dynamic, one stage)") {
-				t.Fatalf("ride label: %s", stderr)
-			}
-			f, err := input.Load(root, "beta", "sketch")
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, p := range f.Pending() {
-				if err := input.MarkDelivered(root, "beta", "sketch", "design", []int{p.ID}, ""); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if hold := kickFloorHold(root, "beta/sketch", scanOf(t, root)); !strings.Contains(hold, "the operator holds the trigger") {
-				t.Fatalf("delivered note still admits: %q", hold)
-			}
-		})
-	}
-}
-
-// TestDueRunStillHeldByTheOtherLegs: a due run is admitted past the
-// first-stage leg only; paused mode and a reaped turn still hold it.
-func TestDueRunStillHeldByTheOtherLegs(t *testing.T) {
-	for _, tc := range []struct {
-		name, want string
-		setup      func(t *testing.T, root string)
-	}{
-		{"paused", "paused mode", func(t *testing.T, root string) {
-			if err := project.SetMode(root, "beta", project.ModePaused); err != nil {
-				t.Fatal(err)
-			}
-		}},
-		{"reaped", "was reaped", func(t *testing.T, root string) {
-			md := mustLoad(t, root, "beta", "study")
-			md.Reaped = &run.ReapNote{Doc: "design", At: "2099-01-01T00:00:00Z", Tip: "abc"}
-			if err := run.Save(root, md); err != nil {
-				t.Fatal(err)
-			}
-			msg := "reap\n\n" + trailers.Block{Run: "study", Project: "beta", Workflow: "sdlc", Consent: "dynamic"}.String()
-			if err := run.StageAndCommit(root, msg, filepath.Join(run.Dir("beta", "study"), "run.json")); err != nil {
-				t.Fatal(err)
-			}
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			defer withClockInvoked()()
-			root, _ := nextFixture(t)
-			t0 := time.Now().Add(-3 * time.Hour)
-			seedOwner(t, root, "beta", "fix", "sdlc")
-			operatorSourceBlocked(t, root, "study", "Waiting on `fix`.", "- [x] `fix` — Fix\n", t0)
-			settleRun(t, root, "beta", "fix", run.StatusMerged, t0.Add(time.Hour))
-			tc.setup(t, root)
-			hold := kickFloorHold(root, "beta/study", scanOf(t, root))
-			if !strings.Contains(hold, tc.want) {
-				t.Fatalf("hold = %q, want %q", hold, tc.want)
-			}
-		})
-	}
-}
-
 // TestFilingExitLines: a not-ready park names where each unsettled filing
 // went and the command that starts it now.
+// A filing the docket already carries prints as filed; one it does not
+// prints the one command that puts it ahead of the blocked run.
 func TestFilingExitLines(t *testing.T) {
 	root, _ := nextFixture(t)
-	tagIdea(t, root, "beta", "tagged-fix")
-	if _, err := runopen.Open(root, "beta", run.Options{
-		ID: "judgment", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Judgment\n"},
-	}); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"docketed-fix", "judgment"} {
+		if _, err := runopen.Open(root, "beta", run.Options{
+			ID: id, Workflow: "idea", SeedDocs: map[string]string{"idea": "# " + id + "\n"},
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	operatorSourceBlocked(t, root, "study", "Waiting on `tagged-fix`.",
-		"- [x] `tagged-fix` (sdlc) — Tagged\n- [x] `judgment` — Untagged\n", time.Now().Add(-time.Hour))
+	gittest.WriteAndCommit(t, root, docket.FileName, "beta/docketed-fix\n", "docket the fix")
+	operatorSourceBlocked(t, root, "study", "Waiting on `docketed-fix`.",
+		"- [x] `docketed-fix` (sdlc) — Docketed\n- [x] `judgment` — Judgment\n", time.Now().Add(-time.Hour))
 	md := mustLoad(t, root, "beta", "study")
 	got := stageNotReadyMessage(root, "sdlc", md, "design", []string{"gate not satisfied"})
 	for _, want := range []string{
 		"next: moe sdlc design beta/study",
-		"filed: beta/tagged-fix (idea, tagged sdlc) — an armed serve promotes and rides it; now: moe sdlc new --from-idea beta/tagged-fix\n  this run resumes when it settles",
-		"filed: beta/judgment (idea, untagged — yours to promote); now: moe sdlc new --from-idea beta/judgment\n",
+		"filed: beta/docketed-fix (idea)\n  this run resumes when it settles\n",
+		"filed: beta/judgment (idea)\n  docket it ahead of this run: moe docket add beta/judgment --before beta/study\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "nothing will resume") {
-		t.Errorf("a named filing still printed the nothing-resumes line:\n%s", got)
+	if strings.Contains(got, "nothing will resume") || strings.Contains(got, "add beta/docketed-fix") {
+		t.Errorf("a named, docketed filing printed a nothing-resumes or docket line:\n%s", got)
 	}
 }
 
@@ -463,121 +294,5 @@ printf '\nRe-checked; still waiting.\n' >> "$canvas"
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("resumed kickoff argv missing %q:\n%s", want, b)
 		}
-	}
-}
-
-// TestPrerequisiteGateNamesTheFiledSlug drives the seam the hand-written
-// fixtures skip: the agent files an entry and names its slug in the gate
-// before harvest runs, then the real turn-end harvest resolves the entry to
-// a different id. A dated live owner (`fix` → `fix-2026-11-20`) and a
-// collision-allocated idea (`fix` → `fix-2`) must still be named by `fix`;
-// a gate naming something else is held either way.
-func TestPrerequisiteGateNamesTheFiledSlug(t *testing.T) {
-	for _, tc := range []struct {
-		name, entry string
-		setup       func(t *testing.T, root string)
-		// settle walks the resolved filing to settled and returns its key.
-		settle func(t *testing.T, root, resolved string, when time.Time) string
-	}{
-		{"dated live owner", "- [ ] `fix` — Fix\n",
-			func(t *testing.T, root string) { seedOwner(t, root, "beta", "fix-2026-11-20", "sdlc") },
-			func(t *testing.T, root, resolved string, when time.Time) string {
-				settleRun(t, root, "beta", resolved, run.StatusMerged, when)
-				return "beta/" + resolved
-			}},
-		{"slug collision", "- [ ] `fix` (sdlc) — Fix\n",
-			func(t *testing.T, root string) {
-				seedOwner(t, root, "beta", "fix", "idea")
-				settleRun(t, root, "beta", "fix", run.StatusClosed, time.Now().Add(-4*time.Hour))
-			},
-			func(t *testing.T, root, resolved string, when time.Time) string {
-				id := promoteIdea(t, root, "beta", resolved, when)
-				settleRun(t, root, "beta", id, run.StatusMerged, when)
-				return "beta/" + id
-			}},
-	} {
-		for _, gate := range []struct {
-			name, text string
-			admit      bool
-		}{
-			{"filed slug", "Waiting on `fix`.", true},
-			{"prefixed filed slug", "Waiting on `beta/fix`.", true},
-			{"something else", "Waiting on `other`.", false},
-		} {
-			t.Run(tc.name+"/"+gate.name, func(t *testing.T) {
-				root, _ := nextFixture(t)
-				t.Setenv("MOE_HOME", root)
-				t0 := time.Now().Add(-3 * time.Hour)
-				tc.setup(t, root)
-				operatorSourceBlocked(t, root, "study", gate.text, tc.entry, t0)
-				if err := harvestRunInProcess(root, "sdlc", "beta", "study"); err != nil {
-					t.Fatal(err)
-				}
-				var resolved string
-				for _, f := range runFilings(scanOf(t, root), mustLoad(t, root, "beta", "study")) {
-					resolved = strings.TrimPrefix(f.Ref, "beta/")
-				}
-				if resolved == "" || resolved == "fix" {
-					t.Fatalf("harvest resolved the entry to %q; the case needs another id", resolved)
-				}
-				exit := filingExitLines(root, mustLoad(t, root, "beta", "study"), "design")
-				if strings.Contains(exit, "this run resumes when it settles") != gate.admit ||
-					strings.Contains(exit, "nothing will resume this run on its own") == gate.admit {
-					t.Fatalf("exit lines (admit=%v):\n%s", gate.admit, exit)
-				}
-
-				key := tc.settle(t, root, resolved, time.Now())
-				sc := scanOf(t, root)
-				hold := kickFloorHold(root, "beta/study", sc)
-				if (hold == "") != gate.admit {
-					t.Fatalf("settled %s: hold = %q, want admit=%v", key, hold, gate.admit)
-				}
-				if gate.admit && !strings.Contains(parkedRunsBlock(sc, "beta"), "due: its gate names `"+key+"`, merged since its last turn") {
-					t.Fatalf("parked line:\n%s", parkedRunsBlock(sc, "beta"))
-				}
-			})
-		}
-	}
-}
-
-// TestParkedDueClauseMidLadder: a run parked blocked at build on a named
-// filing carries the due clause once that filing settles, not only at the
-// first stage.
-func TestParkedDueClauseMidLadder(t *testing.T) {
-	root, _ := nextFixture(t)
-	t0 := time.Now().Add(-3 * time.Hour)
-	seedOwner(t, root, "beta", "fix", "sdlc")
-	id := mintIn(t, root, "beta", "spawned")
-	advanceAt(t, root, "beta", id, "design", t0)
-
-	gate := "# Code\n\n## Gate\n\n```json\n{\"status\":\"blocked\"}\n```\n\nWaiting on `fix`.\n\n## Behavior\n\nPending.\n"
-	paths := []string{filepath.Join(root, run.FollowupsPath("beta", id))}
-	if err := os.WriteFile(paths[0], []byte("- [x] `fix` — Fix\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range stageCanvasFiles("sdlc", "build") {
-		p := filepath.Join(root, run.ContentFilePath("beta", id, "build", f.Name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(gate), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		paths = append(paths, p)
-	}
-	msg := "x\n\n" + trailers.Block{Run: id, Project: "beta", Workflow: "sdlc", Document: "build", Kind: trailers.KindTurn}.String()
-	atTime(t, t0.Add(10*time.Minute), func() {
-		if err := run.StageAndCommit(root, msg, paths...); err != nil {
-			t.Fatal(err)
-		}
-	})
-
-	want := "`beta/" + id + "` (sdlc) — due: its gate names `beta/fix`, merged since its last turn"
-	if block := parkedRunsBlock(scanOf(t, root), "beta"); strings.Contains(block, "due:") {
-		t.Fatalf("due before the filing settled:\n%s", block)
-	}
-	settleRun(t, root, "beta", "fix", run.StatusMerged, t0.Add(time.Hour))
-	if block := parkedRunsBlock(scanOf(t, root), "beta"); !strings.Contains(block, want) {
-		t.Fatalf("parked line missing %q:\n%s", want, block)
 	}
 }

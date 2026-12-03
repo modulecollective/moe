@@ -2,7 +2,6 @@ package cli
 
 import (
 	"slices"
-	"sort"
 
 	"github.com/modulecollective/moe/internal/serve"
 )
@@ -17,9 +16,6 @@ import (
 type serveWorkflowDecl struct {
 	// excludeStages are registered stage verbs the web must not act on.
 	excludeStages []string
-	// tagTarget offers the workflow as an idea tag destination — the
-	// licence a sweep spends when it promotes.
-	tagTarget bool
 }
 
 var serveWorkflowDecls = map[string]serveWorkflowDecl{}
@@ -70,32 +66,4 @@ func lookupServeWorkflowUI(workflow string) (serve.WorkflowUI, bool) {
 		Close:     hasClose,
 		Control:   operatorCascades(workflow),
 	}, true
-}
-
-// serveTagWorkflows lists the workflows serve offers as idea tag
-// destinations. sdlc is pinned first — it is the list's default, the
-// workflow an untagged POST falls back to — and the rest follow in name
-// order so the list is deterministic regardless of init() registration
-// order. A workflow with no stages is dropped: a tag is a licence to run
-// a ladder, and there would be none to run.
-func serveTagWorkflows() []string {
-	names := make([]string, 0, len(serveWorkflowDecls))
-	for name, decl := range serveWorkflowDecls {
-		if decl.tagTarget {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	if i := slices.Index(names, "sdlc"); i > 0 {
-		names = append([]string{"sdlc"}, append(names[:i], names[i+1:]...)...)
-	}
-	out := make([]string, 0, len(names))
-	for _, name := range names {
-		wf, err := LookupWorkflow(name)
-		if err != nil || len(wf.Stages()) == 0 {
-			continue
-		}
-		out = append(out, name)
-	}
-	return out
 }

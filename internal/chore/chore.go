@@ -28,9 +28,9 @@ type Definition struct {
 	Cooldown time.Duration
 	Cadence  time.Duration
 	// When is the operator's one-line prose due-condition — the judged
-	// due-ness family. A judged chore is never mechanically due; the
-	// pulse survey evaluates this criterion against what landed and
-	// nominates the chore through the gate when it holds.
+	// due-ness family. A judged chore is never mechanically due; a run's
+	// review turn evaluates this criterion against what the run landed and
+	// nominates the chore through its gate when it holds.
 	When     string
 	Prompt   string
 	EditedAt time.Time
@@ -71,7 +71,7 @@ func (s State) Status() string {
 	case s.Due:
 		return "due — " + s.ReasonString()
 	case s.Definition.Judged():
-		return "judged — pulse decides"
+		return "judged — review decides"
 	default:
 		return "not due"
 	}
@@ -234,7 +234,7 @@ func Evaluate(d Definition, mds []*run.Metadata, idx *run.JournalIndex, now time
 		}
 	}
 	// A judged chore is never mechanically due — its condition is prose
-	// the pulse survey evaluates, not a glob or a clock — so it collects
+	// a review turn evaluates, not a glob or a clock — so it collects
 	// no reasons. Everything above still applies: the open-run guard, the
 	// cooldown, and LastCompleted are what the nomination path checks.
 	if s.OpenRun == "" && !s.CooldownBlocking && !d.Judged() {

@@ -23,7 +23,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -324,62 +323,4 @@ func indentContinuation(text string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
-}
-
-// pendingInputBlock is the pulse kickoff's view of the record: what the
-// operator has pushed at runs on this project's board and no turn has
-// picked up yet, and what those runs have asked and the operator hasn't
-// answered.
-//
-// The pending list deliberately carries only each entry's first line.
-// The run's own turn receives the entry in full; the survey needs to
-// know that the operator is pushing that run — so don't park it
-// "awaiting input" — not to act on the content itself.
-//
-// Board-wide by project, matching every other kickoff block. Empty when
-// nothing is live, which is the normal sweep.
-func pendingInputBlock(sc *pulseScan, projectID string) string {
-	waiting, _ := input.Scan(sc.root, projectID)
-	open, pending := partitionWaiting(dropTaggedIdeas(sc, waiting))
-	if len(open) == 0 && len(pending) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("Operator input. Prose the operator pushed at a run reaches that run's " +
-		"next successful turn, once. It holds nothing and licenses nothing beyond that.\n")
-	if len(pending) > 0 {
-		b.WriteString("\nWaiting for a turn to pick up — the operator is pushing these runs " +
-			"forward, so don't treat one as waiting on input, and don't relay the text: " +
-			"the run's own turn receives it in full. A parked run here comes first when " +
-			"you pick `next`, unless the floor holds it.\n")
-		for _, w := range pending {
-			fmt.Fprintf(&b, "- `%s/%s` — %s\n", w.Project, w.Run, w.Entry.FirstLine())
-		}
-	}
-	if len(open) > 0 {
-		b.WriteString("\nAsked and unanswered — a run parked at a spent review asked these, " +
-			"and the operator has not answered. An unanswered question stops nothing: if the " +
-			"answer has to precede the work, do not pick that run as `next`.\n")
-		for _, w := range open {
-			fmt.Fprintf(&b, "- `%s/%s` — %s\n", w.Project, w.Run, w.Entry.Question)
-		}
-	}
-	b.WriteString("\nIf what you need is an operator *act* or answer, say so in the report; " +
-		"do not pick a run that is waiting on it.\n")
-	return b.String()
-}
-
-// dropTaggedIdeas drops the entries sitting on a tagged idea. Promotion
-// carries the note onto the destination run, so the note is not the
-// survey's to weigh.
-func dropTaggedIdeas(sc *pulseScan, waiting []input.Waiting) []input.Waiting {
-	var out []input.Waiting
-	for _, w := range waiting {
-		md := sc.byKey[w.Project+"/"+w.Run]
-		if md != nil && md.Workflow == dash.IdeaWorkflow && md.PromoteTo != "" {
-			continue
-		}
-		out = append(out, w)
-	}
-	return out
 }

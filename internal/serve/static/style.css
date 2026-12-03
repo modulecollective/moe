@@ -354,7 +354,6 @@ form.stack button[type=submit] { justify-self: start; }
 .plain-list > li { display: flex; flex-wrap: wrap; gap: .25rem .7rem; align-items: baseline; padding: .45rem 0; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: .9rem; }
 .plain-list > li:last-child { border-bottom: 0; }
 .plain-list .slug { color: var(--fg); font-size: .85rem; }
-.plain-list .why { flex-basis: 100%; margin: .1rem 0 0 1.1rem; font-style: italic; }
 .plain-list .prose-note { color: var(--fg); white-space: pre-wrap; flex-basis: 100%; }
 /* A run's question, under the operator's text in weight: small, muted, labelled. */
 .plain-list .input-asked { flex-basis: 100%; color: var(--muted); font-size: .8rem; white-space: pre-wrap; }
@@ -433,3 +432,16 @@ form.stack button[type=submit] { justify-self: start; }
 .t-earlier { display: inline-block; margin: 0 0 .75rem; }
 .t-earlier.inert { color: var(--muted); font-style: italic; }
 
+
+/* Docket */
+.docket-rows { list-style: none; }
+.docket-row { cursor: grab; }
+.docket-row.dragging { opacity: .5; }
+.docket-row.drop-before { box-shadow: inset 0 2px 0 var(--fg); }
+.docket-pos { min-width: 1.5em; color: var(--muted, var(--fg)); }
+.docket-state.held { color: var(--warn); }
+.docket-actions { display: inline-flex; gap: .25rem; margin-left: auto; }
+.docket-actions form { display: inline; }
+.docket-notice { font-size: .9rem; }
+.docket-notice.failed { color: var(--warn); }
+.docket-add { display: flex; gap: .5rem; align-items: center; margin-top: .5rem; flex-wrap: wrap; }

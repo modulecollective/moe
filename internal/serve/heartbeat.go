@@ -16,22 +16,15 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// The resident heartbeat: the clock that makes MoE's find → order →
-// start loop survive the operator walking away.
+// The resident heartbeat: the clock that keeps the docket moving when the
+// operator walks away.
 //
-// Everything here is a ticker, a gate check and a child spawn. It
-// decides nothing — on each tick it asks the cli-side gate which
-// projects warrant a look, and if any does runs one `moe pulse new
-// --dynamic --heartbeat` as a child of the selected job host (a local
-// PTY, or a Rex block — rex.go), plus the --emit-run plumbing documented
-// below. --heartbeat is the clock signing its own work,
-// which is what lets the per-project mode (`moe project mode`) cap the
-// clock rather than the operator: the gate never sweeps a paused
-// project.
-// The sweep that child runs is the only automatic pulse there is, held
-// to a fixed floor: only settled designs with nobody inside get
-// started, every ride walks test and review, and every act it takes is
-// journal-marked.
+// Everything here is a ticker, a gate check and a child spawn. It decides
+// nothing — on each tick it asks the cli-side gate for its verdict, and if
+// the gate offers a start it runs one `moe docket ride` as a child of the
+// selected job host (a local PTY, or a Rex block — rex.go). The ride walks
+// the docket again and starts its one pick: only what the operator put on
+// the docket is ever started.
 //
 // Three properties are load-bearing:
 //
@@ -39,14 +32,12 @@ import (
 //     serve starts no agent work at all, which makes the fallback for
 //     every failure here "the status quo". (The journal pusher runs
 //     unarmed too; it drains commits, it starts nothing — pusher.go.)
-//   - **A quiet board is free.** The gate is read-only and cheap, so a
-//     project with no delta and no parked settled work costs no agent
-//     turn, no run and no journal noise. That is what lets the cadence
-//     be baked rather than tuned.
+//   - **A quiet docket is free.** The gate is read-only and cheap, so a
+//     tick with nothing to start costs no agent turn and no journal noise.
+//     That is what lets the cadence be baked rather than tuned.
 //   - **The binary on disk is what runs.** Spawning the CLI as a child
 //     rather than calling in-process means a rebuilt `moe` takes effect
-//     at the next tick — the stale-binary-tail problem doesn't extend to
-//     the heartbeat.
+//     at the next tick.
 
 // heartbeatInterval is the tick. Baked, not configurable: the gate makes
 // quiet ticks free, and a knob here would be one more thing to get
@@ -67,6 +58,11 @@ const heartbeatBackoffCap = 24
 // and Rex. A restarted serve uses the same label to reconcile its jobs;
 // the registry supplies single-flight, notifications and local shutdown.
 const heartbeatChildPrefix = "heartbeat:"
+
+// DocketSubject is the activity record's key for the docket ride: its row,
+// its backoff ledger and its child id (heartbeatChildPrefix + DocketSubject).
+// The gate's tick verdict leads with a decision under the same key.
+const DocketSubject = "docket"
 
 // HeartbeatDecision is one project's verdict for one tick: whether to
 // sweep it, whether a stand-down held a sweep that wanted to run, and
@@ -89,8 +85,6 @@ type HeartbeatDecision struct {
 	Sweep   bool
 	Held    bool
 	Reason  string
-	// PRChecks is the exact external observation the CLI gate offers this survey.
-	PRChecks string `json:"-"`
 	// PRStates is what this tick saw on the project's recorded PRs, for
 	// the board row only: every project is polled, paused and quota-held
 	// ones included, and nothing here acts on it.
@@ -115,30 +109,18 @@ const (
 // cli's heartbeatGate; nil on Options disables the heartbeat entirely,
 // which is how every test that doesn't care about it opts out.
 type Heartbeat interface {
-	// Due returns one decision per project after session cleanup and any
-	// eligible PR merges or reconciliation. Dispatching pins the survey
-	// observations once the ticker admits a sweep.
-	// Warn-only: a failed read drops a project rather than the tick.
-	//
-	// Every project's verdict crosses the seam, not just the ones to
-	// sweep. "Serve owns the clock, cli owns the judgement" is unchanged
-	// — the verdicts already crossed here; now they cross with their
-	// reasons attached instead of losing them to stderr.
+	// Due returns the tick's verdict after session cleanup, PR merges,
+	// reconciliation and red-branch filing: a decision keyed DocketSubject
+	// whose Sweep says whether to spawn the docket ride, and one display
+	// decision per docket entry with its state. Warn-only: a failed read
+	// stands the tick down rather than failing it.
 	Due(log io.Writer) []HeartbeatDecision
-	// Dispatching tells the gate that the sweep the last Due asked for is
-	// about to spawn, so it pins the dispatch bases that tick offered.
-	// Only the ticker knows whether a sweep verdict survives the slot,
-	// the backoff and the host; a held tick never calls this, which is
-	// what keeps a held project's cursors still. Called before the spawn,
-	// because Swept runs on the child's watcher and consumes those bases.
+}
+
+// sweepObserver is Server.sweepObserver's shape.
+type sweepObserver interface {
 	Dispatching()
-	// Swept records that a project's heartbeat sweep has finished, so
-	// the sweep's own journal commits don't read as a delta worth
-	// sweeping again. clean reports whether the child exited zero, which
-	// is the difference between "a survey looked at this board and made
-	// its calls" and "a survey died partway" — the gate needs both, and
-	// only the first is a reason to stop offering the same parked work.
-	Swept(projectID string, clean bool)
+	Swept(subject string, clean bool)
 }
 
 // heartbeat is the ticker's own state: per project, the cool-off a run
@@ -247,16 +229,16 @@ func (s *Server) heartbeatTick() {
 		s.saveActivity()
 		return
 	}
-	// Backoff is one ledger, keyed on the root project, because one sweep
-	// failing stalls every project alike.
-	if cooling, left, fails := s.heartbeat.cooling(project.RootID); cooling {
+	// Backoff is one ledger, keyed on the docket ride, because one ride
+	// failing stalls every entry alike.
+	if cooling, left, fails := s.heartbeat.cooling(DocketSubject); cooling {
 		s.logf("heartbeat: cooling off after %d failure(s) — %d tick(s) left", fails, left)
 		// The gate wanted these swept and the backoff held them, so its
 		// reason is not what happened.
 		reason := fmt.Sprintf("cooling off after %d failure(s)", fails)
 		holdDue(decisions, reason, false)
 		record()
-		s.activity.recordSkip(project.RootID, reason, false, fails, left)
+		s.activity.recordSkip(DocketSubject, reason, false, fails, left)
 		for _, d := range due {
 			s.activity.recordSkip(d.Project, reason, false, fails, left)
 		}
@@ -274,7 +256,7 @@ func (s *Server) heartbeatTick() {
 		// renders its reason; that row must not say it waits on itself.
 		// Clearing Sweep keeps the ring from announcing a second sweep.
 		for i := range decisions {
-			if decisions[i].Project == project.RootID {
+			if decisions[i].Project == DocketSubject {
 				decisions[i].Sweep = false
 			}
 		}
@@ -291,24 +273,16 @@ func (s *Server) heartbeatTick() {
 	}
 
 	record()
-	// --heartbeat is the child saying who invoked it. The command is
-	// otherwise spelled exactly like the one an operator types, and each
-	// project's mode caps the clock rather than the operator.
-	args := []string{"pulse", "new", "--dynamic", "--heartbeat",
-		"--emit-run", sweepRunPath(s.opts.Root, project.RootID)}
-	if prChecks := due[0].PRChecks; prChecks != "" {
-		args = append(args, "--pr-checks", prChecks)
+	if s.sweepObserver != nil {
+		s.sweepObserver.Dispatching()
 	}
-	id := heartbeatChildPrefix + project.RootID
-	s.opts.Heartbeat.Dispatching()
+	args := []string{"docket", "ride", "--emit-run", sweepRunPath(s.opts.Root, DocketSubject)}
+	id := heartbeatChildPrefix + DocketSubject
 	if _, err := s.children.spawn(id, s.opts.MoeBin, args, s.opts.Root, s.opts.Logger); err != nil {
-		s.logf("heartbeat: spawn sweep: %v", err)
+		s.logf("heartbeat: spawn docket ride: %v", err)
 		return
 	}
-	for _, d := range due {
-		s.logf("heartbeat: sweeping %s — %s", d.Project, d.Reason)
-	}
-	s.logf("heartbeat: sweeping (%d project(s) due)", len(due))
+	s.logf("heartbeat: riding the docket — %s", due[0].Reason)
 }
 
 // holdDue rewrites the gate's sweep verdicts in place to the ticker's
@@ -321,38 +295,15 @@ func holdDue(decisions []HeartbeatDecision, reason string, held bool) {
 	}
 }
 
-// completeHeartbeat records a sweep's outcome once its child exits: the
-// gate's cursors, and the backoff ledger.
-//
-// The tip cursor moves on failure too, not only on a clean sweep. A
-// sweep that died still wrote its run-open commit, and leaving the
-// cursor behind it would make the next tick read that commit as fresh
-// delta and sweep straight into the same wall — the backoff would be
-// pacing a loop it never gets to slow. The exit code is what separates
-// that case from a sweep that actually surveyed the board; the gate
-// keeps them apart, so the failure path still gets retried on the
-// parked-work leg.
-//
-// Unless the window holds work the survey never saw: Swept declines
-// both cursors when unseenWorkIn finds commits inside the sweep's own
-// dispatch range, and a failed sweep whose rides landed work meets that
-// on the ordinary autonomous path, not only when an operator commits
-// mid-sweep. Nothing loops out of the refusal. The backoff ledger
-// recorded just below is keyed off the exit code alone, so a declined
-// cursor re-offers the board at cool-off pace rather than immediately;
-// and the next dispatching tick records its base at the tip as it
-// stands then, so the refused range is never re-walked.
-//
-// dispatched is false for a job adopted from a previous serve's Rex
-// session. Swept is skipped then: this serve never recorded the
-// dispatch, and the gate's restart path is already conservative — the
-// cost is at most one extra look at the board, never a false
-// acknowledgement.
-func (s *Server) completeHeartbeat(projectID string, c *child, dispatched bool) {
+// completeHeartbeat records a docket ride's outcome once its child
+// exits, into the backoff ledger: a real failure cools the clock, a clean
+// ride, a park or nothing to start resets it, and a quota deferral leaves
+// it alone (the deferred run is held by the floor until its retry time).
+func (s *Server) completeHeartbeat(projectID string, c *child) {
 	failed := c.exitErr != nil
 	deferred := quotaDeferred(c.exitErr)
-	if dispatched {
-		s.opts.Heartbeat.Swept(projectID, !failed)
+	if s.sweepObserver != nil {
+		s.sweepObserver.Swept(projectID, !failed)
 	}
 	var fails, skip int
 	if deferred {
@@ -369,7 +320,7 @@ func (s *Server) completeHeartbeat(projectID string, c *child, dispatched bool) 
 	}
 	s.activity.recordSweepEnd(projectID, time.Now(), !failed, fails, skip)
 	if deferred {
-		s.activity.recordQuotaDeferral(projectID, s.quotaDeferralReason(projectID))
+		s.activity.recordQuotaDeferral(projectID, s.quotaDeferralReason(s.activity.sweepRun(projectID)))
 	}
 	s.saveActivity()
 }
@@ -379,28 +330,29 @@ func quotaDeferred(err error) bool {
 	return errors.As(err, &exited) && exited.ExitCode() == run.ExitQuotaDeferred
 }
 
-func (s *Server) quotaDeferralReason(projectID string) string {
+// quotaDeferralReason names the run a ride deferred and its retry time,
+// read from the deferral the ride journalled against it.
+func (s *Server) quotaDeferralReason(runKey string) string {
 	reason := "deferred for quota"
+	if runKey == "" {
+		return reason
+	}
+	reason = runKey + " " + reason
 	if idx, err := run.BuildJournalIndex(s.opts.Root); err == nil {
-		if next := idx.NextQuotaRetry(projectID); !next.IsZero() {
-			reason += " until " + next.Local().Format("2006-01-02 15:04:05 MST")
+		if r, ok := idx.QuotaRetries[runKey]; ok {
+			reason += " until " + r.NotBefore.Local().Format("2006-01-02 15:04:05 MST")
 		}
 	}
 	return reason
 }
 
-// sweepRunPath is where the sweep child for projectID writes its run —
-// the slug's way back across the process boundary.
+// sweepRunPath is where the docket ride writes the run it rode, as
+// <project>/<slug> — the key's way back across the process boundary, so
+// /serve can name what a ride is riding. One file, owned by serve: cleared
+// before every spawn, so an absent file always means "nothing ridden yet",
+// never a run from some earlier ride.
 //
-// A sweep mints its pulse run inside the child, and the only thing that
-// crossed back before this was the exit code, which is why /serve could
-// say "moe sweeping (3m)" and never name what it was sweeping into. The
-// child writes the slug to this file (`moe pulse new --emit-run`) and
-// serve reads it. One file per project, owned by serve: cleared before
-// every spawn, so an absent file always means "no run minted", never "a
-// run from some earlier sweep".
-//
-// Under `.moe/`, which carries a `*` gitignore — sweeps never dirty the
+// Under `.moe/`, which carries a `*` gitignore — rides never dirty the
 // tree.
 func sweepRunPath(root, projectID string) string {
 	return filepath.Join(root, ".moe", "sweep-"+projectID)
@@ -417,45 +369,36 @@ func clearSweepRun(root, projectID string) error {
 	return err
 }
 
-// readSweepRun returns the run slug a live sweep has already written, or
-// "" when there is nothing there yet. Shape-validated because this is a
-// file boundary; whether the run exists is not checked here, so a page
-// load in the seconds after the slug lands but before the run's opening
-// commit can show a link that 404s. takeSweepRun is where that gets
-// checked.
-func readSweepRun(root, projectID string) string {
-	body, err := os.ReadFile(sweepRunPath(root, projectID))
+// readSweepRun returns the run key a live ride has already written, or ""
+// when there is nothing there yet. Shape-validated because this is a file
+// boundary; whether the run exists is takeSweepRun's check.
+func readSweepRun(root, subject string) string {
+	body, err := os.ReadFile(sweepRunPath(root, subject))
 	if err != nil {
 		return ""
 	}
-	slug := strings.TrimSpace(string(body))
-	if !slugPattern.MatchString(slug) {
+	key := strings.TrimSpace(string(body))
+	p, slug, ok := strings.Cut(key, "/")
+	if !ok || !project.ValidID(p) || !slugPattern.MatchString(slug) {
 		return ""
 	}
-	return slug
+	return key
 }
 
-// takeSweepRun is the exit-time read: the slug, then the file goes. The
+// takeSweepRun is the exit-time read: the key, then the file goes. The
 // run has to still exist, because a link to a run that isn't there is
-// worse than the plain text /serve had before.
-//
-// Note what this does *not* catch: a Ctrl-C'd sweep. disposePulseRun
-// closes the run it minted — stamping the skip note over the canvas —
-// rather than deleting it, so run.json survives and the link stands.
-// That is the better answer anyway: the row points at a real page that
-// says the sweep was skipped. The stat covers the states where the run
-// genuinely isn't on disk — a mint that failed after the emit write, a
-// stale file whose run was since removed by hand.
-func takeSweepRun(root, projectID string) string {
-	slug := readSweepRun(root, projectID)
-	_ = clearSweepRun(root, projectID)
-	if slug == "" {
+// worse than plain text.
+func takeSweepRun(root, subject string) string {
+	key := readSweepRun(root, subject)
+	_ = clearSweepRun(root, subject)
+	if key == "" {
 		return ""
 	}
-	if _, err := os.Stat(filepath.Join(root, run.Dir(projectID, slug), "run.json")); err != nil {
+	p, slug, _ := strings.Cut(key, "/")
+	if _, err := os.Stat(filepath.Join(root, run.Dir(p, slug), "run.json")); err != nil {
 		return ""
 	}
-	return slug
+	return key
 }
 
 // heartbeatProject returns the project a child id names when the child
@@ -482,22 +425,22 @@ func heartbeatProject(childID string) string {
 // Emitted as a single logf: the header and its tail lines have to stay
 // contiguous, and other goroutines are writing to the same stream.
 func (s *Server) logSweepExit(project string, exitErr error, tail, runID string) {
-	minted := "no run minted"
+	minted := "rode nothing"
 	if runID != "" {
-		minted = "run " + runID
+		minted = "rode " + runID
 	}
 	if exitErr == nil {
 		// The clean line is what makes the log a ledger: "what became of
 		// run X" is a grep for the slug either way it ended.
-		s.logf("heartbeat: %s swept clean, %s", project, minted)
+		s.logf("heartbeat: %s ride clean, %s", project, minted)
 		return
 	}
 	if quotaDeferred(exitErr) {
-		s.logf("heartbeat: %s %s, %s", project, s.quotaDeferralReason(project), minted)
+		s.logf("heartbeat: %s %s", project, s.quotaDeferralReason(runID))
 		return
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "heartbeat: %s sweep failed (%v), %s", project, exitErr, minted)
+	fmt.Fprintf(&b, "heartbeat: %s ride failed (%v), %s", project, exitErr, minted)
 	if tail == "" {
 		b.WriteString(" — no output")
 	} else {

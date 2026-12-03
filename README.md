@@ -52,18 +52,19 @@ overhead becomes the default path. What still costs is coordination: opening
 work, handing context forward, checking progress, writing down the lessons
 that should shape the next run. So coordination is what MoE automates.
 
-Run `moe serve --dynamic` and leave it. Every few minutes it looks across your
-projects for something ready to do: a recurring chore that came due, an idea you
-tagged, a run waiting for its next stage. It picks one, carries it through
-build, review and ship, and then looks again. The `--dynamic` flag is your
-consent; plain `moe serve` runs the web UI and starts nothing on its own. You
-can pause new automatic starts everywhere, or in just one project, without
-stopping the server. [The heartbeat](docs/workflows.md#the-heartbeat) covers
-those switches, the project modes and idea tags, and what happens to work
-already under way.
+Run `moe serve --dynamic` and leave it. Every few minutes it reads the docket,
+your one ordered list of what the machine may start, and rides the first entry
+that is free to go: a run waiting for its next stage, an idea to promote, a
+recurring chore that came due. It carries that one through build, review and
+ship, and then looks again. The `--dynamic` flag is your consent; plain `moe
+serve` runs the web UI and starts nothing on its own, and an empty docket starts
+nothing either. You can pause new automatic starts without stopping the server.
+[The docket](docs/workflows.md#docket) covers the list, and [the
+heartbeat](docs/workflows.md#the-heartbeat) covers the switches and what happens
+to work already under way.
 
-That is where the economics turn. Shape a few runs during the day, tag the
-ideas you want done, and step away. The server works through them one at a
+That is where the economics turn. Shape a few runs during the day, put the
+ones you want done on the docket in the order you want them, and step away. The server works through them one at a
 time on capacity your flat-rate subscription already pays for, and each run is
 still gated, committed and revertible in the morning. When a run needs your
 judgment, send it a sentence with `moe input add`, or from your phone through
@@ -141,7 +142,6 @@ full treatment.
 | [`sdlc`](docs/workflows.md#sdlc) | `design` -> `build` -> `review` -> `push` | designed code changes with a ship gate |
 | [`idea`](docs/workflows.md#ideas) | one `idea` canvas, edited through verbs | backlog capture before a full run exists |
 | [`intent`](docs/workflows.md#intents) | one `intent` canvas, edited through verbs | standing direction and goals for a project |
-| [`pulse`](docs/workflows.md#pulse) | `pulse` | a read-only survey of every project that feeds the backlog and picks the next run |
 
 Use the [MoE conversation](docs/workflows.md#moe-conversation) to ask about
 current work or request a run.

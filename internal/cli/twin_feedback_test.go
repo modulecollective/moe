@@ -155,15 +155,12 @@ func TestParseTwinFeedbackRejectsProjectPrefix(t *testing.T) {
 // same way. Twin-ness rides in the harvested idea's body, so `(sdlc)` is
 // the only tag a filer has reason to write and anything unregistered
 // fails loud rather than being silently ignored.
-func TestParseTwinFeedbackValidatesTag(t *testing.T) {
+func TestParseTwinFeedbackDropsTag(t *testing.T) {
 	_, todo, err := parseTwinFeedback([]byte("- [ ] `fix-arch` (sdlc) — Fix architecture.md\n"))
 	if err != nil {
 		t.Fatalf("(sdlc) tag rejected: %v", err)
 	}
-	if len(todo) != 1 || todo[0].promoteTo != "sdlc" {
-		t.Fatalf("tag not captured: %+v", todo)
-	}
-	if _, _, err := parseTwinFeedback([]byte("- [ ] `fix-arch` (nosuchflow) — Fix architecture.md\n")); err == nil {
-		t.Fatal("expected an unregistered tag to be rejected")
+	if len(todo) != 1 || todo[0].slug != "fix-arch" || todo[0].title != "Fix architecture.md" {
+		t.Fatalf("tag not dropped: %+v", todo)
 	}
 }

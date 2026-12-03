@@ -1,0 +1,183 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/docket"
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/run"
+)
+
+// fakeBranchCI answers `gh run list` per repository from a table the test
+// edits between ticks, and records which repositories were read.
+type fakeBranchCI struct {
+	runs  map[string][]ghCIRun
+	reads []string
+}
+
+func (f *fakeBranchCI) install(t *testing.T) {
+	t.Helper()
+	prev := runGH
+	runGH = func(args ...string) ([]byte, error) {
+		if len(args) > 4 && args[0] == "run" && args[1] == "list" && args[2] == "--repo" {
+			f.reads = append(f.reads, args[3])
+			return json.Marshal(f.runs[args[3]])
+		}
+		return nil, fmt.Errorf("unexpected gh arguments: %v", args)
+	}
+	t.Cleanup(func() { runGH = prev })
+}
+
+func ciRun(workflow, conclusion, head string) ghCIRun {
+	status := "completed"
+	if conclusion == "" {
+		status = "in_progress"
+	}
+	return ghCIRun{WorkflowName: workflow, Conclusion: conclusion, Status: status, URL: "https://ci/" + workflow, HeadSha: head}
+}
+
+// redFixes lists the project's red-branch fix ideas and runs, by status.
+func redFixes(t *testing.T, root, projectID string) map[string]string {
+	t.Helper()
+	mds, err := run.Scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, md := range mds {
+		if md.Project == projectID && strings.HasPrefix(md.ID, redFixBase) {
+			out[md.ID] = md.Workflow + ":" + md.Status
+		}
+	}
+	return out
+}
+
+func registerRepoProject(t *testing.T, root, projectID, repo string) {
+	t.Helper()
+	gittest.WriteAndCommit(t, root, "projects/"+projectID+"/project.json",
+		`{"id":"`+projectID+`","remote":"https://github.com/`+repo+`.git","default_branch":"main"}`+"\n", "register "+projectID)
+}
+
+// A red default branch in a project with a docket entry files one fix idea
+// and places it first. A second tick, a second failed workflow and a serve
+// restart file nothing more; the project's other entries wait behind it
+// while another project's entry stays eligible; green before the pick
+// removes the entry and closes the idea; the same head never files twice;
+// a parked fix files no successor; a project with no entry is not read.
+func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
+	root := spawnFixture(t)
+	registerRepoProject(t, root, "beta", "owner/beta")
+	registerRepoProject(t, root, "gamma", "owner/gamma")
+	groomFixture(t, root, "a")
+	if _, err := run.New(root, "beta", run.Options{ID: "c", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# c\n"}}); err != nil {
+		t.Fatal(err)
+	}
+	docketRuns(t, root, "moe/a", "beta/c")
+	ci := &fakeBranchCI{runs: map[string][]ghCIRun{
+		"owner/repo":  {ciRun("CI", "failure", "h1"), ciRun("Lint", "success", "h1")},
+		"owner/beta":  {ciRun("CI", "success", "b1")},
+		"owner/gamma": {ciRun("CI", "failure", "g1")},
+	}}
+	ci.install(t)
+
+	g := newHeartbeatGate(root)
+	_, log := dueWithLog(t, g)
+	fixes := redFixes(t, root, "moe")
+	if len(fixes) != 1 {
+		t.Fatalf("fixes after the first red tick: %v\n%s", fixes, log)
+	}
+	var fix string
+	for id, state := range fixes {
+		fix = id
+		if state != "idea:in_progress" {
+			t.Fatalf("fix %s is %s", id, state)
+		}
+	}
+	doc, _ := docket.Read(root)
+	if string(doc.Body) != "moe/"+fix+"\nmoe/a\nbeta/c\n" {
+		t.Fatalf("docket = %q", doc.Body)
+	}
+	if body := readCanvas(t, root, "moe", fix, dash.IdeaDocID); !strings.Contains(body, "`h1`") || !strings.Contains(body, "CI (failure): https://ci/CI") || strings.Contains(body, "Lint") {
+		t.Fatalf("fix canvas:\n%s", body)
+	}
+	if slices.Contains(ci.reads, "owner/gamma") {
+		t.Fatalf("read CI for a project with no docket entry: %v", ci.reads)
+	}
+	w := walkDocket(mustPulseScan(t, root), doc.Entries, nil)
+	if p := w.Picked(); p == nil || p.Entry.Key() != "moe/"+fix || !p.Idea {
+		t.Fatalf("pick: %+v", w.Items)
+	}
+	if it := w.Items[1]; it.State != docketHeld || it.Reason != "waits behind moe/"+fix {
+		t.Fatalf("the project's other entry: %+v", it)
+	}
+	if it := w.Items[2]; it.State != docketEligible {
+		t.Fatalf("another project's entry: %+v", it)
+	}
+
+	// A second tick, a second failed workflow, a restart: nothing more.
+	dueWithLog(t, g)
+	ci.runs["owner/repo"] = []ghCIRun{ciRun("CI", "failure", "h1"), ciRun("Lint", "failure", "h1")}
+	dueWithLog(t, g)
+	dueWithLog(t, newHeartbeatGate(root))
+	if got := redFixes(t, root, "moe"); len(got) != 1 {
+		t.Fatalf("filed again: %v", got)
+	}
+	if d, _ := docket.Read(root); string(d.Body) != string(doc.Body) {
+		t.Fatalf("docket moved: %q", d.Body)
+	}
+
+	// Green before the pick: the entry goes and the idea closes.
+	ci.runs["owner/repo"] = []ghCIRun{ciRun("CI", "success", "h2")}
+	dueWithLog(t, g)
+	if got := redFixes(t, root, "moe")[fix]; got != "idea:closed" {
+		t.Fatalf("green left the fix %s", got)
+	}
+	if d, _ := docket.Read(root); string(d.Body) != "moe/a\nbeta/c\n" {
+		t.Fatalf("docket after green: %q", d.Body)
+	}
+
+	// The same red head never files twice; a new red head does.
+	ci.runs["owner/repo"] = []ghCIRun{ciRun("CI", "failure", "h1")}
+	dueWithLog(t, g)
+	if got := redFixes(t, root, "moe"); len(got) != 1 {
+		t.Fatalf("refiled head h1: %v", got)
+	}
+	ci.runs["owner/repo"] = []ghCIRun{ciRun("CI", "failure", "h3")}
+	dueWithLog(t, g)
+	fixes = redFixes(t, root, "moe")
+	if len(fixes) != 2 {
+		t.Fatalf("a new red head filed nothing: %v", fixes)
+	}
+	var second string
+	for id := range fixes {
+		if id != fix {
+			second = id
+		}
+	}
+
+	// Promoted, the fix is a parked run: a later red head files no successor.
+	t.Chdir(root)
+	if code := runNew("sdlc", []string{"--from-idea", "moe/" + second, "--park"}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("promote the fix: %d", code)
+	}
+	docketRuns(t, root, "moe/a")
+	ci.runs["owner/repo"] = []ghCIRun{ciRun("CI", "failure", "h4")}
+	dueWithLog(t, g)
+	if got := redFixes(t, root, "moe"); len(got) != 3 {
+		t.Fatalf("fixes after a parked fix: %v (want the two ideas and the promoted run)", got)
+	}
+	if d, _ := docket.Read(root); string(d.Body) != "moe/a\n" {
+		t.Fatalf("a parked fix filed a successor onto the docket: %q", d.Body)
+	}
+}
+
+func readCanvas(t *testing.T, root, projectID, id, doc string) string {
+	t.Helper()
+	return gittest.Output(t, root, "show", "HEAD:"+run.ContentPath(projectID, id, doc))
+}

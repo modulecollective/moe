@@ -43,8 +43,10 @@ func TestStylesheetVocab(t *testing.T) {
 			t.Errorf("rule %q: want a retired-stage refusal naming build, got %v", rule, err)
 		}
 	}
-	if pulse, ok := v.Workflows["pulse"]; !ok || !slices.Contains(pulse, "pulse") {
-		t.Errorf("pulse workflow/stage missing; got %v", v.Workflows["pulse"])
+	// The pulse is retired: its closed runs still load, and no rule can
+	// select a stage of it.
+	if pulse, ok := v.Workflows["pulse"]; !ok || len(pulse) != 0 {
+		t.Errorf("pulse workflow should load with no stages; got %v", pulse)
 	}
 	for _, a := range []string{"claude", "codex"} {
 		if !slices.Contains(v.Agents, a) {
@@ -63,6 +65,7 @@ func TestStylesheetVocabRejectsTypos(t *testing.T) {
 	bad := []string{
 		"sldc.design { model-claude: fable; }", // unknown workflow
 		"sdlc.pulse { model-claude: fable; }",  // stage not in that workflow
+		"pulse.pulse { model-claude: fable; }", // retired workflow, no stages
 		".reveiw { model-claude: fable; }",     // unknown stage
 		"sdlc.design { modle: fable; }",        // unknown property
 		"sdlc.design { agent: codxe; }",        // unknown agent
@@ -78,7 +81,7 @@ func TestStylesheetVocabRejectsTypos(t *testing.T) {
 	}
 
 	// The operator's live bindings still pass against the real vocab.
-	good, err := stylesheet.Parse([]byte("pulse.pulse { agent: claude; model-claude: sonnet; }\nsdlc.design { agent: claude; model-claude: fable; }\n"))
+	good, err := stylesheet.Parse([]byte("sdlc.push { agent: claude; model-claude: sonnet; }\nsdlc.design { agent: claude; model-claude: fable; }\n"))
 	if err != nil {
 		t.Fatalf("parse operator bindings: %v", err)
 	}
@@ -90,7 +93,7 @@ func TestStylesheetVocabRejectsTypos(t *testing.T) {
 // The run's full replacement stylesheet is also the dispatch acceptance fixture.
 const backendModelsSheet = `* { agent: codex; model-codex: gpt-6.1-sol; }
 
-pulse.pulse { model-codex: gpt-5.6-terra; model-claude: sonnet; }
+sdlc.push { model-codex: gpt-5.6-terra; model-claude: sonnet; }
 sdlc.design { model-codex: gpt-6-astra; model-claude: fable; }
 sdlc.review { model-codex: gpt-6-astra; model-claude: fable; }
 `
@@ -106,7 +109,7 @@ func TestBackendModelsStylesheet(t *testing.T) {
 	for _, tc := range []struct{ workflow, stage, codex, claude string }{
 		{"sdlc", "design", "gpt-6-astra", "fable"},
 		{"sdlc", "review", "gpt-6-astra", "fable"},
-		{"pulse", "pulse", "gpt-5.6-terra", "sonnet"},
+		{"sdlc", "push", "gpt-5.6-terra", "sonnet"},
 		{"sdlc", "code", "gpt-6.1-sol", ""},
 		{"chat", "chat", "gpt-6.1-sol", ""},
 	} {

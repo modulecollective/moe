@@ -22,17 +22,15 @@
 // Because reach is the only gate, motion is opt-in. Options.Dynamic
 // (the --dynamic flag or a non-empty MOE_SERVE_DYNAMIC) arms the
 // process, and it licenses exactly one thing: the resident heartbeat, a
-// per-project ticker that sweeps a project on its own clock when the
-// board warrants it. Running the armed process *is* the consent act —
+// ticker that rides the next docket entry when the walk picks one. Running the armed process *is* the consent act —
 // the legible replacement for installing a crontab. Stopping it
 // retracts. Unarmed, every route still works; what the web wrote simply
 // waits for a sweep or interactive stage instead of the next tick. Explicit
 // conversation requests are independent of this automatic-work consent.
 //
-// Under that switch, each project carries its own cap on the clock —
-// `moe project mode <id> paused|auto`, stored in project.json and
-// read by the gate and the sweep child. Arming stays above it: an
-// unarmed serve starts no automatic sweep, whatever any project's mode says.
+// Under that switch the heartbeat starts only what the docket names, in
+// order. Arming stays above it: an unarmed serve starts nothing, whatever
+// the docket says.
 // Journal pushing (pusher.go) does not start agents.
 package serve
 
@@ -69,8 +67,6 @@ type Options struct {
 	ConversationWorker  conversation.Worker
 	ConversationCatalog conversation.Catalog
 
-	// SurveyAdmission projects durable quota evidence using the CLI selection registry.
-	SurveyAdmission func(time.Time) run.SurveyAdmission
 	// Addr overrides the listener address. Accepts "host" or
 	// "host:port". Empty means 127.0.0.1 with Port.
 	Addr string
@@ -104,6 +100,14 @@ type Options struct {
 	// histogram holds daily run-activity counts, oldest first. Supply the
 	// full series so the browser can select the days that fit.
 	GatherDash func(projectID string) (rows []dash.Row, projectCount, activeProjects int, histogram []int, err error)
+
+	// ReadDocket is the board's Docket section: the docket file walked
+	// over the board, each entry with its state. EditDocket applies one
+	// web post, refusing with docket.ErrStale when expect is no longer the
+	// file's hash. The cli wires both; nil hides the section and the run
+	// page's Docket action.
+	ReadDocket func() (DocketView, error)
+	EditDocket func(expect string, op DocketOp) error
 
 	// CanvasCheckout returns the checkout root serve should read
 	// (project, run, stage) from: the live session's worktree, else the
@@ -246,15 +250,6 @@ type Options struct {
 	// advance route both consult it, so the page can't offer a mark the
 	// ladder would ignore. Absent skips the check.
 	CheckStageGate func(md *run.Metadata, stage string) (bool, error)
-
-	// TagWorkflows lists the workflows an idea may be tagged for, in
-	// display order; the first entry is what an untagged POST falls back
-	// to. One "tag <workflow>" chip renders per entry, and the tag route
-	// resolves against the same list, so the two surfaces can't disagree
-	// on what a valid destination is. Computed once from the cli-side
-	// registry at serve start (the registry is init-time static). Empty
-	// leaves ideas untaggable from the web.
-	TagWorkflows []string
 }
 
 // WorkflowUI is one workflow's declared web affordances, composed
@@ -280,6 +275,11 @@ type WorkflowUI struct {
 
 // Server owns the HTTP listener and the registry of background jobs.
 type Server struct {
+	// sweepObserver, when set, is told of each docket ride the ticker
+	// dispatches and each completion it records. Production leaves it nil;
+	// the tests set it to prove a completion is recorded exactly once,
+	// across Rex adoption and recovery.
+	sweepObserver          sweepObserver
 	journalMu              sync.Mutex
 	conversationMu         sync.RWMutex
 	conversation           *conversation.Coordinator
@@ -376,7 +376,7 @@ func New(opts Options) (*Server, error) {
 	}
 	s.children.onComplete = func(c *child) {
 		if project := heartbeatProject(c.id); project != "" && s.opts.Heartbeat != nil {
-			s.completeHeartbeat(project, c, c.dispatched)
+			s.completeHeartbeat(project, c)
 		}
 	}
 	s.children.onSpawn = func(id string, at time.Time, detail string) {
@@ -638,8 +638,6 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("POST /run/{project}/{slug}/edit", s.handleCaptureEditSubmit)
 	s.router.HandleFunc(closeRunRoute, s.handleClose)
 	s.router.HandleFunc("POST /run/{project}/{slug}/reopen", s.handleCaptureReopen)
-	s.router.HandleFunc("POST /run/{project}/{slug}/tag", s.handleIdeaTag)
-	s.router.HandleFunc("POST /run/{project}/{slug}/untag", s.handleIdeaUntag)
 	// The advance mark: the operator read the stage's canvas and approves,
 	// so the run's next pickup starts at the successor. A journal commit,
 	// not a spawn — the heartbeat is what rides it.
@@ -654,6 +652,7 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("POST /run/{project}/{slug}/control", s.handleRunControl)
 	s.router.HandleFunc("GET /run-status", s.handleRunStatuses)
 	s.router.HandleFunc("POST /agent", s.handleAgent)
+	s.router.Handle("POST /docket", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleDocket)))
 	s.router.HandleFunc("POST /serve/pause", s.handlePause)
 	s.router.HandleFunc("POST /serve/unpause", s.handlePause)
 	// Chore pages. A chore isn't a run, so it has its own /chore
@@ -684,7 +683,6 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("GET /projects/{project}", s.handleProjectHub)
 	// The heartbeat's per-project brake: it writes config and starts
 	// nothing, like every other route here.
-	s.router.HandleFunc("POST /projects/{project}/mode", s.handleProjectMode)
 	s.router.HandleFunc("POST /projects/{project}/ship", s.handleProjectShip)
 	s.router.HandleFunc("GET /projects/{project}/knowledge", s.handleKnowledge)
 	s.router.HandleFunc("GET /projects/{project}/knowledge/{topic}", s.handleKnowledgeTopic)
@@ -765,15 +763,22 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := snap.rows
+	var section *docketSectionVM
+	if s.opts.ReadDocket != nil {
+		if v, err := s.opts.ReadDocket(); err != nil {
+			section = &docketSectionVM{Error: "docket: " + err.Error()}
+		} else {
+			section = newDocketSectionVM(v, r.URL.Query().Get("docket"))
+			rows = section.takeDocketed(now, rows, docketKeys(s.opts.Root))
+		}
+	}
 	vm := newDashVM(now, rows, snap.projectCount, snap.activeProjects, completedCap(r))
+	vm.Docket = section
 	if r.URL.Query().Get("fragment") != "" {
 		// A show-more fetch wants COMPLETED rows and nothing else.
 		s.render(w, r, "completed_chunk.html", vm.Completed)
 		return
 	}
-	// From memory, not from the state file: serve holds the record, and a
-	// round trip through its own snapshot would only add a beat of lag.
-	vm.Status = s.boardStatus(now, rows)
 	s.renderPage(w, r, "dash.html", pageMeta{Title: "Board", Current: "board"}, vm)
 }
 
@@ -838,9 +843,6 @@ func serveStatus(p servePanelVM) statusVM {
 // operation, the push queue and its failure.
 func serveExceptions(p servePanelVM) []string {
 	var out []string
-	if p.Paused > 0 {
-		out = append(out, strconv.Itoa(p.Paused)+" paused")
-	}
 	if p.Failing > 0 {
 		out = append(out, strconv.Itoa(p.Failing)+" failing")
 	}
@@ -851,18 +853,6 @@ func serveExceptions(p servePanelVM) []string {
 		out = append(out, p.Push.Item)
 	}
 	return out
-}
-
-// boardStatus is the Board header's status line after the project counts.
-// Serve's own state is not on it: the nav's status block shows that on
-// every page.
-func (s *Server) boardStatus(now time.Time, rows []dash.Row) boardStatusVM {
-	pulse := s.pulseView(now, rows)
-	vm := boardStatusVM{LastRun: pulse.LastRun, Quota: pulse.Quota}
-	if last := dash.LastPulse(rows); last != nil {
-		vm.LastWhen, _ = relTime(now, last.When)
-	}
-	return vm
 }
 
 // render runs a named template with data and surfaces template

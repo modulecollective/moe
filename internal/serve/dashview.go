@@ -21,7 +21,7 @@ import (
 // "project/" segment. Those chars survive HTML escaping unchanged, so
 // matching after escape is safe: note content can't forge or break the
 // anchor we inject.
-var noteHintRE = regexp.MustCompile(`((?:spawned|promoted) → )((?:_cabinet/[a-z0-9][a-z0-9-]*)|[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?)`)
+var noteHintRE = regexp.MustCompile(`((?:spawned|promoted) → )([a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?)`)
 
 // noteHTML escapes note for HTML and wraps the target of each machine
 // lineage hint in a link to its run page. Every producer emits qualified
@@ -201,31 +201,42 @@ type rowBuckets struct {
 // newRowBuckets converts each row to its view model and files it into a
 // bucket. topCap bounds the COMPLETED section — the dash and the hub
 // pass their own.
+// newDashRowVM is one board row as its bucket renders it. The Docket
+// section renders a docketed row's meta the same way.
+func newDashRowVM(now time.Time, r dash.Row) dashRowVM {
+	row := dashRowVM{
+		Project:      r.Project,
+		Run:          r.Run,
+		Note:         noteHTML(r.Project, r.Note),
+		URL:          rowURL(r),
+		Status:       displayStatus(r.Control),
+		StageBlocked: r.StageBlocked,
+	}
+	if r.Bucket != dash.BucketIntents && r.Bucket != dash.BucketChores {
+		row.WhenText, row.WhenTitle = relTime(now, r.When)
+	}
+	row.Agent, row.AgentTitle = agentMark(r)
+	switch r.Bucket {
+	case dash.BucketActiveRuns:
+		activeRowVM(&row, now, r)
+	case dash.BucketChores:
+		// Chore criteria are prose, not run-note link syntax.
+		row.Note = template.HTML(template.HTMLEscapeString(r.Note))
+	}
+	return row
+}
+
 func newRowBuckets(now time.Time, rows []dash.Row, topCap int) rowBuckets {
 	var out rowBuckets
 	var completed []dashRowVM
 	for _, r := range rows {
-		row := dashRowVM{
-			Project:      r.Project,
-			Run:          r.Run,
-			Note:         noteHTML(r.Project, r.Note),
-			URL:          rowURL(r),
-			Status:       displayStatus(r.Control),
-			StageBlocked: r.StageBlocked,
-		}
-		if r.Bucket != dash.BucketIntents && r.Bucket != dash.BucketChores {
-			row.WhenText, row.WhenTitle = relTime(now, r.When)
-		}
-		row.Agent, row.AgentTitle = agentMark(r)
+		row := newDashRowVM(now, r)
 		switch r.Bucket {
 		case dash.BucketActiveRuns:
-			activeRowVM(&row, now, r)
 			out.Active = append(out.Active, row)
 		case dash.BucketIntents:
 			out.Intents = append(out.Intents, row)
 		case dash.BucketChores:
-			// Chore criteria are prose, not run-note link syntax.
-			row.Note = template.HTML(template.HTMLEscapeString(r.Note))
 			out.Chores = append(out.Chores, row)
 		case dash.BucketBacklog:
 			out.Backlog = append(out.Backlog, row)
@@ -263,10 +274,6 @@ type servePanelVM struct {
 	// NextSweep is how long until the next tick ("12m"), empty for an
 	// unarmed serve, which never ticks.
 	NextSweep string
-	// Paused counts the projects whose mode deviates from auto. Zero on
-	// the ordinary board, which is what keeps the cluster line unchanged
-	// for an operator who never sets one.
-	Paused int
 	// Failing counts the project rows whose last sweep failed.
 	Failing int
 	// Cluster is the serve status the PULSE line leads with — the same
@@ -302,6 +309,9 @@ const serveStateQuiet = "quiet"
 // is doing about it and why.
 type serveProjectVM struct {
 	Project string
+	// Href is where the row's name links: the project's hub, or the
+	// board's Docket section for the docket ride's own row.
+	Href string
 	// State is the one-word status the line leads with — "sweeping",
 	// "cooling", "failed", "held", "quiet".
 	State  string
@@ -312,10 +322,6 @@ type serveProjectVM struct {
 	// cooling, failed — and it is empty when serve hasn't learned the
 	// slug (a sweep that just started, one that died before minting).
 	Run string
-	// Mode is the project's mode when it isn't auto, empty otherwise.
-	// Marked-state-only, like every other mode display: on an all-auto
-	// board nothing renders.
-	Mode string
 	// Failed marks the states worth a colour: a dead last sweep, or a
 	// cool-off serving one out.
 	Failed bool
@@ -388,17 +394,6 @@ func (a *activity) panel(now time.Time) servePanelVM {
 	if !a.lastTick.IsZero() {
 		vm.LastTick = dash.HumanAgo(now, a.lastTick)
 	}
-	// Read per render rather than held on the record: modes live in
-	// project.json, and `moe project mode` from a terminal has to show up
-	// on the next page load rather than the next tick. It also covers the
-	// projects the heartbeat has no record for at all — a paused one never
-	// ticks, so its mode would otherwise be invisible in the counts.
-	modes := projectModes(a.root)
-	for _, m := range modes {
-		if m == project.ModePaused {
-			vm.Paused++
-		}
-	}
 	failing := 0
 	for _, id := range slices.Sorted(maps.Keys(a.projects)) {
 		p := a.projects[id]
@@ -411,9 +406,6 @@ func (a *activity) panel(now time.Time) servePanelVM {
 			p.runID = readSweepRun(a.root, id)
 		}
 		line := serveProjectLine(now, id, p)
-		if m, ok := modes[id]; ok && m != project.ModeAuto {
-			line.Mode = string(m)
-		}
 		if line.Failed {
 			failing++
 		}
@@ -428,7 +420,7 @@ func (a *activity) panel(now time.Time) servePanelVM {
 	}
 	vm.Failing = failing
 	vm.Cluster = dash.ServeCluster(vm.Armed, vm.Up, vm.Host, vm.NextSweep,
-		dash.ModeCounts{Paused: vm.Paused}, failing)
+		failing)
 	// Git's current queue outranks historical push outcomes, including a
 	// manual sync that recovers while serve still records a failure.
 	ahead, _ := sync.Unpushed(a.root)
@@ -471,24 +463,6 @@ func (a *activity) panel(now time.Time) servePanelVM {
 	return vm
 }
 
-// projectModes reads every registered project's mode, keyed by id.
-//
-// One directory scan and a small read per project, on a page load that
-// already forks git for the dash gather. Warn-free: an unreadable
-// projects/ leaves the map empty, which renders as an all-auto board —
-// the state the page showed before modes existed.
-func projectModes(root string) map[string]project.Mode {
-	mds, _, err := project.List(root)
-	if err != nil {
-		return nil
-	}
-	modes := make(map[string]project.Mode, len(mds))
-	for _, md := range mds {
-		modes[md.ID] = project.ModeOf(md)
-	}
-	return modes
-}
-
 // serveProjectLine turns one project's record into its line. State
 // precedence is what the operator needs first: a live sweep, then a
 // quota deferral, then a failure cool-off or dead last sweep, then a
@@ -498,10 +472,13 @@ func projectModes(root string) map[string]project.Mode {
 // verdict, and a project whose last sweep died has a bigger problem than
 // why this tick stood down.
 func serveProjectLine(now time.Time, id string, p *activityProject) serveProjectVM {
-	line := serveProjectVM{Project: id, State: serveStateQuiet, Reason: p.decision}
+	line := serveProjectVM{Project: id, Href: "/projects/" + id, State: serveStateQuiet, Reason: p.decision}
+	if id == DocketSubject {
+		line.Href = "/#docket"
+	}
 	switch {
 	case !p.started.IsZero():
-		line.State = "sweeping"
+		line.State = "riding"
 		line.Detail = "(" + dash.HumanDuration(now.Sub(p.started)) + ")"
 		line.Run = p.runID
 	case p.deferred:
@@ -579,11 +556,11 @@ func serveEventLine(now time.Time, ev activityEvent) (serveEventVM, bool) {
 // at exit), and every other child's subject already *is* a run id, which
 // needs no channel at all.
 func eventRunURL(ev activityEvent) string {
-	if swept := heartbeatProject(ev.Subject); swept != "" {
+	if heartbeatProject(ev.Subject) != "" {
 		if ev.Run == "" {
 			return ""
 		}
-		return "/run/" + swept + "/" + ev.Run
+		return "/run/" + ev.Run
 	}
 	projectID, slug, ok := strings.Cut(ev.Subject, "/")
 	if !ok || !project.ValidID(projectID) || !slugPattern.MatchString(slug) {
@@ -597,20 +574,11 @@ func eventRunURL(ev activityEvent) string {
 // needs no slice math.
 type dashVM struct {
 	rowBuckets
+	// Docket is the board's Docket section; nil when serve has no docket.
+	Docket         *docketSectionVM
 	Serve          servePanelVM
-	Pulse          pulseVM
 	ProjectCount   int
 	ActiveProjects int
-	// Status is the rest of the board's status line after the project
-	// counts: the last sweep and quota admission.
-	Status boardStatusVM
-}
-
-// boardStatusVM is the Board header's status line.
-type boardStatusVM struct {
-	LastRun  string
-	LastWhen string
-	Quota    string
 }
 
 // rowURL is where a dash row's slug links. Only a chore row differs: it

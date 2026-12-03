@@ -62,17 +62,12 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 		return conversation.ActionResult{}, err
 	}
 
-	if !reconcile {
-		if err := project.RequireRunnable(q.Project, sdlcWorkflow); err != nil {
-			return conversation.ActionResult{}, err
-		}
-	}
 	var md *run.Metadata
 	var err error
 	created := false
 	switch q.Source {
 	case "new":
-		opts := run.Options{IDBase: q.Slug, Workflow: "sdlc", DesignOnly: q.Scope == "design", SeedDocs: map[string]string{"design": q.Brief}, Trailers: trailers.Block{Workflow: "sdlc"}}
+		opts := run.Options{IDBase: q.Slug, Workflow: "sdlc", SeedDocs: map[string]string{"design": q.Brief}, Trailers: trailers.Block{Workflow: "sdlc"}}
 		md, created, err = runopen.FindOpenOrigin(root, q.Project, opts, origin)
 		if err != nil {
 			return conversation.ActionResult{}, err
@@ -88,7 +83,7 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 			created = true
 		}
 	case "idea":
-		opts := runopen.PromoteOptions{Workflow: "sdlc", FirstStage: "design", DesignOnly: q.Scope == "design"}
+		opts := runopen.PromoteOptions{Workflow: "sdlc", FirstStage: "design"}
 		if reconcile {
 			evidence, found, lookupErr := runopen.FindPromotionOrigin(root, q.Project, q.Slug, opts, origin)
 			if lookupErr != nil {

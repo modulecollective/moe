@@ -216,11 +216,7 @@ func TestHeartbeatGCHoldsUncertainClaims(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/registered=%v", kind, registered), func(t *testing.T) {
 				root := parallelQuietFixture(t)
 				groomFixture(t, root, "fix-a")
-				g := sweptOnceOverParkedWork(t, root, true)
-				cursor := g.surveyed["moe"]
-				if cursor == "" {
-					t.Fatal("fixture needs a surveyed cursor")
-				}
+				g := newHeartbeatGate(root)
 				seedRun(t, root, "moe", "finished", "sdlc", run.StatusClosed, time.Now(), nil)
 				s := &session.Session{Root: root, Project: "moe", Run: "finished", Doc: "design", Branch: session.BranchName("moe", "finished", "design")}
 				if registered {
@@ -236,13 +232,10 @@ func TestHeartbeatGCHoldsUncertainClaims(t *testing.T) {
 				retained := assertGCSessionRetained(t, s)
 				var log bytes.Buffer
 				if ids := sweepIDs(g.Due(&log)); len(ids) != 0 {
-					t.Errorf("unchanged surveyed board offered: %v", ids)
+					t.Errorf("an empty docket offered: %v", ids)
 				}
 				if log.Len() != 0 {
 					t.Errorf("held session reported as removed/failed: %s", log.String())
-				}
-				if g.surveyed["moe"] != cursor {
-					t.Errorf("held session cleared surveyed cursor")
 				}
 				if !git.HasRef(root, "refs/heads/"+s.Branch) {
 					t.Error("surviving session ref disappeared")

@@ -109,7 +109,7 @@ ready canvas that leaves `Followups filed` on its placeholder.
 {"status":"blocked"}
 ```
 
-Allowed values: "ready" or "blocked". Use "blocked" for a known correctness, scope, maintainability, or reviewability problem that should stop shipment. When another build round won't clear it, use `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` with a short plain-text reason naming this round's blocker or the operator decision. Non-blocking observations belong in Findings and out-of-scope work worth doing later goes to the run's followups.md.
+Allowed values: "ready" or "blocked". Use "blocked" for a known correctness, scope, maintainability, or reviewability problem that should stop shipment. When another build round won't clear it, use `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` with a short plain-text reason naming this round's blocker or the operator decision. Non-blocking observations belong in Findings and out-of-scope work worth doing later goes to the run's followups.md. A ready gate may also carry `"serves":"<project>/<intent>"` naming the one open intent this run serves (the harness links the run; you may update that intent's status.md in the same turn) and `"chores":["<name>"]` naming judged chores whose `when` this change satisfies (the harness opens them and appends them to the docket).
 
 ## Findings
 

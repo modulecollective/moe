@@ -70,18 +70,6 @@ func init() {
 		Run:     runLog(dash.IdeaWorkflow, dash.IdeaDocID),
 		argKind: argIdea,
 	})
-	g.Register(&Command{Shared: []sharedOperation{ideaTagOperation(false)},
-		Name:    "tag",
-		Summary: "license the machine to promote an idea (workflow tag, default sdlc)",
-		Run:     runIdeaTag,
-		argKind: argIdea,
-	})
-	g.Register(&Command{Shared: []sharedOperation{ideaTagOperation(true)},
-		Name:    "untag",
-		Summary: "clear an idea's workflow tag — the per-idea pause",
-		Run:     runIdeaUntag,
-		argKind: argIdea,
-	})
 	g.Register(&Command{Shared: []sharedOperation{ideaMoveOperation},
 		Name:    "move",
 		Summary: "re-home an open idea under a different project",
@@ -122,12 +110,11 @@ func init() {
 // loop inside runClose).
 //
 // body is the seed canvas body; an empty body falls back to "# slug\n"
-// so the canvas isn't blank. promoteTo is the optional harvested
-// follow-up workflow tag persisted on the idea. extra carries optional
+// so the canvas isn't blank. extra carries optional
 // trailers riding along on the open commit (e.g. MoE-From-Run for
 // harvested ideas). Returns the opened run's metadata so callers can
 // see the resolved slug.
-func createIdea(root, projectID, slugBase, body, promoteTo string, extra trailers.Block) (*run.Metadata, error) {
+func createIdea(root, projectID, slugBase, body string, extra trailers.Block) (*run.Metadata, error) {
 	if slugBase == "" {
 		return nil, fmt.Errorf("idea: empty slug")
 	}
@@ -137,11 +124,10 @@ func createIdea(root, projectID, slugBase, body, promoteTo string, extra trailer
 			body = fmt.Sprintf("# %s\n", candidate)
 		}
 		opts := run.Options{
-			ID:        candidate,
-			Workflow:  dash.IdeaWorkflow,
-			SeedDocs:  map[string]string{dash.IdeaDocID: body},
-			PromoteTo: promoteTo,
-			Trailers:  extra,
+			ID:       candidate,
+			Workflow: dash.IdeaWorkflow,
+			SeedDocs: map[string]string{dash.IdeaDocID: body},
+			Trailers: extra,
 			// Callers (idea new, harvest) gate on dirty state above.
 			// The harvester in particular runs while followups.md is
 			// dirty by design — let those modifications stand and
@@ -186,137 +172,6 @@ func checkChatAgentFlags(verb string, chat bool, agentOverride string, stderr io
 // use `Close <wf> run <p>/<r>` — see design).
 func runIdeaClose(args []string, stdout, stderr io.Writer) int {
 	return runClose(dash.IdeaWorkflow, "Close idea %s/%s", nil, args, stdout, stderr)
-}
-
-// defaultPromoteTag is the workflow `moe idea tag` stamps when the
-// operator names none. sdlc is the overwhelming case — the tag says
-// "an agent could just execute this" and sdlc is how work executes.
-const defaultPromoteTag = "sdlc"
-
-// promoteTagLabel spells a tag's state for the operator: the workflow,
-// plus the design-only narrowing when it's on. Both `moe idea tag`
-// success lines and its already-in-that-state line go through it, so a
-// double-tap reads back exactly what the first tap printed.
-func promoteTagLabel(workflow string, designOnly bool) string {
-	if designOnly {
-		return workflow + " (design only)"
-	}
-	return workflow
-}
-
-// runIdeaTag stamps a workflow tag onto a parked idea. The tag is the
-// machine's license: the machine starts only tagged ideas, so tagging
-// is how the operator says "start this" without the promote ritual.
-// Under dynamic consent it is also the schedule — the next dynamic
-// sweep promotes the idea. Tagging itself starts nothing.
-//
-// The workflow argument is optional and defaults to sdlc; it is
-// validated against the same bar the followups grammar applies to a
-// filer's `(sdlc)` tag, so the two mint identical state.
-//
-// --design-only narrows the licence to one headless design turn, after
-// which the promoted run holds for the operator. It is the phone-shaped
-// middle rung between "ship it" and "wait for a terminal": tagging
-// plain is the ship licence, and re-tagging plain clears the bit.
-func runIdeaTag(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("idea tag", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() {
-		moePrintf(stderr, "usage: moe idea tag <project>/<slug> [workflow] [--design-only]\n")
-		fs.PrintDefaults()
-	}
-	designOnly := fs.Bool("design-only", false, "promote to one design turn, then hold for the operator")
-	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
-		return 2
-	}
-	if fs.NArg() != 1 && fs.NArg() != 2 {
-		fs.Usage()
-		return 2
-	}
-	workflow := defaultPromoteTag
-	if fs.NArg() == 2 {
-		workflow = fs.Arg(1)
-	}
-	if err := validatePromoteTag(workflow); err != nil {
-		moePrintf(stderr, "idea tag: %v\n", err)
-		return 2
-	}
-	return setIdeaTag(fs.Arg(0), workflow, *designOnly, "idea tag", stdout, stderr)
-}
-
-// runIdeaUntag clears an idea's workflow tag — the per-idea pause. An
-// untagged idea is operator-fenced: no pulse will propose it, whoever
-// filed it and whatever ran before.
-func runIdeaUntag(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("idea untag", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() {
-		moePrintf(stderr, "usage: moe idea untag <project>/<slug>\n")
-	}
-	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
-		return 2
-	}
-	if fs.NArg() != 1 {
-		fs.Usage()
-		return 2
-	}
-	return setIdeaTag(fs.Arg(0), "", false, "idea untag", stdout, stderr)
-}
-
-// setIdeaTag is the body both verbs share: resolve the ref, apply the
-// idea gates, and write the tag through the same seam the dash chips
-// use. An empty workflow untags; verb names the caller for error
-// prefixes.
-func setIdeaTag(ref, workflow string, designOnly bool, verb string, stdout, stderr io.Writer) int {
-	projectID, slug, err := splitProjectRun(ref)
-	if err != nil {
-		moePrintf(stderr, "%s: %v\n", verb, err)
-		return 2
-	}
-
-	root, err := findRoot(stderr)
-	if err != nil {
-		return 1
-	}
-	if err := requireProject(root, projectID); err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	if err := requireCleanTree(root); err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-
-	md, err := ideaKind.loadRun(root, projectID, slug)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	if md.Status != run.StatusInProgress {
-		moePrintf(stderr, "idea %s/%s is %s, not open — refusing to change its tag\n", projectID, slug, md.Status)
-		return 1
-	}
-
-	err = runopen.TagIdea(root, projectID, slug, workflow, designOnly)
-	switch {
-	case errors.Is(err, run.ErrNothingToCommit):
-		// Already in the requested state — say so and exit clean, so a
-		// double-tap (or a re-run of the same one-liner) is a no-op
-		// rather than a failure.
-		if workflow == "" {
-			moePrintf(stdout, "idea %s/%s is already untagged\n", projectID, slug)
-		} else {
-			moePrintf(stdout, "idea %s/%s is already tagged → %s\n", projectID, slug, promoteTagLabel(workflow, designOnly))
-		}
-	case err != nil:
-		moePrintf(stderr, "%s: %v\n", verb, err)
-		return 1
-	case workflow == "":
-		moePrintf(stdout, "untagged idea %s/%s\n", projectID, slug)
-	default:
-		moePrintf(stdout, "tagged idea %s/%s → %s\n", projectID, slug, promoteTagLabel(workflow, designOnly))
-	}
-	return 0
 }
 
 // runIdeaMove re-homes an open idea run from <project>/<slug> to
@@ -413,17 +268,11 @@ func runIdeaReopen(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// ensureRootProject creates the root project when projectID names it and
-// it does not exist yet. Any other id is left to requireProject.
-func ensureRootProject(root, projectID string) error {
-	if projectID != project.RootID {
-		return nil
-	}
-	return project.EnsureRoot(root, trailers.Block{Consent: walkConsent()}.String())
-}
-
 // requireProject errors if projectID has no project.json on disk.
 func requireProject(root, projectID string) error {
+	if !project.ValidID(projectID) {
+		return refusal.Mark(fmt.Errorf("%q is not a project id", projectID))
+	}
 	rel := filepath.Join("projects", projectID, "project.json")
 	if _, err := os.Stat(filepath.Join(root, rel)); errors.Is(err, os.ErrNotExist) {
 		return refusal.Mark(fmt.Errorf("project %s not registered (%s missing)", projectID, rel))

@@ -91,7 +91,7 @@ artifact evidence. These reads leave sparsity intact.
 ## Original conversation events
 
 Shared MoE conversation uses
-`projects/_cabinet/conversation/state.json` and sealed original JSONL.
+`conversation/state.json` at the bureaucracy root and sealed original JSONL.
 `moe archive` reads committed blobs in this snapshot without serve or
 checkout hydration. Retired project chats remain accessible via
 `moe chat log` and `moe chat cat`.

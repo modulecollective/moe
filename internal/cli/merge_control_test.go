@@ -18,6 +18,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -61,9 +62,9 @@ func TestMergeControlHoldsAfterNoteDeliveryAndNewHead(t *testing.T) {
 	}
 	p := gatherPRChecks(target, repairURL)
 	sc := mustPulseScan(t, f.root)
-	pick := planPick(sc, &pulseNext{Run: target, Why: "review release notes"}, nil, []ownedPRChecks{p})
-	if pick.Hold != "" || !pick.Repair {
-		t.Fatalf("merge hold blocked the note follow-up: %+v", pick)
+	w := walkDocket(sc, []docket.Entry{{Project: "moe", Slug: "fix-ci"}}, []ownedPRChecks{p})
+	if pick := w.Picked(); pick == nil || !pick.Repair {
+		t.Fatalf("merge hold blocked the note follow-up: %+v", w.Items)
 	}
 	if _, err := claimCIRepair(f.root, p); err != nil {
 		t.Fatal(err)
@@ -121,6 +122,7 @@ func TestMergeControlIsScopedToRun(t *testing.T) {
 	gittest.Run(t, "", "clone", "-b", branchPrefix+"fix-ci", f.clone, clone)
 	gittest.Run(t, clone, "branch", "-m", branchPrefix+"other")
 	enrollTestClone(t, f.root, "moe", "other")
+	docketRuns(t, f.root, "moe/fix-ci", "moe/other")
 	gittest.Run(t, f.root, "commit", "--allow-empty", "-m", run.PushSubject("moe", "other", "")+"\n\n"+
 		trailers.Block{Run: "other", Project: "moe", Workflow: sdlcWorkflow, Document: "push", PR: otherURL, PRHead: f.head}.String())
 
@@ -233,11 +235,12 @@ func TestMergeControlOrdersWithHeartbeat(t *testing.T) {
 
 func TestMergeControlDoesNotBlockTerminalReconciliation(t *testing.T) {
 	for _, tc := range []struct{ state, body, status string }{
-		{"merged", `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`, run.StatusMerged},
-		{"closed", `{"state":"CLOSED"}`, run.StatusClosed},
+		{"merged", `{"state":"MERGED","url":"https://github.com/owner/repo/pull/7","headRefOid":"h1","mergeCommit":{"oid":"abc1234deadbeef"}}`, run.StatusMerged},
+		{"closed", `{"state":"CLOSED","url":"https://github.com/owner/repo/pull/7","headRefOid":"h1"}`, run.StatusClosed},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
-			f := pausedReconcileFixture(t)
+			f := newReconcileFixture(t, run.StatusPushed)
+			t.Setenv("MOE_HOME", f.root)
 			target := f.projectID + "/" + f.runID
 			requireMergeControl(t, "hold-merge", target, "--id", "before-manual")
 			fakeGh(t, map[string]string{f.prURL: tc.body})

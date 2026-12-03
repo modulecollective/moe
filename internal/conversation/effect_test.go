@@ -11,7 +11,6 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 )
@@ -21,10 +20,8 @@ import (
 // checkpoint -> owner restart. No model or fixture writer supplies the receipt.
 func TestEffectSurvivesFailedConversationCheckpointAndRestart(t *testing.T) {
 	root := gittest.InitSeeded(t)
-	if err := project.EnsureRoot(root, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runopen.Open(root, project.RootID, run.Options{ID: "target", Workflow: "sdlc"}); err != nil {
+	gittest.WriteAndCommit(t, root, "projects/alpha/project.json", `{"id":"alpha","submodule":"projects/alpha/src","remote":"git@example.test:alpha.git","default_branch":"main"}`, "Register alpha")
+	if _, err := runopen.Open(root, "alpha", run.Options{ID: "target", Workflow: "sdlc"}); err != nil {
 		t.Fatal(err)
 	}
 	store := &conversation.Store{Root: root}
@@ -58,7 +55,7 @@ func TestEffectSurvivesFailedConversationCheckpointAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin := &actionorigin.Origin{Conversation: state.ID, Turn: turn.Reference.ID, Message: message.MessageID, Action: intent.ID}
-	noted, err := input.AddWithOrigin(root, project.RootID, "target", "Keep compatibility.", origin)
+	noted, err := input.AddWithOrigin(root, "alpha", "target", "Keep compatibility.", origin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,11 +96,11 @@ func TestEffectSurvivesFailedConversationCheckpointAndRestart(t *testing.T) {
 	head := gittest.HeadSHA(t, root)
 	// The same action can recover its outcome even if its chat checkpoint was
 	// lost. Domain idempotency is independent of the conversation spool.
-	retried, err := input.AddWithOrigin(root, project.RootID, "target", "Keep compatibility.", origin)
+	retried, err := input.AddWithOrigin(root, "alpha", "target", "Keep compatibility.", origin)
 	if err != nil || retried.ID != noted.ID || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("duplicate effect: %+v %v", retried, err)
 	}
-	record, err := input.Load(root, project.RootID, "target")
+	record, err := input.Load(root, "alpha", "target")
 	if err != nil || len(record.Notes) != 1 || !record.Notes[0].Pending() {
 		t.Fatalf("domain result: %+v %v", record, err)
 	}

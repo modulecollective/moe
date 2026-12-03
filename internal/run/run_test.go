@@ -190,46 +190,33 @@ func TestNewPersistsReopenOf(t *testing.T) {
 	}
 }
 
-func TestNewPersistsPromoteTo(t *testing.T) {
+// TestLegacyPromoteToLoadsInert: a run.json written while ideas carried a
+// workflow tag still loads; the field is read and nothing acts on it.
+func TestLegacyPromoteToLoadsInert(t *testing.T) {
 	root := newTestRoot(t)
 	seedProject(t, root, "tele")
-
-	md, err := New(root, "tele", Options{
-		Workflow:  "idea",
-		ID:        "cleanup-foo",
-		PromoteTo: "sdlc",
-	})
+	md, err := New(root, "tele", Options{Workflow: "idea", ID: "cleanup-foo"})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if md.PromoteTo != "sdlc" {
-		t.Fatalf("returned PromoteTo = %q, want sdlc", md.PromoteTo)
-	}
-	loaded, err := Load(root, "tele", "cleanup-foo")
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if loaded.PromoteTo != "sdlc" {
-		t.Fatalf("loaded PromoteTo = %q, want sdlc", loaded.PromoteTo)
-	}
-	raw, err := os.ReadFile(filepath.Join(root, Dir("tele", "cleanup-foo"), "run.json"))
+	path := filepath.Join(root, Dir("tele", md.ID), "run.json")
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `"promote_to": "sdlc"`) {
-		t.Fatalf("run.json missing promote_to:\n%s", raw)
+	if strings.Contains(string(raw), "promote_to") || strings.Contains(string(raw), "design_only") {
+		t.Fatalf("a new run.json carries a retired field:\n%s", raw)
 	}
-
-	untagged, err := New(root, "tele", Options{Workflow: "idea", ID: "needs-triage"})
-	if err != nil {
-		t.Fatalf("New untagged: %v", err)
-	}
-	raw, err = os.ReadFile(filepath.Join(root, Dir("tele", untagged.ID), "run.json"))
-	if err != nil {
+	legacy := strings.Replace(string(raw), "{", `{"promote_to": "sdlc", "design_only": true,`, 1)
+	if err := os.WriteFile(path, []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "promote_to") {
-		t.Fatalf("untagged run.json should omit promote_to:\n%s", raw)
+	loaded, err := Load(root, "tele", md.ID)
+	if err != nil {
+		t.Fatalf("Load legacy: %v", err)
+	}
+	if loaded.PromoteTo != "sdlc" || !loaded.DesignOnly {
+		t.Fatalf("legacy fields not read back: %+v", loaded)
 	}
 }
 

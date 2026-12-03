@@ -478,25 +478,3 @@ func TestRegisteredHarvestTracksProgressAcrossScratchFiles(t *testing.T) {
 		})
 	}
 }
-
-func TestRegisteredHarvestTracksRootProjectBootstrap(t *testing.T) {
-	root := conversationContextFixture(t)
-	path := filepath.Join(root, run.FollowupsPath("tele", "work"))
-	writeFile(t, path, "- [ ] `_cabinet/first` — First\n- [ ] `absent/second` — Second\n")
-	a := conversation.Action{Kind: "sdlc_harvest", Target: "tele/work", Arguments: contextRequest(t, runTargetRequest{"tele", "work"})}
-	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: "root-bootstrap"}
-	tool := testTool(mustCommandCatalog(root), a.Kind)
-	if got, err := tool.Apply(t.Context(), a, origin); got.State != "" || !errors.Is(err, errHarvestProgressUncertain) || !strings.Contains(err.Error(), "project absent not registered") {
-		t.Fatalf("validation after bootstrap: %+v %v", got, err)
-	}
-	if got := gittest.Output(t, root, "log", "-1", "--format=%s"); got != "Create root project "+project.RootID {
-		t.Fatalf("root bootstrap was not recorded: %q", got)
-	}
-	if _, err := run.Load(root, project.RootID, "first"); !errors.Is(err, run.ErrRunNotFound) {
-		t.Fatalf("validation should precede idea creation: %v", err)
-	}
-	origin.Action = "with-root-present"
-	if got, err := tool.Apply(t.Context(), a, origin); err != nil || got.State != "refused" || !strings.Contains(got.Detail, "project absent not registered") {
-		t.Fatalf("validation with root already created: %+v %v", got, err)
-	}
-}

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/project"
 )
 
 var instant = time.Date(2026, 11, 29, 23, 59, 59, 0, time.UTC)
@@ -20,9 +19,7 @@ var instant = time.Date(2026, 11, 29, 23, 59, 59, 0, time.UTC)
 func fixture(t *testing.T) *Store {
 	t.Helper()
 	root := gittest.InitSeeded(t)
-	if err := project.EnsureRoot(root, ""); err != nil {
-		t.Fatal(err)
-	}
+	gittest.WriteAndCommit(t, root, "projects/alpha/project.json", `{"id":"alpha","submodule":"projects/alpha/src","remote":"git@example.test:alpha.git","default_branch":"main"}`, "Register alpha")
 	return &Store{Root: root}
 }
 
@@ -306,4 +303,28 @@ func TestOriginalReadsWithSparseOmittedChunk(t *testing.T) {
 		t.Fatal("read hydrated omitted chunk")
 	}
 	clean(t, store)
+}
+
+// TestAcceptBearsAnUnbornJournalWithoutSweepingStagedWork: the first
+// accepted message in a journal with no commits gives it an empty first
+// commit; whatever the operator staged stays staged and out of history.
+func TestAcceptBearsAnUnbornJournalWithoutSweepingStagedWork(t *testing.T) {
+	root := gittest.Init(t)
+	if err := os.WriteFile(filepath.Join(root, "staged.txt"), []byte("draft\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", "--", "staged.txt")
+	store := &Store{Root: root}
+	if _, err := store.Accept("first", "the first message", instant); err != nil {
+		t.Fatal(err)
+	}
+	if got := gittest.Output(t, root, "log", "--format=%s", "--reverse"); !strings.HasPrefix(got, "Start the journal\n") {
+		t.Fatalf("history = %q, want the empty first commit first", got)
+	}
+	if got := gittest.Output(t, root, "log", "--format=", "--name-only", "--", "staged.txt"); got != "" {
+		t.Fatalf("staged work was committed: %q", got)
+	}
+	if got := gittest.Output(t, root, "diff", "--cached", "--name-only"); got != "staged.txt" {
+		t.Fatalf("staged = %q, want staged.txt still staged", got)
+	}
 }

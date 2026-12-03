@@ -34,9 +34,9 @@ import (
 // field. One name, derived from the URL, used everywhere.
 type Metadata struct {
 	ID string `json:"id"`
-	// Mode caps what the heartbeat may start here — see mode.go. Absent
-	// means auto, so it is omitted rather than written out at the
-	// default.
+	// Mode is a retired per-project cap on the clock, kept so a
+	// project.json that still carries one reads and rewrites unchanged.
+	// The docket decides what the clock may start; nothing reads this.
 	Mode string `json:"mode,omitempty"`
 	// Ship is how a finished run lands here — see ship.go. Absent means
 	// pr; new registrations explicitly store merge.
@@ -163,6 +163,10 @@ func List(root string) ([]*Metadata, []ListWarning, error) {
 			continue
 		}
 		id := e.Name()
+		if !ValidID(id) {
+			// A retired root project the operator has not removed yet.
+			continue
+		}
 		path := filepath.Join(root, "projects", id, "project.json")
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -198,7 +202,7 @@ func Load(root, id string) (*Metadata, error) {
 	if err := json.Unmarshal(b, md); err != nil {
 		return nil, fmt.Errorf("project: parse %s: %w", path, err)
 	}
-	if md.Remote == "" && id != RootID {
+	if md.Remote == "" {
 		return nil, fmt.Errorf("project: %s has no remote", path)
 	}
 	return md, nil
@@ -321,12 +325,4 @@ func writeJSON(path string, v any) error {
 	}
 	b = append(b, '\n')
 	return os.WriteFile(path, b, 0o644)
-}
-
-// RequireRunnable refuses source workflows in the cabinet, which has no submodule.
-func RequireRunnable(projectID, workflow string) error {
-	if projectID == RootID {
-		return refusal.Mark(fmt.Errorf("project %q has no submodule on disk; cannot run %q without code to edit", projectID, workflow))
-	}
-	return nil
 }

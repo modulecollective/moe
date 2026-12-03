@@ -167,9 +167,6 @@ func TestRegisteredPreflightRefusalsKeepConversationAvailable(t *testing.T) {
 	if r := do("idea_edit", "Change the wording of tele/idea.", "tele/idea", captureEditRequest{"tele", "idea", documentRevision([]byte(idea)), "# Would replace live work\n"}); r.State != "refused" || !strings.Contains(r.Detail, "unresolved sessions") {
 		t.Fatalf("reserved idea edit: %+v", r)
 	}
-	if r := do("idea_untag", "Remove the tag from tele/idea.", "tele/idea", runTargetRequest{"tele", "idea"}); r.State != "unchanged" {
-		t.Fatalf("already untagged idea: %+v", r)
-	}
 	if r := do("note_run", "Note on tele/work to carry on.", "tele/work", map[string]string{"project": "tele", "run": "work", "text": "Carry on."}); r.State != "pending delivery" {
 		t.Fatalf("later action on the same coordinator: %+v", r)
 	}

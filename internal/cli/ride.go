@@ -16,15 +16,18 @@ func init() {
 	w := NewWorkflow(dash.ChainWorkflow)
 	w.RegisterDoc("chain")
 	RegisterWorkflow(w)
+	// The pulse is retired the same way: the docket chooses what starts.
+	// Closed pulse runs keep loading and rendering.
+	p := NewWorkflow(dash.PulseWorkflow)
+	p.RegisterDoc("pulse")
+	RegisterWorkflow(p)
 }
 
 // rideRun rides one parked run headlessly from its next pending stage to
-// its ship, then stops. It is the pulse's one start. mode is the consent
-// the ride's commits carry.
+// its ship, then stops. mode is the consent the ride's commits carry.
 //
 // oneStage bounds the ride to the next stage, the machine's `!` where the
-// default is its `!!`. A design-only spawn's single design turn goes
-// through it, so the bound shares this validation and consent stamp.
+// default is its `!!`.
 func rideRun(root, projectID, runID string, mode rideMode, oneStage bool, stdout, stderr io.Writer) int {
 	return rideRunTo(root, projectID, runID, mode, oneStage, "", stdout, stderr)
 }
@@ -131,7 +134,7 @@ func rideParked(root string, wf *Workflow, md *run.Metadata, res cascadeResult, 
 		return code
 	}
 	recordConversationHold(root, md, last.stage, last.stage+" gate: "+strings.Join(problems, "; "))
-	moePrintf(stderr, "pulse: ride %s/%s parked at its %s gate\n", md.Project, md.ID, last.stage)
+	moePrintf(stderr, "docket: ride %s/%s parked at its %s gate\n", md.Project, md.ID, last.stage)
 	return exitParked
 }
 

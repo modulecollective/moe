@@ -68,15 +68,9 @@ func LaunchID(origin *actionorigin.Origin) string {
 
 func launchPath(id string) string { return Directory + "/launches/" + id + ".json" }
 
-const ManualPulseTarget = "_cabinet/manual-pulse"
-
 type StageTarget struct {
 	Project string `json:"project"`
 	Run     string `json:"run"`
-}
-
-type PulseRequest struct {
-	Mode string `json:"mode"`
 }
 
 // LaunchExecution is chosen by the registered operation and recorded with
@@ -91,7 +85,6 @@ const (
 	LaunchRun   = "run"
 	LaunchStage = "stage"
 	LaunchClose = "close"
-	LaunchPulse = "pulse"
 )
 
 // ExecutionMode also decodes receipts written before execution was recorded.
@@ -102,11 +95,9 @@ func (l Launch) ExecutionMode() LaunchExecution {
 	switch l.Action.Kind {
 	case "start_run":
 		return LaunchExecution{Kind: LaunchRun}
-	case "pulse_new":
-		return LaunchExecution{Kind: LaunchPulse}
 	case "sdlc_design", "sdlc_build", "sdlc_review", "sdlc_push":
 		return LaunchExecution{Kind: LaunchStage, Stage: strings.TrimPrefix(l.Action.Kind, "sdlc_")}
-	case "sdlc_close", "chat_close", "pulse_close":
+	case "sdlc_close", "chat_close":
 		return LaunchExecution{Kind: LaunchClose, Workflow: strings.TrimSuffix(l.Action.Kind, "_close")}
 	}
 	return LaunchExecution{}
@@ -128,18 +119,6 @@ func LaunchScopeForStage(stage string) string {
 func (l Launch) validateRequest(projectID, runID string) error {
 	execution := l.ExecutionMode()
 	switch execution.Kind {
-	case LaunchPulse:
-		if execution.Stage != "" || execution.Workflow != "" {
-			return ErrConflict
-		}
-		var q PulseRequest
-		if err := decode(l.Action.Arguments, &q); err != nil {
-			return err
-		}
-		if l.Target != ManualPulseTarget || l.Action.Target != l.Target || (q.Mode != "survey" && q.Mode != "dynamic") || q.Mode != l.Scope {
-			return ErrConflict
-		}
-		return nil
 	case LaunchClose:
 		if execution.Stage != "" || !run.ValidID(execution.Workflow) {
 			return ErrConflict
@@ -322,9 +301,6 @@ func (l Launch) Report() ActionResult {
 		case LaunchWaiting:
 			r.State, r.Detail = "waiting for quota", l.ID+": "+e.Stage+": "+e.Detail
 		case LaunchAdmitted:
-			if l.ExecutionMode().Kind == LaunchPulse && e.Detail != "" {
-				r.Reference = e.Detail
-			}
 			admitted = true
 			r.State, r.Detail = "started", l.ID+": admitted by owner "+e.Owner
 		case LaunchSpawnFailed:
@@ -484,26 +460,24 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 		if !found {
 			return ErrExpired
 		}
-		if execution.Kind != LaunchPulse {
-			p, r, _ := strings.Cut(target, "/")
-			md, err := run.Load(s.Root, p, r)
-			if errors.Is(err, run.ErrRunNotFound) {
-				return refusal.Mark(fmt.Errorf("%w: %s", ErrLaunchTarget, err))
-			}
-			if err != nil {
-				return err
-			}
-			workflow := "sdlc"
-			statusOK := md.Status == run.StatusInProgress
-			switch execution.Kind {
-			case LaunchStage:
-				statusOK = run.StatusAllowsPush(md.Status)
-			case LaunchClose:
-				workflow = execution.Workflow
-			}
-			if md.Workflow != workflow || !statusOK {
-				return refusal.Mark(fmt.Errorf("%w: %s cannot act on a %s %s run", ErrLaunchTarget, action.Kind, md.Status, md.Workflow))
-			}
+		p, r, _ := strings.Cut(target, "/")
+		md, err := run.Load(s.Root, p, r)
+		if errors.Is(err, run.ErrRunNotFound) {
+			return refusal.Mark(fmt.Errorf("%w: %s", ErrLaunchTarget, err))
+		}
+		if err != nil {
+			return err
+		}
+		workflow := "sdlc"
+		statusOK := md.Status == run.StatusInProgress
+		switch execution.Kind {
+		case LaunchStage:
+			statusOK = run.StatusAllowsPush(md.Status)
+		case LaunchClose:
+			workflow = execution.Workflow
+		}
+		if md.Workflow != workflow || !statusOK {
+			return refusal.Mark(fmt.Errorf("%w: %s cannot act on a %s %s run", ErrLaunchTarget, action.Kind, md.Status, md.Workflow))
 		}
 		state.Launches = append(state.Launches, l.ID)
 		body, err := json.MarshalIndent(state, "", "  ")

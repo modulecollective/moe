@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/repolock"
@@ -14,39 +11,18 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// clockQuota belongs to one heartbeat pulse, bound/restored like consent.
+// clockQuota belongs to one docket ride, bound/restored like consent.
 // Dispatchers keep integer results; admission carries typed details here.
-var clockQuota *pulseQuotaRetries
+var clockQuota *docketQuota
 
-type pulseQuotaRetries struct {
-	root, project, pulse string
-	observed             map[string]string
-	event                run.QuotaRetry
-	// A claimed CI repair cannot be continued by a new sweep. Later
-	// quota exhaustion yields, but must not issue a retry for that repair.
+// docketQuota journals a ride's quota deferral against the run it names,
+// so the floor holds that run until the retry time while other entries
+// ride (quotaWaitHold).
+type docketQuota struct {
+	root string
+	// A claimed CI repair cannot be continued by a later ride. Later quota
+	// exhaustion yields, but must not issue a retry for that repair.
 	repairClaimed bool
-}
-
-func newPulseQuotaRetries(root, project string) (*pulseQuotaRetries, error) {
-	idx, err := run.BuildJournalIndex(root)
-	if err != nil {
-		return nil, err
-	}
-	// Admission owns survey resolutions; the real pulse collector owns rides.
-	// Keeping resolved survey tokens here would journal the same resolution again
-	// when an admitted survey finishes without any deferred ride.
-	surveys, err := idx.SurveyRetries(root)
-	if err != nil {
-		return nil, err
-	}
-	q := &pulseQuotaRetries{root: root, project: project, observed: map[string]string{}}
-	for token, r := range idx.QuotaRetries {
-		_, survey := surveys[token]
-		if r.Project == project && !survey {
-			q.observed[token] = r.Fingerprint()
-		}
-	}
-	return q, nil
 }
 
 func quotaRetryTrailer(e run.QuotaRetry) (trailers.Block, error) {
@@ -54,96 +30,31 @@ func quotaRetryTrailer(e run.QuotaRetry) (trailers.Block, error) {
 	return trailers.Block{QuotaRetry: string(b)}, err
 }
 
-func (q *pulseQuotaRetries) record(d quotaDeferral, stderr io.Writer) error {
+// record commits the deferral as an empty journal commit on the run. A newer
+// deferral for the same run replaces it; one whose time has passed holds
+// nothing.
+func (q *docketQuota) record(d quotaDeferral, stderr io.Writer) error {
+	t := d.target
+	key := t.Project + "/" + t.Run
 	if q.repairClaimed {
-		moePrintf(stderr, "pulse: CI repair %s/%s stopped at %s for quota; claim remains spent — fresh operator input is required\n", d.target.Project, d.target.Run, d.target.Stage)
+		moePrintf(stderr, "docket: CI repair %s stopped at %s for quota; claim remains spent — fresh operator input is required\n", key, t.Stage)
 		return nil
 	}
-	e := q.event
-	e.Project, e.Token = q.project, q.project+"/"+q.pulse
-	e.Resolves = q.observed
-	if e.NotBefore.IsZero() || d.retryAt.Before(e.NotBefore) {
-		e.NotBefore = d.retryAt
-	}
-	e.Targets = append(append([]run.QuotaTarget(nil), e.Targets...), d.target)
-	if err := q.commit(e); err != nil {
-		return err
-	}
-	q.event = e
-	moePrintf(stderr, "pulse: deferred for quota — retry survey on the first heartbeat at or after %s\n", e.NotBefore.Format("2006-01-02 15:04:05 MST"))
-	return nil
-}
-
-func pulseSkipNote(reason string) string {
-	return "# Pulse\n\nSweep skipped — " + reason + ". No survey started.\nNo report; the previous pulse's report remains the baseline.\n"
-}
-
-func renderQuotaRetries(e run.QuotaRetry) string {
-	var b strings.Builder
-	b.WriteString("## Quota deferrals\n\n")
-	fmt.Fprintf(&b, "Fresh survey eligible on the first heartbeat at or after %s.\n\n", e.NotBefore.UTC().Format("2006-01-02 15:04:05 MST"))
-	for _, t := range e.Targets {
-		fmt.Fprintf(&b, "- %s/%s %s (%s) — %s\n", t.Project, t.Run, t.Stage, selectionLabel(t.Backend, t.Model), t.Reason)
-	}
-	return b.String()
-}
-
-// commit updates only the closed pulse's harness section. On failure restore
-// our bytes and staging so a failed record cannot dirty the whole journal.
-func (q *pulseQuotaRetries) commit(e run.QuotaRetry) error {
+	e := run.QuotaRetry{Project: t.Project, Token: key, NotBefore: d.retryAt, Targets: []run.QuotaTarget{t}}
 	block, err := quotaRetryTrailer(e)
 	if err != nil {
 		return err
 	}
-	block.Run, block.Project, block.Workflow, block.Consent = q.pulse, q.project, pulseWorkflow, walkConsent()
-	return repolock.With(q.root, repolock.Options{Purpose: "quota-retry", Run: q.project + "/" + q.pulse}, func() error {
-		entries, err := git.Status(q.root)
-		if err != nil {
-			return err
-		}
-		for _, entry := range entries {
-			if !entry.Untracked() {
-				return fmt.Errorf("journal has uncommitted changes at %s", entry.Path)
-			}
-		}
-		rel := run.ContentPath(q.project, q.pulse, pulseDoc)
-		path := filepath.Join(q.root, rel)
-		before, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		body := string(before)
-		if i := strings.Index(body, "\n## Quota deferrals\n"); i >= 0 {
-			body = body[:i]
-		}
-		if e.Token != "" {
-			body = strings.TrimRight(body, "\n") + "\n\n" + renderQuotaRetries(e)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			return err
-		}
-		err = run.Stage(q.root, rel)
-		if err == nil {
-			// A resolution changes scheduling evidence, not necessarily
-			// canvas bytes, so the journal event may be an empty commit.
-			err = git.Run(q.root, "commit", "--allow-empty", "-m", "Schedule quota retry for "+q.project+"/"+q.pulse+"\n\n"+block.String())
-		}
-		if err != nil {
-			restoreErr := os.WriteFile(path, before, 0o644)
-			resetErr := git.Run(q.root, "reset", "-q", "--", rel)
-			if restoreErr != nil || resetErr != nil {
-				return fmt.Errorf("%w (restore: %v; unstage: %v)", err, restoreErr, resetErr)
-			}
-		}
-		return err
+	block.Run, block.Project, block.Consent = t.Run, t.Project, walkConsent()
+	when := d.retryAt.Local().Format("2006-01-02 15:04:05 MST")
+	err = repolock.With(q.root, repolock.Options{Purpose: "quota-retry", Run: key}, func() error {
+		return git.Run(q.root, "commit", "--allow-empty", "-m",
+			fmt.Sprintf("Defer %s %s for quota until %s\n\n", key, t.Stage, when)+block.String())
 	})
-}
-
-func (q *pulseQuotaRetries) finish() error {
-	if len(q.observed) == 0 || q.event.Token != "" {
-		return nil
+	if err == nil {
+		moePrintf(stderr, "docket: %s deferred for quota — held until %s; other entries ride\n", key, when)
 	}
-	return q.commit(run.QuotaRetry{Project: q.project, Resolves: q.observed})
+	return err
 }
 
 // Genuine failures dominate quota pacing; interruption stops the walk.
@@ -152,7 +63,7 @@ func combinePulseExit(current, next int) int {
 		return next
 	}
 	// A yield to operator control is the operator's decision, not a
-	// failed ride: no backoff, and the sweep carries on.
+	// failed ride: no backoff.
 	if next == exitYielded {
 		return current
 	}

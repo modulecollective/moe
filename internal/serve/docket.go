@@ -1,0 +1,212 @@
+package serve
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/docket"
+	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/run"
+)
+
+// DocketView is the docket as the board shows it: every entry in order with
+// its walk state, and the content hash a post must carry back.
+type DocketView struct {
+	Hash    string
+	Summary string
+	Entries []DocketEntryView
+}
+
+// DocketEntryView is one entry: its ref, modifiers, state and reason.
+type DocketEntryView struct {
+	Ref    string
+	To     string
+	Blocks bool
+	State  string
+	Reason string
+}
+
+// DocketOp is one web post against the docket. Action is add, rm, up, down,
+// move or set. move places Ref before Before ("" for the end); set rewrites
+// the modifiers in place; add appends, or rewrites the modifiers of an
+// entry already there.
+type DocketOp struct {
+	Action string
+	Ref    string
+	To     string
+	Blocks bool
+	Before string
+}
+
+// docketSectionVM is the board's Docket section.
+type docketSectionVM struct {
+	Hash    string
+	Summary string
+	Entries []docketEntryVM
+	// Notice is the outcome of the last post that came back here: a stale
+	// hash, or a refusal.
+	Notice string
+	Error  string
+}
+
+type docketEntryVM struct {
+	DocketEntryView
+	Pos         int
+	URL         string
+	First, Last bool
+	// Row is the board row the entry stands in for, so its status,
+	// question and stage still show; nil when the board has none.
+	Row *dashRowVM
+}
+
+// docketNotices are the fixed outcomes a post redirects back with.
+var docketNotices = map[string]string{
+	"stale": "The docket changed since this page loaded, so nothing was written. This is the current docket.",
+}
+
+// newDocketSectionVM builds the section from the cli's view. notice is the
+// ?docket= query value of a redirect back from a post.
+func newDocketSectionVM(v DocketView, notice string) *docketSectionVM {
+	vm := &docketSectionVM{Hash: v.Hash, Summary: v.Summary}
+	if text, ok := docketNotices[notice]; ok {
+		vm.Notice = text
+	} else if notice != "" {
+		vm.Error = notice
+	}
+	for i, e := range v.Entries {
+		vm.Entries = append(vm.Entries, docketEntryVM{
+			DocketEntryView: e,
+			Pos:             i + 1,
+			URL:             "/run/" + e.Ref,
+			First:           i == 0,
+			Last:            i == len(v.Entries)-1,
+		})
+	}
+	return vm
+}
+
+// docketKeys is the set of refs on the docket, read from the file alone.
+// A docket that cannot be read hides nothing.
+func docketKeys(root string) map[string]bool {
+	out := map[string]bool{}
+	doc, err := docket.Read(root)
+	if err != nil {
+		return out
+	}
+	for _, e := range doc.Entries {
+		out[e.Key()] = true
+	}
+	return out
+}
+
+// takeDocketed moves the rows the Docket section shows onto its entries: a
+// docketed run or idea appears once, there, with the meta its bucket row
+// would have carried. That includes a docketed pushed run, which would
+// otherwise sit under Completed. It returns the rows left for the buckets.
+func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed map[string]bool) []dash.Row {
+	if len(docketed) == 0 {
+		return rows
+	}
+	at := map[string]int{}
+	for i, e := range vm.Entries {
+		at[e.Ref] = i
+	}
+	out := rows[:0:0]
+	for _, r := range rows {
+		key := r.Project + "/" + r.Run
+		if !docketed[key] {
+			out = append(out, r)
+			continue
+		}
+		if i, ok := at[key]; ok {
+			row := newDashRowVM(now, r)
+			vm.Entries[i].Row = &row
+		}
+	}
+	return out
+}
+
+// handleDocket applies one post. The form carries the hash the page was
+// rendered with; a stale hash writes nothing and sends the browser back to
+// the current docket with a notice. back is where to return: the board or
+// a run page.
+func (s *Server) handleDocket(w http.ResponseWriter, r *http.Request) {
+	if s.opts.EditDocket == nil {
+		http.Error(w, "docket not configured", http.StatusInternalServerError)
+		return
+	}
+	op := DocketOp{
+		Action: strings.TrimSpace(r.FormValue("action")),
+		Ref:    strings.TrimSpace(r.FormValue("ref")),
+		To:     strings.TrimSpace(r.FormValue("to")),
+		Blocks: r.FormValue("blocks") != "",
+		Before: strings.TrimSpace(r.FormValue("before")),
+	}
+	back := docketBack(r.FormValue("back"))
+	err := s.opts.EditDocket(r.FormValue("hash"), op)
+	switch {
+	case err == nil:
+		s.logf("docket %s %s", op.Action, op.Ref)
+		http.Redirect(w, r, back, http.StatusSeeOther)
+	case errors.Is(err, docket.ErrStale):
+		http.Redirect(w, r, withDocketNotice(back, "stale"), http.StatusSeeOther)
+	default:
+		s.logf("docket %s %s: %v", op.Action, op.Ref, err)
+		http.Redirect(w, r, withDocketNotice(back, err.Error()), http.StatusSeeOther)
+	}
+}
+
+// docketBack keeps a post's return inside this server: the board, or a run
+// page.
+func docketBack(v string) string {
+	rest, ok := strings.CutPrefix(v, "/run/")
+	if !ok {
+		return "/"
+	}
+	p, slug, ok := strings.Cut(rest, "/")
+	if !ok || !project.ValidID(p) || !run.ValidID(slug) {
+		return "/"
+	}
+	return v
+}
+
+// withDocketNotice adds the ?docket= outcome and lands on the section.
+func withDocketNotice(back, notice string) string {
+	frag := "#docket"
+	if back != "/" {
+		frag = "#actions"
+	}
+	return back + "?docket=" + url.QueryEscape(notice) + frag
+}
+
+// runDocketSlot is the run page's Docket action: add when the run or idea is
+// off the docket, remove when it is on. Only an open idea or a run the
+// machine may ride is offered; the write itself is the final check.
+func (s *Server) runDocketSlot(projectID, slug string, md *run.Metadata) (slotVM, bool) {
+	if s.opts.EditDocket == nil {
+		return slotVM{}, false
+	}
+	ref := projectID + "/" + slug
+	doc, err := docket.Read(s.opts.Root)
+	if err != nil {
+		return slotVM{}, false
+	}
+	back := "/run/" + ref
+	if docket.IndexOf(doc.Entries, ref) >= 0 {
+		return slotVM{ID: "docket", Label: "Undocket", Kind: "post", Href: "/docket", Title: undocketTip,
+			Hidden: []hiddenField{{"hash", doc.Hash}, {"action", "rm"}, {"ref", ref}, {"back", back}}}, true
+	}
+	slot := slotVM{ID: "docket", Label: "Docket", Kind: "post", Href: "/docket", Title: docketTip,
+		Hidden: []hiddenField{{"hash", doc.Hash}, {"action", "add"}, {"ref", ref}, {"back", back}}}
+	switch {
+	case md.Workflow == dash.IntentWorkflow:
+		return slotVM{}, false
+	case md.Status != run.StatusInProgress && md.Status != run.StatusPushed:
+		slot.Reason = "Only an open idea or an open or pushed run goes on the docket."
+	}
+	return slot, true
+}

@@ -21,8 +21,6 @@ import (
 type filing struct {
 	// Ref is `<project>/<id>` as the checked line resolved it.
 	Ref string
-	// Tag is the workflow tag on the line, "" for untagged.
-	Tag string
 	// Owner is the run doing the work — the promoted run, or the live
 	// owner the entry linked to. Nil for an idea not yet promoted.
 	Owner *run.Metadata
@@ -69,7 +67,7 @@ func runFilings(sc *pulseScan, md *run.Metadata) []filing {
 		if target == nil {
 			continue
 		}
-		f := filing{Ref: ref, Tag: m[3]}
+		f := filing{Ref: ref}
 		if target.Workflow == dash.IdeaWorkflow {
 			switch target.Status {
 			case run.StatusPromoted:
@@ -223,43 +221,14 @@ func dueFiling(sc *pulseScan, md *run.Metadata, stage string) *filing {
 	return nil
 }
 
-// firstStageAdmission is what lets a run rootDesignSettled calls
-// unsettled through the floor.
-type firstStageAdmission int
-
-const (
-	// admitNone: the operator holds the trigger.
-	admitNone firstStageAdmission = iota
-	// admitOneStage: the next stage only — a design-only spawn's seed
-	// turn, or one turn for an undelivered operator note.
-	admitOneStage
-	// admitResume: the prerequisite the blocked gate names has settled;
-	// the ride is the ordinary dynamic one from the first stage.
-	admitResume
-)
-
-// unsettledAdmission is the one answer the floor, the ride's bound and
-// the heartbeat's wake share for an unsettled run, so they cannot
-// disagree. turnClosed is rootDesignSettled's bit.
-//
-// The resume leg is the one way an operator-opened design proceeds
-// without an advance: the operator ran it, it parked itself on a filing
-// it names in its gate, and that filing settled. The design re-checks and
-// stamps its own gate; the harness stamps nothing. A design-only spawn is
-// left out — its brief was never the operator's design.
-func unsettledAdmission(sc *pulseScan, md *run.Metadata, turnClosed bool) (firstStageAdmission, *filing) {
-	if md.DesignOnly && !turnClosed {
-		return admitOneStage, nil
-	}
-	if !md.DesignOnly && turnClosed {
-		if f := firstStageDueFiling(sc, md); f != nil {
-			return admitResume, f
-		}
-	}
-	if pendingInputOnRun(sc.root, md) {
-		return admitOneStage, nil
-	}
-	return admitNone, nil
+// unsettledAdmission is the docket's admission: a first-stage run that
+// rootDesignSettled calls unsettled clears the floor's settled leg when it
+// is a docket entry, and on nothing else. A docketed run whose turn closed
+// with a gate that does not pass is still held, by the floor's gate-park
+// leg, until an operator commit on the run or a settled prerequisite its
+// gate names releases it.
+func unsettledAdmission(sc *pulseScan, md *run.Metadata) bool {
+	return sc.docketed[md.Project+"/"+md.ID]
 }
 
 // firstStageDueFiling is dueFiling at the workflow's first stage.
@@ -280,9 +249,6 @@ func (f filing) dueClause() string {
 // headless kickoff carries: what settled, and what the re-check owes.
 // Empty when the stage is not being resumed by a settled filing.
 func prerequisiteResumeKickoff(root string, md *run.Metadata, stage string) string {
-	if md.DesignOnly {
-		return ""
-	}
 	w, err := LookupWorkflow(md.Workflow)
 	if err != nil || len(w.Stages()) == 0 || w.Stages()[0] != stage {
 		return ""
@@ -335,11 +301,11 @@ func filingExitLines(root string, md *run.Metadata, stage string) string {
 			if f.Owner.Project+"/"+f.Owner.ID != f.Ref {
 				fmt.Fprintf(&b, "  now: %s/%s\n", f.Owner.Project, f.Owner.ID)
 			}
-		case f.Tag != "":
-			fmt.Fprintf(&b, "filed: %s (idea, tagged %s) — an armed serve promotes and rides it; now: moe %s new --from-idea %s\n",
-				f.Ref, f.Tag, f.Tag, f.Ref)
 		default:
-			fmt.Fprintf(&b, "filed: %s (idea, untagged — yours to promote); now: moe sdlc new --from-idea %s\n", f.Ref, f.Ref)
+			fmt.Fprintf(&b, "filed: %s (idea)\n", f.Ref)
+		}
+		if !sc.docketed[f.Ref] && (f.Owner == nil || !sc.docketed[f.Owner.Project+"/"+f.Owner.ID]) {
+			fmt.Fprintf(&b, "  docket it ahead of this run: moe docket add %s --before %s/%s\n", f.Ref, md.Project, md.ID)
 		}
 		if blocked && f.namedBy(names) {
 			named = true

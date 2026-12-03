@@ -17,7 +17,6 @@ import (
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/conversation/checkpoint"
 	"github.com/modulecollective/moe/internal/git"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -218,11 +217,11 @@ func (s *Store) Accept(requestID, text string, at time.Time) (Turn, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := project.EnsureRoot(s.Root, ""); err != nil {
-		return Turn{}, err
-	}
 	var result Turn
 	err := repolock.With(s.Root, repolock.Options{Purpose: "conversation-accept"}, func() error {
+		if err := bearJournal(s.Root); err != nil {
+			return err
+		}
 		head, state, err := s.snapshot()
 		if err != nil {
 			return err
@@ -400,6 +399,17 @@ type fileUpdate struct {
 }
 
 var removeCheckpoint = checkpoint.Remove
+
+// bearJournal gives an unborn journal its first commit, an empty one, so a
+// checkpoint has a HEAD to record and diff against. It commits nothing the
+// index holds: staged work stays staged.
+func bearJournal(root string) error {
+	unborn, err := git.UnbornHEAD(root)
+	if err != nil || !unborn {
+		return err
+	}
+	return git.Run(root, "commit", "--quiet", "--allow-empty", "--only", "-m", "Start the journal")
+}
 
 func commitFiles(root, msg string, updates []fileUpdate) error {
 	if err := checkpoint.Guard(root); err != nil {

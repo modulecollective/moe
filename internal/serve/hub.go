@@ -250,7 +250,6 @@ func (s *Server) boardSample() []byte {
 		Head     string
 		Statuses map[string]RunRowStatus
 		Panel    servePanelVM
-		Quota    string
 		Agent    agentVM
 		Inputs   int
 		Minute   string
@@ -261,7 +260,6 @@ func (s *Server) boardSample() []byte {
 		v.Statuses, _ = s.opts.RunStatuses("")
 	}
 	v.Panel = s.activity.panel(now.UTC())
-	v.Quota = s.pulseView(now, nil).Quota
 	v.Agent = defaultAgentView(s.opts.Root)
 	v.Inputs = s.openPingCount("")
 	v.Minute = dash.Clock(now)

@@ -26,7 +26,8 @@ type QuotaTarget struct {
 // or updates one survey admission or pulse ride obligation; Resolves names
 // only tokens observed by the invocation on entry. Replacing a token never grants stage execution.
 type QuotaRetry struct {
-	// Survey marks pre-mint admission, whose token and targets name no run.
+	// Survey marked a retired pulse survey's admission. Read so old
+	// journals parse; nothing acts on it.
 	Survey    bool          `json:"survey,omitempty"`
 	Project   string        `json:"project"`
 	Token     string        `json:"token,omitempty"`
@@ -44,15 +45,4 @@ func (r QuotaRetry) Fingerprint() string {
 	r.Resolves = nil
 	b, _ := json.Marshal(r)
 	return fmt.Sprintf("%x", sha256.Sum256(b))
-}
-
-// NextQuotaRetry returns the earliest outstanding obligation for a project.
-func (idx *JournalIndex) NextQuotaRetry(project string) time.Time {
-	var next time.Time
-	for _, r := range idx.QuotaRetries {
-		if r.Project == project && (next.IsZero() || r.NotBefore.Before(next)) {
-			next = r.NotBefore
-		}
-	}
-	return next
 }

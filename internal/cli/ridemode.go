@@ -55,16 +55,9 @@ func withRideMode(m rideMode) func() {
 	return func() { currentRideMode, rideWalkActive = prevMode, prevActive }
 }
 
-// clockInvoked says the heartbeat spawned this process, rather than the
-// operator typing its command. It is the one thing per-project modes
-// bind on: the mode caps what the *clock* may start, and everything the
-// operator types — bangs, stage verbs, and a hand-typed
-// `moe pulse new --dynamic` — runs in every mode.
-//
-// It needs its own bit because the heartbeat's child is spelled exactly
-// like the hand-typed command. `--dynamic` is consent, not authorship;
-// `--emit-run` is incidental slug plumbing that a future caller could
-// legitimately pass. So the child says so out loud, with `--heartbeat`.
+// clockInvoked says this process is the docket ride, rather than an
+// operator-typed stage. A clock turn yields to quota (stageCooldown)
+// instead of waiting in the foreground: the heartbeat comes back.
 //
 // Process state for the same reason currentRideMode is: one `moe`
 // process is one invocation, and who invoked it cannot differ between

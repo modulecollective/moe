@@ -115,13 +115,12 @@ func TestCodeSpansHTML(t *testing.T) {
 // Nit 3: the Board's line leads with the project counts and leaves
 // serve's own state to the nav; the footer that held the counts is gone.
 func TestBoardStatusLeadsWithProjectCounts(t *testing.T) {
-	s := pulseServer(t, true)
+	s := armedServer(t, true)
 	for _, path := range []string{"/", "/?live=1"} {
 		body := getBody(t, s, path)
 		status := htmlSection(t, body, `id="board-status" data-live>`, "</p>")
-		if !strings.HasPrefix(status, "1 project, 0 with active runs · Last sweep ") ||
-			!strings.Contains(status, `<a href="/run/_cabinet/pulse-7">_cabinet/pulse-7</a>`) {
-			t.Errorf("%s board status = %q, want counts then the last-sweep link", path, status)
+		if status != "1 project, 0 with active runs" {
+			t.Errorf("%s board status = %q, want the counts alone", path, status)
 		}
 		for _, serveState := range []string{`class="status"`, "Armed", "Next sweep", "Up "} {
 			if strings.Contains(status, serveState) {
@@ -141,10 +140,9 @@ func TestTooltipsAvoidInternalVocabulary(t *testing.T) {
 	texts := map[string]string{
 		"advanceTip":    advanceTip("build"),
 		"advanceAnyTip": advanceAnyTip,
-		"tagTip":        tagTip("sdlc"),
 		"closeRun":      closeRunTip, "closeCapture": closeCaptureTip,
 		"reopenIdea": reopenIdeaTip, "reopenIntent": reopenIntentTip,
-		"edit": editTip, "tagMenu": tagMenuTip, "untag": untagTip, "tagDesignOnly": tagDesignOnlyTip,
+		"edit": editTip, "docket": docketTip, "undocket": undocketTip,
 	}
 	for k, v := range tips {
 		texts["tips["+k+"]"] = v

@@ -15,7 +15,7 @@ func TestChoresStandingSection(t *testing.T) {
 		Runs:    []*run.Metadata{{Project: "moe", ID: "an-idea", Workflow: IdeaWorkflow, Status: run.StatusInProgress}},
 		Intents: []IntentInput{{Project: "moe", Slug: "north-star", Title: "Direction"}},
 		Chores: []ChoreInput{
-			{Project: "moe", Name: "a-judged", Status: "judged — pulse decides", Summary: "when docs change"},
+			{Project: "moe", Name: "a-judged", Status: "judged — review decides", Summary: "when docs change"},
 			{Project: "moe", Name: "z-due", Status: "due — cadence", Summary: "every 30d", Due: true},
 			{Project: "moe", Name: "b-idle", Status: "not due", Summary: "on *.go"},
 			{Project: "other", Name: "a-due", Status: "due — cadence", Due: true},
@@ -41,7 +41,7 @@ func TestChoresStandingSection(t *testing.T) {
 	if buckets[BucketIntents] != 1 || buckets[BucketChores] != 4 || buckets[BucketBacklog] != 1 {
 		t.Fatalf("buckets %v", buckets)
 	}
-	for key, want := range map[string]string{"moe/a-judged": "judged — pulse decides · when docs change", "moe/z-due": "due — cadence · every 30d"} {
+	for key, want := range map[string]string{"moe/a-judged": "judged — review decides · when docs change", "moe/z-due": "due — cadence · every 30d"} {
 		if notes[key] != want {
 			t.Fatalf("%s note %q, want %q", key, notes[key], want)
 		}

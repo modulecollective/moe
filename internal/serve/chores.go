@@ -29,8 +29,8 @@ type choreVM struct {
 	Cooldown string
 	// When is the judged family's prose due-condition, empty for a
 	// mechanical chore. Judged mirrors it as the flag the page branches
-	// on: a judged chore has no due/not-due answer to render — the pulse
-	// survey decides — so "not due" would misreport it as a schedule
+	// on: a judged chore has no due/not-due answer to render — a run's
+	// review decides — so "not due" would misreport it as a schedule
 	// that simply hasn't fired.
 	When   string
 	Judged bool

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/overrides"
@@ -84,8 +85,8 @@ type mergeFixture struct {
 	now   time.Time
 }
 
-// newMergeFixture is an auto project on the pr route with one pushed run
-// whose PR is green and mergeable at the head the journal recorded,
+// newMergeFixture is a project on the pr route with one docketed pushed
+// run whose PR is green and mergeable at the head the journal recorded,
 // which is also the clone's moe/<run> tip.
 func newMergeFixture(t *testing.T) *mergeFixture {
 	t.Helper()
@@ -100,6 +101,9 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 	enrollTestClone(t, root, "moe", "fix-ci")
 	f := &mergeFixture{root: root, clone: clone, now: time.Now()}
 	f.head = gittest.HeadSHA(t, clone)
+	// Docketed before the push record, which stays HEAD for the controls
+	// that amend it.
+	docketRuns(t, root, "moe/fix-ci")
 	gittest.Run(t, root, "commit", "--allow-empty", "-m", run.PushSubject("moe", "fix-ci", "")+"\n\n"+
 		trailers.Block{Run: "fix-ci", Project: "moe", Workflow: "sdlc", Document: "push", PR: repairURL, PRHead: f.head}.String())
 	f.gh = &fakeGitHub{state: "OPEN", head: f.head, mergeable: "MERGEABLE", verdicts: []string{"SUCCESS", "SKIPPED"}, rebase: true, squash: true, merge: true, mergeLands: true}
@@ -109,9 +113,10 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 	return f
 }
 
-// tick is one Due-shaped poll then projectDue at the fixture's clock, which each call advances
-// by one heartbeat.
-func (f *mergeFixture) tick(t *testing.T) (sweep bool, reason string) {
+// tick is Due's poll and merge legs at the fixture's clock, which each
+// call advances by one heartbeat. It returns the docket walk's reason for
+// the entry afterwards, over this tick's observation.
+func (f *mergeFixture) tick(t *testing.T) string {
 	t.Helper()
 	pj, err := project.Load(f.root, "moe")
 	if err != nil {
@@ -119,9 +124,17 @@ func (f *mergeFixture) tick(t *testing.T) (sweep bool, reason string) {
 	}
 	sc := mustPulseScan(t, f.root)
 	f.gate.pollPRs(sc, []*project.Metadata{pj}, &f.log)
-	sweep, _, reason = f.gate.projectDue(sc, pj, f.now)
+	f.gate.mergeGreen(sc, f.now, &f.log)
 	f.now = f.now.Add(5 * time.Minute)
-	return sweep, reason
+	doc, err := docket.Read(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := walkDocket(sc, doc.Entries, f.gate.docketTickPRs(sc))
+	if len(w.Items) == 0 {
+		return ""
+	}
+	return w.Items[0].Reason
 }
 
 func (f *mergeFixture) observed(t *testing.T) ownedPRChecks {
@@ -145,13 +158,13 @@ func (f *mergeFixture) advance(t *testing.T) {
 
 func TestHeartbeatMergesGreenPROnSecondTick(t *testing.T) {
 	f := newMergeFixture(t)
-	if _, _ = f.tick(t); len(f.gh.merges) != 0 {
+	if f.tick(t); len(f.gh.merges) != 0 {
 		t.Fatalf("first green tick merged: %v", f.gh.merges)
 	}
 	if hold := f.observed(t).MergeHold; hold != "" {
 		t.Fatalf("first green tick reported a hold: %s", hold)
 	}
-	sweep, reason := f.tick(t)
+	f.tick(t)
 	if len(f.gh.merges) != 1 {
 		t.Fatalf("second green tick: %d merge calls, want 1; log:\n%s", len(f.gh.merges), f.log.String())
 	}
@@ -159,31 +172,11 @@ func TestHeartbeatMergesGreenPROnSecondTick(t *testing.T) {
 	if got := f.gh.merges[0]; strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("merge args = %v, want %v", got, want)
 	}
-	if !sweep || reason != "an owned PR finished; reconciliation pending" {
-		t.Fatalf("merged PR did not wake reconcile: sweep=%t reason=%q", sweep, reason)
-	}
 	if got := f.observed(t); got.State != "MERGED" || got.MergeHold != "" {
 		t.Fatalf("tick observation after merge: %+v", got)
 	}
 	if !strings.Contains(f.log.String(), "heartbeat: merged moe/fix-ci's PR "+repairURL) {
 		t.Fatalf("merge not logged:\n%s", f.log.String())
-	}
-}
-
-func TestHeartbeatSurveyHoldDoesNotMergeGreenPR(t *testing.T) {
-	f := newMergeFixture(t)
-	holdHeartbeatSurvey(t, f.root)
-	before := gittest.HeadSHA(t, f.root)
-
-	for range 2 {
-		assertSurveyHeld(t, f.gate.Due(&f.log), "moe")
-		if p := f.observed(t); !p.green() {
-			t.Fatalf("fixture must poll green on both ticks: %+v", p)
-		}
-	}
-	if len(f.gh.merges) != 0 || f.gh.views != 2 || f.gh.state != "OPEN" || gittest.HeadSHA(t, f.root) != before {
-		t.Fatalf("held ticks did more than poll the open PR: merges=%v views=%d state=%s\n%s",
-			f.gh.merges, f.gh.views, f.gh.state, f.log.String())
 	}
 }
 
@@ -195,7 +188,13 @@ func TestHeartbeatMergeNegativeControls(t *testing.T) {
 		setup func(t *testing.T, f *mergeFixture)
 		hold  string
 	}{
-		{"paused project", func(t *testing.T, f *mergeFixture) { setProjectJSON(t, f.root, `"mode":"paused"`) }, ""},
+		{"not on the docket", func(t *testing.T, f *mergeFixture) {
+			gittest.WriteAndCommit(t, f.root, docket.FileName, "", "undocket fix-ci")
+		}, "run is not on the docket"},
+		{"not on the docket in a project a legacy mode calls auto", func(t *testing.T, f *mergeFixture) {
+			gittest.WriteAndCommit(t, f.root, docket.FileName, "", "undocket fix-ci")
+			setProjectJSON(t, f.root, `"mode":"auto"`)
+		}, "run is not on the docket"},
 		{"merge route", func(t *testing.T, f *mergeFixture) { setProjectJSON(t, f.root, `"ship":"merge"`) }, "project ships by merge"},
 		{"no recorded head", func(t *testing.T, f *mergeFixture) {
 			gittest.Run(t, f.root, "commit", "--amend", "--allow-empty", "-m", run.PushSubject("moe", "fix-ci", "")+"\n\n"+
@@ -350,11 +349,9 @@ func TestHeartbeatMergeRefusalHoldsThenRetries(t *testing.T) {
 	if got.State != "OPEN" || !strings.Contains(got.MergeHold, "base branch policy prohibits the merge") {
 		t.Fatalf("refusal not carried on the observation: %+v", got)
 	}
-	render := renderOwnedPRChecks(mustPulseScan(t, f.root), []ownedPRChecks{got})
-	if !strings.Contains(render, "  merge hold: GitHub refused the merge: ") {
-		t.Fatalf("render lacks the refusal:\n%s", render)
+	if reason := f.tick(t); !strings.Contains(reason, "is not merged: GitHub refused the merge: ") {
+		t.Fatalf("the docket does not say why the green PR waits: %q", reason)
 	}
-	f.tick(t)
 	if len(f.gh.merges) != 1 {
 		t.Fatal("retried inside the retry interval")
 	}
@@ -373,9 +370,9 @@ func TestHeartbeatMergeErrorButMergedIsMerged(t *testing.T) {
 	f.gh.mergeErr = errors.New("gh pr merge: context deadline exceeded")
 	f.gh.mergeLands = true
 	f.tick(t)
-	sweep, reason := f.tick(t)
-	if got := f.observed(t); got.State != "MERGED" || got.MergeHold != "" || !sweep || !strings.Contains(reason, "an owned PR finished") {
-		t.Fatalf("a merge GitHub reports as done was not treated as merged: %+v sweep=%t %q", got, sweep, reason)
+	f.tick(t)
+	if got := f.observed(t); got.State != "MERGED" || got.MergeHold != "" {
+		t.Fatalf("a merge GitHub reports as done was not treated as merged: %+v", got)
 	}
 }
 
@@ -386,99 +383,5 @@ func TestHeartbeatMergeAcceptedButStillOpen(t *testing.T) {
 	f.tick(t)
 	if got := f.observed(t).MergeHold; got != "GitHub accepted the merge but the PR is still open" {
 		t.Fatalf("hold = %q", got)
-	}
-}
-
-func TestRenderMergeHoldOnlyForGreen(t *testing.T) {
-	f := newMergeFixture(t)
-	f.gh.draft = true
-	sc := mustPulseScan(t, f.root)
-	green := gatherPRChecks("moe/fix-ci", repairURL)
-	if out := renderOwnedPRChecks(sc, []ownedPRChecks{green}); !strings.Contains(out, "  merge hold: PR is a draft\n") {
-		t.Fatalf("green held PR has no merge hold line:\n%s", out)
-	}
-	for _, verdicts := range [][]string{{"FAILURE"}, {"PENDING"}} {
-		f.gh.verdicts = verdicts
-		p := gatherPRChecks("moe/fix-ci", repairURL)
-		if out := renderOwnedPRChecks(sc, []ownedPRChecks{p}); strings.Contains(out, "merge hold") {
-			t.Fatalf("%v PR printed a merge hold:\n%s", verdicts, out)
-		}
-	}
-}
-
-// TestRenderMergeHoldFromSessionWorktree is the survey's shape: its scan
-// is rooted at the pulse's session worktree, which has no .moe/ of its
-// own, so mergeHold must resolve the clone and the run-owner lock under
-// sc.local, the canonical root.
-func TestRenderMergeHoldFromSessionWorktree(t *testing.T) {
-	f := newMergeFixture(t)
-	pulseSess, err := session.Open(f.root, "moe", "the-pulse", "pulse")
-	if err != nil {
-		t.Fatal(err)
-	}
-	green := gatherPRChecks("moe/fix-ci", repairURL)
-	if !green.green() {
-		t.Fatalf("precondition: fixture PR is not green: %+v", green)
-	}
-
-	// Negative control: left at its default, local is the worktree, and
-	// the clone lookup fails exactly as the reported survey did.
-	sc := mustPulseScan(t, pulseSess.WorktreePath)
-	if out := renderOwnedPRChecks(sc, []ownedPRChecks{green}); !strings.Contains(out, "merge hold: could not find the run's clone") {
-		t.Fatalf("worktree scan without a canonical local root did not reproduce the false hold:\n%s", out)
-	}
-
-	sc = mustPulseScan(t, pulseSess.WorktreePath)
-	sc.local = f.root
-	if out := renderOwnedPRChecks(sc, []ownedPRChecks{green}); strings.Contains(out, "merge hold") {
-		t.Fatalf("mergeable PR printed a merge hold from the worktree scan:\n%s", out)
-	}
-
-	h, err := runowner.Acquire(f.root, "moe", "fix-ci")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { h.Release() })
-	if out := renderOwnedPRChecks(sc, []ownedPRChecks{green}); !strings.Contains(out, "  merge hold: run is owned by an active moe invocation") {
-		t.Fatalf("owner held under the canonical root shows no hold from the worktree scan:\n%s", out)
-	}
-}
-
-// TestPulseSurveyKickoffResolvesCloneFromCanonicalRoot drives a real
-// survey turn with a fake agent over the merge fixture, so the prompt
-// builder's own wiring of sc.local is what the kickoff renders through.
-func TestPulseSurveyKickoffResolvesCloneFromCanonicalRoot(t *testing.T) {
-	f := newMergeFixture(t)
-	t.Setenv("NO_COLOR", "1")
-	argv := filepath.Join(t.TempDir(), "argv")
-	fakeClaudeOnPath(t, `#!/bin/sh
-printf '%s\n' "$@" > `+argv+`
-prompt=
-next=0
-for a in "$@"; do
-  if [ "$next" = "1" ]; then prompt=$a; next=0; fi
-  case "$a" in --append-system-prompt) next=1 ;; esac
-done
-canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
-ticks=$(printf '\140\140\140')
-printf '%s\n' '# Pulse' '' '## Gate' '' "${ticks}json" '{"status":"ok"}' "$ticks" > "$canvas"
-exit 0
-`)
-	var out, errb bytes.Buffer
-	if code := runPulseSurvey(f.root, "moe", "", nil, &out, &errb); code != 0 {
-		t.Fatalf("pulse exit=%d stderr=%s", code, errb.String())
-	}
-	b, err := os.ReadFile(argv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	kickoff := string(b)
-	if !strings.Contains(kickoff, "moe/fix-ci — "+repairURL) {
-		t.Fatalf("kickoff lacks the owned PR's checks block:\n%s", kickoff)
-	}
-	// The stage guidance names "`merge hold:`" itself; the rendered
-	// line is indented under its PR.
-	if strings.Contains(kickoff, "\n  merge hold: ") {
-		t.Fatalf("kickoff printed a merge hold for a mergeable PR:\n%s", kickoff)
 	}
 }

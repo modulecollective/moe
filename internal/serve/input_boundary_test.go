@@ -13,7 +13,6 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/project"
-	"github.com/modulecollective/moe/internal/run"
 )
 
 // These inputs were already rejected before canonical selection. Exercise
@@ -30,9 +29,7 @@ func TestFormBoundariesRejectHostileValuesWithoutWriting(t *testing.T) {
 		path, field, valid, metadata string
 	}{
 		{"/agent", "agent", "codex", overrides.FileName},
-		{"/projects/alpha/mode", "mode", "paused", "projects/alpha/project.json"},
 		{"/projects/alpha/ship", "ship", "merge", "projects/alpha/project.json"},
-		{"/run/alpha/my-idea/tag", "workflow", "sdlc", "projects/alpha/runs/my-idea/run.json"},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			path := filepath.Join(root, tc.metadata)
@@ -67,13 +64,12 @@ func TestFormBoundariesRejectHostileValuesWithoutWriting(t *testing.T) {
 }
 
 func TestProjectFormSelectionsCommitCanonicalValues(t *testing.T) {
-	s := modeServer(t)
+	s := gitPanelServer(t)
 	root := s.opts.Root
 	for _, tc := range []struct {
 		field  string
 		values []string
 	}{
-		{"mode", []string{"paused", "auto"}},
 		{"ship", []string{"merge", "pr"}},
 	} {
 		for _, value := range tc.values {
@@ -88,12 +84,9 @@ func TestProjectFormSelectionsCommitCanonicalValues(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				stored := md.Mode
-				if tc.field == "ship" {
-					stored = md.Ship
-				}
+				stored := md.Ship
 				want := value
-				if value == "auto" || value == "pr" {
+				if value == "pr" {
 					want = ""
 				}
 				if stored != want {
@@ -140,54 +133,6 @@ func TestAgentFormSelectionsUseRegistryAndReset(t *testing.T) {
 		}
 		head := gittest.HeadSHA(t, root)
 		if rec := postForm(t, s, "/agent", form); rec.Code != http.StatusSeeOther || gittest.HeadSHA(t, root) != head {
-			t.Fatalf("duplicate changed HEAD or failed: %d %s", rec.Code, rec.Body.String())
-		}
-	}
-}
-
-func TestTagWorkflowSelectsConfiguredNames(t *testing.T) {
-	s := newTestServer(t, Options{Root: t.TempDir(), TagWorkflows: []string{"custom", "sdlc"}})
-	for input, want := range map[string]string{"": "custom", "custom": "custom", "sdlc": "sdlc"} {
-		if got, ok := s.tagWorkflow(input); !ok || got != want {
-			t.Fatalf("tagWorkflow(%q)=%q, %v; want %q, true", input, got, ok, want)
-		}
-	}
-	if got, ok := s.tagWorkflow("unknown"); ok || got != "" {
-		t.Fatalf("unknown workflow=%q, %v", got, ok)
-	}
-	s.opts.TagWorkflows = nil
-	if got, ok := s.tagWorkflow(""); ok || got != "" {
-		t.Fatalf("unconfigured default=%q, %v", got, ok)
-	}
-}
-
-func TestIdeaTagFormSelectionsCommitCanonicalValues(t *testing.T) {
-	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	gittest.Commit(t, root, "seed idea")
-	s := newTestServer(t, Options{Root: root})
-	for _, form := range []url.Values{
-		{}, // absent workflow selects the configured default
-		{"workflow": {" \tsdlc\n"}},
-		{"workflow": {"sdlc"}, "design_only": {"1"}},
-	} {
-		if rec := postForm(t, s, "/run/alpha/my-idea/tag", form.Encode()); rec.Code != http.StatusSeeOther {
-			t.Fatalf("%v: %d %s", form, rec.Code, rec.Body.String())
-		}
-		md, err := run.Load(root, "alpha", "my-idea")
-		only := form.Get("design_only") == "1"
-		if err != nil || md.PromoteTo != "sdlc" || md.DesignOnly != only {
-			t.Fatalf("%v: metadata=%+v, err=%v", form, md, err)
-		}
-		want := "Tag idea alpha/my-idea (sdlc)"
-		if only {
-			want = "Tag idea alpha/my-idea (sdlc, design only)"
-		}
-		if got := gittest.Output(t, root, "log", "-1", "--format=%s"); got != want {
-			t.Fatalf("commit subject=%q, want %q", got, want)
-		}
-		head := gittest.HeadSHA(t, root)
-		if rec := postForm(t, s, "/run/alpha/my-idea/tag", form.Encode()); rec.Code != http.StatusSeeOther || gittest.HeadSHA(t, root) != head {
 			t.Fatalf("duplicate changed HEAD or failed: %d %s", rec.Code, rec.Body.String())
 		}
 	}

@@ -10,7 +10,6 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/runopen"
 )
 
 func seedParkedRun(t *testing.T, root, slug string) *run.Metadata {
@@ -292,49 +291,6 @@ func TestInputAddReadsStdin(t *testing.T) {
 	}
 }
 
-// The kickoff block is two lists: what the operator pushed and what the
-// board asked.
-func TestPendingInputBlock(t *testing.T) {
-	root := spawnFixture(t)
-	seedParkedRun(t, root, "pushed")
-	seedParkedRun(t, root, "asked")
-	addOn(t, root, "moe", "pushed", "Use the streaming path.\nIt is already benchmarked.")
-	askOn(t, root, "moe", "asked", "Which compatibility policy?")
-
-	got := pendingInputBlock(&pulseScan{root: root}, "moe")
-	for _, want := range []string{
-		"`moe/pushed` — Use the streaming path.",
-		"`moe/asked` — Which compatibility policy?",
-		"don't treat one as waiting on input",
-		"stops nothing",
-		"a run parked at a spent review asked",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("block missing %q:\n%s", want, got)
-		}
-	}
-	// Only the first line of a multi-line note: the run's own turn gets
-	// the rest.
-	if strings.Contains(got, "already benchmarked") {
-		t.Fatalf("block relays the whole note:\n%s", got)
-	}
-	// The survey has no ask form; the block reports questions, it must
-	// not coach the survey on asking them.
-	for _, coach := range []string{"do not ask", "second question"} {
-		if strings.Contains(got, coach) {
-			t.Fatalf("block coaches asking (%q):\n%s", coach, got)
-		}
-	}
-}
-
-func TestPendingInputBlockEmptyOnAQuietBoard(t *testing.T) {
-	root := spawnFixture(t)
-	seedParkedRun(t, root, "quiet")
-	if got := pendingInputBlock(&pulseScan{root: root}, "moe"); got != "" {
-		t.Fatalf("block = %q, want empty", got)
-	}
-}
-
 // The wiring, end to end through the real session machinery: a note
 // reaches the turn's prompt, the turn's success stamps it delivered as
 // its own journal commit, and the *next* turn's prompt no longer carries
@@ -471,36 +427,4 @@ func readPromptDump(t *testing.T, path string) []string {
 func commitExists(t *testing.T, root, trailer string) bool {
 	t.Helper()
 	return strings.Contains(gittest.Output(t, root, "log", "--format=%B"), trailer)
-}
-
-// A note on a tagged idea is not the survey's to weigh: the harness
-// promotes the idea on the next dynamic sweep and the promotion carries
-// the note onto the run. So the entry drops out of the waiting list —
-// and with nothing else live, the whole block does. A note on an
-// untagged idea stays, as the operator's inbox it always was.
-func TestPendingInputBlockLeavesOutTaggedIdeas(t *testing.T) {
-	root := spawnFixture(t)
-	if _, err := run.New(root, "moe", run.Options{ID: "an-idea", Workflow: "idea"}); err != nil {
-		t.Fatal(err)
-	}
-	addOn(t, root, "moe", "an-idea", "Do the design pass and park for me to look.")
-
-	sc, ok := newPulseScan(root)
-	if !ok {
-		t.Fatalf("newPulseScan(%q) failed", root)
-	}
-	if got := pendingInputBlock(sc, "moe"); !strings.Contains(got, "`moe/an-idea`") {
-		t.Fatalf("block dropped a note on an untagged idea:\n%s", got)
-	}
-
-	if err := runopen.TagIdea(root, "moe", "an-idea", "sdlc", false); err != nil {
-		t.Fatal(err)
-	}
-	sc, ok = newPulseScan(root)
-	if !ok {
-		t.Fatalf("newPulseScan(%q) failed", root)
-	}
-	if got := pendingInputBlock(sc, "moe"); got != "" {
-		t.Fatalf("block = %q, want empty — the tagged idea's note rides its promotion", got)
-	}
 }

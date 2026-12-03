@@ -105,7 +105,6 @@ func TestHeartbeatReapPreservesResumedOwner(t *testing.T) {
 		t.Run(fmt.Sprintf("machine=%v", machine), func(t *testing.T) {
 			s := reapCandidate(t)
 			g := newHeartbeatGate(s.Root)
-			g.surveyed[s.Project] = "already surveyed"
 			var log bytes.Buffer
 			finish := pauseSelectedReap(t, g, &log)
 			previousWalk := rideWalkActive
@@ -180,9 +179,6 @@ func assertSkippedReap(t *testing.T, g *heartbeatGate, log *bytes.Buffer, head s
 	if got := mustReadReapFile(t, filepath.Join(g.root, run.Dir("tele", "work"), "run.json")); !bytes.Equal(got, metadata) {
 		t.Error("skipped reaper changed run metadata or wrote a tombstone")
 	}
-	if g.surveyed["tele"] != "already surveyed" {
-		t.Error("skipped reaper cleared surveyed cursor")
-	}
 	if strings.Contains(log.String(), "landed dead machine session") || strings.Contains(log.String(), "reaped unfinished machine session") {
 		t.Errorf("skipped reaper logged success: %s", log)
 	}
@@ -196,7 +192,6 @@ func TestHeartbeatReapRechecksCandidate(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			s := reapCandidate(t)
 			g := newHeartbeatGate(s.Root)
-			g.surveyed[s.Project] = "already surveyed"
 			head := gittest.HeadSHA(t, s.Root)
 			metadata := mustReadReapFile(t, filepath.Join(s.Root, run.Dir(s.Project, s.Run), "run.json"))
 			claimPath := session.ClaimPath(s.Root, s.Project, s.Run, s.Doc)
@@ -273,7 +268,6 @@ func TestHeartbeatReapRechecksCandidate(t *testing.T) {
 func TestHeartbeatReapLockedListingFailure(t *testing.T) {
 	s := reapCandidate(t)
 	g := newHeartbeatGate(s.Root)
-	g.surveyed[s.Project] = "already surveyed"
 	head := gittest.HeadSHA(t, s.Root)
 	metadata := mustReadReapFile(t, filepath.Join(s.Root, run.Dir(s.Project, s.Run), "run.json"))
 	claimPath := session.ClaimPath(s.Root, s.Project, s.Run, s.Doc)

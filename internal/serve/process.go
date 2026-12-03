@@ -15,16 +15,15 @@ const childTailBytes = 8 << 10
 
 // child carries outcomes only; each host owns its process resources.
 type child struct {
-	id         string
-	host       string
-	job        string
-	started    time.Time
-	dispatched bool
-	done       chan struct{} // a known exit, available to read-only snapshots
-	settled    chan struct{} // callbacks and immediate host retirement have finished
-	exitErr    error
-	tailMu     sync.Mutex
-	tailBuf    []byte
+	id      string
+	host    string
+	job     string
+	started time.Time
+	done    chan struct{} // a known exit, available to read-only snapshots
+	settled chan struct{} // callbacks and immediate host retirement have finished
+	exitErr error
+	tailMu  sync.Mutex
+	tailBuf []byte
 }
 
 // jobHost is private to serve: scheduling never inspects process ownership.

@@ -20,8 +20,7 @@ func bindPromotionOrigin(projectID, ideaSlug string, opts PromoteOptions, origin
 	}
 	return origin.Bind(struct {
 		Kind, Project, Idea, Workflow, FirstStage, Workspace, Agent, SpawnedBy, Consent string
-		DesignOnly                                                                      bool
-	}{"promote", projectID, ideaSlug, opts.Workflow, opts.FirstStage, opts.Workspace, opts.Agent, opts.SpawnedBy, opts.Consent, opts.DesignOnly})
+	}{"promote", projectID, ideaSlug, opts.Workflow, opts.FirstStage, opts.Workspace, opts.Agent, opts.SpawnedBy, opts.Consent})
 }
 
 // PromoteWithOrigin retains promotion's three ordinary journal commits, each
@@ -56,7 +55,7 @@ func PromoteWithOrigin(root, projectID, ideaSlug string, opts PromoteOptions, st
 		destination, err = run.New(root, projectID, run.Options{
 			IDBase: ideaSlug, Workflow: opts.Workflow, Workspace: opts.Workspace, Agent: opts.Agent,
 			SeedDocs: map[string]string{opts.FirstStage: seed}, SubjectFrom: "idea " + ideaSlug,
-			SpawnedBy: opts.SpawnedBy, DesignOnly: opts.DesignOnly, Intent: src.Intent, Trailers: bound,
+			SpawnedBy: opts.SpawnedBy, Intent: src.Intent, Trailers: bound,
 		})
 		return err
 	})

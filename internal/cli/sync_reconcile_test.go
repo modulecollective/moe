@@ -407,7 +407,7 @@ func TestReconcileSkipsNonPushedRuns(t *testing.T) {
 // Driven through reconcileAtPulse rather than the walk directly,
 // because the pulse is where the lock used to be: the walk called bare
 // has never held one.
-func TestReconcileAtPulseHoldsNoLockDuringGitHubCalls(t *testing.T) {
+func TestReconcilePushedRunsHoldsNoLockDuringGitHubCalls(t *testing.T) {
 	f := newReconcileFixture(t, run.StatusPushed)
 	f.addChore("deps", "go.mod")
 	spy := fakeGh(t, map[string]string{
@@ -417,9 +417,8 @@ func TestReconcileAtPulseHoldsNoLockDuringGitHubCalls(t *testing.T) {
 	probeLockDuringGh(t, f.root)
 
 	var stdout, stderr bytes.Buffer
-	reconcileAtPulse(f.root, f.projectID, nil /*pi*/, &stdout, &stderr)
-	if stderr.Len() != 0 {
-		t.Fatalf("stderr=%s", stderr.String())
+	if _, err := reconcilePushedRuns(f.root, f.projectID, reconcileVia{}, &stdout, &stderr); err != nil || stderr.Len() != 0 {
+		t.Fatalf("err=%v stderr=%s", err, stderr.String())
 	}
 	if md := f.reload(); md.Status != run.StatusMerged {
 		t.Fatalf("status = %q, want merged — the walk never ran", md.Status)

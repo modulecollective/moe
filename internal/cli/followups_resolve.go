@@ -51,7 +51,7 @@ func resolveFollowup(root, sourceProject, sourceRun string, fu parsedFollowup, b
 		return matches[0], true, nil
 	}
 	tr.FollowupKey = key
-	md, err = createIdea(root, fu.project, fu.slug, body, fu.promoteTo, tr)
+	md, err = createIdea(root, fu.project, fu.slug, body, tr)
 	return md, false, err
 }
 

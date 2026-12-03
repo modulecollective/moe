@@ -89,8 +89,8 @@ MoE's memory improves through a few explicit channels:
   A `<project>/` prefix on the followup slug routes the promoted idea to that
   project's backlog. A checked line records extraction. A design that files
   a prerequisite and names it in its blocked gate can resume when that filing
-  settles. See [Proposed work and the next
-  run](workflows.md#proposed-work-and-the-next-run).
+  settles. See [Chores, reviews and a red
+  branch](workflows.md#chores-reviews-and-a-red-branch).
 - The idea backlog holds work that is worth remembering but not ready for a
   full run.
 - Ask about current work or request a run in the [MoE
@@ -120,8 +120,7 @@ markdown:
 - Project digital-twin documents point the agent at recorded intent, each by
   absolute path and line count.
 - Open project intents supply standing direction and goals: each one's title,
-  opening paragraph and canvas path. The pulse and the intent workflow get the
-  full bodies, and the pulse gets every project's.
+  opening paragraph and canvas path. The intent workflow gets the full bodies.
 - The project's knowledge index, when one exists, is named by path and size.
 - Operator input — prose pushed at the run, or a question and your answer — is
   delivered to that run's next stage prompt.

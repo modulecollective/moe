@@ -66,7 +66,7 @@ func newChoreFlags(fs *flag.FlagSet) choreFlags {
 		trigger:  fs.String("trigger", "", "path glob whose change makes the chore due"),
 		cadence:  fs.String("cadence", "", "interval after which the chore is due (e.g. 30d, 12h)"),
 		cooldown: fs.String("cooldown", "", "minimum time between runs"),
-		when:     fs.String("when", "", "prose due-condition the pulse judges (exclusive with trigger and cadence)"),
+		when:     fs.String("when", "", "prose due-condition a run's review judges (exclusive with trigger and cadence)"),
 		workflow: fs.String("workflow", "", "workflow the chore's runs use (default sdlc)"),
 	}
 }

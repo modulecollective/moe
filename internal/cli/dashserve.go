@@ -7,9 +7,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/overrides"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
-	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/sync"
 )
@@ -46,7 +44,6 @@ const (
 // of the dash renders. A dashboard that refused to draw because a monitor
 // file was truncated would have the priorities backwards.
 type serveState struct {
-	quota    run.SurveyAdmission
 	pause    overrides.State
 	pauseErr error
 	snap     serve.ActivitySnapshot
@@ -56,13 +53,6 @@ type serveState struct {
 	// rows below it must not disagree about whether the process is
 	// still there.
 	live serveLiveness
-	// modes counts the projects the operator has capped, read straight
-	// from project.json rather than out of the snapshot. Serve only
-	// rewrites serve.json on its own events, so waiting for a mode flip to
-	// appear there would leave `moe project mode` invisible on the board
-	// until the next tick — minutes of the board disagreeing with
-	// the command the operator just ran.
-	modes dash.ModeCounts
 	// ahead is how many commits local main holds that origin doesn't,
 	// read from git at render rather than out of the snapshot. The
 	// snapshot says what serve's pusher did; this says whether anything
@@ -80,13 +70,10 @@ type serveState struct {
 func readServeState(root string) serveState {
 	snap, ok, err := serve.ReadActivitySnapshot(root)
 	pause, pauseErr := overrides.Read(root)
-	st := serveState{quota: surveyAdmissionState(root), pause: pause, pauseErr: pauseErr, snap: snap, ok: ok, err: err, live: serveDead}
+	st := serveState{pause: pause, pauseErr: pauseErr, snap: snap, ok: ok, err: err, live: serveDead}
 	if ok {
 		st.live = probeLiveness(snap)
 	}
-	// Warn-only, like the snapshot read above it: an unreadable projects/
-	// costs the banner its mode counts, not the frame.
-	st.modes = projectModeCounts(root)
 	// Same terms — an unanswerable ahead-count costs the origin item, not
 	// the frame. A `rev-list --count` against local refs, beside the git
 	// the dash already runs to gather.
@@ -95,23 +82,6 @@ func readServeState(root string) serveState {
 	// path fails loudly on the same error.
 	st.paused, _ = git.PausedOperation(root)
 	return st
-}
-
-// projectModeCounts tallies the projects the operator has capped. Zero
-// on an all-auto board, which is what keeps the banner's tail unchanged
-// for an operator who has never set a mode.
-func projectModeCounts(root string) dash.ModeCounts {
-	mds, _, err := project.List(root)
-	if err != nil {
-		return dash.ModeCounts{}
-	}
-	var counts dash.ModeCounts
-	for _, md := range mds {
-		if project.ModeOf(md) == project.ModePaused {
-			counts.Paused++
-		}
-	}
-	return counts
 }
 
 // probeLiveness decides what the pid probe is worth here.
@@ -209,7 +179,7 @@ func (s serveState) serveCluster(now time.Time) string {
 		next = dash.HumanDuration(max(s.snap.NextTick.Sub(now), 0))
 	}
 	return dash.ServeCluster(s.snap.Armed, dash.HumanDuration(now.Sub(s.snap.Started)),
-		s.snap.Host, next, s.modes, s.failing(now))
+		s.snap.Host, next, s.failing(now))
 }
 
 // pushItem reports the current origin queue. Only a live or unknown serve

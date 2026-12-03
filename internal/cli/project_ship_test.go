@@ -78,7 +78,7 @@ func TestProjectListShowsShip(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
 	line := strings.TrimSpace(out.String())
-	if !strings.HasPrefix(line, "moe\tauto\tmerge\t") {
-		t.Errorf("list row should carry id, mode, ship: %q", line)
+	if !strings.HasPrefix(line, "moe\tmerge\t") {
+		t.Errorf("list row should carry id, ship: %q", line)
 	}
 }

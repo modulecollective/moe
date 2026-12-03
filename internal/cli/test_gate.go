@@ -52,6 +52,10 @@ func reviewStageGate(root string, md *run.Metadata) (bool, error) {
 	if followups, present := sections["Followups filed"]; present && !testSectionFilled(followups) {
 		return false, nil
 	}
+	// A `serves` naming anything but an open intent holds the gate.
+	if reviewServesProblem(root, md, canvas) != "" {
+		return false, nil
+	}
 	return true, nil
 }
 

@@ -17,13 +17,11 @@ const spentHint = "Reply with direction for one more review turn, or close the r
 func TestIntentsAndChoresMoveToTheProjectHub(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
-	seedProject(t, root, "_cabinet")
 	now := time.Now()
 	rows := []dash.Row{
 		{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Stage: "build", Bucket: dash.BucketActiveRuns, When: now},
 		{Project: "alpha", Run: "ship-faster", Bucket: dash.BucketIntents, Note: "Ship faster"},
 		{Project: "alpha", Run: "readme-refresh", Bucket: dash.BucketChores, Note: "weekly"},
-		{Project: "_cabinet", Run: "level-up", Bucket: dash.BucketIntents, Note: "Level up"},
 	}
 	gather := func(project string) ([]dash.Row, int, int, []int, error) {
 		if project == "" {
@@ -63,10 +61,6 @@ func TestIntentsAndChoresMoveToTheProjectHub(t *testing.T) {
 		body := getBody(t, s, path)
 		assertInOrder(t, path, body, `<section id="intents"`, "ship-faster", `<section id="chores"`, "readme-refresh", `<section id="active"`, "fix-it", `<section id="backlog"`)
 		assertInOrder(t, path+" capture actions", body, `href="/intent/new?project=alpha"`, `href="/projects/alpha/chores/new"`, `href="/idea/new?project=alpha"`)
-	}
-	cabinet := getBody(t, s, "/projects/_cabinet")
-	if !strings.Contains(htmlSection(t, cabinet, `<section id="intents"`, "</section>"), `href="/run/_cabinet/level-up"`) {
-		t.Errorf("the _cabinet hub should list the top-level intents")
 	}
 }
 

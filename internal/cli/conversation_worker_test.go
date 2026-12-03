@@ -16,7 +16,6 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/stylesheet"
 	"github.com/modulecollective/moe/internal/transcript"
 )
@@ -69,9 +68,6 @@ func conversationWorkerFixture(t *testing.T) (*conversation.Store, *conversation
 	t.Helper()
 	t.Setenv("MOE_FORCE_AGENT", "")
 	root := gittest.InitSeeded(t)
-	if err := project.EnsureRoot(root, ""); err != nil {
-		t.Fatal(err)
-	}
 	gittest.WriteAndCommit(t, root, stylesheet.FileName, `conversation.turn {agent:claude;model-claude:chosen-model;model-codex:chosen-model;}`, "conversation policy")
 	f := &conversationTestAgent{found: true}
 	oldAgent, oldQuota, oldNow := conversationAgent, readConversationQuota, conversationNow

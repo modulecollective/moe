@@ -45,15 +45,14 @@ var interruptedJournalOperation = conversation.ActionResult{
 }
 
 type openIdeaRequest struct {
-	Project   string `json:"project"`
-	Slug      string `json:"slug"`
-	Body      string `json:"body"`
-	Automatic string `json:"automatic"`
+	Project string `json:"project"`
+	Slug    string `json:"slug"`
+	Body    string `json:"body"`
 }
 
 var openIdeaOperation = sharedMutation("open_idea",
-	"Open an ordinary idea on an explicit request. Leave automatic unset unless requested. sdlc licenses normal automatic work and design limits it to design.",
-	properties{"project": textProperty, "slug": textProperty, "body": textProperty, "automatic": enumProperty("none", "sdlc", "design")},
+	"Open an ordinary idea on an explicit request. An idea starts nothing; docket_add puts it in the machine's order.",
+	properties{"project": textProperty, "slug": textProperty, "body": textProperty},
 	[]string{"project", "slug", "body"}, func(q openIdeaRequest) (string, error) { return qualifiedTarget(q.Project, q.Slug) },
 	conversationOpenIdea)
 
@@ -65,15 +64,6 @@ func conversationOpenIdea(ctx context.Context, root string, q openIdeaRequest, _
 		return conversation.ActionResult{}, refusal.Mark(errors.New("idea body is empty"))
 	}
 	opts := run.Options{IDBase: q.Slug, Workflow: dash.IdeaWorkflow, SeedDocs: map[string]string{dash.IdeaDocID: q.Body}, Trailers: trailers.Block{Workflow: dash.IdeaWorkflow}}
-	switch q.Automatic {
-	case "", "none":
-	case "sdlc":
-		opts.PromoteTo = "sdlc"
-	case "design":
-		opts.PromoteTo, opts.DesignOnly = "sdlc", true
-	default:
-		return conversation.ActionResult{}, refusal.Mark(errors.New("invalid automatic idea scope"))
-	}
 	md, found, err := runopen.FindOpenOrigin(root, q.Project, opts, origin)
 	if err != nil {
 		return conversation.ActionResult{}, err

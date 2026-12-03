@@ -125,28 +125,6 @@ func TestCloseCaptureCommitFailureRestores(t *testing.T) {
 	}
 }
 
-func TestTagIdeaCommitFailureRestoresAndRefusesPromoted(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# one\n")
-	failCommits(t, root)
-	if err := TagIdea(root, "alpha", "my-idea", "sdlc", true); err == nil {
-		t.Fatal("tag with a failing commit succeeded")
-	}
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil || md.PromoteTo != "" || md.DesignOnly {
-		t.Fatalf("after failed tag: %+v, %v", md, err)
-	}
-	gittest.Run(t, root, "config", "--unset", "core.hooksPath")
-	md.Status = run.StatusPromoted
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Commit(t, root, "promote")
-	if err := TagIdea(root, "alpha", "my-idea", "sdlc", false); !errors.Is(err, ErrNotTaggableIdea) {
-		t.Fatalf("tag of promoted idea = %v", err)
-	}
-	gittest.Run(t, root, "config", "core.hooksPath", t.TempDir()) // cleanup's --unset needs a value
-}
-
 // Both staged and working bytes must survive a refusal: the journal
 // refuses the unsettled target before any commit (journal condition 5).
 func TestCaptureRefusalPreservesStagedAndUnstaged(t *testing.T) {
@@ -158,9 +136,6 @@ func TestCaptureRefusalPreservesStagedAndUnstaged(t *testing.T) {
 	}{
 		{"edit", "staged change differs from HEAD", run.ContentPath("alpha", "my-idea", "idea"), func(root string) error {
 			return EditCapture(root, "alpha", "my-idea", "# mine\n")
-		}},
-		{"tag", "staged change differs from HEAD", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {
-			return TagIdea(root, "alpha", "my-idea", "sdlc", false)
 		}},
 		{"close", "staged change differs from HEAD", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {
 			return CloseCapture(root, "alpha", "my-idea")

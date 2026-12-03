@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/modulecollective/moe/internal/dash"
@@ -286,4 +287,12 @@ func intentTitle(root, projectID, slug string) string {
 		}
 	}
 	return slug
+}
+func sortRunsByKey(mds []*run.Metadata) {
+	sort.Slice(mds, func(i, j int) bool {
+		if mds[i].Project != mds[j].Project {
+			return mds[i].Project < mds[j].Project
+		}
+		return mds[i].ID < mds[j].ID
+	})
 }

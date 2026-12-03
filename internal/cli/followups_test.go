@@ -80,33 +80,17 @@ func TestMarkHarvested(t *testing.T) {
 	}
 }
 
-func TestParseFollowupsWorkflowTag(t *testing.T) {
-	body := []byte("- [ ] `cleanup-foo` (sdlc) — Clean up foo\n")
+// A parenthesised workflow tag is the retired licence: it still parses, so
+// an older canvas harvests, and it is dropped, so the idea it files is a
+// plain one the operator dockets when they want it worked.
+func TestParseFollowupsWorkflowTagIsDropped(t *testing.T) {
+	body := []byte("- [ ] `cleanup-foo` (sdlc) — Clean up foo\n- [ ] `other` (nosuchflow) — Other\n")
 	_, todo, err := parseFollowups(body, "tele")
 	if err != nil {
 		t.Fatalf("parseFollowups: %v", err)
 	}
-	if len(todo) != 1 || todo[0].promoteTo != "sdlc" {
-		t.Fatalf("parsed followups = %+v, want promoteTo=sdlc", todo)
-	}
-}
-
-func TestParseFollowupsRejectsInvalidWorkflowTags(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		tag  string
-	}{
-		{"unknown", "missing-workflow"},
-		{"non-chainable", "idea"},
-		{"no-stages", "chain"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			body := []byte("- [ ] `cleanup-foo` (" + tc.tag + ") — Clean up foo\n")
-			_, _, err := parseFollowups(body, "tele")
-			if err == nil || !strings.Contains(err.Error(), "line 1") {
-				t.Fatalf("tag %q error = %v, want line-numbered refusal", tc.tag, err)
-			}
-		})
+	if len(todo) != 2 || todo[0].slug != "cleanup-foo" || todo[0].title != "Clean up foo" || todo[1].title != "Other" {
+		t.Fatalf("parsed followups = %+v", todo)
 	}
 }
 
@@ -117,7 +101,10 @@ func TestParseLoreRejectsWorkflowTag(t *testing.T) {
 	}
 }
 
-func TestSDLCClosePersistsFollowupWorkflowTag(t *testing.T) {
+// A followup still written with the retired (sdlc) tag files a plain idea:
+// nothing starts it until the operator dockets it. The audit line keeps
+// the text as written.
+func TestSDLCCloseFilesATaggedFollowupAsAPlainIdea(t *testing.T) {
 	root := seedCloseFixture(t, "tele", "ship-it", "sdlc", run.StatusInProgress)
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
@@ -131,8 +118,8 @@ func TestSDLCClosePersistsFollowupWorkflowTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if idea.PromoteTo != "sdlc" {
-		t.Fatalf("idea PromoteTo = %q, want sdlc", idea.PromoteTo)
+	if idea.Workflow != "idea" || idea.PromoteTo != "" || idea.DesignOnly {
+		t.Fatalf("tagged followup filed %+v, want a plain idea", idea)
 	}
 	if got := readFollowups(t, root, "tele", "ship-it"); !strings.Contains(got, "`cleanup-foo` (sdlc) —") {
 		t.Fatalf("audit line lost workflow tag:\n%s", got)

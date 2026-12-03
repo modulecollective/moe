@@ -9,7 +9,6 @@ package serve
 // the kind is never there.
 
 import (
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -99,8 +98,8 @@ func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 			edit.Reason = "Only an open " + noun + " can be edited."
 		}
 		out := []slotVM{edit}
-		if md.Workflow == dash.IdeaWorkflow {
-			out = append(out, s.tagSlot(base, md))
+		if slot, ok := s.runDocketSlot(projectID, slug, md); ok {
+			out = append(out, slot)
 		}
 		closeSlot := slotVM{ID: "close", Label: "Close", Kind: "post", Href: base + "/close", Title: closeCaptureTip, Destructive: true}
 		switch md.Status {
@@ -147,6 +146,9 @@ func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 	if ui.Control {
 		out = append(out, controlSlots(base, status)...)
 	}
+	if slot, ok := s.runDocketSlot(projectID, slug, md); ok && !ui.Perpetual {
+		out = append(out, slot)
+	}
 	if ui.Close && !ui.Perpetual {
 		c := slotVM{ID: "close", Label: "Close", Kind: "post", Href: base + "/close", Title: closeRunTip, Destructive: true}
 		if !open {
@@ -158,40 +160,6 @@ func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 }
 
 func sentenceLower(s string) string { return strings.ReplaceAll(s, "_", " ") }
-
-// tagSlot is an idea's licence: a menu of the workflows it may be tagged
-// for, with or without the design-only narrowing, and Untag once tagged.
-func (s *Server) tagSlot(base string, md *run.Metadata) slotVM {
-	slot := slotVM{ID: "tag", Label: "Tag", Kind: "menu", Title: tagMenuTip}
-	if md.PromoteTo != "" {
-		slot.Label = "Tagged"
-		slot.Title = "Tagged " + md.PromoteTo
-		if md.DesignOnly {
-			slot.Title += ", design only"
-		}
-	}
-	if md.Status != run.StatusInProgress {
-		slot.Reason = "Only an open idea can be tagged."
-		return slot
-	}
-	if len(s.opts.TagWorkflows) == 0 && md.PromoteTo == "" {
-		slot.Reason = "No workflow accepts tagged ideas."
-		return slot
-	}
-	for _, wf := range s.opts.TagWorkflows {
-		current := wf == md.PromoteTo
-		if !current || md.DesignOnly {
-			slot.Menu = append(slot.Menu, menuItemVM{Label: wf, Href: base + "/tag?workflow=" + url.QueryEscape(wf), Title: tagTip(wf)})
-		}
-		if !current || !md.DesignOnly {
-			slot.Menu = append(slot.Menu, menuItemVM{Label: wf + ", design only", Href: base + "/tag?workflow=" + url.QueryEscape(wf) + "&design_only=1", Title: tagDesignOnlyTip})
-		}
-	}
-	if md.PromoteTo != "" {
-		slot.Menu = append(slot.Menu, menuItemVM{Label: "Untag", Href: base + "/untag", Title: untagTip})
-	}
-	return slot
-}
 
 // controlSlots are the run-control positions: pause or resume, hand off,
 // park, finish, and hold or release merge. Availability is the observation's

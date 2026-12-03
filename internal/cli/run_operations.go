@@ -9,7 +9,6 @@ import (
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -191,9 +190,6 @@ var openParkedSDLCOperation = sharedMutation("", "Create a parked sdlc run with 
 			return interruptedJournalOperation, nil
 		}
 		if err := ctx.Err(); err != nil {
-			return conversation.ActionResult{}, err
-		}
-		if err := project.RequireRunnable(q.Project, "sdlc"); err != nil {
 			return conversation.ActionResult{}, err
 		}
 		if err := requireProject(root, q.Project); err != nil {

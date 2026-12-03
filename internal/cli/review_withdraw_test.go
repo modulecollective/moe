@@ -189,10 +189,6 @@ exit "$MOE_TEST_REVIEW_EXIT"
 	}
 	const otherQuestion = "Which data store?"
 	askOn(t, root, "tele", "still-asking", otherQuestion)
-	block := pendingInputBlock(&pulseScan{root: root}, "tele")
-	if strings.Contains(block, qualified) || !strings.Contains(block, otherQuestion) {
-		t.Fatalf("pulse kickoff input = %q", block)
-	}
 	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
 	if err != nil || len(snap.Questions) != 1 || snap.Questions["tele/still-asking"] != otherQuestion {
 		t.Fatalf("dashboard questions = %v, err = %v", snap.Questions, err)

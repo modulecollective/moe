@@ -16,7 +16,6 @@ import (
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
-	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
@@ -271,10 +270,6 @@ type ProvHop struct {
 	// renders no consent word rather than guessing one.
 	Agent   bool
 	Consent string
-	// Why is the reason the spawner recorded for this run (a pulse gate's
-	// spawn entry). Empty when unrecoverable — an old pulse, an edited
-	// canvas — which degrades to a hop with no reason, never an error.
-	Why string
 }
 
 // gatherProvenance reads the run's origin story. A missing callback or a
@@ -428,75 +423,6 @@ func (s *Server) handleCaptureReopen(w http.ResponseWriter, r *http.Request) {
 			s.logf("reopen %s %s: %v", noun, id, err)
 			http.Error(w, "reopen "+noun+": "+err.Error(), http.StatusInternalServerError)
 		}
-		return
-	}
-	http.Redirect(w, r, "/run/"+projectID+"/"+slug, http.StatusSeeOther)
-}
-
-// handleIdeaTag stamps a workflow tag onto an in-progress idea. The
-// workflow rides the chip's query string (`?workflow=sdlc`) and is
-// resolved against Options.TagWorkflows; an absent value takes that
-// list's default. `design_only=1` alongside it narrows the licence to
-// one design turn — the second chip, same route, because it is the same
-// write. Journal-only — the tag is a licence a later sweep spends, it
-// starts nothing here.
-func (s *Server) handleIdeaTag(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	name := strings.TrimSpace(r.FormValue("workflow"))
-	wf, ok := s.tagWorkflow(name)
-	if !ok {
-		http.Error(w, "tag idea: unknown workflow "+strconv.Quote(name), http.StatusBadRequest)
-		return
-	}
-	s.setIdeaTag(w, r, wf, r.FormValue("design_only") == "1")
-}
-
-// tagWorkflow resolves a submitted (or query-string) workflow name
-// against Options.TagWorkflows. An empty name falls back to the first
-// entry — the list's default — so a stale page that POSTs without the
-// field keeps working.
-func (s *Server) tagWorkflow(name string) (string, bool) {
-	if name == "" && len(s.opts.TagWorkflows) > 0 {
-		return s.opts.TagWorkflows[0], true
-	}
-	for _, workflow := range s.opts.TagWorkflows {
-		if workflow == name {
-			return workflow, true
-		}
-	}
-	return "", false
-}
-
-// handleIdeaUntag clears an idea's workflow tag — the per-idea pause.
-// It clears the design-only narrowing with it: untag is the removal of
-// the whole licence, not of one of its halves.
-func (s *Server) handleIdeaUntag(w http.ResponseWriter, r *http.Request) {
-	s.setIdeaTag(w, r, "", false)
-}
-
-// setIdeaTag is the body both tag routes share. An idea already in the
-// requested state comes back as run.ErrNothingToCommit, which is a
-// success: a double-tap on the chip is a no-op, not a 500.
-func (s *Server) setIdeaTag(w http.ResponseWriter, r *http.Request, workflow string, designOnly bool) {
-	projectID := r.PathValue("project")
-	slug := r.PathValue("slug")
-	id := projectID + "/" + slug
-
-	err := runopen.TagIdea(s.opts.Root, projectID, slug, workflow, designOnly)
-	switch {
-	case err == nil, errors.Is(err, run.ErrNothingToCommit):
-	case errors.Is(err, run.ErrRunNotFound):
-		http.Error(w, "no such run: "+id, http.StatusNotFound)
-		return
-	case errors.Is(err, runopen.ErrNotTaggableIdea), errors.Is(err, run.ErrDirtyWorkingTree), journal.IsRefusal(err):
-		http.Error(w, "tag idea: "+err.Error(), http.StatusConflict)
-		return
-	default:
-		s.logf("tag idea %s: %v", id, err)
-		http.Error(w, "tag idea: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, "/run/"+projectID+"/"+slug, http.StatusSeeOther)

@@ -14,7 +14,6 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
-	"github.com/modulecollective/moe/internal/project"
 )
 
 func TestAgentControlAndRefreshWithoutArming(t *testing.T) {
@@ -63,7 +62,7 @@ func TestAgentControlAndRefreshWithoutArming(t *testing.T) {
 	if body := setting(); !strings.Contains(body, "overrides.json") {
 		t.Fatalf("malformed record hidden: %s", body)
 	}
-	if c, _ := s.children.get("heartbeat:_cabinet"); c != nil {
+	if c, _ := s.children.get("heartbeat:docket"); c != nil {
 		t.Fatal("setting spawned a child")
 	}
 }
@@ -85,9 +84,9 @@ func TestTemporaryAgentDoesNotFreezeRexLaunchArguments(t *testing.T) {
 	fake := newFakeRex(t)
 	fake.reply("run", `{"block_ids":["block:A"]}`, 0)
 	fake.reply("wait", `{"exit_code":0}`, 0)
-	s := rexServer(t, fake, Options{Root: root, MoeBin: "/bin/true", Heartbeat: &fakeHeartbeat{due: []string{"_cabinet"}}})
+	s := rexServer(t, fake, Options{Root: root, MoeBin: "/bin/true", Heartbeat: &fakeHeartbeat{due: []string{DocketSubject}}})
 	s.heartbeatTick()
-	c, ok := s.children.get("heartbeat:_cabinet")
+	c, ok := s.children.get("heartbeat:docket")
 	if !ok {
 		t.Fatal("Rex child missing")
 	}
@@ -99,7 +98,7 @@ func TestTemporaryAgentDoesNotFreezeRexLaunchArguments(t *testing.T) {
 			if strings.Contains(call, "--agent") || strings.Contains(call, "MOE_FORCE_AGENT=") {
 				t.Fatalf("temporary choice frozen into host arguments: %s", call)
 			}
-			if !strings.Contains(call, " pulse new --dynamic --heartbeat --emit-run ") {
+			if !strings.Contains(call, " docket ride --emit-run ") {
 				t.Fatalf("wrong child: %s", call)
 			}
 		}
@@ -182,15 +181,11 @@ func TestHeaderObservationTracksExceptions(t *testing.T) {
 				}
 				return htmlSection(t, body, `<div id="nav-status" data-live>`, "</div>")
 			}
-			if err := project.SetMode(root, "alpha", project.ModePaused); err != nil {
-				t.Fatal(err)
-			}
-			if got := observe(); !strings.Contains(got, "1 paused · 1 unpushed") {
+			gittest.Run(t, root, "commit", "--allow-empty", "-q", "-m", "one")
+			if got := observe(); !strings.Contains(got, "1 unpushed") {
 				t.Fatal(got)
 			}
-			if err := project.SetMode(root, "alpha", project.ModeAuto); err != nil {
-				t.Fatal(err)
-			}
+			gittest.Run(t, root, "commit", "--allow-empty", "-q", "-m", "two")
 			if got := observe(); strings.Contains(got, "paused") || !strings.Contains(got, "2 unpushed") {
 				t.Fatal(got)
 			}

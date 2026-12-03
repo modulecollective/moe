@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/modulecollective/moe/internal/git"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -48,7 +47,7 @@ import (
 // is SHARED with lore via parseChecklist; lore re-narrows it by
 // rejecting any `/` or workflow tag (see parseLore) rather than
 // forking a parser.
-var followupOpenRE = regexp.MustCompile("^(\\s*-\\s+\\[\\s\\]\\s+)`((?:_cabinet/[a-z0-9][a-z0-9-]*|[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?))`(?:\\s+\\(([a-z0-9][a-z0-9-]*)\\))?\\s+—\\s*(.*?)\\s*$")
+var followupOpenRE = regexp.MustCompile("^(\\s*-\\s+\\[\\s\\]\\s+)`((?:[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?))`(?:\\s+\\(([a-z0-9][a-z0-9-]*)\\))?\\s+—\\s*(.*?)\\s*$")
 
 // followupCheckboxRE detects any list item that looks like a checkbox,
 // open or done. Used to flag malformed unchecked entries that don't
@@ -67,17 +66,16 @@ var followupDoneRE = regexp.MustCompile(`^\s*-\s+\[[xX]\]`)
 // audit trail there — but the run page has to pull the resolved slug
 // back out of them to link each promoted entry to where it landed.
 // Kept beside its sibling so the two stay one grammar.
-var followupDoneCaptureRE = regexp.MustCompile("^(\\s*-\\s+\\[[xX]\\]\\s+)`((?:_cabinet/[a-z0-9][a-z0-9-]*|[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?))`(?:\\s+\\(([a-z0-9][a-z0-9-]*)\\))?\\s+—\\s*(.*?)\\s*$")
+var followupDoneCaptureRE = regexp.MustCompile("^(\\s*-\\s+\\[[xX]\\]\\s+)`((?:[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?))`(?:\\s+\\(([a-z0-9][a-z0-9-]*)\\))?\\s+—\\s*(.*?)\\s*$")
 
 // parsedFollowup is one harvest candidate plucked from followups.md.
 type parsedFollowup struct {
-	lineIdx   int    // zero-based index into the raw line slice
-	rawSlug   string // exactly as on the line ("claudia/foo" or "foo") — mark-rewrite + dedup key
-	project   string // resolved target project: explicit prefix, else current project
-	slug      string // bare base slug handed to createIdea ("foo", pre-disambiguation)
-	promoteTo string // optional workflow tag persisted on the harvested idea
-	title     string // title to embed in the new idea's H1
-	body      string // optional dedented body markdown; "" means no body
+	lineIdx int    // zero-based index into the raw line slice
+	rawSlug string // exactly as on the line ("claudia/foo" or "foo") — mark-rewrite + dedup key
+	project string // resolved target project: explicit prefix, else current project
+	slug    string // bare base slug handed to createIdea ("foo", pre-disambiguation)
+	title   string // title to embed in the new idea's H1
+	body    string // optional dedented body markdown; "" means no body
 }
 
 // parseFollowups scans body and returns the lines (split on '\n') plus
@@ -111,41 +109,18 @@ func parseFollowups(body []byte, currentProject string) (lines []string, todo []
 		if i := strings.IndexByte(e.slug, '/'); i >= 0 {
 			project, slug = e.slug[:i], e.slug[i+1:]
 		}
-		if e.promoteTo != "" {
-			if err := validatePromoteTag(e.promoteTo); err != nil {
-				return nil, nil, fmt.Errorf("line %d: follow-up %w", e.lineIdx+1, err)
-			}
-		}
+		// A parenthesised workflow tag is the retired licence: accepted so
+		// a turn that straddles the upgrade loses no entry, and discarded.
 		todo = append(todo, parsedFollowup{
-			lineIdx:   e.lineIdx,
-			rawSlug:   e.slug,
-			project:   project,
-			slug:      slug,
-			promoteTo: e.promoteTo,
-			title:     e.title,
-			body:      e.body,
+			lineIdx: e.lineIdx,
+			rawSlug: e.slug,
+			project: project,
+			slug:    slug,
+			title:   e.title,
+			body:    e.body,
 		})
 	}
 	return lines, todo, nil
-}
-
-// validatePromoteTag vets a workflow tag destined for a run's
-// PromoteTo: registered, chainable, and carrying a stage ladder to
-// walk. Shared by the two surfaces that mint a tag — the followups
-// grammar at close (`(sdlc)` after the slug) and `moe idea tag` — so a
-// tag the operator can type is exactly a tag a filer can write.
-//
-// Messages are phrased to compose after a caller's noun ("line 4:
-// follow-up " + msg).
-func validatePromoteTag(tag string) error {
-	wf, err := LookupWorkflow(tag)
-	if err != nil {
-		return fmt.Errorf("workflow tag %q is not registered", tag)
-	}
-	if !operatorCascades(tag) || len(wf.Stages()) == 0 {
-		return fmt.Errorf("workflow tag %q is not a staged, chainable workflow", tag)
-	}
-	return nil
 }
 
 // isIndentedBody reports whether line qualifies as body content for the
@@ -264,13 +239,6 @@ func harvestFollowups(root, projectID, runID, workflow string, progressed *bool)
 			for _, fu := range todo {
 				if checked[fu.project] {
 					continue
-				}
-				if fu.project == project.RootID {
-					created, err := project.EnsureRootLocked(root, trailers.Block{Consent: walkConsent()}.String())
-					if err != nil {
-						return nil, nil, fmt.Errorf("line %d: %w", fu.lineIdx+1, err)
-					}
-					*progressed = *progressed || created
 				}
 				if err := requireProject(root, fu.project); err != nil {
 					return nil, nil, fmt.Errorf("line %d: %w", fu.lineIdx+1, err)

@@ -11,15 +11,51 @@
   </div>
 </header>
 {{template "board_sections" .}}
+{{if .Docket}}<script defer src="/static/docket.js"></script>{{end}}
 {{template "shell_close" $.Shell}}{{end}}
-{{define "board_status"}}<p class="status-line" id="board-status" data-live>{{.ProjectCount}} project{{if ne .ProjectCount 1}}s{{end}}, {{.ActiveProjects}} with active runs{{with .Status.LastRun}} · Last sweep <a href="/run/{{.}}">{{.}}</a> {{$.Status.LastWhen}}{{end}}{{with .Status.Quota}} · {{.}}{{end}}</p>{{end}}
+{{define "board_status"}}<p class="status-line" id="board-status" data-live>{{.ProjectCount}} project{{if ne .ProjectCount 1}}s{{end}}, {{.ActiveProjects}} with active runs</p>{{end}}
 {{define "board_sections"}}
+{{with .Docket}}{{template "docketsection" .}}{{end}}
 {{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
 {{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "No ideas waiting")}}
 {{template "completedsection" .Completed}}
 {{template "completedjs"}}
 {{end}}
 {{define "dash.html:live"}}{{with .Page}}{{template "board_status" .}}
+{{with .Docket}}{{template "docketsection" .}}{{end}}
 {{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
 {{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "No ideas waiting")}}
 {{template "completedsection" .Completed}}{{end}}{{end}}
+{{define "docketsection"}}<section id="docket" data-live>
+  <div class="section-head"><h2>Docket{{if .Entries}}<span class="n">{{len .Entries}}</span>{{end}}</h2></div>
+  {{with .Notice}}<p class="docket-notice" role="status">{{.}}</p>{{end}}
+  {{with .Error}}<p class="docket-notice failed" role="alert">{{.}}</p>{{end}}
+  {{if .Summary}}<p class="status-line">{{.Summary}}</p>{{end}}
+  {{if .Entries}}<ol class="rows docket-rows" data-hash="{{.Hash}}">{{range .Entries}}
+    <li class="row docket-row" draggable="true" data-ref="{{.Ref}}">
+      <span class="docket-pos">{{.Pos}}</span>
+      <a class="slug" href="{{.URL}}">{{.Ref}}</a>
+      <span class="docket-state {{.State}}">{{.State}}</span>
+      {{if .To}}<span class="badge">to:{{.To}}</span>{{end}}{{if .Blocks}}<span class="badge">blocks</span>{{end}}
+      {{with .Reason}}<span class="note docket-reason">{{.}}</span>{{end}}
+      {{with .Row}}{{template "rowbody" .}}{{end}}
+      <span class="docket-actions">
+        <form method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="up"><input type="hidden" name="ref" value="{{.Ref}}"><button class="btn small" type="submit" title="Move up"{{if .First}} disabled{{end}}>Up</button></form>
+        <form method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="down"><input type="hidden" name="ref" value="{{.Ref}}"><button class="btn small" type="submit" title="Move down"{{if .Last}} disabled{{end}}>Down</button></form>
+        <details class="slot"><summary class="btn small" title="Stop the ride after a stage, or hold every later entry until this one leaves">Modifiers</summary>
+          <form class="slot-menu slot-text" method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="set"><input type="hidden" name="ref" value="{{.Ref}}">
+            <label>to <input type="text" name="to" value="{{.To}}" placeholder="stage"></label>
+            <label><input type="checkbox" name="blocks" value="1"{{if .Blocks}} checked{{end}}> blocks</label>
+            <button class="btn primary small" type="submit">Set</button></form></details>
+        <form method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="rm"><input type="hidden" name="ref" value="{{.Ref}}"><button class="btn small danger" type="submit" title="Take this off the docket. A ride in flight keeps going.">Remove</button></form>
+      </span>
+    </li>{{end}}
+  </ol>
+  <form id="docket-move" method="post" action="/docket" hidden><input type="hidden" name="hash" value="{{.Hash}}"><input type="hidden" name="action" value="move"><input type="hidden" name="ref" value=""><input type="hidden" name="before" value=""></form>
+  {{else}}<p class="empty">The docket is empty — the machine starts nothing.</p>{{end}}
+  <form class="docket-add" method="post" action="/docket"><input type="hidden" name="hash" value="{{.Hash}}"><input type="hidden" name="action" value="add">
+    <label>Add <input type="text" name="ref" placeholder="project/slug" required></label>
+    <label>to <input type="text" name="to" placeholder="stage"></label>
+    <label><input type="checkbox" name="blocks" value="1"> blocks</label>
+    <button class="btn small" type="submit">Add</button></form>
+</section>{{end}}

@@ -446,7 +446,7 @@ func TestConversationRexLostLaunchAcknowledgmentIsAdoptedUnderSameID(t *testing.
 		t.Fatal(err)
 	}
 	child, ok := s.children.get(conversationChildPrefix + l.ID)
-	if !ok || child.job != "block:original" || child.dispatched {
+	if !ok || child.job != "block:original" {
 		t.Fatalf("same job not adopted: %+v", child)
 	}
 	got, err := store.ReadLaunch(l.ID)

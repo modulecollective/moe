@@ -111,42 +111,15 @@ func TestPromoteOpenSuccessorStaysFlat(t *testing.T) {
 	}
 }
 
-// TestTaggedIdeaNoteNamesItsWorkflow: a tag is the machine's license to
-// start an idea, and the backlog note is where the operator's eye
-// already lands — so the tag rides there rather than hiding in
-// run.json. Untagged ideas read exactly as before, which is the fence
-// staying visible from across the room.
-func TestTaggedIdeaNoteNamesItsWorkflow(t *testing.T) {
+// TestLegacyTaggedIdeaNoteIsPlain: a retired workflow tag left in an
+// idea's run.json licenses nothing, so the board does not show it.
+func TestLegacyTaggedIdeaNoteIsPlain(t *testing.T) {
 	runs := []*run.Metadata{
-		{ID: "licensed", Project: "p", Workflow: IdeaWorkflow, Status: run.StatusInProgress, PromoteTo: "sdlc"},
-		{ID: "fenced", Project: "p", Workflow: IdeaWorkflow, Status: run.StatusInProgress},
+		{ID: "legacy", Project: "p", Workflow: IdeaWorkflow, Status: run.StatusInProgress, PromoteTo: "sdlc", DesignOnly: true},
 	}
-	when := map[string]time.Time{
-		"p/licensed": time.Now().UTC().Add(-2 * time.Hour),
-		"p/fenced":   time.Now().UTC().Add(-1 * time.Hour),
-	}
+	when := map[string]time.Time{"p/legacy": time.Now().UTC().Add(-2 * time.Hour)}
 	byKey, _ := buildPromote(t, runs, when, nil, nil)
-
-	if got := byKey["p/licensed"].Note; got != "idea:capture → sdlc" {
-		t.Fatalf("tagged idea note = %q, want %q", got, "idea:capture → sdlc")
-	}
-	if got := byKey["p/fenced"].Note; got != "idea:capture" {
-		t.Fatalf("untagged idea note = %q, want %q", got, "idea:capture")
-	}
-}
-
-// TestDesignOnlyTaggedIdeaNoteSaysSo: a design-only tag is a narrower
-// licence — one design turn, then a hold — and the board is where a
-// survey reads which bar to apply to a slug. Without it the note can't
-// tell "ship this" from "think about this", and neither can the eye.
-func TestDesignOnlyTaggedIdeaNoteSaysSo(t *testing.T) {
-	runs := []*run.Metadata{
-		{ID: "briefed", Project: "p", Workflow: IdeaWorkflow, Status: run.StatusInProgress, PromoteTo: "sdlc", DesignOnly: true},
-	}
-	when := map[string]time.Time{"p/briefed": time.Now().UTC().Add(-2 * time.Hour)}
-	byKey, _ := buildPromote(t, runs, when, nil, nil)
-
-	if got, want := byKey["p/briefed"].Note, "idea:capture → sdlc, design only"; got != want {
-		t.Fatalf("design-only idea note = %q, want %q", got, want)
+	if got := byKey["p/legacy"].Note; got != "idea:capture" {
+		t.Fatalf("legacy tagged idea note = %q, want idea:capture", got)
 	}
 }

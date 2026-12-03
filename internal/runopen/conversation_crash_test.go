@@ -85,7 +85,7 @@ func TestConversationRunDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
 			if mode == "open-project" {
 				// This ordinary writer commits the existing index, unlike the
 				// scoped input writer. Recovery must precede its first read.
-				if err := repolock.With(root, repolock.Options{Purpose: "project-mode"}, func() error { return project.SetMode(root, "alpha", project.ModePaused) }); err != nil {
+				if err := repolock.With(root, repolock.Options{Purpose: "project-ship"}, func() error { return project.SetShip(root, "alpha", project.ShipMerge) }); err != nil {
 					t.Fatal(err)
 				}
 				if paths := gittest.Output(t, root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"); paths != "projects/alpha/project.json" {

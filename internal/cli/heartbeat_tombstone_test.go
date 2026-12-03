@@ -65,7 +65,7 @@ func TestReapStampsATombstone(t *testing.T) {
 	s, tip := deadMachineSession(t, root, "moe", slug, "design")
 
 	g := newHeartbeatGate(root)
-	dueDecisions(t, g, testTick)
+	dueDecisions(t, g, 0)
 
 	if git.HasRef(root, "refs/heads/"+s.Branch) {
 		t.Fatal("session branch survived the reap")
@@ -112,25 +112,6 @@ func TestReapStampsATombstone(t *testing.T) {
 	}
 }
 
-// TestReapLandsATombstoneWithoutWedgingTheTick: the reap's own commit
-// moves the journal, and the gate must read that as ordinary machine
-// motion — the freed thread still gets swept in the same tick, which is
-// the recovery the reap exists to enable.
-func TestReapTombstoneStillFreesTheThreadThisTick(t *testing.T) {
-	root := quietFixture(t)
-	minted := groomFixture(t, root, "fix-a")
-	g := sweptOnceOverParkedWork(t, root, true /*clean*/)
-	if got := dueProjects(t, g); len(got) != 0 {
-		t.Fatalf("due = %v right after the sweep, want none", got)
-	}
-
-	deadMachineSession(t, root, "moe", minted["fix-a"], "design")
-
-	if got := dueProjects(t, g); len(got) != 1 || got[0] != "moe" {
-		t.Errorf("due = %v after the reap freed the thread, want [moe] in the same tick", got)
-	}
-}
-
 // TestReapKeepsTheBranchWhenTheTombstoneFails is the ordering rule. The
 // note is the whole point of the change, so a reap that cannot write one
 // must not go on to destroy the evidence it was about to describe — it
@@ -152,7 +133,7 @@ func TestReapKeepsTheBranchWhenTheTombstoneFails(t *testing.T) {
 	}
 
 	g := newHeartbeatGate(root)
-	dueDecisions(t, g, testTick)
+	dueDecisions(t, g, 0)
 
 	if !git.HasRef(root, "refs/heads/"+s.Branch) {
 		t.Fatal("reap destroyed the branch after failing to record it")
@@ -173,7 +154,7 @@ func TestReapKeepsTheBranchWhenTheTombstoneFails(t *testing.T) {
 	if err := git.Run(root, "config", "--unset", "core.hooksPath"); err != nil {
 		t.Fatal(err)
 	}
-	dueDecisions(t, newHeartbeatGate(root), testTick)
+	dueDecisions(t, newHeartbeatGate(root), 0)
 	if git.HasRef(root, "refs/heads/"+s.Branch) {
 		t.Error("session branch survived the retry")
 	}
@@ -209,7 +190,7 @@ func TestReapDoesNotTombstoneALandingSession(t *testing.T) {
 	}
 	writeDeadClaim(t, s, true /*machine*/)
 
-	dueDecisions(t, newHeartbeatGate(root), testTick)
+	dueDecisions(t, newHeartbeatGate(root), 0)
 
 	if md := loadRun(t, root, "moe", slug); md.Reaped != nil {
 		t.Errorf("a landed turn earned a tombstone: %+v", md.Reaped)
@@ -253,46 +234,5 @@ func TestSessionStartClearsTheTombstone(t *testing.T) {
 
 	if md := loadRun(t, root, "tele", "revived"); md.Reaped != nil {
 		t.Errorf("tombstone survived a session on the run: %+v", md.Reaped)
-	}
-}
-
-// TestReapTombstoneMidSweepRefusesTheCursorsAndConverges is the
-// interaction the design flagged. The tombstone is the first journal
-// commit the reap has ever written, so it now lands in the window a
-// sweep already in flight can't have seen. Its MoE-Workflow trailer
-// makes it read as a ride's — which is the right answer: a thread the
-// survey saw as occupied just got freed under it, so the follow-up
-// sweep is owed. And the walk still ends, because that sweep's own
-// window holds only its own bookkeeping.
-func TestReapTombstoneMidSweepRefusesTheCursorsAndConverges(t *testing.T) {
-	root := quietFixture(t)
-	minted := groomFixture(t, root, "fix-a")
-	g := newHeartbeatGate(root)
-	dueProjects(t, g)
-	journalCommit(t, root, "moe", "machine: a merge", "MoE-Consent: dynamic")
-	if got := dueProjects(t, g); len(got) != 1 {
-		t.Fatalf("due = %v, want the delta sweep that puts a child in flight", got)
-	}
-	g.Dispatching()
-
-	// Mid-sweep: a ride the survey saw as occupied dies, and the next
-	// tick's reap tombstones it inside the in-flight sweep's window.
-	deadMachineSession(t, root, "moe", minted["fix-a"], "design")
-	dueProjects(t, newHeartbeatGate(root))
-	g.Swept("moe", true /*clean*/)
-
-	if got := dueProjectsPastTheWindow(t, g); len(got) != 1 || got[0] != "moe" {
-		t.Fatalf("due = %v after a reap landed mid-sweep, want [moe]", got)
-	}
-	g.Dispatching()
-
-	// Generation 2 kicks nothing, so its window holds only its own
-	// commits and the walk ends.
-	journalCommit(t, root, "moe", "open: pulse-2", "MoE-Consent: dynamic")
-	journalCommit(t, root, "moe", "close: pulse-2", "MoE-Workflow: pulse\nMoE-Consent: dynamic")
-	g.Swept("moe", true)
-
-	if got := dueProjectsPastTheWindow(t, g); len(got) != 0 {
-		t.Errorf("due = %v after a sweep that kicked nothing, want none", got)
 	}
 }

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -54,6 +54,7 @@ func pushedRepairFixture(t *testing.T) (string, ownedPRChecks) {
 	trailerstest.SeedRun(t, root, "moe", "fix-ci", sdlcWorkflow, run.StatusPushed)
 	seedGitHubProject(t, root, "moe")
 	gittest.Run(t, root, "commit", "--allow-empty", "-m", "push: moe/fix-ci\n\n"+trailer.String())
+	gittest.WriteAndCommit(t, root, docket.FileName, "moe/fix-ci\n", "docket fix-ci")
 	p := redPR("moe/fix-ci", "head-one")
 	stubPRChecks(t, &p)
 	return root, p
@@ -89,24 +90,6 @@ func TestPRCheckVerdicts(t *testing.T) {
 	})
 }
 
-func TestPRFailureSnapshotStable(t *testing.T) {
-	p := redPR("moe/fix", "sha")
-	original := prFailureSnapshot([]ownedPRChecks{p})
-	p.Checks = append(p.Checks, prCheck{Name: "lint", Verdict: "PENDING"})
-	slices.Reverse(p.Checks)
-	if prFailureSnapshot([]ownedPRChecks{p}) != original {
-		t.Fatal("pending check/order changed the snapshot")
-	}
-	p.Head = "next"
-	if prFailureSnapshot([]ownedPRChecks{p}) == original {
-		t.Fatal("head change invisible")
-	}
-	p.State = "CLOSED"
-	if prFailureSnapshot([]ownedPRChecks{p}) != "" {
-		t.Fatal("closed PR wakes repair")
-	}
-}
-
 func TestOwnedPRGatherUsesOnlyRecordedPushedSDLC(t *testing.T) {
 	root := quietFixture(t)
 	calls := 0
@@ -124,8 +107,8 @@ func TestOwnedPRGatherUsesOnlyRecordedPushedSDLC(t *testing.T) {
 	if len(got) != 1 || calls != 1 || got[0].Error == "" || got[0].actionable() {
 		t.Fatalf("offline read: %+v, calls=%d", got, calls)
 	}
-	if rendered := renderOwnedPRChecks(sc, got); !strings.Contains(rendered, "unavailable: offline") {
-		t.Fatal(rendered)
+	if !strings.Contains(got[0].Error, "offline") {
+		t.Fatalf("offline read error: %+v", got[0])
 	}
 }
 
@@ -205,185 +188,7 @@ func TestRepairClaimRechecksExternalState(t *testing.T) {
 	}
 }
 
-func TestHeartbeatWakesOnlyForNewOfferedPRFailures(t *testing.T) {
-	root, p := pushedRepairFixture(t)
-	current := p
-	current.Checks[0].Verdict = "PENDING"
-	stubPRChecks(t, &current)
-	gate := newHeartbeatGate(root)
-	gate.Swept("moe", true)
-	if got := dueProjectsPastTheWindow(t, gate); len(got) != 0 {
-		t.Fatalf("pending woke survey: %v", got)
-	}
-	current.Checks[0].Verdict = "FAILURE"
-	decisions := dueDecisions(t, gate, 0)
-	if len(sweepIDs(decisions)) != 1 || decisions[0].PRChecks == "" {
-		t.Fatalf("new failure did not wake: %+v", decisions)
-	}
-	gate.Dispatching()
-	var offered []ownedPRChecks
-	if err := json.Unmarshal([]byte(decisions[0].PRChecks), &offered); err != nil || !offered[0].actionable() {
-		t.Fatalf("missing offered observation: %+v %v", offered, err)
-	}
-	// A second failure arrives while the first survey runs. Even a Due
-	// during that window must not replace the observation offered to it.
-	current.Head = "head-two"
-	dueDecisions(t, gate, 0)
-	gate.Swept("moe", true)
-	if got := dueProjectsPastTheWindow(t, gate); len(got) != 1 {
-		t.Fatalf("mid-survey failure swallowed: %v", got)
-	}
-	gate.Dispatching()
-	gate.Swept("moe", true)
-	if got := dueProjectsPastTheWindow(t, gate); len(got) != 0 {
-		t.Fatalf("unchanged red resurveyed: %v", got)
-	}
-	current.Error = "offline"
-	if got := dueProjectsPastTheWindow(t, gate); len(got) != 0 {
-		t.Fatalf("fetch error invented a change: %v", got)
-	}
-	gate.Swept("moe", true)
-	current.Error = ""
-	if got := dueProjectsPastTheWindow(t, gate); len(got) != 0 {
-		t.Fatalf("fetch failure replaced good observation: %v", got)
-	}
-	current.Checks[0].Verdict = "SUCCESS"
-	dueProjectsPastTheWindow(t, gate)
-	current.Checks[0].Verdict = "FAILURE"
-	if got := dueProjectsPastTheWindow(t, gate); len(got) != 1 {
-		t.Fatalf("new red after green did not wake: %v", got)
-	}
-}
-
-// The operator's criterion for a repair that found nothing to ship: no
-// run of dead pulses, decided by the agent-free gate. A clean sweep
-// acknowledges the offered failure; the repair's claim commit (ride work
-// inside the sweep's window) costs at most one follow-up survey; then the
-// spent, unchanged red PR stays quiet.
-func TestHeartbeatQuietAfterSpentRepair(t *testing.T) {
-	defer withClockInvoked()()
-	defer withRideMode(rideDynamic)()
-	root, p := pushedRepairFixture(t)
-	t.Setenv("MOE_HOME", root)
-	gate := newHeartbeatGate(root)
-	gate.Swept("moe", true)
-	decisions := dueDecisions(t, gate, 0)
-	if len(sweepIDs(decisions)) != 1 || decisions[0].PRChecks == "" {
-		t.Fatalf("red PR not offered: %+v", decisions)
-	}
-	gate.Dispatching()
-	if _, err := claimCIRepair(root, p); err != nil {
-		t.Fatal(err)
-	}
-	gate.Swept("moe", true)
-	wakes := 0
-	for range 3 {
-		if got := dueProjectsPastTheWindow(t, gate); len(got) != 0 {
-			wakes++
-			gate.Dispatching()
-			gate.Swept("moe", true)
-		}
-	}
-	if wakes > 1 {
-		t.Fatalf("spent repair woke %d follow-up surveys, want at most one", wakes)
-	}
-	if _, err := claimCIRepair(root, p); err == nil {
-		t.Fatal("spent repair re-admitted")
-	}
-	for range 2 {
-		if got := dueProjectsPastTheWindow(t, gate); len(got) != 0 {
-			t.Fatalf("unchanged red PR with a spent attempt woke: %v", got)
-		}
-	}
-}
-
 const prWakeReason = "new failing checks on an owned PR"
-
-// spentQuietGate drives a red PR through one acknowledged wake, claims
-// its repair attempt, and drains the claim's follow-up survey. The
-// returned check state is what the gh stub serves; mutate it in place.
-func spentQuietGate(t *testing.T) (string, *heartbeatGate, *ownedPRChecks) {
-	t.Helper()
-	root, p := pushedRepairFixture(t)
-	t.Setenv("MOE_HOME", root)
-	current := p
-	current.Checks = slices.Clone(p.Checks)
-	stubPRChecks(t, &current)
-	gate := newHeartbeatGate(root)
-	gate.Swept("moe", true)
-	if got := reasonFor(dueDecisions(t, gate, 0), "moe"); got != prWakeReason {
-		t.Fatalf("red PR first wake: %q", got)
-	}
-	gate.Swept("moe", true)
-	// Control: on an unspent head a re-run's new failure wakes.
-	current.Checks[0].URL = "https://example.com/job/2"
-	if got := reasonFor(dueDecisions(t, gate, 0), "moe"); got != prWakeReason {
-		t.Fatalf("unspent head re-run did not wake: %q", got)
-	}
-	gate.Swept("moe", true)
-	if _, err := claimCIRepair(root, current); err != nil {
-		t.Fatal(err)
-	}
-	wakes := 0
-	for range 3 {
-		if len(dueProjectsPastTheWindow(t, gate)) == 0 {
-			break
-		}
-		wakes++
-		gate.Swept("moe", true)
-	}
-	if wakes > 1 {
-		t.Fatalf("claim drained in %d sweeps, want at most one", wakes)
-	}
-	return root, gate, &current
-}
-
-// The operator's criterion: no dead pulses. A spent head's changed
-// failures cannot be repaired until a note lands, so the gate stays
-// quiet for them — across a serve restart too — and the fingerprint it
-// declined to acknowledge is still pending when the note arrives.
-func TestHeartbeatSpentHeadStaysQuiet(t *testing.T) {
-	defer withClockInvoked()()
-	defer withRideMode(rideDynamic)()
-	root, gate, current := spentQuietGate(t)
-	current.Checks[0].URL = "https://example.com/job/3"
-	for range 2 {
-		if got := dueProjectsPastTheWindow(t, gate); len(got) != 0 {
-			t.Fatalf("re-run on a spent head woke: %v", got)
-		}
-	}
-	current.Checks = append(current.Checks, prCheck{Name: "CI / lint", Verdict: "FAILURE", URL: "https://example.com/job/4"})
-	for range 2 {
-		if got := dueProjectsPastTheWindow(t, gate); len(got) != 0 {
-			t.Fatalf("new failing check on a spent head woke: %v", got)
-		}
-	}
-	// prSeen is in-memory; a restart must not re-survey the spent head.
-	g2 := newHeartbeatGate(root)
-	g2.Swept("moe", true)
-	if got := dueProjectsPastTheWindow(t, g2); len(got) != 0 {
-		t.Fatalf("restart re-surveyed a spent head: %v", got)
-	}
-	if _, err := input.Add(root, "moe", "fix-ci", "Retry after I fixed the runner"); err != nil {
-		t.Fatal(err)
-	}
-	// The PR reason outranks "the journal moved", so this proves the
-	// suppressed fingerprint stayed pending and the fresh note lifted it.
-	if got := reasonFor(dueDecisions(t, g2, 0), "moe"); got != prWakeReason {
-		t.Fatalf("fresh note on a spent head: %q, want %q", got, prWakeReason)
-	}
-}
-
-// Attempts are keyed on (PR, head): a push lands a new, unspent head.
-func TestHeartbeatSpentPRNewHeadWakes(t *testing.T) {
-	defer withClockInvoked()()
-	defer withRideMode(rideDynamic)()
-	_, gate, current := spentQuietGate(t)
-	current.Head = "head-two"
-	if got := reasonFor(dueDecisions(t, gate, 0), "moe"); got != prWakeReason {
-		t.Fatalf("new head on a spent PR: %q", got)
-	}
-}
 
 func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 	// A clean turn that stops at its gate parks (exitParked, folded to a
@@ -483,7 +288,7 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 				t.Fatalf("%s: code=%d, want %d; stages=%v log=%s", stop, code, tc.code, stages, log.String())
 			}
 			parked := strings.Contains(log.String(), "parked at its "+tc.park+" gate")
-			if tc.park != "" && !parked || tc.park == "" && strings.Contains(log.String(), "pulse: ride ") {
+			if tc.park != "" && !parked || tc.park == "" && strings.Contains(log.String(), "docket: ride ") {
 				t.Fatalf("%s: park log wrong (want %q): %s", stop, tc.park, log.String())
 			}
 			switch stop {
@@ -662,6 +467,7 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 			}
 			gittest.Run(t, f.root, "add", "-A")
 			gittest.Run(t, f.root, "commit", "-m", "push\n\n"+trailers.Block{Project: md.Project, Run: md.ID, PR: repairURL, PRHead: f.tipSHA}.String())
+			docketRuns(t, f.root, md.Project+"/"+md.ID)
 			gittest.Run(t, f.clonePath, "remote", "set-url", "origin", f.origin)
 			gittest.Run(t, f.clonePath, "push", "-u", "origin", f.branch)
 			mainBefore := gittest.Output(t, f.origin, "rev-parse", "refs/heads/main")
@@ -768,18 +574,6 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 	}
 }
 
-func TestRepairManualDynamicConsentIgnoresPausedMode(t *testing.T) {
-	root, p := pushedRepairFixture(t)
-	setMode(t, root, "moe", project.ModePaused)
-	prior := clockInvoked
-	clockInvoked = false
-	t.Cleanup(func() { clockInvoked = prior })
-	defer withRideMode(rideDynamic)()
-	if _, err := claimCIRepair(root, p); err != nil {
-		t.Fatalf("manual consent held: %v", err)
-	}
-}
-
 // cloneTip is the run branch's tip in the clone: the head a PR shipped
 // from it reports until something moves either side.
 func cloneTip(t *testing.T, clone, runID string) string {
@@ -806,8 +600,9 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 	if _, hold := ciRepairEligibility(sc, p); hold != "PR has no current actionable failure and no unused operator note" {
 		t.Fatalf("green PR without a note: hold %q", hold)
 	}
-	if pick := planPick(sc, &pulseNext{Run: p.Run, Why: "w"}, nil, []ownedPRChecks{p}); pick.Hold == "" || !pick.Repair {
-		t.Fatalf("green PR without a note picked: %+v", pick)
+	entries := []docket.Entry{{Project: "moe", Slug: "fix-ci"}}
+	if w := walkDocket(sc, entries, []ownedPRChecks{p}); w.Picked() != nil || !strings.Contains(w.Items[0].Reason, "awaits merge of "+repairURL) {
+		t.Fatalf("green PR without a note picked: %+v", w.Items)
 	}
 
 	note, err := input.Add(root, "moe", "fix-ci", "Ship the hand fix")
@@ -815,14 +610,8 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc = mustPulseScan(t, root)
-	for _, repair := range []string{"", "ci"} {
-		pick := planPick(sc, &pulseNext{Run: p.Run, Why: "w", Repair: repair}, nil, []ownedPRChecks{p})
-		if pick.Hold != "" || !pick.Repair {
-			t.Fatalf("repair=%q: pick %+v, want an admitted follow-up", repair, pick)
-		}
-	}
-	if got := renderOwnedPRChecks(sc, []ownedPRChecks{p}); !strings.Contains(got, "  operator note waiting\n") || strings.Contains(got, "repair hold") {
-		t.Fatalf("PR block does not surface the note:\n%s", got)
+	if w := walkDocket(sc, entries, []ownedPRChecks{p}); w.Picked() == nil || !w.Picked().Repair || w.Summary() != "next: moe/fix-ci (CI repair)" {
+		t.Fatalf("note on a green PR: %+v, want an admitted follow-up", w.Items)
 	}
 
 	if _, err := claimCIRepair(root, p); err != nil {
@@ -841,9 +630,6 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 	sc = mustPulseScan(t, root)
 	if _, hold := ciRepairEligibility(sc, p); hold != "PR has no current actionable failure and no unused operator note" {
 		t.Fatalf("spent note re-admitted: %q", hold)
-	}
-	if got := renderOwnedPRChecks(sc, []ownedPRChecks{p}); strings.Contains(got, "operator note waiting") || !strings.Contains(got, "  prior note follow-up claim: PR "+repairURL+", head head-one") {
-		t.Fatalf("spent note still shown as waiting:\n%s", got)
 	}
 
 	// The head turning red earns its one CI repair: the note claim did not
@@ -870,19 +656,17 @@ func TestNoteFollowUpHolds(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
 		pr         func(ownedPRChecks) ownedPRChecks
-		paused     bool
+		undocket   bool
 	}{
 		{"closed", "PR is not open or could not be read", func(p ownedPRChecks) ownedPRChecks { p.State = "CLOSED"; return p }, false},
 		{"unreadable", "PR is not open or could not be read", func(p ownedPRChecks) ownedPRChecks { p.Error = "offline"; return p }, false},
-		{"paused", "held by paused mode", func(p ownedPRChecks) ownedPRChecks { return p }, true},
+		{"off the docket", "run is not on the docket", func(p ownedPRChecks) ownedPRChecks { return p }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, _ := pushedRepairFixture(t)
 			defer withClockInvoked()()
-			if tc.paused {
-				if err := project.SetMode(root, "moe", project.ModePaused); err != nil {
-					t.Fatal(err)
-				}
+			if tc.undocket {
+				gittest.WriteAndCommit(t, root, docket.FileName, "", "undocket fix-ci")
 			}
 			if _, err := input.Add(root, "moe", "fix-ci", "Ship it"); err != nil {
 				t.Fatal(err)
@@ -891,13 +675,6 @@ func TestNoteFollowUpHolds(t *testing.T) {
 			sc := mustPulseScan(t, root)
 			if _, hold := ciRepairEligibility(sc, p); hold != tc.want {
 				t.Fatalf("hold %q, want %q", hold, tc.want)
-			}
-			// A held green row with a note says so in the survey's PR block.
-			if tc.paused {
-				got := renderOwnedPRChecks(sc, []ownedPRChecks{p})
-				if !strings.Contains(got, "  operator note waiting\n") || !strings.Contains(got, "  repair hold: held by paused mode\n") {
-					t.Fatalf("PR block:\n%s", got)
-				}
 			}
 		})
 	}

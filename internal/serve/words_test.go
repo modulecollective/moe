@@ -151,7 +151,6 @@ func TestTogglesRenderOneCurrentSegment(t *testing.T) {
 			t.Errorf("%s %s: segments do not post to %s: %s", path, id, action, ctl)
 		}
 	}
-	check("/projects/alpha", "project-mode", "/projects/alpha/mode")
 	check("/projects/alpha", "project-ship", "/projects/alpha/ship")
 	check("/serve", "agent-default", "/agent")
 	// Theme is client state: two segments, the current one marked by script.

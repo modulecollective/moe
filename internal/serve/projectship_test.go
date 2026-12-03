@@ -13,7 +13,7 @@ import (
 // TestProjectShipRouteSetsAndRendersTheSwitch: the hub's second switch
 // writes the same field every unflagged ship reads.
 func TestProjectShipRouteSetsAndRendersTheSwitch(t *testing.T) {
-	s := modeServer(t)
+	s := gitPanelServer(t)
 	if rec := postForm(t, s, "/projects/alpha/ship", "ship=merge"); rec.Code != http.StatusSeeOther {
 		t.Fatalf("POST /projects/alpha/ship = %d, want 303: %s", rec.Code, rec.Body.String())
 	}
@@ -40,7 +40,7 @@ func TestProjectShipRouteSetsAndRendersTheSwitch(t *testing.T) {
 // rather than normalizing — the write path is the only thing keeping
 // project.json's ship field to two spellings.
 func TestProjectShipRouteRejectsAnUnknownRoute(t *testing.T) {
-	s := modeServer(t)
+	s := gitPanelServer(t)
 	for _, form := range []string{"ship=", "ship=ff", "ship=PR", "ship=rebase"} {
 		if rec := postForm(t, s, "/projects/alpha/ship", form); rec.Code != http.StatusBadRequest {
 			t.Errorf("POST /projects/alpha/ship %q = %d, want 400", form, rec.Code)
@@ -72,13 +72,12 @@ func TestProjectShipRouteWritesConfig(t *testing.T) {
 }
 
 func TestProjectSettingsHubRedirects(t *testing.T) {
-	s := modeServer(t)
+	s := gitPanelServer(t)
 	const hub = "/projects/alpha"
 	if body := getBody(t, s, hub); strings.Contains(body, `name="from" value="projects"`) {
 		t.Fatalf("hub renders an index return marker:\n%s", body)
 	}
 	for _, setting := range []struct{ field, on, off string }{
-		{"mode", "paused", "auto"},
 		{"ship", "merge", "pr"},
 	} {
 		t.Run(setting.field, func(t *testing.T) {

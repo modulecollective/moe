@@ -151,17 +151,6 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		}
 	}()
 	execution := l.ExecutionMode()
-	if execution.Kind == conversation.LaunchPulse {
-		if l.Scope == "dynamic" {
-			defer withRideMode(rideDynamic)()
-		}
-		code, interrupted := runPulse(root, "", stdout, stderr)
-		if interrupted {
-			return exitInterrupted
-		}
-		return code
-	}
-
 	md, err := run.Load(root, projectID, runID)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
@@ -249,20 +238,12 @@ func recordConversationLaunchAdmission(root string, md *run.Metadata, stage, wai
 	}
 	ownerProject, ownerRun := md.Project, md.ID
 	execution := l.ExecutionMode()
-	if execution.Kind == conversation.LaunchPulse {
-		if md.Workflow != pulseWorkflow || stage != pulseDoc {
-			// A dynamic pulse's selected ride has its own ordinary owner.
-			return nil
-		}
-		ownerProject, ownerRun, _ = strings.Cut(l.Target, "/")
-	} else {
-		if l.Target != md.Project+"/"+md.ID {
-			return errors.New("conversation launch target changed")
-		}
-		exact := execution.Stage
-		if (exact != "" && exact != "push" && stage != exact) || (l.Scope == "design" && stage != "design") || (l.Scope == "build" && stage == "push") {
-			return errors.New("stage exceeds the recorded conversation launch scope")
-		}
+	if l.Target != md.Project+"/"+md.ID {
+		return errors.New("conversation launch target changed")
+	}
+	exact := execution.Stage
+	if (exact != "" && exact != "push" && stage != exact) || (l.Scope == "design" && stage != "design") || (l.Scope == "build" && stage == "push") {
+		return errors.New("stage exceeds the recorded conversation launch scope")
 	}
 	kind := conversation.LaunchWaiting
 	if wait == "" {
@@ -279,9 +260,6 @@ func recordConversationLaunchAdmission(root string, md *run.Metadata, stage, wai
 	endpoint := runEndpoint(root, ownerProject, ownerRun)
 	if endpoint == nil {
 		return errors.New("conversation launch has no execution owner endpoint")
-	}
-	if kind == conversation.LaunchAdmitted && execution.Kind == conversation.LaunchPulse {
-		wait = md.Project + "/" + md.ID
 	}
 	_, err = store.AppendLaunch(l.ID, conversation.LaunchEvent{At: time.Now().UTC(), Kind: kind, Owner: endpoint.Snapshot().Generation, Stage: stage, Detail: wait})
 	return err

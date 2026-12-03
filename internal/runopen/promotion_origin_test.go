@@ -31,13 +31,13 @@ func TestConversationPromotionSubstepsAreIndependentlyIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := gittest.HeadSHA(t, root)
-	opts := PromoteOptions{Workflow: "sdlc", FirstStage: "design", DesignOnly: true}
+	opts := PromoteOptions{Workflow: "sdlc", FirstStage: "design", Agent: "claude"}
 	origin := promotionOrigin()
 	promoted, err := PromoteWithOrigin(root, "alpha", "my-idea", opts, io.Discard, io.Discard, origin)
 	if err != nil || promoted.MarkErr != nil {
 		t.Fatalf("promote: %+v %v", promoted, err)
 	}
-	if promoted.Run.ID == "my-idea" || !promoted.Run.DesignOnly || len(promoted.Run.Documents) != 0 {
+	if promoted.Run.ID == "my-idea" || promoted.Run.Agent != "claude" || len(promoted.Run.Documents) != 0 {
 		t.Fatalf("wrong creation: %+v", promoted.Run)
 	}
 	if count := gittest.Output(t, root, "rev-list", "--count", before+"..HEAD"); count != "3" {
@@ -63,7 +63,7 @@ func TestConversationPromotionSubstepsAreIndependentlyIdempotent(t *testing.T) {
 	if err != nil || retry.MarkErr != nil || retry.Run.ID != promoted.Run.ID || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("duplicate promotion: %+v %v", retry, err)
 	}
-	opts.DesignOnly = false
+	opts.Agent = "codex"
 	if _, err := PromoteWithOrigin(root, "alpha", "my-idea", opts, io.Discard, io.Discard, origin); !errors.Is(err, actionorigin.ErrConflict) {
 		t.Fatalf("changed scope rebound: %v", err)
 	}

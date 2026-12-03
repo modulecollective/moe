@@ -20,7 +20,7 @@ import (
 // check, writePRBodyFile's `## PR body` slice, the push skeleton, and
 // the harvest's followup grammar.
 func TestStagePromptsTeachEveryParsedToken(t *testing.T) {
-	followupGrammar := []string{"`- [ ] `slug` — Title`", "(sdlc)", "`feedback/twin.md`", "`feedback/lore.md`", "`## Gate`"}
+	followupGrammar := []string{"`- [ ] `slug` — Title`", "`feedback/twin.md`", "`feedback/lore.md`", "`## Gate`"}
 	gate := []string{"## Gate", "```json", `{"status":"blocked"}`}
 	stages := map[string][]string{
 		"design": {`"status"`, "**blocked:**", "**ready:**", "**close:**", "## Design review"},

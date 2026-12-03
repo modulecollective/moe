@@ -76,9 +76,16 @@ func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, s
 	// project-specific direction reads before project-agnostic facts.
 	// Empty when the project has no open intents, so most turns pay
 	// nothing.
-	fullIntents := md.Workflow == dash.PulseWorkflow || md.Workflow == dash.IntentWorkflow
+	// Review keeps the intent a run serves (its gate's `serves` and the
+	// status.md edit), so it reads every body and status inline.
+	fullIntents := md.Workflow == dash.IntentWorkflow || (md.Workflow == sdlcWorkflow && docID == "review")
 	if ref := intentsReferenceSection(root, md.Project, fullIntents); ref != "" {
 		sections = append(sections, ref)
+	}
+	if md.Workflow == sdlcWorkflow && docID == "review" {
+		if ref := reviewChoresSection(root, md); ref != "" {
+			sections = append(sections, ref)
+		}
 	}
 
 	// Knowledge-as-context: one line naming the project's knowledge
@@ -194,16 +201,6 @@ func stageLocationSection(md *run.Metadata, docID string) string {
 			}
 		}
 	}
-	// The successor gate is what keeps this off a capture workflow. An
-	// idea can now carry DesignOnly itself (`moe idea tag
-	// --design-only`), and the idea workflow's single stage is also its
-	// first — so without `next != ""` an operator sitting in `moe idea
-	// edit --chat` would be told nobody is going to walk their open
-	// questions with them. A capture workflow has no successor by
-	// construction; a ride that can be bounded has one.
-	if md.DesignOnly && docID == stages[0] && next != "" {
-		b.WriteString(designOnlyStageNote)
-	}
 	if docID == "build" && md.Status == run.StatusPushed {
 		fmt.Fprintf(&b, pushedBuildStageNote, md.Project, md.ID)
 	}
@@ -213,7 +210,7 @@ func stageLocationSection(md *run.Metadata, docID string) string {
 // pushedBuildStageNote is a pushed run's build turn: the work is a
 // follow-up on an open PR, and the one wrong move — a raw `git push` from
 // the clone — is easy to reach for when the operator says "push it". Run
-// state, so generated here like designOnlyStageNote.
+// state, so generated here rather than in the stage fragment.
 const pushedBuildStageNote = `
 This run is already pushed and its PR is open. Commit your work and
 stop. Do not run ` + "`git push`" + `: a raw push skips the fresh review, the
@@ -221,38 +218,6 @@ pre-push hooks and the journal record of what shipped. When this turn
 closes, ` + "`!!`" + ` at the chain prompt (or ` + "`moe sdlc review --ship %s/%s`" + `)
 reviews the change and updates the same PR. If the operator asks you
 to push, tell them that.
-`
-
-// designOnlyStageNote is the paragraph a design-only run's first stage
-// gets on top of its location block. The successor line above it
-// is true — `moe sdlc build …` is exactly what the operator will be
-// offered — but nothing walks there on its own, and an agent that
-// believes a code stage is coming writes a different document: it
-// leaves the hard calls for the walk it expects, and the walk never
-// comes.
-//
-// It lives here rather than in design.md because design.md is the lens
-// for every design turn and this is one run's provenance. Same reason
-// the location block is generated at all: the ladder is data, the
-// fragment is prose.
-const designOnlyStageNote = `
-This run is **design-only**. The brief on the canvas is a sweep's
-finding or an idea the operator tagged design-only, and it bought you
-exactly this one turn. When it closes the run parks — nothing walks on
-to the next stage until the operator reads what you wrote and either
-advances the run (a full ride follows on the next sweep), pushes you a
-note (which buys one more design turn), or closes it.
-
-Write for that reader. The problem in two sentences at the top. One
-recommendation, named, with the tradeoff it makes. Unknowns as a list.
-Nobody is going to walk your open questions with you, so triage them
-yourself: decide what you can decide, and for the rest say what you
-would do and why proceeding on that assumption is safe. A canvas that
-ends in questions ends the run.
-
-If the brief's premise doesn't survive contact with the code, the
-close gate still applies — say what you checked and nominate the
-close.
 `
 
 // renderStageLadder returns the workflow's stages joined with → arrows,
@@ -350,10 +315,10 @@ func upstreamChangeBanner(root string, md *run.Metadata, docID string) (string, 
 // operator's standing direction — under one `### `slug` — Title` heading
 // each, title from the canvas's first heading.
 //
-// With full set (the pulse and the intent workflow) each body follows,
+// With full set (sdlc review and the intent workflow) each body follows,
 // that heading dropped and the rest demoted two levels so an intent's own
-// `## ` sections can't pose as prompt sections, plus the pulse-kept
-// status. Keeping the status is the pulse's job, so the bodies are its
+// `## ` sections can't pose as prompt sections, plus the review-kept
+// status. Keeping the status is review's job, so the bodies are its
 // input and ride inline. Every other stage gets the opening paragraph —
 // the intent format asks for a title and a paragraph, so that paragraph
 // is the operator's own summary — and the canvas path with its line
@@ -370,67 +335,32 @@ func intentsReferenceSection(root, projectID string, full bool) string {
 	if err != nil {
 		return ""
 	}
-	open := map[string][]*run.Metadata{}
-	var projects []string
+	var open []*run.Metadata
 	for _, md := range mds {
-		if md.Workflow != dash.IntentWorkflow || md.Status != run.StatusInProgress {
-			continue
+		if md.Project == projectID && md.Workflow == dash.IntentWorkflow && md.Status == run.StatusInProgress {
+			open = append(open, md)
 		}
-		if len(open[md.Project]) == 0 {
-			projects = append(projects, md.Project)
-		}
-		open[md.Project] = append(open[md.Project], md)
 	}
-	sort.Strings(projects)
 	// shown says what form the intents below take; it ends a sentence
-	// and starts a line in both intros.
+	// and starts a line in the intro.
 	shown := "They are inlined below."
 	if !full {
 		shown = "Each is listed below by its title and opening paragraph,\nits canvas on disk."
 	}
-	var sections []string
-	add := func(s string) {
-		if s != "" {
-			sections = append(sections, s)
-		}
-	}
-	add(intentsSection(root, open[project.RootID], full, "Bureaucracy intents",
-		`The bureaucracy has open intents that span its projects — short,
-operator-authored statements of where the whole of it is going.
-`+shown+` They aim the discretionary calls the way a project's own
-do.
-`))
-	if projectID == project.RootID {
-		// The pulse lives here and keeps every project's intents, so it
-		// reads all of them, each project under its own heading.
-		for _, p := range projects {
-			if p != project.RootID {
-				add(intentsSection(root, open[p], full, "Intents of `"+p+"`", ""))
-			}
-		}
-	} else {
-		add(intentsSection(root, open[projectID], full, "Project intents",
-			`This project has open intents — short, operator-authored statements
+	section := intentsSection(root, open, full, "Project intents",
+		`This project has open intents — short, operator-authored statements
 of where it's going: a theme, a bet, a direction it's heading.
 `+shown+` They aim the discretionary calls (what to propose,
 what to prioritise); they don't fence what's allowed.
-`))
-	}
-	if len(sections) == 0 {
+`)
+	if section == "" {
 		return ""
 	}
-	closing := `
-You read intents; the pulse keeps each one's Status and the links from
-runs to the intent they serve. If your work changes where an intent
-stands, say so on your canvas, and the next pulse will carry it.
+	return section + `
+You read intents; review records the intent a run serves and keeps that
+intent's Status. If your work changes where an intent stands, say so on
+your canvas, and review will carry it.
 `
-	if projectID == project.RootID {
-		closing = `
-Every open intent in the bureaucracy is above. The stage guidance says how
-the pulse keeps them.
-`
-	}
-	return strings.Join(sections, "\n") + closing
 }
 
 // intentsSection renders one project's open intents under heading, or ""
@@ -551,8 +481,8 @@ Read it before substantive work, then open the topics under
 }
 
 // followupsReferenceSection names the run's followups path and carries
-// what the close-time harvest parses and acts on: the entry grammar, the
-// tag rule, channel routing, and the prerequisite and live-dependency
+// what the close-time harvest parses and acts on: the entry grammar,
+// channel routing, and the prerequisite and live-dependency
 // contract. This section is the single home of that contract in the
 // prompt; the stage fragments do not restate it. It is inlined rather
 // than left to the moe-bureaucracy skill because an agent that never
@@ -572,12 +502,9 @@ two — the entry becomes an idea canvas verbatim, so it gives the
 symptom and why it matters, not just a path. A wrong shape is
 rejected at harvest, not silently dropped; the `+"`moe-bureaucracy`"+`
 skill has the full format.
-Tag an entry (sdlc) only for work that is
-mechanical, bounded AND verifiable; human decisions stay untagged.
-Example: - [ ] `+"`required-fix`"+` (sdlc) — Implement the decided contract.
 Followups, lore and twin notes are all harvested when this turn ends
-successfully, even on a blocked gate: a tagged followup becomes an idea
-the machine may start, an untagged one an idea the operator promotes.
+successfully, even on a blocked gate; a followup becomes an idea the
+operator puts on the docket when they want it worked.
 Later edits to an entry do not reach what it became; here,
 checked means extracted, never done. The turn's exit prints the harvest
 command, so the operator needs no instruction to harvest or promote.
@@ -593,9 +520,10 @@ finished until the built thing produces evidence. Only then is it filed
 as a prerequisite with the first gate kept blocked, the gate saying in
 one clause which of the three applies and naming the followup slug in
 backticks inside the `+"`## Gate`"+` section, with the evidence the
-re-check must verify: when that filing merges or closes,
-the pulse resumes this run, design re-checks, and a ready gate rides on to build
-without the operator. Code prerequisites must land on default through
+re-check must verify. The turn's exit prints the `+"`moe docket add <filing> --before <run>`"+`
+line that puts the filing ahead of this run; when it merges or closes,
+the docket resumes this run, design re-checks, and a ready gate rides on
+to build without the operator. Code prerequisites must land on default through
 the existing merge/PR route; a pushed PR alone is insufficient. Chains
 batch independent work. For a dependency on live work, file an entry
 under the owner's slug: it links rather than duplicates, and this run

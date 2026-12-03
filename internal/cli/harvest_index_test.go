@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -108,66 +107,6 @@ func TestHarvestOpenCommitsExcludeScratch(t *testing.T) {
 			}
 			if got := gittest.Output(t, root, "rev-parse", "HEAD"); got != commits[2] {
 				t.Fatal("repeat harvest created a commit or duplicate idea")
-			}
-		})
-	}
-}
-
-func TestCloseOpenCommitsExcludeStagedScratchAndPulseStamp(t *testing.T) {
-	for _, workflow := range []string{"sdlc", "pulse"} {
-		t.Run(workflow, func(t *testing.T) {
-			root := seedCloseFixture(t, "tele", "ship-it", workflow, run.StatusInProgress)
-			writeFollowups(t, root, "tele", "ship-it", "# Followups\n")
-			canvasRel := run.ContentPath("tele", "ship-it", pulseDoc)
-			if workflow == "pulse" {
-				if err := os.MkdirAll(filepath.Dir(filepath.Join(root, canvasRel)), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(root, canvasRel), []byte("# Survey\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			gittest.Commit(t, root, "scratch baseline")
-			before := gittest.Output(t, root, "rev-parse", "HEAD")
-			writeFollowups(t, root, "tele", "ship-it", "- [ ] `cleanup-foo` — Clean up foo\n  Followup body.\n")
-			followupsRel := run.FollowupsPath("tele", "ship-it")
-			gittest.Run(t, root, "add", "--", followupsRel)
-			var errb bytes.Buffer
-			var err error
-			if workflow == "pulse" {
-				err = closePulseRunStamped(root, "tele", "ship-it", "test stamp", func(body []byte) []byte {
-					return append(body, []byte("\nSurvey complete.\n")...)
-				}, &errb)
-			} else {
-				reg, ok := lookupCloseRegistration(workflow)
-				if !ok {
-					t.Fatal("missing close registration")
-				}
-				err = closeRunInProcess(root, workflow, reg.subject, reg.cleanup, "tele", "ship-it", &errb)
-			}
-			if err != nil {
-				t.Fatalf("close: %v; stderr=%s", err, errb.String())
-			}
-			if got := gittest.Output(t, root, "rev-list", "--count", before+"..HEAD"); got != "2" {
-				t.Fatalf("close commits = %s, want one open and one close", got)
-			}
-			assertCommitPaths(t, root, "HEAD~1", filepath.Join(run.Dir("tele", "cleanup-foo"), "run.json"), run.ContentPath("tele", "cleanup-foo", "idea"))
-			finalPaths := []string{filepath.Join(run.Dir("tele", "ship-it"), "run.json"), followupsRel}
-			if workflow == "pulse" {
-				finalPaths = append(finalPaths, canvasRel)
-				if got := gittest.Output(t, root, "show", "HEAD:"+canvasRel); got != "# Survey\n\nSurvey complete." {
-					t.Fatalf("committed stamp = %q", got)
-				}
-			}
-			assertCommitPaths(t, root, "HEAD", finalPaths...)
-			if got := gittest.Output(t, root, "show", "HEAD:"+followupsRel); got != "- [x] `cleanup-foo` — Clean up foo\n  Followup body." {
-				t.Fatalf("committed scratch = %q", got)
-			}
-			if got := gittest.Output(t, root, "show", "HEAD:"+finalPaths[0]); !strings.Contains(got, `"status": "closed"`) {
-				t.Fatalf("close commit missing terminal status: %s", got)
-			}
-			if got := gittest.Output(t, root, "status", "--porcelain"); got != "" {
-				t.Fatalf("close left changes: %s", got)
 			}
 		})
 	}

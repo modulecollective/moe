@@ -107,28 +107,3 @@ func TestRideParkSettlesFinishOnRealCode(t *testing.T) {
 		})
 	}
 }
-
-// The sweep's view: a picked run whose design turn leaves the gate
-// blocked is a clean ride for the exit (and so for the backoff), and
-// the log says where it parked instead of "exited 1".
-func TestPulseRideParkedAtGateIsClean(t *testing.T) {
-	defer withRideMode(rideDynamic)()
-	root, md := machineParkFixture(t)
-	calls := stubSdlcStageWritingCanvas(t, root, md, "design", unreadyDesignCanvas)
-	stubPushFromCascade(t, 0, nil)
-
-	var errb bytes.Buffer
-	pick := &pulsePick{Key: md.Project + "/" + md.ID, Why: "test"}
-	if code := pulseRide(root, pick, nil, io.Discard, &errb); code != 0 {
-		t.Fatalf("pulse ride exit %d, want 0; stderr:\n%s", code, errb.String())
-	}
-	if len(*calls) != 1 || (*calls)[0] != "design" {
-		t.Fatalf("dispatches = %v, want one design turn", *calls)
-	}
-	if want := "pulse: ride moe/change-auth parked at its design gate"; !strings.Contains(errb.String(), want) {
-		t.Fatalf("stderr missing %q:\n%s", want, errb.String())
-	}
-	if strings.Contains(errb.String(), "exited") {
-		t.Fatalf("a park reported as an exit:\n%s", errb.String())
-	}
-}

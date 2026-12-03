@@ -1,0 +1,197 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/modulecollective/moe/internal/docket"
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/refusal"
+	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/serve"
+)
+
+// The docket accepts only what the machine can ride, and every refusal
+// names the entry and why.
+func TestDocketAddRefusals(t *testing.T) {
+	root := spawnFixture(t)
+	groomFixture(t, root, "work")
+	seedIdea(t, root, "moe", "spark")
+	seedIdea(t, root, "moe", "done-idea")
+	setRunStatus(t, root, "moe", "done-idea", run.StatusClosed)
+	seedIntentRun(t, root, "moe", "bet", run.StatusInProgress, "# Bet\n")
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "intent")
+	t.Chdir(root)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"moe/nope"}, "moe/nope: names no run or idea"},
+		{[]string{"moe/done-idea"}, "moe/done-idea: is a closed idea"},
+		{[]string{"moe/bet"}, "moe/bet: is a run of the intent workflow, which the machine does not ride"},
+		{[]string{"--to", "push", "moe/work"}, "to:push is not a sdlc stage before push"},
+		{[]string{"--to", "nonsense", "moe/spark"}, "to:nonsense is not a sdlc stage before push"},
+		{[]string{"_cabinet/anything"}, "docket add:"},
+		{[]string{"nosuch/work"}, "nosuch"},
+	} {
+		var stderr bytes.Buffer
+		if code := runDocketAdd(tc.args, &bytes.Buffer{}, &stderr); code == 0 || !strings.Contains(stderr.String(), tc.want) {
+			t.Errorf("add %v: exit %d, stderr %q, want %q", tc.args, code, stderr.String(), tc.want)
+		}
+	}
+	if doc, _ := docket.Read(root); len(doc.Entries) != 0 {
+		t.Fatalf("a refused add wrote: %q", doc.Body)
+	}
+
+	var stdout bytes.Buffer
+	for _, args := range [][]string{{"moe/work"}, {"--to", "design", "moe/spark"}, {"--before", "moe/work", "--blocks", "moe/spark"}} {
+		stdout.Reset()
+		if code := runDocketAdd(args, &stdout, os.Stderr); code != 0 {
+			t.Fatalf("add %v: exit %d", args, code)
+		}
+	}
+	if doc, _ := docket.Read(root); string(doc.Body) != "moe/spark blocks\nmoe/work\n" {
+		t.Fatalf("docket = %q", doc.Body)
+	}
+	if stdout.String() != "docket: moe/spark at 1 of 2\n" {
+		t.Fatalf("add output %q", stdout.String())
+	}
+	if code := runDocketRm([]string{"moe/spark"}, &bytes.Buffer{}, os.Stderr); code != 0 {
+		t.Fatal("rm")
+	}
+	var stderr bytes.Buffer
+	if code := runDocketRm([]string{"moe/spark"}, &bytes.Buffer{}, &stderr); code == 0 || !strings.Contains(stderr.String(), "not on the docket") {
+		t.Fatalf("rm of an absent entry: %d %q", code, stderr.String())
+	}
+	stdout.Reset()
+	if code := runDocketList(nil, &stdout, os.Stderr); code != 0 || !strings.Contains(stdout.String(), "DOCKET (1)\n  1  moe/work\t") {
+		t.Fatalf("list:\n%s", stdout.String())
+	}
+}
+
+// The conversation agent can list, add and remove docket entries; editing
+// the whole file and riding are the operator's and the clock's.
+func TestConversationCatalogCarriesTheDocketVerbs(t *testing.T) {
+	names := mustCommandCatalog(spawnFixture(t)).Names()
+	for _, want := range []string{"docket_list", "docket_add", "docket_rm"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("catalog lacks %s: %v", want, names)
+		}
+	}
+	for _, name := range names {
+		if name == "docket_edit" || name == "docket_ride" || strings.HasPrefix(name, "pulse") || strings.Contains(name, "tag") || strings.Contains(name, "mode") {
+			t.Errorf("catalog carries %s", name)
+		}
+	}
+}
+
+// A web post changes the real docket.txt in one commit; a stale hash or an
+// entry that is not on the docket writes nothing.
+func TestEditServeDocketWritesTheFile(t *testing.T) {
+	root := walkBoard(t)
+	docketRuns(t, root, "moe/a", "moe/b")
+	v, err := readServeDocket(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := editServeDocket(root, v.Hash, serve.DocketOp{Action: "down", Ref: "moe/a"}); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := docket.Read(root)
+	if string(doc.Body) != "moe/b\nmoe/a\n" {
+		t.Fatalf("after down: %q", doc.Body)
+	}
+	if subj := gittest.Output(t, root, "log", "-1", "--format=%s"); subj != "Docket: move moe/a down" {
+		t.Fatalf("subject %q", subj)
+	}
+	head := gittest.HeadSHA(t, root)
+	if err := editServeDocket(root, v.Hash, serve.DocketOp{Action: "rm", Ref: "moe/a"}); !errors.Is(err, docket.ErrStale) {
+		t.Fatalf("stale hash: %v", err)
+	}
+	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "set", Ref: "beta/c", To: "design"}); err == nil || !refusal.Is(err) || !strings.Contains(err.Error(), "beta/c is not on the docket") {
+		t.Fatalf("set on an absent entry: %v", err)
+	}
+	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "add", Ref: "beta/nope"}); err == nil || !strings.Contains(err.Error(), "names no run or idea") {
+		t.Fatalf("add of nothing: %v", err)
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("a refused post committed")
+	}
+	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "add", Ref: "beta/c", To: "design", Blocks: true}); err != nil {
+		t.Fatal(err)
+	}
+	if doc, _ := docket.Read(root); string(doc.Body) != "moe/b\nmoe/a\nbeta/c to:design blocks\n" {
+		t.Fatalf("after add: %q", doc.Body)
+	}
+}
+
+// `moe docket edit` opens the docket with every run and open idea not on
+// it as commented-out lines, grouped; uncommenting one docket it,
+// commenting an entry out takes it off, and the result is one write.
+func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
+	root := walkBoard(t)
+	seedIdea(t, root, "beta", "spark")
+	seedIdea(t, root, "beta", "old")
+	setRunStatus(t, root, "beta", "old", run.StatusClosed)
+	setRunStatus(t, root, "beta", "d", run.StatusPushed)
+	seedIntentRun(t, root, "moe", "bet", run.StatusInProgress, "# Bet\n")
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "intent")
+	docketRuns(t, root, "moe/a", "moe/b")
+	doc, _ := docket.Read(root)
+	buf := docketEditBuffer(root, doc)
+	want := docketEditStub + "\nmoe/a\nmoe/b\n" +
+		"\n# --- runs in progress, not on the docket ---\n# beta/c\n" +
+		"\n# --- pushed runs, not on the docket ---\n# beta/d\n" +
+		"\n# --- open ideas, not on the docket ---\n# beta/spark\n"
+	if buf != want {
+		t.Fatalf("edit buffer:\n%s\nwant:\n%s", buf, want)
+	}
+
+	edited := strings.NewReplacer("moe/a\n", "# moe/a\n", "# beta/spark\n", "beta/spark to:design\n", "# beta/c\n", "beta/c blocks\n").Replace(buf)
+	seen := fakeChoreEditor(t, edited)
+	t.Chdir(root)
+	head := gittest.HeadSHA(t, root)
+	var stdout, stderr bytes.Buffer
+	if code := runDocketEdit(nil, &stdout, &stderr); code != 0 {
+		t.Fatalf("edit exit %d: %s", code, &stderr)
+	}
+	if got, _ := os.ReadFile(seen); string(got) != buf {
+		t.Fatalf("the editor was handed:\n%s", got)
+	}
+	after, _ := docket.Read(root)
+	if string(after.Body) != "moe/b\nbeta/c blocks\nbeta/spark to:design\n" {
+		t.Fatalf("after edit: %q", after.Body)
+	}
+	if n := gittest.Output(t, root, "rev-list", "--count", head+"..HEAD"); n != "1" {
+		t.Fatalf("edit made %s commits", n)
+	}
+
+	// A refused line writes nothing and keeps the edit.
+	fakeChoreEditor(t, "moe/b\nmoe/bet\n")
+	stderr.Reset()
+	if code := runDocketEdit(nil, &stdout, &stderr); code == 0 || !strings.Contains(stderr.String(), "(moe/bet): is a run of the intent workflow") || !strings.Contains(stderr.String(), "your edit is kept at") {
+		t.Fatalf("refused edit: %d %s", code, &stderr)
+	}
+	for body, want := range map[string]string{
+		"moe/b\n_cabinet/old\n":      "docket line 2 (_cabinet/old)",
+		"moe/b to:push\n":            "docket line 1 (moe/b to:push): to:push is not a sdlc stage before push",
+		"moe/b\nmoe/b blocks\n":      "docket line 2 (moe/b blocks): duplicate of line 1",
+		"moe/b soon\n":               `unknown token "soon"`,
+		"moe/b\nbeta/nothing-here\n": "docket line 2 (beta/nothing-here): names no run or idea",
+	} {
+		fakeChoreEditor(t, body)
+		stderr.Reset()
+		if code := runDocketEdit(nil, &stdout, &stderr); code == 0 || !strings.Contains(stderr.String(), want) {
+			t.Errorf("edit %q: %d %s, want %q", body, code, &stderr, want)
+		}
+	}
+	if d, _ := docket.Read(root); string(d.Body) != string(after.Body) {
+		t.Fatalf("a refused edit wrote: %q", d.Body)
+	}
+}

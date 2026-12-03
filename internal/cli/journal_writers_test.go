@@ -130,11 +130,6 @@ func TestJournalWritersRefuseUnsettledTargets(t *testing.T) {
 			},
 		},
 		{
-			name: "capture metadata", target: ideaJSON,
-			cli: []string{"idea", "tag", "tele/capture"}, kind: "idea_tag", ref: "tele/capture",
-			args: func(*testing.T, string) any { return ideaTagRequest{Project: "tele", Run: "capture", Scope: "sdlc"} },
-		},
-		{
 			name: "promote mark", target: ideaJSON,
 			cli: []string{"sdlc", "new", "--park", "--from-idea=tele/capture"}, kind: "idea_promote", ref: "tele/capture",
 			args: func(*testing.T, string) any { return runTargetRequest{"tele", "capture"} },

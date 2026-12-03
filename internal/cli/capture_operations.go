@@ -88,7 +88,7 @@ type captureEditRequest struct {
 }
 
 func (k captureKind) editOperation() sharedOperation {
-	return sharedMutation("", "Replace this exact "+k.noun+" canvas with the operator's supplied wording. Read its revision first. Pulse-owned status is separate.",
+	return sharedMutation("", "Replace this exact "+k.noun+" canvas with the operator's supplied wording. Read its revision first. The intent's status.md is kept by review, separately.",
 		properties{"project": textProperty, "run": textProperty, "revision": textProperty, "body": textProperty}, []string{"project", "run", "revision", "body"},
 		func(q captureEditRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(_ context.Context, root string, q captureEditRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
@@ -122,9 +122,6 @@ func (k captureKind) openOperation() sharedOperation {
 			if err := ctx.Err(); err != nil {
 				return conversation.ActionResult{}, err
 			}
-			if err := ensureRootProject(root, q.Project); err != nil {
-				return conversation.ActionResult{}, err
-			}
 			if err := requireProject(root, q.Project); err != nil {
 				return conversation.ActionResult{}, err
 			}
@@ -143,31 +140,6 @@ func (k captureKind) openOperation() sharedOperation {
 
 func (k captureKind) captureOpenOptions(slug, body string) run.Options {
 	return run.Options{ID: slug, Workflow: k.workflow, SeedDocs: map[string]string{k.docID: body}}
-}
-
-type ideaTagRequest struct {
-	Project string `json:"project"`
-	Run     string `json:"run"`
-	Scope   string `json:"scope"`
-}
-
-func ideaTagOperation(untag bool) sharedOperation {
-	props := properties{"project": textProperty, "run": textProperty}
-	description := "Remove the automatic workflow tag from an exact idea."
-	if !untag {
-		props["scope"] = enumProperty("sdlc", "design")
-		description = "License automatic work on an exact idea after an explicit request. Scope defaults to sdlc."
-	}
-	return sharedMutation("", description, props, []string{"project", "run"},
-		func(q ideaTagRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
-		func(_ context.Context, root string, q ideaTagRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
-			workflow, state := defaultPromoteTag, "tagged"
-			if untag {
-				workflow, state = "", "untagged"
-			}
-			err := runopen.TagIdeaWithOrigin(root, q.Project, q.Run, workflow, q.Scope == "design", origin, recovering)
-			return captureMutationResult(a.Target, state, err)
-		})
 }
 
 func captureMutationResult(ref, state string, err error) (conversation.ActionResult, error) {

@@ -2,107 +2,14 @@ package cli
 
 import (
 	"fmt"
-	"io"
 	"sort"
-	"strings"
 	"time"
 
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
 )
-
-// pulsePick is the survey's `next`, resolved against the board.
-type pulsePick struct {
-	Key    string
-	Why    string
-	Repair bool
-	// Idea says Key is a tagged idea, promoted only once it is ridden.
-	Idea bool
-	// Hold is the floor's reason not to start it, phrased as the tail of
-	// the ride's stderr line and of the canvas's `## Next` section.
-	Hold string
-	// OneStage bounds the ride to one stage: a design-only spawn's seed
-	// turn, or the turn an operator note buys.
-	OneStage bool
-}
-
-// planPick resolves the gate's `next`. It has no side effects, so the
-// sweep can stamp what it is about to do before doing it. minted maps a
-// slug the same gate opened to the id the harness actually gave it.
-func planPick(sc *pulseScan, next *pulseNext, minted map[string]string, prChecks []ownedPRChecks) *pulsePick {
-	if next == nil {
-		return nil
-	}
-	pick := &pulsePick{Key: next.Run, Why: next.Why, Repair: next.Repair != ""}
-	if id, ok := minted[next.Run]; ok {
-		proj, _, _ := splitProjectRun(next.Run)
-		pick.Key = proj + "/" + id
-	}
-	md := sc.byKey[pick.Key]
-	if md == nil {
-		pick.Hold = "names no run on the board — starting nothing"
-		return pick
-	}
-	switch {
-	case pick.Repair || (md.Workflow == sdlcWorkflow && md.Status == run.StatusPushed):
-		// A pushed run's only work is a follow-up on its PR: a failure to
-		// repair or a note to ride. "repair":"ci" is accepted, not needed.
-		pick.Repair = true
-		p, ok := repairEvidence(prChecks, pick.Key)
-		if !ok {
-			pick.Hold = "is held — no PR evidence from this survey"
-			return pick
-		}
-		_, pick.Hold = ciRepairEligibility(sc, p)
-	case md.Workflow == dash.IdeaWorkflow:
-		pick.Idea = true
-		pick.Hold = ideaPickHold(sc, md)
-	case !operatorCascades(md.Workflow) || md.Status != run.StatusInProgress:
-		pick.Hold = fmt.Sprintf("is a %s %s run, not parked work — starting nothing", md.Status, md.Workflow)
-	default:
-		pick.Hold = kickFloorHold(sc.root, pick.Key, sc)
-		pick.OneStage = oneStageRide(sc.root, pick.Key, sc)
-	}
-	return pick
-}
-
-// ideaPickHold is why an idea cannot be promoted and ridden. The tag is
-// the licence; the root project has no source for a run to work in.
-func ideaPickHold(sc *pulseScan, md *run.Metadata) string {
-	switch {
-	case md.Status != run.StatusInProgress:
-		return "is a " + md.Status + " idea — starting nothing"
-	case md.PromoteTo == "":
-		return "is an untagged idea — the operator holds the trigger"
-	case md.Project == project.RootID:
-		return "is a top-level idea with no source — file its work into a project"
-	}
-	if hold := modeHold(sc.root, md); hold != "" {
-		return hold
-	}
-	return openPRHold(sc, md)
-}
-
-// modeHold is the project's standing cap on the clock. Empty for anything
-// the operator typed. An unreadable project.json holds: the failure would
-// otherwise make the operator's brake invisible.
-func modeHold(root string, md *run.Metadata) string {
-	if !clockInvoked {
-		return ""
-	}
-	mode, err := project.ReadMode(root, md.Project)
-	if err != nil {
-		return "is held — could not read the project's mode: " + err.Error()
-	}
-	if mode == project.ModePaused {
-		return "is held by paused mode — the project starts nothing on its own"
-	}
-	return ""
-}
 
 // openPRHold holds the clock's other starts in a project while one of its
 // owned PRs (a pushed sdlc run with a recorded MoE-PR) awaits merge: the
@@ -111,9 +18,6 @@ func modeHold(root string, md *run.Metadata) string {
 // run off pushed — so it lifts on the sweep that sees the merge. The PR's
 // own repair goes through ciRepairEligibility, not this floor.
 func openPRHold(sc *pulseScan, md *run.Metadata) string {
-	if !clockInvoked {
-		return ""
-	}
 	var held []string
 	for _, other := range sc.mds {
 		if other.Project != md.Project || other.ID == md.ID || other.Workflow != sdlcWorkflow || other.Status != run.StatusPushed {
@@ -130,96 +34,26 @@ func openPRHold(sc *pulseScan, md *run.Metadata) string {
 	return fmt.Sprintf("is held — %s's PR %s awaits merge", held[0], sc.idx.PRURL[held[0]])
 }
 
-// pulseRide is the last step of a dynamic sweep: start the one run the
-// survey picked and nothing else. A hand-typed sweep never rides.
-func pulseRide(root string, pick *pulsePick, prChecks []ownedPRChecks, stdout, stderr io.Writer) int {
-	if currentRideMode != rideDynamic {
-		return 0
-	}
-	if pick == nil {
-		moePrintf(stderr, "pulse: next: nothing picked — starting nothing\n")
-		return 0
-	}
-	if pick.Hold != "" {
-		moePrintf(stderr, "pulse: next: %s %s\n", pick.Key, pick.Hold)
-		return 0
-	}
-	if pick.Repair {
-		return combinePulseExit(0, kickCIRepair(root, pick.Key, prChecks, stdout, stderr))
-	}
-	key := pick.Key
-	proj, runID, err := splitProjectRun(key)
-	if err != nil {
-		moePrintf(stderr, "pulse: next: malformed run %q: %v\n", key, err)
-		return 1
-	}
-	if pick.Idea {
-		m := &pulseMinter{root: root, projectID: proj, spawnedBy: currentSweep}
-		id, dup := m.promoteIfTaggedIdea(runID, pulseRunSpec{}, stdout, stderr)
-		if dup {
-			sayWhyTaggedIdeaStayed(root, proj, runID, stderr)
-		}
-		if id == "" {
-			return 0
-		}
-		runID, key = id, proj+"/"+id
-	}
-	// Re-ask against the board as it stands now: the survey took minutes,
-	// and a session opened or a mode flipped in that time binds this start.
-	sc, ok := newPulseScan(root)
-	if !ok {
-		moePrintf(stderr, "pulse: next: could not read the board — not starting %s\n", key)
-		return 1
-	}
-	if hold := kickFloorHold(root, key, sc); hold != "" {
-		moePrintf(stderr, "pulse: next: %s %s\n", key, hold)
-		return 0
-	}
-	oneStage := oneStageRide(root, key, sc)
-	ride := "dynamic"
-	if oneStage {
-		ride = "dynamic, one stage"
-	}
-	moePrintf(stderr, "pulse: riding %s (%s) — %s\n", key, ride, pick.Why)
-	code := rideRun(root, proj, runID, rideDynamic, oneStage, stdout, stderr)
-	switch code {
-	case 0:
-	case exitYielded:
-		moePrintf(stderr, "pulse: ride %s yielded to operator control\n", key)
-	case exitParked:
-		// rideParked said where; it alone knows the stage.
-	default:
-		moePrintf(stderr, "pulse: ride %s exited %d\n", key, code)
-	}
-	return combinePulseExit(0, code)
-}
-
 // kickFloorHold asks the floor about one run and returns why it is held,
-// or "" if it clears. Mode comes first: under paused the answer is the
-// operator's, whatever the structural legs would say. An open owned PR
-// in the project is next: it is the project's, whatever this run's state.
+// or "" if it clears. An open owned PR in the project comes first: it is
+// the project's, whatever this run's state.
 func kickFloorHold(root, key string, sc *pulseScan) string {
 	md := sc.byKey[key]
 	if md == nil || md.Status != run.StatusInProgress {
 		return "has already settled — skipping"
 	}
-	if hold := modeHold(root, md); hold != "" {
-		return hold
-	}
 	if hold := openPRHold(sc, md); hold != "" {
 		return hold
 	}
-	if settled, turnClosed := rootDesignSettled(root, md, sc.idx); !settled {
-		// An unsettled run passes only on unsettledAdmission: a
-		// design-only spawn's seed turn, one turn for an operator note, or
-		// a resume once the prerequisite its blocked gate names settles.
-		if adm, _ := unsettledAdmission(sc, md, turnClosed); adm == admitNone {
-			if md.DesignOnly {
-				return designOnlyHeldReason
-			}
-			return "is waiting at its first stage with " + designHeldReason(turnClosed) +
-				" — the operator holds the trigger"
-		}
+	if settled, turnClosed := rootDesignSettled(root, md, sc.idx); !settled && !unsettledAdmission(sc, md) {
+		return "is waiting at its first stage with " + designHeldReason(turnClosed) +
+			" — the operator holds the trigger"
+	}
+	if hold := gateParkHold(sc, md); hold != "" {
+		return hold
+	}
+	if hold := quotaWaitHold(sc, md); hold != "" {
+		return hold
 	}
 	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[key]); why != "" {
 		return "is held — " + why
@@ -236,45 +70,6 @@ func kickFloorHold(root, key string, sc *pulseScan) string {
 		return hold
 	}
 	return reviewLoopHold(root, md)
-}
-
-// renderNextSection renders the `## Next` section a dynamic sweep stamps
-// onto its own canvas at close. It is a plan rather than a record: the
-// floor is asked again when the ride starts.
-func renderNextSection(pick *pulsePick) string {
-	var b strings.Builder
-	b.WriteString("## Next\n\n")
-	switch {
-	case pick == nil:
-		b.WriteString("Nothing picked — nothing starts.\n")
-	case pick.Hold != "":
-		fmt.Fprintf(&b, "`%s` %s.\n\nWhy it was picked: %s\n", pick.Key, pick.Hold, pick.Why)
-	default:
-		kind := "queued — floor re-checked at start"
-		switch {
-		case pick.Repair:
-			kind = "queued — follow up on the existing PR; claim re-checked at start"
-		case pick.Idea:
-			kind = "queued — promote the tagged idea, then ride it"
-		case pick.OneStage:
-			kind = "queued, one stage — then it parks"
-		}
-		fmt.Fprintf(&b, "`%s` %s.\n\nWhy: %s\n", pick.Key, kind, pick.Why)
-	}
-	return b.String()
-}
-
-// kickableRuns lists a project's parked runs a ride could start, sorted so
-// the answer does not depend on scan order.
-func kickableRuns(sc *pulseScan, projectID string) []string {
-	var keys []string
-	for _, md := range sc.mds {
-		if md.Project == projectID && md.Status == run.StatusInProgress && operatorCascades(md.Workflow) {
-			keys = append(keys, md.Project+"/"+md.ID)
-		}
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // pendingInputOnRun reports whether the run carries operator prose no turn
@@ -328,7 +123,7 @@ func pendingInputOnRun(root string, md *run.Metadata) bool {
 // comparison just resolved; deriving it at the call site would look the
 // workflow up a second time to answer half a question.
 func rootDesignSettled(root string, md *run.Metadata, idx *run.JournalIndex) (settled, turnClosed bool) {
-	if md.SpawnedBy != "" && !md.DesignOnly {
+	if md.SpawnedBy != "" {
 		return true, false
 	}
 	if idx != nil && idx.ChoreByRun[md.Project+"/"+md.ID] != "" {
@@ -407,36 +202,6 @@ func designHeldReason(turnClosed bool) string {
 		return "its turn closed but not advanced"
 	}
 	return "only a seed"
-}
-
-// designOnlyHeldReason is designHeldReason's sibling for a run whose
-// seed was a brief: the ride it was minted for has already happened, so
-// "waiting at its first stage with only a seed" would read as a stall
-// rather than as the designed resting place. Same one-vocabulary rule —
-// the kick's stderr skip line and the `## Kick` section it renders both
-// carry this string — and it names both of the operator's exits,
-// because a parked design-only run is meant to end in one of them. The
-// chain-state block phrases the same fact for its own reader (see
-// heldNote): the survey's question there is where to put work, not
-// whether to press a button.
-const designOnlyHeldReason = "is a design-only spawn parked at design — advance it to ride, or close it"
-
-// oneStageRide reports whether this root's next ride is the bounded
-// one: an unsettled run admitted for a single stage — a design-only
-// spawn's seed turn, or the turn an undelivered operator note buys. It
-// routes through unsettledAdmission, so the bound and the floor's admit
-// cannot disagree about which runs ride one stage and which ride on.
-func oneStageRide(root, key string, sc *pulseScan) bool {
-	md := sc.byKey[key]
-	if md == nil {
-		return false
-	}
-	settled, turnClosed := rootDesignSettled(root, md, sc.idx)
-	if settled {
-		return false
-	}
-	adm, _ := unsettledAdmission(sc, md, turnClosed)
-	return adm == admitOneStage
 }
 
 // openSessionStage returns the stage md has a live session branch at,

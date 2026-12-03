@@ -11,7 +11,7 @@ import (
 func TestConversationSelectorIsNotAWorkflowOrLegacyAlias(t *testing.T) {
 	for _, src := range []string{
 		"conversation.turn { agent:codex; model-codex:conversation-model; }",
-		"* { agent:codex; } pulse.pulse {agent:claude;}",
+		"* { agent:codex; } sdlc.design {agent:claude;}",
 	} {
 		sheet, err := stylesheet.Parse([]byte(src))
 		if err != nil {
@@ -41,7 +41,7 @@ func TestConversationSelectorIsNotAWorkflowOrLegacyAlias(t *testing.T) {
 func TestConversationSelectionRereadsCanonicalPolicyAtEachBoundary(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	t.Setenv("MOE_FORCE_AGENT", "")
-	gittest.WriteAndCommit(t, root, stylesheet.FileName, `* {agent:codex;model-codex:x;model-claude:c;} pulse.pulse {agent:claude;} conversation.turn {model-codex:conversation-x;}`, "policy")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, `* {agent:codex;model-codex:x;model-claude:c;} sdlc.design {agent:claude;} conversation.turn {model-codex:conversation-x;}`, "policy")
 	name, model, err := conversationSelection(root)
 	if err != nil || name != "codex" || model != "conversation-x" {
 		t.Fatalf("first: %s %s %v", name, model, err)

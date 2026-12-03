@@ -10,7 +10,6 @@ import (
 
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/bureaucracy"
-	projectpkg "github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 )
@@ -132,12 +131,6 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	} else if fs.NArg() != 1 {
 		fs.Usage()
 		return 2
-	}
-	if project, _, ok := strings.Cut(fs.Arg(0), "/"); ok {
-		if err := projectpkg.RequireRunnable(project, workflowName); err != nil {
-			moePrintf(stderr, "%s new: %v\n", workflowName, err)
-			return 1
-		}
 	}
 	if *workspaceName != "" && workflowName != sdlcWorkflow {
 		moePrintf(stderr, "--workspace: only sdlc accepts --workspace today\n")

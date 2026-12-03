@@ -11,16 +11,33 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
+	"github.com/modulecollective/moe/internal/run"
 )
 
-// One resident server, real heartbeat children, real CLI stage orchestration,
-// fake vendor binaries. The wrapper bypasses quota so this regression spends
-// no subscription reads or turns; selection and vendor argv remain production.
+// One resident server, real heartbeat children, real CLI docket ride and
+// stage orchestration, fake vendor binaries. The wrapper bypasses quota so
+// this regression spends no subscription reads or turns; selection and
+// vendor argv remain production. Each tick rides the next docketed run's
+// design stage; its to:design entry then leaves, so the next tick picks the
+// one behind it.
 func TestAgentAndStylesheetReachHeartbeatWithoutRestart(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	gittest.WriteAndCommit(t, root, "bureaucracy.conf", "", "mark bureaucracy")
+	source := gittest.InitSeeded(t)
+	gittest.Run(t, root, "-c", "protocol.file.allow=always", "submodule", "add", "-b", "main", source, "projects/widget/src")
+	gittest.WriteAndCommit(t, root, "projects/widget/project.json", fmt.Sprintf(`{"id":"widget","submodule":"projects/widget/src","remote":%q,"default_branch":"main"}`, source), "register widget")
+	var entries []string
+	for i := 1; i <= 4; i++ {
+		id := fmt.Sprintf("d%d", i)
+		if _, err := run.New(root, "widget", run.Options{ID: id, Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Brief\n"}}); err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, "widget/"+id+" to:design")
+	}
+	gittest.WriteAndCommit(t, root, docket.FileName, strings.Join(entries, "\n")+"\n", "docket")
 	binDir := t.TempDir()
 	realBin := filepath.Join(binDir, "real-moe")
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -46,7 +63,7 @@ done
 printf '%s %s\n' "${0##*/}" "$model" >> "$MOE_AGENT_TEST_LOG"
 canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
 test -n "$canvas"
-printf '# Pulse\n\n## Gate\n\n\x60\x60\x60json\n{"status":"ok"}\n\x60\x60\x60\n' > "$canvas"
+printf '# Design\n\n## Gate\n\n\x60\x60\x60json\n{"status":"ready"}\n\x60\x60\x60\n\n## Decision\n\nRidden.\n' > "$canvas"
 case "$0" in
  */codex) printf '{"type":"thread.started","thread_id":"12345678-1234-4234-8234-123456789abc"}\n' ;;
  *) printf '{"type":"result","subtype":"success","session_id":"12345678-1234-4234-8234-123456789abc"}\n' ;;
@@ -63,8 +80,8 @@ esac
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("MOE_FORCE_AGENT", "")
 	t.Setenv("MOE_AGENT_TEST_LOG", log)
-	gittest.WriteAndCommit(t, root, "model-stylesheet.css", "pulse.pulse {agent:claude;model-claude:c1;model-codex:x1;}", "initial policy")
-	gate := &fakeHeartbeat{due: []string{"_cabinet"}}
+	gittest.WriteAndCommit(t, root, "model-stylesheet.css", "sdlc.design {agent:claude;model-claude:c1;model-codex:x1;}", "initial policy")
+	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	var output syncBuf
 	s := newTestServer(t, Options{Root: root, MoeBin: wrapper, Heartbeat: gate, Dynamic: true, Logger: &output})
 	t.Cleanup(func() {
@@ -76,7 +93,7 @@ esac
 	tick := func(want string) {
 		t.Helper()
 		s.heartbeatTick()
-		c, ok := s.children.get("heartbeat:_cabinet")
+		c, ok := s.children.get("heartbeat:docket")
 		if !ok || c == previous {
 			t.Fatalf("heartbeat did not spawn: %s", output.String())
 		}
@@ -100,7 +117,7 @@ esac
 		t.Logf("heartbeat vendor argv: %s", want)
 	}
 	tick("claude c1")
-	gittest.WriteAndCommit(t, root, "model-stylesheet.css", "pulse.pulse {agent:claude;model-claude:c2;model-codex:x2;}", "change policy without restart")
+	gittest.WriteAndCommit(t, root, "model-stylesheet.css", "sdlc.design {agent:claude;model-claude:c2;model-codex:x2;}", "change policy without restart")
 	tick("claude c2")
 	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)

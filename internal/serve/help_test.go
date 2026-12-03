@@ -58,9 +58,6 @@ func TestEveryActionChipHasATitle(t *testing.T) {
 // here by hand.
 func TestTipCoversEveryFixedChip(t *testing.T) {
 	words := []string{"pause", "handoff", "park", "finish", "resume", "answer"}
-	for _, m := range project.Modes {
-		words = append(words, string(m))
-	}
 	for _, sh := range project.Ships {
 		words = append(words, string(sh))
 	}

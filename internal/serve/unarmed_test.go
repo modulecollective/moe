@@ -157,35 +157,6 @@ func TestUnarmedServeDashKeepsTheIdeaLink(t *testing.T) {
 	}
 }
 
-// TestUnarmedServeIdeaPageShowsTagChips: an in-progress idea keeps its
-// journal-only chips. Tagging is the licence a sweep spends, which is
-// what replaced the promote page — so the chips must be there whether or
-// not this process is the one that will spend it.
-func TestUnarmedServeIdeaPageShowsTagChips(t *testing.T) {
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
-	}
-	body := rr.Body.String()
-	for _, want := range []string{
-		`href="/run/alpha/my-idea/edit"`,
-		`/run/alpha/my-idea/tag?workflow=sdlc`,
-		`action="/run/alpha/my-idea/close"`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("unarmed idea page missing %q\n%s", want, body)
-		}
-	}
-	if strings.Contains(body, "/run/alpha/my-idea/promote") {
-		t.Errorf("promotion is the sweep's move now, not a button's\n%s", body)
-	}
-}
-
 // TestUnarmedServeSDLCPageOffersTheMarkAndClose: an in-progress sdlc run
 // parked at a worked stage renders the advance mark and the close chip,
 // and nothing that spawns.

@@ -14,12 +14,12 @@ question to ask, not text to write.
 ## What the file is
 
 - **Short.** A title and a paragraph, or a title and a few bullets.
-- **The opening paragraph is the summary.** Stage prompts outside the
-  pulse and this workflow carry only the title, that paragraph and the
+- **The opening paragraph is the summary.** Stage prompts outside
+  this workflow carry only the title, that paragraph and the
   canvas path; the rest of the file is on disk.
 - **A direction, not a task list.** A discrete piece of work belongs on
   the backlog as an idea.
 - **Falsifiable enough to close.** It says what would end it.
 - **No status.** The canvas is the operator's whole. Where the intent
-  stands lives in `status.md` beside it, and the pulse keeps that file;
+  stands lives in `status.md` beside it, and review keeps that file;
   it is not yours to write.

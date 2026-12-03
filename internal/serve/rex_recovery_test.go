@@ -64,12 +64,12 @@ func TestRexHeartbeatRecoversKilledSession(t *testing.T) {
 			fake.reply("wait", `{"exit_code":1}`, 1)
 			fake.hold("wait")
 			moe, localArgv := argvRecorder(t, 0)
-			gate := &fakeHeartbeat{due: []string{"_cabinet"}}
+			gate := &fakeHeartbeat{due: []string{DocketSubject}}
 			var log syncBuf
 			s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate, Logger: &log})
 
 			s.heartbeatTick()
-			first, ok := s.children.get("heartbeat:_cabinet")
+			first, ok := s.children.get("heartbeat:docket")
 			if !ok {
 				t.Fatal("initial sweep was not registered")
 			}
@@ -98,7 +98,7 @@ func TestRexHeartbeatRecoversKilledSession(t *testing.T) {
 			waitFor(t, "failure backoff", func() bool {
 				s.heartbeat.mu.Lock()
 				defer s.heartbeat.mu.Unlock()
-				return s.heartbeat.skip["_cabinet"] == 1
+				return s.heartbeat.skip[DocketSubject] == 1
 			})
 			before = len(fake.calls())
 			s.heartbeatTick()
@@ -129,7 +129,7 @@ func TestRexHeartbeatRecoversKilledSession(t *testing.T) {
 			fake.reply("run@session:NEW", `{"block_ids":["block:B2"]}`, 0)
 			fake.reply("wait", `{"exit_code":1}`, 1)
 			s.heartbeatTick()
-			recovered, ok := s.children.get("heartbeat:_cabinet")
+			recovered, ok := s.children.get("heartbeat:docket")
 			if !ok || recovered == first || testBlock(s.children, recovered) != "block:B2" {
 				t.Fatalf("replacement sweep = %#v", recovered)
 			}
@@ -143,9 +143,9 @@ func TestRexHeartbeatRecoversKilledSession(t *testing.T) {
 			waitFor(t, "second failure backoff", func() bool {
 				s.heartbeat.mu.Lock()
 				defer s.heartbeat.mu.Unlock()
-				return s.heartbeat.fails["_cabinet"] == 2
+				return s.heartbeat.fails[DocketSubject] == 2
 			})
-			s.heartbeat.record("_cabinet", false)
+			s.heartbeat.record(DocketSubject, false)
 			fake.reply("run@session:NEW", `{"block_ids":["block:B3"]}`, 0)
 			s.heartbeatTick()
 			waitFor(t, "third sweep completion", func() bool { return len(gate.sweptList()) == 3 })
@@ -157,7 +157,7 @@ func TestRexHeartbeatRecoversKilledSession(t *testing.T) {
 				}
 				// The session serve replaced is the sweep's; nothing else
 				// is launched into it.
-				if strings.HasPrefix(call, "run ") && !strings.Contains(call, " --label heartbeat:_cabinet ") {
+				if strings.HasPrefix(call, "run ") && !strings.Contains(call, " --label heartbeat:docket ") {
 					t.Fatalf("rex launched %q beside the sweep", call)
 				}
 			}
@@ -179,16 +179,16 @@ func TestRexLaunchRecoversMissingSession(t *testing.T) {
 	h.session = "session:S"
 	fake.reply("run@session:NEW", `{"block_ids":["block:B1"]}`, 0)
 	argv := []string{"/bin/echo", "two words"}
-	block, err := h.launch("heartbeat:_cabinet", argv)
+	block, err := h.launch("heartbeat:docket", argv)
 	if err != nil || block != "block:B1" {
 		t.Fatalf("launch = %q, %v", block, err)
 	}
 	want := []string{
-		"run --json --focus=false --keep-open -s session:S --label heartbeat:_cabinet --cwd " + root + " -- /bin/echo two words",
+		"run --json --focus=false --keep-open -s session:S --label heartbeat:docket --cwd " + root + " -- /bin/echo two words",
 		"ls --json",
 		"new moe --json --keep-open --cwd " + root + " --window bootstrap -- /usr/bin/env true",
 		"block close block:B1",
-		"run --json --focus=false --keep-open -s session:NEW --label heartbeat:_cabinet --cwd " + root + " -- /bin/echo two words",
+		"run --json --focus=false --keep-open -s session:NEW --label heartbeat:docket --cwd " + root + " -- /bin/echo two words",
 	}
 	if !slices.Equal(fake.calls(), want) {
 		t.Errorf("calls = %q; want %q", fake.calls(), want)
@@ -234,7 +234,7 @@ func TestRexLaunchUncertaintyPreservesSession(t *testing.T) {
 			h := newRexHost(fake.bin, root, io.Discard)
 			t.Cleanup(h.cancel)
 			h.session = "session:S"
-			if block, err := h.launch("heartbeat:_cabinet", []string{"/bin/true"}); err == nil || block != "" {
+			if block, err := h.launch("heartbeat:docket", []string{"/bin/true"}); err == nil || block != "" {
 				t.Fatalf("launch = %q, %v; want unresolved", block, err)
 			}
 			body, err := os.ReadFile(rexSessionPath(root))
@@ -258,11 +258,11 @@ func TestRexRecoveryCreationFailureIsBounded(t *testing.T) {
 	installTestRex(cs, newRexHost(fake.bin, t.TempDir(), io.Discard))
 	t.Cleanup(func() { testRex(cs).cancel(); waitRexWorkers(t, testRex(cs)) })
 	testRex(cs).session = "session:S"
-	c, err := cs.spawn("heartbeat:_cabinet", "/bin/true", nil, testRex(cs).root, io.Discard)
+	c, err := cs.spawn("heartbeat:docket", "/bin/true", nil, testRex(cs).root, io.Discard)
 	if c != nil || err == nil || testRex(cs).sessionID() != "session:S" {
 		t.Fatalf("spawn = %v, %v, session = %q", c, err, testRex(cs).sessionID())
 	}
-	if _, ok := cs.get("heartbeat:_cabinet"); ok {
+	if _, ok := cs.get("heartbeat:docket"); ok {
 		t.Fatal("registered a phantom child")
 	}
 	if got := fake.calls(); len(got) != 6 || got[0] != "block ls --json -s session:S" || got[1] != "ls --json" || !strings.HasPrefix(got[4], "new moe ") || got[5] != "block ls --json -s session:S" {

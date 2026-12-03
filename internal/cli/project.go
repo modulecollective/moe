@@ -25,11 +25,6 @@ func init() {
 		Summary: "list registered projects",
 		Run:     runProjectList,
 	})
-	g.Register(&Command{Shared: []sharedOperation{projectModeOperation},
-		Name:    "mode",
-		Summary: "read or set a project's mode (paused/auto)",
-		Run:     runProjectMode,
-	})
 	g.Register(&Command{Shared: []sharedOperation{projectShipOperation},
 		Name:    "ship",
 		Summary: "read or set how a project's finished runs land (pr/merge)",
@@ -70,16 +65,6 @@ var projectShipOperation = sharedRead("", "Read the current ship route for a pro
 			return "", err
 		}
 		return project.ShipOf(md), nil
-	})
-
-var projectModeOperation = sharedRead("", "Read a project's clock admission mode.",
-	properties{"project": textProperty}, []string{"project"},
-	func(_ context.Context, root string, q projectRequest) (project.Mode, error) {
-		md, err := project.Load(root, q.Project)
-		if err != nil {
-			return "", err
-		}
-		return project.ModeOf(md), nil
 	})
 
 func runProjectAdd(args []string, stdout, stderr io.Writer) int {
@@ -153,79 +138,14 @@ func runProjectList(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	for _, md := range mds {
-		moePrintf(stdout, "%s\t%s\t%s\t%s\t%s\n", md.ID, project.ModeOf(md), project.ShipOf(md), md.DefaultBranch, md.Remote)
+		moePrintf(stdout, "%s\t%s\t%s\t%s\n", md.ID, project.ShipOf(md), md.DefaultBranch, md.Remote)
 	}
 	return 0
 }
 
-// runProjectMode reads with no argument and sets with one. The
-// no-argument read is why this isn't write-only: "what is this project
-// allowed to do on its own" is a question the operator asks more often
-// than they change the answer.
-func runProjectMode(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("project mode", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe project mode <id> [paused|auto]")
-		moePrintln(stderr, "")
-		moePrintln(stderr, "Caps what the heartbeat may start in this project. Without a mode")
-		moePrintln(stderr, "word it reports the current one.")
-		moePrintln(stderr, "")
-		moePrintln(stderr, "  paused  the heartbeat never sweeps the project")
-		moePrintln(stderr, "  auto    a pick starts whenever it clears the floor (the default)")
-		moePrintln(stderr, "")
-		moePrintln(stderr, "The mode binds the clock, not you: bangs, stage verbs")
-		moePrintln(stderr, "and a hand-typed `moe pulse new --dynamic` run in every mode.")
-	}
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() < 1 || fs.NArg() > 2 {
-		fs.Usage()
-		return 2
-	}
-	id := fs.Arg(0)
-	root, err := findRoot(stderr)
-	if err != nil {
-		return 1
-	}
-	md, err := project.Load(root, id)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	if fs.NArg() == 1 {
-		moePrintf(stdout, "%s: %s\n", id, project.ModeOf(md))
-		return 0
-	}
-	mode, err := project.ParseMode(fs.Arg(1))
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 2
-	}
-	// Not the defence — SetMode re-checks under the lock, and that is
-	// the copy serve leans on. This one buys skipping the pull-push
-	// round-trip for a no-op, and the friendlier line; deleting it
-	// costs a wasted sync, not correctness.
-	if project.ModeOf(md) == mode {
-		moePrintf(stdout, "%s: %s (unchanged)\n", id, mode)
-		return 0
-	}
-	err = repolock.With(root, repolock.Options{Purpose: "project-mode"}, func() error {
-		return project.SetMode(root, id, mode)
-	})
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	moePrintf(stdout, "%s: %s\n", id, mode)
-	return 0
-}
-
-// runProjectShip reads with no argument and sets with one, exactly as
-// runProjectMode does. Same reason for the read: "how does work land
-// here" is asked far more often than it is changed — and every bang,
-// kick and heartbeat ride now answers to it.
+// runProjectShip reads with no argument and sets with one. The read is the
+// common case: "how does work land here" is asked far more often than it
+// is changed — and every bang, kick and heartbeat ride answers to it.
 func runProjectShip(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("project ship", flag.ContinueOnError)
 	fs.SetOutput(stderr)

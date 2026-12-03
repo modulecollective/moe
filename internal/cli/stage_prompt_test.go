@@ -187,7 +187,7 @@ func TestIntentsReferenceSection(t *testing.T) {
 		"## Project intents",
 		"### `north-star` — Be the fastest dash\n\nThe bet body.\n\n#### Done when\n\n```sh\n# not a heading\n```\n#hashtag\n\n#### Status\n\n2026-11-24, pulse\n- Landed: half.\n",
 		"### `quiet` — Pure direction\n\nNo status.\n",
-		"the pulse keeps each one's Status",
+		"review records the intent a run serves and keeps that",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("intents section missing %q in:\n%s", want, got)
@@ -210,7 +210,7 @@ func TestIntentsReferenceSection(t *testing.T) {
 	}
 }
 
-// TestIntentsReferenceSectionSummary: outside the pulse and the intent
+// TestIntentsReferenceSectionSummary: outside review and the intent
 // workflow each open intent renders as its title, the canvas's first
 // paragraph and the canvas path with its line count — nothing from its
 // later sections and no status.
@@ -228,7 +228,7 @@ func TestIntentsReferenceSectionSummary(t *testing.T) {
 		"## Project intents",
 		"### `north-star` — Be the fastest dash\n\nThe bet body,\nwrapped.\n\nCanvas: " + path + " (10 lines)\n",
 		"### `heading-first` — Heading first\n\nThe reason.\n",
-		"the pulse keeps each one's Status",
+		"review records the intent a run serves and keeps that",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("summary section missing %q in:\n%s", want, got)
@@ -244,7 +244,7 @@ func TestIntentsReferenceSectionSummary(t *testing.T) {
 // TestBuildSystemPromptIntentsFullOnlyForPulseAndIntent: the workflow
 // picks the form — sdlc stages get the summary, the intent workflow the
 // whole body.
-func TestBuildSystemPromptIntentsFullOnlyForPulseAndIntent(t *testing.T) {
+func TestBuildSystemPromptIntentsFullOnlyForIntent(t *testing.T) {
 	root := newTestBureaucracy(t)
 	seedIntentRun(t, root, "tele", "aim", run.StatusInProgress, "# Aim\n\nOpening.\n\n## Later\n\nLATER-SENTINEL\n")
 	for _, tc := range []struct {

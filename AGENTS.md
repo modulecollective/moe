@@ -91,7 +91,7 @@ spend a live session. Put a **fake `claude` early on `PATH`** that dumps
 its argv to a file and writes the stage canvas itself. Both backends
 resolve their binary through `exec.LookPath` — the same seam the
 `fakeClaudeOnPath` test helper uses — so real `moe sdlc` / `twin` /
-`pulse` invocations against a scratch bureaucracy run end-to-end with no
+`docket ride` invocations against a scratch bureaucracy run end-to-end with no
 session spent. Two gotchas: stage ladders are ordered (walk from the
 first stage), and a build turn names its two canvases under "Your
 canvases for this document are these files" rather than a single file,

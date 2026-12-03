@@ -70,9 +70,8 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "cancels them. Locally hosted sweeps stop with serve.")
 		moePrintln(stderr, "MOE_SERVE_NOTIFY_URL optionally sets the sweep-exit webhook.")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "`moe project mode <id> paused|auto` sets one project's clock cap")
-		moePrintln(stderr, "without stopping anything: paused is left alone and auto is uncapped.")
-		moePrintln(stderr, "Mode binds the clock, not you.")
+		moePrintln(stderr, "The heartbeat starts only what is on the docket (`moe docket`), in")
+		moePrintln(stderr, "order. An empty docket starts nothing.")
 	}
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -143,9 +142,8 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 			}
 			return conversation.ProcessWorker(root, bin, "conversation-worker")(ctx, x, emit)
 		},
-		SurveyAdmission: func(now time.Time) run.SurveyAdmission { return surveyAdmissionState(root) },
-		Root:            root,
-		Logger:          stderr,
+		Root:   root,
+		Logger: stderr,
 		// The resident heartbeat's gate. Serve owns the clock, the
 		// backoff and the child; every question that needs the journal,
 		// the chain graph or the workflow registry is answered on this
@@ -158,6 +156,8 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 			}
 			return snap.Rows, snap.ProjectCount, snap.ActiveProjects, snap.Histogram, nil
 		},
+		ReadDocket: func() (serve.DocketView, error) { return readServeDocket(root) },
+		EditDocket: func(expect string, op serve.DocketOp) error { return editServeDocket(root, expect, op) },
 		CanvasCheckout: func(project, runID, stage string) (string, error) {
 			md, err := run.Load(root, project, runID)
 			if err != nil {
@@ -253,8 +253,7 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 		// The workflow registries are init-time static, so the serve UI
 		// declarations cross the seam as a lookup plus a precomputed
 		// tag-destination list.
-		WorkflowUI:   lookupServeWorkflowUI,
-		TagWorkflows: serveTagWorkflows(),
+		WorkflowUI: lookupServeWorkflowUI,
 		// The stage gates live on the workflow, so the verdict crosses
 		// the seam per-run rather than riding the static WorkflowUI
 		// declaration. Both the advance chip and the advance route ask,

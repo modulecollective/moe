@@ -113,25 +113,25 @@ func TestSetShipRejectsJunk(t *testing.T) {
 	}
 }
 
-// TestShipAndModeAreOrthogonal: setting one leaves the other alone.
-// They answer different questions — what the clock may start, and how a
-// finished run lands — and project.json holds both.
-func TestShipAndModeAreOrthogonal(t *testing.T) {
-	root := seedProject(t, bareProjectJSON)
-	if err := SetMode(root, "alpha", ModePaused); err != nil {
+// seedProject registers project alpha in a fresh git root with body as its
+// project.json and returns the root.
+func seedProject(t *testing.T, body string) string {
+	t.Helper()
+	gittest.SetupEnv(t)
+	root := t.TempDir()
+	gittest.InitAt(t, root)
+	gittest.Commit(t, root, "seed")
+	dir := filepath.Join(root, "projects", "alpha")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetShip(root, "alpha", ShipMerge); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "project.json"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	md, err := Load(root, "alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ModeOf(md) != ModePaused {
-		t.Errorf("ModeOf = %q after SetShip, want paused", ModeOf(md))
-	}
-	if ShipOf(md) != ShipMerge {
-		t.Errorf("ShipOf = %q, want merge", ShipOf(md))
-	}
+	gittest.Run(t, root, "add", "-A")
+	gittest.Commit(t, root, "register alpha")
+	return root
 }
+
+const bareProjectJSON = `{"id":"alpha","submodule":"projects/alpha/src",` +
+	`"remote":"git@example.test:alpha.git","default_branch":"main"}`

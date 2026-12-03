@@ -548,6 +548,10 @@ func TestConversationCanStartAndAcceptInAnUnbornJournal(t *testing.T) {
 	if err != nil || state.ID == "" || len(state.Turns) != 1 {
 		t.Fatalf("first durable history: %+v %v", state, err)
 	}
+	// The tracked state lives at the bureaucracy root, beside docket.txt.
+	if got := gittest.Output(t, root, "ls-tree", "--name-only", "HEAD", "conversation/state.json"); got != "conversation/state.json" {
+		t.Fatalf("conversation state not at conversation/state.json: %q", got)
+	}
 	clean(t, store)
 }
 

@@ -41,7 +41,7 @@ controls, exit codes, and consequences of choosing to bypass it.
   server: the web UI, journal pushing, and an optional heartbeat. See [The
   server](#the-server-moe-serve).
 - `moe serve pause|unpause|status` controls a global pause of new automatic
-  sweeps, which holds until it is unpaused. These commands work with serve
+  rides, which holds until it is unpaused. These commands work with serve
   stopped. See [The heartbeat](workflows.md#the-heartbeat) for what a pause
   holds.
 - `moe chore list|check|open|skip` lists due project chores, dry-runs a chore
@@ -60,7 +60,7 @@ controls, exit codes, and consequences of choosing to bypass it.
   holds automatic merge for a pushed SDLC run with a recorded PR.
   `moe control release-merge [--hold-id <hold-id>] [--id <id>] <project>/<run>`
   releases the hold. Use the same `--id` to read back a recorded request.
-  See [Project mode and ship route](workflows.md#project-mode-and-ship-route).
+  See [Ship route and merges](workflows.md#ship-route-and-merges).
 - `moe input add <project>/<run> [text ...]` sends
   [prose](workflows.md#prose-both-directions) to a run. Omit the text to read
   from stdin. The next successful agent turn receives the note verbatim, once.
@@ -85,8 +85,7 @@ controls, exit codes, and consequences of choosing to bypass it.
   transcript in workflow context. Use `--agent claude|codex` when both backends
   have transcripts for the stage.
 
-Both `cat` and `log` require a stage for `sdlc` and `pulse`. For example,
-`moe pulse cat _cabinet/@latest pulse` needs the final `pulse`. For `idea`,
+Both `cat` and `log` require a stage for `sdlc`. For `idea`,
 `intent` and historical `chat`, the stage defaults to the workflow's document.
 Use `<project>/@latest` with either verb to select the run with the most
 recent journal activity in that project and workflow.
@@ -98,12 +97,14 @@ recent journal activity in that project and workflow.
 - `moe project add <repo-url>` registers a target project with `merge` as its
   ship route. Supply a Git remote URL (including SCP-style SSH) or an absolute
   local repository path.
-- `moe project list` lists registered projects with their mode and ship route.
-- `moe project mode <id> [paused|auto]` reads or sets a project's mode, the
-  standing cap on what the heartbeat may start there. See [Project Mode And Ship
-  Route](#project-mode-and-ship-route).
+- `moe project list` lists registered projects with their ship route.
 - `moe project ship <id> [pr|merge]` reads or sets how a finished run lands in
-  the project. See [Project Mode And Ship Route](#project-mode-and-ship-route).
+  the project. See [Ship Route](#ship-route).
+- `moe docket [list]`, `moe docket add <project>/<slug> [--to <stage>]
+  [--blocks] [--before <project>/<slug>]`, `moe docket rm <project>/<slug>` and
+  `moe docket edit` read and change the [docket](workflows.md#docket), the one
+  list of what the machine may start. `moe docket ride` walks it once and rides
+  the pick, the heartbeat's step by hand.
 - `moe project remove <id>` unregisters a project when no named workspaces
   remain.
 - `moe lore` and `moe knowledge` each offer `list`, `search`, `read`, `add` and
@@ -124,31 +125,20 @@ recent journal activity in that project and workflow.
   drives designed code work.
 - `moe chat cat|log` reads historical project chats. See [After An
   Upgrade](#after-an-upgrade) for the retired verbs.
-- `moe idea new|edit|close|list|move|tag|untag|reopen|cat|log|harvest` manages
-  backlog notes. `tag` stamps the workflow tag that licenses a pulse to start
-  the idea (`untag` clears it), and `tag --design-only` narrows that licence to
-  one design turn before the run holds; untagged ideas are operator-only.
+- `moe idea new|edit|close|list|move|reopen|cat|log|harvest` manages
+  backlog notes. An idea starts only from the [docket](workflows.md#docket).
   `moe idea list [--project <id>]` prints every open idea as `<project>/<slug>`,
   sorted; `--project` narrows it to one project.
 - `moe intent new|edit|close|reopen|runs|list|cat|log|harvest` manages
   intents: standing direction and goals. `runs` lists the work linked to one,
-  and `reopen` undoes a close, the pulse's included, with links intact.
+  and `reopen` undoes a close, with links intact.
   `moe intent list [--project <id>]` prints open intents the same way.
-- `moe pulse new|close|cat|log` runs and inspects the bureaucracy's one survey.
-  It lives in the `_cabinet` root project and takes no project argument. The
-  survey is read-only; opening due chore runs does not execute their stages.
-  `moe pulse new --dynamic` rides the one run the survey names as `next`, which
-  may be a CI repair on an existing pushed PR. Without `--dynamic`, nothing
-  starts. [The server](#the-server-moe-serve) describes how the heartbeat calls
-  it and reads its exit status.
 
 `moe <workflow> harvest <project>/<run>` is available for `sdlc`, `idea`,
 `intent` and historical `chat`. It re-runs extraction from `followups.md`,
 `feedback/lore.md` and `feedback/twin.md` into ideas, `lore/` and twin-edit
 ideas respectively, without closing the run. Use it to retry an incomplete
-harvest or pick up captures regenerated after closure. To collect filings
-from an interrupted survey, follow the [pulse close
-instructions](workflows.md#pulse).
+harvest or pick up captures regenerated after closure.
 
 Every successful stage turn harvests all three files when it ends: SDLC design,
 build and review turns (even when the gate stays blocked), CI repair and
@@ -156,8 +146,8 @@ hook-failure turns, and conversational sessions (`moe idea edit --chat`,
 `moe intent edit --chat`). A project-document fix turn does not
 harvest; its outer turn does. Failed and refused turns extract nothing. No
 harvest opens an editor, and a terminal transition harvests again as a
-backstop. A tagged followup becomes an idea the pulse may start; an untagged
-one becomes an idea only the operator promotes.
+backstop. A followup becomes an idea that waits until you put it on the
+docket. A legacy `(sdlc)` tag on a followup line is accepted and ignored.
 
 Every followup extraction uses a journal receipt (`MoE-Followup-Key`) keyed by
 source project/run and target project/original slug. Retry reuses the original
@@ -168,34 +158,18 @@ extracted, never completed. Title/body edits do not request another
 extraction; use another slug for a separate request. Twin notes and lore have
 no receipt.
 
-A design can file a prerequisite and resume when it settles; [Proposed work and
-the next run](workflows.md#proposed-work-and-the-next-run) has the rules.
+A design can file a prerequisite and resume when it settles; [Chores, reviews
+and a red branch](workflows.md#chores-reviews-and-a-red-branch) has the rules.
 
-### Project Mode And Ship Route
-
-`moe project mode <id>` displays the project's current mode. Add a final value
-to change the standing cap on what the heartbeat may start in that project.
-
-- `paused` — the survey leaves the project alone and a pick there starts
-  nothing. Pushed runs whose PRs merge or close still [flip on the
-  heartbeat](workflows.md#the-heartbeat).
-- `auto` — the default: a pick starts whenever it clears the floor, and on the
-  `pr` route the heartbeat [merges a green owned
-  PR](workflows.md#project-mode-and-ship-route).
-
-The mode is stored in `projects/<id>/project.json` (absent means `auto`; any
-other stored value reads as `paused`). Change it on the project hub; the
-Projects index only shows it as a badge. [Project mode and ship
-route](workflows.md#project-mode-and-ship-route) explains the mode's effect on
-the heartbeat.
+### Ship Route
 
 `moe project ship <id>` displays the project's current ship route. Add a final
 value to change how a finished run lands in the project.
 
 - `pr` — push `moe/<run>`, open (or re-use) a PR, mark the run `pushed`, and
-  keep the sandbox until the PR merges. In an `auto` project the heartbeat
-  merges it once its checks pass. `moe sync`'s reconcile, or the next pulse's,
-  flips it to merged or closed on its own.
+  keep the sandbox until the PR merges. While the run is on the docket the
+  heartbeat merges it once its checks pass. `moe sync`'s reconcile, or the
+  heartbeat's, flips it to merged or closed on its own.
 - `merge` — the default for new registrations: fast-forward the target repo's
   default branch, delete the remote branch, drop the sandbox, and mark the run
   `merged`. After the record commits, the headless pointer update shares one
@@ -231,8 +205,8 @@ archive never redirects to live serve or starts a model. For live chat, see
 A run owner in a Rex terminal reports that run to its own pane through OSC
 7501: every `moe sdlc` stage, cascade, other stage workflow and clone recovery
 that owns a run, whether started by hand or hosted by serve in the Rex session.
-The record's ID is `moe/run/<project>/<run>`, so a sweep and the run it kicks
-can share a pane. Its title is `<project>/<run>`, plus the stage once known.
+The record's ID is `moe/run/<project>/<run>`, so a docket ride and the run it
+rides can share a pane. Its title is `<project>/<run>`, plus the stage once known.
 `awaiting operator` reads `blocked` with what it waits for, `quota wait` reads
 `idle`, and every other phase reads `working` with the phase and the agent
 when known. A record is written only when that content changes, and the owner
@@ -254,7 +228,7 @@ Every web page shares one side nav: Chat, the Board, Input with its open
 count, projects, the library, usage, and serve's status and clock at the
 foot, with a search field (`/` focuses it) over runs, ideas, intents, chores,
 projects, lore, knowledge and twin docs. Settings sit on the page they govern:
-the agent default and the automatic-sweeps switch on `/serve`, mode and ship
+the agent default and the automatic-sweeps switch on `/serve`, the ship route
 on each project hub. Pages update while visible over one change-signal stream
 at `/events`, re-reading their own content when the board or chat moves.
 A visible page also refreshes when its stream recovers from a connection
@@ -274,62 +248,55 @@ takes them — `git status` in the bureaucracy says how many are waiting, and
 serve's log carries any push failure.
 
 `--dynamic` (or a non-empty `MOE_SERVE_DYNAMIC`) starts the resident
-heartbeat. See [The heartbeat](workflows.md#the-heartbeat) for how it admits
-and schedules sweeps.
+heartbeat. See [The heartbeat](workflows.md#the-heartbeat) for what each tick
+does and when it rides.
 
-When automatic sweeps or the conversation are enabled, serve looks for a local
-Rex server. With a usable server, serve hosts sweeps and explicit handoffs in a
-Rex session named `moe`. The first sweep or handoff that needs the session
+When automatic rides or the conversation are enabled, serve looks for a local
+Rex server. With a usable server, serve hosts rides and explicit handoffs in a
+Rex session named `moe`. The first ride or handoff that needs the session
 creates it. The Rex client can open that session. Session creation runs a
-bootstrap, and serve records the session identity before launching a job. The
-sweep runs in that session as a block labelled `heartbeat:_cabinet`, after the
-root project the pulse lives in. Such a sweep finishes even if serve stops or
-crashes; an armed restart with a usable Rex host picks it up rather than
-starting another, and Ctrl-C in its block is how to stop it. After reporting an
-exit, serve renames the block to `done:heartbeat:_cabinet`; `done` acknowledges
-reporting, including a failed notification attempt. Successful blocks and quota
-deferrals close; failed screens stay readable until the next sweep. Restart
-skips done blocks; the next sweep cleans them up before launching. A crash
-between reporting and renaming can still duplicate a report, and failure
-cooldown remains process-local. With no recorded Rex identity and no reachable
-Rex server, sweeps run on serve's own terminals and stop with it. A recorded or
-unreadable identity holds new sweeps through discovery failures, even if the CLI
-is missing. Serve retries discovery and adoption on each heartbeat tick,
-including idle ticks, preserving known identity until replacement is recorded.
-Only a valid session listing proving absence permits replacement. Session
-establishment and reconciliation must succeed before sweeps. An incompatible Rex
-discovery reply instead requires fixing the host and restarting serve. The
-startup log and `/serve` name which host is in use.
+bootstrap, and serve records the session identity before launching a job. A
+ride runs in that session as a block labelled `heartbeat:docket`. It finishes
+even if serve stops or crashes; an armed restart with a usable Rex host picks it
+up rather than starting another, and Ctrl-C in its block is how to stop it.
+After reporting an exit, serve renames the block to `done:heartbeat:docket`;
+`done` acknowledges reporting, including a failed notification attempt.
+Successful blocks and quota deferrals close; failed screens stay readable until
+the next ride. Restart skips done blocks; the next ride cleans them up before
+launching. A crash between reporting and renaming can still duplicate a report,
+and failure cooldown remains process-local. With no recorded Rex identity and
+no reachable Rex server, rides run on serve's own terminals and stop with it. A
+recorded or unreadable identity holds new rides through discovery failures,
+even if the CLI is missing. Serve retries discovery and adoption on each
+heartbeat tick, including idle ticks, preserving known identity until
+replacement is recorded. Only a valid session listing proving absence permits
+replacement. Session establishment and reconciliation must succeed before
+rides. An incompatible Rex discovery reply instead requires fixing the host and
+restarting serve. The startup log and `/serve` name which host is in use.
 
 The serve status at the foot of every page's side nav opens `/serve`, which
-shows the ticker's status, recent decisions and failed sweep output tails, and
+shows the ticker's status, recent decisions and failed ride output tails, and
 holds the **Automatic sweeps** switch.
 
 `MOE_SERVE_NOTIFY_URL` is the other env var: set it and serve POSTs a small JSON
-body to that URL when a heartbeat sweep succeeds or fails, naming the sweep
-(`heartbeat:_cabinet`) and whether it succeeded. Pure quota deferrals send
-nothing. A sweep serve interrupted on its way down also sends nothing: an
+body to that URL when a heartbeat ride succeeds or fails, naming it
+(`heartbeat:docket`) and whether it succeeded. Pure quota deferrals send
+nothing. A ride serve interrupted on its way down also sends nothing: an
 `ok:false` there would report a failure the operator caused. A failed POST is
 logged and blocks nothing.
 
-The heartbeat runs each sweep as `moe pulse new --dynamic` with its own marker,
-and reads the exit status — which describes the whole invocation, including the
-ride. `moe pulse new` exits non-zero when the sweep died, concluded nothing, or
-the ride failed, which drives the failure backoff. A ride that parks at a
-stage's gate (the stage's turn ran and committed, but its gate still holds) is
-not a failure and does not drive it, nor is a CI repair whose turns ran cleanly
-and found nothing to ship (the branch still at the PR's head, or a nominated
-close). A clock pulse with only quota deferrals exits 76: it neither increases
-the failure streak nor clears previous failure history. Real failures take
-precedence in mixed outcomes; interruption exits 130. See [Subscription quota
+The heartbeat runs each ride as `moe docket ride` and reads its exit status.
+`moe docket ride` exits 0 for a clean ride, a park, or nothing to start; a ride
+that parks at a stage's gate (the stage's turn ran and committed, but its gate
+still holds) is not a failure, nor is a CI repair whose turns ran cleanly and
+found nothing to ship (the branch still at the PR's head, or a nominated close),
+nor a yield to operator control. A ride whose only outcome is a quota deferral
+exits 76: it neither increases the failure streak nor clears previous failure
+history. Any other non-zero exit is a failure and drives the backoff;
+interruption exits 130. See [Subscription quota
 cooldown](#subscription-quota-cooldown) for the quota policy. The heartbeat also
-passes `--emit-run <path>`: the sweep writes the run it opens there, so /serve
-can link a sweep to the pulse run it minted rather than leaving the operator to
-hunt the dash for a matching `pulse-*` slug. It also passes its exact owned-PR
-observation through the internal `--pr-checks` argument, so a successful sweep
-acknowledges what its survey saw. New actionable failures on recorded pushed PRs
-can wake a sweep without a journal change, unless that head's repair attempt is
-spent and no fresh note is waiting.
+passes `--emit-run <path>`: the ride writes the run it is on there, so `/serve`
+can link the ride to its run.
 
 ## Subscription Quota Cooldown
 
@@ -346,21 +313,16 @@ increase provider polling. Explicit choices that mask a default change keep
 their selection; executing agents stay put.
 
 Heartbeat-invoked stages instead read once and yield immediately when blocked.
-A survey admits before minting its run, then carries that exact selection into
-its stage without a second quota read. Its deferral journals only survey
-admission evidence, preserving outstanding ride obligations until a real survey
-rejudges them. For rides, the pulse journals the earliest retry among deferred
-roots. Both use each stage's latest blocking reset plus five seconds. If any
+The ride journals a retry on the deferred run at that stage's latest blocking
+reset plus five seconds, and the docket walk holds that run until then while
+later entries in other projects ride. If any
 blocking reset is missing or past, the next ordinary tick can retry. Weekly
 resets may defer for days without retaining a process. Unavailable quota,
 including unresolved high model scope, refuses without transport sleeps and
 uses failure backoff. Every later stage admission reads fresh quota; a retry
-date never admits work on its own. A different effective backend/model on a
-deferred target offers a fresh survey on the next otherwise eligible tick,
-including after restart; project mode, the global pause, same-run ownership and
-failure backoff still apply. Configuration errors preserve the obligation
-rather than claiming a changed choice. Typed dynamic pulses keep the ordinary
-wait policy.
+date never admits work on its own, and the global pause, same-run ownership
+and failure backoff still apply. `moe docket ride` typed at a terminal is the
+heartbeat's step and yields the same way.
 
 At an interactive stage's attached terminal, `c` + Enter continues that stage
 now, `a` + Enter skips checks for the rest of this invocation, and `q` + Enter
@@ -372,7 +334,7 @@ the entire invocation, including its cascade and rides. For example:
 moe sdlc build --no-cooldown --ship myproject/my-run
 ```
 
-A quota refusal returns 75 and leaves the stage unstarted; a clock pulse with
+A quota refusal returns 75 and leaves the stage unstarted; a docket ride with
 only quota deferrals returns 76; Ctrl-C returns 130. Re-run the printed stage
 command to resume an operator-invoked stage. Existing resumed work is
 preserved. Five percent headroom cannot reserve quota or guarantee that a
@@ -416,8 +378,8 @@ twin docs, lore entries, the knowledge index and topics, intents, and other
 runs. The default view leads with hygiene — lore entries and knowledge topics no
 session in the window opened, and each twin doc's size against the codex result
 cap — after a table of the share of sessions reaching each kind of context, per
-backend, with the pulse apart. `--by-backend` splits that table by month and
-lists named path misses; `--sessions` emits one JSON line per session for hand
+backend, with sessions of the retired pulse apart. `--by-backend` splits that
+table by month and lists named path misses; `--sessions` emits one JSON line per session for hand
 review. A mention counts only when a read or search verb carries the path. A
 truncated result still counts as a read and is tallied in the TRUNC column; a
 not-found error naming the path is a miss, not a read. Lore is bureaucracy-wide,
@@ -658,8 +620,8 @@ or zero `cooldown` imposes no cooldown:
 - `cooldown` — minimum duration between completed chore runs.
 - `cadence` — stale-by-time duration. When both `cadence` and `cooldown` are
   positive, `cadence` must be at least `cooldown`.
-- `when` — a one-line prose due-condition the pulse survey judges against what
-  landed. Exclusive with `trigger` and `cadence`: a chore is due mechanically or
+- `when` — a one-line prose due-condition a run's review judges against what
+  that run landed, nominating the chore through its gate. Exclusive with `trigger` and `cadence`: a chore is due mechanically or
   by judgment, not both. `cooldown` still applies.
 
 Reach for `when` when the chore is due only if a judgment holds ("a landed
@@ -711,8 +673,8 @@ Prompt text, verbatim to the end of the buffer.
 
 The web chore page can also open a chore's run now: due-ness and cooldown are
 waived, an already-open run is not. It writes the open commit and starts no
-agent; a later eligible armed sweep or an explicit terminal stage command starts
-work. See [The heartbeat](workflows.md#the-heartbeat) for the scheduling guards.
+agent; put the run on the [docket](workflows.md#docket) or type a stage command
+to start work.
 
 ### Knowledge topics
 
@@ -1046,9 +1008,32 @@ and opens the same exchange.
 
 Use `moe chat cat <project>/<run>` to read a historical project chat canvas or
 `moe chat log <project>/<run>` to read its transcript. Close and harvest are
-still available for those runs. Legacy pulse notes in
-`projects/_cabinet/pulse-notes.json` stay inert. To leave a note for a run,
-use `moe input add <project>/<run>`.
+still available for those runs. To leave a note for a run, use `moe input add
+<project>/<run>`.
+
+The pulse, project modes, idea tags and the `_cabinet` root project are gone;
+the [docket](workflows.md#docket) is what the machine may start. After
+upgrading, remove the root project in one commit:
+
+```sh
+git rm -r projects/_cabinet
+git commit -m "Retire the _cabinet root project"
+```
+
+Its closed pulse runs and the conversation's old tracked state go with it; the
+conversation starts empty, keeping its state in `conversation/` at the
+bureaucracy root. Until you commit the removal, a leftover `projects/_cabinet/`
+is not a project: project listing skips it and nothing can target it, while the
+board and the run list keep showing its old runs. A run whose `spawned_by` names a removed pulse run keeps the text,
+unlinked. Closed pulse runs in ordinary projects still load and render. If
+serve then reports `conversation: unaccepted spool`, an old chat turn was
+interrupted mid-write: stop serve, remove `.moe/conversation/spool/`, and start
+it again.
+
+A `project.json` carrying `mode` still loads; the field is ignored. A project
+the old mode held `paused` now starts nothing because nothing of it is on the
+docket. Ideas tagged for the pulse, including design-only ones, are ordinary
+ideas: their tags are ignored. Put the ones you want worked on the docket.
 
 Use `moe sdlc build` for implementation and verification. A run started
 before build existed keeps its code and test canvases readable through
@@ -1083,11 +1068,6 @@ metadata migration is unsupported: it cannot preserve the new session map.
 
 Older MoE binaries do not take the run-owner lock. Stop active invocations of
 older MoE binaries when adopting this admission policy.
-
-Safe mode is gone; a project is `paused` or `auto`. A `project.json` still
-carrying `"mode": "safe"`, or any other unrecognised mode, reads as `paused`
-everywhere, so nothing starts there on its own. Run `moe project mode <id>
-auto` to clear it.
 
 If an older binary crashed mid-write, the next command refuses and names
 `.moe/conversation/effect.json`; check the run it names with `git log` and

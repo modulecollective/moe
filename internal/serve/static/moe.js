@@ -213,8 +213,9 @@
   let queued = false;
   const sentenceCase = text => { const t = String(text || '').replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
   // Action kinds as the agent's tools name them; an unknown kind prints in words.
-  const receiptVerbs = { start_run: 'Opened', pulse_new: 'Started a sweep', sdlc_design: 'Started design on', sdlc_build: 'Started build on',
-    sdlc_review: 'Started review on', sdlc_push: 'Started push on', sdlc_close: 'Closed', chat_close: 'Closed', pulse_close: 'Closed' };
+  const receiptVerbs = { start_run: 'Opened', sdlc_design: 'Started design on', sdlc_build: 'Started build on',
+    sdlc_review: 'Started review on', sdlc_push: 'Started push on', sdlc_close: 'Closed', chat_close: 'Closed',
+    docket_add: 'Docketed', docket_rm: 'Took off the docket' };
   const receiptVerb = summary => receiptVerbs[summary] || sentenceCase(summary || 'Action');
   let restore = null;
   try { restore = JSON.parse(sessionStorage.getItem(positionKey) || 'null'); } catch (_) {}

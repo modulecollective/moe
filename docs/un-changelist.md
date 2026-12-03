@@ -188,12 +188,22 @@ single next run each time it sweeps (`f817535`). Order is recomputed rather than
 stored, and a dependency between runs is a sentence on the waiting run's canvas
 that the survey reads.
 
+The survey did not last a month. Re-deriving the order each sweep meant an LLM
+turn deciding what the operator wanted next, a pulse project to hold its runs,
+tags to license each idea, a mode per project to fence it, and a design-only
+rung between them: five places that each said a little about consent. In
+December 2026 all of it went for one file, `docket.txt`, that the operator
+writes in the order they want and the heartbeat walks mechanically, one start
+per tick (`convergence-and-chains`). The judgments the survey made that needed
+an agent moved to the turn that already had the context: review records the
+intent a run serves and nominates the judged chores it satisfied.
+
 The queues were different implementations and died for different reasons: one
-was an unused runner, the other a misleading name for persisted ordering, and
-the chain that replaced it kept an order the next sweep could simply recompute.
-Their shared lesson is that a list is not leverage until we can name what
-consumes it, and that a consumer which can re-derive the list does not need it
-stored.
+was an unused runner, one a misleading name for persisted ordering, and the
+survey that recomputed order every sweep was an agent guessing at a list the
+operator could simply write. Their shared lesson is that a list is not leverage
+until we can name what consumes it, and that the list worth keeping is the one
+whose author is the person whose consent it records.
 
 ## Synthetic memory usually became another thing to maintain
 
@@ -247,8 +257,9 @@ November 2026 the window went. A human session now holds only its own run, and
 an operator who wants the machine quiet says so with a global pause that lives
 in the journal (`9beb54d`, `f548428`).
 
-What survived is explicit state the operator wrote: a project mode, a pause, a
-hold on one run. Inference about presence is cheap to build and impossible to
+What survived is explicit state the operator wrote: the docket, a pause, a hold
+on one run. The per-project mode went with the pulse; a project with nothing on
+the docket is already quiet. Inference about presence is cheap to build and impossible to
 check, and an unattended system needs something it can check.
 
 ## Trust did not come from adding another judge

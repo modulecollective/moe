@@ -48,7 +48,7 @@ to blocked. `review` is the last judgment before push: an independent pass over
 the diff *and* build's evidence, ending in a ship verdict — trivial zero-risk
 findings (a typo, comment drift) it fixes and commits in place; anything bigger
 blocks the gate and kicks the run back to build. `push` ships the branch by the
-project's [ship route](#project-mode-and-ship-route).
+project's [ship route](#ship-route-and-merges).
 
 Closing a run and marking a stage advanced both refuse while any session branch
 remains for that run, even after its claimant dies. This applies to terminal
@@ -59,8 +59,8 @@ and the conditions for resuming one.
 
 A session branch lasts only as long as its stage turn. The invocation that ran
 the turn keeps its own hold on the run from admission through the next-stage
-prompt and whichever choice you make there. While it is held, a dynamic pulse
-or heartbeat skips the run, and close, advance, push and sync from anywhere
+prompt and whichever choice you make there. While it is held, the docket walk
+holds the run, and close, advance, push and sync from anywhere
 else refuse or wait: the web returns a conflict, and sync leaves the run
 `pushed` for its next pass. Declining, Ctrl-D, Ctrl-C or exiting releases the
 hold, so ordinary automatic pickup applies again. A crashed invocation releases
@@ -198,7 +198,7 @@ Bare JSON is unready. A valid close works even with unfinished template
 sections. MoE closes without another question through the same `moe sdlc close`
 every other path uses, in the cascade and at the interactive chain prompt
 alike. The reasoning is durable (it is the committed canvas) and the run stops
-being re-offered on every sweep; `moe sdlc reopen` mints a successor seeded from
+being ridden; `moe sdlc reopen` mints a successor seeded from
 that canvas if the operator disagrees. A close that fails — lock contention, a
 dirty tree — warns and leaves the run open. sdlc only.
 
@@ -212,7 +212,7 @@ owner reports to the run's row, in brackets: `[agent running build 4m]`,
 status]`. `moe control show <project>/<run>` prints the long form: owner and
 generation, phase and since when, why it is waiting, its continuation (`prompt`,
 `!`, `!!`), where it came from (a terminal, serve's local pty, Rex; the parent
-sweep), its Rex block, any hold, the request log, and the exact command that
+ride), its Rex block, any hold, the request log, and the exact command that
 returns to the last stage that ran. A reply proves the owner is alive, not that
 the agent is making progress, and an owner that does not answer is shown as
 unreachable — never as idle, and never as leave to start a replacement.
@@ -243,18 +243,18 @@ None of them interrupts an agent. The owner finishes the turn it is on — commi
 transcript, input stamps, any recovery that turn needs — and acts at its next
 boundary: before the next stage, a gate kickback, a ship attempt, a nominated
 close, or while it waits for quota or at the next-stage prompt (both wake on a
-control). A yield exits 77, which a sweep reads as the operator's decision: no
-failure backoff. A pulse ride that parks at a stage's gate is clean the same
+control). A yield exits 77, which a ride reads as the operator's decision: no
+failure backoff. A docket ride that parks at a stage's gate is clean the same
 way: the stage's turn ran and committed, and the run waits on what its canvas
 says. So is a CI repair whose turns ran cleanly and found nothing to ship: the
 branch still at the PR's head, or a nominated close.
 
 **Pause and handoff hold the run** from the moment they are accepted until
-an explicit resume — across sweeps, restarts and disconnects, and against
+an explicit resume — across rides, restarts and disconnects, and against
 CI repair on a pushed run. Handoff prints the command for the last stage that
 ran, e.g. `moe sdlc build moe/change-auth --agent codex`. Two ways out:
 `moe control resume` (or the web's resume) releases the hold for a later
-eligible sweep and starts nothing; typing that stage command at a terminal
+ride and starts nothing; typing that stage command at a terminal
 opens the stage now, and clears the hold once it is admitted. Claude can
 resume its conversation; Codex starts fresh from the canvas and current
 guidance. See [Cleanup And Recovery](reference.md#cleanup-and-recovery) for
@@ -291,14 +291,13 @@ Ask about current work or a project's guidance and source. With an explicit
 request in your current message, you can file an idea, leave a note on a run,
 answer an open question, skip a named chore, record a lore or knowledge entry,
 or recover a stopped session. Each request grants permission for the work you
-named. A request for a manual survey authorizes the survey. Ask explicitly to
-ride its pick if you also want the selected work to start. Project
+named, including putting work on the docket or taking it off. Project
 registration, standing policy changes and machine maintenance stay in the CLI.
 
 A **design** handoff stops after design. A **build** handoff goes through build
 and review and stops before push. An explicit **ship** request lets the run go
 through push using the project's PR or merge route. Run holds, ownership, quota
-and gates still apply. You can make these requests while automatic sweeps are
+and gates still apply. You can make these requests while automatic rides are
 unarmed or paused.
 
 To inspect a board read, open the tool call's **Details** and expand **Output**
@@ -328,7 +327,7 @@ See [Original MoE Exchanges](reference.md#original-moe-exchanges) to find and
 read past messages and tool results, [Model
 Stylesheet](reference.md#model-stylesheet) to choose the reply model, and
 [After An Upgrade](reference.md#after-an-upgrade) for old project chats and
-pulse notes.
+the retired root project.
 
 ## Knowledge
 
@@ -360,11 +359,9 @@ fixes it in the same turn. Hand edits bypass the gate; the tree is yours.
 ## Ideas
 
 Capture has to be cheaper than the thought is fleeting, or you lose the thought.
-`moe idea new` captures an untagged note without launching an agent. Untagged
-ideas await operator triage; a workflow tag makes an idea eligible for
-[promotion and execution by a dynamic sweep](#proposed-work-and-the-next-run),
-preserving lineage in the journal. Tagging itself launches no agent; without
-dynamic consent a tagged idea waits.
+`moe idea new` captures a note without launching an agent. Ideas await your
+triage. Putting one on the [docket](#docket) lets the heartbeat promote it to a
+run when its turn comes and ride it, preserving lineage in the journal.
 
 `moe idea` is the cheap backlog surface:
 
@@ -374,8 +371,6 @@ moe idea edit [--chat [--agent <name>]] <project>/<slug>
 moe idea list [--project <id>]
 moe idea log <project>/<slug>
 moe idea move <project>/<slug> <to-project>
-moe idea tag <project>/<slug> [workflow] [--design-only]
-moe idea untag <project>/<slug>
 moe idea close <project>/<slug>
 moe idea reopen <project>/<slug>
 ```
@@ -394,23 +389,12 @@ run has status `closed`.
 `idea move` moves a committed idea between projects. Preserve or commit local
 files under the idea directory, including ignored drafts, before moving it.
 
-`idea tag` is the other way in, and the cheaper one: it stamps a workflow tag
-(`sdlc` by default), which lets a dynamic sweep pick the idea as its `next`; the
-harness then promotes it under its own slug and rides it. The survey decides
-when a tagged idea's turn comes, one pick per sweep, but not whether it may
-start; if the work turns out not to be ready, the destination's design gate
-holds or closes it. The tag is the whole fence — **the machine starts only
-tagged ideas**, whoever filed them — so `idea untag` is the per-idea pause, and
-an untagged idea stays operator-only forever. Agents can tag at capture time
-with the followups grammar (`` - [ ] `slug` (sdlc) — Title ``); `idea tag` is
-how the operator stamps one that was filed without it. Tagged ideas say so on
-the dash, and the idea page's **Tag** menu offers both rungs and untagging.
-
-`--design-only` narrows that licence to one headless design turn: the promoted
-run rides design and then holds until you read the canvas and advance it, which
-is the middle rung between "ship it" and "wait until I'm at a terminal". The
-plain tag is the ship licence, so re-tagging without the flag clears the
-narrowing, and `untag` clears both. The idea page's **Tag** menu has each rung.
+An idea on the docket is promoted under its own slug when the walk picks it,
+and the entry is rewritten to name the run. `to:design` on the entry gives it
+one headless design turn with the idea canvas as its brief, then the entry
+leaves and the run waits for you. Take an idea off the docket and it stays an
+open idea. Followups an agent files become ideas the same way, and wait for
+you to docket them.
 
 ## Intents
 
@@ -418,7 +402,7 @@ An **intent** is a goal: a short statement of where a project is going — a
 theme, a bet, a "we're heading here" — or of an outcome larger than one run,
 parked while it's relevant and closed when it's done. It is not a task: an
 intent is never promoted, never executed, never handed to an agent to advance.
-The operator writes the direction; the pulse keeps where each one stands.
+The operator writes the direction; review turns keep where each one stands.
 
 ```sh
 moe intent new <project>/<slug>                             # park a new intent in $EDITOR
@@ -449,36 +433,28 @@ Where intents reach the robots:
   title` heading, framed as where the project is going: the canvas's opening
   paragraph and its path. They aim the discretionary calls (what to propose,
   what to prioritise); they don't fence what's allowed. Write the opening
-  paragraph as the summary, because it is all most stages see. The pulse and
-  the intent workflow get the whole body and the status, and the pulse, in the
-  `_cabinet` root project, gets every project's open intents, each project
-  under its own heading.
-- **The pulse.** The pulse keeps three things about intents. It rewrites each
-  intent's `status.md` (plan, landed, blocked, needs you; a few lines, dated
-  when it last changed), a companion file beside `run.json` that every reader
-  shows under the canvas. The canvas stays the operator's; `status.md` is the
-  only other run document the pulse's turn commits, and any other edit is
-  dropped. It links runs and ideas to the intent each serves through its gate's
-  `serves` key, which writes `intent` on `run.json`; the kickoff lists the
-  week's unlinked work that moved since the last pulse, so mapping is cheap and
-  nothing is backfilled. A run with an open session is skipped (the link would
-  conflict its close) and offered again once it lands. And through the gate's
-  `intents` key it may open an intent for an outcome several runs serve that
-  nobody named, or close one whose done condition it can show met, clause by
-  clause. Both bars are high and held in its stage guidance. A pulse never
-  closes the same intent twice: after `moe intent reopen`, only the operator
-  closes it again.
+  paragraph as the summary, because it is all most stages see. The intent
+  workflow gets the whole body and the status.
+- **Review.** A review turn knows what its run landed, so it keeps intents
+  current. Its gate's `serves` key names the open intent the run serves,
+  `{"status":"ready","serves":"moe/level-up"}`, which writes `intent` on the
+  run's `run.json` in the turn's own commit; a closed or unknown intent holds
+  the gate. In the same turn it may update that intent's `status.md` (plan,
+  landed, blocked, needs you; a few lines, dated when it last changed), a
+  companion file beside `run.json` that every reader shows under the canvas.
+  The canvas stays the operator's. Two reviews that edit the same `status.md`
+  both land, through the ordinary session rebase.
 - **The dash.** Open intents render in a standing `INTENTS` section at the top
-  of each project hub on `moe serve` (bureaucracy-wide ones on the `_cabinet`
-  hub), with the counts of linked work open and landed and a `pulse` mark on one
-  a pulse opened. The heading renders even at zero: an empty list is itself a
-  signal that the robots are running unaimed. A closed intent is a finished goal
-  and gets a `COMPLETED` row, noted `closed by pulse` when it was; the web
-  intent page lists its linked work and offers reopen once it is closed.
+  of each project hub on `moe serve`, with the counts of linked work open and
+  landed. The heading renders even at zero: an empty list is itself a signal
+  that the robots are running unaimed. A closed intent is a finished goal and
+  gets a `COMPLETED` row; the web intent page lists its linked work and offers
+  reopen once it is closed. Intents a retired pulse opened or closed keep their
+  `pulse` mark.
 
 A link follows its work when an idea is promoted and to an `sdlc reopen`
 successor. Followups harvested from a linked run start unlinked: some serve the
-goal and some are tidying, and the next pulse judges each.
+goal and some are tidying, and each one's own review judges it.
 
 ## Chores
 
@@ -486,12 +462,10 @@ Recurring maintenance otherwise lives in your memory or in a cron job you don't
 trust an agent to run unattended. A chore is standing intent instead: it turns
 recurring project maintenance into a run MoE knows how to open. A chore
 definition says what maintenance is due, when it becomes due, and which workflow
-run to open for it. MoE evaluates chores against the journal; `moe chore open`,
-or a pulse's chore auto-open, mints the seeded run. An opened run is eligible
-for [selection and execution](#proposed-work-and-the-next-run) by a dynamic
-sweep. A chore coming due is a clock event on an otherwise quiet journal, so the
-[heartbeat](#the-heartbeat) watches for it directly rather than waiting for
-something else to move.
+run to open for it. MoE evaluates chores against the journal; `moe chore open`
+mints the seeded run, and the [heartbeat](#the-heartbeat) opens every
+mechanically due chore's run on its own and appends it to the
+[docket](#docket), where it rides in its project's order.
 
 A chore is a directory under `projects/<project>/chores/<name>/` holding a
 `chore.json` of scheduler scalars and a `prompt.md` seed:
@@ -517,9 +491,9 @@ Those two are mechanical, compose with each other, and go due when the glob
 matches new merged work, the clock elapses, or the chore's own definition
 changes. **Judged** (`when`) is the third: some maintenance is due only when a
 judgment holds — "a landed change made this artifact lie" — which neither a glob
-nor a clock expresses. Write that condition as one line of prose and the pulse
-survey evaluates it against what actually landed, nominating the chore when it
-holds. A judged chore is never mechanically due; `when` is exclusive with
+nor a clock expresses. Write that condition as one line of prose and each run's review
+evaluates it against what that run landed, nominating the chore through its gate
+when it holds; the chore's run is then opened and appended to the docket. A judged chore is never mechanically due; `when` is exclusive with
 `trigger` and `cadence`, while `cooldown` composes with all three (on a judged
 chore it is the anti-flap on a judgment that over-fires).
 
@@ -528,7 +502,7 @@ down or already has an open run.
 
 All registrations appear in CHORES after INTENTS at the top of each project hub
 on the web. Due chores come first; the rest sort by project/name. Rows show an
-open run, a local cooldown eligibility time, a due reason, `judged — pulse
+open run, a local cooldown eligibility time, a due reason, `judged — review
 decides`, or `not due`, alongside the condition or schedule. A judged row
 records no recent LLM verdict, and an eligibility time promises no execution
 time. A linked run keeps its ordinary run row; registrations count neither as
@@ -564,199 +538,137 @@ page offers edit, delete from the edit page, and open-now.
 cooling down. Pass `--now` to open it anyway when it's cooling down or not yet
 due — it still refuses if a run is already open. Web open-now also waives
 due-ness and cooldown, refuses an already-open run, and starts no agent. Work
-starts through a later eligible [armed sweep](#the-heartbeat) or an explicit
-terminal stage command.
+starts when you put the run on the [docket](#docket) or type a stage command.
 
 You can also edit a definition's files directly or use an sdlc run: a stage's
 per-turn commit picks up `projects/<project>/chores/`, so
 `moe sdlc design → build → close` is the journaled route. For a mechanical
 chore, subject to the open-run and cooldown guards, a definition edit committed
 by any means makes the chore due as "definition changed." A judged chore's
-edited criterion remains for the survey to evaluate; editing it does not make
+edited criterion remains for the next review to evaluate; editing it does not make
 the chore mechanically due.
 
-## Pulse
+## Docket
 
-The pulse is the bureaucracy's one read-only survey. It covers every project,
-feeds the backlog, and names the one run that should happen next. "Work just
-landed — what's next?" is a reflex worth automating, but only inside consent
-bounds: **the only pulse that fires on its own is the clock's**, and the only
-clock is one you started — `moe serve --dynamic` carries a resident heartbeat
-(see [the heartbeat](#the-heartbeat) below). No verb tails a sweep. A ship is
-quiet whatever bang drove it, and `moe sync` never pulses. `moe pulse new` is
-the manual valve; it takes no project, and naming one is refused.
+The docket is the one list of what the machine may start. It is a text file at
+the bureaucracy root, `docket.txt`, one entry per line in the order you want the
+work done:
 
-A pulse lives in **`_cabinet`**, the root project that stands for the
-bureaucracy itself. `_cabinet` has no submodule or remote and is created the
-first time something needs it. Besides the pulse it holds top-level intents,
-which reach every project's prompts above that project's own, and top-level
-ideas: work you can log without choosing a project (`moe idea new
-_cabinet/disk-ran-out`). Source stages refuse it, so `moe sdlc new _cabinet/x`
-is an error. The survey reads each project's canonical checkout at
-`projects/<p>/src` by absolute path, so a pulse needs no clone.
-
-Each sweep decides what should happen next from the current board. The survey
-reads dependencies from prose on the blocked run's canvas, so work from another
-project can factor into the next decision as soon as it lands. See [the
-heartbeat](#the-heartbeat) for how automatic sweeps and explicit requests share
-the server.
-
-The LLM supplies content judgment: what warrants a followup, a bounded fix,
-a design investigation, a judged chore, a repair or the next pick. The harness
-validates those nominations and enforces consent, deduplication, readiness and
-execution. A heartbeat tick first checks mechanically whether a sweep is
-warranted; it does not automatically spend an LLM turn.
-
-Every pulse does three things:
-
-- **Chore auto-open (always).** Every *mechanically* due chore in a non-paused
-  project gets its run opened — the same seeded run `moe chore open` would mint
-  — and nothing more. No stage executes; the opened runs wait on the board like
-  any other. This is automation acting on a chore definition you authored, never
-  a fresh decision. Judged chores are not opened here: their condition is the
-  survey's to evaluate, below.
-- **PR reconcile (always).** Each non-paused project's `pushed` runs are checked
-  against GitHub — the same walk `moe sync` does — so a PR you merged from your
-  phone reads as `merged` before the survey looks at the delta. Pointer bumps
-  stay `moe sync`'s job. Offline or without `gh`, this warns once and the sweep
-  carries on.
-- **The survey (every fire).** A headless, read-only agent sweep. Its kickoff
-  lists each project's source and carries one section per project with a delta
-  since the last pulse or live work; paused and quiet projects are named and
-  skipped. It reads the journal since the last pulse, the twin where work
-  landed, and the open backlog; files followups with `<project>/` routing; and
-  writes a short report ending in a machine-readable `## Gate`. It also judges
-  **judged chores**: does what landed meet the condition the operator wrote?
-  `status` says the survey concluded. `loose` opens runs, each slugged
-  `<project>/<slug>`; an entry may set `"design_only": true`, the rung between
-  filing a followup and proposing a fix. `next` names the one run to ride, with
-  a reason. `serves` links work to intents, and `intents` opens or closes them;
-  see [Intents](#intents). A clean sweep auto-closes its own run: the filed
-  followups harvest straight into ideas (close any you don't want with `moe idea
-  close`). Every fire runs a fresh sweep unconditionally — a lingering open
-  pulse run means a failed or abandoned sweep, sitting visible on the dash's
-  ACTIVE list until you inspect and close it, but it never blocks the next
-  survey.
-
-```sh
-moe pulse new                            # run the whole pulse by hand (chore auto-open + survey)
-moe pulse cat _cabinet/<run> pulse       # read a sweep's report
-moe pulse close _cabinet/<run>            # close a failed or interrupted sweep by hand
+```
+moe/fix-red-main blocks
+moe/change-auth-defaults
+tele/better-search to:design
+moe/spark
 ```
 
-A sweep is machine-paced and has no re-open verb: a failed one is read with
-`cat` / `log`, ended with `close` (the filings still harvest), and retried by
-running another. The survey blocks with a `Ctrl-C to skip` banner. Interrupting
-before a pulse run opens leaves no run to clean up. If the run has been minted
-but the survey agent has not started, MoE closes the unused run with a skip
-note. Once the agent has started, interrupting leaves the run open for
-inspection and closing. An interrupted survey applies no gate proposals and
-starts nothing, and the next survey starts fresh; chores already opened by the
-pre-survey pass are not rolled back.
+An entry names an sdlc run that is in progress or pushed, or an open idea, as
+`<project>/<slug>`. Two modifiers follow it. `to:<stage>` stops the ride after
+that stage: `to:design` buys one headless design turn and then the entry
+leaves. `blocks` holds every entry below it, in every project, until it leaves.
+**Nothing is on the docket unless you put it there**, apart from the three
+things the harness appends on its own, each described below: a due mechanical
+chore's run, a judged chore a review nominated, and a red default branch's fix.
+An empty docket starts nothing.
 
-`moe pulse new` is also the verb an external cron would call — the primitives
-are cron-safe, but MoE ships no cron of anyone else's. The one clock it does
-carry is the armed serve's own heartbeat, described below.
+```sh
+moe docket [list]                                      # each entry with its state and why
+moe docket add <project>/<slug> [--to <stage>] [--blocks] [--before <project>/<slug>]
+moe docket rm <project>/<slug>
+moe docket edit                                        # the whole file in $EDITOR, applied as one write
+moe docket ride                                        # the clock's step, by hand: walk once and ride the pick
+```
 
-The survey's first turn carries a GitHub context block the harness gathered:
-PRs merged since the last pulse (marking the ones that landed outside moe, which
-the journal never saw) and the latest CI verdict per workflow on the default
-branch. It's what makes "what landed" honest when work reaches the repo without
-going through a run.
+Every write is one journal commit, and every write checks the content hash it
+read: two writers can't silently undo each other, and a stale web page or editor
+buffer is refused and shown the current file. A line that names nothing, a
+closed idea, a run of a workflow the machine does not ride, a `to:` that is not
+a stage before the last, or a duplicate is refused with its line number, and
+nothing is written. `moe docket edit` opens the docket with every run in
+progress, pushed run and open idea that is not on it listed below as
+commented-out lines, grouped. Deleting a `# ` puts one on, commenting a line out
+takes it off, and moving a line reorders.
 
-Current checks on recorded PRs belonging to pushed sdlc runs appear in a
-separate block, including the head, check URLs, prior repair claims and an
-`operator note waiting` mark. A survey can pick a pushed run as its `next`,
-optionally as `{"run":"<project>/<slug>","why":"…","repair":"ci"}`. It is
-admitted for an actionable failure on a head with no spent attempt, or for an
-operator note no claim has used; the note reaches the build turn through the
-run's input channel. Under dynamic consent, build first passes quota admission;
-the harness then rechecks the current PR and claims an attempt in the journal
-before implementation. That build turn implements and verifies the repair,
-stamping both build canvases ready before a fresh review follows. Then that PR
-is updated without merging. One automatic attempt is allowed per head across
-restarts. A fresh note can authorize a retry on the same head, and each note can
-license only one claim; a claim made for a note alone spends the note, not the
-head's attempt. Quota deferral before the claim spends no attempt. Deferral
-after the claim stops the repair, keeps the claim spent, and requires operator
-recovery or fresh input; it creates no automatic repair continuation.
-Unavailable checks are unknown, and successful, pending or cancelled checks do
-not nominate repair. The survey judges whether failure warrants a repair; the
-heartbeat never starts build directly.
+On the web, the Board leads with a Docket section: each entry with its state,
+its reason, and the status its board row would carry (stage, CI, merge hold).
+Drag an entry or use its buttons to reorder, set `to:` and `blocks`, or remove
+it. A run or idea page carries a **Docket** / **Undocket** button. The
+[MoE conversation](#moe-conversation) can list, add and remove entries; editing
+the whole file and riding stay with you and the clock.
 
-### Proposed work and the next run
+### The walk
 
-Most of what a survey finds becomes a followup. When it finds work that is
-mechanical, bounded, and verifiable — a red check with a named failing test,
-documentation the code plainly contradicts — it may open or nominate an
-ordinary `sdlc` or chore run in `loose`. Opening a run does not start it.
+Each tick the heartbeat walks the docket from the top and picks at most one
+entry to start. An entry is:
 
-One more rung sits between those two. A `loose` spec carrying
-`"design_only": true` opens a run that, when picked, rides exactly one stage — a
-headless design turn — then parks at design. The `design` body is the survey's
-*brief* rather than a baked design, so the bar is lower: a finding worth a
-designer's hour, not a fix worth a ride. An idea the operator tagged design-only
-(`moe idea tag --design-only`) reaches the same rung from the other side: the
-tag carries the bit, and the promoted run gets the identical one-stage ride with
-the idea canvas as its brief. Use the run page's **Advance** button or
-[`moe run advance`](reference.md#re-entry-and-supervision) to mark a ready design
-for a full ride when a later sweep picks it. A note buys one more design turn.
-You can also close the run.
+- **leaving** when its run merged or closed, its `to:` stage closed with a
+  passing gate, its idea closed or was promoted by hand, or it names nothing
+  on the board. The heartbeat drops leaving entries in one commit.
+- **held** when an entry above it carries `blocks`, when an earlier entry of
+  the same project is still on the docket (one project's entries run in
+  order), or when the floor holds it, with the reason.
+- **riding** when a stage of it is running now.
+- **eligible** when nothing holds it. The first eligible entry is **next**.
+  A CI repair goes ahead of any ride.
 
-A waiting note buys one stage on an otherwise-unsettled run still at its first
-stage, including a design-only one. It does not cap a run already eligible for
-a full ride. Once the note is delivered, the run is held again only if it is
-still unsettled and has no other admission.
+A held head stalls only its own project unless it carries `blocks`; moving an
+entry above a stalled one is how you let it go first. A pushed run stays on the
+docket until its PR merges or closes, and holds its project meanwhile.
+
+The floor is what holds a run whatever its place: an open session or live
+owner on it, an operator hold or handoff, a review loop that stopped and asked,
+a quota retry not yet due, the reap's tombstone after a dead turn (below), and
+a stage that closed with its gate blocked. That last park is read from the
+journal, so it holds across restarts, and a note or edit of yours on the run
+releases it for one more turn. A design that parked on a prerequisite it filed
+(below) is also released when that prerequisite settles.
+
+A picked idea is promoted to an sdlc run under its own slug, and the entry is
+rewritten to name the run in the promote's own commit. Removing an unpicked
+idea's entry leaves the idea open. A picked run is ridden through its stages
+the way `!!` would, up to its `to:` if it has one, and the ride stops at the
+first gate that does not pass. A stage you already ran and passed is advanced
+rather than run again.
+
+### Chores, reviews and a red branch
+
+Three things append to the docket without you, each on rules you wrote or
+accepted:
+
+- **A due mechanical chore.** Before each walk, every mechanically due chore
+  gets its seeded run opened and appended, exactly as `moe chore open` would. It rides when it reaches the
+  front of its project.
+- **A judged chore a review nominated.** A review turn knows what the run
+  landed, so its gate may name the project's judged chores whose `when` the
+  change satisfies: `{"status":"ready","chores":["readme-sync"]}`. When the
+  gate passes, each is opened and appended. A mechanical or cooling-down chore
+  named there is refused with a warning, and the gate still passes. The appended
+  run sits behind the reviewed run, so it waits until that run's PR merges.
+- **A red default branch.** For every project with a docket entry, the
+  heartbeat reads the default branch's latest CI. When the head commit has a
+  failed workflow, it files one fix idea naming the head and each failure and
+  places it first on the docket, so the project's other entries wait behind it
+  while other projects carry on. Nothing more is filed for the same head, a
+  second failing workflow or a restart, or while a fix with that slug is open
+  or parked. If the branch turns green before the fix is picked, the entry is
+  dropped and the idea closed. A project with nothing on the docket is not
+  read.
+
+A review gate also records the open intent a run serves,
+`{"status":"ready","serves":"moe/level-up"}`. The link is written on the run in
+the review turn's own commit, beside that turn's edit to the intent's
+`status.md`; a closed or unknown intent holds the gate. See [Intents](#intents).
 
 A prerequisite is filed only when it belongs to another project, should land
 whether or not the source does, or must produce evidence before the source's
-design can finish; otherwise the source builds it in place. An
-otherwise-unsettled, operator-opened design that parked itself with an authored
-blocked first gate on a prerequisite it filed, naming that followup's slug in
-backticks inside its `## Gate` section, is admitted for the full ride once the
-prerequisite's run merges or closes (or its idea closes unpromoted) after the
-design's last turn. Design-only runs are excluded from this exception. The
-survey sees such a run marked `due` in its parked list; a dynamic pulse must
-pick it, and other holds still apply. The resumed design re-checks the evidence
-and stamps its own gate; a ready gate rides on to build. Closure may mean the
-prerequisite was dropped, so any code still needed must have landed on default;
-a pushed PR is not settled. One settlement buys one resume: a re-check that
-stays blocked cannot reuse that older settlement, but a newer settlement of a
-named filing or a waiting note may admit it again. A not-ready stage exit lists
-each unsettled filing with the command that starts it now, and says whether its
-settling will resume the run.
-
-A spec's `design_only` is skipped on a slug that already names live work, on a
-chore entry, and on a spec with no `design` body; on an already-design-only
-idea the flag agrees with the tag and is ignored. The bit stays in `run.json`
-afterwards as provenance.
-
-A dynamic sweep starts the run named by its `next` field.
-
-```json
-{"status": "ok",
- "next": {"run": "moe/fix-red-main", "why": "every other push waits on main"}}
-```
-
-It may name a parked run in any project, a run this gate's `loose` just opened,
-or a tagged idea, which is promoted only when picked. An untagged idea stays
-yours. A hand-typed `moe pulse new` starts nothing. Under `--dynamic`, the
-harness rides the pick and nothing else. The shared floor holds seed-only runs
-unless admitted as described above, and holds any run with a live session or
-execution owner, an operator hold, or a dead machine turn nobody has touched
-since (the reap's tombstone, below). Clock-started rides also obey project
-mode. A hand-typed `moe pulse new --dynamic` follows its typed consent. A
-machine-baked, chore-authored, or past-first-stage run has a settled design; a
-design-only spawn rides its one design stage and is then held unless admitted
-again as above. A held pick prints the floor's reason and starts nothing. Human
-activity on a sibling run and fresh operator commits impose no project-wide
-hold. Keep ideas untagged while arranging them; project mode and the global
-pause provide broader holds.
-
-The sweep stamps its pick onto its own canvas as a closing `## Next` section, in
-the same commit as the close, so a sweep's report says what it was about to run
-and not only what it filed. It records a plan, not a promise, because the floor
-is asked again when the ride starts. Curation sweeps stamp nothing.
+design can finish; otherwise the source builds it in place. A design that
+parked itself with a blocked first gate on a prerequisite it filed, naming that
+followup's slug in backticks inside its `## Gate` section, is released for one
+more ride once the prerequisite's run merges or closes (or its idea closes
+unpromoted). Closure may mean the prerequisite was dropped, so any code still
+needed must have landed on default; a pushed PR is not settled. One settlement
+buys one resume. The stage's exit lists each filing: a docketed one says the
+run resumes when it settles, and an undocketed one prints the `moe docket add
+... --before ...` line that puts it ahead of the run.
 
 ### Prose, both directions
 
@@ -771,12 +683,10 @@ moe input add moe/change-auth-defaults "The failing test is a known flake — sk
 moe input add moe/change-auth-defaults          # no text: reads stdin
 ```
 
-Saving a note writes one journal commit. An armed serve's next heartbeat
-offers the board to a pulse, and the survey is told to pick a parked run with
-a waiting note first unless the floor holds it. Use `moe pulse new --dynamic`
-to expedite that sweep. A note can steer further work on an open PR or
-accompany an idea into its eventual run. A note neither tags an untagged idea
-nor advances a stage.
+Saving a note writes one journal commit. On a docketed run parked at a gate,
+the note releases the park, and the next tick's walk can pick it. A note on a
+pushed run's PR can license one more CI repair (below). A note puts nothing on
+the docket and does not advance a stage.
 
 Delivery is once. A pending note reaches exactly one *successful* turn, then
 lives on the web run page as saved history. The canvas that turn writes is where
@@ -807,17 +717,18 @@ answering it — "not relevant, proceed" is prose the next turn can read.
 
 ### The heartbeat
 
-`moe serve --dynamic` arms the heartbeat. Every five minutes it checks the
-boards and runs one `moe pulse new --dynamic` when a project warrants a sweep.
-The heartbeat waits for that sweep and any ride it starts to finish before
-starting another sweep. An explicit handoff from the [MoE
-conversation](#moe-conversation) can start a different run during the sweep or
-its ride, subject to ordinary run ownership and gates. Stopping serve stops
-new sweeps. A sweep hosted in Rex and the ride it carries can finish after
-serve stops. Ctrl-C in its Rex block cancels them. [The
-server](reference.md#the-server-moe-serve) covers hosting.
+`moe serve --dynamic` arms the heartbeat. Every five minutes it reaps dead
+machine sessions, polls every recorded PR, reconciles the finished ones, merges
+green ones on the docket, reads default-branch CI for docketed projects, drops
+leaving entries and walks the docket. When the walk picks an entry, or a
+mechanical chore is due, it runs one `moe docket ride` and waits for it to
+finish before starting another. An explicit handoff from the [MoE
+conversation](#moe-conversation) can start a different run during the ride,
+subject to ordinary run ownership and gates. Stopping serve stops new rides. A
+ride hosted in Rex can finish after serve stops; Ctrl-C in its Rex block cancels
+it. [The server](reference.md#the-server-moe-serve) covers hosting.
 
-`moe serve pause` pauses new automatic sweeps across the bureaucracy until
+`moe serve pause` pauses new automatic rides across the bureaucracy until
 `moe serve unpause` clears it; `moe serve status` reports it. The commands work
 with serve stopped. Pausing an active pause is a no-op. On the web, every page's
 side nav shows "Sweeps paused" while it holds and links to `/serve`, where the
@@ -825,14 +736,13 @@ side nav shows "Sweeps paused" while it holds and links to `/serve`, where the
 Refresh observes remote writes. A stale web control refuses and shows current
 state.
 
-A pause caps admission of new automatic sweeps: an already-admitted survey and
-its selected ride may finish. It does not stop current work, arm serve, clear
-project modes or reset failure/quota history. Unpause permits the next
-otherwise-eligible five-minute tick; it starts nothing immediately. Human stage
-commands and typed dynamic pulses remain usable, as do HTTP, journal pushing and
-reap/GC hygiene. The pause is kept in the tracked root
-[`overrides.json`](reference.md#model-stylesheet); malformed or unreadable state
-holds automatic starts and reports an error.
+A pause caps admission of new automatic rides: an already-admitted ride may
+finish. It does not stop current work, arm serve, change the docket or reset
+failure/quota history. Unpause permits the next otherwise-eligible five-minute
+tick; it starts nothing immediately. Human stage commands, `moe docket ride`,
+HTTP, journal pushing and reap/GC hygiene remain usable. The pause is kept in
+the tracked root [`overrides.json`](reference.md#model-stylesheet); malformed or
+unreadable state holds automatic starts and reports an error.
 
 The web shows what the heartbeat is doing. Every page's side nav reads the
 snapshot serve keeps on disk and carries its status — armed or not, when the
@@ -847,85 +757,53 @@ is finished or aborted. The count and the pause come from git at render, so
 they are honest about a serve that has crashed or was never running; the rest
 comes from the pusher's own record. Pages update while visible and on return to
 the tab. Without JavaScript, reload refreshes status. The nav status links to
-`/serve` for the trace of recent tick decisions and failed sweep output tails.
-Repeated identical tick decisions can share one row, dated by the latest tick
-and showing the count and first occurrence (for example, `48 ticks, first 4h
-ago`). Quiet ticks add no rows, and a sweep event separates groups. That trace
-is the running process's memory rather than history — a restart starts it over,
-and the durable record of a sweep is still the run it opened.
+`/serve` for the trace of recent tick decisions, the run each ride is on, and
+failed ride output tails. Repeated identical tick decisions can share one row,
+dated by the latest tick and showing the count and first occurrence (for
+example, `48 ticks, first 4h ago`). Quiet ticks add no rows. That trace is the
+running process's memory rather than history — a restart starts it over, and
+the durable record of a ride is the run it rode.
 
-The tick decides nothing. It only asks the question you used to ask by typing a
-verb — everything about what a sweep may *do* is unchanged, including the
-settled-design floor, the occupancy guard, the build-and-review walk on every
-ride, and the journal marks on every machine turn. A tick sweeps when the
-project's journal moved since its last heartbeat sweep; when a chore's clock
-says so (a mechanically due chore, or a judged chore whose cooldown has expired
-without a sweep since — one probe per expiry, not one per tick); or when
-startable work is parked with nobody inside it *and no sweep has looked at that
-board since it last changed* — a settled run, or an open idea you tagged, since
-the tag is the licence to start it. A run a survey saw and did not pick is not
-re-offered until something moves; every release from a hold is a journal commit.
-A human session or owner on one run holds that run, while another run in the
-same project can be surveyed and ridden. Fresh human commits require no quiet
-window. Human and ride commits arriving during a survey remain unsurveyed and
-wake a later eligible tick. So does a run the survey itself opens: if it is
-startable and the survey did not pick it, the next tick sweeps once to look at
-it. Saving a MoE exchange or recording a launch update leaves the board as it
-was. An idea filed at your request changes the board and can wake the next
-eligible tick. A quiet board costs no sweep, pulse run or pulse report.
+The tick decides nothing you did not write down. The walk is a pure reading of
+the docket and the board, every hold is a journal fact, and every release from
+a hold is a journal commit, so a restart walks to the same answer.
 
 Recorded pushed PRs are polled at this cadence outside the journal lock, in
-every project, paused and quota-held ones included. A pushed run's board row
-shows what the last poll saw: `CI failed: #N` when a check failed,
-`awaiting CI: #N` while one is pending, and `awaiting merge: #N` otherwise. The
-row reads serve's status file, so it lags GitHub by up to a tick, and without an
-armed serve, or once its last tick is more than one interval overdue, every row
-reads `awaiting merge`. On eligible auto-project ticks, a merged or closed
-owned PR wakes a pulse to reconcile its still-pushed run before the survey reads
-the board. It keeps waking eligible ticks until reconciliation succeeds,
-including after a restart. During a recorded survey quota hold, the heartbeat
-in serve reconciles only the auto-project PRs this tick observed as merged or
-closed. It checks GitHub again before recording the result. Paused projects
-keep their own reconciliation pass on every armed tick. Both in-serve paths
-carry `MoE-Consent: dynamic` on their terminal commits and spend no agent turn.
-Run `moe sync` for immediate reconciliation. A new actionable failure can also
-wake a survey even when the journal has not moved. A successful sweep
-acknowledges only the failure observations in the snapshot it received.
-Failures arriving during its rides remain visible to the next tick. Healthy
-and pending changes alone spend no turn. No recorded pushed PR means no added
-network read.
+every project. A pushed run's board row shows what the last poll saw:
+`CI failed: #N` when a check failed, `awaiting CI: #N` while one is pending,
+and `awaiting merge: #N` otherwise. The row reads serve's status file, so it
+lags GitHub by up to a tick, and without an armed serve, or once its last tick
+is more than one interval overdue, every row reads `awaiting merge`. A merged
+or closed PR's run is reconciled on the tick that sees it, with
+`MoE-Consent: dynamic` on its terminal commit and no agent turn; run `moe sync`
+for immediate reconciliation.
+
+For a pushed run on the docket, the walk can pick a **CI repair** ahead of any
+ride. It is admitted for an actionable failure on a head with no spent attempt,
+or for an operator note no claim has used; the note reaches the build turn
+through the run's input channel. Build first passes quota admission; the harness
+then rechecks the current PR and claims an attempt in the journal before
+implementation. That build turn implements and verifies the repair, stamping
+both build canvases ready before a fresh review follows. Then that PR is updated
+without merging. One automatic attempt is allowed per head across restarts. A
+fresh note can authorize a retry on the same head, and each note can license
+only one claim; a claim made for a note alone spends the note, not the head's
+attempt. Quota deferral before the claim spends no attempt. Deferral after the
+claim stops the repair, keeps the claim spent, and requires operator recovery or
+fresh input. Unavailable checks are unknown, and successful, pending or
+cancelled checks do not nominate repair. A pushed run off the docket gets no
+repair and no automatic merge.
 
 The per-stage wait policy, its controls and exit codes are in [Subscription
-quota cooldown](reference.md#subscription-quota-cooldown). Known survey quota
-exhaustion records a retry before opening a pulse run. Until its deadline, every
-automatic wake waits for the same effective survey backend and model, including
-new notes, journal changes, chores and PR changes. Held ticks skip quota
-probes, automatic PR merges and CI repair. Terminal PR reconciliation can
-write its own commit while the survey retry stays pending. If the admission
-record is unavailable, auto projects keep polling for the board and wait to
-reconcile. A changed selection can recheck on the next eligible tick. Ride
-deferrals remain scoped to existing runs and allow other survey wakes. The
-survey rejudges the current board each time. Project mode, global pause,
-ownership and failure backoff still bind. Stopping or unarming serve leaves
-retry dates inert. Pure quota deferral leaves survey cursors, PR
-acknowledgements and the failure streak where they were and sends no routine
-exit webhook. A fully clean sweep resets the failure history.
+quota cooldown](reference.md#subscription-quota-cooldown). A ride whose stage
+meets exhausted quota records a retry for that run; the walk holds it until the
+retry time, and later entries in other projects ride meanwhile. Stopping or
+unarming serve leaves retry dates inert.
 
-The web Board's status line shows the recorded backend/model, waiting reason,
-local eligibility time and last real pulse link, including after a restart. At
-expiry it reports eligibility for a quota recheck. The countdown gives the next
-check time. A global pause or an unarmed heartbeat takes precedence over quota
-when explaining why a sweep is waiting. The web status refresh updates this
-evidence in place.
-
-Failure cools itself off: consecutive failed sweeps back the one sweep off
-exponentially, so a dead network or unavailable quota interface does not mint a
-pile of pulse runs. Unavailable survey quota and cancellation during admission
-also create no run. Ordinary failures after successful admission keep their
-recovery evidence. An agent that started and died leaves its real artifact open
-on ACTIVE; the heartbeat sweeps past that open run rather than letting one
-failed sweep wedge the board. In a mixed outcome, real failures take precedence
-over quota deferral; failure backoff and any recorded quota retry both apply.
+Failure cools itself off: consecutive failed rides back the clock off
+exponentially, so a dead network does not start a pile of failing turns. A ride
+that parks at a gate is not a failure — the stage's turn ran and committed, and
+the run waits on what its canvas says. A clean ride resets the failure history.
 
 The heartbeat also recovers machine sessions whose matching claim proves the
 owner dead — same host and PID namespace, process gone, heartbeat stale. It
@@ -947,14 +825,14 @@ inspection and recovery; the log names `moe session resolve` and `moe session
 abandon`.
 
 For an abandoned session, the tombstone is a brake as well as a record, and that
-is what keeps one refusal from costing a stage turn every sweep: a headless
+is what keeps one refusal from costing a stage turn every tick: a headless
 stage that refuses because the work needs you can leave no committed canvas
-change, so with no brake a later pick could run the same stage again. While the
-note stands the floor holds the run and the heartbeat's pre-ask skips it. Any
-touch of your own on the run — a `moe input` note, an advance, anything landing
-a journal commit the machine didn't stamp — releases it for one retry, and
-opening a stage there clears it outright. If that retry refuses too, its fresh
-tombstone re-arms the hold: each thing you do buys one attempt and no more.
+change, so with no brake a later walk could run the same stage again. While the
+note stands the floor holds the run. Any touch of your own on the run — a
+`moe input` note, an advance, anything landing a journal commit the machine
+didn't stamp — releases it for one retry, and opening a stage there clears it
+outright. If that retry refuses too, its fresh tombstone re-arms the hold: each
+thing you do buys one attempt and no more.
 
 Claim-based recovery leaves operator sessions and sessions with unknown
 ownership alone. Separately, the heartbeat runs the same orphan rules as `moe
@@ -973,14 +851,14 @@ restored before resolve can land it. `moe session resolve` / `moe session
 abandon` are still yours. See [Cleanup And
 Recovery](reference.md#cleanup-and-recovery) for manual recovery conditions.
 
-### Project mode and ship route
+### Ship route and merges
 
 Per project, `moe project ship <id> pr|merge` picks how a finished run lands
-there: fast-forwarded onto the default branch, or pushed as a PR that the
-pulse's reconcile flips to merged or closed. A run's first unflagged ship — bare
-`moe sdlc push`, `!!`, or a heartbeat ride — follows the project setting. A
-follow-up cascade or CI repair on a pushed run with a recorded PR ships only to
-that PR; see [Cascades](#cascades-the-bang-vocabulary).
+there: fast-forwarded onto the default branch, or pushed as a PR that reconcile
+flips to merged or closed. A run's first unflagged ship — bare `moe sdlc push`,
+`!!`, or a docket ride — follows the project setting. A follow-up cascade or CI
+repair on a pushed run with a recorded PR ships only to that PR; see
+[Cascades](#cascades-the-bang-vocabulary).
 
 Headless ships give each run-clone fetch, branch lookup, and push one minute
 and disable Git's terminal prompts and askpass. Ctrl-C, SIGTERM, or a terminal
@@ -991,25 +869,22 @@ confirmed, MoE records the merge even when branch deletion is interrupted.
 Direct `moe sdlc push` and the push prompt's `m` and `p` choices keep
 foreground Git for longer transfers and credential entry.
 
-While a project has an owned PR open (a pushed sdlc run with a recorded PR),
-the heartbeat starts no other run or tagged idea there; the hold lifts when
-reconcile flips that run to merged or closed. The PR's own CI repair is not
-held.
+For a pushed run on the docket, the heartbeat merges its owned PR once its
+checks pass. Every check must be successful, neutral or skipped, with at least
+one success, on two consecutive ticks. The PR and clone must both be at the head
+MoE last shipped. Drafts, conflicts, pending notes, open sessions and operator
+holds block automatic merge. MoE uses the first method the repository allows of
+rebase, squash and merge. A refusal shows in the entry's docket reason (`is not
+merged: GitHub refused the merge: …`) and retries after 30 minutes. Take the
+run off the docket and its PR waits for you.
 
-In an `auto` project on the `pr` route, the heartbeat merges an owned PR once
-its checks pass. Every check must be successful, neutral or skipped, with at
-least one success, on two consecutive ticks. The PR and clone must both be at
-the head MoE last shipped. Drafts, conflicts, pending notes, open sessions
-and operator holds block automatic merge. MoE uses the first method the
-repository allows of rebase, squash and merge. A refusal shows as a
-`merge hold:` line in the pulse's PR block and retries after 30 minutes.
-
-To keep one PR open, use `moe control hold-merge <project>/<run> --reason "Awaiting release sign-off"`.
-The reason defaults to “held by operator”. The hold survives new commits and
-serve restarts, and the run list and board show the reason. Notes can still
-reach follow-ups and CI repair can still ship to the same PR. A pending note
-on its own only holds the PR while delivery is pending. Manual merge and
-close on GitHub still reconcile normally.
+To keep one PR open while its run stays on the docket, use `moe control
+hold-merge <project>/<run> --reason "Awaiting release sign-off"`. The reason
+defaults to “held by operator”. The hold survives new commits and serve
+restarts, and the run list and board show the reason. Notes can still reach
+follow-ups and CI repair can still ship to the same PR. A pending note on its
+own only holds the PR while delivery is pending. Manual merge and close on
+GitHub still reconcile normally.
 
 Use `moe control release-merge <project>/<run>` to let the next eligible tick
 merge. Both controls work with serve stopped. The web run page and shared chat
@@ -1017,15 +892,11 @@ also take these actions. A release from a view or chat names the hold it was
 shown. If an automatic merge already owns the run, the control reports
 contention. A merge request already received by GitHub can still finish.
 
-Per project, `moe project mode <id> paused|auto` caps what an armed heartbeat
-may start. Bangs, stage verbs, a hand-typed `moe pulse new --dynamic` and
-explicit conversation requests carry the operator's consent in every mode.
-Serve's **advance mark** records the stage you just read as done. Paused
-projects are counted in the web side nav's serve status. Change a project's mode
-or ship route on its hub; the Projects index only shows both as badges.
-
-[Project mode and ship route](reference.md#project-mode-and-ship-route) lists
-each value, the per-invocation overrides and where the setting is stored.
+Bangs, stage verbs and explicit conversation requests carry your consent
+whatever the docket says. Serve's **advance mark** records the stage you just
+read as done. Change a project's ship route on its hub; the Projects index shows
+it as a badge. [Ship route](reference.md#ship-route) lists each value, the
+per-invocation overrides and where the setting is stored.
 
 ## Twin
 

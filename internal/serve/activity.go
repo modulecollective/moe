@@ -271,6 +271,16 @@ func (a *activity) recordSweepRun(projectID, runID string) {
 	a.project(projectID).runID = runID
 }
 
+// sweepRun returns the run key the subject's current-or-last ride named.
+func (a *activity) sweepRun(subject string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if p, ok := a.projects[subject]; ok {
+		return p.runID
+	}
+	return ""
+}
+
 func (a *activity) recordSweepEnd(projectID string, at time.Time, clean bool, fails, coolTicks int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -343,7 +343,7 @@ func TestActivityPanelPrecedence(t *testing.T) {
 				a.recordSweepEnd("moe", now.Add(-time.Hour), false, 1, 1)
 				a.recordSweepStart("moe", now.Add(-3*time.Minute))
 			},
-			want: "sweeping",
+			want: "riding",
 		},
 		{
 			name:  "cooling wins over a dead last sweep",

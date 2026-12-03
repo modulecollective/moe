@@ -13,7 +13,6 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
-	"github.com/modulecollective/moe/internal/project"
 )
 
 // panelServer is an armed serve with projects registered on disk (so the
@@ -122,7 +121,7 @@ func TestServePageCarriesTheWholeTrace(t *testing.T) {
 		">Armed<",
 		"Next sweep ",
 		"Last tick 3m ago",
-		"sweeping",
+		"riding",
 		"the journal moved",
 		"held",
 		"somebody is already inside the project",
@@ -208,17 +207,16 @@ func TestServePageDoesNotReadTheStateFile(t *testing.T) {
 }
 
 // TestServePanelLinksSweepsToTheirRuns: the panel's job here is to stop
-// the operator leaving /serve to hunt the dash for a `pulse-*` slug whose
-// date roughly matches. Both halves render as links — the project row's
+// the operator leaving /serve to hunt the dash for the run a ride took. Both halves render as links — the project row's
 // sweep, and a ring event whose subject already names a run.
 func TestServePanelLinksSweepsToTheirRuns(t *testing.T) {
 	s := panelServer(t)
-	s.activity.recordSweepRun("alpha", "pulse-2026-04-01")
+	s.activity.recordSweepRun("alpha", "alpha/old-run")
 	s.activity.recordChildSpawn("alpha/fix-it", time.Now().Add(-2*time.Minute), "started")
 
 	body := getBody(t, s, "/serve")
 	for _, want := range []string{
-		`<a class="slug" href="/run/alpha/pulse-2026-04-01">pulse-2026-04-01</a>`,
+		`<a class="slug" href="/run/alpha/old-run">alpha/old-run</a>`,
 		`<a class="slug" href="/run/alpha/fix-it">alpha/fix-it</a>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -247,10 +245,10 @@ func postForm(t *testing.T, s *Server, path, form string) *httptest.ResponseReco
 	return rec
 }
 
-// modeServer is panelServer over a git-backed root, so the mode route's
-// commit lands. Separate because the panel's read-only tests have no use
-// for a repo and the init costs a fork.
-func modeServer(t *testing.T) *Server {
+// gitPanelServer is panelServer over a git-backed root, so a settings
+// route's commit lands. Separate because the panel's read-only tests have
+// no use for a repo and the init costs a fork.
+func gitPanelServer(t *testing.T) *Server {
 	t.Helper()
 	gittest.SetupEnv(t)
 	s := panelServer(t)
@@ -259,119 +257,6 @@ func modeServer(t *testing.T) *Server {
 	gittest.Run(t, s.opts.Root, "add", "-A")
 	gittest.Commit(t, s.opts.Root, "seed projects")
 	return s
-}
-
-// The hub's mode switch writes the same setting the heartbeat reads.
-func TestProjectModeRouteSetsAndBadgesTheProject(t *testing.T) {
-	s := modeServer(t)
-	if rec := postForm(t, s, "/projects/alpha/mode", "mode=paused"); rec.Code != http.StatusSeeOther {
-		t.Fatalf("POST /projects/alpha/mode = %d, want 303: %s", rec.Code, rec.Body.String())
-	}
-	mode, err := project.ReadMode(s.opts.Root, "alpha")
-	if err != nil || mode != project.ModePaused {
-		t.Fatalf("ReadMode after the click = %q, %v; want paused", mode, err)
-	}
-	// The hub renders the mode it now sits at as inert, and still offers
-	// the other — the switch shows the state as much as it sets it.
-	body := getBody(t, s, "/projects/alpha")
-	assertTitled(t, body, "MoE starts no new work", "MoE may start this project", "Finished runs open a pull request", "Finished runs merge straight")
-	if !strings.Contains(body, `aria-pressed="true" title="MoE starts no new work`) {
-		t.Errorf("hub should render paused as the current, inert choice:\n%s", body)
-	}
-	if strings.Contains(body, `>safe<`) || strings.Contains(body, `value="safe"`) {
-		t.Errorf("hub still offers the retired safe mode:\n%s", body)
-	}
-	for _, want := range []string{`value="auto"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("hub missing the %s submit:\n%s", want, body)
-		}
-	}
-	// And back to auto, which is stored as absent rather than as a word.
-	if rec := postForm(t, s, "/projects/alpha/mode", "mode=auto"); rec.Code != http.StatusSeeOther {
-		t.Fatalf("POST mode=auto = %d, want 303: %s", rec.Code, rec.Body.String())
-	}
-	if mode, _ := project.ReadMode(s.opts.Root, "alpha"); mode != project.ModeAuto {
-		t.Errorf("ReadMode after auto = %q, want auto", mode)
-	}
-}
-
-// TestProjectModeRouteRejectsAnUnknownMode: a mode nobody recognises is
-// exactly the case where guessing would arm the machine, so it 400s
-// rather than normalizing.
-func TestProjectModeRouteRejectsAnUnknownMode(t *testing.T) {
-	s := modeServer(t)
-	for _, form := range []string{"mode=", "mode=snooze", "mode=safe", "mode=SAFE", "mode=off"} {
-		if rec := postForm(t, s, "/projects/alpha/mode", form); rec.Code != http.StatusBadRequest {
-			t.Errorf("POST /projects/alpha/mode %q = %d, want 400", form, rec.Code)
-		}
-	}
-	if mode, _ := project.ReadMode(s.opts.Root, "alpha"); mode != project.ModeAuto {
-		t.Errorf("a rejected mode must not have been written: %q", mode)
-	}
-}
-
-// TestProjectModeRouteWritesConfig: braking is not motion. The route
-// writes config and spawns nothing, so it answers like any other
-// journal-write route.
-func TestProjectModeRouteWritesConfig(t *testing.T) {
-	gittest.SetupEnv(t)
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	gittest.InitAt(t, root)
-	gittest.Commit(t, root, "seed")
-	gittest.Run(t, root, "add", "-A")
-	gittest.Commit(t, root, "seed projects")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return nil, 1, 0, nil, nil
-		}})
-	if rec := postForm(t, s, "/projects/alpha/mode", "mode=paused"); rec.Code != http.StatusSeeOther {
-		t.Fatalf("POST mode = %d, want 303: %s", rec.Code, rec.Body.String())
-	}
-	if mode, _ := project.ReadMode(root, "alpha"); mode != project.ModePaused {
-		t.Errorf("ReadMode = %q, want paused", mode)
-	}
-}
-
-// TestModeCountsRideTheHeaderCluster: the boards' whole spend on the
-// modes is a count in the serve cluster — the dash's PULSE line and
-// /serve — and only when something deviates.
-func TestModeCountsRideTheHeaderCluster(t *testing.T) {
-	s := modeServer(t)
-	for _, path := range []string{"/", "/projects/alpha", "/serve"} {
-		if body := getBody(t, s, path); strings.Contains(body, " paused") {
-			t.Errorf("an all-auto board must spend nothing on modes: %s\n%s", path, body)
-		}
-	}
-	if rec := postForm(t, s, "/projects/alpha/mode", "mode=paused"); rec.Code != http.StatusSeeOther {
-		t.Fatal(rec.Body.String())
-	}
-	if rec := postForm(t, s, "/projects/beta/mode", "mode=paused"); rec.Code != http.StatusSeeOther {
-		t.Fatal(rec.Body.String())
-	}
-	for _, path := range []string{"/", "/serve"} {
-		body := getBody(t, s, path)
-		if !strings.Contains(body, "2 paused") {
-			t.Errorf("%s header missing the mode counts:\n%s", path, body)
-		}
-	}
-}
-
-// TestServePanelBadgesADeviantProject: a project that earns a row says
-// what mode it is in; an auto one says nothing, so an all-auto board
-// reads exactly as it did before modes existed.
-func TestServePanelBadgesADeviantProject(t *testing.T) {
-	s := modeServer(t)
-	if body := getBody(t, s, "/serve"); strings.Contains(body, `class="badge mode"`) {
-		t.Errorf("an all-auto board should carry no mode badge:\n%s", body)
-	}
-	// beta is the panel's held row, so it earns a line to badge.
-	if rec := postForm(t, s, "/projects/beta/mode", "mode=paused"); rec.Code != http.StatusSeeOther {
-		t.Fatal(rec.Body.String())
-	}
-	if body := getBody(t, s, "/serve"); !strings.Contains(body, `<span class="badge mode">paused</span>`) {
-		t.Errorf("/serve should badge beta as paused:\n%s", body)
-	}
 }
 
 // A landed push is historical evidence, not routine dashboard chatter.

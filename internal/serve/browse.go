@@ -185,24 +185,14 @@ func shipLabel(s string) string {
 	return sentence(s)
 }
 
-// projectSettings are the hub's mode and ship segmented controls. The root
-// project's settings are fixed: the writers accept registered projects only,
-// so it shows its one value as the only segment.
+// projectSettings is the hub's ship segmented control.
 func projectSettings(projectID string, md *project.Metadata) []segmentedVM {
-	mode := segmentedVM{ID: "project-mode", Name: "Mode", Small: true, Action: "/projects/" + projectID + "/mode", Field: "mode"}
 	ship := segmentedVM{ID: "project-ship", Name: "Ship", Small: true, Action: "/projects/" + projectID + "/ship", Field: "ship"}
-	curMode, curShip := string(project.ModeOf(md)), string(project.ShipOf(md))
-	modes, ships := project.Modes, project.Ships
-	if projectID == project.RootID {
-		modes, ships = []project.Mode{project.ModeOf(md)}, []project.ShipMode{project.ShipOf(md)}
-	}
-	for _, m := range modes {
-		mode.add(string(m), sentence(string(m)), curMode, tip(string(m)))
-	}
-	for _, sh := range ships {
+	curShip := string(project.ShipOf(md))
+	for _, sh := range project.Ships {
 		ship.add(string(sh), shipLabel(string(sh)), curShip, tip(string(sh)))
 	}
-	return []segmentedVM{mode, ship}
+	return []segmentedVM{ship}
 }
 
 // handleProjectsIndex lists registered projects with cheap counts. No
@@ -219,7 +209,6 @@ func (s *Server) handleProjectsIndex(w http.ResponseWriter, r *http.Request) {
 	for _, p := range mds {
 		vm.Projects = append(vm.Projects, projectItemVM{
 			ID:       p.ID,
-			Mode:     sentence(string(project.ModeOf(p))),
 			Ship:     shipLabel(string(project.ShipOf(p))),
 			Runs:     runCounts[p.ID],
 			Chores:   choreCounts[p.ID],
@@ -321,31 +310,6 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		vm.Twin = append(vm.Twin, twinDocVM{Name: slug})
 	}
 	s.renderPage(w, r, "project_hub.html", pageMeta{Title: projectID, Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID}}, Current: "project:" + projectID, Composer: true}, vm)
-}
-
-// handleProjectMode sets the explicit mode selected on the index or hub.
-// The locked writer makes repeated submissions of that mode a no-op.
-func (s *Server) handleProjectMode(w http.ResponseWriter, r *http.Request) {
-	projectID := r.PathValue("project")
-	if !project.ValidID(projectID) {
-		http.NotFound(w, r)
-		return
-	}
-	mode, err := project.ParseMode(strings.TrimSpace(r.FormValue("mode")))
-	if err != nil {
-		http.Error(w, "project mode: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	err = repolock.With(s.opts.Root, repolock.Options{Purpose: "project-mode"}, func() error {
-		return project.SetMode(s.opts.Root, projectID, mode)
-	})
-	if err != nil {
-		s.logf("project mode %s: %v", projectID, err)
-		http.Error(w, "project mode: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	s.logf("project %s mode: %s", projectID, mode)
-	redirectAfterProjectSetting(w, r, projectID)
 }
 
 // handleProjectShip sets the explicit ship route selected on the index or hub.

@@ -28,9 +28,9 @@ func TestSparseSessionPreservesArchive(t *testing.T) {
 		run.ContentPath("alpha", "active", "design"),
 		"projects/alpha/runs/active/run.json",
 		"lore/sparse-checkout.md", "AGENTS.md",
-		"projects/_cabinet/conversation/state.json",
+		"conversation/state.json",
 	}
-	omitted := []string{"projects/_cabinet/conversation/2026-11-29/turn-original.jsonl"}
+	omitted := []string{"conversation/2026-11-29/turn-original.jsonl"}
 	for _, project := range []string{"alpha", "beta"} {
 		for _, path := range []string{
 			"knowledge/index.md",

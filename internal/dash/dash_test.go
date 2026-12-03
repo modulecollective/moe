@@ -192,7 +192,6 @@ func TestServeCluster(t *testing.T) {
 		up      string
 		host    string
 		next    string
-		modes   ModeCounts
 		failing int
 		want    string
 	}{
@@ -215,31 +214,9 @@ func TestServeCluster(t *testing.T) {
 			name: "rex unusable", armed: true, up: "4m", host: "rex unusable", next: "15m", failing: 1,
 			want: "serve armed · up 4m · rex unusable · next 15m · 1 failing",
 		},
-		// Modes add slots rather than taking one: unlike a hold on the whole
-		// clock, they say how much of the board is capped while the rest of
-		// the line goes on describing a heartbeat that is still ticking.
-		{
-			name: "one paused", armed: true, up: "4m", next: "15m",
-			modes: ModeCounts{Paused: 1},
-			want:  "serve armed · up 4m · next 15m · 1 paused",
-		},
-		{
-			name: "modes with failures", armed: true, up: "4m", next: "15m",
-			modes: ModeCounts{Paused: 1}, failing: 2,
-			want: "serve armed · up 4m · next 15m · 1 paused · 2 failing",
-		},
-		// A unarmed serve has no clock, but the modes are still the
-		// operator's standing answer for when one arms — and unlike a
-		// hold on the whole clock they promise nothing about sweeps that
-		// were never going to happen.
-		{
-			name: "unarmed with a paused project", up: "4m",
-			modes: ModeCounts{Paused: 1},
-			want:  "serve unarmed · up 4m · 1 paused",
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := ServeCluster(tc.armed, tc.up, tc.host, tc.next, tc.modes, tc.failing); got != tc.want {
+			if got := ServeCluster(tc.armed, tc.up, tc.host, tc.next, tc.failing); got != tc.want {
 				t.Errorf("ServeCluster = %q, want %q", got, tc.want)
 			}
 		})

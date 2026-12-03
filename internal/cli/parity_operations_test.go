@@ -14,7 +14,6 @@ import (
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
@@ -221,11 +220,10 @@ func TestRegisteredChoreDeletionAndIdeaMoveHaveDurableReceipts(t *testing.T) {
 	}
 
 	act("open_idea", "tele/portable", openIdeaRequest{Project: "tele", Slug: "portable", Body: "# Portable\n\nKeep the idea.\n"}, "created")
-	act("idea_tag", "tele/portable", ideaTagRequest{Project: "tele", Run: "portable", Scope: "design"}, "tagged")
 	act("idea_move", "tele/portable", ideaMoveRequest{"tele", "portable", "beta"}, "moved")
 	md, err := run.Load(root, "beta", "portable")
-	if err != nil || !md.DesignOnly || md.PromoteTo != "sdlc" {
-		t.Fatalf("move lost tag: %+v %v", md, err)
+	if err != nil || md.Project != "beta" {
+		t.Fatalf("moved idea: %+v %v", md, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, run.Dir("tele", "portable"))); !os.IsNotExist(err) {
 		t.Fatalf("moved source remains: %v", err)
@@ -257,44 +255,6 @@ func TestRegisteredExactDesignLaunchStopsAtDesign(t *testing.T) {
 	l, err := store.ReadLaunch(id)
 	if err != nil || l.Report().State != "completed" || l.Settled() {
 		t.Fatalf("stage completion and host exit were conflated: %+v %v", l, err)
-	}
-}
-
-func TestRegisteredManualPulseUsesOrdinarySurveyBoundary(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	seedSdlcOneShotProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	result, _, origin := prepareRegisteredLaunch(t, root, "pulse_new", conversation.ManualPulseTarget, conversation.PulseRequest{Mode: "survey"})
-	if result.State != "launching" {
-		t.Fatal(result)
-	}
-	store := &conversation.Store{Root: root}
-	id := conversation.LaunchID(origin)
-	if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
-		t.Fatal(err)
-	}
-	calls := conversationLaunchBackend(t, root, id)
-	var stdout, stderr bytes.Buffer
-	for range 2 {
-		if code := Run([]string{"conversation-launch", id}, &stdout, &stderr); code != 0 {
-			t.Fatalf("manual pulse: %d %s %s", code, stdout.String(), stderr.String())
-		}
-	}
-	l, err := store.ReadLaunch(id)
-	ref := l.Report().Reference
-	if err != nil || !strings.HasPrefix(ref, "_cabinet/pulse") || l.Report().State != "completed" {
-		t.Fatalf("pulse receipt: %+v %v", l, err)
-	}
-	_, slug, _ := strings.Cut(ref, "/")
-	md, err := run.Load(root, "_cabinet", slug)
-	if err != nil || md.Workflow != pulseWorkflow || md.Status != run.StatusClosed {
-		t.Fatalf("ordinary pulse did not close its survey: %+v %v", md, err)
-	}
-	body, err := os.ReadFile(calls)
-	if err != nil || strings.Count(string(body), "\n") != 1 || !strings.Contains(string(body), "/pulse/content.md") {
-		t.Fatalf("manual survey repeated or handed off work: %q %v", body, err)
 	}
 }
 
@@ -460,31 +420,6 @@ func dispatchParityLaunch(t *testing.T, root string, origin *actionorigin.Origin
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"conversation-launch", id}, &stdout, &stderr)
 	return code, stdout.String(), stderr.String()
-}
-
-func TestRegisteredPromotionRefusesCabinetOnBothSurfaces(t *testing.T) {
-	root := conversationContextFixture(t)
-	t.Setenv("MOE_HOME", root)
-	var out, stderr bytes.Buffer
-	target := project.RootID + "/backlog"
-	if err := ensureRootProject(root, project.RootID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runopen.Open(root, project.RootID, run.Options{ID: "backlog", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Idea\n\nKeep it open.\n"}}); err != nil {
-		t.Fatal(err)
-	}
-	head := gittest.HeadSHA(t, root)
-	stderr.Reset()
-	if code := Run([]string{"sdlc", "new", "--park", "--from-idea", target}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "has no submodule") {
-		t.Fatalf("CLI promotion: %d %q", code, &stderr)
-	}
-	a := conversation.Action{Kind: "idea_promote", Target: target, Arguments: contextRequest(t, runTargetRequest{project.RootID, "backlog"})}
-	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "message", Action: "promote"}
-	result, err := testTool(mustCommandCatalog(root), a.Kind).Apply(t.Context(), a, origin)
-	md, loadErr := run.Load(root, project.RootID, "backlog")
-	if err != nil || result.State != "refused" || !strings.Contains(result.Detail, "has no submodule") || loadErr != nil || md.Status != run.StatusInProgress || gittest.HeadSHA(t, root) != head {
-		t.Fatalf("cabinet promotion altered the journal or idea: %+v %v, %+v %v", result, err, md, loadErr)
-	}
 }
 
 func TestCLIAndRegisteredWritersProduceEquivalentProjectRecords(t *testing.T) {

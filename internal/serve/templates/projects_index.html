@@ -5,7 +5,7 @@
   {{range .Projects}}<li class="row">
     <a class="slug" href="/projects/{{.ID}}">{{.ID}}</a>
     <span class="note">{{.Runs}} run{{if ne .Runs 1}}s{{end}} · {{.Chores}} chore{{if ne .Chores 1}}s{{end}} · {{.Topics}} topic{{if ne .Topics 1}}s{{end}} · {{.TwinDocs}} twin doc{{if ne .TwinDocs 1}}s{{end}}</span>
-    <span class="row-meta"><span class="badge" title="Mode">{{.Mode}}</span><span class="badge" title="Ship">{{.Ship}}</span></span>
+    <span class="row-meta"><span class="badge" title="Ship">{{.Ship}}</span></span>
   </li>{{end}}
 </ul>
 {{else}}<p class="empty">No projects registered</p>{{end}}

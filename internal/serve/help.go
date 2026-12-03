@@ -5,7 +5,7 @@ package serve
 // until asked for. TestEveryActionChipHasATitle keeps every chip wired.
 
 // tips is keyed by the chip's bare word. The three families — run
-// controls, project modes, ship routes — share no words, and the
+// controls, the docket, ship routes — share no words, and the
 // controls arrive from the CLI as opaque strings, so an unknown word
 // renders an empty title rather than failing the page.
 var tips = map[string]string{
@@ -18,10 +18,6 @@ var tips = map[string]string{
 
 	"hold-merge":    "Keep this run's PR from merging automatically until you release it.",
 	"release-merge": "Let this run's PR merge automatically again.",
-
-	// Project modes (project.Modes).
-	"paused": "MoE starts no new work in this project.",
-	"auto":   "MoE may start this project's next piece of work on its own. The default.",
 
 	// Ship routes (project.Ships).
 	"pr":    "Finished runs open a pull request and wait for it to merge.",
@@ -46,17 +42,12 @@ func advanceTip(stage string) string {
 // can approve, so there is no stage name to put in it.
 const advanceAnyTip = "Approve the current stage as it stands. The run moves on to the next stage the next time it is picked up."
 
-func tagTip(wf string) string {
-	return "Let MoE start this idea as a " + wf + " run on its own and carry it through to shipping."
-}
-
 const (
-	closeRunTip      = "Close this run without shipping. Its followups and feedback are still collected."
-	closeCaptureTip  = "Close this and take it off the board."
-	reopenIdeaTip    = "Put this closed idea back on the board."
-	reopenIntentTip  = "Put this closed intent back on the board. Work linked to it stays linked."
-	editTip          = "Edit the text."
-	tagMenuTip       = "Let MoE start this idea on its own."
-	untagTip         = "Take back that permission. MoE will not start this idea on its own."
-	tagDesignOnlyTip = "Let MoE run the design stage on its own, then wait for you."
+	closeRunTip     = "Close this run without shipping. Its followups and feedback are still collected."
+	closeCaptureTip = "Close this and take it off the board."
+	reopenIdeaTip   = "Put this closed idea back on the board."
+	reopenIntentTip = "Put this closed intent back on the board. Work linked to it stays linked."
+	editTip         = "Edit the text."
+	docketTip       = "Put this on the docket: the machine starts docketed work in order."
+	undocketTip     = "Take this off the docket. A ride in flight keeps going."
 )

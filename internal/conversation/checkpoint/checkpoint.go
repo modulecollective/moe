@@ -21,7 +21,9 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-const Directory = "projects/_cabinet/conversation"
+// Directory is the conversation's tracked state, beside docket.txt at the
+// bureaucracy root.
+const Directory = "conversation"
 const Version = 1
 
 var idPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)

@@ -103,13 +103,6 @@ func singleStageOperation(stage string) sharedOperation {
 		})
 }
 
-var pulseOperation = sharedMutation("", "Run one manual bureaucracy-wide pulse. Use survey to open due chores and survey. Dynamic also hands off the selected work through ordinary pulse gates and requires that scope in the current request.",
-	properties{"mode": enumProperty("survey", "dynamic")}, []string{"mode"},
-	func(conversation.PulseRequest) (string, error) { return conversation.ManualPulseTarget, nil },
-	func(ctx context.Context, root string, q conversation.PulseRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
-		return prepareOnlyLaunch(ctx, root, a, origin, q.Mode, conversation.LaunchExecution{Kind: conversation.LaunchPulse}, recovering, nil)
-	})
-
 func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, origin *actionorigin.Origin, scope string, execution conversation.LaunchExecution, recovering bool, check func() (string, error)) (conversation.ActionResult, error) {
 	if origin == nil {
 		return conversation.ActionResult{}, conversation.ErrExpired

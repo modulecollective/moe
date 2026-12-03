@@ -6,7 +6,7 @@
   <label>Trigger <span class="hint">A path glob; <code>*</code> for any change.</span><input type="text" name="trigger" value="{{.Trigger}}" autocapitalize="none" spellcheck="false"></label>
   <label>Cadence <span class="hint">Due again after this long.</span><input type="text" name="cadence" value="{{.Cadence}}" autocapitalize="none" spellcheck="false"></label>
   <label>Cooldown <span class="hint">Minimum gap between runs.</span><input type="text" name="cooldown" value="{{.Cooldown}}" autocapitalize="none" spellcheck="false"></label>
-  <label>When <span class="hint">A condition the pulse judges. Not with trigger or cadence.</span><input type="text" name="when" value="{{.When}}"></label>
+  <label>When <span class="hint">A condition a run's review judges. Not with trigger or cadence.</span><input type="text" name="when" value="{{.When}}"></label>
   <label>Workflow <span class="hint">Blank for sdlc.</span><input type="text" name="workflow" value="{{.Workflow}}" autocapitalize="none" spellcheck="false"></label>
   <label>Prompt <span class="hint">Markdown; seeds the run's first stage. Left blank, it starts as a heading with the name.</span><textarea name="prompt" rows="14">{{.Prompt}}</textarea></label>
   <button class="btn primary" type="submit">{{if .Create}}Add chore{{else}}Save{{end}}</button>

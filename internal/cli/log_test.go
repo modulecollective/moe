@@ -31,7 +31,7 @@ func writeThread(t *testing.T, root, project, runID, stage, agent string, lines 
 // Skipping a workflow drops the shared shape — this test is the
 // tripwire, mirroring TestCatRegisteredOnEveryWorkflow.
 func TestLogRegisteredOnEveryWorkflow(t *testing.T) {
-	for _, wf := range []string{"idea", "sdlc", "chat", "pulse"} {
+	for _, wf := range []string{"idea", "sdlc", "chat"} {
 		g, err := LookupGroup(wf)
 		if err != nil {
 			t.Fatalf("workflow %q not registered as a group: %v", wf, err)

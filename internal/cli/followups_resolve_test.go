@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
@@ -118,7 +117,7 @@ func TestSDLCBlockedTurnHarvestsEverything(t *testing.T) {
 			if err != nil {
 				t.Fatalf("tagged idea absent after successful blocked %s turn: %v", stage, err)
 			}
-			if idea.Workflow != "idea" || idea.PromoteTo != "sdlc" {
+			if idea.Workflow != "idea" || idea.PromoteTo != "" {
 				t.Fatalf("idea=%+v", idea)
 			}
 			b, err := os.ReadFile(filepath.Join(root, run.ContentPath("tele", idea.ID, "idea")))
@@ -181,13 +180,13 @@ func TestSDLCBlockedTurnHarvestsEverything(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []string{"(sdlc)", "mechanical, bounded AND verifiable", "checked means extracted", "the pulse resumes this run",
+			for _, want := range []string{"operator puts on the docket when they want it worked", "checked means extracted", "the docket resumes this run",
 				"belongs to another project", "should land whether or not this run does", "produces evidence"} {
 				if !strings.Contains(string(prompt), want) {
 					t.Errorf("rendered %s prompt missing %q", stage, want)
 				}
 			}
-			for _, gone := range []string{"never resumes", "terminal or manual harvest"} {
+			for _, gone := range []string{"never resumes", "terminal or manual harvest", "(sdlc)", "mechanical, bounded AND verifiable"} {
 				if strings.Contains(string(prompt), gone) {
 					t.Errorf("rendered %s prompt still says %q", stage, gone)
 				}
@@ -304,7 +303,7 @@ func TestFollowupLiveOwners(t *testing.T) {
 }
 
 func TestFollowupReceiptRetry(t *testing.T) {
-	for _, state := range []string{"open", "promoted", "closed", "untagged", "untagged-entry"} {
+	for _, state := range []string{"open", "promoted", "closed", "untagged-entry"} {
 		t.Run(state, func(t *testing.T) {
 			root := seedCloseFixture(t, "tele", "source", "sdlc", run.StatusInProgress)
 			md, _ := run.Load(root, "tele", "source")
@@ -342,12 +341,6 @@ func TestFollowupReceiptRetry(t *testing.T) {
 				if code := Run([]string{"idea", "close", "tele/fix-2"}, &out, &out); code != 0 {
 					t.Fatalf("close=%d %s", code, &out)
 				}
-			} else if state == "untagged" {
-				t.Setenv("MOE_HOME", root)
-				var out bytes.Buffer
-				if code := Run([]string{"idea", "untag", "tele/fix-2"}, &out, &out); code != 0 {
-					t.Fatalf("untag=%d %s", code, &out)
-				}
 			}
 			// A fresh matching live owner must not redirect the receipt.
 			trailerstest.SeedRun(t, root, "tele", "fix-2026-11-22", "sdlc", run.StatusInProgress)
@@ -366,11 +359,8 @@ func TestFollowupReceiptRetry(t *testing.T) {
 			if _, err := run.Load(root, "tele", "fix-3"); err == nil {
 				t.Fatal("retry created fix-3")
 			}
-			if state == "untagged" {
-				idea, err := run.Load(root, "tele", "fix-2")
-				if err != nil || idea.PromoteTo != "" {
-					t.Fatalf("receipt restored a removed tag: %+v %v", idea, err)
-				}
+			if idea, err := run.Load(root, "tele", "fix-2"); err != nil || idea.PromoteTo != "" {
+				t.Fatalf("receipt stamped a tag: %+v %v", idea, err)
 			}
 			// Exercise receipt resolution in full/manual and terminal harvest,
 			// rather than proving only their checked-line no-op.
@@ -550,76 +540,6 @@ func TestSDLCHygieneRecoveryExtractsOnlyAfterRescan(t *testing.T) {
 	}
 	if _, err := run.Load(root, "tele", "required-fix"); err != nil {
 		t.Fatalf("recovered turn did not extract: %v", err)
-	}
-}
-
-func TestBlockedSourceTaggedFollowupPulseHandoff(t *testing.T) {
-	root, md := taggedTurnFixture(t)
-	var out bytes.Buffer
-	if code := openSdlcStage("design", "tele", md.ID, true, &out, &out); code != 0 {
-		t.Fatalf("source turn %d: %s", code, &out)
-	}
-	// Assert before pulse: otherwise promotion fixtures could mask absent extraction.
-	if _, err := run.Load(root, "tele", "required-fix"); err != nil {
-		t.Fatalf("idea absent before pulse: %v", err)
-	}
-	if err := project.EnsureRoot(root, ""); err != nil {
-		t.Fatal(err)
-	}
-	// Promotion is the pick's, so the survey names the idea.
-	prevOpen := openPulse
-	openPulse = func(projectID, runID string, _ bool, _ *pulseInterrupt, admission *pulseAdmission, _, _ io.Writer) surveyOutcome {
-		writePulseGate(t, root, projectID, runID, `{"status":"ok","next":{"run":"tele/required-fix","why":"the prerequisite"}}`)
-		return surveyOutcome{code: 0, agentStarted: true}
-	}
-	t.Cleanup(func() { openPulse = prevOpen })
-	if code := runPulseSurvey(root, project.RootID, "", nil, &out, &out); code != 0 {
-		t.Fatalf("quiet non-dynamic pulse %d: %s", code, &out)
-	}
-	idea, err := run.Load(root, "tele", "required-fix")
-	if err != nil || idea.Status != run.StatusInProgress {
-		t.Fatalf("non-dynamic pulse moved idea: %+v %v", idea, err)
-	}
-	defer withRideMode(rideDynamic)()
-	// A park at a gate is a clean ride for the sweep's exit (no backoff).
-	if code := runPulseSurvey(root, project.RootID, "", nil, &out, &out); code != 0 || !strings.Contains(out.String(), "design gate not satisfied; parked at design") || !strings.Contains(out.String(), "parked at its design gate") {
-		t.Fatalf("quiet dynamic pulse should park at the prerequisite design gate, exit %d: %s", code, &out)
-	}
-	idea, err = run.Load(root, "tele", "required-fix")
-	if err != nil || idea.Status != run.StatusPromoted {
-		t.Fatalf("dynamic pulse left idea: %+v %v; %s", idea, err, &out)
-	}
-	mds, err := run.Scan(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var dest *run.Metadata
-	for _, candidate := range mds {
-		if candidate.Project == "tele" && candidate.Workflow == "sdlc" && candidate.ID != md.ID {
-			if dest != nil {
-				t.Fatal("multiple prerequisite runs")
-			}
-			dest = candidate
-		}
-	}
-	if dest == nil {
-		t.Fatalf("no promoted run: %s", &out)
-	}
-	b, err := os.ReadFile(filepath.Join(root, run.ContentPath("tele", dest.ID, "design")))
-	if err != nil || !strings.Contains(string(b), "Prerequisite design remains unresolved.") {
-		t.Fatalf("prerequisite design not driven: %q %v; %s", b, err, &out)
-	}
-	wf, _ := LookupWorkflow("sdlc")
-	for _, source := range []*run.Metadata{md, dest} {
-		if ok, err := wf.CheckStageGate(root, source, "design"); err != nil || ok {
-			t.Fatalf("%s gate=(%v,%v)", source.ID, ok, err)
-		}
-		if _, err := os.Stat(filepath.Join(root, run.ContentDir("tele", source.ID, "build"))); !os.IsNotExist(err) {
-			t.Fatalf("%s build started: %v", source.ID, err)
-		}
-	}
-	if got := gitLog(t, root, "--format=%s", "--all-match", "--grep=^Update design for tele/design-gate$", "--grep=^MoE-Run: design-gate$"); strings.Count(got, "Update design") != 1 {
-		t.Fatalf("source reran: %s", got)
 	}
 }
 

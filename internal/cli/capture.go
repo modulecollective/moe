@@ -20,7 +20,7 @@ import (
 // they share — new, edit, list, the edit --chat session, scan and load.
 // The plumbing is identical; only the workflow, the document and the
 // operator-facing words differ. Verbs one kind has and the other doesn't
-// (idea tag/untag/move/reopen) stay in that kind's file.
+// (idea move/reopen) stay in that kind's file.
 type captureKind struct {
 	workflow string
 	docID    string
@@ -92,10 +92,6 @@ func (k captureKind) runNew(args []string, stdout, stderr io.Writer) int {
 
 	root, err := findRoot(stderr)
 	if err != nil {
-		return 1
-	}
-	if err := ensureRootProject(root, projectID); err != nil {
-		moePrintf(stderr, "%s new: %v\n", k.noun, err)
 		return 1
 	}
 	if err := requireProject(root, projectID); err != nil {

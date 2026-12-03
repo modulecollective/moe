@@ -34,7 +34,6 @@ func TestRunPageRendersProvenance(t *testing.T) {
 		{
 			Verb: "spawned", Object: "this run",
 			Agent: true, Consent: "dynamic",
-			Why: "reflect flagged due",
 		},
 	}, nil)
 	body := getRunPage(t, s, "/run/alpha/fix-ci")
@@ -47,7 +46,6 @@ func TestRunPageRendersProvenance(t *testing.T) {
 		`spawned`,
 		`class="badge badge-agent"`,
 		`>dynamic<`,
-		`Why: reflect flagged due`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("run page missing %q\nbody:\n%s", want, body)

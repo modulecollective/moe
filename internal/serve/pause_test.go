@@ -9,14 +9,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
-	"github.com/modulecollective/moe/internal/project"
 )
 
 func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
-	s := pulseServer(t, true)
+	s := armedServer(t, true)
 	root := s.opts.Root
 	// The Board offers no pause control and leaves serve's state to the
 	// nav; /serve's status line reports the pause.
@@ -79,8 +80,8 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	summary := state.PauseSummary()
 	assertBoard(summary)
 	hub := getBody(t, s, "/projects/alpha")
-	if !strings.Contains(hub, `action="/projects/alpha/mode"`) {
-		t.Fatal("project hub lacks the alpha mode control")
+	if !strings.Contains(hub, `action="/projects/alpha/ship"`) {
+		t.Fatal("project hub lacks the alpha ship control")
 	}
 	for _, unwanted := range []string{`id="board-status"`, summary, `id="serve-pause"`} {
 		if strings.Contains(hub, unwanted) {
@@ -228,8 +229,8 @@ func TestPauseAndBackoffRemainIndependent(t *testing.T) {
 	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
-	s.heartbeat.record(project.RootID, true)
-	s.heartbeat.record(project.RootID, true) // two cooling ticks
+	s.heartbeat.record(DocketSubject, true)
+	s.heartbeat.record(DocketSubject, true) // two cooling ticks
 	s.heartbeatTick()
 	if gate.dispatchingCount() != 0 {
 		t.Fatal("paused tick dispatched")
@@ -260,7 +261,7 @@ func TestPausePreservesAdoptedRexSweep(t *testing.T) {
 	fake := newFakeRex(t)
 	fake.reply("whoami", `{"instance_id":"i-1"}`, 0)
 	fake.reply("version", `{"api_revision":8}`, 0)
-	fake.reply("block-ls", `{"blocks":[{"block_id":"block:A","label":"heartbeat:_cabinet"}]}`, 0)
+	fake.reply("block-ls", `{"blocks":[{"block_id":"block:A","label":"heartbeat:docket"}]}`, 0)
 	fake.reply("wait", `{"exit_code":0}`, 0)
 	fake.hold("wait")
 	t.Cleanup(func() { fake.release("wait") })
@@ -273,10 +274,10 @@ func TestPausePreservesAdoptedRexSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin, argv := argvRecorder(t, 0)
-	gate := &fakeHeartbeat{due: []string{"_cabinet"}}
+	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	s := newTestServer(t, Options{Root: root, MoeBin: bin, Heartbeat: gate})
 	s.selectHost()
-	c, ok := s.children.get("heartbeat:_cabinet")
+	c, ok := s.children.get("heartbeat:docket")
 	if !ok {
 		t.Fatal("sweep not adopted")
 	}
@@ -289,14 +290,14 @@ func TestPausePreservesAdoptedRexSweep(t *testing.T) {
 	if gate.dispatchingCount() != 0 || fake.called("run ") || fake.called("new") || argv() != "" {
 		t.Fatalf("paused adopted sweep replaced: %v", fake.calls())
 	}
-	if child, ok := s.children.get("heartbeat:_cabinet"); !ok || child != c {
+	if child, ok := s.children.get("heartbeat:docket"); !ok || child != c {
 		t.Fatal("adopted identity lost")
 	}
 	fake.release("wait")
 	waitFor(t, "adopted completion during pause", c.isSettled)
 	waitRexWorkers(t, testRex(s.children))
-	if len(gate.sweptList()) != 0 {
-		t.Fatal("adoption acknowledged a dispatch it never observed")
+	if got := gate.sweptList(); len(got) != 1 {
+		t.Fatalf("adopted completion recorded %d times, want once", len(got))
 	}
 	s.heartbeatTick()
 	if gate.dispatchingCount() != 0 || fake.called("run ") || argv() != "" {
@@ -333,4 +334,27 @@ func TestPauseHoldsWithoutClockAndLegacyRecordIsIgnored(t *testing.T) {
 	if gate.dispatchingCount() != 1 {
 		t.Fatal("legacy record held admission")
 	}
+}
+
+// armedServer is a git-backed serve over one sdlc run, armed or not, whose
+// board gather returns a single completed row.
+func armedServer(t *testing.T, armed bool) *Server {
+	t.Helper()
+	gittest.SetupEnv(t)
+	root := t.TempDir()
+	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	now := time.Now()
+	s := newTestServer(t, Options{
+		Addr: "127.0.0.1:0",
+		Root: root,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+			return []dash.Row{{Project: "alpha", Run: "old", Workflow: "sdlc",
+				Bucket: dash.BucketCompletedRuns, When: now.Add(-12 * time.Minute)}}, 1, 0, nil, nil
+		},
+		Dynamic: armed,
+	})
+	gittest.InitAt(t, root)
+	gittest.Run(t, root, "add", "-A")
+	gittest.Commit(t, root, "seed")
+	return s
 }

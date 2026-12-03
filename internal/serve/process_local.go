@@ -92,7 +92,7 @@ func (h *localHost) spawn(id, moeBin string, args []string, root string, logger 
 		id:   id,
 		host: "local-pty", job: fmt.Sprintf("local:%s:%d", serveLaunchStamp, cmd.Process.Pid),
 		started: time.Now(),
-		done:    make(chan struct{}), settled: make(chan struct{}), dispatched: true,
+		done:    make(chan struct{}), settled: make(chan struct{}),
 	}
 	proc := &localProc{cmd: cmd, pty: p, exited: make(chan struct{})}
 	h.procs[c] = proc

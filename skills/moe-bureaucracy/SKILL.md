@@ -31,8 +31,7 @@ The fixed docs are `vision.md`, `architecture.md`, `patterns.md`,
 `operations.md` and `glossary.md`. Authorized, evidence-backed changes
 go directly in the twin under the `moe-twin` contract.
 
-Twin feedback becomes an idea. The optional `(sdlc)` tag follows the
-followup rule below.
+Twin feedback becomes an idea, like a followup.
 
 ## Portable lore
 
@@ -41,7 +40,7 @@ derived from their repos at:
 
   {{.LoreFeedback}}
 
-Use a bare slug without a workflow tag. The title states the fact. The
+Use a bare slug. The title states the fact. The
 prompt catalog shows the title and filename of `lore/<slug>.md`. The
 `applies-when:` paragraph stays in that file.
 
@@ -77,20 +76,18 @@ File deferred work at:
 
 Route proposed twin edits to `feedback/twin.md` and portable facts to
 `feedback/lore.md`. Followup titles and bodies seed idea canvases
-verbatim. Include the symptom and why it matters. The optional tag goes
-after the closing backtick:
+verbatim. Include the symptom and why it matters:
 
 ```markdown
-- [ ] `metrics/count-expired-records` (sdlc) — Count expired records in the daily report
+- [ ] `metrics/count-expired-records` — Count expired records in the daily report
 
   The report omits expired records, so its totals disagree with the ledger.
 ```
 
 A bare slug targets the current project. A `<project>/` prefix targets
 another registered project and retains the source run in provenance.
-Tag `(sdlc)` only for mechanical, bounded and verifiable work. A tag
-licenses the pulse to select, promote and start the idea. Human decisions
-stay untagged. Invalid tags fail harvest.
+Every followup becomes an open idea that waits until the operator puts it
+on the docket.
 
 Missing prerequisites are in scope unless they belong to another
 project, should land independently, or must produce evidence before
@@ -100,11 +97,12 @@ blocked first gate give the reason, the backticked slug from the filing
 and the evidence the re-check needs. Settlement of the named filing
 makes the source due for re-check. Code must reach default through the
 ordinary landing route. An open PR alone leaves it unsettled. The
-re-check owns the gate and only ready continues the ride. The same tag
-bar applies to prerequisites.
+re-check owns the gate and only ready continues the ride. A prerequisite
+the operator has docketed resumes the source when it settles; otherwise
+the stage's exit prints the `moe docket add` line that puts it first.
 
 For live work, use the owner's slug. One exact-or-dated live owner is
-linked without changing its tag or contents. Ambiguous owners fail.
+linked without changing its contents. Ambiguous owners fail.
 A finished owner matches nothing, so record it on the canvas and
 re-check its evidence there. A receipt binds one source slug to its
 original idea across edits, promotion and closure. Separate requests
@@ -161,7 +159,7 @@ or a nonempty `when`. Empty and cooldown-only definitions are invalid.
 - `trigger` is a path glob, with `*` matching any merged project change.
 - `cadence` is the stale-by-time duration. Trigger and positive cadence
   may coexist.
-- `when` is a one-line due condition the pulse judges. It excludes a
+- `when` is a one-line due condition a run's review judges. It excludes a
   nonempty `trigger` and a positive `cadence`. Cooldown still applies.
 - `cooldown` is the minimum gap between completed chore runs.
 

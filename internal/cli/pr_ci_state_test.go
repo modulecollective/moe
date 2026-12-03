@@ -12,9 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/overrides"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
@@ -111,17 +110,19 @@ func countGHMerges(t *testing.T) func() int {
 
 // A paused project — the case the feature was filed for — is polled for
 // the board and nothing else: no sweep, no merge on a green PR.
-func TestHeartbeatPublishesPRStatesForPausedProject(t *testing.T) {
+// A pushed run off the docket still shows its PR's CI on the board, and
+// the heartbeat never merges it however green it goes.
+func TestHeartbeatPublishesPRStatesForAnUndocketedRun(t *testing.T) {
 	root, p := pushedRepairFixture(t)
 	current := p
 	stubPRChecks(t, &current)
 	merges := countGHMerges(t)
-	setMode(t, root, "moe", project.ModePaused)
+	gittest.WriteAndCommit(t, root, docket.FileName, "", "undocket fix-ci")
 	g := newHeartbeatGate(root)
 
 	d := decisionFor(t, g.Due(io.Discard), "moe")
-	if d.Sweep || d.Reason != "paused" {
-		t.Fatalf("paused verdict = %+v", d)
+	if d.Sweep || d.Held || d.Reason != "" {
+		t.Fatalf("undocketed verdict = %+v", d)
 	}
 	want := []serve.PRState{{Run: "moe/fix-ci", PR: repairURL, CI: serve.PRCIFailed}}
 	if !slices.Equal(d.PRStates, want) {
@@ -131,44 +132,15 @@ func TestHeartbeatPublishesPRStatesForPausedProject(t *testing.T) {
 	current.Checks = []prCheck{{Name: "CI / test", Verdict: "SUCCESS"}}
 	current.Mergeable = "MERGEABLE"
 	for range 2 {
-		d = decisionFor(t, g.Due(io.Discard), "moe")
-		if d.Sweep || d.Reason != "paused" || len(d.PRStates) != 0 {
-			t.Fatalf("green paused verdict = %+v", d)
+		// Nothing to show: the project drops out of the account.
+		for _, d := range g.Due(io.Discard) {
+			if d.Project == "moe" || d.Sweep {
+				t.Fatalf("green undocketed verdict = %+v", d)
+			}
 		}
 	}
 	if n := merges(); n != 0 {
-		t.Fatalf("paused project merged %d time(s)", n)
-	}
-}
-
-// A quota hold returns before projectDue, but the board still sees the PR.
-func TestHeartbeatPublishesPRStatesUnderQuotaHold(t *testing.T) {
-	root, p := pushedRepairFixture(t)
-	holdHeartbeatSurvey(t, root)
-	current := p
-	stubPRChecks(t, &current)
-	fakeGh(t, nil)
-	calls := ghCallLog(t)
-	before := gittest.HeadSHA(t, root)
-	g := newHeartbeatGate(root)
-	want := []serve.PRState{{Run: "moe/fix-ci", PR: repairURL, CI: serve.PRCIFailed}}
-	if d := assertSurveyHeld(t, g.Due(io.Discard), "moe"); !slices.Equal(d.PRStates, want) {
-		t.Fatalf("held verdict = %+v, want failed CI state %+v", d, want)
-	}
-	current.Checks = []prCheck{{Name: "CI / test", Verdict: "IN_PROGRESS"}}
-	want[0].CI = serve.PRCIPending
-	if d := assertSurveyHeld(t, g.Due(io.Discard), "moe"); !slices.Equal(d.PRStates, want) {
-		t.Fatalf("held verdict = %+v, want pending CI state %+v", d, want)
-	}
-	if gittest.HeadSHA(t, root) != before || len(g.prSeen) != 0 || len(calls()) != 0 {
-		t.Fatal("held ticks wrote, acknowledged or reread an open PR")
-	}
-	// Lifting the hold changes nothing about the observation's shape.
-	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
-		t.Fatal(err)
-	}
-	if d := decisionFor(t, g.Due(io.Discard), "moe"); d.Held || !slices.Equal(d.PRStates, want) {
-		t.Fatalf("unheld verdict = %+v, want %+v", d, want)
+		t.Fatalf("an undocketed run merged %d time(s)", n)
 	}
 }
 
@@ -178,7 +150,6 @@ func TestHeartbeatDropsPRStateWhenRunLeavesPushed(t *testing.T) {
 	root, p := pushedRepairFixture(t)
 	current := p
 	stubPRChecks(t, &current)
-	setMode(t, root, "moe", project.ModePaused)
 	g := newHeartbeatGate(root)
 	if d := decisionFor(t, g.Due(io.Discard), "moe"); len(d.PRStates) != 1 {
 		t.Fatalf("first tick PRStates = %+v, want one", d.PRStates)
@@ -193,8 +164,10 @@ func TestHeartbeatDropsPRStateWhenRunLeavesPushed(t *testing.T) {
 	}
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "merged by hand")
-	if d := decisionFor(t, g.Due(io.Discard), "moe"); len(d.PRStates) != 0 {
-		t.Fatalf("PRStates after the run left pushed = %+v", d.PRStates)
+	for _, d := range g.Due(io.Discard) {
+		if d.Project == "moe" {
+			t.Fatalf("PRStates after the run left pushed = %+v", d)
+		}
 	}
 	if len(g.tickPRs) != 0 {
 		t.Fatalf("tickPRs kept a stale entry: %+v", g.tickPRs)

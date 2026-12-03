@@ -516,23 +516,7 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 	if md.Workflow == IdeaWorkflow {
 		switch md.Status {
 		case run.StatusInProgress:
-			note := prefix + "capture"
-			if md.PromoteTo != "" {
-				// The tag is the machine's license to start this idea, so
-				// it belongs where the operator's eye already lands. Same
-				// " → destination" grammar the promoted note below uses:
-				// there the arrow points at the run that happened, here at
-				// the workflow that may.
-				note += " → " + md.PromoteTo
-				// A design-only tag is a narrower licence — one design
-				// turn, then a hold — and the board is where a survey
-				// reads which bar to apply. Comma form matches the kick
-				// line's "dynamic, design only".
-				if md.DesignOnly {
-					note += ", design only"
-				}
-			}
-			return BucketBacklog, note, "", "", ""
+			return BucketBacklog, prefix + "capture", "", "", ""
 		case run.StatusPromoted:
 			note := prefix + "promoted"
 			if slug, ok := promotedToRun(idx, runKey, byRunKey); ok {
@@ -741,19 +725,12 @@ func HumanDuration(d time.Duration) string {
 	}
 }
 
-// ModeCounts is how many projects sit at the non-default mode. Zero
-// means an all-auto board, which is the norm and spends nothing on
-// the cluster line.
-type ModeCounts struct {
-	Paused int
-}
-
 // ServeCluster spells the live serve status both dashes carry —
 // the CLI banner's tail and the web header's link — as one dotted
 // cluster:
 //
 //	serve armed · up 4m · rex · next 15m · 1 failing
-//	serve armed · up 4m · local pty · next 15m · 1 paused
+//	serve armed · up 4m · local pty · next 15m
 //	serve unarmed · up 4m
 //
 // The two surfaces are contractually the same line, so the text is
@@ -764,11 +741,7 @@ type ModeCounts struct {
 // empty on an unarmed serve, which runs none. The CLI's dead-serve
 // state has no web counterpart (a dead serve serves no pages) and stays
 // in the CLI.
-//
-// The mode count is compact by exception for the same reason: it says
-// how much of the board is paused.
-// They ride here because the mode is a property of the clock.
-func ServeCluster(armed bool, up, host, next string, modes ModeCounts, failing int) string {
+func ServeCluster(armed bool, up, host, next string, failing int) string {
 	cluster := "serve unarmed · up " + up
 	if armed {
 		cluster = "serve armed · up " + up
@@ -778,9 +751,6 @@ func ServeCluster(armed bool, up, host, next string, modes ModeCounts, failing i
 		if next != "" {
 			cluster += " · next " + next
 		}
-	}
-	if modes.Paused > 0 {
-		cluster += fmt.Sprintf(" · %d paused", modes.Paused)
 	}
 	if failing > 0 {
 		cluster += fmt.Sprintf(" · %d failing", failing)
