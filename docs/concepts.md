@@ -32,8 +32,8 @@ reading canvases and transcripts. Failed-turn diagnostics are covered under
 MoE has two repos in play:
 
 - `moe/` is the Go CLI. It is a thin wrapper around `git` and the selected
-  agent backend, and it ships the workflow stage fragments and skills that
-  steer agents inside the binary.
+  agent backend, and its binary carries the workflow stage fragments and
+  skills that steer agents.
 - `bureaucracy/` is your private operating journal: registered projects,
   runs and their stage documents, ideas, project twins, lore, hooks, and the
   per-project guidance agents read. MoE finds it by reading `$MOE_HOME`, or by
