@@ -13,8 +13,7 @@ import (
 
 // operatorCascades reports whether a workflow participates in the
 // operator cascade vocabulary — the stage-verb cascade flags
-// (--once/--to/--ship/--chain) and chain-edit membership. One
-// predicate keys both surfaces so a workflow can't be half-wired: a
+// (--once/--to/--ship). One predicate keys that surface so a workflow can't be half-wired: a
 // workflow that registers a cascade dispatcher gets the full
 // vocabulary everywhere at once, and one that shouldn't (perpetual
 // chat) declares that once — SetPerpetual — and is excluded everywhere
@@ -163,8 +162,8 @@ type stageVerbCfg struct {
 // runStageVerb is the shared body behind every workflow's stage verbs
 // (sdlc design/build/review): parse the per-stage
 // flags, branch to interactive
-// (no cascade flag) or cascade (one of --once / --to / --ship /
-// --chain), and surface cascade-mode mutual exclusion at parse time.
+// (no cascade flag) or cascade (one of --once / --to / --ship), and
+// surface cascade-mode mutual exclusion at parse time.
 // Per-workflow variance is the two cfg hooks; the cascade flags are
 // gated on operatorCascades so a non-participating workflow that routes
 // through here refuses them instead of half-honoring them.
@@ -225,7 +224,7 @@ func runStageVerb(cfg stageVerbCfg, args []string, stdout, stderr io.Writer) int
 	}
 	answer, ok := cascadeAnswerFromFlags(*once, *to, *ship)
 	if !ok {
-		moePrintf(stderr, "%s: cascade mode flags (--once, --to, --ship, --chain) are mutually exclusive\n", cfg.verb)
+		moePrintf(stderr, "%s: cascade mode flags (--once, --to, --ship) are mutually exclusive\n", cfg.verb)
 		return 2
 	}
 	if answer != "" && !operatorCascades(cfg.workflow) {
@@ -290,9 +289,9 @@ func agentFlagUsage(persist bool) string {
 	return "override the run's agent for this turn (claude/codex); does not persist"
 }
 
-// cascadeAnswerFromFlags translates the four mode flags (--once, --to,
-// --ship, --chain) into the bang answer dispatchCascade understands at
-// the chain prompt. Exactly one of the four may be set; otherwise the
+// cascadeAnswerFromFlags translates the three mode flags (--once, --to,
+// --ship) into the bang answer dispatchCascade understands at the chain
+// prompt. At most one may be set; otherwise the
 // flags conflict and ok=false. An empty answer with ok=true signals the
 // no-flag case the caller routes through the standard interactive
 // opener.

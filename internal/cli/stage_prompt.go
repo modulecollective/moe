@@ -521,12 +521,12 @@ finished until the built thing produces evidence. Only then is it filed
 as a prerequisite with the first gate kept blocked, the gate saying in
 one clause which of the three applies and naming the followup slug in
 backticks inside the `+"`## Gate`"+` section, with the evidence the
-re-check must verify. The turn's exit prints the `+"`moe docket add <filing> --before <run>`"+`
-line that puts the filing ahead of this run; when it merges or closes,
-the docket resumes this run, design re-checks, and a ready gate rides on
-to build without the operator. Code prerequisites must land on default through
-the existing merge/PR route; a pushed PR alone is insufficient. Chains
-batch independent work. For a dependency on live work, file an entry
+re-check must verify. The turn's exit prints the `+"`moe docket add`"+`
+line that puts the filing on the docket ahead of this run; when it
+merges or closes, the docket resumes this run, design re-checks, and a
+ready gate rides on to build without the operator. Code prerequisites
+must land on default through the existing merge/PR route; a pushed PR
+alone is insufficient. For a dependency on live work, file an entry
 under the owner's slug: it links rather than duplicates, and this run
 becomes due when the owner settles. A finished owner matches nothing;
 name it on the canvas and re-check its evidence in this turn. A separate

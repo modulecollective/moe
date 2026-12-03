@@ -150,3 +150,30 @@ func TestNoBureaucracyIntentsSection(t *testing.T) {
 		}
 	}
 }
+
+// The retired chains: the stage prompt does not mention them, and the
+// cascade-flag conflict names only the flags that exist.
+func TestPromptAndFlagsDropTheRetiredChains(t *testing.T) {
+	root := newTestBureaucracy(t)
+	got, _, err := buildSystemPrompt(root, &run.Metadata{ID: "x", Project: "tele", Workflow: "sdlc"}, "design", "", false, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fields joins across the prompt's hard wraps.
+	flat := strings.Join(strings.Fields(got), " ")
+	for _, w := range []string{"Chains batch", "--chain"} {
+		if i := strings.Index(flat, w); i >= 0 {
+			t.Errorf("the design prompt names retired chains: %q", flat[max(0, i-80):min(len(flat), i+80)])
+		}
+	}
+	if !strings.Contains(got, "`moe docket add`") {
+		t.Errorf("the prerequisite paragraph lost its docket line")
+	}
+	spawnRoot := spawnFixture(t)
+	t.Chdir(spawnRoot)
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"sdlc", "design", "moe/x", "--once", "--ship"}, &stdout, &stderr); code != 2 ||
+		!strings.Contains(stderr.String(), "(--once, --to, --ship) are mutually exclusive") {
+		t.Fatalf("flag conflict: %d %q", code, stderr.String())
+	}
+}
