@@ -666,9 +666,10 @@ followup's slug in backticks inside its `## Gate` section, is released for one
 more ride once the prerequisite's run merges or closes (or its idea closes
 unpromoted). Closure may mean the prerequisite was dropped, so any code still
 needed must have landed on default; a pushed PR is not settled. One settlement
-buys one resume. The stage's exit lists each filing: a docketed one says the
-run resumes when it settles, and an undocketed one prints the `moe docket add
-... --before ...` line that puts it ahead of the run.
+buys one resume, and only a run that is itself on the docket is resumed. The
+stage's exit lists each filing and, for one not yet on the docket, prints the
+`moe docket add` command that puts it ahead of the run, with a second command
+for the run when the run is not an entry either.
 
 ### Prose, both directions
 

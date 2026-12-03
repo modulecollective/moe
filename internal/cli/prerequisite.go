@@ -304,12 +304,26 @@ func filingExitLines(root string, md *run.Metadata, stage string) string {
 		default:
 			fmt.Fprintf(&b, "filed: %s (idea)\n", f.Ref)
 		}
-		if !sc.docketed[f.Ref] && (f.Owner == nil || !sc.docketed[f.Owner.Project+"/"+f.Owner.ID]) {
-			fmt.Fprintf(&b, "  docket it ahead of this run: moe docket add %s --before %s/%s\n", f.Ref, md.Project, md.ID)
+		// The command names what the docket accepts: the owning run once
+		// the idea is promoted. --before needs this run to be an entry.
+		work, self := f.Ref, md.Project+"/"+md.ID
+		if f.Owner != nil {
+			work = f.Owner.Project + "/" + f.Owner.ID
+		}
+		switch {
+		case sc.docketed[work]:
+		case sc.docketed[self]:
+			fmt.Fprintf(&b, "  docket it ahead of this run: moe docket add %s --before %s\n", work, self)
+		default:
+			fmt.Fprintf(&b, "  docket it, then this run: moe docket add %s && moe docket add %s\n", work, self)
 		}
 		if blocked && f.namedBy(names) {
 			named = true
-			b.WriteString("  this run resumes when it settles\n")
+			if sc.docketed[self] {
+				b.WriteString("  this run resumes when it settles\n")
+			} else {
+				b.WriteString("  this run resumes when it settles, once this run is on the docket\n")
+			}
 		}
 	}
 	if blocked && !named {
