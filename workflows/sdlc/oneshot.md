@@ -22,9 +22,8 @@ absent), keeping it the first Gate heading in the file:
     ```
 
 The turn commits like any other and the harness closes the run, which
-then stops being offered on every sweep. `moe sdlc reopen` mints a
-successor seeded from your canvas, but the close is terminal until
-someone acts.
+then leaves the docket. `moe sdlc reopen` mints a successor seeded from
+your canvas, but the close is terminal until someone acts.
 
 **The stage can't be done alone** — the seed is too thin, the design has
 open questions you cannot resolve, the change is too large for one

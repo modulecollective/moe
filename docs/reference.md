@@ -228,7 +228,7 @@ Every web page shares one side nav: Chat, the Board, Input with its open
 count, projects, the library, usage, and serve's status and clock at the
 foot, with a search field (`/` focuses it) over runs, ideas, intents, chores,
 projects, lore, knowledge and twin docs. Settings sit on the page they govern:
-the agent default and the automatic-sweeps switch on `/serve`, the ship route
+the agent default and the docket-rides switch on `/serve`, the ship route
 on each project hub. Pages update while visible over one change-signal stream
 at `/events`, re-reading their own content when the board or chat moves.
 A visible page also refreshes when its stream recovers from a connection
@@ -1025,11 +1025,11 @@ Its closed pulse runs and the conversation's old tracked state go with it; the
 conversation starts empty, keeping its state in `conversation/` at the
 bureaucracy root. Until you commit the removal, a leftover `projects/_cabinet/`
 is not a project: project listing skips it and nothing can target it, while the
-board and the run list keep showing its old runs. A run whose `spawned_by` names a removed pulse run keeps the text,
-unlinked. Closed pulse runs in ordinary projects still load and render. If
-serve then reports `conversation: unaccepted spool`, an old chat turn was
-interrupted mid-write: stop serve, remove `.moe/conversation/spool/`, and start
-it again.
+board and the run list keep showing its old runs. A run whose `spawned_by` names
+a removed pulse run keeps the text, unlinked. Closed pulse runs in ordinary
+projects still load and render. If serve then reports
+`conversation: unaccepted spool`, an old chat turn was interrupted mid-write:
+stop serve, remove `.moe/conversation/spool/`, and start it again.
 
 A `project.json` carrying `mode` still loads; the field is ignored. A project
 the old mode held `paused` now starts nothing because nothing of it is on the
