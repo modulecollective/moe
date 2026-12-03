@@ -42,7 +42,7 @@ func TestPRCallsTimeOut(t *testing.T) {
 			return err
 		},
 		"gh pr create": func() error {
-			_, err := CreatePR("owner/repo", "moe/run", "main", "run", "/dev/null")
+			_, err := CreatePR(context.Background(), "owner/repo", "moe/run", "main", "run", "/dev/null")
 			return err
 		},
 	}
@@ -66,7 +66,7 @@ func TestPRCallsTimeOut(t *testing.T) {
 // live, so an auth or permission failure must arrive in the error text.
 func TestCreatePRFailureCarriesGHStderr(t *testing.T) {
 	fakeGH(t, "#!/bin/sh\necho 'HTTP 403: Resource not accessible' >&2\nexit 1\n")
-	_, err := CreatePR("owner/repo", "moe/run", "main", "run", "/dev/null")
+	_, err := CreatePR(context.Background(), "owner/repo", "moe/run", "main", "run", "/dev/null")
 	if err == nil || !strings.Contains(err.Error(), "HTTP 403: Resource not accessible") {
 		t.Fatalf("err = %v, want gh's stderr in it", err)
 	}
@@ -78,7 +78,7 @@ func TestCreatePRFailureCarriesGHStderr(t *testing.T) {
 // TestCreatePRReturnsURL: the stdout scan survives the move to sync.GH.
 func TestCreatePRReturnsURL(t *testing.T) {
 	fakeGH(t, "#!/bin/sh\necho 'Creating pull request' >&2\necho 'https://github.com/owner/repo/pull/5'\n")
-	url, err := CreatePR("owner/repo", "moe/run", "main", "run", "/dev/null")
+	url, err := CreatePR(context.Background(), "owner/repo", "moe/run", "main", "run", "/dev/null")
 	if err != nil || url != "https://github.com/owner/repo/pull/5" {
 		t.Fatalf("CreatePR = %q, %v", url, err)
 	}

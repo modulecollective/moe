@@ -54,6 +54,15 @@ if [ "$PWD" = "$PUSH_TEST_CLONE" ]; then
       ;;
   esac
   case "$PUSH_TEST_MODE:$*" in
+    'interrupt-fetch:fetch origin main'|"interrupt-advertise:ls-remote --heads origin $PUSH_TEST_BRANCH")
+      exec "$PUSH_TEST_INTERRUPT_GATE"
+      ;;
+    'interrupt-advance:fetch origin main')
+      if [ -f "$PUSH_TEST_CALLS.first-fetch" ]; then
+        exec "$PUSH_TEST_INTERRUPT_GATE"
+      fi
+      touch "$PUSH_TEST_CALLS.first-fetch"
+      ;;
     'prefetch:fetch origin main'|"advertise:ls-remote --heads origin $PUSH_TEST_BRANCH"|"branch:push -u origin $PUSH_TEST_BRANCH"|"delete:push origin --delete $PUSH_TEST_BRANCH")
       echo 'transport waiting for reply' >&2
       exec sleep 5

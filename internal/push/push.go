@@ -30,14 +30,18 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// RemoteGit carries the budget for each explicit transfer in a ship.
-// Its zero value keeps Git in foreground mode.
+// RemoteGit carries the ship context and per-transfer deadline. Its zero
+// value keeps Git in foreground mode.
 type RemoteGit struct {
+	Context context.Context
 	Timeout time.Duration
 }
 
 func (g RemoteGit) commandContext() (context.Context, context.CancelFunc) {
-	ctx := context.Background()
+	ctx := g.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if g.Timeout > 0 {
 		return context.WithTimeout(ctx, g.Timeout)
 	}
@@ -187,7 +191,7 @@ func (g RemoteGit) OriginHasBranch(clonePath, branch string) (bool, error) {
 	ctx, cancel := g.commandContext()
 	defer cancel()
 	out, err := git.OutputContext(ctx, clonePath, "ls-remote", "--heads", "origin", branch)
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return false, fmt.Errorf("push: advertise branch %s: %w", branch, err)
 	}
 	if err != nil {
@@ -440,8 +444,8 @@ func FindOpenPR(repo, branch string) (string, bool, error) {
 // carry its stderr. A timeout wraps context.DeadlineExceeded and leaves
 // the outcome unknown — GitHub may have opened the PR — which is safe
 // because every push asks FindOpenPR before it creates.
-func CreatePR(repo, head, base, title, bodyFile string) (string, error) {
-	out, err := sync.GH("pr", "create",
+func CreatePR(ctx context.Context, repo, head, base, title, bodyFile string) (string, error) {
+	out, err := sync.GHContext(ctx, "pr", "create",
 		"--repo", repo,
 		"--head", head,
 		"--base", base,

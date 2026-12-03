@@ -467,7 +467,12 @@ var GHTimeout = 15 * time.Second
 // only, no process-group kill: `gh` is one Go process with no helper
 // child to inherit the pipe.
 func GH(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), GHTimeout)
+	return GHContext(context.Background(), args...)
+}
+
+// GHContext also honors cancellation by the caller.
+func GHContext(parent context.Context, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(parent, GHTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", args...)
 	cmd.WaitDelay = time.Second
@@ -477,6 +482,9 @@ func GH(args ...string) ([]byte, error) {
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, fmt.Errorf("gh CLI not found on PATH; install https://cli.github.com/")
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, fmt.Errorf("gh %s: %w", strings.Join(args, " "), ctx.Err())
 		}
 		if ctx.Err() != nil {
 			// cmd.Run reports a bare "signal: killed" here; say why.

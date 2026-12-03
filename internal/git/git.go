@@ -286,7 +286,7 @@ func gitCommand(ctx context.Context, dir string, args []string, extraEnv ...stri
 		// stay in the foreground group to read credentials from /dev/tty.
 		procgroup.Isolate(cmd)
 		cmd.WaitDelay = waitDelay
-		cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0")
+		cmd.Env = noninteractiveEnv(cmd.Environ())
 	}
 	return cmd
 }
@@ -329,7 +329,7 @@ func execGitLimited(ctx context.Context, dir string, args []string, combined boo
 		}
 		var cappedOut, cappedErr *cappedWriter
 		if limit > 0 {
-			cmd.Env = inspectionEnv()
+			cmd.Env = noninteractiveEnv(inspectionEnv())
 			cappedOut = &cappedWriter{dst: &outBuf, remaining: limit, cancel: cancel}
 			cappedErr = &cappedWriter{dst: &errBuf, remaining: limit, cancel: cancel}
 			cmd.Stdout, cmd.Stderr = cappedOut, cappedErr
@@ -395,7 +395,16 @@ func inspectionEnv() []string {
 		}
 		env = append(env, entry)
 	}
-	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
+	return append(env, "GIT_NO_LAZY_FETCH=1")
+}
+
+// Git treats an empty GIT_ASKPASS as configured, masking core.askPass
+// and its SSH_ASKPASS fallback. OpenSSH and Git Credential Manager also
+// have their own prompt paths. Leave credential helpers and SSH agents
+// available for unattended authentication.
+func noninteractiveEnv(env []string) []string {
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=",
+		"SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=0")
 }
 
 // contextError renders a finished context as the error the caller

@@ -734,6 +734,15 @@ func promptPushNextStage(next *Command, back []*Command, scuttle *Command, root 
 		// `!!` at the push gate uses the typed cascade push path, not
 		// Command.Run. `!!!` once also rode a chain; it stays
 		// a synonym so old muscle memory ships instead of declining.
+		// If the answer and Ctrl-C were both ready, honor the queued interrupt
+		// before leaving the decision prompt.
+		stopSig()
+		select {
+		case <-sig:
+			moePrintln(stdout, "^C")
+			return 0
+		default:
+		}
 		return promptPushCascadeShip(md, stdout, stderr)
 	case "p":
 		return next.Run([]string{"--pr", md.Project + "/" + md.ID}, stdout, stderr)
@@ -1295,10 +1304,16 @@ func closeNominatedRun(md *run.Metadata, stage string, stdout, stderr io.Writer)
 // ORs shipped into its result, and returns early unless shipped is true
 // and code is 0.
 func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer) (steps []cascadeStepResult, shipped bool, code int) {
+	ctx, stop := watchHeadlessShip()
+	defer stop()
 	args, opts, code := cascadeShipPin(md, stderr)
+	if pushInterrupted(ctx, stderr) {
+		return []cascadeStepResult{{stage: "push", code: exitInterrupted}}, false, exitInterrupted
+	}
 	if code != 0 {
 		return []cascadeStepResult{{stage: "push", code: code}}, false, code
 	}
+	opts.shipContext = ctx
 	retries := 0
 	for {
 		// The push entry itself is the ship's control checkpoint, on the

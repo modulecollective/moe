@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/modulecollective/moe/internal/bureaucracy"
@@ -48,9 +50,34 @@ var headlessPushGitTimeout = 60 * time.Second
 
 type pushRunOptions struct {
 	Headless bool
+	// A cascade shares this context across its ship attempts.
+	shipContext context.Context
 	// RepairPR pins a same-PR recovery; it must never create or merge a PR.
 	RepairPR   string
 	RepairHead string
+}
+
+func watchHeadlessShip() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
+func pushInterrupted(ctx context.Context, stderr io.Writer) bool {
+	if ctx.Err() == nil {
+		return false
+	}
+	moePrintln(stderr, "push: interrupted")
+	return true
+}
+
+func pushErrorCode(err error) int {
+	if errors.Is(err, context.Canceled) {
+		return exitInterrupted
+	}
+	return 1
+}
+
+func transferOutcomeUnknown(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // PushDeferredError is the typed value runPushTyped returns when the
@@ -175,6 +202,16 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		return 2, nil
 	}
 
+	ctx := context.Background()
+	if opts.Headless {
+		ctx = opts.shipContext
+		if ctx == nil {
+			var stop context.CancelFunc
+			ctx, stop = watchHeadlessShip()
+			defer stop()
+		}
+	}
+
 	if workflow == "sdlc" {
 		resolved, code := resolveSDLCRunSlug(workflow+" push", projectID, runID, stdout, stderr)
 		if code != 0 {
@@ -256,6 +293,9 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	// stops it before any sandbox, hook or remote work. The owed record
 	// commits above are past this on purpose: their remote update has
 	// already happened, and settling it is not further work.
+	if pushInterrupted(ctx, stderr) {
+		return exitInterrupted, nil
+	}
 	if code := controlCheckpoint(root, md, "push", stderr); code != 0 {
 		return code, nil
 	}
@@ -363,7 +403,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 
 	remoteGit := push.RemoteGit{}
 	if opts.Headless {
-		remoteGit.Timeout = headlessPushGitTimeout
+		remoteGit = push.RemoteGit{Context: ctx, Timeout: headlessPushGitTimeout}
 	}
 	hooks := hookEnv{
 		Project:      md.Project,
@@ -389,6 +429,9 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	// forever; the DefaultAdvanced probe gates each retry to the one cause
 	// a retry can fix.
 	for attempt := 1; ; attempt++ {
+		if pushInterrupted(ctx, stderr) {
+			return exitInterrupted, nil
+		}
 		// A retry is another ship attempt: nothing reached the remote on
 		// the rejected one, so a control that arrived meanwhile stops it.
 		if attempt > 1 {
@@ -397,6 +440,10 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			}
 		}
 		if err := runHooks(root, hookEventPrePush, hooks, stdout, stderr); err != nil {
+			if ctx.Err() != nil {
+				moePrintf(stderr, "%v\n", err)
+				return exitInterrupted, nil
+			}
 			if conflict, ok := errors.AsType[*push.RebaseConflictError](err); ok {
 				moePrintf(stderr, "%v\n", conflict)
 				code, derr := openCodeSessionForRebaseConflict(md, conflict, opts.Headless, stdout, stderr)
@@ -422,7 +469,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		force, err := remoteGit.OriginHasBranch(clonePath, branch)
 		if err != nil {
 			moePrintf(stderr, "%v\n", err)
-			return 1, nil
+			return pushErrorCode(err), nil
 		}
 
 		if opts.RepairPR != "" {
@@ -432,19 +479,25 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 				return 1, nil
 			}
 		}
+		if pushInterrupted(ctx, stderr) {
+			return exitInterrupted, nil
+		}
 		if err := remoteGit.PushBranch(clonePath, branch, pj.Remote, force, stdout, stderr); err != nil {
 			moePrintf(stderr, "%v\n", err)
-			if errors.Is(err, context.DeadlineExceeded) {
+			if transferOutcomeUnknown(err) {
 				route := "merge"
 				if openPR {
 					route = "PR"
 				}
 				moePrintf(stderr, "       origin ref refs/heads/%s may have updated; inspect it before retrying the %s route\n", branch, route)
 			}
-			return 1, nil
+			return pushErrorCode(err), nil
 		}
 
 		if openPR {
+			if pushInterrupted(ctx, stderr) {
+				return exitInterrupted, nil
+			}
 			// What just reached the remote, read before synthesis so
 			// nothing can move the branch in between. The heartbeat merges
 			// only this recorded head.
@@ -459,10 +512,10 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			if code := runPushSynthesisSession(md.Project, md.ID, true, stdout, stderr); code != 0 {
 				return code, nil
 			}
-			return openPRPath(root, md, pj, branch, shipped, opts.RepairPR, stdout, stderr), nil
+			return openPRPath(ctx, root, md, pj, branch, shipped, opts.RepairPR, stdout, stderr), nil
 		}
 
-		code, err := mergePath(root, md, pj, remoteGit, clonePath, branch, stdout, stderr)
+		code, err := mergePath(ctx, root, md, pj, remoteGit, clonePath, branch, stdout, stderr)
 		if errors.Is(err, errFFRetryable) {
 			if attempt < maxPushAttempts {
 				moePrintf(stdout, "origin/%s advanced during checks — rebasing and retrying (attempt %d/%d)\n",
@@ -618,7 +671,10 @@ func buildRebaseConflictKickoff(workflow string, c *push.RebaseConflictError) st
 // `moe <wf> code` stays a one-liner until the PR merges. Synthesis
 // already ran in runPushTyped, so this path only consumes the push
 // canvas when a new PR needs a body.
-func openPRPath(root string, md *run.Metadata, pj *project.Metadata, branch, shipped, requiredPR string, stdout, stderr io.Writer) int {
+func openPRPath(ctx context.Context, root string, md *run.Metadata, pj *project.Metadata, branch, shipped, requiredPR string, stdout, stderr io.Writer) int {
+	if pushInterrupted(ctx, stderr) {
+		return exitInterrupted
+	}
 	ghRepo, err := push.GHRepoSpec(pj.Remote)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
@@ -653,16 +709,19 @@ func openPRPath(root string, md *run.Metadata, pj *project.Metadata, branch, shi
 			return 1
 		}
 		defer cleanup()
-		url, err = push.CreatePR(ghRepo, branch, pj.DefaultBranch, md.ID, bodyPath)
+		if pushInterrupted(ctx, stderr) {
+			return exitInterrupted
+		}
+		url, err = push.CreatePR(ctx, ghRepo, branch, pj.DefaultBranch, md.ID, bodyPath)
 		if err != nil {
 			moePrintf(stderr, "%v\n", err)
-			if errors.Is(err, context.DeadlineExceeded) {
+			if transferOutcomeUnknown(err) {
 				// A retry looks up the branch's open PR before attempting another create.
 				moePrintf(stderr, "       the PR may have been opened anyway — re-run "+
 					"`moe %s push --pr %s/%s`; it re-uses an open PR\n",
 					md.Workflow, md.Project, md.ID)
 			}
-			return 1
+			return pushErrorCode(err)
 		}
 		moePrintf(stdout, "opened PR: %s\n", url)
 	}
@@ -871,7 +930,7 @@ func resumePRRecord(root string, md *run.Metadata, pending *pendingPRRecord, std
 // The int is the shell exit code; the error is errFFRetryable only when
 // the ff-push was rejected because origin's default advanced during the
 // checks (the caller's loop retries on it) and nil otherwise.
-func mergePath(root string, md *run.Metadata, pj *project.Metadata, remoteGit push.RemoteGit, clonePath, branch string, stdout, stderr io.Writer) (int, error) {
+func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.Metadata, remoteGit push.RemoteGit, clonePath, branch string, stdout, stderr io.Writer) (int, error) {
 	tipSHA, err := git.RevParse(clonePath, "refs/heads/"+branch)
 	if err != nil {
 		moePrintf(stderr, "push: resolve %s: %v\n", branch, err)
@@ -920,12 +979,15 @@ func mergePath(root string, md *run.Metadata, pj *project.Metadata, remoteGit pu
 		return 1, nil
 	}
 
+	if pushInterrupted(ctx, stderr) {
+		return exitInterrupted, nil
+	}
 	moePrintf(stdout, "fast-forwarding %s to %s on %s...\n", pj.DefaultBranch, branch, pj.Remote)
 	if err := remoteGit.FastForwardToDefault(clonePath, branch, pj.DefaultBranch, stdout, stderr); err != nil {
 		moePrintf(stderr, "%v\n", err)
-		if errors.Is(err, context.DeadlineExceeded) {
+		if transferOutcomeUnknown(err) {
 			moePrintf(stderr, "       origin ref refs/heads/%s may have updated to %s; inspect it before retrying the merge route\n", pj.DefaultBranch, tipSHA)
-			return 1, nil
+			return pushErrorCode(err), nil
 		}
 		// Probe why the ff-push was rejected. If origin's default
 		// advanced past the branch, this is the mechanical race the
@@ -936,8 +998,8 @@ func mergePath(root string, md *run.Metadata, pj *project.Metadata, remoteGit pu
 		advanced, probeErr := remoteGit.DefaultAdvanced(clonePath, branch, pj.DefaultBranch)
 		if probeErr != nil {
 			moePrintf(stderr, "       (could not determine whether origin/%s advanced: %v)\n", pj.DefaultBranch, probeErr)
-			if errors.Is(probeErr, context.DeadlineExceeded) {
-				return 1, nil
+			if transferOutcomeUnknown(probeErr) {
+				return pushErrorCode(probeErr), nil
 			}
 		}
 		if advanced {
