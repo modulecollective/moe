@@ -41,7 +41,7 @@ func init() {
 // mask inherited managed directory keys. No ambient environment is substituted.
 // A timeout/output-limit/parent death without a durable completion holds rather
 // than claiming that killing one process ended all cleanup workers.
-func (r *Registry) ExecuteCleanup(ctx context.Context, h *runowner.Handle, plan CleanupPlan, env []string, stdout, stderr io.Writer) error {
+func (r *Registry) ExecuteCleanup(ctx context.Context, h *runowner.Handle, plan CleanupPlan, env []string, stdout, stderr io.Writer) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -63,6 +63,20 @@ func (r *Registry) ExecuteCleanup(ctx context.Context, h *runowner.Handle, plan 
 		return err
 	}
 	defer attempt.Close()
+	// Once the intent is durable, even a launch or output error can leave
+	// an unresolved attempt. Exact-run GC needs stopped-worker recovery
+	// whenever the completion receipt is missing.
+	defer func() {
+		if err == nil {
+			return
+		}
+		if hold, ok := errors.AsType[*HoldError](err); ok && hold.StoppedWorkerRecovery {
+			return
+		}
+		if _, readErr := readRecord[CleanupCompletion](attempt, "teardown-complete.json"); errors.Is(readErr, os.ErrNotExist) {
+			err = &HoldError{Reason: err.Error(), Receipt: attempt.Name(), StoppedWorkerRecovery: true, cause: err}
+		}
+	}()
 	if plan.Resources.ResourceFree {
 		if err := publishRecord(attempt, "teardown-complete.json", CleanupCompletion{Version: protocolVersion, Generation: intent.Generation, Resource: intent.Resource, Attempt: intent.ID}); err != nil {
 			return err
@@ -109,7 +123,10 @@ func (r *Registry) ExecuteCleanup(ctx context.Context, h *runowner.Handle, plan 
 		}
 		result, readErr := readRecord[CleanupCompletion](attempt, "teardown-complete.json")
 		if readErr != nil {
-			return &HoldError{Reason: "cleanup worker completion uncertain", Receipt: attempt.Name()}
+			return &HoldError{
+				Reason: "cleanup worker completion uncertain", Receipt: attempt.Name(),
+				StoppedWorkerRecovery: errors.Is(readErr, os.ErrNotExist),
+			}
 		}
 		if result.Version != protocolVersion || result.Generation != intent.Generation || result.Resource != intent.Resource || result.Attempt != intent.ID || result.ExitCode < 0 || result.ExitCode > 255 {
 			return errors.New("cleanup worker receipt mismatch")

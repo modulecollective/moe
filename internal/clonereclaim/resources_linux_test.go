@@ -196,14 +196,15 @@ func TestCleanupInterruptedTimeoutHoldsWithoutRetry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	err := f.r.ExecuteCleanup(ctx, f.h, f.plan(t, false), f.env, io.Discard, io.Discard)
-	if _, ok := errors.AsType[*HoldError](err); !ok {
+	if hold, ok := errors.AsType[*HoldError](err); !ok || !hold.StoppedWorkerRecovery {
 		t.Fatalf("timeout did not retain uncertain completion: %v", err)
 	}
 	if !fileExists(f.trace) {
 		t.Fatal("timeout fixture never reached hook")
 	}
-	if _, err := f.r.PlanCleanup(f.h, "terminal", f.scripts, true); err == nil {
-		t.Fatal("ordinary exact-run retry discharged interruption")
+	_, err = f.r.PlanCleanup(f.h, "terminal", f.scripts, true)
+	if hold, ok := errors.AsType[*HoldError](err); !ok || !hold.StoppedWorkerRecovery {
+		t.Fatalf("ordinary exact-run retry did not require stopped-worker recovery: %v", err)
 	}
 	if cache, exists, err := f.r.CacheBytes(f.h); err != nil || !exists || !bytes.Equal(cache, f.cache) {
 		t.Fatal("timeout lost cache")

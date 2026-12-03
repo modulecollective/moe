@@ -22,7 +22,16 @@ type cloneResult struct {
 	Reason   string                `json:"reason"`
 	Detail   string                `json:"detail,omitempty"`
 	Receipt  string                `json:"receipt"`
+	cause    error
 }
+
+type cloneReleaseError struct {
+	cause  error
+	advice string
+}
+
+func (e *cloneReleaseError) Error() string { return fmt.Sprintf("%v. %s", e.cause, e.advice) }
+func (e *cloneReleaseError) Unwrap() error { return e.cause }
 
 func splitCloneRef(value string) (string, string, error) {
 	p, r, err := splitProjectRun(value)

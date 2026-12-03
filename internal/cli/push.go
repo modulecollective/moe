@@ -630,11 +630,9 @@ func pushCleanupReport(e *terminalCleanupError) string {
 	if e.cloneRetained {
 		clone = "retained clone"
 	}
-	reason := e.Err.Error()
-	retry := "moe clone gc --apply " + key
-	report := fmt.Sprintf("cleanup failed for the %s of %s: %s", clone, key, reason)
-	if !strings.Contains(reason, "`"+retry+"`") {
-		report += fmt.Sprintf(". After resolving the reported issue, retry cleanup with `%s`.", retry)
+	report := fmt.Sprintf("cleanup failed for the %s of %s: %v", clone, key, e.Err)
+	if _, hasAdvice := errors.AsType[*cloneReleaseError](e.Err); !hasAdvice {
+		report += fmt.Sprintf(". After resolving the reported issue, retry cleanup with `moe clone gc --apply %s`.", key)
 	}
 	return report
 }

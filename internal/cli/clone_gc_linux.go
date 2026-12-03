@@ -53,12 +53,14 @@ func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, 
 		result.Outcome = "failed"
 		result.Reason = reason
 		result.Detail = err.Error()
+		result.cause = err
 		return result
 	}
 	hold := func(reason string, err error) cloneResult {
 		result.Reason = reason
 		if err != nil {
 			result.Detail = err.Error()
+			result.cause = err
 		}
 		return result
 	}
@@ -244,8 +246,18 @@ func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteG
 		return err
 	}
 	result := disposeClone(h, gate, true, false, "terminal", time.Now().UTC(), os.Stdout, os.Stderr)
+	gc := fmt.Sprintf("`moe clone gc --apply %s/%s`", md.Project, md.ID)
+	if hold, ok := errors.AsType[*clonereclaim.HoldError](result.cause); ok && hold.StoppedWorkerRecovery {
+		return &cloneReleaseError{
+			cause:  fmt.Errorf("%s: %w", result.Reason, result.cause),
+			advice: fmt.Sprintf("Confirm all workers using the clone or its resources have stopped, then run `moe clone recover %s/%s` from an interactive host terminal. After recovery succeeds, retry cleanup with %s.", md.Project, md.ID, gc),
+		}
+	}
 	if result.Outcome == "failed" {
-		return fmt.Errorf("%s: %s; evidence: %s; retry `moe clone gc --apply %s/%s`", result.Reason, result.Detail, result.Receipt, md.Project, md.ID)
+		return &cloneReleaseError{
+			cause:  fmt.Errorf("%s: %w; evidence: %s", result.Reason, result.cause, result.Receipt),
+			advice: "Retry cleanup with " + gc + ".",
+		}
 	}
 	if result.Outcome == "held" && result.Reason != "already_absent" {
 		if result.Reason == "terminal_history_unproven" {

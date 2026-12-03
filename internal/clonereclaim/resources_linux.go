@@ -70,10 +70,14 @@ type cacheCleared struct {
 
 // HoldError names recovery records, never resource addresses or cache bytes.
 type HoldError struct {
-	Reason, Receipt string
+	Reason, Receipt       string
+	StoppedWorkerRecovery bool
+	cause                 error
 	// Admission cannot establish retained evidence when registry loading fails.
 	recordsLocationOnly bool
 }
+
+func (e *HoldError) Unwrap() error { return e.cause }
 
 func (e *HoldError) Error() string {
 	if e.recordsLocationOnly {
@@ -478,7 +482,9 @@ func (r *Registry) inspectAttempts(snapshot Resources) (CleanupIntent, bool, err
 				continue
 			}
 			if errors.Is(resultErr, os.ErrNotExist) {
-				return CleanupIntent{}, false, &HoldError{Reason: "interrupted teardown needs stopped-worker recovery", Receipt: path}
+				return CleanupIntent{}, false, &HoldError{
+					Reason: "interrupted teardown needs stopped-worker recovery", Receipt: path, StoppedWorkerRecovery: true,
+				}
 			}
 			return CleanupIntent{}, false, resultErr
 		}

@@ -1070,11 +1070,13 @@ its environment intact. After a committed merge or no-ship close, a push
 cascade reports the completed outcome and the cleanup error on separate lines.
 Both standalone push and the cascade exit 1 when cleanup fails. Known nonzero
 teardown completion can be retried with exact-run
-`moe clone gc --apply <project>/<run>`. Interrupted workers require stopped-use
-recovery first. MoE records successful teardown before clearing its cache and
-retries cache clearance without rerunning hooks. Recovery can repair active
-refresh debt without closing the run. Named workspaces keep their existing
-warm lifecycle.
+`moe clone gc --apply <project>/<run>`. If teardown was interrupted without a
+completion receipt, confirm the workers have stopped and run
+`moe clone recover <project>/<run>` from an interactive host terminal before
+retrying exact-run GC. MoE records successful teardown before clearing its
+cache and retries cache clearance without rerunning hooks. Recovery can repair
+active refresh debt without closing the run. Named workspaces keep their
+existing warm lifecycle.
 
 For disposable clones, the collector checks the Linux mount table for nested
 mounts before teardown and visits the contents only to delete them. Nested

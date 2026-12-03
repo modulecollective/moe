@@ -206,7 +206,11 @@ func testMergeCleanupFinish(t *testing.T, f *pushFixture, parent string, resourc
 	}
 	code := promptPushCascadeShip(f.reloadRun(), &out, &errOut)
 	assertCascadeCleanupReport(t, code, out.String(), errOut.String(),
-		"cascade tele/fix-it: push ok — run merged", "teardown_failed:", "`moe clone gc --apply tele/fix-it`")
+		"cascade tele/fix-it: push ok — run merged", "teardown_failed: teardown exited 21",
+		"Retry cleanup with `moe clone gc --apply tele/fix-it`.")
+	if strings.Contains(out.String()+errOut.String(), "moe clone recover") {
+		t.Fatal("a recorded teardown failure received stopped-worker recovery advice")
+	}
 	if calls != 1 || f.originHead() != f.tipSHA || push.MergedSHA(f.root, f.projectID, f.runID) != f.tipSHA ||
 		pendingRecordExists(f) {
 		t.Fatalf("merge outcome: %d pushes, record %s, pending %v", calls, push.MergedSHA(f.root, f.projectID, f.runID), pendingRecordExists(f))
@@ -223,6 +227,154 @@ func testMergeCleanupFinish(t *testing.T, f *pushFixture, parent string, resourc
 		t.Fatalf("merge cleanup retry: %d\n%s\n%s", code, stdout, stderr)
 	}
 	resources.assertReleased(t)
+}
+
+func TestPushCleanupFailureReportsStoppedWorkerRecovery(t *testing.T) {
+	for _, mode := range []string{"cascade", "standalone"} {
+		for _, route := range []string{"no-ship", "fresh-merge", "resumed-merge"} {
+			t.Run(mode+"/"+route, func(t *testing.T) {
+				testPushStoppedWorkerRecovery(t, mode, route)
+			})
+		}
+	}
+}
+
+func testPushStoppedWorkerRecovery(t *testing.T, mode, route string) {
+	t.Helper()
+	f := newPushFixture(t)
+	t.Setenv("MOE_HOME", f.root)
+	if route == "no-ship" {
+		f.rewindBranchToDefault()
+		f.writeTestGate(noShipGate)
+		// GC needs independent retention of the now-unreachable fixture commit.
+		gittest.Run(t, filepath.Join(f.root, "projects", f.projectID, "src"), "fetch", f.clonePath, f.tipSHA+":refs/heads/preserved-fixture-tip")
+	}
+	parent := installCloseResourceHooks(t, f.root, f.projectID)
+	script := filepath.Join(f.root, "projects", f.projectID, "hooks", devEnvTeardownDirRel, "10-resources.sh")
+	body, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exceed the supervisor's output limit, then stay in the process group
+	// until it is killed. Ignore SIGPIPE so the hook cannot exit and have
+	// its failure recorded during the cancellation.
+	writeFile(t, script, strings.Replace(string(body), "set -eu\n", `set -eu
+if [ ! -f "$TEST_CLOSE_PARENT/allow" ]; then
+    trap '' PIPE
+    printf '%3145728s' '' || :
+    sleep 15
+    exit 22
+fi
+`, 1))
+	gittest.Run(t, f.root, "add", script)
+	gittest.Commit(t, f.root, "Interrupt teardown by exceeding the worker output limit")
+	resources := allocateCloseResources(t, f.root, f.projectID, f.runID)
+	origin := f.originHead()
+	if mode == "cascade" {
+		if _, err := runcontrol.Submit(f.root, f.projectID, f.runID, runcontrol.Request{ID: "finish-cleanup", Kind: runcontrol.KindFinish}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if route == "resumed-merge" {
+		lift := failMergeRecordCommits(t, f.root)
+		code, err := runPushTypedWithOptions("sdlc", []string{"tele/fix-it"}, pushRunOptions{Headless: true}, io.Discard, io.Discard)
+		lift()
+		if code != 1 || err != nil || !pendingRecordExists(f) {
+			t.Fatalf("failed merge record: %d, %v (pending=%v)", code, err, pendingRecordExists(f))
+		}
+		resources.assertRetained(t)
+	}
+	var report string
+	status, outcome := run.StatusMerged, "run merged"
+	if route == "no-ship" {
+		status, outcome = run.StatusClosed, "run closed (no project change to ship)"
+	}
+	if mode == "cascade" {
+		var out, errOut bytes.Buffer
+		var code int
+		if route == "no-ship" {
+			code = dispatchCascade("!!", "push", f.root, f.reloadRun(), &out, &errOut)
+		} else {
+			code = promptPushCascadeShip(f.reloadRun(), &out, &errOut)
+		}
+		summary := "cascade tele/fix-it: push ok — " + outcome
+		assertCascadeCleanupReport(t, code, out.String(), errOut.String(), summary)
+		_, report, _ = strings.Cut(out.String(), summary+"\n")
+		control, err := runcontrol.Load(f.root, f.projectID, f.runID)
+		finish, _ := control.Find("finish-cleanup")
+		if err != nil || finish.State != runcontrol.StateCompleted || finish.Boundary != "push" || finish.Outcome != outcome {
+			t.Fatalf("finish: %+v (%v)", finish, err)
+		}
+	} else {
+		out, errOut, code := f.runInRoot("sdlc", "push", "tele/fix-it")
+		if code != 1 || !strings.Contains(errOut, "run tele/fix-it is "+status+"; cleanup failed") {
+			t.Fatalf("standalone push: %d\n%s\n%s", code, out, errOut)
+		}
+		report = errOut
+		t.Log(strings.TrimSpace(report))
+	}
+	attempts, err := filepath.Glob(filepath.Join(f.root, ".moe", "clone-reclamation", "tele", "fix-it", "*", "resources", "*", "attempts", "*", "intent.json"))
+	if err != nil || len(attempts) != 1 {
+		t.Fatalf("expected one cleanup intent, got %v (%v)", attempts, err)
+	}
+	attempt := filepath.Dir(attempts[0])
+	if _, err := os.Stat(filepath.Join(attempt, "teardown-complete.json")); !os.IsNotExist(err) {
+		t.Fatalf("interrupted teardown has a completion receipt: %v", err)
+	}
+	want := "Confirm all workers using the clone or its resources have stopped, then run `moe clone recover tele/fix-it` from an interactive host terminal. After recovery succeeds, retry cleanup with `moe clone gc --apply tele/fix-it`."
+	if !strings.Contains(report, "cleanup worker completion uncertain") || !strings.Contains(report, attempt) ||
+		!strings.Contains(report, want) || strings.Count(report, "moe clone gc --apply") != 1 {
+		t.Fatalf("bad interrupted teardown report: %s", report)
+	}
+	if route == "no-ship" {
+		closeSubject := gitLog(t, f.root, "-1", "--format=%s", "--", filepath.Join(run.Dir(f.projectID, f.runID), "run.json"))
+		if f.reloadRun().Status != run.StatusClosed || !strings.Contains(closeSubject, "Close sdlc run tele/fix-it — no ship") {
+			t.Fatalf("no-ship close did not record: %s", closeSubject)
+		}
+		if f.originHead() != origin || f.originHasRef("refs/heads/"+f.branch) {
+			t.Fatal("no-ship close changed the project remote")
+		}
+	} else if f.originHead() != f.tipSHA || push.MergedSHA(f.root, f.projectID, f.runID) != f.tipSHA || pendingRecordExists(f) {
+		t.Fatal("merge record did not settle")
+	}
+	resources.assertRetained(t)
+
+	// The reported prerequisite is necessary even for explicit exact-run GC.
+	writeFile(t, filepath.Join(parent, "allow"), "")
+	out, errOut, code := f.runInRoot("clone", "gc", "--apply", "tele/fix-it")
+	if code != 0 || !strings.Contains(out, "held (cleanup_recovery_required)") {
+		t.Fatalf("GC before recovery: %d\n%s\n%s", code, out, errOut)
+	}
+	t.Log(strings.TrimSpace(out))
+	resources.assertRetained(t)
+	recoverPushClone(t, f)
+	if _, err := os.Stat(filepath.Join(attempt, "stopped.json")); err != nil {
+		t.Fatalf("missing stopped-worker receipt: %v", err)
+	}
+	out, errOut, code = f.runInRoot("clone", "gc", "--apply", "tele/fix-it")
+	if code != 0 || !strings.Contains(out, "tele/fix-it: removed") {
+		t.Fatalf("GC after recovery: %d\n%s\n%s", code, out, errOut)
+	}
+	t.Log(strings.TrimSpace(out))
+	resources.assertReleased(t)
+}
+
+func recoverPushClone(t *testing.T, f *pushFixture) {
+	t.Helper()
+	t.Setenv("MOE_SERVE_AGENT", "")
+	t.Setenv("MOE_SESSION_ROOT", "")
+	master, terminal := cooldownPTY(t)
+	if _, err := io.WriteString(master, "tele/fix-it stopped\n"); err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdin
+	os.Stdin = terminal
+	defer func() { os.Stdin = old }()
+	out, stderr, code := f.runInRoot("clone", "recover", "tele/fix-it")
+	if code != 0 || !strings.Contains(out, "recovered tele/fix-it; clone retained") {
+		t.Fatalf("recovery: %d\n%s\n%s", code, out, stderr)
+	}
+	t.Log(strings.TrimSpace(out))
 }
 
 func TestPushGateCascadeReportsNamedWorkspaceReleaseFailure(t *testing.T) {
