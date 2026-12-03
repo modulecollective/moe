@@ -1180,8 +1180,10 @@ stage command. To reclaim an eligible terminal clone after recovery, run
 Recorded teardown scripts that changed need separate approval of their exact
 new digests against the original resource snapshot. Restore missing recorded
 paths before retrying cleanup.
-Mount-namespace changes require explicit host revalidation. Do not enable
-unattended apply until old binaries and unmanaged use have been drained.
+Mount-namespace changes require explicit host revalidation. For an enrolled
+private clone with a terminal transition proved by the journal, recovery checks
+confinement directly in the host mount table. Do not enable unattended apply
+until old binaries and unmanaged use have been drained.
 
 A PR pushed by an older binary has no recorded head, so the heartbeat will not
 merge it. Its next `moe sdlc push` records the head.

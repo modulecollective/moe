@@ -21,6 +21,15 @@ func cloneInventory(root string, stderr io.Writer) ([]string, error) {
 	return clonereclaim.Inventory(root, stderr)
 }
 
+func cloneTerminalTransition(h *runowner.Handle, md *run.Metadata, now time.Time) (run.TerminalEvidence, error) {
+	if md.Project != h.Project || md.ID != h.Run {
+		return run.TerminalEvidence{}, errors.New("terminal run identity differs from held ownership")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return run.LatestTerminalTransition(ctx, h.Root, md, now)
+}
+
 func collectClone(root, p, id string, apply, retry bool, now time.Time, stdout, stderr io.Writer) cloneResult {
 	result := cloneResult{Project: p, Run: id, Path: sandbox.Path(root, p, id), Outcome: "held", Reason: "owner_busy"}
 	h, err := runowner.Acquire(root, p, id)
@@ -65,9 +74,7 @@ func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, 
 		if !run.IsTerminal(md.Status) {
 			return hold("nonterminal", nil)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		evidence, err := run.LatestTerminalTransition(ctx, h.Root, md, now)
-		cancel()
+		evidence, err := cloneTerminalTransition(h, md, now)
 		if err != nil {
 			return hold("terminal_history_unproven", err)
 		}
@@ -201,9 +208,7 @@ func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, 
 		return fail("lifecycle_changed", errors.New("run changed during cleanup"))
 	}
 	if purpose == "terminal" {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		e, err := run.LatestTerminalTransition(ctx, h.Root, fresh, now)
-		cancel()
+		e, err := cloneTerminalTransition(h, fresh, now)
 		if err != nil {
 			return fail("terminal_recheck_failed", err)
 		}

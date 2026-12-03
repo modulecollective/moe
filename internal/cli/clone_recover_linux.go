@@ -8,9 +8,11 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"reflect"
+	"time"
 
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/run"
@@ -118,6 +120,13 @@ func recoverClone(h *runowner.Handle, input *bufio.Reader, stdout, stderr io.Wri
 	if !reflect.DeepEqual(fresh, md) {
 		return errors.New("run changed while confirmation was pending")
 	}
+	var terminal run.TerminalEvidence
+	if !legacy && run.IsTerminal(fresh.Status) {
+		if _, err := os.Lstat(physical.Path); err == nil {
+			// Without journal proof, use the existing bounded tree check.
+			terminal, _ = cloneTerminalTransition(h, fresh, time.Now().UTC())
+		}
+	}
 	check, actual, isLegacy, err := clonereclaim.RecoveryRegistry(h)
 	if check != nil {
 		check.Close()
@@ -152,7 +161,7 @@ func recoverClone(h *runowner.Handle, input *bufio.Reader, stdout, stderr io.Wri
 			}
 		}
 	} else {
-		if err := r.ConfirmHostView(h, physical); err != nil {
+		if err := r.ConfirmHostView(h, physical, terminal.Commit != ""); err != nil {
 			return err
 		}
 	}
@@ -195,6 +204,18 @@ func recoverClone(h *runowner.Handle, input *bufio.Reader, stdout, stderr io.Wri
 		}
 		if !reflect.DeepEqual(fresh, md) {
 			return errors.New("run changed while script approval was pending")
+		}
+		if terminal.Commit != "" {
+			current, err := cloneTerminalTransition(h, fresh, time.Now().UTC())
+			if err != nil {
+				return fmt.Errorf("recheck terminal transition during script approval: %w", err)
+			}
+			if current != terminal {
+				return errors.New("terminal transition changed during script approval. Rerun clone recover")
+			}
+			if err := r.CheckMounts(h); err != nil {
+				return err
+			}
 		}
 		if err := r.ApproveScripts(h, selected); err != nil {
 			return err

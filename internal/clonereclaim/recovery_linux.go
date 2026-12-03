@@ -110,7 +110,9 @@ func RecoveryRegistry(h *runowner.Handle) (*Registry, Identity, bool, error) {
 	return &Registry{Identity: saved, dir: gen, viewMount: actual.Mount}, actual, false, nil
 }
 
-func (r *Registry) ConfirmHostView(h *runowner.Handle, expected Identity) error {
+// ConfirmHostView checks confinement before approving the observed view.
+// terminalProven requires journal proof for this run from the caller holding h.
+func (r *Registry) ConfirmHostView(h *runowner.Handle, expected Identity, terminalProven bool) error {
 	actual, tree, err := physicalIdentity(h, false)
 	if errors.Is(err, os.ErrNotExist) {
 		other, view, _, e := missingRecoveryRegistry(h)
@@ -135,7 +137,12 @@ func (r *Registry) ConfirmHostView(h *runowner.Handle, expected Identity) error 
 		return errors.New("physical identity changed during host confirmation")
 	}
 	if tree != nil {
-		if _, err := scanTree(tree, actual.Mount, false); err != nil {
+		if terminalProven {
+			// This view may still be unapproved, so check the observed path directly.
+			if err := checkMounts(actual.Path); err != nil {
+				return err
+			}
+		} else if _, err := scanTree(tree, actual.Mount, false); err != nil {
 			return err
 		}
 	}
