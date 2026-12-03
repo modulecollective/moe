@@ -38,7 +38,7 @@ type stagePromptInput struct {
 //
 // sandboxReadOnly renders the clone paragraph in its read-only variant
 // (verify facts, don't edit) instead of the writable one. Set by
-// BuildSpec for the strict-boundary stages — design, chat, pulse —
+// BuildSpec for the strict-boundary stages — design and chat —
 // whose close gate refuses any tracked-file change.
 //
 // agent is the backend name ("claude", "codex"); the twin section uses it
@@ -364,7 +364,8 @@ your canvas, and review will carry it.
 }
 
 // intentsSection renders one project's open intents under heading, or ""
-// when it has none. An intent a pulse opened says so beside its title.
+// when it has none. An intent a retired pulse opened says so beside its
+// title.
 // full selects the whole body and status over the opening paragraph and
 // path; see intentsReferenceSection.
 func intentsSection(root string, intents []*run.Metadata, full bool, heading, intro string) string {
@@ -416,8 +417,8 @@ func firstParagraph(body string) string {
 }
 
 // intentMarks is the provenance note beside an intent's title: who
-// opened it when a pulse did, and an operator reopen after a pulse
-// close. Both read fields the harness already writes.
+// opened it when a retired pulse did, and an operator reopen after a
+// pulse close. Both read fields the harness already writes.
 func intentMarks(md *run.Metadata) string {
 	var marks []string
 	if md.SpawnedBy != "" {

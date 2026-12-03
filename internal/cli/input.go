@@ -5,14 +5,12 @@
 // `moe input answer` fills it in. `moe input list` shows both
 // halves of what is still in flight. The record and its grammar live in
 // internal/input; this file is the operator's door to it, plus the
-// prompt section that delivers entries and the kickoff block that tells
-// a survey what the board is carrying.
+// prompt section that delivers entries.
 //
 // Nothing here holds anything. Writing an entry starts nothing and stops
-// nothing: it writes one journal commit, which moves the journal tip, so
-// an armed serve's next heartbeat offers the project to a pulse and the
-// ordinary kick carries the thread on. The expedite path is a
-// hand-typed `moe pulse new --dynamic`.
+// nothing: it writes one journal commit. A note newer than a run's gate
+// park releases the park, so an armed serve's next tick rides the run
+// again if it is on the docket.
 package cli
 
 import (
@@ -61,10 +59,9 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "read from stdin, so a paragraph can be piped or heredoc'd. The run's")
 		moePrintln(stderr, "next successful agent turn receives it verbatim in its prompt, once.")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Starts nothing: the note is available to the next agent turn and can")
-		moePrintln(stderr, "make eligible work actionable for an armed serve's sweep. Project")
-		moePrintln(stderr, "mode, readiness, and occupancy still apply. A hand-typed")
-		moePrintln(stderr, "`moe pulse new --dynamic` is the expedite path.")
+		moePrintln(stderr, "Starts nothing: the note is available to the next agent turn. On a run")
+		moePrintln(stderr, "parked at a gate it releases the park, so an armed serve rides the run")
+		moePrintln(stderr, "again if it is on the docket (`moe docket add <project>/<run>`).")
 	}
 	return inputWrite(fs, args, stdout, stderr, "input add",
 		func(root, projectID, runID, text string) (input.Entry, error) {

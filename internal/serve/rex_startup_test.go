@@ -76,7 +76,7 @@ func TestRexStartupWaitsForReconciliation(t *testing.T) {
 			root := t.TempDir()
 			seedStartupRexSession(t, root)
 			for _, project := range []string{"alpha", "beta"} {
-				if err := os.WriteFile(sweepRunPath(root, project), []byte("sentinel\n"), 0o644); err != nil {
+				if err := os.WriteFile(rideRunPath(root, project), []byte("sentinel\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -84,7 +84,7 @@ func TestRexStartupWaitsForReconciliation(t *testing.T) {
 			gate := &fakeHeartbeat{due: []string{"alpha", "beta"}}
 			var log syncBuf
 			s := newTestServer(t, Options{Root: root, MoeBin: moe, Heartbeat: gate, Logger: &log})
-			s.activity.recordSweepRun("alpha", "prior-run")
+			s.activity.recordRideRun("alpha", "prior-run")
 			s.heartbeat.record("alpha", true)
 			s.selectHost()
 			for range 2 {
@@ -101,11 +101,11 @@ func TestRexStartupWaitsForReconciliation(t *testing.T) {
 					t.Fatalf("unreconciled startup mutated Rex: %q", fake.calls())
 				}
 			}
-			if localArgv() != "" || len(gate.sweptList()) != 0 || len(s.children.all) != 0 {
+			if localArgv() != "" || len(gate.rideEndedList()) != 0 || len(s.children.all) != 0 {
 				t.Fatal("unreconciled startup dispatched or recorded a child")
 			}
 			for _, project := range []string{"alpha", "beta"} {
-				body, err := os.ReadFile(sweepRunPath(root, project))
+				body, err := os.ReadFile(rideRunPath(root, project))
 				if err != nil || string(body) != "sentinel\n" {
 					t.Fatalf("%s emit file changed: %q, %v", project, body, err)
 				}
@@ -142,7 +142,7 @@ func TestRexStartupWaitsForReconciliation(t *testing.T) {
 			if fake.called("run --json --focus=false --keep-open -s session:OLD --label heartbeat:alpha ") || fake.called("new ") || fake.called("block close block:X") {
 				t.Fatalf("recovery duplicated alpha, replaced session, or closed foreign block: %q", fake.calls())
 			}
-			if body, _ := os.ReadFile(sweepRunPath(root, "alpha")); string(body) != "sentinel\n" {
+			if body, _ := os.ReadFile(rideRunPath(root, "alpha")); string(body) != "sentinel\n" {
 				t.Fatalf("adoption consumed live alpha's emit file: %q", body)
 			}
 			// Gamma's watcher records its backoff before acknowledging the
@@ -201,8 +201,8 @@ func TestRexStartupWaitsForReconciliation(t *testing.T) {
 				defer s.heartbeat.mu.Unlock()
 				return s.heartbeat.fails["alpha"] == 1 && s.heartbeat.fails[DocketSubject] == 1
 			})
-			if got := slices.Sorted(slices.Values(gate.sweptList())); !slices.Equal(got, []string{"alpha", DocketSubject, "gamma"}) {
-				t.Fatalf("Swept = %v; want each completion, adopted or dispatched, recorded once", got)
+			if got := slices.Sorted(slices.Values(gate.rideEndedList())); !slices.Equal(got, []string{"alpha", DocketSubject, "gamma"}) {
+				t.Fatalf("RideEnded = %v; want each completion, adopted or dispatched, recorded once", got)
 			}
 			s.activity.mu.Lock()
 			counts := map[string]int{}
@@ -262,7 +262,7 @@ func TestRexStartupRecoversOnIdleTick(t *testing.T) {
 	fake.reply("run@heartbeat:docket", `{"block_ids":["block:A"]}`, 0)
 	s.heartbeatTick()
 	waitRexWorkers(t, testRex(s.children))
-	waitFor(t, "eligible sweep after idle recovery", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "eligible sweep after idle recovery", func() bool { return len(gate.rideEndedList()) == 1 })
 	if testRex(s.children).sessionID() != "session:OLD" || fake.called("new ") {
 		t.Fatalf("empty block array replaced the session: %q", fake.calls())
 	}
@@ -311,7 +311,7 @@ func TestRexStartupMissingSessionRetainsIdentityOnFailedReplacement(t *testing.T
 			// to create another session while the next probe is unavailable.
 			fake.reply("ls", "", 1)
 			s.heartbeatTick()
-			if newCalls() != 1 || len(s.children.all) != 0 || len(gate.sweptList()) != 0 || testRex(s.children).sessionID() != "session:OLD" {
+			if newCalls() != 1 || len(s.children.all) != 0 || len(gate.rideEndedList()) != 0 || testRex(s.children).sessionID() != "session:OLD" {
 				t.Fatalf("later uncertainty created a replacement/phantom: %q", fake.calls())
 			}
 			fake.reply("ls", listing, 0)
@@ -338,7 +338,7 @@ func TestRexStartupMissingSessionRetainsIdentityOnFailedReplacement(t *testing.T
 			fake.reply("run@session:NEW", `{"block_ids":["block:B"]}`, 0)
 			s.heartbeatTick()
 			waitRexWorkers(t, testRex(s.children))
-			waitFor(t, "second sweep", func() bool { return len(gate.sweptList()) == 2 })
+			waitFor(t, "second sweep", func() bool { return len(gate.rideEndedList()) == 2 })
 			if newCalls() != 2 || !fake.called("run --json --focus=false --keep-open -s session:NEW --label heartbeat:docket ") {
 				t.Fatalf("next sweep did not reuse replacement: %q", fake.calls())
 			}

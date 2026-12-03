@@ -108,7 +108,7 @@ func revertTerminal(root string, md *run.Metadata, priorStatus string) error {
 //
 // A rejected commit restores the status and resets the affected index paths.
 // Harvest output stays on disk so a retry can pick up where it left off. The
-// run directory also covers a pulse stamp staged during close preparation.
+// run directory also covers a stylesheet stamp staged during close preparation.
 func commitTerminal(root string, md *run.Metadata, priorStatus, msg string, paths []string) error {
 	err := run.Stage(root, paths...)
 	if err == nil {

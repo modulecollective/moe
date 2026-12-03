@@ -4,7 +4,7 @@ import (
 	"time"
 )
 
-// PulseWorkflow is the survey's workflow id, as BuildRows records it on
+// PulseWorkflow is the retired pulse workflow's id, as BuildRows records it on
 // a row.
 const PulseWorkflow = "pulse"
 

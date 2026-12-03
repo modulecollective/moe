@@ -23,7 +23,7 @@ import (
 // today and then thrown away. Gate reasons go to stderr, child PTY
 // output goes on the floor, and no last-tick or next-tick instant exists
 // anywhere — the ticker just fires. That is right for cost and wrong for
-// feedback: "is a pulse coming, is one running now, what happened last
+// feedback: "is a ride coming, is one running now, what happened last
 // tick" is unanswerable without watching the terminal serve was started
 // from.
 //
@@ -34,7 +34,7 @@ import (
 // Runtime state, not history. It resets on restart, exactly like the
 // gate's own cursors — a fresh serve has honestly never looked, and
 // Started is what says so. Nothing here writes to the journal: the
-// durable record of a pulse is its run, as it already was.
+// durable record of a ride is the run it rode.
 
 // activityRing is how many events the record keeps: fifty pieces of news
 // — spawns, exits, ticks that swept or held. A quiet tick never enters,
@@ -59,7 +59,7 @@ type activityEvent struct {
 	Subject string
 	Detail  string
 	Failed  bool
-	// Run is the pulse run a heartbeat sweep minted, read out of the
+	// Run is the run a docket ride rode, read out of the
 	// child's emit file at exit. Empty for every other child — a run
 	// child's subject already names its run — and empty for a sweep that
 	// died before minting one.
@@ -81,23 +81,23 @@ type activityEvent struct {
 // activityProject is the ticker's per-project record.
 type activityProject struct {
 	decision string
-	sweep    bool
+	ride     bool
 	// held is the last tick's HeartbeatDecision.Held: a stand-down worth
 	// a row on /serve rather than a tally mark. Runtime-only, like the
 	// rest of this struct — it never reaches the state file, because the
 	// CLI's readers see only sweeping/cooling/failed.
 	held bool
-	// runID is the pulse run the current-or-last sweep minted, learned
+	// runID is the run the current-or-last ride rode, learned
 	// from the child's emit file — lazily while the sweep is live, and at
 	// its exit. Empty until one is known, and cleared at each sweep start:
 	// the previous sweep's run is not this one's.
-	runID     string
-	started   time.Time // current sweep's start; zero when none is running
-	sweptAt   time.Time
-	clean     bool
-	deferred  bool
-	fails     int
-	coolTicks int
+	runID       string
+	started     time.Time // current sweep's start; zero when none is running
+	rideEndedAt time.Time
+	clean       bool
+	deferred    bool
+	fails       int
+	coolTicks   int
 }
 
 // activity is the mutex-guarded record itself, owned by Server.
@@ -106,7 +106,7 @@ type activity struct {
 
 	// root is the bureaucracy the record belongs to. Held because a live
 	// sweep's run is on disk, not in the record: panel() reads the emit
-	// file for a project whose sweep is still running (see sweepRunPath).
+	// file for a project whose sweep is still running (see rideRunPath).
 	root  string
 	pid   int
 	addr  string
@@ -198,7 +198,7 @@ func (a *activity) recordTick(at time.Time, decisions []HeartbeatDecision) {
 	for _, d := range decisions {
 		p := a.project(d.Project)
 		p.decision = d.Reason
-		p.sweep, p.held = d.Sweep, d.Held
+		p.ride, p.held = d.Ride, d.Held
 		a.prs = append(a.prs, d.PRStates...)
 	}
 	slices.SortFunc(a.prs, func(x, y PRState) int { return strings.Compare(x.Run, y.Run) })
@@ -218,7 +218,7 @@ func (a *activity) recordTick(at time.Time, decisions []HeartbeatDecision) {
 }
 
 // isNews is the verdict a tick line spells out rather than tallies.
-func isNews(d HeartbeatDecision) bool { return d.Sweep || d.Held }
+func isNews(d HeartbeatDecision) bool { return d.Ride || d.Held }
 
 // sameNews reports whether two ticks say the same thing on the ring:
 // the same news verdicts, in order. Quiet verdicts are only a tally, and
@@ -234,7 +234,7 @@ func sameNews(a, b []HeartbeatDecision) bool {
 		return out
 	}
 	return slices.EqualFunc(news(a), news(b), func(x, y HeartbeatDecision) bool {
-		return x.Project == y.Project && x.Sweep == y.Sweep && x.Held == y.Held && x.Reason == y.Reason
+		return x.Project == y.Project && x.Ride == y.Ride && x.Held == y.Held && x.Reason == y.Reason
 	})
 }
 
@@ -251,28 +251,28 @@ func (a *activity) recordSkip(projectID, reason string, held bool, fails, coolTi
 	defer a.mu.Unlock()
 	p := a.project(projectID)
 	p.decision = reason
-	p.sweep, p.held = false, held
+	p.ride, p.held = false, held
 	p.fails, p.coolTicks = fails, coolTicks
 }
 
-// recordSweepStart stamps the row before observation starts. New dispatches
+// recordRideStart stamps the row before observation starts. New dispatches
 // clear the old run and emit file before launch; recovery preserves them.
-func (a *activity) recordSweepStart(projectID string, at time.Time) {
+func (a *activity) recordRideStart(projectID string, at time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.project(projectID).started = at
 }
 
-// recordSweepRun folds in the run a sweep minted, once serve has read it
+// recordRideRun folds in the run a sweep minted, once serve has read it
 // out of the child's emit file.
-func (a *activity) recordSweepRun(projectID, runID string) {
+func (a *activity) recordRideRun(projectID, runID string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.project(projectID).runID = runID
 }
 
-// sweepRun returns the run key the subject's current-or-last ride named.
-func (a *activity) sweepRun(subject string) string {
+// rideRun returns the run key the subject's current-or-last ride named.
+func (a *activity) rideRun(subject string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if p, ok := a.projects[subject]; ok {
@@ -281,12 +281,12 @@ func (a *activity) sweepRun(subject string) string {
 	return ""
 }
 
-func (a *activity) recordSweepEnd(projectID string, at time.Time, clean bool, fails, coolTicks int) {
+func (a *activity) recordRideEnd(projectID string, at time.Time, clean bool, fails, coolTicks int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	p := a.project(projectID)
 	p.started = time.Time{}
-	p.sweptAt, p.clean = at, clean
+	p.rideEndedAt, p.clean = at, clean
 	p.deferred = false
 	p.fails, p.coolTicks = fails, coolTicks
 }
@@ -296,7 +296,7 @@ func (a *activity) recordQuotaDeferral(projectID, reason string) {
 	defer a.mu.Unlock()
 	p := a.project(projectID)
 	p.deferred = true
-	p.decision, p.sweep = reason, false
+	p.decision, p.ride = reason, false
 }
 
 // setHost records where jobs run, and why not when the host is
@@ -465,28 +465,28 @@ type ActivityProject struct {
 	// Decision is the verdict text from the last tick — the gate's own
 	// reason string, or the ticker's when the cool-off overrode it.
 	Decision string `json:"decision,omitempty"`
-	// Sweep reports that the last tick decided to sweep this project.
-	Sweep bool `json:"sweep,omitempty"`
-	// SweepStarted dates a sweep that is running right now; zero when
+	// Ride reports that the last tick decided to sweep this project.
+	Ride bool `json:"sweep,omitempty"`
+	// RideStarted dates a sweep that is running right now; zero when
 	// none is.
-	SweepStarted  time.Time `json:"sweep_started,omitzero"`
-	SweptAt       time.Time `json:"swept_at,omitzero"`
-	SweepClean    bool      `json:"sweep_clean,omitempty"`
-	SweepDeferred bool      `json:"sweep_deferred,omitempty"`
-	Fails         int       `json:"fails,omitempty"`
-	CoolTicks     int       `json:"cool_ticks,omitempty"`
+	RideStarted  time.Time `json:"sweep_started,omitzero"`
+	RideEndedAt  time.Time `json:"swept_at,omitzero"`
+	RideClean    bool      `json:"sweep_clean,omitempty"`
+	RideDeferred bool      `json:"sweep_deferred,omitempty"`
+	Fails        int       `json:"fails,omitempty"`
+	CoolTicks    int       `json:"cool_ticks,omitempty"`
 }
 
-// Sweeping reports whether a sweep child is live for this project.
-func (p ActivityProject) Sweeping() bool { return !p.SweepStarted.IsZero() }
+// Riding reports whether a sweep child is live for this project.
+func (p ActivityProject) Riding() bool { return !p.RideStarted.IsZero() }
 
 // Cooling reports a failure cool-off unless the latest sweep deferred.
-func (p ActivityProject) Cooling() bool { return p.CoolTicks > 0 && !p.SweepDeferred }
+func (p ActivityProject) Cooling() bool { return p.CoolTicks > 0 && !p.RideDeferred }
 
 // Failed reports that the last finished sweep died. Only meaningful once
 // a sweep has finished at all.
 func (p ActivityProject) Failed() bool {
-	return !p.SweptAt.IsZero() && !p.SweepClean && !p.SweepDeferred
+	return !p.RideEndedAt.IsZero() && !p.RideClean && !p.RideDeferred
 }
 
 // snapshot renders the record as the on-disk shape. Projects come out in
@@ -521,15 +521,15 @@ func (a *activity) snapshot(now time.Time) ActivitySnapshot {
 	for _, id := range slices.Sorted(maps.Keys(a.projects)) {
 		p := a.projects[id]
 		snap.Projects = append(snap.Projects, ActivityProject{
-			Project:       id,
-			Decision:      p.decision,
-			Sweep:         p.sweep,
-			SweepStarted:  p.started,
-			SweptAt:       p.sweptAt,
-			SweepClean:    p.clean,
-			SweepDeferred: p.deferred,
-			Fails:         p.fails,
-			CoolTicks:     p.coolTicks,
+			Project:      id,
+			Decision:     p.decision,
+			Ride:         p.ride,
+			RideStarted:  p.started,
+			RideEndedAt:  p.rideEndedAt,
+			RideClean:    p.clean,
+			RideDeferred: p.deferred,
+			Fails:        p.fails,
+			CoolTicks:    p.coolTicks,
 		})
 	}
 	return snap

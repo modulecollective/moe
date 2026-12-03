@@ -15,7 +15,7 @@ import (
 // The CLI's window onto a running serve.
 //
 // The CLI is compute-on-read from the journal and has no channel to a
-// resident serve, so a heartbeat that is about to pulse — or one that died
+// resident serve, so a heartbeat that is about to ride — or one that died
 // three hours ago — is invisible from it. This reads the snapshot serve
 // keeps at <root>/.moe/serve.json for chat's board context.
 //
@@ -122,8 +122,8 @@ func (s serveState) bannerCluster(now time.Time) string {
 	cluster, item := s.serveCluster(now), s.pushItem(now)
 	pause := ""
 	if s.pauseErr != nil {
-		pause = "automatic sweep pause unavailable: " + s.pauseErr.Error()
-	} else if s.pause.SweepsPaused {
+		pause = "docket ride pause unavailable: " + s.pauseErr.Error()
+	} else if s.pause.RidesPaused {
 		pause = s.pause.PauseSummary()
 	}
 	if pause != "" {
@@ -146,7 +146,7 @@ func (s serveState) bannerCluster(now time.Time) string {
 	return cluster + " · " + item
 }
 
-// serveCluster is the serve half: whether the process may pulse, how
+// serveCluster is the serve half: whether the process may ride, how
 // long it has been up, when the next tick lands, and how many projects
 // are in trouble. Empty when no serve has ever written a state file
 // here.
@@ -224,14 +224,14 @@ func (s serveState) pausedLine() string {
 // holding the project back, then a sweep that died.
 func serveProjectState(now time.Time, p serve.ActivityProject) (state, detail string) {
 	switch {
-	case p.Sweeping():
-		return "sweeping", fmt.Sprintf("(%s) — %s", dash.HumanDuration(now.Sub(p.SweepStarted)), p.Decision)
+	case p.Riding():
+		return "riding", fmt.Sprintf("(%s) — %s", dash.HumanDuration(now.Sub(p.RideStarted)), p.Decision)
 	case p.Cooling():
-		return "cooling", fmt.Sprintf("(%s left) — last sweep failed %s",
-			dash.Plural(p.CoolTicks, "tick"), dash.HumanAgo(now, p.SweptAt))
+		return "cooling", fmt.Sprintf("(%s left) — last ride failed %s",
+			dash.Plural(p.CoolTicks, "tick"), dash.HumanAgo(now, p.RideEndedAt))
 	case p.Failed():
-		return "failed", fmt.Sprintf("(%s) — %s", dash.HumanAgo(now, p.SweptAt), p.Decision)
-	case p.SweepDeferred:
+		return "failed", fmt.Sprintf("(%s) — %s", dash.HumanAgo(now, p.RideEndedAt), p.Decision)
+	case p.RideDeferred:
 		return "deferred", p.Decision
 	}
 	return "", ""

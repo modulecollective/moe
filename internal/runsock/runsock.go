@@ -78,10 +78,8 @@ const (
 )
 
 // Origin is where an owner came from, as the launcher said explicitly.
-// A manual launch has no sweep and no serve launch: nothing is invented.
+// A manual launch has no serve launch: nothing is invented.
 type Origin struct {
-	// Sweep is the parent sweep's pulse run, "<project>/<run>".
-	Sweep string `json:"sweep,omitempty"`
 	// Host is how the process was hosted: "terminal", "local-pty", "rex".
 	Host string `json:"host,omitempty"`
 	// ServeLaunch identifies the serve process and child that launched

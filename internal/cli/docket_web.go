@@ -19,7 +19,7 @@ func readServeDocket(root string) (serve.DocketView, error) {
 	if err != nil {
 		return serve.DocketView{}, err
 	}
-	sc, ok := newPulseScan(root)
+	sc, ok := newBoardScan(root)
 	if !ok {
 		return serve.DocketView{}, errors.New("could not read the board")
 	}

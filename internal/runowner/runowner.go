@@ -7,7 +7,7 @@
 // early. The repository lock must stay short, and a settled stage
 // session must be allowed to delete its branch — so between session
 // teardown and the operator's answer nothing said "someone is still
-// deciding about this run", and a dynamic pulse could ride and merge it
+// deciding about this run", and a docket ride could ride and merge it
 // out from under the prompt.
 //
 // Ownership is the lock, nothing else: no file-existence predicate, no

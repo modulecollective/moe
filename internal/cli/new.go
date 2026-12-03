@@ -35,7 +35,7 @@ func newRunCommand(workflowName string) *Command {
 // commits it, and prints the first stage's invocation so the operator
 // can move straight into work. The workflow is baked in via the caller
 // — there is no --workflow flag here, because the workflow is implicit
-// in which workflow the operator typed (`moe sdlc new` vs `moe pulse new`).
+// in which workflow the operator typed (`moe sdlc new` vs `moe idea new`).
 //
 // Positional shape:
 //   - Normal:        `<project>/<slug>` — operator-typed slug, collisions

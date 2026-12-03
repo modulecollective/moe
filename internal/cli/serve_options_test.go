@@ -74,9 +74,9 @@ func TestServeUsageDisclosesSteering(t *testing.T) {
 	for _, want := range []string{
 		"pushes pending bureaucracy",
 		"Journal pushing runs armed or unarmed",
-		"Stopping serve prevents new sweeps",
-		"Rex-hosted sweeps can finish independently",
-		"Locally hosted sweeps stop with serve",
+		"Stopping serve prevents new rides",
+		"Rex-hosted rides can finish independently",
+		"Locally hosted rides stop with serve",
 		"idea or intent",
 		"starts only what is on the docket",
 		"can start guarded work through the shared conversation",

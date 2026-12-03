@@ -21,8 +21,8 @@ import (
 // dedicated single-stage workflow (dash.IntentWorkflow, dash.IntentDocID),
 // the same shape as ideas.
 //
-// The operator writes the direction, and the canvas is theirs whole. The
-// pulse keeps the rest: status.md beside run.json (run.StatusPath),
+// The operator writes the direction, and the canvas is theirs whole.
+// Review keeps the rest: status.md beside run.json (run.StatusPath),
 // which every reader shows under the canvas, the link from each run to
 // the intent it serves (run.json's `intent`), and — through its gate,
 // each held to a high bar in the stage fragment — opening an intent for
@@ -121,7 +121,7 @@ func runIntentReopen(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe intent reopen <project>/<slug>")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Reopens a closed intent. A pulse will not close it again; you can.")
+		moePrintln(stderr, "Reopens a closed intent. Runs linked to it stay linked.")
 	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2

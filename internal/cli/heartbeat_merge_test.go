@@ -122,7 +122,7 @@ func (f *mergeFixture) tick(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc := mustPulseScan(t, f.root)
+	sc := mustBoardScan(t, f.root)
 	f.gate.pollPRs(sc, []*project.Metadata{pj}, &f.log)
 	f.gate.mergeGreen(sc, f.now, &f.log)
 	f.now = f.now.Add(5 * time.Minute)
@@ -240,7 +240,7 @@ func TestHeartbeatMergeNegativeControls(t *testing.T) {
 		{"one cancelled check", func(t *testing.T, f *mergeFixture) { f.gh.verdicts = []string{"SUCCESS", "CANCELLED"} }, ""},
 		{"all skipped", func(t *testing.T, f *mergeFixture) { f.gh.verdicts = []string{"SKIPPED", "NEUTRAL"} }, ""},
 		{"global pause", func(t *testing.T, f *mergeFixture) {
-			if _, err := overrides.SetSweepsPaused(f.root, true, nil); err != nil {
+			if _, err := overrides.SetRidesPaused(f.root, true, nil); err != nil {
 				t.Fatal(err)
 			}
 		}, ""},

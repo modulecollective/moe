@@ -46,7 +46,7 @@ func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) 
 	if _, err := input.Add(root, "tele", "work", "an ordinary pending note"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := overrides.SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	raw := contextRequest(t, map[string]any{"project": "tele", "offset": 0, "limit": 100})

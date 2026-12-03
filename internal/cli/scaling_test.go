@@ -73,7 +73,7 @@ func TestKickFloorOwnerHoldFromSessionWorktree(t *testing.T) {
 
 	// Negative control: left at its default, local is the worktree, and
 	// the guard reads as free.
-	sc := mustPulseScan(t, pulseSess.WorktreePath)
+	sc := mustBoardScan(t, pulseSess.WorktreePath)
 	if hold := kickFloorHold(sc.root, key, sc); strings.Contains(hold, "owned") {
 		t.Fatalf("worktree scan without a canonical local root saw the owner: %s", hold)
 	}

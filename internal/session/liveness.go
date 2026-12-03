@@ -256,7 +256,7 @@ func Reapable(s *Session, now time.Time) bool {
 // session is not claim-reapable, but it has stopped meaning "somebody is
 // inside this project", which is all the heartbeat's stand-down asks.
 //
-// Without that split, a Ctrl-C'd `moe pulse new` — or any operator stage
+// Without that split, a Ctrl-C'd stage — or any operator stage
 // pane lost to a box reboot — leaves a branch nothing ever clears, and
 // every subsequent tick reads the project occupied and stands down
 // forever. Ambiguity still reads as alive here, same as everywhere else

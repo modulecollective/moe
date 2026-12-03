@@ -27,7 +27,7 @@ func TestServePauseCLIWriter(t *testing.T) {
 	if got := command("status"); !strings.Contains(got, "unpaused") {
 		t.Fatal(got)
 	}
-	if got := command("pause"); !strings.Contains(got, "new automatic sweeps paused") {
+	if got := command("pause"); !strings.Contains(got, "new docket rides paused") {
 		t.Fatal(got)
 	}
 	state, err := overrides.Read(root)
@@ -43,13 +43,13 @@ func TestServePauseCLIWriter(t *testing.T) {
 	if state.Revision != 1 {
 		t.Fatalf("pause revision = %d", state.Revision)
 	}
-	if got := readServeState(root).bannerCluster(time.Now()); !strings.Contains(got, "new automatic sweeps paused") {
+	if got := readServeState(root).bannerCluster(time.Now()); !strings.Contains(got, "new docket rides paused") {
 		t.Fatal("pause invisible with serve stopped: " + got)
 	}
 	if got := command("unpause"); !strings.Contains(got, "unpaused") {
 		t.Fatal(got)
 	}
-	if got := readServeState(root).bannerCluster(time.Now()); strings.Contains(got, "sweeps paused") {
+	if got := readServeState(root).bannerCluster(time.Now()); strings.Contains(got, "rides paused") {
 		t.Fatal("unpause still on the banner: " + got)
 	}
 	for _, args := range [][]string{{"pause", "extra"}, {"unpause", "--dynamic"}, {"status", "extra"}} {

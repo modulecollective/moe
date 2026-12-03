@@ -276,7 +276,7 @@ restarting serve. The startup log and `/serve` name which host is in use.
 
 The serve status at the foot of every page's side nav opens `/serve`, which
 shows the ticker's status, recent decisions and failed ride output tails, and
-holds the **Automatic sweeps** switch.
+holds the **Docket rides** switch.
 
 `MOE_SERVE_NOTIFY_URL` is the other env var: set it and serve POSTs a small JSON
 body to that URL when a heartbeat ride succeeds or fails, naming it
@@ -499,13 +499,14 @@ stylesheet default with an `agent:` rule. `moe agent codex` changes the default
 across this bureaucracy, until it is changed again, without writing a run
 binding or changing model IDs.
 
-The global default and the [sweep pause](workflows.md#the-heartbeat) are
+The global default and the [ride pause](workflows.md#the-heartbeat) are
 operator overrides, kept in one tracked root file, `overrides.json`. It holds a
 `revision`, plus `"sweeps_paused": true` and `"agent": "<backend>"` only while
-each is set; neither carries a time. A missing file means sweeps on and
+each is set; neither carries a time. The key keeps its old name. A missing
+file means rides on and
 stylesheet agents. A malformed or unreadable record refuses agent selection,
-holds automatic sweeps and shows observation errors. Each change is one commit,
-`Set override: agent <name|stylesheet>` or `Set override: sweeps paused|on`,
+holds docket rides and shows observation errors. Each change is one commit,
+`Set override: agent <name|stylesheet>` or `Set override: rides paused|on`,
 and bumps the one revision. Web and terminal controls refuse a stale revision,
 so a control rendered before a change to either setting shows current state
 instead. A request matching the current value makes no commit.

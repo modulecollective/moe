@@ -122,7 +122,7 @@ func TestBoardStatusLeadsWithProjectCounts(t *testing.T) {
 		if status != "1 project, 0 with active runs" {
 			t.Errorf("%s board status = %q, want the counts alone", path, status)
 		}
-		for _, serveState := range []string{`class="status"`, "Armed", "Next sweep", "Up "} {
+		for _, serveState := range []string{`class="status"`, "Armed", "Next ride", "Up "} {
 			if strings.Contains(status, serveState) {
 				t.Errorf("%s board status repeats serve's state %q: %s", path, serveState, status)
 			}

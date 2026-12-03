@@ -65,7 +65,7 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 	})
 	release := func() {
 		t.Helper()
-		if err := os.WriteFile(sweepRunPath(root, DocketSubject)+".release", nil, 0o644); err != nil {
+		if err := os.WriteFile(rideRunPath(root, DocketSubject)+".release", nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,7 +82,7 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 		t.Fatal("heartbeatTick did not register heartbeat:docket")
 	}
 	waitFor(t, "the child to name the run it rides", func() bool {
-		body, err := os.ReadFile(sweepRunPath(root, DocketSubject))
+		body, err := os.ReadFile(rideRunPath(root, DocketSubject))
 		return err == nil && string(body) == "alpha/ridden\n"
 	})
 	if exited, _ := c.snapshot(); exited || c.isSettled() {

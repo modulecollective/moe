@@ -94,7 +94,7 @@ func (w docketWalk) Summary() string {
 // walkDocket walks entries over the scan. prs is this walk's PR evidence
 // for pushed runs; a pushed entry without evidence is held. The scan learns
 // which runs are docketed, which is the floor's docket admission.
-func walkDocket(sc *pulseScan, entries []docket.Entry, prs []ownedPRChecks) docketWalk {
+func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) docketWalk {
 	sc.docketed = map[string]bool{}
 	for _, e := range entries {
 		sc.docketed[e.Key()] = true
@@ -166,7 +166,7 @@ func projectAbove(present []docket.Entry, projectID string) string {
 }
 
 // docketEntryFloor asks the floor about one entry whose turn it is.
-func docketEntryFloor(sc *pulseScan, md *run.Metadata, prs []ownedPRChecks) (state, reason string) {
+func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (state, reason string) {
 	key := md.Project + "/" + md.ID
 	switch {
 	case md.Workflow == dash.IdeaWorkflow:
@@ -200,7 +200,7 @@ func docketEntryFloor(sc *pulseScan, md *run.Metadata, prs []ownedPRChecks) (sta
 }
 
 // ideaDocketHold is why a docketed idea cannot be promoted and ridden.
-func ideaDocketHold(sc *pulseScan, md *run.Metadata) string {
+func ideaDocketHold(sc *boardScan, md *run.Metadata) string {
 	if md.Status != run.StatusInProgress {
 		return "is a " + md.Status + " idea — starting nothing"
 	}
@@ -217,7 +217,7 @@ func ideaDocketHold(sc *pulseScan, md *run.Metadata) string {
 // stays: its run merged or closed, its to: stage is satisfied, or its idea
 // was closed or promoted by hand. An entry naming nothing on the board
 // leaves too: the run was removed.
-func docketLeaves(sc *pulseScan, e docket.Entry) string {
+func docketLeaves(sc *boardScan, e docket.Entry) string {
 	md := sc.byKey[e.Key()]
 	if md == nil {
 		return "names nothing on the board"
@@ -248,7 +248,7 @@ func docketLeaves(sc *pulseScan, e docket.Entry) string {
 // entry asked for: the workflow's next pending stage is past it, or it is
 // that stage and only waiting for an advance — its turn closed and its gate
 // passes.
-func toSatisfied(sc *pulseScan, md *run.Metadata, to string) bool {
+func toSatisfied(sc *boardScan, md *run.Metadata, to string) bool {
 	wf, err := LookupWorkflow(md.Workflow)
 	if err != nil {
 		return false
@@ -293,7 +293,7 @@ func stageDone(root string, wf *Workflow, md *run.Metadata, stage string, idx *r
 // that turn releases it, as does a settled prerequisite its gate names.
 // Without it a blocked design or an unstamped build would ride again every
 // tick.
-func gateParkHold(sc *pulseScan, md *run.Metadata) string {
+func gateParkHold(sc *boardScan, md *run.Metadata) string {
 	wf, err := LookupWorkflow(md.Workflow)
 	if err != nil {
 		return ""
@@ -318,7 +318,7 @@ func gateParkHold(sc *pulseScan, md *run.Metadata) string {
 
 // quotaWaitHold holds a run a quota deferral names until the deferral's
 // retry time. Other entries are not held by it.
-func quotaWaitHold(sc *pulseScan, md *run.Metadata) string {
+func quotaWaitHold(sc *boardScan, md *run.Metadata) string {
 	r, ok := sc.idx.QuotaRetries[md.Project+"/"+md.ID]
 	if !ok || !r.NotBefore.After(time.Now()) {
 		return ""
@@ -327,7 +327,7 @@ func quotaWaitHold(sc *pulseScan, md *run.Metadata) string {
 }
 
 // docketPRChecks gathers PR evidence for the docket's pushed entries only.
-func docketPRChecks(sc *pulseScan, entries []docket.Entry, stderr io.Writer) []ownedPRChecks {
+func docketPRChecks(sc *boardScan, entries []docket.Entry, stderr io.Writer) []ownedPRChecks {
 	projects := map[string]bool{}
 	for _, e := range entries {
 		if md := sc.byKey[e.Key()]; md != nil && md.Status == run.StatusPushed {

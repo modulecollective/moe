@@ -1670,8 +1670,8 @@ func newTestServer(t *testing.T, opts Options) *Server {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if o, ok := opts.Heartbeat.(sweepObserver); ok {
-		s.sweepObserver = o
+	if o, ok := opts.Heartbeat.(rideObserver); ok {
+		s.rideObserver = o
 	}
 	// Serve's state-file writers outlive the assertions: a sweep watcher
 	// and a child's exit hook both save after the condition a test waits

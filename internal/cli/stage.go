@@ -303,7 +303,7 @@ var runStageSession = func(projectID, runID, docID string, opts stageSessionOpts
 	// Own the run for this whole invocation: admission, the turn, session
 	// settlement, the post-turn prompt and whatever the operator picks
 	// there. Session teardown ends the session reservation but not this —
-	// without it a dynamic pulse could ride the run while its prompt is
+	// without it a docket ride could take the run while its prompt is
 	// still waiting. Taken before admission so the repolock is never held
 	// while this is contended; a same-run nested entry borrows it.
 	freshOwner, acquired := heldRun(root, projectID, runID) == nil, time.Now()
@@ -1204,11 +1204,9 @@ type stageTurnSpec struct {
 	InitialPromptBuilder func(workRoot string) (string, error)
 	// OnAgentStart, when non-nil, is invoked immediately before the
 	// executor is dispatched — after every bootstrap step that can
-	// fail. It is the "the agent turn actually began" signal; the
-	// pulse uses it to tell a Ctrl-C that landed before the survey
-	// started (dispose the run) from one that landed during or after
-	// it (leave the run open for review), without inferring either
-	// from an exit code.
+	// fail. It is the "the agent turn actually began" signal, which
+	// tests read to tell a turn that started from one refused before
+	// it, without inferring either from an exit code.
 	OnAgentStart func()
 	// Headless flips runStageTurn from the interactive REPL path
 	// (executor.Execute) to the one-shot streaming path
@@ -1591,7 +1589,7 @@ func openStageSession(root string, in stageTurnInputs, stdout, stderr io.Writer)
 // The budget is the whole reason it takes a parameter. DefaultBudget is
 // documented as how long an *interactive* caller waits, and a headless
 // turn has no such caller, so it takes the same CronBudget every other
-// unattended entry point (`moe sync`, reconcileAtPulse) already takes.
+// unattended entry point (`moe sync`, the tick's reconcile) already takes.
 // The open window spans the network — AutoPull before Open — so a herd
 // of sweeps starting on one tick can hold the lock well past thirty
 // seconds. Close keeps the same budget rather than a tighter one: it
@@ -1600,7 +1598,7 @@ func openStageSession(root string, in stageTurnInputs, stdout, stderr io.Writer)
 // *close* has already committed its turn: it exits non-zero leaving a
 // session branch that nothing retries, and the next tick's reap gets
 // it. Deferring costs a background process a few minutes; dying
-// stranded a finished pulse survey.
+// stranded a finished turn.
 //
 // Interactive callers keep the thirty seconds. A human staring at a
 // wedged prompt wants to be told, not made to wait.

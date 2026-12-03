@@ -180,11 +180,11 @@ func TestRexLaunchArgvIsExact(t *testing.T) {
 	s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: root, MoeBin: moe, Heartbeat: gate})
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 
 	want := "run --json --focus=false --keep-open -s session:S --label heartbeat:docket --cwd " + root +
 		" -- /usr/bin/env MOE_HOME=" + root + " MOE_SERVE_AGENT=1 MOE_LAUNCH_HOST=rex MOE_SERVE_LAUNCH=heartbeat:docket/7@2026-11-12T00:00:00Z " + moe +
-		" docket ride --emit-run " + sweepRunPath(root, DocketSubject)
+		" docket ride --emit-run " + rideRunPath(root, DocketSubject)
 	if calls := fake.calls(); len(calls) < 2 || calls[0] != "block ls --json -s session:S" || calls[1] != want {
 		t.Errorf("rex calls = %q\nwant cleanup listing then %q", calls, want)
 	}
@@ -207,7 +207,7 @@ func TestRexExitReachesTheGate(t *testing.T) {
 		s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
 
 		s.heartbeatTick()
-		waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+		waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 		if got := gate.cleanList()[0]; got != tc.wantClean {
 			t.Errorf("exit %d: Swept clean = %v, want %v", tc.code, got, tc.wantClean)
 		}
@@ -236,9 +236,9 @@ func TestRexWaitWithoutPayloadReadsTheProcess(t *testing.T) {
 	s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 	if !gate.cleanList()[0] {
-		t.Error("Swept clean = false, want the process record's exit 0")
+		t.Error("RideEnded clean = false, want the process record's exit 0")
 	}
 	if !fake.called("block call -b block:B1 process") {
 		t.Errorf("rex calls = %q, want a process read", fake.calls())
@@ -283,9 +283,9 @@ func TestRexCaptureFailureKeepsTheExit(t *testing.T) {
 	s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 	if gate.cleanList()[0] {
-		t.Error("Swept clean = true, want the known exit 1")
+		t.Error("RideEnded clean = true, want the known exit 1")
 	}
 }
 
@@ -304,7 +304,7 @@ func TestRexUnresolvedLaunch(t *testing.T) {
 		s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
 
 		s.heartbeatTick()
-		waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+		waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 		if !fake.called("wait --json block:B9") {
 			t.Errorf("rex calls = %q, want the found block watched", fake.calls())
 		}
@@ -349,7 +349,7 @@ func TestRexRetention(t *testing.T) {
 	s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
 
 	s.heartbeatTick()
-	waitFor(t, "the first sweep", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the first sweep", func() bool { return len(gate.rideEndedList()) == 1 })
 	waitRexWorkers(t, testRex(s.children))
 	if fake.called("block close") {
 		t.Fatal("failed block closed on exit")
@@ -359,7 +359,7 @@ func TestRexRetention(t *testing.T) {
 	fake.reply("wait", `{"exit_code":0}`, 0)
 	s.heartbeat.record(DocketSubject, false) // spend the cool-off the failure earned
 	s.heartbeatTick()
-	waitFor(t, "the second sweep", func() bool { return len(gate.sweptList()) == 2 })
+	waitFor(t, "the second sweep", func() bool { return len(gate.rideEndedList()) == 2 })
 
 	var order []string
 	for _, c := range fake.calls() {
@@ -388,7 +388,7 @@ func TestRexKeptBlockGoneDoesNotWedge(t *testing.T) {
 	s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
 
 	s.heartbeatTick()
-	waitFor(t, "the first sweep", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the first sweep", func() bool { return len(gate.rideEndedList()) == 1 })
 	waitRexWorkers(t, testRex(s.children))
 
 	// A close that fails with B1 still in the session holds the launch.
@@ -405,7 +405,7 @@ func TestRexKeptBlockGoneDoesNotWedge(t *testing.T) {
 	// The operator closes B1 by hand.
 	fake.reply("block-ls", `{"blocks":[]}`, 0)
 	s.heartbeatTick()
-	waitFor(t, "the second sweep", func() bool { return len(gate.sweptList()) == 2 })
+	waitFor(t, "the second sweep", func() bool { return len(gate.rideEndedList()) == 2 })
 }
 
 func TestRexFirstLaunchCreatesTheSession(t *testing.T) {
@@ -420,7 +420,7 @@ func TestRexFirstLaunchCreatesTheSession(t *testing.T) {
 	testRex(s.children).session = ""
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 
 	if !slices.Contains(fake.calls(), "new moe --json --keep-open --cwd "+root+" --window bootstrap -- /usr/bin/env true") {
 		t.Errorf("rex calls = %q, want harmless session establishment", fake.calls())
@@ -530,7 +530,7 @@ func TestRexAdoptsAtStartup(t *testing.T) {
 	if err := os.WriteFile(rexSessionPath(root), []byte("session:OLD\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(sweepRunPath(root, DocketSubject), []byte("pulse-x\n"), 0o644); err != nil {
+	if err := os.WriteFile(rideRunPath(root, DocketSubject), []byte("pulse-x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	moe, argv := argvRecorder(t, 0)
@@ -545,7 +545,7 @@ func TestRexAdoptsAtStartup(t *testing.T) {
 	if fake.called("run --json --focus=false --keep-open -s session:OLD --label heartbeat:") || fake.called("new") || argv() != "" {
 		t.Errorf("tick launched beside an adopted live job: rex %q, moe %q", fake.calls(), argv())
 	}
-	if _, err := os.Stat(sweepRunPath(root, DocketSubject)); err != nil {
+	if _, err := os.Stat(rideRunPath(root, DocketSubject)); err != nil {
 		t.Errorf("emit file of the live job: %v, want it left for the exit to read", err)
 	}
 
@@ -553,8 +553,8 @@ func TestRexAdoptsAtStartup(t *testing.T) {
 	c, _ := s.children.get(heartbeatChildPrefix + DocketSubject)
 	waitFor(t, "the adopted job to finish", func() bool { exited, _ := c.snapshot(); return exited })
 	waitRexWorkers(t, testRex(s.children))
-	if got := gate.sweptList(); !slices.Equal(got, []string{DocketSubject}) {
-		t.Errorf("Swept = %v, want the adopted job's completion recorded once", got)
+	if got := gate.rideEndedList(); !slices.Equal(got, []string{DocketSubject}) {
+		t.Errorf("RideEnded = %v, want the adopted job's completion recorded once", got)
 	}
 }
 
@@ -582,7 +582,7 @@ func TestRexStaleSessionStartsFresh(t *testing.T) {
 	s.selectHost()
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 	if !fake.called("new moe ") || !fake.called("run --json --focus=false --keep-open -s session:NEW --label heartbeat:docket ") {
 		t.Errorf("rex calls = %q, want a new session and the sweep in it", fake.calls())
 	}
@@ -627,7 +627,7 @@ func TestRexStartupCreatesNoSession(t *testing.T) {
 	}
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 	if !fake.called("new moe ") || !fake.called("run --json --focus=false --keep-open -s session:NEW --label heartbeat:docket ") {
 		t.Errorf("rex calls = %q, want the sweep to create the session and run in it", fake.calls())
 	}

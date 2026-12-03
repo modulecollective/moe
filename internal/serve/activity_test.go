@@ -14,15 +14,15 @@ func testActivity(t *testing.T, now time.Time, armed bool) *activity {
 	return newActivity(t.TempDir(), 4242, "127.0.0.1:4242", armed, now)
 }
 
-// TestActivityRecordsEveryVerdictNotJustTheSweeps is the whole point of
+// TestActivityRecordsEveryVerdictNotJustTheRides is the whole point of
 // widening the Due seam: the gate's stand-down reasons used to go to
 // stderr and die there, which is why four heartbeat bugs had to be
 // diagnosed by inferring invisible cursor state.
-func TestActivityRecordsEveryVerdictNotJustTheSweeps(t *testing.T) {
+func TestActivityRecordsEveryVerdictNotJustTheRides(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now, true)
 	a.recordTick(now, []HeartbeatDecision{
-		{Project: "moe", Sweep: true, Reason: "the journal moved"},
+		{Project: "moe", Ride: true, Reason: "the journal moved"},
 		{Project: "bureaucracy", Reason: "a sweep already surveyed the current tip"},
 	})
 
@@ -31,27 +31,27 @@ func TestActivityRecordsEveryVerdictNotJustTheSweeps(t *testing.T) {
 		t.Fatalf("snapshot has %d projects, want both the swept and the quiet one", len(snap.Projects))
 	}
 	// Sorted by id, so bureaucracy leads.
-	if got := snap.Projects[0]; got.Project != "bureaucracy" || got.Sweep ||
+	if got := snap.Projects[0]; got.Project != "bureaucracy" || got.Ride ||
 		got.Decision != "a sweep already surveyed the current tip" {
 		t.Errorf("quiet project = %+v, want the stand-down reason recorded", got)
 	}
-	if got := snap.Projects[1]; got.Project != "moe" || !got.Sweep || got.Decision != "the journal moved" {
+	if got := snap.Projects[1]; got.Project != "moe" || !got.Ride || got.Decision != "the journal moved" {
 		t.Errorf("swept project = %+v, want the sweep reason recorded", got)
 	}
 }
 
 // TestActivityCoolOffOverridesTheGatesReason: the gate wanted the project
 // swept and the ticker's backoff held it. Leaving the gate's reason
-// standing would render "sweeping — the journal moved" for a project
+// standing would render "riding — the journal moved" for a project
 // doing nothing of the kind.
 func TestActivityCoolOffOverridesTheGatesReason(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now, true)
-	a.recordTick(now, []HeartbeatDecision{{Project: "moe", Sweep: true, Reason: "the journal moved"}})
+	a.recordTick(now, []HeartbeatDecision{{Project: "moe", Ride: true, Reason: "the journal moved"}})
 	a.recordSkip("moe", "cooling off after 2 failure(s)", false, 2, 1)
 
 	p := a.snapshot(now).Projects[0]
-	if p.Sweep {
+	if p.Ride {
 		t.Error("a project held by the cool-off must not read as swept")
 	}
 	if !strings.Contains(p.Decision, "cooling off") {
@@ -65,19 +65,19 @@ func TestActivityCoolOffOverridesTheGatesReason(t *testing.T) {
 	}
 }
 
-// TestActivitySweepLifecycle walks one sweep: start marks the project
+// TestActivityRideLifecycle walks one sweep: start marks the project
 // live, exit clears that and records the outcome.
-func TestActivitySweepLifecycle(t *testing.T) {
+func TestActivityRideLifecycle(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now, true)
-	a.recordSweepStart("moe", now)
-	if p := a.snapshot(now).Projects[0]; !p.Sweeping() {
+	a.recordRideStart("moe", now)
+	if p := a.snapshot(now).Projects[0]; !p.Riding() {
 		t.Fatalf("project = %+v, want a live sweep", p)
 	}
-	a.recordSweepEnd("moe", now.Add(time.Minute), false /*failed*/, 1, 1)
+	a.recordRideEnd("moe", now.Add(time.Minute), false /*failed*/, 1, 1)
 
 	p := a.snapshot(now).Projects[0]
-	if p.Sweeping() {
+	if p.Riding() {
 		t.Error("a finished sweep must stop reading as live")
 	}
 	if !p.Failed() {
@@ -85,10 +85,10 @@ func TestActivitySweepLifecycle(t *testing.T) {
 	}
 }
 
-// TestActivityFailedNeedsAFinishedSweep: SweepClean is false on a
+// TestActivityFailedNeedsAFinishedRide: RideClean is false on a
 // zero-valued record, so a project that has never swept must not read as
 // one whose sweep died.
-func TestActivityFailedNeedsAFinishedSweep(t *testing.T) {
+func TestActivityFailedNeedsAFinishedRide(t *testing.T) {
 	var p ActivityProject
 	if p.Failed() {
 		t.Error("a project with no finished sweep reads as failed")
@@ -247,7 +247,7 @@ func TestActivityUnarmedServeHasNoNextTick(t *testing.T) {
 	if got := a.snapshot(now).NextTick; !got.IsZero() {
 		t.Errorf("next tick = %v on an unarmed serve, want none", got)
 	}
-	if vm := a.panel(now); vm.Armed || vm.NextSweep != "" {
+	if vm := a.panel(now); vm.Armed || vm.NextRide != "" {
 		t.Errorf("panel = %+v, want unarmed with no countdown", vm)
 	}
 }
@@ -264,7 +264,7 @@ func TestActivityStateFileRoundTrips(t *testing.T) {
 	}
 
 	a := testActivity(t, now, true)
-	a.recordTick(now, []HeartbeatDecision{{Project: "moe", Sweep: true, Reason: "the journal moved"}})
+	a.recordTick(now, []HeartbeatDecision{{Project: "moe", Ride: true, Reason: "the journal moved"}})
 	if err := writeSnapshot(root, a.snapshot(now)); err != nil {
 		t.Fatalf("writeSnapshot: %v", err)
 	}
@@ -340,19 +340,19 @@ func TestActivityPanelPrecedence(t *testing.T) {
 		{
 			name: "sweeping wins over a cool-off",
 			setup: func(a *activity) {
-				a.recordSweepEnd("moe", now.Add(-time.Hour), false, 1, 1)
-				a.recordSweepStart("moe", now.Add(-3*time.Minute))
+				a.recordRideEnd("moe", now.Add(-time.Hour), false, 1, 1)
+				a.recordRideStart("moe", now.Add(-3*time.Minute))
 			},
 			want: "riding",
 		},
 		{
 			name:  "cooling wins over a dead last sweep",
-			setup: func(a *activity) { a.recordSweepEnd("moe", now.Add(-time.Hour), false, 1, 2) },
+			setup: func(a *activity) { a.recordRideEnd("moe", now.Add(-time.Hour), false, 1, 2) },
 			want:  "cooling",
 		},
 		{
 			name:  "a dead sweep with no cool-off left",
-			setup: func(a *activity) { a.recordSweepEnd("moe", now.Add(-time.Hour), false, 1, 0) },
+			setup: func(a *activity) { a.recordRideEnd("moe", now.Add(-time.Hour), false, 1, 0) },
 			want:  "failed",
 		},
 		{
@@ -368,13 +368,13 @@ func TestActivityPanelPrecedence(t *testing.T) {
 		},
 		{
 			name:  "a dead sweep outranks a hold",
-			setup: func(a *activity) { a.recordSweepEnd("moe", now.Add(-time.Hour), false, 1, 0) },
+			setup: func(a *activity) { a.recordRideEnd("moe", now.Add(-time.Hour), false, 1, 0) },
 			held:  true,
 			want:  "failed",
 		},
 		{
 			name:  "a clean sweep is quiet",
-			setup: func(a *activity) { a.recordSweepEnd("moe", now.Add(-time.Hour), true, 0, 0) },
+			setup: func(a *activity) { a.recordRideEnd("moe", now.Add(-time.Hour), true, 0, 0) },
 			want:  "",
 		},
 	} {
@@ -410,10 +410,10 @@ func TestActivityPanelIsBoardWide(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now, true)
 	a.recordTick(now, []HeartbeatDecision{
-		{Project: "moe", Sweep: true, Reason: "the journal moved"},
+		{Project: "moe", Ride: true, Reason: "the journal moved"},
 		{Project: "bureaucracy", Held: true, Reason: "somebody is already inside the project"},
 	})
-	a.recordSweepStart("moe", now)
+	a.recordRideStart("moe", now)
 	a.recordChildSpawn(heartbeatChildPrefix+"moe", now, "started")
 	a.recordChildSpawn("bureaucracy/other", now, "started")
 
@@ -425,23 +425,23 @@ func TestActivityPanelIsBoardWide(t *testing.T) {
 		t.Errorf("panel events = %+v, want the tick and both spawns", vm.Events)
 	}
 	tick := vm.Events[len(vm.Events)-1].Text
-	if !strings.Contains(tick, "moe sweeping — the journal moved") ||
+	if !strings.Contains(tick, "moe riding — the journal moved") ||
 		!strings.Contains(tick, "bureaucracy held — somebody is already inside the project") {
 		t.Errorf("tick text = %q, want both verdicts that are news", tick)
 	}
 }
 
-// TestSweepStartKeepsTheRunItsChildAlreadyNamed: recordSweepStart runs
+// TestRideStartKeepsTheRunItsChildAlreadyNamed: recordRideStart runs
 // after the spawn, so a child that writes its emit file and exits in
-// microseconds can land recordSweepRun first. Clearing the row's run
-// here would erase that link permanently — takeSweepRun consumed the
+// microseconds can land recordRideRun first. Clearing the row's run
+// here would erase that link permanently — takeRideRun consumed the
 // emit file, so the panel's mid-flight read finds nothing and the row
 // stays Failed with no run. The clear lives before the spawn instead.
-func TestSweepStartKeepsTheRunItsChildAlreadyNamed(t *testing.T) {
+func TestRideStartKeepsTheRunItsChildAlreadyNamed(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now, true)
-	a.recordSweepRun("moe", "pulse-2026-04-01")
-	a.recordSweepStart("moe", now)
+	a.recordRideRun("moe", "pulse-2026-04-01")
+	a.recordRideStart("moe", now)
 
 	if got := a.panel(now).Projects[0].Run; got != "pulse-2026-04-01" {
 		t.Errorf("row Run=%q, want the run its own child already named", got)
@@ -456,11 +456,11 @@ func TestActivityPanelCollapsesTheQuiet(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now, true)
 	a.recordTick(now, []HeartbeatDecision{
-		{Project: "moe", Sweep: true, Reason: "the journal moved"},
+		{Project: "moe", Ride: true, Reason: "the journal moved"},
 		{Project: "alpha", Reason: "a sweep already surveyed the current tip"},
 		{Project: "beta", Reason: "the journal hasn't moved and nothing settled is parked"},
 	})
-	a.recordSweepStart("moe", now)
+	a.recordRideStart("moe", now)
 
 	vm := a.panel(now)
 	if len(vm.Projects) != 1 || vm.Projects[0].Project != "moe" {
@@ -469,7 +469,7 @@ func TestActivityPanelCollapsesTheQuiet(t *testing.T) {
 	if vm.QuietCount != 2 {
 		t.Errorf("quiet count = %d, want both quiet projects tallied", vm.QuietCount)
 	}
-	if got, want := vm.Events[0].Text, "moe sweeping — the journal moved · 2 quiet"; got != want {
+	if got, want := vm.Events[0].Text, "moe riding — the journal moved · 2 quiet"; got != want {
 		t.Errorf("tick text = %q, want %q", got, want)
 	}
 	for _, gone := range []string{"a sweep already surveyed the current tip", "alpha", "beta"} {
@@ -627,17 +627,17 @@ func TestActivityPanelClusterCountsFailingProjects(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now, true)
 	a.recordTick(now, []HeartbeatDecision{
-		{Project: "alpha", Sweep: true, Reason: "the journal moved"},
-		{Project: "beta", Sweep: true, Reason: "the journal moved"},
+		{Project: "alpha", Ride: true, Reason: "the journal moved"},
+		{Project: "beta", Ride: true, Reason: "the journal moved"},
 		{Project: "gamma", Reason: "a sweep already surveyed the current tip"},
 	})
-	a.recordSweepEnd("alpha", now, false /*failed*/, 1, 1)
-	a.recordSweepEnd("beta", now, true /*clean*/, 0, 0)
+	a.recordRideEnd("alpha", now, false /*failed*/, 1, 1)
+	a.recordRideEnd("beta", now, true /*clean*/, 0, 0)
 
 	if got := a.panel(now).Cluster; !strings.HasSuffix(got, " · 1 failing") {
 		t.Errorf("panel cluster = %q, want a failing count of 1", got)
 	}
-	a.recordSweepEnd("alpha", now, true /*clean*/, 0, 0)
+	a.recordRideEnd("alpha", now, true /*clean*/, 0, 0)
 	if got := a.panel(now).Cluster; strings.Contains(got, "failing") {
 		t.Errorf("panel cluster = %q, want nothing spent on failures at zero", got)
 	}

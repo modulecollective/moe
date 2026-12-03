@@ -241,7 +241,7 @@ type transcriptLink struct {
 // ProvHop is one line of the per-run provenance section: a single claim
 // about how some run came to be, already resolved to display strings so
 // serve does no journal reading of its own. The cli side builds these
-// (it owns the journal index and the pulse-canvas reader) and hands them
+// (it owns the journal index and the canvas reader) and hands them
 // over through Options.RunProvenance.
 //
 // The rendered shape is "<Subject> <Verb> <Object>". Hops come root

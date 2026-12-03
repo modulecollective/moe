@@ -108,7 +108,7 @@ printf '{"type":"result","subtype":"success","session_id":"12345678-1234-4234-82
 	})
 	s.heartbeatTick()
 	waitFor(t, "the ridden design turn", func() bool { _, err := os.Stat(entered); return err == nil })
-	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := overrides.SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {

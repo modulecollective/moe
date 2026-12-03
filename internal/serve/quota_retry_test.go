@@ -35,7 +35,7 @@ func TestQuotaDeferralCompletionAcrossHosts(t *testing.T) {
 			}
 			emit := func() {
 				t.Helper()
-				if err := os.WriteFile(sweepRunPath(root, DocketSubject), []byte("alpha/fix-it\n"), 0o644); err != nil {
+				if err := os.WriteFile(rideRunPath(root, DocketSubject), []byte("alpha/fix-it\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -46,7 +46,7 @@ func TestQuotaDeferralCompletionAcrossHosts(t *testing.T) {
 			if host == "local" {
 				// The child names the run it deferred, as the ride does.
 				bin := filepath.Join(t.TempDir(), "fake-moe")
-				script := "#!/bin/sh\nprintf 'alpha/fix-it\\n' > " + sweepRunPath(root, DocketSubject) + "\nexit " + strconv.Itoa(run.ExitQuotaDeferred) + "\n"
+				script := "#!/bin/sh\nprintf 'alpha/fix-it\\n' > " + rideRunPath(root, DocketSubject) + "\nexit " + strconv.Itoa(run.ExitQuotaDeferred) + "\n"
 				if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -100,7 +100,7 @@ func TestQuotaDeferralCompletionAcrossHosts(t *testing.T) {
 				t.Fatalf("deferred survey acknowledged: %v", clean)
 			}
 			p := s.activity.snapshot(time.Now()).Projects[0]
-			if !p.SweepDeferred || p.SweepClean || p.Failed() || p.Cooling() || !strings.Contains(p.Decision, "alpha/fix-it deferred for quota until") {
+			if !p.RideDeferred || p.RideClean || p.Failed() || p.Cooling() || !strings.Contains(p.Decision, "alpha/fix-it deferred for quota until") {
 				t.Fatalf("activity=%+v", p)
 			}
 			panel := s.activity.panel(time.Now())

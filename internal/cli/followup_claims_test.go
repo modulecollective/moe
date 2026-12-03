@@ -38,32 +38,6 @@ func TestFollowupClaimSlugsGenericRule(t *testing.T) {
 	}
 }
 
-// TestFollowupClaimSlugsNewFilingsSection: a pulse's report lines don't
-// contain the word "followup", so the generic rule misses them
-// entirely. The section is the claim.
-func TestFollowupClaimSlugsNewFilingsSection(t *testing.T) {
-	canvas := []byte(`# Pulse
-
-## What landed
-
-- ` + "`not-a-filing`" + ` — this is prose under a different heading
-
-## New filings
-
-- ` + "`stale-binary-refile`" + ` — chains refile settled observations
-- ` + "`other-thing`" + ` — something else
-
-## Backlog signals
-
-- ` + "`ranked-idea`" + ` — already open, not a filing
-`)
-	got := followupClaimSlugs(canvas)
-	want := []string{"stale-binary-refile", "other-thing"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
 // TestUnverifiedFollowupClaims is the end-to-end predicate: a claim is
 // clean when the slug is in followups.md (either box state) or names a
 // run that exists; only a slug found nowhere is reported.

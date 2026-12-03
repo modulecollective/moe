@@ -58,7 +58,7 @@ func (q *docketQuota) record(d quotaDeferral, stderr io.Writer) error {
 }
 
 // Genuine failures dominate quota pacing; interruption stops the walk.
-func combinePulseExit(current, next int) int {
+func combineRideExit(current, next int) int {
 	if next == exitInterrupted {
 		return next
 	}

@@ -3,10 +3,10 @@ package cli
 // Ride modes are consent vocabulary: what the invocation licensed the
 // machine to do beyond the verb the operator typed.
 //
-// `moe pulse new --dynamic` is the **dynamic** rung, and means one thing:
-// *the machine may start work you did not name.* A sweep under it rides the
-// one run it picks. `moe serve --dynamic` is the standing spelling of that
-// consent. A bang is a walk at rideNone: the operator named the run.
+// `moe docket ride` is the **dynamic** rung: it rides the docket's pick,
+// work the operator admitted but did not start by hand. `moe serve
+// --dynamic` is the standing spelling of that consent; its heartbeat
+// spawns the ride. A bang is a walk at rideNone: the operator named the run.
 //
 // The mode is a property of the *invocation*, not of any one call in the
 // stack: one `moe` process is one operator verb carrying one consent level.
@@ -15,11 +15,9 @@ package cli
 type rideMode int
 
 const (
-	// rideNone: a bare push, `!`, `!<stage>`, `!!`, or a hand-typed
-	// `moe pulse new`, which opens work and starts none of it.
+	// rideNone: a bare push, `!`, `!<stage>` or `!!`.
 	rideNone rideMode = iota
-	// rideDynamic: `moe pulse new --dynamic` (the heartbeat's own child)
-	// and the one ride a sweep starts.
+	// rideDynamic: `moe docket ride`, the heartbeat's own child.
 	rideDynamic
 )
 
@@ -75,12 +73,9 @@ func withClockInvoked() func() {
 // consentTrailerValue reports the MoE-Consent value for a commit written
 // by this invocation, plus whether a machine walk is actually in flight.
 //
-// Emit sites that are machine by construction (a run mint that stamps
-// MoE-Spawned-By, a pulse groom) ignore the second return and always
-// stamp — the pulse acting is a machine turn whether or not the operator
-// rode anything. Sites shared with operator verbs (the push record) stamp
-// only when active is true, so `moe push` and an interactive `moe sdlc
-// push` leave no trailer.
+// walkConsent is its one caller: commits shared with operator verbs
+// (the push record) stamp only when active is true, so `moe push` and an
+// interactive `moe sdlc push` leave no trailer.
 func consentTrailerValue() (value string, active bool) {
 	return currentRideMode.String(), rideWalkActive
 }
@@ -95,8 +90,8 @@ func consentTrailerValue() (value string, active bool) {
 // marker ("Presence is the machine marker", trailers.Block.Consent) and
 // serve's heartbeat promises every act it takes is journal-marked —
 // neither of which was true of the run-lifecycle commits a walk lands.
-// A sweep's own `Open run` / `work: start session for pulse` / `work:
-// update pulse` / `Close pulse run` carried no mark at all, so a reader
+// A walk's own `Open run` / `work: start session` / `Close run` commits
+// carried no mark at all, so a reader
 // asking "did the operator do this" read the machine's own exhaust as
 // the operator's.
 //
@@ -109,32 +104,4 @@ func walkConsent() string {
 		return ""
 	}
 	return value
-}
-
-// spawnConsent is the MoE-Consent value for the open commit of a run
-// being minted with spawnedBy. It pairs with MoE-Spawned-By rather than
-// standing alone: `spawned_by` present already means machine-opened, so
-// the consent trailer decorates that edge with the ride level instead of
-// making a second, weaker claim. An operator-typed `moe pulse` (no
-// spawner) mints with neither.
-func spawnConsent(spawnedBy string) string {
-	if spawnedBy == "" {
-		return ""
-	}
-	value, _ := consentTrailerValue()
-	return value
-}
-
-// rideModeContextLine tells a **dynamic** sweep that its ordering
-// opinion is about to become motion, so its placement judgment can
-// adapt. Empty otherwise — a hand-typed `moe pulse new` is pure
-// curation, and a line saying "nothing will start" is context the agent
-// can't act on.
-func rideModeContextLine() string {
-	if currentRideMode != rideDynamic {
-		return ""
-	}
-	return "This is a **dynamic** sweep: the operator armed a clock that licensed the machine to start " +
-		"work. The one run you name in `next` rides when this sweep finishes, with no human look in between, " +
-		"and nothing else starts. Omit `next` if nothing should."
 }

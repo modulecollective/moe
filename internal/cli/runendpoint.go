@@ -30,12 +30,8 @@ const (
 	envServeLaunch = "MOE_SERVE_LAUNCH"
 )
 
-// currentSweep is the pulse run whose kick loop this process is
-// running, "<project>/<run>"; empty outside a sweep.
-var currentSweep string
-
 func launchOrigin() runsock.Origin {
-	o := runsock.Origin{Sweep: currentSweep, Host: os.Getenv(envLaunchHost), ServeLaunch: os.Getenv(envServeLaunch)}
+	o := runsock.Origin{Host: os.Getenv(envLaunchHost), ServeLaunch: os.Getenv(envServeLaunch)}
 	o.ConversationLaunch = currentConversationLaunch.id
 	if o.Host == "" {
 		o.Host = "terminal"

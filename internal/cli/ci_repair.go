@@ -31,11 +31,11 @@ func repairEvidence(prs []ownedPRChecks, key string) (ownedPRChecks, bool) {
 
 // This predicate is shared by the docket walk, the ride and the locked
 // claim. It does not authorize execution without a live GitHub recheck.
-func ciRepairEligibility(sc *pulseScan, p ownedPRChecks) ([]int, string) {
+func ciRepairEligibility(sc *boardScan, p ownedPRChecks) ([]int, string) {
 	return ciRepairEligibilityExcept(sc, p, "")
 }
 
-func ciRepairEligibilityExcept(sc *pulseScan, p ownedPRChecks, ownBranch string) ([]int, string) {
+func ciRepairEligibilityExcept(sc *boardScan, p ownedPRChecks, ownBranch string) ([]int, string) {
 	md := sc.byKey[p.Run]
 	if md == nil || md.Workflow != sdlcWorkflow || md.Status != run.StatusPushed || sc.idx.PRURL[p.Run] != p.PR {
 		return nil, "run is no longer a pushed sdlc run with this recorded PR"
@@ -78,7 +78,7 @@ func ciRepairEligibilityExcept(sc *pulseScan, p ownedPRChecks, ownBranch string)
 // spends its note ids, not the head's one CI attempt. Nothing here
 // changes without a journal commit, so a spent head stays held across
 // ticks and restarts until a note or a new head arrives.
-func ciRepairSpent(sc *pulseScan, md *run.Metadata, p ownedPRChecks) (fresh []int, spent bool, err error) {
+func ciRepairSpent(sc *boardScan, md *run.Metadata, p ownedPRChecks) (fresh []int, spent bool, err error) {
 	f, err := input.Load(sc.root, md.Project, md.ID)
 	if err != nil {
 		return nil, false, err
@@ -117,7 +117,7 @@ func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Ses
 	}
 	var md *run.Metadata
 	err := repolock.With(root, repolock.Options{Purpose: "ci-repair", Run: observed.Run}, func() error {
-		sc, ok := newPulseScan(root)
+		sc, ok := newBoardScan(root)
 		if !ok {
 			return errors.New("could not read current run state")
 		}

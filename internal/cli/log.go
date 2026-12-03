@@ -19,7 +19,7 @@ import (
 // (thread-claude.jsonl / thread-codex.jsonl) as plain text using the
 // same renderer the post-headless auto-tail uses (internal/transcript),
 // no `--tail` cap. The per-workflow registrations (in idea/sdlc/twin/
-// chat/pulse) parse positional args and delegate here; this file owns
+// chat) parse positional args and delegate here; this file owns
 // the resolver (project / @latest / workflow / run / stage validation,
 // agent disambiguation) and the render to stdout.
 //

@@ -48,7 +48,7 @@ func (f filing) Key() string {
 // runFilings resolves every checked entry in md's followups.md against
 // the scan. An entry whose target is not on the board is dropped: it
 // cannot settle, and nothing here can say where it went.
-func runFilings(sc *pulseScan, md *run.Metadata) []filing {
+func runFilings(sc *boardScan, md *run.Metadata) []filing {
 	body, err := os.ReadFile(filepath.Join(sc.root, run.FollowupsPath(md.Project, md.ID)))
 	if err != nil {
 		return nil
@@ -191,7 +191,7 @@ func gateReceipts(root string, md *run.Metadata, names map[string]bool) map[stri
 // after the stage's last work turn. Nil when there is none. The re-check
 // moves the work turn past the settlement, so one settlement buys one
 // resume.
-func dueFiling(sc *pulseScan, md *run.Metadata, stage string) *filing {
+func dueFiling(sc *boardScan, md *run.Metadata, stage string) *filing {
 	last, err := workTurnTime(sc.root, md.Project, md.ID, stage, sc.idx)
 	if err != nil || last.IsZero() {
 		return nil
@@ -227,12 +227,12 @@ func dueFiling(sc *pulseScan, md *run.Metadata, stage string) *filing {
 // with a gate that does not pass is still held, by the floor's gate-park
 // leg, until an operator commit on the run or a settled prerequisite its
 // gate names releases it.
-func unsettledAdmission(sc *pulseScan, md *run.Metadata) bool {
+func unsettledAdmission(sc *boardScan, md *run.Metadata) bool {
 	return sc.docketed[md.Project+"/"+md.ID]
 }
 
 // firstStageDueFiling is dueFiling at the workflow's first stage.
-func firstStageDueFiling(sc *pulseScan, md *run.Metadata) *filing {
+func firstStageDueFiling(sc *boardScan, md *run.Metadata) *filing {
 	w, err := LookupWorkflow(md.Workflow)
 	if err != nil || len(w.Stages()) == 0 {
 		return nil
@@ -253,7 +253,7 @@ func prerequisiteResumeKickoff(root string, md *run.Metadata, stage string) stri
 	if err != nil || len(w.Stages()) == 0 || w.Stages()[0] != stage {
 		return ""
 	}
-	sc, ok := newPulseScan(root)
+	sc, ok := newBoardScan(root)
 	if !ok {
 		return ""
 	}
@@ -269,7 +269,7 @@ func prerequisiteResumeKickoff(root string, md *run.Metadata, stage string) stri
 // the run's unsettled filings went and whether anything will bring the
 // run back. Silent when the run has none.
 func filingExitLines(root string, md *run.Metadata, stage string) string {
-	sc, ok := newPulseScan(root)
+	sc, ok := newBoardScan(root)
 	if !ok {
 		return ""
 	}

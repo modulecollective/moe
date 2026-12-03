@@ -82,7 +82,7 @@ const DocketSubject = "docket"
 // the split rides on this bit rather than on matching the reason text.
 type HeartbeatDecision struct {
 	Project string
-	Sweep   bool
+	Ride    bool
 	Held    bool
 	Reason  string
 	// PRStates is what this tick saw on the project's recorded PRs, for
@@ -117,10 +117,10 @@ type Heartbeat interface {
 	Due(log io.Writer) []HeartbeatDecision
 }
 
-// sweepObserver is Server.sweepObserver's shape.
-type sweepObserver interface {
+// rideObserver is Server.rideObserver's shape.
+type rideObserver interface {
 	Dispatching()
-	Swept(subject string, clean bool)
+	RideEnded(subject string, clean bool)
 }
 
 // heartbeat is the ticker's own state: per project, the cool-off a run
@@ -206,7 +206,7 @@ func (s *Server) heartbeatTick() {
 
 	var due []HeartbeatDecision
 	for _, d := range decisions {
-		if d.Sweep {
+		if d.Ride {
 			due = append(due, d)
 		}
 	}
@@ -220,7 +220,7 @@ func (s *Server) heartbeatTick() {
 	}
 	if hostErr != nil {
 		reason := hostErr.Error()
-		s.logf("heartbeat: sweep held — %s", reason)
+		s.logf("heartbeat: ride held — %s", reason)
 		holdDue(decisions, reason, true)
 		record()
 		for _, d := range due {
@@ -251,16 +251,16 @@ func (s *Server) heartbeatTick() {
 	// heartbeat records it as quiet.
 	// Explicit conversation handoffs use a separate dispatcher and can
 	// run alongside the sweep and its ride.
-	if s.children.sweepActive() {
+	if s.children.rideActive() {
 		// The root project's record backs the live sweep's own row, which
 		// renders its reason; that row must not say it waits on itself.
 		// Clearing Sweep keeps the ring from announcing a second sweep.
 		for i := range decisions {
 			if decisions[i].Project == DocketSubject {
-				decisions[i].Sweep = false
+				decisions[i].Ride = false
 			}
 		}
-		holdDue(decisions, "waiting on the running sweep", false)
+		holdDue(decisions, "waiting on the running ride", false)
 		record()
 		return
 	}
@@ -273,10 +273,10 @@ func (s *Server) heartbeatTick() {
 	}
 
 	record()
-	if s.sweepObserver != nil {
-		s.sweepObserver.Dispatching()
+	if s.rideObserver != nil {
+		s.rideObserver.Dispatching()
 	}
-	args := []string{"docket", "ride", "--emit-run", sweepRunPath(s.opts.Root, DocketSubject)}
+	args := []string{"docket", "ride", "--emit-run", rideRunPath(s.opts.Root, DocketSubject)}
 	id := heartbeatChildPrefix + DocketSubject
 	if _, err := s.children.spawn(id, s.opts.MoeBin, args, s.opts.Root, s.opts.Logger); err != nil {
 		s.logf("heartbeat: spawn docket ride: %v", err)
@@ -289,8 +289,8 @@ func (s *Server) heartbeatTick() {
 // hold, so the tick records what happened rather than what was asked.
 func holdDue(decisions []HeartbeatDecision, reason string, held bool) {
 	for i := range decisions {
-		if decisions[i].Sweep {
-			decisions[i].Sweep, decisions[i].Held, decisions[i].Reason = false, held, reason
+		if decisions[i].Ride {
+			decisions[i].Ride, decisions[i].Held, decisions[i].Reason = false, held, reason
 		}
 	}
 }
@@ -302,8 +302,8 @@ func holdDue(decisions []HeartbeatDecision, reason string, held bool) {
 func (s *Server) completeHeartbeat(projectID string, c *child) {
 	failed := c.exitErr != nil
 	deferred := quotaDeferred(c.exitErr)
-	if s.sweepObserver != nil {
-		s.sweepObserver.Swept(projectID, !failed)
+	if s.rideObserver != nil {
+		s.rideObserver.RideEnded(projectID, !failed)
 	}
 	var fails, skip int
 	if deferred {
@@ -318,9 +318,9 @@ func (s *Server) completeHeartbeat(projectID string, c *child) {
 	if skip > 0 && !deferred {
 		s.logf("heartbeat: %s failed (%v) — skipping %d tick(s)", projectID, c.exitErr, skip)
 	}
-	s.activity.recordSweepEnd(projectID, time.Now(), !failed, fails, skip)
+	s.activity.recordRideEnd(projectID, time.Now(), !failed, fails, skip)
 	if deferred {
-		s.activity.recordQuotaDeferral(projectID, s.quotaDeferralReason(s.activity.sweepRun(projectID)))
+		s.activity.recordQuotaDeferral(projectID, s.quotaDeferralReason(s.activity.rideRun(projectID)))
 	}
 	s.saveActivity()
 }
@@ -346,7 +346,7 @@ func (s *Server) quotaDeferralReason(runKey string) string {
 	return reason
 }
 
-// sweepRunPath is where the docket ride writes the run it rode, as
+// rideRunPath is where the docket ride writes the run it rode, as
 // <project>/<slug> — the key's way back across the process boundary, so
 // /serve can name what a ride is riding. One file, owned by serve: cleared
 // before every spawn, so an absent file always means "nothing ridden yet",
@@ -354,26 +354,26 @@ func (s *Server) quotaDeferralReason(runKey string) string {
 //
 // Under `.moe/`, which carries a `*` gitignore — rides never dirty the
 // tree.
-func sweepRunPath(root, projectID string) string {
+func rideRunPath(root, projectID string) string {
 	return filepath.Join(root, ".moe", "sweep-"+projectID)
 }
 
-// clearSweepRun drops a project's emit file. Called before each spawn:
+// clearRideRun drops a project's emit file. Called before each spawn:
 // a file left by a sweep whose exit serve never saw (a restart mid-sweep)
 // would otherwise be read as the new sweep's run.
-func clearSweepRun(root, projectID string) error {
-	err := os.Remove(sweepRunPath(root, projectID))
+func clearRideRun(root, projectID string) error {
+	err := os.Remove(rideRunPath(root, projectID))
 	if os.IsNotExist(err) {
 		return nil
 	}
 	return err
 }
 
-// readSweepRun returns the run key a live ride has already written, or ""
+// readRideRun returns the run key a live ride has already written, or ""
 // when there is nothing there yet. Shape-validated because this is a file
-// boundary; whether the run exists is takeSweepRun's check.
-func readSweepRun(root, subject string) string {
-	body, err := os.ReadFile(sweepRunPath(root, subject))
+// boundary; whether the run exists is takeRideRun's check.
+func readRideRun(root, subject string) string {
+	body, err := os.ReadFile(rideRunPath(root, subject))
 	if err != nil {
 		return ""
 	}
@@ -385,12 +385,12 @@ func readSweepRun(root, subject string) string {
 	return key
 }
 
-// takeSweepRun is the exit-time read: the key, then the file goes. The
+// takeRideRun is the exit-time read: the key, then the file goes. The
 // run has to still exist, because a link to a run that isn't there is
 // worse than plain text.
-func takeSweepRun(root, subject string) string {
-	key := readSweepRun(root, subject)
-	_ = clearSweepRun(root, subject)
+func takeRideRun(root, subject string) string {
+	key := readRideRun(root, subject)
+	_ = clearRideRun(root, subject)
 	if key == "" {
 		return ""
 	}
@@ -413,7 +413,7 @@ func heartbeatProject(childID string) string {
 	return p
 }
 
-// logSweepExit writes the sweep's ending to serve's log, which is the
+// logRideExit writes the sweep's ending to serve's log, which is the
 // only channel here that outlives the process. The exit error, the
 // output tail and the minted slug are held by the child registry and the
 // activity ring, both of which reset on restart — so an account of a
@@ -424,7 +424,7 @@ func heartbeatProject(childID string) string {
 //
 // Emitted as a single logf: the header and its tail lines have to stay
 // contiguous, and other goroutines are writing to the same stream.
-func (s *Server) logSweepExit(project string, exitErr error, tail, runID string) {
+func (s *Server) logRideExit(project string, exitErr error, tail, runID string) {
 	minted := "rode nothing"
 	if runID != "" {
 		minted = "rode " + runID

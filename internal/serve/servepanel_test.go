@@ -36,11 +36,11 @@ func panelServer(t *testing.T) *Server {
 		Dynamic: true,
 	})
 	s.activity.recordTick(now.Add(-3*time.Minute), []HeartbeatDecision{
-		{Project: "alpha", Sweep: true, Reason: "the journal moved"},
+		{Project: "alpha", Ride: true, Reason: "the journal moved"},
 		{Project: "beta", Held: true, Reason: "somebody is already inside the project"},
 		{Project: "gamma", Reason: "a sweep already surveyed the current tip"},
 	})
-	s.activity.recordSweepStart("alpha", now.Add(-3*time.Minute))
+	s.activity.recordRideStart("alpha", now.Add(-3*time.Minute))
 	s.activity.recordChildExit(heartbeatChildPrefix+"beta", now.Add(-40*time.Minute),
 		errors.New("exit status 1"), "credit limit reached", "" /*run*/)
 	return s
@@ -99,14 +99,14 @@ func TestServeClusterRendersUnarmed(t *testing.T) {
 		},
 	})
 	body := getBody(t, s, "/")
-	if nav := htmlSection(t, body, `id="nav-status" data-live>`, "</div>"); !strings.Contains(nav, ">Unarmed<") || strings.Contains(nav, "Next sweep") {
+	if nav := htmlSection(t, body, `id="nav-status" data-live>`, "</div>"); !strings.Contains(nav, ">Unarmed<") || strings.Contains(nav, "Next ride") {
 		t.Errorf("an unarmed serve should say so in the nav: %s", nav)
 	}
 	status := htmlSection(t, getBody(t, s, "/serve"), `id="serve-status" data-live>`, "</p>")
 	if !strings.Contains(status, ">Unarmed<") || !strings.Contains(status, "Up ") {
 		t.Errorf("an unarmed serve should say so in the serve status: %s", status)
 	}
-	if strings.Contains(status, "Next sweep") {
+	if strings.Contains(status, "Next ride") {
 		t.Error("an unarmed serve promised a sweep it will never run")
 	}
 }
@@ -119,7 +119,7 @@ func TestServePageCarriesTheWholeTrace(t *testing.T) {
 	for _, want := range []string{
 		"serve-panel",
 		">Armed<",
-		"Next sweep ",
+		"Next ride ",
 		"Last tick 3m ago",
 		"riding",
 		"the journal moved",
@@ -179,7 +179,7 @@ func TestServePageRendersAnAllQuietBoard(t *testing.T) {
 	if !strings.Contains(body, "Last tick 4m ago") || !strings.Contains(body, "2 quiet") {
 		t.Error("/serve should say the heartbeat is alive and how much of the board is idle")
 	}
-	if strings.Contains(body, "No sweeps yet") {
+	if strings.Contains(body, "No rides yet") {
 		t.Error("/serve read as never-ticked on a board that ticked and found nothing")
 	}
 }
@@ -188,7 +188,7 @@ func TestServePageRendersAnAllQuietBoard(t *testing.T) {
 // that says so rather than a blank one.
 func TestServePageEmptyState(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir()})
-	if body := getBody(t, s, "/serve"); !strings.Contains(body, "No sweeps yet") {
+	if body := getBody(t, s, "/serve"); !strings.Contains(body, "No rides yet") {
 		t.Error("/serve should name its empty state")
 	}
 }
@@ -206,12 +206,12 @@ func TestServePageDoesNotReadTheStateFile(t *testing.T) {
 	}
 }
 
-// TestServePanelLinksSweepsToTheirRuns: the panel's job here is to stop
+// TestServePanelLinksRidesToTheirRuns: the panel's job here is to stop
 // the operator leaving /serve to hunt the dash for the run a ride took. Both halves render as links — the project row's
 // sweep, and a ring event whose subject already names a run.
-func TestServePanelLinksSweepsToTheirRuns(t *testing.T) {
+func TestServePanelLinksRidesToTheirRuns(t *testing.T) {
 	s := panelServer(t)
-	s.activity.recordSweepRun("alpha", "alpha/old-run")
+	s.activity.recordRideRun("alpha", "alpha/old-run")
 	s.activity.recordChildSpawn("alpha/fix-it", time.Now().Add(-2*time.Minute), "started")
 
 	body := getBody(t, s, "/serve")
@@ -353,16 +353,16 @@ func TestServePanelShowsAPausedOperation(t *testing.T) {
 	}
 }
 
-// TestServePanelOrdersTheSweepPauseBeforeTheGitPause: the PULSE line is
+// TestServePanelOrdersTheRidePauseBeforeTheGitPause: the PULSE line is
 // the CLI banner's tail byte for byte, so with every item present it
 // reads serve status · sweep pause · Git pause · origin — the order
-// internal/cli's TestDashBannerOrdersTheSweepPauseBeforeTheGitPause pins
+// internal/cli's TestDashBannerOrdersTheRidePauseBeforeTheGitPause pins
 // on the terminal. An unreadable pause file keeps the same slot.
-func TestServePanelOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
+func TestServePanelOrdersTheRidePauseBeforeTheGitPause(t *testing.T) {
 	root, _ := pusherFixture(t)
 	// Before the Git pause: Set commits, and moe commits refuse while a
 	// merge is paused.
-	state, err := overrides.SetSweepsPaused(root, true, nil)
+	state, err := overrides.SetRidesPaused(root, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +387,7 @@ func TestServePanelOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, overrides.FileName), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	const want = " · Automatic sweep pause unavailable · merge paused · 2 unpushed"
+	const want = " · Docket ride pause unavailable · merge paused · 2 unpushed"
 	if got := pulseCluster(); !strings.HasSuffix(got, want) {
 		t.Errorf("serve status = %q, want it to end with %q", got, want)
 	}

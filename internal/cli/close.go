@@ -175,7 +175,7 @@ func closeRunInProcess(root, workflow, subject string, cleanup closeCleanup, pro
 	return closeRunPrepared(root, workflow, subject, cleanup, nil, projectID, runID, stderr, extraTrailers...)
 }
 
-// prepare contributes journal content (pulse's stamp), never resource cleanup.
+// prepare contributes journal content (the stylesheet stamp), never resource cleanup.
 func closeRunPrepared(root, workflow, subject string, cleanup, prepare closeCleanup, projectID, runID string, stderr io.Writer, extraTrailers ...trailers.Block) error {
 	release, err := ownRun(root, projectID, runID, false)
 	if err != nil {
@@ -353,7 +353,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 // workspaces. Idempotent: a never-opened workspace (operator
 // abandoned before the first source stage) is a no-op either way.
 //
-// Used by staged-workflow closes, including automatic pulse disposal.
+// Used by staged-workflow closes.
 func releaseWorkspaceCleanup(root string, md *run.Metadata) error {
 	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md, nil); err != nil {
 		return fmt.Errorf("release workspace: %w", err)

@@ -113,7 +113,7 @@ func (e Entry) Pending() bool { return e.Text != "" && e.DeliveredTo == "" }
 func (e Entry) Delivered() bool { return e.DeliveredTo != "" }
 
 // FirstLine is the entry reduced to one identifying line, for the
-// surfaces that list many at once — the pulse kickoff, the CLI's queue
+// surfaces that list many at once — the CLI's queue
 // view, the web queue's read-only half.
 //
 // A ping shows its question even once answered: the question is what

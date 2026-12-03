@@ -72,7 +72,7 @@ func (k provKind) verb() string {
 // then — if the machine spawned it — describe how its spawner opened,
 // and so on up. Everything it reads is already on disk: run.json's
 // spawned_by, the journal index's spawn/consent/promote maps, and the
-// spawning pulse's canvas gate for the reason it recorded.
+// canvas gate of a retired pulse spawner for the reason it recorded.
 //
 // Nothing here fails a page. A run whose spawner has been pruned, a
 // pulse whose canvas gate was edited into unparseability, an idea that
@@ -183,9 +183,9 @@ func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 				agent: idx.OpenConsent[cur] != "", consent: idx.OpenConsent[cur],
 			})
 		case idx.OpenConsent[cur] != "":
-			// Consent and nothing else: a pulse survey minted by a dynamic
-			// sweep, the one machine open that records no spawner because
-			// it is the sweep's own first act.
+			// Consent and nothing else: a machine open that records no
+			// spawner, such as a heartbeat chore run or a retired pulse
+			// survey.
 			edges = append(edges, provEdge{
 				child: cur, kind: provMachineOpen,
 				agent: true, consent: idx.OpenConsent[cur],

@@ -168,11 +168,9 @@ func syncWorktree(root string, stdout, stderr io.Writer) error {
 // didn't move.
 //
 // projectID scopes the walk: "" is every project (sync's shape), a
-// project id is that project alone (the pulse's tail reconcile, which
-// has no business touching a neighbour's runs). The returned count is
-// how many runs actually transitioned — the pulse uses it to decide
-// whether the journal is worth pushing, since the common case moves
-// nothing and a no-op push is a network leg for free.
+// project id is that project alone, which has no business touching a
+// neighbour's runs. The returned count is how many runs actually
+// transitioned.
 //
 // Must be called with no repo lock held: the walk takes the lock
 // itself, one short window per transition, and holds none of it while
@@ -343,7 +341,7 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 // It re-loads run.json and re-judges under the lock, and that is the
 // load-bearing line. Phase one's read of the status happened outside
 // any window, so this write has to re-read: a concurrent `moe sync`, a
-// neighbouring pulse, or an operator `push` may have finalised the run
+// heartbeat tick, or an operator `push` may have finalised the run
 // in between. When it has, this returns (false, nil) silently — both
 // racers query GitHub, both issue the idempotent branch delete, the
 // first commits, the second prints nothing. That is what keeps

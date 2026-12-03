@@ -109,7 +109,7 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	if slices.Contains(ci.reads, "owner/gamma") {
 		t.Fatalf("read CI for a project with no docket entry: %v", ci.reads)
 	}
-	w := walkDocket(mustPulseScan(t, root), doc.Entries, nil)
+	w := walkDocket(mustBoardScan(t, root), doc.Entries, nil)
 	if p := w.Picked(); p == nil || p.Entry.Key() != "moe/"+fix || !p.Idea {
 		t.Fatalf("pick: %+v", w.Items)
 	}

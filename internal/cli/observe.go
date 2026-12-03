@@ -358,9 +358,6 @@ func (o RunObservation) Details(now time.Time) []string {
 			out = append(out, "agent activity: "+dash.HumanAgo(now, st.Activity))
 		}
 		origin := "origin: " + st.Origin.Host
-		if st.Origin.Sweep != "" {
-			origin += ", sweep " + st.Origin.Sweep
-		}
 		if st.Origin.ServeLaunch != "" {
 			origin += ", launched by serve " + st.Origin.ServeLaunch
 		}

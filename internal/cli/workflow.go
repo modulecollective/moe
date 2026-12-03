@@ -23,11 +23,10 @@ import (
 // Verbs that miss any leg of the test (project, session)
 // live as plain CommandGroups; they have no Workflow at all.
 type Workflow struct {
-	Name         string
-	stageOrder   []string
-	prereqs      map[string][]string
-	perpetual    bool
-	machinePaced bool
+	Name       string
+	stageOrder []string
+	prereqs    map[string][]string
+	perpetual  bool
 	// successors is the inverse of prereqs, computed at RegisterStage
 	// time. A stage's successor is any stage that names it as a prereq;
 	// stageSatisfied uses this to walk forward (a stage stays "parked"
@@ -88,23 +87,6 @@ func (w *Workflow) SetPerpetual() {
 // Perpetual reports whether this workflow is intentionally long-lived.
 func (w *Workflow) Perpetual() bool {
 	return w.perpetual
-}
-
-// SetMachinePaced marks this workflow as opened and driven by moe
-// itself rather than paced by an operator (pulse is the sole case
-// today: machine-minted, machine-driven). It is the sibling of
-// SetPerpetual — a one-line declaration that keeps the workflow out of
-// the operator-cascade vocabulary (stage-verb cascade flags, chain
-// membership) via the operatorCascades predicate, instead of a
-// per-surface allowlist.
-func (w *Workflow) SetMachinePaced() {
-	w.machinePaced = true
-}
-
-// MachinePaced reports whether this workflow is opened and driven by
-// moe rather than an operator. See SetMachinePaced.
-func (w *Workflow) MachinePaced() bool {
-	return w.machinePaced
 }
 
 // RegisterStageGate attaches an additional satisfiability check to
@@ -226,9 +208,8 @@ func (w *Workflow) Stages() []string {
 //
 // The distinction matters for exactly one thing: whether the run owes a
 // turn. A stage is something Next() can find unsatisfied; a doc is a
-// file the run carries. `chain` is the sole caller — its canvas is the
-// pulse's log of what it chained, written by the harness, and the run is
-// done the moment it exists.
+// file the run carries. The retired `chain` and `pulse` workflows are the
+// callers: their closed runs still carry a canvas to show.
 func (w *Workflow) RegisterDoc(name string) {
 	for _, d := range w.Docs() {
 		if d == name {
@@ -357,69 +338,6 @@ func (w *Workflow) ProgressWithIndex(root string, md *run.Metadata, idx *run.Jou
 		}
 	}
 	return WorkflowProgress{Kind: NextKindDone}, nil
-}
-
-// AdvancedTo reports the stage md is waiting at *because the operator
-// advanced it there* — the chain prompt's `a` key ("decline, advance to
-// <next>"), which commits an `advance:` marker satisfying the stage the
-// operator just finished. It returns the awaited stage, the marker's
-// committer time, and whether the run is in that state at all.
-//
-// This is the pulse's pickup signal. Two conditions, both narrow on
-// purpose:
-//
-//   - Next lands on a stage whose prereq was satisfied by a marker
-//     rather than by a downstream turn. A stage whose canvas is merely
-//     complete is not consent to proceed — the operator has to have
-//     said so.
-//   - That stage has no session recorded in run.json. This covers the
-//     run whose session has already merged back to main. It does *not*
-//     cover a session that is still open: commitSessionStart writes
-//     run.json on the session branch, which reaches main only when the
-//     turn commits, so a mid-session run reads here as having no
-//     session at all. The live half of the double-run guard therefore
-//     lives in advancedRunsBlock, which checks for the session branch.
-//     Keep both: this one is free, and it still holds when a session
-//     merged without producing a work-turn.
-//
-// Everything else is out by construction: terminal runs short-circuit
-// in NextWithIndex, in-flight runs have no marker (no guessing), and a
-// machine-paced workflow never reaches a chain prompt to mint one.
-func (w *Workflow) AdvancedTo(root string, md *run.Metadata, idx *run.JournalIndex) (string, time.Time, error) {
-	var zero time.Time
-	stage, kind, err := w.NextWithIndex(root, md, idx)
-	if err != nil || kind != NextKindStage {
-		return "", zero, err
-	}
-	if doc := md.Documents[stage]; doc != nil && doc.HasSession() {
-		return "", zero, nil
-	}
-	// The freshest qualifying marker across the awaited stage's prereqs.
-	// Today's ladders are linear, so this is one prereq; taking the max
-	// keeps a future fan-in reading as "advanced when the last gate was".
-	var marked time.Time
-	for _, prereq := range w.prereqs[stage] {
-		advWhen, err := advanceTime(root, md.Project, md.ID, prereq, idx)
-		if err != nil {
-			return "", zero, err
-		}
-		prereqWhen, err := workTurnTime(root, md.Project, md.ID, prereq, idx)
-		if err != nil {
-			return "", zero, err
-		}
-		// Same rule stageSatisfied applies: a marker older than the
-		// stage's own latest turn has been out-dated by a re-edit.
-		if advWhen.IsZero() || prereqWhen.IsZero() || advWhen.Before(prereqWhen) {
-			continue
-		}
-		if advWhen.After(marked) {
-			marked = advWhen
-		}
-	}
-	if marked.IsZero() {
-		return "", zero, nil
-	}
-	return stage, marked, nil
 }
 
 func (w *Workflow) stageSatisfied(root string, md *run.Metadata, stage string, idx *run.JournalIndex) (bool, error) {

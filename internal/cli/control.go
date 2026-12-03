@@ -49,7 +49,7 @@ func init() {
 	}
 	g.Register(&Command{Shared: []sharedOperation{controlOperation(runcontrol.KindResume, "Release this exact run hold at the observed control revision. Requires its own explicit request and starts nothing.")},
 		Name:    "resume",
-		Summary: "release a run's hold so a later sweep may continue it; starts nothing",
+		Summary: "release a run's hold so a later docket ride may continue it; starts nothing",
 		Run:     runControlResume,
 		argKind: argProjectRun,
 	})
@@ -144,7 +144,7 @@ func runControlResume(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "usage: moe control resume [--id <id>] <project>/<run>")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Takes the run's owner guard, then clears its hold (or retires an")
-		moePrintln(stderr, "unknown-outcome recovery) so a later eligible sweep may continue it.")
+		moePrintln(stderr, "unknown-outcome recovery) so a later docket ride may continue it.")
 		moePrintln(stderr, "Starts nothing. While another invocation owns the run or a session")
 		moePrintln(stderr, "is unresolved, the hold stays. To continue the conversation now, run")
 		moePrintln(stderr, "the stage command it prints instead — that also clears the hold.")
@@ -167,7 +167,7 @@ func runControlResume(args []string, stdout, stderr io.Writer) int {
 	key := md.Project + "/" + md.ID
 	switch {
 	case released:
-		moePrintf(stdout, "%s: %s; a later sweep may continue it\n", key, r.Outcome)
+		moePrintf(stdout, "%s: %s; a later docket ride may continue it\n", key, r.Outcome)
 	case r.ID != "":
 		moePrintf(stdout, "%s: resume %s already recorded — %s\n", key, r.ID, r.Outcome)
 	default:

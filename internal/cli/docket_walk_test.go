@@ -90,7 +90,7 @@ func TestDocketWalkTable(t *testing.T) {
 				p, id, _ := strings.Cut(key, "/")
 				holdByOperator(t, root, p, id)
 			}
-			w := walkDocket(mustPulseScan(t, root), parseEntries(t, tc.docket), nil)
+			w := walkDocket(mustBoardScan(t, root), parseEntries(t, tc.docket), nil)
 			got := ""
 			if p := w.Picked(); p != nil {
 				got = p.Entry.Key()
@@ -119,11 +119,11 @@ func TestDocketWalkTable(t *testing.T) {
 func TestDocketIsTheAdmission(t *testing.T) {
 	root := spawnFixture(t)
 	seedParkedRun(t, root, "mine")
-	if hold := kickFloorHold(root, "moe/mine", mustPulseScan(t, root)); !strings.Contains(hold, "the operator holds the trigger") {
+	if hold := kickFloorHold(root, "moe/mine", mustBoardScan(t, root)); !strings.Contains(hold, "the operator holds the trigger") {
 		t.Fatalf("off the docket: hold %q", hold)
 	}
 	docketRuns(t, root, "moe/mine")
-	sc := mustPulseScan(t, root)
+	sc := mustBoardScan(t, root)
 	if hold := kickFloorHold(root, "moe/mine", sc); hold != "" {
 		t.Fatalf("on the docket: hold %q", hold)
 	}
@@ -143,7 +143,7 @@ func TestDocketEntriesLeave(t *testing.T) {
 	seedIdea(t, root, "beta", "closed-idea")
 	setRunStatus(t, root, "beta", "closed-idea", run.StatusClosed)
 	seedIdea(t, root, "beta", "open-idea")
-	w := walkDocket(mustPulseScan(t, root), parseEntries(t, "moe/a\nmoe/b\nbeta/c\nbeta/d\nbeta/closed-idea\nbeta/open-idea\nmoe/gone\n"), nil)
+	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/a\nmoe/b\nbeta/c\nbeta/d\nbeta/closed-idea\nbeta/open-idea\nmoe/gone\n"), nil)
 	want := map[string]string{
 		"moe/a":            "its run is merged",
 		"moe/b":            "its run is closed",
@@ -205,13 +205,13 @@ func TestDocketToDesignLeavesOnlyWhenDesignIsSatisfied(t *testing.T) {
 	entries := parseEntries(t, "moe/brief to:design\n")
 
 	commitDesignTurn(t, root, "moe", "brief", blockedDesignGate("Waiting on the operator."), "", time.Now())
-	w := walkDocket(mustPulseScan(t, root), entries, nil)
+	w := walkDocket(mustBoardScan(t, root), entries, nil)
 	if it := w.Items[0]; it.State != docketHeld || !strings.Contains(it.Reason, "parked at its design gate") {
 		t.Fatalf("blocked design: %+v", it)
 	}
 
 	commitDesignTurn(t, root, "moe", "brief", readyDesign, "", time.Now().Add(time.Second))
-	w = walkDocket(mustPulseScan(t, root), entries, nil)
+	w = walkDocket(mustBoardScan(t, root), entries, nil)
 	if it := w.Items[0]; it.State != docketLeaving || it.Reason != "its to:design is satisfied" {
 		t.Fatalf("ready design: %+v", it)
 	}
@@ -249,13 +249,13 @@ func TestDocketGateParkHoldsUntilANote(t *testing.T) {
 				commitDesignTurn(t, root, "moe", "parked", blockedDesignGate("Waiting."), "", at)
 			}
 			for range 2 { // a later tick, and a restart: both re-derive from the journal
-				w := walkDocket(mustPulseScan(t, root), parseEntries(t, "moe/parked\n"), nil)
+				w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil)
 				if w.Picked() != nil || !strings.Contains(w.Items[0].Reason, "parked at its "+stage+" gate") {
 					t.Fatalf("parked %s picked: %+v", stage, w.Items)
 				}
 			}
 			addOn(t, root, "moe", "parked", "Try again with the narrower scope.")
-			if w := walkDocket(mustPulseScan(t, root), parseEntries(t, "moe/parked\n"), nil); w.Picked() == nil {
+			if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil); w.Picked() == nil {
 				t.Fatalf("a note did not release the %s park: %+v", stage, w.Items)
 			}
 		})
@@ -272,7 +272,7 @@ func TestDocketQuotaWaitHoldsOnlyItsRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.Run(t, root, "commit", "--allow-empty", "-m", "quota retry\n\n"+trailers.Block{Project: "moe", Consent: "dynamic", QuotaRetry: string(payload)}.String())
-	w := walkDocket(mustPulseScan(t, root), parseEntries(t, "moe/a\nbeta/c\n"), nil)
+	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/a\nbeta/c\n"), nil)
 	if w.Picked() == nil || w.Picked().Entry.Key() != "beta/c" || !strings.Contains(w.Items[0].Reason, "deferred for quota until") {
 		t.Fatalf("quota wait: %+v", w.Items)
 	}

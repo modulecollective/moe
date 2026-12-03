@@ -35,7 +35,7 @@ const mergeRetryInterval = 30 * time.Minute
 // the journal's recorded head, which GitHub enforces atomically. A lost
 // or timed-out reply needs no recovery record: the re-read after the call,
 // and every later tick, ask GitHub whether the merge happened.
-func (g *heartbeatGate) mergeGreen(sc *pulseScan, now time.Time, log io.Writer) {
+func (g *heartbeatGate) mergeGreen(sc *boardScan, now time.Time, log io.Writer) {
 	g.mu.Lock()
 	var prs []*ownedPRChecks
 	for _, id := range slices.Sorted(maps.Keys(g.tickPRs)) {
@@ -111,7 +111,7 @@ func (g *heartbeatGate) mergeOne(p *ownedPRChecks, now time.Time, log io.Writer)
 	if current.Error != "" || current.Head != p.Head || !current.green() {
 		return
 	}
-	sc, ok := newPulseScan(g.root)
+	sc, ok := newBoardScan(g.root)
 	if !ok {
 		return
 	}

@@ -25,10 +25,10 @@ type fakeHeartbeat struct {
 	swept  []string
 	cleans []bool
 	passes int
-	// dispatching counts Dispatching calls; dispatchingAtSwept is the
+	// dispatching counts Dispatching calls; dispatchingAtRideEnded is the
 	// count each Swept saw, so a test can assert the pin preceded it.
-	dispatching        int
-	dispatchingAtSwept []int
+	dispatching            int
+	dispatchingAtRideEnded []int
 }
 
 func (f *fakeHeartbeat) Due(log io.Writer) []HeartbeatDecision {
@@ -37,7 +37,7 @@ func (f *fakeHeartbeat) Due(log io.Writer) []HeartbeatDecision {
 	f.passes++
 	var out []HeartbeatDecision
 	for _, p := range f.due {
-		out = append(out, HeartbeatDecision{Project: p, Sweep: true, Reason: "the journal moved"})
+		out = append(out, HeartbeatDecision{Project: p, Ride: true, Reason: "the journal moved"})
 	}
 	for _, p := range f.quiet {
 		out = append(out, HeartbeatDecision{Project: p, Reason: "a sweep already surveyed the current tip"})
@@ -45,12 +45,19 @@ func (f *fakeHeartbeat) Due(log io.Writer) []HeartbeatDecision {
 	return out
 }
 
-func (f *fakeHeartbeat) Swept(projectID string, clean bool) {
+// The server finds its observer by type assertion, so a renamed method
+// would silently detach the fakes; these pin the shape at compile time.
+var (
+	_ rideObserver = (*fakeHeartbeat)(nil)
+	_ rideObserver = (*blockingHeartbeat)(nil)
+)
+
+func (f *fakeHeartbeat) RideEnded(projectID string, clean bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.swept = append(f.swept, projectID)
 	f.cleans = append(f.cleans, clean)
-	f.dispatchingAtSwept = append(f.dispatchingAtSwept, f.dispatching)
+	f.dispatchingAtRideEnded = append(f.dispatchingAtRideEnded, f.dispatching)
 }
 
 func (f *fakeHeartbeat) Dispatching() {
@@ -65,7 +72,7 @@ func (f *fakeHeartbeat) dispatchingCount() int {
 	return f.dispatching
 }
 
-func (f *fakeHeartbeat) sweptList() []string {
+func (f *fakeHeartbeat) rideEndedList() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.swept...)
@@ -129,12 +136,12 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// waitForSweepSettled blocks until the root sweep child has released
+// waitForRideSettled blocks until the root sweep child has released
 // the sweep slot. Swept fires first in the child's exit bookkeeping;
 // the backoff ledger and the slot release follow it, and a tick that
 // lands in between is held by the running sweep instead of cooling off
 // or retrying.
-func waitForSweepSettled(t *testing.T, s *Server) {
+func waitForRideSettled(t *testing.T, s *Server) {
 	t.Helper()
 	c, ok := s.children.get(heartbeatChildPrefix + DocketSubject)
 	if !ok {
@@ -162,10 +169,10 @@ func (s *syncBuf) String() string {
 	return s.b.String()
 }
 
-// TestHeartbeatSpawnsTheDynamicSweep pins the one thing the ticker
+// TestHeartbeatSpawnsTheDynamicRide pins the one thing the ticker
 // actually does: run `moe docket ride` as a child, with the file it names
 // the run it rode in.
-func TestHeartbeatSpawnsTheDynamicSweep(t *testing.T) {
+func TestHeartbeatSpawnsTheDynamicRide(t *testing.T) {
 	bin, argv := argvRecorder(t, 0)
 	gate := &fakeHeartbeat{due: []string{"alpha"}}
 	s := newTestServer(t, Options{
@@ -173,7 +180,7 @@ func TestHeartbeatSpawnsTheDynamicSweep(t *testing.T) {
 	})
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 
 	got := argv()
 	if !strings.HasPrefix(got, "docket ride --emit-run ") ||
@@ -182,12 +189,12 @@ func TestHeartbeatSpawnsTheDynamicSweep(t *testing.T) {
 	}
 }
 
-// TestHeartbeatReportsWhetherTheSweepWasClean: the exit code is the
+// TestHeartbeatReportsWhetherTheRideWasClean: the exit code is the
 // only thing that separates "a survey looked at this board and made its
 // calls" from "a survey died partway", and the gate needs the
 // difference — a clean sweep stops the parked-work leg re-offering the
 // same thread, a dead one must not.
-func TestHeartbeatReportsWhetherTheSweepWasClean(t *testing.T) {
+func TestHeartbeatReportsWhetherTheRideWasClean(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		exitCode int
@@ -207,7 +214,7 @@ func TestHeartbeatReportsWhetherTheSweepWasClean(t *testing.T) {
 			waitFor(t, "the sweep to be recorded", func() bool { return len(gate.cleanList()) == 1 })
 
 			if got := gate.cleanList()[0]; got != tc.want {
-				t.Errorf("Swept clean = %v for a child exiting %d, want %v", got, tc.exitCode, tc.want)
+				t.Errorf("RideEnded clean = %v for a child exiting %d, want %v", got, tc.exitCode, tc.want)
 			}
 		})
 	}
@@ -226,20 +233,20 @@ func TestHeartbeatBacksOffAfterFailures(t *testing.T) {
 	})
 
 	s.heartbeatTick()
-	waitForSweepSettled(t, s)
-	if got := gate.sweptList(); len(got) != 1 {
+	waitForRideSettled(t, s)
+	if got := gate.rideEndedList(); len(got) != 1 {
 		t.Fatalf("swept = %v, want one sweep", got)
 	}
 
 	// One failure earns one skipped tick.
 	s.heartbeatTick()
-	if got := len(gate.sweptList()); got != 1 {
+	if got := len(gate.rideEndedList()); got != 1 {
 		t.Fatalf("swept %d times, want the second tick skipped by the cool-off", got)
 	}
 	// The cool-off is spent, so the tick after it tries again.
 	s.heartbeatTick()
-	waitForSweepSettled(t, s)
-	if got := gate.sweptList(); len(got) != 2 {
+	waitForRideSettled(t, s)
+	if got := gate.rideEndedList(); len(got) != 2 {
 		t.Fatalf("swept = %v, want two sweeps", got)
 	}
 	if !strings.Contains(log.String(), "cooling off") {
@@ -255,10 +262,10 @@ func TestHeartbeatBacksOffAfterFailures(t *testing.T) {
 	}
 }
 
-// TestHeartbeatResetsBackoffOnACleanSweep: the cool-off is a reaction to
+// TestHeartbeatResetsBackoffOnACleanRide: the cool-off is a reaction to
 // a run of failures, not a penalty that accumulates. One clean sweep and
 // the cadence is back.
-func TestHeartbeatResetsBackoffOnACleanSweep(t *testing.T) {
+func TestHeartbeatResetsBackoffOnACleanRide(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: "/bin/true"})
 	s.heartbeat.record("alpha", true)
 	s.heartbeat.record("alpha", true)
@@ -319,14 +326,14 @@ func TestHeartbeatSingleFlightsItsOwnChild(t *testing.T) {
 	if exited, _ := c.snapshot(); exited {
 		t.Fatal("the first child should still be running")
 	}
-	if len(gate.sweptList()) != 0 {
-		t.Errorf("swept = %v, want nothing finished yet", gate.sweptList())
+	if len(gate.rideEndedList()) != 0 {
+		t.Errorf("swept = %v, want nothing finished yet", gate.rideEndedList())
 	}
 }
 
-// TestHeartbeatStartsOneSweepAcrossProjects: two projects due in one tick
+// TestHeartbeatStartsOneRideAcrossProjects: two projects due in one tick
 // produce one child, and a later tick starts nothing while it runs.
-func TestHeartbeatStartsOneSweepAcrossProjects(t *testing.T) {
+func TestHeartbeatStartsOneRideAcrossProjects(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "slow-moe")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
@@ -378,18 +385,18 @@ func TestHeartbeatSlotHeldTickIsQuiet(t *testing.T) {
 
 	var sweeping []string
 	for _, line := range tickLines(s) {
-		if strings.Contains(line, "sweeping —") {
+		if strings.Contains(line, "riding —") {
 			sweeping = append(sweeping, line)
 		}
 	}
 	if len(sweeping) != 1 {
 		t.Fatalf("tick lines announcing a sweep = %q, want only the tick that started it", sweeping)
 	}
-	if !strings.Contains(sweeping[0], "alpha sweeping —") || !strings.Contains(sweeping[0], "beta sweeping —") {
+	if !strings.Contains(sweeping[0], "alpha riding —") || !strings.Contains(sweeping[0], "beta riding —") {
 		t.Errorf("starting tick = %q, want both projects named", sweeping[0])
 	}
 	p := snapshotProject(t, s, "alpha")
-	if p.Sweep || !strings.Contains(p.Decision, "waiting on the running sweep") {
+	if p.Ride || !strings.Contains(p.Decision, "waiting on the running ride") {
 		t.Errorf("alpha = %+v, want a quiet wait on the running sweep", p)
 	}
 	if got := strings.Count(log.String(), "heartbeat: riding the docket — the journal moved"); got != 1 {
@@ -424,12 +431,12 @@ func TestHeartbeatSlotHeldRootKeepsItsReason(t *testing.T) {
 	s.heartbeatTick()
 
 	for _, line := range tickLines(s) {
-		if strings.Contains(line, DocketSubject+" sweeping —") {
+		if strings.Contains(line, DocketSubject+" riding —") {
 			t.Errorf("tick line %q announces a sweep the slot held", line)
 		}
 	}
 	p := snapshotProject(t, s, DocketSubject)
-	if p.Sweep || !p.Sweeping() {
+	if p.Ride || !p.Riding() {
 		t.Errorf("%s = %+v, want a live sweep the tick did not start", DocketSubject, p)
 	}
 	if p.Decision != "the journal moved" {
@@ -519,7 +526,7 @@ func TestArmedServeTicks(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
-		settle(func() bool { return len(gate.sweptList()) > 0 })
+		settle(func() bool { return len(gate.rideEndedList()) > 0 })
 		cancel()
 	}()
 	if err := s.ListenAndServe(ctx); err != nil {
@@ -591,7 +598,7 @@ func (b *blockingHeartbeat) Due(log io.Writer) []HeartbeatDecision {
 	return nil
 }
 
-func (b *blockingHeartbeat) Swept(projectID string, clean bool) {}
+func (b *blockingHeartbeat) RideEnded(projectID string, clean bool) {}
 
 func (b *blockingHeartbeat) Dispatching() {}
 
@@ -667,7 +674,7 @@ func TestHeartbeatTickRecordsTheWholeVerdictSet(t *testing.T) {
 	})
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 
 	// Off the record, not the panel: /serve summarises the trivial away,
 	// and the claim here is that the record still holds every verdict for
@@ -699,7 +706,7 @@ func TestHeartbeatTickWritesTheStateFile(t *testing.T) {
 	})
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 	waitFor(t, "the state file to name the sweep", func() bool {
 		snap, ok, err := ReadActivitySnapshot(root)
 		if !ok || err != nil {
@@ -708,7 +715,7 @@ func TestHeartbeatTickWritesTheStateFile(t *testing.T) {
 		var due, swept bool
 		for _, p := range snap.Projects {
 			due = due || (p.Project == "alpha" && p.Decision == "the journal moved")
-			swept = swept || (p.Project == DocketSubject && !p.SweptAt.IsZero() && p.SweepClean)
+			swept = swept || (p.Project == DocketSubject && !p.RideEndedAt.IsZero() && p.RideClean)
 		}
 		return due && swept
 	})
@@ -738,8 +745,8 @@ func TestHeartbeatRecordsTheCoolOffAsWhatHappened(t *testing.T) {
 	// One failure earns one skipped tick, and the tick after it spends the
 	// whole cool-off — so the project is back to plain "failed".
 	s.heartbeatTick()
-	waitForSweepSettled(t, s)
-	if got := gate.sweptList(); len(got) != 1 {
+	waitForRideSettled(t, s)
+	if got := gate.rideEndedList(); len(got) != 1 {
 		t.Fatalf("swept = %v, want one sweep", got)
 	}
 	s.heartbeatTick()
@@ -751,8 +758,8 @@ func TestHeartbeatRecordsTheCoolOffAsWhatHappened(t *testing.T) {
 	// outstanding — the state that has to read as "held back", not "about
 	// to sweep".
 	s.heartbeatTick()
-	waitForSweepSettled(t, s)
-	if got := gate.sweptList(); len(got) != 2 {
+	waitForRideSettled(t, s)
+	if got := gate.rideEndedList(); len(got) != 2 {
 		t.Fatalf("swept = %v, want two sweeps", got)
 	}
 	s.heartbeatTick()
@@ -808,11 +815,11 @@ func emitRunRecorder(t *testing.T, slug string, exitCode int) string {
 	return bin
 }
 
-// TestSweepExitEventLinksItsRun: "heartbeat:docket exited cleanly" was
+// TestRideExitEventLinksItsRun: "heartbeat:docket exited cleanly" was
 // every word serve had about a sweep. The run the sweep opened is what
 // answers "and what did it do" — one click from the event, now that the
 // child names it.
-func TestSweepExitEventLinksItsRun(t *testing.T) {
+func TestRideExitEventLinksItsRun(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	gate := &fakeHeartbeat{due: []string{"alpha"}}
@@ -822,7 +829,7 @@ func TestSweepExitEventLinksItsRun(t *testing.T) {
 	})
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 	waitFor(t, "the exit event", func() bool {
 		for _, ev := range s.activity.panel(time.Now()).Events {
 			if ev.Kind == "exit" {
@@ -843,15 +850,15 @@ func TestSweepExitEventLinksItsRun(t *testing.T) {
 	}
 	// Serve owns the file: read once, then gone, so its presence never
 	// outlives the sweep that wrote it.
-	if _, err := os.Stat(sweepRunPath(root, DocketSubject)); !os.IsNotExist(err) {
+	if _, err := os.Stat(rideRunPath(root, DocketSubject)); !os.IsNotExist(err) {
 		t.Errorf("emit file still there after the exit (err=%v), want it consumed", err)
 	}
 }
 
-// TestFailedSweepRowLinksItsRun is the payoff: the run a dead sweep left
+// TestFailedRideRowLinksItsRun is the payoff: the run a dead sweep left
 // open is exactly the thing the operator wants, and hunting the dash for
 // a `pulse-*` slug whose date roughly matches was the whole complaint.
-func TestFailedSweepRowLinksItsRun(t *testing.T) {
+func TestFailedRideRowLinksItsRun(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	gate := &fakeHeartbeat{due: []string{"alpha"}}
@@ -861,7 +868,7 @@ func TestFailedSweepRowLinksItsRun(t *testing.T) {
 	})
 
 	s.heartbeatTick()
-	waitFor(t, "the failed sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the failed sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 	// Failed and Run are written by two different goroutines reacting to
 	// the same child exit, so waiting on one and asserting the other
 	// races the gap between them. One predicate over one panel snapshot
@@ -876,13 +883,13 @@ func TestFailedSweepRowLinksItsRun(t *testing.T) {
 	})
 }
 
-// TestSweepLinkNeedsTheRunToExist: the emit file can name a run that
+// TestRideLinkNeedsTheRunToExist: the emit file can name a run that
 // never landed — a mint that failed after the write, a stale file whose
 // run was since removed. A link to a run that isn't there is worse than
 // the plain text /serve had before, so the run has to still be on disk
 // at exit. (A Ctrl-C'd sweep is *not* this case: disposePulseRun closes
 // its run rather than deleting it, so that link stands.)
-func TestSweepLinkNeedsTheRunToExist(t *testing.T) {
+func TestRideLinkNeedsTheRunToExist(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	gate := &fakeHeartbeat{due: []string{"alpha"}}
@@ -892,7 +899,7 @@ func TestSweepLinkNeedsTheRunToExist(t *testing.T) {
 	})
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 	// The gate is swept before the exit event exists, so assert on the
 	// event's presence — otherwise a ring with no exit event at all reads
 	// as "no bad link" and the test passes without testing anything.
@@ -922,7 +929,7 @@ func TestStaleEmitFileIsClearedBeforeTheSpawn(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, ".moe"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(sweepRunPath(root, DocketSubject), []byte("alpha/fix-it\n"), 0o644); err != nil {
+	if err := os.WriteFile(rideRunPath(root, DocketSubject), []byte("alpha/fix-it\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -933,7 +940,7 @@ func TestStaleEmitFileIsClearedBeforeTheSpawn(t *testing.T) {
 	})
 
 	s.heartbeatTick()
-	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+	waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 	// The gate is swept before the exit event exists, so without this the
 	// ring can still be empty when the loop runs and "no link" is
 	// vacuously true.
@@ -953,13 +960,13 @@ func TestStaleEmitFileIsClearedBeforeTheSpawn(t *testing.T) {
 	}
 }
 
-// TestNewSweepDropsTheLastSweepsRunFromTheRow is the emit file's clear
+// TestNewRideDropsTheLastRidesRunFromTheRow is the emit file's clear
 // applied to the row that renders it: a project the ticker sweeps again
 // must stop naming the previous sweep's run, and it has to stop before
 // the spawn, because the new child can name its own run the moment it
 // starts. The child here never exits, so nothing but the pre-spawn clear
 // can take the old run off the row.
-func TestNewSweepDropsTheLastSweepsRunFromTheRow(t *testing.T) {
+func TestNewRideDropsTheLastRidesRunFromTheRow(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	bin := filepath.Join(t.TempDir(), "slow-moe")
@@ -975,7 +982,7 @@ func TestNewSweepDropsTheLastSweepsRunFromTheRow(t *testing.T) {
 		defer cancel()
 		s.children.shutdown(ctx, io.Discard)
 	})
-	s.activity.recordSweepRun("alpha", "alpha/fix-it") // an earlier sweep's
+	s.activity.recordRideRun("alpha", "alpha/fix-it") // an earlier sweep's
 
 	s.heartbeatTick()
 
@@ -986,19 +993,19 @@ func TestNewSweepDropsTheLastSweepsRunFromTheRow(t *testing.T) {
 	}
 }
 
-// TestLiveSweepRowLinksMidFlight: the slug is on disk seconds after the
+// TestLiveRideRowLinksMidFlight: the slug is on disk seconds after the
 // spawn, but serve only hears about it at exit — and a sweep that kicked
 // a ride can be "sweeping" for hours. Those are the ones worth peeking
 // at, so the row reads the file rather than waiting.
-func TestLiveSweepRowLinksMidFlight(t *testing.T) {
+func TestLiveRideRowLinksMidFlight(t *testing.T) {
 	root := t.TempDir()
 	now := time.Now()
 	a := newActivity(root, 4242, "127.0.0.1:4242", true, now)
-	a.recordSweepStart(DocketSubject, now.Add(-3*time.Minute))
+	a.recordRideStart(DocketSubject, now.Add(-3*time.Minute))
 	if err := os.MkdirAll(filepath.Join(root, ".moe"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(sweepRunPath(root, DocketSubject), []byte("alpha/fix-it\n"), 0o644); err != nil {
+	if err := os.WriteFile(rideRunPath(root, DocketSubject), []byte("alpha/fix-it\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1010,7 +1017,7 @@ func TestLiveSweepRowLinksMidFlight(t *testing.T) {
 		t.Errorf("live row Run=%q, want the run the sweep is filling in", got)
 	}
 	// Cached: the next page load costs no read.
-	if err := os.Remove(sweepRunPath(root, DocketSubject)); err != nil {
+	if err := os.Remove(rideRunPath(root, DocketSubject)); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.panel(now).Projects[0].Run; got != "alpha/fix-it" {
@@ -1018,19 +1025,19 @@ func TestLiveSweepRowLinksMidFlight(t *testing.T) {
 	}
 }
 
-// TestSweepRunFileTakesOnlyARunKey: a file boundary, and the value lands in
+// TestRideRunFileTakesOnlyARunKey: a file boundary, and the value lands in
 // an href. Shape-check it rather than trust whatever is on disk.
-func TestSweepRunFileTakesOnlyARunKey(t *testing.T) {
+func TestRideRunFileTakesOnlyARunKey(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".moe"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, body := range []string{"../../etc/passwd", "a b", "", "Pulse-2026", "pulse-2026-04-01", "_cabinet/pulse-7", "alpha/../x"} {
-		if err := os.WriteFile(sweepRunPath(root, DocketSubject), []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(rideRunPath(root, DocketSubject), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got := readSweepRun(root, DocketSubject); got != "" {
-			t.Errorf("readSweepRun(%q) = %q, want nothing — not a run key", body, got)
+		if got := readRideRun(root, DocketSubject); got != "" {
+			t.Errorf("readRideRun(%q) = %q, want nothing — not a run key", body, got)
 		}
 	}
 }
@@ -1045,12 +1052,12 @@ func TestMissingRunDropsTheLazyCachedLink(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	now := time.Now()
 
-	s.activity.recordSweepStart(DocketSubject, now.Add(-3*time.Minute))
+	s.activity.recordRideStart(DocketSubject, now.Add(-3*time.Minute))
 	if err := os.MkdirAll(filepath.Join(root, ".moe"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// The emit file names a run that is not on disk.
-	if err := os.WriteFile(sweepRunPath(root, DocketSubject), []byte("alpha/fix-it\n"), 0o644); err != nil {
+	if err := os.WriteFile(rideRunPath(root, DocketSubject), []byte("alpha/fix-it\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.activity.panel(now).Projects[0].Run; got != "alpha/fix-it" {
@@ -1058,19 +1065,19 @@ func TestMissingRunDropsTheLazyCachedLink(t *testing.T) {
 	}
 
 	s.children.onExit(heartbeatChildPrefix+DocketSubject, now, errors.New("exit status 130"), "")
-	s.activity.recordSweepEnd(DocketSubject, now, false, 1, 0)
+	s.activity.recordRideEnd(DocketSubject, now, false, 1, 0)
 
 	if got := s.activity.panel(now).Projects[0].Run; got != "" {
 		t.Errorf("row Run=%q after the exit read found no run, want the cached link dropped", got)
 	}
 }
 
-// TestSweepExitLogsTheFailureTrace: the tail and the exit error live in
+// TestRideExitLogsTheFailureTrace: the tail and the exit error live in
 // memory, so a restart used to erase the whole account of a failed
 // sweep. The log is the durable channel — assert the failure block
 // lands there, stripped and indented, and that a clean sweep still
 // names its run.
-func TestSweepExitLogsTheFailureTrace(t *testing.T) {
+func TestRideExitLogsTheFailureTrace(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	var log bytes.Buffer
@@ -1094,7 +1101,7 @@ func TestSweepExitLogsTheFailureTrace(t *testing.T) {
 
 	// Clean, with a run on disk: the slug, no tail.
 	log.Reset()
-	if err := os.WriteFile(sweepRunPath(root, DocketSubject), []byte("alpha/fix-it\n"), 0o644); err != nil {
+	if err := os.WriteFile(rideRunPath(root, DocketSubject), []byte("alpha/fix-it\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s.children.onExit(heartbeatChildPrefix+DocketSubject, now, nil, "chatter the operator does not need\n")
@@ -1179,11 +1186,11 @@ func TestHeartbeatPinsDispatchOnlyOnSpawn(t *testing.T) {
 		gate := &fakeHeartbeat{due: []string{"alpha"}}
 		s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: bin, Heartbeat: gate})
 		s.heartbeatTick()
-		waitFor(t, "the sweep to be recorded", func() bool { return len(gate.sweptList()) == 1 })
+		waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 		gate.mu.Lock()
 		defer gate.mu.Unlock()
-		if gate.dispatching != 1 || gate.dispatchingAtSwept[0] != 1 {
-			t.Errorf("Dispatching = %d, seen by Swept = %v; want one call, made before the child's Swept", gate.dispatching, gate.dispatchingAtSwept)
+		if gate.dispatching != 1 || gate.dispatchingAtRideEnded[0] != 1 {
+			t.Errorf("Dispatching = %d, seen by Swept = %v; want one call, made before the child's Swept", gate.dispatching, gate.dispatchingAtRideEnded)
 		}
 	})
 }

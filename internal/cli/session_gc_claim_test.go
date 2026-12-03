@@ -231,7 +231,7 @@ func TestHeartbeatGCHoldsUncertainClaims(t *testing.T) {
 				uncertainGCClaim(t, s, kind)
 				retained := assertGCSessionRetained(t, s)
 				var log bytes.Buffer
-				if ids := sweepIDs(g.Due(&log)); len(ids) != 0 {
+				if ids := rideIDs(g.Due(&log)); len(ids) != 0 {
 					t.Errorf("an empty docket offered: %v", ids)
 				}
 				if log.Len() != 0 {

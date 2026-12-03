@@ -51,7 +51,7 @@ func TestRexInvalidEvidenceCannotAcknowledge(t *testing.T) {
 	testRex(s.children).cancel()
 	waitRexWorkers(t, testRex(s.children))
 	c, _ := s.children.get("heartbeat:docket")
-	if exited, _ := c.snapshot(); exited || len(gate.sweptList()) != 0 || fake.called("block rename") || fake.called("block close") {
+	if exited, _ := c.snapshot(); exited || len(gate.rideEndedList()) != 0 || fake.called("block rename") || fake.called("block close") {
 		t.Fatal("incomplete exit became a result")
 	}
 }
@@ -324,7 +324,7 @@ func TestRexLostRunReplyRecovery(t *testing.T) {
 				return
 			}
 			fake.reply("block-ls", `{"blocks":[]}`, 0)
-			path := sweepRunPath(s.opts.Root, DocketSubject)
+			path := rideRunPath(s.opts.Root, DocketSubject)
 			if err := os.WriteFile(path, []byte("sentinel"), 0600); err != nil {
 				t.Fatal(err)
 			}

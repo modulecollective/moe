@@ -146,8 +146,8 @@ func runChoreCheck(args []string, stdout, stderr io.Writer) int {
 		status := "not due"
 		switch {
 		case s.Definition.Judged():
-			// A judged chore has no due/not-due answer to give — the pulse
-			// survey decides. Saying "not due" would read as a schedule that
+			// A judged chore has no due/not-due answer to give — a review
+			// decides. Saying "not due" would read as a schedule that
 			// hasn't fired yet; "judged" says the registration is live and
 			// waiting on a judgment.
 			status = "judged"
@@ -257,9 +257,8 @@ type choreNotOpenableError struct {
 	Key    string
 	Reason string
 	// OpenRun is the run already holding this chore, when that is what
-	// forbade the open, and "" otherwise. The pulse's judged nomination
-	// maps onto it — so a `chore` spec written at a thread position
-	// places the existing run instead of dropping.
+	// forbade the open, and "" otherwise. A review's judged nomination
+	// reports it rather than opening a second run.
 	OpenRun string
 }
 
@@ -285,11 +284,11 @@ type choreOpenResult struct {
 type choreOpenMode int
 
 const (
-	// choreOpenNormal is plain `moe chore open` (and the pulse's
+	// choreOpenNormal is plain `moe chore open` (and the docket ride's
 	// mechanical auto-open): the chore must be due and not cooling down.
 	choreOpenNormal choreOpenMode = iota
-	// choreOpenNominated is the pulse gate's judged nomination. The
-	// survey's judgment replaced the due check — a judged chore is never
+	// choreOpenNominated is a review gate's judged nomination. The
+	// review's judgment replaces the due check — a judged chore is never
 	// mechanically due — but the cooldown still holds, and only a judged
 	// chore is nominable: waiving `Due` on a mechanical one would let the
 	// sweep open work whose standing intent hasn't fired.
@@ -299,7 +298,7 @@ const (
 )
 
 // openChoreInProcess is the single chore-open pipeline shared by the CLI
-// verb and the pulse: gather → guard →
+// verb, the docket ride and review: gather → guard →
 // workflow lookup → runopen.Open with the Chore trailer. Guard failures
 // come back as typed errors (*choreNotFoundError /
 // *choreNotOpenableError) so callers can branch on HTTP status or print
@@ -375,7 +374,7 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 	}
 	if mode != choreOpenForced && state.CooldownBlocking {
 		// Every consumer of this Reason is operator-read (`chore open`
-		// stderr, the pulse's not-opened line, serve's 409 body), so the
+		// stderr, review's not-opened line, serve's 409 body), so the
 		// stamp matches `chore check`: local, zone-marked.
 		return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: "is cooling down until " + state.NextEligible.Local().Format("2006-01-02 15:04 MST")})
 	}
@@ -386,7 +385,7 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 			// that hasn't fired — the misreading the family exists to end.
 			reason := "is not due"
 			if state.Definition.Judged() {
-				reason = "is judged — the pulse nominates it (--now overrides)"
+				reason = "is judged — a review nominates it (--now overrides)"
 			}
 			return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: reason})
 		}

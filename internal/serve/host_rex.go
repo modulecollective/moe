@@ -218,7 +218,7 @@ func (s *Server) selectHost() {
 	h, err := discoverRex(s.opts.Root, s.opts.Logger)
 	if h == nil && err == nil && !recorded {
 		s.activity.setHost("local pty", "")
-		s.logf("host: local pty — sweeps stop when serve stops")
+		s.logf("host: local pty — rides stop when serve stops")
 		s.saveActivity()
 		return
 	}

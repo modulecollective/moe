@@ -80,23 +80,23 @@ func TestRexWorkerJoinIncludesFinalClose(t *testing.T) {
 	}
 }
 
-type heldSweptHeartbeat struct {
+type heldRideEndedHeartbeat struct {
 	fakeHeartbeat
 	entered chan struct{}
 	release chan struct{}
 }
 
-func (h *heldSweptHeartbeat) Swept(project string, clean bool) {
+func (h *heldRideEndedHeartbeat) RideEnded(project string, clean bool) {
 	close(h.entered)
 	<-h.release
-	h.fakeHeartbeat.Swept(project, clean)
+	h.fakeHeartbeat.RideEnded(project, clean)
 }
 
 func TestRexWorkerJoinIncludesHeartbeatCompletion(t *testing.T) {
 	fake := newFakeRex(t)
 	fake.reply("run", `{"block_ids":["block:A"]}`, 0)
 	fake.reply("wait", `{"exit_code":1}`, 1)
-	gate := &heldSweptHeartbeat{
+	gate := &heldRideEndedHeartbeat{
 		fakeHeartbeat: fakeHeartbeat{due: []string{DocketSubject}},
 		entered:       make(chan struct{}), release: make(chan struct{}),
 	}
@@ -107,7 +107,7 @@ func TestRexWorkerJoinIncludesHeartbeatCompletion(t *testing.T) {
 	select {
 	case <-gate.entered:
 	case <-time.After(5 * time.Second):
-		t.Fatal("Swept did not start")
+		t.Fatal("RideEnded did not start")
 	}
 	h := testRex(s.children)
 	h.cancel()
@@ -152,7 +152,7 @@ func TestRexWorkerCancellationLeavesLiveJob(t *testing.T) {
 				s.heartbeatTick()
 			}
 			// Dispatch clears a previous emit file; write the sentinel after it.
-			path := sweepRunPath(s.opts.Root, DocketSubject)
+			path := rideRunPath(s.opts.Root, DocketSubject)
 			if err := os.WriteFile(path, []byte("sentinel\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -167,8 +167,8 @@ func TestRexWorkerCancellationLeavesLiveJob(t *testing.T) {
 				t.Fatal("host cancellation fabricated a remote exit")
 			default:
 			}
-			if len(gate.sweptList()) != 0 || len(s.heartbeat.fails) != 0 || len(s.heartbeat.skip) != 0 {
-				t.Fatalf("live job acknowledged: swept %v, failures %v, skips %v", gate.sweptList(), s.heartbeat.fails, s.heartbeat.skip)
+			if len(gate.rideEndedList()) != 0 || len(s.heartbeat.fails) != 0 || len(s.heartbeat.skip) != 0 {
+				t.Fatalf("live job acknowledged: swept %v, failures %v, skips %v", gate.rideEndedList(), s.heartbeat.fails, s.heartbeat.skip)
 			}
 			if body, err := os.ReadFile(path); err != nil || string(body) != "sentinel\n" {
 				t.Fatalf("live emit file changed: %q, %v", body, err)

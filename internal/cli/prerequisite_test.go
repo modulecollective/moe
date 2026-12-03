@@ -106,7 +106,7 @@ func promoteIdea(t *testing.T, root, projectID, idea string, when time.Time) str
 			t.Fatalf("promote %s: %d %s", idea, code, &out)
 		}
 	})
-	sc, ok := newPulseScan(root)
+	sc, ok := newBoardScan(root)
 	if !ok {
 		t.Fatal("scan failed")
 	}
@@ -132,9 +132,9 @@ func seedOwner(t *testing.T, root, projectID, id, workflow string) {
 	}
 }
 
-func scanOf(t *testing.T, root string) *pulseScan {
+func scanOf(t *testing.T, root string) *boardScan {
 	t.Helper()
-	sc, ok := newPulseScan(root)
+	sc, ok := newBoardScan(root)
 	if !ok {
 		t.Fatal("scan failed")
 	}

@@ -728,11 +728,11 @@ subject to ordinary run ownership and gates. Stopping serve stops new rides. A
 ride hosted in Rex can finish after serve stops; Ctrl-C in its Rex block cancels
 it. [The server](reference.md#the-server-moe-serve) covers hosting.
 
-`moe serve pause` pauses new automatic rides across the bureaucracy until
+`moe serve pause` pauses new docket rides across the bureaucracy until
 `moe serve unpause` clears it; `moe serve status` reports it. The commands work
 with serve stopped. Pausing an active pause is a no-op. On the web, every page's
-side nav shows "Sweeps paused" while it holds and links to `/serve`, where the
-**Automatic sweeps** switch pauses and unpauses and reports a read error.
+side nav shows "Rides paused" while it holds and links to `/serve`, where the
+**Docket rides** switch pauses and unpauses and reports a read error.
 Refresh observes remote writes. A stale web control refuses and shows current
 state.
 

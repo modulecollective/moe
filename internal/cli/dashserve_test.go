@@ -50,7 +50,7 @@ func serveCluster(t *testing.T, root string, now time.Time) string {
 
 func TestQuotaDeferralDashRetainsFailureHistory(t *testing.T) {
 	p := serve.ActivityProject{
-		Project: "tele", SweptAt: time.Now(), SweepDeferred: true,
+		Project: "tele", RideEndedAt: time.Now(), RideDeferred: true,
 		Fails: 2, CoolTicks: 2, Decision: "deferred for quota until tomorrow",
 	}
 	if state, detail := serveProjectState(time.Now(), p); state != "deferred" || detail != p.Decision {
@@ -90,9 +90,9 @@ func TestDashBannerCarriesAnArmedServe(t *testing.T) {
 	}
 }
 
-// TestDashBannerOmitsAnUnscheduledSweep: an armed serve between ticks has
+// TestDashBannerOmitsAnUnscheduledRide: an armed serve between ticks has
 // no countdown to promise, so the fact is dropped rather than faked.
-func TestDashBannerOmitsAnUnscheduledSweep(t *testing.T) {
+func TestDashBannerOmitsAnUnscheduledRide(t *testing.T) {
 	root := t.TempDir()
 	now := time.Now()
 	writeServeState(t, root, serve.ActivitySnapshot{
@@ -132,9 +132,9 @@ func TestDashBannerCountsFailingProjects(t *testing.T) {
 		Projects: []serve.ActivityProject{
 			// A live sweep is not a failure, even mid-cool-off: the row it
 			// renders says "sweeping", and the count follows the rows.
-			{Project: "sweeper", Sweep: true, CoolTicks: 1, SweepStarted: now.Add(-time.Minute)},
-			{Project: "cooler", CoolTicks: 2, SweptAt: now.Add(-40 * time.Minute)},
-			{Project: "faller", SweptAt: now.Add(-5 * time.Minute)},
+			{Project: "sweeper", Ride: true, CoolTicks: 1, RideStarted: now.Add(-time.Minute)},
+			{Project: "cooler", CoolTicks: 2, RideEndedAt: now.Add(-40 * time.Minute)},
+			{Project: "faller", RideEndedAt: now.Add(-5 * time.Minute)},
 			{Project: "quiet", Decision: "a sweep already surveyed the current tip"},
 		},
 	})
@@ -153,7 +153,7 @@ func TestDashShowsACrashedServe(t *testing.T) {
 	pid := deadPid(t)
 	writeServeState(t, root, serve.ActivitySnapshot{
 		Pid: pid, Armed: true, Started: now.Add(-time.Hour), WrittenAt: now.Add(-3 * time.Hour),
-		Projects: []serve.ActivityProject{{Project: "faller", SweptAt: now.Add(-4 * time.Hour)}},
+		Projects: []serve.ActivityProject{{Project: "faller", RideEndedAt: now.Add(-4 * time.Hour)}},
 	})
 
 	got := serveCluster(t, root, now)
@@ -217,9 +217,9 @@ func TestDashWontCallAServeDeadItCannotSee(t *testing.T) {
 		Started: now.Add(-2 * time.Hour), WrittenAt: now.Add(-3 * time.Minute),
 		NextTick: now.Add(14 * time.Minute),
 		Projects: []serve.ActivityProject{
-			{Project: "sweeper", Decision: "the journal moved", Sweep: true,
-				SweepStarted: now.Add(-time.Minute)},
-			{Project: "deferrer", SweepDeferred: true, Decision: "deferred for quota"},
+			{Project: "sweeper", Decision: "the journal moved", Ride: true,
+				RideStarted: now.Add(-time.Minute)},
+			{Project: "deferrer", RideDeferred: true, Decision: "deferred for quota"},
 		},
 	})
 
@@ -384,7 +384,7 @@ func TestDashBannerNamesTheHost(t *testing.T) {
 		HostError: "rex API revision 7 is older than 8",
 		Started:   now.Add(-4 * time.Minute),
 		NextTick:  now.Add(15 * time.Minute),
-		Projects:  []serve.ActivityProject{{Project: "alpha", SweptAt: now, SweepClean: false}},
+		Projects:  []serve.ActivityProject{{Project: "alpha", RideEndedAt: now, RideClean: false}},
 	})
 	if got, want := serveCluster(t, root, now), "serve armed · up 4m · rex unusable · next 15m · 1 failing"; got != want {
 		t.Errorf("banner tail = %q, want %q", got, want)
@@ -425,16 +425,16 @@ func TestDashShowsAPausedOperationWithoutAServe(t *testing.T) {
 	}
 }
 
-// TestDashBannerOrdersTheSweepPauseBeforeTheGitPause: with every item
+// TestDashBannerOrdersTheRidePauseBeforeTheGitPause: with every item
 // present the tail reads serve status · sweep pause · Git pause · origin.
 // The web PULSE line is the same string (internal/serve's
-// TestServePanelOrdersTheSweepPauseBeforeTheGitPause holds the other
+// TestServePanelOrdersTheRidePauseBeforeTheGitPause holds the other
 // half), so the two goldens share a fixture shape and a suffix.
-func TestDashBannerOrdersTheSweepPauseBeforeTheGitPause(t *testing.T) {
+func TestDashBannerOrdersTheRidePauseBeforeTheGitPause(t *testing.T) {
 	root := aheadOfOriginRoot(t, 0)
 	// Before the Git pause: Set commits, and moe commits refuse while a
 	// merge is paused.
-	state, err := overrides.SetSweepsPaused(root, true, nil)
+	state, err := overrides.SetRidesPaused(root, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,5 @@
 // Package overrides owns the bureaucracy-wide operator overrides: the switch
-// that holds new automatic sweeps and the global default agent. Both live in
+// that holds new docket rides and the global default agent. Both live in
 // one tracked record at the root with no clock; a setting holds until the
 // operator changes it. Permanent model policy remains in the model stylesheet.
 package overrides
@@ -32,9 +32,9 @@ var ErrRollback = errors.New("overrides rollback failed")
 // State is the record. A key is present only while its override is set, so
 // {"revision": 7} means sweeps on and stylesheet agents.
 type State struct {
-	Revision     int    `json:"revision"`
-	SweepsPaused bool   `json:"sweeps_paused,omitempty"`
-	Agent        string `json:"agent,omitempty"`
+	Revision    int    `json:"revision"`
+	RidesPaused bool   `json:"sweeps_paused,omitempty"`
+	Agent       string `json:"agent,omitempty"`
 }
 
 // Read treats only a missing file as no overrides.
@@ -84,10 +84,10 @@ func Read(root string) (State, error) {
 // PauseSummary names the admission brake without implying current work
 // stopped.
 func (s State) PauseSummary() string {
-	if s.SweepsPaused {
-		return "new automatic sweeps paused"
+	if s.RidesPaused {
+		return "new docket rides paused"
 	}
-	return "new automatic sweeps unpaused"
+	return "new docket rides unpaused"
 }
 
 // AgentSummary describes the default, not the backend of any executing run.
@@ -106,36 +106,36 @@ func (s State) AgentSummary() string {
 // Check serializes admission with the writer, including a rollback. The lock
 // ends before any host or process work; success admits this sweep and its ride.
 func Check(root string) error {
-	return repolock.With(root, repolock.Options{Purpose: "automatic sweep admission"}, func() error {
+	return repolock.With(root, repolock.Options{Purpose: "docket ride admission"}, func() error {
 		s, err := Read(root)
 		if err != nil {
 			return err
 		}
-		if s.SweepsPaused {
+		if s.RidesPaused {
 			return errors.New(s.PauseSummary())
 		}
 		return nil
 	})
 }
 
-// SetSweepsPaused locks and commits the sweep switch. expected is nil for a
+// SetRidesPaused locks and commits the sweep switch. expected is nil for a
 // CLI invocation, or the revision displayed by a web/UI control.
-func SetSweepsPaused(root string, paused bool, expected *int) (State, error) {
-	label := "sweeps on"
+func SetRidesPaused(root string, paused bool, expected *int) (State, error) {
+	label := "rides on"
 	if paused {
-		label = "sweeps paused"
+		label = "rides paused"
 	}
 	return update(root, expected, label, func(s *State) bool {
-		if s.SweepsPaused == paused {
+		if s.RidesPaused == paused {
 			return false
 		}
-		s.SweepsPaused = paused
+		s.RidesPaused = paused
 		return true
 	})
 }
 
 // SetAgent locks and commits the global default agent; "" returns to the
-// stylesheet. expected is as for SetSweepsPaused.
+// stylesheet. expected is as for SetRidesPaused.
 func SetAgent(root, name string, expected *int) (State, error) {
 	if name != "" {
 		if _, err := agent.Get(name); err != nil {

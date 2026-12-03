@@ -8,5 +8,5 @@
 {{template "servepanel" .Panel}}
 {{template "shell_close" $.Shell}}{{end}}
 {{define "serve_status"}}<p class="status-line" id="serve-status" data-live>{{template "status" .Status}}</p>{{end}}
-{{define "serve_settings"}}<div class="settings" id="actions" data-live>{{template "switch" .Sweeps}}{{template "segmented" .Agent}}</div>{{end}}
+{{define "serve_settings"}}<div class="settings" id="actions" data-live>{{template "switch" .Rides}}{{template "segmented" .Agent}}</div>{{end}}
 {{define "serve.html:live"}}{{with .Page}}{{template "serve_status" .}}{{template "serve_settings" .}}{{template "servepanel" .Panel}}{{end}}{{end}}

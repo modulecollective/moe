@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestHeartbeatReplacementWaitsForSwept(t *testing.T) {
+func TestHeartbeatReplacementWaitsForRideEnded(t *testing.T) {
 	for _, remote := range []bool{false, true} {
 		name := "local"
 		if remote {
@@ -31,24 +31,24 @@ func TestHeartbeatReplacementWaitsForSwept(t *testing.T) {
 			select {
 			case <-gate.entered:
 			case <-time.After(5 * time.Second):
-				t.Fatal("Swept never entered")
+				t.Fatal("RideEnded never entered")
 			}
 			old, _ := s.children.get("heartbeat:docket")
-			if err := os.WriteFile(sweepRunPath(root, DocketSubject), []byte("sentinel"), 0600); err != nil {
+			if err := os.WriteFile(rideRunPath(root, DocketSubject), []byte("sentinel"), 0600); err != nil {
 				t.Fatal(err)
 			}
 			s.heartbeatTick()
 			if current, _ := s.children.get("heartbeat:docket"); current != old {
 				t.Fatal("replaced child before Swept returned")
 			}
-			if body, _ := os.ReadFile(sweepRunPath(root, DocketSubject)); string(body) != "sentinel" {
+			if body, _ := os.ReadFile(rideRunPath(root, DocketSubject)); string(body) != "sentinel" {
 				t.Fatal("replacement cleared emit file before Swept returned")
 			}
 			release()
 			select {
 			case <-old.settled:
 			case <-time.After(5 * time.Second):
-				t.Fatal("Swept completion never settled")
+				t.Fatal("RideEnded completion never settled")
 			}
 			s.heartbeatTick()
 			next, _ := s.children.get("heartbeat:docket")
@@ -88,9 +88,9 @@ type orderingHeartbeat struct {
 	once    sync.Once
 }
 
-func (h *orderingHeartbeat) Swept(project string, clean bool) {
+func (h *orderingHeartbeat) RideEnded(project string, clean bool) {
 	h.once.Do(func() { close(h.entered); <-h.release })
-	h.fakeHeartbeat.Swept(project, clean)
+	h.fakeHeartbeat.RideEnded(project, clean)
 }
 
 func TestHeartbeatReplacementWaitsForHooks(t *testing.T) {
@@ -132,7 +132,7 @@ func TestHeartbeatReplacementWaitsForHooks(t *testing.T) {
 				if exited, _ := old.snapshot(); !exited {
 					t.Fatal("hook preceded exit publication")
 				}
-				path := sweepRunPath(s.opts.Root, DocketSubject)
+				path := rideRunPath(s.opts.Root, DocketSubject)
 				if err := os.WriteFile(path, []byte("sentinel"), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -143,7 +143,7 @@ func TestHeartbeatReplacementWaitsForHooks(t *testing.T) {
 				if body, _ := os.ReadFile(path); string(body) != "sentinel" {
 					t.Fatal("held hook lost emit file")
 				}
-				if len(gate.sweptList()) != 0 {
+				if len(gate.rideEndedList()) != 0 {
 					t.Fatal("bookkeeping overtook hook")
 				}
 				if c, err := s.children.spawn("heartbeat:docket", "/bin/true", nil, s.opts.Root, nil); c != nil || err == nil {
@@ -165,7 +165,7 @@ func TestHeartbeatReplacementWaitsForHooks(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("replacement never settled")
 				}
-				if got := gate.sweptList(); len(got) != 2 {
+				if got := gate.rideEndedList(); len(got) != 2 {
 					t.Fatalf("completion count = %v", got)
 				}
 			})
@@ -196,7 +196,7 @@ func TestImmediateExitWaitsForStartRegistration(t *testing.T) {
 			go func() { s.heartbeatTick(); close(tickDone) }()
 			<-entered
 			c, _ := s.children.get("heartbeat:docket")
-			if exited, _ := c.snapshot(); exited || len(gate.sweptList()) != 0 {
+			if exited, _ := c.snapshot(); exited || len(gate.rideEndedList()) != 0 {
 				t.Fatal("observer overtook start callback")
 			}
 			if remote && fake.called("wait ") {
@@ -212,7 +212,7 @@ func TestImmediateExitWaitsForStartRegistration(t *testing.T) {
 			s.activity.mu.Lock()
 			row := *s.activity.projects[DocketSubject]
 			s.activity.mu.Unlock()
-			if !row.started.IsZero() || row.sweptAt.IsZero() || !row.clean || len(gate.sweptList()) != 1 {
+			if !row.started.IsZero() || row.rideEndedAt.IsZero() || !row.clean || len(gate.rideEndedList()) != 1 {
 				t.Fatal("immediate exit lost start or completion")
 			}
 		})

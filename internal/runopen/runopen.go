@@ -61,13 +61,6 @@ var ErrNotReopenableIdea = errors.New("runopen: not a reopenable idea")
 // not a closed intent.
 var ErrNotReopenableIntent = errors.New("runopen: not a reopenable intent")
 
-// ErrMachineCloseSpent is returned by CloseCaptureWith when a machine
-// close names an intent a machine already closed once. The operator's
-// reopen after that close is the operator saying the machine was wrong,
-// so the machine does not get a second try on the same intent; the
-// operator's own close is unaffected.
-var ErrMachineCloseSpent = errors.New("runopen: a machine already closed this intent once and the operator reopened it")
-
 // NotClosableError reports a close refused because of the run's current
 // state — a non-idea run that is pushed, already terminal, or of a
 // different workflow — rather than an internal failure (the
@@ -274,9 +267,8 @@ func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, 
 // consent is the caller's MoE-Consent value — the same one the
 // destination's open commit carries — and is empty for an operator's
 // `moe idea promote`. Both halves of the promotion are one act, so a
-// pulse's promote leaves two machine-marked commits rather than a
-// marked open beside an unmarked status bump sitting in the same sweep
-// window.
+// docket ride's promote leaves two machine-marked commits rather than a
+// marked open beside an unmarked status bump.
 func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, markFiles func(string) (map[string][]byte, error), stdout, stderr io.Writer) error {
 	if err := bumpIdeaPromoted(root, md, destProjectID, destSlug, consent, markFiles); err != nil {
 		return err
@@ -420,18 +412,14 @@ func CloseCapture(root, projectID, slug string) error {
 // CloseOptions marks a capture close a machine made. The zero value is
 // the operator's close, byte-identical to what it always wrote.
 type CloseOptions struct {
-	// ClosedBy names the sweep closing an intent through the pulse gate.
-	// It is recorded on run.json and is what the one-try rule reads.
-	ClosedBy string
 	// Why is the reason, carried in the commit body.
 	Why string
 	// Consent is the MoE-Consent value for the close commit.
 	Consent string
 }
 
-// CloseCaptureWith is CloseCapture with a machine's mark. A non-empty
-// ClosedBy refuses with ErrMachineCloseSpent when the intent already
-// carries one, checked under the lock against fresh metadata.
+// CloseCaptureWith is CloseCapture with a machine's reason and consent
+// on the close commit.
 func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 	preflight, err := run.LoadTarget(root, projectID, slug)
 	if err != nil {
@@ -444,9 +432,6 @@ func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 		}
 		if !dash.IsCapture(md.Workflow) || md.Status != run.StatusInProgress {
 			return refusal.Mark(ErrNotCapture)
-		}
-		if opts.ClosedBy != "" && md.ClosedBy != "" {
-			return refusal.Mark(fmt.Errorf("%w (closed by %s)", ErrMachineCloseSpent, md.ClosedBy))
 		}
 		if err := session.RequireUnreserved(root, projectID, slug); err != nil {
 			return err
@@ -465,9 +450,6 @@ func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 		}
 		msg += trailers.Block{Run: slug, Project: projectID, Workflow: md.Workflow, Consent: opts.Consent}.String()
 		md.Status = run.StatusClosed
-		if opts.ClosedBy != "" {
-			md.ClosedBy = opts.ClosedBy
-		}
 		return saveCaptureMetadata(root, msg, rel, md)
 	})
 }
@@ -573,9 +555,9 @@ func ReopenIdeaWithReceipt(root, projectID, slug string, bound trailers.Block) (
 }
 
 // ReopenIntent flips a closed intent back to in_progress under the same
-// slug, so every run linked to it stays linked. A machine close's
-// closed_by mark survives the flip: it is what keeps the pulse from
-// closing the intent again on the same evidence.
+// slug, so every run linked to it stays linked. A retired pulse close's
+// closed_by mark survives the flip, so the intent still says it was once
+// closed by a machine.
 func ReopenIntent(root, projectID, slug string) error {
 	return ReopenIntentWithReceipt(root, projectID, slug, trailers.Block{})
 }

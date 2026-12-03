@@ -114,7 +114,7 @@ func (p ownedPRChecks) green() bool {
 // heartbeat asks it before taking the run's guard and again under it, and
 // the survey's PR block prints it. It decides only whether to ask GitHub:
 // what makes the merge safe is --match-head-commit with the recorded head.
-func mergeHold(sc *pulseScan, p ownedPRChecks, owner *runowner.Handle) string {
+func mergeHold(sc *boardScan, p ownedPRChecks, owner *runowner.Handle) string {
 	md := sc.byKey[p.Run]
 	if md == nil || md.Workflow != sdlcWorkflow || md.Status != run.StatusPushed || sc.idx.PRURL[p.Run] != p.PR {
 		return "run is no longer a pushed sdlc run with this recorded PR"
@@ -265,7 +265,7 @@ func gatherPRChecks(key, url string) ownedPRChecks {
 	return p
 }
 
-func gatherOwnedPRChecks(sc *pulseScan, projectID string, stderr io.Writer) []ownedPRChecks {
+func gatherOwnedPRChecks(sc *boardScan, projectID string, stderr io.Writer) []ownedPRChecks {
 	var out []ownedPRChecks
 	for _, md := range sc.mds {
 		if md.Project != projectID || md.Workflow != sdlcWorkflow || md.Status != run.StatusPushed {

@@ -155,7 +155,7 @@ func parseTestCanvasSections(body string) map[string]string {
 // section's ```json fence. Returns (payload, true) when the fence is
 // present and closed with non-blank content; (nil, false) otherwise.
 // The section/fence grammar is shared across the review/test advance
-// gates and the pulse auto-close gate; each caller unmarshals the bytes
+// gates and review's chore and intent keys; each caller unmarshals the bytes
 // into its own shape.
 func stageGateJSON(body string) ([]byte, bool) {
 	sections := parseTestCanvasSections(body)

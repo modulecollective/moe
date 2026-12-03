@@ -159,8 +159,8 @@ type Options struct {
 	// RunProvenance returns the per-run page's provenance section: how
 	// the run was opened and, walking up the MoE-Spawned-By chain, how
 	// each spawner came to be. It lives on the cli side because the walk
-	// reads the journal index *and* the spawning pulse's canvas gate for
-	// the recorded reason — both cli-owned.
+	// reads the journal index *and* a retired pulse spawner's canvas gate
+	// for the recorded reason — both cli-owned.
 	//
 	// Absent or erroring leaves the section off the page; provenance is
 	// enrichment, not the reason the page exists.
@@ -275,11 +275,11 @@ type WorkflowUI struct {
 
 // Server owns the HTTP listener and the registry of background jobs.
 type Server struct {
-	// sweepObserver, when set, is told of each docket ride the ticker
+	// rideObserver, when set, is told of each docket ride the ticker
 	// dispatches and each completion it records. Production leaves it nil;
 	// the tests set it to prove a completion is recorded exactly once,
 	// across Rex adoption and recovery.
-	sweepObserver          sweepObserver
+	rideObserver           rideObserver
 	journalMu              sync.Mutex
 	conversationMu         sync.RWMutex
 	conversation           *conversation.Coordinator
@@ -361,16 +361,16 @@ func New(opts Options) (*Server, error) {
 		if project == "" {
 			return
 		}
-		if err := clearSweepRun(s.opts.Root, project); err != nil {
-			s.logf("heartbeat: clear sweep run file for %s: %v", project, err)
+		if err := clearRideRun(s.opts.Root, project); err != nil {
+			s.logf("heartbeat: clear ride run file for %s: %v", project, err)
 		}
-		s.activity.recordSweepRun(project, "")
+		s.activity.recordRideRun(project, "")
 	}
 	s.children.beforeExit = s.conversationHostExit
 	s.children.onStart = func(c *child) {
 		s.conversationHostReceipt(c)
 		if project := heartbeatProject(c.id); project != "" {
-			s.activity.recordSweepStart(project, c.started)
+			s.activity.recordRideStart(project, c.started)
 			s.saveActivity()
 		}
 	}
@@ -394,14 +394,14 @@ func New(opts Options) (*Server, error) {
 		runID := ""
 		project := heartbeatProject(id)
 		if project != "" {
-			runID = takeSweepRun(s.opts.Root, project)
-			s.activity.recordSweepRun(project, runID)
+			runID = takeRideRun(s.opts.Root, project)
+			s.activity.recordRideRun(project, runID)
 		}
 		clean := cleanTail(tail)
 		s.activity.recordChildExit(id, at, exitErr, clean, runID)
 		s.saveActivity()
 		if project != "" {
-			s.logSweepExit(project, exitErr, clean, runID)
+			s.logRideExit(project, exitErr, clean, runID)
 		}
 	}
 	s.registerRoutes()
@@ -668,7 +668,7 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("POST /projects/{project}/chores/new", s.handleChoreNewSubmit)
 
 	// The heartbeat's own page: what it decided, what it spawned, what
-	// died. The dashboard's PULSE status links here for the trace.
+	// died. The board's serve status links here for the trace.
 	s.router.HandleFunc("GET /serve", s.handleServePage)
 
 	// Read-only browsing of the bureaucracy's durable content: lore,
@@ -793,7 +793,7 @@ func (s *Server) handleServePage(w http.ResponseWriter, r *http.Request) {
 		Panel:  panel,
 		Status: serveStatus(panel),
 		Agent:  agentSetting(defaultAgentView(s.opts.Root)),
-		Sweeps: sweepSwitch(panel.Pause),
+		Rides:  rideSwitch(panel.Pause),
 	})
 }
 
@@ -802,7 +802,7 @@ type serveVM struct {
 	Panel  servePanelVM
 	Status statusVM
 	Agent  segmentedVM
-	Sweeps switchVM
+	Rides  switchVM
 }
 
 // serveStatus is the serve page's status line: armed or not, then the
@@ -813,8 +813,8 @@ func serveStatus(p servePanelVM) statusVM {
 		st.Label, st.Dot = "Armed", "dot-live"
 	}
 	var detail []string
-	if p.NextSweep != "" {
-		detail = append(detail, "Next sweep "+p.NextSweep)
+	if p.NextRide != "" {
+		detail = append(detail, "Next ride "+p.NextRide)
 	}
 	detail = append(detail, "Up "+p.Up)
 	if p.Host != "" {
@@ -826,7 +826,7 @@ func serveStatus(p servePanelVM) statusVM {
 	ex := serveExceptions(p)
 	switch {
 	case p.Pause.Error != "":
-		ex = append([]string{"automatic sweep pause unavailable"}, ex...)
+		ex = append([]string{"docket ride pause unavailable"}, ex...)
 	case p.Pause.Active:
 		ex = append([]string{p.Pause.Summary}, ex...)
 	}

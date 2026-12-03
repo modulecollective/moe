@@ -255,14 +255,14 @@ func newRowBuckets(now time.Time, rows []dash.Row, topCap int) rowBuckets {
 // page weight is a first-class constraint on this board.
 //
 // The whole panel is the /serve page. The boards spend only Cluster on
-// it, in PULSE — status is ambient, a day's trace is not, and
+// it, in the serve line — status is ambient, a day's trace is not, and
 // putting the trace on every dash load was the same noise the CLI's
 // standalone status line was.
 type servePanelVM struct {
 	Pause pauseVM
-	// Armed distinguishes a serve that may pulse from one that is
-	// unarmed. An unarmed serve still renders the panel: "it's up but
-	// will never pulse" is exactly the confusion this is fixing.
+	// Armed distinguishes a serve that may ride the docket from one that
+	// is unarmed. An unarmed serve still renders the panel: "it's up but
+	// will never ride" is exactly the confusion this is fixing.
 	Armed bool
 	Up    string // "3d 2h"
 	// Host is where jobs run ("rex", "local pty", "rex unusable"); empty
@@ -271,12 +271,12 @@ type servePanelVM struct {
 	// HostError is the selected host's readiness error. It includes
 	// retryable discovery, identity and adoption holds.
 	HostError string
-	// NextSweep is how long until the next tick ("12m"), empty for an
+	// NextRide is how long until the next tick ("12m"), empty for an
 	// unarmed serve, which never ticks.
-	NextSweep string
+	NextRide string
 	// Failing counts the project rows whose last sweep failed.
 	Failing int
-	// Cluster is the serve status the PULSE line leads with — the same
+	// Cluster is the serve status the board's serve line leads with — the same
 	// line, byte for byte, that chat's board context carries.
 	Cluster string
 	// Push is the drain to origin: the item that rides the cluster, and
@@ -317,7 +317,7 @@ type serveProjectVM struct {
 	State  string
 	Detail string // "(3m)", "(2 ticks left)", "" — qualifies State
 	Reason string // the gate's own words
-	// Run is the pulse run the current-or-last sweep minted, linked from
+	// Run is the run the current-or-last ride rode, linked from
 	// the row. Only the states a sweep earns carry one — sweeping,
 	// cooling, failed — and it is empty when serve hasn't learned the
 	// slug (a sweep that just started, one that died before minting).
@@ -358,7 +358,7 @@ type serveEventVM struct {
 	Kind string
 	// Subject is the child the line leads with ("heartbeat:moe",
 	// "alpha/fix-it"), empty for a tick. RunURL is the run page it links
-	// to when there is one to point at: the pulse run a sweep minted, or
+	// to when there is one to point at: the run a docket ride rode, or
 	// the run a run-child already names.
 	Subject string
 	RunURL  string
@@ -389,7 +389,7 @@ func (a *activity) panel(now time.Time) servePanelVM {
 
 	vm := servePanelVM{Armed: a.armed, Host: a.host, HostError: a.hostErr, Up: dash.HumanDuration(now.Sub(a.started))}
 	if next := a.nextTick(); !next.IsZero() {
-		vm.NextSweep = dash.HumanDuration(max(next.Sub(now), 0))
+		vm.NextRide = dash.HumanDuration(max(next.Sub(now), 0))
 	}
 	if !a.lastTick.IsZero() {
 		vm.LastTick = dash.HumanAgo(now, a.lastTick)
@@ -403,7 +403,7 @@ func (a *activity) panel(now time.Time) servePanelVM {
 		// sweep per page load buys the mid-flight link; once seen, the
 		// record keeps it.
 		if p.runID == "" && !p.started.IsZero() {
-			p.runID = readSweepRun(a.root, id)
+			p.runID = readRideRun(a.root, id)
 		}
 		line := serveProjectLine(now, id, p)
 		if line.Failed {
@@ -419,7 +419,7 @@ func (a *activity) panel(now time.Time) servePanelVM {
 		vm.Projects = append(vm.Projects, line)
 	}
 	vm.Failing = failing
-	vm.Cluster = dash.ServeCluster(vm.Armed, vm.Up, vm.Host, vm.NextSweep,
+	vm.Cluster = dash.ServeCluster(vm.Armed, vm.Up, vm.Host, vm.NextRide,
 		failing)
 	// Git's current queue outranks historical push outcomes, including a
 	// manual sync that recovers while serve still records a failure.
@@ -429,7 +429,7 @@ func (a *activity) panel(now time.Time) servePanelVM {
 	// A plain file read, no repo lock.
 	vm.Pause = pauseView(a.root)
 	if vm.Pause.Error != "" {
-		vm.Cluster += " · automatic sweep pause unavailable"
+		vm.Cluster += " · docket ride pause unavailable"
 	} else if vm.Pause.Active {
 		vm.Cluster += " · " + vm.Pause.Summary
 	}
@@ -486,11 +486,11 @@ func serveProjectLine(now time.Time, id string, p *activityProject) serveProject
 	case p.coolTicks > 0:
 		line.State, line.Failed = "cooling", true
 		line.Detail = "(" + dash.Plural(p.coolTicks, "tick") + " left)"
-		line.Reason = fmt.Sprintf("last sweep failed %s", dash.HumanAgo(now, p.sweptAt))
+		line.Reason = fmt.Sprintf("last ride failed %s", dash.HumanAgo(now, p.rideEndedAt))
 		line.Run = p.runID
-	case !p.sweptAt.IsZero() && !p.clean:
+	case !p.rideEndedAt.IsZero() && !p.clean:
 		line.State, line.Failed = "failed", true
-		line.Detail = "(" + dash.HumanAgo(now, p.sweptAt) + ")"
+		line.Detail = "(" + dash.HumanAgo(now, p.rideEndedAt) + ")"
 		// The payoff: the run a dead sweep left open is exactly what the
 		// operator wants one click away.
 		line.Run = p.runID
@@ -522,8 +522,8 @@ func serveEventLine(now time.Time, ev activityEvent) (serveEventVM, bool) {
 		quiet := 0
 		for _, d := range ev.Decisions {
 			switch {
-			case d.Sweep:
-				parts = append(parts, fmt.Sprintf("%s sweeping — %s", d.Project, d.Reason))
+			case d.Ride:
+				parts = append(parts, fmt.Sprintf("%s riding — %s", d.Project, d.Reason))
 			case d.Held:
 				parts = append(parts, fmt.Sprintf("%s held — %s", d.Project, d.Reason))
 			default:

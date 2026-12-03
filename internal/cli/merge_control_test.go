@@ -61,7 +61,7 @@ func TestMergeControlHoldsAfterNoteDeliveryAndNewHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := gatherPRChecks(target, repairURL)
-	sc := mustPulseScan(t, f.root)
+	sc := mustBoardScan(t, f.root)
 	w := walkDocket(sc, []docket.Entry{{Project: "moe", Slug: "fix-ci"}}, []ownedPRChecks{p})
 	if pick := w.Picked(); pick == nil || !pick.Repair {
 		t.Fatalf("merge hold blocked the note follow-up: %+v", w.Items)
@@ -148,7 +148,7 @@ func TestMergeControlOrdersWithHeartbeat(t *testing.T) {
 		f := newMergeFixture(t)
 		t.Setenv("MOE_HOME", f.root)
 		p := gatherPRChecks("moe/fix-ci", repairURL)
-		if hold := mergeHold(mustPulseScan(t, f.root), p, nil); hold != "" {
+		if hold := mergeHold(mustBoardScan(t, f.root), p, nil); hold != "" {
 			t.Fatal(hold)
 		}
 		requireMergeControl(t, "hold-merge", p.Run, "--reason", "late hold")
@@ -198,7 +198,7 @@ func TestMergeControlOrdersWithHeartbeat(t *testing.T) {
 				t.Error(err)
 			}
 		}()
-		md := mustPulseScan(t, f.root).byKey["moe/fix-ci"]
+		md := mustBoardScan(t, f.root).byKey["moe/fix-ci"]
 		publishPhase(f.root, md, runsock.PhaseRunning, "build", "")
 		requireMergeControl(t, "hold-merge", "moe/fix-ci", "--id", "during-build")
 		control, err := runcontrol.Load(f.root, "moe", "fix-ci")

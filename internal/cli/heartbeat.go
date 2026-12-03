@@ -130,7 +130,7 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 		fmt.Fprintf(log, "heartbeat: list projects: %v\n", err)
 		return nil
 	}
-	sc, ok := newPulseScan(g.root)
+	sc, ok := newBoardScan(g.root)
 	if !ok {
 		fmt.Fprintf(log, "heartbeat: could not read the journal — standing down this tick\n")
 		return nil
@@ -143,7 +143,7 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 
 	// Reconcile, merge and the red-branch writes moved the journal: walk
 	// the board as it stands now.
-	if sc, ok = newPulseScan(g.root); !ok {
+	if sc, ok = newBoardScan(g.root); !ok {
 		fmt.Fprintf(log, "heartbeat: could not re-read the journal — standing down this tick\n")
 		return nil
 	}
@@ -158,9 +158,9 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 	d := serve.HeartbeatDecision{Project: serve.DocketSubject, Reason: w.Summary()}
 	switch {
 	case w.Picked() != nil:
-		d.Sweep = true
+		d.Ride = true
 	case dueMechanicalChore(sc, now) != "":
-		d.Sweep, d.Reason = true, "a mechanical chore is due: "+dueMechanicalChore(sc, now)
+		d.Ride, d.Reason = true, "a mechanical chore is due: "+dueMechanicalChore(sc, now)
 	}
 	return append([]serve.HeartbeatDecision{d}, g.projectDecisions(projects, w)...)
 }
@@ -198,7 +198,7 @@ func (g *heartbeatGate) projectDecisions(projects []*project.Metadata, w docketW
 }
 
 // dueMechanicalChore names the first mechanical chore that is due, or "".
-func dueMechanicalChore(sc *pulseScan, now time.Time) string {
+func dueMechanicalChore(sc *boardScan, now time.Time) string {
 	for _, st := range sc.choreStates(now) {
 		if st.Due {
 			return st.Definition.Key()
@@ -210,7 +210,7 @@ func dueMechanicalChore(sc *pulseScan, now time.Time) string {
 // reconcileFinishedPRs flips pushed runs whose PRs this tick saw merged or
 // closed, in every project. Sync rereads GitHub for the latest state and
 // landing details. In process, not in a ride: it spends no agent turn.
-func (g *heartbeatGate) reconcileFinishedPRs(log io.Writer, sc *pulseScan) {
+func (g *heartbeatGate) reconcileFinishedPRs(log io.Writer, sc *boardScan) {
 	via := reconcileVia{gate: g.journalGate, consent: rideDynamic.String()}
 	for _, p := range g.allTickPRs() {
 		if p.Error != "" || (p.State != "MERGED" && p.State != "CLOSED") {
@@ -226,7 +226,7 @@ func (g *heartbeatGate) reconcileFinishedPRs(log io.Writer, sc *pulseScan) {
 
 // pollPRs replaces tickPRs with this tick's observation of every
 // project's recorded pushed PRs. One bounded `gh pr view` per recorded PR.
-func (g *heartbeatGate) pollPRs(sc *pulseScan, projects []*project.Metadata, log io.Writer) {
+func (g *heartbeatGate) pollPRs(sc *boardScan, projects []*project.Metadata, log io.Writer) {
 	tick := make(map[string][]ownedPRChecks, len(projects))
 	for _, p := range projects {
 		if prs := gatherOwnedPRChecks(sc, p.ID, log); len(prs) > 0 {
@@ -250,7 +250,7 @@ func (g *heartbeatGate) allTickPRs() []ownedPRChecks {
 }
 
 // docketTickPRs is this tick's evidence for the docket's pushed entries.
-func (g *heartbeatGate) docketTickPRs(sc *pulseScan) []ownedPRChecks {
+func (g *heartbeatGate) docketTickPRs(sc *boardScan) []ownedPRChecks {
 	var out []ownedPRChecks
 	for _, p := range g.allTickPRs() {
 		if sc.docketed[p.Run] {
@@ -274,7 +274,7 @@ func (g *heartbeatGate) prStates(projectID string) []serve.PRState {
 	return out
 }
 
-func hasRecordedPushedPR(sc *pulseScan, projectID string) bool {
+func hasRecordedPushedPR(sc *boardScan, projectID string) bool {
 	for _, md := range sc.mds {
 		if md.Project == projectID && md.Status == run.StatusPushed && sc.idx.PRURL[md.Project+"/"+md.ID] != "" {
 			return true

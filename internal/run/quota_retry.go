@@ -23,7 +23,7 @@ type QuotaTarget struct {
 }
 
 // QuotaRetry is a harness-authored journal event. A nonempty token installs
-// or updates one survey admission or pulse ride obligation; Resolves names
+// or updates one ride obligation; Resolves names
 // only tokens observed by the invocation on entry. Replacing a token never grants stage execution.
 type QuotaRetry struct {
 	// Survey marked a retired pulse survey's admission. Read so old
@@ -34,7 +34,7 @@ type QuotaRetry struct {
 	NotBefore time.Time     `json:"not_before,omitzero"`
 	Targets   []QuotaTarget `json:"targets,omitempty"`
 	// Resolves pins the observed version too: a concurrent update of the
-	// same pulse's aggregate must survive an older survey's resolution.
+	// same run's aggregate must survive an older resolution.
 	Resolves map[string]string `json:"resolves,omitempty"`
 }
 

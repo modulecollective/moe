@@ -108,13 +108,12 @@ type Metadata struct {
 	// on it — the docket is the one licence.
 	PromoteTo string `json:"promote_to,omitempty"`
 	// SpawnedBy, when non-empty, names the run that machine-opened this
-	// run as a consequence of a terminal transition (the pulse a
-	// close/push tails, a future pulse-spawns-reflect, …). The general
-	// run-lineage edge, not a pulse-specific field — mirrors the
+	// run. The general
+	// run-lineage edge, not a workflow-specific field — mirrors the
 	// MoE-Spawned-By trailer on the open commit, same shape as ReopenOf.
 	// Value is qualified "<project>/<slug>" so the edge can name a foreign
 	// spawner for cross-project coordination. Empty on operator-opened and
-	// standalone runs (`moe pulse new` passes none), which is what makes
+	// standalone runs, which is what makes
 	// them render un-nested on the dash.
 	SpawnedBy string `json:"spawned_by,omitempty"`
 	// DesignOnly is a retired bound of one headless design turn. Read so
@@ -122,17 +121,16 @@ type Metadata struct {
 	// to:design is the bound now.
 	DesignOnly bool `json:"design_only,omitempty"`
 	// Intent, when non-empty, names the open intent this run serves, as
-	// "<project>/<slug>". One per run. The pulse writes it through its
-	// gate's `serves` key and may change it on a later survey; idea
+	// "<project>/<slug>". One per run. Review writes it through its
+	// gate's `serves` key and a later review may change it; idea
 	// promotion and an sdlc reopen successor carry it forward, a
 	// harvested followup does not. It is state rather than a trailer
-	// because the link is the pulse's to correct, and every reader (the
+	// because the link is review's to correct, and every reader (the
 	// kickoff, the dashes, `moe intent runs`) already has run.json.
 	Intent string `json:"intent,omitempty"`
-	// ClosedBy, set only on an intent, names the sweep that closed it
-	// through the pulse gate. Its presence is the one-try rule: a gate
-	// close of an intent that already carries it is refused, because an
-	// operator reopen after a machine close says the machine was wrong.
+	// ClosedBy, set only on an intent, names the retired pulse sweep that
+	// closed it. Nothing writes it now; readers mark the close as a
+	// machine's.
 	// Reopen leaves it in place for exactly that reason.
 	ClosedBy string `json:"closed_by,omitempty"`
 	// Reaped, when non-nil, records that the run's last machine turn
@@ -496,9 +494,9 @@ func FollowupsPath(projectID, id string) string {
 }
 
 // StatusPath returns the path (relative to the bureaucracy root) of an
-// intent's status.md: the pulse's companion to the operator's canvas,
-// sibling of run.json. The pulse is its one writer; the canvas stays
-// the operator's. Optional — an intent the pulse has not reported on
+// intent's status.md: review's companion to the operator's canvas,
+// sibling of run.json. Review is its one writer; the canvas stays
+// the operator's. Optional — an intent no review has reported on
 // has none.
 func StatusPath(projectID, id string) string {
 	return filepath.Join(Dir(projectID, id), "status.md")
@@ -940,7 +938,7 @@ func notDir(err error) bool {
 // run drops out. A failed pass leaves the previous map in place and
 // caches nothing from the error. The memo's Metadata is never handed
 // out — Scan returns clones — because callers mutate what they get
-// (pulse's CI repair sets Status) and a shared pointer would leak that
+// (CI repair sets Status) and a shared pointer would leak that
 // edit into every later scan.
 var scanMemo struct {
 	sync.Mutex
@@ -1055,7 +1053,7 @@ type JournalIndex struct {
 	PRHead map[string]string
 	// CIRepairAttempts retains every claimed attempt, including workers that died.
 	CIRepairAttempts map[string][]CIRepairAttempt
-	// QuotaRetries holds outstanding clock obligations by originating pulse.
+	// QuotaRetries holds outstanding clock obligations by run.
 	QuotaRetries map[string]QuotaRetry
 	// WorkTurnTime maps (project, run, doc) → committer time of the
 	// most recent work-turn commit (MoE-Kind: turn) scoped to that run.
@@ -1089,8 +1087,7 @@ type JournalIndex struct {
 	// legacy bare values with the spawned run's own project — so the edge can
 	// name a foreign spawner for cross-project coordination. Dash reads it
 	// forward (child → parent) to nest a spawned run under its spawner and
-	// keep it off the completed-history cap. The pulse a close/push tails is
-	// its first consumer.
+	// keep it off the completed-history cap.
 	SpawnedBy map[string]string
 	// SpawnConsent maps "<project>/<slug>" of a machine-opened run → the
 	// MoE-Consent value on its open commit ("none" | "static" |
@@ -1112,8 +1109,7 @@ type JournalIndex struct {
 	// OpenConsent maps "<project>/<slug>" → the MoE-Consent value on the
 	// commit that opened the run — the one carrying MoE-Kind: open.
 	// Wider than SpawnConsent, which only keeps consent sitting beside a
-	// MoE-Spawned-By: a dynamic pulse survey, a harvested idea and a
-	// heartbeat chore run each open with consent and no spawner, and this
+	// MoE-Spawned-By: a harvested idea and a heartbeat chore run each open with consent and no spawner, and this
 	// is the map that remembers it. The two overlap on spawned runs and
 	// agree there.
 	//
@@ -1130,7 +1126,7 @@ type JournalIndex struct {
 	PromoteConsent map[string]string
 	// PushConsent maps "<project>/<slug>" → the MoE-Consent value on the
 	// run's push record — the consent level the ladder shipped under.
-	// Present only when a machine walk (a bang cascade, a pulse ride)
+	// Present only when a machine walk (a bang cascade, a docket ride)
 	// drove the push; an operator `moe push` stamps nothing. Same
 	// absence-is-unknown rule as SpawnConsent.
 	PushConsent map[string]string

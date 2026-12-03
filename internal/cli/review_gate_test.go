@@ -156,7 +156,7 @@ func TestReviewChoresOpenJudgedChoresOntoTheDocket(t *testing.T) {
 
 	// The reviewed run ships and its PR is open: the chore run waits.
 	setRunStatus(t, root, "moe", "work", run.StatusPushed)
-	w := walkDocket(mustPulseScan(t, root), doc.Entries, nil)
+	w := walkDocket(mustBoardScan(t, root), doc.Entries, nil)
 	if w.Picked() != nil || w.Items[1].Reason != "waits behind moe/work" {
 		t.Fatalf("chore run rode beside an unmerged PR: %+v", w.Items)
 	}

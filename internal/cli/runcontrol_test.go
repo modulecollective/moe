@@ -113,10 +113,10 @@ func TestHeldRunRefusesKick(t *testing.T) {
 	if phrase := controlHoldPhrase(root, md); !strings.Contains(phrase, "held by the operator (handoff)") {
 		t.Fatalf("floor phrase = %q", phrase)
 	}
-	if combinePulseExit(0, exitYielded) != 0 || combinePulseExit(1, exitYielded) != 1 {
+	if combineRideExit(0, exitYielded) != 0 || combineRideExit(1, exitYielded) != 1 {
 		t.Fatal("a yield must neither fail the sweep nor mask a failure")
 	}
-	if combinePulseExit(0, exitParked) != 0 || combinePulseExit(1, exitParked) != 1 {
+	if combineRideExit(0, exitParked) != 0 || combineRideExit(1, exitParked) != 1 {
 		t.Fatal("a park must neither fail the sweep nor mask a failure")
 	}
 	if !controlRecord(t, root).Held() {

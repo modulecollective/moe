@@ -234,7 +234,7 @@ func readDocketView(root string, stderr io.Writer) (docketView, error) {
 	if err != nil {
 		return docketView{}, err
 	}
-	sc, ok := newPulseScan(root)
+	sc, ok := newBoardScan(root)
 	if !ok {
 		return docketView{}, errors.New("docket: could not read the board")
 	}
@@ -520,7 +520,7 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 	defer func() { clockQuota = prior }()
 
 	docketBookkeeping(root, stdout, stderr)
-	sc, ok := newPulseScan(root)
+	sc, ok := newBoardScan(root)
 	if !ok {
 		moePrintln(stderr, "docket: could not read the board")
 		return 1
@@ -551,7 +551,7 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 	if pick.Repair {
 		emitDocketRun(key, stderr)
 		moePrintf(stderr, "docket: following up %s's PR\n", key)
-		return combinePulseExit(0, kickCIRepair(root, key, prs, stdout, stderr))
+		return combineRideExit(0, kickCIRepair(root, key, prs, stdout, stderr))
 	}
 	if pick.Idea {
 		id, code := promoteDocketIdea(root, pick.Entry, stdout, stderr)
@@ -572,7 +572,7 @@ func docketBookkeeping(root string, stdout, stderr io.Writer) {
 		moePrintf(stderr, "docket: list projects: %v\n", err)
 		return
 	}
-	sc, ok := newPulseScan(root)
+	sc, ok := newBoardScan(root)
 	var opened []docket.Entry
 	for _, p := range mds {
 		if ok && hasRecordedPushedPR(sc, p.ID) {
@@ -710,7 +710,7 @@ func rideDocketEntry(root, key, to string, stdout, stderr io.Writer) int {
 		moePrintf(stderr, "docket: %v\n", err)
 		return 1
 	}
-	sc, ok := newPulseScan(root)
+	sc, ok := newBoardScan(root)
 	if !ok {
 		moePrintf(stderr, "docket: could not read the board — not starting %s\n", key)
 		return 1
@@ -756,5 +756,5 @@ func rideDocketEntry(root, key, to string, stdout, stderr io.Writer) int {
 	default:
 		moePrintf(stderr, "docket: ride %s exited %d\n", key, code)
 	}
-	return combinePulseExit(0, code)
+	return combineRideExit(0, code)
 }

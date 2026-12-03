@@ -13,8 +13,7 @@ import (
 
 // A canvas that says it filed a followup is making a claim about a file
 // on disk. When the claim is false the item silently evaporates — and
-// because the *canvas* still reports it, a later reader (a pulse
-// sweeping the settled record, an operator skimming a closed run)
+// because the *canvas* still reports it, a later reader (a review, an operator skimming a closed run)
 // believes the work is tracked. The 2026-07-18 chains lost an item
 // exactly this way: a design canvas said it "filed as followup
 // `pulse-tail-stale-binary`", the entry never landed, and the next
@@ -46,18 +45,6 @@ var followupWordRE = regexp.MustCompile(`(?i)follow-?ups?\b`)
 // corpus contains none.
 var canvasSlugRE = regexp.MustCompile("`([a-z0-9][a-z0-9-]*/)?([a-z0-9][a-z0-9-]*-[a-z0-9][a-z0-9-]*)`")
 
-// pulseFilingItemRE matches a `## New filings` list item: a leading
-// backticked slug, which is the grammar pulse.md teaches for that
-// section. The generic rule misses these entirely — the lines don't
-// contain the word "followup" — and a pulse report that lists a filing
-// it never made feeds the same refile loop on auto-close, where nothing
-// reviews the filings.
-var pulseFilingItemRE = regexp.MustCompile("^\\s*-\\s+`((?:[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?))`")
-
-// newFilingsHeadingRE opens the pulse-specific section; any later `##`
-// heading closes it.
-var newFilingsHeadingRE = regexp.MustCompile(`(?i)^##\s+New filings\s*$`)
-
 // followupFiledSlugRE plucks the slug from a followups.md entry in
 // either box state. parseFollowups deliberately returns only unchecked
 // entries (checked ones are the audit trail of past harvests), but a
@@ -68,11 +55,8 @@ var newFilingsHeadingRE = regexp.MustCompile(`(?i)^##\s+New filings\s*$`)
 var followupFiledSlugRE = regexp.MustCompile("^\\s*-\\s+\\[[ xX]\\]\\s+`((?:[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?))`")
 
 // followupClaimSlugs returns the followup slugs a canvas claims, in
-// first-appearance order, deduped. Two rules, both cheap:
-//
-//   - generic: a line that names a followup in the past tense, with a
-//     backticked slug on it;
-//   - pulse: a leading backticked slug under `## New filings`.
+// first-appearance order, deduped: a line that names a followup in the
+// past tense, with a backticked slug on it.
 func followupClaimSlugs(canvas []byte) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -83,17 +67,7 @@ func followupClaimSlugs(canvas []byte) []string {
 		}
 	}
 
-	inNewFilings := false
 	for line := range strings.SplitSeq(string(canvas), "\n") {
-		if strings.HasPrefix(line, "##") {
-			inNewFilings = newFilingsHeadingRE.MatchString(line)
-		}
-		if inNewFilings {
-			if m := pulseFilingItemRE.FindStringSubmatch(line); m != nil {
-				add(m[1])
-				continue
-			}
-		}
 		if followupWordRE.MatchString(line) && followupClaimVerbRE.MatchString(line) {
 			for _, m := range canvasSlugRE.FindAllStringSubmatch(line, -1) {
 				add(m[1] + m[2])

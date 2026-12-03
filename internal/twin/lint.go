@@ -255,7 +255,7 @@ var xrefHeadingPattern = regexp.MustCompile(`^(#{1,6})\s+(.+)$`)
 var xrefBoldLeadPattern = regexp.MustCompile(`^\s*(?:[-*]\s+)?\*\*(.+?)\*\*`)
 
 // xrefPathSeparator is the segment separator inside a quoted citation
-// span (`"Components → moe pulse"`). The corpus uses U+2192
+// span (`"Components → The docket"`). The corpus uses U+2192
 // exclusively; an ASCII "->" reads as segment text and will flag,
 // which is the right nudge back to the convention.
 const xrefPathSeparator = "→"

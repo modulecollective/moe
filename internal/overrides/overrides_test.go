@@ -35,26 +35,26 @@ func TestSettersShareOneRevisionAndKeepTheOtherKey(t *testing.T) {
 		t.Fatalf("missing: %+v %v", state, err)
 	}
 	head := gittest.HeadSHA(t, root)
-	if _, err := SetSweepsPaused(root, false, nil); err != nil || gittest.HeadSHA(t, root) != head {
+	if _, err := SetRidesPaused(root, false, nil); err != nil || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("empty unpause committed: %v", err)
 	}
 	if _, err := SetAgent(root, "", nil); err != nil || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("empty reset committed: %v", err)
 	}
 
-	state, err = SetSweepsPaused(root, true, nil)
-	if err != nil || state != (State{Revision: 1, SweepsPaused: true}) {
+	state, err = SetRidesPaused(root, true, nil)
+	if err != nil || state != (State{Revision: 1, RidesPaused: true}) {
 		t.Fatalf("pause: %+v %v", state, err)
 	}
 	if got := readRecord(t, root); got != "{\n  \"revision\": 1,\n  \"sweeps_paused\": true\n}\n" {
 		t.Fatalf("record after pause:\n%s", got)
 	}
-	if got := gittest.Output(t, root, "log", "-1", "--format=%s"); got != "Set override: sweeps paused" {
+	if got := gittest.Output(t, root, "log", "-1", "--format=%s"); got != "Set override: rides paused" {
 		t.Fatalf("subject %q", got)
 	}
 
 	state, err = SetAgent(root, "codex", nil)
-	if err != nil || state != (State{Revision: 2, SweepsPaused: true, Agent: "codex"}) {
+	if err != nil || state != (State{Revision: 2, RidesPaused: true, Agent: "codex"}) {
 		t.Fatalf("agent: %+v %v", state, err)
 	}
 	if got := gittest.Output(t, root, "log", "-1", "--format=%s"); got != "Set override: agent codex" {
@@ -66,15 +66,15 @@ func TestSettersShareOneRevisionAndKeepTheOtherKey(t *testing.T) {
 	if state, err = SetAgent(root, "codex", &stale); err != nil || state.Revision != 2 || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("matching agent request: %+v %v", state, err)
 	}
-	if state, err = SetSweepsPaused(root, true, &stale); err != nil || state.Revision != 2 || gittest.HeadSHA(t, root) != head {
+	if state, err = SetRidesPaused(root, true, &stale); err != nil || state.Revision != 2 || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("matching pause request: %+v %v", state, err)
 	}
 
-	state, err = SetSweepsPaused(root, false, nil)
+	state, err = SetRidesPaused(root, false, nil)
 	if err != nil || state != (State{Revision: 3, Agent: "codex"}) {
 		t.Fatalf("unpause: %+v %v", state, err)
 	}
-	if got := gittest.Output(t, root, "log", "-1", "--format=%s"); got != "Set override: sweeps on" {
+	if got := gittest.Output(t, root, "log", "-1", "--format=%s"); got != "Set override: rides on" {
 		t.Fatalf("subject %q", got)
 	}
 	state, err = SetAgent(root, "", nil)
@@ -97,10 +97,10 @@ func TestStaleRevisionRefusesAcrossSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := gittest.HeadSHA(t, root)
-	if _, err := SetSweepsPaused(root, true, &shown); !errors.Is(err, ErrStale) {
+	if _, err := SetRidesPaused(root, true, &shown); !errors.Is(err, ErrStale) {
 		t.Fatalf("pause after agent change: %v", err)
 	}
-	if _, err := SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	shown = 1
@@ -159,7 +159,7 @@ func TestMalformedRefusesAndHoldsAdmission(t *testing.T) {
 			if err := Check(root); err == nil {
 				t.Fatal("malformed state admitted sweep")
 			}
-			if _, err := SetSweepsPaused(root, false, nil); err == nil {
+			if _, err := SetRidesPaused(root, false, nil); err == nil {
 				t.Fatal("malformed state silently unpaused")
 			}
 			if _, err := SetAgent(root, "", nil); err == nil {
@@ -181,14 +181,14 @@ func TestCheckFollowsTheSwitch(t *testing.T) {
 	if err := Check(root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := Check(root); err == nil || err.Error() != "new automatic sweeps paused" {
+	if err := Check(root); err == nil || err.Error() != "new docket rides paused" {
 		t.Fatalf("paused check: %v", err)
 	}
 	// An agent default is not a pause.
-	if _, err := SetSweepsPaused(root, false, nil); err != nil {
+	if _, err := SetRidesPaused(root, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := SetAgent(root, "codex", nil); err != nil {
@@ -205,8 +205,8 @@ func TestSummaries(t *testing.T) {
 		s             State
 		pause, agent_ string
 	}{
-		{State{}, "new automatic sweeps unpaused", "Default: stylesheet"},
-		{State{Revision: 3, SweepsPaused: true, Agent: "codex"}, "new automatic sweeps paused", "Default: Codex"},
+		{State{}, "new docket rides unpaused", "Default: stylesheet"},
+		{State{Revision: 3, RidesPaused: true, Agent: "codex"}, "new docket rides paused", "Default: Codex"},
 	} {
 		if got := c.s.PauseSummary(); got != c.pause {
 			t.Errorf("%+v pause %q", c.s, got)
@@ -261,7 +261,7 @@ func TestLegacyRecordsIgnoredAndRemovedByFirstWrite(t *testing.T) {
 	// Only one tracked: the other path is not named.
 	root = gittest.InitSeeded(t)
 	gittest.WriteAndCommit(t, root, legacyPause, "{\"revision\":1}\n", "seed old pause")
-	if _, err := SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := gittest.Output(t, root, "show", "--name-status", "--format=", "HEAD"); got != "A\toverrides.json\nD\tserve-pause.json" {
@@ -310,7 +310,7 @@ func TestFailedCommitRestoresAllThreePaths(t *testing.T) {
 			head := gittest.HeadSHA(t, root)
 			index := gittest.Output(t, root, "ls-files", "-s")
 			status := gittest.Output(t, root, "status", "--porcelain")
-			_, err := SetSweepsPaused(root, true, nil)
+			_, err := SetRidesPaused(root, true, nil)
 			if err == nil || !strings.Contains(err.Error(), "nothing recorded") {
 				t.Fatalf("failure: %v", err)
 			}
@@ -338,7 +338,7 @@ func TestFailedCommitRestoresAllThreePaths(t *testing.T) {
 				}
 			}
 			gittest.Run(t, root, "config", "--unset", "core.hooksPath")
-			if _, err := SetSweepsPaused(root, true, nil); err != nil {
+			if _, err := SetRidesPaused(root, true, nil); err != nil {
 				t.Fatalf("retry cannot enter: %v", err)
 			}
 		})
@@ -352,7 +352,7 @@ func TestDirtyTreeAndInvalidBackendRefuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := gittest.HeadSHA(t, root)
-	if _, err := SetSweepsPaused(root, true, nil); err == nil {
+	if _, err := SetRidesPaused(root, true, nil); err == nil {
 		t.Fatal("accepted dirty tree")
 	}
 	if _, err := SetAgent(root, "codex", nil); err == nil {
@@ -372,7 +372,7 @@ func TestConcurrentControls(t *testing.T) {
 	var wg sync.WaitGroup
 	outcomes := make(chan error, 2)
 	for range 2 {
-		wg.Go(func() { revision := 0; _, err := SetSweepsPaused(root, true, &revision); outcomes <- err })
+		wg.Go(func() { revision := 0; _, err := SetRidesPaused(root, true, &revision); outcomes <- err })
 	}
 	wg.Wait()
 	close(outcomes)
@@ -432,7 +432,7 @@ func TestRollbackFailureIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.Run(t, root, "config", "core.hooksPath", hooks)
-	if _, err := SetSweepsPaused(root, true, nil); !errors.Is(err, ErrRollback) {
+	if _, err := SetRidesPaused(root, true, nil); !errors.Is(err, ErrRollback) {
 		t.Fatalf("rollback error hidden: %v", err)
 	}
 	if _, err := Read(root); err == nil {
@@ -444,7 +444,7 @@ func TestRollbackFailureIsReported(t *testing.T) {
 // uncommitted unpause. Admission must see the restored pause after rollback.
 func TestAdmissionSerializesWithFailedUnpause(t *testing.T) {
 	root := gittest.InitSeeded(t)
-	if _, err := SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
@@ -479,7 +479,7 @@ func TestAdmissionSerializesWithFailedUnpause(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	state, err := Read(root)
-	if err != nil || state.SweepsPaused {
+	if err != nil || state.RidesPaused {
 		t.Fatalf("fixture did not expose transient unpause: %+v %v", state, err)
 	}
 	// The writer stays blocked until this attempt has begun. A lock-free
@@ -495,7 +495,7 @@ func TestAdmissionSerializesWithFailedUnpause(t *testing.T) {
 		t.Fatalf("writer: %v %s", err, &output)
 	}
 	state, err = Read(root)
-	if err != nil || !state.SweepsPaused || state.Revision != 1 {
+	if err != nil || !state.RidesPaused || state.Revision != 1 {
 		t.Fatalf("rollback: %+v %v", state, err)
 	}
 }
@@ -505,7 +505,7 @@ func TestFailedUnpauseWriterProcess(t *testing.T) {
 	if root == "" {
 		return
 	}
-	if _, err := SetSweepsPaused(root, false, nil); err == nil || !strings.Contains(err.Error(), "nothing recorded") {
+	if _, err := SetRidesPaused(root, false, nil); err == nil || !strings.Contains(err.Error(), "nothing recorded") {
 		t.Fatalf("expected commit refusal: %v", err)
 	}
 }
@@ -522,7 +522,7 @@ func TestSetRefusedDuringPausedRebase(t *testing.T) {
 	gittest.Run(t, root, "checkout", "-q", "side")
 	gittest.RunFails(t, root, "rebase", "--exec", "false", "main")
 	head := gittest.HeadSHA(t, root)
-	_, err := SetSweepsPaused(root, true, nil)
+	_, err := SetRidesPaused(root, true, nil)
 	var p *git.PausedError
 	if !errors.As(err, &p) || p.State != "rebase-merge" {
 		t.Fatalf("Set = %v; want the paused-rebase error", err)
@@ -537,7 +537,7 @@ func TestSetRefusedDuringPausedRebase(t *testing.T) {
 		t.Fatalf("refused pause left residue:\n%s", st)
 	}
 	gittest.Run(t, root, "rebase", "--abort")
-	if _, err := SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := SetRidesPaused(root, true, nil); err != nil {
 		t.Fatalf("Set after abort: %v", err)
 	}
 }

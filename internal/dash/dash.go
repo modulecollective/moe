@@ -227,7 +227,8 @@ type IntentInput struct {
 	Project string
 	Slug    string
 	Title   string
-	// Pulse marks an intent a pulse opened (its run carries spawned_by).
+	// Pulse marks an intent a retired pulse opened (its run carries
+	// spawned_by).
 	Pulse bool
 	// Open and Landed count the work linked to the intent: live runs
 	// and ideas, and merged runs. Both zero renders no counts.
@@ -503,7 +504,7 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 		// Open intents render in the INTENTS section (fed from
 		// Inputs.Intents), not here. A closed one is a finished goal,
 		// and that is history: it gets a COMPLETED row, which is also
-		// where the operator finds a pulse's close to undo it.
+		// where the operator finds a retired pulse's close to undo it.
 		if md.Status == run.StatusClosed {
 			note := prefix + "closed"
 			if md.ClosedBy != "" {

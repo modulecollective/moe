@@ -9,11 +9,11 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// pulseScan is one coherent read of the board: the run scan and the
+// boardScan is one coherent read of the board: the run scan and the
 // journal index, plus the by-key map derived from them. The docket walk,
 // the floor, the heartbeat tick and CI repair all read one, so every
 // answer in a tick describes the same instant.
-type pulseScan struct {
+type boardScan struct {
 	root string
 	// local is where machine-local state (.moe/clones, .moe/named,
 	// .moe/run-owners) lives — the canonical root. It equals root except
@@ -26,7 +26,7 @@ type pulseScan struct {
 
 	// chores memoizes the whole register's chore states, evaluated
 	// against this scan's runs and index. Loaded on the first ask rather
-	// than in newPulseScan: loading forks git once per definition, and
+	// than in newBoardScan: loading forks git once per definition, and
 	// most scans never ask.
 	chores       []chore.State
 	choresLoaded bool
@@ -41,14 +41,14 @@ type pulseScan struct {
 // heartbeat gate asks once per project per tick, so the memo is what
 // keeps the chore legs inside the gate's cheap-read budget.
 //
-// Not safe for concurrent use, like the rest of pulseScan: a scan
+// Not safe for concurrent use, like the rest of boardScan: a scan
 // belongs to one sweep or one tick, and both walk their projects in
 // sequence.
 //
 // A chore-load failure yields no states, which reads as "nothing is
 // due". Same warn-by-silence posture the sweep's own chore blocks take
 // — a broken definition must not decide a tick.
-func (sc *pulseScan) choreStates(now time.Time) []chore.State {
+func (sc *boardScan) choreStates(now time.Time) []chore.State {
 	if sc.choresLoaded {
 		return sc.chores
 	}
@@ -61,10 +61,10 @@ func (sc *pulseScan) choreStates(now time.Time) []chore.State {
 	return sc.chores
 }
 
-// newPulseScan reads the runs and the journal. ok is false when either
+// newBoardScan reads the runs and the journal. ok is false when either
 // read fails; the caller drops its blocks rather than failing the sweep,
 // which is what each block did on its own.
-func newPulseScan(root string) (*pulseScan, bool) {
+func newBoardScan(root string) (*boardScan, bool) {
 	mds, err := run.Scan(root)
 	if err != nil {
 		return nil, false
@@ -77,7 +77,7 @@ func newPulseScan(root string) (*pulseScan, bool) {
 	for _, md := range mds {
 		byKey[md.Project+"/"+md.ID] = md
 	}
-	sc := &pulseScan{root: root, local: root, mds: mds, idx: idx, byKey: byKey, docketed: map[string]bool{}}
+	sc := &boardScan{root: root, local: root, mds: mds, idx: idx, byKey: byKey, docketed: map[string]bool{}}
 	// An unreadable docket admits nothing: the brake is the failure
 	// direction.
 	if doc, err := docket.Read(root); err == nil {
@@ -88,7 +88,7 @@ func newPulseScan(root string) (*pulseScan, bool) {
 	return sc, true
 }
 
-func (sc *pulseScan) prChecks(projectID string, stderr io.Writer) []ownedPRChecks {
+func (sc *boardScan) prChecks(projectID string, stderr io.Writer) []ownedPRChecks {
 	if sc.ownedPRs == nil {
 		sc.ownedPRs = make(map[string][]ownedPRChecks)
 	}

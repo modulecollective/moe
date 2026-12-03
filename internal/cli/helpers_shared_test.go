@@ -20,14 +20,14 @@ import (
 	"github.com/modulecollective/moe/internal/session"
 )
 
-// mustPulseScan builds the one-per-sweep scan the context blocks read
+// mustBoardScan builds the one-per-sweep scan the context blocks read
 // from. The blocks take it rather than a root so a sweep pays for one
 // read instead of five.
-func mustPulseScan(t *testing.T, root string) *pulseScan {
+func mustBoardScan(t *testing.T, root string) *boardScan {
 	t.Helper()
-	sc, ok := newPulseScan(root)
+	sc, ok := newBoardScan(root)
 	if !ok {
-		t.Fatalf("newPulseScan(%q) failed", root)
+		t.Fatalf("newBoardScan(%q) failed", root)
 	}
 	return sc
 }
@@ -73,7 +73,7 @@ func writeDeadClaim(t *testing.T, s *session.Session, machine bool) {
 // dueProjectsPastTheWindow is the legacy helper used by cursor regressions.
 func dueProjectsPastTheWindow(t *testing.T, g *heartbeatGate) []string {
 	t.Helper()
-	return sweepIDs(dueDecisions(t, g, 0))
+	return rideIDs(dueDecisions(t, g, 0))
 }
 
 func mustLoad(t *testing.T, root, projectID, slug string) *run.Metadata {
@@ -133,10 +133,10 @@ func journalCommit(t *testing.T, root, projectID, subject, trailers string) {
 	}
 }
 
-func sweepIDs(decisions []serve.HeartbeatDecision) []string {
+func rideIDs(decisions []serve.HeartbeatDecision) []string {
 	var ids []string
 	for _, d := range decisions {
-		if d.Sweep {
+		if d.Ride {
 			ids = append(ids, d.Project)
 		}
 	}
@@ -220,7 +220,7 @@ func seedRun(t *testing.T, root, projectID, id, workflow, status string, created
 // DocketSubject when the docket ride is due.
 func dueProjects(t *testing.T, g *heartbeatGate) []string {
 	t.Helper()
-	return sweepIDs(dueDecisions(t, g, 0))
+	return rideIDs(dueDecisions(t, g, 0))
 }
 
 func seedIdea(t *testing.T, root, projectID, slug string) {

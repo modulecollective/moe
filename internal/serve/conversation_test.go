@@ -55,7 +55,7 @@ func conversationJSON(s *Server, path, body, origin string) *httptest.ResponseRe
 
 func TestConversationHTTPAndLocalShareUnarmedPausedCoordinator(t *testing.T) {
 	root := newGitServeRoot(t)
-	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := overrides.SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	s, entered := conversationServer(t, root)
@@ -111,7 +111,7 @@ func TestConversationHTTPAndLocalShareUnarmedPausedCoordinator(t *testing.T) {
 		t.Fatal("explicit chat armed serve")
 	}
 	pause, err := overrides.Read(root)
-	if err != nil || !pause.SweepsPaused {
+	if err != nil || !pause.RidesPaused {
 		t.Fatalf("explicit chat cleared pause: %+v %v", pause, err)
 	}
 	stopped := conversationJSON(s, "/chat/api/messages", `{"request_id":"offline","text":"draft"}`, "http://moe.test")

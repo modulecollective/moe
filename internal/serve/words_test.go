@@ -73,7 +73,7 @@ func TestWordsFollowTheRules(t *testing.T) {
 	for path, wants := range map[string][]string{
 		"/":                 {"Active", "Backlog"},
 		"/projects/alpha":   {"No intents", "No chores"},
-		"/serve":            {"Armed", "Next sweep", "Automatic sweeps", "Agent default", "Stylesheet", "Claude", "Codex", "No sweeps yet"},
+		"/serve":            {"Armed", "Next ride", "Docket rides", "Agent default", "Stylesheet", "Claude", "Codex", "No rides yet"},
 		"/input":            {"No questions"},
 		"/run/alpha/fix-it": {"Close", "Advance"},
 		"/chat":             {"What would you like to work on?", "Not sent", "Discard"},

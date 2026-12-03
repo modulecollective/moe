@@ -99,8 +99,7 @@ type Block struct {
 	IdeaMovedFrom string
 	ReopenOf      string
 	// SpawnedBy carries the qualified "<project>/<slug>" of the run that
-	// machine-opened this run (the pulse a close/push tails is the first
-	// writer). Qualified so the edge can name a foreign spawner for
+	// machine-opened this run. Qualified so the edge can name a foreign spawner for
 	// cross-project coordination. The general run-lineage edge, mirrored
 	// into Metadata.SpawnedBy / the journal index's SpawnedBy map.
 	SpawnedBy string
@@ -108,7 +107,7 @@ type Block struct {
 	// ride-mode consent level it ran under: "none", "static" or
 	// "dynamic". Presence is the machine marker; the value is the
 	// consent. "none" therefore means "a machine turn with no ride in
-	// flight" — a bare `moe pulse` groom, a `!` single step — *not*
+	// flight" — a `!` single step — *not*
 	// "no consent given". An absent trailer means either an operator
 	// action or a commit written before the trailer landed; readers
 	// must not read absence as "operator" for history.

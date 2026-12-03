@@ -246,20 +246,20 @@ func TestOverridesRenderWithoutDeadline(t *testing.T) {
 
 	// Sweeps on, stylesheet agent.
 	_, sweeps, agentSeg := settings()
-	if !strings.Contains(sweeps, `aria-checked="true"`) || !strings.Contains(sweeps, "Serve starts a sweep when a project has new work.") || !strings.Contains(sweeps, `title="Stop starting new sweeps."`) {
+	if !strings.Contains(sweeps, `aria-checked="true"`) || !strings.Contains(sweeps, "Serve rides the next eligible docket entry.") || !strings.Contains(sweeps, `title="Stop starting new rides."`) {
 		t.Fatalf("on: %s", sweeps)
 	}
 	if !strings.Contains(agentSeg, `aria-pressed="true" title="Use each stage&#39;s model stylesheet.">Stylesheet<`) || strings.Contains(agentSeg, `class="setting-help"`) {
 		t.Fatalf("stylesheet: %s", agentSeg)
 	}
-	if nav := navStatus(); strings.Contains(nav, "Sweeps paused") || strings.Contains(nav, " default") {
+	if nav := navStatus(); strings.Contains(nav, "Rides paused") || strings.Contains(nav, " default") {
 		t.Fatalf("clear nav: %s", nav)
 	}
 
 	// Paused: the switch turns off and stays off.
 	post("/serve/pause", "")
 	_, sweeps, _ = settings()
-	if !strings.Contains(sweeps, `aria-checked="false"`) || !strings.Contains(sweeps, "Paused. A sweep that had already started still finishes.") || !strings.Contains(sweeps, `title="Start sweeping again."`) {
+	if !strings.Contains(sweeps, `aria-checked="false"`) || !strings.Contains(sweeps, "Paused. A ride that had already started still finishes.") || !strings.Contains(sweeps, `title="Start docket rides again."`) {
 		t.Fatalf("paused: %s", sweeps)
 	}
 
@@ -274,14 +274,14 @@ func TestOverridesRenderWithoutDeadline(t *testing.T) {
 	}
 	nav := navStatus()
 	clockless("nav", nav)
-	if !strings.Contains(nav, "Sweeps paused") || !strings.Contains(nav, "Codex default") {
+	if !strings.Contains(nav, "Rides paused") || !strings.Contains(nav, "Codex default") {
 		t.Fatalf("set nav: %s", nav)
 	}
 
 	// Back to on and stylesheet; the nav lines go.
 	post("/serve/unpause", "")
 	post("/agent", "agent=reset")
-	if nav := navStatus(); strings.Contains(nav, "Sweeps paused") || strings.Contains(nav, " default") {
+	if nav := navStatus(); strings.Contains(nav, "Rides paused") || strings.Contains(nav, " default") {
 		t.Fatalf("cleared nav: %s", nav)
 	}
 	_, sweeps, agentSeg = settings()

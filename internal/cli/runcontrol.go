@@ -48,7 +48,7 @@ const exitYielded = 77
 // to ship (no repair commit, or a nominated close).
 // Like a yield it is no failure, so the sweep's exit (and the
 // heartbeat's shared backoff) ignores it. It never leaves the process:
-// combinePulseExit folds it.
+// combineRideExit folds it.
 const exitParked = 78
 
 // controlPollInterval paces the control watcher behind waits (quota,

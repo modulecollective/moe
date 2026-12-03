@@ -397,16 +397,12 @@ func TestReconcileSkipsNonPushedRuns(t *testing.T) {
 	}
 }
 
-// TestReconcileAtPulseHoldsNoLockDuringGitHubCalls is the point of the
+// TestReconcilePushedRunsHoldsNoLockDuringGitHubCalls is the point of the
 // two-phase walk. Every `gh` invocation the reconcile makes — the PR
 // query and the branch delete — must run with the repolock free, so a
 // UI action or a CLI verb landing mid-sweep isn't stuck behind half a
 // second of network per pushed run. The transition itself still takes
 // the lock; the assertion here is only about what gh saw.
-//
-// Driven through reconcileAtPulse rather than the walk directly,
-// because the pulse is where the lock used to be: the walk called bare
-// has never held one.
 func TestReconcilePushedRunsHoldsNoLockDuringGitHubCalls(t *testing.T) {
 	f := newReconcileFixture(t, run.StatusPushed)
 	f.addChore("deps", "go.mod")

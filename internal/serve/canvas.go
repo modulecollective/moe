@@ -151,7 +151,7 @@ func readCanvas(checkout, projectID, slug, stage string, declared []string, refs
 }
 
 // withIntentStatus joins an intent's status.md to its rendered canvas.
-// The pulse writes status.md beside run.json and the operator writes
+// Review writes status.md beside run.json and the operator writes
 // the canvas, so the page shows the two the way a build shows code and
 // test: each under its own label, canvas first. An intent with no
 // status.md renders exactly as its canvas alone. checkout is the one

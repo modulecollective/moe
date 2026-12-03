@@ -112,7 +112,7 @@ func ciRunFailed(conclusion string) bool {
 // watchDefaultBranches reads default-branch CI for every project with a
 // docket entry and files or clears its red-branch fix. A project with
 // nothing on the docket is not read.
-func (g *heartbeatGate) watchDefaultBranches(sc *pulseScan, projects []*project.Metadata, log io.Writer) {
+func (g *heartbeatGate) watchDefaultBranches(sc *boardScan, projects []*project.Metadata, log io.Writer) {
 	doc, err := docket.Read(g.root)
 	if err != nil {
 		return
@@ -147,7 +147,7 @@ func (g *heartbeatGate) watchDefaultBranches(sc *pulseScan, projects []*project.
 // the docket. Nothing is filed while an idea or run with the slug base is
 // open in the project — a parked fix holds its project until the operator
 // acts — and nothing is filed for a head an earlier fix already named.
-func (g *heartbeatGate) fileRedFix(sc *pulseScan, pj *project.Metadata, v branchVerdict, log io.Writer) {
+func (g *heartbeatGate) fileRedFix(sc *boardScan, pj *project.Metadata, v branchVerdict, log io.Writer) {
 	for _, md := range sc.mds {
 		if md.Project != pj.ID || !slugBaseMatches([]string{md.ID}, redFixBase) {
 			continue
@@ -194,7 +194,7 @@ func (g *heartbeatGate) fileRedFix(sc *pulseScan, pj *project.Metadata, v branch
 // clearRedFix takes a green branch's open, docketed fix ideas off the
 // docket and closes them. A fix already promoted is a run, and stays; an
 // idea the operator took off the docket is theirs, and stays open.
-func (g *heartbeatGate) clearRedFix(sc *pulseScan, doc docket.Doc, projectID string, log io.Writer) {
+func (g *heartbeatGate) clearRedFix(sc *boardScan, doc docket.Doc, projectID string, log io.Writer) {
 	for _, e := range doc.Entries {
 		md := sc.byKey[e.Key()]
 		if e.Project != projectID || md == nil || md.Workflow != dash.IdeaWorkflow ||

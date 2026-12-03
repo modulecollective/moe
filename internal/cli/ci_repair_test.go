@@ -96,13 +96,13 @@ func TestOwnedPRGatherUsesOnlyRecordedPushedSDLC(t *testing.T) {
 	prev := runGH
 	runGH = func(...string) ([]byte, error) { calls++; return nil, errors.New("offline") }
 	t.Cleanup(func() { runGH = prev })
-	sc := mustPulseScan(t, root)
+	sc := mustBoardScan(t, root)
 	if got := gatherOwnedPRChecks(sc, "moe", io.Discard); len(got) != 0 || calls != 0 {
 		t.Fatalf("no owned PRs should read nothing: %+v, %d calls", got, calls)
 	}
 	trailerstest.SeedRun(t, root, "moe", "owned", sdlcWorkflow, run.StatusPushed)
 	gittest.Run(t, root, "commit", "--allow-empty", "-m", "record\n\n"+trailers.Block{Project: "moe", Run: "owned", PR: repairURL}.String())
-	sc = mustPulseScan(t, root)
+	sc = mustBoardScan(t, root)
 	got := gatherOwnedPRChecks(sc, "moe", io.Discard)
 	if len(got) != 1 || calls != 1 || got[0].Error == "" || got[0].actionable() {
 		t.Fatalf("offline read: %+v, calls=%d", got, calls)
@@ -139,7 +139,7 @@ func TestRepairClaimBoundAndFreshNote(t *testing.T) {
 		t.Fatalf("duplicate claim: %v", err)
 	}
 	// Reopening the journal through a new scan gives the same refusal.
-	sc := mustPulseScan(t, root)
+	sc := mustBoardScan(t, root)
 	if _, hold := ciRepairEligibility(sc, p); !strings.Contains(hold, "already spent") {
 		t.Fatal(hold)
 	}
@@ -358,8 +358,8 @@ func TestKickCIRepairParkedIsClean(t *testing.T) {
 	key := md.Project + "/" + md.ID
 	var log bytes.Buffer
 	code := kickCIRepair(f.root, key, []ownedPRChecks{redPR(key, cloneTip(t, f.clonePath, md.ID))}, io.Discard, &log)
-	if code != exitParked || combinePulseExit(0, code) != 0 {
-		t.Fatalf("kick exit %d (folded %d), want exitParked folding to 0: %s", code, combinePulseExit(0, code), log.String())
+	if code != exitParked || combineRideExit(0, code) != 0 {
+		t.Fatalf("kick exit %d (folded %d), want exitParked folding to 0: %s", code, combineRideExit(0, code), log.String())
 	}
 	if strings.Contains(log.String(), "exited 78") || !strings.Contains(log.String(), "parked at its build gate") {
 		t.Fatalf("parked kick log: %s", log.String())
@@ -390,8 +390,8 @@ func TestKickCIRepairNothingToShipIsClean(t *testing.T) {
 	key := md.Project + "/" + md.ID
 	var log bytes.Buffer
 	code := kickCIRepair(f.root, key, []ownedPRChecks{redPR(key, cloneTip(t, f.clonePath, md.ID))}, io.Discard, &log)
-	if code != exitParked || combinePulseExit(0, code) != 0 {
-		t.Fatalf("kick exit %d (folded %d), want exitParked folding to 0: %s", code, combinePulseExit(0, code), log.String())
+	if code != exitParked || combineRideExit(0, code) != 0 {
+		t.Fatalf("kick exit %d (folded %d), want exitParked folding to 0: %s", code, combineRideExit(0, code), log.String())
 	}
 	if strings.Contains(log.String(), "exited ") || !strings.Contains(log.String(), "at the PR head or nominated close") {
 		t.Fatalf("nothing-to-ship kick log: %s", log.String())
@@ -596,7 +596,7 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 	p := greenPR("moe/fix-ci", "head-one")
 	stubPRChecks(t, &p)
 
-	sc := mustPulseScan(t, root)
+	sc := mustBoardScan(t, root)
 	if _, hold := ciRepairEligibility(sc, p); hold != "PR has no current actionable failure and no unused operator note" {
 		t.Fatalf("green PR without a note: hold %q", hold)
 	}
@@ -609,7 +609,7 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc = mustPulseScan(t, root)
+	sc = mustBoardScan(t, root)
 	if w := walkDocket(sc, entries, []ownedPRChecks{p}); w.Picked() == nil || !w.Picked().Repair || w.Summary() != "next: moe/fix-ci (CI repair)" {
 		t.Fatalf("note on a green PR: %+v, want an admitted follow-up", w.Items)
 	}
@@ -627,7 +627,7 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 	}
 
 	// The same note, still pending after a failed ride, is spent.
-	sc = mustPulseScan(t, root)
+	sc = mustBoardScan(t, root)
 	if _, hold := ciRepairEligibility(sc, p); hold != "PR has no current actionable failure and no unused operator note" {
 		t.Fatalf("spent note re-admitted: %q", hold)
 	}
@@ -643,7 +643,7 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 	if _, err := input.Add(root, "moe", "fix-ci", "One more thing"); err != nil {
 		t.Fatal(err)
 	}
-	sc = mustPulseScan(t, root)
+	sc = mustBoardScan(t, root)
 	if _, hold := ciRepairEligibility(sc, p); hold != "" {
 		t.Fatalf("second note held: %q", hold)
 	}
@@ -672,7 +672,7 @@ func TestNoteFollowUpHolds(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := tc.pr(greenPR("moe/fix-ci", "head-one"))
-			sc := mustPulseScan(t, root)
+			sc := mustBoardScan(t, root)
 			if _, hold := ciRepairEligibility(sc, p); hold != tc.want {
 				t.Fatalf("hold %q, want %q", hold, tc.want)
 			}
@@ -747,7 +747,7 @@ func TestRepairOwnerHoldFromSessionWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc := mustPulseScan(t, pulseSess.WorktreePath)
+	sc := mustBoardScan(t, pulseSess.WorktreePath)
 	sc.local = root
 	if _, hold := ciRepairEligibility(sc, p); hold != "" {
 		t.Fatalf("precondition: unowned red PR held: %q", hold)
@@ -756,7 +756,7 @@ func TestRepairOwnerHoldFromSessionWorktree(t *testing.T) {
 	holdElsewhere(t, root, "moe", "fix-ci")
 	// Negative control: left at its default, local is the worktree, and
 	// the guard reads as free.
-	if _, hold := ciRepairEligibility(mustPulseScan(t, pulseSess.WorktreePath), p); hold != "" {
+	if _, hold := ciRepairEligibility(mustBoardScan(t, pulseSess.WorktreePath), p); hold != "" {
 		t.Fatalf("worktree scan without a canonical local root saw a hold: %q", hold)
 	}
 	if _, hold := ciRepairEligibility(sc, p); !strings.HasPrefix(hold, "run is owned by an active moe invocation") {

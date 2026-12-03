@@ -19,7 +19,7 @@ func runServePause(args []string, stdout, stderr io.Writer) int {
 	if args[0] == "status" {
 		s, err = overrides.Read(root)
 	} else {
-		s, err = overrides.SetSweepsPaused(root, args[0] == "pause", nil)
+		s, err = overrides.SetRidesPaused(root, args[0] == "pause", nil)
 	}
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)

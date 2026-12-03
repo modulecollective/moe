@@ -27,17 +27,17 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 		if strings.Contains(body, `id="serve-pause"`) || strings.Contains(body, `action="/serve/`) {
 			t.Fatalf("board rendered a pause control: %s", body)
 		}
-		if board := strings.ToLower(htmlSection(t, body, `id="board-status" data-live>`, "</p>")); strings.Contains(board, "armed") || strings.Contains(board, "automatic sweep") {
+		if board := strings.ToLower(htmlSection(t, body, `id="board-status" data-live>`, "</p>")); strings.Contains(board, "armed") || strings.Contains(board, "docket ride") {
 			t.Fatalf("board status repeats serve's state: %s", board)
 		}
 		status := strings.ToLower(htmlSection(t, getBody(t, s, "/serve"), `id="serve-status" data-live>`, "</p>"))
-		for _, want := range []string{"armed", "next sweep"} {
+		for _, want := range []string{"armed", "next ride"} {
 			if !strings.Contains(status, want) {
 				t.Fatalf("serve status missing %q: %s", want, status)
 			}
 		}
 		if pause == "" {
-			if strings.Contains(status, "automatic sweep") {
+			if strings.Contains(status, "docket ride") {
 				t.Fatalf("serve status reported inactive pause: %s", status)
 			}
 		} else if strings.Count(status, strings.ToLower(pause)) != 1 {
@@ -50,7 +50,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	}
 	assertBoard("")
 	sw := sweeps(getBody(t, s, "/serve"))
-	for _, want := range []string{"Automatic sweeps", `role="switch" aria-checked="true"`, `action="/serve/pause"`, `name="revision" value="0"`, "Serve starts a sweep when a project has new work."} {
+	for _, want := range []string{"Docket rides", `role="switch" aria-checked="true"`, `action="/serve/pause"`, `name="revision" value="0"`, "Serve rides the next eligible docket entry."} {
 		if !strings.Contains(sw, want) {
 			t.Fatalf("/serve sweeps lacks %s: %s", want, sw)
 		}
@@ -64,7 +64,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 		t.Fatalf("pause: %d %s", r.Code, r.Body.String())
 	}
 	state, err := overrides.Read(root)
-	if err != nil || !state.SweepsPaused {
+	if err != nil || !state.RidesPaused {
 		t.Fatalf("state: %+v %v", state, err)
 	}
 	head := gittest.HeadSHA(t, root)
@@ -73,7 +73,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	}
 	stale := postForm(t, s, "/serve/unpause", "revision=0")
 	retry := htmlSection(t, stale.Body.String(), `<main class="main" id="main">`, "</main>")
-	if stale.Code != http.StatusConflict || !strings.Contains(retry, "Sweep pause changed") ||
+	if stale.Code != http.StatusConflict || !strings.Contains(retry, "Ride pause changed") ||
 		!strings.Contains(retry, `action="/serve/unpause"`) || !strings.Contains(retry, `aria-checked="false"`) {
 		t.Fatalf("stale: %d %s", stale.Code, stale.Body)
 	}
@@ -89,10 +89,10 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 		}
 	}
 	sw = sweeps(getBody(t, s, "/serve"))
-	if !strings.Contains(sw, "Paused. A sweep that had already started still finishes.") || !strings.Contains(sw, `action="/serve/unpause"`) || !strings.Contains(sw, `aria-checked="false"`) {
+	if !strings.Contains(sw, "Paused. A ride that had already started still finishes.") || !strings.Contains(sw, `action="/serve/unpause"`) || !strings.Contains(sw, `aria-checked="false"`) {
 		t.Fatalf("paused view: %s", sw)
 	}
-	if nav := getBody(t, s, "/serve?live=1"); !strings.Contains(nav, "Sweeps paused") {
+	if nav := getBody(t, s, "/serve?live=1"); !strings.Contains(nav, "Rides paused") {
 		t.Fatalf("nav status lacks the pause: %s", nav)
 	}
 	revision := htmlSection(t, retry, `name="revision" value="`, `"`)
@@ -101,7 +101,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	}
 	assertBoard("")
 	// A remote write appears without a new server, and reading commits nothing.
-	state, err = overrides.SetSweepsPaused(root, true, nil)
+	state, err = overrides.SetRidesPaused(root, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, overrides.FileName), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	const unavailable = "automatic sweep pause unavailable"
+	const unavailable = "docket ride pause unavailable"
 	assertBoard(unavailable)
 	if sw := sweeps(getBody(t, s, "/serve")); !strings.Contains(sw, " disabled>") {
 		t.Fatalf("malformed state left the switch live: %s", sw)
@@ -125,7 +125,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	if r := postForm(t, s, "/serve/unpause", "revision=3"); r.Code != http.StatusInternalServerError {
 		t.Fatalf("malformed write: %d", r.Code)
 	}
-	if gate := s.children.sweepActive(); gate {
+	if gate := s.children.rideActive(); gate {
 		t.Fatal("control spawned a child")
 	}
 }
@@ -138,7 +138,7 @@ type pauseDuringDue struct {
 
 func (g *pauseDuringDue) Due(log io.Writer) []HeartbeatDecision {
 	decisions := g.fakeHeartbeat.Due(log)
-	if _, err := overrides.SetSweepsPaused(g.root, true, nil); err != nil {
+	if _, err := overrides.SetRidesPaused(g.root, true, nil); err != nil {
 		g.t.Fatal(err)
 	}
 	return decisions
@@ -150,10 +150,10 @@ func TestPauseDuringDueWinsFinalAdmission(t *testing.T) {
 	gate := &pauseDuringDue{fakeHeartbeat: &fakeHeartbeat{due: []string{"alpha"}}, root: root, t: t}
 	s := newTestServer(t, Options{Root: root, MoeBin: bin, Heartbeat: gate})
 	s.heartbeatTick()
-	if gate.dispatchingCount() != 0 || argv() != "" || len(gate.sweptList()) != 0 {
+	if gate.dispatchingCount() != 0 || argv() != "" || len(gate.rideEndedList()) != 0 {
 		t.Fatal("pause during evaluation admitted a child")
 	}
-	if lines := tickLines(s); !strings.Contains(strings.Join(lines, " "), "automatic sweeps paused") {
+	if lines := tickLines(s); !strings.Contains(strings.Join(lines, " "), "docket rides paused") {
 		t.Fatalf("pause verdict missing: %v", lines)
 	}
 	// Paused ticks are normal pacing and continue read-only evaluation.
@@ -168,7 +168,7 @@ func TestPauseDuringDueWinsFinalAdmission(t *testing.T) {
 	}
 }
 
-func TestPauseLetsAdmittedSweepFinishAndHoldsNext(t *testing.T) {
+func TestPauseLetsAdmittedRideFinishAndHoldsNext(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	gate := &fakeHeartbeat{due: []string{"alpha"}}
 	// The child writes its start before waiting on an explicit release. No
@@ -185,20 +185,20 @@ func TestPauseLetsAdmittedSweepFinishAndHoldsNext(t *testing.T) {
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o644); s.children.shutdown(context.Background(), io.Discard) })
 	s.heartbeatTick()
 	waitFor(t, "admitted child", func() bool { _, err := os.Stat(started); return err == nil })
-	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := overrides.SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
 		s.heartbeatTick()
 	}
-	if gate.dispatchingCount() != 1 || len(gate.sweptList()) != 0 {
+	if gate.dispatchingCount() != 1 || len(gate.rideEndedList()) != 0 {
 		t.Fatal("paused running sweep replaced/cancelled")
 	}
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	waitForSweepSettled(t, s)
-	if got := gate.sweptList(); len(got) != 1 {
+	waitForRideSettled(t, s)
+	if got := gate.rideEndedList(); len(got) != 1 {
 		t.Fatalf("swept = %v, want one sweep", got)
 	}
 	if !gate.cleanList()[0] {
@@ -208,14 +208,14 @@ func TestPauseLetsAdmittedSweepFinishAndHoldsNext(t *testing.T) {
 	if gate.dispatchingCount() != 1 {
 		t.Fatal("paused next child admitted")
 	}
-	if _, err := overrides.SetSweepsPaused(root, false, nil); err != nil {
+	if _, err := overrides.SetRidesPaused(root, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if gate.dispatchingCount() != 1 {
 		t.Fatal("unpause forced dispatch")
 	}
 	s.heartbeatTick()
-	waitFor(t, "ordinary unpaused tick", func() bool { return len(gate.sweptList()) == 2 })
+	waitFor(t, "ordinary unpaused tick", func() bool { return len(gate.rideEndedList()) == 2 })
 	if gate.dispatchingCount() != 2 {
 		t.Fatal("unpause did not permit next tick")
 	}
@@ -226,7 +226,7 @@ func TestPauseAndBackoffRemainIndependent(t *testing.T) {
 	bin, _ := argvRecorder(t, 0)
 	gate := &fakeHeartbeat{due: []string{"alpha"}}
 	s := newTestServer(t, Options{Root: root, MoeBin: bin, Heartbeat: gate})
-	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := overrides.SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	s.heartbeat.record(DocketSubject, true)
@@ -235,7 +235,7 @@ func TestPauseAndBackoffRemainIndependent(t *testing.T) {
 	if gate.dispatchingCount() != 0 {
 		t.Fatal("paused tick dispatched")
 	}
-	if _, err := overrides.SetSweepsPaused(root, false, nil); err != nil {
+	if _, err := overrides.SetRidesPaused(root, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	s.heartbeatTick()
@@ -243,8 +243,8 @@ func TestPauseAndBackoffRemainIndependent(t *testing.T) {
 		t.Fatal("unpause reset backoff")
 	}
 	s.heartbeatTick()
-	waitForSweepSettled(t, s)
-	if got := gate.sweptList(); len(got) != 1 {
+	waitForRideSettled(t, s)
+	if got := gate.rideEndedList(); len(got) != 1 {
 		t.Fatalf("swept = %v, want one sweep", got)
 	}
 	// A malformed record also holds final admission without changing completion.
@@ -257,7 +257,7 @@ func TestPauseAndBackoffRemainIndependent(t *testing.T) {
 	}
 }
 
-func TestPausePreservesAdoptedRexSweep(t *testing.T) {
+func TestPausePreservesAdoptedRexRide(t *testing.T) {
 	fake := newFakeRex(t)
 	fake.reply("whoami", `{"instance_id":"i-1"}`, 0)
 	fake.reply("version", `{"api_revision":8}`, 0)
@@ -281,7 +281,7 @@ func TestPausePreservesAdoptedRexSweep(t *testing.T) {
 	if !ok {
 		t.Fatal("sweep not adopted")
 	}
-	if _, err := overrides.SetSweepsPaused(root, true, nil); err != nil {
+	if _, err := overrides.SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -296,7 +296,7 @@ func TestPausePreservesAdoptedRexSweep(t *testing.T) {
 	fake.release("wait")
 	waitFor(t, "adopted completion during pause", c.isSettled)
 	waitRexWorkers(t, testRex(s.children))
-	if got := gate.sweptList(); len(got) != 1 {
+	if got := gate.rideEndedList(); len(got) != 1 {
 		t.Fatalf("adopted completion recorded %d times, want once", len(got))
 	}
 	s.heartbeatTick()
@@ -322,7 +322,7 @@ func TestPauseHoldsWithoutClockAndLegacyRecordIsIgnored(t *testing.T) {
 	if gate.dispatchingCount() != 0 {
 		t.Fatal("old pause admitted a sweep")
 	}
-	if _, err := overrides.SetSweepsPaused(root, false, nil); err != nil {
+	if _, err := overrides.SetRidesPaused(root, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "serve-pause.json")); !os.IsNotExist(err) {
@@ -330,7 +330,7 @@ func TestPauseHoldsWithoutClockAndLegacyRecordIsIgnored(t *testing.T) {
 	}
 	gittest.WriteAndCommit(t, root, "serve-pause.json", "{\"revision\":3,\"expires_at\":\"2099-01-01T00:00:00Z\"}\n", "legacy pause again")
 	s.heartbeatTick()
-	waitForSweepSettled(t, s)
+	waitForRideSettled(t, s)
 	if gate.dispatchingCount() != 1 {
 		t.Fatal("legacy record held admission")
 	}

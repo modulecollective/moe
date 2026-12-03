@@ -33,8 +33,6 @@ func TestEndpointLivesWithExecutionOwnership(t *testing.T) {
 	root, _ := controlFixture(t)
 	t.Setenv(envLaunchHost, "local-pty")
 	t.Setenv(envServeLaunch, "heartbeat:moe/1@t")
-	currentSweep = "moe/pulse-one"
-	t.Cleanup(func() { currentSweep = "" })
 
 	rel, err := ownRun(root, "moe", "change-auth", true)
 	if err != nil {
@@ -44,7 +42,7 @@ func TestEndpointLivesWithExecutionOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := runsock.Origin{Sweep: "moe/pulse-one", Host: "local-pty", ServeLaunch: "heartbeat:moe/1@t"}
+	want := runsock.Origin{Host: "local-pty", ServeLaunch: "heartbeat:moe/1@t"}
 	if st.Origin != want || st.Workflow != "sdlc" || st.Phase != runsock.PhaseAdmission {
 		t.Fatalf("status = %+v", st)
 	}

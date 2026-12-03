@@ -17,14 +17,13 @@ import (
 // predicate keys both surfaces so a workflow can't be half-wired: a
 // workflow that registers a cascade dispatcher gets the full
 // vocabulary everywhere at once, and one that shouldn't (perpetual
-// chat, machine-paced pulse) declares that once — SetPerpetual /
-// SetMachinePaced — and is excluded everywhere at once.
+// chat) declares that once — SetPerpetual — and is excluded everywhere
+// at once.
 //
-// The rule: a registered cascade dispatcher, and neither perpetual nor
-// machine-paced. A dispatcher is the "has a stage ladder to walk"
-// signal; the two exclusions are the principled non-participants (chat
-// is perpetual — "ship" is meaningless; pulse is machine-minted and
-// machine-driven). Everything else is an operator-paced workflow an
+// The rule: a registered cascade dispatcher, and not perpetual. A
+// dispatcher is the "has a stage ladder to walk" signal; chat is the
+// principled non-participant (it is perpetual — "ship" is meaningless).
+// Everything else is an operator-paced workflow an
 // operator opens and rides to a terminal state.
 func operatorCascades(workflow string) bool {
 	if lookupCascadeDispatcher(workflow) == nil {
@@ -34,7 +33,7 @@ func operatorCascades(workflow string) bool {
 	if err != nil {
 		return false
 	}
-	return !wf.Perpetual() && !wf.MachinePaced()
+	return !wf.Perpetual()
 }
 
 // cascadeUnavailableReason names why a workflow can't cascade, for the
@@ -46,9 +45,6 @@ func cascadeUnavailableReason(workflow string) string {
 	if wf, err := LookupWorkflow(workflow); err == nil {
 		if wf.Perpetual() {
 			return workflow + " is perpetual — there is no ship to cascade to"
-		}
-		if wf.MachinePaced() {
-			return workflow + " is machine-paced — moe opens and drives its runs, not you"
 		}
 	}
 	return fmt.Sprintf("workflow %q has no cascade — open without a cascade flag and drive the stages yourself", workflow)

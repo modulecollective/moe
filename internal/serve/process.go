@@ -108,8 +108,8 @@ func (cs *children) get(id string) (*child, bool) {
 	return c, ok
 }
 
-// sweepActive reports whether any heartbeat sweep has yet to settle.
-func (cs *children) sweepActive() bool {
+// rideActive reports whether any heartbeat sweep has yet to settle.
+func (cs *children) rideActive() bool {
 	cs.mu.RLock()
 	defer cs.mu.RUnlock()
 	for id, c := range cs.all {

@@ -121,7 +121,7 @@ func TestHeartbeatPublishesPRStatesForAnUndocketedRun(t *testing.T) {
 	g := newHeartbeatGate(root)
 
 	d := decisionFor(t, g.Due(io.Discard), "moe")
-	if d.Sweep || d.Held || d.Reason != "" {
+	if d.Ride || d.Held || d.Reason != "" {
 		t.Fatalf("undocketed verdict = %+v", d)
 	}
 	want := []serve.PRState{{Run: "moe/fix-ci", PR: repairURL, CI: serve.PRCIFailed}}
@@ -134,7 +134,7 @@ func TestHeartbeatPublishesPRStatesForAnUndocketedRun(t *testing.T) {
 	for range 2 {
 		// Nothing to show: the project drops out of the account.
 		for _, d := range g.Due(io.Discard) {
-			if d.Project == "moe" || d.Sweep {
+			if d.Project == "moe" || d.Ride {
 				t.Fatalf("green undocketed verdict = %+v", d)
 			}
 		}

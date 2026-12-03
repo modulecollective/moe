@@ -69,8 +69,8 @@ type navRecentVM struct {
 type navServeVM struct {
 	State  string // "Armed" or "Unarmed"
 	Dot    string // status dot class
-	Detail string // "Next sweep 4m"
-	Paused string // "Sweeps paused"
+	Detail string // "Next ride 4m"
+	Paused string // "Rides paused"
 	Agent  string // "Claude default" while a global default is set
 }
 
@@ -183,8 +183,8 @@ func (s *Server) navServe(now time.Time) navServeVM {
 	vm := navServeVM{State: "Unarmed", Dot: "dot-idle"}
 	if panel.Armed {
 		vm.State, vm.Dot = "Armed", "dot-live"
-		if panel.NextSweep != "" {
-			vm.Detail = "Next sweep " + panel.NextSweep
+		if panel.NextRide != "" {
+			vm.Detail = "Next ride " + panel.NextRide
 		}
 	}
 	if ex := serveExceptions(panel); len(ex) > 0 {
@@ -192,7 +192,7 @@ func (s *Server) navServe(now time.Time) navServeVM {
 		vm.Detail = strings.TrimPrefix(vm.Detail+" · ", " · ") + sentence(strings.Join(ex, " · "))
 	}
 	if panel.Pause.Active {
-		vm.Paused = "Sweeps paused"
+		vm.Paused = "Rides paused"
 		vm.Dot = "dot-warn"
 	}
 	if a := defaultAgentView(s.opts.Root); a.Current != "reset" && a.Current != "" {

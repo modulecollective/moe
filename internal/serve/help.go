@@ -12,9 +12,9 @@ var tips = map[string]string{
 	// Run controls (internal/runcontrol's kinds).
 	"pause":   "Stop this run after its current step. It stays stopped until you resume it.",
 	"handoff": "Stop this run after its current step so you can take it over in a terminal. This page then shows the command to continue it.",
-	"park":    "Ask the agent to stop after its current step. The run is not held, so a later sweep may pick it up again.",
+	"park":    "Ask the agent to stop after its current step. The run is not held, so a later docket ride may pick it up again.",
 	"finish":  "Run the remaining stages unattended and ship. Takes effect after the current step; does not start an idle run.",
-	"resume":  "Let this run continue. It starts again at the next sweep, not right away.",
+	"resume":  "Let this run continue. It starts again at the next docket ride, not right away.",
 
 	"hold-merge":    "Keep this run's PR from merging automatically until you release it.",
 	"release-merge": "Let this run's PR merge automatically again.",

@@ -15,9 +15,9 @@ import (
 // owned PRs (a pushed sdlc run with a recorded MoE-PR) awaits merge: the
 // operator wants that PR landed before new work builds on the main it was
 // meant to fix. Journal-derived — reconcile flips a merged or closed PR's
-// run off pushed — so it lifts on the sweep that sees the merge. The PR's
+// run off pushed — so it lifts on the tick that sees the merge. The PR's
 // own repair goes through ciRepairEligibility, not this floor.
-func openPRHold(sc *pulseScan, md *run.Metadata) string {
+func openPRHold(sc *boardScan, md *run.Metadata) string {
 	var held []string
 	for _, other := range sc.mds {
 		if other.Project != md.Project || other.ID == md.ID || other.Workflow != sdlcWorkflow || other.Status != run.StatusPushed {
@@ -37,7 +37,7 @@ func openPRHold(sc *pulseScan, md *run.Metadata) string {
 // kickFloorHold asks the floor about one run and returns why it is held,
 // or "" if it clears. An open owned PR in the project comes first: it is
 // the project's, whatever this run's state.
-func kickFloorHold(root, key string, sc *pulseScan) string {
+func kickFloorHold(root, key string, sc *boardScan) string {
 	md := sc.byKey[key]
 	if md == nil || md.Status != run.StatusInProgress {
 		return "has already settled — skipping"
@@ -80,7 +80,7 @@ func pendingInputOnRun(root string, md *run.Metadata) bool {
 }
 
 // rootDesignSettled reports whether md's design is settled — the one
-// structural readiness fact the kick admits on. "Parked at code, human
+// structural readiness fact the floor admits an undocketed run on. "Parked at code, human
 // runs are good to go" passes; an operator-promoted sketch still
 // waiting at design with only its seed does not. Three legs, any of:
 //
@@ -89,32 +89,22 @@ func pendingInputOnRun(root string, md *run.Metadata) bool {
 //     least as recent as it, or a downstream stage's turn. So this leg
 //     is exactly "the operator advanced it, or real downstream work
 //     exists" — and a run whose design merely closed still reads as
-//     waiting at design, which preserves AdvancedTo's "a canvas merely
-//     complete is not consent to proceed" by mechanism rather than by a
-//     kick-side special case. The staleness rule (a marker out-dated by
+//     waiting at design, which keeps "a canvas merely complete is not
+//     consent to proceed" by mechanism rather than by a floor-side
+//     special case. The staleness rule (a marker out-dated by
 //     a re-edit) is inherited the same way.
 //   - **Machine-minted** (SpawnedBy) — the seed is a design baked by
-//     the spawning run. Except a design-only spawn, whose seed is a
-//     brief the spawner explicitly declined to bake: that run settles
-//     through the past-first leg above, exactly the way an operator's
-//     own `--from-idea` run does. Narrowing this leg rather than
-//     deleting it keeps the decided behaviour for ordinary spawns —
-//     the alternative, "spawned *and* no design turn yet", would
-//     start holding every spawn whose ride broke after design.
+//     the spawning run. The alternative, "spawned *and* no design turn
+//     yet", would hold every spawn whose ride broke after design.
 //   - **Chore-rooted** — the seed is the chore's operator-authored
 //     prompt.md, so standing intent is a settled design by
 //     construction. Its own leg because openChoreInProcess is the one
-//     machine-open path that stamps no SpawnedBy, and it can't be made
-//     to: autoOpenDueChores runs before the pulse run is minted, and a
-//     nomination landing on an already-open chore run inherits the old
-//     open commit.
+//     machine-open path that stamps no SpawnedBy: a chore run has no
+//     spawning run to name.
 //
-// An empty ladder (the `chain` workflow's placeholder head) is never
-// past-first. A root with nothing left to run is past-first by the same
-// comparison and reports its own reason downstream — a terminal one has
-// already fallen to the settled-thread guard above, and a live one owes
-// its ride only its members, which is chainKickRun's nothing-pending
-// branch to say.
+// An empty ladder (a retired workflow) is never past-first. A root with
+// nothing left to run is past-first by the same comparison and reports
+// its own reason downstream.
 //
 // turnClosed is the caller's reporting bit and only means anything when
 // settled is false: it says a first-stage work-turn has landed, so the
@@ -157,8 +147,8 @@ func rootDesignSettled(root string, md *run.Metadata, idx *run.JournalIndex) (se
 
 // reapHeldReason names why a run whose last machine turn was reaped is
 // still held, in the one vocabulary every surface that reports the hold
-// uses: the kick's skip line on stderr, the `## Kick` section it
-// renders, and the chain-state block's annotation. Returns "" when the
+// uses: the docket walk's reason, merge holds and CI repair's
+// eligibility. Returns "" when the
 // thread's latest operator touch has released it, or when the run
 // carries no tombstone at all.
 //
@@ -175,7 +165,7 @@ func rootDesignSettled(root string, md *run.Metadata, idx *run.JournalIndex) (se
 // An unparseable At holds. It is the operator's brake, and the
 // fail-open direction the rest of the kick takes would spend a stage
 // turn in exactly the wrong place; the parse problem rides in the
-// phrase so the skip line says what is wrong with the note.
+// phrase so the walk's reason says what is wrong with the note.
 func reapHeldReason(md *run.Metadata, touched time.Time) string {
 	if md == nil || md.Reaped == nil {
 		return ""

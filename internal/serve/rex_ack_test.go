@@ -78,7 +78,7 @@ func TestRexAcknowledgedFailureSurvivesRestarts(t *testing.T) {
 		t.Fatal("failed screen was not acknowledged and retained")
 	}
 	testRex(s.children).cancel()
-	sentinel := sweepRunPath(root, DocketSubject)
+	sentinel := rideRunPath(root, DocketSubject)
 	if err := os.WriteFile(sentinel, []byte("sentinel\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestRexAcknowledgedFailureSurvivesRestarts(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitRexWorkers(t, testRex(restarted.children))
-		if len(restarted.children.all) != 0 || fake.count("wait ") != before || len(freshGate.sweptList()) != 0 || len(restarted.heartbeat.fails) != 0 || len(restarted.heartbeat.skip) != 0 {
+		if len(restarted.children.all) != 0 || fake.count("wait ") != before || len(freshGate.rideEndedList()) != 0 || len(restarted.heartbeat.fails) != 0 || len(restarted.heartbeat.skip) != 0 {
 			t.Fatal("restart adopted or accounted for an acknowledged screen")
 		}
 		if b, err := os.ReadFile(sentinel); err != nil || string(b) != "sentinel\n" {
@@ -229,7 +229,7 @@ func TestRexAcknowledgementFollowsHooksAndHoldsReplacement(t *testing.T) {
 	if fake.called("block rename") {
 		t.Fatal("acknowledged before notification returned")
 	}
-	path := sweepRunPath(s.opts.Root, DocketSubject)
+	path := rideRunPath(s.opts.Root, DocketSubject)
 	if err := os.WriteFile(path, []byte("sentinel\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +446,7 @@ func TestRexLegacyExitAcknowledgement(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitRexWorkers(t, testRex(s.children))
-	if fake.blockLabel("block:LEGACY") != "done:heartbeat:docket" || s.heartbeat.fails[DocketSubject] != 1 || len(gate.sweptList()) != 1 {
+	if fake.blockLabel("block:LEGACY") != "done:heartbeat:docket" || s.heartbeat.fails[DocketSubject] != 1 || len(gate.rideEndedList()) != 1 {
 		t.Fatal("legacy failure was not acknowledged exactly once")
 	}
 	testRex(s.children).cancel()

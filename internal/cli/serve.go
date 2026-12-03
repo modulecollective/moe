@@ -43,8 +43,8 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe serve [--addr <host[:port]>] [--port <n>] [--dynamic]")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "moe serve pause|unpause|status: global pause of new automatic sweeps.")
-		moePrintln(stderr, "An admitted sweep and its ride may finish.")
+		moePrintln(stderr, "moe serve pause|unpause|status: global pause of new docket rides.")
+		moePrintln(stderr, "A ride already started may finish.")
 		moePrintln(stderr, "These commands work with serve stopped; unpause grants no consent.")
 		moePrintln(stderr, "Runs the moe server: serves the web UI, pushes pending bureaucracy")
 		moePrintln(stderr, "journal commits to origin, and optionally runs the heartbeat with")
@@ -57,18 +57,18 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "already includes a port. Ctrl-C to stop.")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Capture forms write journal commits: create or edit an idea or intent,")
-		moePrintln(stderr, "tag work, manage a run or answer its open question. Explicit MoE requests")
+		moePrintln(stderr, "edit the docket, manage a run or answer its open question. Explicit MoE requests")
 		moePrintln(stderr, "can start guarded work through the shared conversation, armed or unarmed.")
 		moePrintln(stderr, "Whoever can reach the listener steers the machine. Reach is the only auth,")
 		moePrintln(stderr, "so whatever sits in front of the listener is the security boundary.")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "--dynamic, or a non-empty MOE_SERVE_DYNAMIC, is the standing consent")
 		moePrintln(stderr, "rung: it starts the resident automatic heartbeat. Unarmed, the")
-		moePrintln(stderr, "ticker never fires and ordinary journal steering waits for a sweep;")
-		moePrintln(stderr, "explicit MoE requests still work. Stopping serve prevents new sweeps.")
-		moePrintln(stderr, "Rex-hosted sweeps can finish independently; Ctrl-C in their Rex block")
-		moePrintln(stderr, "cancels them. Locally hosted sweeps stop with serve.")
-		moePrintln(stderr, "MOE_SERVE_NOTIFY_URL optionally sets the sweep-exit webhook.")
+		moePrintln(stderr, "ticker never fires and nothing on the docket starts;")
+		moePrintln(stderr, "explicit MoE requests still work. Stopping serve prevents new rides.")
+		moePrintln(stderr, "Rex-hosted rides can finish independently; Ctrl-C in their Rex block")
+		moePrintln(stderr, "cancels them. Locally hosted rides stop with serve.")
+		moePrintln(stderr, "MOE_SERVE_NOTIFY_URL optionally sets the ride-exit webhook.")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "The heartbeat starts only what is on the docket (`moe docket`), in")
 		moePrintln(stderr, "order. An empty docket starts nothing.")
@@ -200,7 +200,7 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 			return serveSubmitControl(root, project, runID, req)
 		},
 		// Provenance crosses the seam already resolved to display strings:
-		// the walk reads the journal index *and* the spawning pulse's
+		// the walk reads the journal index *and* a retired pulse spawner's
 		// canvas gate, and neither belongs on serve's side.
 		RunProvenance: func(project, runID string) ([]serve.ProvHop, error) {
 			return runProvenance(root, project, runID)
