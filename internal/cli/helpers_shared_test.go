@@ -70,12 +70,6 @@ func writeDeadClaim(t *testing.T, s *session.Session, machine bool) {
 	}
 }
 
-// dueProjectsPastTheWindow is the legacy helper used by cursor regressions.
-func dueProjectsPastTheWindow(t *testing.T, g *heartbeatGate) []string {
-	t.Helper()
-	return rideIDs(dueDecisions(t, g, 0))
-}
-
 func mustLoad(t *testing.T, root, projectID, slug string) *run.Metadata {
 	t.Helper()
 	md, err := run.Load(root, projectID, slug)
@@ -141,17 +135,6 @@ func rideIDs(decisions []serve.HeartbeatDecision) []string {
 		}
 	}
 	return ids
-}
-
-// reasonFor returns the gate's words for one project in a verdict set,
-// or "" when the project isn't in it at all.
-func reasonFor(decisions []serve.HeartbeatDecision, projectID string) string {
-	for _, d := range decisions {
-		if d.Project == projectID {
-			return d.Reason
-		}
-	}
-	return ""
 }
 
 // failCommits points root's core.hooksPath at a pre-commit hook that
@@ -241,18 +224,6 @@ func backdateHead(t *testing.T, root string, ago time.Duration) {
 	when := time.Now().Add(-ago).Format(time.RFC3339)
 	gittest.RunWithEnv(t, root, []string{"GIT_COMMITTER_DATE=" + when, "GIT_AUTHOR_DATE=" + when},
 		"commit", "--amend", "--no-edit", "--date="+when)
-}
-
-// heldFor reports whether one project's verdict was a hold — a sweep
-// that wanted to run and didn't. False for a project that isn't in the
-// set at all, which is the same answer as "nothing held it".
-func heldFor(decisions []serve.HeartbeatDecision, projectID string) bool {
-	for _, d := range decisions {
-		if d.Project == projectID {
-			return d.Held
-		}
-	}
-	return false
 }
 
 // commitCanvasOnSession writes and commits a canvas on the session

@@ -47,30 +47,6 @@ func commitsIn(t *testing.T, root, projectID, base, tip string) int {
 	return len(strings.Fields(out))
 }
 
-// pendingNoteText is the operator note the fixture below leaves pending
-// on the idea. Distinctive enough to find in a rendered prompt.
-const pendingNoteText = "Prefer the mechanical fix over the clever one."
-
-// promotedRunID returns the id of the sdlc run the sweep promoted — the
-// one sdlc run in the project that isn't the hand-built source.
-func promotedRunID(t *testing.T, root, sourceID string) string {
-	t.Helper()
-	mds, err := run.Scan(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var found []string
-	for _, md := range mds {
-		if md.Project == "moe" && md.Workflow == "sdlc" && md.ID != sourceID {
-			found = append(found, md.ID)
-		}
-	}
-	if len(found) != 1 {
-		t.Fatalf("sdlc runs besides %s = %v, want exactly the promoted one", sourceID, found)
-	}
-	return found[0]
-}
-
 // TestStageCommitsStampConsentOnlyInsideAWalk pins both halves of the
 // stamp rule at the emit sites a ride passes through on every hop.
 // Inside a walk the commit carries the ride level; outside one the

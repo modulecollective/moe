@@ -114,14 +114,14 @@ func TestRexWorkerJoinIncludesHeartbeatCompletion(t *testing.T) {
 	joined := rexWorkersDone(h)
 	select {
 	case <-joined:
-		t.Fatal("join returned while Swept was held")
+		t.Fatal("join returned while RideEnded was held")
 	case <-time.After(50 * time.Millisecond):
 	}
 	release()
 	select {
 	case <-joined:
 	case <-time.After(5 * time.Second):
-		t.Fatal("join did not return after Swept was released")
+		t.Fatal("join did not return after RideEnded was released")
 	}
 	if !slices.Equal(gate.cleanList(), []bool{false}) || s.heartbeat.fails[DocketSubject] != 1 || s.heartbeat.skip[DocketSubject] != 1 {
 		t.Fatalf("completion lost: clean %v, failures %v, skips %v", gate.cleanList(), s.heartbeat.fails, s.heartbeat.skip)

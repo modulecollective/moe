@@ -39,10 +39,10 @@ func TestHeartbeatReplacementWaitsForRideEnded(t *testing.T) {
 			}
 			s.heartbeatTick()
 			if current, _ := s.children.get("heartbeat:docket"); current != old {
-				t.Fatal("replaced child before Swept returned")
+				t.Fatal("replaced child before RideEnded returned")
 			}
 			if body, _ := os.ReadFile(rideRunPath(root, DocketSubject)); string(body) != "sentinel" {
-				t.Fatal("replacement cleared emit file before Swept returned")
+				t.Fatal("replacement cleared emit file before RideEnded returned")
 			}
 			release()
 			select {

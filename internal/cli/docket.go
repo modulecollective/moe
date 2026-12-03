@@ -507,7 +507,7 @@ func emitDocketRun(key string, stderr io.Writer) {
 	}
 }
 
-// docketRide is the clock's one start: the bookkeeping runPulse used to do
+// docketRide is the clock's one start: the bookkeeping the pulse used to do
 // (reconcile finished PRs, open due mechanical chores), then one walk and
 // the one pick. Exit codes are the heartbeat's: 0 for a clean ride, a park
 // or nothing to start; exitQuotaDeferred for a quota deferral; anything else

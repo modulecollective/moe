@@ -38,22 +38,6 @@ func kickStages(invs []openSdlcStageInvocation) []string {
 	return out
 }
 
-// runsWithWorkflow lists the project's in-progress runs for a workflow.
-func runsWithWorkflow(t *testing.T, root, projectID, workflow string) []string {
-	t.Helper()
-	mds, err := run.Scan(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, md := range mds {
-		if md.Project == projectID && md.Workflow == workflow && md.Status == run.StatusInProgress {
-			out = append(out, md.ID)
-		}
-	}
-	return out
-}
-
 // sdlcRuns lists the project's sdlc runs at any status.
 func sdlcRuns(t *testing.T, root, projectID string) []string {
 	t.Helper()

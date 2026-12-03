@@ -209,7 +209,7 @@ func TestRexExitReachesTheGate(t *testing.T) {
 		s.heartbeatTick()
 		waitFor(t, "the sweep to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 		if got := gate.cleanList()[0]; got != tc.wantClean {
-			t.Errorf("exit %d: Swept clean = %v, want %v", tc.code, got, tc.wantClean)
+			t.Errorf("exit %d: RideEnded clean = %v, want %v", tc.code, got, tc.wantClean)
 		}
 		c, _ := s.children.get(heartbeatChildPrefix + DocketSubject)
 		if got := c.tail(); !strings.Contains(got, "the last screen") {

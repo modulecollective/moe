@@ -188,11 +188,9 @@ func TestRepairClaimRechecksExternalState(t *testing.T) {
 	}
 }
 
-const prWakeReason = "new failing checks on an owned PR"
-
 func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 	// A clean turn that stops at its gate parks (exitParked, folded to a
-	// clean sweep by pulseRide), and so does a walk whose turns ran
+	// clean ride by combineRideExit), and so does a walk whose turns ran
 	// cleanly and found nothing to ship; a failed turn keeps its own code
 	// even when its gate would also report problems.
 	for _, tc := range []struct {
@@ -336,9 +334,9 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 
 const closedReviewCanvas = "# Review\n\n## Gate\n\n```json\n{\"status\":\"close\"}\n```\n\n## Findings\n\nThe repair already landed on default.\n"
 
-// A repair that parks at a gate reaches the sweep as a clean exit: the
-// kick says nothing past rideParked's line, and pulseRide's fold makes
-// it 0 so the heartbeat's shared backoff stays cool.
+// A repair that parks at a gate reaches the ride as a clean exit: the
+// kick says nothing past rideParked's line, and combineRideExit's fold
+// makes it 0 so the heartbeat's shared backoff stays cool.
 func TestKickCIRepairParkedIsClean(t *testing.T) {
 	f := newPushFixture(t)
 	t.Chdir(f.root)

@@ -309,25 +309,6 @@ func TestRunChoreOpenParkExcludesEveryCascadeRung(t *testing.T) {
 // These ride seedChoreRoot and the real openChoreInProcess — the same
 // pipeline `moe chore open` drives.
 
-// addCoolingChore writes a second chore into a seeded chore root and
-// stamps a recent completion, so its cooldown blocks and it evaluates
-// not-due — the same shape seedChoreRootWith gives the first chore.
-// Committed because the run-open below refuses a dirty tree.
-func addCoolingChore(t *testing.T, root, name string) {
-	t.Helper()
-	dir := filepath.Join(root, "projects", "moe", "chores", name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "chore.json"), []byte(`{"trigger":"docs/**","cooldown":"720h"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, root, "add", "-A")
-	gittest.Run(t, root, "commit", "-m", "seed a second, cooling chore")
-	gittest.Run(t, root, "commit", "--allow-empty", "-m",
-		"chore skip\n\nMoE-Chore-Skipped: moe/"+name+"\n")
-}
-
 // withFixedLocalZone swaps time.Local for an implausible half-hour
 // offset with a named abbreviation, restoring it when the test ends.
 // The offset is fractional so a UTC render can't pass by coincidence,

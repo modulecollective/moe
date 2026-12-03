@@ -96,28 +96,6 @@ func settleRun(t *testing.T, root, projectID, id, status string, when time.Time)
 	})
 }
 
-// promoteIdea promotes projectID/idea into an sdlc run and returns its id.
-func promoteIdea(t *testing.T, root, projectID, idea string, when time.Time) string {
-	t.Helper()
-	t.Setenv("MOE_HOME", root)
-	var out bytes.Buffer
-	atTime(t, when, func() {
-		if code := runNew("sdlc", []string{"--from-idea", projectID + "/" + idea, "--park"}, &out, &out); code != 0 {
-			t.Fatalf("promote %s: %d %s", idea, code, &out)
-		}
-	})
-	sc, ok := newBoardScan(root)
-	if !ok {
-		t.Fatal("scan failed")
-	}
-	to := sc.idx.PromotedTo[projectID+"/"+idea]
-	if to == "" {
-		t.Fatalf("no promotion recorded for %s: %s", idea, &out)
-	}
-	_, id, _ := strings.Cut(to, "/")
-	return id
-}
-
 // seedOwner opens an in-progress run without touching its project.json.
 func seedOwner(t *testing.T, root, projectID, id, workflow string) {
 	t.Helper()

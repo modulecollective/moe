@@ -26,7 +26,7 @@ type fakeHeartbeat struct {
 	cleans []bool
 	passes int
 	// dispatching counts Dispatching calls; dispatchingAtRideEnded is the
-	// count each Swept saw, so a test can assert the pin preceded it.
+	// count each RideEnded saw, so a test can assert the pin preceded it.
 	dispatching            int
 	dispatchingAtRideEnded []int
 }
@@ -137,7 +137,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 }
 
 // waitForRideSettled blocks until the root sweep child has released
-// the sweep slot. Swept fires first in the child's exit bookkeeping;
+// the sweep slot. RideEnded fires first in the child's exit bookkeeping;
 // the backoff ledger and the slot release follow it, and a tick that
 // lands in between is held by the running sweep instead of cooling off
 // or retrying.
@@ -1141,7 +1141,7 @@ func (reconcileFailHost) shutdown(context.Context, io.Writer) {}
 // spawns. A held tick — host error, cool-off, occupied slot — must not
 // tell the gate to pin, or the next sweep to exit would consume a base
 // for a board it never read. A spawning tick pins exactly once, before
-// the child can exit and call Swept.
+// the child can exit and call RideEnded.
 func TestHeartbeatPinsDispatchOnlyOnSpawn(t *testing.T) {
 	t.Run("host error", func(t *testing.T) {
 		gate := &fakeHeartbeat{due: []string{"alpha"}}
@@ -1190,7 +1190,7 @@ func TestHeartbeatPinsDispatchOnlyOnSpawn(t *testing.T) {
 		gate.mu.Lock()
 		defer gate.mu.Unlock()
 		if gate.dispatching != 1 || gate.dispatchingAtRideEnded[0] != 1 {
-			t.Errorf("Dispatching = %d, seen by Swept = %v; want one call, made before the child's Swept", gate.dispatching, gate.dispatchingAtRideEnded)
+			t.Errorf("Dispatching = %d, seen by RideEnded = %v; want one call, made before the child's RideEnded", gate.dispatching, gate.dispatchingAtRideEnded)
 		}
 	})
 }

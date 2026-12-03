@@ -288,7 +288,7 @@ func (h *rexHost) shutdown(context.Context, io.Writer) { h.cancel() }
 // watched: a live one holds its project's single-flight until it exits,
 // and an exited one is consumed at once. Either way the exit runs the
 // ordinary hooks — emit file, activity, log line, webhook — and the
-// backoff ledger, but not the gate's Swept, because this serve never saw
+// backoff ledger, but not the gate's RideEnded, because this serve never saw
 // the dispatch. Done labels never report another exit. Successful
 // conversation blocks may still need retirement. The emit file is left
 // for an active job's exit to read, since

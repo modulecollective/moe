@@ -231,20 +231,6 @@ func unsettledAdmission(sc *boardScan, md *run.Metadata) bool {
 	return sc.docketed[md.Project+"/"+md.ID]
 }
 
-// firstStageDueFiling is dueFiling at the workflow's first stage.
-func firstStageDueFiling(sc *boardScan, md *run.Metadata) *filing {
-	w, err := LookupWorkflow(md.Workflow)
-	if err != nil || len(w.Stages()) == 0 {
-		return nil
-	}
-	return dueFiling(sc, md, w.Stages()[0])
-}
-
-// dueClause is the parked line's reason a run is due.
-func (f filing) dueClause() string {
-	return fmt.Sprintf("due: its gate names `%s`, %s since its last turn", f.Key(), f.How)
-}
-
 // prerequisiteResumeKickoff is the line a resumed first-stage turn's
 // headless kickoff carries: what settled, and what the re-check owes.
 // Empty when the stage is not being resumed by a settled filing.
