@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,34 +15,25 @@ import (
 	"github.com/modulecollective/moe/internal/runcontrol"
 )
 
-func TestCascadeNoShipReportsCommittedCloseWhenCloneInventoryFails(t *testing.T) {
+func TestCascadeNoShipReportsCommittedCloseWhenTeardownFails(t *testing.T) {
 	f := newPushFixture(t)
 	t.Setenv("MOE_HOME", f.root)
 	f.rewindBranchToDefault()
 	f.writeTestGate(noShipGate)
-	installCloseResourceHooks(t, f.root, f.projectID)
+	allowTeardown := installRetryableCloseResourceHooks(t, f)
 	resources := allocateCloseResources(t, f.root, f.projectID, f.runID)
-	// Preserve the unreachable fixture commit in canonical storage so
-	// recovery can reclaim the clone after the inventory obstruction is gone.
-	gittest.Run(t, filepath.Join(f.root, "projects", f.projectID, "src"), "fetch", f.clonePath, f.tipSHA+":refs/heads/preserved-fixture-tip")
-	large := filepath.Join(f.clonePath, ".moe", "inventory")
-	if err := os.Mkdir(large, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for i := range 8193 {
-		if err := os.WriteFile(filepath.Join(large, fmt.Sprint(i)), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	origin := f.originHead()
 	var out, errOut bytes.Buffer
 	code := dispatchCascade("!!", "push", f.root, f.reloadRun(), &out, &errOut)
 	assertCascadeCleanupReport(t, code, out.String(), errOut.String(),
 		"cascade tele/fix-it: push ok — run closed (no project change to ship)",
-		"cleanup failed for the retained clone of tele/fix-it:", "clone inventory limit exceeded",
+		"cleanup failed for the retained clone of tele/fix-it:", "teardown_failed: teardown exited 21",
 		"; evidence: "+filepath.Join(f.root, ".moe", "clone-reclamation", "tele", "fix-it"),
-		"`moe clone gc --apply tele/fix-it`")
+		"Retry cleanup with `moe clone gc --apply tele/fix-it`.")
+	if strings.Contains(out.String()+errOut.String(), "moe clone recover") {
+		t.Fatal("a recorded teardown failure received stopped-worker recovery advice")
+	}
 	assertCloseRecorded(t, f.root, f.projectID, f.runID, "sdlc")
 	if f.originHead() != origin || f.originHasRef("refs/heads/"+f.branch) {
 		t.Fatal("no-ship close changed the project remote")
@@ -51,16 +41,16 @@ func TestCascadeNoShipReportsCommittedCloseWhenCloneInventoryFails(t *testing.T)
 	resources.assertRetained(t)
 
 	head := gittest.HeadSHA(t, f.root)
-	if stdout, stderr, code := f.runInRoot("clone", "gc", "--apply", "tele/fix-it"); code != 1 ||
-		!strings.Contains(stdout, "tree_probe_failed") {
-		t.Fatalf("GC before clearing inventory: %d\n%s\n%s", code, stdout, stderr)
-	}
-	if err := os.RemoveAll(large); err != nil {
-		t.Fatal(err)
-	}
 	stdout, stderr, code := f.runInRoot("clone", "gc", "--apply", "tele/fix-it")
+	if code != 1 || !strings.Contains(stdout, "tele/fix-it: failed (teardown_failed) — teardown exited 21") {
+		t.Fatalf("GC before allowing teardown: %d\n%s\n%s", code, stdout, stderr)
+	}
+	t.Log(strings.TrimSpace(stdout))
+	resources.assertRetained(t)
+	writeFile(t, allowTeardown, "")
+	stdout, stderr, code = f.runInRoot("clone", "gc", "--apply", "tele/fix-it")
 	if code != 0 || !strings.Contains(stdout, "tele/fix-it: removed") {
-		t.Fatalf("GC after clearing inventory: %d\n%s\n%s", code, stdout, stderr)
+		t.Fatalf("GC after allowing teardown: %d\n%s\n%s", code, stdout, stderr)
 	}
 	t.Log(strings.TrimSpace(stdout))
 	resources.assertReleased(t)
@@ -109,9 +99,6 @@ func TestCascadeNoShipAfterReviewReportsCleanupPrerequisite(t *testing.T) {
 	}
 	gittest.Run(t, f.root, "add", script)
 	gittest.Commit(t, f.root, "Restore recorded teardown hook")
-	// The fixture rewind left the feature objects in the clone. Preserve
-	// those objects independently before asking GC to remove the clone.
-	gittest.Run(t, filepath.Join(f.root, "projects", f.projectID, "src"), "fetch", f.clonePath, f.tipSHA+":refs/heads/preserved-fixture-tip")
 	if stdout, stderr, code := f.runInRoot("clone", "gc", "--apply", "tele/fix-it"); code != 0 ||
 		!strings.Contains(stdout, "tele/fix-it: removed") {
 		t.Fatalf("GC after restoring hook: %d\n%s\n%s", code, stdout, stderr)
@@ -143,6 +130,20 @@ func TestCascadeNoShipCloseCommitFailureRemainsPushFailure(t *testing.T) {
 	resources.assertRetained(t)
 }
 
+func installRetryableCloseResourceHooks(t *testing.T, f *pushFixture) string {
+	t.Helper()
+	parent := installCloseResourceHooks(t, f.root, f.projectID)
+	script := filepath.Join(f.root, "projects", f.projectID, "hooks", devEnvTeardownDirRel, "10-resources.sh")
+	body, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\ntest -f \"$TEST_CLOSE_PARENT/allow\" || exit 21\n", 1))
+	gittest.Run(t, f.root, "add", script)
+	gittest.Commit(t, f.root, "Require a fixture file during teardown")
+	return filepath.Join(parent, "allow")
+}
+
 func TestCascadeMergeCleanupFailureCompletesFinish(t *testing.T) {
 	for _, resume := range []bool{false, true} {
 		name := "fresh"
@@ -152,15 +153,7 @@ func TestCascadeMergeCleanupFailureCompletesFinish(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newPushFixture(t)
 			t.Setenv("MOE_HOME", f.root)
-			parent := installCloseResourceHooks(t, f.root, f.projectID)
-			script := filepath.Join(f.root, "projects", f.projectID, "hooks", devEnvTeardownDirRel, "10-resources.sh")
-			body, err := os.ReadFile(script)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\ntest -f \"$TEST_CLOSE_PARENT/allow\" || exit 21\n", 1))
-			gittest.Run(t, f.root, "add", script)
-			gittest.Commit(t, f.root, "Require a fixture file during teardown")
+			allowTeardown := installRetryableCloseResourceHooks(t, f)
 			resources := allocateCloseResources(t, f.root, f.projectID, f.runID)
 			if _, err := runcontrol.Submit(f.root, f.projectID, f.runID, runcontrol.Request{ID: "finish-cleanup", Kind: runcontrol.KindFinish}); err != nil {
 				t.Fatal(err)
@@ -184,12 +177,12 @@ func TestCascadeMergeCleanupFailureCompletesFinish(t *testing.T) {
 				t.Log("commit merge record refused twice; the remote advanced but the marker stayed pending")
 				lift()
 			}
-			testMergeCleanupFinish(t, f, parent, resources)
+			testMergeCleanupFinish(t, f, allowTeardown, resources)
 		})
 	}
 }
 
-func testMergeCleanupFinish(t *testing.T, f *pushFixture, parent string, resources closeResources) {
+func testMergeCleanupFinish(t *testing.T, f *pushFixture, allowTeardown string, resources closeResources) {
 	t.Helper()
 	before := pushFromCascade
 	t.Cleanup(func() { pushFromCascade = before })
@@ -221,7 +214,7 @@ func testMergeCleanupFinish(t *testing.T, f *pushFixture, parent string, resourc
 		t.Fatalf("finish: %+v (%v)", finish, err)
 	}
 	resources.assertRetained(t)
-	writeFile(t, filepath.Join(parent, "allow"), "")
+	writeFile(t, allowTeardown, "")
 	if stdout, stderr, code := f.runInRoot("clone", "gc", "--apply", "tele/fix-it"); code != 0 ||
 		!strings.Contains(stdout, "tele/fix-it: removed") {
 		t.Fatalf("merge cleanup retry: %d\n%s\n%s", code, stdout, stderr)
@@ -246,8 +239,6 @@ func testPushStoppedWorkerRecovery(t *testing.T, mode, route string) {
 	if route == "no-ship" {
 		f.rewindBranchToDefault()
 		f.writeTestGate(noShipGate)
-		// GC needs independent retention of the now-unreachable fixture commit.
-		gittest.Run(t, filepath.Join(f.root, "projects", f.projectID, "src"), "fetch", f.clonePath, f.tipSHA+":refs/heads/preserved-fixture-tip")
 	}
 	parent := installCloseResourceHooks(t, f.root, f.projectID)
 	script := filepath.Join(f.root, "projects", f.projectID, "hooks", devEnvTeardownDirRel, "10-resources.sh")
