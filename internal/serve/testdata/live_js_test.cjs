@@ -60,7 +60,7 @@ test('liveURL keeps the query and adds live=1', () => {
 });
 
 function liveEnv() {
-  const listeners = {}; const sources = []; const dispatched = [];
+  const listeners = {}; const sources = []; const dispatched = []; const requests = [];
   let release = null;
   const env = {
     doc: {
@@ -69,40 +69,111 @@ function liveEnv() {
       dispatchEvent: e => dispatched.push(e.type),
       getElementById: () => null,
     },
-    fetches: 0,
-    fetch: () => { env.fetches++; return new Promise(resolve => { release = () => resolve({ ok: true, text: async () => '' }); }); },
+    fetch(url) {
+      requests.push(url);
+      return new Promise(resolve => {
+        release = () => resolve({ ok: true, text: async () => '' });
+      });
+    },
     parse: () => [], getSelection: () => null, location: { pathname: '/', search: '' },
     CustomEvent: class { constructor(type) { this.type = type; } },
     EventSource: class { constructor(url) { this.url = url; this.closed = false; this.on = {}; sources.push(this); }
       addEventListener(t, fn) { this.on[t] = fn; } close() { this.closed = true; } },
     setTimeout: fn => fn(),
   };
-  return { env, listeners, sources, dispatched, release: () => release && release() };
+  return { env, listeners, sources, dispatched, requests, release: () => release && release() };
 }
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test('signals during a fetch collapse into one follow-up fetch', async () => {
   const h = liveEnv(); const l = live.createLive(h.env);
   const first = l.signal('board');
   l.signal('board'); l.signal('board'); l.signal('board');
-  h.release(); await new Promise(r => setImmediate(r));
+  h.release(); await settle();
   h.release(); await first;
-  assert.equal(h.env.fetches, 2);
+  assert.equal(h.requests.length, 2);
   assert.deepEqual(h.dispatched, ['moe:board', 'moe:board', 'moe:board', 'moe:board']);
+});
+
+test('a visible stream refreshes the run actions once per interruption', async () => {
+  const h = liveEnv(); const l = live.createLive(h.env);
+  const actions = new El('actions', { live: true });
+  const fresh = new El('actions', { live: true });
+  Object.assign(h.env.doc, docOf(actions));
+  h.env.parse = () => [fresh];
+  h.env.location = { pathname: '/run/alpha/fix-it', search: '?stage=build' };
+  l.connect();
+  const [source] = h.sources;
+  source.on.open?.();
+  assert.equal(h.requests.length, 0, 'a clean open keeps the rendered page');
+  source.on.error?.();
+  source.on.error?.();
+  assert.equal(h.requests.length, 0, 'errors wait for recovery');
+  source.on.open?.();
+  assert.deepEqual(h.requests, ['/run/alpha/fix-it?stage=build&live=1']);
+  h.release(); await settle();
+  assert.equal(actions.replacedBy, fresh);
+  assert.deepEqual(h.dispatched, [], 'recovery does not dispatch a topic');
+  assert.deepEqual(h.sources, [source], 'the browser retries the same source');
+  assert.equal(source.closed, false);
+
+  source.on.open();
+  assert.equal(h.requests.length, 1, 'the first recovery consumed the interruption');
+  source.on.error();
+  source.on.open();
+  assert.equal(h.requests.length, 2, 'a later interruption also catches up');
+  h.release(); await settle();
+});
+
+test('the first open catches up after a failed initial connection', async () => {
+  const h = liveEnv(); const l = live.createLive(h.env);
+  l.connect();
+  const [source] = h.sources;
+  source.on.error?.();
+  assert.equal(h.requests.length, 0);
+  source.on.open?.();
+  assert.equal(h.requests.length, 1);
+  h.release(); await settle();
+});
+
+test('stream recovery queues one follow-up to a board fetch already in flight', async () => {
+  const h = liveEnv(); const l = live.createLive(h.env);
+  l.connect();
+  const [source] = h.sources;
+  source.on.open?.();
+  source.on.board();
+  source.on.error?.();
+  source.on.open?.();
+  assert.equal(h.requests.length, 1, 'recovery shares the active fetch');
+  h.release(); await settle();
+  assert.equal(h.requests.length, 2, 'recovery fetches again after the board response');
+  h.release(); await settle();
+  assert.equal(h.requests.length, 2);
 });
 
 test('the stream closes when hidden and reconnects with one refetch when shown', async () => {
   const h = liveEnv(); const l = live.createLive(h.env);
   l.connect();
   assert.equal(h.sources.length, 1);
-  h.env.doc.hidden = true; h.listeners.visibilitychange[0]();
-  assert.equal(h.sources[0].closed, true); assert.equal(l.connected(), false);
+  const [old] = h.sources;
+  old.on.open?.();
+  old.on.error?.();
+  h.env.doc.hidden = true;
+  old.on.open?.();
+  assert.equal(h.requests.length, 0, 'an open while hidden does not fetch');
+  old.on.error?.();
+  h.listeners.visibilitychange[0]();
+  assert.equal(old.closed, true); assert.equal(l.connected(), false);
   h.env.doc.hidden = false; h.listeners.visibilitychange[0]();
   assert.equal(h.sources.length, 2); assert.equal(l.connected(), true);
-  assert.equal(h.env.fetches, 1);
-  h.release();
+  h.sources[1].on.open?.();
+  old.on.open?.();
+  assert.equal(h.requests.length, 1);
+  h.release(); await settle();
   // A chat signal is re-dispatched and does not refetch the page.
   h.sources[1].on.chat();
-  assert.equal(h.env.fetches, 1);
+  assert.equal(h.requests.length, 1);
   assert.ok(h.dispatched.includes('moe:chat'));
 });
 

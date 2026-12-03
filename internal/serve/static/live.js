@@ -6,8 +6,9 @@
 // the operator is in (focus, a selection, an edited field) is left alone
 // until the next signal. Signals that land while a fetch runs collapse into
 // one follow-up fetch. The stream closes while the tab is hidden and
-// reconnects, with one refetch, when it shows again. Each signal is also
-// re-dispatched on the document as `moe:<topic>` for chat.
+// reconnects, with one refetch, when it shows again. A visible stream also
+// refetches once when it reopens after an error. Each signal is re-dispatched
+// on the document as `moe:<topic>` for chat.
 //
 // Also here: the theme toggle, the narrow-screen drawer, the rail, and the
 // search dropdown. Without script every one of these degrades to a link, a
@@ -92,9 +93,17 @@
     }
     function connect() {
       if (source) return;
-      source = new env.EventSource('/events');
-      source.addEventListener('board', () => signal('board'));
-      source.addEventListener('chat', () => signal('chat'));
+      const stream = new env.EventSource('/events');
+      source = stream;
+      let interrupted = false;
+      stream.addEventListener('error', () => { interrupted = true; });
+      stream.addEventListener('open', () => {
+        if (!interrupted) return;
+        interrupted = false;
+        if (source === stream && !doc.hidden) refresh();
+      });
+      stream.addEventListener('board', () => signal('board'));
+      stream.addEventListener('chat', () => signal('chat'));
     }
     function disconnect() {
       if (source) { source.close(); source = null; }

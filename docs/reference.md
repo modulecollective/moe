@@ -394,9 +394,10 @@ foot, with a search field (`/` focuses it) over runs, ideas, intents, chores,
 projects, lore, knowledge and twin docs. Settings sit on the page they govern:
 the agent default and the automatic-sweeps switch on `/serve`, mode and ship
 on each project hub. Pages update while visible over one change-signal stream
-at `/events`, re-reading their own content when the board or chat moves; a
-region you are typing or selecting in waits until you leave it. Every control
-is a plain form, so the pages work without JavaScript.
+at `/events`, re-reading their own content when the board or chat moves.
+A visible page also refreshes when its stream recovers from a connection
+error. A region you are typing or selecting in waits until you leave it. Every
+control is a plain form, so the pages work without JavaScript.
 
 Ordinary capture and control forms commit to the journal. See [MoE
 Conversation](workflows.md#moe-conversation) for what you can ask MoE to do.
