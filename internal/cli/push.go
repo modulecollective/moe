@@ -58,7 +58,9 @@ type pushRunOptions struct {
 }
 
 func watchHeadlessShip() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// A controlling terminal can hang up while an isolated Git group
+	// is still publishing. Cancel it before the ship unwinds its run lock.
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 }
 
 func pushInterrupted(ctx context.Context, stderr io.Writer) bool {

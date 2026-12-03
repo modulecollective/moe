@@ -988,13 +988,13 @@ pulse's reconcile flips to merged or closed. Every unflagged ship — bare `moe
 sdlc push`, `!!`, and the heartbeat's rides — follows the project setting.
 
 Headless ships give each run-clone fetch, branch lookup, and push one minute
-and disable Git credential prompts. Ctrl-C stops the active transfer and
-further publication. A timeout or interrupt during publication can leave the
-remote ref updated, so inspect the ref named in the error before retrying.
-If the fast-forward was already confirmed, MoE records the merge even when
-branch deletion is interrupted. Direct `moe sdlc push` and the push prompt's
-`m` and `p` choices keep foreground Git for longer transfers and credential
-entry.
+and disable Git's terminal prompts and askpass. Ctrl-C, SIGTERM, or a terminal
+hangup cancels the active transfer before the run lock is released. A timeout
+or interrupt during publication can leave the remote ref updated, so inspect
+the ref named in the error before retrying. If the fast-forward was already
+confirmed, MoE records the merge even when branch deletion is interrupted.
+Direct `moe sdlc push` and the push prompt's `m` and `p` choices keep
+foreground Git for longer transfers and credential entry.
 
 While a project has an owned PR open (a pushed sdlc run with a recorded PR),
 the heartbeat starts no other run or tagged idea there; the hold lifts when

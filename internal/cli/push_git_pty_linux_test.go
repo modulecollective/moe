@@ -14,6 +14,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/push"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runowner"
 )
 
 func TestPushGitUnderPTY(t *testing.T) {
@@ -47,7 +48,7 @@ echo 'Git verified the synthetic credentials' >&2
 			t.Setenv("GIT_TERMINAL_PROMPT", "1")
 			t.Setenv("GIT_ASKPASS", "")
 			t.Setenv("SSH_ASKPASS", "")
-			output := drivePushPTY(t, mode, f.projectID+"/"+f.runID, "", false)
+			output := drivePushPTY(t, mode, f.projectID+"/"+f.runID, pushPTYInterrupt{})
 			wantCalls := pushTransferArgs(f)
 			wantStatus, wantMain := run.StatusMerged, f.tipSHA
 			want := []string{"push inherited terminal stdin", "Git verified the synthetic credentials", "push exit: 0"}
@@ -81,19 +82,27 @@ func TestHeadlessPushInterruptUnderPTY(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, mode, transfer, diagnostic       string
+		signal                                 syscall.Signal
 		calls                                  int
 		publishedBranch, publishedMain, merged bool
 	}{
-		{"prompt branch", "prompt-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", 3, false, false, false},
-		{"PR branch lost reply", "prompt-interrupt", "pr-branch", "inspect it before retrying the PR route", 3, true, false, false},
-		{"PR creation", "direct-interrupt", "pr-create", "the PR may have been opened anyway", 3, true, false, false},
-		{"direct cascade branch", "direct-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", 3, false, false, false},
-		{"typed headless SIGTERM", "typed-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", 3, false, false, false},
-		{"initial fetch", "direct-interrupt", "fetch", "fetch origin/main: context canceled", 1, false, false, false},
-		{"advertisement", "direct-interrupt", "advertise", "advertise branch moe/fix-it", 2, false, false, false},
-		{"advance probe", "direct-interrupt", "advance", "could not determine whether origin/main advanced", 5, true, false, false},
-		{"fast-forward lost reply", "direct-interrupt", "fast-forward", "origin ref refs/heads/main may have updated", 4, true, true, false},
-		{"delete after confirmed merge", "direct-interrupt", "delete", "warning: push: delete remote branch moe/fix-it", 5, true, true, true},
+		{"prompt branch", "prompt-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", syscall.SIGINT, 3, false, false, false},
+		{"PR branch lost reply", "prompt-interrupt", "pr-branch", "inspect it before retrying the PR route", syscall.SIGINT, 3, true, false, false},
+		{"PR creation", "direct-interrupt", "pr-create", "the PR may have been opened anyway", syscall.SIGINT, 3, true, false, false},
+		{"direct cascade branch", "direct-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", syscall.SIGINT, 3, false, false, false},
+		{"typed headless SIGTERM", "typed-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", syscall.SIGTERM, 3, false, false, false},
+		{"initial fetch", "direct-interrupt", "fetch", "fetch origin/main: context canceled", syscall.SIGINT, 1, false, false, false},
+		{"advertisement", "direct-interrupt", "advertise", "advertise branch moe/fix-it", syscall.SIGINT, 2, false, false, false},
+		{"advance probe", "direct-interrupt", "advance", "could not determine whether origin/main advanced", syscall.SIGINT, 5, true, false, false},
+		{"fast-forward lost reply", "direct-interrupt", "fast-forward", "origin ref refs/heads/main may have updated", syscall.SIGINT, 4, true, true, false},
+		{"delete after confirmed merge", "direct-interrupt", "delete", "warning: push: delete remote branch moe/fix-it", syscall.SIGINT, 5, true, true, true},
+		{"hangup branch", "direct-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", syscall.SIGHUP, 3, false, false, false},
+		{"hangup typed entry", "typed-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", syscall.SIGHUP, 3, false, false, false},
+		{"hangup fast-forward", "direct-interrupt", "before-fast-forward", "origin ref refs/heads/main may have updated", syscall.SIGHUP, 4, true, false, false},
+		{"hangup deletion", "direct-interrupt", "delete", "warning: push: delete remote branch moe/fix-it", syscall.SIGHUP, 5, true, true, true},
+		{"hangup initial fetch", "direct-interrupt", "fetch", "fetch origin/main: context canceled", syscall.SIGHUP, 1, false, false, false},
+		{"hangup advertisement", "direct-interrupt", "advertise", "advertise branch moe/fix-it", syscall.SIGHUP, 2, false, false, false},
+		{"hangup advance probe", "direct-interrupt", "advance", "could not determine whether origin/main advanced", syscall.SIGHUP, 5, true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var f *pushFixture
@@ -112,6 +121,15 @@ func TestHeadlessPushInterruptUnderPTY(t *testing.T) {
 			t.Setenv("PUSH_TEST_INTERRUPT_GATE", gate)
 			t.Setenv("PUSH_TEST_INTERRUPT_LOCK", lock)
 			t.Setenv("PUSH_TEST_INTERRUPT_READY", ready)
+			release, err := os.Create(filepath.Join(dir, "release"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release.Close()
+			if err := syscall.Flock(int(release.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PUSH_TEST_INTERRUPT_RELEASE", release.Name())
 			if tc.transfer == "pr-create" {
 				t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 				writeExecutable(t, filepath.Join(dir, "gh"), `#!/bin/sh
@@ -128,15 +146,16 @@ esac
 			writeExecutable(t, gate, `#!/bin/sh
 exec 9>"$PUSH_TEST_INTERRUPT_LOCK"
 flock -xn 9 || exit 1
+exec 8>"$PUSH_TEST_INTERRUPT_RELEASE"
 touch "$PUSH_TEST_INTERRUPT_READY"
-exec sleep 30
+exec flock -x -w 30 8
 `)
 			switch tc.transfer {
-			case "branch", "delete":
+			case "branch", "before-fast-forward", "delete":
 				writeExecutable(t, filepath.Join(f.clonePath, ".git", "hooks", "pre-push"), `#!/bin/sh
 read -r local_ref local_oid remote_ref remote_oid || exit 0
 case "$PUSH_TEST_MODE:$local_ref:$remote_ref" in
-  "interrupt-branch:refs/heads/$PUSH_TEST_BRANCH:refs/heads/$PUSH_TEST_BRANCH"|"interrupt-delete:(delete):refs/heads/$PUSH_TEST_BRANCH")
+  "interrupt-branch:refs/heads/$PUSH_TEST_BRANCH:refs/heads/$PUSH_TEST_BRANCH"|"interrupt-before-fast-forward:refs/heads/$PUSH_TEST_BRANCH:refs/heads/main"|"interrupt-delete:(delete):refs/heads/$PUSH_TEST_BRANCH")
     exec "$PUSH_TEST_INTERRUPT_GATE"
     ;;
 esac
@@ -155,14 +174,42 @@ read -r old_oid new_oid ref
 `)
 			}
 			log := installPushGitShim(t, f, "interrupt-"+tc.transfer)
-			output := drivePushPTY(t, tc.mode, f.projectID+"/"+f.runID, ready, tc.mode == "typed-interrupt")
-			fd, err := os.Open(lock)
-			if err != nil {
-				t.Fatalf("open Git helper lock: %v\n%s", err, output)
+			requireHelperStopped := func() {
+				fd, err := os.Open(lock)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer fd.Close()
+				if err := syscall.Flock(int(fd.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+					t.Fatalf("Git helper still holds its lock after the owner released the run: %v", err)
+				}
 			}
-			defer fd.Close()
-			if err := syscall.Flock(int(fd.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-				t.Fatalf("Git helper still holds its lock after the owner returned: %v\n%s", err, output)
+			interrupt := pushPTYInterrupt{ready: ready, signal: tc.signal}
+			if tc.signal == syscall.SIGHUP {
+				interrupt.afterHangup = func() {
+					// Contend for the run guard immediately after hangup,
+					// while the hook is still gated and MoE may still be exiting.
+					deadline := time.Now().Add(5 * time.Second)
+					for {
+						owner, err := runowner.Acquire(f.root, f.projectID, f.runID)
+						if err == nil {
+							defer owner.Release()
+							break
+						}
+						if _, busy := errors.AsType[*runowner.BusyError](err); !busy || time.Now().After(deadline) {
+							t.Fatalf("acquire run guard after closing PTY: %v", err)
+						}
+					}
+					requireHelperStopped()
+					if err := release.Close(); err != nil {
+						t.Fatal(err)
+					}
+					t.Log("PTY closed, run guard acquired, Git helper lock free before gate released")
+				}
+			}
+			output := drivePushPTY(t, tc.mode, f.projectID+"/"+f.runID, interrupt)
+			if tc.signal != syscall.SIGHUP {
+				requireHelperStopped()
 			}
 			wantExit, wantStatus := "push exit: 130", run.StatusInProgress
 			if tc.merged {
@@ -185,8 +232,13 @@ read -r old_oid new_oid ref
 			if main := f.originHead(); main != wantMain {
 				t.Errorf("origin/main = %s, want %s", main, wantMain)
 			}
-			if exists := f.originHasRef("refs/heads/" + f.branch); exists != tc.publishedBranch {
-				t.Errorf("published branch exists = %t, want %t", exists, tc.publishedBranch)
+			branchRef := "refs/heads/" + f.branch
+			if tc.publishedBranch {
+				if tip := gittest.Output(t, f.origin, "rev-parse", branchRef); tip != f.tipSHA {
+					t.Errorf("origin/%s = %s, want %s", f.branch, tip, f.tipSHA)
+				}
+			} else if f.originHasRef(branchRef) {
+				t.Errorf("unexpected published branch %s", branchRef)
 			}
 			wantRecord := ""
 			if tc.merged {
@@ -215,7 +267,13 @@ func writeExecutable(t *testing.T, path, contents string) {
 	}
 }
 
-func drivePushPTY(t *testing.T, mode, key, interruptReady string, terminate bool) string {
+type pushPTYInterrupt struct {
+	ready       string
+	signal      syscall.Signal
+	afterHangup func()
+}
+
+func drivePushPTY(t *testing.T, mode, key string, interrupt pushPTYInterrupt) string {
 	t.Helper()
 	master, slave := cooldownPTY(t)
 	if err := syscall.SetNonblock(int(slave.Fd()), false); err != nil {
@@ -234,6 +292,17 @@ func drivePushPTY(t *testing.T, mode, key, interruptReady string, terminate bool
 		cmd.ExtraFiles = []*os.File{slave}
 		cmd.SysProcAttr.Ctty = 3
 	}
+	var transcript *os.File
+	if interrupt.signal == syscall.SIGHUP {
+		// There is no terminal to read after hangup. Keep diagnostics on a
+		// separate file while stdin still supplies the controlling terminal.
+		transcript, err = os.Create(filepath.Join(t.TempDir(), "transcript"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer transcript.Close()
+		cmd.Stdout, cmd.Stderr = transcript, transcript
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -247,24 +316,28 @@ func drivePushPTY(t *testing.T, mode, key, interruptReady string, terminate bool
 	chunks := make(chan string)
 	stopRead := make(chan struct{})
 	readDone := make(chan struct{})
-	go func() {
-		defer close(readDone)
-		defer close(chunks)
-		var buf [4096]byte
-		for {
-			n, err := master.Read(buf[:])
-			if n != 0 {
-				select {
-				case chunks <- string(buf[:n]):
-				case <-stopRead:
+	if transcript == nil {
+		go func() {
+			defer close(readDone)
+			defer close(chunks)
+			var buf [4096]byte
+			for {
+				n, err := master.Read(buf[:])
+				if n != 0 {
+					select {
+					case chunks <- string(buf[:n]):
+					case <-stopRead:
+						return
+					}
+				}
+				if err != nil {
 					return
 				}
 			}
-			if err != nil {
-				return
-			}
-		}
-	}()
+		}()
+	} else {
+		close(readDone)
+	}
 	defer func() {
 		close(stopRead)
 		_ = master.Close()
@@ -278,7 +351,7 @@ func drivePushPTY(t *testing.T, mode, key, interruptReady string, terminate bool
 	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
 	var checkReady <-chan time.Time
-	if interruptReady != "" {
+	if interrupt.ready != "" {
 		ticker := time.NewTicker(10 * time.Millisecond)
 		defer ticker.Stop()
 		checkReady = ticker.C
@@ -289,47 +362,71 @@ func drivePushPTY(t *testing.T, mode, key, interruptReady string, terminate bool
 			t.Fatal(err)
 		}
 	}
+	finish := func() string {
+		select {
+		case <-done:
+			if transcript != nil {
+				raw, err := os.ReadFile(transcript.Name())
+				if err != nil {
+					t.Fatal(err)
+				}
+				output.Write(raw)
+			}
+			if waitErr != nil {
+				t.Fatalf("PTY child: %v\n%s", waitErr, output.String())
+			}
+			return output.String()
+		case <-timer.C:
+			t.Fatal("PTY child closed terminal without exiting")
+			return ""
+		}
+	}
 	for {
 		select {
 		case <-checkReady:
-			if _, err := os.Stat(interruptReady); errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(interrupt.ready); errors.Is(err, os.ErrNotExist) {
 				continue
 			} else if err != nil {
 				t.Fatal(err)
 			}
 			checkReady = nil
-			if terminate {
+			projectID, runID, _ := strings.Cut(key, "/")
+			if busy, err := runowner.Busy(os.Getenv("MOE_HOME"), projectID, runID); err != nil || !busy {
+				t.Fatalf("expected the run guard to be held while Git waits: busy=%t, err=%v", busy, err)
+			}
+			switch interrupt.signal {
+			case syscall.SIGHUP:
+				if err := master.Close(); err != nil {
+					t.Fatal(err)
+				}
+				interrupt.afterHangup()
+				return finish()
+			case syscall.SIGTERM:
 				if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 					t.Fatal(err)
 				}
-			} else if _, err := master.Write([]byte{3}); err != nil {
-				t.Fatal(err)
+			case syscall.SIGINT:
+				if _, err := master.Write([]byte{3}); err != nil {
+					t.Fatal(err)
+				}
 			}
 		case chunk, ok := <-chunks:
 			if !ok {
-				select {
-				case <-done:
-					if waitErr != nil {
-						t.Fatalf("PTY child: %v\n%s", waitErr, output.String())
-					}
-					return output.String()
-				case <-timer.C:
-					t.Fatal("PTY child closed terminal without exiting")
-				}
+				return finish()
 			}
 			output.WriteString(chunk)
 			if answeredByPrompt && !answerSent && strings.Contains(output.String(), "run now?") {
 				send("!!")
 				answerSent = true
 			}
-			if interruptReady == "" && !answeredByPrompt && !usernameSent && strings.Contains(output.String(), "Username for ") {
+			if interrupt.ready == "" && !answeredByPrompt && !usernameSent && strings.Contains(output.String(), "Username for ") {
 				// Hold the first answer past the test deadline. A shared
 				// deadline or a background process group would block the push.
 				time.Sleep(shortPushGitBudget + 100*time.Millisecond)
 				send("probe-user")
 				usernameSent = true
 			}
-			if interruptReady == "" && !answeredByPrompt && !passwordSent && strings.Contains(output.String(), "Password for ") {
+			if interrupt.ready == "" && !answeredByPrompt && !passwordSent && strings.Contains(output.String(), "Password for ") {
 				send("probe-password")
 				passwordSent = true
 			}
