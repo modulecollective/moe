@@ -16,6 +16,11 @@ func matchingLiveRuns(root, projectID, base string) ([]*run.Metadata, error) {
 	if err != nil {
 		return nil, err
 	}
+	return liveRunsMatching(mds, projectID, base), nil
+}
+
+// liveRunsMatching is matchingLiveRuns over runs already scanned.
+func liveRunsMatching(mds []*run.Metadata, projectID, base string) []*run.Metadata {
 	var matches []*run.Metadata
 	for _, md := range mds {
 		if md.Project != projectID || (md.Status != run.StatusInProgress && md.Status != run.StatusPushed) {
@@ -25,7 +30,7 @@ func matchingLiveRuns(root, projectID, base string) ([]*run.Metadata, error) {
 			matches = append(matches, md)
 		}
 	}
-	return matches, nil
+	return matches
 }
 
 // datedSlugSuffix matches what run.Options.IDBase appends to a slug base

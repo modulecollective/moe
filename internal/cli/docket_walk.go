@@ -210,6 +210,11 @@ func ideaDocketHold(sc *boardScan, md *run.Metadata) string {
 	if hold := quotaWaitHold(sc, md); hold != "" {
 		return hold
 	}
+	// promoteDocketIdea declines beside a live run of the same slug base;
+	// the walk says so rather than pick the idea again every tick.
+	if len(liveRunsMatching(sc.mds, md.Project, md.ID)) != 1 {
+		return "has a live run beside the idea — promote or close it by hand"
+	}
 	return ""
 }
 

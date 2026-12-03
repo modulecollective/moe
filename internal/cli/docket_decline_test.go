@@ -1,0 +1,102 @@
+package cli
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/run"
+)
+
+// A reason the ride declines for must be a hold the walk reports, or the
+// declined entry is picked every tick and nothing else on the docket
+// rides. These drive the decline itself, then walk again.
+
+// A CI repair that stopped at quota journals a deferral through record;
+// the walk and the repair's own re-ask hold it until the retry time, and
+// another project's entry is the pick.
+func TestQuotaDeferredRepairIsHeldAndOthersRide(t *testing.T) {
+	root, p := pushedRepairFixture(t)
+	seedGitHubProject(t, root, "beta")
+	if _, err := run.New(root, "beta", run.Options{ID: "c", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# c\n"}}); err != nil {
+		t.Fatal(err)
+	}
+	docketRuns(t, root, "moe/fix-ci", "beta/c")
+	prs := []ownedPRChecks{p}
+
+	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/fix-ci\nbeta/c\n"), prs); w.Picked() == nil || w.Picked().Entry.Key() != "moe/fix-ci" {
+		t.Fatalf("before the deferral the repair is not the pick: %+v", w.Items)
+	}
+	q := &docketQuota{root: root}
+	d := quotaDeferral{target: run.QuotaTarget{Project: "moe", Run: "fix-ci", Stage: "code", Backend: "claude", Reason: "spent"}, retryAt: time.Now().Add(time.Hour)}
+	if err := q.record(d, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+
+	sc := mustBoardScan(t, root)
+	w := walkDocket(sc, parseEntries(t, "moe/fix-ci\nbeta/c\n"), prs)
+	if w.Picked() == nil || w.Picked().Entry.Key() != "beta/c" {
+		t.Fatalf("pick after a deferred repair: %+v", w.Items)
+	}
+	if !strings.Contains(w.Items[0].Reason, "deferred for quota until") {
+		t.Fatalf("repair reason %q", w.Items[0].Reason)
+	}
+	if _, hold := ciRepairEligibility(sc, p); !strings.Contains(hold, "deferred for quota until") {
+		t.Fatalf("the repair's re-ask does not hold it: %q", hold)
+	}
+}
+
+// The deferral commit carries its trailer and nothing the root index
+// holds; the staged change stays staged.
+func TestQuotaDeferralCommitsNothingStaged(t *testing.T) {
+	root := walkBoard(t)
+	if err := os.WriteFile(filepath.Join(root, "stray.txt"), []byte("staged\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", "stray.txt")
+	q := &docketQuota{root: root}
+	d := quotaDeferral{target: run.QuotaTarget{Project: "moe", Run: "a", Stage: "design", Backend: "claude", Reason: "spent"}, retryAt: time.Now().Add(time.Hour)}
+	if err := q.record(d, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := gittest.Output(t, root, "show", "--name-only", "--format=", "HEAD"); got != "" {
+		t.Fatalf("the deferral committed %q", got)
+	}
+	if subj := gittest.Output(t, root, "log", "-1", "--format=%s"); !strings.HasPrefix(subj, "Defer moe/a design for quota") {
+		t.Fatalf("HEAD is not the deferral: %q", subj)
+	}
+	if got := gittest.Output(t, root, "diff", "--cached", "--name-only"); got != "stray.txt" {
+		t.Fatalf("staged after the deferral: %q", got)
+	}
+	if r, ok := mustBoardScan(t, root).idx.QuotaRetries["moe/a"]; !ok || !r.NotBefore.After(time.Now()) {
+		t.Fatalf("the deferral does not read back: %+v %v", r, ok)
+	}
+}
+
+// An idea with a live run of the same slug base beside it is declined by
+// the promote; the walk holds it, and another entry is the pick.
+func TestIdeaWithALiveRunBesideItIsHeld(t *testing.T) {
+	root := walkBoard(t)
+	seedIdea(t, root, "beta", "spark")
+	if _, err := run.New(root, "beta", run.Options{ID: "spark-2026-12-01", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# spark\n"}}); err != nil {
+		t.Fatal(err)
+	}
+	docketRuns(t, root, "beta/spark", "moe/a")
+	if _, code := promoteDocketIdea(root, parseEntries(t, "beta/spark\n")[0], io.Discard, io.Discard); code != 0 {
+		t.Fatalf("decline exit %d", code)
+	}
+	if md := mustLoad(t, root, "beta", "spark"); md.Status != run.StatusInProgress {
+		t.Fatalf("the declined idea is %s", md.Status)
+	}
+	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "beta/spark\nmoe/a\n"), nil)
+	if w.Picked() == nil || w.Picked().Entry.Key() != "moe/a" {
+		t.Fatalf("pick beside a declined idea: %+v", w.Items)
+	}
+	if !strings.Contains(w.Items[0].Reason, "has a live run beside the idea") {
+		t.Fatalf("idea reason %q", w.Items[0].Reason)
+	}
+}

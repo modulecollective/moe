@@ -32,7 +32,8 @@ func quotaRetryTrailer(e run.QuotaRetry) (trailers.Block, error) {
 
 // record commits the deferral as an empty journal commit on the run. A newer
 // deferral for the same run replaces it; one whose time has passed holds
-// nothing.
+// nothing. --only keeps whatever the root index holds out of the commit:
+// the deferral carries its trailer and nothing else.
 func (q *docketQuota) record(d quotaDeferral, stderr io.Writer) error {
 	t := d.target
 	key := t.Project + "/" + t.Run
@@ -48,7 +49,7 @@ func (q *docketQuota) record(d quotaDeferral, stderr io.Writer) error {
 	block.Run, block.Project, block.Consent = t.Run, t.Project, walkConsent()
 	when := d.retryAt.Local().Format("2006-01-02 15:04:05 MST")
 	err = repolock.With(q.root, repolock.Options{Purpose: "quota-retry", Run: key}, func() error {
-		return git.Run(q.root, "commit", "--allow-empty", "-m",
+		return git.Run(q.root, "commit", "--allow-empty", "--only", "-m",
 			fmt.Sprintf("Defer %s %s for quota until %s\n\n", key, t.Stage, when)+block.String())
 	})
 	if err == nil {

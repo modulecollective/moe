@@ -61,6 +61,12 @@ func ciRepairEligibilityExcept(sc *boardScan, p ownedPRChecks, ownBranch string)
 	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[p.Run]); why != "" {
 		return nil, "is held — " + why
 	}
+	// A repair that stopped at quota journals a deferral and yields. The
+	// walk and the repair's own re-ask must both hold it, or every tick
+	// picks it again and nothing else on the docket rides.
+	if hold := quotaWaitHold(sc, md); hold != "" {
+		return nil, hold
+	}
 	if stage := openSessionStageExcept(sc.root, md, ownBranch); stage != "" {
 		return nil, "run has an open session at " + stage
 	}
