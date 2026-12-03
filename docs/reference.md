@@ -188,9 +188,10 @@ to change the standing cap on what the heartbeat may start in that project.
   PR](workflows.md#project-mode-and-ship-route).
 
 The mode is stored in `projects/<id>/project.json` (absent means `auto`; any
-other stored value reads as `paused`). Change it from the Projects index or the
-project hub. [Project mode and ship route](workflows.md#project-mode-and-ship-route)
-explains the mode's effect on the heartbeat.
+other stored value reads as `paused`). Change it on the project hub; the
+Projects index only shows it as a badge. [Project mode and ship
+route](workflows.md#project-mode-and-ship-route) explains the mode's effect on
+the heartbeat.
 
 `moe project ship <id>` displays the project's current ship route. Add a final
 value to change how a finished run lands in the project.
@@ -209,10 +210,10 @@ value to change how a finished run lands in the project.
 
 `--pr` and `--merge` on push, and `m` / `p` at the chain prompt, override the
 setting for one invocation; giving both flags is a usage error. It is stored in
-`projects/<id>/project.json` (absent means `pr`). Change it from the Projects
-index or the project hub. New registrations store `merge`; existing projects
-keep their settings. To select PRs for a new project, run
-`moe project ship <id> pr`; this removes the field.
+`projects/<id>/project.json` (absent means `pr`). Change it on the project hub;
+the Projects index only shows it as a badge. New registrations store `merge`;
+existing projects keep their settings. To select PRs for a new project, run `moe
+project ship <id> pr`; this removes the field.
 
 ## Original MoE Exchanges
 
@@ -280,21 +281,22 @@ last pulse run. [The heartbeat](workflows.md#the-heartbeat) describes the
 status line.
 
 `n` writes a note to the selected run or idea, `a` answers its open question,
-`e` edits an open
-idea or intent, and `t` reveals the run's existing Rex terminal. On an open
-idea, `g` sets the SDLC licence, `d` sets design only, and `u` clears either
-licence. Repeating a setting leaves it unchanged and creates no extra commit.
-Setting a licence launches nothing; a later sweep may pick up a tagged idea.
-These keys keep the selection and work from any pane in normal navigation; in
-editors and the command line they remain text.
+`e` edits an open idea or intent, and `t` reveals the run's existing Rex
+terminal. On an open idea, `g` sets the SDLC licence, `d` sets design only, and
+`u` clears either licence. Repeating a setting leaves it unchanged and creates
+no extra commit. Setting a licence launches nothing; a later sweep may pick up a
+tagged idea. These keys keep the selection and work from any pane in normal
+navigation; in editors and the command line they remain text.
 
-`:` opens a closed command line — `pause|handoff|park|finish|resume` for the
-selected run, `moe`, `new-idea <project>/<slug>`, `new-intent
-<project>/<slug>`, `edit`, `close`, `tag-sdlc`, `tag-design`, `untag`, the chore
-commands below, `agent`, `serve`, `terminal`, `help` and `quit` — never a shell.
-These go through the same writers as `moe input`, `moe control` and `moe
-idea|intent`, so they mean the same thing: a note reaches the run's next prompt,
-resume and tagging start nothing, and only submitting `finish` ships. `:serve
+`:` opens a closed command line — `pause|handoff|park|finish|resume` and
+`hold-merge [reason]` / `release-merge` for the selected run, `moe`, `new-idea
+<project>/<slug>`, `new-intent <project>/<slug>`, `edit`, `close`, `tag-sdlc`,
+`tag-design`, `untag`, the chore commands below, `agent`, `serve`, `terminal`,
+`help` and `quit` — never a shell. These go through the same writers as `moe
+input`, `moe control` and `moe idea|intent`, so they mean the same thing: a note
+reaches the run's next prompt, resume and tagging start nothing, and only
+submitting `finish` ships. The merge holds are the [PR
+hold](workflows.md#project-mode-and-ship-route) `moe control` sets. `:serve
 pause`, `:serve unpause` and `:serve status` control the global pause without a
 selected run.
 
@@ -439,9 +441,9 @@ establishment and reconciliation must succeed before sweeps. An incompatible
 Rex discovery reply instead requires fixing the host and restarting serve. The
 startup log, `moe ui` and `/serve` name which host is in use.
 
-The **serve** link beneath the dashboard wordmark and the PULSE status line
-both open `/serve`, which shows the ticker's status, recent decisions and
-failed sweep output tails.
+The serve status at the foot of every page's side nav opens `/serve`, which
+shows the ticker's status, recent decisions and failed sweep output tails, and
+holds the **Automatic sweeps** switch.
 
 `MOE_SERVE_NOTIFY_URL` is the other env var: set it and serve POSTs a small JSON
 body to that URL when a heartbeat sweep succeeds or fails, naming the sweep

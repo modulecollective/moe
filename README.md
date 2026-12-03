@@ -53,10 +53,14 @@ work, handing context forward, checking progress, writing down the lessons
 that should shape the next run. So coordination is what MoE automates.
 
 Run `moe serve --dynamic` and leave it. Every few minutes it looks across your
-projects for something ready to do: a recurring chore that came due, an idea
-you tagged, a run waiting for its next stage. It picks one, carries it through
-build, review and ship, and then looks again. Starting the server is your
-consent; you can pause it, or switch a project to start only what you marked.
+projects for something ready to do: a recurring chore that came due, an idea you
+tagged, a run waiting for its next stage. It picks one, carries it through
+build, review and ship, and then looks again. The `--dynamic` flag is your
+consent; plain `moe serve` runs the web UI and starts nothing on its own. You
+can pause new automatic starts everywhere, or in just one project, without
+stopping the server. [The heartbeat](docs/workflows.md#the-heartbeat) covers
+those switches, the project modes and idea tags, and what happens to work
+already under way.
 
 That is where the economics turn. Shape a few runs during the day, tag the
 ideas you want done, and step away. The server works through them one at a
@@ -103,7 +107,7 @@ relationship compound rather than to coordinate many.
 
 ## Install
 
-Requires Go 1.26+ and at least one agent backend on your `PATH`:
+Requires Go 1.26+, Git, and at least one agent backend on your `PATH`:
 [Claude Code](https://claude.com/claude-code) for `claude`, or Codex for
 `codex`.
 
@@ -121,7 +125,8 @@ moe project add <repo-url>
 ```
 
 `moe ui` is the terminal home screen: every run, idea and chore on one board,
-with the controls to steer them. MoE uses `claude` unless you choose otherwise;
+with the controls to steer them. MoE uses `claude` unless you choose otherwise.
+With only Codex installed, run `moe agent codex` once after `moe init`.
 [docs/reference.md](docs/reference.md#model-stylesheet) covers choosing a
 backend and model, and `moe help` lists every command.
 

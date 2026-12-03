@@ -311,7 +311,9 @@ outside a terminal:
 - **Automatic work beside human sessions.** The heartbeat used to hold a project
   out of a tick while anything was live in it or after a human commit there. Now
   a human session holds only its own run, and the operator who wants the machine
-  quiet says so with a journaled 24-hour pause (`9beb54d`, `f548428`).
+  quiet says so with a journaled pause, which in November expired after 24 hours
+  (`9beb54d`, `f548428`). Today's pause holds until it is lifted; see [the
+  heartbeat](workflows.md#the-heartbeat).
 - **Filings land at once.** Every successful turn harvests its followups, lore
   and twin notes as it ends, with no review screen in between (`a4cef47`).
 

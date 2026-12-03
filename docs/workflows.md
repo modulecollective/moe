@@ -379,7 +379,7 @@ dynamic consent a tagged idea waits.
 
 ```sh
 moe idea new <project>/<slug>
-moe idea edit [--chat] <project>/<slug>
+moe idea edit [--chat [--agent <name>]] <project>/<slug>
 moe idea list [--project <id>]
 moe idea log <project>/<slug>
 moe idea move <project>/<slug> <to-project>
@@ -390,14 +390,15 @@ moe idea reopen <project>/<slug>
 ```
 
 Capture uses `$EDITOR` and launches no agent. `idea edit --chat` opens an
-interactive session on the idea's own document. To read its transcript, run
-`moe idea log <project>/<slug>`. The session is document-only,
+interactive session on the idea's own document; add `--agent <name>` to run that
+one session on another backend without changing any stored setting. To read its
+transcript, run `moe idea log <project>/<slug>`. The session is document-only,
 with no project-source clone. Use the shared MoE view for questions across
 projects and `edit --chat` to sharpen one note. `moe sdlc new` accepts
 `--from-idea <project>/<slug>`, promoting the idea into a run and preserving
 lineage in the journal. `moe idea reopen <project>/<slug>` returns a directly
-closed idea to the backlog. It also reopens a promoted idea when its
-destination run has status `closed`.
+closed idea to the backlog. It also reopens a promoted idea when its destination
+run has status `closed`.
 
 `idea move` moves a committed idea between projects. Preserve or commit local
 files under the idea directory, including ignored drafts, before moving it.
@@ -429,25 +430,26 @@ intent is never promoted, never executed, never handed to an agent to advance.
 The operator writes the direction; the pulse keeps where each one stands.
 
 ```sh
-moe intent new <project>/<slug>            # park a new intent in $EDITOR
-moe intent edit [--chat] <project>/<slug>  # sharpen it — intents are living docs
-moe intent list [--project <id>]           # the open intents
-moe intent cat <project>/<slug>            # dump one to stdout
-moe intent log <project>/<slug>            # read back a --chat session
-moe intent runs <project>/<slug>           # the work linked to it, by state
-moe intent close <project>/<slug>          # satisfied or abandoned (status -> closed)
-moe intent reopen <project>/<slug>         # undo a close; links stay
+moe intent new <project>/<slug>                             # park a new intent in $EDITOR
+moe intent edit [--chat [--agent <name>]] <project>/<slug>  # sharpen it — intents are living docs
+moe intent list [--project <id>]                            # the open intents
+moe intent cat <project>/<slug>                             # dump one to stdout
+moe intent log <project>/<slug>                             # read back a --chat session
+moe intent runs <project>/<slug>                            # the work linked to it, by state
+moe intent close <project>/<slug>                           # satisfied or abandoned (status -> closed)
+moe intent reopen <project>/<slug>                          # undo a close; links stay
 ```
 
 Intents are just runs in a single-stage `intent` workflow, the same shape as
-ideas, and capture stays cheap the same way — `intent new` launches no agent.
-A project hub's `New intent` action reaches the same capture seam from a phone
-or browser: it writes the intent and returns without starting an agent.
-`intent edit --chat` opens the same document-only session `idea edit --chat`
-does, with one difference that is all prose: the agent is a scribe there. It
-types what the conversation converges on and asks the question that tightens
-the bet; it never originates direction. The canvas body is freeform markdown:
-no fields, no priority, no until-date. Parked = open.
+ideas, and capture stays cheap the same way — `intent new` launches no agent. A
+project hub's `New intent` action reaches the same capture seam from a phone or
+browser: it writes the intent and returns without starting an agent. `intent
+edit --chat` opens the same document-only session `idea edit --chat` does, with
+the same [one-session `--agent` override](#ideas) and one difference that is all
+prose: the agent is a scribe there. It types what the conversation converges on
+and asks the question that tightens the bet; it never originates direction. The
+canvas body is freeform markdown: no fields, no priority, no until-date.
+Parked = open.
 
 Where intents reach the robots:
 
@@ -850,21 +852,21 @@ reap/GC hygiene. The pause is kept in the tracked root
 [`overrides.json`](reference.md#model-stylesheet); malformed or unreadable state
 holds automatic starts and reports an error.
 
-Both surfaces show what the heartbeat is doing, in the PULSE section that opens
-the board. `moe ui` reads the snapshot serve keeps on disk and carries its
-status on the section's first line — armed or not, how long it has been up, when
-the next tick lands. The same line reports `N unpushed` while commits are
-waiting and `push failing 12m · 3 unpushed` when origin is refusing; the Console
-logs git's reason. An empty queue stays quiet. A merge, cherry-pick, revert or
-rebase stopped in the bureaucracy root reads `rebase paused` (or the operation's
-name) ahead of the queue, and the Console names the way out, because every moe
-commit refuses until it is finished or aborted. The count and the pause come
-from git at render, so they are honest about a serve that has crashed or was
-never running; the rest comes from the pusher's own record. On the web every
-page's side nav shows serve's state with the same facts, and `/serve`'s status
-line adds the uptime and host; the Board's status line leaves them to the nav
-and leads with the project counts. Pages update while visible and on return to
-the tab. Without JavaScript, reload refreshes status. The nav status links to
+Both surfaces show what the heartbeat is doing. `moe ui` opens its board with a
+PULSE section: it reads the snapshot serve keeps on disk and carries its status
+on the section's first line — armed or not, how long it has been up, when the
+next tick lands. The same line reports `N unpushed` while commits are waiting
+and `push failing 12m · 3 unpushed` when origin is refusing; the Console logs
+git's reason. An empty queue stays quiet. A merge, cherry-pick, revert or rebase
+stopped in the bureaucracy root reads `rebase paused` (or the operation's name)
+ahead of the queue, and the Console names the way out, because every moe commit
+refuses until it is finished or aborted. The count and the pause come from git
+at render, so they are honest about a serve that has crashed or was never
+running; the rest comes from the pusher's own record. On the web every page's
+side nav shows serve's state with the same facts, and `/serve`'s status line
+adds the uptime and host; the Board's status line leaves them to the nav and
+leads with the project counts. Pages update while visible and on return to the
+tab. Without JavaScript, reload refreshes status. The nav status links to
 `/serve` for the trace of recent tick decisions and failed sweep output tails.
 Repeated identical tick decisions can share one row, dated by the latest tick
 and showing the count and first occurrence (for example, `48 ticks, first 4h
@@ -929,12 +931,12 @@ retry dates inert. Pure quota deferral leaves survey cursors, PR
 acknowledgements and the failure streak where they were and sends no routine
 exit webhook. A fully clean sweep resets the failure history.
 
-PULSE on the web and in `moe ui` shows the recorded backend/model, waiting
-reason, local eligibility time and last real pulse link, including after a
-restart. At expiry it reports eligibility for a quota recheck. The countdown
-gives the next check time. A global pause or an unarmed heartbeat takes
-precedence over quota when explaining why a sweep is waiting. The web status
-refresh updates this evidence in place.
+`moe ui`'s PULSE section and the web Board's status line show the recorded
+backend/model, waiting reason, local eligibility time and last real pulse link,
+including after a restart. At expiry it reports eligibility for a quota recheck.
+The countdown gives the next check time. A global pause or an unarmed heartbeat
+takes precedence over quota when explaining why a sweep is waiting. The web
+status refresh updates this evidence in place.
 
 Failure cools itself off: consecutive failed sweeps back the one sweep off
 exponentially, so a dead network or unavailable quota interface does not mint a
@@ -995,8 +997,10 @@ Recovery](reference.md#cleanup-and-recovery) for manual recovery conditions.
 
 Per project, `moe project ship <id> pr|merge` picks how a finished run lands
 there: fast-forwarded onto the default branch, or pushed as a PR that the
-pulse's reconcile flips to merged or closed. Every unflagged ship — bare `moe
-sdlc push`, `!!`, and the heartbeat's rides — follows the project setting.
+pulse's reconcile flips to merged or closed. A run's first unflagged ship — bare
+`moe sdlc push`, `!!`, or a heartbeat ride — follows the project setting. A
+follow-up cascade or CI repair on a pushed run with a recorded PR ships only to
+that PR; see [Cascades](#cascades-the-bang-vocabulary).
 
 Headless ships give each run-clone fetch, branch lookup, and push one minute
 and disable Git's terminal prompts and askpass. Ctrl-C, SIGTERM, or a terminal
@@ -1037,8 +1041,10 @@ contention. A merge request already received by GitHub can still finish.
 Per project, `moe project mode <id> paused|auto` caps what an armed heartbeat
 may start. Bangs, stage verbs, a hand-typed `moe pulse new --dynamic` and
 explicit conversation requests carry the operator's consent in every mode.
-Serve's **advance mark** records the stage you just read as done. The PULSE
-status line counts paused projects.
+Serve's **advance mark** records the stage you just read as done. Paused
+projects are counted on the PULSE line of `moe ui` and in the web side nav's
+serve status. Change a project's mode or ship route on its hub; the Projects
+index only shows both as badges.
 
 [Project mode and ship route](reference.md#project-mode-and-ship-route) lists
 each value, the per-invocation overrides and where the setting is stored.

@@ -32,10 +32,11 @@ reading canvases and transcripts. Failed-turn diagnostics are covered under
 MoE has two repos in play:
 
 - `moe/` is the Go CLI. It is a thin wrapper around `git` and the selected
-  agent backend.
+  agent backend, and it ships the workflow stage fragments and skills that
+  steer agents inside the binary.
 - `bureaucracy/` is your private operating journal: registered projects,
-  runs, stage documents, ideas, project twins, lore, hooks, and the markdown
-  fragments that steer agents. MoE finds it by reading `$MOE_HOME`, or by
+  runs and their stage documents, ideas, project twins, lore, hooks, and the
+  per-project guidance agents read. MoE finds it by reading `$MOE_HOME`, or by
   walking up from `$PWD` to a `bureaucracy.conf` marker.
 
 The bureaucracy is the journal. Target projects are registered as submodules
@@ -68,7 +69,9 @@ A run binds to a named workspace with `--workspace <project>/<name>` on `moe
 sdlc new`, `reopen`, `design`, `build` or `review`. A stage verb moves a run
 that is already under way only while its current tree holds no commits and no
 modified tracked files, since the run branch lives only there until push; the
-old tree is released once the binding lands.
+old tree is released once the binding lands. Moving off a private clone needs
+more than a clean tree; [Cleanup And
+Recovery](reference.md#cleanup-and-recovery) lists what can hold it.
 
 `moe sdlc shell <project>/<run>` drops you into the run's working tree (its
 sandbox clone or named workspace, whichever it was opened with); `moe workspace
