@@ -123,7 +123,7 @@ function storage(seed) {
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 
-async function boot({ latest, saved, search = '' }) {
+async function boot({ latest, saved, search = '', pointer }) {
   const conv = { latest };
   const ids = ['moe-form', 'moe-message', 'moe-column', 'moe-turns', 'moe-earlier', 'moe-new', 'moe-empty', 'moe-live',
     'moe-model', 'moe-primary', 'moe-error', 'moe-pending', 'moe-pending-text', 'moe-discard-retry', 'moe-skeleton'];
@@ -141,6 +141,8 @@ async function boot({ latest, saved, search = '' }) {
     createElement: tag => new Node(tag),
     createTextNode: s => text(s),
   });
+  const focusCalls = [];
+  byID['moe-message'].focus = opts => focusCalls.push(opts);
   const session = storage(saved ? { [positionKey]: JSON.stringify(saved) } : {});
   const ctx = {
     document: doc, sessionStorage: session, localStorage: storage(),
@@ -149,12 +151,13 @@ async function boot({ latest, saved, search = '' }) {
     setTimeout, clearTimeout, setInterval: () => 0, AbortController, URL, URLSearchParams, TextEncoder,
     getSelection: () => ({ isCollapsed: true }), addEventListener() {}, confirm: () => false,
   };
+  if (pointer) ctx.matchMedia = query => ({ matches: pointer === 'fine' && query === '(hover: hover) and (pointer: fine)' });
   ctx.globalThis = ctx;
   vm.runInNewContext(source, ctx);
   await settle();
   const turnIDs = () => byID['moe-turns'].children.map(n => n.dataset.turn);
   return {
-    pane, session, conv, turnIDs,
+    pane, session, conv, turnIDs, focusCalls,
     newer: byID['moe-new'],
     scrollTo(top) { pane.scrollTop = top; pane.dispatch('scroll'); },
     bottom() { pane.scrollTop = pane.scrollHeight; pane.dispatch('scroll'); },
@@ -209,4 +212,15 @@ test('a ?turn= link opens pinned and stays pinned at the bottom', async () => {
   await chat.arrive();
   assert.deepEqual(chat.turnIDs(), ['t3'], 'a pinned exchange does not start following on its own');
   assert.equal(chat.newer.hidden, false);
+});
+
+test('a fine pointer focuses the message box on load without scrolling', async () => {
+  const chat = await boot({ latest: 3, pointer: 'fine' });
+  // The call's options come from the script's realm; compare by value.
+  assert.equal(JSON.stringify(chat.focusCalls), '[{"preventScroll":true}]');
+});
+
+test('a coarse pointer leaves the message box unfocused, so no keyboard rises', async () => {
+  const chat = await boot({ latest: 3, pointer: 'coarse' });
+  assert.deepEqual(chat.focusCalls, []);
 });

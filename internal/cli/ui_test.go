@@ -1233,3 +1233,23 @@ func TestTTYFrameBufferKeepsColourGate(t *testing.T) {
 		t.Fatal("cliout.Enabled(ttyFrameBuffer{tty}) = false; buffered UI frames would render unstyled")
 	}
 }
+
+// TestInputLinesShowsAnswerHint: the terminal's open question carries the
+// derived answer hint for a spent review, and a legacy untagged question
+// renders whole with no extra line.
+func TestInputLinesShowsAnswerHint(t *testing.T) {
+	const hint = "Reply with direction for one more review turn, or close the run."
+	tagged := inputLines(uiExtra{input: input.File{Notes: []input.Entry{
+		{ID: 1, AskedBy: "moe/x", AskKind: "spent-review", Question: "Review stopped: the reviewer escalated — pick a store."},
+	}}})
+	got := strings.Join(tagged, "\n")
+	if !strings.Contains(got, "open question #1\nReview stopped: the reviewer escalated — pick a store.\n"+hint) {
+		t.Fatalf("tagged open question lines = %q, want question then hint", got)
+	}
+	legacy := inputLines(uiExtra{input: input.File{Notes: []input.Entry{
+		{ID: 1, AskedBy: "moe/x", Question: "Review stopped: cap. " + hint},
+	}}})
+	if n := strings.Count(strings.Join(legacy, "\n"), hint); n != 1 {
+		t.Fatalf("legacy question lines = %q, want the stored wording once and no added hint", legacy)
+	}
+}

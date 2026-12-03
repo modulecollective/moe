@@ -144,6 +144,8 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 .status .dot { align-self: center; }
 .status-label { font-weight: 600; }
 .status-detail { color: var(--muted); }
+.status-parts { display: inline-flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+.status-parts .run-stage { font-family: var(--mono); }
 
 .main { min-width: 0; padding: 1.25rem 1rem 3rem; }
 
@@ -280,7 +282,6 @@ section { margin-top: 1.75rem; }
 .badge-live { color: var(--live); background: color-mix(in srgb, var(--live) 14%, transparent); }
 .badge-agent { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .badge-mark { color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); font-weight: 500; }
-.row .badge-stage { font-family: var(--mono); font-weight: 500; }
 .empty { color: var(--muted); margin: .4rem 0 0; font-size: .9rem; }
 .show-more { margin-top: .5rem; }
 
@@ -357,6 +358,11 @@ form.stack button[type=submit] { justify-self: start; }
 .plain-list .prose-note { color: var(--fg); white-space: pre-wrap; flex-basis: 100%; }
 /* A run's question, under the operator's text in weight: small, muted, labelled. */
 .plain-list .input-asked { flex-basis: 100%; color: var(--muted); font-size: .8rem; white-space: pre-wrap; }
+.plain-list .input-asked.input-open { color: var(--fg); font-size: .9rem; }
+.input-hint { margin: -.2rem 0 0; color: var(--muted); font-size: .82rem; }
+.rows-stacked .input-question { color: var(--fg); white-space: pre-wrap; }
+.rows-stacked .input-asked { font-size: .8rem; white-space: pre-wrap; }
+.rows-stacked .input-sent { color: var(--fg); white-space: pre-wrap; }
 .input-asked-label { font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: .72rem; margin-right: .3rem; }
 .trace-body { flex-basis: 100%; }
 .trace-body > summary { cursor: pointer; font-size: .84rem; }

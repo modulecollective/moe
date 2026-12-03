@@ -138,16 +138,18 @@ run. After the fix, MoE re-offers the gate that blocked. `!` and `!<stage>`
 stop at the blocked gate and fall through to that prompt, or print a
 `kick back to fix` nudge when headless.
 
-Headless ship cascades (`!!` and serve's ship) kick back to `build` with
-the blocking canvas, re-dispatch review, and repeat until review passes,
-the reviewer escalates, or the run's journal holds ten review turns. To
-escalate, the reviewer sets `"escalate":true` on a blocked gate and gives a
-short plain-text `"reason"` naming the blocker or decision. On escalation
-or at the cap, MoE parks and files a question shown by `moe input list`,
-serve's input page, the dash and Rex. The question includes the reviewer's
-reason on one line when supplied, and uses generic escalation wording for
-older gates without one. Answering or adding any note releases one more
-review turn. You can also kick the run back by hand or close it.
+Headless ship cascades (`!!` and serve's ship) kick back to `build` with the
+blocking canvas, re-dispatch review, and repeat until review passes, the
+reviewer escalates, or the run's journal holds ten review turns. To escalate,
+the reviewer sets `"escalate":true` on a blocked gate and gives a short
+plain-text `"reason"` naming the blocker or decision. On escalation or at the
+cap, MoE parks and files a question shown by `moe input list`, serve's input
+page, the dash and Rex. The question is `Review stopped:` and the reason: the
+reviewer's on one line when supplied, generic escalation wording for older
+gates without one, or the cap reached. Where there is an answer box (the web
+run page, serve's input page, `moe ui`'s run details) a hint beside it says
+what a reply does. Answering or adding any note releases one more review turn.
+You can also kick the run back by hand or close it.
 
 Open the review canvas with `moe sdlc cat <project>/<run> review` for
 supporting evidence in **Findings** and **Rounds**. **Rounds** records
@@ -439,8 +441,8 @@ moe intent reopen <project>/<slug>         # undo a close; links stay
 
 Intents are just runs in a single-stage `intent` workflow, the same shape as
 ideas, and capture stays cheap the same way — `intent new` launches no agent.
-The web dashboard's `new intent` action reaches the same capture seam from a
-phone or browser: it writes the intent and returns without starting an agent.
+A project hub's `New intent` action reaches the same capture seam from a phone
+or browser: it writes the intent and returns without starting an agent.
 `intent edit --chat` opens the same document-only session `idea edit --chat`
 does, with one difference that is all prose: the agent is a scribe there. It
 types what the conversation converges on and asks the question that tightens
@@ -474,7 +476,8 @@ Where intents reach the robots:
   closes the same intent twice: after `moe intent reopen`, only the operator
   closes it again.
 - **The dash.** Open intents render in a standing `INTENTS` section above the
-  backlog, on both `moe ui` and `moe serve`, with the counts of linked work
+  backlog on `moe ui`, and at the top of each project hub on `moe serve`
+  (bureaucracy-wide ones on the `_cabinet` hub), with the counts of linked work
   open and landed and a `pulse` mark on one a pulse opened. The heading renders
   even at zero: an empty list is itself a signal that the robots are running
   unaimed. A closed intent is a finished goal and gets a `COMPLETED` row, noted
@@ -531,14 +534,14 @@ chore it is the anti-flap on a judgment that over-fires).
 Every family shares the same guards: a chore never goes due while it is cooling
 down or already has an open run.
 
-All registrations appear in CHORES between INTENTS and BACKLOG on `moe ui`, the
-web dashboard and each project hub. Due chores come first; the rest sort by
-project/name. Rows show an open run, a local cooldown eligibility time, a due
-reason, `judged — pulse decides`, or `not due`, alongside the condition or
-schedule. A judged row records no recent LLM verdict, and an eligibility time
-promises no execution time. A linked run keeps its ordinary run row;
-registrations count neither as active runs nor as backlog ideas. Project filters
-apply, while workflow filters omit registrations.
+All registrations appear in CHORES between INTENTS and BACKLOG on `moe ui`, and
+after INTENTS at the top of each project hub on the web. Due chores come first;
+the rest sort by project/name. Rows show an open run, a local cooldown
+eligibility time, a due reason, `judged — pulse decides`, or `not due`,
+alongside the condition or schedule. A judged row records no recent LLM
+verdict, and an eligibility time promises no execution time. A linked run keeps
+its ordinary run row; registrations count neither as active runs nor as backlog
+ideas. Project filters apply, while workflow filters omit registrations.
 
 Select a chore in `moe ui` to inspect its full condition or trigger/cadence,
 cooldown, last completion, cooldown eligibility, linked run, workflow and seed

@@ -53,14 +53,16 @@ type runVM struct {
 	Slug    string
 	// RunStatus is the live status block and its control forms.
 	RunStatus runStatusVM
-	// RowNote / RowWhen are the dash-row Note and (humanised) When for
-	// this run, computed the same way the dash computes them. Empty
-	// strings when the row gathered as "no row" (e.g. the run classified
-	// into BucketNone, or no GatherRunRow callback wired) — template
-	// falls back to the run status in that case.
-	RowNote               template.HTML
-	RowWhen, RowWhenTitle string
-	// Workflow is the run's workflow, shown as the status line's kind.
+	// Parts is the header's status line, composed by statusParts from the
+	// run's dash row exactly as the board's ACTIVE row is, with the state
+	// word always present. Without a row (the run classified into
+	// BucketNone, or no GatherRunRow callback wired) it carries the status
+	// and the workflow alone.
+	Parts statusPartsVM
+	// RowNote is what the dash row says beyond the parts: an ACTIVE row's
+	// Detail (PR number, close hint, lineage), any other row's Note.
+	RowNote template.HTML
+	// Workflow is the run's workflow.
 	Workflow string
 	// Status is the run's live status in the status display's words.
 	Status statusVM
@@ -650,13 +652,23 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 		Inputs:      s.gatherRunInputs(projectID, slug, md),
 		Reaped:      reapedNotice(md, now),
 	}
-	s.fillRunRow(&vm, projectID, slug, now)
+	row, hasRow := s.fillRunRow(&vm, projectID, slug)
 	vm.Provenance = s.gatherProvenance(projectID, slug)
 	vm.RunStatus = s.runStatusVM(projectID, slug)
 	vm.Slots = s.runSlots(projectID, slug, vm.NextStage, md, vm.RunStatus)
 	vm.Status = displayStatus(md.Status)
 	if c := vm.RunStatus.Control; c != nil && c.Summary != "" {
 		vm.Status = displayStatus(c.Summary)
+	}
+	if !hasRow {
+		row = dash.Row{Workflow: md.Workflow}
+	}
+	vm.Parts = statusParts(now, row, vm.Status)
+	if c := vm.RunStatus.Control; c != nil && c.StageBlocked {
+		vm.Parts.Blocked = true
+	}
+	if vm.Parts.Stage == "" {
+		vm.Parts.Stage = md.Workflow
 	}
 	vm.Composer = composerVM{Subject: id, Placeholder: "Message MoE about " + slug}
 	if md.Workflow == dash.IntentWorkflow {
@@ -713,25 +725,29 @@ func (s *Server) intentWork(key string) []intentWorkGroupVM {
 	return out
 }
 
-// fillRunRow populates RowNote / RowWhen from the dash-row lookup.
-// Errors are swallowed (logged) so a row-gather hiccup never breaks
-// the per-run page; the template falls back to the run status when the
-// row note is empty.
-func (s *Server) fillRunRow(vm *runVM, projectID, slug string, now time.Time) {
+// fillRunRow looks up the run's dash row and populates RowNote and
+// NextStage from it. Errors are swallowed (logged) so a row-gather
+// hiccup never breaks the per-run page; ok is false when there is no
+// row, and the header then shows the run status alone.
+func (s *Server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) {
 	if s.opts.GatherRunRow == nil {
-		return
+		return dash.Row{}, false
 	}
 	row, ok, err := s.opts.GatherRunRow(projectID, slug)
 	if err != nil {
 		s.logf("run row gather %s/%s: %v", projectID, slug, err)
-		return
+		return dash.Row{}, false
 	}
 	if !ok {
-		return
+		return dash.Row{}, false
 	}
-	vm.RowNote = noteHTML(row.Project, row.Note)
-	vm.RowWhen, vm.RowWhenTitle = relTime(now, row.When)
+	note := row.Note
+	if row.Bucket == dash.BucketActiveRuns {
+		note = row.Detail
+	}
+	vm.RowNote = noteHTML(row.Project, note)
 	vm.NextStage = row.Stage
+	return row, true
 }
 
 // canvasLinks enumerates the run's stage canvas files (rendered in
@@ -894,6 +910,12 @@ func (s *Server) handleNewCaptureForm(w http.ResponseWriter, r *http.Request, ki
 		s.logf("new-%s form gather: %v", kind, err)
 		http.Error(w, "new-"+kind+" form: "+err.Error(), http.StatusInternalServerError)
 		return
+	}
+	// ?project=<id> is a project hub's capture link: the name field
+	// opens holding "<id>/" so only the slug is left to type. An unknown
+	// project prefills nothing.
+	if p := r.URL.Query().Get("project"); p != "" && slices.Contains(vm.Projects, p) {
+		vm.ID = p + "/"
 	}
 	s.renderCaptureForm(w, r, vm)
 }

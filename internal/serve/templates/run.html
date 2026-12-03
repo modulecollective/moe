@@ -48,21 +48,16 @@
 {{template "run_details" .RunStatus}}
 {{template "shell_close" $.Shell}}{{end}}
 
-{{define "run_statusline"}}<p class="status-line" id="run-statusline" data-live>{{template "status" .Status}}{{if .RunStatus.Control}}{{if .RunStatus.Control.StageBlocked}} <span class="badge badge-fail">Blocked</span>{{end}}{{end}} · <span class="badge">{{.Workflow}}</span>{{with .RowNote}} · {{.}}{{end}}{{if .RowWhen}} · <time title="{{.RowWhenTitle}}">{{.RowWhen}}</time>{{end}}</p>{{end}}
+{{define "run_statusline"}}<p class="status-line" id="run-statusline" data-live>{{template "statusparts" .Parts}}{{with .RowNote}} · {{.}}{{end}}</p>{{end}}
 
 {{define "run_actions"}}<div class="action-bar" id="actions" data-live>{{range .Slots}}{{template "slot" .}}{{end}}</div>{{end}}
 
 {{define "run_inputs"}}{{if .Inputs.Any}}<section id="run-inputs" data-live>
   <div class="section-head"><h2>Input</h2></div>
   {{if .Inputs.Entries}}<ul class="plain-list">
-    {{range .Inputs.Entries}}<li>{{with .Question}}<span class="input-asked"><span class="input-asked-label">Asked</span> {{.}}</span>{{end}}{{with .Text}}<span class="prose-note">{{.}}</span>{{end}}<span class="badge">{{.State}}</span></li>{{end}}
+    {{range .Inputs.Entries}}<li>{{if .Question}}<span class="input-asked{{if .Open}} input-open{{end}}"><span class="input-asked-label">Asked</span> {{.Question}}</span>{{end}}{{with .Text}}<span class="prose-note">{{.}}</span>{{end}}<span class="badge">{{.State}}</span></li>{{end}}
   </ul>{{end}}
-  {{with .Inputs.Open}}<form method="post" action="{{$.Inputs.PostURL}}" class="input-reply">
-    <input type="hidden" name="ping" value="{{.PingID}}">
-    <label class="sr-only" for="answer-{{.PingID}}">Answer</label>
-    <textarea id="answer-{{.PingID}}" name="text" rows="3" placeholder="Answer" required></textarea>
-    <button class="btn primary" type="submit" title="{{tip "answer"}}">Answer</button>
-  </form>{{end}}
+  {{with .Inputs.Open}}{{template "answerform" .}}{{end}}
   {{if .Inputs.Live}}<form method="post" action="{{.Inputs.PostURL}}" class="input-reply">
     <label class="sr-only" for="run-note">Note for the next turn</label>
     <textarea id="run-note" name="text" rows="2" placeholder="Note for the next turn" required></textarea>

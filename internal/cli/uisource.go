@@ -647,6 +647,9 @@ func inputLines(ex uiExtra) []string {
 		if e.Open() {
 			out = append(out, fmt.Sprintf("open question #%d", e.ID))
 			out = append(out, strings.Split(e.Question, "\n")...)
+			if hint := e.AnswerHint(); hint != "" {
+				out = append(out, hint)
+			}
 			continue
 		}
 		state := "pending"

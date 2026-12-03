@@ -161,8 +161,9 @@ func TestNewChoreVMWaitingPrecedence(t *testing.T) {
 	}
 }
 
-// TestDashChoreRowsLinkToChorePage: a chore row wraps its slug in an <a>
-// pointing at the chore detail page, independently of ordinary run links.
+// TestDashChoreRowsLinkToChorePage: a chore row on the project hub wraps
+// its slug in an <a> pointing at the chore detail page, independently of
+// ordinary run links.
 func TestDashChoreRowsLinkToChorePage(t *testing.T) {
 	now := time.Now().UTC()
 	gather := func(string) ([]dash.Row, int, int, []int, error) {
@@ -170,9 +171,11 @@ func TestDashChoreRowsLinkToChorePage(t *testing.T) {
 			{Project: "alpha", Run: "readme-refresh", Note: "chore", Bucket: dash.BucketChores, When: now},
 		}, 1, 1, nil, nil
 	}
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), GatherDash: gather})
+	root := t.TempDir()
+	seedProject(t, root, "alpha")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
 	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/projects/alpha", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}

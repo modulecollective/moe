@@ -197,7 +197,7 @@ func TestReviewLoopCountErrorParks(t *testing.T) {
 	if code != 1 || len(*kicks) != 0 || !strings.Contains(stderr, "review turns could not be counted (boom)") {
 		t.Fatalf("code=%d kicks=%d stderr=%q, want a park naming the read error", code, len(*kicks), stderr)
 	}
-	want := "Review stopped: review turns could not be counted (boom). Reply with direction for one more review turn, or close the run."
+	want := "Review stopped: review turns could not be counted (boom)."
 	if open := openPings(t, root, md); len(open) != 1 || open[0].Question != want {
 		t.Fatalf("open pings = %+v, want one with %q", open, want)
 	}
@@ -233,7 +233,7 @@ func TestReviewLoopInProcessBound(t *testing.T) {
 			if !strings.Contains(stderr, "cascade: review stays blocked: "+tc.wantReason+"\n") {
 				t.Fatalf("stderr should name %q: %q", tc.wantReason, stderr)
 			}
-			wantQuestion := "Review stopped: " + tc.wantSentence + " Reply with direction for one more review turn, or close the run."
+			wantQuestion := "Review stopped: " + tc.wantSentence
 			if open := openPings(t, root, md); len(open) != 1 || open[0].Question != wantQuestion {
 				t.Fatalf("open pings = %+v, want one with %q", open, wantQuestion)
 			}
@@ -339,9 +339,13 @@ func TestSpentReviewAsksTheOperator(t *testing.T) {
 			if len(open) != 1 {
 				t.Fatalf("open pings = %+v, want one; stderr=%q", open, stderr)
 			}
-			want := "Review stopped: " + tc.reason + tc.endMark + " Reply with direction for one more review turn, or close the run."
+			want := "Review stopped: " + tc.reason + tc.endMark
 			if open[0].Question != want || open[0].FirstLine() != want || open[0].AskedBy != "tele/fix-it" || open[0].AskKind != "spent-review" {
 				t.Fatalf("ping = %+v, want spent-review question %q asked by tele/fix-it", open[0], want)
+			}
+			if strings.Contains(open[0].Question, "Reply with") || !open[0].OpenSpentReview("tele/fix-it") ||
+				open[0].AnswerHint() != "Reply with direction for one more review turn, or close the run." {
+				t.Fatalf("ping = %+v, want the question without the answer instruction, reported by OpenSpentReview, hint derived", open[0])
 			}
 			if !strings.Contains(stderr, "cascade: review stays blocked: "+tc.reason+"\n") ||
 				!strings.Contains(stderr, "cascade: review: asked the operator tele/fix-it#1") {
@@ -491,7 +495,7 @@ func TestCascadeFromGateSpentReviewAsks(t *testing.T) {
 		t.Fatalf("code=%d shipped=%v kicks=%d pushes=%d, want a park; stderr=%q", code, res.shipped, len(*kicks), len(*pushes), stderr.String())
 	}
 	open := openPings(t, root, md)
-	want := "Review stopped: the reviewer escalated — " + reviewReason + " Reply with direction for one more review turn, or close the run."
+	want := "Review stopped: the reviewer escalated — " + reviewReason
 	if len(open) != 1 || open[0].AskedBy != "tele/fix-it" || open[0].Question != want {
 		t.Fatalf("open pings = %+v, want question %q; stderr=%q", open, want, stderr.String())
 	}

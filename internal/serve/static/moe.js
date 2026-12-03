@@ -742,6 +742,8 @@
     earlier.hidden = !before; await loadTurn(turn);
   }
   sizeInput(); persist();
+  // A desktop pointer types straight away; a phone would raise its keyboard.
+  if (root.matchMedia && root.matchMedia('(hover: hover) and (pointer: fine)').matches) input.focus({ preventScroll: true });
   (async () => {
     try {
       if (pinned) await loadPinned();

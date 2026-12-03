@@ -14,6 +14,7 @@ package serve
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -39,20 +40,29 @@ type inputQueueVM struct {
 // this page since the question was answered and replaced cannot answer
 // the new one by accident.
 type openPingVM struct {
-	ID       string
-	Project  string
-	Slug     string
-	URL      string
-	Question string
-	PingID   int
+	ID      string
+	Project string
+	Slug    string
+	URL     string
+	// Question is the question with `backtick` spans as <code>.
+	Question template.HTML
+	// Hint is the answer box's help text (input.Entry.AnswerHint),
+	// rendered under the textarea and named by its aria-describedby;
+	// empty for a question that carries none.
+	Hint   string
+	PingID int
 }
 
 // pendingVM is one entry the operator has already given, listed
-// read-only: it needs a turn, not a human.
+// read-only: it needs a turn, not a human. Question is set when the
+// entry answered one, so the row reads like the run page's history:
+// what was asked, then what was sent. Both carry `backtick` spans as
+// <code>.
 type pendingVM struct {
-	ID   string
-	URL  string
-	Line string
+	ID       string
+	URL      string
+	Question template.HTML
+	Text     template.HTML
 }
 
 func newOpenPing(projectID, slug string, e input.Entry) openPingVM {
@@ -61,7 +71,8 @@ func newOpenPing(projectID, slug string, e input.Entry) openPingVM {
 		Project:  projectID,
 		Slug:     slug,
 		URL:      "/run/" + projectID + "/" + slug,
-		Question: e.Question,
+		Question: codeSpansHTML(e.Question),
+		Hint:     e.AnswerHint(),
 		PingID:   e.ID,
 	}
 }
@@ -89,9 +100,10 @@ func (s *Server) handleInputQueue(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		vm.Given = append(vm.Given, pendingVM{
-			ID:   wt.Project + "/" + wt.Run,
-			URL:  "/run/" + wt.Project + "/" + wt.Run,
-			Line: wt.Entry.FirstLine(),
+			ID:       wt.Project + "/" + wt.Run,
+			URL:      "/run/" + wt.Project + "/" + wt.Run,
+			Question: codeSpansHTML(wt.Entry.Question),
+			Text:     codeSpansHTML(wt.Entry.Text),
 		})
 	}
 
@@ -209,7 +221,10 @@ func (v runInputsVM) Any() bool { return len(v.Entries) > 0 || v.Live }
 type runInputVM struct {
 	// Question is empty on an operator note.
 	Question string
-	Text     string
+	// Open marks the question still awaiting the operator, which reads at
+	// body weight; answered and withdrawn ones stay muted.
+	Open bool
+	Text string
 	// State is the status displayed on the history badge.
 	State string
 }
@@ -231,6 +246,7 @@ func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runIn
 	for _, e := range f.Notes {
 		vm.Entries = append(vm.Entries, runInputVM{
 			Question: e.Question,
+			Open:     e.Open(),
 			Text:     e.Text,
 			State:    entryState(e),
 		})

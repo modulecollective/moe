@@ -65,39 +65,93 @@ type dashRowVM struct {
 	// the status display's words.
 	Status       statusVM
 	StageBlocked bool
-	// StagePill is an ACTIVE row's "<workflow> · <stage>", shown as a pill
-	// after the slug in place of the note; Note then holds only
-	// dash.Row.Detail. Empty on every other row, which keeps its note.
-	StagePill string
-	// Marks are an ACTIVE row's input and reap marks as pill labels.
-	Marks []string
+	// Parts is an ACTIVE row's status line, the one the run page header
+	// also renders (statusParts); nil on every other row, which keeps its
+	// note, status and time. On an ACTIVE row Note holds only
+	// dash.Row.Detail.
+	Parts *statusPartsVM
 }
 
-// statusAgeRE matches the age a live status already states ("Running
-// build 2m ago"); a row whose status carries one shows no second time.
-var statusAgeRE = regexp.MustCompile(`\b(?:\d+[mhd] ago|just now)\b`)
+// statusPartsVM is one run's status line in the order the board's ACTIVE
+// row and the run page header both print it: dot and state word, badges,
+// "workflow:stage" as plain text, then one age.
+type statusPartsVM struct {
+	// Status is the dot, the state word and any detail the live status
+	// carries beyond its stage and age ("held"). The board leaves Label
+	// empty on a quiet row, where the section heading already says
+	// Active; the header always fills it.
+	Status statusVM
+	// Blocked is the stage gate's Blocked badge.
+	Blocked bool
+	// Marks are Question, Input pending and Unfinished, in that order.
+	Marks []string
+	// Agent marks a machine-opened run; AgentTitle is its hover.
+	Agent      bool
+	AgentTitle string
+	// Stage is "<workflow>:<stage>", empty when the run has no next stage.
+	Stage string
+	// WhenText / WhenTitle are one age without "ago": the live phase's age
+	// when the status states one, otherwise the row's own time.
+	WhenText, WhenTitle string
+}
 
-// activeRowVM composes an ACTIVE row from dash.Row's fields rather than
-// its note: the stage as a pill, the marks as pills, the rest as text.
-// The running marker is dropped, since the status beside it says so.
-func activeRowVM(row *dashRowVM, r dash.Row) {
-	row.StagePill = r.Stage
-	if r.Workflow != "" {
-		row.StagePill = r.Workflow + " · " + r.Stage
+// liveAgeRE splits a live status's first detail part into an optional
+// restated stage and its age: "design 4m ago", "build just now", "2h ago".
+var liveAgeRE = regexp.MustCompile(`^(?:(\S+) )?(\d+[mhd]) ago$|^(?:(\S+) )?just now$`)
+
+// statusParts composes a run's status line from its dash row. st is the
+// run's status as the caller resolved it — the row's control overlay on
+// the board, the control summary or run record on the run page; a zero
+// st shows a gray dot with no word. A live status that restates the
+// stage and its age ("Running design 4m ago") gives up both: the stage
+// is already the plain-text part, and the age becomes the line's time.
+func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
+	if st.Dot == "" {
+		st.Dot = "dot-idle"
 	}
-	row.Note = noteHTML(r.Project, r.Detail)
+	p := statusPartsVM{Blocked: r.StageBlocked}
+	p.Agent, p.AgentTitle = agentMark(r)
+	if r.Stage != "" {
+		p.Stage = r.Stage
+		if r.Workflow != "" {
+			p.Stage = r.Workflow + ":" + r.Stage
+		}
+	}
 	if r.AwaitingAnswer {
-		row.Marks = append(row.Marks, "Question")
+		p.Marks = append(p.Marks, "Question")
 	}
 	if r.PendingInput {
-		row.Marks = append(row.Marks, "Input pending")
+		p.Marks = append(p.Marks, "Input pending")
 	}
 	if r.Unfinished {
-		row.Marks = append(row.Marks, "Unfinished")
+		p.Marks = append(p.Marks, "Unfinished")
 	}
-	if statusAgeRE.MatchString(row.Status.Detail) {
-		row.WhenText, row.WhenTitle = "", ""
+	p.WhenText, p.WhenTitle = relTime(now, r.When)
+	first, rest, _ := strings.Cut(st.Detail, " · ")
+	if m := liveAgeRE.FindStringSubmatch(first); m != nil {
+		stage, age := m[1], m[2]
+		if m[2] == "" {
+			stage, age = m[3], "now"
+		}
+		if stage == "" || stage == r.Stage || stage == r.RunningDoc {
+			p.WhenText, p.WhenTitle = age, "In this phase for "+age
+			if age == "now" {
+				p.WhenTitle = "Entered this phase just now"
+			}
+			st.Detail = rest
+		}
 	}
+	p.Status = st
+	return p
+}
+
+// activeRowVM composes an ACTIVE row from dash.Row's fields rather than
+// its note: the status line as parts, the rest of the note as text.
+// The running marker is dropped, since the status says so.
+func activeRowVM(row *dashRowVM, now time.Time, r dash.Row) {
+	row.Note = noteHTML(r.Project, r.Detail)
+	parts := statusParts(now, r, row.Status)
+	row.Parts = &parts
 }
 
 // agentMark decides whether a row wears the `agent` badge and what its
@@ -165,7 +219,7 @@ func newRowBuckets(now time.Time, rows []dash.Row, topCap int) rowBuckets {
 		row.Agent, row.AgentTitle = agentMark(r)
 		switch r.Bucket {
 		case dash.BucketActiveRuns:
-			activeRowVM(&row, r)
+			activeRowVM(&row, now, r)
 			out.Active = append(out.Active, row)
 		case dash.BucketIntents:
 			out.Intents = append(out.Intents, row)

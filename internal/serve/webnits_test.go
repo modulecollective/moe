@@ -214,23 +214,13 @@ func TestRunInputsSitAboveCanvasesAndMarkTheQuestion(t *testing.T) {
 	}
 }
 
-// Nit 6: an ACTIVE row on the Board and the hub carries its stage as a
-// pill and its marks as pills, drops the running marker, and states its
-// age once.
+// web-nits-2 #2/#5: an ACTIVE row on the Board and the hub reads as one
+// status line on the right — dot, state word when there is live state,
+// badges, workflow:stage as plain text, one age without "ago" — and the
+// note keeps only dash.Row.Detail.
 func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 	now := time.Now()
-	rows := []dash.Row{
-		{Project: "alpha", Run: "building", Workflow: "sdlc", Stage: "build", RunningDoc: "build",
-			Note: "sdlc:build [running] · ask? @main", Detail: "@main", AwaitingAnswer: true,
-			Control: "agent running build 2m ago", Bucket: dash.BucketActiveRuns, When: now.Add(-2 * time.Minute)},
-		{Project: "alpha", Run: "waiting", Workflow: "sdlc", Stage: "review",
-			Note: "sdlc:review · input · unfinished", PendingInput: true, Unfinished: true,
-			Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
-		{Project: "alpha", Run: "shipped", Workflow: "sdlc", Stage: "awaiting merge",
-			Note: "sdlc:awaiting merge: #42", Detail: "#42", Bucket: dash.BucketActiveRuns, When: now.Add(-3 * time.Hour)},
-		{Project: "alpha", Run: "done-one", Workflow: "sdlc", Note: "sdlc:merged · reopen?",
-			Bucket: dash.BucketCompletedRuns, When: now.Add(-5 * time.Hour)},
-	}
+	rows := boardStatusRows(now)
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
@@ -238,42 +228,133 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 	})
 	for _, path := range []string{"/", "/projects/alpha"} {
 		body := getBody(t, s, path)
+		if strings.Contains(body, "badge-stage") {
+			t.Errorf("%s still renders a stage pill", path)
+		}
 		row := func(slug string) string {
 			return htmlSection(t, body, `href="/run/alpha/`+slug+`">`, "</li>")
 		}
 		building := row("building")
-		for _, want := range []string{
-			`alpha/building</a><span class="badge badge-stage">sdlc · build</span>`,
-			`<span class="note">@main</span>`,
+		assertInOrder(t, path+" building row", building,
+			`<span class="dot dot-live"></span><span class="status-label">Running</span></span>`,
 			`<span class="badge badge-mark">Question</span>`,
-			`<span class="status-label">Running</span><span class="status-detail">build 2m ago</span>`,
-		} {
-			if !strings.Contains(building, want) {
-				t.Errorf("%s building row lacks %s:\n%s", path, want, building)
-			}
+			`<span class="run-stage">sdlc:build</span>`,
+			`>2m</time>`)
+		if !strings.Contains(building, `<span class="note">@main</span>`) {
+			t.Errorf("%s building row lost its detail note:\n%s", path, building)
 		}
-		for _, unwanted := range []string{"running]", "ask?", "sdlc:build", "<time"} {
+		for _, unwanted := range []string{"running]", "ask?", "ago", "status-detail", "sdlc · build"} {
 			if strings.Contains(building, unwanted) {
 				t.Errorf("%s building row still carries %q:\n%s", path, unwanted, building)
 			}
 		}
+		if n := strings.Count(building, "<time"); n != 1 {
+			t.Errorf("%s building row states %d ages, want one:\n%s", path, n, building)
+		}
+		held := row("held")
+		assertInOrder(t, path+" held row", held,
+			`<span class="status-label">Running</span><span class="status-detail">held</span>`,
+			`<span class="run-stage">sdlc:design</span>`, `>4m</time>`)
 		waiting := row("waiting")
-		for _, want := range []string{`<span class="badge badge-stage">sdlc · review</span>`,
-			`<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`, "<time"} {
-			if !strings.Contains(waiting, want) {
-				t.Errorf("%s waiting row lacks %s:\n%s", path, want, waiting)
-			}
+		assertInOrder(t, path+" quiet row", waiting,
+			`<span class="status"><span class="dot dot-idle"></span></span>`,
+			`<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`,
+			`<span class="run-stage">sdlc:review</span>`, `>1h</time>`)
+		if strings.Contains(waiting, "status-label") || strings.Contains(waiting, `class="note"`) || strings.Contains(waiting, "· input") {
+			t.Errorf("%s quiet row should have a dot, no state word and no note:\n%s", path, waiting)
 		}
-		if strings.Contains(waiting, `class="note"`) || strings.Contains(waiting, "· input") {
-			t.Errorf("%s waiting row has note text left over:\n%s", path, waiting)
-		}
-		if shipped := row("shipped"); !strings.Contains(shipped, `<span class="badge badge-stage">sdlc · awaiting merge</span>`) ||
+		blocked := row("stuck")
+		assertInOrder(t, path+" blocked row", blocked,
+			`<span class="dot dot-idle"></span>`, `<span class="badge badge-fail">Blocked</span>`,
+			`<span class="badge badge-mark">Input pending</span>`, `<span class="run-stage">sdlc:review</span>`, "<time")
+		if shipped := row("shipped"); !strings.Contains(shipped, `<span class="run-stage">sdlc:awaiting merge</span>`) ||
 			!strings.Contains(shipped, `<span class="note">#42</span>`) {
 			t.Errorf("%s shipped row:\n%s", path, shipped)
 		}
 		// Completed rows keep their note as before.
-		if done := row("done-one"); !strings.Contains(done, `<span class="note">sdlc:merged · reopen?</span>`) || strings.Contains(done, "badge-stage") {
+		if done := row("done-one"); !strings.Contains(done, `<span class="note">sdlc:merged · reopen?</span>`) || strings.Contains(done, "run-stage") {
 			t.Errorf("%s completed row changed:\n%s", path, done)
+		}
+	}
+}
+
+// boardStatusRows are the ACTIVE rows the board and run header tests
+// share: running, running and held, quiet with marks, blocked with
+// pending input, shipped with a PR, and one completed row.
+func boardStatusRows(now time.Time) []dash.Row {
+	return []dash.Row{
+		{Project: "alpha", Run: "building", Workflow: "sdlc", Stage: "build", RunningDoc: "build",
+			Note: "sdlc:build [running] · ask? @main", Detail: "@main", AwaitingAnswer: true,
+			Control: "agent running build 2m ago", Bucket: dash.BucketActiveRuns, When: now.Add(-2 * time.Minute)},
+		{Project: "alpha", Run: "held", Workflow: "sdlc", Stage: "design", RunningDoc: "design",
+			Note: "sdlc:design [running]", Control: "agent running design 4m ago · held",
+			Bucket: dash.BucketActiveRuns, When: now.Add(-10 * time.Minute)},
+		{Project: "alpha", Run: "waiting", Workflow: "sdlc", Stage: "review",
+			Note: "sdlc:review · input · unfinished", PendingInput: true, Unfinished: true,
+			Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
+		{Project: "alpha", Run: "stuck", Workflow: "sdlc", Stage: "review", StageBlocked: true,
+			Note: "sdlc:review · input", PendingInput: true,
+			Bucket: dash.BucketActiveRuns, When: now.Add(-21 * time.Minute)},
+		{Project: "alpha", Run: "shipped", Workflow: "sdlc", Stage: "awaiting merge",
+			Note: "sdlc:awaiting merge: #42", Detail: "#42", Bucket: dash.BucketActiveRuns, When: now.Add(-3 * time.Hour)},
+		{Project: "alpha", Run: "done-one", Workflow: "sdlc", Note: "sdlc:merged · reopen?",
+			Bucket: dash.BucketCompletedRuns, When: now.Add(-5 * time.Hour)},
+	}
+}
+
+// assertInOrder fails unless every want appears in s, each after the last.
+func assertInOrder(t *testing.T, name, s string, wants ...string) {
+	t.Helper()
+	at := 0
+	for _, want := range wants {
+		i := strings.Index(s[at:], want)
+		if i < 0 {
+			t.Errorf("%s lacks %q after offset %d:\n%s", name, want, at, s)
+			return
+		}
+		at += i + len(want)
+	}
+}
+
+// web-nits-2 #5: the run page header carries the same parts as the
+// board row, in the same order, with a state word always present, no
+// workflow pill and no bare "input" segment.
+func TestRunHeaderMatchesBoardRow(t *testing.T) {
+	now := time.Now()
+	rows := boardStatusRows(now)
+	root := t.TempDir()
+	seedProject(t, root, "alpha")
+	for _, r := range rows[:4] {
+		seedRun(t, root, "alpha", r.Run, "sdlc")
+	}
+	byRun := map[string]dash.Row{}
+	for _, r := range rows {
+		byRun[r.Run] = r
+	}
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		GatherRunRow: func(_, slug string) (dash.Row, bool, error) { r, ok := byRun[slug]; return r, ok, nil },
+		RunControl: func(_, slug string) (RunControlView, bool, error) {
+			return RunControlView{Summary: byRun[slug].Control, StageBlocked: byRun[slug].StageBlocked}, true, nil
+		},
+	})
+	for _, tc := range []struct {
+		slug  string
+		parts []string
+	}{
+		{"building", []string{`<span class="status-label">Running</span></span>`, `<span class="badge badge-mark">Question</span>`, `<span class="run-stage">sdlc:build</span>`, `>2m</time>`, ` · @main`}},
+		{"held", []string{`<span class="status-label">Running</span><span class="status-detail">held</span>`, `<span class="run-stage">sdlc:design</span>`, `>4m</time>`}},
+		{"waiting", []string{`<span class="dot dot-idle"></span><span class="status-label">Active</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`, `<span class="run-stage">sdlc:review</span>`, `>1h</time>`}},
+		{"stuck", []string{`<span class="status-label">Active</span>`, `<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="run-stage">sdlc:review</span>`, `>21m</time>`}},
+	} {
+		line := htmlSection(t, getBody(t, s, "/run/alpha/"+tc.slug), `<p class="status-line" id="run-statusline"`, "</p>")
+		assertInOrder(t, tc.slug+" header", line, tc.parts...)
+		for _, unwanted := range []string{`<span class="badge">sdlc</span>`, "· input", "ago", "badge-stage"} {
+			if strings.Contains(line, unwanted) {
+				t.Errorf("%s header still carries %q:\n%s", tc.slug, unwanted, line)
+			}
+		}
+		if n := strings.Count(line, "Blocked"); n > 1 {
+			t.Errorf("%s header repeats Blocked:\n%s", tc.slug, line)
 		}
 	}
 }

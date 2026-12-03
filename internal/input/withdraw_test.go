@@ -10,14 +10,14 @@ import (
 
 func TestWithdrawSpentReviewRecognizesOnlyItsOwnQuestions(t *testing.T) {
 	const legacy = "Review is blocked and the loop has stopped: the reviewer escalated — another build round won't clear it.\nReply with direction and review gets one more turn with your answer; or kick it back by hand, or close the run."
-	const current = "Review stopped: review has run 10 times (cap 10). Reply with direction for one more review turn, or close the run."
+	const oneLine = "Review stopped: review has run 10 times (cap 10). Reply with direction for one more review turn, or close the run."
 	const reply = " Reply with direction for one more review turn, or close the run."
 	for _, tc := range []struct {
 		name, asker, question  string
 		tagged, answered, want bool
 	}{
 		{name: "Telomere two-line legacy", asker: "moe/work", question: legacy, want: true},
-		{name: "one-line period", asker: "moe/work", question: current, want: true},
+		{name: "one-line period", asker: "moe/work", question: oneLine, want: true},
 		{name: "one-line repeated punctuation", asker: "moe/work", question: "Review stopped: awaiting a decision?." + reply, want: true},
 		{name: "one-line punctuation before closers", asker: "moe/work", question: "Review stopped: the reviewer escalated — (“Who owns this?”)" + reply, want: true},
 		{name: "one-line period after closers", asker: "moe/work", question: "Review stopped: the reviewer escalated — “awaiting a decision”." + reply, want: true},
@@ -27,7 +27,7 @@ func TestWithdrawSpentReviewRecognizesOnlyItsOwnQuestions(t *testing.T) {
 		{name: "symbol ending lookalike", asker: "moe/work", question: "Review stopped: the reviewer escalated — awaiting a decision 👍" + reply},
 		{name: "tagged with new prose", question: "How should we proceed?", tagged: true, want: true},
 		{name: "historical pulse", asker: "_cabinet/pulse-old", question: legacy},
-		{name: "different run", asker: "moe/other-work", question: current},
+		{name: "different run", asker: "moe/other-work", question: oneLine},
 		{name: "unrelated self ask", asker: "moe/work", question: "Which store owns writes?"},
 		{name: "partial legacy", asker: "moe/work", question: "Review stopped: check the output."},
 		{name: "missing reason", asker: "moe/work", question: "Review stopped:  Reply with direction for one more review turn, or close the run."},

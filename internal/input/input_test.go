@@ -856,3 +856,15 @@ func writeFile(path string, f File) error {
 	}
 	return os.WriteFile(path, append(b, '\n'), 0o644)
 }
+
+func TestAnswerHintFollowsAskKind(t *testing.T) {
+	for _, tc := range []struct{ kind, want string }{
+		{"spent-review", "Reply with direction for one more review turn, or close the run."},
+		{"", ""},
+		{"some-future-kind", ""},
+	} {
+		if got := (Entry{AskKind: tc.kind, Question: "Review stopped: x."}).AnswerHint(); got != tc.want {
+			t.Errorf("AnswerHint(%q) = %q, want %q", tc.kind, got, tc.want)
+		}
+	}
+}

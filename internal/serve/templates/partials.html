@@ -167,10 +167,26 @@
 
 {{define "when"}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}{{end}}
 
+{{/* A run's status line: dot and state word, badges, workflow:stage,
+     one age. The board's ACTIVE row and the run page header share it. */}}
+{{define "statusparts"}}<span class="status-parts"><span class="status"><span class="dot {{.Status.Dot}}"></span>{{with .Status.Label}}<span class="status-label">{{.}}</span>{{end}}{{with .Status.Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{if .Blocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{range .Marks}}<span class="badge badge-mark">{{.}}</span>{{end}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{with .Stage}}<span class="run-stage">{{.}}</span>{{end}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}</span>{{end}}
+
+{{/* The reply box for one open question, on the run page and /input:
+     the hint sits under the textarea and describes it. */}}
+{{define "answerform"}}<form method="post" action="{{.URL}}/input" class="input-reply">
+    <input type="hidden" name="ping" value="{{.PingID}}">
+    <label class="sr-only" for="answer-{{.Project}}-{{.Slug}}-{{.PingID}}">Answer</label>
+    <textarea id="answer-{{.Project}}-{{.Slug}}-{{.PingID}}" name="text" rows="3" placeholder="Answer" required{{if .Hint}} aria-describedby="answer-hint-{{.Project}}-{{.Slug}}-{{.PingID}}"{{end}}></textarea>
+    {{with .Hint}}<p class="input-hint" id="answer-hint-{{$.Project}}-{{$.Slug}}-{{$.PingID}}">{{.}}</p>{{end}}
+    <button class="btn primary" type="submit" title="{{tip "answer"}}">Answer</button>
+  </form>{{end}}
+
 {{define "runrow"}}<li class="row">
-  <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{with .StagePill}}<span class="badge badge-stage">{{.}}</span>{{end}}
-  {{if or .Note (not .StagePill)}}<span class="note">{{.Note}}</span>{{end}}
-  <span class="row-meta">{{if .StageBlocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{range .Marks}}<span class="badge badge-mark">{{.}}</span>{{end}}{{template "status" .Status}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{template "when" .}}</span>
+  <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
+  {{if .Parts}}{{with .Note}}<span class="note">{{.}}</span>{{end}}
+  <span class="row-meta">{{template "statusparts" .Parts}}</span>
+  {{else}}<span class="note">{{.Note}}</span>
+  <span class="row-meta">{{if .StageBlocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{template "status" .Status}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{template "when" .}}</span>{{end}}
 </li>{{end}}
 
 {{/* A board section: id, title, rows, empty text, optional action link. */}}

@@ -130,6 +130,20 @@ func (e Entry) FirstLine() string {
 
 const spentReviewAskKind = "spent-review"
 
+// AnswerHint is the help text a surface with an answer box shows beside
+// it, derived from the entry's AskKind rather than stored: a harness
+// question states what was asked, and the hint says what a reply does.
+// Empty for operator notes, unknown kinds and entries stored before
+// AskKind existed, whose questions carry their own instruction.
+func (e Entry) AnswerHint() string {
+	switch e.AskKind {
+	case spentReviewAskKind:
+		return "Reply with direction for one more review turn, or close the run."
+	default:
+		return ""
+	}
+}
+
 // OpenSpentReview reports whether this is the run's own outstanding
 // spent-review question. Older self-asks need the full harness wording.
 func (e Entry) OpenSpentReview(qualifiedRun string) bool {

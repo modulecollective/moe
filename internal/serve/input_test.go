@@ -109,9 +109,9 @@ func TestInputQueueListsPendingNotesReadOnly(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	rr := get(t, s, "/input")
-	mustContain(t, rr, "<h2>Sent", "Ship behind the flag.")
-	if strings.Contains(rr.Body.String(), "Details follow.") {
-		t.Fatalf("the queue relays the whole note:\n%s", rr.Body.String())
+	mustContain(t, rr, "<h2>Sent", `<ul class="rows rows-stacked">`, "Ship behind the flag.\nDetails follow.")
+	if n := strings.Count(rr.Body.String(), "Ship behind the flag."); n != 1 {
+		t.Fatalf("a bare note should show its text once, got %d:\n%s", n, rr.Body.String())
 	}
 	if strings.Contains(rr.Body.String(), `name="ping"`) {
 		t.Fatalf("a pending note rendered a reply box:\n%s", rr.Body.String())

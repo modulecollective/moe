@@ -1462,11 +1462,14 @@ func TestRunPageRendersDashRowMeta(t *testing.T) {
 				return dash.Row{}, false, nil
 			}
 			return dash.Row{
-				Project: "alpha",
-				Run:     "fix-it",
-				Note:    "sdlc:design @workspace-name",
-				When:    now.Add(-3 * time.Minute),
-				Bucket:  dash.BucketActiveRuns,
+				Project:  "alpha",
+				Run:      "fix-it",
+				Workflow: "sdlc",
+				Stage:    "design",
+				Note:     "sdlc:design @workspace-name",
+				Detail:   "@workspace-name",
+				When:     now.Add(-3 * time.Minute),
+				Bucket:   dash.BucketActiveRuns,
 			}, true, nil
 		},
 	})
@@ -1478,8 +1481,8 @@ func TestRunPageRendersDashRowMeta(t *testing.T) {
 	}
 	body := rr.Body.String()
 	for _, want := range []string{
-		"sdlc:design @workspace-name",
-		">3m</time>",
+		`<span class="run-stage">sdlc:design</span>`,
+		">3m</time></span> · @workspace-name",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q\n%s", want, body)

@@ -15,8 +15,8 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// TestIntentRowsLinkToRunPage: the INTENTS section on both the dash and
-// the project hub renders its slug as an anchor into the run page —
+// TestIntentRowsLinkToRunPage: the INTENTS section on the project hub
+// renders its slug as an anchor into the run page —
 // the entry point the whole read-and-edit loop hangs off. Before this,
 // the slug was an inert span and intents were CLI-only from the browser.
 func TestIntentRowsLinkToRunPage(t *testing.T) {
@@ -29,9 +29,7 @@ func TestIntentRowsLinkToRunPage(t *testing.T) {
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
 
-	for _, path := range []string{"/", "/projects/alpha"} {
-		mustContain(t, get(t, s, path), `href="/run/alpha/ship-faster"`)
-	}
+	mustContain(t, get(t, s, "/projects/alpha"), `href="/run/alpha/ship-faster"`)
 }
 
 // TestIntentPageRendersEditAndCloseChips: an in-progress intent gets
@@ -373,14 +371,37 @@ func TestNewIntentMethodNotAllowed(t *testing.T) {
 	}
 }
 
-// TestDashRendersTheIntentCaptureLink: the button lives on the intents
-// heading, beside the list it grows — the same place "new idea" sits
-// relative to backlog.
-func TestDashRendersTheIntentCaptureLink(t *testing.T) {
+// TestCaptureLinksLiveOnTheProjectHub: the board keeps only its primary
+// "New idea"; the project hub's Intents and Backlog headers carry their
+// own capture links with the project prefilled, and the forms open with
+// the name field holding "<project>/". An unknown project prefills
+// nothing.
+func TestCaptureLinksLiveOnTheProjectHub(t *testing.T) {
+	root := t.TempDir()
+	seedProject(t, root, "alpha")
 	gather := func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), GatherDash: gather})
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
 
-	mustContain(t, get(t, s, "/"), `href="/intent/new"`, `href="/idea/new"`)
+	board := get(t, s, "/").Body.String()
+	head := htmlSection(t, board, `<header class="page-head">`, "</header>")
+	if !strings.Contains(head, `href="/idea/new"`) || strings.Contains(head, "/intent/new") {
+		t.Errorf("board header should keep New idea and drop New intent:\n%s", head)
+	}
+	hub := get(t, s, "/projects/alpha").Body.String()
+	intents := htmlSection(t, hub, `<section id="intents"`, "</section>")
+	backlog := htmlSection(t, hub, `<section id="backlog"`, "</section>")
+	if !strings.Contains(intents, `href="/intent/new?project=alpha"`) {
+		t.Errorf("hub Intents header lacks its capture link:\n%s", intents)
+	}
+	if !strings.Contains(backlog, `href="/idea/new?project=alpha"`) {
+		t.Errorf("hub Backlog header lacks its capture link:\n%s", backlog)
+	}
+	for _, path := range []string{"/intent/new?project=alpha", "/idea/new?project=alpha"} {
+		mustContain(t, get(t, s, path), `value="alpha/"`)
+	}
+	if body := get(t, s, "/idea/new?project=nope").Body.String(); strings.Contains(body, `value="nope/"`) {
+		t.Errorf("an unknown project should prefill nothing")
+	}
 }
 
 // TestIntentPageShowsStatusBesideCanvas: an intent with a status.md
