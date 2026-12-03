@@ -104,22 +104,6 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 	if override == "" && stageNominatedClose(root, md, justFinished) {
 		return closeNominatedRun(md, justFinished, stdout, stderr)
 	}
-	// Design and directory-form stages advance only when ready, including
-	// recovery overrides (push retry after a hook repair, re-review after
-	// a kickback), which is why this sits ahead of the override switch.
-	// An unready stage parks; it never kicks back to itself.
-	if justFinished != "" && (wf.StageFiles(justFinished) != nil || (md.Workflow == sdlcWorkflow && justFinished == "design")) {
-		problems, err := wf.StageGateProblems(root, md, justFinished)
-		if err != nil {
-			moePrintf(stderr, "%s gate: %v\n", justFinished, err)
-			return 1
-		}
-		if len(problems) > 0 {
-			finishGateBlocked(root, md, justFinished, stderr)
-			moePrintf(stdout, "%s", stageNotReadyMessage(root, wf.Name, md, justFinished, problems))
-			return 0
-		}
-	}
 	var stage string
 	switch {
 	case override != "":
@@ -179,7 +163,8 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 	// (non-TTY). Gated to override == "" so the kickback's own recovery
 	// turn — which re-enters here with override set to the blocked stage —
 	// re-offers that gate instead of recursing into another kickback.
-	if override == "" && md.Workflow == "sdlc" && justFinished == "review" {
+	reviewing := md.Workflow == sdlcWorkflow && justFinished == "review"
+	if override == "" && reviewing {
 		if canvas := readPrintableCanvas(root, md, justFinished); canvas != "" {
 			if status, ok := stageGateStatus(canvas); ok && status == "blocked" {
 				// Finish obeys the gates: a blocked one is its outcome.
@@ -195,9 +180,22 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 			}
 		}
 	}
+	// Require readiness before offering the next stage, including recovery
+	// overrides. Literal blocked reviews take the kickback path above.
+	if reviewing || wf.StageFiles(justFinished) != nil || (md.Workflow == sdlcWorkflow && justFinished == "design") {
+		problems, err := wf.StageGateProblems(root, md, justFinished)
+		if err != nil {
+			moePrintf(stderr, "%s gate: %v\n", justFinished, err)
+			return 1
+		}
+		if len(problems) > 0 {
+			finishGateBlocked(root, md, justFinished, stderr)
+			moePrintf(stdout, "%s", stageNotReadyMessage(root, wf.Name, md, justFinished, problems))
+			return 0
+		}
+	}
 	// A pending operator finish is this decision's answer: `!!` from here,
-	// through the same gates and route. After the blocked reshape above,
-	// so a blocked gate is never shipped past.
+	// through the same gates and route.
 	if !park && lookupCascadeDispatcher(md.Workflow) != nil {
 		if r, ok := openFinish(root, md); ok {
 			return applyFinish(root, md, r, "stage "+next.Name, stdout, stderr, finishWalk(root, md, next.Name, stdout, stderr))

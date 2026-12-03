@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -91,11 +90,9 @@ func askSpentReview(root string, md *run.Metadata, reason string, stderr io.Writ
 
 // withdrawClearedReview runs after the outer review has landed.
 func withdrawClearedReview(root string, md *run.Metadata, questionID int, stderr io.Writer) {
-	body, exists, err := journal.Read(root, run.ContentPath(md.Project, md.ID, "review"))
-	if err == nil && exists {
-		if status, ok := stageGateStatus(string(body)); ok && status == "ready" {
-			err = input.WithdrawSpentReview(root, md.Project, md.ID, questionID, walkConsent())
-		}
+	ready, err := reviewStageGate(root, md)
+	if err == nil && ready {
+		err = input.WithdrawSpentReview(root, md.Project, md.ID, questionID, walkConsent())
 	}
 	if err != nil {
 		moePrintf(stderr, "input: withdraw %s/%s#%d: %v\n", md.Project, md.ID, questionID, err)

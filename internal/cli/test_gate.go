@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -25,7 +26,8 @@ func designStageGate(root string, md *run.Metadata) (bool, error) {
 	return ok && status == "ready", nil
 }
 
-// reviewStageGate refuses to advance the run when the review canvas
+// reviewStageGate checks the committed review canvas before advancing
+// or withdrawing a spent-review question. It refuses when the canvas
 // left the JSON gate anything but "ready", or — for canvases carrying
 // the newer skeleton — left "## Followups filed" on its seeded
 // placeholder. That section is the audit trail forcing every
@@ -37,19 +39,16 @@ func designStageGate(root string, md *run.Metadata) (bool, error) {
 // run whose review canvas predates the section has no heading, so the
 // check is skipped and only the ready-status test applies.
 func reviewStageGate(root string, md *run.Metadata) (bool, error) {
-	canvas := filepath.Join(root, run.ContentPath(md.Project, md.ID, "review"))
-	body, err := os.ReadFile(canvas)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		}
+	body, exists, err := journal.Read(root, run.ContentPath(md.Project, md.ID, "review"))
+	if err != nil || !exists {
 		return false, err
 	}
-	status, ok := stageGateStatus(string(body))
+	canvas := string(body)
+	status, ok := stageGateStatus(canvas)
 	if !ok || status != "ready" {
 		return false, nil
 	}
-	sections := parseTestCanvasSections(string(body))
+	sections := parseTestCanvasSections(canvas)
 	if followups, present := sections["Followups filed"]; present && !testSectionFilled(followups) {
 		return false, nil
 	}

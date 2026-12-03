@@ -268,7 +268,7 @@ func TestCascadeFromGateStopsWhenStageGateUnsatisfied(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeStageCanvas(t, root, md, "review", "# Review\n\n## Gate\n\n```json\n{\"status\":\n```\n")
+	commitReviewCanvas(t, root, md, "# Review\n\n## Gate\n\n```json\n{\"status\":\n```\n")
 
 	prev := openSdlcStage
 	openSdlcStage = func(stage, projectID, runID string, headless bool, _, _ io.Writer) int {

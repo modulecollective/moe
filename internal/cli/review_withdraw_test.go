@@ -86,6 +86,17 @@ exit "$MOE_TEST_REVIEW_EXIT"
 		}
 	}
 	assertQueue(t, true)
+	placeholderReview := strings.Replace(reviewCanvasSkeleton, `"blocked"`, `"ready"`, 1)
+	if code := review(placeholderReview, "--once"); code != 1 || !strings.Contains(errs.String(), "review gate not satisfied; parked at review") {
+		t.Fatalf("incomplete ready review exit = %d, stdout = %q, stderr = %q", code, &out, &errs)
+	}
+	if open := openPings(t, root, md); len(open) != 1 || open[0] != question {
+		t.Fatalf("refused review changed the open question: %+v", open)
+	}
+	assertQueue(t, true)
+	if commitExists(t, root, "MoE-Input-Withdrawn: "+qualified+"#1") {
+		t.Fatal("refused review recorded a withdrawal")
+	}
 	for _, tc := range []struct {
 		name, canvas, agentExit string
 		wantCode                int
@@ -131,7 +142,8 @@ exit "$MOE_TEST_REVIEW_EXIT"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code := review(readyReviewCanvas+"\nSuccessful retry.\n", "--once"); code != 0 {
+	if code := review(reviewCanvasWithFollowups("None.\n")+"\nSuccessful retry.\n", "--once"); code != 0 ||
+		!strings.Contains(out.String(), "next: moe sdlc push "+qualified) {
 		t.Fatalf("ready retry exit = %d, stdout = %q, stderr = %q", code, &out, &errs)
 	}
 	assertQueue(t, false)
@@ -209,7 +221,20 @@ exit "$MOE_TEST_REVIEW_EXIT"
 	if code := review(escalatedReviewCanvas, "--ship"); code != 1 || !strings.Contains(errs.String(), "asked the operator "+qualified+"#2") {
 		t.Fatalf("second spent park exit = %d, stdout = %q, stderr = %q", code, &out, &errs)
 	}
-	if code := review(readyReviewCanvas + "\nDirect review cleared the new question.\n"); code != 0 {
+	t.Setenv("MOE_SERVE_AGENT", "")
+	if code := review(placeholderReview + "\nDirect retry.\n"); code != 0 ||
+		!strings.Contains(out.String(), "review not ready — parked at review") ||
+		strings.Contains(out.String(), "next: moe sdlc push") {
+		t.Fatalf("incomplete direct review exit = %d, stdout = %q, stderr = %q", code, &out, &errs)
+	}
+	if open := openPings(t, root, md); len(open) != 1 || open[0].ID != 2 {
+		t.Fatalf("refused direct review changed the open question: %+v", open)
+	}
+	if commitExists(t, root, "MoE-Input-Withdrawn: "+qualified+"#2") {
+		t.Fatal("refused direct review recorded a withdrawal")
+	}
+	if code := review(reviewCanvasWithFollowups("None.") + "\nDirect review cleared the new question.\n"); code != 0 ||
+		!strings.Contains(out.String(), "next: moe sdlc push "+qualified) {
 		t.Fatalf("direct review exit = %d, stdout = %q, stderr = %q", code, &out, &errs)
 	}
 	msg = gittest.Output(t, root, "log", "-1", "--format=%B")

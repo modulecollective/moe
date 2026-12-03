@@ -227,7 +227,7 @@ func TestPromptNextStageCloseNominationSkippedOnOverride(t *testing.T) {
 func TestCloseGateDoesNotMisfireThroughExistingReaders(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "already-done", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeStageCanvas(t, root, md, "review", closeGatedReviewCanvas)
+	commitReviewCanvas(t, root, md, closeGatedReviewCanvas)
 	writeBuildCanvas(t, root, md, "test.md", strings.Replace(closeGatedReviewCanvas, "# Review", "# Test", 1))
 
 	var stderr bytes.Buffer

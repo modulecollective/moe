@@ -11,12 +11,20 @@ import (
 func TestWithdrawSpentReviewRecognizesOnlyItsOwnQuestions(t *testing.T) {
 	const legacy = "Review is blocked and the loop has stopped: the reviewer escalated — another build round won't clear it.\nReply with direction and review gets one more turn with your answer; or kick it back by hand, or close the run."
 	const current = "Review stopped: review has run 10 times (cap 10). Reply with direction for one more review turn, or close the run."
+	const reply = " Reply with direction for one more review turn, or close the run."
 	for _, tc := range []struct {
 		name, asker, question  string
 		tagged, answered, want bool
 	}{
 		{name: "Telomere two-line legacy", asker: "moe/work", question: legacy, want: true},
-		{name: "one-line legacy", asker: "moe/work", question: current, want: true},
+		{name: "one-line period", asker: "moe/work", question: current, want: true},
+		{name: "one-line repeated punctuation", asker: "moe/work", question: "Review stopped: awaiting a decision?." + reply, want: true},
+		{name: "one-line punctuation before closers", asker: "moe/work", question: "Review stopped: the reviewer escalated — (“Who owns this?”)" + reply, want: true},
+		{name: "one-line period after closers", asker: "moe/work", question: "Review stopped: the reviewer escalated — “awaiting a decision”." + reply, want: true},
+		{name: "one-line Unicode punctuation", asker: "moe/work", question: "Review stopped: the reviewer escalated — review still needs direction…" + reply, want: true},
+		{name: "word ending lookalike", asker: "moe/work", question: "Review stopped: awaiting a decision" + reply},
+		{name: "quoted word ending lookalike", asker: "moe/work", question: "Review stopped: the reviewer escalated — (“awaiting a decision”)" + reply},
+		{name: "symbol ending lookalike", asker: "moe/work", question: "Review stopped: the reviewer escalated — awaiting a decision 👍" + reply},
 		{name: "tagged with new prose", question: "How should we proceed?", tagged: true, want: true},
 		{name: "historical pulse", asker: "_cabinet/pulse-old", question: legacy},
 		{name: "different run", asker: "moe/other-work", question: current},
@@ -45,7 +53,7 @@ func TestWithdrawSpentReviewRecognizesOnlyItsOwnQuestions(t *testing.T) {
 				}
 			}
 			if got := e.OpenSpentReview("moe/work"); got != tc.want {
-				t.Fatalf("prompt eligibility = %v, want %v for %+v", got, tc.want, e)
+				t.Errorf("prompt eligibility = %v, want %v for %+v", got, tc.want, e)
 			}
 			before := gittest.Output(t, root, "rev-parse", "HEAD")
 			if err := WithdrawSpentReview(root, "moe", "work", e.ID, "dynamic"); err != nil {

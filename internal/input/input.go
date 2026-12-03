@@ -40,6 +40,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/journal"
@@ -147,17 +149,22 @@ func (e Entry) OpenSpentReview(qualifiedRun string) bool {
 }
 
 func hasLegacySpentReviewWording(question string) bool {
-	for _, format := range [...]struct{ prefix, suffix string }{
-		{"Review is blocked and the loop has stopped: ", ".\nReply with direction and review gets one more turn with your answer; or kick it back by hand, or close the run."},
-		{"Review stopped: ", " Reply with direction for one more review turn, or close the run."},
-	} {
-		reason, hasPrefix := strings.CutPrefix(question, format.prefix)
-		reason, hasSuffix := strings.CutSuffix(reason, format.suffix)
-		if hasPrefix && hasSuffix && strings.TrimSpace(reason) != "" {
-			return true
-		}
+	if reason, ok := strings.CutPrefix(question, "Review is blocked and the loop has stopped: "); ok {
+		reason, ok := strings.CutSuffix(reason, ".\nReply with direction and review gets one more turn with your answer; or kick it back by hand, or close the run.")
+		return ok && strings.TrimSpace(reason) != ""
 	}
-	return false
+	reason, ok := strings.CutPrefix(question, "Review stopped: ")
+	if !ok {
+		return false
+	}
+	reason, ok = strings.CutSuffix(reason, " Reply with direction for one more review turn, or close the run.")
+	if !ok {
+		return false
+	}
+	// dc0e232 always appended a period. 43aa8b2 kept existing
+	// punctuation, including before trailing quotes and brackets.
+	last, _ := utf8.DecodeLastRuneInString(strings.TrimRight(reason, "\"'”’)]}"))
+	return unicode.IsPunct(last)
 }
 
 // File is the on-disk shape of inputs.json.

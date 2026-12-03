@@ -183,7 +183,7 @@ func TestCascadeStageGateParksWhenNotYolo(t *testing.T) {
 func TestCascadeStageGateNoRecoveryWhenReady(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeStageCanvas(t, root, md, "review", readyReviewCanvas)
+	commitReviewCanvas(t, root, md, readyReviewCanvas)
 
 	kicks := stubHeadlessKickback(t, 0, nil)
 
@@ -225,7 +225,7 @@ func TestCascadeFromGateHeadlessReviewRecoversAndShips(t *testing.T) {
 		if stage == "review" {
 			reviewCalls++
 			if reviewCalls >= 2 {
-				writeStageCanvas(t, root, md, "review", readyReviewCanvas)
+				commitReviewCanvas(t, root, md, readyReviewCanvas)
 			}
 		}
 		return 0

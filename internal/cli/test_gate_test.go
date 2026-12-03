@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -179,9 +180,9 @@ func TestStageGateStatus(t *testing.T) {
 }
 
 func TestReviewStageGateAcceptsReadyCanvas(t *testing.T) {
-	root := t.TempDir()
+	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
-	writeStageCanvas(t, root, md, "review", `# Review
+	commitReviewCanvas(t, root, md, `# Review
 
 ## Gate
 
@@ -209,7 +210,7 @@ func reviewCanvasWithFollowups(followups string) string {
 // filled — a real "None" statement or slug rows — and is refused while
 // it still sits on the seeded placeholder.
 func TestReviewStageGateEnforcesFollowupsSection(t *testing.T) {
-	root := t.TempDir()
+	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	cases := []struct {
 		name      string
@@ -221,6 +222,7 @@ func TestReviewStageGateEnforcesFollowupsSection(t *testing.T) {
 			"(agent fills: one row per followup filed in the run's followups.md — `slug` — why it's deferred; or an explicit \"None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.\")",
 			false,
 		},
+		{"empty refused", "", false},
 		{
 			"explicit none passes",
 			"None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.",
@@ -234,7 +236,7 @@ func TestReviewStageGateEnforcesFollowupsSection(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			writeStageCanvas(t, root, md, "review", reviewCanvasWithFollowups(tc.followups))
+			commitReviewCanvas(t, root, md, reviewCanvasWithFollowups(tc.followups))
 			ok, err := reviewStageGate(root, md)
 			if err != nil {
 				t.Fatal(err)
@@ -247,14 +249,14 @@ func TestReviewStageGateEnforcesFollowupsSection(t *testing.T) {
 }
 
 func TestReviewStageGateRefusesBlockedAndMalformedCanvas(t *testing.T) {
-	root := t.TempDir()
+	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	for _, body := range []string{
 		reviewCanvasSkeleton,
 		"# Review\n\n## Gate\n\n```json\n{\"status\":\"blocked\"}\n```\n",
 		"# Review\n\n## Gate\n\n```json\n{\"status\":\n```\n",
 	} {
-		writeStageCanvas(t, root, md, "review", body)
+		commitReviewCanvas(t, root, md, body)
 		ok, err := reviewStageGate(root, md)
 		if err != nil {
 			t.Fatal(err)
@@ -263,6 +265,21 @@ func TestReviewStageGateRefusesBlockedAndMalformedCanvas(t *testing.T) {
 			t.Fatalf("expected review gate to refuse canvas:\n%s", body)
 		}
 	}
+}
+
+func TestReviewStageGateRefusesUncommittedReadyCanvas(t *testing.T) {
+	root := newTestBureaucracy(t)
+	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
+	commitReviewCanvas(t, root, md, blockedReviewCanvas)
+	writeStageCanvas(t, root, md, "review", reviewCanvasWithFollowups("None."))
+	if ready, err := reviewStageGate(root, md); ready || err == nil {
+		t.Fatalf("reviewStageGate = (%v, %v), want a refusal for the uncommitted canvas", ready, err)
+	}
+}
+
+func commitReviewCanvas(t *testing.T, root string, md *run.Metadata, body string) {
+	t.Helper()
+	gittest.WriteAndCommit(t, root, run.ContentPath(md.Project, md.ID, "review"), body, "Commit review canvas")
 }
 
 // TestTestStageGateAcceptsFilledCanvas: a canvas with substantive
