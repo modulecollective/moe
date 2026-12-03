@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/modulecollective/moe/internal/cliout"
@@ -483,8 +484,10 @@ func GHContext(parent context.Context, args ...string) ([]byte, error) {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, fmt.Errorf("gh CLI not found on PATH; install https://cli.github.com/")
 		}
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return nil, fmt.Errorf("gh %s: %w", strings.Join(args, " "), ctx.Err())
+		// The terminal can interrupt gh directly before the ship's
+		// signal watcher cancels the parent context.
+		if errors.Is(ctx.Err(), context.Canceled) || (parent.Done() != nil && ghInterrupted(err)) {
+			return nil, fmt.Errorf("gh %s: %w", strings.Join(args, " "), context.Canceled)
 		}
 		if ctx.Err() != nil {
 			// cmd.Run reports a bare "signal: killed" here; say why.
@@ -493,6 +496,22 @@ func GHContext(parent context.Context, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("gh %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
 	}
 	return out.Bytes(), nil
+}
+
+func ghInterrupted(err error) bool {
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
+		return false
+	}
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	if !ok || !status.Signaled() {
+		return false
+	}
+	switch status.Signal() {
+	case syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP:
+		return true
+	}
+	return false
 }
 
 // PRStateOf reads the PR state and comparison endpoints through GH.

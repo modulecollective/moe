@@ -439,11 +439,10 @@ func FindOpenPR(repo, branch string) (string, bool, error) {
 	return items[0].URL, true, nil
 }
 
-// CreatePR runs `gh pr create` through sync.GH and returns the URL
+// CreatePR runs `gh pr create` through sync.GHContext and returns the URL
 // printed on stdout. Errors from gh (auth, permissions, repo not found)
-// carry its stderr. A timeout wraps context.DeadlineExceeded and leaves
-// the outcome unknown — GitHub may have opened the PR — which is safe
-// because every push asks FindOpenPR before it creates.
+// carry its stderr. A deadline or interruption can leave the outcome
+// unknown. Each retry calls FindOpenPR before it attempts creation.
 func CreatePR(ctx context.Context, repo, head, base, title, bodyFile string) (string, error) {
 	out, err := sync.GHContext(ctx, "pr", "create",
 		"--repo", repo,

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -89,6 +90,8 @@ func TestHeadlessPushInterruptUnderPTY(t *testing.T) {
 		{"prompt branch", "prompt-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", syscall.SIGINT, 3, false, false, false},
 		{"PR branch lost reply", "prompt-interrupt", "pr-branch", "inspect it before retrying the PR route", syscall.SIGINT, 3, true, false, false},
 		{"PR creation", "direct-interrupt", "pr-create", "the PR may have been opened anyway", syscall.SIGINT, 3, true, false, false},
+		{"PR creation child first", "direct-interrupt", "pr-create-child", "the PR may have been opened anyway", syscall.SIGINT, 3, true, false, false},
+		{"PR creation parent first", "direct-interrupt", "pr-create-parent", "the PR may have been opened anyway", syscall.SIGINT, 3, true, false, false},
 		{"direct cascade branch", "direct-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", syscall.SIGINT, 3, false, false, false},
 		{"typed headless SIGTERM", "typed-interrupt", "branch", "origin ref refs/heads/moe/fix-it may have updated", syscall.SIGTERM, 3, false, false, false},
 		{"initial fetch", "direct-interrupt", "fetch", "fetch origin/main: context canceled", syscall.SIGINT, 1, false, false, false},
@@ -130,12 +133,18 @@ func TestHeadlessPushInterruptUnderPTY(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PUSH_TEST_INTERRUPT_RELEASE", release.Name())
-			if tc.transfer == "pr-create" {
+			creatingPR := strings.HasPrefix(tc.transfer, "pr-create")
+			ghPID := filepath.Join(dir, "gh-pid")
+			if creatingPR {
 				t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+				t.Setenv("PUSH_TEST_GH_PID", ghPID)
 				writeExecutable(t, filepath.Join(dir, "gh"), `#!/bin/sh
 case "$1:$2" in
   pr:list) echo '[]' ;;
-  pr:create) exec "$PUSH_TEST_INTERRUPT_GATE" ;;
+  pr:create)
+    printf '%s\n' "$$" > "$PUSH_TEST_GH_PID"
+    exec "$PUSH_TEST_INTERRUPT_GATE"
+    ;;
   *) exit 2 ;;
 esac
 `)
@@ -185,6 +194,14 @@ read -r old_oid new_oid ref
 				}
 			}
 			interrupt := pushPTYInterrupt{ready: ready, signal: tc.signal}
+			// Signal one process at a time to force each ordering. The
+			// plain PR creation case still sends Ctrl-C to the PTY.
+			switch tc.transfer {
+			case "pr-create-child":
+				interrupt.childPIDFile = ghPID
+			case "pr-create-parent":
+				interrupt.parentOnly = true
+			}
 			if tc.signal == syscall.SIGHUP {
 				interrupt.afterHangup = func() {
 					// Contend for the run guard immediately after hangup,
@@ -218,6 +235,15 @@ read -r old_oid new_oid ref
 			for _, want := range []string{wantExit, tc.diagnostic, "context canceled"} {
 				if !strings.Contains(output, want) {
 					t.Errorf("missing %q in PTY transcript:\n%s", want, output)
+				}
+			}
+			if creatingPR {
+				retry := "re-run `moe sdlc push --pr " + f.projectID + "/" + f.runID + "`; it re-uses an open PR"
+				if !strings.Contains(output, retry) {
+					t.Errorf("missing %q in PTY transcript:\n%s", retry, output)
+				}
+				if pr := push.TrailerValue(f.root, f.projectID, f.runID, "MoE-PR"); pr != "" {
+					t.Errorf("unexpected PR record after interrupted create: %s", pr)
 				}
 			}
 			wantCalls := pushTransferArgs(f)
@@ -268,9 +294,11 @@ func writeExecutable(t *testing.T, path, contents string) {
 }
 
 type pushPTYInterrupt struct {
-	ready       string
-	signal      syscall.Signal
-	afterHangup func()
+	ready        string
+	signal       syscall.Signal
+	afterHangup  func()
+	childPIDFile string
+	parentOnly   bool
 }
 
 func drivePushPTY(t *testing.T, mode, key string, interrupt pushPTYInterrupt) string {
@@ -406,6 +434,26 @@ func drivePushPTY(t *testing.T, mode, key string, interrupt pushPTYInterrupt) st
 					t.Fatal(err)
 				}
 			case syscall.SIGINT:
+				if interrupt.childPIDFile != "" {
+					raw, err := os.ReadFile(interrupt.childPIDFile)
+					if err != nil {
+						t.Fatal(err)
+					}
+					pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+					if err != nil || pid <= 0 {
+						t.Fatalf("invalid gh PID %q", raw)
+					}
+					if err := syscall.Kill(pid, syscall.SIGINT); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
+				if interrupt.parentOnly {
+					if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
 				if _, err := master.Write([]byte{3}); err != nil {
 					t.Fatal(err)
 				}
