@@ -784,7 +784,9 @@ Durations must be non-negative and fit `time.Duration`, written as strings like
 or zero `cooldown` imposes no cooldown:
 
 - `trigger` — path glob matched against the net changed paths of the whole PR
-  or directly shipped branch. `*` matches every merge, including an empty PR.
+  or directly shipped branch. Matching uses literal filenames, including
+  whitespace, and counts a changed submodule pointer at the submodule's path.
+  `*` matches every merge, including an empty PR.
 - `workflow` — workflow to open; defaults to `sdlc`.
 - `cooldown` — minimum duration between completed chore runs.
 - `cadence` — stale-by-time duration. When both `cadence` and `cooldown` are

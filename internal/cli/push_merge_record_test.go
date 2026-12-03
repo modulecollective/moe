@@ -117,6 +117,9 @@ func TestPushMergeRecordFailurePersistsPendingRecord(t *testing.T) {
 // the marker.
 func TestPushResumesStrandedMergeRecord(t *testing.T) {
 	f := newPushFixture(t)
+	addTriggerChore(t, f.root, f.projectID, "literal", "résumé.txt")
+	gittest.Run(t, f.clonePath, "config", "core.quotePath", "true")
+	f.tipSHA = gittest.WriteAndCommit(t, f.clonePath, "résumé.txt", "changed\n", "Change literal path")
 	f.writeReviewGate(blockedPushReview)
 	installCloseResourceHooks(t, f.root, f.projectID)
 	resources := allocateCloseResources(t, f.root, f.projectID, f.runID)
@@ -161,6 +164,11 @@ func TestPushResumesStrandedMergeRecord(t *testing.T) {
 	}
 	if !strings.Contains(log, "MoE-Consent") {
 		t.Fatalf("resume dropped the consent stamp the shipping walk earned:\n%s", log)
+	}
+	touches := gittest.Output(t, f.root, "log", "-1", "--grep=^MoE-Merged: "+f.tipSHA+"$",
+		"--format=%(trailers:key=MoE-Chore-Touched,valueonly)")
+	if want := f.projectID + "/literal"; touches != want {
+		t.Fatalf("recovered chore touches = %q, want %q", touches, want)
 	}
 	// The bump the stranded closure never reached runs on the resume.
 	gitlink := gittest.Output(t, f.root, "ls-tree", "HEAD", "projects/"+f.projectID+"/src")

@@ -81,8 +81,8 @@ func comparePRPaths(dir, base, head string) ([]string, error) {
 	}
 	// Pin the submodule's gitdir so an uninitialized submodule cannot
 	// fall through to the bureaucracy repository's Git configuration.
-	diff := []string{"--git-dir=.git", "--no-replace-objects", "diff",
-		"--find-renames", "--name-only", "-z", base + "..." + head, "--"}
+	diff := append([]string{"--git-dir=.git", "--no-replace-objects", "diff", "--find-renames"},
+		changedPathDiffArgs(base+"..."+head)...)
 	out, err := git.OutputLocal(dir, diff...)
 	if err != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), reconcileFetchTimeout)
@@ -97,26 +97,27 @@ func comparePRPaths(dir, base, head string) ([]string, error) {
 			return nil, err
 		}
 	}
-	if out == "" {
-		return nil, nil
-	}
-	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
+	return splitChangedPaths(out), nil
 }
 
-func changedPathsBetween(dir string, revs ...string) []string {
-	args := append([]string{"diff", "--name-only"}, revs...)
+func changedPathsBetween(dir, comparison string) []string {
+	args := append([]string{"diff"}, changedPathDiffArgs(comparison)...)
 	out, err := git.Output(dir, args...)
 	if err != nil {
 		return nil
 	}
-	var paths []string
-	for line := range strings.SplitSeq(out, "\n") {
-		line = strings.TrimSpace(line)
-		if line != "" {
-			paths = append(paths, line)
-		}
+	return splitChangedPaths(out)
+}
+
+func changedPathDiffArgs(comparison string) []string {
+	return []string{"--name-only", "-z", "--ignore-submodules=none", comparison, "--"}
+}
+
+func splitChangedPaths(out string) []string {
+	if out == "" {
+		return nil
 	}
-	return paths
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 }
 
 func touchedChores(root, projectID string, paths []string) []string {

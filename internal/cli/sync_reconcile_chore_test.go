@@ -22,11 +22,7 @@ import (
 
 func (f *reconcileFixture) addChore(name, trigger string) {
 	f.t.Helper()
-	rel := chore.Dir(f.projectID, name)
-	writeFile(f.t, filepath.Join(f.root, rel, "chore.json"), fmt.Sprintf("{\"trigger\":%q}\n", trigger))
-	writeFile(f.t, filepath.Join(f.root, rel, "prompt.md"), "# Chore\n")
-	gittest.Run(f.t, f.root, "add", "--", rel)
-	gittest.Run(f.t, f.root, "commit", "-m", "Define "+name)
+	addTriggerChore(f.t, f.root, f.projectID, name, trigger)
 }
 
 func mergedPRState(base, head, landing string) string {
@@ -204,6 +200,24 @@ func TestReconcilePRFilesFetchesOriginalHead(t *testing.T) {
 	}
 	f.assertPRMerge("landing", "literal")
 	gittest.Run(t, src, "cat-file", "-e", head)
+}
+
+func TestReconcilePRFilesIncludesIgnoredGitlink(t *testing.T) {
+	f := newReconcileFixture(t, run.StatusPushed)
+	f.addChore("gitlink", "deps/lib")
+	f.addChore("unicode", "résumé.txt")
+
+	src := filepath.Join(f.root, project.SubmoduleDir(f.projectID))
+	base, nextPointer := commitIgnoredChoreGitlink(t, src)
+	gittest.Run(t, src, "update-index", "--cacheinfo", "160000", nextPointer, "deps/lib")
+	head := gittest.WriteAndCommit(t, src, "résumé.txt", "PR update\n", "Change two paths")
+
+	spy := fakeGh(t, map[string]string{f.prURL: mergedPRState(base, head, head)})
+	spy.setPRFiles(t, f.prURL, prFileReply(2, "résumé.txt"))
+	if moved, warning := f.reconcile(); moved != 1 || warning != "" {
+		t.Fatalf("reconcile = %d, warning %q, want one clean transition", moved, warning)
+	}
+	f.assertPRMerge(head, "gitlink", "unicode")
 }
 
 func TestExplicitSyncRetainsAskpassForPRComparison(t *testing.T) {
