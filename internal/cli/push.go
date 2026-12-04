@@ -338,7 +338,12 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			moePrintf(stderr, "push: read review canvas: %v\n", err)
 			return 1, nil
 		}
-		if status, _ := stageGateStatus(string(review)); status == "blocked" && !*forceReview {
+		gate, gateErr := parseStageGate(string(review), "review", "")
+		if gateErr != nil && !errors.Is(gateErr, errNoStageGate) {
+			moePrintf(stderr, "push: invalid review gate for %s/%s: %v\n", md.Project, md.ID, gateErr)
+			return 1, nil
+		}
+		if gate.Status == "blocked" && !*forceReview {
 			route := ""
 			if *prFlag {
 				route = " --pr"

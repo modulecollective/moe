@@ -155,12 +155,17 @@ supporting evidence in **Findings** and **Rounds**. **Rounds** records
 each completed round's reviewed commit, blocking finding count and defect
 classes.
 
-A recorded blocked review also stops a fresh `moe sdlc push` on either route,
-including updates to an open PR. A ready review clears the block. To ship
-despite the verdict for this invocation, use `moe sdlc push --force
-<project>/<run>` with any explicit `--pr` or `--merge` route choice. Run holds
-and pre-push checks still apply. A verified `ship: none` close and recovery of
-an already-shipped record can proceed with a blocked review.
+A blocked or malformed review gate stops a fresh `moe sdlc push` on either
+route, including updates to an open PR. Fix a malformed gate in review before
+retrying. To ship with a valid blocked verdict for this invocation, use
+`moe sdlc push --force <project>/<run>` with any explicit `--pr` or `--merge`
+route choice. Run holds and pre-push checks still apply. A verified
+`ship: none` close and recovery of an already-shipped record can proceed with a
+blocked review.
+
+SDLC binds the first `## Gate` section of each canvas and validates its fenced
+JSON object before acting. Field names must match exactly. Unknown or repeated
+keys, nulls, wrong types and invalid verdicts make the gate malformed.
 
 Design starts with Problem, Decision, Scope, Verification and Open questions
 headings, plus a fenced JSON gate initially `blocked`. The headings guide
@@ -633,8 +638,11 @@ accepted:
   It also checks the project's one-time conditions without a nomination. A
   new run opens in the same commit that appends it to the end of the docket.
   An eligible legacy idea or run keeps its identity. Existing docket positions
-  and modifiers stay in effect. A refused nomination leaves the review
-  verdict in place. Queueing leaves execution to an eligible ride.
+  and modifiers stay in effect. The journal records membership changes as
+  qualified `MoE-Docket-Added` and `MoE-Docket-Removed` trailers. A recorded
+  removal spends one-time admission even after an idea is promoted. A refused
+  nomination leaves the review verdict in place. Queueing leaves execution
+  to an eligible ride.
   For both existing and new projects, the first eligible review lazily installs
   the editable `seed-digital-twin` definition if the twin is absent or empty.
   A removed definition stays removed. Registration and idle ticks leave the

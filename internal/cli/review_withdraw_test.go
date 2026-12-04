@@ -66,6 +66,19 @@ exit "$MOE_TEST_REVIEW_EXIT"
 		args := append([]string{"--no-cooldown", "sdlc", "review", qualified}, flags...)
 		return Run(args, &out, &errs)
 	}
+	malformedEscalation := reviewCanvas(`{"status":"blocked","escalate":true,"reason":null}`)
+	if code := review(malformedEscalation, "--ship"); code != 1 ||
+		!strings.Contains(errs.String(), "review gate not satisfied; parked at review") ||
+		strings.Contains(errs.String(), "asked the operator") || strings.Contains(out.String(), "kick back") {
+		t.Fatalf("malformed escalation exit = %d, stdout = %q, stderr = %q", code, &out, &errs)
+	}
+	if open := openPings(t, root, md); len(open) != 0 {
+		t.Fatalf("malformed escalation asked %+v", open)
+	}
+	if turns, err := run.WorkTurnDocs(root, md.Project, md.ID); err != nil || len(turns) != 1 || turns[0] != "review" {
+		t.Fatalf("malformed escalation ran another turn: %v, %v", turns, err)
+	}
+	t.Log(strings.TrimSpace(errs.String()))
 	if code := review(escalatedReviewCanvas, "--ship"); code != 1 || !strings.Contains(errs.String(), "asked the operator "+qualified+"#1") {
 		t.Fatalf("spent review exit = %d, stdout = %q, stderr = %q", code, &out, &errs)
 	}
@@ -101,6 +114,8 @@ exit "$MOE_TEST_REVIEW_EXIT"
 	}{
 		{"blocked", blockedReviewCanvas, "0", 0},
 		{"malformed", strings.Replace(readyReviewCanvas, `"ready"`, `"ready"`+",", 1), "0", 1},
+		{"unknown field", reviewCanvas(`{"status":"ready","sevres":"tele/missing-intent"}`), "0", 1},
+		{"duplicate status", reviewCanvas(`{"status":"ready","status":null}`), "0", 1},
 		{"missing", "# Review\n\nVerdict still needed.\n", "0", 1},
 		{"failed agent with ready canvas", readyReviewCanvas + "\nFailed attempt.\n", "3", 1},
 	} {

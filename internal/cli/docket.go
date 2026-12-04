@@ -683,9 +683,9 @@ func promoteDocketIdea(root string, e docket.Entry, stdout, stderr io.Writer) (s
 		Workflow:   sdlcWorkflow,
 		FirstStage: wf.Stages()[0],
 		Consent:    walkConsent(),
-		MarkFiles: func(destination string) (map[string][]byte, error) {
+		MarkFiles: func(destination string, tr *trailers.Block) (map[string][]byte, error) {
 			_, slug, _ := strings.Cut(destination, "/")
-			body, changed, err := docket.Rewrite(root, func(cur []docket.Entry) []docket.Entry {
+			body, changed, err := docket.Rewrite(root, tr, func(cur []docket.Entry) []docket.Entry {
 				if i := docket.IndexOf(cur, e.Key()); i >= 0 {
 					cur[i].Slug = slug
 				}

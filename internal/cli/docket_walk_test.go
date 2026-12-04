@@ -330,6 +330,8 @@ func TestDocketPromotesAPickedIdea(t *testing.T) {
 	if got := gittest.Output(t, root, "log", "-1", "--format=%s", "--", docket.FileName); !strings.Contains(strings.ToLower(got), "promote") {
 		t.Fatalf("the rewrite is not the promote's commit: %q", got)
 	}
+	promotion := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
+	assertDocketTrailers(t, root, promotion, "MoE-Docket-Added: moe/"+promoted.ID, "MoE-Docket-Removed: moe/spark")
 	if got := kickStages(*stages); len(got) != 1 || got[0] != promoted.ID+":design" {
 		t.Fatalf("rode %v", got)
 	}
@@ -361,6 +363,8 @@ func TestDocketRideAppendsAndRidesADueChore(t *testing.T) {
 	if md.Workflow != "sdlc" {
 		t.Fatalf("chore run %+v", md)
 	}
+	appendCommit := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
+	assertDocketTrailers(t, root, appendCommit, "MoE-Docket-Added: moe/"+md.ID)
 	if got := kickStages(*stages); len(got) == 0 || !strings.HasPrefix(got[0], md.ID+":") {
 		t.Fatalf("the chore run was not ridden: %v", got)
 	}

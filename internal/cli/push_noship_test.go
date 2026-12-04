@@ -324,6 +324,30 @@ func TestPushNoShipGateClosesRun(t *testing.T) {
 	}
 }
 
+func TestPushMalformedNoShipGateLeavesRunOpen(t *testing.T) {
+	f := newPushFixture(t)
+	f.rewindBranchToDefault()
+	f.writeTestGate(strings.Replace(noShipGate, `"ship":"none"`, `"ship":"none","ship":null`, 1))
+	args := []string{"sdlc", "push", f.projectID + "/" + f.runID}
+	head := gittest.HeadSHA(t, f.root)
+	refs := gittest.Output(t, f.origin, "show-ref")
+	out, errs, code := f.runInRoot(args...)
+	t.Logf("moe %v: exit %d: %s%s", args, code, out, errs)
+	if code != 1 || f.reloadRun().Status != run.StatusInProgress ||
+		gittest.HeadSHA(t, f.root) != head || gittest.Output(t, f.origin, "show-ref") != refs {
+		t.Fatal("malformed test gate closed or published the run")
+	}
+	if _, err := os.Stat(f.clonePath); err != nil {
+		t.Fatalf("sandbox missing after refusal: %v", err)
+	}
+	f.writeTestGate(noShipGate)
+	out, errs, code = f.runInRoot(args...)
+	t.Logf("moe %v: exit %d: %s%s", args, code, out, errs)
+	if code != 0 || f.reloadRun().Status != run.StatusClosed || !strings.Contains(out, "no project change to ship") {
+		t.Fatal("restamped test did not close the run")
+	}
+}
+
 // TestPushNoShipGateIsIdempotent: a re-run lands in the existing
 // already-closed arm rather than erroring on a released sandbox.
 func TestPushNoShipGateIsIdempotent(t *testing.T) {

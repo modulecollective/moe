@@ -10,6 +10,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
+	"github.com/modulecollective/moe/internal/trailers"
 )
 
 func TestParseReadsEntriesAndModifiers(t *testing.T) {
@@ -132,7 +133,7 @@ func TestRewriteRefusesUnreadableResult(t *testing.T) {
 	gittest.WriteAndCommit(t, root, FileName, body, "docket")
 	head := gittest.HeadSHA(t, root)
 	err := repolock.With(root, repolock.Options{Purpose: "rewrite-test"}, func() error {
-		out, changed, err := Rewrite(root, func(entries []Entry) []Entry {
+		out, changed, err := Rewrite(root, &trailers.Block{}, func(entries []Entry) []Entry {
 			entries[0].Slug = "destination"
 			return entries
 		})

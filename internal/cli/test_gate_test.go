@@ -110,8 +110,8 @@ None.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, ok := stageGateStatus(string(body)); status != "ready" || !ok {
-		t.Fatalf("stageGateStatus = (%q, %v), want (\"ready\", true)", status, ok)
+	if gate, err := parseStageGate(string(body), "build", "test.md"); gate.Status != "ready" || err != nil {
+		t.Fatalf("stage gate = (%q, %v), want ready", gate.Status, err)
 	}
 }
 
@@ -139,7 +139,7 @@ func TestTestSectionFilled(t *testing.T) {
 	}
 }
 
-func TestStageGateStatus(t *testing.T) {
+func TestStageGateFirstFence(t *testing.T) {
 	cases := []struct {
 		name   string
 		body   string
@@ -171,9 +171,41 @@ func TestStageGateStatus(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			status, ok := stageGateStatus(tc.body)
+			gate, err := parseStageGate(tc.body, "review", "")
+			status, ok := gate.Status, err == nil
 			if status != tc.status || ok != tc.ok {
-				t.Fatalf("stageGateStatus = (%q, %v), want (%q, %v)", status, ok, tc.status, tc.ok)
+				t.Fatalf("stage gate = (%q, %v), want (%q, %v)", status, ok, tc.status, tc.ok)
+			}
+		})
+	}
+}
+
+func TestStageGateRejectsMalformedObjects(t *testing.T) {
+	for _, tc := range []struct{ stage, file, gate, want string }{
+		{"design", "", `null`, "JSON object"},
+		{"design", "", `[]`, "JSON object"},
+		{"design", "", `{"status":"ready"} {}`, "invalid gate JSON"},
+		{"design", "", `{"Status":"ready"}`, "unknown gate field"},
+		{"design", "", `{"status":"wat"}`, "invalid gate status"},
+		{"design", "", `{"status":true}`, "cannot unmarshal bool"},
+		{"design", "", `{"status":null}`, "cannot be null"},
+		{"design", "", `{"status":"ready","serves":"x"}`, "unknown gate field"},
+		{"review", "", `{"status":"ready","status":null}`, "duplicate gate field"},
+		{"review", "", `{"status":"ready","statu\u0073":"ready"}`, "duplicate gate field"},
+		{"review", "", `{"status":"ready","sevres":"x"}`, "unknown gate field"},
+		{"review", "", `{"status":"ready","Chores":[]}`, "unknown gate field"},
+		{"review", "", `{"status":"ready","chores":["x",null]}`, "chore name cannot be null"},
+		{"review", "", `{"status":"blocked","escalate":null}`, "cannot be null"},
+		{"review", "", `{"status":"blocked","escalate":true,"reason":{}}`, "cannot unmarshal object"},
+		{"build", "code.md", `{"status":"ready","ship":"none"}`, "unknown gate field"},
+		{"build", "extra.md", `{"status":"ready","ship":"none"}`, "unknown gate field"},
+		{"build", "test.md", `{"status":"ready","ship":"push"}`, "invalid ship verdict"},
+		{"build", "test.md", `{"status":"ready","ship":null}`, "cannot be null"},
+	} {
+		t.Run(tc.stage+"/"+tc.file+"/"+tc.gate, func(t *testing.T) {
+			gate, err := parseStageGate(reviewCanvas(tc.gate), tc.stage, tc.file)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || gate.Status != "" {
+				t.Fatalf("parsed %q as %+v, %v, want %q", tc.gate, gate, err, tc.want)
 			}
 		})
 	}
@@ -453,9 +485,9 @@ func TestTestGateShipNoneMissingCanvas(t *testing.T) {
 	}
 }
 
-// TestTestStageGateIgnoresShipField: the advance gate parses status only,
-// so the new field rides along without changing whether test advances.
-func TestTestStageGateIgnoresShipField(t *testing.T) {
+// TestTestStageGateAcceptsShipNone: a valid no-ship declaration keeps
+// the test file ready.
+func TestTestStageGateAcceptsShipNone(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	writeTestCanvas(t, root, md, `# Test
@@ -479,7 +511,7 @@ nothing — the run ships no project change
 		t.Fatal(err)
 	}
 	if !ok {
-		t.Fatal("expected the advance gate to ignore `ship` and pass on the ready status")
+		t.Fatal("expected the advance gate to accept a ready no-ship gate")
 	}
 }
 
@@ -511,7 +543,7 @@ func testFileStamped(root string, md *run.Metadata) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return canvasFileProblem(string(body)) == "", nil
+	return canvasFileProblem(string(body), "build", "test.md") == "", nil
 }
 
 func writeStageCanvas(t *testing.T, root string, md *run.Metadata, stage, body string) {

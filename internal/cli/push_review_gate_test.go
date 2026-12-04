@@ -146,8 +146,6 @@ func TestPushReviewGateCompatibility(t *testing.T) {
 	for _, tc := range []struct{ name, review string }{
 		{"absent canvas", ""},
 		{"missing gate", "# Review\n\nGate-less review\n"},
-		{"malformed first gate", "# Review\n\n## Gate\n\n```json\n{\n```\n\n" + blockedPushReview},
-		{"unknown status", strings.Replace(blockedPushReview, "\"blocked\"", "\"legacy\"", 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := routeFixture(t, "merge")
@@ -157,6 +155,31 @@ func TestPushReviewGateCompatibility(t *testing.T) {
 			out, errs, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
 			if code != 0 || f.originHead() != f.tipSHA {
 				t.Fatalf("compatible direct push: exit=%d stdout=%q stderr=%q", code, out, errs)
+			}
+		})
+	}
+}
+
+func TestPushRejectsMalformedReviewGate(t *testing.T) {
+	for _, tc := range []struct{ name, gate string }{
+		{"malformed JSON", "{"},
+		{"unknown status", `{"status":"legacy"}`},
+		{"misspelled key", `{"status":"ready","sevres":"tele/missing-intent"}`},
+		{"duplicate status", `{"status":"blocked","status":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := routeFixture(t, "merge")
+			f.writeReviewGate(reviewCanvas(tc.gate) + "\n" + readyPushReview)
+			origin := f.originHead()
+			head := gittest.HeadSHA(t, f.root)
+			for _, flags := range [][]string{nil, {"--force"}} {
+				args := append([]string{"sdlc", "push", f.projectID + "/" + f.runID}, flags...)
+				out, errs, code := f.runInRoot(args...)
+				t.Logf("moe %v: exit %d: %s%s", args, code, out, errs)
+				if code != 1 || !strings.Contains(errs, "invalid review gate") ||
+					f.originHead() != origin || gittest.HeadSHA(t, f.root) != head || f.reloadRun().Status != run.StatusInProgress {
+					t.Fatal("malformed review did not refuse publication")
+				}
 			}
 		})
 	}

@@ -304,7 +304,7 @@ The retry reset this run asks for already landed in foo.go:42.
 	if !strings.Contains(got, "already landed in foo.go:42") {
 		t.Fatalf("the reasoning must survive into the seed:\n%s", got)
 	}
-	if _, ok := stageGateStatus(got); ok {
+	if _, err := parseStageGate(got, "design", ""); err == nil {
 		t.Fatal("the stripped seed must carry no gate at all")
 	}
 

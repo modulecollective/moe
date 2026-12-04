@@ -8,10 +8,9 @@
 // is strict inside one. Admission is what the file stores: nothing off it
 // is started by the clock.
 //
-// Every write goes through Update: a locked, atomic replace that takes the
-// content hash the caller read and refuses when the file has changed since,
-// recorded as one journal commit carrying the writer's trailers. The CLI,
-// the web page, the conversation and the walker share it.
+// Update is a locked, atomic replace shared by the CLI, web page, conversation
+// and walker. Rewrite folds edits into another journal commit under the same
+// repository lock. Both record membership changes in that commit's trailers.
 package docket
 
 import (
@@ -22,6 +21,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/modulecollective/moe/internal/journal"
@@ -289,6 +289,7 @@ func UpdateLocked(root string, c Change) (Result, error) {
 	if subject == "" {
 		subject = "Update the docket"
 	}
+	recordMembership(&c.Trailers, current, parsed)
 	committed, err := journal.Commit(root, journal.Change{Message: subject + "\n\n" + c.Trailers.String(), Files: files})
 	if err != nil {
 		return Result{Doc: doc}, err
@@ -296,10 +297,9 @@ func UpdateLocked(root string, c Change) (Result, error) {
 	return Result{Doc: Doc{Entries: parsed, Hash: Hash(out), Body: out}, Changed: committed.Changed, Commit: committed.Commit}, nil
 }
 
-// Rewrite returns the bytes of the docket with fn applied to its entries,
-// for a writer that folds the docket into a commit of its own (the promote
-// mark). The caller holds the repository lock.
-func Rewrite(root string, fn func([]Entry) []Entry) ([]byte, bool, error) {
+// Rewrite returns the edited docket and stamps its membership changes on
+// the caller's commit trailers. The caller holds the repository lock.
+func Rewrite(root string, tr *trailers.Block, fn func([]Entry) []Entry) ([]byte, bool, error) {
 	body, _, err := journal.Read(root, FileName)
 	if err != nil {
 		return nil, false, err
@@ -308,8 +308,32 @@ func Rewrite(root string, fn func([]Entry) []Entry) ([]byte, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	out, _, err := checkedFormat(fn(entries))
-	return out, err == nil && string(out) != string(body), err
+	out, next, err := checkedFormat(fn(slices.Clone(entries)))
+	if err != nil {
+		return nil, false, err
+	}
+	recordMembership(tr, entries, next)
+	return out, string(out) != string(body), nil
+}
+
+func recordMembership(tr *trailers.Block, current, next []Entry) {
+	oldKeys := make(map[string]bool, len(current))
+	newKeys := make(map[string]bool, len(next))
+	for _, e := range current {
+		oldKeys[e.Key()] = true
+	}
+	for _, e := range next {
+		key := e.Key()
+		newKeys[key] = true
+		if !oldKeys[key] {
+			tr.DocketAdded = append(tr.DocketAdded, key)
+		}
+	}
+	for _, e := range current {
+		if !newKeys[e.Key()] {
+			tr.DocketRemoved = append(tr.DocketRemoved, e.Key())
+		}
+	}
 }
 
 func checkedFormat(entries []Entry) ([]byte, []Entry, error) {

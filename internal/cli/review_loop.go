@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -99,26 +98,13 @@ func withdrawClearedReview(root string, md *run.Metadata, questionID int, stderr
 	}
 }
 
-// reviewGateEscalation reports whether the review gate explicitly
-// escalates and returns its optional single-line reason. A bad reason
-// still leaves a valid escalation.
+// reviewGateEscalation returns the reason on a valid blocked, escalated gate.
 func reviewGateEscalation(canvas string) (escalated bool, reason string) {
-	payload, ok := stageGateJSON(canvas)
-	if !ok {
+	gate, err := parseStageGate(canvas, "review", "")
+	if err != nil || gate.Status != "blocked" || !gate.Escalate {
 		return false, ""
 	}
-	var p struct {
-		Status   string          `json:"status"`
-		Escalate bool            `json:"escalate"`
-		Reason   json.RawMessage `json:"reason"`
-	}
-	if err := json.Unmarshal(payload, &p); err != nil || p.Status != "blocked" || !p.Escalate {
-		return false, ""
-	}
-	if err := json.Unmarshal(p.Reason, &reason); err != nil {
-		return true, ""
-	}
-	return true, strings.Join(strings.Fields(reason), " ")
+	return true, strings.Join(strings.Fields(gate.Reason), " ")
 }
 
 // reviewLoopHold is the kick floor's leg for a run parked at a blocked
@@ -133,7 +119,7 @@ func reviewLoopHold(root string, md *run.Metadata) string {
 		return ""
 	}
 	canvas := readPrintableCanvas(root, md, "review")
-	if status, ok := stageGateStatus(canvas); !ok || status != "blocked" {
+	if gate, err := parseStageGate(canvas, "review", ""); err != nil || gate.Status != "blocked" {
 		return ""
 	}
 	if _, reviewLast, err := reviewTurns(root, md); err == nil && !reviewLast {

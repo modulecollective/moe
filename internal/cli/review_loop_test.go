@@ -264,8 +264,8 @@ func TestReviewGateEscalateParse(t *testing.T) {
 			}
 		})
 	}
-	if status, ok := stageGateStatus(withReason); !ok || status != "blocked" {
-		t.Errorf("stageGateStatus = %q, %v; an escalated gate must still read blocked", status, ok)
+	if gate, err := parseStageGate(withReason, "review", ""); err != nil || gate.Status != "blocked" {
+		t.Errorf("review gate = %q, %v; an escalated gate must still read blocked", gate.Status, err)
 	}
 }
 

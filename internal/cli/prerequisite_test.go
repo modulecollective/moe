@@ -133,6 +133,7 @@ func TestPrerequisiteResumeNeedsTheGateToNameIt(t *testing.T) {
 		{"bare", "Waiting on fix-metric.", false},
 		{"absent", "Waiting on the metric.", false},
 		{"elsewhere", "Waiting on the metric.\n\n## Scope\n\nFiled `fix-metric`.", false},
+		{"malformed blocked", "Waiting on `fix-metric`.", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, _ := nextFixture(t)
@@ -140,10 +141,17 @@ func TestPrerequisiteResumeNeedsTheGateToNameIt(t *testing.T) {
 			seedOwner(t, root, "beta", "fix-metric", "sdlc")
 			operatorSourceBlocked(t, root, "study", tc.gate, "- [x] `fix-metric` — Fix the metric\n", t0)
 			md := mustLoad(t, root, "beta", "study")
+			if tc.name == "malformed blocked" {
+				path := run.ContentPath(md.Project, md.ID, "design")
+				body := readPrintableCanvas(root, md, "design")
+				body = strings.Replace(body, `{"status":"blocked"}`, `{"status":"blocked","status":null}`, 1)
+				gittest.WriteAndCommit(t, root, path, body, "Write malformed prerequisite gate")
+			}
 			exit := filingExitLines(root, md, "design")
 			resumes := strings.Contains(exit, "this run resumes when it settles")
 			nothing := strings.Contains(exit, "nothing will resume this run on its own")
-			if resumes != tc.admit || nothing == tc.admit {
+			wantNothing := !tc.admit && tc.name != "malformed blocked"
+			if resumes != tc.admit || nothing != wantNothing {
 				t.Fatalf("exit lines (admit=%v):\n%s", tc.admit, exit)
 			}
 			settleRun(t, root, "beta", "fix-metric", run.StatusMerged, t0.Add(time.Hour))

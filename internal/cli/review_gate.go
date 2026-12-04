@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -24,51 +23,6 @@ import (
 // docket; a chore that cannot be opened is warned about and the gate
 // still passes.
 
-// reviewGateExtras is the review gate's optional payload. An omitted
-// field has its zero value. A present field must have the declared shape.
-type reviewGateExtras struct {
-	Serves reviewGateString `json:"serves"`
-	Chores reviewGateChores `json:"chores"`
-}
-
-type reviewGateString string
-
-func (s *reviewGateString) UnmarshalJSON(data []byte) error {
-	var value *string
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	if value == nil {
-		return errors.New("review gate string cannot be null")
-	}
-	*s = reviewGateString(*value)
-	return nil
-}
-
-type reviewGateChores []reviewGateString
-
-func (c *reviewGateChores) UnmarshalJSON(data []byte) error {
-	var values []reviewGateString
-	if err := json.Unmarshal(data, &values); err != nil {
-		return err
-	}
-	if values == nil {
-		return errors.New("review gate chores cannot be null")
-	}
-	*c = values
-	return nil
-}
-
-func readReviewGateExtras(canvas string) (reviewGateExtras, error) {
-	var extras reviewGateExtras
-	if payload, ok := stageGateJSON(canvas); ok {
-		if err := json.Unmarshal(payload, &extras); err != nil {
-			return reviewGateExtras{}, err
-		}
-	}
-	return extras, nil
-}
-
 // qualifyIntentRef qualifies a bare intent slug with the run's project.
 func qualifyIntentRef(projectID, ref string) string {
 	if ref == "" || strings.Contains(ref, "/") {
@@ -77,27 +31,23 @@ func qualifyIntentRef(projectID, ref string) string {
 	return projectID + "/" + ref
 }
 
-// validatedReviewExtras checks the fields shared by the stage and its effects.
-func validatedReviewExtras(root string, md *run.Metadata, canvas string) (reviewGateExtras, string) {
-	extras, err := readReviewGateExtras(canvas)
-	if err != nil {
-		return extras, "invalid review gate: " + err.Error()
-	}
-	serves := strings.TrimSpace(string(extras.Serves))
+// validateReviewIntent checks the parsed intent before review links or advances.
+func validateReviewIntent(root string, md *run.Metadata, serves string) error {
+	serves = strings.TrimSpace(serves)
 	if serves == "" {
-		return extras, ""
+		return nil
 	}
 	ref := qualifyIntentRef(md.Project, serves)
 	if _, _, err := splitProjectRun(ref); err != nil {
-		return extras, fmt.Sprintf("serves %q: %v", serves, err)
+		return fmt.Errorf("serves %q: %w", serves, err)
 	}
 	if err := requireOpenIntent(root, ref); err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
-			return extras, fmt.Sprintf("serves %s: no such intent", ref)
+			return fmt.Errorf("serves %s: no such intent", ref)
 		}
-		return extras, "serves " + ref + ": " + err.Error()
+		return fmt.Errorf("serves %s: %w", ref, err)
 	}
-	return extras, ""
+	return nil
 }
 
 // reviewStagePaths is review's ExtraStagePaths: the sdlc paths, the status.md
@@ -118,15 +68,11 @@ func reviewStagePaths(workRoot string, md *run.Metadata) ([]string, error) {
 	if err != nil {
 		return paths, nil
 	}
-	canvas := string(body)
-	if s, ok := stageGateStatus(canvas); !ok || s != "ready" {
+	gate, err := parseStageGate(string(body), "review", "")
+	if err != nil || gate.Status != "ready" || validateReviewIntent(workRoot, md, gate.Serves) != nil {
 		return paths, nil
 	}
-	extras, problem := validatedReviewExtras(workRoot, md, canvas)
-	if problem != "" {
-		return paths, nil
-	}
-	ref := qualifyIntentRef(md.Project, strings.TrimSpace(string(extras.Serves)))
+	ref := qualifyIntentRef(md.Project, strings.TrimSpace(gate.Serves))
 	if ref == "" || ref == md.Intent {
 		return paths, nil
 	}

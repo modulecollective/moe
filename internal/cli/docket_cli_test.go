@@ -3,17 +3,33 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
 )
+
+func assertDocketTrailers(t *testing.T, root, rev string, want ...string) {
+	t.Helper()
+	lines := strings.Split(gittest.Output(t, root, "show", "-s", "--format=%(trailers:only)", rev), "\n")
+	got := slices.DeleteFunc(lines, func(line string) bool { return !strings.HasPrefix(line, "MoE-Docket-") })
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s docket trailers = %q, want %q", rev, got, want)
+	}
+	t.Logf("%s docket trailers = %q", rev, got)
+}
 
 // The docket accepts only what the machine can ride, and every refusal
 // names the entry and why.
@@ -49,11 +65,19 @@ func TestDocketAddRefusals(t *testing.T) {
 	}
 
 	var stdout bytes.Buffer
-	for _, args := range [][]string{{"moe/work"}, {"--to", "design", "moe/spark"}, {"--before", "moe/work", "--blocks", "moe/spark"}} {
+	for _, tc := range []struct {
+		args     []string
+		trailers []string
+	}{
+		{[]string{"moe/work"}, []string{"MoE-Docket-Added: moe/work"}},
+		{[]string{"--to", "design", "moe/spark"}, []string{"MoE-Docket-Added: moe/spark"}},
+		{[]string{"--before", "moe/work", "--blocks", "moe/spark"}, nil},
+	} {
 		stdout.Reset()
-		if code := runDocketAdd(args, &stdout, os.Stderr); code != 0 {
-			t.Fatalf("add %v: exit %d", args, code)
+		if code := runDocketAdd(tc.args, &stdout, os.Stderr); code != 0 {
+			t.Fatalf("add %v: exit %d", tc.args, code)
 		}
+		assertDocketTrailers(t, root, "HEAD", tc.trailers...)
 	}
 	if doc, _ := docket.Read(root); string(doc.Body) != "moe/spark blocks\nmoe/work\n" {
 		t.Fatalf("docket = %q", doc.Body)
@@ -64,6 +88,7 @@ func TestDocketAddRefusals(t *testing.T) {
 	if code := runDocketRm([]string{"moe/spark"}, &bytes.Buffer{}, os.Stderr); code != 0 {
 		t.Fatal("rm")
 	}
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: moe/spark")
 	var stderr bytes.Buffer
 	if code := runDocketRm([]string{"moe/spark"}, &bytes.Buffer{}, &stderr); code == 0 || !strings.Contains(stderr.String(), "not on the docket") {
 		t.Fatalf("rm of an absent entry: %d %q", code, stderr.String())
@@ -90,6 +115,49 @@ func TestConversationCatalogCarriesTheDocketVerbs(t *testing.T) {
 	}
 }
 
+func TestDocketMembershipViaWebAndChat(t *testing.T) {
+	root := walkBoard(t)
+	const ref = "moe/a"
+	srv, err := serve.New(serveOptions(root, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(verb string) {
+		t.Helper()
+		doc, err := docket.Read(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		form := url.Values{"action": {verb}, "ref": {ref}, "hash": {doc.Hash}}
+		req := httptest.NewRequest(http.MethodPost, "/docket", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("POST /docket %s: %d %s", verb, rec.Code, rec.Body.String())
+		}
+	}
+	post("add")
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: "+ref)
+	post("rm")
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: "+ref)
+
+	catalog := mustCommandCatalog(root)
+	for _, tc := range []struct{ verb, trailer string }{{"add", "MoE-Docket-Added"}, {"rm", "MoE-Docket-Removed"}} {
+		kind := "docket_" + tc.verb
+		action := conversation.Action{Kind: kind, Target: ref, Arguments: contextRequest(t, docketEntryRequest{Project: "moe", Run: "a"})}
+		origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: tc.verb}
+		result, err := testTool(catalog, kind).Apply(t.Context(), action, origin)
+		if err != nil || result.State != "recorded" {
+			t.Fatalf("%s: %+v %v", kind, result, err)
+		}
+		assertDocketTrailers(t, root, "HEAD", tc.trailer+": "+ref)
+		if got := gittest.Output(t, root, "show", "-s", "--format=%(trailers:key=MoE-Conversation-Action,valueonly)", "HEAD"); got != "t/"+tc.verb {
+			t.Fatalf("%s conversation origin = %q", kind, got)
+		}
+	}
+}
+
 // A web post changes the real docket.txt in one commit; a stale hash or an
 // entry that is not on the docket writes nothing.
 func TestEditServeDocketWritesTheFile(t *testing.T) {
@@ -109,6 +177,7 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 	if subj := gittest.Output(t, root, "log", "-1", "--format=%s"); subj != "Docket: move moe/a" {
 		t.Fatalf("subject %q", subj)
 	}
+	assertDocketTrailers(t, root, "HEAD")
 	head := gittest.HeadSHA(t, root)
 	// Up and Down left with their buttons: move is the one reorder.
 	for _, action := range []string{"up", "down", "bogus"} {
@@ -134,6 +203,12 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 	if doc, _ := docket.Read(root); string(doc.Body) != "moe/b\nmoe/a\nbeta/c to:design blocks\n" {
 		t.Fatalf("after add: %q", doc.Body)
 	}
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: beta/c")
+	doc, _ = docket.Read(root)
+	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "rm", Ref: "beta/c"}); err != nil {
+		t.Fatal(err)
+	}
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: beta/c")
 }
 
 // `moe docket edit` opens the docket with every run and open idea not on
@@ -177,6 +252,7 @@ func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 	if n := gittest.Output(t, root, "rev-list", "--count", head+"..HEAD"); n != "1" {
 		t.Fatalf("edit made %s commits", n)
 	}
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: beta/c", "MoE-Docket-Added: beta/spark", "MoE-Docket-Removed: moe/a")
 
 	// A refused line writes nothing and keeps the edit.
 	fakeChoreEditor(t, "moe/b\nmoe/bet\n")

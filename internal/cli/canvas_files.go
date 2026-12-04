@@ -100,7 +100,7 @@ func resetCanvasGates(workRoot string, md *run.Metadata, docID string) error {
 // parseTestCanvasSections makes the inserted section the one every
 // gate reader binds.
 func resetGate(body string) string {
-	if _, ok := stageGateJSON(body); ok {
+	if _, ok := stageGateJSON(parseTestCanvasSections(body)["Gate"]); ok {
 		lines := strings.SplitAfter(body, "\n")
 		inGate, inFence := false, false
 		var out strings.Builder
@@ -209,7 +209,7 @@ func canvasFileProblems(root string, md *run.Metadata, docID string, files []Can
 		if err != nil {
 			return nil, err
 		}
-		if p := canvasFileProblem(string(body)); p != "" {
+		if p := canvasFileProblem(string(body), docID, c.Name); p != "" {
 			problems = append(problems, c.Name+": "+p)
 		}
 	}
@@ -223,13 +223,13 @@ func canvasFileProblems(root string, md *run.Metadata, docID string, files []Can
 }
 
 // canvasFileProblem returns why one canvas file is not stamped, or "".
-func canvasFileProblem(body string) string {
-	status, ok := stageGateStatus(body)
+func canvasFileProblem(body, stage, name string) string {
+	gate, err := parseStageGate(body, stage, name)
 	switch {
-	case !ok:
-		return "no gate"
-	case status != "ready":
-		return "gate " + status
+	case err != nil:
+		return err.Error()
+	case gate.Status != "ready":
+		return "gate " + gate.Status
 	}
 	sections := parseTestCanvasSections(body)
 	for _, title := range sectionOrder(body) {
@@ -274,7 +274,7 @@ func canvasFilesNominateClose(root string, md *run.Metadata, docID string) bool 
 		if err != nil {
 			continue
 		}
-		if status, ok := stageGateStatus(string(body)); ok && status == "close" {
+		if gate, err := parseStageGate(string(body), docID, c.Name); err == nil && gate.Status == "close" {
 			return true
 		}
 	}

@@ -418,13 +418,13 @@ func newChoreRun(root string, d chore.Definition, bound trailers.Block, enqueue 
 		Trailers: bound,
 	}
 	if enqueue {
-		opts.OpenFiles = func(md *run.Metadata) (map[string][]byte, error) {
+		opts.OpenFiles = func(md *run.Metadata, tr *trailers.Block) (map[string][]byte, error) {
 			entry := docket.Entry{Project: md.Project, Slug: md.ID}
 			if err := checkDocketRun(entry, md); err != nil {
 				return nil, err
 			}
 			var alreadyListed bool
-			body, _, err := docket.Rewrite(root, func(current []docket.Entry) []docket.Entry {
+			body, _, err := docket.Rewrite(root, tr, func(current []docket.Entry) []docket.Entry {
 				alreadyListed = docket.IndexOf(current, entry.Key()) >= 0
 				if alreadyListed {
 					return current

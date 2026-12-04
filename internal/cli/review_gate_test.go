@@ -60,8 +60,13 @@ func TestReviewServesMustNameAnOpenIntent(t *testing.T) {
 		if err != nil || pass != tc.pass {
 			t.Errorf("%s: pass=%v err=%v, want %v", tc.gate, pass, err, tc.pass)
 		}
-		if _, got := validatedReviewExtras(root, md, reviewCanvas(tc.gate)); !strings.Contains(got, tc.problem) || (tc.problem == "") != (got == "") {
-			t.Errorf("%s: problem %q, want %q", tc.gate, got, tc.problem)
+		gate, err := parseStageGate(reviewCanvas(tc.gate), "review", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		problem := validateReviewIntent(root, md, gate.Serves)
+		if (problem == nil) != (tc.problem == "") || (problem != nil && !strings.Contains(problem.Error(), tc.problem)) {
+			t.Errorf("%s: problem %v, want %q", tc.gate, problem, tc.problem)
 		}
 	}
 }
@@ -89,14 +94,22 @@ func TestReviewGateRequiresFieldShapes(t *testing.T) {
 // intent's status.md; a gate that does not pass links nothing.
 func TestReviewStagePathsLinkTheIntent(t *testing.T) {
 	root, md := reviewFixture(t)
-	writeFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(`{"status":"blocked","serves":"level-up"}`))
-	paths, err := reviewStagePaths(root, md)
-	if err != nil {
-		t.Fatal(err)
-	}
 	runJSON := filepath.Join(run.Dir("moe", "work"), "run.json")
-	if slices.Contains(paths, runJSON) || mustLoad(t, root, "moe", "work").Intent != "" {
-		t.Fatalf("a blocked gate linked the intent: %v", paths)
+	var paths []string
+	for _, rejected := range []string{
+		`{"status":"blocked","serves":"level-up"}`,
+		`{"status":"ready","serves":"level-up","sevres":"missing"}`,
+		`{"status":"ready","serves":"level-up","status":null}`,
+	} {
+		writeFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(rejected))
+		var err error
+		paths, err = reviewStagePaths(root, md)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(paths, runJSON) || mustLoad(t, root, "moe", "work").Intent != "" || md.Intent != "" {
+			t.Fatalf("gate %s linked the intent: %v", rejected, paths)
+		}
 	}
 	status := run.StatusPath("moe", "level-up")
 	if !slices.Contains(paths, status) || slices.Contains(paths, run.StatusPath("moe", "old-bet")) {
@@ -105,7 +118,7 @@ func TestReviewStagePathsLinkTheIntent(t *testing.T) {
 
 	writeFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(`{"status":"ready","serves":"level-up"}`))
 	writeFile(t, filepath.Join(root, status), "2026-12-03\n- Landed the docket.\n")
-	paths, err = reviewStagePaths(root, md)
+	paths, err := reviewStagePaths(root, md)
 	if err != nil {
 		t.Fatal(err)
 	}

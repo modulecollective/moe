@@ -33,11 +33,11 @@ func TestDesignGateProducerContract(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, status := range []string{"blocked", "ready", "close"} {
 				edited := strings.Replace(body, `"status":"blocked"`, `"status":"`+status+`"`, 1)
-				if got, ok := stageGateStatus(edited); !ok || got != status {
-					t.Fatalf("%s producer = (%q,%v)", status, got, ok)
+				if gate, err := parseStageGate(edited, "design", ""); err != nil || gate.Status != status {
+					t.Fatalf("%s producer = (%q,%v)", status, gate.Status, err)
 				}
 			}
-			if _, ok := stageGateStatus(strings.Replace(body, "```json", "", 1)); ok {
+			if _, err := parseStageGate(strings.Replace(body, "```json", "", 1), "design", ""); err == nil {
 				t.Fatal("missing opening JSON fence must fail")
 			}
 		})

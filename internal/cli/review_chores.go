@@ -22,7 +22,7 @@ import (
 // applyReviewChores runs after clean settlement of the outer review. A
 // refused admission is reported independently of the source review's verdict.
 func applyReviewChores(root string, md *run.Metadata, stderr io.Writer) {
-	extras, passed, err := committedReviewGate(root, md)
+	gate, passed, err := committedReviewGate(root, md)
 	if err != nil || !passed {
 		return
 	}
@@ -32,8 +32,8 @@ func applyReviewChores(root string, md *run.Metadata, stderr io.Writer) {
 	}
 	var names []string
 	nominated := make(map[string]bool)
-	for _, raw := range extras.Chores {
-		name := strings.TrimSpace(string(raw))
+	for _, raw := range gate.Chores {
+		name := strings.TrimSpace(raw)
 		if name != "" && !nominated[name] {
 			names = append(names, name)
 			nominated[name] = true
@@ -189,12 +189,8 @@ func reviewAbsenceAdmission(root string, d chore.Definition) (*run.Metadata, boo
 	for _, key := range ownership.entryKeys {
 		// During a docket promotion, the source holds the entry until
 		// the destination replaces it in the promotion mark.
-		if docket.IndexOf(entries, key) >= 0 {
+		if docket.IndexOf(entries, key) >= 0 || idx.DocketEvents[key] != "" {
 			return nil, false, nil
-		}
-		listed, err := docket.WasListed(root, key)
-		if err != nil || listed {
-			return nil, false, err
 		}
 	}
 	return owner, true, nil

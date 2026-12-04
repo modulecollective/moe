@@ -166,7 +166,7 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 	reviewing := md.Workflow == sdlcWorkflow && justFinished == "review"
 	if override == "" && reviewing {
 		if canvas := readPrintableCanvas(root, md, justFinished); canvas != "" {
-			if status, ok := stageGateStatus(canvas); ok && status == "blocked" {
+			if gate, err := parseStageGate(canvas, justFinished, ""); err == nil && gate.Status == "blocked" {
 				// Finish obeys the gates: a blocked one is its outcome.
 				finishGateBlocked(root, md, justFinished, stderr)
 				if park || !stdinIsTerminal() {
@@ -1192,8 +1192,8 @@ func cascadeStageBlocked(md *run.Metadata, stage string, stderr io.Writer) (canv
 	if canvas == "" {
 		return "", false
 	}
-	status, ok := stageGateStatus(canvas)
-	return canvas, ok && status == "blocked"
+	gate, err := parseStageGate(canvas, stage, "")
+	return canvas, err == nil && gate.Status == "blocked"
 }
 
 // stageNominatedClose reports whether stage's canvas closed with a
@@ -1225,8 +1225,8 @@ func stageNominatedClose(root string, md *run.Metadata, stage string) bool {
 	if canvas == "" {
 		return false
 	}
-	status, ok := stageGateStatus(canvas)
-	return ok && status == "close"
+	gate, err := parseStageGate(canvas, stage, "")
+	return err == nil && gate.Status == "close"
 }
 
 // closeNominatedRun closes md through its workflow's registered close

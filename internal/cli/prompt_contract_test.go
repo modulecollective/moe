@@ -14,9 +14,7 @@ import (
 // both backends, interactive and headless. The fragments are free to
 // lose technique; they are not free to lose a contract.
 //
-// The token lists come from the parsers: stageGateStatus and the
-// directory-form stamp check (canvasFileProblem), testGateShipNone,
-// review_loop's escalate and reason fields, reviewStageGate's Followups filed
+// The token lists come from the parsers: parseStageGate and reviewStageGate's Followups filed
 // check, writePRBodyFile's `## PR body` slice, the push skeleton, and
 // the harvest's followup grammar.
 func TestStagePromptsTeachEveryParsedToken(t *testing.T) {

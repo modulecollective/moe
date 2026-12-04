@@ -1008,6 +1008,10 @@ when recovery needs that mirror.
 
 These notes apply only to state or processes left by an older MoE binary.
 
+Docket membership changes made before the journal started recording docket
+trailers have unknown history. An eligible legacy idea or run may be admitted
+by a passing review when its prior removal has no receipt.
+
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.
 

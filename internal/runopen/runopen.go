@@ -92,11 +92,12 @@ type PromoteOptions struct {
 	// together — a promote the machine made); empty for the operator's
 	// `moe idea promote`, which stamps no consent trailer at all.
 	Consent string
-	// MarkFiles, when set, returns further journal files the promote mark
+	// MarkFiles, when set, supplies extra journal files and their trailers.
+	// The promote mark
 	// commits beside the idea's status flip, under the same lock: the
 	// docket rewrites a picked idea's entry to its destination there. It
 	// is handed the destination run's qualified key.
-	MarkFiles func(destination string) (map[string][]byte, error)
+	MarkFiles func(destination string, tr *trailers.Block) (map[string][]byte, error)
 }
 
 // Promoted is Promote's result. Run is the destination run's
@@ -269,7 +270,7 @@ func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, 
 // `moe idea promote`. Both halves of the promotion are one act, so a
 // docket ride's promote leaves two machine-marked commits rather than a
 // marked open beside an unmarked status bump.
-func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, markFiles func(string) (map[string][]byte, error), stdout, stderr io.Writer) error {
+func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, markFiles func(string, *trailers.Block) (map[string][]byte, error), stdout, stderr io.Writer) error {
 	if err := bumpIdeaPromoted(root, md, destProjectID, destSlug, consent, markFiles); err != nil {
 		return err
 	}
@@ -287,17 +288,16 @@ func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, co
 }
 
 // bumpIdeaPromoted is the status flip and its commit.
-func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, markFiles func(string) (map[string][]byte, error)) error {
+func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, markFiles func(string, *trailers.Block) (map[string][]byte, error)) error {
 	md.Status = run.StatusPromoted
 	runJSONRel := filepath.Join(run.Dir(md.Project, md.ID), "run.json")
-	msg := fmt.Sprintf("Promote idea %s/%s → %s/%s\n\n", md.Project, md.ID, destProjectID, destSlug) +
-		trailers.Block{
-			Run:        md.ID,
-			Project:    md.Project,
-			Workflow:   dash.IdeaWorkflow,
-			PromotedTo: destProjectID + "/" + destSlug,
-			Consent:    consent,
-		}.String()
+	tr := trailers.Block{
+		Run:        md.ID,
+		Project:    md.Project,
+		Workflow:   dash.IdeaWorkflow,
+		PromotedTo: destProjectID + "/" + destSlug,
+		Consent:    consent,
+	}
 	return repolock.With(root, repolock.Options{
 		Purpose: "idea-promote",
 		Run:     md.Project + "/" + md.ID,
@@ -312,10 +312,11 @@ func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, co
 		fresh.Status = run.StatusPromoted
 		var extra map[string][]byte
 		if markFiles != nil {
-			if extra, err = markFiles(destProjectID + "/" + destSlug); err != nil {
+			if extra, err = markFiles(destProjectID+"/"+destSlug, &tr); err != nil {
 				return err
 			}
 		}
+		msg := fmt.Sprintf("Promote idea %s/%s → %s/%s\n\n", md.Project, md.ID, destProjectID, destSlug) + tr.String()
 		return saveCaptureMetadata(root, msg, runJSONRel, fresh, extra)
 	})
 }

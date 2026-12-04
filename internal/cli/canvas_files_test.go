@@ -143,8 +143,8 @@ func TestResetGate(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("resetGate =\n%q\nwant\n%q", got, tc.want)
 			}
-			if status, ok := stageGateStatus(got); !ok || status != "blocked" {
-				t.Fatalf("reset gate reads (%q, %v)", status, ok)
+			if gate, err := parseStageGate(got, "build", "code.md"); err != nil || gate.Status != "blocked" {
+				t.Fatalf("reset gate reads (%q, %v)", gate.Status, err)
 			}
 		})
 	}
@@ -187,8 +187,8 @@ func TestSeedAndResetCanvasFiles(t *testing.T) {
 	}
 	for _, name := range []string{"alpha.md", "beta.md", "notes.md"} {
 		body, _ := os.ReadFile(filepath.Join(root, run.ContentFilePath("p", "r", "assemble", name)))
-		if status, ok := stageGateStatus(string(body)); !ok || status != "blocked" {
-			t.Fatalf("%s gate after reset = (%q, %v)", name, status, ok)
+		if gate, err := parseStageGate(string(body), "assemble", name); err != nil || gate.Status != "blocked" {
+			t.Fatalf("%s gate after reset = (%q, %v)", name, gate.Status, err)
 		}
 	}
 	alpha, _ = os.ReadFile(filepath.Join(root, run.ContentFilePath("p", "r", "assemble", "alpha.md")))

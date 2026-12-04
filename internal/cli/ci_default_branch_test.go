@@ -106,6 +106,8 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	if string(doc.Body) != "moe/"+fix+"\nmoe/a\nbeta/c\n" {
 		t.Fatalf("docket = %q", doc.Body)
 	}
+	admission := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
+	assertDocketTrailers(t, root, admission, "MoE-Docket-Added: moe/"+fix)
 	if body := readCanvas(t, root, "moe", fix, dash.IdeaDocID); !strings.Contains(body, "`h1`") || !strings.Contains(body, "CI (failure): https://ci/CI") || strings.Contains(body, "Lint") {
 		t.Fatalf("fix canvas:\n%s", body)
 	}
@@ -144,6 +146,8 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	if d, _ := docket.Read(root); string(d.Body) != "moe/a\nbeta/c\n" {
 		t.Fatalf("docket after green: %q", d.Body)
 	}
+	removal := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
+	assertDocketTrailers(t, root, removal, "MoE-Docket-Removed: moe/"+fix)
 
 	// The same red head never files twice; a new red head does.
 	ci.runs["owner/repo"] = []ghCIRun{ciRun("CI", "failure", "h1")}

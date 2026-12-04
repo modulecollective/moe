@@ -206,10 +206,10 @@ type Options struct {
 	// its agent still owes a work turn.
 	SeedDocs map[string]string
 
-	// OpenFiles supplies extra journal paths to commit with this open.
+	// OpenFiles supplies extra journal paths and their trailers for this open.
 	// It runs under the caller's lock after New allocates the run identity.
 	// It must leave the checkout untouched.
-	OpenFiles func(*Metadata) (map[string][]byte, error)
+	OpenFiles func(*Metadata, *trailers.Block) (map[string][]byte, error)
 
 	// SubjectFrom, when non-empty, appends ` from <SubjectFrom>` to the
 	// open commit's subject so a promoted idea commits as
@@ -433,8 +433,9 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 	for docID, body := range opts.SeedDocs {
 		files[ContentPath(projectID, id, docID)] = []byte(body)
 	}
+	tr := opts.Trailers
 	if opts.OpenFiles != nil {
-		extra, err := opts.OpenFiles(md)
+		extra, err := opts.OpenFiles(md, &tr)
 		if err != nil {
 			return nil, err
 		}
@@ -445,7 +446,6 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 			files[path] = body
 		}
 	}
-	tr := opts.Trailers
 	tr.Run, tr.Project, tr.Kind = id, projectID, trailers.KindOpen
 	subject := fmt.Sprintf("Open run %s/%s", projectID, id)
 	if opts.SubjectFrom != "" {
@@ -1153,6 +1153,9 @@ type JournalIndex struct {
 	// creates the run. Adoption adds an existing run to the docket.
 	ChoreOpens     map[string]ChoreEvent
 	ChoreAdoptions map[string]ChoreEvent
+	// DocketEvents records the newest membership trailer for each qualified
+	// entry. Absence is unknown. Live membership comes from the docket.
+	DocketEvents map[string]string
 	// ChoreTouched maps "<project>/<chore>" to the most recent
 	// reachable commit time carrying MoE-Chore-Touched for that chore.
 	ChoreTouched map[string]time.Time
@@ -1308,13 +1311,14 @@ func buildJournalIndex(root, head string) (*JournalIndex, error) {
 		"--grep", "^MoE-Run: ",
 		"--grep", "^MoE-Chore",
 		"--grep", "^MoE-Quota-Retry:",
-		"--format=%H%x00%ct%x00%B%x1e", head,
+		"--grep", "^"+trailers.DocketAdded+": ",
+		"--grep", "^"+trailers.DocketRemoved+": ",
+		"--format=%H%x00%ct%x00%(trailers:only,unfold)%x1e", head,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("run: git log: %w", err)
 	}
 	w := newJournalWalk()
-	var docketCommits map[string]bool
 	for record := range strings.SplitSeq(out, "\x1e") {
 		c, ok, err := parseJournalCommit(record)
 		if err != nil {
@@ -1322,21 +1326,6 @@ func buildJournalIndex(root, head string) (*JournalIndex, error) {
 		}
 		if !ok {
 			continue
-		}
-		// Older chore opens and the first adoption writer both lacked a
-		// kind. Only adoption wrote the docket in a kindless commit.
-		if c.chore != "" && c.kind == "" {
-			if docketCommits == nil {
-				log, err := git.Output(root, "log", "--full-history", "--format=%H", "--grep", "^MoE-Chore: ", head, "--", "docket.txt")
-				if err != nil {
-					return nil, fmt.Errorf("run: read chore adoption history: %w", err)
-				}
-				docketCommits = make(map[string]bool)
-				for _, rev := range strings.Fields(log) {
-					docketCommits[rev] = true
-				}
-			}
-			c.choreAdoption = docketCommits[c.revision]
 		}
 		w.fold(&c)
 	}
@@ -1356,8 +1345,9 @@ type journalCommit struct {
 	spawnedBy, consent, chore, choreSkipped            string
 
 	revision      string
-	choreAdoption bool
 	choreTouched  []string
+	docketAdded   []string
+	docketRemoved []string
 	ciRepair      *CIRepairAttempt
 	quotaRetry    *QuotaRetry
 }
@@ -1381,7 +1371,7 @@ func (c *journalCommit) operatorAuthored() bool {
 	return c.consent == "" && c.spawnedBy == ""
 }
 
-// parseJournalCommit parses one `git log` record (`%H NUL %ct NUL %B`). ok is
+// parseJournalCommit parses one `git log` record with revision, time and trailers. ok is
 // false for a record the walk skips (empty, no NUL, unparseable epoch);
 // a malformed quota-retry or CI-repair trailer fails the whole build.
 func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
@@ -1458,6 +1448,16 @@ func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
 			setFirst(&c.choreSkipped, v)
 		case "MoE-Chore":
 			setFirst(&c.chore, v)
+		case trailers.DocketAdded, trailers.DocketRemoved:
+			ref := strings.TrimSpace(v)
+			projectID, slug, ok := strings.Cut(ref, "/")
+			if ok && projectpkg.ValidID(projectID) && ValidID(slug) {
+				if key == trailers.DocketAdded {
+					c.docketAdded = append(c.docketAdded, ref)
+				} else {
+					c.docketRemoved = append(c.docketRemoved, ref)
+				}
+			}
 		case "MoE-Chore-Touched":
 			if touched := strings.TrimSpace(v); touched != "" {
 				c.choreTouched = append(c.choreTouched, touched)
@@ -1490,6 +1490,9 @@ type journalWalk struct {
 	dailyProjSlugs map[string]map[string]map[string]struct{}
 	quotaSeen      map[string]bool
 	quotaResolved  map[string]map[string]bool
+	// A historical open could carry MoE-Chore before MoE-Kind existed.
+	// Only the first scoped record can supply that legacy open.
+	legacyChoreOpens map[string]ChoreEvent
 }
 
 func newJournalWalk() *journalWalk {
@@ -1514,12 +1517,14 @@ func newJournalWalk() *journalWalk {
 			PushConsent:          make(map[string]string),
 			ChoreOpens:           make(map[string]ChoreEvent),
 			ChoreAdoptions:       make(map[string]ChoreEvent),
+			DocketEvents:         make(map[string]string),
 			ChoreTouched:         make(map[string]time.Time),
 			ChoreSkipped:         make(map[string]time.Time),
 		},
-		dailyProjSlugs: make(map[string]map[string]map[string]struct{}),
-		quotaSeen:      make(map[string]bool),
-		quotaResolved:  make(map[string]map[string]bool),
+		dailyProjSlugs:   make(map[string]map[string]map[string]struct{}),
+		quotaSeen:        make(map[string]bool),
+		quotaResolved:    make(map[string]map[string]bool),
+		legacyChoreOpens: make(map[string]ChoreEvent),
 	}
 }
 
@@ -1529,6 +1534,16 @@ func newJournalWalk() *journalWalk {
 func (w *journalWalk) fold(c *journalCommit) {
 	w.foldChores(c)
 	w.foldQuota(c)
+	for _, key := range c.docketRemoved {
+		if _, known := w.idx.DocketEvents[key]; !known {
+			w.idx.DocketEvents[key] = trailers.DocketRemoved
+		}
+	}
+	for _, key := range c.docketAdded {
+		if _, known := w.idx.DocketEvents[key]; !known {
+			w.idx.DocketEvents[key] = trailers.DocketAdded
+		}
+	}
 	if c.slug == "" {
 		return
 	}
@@ -1703,17 +1718,22 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 			idx.PushConsent[runKey] = c.consent
 		}
 	}
+	// The walk is newest first. Any older run record disqualifies a
+	// kindless chore association from opening provenance.
+	delete(w.legacyChoreOpens, runKey)
 	if c.chore != "" && c.project != "" {
 		event := ChoreEvent{Key: c.chore, Revision: c.revision}
-		switch {
-		case c.kind == trailers.KindChoreAdopt || c.choreAdoption:
+		switch c.kind {
+		case trailers.KindChoreAdopt:
 			if _, ok := idx.ChoreAdoptions[runKey]; !ok {
 				idx.ChoreAdoptions[runKey] = event
 			}
-		case c.kind == trailers.KindOpen || c.kind == "":
+		case trailers.KindOpen:
 			if _, ok := idx.ChoreOpens[runKey]; !ok {
 				idx.ChoreOpens[runKey] = event
 			}
+		case "":
+			w.legacyChoreOpens[runKey] = event
 		}
 	}
 }
@@ -1746,6 +1766,11 @@ func (w *journalWalk) foldTurns(c *journalCommit) {
 // count as two distinct runs globally, one in each project.
 func (w *journalWalk) finish() *JournalIndex {
 	idx := w.idx
+	for key, event := range w.legacyChoreOpens {
+		if _, typed := idx.ChoreOpens[key]; !typed {
+			idx.ChoreOpens[key] = event
+		}
+	}
 	idx.DailyRunCount = make(map[string]int)
 	idx.DailyRunCountByProject = make(map[string]map[string]int, len(w.dailyProjSlugs))
 	for proj, byDay := range w.dailyProjSlugs {

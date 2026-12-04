@@ -94,48 +94,30 @@ var gateTokenRE = regexp.MustCompile("`([^`\\s]+)`")
 // authored blocked, and the backticked tokens named between `## Gate` and
 // the next `## ` heading. A directory-form stage reads every file.
 func stageGateSection(root string, md *run.Metadata, stage string) (blocked bool, names map[string]bool) {
-	var paths []string
-	if files := stageCanvasFiles(md.Workflow, stage); files != nil {
-		for _, f := range files {
-			paths = append(paths, run.ContentFilePath(md.Project, md.ID, stage, f.Name))
-		}
-	} else {
-		paths = []string{run.ContentPath(md.Project, md.ID, stage)}
+	files := stageCanvasFiles(md.Workflow, stage)
+	if files == nil {
+		files = []CanvasFile{{}}
 	}
 	names = map[string]bool{}
-	for _, rel := range paths {
+	for _, file := range files {
+		rel := run.ContentPath(md.Project, md.ID, stage)
+		if file.Name != "" {
+			rel = run.ContentFilePath(md.Project, md.ID, stage, file.Name)
+		}
 		body, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil {
 			continue
 		}
-		if status, ok := stageGateStatus(string(body)); ok && status == "blocked" {
-			blocked = true
+		gate, err := parseStageGate(string(body), stage, file.Name)
+		if err != nil || gate.Status != "blocked" {
+			continue
 		}
-		for _, m := range gateTokenRE.FindAllStringSubmatch(gateSectionText(string(body)), -1) {
+		blocked = true
+		for _, m := range gateTokenRE.FindAllStringSubmatch(parseTestCanvasSections(string(body))["Gate"], -1) {
 			names[m[1]] = true
 		}
 	}
 	return blocked, names
-}
-
-// gateSectionText is the text from the first `## Gate` heading to the
-// next `## ` heading, or "" when there is none.
-func gateSectionText(body string) string {
-	lines := strings.Split(body, "\n")
-	for i, ln := range lines {
-		if !strings.HasPrefix(ln, "## ") || strings.TrimSpace(strings.TrimPrefix(ln, "## ")) != "Gate" {
-			continue
-		}
-		end := len(lines)
-		for j := i + 1; j < len(lines); j++ {
-			if strings.HasPrefix(lines[j], "## ") {
-				end = j
-				break
-			}
-		}
-		return strings.Join(lines[i+1:end], "\n")
-	}
-	return ""
 }
 
 // namedBy reports whether a gate's tokens name f: its resolved id or the

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -22,8 +21,8 @@ func designStageGate(root string, md *run.Metadata) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	status, ok := stageGateStatus(string(body))
-	return ok && status == "ready", nil
+	gate, err := parseStageGate(string(body), "design", "")
+	return err == nil && gate.Status == "ready", nil
 }
 
 // reviewStageGate checks the committed review canvas before advancing
@@ -43,22 +42,21 @@ func reviewStageGate(root string, md *run.Metadata) (bool, error) {
 	return ready, err
 }
 
-func committedReviewGate(root string, md *run.Metadata) (reviewGateExtras, bool, error) {
+func committedReviewGate(root string, md *run.Metadata) (stageGate, bool, error) {
 	body, exists, err := journal.Read(root, run.ContentPath(md.Project, md.ID, "review"))
 	if err != nil || !exists {
-		return reviewGateExtras{}, false, err
+		return stageGate{}, false, err
 	}
 	canvas := string(body)
-	status, ok := stageGateStatus(canvas)
-	if !ok || status != "ready" {
-		return reviewGateExtras{}, false, nil
+	gate, err := parseStageGate(canvas, "review", "")
+	if err != nil || gate.Status != "ready" {
+		return stageGate{}, false, nil
 	}
 	sections := parseTestCanvasSections(canvas)
 	if followups, present := sections["Followups filed"]; present && !testSectionFilled(followups) {
-		return reviewGateExtras{}, false, nil
+		return stageGate{}, false, nil
 	}
-	extras, problem := validatedReviewExtras(root, md, canvas)
-	return extras, problem == "", nil
+	return gate, validateReviewIntent(root, md, gate.Serves) == nil, nil
 }
 
 // testGateShipNone reports whether the run's build test.md declares, on
@@ -67,21 +65,8 @@ func committedReviewGate(root string, md *run.Metadata) (reviewGateExtras, bool,
 // bureaucracy-only run (a knowledge topic, canvas prose, twin feedback)
 // into close instead of refusing "nothing to push".
 //
-// `ship` is orthogonal to `status`: it names the terminal action, not
-// the verification verdict, so it's only honoured on a ready gate — a
-// blocked gate keeps its existing meaning whatever else the fence
-// carries. Absent, empty, or any other value means today's behaviour,
-// and the status-only parsers ignore the field entirely.
-//
-// The declaration is read from test.md alone — the owning file, never a
-// concatenation of the build canvases — after the layout check refuses
-// an ambiguous document. The build entry reset drops `ship` with
-// `ready`, so a stale declaration cannot outlive a resumed build.
-//
-// Every read failure — missing canvas, ambiguous layout, unparsable
-// fence, malformed JSON — reports false. This is a permission to do
-// something destructive (close deletes the sandbox clone), so absence
-// of the signal must never read as presence.
+// The declaration belongs to test.md alone and requires a ready gate.
+// Ambiguous layout or a missing or malformed gate grants no close.
 func testGateShipNone(root string, md *run.Metadata) bool {
 	if _, err := run.Canvases(root, md.Project, md.ID, "build"); err != nil {
 		return false
@@ -90,18 +75,8 @@ func testGateShipNone(root string, md *run.Metadata) bool {
 	if err != nil {
 		return false
 	}
-	payload, ok := stageGateJSON(string(body))
-	if !ok {
-		return false
-	}
-	var p struct {
-		Status string `json:"status"`
-		Ship   string `json:"ship"`
-	}
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return false
-	}
-	return p.Status == "ready" && p.Ship == "none"
+	gate, err := parseStageGate(string(body), "build", "test.md")
+	return err == nil && gate.Status == "ready" && gate.Ship == "none"
 }
 
 // parseTestCanvasSections splits a markdown canvas keyed by `## ` H2
@@ -153,39 +128,6 @@ func parseTestCanvasSections(body string) map[string]string {
 	return out
 }
 
-// stageGateJSON extracts the raw JSON payload from a canvas's `## Gate`
-// section's ```json fence. Returns (payload, true) when the fence is
-// present and closed with non-blank content; (nil, false) otherwise.
-// The section/fence grammar is shared across the review/test advance
-// gates and review's chore and intent keys; each caller unmarshals the bytes
-// into its own shape.
-func stageGateJSON(body string) ([]byte, bool) {
-	sections := parseTestCanvasSections(body)
-	gate := sections["Gate"]
-	lines := strings.Split(gate, "\n")
-	inJSONFence := false
-	var fenced strings.Builder
-	for _, ln := range lines {
-		s := strings.TrimSpace(ln)
-		if !inJSONFence {
-			if s == "```json" {
-				inJSONFence = true
-			}
-			continue
-		}
-		if s == "```" {
-			payload := fenced.String()
-			if strings.TrimSpace(payload) == "" {
-				return nil, false
-			}
-			return []byte(payload), true
-		}
-		fenced.WriteString(ln)
-		fenced.WriteByte('\n')
-	}
-	return nil, false
-}
-
 // stripCloseGateSection drops the `## Gate` section from a canvas
 // carrying a close nomination, returning every other canvas unchanged.
 //
@@ -202,7 +144,7 @@ func stageGateJSON(body string) ([]byte, bool) {
 // section that gets stripped is the one the gate readers would have
 // bound.
 func stripCloseGateSection(body string) string {
-	if status, ok := stageGateStatus(body); !ok || status != "close" {
+	if gate, err := parseStageGate(body, "design", ""); err != nil || gate.Status != "close" {
 		return body
 	}
 	lines := strings.Split(body, "\n")
@@ -225,20 +167,6 @@ func stripCloseGateSection(body string) string {
 	}
 	kept := append(append([]string{}, lines[:start]...), lines[end:]...)
 	return strings.TrimRight(strings.Join(kept, "\n"), "\n") + "\n"
-}
-
-func stageGateStatus(body string) (string, bool) {
-	payload, ok := stageGateJSON(body)
-	if !ok {
-		return "", false
-	}
-	var p struct {
-		Status string `json:"status"`
-	}
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return "", false
-	}
-	return p.Status, p.Status != ""
 }
 
 // testSectionFilled returns true when section body has at least one

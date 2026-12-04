@@ -43,6 +43,12 @@ const (
 	KindChoreAdopt = "chore-adopt"
 )
 
+// Docket membership trailers repeat once per qualified entry that joined or left.
+const (
+	DocketAdded   = "MoE-Docket-Added"
+	DocketRemoved = "MoE-Docket-Removed"
+)
+
 // Block is the typed shape of the MoE-* trailer block. Each field
 // maps to one trailer; zero-value fields elide. String() renders the
 // non-empty fields in canonical order, one per line, each terminated
@@ -137,7 +143,8 @@ type Block struct {
 	// ChoreTouched repeats once per chore whose trigger matched the
 	// target-repo change landed by this terminal transition. Values are
 	// "<project>/<chore>".
-	ChoreTouched []string
+	ChoreTouched               []string
+	DocketAdded, DocketRemoved []string
 }
 
 // String renders the block. Empty fields are skipped; field
@@ -184,6 +191,12 @@ func (b Block) String() string {
 	write(&sb, "MoE-Input-Delivered", b.InputDelivered)
 	for _, v := range b.ChoreTouched {
 		write(&sb, "MoE-Chore-Touched", v)
+	}
+	for _, v := range b.DocketAdded {
+		write(&sb, DocketAdded, v)
+	}
+	for _, v := range b.DocketRemoved {
+		write(&sb, DocketRemoved, v)
 	}
 	return sb.String()
 }

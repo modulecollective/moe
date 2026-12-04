@@ -135,8 +135,8 @@ func TestBuildTurnPersistsBothCanvasesAndResetsOnResume(t *testing.T) {
 		t.Fatalf("progress note did not persist: %q", codeMD)
 	}
 	for _, name := range []string{"code.md", "test.md"} {
-		if status, ok := stageGateStatus(readBuildFile(t, root, "resume-build", name)); !ok || status != "blocked" {
-			t.Fatalf("%s after resume = (%q, %v), want blocked by the entry reset", name, status, ok)
+		if gate, err := parseStageGate(readBuildFile(t, root, "resume-build", name), "build", name); err != nil || gate.Status != "blocked" {
+			t.Fatalf("%s after resume = (%q, %v), want blocked by the entry reset", name, gate.Status, err)
 		}
 	}
 	if ok, _ := wf.CheckStageGate(root, md, "build"); ok {
@@ -180,8 +180,8 @@ func TestBuildFirstEntrySeedsFromLegacyCanvases(t *testing.T) {
 		t.Fatalf("legacy canvases not carried:\ncode.md=%q\ntest.md=%q", codeMD, testMD)
 	}
 	for name, body := range map[string]string{"code.md": codeMD, "test.md": testMD} {
-		if status, ok := stageGateStatus(body); !ok || status != "blocked" {
-			t.Fatalf("%s gate = (%q, %v), want blocked", name, status, ok)
+		if gate, err := parseStageGate(body, "build", name); err != nil || gate.Status != "blocked" {
+			t.Fatalf("%s gate = (%q, %v), want blocked", name, gate.Status, err)
 		}
 	}
 	for doc, body := range map[string]string{"code": legacyCode, "test": legacyTest} {

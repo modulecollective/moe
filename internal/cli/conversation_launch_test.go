@@ -224,7 +224,7 @@ func TestConversationLaunchReportsGateHoldAfterAdmission(t *testing.T) {
 			if body, err = os.ReadFile(filepath.Join(root, tc.canvas)); err != nil {
 				t.Fatal(err)
 			}
-			if status, _ := stageGateStatus(string(body)); status != "blocked" {
+			if gate, err := parseStageGate(string(body), tc.stage, ""); err != nil || gate.Status != "blocked" {
 				t.Fatalf("%s did not save its blocked gate: %q", tc.stage, body)
 			}
 			l, err := store.ReadLaunch(id)

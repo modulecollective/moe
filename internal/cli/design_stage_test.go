@@ -122,7 +122,7 @@ func TestDesignEntrySeedsPreservesAndResets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if status, ok := stageGateStatus(string(before)); !ok || status != "blocked" || !strings.Contains(string(before), "Verified the service contract") {
+			if gate, err := parseStageGate(string(before), "design", ""); err != nil || gate.Status != "blocked" || !strings.Contains(string(before), "Verified the service contract") {
 				t.Fatalf("resume did not reset/preserve: %s", before)
 			}
 		})
@@ -230,8 +230,8 @@ func TestDesignReopenRetainsReasoningAndStartsBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, ok := stageGateStatus(string(body)); !ok || status != "blocked" {
-		t.Fatalf("reopened gate=(%q,%v)", status, ok)
+	if gate, err := parseStageGate(string(body), "design", ""); err != nil || gate.Status != "blocked" {
+		t.Fatalf("reopened gate=(%q,%v)", gate.Status, err)
 	}
 	if !strings.Contains(string(body), "already landed") || !strings.Contains(string(body), "Unresolved:") {
 		t.Fatalf("reopen reasoning lost: %s", body)
