@@ -203,18 +203,26 @@ archive never redirects to live serve or starts a model. For live chat, see
 
 ## Rex Status
 
+A stage names its terminal `<project>/<run> <workflow>:<stage>` (for example
+`moe/better-rex sdlc:design`): the OSC 2 title at entry, and the name the
+interactive agent is launched under, so the pane keeps naming the run for the
+whole turn. Claude Code gets it as `--name`, which also lists the session under
+that name in `/resume`; Codex cannot be handed a title, so it is launched with
+`tui.terminal_title=[]` and leaves MoE's in place. The stage exit sets
+`✓ <project>/<run>`. Headless turns draw no interface and only MoE writes.
+
 A run owner in a Rex terminal reports that run to its own pane through OSC
 7501: every `moe sdlc` stage, cascade, other stage workflow and clone recovery
 that owns a run, whether started by hand or hosted by serve in the Rex session.
 The record's ID is `moe/run/<project>/<run>`, so a docket ride and the run it
-rides can share a pane. Its title is `<project>/<run>`, plus the stage once known.
-`awaiting operator` reads `blocked` with what it waits for, `quota wait` reads
-`idle`, and every other phase reads `working` with the phase and the agent
-when known. A record is written only when that content changes, and the owner
-clears it when it lets go of the run; outcomes stay in the journal and the web
-board. Reports need a terminal on stdout with `REX_SESSION` and `REX_BLOCK`
-set, outside tmux and screen. Children serve hosts on a local PTY and
-conversation agents never report.
+rides can share a pane. Its title is the stage's terminal name above once a
+stage is known, `<project>/<run>` before. `awaiting operator` reads `blocked`
+with what it waits for, `quota wait` reads `idle`, and every other phase reads
+`working` with the phase and the agent when known. A record is written only
+when that content changes, and the owner clears it when it lets go of the run;
+outcomes stay in the journal and the web board. Reports need a terminal on
+stdout with `REX_SESSION` and `REX_BLOCK` set, outside tmux and screen.
+Children serve hosts on a local PTY and conversation agents never report.
 
 ## The Server (moe serve)
 

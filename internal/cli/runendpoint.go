@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modulecollective/moe/internal/banner"
 	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
@@ -118,10 +119,7 @@ func runStatusReporter(w io.Writer) func(runsock.Status, bool) {
 // only a run awaiting the operator reads blocked, so a blocked Rex tab
 // always means "come here"; a quota wait is idle.
 func runProgramStatus(id string, st runsock.Status) cliout.ProgramStatus {
-	title := st.Identity.Project + "/" + st.Identity.Run
-	if st.Stage != "" {
-		title += " · " + st.Stage
-	}
+	title := banner.StageTitle(st.Identity.Project, st.Identity.Run, st.Workflow, st.Stage)
 	r := cliout.ProgramStatus{ID: id, App: "moe", Title: title}
 	switch st.Phase {
 	case runsock.PhaseDeciding:

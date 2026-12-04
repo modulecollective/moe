@@ -100,10 +100,10 @@ func TestOwnerReportsRunStatusToRex(t *testing.T) {
 	const id = "moe/run/moe/change-auth"
 	want := []rexRecord{
 		{id, "working", "moe", "moe/change-auth", "admission"},
-		{id, "working", "moe", "moe/change-auth · build", "agent running · claude"},
-		{id, "blocked", "moe", "moe/change-auth · build", "the operator's answer at the terminal: ship it?"},
-		{id, "idle", "moe", "moe/change-auth · build", "quota wait — claude resets 14:00"},
-		{id, "working", "moe", "moe/change-auth · build", "shipping · claude"},
+		{id, "working", "moe", "moe/change-auth sdlc:build", "agent running · claude"},
+		{id, "blocked", "moe", "moe/change-auth sdlc:build", "the operator's answer at the terminal: ship it?"},
+		{id, "idle", "moe", "moe/change-auth sdlc:build", "quota wait — claude resets 14:00"},
+		{id, "working", "moe", "moe/change-auth sdlc:build", "shipping · claude"},
 		{ID: id, State: "clear"},
 	}
 	got := rexRecords(t, buf.String())

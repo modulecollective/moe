@@ -439,6 +439,13 @@ func executeArgs(r agent.Request) []string {
 	// failures return to the model/operator instead of asking for
 	// approval.
 	args = append(args, "--ask-for-approval", "never")
+	// Codex builds its pane title from a fixed list of items, none of
+	// them free text, and no launch flag names a thread, so MoE cannot
+	// hand it the stage title. An empty list makes Codex manage no title
+	// and the one MoE wrote at stage entry stands. Its OSC 7501 status
+	// reporting is gated separately and stays on. `codex exec` draws no
+	// interface, so the one-shot path doesn't carry this.
+	args = append(args, "-c", "tui.terminal_title=[]")
 	// The -c overrides above already force codex's embedded app server;
 	// --no-daemon only makes that choice explicit so codex stops warning
 	// "Running without the shared background server". The flag exists

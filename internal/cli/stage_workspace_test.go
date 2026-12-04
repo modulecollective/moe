@@ -312,6 +312,10 @@ exit 0
 	if strings.Contains(string(got), sandbox.Path(root, "tele", "fix-it")) {
 		t.Fatalf("session still pointed at the per-run clone:\n%s", got)
 	}
+	// A headless `claude -p` draws no pane title, so it is not named.
+	if strings.Contains(string(got), "\n--name\n") {
+		t.Fatalf("headless session argv carries --name:\n%s", got)
+	}
 	if c, err := workspace.ReadClaim(root, "tele", "dev"); err != nil || c == nil || c.Run != "tele/fix-it" {
 		t.Fatalf("claim = %+v, %v", c, err)
 	}

@@ -38,7 +38,7 @@ const (
 // stage session — the one place every stage-using verb funnels through.
 func StageEntry(w io.Writer, agent, workflow, stage, project, run string) {
 	if cliout.IsTTY(w) {
-		io.WriteString(w, titleSeq("", run))
+		io.WriteString(w, titleSeq(StageTitle(project, run, workflow, stage)))
 	}
 	cliout.Printf(w, "%s  [%s] %s · %s  ·  %s/%s\n", bar, agent, workflow, stage, project, run)
 }
@@ -51,31 +51,45 @@ func StageEntry(w io.Writer, agent, workflow, stage, project, run string) {
 // committed" stdout line the caller prints just above.
 func StageExit(w io.Writer, stage, project, runID string) {
 	if cliout.IsTTY(w) {
-		io.WriteString(w, titleSeq("✓", runID))
+		io.WriteString(w, titleSeq("✓ "+StageTitle(project, runID, "", "")))
 	}
 	cliout.Printf(w, "%s %s complete  ·  %s/%s %s\n", barOpen, stage, project, runID, barClose)
 }
 
-// titleSeq builds the OSC 2 pane/window title. The title is the run
-// slug alone — it's the field that tells panes apart, and tmux's stock
-// status-right shows only the first ~21 chars, so every extra prefix
-// byte crowds out identity. The status mark leads (`✓ <run>`) because
-// truncation keeps the head of the string. Stage, project, and the moe
-// brand stay in the banner text lines in scrollback.
-func titleSeq(status, run string) string {
-	title := run
-	if status != "" {
-		title = status + " " + run
+// StageTitle is the one name a stage goes by outside MoE's own
+// scrollback: `<project>/<run> <workflow>:<stage>`, or `<project>/<run>`
+// when there is no stage. The banner's OSC 2 pane title, the Rex OSC 7501
+// status record, and the interactive agent launch (Claude's `--name`)
+// all use it, so whichever writer last set the pane title, the pane
+// reads the same. The run slug follows the project and leads the stage
+// so the part that tells panes apart survives a truncating header.
+func StageTitle(project, run, workflow, stage string) string {
+	title := project + "/" + run
+	switch {
+	case stage == "":
+	case workflow == "":
+		title += " " + stage
+	default:
+		title += " " + workflow + ":" + stage
 	}
-	// OSC payloads are a terminal-control boundary: drop malformed input
-	// and controls that could terminate or replace the title sequence.
-	title = strings.Map(func(r rune) rune {
+	return sanitizeTitle(title)
+}
+
+// titleSeq builds the OSC 2 pane/window title sequence for title.
+func titleSeq(title string) string {
+	return "\x1b]2;" + sanitizeTitle(title) + "\x07"
+}
+
+// sanitizeTitle drops malformed UTF-8 and control characters: a title is
+// a terminal-control payload (MoE's OSC 2, the agent's own title write),
+// and a control could terminate or replace the sequence carrying it.
+func sanitizeTitle(title string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
 		}
 		return r
 	}, strings.ToValidUTF8(title, ""))
-	return "\x1b]2;" + title + "\x07"
 }
 
 // HookSection prints the section header for a hook-walker pass:

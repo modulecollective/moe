@@ -207,6 +207,20 @@ func TestExecuteArgsModel(t *testing.T) {
 	}
 }
 
+// TestExecuteArgsEmptiesTerminalTitle: the interactive launch hands Codex
+// an empty title-item list so it manages no pane title and MoE's own
+// stands; `codex exec` draws no interface and carries no such override.
+func TestExecuteArgsEmptiesTerminalTitle(t *testing.T) {
+	args := executeArgs(agent.Request{Root: "/b", NewSession: true, Prompt: "p", Title: "moe/x sdlc:design"})
+	if !containsPair(args, "-c", "tui.terminal_title=[]") {
+		t.Fatalf("interactive args missing `-c tui.terminal_title=[]`: %v", args)
+	}
+	oneShot := executeOneShotArgs(agent.OneShotRequest{Root: "/b", Prompt: "p", UserPrompt: "u"})
+	if containsPair(oneShot, "-c", "tui.terminal_title=[]") {
+		t.Fatalf("one-shot args carry the title override: %v", oneShot)
+	}
+}
+
 // TestExecuteOneShotArgsAppendsAddDirsBeforeUserPrompt: every AddDirs
 // entry becomes a `--add-dir <dir>` pair sitting after commonArgs and
 // before the trailing positional UserPrompt.

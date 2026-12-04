@@ -176,6 +176,11 @@ type Request struct {
 	// stylesheet by stage.go; mirrors OneShotRequest.Model for the
 	// headless path.
 	Model string
+	// Title is the stage's name for the operator's pane
+	// (banner.StageTitle). A backend that can be handed a title passes
+	// it so its own pane-title writes say the same thing MoE's do;
+	// empty (run-less callers) passes none.
+	Title string
 	// Stdin / Stdout / Stderr wire the interactive agent to the
 	// operator's terminal or capture output in tests.
 	Stdin  io.Reader

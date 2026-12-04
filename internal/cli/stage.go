@@ -712,6 +712,7 @@ func (s *stageSession) buildSpec(workRoot string) (stageTurnSpec, error) {
 		OnAgentStart:         s.opts.OnAgentStart,
 		Headless:             s.opts.Headless,
 		Model:                s.opts.Model,
+		Title:                banner.StageTitle(md.Project, md.ID, md.Workflow, s.docID),
 		Agent:                s.agentName,
 		ExtraEnv:             mapToEnv(s.devEnv),
 		AddDirs:              devEnvWritableDirs(s.devEnv),
@@ -1219,6 +1220,10 @@ type stageTurnSpec struct {
 	// (ExecuteOneShot) paths. Routes stageSessionOpts.Model through to the
 	// executor; see that field for usage notes.
 	Model string
+	// Title is the stage title the interactive agent is launched under
+	// (banner.StageTitle); routed unchanged to agent.Request.Title.
+	// Empty for test callers that build the spec directly.
+	Title string
 	// Agent names the backend the executor should dispatch to. Always
 	// non-empty in production paths (runStageSession resolves it via
 	// stageAgentName before populating this struct); test callers
@@ -1451,6 +1456,7 @@ func runStageTurn(root string, in stageTurnInputs, stdout, stderr io.Writer) (co
 			SessionCwd:    spec.SessionCwd,
 			InitialPrompt: spec.InitialPrompt,
 			Model:         spec.Model,
+			Title:         spec.Title,
 			Stdin:         os.Stdin,
 			Stdout:        os.Stdout,
 			Stderr:        stderr,

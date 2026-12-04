@@ -125,6 +125,44 @@ func TestExecuteArgsModel(t *testing.T) {
 	}
 }
 
+// TestExecuteArgsName pins `--name <stage title>` on the interactive
+// launch, new and resumed: after the last --add-dir (so it can't be
+// eaten as a directory) and before --settings. Claude Code then titles
+// the pane with it instead of a generated topic. Empty Title omits it.
+func TestExecuteArgsName(t *testing.T) {
+	for _, newSession := range []bool{true, false} {
+		args := executeArgs(agent.Request{
+			SessionID:  "sid-1",
+			NewSession: newSession,
+			Root:       "/bureaucracy",
+			AddDirs:    []string{"/tmp/moe-home"},
+			Title:      "moe/better-rex sdlc:design",
+			Prompt:     "system",
+		})
+		i := slices.Index(args, "--name")
+		if i < 0 || i+1 >= len(args) || args[i+1] != "moe/better-rex sdlc:design" {
+			t.Fatalf("new=%v: args missing `--name <title>`: %v", newSession, args)
+		}
+		lastAddDir := -1
+		for j, a := range args {
+			if a == "--add-dir" {
+				lastAddDir = j
+			}
+		}
+		if i < lastAddDir || i > slices.Index(args, "--settings") {
+			t.Fatalf("new=%v: --name at %d, want after last --add-dir (%d) and before --settings: %v", newSession, i, lastAddDir, args)
+		}
+	}
+	bare := executeArgs(agent.Request{SessionID: "s", NewSession: true, Root: "/b", Prompt: "p"})
+	if slices.Contains(bare, "--name") {
+		t.Fatalf("empty Title should omit --name: %v", bare)
+	}
+	oneShot := executeOneShotArgs(agent.OneShotRequest{Root: "/b", Prompt: "p", UserPrompt: "u"})
+	if slices.Contains(oneShot, "--name") {
+		t.Fatalf("headless launch should not carry --name: %v", oneShot)
+	}
+}
+
 // TestExecuteOneShotArgsIncludesAddDirsBeforeSettings: the -p path
 // must place AddDirs entries before --settings / --append-system-prompt
 // and the positional UserPrompt — same variadic-flag rule as the

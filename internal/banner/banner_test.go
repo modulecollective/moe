@@ -30,39 +30,29 @@ func TestStageExit(t *testing.T) {
 	}
 }
 
-func TestTitleSeq(t *testing.T) {
+func TestStageTitle(t *testing.T) {
 	tests := []struct {
-		name   string
-		status string
-		run    string
-		want   string
+		name                          string
+		project, run, workflow, stage string
+		want                          string
 	}{
-		{
-			name: "running",
-			run:  "nice-banners",
-			want: "\x1b]2;nice-banners\x07",
-		},
-		{
-			// The ✓ leads: truncation keeps the head, and the long
-			// slugs most at risk of truncation need the mark visible.
-			name:   "complete",
-			status: "✓",
-			run:    "nice-banners",
-			want:   "\x1b]2;✓ nice-banners\x07",
-		},
-		{
-			name: "control characters stripped",
-			run:  "nice\x1b\x07\x9b-banners\n",
-			want: "\x1b]2;nice-banners\x07",
-		},
+		{"staged", "moe", "better-rex", "sdlc", "design", "moe/better-rex sdlc:design"},
+		{"no stage", "moe", "better-rex", "sdlc", "", "moe/better-rex"},
+		{"no workflow", "moe", "better-rex", "", "design", "moe/better-rex design"},
+		{"control characters stripped", "moe", "nice\x1b\x07\x9b-banners\n", "sdlc", "de\x00sign", "moe/nice-banners sdlc:design"},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := titleSeq(tt.status, tt.run); got != tt.want {
-				t.Fatalf("titleSeq() = %q, want %q", got, tt.want)
+			if got := StageTitle(tt.project, tt.run, tt.workflow, tt.stage); got != tt.want {
+				t.Fatalf("StageTitle() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestTitleSeqStripsControls(t *testing.T) {
+	if got, want := titleSeq("✓ nice\x1b\x07\x9b-banners\n"), "\x1b]2;✓ nice-banners\x07"; got != want {
+		t.Fatalf("titleSeq() = %q, want %q", got, want)
 	}
 }
 

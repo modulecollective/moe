@@ -133,6 +133,14 @@ func executeArgs(r agent.Request) []string {
 	for _, d := range r.AddDirs {
 		args = append(args, "--add-dir", d)
 	}
+	// --name makes Claude Code title the pane with MoE's stage title for
+	// the whole turn instead of "Claude Code" and then a topic it
+	// generates from the conversation. Its OSC 7501 status reports stay
+	// on, which silencing its title writes would cost. After the
+	// variadic --add-dir block so it can't be swallowed as a directory.
+	if r.Title != "" {
+		args = append(args, "--name", r.Title)
+	}
 	// --model sits after the variadic --add-dir block (so it can't be
 	// swallowed as a directory) and before --append-system-prompt. Empty
 	// leaves the flag off, deferring to claude's configured default.

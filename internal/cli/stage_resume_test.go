@@ -23,6 +23,7 @@ type fakeExecCall struct {
 	newSession bool
 	cwd        string
 	model      string
+	title      string // agent.Request.Title; one-shot requests carry none
 }
 
 // fakeProbe records one TranscriptExists / RestoreTranscript pre-flight.
@@ -77,6 +78,7 @@ func (f *fakeAgent) Execute(r agent.Request) (string, error) {
 		newSession: r.NewSession,
 		cwd:        r.SessionCwd,
 		model:      r.Model,
+		title:      r.Title,
 	})
 	if err := f.writeCanvas(r.Root); err != nil {
 		return "", err
@@ -206,6 +208,13 @@ func TestTwoTurnInteractiveResumePreflightsSameCwd(t *testing.T) {
 	}
 	if t2.sessionID == "" || t2.sessionID != t1.sessionID {
 		t.Errorf("turn 2 resumed session %q, want same as turn 1 %q", t2.sessionID, t1.sessionID)
+	}
+	// Both launches, new and resumed, carry the stage title the banner
+	// and the Rex status record use, so the backend can name the pane.
+	for i, c := range []fakeExecCall{t1, t2} {
+		if want := "tele/fix-it sdlc:design"; c.title != want {
+			t.Errorf("turn %d launched under title %q, want %q", i+1, c.title, want)
+		}
 	}
 
 	// The pre-flight fires only on the resume turn, against the same
