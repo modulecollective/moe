@@ -22,15 +22,8 @@ import (
 // applyReviewChores runs after clean settlement of the outer review. A
 // refused admission is reported independently of the source review's verdict.
 func applyReviewChores(root string, md *run.Metadata, stderr io.Writer) {
-	if passed, err := reviewStageGate(root, md); err != nil || !passed {
-		return
-	}
-	body, exists, err := journal.Read(root, run.ContentPath(md.Project, md.ID, "review"))
-	if err != nil || !exists {
-		return
-	}
-	extras, err := readReviewGateExtras(string(body))
-	if err != nil {
+	extras, passed, err := committedReviewGate(root, md)
+	if err != nil || !passed {
 		return
 	}
 	consent := walkConsent()
@@ -40,7 +33,7 @@ func applyReviewChores(root string, md *run.Metadata, stderr io.Writer) {
 	var names []string
 	nominated := make(map[string]bool)
 	for _, raw := range extras.Chores {
-		name := strings.TrimSpace(raw)
+		name := strings.TrimSpace(string(raw))
 		if name != "" && !nominated[name] {
 			names = append(names, name)
 			nominated[name] = true
@@ -117,7 +110,7 @@ func admitReviewChore(root, projectID, name, consent string, nominated bool) (st
 		}
 		if owner != nil {
 			entry := docket.Entry{Project: owner.Project, Slug: owner.ID}
-			tr.Project, tr.Run = owner.Project, owner.ID
+			tr.Project, tr.Run, tr.Kind = owner.Project, owner.ID, trailers.KindChoreAdopt
 			_, err := docket.UpdateLocked(root, docket.Change{
 				Subject: "Docket " + entry.Key() + " for chore " + d.Key(), Trailers: tr,
 				Edit:  func(current []docket.Entry) ([]docket.Entry, error) { return append(current, entry), nil },
@@ -171,20 +164,9 @@ func reviewAbsenceAdmission(root string, d chore.Definition) (*run.Metadata, boo
 	if err != nil {
 		return nil, false, err
 	}
-	if !idx.ChoreSkipped[d.Key()].IsZero() {
-		return nil, false, nil
-	}
-	owner, adoptedIdea, err := resolveAbsenceOwner(root, d, idx)
-	if err != nil {
+	ownership, err := resolveAbsenceOwnership(root, d, idx)
+	if err != nil || ownership.spent {
 		return nil, false, err
-	}
-	if owner != nil {
-		if run.IsTerminal(owner.Status) || adoptedIdea {
-			return nil, false, nil
-		}
-		if err := checkDocketRun(docket.Entry{Project: owner.Project, Slug: owner.ID}, owner); err != nil {
-			return nil, false, err
-		}
 	}
 	body, _, err := journal.Read(root, docket.FileName)
 	if err != nil {
@@ -194,96 +176,141 @@ func reviewAbsenceAdmission(root string, d chore.Definition) (*run.Metadata, boo
 	if err != nil {
 		return nil, false, err
 	}
+	owner := ownership.open
 	if owner == nil {
 		if docket.IndexOf(entries, d.Key()) >= 0 {
 			return nil, false, fmt.Errorf("docket entry %s has no verifiable chore owner", d.Key())
 		}
 		return nil, true, nil
 	}
-	key := owner.Project + "/" + owner.ID
-	if docket.IndexOf(entries, key) >= 0 {
-		return nil, false, nil
+	if err := checkDocketRun(docket.Entry{Project: owner.Project, Slug: owner.ID}, owner); err != nil {
+		return nil, false, err
 	}
-	listed, err := docket.WasListed(root, key)
-	return owner, !listed && err == nil, err
+	for _, key := range ownership.entryKeys {
+		// During a docket promotion, the source holds the entry until
+		// the destination replaces it in the promotion mark.
+		if docket.IndexOf(entries, key) >= 0 {
+			return nil, false, nil
+		}
+		listed, err := docket.WasListed(root, key)
+		if err != nil || listed {
+			return nil, false, err
+		}
+	}
+	return owner, true, nil
 }
 
-func resolveAbsenceOwner(root string, d chore.Definition, idx *run.JournalIndex) (*run.Metadata, bool, error) {
+type absenceOwnership struct {
+	open          *run.Metadata
+	entryKeys     []string
+	spent         bool
+	lastCompleted time.Time
+}
+
+// resolveAbsenceOwnership distinguishes a live owner from facts that spend
+// automatic admission. A promotion has one owner and can have two docket keys.
+func resolveAbsenceOwnership(root string, d chore.Definition, idx *run.JournalIndex) (absenceOwnership, error) {
+	var result absenceOwnership
+	key := d.Key()
 	prefix := d.Project + "/"
+	result.lastCompleted = idx.ChoreSkipped[key]
+	result.spent = !result.lastCompleted.IsZero()
+	linkedChore := func(ref string) string {
+		if adoption := idx.ChoreAdoptions[ref]; adoption.Key != "" {
+			return adoption.Key
+		}
+		return idx.ChoreOpens[ref].Key
+	}
+
 	candidates := make(map[string]bool)
-	add := func(key string) {
-		slug, sameProject := strings.CutPrefix(key, prefix)
+	add := func(ref string) {
+		slug, sameProject := strings.CutPrefix(ref, prefix)
 		if !sameProject || !run.ValidID(slug) {
 			return
 		}
-		linked := idx.ChoreByRun[key]
-		if linked == d.Key() || (linked == "" && slugBaseMatches([]string{slug}, d.Name)) {
-			candidates[key] = true
+		linked := linkedChore(ref)
+		if linked == key || (linked == "" && slugBaseMatches([]string{slug}, d.Name)) {
+			candidates[ref] = true
 		}
 	}
 	runsDir := filepath.Join(root, project.Dir(d.Project), "runs")
 	dirs, err := os.ReadDir(runsDir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, false, err
+		return result, err
 	}
 	for _, dir := range dirs {
 		if dir.IsDir() {
 			add(prefix + dir.Name())
 		}
 	}
-	for key := range idx.LastActivity {
-		add(key)
+	for ref := range idx.LastActivity {
+		add(ref)
+	}
+	destinations := make(map[string][]string)
+	for ref, idea := range idx.IdeaByRun {
+		if strings.HasPrefix(ref, prefix) {
+			destinations[prefix+idea] = append(destinations[prefix+idea], ref)
+		}
 	}
 
 	owners := make(map[string]*run.Metadata)
-	adoptedIdea := false
-	for key := range candidates {
-		md, err := loadAbsenceOwner(root, d.Project, key)
+	sources := make(map[string][]string)
+	for ref := range candidates {
+		md, err := loadAbsenceOwner(root, d.Project, ref)
 		if err != nil {
-			return nil, false, err
+			return result, err
+		}
+		if idx.ChoreAdoptions[ref].Key == key {
+			result.spent = true
 		}
 		if md.Workflow == dash.IdeaWorkflow {
-			dest := idx.PromotedTo[key]
+			dest := idx.PromotedTo[ref]
 			if dest == "" {
-				// A destination open can land before the source mark.
-				for candidate := range candidates {
-					if idx.IdeaByRun[candidate] != md.ID {
-						continue
-					}
-					if dest != "" {
-						return nil, false, fmt.Errorf("ambiguous promotion of %s", key)
-					}
-					dest = candidate
+				switch pending := destinations[ref]; len(pending) {
+				case 0:
+				case 1:
+					dest = pending[0]
+				default:
+					return result, fmt.Errorf("ambiguous promotion of %s", ref)
 				}
 			}
+			if dest == "" && md.Status == run.StatusPromoted {
+				return result, fmt.Errorf("cannot verify promotion destination of %s", ref)
+			}
 			if dest != "" {
-				adoptedIdea = adoptedIdea || idx.ChoreByRun[key] == d.Key()
-				if linked := idx.ChoreByRun[dest]; linked != "" && linked != d.Key() {
-					return nil, false, fmt.Errorf("promotion of %s points to another chore's owner %s", key, dest)
+				if linked := linkedChore(dest); linked != "" && linked != key {
+					return result, fmt.Errorf("promotion of %s points to another chore's owner %s", ref, dest)
 				}
 				md, err = loadAbsenceOwner(root, d.Project, dest)
 				if err != nil {
-					return nil, false, err
+					return result, err
 				}
 				if md.Workflow != sdlcWorkflow {
-					return nil, false, fmt.Errorf("promotion of %s does not name an SDLC run", key)
+					return result, fmt.Errorf("promotion of %s does not name an SDLC run", ref)
 				}
-				key = dest
-			} else if md.Status == run.StatusPromoted {
-				return nil, false, fmt.Errorf("cannot verify promotion destination of %s", key)
+				sources[dest] = append(sources[dest], ref)
+				ref = dest
 			}
-		} else if md.Workflow != sdlcWorkflow && idx.ChoreByRun[key] != d.Key() {
+		} else if md.Workflow != sdlcWorkflow && linkedChore(ref) != key {
 			continue
 		}
-		owners[key] = md
+		owners[ref] = md
 	}
-	if len(owners) > 1 {
-		return nil, false, fmt.Errorf("ambiguous owners for %s", d.Key())
+	for ref, owner := range owners {
+		if run.IsTerminal(owner.Status) {
+			result.spent = true
+			if when := idx.LastActivity[ref]; when.After(result.lastCompleted) {
+				result.lastCompleted = when
+			}
+			continue
+		}
+		if result.open != nil {
+			return result, fmt.Errorf("ambiguous owners for %s", key)
+		}
+		result.open = owner
+		result.entryKeys = append(sources[ref], ref)
 	}
-	for _, owner := range owners {
-		return owner, adoptedIdea, nil
-	}
-	return nil, false, nil
+	return result, nil
 }
 
 func loadAbsenceOwner(root, projectID, key string) (*run.Metadata, error) {
@@ -301,11 +328,30 @@ func loadAbsenceOwner(root, projectID, key string) (*run.Metadata, error) {
 	return md, nil
 }
 
-func choreAbsenceState(root string, s chore.State) string {
-	if !s.LastCompleted.IsZero() {
-		return "one-time — admission spent"
+func evaluateChoreState(root string, d chore.Definition, mds []*run.Metadata, idx *run.JournalIndex, now time.Time) chore.State {
+	if d.OnceIfMissing == "" {
+		return chore.Evaluate(d, mds, idx, now)
 	}
-	missing, detail, err := chore.ObserveAbsence(root, s.Definition)
+	st := chore.State{Definition: d}
+	ownership, err := resolveAbsenceOwnership(root, d, idx)
+	if err != nil {
+		st.OwnershipProblem = err.Error()
+		return st
+	}
+	st.LastCompleted = ownership.lastCompleted
+	switch {
+	case ownership.open != nil:
+		st.OpenRun = ownership.open.ID
+	case ownership.spent:
+		st.AbsenceState = "one-time — admission spent"
+	default:
+		st.AbsenceState = choreAbsenceState(root, d)
+	}
+	return st
+}
+
+func choreAbsenceState(root string, d chore.Definition) string {
+	missing, detail, err := chore.ObserveAbsence(root, d)
 	if err != nil {
 		return "one-time — inspection failed: " + err.Error()
 	}
@@ -315,33 +361,35 @@ func choreAbsenceState(root string, s chore.State) string {
 	return "one-time — " + detail
 }
 
-// One-time seeds need the canonical checkout's observation, including
-// content that could not have travelled with the session worktree.
+// One-time seeds inspect the target recorded when the run was opened or
+// adopted. The canonical checkout includes content absent from a stage worktree.
 func oneTimeChorePrompt(root string, md *run.Metadata) string {
 	idx, err := run.BuildJournalIndex(root)
 	if err != nil {
 		return ""
 	}
 	runKey := md.Project + "/" + md.ID
-	choreKey := idx.ChoreByRun[runKey]
-	if choreKey == "" && idx.IdeaByRun[runKey] != "" {
-		choreKey = idx.ChoreByRun[md.Project+"/"+idx.IdeaByRun[runKey]]
+	for _, event := range []run.ChoreEvent{idx.ChoreOpenForRun(runKey), idx.ChoreAdoptionForRun(runKey)} {
+		name, sameProject := strings.CutPrefix(event.Key, md.Project+"/")
+		if !sameProject {
+			continue
+		}
+		path, err := chore.AbsenceTargetAt(root, event.Revision, md.Project, name)
+		if err != nil {
+			return fmt.Sprintf("## One-time chore target\n\nCould not read the target for %s from its journal commit: %v.\n", event.Key, err)
+		}
+		if path == "" {
+			continue
+		}
+		d := chore.Definition{Project: md.Project, Name: name, OnceIfMissing: path}
+		_, detail, err := chore.ObserveAbsence(root, d)
+		if err != nil {
+			detail = "inspection failed: " + err.Error()
+		}
+		return fmt.Sprintf("## One-time chore target\n\nCanonical project directory (read-only context)\n\n    %s\n\nAt stage entry, %q: %s.\n",
+			filepath.Join(root, project.Dir(md.Project)), path, detail)
 	}
-	name, sameProject := strings.CutPrefix(choreKey, md.Project+"/")
-	if !sameProject {
-		return ""
-	}
-	spec, err := chore.LoadSpec(root, md.Project, name)
-	if err != nil || spec.OnceIfMissing == "" {
-		return ""
-	}
-	d := chore.Definition{Project: md.Project, Name: name, OnceIfMissing: spec.OnceIfMissing}
-	_, detail, err := chore.ObserveAbsence(root, d)
-	if err != nil {
-		detail = "inspection failed: " + err.Error()
-	}
-	return fmt.Sprintf("## One-time chore target\n\nCanonical project directory (read-only context)\n\n    %s\n\nAt stage entry, %q: %s.\n",
-		filepath.Join(root, project.Dir(md.Project)), spec.OnceIfMissing, detail)
+	return ""
 }
 
 func reviewChoresSection(root string, md *run.Metadata) string {
@@ -362,7 +410,7 @@ func reviewChoresSection(root string, md *run.Metadata) string {
 		if unused, err := chore.DefaultUnused(root, md.Project, d.Name); err == nil && unused {
 			if _, available, err := reviewAbsenceAdmission(root, d); err == nil && available {
 				fmt.Fprintf(&oneTime, "- `%s` — `%s`: %s (shipped definition installs on admission)\n",
-					d.Name, d.OnceIfMissing, choreAbsenceState(root, chore.State{Definition: d}))
+					d.Name, d.OnceIfMissing, choreAbsenceState(root, d))
 			}
 		}
 	}

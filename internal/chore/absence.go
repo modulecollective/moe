@@ -1,6 +1,7 @@
 package chore
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -8,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/project"
 )
 
 func validateAbsencePath(path string) error {
-	if !filepath.IsLocal(path) || filepath.Clean(path) == "." || strings.ContainsAny(path, "\x00\r\n") {
+	if !utf8.ValidString(path) || !filepath.IsLocal(path) || filepath.Clean(path) == "." || strings.ContainsAny(path, "\x00\r\n") {
 		return fmt.Errorf("once_if_missing must name a literal path beneath the project: %q", path)
 	}
 	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
@@ -22,6 +25,23 @@ func validateAbsencePath(path string) error {
 		}
 	}
 	return nil
+}
+
+// AbsenceTargetAt reads the literal path in effect when the run was
+// opened or adopted. A definition without an absence condition has no target.
+func AbsenceTargetAt(root, revision, projectID, name string) (string, error) {
+	if !project.ValidID(projectID) || !namePattern.MatchString(name) {
+		return "", fmt.Errorf("invalid chore key %q", projectID+"/"+name)
+	}
+	body, exists, err := journal.ReadAt(root, revision, Dir(projectID, name)+"/chore.json")
+	if err != nil || !exists {
+		return "", err
+	}
+	var cfg choreJSON
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		return "", err
+	}
+	return cfg.OnceIfMissing, nil
 }
 
 // ObserveAbsence inspects the checkout, including untracked and ignored

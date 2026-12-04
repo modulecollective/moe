@@ -9,14 +9,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/chore"
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
+	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/trailers"
 	"github.com/modulecollective/moe/internal/twin"
 )
@@ -139,7 +143,7 @@ func TestReviewBootstrapRespectsOperatorHistory(t *testing.T) {
 
 func TestReviewBootstrapLegacyOwners(t *testing.T) {
 	const base = "seed-digital-twin"
-	for _, scenario := range []string{"idea", "promoted", "partial promotion", "pushed", "queued", "undocketed", "ambiguous", "missing history", "unrelated"} {
+	for _, scenario := range []string{"idea", "promoted", "partial promotion", "queued partial promotion", "removed partial promotion", "pushed", "queued", "undocketed", "ambiguous", "missing history", "unrelated"} {
 		t.Run(scenario, func(t *testing.T) {
 			root, md := reviewFixture(t)
 			docketRuns(t, root, "moe/work to:review blocks")
@@ -170,7 +174,16 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 						t.Fatalf("promote: %+v, %v", p, err)
 					}
 					owner = p.Run.ID
-				case "partial promotion":
+				case "partial promotion", "queued partial promotion", "removed partial promotion":
+					if scenario != "partial promotion" {
+						line := "moe/" + base + " to:design blocks"
+						docketRuns(t, root, line, "moe/work to:review blocks")
+						if scenario == "queued partial promotion" {
+							want = line + "\n" + want
+						} else {
+							reviewChoreCommand(t, "docket", "rm", "moe/"+base)
+						}
+					}
 					owner = base + "-2026-12-02-2026-12-03-2"
 					if _, err := run.New(root, "moe", run.Options{ID: owner, Workflow: sdlcWorkflow, Trailers: trailers.Block{Idea: base}}); err != nil {
 						t.Fatal(err)
@@ -205,7 +218,7 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 				if !strings.Contains(out.String(), "cannot verify chore owner") {
 					t.Fatal(out.String())
 				}
-			case "queued", "undocketed":
+			case "queued", "undocketed", "queued partial promotion", "removed partial promotion":
 			default:
 				want += "moe/" + owner + "\n"
 			}
@@ -333,13 +346,130 @@ func TestReviewChoreRetryWorker(t *testing.T) {
 	applyReviewChores(root, md, os.Stdout)
 }
 
+func TestReviewChoreOwnershipControls(t *testing.T) {
+	const name = chore.SeedDigitalTwin
+	const key = "moe/" + name
+	root, reviewed := reviewFixture(t)
+	idea, err := run.New(root, "moe", run.Options{ID: name, Workflow: "idea",
+		SeedDocs: map[string]string{"idea": "# Operator seed\n"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitReview(t, root, reviewed, `{"status":"ready"}`)
+	applyReviewChores(root, reviewed, io.Discard)
+	expectReviewDocket(t, root, key+"\n")
+	dst, code := promoteDocketIdea(root, docket.Entry{Project: "moe", Slug: idea.ID}, io.Discard, os.Stderr)
+	if code != 0 || dst == "" {
+		t.Fatalf("promote exit %d, destination %q", code, dst)
+	}
+	dstKey := "moe/" + dst
+	expectReviewDocket(t, root, dstKey+"\n")
+
+	if got := reviewChoreCommand(t, "chore", "check", key); !strings.Contains(got, "open: "+dstKey) {
+		t.Fatal(got)
+	}
+	server, err := serve.New(serveOptions(root, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := server.Handler()
+	route := "/chore/" + key
+	if rr := do(t, handler, "GET", route, nil); !strings.Contains(rr.Body.String(), `href="/run/`+dstKey+`"`) {
+		t.Fatalf("web page missed promoted owner: %s", rr.Body)
+	}
+	head := gittest.HeadSHA(t, root)
+	for _, args := range [][]string{{"chore", "skip", key}, {"chore", "open", "--now", key}} {
+		var out bytes.Buffer
+		if code := Run(args, &out, &out); code == 0 || !strings.Contains(out.String(), dstKey) {
+			t.Fatalf("%v: exit %d, %s", args, code, &out)
+		}
+	}
+	if rr := do(t, handler, "POST", route+"/open", url.Values{}); rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), dstKey) {
+		t.Fatalf("web open: %d %s", rr.Code, rr.Body)
+	}
+	catalog := mustCommandCatalog(root)
+	for _, call := range []struct {
+		name string
+		args any
+	}{
+		{"chore_skip", choreTargetRequest{"moe", name}},
+		{"chore_open", choreOpenRequest{"moe", name, "force"}},
+	} {
+		action := conversation.Action{Kind: call.name, Target: key, Arguments: contextRequest(t, call.args)}
+		origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: call.name}
+		result, err := testTool(catalog, call.name).Apply(t.Context(), action, origin)
+		if err != nil || result.State != "refused" || !strings.Contains(result.Detail, dstKey) {
+			t.Fatalf("registered %s: %+v %v", call.name, result, err)
+		}
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("refusing an open owner wrote to the journal")
+	}
+	setRunStatus(t, root, "moe", dst, run.StatusClosed)
+	for i := 0; i < 3; i++ {
+		reviewChoreCommand(t, "chore", "open", "--now", key)
+		states, err := gatherChoreStates(root, "moe")
+		if err != nil || len(states) != 1 || states[0].OpenRun == "" {
+			t.Fatalf("open %d: %+v %v", i+1, states, err)
+		}
+		setRunStatus(t, root, "moe", states[0].OpenRun, run.StatusClosed)
+	}
+	if got := reviewChoreCommand(t, "chore", "check", key); !strings.Contains(got, "admission spent") {
+		t.Fatal(got)
+	}
+	reviewChoreCommand(t, "docket", "rm", dstKey)
+	head = gittest.HeadSHA(t, root)
+	applyReviewChores(root, reviewed, io.Discard)
+	expectReviewDocket(t, root, "")
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("finished history allowed another automatic admission")
+	}
+}
+
+func TestReviewChoreAdoptionPreservesProvenance(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("kindless=%v", legacy), func(t *testing.T) {
+			const id = chore.SeedDigitalTwin
+			root, reviewed := reviewFixture(t)
+			md, err := run.New(root, "moe", run.Options{ID: id, Workflow: sdlcWorkflow})
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := runProvenance(root, md.Project, md.ID)
+			if err != nil || len(before) == 0 {
+				t.Fatalf("operator provenance: %+v %v", before, err)
+			}
+			if legacy {
+				if err := chore.Create(root, "moe", id, chore.Spec{OnceIfMissing: "digital-twin"}); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, filepath.Join(root, docket.FileName), "moe/"+id+"\n")
+				gittest.Run(t, root, "add", docket.FileName)
+				gittest.Run(t, root, "commit", "-m", "Docket existing owner\n\n"+(trailers.Block{Project: "moe", Run: id, Chore: "moe/" + id, Consent: "none"}).String())
+			} else {
+				commitReview(t, root, reviewed, `{"status":"ready"}`)
+				applyReviewChores(root, reviewed, io.Discard)
+			}
+			expectReviewDocket(t, root, "moe/"+id+"\n")
+			after, err := runProvenance(root, md.Project, md.ID)
+			if err != nil || !reflect.DeepEqual(after, before) {
+				t.Fatalf("adoption changed provenance from %+v to %+v: %v", before, after, err)
+			}
+			reviewChoreCommand(t, "chore", "rm", "moe/"+id)
+			if got := oneTimeChorePrompt(root, md); !strings.Contains(got, `"digital-twin": path absent`) {
+				t.Fatalf("adoption did not pin its target: %s", got)
+			}
+		})
+	}
+}
+
 func TestReviewChoreEditorSurfaces(t *testing.T) {
 	root, handler, _ := choreServer(t, "")
-	form := url.Values{"name": {"one-time"}, "once_if_missing": {"context/reference"}, "prompt": {"# One time\n"}}
+	form := url.Values{"name": {"one-time"}, "once_if_missing": {"context/reference "}, "prompt": {"# One time\n"}}
 	if rr := do(t, handler, "POST", "/projects/moe/chores/new", form); rr.Code != http.StatusSeeOther {
 		t.Fatalf("web create %d: %s", rr.Code, rr.Body)
 	}
-	if rr := do(t, handler, "GET", "/chore/moe/one-time/edit", nil); !strings.Contains(rr.Body.String(), `name="once_if_missing" value="context/reference"`) {
+	if rr := do(t, handler, "GET", "/chore/moe/one-time/edit", nil); !strings.Contains(rr.Body.String(), `name="once_if_missing" value="context/reference "`) {
 		t.Fatalf("web edit did not round-trip: %s", rr.Body)
 	}
 	for _, path := range []string{"/chore/moe/one-time", "/projects/moe"} {
@@ -347,9 +477,9 @@ func TestReviewChoreEditorSurfaces(t *testing.T) {
 			t.Fatalf("missing condition at %s: %s", path, rr.Body)
 		}
 	}
-	reviewChoreCommand(t, "chore", "edit", "--once-if-missing", "reference with space", "moe/one-time")
+	reviewChoreCommand(t, "chore", "edit", "--once-if-missing", " reference with space ", "moe/one-time")
 	got := reviewChoreCommand(t, "chore", "check", "moe/one-time")
-	if !strings.Contains(got, "once_if_missing=reference with space") {
+	if !strings.Contains(got, "once_if_missing= reference with space \n") {
 		t.Fatal(got)
 	}
 	spec, err := chore.LoadSpec(root, "moe", "one-time")
@@ -357,13 +487,39 @@ func TestReviewChoreEditorSurfaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, err := chore.ParseSpecText(spec.Text())
-	if err != nil || text != spec {
-		t.Fatalf("editor round trip: %+v %v", text, err)
+	if err != nil || text != spec || spec.OnceIfMissing != " reference with space " {
+		t.Fatalf("editor round trip: loaded %+v, parsed %+v, err %v", spec, text, err)
+	}
+	edited := spec
+	edited.Prompt = "# Edit through chat\n"
+	action := conversation.Action{Kind: "chore_edit", Target: "moe/one-time", Arguments: contextRequest(t, choreSpecRequest{
+		Project: "moe", Chore: "one-time", Revision: chore.SpecRevision(spec), Spec: edited.Text(),
+	})}
+	origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "edit"}
+	result, err := testTool(mustCommandCatalog(root), action.Kind).Apply(t.Context(), action, origin)
+	if err != nil || result.State != "edited" {
+		t.Fatalf("registered chore edit: %+v %v", result, err)
+	}
+	if got, err := chore.LoadSpec(root, "moe", "one-time"); err != nil || got != edited {
+		t.Fatalf("registered edit changed literal path: %+v %v", got, err)
+	}
+	md, err := run.New(root, "moe", run.Options{ID: "reviewed", Workflow: sdlcWorkflow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitReview(t, root, md, `{"status":"ready","chores":["one-time"]}`)
+	writeFile(t, filepath.Join(root, "projects/moe", spec.OnceIfMissing, "operator-note"), "keep this\n")
+	writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this too\n")
+	head := gittest.HeadSHA(t, root)
+	applyReviewChores(root, md, io.Discard)
+	expectReviewDocket(t, root, "")
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("review admitted a chore with a populated literal target")
 	}
 }
 
 func TestReviewBootstrapThroughStages(t *testing.T) {
-	for _, scenario := range []string{"ready", "superseded", "blocked", "wrong intent", "malformed", "agent failed", "late note", "provisional"} {
+	for _, scenario := range []string{"ready", "superseded", "removed before build", "blocked", "wrong intent", "malformed", "null member", "null serves", "null chores", "agent failed", "late note", "provisional"} {
 		t.Run(scenario, func(t *testing.T) {
 			root := newTestBureaucracy(t)
 			markBureaucracy(t, root)
@@ -403,6 +559,11 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 				t.Fatalf("definition before review: %v", err)
 			}
 
+			if strings.HasPrefix(scenario, "null ") {
+				if err := chore.Create(root, "moe", "judged", chore.Spec{When: "this change affects docs"}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if scenario == "ready" {
 				if err := chore.Create(root, "moe", "custom-once", chore.Spec{OnceIfMissing: "catalogue", Prompt: "# Custom seed\n"}); err != nil {
 					t.Fatal(err)
@@ -443,7 +604,7 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 			if !strings.Contains(calls, "`seed-digital-twin` — `digital-twin`") {
 				t.Fatalf("review prompt omitted default: %s", calls)
 			}
-			if scenario != "ready" && scenario != "superseded" {
+			if scenario != "ready" && scenario != "superseded" && scenario != "removed before build" {
 				expectReviewDocket(t, root, "")
 				if _, err := os.Stat(filepath.Join(root, chore.Dir("moe", chore.SeedDigitalTwin))); !os.IsNotExist(err) {
 					t.Fatalf("installed on %s: %v", scenario, err)
@@ -474,9 +635,26 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 				}
 			} else {
 				expectReviewDocket(t, root, "moe/seed-digital-twin\n")
-				writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
 			}
 			seed := "moe/" + chore.SeedDigitalTwin
+			if scenario == "superseded" {
+				reviewChoreCommand(t, "chore", "edit", "--once-if-missing", "new-target", seed)
+				writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
+			}
+			if scenario == "removed before build" {
+				// One bounded ride settles design while the target is absent.
+				docketRuns(t, root, seed+" to:design")
+				t.Log(reviewChoreCommand(t, "docket", "ride"))
+				calls = readBootstrapCalls(t)
+				if !strings.Contains(calls, "turn seed-digital-twin/design") ||
+					strings.Contains(calls, "turn seed-digital-twin/build") {
+					t.Fatalf("bounded ride did not stop after design: %s", calls)
+				}
+				reviewChoreCommand(t, "chore", "edit", "--once-if-missing", "new-target", seed)
+				reviewChoreCommand(t, "chore", "rm", seed)
+				writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
+				docketRuns(t, root, seed)
+			}
 			reviewChoreCommand(t, "control", "pause", seed)
 			reviewChoreCommand(t, "docket", "ride")
 			if got := readBootstrapCalls(t); got != calls {
@@ -500,7 +678,9 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 				}
 			} else {
 				body, err := os.ReadFile(filepath.Join(root, "projects/moe/digital-twin/operator-note"))
-				if err != nil || string(body) != "keep this\n" || strings.Contains(calls, "turn seed-digital-twin/build") {
+				if err != nil || string(body) != "keep this\n" ||
+					strings.Contains(calls, "turn seed-digital-twin/build") != (scenario == "removed before build") ||
+					strings.Contains(calls, "new-target") || strings.Contains(calls, "turn seed-digital-twin/review") {
 					t.Fatalf("superseded run changed the twin or continued: %q, %v\n%s", body, err, calls)
 				}
 			}
@@ -540,6 +720,9 @@ case "$canvas" in
       blocked) gate='{"status":"blocked"}' ;;
       'wrong intent') gate='{"status":"ready","serves":"missing-intent"}' ;;
       malformed) gate='{"status":"ready","chores":2}' ;;
+      'null member') gate='{"status":"ready","chores":["judged",null]}' ;;
+      'null serves') gate='{"status":"ready","serves":null,"chores":["judged"]}' ;;
+      'null chores') gate='{"status":"ready","chores":null}' ;;
       'agent failed') stamp "$canvas" "$gate"; exit 3 ;;
       'late note') mkdir -p "$TEST_TWIN_CANONICAL"; printf 'keep this\n' > "$TEST_TWIN_CANONICAL/operator-note" ;;
       provisional)
@@ -574,6 +757,12 @@ case "$canvas" in
     for file in $files; do
       case "$file" in
         */code.md)
+          if [ "$TEST_REVIEW_SCENARIO" = 'removed before build' ]; then
+            printf '%%s\n' "$prompt" | grep -Fq '"digital-twin": directory has content'
+            test ! -e "${file%%%%/runs/*}/digital-twin/operator-note"
+            stamp "$file" '{"status":"close"}'
+            continue
+          fi
           twin_dir="${file%%%%/runs/*}/digital-twin"
           mkdir -p "$twin_dir"
           for doc in vision architecture patterns operations glossary; do

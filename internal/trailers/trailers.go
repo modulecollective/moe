@@ -40,6 +40,7 @@ const (
 	KindTurn       = "turn"
 	KindAdvance    = "advance"
 	KindDiagnostic = "diagnostic"
+	KindChoreAdopt = "chore-adopt"
 )
 
 // Block is the typed shape of the MoE-* trailer block. Each field
@@ -62,11 +63,8 @@ type Block struct {
 	Project                string
 	Workflow               string
 	Document               string
-	// Kind says what a commit is, for the four kinds a reader must tell
-	// apart and the other trailers cannot: a run's open, a stage's work
-	// turn, an advance marker and an archived diagnostic (the Kind*
-	// constants). Readers classify by this and never by the headline;
-	// a commit without it is none of the four. Other commits leave it
+	// Kind distinguishes journal events that the other trailers cannot.
+	// Readers classify by the Kind* constants. Other commits leave it
 	// empty until a reader needs their kind.
 	Kind    string
 	Session string

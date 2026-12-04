@@ -156,11 +156,10 @@ func (s Spec) parse(projectID, name string) (Definition, error) {
 	return d, nil
 }
 
-// normalized is the spec as the writer stores it: scalars trimmed, the
-// default workflow left implicit (as every hand-written chore.json has
-// it), and a blank prompt dropped (open falls back to `# <name>`).
+// normalized trims the schedule fields, preserves literal path bytes, and
+// omits the default workflow and a blank prompt.
 func (s Spec) normalized() Spec {
-	for _, f := range []*string{&s.Trigger, &s.Workflow, &s.Cadence, &s.Cooldown, &s.When, &s.OnceIfMissing} {
+	for _, f := range []*string{&s.Trigger, &s.Workflow, &s.Cadence, &s.Cooldown, &s.When} {
 		*f = strings.TrimSpace(*f)
 	}
 	if s.Workflow == DefaultWorkflow {
@@ -264,7 +263,8 @@ func (s Spec) text(includeOnceIfMissing bool) string {
 // ParseSpecText reads the text form back. The header ends at the first
 // line that is exactly `---`; above it every non-blank line is
 // `key: value` with a known key, each at most once. Everything below
-// is the prompt, so a `---` inside the prompt is safe.
+// is the prompt, so a `---` inside the prompt is safe. The literal
+// once_if_missing path starts after the optional single separator space.
 func ParseSpecText(text string) (Spec, error) {
 	var s Spec
 	seen := map[string]bool{}
@@ -298,7 +298,12 @@ func ParseSpecText(text string) (Spec, error) {
 			return Spec{}, invalid("line %d: %s is set twice", n, key)
 		}
 		seen[key] = true
-		*f = strings.TrimSpace(value)
+		if key == "once_if_missing" {
+			// Text writes exactly one separator space after the colon.
+			*f = strings.TrimPrefix(value, " ")
+		} else {
+			*f = strings.TrimSpace(value)
+		}
 	}
 }
 

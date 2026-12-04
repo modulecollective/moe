@@ -367,6 +367,9 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 	if state == nil {
 		return nil, refusal.Mark(&choreNotFoundError{Project: projectID, Name: choreName})
 	}
+	if state.OwnershipProblem != "" {
+		return nil, fmt.Errorf("chore %s: %s", state.Definition.Key(), state.OwnershipProblem)
+	}
 	if state.OpenRun != "" {
 		return nil, refusal.Mark(&choreNotOpenableError{
 			Key:     state.Definition.Key(),
@@ -389,22 +392,6 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 			reason = "has a one-time condition checked at review (--now overrides)"
 		}
 		return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: reason})
-	}
-	if state.Definition.OnceIfMissing != "" {
-		idx, err := run.BuildJournalIndex(root)
-		if err != nil {
-			return nil, err
-		}
-		owner, _, err := resolveAbsenceOwner(root, state.Definition, idx)
-		if err != nil {
-			return nil, err
-		}
-		if owner != nil && !run.IsTerminal(owner.Status) {
-			return nil, refusal.Mark(&choreNotOpenableError{
-				Key: state.Definition.Key(), OpenRun: owner.ID,
-				Reason: fmt.Sprintf("already has open run %s/%s", owner.Project, owner.ID),
-			})
-		}
 	}
 	bound.Consent = walkConsent()
 	return newChoreRun(root, state.Definition, bound, false)
@@ -521,6 +508,9 @@ func skipChore(root, projectID, choreName string, origin *actionorigin.Origin, r
 			if s.Definition.Name != choreName {
 				continue
 			}
+			if s.OwnershipProblem != "" {
+				return fmt.Errorf("chore %s: %s", key, s.OwnershipProblem)
+			}
 			if s.OpenRun != "" {
 				return refusal.Mark(&choreNotOpenableError{Key: key, Reason: fmt.Sprintf("has open run %s/%s — close it instead", projectID, s.OpenRun)})
 			}
@@ -552,11 +542,10 @@ func gatherChoreStates(root, projectFilter string) ([]chore.State, error) {
 	if err != nil {
 		return nil, err
 	}
-	states := chore.EvaluateAll(defs, mds, idx, time.Now())
-	for i := range states {
-		if states[i].Definition.OnceIfMissing != "" {
-			states[i].AbsenceState = choreAbsenceState(root, states[i])
-		}
+	now := time.Now()
+	states := make([]chore.State, 0, len(defs))
+	for _, d := range defs {
+		states = append(states, evaluateChoreState(root, d, mds, idx, now))
 	}
 	return states, nil
 }

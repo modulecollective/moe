@@ -54,6 +54,7 @@ type State struct {
 	OpenRun          string
 	CooldownBlocking bool
 	AbsenceState     string
+	OwnershipProblem string `json:",omitempty"`
 }
 
 func (s State) ReasonString() string {
@@ -67,6 +68,8 @@ func (s State) ReasonString() string {
 // or promising when work will execute.
 func (s State) Status() string {
 	switch {
+	case s.OwnershipProblem != "":
+		return "ownership unresolved — " + s.OwnershipProblem
 	case s.OpenRun != "":
 		return "open run " + s.Definition.Project + "/" + s.OpenRun
 	case s.CooldownBlocking:
@@ -242,11 +245,15 @@ func EvaluateAll(defs []Definition, mds []*run.Metadata, idx *run.JournalIndex, 
 func Evaluate(d Definition, mds []*run.Metadata, idx *run.JournalIndex, now time.Time) State {
 	s := State{Definition: d}
 	for _, md := range mds {
-		if idx.ChoreByRun[md.Project+"/"+md.ID] != d.Key() {
+		key := md.Project + "/" + md.ID
+		if idx.ChoreOpenForRun(key).Key != d.Key() && idx.ChoreAdoptionForRun(key).Key != d.Key() {
 			continue
 		}
-		if isTerminal(md.Status) {
-			when := idx.LastActivity[md.Project+"/"+md.ID]
+		if idx.PromotedTo[key] != "" && md.Status == run.StatusPromoted {
+			continue
+		}
+		if run.IsTerminal(md.Status) {
+			when := idx.LastActivity[key]
 			if when.After(s.LastCompleted) {
 				s.LastCompleted = when
 			}
@@ -387,13 +394,4 @@ func walkDefinitionEdit(root, rel string) (time.Time, error) {
 		return time.Time{}, nil
 	}
 	return time.Unix(int64(sec/time.Second), 0).UTC(), nil
-}
-
-func isTerminal(status string) bool {
-	switch status {
-	case run.StatusClosed, run.StatusMerged, run.StatusPromoted:
-		return true
-	default:
-		return false
-	}
 }

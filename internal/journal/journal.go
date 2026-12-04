@@ -87,6 +87,26 @@ func Read(root, path string) (body []byte, exists bool, err error) {
 	return t.body, t.Mode != "", nil
 }
 
+// ReadAt reads a regular file from a pinned commit, independent of the checkout.
+func ReadAt(root, commit, path string) (body []byte, exists bool, err error) {
+	if !validPath(path) {
+		return nil, false, refuse(path, "not a journal path")
+	}
+	tree, err := treeEntries(root, commit, []string{path})
+	if err != nil {
+		return nil, false, err
+	}
+	e, exists := tree[path]
+	if !exists {
+		return nil, false, nil
+	}
+	if e.Mode != "100644" && e.Mode != "100755" {
+		return nil, false, refuse(path, "not a regular file at %s", commit)
+	}
+	out, err := git.Output(root, "cat-file", "blob", e.OID)
+	return []byte(out), err == nil, err
+}
+
 func validPath(path string) bool {
 	if path == "" || !filepath.IsLocal(path) || filepath.Clean(path) != path || filepath.ToSlash(path) != path ||
 		strings.HasPrefix(path, ".git/") || path == ".git" || strings.HasPrefix(path, ".moe/") {

@@ -173,9 +173,9 @@ func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 			})
 			cur = idea
 			continue
-		case idx.ChoreByRun[cur] != "":
+		case idx.ChoreOpens[cur].Key != "":
 			edges = append(edges, provEdge{
-				child: cur, kind: provChore, source: idx.ChoreByRun[cur],
+				child: cur, kind: provChore, source: idx.ChoreOpens[cur].Key,
 				// A chore run with no consent on its open commit is `moe
 				// chore open` typed by hand: the chore is still what the run
 				// is for, so it is still named, but nothing machine-authored

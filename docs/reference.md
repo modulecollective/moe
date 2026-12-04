@@ -639,7 +639,8 @@ or zero `cooldown` imposes no cooldown:
   files), or failed inspection holds admission. Absolute paths and parent
   traversal are invalid. Use this field without `when`, `trigger`, `cadence`
   or `cooldown`. A skip, completed owner or previous docket removal spends
-  automatic admission.
+  automatic admission. Design and build recheck the target from the committed
+  definition the queued run received.
 
 Reach for `when` when the chore is due only if a judgment holds ("a landed
 change made this artifact lie"); `"trigger": "*"` plus a cooldown degrades into
@@ -672,8 +673,10 @@ even if its prefilled text is unchanged. A real edit makes a mechanical chore
 due ("definition changed") unless it is cooling down. Rename with `rm` then
 `new`. A recreated name inherits its history.
 
-The editor buffer shows each `key: value` line even when blank. A line
-containing exactly `---` separates the fields from the verbatim prompt.
+The editor buffer shows each `key: value` line even when blank. A line containing
+exactly `---` separates the fields from the verbatim prompt. For `once_if_missing`,
+every character after the first separator space is part of the literal path,
+including leading and trailing whitespace.
 
 ```
 trigger:

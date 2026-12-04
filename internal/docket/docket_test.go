@@ -9,6 +9,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/refusal"
+	"github.com/modulecollective/moe/internal/repolock"
 )
 
 func TestParseReadsEntriesAndModifiers(t *testing.T) {
@@ -122,5 +123,28 @@ func TestUpdateIsHashCheckedAndAtomic(t *testing.T) {
 	}
 	if _, err := Update(root, Change{Expect: doc.Hash, Edit: same}); !errors.Is(err, ErrStale) {
 		t.Fatalf("the old hash after a write: %v", err)
+	}
+}
+
+func TestRewriteRefusesUnreadableResult(t *testing.T) {
+	root := gittest.InitSeeded(t)
+	body := "alpha/idea to:design blocks\nalpha/destination\n"
+	gittest.WriteAndCommit(t, root, FileName, body, "docket")
+	head := gittest.HeadSHA(t, root)
+	err := repolock.With(root, repolock.Options{Purpose: "rewrite-test"}, func() error {
+		out, changed, err := Rewrite(root, func(entries []Entry) []Entry {
+			entries[0].Slug = "destination"
+			return entries
+		})
+		if out != nil || changed {
+			t.Fatalf("invalid rewrite returned bytes %q, changed=%v", out, changed)
+		}
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "duplicate of line 1") {
+		t.Fatalf("rewrite returned %v", err)
+	}
+	if doc, err := Read(root); err != nil || string(doc.Body) != body || gittest.HeadSHA(t, root) != head {
+		t.Fatalf("refused rewrite changed the docket: %+v %v", doc, err)
 	}
 }

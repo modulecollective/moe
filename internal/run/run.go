@@ -1149,9 +1149,10 @@ type JournalIndex struct {
 	// drove the push; an operator `moe push` stamps nothing. Same
 	// absence-is-unknown rule as SpawnConsent.
 	PushConsent map[string]string
-	// ChoreByRun maps "<project>/<slug>" to "<project>/<chore>" for
-	// runs opened by `moe chore open`.
-	ChoreByRun map[string]string
+	// ChoreOpens and ChoreAdoptions key by "<project>/<slug>". An open
+	// creates the run. Adoption adds an existing run to the docket.
+	ChoreOpens     map[string]ChoreEvent
+	ChoreAdoptions map[string]ChoreEvent
 	// ChoreTouched maps "<project>/<chore>" to the most recent
 	// reachable commit time carrying MoE-Chore-Touched for that chore.
 	ChoreTouched map[string]time.Time
@@ -1190,6 +1191,39 @@ type WorkTurnKey struct {
 	Doc     string
 }
 
+// ChoreEvent pins a chore association to the commit that recorded it.
+type ChoreEvent struct {
+	Key, Revision string
+}
+
+// ChoreOpenForRun identifies the chore that supplied the run's seed,
+// including a seed copied from a promoted idea.
+func (idx *JournalIndex) ChoreOpenForRun(key string) ChoreEvent {
+	if event := idx.ChoreOpens[key]; event.Key != "" {
+		return event
+	}
+	return idx.ChoreOpens[idx.promotionSource(key)]
+}
+
+// ChoreAdoptionForRun follows an adopted idea to its SDLC destination.
+func (idx *JournalIndex) ChoreAdoptionForRun(key string) ChoreEvent {
+	if event := idx.ChoreAdoptions[key]; event.Key != "" {
+		return event
+	}
+	return idx.ChoreAdoptions[idx.promotionSource(key)]
+}
+
+func (idx *JournalIndex) promotionSource(key string) string {
+	if idea := idx.IdeaByRun[key]; idea != "" {
+		projectID, _, _ := strings.Cut(key, "/")
+		source := projectID + "/" + idea
+		if dest := idx.PromotedTo[source]; dest == "" || dest == key {
+			return source
+		}
+	}
+	return ""
+}
+
 // BuildJournalIndex walks `git log` once and indexes every MoE-Run
 // trailer, plus the MoE-Promoted-To and MoE-PR trailers carried on
 // the same run-scoped commits. One fork+exec replaces the per-run
@@ -1220,14 +1254,14 @@ func BuildJournalIndex(root string) (*JournalIndex, error) {
 		}
 		// No readable HEAD to key on. Preserve the uncached walk's
 		// errors for states other than a confirmed unborn branch.
-		return buildJournalIndex(root)
+		return buildJournalIndex(root, "HEAD")
 	}
 	journalMemo.Lock()
 	defer journalMemo.Unlock()
 	if e, ok := journalMemo.entries[root]; ok && e.head == head {
 		return e.idx, nil
 	}
-	idx, err := buildJournalIndex(root)
+	idx, err := buildJournalIndex(root, head)
 	if err != nil {
 		return nil, err
 	}
@@ -1267,27 +1301,44 @@ type journalMemoEntry struct {
 }
 
 // buildJournalIndex is the uncached walk BuildJournalIndex memoizes.
-func buildJournalIndex(root string) (*JournalIndex, error) {
+func buildJournalIndex(root, head string) (*JournalIndex, error) {
 	// --grep patterns are OR'd by default.
 	out, err := git.Output(root,
 		"log",
 		"--grep", "^MoE-Run: ",
 		"--grep", "^MoE-Chore",
 		"--grep", "^MoE-Quota-Retry:",
-		"--format=%ct%x00%B%x1e",
+		"--format=%H%x00%ct%x00%B%x1e", head,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("run: git log: %w", err)
 	}
 	w := newJournalWalk()
+	var docketCommits map[string]bool
 	for record := range strings.SplitSeq(out, "\x1e") {
 		c, ok, err := parseJournalCommit(record)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			w.fold(&c)
+		if !ok {
+			continue
 		}
+		// Older chore opens and the first adoption writer both lacked a
+		// kind. Only adoption wrote the docket in a kindless commit.
+		if c.chore != "" && c.kind == "" {
+			if docketCommits == nil {
+				log, err := git.Output(root, "log", "--full-history", "--format=%H", "--grep", "^MoE-Chore: ", head, "--", "docket.txt")
+				if err != nil {
+					return nil, fmt.Errorf("run: read chore adoption history: %w", err)
+				}
+				docketCommits = make(map[string]bool)
+				for _, rev := range strings.Fields(log) {
+					docketCommits[rev] = true
+				}
+			}
+			c.choreAdoption = docketCommits[c.revision]
+		}
+		w.fold(&c)
 	}
 	return w.finish(), nil
 }
@@ -1304,9 +1355,11 @@ type journalCommit struct {
 	merged, closed                                     string
 	spawnedBy, consent, chore, choreSkipped            string
 
-	choreTouched []string
-	ciRepair     *CIRepairAttempt
-	quotaRetry   *QuotaRetry
+	revision      string
+	choreAdoption bool
+	choreTouched  []string
+	ciRepair      *CIRepairAttempt
+	quotaRetry    *QuotaRetry
 }
 
 // runKey is the qualified key the run-scoped maps use. Slugs are only
@@ -1328,7 +1381,7 @@ func (c *journalCommit) operatorAuthored() bool {
 	return c.consent == "" && c.spawnedBy == ""
 }
 
-// parseJournalCommit parses one `git log` record (`%ct NUL %B`). ok is
+// parseJournalCommit parses one `git log` record (`%H NUL %ct NUL %B`). ok is
 // false for a record the walk skips (empty, no NUL, unparseable epoch);
 // a malformed quota-retry or CI-repair trailer fails the whole build.
 func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
@@ -1336,14 +1389,16 @@ func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
 	if record == "" {
 		return c, false, nil
 	}
-	before, body, ok := strings.Cut(record, "\x00")
+	rev, rest, _ := strings.Cut(record, "\x00")
+	stamp, body, ok := strings.Cut(rest, "\x00")
 	if !ok {
 		return c, false, nil
 	}
-	epoch, err := strconv.ParseInt(before, 10, 64)
+	epoch, err := strconv.ParseInt(stamp, 10, 64)
 	if err != nil {
 		return c, false, nil
 	}
+	c.revision = rev
 	c.when = time.Unix(epoch, 0).UTC()
 	for line := range strings.SplitSeq(body, "\n") {
 		// No trailer key contains a colon, so the text before a line's
@@ -1457,7 +1512,8 @@ func newJournalWalk() *journalWalk {
 			OpenConsent:          make(map[string]string),
 			PromoteConsent:       make(map[string]string),
 			PushConsent:          make(map[string]string),
-			ChoreByRun:           make(map[string]string),
+			ChoreOpens:           make(map[string]ChoreEvent),
+			ChoreAdoptions:       make(map[string]ChoreEvent),
 			ChoreTouched:         make(map[string]time.Time),
 			ChoreSkipped:         make(map[string]time.Time),
 		},
@@ -1648,8 +1704,16 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 		}
 	}
 	if c.chore != "" && c.project != "" {
-		if _, ok := idx.ChoreByRun[runKey]; !ok {
-			idx.ChoreByRun[runKey] = c.chore
+		event := ChoreEvent{Key: c.chore, Revision: c.revision}
+		switch {
+		case c.kind == trailers.KindChoreAdopt || c.choreAdoption:
+			if _, ok := idx.ChoreAdoptions[runKey]; !ok {
+				idx.ChoreAdoptions[runKey] = event
+			}
+		case c.kind == trailers.KindOpen || c.kind == "":
+			if _, ok := idx.ChoreOpens[runKey]; !ok {
+				idx.ChoreOpens[runKey] = event
+			}
 		}
 	}
 }

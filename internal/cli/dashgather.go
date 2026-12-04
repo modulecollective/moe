@@ -126,10 +126,11 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		if err != nil {
 			return DashSnapshot{}, err
 		}
-		for _, s := range chore.EvaluateAll(defs, mds, idx, now) {
-			if filter.ProjectFilter != "" && s.Definition.Project != filter.ProjectFilter {
+		for _, d := range defs {
+			if filter.ProjectFilter != "" && d.Project != filter.ProjectFilter {
 				continue
 			}
+			s := evaluateChoreState(root, d, mds, idx, now)
 			choreInputs = append(choreInputs, dash.ChoreInput{
 				Project: s.Definition.Project,
 				Name:    s.Definition.Name,

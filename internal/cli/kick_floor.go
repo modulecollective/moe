@@ -116,7 +116,7 @@ func rootDesignSettled(root string, md *run.Metadata, idx *run.JournalIndex) (se
 	if md.SpawnedBy != "" {
 		return true, false
 	}
-	if idx != nil && idx.ChoreByRun[md.Project+"/"+md.ID] != "" {
+	if idx != nil && idx.ChoreOpens[md.Project+"/"+md.ID].Key != "" {
 		return true, false
 	}
 	w, err := LookupWorkflow(md.Workflow)

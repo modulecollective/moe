@@ -60,9 +60,28 @@ func TestReviewServesMustNameAnOpenIntent(t *testing.T) {
 		if err != nil || pass != tc.pass {
 			t.Errorf("%s: pass=%v err=%v, want %v", tc.gate, pass, err, tc.pass)
 		}
-		if got := reviewServesProblem(root, md, reviewCanvas(tc.gate)); !strings.Contains(got, tc.problem) || (tc.problem == "") != (got == "") {
+		if _, got := validatedReviewExtras(root, md, reviewCanvas(tc.gate)); !strings.Contains(got, tc.problem) || (tc.problem == "") != (got == "") {
 			t.Errorf("%s: problem %q, want %q", tc.gate, got, tc.problem)
 		}
+	}
+}
+
+func TestReviewGateRequiresFieldShapes(t *testing.T) {
+	root, md := reviewFixture(t)
+	for _, malformed := range []string{
+		`"serves":null`, `"serves":[]`, `"chores":null`, `"chores":2`, `"chores":{}`,
+		`"chores":["judged",null]`, `"chores":[false]`, `"chores":[["judged"]]`,
+		`"chores":null,"chores":["judged"]`, `"serves":null,"serves":"level-up"`,
+	} {
+		commitReview(t, root, md, `{"status":"ready",`+malformed+`}`)
+		ready, err := reviewStageGate(root, md)
+		if err != nil || ready {
+			t.Errorf("%s: ready %v, err %v", malformed, ready, err)
+		}
+	}
+	commitReview(t, root, md, `{"status":"ready","serves":"level-up","chores":[]}`)
+	if ready, err := reviewStageGate(root, md); err != nil || !ready {
+		t.Fatalf("empty array: ready %v, err %v", ready, err)
 	}
 }
 

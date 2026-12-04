@@ -39,24 +39,26 @@ func designStageGate(root string, md *run.Metadata) (bool, error) {
 // run whose review canvas predates the section has no heading, so the
 // check is skipped and only the ready-status test applies.
 func reviewStageGate(root string, md *run.Metadata) (bool, error) {
+	_, ready, err := committedReviewGate(root, md)
+	return ready, err
+}
+
+func committedReviewGate(root string, md *run.Metadata) (reviewGateExtras, bool, error) {
 	body, exists, err := journal.Read(root, run.ContentPath(md.Project, md.ID, "review"))
 	if err != nil || !exists {
-		return false, err
+		return reviewGateExtras{}, false, err
 	}
 	canvas := string(body)
 	status, ok := stageGateStatus(canvas)
 	if !ok || status != "ready" {
-		return false, nil
+		return reviewGateExtras{}, false, nil
 	}
 	sections := parseTestCanvasSections(canvas)
 	if followups, present := sections["Followups filed"]; present && !testSectionFilled(followups) {
-		return false, nil
+		return reviewGateExtras{}, false, nil
 	}
-	// A `serves` naming anything but an open intent holds the gate.
-	if reviewServesProblem(root, md, canvas) != "" {
-		return false, nil
-	}
-	return true, nil
+	extras, problem := validatedReviewExtras(root, md, canvas)
+	return extras, problem == "", nil
 }
 
 // testGateShipNone reports whether the run's build test.md declares, on

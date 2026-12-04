@@ -444,7 +444,7 @@ func TestEditMakesMechanicalChoreDue(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Completed after the create: not due.
-	idx := &run.JournalIndex{ChoreByRun: map[string]string{"moe/lint-1": "moe/lint"}, LastActivity: map[string]time.Time{"moe/lint-1": time.Now().Add(time.Minute)}}
+	idx := &run.JournalIndex{ChoreOpens: map[string]run.ChoreEvent{"moe/lint-1": {Key: "moe/lint"}}, LastActivity: map[string]time.Time{"moe/lint-1": time.Now().Add(time.Minute)}}
 	mds := []*run.Metadata{{Project: "moe", ID: "lint-1", Status: run.StatusClosed}}
 	load := func() Definition {
 		t.Helper()

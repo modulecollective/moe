@@ -273,9 +273,15 @@ func UpdateLocked(root string, c Change) (Result, error) {
 			}
 		}
 	}
-	out := Format(next)
+	out, parsed, err := checkedFormat(next)
+	if err != nil {
+		return Result{Doc: doc}, err
+	}
 	if string(out) == string(body) && len(c.Files) == 0 {
 		return Result{Doc: doc}, nil
+	}
+	if _, overlaps := c.Files[FileName]; overlaps {
+		return Result{Doc: doc}, fmt.Errorf("docket: extra files may not replace %s", FileName)
 	}
 	files := map[string][]byte{FileName: out}
 	maps.Copy(files, c.Files)
@@ -287,7 +293,6 @@ func UpdateLocked(root string, c Change) (Result, error) {
 	if err != nil {
 		return Result{Doc: doc}, err
 	}
-	parsed, _ := Parse(out)
 	return Result{Doc: Doc{Entries: parsed, Hash: Hash(out), Body: out}, Changed: committed.Changed, Commit: committed.Commit}, nil
 }
 
@@ -303,6 +308,24 @@ func Rewrite(root string, fn func([]Entry) []Entry) ([]byte, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	out := Format(fn(entries))
-	return out, string(out) != string(body), nil
+	out, _, err := checkedFormat(fn(entries))
+	return out, err == nil && string(out) != string(body), err
+}
+
+func checkedFormat(entries []Entry) ([]byte, []Entry, error) {
+	body := Format(entries)
+	parsed, err := Parse(body)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(parsed) != len(entries) {
+		return nil, nil, fmt.Errorf("docket: entries do not round-trip")
+	}
+	for i, row := range parsed {
+		row.Line = entries[i].Line
+		if row != entries[i] {
+			return nil, nil, Refuse(entries[i], "entry does not round-trip")
+		}
+	}
+	return body, parsed, nil
 }
