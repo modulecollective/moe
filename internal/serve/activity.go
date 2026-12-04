@@ -195,6 +195,24 @@ func (a *activity) recordTick(at time.Time, decisions []HeartbeatDecision) {
 	defer a.mu.Unlock()
 	a.lastTick = at
 	a.prs = nil
+	// The decisions are the tick's whole verdict set, so a project it no
+	// longer names has no verdict: its last one (a hold on a PR that has
+	// since merged) would otherwise stay on /serve until a restart. Its
+	// ride record stays; a record with nothing left goes. A tick with no
+	// decisions at all stood down without a verdict, and changes nothing.
+	named := map[string]bool{}
+	for _, d := range decisions {
+		named[d.Project] = true
+	}
+	for id, p := range a.projects {
+		if len(decisions) == 0 || named[id] {
+			continue
+		}
+		p.decision, p.ride, p.held = "", false, false
+		if *p == (activityProject{}) {
+			delete(a.projects, id)
+		}
+	}
 	for _, d := range decisions {
 		p := a.project(d.Project)
 		p.decision = d.Reason

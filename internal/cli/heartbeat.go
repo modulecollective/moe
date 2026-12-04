@@ -139,7 +139,7 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 	g.pollPRs(sc, projects, log)
 	g.reconcileFinishedPRs(log, sc)
 	g.mergeGreen(sc, now, log)
-	g.watchDefaultBranches(sc, projects, log)
+	g.watchDefaultBranches(sc, projects, now, log)
 
 	// Reconcile, merge and the red-branch writes moved the journal: walk
 	// the board as it stands now.

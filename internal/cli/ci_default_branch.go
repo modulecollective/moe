@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
@@ -21,14 +22,19 @@ import (
 )
 
 // A red default branch puts its own fix at the top of the docket. Each tick
-// the heartbeat reads, for every project with a docket entry, the CI verdict
-// on the default branch's head commit. A failed workflow files one idea and
+// the heartbeat reads, for every project with a docket entry or a run merged
+// in the last day, the CI verdict on the default branch's head commit. A failed workflow files one idea and
 // places it first, so the project's other entries wait behind it while
 // other projects carry on. A branch that turns green before the idea is
 // picked takes the entry off and closes the idea.
 
 // redFixBase is the slug base of a red-branch fix idea.
 const redFixBase = "fix-red-default-branch"
+
+// redWatchAfterMerge is how long a project stays watched after one of its
+// runs merges, on the docket or not: the merge that takes a project's last
+// entry off the docket is the one whose CI has yet to run on the branch.
+const redWatchAfterMerge = 24 * time.Hour
 
 // ghRunLimit bounds the default-branch run list: enough rows to cover the
 // branch's active workflows on its newest commit.
@@ -110,9 +116,9 @@ func ciRunFailed(conclusion string) bool {
 }
 
 // watchDefaultBranches reads default-branch CI for every project with a
-// docket entry and files or clears its red-branch fix. A project with
-// nothing on the docket is not read.
-func (g *heartbeatGate) watchDefaultBranches(sc *boardScan, projects []*project.Metadata, log io.Writer) {
+// docket entry or a run merged within redWatchAfterMerge, and files or
+// clears its red-branch fix. Any other project is not read.
+func (g *heartbeatGate) watchDefaultBranches(sc *boardScan, projects []*project.Metadata, now time.Time, log io.Writer) {
 	doc, err := docket.Read(g.root)
 	if err != nil {
 		return
@@ -120,6 +126,12 @@ func (g *heartbeatGate) watchDefaultBranches(sc *boardScan, projects []*project.
 	watched := map[string]bool{}
 	for _, e := range doc.Entries {
 		watched[e.Project] = true
+	}
+	for _, md := range sc.mds {
+		if md.Status == run.StatusMerged && sc.idx != nil &&
+			now.Sub(sc.idx.LastActivity[md.Project+"/"+md.ID]) < redWatchAfterMerge {
+			watched[md.Project] = true
+		}
 	}
 	for _, pj := range projects {
 		if !watched[pj.ID] || pj.DefaultBranch == "" {

@@ -40,6 +40,43 @@ func TestActivityRecordsEveryVerdictNotJustTheRides(t *testing.T) {
 	}
 }
 
+// A project the next tick no longer names has no verdict: on 2026-12-03 a
+// telomere hold ("is pushed; PR is not open or could not be read") stayed
+// on /serve after the PR merged and its entry left the docket. A project
+// with a ride on record keeps that record; a tick that stood down with no
+// decisions changes nothing.
+func TestActivityDropsVerdictsATickNoLongerNames(t *testing.T) {
+	now := time.Now()
+	a := testActivity(t, now, true)
+	a.recordTick(now, []HeartbeatDecision{
+		{Project: DocketSubject, Reason: "riding: moe/a"},
+		{Project: "telomere", Held: true, Reason: "fix held — is pushed; PR is not open or could not be read"},
+		{Project: "moe", Reason: "a riding"},
+	})
+	a.recordRideStart("moe", now)
+	a.recordTick(now, nil)
+	if got := len(a.snapshot(now).Projects); got != 3 {
+		t.Fatalf("a stand-down tick changed the verdicts: %d projects", got)
+	}
+	a.recordTick(now.Add(time.Minute), []HeartbeatDecision{{Project: DocketSubject, Reason: "the docket is empty"}})
+	snap := a.snapshot(now)
+	var ids []string
+	for _, p := range snap.Projects {
+		ids = append(ids, p.Project)
+		if p.Project == "moe" && (p.Decision != "" || p.RideStarted.IsZero()) {
+			t.Errorf("moe should keep its ride and lose its verdict: %+v", p)
+		}
+	}
+	if !slices.Equal(ids, []string{DocketSubject, "moe"}) {
+		t.Fatalf("projects after the tick = %v, want the docket and moe's ride record only", ids)
+	}
+	for _, line := range a.panel(now).Projects {
+		if line.Project == "telomere" || strings.Contains(line.Reason, "PR is not open") {
+			t.Errorf("the panel still shows the dropped hold: %+v", line)
+		}
+	}
+}
+
 // TestActivityCoolOffOverridesTheGatesReason: the gate wanted the project
 // swept and the ticker's backoff held it. Leaving the gate's reason
 // standing would render "riding — the journal moved" for a project

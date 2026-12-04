@@ -652,15 +652,16 @@ accepted:
   gate passes, each is opened and appended. A mechanical or cooling-down chore
   named there is refused with a warning, and the gate still passes. The appended
   run sits behind the reviewed run, so it waits until that run's PR merges.
-- **A red default branch.** For every project with a docket entry, the
-  heartbeat reads the default branch's latest CI. When the head commit has a
-  failed workflow, it files one fix idea naming the head and each failure and
-  places it first on the docket, so the project's other entries wait behind it
-  while other projects carry on. Nothing more is filed for the same head, a
-  second failing workflow or a restart, or while a fix with that slug is open
-  or parked. If the branch turns green before the fix is picked, the entry is
-  dropped and the idea closed. A project with nothing on the docket is not
-  read.
+- **A red default branch.** For every project with a docket entry or a run
+  merged in the last day, the heartbeat reads the default branch's latest CI.
+  The day covers the merge that took the project's last entry off the docket
+  before its CI ran. When the head commit has a failed workflow, it files one
+  fix idea naming the head and each failure and places it first on the docket,
+  so the project's other entries wait behind it while other projects carry on.
+  Nothing more is filed for the same head, a second failing workflow or a
+  restart, or while a fix with that slug is open or parked. If the branch turns
+  green before the fix is picked, the entry is dropped and the idea closed. Any
+  other project is not read.
 
 A review gate also records the open intent a run serves,
 `{"status":"ready","serves":"moe/level-up"}`. The link is written on the run in

@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
@@ -69,7 +71,8 @@ func registerRepoProject(t *testing.T, root, projectID, repo string) {
 // restart file nothing more; the project's other entries wait behind it
 // while another project's entry stays eligible; green before the pick
 // removes the entry and closes the idea; the same head never files twice;
-// a parked fix files no successor; a project with no entry is not read.
+// a parked fix files no successor; a project with no entry and no recent
+// merge is not read.
 func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	root := spawnFixture(t)
 	registerRepoProject(t, root, "beta", "owner/beta")
@@ -180,4 +183,56 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 func readCanvas(t *testing.T, root, projectID, id, doc string) string {
 	t.Helper()
 	return gittest.Output(t, root, "show", "HEAD:"+run.ContentPath(projectID, id, doc))
+}
+
+// A merge can take a project's last entry off the docket before its CI has
+// run on the default branch, so a project stays watched for a day after one
+// of its runs merges: a red head there files a fix first on the docket. A
+// project whose last merge is older than that, with nothing on the docket,
+// is not read.
+func TestRedDefaultBranchWatchesARecentMerge(t *testing.T) {
+	root := spawnFixture(t)
+	registerRepoProject(t, root, "gamma", "owner/gamma")
+	registerRepoProject(t, root, "delta", "owner/delta")
+	landed := func(projectID string) {
+		t.Helper()
+		if _, err := run.New(root, projectID, run.Options{ID: "landed", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# landed\n"}}); err != nil {
+			t.Fatal(err)
+		}
+		setRunStatus(t, root, projectID, "landed", run.StatusMerged)
+	}
+	// delta's run merged two days ago: every commit naming it is that old.
+	old := time.Now().Add(-48 * time.Hour).Format(time.RFC3339)
+	t.Setenv("GIT_AUTHOR_DATE", old)
+	t.Setenv("GIT_COMMITTER_DATE", old)
+	landed("delta")
+	os.Unsetenv("GIT_AUTHOR_DATE")
+	os.Unsetenv("GIT_COMMITTER_DATE")
+	landed("gamma")
+	ci := &fakeBranchCI{runs: map[string][]ghCIRun{
+		"owner/gamma": {ciRun("CI", "failure", "g1")},
+		"owner/delta": {ciRun("CI", "failure", "d1")},
+		"owner/repo":  {ciRun("CI", "failure", "h1")},
+	}}
+	ci.install(t)
+
+	_, log := dueWithLog(t, newHeartbeatGate(root))
+	if !slices.Contains(ci.reads, "owner/gamma") {
+		t.Fatalf("a project with a fresh merge was not read: %v\n%s", ci.reads, log)
+	}
+	if slices.Contains(ci.reads, "owner/delta") || slices.Contains(ci.reads, "owner/repo") {
+		t.Fatalf("read a project with no entry and no recent merge: %v", ci.reads)
+	}
+	fixes := redFixes(t, root, "gamma")
+	if len(fixes) != 1 {
+		t.Fatalf("gamma fixes: %v\n%s", fixes, log)
+	}
+	for id := range fixes {
+		if d, _ := docket.Read(root); string(d.Body) != "gamma/"+id+"\n" {
+			t.Fatalf("docket = %q", d.Body)
+		}
+	}
+	if got := redFixes(t, root, "delta"); len(got) != 0 {
+		t.Fatalf("delta filed a fix: %v", got)
+	}
 }
