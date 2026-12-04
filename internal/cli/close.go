@@ -60,6 +60,24 @@ func (e *terminalCleanupError) Error() string {
 }
 func (e *terminalCleanupError) Unwrap() error { return e.Err }
 
+func terminalCleanupReport(e *terminalCleanupError) string {
+	if e.Workspace != "" {
+		return fmt.Sprintf("cleanup failed while releasing named workspace %s/%s for run %s/%s: %v. "+
+			"Resolve the reported issue and verify the claim still names %s/%s before clearing a stale claim with `moe workspace release %s/%s`.",
+			e.Project, e.Workspace, e.Project, e.Run, e.Err, e.Project, e.Run, e.Project, e.Workspace)
+	}
+	key := e.Project + "/" + e.Run
+	clone := "per-run clone"
+	if e.cloneRetained {
+		clone = "retained clone"
+	}
+	report := fmt.Sprintf("cleanup failed for the %s of %s: %v", clone, key, e.Err)
+	if _, hasAdvice := errors.AsType[*cloneReleaseError](e.Err); !hasAdvice {
+		report += fmt.Sprintf(". After resolving the reported issue, retry cleanup with `moe clone gc --apply %s`.", key)
+	}
+	return report
+}
+
 // closeRegistration is the (subject, cleanup) pair a workflow handed
 // to closeCommand, recorded so other close entry points — today
 // `moe serve`'s CloseRun callback — can dispatch the same pipeline by
@@ -162,10 +180,8 @@ func runClose(workflow, subject string, cleanup closeCleanup, args []string, std
 // closeRunInProcess runs the shared close pipeline — state guards,
 // feedback harvest, status flip/commit, then workspace cleanup —
 // for an already-resolved run, returning an error instead of
-// printing. Both the CLI wrapper (runClose) and `moe serve` (via the
-// CloseRun option, wired in cli/serve.go) drive it; the CLI wrapper owns
-// flag/arg parse, sdlc slug resolution, and the success/nudge print,
-// while serve maps the error to an HTTP status.
+// printing. The CLI wrapper handles flag parsing and slug resolution.
+// Stage nominations use the typed error to report the outcome.
 //
 // State-rooted refusals (wrong workflow, pushed, already-terminal) come
 // back as *runopen.NotClosableError so serve can answer 409; the

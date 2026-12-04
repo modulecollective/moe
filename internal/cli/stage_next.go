@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runsock"
@@ -102,7 +103,11 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 	// below is: the push-gate recovery re-enters with the stage it wants
 	// re-offered, not a fresh verdict to read.
 	if override == "" && stageNominatedClose(root, md, justFinished) {
-		return closeNominatedRun(md, justFinished, stdout, stderr)
+		step := closeNominatedRun(root, md, justFinished, stdout, stderr)
+		if step.cleanup != nil {
+			moePrintf(stderr, "run %s/%s is closed; %s\n", md.Project, md.ID, terminalCleanupReport(step.cleanup))
+		}
+		return step.code
 	}
 	var stage string
 	switch {
@@ -894,11 +899,9 @@ func init() {
 // `push deferred to recovery (...)`. A deferred step is a stop, not
 // a ship, regardless of the recovery session's own exit code.
 //
-// outcome names what a terminal step committed, read from the run's
-// status ("shipped", "run closed (no project change to ship)"); the
-// summary's trailing clause renders it. unread marks a terminal step
-// whose committed status could not be read back: the summary then makes
-// no outcome claim at all rather than guess.
+// outcome names what the terminal step recorded ("shipped", "run
+// closed"), including when cleanup failed. unread marks an unknown
+// outcome, either because status readback or close confirmation failed.
 type cascadeStepResult struct {
 	stage    string
 	code     int
@@ -1019,26 +1022,17 @@ func cascadeFromGate(startStage, destination string, oneStep bool, md *run.Metad
 		if code != 0 {
 			return res, code
 		}
-		// The stage concluded the run is moot and nominated its close.
-		// Honour it before the advance gate: there is nothing left to
-		// gate. Exit 0 on success — a concluded outcome, not a failure,
-		// and a non-zero here would feed the heartbeat's failure backoff
-		// for a ride that did exactly what it should. shipped marks the
-		// walk terminal so dispatchCascade's tail doesn't re-enter the
-		// chain prompt on a run that no longer exists to advance.
+		// Honour a close before the advance gate. A committed close is
+		// terminal even when incomplete cleanup requires a nonzero exit.
 		if root, err := findRoot(stderr); err == nil && stageNominatedClose(root, md, stage) {
 			if cc := controlCheckpoint(root, md, "nominated close", stderr); cc != 0 {
 				res.ran = append(res.ran, cascadeStepResult{stage: "close", code: cc})
 				return res, cc
 			}
-			closeCode := closeNominatedRun(md, stage, stdout, stderr)
-			if closeCode != 0 {
-				res.ran = append(res.ran, cascadeStepResult{stage: "close", code: closeCode})
-				return res, closeCode
-			}
-			res.ran = append(res.ran, cascadeStepResult{stage: "close", code: closeCode, outcome: "run closed"})
-			res.shipped = true
-			return res, 0
+			step := closeNominatedRun(root, md, stage, stdout, stderr)
+			res.ran = append(res.ran, step)
+			res.shipped = step.outcome != ""
+			return res, step.code
 		}
 		steps, parked, gateCode := cascadeStageGate(wf, dispatcher, md, stage, yolo, stdout, stderr)
 		res.ran = append(res.ran, steps...)
@@ -1239,33 +1233,40 @@ func stageNominatedClose(root string, md *run.Metadata, stage string) bool {
 	return err == nil && gate.Status == "close"
 }
 
-// closeNominatedRun closes md through its workflow's registered close
-// command — the same dispatch the cascade's auto-close uses, so a nominated close and an operator's `moe sdlc close` land
-// identical commits and cleanup.
-//
-// A failing close warns and leaves the run open, propagating the exit
-// code: lock contention or a dirty tree is the operator's to resolve,
-// and a half-closed run is worse than an open one.
-func closeNominatedRun(md *run.Metadata, stage string, stdout, stderr io.Writer) int {
-	g, err := LookupGroup(md.Workflow)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	closeCmd := g.Lookup("close")
-	if closeCmd == nil {
-		moePrintf(stderr, "%s nominated close, but %s registers no close command; run left open\n",
-			stage, md.Workflow)
-		return 1
+// closeNominatedRun uses the workflow's registered close pipeline for an
+// already-resolved run. Keep its committed outcome even if cleanup fails.
+func closeNominatedRun(root string, md *run.Metadata, stage string, stdout, stderr io.Writer) cascadeStepResult {
+	reg, ok := lookupCloseRegistration(md.Workflow)
+	if !ok {
+		moePrintf(stderr, "%s nominated close, but %s registers no close command; %s/%s left open\n",
+			stage, md.Workflow, md.Project, md.ID)
+		return cascadeStepResult{stage: "close", code: 1}
 	}
 	moePrintf(stdout, "%s nominated close: the run is moot — closing it.\n", stage)
-	if code := closeCmd.Run([]string{md.Project + "/" + md.ID}, stdout, stderr); code != 0 {
-		moePrintf(stderr, "warn: close failed (exit %d); %s/%s left open\n", code, md.Project, md.ID)
-		return code
+	if err := closeRunInProcess(root, md.Workflow, reg.subject, reg.cleanup, md.Project, md.ID, stderr); err != nil {
+		return nominatedCloseFailure(md, err, stderr)
 	}
+	moePrintf(stdout, "closed %s %s/%s\n", md.Workflow, md.Project, md.ID)
 	moePrintf(stdout, "disagree? `moe %s reopen %s/%s` mints a successor seeded from this run.\n",
 		md.Workflow, md.Project, md.ID)
-	return 0
+	return cascadeStepResult{stage: "close", outcome: "run closed"}
+}
+
+func nominatedCloseFailure(md *run.Metadata, err error, stderr io.Writer) cascadeStepResult {
+	step := cascadeStepResult{stage: "close", code: 1}
+	if cleanup, ok := errors.AsType[*terminalCleanupError](err); ok {
+		step.outcome = "run closed"
+		step.cleanup = cleanup
+		return step
+	}
+	if errors.Is(err, git.ErrCommitOutcomeUnknown) {
+		moePrintf(stderr, "close %s/%s: %v\n", md.Project, md.ID, err)
+		step.unread = true
+		return step
+	}
+	moePrintf(stderr, "%v\n", err)
+	moePrintf(stderr, "warn: close failed (exit %d); %s/%s left open\n", step.code, md.Project, md.ID)
+	return step
 }
 
 // cascadeShipStep runs the sdlc terminal ship for a `!!` cascade: the
@@ -1350,7 +1351,8 @@ func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer
 		finishOutcome := "push completed"
 		switch {
 		case cleanup != nil:
-			finishOutcome = terminalPushOutcome(cleanup.Status)
+			step.outcome = terminalPushOutcome(cleanup.Status)
+			finishOutcome = step.outcome
 		default:
 			if status, ok := shippedRunStatus(md, stderr); ok {
 				step.outcome = cleanPushOutcome(status)
@@ -1488,6 +1490,8 @@ func renderCascadeSummary(runKey string, res cascadeResult) string {
 			// still fires below (code != 0), which is correct: the
 			// cascade did stop here.
 			parts = append(parts, fmt.Sprintf("%s interrupted", r.stage))
+		case r.code != 0 && r.unread:
+			parts = append(parts, r.stage+" needs reconciliation")
 		case r.code != 0:
 			parts = append(parts, fmt.Sprintf("%s failed (exit %d)", r.stage, r.code))
 		default:
@@ -1503,7 +1507,7 @@ func renderCascadeSummary(runKey string, res cascadeResult) string {
 	last := res.ran[len(res.ran)-1]
 	switch {
 	case last.cleanup != nil:
-		s += " — " + terminalPushOutcome(last.cleanup.Status) + "\n" + pushCleanupReport(last.cleanup)
+		s += " — " + last.outcome + "\n" + terminalCleanupReport(last.cleanup)
 	case last.deferred != "" || last.code != 0:
 		s += " — stopped"
 	case last.unread:

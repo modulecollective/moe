@@ -38,7 +38,7 @@ func pushCommand(workflow string) *Command {
 		Run: func(args []string, stdout, stderr io.Writer) int {
 			code, err := runPushTyped(workflow, args, stdout, stderr)
 			if cleanup, ok := errors.AsType[*terminalCleanupError](err); ok {
-				moePrintf(stderr, "run %s/%s is %s; %s\n", cleanup.Project, cleanup.Run, cleanup.Status, pushCleanupReport(cleanup))
+				moePrintf(stderr, "run %s/%s is %s; %s\n", cleanup.Project, cleanup.Run, cleanup.Status, terminalCleanupReport(cleanup))
 			}
 			return code
 		},
@@ -630,22 +630,6 @@ func closeNoShipRun(root string, md *run.Metadata, branch string, stdout, stderr
 	}
 	moePrintf(stdout, "no project change to ship — closed %s (test gate: ship none)\n", branch)
 	return 0, nil
-}
-
-func pushCleanupReport(e *terminalCleanupError) string {
-	if e.Workspace != "" {
-		return fmt.Sprintf("cleanup failed while releasing named workspace %s/%s for run %s/%s: %v", e.Project, e.Workspace, e.Project, e.Run, e.Err)
-	}
-	key := e.Project + "/" + e.Run
-	clone := "per-run clone"
-	if e.cloneRetained {
-		clone = "retained clone"
-	}
-	report := fmt.Sprintf("cleanup failed for the %s of %s: %v", clone, key, e.Err)
-	if _, hasAdvice := errors.AsType[*cloneReleaseError](e.Err); !hasAdvice {
-		report += fmt.Sprintf(". After resolving the reported issue, retry cleanup with `moe clone gc --apply %s`.", key)
-	}
-	return report
 }
 
 // init registers the ordered pre-push built-ins: rebase first, then

@@ -2,10 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -65,16 +67,23 @@ func stubSdlcStageWritingCanvas(t *testing.T, root string, md *run.Metadata, sta
 	return &dispatched
 }
 
-// TestCascadeHonorsCloseNomination is the headline shape: a stage that
-// nominates the run's close gets it closed, the walk stops there, and
-// the cascade exits 0 — a concluded outcome, not a failure, so a ride
-// that did exactly the right thing never feeds the heartbeat's failure
-// backoff.
+func seedNominatedCloseFixture(t *testing.T, stage, body string) (string, *run.Metadata) {
+	t.Helper()
+	root := seedCloseFixture(t, "tele", "already-done", "sdlc", run.StatusInProgress)
+	t.Setenv("MOE_HOME", root)
+	t.Setenv("NO_COLOR", "1")
+	md := loadRun(t, root, "tele", "already-done")
+	rel := run.ContentPath(md.Project, md.ID, stage)
+	if stage == "build" {
+		rel = run.ContentFilePath(md.Project, md.ID, stage, "code.md")
+	}
+	gittest.WriteAndCommit(t, root, rel, body, "work: "+stage+" canvas nominating close")
+	return root, md
+}
+
 func TestCascadeHonorsCloseNomination(t *testing.T) {
-	root := isolateCascadeMoeHome(t)
-	md := &run.Metadata{ID: "already-done", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+	root, md := seedNominatedCloseFixture(t, "build", closeGatedCodeCanvas)
 	dispatched := stubSdlcStageWritingCanvas(t, root, md, "build", closeGatedCodeCanvas)
-	closeCaptured := stubGroupCloseCommand(t, "sdlc", 0)
 	pushCaptured := stubPushFromCascade(t, 0, nil)
 
 	var stdout, stderr bytes.Buffer
@@ -82,141 +91,60 @@ func TestCascadeHonorsCloseNomination(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("cascade exit=%d, want 0; stderr=%q", code, stderr.String())
 	}
-	if got := strings.Join(*dispatched, ","); got != "build" {
-		t.Fatalf("dispatched %q, want just build — the walk must stop at the nomination", got)
+	if got := strings.Join(*dispatched, ","); got != "build" || len(*pushCaptured) != 0 {
+		t.Fatalf("dispatched %q, push calls %v; want just build", got, *pushCaptured)
 	}
-	if len(*pushCaptured) != 0 {
-		t.Fatalf("a closed run must not ship: %+v", *pushCaptured)
+	if !res.shipped || len(res.ran) != 2 || res.ran[0].stage != "build" ||
+		res.ran[1].stage != "close" || res.ran[1].code != 0 {
+		t.Fatalf("cascade result = %+v, want build followed by a terminal close", res)
 	}
-	if len(*closeCaptured) != 1 {
-		t.Fatalf("close dispatched %d times, want 1: %+v", len(*closeCaptured), *closeCaptured)
-	}
-	if got, want := strings.Join((*closeCaptured)[0].args, " "), "tele/already-done"; got != want {
-		t.Fatalf("close args = %q, want %q", got, want)
-	}
-	wantSteps := []string{"build", "close"}
-	if len(res.ran) != len(wantSteps) {
-		t.Fatalf("ran = %+v, want %v", res.ran, wantSteps)
-	}
-	for i, s := range wantSteps {
-		if res.ran[i].stage != s || res.ran[i].code != 0 {
-			t.Fatalf("ran[%d] = %+v, want %s ok", i, res.ran[i], s)
-		}
-	}
-	// shipped marks the walk terminal so dispatchCascade's tail doesn't
-	// re-enter the chain prompt on a run that no longer advances.
-	if !res.shipped {
-		t.Fatalf("a nominated close must mark the cascade terminal: %+v", res)
-	}
-	if !strings.Contains(stdout.String(), "build nominated close") {
-		t.Fatalf("expected the nomination named on stdout, got %q", stdout.String())
-	}
+	assertCloseRecorded(t, root, md.Project, md.ID, md.Workflow)
 }
 
-// TestCascadeCloseNominationFailureLeavesRunOpen: close failing (lock
-// contention, dirty tree) warns and propagates non-zero rather than
-// swallowing it. Escalation by visibility — the run stays open for the
-// operator, and there is no retry loop.
-func TestCascadeCloseNominationFailureLeavesRunOpen(t *testing.T) {
-	root := isolateCascadeMoeHome(t)
-	md := &run.Metadata{ID: "already-done", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	stubSdlcStageWritingCanvas(t, root, md, "build", closeGatedCodeCanvas)
-	stubGroupCloseCommand(t, "sdlc", 1)
-
-	var stdout, stderr bytes.Buffer
-	res, code := cascadeFromGate("build", "", false, md, &stdout, &stderr)
-	if code != 1 {
-		t.Fatalf("cascade exit=%d, want 1; stderr=%q", code, stderr.String())
+func TestNominatedCloseUnknownCommitOutcome(t *testing.T) {
+	md := stageMetadata("tele", "fix-it", "sdlc")
+	var stderr bytes.Buffer
+	step := nominatedCloseFailure(md, fmt.Errorf("Git reply lost: %w", git.ErrCommitOutcomeUnknown), &stderr)
+	res := cascadeResult{ran: []cascadeStepResult{step}}
+	summary := renderCascadeSummary("tele/fix-it", res)
+	if step.code != 1 || step.outcome != "" || step.cleanup != nil ||
+		!strings.Contains(stderr.String(), "tele/fix-it: Git reply lost: commit outcome requires reconciliation") ||
+		summary != "cascade tele/fix-it: close needs reconciliation — stopped" ||
+		strings.Contains(stderr.String(), "left open") || strings.Contains(stderr.String(), "is closed") {
+		t.Fatalf("unknown outcome: %+v\n%s\n%s", step, summary, &stderr)
 	}
-	if res.shipped {
-		t.Fatalf("a failed close must not mark the cascade terminal: %+v", res)
-	}
-	last := res.ran[len(res.ran)-1]
-	if last.stage != "close" || last.code != 1 {
-		t.Fatalf("last step = %+v, want close exit 1", last)
-	}
-	if !strings.Contains(stderr.String(), "close failed (exit 1); tele/already-done left open") {
-		t.Fatalf("expected a warn naming the run left open, got stderr=%q", stderr.String())
-	}
+	t.Logf("%s\n%s", strings.TrimSpace(stderr.String()), summary)
 }
 
-// TestCascadeCloseNominationReallyCloses is the wiring the stubbed
-// sibling above can't see: with the real close command and a full close
-// fixture, the nomination flips the run terminal on disk.
-func TestCascadeCloseNominationReallyCloses(t *testing.T) {
-	root := seedCloseFixture(t, "tele", "already-done", "sdlc", run.StatusInProgress)
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	md, err := run.Load(root, "tele", "already-done")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanTestClone(t, root, "tele", "already-done")
-	// The real close refuses a dirty tree, so the canvas the stage turn
-	// "wrote" has to arrive committed — exactly as a real stage commit
-	// lands it before the cascade reads the gate.
-	writeBuildCanvas(t, root, md, "code.md", closeGatedCodeCanvas)
-	gittest.Run(t, root, "add", "-A")
-	gittest.Run(t, root, "commit", "-m", "work: build canvas nominating close")
-	prev := openSdlcStage
-	openSdlcStage = func(string, string, string, bool, io.Writer, io.Writer) int { return 0 }
-	t.Cleanup(func() { openSdlcStage = prev })
-
-	var stdout, stderr bytes.Buffer
-	if _, code := cascadeFromGate("build", "", false, md, &stdout, &stderr); code != 0 {
-		t.Fatalf("cascade exit=%d, want 0; stderr=%q", code, stderr.String())
-	}
-	reloaded, err := run.Load(root, "tele", "already-done")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reloaded.Status != run.StatusClosed {
-		t.Fatalf("run status = %q, want closed — the nominated close did not land", reloaded.Status)
-	}
-}
-
-// TestPromptNextStageHonorsCloseNomination covers the interactive /
-// parked tail: a stage that just committed a close nomination closes the
-// run instead of offering its successor, and names reopen as the
-// takeback.
+// TestPromptNextStageHonorsCloseNomination covers the interactive tail
+// and checks that it names reopen as the takeback.
 func TestPromptNextStageHonorsCloseNomination(t *testing.T) {
-	root := isolateCascadeMoeHome(t)
-	md := &run.Metadata{ID: "already-done", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeBuildCanvas(t, root, md, "code.md", closeGatedCodeCanvas)
-	closeCaptured := stubGroupCloseCommand(t, "sdlc", 0)
+	root, md := seedNominatedCloseFixture(t, "build", closeGatedCodeCanvas)
 
 	var stdout, stderr bytes.Buffer
 	if code := promptNextStageOverride(root, md, "build", "", false, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d, want 0; stderr=%q", code, stderr.String())
 	}
-	if len(*closeCaptured) != 1 {
-		t.Fatalf("close dispatched %d times, want 1: %+v", len(*closeCaptured), *closeCaptured)
-	}
 	out := stdout.String()
-	if !strings.Contains(out, "moe sdlc reopen tele/already-done") {
-		t.Fatalf("expected reopen named as the takeback, got %q", out)
+	if !strings.Contains(out, "closed sdlc tele/already-done") ||
+		!strings.Contains(out, "moe sdlc reopen tele/already-done") ||
+		strings.Contains(out, "next: moe sdlc review") {
+		t.Fatalf("unexpected nominated close output: %q", out)
 	}
-	if strings.Contains(out, "next: moe sdlc review") {
-		t.Fatalf("a closed run must not be offered its successor: %q", out)
-	}
+	assertCloseRecorded(t, root, md.Project, md.ID, md.Workflow)
+	t.Log(strings.TrimSpace(out))
 }
 
-// TestPromptNextStageCloseNominationSkippedOnOverride: the push-gate
-// recovery re-enters promptNextStageOverride with the stage it wants
-// re-offered, not a fresh verdict to read. Same gating the blocked
-// reshape uses.
+// A push-gate recovery override re-offers its requested stage.
 func TestPromptNextStageCloseNominationSkippedOnOverride(t *testing.T) {
-	root := isolateCascadeMoeHome(t)
-	md := &run.Metadata{ID: "already-done", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	writeBuildCanvas(t, root, md, "code.md", closeGatedCodeCanvas)
-	closeCaptured := stubGroupCloseCommand(t, "sdlc", 0)
+	root, md := seedNominatedCloseFixture(t, "build", closeGatedCodeCanvas)
 
 	var stdout, stderr bytes.Buffer
-	if code := promptNextStageOverride(root, md, "build", "push", false, &stdout, &stderr); code != 0 {
+	if code := promptNextStageOverride(root, md, "build", "push", true, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d, want 0; stderr=%q", code, stderr.String())
 	}
-	if len(*closeCaptured) != 0 {
-		t.Fatalf("override must not read the nomination: %+v", *closeCaptured)
+	if strings.Contains(stdout.String(), "nominated close") || loadRun(t, root, md.Project, md.ID).Status != run.StatusInProgress {
+		t.Fatalf("override acted on the nomination: %s\n%s", &stdout, &stderr)
 	}
 }
 

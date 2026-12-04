@@ -375,6 +375,26 @@ func TestPushGateCascadeReportsNamedWorkspaceReleaseFailure(t *testing.T) {
 	f := newPushFixture(t)
 	t.Setenv("MOE_HOME", f.root)
 	f.writeTestGate(noShipGate)
+	claim := corruptNamedClaimOnClose(t, f)
+	md := f.reloadRun()
+	var out, errOut bytes.Buffer
+	code := promptPushCascadeShip(md, &out, &errOut)
+	assertCascadeCleanupReport(t, code, out.String(), errOut.String(),
+		"cascade tele/fix-it: push ok — run closed (no project change to ship)",
+		"cleanup failed while releasing named workspace tele/dev for run tele/fix-it:", "workspace: parse claim:")
+	if strings.Contains(out.String()+errOut.String(), "moe clone gc") {
+		t.Fatal("named workspace received per-run clone recovery advice")
+	}
+	assertCloseRecorded(t, f.root, f.projectID, f.runID, "sdlc")
+	if body, err := os.ReadFile(claim); err != nil || string(body) != "broken" {
+		t.Fatalf("named workspace claim: %q (%v)", body, err)
+	}
+}
+
+// Make the claim unreadable at the terminal commit, after any admission
+// checks, so the real workspace release encounters the malformed claim.
+func corruptNamedClaimOnClose(t *testing.T, f *pushFixture) string {
+	t.Helper()
 	md := f.reloadRun()
 	md.Workspace = "dev"
 	if err := run.Save(f.root, md); err != nil {
@@ -390,24 +410,11 @@ func TestPushGateCascadeReportsNamedWorkspaceReleaseFailure(t *testing.T) {
 	t.Setenv("TEST_NAMED_CLAIM", claim)
 	hooks := t.TempDir()
 	hook := filepath.Join(hooks, "commit-msg")
-	// Break claim readback at the terminal commit, after push has
-	// already admitted the workspace and checked its branch.
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\nif grep -q '^Close ' \"$1\"; then printf broken > \"$TEST_NAMED_CLAIM\"; fi\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	gittest.Run(t, f.root, "config", "core.hooksPath", hooks)
-	var out, errOut bytes.Buffer
-	code := promptPushCascadeShip(md, &out, &errOut)
-	assertCascadeCleanupReport(t, code, out.String(), errOut.String(),
-		"cascade tele/fix-it: push ok — run closed (no project change to ship)",
-		"cleanup failed while releasing named workspace tele/dev for run tele/fix-it:", "workspace: parse claim:")
-	if strings.Contains(out.String()+errOut.String(), "moe clone gc") {
-		t.Fatal("named workspace received per-run clone recovery advice")
-	}
-	assertCloseRecorded(t, f.root, f.projectID, f.runID, "sdlc")
-	if body, err := os.ReadFile(claim); err != nil || string(body) != "broken" {
-		t.Fatalf("named workspace claim: %q (%v)", body, err)
-	}
+	return claim
 }
 
 func assertCascadeCleanupReport(t *testing.T, code int, stdout, stderr, summary string, detail ...string) {

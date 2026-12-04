@@ -10,6 +10,7 @@ import (
 	"time"
 
 	moe "github.com/modulecollective/moe"
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
@@ -123,17 +124,12 @@ func TestDesignCascadeVerdicts(t *testing.T) {
 	for _, verdict := range []string{"ready", "blocked", "bare", "close"} {
 		for _, yolo := range []bool{false, true} {
 			t.Run(verdict+map[bool]string{false: "/bounded", true: "/ship"}[yolo], func(t *testing.T) {
-				root := isolateCascadeMoeHome(t)
-				md := stageMetadata("tele", "r", "sdlc")
-				if err := run.Save(root, md); err != nil {
-					t.Fatal(err)
-				}
 				body := strings.Replace(designCanvasSkeleton, `"blocked"`, `"`+verdict+`"`, 1)
 				if verdict == "bare" {
 					body = strings.Replace(body, "```json", "", 1)
 				}
+				root, md := seedNominatedCloseFixture(t, "design", body)
 				calls := stubSdlcStageWritingCanvas(t, root, md, "design", body)
-				closes := stubGroupCloseCommand(t, "sdlc", 0)
 				destination := "build"
 				if yolo {
 					destination = ""
@@ -167,9 +163,9 @@ func TestDesignCascadeVerdicts(t *testing.T) {
 				if len(*calls) != wantCalls || (*calls)[0] != "design" {
 					t.Fatalf("extra dispatch: %v", *calls)
 				}
-				wantClose := 0
-				if verdict == "close" {
-					wantClose = 1
+				status := loadRun(t, root, md.Project, md.ID).Status
+				if (status == run.StatusClosed) != (verdict == "close") {
+					t.Fatalf("verdict %q left run %s", verdict, status)
 				}
 				wantPush := 0
 				if verdict == "ready" && yolo {
@@ -178,9 +174,9 @@ func TestDesignCascadeVerdicts(t *testing.T) {
 				if len(*pushes) != wantPush {
 					t.Fatalf("pushes=%d want %d", len(*pushes), wantPush)
 				}
-				wantShip := wantClose == 1 || (verdict == "ready" && yolo)
-				if len(*closes) != wantClose || res.shipped != wantShip {
-					t.Fatalf("close calls=%v result=%+v", *closes, res)
+				wantShip := verdict == "close" || (verdict == "ready" && yolo)
+				if res.shipped != wantShip {
+					t.Fatalf("result=%+v", res)
 				}
 			})
 		}
@@ -188,27 +184,22 @@ func TestDesignCascadeVerdicts(t *testing.T) {
 }
 
 func TestDesignCloseBeforeReadinessAndControlBeforeClose(t *testing.T) {
-	for _, closeCode := range []int{0, 9} {
-		t.Run(string(rune('0'+closeCode)), func(t *testing.T) {
-			root := isolateCascadeMoeHome(t)
-			md := stageMetadata("tele", "r", "sdlc")
-			writeStageCanvas(t, root, md, "design", strings.Replace(designCanvasSkeleton, `"blocked"`, `"close"`, 1))
-			calls := stubGroupCloseCommand(t, "sdlc", closeCode)
-			var out, errs bytes.Buffer
-			if code := promptNextStageOverride(root, md, "design", "", false, &out, &errs); code != closeCode || len(*calls) != 1 {
-				t.Fatalf("exit=%d closes=%v %s", code, *calls, &errs)
-			}
-			if strings.Contains(out.String(), "next:") {
-				t.Fatalf("offered continuation: %s", &out)
-			}
-		})
+	body := strings.Replace(designCanvasSkeleton, `"blocked"`, `"close"`, 1)
+	root, md := seedNominatedCloseFixture(t, "design", body)
+	var out, errs bytes.Buffer
+	if code := promptNextStageOverride(root, md, "design", "", false, &out, &errs); code != 0 ||
+		strings.Contains(out.String(), "next:") {
+		t.Fatalf("design close exit=%d\n%s\n%s", code, &out, &errs)
 	}
-	root, md := controlFixture(t)
-	writeStageCanvas(t, root, md, "design", strings.Replace(designCanvasSkeleton, `"blocked"`, `"close"`, 1))
-	closes := stubGroupCloseCommand(t, "sdlc", 0)
+	assertCloseRecorded(t, root, md.Project, md.ID, md.Workflow)
+
+	root, md = controlFixture(t)
+	gittest.WriteAndCommit(t, root, run.ContentPath(md.Project, md.ID, "design"), body, "work: design canvas nominating close")
 	submitControl(t, root, runcontrol.KindPause, "design-hold")
-	if code := promptNextStageOverride(root, md, "design", "", false, io.Discard, io.Discard); code != exitYielded || len(*closes) != 0 {
-		t.Fatalf("hold exit=%d closes=%v", code, *closes)
+	out.Reset()
+	if code := promptNextStageOverride(root, md, "design", "", false, &out, &errs); code != exitYielded ||
+		strings.Contains(out.String(), "nominated close") || loadRun(t, root, md.Project, md.ID).Status != run.StatusInProgress {
+		t.Fatalf("held design exit=%d\n%s\n%s", code, &out, &errs)
 	}
 }
 

@@ -11,10 +11,8 @@ import (
 func TestDesignGateTTYTail(t *testing.T) {
 	for _, verdict := range []string{"ready", "blocked", "close"} {
 		t.Run(verdict, func(t *testing.T) {
-			root := isolateCascadeMoeHome(t)
-			md := stageMetadata("tele", "r", "sdlc")
-			writeStageCanvas(t, root, md, "design", strings.Replace(designCanvasSkeleton, `"blocked"`, `"`+verdict+`"`, 1))
-			closes := stubGroupCloseCommand(t, "sdlc", 0)
+			body := strings.Replace(designCanvasSkeleton, `"blocked"`, `"`+verdict+`"`, 1)
+			root, md := seedNominatedCloseFixture(t, "design", body)
 			master, terminal := cooldownPTY(t)
 			old := os.Stdin
 			os.Stdin = terminal
@@ -40,9 +38,10 @@ func TestDesignGateTTYTail(t *testing.T) {
 					t.Fatalf("unready TTY tail: %s", got)
 				}
 			case "close":
-				if len(*closes) != 1 || strings.Contains(got, "run now?") {
-					t.Fatalf("close TTY tail: closes=%v %s", *closes, got)
+				if !strings.Contains(got, "moe sdlc reopen tele/already-done") || strings.Contains(got, "run now?") {
+					t.Fatalf("close TTY tail: %s", got)
 				}
+				assertCloseRecorded(t, root, md.Project, md.ID, md.Workflow)
 			}
 		})
 	}

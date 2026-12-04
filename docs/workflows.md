@@ -199,13 +199,15 @@ asks for code.md. The complete format is:
 ```
 ````
 
-Bare JSON is unready. A valid close works even with unfinished template
-sections. MoE closes without another question through the same `moe sdlc close`
-every other path uses, in the cascade and at the interactive chain prompt
-alike. The reasoning is durable (it is the committed canvas) and the run stops
-being ridden; `moe sdlc reopen` mints a successor seeded from
-that canvas if the operator disagrees. A close that fails — lock contention, a
-dirty tree — warns and leaves the run open. sdlc only.
+Bare JSON is unready. In SDLC, a valid close works even with unfinished
+template sections. Both the cascade and the interactive chain prompt use the
+same close operation as `moe sdlc close` without asking again. The committed
+canvas records the reasoning, and `moe sdlc reopen` mints a successor seeded
+from it. A refusal before the commit, such as lock contention or a dirty tree,
+warns that the run remains open. If workspace cleanup fails after the close
+commits, MoE reports the run as closed, prints the cleanup error and recovery
+command, and exits 1. If Git cannot confirm the commit, MoE reports that the
+close needs reconciliation.
 
 ### Seeing and steering a running run
 

@@ -73,7 +73,7 @@ func TestRenderCascadeSummaryShapes(t *testing.T) {
 			res: cascadeResult{
 				ran: []cascadeStepResult{
 					{stage: "push", deferred: "hook-failure"},
-					{stage: "push", code: 1, cleanup: &terminalCleanupError{
+					{stage: "push", code: 1, outcome: "run merged", cleanup: &terminalCleanupError{
 						Project: "moe", Run: "run", Status: run.StatusMerged, Err: io.ErrUnexpectedEOF,
 					}},
 				},
@@ -365,38 +365,6 @@ func TestCascadeFromGateYoloShipsAtPush(t *testing.T) {
 	if got := stdout.String(); !strings.Contains(got, "cascade: build (headless)") {
 		t.Fatalf("expected per-stage `(headless)` mode tag in stdout, got: %q", got)
 	}
-}
-
-// closeCommandInvocation records one cascade-side close dispatch — the
-// args the cascade passed (today: [project, run]) and the
-// stub's chosen exit.
-type closeCommandInvocation struct {
-	args []string
-	exit int
-}
-
-// stubGroupCloseCommand replaces the workflow group's close command
-// with a recorder. The cascade reaches close via LookupGroup → Lookup,
-// so swapping the entry on the live group is the smallest seam that
-// catches the dispatch without standing up the real close machinery
-// (state guards, repo lock, commit).
-func stubGroupCloseCommand(t *testing.T, workflow string, exit int) *[]closeCommandInvocation {
-	t.Helper()
-	g, err := LookupGroup(workflow)
-	if err != nil {
-		t.Fatalf("LookupGroup(%q): %v", workflow, err)
-	}
-	prev := g.commands["close"]
-	var captured []closeCommandInvocation
-	g.commands["close"] = &Command{
-		Name: "close",
-		Run: func(args []string, _, _ io.Writer) int {
-			captured = append(captured, closeCommandInvocation{args: append([]string(nil), args...), exit: exit})
-			return exit
-		},
-	}
-	t.Cleanup(func() { g.commands["close"] = prev })
-	return &captured
 }
 
 // cascadeFixtureRoot returns a bureaucracy root with md written out.
