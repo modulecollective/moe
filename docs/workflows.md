@@ -206,7 +206,7 @@ dirty tree — warns and leaves the run open. sdlc only.
 The invocation that owns a run reports its live phase during a stage, a
 next-stage prompt, a ride, a CI repair or a push. The web Board shows the
 phase in the row's status line. `moe run list` uses bracketed owner notes
-such as `[agent running build 4m]`, `[waiting for operator]` and
+such as `[agent running build 4m ago]`, `[waiting for operator]` and
 `[owned · no live status]`. `moe control show <project>/<run>` gives the
 owner and generation, phase and start time, wait reason, continuation
 (`prompt`, `!` or `!!`), host, parent ride, Rex block, any hold, request log
