@@ -636,18 +636,17 @@ accepted:
   would. It rides when it reaches the front of its project.
 - **A chore admitted by review.** A passing SDLC review can nominate judged
   chores in its gate, for example `{"status":"ready","chores":["readme-sync"]}`.
-  It also checks the project's one-time conditions without a nomination. A
-  new run opens in the same commit that appends it to the end of the docket.
-  An eligible legacy idea or run keeps its identity. Existing docket positions
-  and modifiers stay in effect. The journal records membership changes as
-  qualified `MoE-Docket-Added` and `MoE-Docket-Removed` trailers. A recorded
-  removal spends one-time admission even after an idea is promoted. A refused
-  nomination leaves the review verdict in place. Queueing leaves execution
-  to an eligible ride.
-  For both existing and new projects, the first eligible review lazily installs
-  the editable `seed-digital-twin` definition if the twin is absent or empty.
-  A removed definition stays removed. Registration and idle ticks leave the
-  definition alone.
+  It also checks the project's one-time conditions without a nomination. A new
+  run opens in the same commit that appends it to the end of the docket. An
+  eligible legacy idea or run keeps its identity. Existing docket positions and
+  modifiers stay in effect. The journal records membership changes as qualified
+  `MoE-Docket-Added` and `MoE-Docket-Removed` trailers. A recorded removal
+  spends one-time admission even after an idea is promoted. A refused nomination
+  leaves the review verdict in place. Queueing leaves execution to an eligible
+  ride. For both existing and new projects, the first eligible review lazily
+  installs the editable `seed-digital-twin` definition if the twin is absent or
+  empty. A removed definition stays removed. Registration and idle ticks leave
+  the definition alone.
 - **A red default branch.** For every project with a docket entry or a run
   merged in the last day, the heartbeat reads the default branch's latest CI.
   The day covers the merge that took the project's last entry off the docket

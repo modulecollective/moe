@@ -100,6 +100,9 @@ recent journal activity in that project and workflow.
 - `moe project list` lists registered projects with their ship route.
 - `moe project ship <id> [pr|merge]` reads or sets how a finished run lands in
   the project. See [Ship Route](#ship-route).
+- `moe project ci-repair-limit <id> [N|reset]` reads or sets how many automatic
+  CI repairs each PR in the project may claim. See [CI repair
+  limit](#ci-repair-limit).
 - `moe docket [list]`, `moe docket add <project>/<slug> [--to <stage>]
   [--blocks] [--before <project>/<slug>]`, `moe docket rm <project>/<slug>` and
   `moe docket edit` read and change the [docket](workflows.md#docket), the one
@@ -629,10 +632,9 @@ journaled route with no push involved.
 A chore lives at `projects/<project>/chores/<name>/`, holding a parseable
 `chore.json` of scheduler scalars and a `prompt.md` seed. A valid definition
 needs a nonempty `trigger`, a positive `cadence`, a nonempty `when`, or
-`once_if_missing`.
-Durations must be non-negative and fit `time.Duration`, written as strings like
-`"720h"` / `"30d"`; omitted or zero `cadence` supplies no schedule, and omitted
-or zero `cooldown` imposes no cooldown:
+`once_if_missing`. Durations must be non-negative and fit `time.Duration`,
+written as strings like `"720h"` / `"30d"`; omitted or zero `cadence` supplies
+no schedule, and omitted or zero `cooldown` imposes no cooldown:
 
 - `trigger` — path glob matched against the net changed paths of the whole PR
   or directly shipped branch. Matching uses literal filenames, including
@@ -685,10 +687,10 @@ even if its prefilled text is unchanged. A real edit makes a mechanical chore
 due ("definition changed") unless it is cooling down. Rename with `rm` then
 `new`. A recreated name inherits its history.
 
-The editor buffer shows each `key: value` line even when blank. A line containing
-exactly `---` separates the fields from the verbatim prompt. For `once_if_missing`,
-every character after the first separator space is part of the literal path,
-including leading and trailing whitespace.
+The editor buffer shows each `key: value` line even when blank. A line
+containing exactly `---` separates the fields from the verbatim prompt. For
+`once_if_missing`, every character after the first separator space is part of
+the literal path, including leading and trailing whitespace.
 
 ```
 trigger:

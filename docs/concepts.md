@@ -94,9 +94,12 @@ MoE's memory improves through a few explicit channels:
 - The digital twin records project intent in `vision`, `architecture`,
   `patterns`, `operations`, and `glossary` documents. When code and twin
   disagree, the twin wins until a deliberate edit updates it. An sdlc stage
-  makes that edit in place, riding its own turn commit; the stage won't close
-  on a twin left structurally broken. A twin edit a run sees but shouldn't make
-  goes to `feedback/twin.md` for harvest into a backlog idea.
+  makes that edit in place, riding its own turn commit; the stage won't close on
+  a twin left structurally broken. A twin edit a run sees but shouldn't make
+  goes to `feedback/twin.md` for harvest into a backlog idea. A project with no
+  twin yet gets its first draft from a chore that a passing review queues; see
+  [Chores, reviews and a red
+  branch](workflows.md#chores-reviews-and-a-red-branch).
 - Lore stores portable facts that apply across projects. Every prompt carries
   each entry's title and filename; the `applies-when` hint and the body stay
   on disk. Lore harvested from runs records the discovering run in
