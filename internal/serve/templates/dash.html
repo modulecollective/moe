@@ -30,18 +30,14 @@
   <div class="section-head"><h2>Docket{{if .Entries}}<span class="n">{{len .Entries}}</span>{{end}}</h2></div>
   {{with .Notice}}<p class="docket-notice" role="status">{{.}}</p>{{end}}
   {{with .Error}}<p class="docket-notice failed" role="alert">{{.}}</p>{{end}}
-  {{if .Summary}}<p class="status-line">{{.Summary}}</p>{{end}}
   {{if .Entries}}<ol class="rows docket-rows" data-hash="{{.Hash}}">{{range .Entries}}
     <li class="row docket-row" draggable="true" data-ref="{{.Ref}}">
       <span class="docket-pos">{{.Pos}}</span>
       <div class="docket-main">
-        <div class="docket-head">
-          <a class="slug" href="{{.URL}}">{{.Ref}}</a>
-          <span class="docket-state {{.State}}">{{.State}}</span>
-          {{if .To}}<span class="badge">to:{{.To}}</span>{{end}}{{if .Blocks}}<span class="badge">blocks</span>{{end}}
-          {{with .Reason}}<span class="docket-reason">{{.}}</span>{{end}}
-        </div>
-        {{with .Row}}<div class="docket-body">{{template "rowbody" .}}</div>{{end}}
+        <a class="slug" href="{{.URL}}">{{.Ref}}</a>
+        {{if ne .State "riding"}}<span class="docket-state {{.State}}">{{.State}}</span>{{end}}
+        {{if .To}}<span class="badge">to:{{.To}}</span>{{end}}{{if .Blocks}}<span class="badge">blocks</span>{{end}}
+        {{with .Row}}{{template "rowbody" .}}{{end}}
       </div>
       <span class="docket-actions">
         <details class="slot"><summary class="btn small" title="Stop the ride after a stage, or hold every later entry until this one leaves">Modifiers</summary>

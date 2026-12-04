@@ -24,9 +24,9 @@ func readServeDocket(root string) (serve.DocketView, error) {
 		return serve.DocketView{}, errors.New("could not read the board")
 	}
 	v := docketViewOf(doc, walkDocket(sc, doc.Entries, nil))
-	out := serve.DocketView{Hash: v.Hash, Summary: v.Summary}
+	out := serve.DocketView{Hash: v.Hash}
 	for _, e := range v.Entries {
-		out.Entries = append(out.Entries, serve.DocketEntryView{Ref: e.Ref, To: e.To, Blocks: e.Blocks, State: e.State, Reason: e.Reason})
+		out.Entries = append(out.Entries, serve.DocketEntryView{Ref: e.Ref, To: e.To, Blocks: e.Blocks, State: e.State})
 	}
 	return out, nil
 }

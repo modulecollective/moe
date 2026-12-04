@@ -50,39 +50,32 @@ func noteHTML(project, note string) template.HTML {
 type dashRowVM struct {
 	Project string
 	Run     string
-	Note    template.HTML // escaped note with lineage targets linkified (noteHTML)
-	// WhenText / WhenTitle are the row's time as relTime prints it.
-	WhenText, WhenTitle string
+	// Note is the row's text left of its status line, escaped with lineage
+	// targets linkified (noteHTML): an ACTIVE row's dash.Row.Detail, another
+	// run row's note after its leading "workflow:state" word, an intent's
+	// title or a chore's criterion whole.
+	Note template.HTML
 	// URL is where the row's slug links. Runs, ideas and intents go to
 	// /run/; a chore registration goes to /chore/. Shared row templates
 	// use this rather than building the path themselves.
 	URL string
-	// Agent marks a machine-opened run, even when its spawner is off-board.
-	// AgentTitle names the ride level when the journal recorded one.
-	Agent      bool
-	AgentTitle string
-	// Status is the row's live and control overlay (dash.Row.Control) in
-	// the status display's words.
-	Status       statusVM
-	StageBlocked bool
-	// Parts is an ACTIVE row's status line, the one the run page header
-	// also renders (statusParts); nil on every other row, which keeps its
-	// note, status and time. On an ACTIVE row Note holds only
-	// dash.Row.Detail.
-	Parts *statusPartsVM
+	// Parts is the row's status line, the one the run page header also
+	// renders (statusParts). Every row has one, so every bucket puts its
+	// dot, badges, stage and time in the same place.
+	Parts statusPartsVM
 	// DocketHash, set on the Board's Backlog rows when the docket read
 	// cleanly, gives the row a Docket button posting add with this hash.
 	DocketHash string
 }
 
-// statusPartsVM is one run's status line in the order the board's ACTIVE
-// row and the run page header both print it: dot and state word, badges,
+// statusPartsVM is one run's status line in the order every board row
+// and the run page header print it: dot and state word, badges,
 // "workflow:stage" as plain text, then one age.
 type statusPartsVM struct {
 	// Status is the dot, the state word and any detail the live status
 	// carries beyond its stage and age ("held"). The board leaves Label
-	// empty on a quiet row, where the section heading already says
-	// Active; the header always fills it.
+	// empty on a quiet row, where the section heading already says what
+	// the row is; the header always fills it.
 	Status statusVM
 	// Blocked is the stage gate's Blocked badge.
 	Blocked bool
@@ -148,15 +141,6 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 	return p
 }
 
-// activeRowVM composes an ACTIVE row from dash.Row's fields rather than
-// its note: the status line as parts, the rest of the note as text.
-// The running marker is dropped, since the status says so.
-func activeRowVM(row *dashRowVM, now time.Time, r dash.Row) {
-	row.Note = noteHTML(r.Project, r.Detail)
-	parts := statusParts(now, r, row.Status)
-	row.Parts = &parts
-}
-
 // agentMark decides whether a row wears the `agent` badge and what its
 // hover says.
 func agentMark(r dash.Row) (bool, string) {
@@ -201,34 +185,64 @@ type rowBuckets struct {
 	Completed completedVM
 }
 
-// newRowBuckets converts each row to its view model and files it into a
-// bucket. topCap bounds the COMPLETED section — the dash and the hub
-// pass their own.
 // newDashRowVM is one board row as its bucket renders it. The Docket
-// section renders a docketed row's meta the same way.
+// section, an intent's Work list and the search page render a run's row
+// the same way.
+//
+// An ACTIVE row composes its status line from dash.Row's fields rather
+// than its note, and its note is only dash.Row.Detail: the running
+// marker is dropped, since the status says so. Any other run row whose
+// note leads with "<workflow>:" gives that first word to the stage
+// ("idea:capture", "sdlc:merged") and keeps the rest as its note. The
+// dot is the control status's; with none, a COMPLETED row is done and
+// every other row idle. Intent and chore rows have no workflow and no
+// time on the board: their note stays whole.
 func newDashRowVM(now time.Time, r dash.Row) dashRowVM {
 	row := dashRowVM{
-		Project:      r.Project,
-		Run:          r.Run,
-		Note:         noteHTML(r.Project, r.Note),
-		URL:          rowURL(r),
-		Status:       displayStatus(r.Control),
-		StageBlocked: r.StageBlocked,
+		Project: r.Project,
+		Run:     r.Run,
+		URL:     rowURL(r),
 	}
-	if r.Bucket != dash.BucketIntents && r.Bucket != dash.BucketChores {
-		row.WhenText, row.WhenTitle = relTime(now, r.When)
+	st := displayStatus(r.Control)
+	if st.Dot == "" && r.Bucket == dash.BucketCompletedRuns {
+		st.Dot = "dot-done"
 	}
-	row.Agent, row.AgentTitle = agentMark(r)
+	row.Parts = statusParts(now, r, st)
 	switch r.Bucket {
 	case dash.BucketActiveRuns:
-		activeRowVM(&row, now, r)
+		row.Note = noteHTML(r.Project, r.Detail)
 	case dash.BucketChores:
 		// Chore criteria are prose, not run-note link syntax.
 		row.Note = template.HTML(template.HTMLEscapeString(r.Note))
+		row.Parts.WhenText, row.Parts.WhenTitle = "", ""
+	case dash.BucketIntents:
+		row.Note = noteHTML(r.Project, r.Note)
+		row.Parts.WhenText, row.Parts.WhenTitle = "", ""
+	default:
+		row.Parts.Stage, row.Note = noteStage(r)
 	}
 	return row
 }
 
+// noteStage splits a non-ACTIVE run row's note into its leading
+// "<workflow>:<state>" word and the rest, with the rest's leading "· "
+// dropped. The note is linkified whole first, so a lineage hint whose
+// connector sits in the first word ("idea:promoted → x") keeps its link.
+// A note that does not lead with the row's workflow has no stage.
+func noteStage(r dash.Row) (string, template.HTML) {
+	note := noteHTML(r.Project, r.Note)
+	if r.Workflow == "" || !strings.HasPrefix(r.Note, r.Workflow+":") {
+		return "", note
+	}
+	stage, _, _ := strings.Cut(r.Note, " ")
+	rest := strings.TrimPrefix(string(note), template.HTMLEscapeString(stage))
+	rest = strings.TrimPrefix(strings.TrimPrefix(rest, " "), "· ")
+	return stage, template.HTML(rest)
+}
+
+// newRowBuckets converts each row to its view model and files it into a
+// bucket. topCap bounds the COMPLETED section — the dash and the hub
+// pass their own.
 func newRowBuckets(now time.Time, rows []dash.Row, topCap int) rowBuckets {
 	var out rowBuckets
 	var completed []dashRowVM

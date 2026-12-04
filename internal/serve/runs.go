@@ -589,38 +589,51 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 	if !hasRow {
 		row = dash.Row{Workflow: md.Workflow}
 	}
-	vm.Parts = statusParts(now, row, vm.Status)
+	vm.Parts = runParts(now, row, vm.Status, md.Workflow)
 	if c := vm.RunStatus.Control; c != nil && c.StageBlocked {
 		vm.Parts.Blocked = true
 	}
-	if vm.Parts.Stage == "" {
-		vm.Parts.Stage = md.Workflow
-	}
 	vm.Composer = composerVM{Subject: id, Placeholder: "Message MoE about " + id}
 	if md.Workflow == dash.IntentWorkflow {
-		vm.Work = s.intentWork(id)
+		vm.Work = s.intentWork(now, id)
 	}
 	return vm, nil
+}
+
+// runParts is a run's status line outside the board's own rows: its dash
+// row's parts, or a bare row's when the board has none, with the stage
+// falling back to the workflow when the row names no stage.
+func runParts(now time.Time, row dash.Row, st statusVM, workflow string) statusPartsVM {
+	p := statusParts(now, row, st)
+	if p.Stage == "" {
+		p.Stage = workflow
+	}
+	return p
 }
 
 // intentWorkGroupVM is one state's slice of an intent's linked work.
 type intentWorkGroupVM struct {
 	Name string
-	Runs []intentWorkVM
-}
-
-type intentWorkVM struct {
-	ID, URL, Workflow, Status string
+	Rows []dashRowVM
 }
 
 // intentWork lists the runs whose run.json links them to the intent key,
-// live first, then landed, then the rest. A scan failure logs and
-// renders no list: the page is still worth showing.
-func (s *Server) intentWork(key string) []intentWorkGroupVM {
+// live first, then landed, then the rest. Each renders as its board row;
+// a run the board has no row for gets the run page header's parts over a
+// bare row. A scan failure logs and renders no list: the page is still
+// worth showing.
+func (s *Server) intentWork(now time.Time, key string) []intentWorkGroupVM {
 	mds, err := run.Scan(s.opts.Root)
 	if err != nil {
 		s.logf("intent work %s: %v", key, err)
 		return nil
+	}
+	board := map[string]dash.Row{}
+	for _, r := range s.boardSnapshot(now).rows {
+		k := r.Project + "/" + r.Run
+		if _, seen := board[k]; !seen && r.Bucket != dash.BucketChores {
+			board[k] = r
+		}
 	}
 	groups := []intentWorkGroupVM{{Name: "live"}, {Name: "landed"}, {Name: "other"}}
 	for _, md := range mds {
@@ -634,17 +647,22 @@ func (s *Server) intentWork(key string) []intentWorkGroupVM {
 		case run.StatusMerged:
 			g = 1
 		}
-		groups[g].Runs = append(groups[g].Runs, intentWorkVM{
-			ID:       md.Project + "/" + md.ID,
-			URL:      "/run/" + md.Project + "/" + md.ID,
-			Workflow: md.Workflow,
-			Status:   md.Status,
-		})
+		var vm dashRowVM
+		if row, ok := board[md.Project+"/"+md.ID]; ok {
+			vm = newDashRowVM(now, row)
+		} else {
+			bare := dash.Row{Project: md.Project, Run: md.ID, Workflow: md.Workflow}
+			vm = dashRowVM{Project: md.Project, Run: md.ID, URL: rowURL(bare),
+				Parts: runParts(now, bare, displayStatus(md.Status), md.Workflow)}
+		}
+		groups[g].Rows = append(groups[g].Rows, vm)
 	}
 	var out []intentWorkGroupVM
 	for _, g := range groups {
-		if len(g.Runs) > 0 {
-			slices.SortFunc(g.Runs, func(a, b intentWorkVM) int { return strings.Compare(a.ID, b.ID) })
+		if len(g.Rows) > 0 {
+			slices.SortFunc(g.Rows, func(a, b dashRowVM) int {
+				return strings.Compare(a.Project+"/"+a.Run, b.Project+"/"+b.Run)
+			})
 			out = append(out, g)
 		}
 	}

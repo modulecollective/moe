@@ -29,7 +29,7 @@
 {{if .Work}}<section class="intent-work">
   <div class="section-head"><h2>Work</h2></div>
   {{range .Work}}<h3 class="muted">{{sentence .Name}}</h3>
-  <ul class="plain-list">{{range .Runs}}<li><a class="slug" href="{{.URL}}">{{.ID}}</a><span class="badge">{{.Workflow}}</span>{{template "status" (status .Status)}}</li>{{end}}</ul>{{end}}
+  <ul class="rows">{{range .Rows}}{{template "runrow" .}}{{end}}</ul>{{end}}
 </section>{{end}}
 {{if .Provenance}}<section class="provenance">
   <div class="section-head"><h2>Provenance</h2></div>

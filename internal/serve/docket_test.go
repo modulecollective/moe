@@ -76,10 +76,10 @@ func postDocket(t *testing.T, s *Server, form url.Values) *httptest.ResponseReco
 // docketed active run shows in Active as well; a docketed idea or pushed
 // run shows only on its entry.
 func TestBoardActiveLeadsAndDocketKeepsActiveRows(t *testing.T) {
-	f := &docketFake{view: DocketView{Hash: "h1", Summary: "next: alpha/fix-it (ride)", Entries: []DocketEntryView{
+	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
 		{Ref: "alpha/fix-it", State: "next"},
-		{Ref: "alpha/my-idea", To: "design", Blocks: true, State: "held", Reason: "waits behind alpha/fix-it"},
-		{Ref: "beta/shipped", State: "held", Reason: "is pushed; awaits merge"},
+		{Ref: "alpha/my-idea", To: "design", Blocks: true, State: "held"},
+		{Ref: "beta/shipped", State: "held"},
 	}}}
 	now := time.Now()
 	rows := []dash.Row{
@@ -103,9 +103,8 @@ func TestBoardActiveLeadsAndDocketKeepsActiveRows(t *testing.T) {
 		}
 		sec := htmlSection(t, body, `<section id="docket" data-live>`, "</section>")
 		for _, want := range []string{
-			"next: alpha/fix-it (ride)",
 			`data-ref="alpha/fix-it"`, `href="/run/alpha/fix-it"`, `class="docket-state next"`,
-			`class="docket-state held"`, "waits behind alpha/fix-it", ">to:design<", ">blocks<",
+			`class="docket-state held"`, ">to:design<", ">blocks<",
 			`name="hash" value="h1"`, `id="docket-move"`,
 			"ROW-DETAIL at build", `<span class="row-meta">`, `<span class="run-stage">build</span>`,
 			"SHIPPED-NOTE",

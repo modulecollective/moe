@@ -269,10 +269,11 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 			!strings.Contains(shipped, `<span class="note">#42</span>`) {
 			t.Errorf("%s shipped row:\n%s", path, shipped)
 		}
-		// Completed rows keep their note as before.
-		if done := row("done-one"); !strings.Contains(done, `<span class="note">sdlc:merged · reopen?</span>`) || strings.Contains(done, "run-stage") {
-			t.Errorf("%s completed row changed:\n%s", path, done)
-		}
+		// A completed row gives its note's workflow:state word to the stage
+		// and wears the done dot (web-nits-4).
+		done := row("done-one")
+		assertInOrder(t, path+" completed row", done,
+			`<span class="note">reopen?</span>`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:merged</span>`)
 	}
 }
 

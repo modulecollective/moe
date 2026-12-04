@@ -31,9 +31,12 @@ type searchHit struct {
 	Label string // the slug-like name the hit is known by
 	Title string // the human title, when it has one beyond the label
 	URL   string
-	State string // a status badge, for runs
-	slug  string // what slug matching reads, lowercased
-	text  string // everything matching reads, lowercased
+	// Row is a board hit's row as the board draws it, set for the results
+	// page only; nil on library hits, which keep label and title.
+	Row   *dashRowVM
+	board *dash.Row // the board row a Run, Idea, Intent or Chore hit came from
+	slug  string    // what slug matching reads, lowercased
+	text  string    // everything matching reads, lowercased
 	live  bool
 	when  time.Time
 	rank  int
@@ -56,12 +59,12 @@ func (s *Server) searchItems(now time.Time) []searchHit {
 	var items []searchHit
 	for _, r := range s.boardSnapshot(now).rows {
 		key := r.Project + "/" + r.Run
-		h := searchHit{Label: key, Title: r.Note, URL: rowURL(r), when: r.When}
+		h := searchHit{Label: key, Title: r.Note, URL: rowURL(r), when: r.When, board: &r}
 		switch r.Bucket {
 		case dash.BucketActiveRuns:
-			h.Kind, h.State, h.live = "Run", "Active", true
+			h.Kind, h.live = "Run", true
 		case dash.BucketCompletedRuns:
-			h.Kind, h.State = "Run", "Completed"
+			h.Kind = "Run"
 		case dash.BucketIntents:
 			h.Kind = "Intent"
 		case dash.BucketChores:
@@ -149,8 +152,9 @@ func searchFor(items []searchHit, q string) []searchHit {
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	now := time.Now()
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	hits := searchFor(s.searchItems(time.Now()), q)
+	hits := searchFor(s.searchItems(now), q)
 	if r.URL.Query().Get("fragment") != "" {
 		w.Header().Set("Cache-Control", "no-store")
 		s.render(w, r, "search_fragment.html", struct {
@@ -167,6 +171,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	// Grouped by kind, in the order the first hit of each kind ranked.
 	for _, h := range hits {
+		if h.board != nil {
+			row := newDashRowVM(now, *h.board)
+			h.Row = &row
+		}
 		i := slices.IndexFunc(vm.Groups, func(g searchGroupVM) bool { return g.Kind == h.Kind })
 		if i < 0 {
 			vm.Groups = append(vm.Groups, searchGroupVM{Kind: h.Kind})

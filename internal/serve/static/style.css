@@ -144,7 +144,8 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 .dot-live { background: var(--live); }
 .dot-warn { background: var(--amber); }
 .dot-fail { background: var(--warn); }
-.dot-done, .dot-idle { background: var(--muted); }
+.dot-idle { background: var(--muted); }
+.dot-done { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .status { display: inline-flex; align-items: baseline; gap: .4rem; flex-wrap: wrap; }
 .status .dot { align-self: center; }
 .status-label { font-weight: 600; }
@@ -445,10 +446,11 @@ form.stack button[type=submit] { justify-self: start; }
 .t-earlier.inert { color: var(--muted); font-style: italic; }
 
 
-/* Docket. Each entry is a grid: its position; the ref, state and reason
-   over the row's own note and meta; then its buttons, under the text on a
-   narrow screen and in their own column on a wide one. The section's bottom
-   padding is the drop target for "after the last entry". */
+/* Docket. Each entry is a grid: its position; one line of ref, state,
+   modifiers and the row's own note and meta, laid out by the .row rules as
+   a board row is; then its buttons, under the text on a narrow screen and
+   in their own column on a wide one. The section's bottom padding is the
+   drop target for "after the last entry". */
 #docket { padding-bottom: 1rem; }
 .docket-rows { list-style: none; }
 .docket-rows .docket-row { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); align-items: baseline; gap: .35rem .75rem; cursor: grab; }
@@ -456,9 +458,7 @@ form.stack button[type=submit] { justify-self: start; }
 .docket-row.drop-before { box-shadow: inset 0 2px 0 var(--fg); }
 .docket-row.drop-after { box-shadow: inset 0 -2px 0 var(--fg); }
 .docket-pos { color: var(--muted); }
-.docket-main { display: grid; gap: .2rem; min-width: 0; }
-.docket-head, .docket-body { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .75rem; min-width: 0; }
-.docket-reason { color: var(--muted); font-size: .88rem; min-width: 0; overflow-wrap: anywhere; }
+.docket-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .75rem; min-width: 0; }
 .docket-state.held { color: var(--warn); }
 .docket-actions { grid-column: 2; display: inline-flex; flex-wrap: wrap; gap: .25rem; }
 .docket-actions form { display: inline; margin: 0; }

@@ -17,17 +17,16 @@ import (
 // its walk state, and the content hash a post must carry back.
 type DocketView struct {
 	Hash    string
-	Summary string
 	Entries []DocketEntryView
 }
 
-// DocketEntryView is one entry: its ref, modifiers, state and reason.
+// DocketEntryView is one entry: its ref, modifiers and state. The walk's
+// reason for the state stays with `moe docket list` and the serve log.
 type DocketEntryView struct {
 	Ref    string
 	To     string
 	Blocks bool
 	State  string
-	Reason string
 }
 
 // DocketOp is one web post against the docket. Action is add, rm, move or
@@ -45,7 +44,6 @@ type DocketOp struct {
 // docketSectionVM is the board's Docket section.
 type docketSectionVM struct {
 	Hash    string
-	Summary string
 	Entries []docketEntryVM
 	// Notice is the outcome of the last post that came back here: a stale
 	// hash, or a refusal.
@@ -70,7 +68,7 @@ var docketNotices = map[string]string{
 // newDocketSectionVM builds the section from the cli's view. notice is the
 // ?docket= query value of a redirect back from a post.
 func newDocketSectionVM(v DocketView, notice string) *docketSectionVM {
-	vm := &docketSectionVM{Hash: v.Hash, Summary: v.Summary}
+	vm := &docketSectionVM{Hash: v.Hash}
 	if text, ok := docketNotices[notice]; ok {
 		vm.Notice = text
 	} else if notice != "" {
