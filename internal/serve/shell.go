@@ -21,8 +21,7 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 )
 
-// recentCount is how many runs the nav's Recents lists. The section takes
-// the rest of the column and scrolls, so a tall screen has rows to show.
+// recentCount caps the nav's Recents list. View All opens the Board.
 const recentCount = 30
 
 // pageMeta is what a page tells the shell about itself.

@@ -86,7 +86,7 @@ func TestNavMainListCarriesLoreAndUsage(t *testing.T) {
 		body := getBody(t, s, path)
 		nav := htmlSection(t, body, `<nav class="nav" id="nav" aria-label="Main">`, "</nav>")
 		main := htmlSection(t, nav, "<ul>", "</ul>")
-		assertInOrder(t, path+" main list", main, `href="/projects"`, `href="/lore"`, `href="/usage"`)
+		assertInOrder(t, path+" main list", main, `href="/"`, `>Board</span>`, `href="/projects"`, `href="/lore"`, `href="/usage"`)
 		if !strings.Contains(main, `href="`+current+`" aria-current="page"`) {
 			t.Errorf("%s: aria-current is not on its own nav item:\n%s", path, main)
 		}
@@ -104,54 +104,73 @@ func TestNavMainListCarriesLoreAndUsage(t *testing.T) {
 	}
 }
 
-// Nit 8: Recents lists up to thirty runs, newest first.
-func TestNavRecentsListsThirty(t *testing.T) {
+func TestNavRecentsListsThirtyAndLinksToBoard(t *testing.T) {
 	now := time.Now()
 	var rows []dash.Row
-	for i := range 40 {
+	for i := 39; i >= 0; i-- {
 		rows = append(rows, dash.Row{Project: "alpha", Run: fmt.Sprintf("r%02d", i), Bucket: dash.BucketCompletedRuns, When: now.Add(-time.Duration(i) * time.Minute)})
 	}
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 0, nil, nil }})
-	recents := htmlSection(t, getBody(t, s, "/lore"), `id="nav-recents"`, "</ul>")
-	if n := strings.Count(recents, "<li>"); n != 30 {
-		t.Fatalf("Recents lists %d rows, want 30:\n%s", n, recents)
-	}
-	var want []string
+	var newest []string
 	for i := range 30 {
-		want = append(want, fmt.Sprintf(">alpha/r%02d<", i))
+		newest = append(newest, fmt.Sprintf(">alpha/r%02d<", i))
 	}
-	assertInOrder(t, "recents", recents, want...)
-	if strings.Contains(recents, "alpha/r30") {
-		t.Error("Recents lists a 31st row")
+	boardLink := regexp.MustCompile(`^\s*<a\b[^>]*\s+href="/"[^>]*>View All</a>\s*$`)
+	for _, tc := range []struct {
+		name string
+		rows []dash.Row
+		want []string
+	}{
+		{name: "populated", rows: rows, want: newest},
+		{name: "empty", want: []string{">No runs yet<"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestServer(t, Options{Root: t.TempDir(),
+				GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return tc.rows, 1, 0, nil, nil }})
+			for _, path := range []string{"/lore", "/lore?live=1"} {
+				t.Run(path, func(t *testing.T) {
+					recents := htmlSection(t, getBody(t, s, path), `id="nav-recents"`, "</div>")
+					list := htmlSection(t, recents, "<ul>", "</ul>")
+					if n := strings.Count(list, "<li"); n != len(tc.want) {
+						t.Errorf("Recents has %d rows, want %d:\n%s", n, len(tc.want), list)
+					}
+					assertInOrder(t, "recents", list, tc.want...)
+					_, afterList, _ := strings.Cut(recents, "</ul>")
+					if !boardLink.MatchString(afterList) || strings.Count(recents, ">View All</a>") != 1 {
+						t.Errorf("Recents should have one View All link to the Board immediately after its list:\n%s", recents)
+					}
+				})
+			}
+		})
 	}
 }
 
-// Nit 8 and 9 in the stylesheet: Recents grows and scrolls wherever the
-// nav is a column, and is bounded where it is a block above the page; the
-// rail centres the serve-status line; the top bar has no title rule.
 func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 	scopes := cssScopes(t, "style.css")
 	top, wide, narrow := scopes[""], scopes[wideMedia], scopes[narrowMedia]
 	if len(wide) == 0 || len(narrow) == 0 {
 		t.Fatalf("no wide or narrow block read: %v", scopes)
 	}
-	if r, ok := hasSelector(top, ".nav-recents"); !ok || !strings.Contains(r.Body, "flex: 1 1 0") || !strings.Contains(r.Body, "min-height: 6rem") {
-		t.Errorf("Recents should grow into the column: %+v", r)
+	if r, ok := hasSelector(top, ".nav"); !ok || !strings.Contains(r.Body, "overflow-y: auto") {
+		t.Errorf("the nav should scroll: %+v", r)
 	}
-	if r, ok := hasSelector(top, ".nav-recents ul"); !ok || !strings.Contains(r.Body, "overflow-y: auto") || !strings.Contains(r.Body, "min-height: 0") {
-		t.Errorf("Recents' list should scroll inside its section: %+v", r)
+	if r, ok := hasSelector(wide, ".nav"); !ok || !strings.Contains(r.Body, "position: sticky") || !strings.Contains(r.Body, "height: 100dvh") {
+		t.Errorf("the wide nav should stick within the viewport: %+v", r)
 	}
-	if r, ok := hasSelector(narrow, "html:not(.js) .nav-recents"); !ok || !strings.Contains(r.Body, "flex: none") {
-		t.Errorf("the no-script narrow nav should not grow Recents: %+v", r)
-	}
-	if r, ok := hasSelector(narrow, "html:not(.js) .nav-recents ul"); !ok || !strings.Contains(r.Body, "max-height:") {
-		t.Errorf("the no-script narrow nav should bound Recents' height: %+v", r)
+	if r, ok := hasSelector(narrow, "html.js .nav"); !ok || !strings.Contains(r.Body, "position: fixed") || !strings.Contains(r.Body, "inset: 0 auto 0 0") {
+		t.Errorf("the narrow drawer should be fixed to the viewport top and bottom: %+v", r)
 	}
 	if r, ok := hasSelector(wide, "html.rail .serve-status .line"); !ok || !strings.Contains(r.Body, "justify-content: center") {
 		t.Errorf("the rail should centre the serve-status dot: %+v", r)
 	}
+	recentsConstraint := regexp.MustCompile(`(?:^|;)\s*(?:(?:min-|max-)?height|overflow(?:-[xy])?|flex(?:-basis|-shrink)?)\s*:`)
 	for scope, rules := range scopes {
+		for _, rule := range rules {
+			for _, sel := range rule.Selectors {
+				if (strings.HasSuffix(sel, ".nav-recents") || strings.HasSuffix(sel, ".nav-recents ul")) && recentsConstraint.MatchString(rule.Body) {
+					t.Errorf("Recents should grow with its list in %q: %+v", scope, rule)
+				}
+			}
+		}
 		if _, ok := hasSelector(rules, ".topbar-title"); ok {
 			t.Errorf("a .topbar-title rule remains in %q", scope)
 		}
@@ -162,11 +181,12 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 	if r, ok := hasSelector(narrow, "html.js .wordmark-full"); !ok || !strings.Contains(r.Body, "3.3vw") {
 		t.Errorf("the narrow wordmark should scale with the viewport: %+v", r)
 	}
-	if r, ok := hasSelector(narrow, "html.js .topbar"); !ok || !strings.Contains(r.Body, "grid-template-columns: 2.25rem minmax(0, 1fr) 2.25rem") {
-		t.Errorf("the top bar should balance the menu button with an equal empty column: %+v", r)
+	if r, ok := hasSelector(narrow, "html.js .topbar"); !ok || !strings.Contains(r.Body, "display: flex") ||
+		!strings.Contains(r.Body, "gap: .5rem") || !strings.Contains(r.Body, "align-items: center") || strings.Contains(r.Body, "justify-content:") {
+		t.Errorf("the top bar should start at the left with a half-rem gap: %+v", r)
 	}
-	if r, ok := hasSelector(narrow, "html.js .topbar .wordmark"); !ok || !strings.Contains(r.Body, "justify-self: center") {
-		t.Errorf("the top bar should centre its wordmark: %+v", r)
+	if r, ok := hasSelector(narrow, "html.js .topbar .wordmark"); ok && strings.Contains(r.Body, "justify-self: center") {
+		t.Errorf("the top bar wordmark should sit beside the menu: %+v", r)
 	}
 }
 

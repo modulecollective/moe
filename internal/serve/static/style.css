@@ -126,11 +126,6 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 .nav-section h2 a { color: inherit; }
 .nav-section .nav-item { font-size: .86rem; }
 .nav-recents .nav-item .label { font-family: var(--mono); font-size: .8rem; }
-/* Recents takes the column between the main list and the foot, and its
-   list scrolls inside it, so the foot stays put and the main list never
-   scrolls away. The no-script narrow nav is not a column: see below. */
-.nav-recents { flex: 1 1 0; min-height: 6rem; display: flex; flex-direction: column; }
-.nav-recents ul { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .nav-empty { padding: .2rem .55rem; color: var(--muted); font-size: .82rem; }
 .nav-foot { margin-top: auto; padding-top: .8rem; border-top: 1px solid var(--hairline); display: grid; gap: .45rem; }
 .serve-status { display: grid; gap: .05rem; padding: .35rem .55rem; border-radius: var(--r-sm); color: var(--fg); font-size: .84rem; }
@@ -175,16 +170,13 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
   html.rail .serve-status .line { justify-content: center; }
 }
 /* Narrow with script: an off-canvas drawer opened from the top bar. Without
-   script the nav stays a block above the content. */
+   script the nav stays in document flow above the content. */
 @media (max-width: 63.99rem) {
-  /* The menu button, the wordmark centred on the bar, and an empty column
-     as wide as the button, so the centre is the bar's and not the gap's. */
   html.js .topbar {
-    display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) 2.25rem; align-items: center; gap: .5rem;
+    display: flex; align-items: center; gap: .5rem;
     position: sticky; top: 0; z-index: 20;
     padding: .4rem .6rem; background: var(--bg); border-bottom: 1px solid var(--hairline);
   }
-  html.js .topbar .wordmark { justify-self: center; }
   html.js .nav {
     position: fixed; inset: 0 auto 0 0; width: min(20rem, 86vw); z-index: 40;
     transform: translateX(-102%); transition: transform .18s ease; visibility: hidden;
@@ -198,8 +190,6 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
   .nav-scrim { position: fixed; inset: 0; z-index: 35; background: rgb(0 0 0 / .35); }
   html:not(.js) .nav { border-right: 0; border-bottom: 1px solid var(--hairline); }
   html:not(.js) .nav-foot { margin-top: .8rem; }
-  html:not(.js) .nav-recents { flex: none; min-height: 0; }
-  html:not(.js) .nav-recents ul { max-height: 14rem; }
   .main { padding: 1rem .9rem 3rem; }
 }
 
