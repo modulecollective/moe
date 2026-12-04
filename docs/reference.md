@@ -108,7 +108,8 @@ recent journal activity in that project and workflow.
 - `moe project remove <id>` unregisters a project when no named workspaces
   remain.
 - `moe lore` and `moe knowledge` each offer `list`, `search`, `read`, `add` and
-  `edit`. See [Knowledge topics](#knowledge-topics) for both command groups.
+  `edit`. Lore also offers `rm`. See [Knowledge topics](#knowledge-topics) for
+  both command groups.
 - `moe sync` explicitly reconciles bureaucracy history, pushed runs, and
   project submodule pointers. Stage opens also pull bureaucracy history. If
   that pull leaves a rebase paused on a conflict, a headless open aborts it
