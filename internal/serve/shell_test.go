@@ -176,8 +176,8 @@ func TestNavStatusTitleIsTheStatus(t *testing.T) {
 	}
 }
 
-// The nav head carries the full wordmark. The rail button and the
-// labelled theme switch stay visible in the foot row in rail mode.
+// The nav head carries the full wordmark. Rail mode keeps the rail button
+// visible in the foot row and hides the theme switch.
 func TestNavHeadWordmarkAndFootRailButton(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
 		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil },
@@ -241,9 +241,8 @@ func TestNavHeadWordmarkAndFootRailButton(t *testing.T) {
 	}
 }
 
-// TestTogglesRenderOneCurrentSegment: mode, ship, agent default and theme
-// each render one segmented control with one current segment, every other
-// segment a submit to the existing route; sweeps is a switch.
+// The ship route and default agent each have one selected segment.
+// The browser marks the current theme, and rides have a pause switch.
 func TestTogglesRenderOneCurrentSegment(t *testing.T) {
 	s := sampleBoardServer(t)
 	check := func(path, id, action string) {
