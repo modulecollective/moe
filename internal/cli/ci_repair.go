@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -157,8 +158,8 @@ func ciRepairDelay(count int) time.Duration {
 }
 
 type ciRepairClaim struct {
-	pr       ownedPRChecks
-	revision string
+	pr ownedPRChecks
+	id string
 }
 
 func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Session) (ciRepairClaim, error) {
@@ -217,7 +218,8 @@ func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Ses
 				return fmt.Errorf("journal has uncommitted changes at %s", entry.Path)
 			}
 		}
-		payload, err := json.Marshal(run.CIRepairAttempt{PR: current.PR, Head: current.Head, InputIDs: decision.ids, Note: !current.actionable(), Bounded: true})
+		id := rand.Text()
+		payload, err := json.Marshal(run.CIRepairAttempt{ID: id, PR: current.PR, Head: current.Head, InputIDs: decision.ids, Note: !current.actionable(), Bounded: true})
 		if err != nil {
 			return err
 		}
@@ -227,15 +229,14 @@ func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Ses
 		if err := git.Run(root, "commit", "--allow-empty", "--only", "-m", msg); err != nil {
 			return err
 		}
-		revision, err := git.HEAD(root)
-		claim = ciRepairClaim{pr: current, revision: revision}
-		return err
+		claim = ciRepairClaim{pr: current, id: id}
+		return nil
 	})
 	return claim, err
 }
 
 func recordCIRepairPark(root string, md *run.Metadata, claim ciRepairClaim, reason string) error {
-	payload, err := json.Marshal(run.CIRepairPark{Claim: claim.revision, Reason: reason})
+	payload, err := json.Marshal(run.CIRepairPark{Claim: claim.id, Reason: reason})
 	if err != nil {
 		return err
 	}
@@ -317,19 +318,25 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 		defer func() { clockQuota.repairClaimed = previous }()
 	}
 	defer func() {
-		if claim.revision != "" {
+		if claim.id != "" {
 			switch code {
 			case exitQuotaDeferred:
-				parkReason = stopped + " stopped for quota after claim"
+				if parkReason == "" {
+					parkReason = stopped + " stopped for quota after claim"
+				}
 				code = 1
 			case exitNotStarted:
-				parkReason = stopped + " quota admission unavailable after claim"
+				if parkReason == "" {
+					parkReason = stopped + " quota admission unavailable after claim"
+				}
 			}
 			if parkReason != "" {
 				if err := recordCIRepairPark(root, md, claim, parkReason); err != nil {
 					moePrintf(stderr, "%s: record park: %v\n", label, err)
-					finishWalkStopped(root, md, cascadeResult{ran: []cascadeStepResult{{stage: stopped}}}, 1, stderr)
-					code = 1
+					if code == 0 || gateStop || cleanStop {
+						code = 1
+					}
+					finishWalkStopped(root, md, cascadeResult{ran: []cascadeStepResult{{stage: stopped}}}, code, stderr)
 					return
 				}
 				moePrintf(stderr, "%s: %s; attempt remains spent and requires operator recovery or fresh input\n", label, parkReason)
@@ -351,9 +358,42 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 		moePrintf(stderr, "%s: %v\n", label, err)
 		return 1
 	}
-	if code := runStageSession(md.Project, md.ID, "build", stageSessionOpts{
+	// A landed gate can hold this claim even when execution or settlement
+	// failed. Only a clean turn stopping at its gate counts as a clean park.
+	checkGate := func(stageCode int, landed bool) int {
+		if stageCode != 0 && !landed {
+			return stageCode
+		}
+		if stageNominatedClose(root, md, stopped) {
+			parkReason = stopped + " nominated close"
+			cleanStop = stageCode == 0
+			moePrintf(stderr, "%s: %s; keeping the existing PR\n", label, parkReason)
+			if stageCode != 0 {
+				return stageCode
+			}
+			return 1
+		}
+		gateCode, reason := requireStageReady(root, md, stopped, stderr)
+		parkReason = reason
+		if reason != "" && stopped == "review" {
+			if escalated, detail := reviewGateEscalation(readPrintableCanvas(root, md, stopped)); escalated {
+				parkReason = "review escalated"
+				if detail != "" {
+					parkReason += ": " + detail
+				}
+			}
+		}
+		if stageCode != 0 {
+			return stageCode
+		}
+		gateStop = parkReason != ""
+		return gateCode
+	}
+	var landed bool
+	stageCode := runStageSession(md.Project, md.ID, "build", stageSessionOpts{
 		ValidateEntry: sdlcSessionEntry,
 		HarvestOnExit: true,
+		turnLanded:    &landed,
 		NeedsSandbox:  true, Headless: true, NextStageOverride: "review",
 		InitialPromptBuilder: func(string) (string, error) { return ciRepairKickoff(p), nil },
 		ExtraStagePaths:      stageCommitPathsPresent,
@@ -371,16 +411,8 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 			moePrintf(stderr, "docket: %s %s claimed for head %s\n", label, p.Run, p.Head)
 			return repolock.With(root, repolock.Options{Purpose: "ci-repair-refresh", Run: p.Run}, func() error { return session.Reconcile(sess) })
 		},
-	}, stdout, stderr); code != 0 {
-		return code
-	}
-	if stageNominatedClose(root, md, "build") {
-		cleanStop, parkReason = true, "build nominated close"
-		moePrintf(stderr, "%s: %s; keeping the existing PR\n", label, parkReason)
-		return 1
-	}
-	if code := requireStageReady(root, md, "build", stderr); code != 0 {
-		gateStop, parkReason = true, "build gate is blocked"
+	}, stdout, stderr)
+	if code := checkGate(stageCode, landed); code != 0 {
 		return code
 	}
 	after, err := git.RevParse(clone, "refs/heads/"+branchPrefix+md.ID)
@@ -396,23 +428,9 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 		return 1
 	}
 	stopped = "review"
-	dispatcher := lookupCascadeDispatcher(md.Workflow)
-	if code := dispatcher(stopped, md.Project, md.ID, true, stdout, stderr); code != 0 {
-		return code
-	}
-	if stageNominatedClose(root, md, stopped) {
-		cleanStop, parkReason = true, "review nominated close"
-		moePrintf(stderr, "%s: %s; keeping the existing PR\n", label, parkReason)
-		return 1
-	}
-	if ok, code := checkCascadeStageGate(wf, md, stopped, stderr); !ok {
-		gateStop, parkReason = true, "review gate is blocked"
-		if escalated, reason := reviewGateEscalation(readPrintableCanvas(root, md, stopped)); escalated {
-			parkReason = "review escalated"
-			if reason != "" {
-				parkReason += ": " + reason
-			}
-		}
+	landed = false
+	stageCode = runSdlcReview(md.Project, md.ID, true, "", &landed, stdout, stderr)
+	if code := checkGate(stageCode, landed); code != 0 {
 		return code
 	}
 	stopped = "push"
@@ -438,6 +456,9 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 	code, err = pushFromCascade(md.Workflow, []string{"--pr", md.Project + "/" + md.ID}, pushRunOptions{
 		Headless: true, RepairPR: p.PR, RepairHead: p.Head,
 	}, stdout, stderr)
+	if recovery, ok := errors.AsType[*PushDeferredError](err); ok {
+		parkReason = recovery.recoveryPark
+	}
 	if err != nil {
 		moePrintf(stderr, "%s: %v; attempt remains spent\n", label, err)
 		if code == 0 {

@@ -163,6 +163,8 @@ type Session struct {
 	claim            *Claim
 	stopHeartbeat    func()
 	retainSkills     bool
+	// Landed reports that Close placed the session tip on main, even if teardown failed.
+	Landed bool
 	// RecoveryPaths names retained residual files outside the session-GC tree.
 	RecoveryPaths []string
 }
@@ -537,6 +539,7 @@ func Close(s *Session) error {
 			s.Branch, err, strings.TrimSpace(out))
 	}
 
+	s.Landed = true
 	return teardown(s, false, tip)
 }
 

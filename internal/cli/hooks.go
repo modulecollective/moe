@@ -198,11 +198,12 @@ func openCodeRecoverySession(md *run.Metadata, recovery string, headless bool, k
 	} else {
 		moePrintf(stderr, "       opening a fresh build session for %s; the chain prompt will offer push next\n", recovery)
 	}
-	code := openRecoveryStageSession(md, "build", "push", headless, kickoff, stdout, stderr)
+	code, park := openRecoveryStageSession(md, "build", "push", headless, kickoff, stdout, stderr)
 	return code, &PushDeferredError{
-		Recovery: recovery,
-		Project:  md.Project,
-		Run:      md.ID,
+		Recovery:     recovery,
+		Project:      md.Project,
+		Run:          md.ID,
+		recoveryPark: park,
 	}
 }
 
@@ -234,7 +235,8 @@ func openCodeRecoverySession(md *run.Metadata, recovery string, headless bool, k
 // prompt, so the check runs here and an unready stage exits 1 — the
 // caller's retry (push) or re-dispatch (review) never runs over
 // unverified work.
-func openRecoveryStageSession(md *run.Metadata, document, override string, headless bool, kickoff string, stdout, stderr io.Writer) int {
+func openRecoveryStageSession(md *run.Metadata, document, override string, headless bool, kickoff string, stdout, stderr io.Writer) (int, string) {
+	var landed bool
 	skeleton := ""
 	if document == "design" {
 		skeleton = designCanvasSkeleton
@@ -249,34 +251,45 @@ func openRecoveryStageSession(md *run.Metadata, document, override string, headl
 		InitialPrompt:          kickoff,
 		NextStageOverride:      override,
 		ExtraStagePaths:        stageCommitPathsPresent,
+		turnLanded:             &landed,
 	}, stdout, stderr)
-	if code != 0 || !headless {
-		return code
+	if !headless || (code != 0 && !landed) {
+		return code, ""
 	}
 	root, err := findRoot(stderr)
 	if err != nil {
-		return 1
+		if code != 0 {
+			return code, ""
+		}
+		return 1, ""
 	}
-	return requireStageReady(root, md, document, stderr)
+	gateCode, park := requireStageReady(root, md, document, stderr)
+	if code != 0 {
+		return code, park
+	}
+	return gateCode, park
 }
 
-// requireStageReady checks design and directory-form readiness after
-// an automatic recovery exit. Review keeps its distinct kickback policy.
-func requireStageReady(root string, md *run.Metadata, stage string, stderr io.Writer) int {
+// requireStageReady returns a park reason when the stage's gate refuses
+// advancement. Read errors stop the caller without establishing a verdict.
+func requireStageReady(root string, md *run.Metadata, stage string, stderr io.Writer) (int, string) {
 	wf, err := LookupWorkflow(md.Workflow)
-	if err != nil || (wf.StageFiles(stage) == nil && !(md.Workflow == sdlcWorkflow && stage == "design")) {
-		return 0
+	if err != nil {
+		return 0, ""
 	}
 	problems, err := wf.StageGateProblems(root, md, stage)
 	if err != nil {
 		moePrintf(stderr, "%s gate: %v\n", stage, err)
-		return 1
+		return 1, ""
 	}
 	if len(problems) > 0 {
 		moePrintf(stderr, "%s", stageNotReadyMessage(root, wf.Name, md, stage, problems))
-		return 1
+		if stageNominatedClose(root, md, stage) {
+			return 1, stage + " nominated close"
+		}
+		return 1, stage + " gate is blocked"
 	}
-	return 0
+	return 0, ""
 }
 
 // buildHookFailureKickoff carries the failed hook's evidence into build.

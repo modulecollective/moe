@@ -455,6 +455,8 @@ func TestFinishDuringFailedCIRepairSettles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPushFixture(t)
+			t.Chdir(f.root)
+			t.Setenv("MOE_HOME", f.root)
 			md, err := run.Load(f.root, f.projectID, f.runID)
 			if err != nil {
 				t.Fatal(err)
@@ -470,22 +472,25 @@ func TestFinishDuringFailedCIRepairSettles(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer rel()
+			observedHead := cloneTip(t, f.clonePath, md.ID)
 			old := runStageSession
 			t.Cleanup(func() { runStageSession = old })
-			runStageSession = func(p, r, d string, opts stageSessionOpts, o, e io.Writer) int {
+			runStageSession = func(p, r, d string, _ stageSessionOpts, _, _ io.Writer) int {
+				if d == "review" {
+					commitReviewCanvas(t, f.root, md, escalatedReviewCanvas)
+					return 0
+				}
 				if _, err := runcontrol.Submit(f.root, p, r, runcontrol.Request{ID: "during-repair", Kind: runcontrol.KindFinish}); err != nil {
 					t.Fatal(err)
 				}
-				if tc.code == 0 && tc.name != "build no change" {
-					gittest.Run(t, f.clonePath, "commit", "--allow-empty", "-m", "repair")
+				if tc.code == 0 {
 					writeStampedBuild(t, f.root, md)
+				}
+				if tc.stage == "review" {
+					gittest.Run(t, f.clonePath, "commit", "--allow-empty", "-m", "repair")
 				}
 				return tc.code
 			}
-			stubOpenSdlcStage(t, nil)
-			priorGate := checkCascadeStageGate
-			t.Cleanup(func() { checkCascadeStageGate = priorGate })
-			checkCascadeStageGate = func(_ *Workflow, _ *run.Metadata, stage string, _ io.Writer) (bool, int) { return stage != "review", 1 }
 			push := stubPushFromCascade(t, 0, nil)
 			// A review that blocks, or a build that finds nothing to
 			// ship, parks the repair, but the finish settles on the real
@@ -494,7 +499,7 @@ func TestFinishDuringFailedCIRepairSettles(t *testing.T) {
 			if tc.code == 0 {
 				want = exitParked
 			}
-			if code := driveCIRepair(f.root, md, redPR(md.Project+"/"+md.ID, "observed-head"), io.Discard, io.Discard); code != want {
+			if code := driveCIRepair(f.root, md, redPR(md.Project+"/"+md.ID, observedHead), io.Discard, io.Discard); code != want {
 				t.Fatalf("repair exit %d, want %d", code, want)
 			}
 			rec, err := runcontrol.Load(f.root, md.Project, md.ID)

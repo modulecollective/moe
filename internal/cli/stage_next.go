@@ -626,7 +626,8 @@ func runKickbackSession(md *run.Metadata, document, blockedStage, canvas string,
 			document, blockedStage, blockedStage)
 	}
 	kickoff := buildKickbackKickoff(md.Workflow, blockedStage, canvas)
-	return openRecoveryStageSession(md, document, blockedStage, headless, kickoff, stdout, stderr)
+	code, _ := openRecoveryStageSession(md, document, blockedStage, headless, kickoff, stdout, stderr)
+	return code
 }
 
 // promptPushNextStage offers three choices: decline (default), merge

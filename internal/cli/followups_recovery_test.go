@@ -29,7 +29,7 @@ func TestSDLCRecoveryTaggedFollowups(t *testing.T) {
 					}
 					t.Setenv("MOE_TEST_TAGGED_MODE", mode)
 					var out bytes.Buffer
-					code := openRecoveryStageSession(md, tc.stage, tc.destination, true, "Resolve the blocking finding", &out, &out)
+					code, _ := openRecoveryStageSession(md, tc.stage, tc.destination, true, "Resolve the blocking finding", &out, &out)
 					if code == 0 {
 						t.Fatalf("recovery should park: %s", &out)
 					}

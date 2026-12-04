@@ -101,6 +101,8 @@ type PushDeferredError struct {
 	Recovery string
 	Project  string
 	Run      string
+	// recoveryPark carries a landed gate verdict alongside the recovery exit.
+	recoveryPark string
 }
 
 func (e *PushDeferredError) Error() string {

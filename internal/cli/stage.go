@@ -118,6 +118,9 @@ type stageSessionOpts struct {
 	// AfterAdmission runs once quota has admitted the reserved session,
 	// before any stage writes. CI repair spends its claim at this boundary.
 	AfterAdmission func(*session.Session) error
+	// turnLanded reports that this invocation committed its turn to main.
+	// It can be true alongside a nonzero exit from the turn or settlement.
+	turnLanded *bool
 	// Headless drives the stage as a one-turn `claude -p` call instead
 	// of an interactive REPL. Output streams to the operator's
 	// terminal (no stdin), the workflow's oneshot.md fragment is
@@ -451,6 +454,7 @@ type stageSession struct {
 	// projects/<p>/knowledge/. The knowledge-hygiene gate in settle reads it
 	// so turns that didn't write knowledge pay nothing.
 	projectDocsTouched []string
+	turnCommitted      bool
 
 	// Set by admit when the quota gate deferred the turn; settle records it.
 	deferred *quotaDeferral
@@ -636,6 +640,11 @@ func (s *stageSession) turnInputs() stageTurnInputs {
 		Headless:      s.opts.Headless,
 		BuildSpec:     s.buildSpec,
 		Admit:         s.admit,
+		onLanded: func() {
+			if s.turnCommitted && s.opts.turnLanded != nil {
+				*s.opts.turnLanded = true
+			}
+		},
 	}
 }
 
@@ -914,6 +923,7 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 	if err != nil && !errors.Is(err, run.ErrNothingToCommit) {
 		return err
 	}
+	s.turnCommitted = err == nil
 	// Past a clean commit, any tracked edit left in the worktree is
 	// outside what this turn may write, and it would refuse the close's
 	// rebase. Drop it here, as an untracked stray already is. A refused
@@ -1175,7 +1185,8 @@ type stageTurnInputs struct {
 	BuildSpec func(workRoot string) (stageTurnSpec, error)
 	// Admit runs with the session claimed, before any canvas/session writes.
 	// A nonzero result cancels the reservation without the canvas gate.
-	Admit func(*session.Session) int
+	Admit    func(*session.Session) int
+	onLanded func()
 }
 
 // stageTurnSpec is the data BuildSpec hands back to runStageTurn.
@@ -1533,6 +1544,9 @@ func runStageTurn(root string, in stageTurnInputs, stdout, stderr io.Writer) (co
 		runErr = errors.Join(runErr, agent.ErrInterrupted)
 	}
 
+	if sess.Landed && in.onLanded != nil {
+		in.onLanded()
+	}
 	return reportStageTurnExit(in, runErr, commitErr, closeErr, stdout, stderr)
 }
 

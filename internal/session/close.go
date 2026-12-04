@@ -135,6 +135,7 @@ func finishPending(s *Session) (bool, error) {
 		return false, nil
 	}
 	s.WorktreePath = p.Worktree
+	s.Landed = true
 	return true, teardown(s, false, p.Tip)
 }
 

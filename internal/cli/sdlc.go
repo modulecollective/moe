@@ -420,6 +420,10 @@ func openSdlcBuild(projectID, runID string, headless bool, agentOverride string,
 // stands in for requireDesignCanvas, and the canvas skeleton wires in
 // so the agent's first read sees the structural shape it has to fill.
 func openSdlcReview(projectID, runID string, headless bool, agentOverride string, stdout, stderr io.Writer) int {
+	return runSdlcReview(projectID, runID, headless, agentOverride, nil, stdout, stderr)
+}
+
+func runSdlcReview(projectID, runID string, headless bool, agentOverride string, turnLanded *bool, stdout, stderr io.Writer) int {
 	resolved, code := resolveSDLCRunSlug("sdlc review", projectID, runID, stdout, stderr)
 	if code != 0 {
 		return code
@@ -440,6 +444,7 @@ func openSdlcReview(projectID, runID string, headless bool, agentOverride string
 			CanvasSkeleton:         reviewCanvasSkeleton,
 			Agent:                  agentOverride,
 			ExtraStagePaths:        reviewStagePaths,
+			turnLanded:             turnLanded,
 		}, stdout, stderr)
 
 }

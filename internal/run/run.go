@@ -1645,8 +1645,12 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 		}
 	}
 	if c.ciRepair != nil {
-		c.ciRepair.Park = w.ciRepairParks[runKey][c.revision]
-		delete(w.ciRepairParks[runKey], c.revision)
+		id := c.ciRepair.ID
+		if id == "" {
+			id = c.revision // Legacy parks referenced the claim commit.
+		}
+		c.ciRepair.Park = w.ciRepairParks[runKey][id]
+		delete(w.ciRepairParks[runKey], id)
 		idx.CIRepairAttempts[runKey] = append(idx.CIRepairAttempts[runKey], *c.ciRepair)
 	}
 	if c.promotedTo != "" {
@@ -1951,6 +1955,7 @@ func writeJSON(path string, v any) error {
 
 // CIRepairAttempt is the durable journal claim made before a PR repair starts.
 type CIRepairAttempt struct {
+	ID       string `json:"id,omitempty"` // Stable across journal rebases.
 	PR       string `json:"pr"`
 	Head     string `json:"head"`
 	InputIDs []int  `json:"input_ids,omitempty"`
@@ -1965,6 +1970,6 @@ type CIRepairAttempt struct {
 
 // CIRepairPark records the operator recovery reason for an exact claim.
 type CIRepairPark struct {
-	Claim  string `json:"claim"`
+	Claim  string `json:"claim"` // Claim ID, or commit revision in older receipts.
 	Reason string `json:"reason"`
 }

@@ -182,6 +182,8 @@ func enforceProjectDocHygiene(root string, md *run.Metadata, touched []string, d
 	moePrintf(stdout, "%s: project-doc hygiene (headless fix turn)\n", docID)
 	fixOpts := opts
 	fixOpts.projectDocFixTurn = true
+	// This turn continues the admitted stage and spends no second CI claim.
+	fixOpts.AfterAdmission = nil
 	fixOpts.InitialPrompt = projectDocFixKickoff(md.Project, touched, rendered)
 	// The kickoff is the findings; a builder would overwrite it with the
 	// stage's ordinary framing.

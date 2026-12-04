@@ -235,6 +235,24 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 			priorSession := runStageSession
 			runStageSession = func(projectID, runID, doc string, opts stageSessionOpts, _, _ io.Writer) int {
 				stages = append(stages, doc)
+				if doc == "review" {
+					if !opts.Headless || !opts.HarvestOnExit || opts.turnLanded == nil {
+						t.Fatalf("review options: %+v", opts)
+					}
+					body := readyReviewCanvas
+					switch stop {
+					case "review", "blocked review":
+						body = escalatedReviewCanvas
+					case "review close":
+						body = closedReviewCanvas
+					}
+					commitReviewCanvas(t, f.root, md, body)
+					*opts.turnLanded = true
+					if doc == stop {
+						return 8
+					}
+					return 0
+				}
 				kickoff, err := opts.InitialPromptBuilder(f.root)
 				if err != nil || !opts.Headless || !opts.HarvestOnExit || opts.NextStageOverride != "review" || !strings.Contains(kickoff, p.PR) {
 					t.Fatalf("recovery options: %+v", opts)
@@ -264,29 +282,6 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 				return 0
 			}
 			t.Cleanup(func() { runStageSession = priorSession })
-			priorStage := openSdlcStage
-			openSdlcStage = func(stage, projectID, runID string, headless bool, _, _ io.Writer) int {
-				stages = append(stages, stage)
-				if !headless {
-					t.Fatal("interactive repair stage")
-				}
-				if stop == "review" || stop == "blocked review" {
-					commitReviewCanvas(t, f.root, md, escalatedReviewCanvas)
-				}
-				if stop == "review close" {
-					commitReviewCanvas(t, f.root, md, closedReviewCanvas)
-				}
-				if stage == stop {
-					return 8
-				}
-				return 0
-			}
-			t.Cleanup(func() { openSdlcStage = priorStage })
-			priorGate := checkCascadeStageGate
-			if stop != "blocked review" {
-				checkCascadeStageGate = func(*Workflow, *run.Metadata, string, io.Writer) (bool, int) { return true, 0 }
-			}
-			t.Cleanup(func() { checkCascadeStageGate = priorGate })
 			var deferred *PushDeferredError
 			if stop == "deferred push" {
 				deferred = &PushDeferredError{Recovery: "hook-failure"}
@@ -747,20 +742,15 @@ func TestNoteFollowUpShipsCloneAheadOfPR(t *testing.T) {
 			prior := runStageSession
 			runStageSession = func(_, _, doc string, opts stageSessionOpts, _, _ io.Writer) int {
 				stages = append(stages, doc)
+				if doc == "review" {
+					commitReviewCanvas(t, f.root, md, readyReviewCanvas)
+					return 0
+				}
 				kickoff, _ = opts.InitialPromptBuilder(f.root)
 				writeStampedBuild(t, f.root, md)
 				return 0 // no new commit
 			}
 			t.Cleanup(func() { runStageSession = prior })
-			priorStage := openSdlcStage
-			openSdlcStage = func(stage, _, _ string, _ bool, _, _ io.Writer) int {
-				stages = append(stages, stage)
-				return 0
-			}
-			t.Cleanup(func() { openSdlcStage = priorStage })
-			priorGate := checkCascadeStageGate
-			checkCascadeStageGate = func(*Workflow, *run.Metadata, string, io.Writer) (bool, int) { return true, 0 }
-			t.Cleanup(func() { checkCascadeStageGate = priorGate })
 			pushes := stubPushFromCascade(t, 0, nil)
 
 			var log bytes.Buffer

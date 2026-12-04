@@ -162,7 +162,7 @@ func TestDesignResetThenRestoreIsNotNewConclusion(t *testing.T) {
 func TestDesignRecoveryEntryAlsoPreparesAndGates(t *testing.T) {
 	root, md, observed := designFixture(t, readyDesign)
 	var out, errs bytes.Buffer
-	code := openRecoveryStageSession(md, "design", "review", true, "review needs a design decision", &out, &errs)
+	code, _ := openRecoveryStageSession(md, "design", "review", true, "review needs a design decision", &out, &errs)
 	if code == 0 || !strings.Contains(errs.String(), "design not ready — parked at design") {
 		t.Fatalf("recovery exit %d: %s %s", code, &out, &errs)
 	}
