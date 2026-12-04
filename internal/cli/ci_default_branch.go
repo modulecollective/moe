@@ -23,10 +23,10 @@ import (
 
 // A red default branch puts its own fix at the top of the docket. Each tick
 // the heartbeat reads, for every project with a docket entry or a run merged
-// in the last day, the CI verdict on the default branch's head commit. A failed workflow files one idea and
-// places it first, so the project's other entries wait behind it while
-// other projects carry on. A branch that turns green before the idea is
-// picked takes the entry off and closes the idea.
+// in the last day, the CI verdict on the default branch's head commit. A
+// failed workflow files one idea and places it first, so the project's other
+// entries wait behind it while other projects carry on. A branch that turns
+// green before the idea is picked takes the entry off and closes the idea.
 
 // redFixBase is the slug base of a red-branch fix idea.
 const redFixBase = "fix-red-default-branch"

@@ -32,8 +32,9 @@ import (
 //
 // Nothing here starts work the operator has not put on the docket. The
 // tick merges only docketed PRs, files a red-branch fix only in a project
-// with a docket entry, and offers a start only when the walk picks an
-// entry or a mechanical chore is due — whose run the ride appends.
+// with a docket entry or a run merged in the last day, and offers a start
+// only when the walk picks an entry or a mechanical chore is due — whose
+// run the ride appends.
 
 // heartbeatGate implements serve.Heartbeat against a bureaucracy root.
 // Its state is the merge pacing and this tick's PR observation; every
@@ -111,11 +112,12 @@ func (g *heartbeatGate) docketWrite(subject string, edit func([]docket.Entry) []
 // Due answers one tick. In order: reap and gc dead machine sessions; poll
 // every project's recorded PRs, reconcile the finished ones and merge the
 // green ones that are docket entries; read default-branch CI for the
-// projects with a docket entry; drop entries that left; then walk the
-// docket. The first decision, keyed serve.DocketSubject, offers the ride
-// when the walk picks an entry (a CI repair first) or a mechanical chore is
-// due; serve holds it while sweeps are paused or a ride is in flight. One
-// display decision per project with an entry or a PR on record follows.
+// projects with a docket entry or a run merged in the last day; drop
+// entries that left; then walk the docket. The first decision, keyed
+// serve.DocketSubject, offers the ride when the walk picks an entry (a CI
+// repair first) or a mechanical chore is due; serve holds it while sweeps
+// are paused or a ride is in flight. One display decision per project with
+// an entry or a PR on record follows.
 //
 // Warn-only throughout: a read that fails stands the tick down rather
 // than failing it. The next one is a few minutes away and re-derives
