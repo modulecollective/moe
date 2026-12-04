@@ -451,9 +451,11 @@ git -C "$MOE_TEST_REPAIR_CLONE" commit --allow-empty -m 'repair edits'
 			noteForRepair(t, f.root, "Try once with my changes")
 			p := gatherPRChecks("moe/fix-ci", repairURL)
 			stampRepairCommit(t, now)
-			if _, err := claimCIRepair(f.root, p); err != nil {
+			claim, err := claimCIRepair(f.root, p)
+			if err != nil {
 				t.Fatal(err)
 			}
+			settleRepairClaim(t, f.root, claim, "")
 			now = now.Add(time.Hour)
 			pick, err := readDocketView(f.root, io.Discard)
 			if err != nil || len(pick.Entries) != 1 || pick.Entries[0].State != docketNext {

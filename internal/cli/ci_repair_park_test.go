@@ -259,6 +259,7 @@ func TestRepairParkSurvivesJournalRebase(t *testing.T) {
 
 			p := gatherPRChecks(key, repairURL)
 			md := mustLoad(t, f.root, "moe", "fix-ci")
+			claimedAt := now
 			claim, err := claimCIRepair(f.root, p)
 			if err != nil {
 				t.Fatal(err)
@@ -266,7 +267,7 @@ func TestRepairParkSurvivesJournalRebase(t *testing.T) {
 			original := gittest.HeadSHA(t, f.root)
 			park := func() {
 				t.Helper()
-				if err := recordCIRepairPark(f.root, md, claim, reason); err != nil {
+				if err := settleCIRepair(f.root, md, claim, reason); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -290,11 +291,11 @@ func TestRepairParkSurvivesJournalRebase(t *testing.T) {
 			t.Log(strings.TrimSpace(output.String()))
 
 			claims := mustBoardScan(t, f.root).idx.CIRepairAttempts[key]
-			if len(claims) != 1 || original == claims[0].Revision || claims[0].Park != reason {
+			if len(claims) != 1 || original == claims[0].Revision || claims[0].Park != reason || !claims[0].ClaimedAt.Equal(claimedAt) {
 				t.Fatalf("rebased claim (original revision %s): %+v", original, claims)
 			}
 			t.Logf("claim revision changed from %.12s to %.12s, park %q retained", original, claims[0].Revision, claims[0].Park)
-			now = claims[0].ClaimedAt.Add(6 * time.Minute)
+			now = claimedAt.Add(6 * time.Minute)
 			assertList := func(want string) {
 				t.Helper()
 				output.Reset()
@@ -314,9 +315,10 @@ func TestRepairParkSurvivesJournalRebase(t *testing.T) {
 			if next.id == claim.id {
 				t.Fatal("two claims reused the same identity")
 			}
+			settleRepairClaim(t, f.root, next, "")
 			park() // A receipt for an older claim cannot hold the current attempt.
 			claims = mustBoardScan(t, f.root).idx.CIRepairAttempts[key]
-			if len(claims) != 2 || claims[0].Park != "" || claims[1].Park != reason {
+			if len(claims) != 2 || claims[0].Park != "" || !claims[0].Settled || claims[1].Park != reason {
 				t.Fatalf("old park attached to the wrong claim: %+v", claims)
 			}
 			now = now.Add(time.Hour)
@@ -339,5 +341,86 @@ func TestRepairProjectsLegacyPark(t *testing.T) {
 	now = now.Add(time.Hour)
 	if d := ciRepairEligibility(mustBoardScan(t, root), p, ""); !strings.Contains(d.hold, reason) {
 		t.Fatalf("legacy exact-revision park lost: %+v", d)
+	}
+}
+
+// A journal rebase rewrites the claim's committer time. The retry deadline
+// stays at the claim's own time through both pull routes.
+func TestRepairDeadlineSurvivesJournalRebase(t *testing.T) {
+	for _, route := range []string{"stage auto-pull", "moe sync"} {
+		t.Run(route, func(t *testing.T) {
+			f := newRepairStageFixture(t)
+			const key = "moe/fix-ci"
+			t.Chdir(f.root)
+			t.Setenv("MOE_HOME", f.root)
+			t.Setenv("MOE_FORCE_AGENT", "claude")
+			suppressNextStagePrompt(t)
+			f.gh.verdicts = []string{"FAILURE"}
+			fakeClaudeOnPath(t, "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$next\" = 1 ]; then prompt=$a; next=0; fi\n  case \"$a\" in --append-system-prompt) next=1 ;; esac\ndone\n"+
+				fakeBuildCanvasesSnippet("ready no-change build"))
+
+			journalOrigin := filepath.Join(t.TempDir(), "journal.git")
+			gittest.Run(t, "", "clone", "--bare", f.root, journalOrigin)
+			gittest.Run(t, f.root, "remote", "add", "origin", journalOrigin)
+			gittest.Run(t, f.root, "fetch", "origin")
+			gittest.Run(t, f.root, "branch", "--set-upstream-to=origin/main")
+			upstream := t.TempDir()
+			gittest.Run(t, "", "clone", "-b", "main", journalOrigin, upstream)
+
+			claimed := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+			now := claimed
+			setRepairClock(t, &now)
+			stampRepairCommit(t, now)
+			var output bytes.Buffer
+			if code := Run([]string{"docket", "ride"}, &output, &output); code != 0 || !strings.Contains(output.String(), "nothing to ship") {
+				t.Fatalf("ready no-change ride: exit %d\n%s", code, &output)
+			}
+			claims := mustBoardScan(t, f.root).idx.CIRepairAttempts[key]
+			if len(claims) != 1 || !claims[0].Settled || claims[0].Park != "" || !claims[0].ClaimedAt.Equal(claimed) {
+				t.Fatalf("ready no-change claim: %+v", claims)
+			}
+			original := claims[0].Revision
+
+			gittest.WriteAndCommit(t, upstream, "unrelated.txt", "upstream\n", "concurrent journal entry")
+			gittest.Run(t, upstream, "push", "origin", "main")
+			now = claimed.Add(4 * time.Minute)
+			stampRepairCommit(t, now) // The rebase rewrites committer times to 12:04.
+			output.Reset()
+			if route == "stage auto-pull" {
+				if err := sync.AutoPull(f.root, true, &output, &output); err != nil {
+					t.Fatal(err)
+				}
+			} else if code := Run([]string{"sync"}, &output, &output); code != 0 {
+				t.Fatalf("moe sync: exit %d\n%s", code, &output)
+			}
+			t.Log(strings.TrimSpace(output.String()))
+
+			claims = mustBoardScan(t, f.root).idx.CIRepairAttempts[key]
+			if len(claims) != 1 || claims[0].Revision == original || !claims[0].Settled {
+				t.Fatalf("rebased claim (original revision %s): %+v", original, claims)
+			}
+			committed := gittest.Output(t, f.root, "log", "-1", "--format=%cI", claims[0].Revision)
+			if when, err := time.Parse(time.RFC3339, committed); err != nil || !when.Equal(now) {
+				t.Fatalf("rebase left committer time %q, want %s", committed, now)
+			}
+			if !claims[0].ClaimedAt.Equal(claimed) {
+				t.Fatalf("claim time moved with the rebase: %s, want %s", claims[0].ClaimedAt, claimed)
+			}
+			t.Logf("claim %.12s → %.12s committed at %s, claimed at %s", original, claims[0].Revision, committed, claims[0].ClaimedAt.Format(time.RFC3339))
+
+			due := claimed.Add(5 * time.Minute)
+			now = due.Add(-time.Second)
+			list := func(want string) {
+				t.Helper()
+				output.Reset()
+				if code := Run([]string{"docket", "list"}, &output, &output); code != 0 || !strings.Contains(output.String(), want) {
+					t.Fatalf("docket list at %s: exit %d, want %q\n%s", now.Format(time.RFC3339), code, want, &output)
+				}
+				t.Logf("%s: %s", now.Format("15:04:05"), strings.TrimSpace(output.String()))
+			}
+			list("CI repair retry due at " + due.Local().Format("2006-01-02 15:04:05 MST"))
+			now = due
+			list("next: " + key + " (CI repair)")
+		})
 	}
 }

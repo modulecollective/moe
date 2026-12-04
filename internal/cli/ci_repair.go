@@ -95,6 +95,9 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 			return repairDecision{hold: "could not read the CI repair limit: " + err.Error()}
 		}
 		park := history.latest.Park
+		if history.latest.ID != "" && !history.latest.Settled {
+			park = ciRepairUnsettled
+		}
 		if !history.latest.Bounded && !history.latest.Note && history.latest.Head == p.Head {
 			park = "legacy CI repair attempt already spent for this head"
 		}
@@ -117,6 +120,10 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 	}
 	return repairDecision{ids: fresh}
 }
+
+// A claim holds until its driver records an outcome, so a worker that
+// dies anywhere after claiming leaves the repair parked.
+const ciRepairUnsettled = "CI repair stopped before recording its outcome"
 
 type repairHistory struct {
 	latest      run.CIRepairAttempt
@@ -219,7 +226,8 @@ func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Ses
 			}
 		}
 		id := rand.Text()
-		payload, err := json.Marshal(run.CIRepairAttempt{ID: id, PR: current.PR, Head: current.Head, InputIDs: decision.ids, Note: !current.actionable(), Bounded: true})
+		payload, err := json.Marshal(run.CIRepairAttempt{ID: id, PR: current.PR, Head: current.Head, InputIDs: decision.ids, Note: !current.actionable(), Bounded: true,
+			ClaimedAt: ciRepairNow().UTC().Truncate(time.Second)})
 		if err != nil {
 			return err
 		}
@@ -235,13 +243,19 @@ func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Ses
 	return claim, err
 }
 
-func recordCIRepairPark(root string, md *run.Metadata, claim ciRepairClaim, reason string) error {
+// settleCIRepair records the claim's outcome. A reason parks the repair
+// for operator recovery; an empty one releases it to backoff.
+func settleCIRepair(root string, md *run.Metadata, claim ciRepairClaim, reason string) error {
 	payload, err := json.Marshal(run.CIRepairPark{Claim: claim.id, Reason: reason})
 	if err != nil {
 		return err
 	}
 	key := md.Project + "/" + md.ID
-	msg := "Park CI repair for " + key + "\n\n" + trailers.Block{
+	subject := "Settle CI repair for "
+	if reason != "" {
+		subject = "Park CI repair for "
+	}
+	msg := subject + key + "\n\n" + trailers.Block{
 		Run: md.ID, Project: md.Project, Workflow: md.Workflow, Consent: walkConsent(), CIRepairPark: string(payload),
 	}.String()
 	return repolock.With(root, repolock.Options{Purpose: "ci-repair-park", Run: key}, func() error {
@@ -330,15 +344,16 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 					parkReason = stopped + " quota admission unavailable after claim"
 				}
 			}
-			if parkReason != "" {
-				if err := recordCIRepairPark(root, md, claim, parkReason); err != nil {
-					moePrintf(stderr, "%s: record park: %v\n", label, err)
-					if code == 0 || gateStop || cleanStop {
-						code = 1
-					}
-					finishWalkStopped(root, md, cascadeResult{ran: []cascadeStepResult{{stage: stopped}}}, code, stderr)
-					return
+			if err := settleCIRepair(root, md, claim, parkReason); err != nil {
+				// The unsettled claim still holds the repair.
+				moePrintf(stderr, "%s: record outcome: %v; the repair stays parked until a fresh note\n", label, err)
+				if code == 0 || gateStop || cleanStop {
+					code = 1
 				}
+				finishWalkStopped(root, md, cascadeResult{ran: []cascadeStepResult{{stage: stopped}}}, code, stderr)
+				return
+			}
+			if parkReason != "" {
 				moePrintf(stderr, "%s: %s; attempt remains spent and requires operator recovery or fresh input\n", label, parkReason)
 			} else if code != 0 && !cleanStop {
 				moePrintf(stderr, "%s: stopped; attempt remains spent\n", label)

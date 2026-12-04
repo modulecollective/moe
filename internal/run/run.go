@@ -1416,11 +1416,16 @@ func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
 			if err := json.Unmarshal([]byte(strings.TrimSpace(v)), &a); err != nil || a.PR == "" || a.Head == "" {
 				return c, false, fmt.Errorf("run: malformed MoE-CI-Repair trailer: %s", v)
 			}
-			a.Revision, a.ClaimedAt = c.revision, c.when
+			// A rebase rewrites the committer time, so the claim carries its own.
+			// Older claims fall back to the commit.
+			if a.ClaimedAt.IsZero() {
+				a.ClaimedAt = c.when
+			}
+			a.Revision, a.ClaimedAt = c.revision, a.ClaimedAt.UTC()
 			c.ciRepair = &a
 		case "MoE-CI-Repair-Park":
 			var park CIRepairPark
-			if err := json.Unmarshal([]byte(strings.TrimSpace(v)), &park); err != nil || park.Claim == "" || park.Reason == "" {
+			if err := json.Unmarshal([]byte(strings.TrimSpace(v)), &park); err != nil || park.Claim == "" {
 				return c, false, fmt.Errorf("run: malformed MoE-CI-Repair-Park trailer: %s", v)
 			}
 			c.ciRepairPark = &park
@@ -1640,6 +1645,7 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 		if w.ciRepairParks[runKey] == nil {
 			w.ciRepairParks[runKey] = make(map[string]string)
 		}
+		// The newest receipt for a claim is its outcome.
 		if _, seen := w.ciRepairParks[runKey][park.Claim]; !seen {
 			w.ciRepairParks[runKey][park.Claim] = park.Reason
 		}
@@ -1649,7 +1655,7 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 		if id == "" {
 			id = c.revision // Legacy parks referenced the claim commit.
 		}
-		c.ciRepair.Park = w.ciRepairParks[runKey][id]
+		c.ciRepair.Park, c.ciRepair.Settled = w.ciRepairParks[runKey][id]
 		delete(w.ciRepairParks[runKey], id)
 		idx.CIRepairAttempts[runKey] = append(idx.CIRepairAttempts[runKey], *c.ciRepair)
 	}
@@ -1961,15 +1967,21 @@ type CIRepairAttempt struct {
 	InputIDs []int  `json:"input_ids,omitempty"`
 	// Note marks a claim made with no actionable failure: it spends its
 	// note IDs alone.
-	Note      bool      `json:"note,omitempty"`
-	Bounded   bool      `json:"bounded,omitempty"` // Uses the PR-scoped retry policy.
+	Note    bool `json:"note,omitempty"`
+	Bounded bool `json:"bounded,omitempty"` // Uses the PR-scoped retry policy.
+	// ClaimedAt is the claim's UTC time. Claims without one use their
+	// commit time.
+	ClaimedAt time.Time `json:"claimed_at,omitzero"`
 	Revision  string    `json:"-"`
-	ClaimedAt time.Time `json:"-"`
-	Park      string    `json:"-"`
+	// Settled reports a receipt for this claim. Park is its reason, empty
+	// when the repair stopped without parking.
+	Settled bool   `json:"-"`
+	Park    string `json:"-"`
 }
 
-// CIRepairPark records the operator recovery reason for an exact claim.
+// CIRepairPark settles an exact claim. A reason parks it for operator
+// recovery. An empty reason releases it to the ordinary holds and backoff.
 type CIRepairPark struct {
 	Claim  string `json:"claim"` // Claim ID, or commit revision in older receipts.
-	Reason string `json:"reason"`
+	Reason string `json:"reason,omitempty"`
 }

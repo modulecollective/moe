@@ -790,15 +790,17 @@ The project allows three automatic failure-driven claims per PR by default.
 Claims count across new heads, workflow reruns, green intervals, restarts and
 docket changes. The first claim is eligible immediately. Later claims wait
 5 minutes, 10 minutes, then twice the previous interval up to one hour, measured
-from the latest failure-driven claim. Other projects can ride while an entry
-waits, subject to docket order and `blocks`.
+from the time recorded in the latest failure-driven claim. A journal rebase
+does not move it. Other projects can ride while an entry waits, subject to
+docket order and `blocks`.
 
 After build quota admission, the harness rechecks the PR and claims the attempt
 in the journal. Ready build canvases and fresh passing review allow push to
 update the existing PR at its pinned head. A ready build with no change can
 retry after the delay. A blocked gate, escalation, nominated close or quota
-stop after claiming parks the repair. Quota deferral before the claim spends
-nothing. A failed push still spends the claim.
+stop after claiming parks the repair. So does a worker that stops before
+recording the repair's outcome, whatever its stage reached. Quota deferral
+before the claim spends nothing. A failed push still spends the claim.
 
 At exhaustion the docket shows **waiting for operator input**. Use
 `moe input add <project>/<run>` to authorize another claim after exhaustion or a

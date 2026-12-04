@@ -652,9 +652,11 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 		t.Fatalf("note on a green PR: %+v, want an admitted follow-up", w.Items)
 	}
 
-	if _, err := claimCIRepair(root, p); err != nil {
+	claim, err := claimCIRepair(root, p)
+	if err != nil {
 		t.Fatal(err)
 	}
+	settleRepairClaim(t, root, claim, "") // The ride failed without parking.
 	idx, err := run.BuildJournalIndex(root)
 	if err != nil {
 		t.Fatal(err)
@@ -860,6 +862,14 @@ func setRepairClock(t *testing.T, now *time.Time) {
 func stampRepairCommit(t *testing.T, now time.Time) {
 	t.Helper()
 	t.Setenv("GIT_COMMITTER_DATE", now.Format(time.RFC3339))
+}
+
+func settleRepairClaim(t *testing.T, root string, claim ciRepairClaim, reason string) {
+	t.Helper()
+	md := mustLoad(t, root, "moe", "fix-ci")
+	if err := settleCIRepair(root, md, claim, reason); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func seedRepairClaim(t *testing.T, root, key string, a run.CIRepairAttempt, when time.Time) string {
