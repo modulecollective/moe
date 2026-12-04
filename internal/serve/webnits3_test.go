@@ -162,6 +162,12 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 	if r, ok := hasSelector(narrow, "html.js .wordmark-full"); !ok || !strings.Contains(r.Body, "3.3vw") {
 		t.Errorf("the narrow wordmark should scale with the viewport: %+v", r)
 	}
+	if r, ok := hasSelector(narrow, "html.js .topbar"); !ok || !strings.Contains(r.Body, "grid-template-columns: 2.25rem minmax(0, 1fr) 2.25rem") {
+		t.Errorf("the top bar should balance the menu button with an equal empty column: %+v", r)
+	}
+	if r, ok := hasSelector(narrow, "html.js .topbar .wordmark"); !ok || !strings.Contains(r.Body, "justify-self: center") {
+		t.Errorf("the top bar should centre its wordmark: %+v", r)
+	}
 }
 
 // Nit 5 and 11 in the stylesheet: the drop indicator has an after form, and
