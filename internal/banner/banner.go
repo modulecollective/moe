@@ -37,9 +37,7 @@ const (
 // workflow · stage, project + run. Fired once at the start of every
 // stage session — the one place every stage-using verb funnels through.
 func StageEntry(w io.Writer, agent, workflow, stage, project, run string) {
-	if cliout.IsTTY(w) {
-		io.WriteString(w, titleSeq(StageTitle(project, run, workflow, stage)))
-	}
+	SetTitle(w, StageTitle(project, run, workflow, stage))
 	cliout.Printf(w, "%s  [%s] %s · %s  ·  %s/%s\n", bar, agent, workflow, stage, project, run)
 }
 
@@ -50,10 +48,16 @@ func StageEntry(w io.Writer, agent, workflow, stage, project, run string) {
 // committed nothing is narrated by the "no document changes; nothing
 // committed" stdout line the caller prints just above.
 func StageExit(w io.Writer, stage, project, runID string) {
-	if cliout.IsTTY(w) {
-		io.WriteString(w, titleSeq("✓ "+StageTitle(project, runID, "", "")))
-	}
+	SetTitle(w, "✓ "+StageTitle(project, runID, "", ""))
 	cliout.Printf(w, "%s %s complete  ·  %s/%s %s\n", barOpen, stage, project, runID, barClose)
+}
+
+// SetTitle writes a sanitized OSC 2 title to a terminal. Title updates
+// are best effort and independent of color settings.
+func SetTitle(w io.Writer, title string) {
+	if cliout.IsTTY(w) {
+		_, _ = io.WriteString(w, titleSeq(title))
+	}
 }
 
 // StageTitle is the one name a stage goes by outside MoE's own

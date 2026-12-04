@@ -369,7 +369,21 @@ var runStageSession = func(projectID, runID, docID string, opts stageSessionOpts
 	if code := s.enter(freshOwner, acquired); code != 0 {
 		return code
 	}
-	return s.settle(runStageTurn(root, s.turnInputs(), stdout, stderr))
+	code := s.settle(runStageTurn(root, s.turnInputs(), stdout, stderr))
+	if code != 0 {
+		if !opts.projectDocFixTurn {
+			banner.SetTitle(stdout, banner.StageTitle(md.Project, md.ID, md.Workflow, docID))
+		}
+		return code
+	}
+	if !opts.projectDocFixTurn {
+		banner.StageExit(stdout, docID, md.Project, md.ID)
+	}
+	// The prompt may run another stage, which owns its own title.
+	if skipPostTurnPrompt(s.opts) {
+		return 0
+	}
+	return promptNextStageOverride(root, md, docID, s.opts.NextStageOverride, false, stdout, stderr)
 }
 
 // stageSession is one runStageSession invocation's state, shared across
@@ -492,7 +506,7 @@ func (s *stageSession) enter(freshOwner bool, acquired time.Time) int {
 	// A project-doc fix turn runs *inside* an outer stage's banner pair, so
 	// framing it as a stage of its own reads as two stages having run.
 	// The gate already announces it on one line; that line is the whole
-	// header the inner turn needs. Same guard on StageExit below.
+	// header the inner turn needs. The outer stage also owns the exit title.
 	if !s.opts.projectDocFixTurn {
 		banner.StageEntry(s.stdout, s.agentName, s.md.Workflow, s.docID, s.md.Project, s.md.ID)
 	}
@@ -1022,8 +1036,8 @@ func (s *stageSession) admit(sess *session.Session) int {
 	return code
 }
 
-// settle runs once runStageTurn has returned code: the turn's commit is
-// on main (or the turn failed), and the session worktree is gone.
+// settle returns this stage's result after runStageTurn and the post-turn
+// gates, before the caller offers any continuation.
 func (s *stageSession) settle(code int) int {
 	root, md, docID, opts, stdout, stderr := s.root, s.md, s.docID, s.opts, s.stdout, s.stderr
 	publishPhase(root, md, runsock.PhaseSettling, docID, "")
@@ -1034,10 +1048,6 @@ func (s *stageSession) settle(code int) int {
 		}
 	}
 	if code != 0 {
-		// Error exit — skip the footer. Pairing every error with a
-		// "complete" footer would be worse than the asymmetry, and the
-		// entry banner is still in scrollback so the operator can
-		// locate where things went wrong.
 		return code
 	}
 	// The turn consumed whatever operator input its prompt carried, so
@@ -1104,22 +1114,8 @@ func (s *stageSession) settle(code int) int {
 		if s.spentReviewQuestionID != 0 {
 			withdrawClearedReview(root, md, s.spentReviewQuestionID, stderr)
 		}
-		banner.StageExit(stdout, docID, md.Project, md.ID)
 	}
-	if skipPostTurnPrompt(opts) {
-		// Headless ⇒ skip is structural, not a caller convention: a
-		// headless turn has no stdin to answer the post-turn prompt, so
-		// it must never fire one. Every cascade dispatch is headless and
-		// no longer threads a separate suppress flag, so the
-		// opts.Headless term is what makes the cascade skip. The
-		// SkipNextStage term stays for the interactive callers that skip
-		// without being headless — push. Serve-spawned sessions
-		// skip through the env handshake read inside skipPostTurnPrompt,
-		// so every workflow's stage verb is serve-safe without each
-		// callsite threading the flag. See the field doc comments above.
-		return 0
-	}
-	return promptNextStageOverride(root, md, docID, opts.NextStageOverride, false, stdout, stderr)
+	return 0
 }
 
 // skipPostTurnPrompt decides whether runStageSession's tail fires the

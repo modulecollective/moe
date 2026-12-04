@@ -207,8 +207,10 @@ A stage names its terminal `<project>/<run> <workflow>:<stage>` (for example
 interactive agent is launched under, so the pane keeps naming the run for the
 whole turn. Claude Code gets it as `--name`, which also lists the session under
 that name in `/resume`; Codex cannot be handed a title, so it is launched with
-`tui.terminal_title=[]` and leaves MoE's in place. The stage exit sets
-`✓ <project>/<run>`. Headless turns draw no interface and only MoE writes.
+`tui.terminal_title=[]` and leaves MoE's in place. On success the stage sets
+the title to `✓ <project>/<run>`. If the turn or its settlement returns a
+nonzero exit code, the stage restores its entry title. Headless turns draw
+no interface and only MoE writes.
 
 A run owner in a Rex terminal reports that run to its own pane through OSC
 7501: every `moe sdlc` stage, cascade, other stage workflow and clone recovery

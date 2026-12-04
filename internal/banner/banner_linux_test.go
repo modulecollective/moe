@@ -74,3 +74,20 @@ func TestStageTitleOnTerminal(t *testing.T) {
 		t.Fatalf("non-terminal writer got an OSC sequence: %q", buf.String())
 	}
 }
+
+func TestSetTitleWithoutColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	master, slave := openPTY(t)
+	SetTitle(slave, "moe/nice-\x1bbanners sdlc:design")
+	if err := slave.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var buf [128]byte
+	n, err := master.Read(buf[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(buf[:n]), "\x1b]2;moe/nice-banners sdlc:design\x07"; got != want {
+		t.Fatalf("terminal got %q, want %q", got, want)
+	}
+}

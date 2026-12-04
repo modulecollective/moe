@@ -56,6 +56,14 @@ func TestTitleSeqStripsControls(t *testing.T) {
 	}
 }
 
+func TestSetTitleSkipsNonTerminal(t *testing.T) {
+	var buf bytes.Buffer
+	SetTitle(&buf, "moe/nice-banners sdlc:design")
+	if buf.Len() != 0 {
+		t.Fatalf("non-terminal writer got %q", &buf)
+	}
+}
+
 // TestHookSectionPluralisation: the script-count noun matches the
 // number, so the section header doesn't read "1 scripts".
 func TestHookSectionPluralisation(t *testing.T) {
