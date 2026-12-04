@@ -43,6 +43,11 @@ type referenceWriteRequest struct {
 	AppliesWhen   string `json:"applies_when,omitempty"`
 }
 
+type loreRemoveRequest struct {
+	Slug     string `json:"slug"`
+	Revision string `json:"revision"`
+}
+
 type referenceDocument struct {
 	Path     string `json:"path"`
 	Revision string `json:"revision"`
@@ -118,6 +123,17 @@ func registerReferences(kind string) {
 					return writeReference(ctx, root, kind, mode, q, origin, recovering)
 				})},
 			Run: referenceWriteCLI(kind, mode)})
+	}
+	if kind == "lore" {
+		const description = "Remove the exact lore entry only when the current operator message explicitly requests its deletion. Read it with lore_read first and use the fresh revision."
+		g.Register(&Command{Name: "rm", Summary: "remove one lore entry by slug and revision",
+			Shared: []sharedOperation{sharedMutation("", description,
+				properties{"slug": textProperty, "revision": textProperty}, []string{"slug", "revision"},
+				func(q loreRemoveRequest) (string, error) { return referenceTarget("lore", "", q.Slug) },
+				func(ctx context.Context, root string, q loreRemoveRequest, _ conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
+					return writeReference(ctx, root, "lore", "rm", referenceWriteRequest{Slug: q.Slug, Revision: q.Revision}, origin, recovering)
+				})},
+			Run: referenceWriteCLI(kind, "rm")})
 	}
 	RegisterGroup(g)
 }
@@ -233,10 +249,14 @@ func writeReference(ctx context.Context, root, kind, mode string, q referenceWri
 		return conversation.ActionResult{}, err
 	}
 	bound.ConversationTarget = target
-	result := conversation.ActionResult{State: "edited", Reference: target}
-	if mode == "add" {
-		result.State = "added"
+	verb, state := "Edit", "edited"
+	switch mode {
+	case "add":
+		verb, state = "Add", "added"
+	case "rm":
+		verb, state = "Remove", "removed"
 	}
+	result := conversation.ActionResult{State: state, Reference: target}
 	err = repolock.With(root, repolock.Options{Purpose: kind + "-" + mode}, func() error {
 		receipt, found, err := actionorigin.Find(root, bound)
 		if err != nil {
@@ -262,10 +282,6 @@ func writeReference(ctx context.Context, root, kind, mode string, q referenceWri
 		if err != nil {
 			return err
 		}
-		verb := "Edit"
-		if mode == "add" {
-			verb = "Add"
-		}
 		res, err := journal.Commit(root, journal.Change{Message: verb + " " + target + "\n\n" + bound.String(), Files: files})
 		if err != nil {
 			return err
@@ -280,13 +296,24 @@ func writeReference(ctx context.Context, root, kind, mode string, q referenceWri
 }
 
 func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest) (map[string][]byte, error) {
-	if md.IsEffectivelyEmpty(q.Body) {
+	if mode != "rm" && md.IsEffectivelyEmpty(q.Body) {
 		return nil, refusal.Mark(errors.New("reference body is empty"))
 	}
 	rel := filepath.Join(dir, q.Slug+".md")
 	old, err := committedReference(root, rel)
 	if err != nil {
 		return nil, err
+	}
+	if mode == "rm" {
+		switch {
+		case old == nil:
+			return nil, refusal.Mark(fmt.Errorf("%s is missing", rel))
+		case q.Revision == "":
+			return nil, refusal.Mark(errors.New("revision from moe lore read is required"))
+		case old.Revision != q.Revision:
+			return nil, refusal.Mark(errors.New("reference changed since inspection"))
+		}
+		return map[string][]byte{rel: nil}, nil
 	}
 	if mode == "add" && old != nil {
 		return nil, refusal.Mark(errors.New("reference slug already exists"))
@@ -482,8 +509,14 @@ func referenceWriteCLI(kind, mode string) func([]string, io.Writer, io.Writer) i
 		var q referenceWriteRequest
 		fs := flag.NewFlagSet(kind+" "+mode, flag.ContinueOnError)
 		fs.SetOutput(stderr)
-		if mode == "edit" {
+		if mode == "edit" || mode == "rm" {
 			fs.StringVar(&q.Revision, "revision", "", "revision from read")
+		}
+		if mode == "rm" {
+			fs.Usage = func() {
+				moePrintln(stderr, "usage: moe lore rm <slug> --revision <revision>")
+				moePrintln(stderr, "Remove one entry using the revision from moe lore read <slug>.")
+			}
 		}
 		var indexFile string
 		if kind == "knowledge" {
@@ -493,7 +526,11 @@ func referenceWriteCLI(kind, mode string) func([]string, io.Writer, io.Writer) i
 			fs.StringVar(&q.Title, "title", "", "lore title")
 			fs.StringVar(&q.AppliesWhen, "applies-when", "", "when the entry applies")
 		}
-		if err := fs.Parse(reorderFlags(fs, args)); err != nil || fs.NArg() != 1 {
+		err := fs.Parse(reorderFlags(fs, args))
+		if mode == "rm" && errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		if err != nil || fs.NArg() != 1 {
 			fs.Usage()
 			return 2
 		}
@@ -512,12 +549,14 @@ func referenceWriteCLI(kind, mode string) func([]string, io.Writer, io.Writer) i
 		} else {
 			q.Slug = fs.Arg(0)
 		}
-		body, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			moePrintf(stderr, "%v\n", err)
-			return 1
+		if mode != "rm" {
+			body, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				moePrintf(stderr, "%v\n", err)
+				return 1
+			}
+			q.Body = string(body)
 		}
-		q.Body = string(body)
 		root, err := findRoot(stderr)
 		if err != nil {
 			return 1

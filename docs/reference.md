@@ -729,6 +729,7 @@ moe lore search "search text"
 moe lore read <slug>
 moe lore add <slug> --title "Title" --applies-when "When the fact applies" < prose.md
 moe lore edit <slug> --revision REV < entry.md
+moe lore rm <slug> --revision REV
 ```
 
 For a lore add, send the prose on stdin. MoE generates the heading and
@@ -736,9 +737,14 @@ metadata from `--title` and the one-line `--applies-when`. For an edit, take
 the `revision` from `moe lore read` and send the full Markdown body including
 its heading. MoE carries forward the entry's existing frontmatter.
 
+To retire an entry, use `moe lore rm` with the revision from `moe lore read`.
+The command needs no stdin and works with serve stopped. The removal commit
+deletes one file and its parent preserves the original entry. In shared chat,
+explicitly ask to delete the entry by its bare slug.
+
 If a revision is stale, reread the affected topic, index, or lore entry and
-reconcile your draft with the saved text before retrying. For refusals involving
-local changes or Git conversions, see [Cleanup And
+review the saved text before retrying the edit or removal. For refusals
+involving local changes or Git conversions, see [Cleanup And
 Recovery](#cleanup-and-recovery).
 
 ### Per-project dev secrets
