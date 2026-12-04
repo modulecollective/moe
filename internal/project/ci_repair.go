@@ -47,6 +47,11 @@ func ciRepairSetting(raw json.RawMessage) (CIRepairSetting, error) {
 	return s, nil
 }
 
+// CIRepairLimitOf reads a loaded project's setting for display.
+func CIRepairLimitOf(md *Metadata) (CIRepairSetting, error) {
+	return ciRepairSetting(md.CIRepairLimit)
+}
+
 func ciRepairProjectPath(id string) (string, error) {
 	if !ValidID(id) {
 		return "", fmt.Errorf("project: id %q must match %s", id, idPattern)

@@ -301,8 +301,10 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		s.logf("project hub %s: read settings: %v", projectID, err)
 	}
 	vm.Settings = projectSettings(projectID, pmd)
-	vm.CIRepairLimit, err = project.ReadCIRepairLimit(s.opts.Root, projectID)
-	vm.CIRepairLimitInvalid = err != nil
+	if pmd != nil {
+		vm.CIRepairLimit, err = project.CIRepairLimitOf(pmd)
+		vm.CIRepairLimitInvalid = err != nil
+	}
 	vm.Composer = composerVM{Subject: "project " + projectID, Placeholder: "Message MoE about " + projectID}
 	vm.TopicCount = countMarkdown(s.knowledgeTopicsDir(projectID))
 	if _, err := os.Stat(filepath.Join(s.knowledgeDir(projectID), "index.md")); err == nil {
