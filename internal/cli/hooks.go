@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modulecollective/moe/internal/banner"
@@ -137,16 +138,23 @@ func runProjectHookScripts(root string, event hookEvent, env hookEnv, devEnv map
 		banner.HookStart(stdout, name)
 		start := time.Now()
 
-		// Capture stdout + stderr verbatim into a buffer for the
-		// chain-back kickoff. Operators also see the raw stream live
-		// — pre-push scripts emit human status lines on both streams
-		// and the failure-time output is the same text they just read.
+		// Capture stdout + stderr into one buffer for the chain-back
+		// kickoff while passing each stream through live to its own
+		// sink — pre-push scripts emit human status lines on both
+		// streams and the failure-time output is the same text the
+		// operator just read. os/exec copies the two pipes on two
+		// goroutines, so one lock spans each chunk's capture and live
+		// write: the capture holds every byte of both streams, and no
+		// sink (even one passed as both stdout and stderr) is written
+		// concurrently. Order within a stream is exact and each chunk
+		// lands whole; the order of chunks across streams is not.
+		var mu sync.Mutex
 		var captured strings.Builder
 		cmd := exec.Command(path)
 		cmd.Dir = env.Sandbox
 		cmd.Env = append(append(os.Environ(), mapToEnv(devEnv)...), env.envVars()...)
-		cmd.Stdout = io.MultiWriter(&captured, stdout)
-		cmd.Stderr = io.MultiWriter(&captured, stderr)
+		cmd.Stdout = &lockedWriter{mu: &mu, w: io.MultiWriter(&captured, stdout)}
+		cmd.Stderr = &lockedWriter{mu: &mu, w: io.MultiWriter(&captured, stderr)}
 		runErr := cmd.Run()
 		banner.HookDone(stdout, name, time.Since(start))
 		if runErr != nil {
@@ -158,6 +166,19 @@ func runProjectHookScripts(root string, event hookEvent, env hookEnv, devEnv map
 		}
 	}
 	return nil
+}
+
+// lockedWriter serialises writes to w under a mutex it may share with
+// other lockedWriters.
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // openCodeSessionForHookFailure builds the generic chain-back kickoff for
