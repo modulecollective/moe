@@ -127,9 +127,10 @@ recent journal activity in that project and workflow.
 - `moe chat cat|log` reads historical project chats. See [After An
   Upgrade](#after-an-upgrade) for the retired verbs.
 - `moe idea new|edit|close|list|move|reopen|cat|log|harvest` manages
-  backlog notes. An idea starts only from the [docket](workflows.md#docket).
-  `moe idea list [--project <id>]` prints every open idea as `<project>/<slug>`,
-  sorted; `--project` narrows it to one project.
+  backlog notes. Put an idea on the [docket](workflows.md#docket) for automatic
+  pickup, or [promote it by hand](workflows.md#ideas). `moe idea list
+  [--project <id>]` prints open idea references in sorted order. Use
+  `--project` to narrow the list to one project.
 - `moe intent new|edit|close|reopen|runs|list|cat|log|harvest` manages
   intents: standing direction and goals. `runs` lists the work linked to one,
   and `reopen` undoes a close, with links intact.
@@ -141,23 +142,21 @@ recent journal activity in that project and workflow.
 ideas respectively, without closing the run. Use it to retry an incomplete
 harvest or pick up captures regenerated after closure.
 
-Every successful stage turn harvests all three files when it ends: SDLC design,
-build and review turns (even when the gate stays blocked), CI repair and
-hook-failure turns, and conversational sessions (`moe idea edit --chat`,
-`moe intent edit --chat`). A project-document fix turn does not
-harvest; its outer turn does. Failed and refused turns extract nothing. No
-harvest opens an editor, and a terminal transition harvests again as a
-backstop. A followup becomes an idea that waits until you put it on the
-docket. A legacy `(sdlc)` tag on a followup line is accepted and ignored.
+Every successful stage turn harvests all three files when it ends, even
+when the gate stays blocked. This includes SDLC design, build and review, CI
+repair, hook-failure turns and the conversational sessions `moe idea edit
+--chat` and `moe intent edit --chat`. The outer turn handles harvest for any
+project-document fix. Failed and refused turns extract nothing. Harvest runs
+without an editor, with a terminal transition as a backstop. The resulting
+ideas await [triage](workflows.md#ideas).
 
 Every followup extraction uses a journal receipt (`MoE-Followup-Key`) keyed by
 source project/run and target project/original slug. Retry reuses the original
 idea after promotion or closure, including a collision-allocated name. Without
-a receipt, one exact or dated live owner is linked without changing its tag or
-contents; multiple owners fail for explicit triage. A checked line means
-extracted, never completed. Title/body edits do not request another
-extraction; use another slug for a separate request. Twin notes and lore have
-no receipt.
+a receipt, one exact or dated live owner is linked with its contents intact.
+Multiple owners fail for explicit triage. A checked line marks extraction.
+Title and body edits keep the original receipt. Use another slug for a
+separate request. Twin notes and lore have no receipt.
 
 A design can file a prerequisite and resume when it settles; [Chores, reviews
 and a red branch](workflows.md#chores-reviews-and-a-red-branch) has the rules.
@@ -167,10 +166,10 @@ and a red branch](workflows.md#chores-reviews-and-a-red-branch) has the rules.
 `moe project ship <id>` displays the project's current ship route. Add a final
 value to change how a finished run lands in the project.
 
-- `pr` — push `moe/<run>`, open (or re-use) a PR, mark the run `pushed`, and
-  keep the sandbox until the PR merges. While the run is on the docket the
-  heartbeat merges it once its checks pass. `moe sync`'s reconcile, or the
-  heartbeat's, flips it to merged or closed on its own.
+- `pr` — push `moe/<run>`, open or update a PR, mark the run `pushed`, and
+  keep the sandbox until the PR settles. `moe sync` or the heartbeat records
+  when the PR merges or closes. See [Ship route and
+  merges](workflows.md#ship-route-and-merges) for automatic merge conditions.
 - `merge` — the default for new registrations: fast-forward the target repo's
   default branch, delete the remote branch, drop the sandbox, and mark the run
   `merged`. After the record commits, the headless pointer update shares one
@@ -242,9 +241,9 @@ route on each project hub. Pages update while visible over one change-signal
 stream at `/events`, re-reading their own content when the board or chat
 moves. A visible page also refreshes when its stream recovers from a
 connection error. A region you are typing or selecting in waits until you
-leave it. Every control is a plain form, so the pages work without JavaScript;
-reordering the Board's docket is the one exception (see [the
-docket](workflows.md#docket)).
+leave it. With JavaScript disabled, reload to refresh and submit ordinary
+forms as page requests. Sending chat messages and dragging Board docket
+entries to reorder them require JavaScript.
 
 Ordinary capture and control forms commit to the journal. See [MoE
 Conversation](workflows.md#moe-conversation) for what you can ask MoE to do.
@@ -513,14 +512,12 @@ binding or changing model IDs.
 The global default and the [ride pause](workflows.md#the-heartbeat) are
 operator overrides, kept in one tracked root file, `overrides.json`. It holds a
 `revision`, plus `"sweeps_paused": true` and `"agent": "<backend>"` only while
-each is set; neither carries a time. The key keeps its old name. A missing
-file means rides on and
-stylesheet agents. A malformed or unreadable record refuses agent selection,
-holds docket rides and shows observation errors. Each change is one commit,
-`Set override: agent <name|stylesheet>` or `Set override: rides paused|on`,
-and bumps the one revision. Web and terminal controls refuse a stale revision,
-so a control rendered before a change to either setting shows current state
-instead. A request matching the current value makes no commit.
+each is set. A missing file means rides on and stylesheet agents. A
+malformed or unreadable record refuses agent selection, holds docket rides
+and shows observation errors. Each change writes one commit and bumps the
+revision. The web's agent and pause forms submit the revision they display.
+A stale form is refused and shows the current state. A request matching
+the current value makes no commit.
 
 Reset exposes the current stylesheet. Commit hand edits to the root stylesheet
 so session worktrees receive them. Subsequent turns, including cascades and
@@ -1051,7 +1048,8 @@ stop serve, remove `.moe/conversation/spool/`, and start it again.
 A `project.json` carrying `mode` still loads; the field is ignored. A project
 the old mode held `paused` now starts nothing because nothing of it is on the
 docket. Ideas tagged for the pulse, including design-only ones, are ordinary
-ideas: their tags are ignored. Put the ones you want worked on the docket.
+ideas with ignored tags. Put the ones you want worked on the docket. A
+legacy `(sdlc)` tag on a followup line is accepted and ignored.
 
 Use `moe sdlc build` for implementation and verification. A run started
 before build existed keeps its code and test canvases readable through

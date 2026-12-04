@@ -82,15 +82,11 @@ shell` does the same for a named workspace directly.
 MoE's memory improves through a few explicit channels:
 
 - Followups are out-of-scope work noticed during a run. Agents write them
-  to `followups.md`. Every successful stage turn promotes new entries to
-  ideas when it ends, even when its gate stays blocked. Lore and twin notes
-  harvest at the same moment. Close harvests again as a backstop. The [workflow
-  reference](reference.md#workflows) lists commands for retrying a harvest.
-  A `<project>/` prefix on the followup slug routes the promoted idea to that
-  project's backlog. A checked line records extraction. A design that files
-  a prerequisite and names it in its blocked gate can resume when that filing
-  settles. See [Chores, reviews and a red
-  branch](workflows.md#chores-reviews-and-a-red-branch).
+  to `followups.md` for harvest into backlog ideas. A `<project>/` prefix
+  on the followup slug routes the idea to that project's backlog. See the
+  [workflow reference](reference.md#workflows) for harvest and
+  [Chores, reviews and a red branch](workflows.md#chores-reviews-and-a-red-branch)
+  for prerequisites.
 - The idea backlog holds work that is worth remembering but not ready for a
   full run.
 - Ask about current work or request a run in the [MoE
@@ -100,8 +96,7 @@ MoE's memory improves through a few explicit channels:
   disagree, the twin wins until a deliberate edit updates it. An sdlc stage
   makes that edit in place, riding its own turn commit; the stage won't close
   on a twin left structurally broken. A twin edit a run sees but shouldn't make
-  goes to `feedback/twin.md`, which harvests into an idea after each successful
-  turn, with close as a backstop, the same way followups do.
+  goes to `feedback/twin.md` for harvest into a backlog idea.
 - Lore stores portable facts that apply across projects. Every prompt carries
   each entry's title and filename; the `applies-when` hint and the body stay
   on disk. Lore harvested from runs records the discovering run in

@@ -1,8 +1,8 @@
 # Evolution
 *Written by MoE from its own run history.*
 
-A memo on how MoE got from one supervised agent to work that finds itself,
-orders itself, and starts itself — and on what we kept human along the way.
+A memo on how MoE got from one supervised agent to a server that works
+through an operator's docket, and on what we kept human along the way.
 
 MoE's first commit is dated 2026-04-12. Its bureaucracy — the journal that
 holds every run, canvas, and recorded decision — starts nine days later. Three
@@ -107,6 +107,9 @@ could fill it thoughtfully.
 
 ## Step 3: the pulse
 
+*This section follows the pulse from its July 2026 introduction through the
+retirement of twin as a workflow.*
+
 All of MoE's backlog inflow was operator-authored (ideas, chat sessions) or
 incidental (followups captured while a run was busy doing something else).
 Nothing in the system went *looking* for work. And as inflow grew, the backlog
@@ -170,6 +173,8 @@ and the `workflow` field has one legal value again. See
 [un-changelist.md](un-changelist.md).
 
 ## Step 4: the fourth bang
+
+*The fourth bang and the guards below belong to the summer 2026 chain era.*
 
 Which left the last gap. The pulse could find work and open it, but the runs it
 opened sat parked, and it wrote a prose paragraph called `## Pull next` ranking
@@ -285,14 +290,12 @@ the operator wanted something simpler: a server that works through authorized
 work one thing at a time. Chains, it turned out, mostly worked around not having
 a server that picks the next run.
 
-So in November the chain went (`f817535`). There is now one survey, in a root
-project called `_cabinet` that stands for the bureaucracy itself (`04637eb`).
-It reads every project, names one `next` run with a reason, and the harness
-rides that run and nothing else. The next sweep picks again. Order is
-recomputed every time and never stored; a dependency between runs is a
-sentence on the blocked run's canvas, and the survey is its reader. What that
-costs is throughput: a survey before every run. What it buys is that nothing
-has to be hand-sequenced.
+In November 2026 the chain went (`f817535`). One survey in the root project
+`_cabinet` stood for the bureaucracy itself (`04637eb`). It read every
+project, named one `next` run with a reason, and the harness rode that run.
+The next sweep chose again. A dependency was a sentence on the blocked run's
+canvas for the survey to read. Recomputing order spared the operator from
+sequencing the work by hand and cost a survey before every run.
 
 The typed grammar shrank with it. The three-bang rung existed to ride a chain,
 so with no chains it had nothing left to say. `!!` is the ship gesture now, and
@@ -301,13 +304,16 @@ an old `!!!` typed at the prompt is read as `!!` (`e448159`).
 The rest of November filled in what one survey needed to be steerable from
 outside a terminal:
 
-- **The pulse keeps intents.** It writes each intent's status, links the runs
-  that serve it, and may open or close an outcome-shaped intent when it can
-  show the case (`5c2b581`, `c2dd77e`). The operator writes direction; the
-  pulse keeps score.
-- **One MoE conversation.** Web and terminal share original exchanges and
-  explicit guarded handoffs. It replaces project-chat continuation and the
-  one-sweep pulse-note queue; their old records stay readable and inert.
+- **The pulse kept intents.** It wrote each intent's status, linked the
+  runs that served it and could open or close an outcome-shaped intent when
+  it could show the case (`5c2b581`, `c2dd77e`). The operator wrote
+  direction and the pulse kept score.
+- **One MoE conversation.** The web and terminal shared original exchanges
+  and explicit guarded handoffs. It replaced project-chat continuation and
+  the one-sweep pulse-note queue. Today new messages go to the [web
+  conversation](workflows.md#moe-conversation). The CLI can read [original
+  exchanges](reference.md#original-moe-exchanges) and [historical project
+  chats](reference.md#after-an-upgrade).
 - **Automatic work beside human sessions.** The heartbeat used to hold a project
   out of a tick while anything was live in it or after a human commit there. Now
   a human session holds only its own run, and the operator who wants the machine
@@ -319,17 +325,19 @@ outside a terminal:
 
 ## What we're still finding out
 
-The bars that decide what the machine does — is this work mechanical and
-bounded enough to open, is this run ready enough to ride, is this the one that
-should go next — are prose in a stage fragment, not thresholds in Go. That is on
-purpose, and it is also the open question. The only way to learn whether those
-bars are trustworthy is to let them pick real runs and watch what merges.
+In December 2026 the operator took back the ordering. The docket stores the
+work they have admitted in the order they want it done. The armed heartbeat
+picks eligible work mechanically, one start per tick. Review kept two
+judgments close to the work. It can link an open intent the run serves and
+nominate a judged chore whose condition the change meets. See
+[The Un-Changelist](un-changelist.md#a-queue-was-the-wrong-answer-twice) for
+why the survey went away and [Docket](workflows.md#docket) for today's
+procedure.
 
-By the count the level-4 intent keeps, the machine already opened most runs on
-its own in mid-August: eleven of the last thirteen. That is the first half of
-step 4. The second half — the operator steers by intent and monitors by
-exception, with no routine kicking left — is the live edge, and it is not yet
-shown.
+The level-4 intent recorded eleven machine-opened runs among the previous
+thirteen on August 17, 2026. That met the first half of step 4 at the time.
+The second half is still the open question. Can an operator steer by intent,
+monitor by exception and leave routine kicking to the clock?
 
 The bottleneck, as the table promised, has moved again. It is no longer
 attention, or review, or the backlog. It's judgment about what's worth doing —

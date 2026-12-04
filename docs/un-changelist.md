@@ -183,10 +183,9 @@ instead of asking a human to reproduce it in another surface (`robo-grooming`).
 
 Recorded order did not last either. A chain was consumed, but it was a list
 written down once and defended against a board that kept changing. In November
-2026 the chain verbs, edges and grooming went, and one survey now names the
-single next run each time it sweeps (`f817535`). Order is recomputed rather than
-stored, and a dependency between runs is a sentence on the waiting run's canvas
-that the survey reads.
+2026 the chain verbs, edges and grooming went, and one survey named the
+single next run on each sweep (`f817535`). The survey recomputed order each
+time and read dependencies as sentences on the waiting run's canvas.
 
 The survey did not last a month. Re-deriving the order each sweep meant an LLM
 turn deciding what the operator wanted next, a pulse project to hold its runs,
@@ -258,9 +257,9 @@ an operator who wants the machine quiet says so with a global pause that lives
 in the journal (`9beb54d`, `f548428`).
 
 What survived is explicit state the operator wrote: the docket, a pause, a hold
-on one run. The per-project mode went with the pulse; a project with nothing on
-the docket is already quiet. Inference about presence is cheap to build and impossible to
-check, and an unattended system needs something it can check.
+on one run. The per-project mode went with the pulse. An unattended system
+can check the state the operator wrote. Inference about presence is cheap to
+build and impossible to check.
 
 ## Trust did not come from adding another judge
 

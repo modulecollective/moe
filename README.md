@@ -21,13 +21,12 @@ three ideas:
    called the bureaucracy. You can stop, come back next week, see what
    happened, and undo it.
 3. **You choose how far it goes alone.** Run one stage and look at the result.
-   Or tell a run to ship itself. Or leave the server on overnight and let it
-   work through the ideas you marked as ready, one at a time.
+   Or tell a run to ship itself. Or put work on the docket for an armed
+   server to pick up later.
 
 MoE is for one person. There are no accounts and nothing is shared; [One
-operator, on purpose](#one-operator-on-purpose) says why. It is also built with
-itself: every change to MoE ships through these same stages, and most of them
-now start on their own.
+operator, on purpose](#one-operator-on-purpose) says why. MoE uses these same
+stages to ship its own changes.
 
 ## A Quick Taste
 
@@ -52,23 +51,26 @@ overhead becomes the default path. What still costs is coordination: opening
 work, handing context forward, checking progress, writing down the lessons
 that should shape the next run. So coordination is what MoE automates.
 
-Run `moe serve --dynamic` and leave it. Every few minutes it reads the docket,
-your one ordered list of what the machine may start, and rides the first entry
-that is free to go: a run waiting for its next stage, an idea to promote, a
-recurring chore that came due. It carries that one through build, review and
-ship, and then looks again. The `--dynamic` flag is your consent; plain `moe
-serve` runs the web UI and starts nothing on its own, and an empty docket starts
-nothing either. You can pause new automatic starts without stopping the server.
-[The docket](docs/workflows.md#docket) covers the list, and [the
-heartbeat](docs/workflows.md#the-heartbeat) covers the switches and what happens
-to work already under way.
+To leave an idea for later, capture it and put it on the docket.
+
+```sh
+moe idea new my-project/improve-import-errors
+moe docket add my-project/improve-import-errors
+```
+
+Run `moe serve --dynamic` to arm the heartbeat. Every few minutes it checks
+the docket and can start one eligible entry. It can promote a picked idea and
+carry the resulting run through its stages, subject to the docket's limits
+and the run's gates. Plain `moe serve` opens the web UI with the heartbeat
+unarmed. See [The docket](docs/workflows.md#docket) for order, limits and holds,
+and [The heartbeat](docs/workflows.md#the-heartbeat) for timing and pause.
 
 That is where the economics turn. Shape a few runs during the day, put the
-ones you want done on the docket in the order you want them, and step away. The server works through them one at a
-time on capacity your flat-rate subscription already pays for, and each run is
-still gated, committed and revertible in the morning. When a run needs your
-judgment, send it a sentence with `moe input add`, or from your phone through
-the web UI, and its next turn acts on it.
+ones you want done on the docket in the order you want them, and step away.
+The server uses capacity your flat-rate subscription already pays for, and
+each run is still gated, committed and revertible in the morning. When a
+run needs your judgment, send it a sentence with `moe input add` or from
+your phone through the web UI. Its next turn acts on it.
 
 ## Is It For You?
 
@@ -125,11 +127,12 @@ moe init
 moe project add <repo-url>
 ```
 
-`moe serve` is the home screen: a web board with every run, idea and chore,
-and the controls to steer them. MoE uses `claude` unless you choose otherwise.
-With only Codex installed, run `moe agent codex` once after `moe init`.
-[docs/reference.md](docs/reference.md#model-stylesheet) covers choosing a
-backend and model, and `moe help` lists every command.
+`moe serve` opens the web UI. Start on the Board for runs, ideas, the docket
+and the controls to steer work. Open a project hub to see its registered
+chores. MoE uses `claude` unless you choose otherwise. With only Codex
+installed, run `moe agent codex` once after `moe init`. The [model
+stylesheet](docs/reference.md#model-stylesheet) covers choosing a backend and
+model, and `moe help` lists every command.
 
 ## The Workflows
 
@@ -163,7 +166,7 @@ land them: a stage's per-turn commit picks all four up.
   Codex setup, shell completion, hooks/dev-env/secrets, and cleanup and
   recovery.
 - [docs/evolution.md](docs/evolution.md) — how MoE moved from supervised
-  sessions to work that finds, orders, and starts itself.
+  sessions to automatically riding the work you put in order.
 - [docs/un-changelist.md](docs/un-changelist.md) — what removed experiments
   taught MoE about services, workflows, queues, memory, and trust.
 

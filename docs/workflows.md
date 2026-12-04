@@ -19,6 +19,7 @@ back to `build` or `design`, not to decorate the ladder.
 
 ```sh
 moe sdlc new [--workspace <project>/<name>] [--agent <name>] [--seed] [--park|--ship] <project>/<slug>
+moe sdlc new [--workspace <project>/<name>] [--agent <name>] [--park|--ship] --from-idea <project>/<slug>
 moe sdlc design [--workspace <project>/<name>] [--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>
 moe sdlc build  [--workspace <project>/<name>] [--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>
 moe sdlc review [--workspace <project>/<name>] [--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>
@@ -143,13 +144,11 @@ blocking canvas, re-dispatch review, and repeat until review passes, the
 reviewer escalates, or the run's journal holds ten review turns. To escalate,
 the reviewer sets `"escalate":true` on a blocked gate and gives a short
 plain-text `"reason"` naming the blocker or decision. On escalation or at the
-cap, MoE parks and files a question shown by `moe input list`, serve's input
-page, the dash and Rex. The question is `Review stopped:` and the reason: the
-reviewer's on one line when supplied, generic escalation wording for older
-gates without one, or the cap reached. Where there is an answer box (the web
-run page, serve's input page) a hint beside it says what a reply does.
-Answering or adding any note releases one more review turn. You can also kick
-the run back by hand or close it.
+cap, MoE parks and files a question beginning `Review stopped:`. It gives
+the reviewer's reason on one line when supplied, a generic escalation reason
+for older gates, or the review cap. Read the question on the run page, the
+**Input** page or in `moe input list`. Answering or adding any note releases
+one more review turn. You can also kick the run back by hand or close it.
 
 Open the review canvas with `moe sdlc cat <project>/<run> review` for
 supporting evidence in **Findings** and **Rounds**. **Rounds** records
@@ -204,27 +203,24 @@ dirty tree — warns and leaves the run open. sdlc only.
 
 ### Seeing and steering a running run
 
-Every invocation that runs workflow work — a stage, the next-stage prompt, a
-kick, a CI repair, a push — serves a small live endpoint for its run while it
-owns it. The web board, and the note `moe run list` prints, append what that
-owner reports to the run's row, in brackets: `[agent running build 4m]`,
-`[waiting for operator]`, `[pause pending]`, `[handed off]`, `[owned · no live
-status]`. `moe control show <project>/<run>` prints the long form: owner and
-generation, phase and since when, why it is waiting, its continuation (`prompt`,
-`!`, `!!`), where it came from (a terminal, serve's local pty, Rex; the parent
-ride), its Rex block, any hold, the request log, and the exact command that
-returns to the last stage that ran. A reply proves the owner is alive, not that
-the agent is making progress, and an owner that does not answer is shown as
-unreachable — never as idle, and never as leave to start a replacement.
+The invocation that owns a run reports its live phase during a stage, a
+next-stage prompt, a ride, a CI repair or a push. The web Board shows the
+phase in the row's status line. `moe run list` uses bracketed owner notes
+such as `[agent running build 4m]`, `[waiting for operator]` and
+`[owned · no live status]`. `moe control show <project>/<run>` gives the
+owner and generation, phase and start time, wait reason, continuation
+(`prompt`, `!` or `!!`), host, parent ride, Rex block, any hold, request log
+and the command to return to the last stage. An owner that stops answering
+shows as unreachable. In Rex the live owner reports to its own pane and
+clears its status on exit. See [Rex Status](reference.md#rex-status).
 
-The shared board shows `blocked` beside a stage after an authored turn leaves
-its gate unready. Fresh templates and ready stages parked before their
-successor stay quiet. The badge describes automatic advancement, not who must
-act; explicit stage commands and controls keep their usual behavior. A
-confirmed live retry hides the previous badge until the owner returns to its
-next-stage decision or exits. An unreachable owner preserves the last authored
-result. Web run details and `moe control show` name the stage, gate problems and
-the canvas command for the explanation.
+The Board marks a stage **Blocked** after an authored turn leaves its gate
+unready. The badge describes automatic advancement. Fresh templates and
+ready stages parked before their successor stay quiet. A confirmed live
+retry hides the previous badge until the owner returns to its next-stage
+decision or exits. An unreachable owner preserves the last authored result.
+Web run details and `moe control show` name the stage, gate problems and the
+canvas command for the explanation.
 
 Use these controls to steer a stageful run (SDLC today) from the terminal or
 the run's web page. The web page's action bar keeps each control in the same
@@ -358,10 +354,11 @@ fixes it in the same turn. Hand edits bypass the gate; the tree is yours.
 
 ## Ideas
 
-Capture has to be cheaper than the thought is fleeting, or you lose the thought.
-`moe idea new` captures a note without launching an agent. Ideas await your
-triage. Putting one on the [docket](#docket) lets the heartbeat promote it to a
-run when its turn comes and ride it, preserving lineage in the journal.
+Capture has to be cheaper than the thought is fleeting, or you lose the
+thought. `moe idea new` captures a note without launching an agent. Ideas
+await your triage. Put one on the docket for later or promote it by hand
+with [`moe sdlc new --from-idea`](#sdlc) when you want a run now. See
+[The walk](#the-walk) for what happens to a docketed idea.
 
 `moe idea` is the cheap backlog surface:
 
@@ -380,21 +377,15 @@ interactive session on the idea's own document; add `--agent <name>` to run that
 one session on another backend without changing any stored setting. To read its
 transcript, run `moe idea log <project>/<slug>`. The session is document-only,
 with no project-source clone. Use the shared MoE view for questions across
-projects and `edit --chat` to sharpen one note. `moe sdlc new` accepts
-`--from-idea <project>/<slug>`, promoting the idea into a run and preserving
-lineage in the journal. `moe idea reopen <project>/<slug>` returns a directly
-closed idea to the backlog. It also reopens a promoted idea when its destination
-run has status `closed`.
+projects and `edit --chat` to sharpen one note. `moe idea reopen
+<project>/<slug>` returns a directly closed idea to the backlog. It also
+reopens a promoted idea when its destination run has status `closed`.
 
 `idea move` moves a committed idea between projects. Preserve or commit local
 files under the idea directory, including ignored drafts, before moving it.
 
-An idea on the docket is promoted under its own slug when the walk picks it,
-and the entry is rewritten to name the run. `to:design` on the entry gives it
-one headless design turn with the idea canvas as its brief, then the entry
-leaves and the run waits for you. Take an idea off the docket and it stays an
-open idea. Followups an agent files become ideas the same way, and wait for
-you to docket them.
+Followups an agent files become backlog ideas. See [Feedback
+Channels](concepts.md#feedback-channels).
 
 ## Intents
 
@@ -461,11 +452,10 @@ goal and some are tidying, and each one's own review judges it.
 Recurring maintenance otherwise lives in your memory or in a cron job you don't
 trust an agent to run unattended. A chore is standing intent instead: it turns
 recurring project maintenance into a run MoE knows how to open. A chore
-definition says what maintenance is due, when it becomes due, and which workflow
-run to open for it. MoE evaluates chores against the journal; `moe chore open`
-mints the seeded run, and the [heartbeat](#the-heartbeat) opens every
-mechanically due chore's run on its own and appends it to the
-[docket](#docket), where it rides in its project's order.
+definition says what maintenance is due, when it becomes due, and which
+workflow run to open for it. MoE evaluates chores against the journal and
+`moe chore open` mints the seeded run. See [Chores, reviews and a red
+branch](#chores-reviews-and-a-red-branch) for automatic openings.
 
 A chore is a directory under `projects/<project>/chores/<name>/` holding a
 `chore.json` of scheduler scalars and a `prompt.md` seed:
@@ -491,11 +481,10 @@ Those two are mechanical, compose with each other, and go due when the glob
 matches new merged work, the clock elapses, or the chore's own definition
 changes. **Judged** (`when`) is the third: some maintenance is due only when a
 judgment holds — "a landed change made this artifact lie" — which neither a glob
-nor a clock expresses. Write that condition as one line of prose and each run's review
-evaluates it against what that run landed, nominating the chore through its gate
-when it holds; the chore's run is then opened and appended to the docket. A judged chore is never mechanically due; `when` is exclusive with
-`trigger` and `cadence`, while `cooldown` composes with all three (on a judged
-chore it is the anti-flap on a judgment that over-fires).
+nor a clock expresses. Write the condition as one line of prose for
+[review to evaluate](#chores-reviews-and-a-red-branch). Use `when` on its own
+and use `trigger` and `cadence` for mechanical due-ness. `cooldown` works
+with all three and limits how often review can open the chore.
 
 Every family shares the same guards: a chore never goes due while it is cooling
 down or already has an open run.
@@ -561,14 +550,11 @@ tele/better-search to:design
 moe/spark
 ```
 
-An entry names an sdlc run that is in progress or pushed, or an open idea, as
-`<project>/<slug>`. Two modifiers follow it. `to:<stage>` stops the ride after
-that stage: `to:design` buys one headless design turn and then the entry
-leaves. `blocks` holds every entry below it, in every project, until it leaves.
-**Nothing is on the docket unless you put it there**, apart from the three
-things the harness appends on its own, each described below: a due mechanical
-chore's run, a judged chore a review nominated, and a red default branch's fix.
-An empty docket starts nothing.
+An entry names an in-progress or pushed SDLC run or an open idea as
+`<project>/<slug>`. Add `to:<stage>` to set a bound before the workflow's
+last stage, or `blocks` to hold every entry below it in every project until
+it leaves. You put work on the docket yourself or let the harness add it
+under the [automatic filing rules](#chores-reviews-and-a-red-branch).
 
 ```sh
 moe docket [list]                                      # each entry with its state and why
@@ -578,15 +564,17 @@ moe docket edit                                        # the whole file in $EDIT
 moe docket ride                                        # the clock's step, by hand: walk once and ride the pick
 ```
 
-Every write is one journal commit, and every write checks the content hash it
-read: two writers can't silently undo each other, and a stale web page or editor
-buffer is refused and shown the current file. A line that names nothing, a
-closed idea, a run of a workflow the machine does not ride, a `to:` that is not
-a stage before the last, or a duplicate is refused with its line number, and
-nothing is written. `moe docket edit` opens the docket with every run in
-progress, pushed run and open idea that is not on it listed below as
-commented-out lines, grouped. Deleting a `# ` puts one on, commenting a line out
-takes it off, and moving a line reorders.
+Repeat `moe docket add` for an existing entry to set its modifiers in place.
+Use `--before` to move it ahead of another entry. An identical update makes
+no commit. Each change writes one journal commit and checks the content hash
+it read, so a stale web form or editor buffer can be refused.
+
+`moe docket edit` opens the docket with undocketed in-progress runs, pushed
+runs and open ideas listed in groups of commented-out lines. Remove a
+`# ` to put an entry on, comment out a line to take it off, or move a line
+to reorder. The editor rejects repeated entries, unknown IDs, closed ideas,
+unsupported workflows and invalid stage bounds, with the offending line
+number.
 
 On the web, the Board's Docket section follows Active: each entry on one line
 with its state (none while it rides, since its status says so) and the status
@@ -625,17 +613,22 @@ it sits in the project's order.
 The floor is what holds a run whatever its place: an open session or live
 owner on it, an operator hold or handoff, a review loop that stopped and asked,
 a quota retry not yet due, the reap's tombstone after a dead turn (below), and
-a stage that closed with its gate blocked. That last park is read from the
-journal, so it holds across restarts, and a note or edit of yours on the run
-releases it for one more turn. A design that parked on a prerequisite it filed
-(below) is also released when that prerequisite settles.
+a stage that closed with its gate blocked. The journal preserves a gate
+park across restarts. A note or edit on the run with a commit timestamp
+later than the blocked turn releases it for one more turn. A design parked
+on a prerequisite it filed also resumes when that prerequisite settles.
+See [prerequisite filings](#chores-reviews-and-a-red-branch).
 
-A picked idea is promoted to an sdlc run under its own slug, and the entry is
-rewritten to name the run in the promote's own commit. Removing an unpicked
-idea's entry leaves the idea open. A picked run is ridden through its stages
-the way `!!` would, up to its `to:` if it has one, and the ride stops at the
-first gate that does not pass. A stage you already ran and passed is advanced
-rather than run again.
+Promotion of a picked idea allocates a new SDLC run ID and seeds its design
+from the idea canvas. The promotion commit rewrites the entry to that
+destination ID and keeps its modifiers. Removing an unpicked idea's entry
+leaves the idea open.
+
+A picked run rides through its stages the way `!!` would, stopping at the
+first gate that does not pass or at its `to:` bound. A stage you already ran
+and passed advances without another turn. With `to:design`, a passing
+design satisfies the bound and the entry leaves. A blocked design stays
+parked on the docket.
 
 ### Chores, reviews and a red branch
 
@@ -643,8 +636,8 @@ Three things append to the docket without you, each on rules you wrote or
 accepted:
 
 - **A due mechanical chore.** Before each walk, every mechanically due chore
-  gets its seeded run opened and appended, exactly as `moe chore open` would. It rides when it reaches the
-  front of its project.
+  gets its seeded run opened and appended, exactly as `moe chore open`
+  would. It rides when it reaches the front of its project.
 - **A judged chore a review nominated.** A review turn knows what the run
   landed, so its gate may name the project's judged chores whose `when` the
   change satisfies: `{"status":"ready","chores":["readme-sync"]}`. When the
@@ -662,10 +655,9 @@ accepted:
   green before the fix is picked, the entry is dropped and the idea closed. Any
   other project is not read.
 
-A review gate also records the open intent a run serves,
-`{"status":"ready","serves":"moe/level-up"}`. The link is written on the run in
-the review turn's own commit, beside that turn's edit to the intent's
-`status.md`; a closed or unknown intent holds the gate. See [Intents](#intents).
+An empty docket can acquire work when a mechanical chore comes due or the
+heartbeat finds a red default branch in a recently merged project. With
+nothing eligible after these checks, the heartbeat starts no stage.
 
 A prerequisite is filed only when it belongs to another project, should land
 whether or not the source does, or must produce evidence before the source's
@@ -693,34 +685,30 @@ moe input add moe/change-auth-defaults "The failing test is a known flake — sk
 moe input add moe/change-auth-defaults          # no text: reads stdin
 ```
 
-Saving a note writes one journal commit. On a docketed run parked at a gate,
-the note releases the park, and the next tick's walk can pick it. A note on a
-pushed run's PR can license one more CI repair (below). A note puts nothing on
-the docket and does not advance a stage.
+Saving a note writes one journal commit. It can release a [gate
+park](#the-walk) or license another [CI repair](#the-heartbeat). The next
+docket walk picks up eligible work.
 
-Delivery is once. A pending note reaches exactly one *successful* turn, then
-lives on the web run page as saved history. The canvas that turn writes is where
-durable direction is supposed to persist. A turn that fails marks nothing, so
-the next attempt redelivers.
+The Board marks a run with notes awaiting delivery **Input pending**. A note
+reaches exactly one successful turn, then lives on the run page as saved
+history. Save durable direction in the canvas that turn writes. A failed turn
+leaves the note pending for the next attempt.
 
-An open question appears on the dash as `· ask?` and in `moe input list`.
-The web side nav's **Input** entry carries the open count and leads to the
-`/input` queue, which has an answer box for each open question and lists the
-notes sent but not yet picked up. Answer there or use
-`moe input answer moe/change-auth-defaults "<prose>"`. The run's next turn gets
-the question and your answer as a pair. Each run can have one open question.
-While it is unanswered, turns see the question, proceed on their best judgment
-and note the call on the canvas.
+The Board marks a run with an open question **Question**. The web side nav's
+**Input** entry carries the open count and leads to the `/input` queue, with
+an answer box for each open question and a list of notes awaiting delivery.
+Use an answer box or `moe input answer moe/change-auth-defaults "<prose>"`.
+The next turn gets the question and answer as a pair. Each run can have one
+open question. While it is unanswered, turns see it, proceed on their best
+judgment and note the call on the canvas.
 
-A stopped review loop opens such a question on the run. Answering it or adding
-any note releases the review hold for one more turn. Once a later review
-passes its gate, it withdraws the still-unanswered question it saw, even if
-the run stops before push. The review canvas needs a ready verdict and a
-filled **Followups filed** section when that heading is present. The withdrawn
-question leaves the input queue and appears as **Withdrawn** in the run's
-input history. See [Blocked gates](#cascades-the-bang-vocabulary) for the
-recovery path. Input starts no agent and does not clear an explicit pause or
-handoff.
+If a later review passes its gate, it withdraws the still-unanswered
+question from the stopped review loop, even if the run stops before push.
+The review canvas needs a ready verdict and a filled **Followups filed**
+section when that heading is present. The withdrawn question leaves the
+input queue and appears as **Withdrawn** in the run's input history. See
+[Blocked gates](#cascades-the-bang-vocabulary) for the recovery path. Input
+starts no agent and does not clear an explicit pause or handoff.
 
 There is no dismiss verb. A question you'd rather not answer is discharged by
 answering it — "not relevant, proceed" is prose the next turn can read.
@@ -728,23 +716,23 @@ answering it — "not relevant, proceed" is prose the next turn can read.
 ### The heartbeat
 
 `moe serve --dynamic` arms the heartbeat. Every five minutes it reaps dead
-machine sessions, polls every recorded PR, reconciles the finished ones, merges
-green ones on the docket, reads default-branch CI for docketed projects, drops
-leaving entries and walks the docket. When the walk picks an entry, or a
-mechanical chore is due, it runs one `moe docket ride` and waits for it to
-finish before starting another. An explicit handoff from the [MoE
-conversation](#moe-conversation) can start a different run during the ride,
-subject to ordinary run ownership and gates. Stopping serve stops new rides. A
-ride hosted in Rex can finish after serve stops; Ctrl-C in its Rex block cancels
-it. [The server](reference.md#the-server-moe-serve) covers hosting.
+machine sessions, polls every recorded PR, reconciles finished PRs, checks
+for [automatic merges](#ship-route-and-merges), reads
+[default-branch CI](#chores-reviews-and-a-red-branch), drops leaving entries
+and walks the docket. When the walk picks an entry or a mechanical chore is
+due, the heartbeat runs one `moe docket ride` and waits for it to finish before
+starting another. An explicit [MoE conversation](#moe-conversation) handoff
+can start a different run during the ride, subject to ordinary run ownership
+and gates. Stopping serve stops new rides. A ride hosted in Rex can finish
+after serve stops. Ctrl-C in its Rex block cancels it. See
+[The server](reference.md#the-server-moe-serve) for hosting.
 
 `moe serve pause` pauses new docket rides across the bureaucracy until
 `moe serve unpause` clears it; `moe serve status` reports it. The commands work
 with serve stopped. Pausing an active pause is a no-op. On the web, every page's
 side nav shows "Rides paused" while it holds and links to `/serve`, where the
-**Docket rides** switch pauses and unpauses and reports a read error.
-Refresh observes remote writes. A stale web control refuses and shows current
-state.
+**Docket rides** switch pauses and unpauses and reports a read error. See
+[Model Stylesheet](reference.md#model-stylesheet) for settings revisions.
 
 A pause caps admission of new automatic rides: an already-admitted ride may
 finish. It does not stop current work, arm serve, change the docket or reset
@@ -801,8 +789,7 @@ only one claim; a claim made for a note alone spends the note, not the head's
 attempt. Quota deferral before the claim spends no attempt. Deferral after the
 claim stops the repair, keeps the claim spent, and requires operator recovery or
 fresh input. Unavailable checks are unknown, and successful, pending or
-cancelled checks do not nominate repair. A pushed run off the docket gets no
-repair and no automatic merge.
+cancelled checks do not nominate repair.
 
 The per-stage wait policy, its controls and exit codes are in [Subscription
 quota cooldown](reference.md#subscription-quota-cooldown). A ride whose stage
@@ -825,14 +812,14 @@ recovery itself neither advances nor ships it, and leaves no reap tombstone.
 If close refuses because there is no committed canvas change, recovery stamps a
 tombstone before abandoning the session so the run re-parks. The tombstone names
 the unfinished stage, the reap time (not the agent's exit time), and the
-abandoned branch tip. The board marks the row `· unfinished`; the run page and
-reap commit point to `moe <workflow> log <project>/<run> <stage>` for the
-recorded outcome, when available. Reaping alone does not establish why the turn
-stopped. Older turns may lack archived diagnostics; the abandoned tip may
-contain session evidence readable until Git GC prunes it. Archived diagnostics
-are retained separately. Other close failures leave the session in place for
-inspection and recovery; the log names `moe session resolve` and `moe session
-abandon`.
+abandoned branch tip. The Board marks the row **Unfinished**. Look on the run
+page and in the reap commit for `moe <workflow> log <project>/<run> <stage>`
+to read the recorded outcome, when available. Reaping alone does not
+establish why the turn stopped. Older turns may lack archived diagnostics,
+but the abandoned tip may contain session evidence readable until Git GC
+prunes it. Archived diagnostics are retained separately. Other close
+failures leave the session in place for inspection and recovery. The log
+names `moe session resolve` and `moe session abandon`.
 
 For an abandoned session, the tombstone is a brake as well as a record, and that
 is what keeps one refusal from costing a stage turn every tick: a headless
@@ -879,12 +866,14 @@ confirmed, MoE records the merge even when branch deletion is interrupted.
 Direct `moe sdlc push` and the push prompt's `m` and `p` choices keep
 foreground Git for longer transfers and credential entry.
 
-For a pushed run on the docket, the heartbeat merges its owned PR once its
-checks pass. Every check must be successful, neutral or skipped, with at least
-one success, on two consecutive ticks. The PR and clone must both be at the head
-MoE last shipped. Drafts, conflicts, pending notes, open sessions and operator
-holds block automatic merge. MoE uses the first method the repository allows of
-rebase, squash and merge. A refusal shows in the entry's docket reason (`is not
+An unpaused heartbeat can merge an owned PR when its pushed run is on the
+docket and the project's standing route is `pr`. A one-off `--pr` in a
+project set to `merge` leaves the PR for you to merge. Every check must be
+successful, neutral or skipped, with at least one success, on two consecutive
+ticks. The PR and clone must both be at the head MoE last shipped. Drafts,
+conflicts, pending notes, open sessions, live owners and operator holds block
+automatic merge. MoE uses the first method the repository allows of rebase,
+squash and merge. A refusal shows in the entry's docket reason (`is not
 merged: GitHub refused the merge: …`) and retries after 30 minutes. Take the
 run off the docket and its PR waits for you.
 
@@ -930,10 +919,8 @@ freely, tighten wording on evidence, reverse a stated bet only loudly, and
 treat compression as a valid edit. A stage that leaves the tree structurally
 broken — a dangling cross-reference, an empty doc — doesn't get to close on it.
 
-A twin edit a run can see but shouldn't make goes to `feedback/twin.md`, which
-harvests into an idea after each successful turn, with close as a backstop. See
-[concepts.md §Feedback Channels](concepts.md#feedback-channels) for how the
-twin steers future runs.
+File out-of-scope twin edits through [Feedback
+Channels](concepts.md#feedback-channels).
 
 ## Hooks
 
