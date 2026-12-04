@@ -74,7 +74,8 @@ hooks, chores or knowledge topics, can declare `ship: none` on build's
 `test.md` gate. Push closes the run without publishing it if the run branch
 is absent or has zero commits ahead of the default branch tip fetched from
 the registered project remote. If push finds commits ahead or cannot verify
-the count, it leaves the run open and reports the reason.
+the count, it leaves the run open and reports the reason. A malformed gate in
+`test.md` stops a fresh push on either route. Fix the build gate before retrying.
 
 `moe sdlc new --from-idea <project>/<slug>` promotes an idea into a run and
 seeds the design canvas from the idea body. `moe sdlc reopen <project>/<slug>`

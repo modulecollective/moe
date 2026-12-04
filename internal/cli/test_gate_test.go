@@ -439,9 +439,7 @@ func TestTestStageGateMissingCanvasIsUnsatisfied(t *testing.T) {
 }
 
 // TestTestGateShipNone drives the no-ship declaration reader. The field
-// only counts on a ready gate, only for the exact value "none", and
-// every unreadable shape reports false — push treats a true here as
-// permission to close the run and delete its sandbox.
+// only counts on a ready gate and malformed gates return an error.
 func TestTestGateShipNone(t *testing.T) {
 	gate := func(payload string) string {
 		return "# Test\n\n## Gate\n\n```json\n" + payload + "\n```\n\n## What was verified\n\nran tests\n"
@@ -450,25 +448,26 @@ func TestTestGateShipNone(t *testing.T) {
 		name string
 		body string
 		want bool
+		bad  bool
 	}{
-		{"ready and ship none", gate(`{"status":"ready","ship":"none"}`), true},
-		{"field order and spacing", gate(`{ "ship": "none", "status": "ready" }`), true},
-		{"ready without ship", gate(`{"status":"ready"}`), false},
-		{"ready with ship push", gate(`{"status":"ready","ship":"push"}`), false},
-		{"ready with empty ship", gate(`{"status":"ready","ship":""}`), false},
-		{"blocked with ship none", gate(`{"status":"blocked","ship":"none"}`), false},
-		{"ship none without status", gate(`{"ship":"none"}`), false},
-		{"malformed json", gate(`{"status":"ready","ship":`), false},
-		{"no gate section", "# Test\n\n## What was verified\n\nran tests\n", false},
-		{"unfilled skeleton", buildTestSkeleton, false},
+		{name: "ready and ship none", body: gate(`{"status":"ready","ship":"none"}`), want: true},
+		{name: "field order and spacing", body: gate(`{ "ship": "none", "status": "ready" }`), want: true},
+		{name: "ready without ship", body: gate(`{"status":"ready"}`)},
+		{name: "ready with ship push", body: gate(`{"status":"ready","ship":"push"}`), bad: true},
+		{name: "ready with empty ship", body: gate(`{"status":"ready","ship":""}`), bad: true},
+		{name: "blocked with ship none", body: gate(`{"status":"blocked","ship":"none"}`)},
+		{name: "ship none without status", body: gate(`{"ship":"none"}`), bad: true},
+		{name: "malformed json", body: gate(`{"status":"ready","ship":`), bad: true},
+		{name: "no gate section", body: "# Test\n\n## What was verified\n\nran tests\n"},
+		{name: "unfilled skeleton", body: buildTestSkeleton},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 			writeTestCanvas(t, root, md, tc.body)
-			if got := testGateShipNone(root, md); got != tc.want {
-				t.Fatalf("testGateShipNone = %v, want %v for canvas:\n%s", got, tc.want, tc.body)
+			if got, err := testGateShipNone(root, md); got != tc.want || (err != nil) != tc.bad {
+				t.Fatalf("testGateShipNone = (%v, %v), want declared=%v, error=%v for canvas:\n%s", got, err, tc.want, tc.bad, tc.body)
 			}
 		})
 	}
@@ -480,8 +479,8 @@ func TestTestGateShipNone(t *testing.T) {
 func TestTestGateShipNoneMissingCanvas(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
-	if testGateShipNone(root, md) {
-		t.Fatal("a missing test canvas must not read as a no-ship declaration")
+	if got, err := testGateShipNone(root, md); got || err != nil {
+		t.Fatalf("testGateShipNone = (%v, %v), want (false, nil) for a missing canvas", got, err)
 	}
 }
 

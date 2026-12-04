@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,16 +37,19 @@ nothing — the run's whole deliverable is bureaucracy commits
 // behaviour, whatever the branch looks like.
 var plainReadyGate = strings.Replace(noShipGate, `{"status":"ready","ship":"none"}`, `{"status":"ready"}`, 1)
 
+var malformedNoShipGate = strings.Replace(noShipGate, `"ship":"none"`, `"ship":"none","ship":null`, 1)
+
 // writeTestGate commits build's test.md into the run, the way a build
 // turn would. Committing matters: close refuses a dirty
 // bureaucracy tree, so a canvas left uncommitted would fail the close
 // for the wrong reason.
 func (f *pushFixture) writeTestGate(body string) {
 	f.t.Helper()
-	writeFile(f.t, filepath.Join(f.root, run.ContentFilePath(f.projectID, f.runID, "build", "test.md")), body)
-	gittest.Run(f.t, f.root, "add", run.ContentFilePath(f.projectID, f.runID, "build", "test.md"))
-	gittest.Run(f.t, f.root, "commit", "-m",
-		"work: update build\n\nMoE-Run: "+f.runID+"\nMoE-Document: build\n")
+	path := run.ContentFilePath(f.projectID, f.runID, "build", "test.md")
+	writeFile(f.t, filepath.Join(f.root, path), body)
+	gittest.Run(f.t, f.root, "add", path)
+	gittest.Run(f.t, f.root, "commit", "--only", "-m",
+		"work: update build\n\nMoE-Run: "+f.runID+"\nMoE-Document: build\n", "--", path)
 }
 
 // rewindBranchToDefault drops the fixture's feature commit so moe/<run>
@@ -325,26 +330,87 @@ func TestPushNoShipGateClosesRun(t *testing.T) {
 }
 
 func TestPushMalformedNoShipGateLeavesRunOpen(t *testing.T) {
-	f := newPushFixture(t)
-	f.rewindBranchToDefault()
-	f.writeTestGate(strings.Replace(noShipGate, `"ship":"none"`, `"ship":"none","ship":null`, 1))
-	args := []string{"sdlc", "push", f.projectID + "/" + f.runID}
-	head := gittest.HeadSHA(t, f.root)
-	refs := gittest.Output(t, f.origin, "show-ref")
-	out, errs, code := f.runInRoot(args...)
-	t.Logf("moe %v: exit %d: %s%s", args, code, out, errs)
-	if code != 1 || f.reloadRun().Status != run.StatusInProgress ||
-		gittest.HeadSHA(t, f.root) != head || gittest.Output(t, f.origin, "show-ref") != refs {
-		t.Fatal("malformed test gate closed or published the run")
-	}
-	if _, err := os.Stat(f.clonePath); err != nil {
-		t.Fatalf("sandbox missing after refusal: %v", err)
-	}
-	f.writeTestGate(noShipGate)
-	out, errs, code = f.runInRoot(args...)
-	t.Logf("moe %v: exit %d: %s%s", args, code, out, errs)
-	if code != 0 || f.reloadRun().Status != run.StatusClosed || !strings.Contains(out, "no project change to ship") {
-		t.Fatal("restamped test did not close the run")
+	for _, ship := range []string{"merge", "pr"} {
+		for _, ahead := range []string{"1", "0"} {
+			t.Run(ship+"/ahead="+ahead, func(t *testing.T) {
+				f := routeFixture(t, ship)
+				if ahead == "0" {
+					f.rewindBranchToDefault()
+				}
+				runRef := "refs/heads/" + f.branch
+				if got := gittest.Output(t, f.clonePath, "rev-list", "--count", f.originHead()+".."+runRef); got != ahead {
+					t.Fatalf("fixture is %s commits ahead, want %s", got, ahead)
+				}
+				f.writeReviewGate(readyPushReview)
+				f.writeTestGate(malformedNoShipGate)
+				hookLog := filepath.Join(t.TempDir(), "pre-push.log")
+				writeHookScript(t, f.root, f.projectID, "pre-push", "10-observe", fmt.Sprintf("#!/bin/sh\necho hook >> %q\n", hookLog))
+				ghLog := filepath.Join(t.TempDir(), "gh.log")
+				ghObserver := filepath.Join(t.TempDir(), "observe-gh")
+				writeFile(t, ghObserver, fmt.Sprintf("echo gh >> %q\n", ghLog))
+				t.Setenv("MOE_FAKE_GH_HOOK", ghObserver)
+
+				id := f.projectID + "/" + f.runID
+				args := []string{"sdlc", "push", id}
+				head := gittest.HeadSHA(t, f.root)
+				refs := gittest.Output(t, f.origin, "show-ref")
+				cloneHead := gittest.HeadSHA(t, f.clonePath)
+				assertRefusal := func(invocation, out, errs string, code int) {
+					t.Helper()
+					t.Logf("%s exit %d\n%s%s", invocation, code, out, errs)
+					if f.reloadRun().Status != run.StatusInProgress || gittest.HeadSHA(t, f.root) != head ||
+						gittest.Output(t, f.origin, "show-ref") != refs {
+						t.Error("malformed test gate changed the run status, journal HEAD or remote refs")
+					}
+					if code != 1 || !strings.Contains(errs, "invalid test gate for "+id) ||
+						!strings.Contains(errs, `duplicate gate field "ship"`) {
+						t.Fatalf("expected a test gate refusal, got exit %d: %s", code, errs)
+					}
+					if gittest.HeadSHA(t, f.clonePath) != cloneHead {
+						t.Fatal("malformed test gate changed the clone HEAD")
+					}
+					if len(readLogLines(hookLog)) != 0 || len(readLogLines(ghLog)) != 0 {
+						t.Fatal("malformed test gate reached pre-push hooks or gh")
+					}
+				}
+				out, errs, code := f.runInRoot(args...)
+				assertRefusal("moe "+strings.Join(args, " "), out, errs, code)
+
+				if ahead == "0" {
+					f.writeTestGate(noShipGate)
+					out, errs, code = f.runInRoot(args...)
+					t.Logf("retry moe %s exit %d\n%s%s", strings.Join(args, " "), code, out, errs)
+					if code != 0 || f.reloadRun().Status != run.StatusClosed ||
+						!strings.Contains(out, "no project change to ship") ||
+						gittest.Output(t, f.origin, "show-ref") != refs {
+						t.Fatal("restamped test did not close the run without publishing")
+					}
+					return
+				}
+
+				out, errs, code = f.runInRoot("sdlc", "push", "--force", id)
+				assertRefusal("moe sdlc push --force "+id, out, errs, code)
+				var cascadeOut, cascadeErr bytes.Buffer
+				code = dispatchCascade("!!", "push", f.root, f.reloadRun(), &cascadeOut, &cascadeErr)
+				assertRefusal("dispatchCascade(!!, push, "+id+")", cascadeOut.String(), cascadeErr.String(), code)
+
+				mainBefore := f.originHead()
+				f.writeTestGate(plainReadyGate)
+				out, errs, code = f.runInRoot(args...)
+				t.Logf("retry moe %s exit %d\n%s%s", strings.Join(args, " "), code, out, errs)
+				if code != 0 || len(readLogLines(hookLog)) != 1 {
+					t.Fatal("restamped test did not pass pre-push and ship")
+				}
+				if ship == "merge" {
+					if f.reloadRun().Status != run.StatusMerged || f.originHead() != f.tipSHA || f.originHasRef(runRef) {
+						t.Fatal("restamped test did not merge the run tip")
+					}
+				} else if f.reloadRun().Status != run.StatusPushed || f.originHead() != mainBefore ||
+					gittest.Output(t, f.origin, "rev-parse", runRef) != f.tipSHA || !strings.Contains(out, "opened PR: ") {
+					t.Fatal("restamped test did not publish the run tip and record the PR")
+				}
+			})
+		}
 	}
 }
 

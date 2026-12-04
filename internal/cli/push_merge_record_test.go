@@ -138,6 +138,7 @@ func TestPushResumesStrandedMergeRecord(t *testing.T) {
 	}
 	resources.assertRetained(t)
 	lift()
+	f.writeTestGate(malformedNoShipGate)
 
 	// ...and resume outside one. The consent below can only have come
 	// from the persisted message, not from this invocation.
@@ -145,6 +146,7 @@ func TestPushResumesStrandedMergeRecord(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("resume: exit=%d\nstdout=%s\nstderr=%s", code, stdout, stderr)
 	}
+	t.Logf("retry moe sdlc push %s/%s exit %d\n%s%s", f.projectID, f.runID, code, stdout, stderr)
 	resources.assertReleased(t)
 	if strings.Contains(stdout, "already merged") {
 		t.Fatalf("resume printed the already-merged lie:\n%s", stdout)

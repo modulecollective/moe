@@ -450,7 +450,7 @@ func TestRepairClaimChild(t *testing.T) {
 }
 
 func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
-	for _, state := range []string{"OPEN", "CLOSED", "MOVED", "LOST_REPLY"} {
+	for _, state := range []string{"OPEN", "CLOSED", "MOVED", "LOST_REPLY", "MALFORMED_TEST_GATE"} {
 		t.Run(state, func(t *testing.T) {
 			f := newPushFixture(t)
 			t.Chdir(f.root)
@@ -469,6 +469,7 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 			gittest.Run(t, f.clonePath, "remote", "set-url", "origin", f.origin)
 			gittest.Run(t, f.clonePath, "push", "-u", "origin", f.branch)
 			mainBefore := gittest.Output(t, f.origin, "rev-parse", "refs/heads/main")
+			refsBefore := gittest.Output(t, f.origin, "show-ref")
 			p := redPR(md.Project+"/"+md.ID, f.tipSHA)
 			current := p
 			stubPRChecks(t, &current)
@@ -481,6 +482,7 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 				transferLog = installPushGitShim(t, f, "leased")
 			}
 			var stages []string
+			var reviewHead string
 			prev := runStageSession
 			runStageSession = func(projectID, runID, doc string, opts stageSessionOpts, _, _ io.Writer) int {
 				stages = append(stages, doc)
@@ -512,6 +514,12 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 				writeContent(t, f.root, projectID, runID, doc, body)
 				gittest.Run(t, f.root, "add", run.ContentPath(projectID, runID, doc))
 				gittest.Run(t, f.root, "commit", "-m", "x\n\n"+trailers.Block{Project: projectID, Run: runID, Document: doc, Kind: trailers.KindTurn, Workflow: sdlcWorkflow, Consent: "dynamic"}.String())
+				if state == "MALFORMED_TEST_GATE" && doc == "review" {
+					// Invalidate the test gate after repair has passed its
+					// build gate so the review-to-push handoff must catch it.
+					f.writeTestGate(malformedNoShipGate)
+					reviewHead = gittest.HeadSHA(t, f.root)
+				}
 				return 0
 			}
 			t.Cleanup(func() { runStageSession = prev })
@@ -525,6 +533,16 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 				if remoteHead == f.tipSHA {
 					t.Fatal("existing branch was not updated")
 				}
+			} else if state == "MALFORMED_TEST_GATE" {
+				if code != 1 || !slices.Equal(stages, []string{"build", "review"}) ||
+					!strings.Contains(log.String(), `duplicate gate field "ship"`) ||
+					!strings.Contains(log.String(), "push: invalid test gate") {
+					t.Fatalf("code=%d stages=%v log=%s", code, stages, &log)
+				}
+				if gittest.HeadSHA(t, f.root) != reviewHead || gittest.Output(t, f.origin, "show-ref") != refsBefore {
+					t.Fatal("malformed test gate changed the journal or remote refs after review")
+				}
+				t.Logf("driveCIRepair(%s) exit %d\n%s", p.Run, code, &log)
 			} else if state == "LOST_REPLY" {
 				if code != 1 || !slices.Equal(stages, []string{"build", "review"}) ||
 					!strings.Contains(log.String(), "PR branch updated, reply withheld") ||

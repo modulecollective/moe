@@ -65,18 +65,27 @@ func committedReviewGate(root string, md *run.Metadata) (stageGate, bool, error)
 // bureaucracy-only run (a knowledge topic, canvas prose, twin feedback)
 // into close instead of refusing "nothing to push".
 //
-// The declaration belongs to test.md alone and requires a ready gate.
-// Ambiguous layout or a missing or malformed gate grants no close.
-func testGateShipNone(root string, md *run.Metadata) bool {
+// A missing canvas or Gate heading carries no shipment instruction.
+// A present malformed gate or failed read must stop fresh shipment.
+func testGateShipNone(root string, md *run.Metadata) (bool, error) {
 	if _, err := run.Canvases(root, md.Project, md.ID, "build"); err != nil {
-		return false
+		return false, err
 	}
 	body, err := os.ReadFile(filepath.Join(root, run.ContentFilePath(md.Project, md.ID, "build", "test.md")))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, err
 	}
 	gate, err := parseStageGate(string(body), "build", "test.md")
-	return err == nil && gate.Status == "ready" && gate.Ship == "none"
+	if errors.Is(err, errNoStageGate) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return gate.Status == "ready" && gate.Ship == "none", nil
 }
 
 // parseTestCanvasSections splits a markdown canvas keyed by `## ` H2

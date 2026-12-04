@@ -240,8 +240,8 @@ func TestCloseGateDoesNotMisfireThroughExistingReaders(t *testing.T) {
 	if ok, err := testFileStamped(root, md); err != nil || ok {
 		t.Fatalf("testFileStamped = (%v, %v), want (false, nil) — a close gate must not advance", ok, err)
 	}
-	if testGateShipNone(root, md) {
-		t.Fatal("a close gate must not read as ship:none")
+	if ok, err := testGateShipNone(root, md); ok || err != nil {
+		t.Fatalf("testGateShipNone = (%v, %v), want (false, nil) for a close gate", ok, err)
 	}
 }
 

@@ -330,7 +330,11 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		return 1, nil
 	}
 
-	shipNone := testGateShipNone(root, md)
+	shipNone, err := testGateShipNone(root, md)
+	if err != nil {
+		moePrintf(stderr, "push: invalid test gate for %s/%s (build test.md): %v\n", md.Project, md.ID, err)
+		return 1, nil
+	}
 	if !shipNone {
 		reviewPath := filepath.Join(root, run.ContentPath(md.Project, md.ID, "review"))
 		review, err := os.ReadFile(reviewPath)

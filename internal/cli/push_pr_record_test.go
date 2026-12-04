@@ -180,6 +180,7 @@ func TestPushResumesPRRecordBeforeSynthesisOrGitHub(t *testing.T) {
 		t.Fatal("forced push should publish the PR head and leave the PR record pending")
 	}
 	lift()
+	f.writeTestGate(malformedNoShipGate)
 	defer withRideMode(rideNone)()
 	synthBefore := *f.synthCalls
 	ghBefore := f.ghCalls(t)
@@ -188,6 +189,7 @@ func TestPushResumesPRRecordBeforeSynthesisOrGitHub(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("resume: exit=%d\nstdout=%s\nstderr=%s", code, stdout, stderr)
 	}
+	t.Logf("retry moe sdlc push %s/%s exit %d\n%s%s", f.projectID, f.runID, code, stdout, stderr)
 	if !strings.Contains(stdout, "recorded PR: "+f.url) {
 		t.Fatalf("resume stdout missing URL:\n%s", stdout)
 	}
