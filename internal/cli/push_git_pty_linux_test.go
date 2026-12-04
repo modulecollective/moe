@@ -161,6 +161,7 @@ esac
 exec 9>"$PUSH_TEST_INTERRUPT_LOCK"
 flock -xn 9 || exit 1
 exec 8>"$PUSH_TEST_INTERRUPT_RELEASE"
+echo "$$" >"$PUSH_TEST_INTERRUPT_READY.pid"
 : >"$PUSH_TEST_INTERRUPT_READY"
 exec flock -x -w 30 8
 `)
@@ -207,8 +208,61 @@ read -r old_oid new_oid ref
 			case "pr-create-parent":
 				interrupt.parentOnly = true
 			}
+			var tracer *gittest.ExitTracer
+			if tc.signal == syscall.SIGHUP && tc.transfer == "before-fast-forward" {
+				// Force the ordering the race needs: hold the gated hook at its
+				// exit event, after the group kill and after its Git leader is
+				// reaped, while it still holds the helper lock.
+				var leader int
+				interrupt.beforeHangup = func() {
+					raw, err := os.ReadFile(ready + ".pid")
+					if err != nil {
+						t.Fatal(err)
+					}
+					pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+					if err != nil || pid <= 0 {
+						t.Fatalf("invalid helper pid %q", raw)
+					}
+					if leader, err = gittest.ProcessGroup(pid); err != nil {
+						t.Fatal(err)
+					}
+					tracer = gittest.TraceExit(t, pid)
+				}
+				interrupt.beforeContention = func() {
+					status, err := tracer.WaitStopped(10 * time.Second)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !status.Signaled() || status.Signal() != syscall.SIGKILL {
+						t.Fatalf("helper exit status %v, want the group SIGKILL", status)
+					}
+					if err := gittest.WaitGone(leader, 5*time.Second); err != nil {
+						t.Fatalf("Git leader not reaped: %v", err)
+					}
+					heldUntil := time.Now().Add(2 * time.Second)
+					for time.Now().Before(heldUntil) {
+						owner, err := runowner.Acquire(f.root, f.projectID, f.runID)
+						if err == nil {
+							defer owner.Release()
+							requireHelperStopped()
+							t.Fatal("run guard was free while the Git helper was still exiting")
+						}
+						if _, busy := errors.AsType[*runowner.BusyError](err); !busy {
+							t.Fatalf("acquire run guard while the helper exits: %v", err)
+						}
+						time.Sleep(10 * time.Millisecond)
+					}
+					t.Logf("Git leader %d reaped, helper held at exit (%v), run guard busy for 2s", leader, status)
+					if err := tracer.Release(); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
 			if tc.signal == syscall.SIGHUP {
 				interrupt.afterHangup = func() {
+					if interrupt.beforeContention != nil {
+						interrupt.beforeContention()
+					}
 					// Contend for the run guard immediately after hangup,
 					// while the hook is still gated and MoE may still be exiting.
 					deadline := time.Now().Add(5 * time.Second)
@@ -302,11 +356,13 @@ func writeExecutable(t *testing.T, path, contents string) {
 }
 
 type pushPTYInterrupt struct {
-	ready        string
-	signal       syscall.Signal
-	afterHangup  func()
-	childPIDFile string
-	parentOnly   bool
+	ready            string
+	signal           syscall.Signal
+	beforeHangup     func()
+	beforeContention func()
+	afterHangup      func()
+	childPIDFile     string
+	parentOnly       bool
 }
 
 func drivePushPTY(t *testing.T, mode, key string, interrupt pushPTYInterrupt) string {
@@ -432,6 +488,9 @@ func drivePushPTY(t *testing.T, mode, key string, interrupt pushPTYInterrupt) st
 			}
 			switch interrupt.signal {
 			case syscall.SIGHUP:
+				if interrupt.beforeHangup != nil {
+					interrupt.beforeHangup()
+				}
 				if err := master.Close(); err != nil {
 					t.Fatal(err)
 				}

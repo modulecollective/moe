@@ -230,7 +230,9 @@ func CombinedContext(ctx context.Context, dir string, args ...string) (string, e
 }
 
 // CombinedHeadless bounds an unattended Git command. It detaches from the
-// controlling terminal and disables interactive credential fallbacks.
+// controlling terminal and disables interactive credential fallbacks. On
+// Linux a cancelled call returns only after Git's process group has exited
+// (see runHeadless).
 func CombinedHeadless(ctx context.Context, dir string, args ...string) (string, error) {
 	out, _, err := execGitLimited(ctx, dir, args, true, true, readRetryCap, 0, nil)
 	return strings.TrimSpace(string(out)), err
@@ -257,7 +259,9 @@ func Stream(dir string, stdout, stderr io.Writer, args ...string) error {
 
 // StreamContext runs Git once with both outputs live. A cancellable context
 // detaches the transfer, disables interactive credential fallbacks and leaves
-// stdin disconnected. A background context retains Stream's foreground terminal and stdin.
+// stdin disconnected; on Linux a cancelled transfer returns only after Git's
+// process group has exited (see runHeadless). A background context retains
+// Stream's foreground terminal and stdin.
 func StreamContext(ctx context.Context, dir string, stdout, stderr io.Writer, args ...string) error {
 	if err := refuseCommitWhilePaused(dir, args); err != nil {
 		return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
@@ -269,7 +273,7 @@ func StreamContext(ctx context.Context, dir string, stdout, stderr io.Writer, ar
 	}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	err := cmd.Run()
+	err := runGit(ctx, cmd, ctx.Done() != nil)
 	if Hook != nil {
 		Hook(dir, args, time.Since(start), err)
 	}
@@ -298,6 +302,16 @@ func gitCommand(ctx context.Context, dir string, args []string, headless bool, e
 		cmd.WaitDelay = waitDelay
 	}
 	return cmd
+}
+
+// runGit runs a command gitCommand prepared. A headless run's completion
+// includes the exit of Git's process group after a cancel (see runHeadless),
+// so a caller that unlocks after Git returns never races a dying helper.
+func runGit(ctx context.Context, cmd *exec.Cmd, headless bool) error {
+	if headless {
+		return runHeadless(ctx, cmd)
+	}
+	return cmd.Run()
 }
 
 // execGit runs Git with captured output. combined==true shares
@@ -343,7 +357,7 @@ func execGitLimited(ctx context.Context, dir string, args []string, combined, he
 			cappedErr = &cappedWriter{dst: &errBuf, remaining: limit, cancel: cancel}
 			cmd.Stdout, cmd.Stderr = cappedOut, cappedErr
 		}
-		err = cmd.Run()
+		err = runGit(attemptCtx, cmd, headless)
 		cancel()
 		if limit > 0 && (cappedOut.exceeded || cappedErr.exceeded) {
 			err = errors.New("inspection output limit exceeded")
