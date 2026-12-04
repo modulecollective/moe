@@ -241,8 +241,7 @@ func TestReviewLoopInProcessBound(t *testing.T) {
 	}
 }
 
-// TestReviewGateEscalateParse: escalate is read only on a blocked gate,
-// and never changes what the status-only readers see.
+// TestReviewGateEscalateParse checks the first blocked gate and reason.
 func TestReviewGateEscalateParse(t *testing.T) {
 	withReason := reviewCanvasWithReason(reviewReasonJSON)
 	quotedGate := "\n## Quoted prior review\n\n````markdown\n" + reviewCanvasWithReason(`"An older blocker."`) + "````\n"
@@ -319,8 +318,8 @@ func TestSpentReviewAsksTheOperator(t *testing.T) {
 		{name: "no punctuation", canvas: reviewCanvasWithReason(`"Choose a retry policy"`), prior: 1, reason: "the reviewer escalated — Choose a retry policy", endMark: "."},
 		{name: "legacy", canvas: escalatedReviewCanvas, prior: 1, reason: legacyEscalation, endMark: "."},
 		{name: "blank", canvas: reviewCanvasWithReason(`" \n\t "`), prior: 1, reason: legacyEscalation, endMark: "."},
-		{name: "null", canvas: reviewCanvasWithReason("null"), prior: 1, reason: legacyEscalation, endMark: "."},
-		{name: "wrong type", canvas: reviewCanvasWithReason(`{"blocker":"duplicate invoice"}`), prior: 1, reason: legacyEscalation, endMark: "."},
+		{name: "null", canvas: reviewCanvasWithReason("null"), prior: maxReviewTurns},
+		{name: "wrong type", canvas: reviewCanvasWithReason(`{"blocker":"duplicate invoice"}`), prior: maxReviewTurns},
 		{name: "cap", canvas: blockedReviewCanvas, prior: maxReviewTurns, reason: "review has run 10 times (cap 10)", endMark: "."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -336,6 +335,12 @@ func TestSpentReviewAsksTheOperator(t *testing.T) {
 				t.Fatalf("code=%d kicks=%d steps=%v, want a park with no kickback; stderr=%q", code, len(*kicks), steps, stderr)
 			}
 			open := openPings(t, root, md)
+			if tc.reason == "" {
+				if len(open) != 0 || !strings.Contains(stderr, "review gate not satisfied; parked at review") {
+					t.Fatalf("malformed gate: open pings = %+v, stderr=%q", open, stderr)
+				}
+				return
+			}
 			if len(open) != 1 {
 				t.Fatalf("open pings = %+v, want one; stderr=%q", open, stderr)
 			}

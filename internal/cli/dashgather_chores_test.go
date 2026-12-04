@@ -16,6 +16,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
+	"github.com/modulecollective/moe/internal/trailers"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
@@ -26,9 +27,15 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 	root := newMoeHome(t)
 	trailerstest.SeedProject(t, root, "alpha")
 	trailerstest.SeedProject(t, root, "beta")
-	trailerstest.SeedRun(t, root, "alpha", "linked", "sdlc", run.StatusInProgress)
 	trailerstest.SeedRun(t, root, "alpha", "idea", "idea", run.StatusInProgress)
 	now := time.Now().UTC().Truncate(time.Second)
+	atTime(t, now.Add(-8*time.Hour), func() {
+		if _, err := run.New(root, "alpha", run.Options{
+			ID: "linked", Workflow: "sdlc", Trailers: trailers.Block{Chore: "alpha/linked"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	write := func(rel, body string) {
 		t.Helper()
 		p := filepath.Join(root, rel)
@@ -57,7 +64,6 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 	gittest.Run(t, root, "add", "-A")
 	stamp := now.Add(-48 * time.Hour).Format(time.RFC3339)
 	gittest.RunWithEnv(t, root, []string{"GIT_AUTHOR_DATE=" + stamp, "GIT_COMMITTER_DATE=" + stamp}, "commit", "-m", "register chores")
-	trailerstest.CommitTrailer(t, root, "open chore run", "MoE-Project: alpha\nMoE-Run: linked\nMoE-Chore: alpha/linked", now.Add(-8*time.Hour))
 	for _, name := range []string{"idle", "cooling", "expired", "linked"} {
 		trailerstest.CommitTrailer(t, root, "skip chore", "MoE-Chore-Skipped: alpha/"+name, now.Add(-6*time.Hour))
 	}
