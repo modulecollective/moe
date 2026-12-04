@@ -566,15 +566,15 @@ moe docket ride                                        # the clock's step, by ha
 
 Repeat `moe docket add` for an existing entry to set its modifiers in place.
 Use `--before` to move it ahead of another entry. An identical update makes
-no commit. Each change writes one journal commit and checks the content hash
-it read, so a stale web form or editor buffer can be refused.
+no commit. Each change writes one journal commit. Saving from the web or
+the editor checks the docket hash seen at open and refuses a stale edit.
 
 `moe docket edit` opens the docket with undocketed in-progress runs, pushed
 runs and open ideas listed in groups of commented-out lines. Remove a
 `# ` to put an entry on, comment out a line to take it off, or move a line
-to reorder. The editor rejects repeated entries, unknown IDs, closed ideas,
-unsupported workflows and invalid stage bounds, with the offending line
-number.
+to reorder. The editor rejects duplicate entries anywhere in the file. For
+new entries or changed modifiers, it also rejects unknown IDs, closed ideas,
+unsupported workflows and invalid stage bounds. Errors include line numbers.
 
 On the web, the Board's Docket section follows Active: each entry on one line
 with its state (none while it rides, since its status says so) and the status
