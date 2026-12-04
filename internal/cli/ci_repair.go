@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/journal"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
@@ -29,107 +33,180 @@ func repairEvidence(prs []ownedPRChecks, key string) (ownedPRChecks, bool) {
 	return ownedPRChecks{}, false
 }
 
-// This predicate is shared by the docket walk, the ride and the locked
-// claim. It does not authorize execution without a live GitHub recheck.
-func ciRepairEligibility(sc *boardScan, p ownedPRChecks) ([]int, string) {
-	return ciRepairEligibilityExcept(sc, p, "")
+type repairDecision struct {
+	ids       []int
+	hold      string
+	exhausted bool
+	noWork    bool
 }
 
-func ciRepairEligibilityExcept(sc *boardScan, p ownedPRChecks, ownBranch string) ([]int, string) {
+var ciRepairNow = time.Now
+
+// The docket and the locked claim use the same eligibility decision.
+func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repairDecision {
 	md := sc.byKey[p.Run]
 	if md == nil || md.Workflow != sdlcWorkflow || md.Status != run.StatusPushed || sc.idx.PRURL[p.Run] != p.PR {
-		return nil, "run is no longer a pushed sdlc run with this recorded PR"
+		return repairDecision{hold: "run is no longer a pushed sdlc run with this recorded PR"}
 	}
 	if p.Error != "" || p.State != "OPEN" || p.Head == "" {
-		return nil, "PR is not open or could not be read"
+		return repairDecision{hold: "PR is not open or could not be read"}
 	}
-	fresh, spent, err := ciRepairSpent(sc, md, p)
-	if err != nil {
-		return nil, "could not read operator input: " + err.Error()
-	}
-	// A follow-up needs something to follow: a failure on an unspent head,
-	// or an operator note no claim has used.
-	if !p.actionable() && len(fresh) == 0 {
-		return nil, "PR has no current actionable failure and no unused operator note"
-	}
-	if spent {
-		return nil, "CI repair attempt already spent for this head; add a fresh operator note to retry"
-	}
-	if !sc.docketed[p.Run] {
-		return nil, "run is not on the docket"
-	}
-	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[p.Run]); why != "" {
-		return nil, "is held — " + why
-	}
-	// A repair that stopped at quota journals a deferral and yields. The
-	// walk and the repair's own re-ask must both hold it, or every tick
-	// picks it again and nothing else on the docket rides.
-	if hold := quotaWaitHold(sc, md); hold != "" {
-		return nil, hold
-	}
-	if stage := openSessionStageExcept(sc.root, md, ownBranch); stage != "" {
-		return nil, "run has an open session at " + stage
-	}
-	if hold := runOwnerHold(sc.local, md); hold != "" {
-		return nil, "run " + hold
-	}
-	if hold := controlHoldPhrase(sc.root, md); hold != "" {
-		return nil, "run " + hold
-	}
-	return fresh, ""
-}
-
-// ciRepairSpent is the durable half of eligibility: the journal's claims
-// for this PR head and the run's unspent pending notes. A note-only claim
-// spends its note ids, not the head's one CI attempt. Nothing here
-// changes without a journal commit, so a spent head stays held across
-// ticks and restarts until a note or a new head arrives.
-func ciRepairSpent(sc *boardScan, md *run.Metadata, p ownedPRChecks) (fresh []int, spent bool, err error) {
 	f, err := input.Load(sc.root, md.Project, md.ID)
 	if err != nil {
-		return nil, false, err
+		return repairDecision{hold: "could not read operator input: " + err.Error()}
 	}
-	used := map[int]bool{}
-	attempted := false
-	for _, a := range sc.idx.CIRepairAttempts[p.Run] {
-		if a.PR == p.PR && a.Head == p.Head && !a.Note {
-			attempted = true
-		}
-		for _, id := range a.InputIDs {
-			used[id] = true
-		}
-	}
+	history := ciRepairHistory(sc.idx.CIRepairAttempts[p.Run], p.PR)
+	var fresh []int
 	for _, e := range f.Pending() {
-		if !used[e.ID] {
+		if !history.used[e.ID] {
 			fresh = append(fresh, e.ID)
 		}
 	}
-	return fresh, attempted && len(fresh) == 0, nil
+	failing := p.actionable()
+	if !failing && len(fresh) == 0 {
+		return repairDecision{noWork: true, hold: "PR has no current actionable failure and no unused operator note"}
+	}
+	if !sc.docketed[p.Run] {
+		return repairDecision{hold: "run is not on the docket"}
+	}
+	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[p.Run]); why != "" {
+		return repairDecision{hold: "is held — " + why}
+	}
+	if hold := quotaWaitHold(sc, md); hold != "" {
+		return repairDecision{hold: hold}
+	}
+	if stage := openSessionStageExcept(sc.root, md, ownBranch); stage != "" {
+		return repairDecision{hold: "run has an open session at " + stage}
+	}
+	if hold := runOwnerHold(sc.local, md); hold != "" {
+		return repairDecision{hold: "run " + hold}
+	}
+	if hold := controlHoldPhrase(sc.root, md); hold != "" {
+		return repairDecision{hold: "run " + hold}
+	}
+
+	if !failing {
+		return repairDecision{ids: fresh}
+	}
+	if len(fresh) == 0 {
+		setting, err := project.ReadCIRepairLimit(sc.root, md.Project)
+		if err != nil {
+			return repairDecision{hold: "could not read the CI repair limit: " + err.Error()}
+		}
+		park := history.latest.Park
+		if !history.latest.Bounded && !history.latest.Note && history.latest.Head == p.Head {
+			park = "legacy CI repair attempt already spent for this head"
+		}
+		if history.count >= setting.Limit {
+			reason := fmt.Sprintf("waiting for operator input — %d of %d automatic CI repair attempts used", history.count, setting.Limit)
+			if park != "" {
+				reason += " (" + park + ")"
+			}
+			return repairDecision{exhausted: true, hold: reason + "; add a fresh note with `moe input add " + p.Run + "`"}
+		}
+		if park != "" {
+			return repairDecision{hold: park + "; add a fresh operator note to retry"}
+		}
+	}
+	if history.count > 0 {
+		due := history.lastFailure.Add(ciRepairDelay(history.count))
+		if ciRepairNow().Before(due) {
+			return repairDecision{hold: "CI repair retry due at " + due.Local().Format("2006-01-02 15:04:05 MST")}
+		}
+	}
+	return repairDecision{ids: fresh}
 }
 
-func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Session) (*run.Metadata, error) {
+type repairHistory struct {
+	latest      run.CIRepairAttempt
+	count       int
+	lastFailure time.Time
+	used        map[int]bool
+}
+
+// Claims arrive newest first. The PR owns the count and deadline, and the
+// run owns the input IDs even if it later records another PR.
+func ciRepairHistory(attempts []run.CIRepairAttempt, pr string) repairHistory {
+	h := repairHistory{used: make(map[int]bool)}
+	for _, a := range attempts {
+		for _, id := range a.InputIDs {
+			h.used[id] = true
+		}
+		if a.PR != pr {
+			continue
+		}
+		if h.latest.PR == "" {
+			h.latest = a
+		}
+		if !a.Note {
+			if h.count == 0 {
+				h.lastFailure = a.ClaimedAt
+			}
+			h.count++
+		}
+	}
+	return h
+}
+
+func ciRepairDelay(count int) time.Duration {
+	delay := 5 * time.Minute
+	for i := 1; i < count && delay < time.Hour; i++ {
+		delay *= 2
+	}
+	return min(delay, time.Hour)
+}
+
+type ciRepairClaim struct {
+	pr       ownedPRChecks
+	revision string
+}
+
+func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Session) (ciRepairClaim, error) {
 	ownBranch := ""
 	if len(reserved) != 0 {
 		ownBranch = reserved[0].Branch
 	}
-	// Network is outside the short journal lock. The locked half validates
-	// everything local against the new snapshot, including competing claims.
+	// GitHub is read outside the journal lock. Under the lock the same
+	// decision uses the live checks and the newly read local state.
 	current := gatherPRChecks(observed.Run, observed.PR)
 	if current.Error != "" {
-		return nil, errors.New(current.Error)
+		return ciRepairClaim{}, errors.New(current.Error)
 	}
-	if current.Head != observed.Head || current.Error != "" || current.State != "OPEN" {
-		return nil, errors.New("PR moved, closed, merged, or is unavailable")
+	if current.Head != observed.Head || current.State != "OPEN" {
+		return ciRepairClaim{}, errors.New("PR moved, closed, merged, or is unavailable")
 	}
-	var md *run.Metadata
+	var claim ciRepairClaim
 	err := repolock.With(root, repolock.Options{Purpose: "ci-repair", Run: observed.Run}, func() error {
 		sc, ok := newBoardScan(root)
 		if !ok {
 			return errors.New("could not read current run state")
 		}
-		ids, hold := ciRepairEligibilityExcept(sc, current, ownBranch)
-		if hold != "" {
-			return errors.New(hold)
+		md := sc.byKey[current.Run]
+		// A record present only in the checkout cannot grant consent.
+		body, _, err := journal.Read(root, docket.FileName)
+		if err != nil {
+			return err
+		}
+		entriesBefore, err := docket.Parse(body)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entriesBefore {
+			if entry.Key() == current.Run {
+				break
+			}
+			if entry.Blocks && docketLeaves(sc, entry) == "" {
+				return fmt.Errorf("waits behind %s (blocks)", entry.Key())
+			}
+		}
+		if md != nil {
+			if _, _, err := journal.Read(root, input.Path(md.Project, md.ID)); err != nil {
+				return err
+			}
+		}
+		decision := ciRepairEligibility(sc, current, ownBranch)
+		if decision.hold != "" {
+			return errors.New(decision.hold)
 		}
 		entries, err := git.Status(root)
 		if err != nil {
@@ -140,14 +217,35 @@ func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Ses
 				return fmt.Errorf("journal has uncommitted changes at %s", entry.Path)
 			}
 		}
-		md = sc.byKey[current.Run]
-		payload, _ := json.Marshal(run.CIRepairAttempt{PR: current.PR, Head: current.Head, InputIDs: ids, Note: !current.actionable()})
+		payload, err := json.Marshal(run.CIRepairAttempt{PR: current.PR, Head: current.Head, InputIDs: decision.ids, Note: !current.actionable(), Bounded: true})
+		if err != nil {
+			return err
+		}
 		msg := fmt.Sprintf("Claim CI repair for %s\n\n", current.Run) + trailers.Block{
 			Run: md.ID, Project: md.Project, Workflow: md.Workflow, Consent: walkConsent(), CIRepair: string(payload),
 		}.String()
-		return git.Run(root, "commit", "--allow-empty", "-m", msg)
+		if err := git.Run(root, "commit", "--allow-empty", "--only", "-m", msg); err != nil {
+			return err
+		}
+		revision, err := git.HEAD(root)
+		claim = ciRepairClaim{pr: current, revision: revision}
+		return err
 	})
-	return md, err
+	return claim, err
+}
+
+func recordCIRepairPark(root string, md *run.Metadata, claim ciRepairClaim, reason string) error {
+	payload, err := json.Marshal(run.CIRepairPark{Claim: claim.revision, Reason: reason})
+	if err != nil {
+		return err
+	}
+	key := md.Project + "/" + md.ID
+	msg := "Park CI repair for " + key + "\n\n" + trailers.Block{
+		Run: md.ID, Project: md.Project, Workflow: md.Workflow, Consent: walkConsent(), CIRepairPark: string(payload),
+	}.String()
+	return repolock.With(root, repolock.Options{Purpose: "ci-repair-park", Run: key}, func() error {
+		return git.Run(root, "commit", "--allow-empty", "--only", "-m", msg)
+	})
 }
 
 func kickCIRepair(root, key string, prChecks []ownedPRChecks, stdout, stderr io.Writer) int {
@@ -203,18 +301,15 @@ func kickCIRepair(root, key string, prChecks []ownedPRChecks, stdout, stderr io.
 // stamped ready (the derived gate) before a fresh review runs; neither old
 // passes nor a push recovery can skip those checks.
 func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stderr io.Writer) (code int) {
-	claimed := false
+	var claim ciRepairClaim
 	// stopped is the repair step under way: a stop is the outcome of a
 	// finish the operator asked for during the repair.
 	stopped := "build"
 	// gateStop marks a stop at a gate after a stage turn that ran cleanly:
 	// the repair parked on its canvas, nothing failed.
 	gateStop := false
-	// nothingToShip marks a stop after every turn ran cleanly and found
-	// nothing to push: no repair commit, or a nominated close. Clean for
-	// the backoff like a gate stop; the spent attempt and the gate's prSeen
-	// acknowledgement keep the head from being re-picked.
-	nothingToShip := false
+	cleanStop := false
+	parkReason := ""
 	wf, _ := LookupWorkflow(md.Workflow)
 	label := followUpLabel(p)
 	if clockQuota != nil {
@@ -222,19 +317,32 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 		defer func() { clockQuota.repairClaimed = previous }()
 	}
 	defer func() {
-		if claimed && code == exitQuotaDeferred {
-			moePrintf(stderr, "%s: stopped for quota after claim; attempt remains spent and requires operator recovery or fresh input\n", label)
-			code = 1
-		} else if claimed && code != 0 {
-			moePrintf(stderr, "%s: stopped; attempt remains spent\n", label)
+		if claim.revision != "" {
+			switch code {
+			case exitQuotaDeferred:
+				parkReason = stopped + " stopped for quota after claim"
+				code = 1
+			case exitNotStarted:
+				parkReason = stopped + " quota admission unavailable after claim"
+			}
+			if parkReason != "" {
+				if err := recordCIRepairPark(root, md, claim, parkReason); err != nil {
+					moePrintf(stderr, "%s: record park: %v\n", label, err)
+					finishWalkStopped(root, md, cascadeResult{ran: []cascadeStepResult{{stage: stopped}}}, 1, stderr)
+					code = 1
+					return
+				}
+				moePrintf(stderr, "%s: %s; attempt remains spent and requires operator recovery or fresh input\n", label, parkReason)
+			} else if code != 0 && !cleanStop {
+				moePrintf(stderr, "%s: stopped; attempt remains spent\n", label)
+			}
 		}
-		finishWalkStopped(root, md, cascadeResult{ran: []cascadeStepResult{{stage: stopped}}}, code, stderr)
-		// After the message and the finish settlement, which both report
-		// the stop as exit 1: only the sweep's backoff reads it as parked.
+		result := cascadeResult{ran: []cascadeStepResult{{stage: stopped}}}
+		finishWalkStopped(root, md, result, code, stderr)
 		if gateStop {
-			code = rideParked(root, wf, md, cascadeResult{ran: []cascadeStepResult{{stage: stopped}}}, code, stderr)
+			code = rideParked(root, wf, md, result, code, stderr)
 		}
-		if nothingToShip {
+		if cleanStop {
 			code = exitParked
 		}
 	}()
@@ -243,29 +351,20 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 		moePrintf(stderr, "%s: %v\n", label, err)
 		return 1
 	}
-	var kickoff strings.Builder
-	if p.actionable() {
-		fmt.Fprintf(&kickoff, "Repair failing CI on the existing PR %s at head %s. Continue this run and branch.\n", p.PR, p.Head)
-		for _, c := range p.Checks {
-			if c.failed() {
-				fmt.Fprintf(&kickoff, "- %s: %s — %s\n", c.Name, c.Verdict, c.URL)
-			}
-		}
-		kickoff.WriteString("\nInvestigate the linked failures, fix and commit. Record the verification in the build test.md and stamp both build canvases ready. A fresh review turn follows, then this PR is updated. Operator input is delivered through the normal run input channel.\n")
-	} else {
-		fmt.Fprintf(&kickoff, "The operator left a note on this pushed run; its PR %s is open at head %s. Continue this run and branch.\n", p.PR, p.Head)
-		kickoff.WriteString("\nThe note arrives through the normal run input channel. Act on it, commit, record the verification in the build test.md and stamp both build canvases ready. A fresh review turn follows, then this same PR is updated. Do not run `git push`.\n")
-	}
 	if code := runStageSession(md.Project, md.ID, "build", stageSessionOpts{
 		ValidateEntry: sdlcSessionEntry,
 		HarvestOnExit: true,
-		NeedsSandbox:  true, Headless: true, InitialPrompt: kickoff.String(), NextStageOverride: "review",
-		ExtraStagePaths: stageCommitPathsPresent,
+		NeedsSandbox:  true, Headless: true, NextStageOverride: "review",
+		InitialPromptBuilder: func(string) (string, error) { return ciRepairKickoff(p), nil },
+		ExtraStagePaths:      stageCommitPathsPresent,
 		AfterAdmission: func(sess *session.Session) error {
-			if _, err := claimCIRepair(root, p, sess); err != nil {
+			var err error
+			claim, err = claimCIRepair(root, p, sess)
+			if err != nil {
 				return err
 			}
-			claimed = true
+			p = claim.pr
+			label = followUpLabel(p)
 			if clockQuota != nil {
 				clockQuota.repairClaimed = true
 			}
@@ -275,38 +374,46 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 	}, stdout, stderr); code != 0 {
 		return code
 	}
+	if stageNominatedClose(root, md, "build") {
+		cleanStop, parkReason = true, "build nominated close"
+		moePrintf(stderr, "%s: %s; keeping the existing PR\n", label, parkReason)
+		return 1
+	}
+	if code := requireStageReady(root, md, "build", stderr); code != 0 {
+		gateStop, parkReason = true, "build gate is blocked"
+		return code
+	}
 	after, err := git.RevParse(clone, "refs/heads/"+branchPrefix+md.ID)
 	if err != nil {
 		moePrintf(stderr, "%s: %v\n", label, err)
 		return 1
 	}
-	// Against the PR's head, not the tip before the turn: a clone already
-	// ahead of its PR (a hand fix, then a note saying "ship it") has
-	// something to ship even when this turn adds no commit.
-	if after == p.Head || stageNominatedClose(root, md, "build") {
-		nothingToShip = true
-		moePrintf(stderr, "%s: build left the branch at the PR head or nominated close; keeping the pushed run and spent attempt\n", label)
+	// A clone already ahead of its PR has something to ship even when
+	// this turn adds no commit.
+	if after == p.Head {
+		cleanStop = true
+		moePrintf(stderr, "%s: ready build left the branch at the PR head; nothing to ship\n", label)
 		return 1
 	}
-	if code := requireStageReady(root, md, "build", stderr); code != 0 {
-		gateStop = true
+	stopped = "review"
+	dispatcher := lookupCascadeDispatcher(md.Workflow)
+	if code := dispatcher(stopped, md.Project, md.ID, true, stdout, stderr); code != 0 {
 		return code
 	}
-	dispatcher := lookupCascadeDispatcher(md.Workflow)
-	for _, stage := range []string{"review"} {
-		stopped = stage
-		if code := dispatcher(stage, md.Project, md.ID, true, stdout, stderr); code != 0 {
-			return code
+	if stageNominatedClose(root, md, stopped) {
+		cleanStop, parkReason = true, "review nominated close"
+		moePrintf(stderr, "%s: %s; keeping the existing PR\n", label, parkReason)
+		return 1
+	}
+	if ok, code := checkCascadeStageGate(wf, md, stopped, stderr); !ok {
+		gateStop, parkReason = true, "review gate is blocked"
+		if escalated, reason := reviewGateEscalation(readPrintableCanvas(root, md, stopped)); escalated {
+			parkReason = "review escalated"
+			if reason != "" {
+				parkReason += ": " + reason
+			}
 		}
-		if ok, code := checkCascadeStageGate(wf, md, stage, stderr); !ok {
-			gateStop = true
-			return code
-		}
-		if stageNominatedClose(root, md, stage) {
-			nothingToShip = true
-			moePrintf(stderr, "%s: stage nominated close; keeping the existing PR\n", label)
-			return 1
-		}
+		return code
 	}
 	stopped = "push"
 	if cc := controlCheckpoint(root, md, "push", stderr); cc != 0 {
@@ -345,6 +452,27 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 		settleControl(root, md, finish.ID, s, stderr)
 	}
 	return code
+}
+
+func ciRepairKickoff(p ownedPRChecks) string {
+	var kickoff strings.Builder
+	if p.actionable() {
+		fmt.Fprintf(&kickoff, "Repair failing CI on the existing PR %s at head %s. Continue this run and branch.\n", p.PR, p.Head)
+		for _, c := range p.Checks {
+			if c.failed() {
+				fmt.Fprintf(&kickoff, "- %s: %s", c.Name, c.Verdict)
+				if c.URL != "" {
+					fmt.Fprintf(&kickoff, " — %s", c.URL)
+				}
+				kickoff.WriteByte('\n')
+			}
+		}
+		kickoff.WriteString("\nInvestigate the linked failures, fix and commit. Record the verification in the build test.md and stamp both build canvases ready. A fresh review turn follows, then this PR is updated. Operator input is delivered through the normal run input channel.\n")
+	} else {
+		fmt.Fprintf(&kickoff, "The operator left a note on this pushed run; its PR %s is open at head %s. Continue this run and branch.\n", p.PR, p.Head)
+		kickoff.WriteString("\nThe note arrives through the normal run input channel. Act on it, commit, record the verification in the build test.md and stamp both build canvases ready. A fresh review turn follows, then this same PR is updated. Do not run `git push`.\n")
+	}
+	return kickoff.String()
 }
 
 // followUpLabel names a PR follow-up in its log lines: a CI repair when

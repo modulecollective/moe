@@ -1349,6 +1349,7 @@ type journalCommit struct {
 	docketAdded   []string
 	docketRemoved []string
 	ciRepair      *CIRepairAttempt
+	ciRepairPark  *CIRepairPark
 	quotaRetry    *QuotaRetry
 }
 
@@ -1415,7 +1416,14 @@ func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
 			if err := json.Unmarshal([]byte(strings.TrimSpace(v)), &a); err != nil || a.PR == "" || a.Head == "" {
 				return c, false, fmt.Errorf("run: malformed MoE-CI-Repair trailer: %s", v)
 			}
+			a.Revision, a.ClaimedAt = c.revision, c.when
 			c.ciRepair = &a
+		case "MoE-CI-Repair-Park":
+			var park CIRepairPark
+			if err := json.Unmarshal([]byte(strings.TrimSpace(v)), &park); err != nil || park.Claim == "" || park.Reason == "" {
+				return c, false, fmt.Errorf("run: malformed MoE-CI-Repair-Park trailer: %s", v)
+			}
+			c.ciRepairPark = &park
 		case "MoE-Run":
 			setFirst(&c.slug, v)
 		case "MoE-Project":
@@ -1493,6 +1501,7 @@ type journalWalk struct {
 	// A historical open could carry MoE-Chore before MoE-Kind existed.
 	// Only the first scoped record can supply that legacy open.
 	legacyChoreOpens map[string]ChoreEvent
+	ciRepairParks    map[string]map[string]string
 }
 
 func newJournalWalk() *journalWalk {
@@ -1525,6 +1534,7 @@ func newJournalWalk() *journalWalk {
 		quotaSeen:        make(map[string]bool),
 		quotaResolved:    make(map[string]map[string]bool),
 		legacyChoreOpens: make(map[string]ChoreEvent),
+		ciRepairParks:    make(map[string]map[string]string),
 	}
 }
 
@@ -1626,7 +1636,17 @@ func (w *journalWalk) foldActivity(c *journalCommit) {
 func (w *journalWalk) foldProvenance(c *journalCommit) {
 	idx := w.idx
 	runKey := c.runKey()
+	if park := c.ciRepairPark; park != nil {
+		if w.ciRepairParks[runKey] == nil {
+			w.ciRepairParks[runKey] = make(map[string]string)
+		}
+		if _, seen := w.ciRepairParks[runKey][park.Claim]; !seen {
+			w.ciRepairParks[runKey][park.Claim] = park.Reason
+		}
+	}
 	if c.ciRepair != nil {
+		c.ciRepair.Park = w.ciRepairParks[runKey][c.revision]
+		delete(w.ciRepairParks[runKey], c.revision)
 		idx.CIRepairAttempts[runKey] = append(idx.CIRepairAttempts[runKey], *c.ciRepair)
 	}
 	if c.promotedTo != "" {
@@ -1935,6 +1955,16 @@ type CIRepairAttempt struct {
 	Head     string `json:"head"`
 	InputIDs []int  `json:"input_ids,omitempty"`
 	// Note marks a claim made with no actionable failure: it spends its
-	// note ids but not the head's one CI attempt.
-	Note bool `json:"note,omitempty"`
+	// note IDs alone.
+	Note      bool      `json:"note,omitempty"`
+	Bounded   bool      `json:"bounded,omitempty"` // Uses the PR-scoped retry policy.
+	Revision  string    `json:"-"`
+	ClaimedAt time.Time `json:"-"`
+	Park      string    `json:"-"`
+}
+
+// CIRepairPark records the operator recovery reason for an exact claim.
+type CIRepairPark struct {
+	Claim  string `json:"claim"`
+	Reason string `json:"reason"`
 }

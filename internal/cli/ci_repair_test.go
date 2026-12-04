@@ -17,6 +17,7 @@ import (
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -72,7 +73,7 @@ func TestPRCheckVerdicts(t *testing.T) {
 				}
 				t.Cleanup(func() { runGH = prev })
 				p := gatherPRChecks("moe/fix", repairURL)
-				want := slices.Contains([]string{"FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED"}, verdict)
+				want := slices.Contains([]string{"FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCELLED"}, verdict)
 				if p.actionable() != want || p.Checks[0].URL != "https://job" {
 					t.Fatalf("got %+v, actionable want %t", p, want)
 				}
@@ -117,6 +118,10 @@ func TestRepairClaimBoundAndFreshNote(t *testing.T) {
 	root, p := pushedRepairFixture(t)
 	defer withClockInvoked()()
 	defer withRideMode(rideDynamic)()
+	setRepairLimit(t, root, "moe", 1)
+	now := time.Now().UTC().Truncate(time.Second)
+	setRepairClock(t, &now)
+	stampRepairCommit(t, now)
 	note, err := input.Add(root, "moe", "fix-ci", "Fix the failed PR checks")
 	if err != nil {
 		t.Fatal(err)
@@ -136,17 +141,22 @@ func TestRepairClaimBoundAndFreshNote(t *testing.T) {
 		t.Fatalf("claim did not persist note identity: %+v", attempts)
 	}
 	// Simulate a worker dying before delivery. Its still-pending note is spent.
-	if _, err := claimCIRepair(root, p); err == nil || !strings.Contains(err.Error(), "already spent") {
+	if _, err := claimCIRepair(root, p); err == nil || !strings.Contains(err.Error(), "waiting for operator input") {
 		t.Fatalf("duplicate claim: %v", err)
 	}
 	// Reopening the journal through a new scan gives the same refusal.
 	sc := mustBoardScan(t, root)
-	if _, hold := ciRepairEligibility(sc, p); !strings.Contains(hold, "already spent") {
+	if hold := ciRepairEligibility(sc, p, "").hold; !strings.Contains(hold, "waiting for operator input") {
 		t.Fatal(hold)
 	}
 	if _, err := input.Add(root, "moe", "fix-ci", "Retry after I fixed the runner"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := claimCIRepair(root, p); err == nil || !strings.Contains(err.Error(), "retry due at") {
+		t.Fatalf("note bypassed backoff: %v", err)
+	}
+	now = now.Add(5 * time.Minute)
+	stampRepairCommit(t, now)
 	if _, err := claimCIRepair(root, p); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +235,8 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 			priorSession := runStageSession
 			runStageSession = func(projectID, runID, doc string, opts stageSessionOpts, _, _ io.Writer) int {
 				stages = append(stages, doc)
-				if !opts.Headless || !opts.HarvestOnExit || opts.NextStageOverride != "review" || !strings.Contains(opts.InitialPrompt, p.PR) {
+				kickoff, err := opts.InitialPromptBuilder(f.root)
+				if err != nil || !opts.Headless || !opts.HarvestOnExit || opts.NextStageOverride != "review" || !strings.Contains(kickoff, p.PR) {
 					t.Fatalf("recovery options: %+v", opts)
 				}
 				if doc == stop {
@@ -305,9 +316,9 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 				}
 			}
 			nothingLine := map[string]string{
-				"no change":    "at the PR head or nominated close",
-				"build close":  "at the PR head or nominated close",
-				"review close": "stage nominated close",
+				"no change":    "ready build left the branch at the PR head",
+				"build close":  "build nominated close",
+				"review close": "review nominated close",
 			}[stop]
 			if nothingLine != "" && !strings.Contains(log.String(), nothingLine) {
 				t.Fatalf("%s: stop line %q missing: %s", stop, nothingLine, log.String())
@@ -392,7 +403,7 @@ func TestKickCIRepairNothingToShipIsClean(t *testing.T) {
 	if code != exitParked || combineRideExit(0, code) != 0 {
 		t.Fatalf("kick exit %d (folded %d), want exitParked folding to 0: %s", code, combineRideExit(0, code), log.String())
 	}
-	if strings.Contains(log.String(), "exited ") || !strings.Contains(log.String(), "at the PR head or nominated close") {
+	if strings.Contains(log.String(), "exited ") || !strings.Contains(log.String(), "ready build left the branch at the PR head") {
 		t.Fatalf("nothing-to-ship kick log: %s", log.String())
 	}
 	if len(*pushes) != 0 {
@@ -401,35 +412,50 @@ func TestKickCIRepairNothingToShipIsClean(t *testing.T) {
 }
 
 func TestRepairClaimsAcrossProcesses(t *testing.T) {
-	root, _ := pushedRepairFixture(t)
-	var children []*exec.Cmd
-	var outputs []*bytes.Buffer
-	for range 2 {
-		out := new(bytes.Buffer)
-		cmd := exec.Command(os.Args[0], "-test.run=^TestRepairClaimChild$")
-		cmd.Env = append(os.Environ(), "MOE_CI_CLAIM_TEST_ROOT="+root)
-		cmd.Stdout, cmd.Stderr = out, out
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		children = append(children, cmd)
-		outputs = append(outputs, out)
-	}
-	claimed := 0
-	for i, cmd := range children {
-		if err := cmd.Wait(); err != nil {
-			t.Fatalf("child: %v: %s", err, outputs[i])
-		}
-		if strings.Contains(outputs[i].String(), "CLAIMED") {
-			claimed++
-		}
-	}
-	if claimed != 1 {
-		t.Fatalf("claimed=%d, outputs=%v", claimed, outputs)
-	}
-	idx, _ := run.BuildJournalIndex(root)
-	if len(idx.CIRepairAttempts["moe/fix-ci"]) != 1 {
-		t.Fatalf("concurrent claims: %+v", idx.CIRepairAttempts)
+	for _, withNote := range []bool{false, true} {
+		t.Run(fmt.Sprintf("note=%t", withNote), func(t *testing.T) {
+			root, p := pushedRepairFixture(t)
+			previousClaims := 2
+			if withNote {
+				previousClaims++
+				noteForRepair(t, root, "Authorize one more attempt")
+			}
+			now := time.Now().Add(-time.Hour).Truncate(time.Second)
+			for range previousClaims {
+				seedRepairClaim(t, root, p.Run, run.CIRepairAttempt{PR: p.PR, Head: p.Head, Bounded: true}, now)
+				now = now.Add(5 * time.Minute)
+			}
+			var children []*exec.Cmd
+			var outputs []*bytes.Buffer
+			for range 2 {
+				out := new(bytes.Buffer)
+				cmd := exec.Command(os.Args[0], "-test.run=^TestRepairClaimChild$")
+				cmd.Env = append(os.Environ(), "MOE_CI_CLAIM_TEST_ROOT="+root)
+				cmd.Stdout, cmd.Stderr = out, out
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				children = append(children, cmd)
+				outputs = append(outputs, out)
+			}
+			claimed := 0
+			for i, cmd := range children {
+				if err := cmd.Wait(); err != nil {
+					t.Fatalf("child: %v: %s", err, outputs[i])
+				}
+				if strings.Contains(outputs[i].String(), "CLAIMED") {
+					claimed++
+				}
+			}
+			if claimed != 1 {
+				t.Fatalf("claimed=%d, outputs=%v", claimed, outputs)
+			}
+			idx, _ := run.BuildJournalIndex(root)
+			if claims := idx.CIRepairAttempts[p.Run]; len(claims) != previousClaims+1 || withNote && len(claims[0].InputIDs) != 1 {
+				t.Fatalf("concurrent claims: %+v", claims)
+			}
+			t.Logf("workers: %v", outputs)
+		})
 	}
 }
 
@@ -441,7 +467,7 @@ func TestRepairClaimChild(t *testing.T) {
 	p := redPR("moe/fix-ci", "head-one")
 	stubPRChecks(t, &p)
 	if _, err := claimCIRepair(root, p); err != nil {
-		if !strings.Contains(err.Error(), "already spent") {
+		if !strings.Contains(err.Error(), "waiting for operator input") {
 			t.Fatal(err)
 		}
 		fmt.Println("HELD")
@@ -614,7 +640,7 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 	stubPRChecks(t, &p)
 
 	sc := mustBoardScan(t, root)
-	if _, hold := ciRepairEligibility(sc, p); hold != "PR has no current actionable failure and no unused operator note" {
+	if hold := ciRepairEligibility(sc, p, "").hold; hold != "PR has no current actionable failure and no unused operator note" {
 		t.Fatalf("green PR without a note: hold %q", hold)
 	}
 	entries := []docket.Entry{{Project: "moe", Slug: "fix-ci"}}
@@ -645,15 +671,15 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 
 	// The same note, still pending after a failed ride, is spent.
 	sc = mustBoardScan(t, root)
-	if _, hold := ciRepairEligibility(sc, p); hold != "PR has no current actionable failure and no unused operator note" {
+	if hold := ciRepairEligibility(sc, p, "").hold; hold != "PR has no current actionable failure and no unused operator note" {
 		t.Fatalf("spent note re-admitted: %q", hold)
 	}
 
 	// The head turning red earns its one CI repair: the note claim did not
 	// spend it.
 	red := redPR(p.Run, p.Head)
-	if ids, hold := ciRepairEligibility(sc, red); hold != "" || len(ids) != 0 {
-		t.Fatalf("red head after a note claim: ids %v hold %q", ids, hold)
+	if d := ciRepairEligibility(sc, red, ""); d.hold != "" || len(d.ids) != 0 {
+		t.Fatalf("red head after a note claim: %+v", d)
 	}
 
 	// A second note admits again.
@@ -661,7 +687,7 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc = mustBoardScan(t, root)
-	if _, hold := ciRepairEligibility(sc, p); hold != "" {
+	if hold := ciRepairEligibility(sc, p, "").hold; hold != "" {
 		t.Fatalf("second note held: %q", hold)
 	}
 }
@@ -690,7 +716,7 @@ func TestNoteFollowUpHolds(t *testing.T) {
 			}
 			p := tc.pr(greenPR("moe/fix-ci", "head-one"))
 			sc := mustBoardScan(t, root)
-			if _, hold := ciRepairEligibility(sc, p); hold != tc.want {
+			if hold := ciRepairEligibility(sc, p, "").hold; hold != tc.want {
 				t.Fatalf("hold %q, want %q", hold, tc.want)
 			}
 		})
@@ -721,7 +747,7 @@ func TestNoteFollowUpShipsCloneAheadOfPR(t *testing.T) {
 			prior := runStageSession
 			runStageSession = func(_, _, doc string, opts stageSessionOpts, _, _ io.Writer) int {
 				stages = append(stages, doc)
-				kickoff = opts.InitialPrompt
+				kickoff, _ = opts.InitialPromptBuilder(f.root)
 				writeStampedBuild(t, f.root, md)
 				return 0 // no new commit
 			}
@@ -748,7 +774,7 @@ func TestNoteFollowUpShipsCloneAheadOfPR(t *testing.T) {
 				}
 				return
 			}
-			if code != exitParked || len(*pushes) != 0 || !strings.Contains(log.String(), "note follow-up: build left the branch at the PR head") {
+			if code != exitParked || len(*pushes) != 0 || !strings.Contains(log.String(), "note follow-up: ready build left the branch at the PR head") {
 				t.Fatalf("at head: code=%d pushes=%+v log=%s", code, *pushes, log.String())
 			}
 		})
@@ -766,17 +792,17 @@ func TestRepairOwnerHoldFromSessionWorktree(t *testing.T) {
 	}
 	sc := mustBoardScan(t, pulseSess.WorktreePath)
 	sc.local = root
-	if _, hold := ciRepairEligibility(sc, p); hold != "" {
+	if hold := ciRepairEligibility(sc, p, "").hold; hold != "" {
 		t.Fatalf("precondition: unowned red PR held: %q", hold)
 	}
 
 	holdElsewhere(t, root, "moe", "fix-ci")
 	// Negative control: left at its default, local is the worktree, and
 	// the guard reads as free.
-	if _, hold := ciRepairEligibility(mustBoardScan(t, pulseSess.WorktreePath), p); hold != "" {
+	if hold := ciRepairEligibility(mustBoardScan(t, pulseSess.WorktreePath), p, "").hold; hold != "" {
 		t.Fatalf("worktree scan without a canonical local root saw a hold: %q", hold)
 	}
-	if _, hold := ciRepairEligibility(sc, p); !strings.HasPrefix(hold, "run is owned by an active moe invocation") {
+	if hold := ciRepairEligibility(sc, p, "").hold; !strings.HasPrefix(hold, "run is owned by an active moe invocation") {
 		t.Fatalf("owner held under the canonical root shows no repair hold from the worktree scan: %q", hold)
 	}
 }
@@ -825,4 +851,34 @@ func TestRepairClaimAllowsOtherRunAndExcludesOnlyOwnReservation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func setRepairLimit(t *testing.T, root, projectID string, limit int) {
+	t.Helper()
+	if err := project.SetCIRepairLimit(root, projectID, &limit, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setRepairClock(t *testing.T, now *time.Time) {
+	t.Helper()
+	prev := ciRepairNow
+	ciRepairNow = func() time.Time { return *now }
+	t.Cleanup(func() { ciRepairNow = prev })
+}
+
+func stampRepairCommit(t *testing.T, now time.Time) {
+	t.Helper()
+	t.Setenv("GIT_COMMITTER_DATE", now.Format(time.RFC3339))
+}
+
+func seedRepairClaim(t *testing.T, root, key string, a run.CIRepairAttempt, when time.Time) string {
+	t.Helper()
+	projectID, slug, _ := strings.Cut(key, "/")
+	payload, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trailerstest.CommitTrailer(t, root, "claim", trailers.Block{Project: projectID, Run: slug, Workflow: sdlcWorkflow, CIRepair: string(payload), Consent: "dynamic"}.String(), when)
+	return gittest.HeadSHA(t, root)
 }

@@ -91,12 +91,13 @@ type Block struct {
 	// alone. The heartbeat merges only this commit.
 	PRHead string
 	// CIRepair is the JSON claim for a bounded same-PR CI repair.
-	CIRepair   string
-	QuotaRetry string
-	Merged     string
-	Closed     string
-	PromotedTo string
-	FromRun    string
+	CIRepair     string
+	CIRepairPark string
+	QuotaRetry   string
+	Merged       string
+	Closed       string
+	PromotedTo   string
+	FromRun      string
 	// FollowupKey identifies a tagged extraction across retries.
 	FollowupKey   string
 	Idea          string
@@ -170,6 +171,7 @@ func (b Block) String() string {
 	write(&sb, "MoE-PR", b.PR)
 	write(&sb, "MoE-PR-Head", b.PRHead)
 	write(&sb, "MoE-CI-Repair", b.CIRepair)
+	write(&sb, "MoE-CI-Repair-Park", b.CIRepairPark)
 	write(&sb, "MoE-Quota-Retry", b.QuotaRetry)
 	write(&sb, "MoE-Merged", b.Merged)
 	write(&sb, "MoE-Closed", b.Closed)

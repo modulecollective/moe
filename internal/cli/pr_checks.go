@@ -41,7 +41,7 @@ type prCheck struct {
 
 func (c prCheck) failed() bool {
 	switch c.Verdict {
-	case "FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED":
+	case "FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCELLED":
 		return true
 	}
 	return false
@@ -89,9 +89,7 @@ func (p ownedPRChecks) actionable() bool {
 }
 
 // green is an allow-list: every check passed or deliberately did not
-// run, and at least one passed. Pending, cancelled, stale and unknown
-// verdicts are neither green nor failures, so they neither merge nor
-// trigger repair.
+// run, and at least one passed.
 func (p ownedPRChecks) green() bool {
 	if p.Error != "" || p.State != "OPEN" || p.Head == "" {
 		return false

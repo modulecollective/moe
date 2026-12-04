@@ -40,11 +40,13 @@ type Metadata struct {
 	Mode string `json:"mode,omitempty"`
 	// Ship is how a finished run lands here — see ship.go. Absent means
 	// pr; new registrations explicitly store merge.
-	Ship          string `json:"ship,omitempty"`
-	Submodule     string `json:"submodule"`
-	Remote        string `json:"remote"`
-	DefaultBranch string `json:"default_branch"`
-	Created       string `json:"created"`
+	Ship string `json:"ship,omitempty"`
+	// Keep malformed limits readable for other project operations. Repair validates the committed field separately.
+	CIRepairLimit json.RawMessage `json:"ci_repair_limit,omitempty"`
+	Submodule     string          `json:"submodule"`
+	Remote        string          `json:"remote"`
+	DefaultBranch string          `json:"default_branch"`
+	Created       string          `json:"created"`
 }
 
 // Options carries optional user-supplied fields for Register.

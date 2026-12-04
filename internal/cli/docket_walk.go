@@ -38,7 +38,8 @@ type docketItem struct {
 	Idea bool
 	// Repair says the entry is a pushed run whose PR a CI repair would
 	// follow up.
-	Repair bool
+	Repair          bool
+	RepairExhausted bool
 }
 
 // docketWalk is one walk's account: every entry and the pick, if any.
@@ -138,7 +139,7 @@ func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) dock
 					ahead[len(w.Items)] = above
 				}
 			}
-			it.State, it.Reason = docketEntryFloor(sc, md, prs)
+			it.State, it.Reason, it.RepairExhausted = docketEntryFloor(sc, md, prs)
 		}
 		present = append(present, e)
 		if it.State == docketEligible {
@@ -189,37 +190,37 @@ func projectAbove(present []docket.Entry, projectID string) string {
 }
 
 // docketEntryFloor asks the floor about one entry whose turn it is.
-func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (state, reason string) {
+func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (state, reason string, exhausted bool) {
 	key := md.Project + "/" + md.ID
 	switch {
 	case md.Workflow == dash.IdeaWorkflow:
 		if hold := ideaDocketHold(sc, md); hold != "" {
-			return docketHeld, hold
+			return docketHeld, hold, false
 		}
-		return docketEligible, ""
+		return docketEligible, "", false
 	case md.Status == run.StatusPushed:
 		p, ok := repairEvidence(prs, key)
 		if !ok {
-			return docketHeld, "is pushed; awaits merge"
+			return docketHeld, "is pushed; awaits merge", false
 		}
-		if _, hold := ciRepairEligibility(sc, p); hold != "" {
-			if !p.actionable() && strings.HasPrefix(hold, "PR has no current actionable failure") {
+		if decision := ciRepairEligibility(sc, p, ""); decision.hold != "" {
+			if decision.noWork {
 				if p.MergeHold != "" {
-					return docketHeld, "is pushed; " + p.PR + " is not merged: " + p.MergeHold
+					return docketHeld, "is pushed; " + p.PR + " is not merged: " + p.MergeHold, false
 				}
-				return docketHeld, "is pushed; awaits merge of " + p.PR
+				return docketHeld, "is pushed; awaits merge of " + p.PR, false
 			}
-			return docketHeld, "is pushed; " + hold
+			return docketHeld, "is pushed; " + decision.hold, decision.exhausted
 		}
-		return docketEligible, ""
+		return docketEligible, "", false
 	}
 	if openSessionStage(sc.root, md) != "" || runOwnerHold(sc.local, md) != "" {
-		return docketRiding, "a stage is running"
+		return docketRiding, "a stage is running", false
 	}
 	if hold := kickFloorHold(sc.root, key, sc); hold != "" {
-		return docketHeld, hold
+		return docketHeld, hold, false
 	}
-	return docketEligible, ""
+	return docketEligible, "", false
 }
 
 // ideaDocketHold is why a docketed idea cannot be promoted and ridden.

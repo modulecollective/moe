@@ -185,6 +185,16 @@ the Projects index only shows it as a badge. New registrations store `merge`;
 existing projects keep their settings. To select PRs for a new project, run `moe
 project ship <id> pr`; this removes the field.
 
+### CI repair limit
+
+`moe project ci-repair-limit <id> [N|reset]` reads or sets the automatic repair
+allowance for each PR in a project. The project hub offers the same setting.
+`N` is a non-negative integer stored in `projects/<id>/project.json` as
+`ci_repair_limit`. Use `0` for note-authorized work only. `reset` removes the
+field and restores the default of three attempts. Changing the allowance applies
+to future claims and preserves earlier ones. See [The
+heartbeat](workflows.md#the-heartbeat) for eligibility and recovery.
+
 ## Original MoE Exchanges
 
 `moe archive` is read-only JSON discovery over this bureaucracy snapshot. With

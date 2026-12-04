@@ -45,7 +45,7 @@ func TestQuotaDeferredRepairIsHeldAndOthersRide(t *testing.T) {
 	if !strings.Contains(w.Items[0].Reason, "deferred for quota until") {
 		t.Fatalf("repair reason %q", w.Items[0].Reason)
 	}
-	if _, hold := ciRepairEligibility(sc, p); !strings.Contains(hold, "deferred for quota until") {
+	if hold := ciRepairEligibility(sc, p, "").hold; !strings.Contains(hold, "deferred for quota until") {
 		t.Fatalf("the repair's re-ask does not hold it: %q", hold)
 	}
 }

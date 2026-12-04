@@ -2,6 +2,7 @@ package serve
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -405,4 +406,26 @@ func TestServePanelNamesAnUnusableHost(t *testing.T) {
 	if body := getBody(t, s, "/serve"); !strings.Contains(body, "rex host unusable: rex API revision 7 is older than 8") {
 		t.Errorf("/serve body lacks the host error:\n%s", body)
 	}
+}
+
+type panelHeartbeat func() []HeartbeatDecision
+
+func (f panelHeartbeat) Due(io.Writer) []HeartbeatDecision { return f() }
+
+func TestServePanelShowsExhaustedRepair(t *testing.T) {
+	const reason = "fix-it held — is pushed; waiting for operator input — 3 of 3 automatic CI repair attempts used"
+	state := PRState{Run: "alpha/fix-it", PR: "https://example.com/pull/98", CI: PRCIFailed, RepairExhausted: true}
+	gate := panelHeartbeat(func() []HeartbeatDecision {
+		return []HeartbeatDecision{{Project: "alpha", Held: true, Reason: reason, PRStates: []PRState{state}}}
+	})
+	s := newTestServer(t, Options{Root: t.TempDir(), Dynamic: true, Heartbeat: gate})
+	s.heartbeatTick()
+	if body := getBody(t, s, "/serve"); !strings.Contains(body, reason) {
+		t.Fatal("GET /serve omitted the held repair reason")
+	}
+	snapshot, ok, err := ReadActivitySnapshot(s.opts.Root)
+	if !ok || err != nil || snapshot.PRStates(time.Now())[state.Run] != state {
+		t.Fatalf("heartbeat observation: %+v, %v", snapshot, err)
+	}
+	t.Logf("heartbeat tick persisted %s; GET /serve rendered %q", state.Run, reason)
 }

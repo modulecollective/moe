@@ -781,19 +781,32 @@ or closed PR's run is reconciled on the tick that sees it, with
 for immediate reconciliation.
 
 For a pushed run on the docket, the walk can pick a **CI repair** ahead of any
-ride. It is admitted for an actionable failure on a head with no spent attempt,
-or for an operator note no claim has used; the note reaches the build turn
-through the run's input channel. Build first passes quota admission; the harness
-then rechecks the current PR and claims an attempt in the journal before
-implementation. That build turn implements and verifies the repair, stamping
-both build canvases ready before a fresh review follows. Then that PR is updated
-without merging. One automatic attempt is allowed per head across restarts. A
-fresh note can authorize a retry on the same head, and each note can license
-only one claim; a claim made for a note alone spends the note, not the head's
-attempt. Quota deferral before the claim spends no attempt. Deferral after the
-claim stops the repair, keeps the claim spent, and requires operator recovery or
-fresh input. Unavailable checks are unknown, and successful, pending or
-cancelled checks do not nominate repair.
+ride. A completed failure, timeout or cancellation qualifies, even when GitHub
+gives no cancellation reason. Pending, green or unavailable checks do not
+nominate repair. An unused operator note can also admit a follow-up on a readable
+open PR and reaches build through the run's input channel.
+
+The project allows three automatic failure-driven claims per PR by default.
+Claims count across new heads, workflow reruns, green intervals, restarts and
+docket changes. The first claim is eligible immediately. Later claims wait
+5 minutes, 10 minutes, then twice the previous interval up to one hour, measured
+from the latest failure-driven claim. Other projects can ride while an entry
+waits, subject to docket order and `blocks`.
+
+After build quota admission, the harness rechecks the PR and claims the attempt
+in the journal. Ready build canvases and fresh passing review allow push to
+update the existing PR at its pinned head. A ready build with no change can
+retry after the delay. A blocked gate, escalation, nominated close or quota
+stop after claiming parks the repair. Quota deferral before the claim spends
+nothing. A failed push still spends the claim.
+
+At exhaustion the docket shows **waiting for operator input**. Use
+`moe input add <project>/<run>` to authorize another claim after exhaustion or a
+repair park. The claim spends its unused input IDs together, even if delivery
+fails. A failure-driven claim authorized by a note still observes the delay and
+counts against the PR's total. A note-only follow-up spends its input IDs and
+leaves the CI count unchanged. Green CI can still go through the merge gate.
+See [CI repair limit](reference.md#ci-repair-limit) for the project setting.
 
 The per-stage wait policy, its controls and exit codes are in [Subscription
 quota cooldown](reference.md#subscription-quota-cooldown). A ride whose stage

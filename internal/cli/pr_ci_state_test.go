@@ -36,7 +36,7 @@ func TestPRCIVerdict(t *testing.T) {
 		{"failed beats pending", pr("IN_PROGRESS", "FAILURE"), serve.PRCIFailed},
 		{"each failure", pr("SUCCESS", "TIMED_OUT"), serve.PRCIFailed},
 		{"green", pr("SUCCESS", "SKIPPED"), ""},
-		{"cancelled", pr("CANCELLED"), ""},
+		{"cancelled", pr("CANCELLED"), serve.PRCIFailed},
 		{"stale", pr("STALE"), ""},
 		{"unknown", pr("UNKNOWN", "SUCCESS"), ""},
 		{"zero checks", pr(), ""},
@@ -65,7 +65,7 @@ func TestPRCIVerdict(t *testing.T) {
 func TestPRCIVerdictFromPendingRollup(t *testing.T) {
 	for _, row := range []map[string]string{
 		{"__typename": "CheckRun", "name": "test", "status": "QUEUED", "conclusion": ""},
-		{"__typename": "CheckRun", "name": "test", "status": "IN_PROGRESS", "conclusion": ""},
+		{"__typename": "CheckRun", "name": "test", "status": "IN_PROGRESS", "conclusion": "CANCELLED"},
 		{"__typename": "StatusContext", "context": "ci", "state": "EXPECTED"},
 		{"__typename": "StatusContext", "context": "ci", "state": "PENDING"},
 	} {
@@ -208,9 +208,9 @@ func TestDashPushedRowShowsCIState(t *testing.T) {
 		want  string
 	}{
 		{"failed", time.Minute, serve.PRState{Run: "tele/fix-it", PR: url, CI: serve.PRCIFailed}, "sdlc:CI failed: #42"},
-		{"pending", time.Minute, serve.PRState{Run: "tele/fix-it", PR: url, CI: serve.PRCIPending}, "sdlc:awaiting CI: #42"},
-		{"other PR", time.Minute, serve.PRState{Run: "tele/fix-it", PR: "https://example.com/pr/41", CI: serve.PRCIFailed}, "sdlc:awaiting merge: #42"},
-		{"stale", 11 * time.Minute, serve.PRState{Run: "tele/fix-it", PR: url, CI: serve.PRCIFailed}, "sdlc:awaiting merge: #42"},
+		{"pending", time.Minute, serve.PRState{Run: "tele/fix-it", PR: url, CI: serve.PRCIPending, RepairExhausted: true}, "sdlc:awaiting CI: #42"},
+		{"other PR", time.Minute, serve.PRState{Run: "tele/fix-it", PR: "https://example.com/pr/41", CI: serve.PRCIFailed, RepairExhausted: true}, "sdlc:awaiting merge: #42"},
+		{"stale", 11 * time.Minute, serve.PRState{Run: "tele/fix-it", PR: url, CI: serve.PRCIFailed, RepairExhausted: true}, "sdlc:awaiting merge: #42"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := newMoeHome(t)

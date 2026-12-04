@@ -214,11 +214,14 @@ type Inputs struct {
 	AwaitingAnswer map[string]bool
 	PendingInput   map[string]bool
 	// PRCIByRun is a pushed run's PR checks as the heartbeat last saw
-	// them, keyed "<project>/<slug>": "failed" or "pending", absent when
+	// them, keyed "<project>/<slug>": "failed", "pending", or
+	// PRCIWaitingForInput. The entry is absent when
 	// green, unknown or unobserved. The caller reads serve's status file
 	// and keeps only states for the run's recorded PR.
 	PRCIByRun map[string]string
 }
+
+const PRCIWaitingForInput = "waiting for operator input"
 
 // IntentInput is one open intent for the INTENTS section: the project
 // it's parked on, its slug, and the title read off the canvas's first
@@ -539,6 +542,8 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 			stage = "CI failed"
 		case "pending":
 			stage = "awaiting CI"
+		case PRCIWaitingForInput:
+			stage = PRCIWaitingForInput
 		}
 		note, detail := stage, ""
 		if n, ok := prNumberForRun(idx, runKey); ok {

@@ -321,6 +321,9 @@ func prCIByRun(root string, idx *run.JournalIndex, now time.Time) map[string]str
 	for key, st := range snap.PRStates(now) {
 		if st.PR != "" && idx.PRURL[key] == st.PR {
 			out[key] = st.CI
+			if st.CI == serve.PRCIFailed && st.RepairExhausted {
+				out[key] = dash.PRCIWaitingForInput
+			}
 		}
 	}
 	return out

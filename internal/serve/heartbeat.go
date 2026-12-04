@@ -95,9 +95,10 @@ type HeartbeatDecision struct {
 // observed, and PRCIFailed or PRCIPending. Green and unknown publish
 // nothing — the board renders both as awaiting merge.
 type PRState struct {
-	Run string `json:"run"`
-	PR  string `json:"pr"`
-	CI  string `json:"ci"`
+	Run             string `json:"run"`
+	PR              string `json:"pr"`
+	CI              string `json:"ci"`
+	RepairExhausted bool   `json:"repair_exhausted,omitempty"`
 }
 
 const (

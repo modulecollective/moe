@@ -59,7 +59,11 @@ func (f *fakeGitHub) handle(prURL string, args ...string) ([]byte, error) {
 		}
 		rows := []map[string]string{}
 		for i, v := range f.verdicts {
-			rows = append(rows, map[string]string{"__typename": "CheckRun", "name": fmt.Sprint("check-", i), "status": "COMPLETED", "conclusion": v, "detailsUrl": "https://ci/job"})
+			row := map[string]string{"__typename": "CheckRun", "name": fmt.Sprint("check-", i), "status": "COMPLETED", "conclusion": v, "detailsUrl": "https://ci/job"}
+			if (prCheck{Verdict: v}).pending() {
+				row["status"], row["conclusion"] = v, ""
+			}
+			rows = append(rows, row)
 		}
 		return json.Marshal(map[string]any{"state": f.state, "url": prURL, "headRefOid": f.head,
 			"mergeable": f.mergeable, "isDraft": f.draft, "statusCheckRollup": rows})

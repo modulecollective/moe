@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/project"
 )
 
@@ -80,5 +81,35 @@ func TestProjectListShowsShip(t *testing.T) {
 	line := strings.TrimSpace(out.String())
 	if !strings.HasPrefix(line, "moe\tmerge\t") {
 		t.Errorf("list row should carry id, ship: %q", line)
+	}
+}
+
+func TestProjectCIRepairLimitCLI(t *testing.T) {
+	root := quietFixture(t)
+	t.Setenv("MOE_HOME", root)
+	runLimit := func(wantCode int, want string, args ...string) {
+		t.Helper()
+		var out bytes.Buffer
+		code := Run(append([]string{"project", "ci-repair-limit", "moe"}, args...), &out, &out)
+		if code != wantCode || !strings.Contains(out.String(), want) {
+			t.Fatalf("ci-repair-limit %v exit %d, output %q", args, code, &out)
+		}
+		t.Logf("ci-repair-limit %v exit %d: %s", args, code, strings.TrimSpace(out.String()))
+	}
+	runLimit(0, "moe: 3")
+	runLimit(0, "moe: 0", "0")
+	runLimit(0, "moe: 8", "8")
+	before := gittest.HeadSHA(t, root)
+	runLimit(0, "moe: 8", "8")
+	for _, value := range []string{"-1", "1.5", "9999999999999999999999999"} {
+		runLimit(2, "non-negative integer", value)
+	}
+	if got := gittest.HeadSHA(t, root); got != before {
+		t.Fatalf("invalid or unchanged limit changed the journal: %s -> %s", before, got)
+	}
+	runLimit(0, "moe: 3", "reset")
+	body := gittest.Output(t, root, "show", "HEAD:projects/moe/project.json")
+	if strings.Contains(body, "ci_repair_limit") || !strings.Contains(body, `"remote"`) {
+		t.Fatalf("reset config: %s", body)
 	}
 }
