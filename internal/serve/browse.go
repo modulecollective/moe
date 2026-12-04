@@ -538,18 +538,31 @@ func (s *Server) runChoreCounts() (runs, chores map[string]int) {
 
 // splitFrontmatter separates a leading YAML frontmatter block from the
 // body. The frontmatter is parsed only for the flat "key: value" pairs
-// the corpus uses (lore's title / applies-when); no YAML parser. When
-// there's no frontmatter the whole input is the body.
+// the corpus uses (lore's title / applies-when). Fences may end in LF or
+// CRLF, and a closing fence may end at EOF. If the block is absent or
+// unterminated, the whole input is the body.
 func splitFrontmatter(src string) (front map[string]string, body string) {
 	front = map[string]string{}
-	if !strings.HasPrefix(src, "---\n") {
-		return front, src
-	}
-	rest := src[len("---\n"):]
-	block, after, ok := strings.Cut(rest, "\n---")
+	rest, ok := strings.CutPrefix(src, "---\n")
 	if !ok {
-		return front, src // unterminated → treat as body, don't eat content
+		rest, ok = strings.CutPrefix(src, "---\r\n")
+		if !ok {
+			return front, src
+		}
 	}
+	remaining := rest
+	for {
+		line, next, hasNewline := strings.Cut(remaining, "\n")
+		if line == "---" || (line == "---\r" && hasNewline) {
+			body = next
+			break
+		}
+		if !hasNewline {
+			return front, src
+		}
+		remaining = next
+	}
+	block := rest[:len(rest)-len(remaining)]
 	for line := range strings.SplitSeq(block, "\n") {
 		i := strings.IndexByte(line, ':')
 		if i <= 0 {
@@ -564,9 +577,11 @@ func splitFrontmatter(src string) (front map[string]string, body string) {
 		}
 		front[key] = val
 	}
-	// Body starts after the closing fence line.
-	after = strings.TrimPrefix(after, "\n")
-	return front, strings.TrimPrefix(after, "\n")
+	// Skip one empty separator line and keep the remaining bytes intact.
+	if after, ok := strings.CutPrefix(body, "\r\n"); ok {
+		return front, after
+	}
+	return front, strings.TrimPrefix(body, "\n")
 }
 
 // relMDLeaf reports whether target is a relative, single-segment ".md"

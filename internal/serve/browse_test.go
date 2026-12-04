@@ -2,6 +2,7 @@ package serve
 
 import (
 	"html"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -51,21 +52,88 @@ func mustContain(t *testing.T, rr *httptest.ResponseRecorder, wants ...string) {
 	}
 }
 
-func TestLoreIndexAndEntry(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, root, "lore/widget-thing.md",
-		"---\ntitle: Widgets jam on Tuesdays\napplies-when: a widget is involved\n---\n\n# Widgets\n\nThe **body** of the lore.\n")
+func TestLoreSearchIndexAndEntry(t *testing.T) {
+	const entry = "---\ntitle: Anemone tide\napplies-when: checking the shore\ndiscovered-in: a beach survey\n---\n\n# Tide notes\n\nThe **body** of the lore.\n"
+	for _, tc := range []struct {
+		name string
+		eol  string
+	}{
+		{"LF", "\n"},
+		{"CRLF", "\r\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			gittest.InitAt(t, root)
+			gittest.WriteAndCommit(t, root, "lore/beach.md", strings.ReplaceAll(entry, "\n", tc.eol), "seed lore")
+			s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
+			// "anemone" occurs only in the title.
+			mustContain(t, get(t, s, "/search?q=anemone"),
+				`<li class="row"><a class="slug" href="/lore/beach">beach</a><span class="note">Anemone tide</span></li>`)
+			mustContain(t, get(t, s, "/search?q=anemone&fragment=1"),
+				`<a role="option" href="/lore/beach" aria-selected="false"><span class="badge">Lore</span><span class="hit-text">beach <span class="muted">Anemone tide</span></span></a>`)
+			mustContain(t, get(t, s, "/lore"),
+				`<li class="row"><a href="/lore/beach">Anemone tide</a><span class="note">checking the shore</span></li>`)
+
+			page := getBody(t, s, "/lore/beach")
+			header := htmlSection(t, page, `<header class="page-head">`, "</header>")
+			assertInOrder(t, "entry header", header, "<h1>Anemone tide</h1>", "Applies when checking the shore")
+			article := htmlSection(t, page, `<article class="prose">`, "</article>")
+			assertInOrder(t, "entry article", article, "<h1>Tide notes</h1>", "<strong>body</strong>")
+			if strings.Contains(article, "discovered-in") {
+				t.Errorf("frontmatter leaked into article: %s", article)
+			}
+		})
+	}
+}
+
+func TestLoreEntryUnterminatedFrontmatter(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "lore/beach.md", "---\ntitle: Anemone tide\n---draft\n\n# Tide notes\n")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
-	idx := get(t, s, "/lore")
-	mustContain(t, idx, "Widgets jam on Tuesdays", "a widget is involved", `href="/lore/widget-thing"`)
+	mustContain(t, get(t, s, "/search?q=anemone"), "Nothing matches")
+	mustContain(t, get(t, s, "/lore"), `<a href="/lore/beach">beach</a>`)
+	page := getBody(t, s, "/lore/beach")
+	header := htmlSection(t, page, `<header class="page-head">`, "</header>")
+	if !strings.Contains(header, "<h1>beach</h1>") {
+		t.Errorf("entry header missing fallback title: %s", header)
+	}
+	article := htmlSection(t, page, `<article class="prose">`, "</article>")
+	assertInOrder(t, "entry article", article, "title: Anemone tide", "---draft", "<h1>Tide notes</h1>")
+}
 
-	entry := get(t, s, "/lore/widget-thing")
-	mustContain(t, entry, "<h1>Widgets</h1>", "<strong>body</strong>", "Applies when a widget is involved")
-	// Frontmatter must not leak into the rendered body.
-	if strings.Contains(entry.Body.String(), "applies-when:") {
-		t.Errorf("frontmatter leaked into body:\n%s", entry.Body.String())
+func TestSplitFrontmatter(t *testing.T) {
+	const crlfBody = "\r\n# Body\r\n\r\ntext\r\n"
+	const mixedBody = "\n# Body\r\ntext\n"
+	const plain = "# Body\r\n---\r\ntitle: in the body\r\n---\r\n"
+	const unclosed = "---\ntitle: discarded\r\n---draft\n\n# Body\r\n"
+	const bareCR = "---\ntitle: discarded\n---\r"
+
+	for _, tc := range []struct {
+		name  string
+		src   string
+		front map[string]string
+		body  string
+	}{
+		{"LF opener, CRLF closer", "---\ntitle: \"Low tide\"\r\n---\r\n\n" + crlfBody,
+			map[string]string{"title": "Low tide"}, crlfBody},
+		{"CRLF opener, LF closer", "---\r\n---draft\r\ntitle: 'High tide'\n---\n\r\n" + mixedBody,
+			map[string]string{"title": "High tide"}, mixedBody},
+		{"no separator", "---\r\ntitle: Low tide\n---\r\n \r\n# Body\r\n",
+			map[string]string{"title": "Low tide"}, " \r\n# Body\r\n"},
+		{"closing fence at EOF", "---\r\ntitle: Low tide\r\n---", map[string]string{"title": "Low tide"}, ""},
+		{"empty block", "---\n---\n# Body\n", nil, "# Body\n"},
+		{"plain Markdown", plain, nil, plain},
+		{"unterminated block", unclosed, nil, unclosed},
+		{"bare CR at EOF", bareCR, nil, bareCR},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			front, body := splitFrontmatter(tc.src)
+			if !maps.Equal(front, tc.front) || body != tc.body {
+				t.Errorf("splitFrontmatter(%q) = %v, %q; want %v, %q", tc.src, front, body, tc.front, tc.body)
+			}
+		})
 	}
 }
 
@@ -275,8 +343,9 @@ func TestKnowledgeIndexRewritesTopicLinks(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	writeFile(t, root, "projects/alpha/knowledge/index.md",
-		"# alpha kb\n\n- [Claude Code](topics/claude-code.md) — the CLI\n")
-	writeFile(t, root, "projects/alpha/knowledge/topics/claude-code.md", "# Claude Code\n\nbody.\n")
+		"---\r\ntitle: Index metadata\r\n---\r\n\r\n# alpha kb\n\n- [Claude Code](topics/claude-code.md) — the CLI\n")
+	writeFile(t, root, "projects/alpha/knowledge/topics/claude-code.md",
+		"---\r\ntitle: Topic metadata\r\n---\r\n\r\n# Claude Code\n\nbody.\n")
 
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
@@ -288,6 +357,12 @@ func TestKnowledgeIndexRewritesTopicLinks(t *testing.T) {
 
 	topic := get(t, s, "/projects/alpha/knowledge/claude-code")
 	mustContain(t, topic, "<h1>Claude Code</h1>", "<p>body.</p>")
+	for _, page := range []*httptest.ResponseRecorder{idx, topic} {
+		article := htmlSection(t, page.Body.String(), `<article class="prose">`, "</article>")
+		if strings.Contains(article, "metadata") {
+			t.Errorf("frontmatter leaked into article: %s", article)
+		}
+	}
 }
 
 // The "all topics" listing is the source of truth for navigation: a topic
@@ -312,7 +387,8 @@ func TestKnowledgeIndexListsUnlinkedTopics(t *testing.T) {
 func TestTwinDocRenders(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
-	writeFile(t, root, "projects/alpha/digital-twin/patterns.md", "# Patterns\n\nnamed patterns.\n")
+	writeFile(t, root, "projects/alpha/digital-twin/patterns.md",
+		"---\r\ntitle: Patterns metadata\r\n---\r\n\r\n# Patterns\n\nnamed patterns.\n")
 	gittest.InitAt(t, root)
 	gittest.Commit(t, root, "seed twin\n\nMoE-Project: alpha\nMoE-Run: shape-twin")
 
@@ -323,6 +399,10 @@ func TestTwinDocRenders(t *testing.T) {
 		"<p>named patterns.</p>",
 		`<a href="/run/alpha/shape-twin">alpha/shape-twin</a>`,
 	)
+	article := htmlSection(t, rr.Body.String(), `<article class="prose">`, "</article>")
+	if strings.Contains(article, "Patterns metadata") {
+		t.Errorf("frontmatter leaked into article: %s", article)
+	}
 }
 
 func TestBrowseMissingDocIs404(t *testing.T) {
