@@ -893,11 +893,19 @@ func init() {
 // "hook-failure") is what the summary renders inside
 // `push deferred to recovery (...)`. A deferred step is a stop, not
 // a ship, regardless of the recovery session's own exit code.
+//
+// outcome names what a terminal step committed, read from the run's
+// status ("shipped", "run closed (no project change to ship)"); the
+// summary's trailing clause renders it. unread marks a terminal step
+// whose committed status could not be read back: the summary then makes
+// no outcome claim at all rather than guess.
 type cascadeStepResult struct {
 	stage    string
 	code     int
 	deferred string
 	cleanup  *terminalCleanupError
+	outcome  string
+	unread   bool
 }
 
 // cascadeResult carries the dispatched steps, whether the run reached a
@@ -1024,10 +1032,11 @@ func cascadeFromGate(startStage, destination string, oneStep bool, md *run.Metad
 				return res, cc
 			}
 			closeCode := closeNominatedRun(md, stage, stdout, stderr)
-			res.ran = append(res.ran, cascadeStepResult{stage: "close", code: closeCode})
 			if closeCode != 0 {
+				res.ran = append(res.ran, cascadeStepResult{stage: "close", code: closeCode})
 				return res, closeCode
 			}
+			res.ran = append(res.ran, cascadeStepResult{stage: "close", code: closeCode, outcome: "run closed"})
 			res.shipped = true
 			return res, 0
 		}
@@ -1292,7 +1301,10 @@ func closeNominatedRun(md *run.Metadata, stage string, stdout, stderr io.Writer)
 //
 // Returns the dispatched steps, whether push completed its intended
 // outcome, and the exit code. A terminal cleanup error carries a completed
-// outcome and a nonzero exit code.
+// outcome and a nonzero exit code. A clean push names its outcome from the
+// run's committed status, never from a default: a `ship: none` close
+// returns exactly what a real ship returns, and only the record tells them
+// apart.
 func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer) (steps []cascadeStepResult, shipped bool, code int) {
 	ctx, stop := watchHeadlessShip()
 	defer stop()
@@ -1330,25 +1342,62 @@ func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer
 			continue
 		}
 		cleanup, _ := errors.AsType[*terminalCleanupError](err)
-		steps = append(steps, cascadeStepResult{stage: "push", code: ship, cleanup: cleanup})
+		step := cascadeStepResult{stage: "push", code: ship, cleanup: cleanup}
 		if ship != 0 && cleanup == nil {
-			return steps, false, ship
+			return append(steps, step), false, ship
 		}
 		// An operator finish asked for this ship; settle it here.
-		outcome := "shipped"
-		if cleanup != nil {
-			outcome = terminalPushOutcome(cleanup)
+		finishOutcome := "push completed"
+		switch {
+		case cleanup != nil:
+			finishOutcome = terminalPushOutcome(cleanup.Status)
+		default:
+			if status, ok := shippedRunStatus(md, stderr); ok {
+				step.outcome = cleanPushOutcome(status)
+				finishOutcome = step.outcome
+			} else {
+				step.unread = true
+			}
 		}
-		finishAtShip(md, outcome, stderr)
+		steps = append(steps, step)
+		finishAtShip(md, finishOutcome, stderr)
 		return steps, true, ship
 	}
 }
 
-func terminalPushOutcome(cleanup *terminalCleanupError) string {
-	if cleanup.Status == run.StatusClosed {
+// terminalPushOutcome names a push that committed the run's terminal
+// status. The closed wording is shared by every route that ends a push
+// in a close, whether or not its cleanup then succeeded.
+func terminalPushOutcome(status string) string {
+	if status == run.StatusClosed {
 		return "run closed (no project change to ship)"
 	}
-	return "run " + cleanup.Status
+	return "run " + status
+}
+
+// cleanPushOutcome names a push that returned success with no typed
+// error: a close when the record says so, a ship otherwise.
+func cleanPushOutcome(status string) string {
+	if status == run.StatusClosed {
+		return terminalPushOutcome(status)
+	}
+	return "shipped"
+}
+
+// shippedRunStatus reads the run's status back after push returned. A
+// read failure is reported and yields no status, so the caller makes no
+// outcome claim.
+func shippedRunStatus(md *run.Metadata, stderr io.Writer) (string, bool) {
+	root, err := findRoot(stderr)
+	if err != nil {
+		return "", false
+	}
+	fresh, err := run.Load(root, md.Project, md.ID)
+	if err != nil {
+		moePrintf(stderr, "push: read %s/%s status after push: %v\n", md.Project, md.ID, err)
+		return "", false
+	}
+	return fresh.Status, true
 }
 
 // cascadeShipPin is the push a walk hands off: the project's route for a
@@ -1407,6 +1456,8 @@ func cascadeShipPin(md *run.Metadata, stderr io.Writer) ([]string, pushRunOption
 //	cascade moe/run: code ok · test ok
 //	cascade moe/run: code failed (exit 1) — stopped
 //	cascade moe/run: code ok · test ok · push ok — shipped
+//	cascade moe/run: push ok — run closed (no project change to ship)
+//	cascade moe/run: build ok · close ok — run closed
 //	cascade moe/run: code ok · test failed (exit 2) — stopped
 //	cascade moe/run: code ok · test interrupted — stopped
 //	cascade moe/run: code ok · test ok · push deferred to recovery (rebase conflict) — stopped
@@ -1452,9 +1503,14 @@ func renderCascadeSummary(runKey string, res cascadeResult) string {
 	last := res.ran[len(res.ran)-1]
 	switch {
 	case last.cleanup != nil:
-		s += " — " + terminalPushOutcome(last.cleanup) + "\n" + pushCleanupReport(last.cleanup)
+		s += " — " + terminalPushOutcome(last.cleanup.Status) + "\n" + pushCleanupReport(last.cleanup)
 	case last.deferred != "" || last.code != 0:
 		s += " — stopped"
+	case last.unread:
+		// The step completed but its committed status could not be read;
+		// claim nothing.
+	case last.outcome != "":
+		s += " — " + last.outcome
 	case res.shipped:
 		s += " — shipped"
 	}
