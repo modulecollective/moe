@@ -118,7 +118,10 @@ func TestBoardActiveLeadsAndDocketKeepsActiveRows(t *testing.T) {
 			t.Errorf("%s: %d Modifiers forms, want one per entry", path, n)
 		}
 		if n := strings.Count(sec, `name="action" value="rm"`); n != 3 {
-			t.Errorf("%s: %d Remove forms, want one per entry", path, n)
+			t.Errorf("%s: %d Undocket forms, want one per entry", path, n)
+		}
+		if n := strings.Count(sec, `title="`+undocketTip+`">Undocket</button>`); n != 3 || strings.Contains(sec, ">Remove<") {
+			t.Errorf("%s: %d Undocket buttons, want one per entry and no Remove:\n%s", path, n, sec)
 		}
 		for _, gone := range []string{`value="up"`, `value="down"`, "docket-add", `placeholder="project/slug"`} {
 			if strings.Contains(sec, gone) {
