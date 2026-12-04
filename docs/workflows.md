@@ -609,11 +609,12 @@ it sits in the project's order.
 The floor is what holds a run whatever its place: an open session or live
 owner on it, an operator hold or handoff, a review loop that stopped and asked,
 a quota retry not yet due, the reap's tombstone after a dead turn (below), and
-a stage that closed with its gate blocked. The journal preserves a gate
-park across restarts. A note or edit on the run with a commit timestamp
-later than the blocked turn releases it for one more turn. A design parked
-on a prerequisite it filed also resumes when that prerequisite settles.
-See [prerequisite filings](#chores-reviews-and-a-red-branch).
+a stage that closed with its gate blocked. The journal preserves a gate park
+across restarts. A note or edit on the run committed after the blocked turn
+releases it for one more turn; journal order decides, so a note in the turn's
+own second counts. A design parked on a prerequisite it filed also resumes
+when that prerequisite settles. See
+[prerequisite filings](#chores-reviews-and-a-red-branch).
 
 Promotion of a picked idea allocates a new SDLC run ID and seeds its design
 from the idea canvas. The promotion commit rewrites the entry to that

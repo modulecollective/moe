@@ -289,6 +289,58 @@ func TestDocketGateParkHoldsUntilANote(t *testing.T) {
 	}
 }
 
+// A gate park is released by a note committed above the blocked turn in
+// the journal, even in the turn's own second or stamped earlier by a clock
+// that stepped back; a note committed below the turn does not release it,
+// whatever its stamp. Covers a ride's consented turn and an operator-run
+// one, whose own commit is operator-authored.
+func TestDocketGateParkReleaseFollowsJournalOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name, consent string
+		noteBelow     bool
+		noteOffset    time.Duration
+		released      bool
+	}{
+		{"same second after a ride turn", "dynamic", false, 0, true},
+		{"same second after an operator-run turn", "", false, 0, true},
+		{"same second below a ride turn", "dynamic", true, 0, false},
+		{"same second below an operator-run turn", "", true, 0, false},
+		{"clock stepped back after a ride turn", "dynamic", false, -2 * time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := spawnFixture(t)
+			at := time.Now().Add(-time.Hour).Truncate(time.Second)
+			atTime(t, at.Add(-time.Minute), func() { groomFixture(t, root, "parked") })
+			docketRuns(t, root, "moe/parked")
+			note := func() {
+				atTime(t, at.Add(tc.noteOffset), func() { addOn(t, root, "moe", "parked", "Narrow the scope.") })
+			}
+			if tc.noteBelow {
+				note()
+			}
+			p := filepath.Join(root, run.ContentPath("moe", "parked", "design"))
+			writeFile(t, p, blockedDesignGate("Waiting."))
+			msg := "x\n\n" + trailers.Block{Run: "parked", Project: "moe", Workflow: "sdlc", Document: "design",
+				Kind: trailers.KindTurn, Consent: tc.consent}.String()
+			atTime(t, at, func() {
+				if err := run.StageAndCommit(root, msg, p); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if !tc.noteBelow {
+				note()
+			}
+			w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil)
+			if got := w.Picked() != nil; got != tc.released {
+				t.Fatalf("released = %v, want %v: %+v", got, tc.released, w.Items)
+			}
+			if !tc.released && !strings.Contains(w.Items[0].Reason, "parked at its design gate") {
+				t.Fatalf("held for the wrong reason: %+v", w.Items)
+			}
+		})
+	}
+}
+
 // A quota-deferred run is held until its retry time; a later entry in
 // another project rides meanwhile.
 func TestDocketQuotaWaitHoldsOnlyItsRun(t *testing.T) {

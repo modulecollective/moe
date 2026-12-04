@@ -1226,6 +1226,95 @@ func TestJournalIndexLastOperatorActivityExcludesTheMachinesStamps(t *testing.T)
 	}
 }
 
+// TestJournalIndexOperatorSinceTurnFollowsJournalOrder is the index half
+// of the docket's gate park: whether an operator commit sits above a
+// doc's latest turn is read from where the walk met it, not from
+// committer seconds, so a same-second note counts and the turn commit
+// never counts itself.
+func TestJournalIndexOperatorSinceTurnFollowsJournalOrder(t *testing.T) {
+	root := newTestRoot(t)
+	commit := func(subject, body string, when time.Time) {
+		t.Helper()
+		stamp := when.Format(time.RFC3339)
+		gittest.RunWithEnv(t, root, []string{
+			"GIT_AUTHOR_DATE=" + stamp, "GIT_COMMITTER_DATE=" + stamp,
+		}, "commit", "--allow-empty", "-m", subject+"\n\n"+body)
+	}
+	at := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	scope := func(slug string) string { return "MoE-Project: alpha\nMoE-Run: " + slug + "\n" }
+	turn := func(slug, doc, consent string) string {
+		b := scope(slug) + "MoE-Document: " + doc + "\nMoE-Kind: turn\n"
+		if consent != "" {
+			b += "MoE-Consent: " + consent + "\n"
+		}
+		return b
+	}
+	note := func(slug string) string { return scope(slug) + "MoE-Input-Added: 1\n" }
+
+	// Every commit below lands in the same second unless named otherwise.
+	commit("turn", turn("stamped", "design", "dynamic"), at)
+	commit("harvest", scope("stamped")+"MoE-Consent: dynamic\n", at)
+
+	commit("turn", turn("noted", "design", "dynamic"), at)
+	commit("input", note("noted"), at)
+
+	commit("turn", turn("by-hand", "design", ""), at)
+
+	commit("turn", turn("by-hand-noted", "design", ""), at)
+	commit("input", note("by-hand-noted"), at)
+
+	commit("input", note("below"), at)
+	commit("turn", turn("below", "design", "dynamic"), at)
+
+	commit("turn", turn("stepped-back", "design", "dynamic"), at)
+	commit("input", note("stepped-back"), at.Add(-2*time.Second))
+
+	commit("turn", turn("two-docs", "design", "dynamic"), at)
+	commit("input", note("two-docs"), at)
+	commit("turn", turn("two-docs", "build", "dynamic"), at)
+
+	// A note on a side branch off the turn, stamped behind the turn, merged
+	// after the main line moved on: the default date walk reaches the turn
+	// through the main line before the note, topo order never does.
+	commit("turn", turn("merged", "design", "dynamic"), at.Add(100*time.Second))
+	gittest.Run(t, root, "branch", "side")
+	commit("main moves", "", at.Add(200*time.Second))
+	gittest.Run(t, root, "checkout", "-q", "side")
+	commit("input", note("merged"), at)
+	gittest.Run(t, root, "checkout", "-q", "-")
+	stamp := at.Add(300 * time.Second).Format(time.RFC3339)
+	gittest.RunWithEnv(t, root, []string{"GIT_AUTHOR_DATE=" + stamp, "GIT_COMMITTER_DATE=" + stamp},
+		"merge", "-q", "--no-ff", "-m", "merge side", "side")
+
+	idx, err := BuildJournalIndex(root)
+	if err != nil {
+		t.Fatalf("BuildJournalIndex: %v", err)
+	}
+	for _, tc := range []struct {
+		slug, doc string
+		want      bool
+		why       string
+	}{
+		{"stamped", "design", false, "a consent-stamped commit above the turn is the machine's"},
+		{"noted", "design", true, "an unstamped note above the turn in its own second"},
+		{"by-hand", "design", false, "an operator-run turn is not a touch after itself"},
+		{"by-hand-noted", "design", true, "a note above an operator-run turn"},
+		{"below", "design", false, "a note below the turn, same second"},
+		{"stepped-back", "design", true, "a note above the turn stamped two seconds earlier"},
+		{"two-docs", "design", true, "the note sits above the design turn"},
+		{"two-docs", "build", false, "the note sits below the build turn"},
+		{"merged", "design", true, "a note merged in from a branch off the turn"},
+	} {
+		k := WorkTurnKey{Project: "alpha", Run: tc.slug, Doc: tc.doc}
+		if got := idx.OperatorSinceTurn[k]; got != tc.want {
+			t.Errorf("OperatorSinceTurn[%s/%s] = %v, want %v: %s", tc.slug, tc.doc, got, tc.want, tc.why)
+		}
+		if got := idx.WorkTurnTime[k]; got.IsZero() {
+			t.Errorf("WorkTurnTime[%s/%s] is zero", tc.slug, tc.doc)
+		}
+	}
+}
+
 // TestJournalIndexOpenCommitMarks: the three marks a run's *opening* can
 // carry besides a spawner — a harvest source, the consent on the open
 // itself, and the consent on a promotion. Each is what tells a reader

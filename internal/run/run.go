@@ -1039,8 +1039,8 @@ func (m *Metadata) clone() *Metadata {
 // LastActivity / PromotedTo / PRURL are keyed by "<project>/<slug>"
 // (slugs are only per-project unique, so a bare-slug key would collapse
 // two same-named runs in different projects) and follow the same "first
-// commit encountered wins" rule LastActivity uses — HEAD-side topo
-// order, not strictly newest committer date. Missing keys read as the
+// commit encountered wins" rule LastActivity uses — `--topo-order` from
+// HEAD, not strictly newest committer date. Missing keys read as the
 // zero value (zero time, "") so callers don't need to branch on
 // presence. WorkTurnTime is keyed by (project, run, doc) — every
 // consumer (Workflow.NextWithIndex, stage-satisfaction walks) already
@@ -1079,6 +1079,15 @@ type JournalIndex struct {
 	// Same contract as LatestWorkTurnSHA's `when` return — zero
 	// time means "no work turn on record yet."
 	WorkTurnTime map[WorkTurnKey]time.Time
+	// OperatorSinceTurn maps the same key → whether an operator-authored
+	// commit on the run (see LastOperatorActivity) sits above that latest
+	// work-turn commit in the journal. Journal order, not committer time:
+	// a note landing in the same second as the turn, or stamped earlier
+	// by a clock that stepped back, still counts when it was committed
+	// after the turn, and one committed below the turn never does. The
+	// turn commit itself is never counted, so an operator-run turn does
+	// not read as a touch after itself. A missing key reads false.
+	OperatorSinceTurn map[WorkTurnKey]bool
 	// AdvanceTime maps (project, run, doc) → committer time of the
 	// most recent advance marker (MoE-Kind: advance) scoped to that run.
 	// Same key and contract as WorkTurnTime, populated in the same
@@ -1313,6 +1322,10 @@ func buildJournalIndex(root, head string) (*JournalIndex, error) {
 		"--grep", "^MoE-Quota-Retry:",
 		"--grep", "^"+trailers.DocketAdded+": ",
 		"--grep", "^"+trailers.DocketRemoved+": ",
+		// Topo order keeps every commit above its ancestors even across
+		// merges, so "folded earlier" means "not an ancestor" for the
+		// first-wins maps and OperatorSinceTurn.
+		"--topo-order",
 		"--format=%H%x00%ct%x00%(trailers:only,unfold)%x1e", head,
 	)
 	if err != nil {
@@ -1521,6 +1534,7 @@ func newJournalWalk() *journalWalk {
 			CIRepairAttempts:     make(map[string][]CIRepairAttempt),
 			QuotaRetries:         make(map[string]QuotaRetry),
 			WorkTurnTime:         make(map[WorkTurnKey]time.Time),
+			OperatorSinceTurn:    make(map[WorkTurnKey]bool),
 			AdvanceTime:          make(map[WorkTurnKey]time.Time),
 			ReopenedFrom:         make(map[string]string),
 			SpawnedBy:            make(map[string]string),
@@ -1563,9 +1577,11 @@ func (w *journalWalk) fold(c *journalCommit) {
 		return
 	}
 	w.foldDaily(c)
+	// foldTurns reads LastOperatorActivity before foldActivity adds this
+	// commit, so a turn never counts itself as a touch above it.
+	w.foldTurns(c)
 	w.foldActivity(c)
 	w.foldProvenance(c)
-	w.foldTurns(c)
 }
 
 func (w *journalWalk) foldChores(c *journalCommit) {
@@ -1779,6 +1795,10 @@ func (w *journalWalk) foldTurns(c *journalCommit) {
 	if c.kind == trailers.KindTurn {
 		if _, ok := w.idx.WorkTurnTime[k]; !ok {
 			w.idx.WorkTurnTime[k] = c.when
+			// Every commit folded so far is newer in the journal than
+			// this turn; any operator one among them sits above it.
+			_, touched := w.idx.LastOperatorActivity[c.runKey()]
+			w.idx.OperatorSinceTurn[k] = touched
 		}
 	}
 	// Advance markers share the work-turn keying; their own kind

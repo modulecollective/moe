@@ -318,8 +318,10 @@ func stageDone(root string, wf *Workflow, md *run.Metadata, stage string, idx *r
 }
 
 // gateParkHold holds a run whose latest stage turn closed with a gate that
-// does not pass, whoever ran the turn. An operator commit on the run after
-// that turn releases it, as does a settled prerequisite its gate names.
+// does not pass, whoever ran the turn. An operator commit above that turn in
+// the journal releases it, as does a settled prerequisite its gate names.
+// Journal order rather than committer time, so a note in the turn's own
+// second still releases it.
 // Without it a blocked design or an unstamped build would ride again every
 // tick.
 func gateParkHold(sc *boardScan, md *run.Metadata) string {
@@ -335,7 +337,7 @@ func gateParkHold(sc *boardScan, md *run.Metadata) string {
 	if err != nil || turn.IsZero() {
 		return ""
 	}
-	if sc.idx.LastOperatorActivity[md.Project+"/"+md.ID].After(turn) {
+	if sc.idx.OperatorSinceTurn[run.WorkTurnKey{Project: md.Project, Run: md.ID, Doc: prog.Stage}] {
 		return ""
 	}
 	if dueFiling(sc, md, prog.Stage) != nil {
