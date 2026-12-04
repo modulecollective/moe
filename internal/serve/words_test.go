@@ -1,13 +1,10 @@
 package serve
 
 import (
-	"io/fs"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/modulecollective/moe/internal/dash"
 )
 
 var (
@@ -28,28 +25,11 @@ func visibleText(body string) string {
 	return tagRE.ReplaceAllString(body, " ")
 }
 
-func wordsServer(t *testing.T) *Server {
-	t.Helper()
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	now := time.Now()
-	return newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, Dynamic: true,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return []dash.Row{
-				{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, Control: "handed_off · waiting_for_operator", When: now.Add(-3 * time.Minute)},
-				{Project: "alpha", Run: "my-idea", Workflow: "idea", Bucket: dash.BucketBacklog, When: now.Add(-50 * time.Hour)},
-				{Project: "alpha", Run: "done", Workflow: "sdlc", Bucket: dash.BucketCompletedRuns, When: now.Add(-30 * 24 * time.Hour)},
-			}, 1, 1, nil, nil
-		},
-	})
-}
-
 // TestWordsFollowTheRules renders every full page and asserts over what a
 // reader sees: no "(none)", no parenthesised count, no underscore outside
 // an identifier, and none of the replaced labels.
 func TestWordsFollowTheRules(t *testing.T) {
-	s := wordsServer(t)
+	s := sampleBoardServer(t)
 	retired := []string{"(none)", "(nothing waiting)", "Exchange details", "Read full original message", "Discard local retry",
 		"Retry send", "Unconfirmed send", "nothing yet", "dark mode", "light mode", "asked you", "awaiting pickup",
 		"your answer, in prose", "Reason (optional)", "Pause for 24 hours", "Return to stylesheet", "Use Codex for 24h",
@@ -134,187 +114,4 @@ func TestRelTimeWords(t *testing.T) {
 			t.Errorf("relTime(%v) = %q, want %q", now.Sub(at), got, want)
 		}
 	}
-}
-
-// TestTogglesRenderOneCurrentSegment: mode, ship, agent default and theme
-// each render one segmented control with one current segment, every other
-// segment a submit to the existing route; sweeps is a switch.
-func TestTogglesRenderOneCurrentSegment(t *testing.T) {
-	s := wordsServer(t)
-	check := func(path, id, action string) {
-		t.Helper()
-		ctl := htmlSection(t, getBody(t, s, path), `id="`+id+`"`, "</div>")
-		if n := strings.Count(ctl, `aria-pressed="true"`); n != 1 {
-			t.Errorf("%s %s: %d current segments", path, id, n)
-		}
-		if action != "" && (!strings.Contains(ctl, `action="`+action+`"`) || !strings.Contains(ctl, `type="submit"`)) {
-			t.Errorf("%s %s: segments do not post to %s: %s", path, id, action, ctl)
-		}
-	}
-	check("/projects/alpha", "project-ship", "/projects/alpha/ship")
-	check("/serve", "agent-default", "/agent")
-	// Theme is client state: two segments, the current one marked by script.
-	if theme := htmlSection(t, getBody(t, s, "/"), `id="theme-toggle"`, "</div>"); strings.Count(theme, "data-theme-set=") != 2 {
-		t.Errorf("theme toggle: %s", theme)
-	}
-	if !strings.Contains(getBody(t, s, "/static/live.js"), "aria-pressed") {
-		t.Error("live.js does not mark the current theme")
-	}
-	sw := htmlSection(t, getBody(t, s, "/serve"), `id="serve-pause"`, "</div>")
-	if !strings.Contains(sw, `role="switch" aria-checked="true"`) || !strings.Contains(sw, `action="/serve/pause"`) {
-		t.Errorf("sweeps switch: %s", sw)
-	}
-}
-
-// TestDocumentsShareTheProseClass: every reading surface renders its body
-// inside .prose, and the stylesheet sets a sans family there and mono on
-// code inside it.
-func TestDocumentsShareTheProseClass(t *testing.T) {
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, RunStages: ladderStages,
-		CanvasCheckout: func(_, _, _ string) (string, error) { return root, nil }})
-	sw := searchServer(t, 0)
-	for _, c := range []struct {
-		s    *Server
-		path string
-	}{
-		{sw, "/projects/alpha/knowledge/release-train"},
-		{sw, "/projects/alpha/twin/vision"},
-		{sw, "/lore/git-quirk"},
-	} {
-		if body := getBody(t, c.s, c.path); !strings.Contains(body, `class="prose`) {
-			t.Errorf("%s renders no prose body", c.path)
-		}
-	}
-	writeCanvas(t, root, "alpha", "fix-it", "design", "# Design\n\nBody text.\n")
-	for _, path := range []string{"/run/alpha/fix-it/canvas/design", "/run/alpha/fix-it"} {
-		if body := getBody(t, s, path); !strings.Contains(body, `<article class="prose">`) {
-			t.Errorf("%s renders no prose canvas", path)
-		}
-	}
-	js := getBody(t, s, "/static/moe.js")
-	if !strings.Contains(js, `'moe-markdown prose'`) {
-		t.Error("chat replies do not render in the prose class")
-	}
-}
-
-// TestFirstPartyBytesStayInBudget: the shell's own bytes, from the
-// embedded files, stay under 60 KB for any page and 120 KB with chat's
-// script and sheet; no font or image request beyond the favicon.
-func TestFirstPartyBytesStayInBudget(t *testing.T) {
-	size := func(name string) int {
-		t.Helper()
-		b, err := fs.ReadFile(assets, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return len(b)
-	}
-	s := wordsServer(t)
-	page := size("static/style.css") + size("static/live.js") + len(getBody(t, s, "/"))
-	chat := page + size("static/moe.js") + size("static/moe.css")
-	t.Logf("board page %d bytes, chat %d bytes", page, chat)
-	if page > 60<<10 {
-		t.Errorf("a page costs %d bytes, over 60 KB", page)
-	}
-	if chat > 120<<10 {
-		t.Errorf("chat costs %d bytes, over 120 KB", chat)
-	}
-	for _, path := range []string{"/", "/chat", "/run/alpha/fix-it"} {
-		body := getBody(t, s, path)
-		for _, m := range regexp.MustCompile(`(?:src|href)="(/static/[^"]+)"`).FindAllStringSubmatch(body, -1) {
-			switch m[1] {
-			case "/static/style.css", "/static/live.js", "/static/moe.js", "/static/moe.css", "/static/favicon.svg":
-			default:
-				t.Errorf("%s requests %s", path, m[1])
-			}
-		}
-		if strings.Contains(body, "@font-face") || strings.Contains(body, "<img") {
-			t.Errorf("%s requests a font or image", path)
-		}
-	}
-}
-
-// TestComposerAndCaptureSlots: run and hub pages render the page composer,
-// closed runs included; an open idea and intent lead their action bar with
-// Edit.
-func TestComposerAndCaptureSlots(t *testing.T) {
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	seedRun(t, root, "alpha", "my-intent", "intent")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	for _, path := range []string{"/run/alpha/fix-it", "/projects/alpha"} {
-		form := htmlSection(t, getBody(t, s, path), `<form class="page-composer"`, "</form>")
-		if !strings.Contains(form, `data-subject="`) {
-			t.Errorf("%s composer lacks its subject", path)
-		}
-	}
-	if !strings.Contains(getBody(t, s, "/run/alpha/fix-it"), `data-subject="alpha/fix-it"`) || !strings.Contains(getBody(t, s, "/projects/alpha"), `data-subject="project alpha"`) {
-		t.Error("composer subjects")
-	}
-	for _, slug := range []string{"my-idea", "my-intent"} {
-		if ids := slotIDs(t, getBody(t, s, "/run/alpha/"+slug)); len(ids) == 0 || ids[0] != "edit" {
-			t.Errorf("%s first slot = %v, want edit", slug, ids)
-		}
-	}
-	setStatus(t, root, "alpha", "fix-it", "closed")
-	if !strings.Contains(getBody(t, s, "/run/alpha/fix-it"), `id="page-composer"`) {
-		t.Error("a closed run lost its composer")
-	}
-}
-
-// TestChatHTMLStreamsPrefixesSafely: each prefix of a document with an
-// unterminated fence, emphasis, link, table and list renders without
-// leaking raw markup, and the blocks before the last stay stable.
-func TestChatHTMLStreamsPrefixesSafely(t *testing.T) {
-	doc := "Intro with *emphasis* and a [link](https://example.com).\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n- one\n- two <script>x</script>\n\n```go\nfunc main() {}\n```\n\nTail paragraph.\n"
-	var prev []string
-	for i := 1; i <= len(doc); i++ {
-		html := chatHTML(doc[:i])
-		if strings.Contains(html, "<script>") {
-			t.Fatalf("prefix %d leaked raw HTML: %s", i, html)
-		}
-		if strings.Count(html, "<pre")+strings.Count(html, "<table") != strings.Count(html, "</pre>")+strings.Count(html, "</table>") {
-			t.Fatalf("prefix %d left a block open: %s", i, html)
-		}
-		blocks := topBlocks(html)
-		if len(prev) > 1 && len(blocks) >= len(prev) {
-			for j := 0; j < len(prev)-1; j++ {
-				if prev[j] != blocks[j] {
-					t.Fatalf("prefix %d rewrote finished block %d:\n%s\n%s", i, j, prev[j], blocks[j])
-				}
-			}
-		}
-		prev = blocks
-	}
-}
-
-var anyTagRE = regexp.MustCompile(`<(/?)([a-zA-Z0-9]+)[^>]*?(/?)>`)
-
-// topBlocks splits rendered HTML into its top-level elements by tag depth.
-func topBlocks(html string) []string {
-	void := map[string]bool{"br": true, "hr": true, "img": true, "input": true}
-	var out []string
-	depth, start := 0, 0
-	for _, m := range anyTagRE.FindAllStringSubmatchIndex(html, -1) {
-		name := strings.ToLower(html[m[4]:m[5]])
-		closing, self := m[3] > m[2], m[7] > m[6]
-		switch {
-		case void[name] || self:
-		case closing:
-			depth--
-			if depth == 0 {
-				out = append(out, strings.TrimSpace(html[start:m[1]]))
-				start = m[1]
-			}
-		default:
-			if depth == 0 {
-				start = m[0]
-			}
-			depth++
-		}
-	}
-	return out
 }

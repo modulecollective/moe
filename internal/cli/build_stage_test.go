@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -252,5 +253,34 @@ func TestPushedBuildTurnPromptForbidsGitPush(t *testing.T) {
 	body, err := os.ReadFile(out)
 	if err != nil || !strings.Contains(string(body), marker) || !strings.Contains(string(body), "`moe sdlc review --ship tele/pushed-build`") {
 		t.Fatalf("pushed build prompt lacks the note: %v\n%s", err, body)
+	}
+}
+
+// TestSdlcBuildIsDirectoryForm pins build's declaration: code.md then
+// test.md, each seeded from the retired stage of the same name, and the
+// retired stages readable as documents but never on the ladder.
+func TestSdlcBuildIsDirectoryForm(t *testing.T) {
+	wf, err := LookupWorkflow("sdlc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := wf.StageFiles("build")
+	if len(files) != 2 || files[0].Name != "code.md" || files[0].LegacyDoc != "code" ||
+		files[1].Name != "test.md" || files[1].LegacyDoc != "test" {
+		t.Fatalf("build files = %+v", files)
+	}
+	if !wf.HasStageGate("build") {
+		t.Fatal("a directory-form stage must report a gate so the cascade checks it")
+	}
+	for _, retired := range []string{"code", "test"} {
+		if repl, ok := wf.retired[retired]; !ok || repl != "build" {
+			t.Fatalf("retired[%q] = %q, %v", retired, repl, ok)
+		}
+		if !slices.Contains(wf.Docs(), retired) {
+			t.Fatalf("retired %s must stay a readable document: %v", retired, wf.Docs())
+		}
+	}
+	if wf.StageFiles("review") != nil || wf.StageFiles("design") != nil {
+		t.Fatal("only build is directory-form")
 	}
 }

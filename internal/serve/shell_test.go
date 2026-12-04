@@ -2,6 +2,8 @@ package serve
 
 import (
 	"fmt"
+	"io/fs"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -12,69 +14,8 @@ import (
 	"github.com/modulecollective/moe/internal/overrides"
 )
 
-// cssScopes reads an embedded stylesheet as rules grouped by where they
-// sit: "" for the top level, else the @media condition ("(min-width:
-// 64rem)"). Two blocks with one condition share a key. An assertion then
-// names the block a rule must live in, not just the selector.
-func cssScopes(t *testing.T, name string) map[string][]cssRule {
-	t.Helper()
-	b, err := assets.ReadFile("static/" + name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(b), "")
-	parse := func(text string) []cssRule {
-		var out []cssRule
-		for _, m := range cssRuleRE.FindAllStringSubmatch(text, -1) {
-			var sels []string
-			for s := range strings.SplitSeq(m[1], ",") {
-				sels = append(sels, strings.Join(strings.Fields(s), " "))
-			}
-			out = append(out, cssRule{Selectors: sels, Body: m[2]})
-		}
-		return out
-	}
-	scopes := map[string][]cssRule{}
-	var top strings.Builder
-	for {
-		i := strings.Index(src, "@media")
-		if i < 0 {
-			top.WriteString(src)
-			break
-		}
-		top.WriteString(src[:i])
-		open := strings.Index(src[i:], "{") + i
-		cond := strings.TrimSpace(strings.TrimPrefix(src[i:open], "@media"))
-		depth, end := 0, -1
-		for j := open; j < len(src); j++ {
-			switch src[j] {
-			case '{':
-				depth++
-			case '}':
-				depth--
-			}
-			if depth == 0 {
-				end = j
-				break
-			}
-		}
-		if end < 0 {
-			t.Fatalf("unclosed @media %s in %s", cond, name)
-		}
-		scopes[cond] = append(scopes[cond], parse(src[open+1:end])...)
-		src = src[end+1:]
-	}
-	scopes[""] = parse(top.String())
-	return scopes
-}
-
-const (
-	wideMedia   = "(min-width: 64rem)"
-	narrowMedia = "(max-width: 63.99rem)"
-)
-
-// Nit 8: Lore and Usage sit in the main list after Projects; the nav has
-// no Library heading, and Recents is the last block before the foot.
+// Lore and Usage sit in the main list after Projects. Recents is the
+// last block before the foot.
 func TestNavMainListCarriesLoreAndUsage(t *testing.T) {
 	// /usage reads the journal, so the root is a repository.
 	root := t.TempDir()
@@ -190,36 +131,8 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 	}
 }
 
-// Nit 5 and 11 in the stylesheet: the drop indicator has an after form, and
-// each docket entry is a grid whose buttons take their own column on a wide
-// screen.
-func TestDocketRowStyles(t *testing.T) {
-	scopes := cssScopes(t, "style.css")
-	top := scopes[""]
-	if r, ok := hasSelector(top, ".docket-row.drop-after"); !ok || !strings.Contains(r.Body, "inset 0 -2px") {
-		t.Errorf("no drop-after indicator: %+v", r)
-	}
-	if r, ok := hasSelector(top, "#docket"); !ok || !strings.Contains(r.Body, "padding-bottom") {
-		t.Errorf("the docket section needs a bottom drop target: %+v", r)
-	}
-	if r, ok := hasSelector(top, ".docket-rows .docket-row"); !ok || !strings.Contains(r.Body, "display: grid") {
-		t.Errorf("docket rows should be a grid: %+v", r)
-	}
-	found := false
-	for _, r := range scopes["(min-width: 48rem)"] {
-		for _, sel := range r.Selectors {
-			if sel == ".docket-actions" && strings.Contains(r.Body, "grid-column: 3") {
-				found = true
-			}
-		}
-	}
-	if !found {
-		t.Error("on a wide screen the docket buttons should take the third column")
-	}
-}
-
-// Nit 9: the status link's tooltip is the status itself, the state word
-// alone when nothing else is set, and the live fragment carries it too.
+// The status tooltip uses the state word and any status details in
+// both full and live responses.
 func TestNavStatusTitleIsTheStatus(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
 		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
@@ -263,22 +176,134 @@ func TestNavStatusTitleIsTheStatus(t *testing.T) {
 	}
 }
 
-// Nit 12: a run is never shown by its bare slug. The run page's heading,
-// its composer hint and its document title carry the project; so does a
-// chore page.
-func TestRunPageNamesTheProject(t *testing.T) {
-	s, _ := docketServer(t, &docketFake{view: DocketView{Hash: "h1"}}, nil)
-	body := getBody(t, s, "/run/alpha/fix-it")
-	for _, want := range []string{
-		`<h1 class="mono">alpha/fix-it</h1>`,
-		`placeholder="Message MoE about alpha/fix-it"`,
-		`<title>alpha/fix-it · MoE</title>`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("run page lacks %s", want)
+// The nav head carries the full wordmark. The rail button and the
+// labelled theme switch stay visible in the foot row in rail mode.
+func TestNavHeadWordmarkAndFootRailButton(t *testing.T) {
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil },
+	})
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
+	body := rr.Body.String()
+	head := htmlSection(t, body, `<div class="nav-head">`, "</div>")
+	if !strings.Contains(head, `<span class="art">▓▒░</span> MINISTRY OF EVERYTHING <span class="art">░▒▓</span>`) {
+		t.Errorf("nav head lacks the full wordmark: %s", head)
+	}
+	if strings.Contains(head, `id="nav-rail"`) || !strings.Contains(head, `id="nav-close"`) {
+		t.Errorf("nav head should hold the drawer close and not the rail button: %s", head)
+	}
+	foot := htmlSection(t, body, `<div class="foot-row">`, "</div>\n    </div>")
+	rail, theme := strings.Index(foot, `id="nav-rail"`), strings.Index(foot, `aria-label="Theme"`)
+	if rail < 0 || theme < 0 || rail > theme {
+		t.Errorf("foot row wants the rail button, then the labelled theme switch: %s", foot)
+	}
+	if strings.Contains(body, "<span>Theme</span>") {
+		t.Error("the visible Theme word is still rendered")
+	}
+	topbar := htmlSection(t, body, `<header class="topbar">`, "</header>")
+	if !strings.Contains(topbar, `<a class="wordmark wordmark-full" href="/"><span class="art">▓▒░</span> MINISTRY OF EVERYTHING <span class="art">░▒▓</span></a>`) {
+		t.Errorf("the top bar should carry the full wordmark: %s", topbar)
+	}
+	if strings.Contains(topbar, "> MoE <") || strings.Contains(topbar, "topbar-title") {
+		t.Errorf("the top bar keeps the short wordmark or a page title: %s", topbar)
+	}
+
+	style := cssRules(t, "style.css")
+	for _, r := range style {
+		if !strings.Contains(r.Body, "display: none") {
+			continue
+		}
+		for _, sel := range r.Selectors {
+			if strings.HasPrefix(sel, "html.rail") && (strings.Contains(sel, "foot-row") || strings.Contains(sel, "nav-rail") || strings.HasSuffix(sel, ".nav-foot")) {
+				t.Errorf("rail mode hides the rail button's row: %s", sel)
+			}
 		}
 	}
-	if strings.Contains(body, `<h1 class="mono">fix-it</h1>`) || strings.Contains(body, "Message MoE about fix-it") {
-		t.Error("run page still shows the bare slug")
+	if r, ok := hasSelector(style, "html.rail #theme-toggle"); !ok || !strings.Contains(r.Body, "display: none") {
+		t.Error("rail mode should hide the theme switch alone")
+	}
+	if r, ok := hasSelector(style, ".wordmark"); !ok || !strings.Contains(r.Body, "color: var(--amber)") {
+		t.Errorf("the wordmark should be amber throughout: %+v", r)
+	}
+	wide := false
+	for _, r := range style {
+		for _, sel := range r.Selectors {
+			if sel == ".app" && strings.Contains(r.Body, "grid-template-columns: max-content minmax(0, 1fr)") {
+				wide = true
+			}
+		}
+	}
+	if !wide {
+		t.Error("the expanded nav column should size to its content, not a fixed --nav-w")
+	}
+	if r, ok := hasSelector(style, "html:not(.rail) .nav > :not(.nav-head)"); !ok || !strings.Contains(r.Body, "contain: inline-size") {
+		t.Error("nav blocks other than the head must not widen the column")
+	}
+}
+
+// TestTogglesRenderOneCurrentSegment: mode, ship, agent default and theme
+// each render one segmented control with one current segment, every other
+// segment a submit to the existing route; sweeps is a switch.
+func TestTogglesRenderOneCurrentSegment(t *testing.T) {
+	s := sampleBoardServer(t)
+	check := func(path, id, action string) {
+		t.Helper()
+		ctl := htmlSection(t, getBody(t, s, path), `id="`+id+`"`, "</div>")
+		if n := strings.Count(ctl, `aria-pressed="true"`); n != 1 {
+			t.Errorf("%s %s: %d current segments", path, id, n)
+		}
+		if action != "" && (!strings.Contains(ctl, `action="`+action+`"`) || !strings.Contains(ctl, `type="submit"`)) {
+			t.Errorf("%s %s: segments do not post to %s: %s", path, id, action, ctl)
+		}
+	}
+	check("/projects/alpha", "project-ship", "/projects/alpha/ship")
+	check("/serve", "agent-default", "/agent")
+	// Theme is client state: two segments, the current one marked by script.
+	if theme := htmlSection(t, getBody(t, s, "/"), `id="theme-toggle"`, "</div>"); strings.Count(theme, "data-theme-set=") != 2 {
+		t.Errorf("theme toggle: %s", theme)
+	}
+	if !strings.Contains(getBody(t, s, "/static/live.js"), "aria-pressed") {
+		t.Error("live.js does not mark the current theme")
+	}
+	sw := htmlSection(t, getBody(t, s, "/serve"), `id="serve-pause"`, "</div>")
+	if !strings.Contains(sw, `role="switch" aria-checked="true"`) || !strings.Contains(sw, `action="/serve/pause"`) {
+		t.Errorf("sweeps switch: %s", sw)
+	}
+}
+
+// TestFirstPartyBytesStayInBudget: the shell's own bytes, from the
+// embedded files, stay under 60 KB for any page and 120 KB with chat's
+// script and sheet; no font or image request beyond the favicon.
+func TestFirstPartyBytesStayInBudget(t *testing.T) {
+	size := func(name string) int {
+		t.Helper()
+		b, err := fs.ReadFile(assets, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(b)
+	}
+	s := sampleBoardServer(t)
+	page := size("static/style.css") + size("static/live.js") + len(getBody(t, s, "/"))
+	chat := page + size("static/moe.js") + size("static/moe.css")
+	t.Logf("board page %d bytes, chat %d bytes", page, chat)
+	if page > 60<<10 {
+		t.Errorf("a page costs %d bytes, over 60 KB", page)
+	}
+	if chat > 120<<10 {
+		t.Errorf("chat costs %d bytes, over 120 KB", chat)
+	}
+	for _, path := range []string{"/", "/chat", "/run/alpha/fix-it"} {
+		body := getBody(t, s, path)
+		for _, m := range regexp.MustCompile(`(?:src|href)="(/static/[^"]+)"`).FindAllStringSubmatch(body, -1) {
+			switch m[1] {
+			case "/static/style.css", "/static/live.js", "/static/moe.js", "/static/moe.css", "/static/favicon.svg":
+			default:
+				t.Errorf("%s requests %s", path, m[1])
+			}
+		}
+		if strings.Contains(body, "@font-face") || strings.Contains(body, "<img") {
+			t.Errorf("%s requests a font or image", path)
+		}
 	}
 }

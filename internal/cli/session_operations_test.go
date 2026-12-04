@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -358,6 +359,85 @@ func TestResolveAfterStageSkillMaterialization(t *testing.T) {
 				if err != nil || string(got) != wantBody {
 					t.Fatalf("preserved %s: %q %v", path, got, err)
 				}
+			}
+		})
+	}
+}
+
+func TestResolvePreservesHiddenTrackedDeletionAndMode(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, flag string
+		change             func(string) error
+	}{
+		{"deletion", " D", "--assume-unchanged", os.Remove},
+		{"skip-worktree deletion", " D", "--skip-worktree", os.Remove},
+		{"executable bit", " M", "--assume-unchanged", func(path string) error { return os.Chmod(path, 0755) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			t.Setenv("MOE_HOME", root)
+			kept := "tracked.txt"
+			omitted := run.ThreadPathFor("codex", "tele", "other", "design")
+			gittest.WriteAndCommit(t, root, kept, "tracked text\n", "Add tracked file")
+			gittest.WriteAndCommit(t, root, omitted, "preserved archive\n", "Seed sparse archive")
+			s, err := session.Open(root, "tele", "work", "design")
+			if err != nil {
+				t.Fatal(err)
+			}
+			rel := run.ContentPath("tele", "work", "design")
+			tip := gittest.WriteAndCommit(t, s.WorktreePath, rel, "# Authored design\n", "Author design")
+			main := gittest.HeadSHA(t, root)
+			writeDeadClaim(t, s, false)
+			gittest.Run(t, s.WorktreePath, "update-index", tc.flag, "--", kept)
+			if _, err := os.Lstat(filepath.Join(s.WorktreePath, omitted)); !os.IsNotExist(err) {
+				t.Fatalf("archive should be omitted by sparse checkout: %v", err)
+			}
+			file := filepath.Join(s.WorktreePath, kept)
+			if err := tc.change(file); err != nil {
+				t.Fatal(err)
+			}
+			if got := gittest.Output(t, s.WorktreePath, "status", "--porcelain"); got != "" {
+				t.Fatalf("index flag did not hide the change: %q", got)
+			}
+			rows, err := readSessionEvidence(t.Context(), root, sessionListRequest{Target: "tele/work"})
+			if err != nil || len(rows) != 1 || !slices.Equal(rows[0].Changes, []git.StatusEntry{{Path: kept, XY: tc.status}}) {
+				t.Fatalf("inspection did not identify the hidden change alone: %+v %v", rows, err)
+			}
+			args := []string{"session", "resolve", s.Branch, "--revision", rows[0].Revision}
+			var out, stderr bytes.Buffer
+			if code := Run(args, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), kept) {
+				t.Fatalf("CLI resolve: %d %s %s", code, &out, &stderr)
+			}
+			a := actionForSession(t, "session_resolve", rows[0])
+			origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "resolve"}
+			result, err := testTool(mustCommandCatalog(root), a.Kind).Apply(t.Context(), a, origin)
+			if err != nil || result.State != "refused" || !strings.Contains(result.Detail, kept) {
+				t.Fatalf("registered resolve: %+v %v", result, err)
+			}
+			if gittest.HeadSHA(t, root) != main || gittest.Output(t, root, "rev-parse", s.Branch) != tip {
+				t.Fatal("refusal moved a ref")
+			}
+			info, err := os.Lstat(file)
+			if tc.status == " D" && !os.IsNotExist(err) || tc.status == " M" && (err != nil || info.Mode().Perm() != 0755) {
+				t.Fatalf("refusal changed local work: %v %v", info, err)
+			}
+			if body, err := os.ReadFile(filepath.Join(s.WorktreePath, rel)); err != nil || string(body) != "# Authored design\n" {
+				t.Fatalf("refusal lost authored checkout: %q %v", body, err)
+			}
+			writeFile(t, file, "tracked text\n")
+			if err := os.Chmod(file, 0644); err != nil {
+				t.Fatal(err)
+			}
+			rows, err = readSessionEvidence(t.Context(), root, sessionListRequest{Target: "tele/work"})
+			if err != nil || len(rows) != 1 || len(rows[0].Changes) != 0 {
+				t.Fatalf("clean sparse checkout: %+v %v", rows, err)
+			}
+			args[len(args)-1] = rows[0].Revision
+			if code := Run(args, &out, &stderr); code != 0 {
+				t.Fatalf("CLI resolve after restoring the path: %d %s %s", code, &out, &stderr)
+			}
+			if got := gittest.Output(t, root, "show", "HEAD:"+omitted); got != "preserved archive" {
+				t.Fatalf("resolve lost archived data: %q", got)
 			}
 		})
 	}

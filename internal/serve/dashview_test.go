@@ -1,6 +1,12 @@
 package serve
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modulecollective/moe/internal/dash"
+)
 
 func TestNoteHTML(t *testing.T) {
 	tests := []struct {
@@ -46,5 +52,230 @@ func TestNoteHTML(t *testing.T) {
 				t.Errorf("noteHTML(%q, %q)\n  got:  %s\n  want: %s", tt.project, tt.note, got, tt.want)
 			}
 		})
+	}
+}
+
+// boardBucketRows covers active, backlog and completed runs alongside
+// intent and chore rows.
+func boardBucketRows(now time.Time) []dash.Row {
+	return []dash.Row{
+		{Project: "alpha", Run: "building", Workflow: "sdlc", Stage: "build", Note: "sdlc:build", Bucket: dash.BucketActiveRuns, When: now},
+		{Project: "alpha", Run: "steady", Bucket: dash.BucketIntents, Note: "Hold the board steady", When: now},
+		{Project: "alpha", Run: "readme", Bucket: dash.BucketChores, Note: "due · README is stale <3>", When: now},
+		{Project: "alpha", Run: "spark", Workflow: "idea", Note: "idea:capture", Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "parent-idea", Workflow: "idea", Note: "idea:capture · spawned → alpha/kid", Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "landed", Workflow: "sdlc", Note: "sdlc:merged · reopen?", Bucket: dash.BucketCompletedRuns, When: now},
+		{Project: "alpha", Run: "grown", Workflow: "idea", Note: "idea:promoted → alpha/landed", Bucket: dash.BucketCompletedRuns, When: now},
+		{Project: "alpha", Run: "talk", Workflow: "chat", Note: "chat:retired · history", Bucket: dash.BucketCompletedRuns, When: now},
+		{Project: "alpha", Run: "kid", Workflow: "sdlc", Note: "sdlc:closed · from alpha/parent-idea", Bucket: dash.BucketCompletedRuns, When: now, Agent: true},
+	}
+}
+
+func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
+	now := time.Now()
+	root := t.TempDir()
+	seedProject(t, root, "alpha")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return boardBucketRows(now), 1, 1, nil, nil },
+	})
+	for _, path := range []string{"/", "/?live=1", "/projects/alpha"} {
+		body := getBody(t, s, path)
+		row := func(href string) string {
+			return htmlSection(t, body, `class="slug" href="`+href+`">`, "</li>")
+		}
+		hrefs := []string{"/run/alpha/building", "/run/alpha/spark", "/run/alpha/parent-idea", "/run/alpha/landed", "/run/alpha/grown", "/run/alpha/talk", "/run/alpha/kid"}
+		if path == "/projects/alpha" {
+			hrefs = append(hrefs, "/run/alpha/steady", "/chore/alpha/readme")
+		}
+		for _, href := range hrefs {
+			r := row(href)
+			if n := strings.Count(r, `<span class="status-parts">`); n != 1 || !strings.Contains(r, `<span class="dot `) {
+				t.Errorf("%s %s: %d status lines, want one with a dot:\n%s", path, href, n, r)
+			}
+		}
+		if path != "/?live=1" && strings.Count(body, `<span class="row-meta"><span class="status">`) != 0 {
+			t.Errorf("%s still renders the bare status fallback", path)
+		}
+
+		spark := row("/run/alpha/spark")
+		assertInOrder(t, path+" idea", spark, `<span class="dot dot-idle"></span>`, `<span class="run-stage">idea:capture</span>`, "<time")
+		if strings.Contains(spark, `class="note"`) {
+			t.Errorf("%s idea row keeps a note:\n%s", path, spark)
+		}
+		if p := row("/run/alpha/parent-idea"); !strings.Contains(p, `<span class="note">spawned → <a href="/run/alpha/kid">alpha/kid</a></span>`) {
+			t.Errorf("%s spawning idea lost its lineage link:\n%s", path, p)
+		}
+		assertInOrder(t, path+" merged", row("/run/alpha/landed"),
+			`<span class="note">reopen?</span>`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:merged</span>`)
+		assertInOrder(t, path+" promoted", row("/run/alpha/grown"),
+			`<span class="note">→ <a href="/run/alpha/landed">alpha/landed</a></span>`, `<span class="dot dot-done"></span>`, `<span class="run-stage">idea:promoted</span>`)
+		assertInOrder(t, path+" chat", row("/run/alpha/talk"),
+			`<span class="note">history</span>`, `<span class="run-stage">chat:retired</span>`)
+		assertInOrder(t, path+" spawned child", row("/run/alpha/kid"),
+			`<span class="note">from alpha/parent-idea</span>`, `<span class="dot dot-done"></span>`, `<span class="badge badge-agent"`, `<span class="run-stage">sdlc:closed</span>`)
+
+		if path != "/projects/alpha" {
+			continue
+		}
+		for href, note := range map[string]string{"/run/alpha/steady": "Hold the board steady", "/chore/alpha/readme": "due · README is stale &lt;3&gt;"} {
+			r := row(href)
+			assertInOrder(t, path+" "+href, r, `<span class="note">`+note+`</span>`, `<span class="dot dot-idle"></span>`)
+			if strings.Contains(r, "run-stage") || strings.Contains(r, "<time") {
+				t.Errorf("%s %s: an intent or chore row has no stage and no time:\n%s", path, href, r)
+			}
+		}
+	}
+}
+
+// The board status line carries the project counts. Serve status lives
+// in the navigation.
+func TestBoardStatusLeadsWithProjectCounts(t *testing.T) {
+	s := armedServer(t, true)
+	for _, path := range []string{"/", "/?live=1"} {
+		body := getBody(t, s, path)
+		status := htmlSection(t, body, `id="board-status" data-live>`, "</p>")
+		if status != "1 project, 0 with active runs" {
+			t.Errorf("%s board status = %q, want the counts alone", path, status)
+		}
+		for _, serveState := range []string{`class="status"`, "Armed", "Next ride", "Up "} {
+			if strings.Contains(status, serveState) {
+				t.Errorf("%s board status repeats serve's state %q: %s", path, serveState, status)
+			}
+		}
+		if strings.Contains(body, "page-footer") {
+			t.Errorf("%s still renders the page footer", path)
+		}
+	}
+}
+
+// An active row on the Board and the hub reads as one
+// status line on the right — dot, state word when there is live state,
+// badges, workflow:stage as plain text, one age without "ago" — and the
+// note keeps only dash.Row.Detail.
+func TestBoardActiveRowsComposeFromFields(t *testing.T) {
+	now := time.Now()
+	rows := boardStatusRows(now)
+	root := t.TempDir()
+	seedProject(t, root, "alpha")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil },
+	})
+	for _, path := range []string{"/", "/projects/alpha"} {
+		body := getBody(t, s, path)
+		if strings.Contains(body, "badge-stage") {
+			t.Errorf("%s still renders a stage pill", path)
+		}
+		row := func(slug string) string {
+			return htmlSection(t, body, `href="/run/alpha/`+slug+`">`, "</li>")
+		}
+		building := row("building")
+		assertInOrder(t, path+" building row", building,
+			`<span class="dot dot-live"></span><span class="status-label">Running</span></span>`,
+			`<span class="badge badge-mark">Question</span>`,
+			`<span class="run-stage">sdlc:build</span>`,
+			`>2m</time>`)
+		if !strings.Contains(building, `<span class="note">@main</span>`) {
+			t.Errorf("%s building row lost its detail note:\n%s", path, building)
+		}
+		for _, unwanted := range []string{"running]", "ask?", "ago", "status-detail", "sdlc · build"} {
+			if strings.Contains(building, unwanted) {
+				t.Errorf("%s building row still carries %q:\n%s", path, unwanted, building)
+			}
+		}
+		if n := strings.Count(building, "<time"); n != 1 {
+			t.Errorf("%s building row states %d ages, want one:\n%s", path, n, building)
+		}
+		held := row("held")
+		assertInOrder(t, path+" held row", held,
+			`<span class="status-label">Running</span><span class="status-detail">held</span>`,
+			`<span class="run-stage">sdlc:design</span>`, `>4m</time>`)
+		waiting := row("waiting")
+		assertInOrder(t, path+" quiet row", waiting,
+			`<span class="status"><span class="dot dot-idle"></span></span>`,
+			`<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`,
+			`<span class="run-stage">sdlc:review</span>`, `>1h</time>`)
+		if strings.Contains(waiting, "status-label") || strings.Contains(waiting, `class="note"`) || strings.Contains(waiting, "· input") {
+			t.Errorf("%s quiet row should have a dot, no state word and no note:\n%s", path, waiting)
+		}
+		blocked := row("stuck")
+		assertInOrder(t, path+" blocked row", blocked,
+			`<span class="dot dot-idle"></span>`, `<span class="badge badge-fail">Blocked</span>`,
+			`<span class="badge badge-mark">Input pending</span>`, `<span class="run-stage">sdlc:review</span>`, "<time")
+		if shipped := row("shipped"); !strings.Contains(shipped, `<span class="run-stage">sdlc:awaiting merge</span>`) ||
+			!strings.Contains(shipped, `<span class="note">#42</span>`) {
+			t.Errorf("%s shipped row:\n%s", path, shipped)
+		}
+		// A completed row gives its note's workflow:state word to the stage
+		// and wears the done dot.
+		done := row("done-one")
+		assertInOrder(t, path+" completed row", done,
+			`<span class="note">reopen?</span>`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:merged</span>`)
+	}
+}
+
+// boardStatusRows are the ACTIVE rows the board and run header tests
+// share: running, running and held, quiet with marks, blocked with
+// pending input, shipped with a PR, and one completed row.
+func boardStatusRows(now time.Time) []dash.Row {
+	return []dash.Row{
+		{Project: "alpha", Run: "building", Workflow: "sdlc", Stage: "build", RunningDoc: "build",
+			Note: "sdlc:build [running] · ask? @main", Detail: "@main", AwaitingAnswer: true,
+			Control: "agent running build 2m ago", Bucket: dash.BucketActiveRuns, When: now.Add(-2 * time.Minute)},
+		{Project: "alpha", Run: "held", Workflow: "sdlc", Stage: "design", RunningDoc: "design",
+			Note: "sdlc:design [running]", Control: "agent running design 4m ago · held",
+			Bucket: dash.BucketActiveRuns, When: now.Add(-10 * time.Minute)},
+		{Project: "alpha", Run: "waiting", Workflow: "sdlc", Stage: "review",
+			Note: "sdlc:review · input · unfinished", PendingInput: true, Unfinished: true,
+			Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
+		{Project: "alpha", Run: "stuck", Workflow: "sdlc", Stage: "review", StageBlocked: true,
+			Note: "sdlc:review · input", PendingInput: true,
+			Bucket: dash.BucketActiveRuns, When: now.Add(-21 * time.Minute)},
+		{Project: "alpha", Run: "shipped", Workflow: "sdlc", Stage: "awaiting merge",
+			Note: "sdlc:awaiting merge: #42", Detail: "#42", Bucket: dash.BucketActiveRuns, When: now.Add(-3 * time.Hour)},
+		{Project: "alpha", Run: "done-one", Workflow: "sdlc", Note: "sdlc:merged · reopen?",
+			Bucket: dash.BucketCompletedRuns, When: now.Add(-5 * time.Hour)},
+	}
+}
+
+// The run page header carries the same parts as the
+// board row, in the same order, with a state word always present, no
+// workflow pill and no bare "input" segment.
+func TestRunHeaderMatchesBoardRow(t *testing.T) {
+	now := time.Now()
+	rows := boardStatusRows(now)
+	root := t.TempDir()
+	seedProject(t, root, "alpha")
+	for _, r := range rows[:4] {
+		seedRun(t, root, "alpha", r.Run, "sdlc")
+	}
+	byRun := map[string]dash.Row{}
+	for _, r := range rows {
+		byRun[r.Run] = r
+	}
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		GatherRunRow: func(_, slug string) (dash.Row, bool, error) { r, ok := byRun[slug]; return r, ok, nil },
+		RunControl: func(_, slug string) (RunControlView, bool, error) {
+			return RunControlView{Summary: byRun[slug].Control, StageBlocked: byRun[slug].StageBlocked}, true, nil
+		},
+	})
+	for _, tc := range []struct {
+		slug  string
+		parts []string
+	}{
+		{"building", []string{`<span class="status-label">Running</span></span>`, `<span class="badge badge-mark">Question</span>`, `<span class="run-stage">sdlc:build</span>`, `>2m</time>`, ` · @main`}},
+		{"held", []string{`<span class="status-label">Running</span><span class="status-detail">held</span>`, `<span class="run-stage">sdlc:design</span>`, `>4m</time>`}},
+		{"waiting", []string{`<span class="dot dot-idle"></span><span class="status-label">Active</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`, `<span class="run-stage">sdlc:review</span>`, `>1h</time>`}},
+		{"stuck", []string{`<span class="status-label">Active</span>`, `<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="run-stage">sdlc:review</span>`, `>21m</time>`}},
+	} {
+		line := htmlSection(t, getBody(t, s, "/run/alpha/"+tc.slug), `<p class="status-line" id="run-statusline"`, "</p>")
+		assertInOrder(t, tc.slug+" header", line, tc.parts...)
+		for _, unwanted := range []string{`<span class="badge">sdlc</span>`, "· input", "ago", "badge-stage"} {
+			if strings.Contains(line, unwanted) {
+				t.Errorf("%s header still carries %q:\n%s", tc.slug, unwanted, line)
+			}
+		}
+		if n := strings.Count(line, "Blocked"); n > 1 {
+			t.Errorf("%s header repeats Blocked:\n%s", tc.slug, line)
+		}
 	}
 }

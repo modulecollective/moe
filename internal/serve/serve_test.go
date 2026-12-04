@@ -1933,3 +1933,44 @@ func htmlSection(t *testing.T, body, open, close string) string {
 	}
 	return section
 }
+
+func getRunPage(t *testing.T, s *Server, path string) string {
+	t.Helper()
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", path, nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET %s: want 200, got %d body=%s", path, rr.Code, rr.Body.String())
+	}
+	return rr.Body.String()
+}
+
+// assertInOrder fails unless every want appears in s, each after the last.
+func assertInOrder(t *testing.T, name, s string, wants ...string) {
+	t.Helper()
+	at := 0
+	for _, want := range wants {
+		i := strings.Index(s[at:], want)
+		if i < 0 {
+			t.Errorf("%s lacks %q after offset %d:\n%s", name, want, at, s)
+			return
+		}
+		at += i + len(want)
+	}
+}
+
+func sampleBoardServer(t *testing.T) *Server {
+	t.Helper()
+	root := t.TempDir()
+	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	seedRun(t, root, "alpha", "my-idea", "idea")
+	now := time.Now()
+	return newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, Dynamic: true,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+			return []dash.Row{
+				{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, Control: "handed_off · waiting_for_operator", When: now.Add(-3 * time.Minute)},
+				{Project: "alpha", Run: "my-idea", Workflow: "idea", Bucket: dash.BucketBacklog, When: now.Add(-50 * time.Hour)},
+				{Project: "alpha", Run: "done", Workflow: "sdlc", Bucket: dash.BucketCompletedRuns, When: now.Add(-30 * 24 * time.Hour)},
+			}, 1, 1, nil, nil
+		},
+	})
+}

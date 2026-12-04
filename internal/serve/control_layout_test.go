@@ -90,3 +90,51 @@ func TestRunActionSlotsAreStable(t *testing.T) {
 		t.Errorf("closed: slots %v, want %v", got, want)
 	}
 }
+
+// The run heading, composer hint and document title carry the project
+// name alongside the slug.
+func TestRunPageNamesTheProject(t *testing.T) {
+	s, _ := docketServer(t, &docketFake{view: DocketView{Hash: "h1"}}, nil)
+	body := getBody(t, s, "/run/alpha/fix-it")
+	for _, want := range []string{
+		`<h1 class="mono">alpha/fix-it</h1>`,
+		`placeholder="Message MoE about alpha/fix-it"`,
+		`<title>alpha/fix-it · MoE</title>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("run page lacks %s", want)
+		}
+	}
+	if strings.Contains(body, `<h1 class="mono">fix-it</h1>`) || strings.Contains(body, "Message MoE about fix-it") {
+		t.Error("run page still shows the bare slug")
+	}
+}
+
+// TestComposerAndCaptureSlots: run and hub pages render the page composer,
+// closed runs included; an open idea and intent lead their action bar with
+// Edit.
+func TestComposerAndCaptureSlots(t *testing.T) {
+	root := t.TempDir()
+	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	seedRun(t, root, "alpha", "my-idea", "idea")
+	seedRun(t, root, "alpha", "my-intent", "intent")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+	for _, path := range []string{"/run/alpha/fix-it", "/projects/alpha"} {
+		form := htmlSection(t, getBody(t, s, path), `<form class="page-composer"`, "</form>")
+		if !strings.Contains(form, `data-subject="`) {
+			t.Errorf("%s composer lacks its subject", path)
+		}
+	}
+	if !strings.Contains(getBody(t, s, "/run/alpha/fix-it"), `data-subject="alpha/fix-it"`) || !strings.Contains(getBody(t, s, "/projects/alpha"), `data-subject="project alpha"`) {
+		t.Error("composer subjects")
+	}
+	for _, slug := range []string{"my-idea", "my-intent"} {
+		if ids := slotIDs(t, getBody(t, s, "/run/alpha/"+slug)); len(ids) == 0 || ids[0] != "edit" {
+			t.Errorf("%s first slot = %v, want edit", slug, ids)
+		}
+	}
+	setStatus(t, root, "alpha", "fix-it", "closed")
+	if !strings.Contains(getBody(t, s, "/run/alpha/fix-it"), `id="page-composer"`) {
+		t.Error("a closed run lost its composer")
+	}
+}

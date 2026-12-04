@@ -294,3 +294,62 @@ func docketRuns(t *testing.T, root string, lines ...string) {
 	}
 	gittest.WriteAndCommit(t, root, docket.FileName, body, "docket")
 }
+
+func assertEditorModes(t *testing.T, root, rel string, checkout os.FileMode, tracked string) {
+	t.Helper()
+	info, err := os.Stat(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != checkout {
+		t.Errorf("%s checkout mode = %04o, want %04o", rel, got, checkout)
+	}
+	tree := gittest.Output(t, root, "ls-tree", "HEAD", "--", rel)
+	index := gittest.Output(t, root, "ls-files", "--stage", "--", rel)
+	if !strings.HasPrefix(tree, tracked+" ") || !strings.HasPrefix(index, tracked+" ") {
+		t.Errorf("%s tree and index entries should both have mode %s: %s %s", rel, tracked, tree, index)
+	}
+	if status := gittest.Output(t, root, "status", "--porcelain", "--", rel); status != "" {
+		t.Errorf("%s is dirty: %s", rel, status)
+	}
+}
+
+func rejectParityCommit(t *testing.T, root, subject string) {
+	t.Helper()
+	hooks := t.TempDir()
+	t.Setenv("MOE_TEST_REJECT_COMMIT_SUBJECT", subject)
+	hook := `#!/bin/sh
+IFS= read -r subject < "$1"
+if [ "$subject" = "$MOE_TEST_REJECT_COMMIT_SUBJECT" ]; then
+  echo 'test commit rejected by hook' >&2
+  exit 1
+fi
+`
+	if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte(hook), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+}
+
+func advanceAfterCommit(t *testing.T, root string) {
+	t.Helper()
+	hooks := t.TempDir()
+	hook := `#!/bin/sh
+set -eu
+tree=$(git rev-parse HEAD^{tree})
+old=$(git rev-parse HEAD)
+later=$(git commit-tree "$tree" -p "$old" -m "Record intervening work")
+git update-ref HEAD "$later" "$old"
+`
+	if err := os.WriteFile(filepath.Join(hooks, "post-commit"), []byte(hook), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+}
+
+func assertGitFile(t *testing.T, root, object, want string) {
+	t.Helper()
+	if got, err := git.Output(root, "show", object); err != nil || got != want {
+		t.Errorf("%s = %q, %v; want %q", object, got, err, want)
+	}
+}

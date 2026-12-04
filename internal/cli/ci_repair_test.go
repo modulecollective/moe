@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
@@ -777,5 +778,51 @@ func TestRepairOwnerHoldFromSessionWorktree(t *testing.T) {
 	}
 	if _, hold := ciRepairEligibility(sc, p); !strings.HasPrefix(hold, "run is owned by an active moe invocation") {
 		t.Fatalf("owner held under the canonical root shows no repair hold from the worktree scan: %q", hold)
+	}
+}
+
+func TestRepairClaimAllowsOtherRunAndExcludesOnlyOwnReservation(t *testing.T) {
+	for _, kind := range []string{"other-run", "same-run", "own-reservation", "own-plus-other-document"} {
+		t.Run(kind, func(t *testing.T) {
+			root, pr := pushedRepairFixture(t)
+			own, err := session.Open(root, "moe", "fix-ci", "build")
+			if err != nil {
+				t.Fatal(err)
+			}
+			reserved := own
+			switch kind {
+			case "other-run":
+				seedRun(t, root, "moe", "human", "sdlc", run.StatusInProgress, time.Now(), nil)
+				human, err := session.Open(root, "moe", "human", "design")
+				if err != nil {
+					t.Fatal(err)
+				}
+				stop, err := session.Hold(human, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(stop)
+			case "same-run":
+				reserved = nil
+			case "own-plus-other-document":
+				if _, err := session.Open(root, "moe", "fix-ci", "design"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var claimErr error
+			if reserved == nil {
+				_, claimErr = claimCIRepair(root, pr)
+			} else {
+				_, claimErr = claimCIRepair(root, pr, reserved)
+			}
+			wantHold := kind == "same-run" || kind == "own-plus-other-document"
+			if wantHold {
+				if claimErr == nil || !strings.Contains(claimErr.Error(), "open session") {
+					t.Fatalf("same-run hold lost: %v", claimErr)
+				}
+			} else if claimErr != nil {
+				t.Fatalf("eligible repair held: %v", claimErr)
+			}
+		})
 	}
 }

@@ -1,12 +1,13 @@
 package serve
 
 import (
-	"github.com/modulecollective/moe/internal/chore"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/project"
 )
 
@@ -80,5 +81,39 @@ func assertTitled(t *testing.T, body string, want ...string) {
 	}
 	if strings.Contains(body, `title=""`) {
 		t.Errorf("body renders an empty title:\n%s", body)
+	}
+}
+
+// Action tooltips describe what happens to a run in plain language.
+func TestTooltipsAvoidInternalVocabulary(t *testing.T) {
+	banned := []string{"!!", "boundary", "status block", "floor", "licen", "owner"}
+	texts := map[string]string{
+		"advanceTip":    advanceTip("build"),
+		"advanceAnyTip": advanceAnyTip,
+		"closeRun":      closeRunTip, "closeCapture": closeCaptureTip,
+		"reopenIdea": reopenIdeaTip, "reopenIntent": reopenIntentTip,
+		"edit": editTip, "docket": docketTip, "undocket": undocketTip,
+	}
+	for k, v := range tips {
+		texts["tips["+k+"]"] = v
+	}
+	// The run page's own bar and input section, rendered.
+	root := seedInputRoot(t)
+	askOn(t, root, "fix-it", "Which policy?")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		RunControl: func(string, string) (RunControlView, bool, error) {
+			return RunControlView{Revision: 1, Actions: []string{"pause", "handoff", "park", "finish", "hold-merge"}}, true, nil
+		},
+	})
+	for i, m := range regexp.MustCompile(`title="([^"]*)"`).FindAllStringSubmatch(getBody(t, s, "/run/alpha/fix-it"), -1) {
+		texts[fmt.Sprintf("run page title %d", i)] = m[1]
+	}
+	for name, text := range texts {
+		lower := strings.ToLower(text)
+		for _, word := range banned {
+			if strings.Contains(lower, word) {
+				t.Errorf("%s says %q: %s", name, word, text)
+			}
+		}
 	}
 }

@@ -317,3 +317,113 @@ func TestPushedRunPageAcceptsRepairNotes(t *testing.T) {
 		t.Fatal("adding a repair note spawned an agent")
 	}
 }
+
+const spentHint = "Reply with direction for one more review turn, or close the run."
+
+// An open spent-review question reads at body weight
+// under "Asked", and its answer hint sits once under the textarea, which
+// names it in aria-describedby. A question stored with the older wording
+// renders whole, with no hint element.
+func TestRunPageSeparatesQuestionFromAnswerHint(t *testing.T) {
+	root := seedInputRoot(t)
+	const question = "Review stopped: the reviewer escalated — pick a store."
+	if _, err := input.AskSpentReview(root, "alpha", "fix-it", question, "dynamic"); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+	section := htmlSection(t, getBody(t, s, "/run/alpha/fix-it"), `<section id="run-inputs"`, "</section>")
+	if !strings.Contains(section, `<span class="input-asked input-open"><span class="input-asked-label">Asked</span> `+question+`</span>`) {
+		t.Errorf("open question should carry the open class:\n%s", section)
+	}
+	if n := strings.Count(section, spentHint); n != 1 {
+		t.Errorf("hint appears %d times, want once:\n%s", n, section)
+	}
+	assertInOrder(t, "answer form", section,
+		`<textarea id="answer-alpha-fix-it-1" name="text" rows="3" placeholder="Answer" required aria-describedby="answer-hint-alpha-fix-it-1"></textarea>`,
+		`<p class="input-hint" id="answer-hint-alpha-fix-it-1">`+spentHint+`</p>`,
+		`>Answer</button>`)
+
+	legacy := seedInputRoot(t)
+	const old = "Review stopped: review has run 10 times (cap 10). " + spentHint
+	if _, err := input.Ask(legacy, "alpha", "fix-it", "alpha/fix-it", old, "dynamic"); err != nil {
+		t.Fatal(err)
+	}
+	ls := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: legacy})
+	section = htmlSection(t, getBody(t, ls, "/run/alpha/fix-it"), `<section id="run-inputs"`, "</section>")
+	if !strings.Contains(section, old) || strings.Contains(section, "input-hint") || strings.Contains(section, "aria-describedby") {
+		t.Errorf("legacy question should render whole with no hint:\n%s", section)
+	}
+}
+
+// The input queue stacks its rows and shows a spent-review hint below
+// the reply box. Sent rows show the question under "Asked", followed by
+// the reply, and render backtick spans as code.
+func TestInputQueueStacksRowsAndShowsWhatWasSent(t *testing.T) {
+	root := seedInputRoot(t)
+	seedRun(t, root, "alpha", "other", "sdlc")
+	if _, err := input.AskSpentReview(root, "alpha", "fix-it", "Review stopped: the reviewer escalated — `x` or `y`?", "dynamic"); err != nil {
+		t.Fatal(err)
+	}
+	e, err := input.Ask(root, "alpha", "other", "alpha/pulse-one", "Which `store`?", "dynamic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := input.Answer(root, "alpha", "other", e.ID, "Use <the> `pg` one."); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+	body := getBody(t, s, "/input")
+	questions := htmlSection(t, body, `<section id="questions"`, "</section>")
+	assertInOrder(t, "questions", questions, `<ul class="rows rows-stacked">`, `href="/run/alpha/fix-it">alpha/fix-it</a>`,
+		"<code>x</code> or <code>y</code>?", `aria-describedby="answer-hint-alpha-fix-it-1"`, spentHint)
+	sent := htmlSection(t, body, `<section id="sent"`, "</section>")
+	assertInOrder(t, "sent", sent, `<ul class="rows rows-stacked">`, `href="/run/alpha/other">alpha/other</a>`,
+		`<span class="input-asked-label">Asked</span> Which <code>store</code>?`, "Use &lt;the&gt; <code>pg</code> one.")
+	if strings.Contains(sent, `name="ping"`) {
+		t.Errorf("a sent row rendered a reply box:\n%s", sent)
+	}
+}
+
+// Input history sits above the canvases and gives run questions their
+// own label and style.
+func TestRunInputsSitAboveCanvasesAndMarkTheQuestion(t *testing.T) {
+	root := seedInputRoot(t)
+	e := askOn(t, root, "fix-it", "Which compatibility policy?")
+	if _, err := input.Answer(root, "alpha", "fix-it", e.ID, "Keep the old flag."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := input.Add(root, "alpha", "fix-it", "Skip the flake."); err != nil {
+		t.Fatal(err)
+	}
+	writeCanvas(t, root, "alpha", "fix-it", "design", "# design body\n")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		CanvasCheckout: func(_, _, _ string) (string, error) { return root, nil },
+		RunStages:      func(_, _ string) ([]string, error) { return []string{"design", "code", "review", "push"}, nil },
+	})
+	body := getBody(t, s, "/run/alpha/fix-it")
+	inputs, canvases := strings.Index(body, `<section id="run-inputs"`), strings.Index(body, `<section class="canvases"`)
+	if inputs < 0 || canvases < 0 || inputs > canvases {
+		t.Fatalf("want #run-inputs before the canvases: inputs=%d canvases=%d\n%s", inputs, canvases, body)
+	}
+	section := htmlSection(t, body, `<section id="run-inputs"`, "</section>")
+	var answered, note string
+	for _, li := range strings.Split(section, "<li>")[1:] {
+		switch {
+		case strings.Contains(li, "Keep the old flag."):
+			answered = li
+		case strings.Contains(li, "Skip the flake."):
+			note = li
+		}
+	}
+	if !strings.Contains(answered, `<span class="input-asked"><span class="input-asked-label">Asked</span> Which compatibility policy?</span>`) ||
+		!strings.Contains(answered, `<span class="prose-note">Keep the old flag.</span>`) {
+		t.Errorf("answered entry should label the question and keep the reply plain: %s", answered)
+	}
+	if note == "" || strings.Contains(note, "Asked") || strings.Contains(note, "input-asked") {
+		t.Errorf("an operator note has no question label: %q", note)
+	}
+	// The live fragment carries the same section, so refresh is unchanged.
+	if live := getBody(t, s, "/run/alpha/fix-it?live=1"); !strings.Contains(live, `<section id="run-inputs" data-live>`) {
+		t.Errorf("live fragment lost #run-inputs: %s", live)
+	}
+}

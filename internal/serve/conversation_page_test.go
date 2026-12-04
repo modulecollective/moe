@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -157,4 +158,79 @@ func TestConversationWebViewProjectsPairedToolResults(t *testing.T) {
 	if success.Kind != conversation.ToolResult || success.MessageID != page.Events[3].MessageID || success.State != "" || !strings.Contains(success.Detail, "current board") {
 		t.Errorf("successful result: %+v", success)
 	}
+}
+
+// A bare .icon-btn rule in the later chat stylesheet can override
+// .nav-close and show the drawer's close button at desktop width.
+// The timeline selector scopes the resize to chat buttons.
+func TestChatSheetLeavesShellIconButtonsAlone(t *testing.T) {
+	chat := cssRules(t, "moe.css")
+	for _, bare := range []string{".icon-btn", ".icon-btn:hover"} {
+		if _, ok := hasSelector(chat, bare); ok {
+			t.Errorf("moe.css redeclares the shared %s", bare)
+		}
+	}
+	if r, ok := hasSelector(chat, ".moe-timeline .icon-btn"); !ok || !strings.Contains(r.Body, "1.9rem") {
+		t.Errorf("moe.css lost the chat buttons' 1.9rem size: %+v", r)
+	}
+	if _, ok := hasSelector(chat, ".icon-btn.done"); !ok {
+		t.Error("moe.css lost .icon-btn.done")
+	}
+	if r, ok := hasSelector(cssRules(t, "style.css"), ".nav-close"); !ok || !strings.Contains(r.Body, "display: none") {
+		t.Errorf("style.css no longer hides .nav-close by default: %+v", r)
+	}
+}
+
+// TestChatHTMLStreamsPrefixesSafely: each prefix of a document with an
+// unterminated fence, emphasis, link, table and list renders without
+// leaking raw markup, and the blocks before the last stay stable.
+func TestChatHTMLStreamsPrefixesSafely(t *testing.T) {
+	doc := "Intro with *emphasis* and a [link](https://example.com).\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n- one\n- two <script>x</script>\n\n```go\nfunc main() {}\n```\n\nTail paragraph.\n"
+	var prev []string
+	for i := 1; i <= len(doc); i++ {
+		html := chatHTML(doc[:i])
+		if strings.Contains(html, "<script>") {
+			t.Fatalf("prefix %d leaked raw HTML: %s", i, html)
+		}
+		if strings.Count(html, "<pre")+strings.Count(html, "<table") != strings.Count(html, "</pre>")+strings.Count(html, "</table>") {
+			t.Fatalf("prefix %d left a block open: %s", i, html)
+		}
+		blocks := topBlocks(html)
+		if len(prev) > 1 && len(blocks) >= len(prev) {
+			for j := 0; j < len(prev)-1; j++ {
+				if prev[j] != blocks[j] {
+					t.Fatalf("prefix %d rewrote finished block %d:\n%s\n%s", i, j, prev[j], blocks[j])
+				}
+			}
+		}
+		prev = blocks
+	}
+}
+
+var anyTagRE = regexp.MustCompile(`<(/?)([a-zA-Z0-9]+)[^>]*?(/?)>`)
+
+// topBlocks splits rendered HTML into its top-level elements by tag depth.
+func topBlocks(html string) []string {
+	void := map[string]bool{"br": true, "hr": true, "img": true, "input": true}
+	var out []string
+	depth, start := 0, 0
+	for _, m := range anyTagRE.FindAllStringSubmatchIndex(html, -1) {
+		name := strings.ToLower(html[m[4]:m[5]])
+		closing, self := m[3] > m[2], m[7] > m[6]
+		switch {
+		case void[name] || self:
+		case closing:
+			depth--
+			if depth == 0 {
+				out = append(out, strings.TrimSpace(html[start:m[1]]))
+				start = m[1]
+			}
+		default:
+			if depth == 0 {
+				start = m[0]
+			}
+			depth++
+		}
+	}
+	return out
 }

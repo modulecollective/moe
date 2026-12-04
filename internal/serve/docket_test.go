@@ -334,3 +334,87 @@ func TestRunPagesWithRetiredLineageRender(t *testing.T) {
 	}
 	getBody(t, s, "/run/alpha/pulse-old")
 }
+
+// Docket rows have a drop-after indicator and give their buttons a
+// separate grid column on wide screens.
+func TestDocketRowStyles(t *testing.T) {
+	scopes := cssScopes(t, "style.css")
+	top := scopes[""]
+	if r, ok := hasSelector(top, ".docket-row.drop-after"); !ok || !strings.Contains(r.Body, "inset 0 -2px") {
+		t.Errorf("no drop-after indicator: %+v", r)
+	}
+	if r, ok := hasSelector(top, "#docket"); !ok || !strings.Contains(r.Body, "padding-bottom") {
+		t.Errorf("the docket section needs a bottom drop target: %+v", r)
+	}
+	if r, ok := hasSelector(top, ".docket-rows .docket-row"); !ok || !strings.Contains(r.Body, "display: grid") {
+		t.Errorf("docket rows should be a grid: %+v", r)
+	}
+	found := false
+	for _, r := range scopes["(min-width: 48rem)"] {
+		for _, sel := range r.Selectors {
+			if sel == ".docket-actions" && strings.Contains(r.Body, "grid-column: 3") {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Error("on a wide screen the docket buttons should take the third column")
+	}
+}
+
+// A docketed idea reads as it does in Backlog. A riding entry has no state
+// word, since its Running status says so; next and held keep theirs.
+func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
+	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
+		{Ref: "alpha/fix-it", State: "riding"},
+		{Ref: "beta/other", State: "next"},
+		{Ref: "alpha/my-idea", To: "design", Blocks: true, State: "held"},
+	}}}
+	now := time.Now()
+	rows := []dash.Row{
+		{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Stage: "build", Bucket: dash.BucketActiveRuns, When: now, Control: "agent running build 1m ago"},
+		{Project: "beta", Run: "other", Workflow: "sdlc", Stage: "design", Bucket: dash.BucketActiveRuns, When: now},
+		{Project: "alpha", Run: "my-idea", Workflow: "idea", Note: "idea:capture", Bucket: dash.BucketBacklog, When: now},
+	}
+	s, _ := docketServer(t, f, rows)
+	sec := htmlSection(t, getBody(t, s, "/"), `<section id="docket" data-live>`, "</section>")
+	for _, gone := range []string{"docket-reason", "docket-head", "docket-body", "status-line", "waits behind", ">riding<", "docket-state riding"} {
+		if strings.Contains(sec, gone) {
+			t.Errorf("docket section carries %q:\n%s", gone, sec)
+		}
+	}
+	riding := htmlSection(t, sec, `data-ref="alpha/fix-it"`, "</li>")
+	assertInOrder(t, "riding", riding, `href="/run/alpha/fix-it"`, `<span class="status-label">Running</span>`, `<span class="run-stage">sdlc:build</span>`)
+	assertInOrder(t, "next", htmlSection(t, sec, `data-ref="beta/other"`, "</li>"), `<span class="docket-state next">next</span>`, `<span class="status-parts">`)
+	idea := htmlSection(t, sec, `data-ref="alpha/my-idea"`, "</li>")
+	assertInOrder(t, "held idea", idea,
+		`<div class="docket-main">`, `href="/run/alpha/my-idea"`, `<span class="docket-state held">held</span>`, ">to:design<", ">blocks<",
+		`<span class="dot dot-idle"></span>`, `<span class="run-stage">idea:capture</span>`, `</div>`, `name="action" value="set"`, `name="action" value="rm"`)
+	if strings.Contains(idea, `class="note"`) {
+		t.Errorf("docketed idea keeps a note:\n%s", idea)
+	}
+}
+
+func TestDocketLineAndDoneDotStyles(t *testing.T) {
+	top := cssScopes(t, "style.css")[""]
+	idle, ok := hasSelector(top, ".dot-idle")
+	done, ok2 := hasSelector(top, ".dot-done")
+	if !ok || !ok2 || idle.Body == done.Body || strings.Contains(strings.Join(done.Selectors, ","), ".dot-idle") {
+		t.Errorf("done and idle dots should differ: %+v %+v", idle, done)
+	}
+	main, ok := hasSelector(top, ".docket-main")
+	if !ok || !strings.Contains(main.Body, "display: flex") || !strings.Contains(main.Body, "flex-wrap: wrap") {
+		t.Errorf(".docket-main should be a wrapping flex line: %+v", main)
+	}
+	for _, scope := range cssScopes(t, "style.css") {
+		for _, r := range scope {
+			for _, sel := range r.Selectors {
+				for _, gone := range []string{".docket-head", ".docket-body", ".docket-reason"} {
+					if strings.Contains(sel, gone) {
+						t.Errorf("a rule still selects %s: %s", gone, sel)
+					}
+				}
+			}
+		}
+	}
+}

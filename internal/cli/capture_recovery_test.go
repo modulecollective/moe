@@ -14,6 +14,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/journal"
@@ -23,6 +24,7 @@ import (
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 func TestCaptureReadPinsTheRevisionToReturnedBytes(t *testing.T) {
@@ -505,6 +507,543 @@ func TestRegisteredPreflightPropagatesFailedInspections(t *testing.T) {
 			}
 			if got.State == "refused" || gittest.HeadSHA(t, root) != head {
 				t.Fatalf("failed inspection settled the action: %+v %v", got, err)
+			}
+		})
+	}
+}
+
+func TestIdeaCloseCommitRecovery(t *testing.T) {
+	const subject = "Close idea tele/capture"
+	for _, caller := range []string{"CLI", "registered", "local capture writer"} {
+		for _, outcome := range []string{"lost acknowledgement", "commit rejected"} {
+			t.Run(caller+"/"+outcome, func(t *testing.T) {
+				root := conversationContextFixture(t)
+				t.Setenv("MOE_HOME", root)
+				if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea"}); err != nil {
+					t.Fatal(err)
+				}
+				rel := filepath.Join(run.Dir("tele", "capture"), "run.json")
+				start := gittest.HeadSHA(t, root)
+				lost := outcome == "lost acknowledgement"
+				if lost {
+					gittest.LoseCommitAcknowledgment(t, subject)
+				} else {
+					rejectParityCommit(t, root, subject)
+				}
+
+				switch caller {
+				case "CLI":
+					var stdout, stderr bytes.Buffer
+					status := Run([]string{"idea", "close", "tele/capture"}, &stdout, &stderr)
+					if lost && status != 0 || !lost && (status != 1 || !strings.Contains(stderr.String(), "test commit rejected by hook")) {
+						t.Errorf("close result: %d %s %s", status, &stdout, &stderr)
+					}
+				case "local capture writer":
+					err := runopen.CloseCapture(root, "tele", "capture")
+					if lost && err != nil || !lost && (err == nil || !strings.Contains(err.Error(), "test commit rejected by hook")) {
+						t.Errorf("close result: %v", err)
+					}
+				case "registered":
+					client, generation, message := openRegisteredToolTurn(t, root, "Close tele/capture.")
+					req := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
+						Kind: "idea_close", ID: "close", MessageID: message, Target: "tele/capture",
+						Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
+					}}
+					var result conversation.ActionResult
+					err := client.Call(t.Context(), "action", req, &result)
+					if lost {
+						if err != nil || result.State != "closed" {
+							t.Errorf("registered close: %+v %v", result, err)
+						}
+						head := gittest.HeadSHA(t, root)
+						var replay conversation.ActionResult
+						if err := client.Call(t.Context(), "action", req, &replay); err != nil || replay.State != "closed" ||
+							replay.Reference != "tele/capture" || gittest.HeadSHA(t, root) != head {
+							t.Errorf("replayed close: %+v %v", replay, err)
+						}
+					} else if err == nil || !strings.Contains(err.Error(), "test commit rejected by hook") {
+						t.Errorf("rejected close: %+v %v", result, err)
+					}
+				}
+
+				tip := gittest.Output(t, root, "log", "-1", "--format=%H", "--", rel)
+				want := run.StatusInProgress
+				if lost {
+					want = run.StatusClosed
+					assertCommitPaths(t, root, tip, rel)
+					if caller == "registered" {
+						msg := gittest.Output(t, root, "show", "-s", "--format=%B", tip)
+						if !strings.Contains(msg, "MoE-Conversation-Action:") {
+							t.Errorf("close commit lacks an action receipt: %s", msg)
+						}
+					}
+				} else if tip != start {
+					t.Errorf("rejected close advanced the run journal from %s to %s", start, tip)
+				}
+				md, err := run.Load(root, "tele", "capture")
+				if err != nil || md.Status != want {
+					t.Errorf("working metadata after close, want %s: %+v %v", want, md, err)
+				}
+				body, err := os.ReadFile(filepath.Join(root, rel))
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertGitFile(t, root, "HEAD:"+rel, string(body))
+				assertGitFile(t, root, ":"+rel, string(body))
+				if got := gittest.Output(t, root, "status", "--porcelain", "--", rel); got != "" {
+					t.Errorf("close left metadata dirty: %s", got)
+				}
+			})
+		}
+	}
+}
+
+func TestIdeaCloseUncertainOutcomePreservesMetadata(t *testing.T) {
+	root := conversationContextFixture(t)
+	t.Setenv("MOE_HOME", root)
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea"}); err != nil {
+		t.Fatal(err)
+	}
+	advanceAfterCommit(t, root)
+	gittest.LoseCommitAcknowledgment(t, "Close idea tele/capture")
+
+	var out, stderr bytes.Buffer
+	if code := Run([]string{"idea", "close", "tele/capture"}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "commit outcome requires reconciliation") {
+		t.Errorf("uncertain close: %d %s %s", code, &out, &stderr)
+	}
+	if subject := gittest.Output(t, root, "show", "-s", "--format=%s", "HEAD"); strings.TrimSpace(subject) != "Record intervening work" {
+		t.Errorf("intervening commit missing: %q", subject)
+	}
+	md, err := run.Load(root, "tele", "capture")
+	if err != nil || md.Status != run.StatusClosed {
+		t.Errorf("working metadata after uncertain close: %+v %v", md, err)
+	}
+	rel := filepath.Join(run.Dir("tele", "capture"), "run.json")
+	body, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertGitFile(t, root, "HEAD:"+rel, string(body))
+	assertGitFile(t, root, ":"+rel, string(body))
+}
+
+func TestRegisteredDirtyIdeaCloseLeavesTurnAvailable(t *testing.T) {
+	root := conversationContextFixture(t)
+	const original = "# Open idea\n"
+	const draft = "# Local draft\n"
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea", SeedDocs: map[string]string{"idea": original}}); err != nil {
+		t.Fatal(err)
+	}
+	client, generation, message := openRegisteredToolTurn(t, root, "Close tele/capture, check the project settings and note on tele/work to carry on.")
+	path := filepath.Join(root, run.ContentPath("tele", "capture", "idea"))
+	writeFile(t, path, draft)
+	closeAction := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
+		Kind: "idea_close", ID: "close", MessageID: message, Target: "tele/capture",
+		Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
+	}}
+	var result conversation.ActionResult
+	if err := client.Call(t.Context(), "action", closeAction, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "uncommitted changes") {
+		t.Errorf("dirty idea close: %+v %v", result, err)
+	}
+	if body, err := os.ReadFile(path); err != nil || string(body) != draft {
+		t.Errorf("local draft: %q %v", body, err)
+	}
+	if md, err := run.Load(root, "tele", "capture"); err != nil || md.Status != run.StatusInProgress {
+		t.Errorf("idea status after refusal: %+v %v", md, err)
+	}
+	writeFile(t, path, original)
+	q := conversation.ReadToolRequest{Generation: generation, Name: "project_ship", Arguments: contextRequest(t, map[string]string{"project": "tele"})}
+	var route string
+	if err := client.Call(t.Context(), "read_tool", q, &route); err != nil || route != "pr" {
+		t.Errorf("project ship after refusal: %q %v", route, err)
+	}
+	note := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
+		Kind: "note_run", ID: "note", MessageID: message, Target: "tele/work",
+		Arguments: contextRequest(t, map[string]string{"project": "tele", "run": "work", "text": "Carry on."}),
+	}}
+	if err := client.Call(t.Context(), "action", note, &result); err != nil || result.State != "pending delivery" {
+		t.Errorf("note after refusal: %+v %v", result, err)
+	}
+	if log, err := input.Load(root, "tele", "work"); err != nil || len(log.Notes) != 1 || log.Notes[0].Text != "Carry on." {
+		t.Errorf("saved note: %+v %v", log, err)
+	}
+	if err := client.Call(t.Context(), "action", closeAction, &result); err != nil || result.State != "refused" {
+		t.Errorf("replayed close refusal: %+v %v", result, err)
+	}
+	closeAction.Action.ID = "close-restored"
+	if err := client.Call(t.Context(), "action", closeAction, &result); err != nil || result.State != "closed" {
+		t.Errorf("fresh close after restoring: %+v %v", result, err)
+	}
+	if md, err := run.Load(root, "tele", "capture"); err != nil || md.Status != run.StatusClosed {
+		t.Errorf("idea status after close: %+v %v", md, err)
+	}
+}
+
+func TestCLIMetadataCommitRecovery(t *testing.T) {
+	for _, command := range []struct {
+		workflow, verb string
+	}{
+		{"idea", "reopen"},
+		{"intent", "reopen"},
+	} {
+		for _, lostReply := range []bool{true, false} {
+			outcome := "commit refused"
+			if lostReply {
+				outcome = "lost acknowledgement"
+			}
+			t.Run(command.workflow+" "+command.verb+"/"+outcome, func(t *testing.T) {
+				root := conversationContextFixture(t)
+				t.Setenv("MOE_HOME", root)
+				if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: command.workflow}); err != nil {
+					t.Fatal(err)
+				}
+				if command.verb == "reopen" {
+					if err := runopen.CloseCapture(root, "tele", "capture"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				rel := filepath.Join(run.Dir("tele", "capture"), "run.json")
+				abs := filepath.Join(root, rel)
+				original, err := os.ReadFile(abs)
+				if err != nil {
+					t.Fatal(err)
+				}
+				head := gittest.HeadSHA(t, root)
+				argv := []string{command.workflow, command.verb, "tele/capture"}
+				if lostReply {
+					gittest.LoseCommitAcknowledgment(t)
+				} else {
+					hooks := t.TempDir()
+					if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					gittest.Run(t, root, "config", "core.hooksPath", hooks)
+					var out, stderr bytes.Buffer
+					if code := Run(argv, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "nothing recorded") {
+						t.Errorf("genuine commit refusal: %d %s %s", code, &out, &stderr)
+					}
+					if gittest.HeadSHA(t, root) != head {
+						t.Error("refused commit advanced HEAD")
+					}
+					assertGitFile(t, root, ":"+rel, string(original))
+					if body, err := os.ReadFile(abs); err != nil || !bytes.Equal(body, original) {
+						t.Errorf("working metadata after rollback: %s %v", body, err)
+					}
+					gittest.Run(t, root, "config", "--unset", "core.hooksPath")
+				}
+				var out, stderr bytes.Buffer
+				if code := Run(argv, &out, &stderr); code != 0 {
+					t.Errorf("%s: %d %s %s", outcome, code, &out, &stderr)
+				}
+				if parent := gittest.Output(t, root, "rev-parse", "HEAD^"); parent != head {
+					t.Errorf("commit parent = %s, want %s", parent, head)
+				}
+				assertCommitPaths(t, root, "HEAD", rel)
+				md, err := run.Load(root, "tele", "capture")
+				if err != nil || md.Status != run.StatusInProgress {
+					t.Errorf("committed metadata: %+v %v", md, err)
+				}
+				body, err := os.ReadFile(abs)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertGitFile(t, root, "HEAD:"+rel, string(body))
+				assertGitFile(t, root, ":"+rel, string(body))
+				if got := gittest.Output(t, root, "status", "--porcelain"); got != "" {
+					t.Errorf("status after successful commit: %s", got)
+				}
+			})
+		}
+	}
+}
+
+func TestRegisteredDirtyReopenLeavesTurnAvailable(t *testing.T) {
+	for _, workflow := range []string{"idea", "intent"} {
+		t.Run(workflow, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			const original = "# Closed capture\n"
+			const draft = "# Local draft\n"
+			if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: workflow, SeedDocs: map[string]string{workflow: original}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := runopen.CloseCapture(root, "tele", "capture"); err != nil {
+				t.Fatal(err)
+			}
+			client, generation, message := openRegisteredToolTurn(t, root, "Reopen tele/capture and check the project settings.")
+			path := filepath.Join(root, run.ContentPath("tele", "capture", workflow))
+			writeFile(t, path, draft)
+			a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
+				Kind: workflow + "_reopen", ID: "dirty", MessageID: message, Target: "tele/capture",
+				Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
+			}}
+			var result conversation.ActionResult
+			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "uncommitted changes") {
+				t.Errorf("dirty reopen: %+v %v", result, err)
+			}
+			if body, err := os.ReadFile(path); err != nil || string(body) != draft {
+				t.Errorf("local draft: %q %v", body, err)
+			}
+			if md, err := run.Load(root, "tele", "capture"); err != nil || md.Status != run.StatusClosed {
+				t.Errorf("status after refusal: %+v %v", md, err)
+			}
+			writeFile(t, path, original)
+			q := conversation.ReadToolRequest{Generation: generation, Name: "project_ship", Arguments: contextRequest(t, map[string]string{"project": "tele"})}
+			var route string
+			if err := client.Call(t.Context(), "read_tool", q, &route); err != nil || route != "pr" {
+				t.Errorf("project ship after refusal: %q %v", route, err)
+			}
+			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "refused" {
+				t.Errorf("replayed reopen refusal: %+v %v", result, err)
+			}
+			a.Action.ID = "restored"
+			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "reopened" {
+				t.Fatalf("fresh reopen after restoring: %+v %v", result, err)
+			}
+			if md, err := run.Load(root, "tele", "capture"); err != nil || md.Status != run.StatusInProgress {
+				t.Errorf("status after reopen: %+v %v", md, err)
+			}
+			rel := filepath.Join(run.Dir("tele", "capture"), "run.json")
+			effect := gittest.Output(t, root, "log", "-1", "--format=%H", "--", rel)
+			assertCommitPaths(t, root, effect, rel)
+		})
+	}
+}
+
+func TestRegisteredDirtyCreationLeavesTurnAvailable(t *testing.T) {
+	for _, tc := range []struct {
+		kind, success string
+		request       any
+	}{
+		{"open_idea", "created", openIdeaRequest{Project: "tele", Slug: "fresh", Body: "# New idea\n"}},
+		{"intent_new", "created", intentOpenRequest{"tele", "fresh", "# New intent\n"}},
+		{"sdlc_new", "created", parkedRunRequest{"tele", "fresh", "# New work\n"}},
+		{"start_run", "launching", startRunRequest{"tele", "fresh", "new", "# New design\n", "design"}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			gittest.WriteAndCommit(t, root, "draft.md", "original", "Seed independent file")
+			client, generation, message := openRegisteredToolTurn(t, root, "Create tele/fresh and check its ship policy.")
+			writeFile(t, filepath.Join(root, "draft.md"), "local draft")
+			a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
+				Kind: tc.kind, ID: "create", MessageID: message, Target: "tele/fresh", Arguments: contextRequest(t, tc.request),
+			}}
+			var result conversation.ActionResult
+			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "uncommitted changes") {
+				t.Fatalf("dirty creation: %+v %v", result, err)
+			}
+			q := conversation.ReadToolRequest{Generation: generation, Name: "project_ship", Arguments: contextRequest(t, projectRequest{"tele"})}
+			var route string
+			if err := client.Call(t.Context(), "read_tool", q, &route); err != nil || route != "pr" {
+				t.Fatalf("ship policy after refusal: %q %v", route, err)
+			}
+			if _, err := os.Stat(filepath.Join(root, run.Dir("tele", "fresh"))); !os.IsNotExist(err) {
+				t.Fatalf("run after refusal: %v", err)
+			}
+			store := &conversation.Store{Root: root}
+			history, err := store.LaunchHistory(a.Action.Target)
+			if err != nil || len(history) != 0 {
+				t.Fatalf("launch history after refusal: %+v %v", history, err)
+			}
+			if b, err := os.ReadFile(filepath.Join(root, "draft.md")); err != nil || string(b) != "local draft" {
+				t.Fatalf("draft: %q %v", b, err)
+			}
+			gittest.Run(t, root, "restore", "--", "draft.md")
+			var replay conversation.ActionResult
+			if err := client.Call(t.Context(), "action", a, &replay); err != nil || replay != result {
+				t.Fatalf("replayed refusal: %+v %v", replay, err)
+			}
+			a.Action.ID = "fresh"
+			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != tc.success || result.Reference != a.Action.Target {
+				t.Fatalf("fresh creation: %+v %v", result, err)
+			}
+			if _, err := run.Load(root, "tele", "fresh"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestCanvasMutationsRefuseFIFOWithoutHoldingJournal(t *testing.T) {
+	const diagnostic = "not a regular file"
+	for _, tc := range []struct {
+		workflow, stage, tool string
+		args                  []string
+	}{
+		{"idea", "idea", "idea_edit", []string{"idea", "edit", "tele/target"}},
+		{"intent", "intent", "intent_edit", []string{"intent", "edit", "tele/target"}},
+		{"idea", "idea", "idea_promote", []string{"sdlc", "new", "--park", "--from-idea=tele/target"}},
+		{"sdlc", "design", "sdlc_reopen", []string{"sdlc", "reopen", "--park", "tele/target"}},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			t.Setenv("MOE_HOME", root)
+			t.Setenv("VISUAL", "true")
+			status := run.StatusInProgress
+			if tc.tool == "sdlc_reopen" {
+				status = run.StatusClosed
+			}
+			trailerstest.SeedRun(t, root, "tele", "target", tc.workflow, status)
+			rel := run.ContentPath("tele", "target", tc.stage)
+			fifo := filepath.Join(root, rel)
+			if err := os.MkdirAll(filepath.Dir(fifo), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(fifo, 0600); err != nil {
+				t.Fatal(err)
+			}
+			var req any = runTargetRequest{"tele", "target"}
+			if strings.HasSuffix(tc.tool, "_edit") {
+				req = captureEditRequest{"tele", "target", documentRevision(nil), "# Edited\n"}
+			}
+			a := conversation.Action{Kind: tc.tool, Target: "tele/target", Arguments: contextRequest(t, req)}
+			origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "fifo"}
+			head := gittest.HeadSHA(t, root)
+			result, err := testTool(mustCommandCatalog(root), a.Kind).Apply(t.Context(), a, origin)
+			// A journal target is refused, reaching chat as a refusal; the
+			// promotion and reopen verbs still read the canvas themselves.
+			refused := err == nil && result.State == "refused" && strings.Contains(result.Detail, diagnostic)
+			if !refused && (err == nil || !strings.Contains(err.Error(), diagnostic)) {
+				t.Fatalf("registered mutation: %+v %v", result, err)
+			}
+			var out, stderr bytes.Buffer
+			if code := Run(tc.args, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), diagnostic) {
+				t.Fatalf("CLI mutation: %d %s %s", code, &out, &stderr)
+			}
+			if info, err := os.Lstat(fifo); err != nil || info.Mode()&os.ModeNamedPipe == 0 || gittest.HeadSHA(t, root) != head {
+				t.Fatalf("refusal changed the FIFO or journal: %v %v", info, err)
+			}
+			writeIndependentReference(t, root)
+		})
+	}
+}
+
+func TestCLICaptureSaveCommitScopeAndOutcome(t *testing.T) {
+	for _, outcome := range []string{"acknowledged", "lost acknowledgement", "commit refused"} {
+		t.Run(outcome, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			t.Setenv("MOE_HOME", root)
+			base := "# Before\n"
+			if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea", SeedDocs: map[string]string{"idea": base}}); err != nil {
+				t.Fatal(err)
+			}
+			head := gittest.WriteAndCommit(t, root, "independent.txt", "original\n", "Seed independent data")
+			editor := filepath.Join(t.TempDir(), "editor")
+			script := `#!/bin/sh
+set -eu
+printf 'staged\n' > "$MOE_HOME/independent.txt"
+git -C "$MOE_HOME" add -- independent.txt
+printf 'working\n' > "$MOE_HOME/independent.txt"
+printf '# After\n' > "$1"
+`
+			if err := os.WriteFile(editor, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("VISUAL", editor)
+			switch outcome {
+			case "lost acknowledgement":
+				gittest.LoseCommitAcknowledgment(t)
+			case "commit refused":
+				hooks := t.TempDir()
+				if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				gittest.Run(t, root, "config", "core.hooksPath", hooks)
+			}
+			var out, stderr bytes.Buffer
+			code := Run([]string{"idea", "edit", "tele/capture"}, &out, &stderr)
+			rel := run.ContentPath("tele", "capture", "idea")
+			expected := "# After\n"
+			_, draft, hasDraft := strings.Cut(stderr.String(), "your edited canvas is preserved at ")
+			draft = strings.TrimSpace(draft)
+			if hasDraft {
+				t.Cleanup(func() { os.RemoveAll(filepath.Dir(draft)) })
+			}
+			if outcome == "commit refused" {
+				if code != 1 || !strings.Contains(stderr.String(), "nothing recorded") || gittest.HeadSHA(t, root) != head {
+					t.Fatalf("refused save: %d %s %s", code, &out, &stderr)
+				}
+				if !hasDraft {
+					t.Fatalf("refusal omitted the recoverable edit: %s", &stderr)
+				}
+				if body, err := os.ReadFile(draft); err != nil || string(body) != expected {
+					t.Fatalf("edited draft: %q %v", body, err)
+				}
+				expected = base
+			} else {
+				if code != 0 || !strings.Contains(out.String(), "refined idea tele/capture") {
+					t.Fatalf("saved edit: %d %s %s", code, &out, &stderr)
+				}
+				assertCommitPaths(t, root, "HEAD", rel)
+			}
+			for object, want := range map[string]string{
+				"HEAD:" + rel: expected, ":" + rel: expected,
+				"HEAD:independent.txt": "original\n", ":independent.txt": "staged\n",
+			} {
+				if body, err := git.Output(root, "show", object); err != nil || body != want {
+					t.Fatalf("%s = %q, %v; want %q", object, body, err, want)
+				}
+			}
+			for path, expected := range map[string]string{rel: expected, "independent.txt": "working\n"} {
+				if body, err := os.ReadFile(filepath.Join(root, path)); err != nil || string(body) != expected {
+					t.Fatalf("working %s = %q, %v; want %q", path, body, err, expected)
+				}
+			}
+		})
+	}
+}
+
+func TestCLICaptureEditorPreservesStagedCanvas(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		name := "unchanged"
+		if changed {
+			name = "changed"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := conversationContextFixture(t)
+			t.Setenv("MOE_HOME", root)
+			const before = "# Opened canvas\n"
+			if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea", SeedDocs: map[string]string{"idea": before}}); err != nil {
+				t.Fatal(err)
+			}
+			rel := run.ContentPath("tele", "capture", "idea")
+			t.Setenv("TEST_CANVAS", rel)
+			head := gittest.HeadSHA(t, root)
+			editor := filepath.Join(t.TempDir(), "editor")
+			script := `#!/bin/sh
+set -eu
+printf '# Staged separately\n' > "$MOE_HOME/$TEST_CANVAS"
+git -C "$MOE_HOME" add -- "$TEST_CANVAS"
+cat "$1" > "$MOE_HOME/$TEST_CANVAS"
+`
+			if changed {
+				script += "printf '# Edited draft\\n' > \"$1\"\n"
+			}
+			if err := os.WriteFile(editor, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("VISUAL", editor)
+			var out, stderr bytes.Buffer
+			code := Run([]string{"idea", "edit", "tele/capture"}, &out, &stderr)
+			if changed {
+				_, draft, ok := strings.Cut(stderr.String(), "your edited canvas is preserved at ")
+				if !ok {
+					t.Fatalf("save did not retain the edited draft: %d %s %s", code, &out, &stderr)
+				}
+				draft = strings.TrimSpace(draft)
+				t.Cleanup(func() { os.RemoveAll(filepath.Dir(draft)) })
+				if body, err := os.ReadFile(draft); err != nil || string(body) != "# Edited draft\n" {
+					t.Fatalf("retained draft: %q %v", body, err)
+				}
+			}
+			// The staged canvas is unsettled, so even an unchanged save is
+			// refused rather than reported unchanged (journal condition 5).
+			if code != 1 || !strings.Contains(stderr.String(), "staged change differs from HEAD") {
+				t.Errorf("save over a staged canvas: %d %s %s", code, &out, &stderr)
+			}
+			assertGitFile(t, root, "HEAD:"+rel, before)
+			assertGitFile(t, root, ":"+rel, "# Staged separately\n")
+			if body, err := os.ReadFile(filepath.Join(root, rel)); err != nil || string(body) != before || gittest.HeadSHA(t, root) != head {
+				t.Fatalf("capture save changed HEAD or working canvas: %q %v", body, err)
 			}
 		})
 	}

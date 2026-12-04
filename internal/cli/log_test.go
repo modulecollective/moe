@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
@@ -417,5 +418,29 @@ func TestMoeLog_LatestSentinel(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "older transcript") {
 		t.Fatalf("did not expect older content when @latest pinned newer, got: %q", out.String())
+	}
+}
+
+func TestRegisteredWorkflowLogReturnsNextCursor(t *testing.T) {
+	root := conversationContextFixture(t)
+	writeThread(t, root, "tele", "work", "design", "claude", []string{
+		`{"type":"user","timestamp":"2026-05-16T10:00:00Z","message":{"role":"user","content":"first message"}}`,
+		`{"type":"assistant","timestamp":"2026-05-16T10:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"final message"}]}}`,
+	})
+	client, generation, _ := openRegisteredToolTurn(t, root, "Read the design transcript for tele/work.")
+	args := map[string]any{"project": "tele", "run": "work", "stage": "design", "limit": 1}
+	for i, expected := range []string{"first message", "final message"} {
+		q := conversation.ReadToolRequest{Generation: generation, Name: "sdlc_log", Arguments: contextRequest(t, args)}
+		var page workflowLogPage
+		if err := client.Call(t.Context(), "read_tool", q, &page); err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Events) != 1 || page.Events[0].Text != expected || page.Agent != "claude" {
+			t.Fatalf("page %d: %+v", i, page)
+		}
+		if want := []int{1, 0}[i]; page.Next != want {
+			t.Fatalf("page %d, next = %d, want %d", i, page.Next, want)
+		}
+		args["offset"] = page.Next
 	}
 }

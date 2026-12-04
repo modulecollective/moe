@@ -461,3 +461,33 @@ func TestIntentPageShowsStatusBesideCanvas(t *testing.T) {
 		}
 	}
 }
+
+// A run an intent links that the board has no row for still renders as a
+// row: a dot from its own status and its workflow as the stage.
+func TestIntentWorkFallsBackToABareRow(t *testing.T) {
+	root := t.TempDir()
+	seedRun(t, root, "alpha", "goal", dash.IntentWorkflow)
+	for _, id := range []string{"on-board", "off-board"} {
+		seedRun(t, root, "alpha", id, "sdlc")
+		md, err := run.Load(root, "alpha", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		md.Intent = "alpha/goal"
+		if id == "off-board" {
+			md.Status = run.StatusMerged
+		}
+		writeRunJSON(t, root, md)
+	}
+	rows := []dash.Row{{Project: "alpha", Run: "on-board", Workflow: "sdlc", Stage: "build", Bucket: dash.BucketActiveRuns, When: time.Now()}}
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil }})
+	work := htmlSection(t, getBody(t, s, "/run/alpha/goal"), `<section class="intent-work">`, "</section>")
+	assertInOrder(t, "on board", htmlSection(t, work, `href="/run/alpha/on-board"`, "</li>"),
+		`<span class="dot dot-idle"></span>`, `<span class="run-stage">sdlc:build</span>`)
+	assertInOrder(t, "off board", htmlSection(t, work, `href="/run/alpha/off-board"`, "</li>"),
+		`<span class="dot dot-done"></span><span class="status-label">Merged</span>`, `<span class="run-stage">sdlc</span>`)
+	if strings.Contains(work, `<span class="badge">sdlc</span>`) || strings.Contains(work, "plain-list") {
+		t.Errorf("intent work keeps the old list:\n%s", work)
+	}
+}

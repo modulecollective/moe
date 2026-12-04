@@ -116,3 +116,21 @@ func TestSearchCapReportsTheRestAndFragmentHasNoShell(t *testing.T) {
 		t.Fatal("fragment lacks its link to all results")
 	}
 }
+
+// A board hit on /search renders as its board row; a library hit keeps its
+// label and title.
+func TestSearchRunHitsRenderAsBoardRows(t *testing.T) {
+	s := searchServer(t, 0)
+	body := htmlSection(t, getBody(t, s, "/search?q=login"), `<main class="main" id="main">`, "</main>")
+	for _, gone := range []string{`<span class="badge">Active</span>`, `<span class="badge">Completed</span>`} {
+		if strings.Contains(body, gone) {
+			t.Errorf("search still carries %s:\n%s", gone, body)
+		}
+	}
+	assertInOrder(t, "active hit", htmlSection(t, body, `href="/run/alpha/fix-login"`, "</li>"), `<span class="status-parts">`, `<span class="dot dot-idle"></span>`)
+	assertInOrder(t, "completed hit", htmlSection(t, body, `href="/run/alpha/old-fix-login"`, "</li>"), `<span class="dot dot-done"></span>`)
+	lore := htmlSection(t, getBody(t, s, "/search?q=rebase"), `<main class="main" id="main">`, "</main>")
+	if want := `<li class="row"><a class="slug" href="/lore/git-quirk">git-quirk</a><span class="note">Git rebase refuses on dirty files</span></li>`; !strings.Contains(lore, want) {
+		t.Errorf("lore hit changed:\n%s", lore)
+	}
+}

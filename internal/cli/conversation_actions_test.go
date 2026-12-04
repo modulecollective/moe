@@ -15,6 +15,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runsock/runsocktest"
 )
 
 func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T) {
@@ -227,4 +228,47 @@ func testTool(catalog conversation.Catalog, name string) conversation.Tool {
 		panic("missing test tool " + name)
 	}
 	return tool
+}
+
+func openRegisteredToolTurn(t *testing.T, root, text string) (conversation.Client, string, string) {
+	t.Helper()
+	network := runsocktest.New()
+	t.Cleanup(conversation.SetLocalTransport(network.Listen, network.Dial))
+	entered := make(chan string, 1)
+	c, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{
+		Catalog: mustCommandCatalog(root),
+		Worker: func(ctx context.Context, x conversation.Execution, emit func(string, any) error) (conversation.WorkerResult, error) {
+			if err := emit(conversation.Status, conversation.TurnStatus{State: "replying"}); err != nil {
+				return conversation.WorkerResult{}, err
+			}
+			entered <- x.Generation
+			<-ctx.Done()
+			return conversation.WorkerResult{}, ctx.Err()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	if _, err := conversation.ListenEndpoint(c); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := c.Submit("request", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var message conversation.OperatorMessage
+	if err := json.Unmarshal(turn.Events[0].Payload, &message); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case generation := <-entered:
+		return conversation.Client{Root: root}, generation, message.MessageID
+	case <-time.After(5 * time.Second):
+		t.Fatal("conversation worker did not start")
+	}
+	return conversation.Client{}, "", ""
 }

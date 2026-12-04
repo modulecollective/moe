@@ -343,3 +343,123 @@ func TestBrowseWorksUnarmed(t *testing.T) {
 	mustContain(t, get(t, s, "/lore"), "lore")
 	mustContain(t, get(t, s, "/lore/x"), "<h1>X</h1>")
 }
+
+// Intents and chores appear above Active on the project hub and in
+// its live response.
+func TestIntentsAndChoresMoveToTheProjectHub(t *testing.T) {
+	root := t.TempDir()
+	seedProject(t, root, "alpha")
+	now := time.Now()
+	rows := []dash.Row{
+		{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Stage: "build", Bucket: dash.BucketActiveRuns, When: now},
+		{Project: "alpha", Run: "ship-faster", Bucket: dash.BucketIntents, Note: "Ship faster"},
+		{Project: "alpha", Run: "readme-refresh", Bucket: dash.BucketChores, Note: "weekly"},
+	}
+	gather := func(project string) ([]dash.Row, int, int, []int, error) {
+		if project == "" {
+			return rows, 2, 1, nil, nil
+		}
+		var out []dash.Row
+		for _, r := range rows {
+			if r.Project == project {
+				out = append(out, r)
+			}
+		}
+		return out, 1, 1, nil, nil
+	}
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
+
+	for _, path := range []string{"/", "/?live=1"} {
+		body := getBody(t, s, path)
+		for _, gone := range []string{`id="intents"`, `id="chores"`, "/intent/new", "ship-faster", "readme-refresh"} {
+			if strings.Contains(body, gone) {
+				t.Errorf("%s still carries %q", path, gone)
+			}
+		}
+		if !strings.Contains(body, `id="active"`) || !strings.Contains(body, `id="backlog"`) {
+			t.Errorf("%s lost Active or Backlog", path)
+		}
+	}
+	for _, path := range []string{"/intents", "/chores"} {
+		if rr := get(t, s, path); rr.Code != http.StatusNotFound {
+			t.Errorf("%s answered %d, want no route", path, rr.Code)
+		}
+	}
+	nav := htmlSection(t, getBody(t, s, "/"), "<nav", "</nav>")
+	if strings.Contains(nav, `href="/intents"`) || strings.Contains(nav, `href="/chores"`) {
+		t.Errorf("nav grew an intents or chores entry:\n%s", nav)
+	}
+	for _, path := range []string{"/projects/alpha", "/projects/alpha?live=1"} {
+		body := getBody(t, s, path)
+		assertInOrder(t, path, body, `<section id="intents"`, "ship-faster", `<section id="chores"`, "readme-refresh", `<section id="active"`, "fix-it", `<section id="backlog"`)
+		assertInOrder(t, path+" capture actions", body, `href="/intent/new?project=alpha"`, `href="/projects/alpha/chores/new"`, `href="/idea/new?project=alpha"`)
+	}
+}
+
+// Lore rows stack and render front-matter backtick spans as code.
+// Text outside the spans is HTML-escaped.
+func TestLoreIndexStacksRowsAndRendersCodeSpans(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "lore/json-attr.md",
+		"---\ntitle: A PATH shim plus `go test -json` <b>attributes</b> it\napplies-when: a `*reflowing*` run & an *emphasis* that stays\n---\n\nbody\n")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+	body := get(t, s, "/lore").Body.String()
+
+	list := htmlSection(t, body, `<ul class="rows rows-stacked">`, "</ul>")
+	want := `<li class="row"><a href="/lore/json-attr">A PATH shim plus <code>go test -json</code> &lt;b&gt;attributes&lt;/b&gt; it</a>` +
+		`<span class="note">a <code>*reflowing*</code> run &amp; an *emphasis* that stays</span></li>`
+	if !strings.Contains(list, want) {
+		t.Errorf("lore row:\n got %s\nwant %s", list, want)
+	}
+	if strings.Contains(list, "`") {
+		t.Errorf("lore row still shows backticks: %s", list)
+	}
+}
+
+func TestCodeSpansHTML(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain & simple":       "plain &amp; simple",
+		"`a` and `b<c>`":       "<code>a</code> and <code>b&lt;c&gt;</code>",
+		"an unpaired ` stays":  "an unpaired ` stays",
+		"`x` then ` dangling":  "<code>x</code> then ` dangling",
+		"**bold** and _under_": "**bold** and _under_",
+		"":                     "",
+	} {
+		if got := string(codeSpansHTML(in)); got != want {
+			t.Errorf("codeSpansHTML(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestDocumentsShareTheProseClass: every reading surface renders its body
+// inside .prose, and the stylesheet sets a sans family there and mono on
+// code inside it.
+func TestDocumentsShareTheProseClass(t *testing.T) {
+	root := t.TempDir()
+	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, RunStages: ladderStages,
+		CanvasCheckout: func(_, _, _ string) (string, error) { return root, nil }})
+	sw := searchServer(t, 0)
+	for _, c := range []struct {
+		s    *Server
+		path string
+	}{
+		{sw, "/projects/alpha/knowledge/release-train"},
+		{sw, "/projects/alpha/twin/vision"},
+		{sw, "/lore/git-quirk"},
+	} {
+		if body := getBody(t, c.s, c.path); !strings.Contains(body, `class="prose`) {
+			t.Errorf("%s renders no prose body", c.path)
+		}
+	}
+	writeCanvas(t, root, "alpha", "fix-it", "design", "# Design\n\nBody text.\n")
+	for _, path := range []string{"/run/alpha/fix-it/canvas/design", "/run/alpha/fix-it"} {
+		if body := getBody(t, s, path); !strings.Contains(body, `<article class="prose">`) {
+			t.Errorf("%s renders no prose canvas", path)
+		}
+	}
+	js := getBody(t, s, "/static/moe.js")
+	if !strings.Contains(js, `'moe-markdown prose'`) {
+		t.Error("chat replies do not render in the prose class")
+	}
+}
