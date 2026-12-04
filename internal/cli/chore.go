@@ -13,6 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/chore"
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
@@ -145,6 +146,8 @@ func runChoreCheck(args []string, stdout, stderr io.Writer) int {
 		found = true
 		status := "not due"
 		switch {
+		case s.Definition.OnceIfMissing != "":
+			status = s.Status()
 		case s.Definition.Judged():
 			// A judged chore has no due/not-due answer to give — a review
 			// decides. Saying "not due" would read as a schedule that
@@ -162,6 +165,10 @@ func runChoreCheck(args []string, stdout, stderr io.Writer) int {
 			// "when can this open again?", and a UTC RFC3339 stamp made
 			// them do the arithmetic. Nothing parses this column.
 			status = "cooldown until " + s.NextEligible.Local().Format("2006-01-02 15:04 MST")
+		}
+		if s.Definition.OnceIfMissing != "" {
+			moePrintf(stdout, "%s\t%s\tworkflow=%s\tonce_if_missing=%s\n", s.Definition.Key(), status, s.Definition.Workflow, s.Definition.OnceIfMissing)
+			continue
 		}
 		moePrintf(stdout, "%s\t%s\tworkflow=%s\treason=%s\n", s.Definition.Key(), status, s.Definition.Workflow, s.ReasonString())
 	}
@@ -287,19 +294,14 @@ const (
 	// choreOpenNormal is plain `moe chore open` (and the docket ride's
 	// mechanical auto-open): the chore must be due and not cooling down.
 	choreOpenNormal choreOpenMode = iota
-	// choreOpenNominated is a review gate's judged nomination. The
-	// review's judgment replaces the due check — a judged chore is never
-	// mechanically due — but the cooldown still holds, and only a judged
-	// chore is nominable: waiving `Due` on a mechanical one would let the
-	// sweep open work whose standing intent hasn't fired.
-	choreOpenNominated
-	// choreOpenForced is `--now`: the operator overrides both.
-	choreOpenForced
+	// choreOpenForced is `--now`. Conversation receipts fingerprint its
+	// historical wire value.
+	choreOpenForced choreOpenMode = 2
 )
 
 // openChoreInProcess is the single chore-open pipeline shared by the CLI
-// verb, the docket ride and review: gather → guard →
-// workflow lookup → runopen.Open with the Chore trailer. Guard failures
+// verb and the docket ride: gather → guard →
+// workflow lookup → run.New with the Chore trailer. Guard failures
 // come back as typed errors (*choreNotFoundError /
 // *choreNotOpenableError) so callers can branch on HTTP status or print
 // to stderr; everything else is a plain error.
@@ -378,45 +380,84 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 		// stamp matches `chore check`: local, zone-marked.
 		return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: "is cooling down until " + state.NextEligible.Local().Format("2006-01-02 15:04 MST")})
 	}
-	switch mode {
-	case choreOpenNormal:
-		if !state.Due {
-			// "is not due" would misreport a judged chore as a schedule
-			// that hasn't fired — the misreading the family exists to end.
-			reason := "is not due"
-			if state.Definition.Judged() {
-				reason = "is judged — a review nominates it (--now overrides)"
-			}
-			return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: reason})
+	if mode == choreOpenNormal && !state.Due {
+		reason := "is not due"
+		if state.Definition.Judged() {
+			reason = "is judged — a review nominates it (--now overrides)"
 		}
-	case choreOpenNominated:
-		if !state.Definition.Judged() {
-			return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: "has no `when` criterion — only judged chores are nominable"})
+		if state.Definition.OnceIfMissing != "" {
+			reason = "has a one-time condition checked at review (--now overrides)"
+		}
+		return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: reason})
+	}
+	if state.Definition.OnceIfMissing != "" {
+		idx, err := run.BuildJournalIndex(root)
+		if err != nil {
+			return nil, err
+		}
+		owner, _, err := resolveAbsenceOwner(root, state.Definition, idx)
+		if err != nil {
+			return nil, err
+		}
+		if owner != nil && !run.IsTerminal(owner.Status) {
+			return nil, refusal.Mark(&choreNotOpenableError{
+				Key: state.Definition.Key(), OpenRun: owner.ID,
+				Reason: fmt.Sprintf("already has open run %s/%s", owner.Project, owner.ID),
+			})
 		}
 	}
-	wf, err := LookupWorkflow(state.Definition.Workflow)
+	bound.Consent = walkConsent()
+	return newChoreRun(root, state.Definition, bound, false)
+}
+
+func newChoreRun(root string, d chore.Definition, bound trailers.Block, enqueue bool) (*choreOpenResult, error) {
+	wf, err := LookupWorkflow(d.Workflow)
 	if err != nil {
 		return nil, err
 	}
 	stages := wf.Stages()
 	if len(stages) == 0 {
-		return nil, fmt.Errorf("chore open: workflow %q has no stages", state.Definition.Workflow)
+		return nil, fmt.Errorf("chore open: workflow %q has no stages", d.Workflow)
 	}
-	prompt := state.Definition.Prompt
+	prompt := d.Prompt
 	if strings.TrimSpace(prompt) == "" {
-		prompt = "# " + state.Definition.Name + "\n"
+		prompt = "# " + d.Name + "\n"
 	}
-	bound.Chore, bound.Consent = state.Definition.Key(), walkConsent()
-	md, err := run.New(root, projectID, run.Options{
-		IDBase:   state.Definition.Name,
-		Workflow: state.Definition.Workflow,
+	bound.Chore = d.Key()
+	opts := run.Options{
+		IDBase:   d.Name,
+		Workflow: d.Workflow,
 		SeedDocs: map[string]string{stages[0]: prompt},
 		Trailers: bound,
-	})
+	}
+	if enqueue {
+		opts.OpenFiles = func(md *run.Metadata) (map[string][]byte, error) {
+			entry := docket.Entry{Project: md.Project, Slug: md.ID}
+			if err := checkDocketRun(entry, md); err != nil {
+				return nil, err
+			}
+			var alreadyListed bool
+			body, _, err := docket.Rewrite(root, func(current []docket.Entry) []docket.Entry {
+				alreadyListed = docket.IndexOf(current, entry.Key()) >= 0
+				if alreadyListed {
+					return current
+				}
+				return append(current, entry)
+			})
+			if err != nil {
+				return nil, err
+			}
+			if alreadyListed {
+				return nil, docket.Refuse(entry, "already on the docket")
+			}
+			return map[string][]byte{docket.FileName: body}, nil
+		}
+	}
+	md, err := run.New(root, d.Project, opts)
 	if err != nil {
 		return nil, err
 	}
-	return &choreOpenResult{Metadata: md, Workflow: state.Definition.Workflow, FirstStage: stages[0]}, nil
+	return &choreOpenResult{Metadata: md, Workflow: d.Workflow, FirstStage: stages[0]}, nil
 }
 
 func runChoreSkip(args []string, stdout, stderr io.Writer) int {
@@ -427,8 +468,8 @@ func runChoreSkip(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Records the chore as satisfied as of now, clearing it from the")
 		moePrintln(stderr, "dash until it is next triggered (a matching change, a definition")
-		moePrintln(stderr, "edit, or the cadence elapsing). Use it to decline a chore or to")
-		moePrintln(stderr, "mark one already done by hand.")
+		moePrintln(stderr, "edit, or the cadence elapsing). For a one-time chore, skip spends its")
+		moePrintln(stderr, "automatic admission. Use skip to decline a chore or mark it done by hand.")
 	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2
@@ -511,7 +552,13 @@ func gatherChoreStates(root, projectFilter string) ([]chore.State, error) {
 	if err != nil {
 		return nil, err
 	}
-	return chore.EvaluateAll(defs, mds, idx, time.Now()), nil
+	states := chore.EvaluateAll(defs, mds, idx, time.Now())
+	for i := range states {
+		if states[i].Definition.OnceIfMissing != "" {
+			states[i].AbsenceState = choreAbsenceState(root, states[i])
+		}
+	}
+	return states, nil
 }
 
 func choreRoot(stderr io.Writer) (string, bool) {

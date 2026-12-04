@@ -1,0 +1,80 @@
+package chore
+
+import (
+	"embed"
+	"fmt"
+	"strings"
+
+	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/journal"
+	"github.com/modulecollective/moe/internal/trailers"
+)
+
+const SeedDigitalTwin = "seed-digital-twin"
+
+//go:embed templates/*/*
+var templates embed.FS
+
+// DefaultDefinition describes a shipped template before it is installed.
+// An executable definition is always loaded from the project.
+func DefaultDefinition(projectID, name string) (Definition, error) {
+	spec, err := loadSpec(projectID, name, func(file string) ([]byte, error) {
+		return templates.ReadFile("templates/" + name + "/" + file)
+	})
+	if err != nil {
+		return Definition{}, err
+	}
+	d, err := spec.parse(projectID, name)
+	if err != nil {
+		return d, err
+	}
+	return d, Validate(d)
+}
+
+// DefaultUnused requires both paths to be absent now and throughout
+// reachable history. A deleted definition is an operator decision.
+func DefaultUnused(root, projectID, name string) (bool, error) {
+	dir := Dir(projectID, name)
+	paths := []string{dir + "/chore.json", dir + "/prompt.md"}
+	for _, path := range paths {
+		_, exists, err := journal.Read(root, path)
+		if err != nil || exists {
+			return false, err
+		}
+	}
+	out, err := git.Output(root, "log", "-1", "--full-history", "--format=%H", "HEAD", "--", paths[0], paths[1])
+	return out == "", err
+}
+
+// InstallDefaultLocked copies a shipped template into a fresh project slot.
+// The caller holds the writer lock and has verified absence of its target
+// and availability of admission.
+func InstallDefaultLocked(root string, d Definition, consent string) error {
+	unused, err := DefaultUnused(root, d.Project, d.Name)
+	if err != nil || !unused {
+		return err
+	}
+	files := make(map[string][]byte, 2)
+	for _, file := range []string{"chore.json", "prompt.md"} {
+		body, err := templates.ReadFile("templates/" + d.Name + "/" + file)
+		if err != nil {
+			return err
+		}
+		files[Dir(d.Project, d.Name)+"/"+file] = body
+	}
+	tr := trailers.Block{Project: d.Project, Consent: consent}
+	_, err = journal.Commit(root, journal.Change{Message: "Add chore " + d.Key() + "\n\n" + tr.String(), Files: files})
+	return err
+}
+
+// CheckHistory refuses an absence claim across a shallow boundary.
+func CheckHistory(root string) error {
+	out, err := git.Output(root, "rev-parse", "--is-shallow-repository")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(out) != "false" {
+		return fmt.Errorf("cannot verify one-time admission in shallow journal history")
+	}
+	return nil
+}

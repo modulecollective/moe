@@ -206,6 +206,11 @@ type Options struct {
 	// its agent still owes a work turn.
 	SeedDocs map[string]string
 
+	// OpenFiles supplies extra journal paths to commit with this open.
+	// It runs under the caller's lock after New allocates the run identity.
+	// It must leave the checkout untouched.
+	OpenFiles func(*Metadata) (map[string][]byte, error)
+
 	// SubjectFrom, when non-empty, appends ` from <SubjectFrom>` to the
 	// open commit's subject so a promoted idea commits as
 	// `Open run p/r from idea slug` rather than the default `Open run p/r`.
@@ -427,6 +432,18 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 	files := map[string][]byte{runJSONRel: append(body, '\n')}
 	for docID, body := range opts.SeedDocs {
 		files[ContentPath(projectID, id, docID)] = []byte(body)
+	}
+	if opts.OpenFiles != nil {
+		extra, err := opts.OpenFiles(md)
+		if err != nil {
+			return nil, err
+		}
+		for path, body := range extra {
+			if path == runDirRel || strings.HasPrefix(path, runDirRel+"/") {
+				return nil, fmt.Errorf("run: extra open path %q overlaps the new run directory", path)
+			}
+			files[path] = body
+		}
 	}
 	tr := opts.Trailers
 	tr.Run, tr.Project, tr.Kind = id, projectID, trailers.KindOpen
@@ -1044,6 +1061,8 @@ type JournalIndex struct {
 	// value (`<project>/<runID>`) recorded on the most recent commit
 	// scoped to the run. Replaces a per-row trailerValue fork.
 	PromotedTo map[string]string
+	// IdeaByRun records the source idea slug from a destination open.
+	IdeaByRun map[string]string
 	// PRURL maps "<project>/<slug>" → MoE-PR trailer value recorded on
 	// the most recent commit scoped to the run. Replaces a per-row
 	// trailerValue fork.
@@ -1280,10 +1299,10 @@ type journalCommit struct {
 
 	// First-wins string trailers: the first line carrying the key sets
 	// the field, later duplicates are ignored.
-	slug, project, doc, kind                     string
-	promotedTo, prURL, prHead, reopenOf, fromRun string
-	merged, closed                               string
-	spawnedBy, consent, chore, choreSkipped      string
+	slug, project, doc, kind                           string
+	promotedTo, idea, prURL, prHead, reopenOf, fromRun string
+	merged, closed                                     string
+	spawnedBy, consent, chore, choreSkipped            string
 
 	choreTouched []string
 	ciRepair     *CIRepairAttempt
@@ -1366,6 +1385,8 @@ func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
 			setFirst(&c.closed, v)
 		case "MoE-Promoted-To":
 			setFirst(&c.promotedTo, v)
+		case "MoE-Idea":
+			setFirst(&c.idea, v)
 		case "MoE-From-Run":
 			setFirst(&c.fromRun, v)
 		case "MoE-PR":
@@ -1422,6 +1443,7 @@ func newJournalWalk() *journalWalk {
 			LastActivity:         make(map[string]time.Time),
 			LastOperatorActivity: make(map[string]time.Time),
 			PromotedTo:           make(map[string]string),
+			IdeaByRun:            make(map[string]string),
 			PRURL:                make(map[string]string),
 			PRHead:               make(map[string]string),
 			CIRepairAttempts:     make(map[string][]CIRepairAttempt),
@@ -1546,6 +1568,11 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 			if c.consent != "" {
 				idx.PromoteConsent[runKey] = c.consent
 			}
+		}
+	}
+	if c.idea != "" && c.kind == trailers.KindOpen {
+		if _, ok := idx.IdeaByRun[runKey]; !ok {
+			idx.IdeaByRun[runKey] = c.idea
 		}
 	}
 	if c.fromRun != "" {

@@ -32,9 +32,10 @@ type choreVM struct {
 	// on: a judged chore has no due/not-due answer to render — a run's
 	// review decides — so "not due" would misreport it as a schedule
 	// that simply hasn't fired.
-	When   string
-	Judged bool
-	Prompt string
+	OnceIfMissing string
+	When          string
+	Judged        bool
+	Prompt        string
 
 	Due           bool
 	Reasons       string
@@ -64,6 +65,7 @@ func newChoreVM(now time.Time, st chore.State) choreVM {
 		Cadence:       humanChoreInterval(d.Cadence),
 		Cooldown:      humanChoreInterval(d.Cooldown),
 		When:          d.When,
+		OnceIfMissing: d.OnceIfMissing,
 		Judged:        d.Judged(),
 		Prompt:        d.Prompt,
 		Due:           st.Due,
@@ -151,12 +153,13 @@ type choreFormVM struct {
 
 func choreFormSpec(r *http.Request) chore.Spec {
 	return chore.Spec{
-		Trigger:  r.FormValue("trigger"),
-		Cadence:  r.FormValue("cadence"),
-		Cooldown: r.FormValue("cooldown"),
-		When:     r.FormValue("when"),
-		Workflow: r.FormValue("workflow"),
-		Prompt:   strings.ReplaceAll(r.FormValue("prompt"), "\r\n", "\n"),
+		Trigger:       r.FormValue("trigger"),
+		Cadence:       r.FormValue("cadence"),
+		Cooldown:      r.FormValue("cooldown"),
+		When:          r.FormValue("when"),
+		OnceIfMissing: r.FormValue("once_if_missing"),
+		Workflow:      r.FormValue("workflow"),
+		Prompt:        strings.ReplaceAll(r.FormValue("prompt"), "\r\n", "\n"),
 	}
 }
 

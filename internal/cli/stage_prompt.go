@@ -82,11 +82,6 @@ func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, s
 	if ref := intentsReferenceSection(root, md.Project, fullIntents); ref != "" {
 		sections = append(sections, ref)
 	}
-	if md.Workflow == sdlcWorkflow && docID == "review" {
-		if ref := reviewChoresSection(root, md); ref != "" {
-			sections = append(sections, ref)
-		}
-	}
 
 	// Knowledge-as-context: one line naming the project's knowledge
 	// catalog, when it has one. It used to be named only inside the

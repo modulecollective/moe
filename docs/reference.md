@@ -616,7 +616,8 @@ journaled route with no push involved.
 
 A chore lives at `projects/<project>/chores/<name>/`, holding a parseable
 `chore.json` of scheduler scalars and a `prompt.md` seed. A valid definition
-needs a nonempty `trigger`, a positive `cadence`, or a nonempty `when`.
+needs a nonempty `trigger`, a positive `cadence`, a nonempty `when`, or
+`once_if_missing`.
 Durations must be non-negative and fit `time.Duration`, written as strings like
 `"720h"` / `"30d"`; omitted or zero `cadence` supplies no schedule, and omitted
 or zero `cooldown` imposes no cooldown:
@@ -630,8 +631,15 @@ or zero `cooldown` imposes no cooldown:
 - `cadence` — stale-by-time duration. When both `cadence` and `cooldown` are
   positive, `cadence` must be at least `cooldown`.
 - `when` — a one-line prose due-condition a run's review judges against what
-  that run landed, nominating the chore through its gate. Exclusive with `trigger` and `cadence`: a chore is due mechanically or
-  by judgment, not both. `cooldown` still applies.
+  that run landed. Review nominates the chore through its gate. This field is
+  exclusive with `trigger` and `cadence`. `cooldown` still applies.
+- `once_if_missing` — a literal path inside the project's bureaucracy directory.
+  A passing review evaluates the condition. A missing path or empty directory
+  qualifies. A file, symlink, directory with any content (including untracked
+  files), or failed inspection holds admission. Absolute paths and parent
+  traversal are invalid. Use this field without `when`, `trigger`, `cadence`
+  or `cooldown`. A skip, completed owner or previous docket removal spends
+  automatic admission.
 
 Reach for `when` when the chore is due only if a judgment holds ("a landed
 change made this artifact lie"); `"trigger": "*"` plus a cooldown degrades into
@@ -647,7 +655,7 @@ Each definition change makes one commit (`Add|Edit|Remove chore
 to manage definitions.
 
 ```
-moe chore new  <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--workflow W]
+moe chore new  <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--once-if-missing PATH] [--workflow W]
 moe chore edit <project>/<name> [same flags]
 moe chore rm   <project>/<name>
 ```
@@ -664,15 +672,15 @@ even if its prefilled text is unchanged. A real edit makes a mechanical chore
 due ("definition changed") unless it is cooling down. Rename with `rm` then
 `new`. A recreated name inherits its history.
 
-The text form, used by `$EDITOR` (never on disk), is five `key: value` lines,
-each shown even when blank, then a line that is exactly `---`, then the prompt
-verbatim:
+The editor buffer shows each `key: value` line even when blank. A line
+containing exactly `---` separates the fields from the verbatim prompt.
 
 ```
 trigger:
 cadence: 90d
 cooldown: 90d
 when:
+once_if_missing:
 workflow:
 ---
 # context-use-audit

@@ -187,7 +187,8 @@ push. Keep the hook executable during repair.
 `chores/<name>/chore.json` holds the schedule.
 The sibling `prompt.md` seeds the first canvas verbatim.
 A valid schedule needs a nonempty `trigger`, a positive `cadence`,
-or a nonempty `when`. Empty and cooldown-only definitions are invalid.
+a nonempty `when`, or `once_if_missing`. Empty and cooldown-only
+definitions are invalid.
 
 - `workflow` defaults to `sdlc`.
 - `trigger` is a path glob, with `*` matching any merged project change.
@@ -195,6 +196,10 @@ or a nonempty `when`. Empty and cooldown-only definitions are invalid.
   may coexist.
 - `when` is a one-line due condition a run's review judges. It excludes a
   nonempty `trigger` and a positive `cadence`. Cooldown still applies.
+- `once_if_missing` is a literal path inside the project's bureaucracy
+  directory. A passing SDLC review queues eligible work once when the path
+  is absent or an empty directory. It excludes `when`, `trigger`,
+  `cadence` and `cooldown`.
 - `cooldown` is the minimum gap between completed chore runs.
 
 Durations are strings such as `"720h"` and `"30d"`. They must be

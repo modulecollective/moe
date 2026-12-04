@@ -429,7 +429,7 @@ func openSdlcReview(projectID, runID string, headless bool, agentOverride string
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
-	code = runStageSession(projectID, runID, "review",
+	return runStageSession(projectID, runID, "review",
 		stageSessionOpts{
 			ValidateEntry:          sdlcSessionEntry,
 			HarvestOnExit:          true,
@@ -441,16 +441,7 @@ func openSdlcReview(projectID, runID string, headless bool, agentOverride string
 			Agent:                  agentOverride,
 			ExtraStagePaths:        reviewStagePaths,
 		}, stdout, stderr)
-	// Only a review that closed cleanly nominates chores; applyReviewChores
-	// asks the gate itself.
-	if code == 0 {
-		if root, err := findRoot(io.Discard); err == nil {
-			if md, err := run.Load(root, projectID, runID); err == nil {
-				applyReviewChores(root, md, stderr)
-			}
-		}
-	}
-	return code
+
 }
 
 // openSdlcStage routes the chain prompt's cascade driver

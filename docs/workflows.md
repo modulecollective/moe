@@ -472,35 +472,25 @@ A chore is a directory under `projects/<project>/chores/<name>/` holding a
       chore.json   # {"when":"a landed change altered user-facing behavior the README describes","cooldown":"7d"}
       prompt.md                                            -> "Bring README.md back in line with what shipped."
 
-See [Chore definitions](reference.md#chore-definitions) for the fields,
-defaults and validation rules.
-
-A chore's due-ness comes from one of three families. **Trigger** is a path glob
-(or `*` for any merged project change). **Cadence** makes it due on a clock.
-Those two are mechanical, compose with each other, and go due when the glob
-matches new merged work, the clock elapses, or the chore's own definition
-changes. **Judged** (`when`) is the third: some maintenance is due only when a
-judgment holds — "a landed change made this artifact lie" — which neither a glob
-nor a clock expresses. Write the condition as one line of prose for
-[review to evaluate](#chores-reviews-and-a-red-branch). Use `when` on its own
-and use `trigger` and `cadence` for mechanical due-ness. `cooldown` works
-with all three and limits how often review can open the chore.
-
-Every family shares the same guards: a chore never goes due while it is cooling
-down or already has an open run.
+Chore conditions are mechanical, judged or one-time. Mechanical triggers
+match merged paths, and cadences measure elapsed time. These conditions can
+be combined, and a definition edit can also make mechanical work due. A
+judged chore relies on a review's reading of the change. A one-time chore
+checks a project-relative path at review. See [Chore
+definitions](reference.md#chore-definitions) for the fields and validation
+rules and [the docket rules](#chores-reviews-and-a-red-branch) for admission.
 
 All registrations appear in CHORES after INTENTS at the top of each project hub
 on the web. Due chores come first; the rest sort by project/name. Rows show an
 open run, a local cooldown eligibility time, a due reason, `judged — review
-decides`, or `not due`, alongside the condition or schedule. A judged row
-records no recent LLM verdict, and an eligibility time promises no execution
-time. A linked run keeps its ordinary run row; registrations count neither as
-active runs nor as backlog ideas.
+decides`, one-time review status, or `not due`, alongside the condition or
+schedule. A linked run keeps its ordinary run row. Registrations are shown
+separately from active runs and backlog ideas.
 
 Rows link to the chore's page and its open run. The page shows the full
 condition or trigger/cadence, cooldown, last completion, cooldown eligibility,
 linked run, workflow and seed prompt. `moe chore list` remains due-only and
-omits judged chores; `moe chore check` dry-runs all families.
+omits review-only chores. `moe chore check` displays all families.
 
 Manage definitions and open runs from the CLI:
 
@@ -638,12 +628,17 @@ accepted:
 - **A due mechanical chore.** Before each walk, every mechanically due chore
   gets its seeded run opened and appended, exactly as `moe chore open`
   would. It rides when it reaches the front of its project.
-- **A judged chore a review nominated.** A review turn knows what the run
-  landed, so its gate may name the project's judged chores whose `when` the
-  change satisfies: `{"status":"ready","chores":["readme-sync"]}`. When the
-  gate passes, each is opened and appended. A mechanical or cooling-down chore
-  named there is refused with a warning, and the gate still passes. The appended
-  run sits behind the reviewed run, so it waits until that run's PR merges.
+- **A chore admitted by review.** A passing SDLC review can nominate judged
+  chores in its gate, for example `{"status":"ready","chores":["readme-sync"]}`.
+  It also checks the project's one-time conditions without a nomination. A
+  new run opens in the same commit that appends it to the end of the docket.
+  An eligible legacy idea or run keeps its identity. Existing docket positions
+  and modifiers stay in effect. A refused nomination leaves the review
+  verdict in place. Queueing leaves execution to an eligible ride.
+  For both existing and new projects, the first eligible review lazily installs
+  the editable `seed-digital-twin` definition if the twin is absent or empty.
+  A removed definition stays removed. Registration and idle ticks leave the
+  definition alone.
 - **A red default branch.** For every project with a docket entry or a run
   merged in the last day, the heartbeat reads the default branch's latest CI.
   The day covers the merge that took the project's last entry off the docket

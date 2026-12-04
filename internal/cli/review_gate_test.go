@@ -118,6 +118,7 @@ func writeChoreJSON(t *testing.T, root, name, body string) {
 // run while that run's PR is unmerged.
 func TestReviewChoresOpenJudgedChoresOntoTheDocket(t *testing.T) {
 	root, md := reviewFixture(t)
+	writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note.md"), "Existing project context.\n")
 	writeChoreJSON(t, root, "readme-sync", `{"when":"the change alters a command's usage"}`)
 	writeChoreJSON(t, root, "deps", `{"cadence":"7d"}`)
 	writeChoreJSON(t, root, "cooling", `{"when":"anything","cooldown":"30d"}`)
@@ -161,8 +162,7 @@ func TestReviewChoresOpenJudgedChoresOntoTheDocket(t *testing.T) {
 	if chore.Workflow != "sdlc" {
 		t.Fatalf("chore run %+v", chore)
 	}
-	// The agent chose these, so neither commit reads as the operator's,
-	// though no walk was active.
+	// The admission carries the machine mark even without an active ride.
 	for _, path := range []string{docket.FileName, filepath.Join(run.Dir("moe", chore.ID), "run.json")} {
 		if body := gittest.Output(t, root, "log", "-1", "--format=%B", "--", path); !strings.Contains(body, "MoE-Consent: none") {
 			t.Errorf("%s commit carries no machine mark:\n%s", path, body)

@@ -31,17 +31,19 @@ type Definition struct {
 	// due-ness family. A judged chore is never mechanically due; a run's
 	// review turn evaluates this criterion against what the run landed and
 	// nominates the chore through its gate when it holds.
-	When     string
-	Prompt   string
-	EditedAt time.Time
+	When          string
+	OnceIfMissing string
+	Prompt        string
+	EditedAt      time.Time
 }
 
 func (d Definition) Key() string { return d.Project + "/" + d.Name }
 
 // Judged reports whether this chore's due-ness is a judgment rather than
-// a glob or a clock. Judged and mechanical are exclusive families
-// (Validate enforces it), so this is also "not mechanical".
+// a path check, glob or clock.
 func (d Definition) Judged() bool { return d.When != "" }
+
+func (d Definition) ReviewOnly() bool { return d.Judged() || d.OnceIfMissing != "" }
 
 type State struct {
 	Definition       Definition
@@ -51,6 +53,7 @@ type State struct {
 	NextEligible     time.Time
 	OpenRun          string
 	CooldownBlocking bool
+	AbsenceState     string
 }
 
 func (s State) ReasonString() string {
@@ -70,6 +73,11 @@ func (s State) Status() string {
 		return "cooling down until " + s.NextEligible.Local().Format("2006-01-02 15:04 MST")
 	case s.Due:
 		return "due — " + s.ReasonString()
+	case s.Definition.OnceIfMissing != "":
+		if s.AbsenceState != "" {
+			return s.AbsenceState
+		}
+		return "one-time — checked at review"
 	case s.Definition.Judged():
 		return "judged — review decides"
 	default:
@@ -81,6 +89,9 @@ func (s State) Status() string {
 func (d Definition) Summary() string {
 	if d.Judged() {
 		return "when " + d.When
+	}
+	if d.OnceIfMissing != "" {
+		return "once if missing: " + d.OnceIfMissing
 	}
 	var parts []string
 	if d.Trigger != "" {
@@ -127,6 +138,7 @@ func LoadProject(root, projectID string) ([]Definition, error) {
 		return nil, fmt.Errorf("chore: read %s: %w", base, err)
 	}
 	var defs []Definition
+	var problems []error
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -143,11 +155,12 @@ func LoadProject(root, projectID string) ([]Definition, error) {
 			}
 		}
 		if err != nil {
-			return nil, err
+			problems = append(problems, err)
+			continue
 		}
 		defs = append(defs, d)
 	}
-	return defs, nil
+	return defs, errors.Join(problems...)
 }
 
 func loadOne(root, projectID, name string) (Definition, error) {
@@ -160,6 +173,22 @@ func loadOne(root, projectID, name string) (Definition, error) {
 		return d, err
 	}
 	d.EditedAt = lastDefinitionEdit(root, Dir(projectID, name))
+	return d, Validate(d)
+}
+
+// LoadCommitted reads one executable definition under the writer lock.
+func LoadCommitted(root, projectID, name string) (Definition, error) {
+	if !project.ValidID(projectID) || !namePattern.MatchString(name) {
+		return Definition{}, invalid("invalid chore reference %q", projectID+"/"+name)
+	}
+	s, err := loadCommittedSpec(root, projectID, name)
+	if err != nil {
+		return Definition{}, err
+	}
+	d, err := s.parse(projectID, name)
+	if err != nil {
+		return d, err
+	}
 	return d, Validate(d)
 }
 
@@ -176,6 +205,12 @@ func Validate(d Definition) error {
 	if d.Cooldown < 0 {
 		return fmt.Errorf("chore %s: cooldown must be non-negative", d.Key())
 	}
+	if d.OnceIfMissing != "" {
+		if d.When != "" || d.Trigger != "" || d.Cadence != 0 || d.Cooldown != 0 {
+			return fmt.Errorf("chore %s: once_if_missing is exclusive with when, trigger, cadence and cooldown", d.Key())
+		}
+		return validateAbsencePath(d.OnceIfMissing)
+	}
 	// Judged and mechanical are exclusive families: a chore with two
 	// masters has unclear semantics (does the glob still fire while the
 	// judgment says no?) and no instance needs it. Loosen with evidence.
@@ -183,7 +218,7 @@ func Validate(d Definition) error {
 		return fmt.Errorf("chore %s: when is exclusive with trigger and cadence", d.Key())
 	}
 	if d.When == "" && d.Trigger == "" && d.Cadence == 0 {
-		return fmt.Errorf("chore %s: one of trigger, cadence, or when is required", d.Key())
+		return fmt.Errorf("chore %s: one of trigger, cadence, when or once_if_missing is required", d.Key())
 	}
 	if d.Cadence > 0 && d.Cooldown > 0 && d.Cadence < d.Cooldown {
 		return fmt.Errorf("chore %s: cadence must be >= cooldown", d.Key())
@@ -233,11 +268,8 @@ func Evaluate(d Definition, mds []*run.Metadata, idx *run.JournalIndex, now time
 			s.CooldownBlocking = true
 		}
 	}
-	// A judged chore is never mechanically due — its condition is prose
-	// a review turn evaluates, not a glob or a clock — so it collects
-	// no reasons. Everything above still applies: the open-run guard, the
-	// cooldown, and LastCompleted are what the nomination path checks.
-	if s.OpenRun == "" && !s.CooldownBlocking && !d.Judged() {
+	// Review conditions collect no clock due reasons.
+	if s.OpenRun == "" && !s.CooldownBlocking && !d.ReviewOnly() {
 		if touched := idx.ChoreTouched[d.Key()]; !touched.IsZero() && (s.LastCompleted.IsZero() || touched.After(s.LastCompleted)) {
 			s.Reasons = append(s.Reasons, "changed paths")
 		}

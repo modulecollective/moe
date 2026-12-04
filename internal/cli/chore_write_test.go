@@ -112,7 +112,7 @@ func TestChoreNewWritesWhatTheEditorReturns(t *testing.T) {
 		t.Fatalf("new = %d: %s", code, errb.String())
 	}
 	handed, _ := os.ReadFile(seen)
-	if string(handed) != "trigger:\ncadence: 30d\ncooldown:\nwhen:\nworkflow:\n---\n# prices\n" {
+	if string(handed) != "trigger:\ncadence: 30d\ncooldown:\nwhen:\nonce_if_missing:\nworkflow:\n---\n# prices\n" {
 		t.Errorf("editor was handed %q", handed)
 	}
 	s, err := chore.LoadSpec(root, "moe", "prices")

@@ -1,0 +1,590 @@
+package cli
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/modulecollective/moe/internal/chore"
+	"github.com/modulecollective/moe/internal/docket"
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runopen"
+	"github.com/modulecollective/moe/internal/trailers"
+	"github.com/modulecollective/moe/internal/twin"
+)
+
+func reviewChoreCommand(t *testing.T, args ...string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if code := Run(append([]string{"--no-cooldown"}, args...), &out, &out); code != 0 {
+		t.Fatalf("%v: exit %d\n%s", args, code, out.String())
+	}
+	return out.String()
+}
+
+func expectReviewDocket(t *testing.T, root, want string) {
+	t.Helper()
+	doc, err := docket.Read(root)
+	if err != nil || string(doc.Body) != want {
+		t.Fatalf("docket = %q, %v; want %q", doc.Body, err, want)
+	}
+}
+
+func TestReviewBootstrapPresence(t *testing.T) {
+	for _, state := range []string{"absent", "empty", "partial", "complete", "note", "file", "symlink"} {
+		t.Run(state, func(t *testing.T) {
+			root, md := reviewFixture(t)
+			commitReview(t, root, md, `{"status":"ready","chores":["seed-digital-twin"]}`)
+			path := filepath.Join(root, "projects", md.Project, twin.DirRel)
+			switch state {
+			case "empty":
+				if err := os.Mkdir(path, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			case "partial":
+				gittest.WriteAndCommit(t, root, "projects/moe/digital-twin/vision.md", "# Preserve this\n", "start a twin")
+			case "complete":
+				seedTwin(t, root, md.Project)
+				gittest.Run(t, root, "add", "projects/moe/digital-twin")
+				gittest.Run(t, root, "commit", "-m", "existing twin")
+			case "note":
+				writeFile(t, filepath.Join(path, "note"), "an untracked note\n")
+			case "file":
+				writeFile(t, path, "operator file\n")
+			case "symlink":
+				if err := os.Symlink(t.TempDir(), path); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			head := gittest.HeadSHA(t, root)
+			applyReviewChores(root, md, io.Discard)
+			if state == "absent" || state == "empty" {
+				expectReviewDocket(t, root, "moe/seed-digital-twin\n")
+			} else {
+				expectReviewDocket(t, root, "")
+				if got := gittest.HeadSHA(t, root); got != head {
+					t.Fatalf("%s target allowed a write: %s -> %s", state, head, got)
+				}
+				if state == "note" {
+					body, err := os.ReadFile(filepath.Join(path, "note"))
+					if err != nil || string(body) != "an untracked note\n" {
+						t.Fatalf("untracked note changed: %q, %v", body, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestReviewBootstrapRespectsOperatorHistory(t *testing.T) {
+	for _, action := range []string{"edited", "removed", "skipped", "terminal"} {
+		t.Run(action, func(t *testing.T) {
+			root, md := reviewFixture(t)
+			commitReview(t, root, md, `{"status":"ready"}`)
+			name := chore.SeedDigitalTwin
+			spec := chore.Spec{OnceIfMissing: "other-tree", Prompt: "# Operator seed\n"}
+			if err := chore.Create(root, md.Project, name, spec); err != nil {
+				t.Fatal(err)
+			}
+			switch action {
+			case "edited":
+				reviewChoreCommand(t, "chore", "edit", "moe/seed-digital-twin", "--once-if-missing", "local context")
+				spec.OnceIfMissing = "local context"
+				writeFile(t, filepath.Join(root, "projects/moe/local context/operator-note.md"), "local\n")
+			case "removed":
+				reviewChoreCommand(t, "chore", "rm", "moe/seed-digital-twin")
+			case "skipped":
+				reviewChoreCommand(t, "chore", "skip", "moe/seed-digital-twin")
+			case "terminal":
+				opened, err := openChoreInProcess(root, md.Project, name, choreOpenForced)
+				if err != nil {
+					t.Fatal(err)
+				}
+				setRunStatus(t, root, md.Project, opened.Metadata.ID, run.StatusClosed)
+			}
+			head := gittest.HeadSHA(t, root)
+			applyReviewChores(root, md, io.Discard)
+			expectReviewDocket(t, root, "")
+			if got := gittest.HeadSHA(t, root); got != head {
+				t.Fatalf("%s did not survive the next review", action)
+			}
+			if action != "removed" {
+				got, err := chore.LoadSpec(root, md.Project, name)
+				if err != nil || got != spec {
+					t.Fatalf("operator definition changed: %+v, %v", got, err)
+				}
+			}
+			if action == "edited" {
+				if err := os.Remove(filepath.Join(root, "projects/moe/local context/operator-note.md")); err != nil {
+					t.Fatal(err)
+				}
+				applyReviewChores(root, md, io.Discard)
+				got, err := os.ReadFile(filepath.Join(root, run.ContentPath("moe", name, "design")))
+				if err != nil || string(got) != spec.Prompt {
+					t.Fatalf("operator prompt lost: %q, %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestReviewBootstrapLegacyOwners(t *testing.T) {
+	const base = "seed-digital-twin"
+	for _, scenario := range []string{"idea", "promoted", "partial promotion", "pushed", "queued", "undocketed", "ambiguous", "missing history", "unrelated"} {
+		t.Run(scenario, func(t *testing.T) {
+			root, md := reviewFixture(t)
+			docketRuns(t, root, "moe/work to:review blocks")
+			commitReview(t, root, md, `{"status":"ready"}`)
+			want := "moe/work to:review blocks\n"
+			owner := base
+			if scenario == "unrelated" {
+				seedGitHubProject(t, root, "beta")
+				if _, err := run.New(root, "beta", run.Options{ID: base, Workflow: sdlcWorkflow}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := run.New(root, "moe", run.Options{ID: base + "-guide", Workflow: sdlcWorkflow}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				legacyWorkflow, doc := "idea", "idea"
+				if scenario == "pushed" {
+					legacyWorkflow, doc = sdlcWorkflow, "design"
+				}
+				if _, err := run.New(root, "moe", run.Options{ID: base, Workflow: legacyWorkflow,
+					SeedDocs: map[string]string{doc: "# Legacy seed\n\nOriginal canvas.\n"}}); err != nil {
+					t.Fatal(err)
+				}
+				switch scenario {
+				case "promoted":
+					p, err := runopen.Promote(root, "moe", base, runopen.PromoteOptions{Workflow: sdlcWorkflow, FirstStage: "design"}, io.Discard, io.Discard)
+					if err != nil || p.MarkErr != nil {
+						t.Fatalf("promote: %+v, %v", p, err)
+					}
+					owner = p.Run.ID
+				case "partial promotion":
+					owner = base + "-2026-12-02-2026-12-03-2"
+					if _, err := run.New(root, "moe", run.Options{ID: owner, Workflow: sdlcWorkflow, Trailers: trailers.Block{Idea: base}}); err != nil {
+						t.Fatal(err)
+					}
+				case "pushed":
+					setRunStatus(t, root, "moe", base, run.StatusPushed)
+				case "queued":
+					docketRuns(t, root, "moe/"+base+" to:design blocks", "moe/work to:review blocks")
+					want = "moe/" + base + " to:design blocks\n" + want
+				case "undocketed":
+					reviewChoreCommand(t, "docket", "add", "moe/"+base, "--to", "design")
+					reviewChoreCommand(t, "docket", "rm", "moe/"+base)
+				case "ambiguous":
+					if _, err := run.New(root, "moe", run.Options{ID: base + "-2026-12-02", Workflow: sdlcWorkflow}); err != nil {
+						t.Fatal(err)
+					}
+				case "missing history":
+					gittest.Run(t, root, "rm", filepath.Join(run.Dir("moe", base), "run.json"))
+					gittest.Run(t, root, "commit", "-m", "remove metadata")
+				}
+			}
+			before := gittest.Output(t, root, "log", "--format=%H", "--grep=^MoE-Kind: open$")
+			var out bytes.Buffer
+			applyReviewChores(root, md, &out)
+			t.Log(strings.TrimSpace(out.String()))
+			switch scenario {
+			case "ambiguous":
+				if !strings.Contains(out.String(), "ambiguous owners") {
+					t.Fatal(out.String())
+				}
+			case "missing history":
+				if !strings.Contains(out.String(), "cannot verify chore owner") {
+					t.Fatal(out.String())
+				}
+			case "queued", "undocketed":
+			default:
+				want += "moe/" + owner + "\n"
+			}
+			expectReviewDocket(t, root, want)
+			if scenario != "unrelated" && gittest.Output(t, root, "log", "--format=%H", "--grep=^MoE-Kind: open$") != before {
+				t.Fatal("adoption created an open record")
+			}
+			if scenario == "idea" || scenario == "promoted" || scenario == "pushed" {
+				doc := "design"
+				if scenario == "idea" {
+					doc = "idea"
+				}
+				got := gittest.Output(t, root, "show", "HEAD:"+run.ContentPath("moe", owner, doc))
+				if got != "# Legacy seed\n\nOriginal canvas." {
+					t.Fatalf("legacy canvas changed: %q", got)
+				}
+			}
+			applyReviewChores(root, md, io.Discard)
+			expectReviewDocket(t, root, want)
+		})
+	}
+}
+
+func TestReviewChoreRefusesDanglingDocketEntries(t *testing.T) {
+	root, md := reviewFixture(t)
+	commitReview(t, root, md, `{"status":"ready","chores":["judged"]}`)
+	if err := chore.Create(root, "moe", "judged", chore.Spec{When: "a command changed"}); err != nil {
+		t.Fatal(err)
+	}
+	// Hand-edited entries can outlive missing metadata. The blank line
+	// also makes Rewrite report changed bytes without adding an entry.
+	body := "\nmoe/judged to:design blocks\nmoe/seed-digital-twin to:build\n"
+	head := gittest.WriteAndCommit(t, root, docket.FileName, body, "operator docket edit")
+	var out bytes.Buffer
+	applyReviewChores(root, md, &out)
+	for _, want := range []string{"moe/judged", "already on the docket", "seed-digital-twin has no verifiable chore owner"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in refusal: %s", want, &out)
+		}
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatalf("a dangling entry allowed an admission: %s", &out)
+	}
+	expectReviewDocket(t, root, body)
+}
+
+func TestReviewChoreCommitFailureAndConcurrentRetry(t *testing.T) {
+	root, md := reviewFixture(t)
+	other := mustLoad(t, root, "moe", "other")
+	commitReview(t, root, md, `{"status":"ready","chores":["judged","judged"]}`)
+	commitReview(t, root, other, `{"status":"ready","chores":["judged"]}`)
+	writeChoreJSON(t, root, "judged", `{"when":"a command changed"}`)
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "judged definition")
+
+	hook := filepath.Join(t.TempDir(), "pre-commit")
+	writeFile(t, hook, "#!/bin/sh\nif git diff --cached --name-only | grep -qx docket.txt; then echo 'admission refused by test hook' >&2; exit 1; fi\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "config", "core.hooksPath", filepath.Dir(hook))
+	var out bytes.Buffer
+	applyReviewChores(root, md, &out)
+	if got := strings.Count(out.String(), "journal: commit failed, nothing recorded"); got != 2 {
+		t.Fatalf("two commit refusals expected, got %d:\n%s", got, &out)
+	}
+	t.Log(strings.TrimSpace(out.String()))
+	if pass, err := reviewStageGate(root, md); err != nil || !pass {
+		t.Fatalf("source verdict changed: %v, %v", pass, err)
+	}
+	expectReviewDocket(t, root, "")
+	if got := gittest.Output(t, root, "status", "--porcelain"); got != "" {
+		t.Fatalf("failed commit left residue: %s", got)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+
+	commands := make([]*exec.Cmd, 0, 2)
+	outputs := make([]bytes.Buffer, 2)
+	for i, reviewer := range []*run.Metadata{md, other} {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestReviewChoreRetryWorker$")
+		cmd.Env = append(os.Environ(), "TEST_REVIEW_RETRY="+reviewer.ID)
+		cmd.Stdout, cmd.Stderr = &outputs[i], &outputs[i]
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		commands = append(commands, cmd)
+	}
+	for i, cmd := range commands {
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("review retry: %v: %s", err, &outputs[i])
+		}
+		t.Log(strings.TrimSpace(outputs[i].String()))
+	}
+	expectReviewDocket(t, root, "moe/judged\nmoe/seed-digital-twin\n")
+	for _, name := range []string{"judged", chore.SeedDigitalTwin} {
+		sha := gittest.Output(t, root, "log", "--format=%H", "--grep=^MoE-Chore: moe/"+name+"$")
+		msg := gittest.Output(t, root, "show", "-s", "--format=%B", sha)
+		files := gittest.Output(t, root, "show", "--format=", "--name-only", sha)
+		t.Logf("%s: %s\n%s", name, msg, files)
+		for _, want := range []string{docket.FileName, filepath.Join(run.Dir("moe", name), "run.json"), run.ContentPath("moe", name, "design")} {
+			if !strings.Contains(files, want) || !strings.Contains(msg, "MoE-Kind: open") || !strings.Contains(msg, "MoE-Consent: none") {
+				t.Fatalf("admission for %s lacks %q or trailers:\n%s\n%s", name, want, msg, files)
+			}
+		}
+	}
+	reviewChoreCommand(t, "docket", "rm", "moe/seed-digital-twin")
+	head := gittest.HeadSHA(t, root)
+	applyReviewChores(root, md, io.Discard)
+	expectReviewDocket(t, root, "moe/judged\n")
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("replay after removal committed")
+	}
+}
+
+// Separate processes exercise the same flock boundary as simultaneous reviews.
+func TestReviewChoreRetryWorker(t *testing.T) {
+	id := os.Getenv("TEST_REVIEW_RETRY")
+	if id == "" {
+		return
+	}
+	root := os.Getenv("MOE_HOME")
+	md := mustLoad(t, root, "moe", id)
+	applyReviewChores(root, md, os.Stdout)
+}
+
+func TestReviewChoreEditorSurfaces(t *testing.T) {
+	root, handler, _ := choreServer(t, "")
+	form := url.Values{"name": {"one-time"}, "once_if_missing": {"context/reference"}, "prompt": {"# One time\n"}}
+	if rr := do(t, handler, "POST", "/projects/moe/chores/new", form); rr.Code != http.StatusSeeOther {
+		t.Fatalf("web create %d: %s", rr.Code, rr.Body)
+	}
+	if rr := do(t, handler, "GET", "/chore/moe/one-time/edit", nil); !strings.Contains(rr.Body.String(), `name="once_if_missing" value="context/reference"`) {
+		t.Fatalf("web edit did not round-trip: %s", rr.Body)
+	}
+	for _, path := range []string{"/chore/moe/one-time", "/projects/moe"} {
+		if rr := do(t, handler, "GET", path, nil); !strings.Contains(rr.Body.String(), "context/reference") {
+			t.Fatalf("missing condition at %s: %s", path, rr.Body)
+		}
+	}
+	reviewChoreCommand(t, "chore", "edit", "--once-if-missing", "reference with space", "moe/one-time")
+	got := reviewChoreCommand(t, "chore", "check", "moe/one-time")
+	if !strings.Contains(got, "once_if_missing=reference with space") {
+		t.Fatal(got)
+	}
+	spec, err := chore.LoadSpec(root, "moe", "one-time")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := chore.ParseSpecText(spec.Text())
+	if err != nil || text != spec {
+		t.Fatalf("editor round trip: %+v %v", text, err)
+	}
+}
+
+func TestReviewBootstrapThroughStages(t *testing.T) {
+	for _, scenario := range []string{"ready", "superseded", "blocked", "wrong intent", "malformed", "agent failed", "late note", "provisional"} {
+		t.Run(scenario, func(t *testing.T) {
+			root := newTestBureaucracy(t)
+			markBureaucracy(t, root)
+			t.Setenv("MOE_HOME", root)
+			if scenario == "ready" {
+				t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+				remote := filepath.Join(t.TempDir(), "moe")
+				gittest.Run(t, "", "init", "-b", "main", remote)
+				gittest.WriteAndCommit(t, remote, "README.md", "# Source\n", "seed source")
+				t.Log(reviewChoreCommand(t, "project", "add", remote))
+			} else {
+				seedSdlcOneShotProject(t, root, "moe")
+			}
+			t.Setenv("MOE_FORCE_AGENT", "claude")
+			t.Setenv("MOE_SERVE_AGENT", "1")
+			t.Setenv("TEST_AGENT_LOG", filepath.Join(t.TempDir(), "calls"))
+			t.Setenv("TEST_TWIN_CANONICAL", filepath.Join(root, "projects/moe/digital-twin"))
+			t.Setenv("TEST_REVIEW_SCENARIO", scenario)
+			t.Chdir(root)
+
+			md, err := run.New(root, "moe", run.Options{ID: "reviewed", Workflow: sdlcWorkflow})
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeStampedBuild(t, root, md)
+			gittest.Run(t, root, "add", "-A")
+			gittest.Run(t, root, "commit", "-m", "prior build")
+			fakeClaudeOnPath(t, bootstrapClaudeScript())
+			before := gittest.HeadSHA(t, root)
+			reviewChoreCommand(t, "docket", "list")
+			decisions := newHeartbeatGate(root).Due(io.Discard)
+			if len(decisions) == 0 || decisions[0].Ride || gittest.HeadSHA(t, root) != before {
+				t.Fatalf("idle tick created work: %+v", decisions)
+			}
+			_, err = os.Stat(filepath.Join(root, chore.Dir("moe", chore.SeedDigitalTwin)))
+			if !os.IsNotExist(err) {
+				t.Fatalf("definition before review: %v", err)
+			}
+
+			if scenario == "ready" {
+				if err := chore.Create(root, "moe", "custom-once", chore.Spec{OnceIfMissing: "catalogue", Prompt: "# Custom seed\n"}); err != nil {
+					t.Fatal(err)
+				}
+				if err := chore.Create(root, "moe", "present", chore.Spec{OnceIfMissing: "existing-context"}); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, filepath.Join(root, "projects/moe/existing-context/note"), "existing content\n")
+				if err := chore.Create(root, "moe", "judged", chore.Spec{When: "this change affects docs", Prompt: "# Judged seed\n"}); err != nil {
+					t.Fatal(err)
+				}
+				docketRuns(t, root, "moe/reviewed")
+			}
+
+			var out bytes.Buffer
+			var code int
+			if scenario == "provisional" {
+				defer cooldownSkipped.Store(cooldownSkipped.Swap(true))
+				code = openSdlcReview("moe", "reviewed", true, "", &out, &out)
+			} else {
+				code = Run([]string{"--no-cooldown", "sdlc", "review", "moe/reviewed"}, &out, &out)
+			}
+			t.Log(strings.TrimSpace(out.String()))
+			if (code != 0) != (scenario == "agent failed" || scenario == "provisional") {
+				t.Fatalf("review exit %d", code)
+			}
+			calls := readBootstrapCalls(t)
+			wantCalls := 1
+			if scenario == "provisional" {
+				wantCalls = 2
+				if !strings.Contains(out.String(), "findings survived the fix turn") {
+					t.Fatal("did not drive the provisional fix turn")
+				}
+			}
+			if strings.Count(calls, "turn ") != wantCalls || !strings.Contains(calls, "turn reviewed/review") {
+				t.Fatalf("review started other stages: %s", calls)
+			}
+			if !strings.Contains(calls, "`seed-digital-twin` — `digital-twin`") {
+				t.Fatalf("review prompt omitted default: %s", calls)
+			}
+			if scenario != "ready" && scenario != "superseded" {
+				expectReviewDocket(t, root, "")
+				if _, err := os.Stat(filepath.Join(root, chore.Dir("moe", chore.SeedDigitalTwin))); !os.IsNotExist(err) {
+					t.Fatalf("installed on %s: %v", scenario, err)
+				}
+				return
+			}
+			if scenario == "ready" {
+				expectReviewDocket(t, root, "moe/reviewed\nmoe/judged\nmoe/custom-once\nmoe/seed-digital-twin\n")
+				if !strings.Contains(calls, "`custom-once` — `catalogue`") || !strings.Contains(calls, "`judged` — when this change affects docs") {
+					t.Fatalf("review prompt omitted installed conditions: %s", calls)
+				}
+				if !strings.Contains(calls, "`present` — `existing-context`: one-time — directory has content") {
+					t.Fatalf("review prompt missed canonical untracked content: %s", calls)
+				}
+				setRunStatus(t, root, "moe", "reviewed", run.StatusPushed)
+				gittest.Run(t, root, "commit", "--allow-empty", "-m", "record open PR\n\n"+(trailers.Block{
+					Project: "moe", Run: "reviewed", Workflow: sdlcWorkflow, Document: "push", PR: heldPRURL,
+				}).String())
+				fakeGh(t, map[string]string{heldPRURL: `{"state":"OPEN","url":"` + heldPRURL + `","headRefOid":"1234567"}`})
+				held := reviewChoreCommand(t, "docket", "ride")
+				t.Log(strings.TrimSpace(held))
+				if !strings.Contains(held, "awaits merge") || readBootstrapCalls(t) != calls {
+					t.Fatalf("the reviewed run's PR failed to hold the seed: %s", held)
+				}
+				setRunStatus(t, root, "moe", "reviewed", run.StatusMerged)
+				for _, ref := range []string{"moe/reviewed", "moe/judged", "moe/custom-once"} {
+					reviewChoreCommand(t, "docket", "rm", ref)
+				}
+			} else {
+				expectReviewDocket(t, root, "moe/seed-digital-twin\n")
+				writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
+			}
+			seed := "moe/" + chore.SeedDigitalTwin
+			reviewChoreCommand(t, "control", "pause", seed)
+			reviewChoreCommand(t, "docket", "ride")
+			if got := readBootstrapCalls(t); got != calls {
+				t.Fatalf("held seed ran: %s", got)
+			}
+			reviewChoreCommand(t, "control", "resume", seed)
+			t.Log(reviewChoreCommand(t, "docket", "ride"))
+			if md := mustLoad(t, root, "moe", chore.SeedDigitalTwin); md.Status != run.StatusClosed {
+				t.Fatalf("seed did not close: %+v", md)
+			}
+			calls = readBootstrapCalls(t)
+			if scenario == "ready" {
+				if findings, err := twin.Scan(filepath.Join(root, "projects/moe/digital-twin")); err != nil || findings.HasBlocking() {
+					t.Fatalf("twin scan: %v, %v", findings, err)
+				}
+				if !strings.Contains(calls, "turn seed-digital-twin/build") ||
+					!strings.Contains(calls, "turn seed-digital-twin/review") ||
+					!strings.Contains(calls, "Project digital twin") ||
+					!strings.Contains(gittest.Output(t, root, "log", "--format=%s", "--grep=no ship: no project change"), "no ship: no project change") {
+					t.Fatalf("seed did not use build, review, twin prompt and no-ship close:\n%s", calls)
+				}
+			} else {
+				body, err := os.ReadFile(filepath.Join(root, "projects/moe/digital-twin/operator-note"))
+				if err != nil || string(body) != "keep this\n" || strings.Contains(calls, "turn seed-digital-twin/build") {
+					t.Fatalf("superseded run changed the twin or continued: %q, %v\n%s", body, err, calls)
+				}
+			}
+		})
+	}
+}
+
+func readBootstrapCalls(t *testing.T) string {
+	t.Helper()
+	body, err := os.ReadFile(os.Getenv("TEST_AGENT_LOG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+func bootstrapClaudeScript() string {
+	fence := "```"
+	return fmt.Sprintf(`#!/bin/sh
+set -eu
+printf '%%s\n' "$@" | grep -E 'One-time chores|seed-digital-twin.*digital-twin|custom-once.*catalogue|present.*existing-context|judged.*when|Project digital twin' >> "$TEST_AGENT_LOG" || :
+next=0
+for arg do
+  if [ "$next" = 1 ]; then prompt=$arg; next=0; fi
+  [ "$arg" != --append-system-prompt ] || next=1
+done
+canvas=$(printf '%%s\n' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
+stamp() {
+  printf '# Test turn\n\n## Gate\n\n%sjson\n%%s\n%s\n\n## Evidence\n\nReached the stage.\n' "$2" > "$1"
+}
+case "$canvas" in
+  */reviewed/documents/review/content.md)
+    echo 'turn reviewed/review' >> "$TEST_AGENT_LOG"
+    gate='{"status":"ready"}'
+    case "$TEST_REVIEW_SCENARIO" in
+      ready) gate='{"status":"ready","chores":["judged","judged","custom-once","present"]}' ;;
+      blocked) gate='{"status":"blocked"}' ;;
+      'wrong intent') gate='{"status":"ready","serves":"missing-intent"}' ;;
+      malformed) gate='{"status":"ready","chores":2}' ;;
+      'agent failed') stamp "$canvas" "$gate"; exit 3 ;;
+      'late note') mkdir -p "$TEST_TWIN_CANONICAL"; printf 'keep this\n' > "$TEST_TWIN_CANONICAL/operator-note" ;;
+      provisional)
+        kb="${canvas%%%%/runs/*}/knowledge"
+        mkdir -p "$kb/topics"
+        echo '# Missing topic' > "$kb/index.md"
+        echo '[Missing](topics/missing.md)' >> "$kb/index.md"
+        ;;
+    esac
+    stamp "$canvas" "$gate"
+    if [ "$TEST_REVIEW_SCENARIO" = provisional ]; then
+      wc -l < "$TEST_AGENT_LOG" >> "$canvas"
+    fi
+    ;;
+  */seed-digital-twin/documents/design/content.md)
+    echo 'turn seed-digital-twin/design' >> "$TEST_AGENT_LOG"
+    grep -q 'vision.md' "$canvas"
+    if printf '%%s\n' "$prompt" | grep -Fq '"digital-twin": directory has content'; then
+      stamp "$canvas" '{"status":"close"}'
+    else
+      printf '%%s\n' "$prompt" | grep -Fq '"digital-twin": path absent'
+      stamp "$canvas" '{"status":"ready"}'
+    fi
+    ;;
+  */seed-digital-twin/documents/review/content.md)
+    echo 'turn seed-digital-twin/review' >> "$TEST_AGENT_LOG"
+    stamp "$canvas" '{"status":"ready"}'
+    ;;
+  *)
+    echo 'turn seed-digital-twin/build' >> "$TEST_AGENT_LOG"
+    files=$(printf '%%s\n' "$prompt" | awk '/Your canvases for this document are these files, all writable:/ {f=1; next} f && /^ +\// {gsub(/^ +| +$/, ""); print; next} f {exit}')
+    for file in $files; do
+      case "$file" in
+        */code.md)
+          twin_dir="${file%%%%/runs/*}/digital-twin"
+          mkdir -p "$twin_dir"
+          for doc in vision architecture patterns operations glossary; do
+            printf '# %%s\n\nObserved project context.\n' "$doc" > "$twin_dir/$doc.md"
+          done
+          stamp "$file" '{"status":"ready"}'
+          ;;
+        */test.md) stamp "$file" '{"status":"ready","ship":"none"}' ;;
+      esac
+    done
+    ;;
+esac
+`, fence, fence)
+}

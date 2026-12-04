@@ -1,6 +1,7 @@
 package chore
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -171,8 +172,8 @@ func TestSpecAndLoadAllDurationValidation(t *testing.T) {
 		{"zero seconds with when", Spec{When: "docs changed", Cadence: "0s", Cooldown: "0s"}, ""},
 		{"zero days with trigger", Spec{Trigger: "*", Cadence: "0d", Cooldown: "0d"}, ""},
 		{"zero days with when", Spec{When: "docs changed", Cadence: "0d", Cooldown: "0d"}, ""},
-		{"zero seconds alone", Spec{Cadence: "0s"}, "one of trigger, cadence, or when is required"},
-		{"zero days alone", Spec{Cadence: "0d"}, "one of trigger, cadence, or when is required"},
+		{"zero seconds alone", Spec{Cadence: "0s"}, "one of trigger, cadence, when or once_if_missing is required"},
+		{"zero days alone", Spec{Cadence: "0d"}, "one of trigger, cadence, when or once_if_missing is required"},
 		{"positive cadence alone", Spec{Cadence: "1d"}, ""},
 		{"positive cadence with trigger", Spec{Trigger: "*", Cadence: "1d"}, ""},
 		{"equal positive durations", Spec{Cadence: "1d", Cooldown: "24h"}, ""},
@@ -487,6 +488,7 @@ func TestSpecTextRoundTrip(t *testing.T) {
 		{Cadence: "90d", Cooldown: "90d", Prompt: "# audit\n\nbody\n"},
 		{Trigger: "docs/*", Workflow: "sdlc", Prompt: "intro\n---\nnot a separator\n"},
 		{When: "a change landed: commands, flags — or setup", Prompt: "no trailing newline"},
+		{OnceIfMissing: "context/reference", Prompt: "seed context\n"},
 	} {
 		got, err := ParseSpecText(s.Text())
 		if err != nil {
@@ -497,8 +499,28 @@ func TestSpecTextRoundTrip(t *testing.T) {
 			t.Errorf("round trip\n got %+v\nwant %+v", got, s)
 		}
 	}
-	if got := (Spec{Cadence: "90d", Prompt: "# x\n"}).Text(); got != "trigger:\ncadence: 90d\ncooldown:\nwhen:\nworkflow:\n---\n# x\n" {
+	if got := (Spec{Cadence: "90d", Prompt: "# x\n"}).Text(); got != "trigger:\ncadence: 90d\ncooldown:\nwhen:\nonce_if_missing:\nworkflow:\n---\n# x\n" {
 		t.Errorf("Text() = %q", got)
+	}
+}
+
+func TestSpecRevisionAndReceiptRetainLegacyShape(t *testing.T) {
+	spec := Spec{Cadence: "90d", Prompt: "# x\n"}
+	oldText := "trigger:\ncadence: 90d\ncooldown:\nwhen:\nworkflow:\n---\n# x\n"
+	if got, want := SpecRevision(spec), fmt.Sprintf("%x", sha256.Sum256([]byte(oldText))); got != want {
+		t.Fatalf("legacy revision changed: got %q, want %q", got, want)
+	}
+	oldJSON := `{"Trigger":"","Workflow":"","Cadence":"90d","Cooldown":"","When":"","Prompt":"# x\n"}`
+	body, err := json.Marshal(spec)
+	if err != nil || string(body) != oldJSON {
+		t.Fatalf("legacy action receipt input changed: got %s, want %s, err %v", body, oldJSON, err)
+	}
+	spec.Cadence = ""
+	spec.OnceIfMissing = "catalogue"
+	first := SpecRevision(spec)
+	spec.OnceIfMissing = "docs"
+	if first == SpecRevision(spec) {
+		t.Fatal("different one-time paths have the same revision")
 	}
 }
 

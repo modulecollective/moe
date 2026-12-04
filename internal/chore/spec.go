@@ -27,6 +27,9 @@ import (
 type Spec struct {
 	Trigger, Workflow, Cadence, Cooldown, When string
 	Prompt                                     string
+	// Omit the new field on older definitions so action receipts keep
+	// the same JSON fingerprint across an upgrade.
+	OnceIfMissing string `json:",omitempty"`
 }
 
 var (
@@ -65,11 +68,12 @@ func Dir(projectID, name string) string {
 // choreJSON is the on-disk wire shape of chore.json. Field order is
 // the file's key order.
 type choreJSON struct {
-	Trigger  string `json:"trigger,omitempty"`
-	Workflow string `json:"workflow,omitempty"`
-	Cadence  string `json:"cadence,omitempty"`
-	Cooldown string `json:"cooldown,omitempty"`
-	When     string `json:"when,omitempty"`
+	Trigger       string `json:"trigger,omitempty"`
+	Workflow      string `json:"workflow,omitempty"`
+	Cadence       string `json:"cadence,omitempty"`
+	Cooldown      string `json:"cooldown,omitempty"`
+	When          string `json:"when,omitempty"`
+	OnceIfMissing string `json:"once_if_missing,omitempty"`
 }
 
 // LoadSpec reads a chore's definition as written. A missing chore.json
@@ -122,7 +126,7 @@ func loadSpec(projectID, name string, read func(string) ([]byte, error)) (Spec, 
 	if err := json.Unmarshal(b, &cj); err != nil {
 		return Spec{}, fmt.Errorf("chore %s/%s: parse chore.json: %w", projectID, name, err)
 	}
-	return Spec{Trigger: cj.Trigger, Workflow: cj.Workflow, Cadence: cj.Cadence, Cooldown: cj.Cooldown, When: cj.When, Prompt: string(prompt)}, nil
+	return Spec{Trigger: cj.Trigger, Workflow: cj.Workflow, Cadence: cj.Cadence, Cooldown: cj.Cooldown, When: cj.When, OnceIfMissing: cj.OnceIfMissing, Prompt: string(prompt)}, nil
 }
 
 // parse turns the wire strings into a Definition, without EditedAt and
@@ -130,7 +134,10 @@ func loadSpec(projectID, name string, read func(string) ([]byte, error)) (Spec, 
 func (s Spec) parse(projectID, name string) (Definition, error) {
 	d := Definition{
 		Project: projectID, Name: name, Workflow: DefaultWorkflow,
-		Trigger: s.Trigger, When: strings.TrimSpace(s.When), Prompt: s.Prompt,
+		Trigger: s.Trigger, When: strings.TrimSpace(s.When), OnceIfMissing: s.OnceIfMissing, Prompt: s.Prompt,
+	}
+	if d.OnceIfMissing != "" && (s.Cadence != "" || s.Cooldown != "") {
+		return d, fmt.Errorf("chore %s: once_if_missing is exclusive with when, trigger, cadence and cooldown", d.Key())
 	}
 	if s.Workflow != "" {
 		d.Workflow = s.Workflow
@@ -153,7 +160,7 @@ func (s Spec) parse(projectID, name string) (Definition, error) {
 // default workflow left implicit (as every hand-written chore.json has
 // it), and a blank prompt dropped (open falls back to `# <name>`).
 func (s Spec) normalized() Spec {
-	for _, f := range []*string{&s.Trigger, &s.Workflow, &s.Cadence, &s.Cooldown, &s.When} {
+	for _, f := range []*string{&s.Trigger, &s.Workflow, &s.Cadence, &s.Cooldown, &s.When, &s.OnceIfMissing} {
 		*f = strings.TrimSpace(*f)
 	}
 	if s.Workflow == DefaultWorkflow {
@@ -192,6 +199,11 @@ func (s Spec) CheckFields(projectID, name string) error {
 			return invalid("chore %s/%s: %s must be one line", projectID, name, k)
 		}
 	}
+	if s.OnceIfMissing != "" {
+		if err := validateAbsencePath(s.OnceIfMissing); err != nil {
+			return invalid("chore %s/%s: %v", projectID, name, err)
+		}
+	}
 	if _, err := s.parse(projectID, name); err != nil {
 		return refusal.Mark(&InvalidError{Err: err})
 	}
@@ -204,7 +216,7 @@ func (s Spec) CheckFields(projectID, name string) error {
 }
 
 // textKeys is the text form's header, in the order Text writes it.
-var textKeys = []string{"trigger", "cadence", "cooldown", "when", "workflow"}
+var textKeys = []string{"trigger", "cadence", "cooldown", "when", "once_if_missing", "workflow"}
 
 func (s *Spec) field(key string) *string {
 	switch key {
@@ -216,6 +228,8 @@ func (s *Spec) field(key string) *string {
 		return &s.Cooldown
 	case "when":
 		return &s.When
+	case "once_if_missing":
+		return &s.OnceIfMissing
 	case "workflow":
 		return &s.Workflow
 	}
@@ -227,8 +241,15 @@ func (s *Spec) field(key string) *string {
 // what can be set. It is an editor-buffer format only; on disk the
 // chore stays chore.json + prompt.md.
 func (s Spec) Text() string {
+	return s.text(true)
+}
+
+func (s Spec) text(includeOnceIfMissing bool) string {
 	var b strings.Builder
 	for _, k := range textKeys {
+		if k == "once_if_missing" && !includeOnceIfMissing {
+			continue
+		}
 		if v := *s.field(k); v != "" {
 			b.WriteString(k + ": " + v + "\n")
 		} else {
@@ -307,7 +328,7 @@ func Remove(root, projectID, name string) error {
 
 // SpecRevision fingerprints the definition's wire values and prompt.
 func SpecRevision(s Spec) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(s.Text())))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(s.text(s.OnceIfMissing != ""))))
 }
 
 type choreEffect struct {
@@ -460,7 +481,7 @@ func encodeSpec(s Spec) ([]byte, error) {
 	// file would.
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(choreJSON{Trigger: s.Trigger, Workflow: s.Workflow, Cadence: s.Cadence, Cooldown: s.Cooldown, When: s.When}); err != nil {
+	if err := enc.Encode(choreJSON{Trigger: s.Trigger, Workflow: s.Workflow, Cadence: s.Cadence, Cooldown: s.Cooldown, When: s.When, OnceIfMissing: s.OnceIfMissing}); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil

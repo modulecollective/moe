@@ -4,13 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/modulecollective/moe/internal/docket"
-	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -33,15 +30,16 @@ type reviewGateExtras struct {
 	Chores []string `json:"chores"`
 }
 
-// readReviewGateExtras parses the review canvas's gate fence. A missing or
-// malformed fence reads as no extras: the status check owns that failure.
-func readReviewGateExtras(canvas string) reviewGateExtras {
+func readReviewGateExtras(canvas string) (reviewGateExtras, error) {
 	var x reviewGateExtras
-	if payload, ok := stageGateJSON(canvas); ok {
-		_ = json.Unmarshal(payload, &x)
+	payload, ok := stageGateJSON(canvas)
+	if ok {
+		if err := json.Unmarshal(payload, &x); err != nil {
+			return x, err
+		}
 	}
 	x.Serves = strings.TrimSpace(x.Serves)
-	return x
+	return x, nil
 }
 
 // qualifyIntentRef qualifies a bare intent slug with the run's project.
@@ -54,7 +52,10 @@ func qualifyIntentRef(projectID, ref string) string {
 
 // reviewServesProblem is why the gate's `serves` cannot stand, or "".
 func reviewServesProblem(root string, md *run.Metadata, canvas string) string {
-	x := readReviewGateExtras(canvas)
+	x, err := readReviewGateExtras(canvas)
+	if err != nil {
+		return "invalid review gate: " + err.Error()
+	}
 	if x.Serves == "" {
 		return ""
 	}
@@ -93,7 +94,8 @@ func reviewStagePaths(workRoot string, md *run.Metadata) ([]string, error) {
 	if s, ok := stageGateStatus(canvas); !ok || s != "ready" || reviewServesProblem(workRoot, md, canvas) != "" {
 		return paths, nil
 	}
-	ref := qualifyIntentRef(md.Project, readReviewGateExtras(canvas).Serves)
+	extras, _ := readReviewGateExtras(canvas) // checked by reviewServesProblem
+	ref := qualifyIntentRef(md.Project, extras.Serves)
 	if ref == "" || ref == md.Intent {
 		return paths, nil
 	}
@@ -107,67 +109,4 @@ func reviewStagePaths(workRoot string, md *run.Metadata) ([]string, error) {
 	}
 	md.Intent = ref
 	return append(paths, filepath.Join(run.Dir(md.Project, md.ID), "run.json")), nil
-}
-
-// applyReviewChores opens the chores a passing review gate names and
-// appends their runs to the docket. Warn-only: a mechanical or cooling
-// chore is refused with a line and the rest still open.
-//
-// The agent chose these chores, so both commits carry MoE-Consent whoever
-// started the review: the ride's level under a docket ride, and "none" (a
-// machine turn with no ride in flight) under a hand-typed review.
-func applyReviewChores(root string, md *run.Metadata, stderr io.Writer) {
-	if passed, err := reviewStageGate(root, md); err != nil || !passed {
-		return
-	}
-	body, exists, err := journal.Read(root, run.ContentPath(md.Project, md.ID, "review"))
-	if err != nil || !exists {
-		return
-	}
-	canvas := string(body)
-	if !rideWalkActive {
-		defer withRideMode(rideNone)()
-	}
-	var opened []docket.Entry
-	for _, name := range readReviewGateExtras(canvas).Chores {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
-		}
-		res, err := openChoreInProcess(root, md.Project, name, choreOpenNominated)
-		if err != nil {
-			moePrintf(stderr, "review: chore %s/%s not opened: %v\n", md.Project, name, err)
-			continue
-		}
-		moePrintf(stderr, "review: opened judged chore %s/%s as %s/%s\n", md.Project, name, md.Project, res.Metadata.ID)
-		opened = append(opened, docket.Entry{Project: md.Project, Slug: res.Metadata.ID})
-	}
-	if len(opened) > 0 {
-		appendDocketEntries(root, "Docket: append chore runs review nominated", opened, stderr)
-	}
-}
-
-// reviewChoresSection lists the project's judged chores review may
-// nominate: no open run, not cooling down. "" when there are none.
-func reviewChoresSection(root string, md *run.Metadata) string {
-	states, err := gatherChoreStates(root, md.Project)
-	if err != nil {
-		return ""
-	}
-	var b strings.Builder
-	for _, st := range states {
-		d := st.Definition
-		if !d.Judged() || st.OpenRun != "" || st.CooldownBlocking {
-			continue
-		}
-		fmt.Fprintf(&b, "- `%s` — when %s\n", d.Name, d.When)
-	}
-	if b.Len() == 0 {
-		return ""
-	}
-	return "## Judged chores\n\n" +
-		"These chores of this project open when a landed change satisfies their\n" +
-		"`when`. If this run's change does, name the chore in the gate's\n" +
-		"`chores` list; the harness opens it when the gate passes and appends\n" +
-		"its run to the docket.\n\n" + b.String()
 }

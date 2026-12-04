@@ -12,11 +12,11 @@
 <section>
   <div class="section-head"><h2>Schedule</h2></div>
   <dl class="facts">
-    {{if .Judged}}<dt>When</dt><dd>{{.When}}</dd>{{else}}<dt>Trigger</dt><dd>{{if .Trigger}}<code>{{.Trigger}}</code>{{else}}—{{end}}</dd><dt>Cadence</dt><dd>{{.Cadence}}</dd>{{end}}
+    {{if .OnceIfMissing}}<dt>Once if missing</dt><dd><code>{{.OnceIfMissing}}</code></dd>{{else if .Judged}}<dt>When</dt><dd>{{.When}}</dd>{{else}}<dt>Trigger</dt><dd>{{if .Trigger}}<code>{{.Trigger}}</code>{{else}}—{{end}}</dd><dt>Cadence</dt><dd>{{.Cadence}}</dd>{{end}}
     <dt>Cooldown</dt><dd>{{.Cooldown}}</dd>
     <dt>Last completed</dt><dd>{{.LastCompleted}}</dd>
     {{with .NextEligible}}<dt>Next eligible</dt><dd>{{.}}</dd>{{end}}
-    <dt>Due</dt><dd>{{if .Judged}}Judged; a review decides{{else if .Due}}Yes: {{.Reasons}}{{else}}No{{end}}</dd>
+    <dt>Due</dt><dd>{{if .OnceIfMissing}}{{.Waiting}}{{else if .Judged}}Judged; a review decides{{else if .Due}}Yes: {{.Reasons}}{{else}}No{{end}}</dd>
   </dl>
 </section>
 {{if .Prompt}}<section><div class="section-head"><h2>Prompt</h2></div><pre class="prose" style="white-space:pre-wrap">{{.Prompt}}</pre></section>{{end}}

@@ -54,30 +54,37 @@ func checkDocketEntry(root string) func(docket.Entry) error {
 			}
 			return err
 		}
-		workflow := md.Workflow
-		switch {
-		case md.Workflow == dash.IdeaWorkflow:
-			if md.Status != run.StatusInProgress {
-				return docket.Refuse(e, "is a %s idea", md.Status)
-			}
-			workflow = sdlcWorkflow
-		case !operatorCascades(md.Workflow):
-			return docket.Refuse(e, "is a run of the %s workflow, which the machine does not ride", md.Workflow)
-		case md.Status != run.StatusInProgress && md.Status != run.StatusPushed:
-			return docket.Refuse(e, "is a %s run", md.Status)
-		}
-		if e.To != "" {
-			wf, err := LookupWorkflow(workflow)
-			if err != nil {
-				return err
-			}
-			stages := wf.Stages()
-			if i := slices.Index(stages, e.To); i < 0 || i == len(stages)-1 {
-				return docket.Refuse(e, "to:%s is not a %s stage before %s", e.To, workflow, stages[len(stages)-1])
-			}
-		}
-		return nil
+		return checkDocketRun(e, md)
 	}
+}
+
+func checkDocketRun(e docket.Entry, md *run.Metadata) error {
+	if e.Project != md.Project || e.Slug != md.ID {
+		return docket.Refuse(e, "run identity does not match")
+	}
+	workflow := md.Workflow
+	switch {
+	case md.Workflow == dash.IdeaWorkflow:
+		if md.Status != run.StatusInProgress {
+			return docket.Refuse(e, "is a %s idea", md.Status)
+		}
+		workflow = sdlcWorkflow
+	case !operatorCascades(md.Workflow):
+		return docket.Refuse(e, "is a run of the %s workflow, which the machine does not ride", md.Workflow)
+	case md.Status != run.StatusInProgress && md.Status != run.StatusPushed:
+		return docket.Refuse(e, "is a %s run", md.Status)
+	}
+	if e.To != "" {
+		wf, err := LookupWorkflow(workflow)
+		if err != nil {
+			return err
+		}
+		stages := wf.Stages()
+		if i := slices.Index(stages, e.To); i < 0 || i == len(stages)-1 {
+			return docket.Refuse(e, "to:%s is not a %s stage before %s", e.To, workflow, stages[len(stages)-1])
+		}
+	}
+	return nil
 }
 
 // docketPlace returns entries with e upserted: an existing entry keeps its

@@ -117,7 +117,9 @@ func TestMaterializeMoeBureaucracySkillWritesUnderSessionCwd(t *testing.T) {
 		}
 		got := strings.Join(strings.Fields(chores), " ")
 		for _, want := range []string{
-			"a nonempty `trigger`, a positive `cadence`, or a nonempty `when`",
+			"a nonempty `trigger`, a positive `cadence`, a nonempty `when`, or `once_if_missing`",
+			"inside the project's bureaucracy directory",
+			"It excludes `when`, `trigger`, `cadence` and `cooldown`",
 			"Empty and cooldown-only definitions are invalid",
 			"Durations are strings such as `\"720h\"` and `\"30d\"`",
 			"must be non-negative and fit `time.Duration`",

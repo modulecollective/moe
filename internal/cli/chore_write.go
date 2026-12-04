@@ -56,18 +56,19 @@ func choreUpdateChecked(root, projectID, name string, expected, s chore.Spec) er
 
 // choreFlags are the scalar flags new and edit share.
 type choreFlags struct {
-	fs                                         *flag.FlagSet
-	trigger, cadence, cooldown, when, workflow *string
+	fs                                                        *flag.FlagSet
+	trigger, cadence, cooldown, when, onceIfMissing, workflow *string
 }
 
 func newChoreFlags(fs *flag.FlagSet) choreFlags {
 	return choreFlags{
-		fs:       fs,
-		trigger:  fs.String("trigger", "", "path glob whose change makes the chore due"),
-		cadence:  fs.String("cadence", "", "interval after which the chore is due (e.g. 30d, 12h)"),
-		cooldown: fs.String("cooldown", "", "minimum time between runs"),
-		when:     fs.String("when", "", "prose due-condition a run's review judges (exclusive with trigger and cadence)"),
-		workflow: fs.String("workflow", "", "workflow the chore's runs use (default sdlc)"),
+		fs:            fs,
+		trigger:       fs.String("trigger", "", "path glob whose change makes the chore due"),
+		cadence:       fs.String("cadence", "", "interval after which the chore is due (e.g. 30d, 12h)"),
+		cooldown:      fs.String("cooldown", "", "minimum time between runs"),
+		when:          fs.String("when", "", "prose due-condition a run's review judges (exclusive with trigger and cadence)"),
+		onceIfMissing: fs.String("once-if-missing", "", "project-relative path that must be absent or empty at review"),
+		workflow:      fs.String("workflow", "", "workflow the chore's runs use (default sdlc)"),
 	}
 }
 
@@ -86,6 +87,8 @@ func (f choreFlags) apply(s *chore.Spec) int {
 			s.Cooldown = v
 		case "when":
 			s.When = v
+		case "once-if-missing":
+			s.OnceIfMissing = v
 		case "workflow":
 			s.Workflow = v
 		default:
@@ -101,10 +104,10 @@ func runChoreNew(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	flags := newChoreFlags(fs)
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe chore new <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--workflow W]")
+		moePrintln(stderr, "usage: moe chore new <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--once-if-missing PATH] [--workflow W]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Opens $EDITOR on the chore's definition, flags prefilled, and commits")
-		moePrintln(stderr, "it on save. Set one of trigger, cadence or when.")
+		moePrintln(stderr, "it on save. Set trigger, cadence, when or once-if-missing.")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
@@ -161,7 +164,7 @@ func runChoreEdit(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	flags := newChoreFlags(fs)
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe chore edit <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--workflow W]")
+		moePrintln(stderr, "usage: moe chore edit <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--once-if-missing PATH] [--workflow W]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "With flags, sets exactly those fields (an empty value clears one) and")
 		moePrintln(stderr, "commits. With none, opens $EDITOR on the whole definition.")

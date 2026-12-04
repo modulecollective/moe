@@ -828,6 +828,18 @@ func (s *stageSession) buildPrompt(workRoot string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if md.Workflow == sdlcWorkflow {
+		var choreSection string
+		switch s.docID {
+		case "design", "build":
+			choreSection = oneTimeChorePrompt(s.root, md)
+		case "review":
+			choreSection = reviewChoresSection(s.root, md)
+		}
+		if choreSection != "" {
+			p += "\n\n" + choreSection
+		}
+	}
 	s.deliveredInputIDs = inputSnapshot.deliveredIDs
 	if md.Workflow == "sdlc" && s.docID == "review" && !s.opts.projectDocFixTurn &&
 		inputSnapshot.openQuestion.OpenSpentReview(md.Project+"/"+md.ID) {
@@ -1086,6 +1098,9 @@ func (s *stageSession) settle(code int) int {
 		}
 	}
 	if !opts.projectDocFixTurn {
+		if md.Workflow == sdlcWorkflow && docID == "review" {
+			applyReviewChores(root, md, stderr)
+		}
 		if s.spentReviewQuestionID != 0 {
 			withdrawClearedReview(root, md, s.spentReviewQuestionID, stderr)
 		}
