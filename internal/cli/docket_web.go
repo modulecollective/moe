@@ -60,19 +60,6 @@ func docketWebEdit(op serve.DocketOp, e docket.Entry) (func([]docket.Entry) ([]d
 		return func(cur []docket.Entry) ([]docket.Entry, error) { return docketPlace(cur, e, "") }, "Docket: add " + e.String(), nil
 	case "rm":
 		return func(cur []docket.Entry) ([]docket.Entry, error) { return docketRemove(cur, key) }, "Docket: remove " + key, nil
-	case "up", "down":
-		return func(cur []docket.Entry) ([]docket.Entry, error) {
-			i := docket.IndexOf(cur, key)
-			j := i - 1
-			if op.Action == "down" {
-				j = i + 1
-			}
-			if j < 0 || j >= len(cur) {
-				return nil, refusal.Mark(fmt.Errorf("docket: %s is already %s", key, map[string]string{"up": "first", "down": "last"}[op.Action]))
-			}
-			cur[i], cur[j] = cur[j], cur[i]
-			return cur, nil
-		}, "Docket: move " + key + " " + op.Action, nil
 	case "move":
 		return func(cur []docket.Entry) ([]docket.Entry, error) {
 			i := docket.IndexOf(cur, key)

@@ -382,8 +382,12 @@ func TestNavHeadWordmarkAndFootRailButton(t *testing.T) {
 	if strings.Contains(body, "<span>Theme</span>") {
 		t.Error("the visible Theme word is still rendered")
 	}
-	if topbar := htmlSection(t, body, `<header class="topbar">`, "</header>"); !strings.Contains(topbar, "</span> MoE <span") {
-		t.Errorf("the top bar keeps the short wordmark: %s", topbar)
+	topbar := htmlSection(t, body, `<header class="topbar">`, "</header>")
+	if !strings.Contains(topbar, `<a class="wordmark wordmark-full" href="/"><span class="art">▓▒░</span> MINISTRY OF EVERYTHING <span class="art">░▒▓</span></a>`) {
+		t.Errorf("the top bar should carry the full wordmark: %s", topbar)
+	}
+	if strings.Contains(topbar, "> MoE <") || strings.Contains(topbar, "topbar-title") {
+		t.Errorf("the top bar keeps the short wordmark or a page title: %s", topbar)
 	}
 
 	style := cssRules(t, "style.css")

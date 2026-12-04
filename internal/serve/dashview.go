@@ -70,6 +70,9 @@ type dashRowVM struct {
 	// note, status and time. On an ACTIVE row Note holds only
 	// dash.Row.Detail.
 	Parts *statusPartsVM
+	// DocketHash, set on the Board's Backlog rows when the docket read
+	// cleanly, gives the row a Docket button posting add with this hash.
+	DocketHash string
 }
 
 // statusPartsVM is one run's status line in the order the board's ACTIVE

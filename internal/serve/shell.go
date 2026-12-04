@@ -1,10 +1,10 @@
 package serve
 
 // The shell every full page renders inside: the side nav (search, the
-// create gesture, destinations, projects, library, recents, and a read-only
-// serve status foot) and the page header. Its dynamic sections come from one
-// nav snapshot serve keeps, so a page render pays for at most one board
-// gather and a non-board page usually pays for none.
+// create gesture, destinations, recents, and a read-only serve status foot)
+// and the page header. Its dynamic sections come from one nav snapshot
+// serve keeps, so a page render pays for at most one board gather and a
+// non-board page usually pays for none.
 
 import (
 	"bytes"
@@ -21,8 +21,9 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 )
 
-// recentCount is how many runs the nav's Recents lists.
-const recentCount = 8
+// recentCount is how many runs the nav's Recents lists. The section takes
+// the rest of the column and scrolls, so a tall screen has rows to show.
+const recentCount = 30
 
 // pageMeta is what a page tells the shell about itself.
 type pageMeta struct {
@@ -72,6 +73,9 @@ type navServeVM struct {
 	Detail string // "Next ride 4m"
 	Paused string // "Rides paused"
 	Agent  string // "Claude default" while a global default is set
+	// Title is the link's tooltip: the state and every line set below it,
+	// so the collapsed rail, which shows only the dot, still says it.
+	Title string
 }
 
 // navSnapshot is the board as the nav last saw it. The sampler refreshes it
@@ -197,6 +201,12 @@ func (s *Server) navServe(now time.Time) navServeVM {
 	}
 	if a := defaultAgentView(s.opts.Root); a.Current != "reset" && a.Current != "" {
 		vm.Agent = sentence(a.Current) + " default"
+	}
+	vm.Title = vm.State
+	for _, line := range []string{vm.Detail, vm.Paused, vm.Agent} {
+		if line != "" {
+			vm.Title += " · " + line
+		}
 	}
 	return vm
 }

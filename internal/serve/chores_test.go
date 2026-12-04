@@ -50,7 +50,8 @@ func TestChorePageRendersDefinition(t *testing.T) {
 	}
 	body := rr.Body.String()
 	for _, want := range []string{
-		"alpha/readme-refresh",
+		`<h1 class="mono">alpha/readme-refresh</h1>`,
+		`<title>alpha/readme-refresh · MoE</title>`,
 		`<span class="badge">sdlc</span>`,
 		"README.md",
 		"refresh the readme",
@@ -91,7 +92,7 @@ func TestChorePageNamesWhatAChoreIsWaitingOn(t *testing.T) {
 	}
 	body := rr.Body.String()
 	for _, want := range []string{
-		`<span class="status-label">Waiting</span><span class="status-detail">Open run readme-refresh-2026-05-20</span>`,
+		`<span class="status-label">Waiting</span><span class="status-detail">Open run alpha/readme-refresh-2026-05-20</span>`,
 		`href="/run/alpha/readme-refresh-2026-05-20"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -144,7 +145,7 @@ func TestNewChoreVMWaitingPrecedence(t *testing.T) {
 		mut  func(*chore.State)
 		want string
 	}{
-		{"open-run", func(st *chore.State) { st.OpenRun = "r1" }, "Open run r1"},
+		{"open-run", func(st *chore.State) { st.OpenRun = "r1" }, "Open run alpha/r1"},
 		{"cooldown", func(st *chore.State) { st.CooldownBlocking = true; st.NextEligible = next }, "Cooling down until "},
 		{"not-due", func(st *chore.State) {}, "Not due"},
 	}

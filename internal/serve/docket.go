@@ -30,8 +30,8 @@ type DocketEntryView struct {
 	Reason string
 }
 
-// DocketOp is one web post against the docket. Action is add, rm, up, down,
-// move or set. move places Ref before Before ("" for the end); set rewrites
+// DocketOp is one web post against the docket. Action is add, rm, move or
+// set. move places Ref before Before ("" for the end); set rewrites
 // the modifiers in place; add appends, or rewrites the modifiers of an
 // entry already there.
 type DocketOp struct {
@@ -55,9 +55,8 @@ type docketSectionVM struct {
 
 type docketEntryVM struct {
 	DocketEntryView
-	Pos         int
-	URL         string
-	First, Last bool
+	Pos int
+	URL string
 	// Row is the board row the entry stands in for, so its status,
 	// question and stage still show; nil when the board has none.
 	Row *dashRowVM
@@ -82,8 +81,6 @@ func newDocketSectionVM(v DocketView, notice string) *docketSectionVM {
 			DocketEntryView: e,
 			Pos:             i + 1,
 			URL:             "/run/" + e.Ref,
-			First:           i == 0,
-			Last:            i == len(v.Entries)-1,
 		})
 	}
 	return vm
@@ -103,10 +100,11 @@ func docketKeys(root string) map[string]bool {
 	return out
 }
 
-// takeDocketed moves the rows the Docket section shows onto its entries: a
-// docketed run or idea appears once, there, with the meta its bucket row
-// would have carried. That includes a docketed pushed run, which would
-// otherwise sit under Completed. It returns the rows left for the buckets.
+// takeDocketed gives each Docket entry the meta its bucket row carries, and
+// returns the rows left for the buckets. A docketed active run stays in
+// Active as well: Active says what is in flight, the entry says its place
+// in the queue. A docketed idea or pushed run appears once, on its entry,
+// since its Backlog or Completed row says nothing the entry doesn't.
 func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed map[string]bool) []dash.Row {
 	if len(docketed) == 0 {
 		return rows
@@ -118,8 +116,10 @@ func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed
 	out := rows[:0:0]
 	for _, r := range rows {
 		key := r.Project + "/" + r.Run
-		if !docketed[key] {
+		if !docketed[key] || r.Bucket == dash.BucketActiveRuns {
 			out = append(out, r)
+		}
+		if !docketed[key] {
 			continue
 		}
 		if i, ok := at[key]; ok {

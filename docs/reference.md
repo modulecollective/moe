@@ -234,15 +234,17 @@ with per-project hubs, project knowledge topics, twin documents, the token-spend
 report at `/usage`, and a dashboard.
 
 Every web page shares one side nav: Chat, the Board, Input with its open
-count, projects, the library, usage, and serve's status and clock at the
-foot, with a search field (`/` focuses it) over runs, ideas, intents, chores,
-projects, lore, knowledge and twin docs. Settings sit on the page they govern:
-the agent default and the docket-rides switch on `/serve`, the ship route
-on each project hub. Pages update while visible over one change-signal stream
-at `/events`, re-reading their own content when the board or chat moves.
-A visible page also refreshes when its stream recovers from a connection
-error. A region you are typing or selecting in waits until you leave it. Every
-control is a plain form, so the pages work without JavaScript.
+count, projects, lore, usage, your recent runs, and serve's status and clock at
+the foot, with a search field (`/` focuses it) over runs, ideas, intents,
+chores, projects, lore, knowledge and twin docs. Settings sit on the page they
+govern: the agent default and the docket-rides switch on `/serve`, the ship
+route on each project hub. Pages update while visible over one change-signal
+stream at `/events`, re-reading their own content when the board or chat
+moves. A visible page also refreshes when its stream recovers from a
+connection error. A region you are typing or selecting in waits until you
+leave it. Every control is a plain form, so the pages work without JavaScript;
+reordering the Board's docket is the one exception (see [the
+docket](workflows.md#docket)).
 
 Ordinary capture and control forms commit to the journal. See [MoE
 Conversation](workflows.md#moe-conversation) for what you can ask MoE to do.

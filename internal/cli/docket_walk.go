@@ -67,7 +67,9 @@ func (w docketWalk) Leaving() []docketItem {
 	return out
 }
 
-// Summary is the walk's one-line verdict: the pick, or why nothing starts.
+// Summary is the walk's one-line verdict: the pick; else what is riding;
+// else that the docket is empty or that every entry is held. Each held
+// entry carries its own reason.
 func (w docketWalk) Summary() string {
 	if p := w.Picked(); p != nil {
 		kind := "ride"
@@ -80,15 +82,22 @@ func (w docketWalk) Summary() string {
 		return fmt.Sprintf("next: %s (%s)", p.Entry.Key(), kind)
 	}
 	live := 0
+	var riding []string
 	for _, it := range w.Items {
 		if it.State != docketLeaving {
 			live++
 		}
+		if it.State == docketRiding {
+			riding = append(riding, it.Entry.Key())
+		}
 	}
-	if live == 0 {
+	switch {
+	case live == 0:
 		return "the docket is empty"
+	case len(riding) > 0:
+		return "riding: " + strings.Join(riding, ", ")
 	}
-	return "nothing on the docket can start"
+	return "every entry is held"
 }
 
 // walkDocket walks entries over the scan. prs is this walk's PR evidence

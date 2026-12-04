@@ -1,22 +1,26 @@
 (function (root) {
   'use strict';
-  // Drag to reorder is an enhancement over the move post: dropping a row
-  // fills the hidden #docket-move form (ref, and the entry it now goes
-  // before, "" for the end) and submits it. Without script the Up and Down
-  // posts do the same work. Listeners are delegated on the document, so a
+  // Drag to reorder is the Board's way to move an entry: dropping fills the
+  // hidden #docket-move form (ref, and the entry it now goes before, "" for
+  // the end) and submits it. Listeners are delegated on the document, so a
   // live refresh that replaces the section keeps working.
 
-  // moveTarget is the ref a dropped row goes before: the row under the
-  // pointer when dropped on its top half, else that row's successor.
-  // Returns null for a drop that changes nothing.
-  function moveTarget(refs, dragged, over, upperHalf) {
-    if (dragged === over) return null;
-    const rest = refs.filter(r => r !== dragged);
-    let i = rest.indexOf(over);
-    if (i < 0) return null;
-    if (!upperHalf) i++;
-    const before = i < rest.length ? rest[i] : '';
+  // dropBefore is where a row released at height y lands: before the first
+  // row whose vertical midpoint is below y, else "" for the end. rows are
+  // {ref, top, height} in docket order. One rule covers every position,
+  // above the first row and below the last included.
+  function dropBefore(rows, y) {
+    for (const r of rows) {
+      if (y < r.top + r.height / 2) return r.ref;
+    }
+    return '';
+  }
+
+  // moveTarget is the before a move posts, or null for a drop that leaves
+  // the order unchanged.
+  function moveTarget(refs, dragged, before) {
     const now = refs.indexOf(dragged);
+    if (now < 0 || before === dragged) return null;
     const next = now + 1 < refs.length ? refs[now + 1] : '';
     return before === next ? null : before;
   }
@@ -33,8 +37,16 @@
   function install(doc) {
     let dragged = null;
     const rowOf = el => el && el.closest ? el.closest('.docket-row') : null;
-    const refs = () => Array.from(doc.querySelectorAll('.docket-row')).map(r => r.dataset.ref);
-    const clear = () => doc.querySelectorAll('.docket-row.drop-before').forEach(r => r.classList.remove('drop-before'));
+    const inSection = el => !!(el && el.closest && el.closest('#docket'));
+    const rows = () => Array.from(doc.querySelectorAll('.docket-row'));
+    const clear = () => doc.querySelectorAll('.docket-row.drop-before, .docket-row.drop-after')
+      .forEach(r => r.classList.remove('drop-before', 'drop-after'));
+    // target resolves the pointer to the move it would post, or null.
+    const target = y => {
+      const all = rows();
+      const boxes = all.map(r => { const b = r.getBoundingClientRect(); return { ref: r.dataset.ref, top: b.top, height: b.height }; });
+      return { all, before: moveTarget(boxes.map(b => b.ref), dragged, dropBefore(boxes, y)) };
+    };
     doc.addEventListener('dragstart', ev => {
       const row = rowOf(ev.target);
       if (!row) return;
@@ -43,11 +55,13 @@
       if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', dragged); }
     });
     doc.addEventListener('dragover', ev => {
-      const row = rowOf(ev.target);
-      if (!row || dragged === null) return;
+      if (dragged === null || !inSection(ev.target)) return;
       ev.preventDefault();
       clear();
-      row.classList.add('drop-before');
+      const { all, before } = target(ev.clientY);
+      if (before === null || all.length === 0) return;
+      if (before === '') all[all.length - 1].classList.add('drop-after');
+      else all.find(r => r.dataset.ref === before).classList.add('drop-before');
     });
     doc.addEventListener('dragend', ev => {
       const row = rowOf(ev.target);
@@ -56,12 +70,9 @@
       dragged = null;
     });
     doc.addEventListener('drop', ev => {
-      const row = rowOf(ev.target);
-      if (!row || dragged === null) return;
+      if (dragged === null || !inSection(ev.target)) return;
       ev.preventDefault();
-      const box = row.getBoundingClientRect();
-      const upper = ev.clientY < box.top + box.height / 2;
-      const before = moveTarget(refs(), dragged, row.dataset.ref, upper);
+      const { before } = target(ev.clientY);
       const ref = dragged;
       dragged = null;
       clear();
@@ -69,6 +80,6 @@
     });
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { moveTarget, submitMove, install };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { dropBefore, moveTarget, submitMove, install };
   if (root.document) install(root.document);
 })(globalThis);

@@ -111,7 +111,7 @@ func (s *Server) handleChorePage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	s.renderPage(w, r, "chore.html", pageMeta{Title: vm.Name, Current: "project:" + vm.Project, Crumbs: []crumb{
+	s.renderPage(w, r, "chore.html", pageMeta{Title: vm.Project + "/" + vm.Name, Current: "project:" + vm.Project, Crumbs: []crumb{
 		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project}, {Label: "Chores"}, {Label: vm.Name},
 	}}, vm)
 }

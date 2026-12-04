@@ -11,8 +11,8 @@ func TestStateStatusPrecedenceAndLocalTime(t *testing.T) {
 	time.Local = time.FixedZone("CHORETEST", 7*3600+1800)
 	t.Cleanup(func() { time.Local = saved })
 	next := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
-	st := State{Definition: Definition{When: "landed changes need judgment"}, Due: true, Reasons: []string{"cadence"}, OpenRun: "existing", CooldownBlocking: true, NextEligible: next}
-	if got := st.Status(); got != "open run existing" {
+	st := State{Definition: Definition{Project: "alpha", When: "landed changes need judgment"}, Due: true, Reasons: []string{"cadence"}, OpenRun: "existing", CooldownBlocking: true, NextEligible: next}
+	if got := st.Status(); got != "open run alpha/existing" {
 		t.Fatal(got)
 	}
 	st.OpenRun = ""

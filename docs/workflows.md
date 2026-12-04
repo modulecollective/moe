@@ -588,12 +588,17 @@ progress, pushed run and open idea that is not on it listed below as
 commented-out lines, grouped. Deleting a `# ` puts one on, commenting a line out
 takes it off, and moving a line reorders.
 
-On the web, the Board leads with a Docket section: each entry with its state,
-its reason, and the status its board row would carry (stage, CI, merge hold).
-Drag an entry or use its buttons to reorder, set `to:` and `blocks`, or remove
-it. A run or idea page carries a **Docket** / **Undocket** button. The
-[MoE conversation](#moe-conversation) can list, add and remove entries; editing
-the whole file and riding stay with you and the clock.
+On the web, the Board's Docket section follows Active: each entry with its
+state, its reason, and the status its board row would carry (stage, CI, merge
+hold). A docketed active run also stays in Active; a docketed idea or pushed run
+shows only on its entry. Drag an entry to reorder it, which needs JavaScript
+(without it, `moe docket edit`); its buttons set `to:` and `blocks` or remove
+it. Each Backlog idea on the Board and each run or idea page carries a
+**Docket** button, the page's turning to **Undocket** once it is on. The
+section's summary line, like `moe docket list`'s first line, names the pick,
+what is riding, or that every entry is held. The [MoE
+conversation](#moe-conversation) can list, add and remove entries; editing the
+whole file and riding stay with you and the clock.
 
 ### The walk
 

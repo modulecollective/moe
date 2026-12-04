@@ -90,7 +90,7 @@ func TestWordsFollowTheRules(t *testing.T) {
 		t.Errorf("overlay status: %s", row)
 	}
 	// Placeholders name the destination.
-	for path, want := range map[string]string{"/chat": `placeholder="Message MoE"`, "/run/alpha/fix-it": `placeholder="Message MoE about fix-it"`, "/projects/alpha": `placeholder="Message MoE about alpha"`} {
+	for path, want := range map[string]string{"/chat": `placeholder="Message MoE"`, "/run/alpha/fix-it": `placeholder="Message MoE about alpha/fix-it"`, "/projects/alpha": `placeholder="Message MoE about alpha"`} {
 		if !strings.Contains(getBody(t, s, path), want) {
 			t.Errorf("%s lacks %s", path, want)
 		}

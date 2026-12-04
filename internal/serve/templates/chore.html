@@ -1,7 +1,7 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
 <header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row">
-  <div class="page-title"><h1 class="mono">{{.Name}}</h1>
-    <p class="status-line">{{if .Due}}<span class="status"><span class="dot dot-live"></span><span class="status-label">Due</span></span>{{else}}<span class="status"><span class="dot dot-idle"></span><span class="status-label">Waiting</span>{{with .Waiting}}<span class="status-detail">{{.}}</span>{{end}}</span>{{end}} · <span class="badge">{{.Workflow}}</span>{{with .OpenRun}} · Open run <a href="{{$.Page.OpenRunURL}}">{{.}}</a>{{end}}</p></div>
+  <div class="page-title"><h1 class="mono">{{.Project}}/{{.Name}}</h1>
+    <p class="status-line">{{if .Due}}<span class="status"><span class="dot dot-live"></span><span class="status-label">Due</span></span>{{else}}<span class="status"><span class="dot dot-idle"></span><span class="status-label">Waiting</span>{{with .Waiting}}<span class="status-detail">{{.}}</span>{{end}}</span>{{end}} · <span class="badge">{{.Workflow}}</span>{{with .OpenRun}} · Open run <a href="{{$.Page.OpenRunURL}}">{{$.Page.Project}}/{{.}}</a>{{end}}</p></div>
   <div class="action-bar" id="actions">
     <a class="btn primary" data-slot="edit" href="/chore/{{.Project}}/{{.Name}}/edit" title="Change the schedule or prompt.">Edit</a>
     {{if .OpenRun}}<span class="slot" data-slot="open"><button class="btn" type="button" aria-disabled="true" title="A run is already open." aria-describedby="why-open">Open now</button><span class="slot-reason" id="why-open" role="tooltip">A run is already open.</span></span>

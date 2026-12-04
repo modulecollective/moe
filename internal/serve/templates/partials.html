@@ -57,8 +57,7 @@
 <div class="app">
 <header class="topbar">
   <button class="icon-btn" id="nav-open" type="button" aria-controls="nav" aria-expanded="false" aria-label="Open navigation">{{template "icon" "menu"}}</button>
-  <a class="wordmark" href="/"><span class="art">▓▒░</span> MoE <span class="art">░▒▓</span></a>
-  <span class="topbar-title">{{.Title}}</span>
+  <a class="wordmark wordmark-full" href="/"><span class="art">▓▒░</span> MINISTRY OF EVERYTHING <span class="art">░▒▓</span></a>
 </header>
 <nav class="nav" id="nav" aria-label="Main">
   <div class="nav-head">
@@ -77,15 +76,10 @@
     <li><a class="nav-item" href="/"{{if eq .Current "board"}} aria-current="page"{{end}}>{{template "icon" "board"}}<span class="label">Board</span></a></li>
     {{template "nav_inbox" .}}
     <li><a class="nav-item" href="/projects"{{if .InProjects}} aria-current="page"{{end}}>{{template "icon" "folder"}}<span class="label">Projects</span></a></li>
+    <li><a class="nav-item" href="/lore"{{if eq .Current "lore"}} aria-current="page"{{end}}>{{template "icon" "book"}}<span class="label">Lore</span></a></li>
+    <li><a class="nav-item" href="/usage"{{if eq .Current "usage"}} aria-current="page"{{end}}>{{template "icon" "chart"}}<span class="label">Usage</span></a></li>
   </ul>
   {{template "nav_recents" .}}
-  <div class="nav-section">
-    <h2>Library</h2>
-    <ul>
-      <li><a class="nav-item" href="/lore"{{if eq .Current "lore"}} aria-current="page"{{end}}>{{template "icon" "book"}}<span class="label">Lore</span></a></li>
-      <li><a class="nav-item" href="/usage"{{if eq .Current "usage"}} aria-current="page"{{end}}>{{template "icon" "chart"}}<span class="label">Usage</span></a></li>
-    </ul>
-  </div>
   <div class="nav-foot">
     {{template "nav_status" .}}
     <div class="foot-row">
@@ -119,7 +113,7 @@
 </div>{{end}}
 
 {{define "nav_status"}}<div id="nav-status" data-live>
-  <a class="serve-status" href="/serve"{{if eq .Current "serve"}} aria-current="page"{{end}} title="Serve status">
+  <a class="serve-status" href="/serve"{{if eq .Current "serve"}} aria-current="page"{{end}} title="{{.Nav.Serve.Title}}">
     <span class="line"><span class="dot {{.Nav.Serve.Dot}}"></span><span class="label">{{.Nav.Serve.State}}</span></span>
     {{with .Nav.Serve.Detail}}<span class="muted">{{.}}</span>{{end}}
     {{with .Nav.Serve.Paused}}<span class="muted">{{.}}</span>{{end}}
@@ -184,6 +178,7 @@
 {{define "runrow"}}<li class="row">
   <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
   {{template "rowbody" .}}
+  {{with .DocketHash}}<form class="row-docket" method="post" action="/docket"><input type="hidden" name="hash" value="{{.}}"><input type="hidden" name="action" value="add"><input type="hidden" name="ref" value="{{$.Project}}/{{$.Run}}"><button class="btn small" type="submit" title="{{tip "docket"}}">Docket</button></form>{{end}}
 </li>{{end}}
 
 {{/* A board row's note and meta, after its slug: the bucket rows and the

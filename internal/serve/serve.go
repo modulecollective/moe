@@ -764,16 +764,23 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := snap.rows
 	var section *docketSectionVM
+	hash := ""
 	if s.opts.ReadDocket != nil {
 		if v, err := s.opts.ReadDocket(); err != nil {
 			section = &docketSectionVM{Error: "docket: " + err.Error()}
 		} else {
 			section = newDocketSectionVM(v, r.URL.Query().Get("docket"))
 			rows = section.takeDocketed(now, rows, docketKeys(s.opts.Root))
+			hash = v.Hash
 		}
 	}
 	vm := newDashVM(now, rows, snap.projectCount, snap.activeProjects, completedCap(r))
 	vm.Docket = section
+	if s.opts.EditDocket != nil && hash != "" {
+		for i := range vm.Backlog {
+			vm.Backlog[i].DocketHash = hash
+		}
+	}
 	if r.URL.Query().Get("fragment") != "" {
 		// A show-more fetch wants COMPLETED rows and nothing else.
 		s.render(w, r, "completed_chunk.html", vm.Completed)

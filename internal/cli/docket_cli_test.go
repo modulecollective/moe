@@ -99,17 +99,23 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := editServeDocket(root, v.Hash, serve.DocketOp{Action: "down", Ref: "moe/a"}); err != nil {
+	if err := editServeDocket(root, v.Hash, serve.DocketOp{Action: "move", Ref: "moe/a"}); err != nil {
 		t.Fatal(err)
 	}
 	doc, _ := docket.Read(root)
 	if string(doc.Body) != "moe/b\nmoe/a\n" {
-		t.Fatalf("after down: %q", doc.Body)
+		t.Fatalf("after move to the end: %q", doc.Body)
 	}
-	if subj := gittest.Output(t, root, "log", "-1", "--format=%s"); subj != "Docket: move moe/a down" {
+	if subj := gittest.Output(t, root, "log", "-1", "--format=%s"); subj != "Docket: move moe/a" {
 		t.Fatalf("subject %q", subj)
 	}
 	head := gittest.HeadSHA(t, root)
+	// Up and Down left with their buttons: move is the one reorder.
+	for _, action := range []string{"up", "down", "bogus"} {
+		if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: action, Ref: "moe/a"}); err == nil || !refusal.Is(err) || !strings.Contains(err.Error(), "unknown action") {
+			t.Fatalf("%s: %v", action, err)
+		}
+	}
 	if err := editServeDocket(root, v.Hash, serve.DocketOp{Action: "rm", Ref: "moe/a"}); !errors.Is(err, docket.ErrStale) {
 		t.Fatalf("stale hash: %v", err)
 	}

@@ -327,7 +327,7 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "run page: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderPage(w, r, "run.html", pageMeta{Title: slug, Current: "project:" + projectID, Composer: true, Crumbs: []crumb{
+	s.renderPage(w, r, "run.html", pageMeta{Title: projectID + "/" + slug, Current: "project:" + projectID, Composer: true, Crumbs: []crumb{
 		{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: slug},
 	}}, vm)
 }
@@ -596,7 +596,7 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 	if vm.Parts.Stage == "" {
 		vm.Parts.Stage = md.Workflow
 	}
-	vm.Composer = composerVM{Subject: id, Placeholder: "Message MoE about " + slug}
+	vm.Composer = composerVM{Subject: id, Placeholder: "Message MoE about " + id}
 	if md.Workflow == dash.IntentWorkflow {
 		vm.Work = s.intentWork(id)
 	}
@@ -1032,7 +1032,7 @@ func (s *Server) renderCaptureEditError(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) renderCaptureEdit(w http.ResponseWriter, r *http.Request, vm editCaptureVM) {
-	s.renderPage(w, r, "edit_idea.html", pageMeta{Title: "Edit " + vm.Slug, Current: "project:" + vm.Project, Crumbs: []crumb{
+	s.renderPage(w, r, "edit_idea.html", pageMeta{Title: "Edit " + vm.Project + "/" + vm.Slug, Current: "project:" + vm.Project, Crumbs: []crumb{
 		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
 		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, {Label: "Edit"},
 	}}, vm)

@@ -114,6 +114,32 @@ func TestDocketWalkTable(t *testing.T) {
 	}
 }
 
+// The summary names the pick; else what rides; else that the docket is
+// empty or every entry held. It never reads as a fault while a ride is in
+// flight.
+func TestDocketWalkSummary(t *testing.T) {
+	item := func(key, state string) docketItem {
+		p, s, _ := strings.Cut(key, "/")
+		return docketItem{Entry: docket.Entry{Project: p, Slug: s}, State: state}
+	}
+	for _, tc := range []struct {
+		name string
+		w    docketWalk
+		want string
+	}{
+		{"a pick", docketWalk{Items: []docketItem{item("p/a", docketNext), item("q/b", docketEligible)}, Pick: 0}, "next: p/a (ride)"},
+		{"no entries", docketWalk{Pick: -1}, "the docket is empty"},
+		{"only leaving entries", docketWalk{Items: []docketItem{item("p/a", docketLeaving)}, Pick: -1}, "the docket is empty"},
+		{"one riding, others held", docketWalk{Items: []docketItem{item("p/a", docketRiding), item("p/c", docketHeld), item("q/d", docketHeld)}, Pick: -1}, "riding: p/a"},
+		{"two riding", docketWalk{Items: []docketItem{item("p/a", docketRiding), item("p/c", docketHeld), item("q/b", docketRiding)}, Pick: -1}, "riding: p/a, q/b"},
+		{"only held", docketWalk{Items: []docketItem{item("p/a", docketHeld), item("q/b", docketHeld), item("r/c", docketLeaving)}, Pick: -1}, "every entry is held"},
+	} {
+		if got := tc.w.Summary(); got != tc.want {
+			t.Errorf("%s: summary %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 // An operator-opened run at its first stage with only a seed is held off
 // the docket; on it, it clears the floor.
 func TestDocketIsTheAdmission(t *testing.T) {

@@ -65,7 +65,7 @@ func (s State) ReasonString() string {
 func (s State) Status() string {
 	switch {
 	case s.OpenRun != "":
-		return "open run " + s.OpenRun
+		return "open run " + s.Definition.Project + "/" + s.OpenRun
 	case s.CooldownBlocking:
 		return "cooling down until " + s.NextEligible.Local().Format("2006-01-02 15:04 MST")
 	case s.Due:
