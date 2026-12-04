@@ -624,11 +624,11 @@ from the idea canvas. The promotion commit rewrites the entry to that
 destination ID and keeps its modifiers. Removing an unpicked idea's entry
 leaves the idea open.
 
-A picked run rides through its stages the way `!!` would, stopping at the
-first gate that does not pass or at its `to:` bound. A stage you already ran
-and passed advances without another turn. With `to:design`, a passing
-design satisfies the bound and the entry leaves. A blocked design stays
-parked on the docket.
+A picked run follows the [cascade rules](#cascades-the-bang-vocabulary).
+By default it rides through ship. A `to:` bound ends the ride at the named
+stage. A stage you already ran and passed advances without another turn.
+With `to:design`, a passing design satisfies the bound and the entry leaves.
+A blocked design stays parked on the docket.
 
 ### Chores, reviews and a red branch
 
