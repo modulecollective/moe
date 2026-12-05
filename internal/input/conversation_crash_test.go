@@ -23,7 +23,7 @@ func TestConversationInputCrashHelper(t *testing.T) {
 	case "note":
 		_, err = AddWithOrigin(root, "moe", "destination", "uncommitted note", conversationOrigin("crash"))
 	case "answer":
-		_, err = AnswerWithOrigin(root, "moe", "destination", 1, "uncommitted answer", conversationOrigin("crash"))
+		_, err = AddWithOrigin(root, "moe", "destination", "uncommitted answer", conversationOrigin("crash"))
 	case "carry":
 		_, err = CarryWithOrigin(root, "moe", "source", "moe", "destination", "", conversationOrigin("crash"))
 	}

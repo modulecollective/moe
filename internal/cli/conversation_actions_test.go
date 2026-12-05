@@ -19,7 +19,7 @@ import (
 )
 
 func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T) {
-	for _, kind := range []string{"note_run", "answer_run", "open_idea", "no_effect"} {
+	for _, kind := range []string{"note_run", "note_answers", "open_idea", "no_effect"} {
 		t.Run(kind, func(t *testing.T) {
 			root := conversationContextFixture(t)
 			opts := serveOptions(root, io.Discard)
@@ -27,12 +27,13 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 			args := map[string]string{"project": "tele", "run": "work", "text": "Keep the original API."}
 			wantState, wantRef := "pending delivery", "tele/work#1"
 			switch kind {
-			case "answer_run":
+			case "note_answers":
+				// A note on a run with an open question answers it.
 				ping, err := input.Ask(root, "tele", "work", "tele/work", "Which API?", "")
 				if err != nil || ping.ID != 1 {
 					t.Fatalf("ping: %+v %v", ping, err)
 				}
-				args["question_id"] = "1"
+				name = "note_run"
 			case "open_idea":
 				target = "tele/original"
 				args = map[string]string{"project": "tele", "slug": "original", "body": "# Original idea\n\nKeep the original API."}
@@ -202,16 +203,8 @@ func TestConversationIdeaScopeAndExactQuestionGuards(t *testing.T) {
 			t.Fatalf("wrong scope: %+v %v", md, err)
 		}
 	}
-	ping, err := input.Ask(root, "tele", "work", "tele/work", "Which API?", "")
-	if err != nil || ping.ID != 1 {
-		t.Fatalf("ping: %+v %v", ping, err)
-	}
-	for _, id := range []string{"", "0", "01", "2"} {
-		a := conversation.Action{Kind: "answer_run", Target: "tele/work", Arguments: contextRequest(t, map[string]string{"project": "tele", "run": "work", "question_id": id, "text": "answer"})}
-		result, err := testTool(opts.ConversationCatalog, a.Kind).Apply(context.Background(), a, &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: "stale"})
-		if err != nil || result.State != "refused" {
-			t.Fatalf("stale answer %q: %+v %v", id, result, err)
-		}
+	if _, ok := opts.ConversationCatalog.Lookup("answer_run"); ok {
+		t.Fatal("answer_run is still offered: a note answers an open question")
 	}
 	for _, target := range []string{"tele/..", "tele/other", "../work"} {
 		a := conversation.Action{Kind: "note_run", Target: target, Arguments: contextRequest(t, map[string]string{"project": "tele", "run": "work", "text": "note"})}

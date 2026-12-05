@@ -32,7 +32,7 @@ func TestCommandCatalogClassifiesPublicLeaves(t *testing.T) {
 	if !slices.IsSorted(names) {
 		t.Fatalf("unstable tool order: %v", names)
 	}
-	for _, name := range []string{"read_state", "read_context", "read_journal", "search_history", "read_history", "open_idea", "start_run", "note_run", "answer_run"} {
+	for _, name := range []string{"read_state", "read_context", "read_journal", "search_history", "read_history", "open_idea", "start_run", "note_run"} {
 		testTool(catalog, name)
 	}
 	for _, name := range []string{"project_add", "project_remove", "sync", "conversation_worker", "sdlc_shell"} {
@@ -238,7 +238,6 @@ func TestRegisteredDomainGuardsUseSharedRefusal(t *testing.T) {
 		request              any
 	}{
 		{"run_advance", "tele/missing", run.ErrRunNotFound.Error(), canvasReadRequest{"tele", "missing", "design"}},
-		{"answer_run", "tele/work", input.ErrNoOpenPing.Error(), runInputRequest{Project: "tele", Run: "work", QuestionID: "1", Text: "answer"}},
 		{"chore_skip", "tele/missing", "tele/missing not found", choreTargetRequest{"tele", "missing"}},
 		{"control_finish", "tele/work", runcontrol.ErrHeld.Error(), controlRequest{Project: "tele", Run: "work"}},
 		{"idea_reopen", "tele/idea", runopen.ErrNotReopenableIdea.Error(), runTargetRequest{"tele", "idea"}},

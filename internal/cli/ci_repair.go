@@ -68,7 +68,7 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 	}
 	failing := p.actionable()
 	if !failing && len(fresh) == 0 {
-		return repairDecision{noWork: true, hold: "PR has no current actionable failure and no unused operator note"}
+		return repairDecision{noWork: true, hold: "PR has no current actionable failure and no unused operator input"}
 	}
 	if !sc.docketed[p.Run] {
 		return repairDecision{hold: "run is not on the docket"}
@@ -105,10 +105,10 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 			if park != "" {
 				reason += " (" + park + ")"
 			}
-			return repairDecision{exhausted: true, hold: reason + "; add a fresh note with `moe input add " + p.Run + "`"}
+			return repairDecision{exhausted: true, hold: reason + "; give it fresh input with `moe input add " + p.Run + "`"}
 		}
 		if park != "" {
-			return repairDecision{hold: park + "; add a fresh operator note to retry"}
+			return repairDecision{hold: park + "; give it fresh input to retry"}
 		}
 	}
 	if history.count > 0 {
@@ -347,7 +347,7 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 			}
 			if err := settleCIRepair(root, md, claim, parkReason); err != nil {
 				// The unsettled claim still holds the repair.
-				moePrintf(stderr, "%s: record outcome: %v; the repair stays parked until a fresh note\n", label, err)
+				moePrintf(stderr, "%s: record outcome: %v; the repair stays parked until fresh input\n", label, err)
 				if code == 0 || gateStop || cleanStop {
 					code = 1
 				}
@@ -506,8 +506,8 @@ func ciRepairKickoff(p ownedPRChecks) string {
 		}
 		kickoff.WriteString("\nInvestigate the linked failures, fix and commit. Record the verification in the build test.md and stamp both build canvases ready. A fresh review turn follows, then this PR is updated. Operator input is delivered through the normal run input channel.\n")
 	} else {
-		fmt.Fprintf(&kickoff, "The operator left a note on this pushed run; its PR %s is open at head %s. Continue this run and branch.\n", p.PR, p.Head)
-		kickoff.WriteString("\nThe note arrives through the normal run input channel. Act on it, commit, record the verification in the build test.md and stamp both build canvases ready. A fresh review turn follows, then this same PR is updated. Do not run `git push`.\n")
+		fmt.Fprintf(&kickoff, "The operator gave input on this pushed run; its PR %s is open at head %s. Continue this run and branch.\n", p.PR, p.Head)
+		kickoff.WriteString("\nThe input arrives through the normal run input channel. Act on it, commit, record the verification in the build test.md and stamp both build canvases ready. A fresh review turn follows, then this same PR is updated. Do not run `git push`.\n")
 	}
 	return kickoff.String()
 }

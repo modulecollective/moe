@@ -129,5 +129,5 @@ func reviewLoopHold(root string, md *run.Metadata) string {
 	if reason == "" || pendingInputOnRun(root, md) {
 		return ""
 	}
-	return "is parked at a blocked review: " + reason + " — answer its question, kick it back by hand, or close it"
+	return "is parked at a blocked review: " + reason + " — give it input, kick it back by hand, or close it"
 }

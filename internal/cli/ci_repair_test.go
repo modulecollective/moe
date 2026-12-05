@@ -634,7 +634,7 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 	stubPRChecks(t, &p)
 
 	sc := mustBoardScan(t, root)
-	if hold := ciRepairEligibility(sc, p, "").hold; hold != "PR has no current actionable failure and no unused operator note" {
+	if hold := ciRepairEligibility(sc, p, "").hold; hold != "PR has no current actionable failure and no unused operator input" {
 		t.Fatalf("green PR without a note: hold %q", hold)
 	}
 	entries := []docket.Entry{{Project: "moe", Slug: "fix-ci"}}
@@ -667,7 +667,7 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 
 	// The same note, still pending after a failed ride, is spent.
 	sc = mustBoardScan(t, root)
-	if hold := ciRepairEligibility(sc, p, "").hold; hold != "PR has no current actionable failure and no unused operator note" {
+	if hold := ciRepairEligibility(sc, p, "").hold; hold != "PR has no current actionable failure and no unused operator input" {
 		t.Fatalf("spent note re-admitted: %q", hold)
 	}
 
@@ -756,7 +756,7 @@ func TestNoteFollowUpShipsCloneAheadOfPR(t *testing.T) {
 
 			var log bytes.Buffer
 			code := driveCIRepair(f.root, md, p, io.Discard, &log)
-			if !strings.Contains(kickoff, "The operator left a note on this pushed run; its PR "+p.PR) || strings.Contains(kickoff, "Repair failing CI") {
+			if !strings.Contains(kickoff, "The operator gave input on this pushed run; its PR "+p.PR) || strings.Contains(kickoff, "Repair failing CI") {
 				t.Fatalf("note kickoff = %q", kickoff)
 			}
 			if ahead {

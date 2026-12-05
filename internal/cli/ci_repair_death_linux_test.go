@@ -128,7 +128,7 @@ func TestRepairWorkerDeathHoldsClaim(t *testing.T) {
 				}
 				t.Log(strings.TrimSpace(out.String()))
 			}
-			const hold = ciRepairUnsettled + "; add a fresh operator note to retry"
+			const hold = ciRepairUnsettled + "; give it fresh input to retry"
 			out.Reset()
 			if code := Run([]string{"docket", "list"}, &out, &out); code != 0 || !strings.Contains(out.String(), hold) {
 				t.Fatalf("docket list after the deadline: exit %d, want %q\n%s", code, hold, &out)

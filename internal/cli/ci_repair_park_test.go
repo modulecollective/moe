@@ -149,7 +149,7 @@ func TestRepairLandedGateSurvivesFailure(t *testing.T) {
 				t.Log(strings.TrimSpace(output.String()))
 				return
 			}
-			if !strings.Contains(output.String(), tc.park+"; add a fresh operator note to retry") {
+			if !strings.Contains(output.String(), tc.park+"; give it fresh input to retry") {
 				t.Fatalf("docket lost the parked gate after backoff:\n%s", &output)
 			}
 			t.Log(strings.TrimSpace(output.String()))
@@ -304,7 +304,7 @@ func TestRepairParkSurvivesJournalRebase(t *testing.T) {
 				}
 				t.Log(strings.TrimSpace(output.String()))
 			}
-			assertList(reason + "; add a fresh operator note to retry")
+			assertList(reason + "; give it fresh input to retry")
 
 			noteForRepair(t, f.root, "Try once with new evidence")
 			stampRepairCommit(t, now)

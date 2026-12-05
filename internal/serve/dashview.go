@@ -130,7 +130,7 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 		}
 	}
 	if r.AwaitingAnswer {
-		p.Marks = append(p.Marks, "Question")
+		p.Marks = append(p.Marks, "Waiting for input")
 	}
 	if r.PendingInput {
 		p.Marks = append(p.Marks, "Input pending")

@@ -51,11 +51,11 @@
 {{define "run_actions"}}<div class="action-bar" id="actions" data-live>{{range .Slots}}{{template "slot" .}}{{end}}</div>{{end}}
 
 {{define "run_inputs"}}{{if .Inputs.Any}}<section id="run-inputs" data-live>
-  <div class="section-head"><h2>Notes</h2></div>
+  <div class="section-head"><h2>Input</h2></div>
   {{if .Inputs.Entries}}<ul class="plain-list">
     {{range .Inputs.Entries}}<li>{{if .Question}}<span class="input-asked{{if .Open}} input-open{{end}}"><span class="input-asked-label">Asked</span> {{.Question}}</span>{{end}}{{with .Text}}<span class="prose-note">{{.}}</span>{{end}}<span class="badge">{{.State}}</span></li>{{end}}
   </ul>{{end}}
-  {{with .Inputs.Form}}{{template "noteform" .}}{{end}}
+  {{with .Inputs.Form}}{{template "inputform" .}}{{end}}
 </section>{{end}}{{end}}
 
 {{define "run_details"}}<section class="run-details" id="run-status" data-refresh="{{.StatusURL}}" data-live>{{with .Control}}

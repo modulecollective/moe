@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
@@ -84,48 +83,29 @@ func conversationOpenIdea(ctx context.Context, root string, q openIdeaRequest, _
 }
 
 type runInputRequest struct {
-	Project    string `json:"project"`
-	Run        string `json:"run"`
-	Text       string `json:"text"`
-	QuestionID string `json:"question_id,omitempty"`
+	Project string `json:"project"`
+	Run     string `json:"run"`
+	Text    string `json:"text"`
 }
 
-func sharedRunInput(name, description string, answer bool) sharedOperation {
+// sharedRunInput is the conversation's note on a run, which answers its
+// open question when it has one: the same rule as `moe input add`.
+func sharedRunInput(name, description string) sharedOperation {
 	props := properties{"project": textProperty, "run": textProperty, "text": textProperty}
-	required := []string{"project", "run", "text"}
-	if answer {
-		props["question_id"] = textProperty
-		required = append(required, "question_id")
-	}
-	return sharedMutation(name, description, props, required, func(q runInputRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
+	return sharedMutation(name, description, props, []string{"project", "run", "text"}, func(q runInputRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q runInputRequest, _ conversation.Action, origin *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {
-			return conversationRunInput(ctx, root, q, origin, answer, reconcile)
+			return conversationRunInput(ctx, root, q, origin, reconcile)
 		})
 }
 
-func conversationRunInput(ctx context.Context, root string, q runInputRequest, origin *actionorigin.Origin, answer, reconcile bool) (conversation.ActionResult, error) {
+func conversationRunInput(ctx context.Context, root string, q runInputRequest, origin *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {
 	if err := ctx.Err(); err != nil {
 		return conversation.ActionResult{}, err
 	}
 	if strings.TrimSpace(q.Text) == "" {
 		return conversation.ActionResult{}, refusal.Mark(input.ErrEmpty)
 	}
-	var entry input.Entry
-	var found bool
-	var err error
-	id := 0
-	if answer {
-		id, err = strconv.Atoi(q.QuestionID)
-		if err != nil || id <= 0 || strconv.Itoa(id) != q.QuestionID {
-			return conversation.ActionResult{}, refusal.Mark(input.ErrStalePing)
-		}
-		entry, found, err = input.FindAnswerOrigin(root, q.Project, q.Run, id, q.Text, origin)
-	} else {
-		if q.QuestionID != "" {
-			return conversation.ActionResult{}, refusal.Mark(errors.New("a run note has no question ID"))
-		}
-		entry, found, err = input.FindNoteOrigin(root, q.Project, q.Run, q.Text, origin)
-	}
+	entry, found, err := input.FindNoteOrigin(root, q.Project, q.Run, q.Text, origin)
 	if err != nil {
 		return conversation.ActionResult{}, err
 	}
@@ -136,12 +116,7 @@ func conversationRunInput(ctx context.Context, root string, q runInputRequest, o
 		if _, err := project.LoadTarget(root, q.Project); err != nil {
 			return conversation.ActionResult{}, err
 		}
-		if answer {
-			entry, err = input.AnswerWithOrigin(root, q.Project, q.Run, id, q.Text, origin)
-		} else {
-			entry, err = input.AddWithOrigin(root, q.Project, q.Run, q.Text, origin)
-		}
-		if err != nil {
+		if entry, err = input.AddWithOrigin(root, q.Project, q.Run, q.Text, origin); err != nil {
 			return conversation.ActionResult{}, err
 		}
 	}

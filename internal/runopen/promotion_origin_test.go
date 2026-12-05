@@ -23,11 +23,11 @@ func TestConversationPromotionSubstepsAreIndependentlyIdempotent(t *testing.T) {
 	if _, err := input.Add(root, "alpha", "my-idea", "First pending note"); err != nil {
 		t.Fatal(err)
 	}
-	ping, err := input.Ask(root, "alpha", "my-idea", "alpha/my-idea", "Which API?", "")
+	_, err := input.Ask(root, "alpha", "my-idea", "alpha/my-idea", "Which API?", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := input.Answer(root, "alpha", "my-idea", ping.ID, "Original answer"); err != nil {
+	if _, err := input.Add(root, "alpha", "my-idea", "Original answer"); err != nil {
 		t.Fatal(err)
 	}
 	before := gittest.HeadSHA(t, root)

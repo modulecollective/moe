@@ -164,7 +164,7 @@ func mergeHold(sc *boardScan, p ownedPRChecks, owner *runowner.Handle) string {
 		return "could not read operator input: " + err.Error()
 	}
 	if len(notes.Pending()) != 0 {
-		return "run has a pending operator note"
+		return "run has a pending operator input"
 	}
 	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[p.Run]); why != "" {
 		return "run is held — " + why

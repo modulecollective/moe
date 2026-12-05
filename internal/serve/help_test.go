@@ -58,7 +58,7 @@ func TestEveryActionChipHasATitle(t *testing.T) {
 // opaque strings (serve does not import runcontrol), so they are listed
 // here by hand.
 func TestTipCoversEveryFixedChip(t *testing.T) {
-	words := []string{"pause", "handoff", "park", "finish", "resume", "note"}
+	words := []string{"pause", "handoff", "park", "finish", "resume", "input"}
 	for _, sh := range project.Ships {
 		words = append(words, string(sh))
 	}

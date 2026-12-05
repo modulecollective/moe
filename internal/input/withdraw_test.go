@@ -1,7 +1,6 @@
 package input
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
@@ -47,7 +46,7 @@ func TestWithdrawSpentReviewRecognizesOnlyItsOwnQuestions(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.answered {
-				e, err = Answer(root, "moe", "work", e.ID, "Proceed.")
+				e, err = Add(root, "moe", "work", "Proceed.")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -140,17 +139,17 @@ func TestWithdrawSpentReviewRefusesStaleRepliesAcrossReplacement(t *testing.T) {
 	if err := WithdrawSpentReview(root, "moe", "work", e.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Answer(root, "moe", "work", e.ID, "Stale reply."); !errors.Is(err, ErrNoOpenPing) {
-		t.Fatalf("answer error = %v, want ErrNoOpenPing", err)
+	// A note after the withdrawal is a fresh note: the withdrawn question
+	// stays unanswered history.
+	late, err := Add(root, "moe", "work", "Late reply.")
+	if err != nil || late.IsPing() || late.ID != e.ID+1 {
+		t.Fatalf("late note = %+v, err = %v", late, err)
 	}
 	next, err := AskSpentReview(root, "moe", "work", "New question?", "")
-	if err != nil || next.ID != e.ID+1 {
+	if err != nil || next.ID != e.ID+2 {
 		t.Fatalf("new question = %+v, err = %v", next, err)
 	}
 	before := gittest.Output(t, root, "rev-parse", "HEAD")
-	if _, err := Answer(root, "moe", "work", e.ID, "Stale reply."); !errors.Is(err, ErrStalePing) {
-		t.Fatalf("answer error = %v, want ErrStalePing", err)
-	}
 	for _, id := range []int{e.ID, next.ID + 1} {
 		if err := WithdrawSpentReview(root, "moe", "work", id, ""); err != nil {
 			t.Fatal(err)

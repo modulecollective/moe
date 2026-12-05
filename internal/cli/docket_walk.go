@@ -244,7 +244,7 @@ func gateParkHold(sc *boardScan, md *run.Metadata) string {
 	if dueFiling(sc, md, prog.Stage) != nil {
 		return ""
 	}
-	return fmt.Sprintf("is parked at its %s gate (%s) — a note or edit on the run releases it",
+	return fmt.Sprintf("is parked at its %s gate (%s) — input or an edit on the run releases it",
 		prog.Stage, strings.Join(prog.GateProblems, "; "))
 }
 

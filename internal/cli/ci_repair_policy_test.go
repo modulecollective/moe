@@ -216,7 +216,7 @@ printf '\n%s\n' "$GIT_COMMITTER_DATE" >> "$build_canvas"
 	list("4 of 3 automatic CI repair attempts used")
 
 	f.gh.verdicts = []string{"SUCCESS"}
-	if reason := f.tick(t); !strings.Contains(reason, "run has a pending operator note") {
+	if reason := f.tick(t); !strings.Contains(reason, "run has a pending operator input") {
 		t.Fatalf("green PR lost its pending delivery guard: %s", reason)
 	}
 	c := noteForRepair(t, f.root, "Check the now-green PR")

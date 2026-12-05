@@ -177,7 +177,7 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 		}
 		building := row("building")
 		assertInOrder(t, path+" building row", building,
-			`<span class="row-badges"><span class="badge badge-mark">Question</span></span>`,
+			`<span class="row-badges"><span class="badge badge-mark">Waiting for input</span></span>`,
 			`<span class="row-meta">`,
 			`<span class="dot dot-live"></span><span class="status-label">Running</span></span>`,
 			`<span class="run-stage">sdlc:build</span>`,
@@ -273,7 +273,7 @@ func TestRunHeaderMatchesBoardRow(t *testing.T) {
 		slug  string
 		parts []string
 	}{
-		{"building", []string{`<span class="status-label">Running</span></span>`, `<span class="badge badge-mark">Question</span>`, `<span class="run-stage">sdlc:build</span>`, `>2m</time>`, ` · @main`}},
+		{"building", []string{`<span class="status-label">Running</span></span>`, `<span class="badge badge-mark">Waiting for input</span>`, `<span class="run-stage">sdlc:build</span>`, `>2m</time>`, ` · @main`}},
 		{"held", []string{`<span class="status-label">Needs you</span><span class="status-detail">paused</span>`, `<span class="run-stage">sdlc:design</span>`, `>4m</time>`}},
 		{"waiting", []string{`<span class="dot dot-idle"></span><span class="status-label">Stopped</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`, `<span class="run-stage">sdlc:review</span>`, `>1h</time>`}},
 		{"stuck", []string{`<span class="status-label">Stopped</span>`, `<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="run-stage">sdlc:review</span>`, `>21m</time>`}},

@@ -140,14 +140,14 @@ func TestAskWritesOpenPingWithConsent(t *testing.T) {
 	}
 }
 
-// Answering turns the ping into an ordinary pending entry that carries
-// its own context.
+// A note on an open ping answers it: the ping becomes an ordinary pending
+// entry that carries its own context.
 func TestAnswerMakesThePingPending(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "change-auth")
 	ask(t, root, "change-auth")
 
-	e, err := Answer(root, "moe", "change-auth", 1, "Adopt the new default.")
+	e, err := Add(root, "moe", "change-auth", "Adopt the new default.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestAskAllowedAfterAnswer(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "change-auth")
 	ask(t, root, "change-auth")
-	if _, err := Answer(root, "moe", "change-auth", 0, "Adopt."); err != nil {
+	if _, err := Add(root, "moe", "change-auth", "Adopt."); err != nil {
 		t.Fatal(err)
 	}
 	e, err := Ask(root, "moe", "change-auth", "moe/pulse-two",
@@ -219,7 +219,7 @@ func TestAskAllowedAfterAnswer(t *testing.T) {
 	}
 }
 
-// The terminal case, on all three write verbs: a run that has stopped
+// The terminal case, on both write verbs: a run that has stopped
 // has no next turn, so nothing written on it could ever be delivered.
 func TestTerminalRunRefusesEveryWrite(t *testing.T) {
 	root := seedRoot(t)
@@ -231,38 +231,12 @@ func TestTerminalRunRefusesEveryWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Answer(root, "moe", "change-auth", 0, "too late"); !errors.Is(err, ErrNotLive) {
-		t.Fatalf("Answer on merged run = %v, want ErrNotLive", err)
-	}
 	if _, err := Add(root, "moe", "change-auth", "too late"); !errors.Is(err, ErrNotLive) {
 		t.Fatalf("Add on merged run = %v, want ErrNotLive", err)
 	}
 	if _, err := Ask(root, "moe", "change-auth", "moe/pulse-two",
 		"Anything?", "dynamic"); !errors.Is(err, ErrNotLive) {
 		t.Fatalf("Ask on merged run = %v, want ErrNotLive", err)
-	}
-}
-
-// The stale case: the web posts the id it rendered, so a tab sitting on
-// a question that has since been answered and replaced answers nothing.
-func TestAnswerRefusesStalePingID(t *testing.T) {
-	root := seedRoot(t)
-	seedRun(t, root, "change-auth")
-	ask(t, root, "change-auth")
-	if _, err := Answer(root, "moe", "change-auth", 1, "Adopt."); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Ask(root, "moe", "change-auth", "moe/pulse-two",
-		"And the migration?", "dynamic"); err != nil {
-		t.Fatal(err)
-	}
-	// The stale tab still thinks #1 is open.
-	if _, err := Answer(root, "moe", "change-auth", 1, "In place."); !errors.Is(err, ErrStalePing) {
-		t.Fatalf("stale Answer = %v, want ErrStalePing", err)
-	}
-	f, _ := Load(root, "moe", "change-auth")
-	if got := f.Notes[1].Text; got != "" {
-		t.Fatalf("ping 2 text = %q, want it untouched", got)
 	}
 }
 
@@ -276,20 +250,8 @@ func TestEmptyProseIsRefused(t *testing.T) {
 		t.Fatalf("blank Ask = %v, want ErrEmpty", err)
 	}
 	ask(t, root, "change-auth")
-	if _, err := Answer(root, "moe", "change-auth", 0, "\t"); !errors.Is(err, ErrEmpty) {
-		t.Fatalf("blank Answer = %v, want ErrEmpty", err)
-	}
-}
-
-func TestAnswerWithNothingOpen(t *testing.T) {
-	root := seedRoot(t)
-	seedRun(t, root, "change-auth")
-	if _, err := Answer(root, "moe", "change-auth", 0, "hello"); !errors.Is(err, ErrNoOpenPing) {
-		t.Fatalf("Answer with no record = %v, want ErrNoOpenPing", err)
-	}
-	add(t, root, "change-auth", "a plain note")
-	if _, err := Answer(root, "moe", "change-auth", 0, "hello"); !errors.Is(err, ErrNoOpenPing) {
-		t.Fatalf("Answer against a note = %v, want ErrNoOpenPing", err)
+	if _, err := Add(root, "moe", "change-auth", "\t"); !errors.Is(err, ErrEmpty) {
+		t.Fatalf("blank note on an open ping = %v, want ErrEmpty", err)
 	}
 }
 
@@ -427,7 +389,7 @@ func TestCarryCopiesUndeliveredEntriesWithDenseDestinationIDs(t *testing.T) {
 	}
 	add(t, root, "idea", "operator note")
 	answered := ask(t, root, "idea")
-	if _, err := Answer(root, "moe", "idea", answered.ID, "Keep the old policy."); err != nil {
+	if _, err := Add(root, "moe", "idea", "Keep the old policy."); err != nil {
 		t.Fatal(err)
 	}
 	add(t, root, "destination", "destination-local note")
@@ -761,10 +723,10 @@ func TestAddLandsAfterANoteAddedMidWindow(t *testing.T) {
 }
 
 // The answer half of check-then-act: a ping answered mid-window leaves
-// nothing open, so Answer refuses rather than overwriting the answer
-// that landed first. Read outside the lock it saw a stale open ping and
-// clobbered the operator's reply.
-func TestAnswerRefusesAPingAnsweredMidWindow(t *testing.T) {
+// nothing open, so a note lands as a fresh note rather than overwriting
+// the answer that landed first. Read outside the lock it would have seen a
+// stale open ping and clobbered the operator's reply.
+func TestNoteAfterAPingAnsweredMidWindowLeavesTheAnswer(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "change-auth")
 	open := ask(t, root, "change-auth")
@@ -775,16 +737,15 @@ func TestAnswerRefusesAPingAnsweredMidWindow(t *testing.T) {
 		}}, "Answer moe/change-auth#1")
 	})
 
-	_, err := Answer(root, "moe", "change-auth", open.ID, "Break it.")
-	if !errors.Is(err, ErrNoOpenPing) {
-		t.Fatalf("Answer err = %v, want ErrNoOpenPing", err)
+	if _, err := Add(root, "moe", "change-auth", "Break it."); err != nil {
+		t.Fatal(err)
 	}
 
 	f, err := Load(root, "moe", "change-auth")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.Notes) != 1 || f.Notes[0].Text != "Keep the old policy." {
+	if len(f.Notes) != 2 || f.Notes[0].Text != "Keep the old policy." || f.Notes[1].Question != "" || f.Notes[1].Text != "Break it." {
 		t.Fatalf("notes = %+v, want the mid-window answer untouched", f.Notes)
 	}
 }

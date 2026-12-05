@@ -708,13 +708,13 @@ reaches exactly one successful turn, then lives on the run page as saved
 history. Save durable direction in the canvas that turn writes. A failed turn
 leaves the note pending for the next attempt.
 
-The Board marks a run with an open question **Question**. The web side nav's
-**Input** entry carries the open count and leads to the `/input` queue, with
-each open question above its run's note box and a list of notes awaiting
-delivery. You only ever write notes: a run page has one note box, and a note
-on a run with an open question is its answer. `moe input add` does the same,
-and `moe input answer moe/change-auth-defaults "<prose>"` refuses when no
-question is open. The next turn gets the question and answer as a pair. Each run can have one
+Input is one concept on the web and the CLI. A run that asks you something is
+**Waiting for input** on the Board. The web side nav's **Input** entry carries
+that count and leads to the `/input` queue, with each waiting run's question
+above its input box and a list of input awaiting delivery. A run page has one
+input box; when the run is waiting for input, what you send answers it. `moe
+input add moe/change-auth-defaults "<prose>"` does the same. The next turn
+gets the question and answer as a pair. Each run can have one
 open question. While it is unanswered, turns see it, proceed on their best
 judgment and note the call on the canvas.
 
@@ -795,7 +795,7 @@ for immediate reconciliation.
 For a pushed run on the docket, the walk can pick a **CI repair** ahead of any
 ride. A completed failure, timeout or cancellation qualifies, even when GitHub
 gives no cancellation reason. Pending, green or unavailable checks do not
-nominate repair. An unused operator note can also admit a follow-up on a readable
+nominate repair. An unused operator input can also admit a follow-up on a readable
 open PR and reaches build through the run's input channel.
 
 Each PR gets three automatic failure-driven claims; the allowance is fixed.

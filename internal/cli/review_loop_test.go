@@ -356,7 +356,7 @@ func TestSpentReviewAsksTheOperator(t *testing.T) {
 				!strings.Contains(stderr, "cascade: review: asked the operator tele/fix-it#1") {
 				t.Fatalf("stderr should name the reason and the ask: %q", stderr)
 			}
-			if hold := reviewLoopHold(root, md); hold != "is parked at a blocked review: "+tc.reason+" — answer its question, kick it back by hand, or close it" {
+			if hold := reviewLoopHold(root, md); hold != "is parked at a blocked review: "+tc.reason+" — give it input, kick it back by hand, or close it" {
 				t.Fatalf("hold = %q, want reason %q", hold, tc.reason)
 			}
 			var out, errb bytes.Buffer
@@ -399,7 +399,7 @@ func TestSpentReviewKeepsAnExistingPing(t *testing.T) {
 }
 
 func TestReviewLoopHoldReleasesOnOperatorInput(t *testing.T) {
-	for _, verb := range []string{"answer", "add"} {
+	for _, verb := range []string{"add"} {
 		t.Run(verb, func(t *testing.T) {
 			root := isolateCascadeMoeHome(t)
 			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
@@ -416,12 +416,9 @@ func TestReviewLoopHoldReleasesOnOperatorInput(t *testing.T) {
 				t.Fatalf("hold = %q, want the reviewer's reason", wantHold)
 			}
 
-			// Either verb fills the open question: a note on a run with one
-			// open is its answer.
+			// A note fills the open question: on a run with one open it is
+			// its answer.
 			writeInput, id := runInputAdd, 1
-			if verb == "answer" {
-				writeInput = runInputAnswer
-			}
 			var out, errb bytes.Buffer
 			if code := writeInput([]string{"tele/fix-it", "Keep the invoice ID stable."}, &out, &errb); code != 0 {
 				t.Fatalf("input %s: code=%d, stdout=%q, stderr=%q", verb, code, out.String(), errb.String())

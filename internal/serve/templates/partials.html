@@ -107,7 +107,7 @@
 {{define "nav_recents"}}<div class="nav-section nav-recents" id="nav-recents" data-live>
   <h2>Recents</h2>
   <ul>
-    {{range .Nav.Recents}}<li><a class="nav-item" href="{{.URL}}" title="{{.ID}} · {{.Title}}"><span class="label">{{.ID}}</span>{{if eq .Mark "asking"}}<span class="dot dot-warn" role="img" aria-label="Asking"></span>{{else if eq .Mark "blocked"}}<span class="dot dot-fail" role="img" aria-label="Blocked"></span>{{end}}</a></li>
+    {{range .Nav.Recents}}<li><a class="nav-item" href="{{.URL}}" title="{{.ID}} · {{.Title}}"><span class="label">{{.ID}}</span>{{if eq .Mark "asking"}}<span class="dot dot-warn" role="img" aria-label="Waiting for input"></span>{{else if eq .Mark "blocked"}}<span class="dot dot-fail" role="img" aria-label="Blocked"></span>{{end}}</a></li>
     {{else}}<li class="nav-empty">Nothing yet</li>{{end}}
   </ul>
   <a class="nav-item" href="/">View All</a>
@@ -170,14 +170,14 @@
 {{define "statusbadges"}}{{if .Blocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{range .Marks}}<span class="badge badge-mark">{{.}}</span>{{end}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{end}}
 {{define "statustail"}}{{with .Stage}}<span class="run-stage">{{.}}</span>{{end}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}{{end}}
 
-{{/* A run's one note box, on the run page and under each /input
-     question: with a question open the note is its answer, and the
-     question's hint sits under the textarea and describes it. */}}
-{{define "noteform"}}<form method="post" action="{{.URL}}/input" class="input-reply">
-    <label class="sr-only" for="note-{{.Project}}-{{.Slug}}">Note for the next turn</label>
-    <textarea id="note-{{.Project}}-{{.Slug}}" name="text" rows="3" placeholder="Note for the next turn" required{{if .Hint}} aria-describedby="note-hint-{{.Project}}-{{.Slug}}"{{end}}></textarea>
-    {{with .Hint}}<p class="input-hint" id="note-hint-{{$.Project}}-{{$.Slug}}">{{.}}</p>{{end}}
-    <button class="btn primary" type="submit" title="{{tip "note"}}">Send note</button>
+{{/* A run's one input box, on the run page and under each run waiting
+     for input on /input: when the run is waiting, the input answers it,
+     and the question's hint sits under the textarea and describes it. */}}
+{{define "inputform"}}<form method="post" action="{{.URL}}/input" class="input-reply">
+    <label class="sr-only" for="input-{{.Project}}-{{.Slug}}">Input for the next turn</label>
+    <textarea id="input-{{.Project}}-{{.Slug}}" name="text" rows="3" placeholder="Input for the next turn" required{{if .Hint}} aria-describedby="input-hint-{{.Project}}-{{.Slug}}"{{end}}></textarea>
+    {{with .Hint}}<p class="input-hint" id="input-hint-{{$.Project}}-{{$.Slug}}">{{.}}</p>{{end}}
+    <button class="btn primary" type="submit" title="{{tip "input"}}">Send input</button>
   </form>{{end}}
 
 {{/* A Board Backlog row carries DocketHash: it drags onto the Docket. */}}

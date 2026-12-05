@@ -43,7 +43,7 @@ func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) 
 	if _, err := input.Add(root, "tele", "work", "an ordinary pending note"); err != nil {
 		t.Fatal(err)
 	}
-	question, err := input.Ask(root, "tele", "work", "tele/work", strings.Repeat("λ", 400), "")
+	_, err := input.Ask(root, "tele", "work", "tele/work", strings.Repeat("λ", 400), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) 
 	if !strings.Contains(page.Automation, "paused") || page.Projects[0].Ship != "pr" {
 		t.Fatalf("current automation/shipment policy missing: %+v", page)
 	}
-	if _, err := input.Answer(root, "tele", "work", question.ID, "operator's exact answer"); err != nil {
+	if _, err := input.Add(root, "tele", "work", "operator's exact answer"); err != nil {
 		t.Fatal(err)
 	}
 	value, err = callback(context.Background(), raw)

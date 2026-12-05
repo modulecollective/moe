@@ -1,9 +1,9 @@
 // Package cli — the operator's input channel to a run.
 //
 // One noun: the entry. The operator pushes prose at a run with
-// `moe input add`, a run parked at a spent review asks for prose, and
-// `moe input answer` fills it in. `moe input list` shows both
-// halves of what is still in flight. The record and its grammar live in
+// `moe input add`; a run parked at a spent review asks for prose, and the
+// next note fills it in. `moe input list` shows both halves of what is
+// still in flight. The record and its grammar live in
 // internal/input; this file is the operator's door to it, plus the
 // prompt section that delivers entries.
 //
@@ -29,16 +29,9 @@ func init() {
 	g := NewCommandGroup("input", "prose the operator and a run's agents exchange")
 	g.Register(&Command{
 		Name:    "add",
-		Summary: "push a note at a run's next agent turn",
+		Summary: "give a run input for its next agent turn; answers it when it is waiting for input",
 		Run:     runInputAdd,
-		Shared:  []sharedOperation{sharedRunInput("note_run", "Add a run-addressed note for later delivery; on a run with an open question, the note answers it.", false)},
-		argKind: argProjectRun,
-	})
-	g.Register(&Command{
-		Name:    "answer",
-		Summary: "answer the question a run asked you",
-		Run:     runInputAnswer,
-		Shared:  []sharedOperation{sharedRunInput("answer_run", "Answer the exact current question ID. Read it first.", true)},
+		Shared:  []sharedOperation{sharedRunInput("note_run", "Give a run input for its next turn; when it is waiting for input, this answers it.")},
 		argKind: argProjectRun,
 	})
 	g.Register(&Command{Shared: []sharedOperation{inputListOperation},
@@ -55,12 +48,12 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe input add <project>/<run> [text ...]")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Pushes a chunk of prose at the run. With no text arguments the note is")
-		moePrintln(stderr, "read from stdin, so a paragraph can be piped or heredoc'd. The run's")
-		moePrintln(stderr, "next successful agent turn receives it verbatim in its prompt, once.")
-		moePrintln(stderr, "On a run with an open question, the note is its answer.")
+		moePrintln(stderr, "Gives the run input. With no text arguments the input is read from")
+		moePrintln(stderr, "stdin, so a paragraph can be piped or heredoc'd. The run's next")
+		moePrintln(stderr, "successful agent turn receives it verbatim in its prompt, once. When the")
+		moePrintln(stderr, "run is waiting for input, this answers its question.")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Starts nothing: the note is available to the next agent turn. On a run")
+		moePrintln(stderr, "Starts nothing: the input is available to the next agent turn. On a run")
 		moePrintln(stderr, "parked at a gate it releases the park, so an armed serve rides the run")
 		moePrintln(stderr, "again if it is on the docket (`moe docket add <project>/<run>`).")
 	}
@@ -72,41 +65,12 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 			if e.IsPing() {
 				return fmt.Sprintf("answered %s/%s#%d — %s\n", projectID, runID, e.ID, e.Question)
 			}
-			return fmt.Sprintf("noted on %s/%s#%d\n", projectID, runID, e.ID)
+			return fmt.Sprintf("input on %s/%s#%d\n", projectID, runID, e.ID)
 		})
 }
 
-func runInputAnswer(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("input answer", flag.ContinueOnError)
-	questionID := fs.Int("question-id", 0, "require this exact open question ID")
-	fs.SetOutput(stderr)
-	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe input answer [--question-id N] <project>/<run> [text ...]")
-		moePrintln(stderr, "")
-		moePrintln(stderr, "Fills the run's open question with your prose. With no text arguments")
-		moePrintln(stderr, "the answer is read from stdin. The run's next successful agent turn")
-		moePrintln(stderr, "receives the question and your answer as a pair.")
-		moePrintln(stderr, "")
-		moePrintln(stderr, "A run carries at most one open question, so the run is the address. A")
-		moePrintln(stderr, "question you'd rather not answer is discharged by saying so in prose —")
-		moePrintln(stderr, "there is no dismiss verb.")
-		moePrintln(stderr, "")
-		moePrintln(stderr, "To answer a specific question, read question.id from")
-		moePrintln(stderr, "`moe run diagnose <project>/<run>` and pass that number as --question-id N.")
-		moePrintln(stderr, "If that question is no longer open, the command refuses the answer.")
-	}
-	return inputWrite(fs, args, stdout, stderr, "input answer",
-		func(root, projectID, runID, text string) (input.Entry, error) {
-			return input.Answer(root, projectID, runID, *questionID, text)
-		},
-		func(projectID, runID string, e input.Entry) string {
-			return fmt.Sprintf("answered %s/%s#%d — %s\n", projectID, runID, e.ID, e.Question)
-		})
-}
-
-// inputWrite is the shared body of `add` and `answer`: same argument
-// shape, same stdin fallback, same refusal reporting — only the write
-// and the confirmation line differ.
+// inputWrite is `add`'s body: the argument shape, the stdin fallback and
+// the refusal reporting.
 func inputWrite(fs *flag.FlagSet, args []string, stdout, stderr io.Writer, verb string,
 	write func(root, projectID, runID, text string) (input.Entry, error),
 	confirm func(projectID, runID string, e input.Entry) string,
@@ -186,11 +150,10 @@ func runInputList(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe input list [project]")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Two lists, oldest first: unanswered run questions, then pending run notes.")
-		moePrintln(stderr, "Questions runs have asked you and you haven't answered, then notes")
-		moePrintln(stderr, "already given that no turn has picked up yet.")
-		moePrintln(stderr, "Neither holds anything — a run with an unanswered question still runs,")
-		moePrintln(stderr, "on the agent's best judgment.")
+		moePrintln(stderr, "Two lists, oldest first: runs waiting for your input, then input already")
+		moePrintln(stderr, "given that no turn has picked up yet.")
+		moePrintln(stderr, "Neither holds anything — a run waiting for input still runs, on the")
+		moePrintln(stderr, "agent's best judgment.")
 	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2
@@ -218,10 +181,10 @@ func runInputList(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if len(open) > 0 {
-		moePrintln(stdout, "asked you:")
+		moePrintln(stdout, "waiting for input:")
 		for _, w := range open {
 			moePrintf(stdout, "  %s/%s — %s\n", w.Project, w.Run, w.Entry.Question)
-			moePrintf(stdout, "    moe input answer %s/%s <text>\n", w.Project, w.Run)
+			moePrintf(stdout, "    moe input add %s/%s <text>\n", w.Project, w.Run)
 		}
 	}
 	if len(pending) > 0 {

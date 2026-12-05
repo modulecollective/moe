@@ -212,7 +212,7 @@ func TestHeartbeatMergeNegativeControls(t *testing.T) {
 			if _, err := input.Add(f.root, "moe", "fix-ci", "wait for me"); err != nil {
 				t.Fatal(err)
 			}
-		}, "pending operator note"},
+		}, "pending operator input"},
 		{"open session", func(t *testing.T, f *mergeFixture) {
 			gittest.Run(t, f.root, "branch", session.BranchName("moe", "fix-ci", "build"))
 		}, "open session at build"},
@@ -270,7 +270,7 @@ func TestHeartbeatMergeNegativeControls(t *testing.T) {
 					}
 				}
 			}
-		}, "pending operator note"},
+		}, "pending operator input"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newMergeFixture(t)

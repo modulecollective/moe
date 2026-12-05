@@ -57,7 +57,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "already includes a port. Ctrl-C to stop.")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Capture forms write journal commits: create or edit an idea or intent,")
-		moePrintln(stderr, "edit the docket, manage a run or answer its open question. Explicit MoE requests")
+		moePrintln(stderr, "edit the docket, manage a run or give it input. Explicit MoE requests")
 		moePrintln(stderr, "can start guarded work through the shared conversation, armed or unarmed.")
 		moePrintln(stderr, "Whoever can reach the listener steers the machine. Reach is the only auth,")
 		moePrintln(stderr, "so whatever sits in front of the listener is the security boundary.")

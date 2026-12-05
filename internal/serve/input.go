@@ -35,9 +35,9 @@ type inputQueueVM struct {
 	Given   []pendingVM
 }
 
-// noteFormVM is a run's one note box, on its page and under each
-// question on /input.
-type noteFormVM struct {
+// inputFormVM is a run's one input box, on its page and under each run
+// waiting for input on /input.
+type inputFormVM struct {
 	Project string
 	Slug    string
 	URL     string
@@ -47,11 +47,11 @@ type noteFormVM struct {
 	Hint string
 }
 
-// openPingVM is one unanswered question with its run link and the run's
-// note box.
+// openPingVM is one run waiting for input: its question, run link and
+// input box.
 type openPingVM struct {
 	ID string
-	noteFormVM
+	inputFormVM
 	// Question is the question with `backtick` spans as <code>.
 	Question template.HTML
 }
@@ -70,9 +70,9 @@ type pendingVM struct {
 
 func newOpenPing(projectID, slug string, e input.Entry) openPingVM {
 	return openPingVM{
-		ID:         projectID + "/" + slug,
-		noteFormVM: noteFormVM{Project: projectID, Slug: slug, URL: "/run/" + projectID + "/" + slug, Hint: e.AnswerHint()},
-		Question:   codeSpansHTML(e.Question),
+		ID:          projectID + "/" + slug,
+		inputFormVM: inputFormVM{Project: projectID, Slug: slug, URL: "/run/" + projectID + "/" + slug, Hint: e.AnswerHint()},
+		Question:    codeSpansHTML(e.Question),
 	}
 }
 
@@ -189,9 +189,9 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 // is live — a box for an unprompted note.
 type runInputsVM struct {
 	Entries []runInputVM
-	// Form is the note box, nil on a terminal run, which keeps its history
+	// Form is the input box, nil on a terminal run, which keeps its history
 	// and loses the form: there is no next turn to deliver to.
-	Form *noteFormVM
+	Form *inputFormVM
 }
 
 // Any reports whether the section has anything to render at all.
@@ -215,7 +215,7 @@ type runInputVM struct {
 func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runInputsVM {
 	var vm runInputsVM
 	if md.Status == run.StatusInProgress || md.Status == run.StatusPushed {
-		vm.Form = &noteFormVM{Project: projectID, Slug: slug, URL: "/run/" + projectID + "/" + slug}
+		vm.Form = &inputFormVM{Project: projectID, Slug: slug, URL: "/run/" + projectID + "/" + slug}
 	}
 	f, err := input.Load(s.opts.Root, projectID, slug)
 	if err != nil {

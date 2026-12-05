@@ -144,7 +144,7 @@ func TestInputCommitSuccessPreservesUnrelatedStaging(t *testing.T) {
 					want.Notes = append(want.Notes, Entry{ID: id, AskedBy: "moe/pulse-one", Question: "Which store?"})
 					trailer = "MoE-Input-Asked: " + ref
 				case "answer":
-					_, err = Answer(root, "moe", "destination", 1, "sqlite")
+					_, err = Add(root, "moe", "destination", "sqlite")
 					want.Notes[0].Text = "sqlite"
 					trailer = "MoE-Input-Answered: moe/destination#1"
 				case "delivered":
@@ -231,7 +231,7 @@ func TestInputCommitFailureRestoresAllWriters(t *testing.T) {
 					_, err := Ask(root, "moe", "destination", "moe/pulse-one", "Which store?", "dynamic")
 					return err
 				case "answer":
-					_, err := Answer(root, "moe", "destination", 1, "sqlite")
+					_, err := Add(root, "moe", "destination", "sqlite")
 					return err
 				case "delivered":
 					return MarkDelivered(root, "moe", "destination", "code", []int{1}, "")

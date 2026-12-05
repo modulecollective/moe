@@ -59,26 +59,28 @@ func TestConversationNoteReceiptSurvivesLostOutcomeAndTerminalRun(t *testing.T) 
 	}
 }
 
-func TestConversationAnswerRequiresExactQuestionAndReplaysOnlyReceipt(t *testing.T) {
+// A conversation note on a run with an open question answers it; its retry
+// replays the receipt rather than answering a newer question.
+func TestConversationNoteAnswersTheQuestionAndReplaysOnlyReceipt(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "target")
 	first := ask(t, root, "target")
 	origin := conversationOrigin("answer")
-	if _, err := AnswerWithOrigin(root, "moe", "target", 0, "answer", origin); !errors.Is(err, ErrStalePing) {
-		t.Fatalf("inexact answer: %v", err)
+	answer, err := AddWithOrigin(root, "moe", "target", "answer", origin)
+	if err != nil || answer.ID != first.ID || answer.Text != "answer" {
+		t.Fatalf("note on the open question: %+v %v", answer, err)
 	}
-	if _, err := AnswerWithOrigin(root, "moe", "target", first.ID+1, "answer", origin); !errors.Is(err, ErrStalePing) {
-		t.Fatalf("stale answer: %v", err)
-	}
-	answer, err := AnswerWithOrigin(root, "moe", "target", first.ID, "answer", origin)
-	if err != nil {
-		t.Fatal(err)
+	if msg := gittest.Output(t, root, "log", "-1", "--format=%B"); !strings.Contains(msg, "MoE-Input-Answered: moe/target#1") {
+		t.Fatalf("answer commit lacks its trailer:\n%s", msg)
 	}
 	second := ask(t, root, "target")
 	head := gittest.HeadSHA(t, root)
-	retry, err := AnswerWithOrigin(root, "moe", "target", first.ID, "answer", origin)
+	retry, err := AddWithOrigin(root, "moe", "target", "answer", origin)
 	if err != nil || retry.ID != answer.ID || head != gittest.HeadSHA(t, root) {
 		t.Fatalf("receipt retry: %+v %v", retry, err)
+	}
+	if found, ok, err := FindNoteOrigin(root, "moe", "target", "answer", origin); err != nil || !ok || found.ID != first.ID {
+		t.Fatalf("receipt lookup: %+v %v %v", found, ok, err)
 	}
 	f, err := Load(root, "moe", "target")
 	if err != nil {
@@ -86,12 +88,6 @@ func TestConversationAnswerRequiresExactQuestionAndReplaysOnlyReceipt(t *testing
 	}
 	if ping, ok := f.OpenPing(); !ok || ping.ID != second.ID {
 		t.Fatal("retry answered a newer question")
-	}
-	if _, err := AnswerWithOrigin(root, "moe", "target", second.ID, "answer", origin); !errors.Is(err, actionorigin.ErrConflict) {
-		t.Fatalf("rebound action: %v", err)
-	}
-	if _, err := AnswerWithOrigin(root, "moe", "target", first.ID, "answer", conversationOrigin("new")); !errors.Is(err, ErrStalePing) {
-		t.Fatalf("new stale request: %v", err)
 	}
 }
 
@@ -121,21 +117,14 @@ func TestConversationInputLostCommitAcknowledgmentPreservesCommittedEffect(t *te
 		t.Run(fmt.Sprintf("answer=%v", answer), func(t *testing.T) {
 			root := seedRoot(t)
 			seedRun(t, root, "target")
-			id := 0
 			if answer {
-				id = ask(t, root, "target").ID
+				ask(t, root, "target")
 			}
 			origin := conversationOrigin("lost-ack")
 			write := func() (Entry, error) {
-				if answer {
-					return AnswerWithOrigin(root, "moe", "target", id, "original text", origin)
-				}
 				return AddWithOrigin(root, "moe", "target", "original text", origin)
 			}
 			find := func() (Entry, bool, error) {
-				if answer {
-					return FindAnswerOrigin(root, "moe", "target", id, "original text", origin)
-				}
 				return FindNoteOrigin(root, "moe", "target", "original text", origin)
 			}
 			before := gittest.HeadSHA(t, root)
@@ -169,13 +158,10 @@ func TestConversationInputLostCommitAcknowledgmentPreservesCommittedEffect(t *te
 func TestConversationInputReceiptLookupNeverPerformsMissingEffect(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "target")
-	ping := ask(t, root, "target")
+	ask(t, root, "target")
 	head := gittest.HeadSHA(t, root)
 	if _, found, err := FindNoteOrigin(root, "moe", "target", "note", conversationOrigin("never-note")); err != nil || found {
 		t.Fatalf("missing note: %v %v", found, err)
-	}
-	if _, found, err := FindAnswerOrigin(root, "moe", "target", ping.ID, "answer", conversationOrigin("never-answer")); err != nil || found {
-		t.Fatalf("missing answer: %v %v", found, err)
 	}
 	if gittest.HeadSHA(t, root) != head {
 		t.Fatal("receipt lookup wrote an effect")

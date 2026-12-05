@@ -54,7 +54,7 @@ func TestWordsFollowTheRules(t *testing.T) {
 		"/":                 {"Active", "Backlog"},
 		"/projects/alpha":   {"No intents", "No chores"},
 		"/serve":            {"Armed", "Next ride", "Docket rides", "Agent default", "Stylesheet", "Claude", "Codex", "No rides yet"},
-		"/input":            {"No questions"},
+		"/input":            {"Nothing waiting for input"},
 		"/run/alpha/fix-it": {"Close", "Advance"},
 		"/chat":             {"What would you like to work on?", "Not sent", "Discard"},
 	} {

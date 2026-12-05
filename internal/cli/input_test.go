@@ -66,7 +66,7 @@ func TestOperatorInputSectionRendersAnsweredPingAsAPair(t *testing.T) {
 	root := spawnFixture(t)
 	md := seedParkedRun(t, root, "change-auth")
 	askOn(t, root, "moe", "change-auth", "Which compatibility policy?")
-	if _, err := input.Answer(root, "moe", "change-auth", 0, "Adopt the new default."); err != nil {
+	if _, err := input.Add(root, "moe", "change-auth", "Adopt the new default."); err != nil {
 		t.Fatal(err)
 	}
 
@@ -190,24 +190,9 @@ func TestInputAddHelpNamesTheDocket(t *testing.T) {
 	}
 }
 
-func TestInputAnswerHelpShowsQuestionID(t *testing.T) {
-	var out, errb bytes.Buffer
-	if code := Run([]string{"input", "answer", "--help"}, &out, &errb); code != 2 || out.Len() != 0 {
-		t.Fatalf("exit=%d stdout=%q stderr=%q", code, out.String(), errb.String())
-	}
-	for _, want := range []string{
-		"usage: moe input answer [--question-id N] <project>/<run> [text ...]",
-		"moe run diagnose <project>/<run>",
-		"question.id",
-	} {
-		if !strings.Contains(errb.String(), want) {
-			t.Errorf("input answer help missing %q:\n%s", want, errb.String())
-		}
-	}
-}
-
-// The three verbs, end to end through their argv entry points: what the
-// operator types, and what they read back.
+// The two verbs, end to end through their argv entry points: what the
+// operator types, and what they read back. A note on an open question
+// answers it; the next is a fresh note.
 func TestInputVerbs(t *testing.T) {
 	root := spawnFixture(t)
 	t.Chdir(root)
@@ -219,8 +204,8 @@ func TestInputVerbs(t *testing.T) {
 		t.Fatalf("input list exited %d: %s", code, errb.String())
 	}
 	for _, want := range []string{
-		"asked you:", "moe/change-auth", "Which compatibility policy?",
-		"moe input answer moe/change-auth <text>",
+		"waiting for input:", "moe/change-auth", "Which compatibility policy?",
+		"moe input add moe/change-auth <text>",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("listing missing %q:\n%s", want, out.String())
@@ -228,8 +213,8 @@ func TestInputVerbs(t *testing.T) {
 	}
 
 	out.Reset()
-	if code := runInputAnswer([]string{"moe/change-auth", "Adopt", "the", "new", "default."}, &out, &errb); code != 0 {
-		t.Fatalf("input answer exited %d: %s", code, errb.String())
+	if code := runInputAdd([]string{"moe/change-auth", "Adopt", "the", "new", "default."}, &out, &errb); code != 0 {
+		t.Fatalf("input add on the question exited %d: %s", code, errb.String())
 	}
 	if !strings.Contains(out.String(), "answered moe/change-auth#1") {
 		t.Fatalf("answer output = %q", out.String())
@@ -239,7 +224,7 @@ func TestInputVerbs(t *testing.T) {
 	if code := runInputAdd([]string{"moe/change-auth", "Also", "skip", "the", "flake."}, &out, &errb); code != 0 {
 		t.Fatalf("input add exited %d: %s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "noted on moe/change-auth#2") {
+	if !strings.Contains(out.String(), "input on moe/change-auth#2") {
 		t.Fatalf("add output = %q", out.String())
 	}
 
@@ -250,7 +235,7 @@ func TestInputVerbs(t *testing.T) {
 		t.Fatalf("second input list exited %d: %s", code, errb.String())
 	}
 	listing := out.String()
-	if strings.Contains(listing, "asked you:") {
+	if strings.Contains(listing, "waiting for input:") {
 		t.Fatalf("listing still asks after an answer:\n%s", listing)
 	}
 	// The answered ping still lists by its question — that is what both

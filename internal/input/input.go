@@ -22,8 +22,8 @@
 // review canvas, not from the ping. The record's job is to make the
 // question durable and answerable, not to enforce quiet.
 //
-// A run may carry at most one open ping — that is what lets a reply
-// address the run rather than an id. Notes are unlimited.
+// A run may carry at most one open ping — that is what lets a note
+// answer it by addressing the run rather than an id. Notes are unlimited.
 //
 // Each input mutation reads and rewrites the whole record under the
 // shared journal lock, preserving other writers' changes. Input writes
@@ -63,15 +63,9 @@ var (
 	// ErrOpenPing reports an ask on a run that already has one open. One
 	// open ping per run is the whole reason a reply needs no id.
 	ErrOpenPing = errors.New("input: run already has an open ping")
-	// ErrNoOpenPing reports an answer aimed at a run with nothing open.
-	ErrNoOpenPing = errors.New("input: run has no open ping")
-	// ErrStalePing reports an answer naming an id that isn't the open
-	// one — a phone tab that has been sitting on a question since it was
-	// answered and replaced.
-	ErrStalePing = errors.New("input: id is not the run's open ping")
 	// ErrEmpty reports a note or question that is blank after trimming.
 	ErrEmpty = errors.New("input: entry is empty")
-	// ErrNotLive reports an add, ask, or answer against a run that is not
+	// ErrNotLive reports an add or ask against a run that is not
 	// in progress or pushed. A terminal run has no next turn, so nothing
 	// written on one could ever be delivered.
 	ErrNotLive = errors.New("input: run is not in progress")
@@ -312,7 +306,7 @@ func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Ori
 	}
 	var e Entry
 	err = commitWithOrigin(root, Path(projectID, runID), projectID+"/"+runID, "input-add", bound, func() (File, string, error) {
-		if entry, found, err := priorOriginEntry(root, projectID, runID, bound, false); err != nil {
+		if entry, found, err := priorOriginEntry(root, projectID, runID, bound); err != nil {
 			return File{}, "", err
 		} else if found {
 			e = entry
@@ -425,64 +419,6 @@ func WithdrawSpentReview(root, projectID, runID string, id int, consent string) 
 				InputWithdrawn: ref,
 			}.String(), nil
 	})
-}
-
-// Answer fills a run's open ping with the operator's prose and commits
-// it. id is the ping the caller believes is open; zero means "whatever
-// is open" — the CLI passes zero because a run has at most one, and the
-// web passes the rendered id so a stale phone tab cannot answer a newer
-// question.
-//
-// The answered ping becomes an ordinary pending entry: the next turn's
-// prompt carries the question and the answer as a pair.
-func Answer(root, projectID, runID string, id int, text string) (Entry, error) {
-	return AnswerWithOrigin(root, projectID, runID, id, text, nil)
-}
-
-// AnswerWithOrigin requires the exact question ID for conversation requests;
-// retransmission recovers the committed answer rather than answering a new ping.
-func AnswerWithOrigin(root, projectID, runID string, id int, text string, origin *actionorigin.Origin) (Entry, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return Entry{}, refusal.Mark(fmt.Errorf("%w: answer has no text", ErrEmpty))
-	}
-	if origin != nil && id <= 0 {
-		return Entry{}, refusal.Mark(ErrStalePing)
-	}
-	bound, err := bindAnswerOrigin(origin, projectID, runID, id, text)
-	if err != nil {
-		return Entry{}, err
-	}
-	var answered Entry
-	err = commitWithOrigin(root, Path(projectID, runID), projectID+"/"+runID, "input-answer", bound, func() (File, string, error) {
-		if entry, found, err := priorOriginEntry(root, projectID, runID, bound, true); err != nil {
-			return File{}, "", err
-		} else if found {
-			answered = entry
-			return File{}, "", run.ErrNothingToCommit
-		}
-		md, f, err := loadLive(root, projectID, runID)
-		if err != nil {
-			return File{}, "", err
-		}
-		open, ok := f.OpenPing()
-		if !ok {
-			return File{}, "", refusal.Mark(fmt.Errorf("%w: %s/%s", ErrNoOpenPing, projectID, runID))
-		}
-		if id != 0 && id != open.ID {
-			return File{}, "", refusal.Mark(fmt.Errorf("%w: %s/%s has #%d open, not #%d", ErrStalePing, projectID, runID, open.ID, id))
-		}
-		f.Notes[open.ID-1].Text = text
-		answered = f.Notes[open.ID-1]
-
-		ref := fmt.Sprintf("%s/%s#%d", projectID, runID, answered.ID)
-		return f, fmt.Sprintf("Answer %s\n\n", ref) +
-			noteTrailers(bound, runID, projectID, md.Workflow, ref, true).String(), nil
-	})
-	if err != nil {
-		return Entry{}, err
-	}
-	return answered, nil
 }
 
 // MarkDelivered stamps docID on the entries a successful stage turn
@@ -796,7 +732,7 @@ func noteTrailers(bound trailers.Block, runID, projectID, workflow, ref string, 
 	return bound
 }
 
-func priorOriginEntry(root, projectID, runID string, bound trailers.Block, answer bool) (Entry, bool, error) {
+func priorOriginEntry(root, projectID, runID string, bound trailers.Block) (Entry, bool, error) {
 	receipt, found, err := actionorigin.Find(root, bound)
 	if err != nil || !found {
 		return Entry{}, false, err
@@ -804,7 +740,7 @@ func priorOriginEntry(root, projectID, runID string, bound trailers.Block, answe
 	// A note's receipt names the entry it added, or the open ping it
 	// answered.
 	ref := receipt.InputAdded
-	if answer || ref == "" {
+	if ref == "" {
 		ref = receipt.InputAnswered
 	}
 	prefix := projectID + "/" + runID + "#"
@@ -827,14 +763,6 @@ func bindNoteOrigin(origin *actionorigin.Origin, projectID, runID, text string) 
 	return origin.Bind(struct{ Kind, Project, Run, Text string }{"note", projectID, runID, strings.TrimSpace(text)})
 }
 
-func bindAnswerOrigin(origin *actionorigin.Origin, projectID, runID string, id int, text string) (trailers.Block, error) {
-	return origin.Bind(struct {
-		Kind, Project, Run string
-		ID                 int
-		Text               string
-	}{"answer", projectID, runID, id, strings.TrimSpace(text)})
-}
-
 // FindNoteOrigin reads the ordinary committed receipt and current delivery state.
 // It never adds a note, even if the original effect did not commit.
 func FindNoteOrigin(root, projectID, runID, text string, origin *actionorigin.Origin) (Entry, bool, error) {
@@ -842,22 +770,13 @@ func FindNoteOrigin(root, projectID, runID, text string, origin *actionorigin.Or
 	if err != nil {
 		return Entry{}, false, err
 	}
-	return findOriginEntry(root, projectID, runID, bound, false)
+	return findOriginEntry(root, projectID, runID, bound)
 }
 
-// FindAnswerOrigin addresses the original exact ping, never whichever is open now.
-func FindAnswerOrigin(root, projectID, runID string, id int, text string, origin *actionorigin.Origin) (Entry, bool, error) {
-	bound, err := bindAnswerOrigin(origin, projectID, runID, id, text)
-	if err != nil {
-		return Entry{}, false, err
-	}
-	return findOriginEntry(root, projectID, runID, bound, true)
-}
-
-func findOriginEntry(root, projectID, runID string, bound trailers.Block, answer bool) (entry Entry, found bool, err error) {
+func findOriginEntry(root, projectID, runID string, bound trailers.Block) (entry Entry, found bool, err error) {
 	err = repolock.With(root, repolock.Options{Purpose: "input-reconcile", Run: projectID + "/" + runID}, func() error {
 		var lookupErr error
-		entry, found, lookupErr = priorOriginEntry(root, projectID, runID, bound, answer)
+		entry, found, lookupErr = priorOriginEntry(root, projectID, runID, bound)
 		return lookupErr
 	})
 	return

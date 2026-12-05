@@ -61,16 +61,13 @@ controls, exit codes, and consequences of choosing to bypass it.
   `moe control release-merge [--hold-id <hold-id>] [--id <id>] <project>/<run>`
   releases the hold. Use the same `--id` to read back a recorded request.
   See [Ship route and merges](workflows.md#ship-route-and-merges).
-- `moe input add <project>/<run> [text ...]` sends
-  [prose](workflows.md#prose-both-directions) to a run. Omit the text to read
-  from stdin. On a run with an open question, the note is its answer. The
-  next successful agent turn receives the note verbatim, once. The note stays
-  on the run page as history, and the turn's canvas carries durable direction
-  forward. `moe input answer [--question-id N] <project>/<run> [text ...]`
-  answers the run's open question, refusing when there is none. Use the ID from the open
-  question in `moe run diagnose <project>/<run>` to require that exact question.
-  `moe input list [project]` shows open questions followed by inputs awaiting
-  pickup, oldest first within each group.
+- `moe input add <project>/<run> [text ...]` gives a run
+  [input](workflows.md#prose-both-directions). Omit the text to read from
+  stdin. When the run is waiting for input, this answers its question. The
+  next successful agent turn receives the input verbatim, once. It stays on
+  the run page as history, and the turn's canvas carries durable direction
+  forward. `moe input list [project]` shows runs waiting for input followed
+  by input awaiting pickup, oldest first within each group.
 - `moe archive` searches and reads [original MoE
   exchanges](#original-moe-exchanges) from the current bureaucracy snapshot.
 - `moe usage [--project <id>] [--since <dur>]` sums the token usage recorded in
