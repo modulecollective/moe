@@ -101,8 +101,8 @@ recent journal activity in that project and workflow.
 - `moe docket [list]`, `moe docket add <project>/<slug> [--before
   <project>/<slug>]`, `moe docket rm <project>/<slug>` and `moe docket edit`
   read and change the [docket](workflows.md#docket), the one list of what the
-  machine may start, worked strictly from the top. `moe docket ride` walks it once and rides
-  the pick, the heartbeat's step by hand.
+  machine may start, worked strictly from the top. `moe docket ride` walks it
+  once and rides the pick, the heartbeat's step by hand.
 - `moe project remove <id>` unregisters a project when no named workspaces
   remain.
 - `moe lore` and `moe knowledge` each offer `list`, `search`, `read`, `add` and
@@ -232,18 +232,19 @@ Beyond runs and canvases, its read-only surface browses lore, a projects index
 with per-project hubs, project knowledge topics, twin documents, the token-spend
 report at `/usage`, and a dashboard.
 
-Every web page shares one side nav: Chat, the Board, Input with its open
-count, projects, lore, usage, your recent runs, and serve's status and clock at
-the foot, with a search field (`/` focuses it) over runs, ideas, intents,
-chores, projects, lore, knowledge and twin docs. Settings sit on the page they
+Every web page shares one side nav: Chat, the Board, Input with its open count,
+projects, lore, usage, Recents, and serve's status and clock at the foot, with a
+search field (`/` focuses it) over runs, ideas, intents, chores, projects, lore,
+knowledge and twin docs. **Recents** lists runs and ideas, newest first, and
+ends in a **Show more** link when there are more. Settings sit on the page they
 govern: the agent default and the docket-rides switch on `/serve`, the ship
 route on each project hub. Pages update while visible over one change-signal
-stream at `/events`, re-reading their own content when the board or chat
-moves. A visible page also refreshes when its stream recovers from a
-connection error. A region you are typing or selecting in waits until you
-leave it. With JavaScript disabled, reload to refresh and submit ordinary
-forms as page requests. Sending chat messages and dragging Board docket
-entries to reorder them require JavaScript.
+stream at `/events`, re-reading their own content when the board or chat moves.
+A visible page also refreshes when its stream recovers from a connection error.
+A region you are typing or selecting in waits until you leave it. With
+JavaScript disabled, reload to refresh and submit ordinary forms as page
+requests. Sending chat messages and dragging Board docket entries to reorder
+them require JavaScript.
 
 Ordinary capture and control forms commit to the journal. See [MoE
 Conversation](workflows.md#moe-conversation) for what you can ask MoE to do.
@@ -1015,6 +1016,16 @@ by a passing review when its prior removal has no receipt.
 
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.
+
+A `docket.txt` line that still carries `to:<stage>` or `blocks` is refused with
+its line number, and every docket command, `moe docket edit` and `moe docket
+ride` included, stops there. Edit `docket.txt` at the bureaucracy root so each
+line is only `<project>/<slug>`, and commit it. Order now does what `blocks`
+did, since only the top entry starts. See [the docket](workflows.md#docket) for
+the rest.
+
+`moe input answer` is gone: `moe input add <project>/<run>` answers a run that
+is waiting for input.
 
 The expiring `serve-pause.json` and `agent-default.json` records are ignored:
 sweeps run and agents follow the stylesheet until you set them again with
