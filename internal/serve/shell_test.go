@@ -143,6 +143,14 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 	if r, ok := hasSelector(narrow, "html.js .board-actions"); !ok || !strings.Contains(r.Body, "display: none") {
 		t.Errorf("the narrow Board should drop its button row: %+v", r)
 	}
+	// Row badges sit just left of the meta column, in the same order slot on
+	// wide screens, so the column itself holds only dot, word, stage, age.
+	if r, ok := hasSelector(top, ".row .row-badges"); !ok || !strings.Contains(r.Body, "margin-left: auto") {
+		t.Errorf("row badges should push right against the meta column: %+v", r)
+	}
+	if r, ok := hasSelector(scopes["(min-width: 48rem)"], ".row .row-badges"); !ok || !strings.Contains(r.Body, "order: 3") {
+		t.Errorf("wide row badges should share the meta column's order: %+v", r)
+	}
 	if _, ok := hasSelector(wide, "html.js .board-actions"); ok {
 		t.Error("the wide Board should keep its New idea button")
 	}

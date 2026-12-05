@@ -289,11 +289,16 @@ section { margin-top: 1.75rem; }
 .row .row-meta .status-parts { display: flex; flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
 .row .row-meta .status { flex: 1 1 auto; min-width: 0; }
 .row .row-meta .run-stage { flex: none; width: 13ch; overflow-wrap: anywhere; }
+/* A row's badges sit just left of its meta column, outside it, so the dot,
+   word, stage and age line up down the table whatever a row carries. */
+.row .row-badges { display: inline-flex; flex-wrap: wrap; gap: .3rem; margin-left: auto; align-self: center; }
+.row .row-badges + .row-meta { margin-left: 0; }
 .row .row-meta time { flex: none; min-width: 3.5ch; text-align: right; }
 .row time { color: var(--muted); font-size: .8rem; white-space: nowrap; }
 @media (min-width: 48rem) {
   .row .slug { flex-basis: auto; }
   .row .row-meta { order: 3; flex: 0 0 var(--meta-w); }
+  .row .row-badges { order: 3; }
   section > .rows > .row > .row-meta { margin-right: calc(var(--actions-w) + .75rem); }
 }
 /* Stacked rows (lore): a sentence-long title on its own line, the note full

@@ -116,8 +116,10 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 		if !strings.Contains(body, `<section id="completed" data-live>`) || !strings.Contains(body, `<h2>Closed<span class="n"`) || strings.Contains(body, "<h2>Completed") {
 			t.Errorf("%s: the finished rows' section should be headed Closed", path)
 		}
+		// A row's badges sit before its meta column, outside it, so the
+		// columns line up whatever badges a row carries.
 		assertInOrder(t, path+" spawned child", row("/run/alpha/kid"),
-			`<span class="note">from alpha/parent-idea</span>`, `<span class="dot dot-done"></span>`, `<span class="badge badge-agent"`, `<span class="run-stage">sdlc:closed</span>`)
+			`<span class="note">from alpha/parent-idea</span>`, `<span class="row-badges"><span class="badge badge-agent"`, `<span class="row-meta">`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:closed</span>`)
 
 		if path != "/projects/alpha" {
 			continue
@@ -175,8 +177,9 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 		}
 		building := row("building")
 		assertInOrder(t, path+" building row", building,
+			`<span class="row-badges"><span class="badge badge-mark">Question</span></span>`,
+			`<span class="row-meta">`,
 			`<span class="dot dot-live"></span><span class="status-label">Running</span></span>`,
-			`<span class="badge badge-mark">Question</span>`,
 			`<span class="run-stage">sdlc:build</span>`,
 			`>2m</time>`)
 		if !strings.Contains(building, `<span class="note">@main</span>`) {
@@ -196,16 +199,19 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 			`<span class="run-stage">sdlc:design</span>`, `>4m</time>`)
 		waiting := row("waiting")
 		assertInOrder(t, path+" quiet row", waiting,
-			`<span class="status"><span class="dot dot-idle"></span></span>`,
 			`<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`,
+			`<span class="row-meta">`, `<span class="status"><span class="dot dot-idle"></span></span>`,
 			`<span class="run-stage">sdlc:review</span>`, `>1h</time>`)
 		if strings.Contains(waiting, "status-label") || strings.Contains(waiting, `class="note"`) || strings.Contains(waiting, "· input") {
 			t.Errorf("%s quiet row should have a dot, no state word and no note:\n%s", path, waiting)
 		}
 		blocked := row("stuck")
 		assertInOrder(t, path+" blocked row", blocked,
-			`<span class="dot dot-idle"></span>`, `<span class="badge badge-fail">Blocked</span>`,
-			`<span class="badge badge-mark">Input pending</span>`, `<span class="run-stage">sdlc:review</span>`, "<time")
+			`<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Input pending</span>`,
+			`<span class="row-meta">`, `<span class="dot dot-idle"></span>`, `<span class="run-stage">sdlc:review</span>`, "<time")
+		if _, meta, _ := strings.Cut(blocked, `<span class="row-meta">`); strings.Contains(meta, "badge") {
+			t.Errorf("%s blocked row keeps a badge in its meta column:\n%s", path, meta)
+		}
 		if shipped := row("shipped"); !strings.Contains(shipped, `<span class="run-stage">sdlc:awaiting merge</span>`) ||
 			!strings.Contains(shipped, `<span class="note">#42</span>`) {
 			t.Errorf("%s shipped row:\n%s", path, shipped)
