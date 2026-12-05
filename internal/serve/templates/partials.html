@@ -108,7 +108,7 @@
   <h2>Recents</h2>
   <ul>
     {{range .Nav.Recents}}<li><a class="nav-item" href="{{.URL}}" title="{{.ID}} · {{.Title}}"><span class="label">{{.ID}}</span>{{if eq .Mark "asking"}}<span class="dot dot-warn" role="img" aria-label="Asking"></span>{{else if eq .Mark "blocked"}}<span class="dot dot-fail" role="img" aria-label="Blocked"></span>{{end}}</a></li>
-    {{else}}<li class="nav-empty">No runs yet</li>{{end}}
+    {{else}}<li class="nav-empty">Nothing yet</li>{{end}}
   </ul>
   <a class="nav-item" href="/">View All</a>
 </div>{{end}}

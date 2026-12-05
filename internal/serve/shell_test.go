@@ -45,14 +45,20 @@ func TestNavMainListCarriesLoreAndUsage(t *testing.T) {
 	}
 }
 
-func TestNavRecentsListsThirtyAndLinksToBoard(t *testing.T) {
+// Recents is the ten newest runs and ideas, open or finished; standing
+// registrations (chores, intents) stay off it.
+func TestNavRecentsListsTenRunsAndIdeasAndLinksToBoard(t *testing.T) {
 	now := time.Now()
-	var rows []dash.Row
-	for i := 39; i >= 0; i-- {
-		rows = append(rows, dash.Row{Project: "alpha", Run: fmt.Sprintf("r%02d", i), Bucket: dash.BucketCompletedRuns, When: now.Add(-time.Duration(i) * time.Minute)})
+	buckets := []dash.Bucket{dash.BucketActiveRuns, dash.BucketBacklog, dash.BucketCompletedRuns}
+	rows := []dash.Row{
+		{Project: "alpha", Run: "chore", Bucket: dash.BucketChores, When: now.Add(time.Minute)},
+		{Project: "alpha", Run: "intent", Bucket: dash.BucketIntents, When: now.Add(time.Minute)},
+	}
+	for i := 19; i >= 0; i-- {
+		rows = append(rows, dash.Row{Project: "alpha", Run: fmt.Sprintf("r%02d", i), Bucket: buckets[i%3], When: now.Add(-time.Duration(i) * time.Minute)})
 	}
 	var newest []string
-	for i := range 30 {
+	for i := range 10 {
 		newest = append(newest, fmt.Sprintf(">alpha/r%02d<", i))
 	}
 	boardLink := regexp.MustCompile(`^\s*<a\b[^>]*\s+href="/"[^>]*>View All</a>\s*$`)
@@ -62,7 +68,7 @@ func TestNavRecentsListsThirtyAndLinksToBoard(t *testing.T) {
 		want []string
 	}{
 		{name: "populated", rows: rows, want: newest},
-		{name: "empty", want: []string{">No runs yet<"}},
+		{name: "empty", want: []string{">Nothing yet<"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newTestServer(t, Options{Root: t.TempDir(),

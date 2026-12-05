@@ -22,8 +22,9 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 )
 
-// recentCount caps the nav's Recents list. View All opens the Board.
-const recentCount = 30
+// recentCount caps the nav's Recents list: runs and ideas, newest first.
+// View All opens the Board.
+const recentCount = 10
 
 // pageMeta is what a page tells the shell about itself.
 type pageMeta struct {
@@ -161,7 +162,8 @@ func (s *Server) buildNav(now time.Time, rows []dash.Row) navVM {
 	}
 	var recent []dash.Row
 	for _, r := range rows {
-		if r.Bucket == dash.BucketActiveRuns || r.Bucket == dash.BucketCompletedRuns {
+		switch r.Bucket {
+		case dash.BucketActiveRuns, dash.BucketBacklog, dash.BucketCompletedRuns:
 			recent = append(recent, r)
 		}
 	}
