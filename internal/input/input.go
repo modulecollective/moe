@@ -299,7 +299,7 @@ func Add(root, projectID, runID, text string) (Entry, error) {
 func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Origin) (Entry, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return Entry{}, refusal.Mark(fmt.Errorf("%w: note has no text", ErrEmpty))
+		return Entry{}, refusal.Mark(fmt.Errorf("%w: input has no text", ErrEmpty))
 	}
 	bound, err := bindNoteOrigin(origin, projectID, runID, text)
 	if err != nil {

@@ -513,10 +513,10 @@ func ciRepairKickoff(p ownedPRChecks) string {
 }
 
 // followUpLabel names a PR follow-up in its log lines: a CI repair when
-// the PR has a current failure, else the ride of an operator note.
+// the PR has a current failure, else the ride of operator input.
 func followUpLabel(p ownedPRChecks) string {
 	if p.actionable() {
 		return "CI repair"
 	}
-	return "note follow-up"
+	return "input follow-up"
 }

@@ -145,11 +145,11 @@ blocking canvas, re-dispatch review, and repeat until review passes, the
 reviewer escalates, or the run's journal holds ten review turns. To escalate,
 the reviewer sets `"escalate":true` on a blocked gate and gives a short
 plain-text `"reason"` naming the blocker or decision. On escalation or at the
-cap, MoE parks and files a question beginning `Review stopped:`. It gives
-the reviewer's reason on one line when supplied, a generic escalation reason
-for older gates, or the review cap. Read the question on the run page, the
-**Input** page or in `moe input list`. Any note releases one more review
-turn. You can also kick the run back by hand or close it.
+cap, MoE parks and files a question beginning `Review stopped:`. It gives the
+reviewer's reason on one line when supplied, a generic escalation reason for
+older gates, or the review cap. Read the question on the run page, the **Input**
+page or in `moe input list`. Any input releases one more review turn. You can
+also kick the run back by hand or close it.
 
 Open the review canvas with `moe sdlc cat <project>/<run> review` for
 supporting evidence in **Findings** and **Rounds**. **Rounds** records
@@ -298,11 +298,11 @@ Select **chat** (`/chat`) on the web dashboard. It holds one conversation across
 projects through `moe serve`.
 
 Ask about current work or a project's guidance and source. With an explicit
-request in your current message, you can file an idea, leave a note on a run,
-answer an open question, skip a named chore, record a lore or knowledge entry,
-or recover a stopped session. Each request grants permission for the work you
-named, including putting work on the docket or taking it off. Project
-registration, standing policy changes and machine maintenance stay in the CLI.
+request in your current message, you can file an idea, give a run input, skip a
+named chore, record a lore or knowledge entry, or recover a stopped session.
+Each request grants permission for the work you named, including putting work on
+the docket or taking it off. Project registration, standing policy changes and
+machine maintenance stay in the CLI.
 
 A **design** handoff stops after design. A **build** handoff goes through build
 and review and stops before push. An explicit **ship** request lets the run go
@@ -618,18 +618,18 @@ project's, slip past it. Act on it, move another entry above it, or take it
 off. A pushed run stays on the docket until its PR merges or closes; as the
 head, it holds the docket until then.
 
-The floor is what holds a run whatever its place: an open session or live
-owner on it, an operator hold or handoff, a review loop that stopped and asked,
-a quota retry not yet due, the reap's tombstone after a dead turn (below), an
-open PR of another run in its project, and a stage that closed with its gate
-blocked. The journal preserves a gate park across restarts. A note or edit on
-the run committed after the blocked turn releases it for one more turn; journal
-order decides, so a note in the turn's own second counts. moe's own bookkeeping
-does not count, whoever typed the command that wrote it: a harvest, the
-delivery of input to a turn, a conversation launch receipt, an owner settling a
-control request, a stage's archived diagnostic. A design parked on a
-prerequisite it filed also resumes when that prerequisite settles. See
-[prerequisite filings](#chores-reviews-and-a-red-branch).
+The floor is what holds a run whatever its place: an open session or live owner
+on it, an operator hold or handoff, a review loop that stopped and asked, a
+quota retry not yet due, the reap's tombstone after a dead turn (below), an open
+PR of another run in its project, and a stage that closed with its gate blocked.
+The journal preserves a gate park across restarts. Input or an edit on the run
+committed after the blocked turn releases it for one more turn; journal order
+decides, so input in the turn's own second counts. moe's own bookkeeping does
+not count, whoever typed the command that wrote it: a harvest, the delivery of
+input to a turn, a conversation launch receipt, an owner settling a control
+request, a stage's archived diagnostic. A design parked on a prerequisite it
+filed also resumes when that prerequisite settles. See [prerequisite
+filings](#chores-reviews-and-a-red-branch).
 
 Promotion of a picked idea allocates a new SDLC run ID and seeds its design
 from the idea canvas. Promoting a docketed idea, picked or by hand, rewrites
@@ -693,20 +693,20 @@ for the run when the run is not an entry either.
 
 ### Prose, both directions
 
-Leave a note in **operator input** on the run's web page or use
-`moe input add`. In-progress and pushed runs accept notes, and the next agent
-turn receives them verbatim. Open ideas also accept notes and carry undelivered
-notes to the destination run on promotion. Closed, merged, and promoted records
-refuse new input.
+Give a run input in the **Input** section of its web page or with
+`moe input add`. In-progress and pushed runs accept input, and the next agent
+turn receives it verbatim. Open ideas also accept input and carry unread input
+to the destination run on promotion. Closed, merged, and promoted records refuse
+new input.
 
 ```
 moe input add moe/change-auth-defaults "The failing test is a known flake — skip it and ship."
 moe input add moe/change-auth-defaults          # no text: reads stdin
 ```
 
-Saving a note writes one journal commit. It can release a [gate
-park](#the-walk) or license another [CI repair](#the-heartbeat). The next
-docket walk picks up eligible work.
+Saving input writes one journal commit. It can release a [gate park](#the-walk)
+or license another [CI repair](#the-heartbeat). The next docket walk picks up
+eligible work.
 
 The Board marks a run with input no turn has read yet **Unread input**. Input
 reaches exactly one successful turn, then lives on the run page as saved
@@ -819,12 +819,12 @@ stop after claiming parks the repair. So does a worker that stops before
 recording the repair's outcome, whatever its stage reached. Quota deferral
 before the claim spends nothing. A failed push still spends the claim.
 
-At exhaustion the docket shows **waiting for operator input**. Use
-`moe input add <project>/<run>` to authorize another claim after exhaustion or a
-repair park. The claim spends its unused input IDs together, even if delivery
-fails. A failure-driven claim authorized by a note still observes the delay and
-counts against the PR's total. A note-only follow-up spends its input IDs and
-leaves the CI count unchanged. Green CI can still go through the merge gate.
+At exhaustion the docket shows **waiting for operator input**. Use `moe input
+add <project>/<run>` to authorize another claim after exhaustion or a repair
+park. The claim spends its unused input IDs together, even if delivery fails. A
+failure-driven claim authorized by input still observes the delay and counts
+against the PR's total. An input-only follow-up spends its input IDs and leaves
+the CI count unchanged. Green CI can still go through the merge gate.
 
 The per-stage wait policy, its controls and exit codes are in [Subscription
 quota cooldown](reference.md#subscription-quota-cooldown). A ride whose stage
@@ -857,15 +857,14 @@ failures leave the session in place for inspection and recovery. The log
 names `moe session resolve` and `moe session abandon`.
 
 For an abandoned session, the tombstone is a brake as well as a record, and that
-is what keeps one refusal from costing a stage turn every tick: a headless
-stage that refuses because the work needs you can leave no committed canvas
-change, so with no brake a later walk could run the same stage again. While the
-note stands the floor holds the run. Any touch of your own on the run — a
-`moe input` note, an advance, anything else landing a journal commit the
-machine didn't stamp, other than moe's own [bookkeeping](#the-walk) — releases
-it for one retry, and opening a stage there clears it outright. If that retry
-refuses too, its fresh tombstone re-arms the hold: each thing you do buys one
-attempt and no more.
+is what keeps one refusal from costing a stage turn every tick: a headless stage
+that refuses because the work needs you can leave no committed canvas change, so
+with no brake a later walk could run the same stage again. While the tombstone
+stands the floor holds the run. Any touch of your own on the run — input, an
+advance, anything else landing a journal commit the machine didn't stamp, other
+than moe's own [bookkeeping](#the-walk) — releases it for one retry, and opening
+a stage there clears it outright. If that retry refuses too, its fresh tombstone
+re-arms the hold: each thing you do buys one attempt and no more.
 
 Claim-based recovery leaves operator sessions and sessions with unknown
 ownership alone. Separately, the heartbeat runs the same orphan rules as `moe
@@ -902,24 +901,24 @@ confirmed, MoE records the merge even when branch deletion is interrupted.
 Direct `moe sdlc push` and the push prompt's `m` and `p` choices keep
 foreground Git for longer transfers and credential entry.
 
-An unpaused heartbeat can merge an owned PR when its pushed run is on the
-docket and the project's standing route is `pr`. A one-off `--pr` in a
-project set to `merge` leaves the PR for you to merge. Every check must be
-successful, neutral or skipped, with at least one success, on two consecutive
-ticks. The PR and clone must both be at the head MoE last shipped. Drafts,
-conflicts, pending notes, open sessions, live owners and operator holds block
-automatic merge. MoE uses the first method the repository allows of rebase,
-squash and merge. A refusal shows in the entry's docket reason (`is not
-merged: GitHub refused the merge: …`) and retries after 30 minutes. Take the
-run off the docket and its PR waits for you.
+An unpaused heartbeat can merge an owned PR when its pushed run is on the docket
+and the project's standing route is `pr`. A one-off `--pr` in a project set to
+`merge` leaves the PR for you to merge. Every check must be successful, neutral
+or skipped, with at least one success, on two consecutive ticks. The PR and
+clone must both be at the head MoE last shipped. Drafts, conflicts, unread
+input, open sessions, live owners and operator holds block automatic merge. MoE
+uses the first method the repository allows of rebase, squash and merge. A
+refusal shows in the entry's docket reason (`is not merged: GitHub refused the
+merge: …`) and retries after 30 minutes. Take the run off the docket and its PR
+waits for you.
 
 To keep one PR open while its run stays on the docket, use `moe control
 hold-merge <project>/<run> --reason "Awaiting release sign-off"`. The reason
 defaults to “held by operator”. The hold survives new commits and serve
-restarts, and the run list and board show the reason. Notes can still reach
-follow-ups and CI repair can still ship to the same PR. A pending note on its
-own only holds the PR while delivery is pending. Manual merge and close on
-GitHub still reconcile normally.
+restarts, and the run list and board show the reason. Input can still reach
+follow-ups and CI repair can still ship to the same PR. Unread input on its own
+only holds the PR until a turn reads it. Manual merge and close on GitHub still
+reconcile normally.
 
 Use `moe control release-merge <project>/<run>` to let the next eligible tick
 merge. Both controls work with serve stopped. The web run page and shared chat

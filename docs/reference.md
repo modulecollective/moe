@@ -1050,7 +1050,7 @@ and opens the same exchange.
 
 Use `moe chat cat <project>/<run>` to read a historical project chat canvas or
 `moe chat log <project>/<run>` to read its transcript. Close and harvest are
-still available for those runs. To leave a note for a run, use `moe input add
+still available for those runs. To give a run input, use `moe input add
 <project>/<run>`.
 
 The pulse, project modes, idea tags and the `_cabinet` root project are gone;

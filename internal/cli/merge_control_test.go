@@ -64,7 +64,7 @@ func TestMergeControlHoldsAfterNoteDeliveryAndNewHead(t *testing.T) {
 	sc := mustBoardScan(t, f.root)
 	w := walkDocket(sc, []docket.Entry{{Project: "moe", Slug: "fix-ci"}}, []ownedPRChecks{p})
 	if pick := w.Picked(); pick == nil || !pick.Repair {
-		t.Fatalf("merge hold blocked the note follow-up: %+v", w.Items)
+		t.Fatalf("merge hold blocked the input follow-up: %+v", w.Items)
 	}
 	if _, err := claimCIRepair(f.root, p); err != nil {
 		t.Fatal(err)

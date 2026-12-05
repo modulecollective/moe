@@ -765,7 +765,7 @@ func TestNoteFollowUpShipsCloneAheadOfPR(t *testing.T) {
 				}
 				return
 			}
-			if code != exitParked || len(*pushes) != 0 || !strings.Contains(log.String(), "note follow-up: ready build left the branch at the PR head") {
+			if code != exitParked || len(*pushes) != 0 || !strings.Contains(log.String(), "input follow-up: ready build left the branch at the PR head") {
 				t.Fatalf("at head: code=%d pushes=%+v log=%s", code, *pushes, log.String())
 			}
 		})
