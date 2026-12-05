@@ -45,6 +45,9 @@ func TestRunPageRendersTheReapTombstone(t *testing.T) {
 		`Reaping alone does not establish the cause`,
 		`Session evidence`,
 		`until Git GC prunes it`,
+		// Name the brake: "the note" read as the operator's own input,
+		// whose section renders directly below the banner.
+		`while the reap's tombstone stands`,
 		`An operator touch on`,
 		`the thread releases it, and opening any stage here clears it outright`,
 	} {
@@ -52,7 +55,7 @@ func TestRunPageRendersTheReapTombstone(t *testing.T) {
 			t.Errorf("run page missing %q:\n%s", want, body)
 		}
 	}
-	for _, unwanted := range []string{"died", "crash", "timeout", "transcript survives"} {
+	for _, unwanted := range []string{"died", "crash", "timeout", "transcript survives", "the note stands"} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("run page claims %q:\n%s", unwanted, body)
 		}
