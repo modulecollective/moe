@@ -92,7 +92,7 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 	s, _ := docketServer(t, f, rows)
 	for _, path := range []string{"/", "/?live=1"} {
 		body := getBody(t, s, path)
-		assertInOrder(t, path, body, `<section id="docket" data-live>`, `<li class="row docket-other">`, `title="Not on the docket`, ">–</span>", "beta/other",
+		assertInOrder(t, path, body, `<section id="docket" data-live>`, `<li class="row docket-other"`, `title="Not on the docket`, ">–</span>", "beta/other",
 			`<ol class="rows docket-rows"`, "alpha/fix-it", "alpha/my-idea", "beta/shipped", `<section id="backlog"`, `<section id="completed"`)
 		if strings.Contains(body, `<section id="active"`) {
 			t.Errorf("%s still renders an Active section beside the Docket", path)
@@ -105,8 +105,8 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 			}
 		}
 		sec := htmlSection(t, body, `<section id="docket" data-live>`, "</section>")
-		if other := htmlSection(t, sec, `<li class="row docket-other">`, "</li>"); strings.Contains(other, "draggable") || strings.Contains(other, "data-ref") {
-			t.Errorf("%s an undocketed run drags like an entry:\n%s", path, other)
+		if other := htmlSection(t, sec, `<li class="row docket-other"`, "</li>"); !strings.Contains(other, `draggable="true" data-docket-add="beta/other"`) || strings.Contains(other, "data-ref") || strings.Contains(other, "<form") {
+			t.Errorf("%s an undocketed run should drag on as an add, with no button:\n%s", path, other)
 		}
 		for _, want := range []string{
 			`data-ref="alpha/fix-it"`, `href="/run/alpha/fix-it"`, `<span class="status-label">Next</span>`,
@@ -127,10 +127,10 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 		if n := strings.Count(sec, `name="action" value="rm"`); n != 3 {
 			t.Errorf("%s: %d Undocket forms, want one per entry", path, n)
 		}
-		if n := strings.Count(sec, `title="`+undocketTip+`">Undocket</button>`); n != 3 || strings.Contains(sec, ">Remove<") {
-			t.Errorf("%s: %d Undocket buttons, want one per entry and no Remove:\n%s", path, n, sec)
+		if n := strings.Count(sec, `<button class="docket-x" type="submit" title="`+undocketTip+`" aria-label="Undocket `); n != 3 || strings.Contains(sec, ">Remove<") || strings.Contains(sec, ">Undocket<") {
+			t.Errorf("%s: %d × buttons, want one per entry and no worded button:\n%s", path, n, sec)
 		}
-		for _, gone := range []string{`value="up"`, `value="down"`, "docket-add", `placeholder="project/slug"`} {
+		for _, gone := range []string{`value="up"`, `value="down"`, `class="docket-add"`, `placeholder="project/slug"`, ">Docket</button>"} {
 			if strings.Contains(sec, gone) {
 				t.Errorf("%s docket section still carries %q:\n%s", path, gone, sec)
 			}
@@ -171,17 +171,20 @@ func TestBoardActiveOnlyWithoutADocket(t *testing.T) {
 	empty := &docketFake{view: DocketView{Hash: "h0"}}
 	s, _ = docketServer(t, empty, nil)
 	sec := htmlSection(t, getBody(t, s, "/"), `<section id="docket" data-live>`, "</section>")
-	if !strings.Contains(sec, "The docket is empty") || strings.Contains(sec, "<form") {
+	// An empty docket keeps the hidden form, so the first entry can be
+	// dragged on; it has no other form.
+	if !strings.Contains(sec, "The docket is empty") || strings.Count(sec, "<form") != 1 || !strings.Contains(sec, `<form id="docket-move" method="post" action="/docket" hidden><input type="hidden" name="hash" value="h0">`) {
 		t.Errorf("empty docket section:\n%s", sec)
 	}
 }
 
-// Each Backlog row and each undocketed active run on the Board carries a
-// Docket button: one post of add with the docket's hash, back to the
-// Board. Completed rows do not, nor the project hub's rows, nor any row
-// when the docket has no backend or could not be read.
-func TestBoardBacklogRowsCarryADocketButton(t *testing.T) {
-	f := &docketFake{view: DocketView{Hash: "h1"}}
+// Each Backlog row and each undocketed active run on the Board drags onto
+// the Docket: it carries its ref for docket.js, which posts an add with
+// the docket's hash and the entry it lands before. Completed rows do not,
+// nor the project hub's rows, nor any row when the docket has no backend
+// or could not be read. No row carries a Docket button.
+func TestBoardBacklogRowsDragOntoTheDocket(t *testing.T) {
+	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{{Ref: "alpha/first", State: "next"}}}}
 	now := time.Now()
 	rows := []dash.Row{
 		{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: now},
@@ -190,44 +193,47 @@ func TestBoardBacklogRowsCarryADocketButton(t *testing.T) {
 		{Project: "beta", Run: "done", Bucket: dash.BucketCompletedRuns, When: now},
 	}
 	s, _ := docketServer(t, f, rows)
-	form := func(ref string) string {
-		return `<form class="row-docket" method="post" action="/docket"><input type="hidden" name="hash" value="h1"><input type="hidden" name="action" value="add"><input type="hidden" name="ref" value="` + ref + `"><button class="btn small" type="submit" title="` + docketTip + `">Docket</button></form>`
-	}
 	for _, path := range []string{"/", "/?live=1"} {
 		body := getBody(t, s, path)
 		backlog := htmlSection(t, body, `<section id="backlog"`, "</section>")
 		for _, ref := range []string{"alpha/my-idea", "beta/spark"} {
-			if !strings.Contains(backlog, form(ref)) {
-				t.Errorf("%s Backlog row %s lacks its Docket form:\n%s", path, ref, backlog)
+			if !strings.Contains(backlog, `<li class="row" draggable="true" data-docket-add="`+ref+`">`) {
+				t.Errorf("%s Backlog row %s does not drag onto the docket:\n%s", path, ref, backlog)
 			}
 		}
-		other := htmlSection(t, body, `<li class="row docket-other">`, "</li>")
-		if !strings.Contains(other, `<input type="hidden" name="hash" value="h1"><input type="hidden" name="action" value="add"><input type="hidden" name="ref" value="alpha/fix-it"><button class="btn small" type="submit" title="`+docketTip+`">Docket</button>`) {
-			t.Errorf("%s undocketed active run lacks its Docket form:\n%s", path, other)
+		if strings.Contains(backlog, "<form") || strings.Contains(backlog, ">Docket<") {
+			t.Errorf("%s Backlog rows still carry a Docket button:\n%s", path, backlog)
 		}
-		if sec := htmlSection(t, body, `<section id="completed"`, "</section>"); strings.Contains(sec, "row-docket") {
-			t.Errorf("%s completed rows carry a Docket form:\n%s", path, sec)
+		if other := htmlSection(t, body, `<li class="row docket-other"`, "</li>"); !strings.Contains(other, `data-docket-add="alpha/fix-it"`) {
+			t.Errorf("%s undocketed active run does not drag onto the docket:\n%s", path, other)
+		}
+		if sec := htmlSection(t, body, `<section id="completed"`, "</section>"); strings.Contains(sec, "data-docket-add") {
+			t.Errorf("%s completed rows drag onto the docket:\n%s", path, sec)
+		}
+		if !strings.Contains(body, `<form id="docket-move" method="post" action="/docket" hidden><input type="hidden" name="hash" value="h1"><input type="hidden" name="action" value="move">`) {
+			t.Errorf("%s lacks the form a drop posts through", path)
 		}
 	}
-	rr := postDocket(t, s, url.Values{"hash": {"h1"}, "action": {"add"}, "ref": {"beta/spark"}})
+	// docket.js posts the add through the hidden form with where it landed.
+	rr := postDocket(t, s, url.Values{"hash": {"h1"}, "action": {"add"}, "ref": {"beta/spark"}, "before": {"alpha/first"}})
 	if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/" {
-		t.Fatalf("Backlog Docket post: %d → %q", rr.Code, rr.Header().Get("Location"))
+		t.Fatalf("dropped add post: %d → %q", rr.Code, rr.Header().Get("Location"))
 	}
-	if len(f.ops) != 1 || f.ops[0] != (DocketOp{Action: "add", Ref: "beta/spark"}) {
+	if len(f.ops) != 1 || f.ops[0] != (DocketOp{Action: "add", Ref: "beta/spark", Before: "alpha/first"}) {
 		t.Fatalf("forwarded %+v", f.ops)
 	}
-	if hub := getBody(t, s, "/projects/beta"); strings.Contains(hub, "row-docket") {
-		t.Errorf("the project hub's Backlog carries a Docket form:\n%s", hub)
+	if hub := getBody(t, s, "/projects/beta"); strings.Contains(hub, "data-docket-add") {
+		t.Errorf("the project hub's Backlog drags onto a docket it does not show:\n%s", hub)
 	}
 
 	f.readErr = errors.New("unreadable")
-	if body := getBody(t, s, "/"); strings.Contains(body, "row-docket") || strings.Contains(body, `value="add"`) {
-		t.Errorf("a docket read error still offers Docket buttons:\n%s", body)
+	if body := getBody(t, s, "/"); strings.Contains(body, "data-docket-add") || strings.Contains(body, "docket-move") {
+		t.Errorf("a docket read error still offers dragging:\n%s", body)
 	}
 	bare := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
 		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 2, 1, nil, nil }})
-	if body := getBody(t, bare, "/"); strings.Contains(body, "row-docket") {
-		t.Errorf("a board without a docket backend offers Docket buttons:\n%s", body)
+	if body := getBody(t, bare, "/"); strings.Contains(body, "data-docket-add") {
+		t.Errorf("a board without a docket backend offers dragging:\n%s", body)
 	}
 }
 
@@ -357,8 +363,8 @@ func TestRunPagesWithRetiredLineageRender(t *testing.T) {
 	getBody(t, s, "/run/alpha/pulse-old")
 }
 
-// Docket rows have a drop-after indicator and give their buttons a
-// separate grid column on wide screens.
+// Docket rows have a drop-after indicator and give their × a narrow grid
+// column of their own at every width.
 func TestDocketRowStyles(t *testing.T) {
 	scopes := cssScopes(t, "style.css")
 	top := scopes[""]
@@ -371,16 +377,17 @@ func TestDocketRowStyles(t *testing.T) {
 	if r, ok := hasSelector(top, ".docket-rows .docket-row"); !ok || !strings.Contains(r.Body, "display: grid") {
 		t.Errorf("docket rows should be a grid: %+v", r)
 	}
-	found := false
-	for _, r := range scopes["(min-width: 48rem)"] {
-		for _, sel := range r.Selectors {
-			if sel == ".docket-actions" && strings.Contains(r.Body, "grid-column: 3") {
-				found = true
-			}
+	if r, ok := hasSelector(top, ".docket-actions"); !ok || !strings.Contains(r.Body, "grid-column: 3") {
+		t.Errorf("the docket's × should take the third column: %+v", r)
+	}
+	width := ""
+	for _, r := range top {
+		if _, w, ok := strings.Cut(r.Body, "--actions-w: "); ok {
+			width, _, _ = strings.Cut(w, ";")
 		}
 	}
-	if !found {
-		t.Error("on a wide screen the docket buttons should take the third column")
+	if width != "1.75rem" {
+		t.Errorf("the action column every board row reserves should fit a ×, not a button: %q", width)
 	}
 }
 

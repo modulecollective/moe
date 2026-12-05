@@ -198,10 +198,11 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 	if gittest.HeadSHA(t, root) != head {
 		t.Fatal("a refused post committed")
 	}
-	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "add", Ref: "beta/c"}); err != nil {
+	// A row dragged onto the Board's docket is added where it was dropped.
+	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "add", Ref: "beta/c", Before: "moe/a"}); err != nil {
 		t.Fatal(err)
 	}
-	if doc, _ := docket.Read(root); string(doc.Body) != "moe/b\nmoe/a\nbeta/c\n" {
+	if doc, _ := docket.Read(root); string(doc.Body) != "moe/b\nbeta/c\nmoe/a\n" {
 		t.Fatalf("after add: %q", doc.Body)
 	}
 	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: beta/c")

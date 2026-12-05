@@ -582,19 +582,20 @@ unsupported workflows. Errors include line numbers.
 
 On the web, the Board's Docket section leads the page and shows each active
 run once. Active runs not on the docket come first, a dash in place of a
-position and a **Docket** button to put them on. Each entry follows on one line
-with its board row's stage and age. Its status is the run's own word when it
-has one. Otherwise the first entry reads **Next** when the next ride starts it,
-or **Needs you** with `stuck` when it cannot move (the reason shows on hover),
-and every entry below it reads **Queued**. A docketed idea or pushed run shows
-only on its entry. The Board has no Active section unless the docket cannot be
-read; a project page keeps its own. Finished runs and ideas sit under
-**Closed**. Drag an entry to reorder it, which needs JavaScript (without it,
-`moe docket edit`); its **Undocket** button takes it off. Each Backlog idea on
-the Board and each run or idea page carries a **Docket** button, the page's
-turning to **Undocket** once it is on. The [MoE conversation](#moe-conversation)
-can list, add and remove entries; editing the whole file and riding stay with
-you and the clock.
+position. Each entry follows on one line with its board row's stage and age.
+Its status is the run's own word when it has one. Otherwise the first entry
+reads **Next** when the next ride starts it, or **Needs you** with `stuck`
+when it cannot move (the reason shows on hover), and every entry below it
+reads **Queued**. A docketed idea or pushed run shows only on its entry. The
+Board has no Active section unless the docket cannot be read; a project page
+keeps its own. Finished runs and ideas sit under **Closed**. With JavaScript,
+drag an entry to reorder it, and drag an undocketed run or a Backlog idea onto
+the section to docket it where you drop it; an entry's **×** takes it off.
+Each run or idea page carries a **Docket** button, turning to **Undocket**
+once it is on, which works without JavaScript and wherever dragging does not.
+`moe docket edit` does the rest. The [MoE conversation](#moe-conversation) can
+list, add and remove entries; editing the whole file and riding stay with you
+and the clock.
 
 ### The walk
 

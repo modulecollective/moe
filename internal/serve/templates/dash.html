@@ -31,13 +31,12 @@
   {{with .Notice}}<p class="docket-notice" role="status">{{.}}</p>{{end}}
   {{with .Error}}<p class="docket-notice failed" role="alert">{{.}}</p>{{end}}
   {{if .Others}}<ul class="rows docket-rows docket-others">{{range $row := .Others}}
-    <li class="row docket-other">
-      <span class="docket-pos" title="Not on the docket: it runs when you start it">–</span>
+    <li class="row docket-other"{{with .DocketHash}} draggable="true" data-docket-add="{{$row.Project}}/{{$row.Run}}"{{end}}>
+      <span class="docket-pos" title="Not on the docket: drag it onto the list to docket it">–</span>
       <div class="docket-main">
         <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
         {{template "rowbody" .}}
       </div>
-      <span class="docket-actions">{{with .DocketHash}}<form method="post" action="/docket"><input type="hidden" name="hash" value="{{.}}"><input type="hidden" name="action" value="add"><input type="hidden" name="ref" value="{{$row.Project}}/{{$row.Run}}"><button class="btn small" type="submit" title="{{tip "docket"}}">Docket</button></form>{{end}}</span>
     </li>{{end}}
   </ul>{{end}}
   {{if .Entries}}<ol class="rows docket-rows" data-hash="{{.Hash}}">{{range .Entries}}
@@ -48,10 +47,10 @@
         {{with .Row}}{{template "rowbody" .}}{{end}}
       </div>
       <span class="docket-actions">
-        <form method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="rm"><input type="hidden" name="ref" value="{{.Ref}}"><button class="btn small danger" type="submit" title="{{tip "undocket"}}">Undocket</button></form>
+        <form method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="rm"><input type="hidden" name="ref" value="{{.Ref}}"><button class="docket-x" type="submit" title="{{tip "undocket"}}" aria-label="Undocket {{.Ref}}">×</button></form>
       </span>
     </li>{{end}}
   </ol>
-  <form id="docket-move" method="post" action="/docket" hidden><input type="hidden" name="hash" value="{{.Hash}}"><input type="hidden" name="action" value="move"><input type="hidden" name="ref" value=""><input type="hidden" name="before" value=""></form>
   {{else}}<p class="empty">The docket is empty — the machine starts nothing.</p>{{end}}
+  {{with .Hash}}<form id="docket-move" method="post" action="/docket" hidden><input type="hidden" name="hash" value="{{.}}"><input type="hidden" name="action" value="move"><input type="hidden" name="ref" value=""><input type="hidden" name="before" value=""></form>{{end}}
 </section>{{end}}

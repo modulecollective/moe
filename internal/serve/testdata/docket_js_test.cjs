@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { dropBefore, moveTarget, install } = require('../static/docket.js');
+const { dropBefore, moveTarget, dropTarget, install } = require('../static/docket.js');
 
 test('the drop point is the first row whose midpoint is below the pointer, else the end', () => {
   const rows = [{ ref: 'a', top: 100, height: 40 }, { ref: 'b', top: 140, height: 40 }, { ref: 'c', top: 180, height: 40 }];
@@ -11,6 +11,15 @@ test('the drop point is the first row whose midpoint is below the pointer, else 
   assert.equal(dropBefore(rows, 201), '');
   assert.equal(dropBefore(rows, 900), '');
   assert.equal(dropBefore([], 0), '');
+});
+
+test('an add lands where it is released; a move only when the order changes', () => {
+  const refs = ['a/1', 'a/2'];
+  assert.equal(dropTarget(refs, { ref: 'b/9', add: true }, 'a/2'), 'a/2');
+  assert.equal(dropTarget(refs, { ref: 'b/9', add: true }, ''), '');
+  assert.equal(dropTarget([], { ref: 'b/9', add: true }, ''), '');
+  assert.equal(dropTarget(refs, { ref: 'a/1', add: false }, 'a/2'), null);
+  assert.equal(dropTarget(refs, { ref: 'a/2', add: false }, 'a/1'), 'a/1');
 });
 
 test('a drop that leaves the order unchanged posts nothing', () => {
@@ -26,32 +35,39 @@ test('a drop that leaves the order unchanged posts nothing', () => {
 
 // A hand-rolled document: a #docket section holding a heading, rows with
 // data-ref and known boxes (40px each from y=100), and the hidden move form
-// whose inputs record their values; one element outside the section. The
-// script installs delegated listeners.
+// whose inputs record their values; a Backlog row carrying data-docket-add
+// and one element outside the section. The script installs delegated
+// listeners.
+function classList() {
+  const classes = new Set();
+  return { add: c => classes.add(c), remove: (...cs) => cs.forEach(c => classes.delete(c)), has: c => classes.has(c) };
+}
+
 function stubDoc(refs) {
   const listeners = {};
   const submitted = [];
-  const inputs = { ref: { value: '' }, before: { value: '' } };
+  const inputs = { action: { value: 'move' }, ref: { value: '' }, before: { value: '' } };
   const form = {
     querySelector: sel => inputs[/name="(\w+)"/.exec(sel)[1]],
-    submit: () => submitted.push({ ref: inputs.ref.value, before: inputs.before.value }),
+    submit: () => submitted.push({ action: inputs.action.value, ref: inputs.ref.value, before: inputs.before.value }),
   };
-  const section = { closest: sel => (sel === '#docket' ? section : null) };
+  const section = { classList: classList(), closest: sel => (sel === '#docket' ? section : null) };
   const heading = { closest: sel => (sel === '#docket' ? section : null) };
   const outside = { closest: () => null };
+  const idea = { dataset: { docketAdd: 'beta/idea' }, classList: classList() };
+  idea.closest = sel => (sel.includes('[data-docket-add]') ? idea : null);
   const rows = refs.map((ref, i) => {
-    const classes = new Set();
     const row = {
       dataset: { ref },
-      classList: { add: c => classes.add(c), remove: (...cs) => cs.forEach(c => classes.delete(c)), has: c => classes.has(c) },
+      classList: classList(),
       getBoundingClientRect: () => ({ top: 100 + i * 40, height: 40 }),
     };
-    row.closest = sel => (sel === '.docket-row' ? row : sel === '#docket' ? section : null);
+    row.closest = sel => (sel.includes('.docket-row') ? row : sel === '#docket' ? section : null);
     return row;
   });
   const doc = {
     addEventListener: (type, fn) => { listeners[type] = fn; },
-    getElementById: id => (id === 'docket-move' ? form : null),
+    getElementById: id => (id === 'docket-move' ? form : id === 'docket' ? section : null),
     querySelectorAll: sel => {
       if (sel === '.docket-row') return rows;
       if (sel.startsWith('.docket-row.drop-')) return rows.filter(r => r.classList.has('drop-before') || r.classList.has('drop-after'));
@@ -63,8 +79,33 @@ function stubDoc(refs) {
     listeners[type](ev);
     return ev;
   };
-  return { doc, rows, section, heading, outside, submitted, fire };
+  return { doc, rows, section, heading, outside, idea, submitted, fire };
 }
+
+test('a Backlog idea dropped between two entries is added there', () => {
+  const { doc, rows, idea, submitted, fire } = stubDoc(['a', 'b']);
+  install(doc);
+  fire('dragstart', idea, { dataTransfer: { setData() {} } });
+  assert.ok(idea.classList.has('dragging'));
+  fire('dragover', rows[0], { clientY: 130 });
+  assert.ok(rows[1].classList.has('drop-before'));
+  fire('drop', rows[0], { clientY: 130 });
+  assert.deepEqual(submitted, [{ action: 'add', ref: 'beta/idea', before: 'b' }]);
+  fire('dragend', idea, {});
+  assert.ok(!idea.classList.has('dragging'));
+});
+
+test('an idea dropped on an empty docket is its first entry', () => {
+  const { doc, section, idea, submitted, fire } = stubDoc([]);
+  install(doc);
+  fire('dragstart', idea, {});
+  const over = fire('dragover', section, { clientY: 50 });
+  assert.ok(over.prevented);
+  assert.ok(section.classList.has('drop-target'), 'the empty section shows it takes the drop');
+  fire('drop', section, { clientY: 50 });
+  assert.deepEqual(submitted, [{ action: 'add', ref: 'beta/idea', before: '' }]);
+  assert.ok(!section.classList.has('drop-target'));
+});
 
 test('releasing below the last row, over the section but no row, moves to the end', () => {
   const { doc, rows, section, submitted, fire } = stubDoc(['a', 'b', 'c']);
@@ -77,7 +118,7 @@ test('releasing below the last row, over the section but no row, moves to the en
   assert.ok(!rows[2].classList.has('drop-before'));
   const drop = fire('drop', section, { clientY: 230 });
   assert.ok(drop.prevented);
-  assert.deepEqual(submitted, [{ ref: 'a', before: '' }]);
+  assert.deepEqual(submitted, [{ action: 'move', ref: 'a', before: '' }]);
   assert.ok(!rows[2].classList.has('drop-after'), 'the indicator clears on drop');
 });
 
@@ -89,7 +130,7 @@ test('releasing above the first row, over the heading, moves to the head', () =>
   assert.ok(over.prevented);
   assert.ok(rows[0].classList.has('drop-before'));
   fire('drop', heading, { clientY: 60 });
-  assert.deepEqual(submitted, [{ ref: 'c', before: 'a' }]);
+  assert.deepEqual(submitted, [{ action: 'move', ref: 'c', before: 'a' }]);
 });
 
 test('releasing between two rows goes between them; one indicator at a time', () => {
@@ -102,7 +143,7 @@ test('releasing between two rows goes between them; one indicator at a time', ()
   assert.ok(!rows[0].classList.has('drop-before'));
   assert.ok(rows[1].classList.has('drop-before'));
   fire('drop', rows[0], { clientY: 130 });
-  assert.deepEqual(submitted, [{ ref: 'c', before: 'b' }]);
+  assert.deepEqual(submitted, [{ action: 'move', ref: 'c', before: 'b' }]);
 });
 
 test('a drop back in its own place, outside the section, or with no drag submits nothing', () => {

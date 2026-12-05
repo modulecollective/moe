@@ -174,10 +174,10 @@
     <button class="btn primary" type="submit" title="{{tip "answer"}}">Answer</button>
   </form>{{end}}
 
-{{define "runrow"}}<li class="row">
+{{/* A Board Backlog row carries DocketHash: it drags onto the Docket. */}}
+{{define "runrow"}}<li class="row"{{with .DocketHash}} draggable="true" data-docket-add="{{$.Project}}/{{$.Run}}"{{end}}>
   <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
   {{template "rowbody" .}}
-  {{with .DocketHash}}<form class="row-docket" method="post" action="/docket"><input type="hidden" name="hash" value="{{.}}"><input type="hidden" name="action" value="add"><input type="hidden" name="ref" value="{{$.Project}}/{{$.Run}}"><button class="btn small" type="submit" title="{{tip "docket"}}">Docket</button></form>{{end}}
 </li>{{end}}
 
 {{/* A board row's note and meta, after its slug: the bucket rows and the

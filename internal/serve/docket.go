@@ -29,8 +29,8 @@ type DocketEntryView struct {
 }
 
 // DocketOp is one web post against the docket. Action is add, rm or move.
-// move places Ref before Before ("" for the end); add appends, and leaves
-// an entry already there in place.
+// add and move place Ref before Before ("" for the end); an add without
+// Before leaves an entry already there in place.
 type DocketOp struct {
 	Action string
 	Ref    string

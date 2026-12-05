@@ -275,11 +275,11 @@ section { margin-top: 1.75rem; }
 .row .note a { color: inherit; text-decoration: underline; text-decoration-color: var(--hairline); }
 /* A row's status block is a column: one fixed width, its dot at the left
    edge, stage and age in fixed slots after the words. On a narrow screen it
-   takes the line under the slug; on a wide one it sits against a fixed
-   button column every board row reserves, buttons or not. So the dots line
-   up down a table and across the Board's tables. A row's note (lineage, a
+   takes the line under the slug; on a wide one it sits against the narrow
+   column the Docket's × takes, which every board row reserves. So the dots
+   line up down a table and across the Board's tables. A row's note (lineage, a
    PR number, reopen?) takes its own line below. */
-:root { --meta-w: 24rem; --actions-w: 12.5rem; }
+:root { --meta-w: 24rem; --actions-w: 1.75rem; }
 .row .slug { flex-basis: 100%; }
 .row .row-meta { margin-left: auto; display: flex; gap: .6rem; align-items: baseline; color: var(--muted); font-size: .8rem; flex: 1 1 0; min-width: 0; }
 .row .row-meta .status-parts { display: flex; flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
@@ -287,12 +287,10 @@ section { margin-top: 1.75rem; }
 .row .row-meta .run-stage { flex: none; width: 13ch; overflow-wrap: anywhere; }
 .row .row-meta time { flex: none; min-width: 3.5ch; text-align: right; }
 .row time { color: var(--muted); font-size: .8rem; white-space: nowrap; }
-.row .row-docket { margin: 0; }
 @media (min-width: 48rem) {
   .row .slug { flex-basis: auto; }
   .row .row-meta { order: 3; flex: 0 0 var(--meta-w); }
-  .row .row-docket { order: 4; flex: 0 0 var(--actions-w); display: flex; justify-content: flex-end; }
-  section > .rows > .row:not(:has(> .row-docket)) > .row-meta { margin-right: calc(var(--actions-w) + .75rem); }
+  section > .rows > .row > .row-meta { margin-right: calc(var(--actions-w) + .75rem); }
 }
 /* Stacked rows (lore): a sentence-long title on its own line, the note full
    width under it at every width. */
@@ -456,16 +454,18 @@ form.stack button[type=submit] { justify-self: start; }
 
 
 /* Docket. Each entry is a grid: its position; one line of ref, state and
-   the row's own note and meta, laid out by the .row rules as
-   a board row is; then its buttons, under the text on a narrow screen and
-   in their own column on a wide one. Active runs not on the docket sit
-   above the entries on the same grid, a dash for their position, and do
-   not drag. The section's bottom padding is the drop target for "after
+   the row's own note and meta, laid out by the .row rules as a board row
+   is; then its ×. Active runs not on the docket sit above the entries on
+   the same grid, a dash for their position. Dragging an entry reorders
+   it; dragging one of those runs or a Backlog idea onto the section
+   dockets it. The section's bottom padding is the drop target for "after
    the last entry". */
 #docket { padding-bottom: 1rem; }
+#docket.drop-target { outline: 1px dashed var(--muted); outline-offset: .25rem; border-radius: var(--r-sm); }
 .docket-rows { list-style: none; }
-.docket-rows .docket-row, .docket-rows .docket-other { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); align-items: baseline; gap: .35rem .75rem; }
-.docket-rows .docket-row { cursor: grab; }
+.docket-rows .docket-row, .docket-rows .docket-other { display: grid; grid-template-columns: 1.5em minmax(0, 1fr) var(--actions-w); align-items: baseline; gap: .35rem .75rem; }
+.docket-rows .docket-row, [data-docket-add] { cursor: grab; }
+[data-docket-add].dragging { opacity: .5; }
 /* The undocketed runs and the entries are two lists; the line between
    them is the one a row's last-child rule drops. */
 .docket-others:has(+ .docket-rows) > .row:last-child { border-bottom: 1px solid var(--hairline); }
@@ -474,11 +474,9 @@ form.stack button[type=submit] { justify-self: start; }
 .docket-row.drop-after { box-shadow: inset 0 -2px 0 var(--fg); }
 .docket-pos { color: var(--muted); }
 .docket-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .75rem; min-width: 0; }
-.docket-actions { grid-column: 2; display: inline-flex; flex-wrap: wrap; gap: .25rem; }
+.docket-actions { grid-column: 3; justify-self: end; display: inline-flex; }
 .docket-actions form { display: inline; margin: 0; }
-@media (min-width: 48rem) {
-  .docket-rows .docket-row, .docket-rows .docket-other { grid-template-columns: 1.5em minmax(0, 1fr) var(--actions-w); }
-  .docket-actions { grid-column: 3; justify-self: end; }
-}
+.docket-x { font: inherit; font-size: 1.1rem; line-height: 1; color: var(--muted); background: none; border: 0; border-radius: var(--r-sm); padding: .1rem .4rem; cursor: pointer; }
+.docket-x:hover, .docket-x:focus-visible { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--bg)); }
 .docket-notice { font-size: .9rem; }
 .docket-notice.failed { color: var(--warn); }

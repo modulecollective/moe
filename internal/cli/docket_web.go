@@ -57,7 +57,7 @@ func docketWebEdit(op serve.DocketOp, e docket.Entry) (func([]docket.Entry) ([]d
 	key := e.Key()
 	switch op.Action {
 	case "add":
-		return func(cur []docket.Entry) ([]docket.Entry, error) { return docketPlace(cur, e, "") }, "Docket: add " + e.String(), nil
+		return func(cur []docket.Entry) ([]docket.Entry, error) { return docketPlace(cur, e, op.Before) }, "Docket: add " + e.String(), nil
 	case "rm":
 		return func(cur []docket.Entry) ([]docket.Entry, error) { return docketRemove(cur, key) }, "Docket: remove " + key, nil
 	case "move":
