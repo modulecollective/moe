@@ -184,9 +184,11 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
   }
   html.js.nav-open .nav { transform: none; visibility: visible; box-shadow: 0 0 40px rgb(0 0 0 / .25); }
   html.js .nav-close { display: inline-grid; }
-  /* New idea lives at the bar's right edge, so the Board's title stands
-     alone instead of sharing its row with a button. */
-  .topbar-new { margin-left: auto; color: var(--accent); }
+  /* Menu at the left edge, New idea at the right, the wordmark centred
+     between them (the two buttons are the same width). New idea lives here
+     so the Board's title stands alone instead of sharing its row. */
+  html.js .topbar .wordmark { margin-inline: auto; }
+  .topbar-new { color: var(--accent); }
   html.js .board-actions { display: none; }
   /* Below about 23rem of viewport the drawer and the top bar are narrower
      than the wordmark plus their button, so its type follows the viewport. */
@@ -289,16 +291,18 @@ section { margin-top: 1.75rem; }
 .row .row-meta .status-parts { display: flex; flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
 .row .row-meta .status { flex: 1 1 auto; min-width: 0; }
 .row .row-meta .run-stage { flex: none; width: 13ch; overflow-wrap: anywhere; }
-/* A row's badges sit just left of its meta column, outside it, so the dot,
-   word, stage and age line up down the table whatever a row carries. */
-.row .row-badges { display: inline-flex; flex-wrap: wrap; gap: .3rem; margin-left: auto; align-self: center; }
-.row .row-badges + .row-meta { margin-left: 0; }
+/* A row's badges sit outside its meta column, so the dot, word, stage and
+   age line up down the table whatever a row carries: on a phone on their
+   own line under the meta, on wide screens just left of it. */
+.row .row-badges { display: inline-flex; flex-wrap: wrap; gap: .3rem; flex-basis: 100%; order: 4; }
+.row .status-label { white-space: nowrap; }
 .row .row-meta time { flex: none; min-width: 3.5ch; text-align: right; }
 .row time { color: var(--muted); font-size: .8rem; white-space: nowrap; }
 @media (min-width: 48rem) {
   .row .slug { flex-basis: auto; }
   .row .row-meta { order: 3; flex: 0 0 var(--meta-w); }
-  .row .row-badges { order: 3; }
+  .row .row-badges { order: 3; flex-basis: auto; margin-left: auto; align-self: center; }
+  .row .row-badges + .row-meta { margin-left: 0; }
   section > .rows > .row > .row-meta { margin-right: calc(var(--actions-w) + .75rem); }
 }
 /* Stacked rows (lore): a sentence-long title on its own line, the note full

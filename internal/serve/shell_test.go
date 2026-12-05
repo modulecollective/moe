@@ -132,24 +132,31 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 		!strings.Contains(r.Body, "gap: .5rem") || !strings.Contains(r.Body, "align-items: center") || strings.Contains(r.Body, "justify-content:") {
 		t.Errorf("the top bar should start at the left with a half-rem gap: %+v", r)
 	}
-	if r, ok := hasSelector(narrow, "html.js .topbar .wordmark"); ok && strings.Contains(r.Body, "justify-self: center") {
-		t.Errorf("the top bar wordmark should sit beside the menu: %+v", r)
+	// The operator asked for the wordmark centred once New idea took the
+	// bar's right edge (moe/ux-session): equal-width buttons either side,
+	// auto margins on the wordmark.
+	if r, ok := hasSelector(narrow, "html.js .topbar .wordmark"); !ok || !strings.Contains(r.Body, "margin-inline: auto") {
+		t.Errorf("the top bar wordmark should be centred: %+v", r)
 	}
 	// On a phone New idea is the bar's right-edge button, and the Board's
 	// own button row goes, so its title stands alone.
-	if r, ok := hasSelector(narrow, ".topbar-new"); !ok || !strings.Contains(r.Body, "margin-left: auto") {
-		t.Errorf("the top bar's New idea should sit at its right edge: %+v", r)
+	if _, ok := hasSelector(narrow, ".topbar-new"); !ok {
+		t.Error("the top bar's New idea has no narrow rule")
 	}
 	if r, ok := hasSelector(narrow, "html.js .board-actions"); !ok || !strings.Contains(r.Body, "display: none") {
 		t.Errorf("the narrow Board should drop its button row: %+v", r)
 	}
-	// Row badges sit just left of the meta column, in the same order slot on
-	// wide screens, so the column itself holds only dot, word, stage, age.
-	if r, ok := hasSelector(top, ".row .row-badges"); !ok || !strings.Contains(r.Body, "margin-left: auto") {
-		t.Errorf("row badges should push right against the meta column: %+v", r)
+	// Row badges sit outside the meta column, so it holds only dot, word,
+	// stage and age: their own line under it on a phone, just left of it on
+	// wide screens. The state word never wraps away from its dot.
+	if r, ok := hasSelector(top, ".row .row-badges"); !ok || !strings.Contains(r.Body, "flex-basis: 100%") || !strings.Contains(r.Body, "order: 4") {
+		t.Errorf("narrow row badges should take their own line below the meta: %+v", r)
 	}
-	if r, ok := hasSelector(scopes["(min-width: 48rem)"], ".row .row-badges"); !ok || !strings.Contains(r.Body, "order: 3") {
-		t.Errorf("wide row badges should share the meta column's order: %+v", r)
+	if r, ok := hasSelector(scopes["(min-width: 48rem)"], ".row .row-badges"); !ok || !strings.Contains(r.Body, "order: 3") || !strings.Contains(r.Body, "margin-left: auto") {
+		t.Errorf("wide row badges should sit just left of the meta column: %+v", r)
+	}
+	if r, ok := hasSelector(top, ".row .status-label"); !ok || !strings.Contains(r.Body, "white-space: nowrap") {
+		t.Errorf("a row's state word should not wrap: %+v", r)
 	}
 	if _, ok := hasSelector(wide, "html.js .board-actions"); ok {
 		t.Error("the wide Board should keep its New idea button")
