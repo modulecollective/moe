@@ -10,9 +10,9 @@
 // refetches once when its stream reopens after an error. Each signal is
 // re-dispatched on the document as `moe:<topic>` for chat.
 //
-// Recents' Show more puts its link's URL in the address bar and refreshes:
-// the live URL copies the page's query, so this and every later refresh
-// render Recents at the longer cap. That one refresh swaps Recents although
+// Recents' Show more sets its link's recents on the page's address and
+// refreshes: the live URL copies the page's query, so this and every later
+// refresh render Recents at the longer cap. That one refresh swaps Recents although
 // the clicked link has focus, and focus moves to the first new row.
 //
 // Also here: the theme toggle, the narrow-screen drawer, the rail, and the
