@@ -422,7 +422,7 @@ func Submit(root, projectID, runID string, req Request) (Request, error) {
 		}
 		f.Requests = append(f.Requests, r)
 		out = r
-		return message(projectID, runID, md.Workflow, string(r.Kind)+" "+r.ID, ""), nil
+		return message(projectID, runID, md.Workflow, string(r.Kind)+" "+r.ID, "", ""), nil
 	})
 	if err != nil {
 		return Request{}, err
@@ -478,7 +478,7 @@ func Settle(root, projectID, runID, id string, s Settlement, consent string) err
 			f.Recovery = &Recovery{Request: id, Reason: s.Outcome}
 			f.Revision++
 		}
-		return message(projectID, runID, workflowOf(root, projectID, runID), string(s.State)+" "+id, consent), nil
+		return message(projectID, runID, workflowOf(root, projectID, runID), string(s.State)+" "+id, consent, trailers.KindBookkeeping), nil
 	})
 	if err != nil || s.State == StateApplied {
 		return err
@@ -560,7 +560,7 @@ func release(root, projectID, runID string, owner *runowner.Handle, req Request,
 			State: StateCompleted, Outcome: strings.Join(what, "; ")}
 		f.Requests = append(f.Requests, out)
 		released = true
-		return message(projectID, runID, workflowOf(root, projectID, runID), "resume "+out.ID, ""), nil
+		return message(projectID, runID, workflowOf(root, projectID, runID), "resume "+out.ID, "", ""), nil
 	})
 	if err != nil {
 		return Request{}, false, err
@@ -575,12 +575,16 @@ func workflowOf(root, projectID, runID string) string {
 	return ""
 }
 
-func message(projectID, runID, workflow, what, consent string) string {
+// message builds a control commit. kind is empty for the operator's own
+// requests (Submit, Resume, merge holds), which release holds like any
+// touch, and KindBookkeeping for an owner's settlement, which does not.
+func message(projectID, runID, workflow, what, consent, kind string) string {
 	return fmt.Sprintf("Record control request for %s/%s — %s\n\n", projectID, runID, what) +
 		trailers.Block{
 			Run:      runID,
 			Project:  projectID,
 			Workflow: workflow,
+			Kind:     kind,
 			Consent:  consent,
 		}.String()
 }

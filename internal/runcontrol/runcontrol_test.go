@@ -247,7 +247,17 @@ func TestFinishRules(t *testing.T) {
 // unknown outcome raises recovery, which blocks finish until resume.
 func TestSettleAndRecovery(t *testing.T) {
 	root := seedRoot(t)
+	// The operator's request and resume release holds like any touch; an
+	// owner's settlement is bookkeeping and does not, whoever ran the owner.
+	kind := func(what string, want bool) {
+		t.Helper()
+		msg := gittest.Output(t, root, "log", "-1", "--format=%B")
+		if got := strings.Contains(msg, "MoE-Kind: bookkeeping"); got != want {
+			t.Fatalf("%s: bookkeeping = %v, want %v:\n%s", what, got, want, msg)
+		}
+	}
 	submit(t, root, Request{ID: "f1", Kind: KindFinish})
+	kind("submit", false)
 	s := Settlement{State: StateApplied, Boundary: "stage code"}
 	if err := Settle(root, "moe", "r1", "f1", s, "dynamic"); err != nil {
 		t.Fatal(err)
@@ -256,6 +266,7 @@ func TestSettleAndRecovery(t *testing.T) {
 	if !strings.Contains(msg, "MoE-Consent: dynamic") {
 		t.Fatalf("settlement lost the walk's consent:\n%s", msg)
 	}
+	kind("applied settlement", true)
 	before := head(t, root)
 	if err := Settle(root, "moe", "r1", "f1", s, "dynamic"); err != nil {
 		t.Fatal(err)
@@ -267,6 +278,7 @@ func TestSettleAndRecovery(t *testing.T) {
 		Outcome: "owner exited after dispatch; ship outcome unknown", Recovery: true}, "dynamic"); err != nil {
 		t.Fatal(err)
 	}
+	kind("failed recovery settlement", true)
 	f := load(t, root)
 	if f.Recovery == nil || f.Recovery.Request != "f1" {
 		t.Fatalf("recovery = %+v, want f1", f.Recovery)
@@ -278,6 +290,7 @@ func TestSettleAndRecovery(t *testing.T) {
 	if err != nil || !released {
 		t.Fatalf("Resume = %v, %v; want released", released, err)
 	}
+	kind("resume", false)
 	f = load(t, root)
 	if f.Recovery != nil {
 		t.Fatalf("recovery survived resume: %+v", f.Recovery)

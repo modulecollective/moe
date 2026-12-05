@@ -293,6 +293,9 @@ func TestFollowupLiveOwners(t *testing.T) {
 					if before != gitLog(t, root, "--format=%s", "--grep=^Open run") {
 						t.Fatal("reuse created a run")
 					}
+					if link := gitLog(t, root, "-1", "--format=%B", "--grep=^Link follow-up to its live owner"); !strings.Contains(link, "MoE-Kind: bookkeeping") {
+						t.Fatalf("live-owner link is not marked bookkeeping: %q", link)
+					}
 					if owner.PromoteTo != "" {
 						t.Fatal("reuse changed permission")
 					}

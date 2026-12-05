@@ -477,6 +477,7 @@ func MarkDelivered(root, projectID, runID, docID string, ids []int, consent stri
 			trailers.Block{
 				Run:            runID,
 				Project:        projectID,
+				Kind:           trailers.KindBookkeeping,
 				Consent:        consent,
 				InputDelivered: ref + " " + docID,
 			}.String(), nil
@@ -566,6 +567,7 @@ func CarryWithOrigin(root, srcProject, srcRun, dstProject, dstRun, consent strin
 		srcRef := fmt.Sprintf("%s/%s#%s", srcProject, srcRun, strings.Join(srcIDs, ","))
 		dstRef := fmt.Sprintf("%s/%s#%s", dstProject, dstRun, strings.Join(dstIDs, ","))
 		bound.Run, bound.Project, bound.Workflow, bound.Consent = dstRun, dstProject, md.Workflow, consent
+		bound.Kind = trailers.KindBookkeeping
 		if origin != nil {
 			bound.InputCarried = srcRef + " " + dstRef
 		}

@@ -265,6 +265,10 @@ func TestMarkDeliveredStampsOnlyRenderedPendingIDs(t *testing.T) {
 	add(t, root, "change-auth", "first")
 	// The turn rendered #1 and started. #2 lands mid-turn.
 	add(t, root, "change-auth", "second")
+	// The note is the operator's touch; the delivery below is not.
+	if msg := gittest.Output(t, root, "log", "-1", "--format=%B"); strings.Contains(msg, "MoE-Kind:") {
+		t.Fatalf("a note carries a kind, so it would not release a park:\n%s", msg)
+	}
 
 	if err := MarkDelivered(root, "moe", "change-auth", "code", []int{1}, ""); err != nil {
 		t.Fatal(err)
@@ -288,10 +292,13 @@ func TestMarkDeliveredStampsOnlyRenderedPendingIDs(t *testing.T) {
 	if strings.Contains(msg, "MoE-Document:") {
 		t.Fatalf("delivery commit stamped a document trailer:\n%s", msg)
 	}
-	// Empty consent is the operator's own turn: the commit stays
-	// byte-identical to what it was before the stamp landed.
+	// Empty consent is the operator's own turn, so no consent stamp;
+	// the kind is what keeps the delivery from reading as their touch.
 	if strings.Contains(msg, "MoE-Consent:") {
 		t.Fatalf("delivery commit stamped consent for an operator turn:\n%s", msg)
+	}
+	if !strings.Contains(msg, "MoE-Kind: bookkeeping") {
+		t.Fatalf("delivery commit is not marked bookkeeping:\n%s", msg)
 	}
 
 	// Re-marking is a no-op: no second commit, nothing overwritten.
@@ -439,6 +446,7 @@ func TestCarryCopiesUndeliveredEntriesWithDenseDestinationIDs(t *testing.T) {
 		"MoE-Run: destination",
 		"MoE-Project: moe",
 		"MoE-Workflow: sdlc",
+		"MoE-Kind: bookkeeping",
 		"MoE-Consent: dynamic",
 	} {
 		if !strings.Contains(msg, want) {

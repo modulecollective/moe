@@ -118,7 +118,7 @@ func SetMergeHold(owner *runowner.Handle, req Request) (out Request, err error) 
 		if err != nil {
 			return err
 		}
-		msg := message(projectID, runID, md.Workflow, string(req.Kind)+" "+req.ID, "")
+		msg := message(projectID, runID, md.Workflow, string(req.Kind)+" "+req.ID, "", "")
 		if _, err := journal.Commit(root, journal.Change{Message: msg, Files: map[string][]byte{
 			Path(projectID, runID): append(body, '\n'),
 		}}); err != nil {

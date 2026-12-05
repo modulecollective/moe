@@ -556,7 +556,7 @@ func launchSubject(l Launch, kind string) string {
 	p, r, _ := strings.Cut(l.Target, "/")
 	return "Record conversation launch " + kind + " for " + l.Target + "\n\n" + (trailers.Block{
 		Conversation: l.Origin.Conversation, ConversationTurn: l.Origin.Turn, ConversationMessage: l.Origin.Message,
-		ConversationLaunch: l.ID, Project: p, Run: r, Workflow: "sdlc",
+		ConversationLaunch: l.ID, Project: p, Run: r, Workflow: "sdlc", Kind: trailers.KindBookkeeping,
 	}).String()
 }
 

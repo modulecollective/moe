@@ -1315,6 +1315,51 @@ func TestJournalIndexOperatorSinceTurnFollowsJournalOrder(t *testing.T) {
 	}
 }
 
+// TestJournalIndexBookkeepingIsNotAnOperatorTouch: a commit moe lands as
+// the consequence of a turn says so with MoE-Kind, and neither floor reads
+// it as the operator's, though it carries no consent. An unstamped commit
+// with no kind — the shape of a session start or any act no writer has
+// classified — still counts: that is the direction an unlisted writer
+// fails in.
+func TestJournalIndexBookkeepingIsNotAnOperatorTouch(t *testing.T) {
+	root := newTestRoot(t)
+	commit := func(subject, body string) {
+		t.Helper()
+		gittest.Run(t, root, "commit", "--allow-empty", "-m", subject+"\n\n"+body)
+	}
+	cases := []struct {
+		slug, kind string
+		touched    bool
+	}{
+		{"harvested", trailers.KindBookkeeping, false},
+		{"diagnosed", trailers.KindDiagnostic, false},
+		{"started", "", true},
+	}
+	for _, tc := range cases {
+		scope := "MoE-Project: alpha\nMoE-Run: " + tc.slug + "\nMoE-Workflow: sdlc\n"
+		// A consented turn, so the only unstamped commit is the one above it.
+		commit("turn", scope+"MoE-Document: design\nMoE-Kind: turn\nMoE-Consent: dynamic\n")
+		above := scope
+		if tc.kind != "" {
+			above += "MoE-Kind: " + tc.kind + "\n"
+		}
+		commit("above", above)
+	}
+	idx, err := BuildJournalIndex(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		k := WorkTurnKey{Project: "alpha", Run: tc.slug, Doc: "design"}
+		if got := idx.OperatorSinceTurn[k]; got != tc.touched {
+			t.Errorf("OperatorSinceTurn[%s] = %v, want %v", tc.slug, got, tc.touched)
+		}
+		if _, got := idx.LastOperatorActivity["alpha/"+tc.slug]; got != tc.touched {
+			t.Errorf("LastOperatorActivity[%s] set = %v, want %v", tc.slug, got, tc.touched)
+		}
+	}
+}
+
 // TestJournalIndexOpenCommitMarks: the three marks a run's *opening* can
 // carry besides a spawner — a harvest source, the consent on the open
 // itself, and the consent on a promotion. Each is what tells a reader

@@ -59,6 +59,9 @@ fi
 	if got := gittest.Output(t, root, "log", "-1", "--format=%s"); !strings.HasPrefix(got, "Harvest follow-ups for ") {
 		t.Fatalf("progress commit missing: %s", got)
 	}
+	if got := gittest.Output(t, root, "log", "-1", "--format=%B"); !strings.Contains(got, "MoE-Kind: bookkeeping") {
+		t.Fatalf("progress commit is not marked bookkeeping: %s", got)
+	}
 	gittest.Run(t, root, "config", "--unset", "core.hooksPath")
 	if err := harvest(); err != nil {
 		t.Fatalf("retry harvest: %v", err)

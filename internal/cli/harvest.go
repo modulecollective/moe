@@ -135,6 +135,7 @@ func harvestRunInProcess(root, workflow, projectID, runID string, extra ...trail
 			Run:      runID,
 			Project:  projectID,
 			Workflow: workflow,
+			Kind:     trailers.KindBookkeeping,
 			Consent:  walkConsent(),
 		}.String()
 	for _, bound := range extra {

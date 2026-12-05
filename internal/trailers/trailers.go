@@ -41,6 +41,13 @@ const (
 	KindAdvance    = "advance"
 	KindDiagnostic = "diagnostic"
 	KindChoreAdopt = "chore-adopt"
+	// KindBookkeeping marks a commit moe lands as the consequence of a
+	// turn or a request rather than as anyone's decision: harvest and
+	// its progress commits, input delivery and carry, conversation
+	// launch receipts, run-control settlements. The journal index does
+	// not count it as an operator touch, so it never releases a gate
+	// park or a reap hold.
+	KindBookkeeping = "bookkeeping"
 )
 
 // Docket membership trailers repeat once per qualified entry that joined or left.
@@ -71,7 +78,10 @@ type Block struct {
 	Document               string
 	// Kind distinguishes journal events that the other trailers cannot.
 	// Readers classify by the Kind* constants. Other commits leave it
-	// empty until a reader needs their kind.
+	// empty until a reader needs their kind. A run-scoped commit with
+	// no Kind and no Consent reads as the operator's touch; a new emit
+	// site that writes bookkeeping rather than an operator's act owes
+	// KindBookkeeping (see Consent for the matching duty).
 	Kind    string
 	Session string
 	// TimedOut carries the headless cap that fired (e.g. "3h0m0s") on
@@ -123,7 +133,9 @@ type Block struct {
 	// the one walkConsent() call each site shares. The heartbeat's
 	// sweep-exit walk reads that coverage directly — a machine commit
 	// that lands unstamped reads as the operator's and costs a
-	// redundant sweep — so a new emit site owes the stamp.
+	// redundant sweep — so a new emit site owes the stamp. Consent
+	// alone does not cover an operator-typed turn's bookkeeping; that
+	// duty is Kind's (KindBookkeeping).
 	Consent string
 	Chore   string
 	// InputAdded, InputAsked, InputAnswered and InputWithdrawn name

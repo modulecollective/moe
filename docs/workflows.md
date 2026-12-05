@@ -623,7 +623,10 @@ a quota retry not yet due, the reap's tombstone after a dead turn (below), an
 open PR of another run in its project, and a stage that closed with its gate
 blocked. The journal preserves a gate park across restarts. A note or edit on
 the run committed after the blocked turn releases it for one more turn; journal
-order decides, so a note in the turn's own second counts. A design parked on a
+order decides, so a note in the turn's own second counts. moe's own bookkeeping
+does not count, whoever typed the command that wrote it: a harvest, the
+delivery of input to a turn, a conversation launch receipt, an owner settling a
+control request, a stage's archived diagnostic. A design parked on a
 prerequisite it filed also resumes when that prerequisite settles. See
 [prerequisite filings](#chores-reviews-and-a-red-branch).
 
@@ -856,10 +859,11 @@ is what keeps one refusal from costing a stage turn every tick: a headless
 stage that refuses because the work needs you can leave no committed canvas
 change, so with no brake a later walk could run the same stage again. While the
 note stands the floor holds the run. Any touch of your own on the run — a
-`moe input` note, an advance, anything landing a journal commit the machine
-didn't stamp — releases it for one retry, and opening a stage there clears it
-outright. If that retry refuses too, its fresh tombstone re-arms the hold: each
-thing you do buys one attempt and no more.
+`moe input` note, an advance, anything else landing a journal commit the
+machine didn't stamp, other than moe's own [bookkeeping](#the-walk) — releases
+it for one retry, and opening a stage there clears it outright. If that retry
+refuses too, its fresh tombstone re-arms the hold: each thing you do buys one
+attempt and no more.
 
 Claim-based recovery leaves operator sessions and sessions with unknown
 ownership alone. Separately, the heartbeat runs the same orphan rules as `moe

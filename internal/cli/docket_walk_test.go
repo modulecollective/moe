@@ -11,6 +11,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/session"
@@ -301,6 +302,86 @@ func TestDocketGateParkReleaseFollowsJournalOrder(t *testing.T) {
 				t.Fatalf("held for the wrong reason: %+v", w.Items)
 			}
 		})
+	}
+}
+
+// The harvest and input delivery moe lands after an operator-run blocked
+// turn are not the operator touching the run: the park holds through them,
+// driven by the real writers, and a note still releases it.
+func TestDocketGateParkHoldsThroughBookkeeping(t *testing.T) {
+	root := spawnFixture(t)
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	atTime(t, at.Add(-time.Minute), func() {
+		groomFixture(t, root, "parked")
+		addOn(t, root, "moe", "parked", "Read this before the turn.")
+	})
+	docketRuns(t, root, "moe/parked")
+	commitDesignTurn(t, root, "moe", "parked", blockedDesignGate("Waiting."),
+		"- [ ] `side-quest` — A side quest\n  Worth doing later.\n", at)
+	turn := gittest.HeadSHA(t, root)
+
+	if err := harvestRunInProcess(root, "sdlc", "moe", "parked"); err != nil {
+		t.Fatal(err)
+	}
+	if err := input.MarkDelivered(root, "moe", "parked", "design", []int{1}, ""); err != nil {
+		t.Fatal(err)
+	}
+	subjects := gittest.Output(t, root, "log", "--format=%s", turn+"..HEAD", "--grep", "^MoE-Run: parked$")
+	for _, want := range []string{"Harvest moe/parked", "Deliver moe/parked#1 to design"} {
+		if !strings.Contains(subjects, want) {
+			t.Fatalf("no %q above the turn:\n%s", want, subjects)
+		}
+	}
+
+	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil)
+	if w.Picked() != nil || !strings.Contains(w.Items[0].Reason, "parked at its design gate") {
+		t.Fatalf("bookkeeping released the park: %+v", w.Items)
+	}
+	addOn(t, root, "moe", "parked", "Try again with the narrower scope.")
+	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil); w.Picked() == nil {
+		t.Fatalf("a note did not release the park: %+v", w.Items)
+	}
+}
+
+// The reap hold reads the same operator-touch rule: a harvest and an input
+// delivery landing after the reap leave the hold in force; a note releases
+// it.
+func TestDocketReapHoldHoldsThroughBookkeeping(t *testing.T) {
+	root := spawnFixture(t)
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	atTime(t, at.Add(-2*time.Minute), func() { groomFixture(t, root, "reaped") })
+	// commitDesignTurn pins its own clock and unpins it on return, so the
+	// commits after it pin theirs separately.
+	commitDesignTurn(t, root, "moe", "reaped", readyDesign, "", at.Add(-time.Minute))
+	atTime(t, at.Add(-time.Minute), func() {
+		if err := commitAdvance(root, mustLoad(t, root, "moe", "reaped"), "design"); err != nil {
+			t.Fatal(err)
+		}
+		addOn(t, root, "moe", "reaped", "Read this before the turn.")
+	})
+	docketRuns(t, root, "moe/reaped")
+	tombstone(t, root, "moe", "reaped", "build", at)
+
+	writeFollowups(t, root, "moe", "reaped", "- [ ] `side-quest` — A side quest\n  Worth doing later.\n")
+	atTime(t, at.Add(time.Minute), func() {
+		if err := harvestRunInProcess(root, "sdlc", "moe", "reaped"); err != nil {
+			t.Fatal(err)
+		}
+		if err := input.MarkDelivered(root, "moe", "reaped", "build", []int{1}, ""); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got := gittest.Output(t, root, "log", "-2", "--format=%s"); !strings.Contains(got, "Harvest moe/reaped") || !strings.Contains(got, "Deliver moe/reaped#1 to build") {
+		t.Fatalf("bookkeeping did not land after the reap:\n%s", got)
+	}
+
+	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/reaped\n"), nil)
+	if w.Picked() != nil || !strings.Contains(w.Items[0].Reason, "was reaped") {
+		t.Fatalf("bookkeeping released the reap hold: %+v", w.Items)
+	}
+	atTime(t, at.Add(2*time.Minute), func() { addOn(t, root, "moe", "reaped", "Try again.") })
+	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/reaped\n"), nil); w.Picked() == nil {
+		t.Fatalf("a note did not release the reap hold: %+v", w.Items)
 	}
 }
 

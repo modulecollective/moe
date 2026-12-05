@@ -77,7 +77,7 @@ func commitFollowupAudit(root, projectID, runID, workflow string, lines []string
 		return err
 	}
 	msg := fmt.Sprintf("Link follow-up to its live owner for %s/%s\n\n", projectID, runID) +
-		trailers.Block{Project: projectID, Run: runID, Workflow: workflow, Consent: walkConsent()}.String()
+		trailers.Block{Project: projectID, Run: runID, Workflow: workflow, Kind: trailers.KindBookkeeping, Consent: walkConsent()}.String()
 	err = run.Stage(root, rel)
 	if err == nil {
 		err = git.Run(root, "commit", "--only", "-m", msg, "--", rel)

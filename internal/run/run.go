@@ -1053,9 +1053,10 @@ type JournalIndex struct {
 	LastActivity map[string]time.Time
 	// LastOperatorActivity is the latest commit the machine did not
 	// write that names the run: a run-scoped commit carrying neither
-	// MoE-Consent nor MoE-Spawned-By. Same key, same first-commit-wins
-	// rule, and a missing key reads as the zero time — "nobody has touched
-	// this run by hand".
+	// MoE-Consent nor MoE-Spawned-By, and not marked as moe's own
+	// bookkeeping or diagnostic by MoE-Kind. Same key, same
+	// first-commit-wins rule, and a missing key reads as the zero time —
+	// "nobody has touched this run by hand".
 	LastOperatorActivity map[string]time.Time
 	// PromotedTo maps "<project>/<slug>" → MoE-Promoted-To trailer
 	// value (`<project>/<runID>`) recorded on the most recent commit
@@ -1086,7 +1087,9 @@ type JournalIndex struct {
 	// by a clock that stepped back, still counts when it was committed
 	// after the turn, and one committed below the turn never does. The
 	// turn commit itself is never counted, so an operator-run turn does
-	// not read as a touch after itself. A missing key reads false.
+	// not read as a touch after itself, and neither does the harvest,
+	// input delivery or launch receipt moe lands right after it. A
+	// missing key reads false.
 	OperatorSinceTurn map[WorkTurnKey]bool
 	// AdvanceTime maps (project, run, doc) → committer time of the
 	// most recent advance marker (MoE-Kind: advance) scoped to that run.
@@ -1380,9 +1383,15 @@ func (c *journalCommit) runKey() string {
 
 // operatorAuthored reports whether a person, not a machine walk, made
 // the commit: what decides it is whether a consent or spawn trailer was
-// on the commit at all, not what it pointed at.
+// on the commit at all, not what it pointed at. A commit moe lands as
+// the consequence of a turn rather than as anyone's decision (MoE-Kind
+// bookkeeping or diagnostic) is not a touch either, whoever typed the
+// verb that produced it. Every other unstamped commit counts, including
+// kinds no writer declares yet: an act left off the list costs one
+// turn, where the other direction would stall a saved instruction.
 func (c *journalCommit) operatorAuthored() bool {
-	return c.consent == "" && c.spawnedBy == ""
+	return c.consent == "" && c.spawnedBy == "" &&
+		c.kind != trailers.KindBookkeeping && c.kind != trailers.KindDiagnostic
 }
 
 // parseJournalCommit parses one `git log` record with revision, time and trailers. ok is

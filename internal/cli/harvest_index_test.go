@@ -93,6 +93,9 @@ func TestHarvestOpenCommitsExcludeScratch(t *testing.T) {
 			if got := gittest.Output(t, root, "show", "-s", "--format=%s", "HEAD"); !strings.HasPrefix(got, "Harvest ") {
 				t.Fatalf("final commit is not harvest: %s", got)
 			}
+			if got := gittest.Output(t, root, "show", "-s", "--format=%B", "HEAD"); !strings.Contains(got, "MoE-Kind: bookkeeping") {
+				t.Fatalf("harvest commit is not marked bookkeeping: %s", got)
+			}
 			if got := runStatus(t, root, "tele", "ship-it"); got != run.StatusInProgress {
 				t.Fatalf("harvest changed run status: %s", got)
 			}
