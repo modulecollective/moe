@@ -21,7 +21,8 @@ import (
 
 // The ticker's due verdict is supplied; every path after it is production:
 // real child CLI, docket walk, actual floor and the docketed sibling's
-// design stage, beside a human session on another run of the project.
+// design stage, beside a human session on another run of the project. The
+// design parks at a blocked gate, which ends the ride after one stage.
 func TestPauseAfterAdmissionAllowsDocketRideBesideHuman(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	gittest.WriteAndCommit(t, root, "bureaucracy.conf", "", "mark bureaucracy")
@@ -81,7 +82,7 @@ case "$canvas" in
   touch "$MOE_SCALING_ENTERED"
   i=0
   while [ ! -e "$MOE_SCALING_RELEASE" ] && [ "$i" -lt 1000 ]; do sleep 0.01; i=$((i+1)); done
-  printf '# Design\n\n## Gate\n\nFENCEjson\n{"status":"ready"}\nFENCE\n\n## Decision\n\nVerified sibling turn.\n' > "$canvas"
+  printf '# Design\n\n## Gate\n\nFENCEjson\n{"status":"blocked"}\nFENCE\n\n## Decision\n\nVerified sibling turn.\n' > "$canvas"
   ;;
  *) exit 9 ;;
 esac
