@@ -66,7 +66,7 @@ func TestWordsFollowTheRules(t *testing.T) {
 		}
 	}
 	// The run row's overlay reads in words.
-	if row := htmlSection(t, getBody(t, s, "/"), `href="/run/alpha/fix-it">`, "</li>"); !strings.Contains(row, ">Handed off<") || !strings.Contains(row, "waiting for operator") {
+	if row := htmlSection(t, getBody(t, s, "/"), `href="/run/alpha/fix-it">`, "</li>"); !strings.Contains(row, ">Needs you<") || !strings.Contains(row, ">handed off<") {
 		t.Errorf("overlay status: %s", row)
 	}
 	// Placeholders name the destination.
@@ -77,25 +77,37 @@ func TestWordsFollowTheRules(t *testing.T) {
 	}
 }
 
+// Every phrase folds into one of the four words, or a record state's own
+// word, each with its dot. The line shows a short reason only for Needs
+// you and Broken; the whole account goes on hover.
 func TestDisplayStatusCoversEveryPhase(t *testing.T) {
+	words := map[string]bool{wordStopped: true, wordRunning: true, wordNeedsYou: true, wordBroken: true, "Pushed": true, "Merged": true, "Closed": true, "Promoted": true}
 	for _, p := range phaseWords {
 		got := displayStatus(p.prefix + " 3m ago")
-		if got.Label != p.label || got.Dot != p.dot || got.Detail != "3m ago" {
+		if !words[got.Label] || got.Label != p.label || got.Dot == "" {
 			t.Errorf("%q = %+v", p.prefix, got)
 		}
-		if strings.Contains(got.Label, "_") || strings.ToUpper(got.Label[:1]) != got.Label[:1] {
-			t.Errorf("%q label %q is not sentence case without underscores", p.prefix, got.Label)
+		if want := strings.TrimSpace(p.detail + " 3m ago"); got.Title != want {
+			t.Errorf("%q title = %q, want %q", p.prefix, got.Title, want)
+		}
+		if reason := got.Label == wordNeedsYou || got.Label == wordBroken; reason != (got.Detail != "") || (reason && got.Detail != p.detail) {
+			t.Errorf("%q detail = %q: only Needs you and Broken carry a short reason", p.prefix, got.Detail)
 		}
 	}
 	for raw, want := range map[string]statusVM{
-		"":                                    {},
-		"handed_off · waiting_for_operator":   {Label: "Handed off", Dot: "dot-warn", Detail: "waiting for operator"},
-		"automatic merge held — sign-off":     {Label: "Merge held", Dot: "dot-warn", Detail: "sign-off"},
-		"something_new happened · extra_bits": {Label: "Something new happened", Dot: "dot-idle", Detail: "extra bits"},
-		"in_progress":                         {Label: "Active", Dot: "dot-idle"},
+		"":                           {},
+		"agent running build 3m ago": {Label: "Running", Dot: "dot-live", Title: "build 3m ago"},
+		"finish pending · agent running build 3m ago": {Label: "Running", Dot: "dot-live", Title: "finishing through push · build 3m ago"},
+		"handed_off · waiting_for_operator":           {Label: "Needs you", Dot: "dot-warn", Detail: "handed off", Title: "handed off · asking to continue"},
+		"held · agent running build 1m ago":           {Label: "Needs you", Dot: "dot-warn", Detail: "paused", Title: "paused · build 1m ago"},
+		"automatic merge held — sign-off":             {Label: "Needs you", Dot: "dot-warn", Detail: "merge held", Title: "merge held — sign-off"},
+		"owner unreachable · held":                    {Label: "Broken", Dot: "dot-fail", Detail: "owner unreachable", Title: "owner unreachable · paused"},
+		"owned · no live status":                      {Label: "Running", Dot: "dot-live", Title: "owned · no live status"},
+		"something_new happened · extra_bits":         {Label: "Something new happened", Dot: "dot-idle", Title: "extra bits"},
+		"in_progress":                                 {Label: "Stopped", Dot: "dot-idle"},
+		"merged":                                      {Label: "Merged", Dot: "dot-done"},
 	} {
-		got := displayStatus(raw)
-		if got != want {
+		if got := displayStatus(raw); got != want {
 			t.Errorf("displayStatus(%q) = %+v, want %+v", raw, got, want)
 		}
 	}

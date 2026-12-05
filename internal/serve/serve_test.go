@@ -681,7 +681,7 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 		`href="/run/alpha/fix-it/canvas/design"`,
 		`href="/run/alpha/fix-it/canvas/code"`,
 		"alpha/fix-it",
-		`<span class="status-label">Active</span>`,
+		`<span class="status-label">Stopped</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q\n%s", want, body)
@@ -1509,7 +1509,7 @@ func TestRunPageFallbackMetaWhenNoRow(t *testing.T) {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	body := rr.Body.String()
-	if !strings.Contains(body, `<span class="status-label">Active</span>`) {
+	if !strings.Contains(body, `<span class="status-label">Stopped</span>`) {
 		t.Errorf("fallback meta should carry run.Status, got:\n%s", body)
 	}
 }

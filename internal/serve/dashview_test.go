@@ -187,7 +187,7 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 		}
 		held := row("held")
 		assertInOrder(t, path+" held row", held,
-			`<span class="status-label">Running</span><span class="status-detail">held</span>`,
+			`<span class="status-label">Needs you</span><span class="status-detail">paused</span>`,
 			`<span class="run-stage">sdlc:design</span>`, `>4m</time>`)
 		waiting := row("waiting")
 		assertInOrder(t, path+" quiet row", waiting,
@@ -263,9 +263,9 @@ func TestRunHeaderMatchesBoardRow(t *testing.T) {
 		parts []string
 	}{
 		{"building", []string{`<span class="status-label">Running</span></span>`, `<span class="badge badge-mark">Question</span>`, `<span class="run-stage">sdlc:build</span>`, `>2m</time>`, ` · @main`}},
-		{"held", []string{`<span class="status-label">Running</span><span class="status-detail">held</span>`, `<span class="run-stage">sdlc:design</span>`, `>4m</time>`}},
-		{"waiting", []string{`<span class="dot dot-idle"></span><span class="status-label">Active</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`, `<span class="run-stage">sdlc:review</span>`, `>1h</time>`}},
-		{"stuck", []string{`<span class="status-label">Active</span>`, `<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="run-stage">sdlc:review</span>`, `>21m</time>`}},
+		{"held", []string{`<span class="status-label">Needs you</span><span class="status-detail">paused</span>`, `<span class="run-stage">sdlc:design</span>`, `>4m</time>`}},
+		{"waiting", []string{`<span class="dot dot-idle"></span><span class="status-label">Stopped</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`, `<span class="run-stage">sdlc:review</span>`, `>1h</time>`}},
+		{"stuck", []string{`<span class="status-label">Stopped</span>`, `<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="run-stage">sdlc:review</span>`, `>21m</time>`}},
 	} {
 		line := htmlSection(t, getBody(t, s, "/run/alpha/"+tc.slug), `<p class="status-line" id="run-statusline"`, "</p>")
 		assertInOrder(t, tc.slug+" header", line, tc.parts...)
@@ -283,7 +283,7 @@ func TestRunHeaderMatchesBoardRow(t *testing.T) {
 // A run's status line answers who runs it, whether anything does, and
 // which stage: the owner's running stage wins over the parked one, a
 // running phase under another word folds into the age, and an in-progress
-// run with no owner says Stopped. Quiet non-run rows keep no word.
+// run with no owner says Stopped, and an open idea Parked.
 func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 	now := time.Now()
 	root := t.TempDir()
@@ -305,16 +305,16 @@ func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 	assertInOrder(t, "serve", row("by-serve"), `<span class="dot dot-live"></span><span class="status-label">Running</span>`,
 		`<span class="status-who" title="Serve launched this turn headless">by serve</span>`, `<span class="run-stage">sdlc:build</span>`, `>3m</time>`)
 	fin := row("finishing")
-	assertInOrder(t, "finishing", fin, `<span class="status-label">Finishing</span>`, `by operator</span>`, `<span class="run-stage">sdlc:build</span>`, `>4m</time>`)
+	assertInOrder(t, "finishing", fin, `<span class="status-label">Running</span>`, `by operator</span>`, `<span class="run-stage">sdlc:build</span>`, `>4m</time>`)
 	if strings.Contains(fin, "status-detail") {
-		t.Errorf("the running phase under Finishing should fold into the age:\n%s", fin)
+		t.Errorf("a finishing run should read Running with its specifics on hover:\n%s", fin)
 	}
 	idle := row("idle")
 	assertInOrder(t, "stopped", idle, `<span class="dot dot-idle"></span><span class="status-label">Stopped</span>`, `<span class="run-stage">sdlc:design</span>`, `>2h</time>`)
 	if strings.Contains(idle, "status-who") {
 		t.Errorf("a stopped run names no one running it:\n%s", idle)
 	}
-	if spark := row("spark"); strings.Contains(spark, "status-label") {
-		t.Errorf("an idea row carries a state word:\n%s", spark)
+	if spark := row("spark"); !strings.Contains(spark, `<span class="dot dot-idle"></span><span class="status-label">Parked</span>`) {
+		t.Errorf("an open idea should read Parked:\n%s", spark)
 	}
 }

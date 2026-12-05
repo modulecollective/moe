@@ -110,7 +110,7 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 		}
 		for _, want := range []string{
 			`data-ref="alpha/fix-it"`, `href="/run/alpha/fix-it"`, `<span class="status-label">Next</span>`,
-			`<span class="status-label">Held</span>`, ">to:design<", ">blocks<",
+			`<span class="status-label">Queued</span>`, ">to:design<", ">blocks<",
 			`name="hash" value="h1"`, `id="docket-move"`,
 			"ROW-DETAIL at build", `<span class="row-meta">`, `<span class="run-stage">build</span>`,
 			"SHIPPED-NOTE",
@@ -410,7 +410,7 @@ func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 	idea := htmlSection(t, sec, `data-ref="alpha/my-idea"`, "</li>")
 	assertInOrder(t, "held idea", idea,
 		`<div class="docket-main">`, `href="/run/alpha/my-idea"`, ">to:design<", ">blocks<",
-		`<span class="dot dot-warn"></span><span class="status-label">Held</span>`, `<span class="run-stage">idea:capture</span>`, `</div>`, `name="action" value="set"`, `name="action" value="rm"`)
+		`<span class="dot dot-idle"></span><span class="status-label">Queued</span>`, `<span class="run-stage">idea:capture</span>`, `</div>`, `name="action" value="set"`, `name="action" value="rm"`)
 	if strings.Contains(idea, `class="note"`) {
 		t.Errorf("docketed idea keeps a note:\n%s", idea)
 	}
@@ -440,22 +440,22 @@ func TestDocketLineAndDoneDotStyles(t *testing.T) {
 	}
 }
 
-// An entry's walk state reads as a status: a hold that is only a place in
-// line is Queued behind that entry's number; any other hold keeps the
-// walk's reason, amber.
+// An entry's walk state reads in two words: Next, or Queued with "behind
+// #N" when its place in line is why. Every other reason goes on hover, and
+// a leaving entry shows only a done dot.
 func TestDocketStatusWords(t *testing.T) {
 	pos := map[string]int{"alpha/first": 1, "alpha/gate": 2}
 	for _, tc := range []struct {
 		e    DocketEntryView
 		want statusVM
 	}{
-		{DocketEntryView{State: "next"}, statusVM{Label: "Next", Dot: "dot-idle", Detail: "starts on the next ride"}},
-		{DocketEntryView{State: "eligible", Reason: "clears the floor; one start per tick"}, statusVM{Label: "Ready", Dot: "dot-idle", Detail: "waits for a ride"}},
-		{DocketEntryView{State: "held", Reason: "waits behind alpha/first"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind #1"}},
-		{DocketEntryView{State: "held", Reason: "waits behind alpha/gate (blocks)"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind #2, which blocks"}},
-		{DocketEntryView{State: "held", Reason: "waits behind beta/gone"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind beta/gone"}},
-		{DocketEntryView{State: "held", Reason: "is pushed; awaits merge"}, statusVM{Label: "Held", Dot: "dot-warn", Detail: "is pushed; awaits merge"}},
-		{DocketEntryView{State: "leaving", Reason: "merged"}, statusVM{Label: "Leaving", Dot: "dot-done", Detail: "merged"}},
+		{DocketEntryView{State: "next"}, statusVM{Label: "Next", Dot: "dot-idle", Title: "starts on the next ride"}},
+		{DocketEntryView{State: "eligible", Reason: "clears the floor; one start per tick"}, statusVM{Label: "Queued", Dot: "dot-idle", Title: "clears the floor; one start per tick"}},
+		{DocketEntryView{State: "held", Reason: "waits behind alpha/first"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind #1", Title: "waits behind alpha/first"}},
+		{DocketEntryView{State: "held", Reason: "waits behind alpha/gate (blocks)"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind #2", Title: "waits behind alpha/gate, which blocks every entry below it"}},
+		{DocketEntryView{State: "held", Reason: "waits behind beta/gone"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind beta/gone", Title: "waits behind beta/gone"}},
+		{DocketEntryView{State: "held", Reason: "is pushed; awaits merge"}, statusVM{Label: "Queued", Dot: "dot-idle", Title: "is pushed; awaits merge"}},
+		{DocketEntryView{State: "leaving", Reason: "merged"}, statusVM{Dot: "dot-done", Title: "leaving: merged"}},
 	} {
 		if got := docketStatus(tc.e, pos); got != tc.want {
 			t.Errorf("%s %q = %+v, want %+v", tc.e.State, tc.e.Reason, got, tc.want)
@@ -484,10 +484,31 @@ func TestDocketKeepsTheRunsOwnStatus(t *testing.T) {
 	if e := entry("alpha/first"); !strings.Contains(e, `<span class="status-label">Next</span>`) {
 		t.Errorf("a stopped run at the head should read Next:\n%s", e)
 	}
-	if e := entry("alpha/shipped"); !strings.Contains(e, `<span class="status-label">Merge held</span><span class="status-detail">waiting on a reviewer</span>`) || strings.Contains(e, "awaits merge") {
+	if e := entry("alpha/shipped"); !strings.Contains(e, `title="merge held — waiting on a reviewer"><span class="dot dot-warn"></span><span class="status-label">Needs you</span><span class="status-detail">merge held</span>`) || strings.Contains(e, "awaits merge") {
 		t.Errorf("a merge hold should outrank the walk's generic hold:\n%s", e)
 	}
 	if e := entry("alpha/idle"); !strings.Contains(e, `<span class="status-label">Queued</span><span class="status-detail">behind #1</span>`) {
 		t.Errorf("a stopped run in line should read Queued:\n%s", e)
+	}
+}
+
+// A chore that opens a run shares its slug, and its registration row must
+// not stand in for the run's entry: the entry shows the run's status and
+// stage, never the chore's criterion.
+func TestDocketEntryIgnoresAChoreSharingItsSlug(t *testing.T) {
+	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
+		{Ref: "alpha/first", State: "next"},
+		{Ref: "alpha/seed-twin", State: "held", Reason: "waits behind alpha/first"},
+	}}}
+	now := time.Now()
+	rows := []dash.Row{
+		{Project: "alpha", Run: "first", Workflow: "sdlc", Stage: "design", Stopped: true, Bucket: dash.BucketActiveRuns, When: now},
+		{Project: "alpha", Run: "seed-twin", Workflow: "sdlc", Stage: "design", Stopped: true, Bucket: dash.BucketActiveRuns, When: now},
+		{Project: "alpha", Run: "seed-twin", Bucket: dash.BucketChores, Note: "open run alpha/seed-twin · once if missing: digital-twin", When: now},
+	}
+	s, _ := docketServer(t, f, rows)
+	e := htmlSection(t, getBody(t, s, "/"), `data-ref="alpha/seed-twin"`, "</li>")
+	if strings.Contains(e, "once if missing") || !strings.Contains(e, `<span class="status-label">Queued</span>`) || !strings.Contains(e, `<span class="run-stage">sdlc:design</span>`) {
+		t.Errorf("the entry should read as its run, not the chore:\n%s", e)
 	}
 }

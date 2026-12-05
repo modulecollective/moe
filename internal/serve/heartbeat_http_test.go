@@ -129,7 +129,7 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 	if line := htmlSection(t, body, `id="run-statusline" data-live>`, "</p>"); strings.Contains(line, `class="badge live"`) {
 		t.Error("run status line should render without a child live badge")
 	}
-	if line := htmlSection(t, get("/run/alpha/fix-it"), `id="run-statusline" data-live>`, "</p>"); !strings.Contains(line, `<span class="status-label">Active</span>`) {
+	if line := htmlSection(t, get("/run/alpha/fix-it"), `id="run-statusline" data-live>`, "</p>"); !strings.Contains(line, `<span class="status-label">Stopped</span>`) {
 		t.Errorf("run without a dash row should show its stored status: %s", line)
 	}
 

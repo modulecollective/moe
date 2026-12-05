@@ -75,9 +75,9 @@ type dashRowVM struct {
 type statusPartsVM struct {
 	// Status is the dot, the state word and any detail the live status
 	// carries beyond its stage and age ("held"). An in-progress run that
-	// nothing runs says Stopped; other quiet rows (ideas, completed runs)
-	// leave Label empty, where the section heading already says what the
-	// row is.
+	// nothing runs says Stopped, an open idea Parked; other quiet rows
+	// (completed runs, intents, chores) leave Label empty, where the
+	// section heading already says what the row is.
 	Status statusVM
 	// Who runs the live turn: "operator" or "serve"; empty when none does.
 	Who string
@@ -103,19 +103,25 @@ var liveAgeRE = regexp.MustCompile(`^(?:(\S+) )?(\d+[mhd]) ago$|^(?:(\S+) )?just
 // statusParts composes a run's status line from its dash row. st is the
 // run's status as the caller resolved it — the row's control overlay on
 // the board, the control summary or run record on the run page; a zero
-// st shows a gray dot with no word, or Stopped on a run nothing runs. A
-// live status that restates the stage and its age ("Running design 4m
-// ago") gives up both: the stage is already the plain-text part, and the
-// age becomes the line's time. Under another word ("Finishing · agent
-// running build 4m ago") the running part goes the same way.
+// st shows a gray dot with no word, or Stopped on a run nothing runs. The
+// line is the word, who runs it (only while Running), the stage and one
+// age. A phrase in st's account that restates the stage and its age
+// ("build 4m ago") gives the line its age and leaves the account.
 func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
-	if r.Stopped && (st.Label == "" || st.Label == "Active") {
-		st = statusVM{Label: "Stopped", Dot: "dot-idle", Detail: st.Detail}
+	if r.Stopped && st.Label == "" {
+		st = statusVM{Label: wordStopped, Dot: statusDot[wordStopped], Title: st.Title}
+	}
+	// An open idea is parked, not stopped: it has no stages to run.
+	if r.Workflow == dash.IdeaWorkflow && r.Bucket != dash.BucketCompletedRuns && (st.Label == "" || st.Label == wordStopped) {
+		st = statusVM{Label: wordParked, Dot: statusDot[wordParked], Title: st.Title}
 	}
 	if st.Dot == "" {
 		st.Dot = "dot-idle"
 	}
-	p := statusPartsVM{Blocked: r.StageBlocked, Who: r.Driver}
+	p := statusPartsVM{Blocked: r.StageBlocked}
+	if st.Label == wordRunning {
+		p.Who = r.Driver
+	}
 	p.Agent, p.AgentTitle = agentMark(r)
 	if stage := cmp.Or(r.LiveStage, r.Stage); stage != "" {
 		p.Stage = stage
@@ -134,17 +140,13 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 	}
 	p.WhenText, p.WhenTitle = relTime(now, r.When)
 	var kept []string
-	for i, part := range strings.Split(st.Detail, " · ") {
-		// The first part is the rest of the label's own phrase; a later
-		// one is a whole phrase, and only a running one folds.
-		cand, running := strings.CutPrefix(part, "agent running ")
-		if i > 0 && !running {
-			kept = append(kept, part)
-			continue
-		}
-		m := liveAgeRE.FindStringSubmatch(cand)
-		if m == nil {
-			kept = append(kept, part)
+	folded := false
+	for _, part := range strings.Split(st.Title, " · ") {
+		m := liveAgeRE.FindStringSubmatch(part)
+		if part == "" || folded || m == nil {
+			if part != "" {
+				kept = append(kept, part)
+			}
 			continue
 		}
 		stage, age := m[1], m[2]
@@ -155,12 +157,13 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 			kept = append(kept, part)
 			continue
 		}
+		folded = true
 		p.WhenText, p.WhenTitle = age, "In this phase for "+age
 		if age == "now" {
 			p.WhenTitle = "Entered this phase just now"
 		}
 	}
-	st.Detail = strings.Join(slices.DeleteFunc(kept, func(s string) bool { return s == "" }), " · ")
+	st.Title = strings.Join(kept, " · ")
 	p.Status = st
 	return p
 }
@@ -218,8 +221,8 @@ type rowBuckets struct {
 // marker is dropped, since the status says so. Any other run row whose
 // note leads with "<workflow>:" gives that first word to the stage
 // ("idea:capture", "sdlc:merged") and keeps the rest as its note. The
-// dot is the control status's; with none, a COMPLETED row is done and
-// every other row idle. Intent and chore rows have no workflow and no
+// dot is the control status's; with none, a finished row reads Closed with
+// a done dot (its stage says how it ended), every other row idle. Intent and chore rows have no workflow and no
 // time on the board: their note stays whole.
 func newDashRowVM(now time.Time, r dash.Row) dashRowVM {
 	row := dashRowVM{
@@ -228,8 +231,8 @@ func newDashRowVM(now time.Time, r dash.Row) dashRowVM {
 		URL:     rowURL(r),
 	}
 	st := displayStatus(r.Control)
-	if st.Dot == "" && r.Bucket == dash.BucketCompletedRuns {
-		st.Dot = "dot-done"
+	if r.Bucket == dash.BucketCompletedRuns && st.Label == "" {
+		st.Label, st.Dot = wordClosed, "dot-done"
 	}
 	row.Parts = statusParts(now, r, st)
 	switch r.Bucket {

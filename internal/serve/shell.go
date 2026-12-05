@@ -8,6 +8,7 @@ package serve
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -301,69 +302,130 @@ type statusVM struct {
 	Label  string
 	Dot    string
 	Detail string
+	// Title is the whole account behind the word, for hover: every part's
+	// phrase, where Detail shows at most one short reason.
+	Title string
 }
 
-// phaseWords maps every phase and state the control overlay, the owner
-// report and the run record can emit to its label and dot. Matched as a
-// prefix of the summary's first part; the remainder becomes detail.
+// The four status words a live run shows, most urgent last. Every phase,
+// hold and request the control overlay, the owner report and the run
+// record can emit folds into one of them; the specific phrase stays as
+// muted detail.
+const (
+	wordStopped  = "Stopped"   // nothing runs it and nothing asks
+	wordRunning  = "Running"   // an owner is working and will carry on by itself
+	wordNeedsYou = "Needs you" // it cannot move until the operator acts
+	wordBroken   = "Broken"    // moe cannot tell what is happening
+	// wordParked is an open idea's word: captured, waiting to be promoted
+	// or docketed, with no stages of its own to run.
+	wordParked = "Parked"
+	// wordClosed is every finished row's word on the Board: merged,
+	// promoted, closed or abandoned alike; its stage says which.
+	wordClosed = "Closed"
+)
+
+// statusRank orders the words by urgency: a summary with parts of several
+// kinds shows the most urgent.
+var statusRank = map[string]int{wordStopped: 1, wordRunning: 2, wordNeedsYou: 3, wordBroken: 4}
+
+// statusDot is each word's dot.
+var statusDot = map[string]string{wordParked: "dot-idle", wordStopped: "dot-idle", wordRunning: "dot-live", wordNeedsYou: "dot-warn", wordBroken: "dot-fail"}
+
+// phaseWords maps every phrase the control overlay, the owner report and
+// the run record can emit to its word and the plain detail it leaves.
+// Matched as a prefix of one " · " part; the remainder joins the detail.
+// A record state that is not a live state (pushed, merged, closed,
+// promoted) keeps its own word.
 var phaseWords = []struct {
-	prefix, label, dot string
+	prefix, label, detail string
 }{
-	{"waiting for operator", "Waiting", "dot-warn"},
-	{"awaiting operator", "Waiting", "dot-warn"},
-	{"agent running", "Running", "dot-live"},
-	{"admission", "Starting", "dot-live"},
-	{"quota wait", "Quota wait", "dot-warn"},
-	{"settling", "Settling", "dot-live"},
-	{"between stages", "Between stages", "dot-idle"},
-	{"shipping", "Shipping", "dot-live"},
-	{"handed off", "Handed off", "dot-warn"},
-	{"held", "Held", "dot-warn"},
-	{"pause pending", "Pausing", "dot-warn"},
-	{"handoff pending", "Handing off", "dot-warn"},
-	{"finish pending", "Finishing", "dot-live"},
-	{"finishing", "Finishing", "dot-live"},
-	{"park pending", "Parking", "dot-warn"},
-	{"recovery required", "Recovery", "dot-fail"},
-	{"owner unreachable", "Unreachable", "dot-fail"},
-	{"owner unknown", "Unknown", "dot-fail"},
-	{"owned", "Owned", "dot-idle"},
-	{"control record unreadable", "Unreadable", "dot-fail"},
-	{"local receipts unreadable", "Unreadable", "dot-fail"},
-	{"automatic merge held", "Merge held", "dot-warn"},
-	{"merge held", "Merge held", "dot-warn"},
-	{"in_progress", "Active", "dot-idle"},
-	{"pushed", "Pushed", "dot-live"},
-	{"merged", "Merged", "dot-done"},
-	{"closed", "Closed", "dot-done"},
-	{"promoted", "Promoted", "dot-done"},
-	{"blocked", "Blocked", "dot-fail"},
+	{"waiting for operator", wordNeedsYou, "asking to continue"},
+	{"awaiting operator", wordNeedsYou, "asking to continue"},
+	{"agent running", wordRunning, ""},
+	{"admission", wordRunning, "starting"},
+	{"quota wait", wordRunning, "waiting for quota"},
+	{"settling", wordRunning, "saving the turn"},
+	{"between stages", wordRunning, "between stages"},
+	{"shipping", wordRunning, "shipping"},
+	{"handed off", wordNeedsYou, "handed off"},
+	{"held", wordNeedsYou, "paused"},
+	{"pause pending", wordRunning, "pausing after this turn"},
+	{"handoff pending", wordRunning, "handing off after this turn"},
+	{"finish pending", wordRunning, "finishing through push"},
+	{"finishing", wordRunning, "finishing through push"},
+	{"park pending", wordRunning, "stopping after this turn"},
+	{"recovery required", wordNeedsYou, "recovery required"},
+	{"owner unreachable", wordBroken, "owner unreachable"},
+	{"owner unknown", wordBroken, "owner unknown"},
+	{"owned", wordRunning, "owned"},
+	{"control record unreadable", wordBroken, "control record unreadable"},
+	{"local receipts unreadable", wordBroken, "local receipts unreadable"},
+	{"automatic merge held", wordNeedsYou, "merge held"},
+	{"merge held", wordNeedsYou, "merge held"},
+	{"blocked", wordNeedsYou, "blocked"},
+	{"in_progress", wordStopped, ""},
+	{"pushed", "Pushed", ""},
+	{"merged", "Merged", ""},
+	{"closed", "Closed", ""},
+	{"promoted", "Promoted", ""},
 }
 
-// displayStatus turns a raw status summary ("agent running build 3m ago ·
-// held") into its label, dot and detail. An unknown phase prints in words,
-// underscores as spaces, with a neutral dot.
+// recordDot is the dot of a record state that keeps its own word.
+var recordDot = map[string]string{"Pushed": "dot-live", "Merged": "dot-done", "Closed": "dot-done", "Promoted": "dot-done"}
+
+// displayStatus turns a raw status summary ("finish pending · agent running
+// build 3m ago") into one of the four words and its dot. The line stays
+// glanceable: Detail is one short reason, and only for Needs you and
+// Broken, where it says what to do; Title carries every part's phrase
+// ("finishing through push · build 3m ago"). An unknown phrase prints as
+// its own word, underscores as spaces.
 func displayStatus(raw string) statusVM {
 	raw = strings.TrimSpace(strings.ReplaceAll(raw, "_", " "))
 	if raw == "" {
 		return statusVM{}
 	}
-	first, rest, _ := strings.Cut(raw, " · ")
-	for _, p := range phaseWords {
-		prefix := strings.ReplaceAll(p.prefix, "_", " ")
-		if first != prefix && !strings.HasPrefix(first, prefix+" ") {
-			continue
-		}
-		detail := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(first[len(prefix):]), "—"))
-		if rest != "" {
-			if detail != "" {
-				detail += " · "
+	var out statusVM
+	var full []string
+	short := ""
+	for _, part := range strings.Split(raw, " · ") {
+		label, brief, detail := "", "", part
+		for _, p := range phaseWords {
+			prefix := strings.ReplaceAll(p.prefix, "_", " ")
+			if part != prefix && !strings.HasPrefix(part, prefix+" ") {
+				continue
 			}
-			detail += rest
+			label, brief = p.label, p.detail
+			after := strings.TrimSpace(part[len(prefix):])
+			rest := strings.TrimSpace(strings.TrimPrefix(after, "—"))
+			switch {
+			case p.detail == "":
+				detail = rest
+			case rest == "":
+				detail = p.detail
+			case strings.HasPrefix(after, "—"):
+				detail = p.detail + " — " + rest
+			default:
+				detail = p.detail + " " + rest
+			}
+			break
 		}
-		return statusVM{Label: p.label, Dot: p.dot, Detail: detail}
+		if label == "" && out.Label == "" && len(full) == 0 {
+			// Nothing recognised leads: say what it said, not a guess.
+			label, detail = sentence(part), ""
+		}
+		if statusRank[label] > statusRank[out.Label] || (out.Label == "" && label != "") {
+			out.Label, short = label, brief
+		}
+		if detail != "" && !slices.Contains(full, detail) {
+			full = append(full, detail)
+		}
 	}
-	return statusVM{Label: sentence(first), Dot: "dot-idle", Detail: rest}
+	out.Dot = cmp.Or(statusDot[out.Label], recordDot[out.Label], "dot-idle")
+	if out.Label == wordNeedsYou || out.Label == wordBroken {
+		out.Detail = short
+	}
+	out.Title = strings.Join(full, " · ")
+	return out
 }
 
 // dict builds a map from alternating keys and values, so a partial can take

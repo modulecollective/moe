@@ -58,7 +58,7 @@ func TestRunPageRendersTraces(t *testing.T) {
 		`href="/lore/portable-fact">portable-fact</a>`,
 		`<h2>Twin notes</h2>`,
 		`href="/run/alpha/arch-serve-seam">arch-serve-seam</a>`,
-		`<span class="status-label">Active</span>`,
+		`<span class="status-label">Stopped</span>`,
 		`The component list predates the split.`,
 	} {
 		if !strings.Contains(body, want) {

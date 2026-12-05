@@ -110,7 +110,8 @@ func docketKeys(root string) map[string]bool {
 // or pushed run on its entry, since its Backlog or Completed row says
 // nothing the entry doesn't.
 //
-// An entry whose run has nothing more to say (no status word, or Stopped)
+// An entry whose run has nothing more to say (no status word, Stopped, or
+// an idea's Parked)
 // then shows its docket state there instead: the queue is what says why
 // the run is not moving. A run's own status (Running, Merge held, a
 // control hold) is more specific than the walk's, so it stays, as it does
@@ -125,6 +126,10 @@ func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed
 	for _, r := range rows {
 		key := r.Project + "/" + r.Run
 		switch {
+		case r.Bucket == dash.BucketChores || r.Bucket == dash.BucketIntents:
+			// A chore registration can share its run's slug; only a run
+			// row stands in for an entry.
+			out = append(out, r)
 		case docketed[key]:
 			if i, ok := at[key]; ok {
 				row := newDashRowVM(now, r)
@@ -154,39 +159,37 @@ func (vm *docketSectionVM) showStates() {
 		if e.Row == nil {
 			e.Row = &dashRowVM{}
 		}
-		if own := e.Row.Parts.Status.Label; own != "" && own != "Stopped" {
+		if own := e.Row.Parts.Status.Label; own != "" && own != wordStopped && own != wordParked {
 			continue
 		}
 		e.Row.Parts.Status = docketStatus(e.DocketEntryView, pos)
 	}
 }
 
-// docketStatus is an entry's walk state in the board's status words. An
-// entry held only by its place in line is Queued behind that entry's
-// number; any other hold is Held with the walk's reason.
+// docketStatus is an entry's walk state in two words: Next for the entry
+// the next ride starts, Queued for every other one. The only reason shown
+// is the queue's own, "behind #N"; the walk's other reasons go on hover.
+// A leaving entry shows a done dot and no word: it is gone next tick.
 func docketStatus(e DocketEntryView, pos map[string]int) statusVM {
 	switch e.State {
 	case "next":
-		return statusVM{Label: "Next", Dot: "dot-idle", Detail: "starts on the next ride"}
-	case "eligible":
-		return statusVM{Label: "Ready", Dot: "dot-idle", Detail: "waits for a ride"}
+		return statusVM{Label: "Next", Dot: "dot-idle", Title: "starts on the next ride"}
 	case "leaving":
-		return statusVM{Label: "Leaving", Dot: "dot-done", Detail: e.Reason}
-	case "held":
-		if ref, ok := strings.CutPrefix(e.Reason, "waits behind "); ok {
-			ref, blocks := strings.CutSuffix(ref, " (blocks)")
-			behind := ref
-			if n, ok := pos[ref]; ok {
-				behind = "#" + strconv.Itoa(n)
-			}
-			if blocks {
-				behind += ", which blocks"
-			}
-			return statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind " + behind}
-		}
-		return statusVM{Label: "Held", Dot: "dot-warn", Detail: e.Reason}
+		return statusVM{Dot: "dot-done", Title: "leaving: " + e.Reason}
 	}
-	return displayStatus(e.State + " " + e.Reason)
+	st := statusVM{Label: "Queued", Dot: "dot-idle", Title: e.Reason}
+	if ref, ok := strings.CutPrefix(e.Reason, "waits behind "); ok {
+		ref, blocks := strings.CutSuffix(ref, " (blocks)")
+		if n, ok := pos[ref]; ok {
+			st.Detail = "behind #" + strconv.Itoa(n)
+		} else {
+			st.Detail = "behind " + ref
+		}
+		if blocks {
+			st.Title = "waits behind " + ref + ", which blocks every entry below it"
+		}
+	}
+	return st
 }
 
 // handleDocket applies one post. The form carries the hash the page was

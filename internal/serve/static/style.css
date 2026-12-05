@@ -271,12 +271,29 @@ section { margin-top: 1.75rem; }
 .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .75rem; padding: .6rem 0; border-bottom: 1px solid var(--hairline); }
 .row:last-child { border-bottom: 0; }
 .row .slug { font-size: .86rem; color: var(--fg); min-width: 0; overflow-wrap: anywhere; }
-.row .note { color: var(--muted); font-size: .88rem; flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
+.row .note { color: var(--muted); font-size: .88rem; flex-basis: 100%; order: 5; min-width: 0; overflow-wrap: anywhere; }
 .row .note a { color: inherit; text-decoration: underline; text-decoration-color: var(--hairline); }
-.row .row-meta { margin-left: auto; display: inline-flex; gap: .6rem; align-items: baseline; color: var(--muted); font-size: .8rem; }
+/* A row's status block is a column: one fixed width, its dot at the left
+   edge, stage and age in fixed slots after the words. On a narrow screen it
+   takes the line under the slug; on a wide one it sits against a fixed
+   button column every board row reserves, buttons or not. So the dots line
+   up down a table and across the Board's tables. A row's note (lineage, a
+   PR number, reopen?) takes its own line below. */
+:root { --meta-w: 24rem; --actions-w: 12.5rem; }
+.row .slug { flex-basis: 100%; }
+.row .row-meta { margin-left: auto; display: flex; gap: .6rem; align-items: baseline; color: var(--muted); font-size: .8rem; flex: 1 1 0; min-width: 0; }
+.row .row-meta .status-parts { display: flex; flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
+.row .row-meta .status { flex: 1 1 auto; min-width: 0; }
+.row .row-meta .run-stage { flex: none; width: 13ch; overflow-wrap: anywhere; }
+.row .row-meta time { flex: none; min-width: 3.5ch; text-align: right; }
 .row time { color: var(--muted); font-size: .8rem; white-space: nowrap; }
 .row .row-docket { margin: 0; }
-@media (min-width: 48rem) { .row .note { flex-basis: auto; flex: 1 1 12rem; } .row .row-meta { order: 3; } .row .row-docket { order: 4; } }
+@media (min-width: 48rem) {
+  .row .slug { flex-basis: auto; }
+  .row .row-meta { order: 3; flex: 0 0 var(--meta-w); }
+  .row .row-docket { order: 4; flex: 0 0 var(--actions-w); display: flex; justify-content: flex-end; }
+  section > .rows > .row:not(:has(> .row-docket)) > .row-meta { margin-right: calc(var(--actions-w) + .75rem); }
+}
 /* Stacked rows (lore): a sentence-long title on its own line, the note full
    width under it at every width. */
 .rows-stacked .row { display: block; }
@@ -457,7 +474,7 @@ form.stack button[type=submit] { justify-self: start; }
 .docket-actions { grid-column: 2; display: inline-flex; flex-wrap: wrap; gap: .25rem; }
 .docket-actions form { display: inline; margin: 0; }
 @media (min-width: 48rem) {
-  .docket-rows .docket-row, .docket-rows .docket-other { grid-template-columns: 1.5em minmax(0, 1fr) auto; }
+  .docket-rows .docket-row, .docket-rows .docket-other { grid-template-columns: 1.5em minmax(0, 1fr) var(--actions-w); }
   .docket-actions { grid-column: 3; justify-self: end; }
 }
 .docket-notice { font-size: .9rem; }

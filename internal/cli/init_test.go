@@ -87,10 +87,14 @@ func TestRunInitWithDevNullStdinLeavesStaged(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("fresh init GET / = %d: %s", response.Code, response.Body.String())
 	}
-	for _, section := range []string{"active", "backlog"} {
+	for _, section := range []string{"docket", "backlog"} {
 		if !strings.Contains(response.Body.String(), `<section id="`+section+`" data-live>`) || strings.Contains(htmlBetween(response.Body.String(), `<section id="`+section+`"`, "</section>"), `class="n"`) {
 			t.Errorf("missing empty %s section", section)
 		}
+	}
+	// Active runs show in the Docket section; a readable docket leaves no Active.
+	if strings.Contains(response.Body.String(), `<section id="active"`) {
+		t.Error("board renders Active beside the Docket")
 	}
 	// Intents and chores live on each project hub, not the board.
 	for _, section := range []string{"intents", "chores"} {

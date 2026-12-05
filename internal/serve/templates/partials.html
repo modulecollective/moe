@@ -158,11 +158,11 @@
   {{with .Note}}<p class="setting-help">{{.}}</p>{{end}}
 </div>{{end}}
 
-{{define "status"}}{{if .Label}}<span class="status"><span class="dot {{.Dot}}"></span><span class="status-label">{{.Label}}</span>{{with .Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{end}}{{end}}
+{{define "status"}}{{if .Label}}<span class="status"{{with .Title}} title="{{.}}"{{end}}><span class="dot {{.Dot}}"></span><span class="status-label">{{.Label}}</span>{{with .Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{end}}{{end}}
 
 {{/* A run's status line: dot, state word and who runs it, badges,
      workflow:stage, one age. Every board row and the run page header share it. */}}
-{{define "statusparts"}}<span class="status-parts"><span class="status"><span class="dot {{.Status.Dot}}"></span>{{with .Status.Label}}<span class="status-label">{{.}}</span>{{end}}{{with .Who}}<span class="status-who" title="{{if eq . "serve"}}Serve launched this turn headless{{else}}The operator started this turn{{end}}">by {{.}}</span>{{end}}{{with .Status.Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{if .Blocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{range .Marks}}<span class="badge badge-mark">{{.}}</span>{{end}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{with .Stage}}<span class="run-stage">{{.}}</span>{{end}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}</span>{{end}}
+{{define "statusparts"}}<span class="status-parts"><span class="status"{{with .Status.Title}} title="{{.}}"{{end}}><span class="dot {{.Status.Dot}}"></span>{{with .Status.Label}}<span class="status-label">{{.}}</span>{{end}}{{with .Who}}<span class="status-who" title="{{if eq . "serve"}}Serve launched this turn headless{{else}}The operator started this turn{{end}}">by {{.}}</span>{{end}}{{with .Status.Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{if .Blocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{range .Marks}}<span class="badge badge-mark">{{.}}</span>{{end}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{with .Stage}}<span class="run-stage">{{.}}</span>{{end}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}</span>{{end}}
 
 {{/* The reply box for one open question, on the run page and /input:
      the hint sits under the textarea and describes it. */}}
@@ -196,11 +196,11 @@
 {{define "completedrows"}}{{range .}}{{template "runrow" .}}{{end}}{{end}}
 
 {{define "completedsection"}}<section id="completed" data-live>
-  <div class="section-head"><h2>Completed{{if .Total}}<span class="n" id="completed-count">{{if lt (len .Rows) .Total}}{{len .Rows}} of {{.Total}}{{else}}{{.Total}}{{end}}</span>{{end}}</h2></div>
+  <div class="section-head"><h2>Closed{{if .Total}}<span class="n" id="completed-count">{{if lt (len .Rows) .Total}}{{len .Rows}} of {{.Total}}{{else}}{{.Total}}{{end}}</span>{{end}}</h2></div>
   {{if .Rows}}
   <ul class="rows" id="completed-rows">{{template "completedrows" .Rows}}</ul>
   {{if .Next}}<p class="show-more"><a class="btn small" id="completed-more" href="?completed={{.Next}}#completed" data-next="{{.Next}}">Show more</a></p>{{end}}
-  {{else}}<p class="empty">No completed runs</p>{{end}}
+  {{else}}<p class="empty">Nothing closed yet</p>{{end}}
 </section>{{end}}
 
 {{define "pagecomposer"}}<form class="page-composer" id="page-composer" data-subject="{{.Subject}}" hidden>

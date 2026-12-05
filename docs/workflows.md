@@ -213,16 +213,19 @@ close needs reconciliation.
 
 The invocation that owns a run reports its live phase during a stage, a
 next-stage prompt, a ride, a CI repair or a push. The web Board and run page
-show the phase in the row's status line, with who runs the turn (**by serve**
-for a headless turn serve launched, **by operator** otherwise) and the stage
-the owner reports running; an in-progress run with no owner reads **Stopped**
-at its parked stage. `moe run list` uses bracketed owner notes such as `[agent
-running build 4m ago]`, `[waiting for operator]` and `[owned · no live
-status]`. `moe control show <project>/<run>` gives the owner and generation,
-phase and start time, wait reason, continuation (`prompt`, `!` or `!!`), host,
-parent ride, Rex block, any hold, request log and the command to return to the
-last stage. An owner that stops answering shows as unreachable. In Rex the
-live owner reports to its own pane and clears its status on exit. See [Rex
+fold it into one word: **Running** (working, and will carry on by itself, by
+**serve** or by **operator**), **Needs you** (it cannot move until you act,
+with a short reason such as `paused` or `asking to continue`), **Stopped**
+(nothing runs it), or **Broken** (moe cannot tell). An open idea reads
+**Parked** and a finished run **Closed**. The stage shown is the one the owner
+reports running, and hovering the word shows the whole account. `moe run list`
+uses bracketed owner notes such as `[agent running build 4m ago]`, `[waiting
+for operator]` and `[owned · no live status]`. `moe control show
+<project>/<run>` gives the owner and generation, phase and start time, wait
+reason, continuation (`prompt`, `!` or `!!`), host, parent ride, Rex block,
+any hold, request log and the command to return to the last stage. An owner
+that stops answering shows as unreachable. In Rex the live owner reports to
+its own pane and clears its status on exit. See [Rex
 Status](reference.md#rex-status).
 
 The Board marks a stage **Blocked** after an authored turn leaves its gate
@@ -450,9 +453,9 @@ Where intents reach the robots:
   of each project hub on `moe serve`, with the counts of linked work open and
   landed. The heading renders even at zero: an empty list is itself a signal
   that the robots are running unaimed. A closed intent is a finished goal and
-  gets a `COMPLETED` row; the web intent page lists its linked work and offers
-  reopen once it is closed. Intents a retired pulse opened or closed keep their
-  `pulse` mark.
+  gets a row in the **Closed** section; the web intent page lists its linked
+  work and offers reopen once it is closed. Intents a retired pulse opened or
+  closed keep their `pulse` mark.
 
 A link follows its work when an idea is promoted and to an `sdlc reopen`
 successor. Followups harvested from a linked run start unlinked: some serve the
@@ -580,17 +583,18 @@ unsupported workflows and invalid stage bounds. Errors include line numbers.
 On the web, the Board's Docket section leads the page and shows each active
 run once. Active runs not on the docket come first, a dash in place of a
 position and a **Docket** button to put them on. Each entry follows on one
-line with its board row's stage and age, and its walk state as its status:
-**Next**, **Ready**, **Queued** behind the entry it waits for (by number),
-**Held** with the walk's reason, or **Leaving**. A riding entry shows its
-run's own status instead. A docketed idea or pushed run shows only on its
-entry. The Board has no Active section unless the docket cannot be read; a
-project page keeps its own. Drag an entry to reorder it, which needs
-JavaScript (without it, `moe docket edit`); its buttons set `to:` and `blocks`
-or remove it. Each Backlog idea on the Board and each run or idea page carries
-a **Docket** button, the page's turning to **Undocket** once it is on. The
-[MoE conversation](#moe-conversation) can list, add and remove entries;
-editing the whole file and riding stay with you and the clock.
+line with its board row's stage and age. Its status is the run's own word when
+it has one; otherwise **Next** for the entry the next ride starts, or
+**Queued** (with `behind #N` when its place in line is why; other walk reasons
+show on hover). A docketed idea or pushed run shows only on its entry. The
+Board has no Active section unless the docket cannot be read; a project page
+keeps its own. Finished runs and ideas sit under **Closed**. Drag an entry to
+reorder it, which needs JavaScript (without it, `moe docket edit`); its
+buttons set `to:` and `blocks` or remove it. Each Backlog idea on the Board
+and each run or idea page carries a **Docket** button, the page's turning to
+**Undocket** once it is on. The [MoE conversation](#moe-conversation) can
+list, add and remove entries; editing the whole file and riding stay with you
+and the clock.
 
 ### The walk
 

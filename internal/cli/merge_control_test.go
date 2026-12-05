@@ -414,7 +414,7 @@ func TestMergeControlWebAndChat(t *testing.T) {
 	}
 	// The pages show it in the status display's words.
 	for _, text := range []string{fragment, get("/")} {
-		if !strings.Contains(text, `<span class="status-label">Merge held</span><span class="status-detail">`+reason+`</span>`) {
+		if !strings.Contains(text, `title="merge held — `+reason+`"><span class="dot dot-warn"></span><span class="status-label">Needs you</span><span class="status-detail">merge held</span>`) {
 			t.Fatalf("page or board lost hold with pending CI: %s", text)
 		}
 	}

@@ -117,10 +117,14 @@ func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 	}
 
 	sec := between(get("/"), `<section id="docket" data-live>`, "</section>")
-	for _, gone := range []string{"waits behind", "docket-reason", "docket-head", "docket-body", "status-line", "next: "} {
+	for _, gone := range []string{"docket-reason", "docket-head", "docket-body", "status-line", "next: "} {
 		if strings.Contains(sec, gone) {
 			t.Errorf("docket section still carries %q:\n%s", gone, sec)
 		}
+	}
+	// The walk's reason is on hover only; the line says "behind #1".
+	if strings.Count(sec, "waits behind") != strings.Count(sec, `title="waits behind`) || !strings.Contains(sec, `title="waits behind moe/a"`) {
+		t.Errorf("the walk's reason should be a hover title, not text:\n%s", sec)
 	}
 	entries := between(sec, `<ol class="rows docket-rows"`, "</ol>")
 	if n := strings.Count(entries, `<span class="status-parts">`); n != 3 {
