@@ -190,6 +190,27 @@ func TestInputAddHelpNamesTheDocket(t *testing.T) {
 	}
 }
 
+// The list verb's one-line summary and its tool description say the
+// names its output prints, not the pre-rename "undelivered notes".
+func TestInputListSummaryNamesWaitingAndUnreadInput(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := Run([]string{"input"}, &out, &errb); code != 0 {
+		t.Fatalf("exit=%d stderr=%q", code, errb.String())
+	}
+	if want := "runs waiting for input, then unread input"; !strings.Contains(out.String(), want) {
+		t.Errorf("input usage missing %q:\n%s", want, out.String())
+	}
+	desc := inputListOperation("").Definition.Description
+	if want := "runs waiting for input with their exact questions, then unread input"; !strings.Contains(desc, want) {
+		t.Errorf("input list tool description = %q, want %q", desc, want)
+	}
+	for _, text := range []string{out.String(), desc} {
+		if strings.Contains(text, "undelivered") {
+			t.Errorf("still says undelivered:\n%s", text)
+		}
+	}
+}
+
 // The two verbs, end to end through their argv entry points: what the
 // operator types, and what they read back. A note on an open question
 // answers it; the next is a fresh note.

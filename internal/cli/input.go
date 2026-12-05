@@ -36,7 +36,7 @@ func init() {
 	})
 	g.Register(&Command{Shared: []sharedOperation{inputListOperation},
 		Name:    "list",
-		Summary: "show open questions and undelivered notes, oldest first",
+		Summary: "show runs waiting for input, then unread input, oldest first",
 		Run:     runInputList,
 	})
 	RegisterGroup(g)
@@ -126,7 +126,7 @@ type inputListResult struct {
 	Warnings  []string        `json:"warnings,omitempty"`
 }
 
-var inputListOperation = sharedRead("", "List exact open questions and undelivered notes, oldest first.",
+var inputListOperation = sharedRead("", "List runs waiting for input with their exact questions, then unread input, oldest first.",
 	properties{"project": textProperty}, nil, readInputs)
 
 func readInputs(_ context.Context, root string, q projectRequest) (inputListResult, error) {
