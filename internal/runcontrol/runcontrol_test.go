@@ -162,24 +162,26 @@ func TestSameIDIsIdempotentAndConflictsOnNewIntent(t *testing.T) {
 	}
 }
 
-// Park binds to a live owner: with none, there is nothing to yield.
-func TestParkNeedsAnOwner(t *testing.T) {
+// Park is no longer a kind: Submit refuses it without a commit, and a
+// record that still carries one is malformed, which refuses motion. An
+// owner key left on another kind's request is ignored.
+func TestRetiredParkKind(t *testing.T) {
 	root := seedRoot(t)
-	if _, err := Submit(root, "moe", "r1", Request{ID: "k1", Kind: KindPark}); !errors.Is(err, ErrNoOwner) {
-		t.Fatalf("err = %v, want ErrNoOwner", err)
-	}
 	own(t, root)
-	r := submit(t, root, Request{ID: "k2", Kind: KindPark, Owner: "gen-7"})
-	if r.State != StateAccepted || r.Owner != "gen-7" || load(t, root).Held() {
-		t.Fatalf("park = %+v (held %v), want accepted, bound to gen-7, nothing held", r, load(t, root).Held())
+	before := head(t, root)
+	if _, err := Submit(root, "moe", "r1", Request{ID: "k1", Kind: "park"}); !errors.Is(err, ErrBadKind) {
+		t.Fatalf("Submit park: err = %v, want ErrBadKind", err)
 	}
-	// With an owner but no generation named, a new park is still refused;
-	// a retry of a recorded one reads it back.
-	if _, err := Submit(root, "moe", "r1", Request{ID: "k3", Kind: KindPark}); !errors.Is(err, ErrNoOwner) {
-		t.Fatalf("unbound park: err = %v, want ErrNoOwner", err)
+	if head(t, root) != before {
+		t.Fatal("a refused park made a commit")
 	}
-	if again := submit(t, root, Request{ID: "k2", Kind: KindPark}); again.Owner != "gen-7" {
-		t.Fatalf("readback = %+v, want the recorded park", again)
+	write(t, root, Path("moe", "r1"), `{"revision":0,"requests":[{"id":"k2","kind":"park","accepted_at":"2026-11-20T10:00:00Z","owner":"gen-7","state":"accepted"}]}`)
+	if _, err := Load(root, "moe", "r1"); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("Load with a park request: err = %v, want ErrMalformed", err)
+	}
+	write(t, root, Path("moe", "r1"), `{"revision":0,"requests":[{"id":"f1","kind":"finish","accepted_at":"2026-11-20T10:00:00Z","owner":"gen-7","state":"accepted"}]}`)
+	if f, err := Load(root, "moe", "r1"); err != nil || len(f.Open(KindFinish)) != 1 {
+		t.Fatalf("Load with a stale owner key = %+v, %v; want the finish", f, err)
 	}
 }
 
@@ -420,12 +422,12 @@ func TestFailedCommitRestores(t *testing.T) {
 func TestWritesReadInsideTheLock(t *testing.T) {
 	root := seedRoot(t)
 	own(t, root)
-	submit(t, root, Request{ID: "k1", Kind: KindPark, Owner: "gen-1"})
+	submit(t, root, Request{ID: "k1", Kind: KindFinish})
 	testLocked = func() {
 		testLocked = nil
 		// Stand in for another process's write between our read and lock.
 		f := load(t, root)
-		f.Requests = append(f.Requests, Request{ID: "other", Kind: KindPark, State: StateAccepted})
+		f.Requests = append(f.Requests, Request{ID: "other", Kind: KindFinish, State: StateCompleted})
 		if err := writeFile(filepath.Join(root, Path("moe", "r1")), f); err != nil {
 			t.Fatal(err)
 		}

@@ -309,7 +309,7 @@ var runStageSession = func(projectID, runID, docID string, opts stageSessionOpts
 	// without it a docket ride could take the run while its prompt is
 	// still waiting. Taken before admission so the repolock is never held
 	// while this is contended; a same-run nested entry borrows it.
-	freshOwner, acquired := heldRun(root, projectID, runID) == nil, time.Now()
+	freshOwner := heldRun(root, projectID, runID) == nil
 	releaseRun, ok := ownRunForVerb(root, projectID, runID, stderr)
 	if !ok {
 		return 1
@@ -369,7 +369,7 @@ var runStageSession = func(projectID, runID, docID string, opts stageSessionOpts
 		root: root, projectID: projectID, runID: runID, docID: docID,
 		stdout: stdout, stderr: stderr, opts: opts, md: md,
 	}
-	if code := s.enter(freshOwner, acquired); code != 0 {
+	if code := s.enter(freshOwner); code != 0 {
 		return code
 	}
 	code := s.settle(runStageTurn(root, s.turnInputs(), stdout, stderr))
@@ -463,11 +463,11 @@ type stageSession struct {
 // enter admits the entry, resolves the stylesheet's agent and model for
 // it, and prints the entry banner — everything that runs before
 // openStageSession takes the repolock and pulls.
-func (s *stageSession) enter(freshOwner bool, acquired time.Time) int {
+func (s *stageSession) enter(freshOwner bool) int {
 	// Operator controls: a hold refuses every entry but an explicit
 	// interactive one, which resumes the run once quota admits it.
 	s.interactive = !s.opts.Headless && !serveAgentSuppress() && !rideWalkActive && stdinIsTerminal()
-	entry, entryCode := admitStageEntry(s.root, s.md, "stage "+s.docID, freshOwner, s.interactive, acquired, s.stderr)
+	entry, entryCode := admitStageEntry(s.root, s.md, "stage "+s.docID, freshOwner, s.interactive, s.stderr)
 	if entryCode != 0 {
 		return entryCode
 	}

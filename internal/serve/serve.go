@@ -269,7 +269,7 @@ type WorkflowUI struct {
 	// a routine idle-page chip or only a live-child lifecycle affordance.
 	Close bool
 	// Control reports that the workflow's runs take run controls (pause,
-	// hand off, park, finish, merge hold), so its action bar carries them.
+	// hand off, finish, merge hold), so its action bar carries them.
 	Control bool
 }
 

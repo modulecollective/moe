@@ -394,7 +394,6 @@ var phaseWords = []struct {
 	{"handoff pending", wordRunning, "handing off after this turn"},
 	{"finish pending", wordRunning, "finishing through push"},
 	{"finishing", wordRunning, "finishing through push"},
-	{"park pending", wordRunning, "stopping after this turn"},
 	{"recovery required", wordNeedsYou, "recovery required"},
 	{"owner unreachable", wordBroken, "owner unreachable"},
 	{"owner unknown", wordBroken, "owner unknown"},

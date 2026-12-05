@@ -1,6 +1,6 @@
 // Package runcontrol owns a run's operator control record: requests
-// about *how a run continues* — hold it, hand it to a human, have its
-// current owner yield, finish it — and what became of each.
+// about *how a run continues* — hold it, hand it to a human, finish
+// it — and what became of each.
 //
 // The record is projects/<project>/runs/<run>/control.json, sibling of
 // inputs.json. It is structured operator intent plus its receipts, not
@@ -16,8 +16,6 @@
 //     disconnects and restarts until Resume clears it.
 //   - handoff — the same hold, labelled as handing the run to a human,
 //     with the stage/backend whose conversation the human picks up.
-//   - park — ask the current owner to settle and yield once. Nothing is
-//     held; later pickup follows ordinary eligibility.
 //   - finish — at the next boundary, continue this run with `!!`
 //     authority through the existing gates and ship route. Authorises
 //     only this run.
@@ -69,7 +67,6 @@ type Kind string
 const (
 	KindPause        Kind = "pause"
 	KindHandoff      Kind = "handoff"
-	KindPark         Kind = "park"
 	KindFinish       Kind = "finish"
 	KindResume       Kind = "resume"
 	KindHoldMerge    Kind = "hold-merge"
@@ -103,9 +100,9 @@ var (
 	// ErrRecovery refuses a finish while an earlier continuation's
 	// outcome is unknown.
 	ErrRecovery = errors.New("runcontrol: run needs recovery")
-	// ErrNoOwner refuses a park, or a finish on a pushed run, when no
-	// invocation owns the run: there is nothing to yield, and a pushed
-	// run with no repair in flight has already shipped.
+	// ErrNoOwner refuses a finish on a pushed run when no invocation
+	// owns the run: a pushed run with no repair in flight has already
+	// shipped.
 	ErrNoOwner = errors.New("runcontrol: no live owner")
 	// ErrNotOwner reports a guarded control without a live guard on the run.
 	ErrNotOwner = errors.New("runcontrol: needs the run's owner guard")
@@ -121,10 +118,6 @@ type Request struct {
 	ID         string    `json:"id"`
 	Kind       Kind      `json:"kind"`
 	AcceptedAt time.Time `json:"accepted_at"`
-	// Owner binds a park to the owner generation the requester saw, so
-	// it retires rather than parking a successor. Submit refuses a new
-	// park without one.
-	Owner string `json:"owner,omitempty"`
 	// Revision is the hold revision a resume was rendered against; zero
 	// accepts whatever hold is current.
 	Revision int `json:"revision,omitempty"`
@@ -161,11 +154,9 @@ func (r Request) ShippedBy(status string) bool {
 }
 
 // sameIntent reports whether b, offered under a's id, asks for what a
-// asked for. State and receipts are a's own history, not intent. A
-// retry that names no owner generation (it no longer knows which owner
-// it addressed) reads back the recorded park.
+// asked for. State and receipts are a's own history, not intent.
 func (a Request) sameIntent(b Request) bool {
-	return a.Kind == b.Kind && (a.Owner == b.Owner || b.Owner == "") && a.Revision == b.Revision &&
+	return a.Kind == b.Kind && a.Revision == b.Revision &&
 		a.Reason == b.Reason && a.MergeHoldID == b.MergeHoldID
 }
 
@@ -283,7 +274,7 @@ func (f File) validate() error {
 		}
 		seen[r.ID] = true
 		switch r.Kind {
-		case KindPause, KindHandoff, KindPark, KindFinish, KindResume:
+		case KindPause, KindHandoff, KindFinish, KindResume:
 		case KindHoldMerge:
 			if mergeHoldID != "" || r.State != StateCompleted || !validMergeReason(r.Reason) || r.MergeHoldID != "" {
 				return fmt.Errorf("invalid automatic merge hold %q", r.ID)
@@ -335,7 +326,7 @@ func NewID() string {
 // now is the acceptance clock; tests pin it.
 var now = func() time.Time { return time.Now().UTC().Truncate(time.Second) }
 
-// Submit records a pause, handoff, park or finish and returns the
+// Submit records a pause, handoff or finish and returns the
 // request as stored. Workflow eligibility (which workflows take
 // controls at all) is the caller's policy; Submit enforces the rules
 // that depend on the record and the run.
@@ -353,7 +344,7 @@ var now = func() time.Time { return time.Now().UTC().Truncate(time.Second) }
 // A repeated finish while one is still open returns that one.
 func Submit(root, projectID, runID string, req Request) (Request, error) {
 	switch req.Kind {
-	case KindPause, KindHandoff, KindPark, KindFinish:
+	case KindPause, KindHandoff, KindFinish:
 	default:
 		return Request{}, fmt.Errorf("%w: %q", ErrBadKind, req.Kind)
 	}
@@ -380,7 +371,7 @@ func Submit(root, projectID, runID string, req Request) (Request, error) {
 		if err != nil {
 			return "", err
 		}
-		r := Request{ID: req.ID, Kind: req.Kind, AcceptedAt: now(), Owner: req.Owner,
+		r := Request{ID: req.ID, Kind: req.Kind, AcceptedAt: now(),
 			Stage: req.Stage, Agent: req.Agent, State: StateAccepted}
 		switch req.Kind {
 		case KindPause, KindHandoff:
@@ -397,13 +388,6 @@ func Submit(root, projectID, runID string, req Request) (Request, error) {
 			}
 			if !busy {
 				r.State, r.Outcome = StateCompleted, "held; no owner was running"
-			}
-		case KindPark:
-			if req.Owner == "" {
-				return "", refusal.Mark(fmt.Errorf("%w: a park must name the owner generation it addresses", ErrNoOwner))
-			}
-			if !busy {
-				return "", refusal.Mark(fmt.Errorf("%w: %s/%s has no owner to park", ErrNoOwner, projectID, runID))
 			}
 		case KindFinish:
 			if f.Held() {

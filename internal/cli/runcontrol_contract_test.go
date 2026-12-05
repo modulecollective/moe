@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
-	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/runsock"
+	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,16 +81,60 @@ func TestPushedStatusDoesNotProveRepairFinishShipped(t *testing.T) {
 	}
 }
 
-func TestParkRefusedWithoutAnsweringOwner(t *testing.T) {
+// A retired kind (a page or chat action from before park was removed)
+// is refused before delivery, whether or not an owner answers, and
+// records nothing.
+func TestDeliverControlRefusesRetiredKind(t *testing.T) {
 	root, md := controlFixture(t)
-	h, err := runowner.Acquire(root, md.Project, md.ID)
+	before := gittest.HeadSHA(t, root)
+	for _, live := range []bool{false, true} {
+		if live {
+			ownForTest(t, root)
+		}
+		got, note, err := deliverControl(root, md, runcontrol.Request{ID: "stale-park", Kind: "park"})
+		if !errors.Is(err, runcontrol.ErrBadKind) || !refusal.Is(err) {
+			t.Fatalf("live=%v: park = %+v %q %v; want a refused ErrBadKind", live, got, note, err)
+		}
+	}
+	if gittest.HeadSHA(t, root) != before {
+		t.Fatal("a refused park made a commit")
+	}
+	if _, err := os.Stat(filepath.Join(root, runcontrol.Path(md.Project, md.ID))); !os.IsNotExist(err) {
+		t.Fatalf("a refused park wrote control.json: %v", err)
+	}
+}
+
+// A run page rendered before park was removed still posts action=park.
+// The web refuses it with 409 and records nothing, with or without a
+// live owner endpoint.
+func TestWebRefusesRetiredParkAction(t *testing.T) {
+	root, md := controlFixture(t)
+	srv, err := serve.New(serveOptions(root, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer h.Release()
-	got, note, err := deliverControl(root, md, runcontrol.Request{ID: "park-without-contact", Kind: runcontrol.KindPark})
-	if err == nil {
-		t.Fatalf("accepted unbound Park on unreachable owner: request=%+v note=%s", got, note)
+	before := gittest.HeadSHA(t, root)
+	for _, live := range []bool{false, true} {
+		if live {
+			ownForTest(t, root)
+			if runEndpoint(root, md.Project, md.ID) == nil {
+				t.Fatal("owned run serves no endpoint")
+			}
+		}
+		post := httptest.NewRequest("POST", "/run/moe/change-auth/control",
+			strings.NewReader(url.Values{"action": {"park"}, "id": {"web-stale"}, "revision": {"0"}}.Encode()))
+		post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, post)
+		if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "unknown request kind") {
+			t.Fatalf("live=%v: POST park = %d: %s", live, rr.Code, rr.Body.String())
+		}
+	}
+	if gittest.HeadSHA(t, root) != before {
+		t.Fatal("a refused park made a commit")
+	}
+	if _, err := os.Stat(filepath.Join(root, runcontrol.Path(md.Project, md.ID))); !os.IsNotExist(err) {
+		t.Fatalf("a refused park wrote control.json: %v", err)
 	}
 }
 
@@ -332,33 +380,6 @@ func TestHandoffDuringFirstStageTurn(t *testing.T) {
 	}
 	if h := controlRecord(t, root).Hold; h == nil || h.Stage != "build" || h.Agent != "codex" {
 		t.Fatalf("hold saved the wrong address: %+v", h)
-	}
-}
-
-// Retrying a park's id after its owner was replaced reads back the
-// original receipt rather than conflicting with or retargeting the
-// successor.
-func TestParkRetryAfterOwnerReplacement(t *testing.T) {
-	root, md := controlFixture(t)
-	release, err := ownRun(root, md.Project, md.ID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := runcontrol.Request{ID: "retry-park", Kind: runcontrol.KindPark}
-	original, _, firstErr := deliverControl(root, md, req)
-	if err := release(); err != nil {
-		t.Fatal(err)
-	}
-	if firstErr != nil {
-		t.Fatal(firstErr)
-	}
-	ownForTest(t, root)
-	got, _, err := deliverControl(root, md, req)
-	if err != nil || got.Owner != original.Owner {
-		t.Fatalf("same-id retry must return original owner %s: got=%+v err=%v", original.Owner, got, err)
-	}
-	if n := len(controlRecord(t, root).Open(runcontrol.KindPark)); n > 1 {
-		t.Fatalf("retry recorded a second park: %d open", n)
 	}
 }
 

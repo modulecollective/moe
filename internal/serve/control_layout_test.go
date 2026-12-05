@@ -30,7 +30,7 @@ func slotIDs(t *testing.T, body string) []string {
 // details disclosure last.
 func TestRunPageLayoutOrder(t *testing.T) {
 	view := RunControlView{Summary: "detailed summary", Lines: []string{"owner: generation"}, Revision: 7,
-		Actions: []string{"pause", "handoff", "park", "finish"}, Requests: []string{"receipt"}}
+		Actions: []string{"pause", "handoff", "finish"}, Requests: []string{"receipt"}}
 	s, _, _ := controlServer(t, view, nil)
 	body := get(t, s, "/run/alpha/fix-it").Body.String()
 	order := []string{`id="run-statusline"`, `id="actions"`, `id="run-status"`, "owner: generation", "receipt"}
@@ -44,10 +44,10 @@ func TestRunPageLayoutOrder(t *testing.T) {
 	}
 	bar := body[strings.Index(body, `id="actions"`):]
 	bar = bar[:strings.Index(bar, "</header>")]
-	if strings.Count(bar, `name="revision" value="7"`) != 4 || strings.Count(bar, `name="id" value="web-fixed"`) != 4 {
+	if strings.Count(bar, `name="revision" value="7"`) != 3 || strings.Count(bar, `name="id" value="web-fixed"`) != 3 {
 		t.Fatalf("control slots lost their hidden fields:\n%s", bar)
 	}
-	assertTitled(t, bar, "Stop this run after its current step. It stays", "Stop this run after its current step so you can take it over", "Ask the agent to stop", "Run the remaining stages unattended")
+	assertTitled(t, bar, "Stop this run after its current step. It stays", "Stop this run after its current step so you can take it over", "Run the remaining stages unattended")
 	details := body[strings.Index(body, `id="run-status"`):]
 	if strings.Contains(details, "<form") {
 		t.Fatal("diagnostics and controls are mixed")
@@ -60,12 +60,12 @@ func TestRunPageLayoutOrder(t *testing.T) {
 func TestRunActionSlotsAreStable(t *testing.T) {
 	states := map[string]RunControlView{
 		"active":  {Revision: 1, Actions: []string{"pause", "handoff", "finish", "hold-merge"}},
-		"held":    {Revision: 2, Actions: []string{"resume", "park", "finish"}},
-		"parked":  {Revision: 3, Actions: []string{"resume"}},
+		"held":    {Revision: 2, Actions: []string{"resume", "finish"}},
+		"resume":  {Revision: 3, Actions: []string{"resume"}},
 		"pushed":  {Revision: 4, Actions: []string{"release-merge"}, MergeHoldID: "h-1"},
 		"nothing": {Revision: 5},
 	}
-	want := []string{"advance", "pause", "handoff", "park", "finish", "merge", "close"}
+	want := []string{"advance", "pause", "handoff", "finish", "merge", "close"}
 	for name, view := range states {
 		s, _, _ := controlServer(t, view, nil)
 		body := get(t, s, "/run/alpha/fix-it").Body.String()

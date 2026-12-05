@@ -3,7 +3,6 @@ package cli
 import (
 	"io"
 	"strings"
-	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
@@ -43,7 +42,7 @@ func rideRunTo(root, projectID, runID string, mode rideMode, oneStage bool, dest
 	// Admission's authoritative half of the floor's busy read: take the
 	// run's guard before reloading it and hold it through the ride, so an
 	// operator prompt that opened after the pick still wins.
-	fresh, acquired := heldRun(root, projectID, runID) == nil, time.Now()
+	fresh := heldRun(root, projectID, runID) == nil
 	releaseRun, ok := ownRunForVerb(root, projectID, runID, stderr)
 	if !ok {
 		return 1
@@ -54,9 +53,9 @@ func rideRunTo(root, projectID, runID string, mode rideMode, oneStage bool, dest
 		moePrintf(stderr, "ride: %v\n", err)
 		return 1
 	}
-	// A machine admission: a hold, recovery block or park stops it here,
+	// A machine admission: a hold or recovery block stops it here,
 	// and nothing it does clears a hold.
-	if _, code := admitStageEntry(root, md, "ride", fresh, false, acquired, stderr); code != 0 {
+	if _, code := admitStageEntry(root, md, "ride", fresh, false, stderr); code != 0 {
 		return code
 	}
 	if !operatorCascades(md.Workflow) {
@@ -143,7 +142,7 @@ func rideParked(root string, wf *Workflow, md *run.Metadata, res cascadeResult, 
 // so it is applied or settled there rather than left open for another
 // ride:
 //
-//   - a yield leaves it to the hold or park that caused it, and a quota
+//   - a yield leaves it to the hold that caused it, and a quota
 //     deferral to the ride that retries the kick;
 //   - a stage that stopped (finishWalkStopped), a blocked gate, or a
 //     full kick that ended without shipping is the finish's outcome,

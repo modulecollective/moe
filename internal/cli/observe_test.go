@@ -140,11 +140,7 @@ func TestServeContinuationEligibility(t *testing.T) {
 				want := ""
 				if workflow == "sdlc" {
 					want = "moe sdlc design moe/change-auth --agent codex"
-					wantActions := "pause,handoff,finish"
-					if live {
-						wantActions = "pause,handoff,park,finish"
-					}
-					if strings.Join(v.Actions, ",") != wantActions {
+					if strings.Join(v.Actions, ",") != "pause,handoff,finish" {
 						t.Fatalf("live=%v: controls = %v", live, v.Actions)
 					}
 				} else if len(v.Actions) != 0 {

@@ -295,8 +295,8 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	}
 
 	// Ship admission: every route into a ship — the bare verb, a
-	// cascade, a finish, a CI repair — passes here, so a hold or park
-	// stops it before any sandbox, hook or remote work. The owed record
+	// cascade, a finish, a CI repair — passes here, so a hold stops it
+	// before any sandbox, hook or remote work. The owed record
 	// commits above are past this on purpose: their remote update has
 	// already happened, and settling it is not further work.
 	if pushInterrupted(ctx, stderr) {

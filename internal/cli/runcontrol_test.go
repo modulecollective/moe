@@ -37,9 +37,6 @@ func controlRecord(t *testing.T, root string) runcontrol.File {
 func submitControl(t *testing.T, root string, kind runcontrol.Kind, id string) {
 	t.Helper()
 	req := runcontrol.Request{ID: id, Kind: kind}
-	if kind == runcontrol.KindPark {
-		req.Owner = ownerGeneration(root, "moe", "change-auth") // a park addresses the live owner
-	}
 	if _, err := runcontrol.Submit(root, "moe", "change-auth", req); err != nil {
 		t.Fatalf("submit %s: %v", kind, err)
 	}
@@ -161,28 +158,6 @@ func TestFinishWidensKickToBangBang(t *testing.T) {
 	}
 }
 
-// A park yields its owner once and holds nothing; a fresh owner retires
-// a park its predecessor never reached.
-func TestParkYieldsOnceAndRetiresForSuccessor(t *testing.T) {
-	root, md := controlFixture(t)
-	ownForTest(t, root)
-	submitControl(t, root, runcontrol.KindPark, "k1")
-	if code := controlCheckpoint(root, md, "stage test", io.Discard); code != exitYielded {
-		t.Fatalf("checkpoint = %d, want yield", code)
-	}
-	if code := controlCheckpoint(root, md, "stage test", io.Discard); code != 0 {
-		t.Fatalf("second checkpoint = %d; a park yields once", code)
-	}
-	submitControl(t, root, runcontrol.KindPark, "k2")
-	if _, code := admitStageEntry(root, md, "stage test", true, false, time.Now().Add(2*time.Second), io.Discard); code != 0 {
-		t.Fatalf("fresh entry = %d, want admitted", code)
-	}
-	k2, _ := controlRecord(t, root).Find("k2")
-	if k2.State != runcontrol.StateCompleted || !strings.Contains(k2.Outcome, "retired") {
-		t.Fatalf("stale park = %+v, want retired", k2)
-	}
-}
-
 // An applied finish nobody completed is reconciled by the next guard
 // holder: unknown outcome raises recovery, which stops motion, and is
 // never replayed.
@@ -212,13 +187,13 @@ func TestInteractiveEntryResumesAfterAdmission(t *testing.T) {
 	root, md := controlFixture(t)
 	submitControl(t, root, runcontrol.KindPause, "p1")
 	ownForTest(t, root)
-	if _, code := admitStageEntry(root, md, "stage code", false, true, time.Now(), io.Discard); code != exitYielded {
+	if _, code := admitStageEntry(root, md, "stage code", false, true, io.Discard); code != exitYielded {
 		t.Fatal("a borrowed interactive entry was admitted past a hold")
 	}
-	if _, code := admitStageEntry(root, md, "stage code", true, false, time.Now(), io.Discard); code != exitYielded {
+	if _, code := admitStageEntry(root, md, "stage code", true, false, io.Discard); code != exitYielded {
 		t.Fatal("a fresh headless entry was admitted past a hold")
 	}
-	e, code := admitStageEntry(root, md, "stage code", true, true, time.Now(), io.Discard)
+	e, code := admitStageEntry(root, md, "stage code", true, true, io.Discard)
 	if code != 0 || !e.release {
 		t.Fatalf("fresh interactive entry = %d", code)
 	}

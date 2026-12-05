@@ -1,7 +1,7 @@
 package cli
 
 // `moe control` is the terminal door to a run's control record
-// (internal/runcontrol). pause/handoff/park/finish record intent the
+// (internal/runcontrol). pause/handoff/finish record intent the
 // run's owner honours at its next boundary; resume releases a hold for
 // a later eligible sweep. None of them starts an agent: the stage verb
 // `show` prints is how the operator picks the conversation up now.
@@ -32,7 +32,6 @@ func init() {
 	}{
 		{runcontrol.KindPause, "hold a run once its current work settles, until `moe control resume`"},
 		{runcontrol.KindHandoff, "hold a run for a human to pick its conversation up"},
-		{runcontrol.KindPark, "have a run's current owner yield once, holding nothing"},
 		{runcontrol.KindFinish, "ship this run (!! scope) from its next boundary"},
 		{runcontrol.KindHoldMerge, "hold automatic merge on a pushed PR until explicitly released"},
 		{runcontrol.KindReleaseMerge, "release the exact automatic merge hold shown by control show without starting a merge"},
@@ -438,10 +437,17 @@ func (e *controlDeliveryError) Unwrap() error { return e.error }
 
 // deliverControl sends to the answering owner so the write is serialized
 // with its transitions. Without an endpoint, the journal writer can
-// record a request for the next boundary. A park naming an owner must
-// reach that generation. After a lost reply, other requests can use the
-// same ID under the repository lock to read back or record the effect.
+// record a request for the next boundary. After a lost reply, a request
+// can use the same ID under the repository lock to read back or record
+// the effect. A kind it does not deliver (a page rendered before a
+// control was retired) is refused before anything is dialled.
 func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runcontrol.Request, string, error) {
+	switch req.Kind {
+	case runcontrol.KindPause, runcontrol.KindHandoff, runcontrol.KindFinish,
+		runcontrol.KindHoldMerge, runcontrol.KindReleaseMerge:
+	default:
+		return runcontrol.Request{}, "", refusal.Mark(fmt.Errorf("%w: %q", runcontrol.ErrBadKind, req.Kind))
+	}
 	id := runsock.Identity{Root: root, Project: md.Project, Run: md.ID}
 	dir := runsock.RuntimeDir()
 	ctx, cancel := context.WithTimeout(context.Background(), controlDialTimeout)
@@ -457,22 +463,10 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 	if req.Kind == runcontrol.KindHandoff && req.Stage == "" {
 		req.Stage, req.Agent = conversationAddress(md, live)
 	}
-	addressed := req.Kind == runcontrol.KindPark && req.Owner != ""
-	if addressed && (live == nil || live.Generation != req.Owner) {
-		return runcontrol.Request{}, "", refusal.Mark(runcontrol.ErrNoOwner)
-	}
 
 	var deliveryErr error
 	if live != nil {
-		if req.Kind == runcontrol.KindPark && !addressed {
-			// A previously recorded park keeps its original generation.
-			r, err := runcontrol.Submit(root, md.Project, md.ID, req)
-			if err == nil || !errors.Is(err, runcontrol.ErrNoOwner) {
-				return r, "", err
-			}
-			req.Owner = st.Generation
-		}
-		generation := req.Owner
+		var generation string
 		if req.Kind.IsMergeControl() {
 			generation = st.Generation
 		}
@@ -481,16 +475,13 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 			return r, "", nil
 		}
 		if errors.Is(err, runsock.ErrNoOwner) {
-			if addressed {
-				return runcontrol.Request{}, "", refusal.Mark(fmt.Errorf("%w: %v", runcontrol.ErrNoOwner, err))
-			}
-			statusErr = err
+			// The owner left after the status read; record for the next one.
 		} else if req.Kind.IsMergeControl() && !refusal.Is(err) {
 			deliveryErr = err
 		} else if _, uncertain := errors.AsType[*runsock.DeliveryError](err); uncertain {
 			// An unclassified reply from an older owner cannot establish
 			// what the writer did. Keep the original ID for reconciliation.
-			if _, legacy := errors.AsType[*runsock.RefusedError](err); addressed || legacy {
+			if _, legacy := errors.AsType[*runsock.RefusedError](err); legacy {
 				return runcontrol.Request{}, "", &controlDeliveryError{err}
 			}
 			deliveryErr = err
@@ -525,9 +516,6 @@ func deliverControl(root string, md *run.Metadata, req runcontrol.Request) (runc
 		return r, "saved; the owner's acknowledgement was lost", nil
 	}
 	if err != nil {
-		if req.Kind == runcontrol.KindPark && errors.Is(err, runcontrol.ErrNoOwner) {
-			return runcontrol.Request{}, "", fmt.Errorf("%w; no owner of %s answered (%v)", err, id, statusErr)
-		}
 		return runcontrol.Request{}, "", err
 	}
 	if busy && !r.Settled() {

@@ -183,7 +183,7 @@ func TestControlCommitFailureSnapshotsUnderLock(t *testing.T) {
 	testLocked = func() {
 		testLocked = nil
 		f := load(t, root)
-		f.Requests = append(f.Requests, Request{ID: "other", Kind: KindPark, State: StateAccepted})
+		f.Requests = append(f.Requests, Request{ID: "other", Kind: KindFinish, State: StateCompleted})
 		if err := writeFile(filepath.Join(root, rel), f); err != nil {
 			t.Fatal(err)
 		}

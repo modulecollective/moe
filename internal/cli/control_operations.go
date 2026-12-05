@@ -19,7 +19,6 @@ import (
 type controlRequest struct {
 	Project     string `json:"project"`
 	Run         string `json:"run"`
-	Owner       string `json:"owner"`
 	Revision    int    `json:"revision"`
 	Reason      string `json:"reason,omitempty"`
 	MergeHoldID string `json:"merge_hold_id,omitempty"`
@@ -28,10 +27,6 @@ type controlRequest struct {
 func controlOperation(kind runcontrol.Kind, description string) sharedOperation {
 	props := properties{"project": textProperty, "run": textProperty}
 	required := []string{"project", "run"}
-	if kind == runcontrol.KindPark {
-		props["owner"] = textProperty
-		required = append(required, "owner")
-	}
 	if kind == runcontrol.KindResume {
 		props["revision"] = limitProperty(0)
 		required = append(required, "revision")
@@ -83,7 +78,7 @@ func controlOperation(kind runcontrol.Kind, description string) sharedOperation 
 			if err != nil {
 				return conversation.ActionResult{}, err
 			}
-			req := runcontrol.Request{ID: id, Kind: kind, Owner: q.Owner, Revision: q.Revision, Reason: q.Reason, MergeHoldID: q.MergeHoldID}
+			req := runcontrol.Request{ID: id, Kind: kind, Revision: q.Revision, Reason: q.Reason, MergeHoldID: q.MergeHoldID}
 			if kind == runcontrol.KindResume {
 				if q.Revision < 1 {
 					return conversation.ActionResult{}, refusal.Mark(runcontrol.ErrStale)
@@ -104,9 +99,6 @@ func controlOperation(kind runcontrol.Kind, description string) sharedOperation 
 			}
 			if err := controlPolicy(md); err != nil {
 				return conversation.ActionResult{}, err
-			}
-			if kind == runcontrol.KindPark && q.Owner == "" {
-				return conversation.ActionResult{}, refusal.Mark(runcontrol.ErrNoOwner)
 			}
 			recorded, note, err := deliverControl(root, md, req)
 			if err != nil {

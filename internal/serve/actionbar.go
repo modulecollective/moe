@@ -162,7 +162,7 @@ func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 func sentenceLower(s string) string { return strings.ReplaceAll(s, "_", " ") }
 
 // controlSlots are the run-control positions: pause or resume, hand off,
-// park, finish, and hold or release merge. Availability is the observation's
+// finish, and hold or release merge. Availability is the observation's
 // own action list; everything else is disabled with its reason.
 func controlSlots(base string, st runStatusVM) []slotVM {
 	var actions []string
@@ -201,13 +201,6 @@ func controlSlots(base string, st runStatusVM) []slotVM {
 			handoff.Reason = "The run is already held."
 		}
 	}
-	park := form("park", "Park", "park", tip("park"))
-	if !has("park") {
-		park.Reason = reason
-		if st.Control != nil && !has("resume") {
-			park.Reason = "No owner is working this run."
-		}
-	}
 	finish := form("finish", "Finish", "finish", tip("finish"))
 	if !has("finish") {
 		finish.Reason = reason
@@ -220,5 +213,5 @@ func controlSlots(base string, st runStatusVM) []slotVM {
 	case !has("hold-merge"):
 		merge.Reason = "Only while the run's PR is open."
 	}
-	return []slotVM{pause, handoff, park, finish, merge}
+	return []slotVM{pause, handoff, finish, merge}
 }

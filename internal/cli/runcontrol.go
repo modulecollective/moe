@@ -11,8 +11,8 @@ package cli
 // Boundaries read the record without the repository lock. Writers
 // replace it atomically, so a read sees a whole record — but possibly
 // one whose commit has not landed and may yet roll back. That read is
-// only ever used to stop: a hold or park it sees costs at most one
-// spurious yield. Nothing that grants or acknowledges reads it that
+// only ever used to stop: a hold it sees costs at most one spurious
+// yield. Nothing that grants or acknowledges reads it that
 // way. The one grant — finish — is applied through runcontrol.Settle,
 // which re-reads under the lock before anything is dispatched, and a
 // client confirming a request it lost the answer to goes through
@@ -36,7 +36,7 @@ import (
 )
 
 // exitYielded is the exit code of an owner that stopped because the
-// operator asked it to: a hold or park honoured at a boundary. It is
+// operator asked it to: a hold honoured at a boundary. It is
 // neither a failure (no backoff, no "failed" summary) nor an interrupt
 // (a sweep carries on with unrelated threads).
 const exitYielded = 77
@@ -56,7 +56,7 @@ const exitParked = 78
 var controlPollInterval = 2 * time.Second
 
 // controlCheckpoint returns 0 when the owner may start boundary, or
-// exitYielded after honouring a hold, a recovery block or a park. An
+// exitYielded after honouring a hold or a recovery block. An
 // unreadable record yields rather than reading as "no hold".
 //
 // With a live endpoint the read runs under its dispatch lock and an
@@ -121,26 +121,6 @@ func checkControl(root string, md *run.Metadata, boundary string, stderr io.Writ
 			key, f.Recovery.Reason, boundary, key)
 		return controlYield(root, md, f.Recovery.Reason)
 	}
-	if parks := f.Open(runcontrol.KindPark); len(parks) > 0 {
-		gen := ownerGeneration(root, md.Project, md.ID)
-		yielded := false
-		for _, r := range parks {
-			if r.Owner != "" && r.Owner != gen {
-				settleControl(root, md, r.ID, runcontrol.Settlement{
-					State: runcontrol.StateCompleted, Outcome: "retired: the owner it addressed has exited",
-				}, stderr)
-				continue
-			}
-			settleControl(root, md, r.ID, runcontrol.Settlement{
-				State: runcontrol.StateCompleted, Boundary: boundary, Outcome: "yielded before " + boundary,
-			}, stderr)
-			yielded = true
-		}
-		if yielded {
-			moePrintf(stderr, "control: %s parked by the operator — yielded before %s\n", key, boundary)
-			return controlYield(root, md, "parked by the operator before "+boundary)
-		}
-	}
 	return 0
 }
 
@@ -173,16 +153,13 @@ func cascadeCheckpoint(md *run.Metadata, boundary string, stderr io.Writer) int 
 // entry. A fresh interactive entry is the operator explicitly resuming:
 // it is admitted, and release (called once quota admission succeeds)
 // clears the hold, so a failed admission leaves the run held.
-//
-// A fresh entry also retires parks still open: they were accepted
-// against an owner that has since exited.
 type stageEntry struct {
 	root    string
 	md      *run.Metadata
 	release bool
 }
 
-func admitStageEntry(root string, md *run.Metadata, boundary string, fresh, interactive bool, acquired time.Time, stderr io.Writer) (*stageEntry, int) {
+func admitStageEntry(root string, md *run.Metadata, boundary string, fresh, interactive bool, stderr io.Writer) (*stageEntry, int) {
 	e := &stageEntry{root: root, md: md}
 	if !operatorCascades(md.Workflow) {
 		return e, 0
@@ -192,15 +169,6 @@ func admitStageEntry(root string, md *run.Metadata, boundary string, fresh, inte
 	if err != nil {
 		moePrintf(stderr, "control: %v — not starting %s\n", err, key)
 		return nil, controlYield(root, md, err.Error())
-	}
-	if fresh {
-		for _, r := range f.Open(runcontrol.KindPark) {
-			if r.AcceptedAt.Before(acquired.Truncate(time.Second)) {
-				settleControl(root, md, r.ID, runcontrol.Settlement{
-					State: runcontrol.StateCompleted, Outcome: "retired: the owner it addressed has exited",
-				}, stderr)
-			}
-		}
 	}
 	if (f.Held() || f.Recovery != nil) && fresh && interactive {
 		e.release = true
@@ -374,7 +342,7 @@ func applyFinish(root string, md *run.Metadata, r runcontrol.Request, boundary s
 	case finishShipped(root, md, r.ID):
 		s.State, s.Outcome = runcontrol.StateCompleted, "shipped"
 	case code == exitYielded:
-		s.State, s.Outcome = runcontrol.StateCompleted, "superseded by a later hold or park"
+		s.State, s.Outcome = runcontrol.StateCompleted, "superseded by a later hold"
 	}
 	settleControl(root, md, r.ID, s, stderr)
 	return code
@@ -408,7 +376,7 @@ func finishGateBlocked(root string, md *run.Metadata, stage string, stderr io.Wr
 // failed, so it can't widen a later invocation. Every walk settles here
 // at its own stop — a run ride, the operator's typed cascade, a stage
 // entered on its own, and a CI repair. A yield leaves the finish to the
-// hold or park that caused it, a quota deferral to the ride that retries,
+// hold that caused it, a quota deferral to the ride that retries,
 // and a shipped run completed it at the ship seam (finishAtShip).
 // Reports whether it settled one.
 func finishWalkStopped(root string, md *run.Metadata, res cascadeResult, code int, stderr io.Writer) bool {
@@ -470,7 +438,7 @@ func settleControl(root string, md *run.Metadata, id string, s runcontrol.Settle
 }
 
 // watchControl wakes a wait when the run gains something a boundary
-// must act on: a hold, a recovery block, an open park, or (when
+// must act on: a hold, a recovery block, or (when
 // withFinish) an accepted finish. It polls the record on
 // controlPollInterval; stop joins the poller.
 func watchControl(root string, md *run.Metadata, withFinish bool) (<-chan struct{}, func()) {
@@ -508,7 +476,7 @@ func controlWants(root string, md *run.Metadata, withFinish bool) bool {
 	if err != nil {
 		return true // the boundary refuses motion on it
 	}
-	if f.Held() || f.Recovery != nil || len(f.Open(runcontrol.KindPark)) > 0 {
+	if f.Held() || f.Recovery != nil {
 		return true
 	}
 	if withFinish {
@@ -518,20 +486,11 @@ func controlWants(root string, md *run.Metadata, withFinish bool) bool {
 	return false
 }
 
-// ownerGeneration is this invocation's endpoint generation for a run,
-// or "" when it serves none.
-func ownerGeneration(root, projectID, runID string) string {
-	if srv := runEndpoint(root, projectID, runID); srv != nil {
-		return srv.Snapshot().Generation
-	}
-	return ""
-}
-
 // errControlWake ends a decision prompt that a control woke.
 var errControlWake = errors.New("woken by an operator control")
 
 // controlAtDecision answers a next-stage prompt that a control woke.
-// A hold or park yields; a finish runs this run's `!!` from stage, or,
+// A hold yields; a finish runs this run's `!!` from stage, or,
 // when stage is a blocked gate, completes as gate-blocked.
 func controlAtDecision(root string, md *run.Metadata, stage string, blocked bool, stdout, stderr io.Writer) int {
 	moePrintln(stdout, "")

@@ -198,12 +198,12 @@ func TestSendControl(t *testing.T) {
 		return r, nil
 	}
 	gen := s.Snapshot().Generation
-	r, st, err := SendControl(ctx(t), dir, runA, gen, runcontrol.Request{ID: "p1", Kind: runcontrol.KindPark})
+	r, st, err := SendControl(ctx(t), dir, runA, gen, runcontrol.Request{ID: "p1", Kind: runcontrol.KindHoldMerge})
 	if err != nil || r.ID != "p1" || r.State != runcontrol.StateAccepted || st.Generation != gen || len(got) != 1 {
 		t.Fatalf("SendControl = %+v, %+v, %v", r, st, err)
 	}
 	var refused *RefusedError
-	if _, _, err := SendControl(ctx(t), dir, runA, "someone-else", runcontrol.Request{ID: "p2", Kind: runcontrol.KindPark}); !errors.As(err, &refused) || !refusal.Is(err) {
+	if _, _, err := SendControl(ctx(t), dir, runA, "someone-else", runcontrol.Request{ID: "p2", Kind: runcontrol.KindHoldMerge}); !errors.As(err, &refused) || !refusal.Is(err) {
 		t.Fatalf("stale generation: %v, want RefusedError", err)
 	}
 	if _, _, err := SendControl(ctx(t), dir, runA, "", runcontrol.Request{ID: "f1", Kind: runcontrol.KindFinish}); !errors.As(err, &refused) || !refusal.Is(err) || !strings.Contains(err.Error(), "held") {

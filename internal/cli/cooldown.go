@@ -137,7 +137,7 @@ type cooldownGate struct {
 	// let go of stdin.
 	openControls func() (<-chan cooldownControl, func())
 	// openHold, when set, watches for an operator control that must stop
-	// the wait (a hold, a park); its channel closes when one appears.
+	// the wait (a hold); its channel closes when one appears.
 	openHold func() (<-chan struct{}, func())
 	// onWait, when set, hears each new reason the gate is waiting.
 	onWait func(status string) error

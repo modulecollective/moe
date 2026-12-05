@@ -82,7 +82,7 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 		return 1
 	}
 	defer releaseRun()
-	// A hold or park wins over every continuation this decision could
+	// A hold wins over every continuation this decision could
 	// offer, the nominated close included.
 	if code := controlCheckpoint(root, md, "the next-stage decision", stderr); code != 0 {
 		return code
@@ -1480,8 +1480,8 @@ func renderCascadeSummary(runKey string, res cascadeResult) string {
 		case r.code == exitQuotaDeferred:
 			parts = append(parts, fmt.Sprintf("%s deferred for quota", r.stage))
 		case r.code == exitYielded:
-			// The operator held or parked the run; the checkpoint already
-			// said which, and this step never started.
+			// The operator held the run; the checkpoint already said
+			// why, and this step never started.
 			parts = append(parts, fmt.Sprintf("%s held by operator control", r.stage))
 		case r.code == exitInterrupted:
 			// An operator Ctrl-C, not a stage failure — read it as

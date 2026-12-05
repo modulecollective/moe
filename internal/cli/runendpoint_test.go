@@ -83,37 +83,6 @@ func TestEndpointBindFailureRefusesExecution(t *testing.T) {
 	}
 }
 
-// `moe control park` reaches the live owner through its endpoint and is
-// bound to that owner's generation; a successor never honours it.
-func TestControlParkThroughEndpointBindsGeneration(t *testing.T) {
-	root, md := controlFixture(t)
-	ownForTest(t, root)
-	gen := ownerGeneration(root, "moe", "change-auth")
-
-	code, out, errs := runControl(t, "park", "moe/change-auth", "--id", "k1")
-	if code != 0 || strings.Contains(errs, "unavailable") {
-		t.Fatalf("park = %d:\n%s%s", code, out, errs)
-	}
-	k1, _ := controlRecord(t, root).Find("k1")
-	if k1.Owner != gen || gen == "" {
-		t.Fatalf("park owner = %q, want the live generation %q", k1.Owner, gen)
-	}
-
-	// The same request reaching a different owner is retired, not obeyed.
-	if err := runcontrol.Settle(root, "moe", "change-auth", "k1", runcontrol.Settlement{State: runcontrol.StateCompleted}, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runcontrol.Submit(root, "moe", "change-auth", runcontrol.Request{ID: "k2", Kind: runcontrol.KindPark, Owner: "old-owner"}); err != nil {
-		t.Fatal(err)
-	}
-	if c := controlCheckpoint(root, md, "stage test", io.Discard); c != 0 {
-		t.Fatalf("checkpoint = %d; a park for another owner must not stop this one", c)
-	}
-	if k2, _ := controlRecord(t, root).Find("k2"); !strings.Contains(k2.Outcome, "retired") {
-		t.Fatalf("stale park = %+v", k2)
-	}
-}
-
 // A checkpoint publishes the boundary it admitted, so a reader sees
 // what the owner is doing; a refused one leaves the phase alone.
 func TestCheckpointPublishesAdmittedBoundary(t *testing.T) {
@@ -205,16 +174,16 @@ func TestRegisteredControlRefusalKeepsGeneration(t *testing.T) {
 	}
 }
 
-func TestRegisteredParkPropagatesFailedOwnerInspection(t *testing.T) {
+func TestRegisteredControlPropagatesFailedOwnerInspection(t *testing.T) {
 	root := conversationContextFixture(t)
 	sockets := runsocktest.New()
 	t.Cleanup(runsock.SetTransport(sockets.Listen, func(context.Context, string) (net.Conn, error) {
 		return nil, os.ErrPermission
 	}))
-	a := conversation.Action{Kind: "control_park", Target: "tele/work",
-		Arguments: contextRequest(t, controlRequest{Project: "tele", Run: "work", Owner: "observed"})}
+	a := conversation.Action{Kind: "control_pause", Target: "tele/work",
+		Arguments: contextRequest(t, controlRequest{Project: "tele", Run: "work"})}
 	tool := testTool(mustCommandCatalog(root), a.Kind)
-	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: "park"}
+	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: "pause"}
 	got, err := tool.Apply(t.Context(), a, origin)
 	if got.State != "" || !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("failed status inspection: %+v %v", got, err)
@@ -234,7 +203,6 @@ func TestRegisteredControlReadsBackLostAcknowledgement(t *testing.T) {
 	for _, tc := range []struct{ kind, state string }{
 		{"control_pause", "accepted"},
 		{"control_handoff", "accepted"},
-		{"control_park", "unknown"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			root := conversationContextFixture(t)
@@ -258,9 +226,6 @@ func TestRegisteredControlReadsBackLostAcknowledgement(t *testing.T) {
 				}
 			}()
 			q := controlRequest{Project: "tele", Run: "work"}
-			if tc.kind == "control_park" {
-				q.Owner = runEndpoint(root, "tele", "work").Snapshot().Generation
-			}
 			a := conversation.Action{Kind: tc.kind, Target: "tele/work", Arguments: contextRequest(t, q)}
 			tool := testTool(mustCommandCatalog(root), a.Kind)
 			origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: "lost-reply"}

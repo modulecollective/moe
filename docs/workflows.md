@@ -244,7 +244,6 @@ the reason on hover.
 ```
 moe control pause   moe/change-auth   # hold it once its current work settles
 moe control handoff moe/change-auth   # the same hold, for you to pick up
-moe control park    moe/change-auth   # have its current owner yield, once
 moe control finish  moe/change-auth   # ship it (!!) from its next boundary
 moe control resume  moe/change-auth   # release a hold; starts nothing
 ```
@@ -272,23 +271,20 @@ backend session behavior. Headless, machine and nested entries never clear a
 hold, and a resume that loses to another owner or an unresolved session leaves
 it in place.
 
-**Park** asks only the current owner to yield, holds nothing, and is retired if
-that owner is gone before it reaches a boundary. It is refused when no owner
-answers, since there is nothing to address. **Finish** is `!!` for this run
-alone: through the same gates and ship route. It applies at the next-stage
-prompt, at the next ride (widening a `!`), from the stage after the one a
-running `!` ride is on, or on an open CI repair's existing PR; it does not start
-an idle run. A walk through the run that fails — a ride, a typed cascade, a
-stage entered on its own, or a CI repair — or a ride that meets a blocked gate
-or stops short of shipping is the finish's outcome: it is recorded as failed,
-not kept for a later ride. If that receipt cannot be committed, it is kept under
-`.moe/control-unrecorded/` and the finish grants nothing; the next owner records
-it before starting work, and yields while it still cannot. Until then the dash,
-`control show`, the run page and a repeated request report that known outcome —
-`[finish failed · receipt not recorded]` — with the error that refused the
-commit, never as pending. A hold wins over finish, and an applied finish whose
-owner died is reconciled — shipped, or "recovery required" until a resume, never
-replayed.
+**Finish** is `!!` for this run alone: through the same gates and ship route.
+It applies at the next-stage prompt, at the next ride (widening a `!`), from the
+stage after the one a running `!` ride is on, or on an open CI repair's existing
+PR; it does not start an idle run. A walk through the run that fails — a ride, a
+typed cascade, a stage entered on its own, or a CI repair — or a ride that meets
+a blocked gate or stops short of shipping is the finish's outcome: it is
+recorded as failed, not kept for a later ride. If that receipt cannot be
+committed, it is kept under `.moe/control-unrecorded/` and the finish grants
+nothing; the next owner records it before starting work, and yields while it
+still cannot. Until then the dash, `control show`, the run page and a repeated
+request report that known outcome — `[finish failed · receipt not recorded]` —
+with the error that refused the commit, never as pending. A hold wins over
+finish, and an applied finish whose owner died is reconciled — shipped, or
+"recovery required" until a resume, never replayed.
 
 `moe input add` starts no agent and does not clear a pause or handoff.
 

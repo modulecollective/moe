@@ -68,7 +68,7 @@ func serveRunControl(root, projectID, runID string) (serve.RunControlView, bool,
 
 // controlActions are the controls valid on a run right now. A held or
 // recovering run offers resume; otherwise pause and handoff always,
-// park only with an owner to yield, finish only where it could ship.
+// finish only where it could ship.
 // They follow the record, not local evidence: a finish whose outcome is
 // owed still blocks a fresh one until its receipt is recorded. With
 // either read incomplete, none is offered.
@@ -89,9 +89,6 @@ func controlActions(md *run.Metadata, o RunObservation) []string {
 		return append(out, string(runcontrol.KindResume))
 	}
 	out = append(out, string(runcontrol.KindPause), string(runcontrol.KindHandoff))
-	if o.Owned {
-		out = append(out, string(runcontrol.KindPark))
-	}
 	if len(f.Open(runcontrol.KindFinish)) == 0 && (md.Status == run.StatusInProgress || o.Owned) {
 		out = append(out, string(runcontrol.KindFinish))
 	}

@@ -58,7 +58,7 @@ func TestEveryActionChipHasATitle(t *testing.T) {
 // opaque strings (serve does not import runcontrol), so they are listed
 // here by hand.
 func TestTipCoversEveryFixedChip(t *testing.T) {
-	words := []string{"pause", "handoff", "park", "finish", "resume", "input"}
+	words := []string{"pause", "handoff", "finish", "resume", "input"}
 	for _, sh := range project.Ships {
 		words = append(words, string(sh))
 	}
@@ -102,7 +102,7 @@ func TestTooltipsAvoidInternalVocabulary(t *testing.T) {
 	askOn(t, root, "fix-it", "Which policy?")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
 		RunControl: func(string, string) (RunControlView, bool, error) {
-			return RunControlView{Revision: 1, Actions: []string{"pause", "handoff", "park", "finish", "hold-merge"}}, true, nil
+			return RunControlView{Revision: 1, Actions: []string{"pause", "handoff", "finish", "hold-merge"}}, true, nil
 		},
 	})
 	for i, m := range regexp.MustCompile(`title="([^"]*)"`).FindAllStringSubmatch(getBody(t, s, "/run/alpha/fix-it"), -1) {

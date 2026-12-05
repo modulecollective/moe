@@ -50,11 +50,11 @@ controls, exit codes, and consequences of choosing to bypass it.
   a definition; see [Chore definitions](#chore-definitions).
 - `moe control show <project>/<run>` prints a stageful run's live owner,
   phase, hold and request log. It submits nothing.
-- `moe control pause|handoff|park|finish|resume [--id <id>] <project>/<run>`
-  steers a stageful run at its next boundary: pause and handoff hold it until an
-  explicit resume; park has the current owner yield once; finish ships it with
-  `!!`; resume releases a hold and starts nothing. A retry with the same `--id`
-  reads back the first outcome. See [Seeing and steering a running
+- `moe control pause|handoff|finish|resume [--id <id>] <project>/<run>` steers
+  a stageful run at its next boundary: pause and handoff hold it until an
+  explicit resume; finish ships it with `!!`; resume releases a hold and starts
+  nothing. A retry with the same `--id` reads back the first outcome. See
+  [Seeing and steering a running
   run](workflows.md#seeing-and-steering-a-running-run).
 - `moe control hold-merge [--reason <reason>] [--id <id>] <project>/<run>`
   holds automatic merge for a pushed SDLC run with a recorded PR.
@@ -1026,6 +1026,13 @@ the rest.
 
 `moe input answer` is gone: `moe input add <project>/<run>` answers a run that
 is waiting for input.
+
+`moe control park` and the run page's Park button are gone, with no alias:
+pause is the control that stops a run. A run page loaded before the upgrade
+that still posts Park is refused; reload it. A `control.json` that still
+carries a park request reads as malformed, and a malformed record refuses motion
+on its run. Delete that request's entry from
+`projects/<project>/runs/<run>/control.json` and commit.
 
 The expiring `serve-pause.json` and `agent-default.json` records are ignored:
 sweeps run and agents follow the stylesheet until you set them again with

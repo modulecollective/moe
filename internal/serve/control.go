@@ -46,8 +46,8 @@ type RunControlView struct {
 	// form cannot clear a newer hold.
 	Revision    int
 	MergeHoldID string
-	// Actions are the controls valid right now: pause, handoff, park,
-	// finish, resume. Impossible ones are absent, and the server refuses
+	// Actions are the controls valid right now: pause, handoff, finish,
+	// resume, hold-merge, release-merge. Impossible ones are absent, and the server refuses
 	// them anyway.
 	Actions []string
 	// Conversation is the stage command that resumes the conversation at

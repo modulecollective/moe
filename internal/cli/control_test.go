@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -173,13 +174,35 @@ func TestControlRefusals(t *testing.T) {
 	if code == 0 || !strings.Contains(errs, "operator-paced stage workflows") {
 		t.Fatalf("finish on an intent = %d: %s", code, errs)
 	}
-	code, _, errs = runControl(t, "park", "moe/change-auth")
-	if code == 0 || !strings.Contains(errs, "no owner of moe/change-auth answered") {
-		t.Fatalf("park with no owner = %d: %s", code, errs)
-	}
 	runControl(t, "pause", "moe/change-auth")
 	code, _, errs = runControl(t, "finish", "moe/change-auth")
 	if code == 0 || !strings.Contains(errs, "resume it first") {
 		t.Fatalf("finish while held = %d: %s", code, errs)
+	}
+}
+
+// The shared-operation catalog offers no park, and no control operation
+// takes an owner generation: nothing addresses one owner any more.
+func TestControlCatalogHasNoPark(t *testing.T) {
+	root := spawnFixture(t)
+	controls := 0
+	for _, tool := range mustCommandCatalog(root) {
+		d := tool.Definition
+		if !strings.HasPrefix(d.Name, "control_") {
+			continue
+		}
+		controls++
+		if d.Name == "control_park" {
+			t.Errorf("catalog still offers %s", d.Name)
+		}
+		if _, ok := d.InputSchema.Properties["owner"]; ok {
+			t.Errorf("%s declares an owner property", d.Name)
+		}
+		if slices.Contains(d.InputSchema.Required, "owner") {
+			t.Errorf("%s requires an owner", d.Name)
+		}
+	}
+	if controls < 6 {
+		t.Fatalf("swept %d control operations; the catalog lookup is broken", controls)
 	}
 }

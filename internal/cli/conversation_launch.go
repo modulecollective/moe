@@ -71,7 +71,6 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 	currentConversationLaunch.hold, currentConversationLaunch.holdStage = "", ""
 	defer func() { currentConversationLaunch = previous }()
 	projectID, runID, _ := strings.Cut(l.Target, "/")
-	acquired := time.Now()
 	release, err := ownRun(root, projectID, runID, true)
 	if err != nil {
 		if runowner.IsBusy(err) {
@@ -178,7 +177,7 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		moePrintf(stdout, "closed %s %s\n", workflow, l.Target)
 		return 0
 	}
-	if _, entryCode := admitStageEntry(root, md, "conversation launch", true, false, acquired, stderr); entryCode != 0 {
+	if _, entryCode := admitStageEntry(root, md, "conversation launch", true, false, stderr); entryCode != 0 {
 		return entryCode
 	}
 	if stage := execution.Stage; execution.Kind == conversation.LaunchStage {

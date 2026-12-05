@@ -223,9 +223,6 @@ func (o RunObservation) Summary(now time.Time) string {
 		}
 		parts = append(parts, o.openPhrase(open[0], pending))
 	}
-	if open := f.Open(runcontrol.KindPark); len(open) > 0 {
-		parts = append(parts, o.openPhrase(open[0], "park pending"))
-	}
 	switch {
 	case o.OwnerErr != nil:
 		parts = append(parts, "owner unknown")
