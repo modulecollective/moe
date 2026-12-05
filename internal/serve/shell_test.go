@@ -135,6 +135,17 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 	if r, ok := hasSelector(narrow, "html.js .topbar .wordmark"); ok && strings.Contains(r.Body, "justify-self: center") {
 		t.Errorf("the top bar wordmark should sit beside the menu: %+v", r)
 	}
+	// On a phone New idea is the bar's right-edge button, and the Board's
+	// own button row goes, so its title stands alone.
+	if r, ok := hasSelector(narrow, ".topbar-new"); !ok || !strings.Contains(r.Body, "margin-left: auto") {
+		t.Errorf("the top bar's New idea should sit at its right edge: %+v", r)
+	}
+	if r, ok := hasSelector(narrow, "html.js .board-actions"); !ok || !strings.Contains(r.Body, "display: none") {
+		t.Errorf("the narrow Board should drop its button row: %+v", r)
+	}
+	if _, ok := hasSelector(wide, "html.js .board-actions"); ok {
+		t.Error("the wide Board should keep its New idea button")
+	}
 }
 
 // The status tooltip uses the state word and any status details in
@@ -209,6 +220,9 @@ func TestNavHeadWordmarkAndFootRailButton(t *testing.T) {
 	topbar := htmlSection(t, body, `<header class="topbar">`, "</header>")
 	if !strings.Contains(topbar, `<a class="wordmark wordmark-full" href="/"><span class="art">▓▒░</span> MINISTRY OF EVERYTHING <span class="art">░▒▓</span></a>`) {
 		t.Errorf("the top bar should carry the full wordmark: %s", topbar)
+	}
+	if !strings.Contains(topbar, `<a class="icon-btn topbar-new" href="/idea/new" aria-label="New idea"`) {
+		t.Errorf("the top bar should carry New idea: %s", topbar)
 	}
 	if strings.Contains(topbar, "> MoE <") || strings.Contains(topbar, "topbar-title") {
 		t.Errorf("the top bar keeps the short wordmark or a page title: %s", topbar)

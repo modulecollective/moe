@@ -184,6 +184,10 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
   }
   html.js.nav-open .nav { transform: none; visibility: visible; box-shadow: 0 0 40px rgb(0 0 0 / .25); }
   html.js .nav-close { display: inline-grid; }
+  /* New idea lives at the bar's right edge, so the Board's title stands
+     alone instead of sharing its row with a button. */
+  .topbar-new { margin-left: auto; color: var(--accent); }
+  html.js .board-actions { display: none; }
   /* Below about 23rem of viewport the drawer and the top bar are narrower
      than the wordmark plus their button, so its type follows the viewport. */
   html.js .wordmark-full { font-size: min(.82rem, 3.3vw); }
