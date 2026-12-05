@@ -101,9 +101,6 @@ recent journal activity in that project and workflow.
 - `moe project list` lists registered projects with their ship route.
 - `moe project ship <id> [pr|merge]` reads or sets how a finished run lands in
   the project. See [Ship Route](#ship-route).
-- `moe project ci-repair-limit <id> [N|reset]` reads or sets how many automatic
-  CI repairs each PR in the project may claim. See [CI repair
-  limit](#ci-repair-limit).
 - `moe docket [list]`, `moe docket add <project>/<slug> [--before
   <project>/<slug>]`, `moe docket rm <project>/<slug>` and `moe docket edit`
   read and change the [docket](workflows.md#docket), the one list of what the
@@ -188,16 +185,6 @@ setting for one invocation; giving both flags is a usage error. It is stored in
 the Projects index only shows it as a badge. New registrations store `merge`;
 existing projects keep their settings. To select PRs for a new project, run `moe
 project ship <id> pr`; this removes the field.
-
-### CI repair limit
-
-`moe project ci-repair-limit <id> [N|reset]` reads or sets the automatic repair
-allowance for each PR in a project. The project hub offers the same setting.
-`N` is a non-negative integer stored in `projects/<id>/project.json` as
-`ci_repair_limit`. Use `0` for note-authorized work only. `reset` removes the
-field and restores the default of three attempts. Changing the allowance applies
-to future claims and preserves earlier ones. See [The
-heartbeat](workflows.md#the-heartbeat) for eligibility and recovery.
 
 ## Original MoE Exchanges
 

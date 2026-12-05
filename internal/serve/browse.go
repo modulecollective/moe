@@ -1,7 +1,6 @@
 package serve
 
 import (
-	"errors"
 	"html/template"
 	"net/http"
 	"os"
@@ -224,10 +223,8 @@ type hubVM struct {
 	// rowBuckets is the same Active/Intents/Chores/Backlog/Completed split the
 	// home dash renders, over this project's rows alone.
 	rowBuckets
-	Project              string
-	Settings             []segmentedVM
-	CIRepairLimit        project.CIRepairSetting
-	CIRepairLimitInvalid bool
+	Project  string
+	Settings []segmentedVM
 	// Live marks a session open now in this project.
 	Live         bool
 	HasKnowledge bool
@@ -294,10 +291,6 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		s.logf("project hub %s: read settings: %v", projectID, err)
 	}
 	vm.Settings = projectSettings(projectID, pmd)
-	if pmd != nil {
-		vm.CIRepairLimit, err = project.CIRepairLimitOf(pmd)
-		vm.CIRepairLimitInvalid = err != nil
-	}
 	vm.TopicCount = countMarkdown(s.knowledgeTopicsDir(projectID))
 	if _, err := os.Stat(filepath.Join(s.knowledgeDir(projectID), "index.md")); err == nil {
 		vm.HasKnowledge = true
@@ -332,38 +325,6 @@ func (s *Server) handleProjectShip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logf("project %s ship: %s", projectID, ship)
-	redirectAfterProjectSetting(w, r, projectID)
-}
-
-func (s *Server) handleProjectCIRepairLimit(w http.ResponseWriter, r *http.Request) {
-	projectID := r.PathValue("project")
-	if !project.ValidID(projectID) {
-		http.NotFound(w, r)
-		return
-	}
-	revision := r.FormValue("revision")
-	if revision == "" {
-		http.Error(w, "reload the project before changing its CI repair limit", http.StatusBadRequest)
-		return
-	}
-	value := strings.TrimSpace(r.FormValue("limit"))
-	if r.FormValue("reset") == "1" {
-		value = "reset"
-	}
-	limit, err := project.ParseCIRepairLimit(value)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if err := project.SetCIRepairLimit(s.opts.Root, projectID, limit, revision); err != nil {
-		if errors.Is(err, project.ErrCIRepairSettingChanged) {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
-		s.logf("project CI repair limit %s: %v", projectID, err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
 	redirectAfterProjectSetting(w, r, projectID)
 }
 

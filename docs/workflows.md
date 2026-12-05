@@ -798,7 +798,7 @@ gives no cancellation reason. Pending, green or unavailable checks do not
 nominate repair. An unused operator note can also admit a follow-up on a readable
 open PR and reaches build through the run's input channel.
 
-The project allows three automatic failure-driven claims per PR by default.
+Each PR gets three automatic failure-driven claims; the allowance is fixed.
 Claims count across new heads, workflow reruns, green intervals, restarts and
 docket changes. The first claim is eligible immediately. Later claims wait
 5 minutes, 10 minutes, then twice the previous interval up to one hour, measured
@@ -819,7 +819,6 @@ repair park. The claim spends its unused input IDs together, even if delivery
 fails. A failure-driven claim authorized by a note still observes the delay and
 counts against the PR's total. A note-only follow-up spends its input IDs and
 leaves the CI count unchanged. Green CI can still go through the merge gate.
-See [CI repair limit](reference.md#ci-repair-limit) for the project setting.
 
 The per-stage wait policy, its controls and exit codes are in [Subscription
 quota cooldown](reference.md#subscription-quota-cooldown). A ride whose stage

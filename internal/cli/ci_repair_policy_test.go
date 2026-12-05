@@ -19,7 +19,6 @@ import (
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/sandbox"
 	"github.com/modulecollective/moe/internal/serve"
@@ -333,7 +332,7 @@ func TestRepairHistoryProjectsLegacyClaims(t *testing.T) {
 }
 
 func TestRepairClaimRechecksLocalState(t *testing.T) {
-	for _, change := range []string{"undocketed", "blocked above", "zero limit", "unreadable limit", "paused"} {
+	for _, change := range []string{"undocketed", "behind another entry", "paused"} {
 		t.Run(change, func(t *testing.T) {
 			root, p := pushedRepairFixture(t)
 			t.Setenv("MOE_HOME", root)
@@ -343,22 +342,20 @@ func TestRepairClaimRechecksLocalState(t *testing.T) {
 			switch change {
 			case "undocketed":
 				docketRuns(t, root)
-			case "blocked above":
+			case "behind another entry":
 				if _, err := run.New(root, "moe", run.Options{ID: "earlier", Workflow: sdlcWorkflow}); err != nil {
 					t.Fatal(err)
 				}
-				docketRuns(t, root, "moe/earlier blocks", p.Run)
-			case "zero limit":
-				setRepairLimit(t, root, "moe", 0)
-			case "unreadable limit":
-				rel := filepath.Join(project.Dir("moe"), "project.json")
-				gittest.WriteAndCommit(t, root, rel, `{"id":"moe","remote":"https://github.com/example/repo.git","ci_repair_limit":null}`+"\n", "invalid limit")
+				docketRuns(t, root, "moe/earlier", p.Run)
 			case "paused":
 				requireMergeControl(t, "pause", p.Run)
 			}
 			_, err := claimCIRepair(root, p)
 			if err == nil || len(mustBoardScan(t, root).idx.CIRepairAttempts[p.Run]) != 0 {
 				t.Fatalf("claim after %s: %v", change, err)
+			}
+			if change == "behind another entry" && !strings.Contains(err.Error(), "waits behind moe/earlier") {
+				t.Fatalf("claim behind another entry should wait its turn: %v", err)
 			}
 			t.Log(err)
 		})
@@ -615,38 +612,5 @@ git -C "$MOE_TEST_REPAIR_CLONE" commit --allow-empty -m 'repair CI'
 	}
 	if claims := sc.idx.CIRepairAttempts[key]; len(claims) != 1 || claims[0].Head != f.head || claims[0].Park != "" {
 		t.Fatalf("repair claim: %+v", claims)
-	}
-}
-
-func TestRepairLimitChangePreservesClaims(t *testing.T) {
-	root, p := pushedRepairFixture(t)
-	now := time.Now().UTC().Truncate(time.Second)
-	setRepairClock(t, &now)
-	earlier := now.Add(-time.Hour)
-	for range 3 {
-		seedRepairClaim(t, root, p.Run, run.CIRepairAttempt{PR: p.PR, Head: p.Head, Bounded: true}, earlier)
-		earlier = earlier.Add(5 * time.Minute)
-	}
-	if d := ciRepairEligibility(mustBoardScan(t, root), p, ""); !d.exhausted {
-		t.Fatalf("default budget admitted four: %+v", d)
-	}
-	setRepairLimit(t, root, "moe", 4)
-	stampRepairCommit(t, now)
-	if _, err := claimCIRepair(root, p); err != nil {
-		t.Fatal(err)
-	}
-	setRepairLimit(t, root, "moe", 0)
-	now = now.Add(40 * time.Minute)
-	stampRepairCommit(t, now)
-	note := noteForRepair(t, root, "Continue despite the limit")
-	if _, err := claimCIRepair(root, p); err != nil {
-		t.Fatal(err)
-	}
-	claims := mustBoardScan(t, root).idx.CIRepairAttempts[p.Run]
-	if len(claims) != 5 || claims[0].Note || !slices.Equal(claims[0].InputIDs, []int{note}) {
-		t.Fatalf("changed limit or note rewrote history: %+v", claims)
-	}
-	if d := ciRepairEligibility(mustBoardScan(t, root), p, ""); !d.exhausted || !strings.Contains(d.hold, "5 of 0") {
-		t.Fatalf("zero limit after five claims: %+v", d)
 	}
 }

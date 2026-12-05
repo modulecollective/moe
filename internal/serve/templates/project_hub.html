@@ -35,10 +35,4 @@
 {{define "hub_settings"}}<div class="action-bar hub-settings" id="actions" data-live>{{range .Settings}}<div class="setting-inline" id="{{.ID}}">
   <span class="setting-name" id="{{.ID}}-name">{{.Name}}</span>{{template "segmented_form" .}}
 </div>{{end}}
-{{if .CIRepairLimit.Revision}}<form id="project-ci-repair-limit" class="setting-inline" method="post" action="/projects/{{.Project}}/ci-repair-limit">
-  <input type="hidden" name="revision" value="{{.CIRepairLimit.Revision}}">
-  <label class="setting-name" for="ci-repair-limit">CI repairs per PR</label>
-  <input id="ci-repair-limit" name="limit" type="number" min="0" step="1" {{if .CIRepairLimitInvalid}}placeholder="Invalid setting"{{else}}value="{{.CIRepairLimit.Limit}}"{{end}} required>
-  <button type="submit" class="btn small">Save</button>
-  <button type="submit" name="reset" value="1" class="btn small" formnovalidate>Reset</button>
-</form>{{end}}</div>{{end}}
+</div>{{end}}

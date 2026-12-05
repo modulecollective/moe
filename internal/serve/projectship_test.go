@@ -110,49 +110,14 @@ func TestProjectSettingsHubRedirects(t *testing.T) {
 	}
 }
 
-func TestProjectHubCIRepairLimit(t *testing.T) {
+// The CI repair allowance is fixed: the hub offers no setting for it and
+// the route is gone.
+func TestProjectHubHasNoCIRepairLimit(t *testing.T) {
 	s := gitPanelServer(t)
-	const hub = "/projects/alpha"
-	const path = hub + "/ci-repair-limit"
-	form := url.Values{}
-	getForm := func(want string) string {
-		t.Helper()
-		body := htmlSection(t, getBody(t, s, hub), `id="project-ci-repair-limit"`, "</form>")
-		if !strings.Contains(body, `value="`+want+`" required`) {
-			t.Fatalf("GET %s: missing limit %s in %s", hub, want, body)
-		}
-		_, revision, _ := strings.Cut(body, `name="revision" value="`)
-		revision, _, _ = strings.Cut(revision, `"`)
-		if revision == "" {
-			t.Fatalf("GET %s: no setting revision", hub)
-		}
-		return revision
+	if body := getBody(t, s, "/projects/alpha"); strings.Contains(body, "ci-repair-limit") || strings.Contains(body, "CI repairs per PR") {
+		t.Fatal("the hub still offers a CI repair limit")
 	}
-	post := func(code int) {
-		t.Helper()
-		res := postForm(t, s, path, form.Encode())
-		if res.Code != code {
-			t.Fatalf("POST %s %v: status %d, want %d: %s", path, form, res.Code, code, res.Body)
-		}
-		if code == http.StatusSeeOther && res.Header().Get("Location") != hub {
-			t.Fatalf("POST redirect %q", res.Header().Get("Location"))
-		}
-		t.Logf("POST %s returned %d", path, res.Code)
-	}
-	first := getForm("3")
-	form.Set("revision", first)
-	form.Set("limit", "1.5")
-	post(http.StatusBadRequest)
-	form.Set("limit", "0")
-	post(http.StatusSeeOther)
-	second := getForm("0")
-	post(http.StatusSeeOther) // repeated request is idempotent
-	form.Set("limit", "6")
-	post(http.StatusConflict)
-	form.Set("revision", second)
-	form.Set("reset", "1")
-	post(http.StatusSeeOther)
-	if got := getForm("3"); got != first {
-		t.Fatalf("reset revision %q, want absent-field revision %q", got, first)
+	if res := postForm(t, s, "/projects/alpha/ci-repair-limit", "limit=4"); res.Code == http.StatusSeeOther {
+		t.Fatalf("the CI repair limit route still accepts a post: %d", res.Code)
 	}
 }

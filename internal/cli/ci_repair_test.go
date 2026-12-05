@@ -17,7 +17,6 @@ import (
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -118,7 +117,7 @@ func TestRepairClaimBoundAndFreshNote(t *testing.T) {
 	root, p := pushedRepairFixture(t)
 	defer withClockInvoked()()
 	defer withRideMode(rideDynamic)()
-	setRepairLimit(t, root, "moe", 1)
+	setRepairLimit(t, 1)
 	now := time.Now().UTC().Truncate(time.Second)
 	setRepairClock(t, &now)
 	stampRepairCommit(t, now)
@@ -845,11 +844,11 @@ func TestRepairClaimAllowsOtherRunAndExcludesOnlyOwnReservation(t *testing.T) {
 	}
 }
 
-func setRepairLimit(t *testing.T, root, projectID string, limit int) {
+func setRepairLimit(t *testing.T, limit int) {
 	t.Helper()
-	if err := project.SetCIRepairLimit(root, projectID, &limit, ""); err != nil {
-		t.Fatal(err)
-	}
+	prev := ciRepairLimit
+	ciRepairLimit = limit
+	t.Cleanup(func() { ciRepairLimit = prev })
 }
 
 func setRepairClock(t *testing.T, now *time.Time) {

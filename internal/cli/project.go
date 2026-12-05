@@ -30,11 +30,6 @@ func init() {
 		Summary: "read or set how a project's finished runs land (pr/merge)",
 		Run:     runProjectShip,
 	})
-	g.Register(&Command{Shared: []sharedOperation{projectCIRepairLimitOperation},
-		Name:    "ci-repair-limit",
-		Summary: "read or set the automatic CI repair limit per PR",
-		Run:     runProjectCIRepairLimit,
-	})
 	g.Register(&Command{CLIOnly: true,
 		Name:    "remove",
 		Summary: "unregister a project by id",
@@ -266,48 +261,5 @@ func runProjectRemove(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	moePrintf(stdout, "unregistered %s\n", id)
-	return 0
-}
-
-var projectCIRepairLimitOperation = sharedRead("", "Read the automatic CI repair limit per PR for a project.",
-	properties{"project": textProperty}, []string{"project"},
-	func(_ context.Context, root string, q projectRequest) (int, error) {
-		setting, err := project.ReadCIRepairLimit(root, q.Project)
-		return setting.Limit, err
-	})
-
-func runProjectCIRepairLimit(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("project ci-repair-limit", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() { moePrintln(stderr, "usage: moe project ci-repair-limit <id> [N|reset]") }
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() < 1 || fs.NArg() > 2 {
-		fs.Usage()
-		return 2
-	}
-	root, err := findRoot(stderr)
-	if err != nil {
-		return 1
-	}
-	id := fs.Arg(0)
-	if fs.NArg() == 2 {
-		limit, err := project.ParseCIRepairLimit(fs.Arg(1))
-		if err != nil {
-			moePrintf(stderr, "%v\n", err)
-			return 2
-		}
-		if err := project.SetCIRepairLimit(root, id, limit, ""); err != nil {
-			moePrintf(stderr, "%v\n", err)
-			return 1
-		}
-	}
-	setting, err := project.ReadCIRepairLimit(root, id)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	moePrintf(stdout, "%s: %d\n", id, setting.Limit)
 	return 0
 }

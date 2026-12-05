@@ -13,7 +13,6 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/journal"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
@@ -42,6 +41,10 @@ type repairDecision struct {
 }
 
 var ciRepairNow = time.Now
+
+// ciRepairLimit is how many automatic CI repairs each PR may claim before
+// it waits for an operator note. Fixed: a var only so tests can shorten it.
+var ciRepairLimit = 3
 
 // The docket and the locked claim use the same eligibility decision.
 func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repairDecision {
@@ -90,10 +93,6 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 		return repairDecision{ids: fresh}
 	}
 	if len(fresh) == 0 {
-		setting, err := project.ReadCIRepairLimit(sc.root, md.Project)
-		if err != nil {
-			return repairDecision{hold: "could not read the CI repair limit: " + err.Error()}
-		}
 		park := history.latest.Park
 		if history.latest.ID != "" && !history.latest.Settled {
 			park = ciRepairUnsettled
@@ -101,8 +100,8 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 		if !history.latest.Bounded && !history.latest.Note && history.latest.Head == p.Head {
 			park = "legacy CI repair attempt already spent for this head"
 		}
-		if history.count >= setting.Limit {
-			reason := fmt.Sprintf("waiting for operator input — %d of %d automatic CI repair attempts used", history.count, setting.Limit)
+		if history.count >= ciRepairLimit {
+			reason := fmt.Sprintf("waiting for operator input — %d of %d automatic CI repair attempts used", history.count, ciRepairLimit)
 			if park != "" {
 				reason += " (" + park + ")"
 			}
