@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"maps"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -195,6 +196,18 @@ type completedVM struct {
 	// is already shown, which is also how the templates decide whether to
 	// draw the link at all.
 	Next int
+	// More is the link's href: this page with completed set to Next, the
+	// rest of its query kept. Empty when Next is zero. The handler that
+	// owns the request fills it (setMore); the fragment carries it too, so
+	// the script can re-point the link after a swap.
+	More string
+}
+
+// setMore fills More from the request the section is rendered for.
+func (c *completedVM) setMore(r *http.Request) {
+	if c.Next != 0 {
+		c.More = moreURL(r, "completed", c.Next) + "#completed"
+	}
 }
 
 // newCompletedVM caps rows at the newest topCap runs and works out what

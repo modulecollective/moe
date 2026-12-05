@@ -213,7 +213,7 @@
   <div class="section-head"><h2>Closed{{if .Total}}<span class="n" id="completed-count">{{if lt (len .Rows) .Total}}{{len .Rows}} of {{.Total}}{{else}}{{.Total}}{{end}}</span>{{end}}</h2></div>
   {{if .Rows}}
   <ul class="rows" id="completed-rows">{{template "completedrows" .Rows}}</ul>
-  {{if .Next}}<p class="show-more"><a class="btn small" id="completed-more" href="?completed={{.Next}}#completed" data-next="{{.Next}}">Show more</a></p>{{end}}
+  {{if .Next}}<p class="show-more"><a class="btn small" id="completed-more" href="{{.More}}" data-next="{{.Next}}">Show more</a></p>{{end}}
   {{else}}<p class="empty">Nothing closed yet</p>{{end}}
 </section>{{end}}
 

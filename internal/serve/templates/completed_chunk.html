@@ -1,8 +1,10 @@
-<div class="completed-chunk" data-next="{{.Next}}" data-shown="{{len .Rows}}" data-total="{{.Total}}">{{template "completedrows" .Rows}}</div>
+<div class="completed-chunk" data-next="{{.Next}}" data-more="{{.More}}" data-shown="{{len .Rows}}" data-total="{{.Total}}">{{template "completedrows" .Rows}}</div>
 {{define "completedjs"}}<script>
 // Show more: fetch the completed list at the next cap and swap it in. The
 // URL keeps the cap, so a live refresh re-renders the same length. With
-// script off the same link loads the fuller page.
+// script off the same link loads the fuller page. The server builds the
+// link's href (the page's query with completed set); the fetch sends the
+// page's query too, so the chunk's data-more is the next href.
 (function () {
   document.addEventListener('click', function (e) {
     var btn = e.target.closest && e.target.closest('#completed-more');
@@ -13,7 +15,9 @@
     var next = btn.dataset.next;
     var url = new URL(location.href);
     url.searchParams.set('completed', next);
-    fetch(url.pathname + '?completed=' + next + '&fragment=1').then(function (r) { return r.text(); }).then(function (html) {
+    var frag = new URL(url);
+    frag.searchParams.set('fragment', '1');
+    fetch(frag.pathname + frag.search).then(function (r) { return r.text(); }).then(function (html) {
       var tmp = document.createElement('div');
       tmp.innerHTML = html;
       var chunk = tmp.querySelector('.completed-chunk');
@@ -23,7 +27,7 @@
       var count = document.getElementById('completed-count');
       if (count) count.textContent = chunk.dataset.shown === chunk.dataset.total ? chunk.dataset.total : chunk.dataset.shown + ' of ' + chunk.dataset.total;
       if (chunk.dataset.next === '0') btn.parentNode.remove();
-      else { btn.dataset.next = chunk.dataset.next; btn.setAttribute('href', '?completed=' + chunk.dataset.next + '#completed'); }
+      else { btn.dataset.next = chunk.dataset.next; btn.setAttribute('href', chunk.dataset.more); }
     });
   });
 })();

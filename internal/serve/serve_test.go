@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"maps"
@@ -327,7 +328,7 @@ func TestDashCompletedPaging(t *testing.T) {
 	if strings.Count(body, want) != 1 {
 		t.Errorf("default render missing header count %q\n%s", want, body)
 	}
-	wantHref := fmt.Sprintf(`href="?completed=%d#completed"`, dash.CompletedCap+dash.CompletedStep)
+	wantHref := fmt.Sprintf(`href="/?completed=%d#completed"`, dash.CompletedCap+dash.CompletedStep)
 	if !strings.Contains(body, wantHref) {
 		t.Errorf("show-more link missing %s\n%s", wantHref, body)
 	}
@@ -337,7 +338,7 @@ func TestDashCompletedPaging(t *testing.T) {
 	if n, want := countRows(body), dash.CompletedCap+dash.CompletedStep; n != want {
 		t.Errorf("stepped row count = %d, want %d", n, want)
 	}
-	wantHref = fmt.Sprintf(`href="?completed=%d#completed"`, dash.CompletedCap+2*dash.CompletedStep)
+	wantHref = fmt.Sprintf(`href="/?completed=%d#completed"`, dash.CompletedCap+2*dash.CompletedStep)
 	if !strings.Contains(body, wantHref) {
 		t.Errorf("stepped link missing %s\n%s", wantHref, body)
 	}
@@ -419,14 +420,88 @@ func TestProjectHubCompletedIsCapped(t *testing.T) {
 	if n := countRows(body); n != dash.CompletedCap {
 		t.Errorf("hub row count = %d, want %d", n, dash.CompletedCap)
 	}
-	wantHref := fmt.Sprintf(`href="?completed=%d#completed"`, dash.CompletedCap+dash.CompletedStep)
+	wantHref := fmt.Sprintf(`href="/projects/p?completed=%d#completed"`, dash.CompletedCap+dash.CompletedStep)
 	if !strings.Contains(body, wantHref) {
 		t.Errorf("hub show-more link missing %s\n%s", wantHref, body)
 	}
 
-	// The link is relative, so it resolves against /projects/p.
 	if n := countRows(getOK(t, s, "/projects/p?completed=12")); n != 12 {
 		t.Errorf("hub stepped row count = %d, want 12", n)
+	}
+}
+
+// TestCompletedShowMoreKeepsPageQuery: the Closed Show more href is this
+// page with completed set, so a no-script click (or a new tab) keeps the
+// Recents expansion and any other query parameter. The fragment carries
+// the next href for the script to re-point the link with, and neither a
+// live response nor a fragment hands back a link carrying live or
+// fragment.
+func TestCompletedShowMoreKeepsPageQuery(t *testing.T) {
+	now := time.Now().UTC()
+	total := 60
+	s := serverWithRows(t, completedRows(now, total))
+	step := dash.CompletedCap + dash.CompletedStep
+	moreRE := regexp.MustCompile(`id="completed-more" href="([^"]*)"`)
+	closedHref := func(t *testing.T, body string) string {
+		t.Helper()
+		m := moreRE.FindStringSubmatch(body)
+		if m == nil {
+			t.Fatalf("no Closed Show more link:\n%s", body)
+		}
+		return html.UnescapeString(m[1])
+	}
+	closedRows := func(t *testing.T, body string) int {
+		t.Helper()
+		return strings.Count(htmlSection(t, body, `id="completed-rows"`, "</ul>"), "<li")
+	}
+	recentsRows := func(t *testing.T, body string) int {
+		t.Helper()
+		return strings.Count(htmlSection(t, htmlSection(t, body, `id="nav-recents"`, "</div>"), "<ul>", "</ul>"), "<li")
+	}
+
+	for _, tc := range []struct{ path, want string }{
+		{"/?recents=40", fmt.Sprintf("/?completed=%d&recents=40#completed", step)},
+		{"/projects/p?recents=40", fmt.Sprintf("/projects/p?completed=%d&recents=40#completed", step)},
+		{"/?recents=40&live=1", fmt.Sprintf("/?completed=%d&recents=40#completed", step)},
+		{"/projects/p?recents=40&live=1", fmt.Sprintf("/projects/p?completed=%d&recents=40#completed", step)},
+		{"/", fmt.Sprintf("/?completed=%d#completed", step)},
+		{"/projects/p", fmt.Sprintf("/projects/p?completed=%d#completed", step)},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			body := getOK(t, s, tc.path)
+			got := closedHref(t, body)
+			if got != tc.want {
+				t.Fatalf("Closed Show more href = %q, want %q", got, tc.want)
+			}
+			// Follow it the way a no-script click does: the fragment
+			// stays in the browser, the query reaches the server.
+			path, _, _ := strings.Cut(got, "#")
+			next := getOK(t, s, path)
+			if n := closedRows(t, next); n != step {
+				t.Errorf("GET %s: Closed shows %d rows, want %d", path, n, step)
+			}
+			wantRecents := recentCap
+			if strings.Contains(path, "recents=40") {
+				wantRecents = 40
+			}
+			if n := recentsRows(t, next); n != wantRecents {
+				t.Errorf("GET %s: Recents shows %d rows, want %d", path, n, wantRecents)
+			}
+		})
+	}
+
+	// The fragment the script swaps in names the next href, built from the
+	// query the fetch sent, without fragment.
+	for _, base := range []string{"/", "/projects/p"} {
+		body := getOK(t, s, base+"?completed=7&recents=40&fragment=1")
+		want := fmt.Sprintf(`data-more="%s?completed=%d&amp;recents=40#completed"`, base, 7+dash.CompletedStep)
+		if !strings.Contains(body, want) {
+			t.Errorf("%s fragment chunk missing %s\n%s", base, want, body)
+		}
+		body = getOK(t, s, fmt.Sprintf("%s?completed=%d&recents=40&fragment=1", base, total))
+		if !strings.Contains(body, `data-next="0" data-more=""`) {
+			t.Errorf("%s exhausted chunk should carry no next cap and no href\n%s", base, body)
+		}
 	}
 }
 

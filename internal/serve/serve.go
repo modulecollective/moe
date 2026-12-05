@@ -784,6 +784,7 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 			section.Others[i].DocketHash = hash
 		}
 	}
+	vm.Completed.setMore(r)
 	if r.URL.Query().Get("fragment") != "" {
 		// A show-more fetch wants COMPLETED rows and nothing else.
 		s.render(w, r, "completed_chunk.html", vm.Completed)

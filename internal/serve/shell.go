@@ -238,7 +238,7 @@ func (s *Server) shell(r *http.Request, meta pageMeta) shellVM {
 		// A page rendered in answer to a POST (a conflict screen) may have
 		// no GET at its URL to ask again.
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
-			nav.More = moreRecentsURL(r, n+recentStep)
+			nav.More = moreURL(r, "recents", n+recentStep)
 		}
 	}
 	return shellVM{
@@ -263,13 +263,15 @@ func recentsCap(r *http.Request) int {
 	return n
 }
 
-// moreRecentsURL is this page asking for n Recents rows: the path and query
-// kept, recents set, and live dropped so a live response never hands back
-// a live link.
-func moreRecentsURL(r *http.Request, n int) string {
+// moreURL is this page asking for n rows of one capped list: the path and
+// query kept, key set to n, and live and fragment dropped so neither a live
+// response nor a show-more fragment hands back a link to itself. Recents
+// asks with "recents", the Closed section with "completed".
+func moreURL(r *http.Request, key string, n int) string {
 	q := r.URL.Query()
 	q.Del("live")
-	q.Set("recents", strconv.Itoa(n))
+	q.Del("fragment")
+	q.Set(key, strconv.Itoa(n))
 	return r.URL.EscapedPath() + "?" + q.Encode()
 }
 

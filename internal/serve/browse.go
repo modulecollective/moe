@@ -275,6 +275,7 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		}
 		vm.Live = dash.Live(rows)
 		vm.rowBuckets = newRowBuckets(now, rows, completedCap(r))
+		vm.Completed.setMore(r)
 	}
 
 	if r.URL.Query().Get("fragment") != "" {
