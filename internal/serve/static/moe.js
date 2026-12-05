@@ -198,7 +198,10 @@
     showErrors();
     return !errors.storage;
   }
-  const sizeInput = () => grow(input, innerHeight * .26);
+  // The composer shares a flex column with the timeline, so resizing it
+  // resizes the timeline, and grow's collapse-and-measure clamps a view at
+  // the bottom; mutate puts the view back before paint.
+  const sizeInput = () => mutate(() => grow(input, innerHeight * .26));
   function atBottom() { return pane.scrollHeight - pane.scrollTop - pane.clientHeight < 40; }
   function selectionIn(node) {
     const selection = root.getSelection();
@@ -220,7 +223,9 @@
       pane.scrollTop = desired;
       scrollRemainder = desired - pane.scrollTop;
     }
-    if (reading && pane.scrollHeight > oldHeight) newer.hidden = false;
+    // A composer that shrinks grows the pane, and scrollHeight never falls
+    // below the pane's height: that growth is not newer content.
+    if (reading && pane.scrollHeight > Math.max(oldHeight, pane.clientHeight)) newer.hidden = false;
   }
   function element(tag, cls, text) {
     const node = doc.createElement(tag);

@@ -1,8 +1,9 @@
 // Chat's follow/reading rule, driven through the real moe.js page script
 // on a hand-rolled DOM stub (no jsdom in the sandbox). The stub models
 // what the scroll logic reads: element trees, classes, data attributes,
-// the timeline's scroll geometry (100px per entry, a 500px viewport) and
-// sessionStorage. It does not model layout, CSS or real HTML parsing.
+// the timeline's scroll geometry (100px per entry, a 500px viewport with a
+// one-row composer), the composer's share of the flex column, and
+// sessionStorage. It does not model CSS or real HTML parsing.
 // MOE_JS points the harness at another copy of the script, which is how
 // the fix was shown to fail first against the previous moe.js.
 const test = require('node:test');
@@ -62,7 +63,14 @@ class Node {
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
   dispatch(type) { for (const fn of this.listeners[type] || []) fn({ type, preventDefault() {} }); }
   focus() {}
-  getBoundingClientRect() { return { top: 0, bottom: 100 }; }
+  getBoundingClientRect() {
+    // An entry sits at its index * 100px in the timeline, less the scroll.
+    let pane = this.parentNode;
+    while (pane && !(pane instanceof Pane)) pane = pane.parentNode;
+    if (!pane || !this.classes.has('moe-entry')) return { top: 0, bottom: 100 };
+    const top = 100 * pane.querySelectorAll('.moe-entry').indexOf(this) - pane.scrollTop;
+    return { top, bottom: top + 100 };
+  }
   matches(sel) {
     return sel.split(',').some(one => {
       one = one.trim();
@@ -83,11 +91,32 @@ class Node {
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   closest(sel) { let n = this; while (n) { if (n.matches && n.matches(sel)) return n; n = n.parentNode; } return null; }
 }
+// The reply box: its content is `row` px per line, and whatever height it
+// is given comes off the timeline, as the shared flex column does.
+// `height: auto` is its rows="1" height. Like a browser, the pane clamps
+// scrollTop the moment it shrinks.
+function composer(pane) {
+  const box = new Node('textarea');
+  let height = row;
+  box.style = {
+    get height() { return height + 'px'; },
+    set height(v) {
+      height = v === 'auto' ? row : parseFloat(v);
+      pane.clientHeight = paneHeight - (height - row);
+      pane.scrollTop = pane.scrollTop;
+    },
+  };
+  Object.defineProperty(box, 'scrollHeight', { get: () => row * Math.max(1, box.value.split('\n').length) });
+  return box;
+}
 function text(s) { const n = new Node('#text'); n.text = s; n.matches = () => false; return n; }
 
-// The timeline's geometry: every rendered entry is 100px tall.
+// The timeline's geometry: every rendered entry is 100px tall. The pane is
+// 500px tall beside a one-row composer.
+const paneHeight = 500;
+const row = 24;
 class Pane extends Node {
-  constructor() { super('div'); this.clientHeight = 500; this.top = 0; }
+  constructor() { super('div'); this.clientHeight = paneHeight; this.top = 0; }
   get scrollHeight() { return Math.max(this.clientHeight, 100 * this.querySelectorAll('.moe-entry').length); }
   get scrollTop() { return this.top; }
   set scrollTop(v) { this.top = Math.max(0, Math.min(v, this.scrollHeight - this.clientHeight)); }
@@ -129,7 +158,7 @@ async function boot({ latest, saved, search = '', pointer }) {
     'moe-model', 'moe-primary', 'moe-error', 'moe-pending', 'moe-pending-text', 'moe-discard-retry', 'moe-skeleton'];
   const byID = {};
   const pane = new Pane(); pane.root = true; byID['moe-timeline'] = pane;
-  for (const id of ids) { byID[id] = new Node(id === 'moe-message' ? 'textarea' : 'div'); byID[id].root = true; byID[id].value = ''; }
+  for (const id of ids) { byID[id] = id === 'moe-message' ? composer(pane) : new Node('div'); byID[id].root = true; byID[id].value = ''; }
   byID['moe-new'].hidden = true;
   // The turns container lives inside the timeline, as in moe.html.
   byID['moe-turns'].root = false; pane.appendChild(byID['moe-turns']);
@@ -159,6 +188,8 @@ async function boot({ latest, saved, search = '', pointer }) {
   return {
     pane, session, conv, turnIDs, focusCalls,
     newer: byID['moe-new'],
+    // Typing: the draft becomes `value` and the box sees an input event.
+    type(value) { byID['moe-message'].value = value; byID['moe-message'].dispatch('input'); },
     scrollTo(top) { pane.scrollTop = top; pane.dispatch('scroll'); },
     bottom() { pane.scrollTop = pane.scrollHeight; pane.dispatch('scroll'); },
     async arrive() { conv.latest++; doc.dispatch('moe:chat'); await settle(); },
@@ -223,4 +254,55 @@ test('a fine pointer focuses the message box on load without scrolling', async (
 test('a coarse pointer leaves the message box unfocused, so no keyboard rises', async () => {
   const chat = await boot({ latest: 3, pointer: 'coarse' });
   assert.deepEqual(chat.focusCalls, []);
+});
+
+const lines = n => Array.from({ length: n }, (_, i) => 'line ' + i).join('\n');
+const maxTop = pane => pane.scrollHeight - pane.clientHeight;
+
+test('following, a draft that grows keeps the conversation at the bottom', async () => {
+  const chat = await boot({ latest: 8 });
+  chat.bottom();
+  chat.type(lines(5));
+  assert.equal(chat.pane.clientHeight, paneHeight - 4 * row, 'the stub gave the composer its four extra rows');
+  assert.equal(chat.pane.scrollTop, maxTop(chat.pane), 'a growing draft must not slide the last line under the composer');
+  chat.pane.dispatch('scroll');
+  assert.equal(chat.session.getItem(positionKey), null, 'still following: no reading position saved');
+});
+
+test('following, a keystroke in a multi-line draft leaves the view at the bottom', async () => {
+  const chat = await boot({ latest: 8 });
+  chat.bottom();
+  chat.type(lines(5));
+  chat.bottom();
+  // The collapse to one row inside the autosize clamps scrollTop to the
+  // taller pane's maximum; the view must come back before the scroll event.
+  chat.type(lines(5) + 'x');
+  assert.equal(chat.pane.scrollTop, maxTop(chat.pane), 'the keystroke shifted the conversation');
+  chat.pane.dispatch('scroll');
+  assert.equal(chat.session.getItem(positionKey), null, 'the shift dropped the view out of following');
+});
+
+test('reading, a keystroke in a multi-line draft keeps the reading position', async () => {
+  const chat = await boot({ latest: 8 });
+  chat.scrollTo(0);
+  chat.type(lines(5));
+  // 46px above the bottom: reading, but close enough that the collapse
+  // clamps scrollTop.
+  const top = maxTop(chat.pane) - 46;
+  chat.scrollTo(top);
+  assert.notEqual(chat.session.getItem(positionKey), null, 'reading');
+  chat.type(lines(5) + 'x');
+  assert.equal(chat.pane.scrollTop, top);
+});
+
+test('reading, a shrinking draft does not show the newer arrow', async () => {
+  // Four entries: taller than the pane beside a ten-row draft, shorter
+  // than the pane beside a one-row one.
+  const chat = await boot({ latest: 4 });
+  chat.type(lines(10));
+  chat.scrollTo(0);
+  assert.equal(chat.newer.hidden, true);
+  chat.type('');
+  assert.equal(chat.pane.clientHeight, paneHeight);
+  assert.equal(chat.newer.hidden, true, 'the pane grew, but nothing newer arrived');
 });

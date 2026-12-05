@@ -443,3 +443,52 @@ func TestFirstPartyBytesStayInBudget(t *testing.T) {
 		}
 	}
 }
+
+// Every scroller gets the thin, trackless bar: one top-level `*` rule
+// carries it (scrollbar-width does not inherit), and no other rule in
+// either stylesheet sets its own.
+func TestScrollbarsAreThinAndTrackless(t *testing.T) {
+	decls := func(body string) map[string]string {
+		out := map[string]string{}
+		for d := range strings.SplitSeq(body, ";") {
+			if k, v, ok := strings.Cut(d, ":"); ok {
+				out[strings.TrimSpace(k)] = strings.Join(strings.Fields(v), " ")
+			}
+		}
+		return out
+	}
+	var star []map[string]string
+	for _, r := range cssScopes(t, "style.css")[""] {
+		if len(r.Selectors) == 1 && r.Selectors[0] == "*" {
+			star = append(star, decls(r.Body))
+		}
+	}
+	if len(star) != 1 {
+		t.Fatalf("want one top-level * rule in style.css, got %d", len(star))
+	}
+	if got := star[0]["scrollbar-width"]; got != "thin" {
+		t.Errorf("scrollbar-width = %q, want thin", got)
+	}
+	color := star[0]["scrollbar-color"]
+	if !strings.HasSuffix(color, ") transparent") || !strings.Contains(color, "var(--muted)") {
+		t.Errorf("scrollbar-color = %q, want a --muted thumb on a transparent track", color)
+	}
+	for _, name := range []string{"style.css", "moe.css"} {
+		for scope, rules := range cssScopes(t, name) {
+			for _, r := range rules {
+				if strings.Contains(strings.Join(r.Selectors, ","), "scrollbar") {
+					t.Errorf("%s %q: a scrollbar pseudo-element rule: %v", name, scope, r.Selectors)
+				}
+				if len(r.Selectors) == 1 && r.Selectors[0] == "*" && scope == "" && name == "style.css" {
+					continue
+				}
+				d := decls(r.Body)
+				for _, p := range []string{"scrollbar-width", "scrollbar-color"} {
+					if v, ok := d[p]; ok {
+						t.Errorf("%s %q %v sets its own %s: %s", name, scope, r.Selectors, p, v)
+					}
+				}
+			}
+		}
+	}
+}
