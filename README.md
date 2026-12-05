@@ -5,6 +5,8 @@ out of coding agents. You describe a change. [Claude
 Code](https://claude.com/claude-code) or [Codex](https://chatgpt.com/codex/)
 designs, builds and reviews it. MoE ships the change at the push stage.
 
+![Ministry of Everything Screenshot](./docs/moe-screenshot.jpg)
+
 Coding agents are good at one task in one sitting. The trouble is everything
 around the sitting. The design lives in one chat's scrollback and the test
 results in another. Close the terminal and the context goes with it. Run five
