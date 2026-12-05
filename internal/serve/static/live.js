@@ -10,6 +10,11 @@
 // refetches once when its stream reopens after an error. Each signal is
 // re-dispatched on the document as `moe:<topic>` for chat.
 //
+// Recents' Show more puts its link's URL in the address bar and refreshes:
+// the live URL copies the page's query, so this and every later refresh
+// render Recents at the longer cap. That one refresh swaps Recents although
+// the clicked link has focus, and focus moves to the first new row.
+//
 // Also here: the theme toggle, the narrow-screen drawer, the rail, and the
 // search dropdown. Without script every one of these degrades to a link, a
 // block nav or a plain GET form.
@@ -40,20 +45,24 @@
     });
   }
   // swapRegions replaces each live region the fresh nodes carry. It returns
-  // the ids it left alone because the operator was in them.
-  function swapRegions(doc, fresh, selection) {
+  // the ids it left alone because the operator was in them; force names a
+  // region the operator asked to have swapped anyway.
+  function swapRegions(doc, fresh, selection, force) {
     const skipped = [];
     for (const node of fresh) {
       if (!node.id) continue;
       const old = doc.getElementById(node.id);
       if (!old || !old.hasAttribute('data-live')) continue;
-      if (busy(old, doc, selection)) { skipped.push(node.id); continue; }
+      if (node.id !== force && busy(old, doc, selection)) { skipped.push(node.id); continue; }
       keepOpen(old, node);
       const top = old.scrollTop;
       old.replaceWith(node);
       if (top) node.scrollTop = top;
     }
     return skipped;
+  }
+  function rowsOf(region) {
+    return region ? Array.from(region.querySelectorAll('li a')) : [];
   }
   function liveURL(location) {
     const params = new URLSearchParams(location.search);
@@ -70,6 +79,9 @@
     let fetching = false;
     let again = false;
     let stale = false;
+    // reveal is a pending Show more: the region to swap regardless, and how
+    // many rows it had, so focus can land on the first new one.
+    let reveal = null;
     const live = { fetches: 0 };
     async function refresh() {
       if (fetching) { again = true; return; }
@@ -78,16 +90,31 @@
         do {
           again = false;
           live.fetches++;
+          const want = reveal;
           try {
             const response = await env.fetch(liveURL(env.location), { cache: 'no-store' });
             if (!response.ok) continue;
-            const skipped = swapRegions(doc, env.parse(await response.text()), env.getSelection());
+            const skipped = swapRegions(doc, env.parse(await response.text()), env.getSelection(), want && want.id);
             stale = skipped.length > 0;
+            if (want && reveal === want) {
+              reveal = null;
+              const rows = rowsOf(doc.getElementById(want.id));
+              const first = rows[Math.min(want.from, rows.length - 1)];
+              if (first) first.focus();
+            }
           } catch (_) {
             // A queued refresh still runs after a failed attempt.
           }
         } while (again);
       } finally { fetching = false; }
+    }
+    // more follows a Show more link in place.
+    function more(link) {
+      const region = link.closest('[data-live]');
+      if (!region) return;
+      env.replaceURL(link.getAttribute('href'));
+      reveal = { id: region.id, from: rowsOf(region).length };
+      return refresh();
     }
     function signal(topic) {
       doc.dispatchEvent(new env.CustomEvent('moe:' + topic));
@@ -117,7 +144,7 @@
     // A region skipped because the operator was in it catches up once they
     // leave it.
     doc.addEventListener('focusout', () => { if (stale) env.setTimeout(() => { if (stale) refresh(); }, 400); });
-    live.refresh = refresh; live.signal = signal; live.connect = connect; live.disconnect = disconnect;
+    live.refresh = refresh; live.signal = signal; live.more = more; live.connect = connect; live.disconnect = disconnect;
     live.connected = () => !!source;
     return live;
   }
@@ -197,11 +224,18 @@
     doc, parse, fetch: root.fetch.bind(root), EventSource: root.EventSource, CustomEvent: root.CustomEvent,
     location: root.location, getSelection: () => root.getSelection(), setTimeout: root.setTimeout.bind(root),
     clearTimeout: root.clearTimeout.bind(root), navigate: href => { root.location.href = href; },
+    replaceURL: href => root.history.replaceState(root.history.state, '', href),
   };
   const live = createLive(env);
   if (!doc.hidden) live.connect();
   root.addEventListener('pagehide', live.disconnect);
   root.addEventListener('pageshow', e => { if (e.persisted) { live.connect(); live.refresh(); } });
+  doc.addEventListener('click', e => {
+    const link = e.target.closest && e.target.closest('#nav-more');
+    if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    live.more(link);
+  });
 
   // Theme: the segmented Light / Dark control in the nav foot.
   function paintTheme() {

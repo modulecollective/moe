@@ -162,6 +162,69 @@ for (const [outcome, finish] of [
   });
 }
 
+// Recents for the Show more tests: n row links in a list, then the link.
+function recents(n, doc) {
+  const rows = Array.from({ length: n }, (_, i) => ({ name: 'row' + i, focus() { doc.activeElement = this; } }));
+  const link = { closest: sel => (sel === '[data-live]' ? region : null), getAttribute: k => (k === 'href' ? '/lore?keep=1&recents=40' : null) };
+  const region = new El('nav-recents', { live: true, children: [new El('link')] });
+  region.link = region.children[0];
+  region.querySelectorAll = sel => (sel === 'li a' ? rows : []);
+  region.contains = node => node === region || node === region.link || rows.includes(node);
+  return { region, rows, link };
+}
+function showMoreEnv() {
+  const h = liveEnv();
+  const doc = h.env.doc;
+  const old = recents(20, doc);
+  const els = [old.region];
+  doc.getElementById = id => els.find(e => e.id === id && !e.replacedBy) || null;
+  old.region.replaceWith = node => { old.region.replacedBy = node; els.push(node); };
+  const replaced = [];
+  h.env.replaceURL = href => { replaced.push(href); const [pathname, q] = href.split('?'); h.env.location = { pathname, search: '?' + q }; };
+  h.env.location = { pathname: '/lore', search: '?keep=1' };
+  return { h, doc, old, els, replaced };
+}
+
+test('Show more replaces the URL, swaps Recents although its link has focus, and focuses the first new row', async () => {
+  const { h, doc, old, replaced } = showMoreEnv();
+  const l = live.createLive(h.env);
+  doc.activeElement = old.region.link;
+  const fresh = recents(40, doc);
+  h.env.parse = () => [fresh.region];
+  const done = l.more(old.link);
+  assert.deepEqual(replaced, ['/lore?keep=1&recents=40']);
+  assert.deepEqual(h.requests, ['/lore?keep=1&recents=40&live=1']);
+  h.release(); await done;
+  assert.equal(old.region.replacedBy, fresh.region, 'the focused region was swapped');
+  assert.equal(doc.activeElement, fresh.rows[20], 'focus is on the first new row');
+
+  // The next board signal follows the normal rule: focus in Recents keeps it.
+  const later = recents(40, doc);
+  h.env.parse = () => [later.region];
+  const signal = l.signal('board');
+  assert.deepEqual(h.requests.at(-1), '/lore?keep=1&recents=40&live=1', 'later refreshes keep the cap');
+  h.release(); await signal;
+  assert.equal(fresh.region.replacedBy, null, 'a later signal skips the focused region');
+});
+
+test('a Show more during a fetch is honoured by the follow-up fetch', async () => {
+  const { h, doc, old } = showMoreEnv();
+  const l = live.createLive(h.env);
+  const first = l.signal('board');
+  doc.activeElement = old.region.link;
+  const stale = recents(20, doc);
+  const fresh = recents(40, doc);
+  h.env.parse = () => [stale.region];
+  l.more(old.link);
+  h.release(); await settle();
+  assert.equal(old.region.replacedBy, null, 'the earlier fetch still respects focus');
+  h.env.parse = () => [fresh.region];
+  assert.deepEqual(h.requests, ['/lore?keep=1&live=1', '/lore?keep=1&recents=40&live=1']);
+  h.release(); await first;
+  assert.equal(old.region.replacedBy, fresh.region);
+  assert.equal(doc.activeElement, fresh.rows[20]);
+});
+
 test('the stream closes when hidden and reconnects with one refetch when shown', async () => {
   const h = liveEnv(); const l = live.createLive(h.env);
   l.connect();

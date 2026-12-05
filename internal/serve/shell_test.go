@@ -2,6 +2,7 @@ package serve
 
 import (
 	"fmt"
+	"html"
 	"io/fs"
 	"net/http/httptest"
 	"regexp"
@@ -45,49 +46,122 @@ func TestNavMainListCarriesLoreAndUsage(t *testing.T) {
 	}
 }
 
-// Recents is the ten newest runs and ideas, open or finished; standing
-// registrations (chores, intents) stay off it.
-func TestNavRecentsListsTenRunsAndIdeasAndLinksToBoard(t *testing.T) {
+// Recents is the twenty newest runs and ideas, open or finished; standing
+// registrations (chores, intents) stay off it. While rows remain, a Show
+// more link right after the list asks for twenty more through the page's
+// own URL; View All is gone.
+func TestNavRecentsCapAndShowMore(t *testing.T) {
 	now := time.Now()
 	buckets := []dash.Bucket{dash.BucketActiveRuns, dash.BucketBacklog, dash.BucketCompletedRuns}
 	rows := []dash.Row{
 		{Project: "alpha", Run: "chore", Bucket: dash.BucketChores, When: now.Add(time.Minute)},
 		{Project: "alpha", Run: "intent", Bucket: dash.BucketIntents, When: now.Add(time.Minute)},
 	}
-	for i := 19; i >= 0; i-- {
+	const total = 50
+	for i := total - 1; i >= 0; i-- {
 		rows = append(rows, dash.Row{Project: "alpha", Run: fmt.Sprintf("r%02d", i), Bucket: buckets[i%3], When: now.Add(-time.Duration(i) * time.Minute)})
 	}
-	var newest []string
-	for i := range 10 {
-		newest = append(newest, fmt.Sprintf(">alpha/r%02d<", i))
+	newest := func(n int) []string {
+		var out []string
+		for i := range n {
+			out = append(out, fmt.Sprintf(">alpha/r%02d<", i))
+		}
+		return out
 	}
-	boardLink := regexp.MustCompile(`^\s*<a\b[^>]*\s+href="/"[^>]*>View All</a>\s*$`)
+	more := regexp.MustCompile(`^\s*<a class="nav-item" id="nav-more" href="([^"]+)">Show more</a>\s*$`)
 	for _, tc := range []struct {
-		name string
-		rows []dash.Row
-		want []string
+		name, path string
+		rows       []dash.Row
+		want       []string
+		next       string // the Show more href; "" for no link
 	}{
-		{name: "populated", rows: rows, want: newest},
-		{name: "empty", want: []string{">Nothing yet<"}},
+		{name: "default", path: "/lore", rows: rows, want: newest(20), next: "/lore?recents=40"},
+		{name: "default live", path: "/lore?live=1", rows: rows, want: newest(20), next: "/lore?recents=40"},
+		{name: "board keeps its query", path: "/?completed=30", rows: rows, want: newest(20), next: "/?completed=30&recents=40"},
+		{name: "expanded", path: "/lore?recents=40", rows: rows, want: newest(40), next: "/lore?recents=60"},
+		{name: "expanded live keeps other params", path: "/lore?keep=yes&recents=40&live=1", rows: rows, want: newest(40), next: "/lore?keep=yes&recents=60"},
+		{name: "cap at the row count", path: "/lore?recents=50", rows: rows, want: newest(total)},
+		{name: "cap past the row count", path: "/lore?recents=500&live=1", rows: rows, want: newest(total)},
+		{name: "unparseable", path: "/lore?recents=abc", rows: rows, want: newest(20), next: "/lore?recents=40"},
+		{name: "zero", path: "/lore?recents=0", rows: rows, want: newest(20), next: "/lore?recents=40"},
+		{name: "negative", path: "/lore?recents=-3&live=1", rows: rows, want: newest(20), next: "/lore?recents=40"},
+		{name: "empty", path: "/lore", want: []string{">Nothing yet<"}},
+		{name: "empty live", path: "/lore?live=1", want: []string{">Nothing yet<"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newTestServer(t, Options{Root: t.TempDir(),
 				GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return tc.rows, 1, 0, nil, nil }})
-			for _, path := range []string{"/lore", "/lore?live=1"} {
-				t.Run(path, func(t *testing.T) {
-					recents := htmlSection(t, getBody(t, s, path), `id="nav-recents"`, "</div>")
-					list := htmlSection(t, recents, "<ul>", "</ul>")
-					if n := strings.Count(list, "<li"); n != len(tc.want) {
-						t.Errorf("Recents has %d rows, want %d:\n%s", n, len(tc.want), list)
-					}
-					assertInOrder(t, "recents", list, tc.want...)
-					_, afterList, _ := strings.Cut(recents, "</ul>")
-					if !boardLink.MatchString(afterList) || strings.Count(recents, ">View All</a>") != 1 {
-						t.Errorf("Recents should have one View All link to the Board immediately after its list:\n%s", recents)
-					}
-				})
+			body := getBody(t, s, tc.path)
+			recents := htmlSection(t, body, `id="nav-recents"`, "</div>")
+			list := htmlSection(t, recents, "<ul>", "</ul>")
+			if n := strings.Count(list, "<li"); n != len(tc.want) {
+				t.Errorf("Recents has %d rows, want %d:\n%s", n, len(tc.want), list)
+			}
+			assertInOrder(t, "recents", list, tc.want...)
+			if strings.Contains(list, "alpha/chore") || strings.Contains(list, "alpha/intent") {
+				t.Errorf("Recents lists a chore or an intent:\n%s", list)
+			}
+			_, afterList, _ := strings.Cut(recents, "</ul>")
+			m := more.FindStringSubmatch(afterList)
+			switch {
+			case tc.next == "" && strings.TrimSpace(afterList) != "":
+				t.Errorf("Recents shows every row and should end at its list:\n%s", afterList)
+			case tc.next != "" && m == nil:
+				t.Errorf("Recents should have one Show more link right after its list:\n%s", afterList)
+			case tc.next != "" && html.UnescapeString(m[1]) != tc.next:
+				t.Errorf("Show more href = %q, want %q", html.UnescapeString(m[1]), tc.next)
+			}
+			if strings.Contains(body, "View All") {
+				t.Errorf("View All is still rendered:\n%s", recents)
 			}
 		})
+	}
+}
+
+// The nav is three blocks: the head and the foot, which stay put, and
+// between them the one region that scrolls, holding search, the
+// destinations and Recents.
+func TestNavPinsHeadAndFootAroundOneScrollRegion(t *testing.T) {
+	s := newTestServer(t, Options{Root: t.TempDir(),
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
+	nav := htmlSection(t, getBody(t, s, "/lore"), `<nav class="nav" id="nav" aria-label="Main">`, "</nav>")
+	// The nav's direct children are its divs at depth zero; nothing else
+	// sits at that depth.
+	type block struct {
+		open  string
+		inner string
+	}
+	var blocks []block
+	tag := regexp.MustCompile(`<(/?)(div|form|ul)\b[^>]*>`)
+	depth, from, open := 0, 0, ""
+	for _, loc := range tag.FindAllStringSubmatchIndex(nav, -1) {
+		closing := loc[3] > loc[2]
+		if !closing {
+			if depth == 0 {
+				open, from = nav[loc[0]:loc[1]], loc[1]
+			}
+			depth++
+			continue
+		}
+		depth--
+		if depth == 0 {
+			blocks = append(blocks, block{open, nav[from:loc[0]]})
+		}
+	}
+	var opens []string
+	for _, b := range blocks {
+		opens = append(opens, b.open)
+	}
+	want := []string{`<div class="nav-head">`, `<div class="nav-scroll">`, `<div class="nav-foot">`}
+	if strings.Join(opens, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("nav children = %q, want %q", opens, want)
+	}
+	assertInOrder(t, "scroll region", blocks[1].inner, `<form class="nav-search"`, `href="/projects"`, `id="nav-recents"`)
+	if !strings.Contains(blocks[2].inner, `id="nav-status"`) {
+		t.Errorf("the serve status is not in the foot:\n%s", blocks[2].inner)
+	}
+	if !strings.Contains(blocks[0].inner, "MINISTRY OF EVERYTHING") {
+		t.Errorf("the wordmark is not in the head:\n%s", blocks[0].inner)
 	}
 }
 
@@ -97,8 +171,26 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 	if len(wide) == 0 || len(narrow) == 0 {
 		t.Fatalf("no wide or narrow block read: %v", scopes)
 	}
-	if r, ok := hasSelector(top, ".nav"); !ok || !strings.Contains(r.Body, "overflow-y: auto") {
-		t.Errorf("the nav should scroll: %+v", r)
+	// Only the region between the head and the foot scrolls: it takes the
+	// height left over and can shrink below its content, and the nav itself
+	// never scrolls, so the head and the foot stay at its edges.
+	if r, ok := hasSelector(top, ".nav-scroll"); !ok || !strings.Contains(r.Body, "overflow-y: auto") ||
+		!strings.Contains(r.Body, "min-height: 0") || !strings.Contains(r.Body, "flex: 1 1 auto") {
+		t.Errorf("the region between the head and the foot should scroll: %+v", r)
+	}
+	for _, sel := range []string{".nav-head", ".nav-foot"} {
+		if r, ok := hasSelector(top, sel); !ok || !strings.Contains(r.Body, "flex: none") {
+			t.Errorf("%s should not shrink: %+v", sel, r)
+		}
+	}
+	for scope, rules := range scopes {
+		for _, rule := range rules {
+			for _, sel := range rule.Selectors {
+				if strings.HasSuffix(sel, ".nav") && strings.Contains(rule.Body, "overflow") {
+					t.Errorf("the nav itself should not scroll in %q: %+v", scope, rule)
+				}
+			}
+		}
 	}
 	if r, ok := hasSelector(wide, ".nav"); !ok || !strings.Contains(r.Body, "position: sticky") || !strings.Contains(r.Body, "height: 100dvh") {
 		t.Errorf("the wide nav should stick within the viewport: %+v", r)

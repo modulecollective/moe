@@ -64,22 +64,24 @@
     <a class="wordmark wordmark-full" href="/"><span class="art">▓▒░</span> MINISTRY OF EVERYTHING <span class="art">░▒▓</span></a>
     <button class="icon-btn nav-close" id="nav-close" type="button" aria-label="Close navigation">{{template "icon" "close"}}</button>
   </div>
-  <form class="nav-search" role="search" method="get" action="/search">
-    <label class="sr-only" for="nav-q">Search</label>
-    {{template "icon" "search"}}
-    <input id="nav-q" name="q" type="search" placeholder="Search" autocomplete="off" spellcheck="false" value="{{.Query}}" aria-controls="search-pop" title="Search runs, ideas, projects and the library. Press / to focus.">
-    <div class="search-pop" id="search-pop" role="listbox" hidden></div>
-  </form>
-  <ul>
-    <li><a class="nav-item nav-new" href="/idea/new"{{if eq .Current "new"}} aria-current="page"{{end}}>{{template "icon" "plus"}}<span class="label">New idea</span></a></li>
-    <li><a class="nav-item" href="/chat"{{if eq .Current "chat"}} aria-current="page"{{end}}>{{template "icon" "chat"}}<span class="label">Chat</span></a></li>
-    <li><a class="nav-item" href="/"{{if eq .Current "board"}} aria-current="page"{{end}}>{{template "icon" "board"}}<span class="label">Board</span></a></li>
-    {{template "nav_inbox" .}}
-    <li><a class="nav-item" href="/projects"{{if .InProjects}} aria-current="page"{{end}}>{{template "icon" "folder"}}<span class="label">Projects</span></a></li>
-    <li><a class="nav-item" href="/lore"{{if eq .Current "lore"}} aria-current="page"{{end}}>{{template "icon" "book"}}<span class="label">Lore</span></a></li>
-    <li><a class="nav-item" href="/usage"{{if eq .Current "usage"}} aria-current="page"{{end}}>{{template "icon" "chart"}}<span class="label">Usage</span></a></li>
-  </ul>
-  {{template "nav_recents" .}}
+  <div class="nav-scroll">
+    <form class="nav-search" role="search" method="get" action="/search">
+      <label class="sr-only" for="nav-q">Search</label>
+      {{template "icon" "search"}}
+      <input id="nav-q" name="q" type="search" placeholder="Search" autocomplete="off" spellcheck="false" value="{{.Query}}" aria-controls="search-pop" title="Search runs, ideas, projects and the library. Press / to focus.">
+      <div class="search-pop" id="search-pop" role="listbox" hidden></div>
+    </form>
+    <ul>
+      <li><a class="nav-item nav-new" href="/idea/new"{{if eq .Current "new"}} aria-current="page"{{end}}>{{template "icon" "plus"}}<span class="label">New idea</span></a></li>
+      <li><a class="nav-item" href="/chat"{{if eq .Current "chat"}} aria-current="page"{{end}}>{{template "icon" "chat"}}<span class="label">Chat</span></a></li>
+      <li><a class="nav-item" href="/"{{if eq .Current "board"}} aria-current="page"{{end}}>{{template "icon" "board"}}<span class="label">Board</span></a></li>
+      {{template "nav_inbox" .}}
+      <li><a class="nav-item" href="/projects"{{if .InProjects}} aria-current="page"{{end}}>{{template "icon" "folder"}}<span class="label">Projects</span></a></li>
+      <li><a class="nav-item" href="/lore"{{if eq .Current "lore"}} aria-current="page"{{end}}>{{template "icon" "book"}}<span class="label">Lore</span></a></li>
+      <li><a class="nav-item" href="/usage"{{if eq .Current "usage"}} aria-current="page"{{end}}>{{template "icon" "chart"}}<span class="label">Usage</span></a></li>
+    </ul>
+    {{template "nav_recents" .}}
+  </div>
   <div class="nav-foot">
     {{template "nav_status" .}}
     <div class="foot-row">
@@ -110,7 +112,7 @@
     {{range .Nav.Recents}}<li><a class="nav-item" href="{{.URL}}" title="{{.ID}} · {{.Title}}"><span class="label">{{.ID}}</span>{{if eq .Mark "asking"}}<span class="dot dot-warn" role="img" aria-label="Waiting for input"></span>{{else if eq .Mark "blocked"}}<span class="dot dot-fail" role="img" aria-label="Blocked"></span>{{end}}</a></li>
     {{else}}<li class="nav-empty">Nothing yet</li>{{end}}
   </ul>
-  <a class="nav-item" href="/">View All</a>
+  {{with .Nav.More}}<a class="nav-item" id="nav-more" href="{{.}}">Show more</a>{{end}}
 </div>{{end}}
 
 {{define "nav_status"}}<div id="nav-status" data-live>

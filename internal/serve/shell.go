@@ -22,9 +22,13 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 )
 
-// recentCount caps the nav's Recents list: runs and ideas, newest first.
-// View All opens the Board.
-const recentCount = 10
+// The nav's Recents list is runs and ideas, newest first: recentCap rows
+// by default, and each Show more asks for recentStep more through the
+// page's ?recents=N.
+const (
+	recentCap  = 20
+	recentStep = 20
+)
 
 // pageMeta is what a page tells the shell about itself.
 type pageMeta struct {
@@ -56,8 +60,13 @@ type shellVM struct {
 
 type navVM struct {
 	InputCount int
-	Recents    []navRecentVM
-	Serve      navServeVM
+	// Recents is every recent row in the snapshot; shell cuts it to the
+	// page's cap.
+	Recents []navRecentVM
+	// More is the Show more link: this page with a longer Recents list.
+	// Empty when every row shows.
+	More  string
+	Serve navServeVM
 }
 
 type navRecentVM struct {
@@ -167,7 +176,7 @@ func (s *Server) buildNav(now time.Time, rows []dash.Row) navVM {
 		}
 	}
 	slices.SortStableFunc(recent, func(a, b dash.Row) int { return b.When.Compare(a.When) })
-	for _, r := range recent[:min(len(recent), recentCount)] {
+	for _, r := range recent {
 		key := r.Project + "/" + r.Run
 		item := navRecentVM{ID: key, URL: "/run/" + key, Title: r.Note}
 		switch {
@@ -224,6 +233,10 @@ func (s *Server) shell(r *http.Request, meta pageMeta) shellVM {
 	// The serve status is read per render: it is in-process state and the
 	// agent record, cheap next to the board gather the snapshot saves.
 	nav.Serve = s.navServe(now)
+	if n := recentsCap(r); len(nav.Recents) > n {
+		nav.Recents = nav.Recents[:n]
+		nav.More = moreRecentsURL(r, n+recentStep)
+	}
 	return shellVM{
 		pageMeta:   meta,
 		Nav:        nav,
@@ -233,6 +246,27 @@ func (s *Server) shell(r *http.Request, meta pageMeta) shellVM {
 		Query:      r.URL.Query().Get("q"),
 		RootKey:    s.rootKey(),
 	}
+}
+
+// recentsCap reads the page's ?recents=N. Absent, unparseable or below one
+// falls back to the default; there is no upper clamp, as with
+// completedCap.
+func recentsCap(r *http.Request) int {
+	n, err := strconv.Atoi(r.URL.Query().Get("recents"))
+	if err != nil || n < 1 {
+		return recentCap
+	}
+	return n
+}
+
+// moreRecentsURL is this page asking for n Recents rows: the path and query
+// kept, recents set, and live dropped so a live response never hands back
+// a live link.
+func moreRecentsURL(r *http.Request, n int) string {
+	q := r.URL.Query()
+	q.Del("live")
+	q.Set("recents", strconv.Itoa(n))
+	return r.URL.EscapedPath() + "?" + q.Encode()
 }
 
 // renderPage renders a full page inside the shell. With ?live=1 it renders
