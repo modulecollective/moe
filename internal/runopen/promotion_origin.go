@@ -63,7 +63,7 @@ func PromoteWithOrigin(root, projectID, ideaSlug string, opts PromoteOptions, st
 		return Promoted{}, err
 	}
 	result := Promoted{Run: destination}
-	result.MarkErr = markPromotedWithOrigin(root, projectID, ideaSlug, destination.ID, opts.Consent, origin.Substep("mark-promoted"))
+	result.MarkErr = markPromotedWithOrigin(root, projectID, ideaSlug, destination.ID, opts.Consent, opts.DocketRides, origin.Substep("mark-promoted"))
 	if result.MarkErr != nil {
 		return result, nil
 	}
@@ -82,7 +82,7 @@ func bindPromotedMark(projectID, ideaSlug, destination, consent string, origin *
 	return origin.Bind(struct{ Kind, Project, Idea, Destination, Consent string }{"mark-promoted", projectID, ideaSlug, destination, consent})
 }
 
-func markPromotedWithOrigin(root, projectID, ideaSlug, destination, consent string, origin *actionorigin.Origin) error {
+func markPromotedWithOrigin(root, projectID, ideaSlug, destination, consent string, docketRides bool, origin *actionorigin.Origin) error {
 	bound, err := bindPromotedMark(projectID, ideaSlug, destination, consent, origin)
 	if err != nil {
 		return err
@@ -110,8 +110,12 @@ func markPromotedWithOrigin(root, projectID, ideaSlug, destination, consent stri
 
 		bound.Run, bound.Project, bound.Workflow, bound.Consent = ideaSlug, projectID, dash.IdeaWorkflow, consent
 		bound.PromotedTo = projectID + "/" + destination
+		extra, err := settleDocket(root, &bound, md, promotedDocketHeir(bound.PromotedTo, docketRides))
+		if err != nil {
+			return err
+		}
 		msg := fmt.Sprintf("Promote idea %s/%s → %s/%s\n\n", projectID, ideaSlug, projectID, destination) + bound.String()
-		return saveCaptureMetadata(root, msg, rel, md)
+		return saveCaptureMetadata(root, msg, rel, md, extra)
 	})
 }
 

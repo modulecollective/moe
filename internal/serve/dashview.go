@@ -97,6 +97,12 @@ type statusPartsVM struct {
 	WhenText, WhenTitle string
 }
 
+// HasMeta reports whether the line prints anything in a row's meta
+// column: a dot or word, who runs it, a stage or an age.
+func (p statusPartsVM) HasMeta() bool {
+	return p.Status != (statusVM{}) || p.Who != "" || p.Stage != "" || p.WhenText != ""
+}
+
 // liveAgeRE splits a live status's first detail part into an optional
 // restated stage and its age: "design 4m ago", "build just now", "2h ago".
 var liveAgeRE = regexp.MustCompile(`^(?:(\S+) )?(\d+[mhd]) ago$|^(?:(\S+) )?just now$`)
@@ -224,7 +230,8 @@ type rowBuckets struct {
 // ("idea:capture", "sdlc:merged") and keeps the rest as its note. The
 // dot is the control status's; with none, a finished row reads Closed with
 // a done dot (its stage says how it ended), every other row idle. Intent and chore rows have no workflow and no
-// time on the board: their note stays whole.
+// time on the board: their note stays whole, and with no status word they
+// show no dot either (registrationParts).
 func newDashRowVM(now time.Time, r dash.Row) dashRowVM {
 	row := dashRowVM{
 		Project: r.Project,
@@ -242,14 +249,25 @@ func newDashRowVM(now time.Time, r dash.Row) dashRowVM {
 	case dash.BucketChores:
 		// Chore criteria are prose, not run-note link syntax.
 		row.Note = template.HTML(template.HTMLEscapeString(r.Note))
-		row.Parts.WhenText, row.Parts.WhenTitle = "", ""
+		row.Parts = registrationParts(row.Parts, st)
 	case dash.BucketIntents:
 		row.Note = noteHTML(r.Project, r.Note)
-		row.Parts.WhenText, row.Parts.WhenTitle = "", ""
+		row.Parts = registrationParts(row.Parts, st)
 	default:
 		row.Parts.Stage, row.Note = noteStage(r)
 	}
 	return row
+}
+
+// registrationParts is an intent or chore row's status line. Such a row
+// is a registration, not a run: it has no time, and with no status word
+// it shows no status at all, not a bare dot.
+func registrationParts(p statusPartsVM, st statusVM) statusPartsVM {
+	p.WhenText, p.WhenTitle = "", ""
+	if st.Label == "" {
+		p.Status = statusVM{}
+	}
+	return p
 }
 
 // noteStage splits a non-ACTIVE run row's note into its leading

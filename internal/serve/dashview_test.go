@@ -84,9 +84,6 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 			return htmlSection(t, body, `class="slug" href="`+href+`">`, "</li>")
 		}
 		hrefs := []string{"/run/alpha/building", "/run/alpha/spark", "/run/alpha/parent-idea", "/run/alpha/landed", "/run/alpha/grown", "/run/alpha/talk", "/run/alpha/kid"}
-		if path == "/projects/alpha" {
-			hrefs = append(hrefs, "/run/alpha/steady", "/chore/alpha/readme")
-		}
 		for _, href := range hrefs {
 			r := row(href)
 			if n := strings.Count(r, `<span class="status-parts">`); n != 1 || !strings.Contains(r, `<span class="dot `) {
@@ -124,11 +121,23 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 		if path != "/projects/alpha" {
 			continue
 		}
+		// An intent or chore row is a registration with no status word: the
+		// slug and its note are the whole row, with no bare dot beside them.
 		for href, note := range map[string]string{"/run/alpha/steady": "Hold the board steady", "/chore/alpha/readme": "due · README is stale &lt;3&gt;"} {
 			r := row(href)
-			assertInOrder(t, path+" "+href, r, `<span class="note">`+note+`</span>`, `<span class="dot dot-idle"></span>`)
-			if strings.Contains(r, "run-stage") || strings.Contains(r, "<time") {
-				t.Errorf("%s %s: an intent or chore row has no stage and no time:\n%s", path, href, r)
+			if !strings.Contains(r, `<span class="note">`+note+`</span>`) {
+				t.Errorf("%s %s: lost its note:\n%s", path, href, r)
+			}
+			for _, absent := range []string{`class="dot`, "row-meta", "status-parts", "run-stage", "<time"} {
+				if strings.Contains(r, absent) {
+					t.Errorf("%s %s: a statusless intent or chore row renders %q:\n%s", path, href, absent, r)
+				}
+			}
+		}
+		// The sections around them keep their dots.
+		for _, id := range []string{"intents", "chores"} {
+			if sec := htmlSection(t, body, `<section id="`+id+`"`, "</section>"); strings.Contains(sec, `class="dot`) || strings.Contains(sec, "row-meta") {
+				t.Errorf("%s #%s still draws a status:\n%s", path, id, sec)
 			}
 		}
 	}

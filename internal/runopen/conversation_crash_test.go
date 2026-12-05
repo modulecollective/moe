@@ -25,7 +25,7 @@ func TestConversationRunCrashHelper(t *testing.T) {
 	if strings.HasPrefix(os.Getenv("MOE_RUN_CRASH_MODE"), "open") {
 		_, err = OpenWithOrigin(root, "alpha", run.Options{ID: "uncommitted", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Original complete seed\n"}}, promotionOrigin())
 	} else {
-		err = markPromotedWithOrigin(root, "alpha", "my-idea", "destination", "", promotionOrigin())
+		err = markPromotedWithOrigin(root, "alpha", "my-idea", "destination", "", true, promotionOrigin())
 	}
 	t.Fatalf("crash hook did not kill writer: %v", err)
 }

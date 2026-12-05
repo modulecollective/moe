@@ -3,16 +3,23 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 
+	"github.com/modulecollective/moe/internal/atomicfile"
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/trailers"
 )
 
 // enterTerminal advances md to newStatus (merged or closed), running
 // follow-up harvest first when the workflow owns one. Returns the
 // repo-relative paths the caller must include in its status-flip
-// commit (run.json, plus followups.md when it ends up on disk).
+// commit (run.json, docket.txt when the run leaves the docket, plus
+// followups.md when it ends up on disk). tr is the flip commit's
+// trailer block; markTerminal stamps the docket change on it.
 //
 // No harvest opens an editor: the files are extracted as written.
 //
@@ -29,14 +36,14 @@ import (
 // one caller that uses the halves apart: it commits the harvest before
 // the ff-push and flips inside the lock window that commits the flip,
 // so no tracked write sits on disk across the network call.
-func enterTerminal(root string, md *run.Metadata, newStatus string) ([]string, error) {
-	return enterTerminalPrepared(root, md, newStatus, nil)
+func enterTerminal(root string, md *run.Metadata, newStatus string, tr *trailers.Block) ([]string, error) {
+	return enterTerminalPrepared(root, md, newStatus, nil, tr)
 }
 
 // Harvest may commit child ideas. Stage this run's own journal preparation
 // afterward so a child commit cannot accidentally carry the parent's stamp or
 // proposed stylesheet before its terminal transaction succeeds.
-func enterTerminalPrepared(root string, md *run.Metadata, newStatus string, prepare closeCleanup) ([]string, error) {
+func enterTerminalPrepared(root string, md *run.Metadata, newStatus string, prepare closeCleanup, tr *trailers.Block) ([]string, error) {
 	if err := checkTerminalStatus(newStatus); err != nil {
 		return nil, err
 	}
@@ -49,11 +56,11 @@ func enterTerminalPrepared(root string, md *run.Metadata, newStatus string, prep
 			return nil, err
 		}
 	}
-	runJSON, err := markTerminal(root, md, newStatus)
+	flipped, err := markTerminal(root, md, newStatus, tr)
 	if err != nil {
 		return nil, err
 	}
-	return append([]string{runJSON}, paths...), nil
+	return append(flipped, paths...), nil
 }
 
 // harvestTerminal runs the three scratch harvests a non-capture run
@@ -68,18 +75,45 @@ func harvestTerminal(root string, md *run.Metadata) ([]string, error) {
 }
 
 // markTerminal flips md to newStatus (merged or closed), saves
-// run.json and returns its repo-relative path. Outside enterTerminal
-// it must follow a harvestTerminal for the same transition; the lint
-// test pins push.go as the only such caller.
-func markTerminal(root string, md *run.Metadata, newStatus string) (string, error) {
+// run.json and returns the repo-relative paths the flip wrote: run.json,
+// and docket.txt when the run was on the docket. The entry leaves in the
+// same commit as the status, and its MoE-Docket-Removed trailer is
+// stamped on tr; a run off the docket writes and stamps nothing more.
+// Outside enterTerminal it must follow a harvestTerminal for the same
+// transition; the lint test pins push.go as the only such caller.
+//
+// The caller holds the repository lock, as docket.Settle requires. On an
+// error nothing is left changed on disk.
+func markTerminal(root string, md *run.Metadata, newStatus string, tr *trailers.Block) ([]string, error) {
 	if err := checkTerminalStatus(newStatus); err != nil {
-		return "", err
+		return nil, err
+	}
+	body, docketed, err := docket.Settle(root, tr, md.Project+"/"+md.ID, "")
+	if err != nil {
+		return nil, err
+	}
+	docketPath := filepath.Join(root, docket.FileName)
+	var prior []byte
+	if docketed {
+		if prior, err = os.ReadFile(docketPath); err != nil {
+			return nil, err
+		}
+		if err := atomicfile.Write(docketPath, body, 0o644); err != nil {
+			return nil, err
+		}
 	}
 	md.Status = newStatus
 	if err := run.Save(root, md); err != nil {
-		return "", err
+		if docketed {
+			err = errors.Join(err, atomicfile.Write(docketPath, prior, 0o644))
+		}
+		return nil, err
 	}
-	return filepath.Join(run.Dir(md.Project, md.ID), "run.json"), nil
+	paths := []string{filepath.Join(run.Dir(md.Project, md.ID), "run.json")}
+	if docketed {
+		paths = append(paths, docket.FileName)
+	}
+	return paths, nil
 }
 
 func checkTerminalStatus(status string) error {
@@ -91,14 +125,19 @@ func checkTerminalStatus(status string) error {
 
 // revertTerminal undoes the status flip a prior enterTerminal call
 // wrote to disk: it restores md.Status to priorStatus and re-saves
-// run.json. commitTerminal uses it when the flip's commit fails.
+// run.json, and restores docket.txt from HEAD when the flip dropped the
+// run's entry. commitTerminal uses it when the flip's commit fails.
 //
 // Lives in terminal.go so the lint invariant ("only this file flips
 // terminal status") still holds — the priorStatus rewrite here is
 // the inverse of the enterTerminal write it pairs with.
-func revertTerminal(root string, md *run.Metadata, priorStatus string) error {
+func revertTerminal(root string, md *run.Metadata, priorStatus string, paths []string) error {
 	md.Status = priorStatus
-	return run.Save(root, md)
+	err := run.Save(root, md)
+	if slices.Contains(paths, docket.FileName) {
+		err = errors.Join(err, git.Run(root, "checkout", "-q", "HEAD", "--", docket.FileName))
+	}
+	return err
 }
 
 // commitTerminal commits the status flip enterTerminal wrote. Verify a lost
@@ -124,7 +163,7 @@ func commitTerminal(root string, md *run.Metadata, priorStatus, msg string, path
 	if errors.Is(err, git.ErrCommitOutcomeUnknown) {
 		return err
 	}
-	restoreErr := revertTerminal(root, md, priorStatus)
+	restoreErr := revertTerminal(root, md, priorStatus, paths)
 	resetErr := git.Run(root, append([]string{"reset", "-q", "--"},
 		append(append([]string{}, paths...), run.Dir(md.Project, md.ID))...)...)
 	return errors.Join(err, restoreErr, resetErr)

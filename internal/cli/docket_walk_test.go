@@ -151,7 +151,7 @@ func TestDocketIsTheAdmission(t *testing.T) {
 }
 
 // Entries leave when their run merges or closes, when their idea closes or
-// is promoted by hand, and when they name nothing. A pushed, unmerged run
+// is promoted, and when they name nothing. A pushed, unmerged run
 // stays, and as the head it holds the docket until its PR merges.
 func TestDocketEntriesLeave(t *testing.T) {
 	root := walkBoard(t)

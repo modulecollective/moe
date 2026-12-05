@@ -602,9 +602,10 @@ Each tick the heartbeat walks the docket from the top. Entries that left drop
 out; the first entry that stays is the head, and only the head starts. An
 entry is:
 
-- **leaving** when its run merged or closed, its idea closed or was promoted by
-  hand, or it names nothing on the board. The heartbeat drops leaving entries in
-  one commit.
+- **leaving** when its run merged or closed, its idea closed or was promoted,
+  or it names nothing on the board. A close or merge takes its entry with it in
+  the same commit and a promotion hands it on (below), so the heartbeat drops
+  only the leaving entries those missed, in one commit.
 - **next** when it is the head and the floor clears it. For a pushed run, next
   means a CI repair of its PR.
 - **riding** when it is the head and a stage of it is running now.
@@ -631,9 +632,10 @@ prerequisite it filed also resumes when that prerequisite settles. See
 [prerequisite filings](#chores-reviews-and-a-red-branch).
 
 Promotion of a picked idea allocates a new SDLC run ID and seeds its design
-from the idea canvas. The promotion commit rewrites the entry to that
-destination ID in place. Removing an unpicked idea's entry leaves the idea
-open.
+from the idea canvas. Promoting a docketed idea, picked or by hand, rewrites
+its entry to the destination ID in place in the promotion commit, or drops it
+when the docket does not ride the destination's workflow. Removing an unpicked
+idea's entry leaves the idea open.
 
 A picked run follows the [cascade rules](#cascades-the-bang-vocabulary) and
 rides through ship. A stage you already ran and passed advances without another

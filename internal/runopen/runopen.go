@@ -34,6 +34,7 @@ import (
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/journal"
@@ -92,12 +93,10 @@ type PromoteOptions struct {
 	// together — a promote the machine made); empty for the operator's
 	// `moe idea promote`, which stamps no consent trailer at all.
 	Consent string
-	// MarkFiles, when set, supplies extra journal files and their trailers.
-	// The promote mark
-	// commits beside the idea's status flip, under the same lock: the
-	// docket rewrites a picked idea's entry to its destination there. It
-	// is handed the destination run's qualified key.
-	MarkFiles func(destination string, tr *trailers.Block) (map[string][]byte, error)
+	// DocketRides reports whether the docket rides the destination
+	// workflow. A docketed idea's entry passes to the destination in the
+	// promote mark commit when it does, and is dropped when it does not.
+	DocketRides bool
 }
 
 // Promoted is Promote's result. Run is the destination run's
@@ -212,7 +211,7 @@ func Promote(root, projectID, ideaSlug string, opts PromoteOptions, stdout, stde
 	if err != nil {
 		return Promoted{}, err
 	}
-	markErr := markIdeaPromoted(root, src, md.Project, md.ID, opts.Consent, opts.MarkFiles, stdout, stderr)
+	markErr := markIdeaPromoted(root, src, md.Project, md.ID, opts.Consent, opts.DocketRides, stdout, stderr)
 	return Promoted{Run: md, MarkErr: markErr}, nil
 }
 
@@ -270,8 +269,8 @@ func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, 
 // `moe idea promote`. Both halves of the promotion are one act, so a
 // docket ride's promote leaves two machine-marked commits rather than a
 // marked open beside an unmarked status bump.
-func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, markFiles func(string, *trailers.Block) (map[string][]byte, error), stdout, stderr io.Writer) error {
-	if err := bumpIdeaPromoted(root, md, destProjectID, destSlug, consent, markFiles); err != nil {
+func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, docketRides bool, stdout, stderr io.Writer) error {
+	if err := bumpIdeaPromoted(root, md, destProjectID, destSlug, consent, docketRides); err != nil {
 		return err
 	}
 	n, err := input.Carry(root, md.Project, md.ID, destProjectID, destSlug, consent)
@@ -287,8 +286,9 @@ func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, co
 	return nil
 }
 
-// bumpIdeaPromoted is the status flip and its commit.
-func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, markFiles func(string, *trailers.Block) (map[string][]byte, error)) error {
+// bumpIdeaPromoted is the status flip and its commit, which also hands a
+// docketed idea's entry to the destination (settleDocket).
+func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, docketRides bool) error {
 	md.Status = run.StatusPromoted
 	runJSONRel := filepath.Join(run.Dir(md.Project, md.ID), "run.json")
 	tr := trailers.Block{
@@ -310,15 +310,34 @@ func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, co
 			return refusal.Mark(ErrNotCapture)
 		}
 		fresh.Status = run.StatusPromoted
-		var extra map[string][]byte
-		if markFiles != nil {
-			if extra, err = markFiles(destProjectID+"/"+destSlug, &tr); err != nil {
-				return err
-			}
+		extra, err := settleDocket(root, &tr, fresh, promotedDocketHeir(destProjectID+"/"+destSlug, docketRides))
+		if err != nil {
+			return err
 		}
 		msg := fmt.Sprintf("Promote idea %s/%s → %s/%s\n\n", md.Project, md.ID, destProjectID, destSlug) + tr.String()
 		return saveCaptureMetadata(root, msg, runJSONRel, fresh, extra)
 	})
+}
+
+// settleDocket returns the docket edit for a capture leaving play, for
+// its status flip commit to carry: md's entry is dropped, or handed to
+// heir in place when heir is non-empty. A capture off the docket returns
+// nil and leaves tr alone. The caller holds the repository lock.
+func settleDocket(root string, tr *trailers.Block, md *run.Metadata, heir string) (map[string][]byte, error) {
+	body, docketed, err := docket.Settle(root, tr, md.Project+"/"+md.ID, heir)
+	if err != nil || !docketed {
+		return nil, err
+	}
+	return map[string][]byte{docket.FileName: body}, nil
+}
+
+// promotedDocketHeir is the docket entry a promoted idea's entry passes
+// to: the destination when the docket rides its workflow, else none.
+func promotedDocketHeir(destination string, docketRides bool) string {
+	if !docketRides {
+		return ""
+	}
+	return destination
 }
 
 // ErrNotAdvanceable is returned by MarkAdvanced when the run or the
@@ -449,9 +468,14 @@ func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 		if why := strings.TrimSpace(opts.Why); why != "" {
 			msg += why + "\n\n"
 		}
-		msg += trailers.Block{Run: slug, Project: projectID, Workflow: md.Workflow, Consent: opts.Consent}.String()
+		tr := trailers.Block{Run: slug, Project: projectID, Workflow: md.Workflow, Consent: opts.Consent}
+		extra, err := settleDocket(root, &tr, md, "")
+		if err != nil {
+			return err
+		}
+		msg += tr.String()
 		md.Status = run.StatusClosed
-		return saveCaptureMetadata(root, msg, rel, md)
+		return saveCaptureMetadata(root, msg, rel, md, extra)
 	})
 }
 

@@ -204,9 +204,13 @@ func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
 	s := newTestServer(t, Options{Root: root, GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
 		return []dash.Row{
 			{Project: "alpha", Run: "fix", Bucket: dash.BucketActiveRuns},
-			{Project: "alpha", Run: "old", Bucket: dash.BucketCompletedRuns},
+			{Project: "alpha", Run: "steady", Bucket: dash.BucketIntents},
+			{Project: "alpha", Run: "aim", Bucket: dash.BucketIntents},
 			{Project: "alpha", Run: "tidy", Bucket: dash.BucketChores},
+			{Project: "alpha", Run: "spark", Bucket: dash.BucketBacklog},
+			{Project: "alpha", Run: "old", Bucket: dash.BucketCompletedRuns},
 			{Project: "beta", Run: "other", Bucket: dash.BucketActiveRuns},
+			{Project: "beta", Run: "goal", Bucket: dash.BucketIntents},
 		}, 2, 2, nil, nil
 	}})
 	// The index shows each project's settings as values; the controls
@@ -218,11 +222,12 @@ func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
 	if strings.Contains(body, "_cabinet") || strings.Contains(body, "Paused") {
 		t.Fatalf("index shows the retired root project or mode:\n%s", body)
 	}
-	beta := projectIndexRow(t, body, "beta", "1 run · 0 chores · 0 topics · 0 twin docs")
+	beta := projectIndexRow(t, body, "beta", "1 run · 1 intent · 0 chores · 0 topics · 0 twin docs")
 	if !strings.Contains(beta, `title="Ship">Merge<`) {
 		t.Fatalf("beta values:\n%s", beta)
 	}
-	projectIndexRow(t, body, "alpha", "2 runs · 1 chore · 1 topic · 1 twin doc")
+	// Intents count apart and no longer inflate the run count.
+	projectIndexRow(t, body, "alpha", "3 runs · 2 intents · 1 chore · 1 topic · 1 twin doc")
 	if rr := get(t, s, "/projects/_cabinet"); rr.Code != http.StatusNotFound {
 		t.Fatalf("/projects/_cabinet = %d, want 404", rr.Code)
 	}

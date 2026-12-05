@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,5 +148,38 @@ func TestRewriteRefusesUnreadableResult(t *testing.T) {
 	}
 	if doc, err := Read(root); err != nil || string(doc.Body) != body || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("refused rewrite changed the docket: %+v %v", doc, err)
+	}
+}
+
+// Settle drops an entry or hands it on in place, stamps the membership
+// change, and leaves work off the docket alone.
+func TestSettle(t *testing.T) {
+	root := gittest.InitSeeded(t)
+	gittest.WriteAndCommit(t, root, FileName, "alpha/a\nalpha/idea\nalpha/b\n", "docket")
+	for _, tt := range []struct {
+		name, from, to, want string
+		added, removed       []string
+	}{
+		{"drop", "alpha/idea", "", "alpha/a\nalpha/b\n", nil, []string{"alpha/idea"}},
+		{"hand on", "alpha/idea", "alpha/run", "alpha/a\nalpha/run\nalpha/b\n", []string{"alpha/run"}, []string{"alpha/idea"}},
+		{"heir already listed", "alpha/idea", "alpha/b", "alpha/a\nalpha/b\n", nil, []string{"alpha/idea"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var tr trailers.Block
+			body, ok, err := Settle(root, &tr, tt.from, tt.to)
+			if err != nil || !ok || string(body) != tt.want {
+				t.Fatalf("Settle = %q %v %v, want %q", body, ok, err, tt.want)
+			}
+			if !slices.Equal(tr.DocketAdded, tt.added) || !slices.Equal(tr.DocketRemoved, tt.removed) {
+				t.Fatalf("trailers added=%v removed=%v, want %v %v", tr.DocketAdded, tr.DocketRemoved, tt.added, tt.removed)
+			}
+		})
+	}
+	var tr trailers.Block
+	if body, ok, err := Settle(root, &tr, "alpha/off", ""); err != nil || ok || body != nil || tr.String() != "" {
+		t.Fatalf("Settle off the docket = %q %v %v %q", body, ok, err, tr.String())
+	}
+	if body, ok, err := Settle(gittest.InitSeeded(t), &tr, "alpha/a", ""); err != nil || ok || body != nil {
+		t.Fatalf("Settle with no docket = %q %v %v", body, ok, err)
 	}
 }

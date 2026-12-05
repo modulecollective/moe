@@ -213,10 +213,11 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		promoted, err := runopen.Promote(root, project, *fromIdea, runopen.PromoteOptions{
-			Workflow:   workflowName,
-			FirstStage: stages[0],
-			Workspace:  *workspaceName,
-			Agent:      *agentOverride,
+			Workflow:    workflowName,
+			FirstStage:  stages[0],
+			Workspace:   *workspaceName,
+			Agent:       *agentOverride,
+			DocketRides: operatorCascades(workflowName),
 		}, stdout, stderr)
 		if err != nil {
 			moePrintf(stderr, "%v\n", err)

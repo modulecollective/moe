@@ -289,6 +289,45 @@ func Rewrite(root string, tr *trailers.Block, fn func([]Entry) []Entry) ([]byte,
 	return out, string(out) != string(body), nil
 }
 
+// Settle settles the entry of a run or idea leaving play, in the commit that
+// takes it out. The entry from names is dropped, or, when to is non-empty,
+// handed to to in the same position. It returns the new bytes and true when
+// from was on the docket, stamping the membership change on tr; work that
+// was not on the docket returns false and leaves tr alone. The caller holds
+// the repository lock.
+func Settle(root string, tr *trailers.Block, from, to string) ([]byte, bool, error) {
+	doc, err := Read(root)
+	if err != nil {
+		return nil, false, err
+	}
+	if doc.Index(from) < 0 {
+		return nil, false, nil
+	}
+	var next Entry
+	if to != "" {
+		p, s, err := SplitRef(to)
+		if err != nil {
+			return nil, false, err
+		}
+		next = Entry{Project: p, Slug: s}
+	}
+	body, changed, err := Rewrite(root, tr, func(cur []Entry) []Entry {
+		i := IndexOf(cur, from)
+		switch {
+		case i < 0:
+		case to == "" || IndexOf(cur, to) >= 0:
+			cur = slices.Delete(cur, i, i+1)
+		default:
+			cur[i] = next
+		}
+		return cur
+	})
+	if err != nil || !changed {
+		return nil, false, err
+	}
+	return body, true, nil
+}
+
 func recordMembership(tr *trailers.Block, current, next []Entry) {
 	oldKeys := make(map[string]bool, len(current))
 	newKeys := make(map[string]bool, len(next))

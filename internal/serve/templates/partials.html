@@ -166,7 +166,7 @@
 {{/* A board row's meta column: the same parts without the badges, which
      the row sets just left of the column so the columns stay aligned. */}}
 {{define "rowparts"}}<span class="status-parts">{{template "statusword" .}}{{template "statustail" .}}</span>{{end}}
-{{define "statusword"}}<span class="status"{{with .Status.Title}} title="{{.}}"{{end}}><span class="dot {{.Status.Dot}}"></span>{{with .Status.Label}}<span class="status-label">{{.}}</span>{{end}}{{with .Who}}<span class="status-who" title="{{if eq . "serve"}}Serve launched this turn headless{{else}}The operator started this turn{{end}}">by {{.}}</span>{{end}}{{with .Status.Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{end}}
+{{define "statusword"}}<span class="status"{{with .Status.Title}} title="{{.}}"{{end}}>{{with .Status.Dot}}<span class="dot {{.}}"></span>{{end}}{{with .Status.Label}}<span class="status-label">{{.}}</span>{{end}}{{with .Who}}<span class="status-who" title="{{if eq . "serve"}}Serve launched this turn headless{{else}}The operator started this turn{{end}}">by {{.}}</span>{{end}}{{with .Status.Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{end}}
 {{define "statusbadges"}}{{if .Blocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{range .Marks}}<span class="badge badge-mark">{{.}}</span>{{end}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{end}}
 {{define "statustail"}}{{with .Stage}}<span class="run-stage">{{.}}</span>{{end}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}{{end}}
 
@@ -195,7 +195,7 @@
      Docket section's entries render it alike. */}}
 {{define "rowbody"}}{{with .Note}}<span class="note">{{.}}</span>{{end}}
   {{if or .Parts.Blocked .Parts.Marks .Parts.Agent}}<span class="row-badges">{{template "statusbadges" .Parts}}</span>{{end}}
-  <span class="row-meta">{{template "rowparts" .Parts}}</span>
+  {{if .Parts.HasMeta}}<span class="row-meta">{{template "rowparts" .Parts}}</span>{{end}}
   {{end}}
 
 {{/* A board section: id, title, rows, empty text, optional action link. */}}

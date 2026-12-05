@@ -173,7 +173,7 @@ var promoteIdeaOperation = sharedMutation("idea_promote", "Promote an exact idea
 	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
 	func(q runTargetRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(_ context.Context, root string, q runTargetRequest, _ conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
-		opts := runopen.PromoteOptions{Workflow: "sdlc", FirstStage: "design"}
+		opts := runopen.PromoteOptions{Workflow: sdlcWorkflow, FirstStage: "design", DocketRides: operatorCascades(sdlcWorkflow)}
 		if recovering {
 			evidence, found, err := runopen.FindPromotionOrigin(root, q.Project, q.Run, opts, origin)
 			if err != nil {

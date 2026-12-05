@@ -83,7 +83,7 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 			created = true
 		}
 	case "idea":
-		opts := runopen.PromoteOptions{Workflow: "sdlc", FirstStage: "design"}
+		opts := runopen.PromoteOptions{Workflow: sdlcWorkflow, FirstStage: "design", DocketRides: operatorCascades(sdlcWorkflow)}
 		if reconcile {
 			evidence, found, lookupErr := runopen.FindPromotionOrigin(root, q.Project, q.Slug, opts, origin)
 			if lookupErr != nil {

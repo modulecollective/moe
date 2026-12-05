@@ -630,8 +630,8 @@ func dropLeftEntries(write docketWriter, w docketWalk, stderr io.Writer) error {
 	})
 }
 
-// promoteDocketIdea promotes a picked idea through the ordinary promote path
-// and rewrites its entry to the new run in the promote's own commit. It
+// promoteDocketIdea promotes a picked idea through the ordinary promote path,
+// whose mark commit hands its entry to the new run. It
 // returns the new run id, or "" and the exit code when nothing was promoted.
 func promoteDocketIdea(root string, e docket.Entry, stdout, stderr io.Writer) (string, int) {
 	matches, err := matchingLiveRuns(root, e.Project, e.Slug)
@@ -649,22 +649,10 @@ func promoteDocketIdea(root string, e docket.Entry, stdout, stderr io.Writer) (s
 		return "", 1
 	}
 	promoted, err := runopen.Promote(root, e.Project, e.Slug, runopen.PromoteOptions{
-		Workflow:   sdlcWorkflow,
-		FirstStage: wf.Stages()[0],
-		Consent:    walkConsent(),
-		MarkFiles: func(destination string, tr *trailers.Block) (map[string][]byte, error) {
-			_, slug, _ := strings.Cut(destination, "/")
-			body, changed, err := docket.Rewrite(root, tr, func(cur []docket.Entry) []docket.Entry {
-				if i := docket.IndexOf(cur, e.Key()); i >= 0 {
-					cur[i].Slug = slug
-				}
-				return cur
-			})
-			if err != nil || !changed {
-				return nil, err
-			}
-			return map[string][]byte{docket.FileName: body}, nil
-		},
+		Workflow:    sdlcWorkflow,
+		FirstStage:  wf.Stages()[0],
+		Consent:     walkConsent(),
+		DocketRides: operatorCascades(sdlcWorkflow),
 	}, stdout, stderr)
 	if err != nil {
 		moePrintf(stderr, "docket: promote %s: %v\n", e.Key(), err)

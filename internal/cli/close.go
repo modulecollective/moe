@@ -311,24 +311,23 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 			}
 		}
 
-		msg := fmt.Sprintf(subject+"\n\n", projectID, runID) +
-			trailers.Block{
-				Run:      runID,
-				Project:  projectID,
-				Workflow: workflow,
-				Consent:  walkConsent(),
-			}.String()
-		for _, block := range extraTrailers {
-			msg += block.String()
-		}
-
 		if err := session.RequireUnreserved(root, projectID, runID); err != nil {
 			return err
 		}
 
-		paths, err := enterTerminalPrepared(root, md, run.StatusClosed, prepare)
+		tr := trailers.Block{
+			Run:      runID,
+			Project:  projectID,
+			Workflow: workflow,
+			Consent:  walkConsent(),
+		}
+		paths, err := enterTerminalPrepared(root, md, run.StatusClosed, prepare, &tr)
 		if err != nil {
 			return err
+		}
+		msg := fmt.Sprintf(subject+"\n\n", projectID, runID) + tr.String()
+		for _, block := range extraTrailers {
+			msg += block.String()
 		}
 		return commitTerminal(root, md, run.StatusInProgress, msg, paths)
 	}

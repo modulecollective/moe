@@ -375,17 +375,17 @@ func finalizePushedRunOwned(owner *runowner.Handle, root, projectID, runID, stat
 				return err
 			}
 			priorStatus := md.Status
-			paths, err := enterTerminal(root, md, status)
-			if err != nil {
-				moePrintf(stderr, "moe sync: %s/%s harvest failed: %v; retry next sync\n", projectID, runID, err)
-				return nil
-			}
 			extra.Run = runID
 			extra.Project = projectID
 			extra.Document = "push"
 			extra.Consent = via.consent
 			if extra.Consent == "" {
 				extra.Consent = walkConsent()
+			}
+			paths, err := enterTerminal(root, md, status, &extra)
+			if err != nil {
+				moePrintf(stderr, "moe sync: %s/%s harvest failed: %v; retry next sync\n", projectID, runID, err)
+				return nil
 			}
 			msg := "Sync " + projectID + "/" + runID + " — " + strings.ToLower(status) + "\n\n" +
 				extra.String()

@@ -181,9 +181,10 @@ func ideaDocketHold(sc *boardScan, md *run.Metadata) string {
 }
 
 // docketLeaves says why an entry has left the docket, or "" while it
-// stays: its run merged or closed, or its idea was closed or promoted by
-// hand. An entry naming nothing on the board
-// leaves too: the run was removed.
+// stays: its run merged or closed, or its idea was closed or promoted. An
+// entry naming nothing on the board leaves too: the run was removed. The
+// commit that ends a run or idea already takes its entry with it, so this
+// is the backstop for an entry that commit missed.
 func docketLeaves(sc *boardScan, e docket.Entry) string {
 	md := sc.byKey[e.Key()]
 	if md == nil {
@@ -193,8 +194,6 @@ func docketLeaves(sc *boardScan, e docket.Entry) string {
 		switch md.Status {
 		case run.StatusInProgress:
 			return ""
-		case run.StatusPromoted:
-			return "its idea was promoted by hand"
 		default:
 			return "its idea is " + md.Status
 		}

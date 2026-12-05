@@ -172,6 +172,7 @@ type projectItemVM struct {
 	Mode     string
 	Ship     string
 	Runs     int
+	Intents  int
 	Chores   int
 	Topics   int
 	TwinDocs int
@@ -196,7 +197,7 @@ func projectSettings(projectID string, md *project.Metadata) []segmentedVM {
 }
 
 // handleProjectsIndex lists registered projects with cheap counts. No
-// per-file git calls: run/chore counts come from the single GatherDash
+// per-file git calls: run/intent/chore counts come from the single GatherDash
 // the dash already uses; knowledge/twin counts are directory reads.
 func (s *Server) handleProjectsIndex(w http.ResponseWriter, r *http.Request) {
 	mds, _, err := project.List(s.opts.Root)
@@ -204,14 +205,15 @@ func (s *Server) handleProjectsIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "projects: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	runCounts, choreCounts := s.runChoreCounts()
+	counts := s.boardCounts()
 	var vm projectsIndexVM
 	for _, p := range mds {
 		vm.Projects = append(vm.Projects, projectItemVM{
 			ID:       p.ID,
 			Ship:     shipLabel(string(project.ShipOf(p))),
-			Runs:     runCounts[p.ID],
-			Chores:   choreCounts[p.ID],
+			Runs:     counts.runs[p.ID],
+			Intents:  counts.intents[p.ID],
+			Chores:   counts.chores[p.ID],
 			Topics:   countMarkdown(s.knowledgeTopicsDir(p.ID)),
 			TwinDocs: countMarkdown(twin.Dir(s.opts.Root, p.ID)),
 		})
@@ -507,25 +509,34 @@ func (s *Server) knowledgeTopicsDir(projectID string) string {
 	return filepath.Join(s.knowledgeDir(projectID), "topics")
 }
 
-// runChoreCounts buckets the single GatherDash result into per-project
-// run and chore counts. Returns empty maps when GatherDash is unset.
-func (s *Server) runChoreCounts() (runs, chores map[string]int) {
-	runs, chores = map[string]int{}, map[string]int{}
+// projectCounts is the per-project row count of each board kind.
+type projectCounts struct {
+	runs, intents, chores map[string]int
+}
+
+// boardCounts buckets the single GatherDash result into per-project
+// intent, chore and run counts; every other row is a run. Returns empty
+// maps when GatherDash is unset.
+func (s *Server) boardCounts() projectCounts {
+	c := projectCounts{runs: map[string]int{}, intents: map[string]int{}, chores: map[string]int{}}
 	if s.opts.GatherDash == nil {
-		return runs, chores
+		return c
 	}
 	snap := s.boardSnapshot(time.Now())
 	if snap.err != nil {
-		return runs, chores
+		return c
 	}
 	for _, row := range snap.rows {
-		if row.Bucket == dash.BucketChores {
-			chores[row.Project]++
-		} else {
-			runs[row.Project]++
+		switch row.Bucket {
+		case dash.BucketIntents:
+			c.intents[row.Project]++
+		case dash.BucketChores:
+			c.chores[row.Project]++
+		default:
+			c.runs[row.Project]++
 		}
 	}
-	return runs, chores
+	return c
 }
 
 // splitFrontmatter separates a leading YAML frontmatter block from the

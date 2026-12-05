@@ -1045,8 +1045,17 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 	// the stamp doubles as the provenance claim the run page reads —
 	// unlike openPRPath there is no retry to disambiguate, so the plain
 	// rule stands.
-	msg := run.PushSubject(md.Project, md.ID, "merged") + "\n\n" +
-		trailers.Block{
+	var msg string
+	var paths []string
+	flipped := false
+	err = recordMergeAndBump(ctx, root, md, stdout, stderr, func() error {
+		// The flip goes first, ahead of journal content preparation: the
+		// pending-marker resume below is gated on run.json reading
+		// merged, so a save that fails here must leave a run that a
+		// plain re-run pushes again, clone and all. It also drops the
+		// run's docket entry, so docket.txt and its trailer ride paths
+		// and msg into a pending record like the rest.
+		tr := trailers.Block{
 			Run:          md.ID,
 			Project:      md.Project,
 			Workflow:     md.Workflow,
@@ -1054,20 +1063,14 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 			Merged:       tipSHA,
 			ChoreTouched: touched,
 			Consent:      consent,
-		}.String()
-	var paths []string
-	flipped := false
-	err = recordMergeAndBump(ctx, root, md, stdout, stderr, func() error {
-		// The flip goes first, ahead of journal content preparation: the
-		// pending-marker resume below is gated on run.json reading
-		// merged, so a save that fails here must leave a run that a
-		// plain re-run pushes again, clone and all.
-		runJSON, err := markTerminal(root, md, run.StatusMerged)
+		}
+		flipPaths, err := markTerminal(root, md, run.StatusMerged, &tr)
 		if err != nil {
 			return err
 		}
 		flipped = true
-		paths = append(paths, runJSON)
+		msg = run.PushSubject(md.Project, md.ID, "merged") + "\n\n" + tr.String()
+		paths = append(paths, flipPaths...)
 		pushCanvasPath, err := writeMechanicalPushNote(root, md)
 		if err != nil {
 			return err
