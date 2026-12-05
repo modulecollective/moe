@@ -106,11 +106,16 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 			t.Errorf("%s spawning idea lost its lineage link:\n%s", path, p)
 		}
 		assertInOrder(t, path+" merged", row("/run/alpha/landed"),
-			`<span class="note">reopen?</span>`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:merged</span>`)
+			`<span class="note">reopen?</span>`, `<span class="dot dot-done"></span><span class="status-label">Closed</span>`, `<span class="run-stage">sdlc:merged</span>`)
 		assertInOrder(t, path+" promoted", row("/run/alpha/grown"),
-			`<span class="note">→ <a href="/run/alpha/landed">alpha/landed</a></span>`, `<span class="dot dot-done"></span>`, `<span class="run-stage">idea:promoted</span>`)
+			`<span class="note">→ <a href="/run/alpha/landed">alpha/landed</a></span>`, `<span class="dot dot-done"></span><span class="status-label">Closed</span>`, `<span class="run-stage">idea:promoted</span>`)
 		assertInOrder(t, path+" chat", row("/run/alpha/talk"),
 			`<span class="note">history</span>`, `<span class="run-stage">chat:retired</span>`)
+		// The finished rows' section is Closed: some were abandoned, not
+		// completed.
+		if !strings.Contains(body, `<section id="completed" data-live>`) || !strings.Contains(body, `<h2>Closed<span class="n"`) || strings.Contains(body, "<h2>Completed") {
+			t.Errorf("%s: the finished rows' section should be headed Closed", path)
+		}
 		assertInOrder(t, path+" spawned child", row("/run/alpha/kid"),
 			`<span class="note">from alpha/parent-idea</span>`, `<span class="dot dot-done"></span>`, `<span class="badge badge-agent"`, `<span class="run-stage">sdlc:closed</span>`)
 

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,25 +20,20 @@ type DocketView struct {
 	Entries []DocketEntryView
 }
 
-// DocketEntryView is one entry: its ref, modifiers, state and the walk's
-// reason for that state (empty for next).
+// DocketEntryView is one entry: its ref, state and the walk's reason for
+// that state (empty for next).
 type DocketEntryView struct {
 	Ref    string
-	To     string
-	Blocks bool
 	State  string
 	Reason string
 }
 
-// DocketOp is one web post against the docket. Action is add, rm, move or
-// set. move places Ref before Before ("" for the end); set rewrites
-// the modifiers in place; add appends, or rewrites the modifiers of an
-// entry already there.
+// DocketOp is one web post against the docket. Action is add, rm or move.
+// move places Ref before Before ("" for the end); add appends, and leaves
+// an entry already there in place.
 type DocketOp struct {
 	Action string
 	Ref    string
-	To     string
-	Blocks bool
 	Before string
 }
 
@@ -147,10 +141,6 @@ func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed
 // showStates puts each entry's docket state in its row's status where the
 // run has none of its own, giving an entry with no board row one of its own.
 func (vm *docketSectionVM) showStates() {
-	pos := map[string]int{}
-	for _, e := range vm.Entries {
-		pos[e.Ref] = e.Pos
-	}
 	for i := range vm.Entries {
 		e := &vm.Entries[i]
 		if e.State == "riding" {
@@ -162,34 +152,26 @@ func (vm *docketSectionVM) showStates() {
 		if own := e.Row.Parts.Status.Label; own != "" && own != wordStopped && own != wordParked {
 			continue
 		}
-		e.Row.Parts.Status = docketStatus(e.DocketEntryView, pos)
+		e.Row.Parts.Status = docketStatus(e.DocketEntryView)
 	}
 }
 
-// docketStatus is an entry's walk state in two words: Next for the entry
-// the next ride starts, Queued for every other one. The only reason shown
-// is the queue's own, "behind #N"; the walk's other reasons go on hover.
-// A leaving entry shows a done dot and no word: it is gone next tick.
-func docketStatus(e DocketEntryView, pos map[string]int) statusVM {
+// docketStatus is an entry's walk state in a word. Only the first entry
+// starts: Next when the next ride starts it, Needs you when it cannot move,
+// which stops the docket. Every entry below it is Queued. The walk's reason
+// goes on hover. A leaving entry shows a done dot and no word: it is gone
+// next tick.
+func docketStatus(e DocketEntryView) statusVM {
 	switch e.State {
 	case "next":
 		return statusVM{Label: "Next", Dot: "dot-idle", Title: "starts on the next ride"}
+	case "held":
+		return statusVM{Label: wordNeedsYou, Dot: statusDot[wordNeedsYou], Detail: "stuck",
+			Title: "nothing below it starts until it moves: it " + e.Reason}
 	case "leaving":
 		return statusVM{Dot: "dot-done", Title: "leaving: " + e.Reason}
 	}
-	st := statusVM{Label: "Queued", Dot: "dot-idle", Title: e.Reason}
-	if ref, ok := strings.CutPrefix(e.Reason, "waits behind "); ok {
-		ref, blocks := strings.CutSuffix(ref, " (blocks)")
-		if n, ok := pos[ref]; ok {
-			st.Detail = "behind #" + strconv.Itoa(n)
-		} else {
-			st.Detail = "behind " + ref
-		}
-		if blocks {
-			st.Title = "waits behind " + ref + ", which blocks every entry below it"
-		}
-	}
-	return st
+	return statusVM{Label: "Queued", Dot: "dot-idle", Title: e.Reason}
 }
 
 // handleDocket applies one post. The form carries the hash the page was
@@ -204,8 +186,6 @@ func (s *Server) handleDocket(w http.ResponseWriter, r *http.Request) {
 	op := DocketOp{
 		Action: strings.TrimSpace(r.FormValue("action")),
 		Ref:    strings.TrimSpace(r.FormValue("ref")),
-		To:     strings.TrimSpace(r.FormValue("to")),
-		Blocks: r.FormValue("blocks") != "",
 		Before: strings.TrimSpace(r.FormValue("before")),
 	}
 	back := docketBack(r.FormValue("back"))

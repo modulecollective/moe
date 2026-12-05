@@ -124,12 +124,15 @@ printf '\n%s\n' "$GIT_COMMITTER_DATE" >> "$build_canvas"
 			if _, err := run.New(f.root, "beta", run.Options{ID: "other", Workflow: sdlcWorkflow}); err != nil {
 				t.Fatal(err)
 			}
-			docketRuns(t, f.root, key, "beta/other to:design")
+			// The repair is the docket's head, so its backoff stops the
+			// docket: the second project's entry waits behind it.
+			docketRuns(t, f.root, key, "beta/other")
 			now = now.Add(5*time.Minute - time.Second)
-			list("next: beta/other")
+			list("stopped at " + key)
 			list("CI repair retry due at")
-			if out := ride(); !strings.Contains(out, "committed design turn for beta/other") {
-				t.Fatalf("second project did not ride during backoff: %s", out)
+			list("queued — waits behind " + key)
+			if out := ride(); strings.Contains(out, "beta/other") || !strings.Contains(out, "CI repair retry due at") {
+				t.Fatalf("the second project rode past the repair's backoff: %s", out)
 			}
 			docketRuns(t, f.root, key)
 			if out := ride(); !strings.Contains(out, "CI repair retry due at") {

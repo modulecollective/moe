@@ -32,7 +32,7 @@ func init() {
 	g := NewCommandGroup("docket", "the docket — what the machine may start, in order")
 	g.Default = "list"
 	g.Register(&Command{Shared: []sharedOperation{docketListOperation}, Name: "list", Summary: "list docket entries with each one's state", Run: runDocketList})
-	g.Register(&Command{Shared: []sharedOperation{docketAddOperation}, Name: "add", Summary: "append or place an entry (add <project>/<slug> [--to <stage>] [--blocks] [--before <ref>])", Run: runDocketAdd})
+	g.Register(&Command{Shared: []sharedOperation{docketAddOperation}, Name: "add", Summary: "append or place an entry (add <project>/<slug> [--before <ref>])", Run: runDocketAdd})
 	g.Register(&Command{Shared: []sharedOperation{docketRmOperation}, Name: "rm", Summary: "remove an entry (rm <project>/<slug>)", Run: runDocketRm})
 	g.Register(&Command{CLIOnly: true, Name: "edit", Summary: "edit the docket in $EDITOR and apply it as one write", Run: runDocketEdit})
 	g.Register(&Command{CLIOnly: true, Name: "ride", Summary: "walk the docket once and ride the pick", Run: runDocketRide})
@@ -41,7 +41,7 @@ func init() {
 
 // checkDocketEntry is the reference check every writer shares: the entry
 // names an in-progress or pushed run of a workflow the machine can ride, or
-// an open idea; its to: names a stage before the ladder's last.
+// an open idea.
 func checkDocketEntry(root string) func(docket.Entry) error {
 	return func(e docket.Entry) error {
 		if err := requireProject(root, e.Project); err != nil {
@@ -62,32 +62,20 @@ func checkDocketRun(e docket.Entry, md *run.Metadata) error {
 	if e.Project != md.Project || e.Slug != md.ID {
 		return docket.Refuse(e, "run identity does not match")
 	}
-	workflow := md.Workflow
 	switch {
 	case md.Workflow == dash.IdeaWorkflow:
 		if md.Status != run.StatusInProgress {
 			return docket.Refuse(e, "is a %s idea", md.Status)
 		}
-		workflow = sdlcWorkflow
 	case !operatorCascades(md.Workflow):
 		return docket.Refuse(e, "is a run of the %s workflow, which the machine does not ride", md.Workflow)
 	case md.Status != run.StatusInProgress && md.Status != run.StatusPushed:
 		return docket.Refuse(e, "is a %s run", md.Status)
 	}
-	if e.To != "" {
-		wf, err := LookupWorkflow(workflow)
-		if err != nil {
-			return err
-		}
-		stages := wf.Stages()
-		if i := slices.Index(stages, e.To); i < 0 || i == len(stages)-1 {
-			return docket.Refuse(e, "to:%s is not a %s stage before %s", e.To, workflow, stages[len(stages)-1])
-		}
-	}
 	return nil
 }
 
-// docketPlace returns entries with e upserted: an existing entry keeps its
+// docketPlace returns entries with e placed: an existing entry keeps its
 // place unless before names another; a new one goes at the end or before
 // the named entry.
 func docketPlace(entries []docket.Entry, e docket.Entry, before string) ([]docket.Entry, error) {
@@ -96,7 +84,6 @@ func docketPlace(entries []docket.Entry, e docket.Entry, before string) ([]docke
 	}
 	if i := docket.IndexOf(entries, e.Key()); i >= 0 {
 		if before == "" {
-			entries[i] = e
 			return entries, nil
 		}
 		entries = slices.Delete(entries, i, i+1)
@@ -145,8 +132,6 @@ func walkerDocketWrite(root, subject string, edit func([]docket.Entry) []docket.
 type docketEntryRequest struct {
 	Project string `json:"project"`
 	Run     string `json:"run"`
-	To      string `json:"to,omitempty"`
-	Blocks  bool   `json:"blocks,omitempty"`
 	Before  string `json:"before,omitempty"`
 }
 
@@ -158,19 +143,17 @@ type docketView struct {
 
 type docketItemView struct {
 	Ref    string `json:"ref"`
-	To     string `json:"to,omitempty"`
-	Blocks bool   `json:"blocks,omitempty"`
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
 }
 
-var docketListOperation = sharedRead("", "List the docket: what the machine may start, in order, with each entry's state (next, riding, eligible, held with its reason, leaving).",
+var docketListOperation = sharedRead("", "List the docket: what the machine may start, in order, with each entry's state. Only the first entry starts: it is next, riding, or held with its reason, and while it is held nothing starts; every entry below it is queued. Leaving entries are dropped on the next walk.",
 	properties{}, nil, func(_ context.Context, root string, _ struct{}) (docketView, error) {
 		return readDocketView(root, io.Discard)
 	})
 
-var docketAddOperation = sharedMutation("", "Add an exact run or open idea to the docket on an explicit request, or change an existing entry's modifiers or place. to stops the ride after that stage; blocks holds every later entry until this one leaves; before places it ahead of the named entry.",
-	properties{"project": textProperty, "run": textProperty, "to": textProperty, "blocks": {Type: "boolean"}, "before": textProperty}, []string{"project", "run"},
+var docketAddOperation = sharedMutation("", "Add an exact run or open idea to the docket on an explicit request, or move an existing entry. before places it ahead of the named entry; without it a new entry goes last and an existing one keeps its place.",
+	properties{"project": textProperty, "run": textProperty, "before": textProperty}, []string{"project", "run"},
 	func(q docketEntryRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(_ context.Context, root string, q docketEntryRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 		return conversationDocketWrite(root, "add", q, a, origin, recovering)
@@ -213,7 +196,7 @@ func conversationDocketWrite(root, verb string, q docketEntryRequest, a conversa
 	subject := ""
 	switch verb {
 	case "add":
-		e := docket.Entry{Project: q.Project, Slug: q.Run, To: q.To, Blocks: q.Blocks}
+		e := docket.Entry{Project: q.Project, Slug: q.Run}
 		subject = "Docket: add " + e.String()
 		edit = func(cur []docket.Entry) ([]docket.Entry, error) { return docketPlace(cur, e, q.Before) }
 	default:
@@ -252,7 +235,7 @@ func readDocketView(root string, stderr io.Writer) (docketView, error) {
 func docketViewOf(doc docket.Doc, w docketWalk) docketView {
 	v := docketView{Hash: doc.Hash, Summary: w.Summary(), Entries: []docketItemView{}}
 	for _, it := range w.Items {
-		v.Entries = append(v.Entries, docketItemView{Ref: it.Entry.Key(), To: it.Entry.To, Blocks: it.Entry.Blocks, State: it.State, Reason: it.Reason})
+		v.Entries = append(v.Entries, docketItemView{Ref: it.Entry.Key(), State: it.State, Reason: it.Reason})
 	}
 	return v
 }
@@ -277,18 +260,11 @@ func runDocketList(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	for i, e := range v.Entries {
-		ref := e.Ref
-		if e.To != "" {
-			ref += " to:" + e.To
-		}
-		if e.Blocks {
-			ref += " blocks"
-		}
 		line := e.State
 		if e.Reason != "" {
 			line += " — " + e.Reason
 		}
-		moePrintf(stdout, "  %d  %s\t%s\n", i+1, ref, line)
+		moePrintf(stdout, "  %d  %s\t%s\n", i+1, e.Ref, line)
 	}
 	moePrintln(stdout, v.Summary)
 	return 0
@@ -297,14 +273,12 @@ func runDocketList(args []string, stdout, stderr io.Writer) int {
 func runDocketAdd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("docket add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	to := fs.String("to", "", "stop the ride after this stage")
-	blocks := fs.Bool("blocks", false, "hold every later entry until this one leaves")
 	before := fs.String("before", "", "place ahead of this entry")
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe docket add <project>/<slug> [--to <stage>] [--blocks] [--before <project>/<slug>]")
+		moePrintln(stderr, "usage: moe docket add <project>/<slug> [--before <project>/<slug>]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Appends a run or an open idea to the docket, or places it before another")
-		moePrintln(stderr, "entry. An entry already on the docket takes the given modifiers.")
+		moePrintln(stderr, "entry. An entry already on the docket keeps its place without --before.")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
@@ -323,7 +297,7 @@ func runDocketAdd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	e := docket.Entry{Project: p, Slug: s, To: *to, Blocks: *blocks}
+	e := docket.Entry{Project: p, Slug: s}
 	res, err := docketWrite(root, "", "Docket: add "+e.String(), trailers.Block{}, func(cur []docket.Entry) ([]docket.Entry, error) {
 		return docketPlace(cur, e, strings.TrimSpace(*before))
 	})
@@ -360,9 +334,9 @@ func runDocketRm(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-const docketEditStub = `# One entry per line: <project>/<slug> [to:<stage>] [blocks]
-# Order is the machine's order within a project. Lines starting with #
-# are dropped before the docket is written.
+const docketEditStub = `# One entry per line: <project>/<slug>
+# Only the first entry starts; while it cannot, nothing below it does.
+# Lines starting with # are dropped before the docket is written.
 `
 
 // docketEditBuffer is the text `moe docket edit` opens: the stub, the
@@ -547,11 +521,6 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 	pick := w.Picked()
 	if pick == nil {
 		moePrintf(stderr, "docket: %s\n", w.Summary())
-		for _, it := range w.Items {
-			if it.State == docketHeld || it.State == docketRiding {
-				moePrintf(stderr, "docket:   %s %s\n", it.Entry.Key(), it.Reason)
-			}
-		}
 		return 0
 	}
 	key := pick.Entry.Key()
@@ -567,7 +536,7 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 		}
 		key = pick.Entry.Project + "/" + id
 	}
-	return rideDocketEntry(root, key, pick.Entry.To, stdout, stderr)
+	return rideDocketEntry(root, key, stdout, stderr)
 }
 
 // docketBookkeeping is the ride's first step: finished PRs reconciled for
@@ -710,8 +679,8 @@ func promoteDocketIdea(root string, e docket.Entry, stdout, stderr io.Writer) (s
 }
 
 // rideDocketEntry re-asks the floor against the board as it stands now and
-// rides the run, bounded by the entry's to:.
-func rideDocketEntry(root, key, to string, stdout, stderr io.Writer) int {
+// rides the run to its ship.
+func rideDocketEntry(root, key string, stdout, stderr io.Writer) int {
 	projectID, runID, err := splitProjectRun(key)
 	if err != nil {
 		moePrintf(stderr, "docket: %v\n", err)
@@ -747,13 +716,9 @@ func rideDocketEntry(root, key, to string, stdout, stderr io.Writer) int {
 		}
 		moePrintf(stderr, "docket: %s's %s is done — advanced\n", key, next)
 	}
-	destination := ""
-	if to != "" {
-		destination = wf.Successor(to)
-	}
 	emitDocketRun(key, stderr)
 	moePrintf(stderr, "docket: riding %s\n", key)
-	code := rideRunTo(root, projectID, runID, rideDynamic, false, destination, stdout, stderr)
+	code := rideRun(root, projectID, runID, rideDynamic, false, stdout, stderr)
 	switch code {
 	case 0, exitParked:
 	case exitYielded:

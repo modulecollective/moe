@@ -34,7 +34,7 @@ func TestPauseAfterAdmissionAllowsDocketRideBesideHuman(t *testing.T) {
 	if _, err := run.New(root, "widget", run.Options{ID: "sibling", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Sibling brief\n"}}); err != nil {
 		t.Fatal(err)
 	}
-	gittest.WriteAndCommit(t, root, docket.FileName, "widget/sibling to:design\n", "docket the sibling")
+	gittest.WriteAndCommit(t, root, docket.FileName, "widget/sibling\n", "docket the sibling")
 	gittest.WriteAndCommit(t, root, "model-stylesheet.css", "* {agent:claude;}\n", "policy")
 	human, err := session.Open(root, "widget", "human", "design")
 	if err != nil {

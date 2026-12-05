@@ -548,97 +548,94 @@ the bureaucracy root, `docket.txt`, one entry per line in the order you want the
 work done:
 
 ```
-moe/fix-red-main blocks
+moe/fix-red-main
 moe/change-auth-defaults
-tele/better-search to:design
+tele/better-search
 moe/spark
 ```
 
 An entry names an in-progress or pushed SDLC run or an open idea as
-`<project>/<slug>`. Add `to:<stage>` to set a bound before the workflow's
-last stage, or `blocks` to hold every entry below it in every project until
-it leaves. You put work on the docket yourself or let the harness add it
-under the [automatic filing rules](#chores-reviews-and-a-red-branch).
+`<project>/<slug>`, and nothing else: the line is the reference. The machine
+works the list strictly from the top, one entry at a time, across projects.
+You put work on the docket yourself or let the harness add it under the
+[automatic filing rules](#chores-reviews-and-a-red-branch).
 
 ```sh
-moe docket [list]                                      # each entry with its state and why
-moe docket add <project>/<slug> [--to <stage>] [--blocks] [--before <project>/<slug>]
+moe docket [list]                              # each entry with its state and why
+moe docket add <project>/<slug> [--before <project>/<slug>]
 moe docket rm <project>/<slug>
-moe docket edit                                        # the whole file in $EDITOR, applied as one write
-moe docket ride                                        # the clock's step, by hand: walk once and ride the pick
+moe docket edit                                # the whole file in $EDITOR, applied as one write
+moe docket ride                                # the clock's step, by hand: walk once and ride the pick
 ```
 
-Repeat `moe docket add` for an existing entry to set its modifiers in place.
-Use `--before` to move it ahead of another entry. An identical update makes
-no commit. Each change writes one journal commit. Saving from the web or
-the editor checks the docket hash seen at open and refuses a stale edit.
+`moe docket add` appends a new entry, or with `--before` moves an entry ahead
+of another. Adding an entry already there without `--before` changes nothing
+and makes no commit. Each change writes one journal commit. Saving from the
+web or the editor checks the docket hash seen at open and refuses a stale edit.
 
 `moe docket edit` opens the docket with undocketed in-progress runs, pushed
-runs and open ideas listed in groups of commented-out lines. Remove a
-`# ` to put an entry on, comment out a line to take it off, or move a line
-to reorder. The editor rejects duplicate entries anywhere in the file. For
-new entries or changed modifiers, it also rejects unknown IDs, closed ideas,
-unsupported workflows and invalid stage bounds. Errors include line numbers.
+runs and open ideas listed in groups of commented-out lines. Remove a `# ` to
+put an entry on, comment out a line to take it off, or move a line to reorder.
+The editor rejects duplicate entries and anything after the reference on a
+line. For new entries it also rejects unknown IDs, closed ideas and
+unsupported workflows. Errors include line numbers.
 
 On the web, the Board's Docket section leads the page and shows each active
 run once. Active runs not on the docket come first, a dash in place of a
-position and a **Docket** button to put them on. Each entry follows on one
-line with its board row's stage and age. Its status is the run's own word when
-it has one; otherwise **Next** for the entry the next ride starts, or
-**Queued** (with `behind #N` when its place in line is why; other walk reasons
-show on hover). A docketed idea or pushed run shows only on its entry. The
-Board has no Active section unless the docket cannot be read; a project page
-keeps its own. Finished runs and ideas sit under **Closed**. Drag an entry to
-reorder it, which needs JavaScript (without it, `moe docket edit`); its
-buttons set `to:` and `blocks` or remove it. Each Backlog idea on the Board
-and each run or idea page carries a **Docket** button, the page's turning to
-**Undocket** once it is on. The [MoE conversation](#moe-conversation) can
-list, add and remove entries; editing the whole file and riding stay with you
-and the clock.
+position and a **Docket** button to put them on. Each entry follows on one line
+with its board row's stage and age. Its status is the run's own word when it
+has one. Otherwise the first entry reads **Next** when the next ride starts it,
+or **Needs you** with `stuck` when it cannot move (the reason shows on hover),
+and every entry below it reads **Queued**. A docketed idea or pushed run shows
+only on its entry. The Board has no Active section unless the docket cannot be
+read; a project page keeps its own. Finished runs and ideas sit under
+**Closed**. Drag an entry to reorder it, which needs JavaScript (without it,
+`moe docket edit`); its **Undocket** button takes it off. Each Backlog idea on
+the Board and each run or idea page carries a **Docket** button, the page's
+turning to **Undocket** once it is on. The [MoE conversation](#moe-conversation)
+can list, add and remove entries; editing the whole file and riding stay with
+you and the clock.
 
 ### The walk
 
-Each tick the heartbeat walks the docket from the top and picks at most one
-entry to start. An entry is:
+Each tick the heartbeat walks the docket from the top. Entries that left drop
+out; the first entry that stays is the head, and only the head starts. An
+entry is:
 
-- **leaving** when its run merged or closed, its `to:` stage closed with a
-  passing gate, its idea closed or was promoted by hand, or it names nothing
-  on the board. The heartbeat drops leaving entries in one commit.
-- **held** when an entry above it carries `blocks`, when an earlier entry of
-  the same project is still on the docket (one project's entries run in
-  order), or when the floor holds it, with the reason. A pushed run is the
-  exception to project order: its open PR already holds the rest of its
-  project, so it does not also wait behind them, and its reason says it went
-  ahead. Only an earlier `blocks` entry holds it.
-- **riding** when a stage of it is running now.
-- **eligible** when nothing holds it. The first eligible entry is **next**.
-  A CI repair goes ahead of any ride.
+- **leaving** when its run merged or closed, its idea closed or was promoted by
+  hand, or it names nothing on the board. The heartbeat drops leaving entries in
+  one commit.
+- **next** when it is the head and the floor clears it. For a pushed run, next
+  means a CI repair of its PR.
+- **riding** when it is the head and a stage of it is running now.
+- **held** when it is the head and the floor holds it, with the reason.
+  Nothing on the docket starts until it moves.
+- **queued** for every entry below the head.
 
-A held head stalls only its own project unless it carries `blocks`; moving an
-entry above a stalled one is how you let it go first. A pushed run stays on the
-docket until its PR merges or closes, and holds its project meanwhile, wherever
-it sits in the project's order.
+A stuck head stops the docket rather than letting later work, or another
+project's, slip past it. Act on it, move another entry above it, or take it
+off. A pushed run stays on the docket until its PR merges or closes; as the
+head, it holds the docket until then.
 
 The floor is what holds a run whatever its place: an open session or live
 owner on it, an operator hold or handoff, a review loop that stopped and asked,
-a quota retry not yet due, the reap's tombstone after a dead turn (below), and
-a stage that closed with its gate blocked. The journal preserves a gate park
-across restarts. A note or edit on the run committed after the blocked turn
-releases it for one more turn; journal order decides, so a note in the turn's
-own second counts. A design parked on a prerequisite it filed also resumes
-when that prerequisite settles. See
+a quota retry not yet due, the reap's tombstone after a dead turn (below), an
+open PR of another run in its project, and a stage that closed with its gate
+blocked. The journal preserves a gate park across restarts. A note or edit on
+the run committed after the blocked turn releases it for one more turn; journal
+order decides, so a note in the turn's own second counts. A design parked on a
+prerequisite it filed also resumes when that prerequisite settles. See
 [prerequisite filings](#chores-reviews-and-a-red-branch).
 
 Promotion of a picked idea allocates a new SDLC run ID and seeds its design
 from the idea canvas. The promotion commit rewrites the entry to that
-destination ID and keeps its modifiers. Removing an unpicked idea's entry
-leaves the idea open.
+destination ID in place. Removing an unpicked idea's entry leaves the idea
+open.
 
-A picked run follows the [cascade rules](#cascades-the-bang-vocabulary).
-By default it rides through ship. A `to:` bound ends the ride at the named
-stage. A stage you already ran and passed advances without another turn.
-With `to:design`, a passing design satisfies the bound and the entry leaves.
-A blocked design stays parked on the docket.
+A picked run follows the [cascade rules](#cascades-the-bang-vocabulary) and
+rides through ship. A stage you already ran and passed advances without another
+turn. A blocked gate parks the run on the docket, where it holds the docket
+until you touch it.
 
 ### Chores, reviews and a red branch
 
@@ -647,13 +644,13 @@ accepted:
 
 - **A due mechanical chore.** Before each walk, every mechanically due chore
   gets its seeded run opened and appended, exactly as `moe chore open`
-  would. It rides when it reaches the front of its project.
+  would. It rides when it reaches the top of the docket.
 - **A chore admitted by review.** A passing SDLC review can nominate judged
   chores in its gate, for example `{"status":"ready","chores":["readme-sync"]}`.
   It also checks the project's one-time conditions without a nomination. A new
   run opens in the same commit that appends it to the end of the docket. An
-  eligible legacy idea or run keeps its identity. Existing docket positions and
-  modifiers stay in effect. The journal records membership changes as qualified
+  eligible legacy idea or run keeps its identity. Existing docket positions stay
+  in effect. The journal records membership changes as qualified
   `MoE-Docket-Added` and `MoE-Docket-Removed` trailers. A recorded removal
   spends one-time admission even after an idea is promoted. A refused nomination
   leaves the review verdict in place. Queueing leaves execution to an eligible
@@ -804,8 +801,7 @@ Claims count across new heads, workflow reruns, green intervals, restarts and
 docket changes. The first claim is eligible immediately. Later claims wait
 5 minutes, 10 minutes, then twice the previous interval up to one hour, measured
 from the time recorded in the latest failure-driven claim. A journal rebase
-does not move it. Other projects can ride while an entry waits, subject to
-docket order and `blocks`.
+does not move it. While a repair at the head waits, the docket waits with it.
 
 After build quota admission, the harness rechecks the PR and claims the attempt
 in the journal. Ready build canvases and fresh passing review allow push to

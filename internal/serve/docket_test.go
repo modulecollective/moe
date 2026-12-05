@@ -79,8 +79,8 @@ func postDocket(t *testing.T, s *Server, form url.Values) *httptest.ResponseReco
 func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
 		{Ref: "alpha/fix-it", State: "next"},
-		{Ref: "alpha/my-idea", To: "design", Blocks: true, State: "held"},
-		{Ref: "beta/shipped", State: "held"},
+		{Ref: "alpha/my-idea", State: "queued", Reason: "waits behind alpha/fix-it"},
+		{Ref: "beta/shipped", State: "queued", Reason: "waits behind alpha/fix-it"},
 	}}}
 	now := time.Now()
 	rows := []dash.Row{
@@ -110,7 +110,7 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 		}
 		for _, want := range []string{
 			`data-ref="alpha/fix-it"`, `href="/run/alpha/fix-it"`, `<span class="status-label">Next</span>`,
-			`<span class="status-label">Queued</span>`, ">to:design<", ">blocks<",
+			`<span class="status-label">Queued</span>`,
 			`name="hash" value="h1"`, `id="docket-move"`,
 			"ROW-DETAIL at build", `<span class="row-meta">`, `<span class="run-stage">build</span>`,
 			"SHIPPED-NOTE",
@@ -119,8 +119,10 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 				t.Errorf("%s docket section missing %q:\n%s", path, want, sec)
 			}
 		}
-		if n := strings.Count(sec, `name="action" value="set"`); n != 3 {
-			t.Errorf("%s: %d Modifiers forms, want one per entry", path, n)
+		for _, gone := range []string{`value="set"`, ">Modifiers<", `name="to"`, `name="blocks"`, ">to:", ">blocks<"} {
+			if strings.Contains(sec, gone) {
+				t.Errorf("%s: the docket still offers modifiers (%s)", path, gone)
+			}
 		}
 		if n := strings.Count(sec, `name="action" value="rm"`); n != 3 {
 			t.Errorf("%s: %d Undocket forms, want one per entry", path, n)
@@ -251,10 +253,9 @@ func TestDocketPostsForwardEachAction(t *testing.T) {
 		want DocketOp
 		back string
 	}{
-		{url.Values{"action": {"add"}, "ref": {" alpha/my-idea "}, "to": {"design"}, "blocks": {"1"}}, DocketOp{Action: "add", Ref: "alpha/my-idea", To: "design", Blocks: true}, "/"},
+		{url.Values{"action": {"add"}, "ref": {" alpha/my-idea "}}, DocketOp{Action: "add", Ref: "alpha/my-idea"}, "/"},
 		{url.Values{"action": {"rm"}, "ref": {"beta/other"}}, DocketOp{Action: "rm", Ref: "beta/other"}, "/"},
 		{url.Values{"action": {"move"}, "ref": {"beta/other"}, "before": {"alpha/fix-it"}}, DocketOp{Action: "move", Ref: "beta/other", Before: "alpha/fix-it"}, "/"},
-		{url.Values{"action": {"set"}, "ref": {"alpha/fix-it"}, "to": {"build"}}, DocketOp{Action: "set", Ref: "alpha/fix-it", To: "build"}, "/"},
 		{url.Values{"action": {"add"}, "ref": {"alpha/my-idea"}, "back": {"/run/alpha/my-idea"}}, DocketOp{Action: "add", Ref: "alpha/my-idea"}, "/run/alpha/my-idea"},
 		{url.Values{"action": {"rm"}, "ref": {"alpha/my-idea"}, "back": {"https://evil.example/"}}, DocketOp{Action: "rm", Ref: "alpha/my-idea"}, "/"},
 		{url.Values{"action": {"rm"}, "ref": {"alpha/my-idea"}, "back": {"/run/../../x/y"}}, DocketOp{Action: "rm", Ref: "alpha/my-idea"}, "/"},
@@ -389,7 +390,7 @@ func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
 		{Ref: "alpha/fix-it", State: "riding"},
 		{Ref: "beta/other", State: "next"},
-		{Ref: "alpha/my-idea", To: "design", Blocks: true, State: "held"},
+		{Ref: "alpha/my-idea", State: "queued", Reason: "waits behind alpha/fix-it"},
 	}}}
 	now := time.Now()
 	rows := []dash.Row{
@@ -399,7 +400,7 @@ func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 	}
 	s, _ := docketServer(t, f, rows)
 	sec := htmlSection(t, getBody(t, s, "/"), `<section id="docket" data-live>`, "</section>")
-	for _, gone := range []string{"docket-reason", "docket-head", "docket-body", "status-line", "waits behind", ">riding<", "docket-state"} {
+	for _, gone := range []string{"docket-reason", "docket-head", "docket-body", "status-line", ">waits behind", ">riding<", "docket-state"} {
 		if strings.Contains(sec, gone) {
 			t.Errorf("docket section carries %q:\n%s", gone, sec)
 		}
@@ -408,9 +409,9 @@ func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 	assertInOrder(t, "riding", riding, `href="/run/alpha/fix-it"`, `<span class="status-label">Running</span>`, `<span class="run-stage">sdlc:build</span>`)
 	assertInOrder(t, "next", htmlSection(t, sec, `data-ref="beta/other"`, "</li>"), `<span class="status-parts">`, `<span class="status-label">Next</span>`)
 	idea := htmlSection(t, sec, `data-ref="alpha/my-idea"`, "</li>")
-	assertInOrder(t, "held idea", idea,
-		`<div class="docket-main">`, `href="/run/alpha/my-idea"`, ">to:design<", ">blocks<",
-		`<span class="dot dot-idle"></span><span class="status-label">Queued</span>`, `<span class="run-stage">idea:capture</span>`, `</div>`, `name="action" value="set"`, `name="action" value="rm"`)
+	assertInOrder(t, "queued idea", idea,
+		`<div class="docket-main">`, `href="/run/alpha/my-idea"`,
+		`<span class="dot dot-idle"></span><span class="status-label">Queued</span>`, `<span class="run-stage">idea:capture</span>`, `</div>`, `name="action" value="rm"`)
 	if strings.Contains(idea, `class="note"`) {
 		t.Errorf("docketed idea keeps a note:\n%s", idea)
 	}
@@ -422,6 +423,10 @@ func TestDocketLineAndDoneDotStyles(t *testing.T) {
 	done, ok2 := hasSelector(top, ".dot-done")
 	if !ok || !ok2 || idle.Body == done.Body || strings.Contains(strings.Join(done.Selectors, ","), ".dot-idle") {
 		t.Errorf("done and idle dots should differ: %+v %+v", idle, done)
+	}
+	// The last undocketed run keeps its line above the first entry.
+	if sep, ok := hasSelector(top, ".docket-others:has(+ .docket-rows) > .row:last-child"); !ok || !strings.Contains(sep.Body, "border-bottom: 1px solid") {
+		t.Errorf("no line between the undocketed runs and the entries: %+v", sep)
 	}
 	main, ok := hasSelector(top, ".docket-main")
 	if !ok || !strings.Contains(main.Body, "display: flex") || !strings.Contains(main.Body, "flex-wrap: wrap") {
@@ -440,24 +445,20 @@ func TestDocketLineAndDoneDotStyles(t *testing.T) {
 	}
 }
 
-// An entry's walk state reads in two words: Next, or Queued with "behind
-// #N" when its place in line is why. Every other reason goes on hover, and
-// a leaving entry shows only a done dot.
+// An entry's walk state reads in a word: the head is Next, or Needs you
+// with "stuck" when it cannot move; every entry below it is Queued. The
+// walk's reason goes on hover, and a leaving entry shows only a done dot.
 func TestDocketStatusWords(t *testing.T) {
-	pos := map[string]int{"alpha/first": 1, "alpha/gate": 2}
 	for _, tc := range []struct {
 		e    DocketEntryView
 		want statusVM
 	}{
 		{DocketEntryView{State: "next"}, statusVM{Label: "Next", Dot: "dot-idle", Title: "starts on the next ride"}},
-		{DocketEntryView{State: "eligible", Reason: "clears the floor; one start per tick"}, statusVM{Label: "Queued", Dot: "dot-idle", Title: "clears the floor; one start per tick"}},
-		{DocketEntryView{State: "held", Reason: "waits behind alpha/first"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind #1", Title: "waits behind alpha/first"}},
-		{DocketEntryView{State: "held", Reason: "waits behind alpha/gate (blocks)"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind #2", Title: "waits behind alpha/gate, which blocks every entry below it"}},
-		{DocketEntryView{State: "held", Reason: "waits behind beta/gone"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind beta/gone", Title: "waits behind beta/gone"}},
-		{DocketEntryView{State: "held", Reason: "is pushed; awaits merge"}, statusVM{Label: "Queued", Dot: "dot-idle", Title: "is pushed; awaits merge"}},
+		{DocketEntryView{State: "held", Reason: "is held — paused"}, statusVM{Label: "Needs you", Dot: "dot-warn", Detail: "stuck", Title: "nothing below it starts until it moves: it is held — paused"}},
+		{DocketEntryView{State: "queued", Reason: "waits behind alpha/first"}, statusVM{Label: "Queued", Dot: "dot-idle", Title: "waits behind alpha/first"}},
 		{DocketEntryView{State: "leaving", Reason: "merged"}, statusVM{Dot: "dot-done", Title: "leaving: merged"}},
 	} {
-		if got := docketStatus(tc.e, pos); got != tc.want {
+		if got := docketStatus(tc.e); got != tc.want {
 			t.Errorf("%s %q = %+v, want %+v", tc.e.State, tc.e.Reason, got, tc.want)
 		}
 	}
@@ -465,18 +466,21 @@ func TestDocketStatusWords(t *testing.T) {
 
 // A docketed run's own status outranks the walk's: a merge hold or a
 // control hold stays as the run reports it, and only a run with no word,
-// or Stopped, shows its place in the queue.
+// or Stopped, shows its place in the queue. A stuck head with no word of
+// its own reads Needs you.
 func TestDocketKeepsTheRunsOwnStatus(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
 		{Ref: "alpha/first", State: "next"},
 		{Ref: "alpha/shipped", State: "held", Reason: "is pushed; awaits merge"},
-		{Ref: "alpha/idle", State: "held", Reason: "waits behind alpha/first"},
+		{Ref: "alpha/idle", State: "queued", Reason: "waits behind alpha/first"},
+		{Ref: "alpha/parked", State: "held", Reason: "is parked at its design gate"},
 	}}}
 	now := time.Now()
 	rows := []dash.Row{
 		{Project: "alpha", Run: "first", Workflow: "sdlc", Stage: "design", Stopped: true, Bucket: dash.BucketActiveRuns, When: now},
 		{Project: "alpha", Run: "shipped", Workflow: "sdlc", Stage: "awaiting merge", Control: "automatic merge held — waiting on a reviewer", Bucket: dash.BucketActiveRuns, When: now},
 		{Project: "alpha", Run: "idle", Workflow: "sdlc", Stage: "design", Stopped: true, Bucket: dash.BucketActiveRuns, When: now},
+		{Project: "alpha", Run: "parked", Workflow: "sdlc", Stage: "design", Stopped: true, Bucket: dash.BucketActiveRuns, When: now},
 	}
 	s, _ := docketServer(t, f, rows)
 	sec := htmlSection(t, getBody(t, s, "/"), `<section id="docket" data-live>`, "</section>")
@@ -487,8 +491,11 @@ func TestDocketKeepsTheRunsOwnStatus(t *testing.T) {
 	if e := entry("alpha/shipped"); !strings.Contains(e, `title="merge held — waiting on a reviewer"><span class="dot dot-warn"></span><span class="status-label">Needs you</span><span class="status-detail">merge held</span>`) || strings.Contains(e, "awaits merge") {
 		t.Errorf("a merge hold should outrank the walk's generic hold:\n%s", e)
 	}
-	if e := entry("alpha/idle"); !strings.Contains(e, `<span class="status-label">Queued</span><span class="status-detail">behind #1</span>`) {
+	if e := entry("alpha/idle"); !strings.Contains(e, `title="waits behind alpha/first"><span class="dot dot-idle"></span><span class="status-label">Queued</span></span>`) {
 		t.Errorf("a stopped run in line should read Queued:\n%s", e)
+	}
+	if e := entry("alpha/parked"); !strings.Contains(e, `<span class="dot dot-warn"></span><span class="status-label">Needs you</span><span class="status-detail">stuck</span>`) {
+		t.Errorf("a stuck stopped head should read Needs you:\n%s", e)
 	}
 }
 
@@ -498,7 +505,7 @@ func TestDocketKeepsTheRunsOwnStatus(t *testing.T) {
 func TestDocketEntryIgnoresAChoreSharingItsSlug(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
 		{Ref: "alpha/first", State: "next"},
-		{Ref: "alpha/seed-twin", State: "held", Reason: "waits behind alpha/first"},
+		{Ref: "alpha/seed-twin", State: "queued", Reason: "waits behind alpha/first"},
 	}}}
 	now := time.Now()
 	rows := []dash.Row{

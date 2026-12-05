@@ -146,9 +146,9 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 	for _, scenario := range []string{"idea", "promoted", "partial promotion", "queued partial promotion", "removed partial promotion", "pushed", "queued", "undocketed", "unrecorded docket history", "ambiguous", "missing history", "unrelated"} {
 		t.Run(scenario, func(t *testing.T) {
 			root, md := reviewFixture(t)
-			docketRuns(t, root, "moe/work to:review blocks")
+			docketRuns(t, root, "moe/work")
 			commitReview(t, root, md, `{"status":"ready"}`)
-			want := "moe/work to:review blocks\n"
+			want := "moe/work\n"
 			owner := base
 			if scenario == "unrelated" {
 				seedGitHubProject(t, root, "beta")
@@ -176,8 +176,8 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 					owner = p.Run.ID
 				case "partial promotion", "queued partial promotion", "removed partial promotion":
 					if scenario != "partial promotion" {
-						line := "moe/" + base + " to:design blocks"
-						docketRuns(t, root, line, "moe/work to:review blocks")
+						line := "moe/" + base + ""
+						docketRuns(t, root, line, "moe/work")
 						if scenario == "queued partial promotion" {
 							want = line + "\n" + want
 						} else {
@@ -191,10 +191,10 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 				case "pushed":
 					setRunStatus(t, root, "moe", base, run.StatusPushed)
 				case "queued":
-					docketRuns(t, root, "moe/"+base+" to:design blocks", "moe/work to:review blocks")
-					want = "moe/" + base + " to:design blocks\n" + want
+					docketRuns(t, root, "moe/"+base+"", "moe/work")
+					want = "moe/" + base + "\n" + want
 				case "undocketed":
-					reviewChoreCommand(t, "docket", "add", "moe/"+base, "--to", "design")
+					reviewChoreCommand(t, "docket", "add", "moe/"+base)
 					reviewChoreCommand(t, "docket", "rm", "moe/"+base)
 				case "unrecorded docket history":
 					gittest.WriteAndCommit(t, root, docket.FileName, want+"moe/"+base+"\n", "Old unrecorded docket add")
@@ -251,7 +251,7 @@ func TestReviewDocketRemovalSurvivesPromotion(t *testing.T) {
 	const key = "moe/" + slug
 	seedIdea(t, root, "moe", slug)
 	commitReview(t, root, md, `{"status":"ready"}`)
-	reviewChoreCommand(t, "docket", "add", key, "--to", "design", "--blocks")
+	reviewChoreCommand(t, "docket", "add", key)
 	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: "+key)
 	reviewChoreCommand(t, "docket", "rm", key)
 	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: "+key)
@@ -285,7 +285,7 @@ func TestReviewChoreRefusesDanglingDocketEntries(t *testing.T) {
 	}
 	// Hand-edited entries can outlive missing metadata. The blank line
 	// also makes Rewrite report changed bytes without adding an entry.
-	body := "\nmoe/judged to:design blocks\nmoe/seed-digital-twin to:build\n"
+	body := "\nmoe/judged\nmoe/seed-digital-twin\n"
 	head := gittest.WriteAndCommit(t, root, docket.FileName, body, "operator docket edit")
 	var out bytes.Buffer
 	applyReviewChores(root, md, &out)
@@ -686,18 +686,17 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 				writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
 			}
 			if scenario == "removed before build" {
-				// One bounded ride settles design while the target is absent.
-				docketRuns(t, root, seed+" to:design")
-				t.Log(reviewChoreCommand(t, "docket", "ride"))
+				// One headless stage settles design while the target is absent.
+				t.Log(reviewChoreCommand(t, "--no-cooldown", "sdlc", "design", "--once", seed))
 				calls = readBootstrapCalls(t)
 				if !strings.Contains(calls, "turn seed-digital-twin/design") ||
 					strings.Contains(calls, "turn seed-digital-twin/build") {
-					t.Fatalf("bounded ride did not stop after design: %s", calls)
+					t.Fatalf("one stage did not stop after design: %s", calls)
 				}
 				reviewChoreCommand(t, "chore", "edit", "--once-if-missing", "new-target", seed)
 				reviewChoreCommand(t, "chore", "rm", seed)
 				writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
-				docketRuns(t, root, seed)
+				expectReviewDocket(t, root, seed+"\n")
 			}
 			reviewChoreCommand(t, "control", "pause", seed)
 			reviewChoreCommand(t, "docket", "ride")

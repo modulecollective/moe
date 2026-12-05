@@ -199,12 +199,14 @@ func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Ses
 		if err != nil {
 			return err
 		}
+		// Only the docket's head starts: an entry put above it since the
+		// walk holds it.
 		for _, entry := range entriesBefore {
 			if entry.Key() == current.Run {
 				break
 			}
-			if entry.Blocks && docketLeaves(sc, entry) == "" {
-				return fmt.Errorf("waits behind %s (blocks)", entry.Key())
+			if docketLeaves(sc, entry) == "" {
+				return fmt.Errorf("waits behind %s", entry.Key())
 			}
 		}
 		if md != nil {

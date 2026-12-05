@@ -13,15 +13,15 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-func TestParseReadsEntriesAndModifiers(t *testing.T) {
-	got, err := Parse([]byte("\nalpha/fix-it\n  beta/idea to:design blocks \n\ngamma/x blocks to:build\n"))
+func TestParseReadsOneReferencePerLine(t *testing.T) {
+	got, err := Parse([]byte("\nalpha/fix-it\n  beta/idea \n\ngamma/x\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []Entry{
 		{Project: "alpha", Slug: "fix-it", Line: 2},
-		{Project: "beta", Slug: "idea", To: "design", Blocks: true, Line: 3},
-		{Project: "gamma", Slug: "x", To: "build", Blocks: true, Line: 5},
+		{Project: "beta", Slug: "idea", Line: 3},
+		{Project: "gamma", Slug: "x", Line: 5},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", got)
@@ -31,7 +31,7 @@ func TestParseReadsEntriesAndModifiers(t *testing.T) {
 			t.Errorf("entry %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	if string(Format(got)) != "alpha/fix-it\nbeta/idea to:design blocks\ngamma/x to:build blocks\n" {
+	if string(Format(got)) != "alpha/fix-it\nbeta/idea\ngamma/x\n" {
 		t.Errorf("canonical form = %q", Format(got))
 	}
 }
@@ -39,13 +39,13 @@ func TestParseReadsEntriesAndModifiers(t *testing.T) {
 // Every refusal names its line, and is a refusal rather than a fault.
 func TestParseRefusalsNameTheLine(t *testing.T) {
 	for _, tc := range []struct{ body, line, why string }{
-		{"alpha/a\nalpha/b soon\n", "docket line 2 (alpha/b soon)", `unknown token "soon"`},
-		{"alpha/a to:design to:build\n", "docket line 1", `unknown token "to:build"`},
-		{"alpha/a blocks blocks\n", "docket line 1", `unknown token "blocks"`},
-		{"alpha/a to:\n", "docket line 1", `unknown token "to:"`},
+		{"alpha/a\nalpha/b soon\n", "docket line 2 (alpha/b soon)", `unexpected "soon" after the reference`},
+		// The retired modifiers are refused like any other word.
+		{"alpha/a to:design\n", "docket line 1", `unexpected "to:design"`},
+		{"alpha/a blocks\n", "docket line 1", `unexpected "blocks"`},
 		{"alpha\n", "docket line 1 (alpha)", "is not <project>/<slug>"},
 		{"Alpha/x\n", "docket line 1", "is not <project>/<slug>"},
-		{"alpha/a\n\nalpha/a blocks\n", "docket line 3", "duplicate of line 1"},
+		{"alpha/a\n\nalpha/a\n", "docket line 3", "duplicate of line 1"},
 	} {
 		_, err := Parse([]byte(tc.body))
 		if err == nil || !strings.Contains(err.Error(), tc.line) || !strings.Contains(err.Error(), tc.why) || !refusal.Is(err) {
@@ -74,7 +74,7 @@ func TestUpdateIsHashCheckedAndAtomic(t *testing.T) {
 	}
 	head := gittest.HeadSHA(t, root)
 	add := func(cur []Entry) ([]Entry, error) {
-		return append(cur, Entry{Project: "beta", Slug: "b", Blocks: true}), nil
+		return append(cur, Entry{Project: "beta", Slug: "b"}), nil
 	}
 
 	if _, err := Update(root, Change{Expect: "0000", Edit: add}); !errors.Is(err, ErrStale) || !refusal.Is(err) {
@@ -113,7 +113,7 @@ func TestUpdateIsHashCheckedAndAtomic(t *testing.T) {
 		t.Fatalf("write: %+v %v", res, err)
 	}
 	body, _ := os.ReadFile(filepath.Join(root, FileName))
-	if string(body) != "alpha/a\nbeta/b blocks\n" || res.Doc.Hash != Hash(body) {
+	if string(body) != "alpha/a\nbeta/b\n" || res.Doc.Hash != Hash(body) {
 		t.Fatalf("file = %q, result hash %s", body, res.Doc.Hash)
 	}
 	if subj := gittest.Output(t, root, "log", "-1", "--format=%s"); subj != "Docket: add beta/b" {
@@ -129,7 +129,7 @@ func TestUpdateIsHashCheckedAndAtomic(t *testing.T) {
 
 func TestRewriteRefusesUnreadableResult(t *testing.T) {
 	root := gittest.InitSeeded(t)
-	body := "alpha/idea to:design blocks\nalpha/destination\n"
+	body := "alpha/idea\nalpha/destination\n"
 	gittest.WriteAndCommit(t, root, FileName, body, "docket")
 	head := gittest.HeadSHA(t, root)
 	err := repolock.With(root, repolock.Options{Purpose: "rewrite-test"}, func() error {

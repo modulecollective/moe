@@ -20,24 +20,20 @@ import (
 // One resident server, real heartbeat children, real CLI docket ride and
 // stage orchestration, fake vendor binaries. The wrapper bypasses quota so
 // this regression spends no subscription reads or turns; selection and
-// vendor argv remain production. Each tick rides the next docketed run's
-// design stage; its to:design entry then leaves, so the next tick picks the
-// one behind it.
+// vendor argv remain production. Each tick rides the docketed run's design
+// stage, which parks at a blocked gate; the docket then names the next run.
 func TestAgentAndStylesheetReachHeartbeatWithoutRestart(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	gittest.WriteAndCommit(t, root, "bureaucracy.conf", "", "mark bureaucracy")
 	source := gittest.InitSeeded(t)
 	gittest.Run(t, root, "-c", "protocol.file.allow=always", "submodule", "add", "-b", "main", source, "projects/widget/src")
 	gittest.WriteAndCommit(t, root, "projects/widget/project.json", fmt.Sprintf(`{"id":"widget","submodule":"projects/widget/src","remote":%q,"default_branch":"main"}`, source), "register widget")
-	var entries []string
 	for i := 1; i <= 4; i++ {
 		id := fmt.Sprintf("d%d", i)
 		if _, err := run.New(root, "widget", run.Options{ID: id, Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Brief\n"}}); err != nil {
 			t.Fatal(err)
 		}
-		entries = append(entries, "widget/"+id+" to:design")
 	}
-	gittest.WriteAndCommit(t, root, docket.FileName, strings.Join(entries, "\n")+"\n", "docket")
 	binDir := t.TempDir()
 	realBin := filepath.Join(binDir, "real-moe")
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -63,7 +59,7 @@ done
 printf '%s %s\n' "${0##*/}" "$model" >> "$MOE_AGENT_TEST_LOG"
 canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
 test -n "$canvas"
-printf '# Design\n\n## Gate\n\n\x60\x60\x60json\n{"status":"ready"}\n\x60\x60\x60\n\n## Decision\n\nRidden.\n' > "$canvas"
+printf '# Design\n\n## Gate\n\n\x60\x60\x60json\n{"status":"blocked"}\n\x60\x60\x60\n\n## Decision\n\nRidden.\n' > "$canvas"
 case "$0" in
  */codex) printf '{"type":"thread.started","thread_id":"12345678-1234-4234-8234-123456789abc"}\n' ;;
  *) printf '{"type":"result","subtype":"success","session_id":"12345678-1234-4234-8234-123456789abc"}\n' ;;
@@ -90,8 +86,11 @@ esac
 		s.children.shutdown(ctx, io.Discard)
 	})
 	var previous *child
+	ticks := 0
 	tick := func(want string) {
 		t.Helper()
+		ticks++
+		gittest.WriteAndCommit(t, root, docket.FileName, fmt.Sprintf("widget/d%d\n", ticks), "docket the next run")
 		s.heartbeatTick()
 		c, ok := s.children.get("heartbeat:docket")
 		if !ok || c == previous {

@@ -118,11 +118,10 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	if p := w.Picked(); p == nil || p.Entry.Key() != "moe/"+fix || !p.Idea {
 		t.Fatalf("pick: %+v", w.Items)
 	}
-	if it := w.Items[1]; it.State != docketHeld || it.Reason != "waits behind moe/"+fix {
-		t.Fatalf("the project's other entry: %+v", it)
-	}
-	if it := w.Items[2]; it.State != docketEligible {
-		t.Fatalf("another project's entry: %+v", it)
+	for _, it := range w.Items[1:] {
+		if it.State != docketQueued || it.Reason != "waits behind moe/"+fix {
+			t.Fatalf("an entry below the fix: %+v", it)
+		}
 	}
 
 	// A second tick, a second failed workflow, a restart: nothing more.

@@ -50,8 +50,8 @@ func TestDocketAddRefusals(t *testing.T) {
 		{[]string{"moe/nope"}, "moe/nope: names no run or idea"},
 		{[]string{"moe/done-idea"}, "moe/done-idea: is a closed idea"},
 		{[]string{"moe/bet"}, "moe/bet: is a run of the intent workflow, which the machine does not ride"},
-		{[]string{"--to", "push", "moe/work"}, "to:push is not a sdlc stage before push"},
-		{[]string{"--to", "nonsense", "moe/spark"}, "to:nonsense is not a sdlc stage before push"},
+		{[]string{"--to", "design", "moe/work"}, "flag provided but not defined: -to"},
+		{[]string{"--blocks", "moe/work"}, "flag provided but not defined: -blocks"},
 		{[]string{"_cabinet/anything"}, "docket add:"},
 		{[]string{"nosuch/work"}, "nosuch"},
 	} {
@@ -70,8 +70,8 @@ func TestDocketAddRefusals(t *testing.T) {
 		trailers []string
 	}{
 		{[]string{"moe/work"}, []string{"MoE-Docket-Added: moe/work"}},
-		{[]string{"--to", "design", "moe/spark"}, []string{"MoE-Docket-Added: moe/spark"}},
-		{[]string{"--before", "moe/work", "--blocks", "moe/spark"}, nil},
+		{[]string{"moe/spark"}, []string{"MoE-Docket-Added: moe/spark"}},
+		{[]string{"--before", "moe/work", "moe/spark"}, nil},
 	} {
 		stdout.Reset()
 		if code := runDocketAdd(tc.args, &stdout, os.Stderr); code != 0 {
@@ -79,7 +79,7 @@ func TestDocketAddRefusals(t *testing.T) {
 		}
 		assertDocketTrailers(t, root, "HEAD", tc.trailers...)
 	}
-	if doc, _ := docket.Read(root); string(doc.Body) != "moe/spark blocks\nmoe/work\n" {
+	if doc, _ := docket.Read(root); string(doc.Body) != "moe/spark\nmoe/work\n" {
 		t.Fatalf("docket = %q", doc.Body)
 	}
 	if stdout.String() != "docket: moe/spark at 1 of 2\n" {
@@ -179,8 +179,9 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 	}
 	assertDocketTrailers(t, root, "HEAD")
 	head := gittest.HeadSHA(t, root)
-	// Up and Down left with their buttons: move is the one reorder.
-	for _, action := range []string{"up", "down", "bogus"} {
+	// Up and Down left with their buttons: move is the one reorder. Set
+	// left with the modifiers.
+	for _, action := range []string{"up", "down", "set", "bogus"} {
 		if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: action, Ref: "moe/a"}); err == nil || !refusal.Is(err) || !strings.Contains(err.Error(), "unknown action") {
 			t.Fatalf("%s: %v", action, err)
 		}
@@ -188,8 +189,8 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 	if err := editServeDocket(root, v.Hash, serve.DocketOp{Action: "rm", Ref: "moe/a"}); !errors.Is(err, docket.ErrStale) {
 		t.Fatalf("stale hash: %v", err)
 	}
-	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "set", Ref: "beta/c", To: "design"}); err == nil || !refusal.Is(err) || !strings.Contains(err.Error(), "beta/c is not on the docket") {
-		t.Fatalf("set on an absent entry: %v", err)
+	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "move", Ref: "beta/c"}); err == nil || !refusal.Is(err) || !strings.Contains(err.Error(), "beta/c is not on the docket") {
+		t.Fatalf("move of an absent entry: %v", err)
 	}
 	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "add", Ref: "beta/nope"}); err == nil || !strings.Contains(err.Error(), "names no run or idea") {
 		t.Fatalf("add of nothing: %v", err)
@@ -197,10 +198,10 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 	if gittest.HeadSHA(t, root) != head {
 		t.Fatal("a refused post committed")
 	}
-	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "add", Ref: "beta/c", To: "design", Blocks: true}); err != nil {
+	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "add", Ref: "beta/c"}); err != nil {
 		t.Fatal(err)
 	}
-	if doc, _ := docket.Read(root); string(doc.Body) != "moe/b\nmoe/a\nbeta/c to:design blocks\n" {
+	if doc, _ := docket.Read(root); string(doc.Body) != "moe/b\nmoe/a\nbeta/c\n" {
 		t.Fatalf("after add: %q", doc.Body)
 	}
 	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: beta/c")
@@ -234,7 +235,7 @@ func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 		t.Fatalf("edit buffer:\n%s\nwant:\n%s", buf, want)
 	}
 
-	edited := strings.NewReplacer("moe/a\n", "# moe/a\n", "# beta/spark\n", "beta/spark to:design\n", "# beta/c\n", "beta/c blocks\n").Replace(buf)
+	edited := strings.NewReplacer("moe/a\n", "# moe/a\n", "# beta/spark\n", "beta/spark\n", "# beta/c\n", "beta/c\n").Replace(buf)
 	seen := fakeChoreEditor(t, edited)
 	t.Chdir(root)
 	head := gittest.HeadSHA(t, root)
@@ -246,7 +247,7 @@ func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 		t.Fatalf("the editor was handed:\n%s", got)
 	}
 	after, _ := docket.Read(root)
-	if string(after.Body) != "moe/b\nbeta/c blocks\nbeta/spark to:design\n" {
+	if string(after.Body) != "moe/b\nbeta/c\nbeta/spark\n" {
 		t.Fatalf("after edit: %q", after.Body)
 	}
 	if n := gittest.Output(t, root, "rev-list", "--count", head+"..HEAD"); n != "1" {
@@ -262,9 +263,9 @@ func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 	}
 	for body, want := range map[string]string{
 		"moe/b\n_cabinet/old\n":      "docket line 2 (_cabinet/old)",
-		"moe/b to:push\n":            "docket line 1 (moe/b to:push): to:push is not a sdlc stage before push",
-		"moe/b\nmoe/b blocks\n":      "docket line 2 (moe/b blocks): duplicate of line 1",
-		"moe/b soon\n":               `unknown token "soon"`,
+		"moe/b to:design\n":          `docket line 1 (moe/b to:design): unexpected "to:design" after the reference`,
+		"moe/b\nmoe/b\n":             "docket line 2 (moe/b): duplicate of line 1",
+		"moe/b soon\n":               `unexpected "soon"`,
 		"moe/b\nbeta/nothing-here\n": "docket line 2 (beta/nothing-here): names no run or idea",
 	} {
 		fakeChoreEditor(t, body)

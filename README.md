@@ -59,7 +59,7 @@ moe docket add my-project/improve-import-errors
 ```
 
 Run `moe serve --dynamic` to arm the heartbeat. Every few minutes it checks
-the docket and can start one eligible entry. It can promote a picked idea and
+the docket and can start the entry at its top. It can promote a picked idea and
 carry the resulting run through its stages, subject to the docket's limits
 and the run's gates. Plain `moe serve` opens the web UI with the heartbeat
 unarmed. See [The docket](docs/workflows.md#docket) for order, limits and holds,

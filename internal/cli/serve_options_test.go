@@ -139,7 +139,7 @@ func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 	if board := get("/"); strings.Contains(board, `<section id="active"`) {
 		t.Errorf("the Board still renders Active beside the Docket")
 	}
-	for _, want := range []string{`<span class="status-label">Next</span>`, `<span class="status-label">Queued</span><span class="status-detail">behind #1</span>`} {
+	for _, want := range []string{`<span class="status-label">Next</span>`, `<span class="status-label">Queued</span></span>`} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("docket section lacks %s:\n%s", want, sec)
 		}

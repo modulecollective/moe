@@ -14,17 +14,19 @@ import (
 )
 
 // The walk is the docket's mechanical pick: no agent turn chooses what
-// starts. It reads the entries in order, drops what has left, and asks the
-// floor about the rest. The first entry that clears is the pick, except
-// that a CI repair on a docketed pushed run goes ahead of any ride.
+// starts. It reads the entries in order and drops what has left. The first
+// entry that stays is the head, and only the head starts: when the floor
+// clears it, it is the pick; while a stage of it runs, it is riding;
+// otherwise it is held and nothing starts until it moves. The docket is
+// one queue, across projects; it stops rather than look past a stuck head.
 
 // Docket entry states, as `moe docket`, the board and /serve print them.
 const (
-	docketNext     = "next"
-	docketRiding   = "riding"
-	docketEligible = "eligible"
-	docketHeld     = "held"
-	docketLeaving  = "leaving"
+	docketNext    = "next"
+	docketRiding  = "riding"
+	docketHeld    = "held"
+	docketQueued  = "queued"
+	docketLeaving = "leaving"
 )
 
 // docketItem is one entry's place in a walk.
@@ -68,41 +70,31 @@ func (w docketWalk) Leaving() []docketItem {
 	return out
 }
 
-// Summary is the walk's one-line verdict: the pick; else what is riding;
-// else that the docket is empty or that every entry is held. Each held
-// entry carries its own reason.
+// Summary is the walk's one-line verdict on its head: the pick, what is
+// riding, or why the docket is stopped. With no head the docket is empty.
 func (w docketWalk) Summary() string {
-	if p := w.Picked(); p != nil {
-		kind := "ride"
-		switch {
-		case p.Repair:
-			kind = "CI repair"
-		case p.Idea:
-			kind = "promote and ride"
-		}
-		return fmt.Sprintf("next: %s (%s)", p.Entry.Key(), kind)
-	}
-	live := 0
-	var riding []string
 	for _, it := range w.Items {
-		if it.State != docketLeaving {
-			live++
-		}
-		if it.State == docketRiding {
-			riding = append(riding, it.Entry.Key())
+		switch it.State {
+		case docketNext:
+			kind := "ride"
+			switch {
+			case it.Repair:
+				kind = "CI repair"
+			case it.Idea:
+				kind = "promote and ride"
+			}
+			return fmt.Sprintf("next: %s (%s)", it.Entry.Key(), kind)
+		case docketRiding:
+			return "riding: " + it.Entry.Key()
+		case docketHeld:
+			return "stopped at " + it.Entry.Key() + ": " + it.Reason
 		}
 	}
-	switch {
-	case live == 0:
-		return "the docket is empty"
-	case len(riding) > 0:
-		return "riding: " + strings.Join(riding, ", ")
-	}
-	return "every entry is held"
+	return "the docket is empty"
 }
 
 // walkDocket walks entries over the scan. prs is this walk's PR evidence
-// for pushed runs; a pushed entry without evidence is held. The scan learns
+// for pushed runs; a pushed head without evidence is held. The scan learns
 // which runs are docketed, which is the floor's docket admission.
 func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) docketWalk {
 	sc.docketed = map[string]bool{}
@@ -110,11 +102,7 @@ func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) dock
 		sc.docketed[e.Key()] = true
 	}
 	w := docketWalk{Pick: -1}
-	firstRide := -1
-	var present []docket.Entry
-	// ahead names, per item, the earlier entry of its project a pushed
-	// entry went ahead of.
-	ahead := map[int]string{}
+	head := ""
 	for _, e := range entries {
 		it := docketItem{Entry: e}
 		if why := docketLeaves(sc, e); why != "" {
@@ -125,71 +113,21 @@ func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) dock
 		md := sc.byKey[e.Key()]
 		it.Idea = md.Workflow == dash.IdeaWorkflow
 		it.Repair = md.Status == run.StatusPushed
-		switch {
-		case blockingAbove(present) != "":
-			it.State, it.Reason = docketHeld, "waits behind "+blockingAbove(present)+" (blocks)"
-		// A pushed entry does not wait for its project's order: the floor
-		// holds the project's other runs while its PR is open, so waiting
-		// here would hold both until the operator reordered.
-		case !it.Repair && projectAbove(present, e.Project) != "":
-			it.State, it.Reason = docketHeld, "waits behind "+projectAbove(present, e.Project)
-		default:
-			if it.Repair {
-				if above := projectAbove(present, e.Project); above != "" {
-					ahead[len(w.Items)] = above
-				}
-			}
+		if head != "" {
+			it.State, it.Reason = docketQueued, "waits behind "+head
+		} else {
+			head = e.Key()
 			it.State, it.Reason, it.RepairExhausted = docketEntryFloor(sc, md, prs)
-		}
-		present = append(present, e)
-		if it.State == docketEligible {
-			switch {
-			case it.Repair && w.Pick < 0:
+			if it.State == docketNext {
 				w.Pick = len(w.Items)
-			case !it.Repair && firstRide < 0:
-				firstRide = len(w.Items)
 			}
 		}
 		w.Items = append(w.Items, it)
 	}
-	if w.Pick < 0 {
-		w.Pick = firstRide
-	}
-	if w.Pick >= 0 {
-		w.Items[w.Pick].State, w.Items[w.Pick].Reason = docketNext, ""
-	}
-	for i := range w.Items {
-		if w.Items[i].State == docketEligible {
-			w.Items[i].Reason = "clears the floor; one start per tick"
-		}
-		if above := ahead[i]; above != "" && (w.Items[i].State == docketNext || w.Items[i].State == docketEligible) {
-			w.Items[i].Reason = "goes ahead of " + above + ": its open PR comes first in its project"
-		}
-	}
 	return w
 }
 
-// blockingAbove names the first earlier entry carrying blocks.
-func blockingAbove(present []docket.Entry) string {
-	for _, e := range present {
-		if e.Blocks {
-			return e.Key()
-		}
-	}
-	return ""
-}
-
-// projectAbove names the first earlier entry of the same project.
-func projectAbove(present []docket.Entry, projectID string) string {
-	for _, e := range present {
-		if e.Project == projectID {
-			return e.Key()
-		}
-	}
-	return ""
-}
-
-// docketEntryFloor asks the floor about one entry whose turn it is.
+// docketEntryFloor asks the floor about the head: next when it clears.
 func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (state, reason string, exhausted bool) {
 	key := md.Project + "/" + md.ID
 	switch {
@@ -197,7 +135,7 @@ func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (sta
 		if hold := ideaDocketHold(sc, md); hold != "" {
 			return docketHeld, hold, false
 		}
-		return docketEligible, "", false
+		return docketNext, "", false
 	case md.Status == run.StatusPushed:
 		p, ok := repairEvidence(prs, key)
 		if !ok {
@@ -212,7 +150,7 @@ func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (sta
 			}
 			return docketHeld, "is pushed; " + decision.hold, decision.exhausted
 		}
-		return docketEligible, "", false
+		return docketNext, "", false
 	}
 	if openSessionStage(sc.root, md) != "" || runOwnerHold(sc.local, md) != "" {
 		return docketRiding, "a stage is running", false
@@ -220,7 +158,7 @@ func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (sta
 	if hold := kickFloorHold(sc.root, key, sc); hold != "" {
 		return docketHeld, hold, false
 	}
-	return docketEligible, "", false
+	return docketNext, "", false
 }
 
 // ideaDocketHold is why a docketed idea cannot be promoted and ridden.
@@ -243,8 +181,8 @@ func ideaDocketHold(sc *boardScan, md *run.Metadata) string {
 }
 
 // docketLeaves says why an entry has left the docket, or "" while it
-// stays: its run merged or closed, its to: stage is satisfied, or its idea
-// was closed or promoted by hand. An entry naming nothing on the board
+// stays: its run merged or closed, or its idea was closed or promoted by
+// hand. An entry naming nothing on the board
 // leaves too: the run was removed.
 func docketLeaves(sc *boardScan, e docket.Entry) string {
 	md := sc.byKey[e.Key()]
@@ -264,45 +202,8 @@ func docketLeaves(sc *boardScan, e docket.Entry) string {
 	switch md.Status {
 	case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
 		return "its run is " + md.Status
-	case run.StatusPushed:
-		return ""
-	}
-	if e.To != "" && toSatisfied(sc, md, e.To) {
-		return "its to:" + e.To + " is satisfied"
 	}
 	return ""
-}
-
-// toSatisfied reports whether md's ride has done everything a to:<stage>
-// entry asked for: the workflow's next pending stage is past it, or it is
-// that stage and only waiting for an advance — its turn closed and its gate
-// passes.
-func toSatisfied(sc *boardScan, md *run.Metadata, to string) bool {
-	wf, err := LookupWorkflow(md.Workflow)
-	if err != nil {
-		return false
-	}
-	stages := wf.Stages()
-	toIdx := slices.Index(stages, to)
-	if toIdx < 0 {
-		return false
-	}
-	prog, err := wf.ProgressWithIndex(sc.root, md, sc.idx)
-	if err != nil {
-		return false
-	}
-	if prog.Kind == NextKindDone {
-		return true
-	}
-	at := slices.Index(stages, prog.Stage)
-	if at > toIdx {
-		return true
-	}
-	if at < toIdx || len(prog.GateProblems) > 0 {
-		return false
-	}
-	when, err := workTurnTime(sc.root, md.Project, md.ID, to, sc.idx)
-	return err == nil && !when.IsZero()
 }
 
 // stageDone reports whether stage holds a closed turn whose gate passes:

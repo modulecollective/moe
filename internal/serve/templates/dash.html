@@ -45,15 +45,9 @@
       <span class="docket-pos">{{.Pos}}</span>
       <div class="docket-main">
         <a class="slug" href="{{.URL}}">{{.Ref}}</a>
-        {{if .To}}<span class="badge">to:{{.To}}</span>{{end}}{{if .Blocks}}<span class="badge">blocks</span>{{end}}
         {{with .Row}}{{template "rowbody" .}}{{end}}
       </div>
       <span class="docket-actions">
-        <details class="slot"><summary class="btn small" title="Stop the ride after a stage, or hold every later entry until this one leaves">Modifiers</summary>
-          <form class="slot-menu slot-text" method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="set"><input type="hidden" name="ref" value="{{.Ref}}">
-            <label>to <input type="text" name="to" value="{{.To}}" placeholder="stage"></label>
-            <label><input type="checkbox" name="blocks" value="1"{{if .Blocks}} checked{{end}}> blocks</label>
-            <button class="btn primary small" type="submit">Set</button></form></details>
         <form method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="rm"><input type="hidden" name="ref" value="{{.Ref}}"><button class="btn small danger" type="submit" title="{{tip "undocket"}}">Undocket</button></form>
       </span>
     </li>{{end}}

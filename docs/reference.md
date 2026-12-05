@@ -103,10 +103,10 @@ recent journal activity in that project and workflow.
 - `moe project ci-repair-limit <id> [N|reset]` reads or sets how many automatic
   CI repairs each PR in the project may claim. See [CI repair
   limit](#ci-repair-limit).
-- `moe docket [list]`, `moe docket add <project>/<slug> [--to <stage>]
-  [--blocks] [--before <project>/<slug>]`, `moe docket rm <project>/<slug>` and
-  `moe docket edit` read and change the [docket](workflows.md#docket), the one
-  list of what the machine may start. `moe docket ride` walks it once and rides
+- `moe docket [list]`, `moe docket add <project>/<slug> [--before
+  <project>/<slug>]`, `moe docket rm <project>/<slug>` and `moe docket edit`
+  read and change the [docket](workflows.md#docket), the one list of what the
+  machine may start, worked strictly from the top. `moe docket ride` walks it once and rides
   the pick, the heartbeat's step by hand.
 - `moe project remove <id>` unregisters a project when no named workspaces
   remain.

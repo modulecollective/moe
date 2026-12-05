@@ -26,7 +26,7 @@ func readServeDocket(root string) (serve.DocketView, error) {
 	v := docketViewOf(doc, walkDocket(sc, doc.Entries, nil))
 	out := serve.DocketView{Hash: v.Hash}
 	for _, e := range v.Entries {
-		out.Entries = append(out.Entries, serve.DocketEntryView{Ref: e.Ref, To: e.To, Blocks: e.Blocks, State: e.State, Reason: e.Reason})
+		out.Entries = append(out.Entries, serve.DocketEntryView{Ref: e.Ref, State: e.State, Reason: e.Reason})
 	}
 	return out, nil
 }
@@ -39,7 +39,7 @@ func editServeDocket(root, expect string, op serve.DocketOp) error {
 		return refusal.Mark(err)
 	}
 	key := p + "/" + s
-	edit, subject, err := docketWebEdit(op, docket.Entry{Project: p, Slug: s, To: op.To, Blocks: op.Blocks})
+	edit, subject, err := docketWebEdit(op, docket.Entry{Project: p, Slug: s})
 	if err != nil {
 		return err
 	}
@@ -69,12 +69,6 @@ func docketWebEdit(op serve.DocketOp, e docket.Entry) (func([]docket.Entry) ([]d
 			}
 			return docketPlace(cur, moved, op.Before)
 		}, "Docket: move " + key, nil
-	case "set":
-		return func(cur []docket.Entry) ([]docket.Entry, error) {
-			i := docket.IndexOf(cur, key)
-			cur[i].To, cur[i].Blocks = e.To, e.Blocks
-			return cur, nil
-		}, "Docket: set " + e.String(), nil
 	}
 	return nil, "", refusal.Mark(fmt.Errorf("docket: unknown action %q", op.Action))
 }

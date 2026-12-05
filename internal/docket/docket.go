@@ -2,11 +2,11 @@
 // of the runs and ideas the machine may start. It lives at the bureaucracy
 // root beside overrides.json, one entry per line:
 //
-//	<project>/<slug> [to:<stage>] [blocks]
+//	<project>/<slug>
 //
-// The order is a preference the walker may depart from across projects; it
-// is strict inside one. Admission is what the file stores: nothing off it
-// is started by the clock.
+// The order is strict: the walker starts only the first entry, and while
+// that one cannot move, nothing below it starts. Admission is what the file
+// stores: nothing off it is started by the clock.
 //
 // Update is a locked, atomic replace shared by the CLI, web page, conversation
 // and walker. Rewrite folds edits into another journal commit under the same
@@ -35,13 +35,6 @@ import (
 // FileName is the docket's path relative to the bureaucracy root.
 const FileName = "docket.txt"
 
-// BlocksToken is the modifier that holds every later entry, in any
-// project, until this one leaves.
-const BlocksToken = "blocks"
-
-// toPrefix introduces the stage a ride stops after.
-const toPrefix = "to:"
-
 // ErrStale refuses a write whose caller read an older docket.
 var ErrStale = errors.New("docket changed since it was read; refresh and try again")
 
@@ -49,10 +42,6 @@ var ErrStale = errors.New("docket changed since it was read; refresh and try aga
 type Entry struct {
 	Project string
 	Slug    string
-	// To is the stage the ride stops after; "" rides to ship.
-	To string
-	// Blocks holds every later entry until this one leaves.
-	Blocks bool
 	// Line is the 1-based line the entry was parsed from; 0 for an entry
 	// built in memory. It names the line in a refusal.
 	Line int
@@ -62,16 +51,7 @@ type Entry struct {
 func (e Entry) Key() string { return e.Project + "/" + e.Slug }
 
 // String renders the entry's canonical line.
-func (e Entry) String() string {
-	s := e.Key()
-	if e.To != "" {
-		s += " " + toPrefix + e.To
-	}
-	if e.Blocks {
-		s += " " + BlocksToken
-	}
-	return s
-}
+func (e Entry) String() string { return e.Key() }
 
 // LineError names the line a refusal is about.
 type LineError struct {
@@ -101,9 +81,9 @@ func SplitRef(ref string) (projectID, slug string, err error) {
 	return p, s, nil
 }
 
-// Parse reads the docket's bytes. Blank lines are ignored; any other token,
-// a malformed reference or a duplicate refuses the whole file and names the
-// line. Whether a reference names live work is the caller's check.
+// Parse reads the docket's bytes. Blank lines are ignored; anything after
+// the reference, a malformed reference or a duplicate refuses the whole file
+// and names the line. Whether a reference names live work is the caller's check.
 func Parse(body []byte) ([]Entry, error) {
 	var out []Entry
 	seen := map[string]int{}
@@ -122,15 +102,8 @@ func Parse(body []byte) ([]Entry, error) {
 			return nil, bad("%v", err)
 		}
 		e := Entry{Project: p, Slug: s, Line: n}
-		for _, tok := range fields[1:] {
-			switch {
-			case tok == BlocksToken && !e.Blocks:
-				e.Blocks = true
-			case strings.HasPrefix(tok, toPrefix) && e.To == "" && len(tok) > len(toPrefix):
-				e.To = strings.TrimPrefix(tok, toPrefix)
-			default:
-				return nil, bad("unknown token %q (want to:<stage> or %s)", tok, BlocksToken)
-			}
+		if len(fields) > 1 {
+			return nil, bad("unexpected %q after the reference (one <project>/<slug> per line)", fields[1])
 		}
 		if first, dup := seen[e.Key()]; dup {
 			return nil, bad("duplicate of line %d", first)
@@ -204,8 +177,8 @@ type Change struct {
 	// Edit returns the new entries from the current ones. Returning the
 	// same entries is a no-op with no commit.
 	Edit func(current []Entry) ([]Entry, error)
-	// Check validates an entry that is new or changed in this write. An
-	// entry carried over unchanged is not re-checked, so a run that left
+	// Check validates an entry that is new in this write. An entry carried
+	// over is not re-checked, so a run that left
 	// between walks does not refuse an unrelated write.
 	Check func(Entry) error
 	// Subject is the commit subject; Trailers its trailer block (the
@@ -264,7 +237,7 @@ func UpdateLocked(root string, c Change) (Result, error) {
 			return Result{Doc: doc}, Refuse(e, "duplicate entry")
 		}
 		seen[e.Key()] = true
-		if prev, ok := old[e.Key()]; ok && prev.To == e.To && prev.Blocks == e.Blocks {
+		if _, ok := old[e.Key()]; ok {
 			continue
 		}
 		if c.Check != nil {

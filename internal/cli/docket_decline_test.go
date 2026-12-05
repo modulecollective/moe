@@ -18,8 +18,8 @@ import (
 
 // A CI repair that stopped at quota journals a deferral through record;
 // the walk and the repair's own re-ask hold it until the retry time, and
-// another project's entry is the pick.
-func TestQuotaDeferredRepairIsHeldAndOthersRide(t *testing.T) {
+// as the head it stops the docket: another project's entry waits.
+func TestQuotaDeferredRepairHoldsTheDocket(t *testing.T) {
 	root, p := pushedRepairFixture(t)
 	seedGitHubProject(t, root, "beta")
 	if _, err := run.New(root, "beta", run.Options{ID: "c", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# c\n"}}); err != nil {
@@ -39,8 +39,8 @@ func TestQuotaDeferredRepairIsHeldAndOthersRide(t *testing.T) {
 
 	sc := mustBoardScan(t, root)
 	w := walkDocket(sc, parseEntries(t, "moe/fix-ci\nbeta/c\n"), prs)
-	if w.Picked() == nil || w.Picked().Entry.Key() != "beta/c" {
-		t.Fatalf("pick after a deferred repair: %+v", w.Items)
+	if w.Picked() != nil || w.Items[0].State != docketHeld || w.Items[1].State != docketQueued {
+		t.Fatalf("a deferred repair at the head should stop the docket: %+v", w.Items)
 	}
 	if !strings.Contains(w.Items[0].Reason, "deferred for quota until") {
 		t.Fatalf("repair reason %q", w.Items[0].Reason)
@@ -93,18 +93,19 @@ func TestIdeaWithALiveRunBesideItIsHeld(t *testing.T) {
 		t.Fatalf("the declined idea is %s", md.Status)
 	}
 	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "beta/spark\nmoe/a\n"), nil)
-	if w.Picked() == nil || w.Picked().Entry.Key() != "moe/a" {
-		t.Fatalf("pick beside a declined idea: %+v", w.Items)
+	if w.Picked() != nil || w.Items[0].State != docketHeld || w.Items[1].State != docketQueued {
+		t.Fatalf("a declined idea at the head should stop the docket: %+v", w.Items)
 	}
 	if !strings.Contains(w.Items[0].Reason, "has a live run beside the idea") {
 		t.Fatalf("idea reason %q", w.Items[0].Reason)
 	}
 }
 
-// A pushed entry below an open entry of its project does not wait for
-// project order: the floor already holds the open entry on the PR, so
-// waiting would hold both. An earlier blocks entry still holds it.
-func TestPushedEntryGoesAheadOfItsProject(t *testing.T) {
+// A pushed entry waits its turn like any other: below an open entry of its
+// project, the open entry is the head and is held on the PR, so the docket
+// stops and says why, and the operator moves the pushed entry up. As the
+// head, a red PR is the repair pick; a green one awaits merge.
+func TestPushedEntryWaitsItsTurn(t *testing.T) {
 	root, p := pushedRepairFixture(t)
 	if _, err := run.New(root, "moe", run.Options{ID: "a", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# a\n"}}); err != nil {
 		t.Fatal(err)
@@ -118,12 +119,12 @@ func TestPushedEntryGoesAheadOfItsProject(t *testing.T) {
 		reasonA      string
 		reasonFix    string
 	}{
-		{"red PR: the repair goes ahead and the open run waits on it", "moe/a\nmoe/fix-ci\n", []ownedPRChecks{p},
-			"moe/fix-ci", "moe/fix-ci's PR", "goes ahead of moe/a: its open PR comes first in its project"},
-		{"an earlier blocks entry still holds it", "moe/a blocks\nmoe/fix-ci\n", []ownedPRChecks{p},
-			"", "moe/fix-ci's PR", "waits behind moe/a (blocks)"},
-		{"green PR: it reads as awaiting merge, not as waiting behind moe/a", "moe/a\nmoe/fix-ci\n", []ownedPRChecks{green},
-			"", "moe/fix-ci's PR", "awaits merge of " + repairURL},
+		{"below its project's open run, the head is stuck on the PR", "moe/a\nmoe/fix-ci\n", []ownedPRChecks{p},
+			"", "moe/fix-ci's PR", "waits behind moe/a"},
+		{"moved up, a red PR is the repair pick", "moe/fix-ci\nmoe/a\n", []ownedPRChecks{p},
+			"moe/fix-ci", "", "waits behind moe/fix-ci"},
+		{"moved up, a green PR awaits merge and holds the docket", "moe/fix-ci\nmoe/a\n", []ownedPRChecks{green},
+			"", "awaits merge of " + repairURL, "waits behind moe/fix-ci"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := walkDocket(mustBoardScan(t, root), parseEntries(t, tc.docket), tc.prs)

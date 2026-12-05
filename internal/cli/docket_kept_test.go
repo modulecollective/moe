@@ -21,8 +21,9 @@ import (
 const heldPRURL = "https://github.com/owner/repo/pull/75"
 
 // While one of a project's runs has an open PR, the project's other docket
-// entries, runs and ideas alike, wait on it; another project rides. The
-// ride's re-ask gives the same answer. The PR merging releases them.
+// entries, runs and ideas alike, wait on it, and as the head it stops the
+// docket: another project's entry below does not ride. The ride's re-ask
+// gives the same answer. The PR merging releases them.
 func TestOpenPRHoldsItsProjectsDocketEntries(t *testing.T) {
 	root := walkBoard(t)
 	stages := stubOpenSdlcStage(t, nil)
@@ -34,13 +35,13 @@ func TestOpenPRHoldsItsProjectsDocketEntries(t *testing.T) {
 
 	for _, body := range []string{"beta/c\nmoe/a\n", "beta/spark\nmoe/a\n"} {
 		w := walkDocket(mustBoardScan(t, root), parseEntries(t, body), nil)
-		if p := w.Picked(); p == nil || p.Entry.Key() != "moe/a" || w.Items[0].State != docketHeld || w.Items[0].Reason != want {
+		if w.Picked() != nil || w.Items[0].State != docketHeld || w.Items[0].Reason != want || w.Items[1].State != docketQueued {
 			t.Fatalf("%q: %+v", body, w.Items)
 		}
 	}
 	docketRuns(t, root, "beta/c", "moe/a")
 	var stderr bytes.Buffer
-	if code := rideDocketEntry(root, "beta/c", "", io.Discard, &stderr); code != 0 || !strings.Contains(stderr.String(), "beta/c "+want) || len(*stages) != 0 {
+	if code := rideDocketEntry(root, "beta/c", io.Discard, &stderr); code != 0 || !strings.Contains(stderr.String(), "beta/c "+want) || len(*stages) != 0 {
 		t.Fatalf("the ride's re-ask: exit %d, stages %v, %s", code, kickStages(*stages), &stderr)
 	}
 

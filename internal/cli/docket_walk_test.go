@@ -48,10 +48,9 @@ func parseEntries(t *testing.T, body string) []docket.Entry {
 	return entries
 }
 
-// The walk as a table over docket and board: project order holds, a held
-// head stalls only its project, blocks stops everything below it in every
-// project, moving an entry above a stalled one makes it eligible, and an
-// empty docket picks nothing.
+// The walk as a table over docket and board: only the head starts; a
+// stuck head stops every entry below it, in any project; moving an entry
+// above a stuck one makes it the pick; an empty docket picks nothing.
 func TestDocketWalkTable(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -62,28 +61,21 @@ func TestDocketWalkTable(t *testing.T) {
 		reason map[string]string
 	}{
 		{name: "empty docket", docket: "", pick: ""},
-		{name: "first entry rides; its project waits; the other project is eligible",
+		{name: "the head rides; every other entry is queued behind it",
 			docket: "moe/a\nmoe/b\nbeta/c\n", pick: "moe/a",
-			states: map[string]string{"moe/b": docketHeld, "beta/c": docketEligible},
-			reason: map[string]string{"moe/b": "waits behind moe/a", "beta/c": "one start per tick"}},
-		{name: "a held head stalls only its project",
-			docket: "moe/a\nmoe/b\nbeta/c\n", held: []string{"moe/a"}, pick: "beta/c",
-			states: map[string]string{"moe/a": docketHeld, "moe/b": docketHeld},
-			reason: map[string]string{"moe/a": "held by the operator", "moe/b": "waits behind moe/a"}},
-		{name: "blocks stops everything below it in every project",
-			docket: "moe/a blocks\nbeta/c\nmoe/b\n", held: []string{"moe/a"}, pick: "",
-			states: map[string]string{"moe/a": docketHeld, "beta/c": docketHeld, "moe/b": docketHeld},
-			reason: map[string]string{"beta/c": "waits behind moe/a (blocks)"}},
-		{name: "an eligible blocks entry is the pick and still holds the rest",
-			docket: "moe/a blocks\nbeta/c\n", pick: "moe/a",
-			states: map[string]string{"beta/c": docketHeld}},
-		{name: "moved above a stalled entry it rides",
-			docket: "beta/c\nmoe/a blocks\nmoe/b\n", held: []string{"moe/a"}, pick: "beta/c",
-			states: map[string]string{"moe/a": docketHeld, "moe/b": docketHeld}},
-		{name: "a second project's head is not held by the first's second entry",
-			docket: "moe/a\nbeta/c\nbeta/d\nmoe/b\n", held: []string{"moe/a", "beta/c"}, pick: "",
-			states: map[string]string{"beta/d": docketHeld, "moe/b": docketHeld},
-			reason: map[string]string{"beta/d": "waits behind beta/c", "moe/b": "waits behind moe/a"}},
+			states: map[string]string{"moe/b": docketQueued, "beta/c": docketQueued},
+			reason: map[string]string{"moe/b": "waits behind moe/a", "beta/c": "waits behind moe/a"}},
+		{name: "a stuck head stops the docket, other projects too",
+			docket: "moe/a\nmoe/b\nbeta/c\n", held: []string{"moe/a"}, pick: "",
+			states: map[string]string{"moe/a": docketHeld, "moe/b": docketQueued, "beta/c": docketQueued},
+			reason: map[string]string{"moe/a": "held by the operator", "beta/c": "waits behind moe/a"}},
+		{name: "moved above a stuck entry it rides",
+			docket: "beta/c\nmoe/a\nmoe/b\n", held: []string{"moe/a"}, pick: "beta/c",
+			states: map[string]string{"moe/a": docketQueued, "moe/b": docketQueued},
+			reason: map[string]string{"moe/a": "waits behind beta/c"}},
+		{name: "entries that left do not count as the head",
+			docket: "moe/gone\nbeta/c\n", pick: "beta/c",
+			states: map[string]string{"moe/gone": docketLeaving}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := walkBoard(t)
@@ -115,25 +107,23 @@ func TestDocketWalkTable(t *testing.T) {
 	}
 }
 
-// The summary names the pick; else what rides; else that the docket is
-// empty or every entry held. It never reads as a fault while a ride is in
-// flight.
+// The summary speaks for the head: the pick, what rides, or why the docket
+// is stopped. It never reads as a fault while a ride is in flight.
 func TestDocketWalkSummary(t *testing.T) {
-	item := func(key, state string) docketItem {
+	item := func(key, state, reason string) docketItem {
 		p, s, _ := strings.Cut(key, "/")
-		return docketItem{Entry: docket.Entry{Project: p, Slug: s}, State: state}
+		return docketItem{Entry: docket.Entry{Project: p, Slug: s}, State: state, Reason: reason}
 	}
 	for _, tc := range []struct {
 		name string
 		w    docketWalk
 		want string
 	}{
-		{"a pick", docketWalk{Items: []docketItem{item("p/a", docketNext), item("q/b", docketEligible)}, Pick: 0}, "next: p/a (ride)"},
+		{"a pick", docketWalk{Items: []docketItem{item("p/a", docketNext, ""), item("q/b", docketQueued, "waits behind p/a")}, Pick: 0}, "next: p/a (ride)"},
 		{"no entries", docketWalk{Pick: -1}, "the docket is empty"},
-		{"only leaving entries", docketWalk{Items: []docketItem{item("p/a", docketLeaving)}, Pick: -1}, "the docket is empty"},
-		{"one riding, others held", docketWalk{Items: []docketItem{item("p/a", docketRiding), item("p/c", docketHeld), item("q/d", docketHeld)}, Pick: -1}, "riding: p/a"},
-		{"two riding", docketWalk{Items: []docketItem{item("p/a", docketRiding), item("p/c", docketHeld), item("q/b", docketRiding)}, Pick: -1}, "riding: p/a, q/b"},
-		{"only held", docketWalk{Items: []docketItem{item("p/a", docketHeld), item("q/b", docketHeld), item("r/c", docketLeaving)}, Pick: -1}, "every entry is held"},
+		{"only leaving entries", docketWalk{Items: []docketItem{item("p/a", docketLeaving, "its run is merged")}, Pick: -1}, "the docket is empty"},
+		{"the head riding", docketWalk{Items: []docketItem{item("r/c", docketLeaving, "its run is merged"), item("p/a", docketRiding, "a stage is running"), item("q/d", docketQueued, "waits behind p/a")}, Pick: -1}, "riding: p/a"},
+		{"the head stuck", docketWalk{Items: []docketItem{item("p/a", docketHeld, "is held — paused"), item("q/b", docketQueued, "waits behind p/a")}, Pick: -1}, "stopped at p/a: is held — paused"},
 	} {
 		if got := tc.w.Summary(); got != tc.want {
 			t.Errorf("%s: summary %q, want %q", tc.name, got, tc.want)
@@ -159,9 +149,9 @@ func TestDocketIsTheAdmission(t *testing.T) {
 	}
 }
 
-// Entries leave when their run merges or closes, when their to: is
-// satisfied, when their idea closes or is promoted by hand, and when they
-// name nothing. A pushed, unmerged run stays and holds its project.
+// Entries leave when their run merges or closes, when their idea closes or
+// is promoted by hand, and when they name nothing. A pushed, unmerged run
+// stays, and as the head it holds the docket until its PR merges.
 func TestDocketEntriesLeave(t *testing.T) {
 	root := walkBoard(t)
 	setRunStatus(t, root, "moe", "a", run.StatusMerged)
@@ -196,8 +186,8 @@ func TestDocketEntriesLeave(t *testing.T) {
 	if it := byKey["beta/c"]; it.State != docketHeld || !strings.Contains(it.Reason, "awaits merge") {
 		t.Errorf("pushed run: %+v", it)
 	}
-	if it := byKey["beta/d"]; it.State != docketHeld || it.Reason != "waits behind beta/c" {
-		t.Errorf("the pushed run does not hold its project: %+v", it)
+	if it := byKey["beta/d"]; it.State != docketQueued || it.Reason != "waits behind beta/c" {
+		t.Errorf("the pushed head does not hold the docket: %+v", it)
 	}
 
 	// dropLeftEntries removes exactly the leaving ones, in one commit.
@@ -214,33 +204,6 @@ func TestDocketEntriesLeave(t *testing.T) {
 	doc, _ := docket.Read(root)
 	if string(doc.Body) != "beta/c\nbeta/d\nbeta/open-idea\n" {
 		t.Fatalf("after drop: %q", doc.Body)
-	}
-}
-
-// to:design stops the ride after design. The entry leaves once a design
-// turn closed with a passing gate; a blocked design keeps it, parked.
-func TestDocketToDesignLeavesOnlyWhenDesignIsSatisfied(t *testing.T) {
-	root, stages, _ := kickFixture(t)
-	groomFixture(t, root, "brief")
-	docketRuns(t, root, "moe/brief to:design")
-	if code := docketRide(root, io.Discard, io.Discard); code != 0 {
-		t.Fatalf("ride exit %d", code)
-	}
-	if got := kickStages(*stages); strings.Join(got, ",") != "brief:design" {
-		t.Fatalf("to:design rode %v", got)
-	}
-	entries := parseEntries(t, "moe/brief to:design\n")
-
-	commitDesignTurn(t, root, "moe", "brief", blockedDesignGate("Waiting on the operator."), "", time.Now())
-	w := walkDocket(mustBoardScan(t, root), entries, nil)
-	if it := w.Items[0]; it.State != docketHeld || !strings.Contains(it.Reason, "parked at its design gate") {
-		t.Fatalf("blocked design: %+v", it)
-	}
-
-	commitDesignTurn(t, root, "moe", "brief", readyDesign, "", time.Now().Add(time.Second))
-	w = walkDocket(mustBoardScan(t, root), entries, nil)
-	if it := w.Items[0]; it.State != docketLeaving || it.Reason != "its to:design is satisfied" {
-		t.Fatalf("ready design: %+v", it)
 	}
 }
 
@@ -341,9 +304,9 @@ func TestDocketGateParkReleaseFollowsJournalOrder(t *testing.T) {
 	}
 }
 
-// A quota-deferred run is held until its retry time; a later entry in
-// another project rides meanwhile.
-func TestDocketQuotaWaitHoldsOnlyItsRun(t *testing.T) {
+// A quota-deferred head is held until its retry time, and the docket waits
+// for it: a later entry in another project does not ride meanwhile.
+func TestDocketQuotaWaitHoldsTheDocket(t *testing.T) {
 	root := walkBoard(t)
 	payload, err := json.Marshal(run.QuotaRetry{Project: "moe", Token: "moe/a", NotBefore: time.Now().Add(time.Hour).UTC(),
 		Targets: []run.QuotaTarget{{Project: "moe", Run: "a", Stage: "design", Backend: "codex", Reason: "spent"}}})
@@ -352,7 +315,7 @@ func TestDocketQuotaWaitHoldsOnlyItsRun(t *testing.T) {
 	}
 	gittest.Run(t, root, "commit", "--allow-empty", "-m", "quota retry\n\n"+trailers.Block{Project: "moe", Consent: "dynamic", QuotaRetry: string(payload)}.String())
 	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/a\nbeta/c\n"), nil)
-	if w.Picked() == nil || w.Picked().Entry.Key() != "beta/c" || !strings.Contains(w.Items[0].Reason, "deferred for quota until") {
+	if w.Picked() != nil || w.Items[0].State != docketHeld || !strings.Contains(w.Items[0].Reason, "deferred for quota until") || w.Items[1].State != docketQueued {
 		t.Fatalf("quota wait: %+v", w.Items)
 	}
 }
@@ -364,7 +327,7 @@ func TestDocketPromotesAPickedIdea(t *testing.T) {
 	root, stages, _ := kickFixture(t)
 	seedIdea(t, root, "moe", "spark")
 	seedIdea(t, root, "moe", "later")
-	docketRuns(t, root, "moe/spark to:design", "moe/later")
+	docketRuns(t, root, "moe/spark", "moe/later")
 	if code := docketRide(root, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("ride exit %d", code)
 	}
@@ -373,7 +336,7 @@ func TestDocketPromotesAPickedIdea(t *testing.T) {
 		t.Fatalf("idea status %s", idea.Status)
 	}
 	doc, _ := docket.Read(root)
-	if len(doc.Entries) != 2 || doc.Entries[0].Project != "moe" || doc.Entries[0].Slug == "spark" || doc.Entries[0].To != "design" {
+	if len(doc.Entries) != 2 || doc.Entries[0].Project != "moe" || doc.Entries[0].Slug == "spark" {
 		t.Fatalf("entry not rewritten to the run: %q", doc.Body)
 	}
 	promoted := mustLoad(t, root, "moe", doc.Entries[0].Slug)
@@ -385,7 +348,7 @@ func TestDocketPromotesAPickedIdea(t *testing.T) {
 	}
 	promotion := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
 	assertDocketTrailers(t, root, promotion, "MoE-Docket-Added: moe/"+promoted.ID, "MoE-Docket-Removed: moe/spark")
-	if got := kickStages(*stages); len(got) != 1 || got[0] != promoted.ID+":design" {
+	if got := kickStages(*stages); len(got) == 0 || got[0] != promoted.ID+":design" {
 		t.Fatalf("rode %v", got)
 	}
 
