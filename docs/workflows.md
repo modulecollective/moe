@@ -793,11 +793,11 @@ or closed PR's run is reconciled on the tick that sees it, with
 `MoE-Consent: dynamic` on its terminal commit and no agent turn; run `moe sync`
 for immediate reconciliation.
 
-For a pushed run on the docket, the walk can pick a **CI repair** ahead of any
-ride. A completed failure, timeout or cancellation qualifies, even when GitHub
-gives no cancellation reason. Pending, green or unavailable checks do not
-nominate repair. An unused operator input can also admit a follow-up on a readable
-open PR and reaches build through the run's input channel.
+For a pushed run at the head of the docket, the walk's pick is a **CI repair**.
+A completed failure, timeout or cancellation qualifies, even when GitHub gives
+no cancellation reason. Pending, green or unavailable checks do not nominate
+repair. An unused operator input can also admit a follow-up on a readable open
+PR and reaches build through the run's input channel.
 
 Each PR gets three automatic failure-driven claims; the allowance is fixed.
 Claims count across new heads, workflow reruns, green intervals, restarts and
