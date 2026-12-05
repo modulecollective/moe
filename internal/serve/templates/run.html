@@ -52,9 +52,7 @@
 
 {{define "run_inputs"}}{{if .Inputs.Any}}<section id="run-inputs" data-live>
   <div class="section-head"><h2>Input</h2></div>
-  {{if .Inputs.Entries}}<ul class="plain-list">
-    {{range .Inputs.Entries}}<li>{{if .Question}}<span class="input-asked{{if .Open}} input-open{{end}}"><span class="input-asked-label">Asked</span> {{.Question}}</span>{{end}}{{with .Text}}<span class="prose-note">{{.}}</span>{{end}}<span class="badge">{{.State}}</span></li>{{end}}
-  </ul>{{end}}
+  {{if .Inputs.Entries}}<ul class="rows rows-stacked">{{range .Inputs.Entries}}{{template "inputentry" .}}{{end}}</ul>{{end}}
   {{with .Inputs.Form}}{{template "inputform" .}}{{end}}
 </section>{{end}}{{end}}
 

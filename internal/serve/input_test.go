@@ -151,6 +151,10 @@ func TestInputPageListsEveryInputGivenPendingOrRead(t *testing.T) {
 	if n := strings.Count(sent, "Ship behind the flag."); n != 1 {
 		t.Errorf("unsolicited input should show its text once, got %d", n)
 	}
+	// Each row says when it was given, from its own input commit.
+	if n := strings.Count(sent, `<time title="`); n != 3 {
+		t.Errorf("want a time on each of the 3 rows, got %d:\n%s", n, sent)
+	}
 }
 
 func TestInputQueueEmptyState(t *testing.T) {
@@ -346,7 +350,7 @@ func TestRunPageSeparatesQuestionFromAnswerHint(t *testing.T) {
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	section := htmlSection(t, getBody(t, s, "/run/alpha/fix-it"), `<section id="run-inputs"`, "</section>")
-	if !strings.Contains(section, `<span class="input-asked input-open"><span class="input-asked-label">Asked</span> `+question+`</span>`) {
+	if !strings.Contains(section, `<span class="note input-asked input-open"><span class="input-asked-label">Asked</span> `+question+`</span>`) {
 		t.Errorf("open question should carry the open class:\n%s", section)
 	}
 	if n := strings.Count(section, spentHint); n != 1 {
@@ -421,7 +425,7 @@ func TestRunInputsSitAboveCanvasesAndMarkTheQuestion(t *testing.T) {
 	}
 	section := htmlSection(t, body, `<section id="run-inputs"`, "</section>")
 	var answered, note string
-	for _, li := range strings.Split(section, "<li>")[1:] {
+	for _, li := range strings.Split(section, `<li class="row input-entry">`)[1:] {
 		switch {
 		case strings.Contains(li, "Keep the old flag."):
 			answered = li
@@ -429,10 +433,11 @@ func TestRunInputsSitAboveCanvasesAndMarkTheQuestion(t *testing.T) {
 			note = li
 		}
 	}
-	if !strings.Contains(answered, `<span class="input-asked"><span class="input-asked-label">Asked</span> Which compatibility policy?</span>`) ||
-		!strings.Contains(answered, `<span class="prose-note">Keep the old flag.</span>`) {
-		t.Errorf("answered entry should label the question and keep the reply plain: %s", answered)
-	}
+	// The run page draws the same row as /input: badge and when, then the
+	// question it answered, then the input.
+	assertInOrder(t, "answered entry", answered, `<span class="badge badge-mark">Pending</span>`, `<time title="`,
+		`<span class="note input-asked"><span class="input-asked-label">Asked</span> Which compatibility policy?</span>`,
+		`<span class="note input-sent">Keep the old flag.</span>`)
 	if note == "" || strings.Contains(note, "Asked") || strings.Contains(note, "input-asked") {
 		t.Errorf("an operator note has no question label: %q", note)
 	}

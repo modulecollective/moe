@@ -44,6 +44,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
@@ -692,6 +693,10 @@ func Scan(root, projectFilter string) ([]Waiting, []error) {
 // run including terminal ones, newest first: unsolicited input and
 // answers alike, pending or delivered. Unanswered questions are not input
 // and stay out. projectFilter and malformed records behave as in Scan.
+//
+// When is the time the input was given (EntryTimes). An entry with no
+// such commit (written by hand, or carried from an idea) keeps its
+// record's last activity.
 func History(root, projectFilter string) ([]Waiting, []error) {
 	out, errs := scan(root, projectFilter, func(_ *run.Metadata, f File) []Entry {
 		var given []Entry
@@ -702,8 +707,52 @@ func History(root, projectFilter string) ([]Waiting, []error) {
 		}
 		return given
 	})
+	at, err := EntryTimes(root)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	for i, w := range out {
+		if t, ok := at[fmt.Sprintf("%s/%s#%d", w.Project, w.Run, w.Entry.ID)]; ok {
+			out[i].When = t
+		}
+	}
 	sort.SliceStable(out, func(i, j int) bool { return waitingBefore(out[j], out[i]) })
 	return out, errs
+}
+
+// EntryTimes maps each entry reference ("<project>/<run>#<id>") to the
+// time of its latest write, from one log over the input trailers: when it
+// was given (added, or answered), else when it was withdrawn or asked.
+// paths narrows the log, e.g. to one run's record (Path).
+func EntryTimes(root string, paths ...string) (map[string]time.Time, error) {
+	args := []string{"log", "-E", "--grep=^MoE-Input-(Added|Answered|Asked|Withdrawn): ",
+		"--format=%ct%x00%(trailers:key=MoE-Input-Added,valueonly)%x00%(trailers:key=MoE-Input-Answered,valueonly)%x00%(trailers:key=MoE-Input-Withdrawn,valueonly)%x00%(trailers:key=MoE-Input-Asked,valueonly)%x1e"}
+	if len(paths) > 0 {
+		args = append(append(args, "--"), paths...)
+	}
+	out, err := git.Output(root, args...)
+	if err != nil {
+		return nil, fmt.Errorf("input: read input times: %w", err)
+	}
+	at := map[string]time.Time{}
+	for _, rec := range strings.Split(out, "\x1e") {
+		fields := strings.Split(strings.TrimSpace(rec), "\x00")
+		if len(fields) != 5 {
+			continue
+		}
+		epoch, err := strconv.ParseInt(fields[0], 10, 64)
+		if err != nil {
+			continue
+		}
+		for _, ref := range fields[1:] {
+			if ref = strings.TrimSpace(ref); ref != "" {
+				if _, seen := at[ref]; !seen {
+					at[ref] = time.Unix(epoch, 0).UTC()
+				}
+			}
+		}
+	}
+	return at, nil
 }
 
 // scan is Scan's and History's walk: every run's record, keep's entries.

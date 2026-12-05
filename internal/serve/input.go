@@ -15,10 +15,12 @@ package serve
 
 import (
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -32,7 +34,7 @@ type inputQueueVM struct {
 	// hub; empty is the board-wide view.
 	Project string
 	Asked   []openPingVM
-	Given   []pendingVM
+	Given   []inputEntryVM
 }
 
 // inputFormVM is a run's one input box, on its page and under each run
@@ -56,18 +58,35 @@ type openPingVM struct {
 	Question template.HTML
 }
 
-// pendingVM is one piece of input the operator has given, listed
-// read-only. Question is set when it answered one, so the row reads like
-// the run page's history: what was asked, then what was sent. Both carry
-// `backtick` spans as <code>. State is the run page's badge word (Pending,
-// or Read at <stage>); Read mutes it.
-type pendingVM struct {
-	ID       string
-	URL      string
-	Question template.HTML
-	Text     template.HTML
-	State    string
-	Read     bool
+// inputEntryVM is one entry in an input history, drawn by the shared
+// "inputentry" row on the run page and /input. URL and RunID are set on
+// /input, where rows from many runs mix. Question is set when the entry
+// asked one, Text when input was given; both carry `backtick` spans as
+// <code>. State is the badge word; Attention marks the ones still owed
+// (Pending, Unanswered). When is the entry's latest write
+// (input.EntryTimes).
+type inputEntryVM struct {
+	RunID     string
+	URL       string
+	Question  template.HTML
+	Text      template.HTML
+	Open      bool
+	State     string
+	Attention bool
+	WhenText  string
+	WhenTitle string
+}
+
+func newInputEntry(e input.Entry, at time.Time) inputEntryVM {
+	vm := inputEntryVM{
+		Question:  codeSpansHTML(e.Question),
+		Text:      codeSpansHTML(e.Text),
+		Open:      e.Open(),
+		State:     entryState(e),
+		Attention: e.Open() || e.Pending(),
+	}
+	vm.WhenText, vm.WhenTitle = relTime(time.Now(), at)
+	return vm
 }
 
 func newOpenPing(projectID, slug string, e input.Entry) openPingVM {
@@ -102,14 +121,9 @@ func (s *Server) handleInputQueue(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, wt := range given {
-		vm.Given = append(vm.Given, pendingVM{
-			ID:       wt.Project + "/" + wt.Run,
-			URL:      "/run/" + wt.Project + "/" + wt.Run,
-			Question: codeSpansHTML(wt.Entry.Question),
-			Text:     codeSpansHTML(wt.Entry.Text),
-			State:    entryState(wt.Entry),
-			Read:     wt.Entry.Delivered(),
-		})
+		row := newInputEntry(wt.Entry, wt.When)
+		row.RunID, row.URL = wt.Project+"/"+wt.Run, "/run/"+wt.Project+"/"+wt.Run
+		vm.Given = append(vm.Given, row)
 	}
 
 	meta := pageMeta{Title: "Input", Current: "input"}
@@ -194,7 +208,7 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 // delivery markers, the open question's reply box, and — while the run
 // is live — a box for an unprompted note.
 type runInputsVM struct {
-	Entries []runInputVM
+	Entries []inputEntryVM
 	// Form is the input box, nil on a terminal run, which keeps its history
 	// and loses the form: there is no next turn to deliver to.
 	Form *inputFormVM
@@ -202,17 +216,6 @@ type runInputsVM struct {
 
 // Any reports whether the section has anything to render at all.
 func (v runInputsVM) Any() bool { return len(v.Entries) > 0 || v.Form != nil }
-
-type runInputVM struct {
-	// Question is empty on an operator note.
-	Question string
-	// Open marks the question still awaiting the operator, which reads at
-	// body weight; answered and withdrawn ones stay muted.
-	Open bool
-	Text string
-	// State is the status displayed on the history badge.
-	State string
-}
 
 // gatherRunInputs reads a run's input history for its page. A run with
 // no record and no next turn — nearly all of them — renders no section.
@@ -228,13 +231,14 @@ func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runIn
 		s.logf("run inputs %s/%s: %v", projectID, slug, err)
 		return vm
 	}
+	var at map[string]time.Time
+	if len(f.Notes) > 0 {
+		if at, err = input.EntryTimes(s.opts.Root, input.Path(projectID, slug)); err != nil {
+			s.logf("run inputs %s/%s: %v", projectID, slug, err)
+		}
+	}
 	for _, e := range f.Notes {
-		vm.Entries = append(vm.Entries, runInputVM{
-			Question: e.Question,
-			Open:     e.Open(),
-			Text:     e.Text,
-			State:    entryState(e),
-		})
+		vm.Entries = append(vm.Entries, newInputEntry(e, at[fmt.Sprintf("%s/%s#%d", projectID, slug, e.ID)]))
 		if e.Open() && vm.Form != nil {
 			vm.Form.Hint = e.AnswerHint()
 		}

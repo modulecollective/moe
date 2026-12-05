@@ -14,7 +14,7 @@
 </section>{{end}}
 {{define "input_sent"}}<section id="sent" data-live>
   <div class="section-head"><h2>Given{{if .Given}}<span class="n">{{len .Given}}</span>{{end}}</h2></div>
-  {{if .Given}}<ul class="rows rows-stacked">{{range .Given}}<li class="row"><a class="slug" href="{{.URL}}">{{.ID}}</a><span class="badge{{if not .Read}} badge-mark{{end}}">{{.State}}</span>{{with .Question}}<span class="note input-asked"><span class="input-asked-label">Asked</span> {{.}}</span>{{end}}<span class="note input-sent">{{.Text}}</span></li>{{end}}</ul>
+  {{if .Given}}<ul class="rows rows-stacked">{{range .Given}}{{template "inputentry" .}}{{end}}</ul>
   {{else}}<p class="empty">No input given yet</p>{{end}}
 </section>{{end}}
 {{define "input.html:live"}}{{with .Page}}{{template "input_questions" .}}{{template "input_sent" .}}{{end}}{{end}}
