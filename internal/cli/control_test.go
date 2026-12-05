@@ -182,7 +182,7 @@ func TestControlRefusals(t *testing.T) {
 }
 
 // The shared-operation catalog offers no park, and no control operation
-// takes an owner generation: nothing addresses one owner any more.
+// takes an owner generation: no request names one any more.
 func TestControlCatalogHasNoPark(t *testing.T) {
 	root := spawnFixture(t)
 	controls := 0

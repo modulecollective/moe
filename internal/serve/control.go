@@ -47,8 +47,8 @@ type RunControlView struct {
 	Revision    int
 	MergeHoldID string
 	// Actions are the controls valid right now: pause, handoff, finish,
-	// resume, hold-merge, release-merge. Impossible ones are absent, and the server refuses
-	// them anyway.
+	// resume, hold-merge, release-merge. Impossible ones are absent, and
+	// the server refuses them anyway.
 	Actions []string
 	// Conversation is the stage command that resumes the conversation at
 	// a terminal, when there is one.
