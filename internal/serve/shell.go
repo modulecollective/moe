@@ -235,7 +235,11 @@ func (s *Server) shell(r *http.Request, meta pageMeta) shellVM {
 	nav.Serve = s.navServe(now)
 	if n := recentsCap(r); len(nav.Recents) > n {
 		nav.Recents = nav.Recents[:n]
-		nav.More = moreRecentsURL(r, n+recentStep)
+		// A page rendered in answer to a POST (a conflict screen) may have
+		// no GET at its URL to ask again.
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			nav.More = moreRecentsURL(r, n+recentStep)
+		}
 	}
 	return shellVM{
 		pageMeta:   meta,

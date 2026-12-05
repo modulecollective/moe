@@ -116,6 +116,16 @@ func TestNavRecentsCapAndShowMore(t *testing.T) {
 			}
 		})
 	}
+	// A shell rendered in answer to a POST keeps the cap but offers no link
+	// back to a URL that may have no GET.
+	t.Run("POST render", func(t *testing.T) {
+		s := newTestServer(t, Options{Root: t.TempDir(),
+			GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 0, nil, nil }})
+		vm := s.shell(httptest.NewRequest("POST", "/agent", nil), pageMeta{Title: "Agent default changed", Current: "serve"})
+		if len(vm.Nav.Recents) != recentCap || vm.Nav.More != "" {
+			t.Errorf("POST render: %d rows, More %q; want %d and none", len(vm.Nav.Recents), vm.Nav.More, recentCap)
+		}
+	})
 }
 
 // The nav is three blocks: the head and the foot, which stay put, and
