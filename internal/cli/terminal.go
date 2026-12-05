@@ -79,6 +79,8 @@ func harvestTerminal(root string, md *run.Metadata) ([]string, error) {
 // and docket.txt when the run was on the docket. The entry leaves in the
 // same commit as the status, and its MoE-Docket-Removed trailer is
 // stamped on tr; a run off the docket writes and stamps nothing more.
+// When the commit carrying the flip is not confirmed, the caller restores
+// docket.txt with restoreDocketFromHead and leaves the entry to the walk.
 // Outside enterTerminal it must follow a harvestTerminal for the same
 // transition; the lint test pins push.go as the only such caller.
 //
@@ -133,17 +135,28 @@ func checkTerminalStatus(status string) error {
 // the inverse of the enterTerminal write it pairs with.
 func revertTerminal(root string, md *run.Metadata, priorStatus string, paths []string) error {
 	md.Status = priorStatus
-	err := run.Save(root, md)
-	if slices.Contains(paths, docket.FileName) {
-		err = errors.Join(err, git.Run(root, "checkout", "-q", "HEAD", "--", docket.FileName))
+	return errors.Join(run.Save(root, md), restoreDocketFromHead(root, paths))
+}
+
+// restoreDocketFromHead puts docket.txt back to HEAD, index and
+// checkout, when paths says the flip wrote it. It is the one undo that
+// is safe whatever became of the flip's commit: a commit that did not
+// land leaves HEAD still listing the entry, and one that did makes the
+// restore a no-op. A flip whose commit is not confirmed runs it so the
+// shared docket stays writable; the run's entry, if HEAD still lists
+// it, then leaves through the walk's drop of leaving entries.
+func restoreDocketFromHead(root string, paths []string) error {
+	if !slices.Contains(paths, docket.FileName) {
+		return nil
 	}
-	return err
+	return git.Run(root, "checkout", "-q", "HEAD", "--", docket.FileName)
 }
 
 // commitTerminal commits the status flip enterTerminal wrote. Verify a lost
 // Git reply against the staged tree and commit message before rolling back.
 // A confirmed commit proceeds to cleanup. An uncertain outcome leaves the
-// journal files intact for reconciliation.
+// run's journal files intact for reconciliation, but restores docket.txt
+// from HEAD so the shared docket is not held hostage to it.
 //
 // A rejected commit restores the status and resets the affected index paths.
 // Harvest output stays on disk so a retry can pick up where it left off. The
@@ -161,7 +174,7 @@ func commitTerminal(root string, md *run.Metadata, priorStatus, msg string, path
 		}
 	}
 	if errors.Is(err, git.ErrCommitOutcomeUnknown) {
-		return err
+		return errors.Join(err, restoreDocketFromHead(root, paths))
 	}
 	restoreErr := revertTerminal(root, md, priorStatus, paths)
 	resetErr := git.Run(root, append([]string{"reset", "-q", "--"},

@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/modulecollective/moe/internal/bureaucracy"
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/push"
@@ -1053,8 +1055,9 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 		// pending-marker resume below is gated on run.json reading
 		// merged, so a save that fails here must leave a run that a
 		// plain re-run pushes again, clone and all. It also drops the
-		// run's docket entry, so docket.txt and its trailer ride paths
-		// and msg into a pending record like the rest.
+		// run's docket entry; if the record then fails, the drop is
+		// restored from HEAD and leaves the pending record, so the
+		// shared docket stays writable and the walk drops the entry.
 		tr := trailers.Block{
 			Run:          md.ID,
 			Project:      md.Project,
@@ -1069,23 +1072,37 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 			return err
 		}
 		flipped = true
-		msg = run.PushSubject(md.Project, md.ID, "merged") + "\n\n" + tr.String()
+		subject := run.PushSubject(md.Project, md.ID, "merged")
+		msg = subject + "\n\n" + tr.String()
 		paths = append(paths, flipPaths...)
-		pushCanvasPath, err := writeMechanicalPushNote(root, md)
-		if err != nil {
-			return err
+		err = func() error {
+			pushCanvasPath, err := writeMechanicalPushNote(root, md)
+			if err != nil {
+				return err
+			}
+			paths = append(paths, pushCanvasPath)
+			// Riding paths means a failed record commit's pending marker
+			// carries the root stylesheet into resumeMergeRecord too.
+			sheetRel, err := applyProposedStylesheet(root, md)
+			if err != nil {
+				return err
+			}
+			if sheetRel != "" {
+				paths = append(paths, sheetRel)
+			}
+			return run.StageAndCommit(root, msg, paths...)
+		}()
+		if err != nil && slices.Contains(paths, docket.FileName) {
+			// The pending record owes no docket edit and no docket
+			// trailer: the walk's drop commit is the entry's one
+			// receipt. The block is fresh per push, so this run's key
+			// is the only one on it.
+			err = errors.Join(err, restoreDocketFromHead(root, paths))
+			paths = slices.DeleteFunc(paths, func(p string) bool { return p == docket.FileName })
+			tr.DocketRemoved = nil
+			msg = subject + "\n\n" + tr.String()
 		}
-		paths = append(paths, pushCanvasPath)
-		// Riding paths means a failed record commit's pending marker
-		// carries the root stylesheet into resumeMergeRecord too.
-		sheetRel, err := applyProposedStylesheet(root, md)
-		if err != nil {
-			return err
-		}
-		if sheetRel != "" {
-			paths = append(paths, sheetRel)
-		}
-		return run.StageAndCommit(root, msg, paths...)
+		return err
 	})
 	if err != nil && !flipped {
 		// The window never opened or the flip never saved, so nothing was
@@ -1162,7 +1179,8 @@ func recordMergeAndBump(shipCtx context.Context, root string, md *run.Metadata, 
 // failed. Deliberately not gitignored: it shows up in `git status` as
 // the honest marker of owed work, and — with the staged-but-uncommitted
 // record paths beside it — wedges the repo's dirty-tree gates until the
-// resume runs.
+// resume runs. Those paths are all run-scoped: docket.txt is restored
+// from HEAD rather than left pending, so other runs' docket writes go on.
 const mergeRecordPendingName = "merge-record.pending"
 
 // pendingMergeRecord is everything the resume needs to make the commit
