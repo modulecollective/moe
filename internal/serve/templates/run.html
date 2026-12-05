@@ -51,16 +51,11 @@
 {{define "run_actions"}}<div class="action-bar" id="actions" data-live>{{range .Slots}}{{template "slot" .}}{{end}}</div>{{end}}
 
 {{define "run_inputs"}}{{if .Inputs.Any}}<section id="run-inputs" data-live>
-  <div class="section-head"><h2>Input</h2></div>
+  <div class="section-head"><h2>Notes</h2></div>
   {{if .Inputs.Entries}}<ul class="plain-list">
     {{range .Inputs.Entries}}<li>{{if .Question}}<span class="input-asked{{if .Open}} input-open{{end}}"><span class="input-asked-label">Asked</span> {{.Question}}</span>{{end}}{{with .Text}}<span class="prose-note">{{.}}</span>{{end}}<span class="badge">{{.State}}</span></li>{{end}}
   </ul>{{end}}
-  {{with .Inputs.Open}}{{template "answerform" .}}{{end}}
-  {{if .Inputs.Live}}<form method="post" action="{{.Inputs.PostURL}}" class="input-reply">
-    <label class="sr-only" for="run-note">Note for the next turn</label>
-    <textarea id="run-note" name="text" rows="2" placeholder="Note for the next turn" required></textarea>
-    <button class="btn" type="submit" title="Leave a note the run reads on its next turn. A note does not stop the run.">Send note</button>
-  </form>{{end}}
+  {{with .Inputs.Form}}{{template "noteform" .}}{{end}}
 </section>{{end}}{{end}}
 
 {{define "run_details"}}<section class="run-details" id="run-status" data-refresh="{{.StatusURL}}" data-live>{{with .Control}}

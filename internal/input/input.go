@@ -13,7 +13,8 @@
 //   - question, empty text and withdrawn false — an open ping awaiting
 //     the operator's answer.
 //   - question and text — an answered ping, which is a pending note with
-//     its context attached, delivered as the pair.
+//     its context attached, delivered as the pair. A note added while a
+//     ping is open is its answer: the operator only ever writes a note.
 //   - question and withdrawn — an unanswered ping kept as history.
 //
 // Nothing here holds anything. An open ping does not stop a stage turn
@@ -288,7 +289,9 @@ func (f File) validate() error {
 	return nil
 }
 
-// Add appends an operator note to a run's record and commits it.
+// Add writes an operator note to a run's record and commits it. While the
+// run has an open ping, the note is its answer, delivered with the
+// question; otherwise it is appended as a fresh note.
 //
 // No consent trailer: a note is the operator's own act, which is the
 // whole point of the record.
@@ -318,6 +321,13 @@ func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Ori
 		md, f, err := loadLive(root, projectID, runID)
 		if err != nil {
 			return File{}, "", err
+		}
+		if open, ok := f.OpenPing(); ok {
+			f.Notes[open.ID-1].Text = text
+			e = f.Notes[open.ID-1]
+			ref := fmt.Sprintf("%s/%s#%d", projectID, runID, e.ID)
+			return f, fmt.Sprintf("Answer %s\n\n", ref) +
+				noteTrailers(bound, runID, projectID, md.Workflow, ref, true).String(), nil
 		}
 		e = Entry{ID: len(f.Notes) + 1, Text: text}
 		f.Notes = append(f.Notes, e)
@@ -791,8 +801,10 @@ func priorOriginEntry(root, projectID, runID string, bound trailers.Block, answe
 	if err != nil || !found {
 		return Entry{}, false, err
 	}
+	// A note's receipt names the entry it added, or the open ping it
+	// answered.
 	ref := receipt.InputAdded
-	if answer {
+	if answer || ref == "" {
 		ref = receipt.InputAnswered
 	}
 	prefix := projectID + "/" + runID + "#"

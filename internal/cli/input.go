@@ -31,7 +31,7 @@ func init() {
 		Name:    "add",
 		Summary: "push a note at a run's next agent turn",
 		Run:     runInputAdd,
-		Shared:  []sharedOperation{sharedRunInput("note_run", "Add a run-addressed note for later delivery.", false)},
+		Shared:  []sharedOperation{sharedRunInput("note_run", "Add a run-addressed note for later delivery; on a run with an open question, the note answers it.", false)},
 		argKind: argProjectRun,
 	})
 	g.Register(&Command{
@@ -58,6 +58,7 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "Pushes a chunk of prose at the run. With no text arguments the note is")
 		moePrintln(stderr, "read from stdin, so a paragraph can be piped or heredoc'd. The run's")
 		moePrintln(stderr, "next successful agent turn receives it verbatim in its prompt, once.")
+		moePrintln(stderr, "On a run with an open question, the note is its answer.")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Starts nothing: the note is available to the next agent turn. On a run")
 		moePrintln(stderr, "parked at a gate it releases the park, so an armed serve rides the run")
@@ -68,6 +69,9 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 			return input.Add(root, projectID, runID, text)
 		},
 		func(projectID, runID string, e input.Entry) string {
+			if e.IsPing() {
+				return fmt.Sprintf("answered %s/%s#%d — %s\n", projectID, runID, e.ID, e.Question)
+			}
 			return fmt.Sprintf("noted on %s/%s#%d\n", projectID, runID, e.ID)
 		})
 }

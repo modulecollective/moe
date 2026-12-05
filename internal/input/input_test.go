@@ -173,8 +173,9 @@ func TestAnswerMakesThePingPending(t *testing.T) {
 }
 
 // One open ping per run, so a second ask is refused rather than
-// overwriting or stacking. Notes are unlimited and unaffected.
-func TestAskRefusesSecondOpenPingButNotesStack(t *testing.T) {
+// overwriting or stacking. The operator only writes notes: the first note
+// while a ping is open answers it, and later ones stack as fresh notes.
+func TestAskRefusesSecondOpenPingAndANoteAnswersIt(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "change-auth")
 	ask(t, root, "change-auth")
@@ -186,10 +187,16 @@ func TestAskRefusesSecondOpenPingButNotesStack(t *testing.T) {
 	}
 
 	add(t, root, "change-auth", "one")
+	if msg := gittest.Output(t, root, "log", "-1", "--format=%B"); !strings.Contains(msg, "Answer moe/change-auth#1") || !strings.Contains(msg, "MoE-Input-Answered: moe/change-auth#1") {
+		t.Fatalf("a note on an open ping should commit as its answer:\n%s", msg)
+	}
 	add(t, root, "change-auth", "two")
 	f, _ := Load(root, "moe", "change-auth")
-	if len(f.Notes) != 3 {
-		t.Fatalf("entries = %d, want the ask refused and both notes landed", len(f.Notes))
+	if len(f.Notes) != 2 || f.Notes[0].Text != "one" || f.Notes[1].Question != "" || f.Notes[1].Text != "two" {
+		t.Fatalf("entries = %+v, want the ping answered by one and two a fresh note", f.Notes)
+	}
+	if _, open := f.OpenPing(); open {
+		t.Fatal("the ping is still open after a note")
 	}
 }
 

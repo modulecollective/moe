@@ -416,11 +416,11 @@ func TestReviewLoopHoldReleasesOnOperatorInput(t *testing.T) {
 				t.Fatalf("hold = %q, want the reviewer's reason", wantHold)
 			}
 
-			writeInput := runInputAdd
-			id := 2 // The open question stays first when adding a note.
+			// Either verb fills the open question: a note on a run with one
+			// open is its answer.
+			writeInput, id := runInputAdd, 1
 			if verb == "answer" {
 				writeInput = runInputAnswer
-				id = 1
 			}
 			var out, errb bytes.Buffer
 			if code := writeInput([]string{"tele/fix-it", "Keep the invoice ID stable."}, &out, &errb); code != 0 {

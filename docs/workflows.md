@@ -148,8 +148,8 @@ plain-text `"reason"` naming the blocker or decision. On escalation or at the
 cap, MoE parks and files a question beginning `Review stopped:`. It gives
 the reviewer's reason on one line when supplied, a generic escalation reason
 for older gates, or the review cap. Read the question on the run page, the
-**Input** page or in `moe input list`. Answering or adding any note releases
-one more review turn. You can also kick the run back by hand or close it.
+**Input** page or in `moe input list`. Any note releases one more review
+turn. You can also kick the run back by hand or close it.
 
 Open the review canvas with `moe sdlc cat <project>/<run> review` for
 supporting evidence in **Findings** and **Rounds**. **Rounds** records
@@ -710,9 +710,11 @@ leaves the note pending for the next attempt.
 
 The Board marks a run with an open question **Question**. The web side nav's
 **Input** entry carries the open count and leads to the `/input` queue, with
-an answer box for each open question and a list of notes awaiting delivery.
-Use an answer box or `moe input answer moe/change-auth-defaults "<prose>"`.
-The next turn gets the question and answer as a pair. Each run can have one
+each open question above its run's note box and a list of notes awaiting
+delivery. You only ever write notes: a run page has one note box, and a note
+on a run with an open question is its answer. `moe input add` does the same,
+and `moe input answer moe/change-auth-defaults "<prose>"` refuses when no
+question is open. The next turn gets the question and answer as a pair. Each run can have one
 open question. While it is unanswered, turns see it, proceed on their best
 judgment and note the call on the canvas.
 

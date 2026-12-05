@@ -163,14 +163,14 @@
      workflow:stage, one age. Every board row and the run page header share it. */}}
 {{define "statusparts"}}<span class="status-parts"><span class="status"{{with .Status.Title}} title="{{.}}"{{end}}><span class="dot {{.Status.Dot}}"></span>{{with .Status.Label}}<span class="status-label">{{.}}</span>{{end}}{{with .Who}}<span class="status-who" title="{{if eq . "serve"}}Serve launched this turn headless{{else}}The operator started this turn{{end}}">by {{.}}</span>{{end}}{{with .Status.Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{if .Blocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{range .Marks}}<span class="badge badge-mark">{{.}}</span>{{end}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{with .Stage}}<span class="run-stage">{{.}}</span>{{end}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}</span>{{end}}
 
-{{/* The reply box for one open question, on the run page and /input:
-     the hint sits under the textarea and describes it. */}}
-{{define "answerform"}}<form method="post" action="{{.URL}}/input" class="input-reply">
-    <input type="hidden" name="ping" value="{{.PingID}}">
-    <label class="sr-only" for="answer-{{.Project}}-{{.Slug}}-{{.PingID}}">Answer</label>
-    <textarea id="answer-{{.Project}}-{{.Slug}}-{{.PingID}}" name="text" rows="3" placeholder="Answer" required{{if .Hint}} aria-describedby="answer-hint-{{.Project}}-{{.Slug}}-{{.PingID}}"{{end}}></textarea>
-    {{with .Hint}}<p class="input-hint" id="answer-hint-{{$.Project}}-{{$.Slug}}-{{$.PingID}}">{{.}}</p>{{end}}
-    <button class="btn primary" type="submit" title="{{tip "answer"}}">Answer</button>
+{{/* A run's one note box, on the run page and under each /input
+     question: with a question open the note is its answer, and the
+     question's hint sits under the textarea and describes it. */}}
+{{define "noteform"}}<form method="post" action="{{.URL}}/input" class="input-reply">
+    <label class="sr-only" for="note-{{.Project}}-{{.Slug}}">Note for the next turn</label>
+    <textarea id="note-{{.Project}}-{{.Slug}}" name="text" rows="3" placeholder="Note for the next turn" required{{if .Hint}} aria-describedby="note-hint-{{.Project}}-{{.Slug}}"{{end}}></textarea>
+    {{with .Hint}}<p class="input-hint" id="note-hint-{{$.Project}}-{{$.Slug}}">{{.}}</p>{{end}}
+    <button class="btn primary" type="submit" title="{{tip "note"}}">Send note</button>
   </form>{{end}}
 
 {{/* A Board Backlog row carries DocketHash: it drags onto the Docket. */}}

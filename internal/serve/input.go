@@ -2,7 +2,8 @@
 //
 // Two surfaces: /input, the board-wide queue of questions runs have
 // asked and notes they are still carrying, and one POST per run that
-// takes either a fresh note or a reply to that run's open question.
+// takes a note. The operator only ever writes notes: a note on a run with
+// an open question is its answer (internal/input decides that).
 // Both are journal-only. The write lands one commit and returns; the
 // heartbeat is what turns that commit back into motion, exactly as it
 // does for the advance mark.
@@ -17,7 +18,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/modulecollective/moe/internal/input"
@@ -35,22 +35,25 @@ type inputQueueVM struct {
 	Given   []pendingVM
 }
 
-// openPingVM is one unanswered question with its run link and a reply
-// box. PingID rides the form so a phone tab that has been sitting on
-// this page since the question was answered and replaced cannot answer
-// the new one by accident.
-type openPingVM struct {
-	ID      string
+// noteFormVM is a run's one note box, on its page and under each
+// question on /input.
+type noteFormVM struct {
 	Project string
 	Slug    string
 	URL     string
+	// Hint is the open question's help text (input.Entry.AnswerHint),
+	// rendered under the textarea and named by its aria-describedby;
+	// empty with no question open, or one that carries none.
+	Hint string
+}
+
+// openPingVM is one unanswered question with its run link and the run's
+// note box.
+type openPingVM struct {
+	ID string
+	noteFormVM
 	// Question is the question with `backtick` spans as <code>.
 	Question template.HTML
-	// Hint is the answer box's help text (input.Entry.AnswerHint),
-	// rendered under the textarea and named by its aria-describedby;
-	// empty for a question that carries none.
-	Hint   string
-	PingID int
 }
 
 // pendingVM is one entry the operator has already given, listed
@@ -67,13 +70,9 @@ type pendingVM struct {
 
 func newOpenPing(projectID, slug string, e input.Entry) openPingVM {
 	return openPingVM{
-		ID:       projectID + "/" + slug,
-		Project:  projectID,
-		Slug:     slug,
-		URL:      "/run/" + projectID + "/" + slug,
-		Question: codeSpansHTML(e.Question),
-		Hint:     e.AnswerHint(),
-		PingID:   e.ID,
+		ID:         projectID + "/" + slug,
+		noteFormVM: noteFormVM{Project: projectID, Slug: slug, URL: "/run/" + projectID + "/" + slug, Hint: e.AnswerHint()},
+		Question:   codeSpansHTML(e.Question),
 	}
 }
 
@@ -138,15 +137,10 @@ func (s *Server) openPingCount(projectID string) int {
 	return n
 }
 
-// handleInput takes the operator's prose for a run: a reply when the
-// form carries the id of the question it was rendered against, a fresh
-// note when it doesn't. Journal-only — one commit, no agent, no child —
-// which is why it carries no dynamic-mode gate, same as the advance
-// mark.
-//
-// A reply naming a stale id is 409, not a silent answer to whatever
-// happens to be open now: the phone is the surface most likely to be
-// looking at yesterday's question.
+// handleInput takes the operator's note for a run, which answers its open
+// question when it has one. Journal-only — one commit, no agent, no
+// child — which is why it carries no dynamic-mode gate, same as the
+// advance mark.
 func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
@@ -160,23 +154,13 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var err error
-	if raw := strings.TrimSpace(r.FormValue("ping")); raw != "" {
-		pingID, convErr := strconv.Atoi(raw)
-		if convErr != nil {
-			http.Error(w, "input: ping id is not a number", http.StatusBadRequest)
-			return
-		}
-		_, err = input.Answer(s.opts.Root, projectID, slug, pingID, text)
-	} else {
-		_, err = input.Add(s.opts.Root, projectID, slug, text)
-	}
+	_, err := input.Add(s.opts.Root, projectID, slug, text)
 	switch {
 	case err == nil:
 	case errors.Is(err, run.ErrRunNotFound):
 		http.Error(w, "no such run: "+id, http.StatusNotFound)
 		return
-	case errors.Is(err, input.ErrStalePing), errors.Is(err, input.ErrNoOpenPing), errors.Is(err, input.ErrNotLive):
+	case errors.Is(err, input.ErrNotLive):
 		http.Error(w, "input: "+err.Error(), http.StatusConflict)
 		return
 	case errors.Is(err, input.ErrEmpty):
@@ -205,18 +189,13 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 // is live — a box for an unprompted note.
 type runInputsVM struct {
 	Entries []runInputVM
-	// Open, when non-nil, is the question the page renders a reply box
-	// for.
-	Open *openPingVM
-	// Live gates the fresh-note box. A terminal run keeps its history and
-	// loses the form: there is no next turn to deliver to.
-	Live bool
-	// PostURL is where both boxes submit.
-	PostURL string
+	// Form is the note box, nil on a terminal run, which keeps its history
+	// and loses the form: there is no next turn to deliver to.
+	Form *noteFormVM
 }
 
 // Any reports whether the section has anything to render at all.
-func (v runInputsVM) Any() bool { return len(v.Entries) > 0 || v.Live }
+func (v runInputsVM) Any() bool { return len(v.Entries) > 0 || v.Form != nil }
 
 type runInputVM struct {
 	// Question is empty on an operator note.
@@ -234,9 +213,9 @@ type runInputVM struct {
 // Terminal runs keep their history: what the operator said is part of
 // how the run went, even though nothing more can be written.
 func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runInputsVM {
-	vm := runInputsVM{
-		Live:    md.Status == run.StatusInProgress || md.Status == run.StatusPushed,
-		PostURL: "/run/" + projectID + "/" + slug + "/input",
+	var vm runInputsVM
+	if md.Status == run.StatusInProgress || md.Status == run.StatusPushed {
+		vm.Form = &noteFormVM{Project: projectID, Slug: slug, URL: "/run/" + projectID + "/" + slug}
 	}
 	f, err := input.Load(s.opts.Root, projectID, slug)
 	if err != nil {
@@ -250,9 +229,8 @@ func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runIn
 			Text:     e.Text,
 			State:    entryState(e),
 		})
-		if e.Open() && vm.Live {
-			p := newOpenPing(projectID, slug, e)
-			vm.Open = &p
+		if e.Open() && vm.Form != nil {
+			vm.Form.Hint = e.AnswerHint()
 		}
 	}
 	return vm

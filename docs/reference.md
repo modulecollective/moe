@@ -63,10 +63,11 @@ controls, exit codes, and consequences of choosing to bypass it.
   See [Ship route and merges](workflows.md#ship-route-and-merges).
 - `moe input add <project>/<run> [text ...]` sends
   [prose](workflows.md#prose-both-directions) to a run. Omit the text to read
-  from stdin. The next successful agent turn receives the note verbatim, once.
-  The note stays on the run page as history, and the turn's canvas carries
-  durable direction forward. `moe input answer [--question-id N] <project>/<run>
-  [text ...]` answers the run's open question. Use the ID from the open
+  from stdin. On a run with an open question, the note is its answer. The
+  next successful agent turn receives the note verbatim, once. The note stays
+  on the run page as history, and the turn's canvas carries durable direction
+  forward. `moe input answer [--question-id N] <project>/<run> [text ...]`
+  answers the run's open question, refusing when there is none. Use the ID from the open
   question in `moe run diagnose <project>/<run>` to require that exact question.
   `moe input list [project]` shows open questions followed by inputs awaiting
   pickup, oldest first within each group.

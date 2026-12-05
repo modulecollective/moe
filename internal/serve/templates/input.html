@@ -8,7 +8,7 @@
   {{if .Asked}}<ul class="rows rows-stacked">{{range .Asked}}<li class="row">
     <a class="slug" href="{{.URL}}">{{.ID}}</a>
     <span class="note input-question">{{.Question}}</span>
-    {{template "answerform" .}}
+    {{template "noteform" .}}
   </li>{{end}}</ul>
   {{else}}<p class="empty">No questions</p>{{end}}
 </section>{{end}}

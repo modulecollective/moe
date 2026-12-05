@@ -48,9 +48,9 @@ func postInput(t *testing.T, s *Server, path, referer string, form url.Values) *
 	return rr
 }
 
-// The queue is the phone surface: every open question with its own reply
+// The queue is the phone surface: every open question with its run's note
 // box, posting to that run's route.
-func TestInputQueueListsOpenQuestionsWithReplyBoxes(t *testing.T) {
+func TestInputQueueListsOpenQuestionsWithNoteBoxes(t *testing.T) {
 	root := seedInputRoot(t)
 	askOn(t, root, "fix-it", "Which compatibility policy?")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
@@ -59,9 +59,12 @@ func TestInputQueueListsOpenQuestionsWithReplyBoxes(t *testing.T) {
 		"alpha/fix-it",
 		"Which compatibility policy?",
 		`action="/run/alpha/fix-it/input"`,
-		`name="ping" value="1"`,
 		`name="text"`,
+		`>Send note</button>`,
 	)
+	if body := getBody(t, s, "/input"); strings.Contains(body, `name="ping"`) || strings.Contains(body, ">Answer</button>") {
+		t.Fatal("the queue still offers a separate answer box")
+	}
 }
 
 func TestWithdrawnQuestionStaysInHistoryAndLeavesTheWebQueue(t *testing.T) {
@@ -84,18 +87,22 @@ func TestWithdrawnQuestionStaysInHistoryAndLeavesTheWebQueue(t *testing.T) {
 	queue := get(t, s, "/input")
 	mustContain(t, queue, other.Question, `aria-label="1 waiting"`, `action="/run/alpha/still-asking/input"`)
 	if body := queue.Body.String(); strings.Contains(body, e.Question) ||
-		strings.Contains(body, `action="/run/alpha/fix-it/input"`) || strings.Count(body, `name="ping"`) != 1 {
+		strings.Contains(body, `action="/run/alpha/fix-it/input"`) || strings.Count(body, `class="input-reply"`) != 1 {
 		t.Fatalf("withdrawn question in queue: %s", body)
 	}
 	page := get(t, s, "/run/alpha/fix-it")
 	mustContain(t, page, e.Question, `<span class="badge">Withdrawn</span>`, "Note for the next turn")
-	if body := page.Body.String(); strings.Contains(body, `name="ping"`) || strings.Contains(body, `class="prose-note"`) {
-		t.Fatalf("withdrawn question still offers a reply or shows an answer: %s", body)
+	if body := page.Body.String(); strings.Contains(body, "input-hint") || strings.Contains(body, `class="prose-note"`) {
+		t.Fatalf("withdrawn question still offers its hint or shows an answer: %s", body)
 	}
-	reply := postInput(t, s, "/run/alpha/fix-it/input", "http://x/input",
-		url.Values{"ping": {"1"}, "text": {"A stale answer."}})
-	if reply.Code != http.StatusConflict {
-		t.Fatalf("stale reply returned %d, want 409: %s", reply.Code, reply.Body.String())
+	// A note after the withdrawal is a fresh note, not the withdrawn
+	// question's answer.
+	reply := postInput(t, s, "/run/alpha/fix-it/input", "http://x/input", url.Values{"text": {"A later note."}})
+	if reply.Code != http.StatusSeeOther {
+		t.Fatalf("note returned %d: %s", reply.Code, reply.Body.String())
+	}
+	if f, _ := input.Load(root, "alpha", "fix-it"); len(f.Notes) != 2 || f.Notes[0].Text != "" || f.Notes[1].Text != "A later note." {
+		t.Fatalf("record = %+v, want the withdrawn question kept and a fresh note", f.Notes)
 	}
 }
 
@@ -149,15 +156,15 @@ func TestDashLinksInputOnlyWhenSomethingIsAsking(t *testing.T) {
 	mustContain(t, get(t, s, "/"), `<span class="count-badge" aria-label="1 waiting">1</span>`)
 }
 
-// The reply route is journal-only: it writes a commit, redirects, and
-// starts nothing.
-func TestReplyWritesCommitAndSpawnsNothing(t *testing.T) {
+// The note route is journal-only: it writes a commit, redirects, and
+// starts nothing. With a question open, the note is its answer.
+func TestNoteOnAnOpenQuestionAnswersItAndSpawnsNothing(t *testing.T) {
 	root := seedInputRoot(t)
 	askOn(t, root, "fix-it", "Which compatibility policy?")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	rr := postInput(t, s, "/run/alpha/fix-it/input", "http://x/input",
-		url.Values{"ping": {"1"}, "text": {"Adopt the new default.\r\nIt is already the docs' answer."}})
+		url.Values{"text": {"Adopt the new default.\r\nIt is already the docs' answer."}})
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -182,8 +189,8 @@ func TestReplyWritesCommitAndSpawnsNothing(t *testing.T) {
 	}
 }
 
-// The same route with no ping id is an unprompted note.
-func TestPostWithoutPingIDAddsANote(t *testing.T) {
+// With no question open, the same route adds an unprompted note.
+func TestNoteWithNoQuestionAddsANote(t *testing.T) {
 	root := seedInputRoot(t)
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
@@ -213,31 +220,8 @@ func TestPostRefusesEmptyText(t *testing.T) {
 	}
 }
 
-// The stale-tab case the ping id exists for: a phone that has been
-// showing question #1 since it was answered and replaced answers
-// nothing.
-func TestReplyRefusesStalePingID(t *testing.T) {
-	root := seedInputRoot(t)
-	askOn(t, root, "fix-it", "Which compatibility policy?")
-	if _, err := input.Answer(root, "alpha", "fix-it", 1, "Adopt."); err != nil {
-		t.Fatal(err)
-	}
-	askOn(t, root, "fix-it", "And the migration?")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	rr := postInput(t, s, "/run/alpha/fix-it/input", "http://x/input",
-		url.Values{"ping": {"1"}, "text": {"In place."}})
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status=%d, want 409; body=%s", rr.Code, rr.Body.String())
-	}
-	f, _ := input.Load(root, "alpha", "fix-it")
-	if f.Notes[1].Text != "" {
-		t.Fatalf("the newer question was answered by a stale tab: %+v", f.Notes[1])
-	}
-}
-
-// The run page carries the history with its delivery markers, a reply
-// box for the open question, and a box for an unprompted note.
+// The run page carries the history with its delivery markers and one note
+// box, which answers the open question.
 func TestRunPageShowsInputHistoryAndForms(t *testing.T) {
 	root := seedInputRoot(t)
 	askOn(t, root, "fix-it", "Which compatibility policy?")
@@ -251,12 +235,14 @@ func TestRunPageShowsInputHistoryAndForms(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	mustContain(t, get(t, s, "/run/alpha/fix-it"),
-		"<h2>Input</h2>",
+		"<h2>Notes</h2>",
 		"Which compatibility policy?", "Adopt.", "Read at code",
 		"And the migration?", "Unanswered",
-		`name="ping" value="2"`,
 		"Note for the next turn",
 	)
+	if body := getBody(t, s, "/run/alpha/fix-it"); strings.Count(body, "<textarea") != 1 || strings.Contains(body, `name="ping"`) {
+		t.Fatal("a run page with an open question should carry exactly one text box")
+	}
 }
 
 // A run with no record still offers the note box while it is live: an
@@ -264,7 +250,7 @@ func TestRunPageShowsInputHistoryAndForms(t *testing.T) {
 func TestLiveRunPageOffersTheNoteBoxWithNoRecord(t *testing.T) {
 	root := seedInputRoot(t)
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	mustContain(t, get(t, s, "/run/alpha/fix-it"), "<h2>Input</h2>", "Note for the next turn")
+	mustContain(t, get(t, s, "/run/alpha/fix-it"), "<h2>Notes</h2>", "Note for the next turn")
 }
 
 // A terminal run keeps its history and loses its forms: there is no next
@@ -283,7 +269,7 @@ func TestTerminalRunPageShowsHistoryWithoutForms(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	rr := get(t, s, "/run/alpha/fix-it")
-	mustContain(t, rr, "<h2>Input</h2>", "Which compatibility policy?")
+	mustContain(t, rr, "<h2>Notes</h2>", "Which compatibility policy?")
 	if strings.Contains(rr.Body.String(), `/fix-it/input`) {
 		t.Fatalf("a terminal run still offers input forms:\n%s", rr.Body.String())
 	}
@@ -321,8 +307,8 @@ func TestPushedRunPageAcceptsRepairNotes(t *testing.T) {
 const spentHint = "Reply with direction for one more review turn, or close the run."
 
 // An open spent-review question reads at body weight
-// under "Asked", and its answer hint sits once under the textarea, which
-// names it in aria-describedby. A question stored with the older wording
+// under "Asked", and its hint sits once under the note box, which names it
+// in aria-describedby. A question stored with the older wording
 // renders whole, with no hint element.
 func TestRunPageSeparatesQuestionFromAnswerHint(t *testing.T) {
 	root := seedInputRoot(t)
@@ -338,10 +324,10 @@ func TestRunPageSeparatesQuestionFromAnswerHint(t *testing.T) {
 	if n := strings.Count(section, spentHint); n != 1 {
 		t.Errorf("hint appears %d times, want once:\n%s", n, section)
 	}
-	assertInOrder(t, "answer form", section,
-		`<textarea id="answer-alpha-fix-it-1" name="text" rows="3" placeholder="Answer" required aria-describedby="answer-hint-alpha-fix-it-1"></textarea>`,
-		`<p class="input-hint" id="answer-hint-alpha-fix-it-1">`+spentHint+`</p>`,
-		`>Answer</button>`)
+	assertInOrder(t, "note form", section,
+		`<textarea id="note-alpha-fix-it" name="text" rows="3" placeholder="Note for the next turn" required aria-describedby="note-hint-alpha-fix-it"></textarea>`,
+		`<p class="input-hint" id="note-hint-alpha-fix-it">`+spentHint+`</p>`,
+		`>Send note</button>`)
 
 	legacy := seedInputRoot(t)
 	const old = "Review stopped: review has run 10 times (cap 10). " + spentHint
@@ -356,7 +342,7 @@ func TestRunPageSeparatesQuestionFromAnswerHint(t *testing.T) {
 }
 
 // The input queue stacks its rows and shows a spent-review hint below
-// the reply box. Sent rows show the question under "Asked", followed by
+// the note box. Sent rows show the question under "Asked", followed by
 // the reply, and render backtick spans as code.
 func TestInputQueueStacksRowsAndShowsWhatWasSent(t *testing.T) {
 	root := seedInputRoot(t)
@@ -375,11 +361,11 @@ func TestInputQueueStacksRowsAndShowsWhatWasSent(t *testing.T) {
 	body := getBody(t, s, "/input")
 	questions := htmlSection(t, body, `<section id="questions"`, "</section>")
 	assertInOrder(t, "questions", questions, `<ul class="rows rows-stacked">`, `href="/run/alpha/fix-it">alpha/fix-it</a>`,
-		"<code>x</code> or <code>y</code>?", `aria-describedby="answer-hint-alpha-fix-it-1"`, spentHint)
+		"<code>x</code> or <code>y</code>?", `aria-describedby="note-hint-alpha-fix-it"`, spentHint)
 	sent := htmlSection(t, body, `<section id="sent"`, "</section>")
 	assertInOrder(t, "sent", sent, `<ul class="rows rows-stacked">`, `href="/run/alpha/other">alpha/other</a>`,
 		`<span class="input-asked-label">Asked</span> Which <code>store</code>?`, "Use &lt;the&gt; <code>pg</code> one.")
-	if strings.Contains(sent, `name="ping"`) {
+	if strings.Contains(sent, "<textarea") {
 		t.Errorf("a sent row rendered a reply box:\n%s", sent)
 	}
 }

@@ -28,8 +28,8 @@ var tips = map[string]string{
 	"docket":   docketTip,
 	"undocket": undocketTip,
 
-	// Operator input; answer renders in two templates.
-	"answer": "Answer the open question. The run reads it on its next turn.",
+	// Operator input; the note box renders in two templates.
+	"note": "Leave a note the run reads on its next turn; with a question open, the note answers it. A note does not stop the run.",
 }
 
 // tip is the template func behind title="{{tip .}}".

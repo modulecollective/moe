@@ -39,11 +39,12 @@ func conversationContextFixture(t *testing.T) string {
 
 func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) {
 	root := conversationContextFixture(t)
-	question, err := input.Ask(root, "tele", "work", "tele/work", strings.Repeat("λ", 400), "")
-	if err != nil {
+	// The note goes first: a note on a run with an open question answers it.
+	if _, err := input.Add(root, "tele", "work", "an ordinary pending note"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := input.Add(root, "tele", "work", "an ordinary pending note"); err != nil {
+	question, err := input.Ask(root, "tele", "work", "tele/work", strings.Repeat("λ", 400), "")
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := overrides.SetRidesPaused(root, true, nil); err != nil {
@@ -70,7 +71,7 @@ func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) 
 			break
 		}
 	}
-	if found == nil || found.Metadata == nil || found.Question == nil || found.Question.ID != "1" || found.PendingInputs != 1 || !found.Question.Excerpted || !utf8.ValidString(found.Question.Text) || found.Question.Path != "runs/work/inputs.json" {
+	if found == nil || found.Metadata == nil || found.Question == nil || found.Question.ID != "2" || found.PendingInputs != 1 || !found.Question.Excerpted || !utf8.ValidString(found.Question.Text) || found.Question.Path != "runs/work/inputs.json" {
 		t.Fatalf("current run/question: %+v", page)
 	}
 	if len(page.Projects) != 1 || page.Projects[0].ID != "tele" || len(page.Guidance["tele"]) == 0 || gittest.HeadSHA(t, root) != head {
