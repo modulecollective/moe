@@ -99,9 +99,10 @@ func newOpenPing(projectID, slug string, e input.Entry) openPingVM {
 
 // handleInputQueue renders the board's input: runs waiting for input
 // first, because those need the operator, then every piece of input
-// given, newest first, each pending or read, so one page answers "what
-// needs me, and what have I said." Read-only in the GET sense, so it serves on an
-// unarmed serve like the rest of the browse routes.
+// given on the open runs, newest first, each unread or read, so one page
+// answers "what needs me, and what have I said." Read-only in the GET
+// sense, so it serves on an unarmed serve like the rest of the browse
+// routes.
 //
 // A malformed record degrades to a missing row and a log line rather
 // than a 500: the operator came here to answer the other questions.

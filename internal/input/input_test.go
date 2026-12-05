@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
@@ -834,5 +836,52 @@ func TestAnswerHintFollowsAskKind(t *testing.T) {
 		if got := (Entry{AskKind: tc.kind, Question: "Review stopped: x."}).AnswerHint(); got != tc.want {
 			t.Errorf("AnswerHint(%q) = %q, want %q", tc.kind, got, tc.want)
 		}
+	}
+}
+
+// History reads its times from one log, so a run whose entries all have
+// their own input commits costs no lookup of its record, and a terminal
+// run's input stays out.
+func TestHistoryListsOpenRunsWithoutALookupPerRun(t *testing.T) {
+	root := seedRoot(t)
+	seedRun(t, root, "alpha")
+	seedRun(t, root, "beta")
+	gone := seedRun(t, root, "gone")
+	add(t, root, "alpha", "first")
+	ask(t, root, "beta")
+	add(t, root, "beta", "the answer")
+	add(t, root, "gone", "said before it closed")
+	gone.Status = run.StatusClosed
+	if err := run.Save(root, gone); err != nil {
+		t.Fatal(err)
+	}
+	// An entry with no input commit of its own falls back to its record.
+	write(t, root, Path("moe", "alpha"), `{"notes":[{"id":1,"text":"first"},{"id":2,"text":"by hand"}]}`)
+
+	calls := map[string]int{}
+	orig := lastFileActivity
+	lastFileActivity = func(root, rel string) (time.Time, error) {
+		calls[rel]++
+		return orig(root, rel)
+	}
+	t.Cleanup(func() { lastFileActivity = orig })
+
+	given, errs := History(root, "")
+	if len(errs) != 0 {
+		t.Fatalf("History errs = %v", errs)
+	}
+	var got []string
+	for _, w := range given {
+		if w.When.IsZero() {
+			t.Errorf("%s#%d has no time", w.Run, w.Entry.ID)
+		}
+		got = append(got, w.Run+":"+w.Entry.Text)
+	}
+	slices.Sort(got)
+	if want := []string{"alpha:by hand", "alpha:first", "beta:the answer"}; !slices.Equal(got, want) {
+		t.Fatalf("History = %v, want %v", got, want)
+	}
+	if len(calls) != 1 || calls[Path("moe", "alpha")] != 1 {
+		t.Fatalf("record lookups = %v, want one, for the run with a hand-written entry", calls)
 	}
 }

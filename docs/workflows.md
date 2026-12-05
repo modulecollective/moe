@@ -711,13 +711,13 @@ that turn writes. A failed turn leaves the input unread for the next attempt.
 Input is one concept on the web and the CLI. A run that asks you something is
 **Waiting for input** on the Board. The web side nav's **Input** entry carries
 that count and leads to the `/input` page: each waiting run's question above
-its input box, then every piece of input you have given, newest first, closed
-runs included, each **Unread** or **Read at** the stage whose turn took it. A run page has one
-input box; when the run is waiting for input, what you send answers it. `moe
-input add moe/change-auth-defaults "<prose>"` does the same. The next turn
-gets the question and answer as a pair. Each run can have one
-open question. While it is unanswered, turns see it, proceed on their best
-judgment and note the call on the canvas.
+its input box, then the input you have given on open runs, newest first, each
+**Unread** or **Read at** the stage whose turn took it. A closed run keeps its
+input on its own page. A run page has one input box; when the run is waiting
+for input, what you send answers it. `moe input add moe/change-auth-defaults
+"<prose>"` does the same. The next turn gets the question and answer as a
+pair. Each run can have one open question. While it is unanswered, turns see
+it, proceed on their best judgment and note the call on the canvas.
 
 If a later review passes its gate, it withdraws the still-unanswered
 question from the stopped review loop, even if the run stops before push.

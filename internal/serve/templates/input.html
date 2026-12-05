@@ -1,5 +1,5 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
-<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Input</h1><p class="status-line">Runs waiting for input, then every piece of input given, newest first.</p></div></div></header>
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Input</h1><p class="status-line">Runs waiting for input, then the input given on open runs, newest first.</p></div></div></header>
 {{template "input_questions" .}}
 {{template "input_sent" .}}
 {{template "shell_close" $.Shell}}{{end}}

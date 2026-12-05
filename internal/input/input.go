@@ -676,29 +676,38 @@ type Waiting struct {
 // one bad file degrades to one missing row rather than an empty queue.
 func Scan(root, projectFilter string) ([]Waiting, []error) {
 	out, errs := scan(root, projectFilter, func(md *run.Metadata, f File) []Entry {
-		if md.Status != run.StatusInProgress && md.Status != run.StatusPushed {
+		if !live(md) {
 			return nil
 		}
-		var live []Entry
+		var kept []Entry
 		if open, ok := f.OpenPing(); ok {
-			live = append(live, open)
+			kept = append(kept, open)
 		}
-		return append(live, f.Pending()...)
+		return append(kept, f.Pending()...)
 	})
+	activity := recordActivity(root)
+	for i, w := range out {
+		out[i].When = activity(w.Project, w.Run)
+	}
 	sort.SliceStable(out, func(i, j int) bool { return waitingBefore(out[i], out[j]) })
 	return out, errs
 }
 
-// History returns every piece of input the operator has given, on every
-// run including terminal ones, newest first: unsolicited input and
-// answers alike, pending or delivered. Unanswered questions are not input
-// and stay out. projectFilter and malformed records behave as in Scan.
+// History returns every piece of input the operator has given on the
+// runs still open (in progress or pushed), newest first: unsolicited
+// input and answers alike, pending or delivered. Unanswered questions are
+// not input and stay out; a terminal run keeps its history on its own
+// page. projectFilter and malformed records behave as in Scan.
 //
-// When is the time the input was given (EntryTimes). An entry with no
-// such commit (written by hand, or carried from an idea) keeps its
-// record's last activity.
+// When is the time the input was given (EntryTimes), read in one log for
+// every run. Only an entry with no such commit (written by hand, or
+// carried from an idea) costs its run a lookup of the record's last
+// activity, so the page does not spend a Git call per run.
 func History(root, projectFilter string) ([]Waiting, []error) {
-	out, errs := scan(root, projectFilter, func(_ *run.Metadata, f File) []Entry {
+	out, errs := scan(root, projectFilter, func(md *run.Metadata, f File) []Entry {
+		if !live(md) {
+			return nil
+		}
 		var given []Entry
 		for _, e := range f.Notes {
 			if e.Text != "" {
@@ -711,9 +720,12 @@ func History(root, projectFilter string) ([]Waiting, []error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+	activity := recordActivity(root)
 	for i, w := range out {
 		if t, ok := at[fmt.Sprintf("%s/%s#%d", w.Project, w.Run, w.Entry.ID)]; ok {
 			out[i].When = t
+		} else {
+			out[i].When = activity(w.Project, w.Run)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return waitingBefore(out[j], out[i]) })
@@ -755,7 +767,32 @@ func EntryTimes(root string, paths ...string) (map[string]time.Time, error) {
 	return at, nil
 }
 
+// live says a run still has a next turn to deliver input to.
+func live(md *run.Metadata) bool {
+	return md.Status == run.StatusInProgress || md.Status == run.StatusPushed
+}
+
+// lastFileActivity is run.LastFileActivity, a var so a test can count calls.
+var lastFileActivity = run.LastFileActivity
+
+// recordActivity returns a lookup of a run's input record's last activity,
+// one Git call per run asked about. Best-effort: a record not yet in git
+// (a write mid-flight, a hand-made fixture) is the zero time.
+func recordActivity(root string) func(projectID, runID string) time.Time {
+	seen := map[string]time.Time{}
+	return func(projectID, runID string) time.Time {
+		path := Path(projectID, runID)
+		when, ok := seen[path]
+		if !ok {
+			when, _ = lastFileActivity(root, path)
+			seen[path] = when
+		}
+		return when
+	}
+}
+
 // scan is Scan's and History's walk: every run's record, keep's entries.
+// The caller sets each row's When.
 func scan(root, projectFilter string, keep func(*run.Metadata, File) []Entry) ([]Waiting, []error) {
 	mds, err := run.Scan(root)
 	if err != nil {
@@ -776,11 +813,8 @@ func scan(root, projectFilter string, keep func(*run.Metadata, File) []Entry) ([
 		if len(kept) == 0 {
 			continue
 		}
-		// Best-effort: a record not yet in git (a write mid-flight, a
-		// hand-made fixture) sorts as zero rather than dropping the rows.
-		when, _ := run.LastFileActivity(root, Path(md.Project, md.ID))
 		for _, e := range kept {
-			out = append(out, Waiting{Project: md.Project, Run: md.ID, Entry: e, When: when})
+			out = append(out, Waiting{Project: md.Project, Run: md.ID, Entry: e})
 		}
 	}
 	return out, errs

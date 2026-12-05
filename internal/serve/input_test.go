@@ -106,9 +106,10 @@ func TestWithdrawnQuestionStaysInHistoryAndLeavesTheWebQueue(t *testing.T) {
 	}
 }
 
-// Below the runs waiting for input, every piece of input given: unsolicited
-// input and answers alike, pending or read, closed runs included, newest
-// first. Unanswered questions are not input and stay out of it.
+// Below the runs waiting for input, every piece of input given on the open
+// runs: unsolicited input and answers alike, unread or read, newest first.
+// Unanswered questions are not input and stay out of it, and so does a
+// closed run's input, which stays on its own page.
 func TestInputPageListsEveryInputGivenPendingOrRead(t *testing.T) {
 	root := seedInputRoot(t)
 	seedRun(t, root, "alpha", "closed", "sdlc")
@@ -130,6 +131,12 @@ func TestInputPageListsEveryInputGivenPendingOrRead(t *testing.T) {
 	}
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "merge the second run")
+	if _, err := input.Add(root, "alpha", "fix-it", "Start with the parser."); err != nil {
+		t.Fatal(err)
+	}
+	if err := input.MarkDelivered(root, "alpha", "fix-it", "design", []int{1}, ""); err != nil {
+		t.Fatal(err)
+	}
 	askOn(t, root, "fix-it", "Which compatibility policy?")
 	if _, err := input.Add(root, "alpha", "fix-it", "Keep it."); err != nil {
 		t.Fatal(err)
@@ -144,7 +151,10 @@ func TestInputPageListsEveryInputGivenPendingOrRead(t *testing.T) {
 	assertInOrder(t, "given", sent, `<h2>Given<span class="n">3</span>`,
 		`<span class="badge badge-mark">Unread</span>`, "Ship behind the flag.\nDetails follow.",
 		`<span class="badge badge-mark">Unread</span>`, `<span class="input-asked-label">Asked</span> Which compatibility policy?`, "Keep it.",
-		`href="/run/alpha/closed">alpha/closed</a><span class="badge">Read at build</span>`, "Read and done.")
+		`href="/run/alpha/fix-it">alpha/fix-it</a><span class="badge">Read at design</span>`, "Start with the parser.")
+	if strings.Contains(sent, "alpha/closed") || strings.Contains(sent, "Read and done.") {
+		t.Errorf("Given should leave a closed run's input to its own page:\n%s", sent)
+	}
 	if strings.Contains(sent, "And the migration?") || strings.Contains(sent, "<textarea") {
 		t.Errorf("Given should hold only input, with no box:\n%s", sent)
 	}
