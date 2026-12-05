@@ -108,11 +108,17 @@
         } while (again);
       } finally { fetching = false; }
     }
-    // more follows a Show more link in place.
+    // more follows a Show more link in place. It takes only the link's
+    // recents and sets it on the page's current address: the href was
+    // rendered earlier, and another control (the Closed list's Show more)
+    // may have changed the query or fragment since.
     function more(link) {
       const region = link.closest('[data-live]');
-      if (!region) return;
-      env.replaceURL(link.getAttribute('href'));
+      const recents = new URL(link.getAttribute('href'), 'http://x').searchParams.get('recents');
+      if (!region || !recents) return;
+      const params = new URLSearchParams(env.location.search);
+      params.set('recents', recents);
+      env.replaceURL(env.location.pathname + '?' + params.toString() + (env.location.hash || ''));
       reveal = { id: region.id, from: rowsOf(region).length };
       return refresh();
     }

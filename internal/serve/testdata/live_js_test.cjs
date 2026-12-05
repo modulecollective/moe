@@ -163,24 +163,28 @@ for (const [outcome, finish] of [
 }
 
 // Recents for the Show more tests: n row links in a list, then the link.
-function recents(n, doc) {
+function recents(n, doc, href = '/lore?keep=1&recents=40') {
   const rows = Array.from({ length: n }, (_, i) => ({ name: 'row' + i, focus() { doc.activeElement = this; } }));
-  const link = { closest: sel => (sel === '[data-live]' ? region : null), getAttribute: k => (k === 'href' ? '/lore?keep=1&recents=40' : null) };
+  const link = { closest: sel => (sel === '[data-live]' ? region : null), getAttribute: k => (k === 'href' ? href : null) };
   const region = new El('nav-recents', { live: true, children: [new El('link')] });
   region.link = region.children[0];
   region.querySelectorAll = sel => (sel === 'li a' ? rows : []);
   region.contains = node => node === region || node === region.link || rows.includes(node);
   return { region, rows, link };
 }
-function showMoreEnv() {
+function showMoreEnv(href) {
   const h = liveEnv();
   const doc = h.env.doc;
-  const old = recents(20, doc);
+  const old = recents(20, doc, href);
   const els = [old.region];
   doc.getElementById = id => els.find(e => e.id === id && !e.replacedBy) || null;
   old.region.replaceWith = node => { old.region.replacedBy = node; els.push(node); };
   const replaced = [];
-  h.env.replaceURL = href => { replaced.push(href); const [pathname, q] = href.split('?'); h.env.location = { pathname, search: '?' + q }; };
+  h.env.replaceURL = href => {
+    replaced.push(href);
+    const u = new URL(href, 'http://x');
+    h.env.location = { pathname: u.pathname, search: u.search, hash: u.hash };
+  };
   h.env.location = { pathname: '/lore', search: '?keep=1' };
   return { h, doc, old, els, replaced };
 }
@@ -223,6 +227,20 @@ test('a Show more during a fetch is honoured by the follow-up fetch', async () =
   h.release(); await first;
   assert.equal(old.region.replacedBy, fresh.region);
   assert.equal(doc.activeElement, fresh.rows[20]);
+});
+
+test('Show more amends the address as it is at the click, not as it was rendered', async () => {
+  // The Closed list's own Show more rewrote the address after the nav was
+  // rendered; the Recents link still carries the render-time query.
+  const { h, doc, old, replaced } = showMoreEnv('/?recents=40');
+  h.env.location = { pathname: '/', search: '?completed=60', hash: '#completed' };
+  const l = live.createLive(h.env);
+  doc.activeElement = old.region.link;
+  h.env.parse = () => [recents(40, doc).region];
+  const done = l.more(old.link);
+  assert.deepEqual(replaced, ['/?completed=60&recents=40#completed'], 'the later completed cap and fragment are kept');
+  assert.deepEqual(h.requests, ['/?completed=60&recents=40&live=1'], 'the refresh keeps the expanded Closed list');
+  h.release(); await done;
 });
 
 test('the stream closes when hidden and reconnects with one refetch when shown', async () => {
