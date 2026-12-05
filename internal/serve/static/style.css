@@ -389,13 +389,6 @@ form.stack button[type=submit] { justify-self: start; }
 .run-details { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
 .run-details ul { margin: .4rem 0; padding-left: 1.1rem; }
 
-/* ---- page composer (run page, project hub) ------------------------- */
-.page-composer { display: flex; gap: .5rem; align-items: flex-end; margin: 0 0 1.5rem; max-width: var(--prose);
-  background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: .45rem .45rem .45rem .9rem; }
-.page-composer textarea { flex: 1; min-width: 0; border: 0; background: transparent; resize: none; font: 1rem/1.5 var(--sans); color: var(--fg); padding: .35rem 0; max-height: 12rem; }
-.page-composer textarea:focus { outline: none; }
-.page-composer:focus-within { border-color: var(--accent); }
-.composer-note { margin: -1rem 0 1.5rem .9rem; font-size: .84rem; color: var(--warn); }
 .round-btn { appearance: none; display: inline-grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 0; background: var(--fg); color: var(--bg); cursor: pointer; flex: none; }
 .round-btn:disabled { opacity: .35; cursor: default; }
 .round-btn .icon { width: 1.05rem; height: 1.05rem; stroke-width: 2.2; }

@@ -81,8 +81,6 @@ type runVM struct {
 	Provenance []ProvHop
 	// Slots is the run's action bar (actionbar.go): a fixed set per kind.
 	Slots []slotVM
-	// Composer is the "Message MoE about this run" composer.
-	Composer composerVM
 	// Inputs is the run's human-input history: every question it put to
 	// the operator, the answers, and the choice buttons for the one still
 	// open. Zero value renders no section, which is nearly every run.
@@ -327,7 +325,7 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "run page: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderPage(w, r, "run.html", pageMeta{Title: projectID + "/" + slug, Current: "project:" + projectID, Composer: true, Crumbs: []crumb{
+	s.renderPage(w, r, "run.html", pageMeta{Title: projectID + "/" + slug, Current: "project:" + projectID, Crumbs: []crumb{
 		{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: slug},
 	}}, vm)
 }
@@ -596,7 +594,6 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 	if c := vm.RunStatus.Control; c != nil && c.StageBlocked {
 		vm.Parts.Blocked = true
 	}
-	vm.Composer = composerVM{Subject: id, Placeholder: "Message MoE about " + id}
 	if md.Workflow == dash.IntentWorkflow {
 		vm.Work = s.intentWork(now, id)
 	}

@@ -37,9 +37,8 @@ type pageMeta struct {
 	// "input", "projects", "lore", "usage", "serve", "search", "new", or
 	// "project:<id>" for a hub.
 	Current string
-	// Chat loads the conversation client; Composer loads the page composer.
-	Chat     bool
-	Composer bool
+	// Chat loads the conversation client.
+	Chat bool
 }
 
 // shellVM is the shell's template input.

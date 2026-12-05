@@ -236,13 +236,6 @@ type hubVM struct {
 	// status line's link opens (/input?project=…).
 	InputCount int
 	Twin       []twinDocVM
-	Composer   composerVM
-}
-
-// composerVM is the page composer: the subject line its sends lead with.
-type composerVM struct {
-	Subject     string
-	Placeholder string
 }
 
 type twinDocVM struct {
@@ -305,7 +298,6 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		vm.CIRepairLimit, err = project.CIRepairLimitOf(pmd)
 		vm.CIRepairLimitInvalid = err != nil
 	}
-	vm.Composer = composerVM{Subject: "project " + projectID, Placeholder: "Message MoE about " + projectID}
 	vm.TopicCount = countMarkdown(s.knowledgeTopicsDir(projectID))
 	if _, err := os.Stat(filepath.Join(s.knowledgeDir(projectID), "index.md")); err == nil {
 		vm.HasKnowledge = true
@@ -316,7 +308,7 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		slug := strings.TrimSuffix(name, ".md")
 		vm.Twin = append(vm.Twin, twinDocVM{Name: slug})
 	}
-	s.renderPage(w, r, "project_hub.html", pageMeta{Title: projectID, Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID}}, Current: "project:" + projectID, Composer: true}, vm)
+	s.renderPage(w, r, "project_hub.html", pageMeta{Title: projectID, Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID}}, Current: "project:" + projectID}, vm)
 }
 
 // handleProjectShip sets the explicit ship route selected on the index or hub.

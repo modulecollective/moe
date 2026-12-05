@@ -324,9 +324,8 @@ On the web, Enter sends and Shift-Enter adds a line. While a reply runs and the
 draft is empty, the send button becomes **Stop**; Escape does the same. For
 handed-off work, use the linked run's
 [controls](#seeing-and-steering-a-running-run). Use **Earlier** to load older
-turns and the arrow button to return to live output. A run page and a project
-hub carry a composer that sends to the same conversation, its message opening
-with the run or project.
+turns and the arrow button to return to live output. The conversation lives
+only on its own page; run pages and project hubs have no chat box.
 
 If a send is unconfirmed, retry it to send the same text with the same identity.
 On the web, choose **Retry** or open **Not sent**, choose **Discard** and

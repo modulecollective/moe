@@ -54,22 +54,13 @@
     if (replying) return { mode: 'stop', label: 'Stop', disabled: false };
     return { mode: 'send', label: 'Send', disabled: true };
   }
-  // A message sent from a project or run page leads with its subject line.
-  function composeText(subject, typed) { return subject + '\n\n' + typed; }
-  // pageDraft folds the page composer's typed text into its draft. An
-  // unconfirmed send keeps its text and identity until acknowledged, as in
-  // chat, so a retry can never arrive twice.
-  function pageDraft(draft, subject, typed) {
-    if (!draft.outbox) draft.text = typed.trim() ? composeText(subject, typed) : '';
-    return draft;
-  }
   // Escape stops a running reply unless something else took the key or the
   // drawer is open.
   function stopsOnEscape(event, replying, drawerOpen) {
     return event.key === 'Escape' && !event.defaultPrevented && replying && !drawerOpen;
   }
   // The two composers keep separate drafts: chat per tab, a page per subject.
-  const draftKeys = { chat: (root, tab) => 'moe-draft:' + root + ':' + tab, page: (root, subject) => 'moe-page-draft:' + root + ':' + subject };
+  const draftKeys = { chat: (root, tab) => 'moe-draft:' + root + ':' + tab };
   // patchBlocks makes target's top-level blocks match fresh (parsed nodes of
   // the new HTML). A block whose HTML did not change keeps its DOM node, so a
   // finished paragraph stays selectable while the reply streams; a block
@@ -90,7 +81,7 @@
     target.moeBlocks = next;
     return { added, deferred };
   }
-  const exported = { prepareSend, submitDraft, earlierCursor, acknowledge, visible, appendText, primaryState, composeText, pageDraft, stopsOnEscape, draftKeys, patchBlocks };
+  const exported = { prepareSend, submitDraft, earlierCursor, acknowledge, visible, appendText, primaryState, stopsOnEscape, draftKeys, patchBlocks };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (!root.document) return;
   const doc = root.document;
@@ -118,49 +109,6 @@
   function grow(input, max) {
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, max) + 'px';
-  }
-
-  // The page composer on run and hub pages: the same request-id and outbox
-  // path as chat, under its own key, so a chat draft is never touched.
-  const pageForm = doc.getElementById('page-composer');
-  if (pageForm) {
-    const input = doc.getElementById('page-composer-text');
-    const button = pageForm.querySelector('button');
-    const note = doc.getElementById('page-composer-note');
-    const subject = pageForm.dataset.subject;
-    const key = draftKeys.page(rootKey, subject);
-    let draft = { text: '', outbox: null };
-    let sending = false;
-    try { draft = loadDraft(key); } catch (_) {}
-    input.value = draft.outbox ? draft.outbox.text.slice(subject.length + 2) : draft.text;
-    pageForm.hidden = false;
-    input.readOnly = !!draft.outbox;
-    const persist = () => {
-      pageDraft(draft, subject, input.value);
-      try { localStorage.setItem(key, JSON.stringify(draft)); return true; } catch (_) { return false; }
-    };
-    const paint = () => {
-      const st = primaryState(input.value, draft.outbox, false, sending);
-      button.disabled = st.disabled;
-      button.title = st.label === 'Retry' ? 'Retry the unconfirmed send' : 'Send to chat (Enter)';
-      button.setAttribute('aria-label', st.label);
-    };
-    pageForm.addEventListener('submit', async event => {
-      event.preventDefault(); if (sending) return;
-      sending = true; paint();
-      try {
-        persist();
-        const ref = await submitDraft(draft, id, persist, outgoing => api('/chat/api/messages', outgoing));
-        acknowledge(draft, ref.request_id); input.readOnly = false; input.value = ''; draft.text = ''; persist();
-        root.location.href = '/chat?turn=' + encodeURIComponent(ref.id);
-      } catch (error) { input.readOnly = !!draft.outbox; note.textContent = error.message + (draft.outbox ? ' Send again to retry.' : ''); note.hidden = false; }
-      finally { sending = false; paint(); }
-    });
-    input.addEventListener('input', () => { persist(); paint(); grow(input, 200); });
-    input.addEventListener('keydown', event => {
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); pageForm.requestSubmit(); }
-    });
-    paint();
   }
 
   const form = doc.getElementById('moe-form');

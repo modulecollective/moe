@@ -49,7 +49,6 @@
 <meta name="moe-root" content="{{.RootKey}}">
 {{if .Chat}}<link rel="stylesheet" href="/static/moe.css">
 <script defer src="/static/moe.js"></script>{{end}}
-{{if and .Composer (not .Chat)}}<script defer src="/static/moe.js"></script>{{end}}
 </head>
 <body{{if .Chat}} class="page-chat"{{end}}>
 {{template "sprite"}}
@@ -202,13 +201,6 @@
   {{if .Next}}<p class="show-more"><a class="btn small" id="completed-more" href="?completed={{.Next}}#completed" data-next="{{.Next}}">Show more</a></p>{{end}}
   {{else}}<p class="empty">Nothing closed yet</p>{{end}}
 </section>{{end}}
-
-{{define "pagecomposer"}}<form class="page-composer" id="page-composer" data-subject="{{.Subject}}" hidden>
-  <label class="sr-only" for="page-composer-text">{{.Placeholder}}</label>
-  <textarea id="page-composer-text" rows="1" placeholder="{{.Placeholder}}"></textarea>
-  <button class="round-btn" type="submit" aria-label="Send" title="Send to chat (Enter)" disabled>{{template "icon" "send"}}</button>
-</form>
-<p class="composer-note" id="page-composer-note" role="alert" hidden></p>{{end}}
 
 {{define "servepanel"}}<section class="serve-panel" id="serve-panel" data-live>
   <div class="section-head"><h2>Projects</h2></div>

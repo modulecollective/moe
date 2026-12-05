@@ -249,21 +249,3 @@ test('patchBlocks keeps unchanged nodes and replaces changed ones', () => {
   assert.equal(r.deferred, true); assert.equal(target.moeBlocks[0].node, p1);
 });
 
-test('the page composer sends the subject line, a blank line and the text, and retries its identity', async () => {
-  const draft = { text: '', outbox: null };
-  chat.pageDraft(draft, 'alpha/fix-it', 'please look at the gate');
-  assert.equal(draft.text, 'alpha/fix-it\n\nplease look at the gate');
-  chat.pageDraft(draft, 'project alpha', 'x');
-  assert.ok(draft.text.startsWith('project alpha\n\n'));
-  chat.pageDraft(draft, 'alpha/fix-it', 'please look at the gate');
-  let ids = 0; const makeID = () => 'req-' + ++ids; const sent = [];
-  await assert.rejects(chat.submitDraft(draft, makeID, () => true, async o => { sent.push(o); throw new Error('network'); }));
-  // Typing after a failed send keeps the unconfirmed text and identity.
-  chat.pageDraft(draft, 'alpha/fix-it', 'edited after failure');
-  await chat.submitDraft(draft, makeID, () => true, async o => { sent.push(o); return { request_id: o.request_id }; });
-  assert.equal(sent[0].request_id, sent[1].request_id);
-  assert.equal(sent[1].text, 'alpha/fix-it\n\nplease look at the gate');
-  assert.equal(chat.acknowledge(draft, sent[1].request_id), true);
-  // Its draft key never touches chat's.
-  assert.notEqual(chat.draftKeys.page('root', 'alpha/fix-it'), chat.draftKeys.chat('root', 'alpha/fix-it'));
-});

@@ -33,7 +33,7 @@ func TestRunPageLayoutOrder(t *testing.T) {
 		Actions: []string{"pause", "handoff", "park", "finish"}, Requests: []string{"receipt"}}
 	s, _, _ := controlServer(t, view, nil)
 	body := get(t, s, "/run/alpha/fix-it").Body.String()
-	order := []string{`id="run-statusline"`, `id="actions"`, `id="page-composer"`, `id="run-status"`, "owner: generation", "receipt"}
+	order := []string{`id="run-statusline"`, `id="actions"`, `id="run-status"`, "owner: generation", "receipt"}
 	last := -1
 	for _, marker := range order {
 		pos := strings.Index(body, marker)
@@ -42,7 +42,8 @@ func TestRunPageLayoutOrder(t *testing.T) {
 		}
 		last = pos
 	}
-	bar := body[strings.Index(body, `id="actions"`):strings.Index(body, `id="page-composer"`)]
+	bar := body[strings.Index(body, `id="actions"`):]
+	bar = bar[:strings.Index(bar, "</header>")]
 	if strings.Count(bar, `name="revision" value="7"`) != 4 || strings.Count(bar, `name="id" value="web-fixed"`) != 4 {
 		t.Fatalf("control slots lost their hidden fields:\n%s", bar)
 	}
@@ -72,7 +73,7 @@ func TestRunActionSlotsAreStable(t *testing.T) {
 			t.Errorf("%s: slots %v, want %v", name, got, want)
 		}
 		bar := body[strings.Index(body, `id="actions"`):]
-		bar = bar[:strings.Index(bar, `id="page-composer"`)]
+		bar = bar[:strings.Index(bar, "</header>")]
 		disabled := strings.Count(bar, `aria-disabled="true"`)
 		reasons := strings.Count(bar, `class="slot-reason"`)
 		if disabled == 0 || disabled != reasons {
@@ -91,50 +92,44 @@ func TestRunActionSlotsAreStable(t *testing.T) {
 	}
 }
 
-// The run heading, composer hint and document title carry the project
-// name alongside the slug.
+// The run heading and document title carry the project name alongside the
+// slug.
 func TestRunPageNamesTheProject(t *testing.T) {
 	s, _ := docketServer(t, &docketFake{view: DocketView{Hash: "h1"}}, nil)
 	body := getBody(t, s, "/run/alpha/fix-it")
 	for _, want := range []string{
 		`<h1 class="mono">alpha/fix-it</h1>`,
-		`placeholder="Message MoE about alpha/fix-it"`,
 		`<title>alpha/fix-it · MoE</title>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("run page lacks %s", want)
 		}
 	}
-	if strings.Contains(body, `<h1 class="mono">fix-it</h1>`) || strings.Contains(body, "Message MoE about fix-it") {
+	if strings.Contains(body, `<h1 class="mono">fix-it</h1>`) {
 		t.Error("run page still shows the bare slug")
 	}
 }
 
-// TestComposerAndCaptureSlots: run and hub pages render the page composer,
-// closed runs included; an open idea and intent lead their action bar with
-// Edit.
-func TestComposerAndCaptureSlots(t *testing.T) {
+// Run and hub pages carry no chat box of their own (talking to MoE is the
+// chat page's), nor the script it needed; an open idea and intent lead
+// their action bar with Edit.
+func TestNoPageComposerAndCaptureSlots(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	seedRun(t, root, "alpha", "my-idea", "idea")
 	seedRun(t, root, "alpha", "my-intent", "intent")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	for _, path := range []string{"/run/alpha/fix-it", "/projects/alpha"} {
-		form := htmlSection(t, getBody(t, s, path), `<form class="page-composer"`, "</form>")
-		if !strings.Contains(form, `data-subject="`) {
-			t.Errorf("%s composer lacks its subject", path)
+	for _, path := range []string{"/run/alpha/fix-it", "/projects/alpha", "/run/alpha/my-idea"} {
+		body := getBody(t, s, path)
+		for _, gone := range []string{"page-composer", "Message MoE about", `src="/static/moe.js"`} {
+			if strings.Contains(body, gone) {
+				t.Errorf("%s still carries %q", path, gone)
+			}
 		}
-	}
-	if !strings.Contains(getBody(t, s, "/run/alpha/fix-it"), `data-subject="alpha/fix-it"`) || !strings.Contains(getBody(t, s, "/projects/alpha"), `data-subject="project alpha"`) {
-		t.Error("composer subjects")
 	}
 	for _, slug := range []string{"my-idea", "my-intent"} {
 		if ids := slotIDs(t, getBody(t, s, "/run/alpha/"+slug)); len(ids) == 0 || ids[0] != "edit" {
 			t.Errorf("%s first slot = %v, want edit", slug, ids)
 		}
-	}
-	setStatus(t, root, "alpha", "fix-it", "closed")
-	if !strings.Contains(getBody(t, s, "/run/alpha/fix-it"), `id="page-composer"`) {
-		t.Error("a closed run lost its composer")
 	}
 }
