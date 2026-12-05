@@ -64,7 +64,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	installGitTrace()
 	if len(args) == 0 {
 		PrintUsage(stdout)
-		moePrintln(stdout, "try 'moe serve'")
 		return 0
 	}
 	name := args[0]

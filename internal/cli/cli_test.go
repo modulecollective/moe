@@ -32,8 +32,8 @@ func TestRunNoArgsPrintsUsage(t *testing.T) {
 	if !strings.Contains(out.String(), "usage: moe") {
 		t.Fatalf("expected usage in stdout, got %q", out.String())
 	}
-	if !strings.Contains(out.String(), "try 'moe serve'") {
-		t.Fatalf("expected serve hint, got %q", out.String())
+	if strings.Contains(out.String(), "try 'moe serve'") {
+		t.Fatalf("serve hint should be gone, got %q", out.String())
 	}
 	if errb.Len() != 0 {
 		t.Fatalf("stderr should be empty, got %q", errb.String())
