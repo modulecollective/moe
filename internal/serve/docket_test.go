@@ -71,11 +71,12 @@ func postDocket(t *testing.T, s *Server, form url.Values) *httptest.ResponseReco
 	return postForm(t, s, "/docket", form.Encode())
 }
 
-// Active leads the board, then the Docket section, each entry with its
-// state and reason and the note and status its bucket row carries. A
-// docketed active run shows in Active as well; a docketed idea or pushed
-// run shows only on its entry.
-func TestBoardActiveLeadsAndDocketKeepsActiveRows(t *testing.T) {
+// The Docket section leads the board: the active runs not on the docket
+// first, a dash for their position, then each entry with its state and
+// the note and status its bucket row carries. Every run shows once: an
+// active run among those or at its entry, with no Active section; a
+// docketed idea or pushed run only on its entry.
+func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
 		{Ref: "alpha/fix-it", State: "next"},
 		{Ref: "alpha/my-idea", To: "design", Blocks: true, State: "held"},
@@ -91,17 +92,22 @@ func TestBoardActiveLeadsAndDocketKeepsActiveRows(t *testing.T) {
 	s, _ := docketServer(t, f, rows)
 	for _, path := range []string{"/", "/?live=1"} {
 		body := getBody(t, s, path)
-		assertInOrder(t, path, body, `<section id="active"`, `<section id="docket" data-live>`, "alpha/fix-it", "alpha/my-idea", "beta/shipped", `<section id="backlog"`, `<section id="completed"`)
-		active := htmlSection(t, body, `<section id="active"`, "</section>")
-		for _, want := range []string{"alpha/fix-it", "beta/other"} {
-			if !strings.Contains(active, want) {
-				t.Errorf("%s Active lacks %s:\n%s", path, want, active)
+		assertInOrder(t, path, body, `<section id="docket" data-live>`, `<li class="row docket-other">`, `title="Not on the docket`, ">–</span>", "beta/other",
+			`<ol class="rows docket-rows"`, "alpha/fix-it", "alpha/my-idea", "beta/shipped", `<section id="backlog"`, `<section id="completed"`)
+		if strings.Contains(body, `<section id="active"`) {
+			t.Errorf("%s still renders an Active section beside the Docket", path)
+		}
+		// The nav's Recents link runs too; count the board's own sections.
+		_, board, _ := strings.Cut(body, `id="board-status"`)
+		for _, ref := range []string{"alpha/fix-it", "beta/other", "alpha/my-idea", "beta/shipped"} {
+			if n := strings.Count(board, `href="/run/`+ref+`"`); n != 1 {
+				t.Errorf("%s shows %s %d times, want once", path, ref, n)
 			}
 		}
-		if strings.Contains(active, "No active runs") {
-			t.Errorf("%s Active says it is empty:\n%s", path, active)
-		}
 		sec := htmlSection(t, body, `<section id="docket" data-live>`, "</section>")
+		if other := htmlSection(t, sec, `<li class="row docket-other">`, "</li>"); strings.Contains(other, "draggable") || strings.Contains(other, "data-ref") {
+			t.Errorf("%s an undocketed run drags like an entry:\n%s", path, other)
+		}
 		for _, want := range []string{
 			`data-ref="alpha/fix-it"`, `href="/run/alpha/fix-it"`, `<span class="status-label">Next</span>`,
 			`<span class="status-label">Held</span>`, ">to:design<", ">blocks<",
@@ -138,14 +144,27 @@ func TestBoardActiveLeadsAndDocketKeepsActiveRows(t *testing.T) {
 	}
 }
 
-// With only docketed active runs, Active still lists them; an empty docket
-// shows its one line and no form.
-func TestBoardActiveIsNotEmptiedByTheDocket(t *testing.T) {
+// A board that reads its docket has no Active section, even with only
+// docketed active runs. When the docket cannot be read, or there is no
+// docket backend, Active lists the active runs as before, so a broken
+// docket never hides running work. An empty docket shows its one line and
+// no form.
+func TestBoardActiveOnlyWithoutADocket(t *testing.T) {
+	rows := []dash.Row{{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: time.Now()}}
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{{Ref: "alpha/fix-it", State: "riding"}}}}
-	s, _ := docketServer(t, f, []dash.Row{{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: time.Now()}})
-	active := htmlSection(t, getBody(t, s, "/"), `<section id="active"`, "</section>")
-	if strings.Contains(active, "No active runs") || !strings.Contains(active, "alpha/fix-it") {
-		t.Errorf("Active with a docketed active run:\n%s", active)
+	s, _ := docketServer(t, f, rows)
+	_, board, _ := strings.Cut(getBody(t, s, "/"), `id="board-status"`)
+	if strings.Contains(board, `<section id="active"`) || strings.Count(board, `href="/run/alpha/fix-it"`) != 1 {
+		t.Errorf("a docketed active run should show once, on its entry:\n%s", board)
+	}
+	f.readErr = errors.New("unreadable")
+	if active := htmlSection(t, getBody(t, s, "/"), `<section id="active"`, "</section>"); !strings.Contains(active, "alpha/fix-it") {
+		t.Errorf("an unreadable docket should leave Active listing its runs:\n%s", active)
+	}
+	bare := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil }})
+	if active := htmlSection(t, getBody(t, bare, "/"), `<section id="active"`, "</section>"); !strings.Contains(active, "alpha/fix-it") {
+		t.Errorf("a board without a docket backend should keep Active:\n%s", active)
 	}
 	empty := &docketFake{view: DocketView{Hash: "h0"}}
 	s, _ = docketServer(t, empty, nil)
@@ -155,10 +174,10 @@ func TestBoardActiveIsNotEmptiedByTheDocket(t *testing.T) {
 	}
 }
 
-// Each Backlog row on the Board carries a Docket button: one post of add
-// with the docket's hash, back to the Board. Active and Completed rows do
-// not, nor the project hub's Backlog, nor any row when the docket has no
-// backend or could not be read.
+// Each Backlog row and each undocketed active run on the Board carries a
+// Docket button: one post of add with the docket's hash, back to the
+// Board. Completed rows do not, nor the project hub's rows, nor any row
+// when the docket has no backend or could not be read.
 func TestBoardBacklogRowsCarryADocketButton(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "h1"}}
 	now := time.Now()
@@ -180,10 +199,12 @@ func TestBoardBacklogRowsCarryADocketButton(t *testing.T) {
 				t.Errorf("%s Backlog row %s lacks its Docket form:\n%s", path, ref, backlog)
 			}
 		}
-		for _, id := range []string{"active", "completed"} {
-			if sec := htmlSection(t, body, `<section id="`+id+`"`, "</section>"); strings.Contains(sec, "row-docket") {
-				t.Errorf("%s %s rows carry a Docket form:\n%s", path, id, sec)
-			}
+		other := htmlSection(t, body, `<li class="row docket-other">`, "</li>")
+		if !strings.Contains(other, `<input type="hidden" name="hash" value="h1"><input type="hidden" name="action" value="add"><input type="hidden" name="ref" value="alpha/fix-it"><button class="btn small" type="submit" title="`+docketTip+`">Docket</button>`) {
+			t.Errorf("%s undocketed active run lacks its Docket form:\n%s", path, other)
+		}
+		if sec := htmlSection(t, body, `<section id="completed"`, "</section>"); strings.Contains(sec, "row-docket") {
+			t.Errorf("%s completed rows carry a Docket form:\n%s", path, sec)
 		}
 	}
 	rr := postDocket(t, s, url.Values{"hash": {"h1"}, "action": {"add"}, "ref": {"beta/spark"}})
@@ -198,7 +219,7 @@ func TestBoardBacklogRowsCarryADocketButton(t *testing.T) {
 	}
 
 	f.readErr = errors.New("unreadable")
-	if body := getBody(t, s, "/"); strings.Contains(body, "row-docket") {
+	if body := getBody(t, s, "/"); strings.Contains(body, "row-docket") || strings.Contains(body, `value="add"`) {
 		t.Errorf("a docket read error still offers Docket buttons:\n%s", body)
 	}
 	bare := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
@@ -439,5 +460,34 @@ func TestDocketStatusWords(t *testing.T) {
 		if got := docketStatus(tc.e, pos); got != tc.want {
 			t.Errorf("%s %q = %+v, want %+v", tc.e.State, tc.e.Reason, got, tc.want)
 		}
+	}
+}
+
+// A docketed run's own status outranks the walk's: a merge hold or a
+// control hold stays as the run reports it, and only a run with no word,
+// or Stopped, shows its place in the queue.
+func TestDocketKeepsTheRunsOwnStatus(t *testing.T) {
+	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
+		{Ref: "alpha/first", State: "next"},
+		{Ref: "alpha/shipped", State: "held", Reason: "is pushed; awaits merge"},
+		{Ref: "alpha/idle", State: "held", Reason: "waits behind alpha/first"},
+	}}}
+	now := time.Now()
+	rows := []dash.Row{
+		{Project: "alpha", Run: "first", Workflow: "sdlc", Stage: "design", Stopped: true, Bucket: dash.BucketActiveRuns, When: now},
+		{Project: "alpha", Run: "shipped", Workflow: "sdlc", Stage: "awaiting merge", Control: "automatic merge held — waiting on a reviewer", Bucket: dash.BucketActiveRuns, When: now},
+		{Project: "alpha", Run: "idle", Workflow: "sdlc", Stage: "design", Stopped: true, Bucket: dash.BucketActiveRuns, When: now},
+	}
+	s, _ := docketServer(t, f, rows)
+	sec := htmlSection(t, getBody(t, s, "/"), `<section id="docket" data-live>`, "</section>")
+	entry := func(ref string) string { return htmlSection(t, sec, `data-ref="`+ref+`"`, "</li>") }
+	if e := entry("alpha/first"); !strings.Contains(e, `<span class="status-label">Next</span>`) {
+		t.Errorf("a stopped run at the head should read Next:\n%s", e)
+	}
+	if e := entry("alpha/shipped"); !strings.Contains(e, `<span class="status-label">Merge held</span><span class="status-detail">waiting on a reviewer</span>`) || strings.Contains(e, "awaits merge") {
+		t.Errorf("a merge hold should outrank the walk's generic hold:\n%s", e)
+	}
+	if e := entry("alpha/idle"); !strings.Contains(e, `<span class="status-label">Queued</span><span class="status-detail">behind #1</span>`) {
+		t.Errorf("a stopped run in line should read Queued:\n%s", e)
 	}
 }

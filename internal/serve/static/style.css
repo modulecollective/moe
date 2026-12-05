@@ -441,11 +441,14 @@ form.stack button[type=submit] { justify-self: start; }
 /* Docket. Each entry is a grid: its position; one line of ref, state,
    modifiers and the row's own note and meta, laid out by the .row rules as
    a board row is; then its buttons, under the text on a narrow screen and
-   in their own column on a wide one. The section's bottom padding is the
-   drop target for "after the last entry". */
+   in their own column on a wide one. Active runs not on the docket sit
+   above the entries on the same grid, a dash for their position, and do
+   not drag. The section's bottom padding is the drop target for "after
+   the last entry". */
 #docket { padding-bottom: 1rem; }
 .docket-rows { list-style: none; }
-.docket-rows .docket-row { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); align-items: baseline; gap: .35rem .75rem; cursor: grab; }
+.docket-rows .docket-row, .docket-rows .docket-other { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); align-items: baseline; gap: .35rem .75rem; }
+.docket-rows .docket-row { cursor: grab; }
 .docket-row.dragging { opacity: .5; }
 .docket-row.drop-before { box-shadow: inset 0 2px 0 var(--fg); }
 .docket-row.drop-after { box-shadow: inset 0 -2px 0 var(--fg); }
@@ -454,7 +457,7 @@ form.stack button[type=submit] { justify-self: start; }
 .docket-actions { grid-column: 2; display: inline-flex; flex-wrap: wrap; gap: .25rem; }
 .docket-actions form { display: inline; margin: 0; }
 @media (min-width: 48rem) {
-  .docket-rows .docket-row { grid-template-columns: 1.5em minmax(0, 1fr) auto; }
+  .docket-rows .docket-row, .docket-rows .docket-other { grid-template-columns: 1.5em minmax(0, 1fr) auto; }
   .docket-actions { grid-column: 3; justify-self: end; }
 }
 .docket-notice { font-size: .9rem; }

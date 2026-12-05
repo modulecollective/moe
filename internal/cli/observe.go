@@ -86,8 +86,12 @@ func (o RunObservation) LiveStage() string {
 	return o.Live.Stage
 }
 
-// Stopped says an in-progress run has no owner: nothing is running it.
+// Stopped says an in-progress staged run has no owner: nothing is running
+// it. An open idea or intent is not stopped; it has no stages to run.
 func (o RunObservation) Stopped() bool {
+	if o.Workflow == dash.IdeaWorkflow || o.Workflow == dash.IntentWorkflow {
+		return false
+	}
 	return o.Status == run.StatusInProgress && !o.Owned && o.OwnerErr == nil
 }
 

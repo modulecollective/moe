@@ -47,6 +47,9 @@ type DocketOp struct {
 type docketSectionVM struct {
 	Hash    string
 	Entries []docketEntryVM
+	// Others are the active runs not on the docket, listed above the
+	// entries, so every active run shows once: here or at its entry.
+	Others []dashRowVM
 	// Notice is the outcome of the last post that came back here: a stale
 	// hash, or a refusal.
 	Notice string
@@ -100,20 +103,20 @@ func docketKeys(root string) map[string]bool {
 	return out
 }
 
-// takeDocketed gives each Docket entry the meta its bucket row carries, and
-// returns the rows left for the buckets. A docketed active run stays in
-// Active as well: Active says what is in flight, the entry says its place
-// in the queue. A docketed idea or pushed run appears once, on its entry,
-// since its Backlog or Completed row says nothing the entry doesn't.
+// takeDocketed gives each Docket entry the meta its bucket row carries,
+// moves every active run not on the docket into Others, and returns the
+// rows left for the buckets. A run shows once on the Board: an active run
+// at its entry or among Others, so Active is left empty; a docketed idea
+// or pushed run on its entry, since its Backlog or Completed row says
+// nothing the entry doesn't.
 //
-// Every entry but a riding one then shows its docket state where the row's
-// own status would sit: the queue is what says why the run is not moving.
-// A riding entry keeps the run's status, which says who runs it and where.
+// An entry whose run has nothing more to say (no status word, or Stopped)
+// then shows its docket state there instead: the queue is what says why
+// the run is not moving. A run's own status (Running, Merge held, a
+// control hold) is more specific than the walk's, so it stays, as it does
+// on a riding entry.
 func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed map[string]bool) []dash.Row {
 	defer vm.showStates()
-	if len(docketed) == 0 {
-		return rows
-	}
 	at := map[string]int{}
 	for i, e := range vm.Entries {
 		at[e.Ref] = i
@@ -121,22 +124,23 @@ func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed
 	out := rows[:0:0]
 	for _, r := range rows {
 		key := r.Project + "/" + r.Run
-		if !docketed[key] || r.Bucket == dash.BucketActiveRuns {
+		switch {
+		case docketed[key]:
+			if i, ok := at[key]; ok {
+				row := newDashRowVM(now, r)
+				vm.Entries[i].Row = &row
+			}
+		case r.Bucket == dash.BucketActiveRuns:
+			vm.Others = append(vm.Others, newDashRowVM(now, r))
+		default:
 			out = append(out, r)
-		}
-		if !docketed[key] {
-			continue
-		}
-		if i, ok := at[key]; ok {
-			row := newDashRowVM(now, r)
-			vm.Entries[i].Row = &row
 		}
 	}
 	return out
 }
 
-// showStates puts each non-riding entry's docket state in its row's
-// status, giving an entry with no board row one of its own.
+// showStates puts each entry's docket state in its row's status where the
+// run has none of its own, giving an entry with no board row one of its own.
 func (vm *docketSectionVM) showStates() {
 	pos := map[string]int{}
 	for _, e := range vm.Entries {
@@ -149,6 +153,9 @@ func (vm *docketSectionVM) showStates() {
 		}
 		if e.Row == nil {
 			e.Row = &dashRowVM{}
+		}
+		if own := e.Row.Parts.Status.Label; own != "" && own != "Stopped" {
+			continue
 		}
 		e.Row.Parts.Status = docketStatus(e.DocketEntryView, pos)
 	}

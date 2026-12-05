@@ -15,14 +15,14 @@
 {{template "shell_close" $.Shell}}{{end}}
 {{define "board_status"}}<p class="status-line" id="board-status" data-live>{{.ProjectCount}} project{{if ne .ProjectCount 1}}s{{end}}, {{.ActiveProjects}} with active runs</p>{{end}}
 {{define "board_sections"}}
-{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
+{{if or .Active (not .Docket)}}{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}{{end}}
 {{with .Docket}}{{template "docketsection" .}}{{end}}
 {{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "No ideas waiting")}}
 {{template "completedsection" .Completed}}
 {{template "completedjs"}}
 {{end}}
 {{define "dash.html:live"}}{{with .Page}}{{template "board_status" .}}
-{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
+{{if or .Active (not .Docket)}}{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}{{end}}
 {{with .Docket}}{{template "docketsection" .}}{{end}}
 {{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "No ideas waiting")}}
 {{template "completedsection" .Completed}}{{end}}{{end}}
@@ -30,6 +30,16 @@
   <div class="section-head"><h2>Docket{{if .Entries}}<span class="n">{{len .Entries}}</span>{{end}}</h2></div>
   {{with .Notice}}<p class="docket-notice" role="status">{{.}}</p>{{end}}
   {{with .Error}}<p class="docket-notice failed" role="alert">{{.}}</p>{{end}}
+  {{if .Others}}<ul class="rows docket-rows docket-others">{{range $row := .Others}}
+    <li class="row docket-other">
+      <span class="docket-pos" title="Not on the docket: it runs when you start it">–</span>
+      <div class="docket-main">
+        <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
+        {{template "rowbody" .}}
+      </div>
+      <span class="docket-actions">{{with .DocketHash}}<form method="post" action="/docket"><input type="hidden" name="hash" value="{{.}}"><input type="hidden" name="action" value="add"><input type="hidden" name="ref" value="{{$row.Project}}/{{$row.Run}}"><button class="btn small" type="submit" title="{{tip "docket"}}">Docket</button></form>{{end}}</span>
+    </li>{{end}}
+  </ul>{{end}}
   {{if .Entries}}<ol class="rows docket-rows" data-hash="{{.Hash}}">{{range .Entries}}
     <li class="row docket-row" draggable="true" data-ref="{{.Ref}}">
       <span class="docket-pos">{{.Pos}}</span>

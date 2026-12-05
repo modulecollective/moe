@@ -122,8 +122,18 @@ func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 			t.Errorf("docket section still carries %q:\n%s", gone, sec)
 		}
 	}
-	if n := strings.Count(sec, `<span class="status-parts">`); n != 3 {
-		t.Errorf("docket section: %d status lines, want one per entry:\n%s", n, sec)
+	entries := between(sec, `<ol class="rows docket-rows"`, "</ol>")
+	if n := strings.Count(entries, `<span class="status-parts">`); n != 3 {
+		t.Errorf("docket entries: %d status lines, want one per entry:\n%s", n, entries)
+	}
+	others := between(sec, `<ul class="rows docket-rows docket-others">`, "</ul>")
+	for _, ref := range []string{"beta/c", "beta/d"} {
+		if !strings.Contains(others, `href="/run/`+ref+`"`) {
+			t.Errorf("undocketed active run %s is not above the entries:\n%s", ref, others)
+		}
+	}
+	if board := get("/"); strings.Contains(board, `<section id="active"`) {
+		t.Errorf("the Board still renders Active beside the Docket")
 	}
 	for _, want := range []string{`<span class="status-label">Next</span>`, `<span class="status-label">Queued</span><span class="status-detail">behind #1</span>`} {
 		if !strings.Contains(sec, want) {

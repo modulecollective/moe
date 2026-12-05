@@ -781,6 +781,9 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 		for i := range vm.Backlog {
 			vm.Backlog[i].DocketHash = hash
 		}
+		for i := range section.Others {
+			section.Others[i].DocketHash = hash
+		}
 	}
 	if r.URL.Query().Get("fragment") != "" {
 		// A show-more fetch wants COMPLETED rows and nothing else.
