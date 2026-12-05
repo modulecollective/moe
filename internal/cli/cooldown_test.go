@@ -16,9 +16,11 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
+	"github.com/modulecollective/moe/internal/stylesheet"
 )
 
 func testCooldown(t *testing.T) (*cooldownGate, *time.Time, *bytes.Buffer) {
@@ -342,7 +344,8 @@ func TestCooldownRefreshesSelectionAndPromptFromMain(t *testing.T) {
 	fake.canvasRel = run.ContentPath("tele", "fix-it", "code")
 	t.Chdir(root)
 	oldSheet := "* { agent: quota-before; model-quota-before: old-model; }\n"
-	gittest.WriteAndCommit(t, root, "model-stylesheet.css", oldSheet, "initial selection")
+	projectSheet := filepath.Join(project.Dir("tele"), stylesheet.FileName)
+	gittest.WriteAndCommit(t, root, projectSheet, oldSheet, "initial project selection")
 	originalFactory := newCooldownGate
 	originalRead := readStageQuota
 	t.Cleanup(func() { newCooldownGate = originalFactory; readStageQuota = originalRead })
@@ -364,7 +367,7 @@ func TestCooldownRefreshesSelectionAndPromptFromMain(t *testing.T) {
 			slept = true
 			now = now.Add(d)
 			// Move canonical main while the reserved session waits.
-			gittest.WriteAndCommit(t, root, "model-stylesheet.css", "* { agent: quota-after; model-quota-after: new-model; }\n", "operator changes backend")
+			gittest.WriteAndCommit(t, root, projectSheet, "* { agent: quota-after; model-quota-after: new-model; }\n", "operator changes project backend")
 			gittest.WriteAndCommit(t, root, run.ContentPath("tele", "fix-it", "design"), "# Design\n\nFresh contract after quota wait.\n", "operator updates design")
 			if _, err := input.Add(root, "tele", "fix-it", "Fresh contract after quota wait."); err != nil {
 				t.Fatal(err)
@@ -390,6 +393,7 @@ func TestCooldownRefreshesSelectionAndPromptFromMain(t *testing.T) {
 	if err != nil || !strings.Contains(string(prompt), "Fresh contract after quota wait.") {
 		t.Fatalf("stale prompt (read err %v)", err)
 	}
+	t.Logf("quota reads: %v; dispatched quota-after/%s with the refreshed prompt", reads, fake.execCalls[0].model)
 }
 
 func TestCooldownUnidentifiedScopeOnlyRefusesWhenItCouldBlock(t *testing.T) {

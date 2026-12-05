@@ -1,6 +1,6 @@
-// Package stylesheet is the CSS-ish model stylesheet: a checked-in file
-// at the bureaucracy root (`model-stylesheet.css`) that declaratively
-// binds an `agent` and model choices to each (workflow, stage) turn.
+// Package stylesheet loads CSS-like model policy for workflow stages and
+// shared conversation. The bureaucracy root supplies shared rules and a
+// project's optional stylesheet adds its own rules after them.
 //
 // The grammar is a deliberate subset of CSS — `selector { prop: val; }`
 // rules plus `/* ... */` comments — parsed by this hand-rolled stdlib
@@ -17,7 +17,7 @@
 //
 //   - Specificity is flatter. `*`=0, `sdlc`=1, `.review`=1,
 //     `sdlc.review`=2. Highest specificity wins per property; equal
-//     specificity is broken by last-rule-in-file (CSS's own tie-break).
+//     specificity is broken by source order (CSS's own tie-break).
 //     Real CSS ranks a class above a type selector; here `sdlc` and
 //     `.review` tie. Properties cascade independently — the winning
 //     model choices and the winning `agent` need not share a rule.
@@ -44,9 +44,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 )
 
-// FileName is the stylesheet's fixed name at the bureaucracy root.
+// FileName is the fixed name for both active stylesheets.
 const FileName = "model-stylesheet.css"
 
 // Sheet is a parsed stylesheet: an ordered list of rules. The zero value
@@ -56,13 +57,17 @@ type Sheet struct {
 	rules []rule
 }
 
-// rule is one `selector { decls }` block. decls maps property name to
-// value; a property repeated within a block keeps the last value (map
-// assignment), matching CSS. line is the 1-based line of the selector,
-// carried so Validate can name the offending rule.
+// rule is one `selector { decls }` block. Declarations stay in source
+// order so validation also sees values shadowed by later declarations.
 type rule struct {
 	sel   selector
-	decls map[string]string
+	decls []declaration
+	line  int
+}
+
+type declaration struct {
+	prop  string
+	value string
 	line  int
 }
 
@@ -88,13 +93,23 @@ func (sel selector) matches(workflow, stage string) bool {
 	return true
 }
 
-// Load reads and parses <root>/model-stylesheet.css. A missing file is
-// not an error — it returns an empty Sheet, which is today's no-rules
-// behaviour. A malformed file returns a parse error the caller is
-// expected to surface loudly and refuse the turn on, never silently
-// ignore.
-func Load(root string) (*Sheet, error) {
-	path := filepath.Join(root, FileName)
+// Load reads and validates the root stylesheet followed by the optional
+// stylesheet at projectDir, a path relative to root. An empty projectDir
+// selects root policy alone. Missing files contribute no rules.
+func Load(root, projectDir string, vocab Vocab) (*Sheet, error) {
+	s, err := loadFile(filepath.Join(root, FileName), vocab, false)
+	if err != nil || projectDir == "" {
+		return s, err
+	}
+	projectSheet, err := loadFile(filepath.Join(root, projectDir, FileName), vocab, true)
+	if err != nil {
+		return nil, err
+	}
+	s.rules = append(s.rules, projectSheet.rules...)
+	return s, nil
+}
+
+func loadFile(path string, vocab Vocab, projectFile bool) (*Sheet, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -103,6 +118,9 @@ func Load(root string) (*Sheet, error) {
 		return nil, fmt.Errorf("stylesheet: read %s: %w", path, err)
 	}
 	s, err := Parse(data)
+	if err == nil {
+		err = s.validate(vocab, projectFile)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("stylesheet %s: %w", path, err)
 	}
@@ -124,10 +142,8 @@ func (s *Sheet) ModelForAgent(workflow, stage, agent string) string {
 }
 
 // property returns the winning value for one property across all
-// matching rules: highest specificity wins, and equal specificity is
-// broken by last-rule-in-file. Rules are stored in file order, so
-// iterating forward with `>=` makes a later equal-specificity rule
-// override an earlier one while a later lower-specificity rule does not.
+// matching rules. Higher specificity takes precedence, then later
+// declarations in source order.
 func (s *Sheet) property(workflow, stage, prop string) string {
 	if s == nil {
 		return ""
@@ -135,16 +151,14 @@ func (s *Sheet) property(workflow, stage, prop string) string {
 	bestSpec := -1
 	val := ""
 	for _, r := range s.rules {
-		if !r.sel.matches(workflow, stage) {
+		if r.sel.spec < bestSpec || !r.sel.matches(workflow, stage) {
 			continue
 		}
-		v, ok := r.decls[prop]
-		if !ok {
-			continue
-		}
-		if r.sel.spec >= bestSpec {
-			bestSpec = r.sel.spec
-			val = v
+		for _, decl := range r.decls {
+			if decl.prop == prop {
+				bestSpec = r.sel.spec
+				val = decl.value
+			}
 		}
 	}
 	return val
@@ -183,6 +197,10 @@ type Vocab struct {
 // turn: a rule that never applies is precisely the silent-typo case this
 // guards against.
 func (s *Sheet) Validate(v Vocab) error {
+	return s.validate(v, false)
+}
+
+func (s *Sheet) validate(v Vocab, projectFile bool) error {
 	if s == nil {
 		return nil
 	}
@@ -192,7 +210,7 @@ func (s *Sheet) Validate(v Vocab) error {
 	}
 	sort.Strings(properties)
 	for _, r := range s.rules {
-		if err := r.validate(v, properties); err != nil {
+		if err := r.validate(v, properties, projectFile); err != nil {
 			return err
 		}
 	}
@@ -200,32 +218,28 @@ func (s *Sheet) Validate(v Vocab) error {
 }
 
 // validate checks one rule's selector and declarations against v.
-func (r rule) validate(v Vocab, properties []string) error {
-	if err := r.sel.validate(v, r.line); err != nil {
+func (r rule) validate(v Vocab, properties []string, projectFile bool) error {
+	if err := r.sel.validate(v, r.line, projectFile); err != nil {
 		return err
 	}
-	// Property names are checked in a stable (sorted) order so a rule
-	// with more than one violation reports the same one every run.
-	props := make([]string, 0, len(r.decls))
-	for prop := range r.decls {
-		props = append(props, prop)
-	}
-	sort.Strings(props)
-	for _, prop := range props {
-		if !slices.Contains(properties, prop) {
-			return fmt.Errorf("line %d: unknown property %q (known: %s)", r.line, prop, strings.Join(properties, ", "))
+	for _, decl := range r.decls {
+		if !slices.Contains(properties, decl.prop) {
+			return fmt.Errorf("line %d: unknown property %q (known: %s)", decl.line, decl.prop, strings.Join(properties, ", "))
 		}
-	}
-	if a, ok := r.decls["agent"]; ok && !slices.Contains(v.Agents, a) {
-		return fmt.Errorf("line %d: unknown agent %q (known: %s)", r.line, a, strings.Join(v.Agents, ", "))
+		if decl.prop == "agent" && !slices.Contains(v.Agents, decl.value) {
+			return fmt.Errorf("line %d: unknown agent %q (known: %s)", decl.line, decl.value, strings.Join(v.Agents, ", "))
+		}
 	}
 	return nil
 }
 
 // validate checks a selector's workflow and stage axes against v. A `*`
 // selector (both axes empty) constrains nothing and always passes.
-func (sel selector) validate(v Vocab, line int) error {
-	if sel.workflow != "" && sel.stage != "" && slices.Contains(v.Turns, sel.workflow+"."+sel.stage) {
+func (sel selector) validate(v Vocab, line int, projectFile bool) error {
+	if turn := sel.workflow + "." + sel.stage; slices.Contains(v.Turns, turn) {
+		if projectFile {
+			return fmt.Errorf("line %d: %s is only allowed in the root %s", line, turn, FileName)
+		}
 		return nil
 	}
 	switch {
@@ -376,26 +390,29 @@ func parseSelector(text string, line int) (selector, error) {
 // parseDecls parses the `prop: val; prop: val` body of a block. The
 // trailing semicolon is optional (CSS allows it either way). An empty
 // property or value, or a declaration with no colon, is a parse error.
-func parseDecls(body string, line int) (map[string]string, error) {
-	decls := map[string]string{}
-	for part := range strings.SplitSeq(body, ";") {
-		part = strings.TrimSpace(part)
+func parseDecls(body string, line int) ([]declaration, error) {
+	var decls []declaration
+	for raw := range strings.SplitSeq(body, ";") {
+		part := strings.TrimLeftFunc(raw, unicode.IsSpace)
+		declLine := line + strings.Count(raw[:len(raw)-len(part)], "\n")
+		line += strings.Count(raw, "\n")
+		part = strings.TrimRightFunc(part, unicode.IsSpace)
 		if part == "" {
 			continue
 		}
 		rawProp, rawVal, ok := strings.Cut(part, ":")
 		if !ok {
-			return nil, fmt.Errorf("line %d: declaration %q missing ':'", line, part)
+			return nil, fmt.Errorf("line %d: declaration %q missing ':'", declLine, part)
 		}
 		prop := strings.TrimSpace(rawProp)
 		val := strings.TrimSpace(rawVal)
 		if prop == "" {
-			return nil, fmt.Errorf("line %d: declaration %q has empty property", line, part)
+			return nil, fmt.Errorf("line %d: declaration %q has empty property", declLine, part)
 		}
 		if val == "" {
-			return nil, fmt.Errorf("line %d: property %q has empty value", line, prop)
+			return nil, fmt.Errorf("line %d: property %q has empty value", declLine, prop)
 		}
-		decls[prop] = val
+		decls = append(decls, declaration{prop: prop, value: val, line: declLine})
 	}
 	return decls, nil
 }

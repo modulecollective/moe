@@ -45,7 +45,8 @@ type fakeAgent struct {
 	// canvasRel is the canvas path relative to the (worktree) root the
 	// executor methods receive. Written each turn with unique content so
 	// the canvas genuinely moves and Close's guard is satisfied.
-	canvasRel string
+	canvasRel    string
+	canvasSuffix string // optional stage gate appended after the turn header
 	// transcriptFound is what TranscriptExists reports. The two-turn
 	// resume tests want the hit branch (resume), so they set it true.
 	transcriptFound bool
@@ -68,7 +69,7 @@ func (f *fakeAgent) writeCanvas(root string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(p, fmt.Appendf(nil, "# fake turn %d\n", f.writes), 0o644)
+	return os.WriteFile(p, fmt.Appendf(nil, "# fake turn %d\n%s", f.writes, f.canvasSuffix), 0o644)
 }
 
 func (f *fakeAgent) Execute(r agent.Request) (string, error) {

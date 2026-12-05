@@ -13,6 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/stylesheet"
 )
@@ -307,12 +308,14 @@ func TestGlobalDefaultPollPreservesRecoveredSessionSelection(t *testing.T) {
 		agent.Register(name, fake)
 		t.Cleanup(func() { agent.Unregister(name); agent.Register(name, original) })
 	}
-	gittest.WriteAndCommit(t, root, stylesheet.FileName, "* {agent:claude;model-claude:c;model-codex:x;}", "canonical policy")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, "* {model-claude:c;model-codex:shared-x;}", "root policy")
+	projectSheet := filepath.Join(project.Dir("tele"), stylesheet.FileName)
+	gittest.WriteAndCommit(t, root, projectSheet, "* {agent:claude;}", "canonical project policy")
 	sess, _, cancel, err := openStageSession(root, stageTurnInputs{Project: "tele", RunSlug: "fix-it", DocID: "design", LockPurpose: "test"}, io.Discard, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gittest.WriteAndCommit(t, sess.WorktreePath, stylesheet.FileName, "* {agent:codex;model-codex:recovered;}", "retained session policy")
+	gittest.WriteAndCommit(t, sess.WorktreePath, projectSheet, "* {agent:codex;model-codex:recovered;}", "retained session project policy")
 	if err := cancel(); err == nil {
 		t.Fatal("changed reservation discarded")
 	}
@@ -337,6 +340,7 @@ func TestGlobalDefaultPollPreservesRecoveredSessionSelection(t *testing.T) {
 	if reads != 1 || len(fake.execCalls) != 1 || fake.execCalls[0].model != "recovered" {
 		t.Fatalf("reads=%d dispatch=%+v", reads, fake.execCalls)
 	}
+	t.Logf("recovered project selection: codex/%s, %d quota read", fake.execCalls[0].model, reads)
 }
 
 func TestGlobalDefaultChangesRecoveredQuotaWait(t *testing.T) {

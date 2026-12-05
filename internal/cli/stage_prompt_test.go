@@ -894,6 +894,7 @@ func TestOperationalCoreNamesProjectCommitDirs(t *testing.T) {
 				"projects/tele/runs/fix-it/model-stylesheet.css",
 				"proposed model/backend selection: a full replacement for the root `model-stylesheet.css`",
 				"moe applies it when this run ships",
+				"Stage selection uses the active root and optional project stylesheets",
 				// The knowledge line has to invite, not just permit —
 				// nothing else tells an agent a durable domain fact has a
 				// home, or that the close gate polices the tree's shape.

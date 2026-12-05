@@ -9,6 +9,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/stylesheet"
 )
@@ -100,6 +101,11 @@ func TestCommitTurnStagesProposedStylesheet(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, stylesheet.FileName), []byte("* { model-claude: early; }\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
+			projectSheet := filepath.Join(project.Dir("tele"), stylesheet.FileName)
+			gittest.WriteAndCommit(t, root, projectSheet, "* { agent: claude; }\n", "seed active project stylesheet")
+			if err := os.WriteFile(filepath.Join(root, projectSheet), []byte("* { agent: codex; }\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			stylesheetPath := filepath.Join(root, proposed)
 			if err := os.MkdirAll(filepath.Dir(stylesheetPath), 0o755); err != nil {
 				t.Fatal(err)
@@ -144,6 +150,9 @@ func TestCommitTurnStagesProposedStylesheet(t *testing.T) {
 			}
 			if strings.Contains(changes, "\t"+stylesheet.FileName+"\n") {
 				t.Errorf("turn commit included the root stylesheet:\n%s", changes)
+			}
+			if strings.Contains(changes, "\t"+projectSheet+"\n") {
+				t.Errorf("turn commit included the active project stylesheet:\n%s", changes)
 			}
 			want := tc.wantChange + "\t" + proposed + "\n"
 			if tc.wantChange != "" && !strings.Contains(changes, want) {

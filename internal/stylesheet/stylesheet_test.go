@@ -151,43 +151,66 @@ func TestParseLineNumbers(t *testing.T) {
 	}
 }
 
-// TestLoadMissingFile pins that a missing stylesheet is a no-op empty
-// sheet, not an error — today's behaviour for a bureaucracy without one.
-func TestLoadMissingFile(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Load(dir)
-	if err != nil {
-		t.Fatalf("load missing: %v", err)
-	}
-	if a, m := resolve(s, "sdlc", "design"); a != "" || m != "" {
-		t.Errorf("missing file should resolve empty: got (%q,%q)", a, m)
+func TestLoadProjectCascade(t *testing.T) {
+	const projectDir = "projects/widget"
+	const rootPolicy = "* { agent: claude; model-claude: shared-claude; model-codex: shared-codex; }\nsdlc.review { model-codex: strict-review; }\n"
+	const projectPolicy = "* { agent: codex; model-codex: local-build; }\n"
+	for _, tc := range []struct {
+		name, root, project              string
+		wantAgent, build, review, claude string
+	}{
+		{name: "both missing"},
+		{name: "both empty"},
+		{"root only", rootPolicy, "", "claude", "shared-codex", "strict-review", "shared-claude"},
+		{"project only", "", projectPolicy, "codex", "local-build", "local-build", ""},
+		{"both", rootPolicy, projectPolicy, "codex", "local-build", "strict-review", "shared-claude"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			projectPath := filepath.Join(root, projectDir, FileName)
+			if tc.name != "both missing" {
+				if err := os.MkdirAll(filepath.Dir(projectPath), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for path, body := range map[string]string{filepath.Join(root, FileName): tc.root, projectPath: tc.project} {
+					if body != "" || tc.name == "both empty" {
+						if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+			s, err := Load(root, projectDir, testVocab())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := s.Agent("sdlc", "build"); got != tc.wantAgent {
+				t.Errorf("build agent = %q, want %q", got, tc.wantAgent)
+			}
+			for _, turn := range []struct{ stage, backend, want string }{
+				{"build", "codex", tc.build}, {"review", "codex", tc.review}, {"build", "claude", tc.claude},
+			} {
+				if got := s.ModelForAgent("sdlc", turn.stage, turn.backend); got != turn.want {
+					t.Errorf("%s/%s model = %q, want %q", turn.stage, turn.backend, got, turn.want)
+				}
+			}
+		})
 	}
 }
 
-// TestLoadParseFailure pins that a present-but-malformed file surfaces
-// the parse error (the caller refuses the turn on it).
-func TestLoadParseFailure(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, FileName), []byte("sdlc { oops"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(dir); err == nil {
-		t.Fatal("expected parse error from Load")
-	}
-}
-
-// TestLoadValidFile round-trips a real file through Load.
-func TestLoadValidFile(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, FileName), []byte("sdlc.review { model-claude: fable; agent: codex; }"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Load(dir)
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	if a, m := resolve(s, "sdlc", "review"); a != "codex" || m != "fable" {
-		t.Errorf("got (%q,%q), want (codex,fable)", a, m)
+func TestLoadNamesUnreadableStylesheet(t *testing.T) {
+	for _, dir := range []string{"", "projects/widget"} {
+		t.Run(dir, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, dir, FileName)
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(root, dir, testVocab()); err == nil ||
+				!strings.Contains(err.Error(), "read "+path) {
+				t.Fatalf("load error = %v, want read error naming %s", err, path)
+			}
+		})
 	}
 }
 
@@ -198,7 +221,7 @@ func TestLoadValidFile(t *testing.T) {
 func testVocab() Vocab {
 	return Vocab{
 		Workflows: map[string][]string{
-			"sdlc":  {"design", "code", "test", "review", "push"},
+			"sdlc":  {"design", "build", "code", "test", "review", "push"},
 			"pulse": {"pulse"},
 		},
 		Agents: []string{"claude", "codex"},

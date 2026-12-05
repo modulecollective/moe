@@ -9,10 +9,7 @@ import (
 // or run binding. The non-workflow selector never becomes a runnable workflow.
 // Re-read the canonical root before each actual admission, including after wait.
 func conversationSelection(root string) (string, string, error) {
-	sheet, err := stylesheet.Load(root)
-	if err == nil {
-		err = sheet.Validate(stylesheetVocab())
-	}
+	sheet, err := stylesheet.Load(root, "", stylesheetVocab())
 	if err != nil {
 		return "", "", err
 	}

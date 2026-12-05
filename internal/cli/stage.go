@@ -176,7 +176,7 @@ type stageSessionOpts struct {
 	// worktree (e.g. publish a synthesized artifact) and returns
 	// extra path specs (relative to workRoot) to stage in the same
 	// per-turn commit. Used by sdlc to stage its allowed project trees
-	// and the root model stylesheet alongside the canvas.
+	// and its root stylesheet proposal alongside the canvas.
 	ExtraStagePaths func(workRoot string, md *run.Metadata) ([]string, error)
 	// projectDocFixTurn marks a turn the project-doc hygiene gate itself
 	// dispatched to clear its findings. It suppresses the gate for that
@@ -478,27 +478,11 @@ func (s *stageSession) enter(freshOwner bool, acquired time.Time) int {
 			st.Continuation = "prompt"
 		}
 	})
-	// Model stylesheet: resolve the (workflow, stage) → (agent, model)
-	// bindings from the checked-in <root>/model-stylesheet.css. Read from
-	// the canonical root here — the same freshness as md, loaded above —
-	// before the session worktree opens; the resolution inputs
-	// (md.Workflow, docID) are both already in scope. A missing file is a
-	// no-op empty sheet (today's behaviour); a malformed file refuses the
-	// turn loudly rather than silently ignoring the operator's rules.
-	// Living here means every caller of runStageSession — interactive
-	// verbs, cascade headless, serve children — gets stylesheet steering
-	// by construction.
-	sheet, err := stylesheet.Load(s.root)
+	// Read canonical policy before opening the session. Admission re-reads
+	// both sheets from the reserved worktree after the pull or recovery.
+	sheet, err := loadStageStylesheet(s.root, s.projectID)
 	if err != nil {
 		moePrintf(s.stderr, "%v\n", err)
-		return 1
-	}
-	// Validate the sheet's own vocabulary against the live registries
-	// before resolving. A misspelled selector, property, or agent value
-	// refuses the turn here — same fail-loud path as a parse error —
-	// rather than silently matching nothing on some future turn.
-	if err := sheet.Validate(stylesheetVocab()); err != nil {
-		moePrintf(s.stderr, "stylesheet %s: %v\n", filepath.Join(s.root, stylesheet.FileName), err)
 		return 1
 	}
 	s.explicitModel = s.opts.Model
@@ -578,14 +562,15 @@ func (s *stageSession) prepareWorkspace() error {
 	return nil
 }
 
+func loadStageStylesheet(root, projectID string) (*stylesheet.Sheet, error) {
+	return stylesheet.Load(root, project.Dir(projectID), stylesheetVocab())
+}
+
 // Re-resolve against the reserved worktree: it carries post-pull main,
 // or the recovered session state. Keep the explicit model separate.
 func (s *stageSession) resolveSelection(workRoot string, fresh *run.Metadata) (string, string, error) {
-	currentSheet, err := stylesheet.Load(workRoot)
+	currentSheet, err := loadStageStylesheet(workRoot, s.projectID)
 	if err != nil {
-		return "", "", err
-	}
-	if err := currentSheet.Validate(stylesheetVocab()); err != nil {
 		return "", "", err
 	}
 	name, model, err := selectStageAgent(s.root, currentSheet, s.opts, fresh, s.docID, s.explicitModel)
@@ -617,10 +602,7 @@ func (s *stageSession) selectionFrom(workRoot string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	sheet, err := stylesheet.Load(workRoot)
-	if err == nil {
-		err = sheet.Validate(stylesheetVocab())
-	}
+	sheet, err := loadStageStylesheet(workRoot, s.projectID)
 	if err != nil {
 		return "", "", err
 	}

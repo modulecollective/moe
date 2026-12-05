@@ -16,6 +16,7 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/stylesheet"
 	"github.com/modulecollective/moe/internal/transcript"
 )
@@ -116,11 +117,15 @@ func driveConversationWorker(t *testing.T, store *conversation.Store, request, t
 
 func TestConversationWorkerExactResumeAndBackendHandoffUseCurrentOriginals(t *testing.T) {
 	store, f := conversationWorkerFixture(t)
-	first, result, err := driveConversationWorker(t, store, "first", "original token LANTERN-λ")
+	gittest.WriteAndCommit(t, store.Root, filepath.Join(project.Dir("tele"), stylesheet.FileName), `conversation.turn {agent:codex;}`, "invalid tele policy")
+	first, result, err := driveConversationWorker(t, store, "first", "For tele, original token LANTERN-λ")
 	if err != nil || result.Native == nil || f.calls[0].SessionID != "" {
 		t.Fatalf("fresh: %+v %v", result, err)
 	}
 	firstNative := *result.Native
+	if firstNative.Backend != "claude" || f.calls[0].Model != "chosen-model" {
+		t.Fatalf("project policy reached shared conversation: %+v", firstNative)
+	}
 	_, result, err = driveConversationWorker(t, store, "second", "Read current status.")
 	if err != nil || result.Native == nil || f.calls[1].SessionID != firstNative.SessionID || result.Native.Fingerprint != firstNative.Fingerprint {
 		t.Fatalf("exact resume: %+v %v", result, err)
@@ -262,7 +267,7 @@ func TestConversationQuotaWaitRechecksSelectionWithoutRepeatedProviderCalls(t *t
 	store, f := conversationWorkerFixture(t)
 	now := time.Now().UTC()
 	conversationNow = func() time.Time { return now }
-	turn, err := store.Accept("waiting", "wait visibly", now)
+	turn, err := store.Accept("waiting", "wait visibly for tele", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,15 +293,18 @@ func TestConversationQuotaWaitRechecksSelectionWithoutRepeatedProviderCalls(t *t
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
+	gittest.WriteAndCommit(t, store.Root, filepath.Join(project.Dir("tele"), stylesheet.FileName), `* {agent:codex;model-codex:project;}`, "change unrelated project policy during quota wait")
 	_, _, again, err := conversationAdmission(context.Background(), store.Root, turn, now)
 	if err != nil || again == nil || calls != 1 || len(f.calls) != 0 {
 		t.Fatalf("unchanged wait spent a probe/model: reads %d %+v %v", calls, again, err)
 	}
+	t.Log("project policy changed during wait; shared conversation retained one Claude quota read")
 	gittest.WriteAndCommit(t, store.Root, stylesheet.FileName, `conversation.turn {agent:codex;model-codex:new-selection;}`, "switch during quota wait")
 	name, model, wait, err = conversationAdmission(context.Background(), store.Root, turn, now)
 	if err != nil || wait != nil || name != "codex" || model != "new-selection" || calls != 2 {
 		t.Fatalf("selection change ignored: %s %s %+v %v", name, model, wait, err)
 	}
+	t.Logf("root edit refreshed shared conversation quota for %s/%s", name, model)
 	now = now.Add(6 * time.Hour)
 	_, _, _, err = conversationAdmission(context.Background(), store.Root, turn, now)
 	if err == nil || calls != 2 {

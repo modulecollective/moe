@@ -9,6 +9,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/stylesheet"
 )
@@ -66,6 +67,9 @@ func (f *pushFixture) requireCleanRoot() {
 // what was proposed.
 func TestPushMergeAppliesProposedStylesheet(t *testing.T) {
 	f := newPushFixture(t)
+	const projectSheet = "/* keep this policy verbatim */\n* { agent: codex; }\n\n"
+	projectPath := filepath.Join(project.Dir(f.projectID), stylesheet.FileName)
+	gittest.WriteAndCommit(t, f.root, projectPath, projectSheet, "seed active project stylesheet")
 	f.proposeStylesheet(proposedSheet)
 
 	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
@@ -86,7 +90,12 @@ func TestPushMergeAppliesProposedStylesheet(t *testing.T) {
 	if got := gittest.Output(t, f.root, "show", "HEAD:"+proposed) + "\n"; got != proposedSheet {
 		t.Fatalf("run copy at HEAD = %q, want it kept as %q", got, proposedSheet)
 	}
+	data, err := os.ReadFile(filepath.Join(f.root, projectPath))
+	if err != nil || string(data) != projectSheet {
+		t.Fatalf("active project sheet after merge = %q (%v), want %q", data, err, projectSheet)
+	}
 	f.requireCleanRoot()
+	t.Log("merge record applied the proposal to the root and preserved the active project sheet byte for byte")
 }
 
 // TestPushMergeWithoutProposalLeavesStylesheet: a run that proposed
@@ -295,6 +304,7 @@ func TestProposedBackendModelValidation(t *testing.T) {
 		name, body, wantError string
 	}{
 		{"backend choices", backendModelsSheet, ""},
+		{"conversation selector", backendModelsSheet + "conversation.turn { model-claude: opus; }\n", ""},
 		{"unknown backend property", backendModelsSheet + "sdlc.build { model-codxe: value; }\n", "model-codxe"},
 		// The remediation hint must name a verb that still runs: code
 		// and test are retired, so a hint naming them is a dead end.

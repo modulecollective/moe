@@ -414,12 +414,10 @@ terminal for it.
 
 ## Model Stylesheet
 
-By default every stage turn runs whatever model the backend CLI defaults to.
-A **model stylesheet** — one checked-in file at the bureaucracy root,
-`model-stylesheet.css` — lets you bind a model (and, optionally, a backend) to
-each `(workflow, stage)` declaratively, so "design and review get the strongest
-model, everything else stays cheap" takes a few rules instead of a per-command
-flag.
+The checked-in `model-stylesheet.css` at the bureaucracy root sets shared
+backend and model policy by workflow and stage. When neither an explicit
+model nor an applicable rule supplies one, the selected backend uses its
+CLI default.
 
 ```css
 /* Retain each backend's model when switching with --agent or MOE_FORCE_AGENT. */
@@ -429,25 +427,27 @@ sdlc.design { model-codex: gpt-6-astra; model-claude: fable; }
 sdlc.review { model-codex: gpt-6-astra; model-claude: fable; }
 ```
 
-The file is checked into the bureaucracy and rides the same auto-sync as the
-rest of it, so every entry point sees the same rules. A missing file means no
-rules — today's behaviour. A file that fails to parse **refuses the stage turn
-loudly** with the parse error rather than silently ignoring your rules. So does
-one that parses but names something MoE doesn't know: a selector for an
-unregistered workflow or stage, a property MoE never reads, or an `agent:` value
-with no registered backend all refuse at load — with the offending line and the
-set of known names — so a typo that would otherwise match nothing forever
-surfaces on the next turn. Model values are the one exception (see below).
+To opt in to project policy, commit `projects/<p>/model-stylesheet.css`
+beside that project's `project.json` in the bureaucracy. For example,
+`* { agent: codex; }` requests Codex in that project wherever a more specific
+agent rule or a higher-priority choice does not apply. Remove the project
+file and commit the deletion to return to shared policy at the next
+selection. Both files travel with the bureaucracy's auto-sync.
 
-This file is global across projects, so SDLC stages don't edit it directly. A
-stage proposes a change by writing a full replacement at
-`projects/<p>/runs/<id>/model-stylesheet.css`, which lands with that turn's
-canvas. `moe sdlc push` validates the proposal before any origin work — a sheet
-that wouldn't load refuses the push — and copies it over the root file in the
-commit where the run ships: the ff-merge record, the PR record when the PR
-opens, or the `ship: none` close. Until then every turn, the proposing run's
-included, keeps using the root file. A run closed by hand never applies its
-proposal; the run copy stays as the record of what was proposed.
+MoE reads the root sheet first, then the current project's sheet. Missing
+and empty files contribute zero rules. An unreadable or invalid file refuses
+selection and names the file. Rule errors also give the line within that
+file. MoE validates every rule, including declarations shadowed by others.
+A bad project file affects that project's turns. A bad root file affects
+all turns.
+
+The operator maintains both active sheets. An SDLC stage can propose a full
+root replacement at `projects/<p>/runs/<id>/model-stylesheet.css`, which
+lands with its canvas. Turns continue using active policy until
+`moe sdlc push` validates the proposal before any origin work and publishes
+it to the root in the ff-merge record, the PR record when the PR opens, or
+the `ship: none` close. A manual close leaves the proposal in the run as
+its record.
 
 When a proposal uses newly supported properties, deploy a MoE binary that
 understands them before running push. Older binaries reject those properties
@@ -480,14 +480,16 @@ can appear in multiple workflows, stage-only selectors take a leading dot:
 | `.review`     | that stage in any workflow  | 1           |
 | `sdlc.review` | exactly one workflow stage  | 2           |
 
-`conversation.turn` selects the non-workflow MoE reply surface. It reads current
-policy at every turn and quota recheck, below explicit emergency override and
-the global agent default. Retired chat has no stage selectors; `chat.chat` and
-`.chat` are invalid and never select this surface.
+`conversation.turn` selects shared MoE replies and is valid only in the
+root sheet. Conversation uses root policy at admission and at quota
+rechecks, including when the message names a project. Retired chat
+selectors `chat.chat` and `.chat` are invalid.
 
-Highest specificity wins per property; equal specificity breaks to the last
-rule in the file. Every property cascades independently: a `model-codex` rule
-does not clear an inherited `model-claude` or `agent`.
+Highest specificity wins for each property. Equal specificity goes to the
+last declaration in root-then-project order. A project wildcard can replace
+a shared wildcard, and a more specific root `sdlc.review` rule still wins
+where both declare the same property. The top matching declaration for
+`agent`, `model-codex` and `model-claude` is found independently.
 
 A selector naming a retired stage — sdlc's `code` or `test`, both replaced by
 `build` — refuses at load and names the replacement. Rewrite the rule; it never
@@ -519,11 +521,11 @@ revision. The web's agent and pause forms submit the revision they display.
 A stale form is refused and shows the current state. A request matching
 the current value makes no commit.
 
-Reset exposes the current stylesheet. Commit hand edits to the root stylesheet
-so session worktrees receive them. Subsequent turns, including cascades and
-heartbeat children, read fresh policy without a serve restart; executing agents
-keep their admitted backend and model. A locally known `MOE_FORCE_AGENT` is
-labelled for that process only.
+`moe agent reset` and the **Stylesheet** choice on `/serve` clear the global
+agent default and expose the current cascade. Subsequent turns, including
+cascades and heartbeat children, read fresh policy without a serve restart.
+Executing agents keep their admitted backend and model. A locally known
+`MOE_FORCE_AGENT` is labelled for that process only.
 
 With the example file above, `MOE_FORCE_AGENT=claude moe sdlc design moe/<run>`
 uses `fable`, and the same command with `MOE_FORCE_AGENT=codex` uses
