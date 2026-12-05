@@ -63,7 +63,7 @@ type openPingVM struct {
 // /input, where rows from many runs mix. Question is set when the entry
 // asked one, Text when input was given; both carry `backtick` spans as
 // <code>. State is the badge word; Attention marks the ones still owed
-// (Pending, Unanswered). When is the entry's latest write
+// (Unread, Unanswered). When is the entry's latest write
 // (input.EntryTimes).
 type inputEntryVM struct {
 	RunID     string
@@ -255,6 +255,6 @@ func entryState(e input.Entry) string {
 	case e.Delivered():
 		return "Read at " + e.DeliveredTo
 	default:
-		return "Pending"
+		return "Unread"
 	}
 }

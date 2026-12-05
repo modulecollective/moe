@@ -240,7 +240,7 @@ func TestInputVerbs(t *testing.T) {
 	}
 	// The answered ping still lists by its question — that is what both
 	// sides recognise it by — and the bare note by its text.
-	if !strings.Contains(listing, "given, awaiting pickup:") ||
+	if !strings.Contains(listing, "unread input:") ||
 		!strings.Contains(listing, "Which compatibility policy?") ||
 		!strings.Contains(listing, "Also skip the flake.") {
 		t.Fatalf("listing = %q, want both entries pending", listing)

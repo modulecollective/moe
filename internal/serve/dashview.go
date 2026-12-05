@@ -83,7 +83,8 @@ type statusPartsVM struct {
 	Who string
 	// Blocked is the stage gate's Blocked badge.
 	Blocked bool
-	// Marks are Question, Input pending and Unfinished, in that order.
+	// Marks are Waiting for input, Unread input and Unfinished, in that
+	// order: the run asked the operator; input given that no turn has read.
 	Marks []string
 	// Agent marks a machine-opened run; AgentTitle is its hover.
 	Agent      bool
@@ -133,7 +134,7 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 		p.Marks = append(p.Marks, "Waiting for input")
 	}
 	if r.PendingInput {
-		p.Marks = append(p.Marks, "Input pending")
+		p.Marks = append(p.Marks, "Unread input")
 	}
 	if r.Unfinished {
 		p.Marks = append(p.Marks, "Unfinished")

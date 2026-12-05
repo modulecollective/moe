@@ -67,7 +67,7 @@ controls, exit codes, and consequences of choosing to bypass it.
   next successful agent turn receives the input verbatim, once. It stays on
   the run page as history, and the turn's canvas carries durable direction
   forward. `moe input list [project]` shows runs waiting for input followed
-  by input awaiting pickup, oldest first within each group.
+  by unread input, oldest first within each group.
 - `moe archive` searches and reads [original MoE
   exchanges](#original-moe-exchanges) from the current bureaucracy snapshot.
 - `moe usage [--project <id>] [--since <dur>]` sums the token usage recorded in

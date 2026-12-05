@@ -199,7 +199,7 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 			`<span class="run-stage">sdlc:design</span>`, `>4m</time>`)
 		waiting := row("waiting")
 		assertInOrder(t, path+" quiet row", waiting,
-			`<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`,
+			`<span class="badge badge-mark">Unread input</span>`, `<span class="badge badge-mark">Unfinished</span>`,
 			`<span class="row-meta">`, `<span class="status"><span class="dot dot-idle"></span></span>`,
 			`<span class="run-stage">sdlc:review</span>`, `>1h</time>`)
 		if strings.Contains(waiting, "status-label") || strings.Contains(waiting, `class="note"`) || strings.Contains(waiting, "· input") {
@@ -207,7 +207,7 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 		}
 		blocked := row("stuck")
 		assertInOrder(t, path+" blocked row", blocked,
-			`<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Input pending</span>`,
+			`<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Unread input</span>`,
 			`<span class="row-meta">`, `<span class="dot dot-idle"></span>`, `<span class="run-stage">sdlc:review</span>`, "<time")
 		if _, meta, _ := strings.Cut(blocked, `<span class="row-meta">`); strings.Contains(meta, "badge") {
 			t.Errorf("%s blocked row keeps a badge in its meta column:\n%s", path, meta)
@@ -275,8 +275,8 @@ func TestRunHeaderMatchesBoardRow(t *testing.T) {
 	}{
 		{"building", []string{`<span class="status-label">Running</span></span>`, `<span class="badge badge-mark">Waiting for input</span>`, `<span class="run-stage">sdlc:build</span>`, `>2m</time>`, ` · @main`}},
 		{"held", []string{`<span class="status-label">Needs you</span><span class="status-detail">paused</span>`, `<span class="run-stage">sdlc:design</span>`, `>4m</time>`}},
-		{"waiting", []string{`<span class="dot dot-idle"></span><span class="status-label">Stopped</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="badge badge-mark">Unfinished</span>`, `<span class="run-stage">sdlc:review</span>`, `>1h</time>`}},
-		{"stuck", []string{`<span class="status-label">Stopped</span>`, `<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Input pending</span>`, `<span class="run-stage">sdlc:review</span>`, `>21m</time>`}},
+		{"waiting", []string{`<span class="dot dot-idle"></span><span class="status-label">Stopped</span>`, `<span class="badge badge-mark">Unread input</span>`, `<span class="badge badge-mark">Unfinished</span>`, `<span class="run-stage">sdlc:review</span>`, `>1h</time>`}},
+		{"stuck", []string{`<span class="status-label">Stopped</span>`, `<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Unread input</span>`, `<span class="run-stage">sdlc:review</span>`, `>21m</time>`}},
 	} {
 		line := htmlSection(t, getBody(t, s, "/run/alpha/"+tc.slug), `<p class="status-line" id="run-statusline"`, "</p>")
 		assertInOrder(t, tc.slug+" header", line, tc.parts...)

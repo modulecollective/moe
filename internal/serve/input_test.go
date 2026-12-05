@@ -142,8 +142,8 @@ func TestInputPageListsEveryInputGivenPendingOrRead(t *testing.T) {
 
 	sent := htmlSection(t, getBody(t, s, "/input"), `<section id="sent"`, "</section>")
 	assertInOrder(t, "given", sent, `<h2>Given<span class="n">3</span>`,
-		`<span class="badge badge-mark">Pending</span>`, "Ship behind the flag.\nDetails follow.",
-		`<span class="badge badge-mark">Pending</span>`, `<span class="input-asked-label">Asked</span> Which compatibility policy?`, "Keep it.",
+		`<span class="badge badge-mark">Unread</span>`, "Ship behind the flag.\nDetails follow.",
+		`<span class="badge badge-mark">Unread</span>`, `<span class="input-asked-label">Asked</span> Which compatibility policy?`, "Keep it.",
 		`href="/run/alpha/closed">alpha/closed</a><span class="badge">Read at build</span>`, "Read and done.")
 	if strings.Contains(sent, "And the migration?") || strings.Contains(sent, "<textarea") {
 		t.Errorf("Given should hold only input, with no box:\n%s", sent)
@@ -435,7 +435,7 @@ func TestRunInputsSitAboveCanvasesAndMarkTheQuestion(t *testing.T) {
 	}
 	// The run page draws the same row as /input: badge and when, then the
 	// question it answered, then the input.
-	assertInOrder(t, "answered entry", answered, `<span class="badge badge-mark">Pending</span>`, `<time title="`,
+	assertInOrder(t, "answered entry", answered, `<span class="badge badge-mark">Unread</span>`, `<time title="`,
 		`<span class="note input-asked"><span class="input-asked-label">Asked</span> Which compatibility policy?</span>`,
 		`<span class="note input-sent">Keep the old flag.</span>`)
 	if note == "" || strings.Contains(note, "Asked") || strings.Contains(note, "input-asked") {

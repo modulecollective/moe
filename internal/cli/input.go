@@ -191,7 +191,7 @@ func runInputList(args []string, stdout, stderr io.Writer) int {
 		if len(open) > 0 {
 			moePrintln(stdout, "")
 		}
-		moePrintln(stdout, "given, awaiting pickup:")
+		moePrintln(stdout, "unread input:")
 		for _, w := range pending {
 			moePrintf(stdout, "  %s/%s — %s\n", w.Project, w.Run, w.Entry.FirstLine())
 		}

@@ -31,7 +31,7 @@ func visibleText(body string) string {
 func TestWordsFollowTheRules(t *testing.T) {
 	s := sampleBoardServer(t)
 	retired := []string{"(none)", "(nothing waiting)", "Exchange details", "Read full original message", "Discard local retry",
-		"Retry send", "Unconfirmed send", "nothing yet", "dark mode", "light mode", "asked you", "awaiting pickup",
+		"Retry send", "Unconfirmed send", "nothing yet", "dark mode", "light mode", "asked you", "awaiting pickup", "Input pending",
 		"your answer, in prose", "Reason (optional)", "Pause for 24 hours", "Return to stylesheet", "Use Codex for 24h",
 		"close idea", "advance past", "tag sdlc", "Loading history", "Enter to send", "New messages", "Waiting for admission"}
 	for _, path := range []string{"/", "/projects", "/projects/alpha", "/serve", "/input", "/run/alpha/fix-it", "/run/alpha/my-idea",
