@@ -27,6 +27,7 @@ type RunRowStatus struct {
 	Status          string `json:"status,omitempty"`
 	Summary         string `json:"summary"`
 	StageBlocked    bool   `json:"stage_blocked"`
+	Driver          string `json:"driver,omitempty"`
 	ControlRevision int    `json:"control_revision,omitempty"` // Invalidates live forms when their revision changes.
 }
 
@@ -35,6 +36,10 @@ type RunControlView struct {
 	// Summary is the same concise text the dash row shows.
 	Summary      string
 	StageBlocked bool
+	// Driver, LiveStage and Stopped are dash.Row's fields of those names,
+	// observed for this run alone.
+	Driver, LiveStage string
+	Stopped           bool
 	// Lines are labelled facts: owner, phase, waiting, origin, hold.
 	Lines []string
 	// Revision is the hold revision a resume form carries, so a stale

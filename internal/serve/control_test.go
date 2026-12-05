@@ -106,3 +106,16 @@ func TestStatusReadsAreReadOnly(t *testing.T) {
 		t.Fatalf("reads=%d submits=%d; reads must not write", *reads, len(*calls))
 	}
 }
+
+// The run page header reads like its board row: Stopped where the run
+// record alone would say Active, and who runs a live turn on which stage.
+func TestRunPageHeaderSaysWhoAndStopped(t *testing.T) {
+	s, _, _ := controlServer(t, RunControlView{Stopped: true}, nil)
+	head := htmlSection(t, get(t, s, "/run/alpha/fix-it").Body.String(), `<span class="status-parts">`, `class="run-stage"`)
+	if !strings.Contains(head, `<span class="status-label">Stopped</span>`) || strings.Contains(head, ">Active<") {
+		t.Errorf("stopped run header:\n%s", head)
+	}
+	s, _, _ = controlServer(t, RunControlView{Summary: "agent running review 2m ago", Driver: "serve", LiveStage: "review"}, nil)
+	head = htmlSection(t, get(t, s, "/run/alpha/fix-it").Body.String(), `<span class="status-parts">`, "</time>")
+	assertInOrder(t, "live header", head, `<span class="status-label">Running</span>`, `>by serve</span>`, `:review</span>`, `>2m`)
+}

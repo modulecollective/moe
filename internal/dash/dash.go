@@ -148,6 +148,12 @@ type Row struct {
 	Control string
 	// StageBlocked is supplied by workflow observation, after live suppression.
 	StageBlocked bool
+	// Driver, LiveStage and Stopped are supplied by the same observation:
+	// who runs the live turn ("operator" or "serve"), the stage its owner
+	// reports running, and that an in-progress run has no live owner.
+	// Driver and LiveStage are empty when no owner reports.
+	Driver, LiveStage string
+	Stopped           bool
 	// AwaitingAnswer, PendingInput and Unfinished are an ACTIVE row's
 	// " · ask?", " · input" and " · unfinished" marks as facts, set where
 	// BuildRows appends them to Note; the web renders them as pills.

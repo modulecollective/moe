@@ -35,7 +35,6 @@
       <span class="docket-pos">{{.Pos}}</span>
       <div class="docket-main">
         <a class="slug" href="{{.URL}}">{{.Ref}}</a>
-        {{if ne .State "riding"}}<span class="docket-state {{.State}}">{{.State}}</span>{{end}}
         {{if .To}}<span class="badge">to:{{.To}}</span>{{end}}{{if .Blocks}}<span class="badge">blocks</span>{{end}}
         {{with .Row}}{{template "rowbody" .}}{{end}}
       </div>

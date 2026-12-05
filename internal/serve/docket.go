@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,13 +21,14 @@ type DocketView struct {
 	Entries []DocketEntryView
 }
 
-// DocketEntryView is one entry: its ref, modifiers and state. The walk's
-// reason for the state stays with `moe docket list` and the serve log.
+// DocketEntryView is one entry: its ref, modifiers, state and the walk's
+// reason for that state (empty for next).
 type DocketEntryView struct {
 	Ref    string
 	To     string
 	Blocks bool
 	State  string
+	Reason string
 }
 
 // DocketOp is one web post against the docket. Action is add, rm, move or
@@ -103,7 +105,12 @@ func docketKeys(root string) map[string]bool {
 // Active as well: Active says what is in flight, the entry says its place
 // in the queue. A docketed idea or pushed run appears once, on its entry,
 // since its Backlog or Completed row says nothing the entry doesn't.
+//
+// Every entry but a riding one then shows its docket state where the row's
+// own status would sit: the queue is what says why the run is not moving.
+// A riding entry keeps the run's status, which says who runs it and where.
 func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed map[string]bool) []dash.Row {
+	defer vm.showStates()
 	if len(docketed) == 0 {
 		return rows
 	}
@@ -126,6 +133,53 @@ func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed
 		}
 	}
 	return out
+}
+
+// showStates puts each non-riding entry's docket state in its row's
+// status, giving an entry with no board row one of its own.
+func (vm *docketSectionVM) showStates() {
+	pos := map[string]int{}
+	for _, e := range vm.Entries {
+		pos[e.Ref] = e.Pos
+	}
+	for i := range vm.Entries {
+		e := &vm.Entries[i]
+		if e.State == "riding" {
+			continue
+		}
+		if e.Row == nil {
+			e.Row = &dashRowVM{}
+		}
+		e.Row.Parts.Status = docketStatus(e.DocketEntryView, pos)
+	}
+}
+
+// docketStatus is an entry's walk state in the board's status words. An
+// entry held only by its place in line is Queued behind that entry's
+// number; any other hold is Held with the walk's reason.
+func docketStatus(e DocketEntryView, pos map[string]int) statusVM {
+	switch e.State {
+	case "next":
+		return statusVM{Label: "Next", Dot: "dot-idle", Detail: "starts on the next ride"}
+	case "eligible":
+		return statusVM{Label: "Ready", Dot: "dot-idle", Detail: "waits for a ride"}
+	case "leaving":
+		return statusVM{Label: "Leaving", Dot: "dot-done", Detail: e.Reason}
+	case "held":
+		if ref, ok := strings.CutPrefix(e.Reason, "waits behind "); ok {
+			ref, blocks := strings.CutSuffix(ref, " (blocks)")
+			behind := ref
+			if n, ok := pos[ref]; ok {
+				behind = "#" + strconv.Itoa(n)
+			}
+			if blocks {
+				behind += ", which blocks"
+			}
+			return statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind " + behind}
+		}
+		return statusVM{Label: "Held", Dot: "dot-warn", Detail: e.Reason}
+	}
+	return displayStatus(e.State + " " + e.Reason)
 }
 
 // handleDocket applies one post. The form carries the hash the page was

@@ -145,6 +145,7 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 .status .dot { align-self: center; }
 .status-label { font-weight: 600; }
 .status-detail { color: var(--muted); }
+.status-who { color: var(--fg); }
 .status-parts { display: inline-flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
 .status-parts .run-stage { font-family: var(--mono); }
 
@@ -450,7 +451,6 @@ form.stack button[type=submit] { justify-self: start; }
 .docket-row.drop-after { box-shadow: inset 0 -2px 0 var(--fg); }
 .docket-pos { color: var(--muted); }
 .docket-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .75rem; min-width: 0; }
-.docket-state.held { color: var(--warn); }
 .docket-actions { grid-column: 2; display: inline-flex; flex-wrap: wrap; gap: .25rem; }
 .docket-actions form { display: inline; margin: 0; }
 @media (min-width: 48rem) {

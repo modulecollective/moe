@@ -103,8 +103,8 @@ func TestBoardActiveLeadsAndDocketKeepsActiveRows(t *testing.T) {
 		}
 		sec := htmlSection(t, body, `<section id="docket" data-live>`, "</section>")
 		for _, want := range []string{
-			`data-ref="alpha/fix-it"`, `href="/run/alpha/fix-it"`, `class="docket-state next"`,
-			`class="docket-state held"`, ">to:design<", ">blocks<",
+			`data-ref="alpha/fix-it"`, `href="/run/alpha/fix-it"`, `<span class="status-label">Next</span>`,
+			`<span class="status-label">Held</span>`, ">to:design<", ">blocks<",
 			`name="hash" value="h1"`, `id="docket-move"`,
 			"ROW-DETAIL at build", `<span class="row-meta">`, `<span class="run-stage">build</span>`,
 			"SHIPPED-NOTE",
@@ -362,8 +362,8 @@ func TestDocketRowStyles(t *testing.T) {
 	}
 }
 
-// A docketed idea reads as it does in Backlog. A riding entry has no state
-// word, since its Running status says so; next and held keep theirs.
+// A docketed idea reads as it does in Backlog, with its docket state as
+// its status. A riding entry keeps the run's own Running status.
 func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
 		{Ref: "alpha/fix-it", State: "riding"},
@@ -378,18 +378,18 @@ func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 	}
 	s, _ := docketServer(t, f, rows)
 	sec := htmlSection(t, getBody(t, s, "/"), `<section id="docket" data-live>`, "</section>")
-	for _, gone := range []string{"docket-reason", "docket-head", "docket-body", "status-line", "waits behind", ">riding<", "docket-state riding"} {
+	for _, gone := range []string{"docket-reason", "docket-head", "docket-body", "status-line", "waits behind", ">riding<", "docket-state"} {
 		if strings.Contains(sec, gone) {
 			t.Errorf("docket section carries %q:\n%s", gone, sec)
 		}
 	}
 	riding := htmlSection(t, sec, `data-ref="alpha/fix-it"`, "</li>")
 	assertInOrder(t, "riding", riding, `href="/run/alpha/fix-it"`, `<span class="status-label">Running</span>`, `<span class="run-stage">sdlc:build</span>`)
-	assertInOrder(t, "next", htmlSection(t, sec, `data-ref="beta/other"`, "</li>"), `<span class="docket-state next">next</span>`, `<span class="status-parts">`)
+	assertInOrder(t, "next", htmlSection(t, sec, `data-ref="beta/other"`, "</li>"), `<span class="status-parts">`, `<span class="status-label">Next</span>`)
 	idea := htmlSection(t, sec, `data-ref="alpha/my-idea"`, "</li>")
 	assertInOrder(t, "held idea", idea,
-		`<div class="docket-main">`, `href="/run/alpha/my-idea"`, `<span class="docket-state held">held</span>`, ">to:design<", ">blocks<",
-		`<span class="dot dot-idle"></span>`, `<span class="run-stage">idea:capture</span>`, `</div>`, `name="action" value="set"`, `name="action" value="rm"`)
+		`<div class="docket-main">`, `href="/run/alpha/my-idea"`, ">to:design<", ">blocks<",
+		`<span class="dot dot-warn"></span><span class="status-label">Held</span>`, `<span class="run-stage">idea:capture</span>`, `</div>`, `name="action" value="set"`, `name="action" value="rm"`)
 	if strings.Contains(idea, `class="note"`) {
 		t.Errorf("docketed idea keeps a note:\n%s", idea)
 	}
@@ -415,6 +415,29 @@ func TestDocketLineAndDoneDotStyles(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// An entry's walk state reads as a status: a hold that is only a place in
+// line is Queued behind that entry's number; any other hold keeps the
+// walk's reason, amber.
+func TestDocketStatusWords(t *testing.T) {
+	pos := map[string]int{"alpha/first": 1, "alpha/gate": 2}
+	for _, tc := range []struct {
+		e    DocketEntryView
+		want statusVM
+	}{
+		{DocketEntryView{State: "next"}, statusVM{Label: "Next", Dot: "dot-idle", Detail: "starts on the next ride"}},
+		{DocketEntryView{State: "eligible", Reason: "clears the floor; one start per tick"}, statusVM{Label: "Ready", Dot: "dot-idle", Detail: "waits for a ride"}},
+		{DocketEntryView{State: "held", Reason: "waits behind alpha/first"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind #1"}},
+		{DocketEntryView{State: "held", Reason: "waits behind alpha/gate (blocks)"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind #2, which blocks"}},
+		{DocketEntryView{State: "held", Reason: "waits behind beta/gone"}, statusVM{Label: "Queued", Dot: "dot-idle", Detail: "behind beta/gone"}},
+		{DocketEntryView{State: "held", Reason: "is pushed; awaits merge"}, statusVM{Label: "Held", Dot: "dot-warn", Detail: "is pushed; awaits merge"}},
+		{DocketEntryView{State: "leaving", Reason: "merged"}, statusVM{Label: "Leaving", Dot: "dot-done", Detail: "merged"}},
+	} {
+		if got := docketStatus(tc.e, pos); got != tc.want {
+			t.Errorf("%s %q = %+v, want %+v", tc.e.State, tc.e.Reason, got, tc.want)
 		}
 	}
 }

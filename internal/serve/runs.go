@@ -589,6 +589,9 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 	if !hasRow {
 		row = dash.Row{Workflow: md.Workflow}
 	}
+	if c := vm.RunStatus.Control; c != nil {
+		row.Driver, row.LiveStage, row.Stopped = c.Driver, c.LiveStage, c.Stopped
+	}
 	vm.Parts = runParts(now, row, vm.Status, md.Workflow)
 	if c := vm.RunStatus.Control; c != nil && c.StageBlocked {
 		vm.Parts.Blocked = true

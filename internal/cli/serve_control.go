@@ -38,7 +38,7 @@ func serveRunControl(root, projectID, runID string) (serve.RunControlView, bool,
 	if o.ProgressErr != nil {
 		return serve.RunControlView{}, false, o.ProgressErr
 	}
-	v := serve.RunControlView{StageBlocked: o.StageBlocked(), Summary: o.Summary(now), Lines: o.Details(now), Revision: o.Control.Revision, MergeHoldID: o.Control.MergeHoldID}
+	v := serve.RunControlView{StageBlocked: o.StageBlocked(), Summary: o.Summary(now), Driver: o.Driver(), LiveStage: o.LiveStage(), Stopped: o.Stopped(), Lines: o.Details(now), Revision: o.Control.Revision, MergeHoldID: o.Control.MergeHoldID}
 	if o.ControlErr != nil {
 		v.Lines = append(v.Lines, "control record unreadable: "+o.ControlErr.Error())
 		return v, true, nil
@@ -140,6 +140,7 @@ func serveRunStatuses(root, projectID string) (map[string]serve.RunRowStatus, er
 			Status:          o.Status,
 			Summary:         o.Summary(now),
 			StageBlocked:    o.StageBlocked(),
+			Driver:          o.Driver(),
 			ControlRevision: o.Control.Revision,
 		}
 	}

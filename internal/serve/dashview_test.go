@@ -279,3 +279,42 @@ func TestRunHeaderMatchesBoardRow(t *testing.T) {
 		}
 	}
 }
+
+// A run's status line answers who runs it, whether anything does, and
+// which stage: the owner's running stage wins over the parked one, a
+// running phase under another word folds into the age, and an in-progress
+// run with no owner says Stopped. Quiet non-run rows keep no word.
+func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
+	now := time.Now()
+	root := t.TempDir()
+	seedProject(t, root, "alpha")
+	rows := []dash.Row{
+		{Project: "alpha", Run: "by-serve", Workflow: "sdlc", Stage: "design", RunningDoc: "build", LiveStage: "build", Driver: "serve",
+			Control: "agent running build 3m ago", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
+		{Project: "alpha", Run: "finishing", Workflow: "sdlc", Stage: "design", RunningDoc: "build", LiveStage: "build", Driver: "operator",
+			Control: "finishing · agent running build 4m ago", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
+		{Project: "alpha", Run: "idle", Workflow: "sdlc", Stage: "design", Stopped: true, Bucket: dash.BucketActiveRuns, When: now.Add(-2 * time.Hour)},
+		{Project: "alpha", Run: "spark", Workflow: "idea", Note: "idea:capture", Bucket: dash.BucketBacklog, When: now},
+	}
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil },
+	})
+	body := getBody(t, s, "/")
+	row := func(run string) string { return htmlSection(t, body, `href="/run/alpha/`+run+`">`, "</li>") }
+
+	assertInOrder(t, "serve", row("by-serve"), `<span class="dot dot-live"></span><span class="status-label">Running</span>`,
+		`<span class="status-who" title="Serve launched this turn headless">by serve</span>`, `<span class="run-stage">sdlc:build</span>`, `>3m</time>`)
+	fin := row("finishing")
+	assertInOrder(t, "finishing", fin, `<span class="status-label">Finishing</span>`, `by operator</span>`, `<span class="run-stage">sdlc:build</span>`, `>4m</time>`)
+	if strings.Contains(fin, "status-detail") {
+		t.Errorf("the running phase under Finishing should fold into the age:\n%s", fin)
+	}
+	idle := row("idle")
+	assertInOrder(t, "stopped", idle, `<span class="dot dot-idle"></span><span class="status-label">Stopped</span>`, `<span class="run-stage">sdlc:design</span>`, `>2h</time>`)
+	if strings.Contains(idle, "status-who") {
+		t.Errorf("a stopped run names no one running it:\n%s", idle)
+	}
+	if spark := row("spark"); strings.Contains(spark, "status-label") {
+		t.Errorf("an idea row carries a state word:\n%s", spark)
+	}
+}

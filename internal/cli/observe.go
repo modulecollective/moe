@@ -65,6 +65,32 @@ type RunObservation struct {
 
 func (o RunObservation) key() string { return o.Project + "/" + o.Run }
 
+// Driver is who runs the live turn: "operator" for an attended owner or
+// one started outside serve, "serve" for a headless turn serve launched,
+// "" when no owner reports.
+func (o RunObservation) Driver() string {
+	switch {
+	case o.Live == nil:
+		return ""
+	case o.Live.Interactive || o.Live.Origin.ServeLaunch == "":
+		return "operator"
+	}
+	return "serve"
+}
+
+// LiveStage is the stage the live owner reports running, "" when none does.
+func (o RunObservation) LiveStage() string {
+	if o.Live == nil {
+		return ""
+	}
+	return o.Live.Stage
+}
+
+// Stopped says an in-progress run has no owner: nothing is running it.
+func (o RunObservation) Stopped() bool {
+	return o.Status == run.StatusInProgress && !o.Owned && o.OwnerErr == nil
+}
+
 // ObserveRuns observes the given runs, probing endpoints only for runs
 // whose guard is held, with bounded concurrency and an overall budget.
 // Callers pass runs already narrowed by their own filters.
@@ -412,6 +438,7 @@ func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Tim
 		if o, ok := obs[rows[i].Project+"/"+rows[i].Run]; ok {
 			rows[i].Control = o.Summary(now)
 			rows[i].StageBlocked = o.StageBlocked()
+			rows[i].Driver, rows[i].LiveStage, rows[i].Stopped = o.Driver(), o.LiveStage(), o.Stopped()
 		}
 	}
 	return obs

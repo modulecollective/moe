@@ -212,15 +212,18 @@ close needs reconciliation.
 ### Seeing and steering a running run
 
 The invocation that owns a run reports its live phase during a stage, a
-next-stage prompt, a ride, a CI repair or a push. The web Board shows the
-phase in the row's status line. `moe run list` uses bracketed owner notes
-such as `[agent running build 4m ago]`, `[waiting for operator]` and
-`[owned · no live status]`. `moe control show <project>/<run>` gives the
-owner and generation, phase and start time, wait reason, continuation
-(`prompt`, `!` or `!!`), host, parent ride, Rex block, any hold, request log
-and the command to return to the last stage. An owner that stops answering
-shows as unreachable. In Rex the live owner reports to its own pane and
-clears its status on exit. See [Rex Status](reference.md#rex-status).
+next-stage prompt, a ride, a CI repair or a push. The web Board and run page
+show the phase in the row's status line, with who runs the turn (**by serve**
+for a headless turn serve launched, **by operator** otherwise) and the stage
+the owner reports running; an in-progress run with no owner reads **Stopped**
+at its parked stage. `moe run list` uses bracketed owner notes such as `[agent
+running build 4m ago]`, `[waiting for operator]` and `[owned · no live
+status]`. `moe control show <project>/<run>` gives the owner and generation,
+phase and start time, wait reason, continuation (`prompt`, `!` or `!!`), host,
+parent ride, Rex block, any hold, request log and the command to return to the
+last stage. An owner that stops answering shows as unreachable. In Rex the
+live owner reports to its own pane and clears its status on exit. See [Rex
+Status](reference.md#rex-status).
 
 The Board marks a stage **Blocked** after an authored turn leaves its gate
 unready. The badge describes automatic advancement. Fresh templates and
@@ -575,15 +578,16 @@ new entries or changed modifiers, it also rejects unknown IDs, closed ideas,
 unsupported workflows and invalid stage bounds. Errors include line numbers.
 
 On the web, the Board's Docket section follows Active: each entry on one line
-with its state (none while it rides, since its status says so) and the status
-its board row would carry (stage, CI, merge hold); the walk's reasons stay with
-`moe docket list`. A docketed active run also stays in Active; a docketed idea
-or pushed run shows only on its entry. Drag an entry to reorder it, which needs
-JavaScript (without it, `moe docket edit`); its buttons set `to:` and `blocks`
-or remove it. Each Backlog idea on the Board and each run or idea page carries a
-**Docket** button, the page's turning to **Undocket** once it is on. The [MoE
-conversation](#moe-conversation) can list, add and remove entries; editing the
-whole file and riding stay with you and the clock.
+with its board row's stage and age, and its walk state as its status:
+**Next**, **Ready**, **Queued** behind the entry it waits for (by number),
+**Held** with the walk's reason, or **Leaving**. A riding entry shows its
+run's own status instead. A docketed active run also stays in Active; a
+docketed idea or pushed run shows only on its entry. Drag an entry to reorder
+it, which needs JavaScript (without it, `moe docket edit`); its buttons set
+`to:` and `blocks` or remove it. Each Backlog idea on the Board and each run
+or idea page carries a **Docket** button, the page's turning to **Undocket**
+once it is on. The [MoE conversation](#moe-conversation) can list, add and
+remove entries; editing the whole file and riding stay with you and the clock.
 
 ### The walk
 

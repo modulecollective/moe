@@ -125,7 +125,7 @@ func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 	if n := strings.Count(sec, `<span class="status-parts">`); n != 3 {
 		t.Errorf("docket section: %d status lines, want one per entry:\n%s", n, sec)
 	}
-	for _, want := range []string{`<span class="docket-state next">next</span>`, `<span class="docket-state held">held</span>`} {
+	for _, want := range []string{`<span class="status-label">Next</span>`, `<span class="status-label">Queued</span><span class="status-detail">behind #1</span>`} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("docket section lacks %s:\n%s", want, sec)
 		}

@@ -26,7 +26,7 @@ func readServeDocket(root string) (serve.DocketView, error) {
 	v := docketViewOf(doc, walkDocket(sc, doc.Entries, nil))
 	out := serve.DocketView{Hash: v.Hash}
 	for _, e := range v.Entries {
-		out.Entries = append(out.Entries, serve.DocketEntryView{Ref: e.Ref, To: e.To, Blocks: e.Blocks, State: e.State})
+		out.Entries = append(out.Entries, serve.DocketEntryView{Ref: e.Ref, To: e.To, Blocks: e.Blocks, State: e.State, Reason: e.Reason})
 	}
 	return out, nil
 }
