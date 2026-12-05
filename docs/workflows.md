@@ -710,8 +710,9 @@ leaves the note pending for the next attempt.
 
 Input is one concept on the web and the CLI. A run that asks you something is
 **Waiting for input** on the Board. The web side nav's **Input** entry carries
-that count and leads to the `/input` queue, with each waiting run's question
-above its input box and a list of input awaiting delivery. A run page has one
+that count and leads to the `/input` page: each waiting run's question above
+its input box, then every piece of input you have given, newest first, closed
+runs included, each **Pending** or **Read at** the stage whose turn took it. A run page has one
 input box; when the run is waiting for input, what you send answers it. `moe
 input add moe/change-auth-defaults "<prose>"` does the same. The next turn
 gets the question and answer as a pair. Each run can have one

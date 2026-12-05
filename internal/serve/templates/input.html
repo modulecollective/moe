@@ -1,5 +1,5 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
-<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Input</h1><p class="status-line">Runs waiting for input, and input on its way to them.</p></div></div></header>
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Input</h1><p class="status-line">Runs waiting for input, then every piece of input given, newest first.</p></div></div></header>
 {{template "input_questions" .}}
 {{template "input_sent" .}}
 {{template "shell_close" $.Shell}}{{end}}
@@ -12,8 +12,9 @@
   </li>{{end}}</ul>
   {{else}}<p class="empty">Nothing waiting for input</p>{{end}}
 </section>{{end}}
-{{define "input_sent"}}<section id="sent" data-live>{{if .Given}}
-  <div class="section-head"><h2>Sent<span class="n">{{len .Given}}</span></h2></div>
-  <ul class="rows rows-stacked">{{range .Given}}<li class="row"><a class="slug" href="{{.URL}}">{{.ID}}</a>{{with .Question}}<span class="note input-asked"><span class="input-asked-label">Asked</span> {{.}}</span>{{end}}<span class="note input-sent">{{.Text}}</span></li>{{end}}</ul>
-{{end}}</section>{{end}}
+{{define "input_sent"}}<section id="sent" data-live>
+  <div class="section-head"><h2>Given{{if .Given}}<span class="n">{{len .Given}}</span>{{end}}</h2></div>
+  {{if .Given}}<ul class="rows rows-stacked">{{range .Given}}<li class="row"><a class="slug" href="{{.URL}}">{{.ID}}</a><span class="badge{{if not .Read}} badge-mark{{end}}">{{.State}}</span>{{with .Question}}<span class="note input-asked"><span class="input-asked-label">Asked</span> {{.}}</span>{{end}}<span class="note input-sent">{{.Text}}</span></li>{{end}}</ul>
+  {{else}}<p class="empty">No input given yet</p>{{end}}
+</section>{{end}}
 {{define "input.html:live"}}{{with .Page}}{{template "input_questions" .}}{{template "input_sent" .}}{{end}}{{end}}

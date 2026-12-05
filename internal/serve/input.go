@@ -56,16 +56,18 @@ type openPingVM struct {
 	Question template.HTML
 }
 
-// pendingVM is one entry the operator has already given, listed
-// read-only: it needs a turn, not a human. Question is set when the
-// entry answered one, so the row reads like the run page's history:
-// what was asked, then what was sent. Both carry `backtick` spans as
-// <code>.
+// pendingVM is one piece of input the operator has given, listed
+// read-only. Question is set when it answered one, so the row reads like
+// the run page's history: what was asked, then what was sent. Both carry
+// `backtick` spans as <code>. State is the run page's badge word (Pending,
+// or Read at <stage>); Read mutes it.
 type pendingVM struct {
 	ID       string
 	URL      string
 	Question template.HTML
 	Text     template.HTML
+	State    string
+	Read     bool
 }
 
 func newOpenPing(projectID, slug string, e input.Entry) openPingVM {
@@ -76,10 +78,10 @@ func newOpenPing(projectID, slug string, e input.Entry) openPingVM {
 	}
 }
 
-// handleInputQueue renders what the board is carrying: questions first,
-// because those are the ones that need the operator, then the notes
-// already in flight so one page answers "what needs me, and what's
-// already moving." Read-only in the GET sense, so it serves on an
+// handleInputQueue renders the board's input: runs waiting for input
+// first, because those need the operator, then every piece of input
+// given, newest first, each pending or read, so one page answers "what
+// needs me, and what have I said." Read-only in the GET sense, so it serves on an
 // unarmed serve like the rest of the browse routes.
 //
 // A malformed record degrades to a missing row and a log line rather
@@ -89,20 +91,24 @@ func (s *Server) handleInputQueue(w http.ResponseWriter, r *http.Request) {
 	// count on a project page has to name what that page's link opens.
 	projectID := r.URL.Query().Get("project")
 	waiting, errs := input.Scan(s.opts.Root, projectID)
-	for _, err := range errs {
+	given, historyErrs := input.History(s.opts.Root, projectID)
+	for _, err := range append(errs, historyErrs...) {
 		s.logf("input: %v", err)
 	}
 	vm := inputQueueVM{Project: projectID}
 	for _, wt := range waiting {
 		if wt.Entry.Open() {
 			vm.Asked = append(vm.Asked, newOpenPing(wt.Project, wt.Run, wt.Entry))
-			continue
 		}
+	}
+	for _, wt := range given {
 		vm.Given = append(vm.Given, pendingVM{
 			ID:       wt.Project + "/" + wt.Run,
 			URL:      "/run/" + wt.Project + "/" + wt.Run,
 			Question: codeSpansHTML(wt.Entry.Question),
 			Text:     codeSpansHTML(wt.Entry.Text),
+			State:    entryState(wt.Entry),
+			Read:     wt.Entry.Delivered(),
 		})
 	}
 

@@ -106,29 +106,57 @@ func TestWithdrawnQuestionStaysInHistoryAndLeavesTheWebQueue(t *testing.T) {
 	}
 }
 
-// Below the questions, what has already been given and is waiting on a
-// turn — so one page answers "what needs me, and what's already moving."
-func TestInputQueueListsPendingNotesReadOnly(t *testing.T) {
+// Below the runs waiting for input, every piece of input given: unsolicited
+// input and answers alike, pending or read, closed runs included, newest
+// first. Unanswered questions are not input and stay out of it.
+func TestInputPageListsEveryInputGivenPendingOrRead(t *testing.T) {
 	root := seedInputRoot(t)
+	seedRun(t, root, "alpha", "closed", "sdlc")
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "seed a second run")
+	if _, err := input.Add(root, "alpha", "closed", "Read and done."); err != nil {
+		t.Fatal(err)
+	}
+	if err := input.MarkDelivered(root, "alpha", "closed", "build", []int{1}, ""); err != nil {
+		t.Fatal(err)
+	}
+	md, err := run.Load(root, "alpha", "closed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	md.Status = run.StatusMerged
+	if err := run.Save(root, md); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "merge the second run")
+	askOn(t, root, "fix-it", "Which compatibility policy?")
+	if _, err := input.Add(root, "alpha", "fix-it", "Keep it."); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := input.Add(root, "alpha", "fix-it", "Ship behind the flag.\nDetails follow."); err != nil {
 		t.Fatal(err)
 	}
+	askOn(t, root, "fix-it", "And the migration?")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
-	rr := get(t, s, "/input")
-	mustContain(t, rr, "<h2>Sent", `<ul class="rows rows-stacked">`, "Ship behind the flag.\nDetails follow.")
-	if n := strings.Count(rr.Body.String(), "Ship behind the flag."); n != 1 {
-		t.Fatalf("a bare note should show its text once, got %d:\n%s", n, rr.Body.String())
+	sent := htmlSection(t, getBody(t, s, "/input"), `<section id="sent"`, "</section>")
+	assertInOrder(t, "given", sent, `<h2>Given<span class="n">3</span>`,
+		`<span class="badge badge-mark">Pending</span>`, "Ship behind the flag.\nDetails follow.",
+		`<span class="badge badge-mark">Pending</span>`, `<span class="input-asked-label">Asked</span> Which compatibility policy?`, "Keep it.",
+		`href="/run/alpha/closed">alpha/closed</a><span class="badge">Read at build</span>`, "Read and done.")
+	if strings.Contains(sent, "And the migration?") || strings.Contains(sent, "<textarea") {
+		t.Errorf("Given should hold only input, with no box:\n%s", sent)
 	}
-	if strings.Contains(rr.Body.String(), `name="ping"`) {
-		t.Fatalf("a pending note rendered a reply box:\n%s", rr.Body.String())
+	if n := strings.Count(sent, "Ship behind the flag."); n != 1 {
+		t.Errorf("unsolicited input should show its text once, got %d", n)
 	}
 }
 
 func TestInputQueueEmptyState(t *testing.T) {
 	root := seedInputRoot(t)
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	mustContain(t, get(t, s, "/input"), "Nothing waiting for input")
+	mustContain(t, get(t, s, "/input"), "Nothing waiting for input", "No input given yet")
 }
 
 // The nav's Input entry carries a count where there is something to count.

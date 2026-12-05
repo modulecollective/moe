@@ -674,6 +674,40 @@ type Waiting struct {
 // A run whose record is malformed is skipped with its error collected —
 // one bad file degrades to one missing row rather than an empty queue.
 func Scan(root, projectFilter string) ([]Waiting, []error) {
+	out, errs := scan(root, projectFilter, func(md *run.Metadata, f File) []Entry {
+		if md.Status != run.StatusInProgress && md.Status != run.StatusPushed {
+			return nil
+		}
+		var live []Entry
+		if open, ok := f.OpenPing(); ok {
+			live = append(live, open)
+		}
+		return append(live, f.Pending()...)
+	})
+	sort.SliceStable(out, func(i, j int) bool { return waitingBefore(out[i], out[j]) })
+	return out, errs
+}
+
+// History returns every piece of input the operator has given, on every
+// run including terminal ones, newest first: unsolicited input and
+// answers alike, pending or delivered. Unanswered questions are not input
+// and stay out. projectFilter and malformed records behave as in Scan.
+func History(root, projectFilter string) ([]Waiting, []error) {
+	out, errs := scan(root, projectFilter, func(_ *run.Metadata, f File) []Entry {
+		var given []Entry
+		for _, e := range f.Notes {
+			if e.Text != "" {
+				given = append(given, e)
+			}
+		}
+		return given
+	})
+	sort.SliceStable(out, func(i, j int) bool { return waitingBefore(out[j], out[i]) })
+	return out, errs
+}
+
+// scan is Scan's and History's walk: every run's record, keep's entries.
+func scan(root, projectFilter string, keep func(*run.Metadata, File) []Entry) ([]Waiting, []error) {
 	mds, err := run.Scan(root)
 	if err != nil {
 		return nil, []error{err}
@@ -681,9 +715,6 @@ func Scan(root, projectFilter string) ([]Waiting, []error) {
 	var out []Waiting
 	var errs []error
 	for _, md := range mds {
-		if md.Status != run.StatusInProgress && md.Status != run.StatusPushed {
-			continue
-		}
 		if projectFilter != "" && md.Project != projectFilter {
 			continue
 		}
@@ -692,34 +723,32 @@ func Scan(root, projectFilter string) ([]Waiting, []error) {
 			errs = append(errs, err)
 			continue
 		}
-		var live []Entry
-		if open, ok := f.OpenPing(); ok {
-			live = append(live, open)
-		}
-		live = append(live, f.Pending()...)
-		if len(live) == 0 {
+		kept := keep(md, f)
+		if len(kept) == 0 {
 			continue
 		}
 		// Best-effort: a record not yet in git (a write mid-flight, a
 		// hand-made fixture) sorts as zero rather than dropping the rows.
 		when, _ := run.LastFileActivity(root, Path(md.Project, md.ID))
-		for _, e := range live {
+		for _, e := range kept {
 			out = append(out, Waiting{Project: md.Project, Run: md.ID, Entry: e, When: when})
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if !out[i].When.Equal(out[j].When) {
-			return out[i].When.Before(out[j].When)
-		}
-		if out[i].Project != out[j].Project {
-			return out[i].Project < out[j].Project
-		}
-		if out[i].Run != out[j].Run {
-			return out[i].Run < out[j].Run
-		}
-		return out[i].Entry.ID < out[j].Entry.ID
-	})
 	return out, errs
+}
+
+// waitingBefore orders by record activity, then project, run and entry.
+func waitingBefore(a, b Waiting) bool {
+	if !a.When.Equal(b.When) {
+		return a.When.Before(b.When)
+	}
+	if a.Project != b.Project {
+		return a.Project < b.Project
+	}
+	if a.Run != b.Run {
+		return a.Run < b.Run
+	}
+	return a.Entry.ID < b.Entry.ID
 }
 
 func noteTrailers(bound trailers.Block, runID, projectID, workflow, ref string, answer bool) trailers.Block {
