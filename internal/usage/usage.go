@@ -24,7 +24,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -395,6 +397,8 @@ func scan(root string, cutoff time.Time, warn io.Writer) (*scanResult, error) {
 	}
 	sc := &scanResult{last: map[string]time.Time{}}
 	artifacts := run.NewArtifactReader(root)
+	parsed := openTranscriptMemo(root)
+	defer parsed.close()
 	for _, md := range mds {
 		runKey := md.Project + "/" + md.ID
 		sc.last[runKey] = idx.LastActivity[runKey]
@@ -412,7 +416,7 @@ func scan(root string, cutoff time.Time, warn io.Writer) (*scanResult, error) {
 			}
 			for _, agent := range []string{"claude", "codex"} {
 				path := run.ThreadPathFor(agent, md.Project, md.ID, stage)
-				u, ok, err := readTranscriptUsage(artifacts, agent, path, warn)
+				u, ok, err := parsed.read(artifacts, agent, path, warn)
 				if err != nil {
 					return nil, err
 				}
@@ -543,11 +547,108 @@ func readTranscriptUsage(artifacts *run.ArtifactReader, agent, path string, warn
 		return nil, false, err
 	}
 	defer f.Close()
-	u, err := transcript.ParseUsage(agent, f)
+	u, err := parseUsage(agent, f)
 	if err != nil {
 		cliout.Printf(warn, "moe usage: %s: %v\n", path, err)
 	}
 	return u, len(u) > 0, nil
+}
+
+// parseUsage is transcript.ParseUsage, a var so a test can count parses.
+var parseUsage = transcript.ParseUsage
+
+// transcriptMemo is one scan's view of the parsed-usage memo: the
+// transcript blobs in HEAD's tree, the usage recorded for blobs earlier
+// scans parsed, and the set this scan read, which replaces the root's
+// entry when the scan closes.
+//
+// A blob ID names the content exactly, where mtime and size do not: every
+// checkout resets mtimes, and a transcript reaches this root only on a
+// commit, so a HEAD move re-parses just the transcripts it changed or
+// added. A transcript HEAD's tree doesn't hold parses every scan.
+type transcriptMemo struct {
+	root  string
+	blobs map[string]string // repo-relative path → blob ID in HEAD
+	prev  map[string]transcript.Usage
+	next  map[string]transcript.Usage
+}
+
+// parsedMemo maps a root to its usage per "<agent> <blob>", as the last
+// scan left it. An entry lives while its blob is in HEAD's tree, so a
+// narrow window doesn't evict what a wide one parsed and the memo holds
+// one archive's worth per root.
+var parsedMemo struct {
+	sync.Mutex
+	entries map[string]map[string]transcript.Usage
+}
+
+func openTranscriptMemo(root string) *transcriptMemo {
+	m := &transcriptMemo{root: root, blobs: map[string]string{}, next: map[string]transcript.Usage{}}
+	out, err := git.Output(root, "ls-tree", "-r", "-z", "HEAD", "--", "projects")
+	if err != nil {
+		// No tree to key on (not a repository, unborn branch): every
+		// transcript parses, as before the memo.
+		return m
+	}
+	for entry := range strings.SplitSeq(out, "\x00") {
+		header, path, ok := strings.Cut(entry, "\t")
+		fields := strings.Fields(header)
+		if !ok || len(fields) != 3 || fields[1] != "blob" || !strings.HasSuffix(path, ".jsonl") {
+			continue
+		}
+		m.blobs[path] = fields[2]
+	}
+	parsedMemo.Lock()
+	m.prev = parsedMemo.entries[root]
+	parsedMemo.Unlock()
+	return m
+}
+
+// read is readTranscriptUsage through the memo.
+func (m *transcriptMemo) read(artifacts *run.ArtifactReader, agent, path string, warn io.Writer) (transcript.Usage, bool, error) {
+	blob, ok := m.blobs[filepath.ToSlash(path)]
+	if !ok {
+		return readTranscriptUsage(artifacts, agent, path, warn)
+	}
+	if exists, err := artifacts.Exists(path); err != nil || !exists {
+		return nil, false, err
+	}
+	key := agent + " " + blob
+	u, hit := m.prev[key]
+	if !hit {
+		var err error
+		if u, _, err = readTranscriptUsage(artifacts, agent, path, warn); err != nil {
+			return nil, false, err
+		}
+	}
+	m.next[key] = u
+	return u, len(u) > 0, nil
+}
+
+// close records what this scan read, plus the earlier entries whose blob
+// HEAD still holds, as the root's memo. A scan that ran without a tree
+// leaves the memo as it was.
+func (m *transcriptMemo) close() {
+	if len(m.blobs) == 0 {
+		return
+	}
+	live := make(map[string]bool, len(m.blobs))
+	for _, blob := range m.blobs {
+		live[blob] = true
+	}
+	for key, u := range m.prev {
+		if _, blob, _ := strings.Cut(key, " "); live[blob] {
+			if _, ok := m.next[key]; !ok {
+				m.next[key] = u
+			}
+		}
+	}
+	parsedMemo.Lock()
+	defer parsedMemo.Unlock()
+	if parsedMemo.entries == nil {
+		parsedMemo.entries = make(map[string]map[string]transcript.Usage, 1)
+	}
+	parsedMemo.entries[m.root] = m.next
 }
 
 // ModelNotional renders one model's cost, or "—" when it has no price on

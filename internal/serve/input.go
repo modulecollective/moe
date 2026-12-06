@@ -234,7 +234,7 @@ func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runIn
 	}
 	var at map[string]time.Time
 	if len(f.Notes) > 0 {
-		if at, err = input.EntryTimes(s.opts.Root, input.Path(projectID, slug)); err != nil {
+		if at, err = input.EntryTimes(s.opts.Root); err != nil {
 			s.logf("run inputs %s/%s: %v", projectID, slug, err)
 		}
 	}

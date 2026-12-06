@@ -63,7 +63,7 @@ func TestQuotaRetryStaleResolutionCannotResurrectResolvedUpdate(t *testing.T) {
 	read := func() map[string]QuotaRetry {
 		t.Helper()
 		// Rebuild from the journal, as after restart, without the memoized index.
-		idx, err := buildJournalIndex(root, "HEAD")
+		idx, err := freshJournalIndex(root)
 		if err != nil {
 			t.Fatal(err)
 		}

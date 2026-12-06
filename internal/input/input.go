@@ -44,7 +44,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
-	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
@@ -735,39 +734,32 @@ func History(root, projectFilter string) ([]Waiting, []error) {
 }
 
 // EntryTimes maps each entry reference ("<project>/<run>#<id>") to the
-// time of its latest write, from one log over the input trailers: when it
-// was given (added, or answered), else when it was withdrawn or asked.
-// paths narrows the log, e.g. to one run's record (Path).
-func EntryTimes(root string, paths ...string) (map[string]time.Time, error) {
-	args := []string{"log", "-E", "--grep=^MoE-Input-(Added|Answered|Asked|Withdrawn): ",
-		"--format=%ct%x00%(trailers:key=MoE-Input-Added,valueonly)%x00%(trailers:key=MoE-Input-Answered,valueonly)%x00%(trailers:key=MoE-Input-Withdrawn,valueonly)%x00%(trailers:key=MoE-Input-Asked,valueonly)%x1e"}
-	if len(paths) > 0 {
-		args = append(append(args, "--"), paths...)
-	}
-	out, err := git.Output(root, args...)
+// time of its latest write, from the journal's commit log
+// (run.JournalCommits): when it was given (added, or answered), else when
+// it was withdrawn or asked.
+func EntryTimes(root string) (map[string]time.Time, error) {
+	commits, err := run.JournalCommits(root)
 	if err != nil {
 		return nil, fmt.Errorf("input: read input times: %w", err)
 	}
 	at := map[string]time.Time{}
-	for _, rec := range strings.Split(out, "\x1e") {
-		fields := strings.Split(strings.TrimSpace(rec), "\x00")
-		if len(fields) != 5 {
-			continue
-		}
-		epoch, err := strconv.ParseInt(fields[0], 10, 64)
-		if err != nil {
-			continue
-		}
-		for _, ref := range fields[1:] {
-			if ref = strings.TrimSpace(ref); ref != "" {
-				if _, seen := at[ref]; !seen {
-					at[ref] = time.Unix(epoch, 0).UTC()
+	for i := range commits {
+		c := &commits[i]
+		// Per commit, a given write outranks a withdrawal or a question.
+		for _, key := range entryTimeKeys {
+			for _, ref := range c.Values(key) {
+				if _, seen := at[ref]; ref != "" && !seen {
+					at[ref] = c.When
 				}
 			}
 		}
 	}
 	return at, nil
 }
+
+// entryTimeKeys are the input trailers EntryTimes reads, in the order a
+// commit carrying several is read.
+var entryTimeKeys = []string{"MoE-Input-Added", "MoE-Input-Answered", "MoE-Input-Withdrawn", "MoE-Input-Asked"}
 
 // live says a run still has a next turn to deliver input to.
 func live(md *run.Metadata) bool {

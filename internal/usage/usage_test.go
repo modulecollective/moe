@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -776,4 +778,70 @@ func TestHumanTokens(t *testing.T) {
 			t.Errorf("HumanTokens(%d) = %q, want %q", n, got, want)
 		}
 	}
+}
+
+// countParses wraps the transcript parse with a counter.
+func countParses(t *testing.T) *int {
+	t.Helper()
+	previous := parseUsage
+	t.Cleanup(func() { parseUsage = previous })
+	n := new(int)
+	parseUsage = func(agent string, r io.Reader) (transcript.Usage, error) {
+		*n++
+		return previous(agent, r)
+	}
+	return n
+}
+
+// forgetParsed drops the root's parsed-transcript memo, so the next scan
+// is the unmemoized one.
+func forgetParsed(root string) {
+	parsedMemo.Lock()
+	defer parsedMemo.Unlock()
+	delete(parsedMemo.entries, root)
+}
+
+// TestScanReparsesOnlyChangedTranscripts: across HEAD moves the scan
+// re-parses only transcripts whose blob changed, and its report equals
+// one taken with no memo at all.
+func TestScanReparsesOnlyChangedTranscripts(t *testing.T) {
+	root := gittest.InitSeeded(t)
+	now := time.Now().Local()
+	seedRun(t, root, "tele", "one", "sdlc", run.StatusMerged, now, nil)
+	seedRun(t, root, "tele", "two", "sdlc", run.StatusMerged, now, nil)
+	gittest.Commit(t, root, "seed runs")
+	seedThread(t, root, "tele", "one", "design", "claude", claudeTurn("a", "claude-fable-5", 1, 2, 3))
+	seedThread(t, root, "tele", "two", "design", "codex", codexTurn("gpt-5.5", 10, 4, 2))
+	f := Filter{Cutoff: now.Add(-24 * time.Hour)}
+	parses := countParses(t)
+
+	check := func(step string, wantParses int) {
+		t.Helper()
+		*parses = 0
+		got, err := Gather(root, f, &bytes.Buffer{})
+		if err != nil {
+			t.Fatalf("%s: Gather: %v", step, err)
+		}
+		if *parses != wantParses {
+			t.Errorf("%s: %d transcript parses, want %d", step, *parses, wantParses)
+		}
+		forgetScan(root)
+		forgetParsed(root)
+		want, err := Gather(root, f, &bytes.Buffer{})
+		if err != nil {
+			t.Fatalf("%s: unmemoized Gather: %v", step, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: memoized report differs from an unmemoized scan:\n got %+v\nwant %+v", step, got, want)
+		}
+	}
+
+	check("first scan", 2)
+	// The unmemoized scan in check restored the memo; one transcript
+	// changes in the next commit.
+	seedThread(t, root, "tele", "one", "design", "claude",
+		claudeTurn("a", "claude-fable-5", 1, 2, 3)+claudeTurn("b", "claude-fable-5", 5, 6, 7))
+	check("one transcript changed", 1)
+	gittest.WriteAndCommit(t, root, "elsewhere.txt", "x\n", "unrelated")
+	check("unrelated commit", 0)
 }

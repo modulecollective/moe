@@ -341,17 +341,9 @@ func lastDefinitionEdit(root, rel string) time.Time {
 	}
 	editMemo.Lock()
 	defer editMemo.Unlock()
-	e, ok := editMemo.entries[root]
-	if ok && e.head == head {
-		if t, ok := e.edits[rel]; ok {
-			return t
-		}
-	} else {
-		if editMemo.entries == nil {
-			editMemo.entries = make(map[string]*editMemoEntry, 1)
-		}
-		e = &editMemoEntry{head: head, edits: map[string]time.Time{}}
-		editMemo.entries[root] = e
+	e := advanceEditMemo(root, head)
+	if t, ok := e.edits[rel]; ok {
+		return t
 	}
 	t, err := walkDefinitionEdit(root, rel)
 	if err == nil {
@@ -360,16 +352,58 @@ func lastDefinitionEdit(root, rel string) time.Time {
 	return t
 }
 
+// advanceEditMemo returns the root's entry at head, carrying the recorded
+// answers forward when HEAD has only moved ahead: a definition no commit
+// in old..new touched keeps its newest edit. Anything else — no entry, a
+// rebase, a reset, an unreadable range — starts empty. Called with
+// editMemo held.
+func advanceEditMemo(root, head string) *editMemoEntry {
+	e := editMemo.entries[root]
+	if e != nil && e.head == head {
+		return e
+	}
+	next := &editMemoEntry{head: head, edits: map[string]time.Time{}}
+	if e != nil && len(e.edits) > 0 && git.Probe(root, "merge-base", "--is-ancestor", e.head, head) {
+		// Every commit's own paths, merges against each parent and with
+		// renames split, so a change later reverted inside the range
+		// still counts as an edit, as `log -1 -- <path>` will see it.
+		if out, err := git.Output(root, "log", "-m", "--no-renames", "--name-only", "--format=", e.head+".."+head); err == nil {
+			changed := strings.Split(out, "\n")
+			for rel, t := range e.edits {
+				if !touches(changed, rel) {
+					next.edits[rel] = t
+				}
+			}
+		}
+	}
+	if editMemo.entries == nil {
+		editMemo.entries = make(map[string]*editMemoEntry, 1)
+	}
+	editMemo.entries[root] = next
+	return next
+}
+
+// touches reports whether any changed path is rel or lies under it.
+func touches(changed []string, rel string) bool {
+	rel = filepath.ToSlash(rel)
+	for _, p := range changed {
+		if p == rel || strings.HasPrefix(p, rel+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // editMemo caches definition-edit times per bureaucracy root. `git log
 // -1 -- <path>` is a pure function of the commit graph reachable from
-// HEAD, so while HEAD holds still the cached answer is exact; a new
-// commit drops the root's whole map and each path re-walks once. The
-// walk is a path-limited trip back through the whole journal (~100ms
-// per chore on a long one) and LoadAll runs it per definition on every
-// board gather, so this memo is what keeps an idle board
-// cheap. Same shape as run's journalMemo: HEAD lives in the value so a
-// new commit replaces the entry, and the lock is held across the walk
-// so concurrent misses cost one walk.
+// HEAD, so while HEAD holds still the cached answer is exact. When HEAD
+// moves ahead, only the definitions a new commit touched re-walk; a
+// rebase or reset drops the root's whole map. The walk is a path-limited
+// trip back through the whole journal (~70ms per chore on a long one)
+// and LoadAll runs it per definition on every board gather, so this memo
+// is what keeps the board cheap after a commit. HEAD lives in the value
+// so a move replaces the entry, and the lock is held across the walk so
+// concurrent misses cost one walk.
 var editMemo struct {
 	sync.Mutex
 	entries map[string]*editMemoEntry

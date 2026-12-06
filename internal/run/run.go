@@ -682,24 +682,19 @@ func LatestWorkTurnSHA(root, projectID, runID, docID string) (sha string, when t
 // or build landed last. A turn carrying no MoE-Document, or more than
 // one, is not a turn this reader can attribute.
 func WorkTurnDocs(root, projectID, runID string) ([]string, error) {
-	out, err := git.Output(root,
-		"log",
-		"--all-match",
-		"--grep", trailers.GrepPattern("MoE-Kind", trailers.KindTurn),
-		"--grep", trailers.GrepPattern("MoE-Project", projectID),
-		"--grep", trailers.GrepPattern("MoE-Run", runID),
-		"--format=%(trailers:key=MoE-Document,valueonly,separator=%x01)",
-	)
+	commits, err := JournalCommits(root)
 	if err != nil {
-		return nil, fmt.Errorf("run: git log: %w", err)
+		return nil, err
 	}
 	var docs []string
-	for line := range strings.SplitSeq(out, "\n") {
-		doc := strings.TrimSpace(line)
-		if doc == "" || strings.Contains(doc, "\x01") {
+	for i := range commits {
+		c := &commits[i]
+		if !c.Has("MoE-Kind", trailers.KindTurn) || !c.Has("MoE-Project", projectID) || !c.Has("MoE-Run", runID) {
 			continue
 		}
-		docs = append(docs, doc)
+		if d := c.Values("MoE-Document"); len(d) == 1 && d[0] != "" {
+			docs = append(docs, d[0])
+		}
 	}
 	return docs, nil
 }
@@ -716,34 +711,20 @@ func LatestAdvanceSHA(root, projectID, runID, docID string) (sha string, when ti
 
 // latestKindSHA is the newest commit of the given MoE-Kind whose
 // trailers name the run's project, run and document. ("", time.Time{},
-// nil) when there is none. Every filter is a git-side grep so -1 stops
-// the walk at the newest match rather than reading the whole journal.
+// nil) when there is none. Answered from the commit log (JournalCommits).
 func latestKindSHA(root, projectID, runID, docID, kind string) (sha string, when time.Time, err error) {
-	out, err := git.Output(root,
-		"log", "-1",
-		"--all-match",
-		"--grep", trailers.GrepPattern("MoE-Kind", kind),
-		"--grep", trailers.GrepPattern("MoE-Project", projectID),
-		"--grep", trailers.GrepPattern("MoE-Run", runID),
-		"--grep", trailers.GrepPattern("MoE-Document", docID),
-		"--format=%H %ct",
-	)
+	commits, err := JournalCommits(root)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("run: git log: %w", err)
+		return "", time.Time{}, err
 	}
-	line := strings.TrimSpace(out)
-	if line == "" {
-		return "", time.Time{}, nil
+	for i := range commits {
+		c := &commits[i]
+		if c.Has("MoE-Kind", kind) && c.Has("MoE-Project", projectID) &&
+			c.Has("MoE-Run", runID) && c.Has("MoE-Document", docID) {
+			return c.SHA, c.When, nil
+		}
 	}
-	parts := strings.SplitN(line, " ", 2)
-	if len(parts) != 2 {
-		return "", time.Time{}, fmt.Errorf("run: unexpected git log output %q", line)
-	}
-	epoch, err := strconv.ParseInt(parts[1], 10, 64)
-	if err != nil {
-		return "", time.Time{}, fmt.Errorf("run: parse %%ct %q: %w", parts[1], err)
-	}
-	return parts[0], time.Unix(epoch, 0).UTC(), nil
+	return "", time.Time{}, nil
 }
 
 // Load reads projects/<project>/runs/<id>/run.json.
@@ -948,7 +929,7 @@ func notDir(err error) bool {
 // enough past the recorded mtime to change it. The cost is re-reading
 // files written in the last second.
 //
-// Not keyed on HEAD like journalMemo: run.json is a working-tree file
+// Not keyed on HEAD like the commit log (JournalCommits): run.json is a working-tree file
 // Save writes before its commit, so HEAD would be blind until then.
 //
 // Each pass replaces the root's map with the paths it saw, so a deleted
@@ -1253,97 +1234,33 @@ func (idx *JournalIndex) promotionSource(key string) string {
 // carry commits. Its empty index is not memoized; the first commit is
 // visible on the next call.
 //
-// Memoized per root on HEAD — see journalMemo. **The returned index is
-// shared between callers and must be treated as read-only.** Nothing
-// outside this file writes to its maps today; a caller that starts
-// would corrupt every other holder of the same HEAD.
+// Folded from the journal's commit log (see JournalCommits) once per
+// HEAD. **The returned index is shared between callers and must be
+// treated as read-only.** Nothing outside this file writes to its maps
+// today; a caller that starts would corrupt every other holder of the
+// same HEAD.
 func BuildJournalIndex(root string) (*JournalIndex, error) {
-	head, err := git.HEAD(root)
-	if err != nil {
-		unborn, err := git.UnbornHEAD(root)
-		if err != nil {
-			return nil, err
-		}
-		if unborn {
-			return newJournalWalk().finish(), nil
-		}
-		// No readable HEAD to key on. Preserve the uncached walk's
-		// errors for states other than a confirmed unborn branch.
-		return buildJournalIndex(root, "HEAD")
-	}
-	journalMemo.Lock()
-	defer journalMemo.Unlock()
-	if e, ok := journalMemo.entries[root]; ok && e.head == head {
-		return e.idx, nil
-	}
-	idx, err := buildJournalIndex(root, head)
+	l, err := currentLog(root)
 	if err != nil {
 		return nil, err
 	}
-	if journalMemo.entries == nil {
-		journalMemo.entries = make(map[string]journalMemoEntry, 1)
-	}
-	journalMemo.entries[root] = journalMemoEntry{head: head, idx: idx}
-	return idx, nil
+	return l.index()
 }
 
-// journalMemo caches the last-built index per bureaucracy root. The
-// index is a pure function of the commit graph reachable from HEAD, so
-// while HEAD holds still every rebuild produces a byte-identical
-// result: `moe serve` rebuilds it on every hit between commits, and a
-// single run page builds it two or three times (row gather, provenance,
-// chain head). The ~2ms `git rev-parse HEAD` revalidation replaces a
-// ~155ms `git log` walk; a new commit misses and rebuilds in full, so
-// there is no staleness window.
-//
-// Keyed by root with HEAD *inside* the value, not by the (root, HEAD)
-// pair: a new commit replaces the entry, so the superseded index is
-// collected and a process holds exactly one live index per root. Pair
-// keying would strand a dead index per commit. No eviction beyond that
-// — a real process works one root.
-//
-// The lock is held across the rebuild, so two concurrent misses cost
-// one walk rather than two; the loser waits out the build instead of
-// duplicating it. At single-operator scale that trade is free.
-var journalMemo struct {
-	sync.Mutex
-	entries map[string]journalMemoEntry
-}
-
-type journalMemoEntry struct {
-	head string
-	idx  *JournalIndex
-}
-
-// buildJournalIndex is the uncached walk BuildJournalIndex memoizes.
-func buildJournalIndex(root, head string) (*JournalIndex, error) {
-	// --grep patterns are OR'd by default.
-	out, err := git.Output(root,
-		"log",
-		"--grep", "^MoE-Run: ",
-		"--grep", "^MoE-Chore",
-		"--grep", "^MoE-Quota-Retry:",
-		"--grep", "^"+trailers.DocketAdded+": ",
-		"--grep", "^"+trailers.DocketRemoved+": ",
-		// Topo order keeps every commit above its ancestors even across
-		// merges, so "folded earlier" means "not an ancestor" for the
-		// first-wins maps and OperatorSinceTurn.
-		"--topo-order",
-		"--format=%H%x00%ct%x00%(trailers:only,unfold)%x1e", head,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("run: git log: %w", err)
-	}
+// foldJournalIndex folds a newest-first commit list into the index. Only
+// the commits the index reads — those naming a run, a chore, a quota
+// retry or a docket change — are folded, and only their malformed
+// trailers fail the fold.
+func foldJournalIndex(commits []JournalCommit) (*JournalIndex, error) {
 	w := newJournalWalk()
-	for record := range strings.SplitSeq(out, "\x1e") {
-		c, ok, err := parseJournalCommit(record)
-		if err != nil {
-			return nil, err
+	for i := range commits {
+		c := &commits[i]
+		if c.parseErr != nil {
+			return nil, c.parseErr
 		}
-		if !ok {
-			continue
+		if c.parsed != nil {
+			w.fold(c.parsed)
 		}
-		w.fold(&c)
 	}
 	return w.finish(), nil
 }
@@ -1394,49 +1311,31 @@ func (c *journalCommit) operatorAuthored() bool {
 		c.kind != trailers.KindBookkeeping && c.kind != trailers.KindDiagnostic
 }
 
-// parseJournalCommit parses one `git log` record with revision, time and trailers. ok is
-// false for a record the walk skips (empty, no NUL, unparseable epoch);
-// a malformed quota-retry or CI-repair trailer fails the whole build.
-func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
-	record = strings.TrimLeft(record, "\n")
-	if record == "" {
-		return c, false, nil
-	}
-	rev, rest, _ := strings.Cut(record, "\x00")
-	stamp, body, ok := strings.Cut(rest, "\x00")
-	if !ok {
-		return c, false, nil
-	}
-	epoch, err := strconv.ParseInt(stamp, 10, 64)
-	if err != nil {
-		return c, false, nil
-	}
+// parseJournalCommit parses one commit's trailers into the fields the
+// index folds. A malformed quota-retry or CI-repair trailer fails the
+// whole build.
+func parseJournalCommit(rev string, when time.Time, ts []Trailer) (c journalCommit, err error) {
 	c.revision = rev
-	c.when = time.Unix(epoch, 0).UTC()
-	for line := range strings.SplitSeq(body, "\n") {
-		// No trailer key contains a colon, so the text before a line's
-		// first colon is exactly its key.
-		key, v, ok := strings.Cut(strings.TrimSpace(line), ":")
-		if !ok {
-			continue
-		}
+	c.when = when
+	for _, t := range ts {
+		key, v := t.Key, t.Value
 		switch key {
 		case "MoE-Quota-Retry":
 			var r QuotaRetry
 			if err := json.Unmarshal([]byte(strings.TrimSpace(v)), &r); err != nil || r.Project == "" ||
 				(r.Token == "" && len(r.Resolves) == 0) || (r.Token != "" && (r.NotBefore.IsZero() || len(r.Targets) == 0 || !strings.HasPrefix(r.Token, r.Project+"/"))) {
-				return c, false, fmt.Errorf("run: malformed MoE-Quota-Retry trailer: %s", v)
+				return c, fmt.Errorf("run: malformed MoE-Quota-Retry trailer: %s", v)
 			}
 			for token, fingerprint := range r.Resolves {
 				if !strings.HasPrefix(token, r.Project+"/") || token == r.Token || fingerprint == "" {
-					return c, false, fmt.Errorf("run: invalid quota retry resolution: %s", token)
+					return c, fmt.Errorf("run: invalid quota retry resolution: %s", token)
 				}
 			}
 			c.quotaRetry = &r
 		case "MoE-CI-Repair":
 			var a CIRepairAttempt
 			if err := json.Unmarshal([]byte(strings.TrimSpace(v)), &a); err != nil || a.PR == "" || a.Head == "" {
-				return c, false, fmt.Errorf("run: malformed MoE-CI-Repair trailer: %s", v)
+				return c, fmt.Errorf("run: malformed MoE-CI-Repair trailer: %s", v)
 			}
 			// A rebase rewrites the committer time, so the claim carries its own.
 			// Older claims fall back to the commit.
@@ -1448,7 +1347,7 @@ func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
 		case "MoE-CI-Repair-Park":
 			var park CIRepairPark
 			if err := json.Unmarshal([]byte(strings.TrimSpace(v)), &park); err != nil || park.Claim == "" {
-				return c, false, fmt.Errorf("run: malformed MoE-CI-Repair-Park trailer: %s", v)
+				return c, fmt.Errorf("run: malformed MoE-CI-Repair-Park trailer: %s", v)
 			}
 			c.ciRepairPark = &park
 		case "MoE-Run":
@@ -1499,7 +1398,7 @@ func parseJournalCommit(record string) (c journalCommit, ok bool, err error) {
 			}
 		}
 	}
-	return c, true, nil
+	return c, nil
 }
 
 // setFirst sets *dst to the trimmed v unless an earlier line already set it.

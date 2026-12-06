@@ -51,9 +51,8 @@ func loadEditedAt(t *testing.T, root string) map[string]time.Time {
 
 // TestLastDefinitionEditMemoizedOnHEAD pins the memo's contract against
 // the real LoadAll path: a still HEAD serves every definition from the
-// memo, a commit under a chore re-walks and advances that chore's
-// EditedAt, and a commit elsewhere also re-walks (the key is HEAD, not
-// the path) while leaving EditedAt where it was.
+// memo, a commit under a chore re-walks only that chore and advances its
+// EditedAt, and a commit elsewhere re-walks nothing.
 func TestLastDefinitionEditMemoizedOnHEAD(t *testing.T) {
 	root := t.TempDir()
 	gittest.InitAt(t, root)
@@ -83,8 +82,8 @@ func TestLastDefinitionEditMemoizedOnHEAD(t *testing.T) {
 	commitAt(t, root, "edit alpha", t1)
 	*walks = 0
 	got := loadEditedAt(t, root)
-	if *walks != 2 {
-		t.Errorf("after a commit: %d walks, want 2 (HEAD moved, every path re-walks)", *walks)
+	if *walks != 1 {
+		t.Errorf("after a commit under alpha: %d walks, want 1 (alpha only)", *walks)
 	}
 	if !got["moe/alpha"].Equal(t1) {
 		t.Errorf("alpha EditedAt = %v, want %v after its edit", got["moe/alpha"], t1)
@@ -93,17 +92,45 @@ func TestLastDefinitionEditMemoizedOnHEAD(t *testing.T) {
 		t.Errorf("beta EditedAt = %v, want unchanged %v", got["moe/beta"], t0)
 	}
 
-	// Unrelated commit: HEAD moved, so the walk re-runs, but neither
-	// chore's answer changes.
+	// Unrelated commit: HEAD moved ahead, nothing under a chore changed,
+	// so no definition re-walks and neither answer changes.
 	writeChore(t, root, "elsewhere.txt", "x\n")
 	commitAt(t, root, "unrelated", t1.Add(time.Hour))
 	*walks = 0
 	got = loadEditedAt(t, root)
-	if *walks != 2 {
-		t.Errorf("after an unrelated commit: %d walks, want 2", *walks)
+	if *walks != 0 {
+		t.Errorf("after an unrelated commit: %d walks, want 0", *walks)
 	}
 	if !got["moe/alpha"].Equal(t1) || !got["moe/beta"].Equal(t0) {
 		t.Errorf("unrelated commit moved EditedAt: alpha=%v beta=%v", got["moe/alpha"], got["moe/beta"])
+	}
+
+	// An edit reverted within one advance leaves no diff between the two
+	// heads, but `log -1 -- <path>` sees the revert, so beta re-walks.
+	t2 := t1.Add(2 * time.Hour)
+	writeChore(t, root, "projects/moe/chores/beta/prompt.md", "temporary\n")
+	commitAt(t, root, "edit beta", t2)
+	gittest.Run(t, root, "rm", "-q", "projects/moe/chores/beta/prompt.md")
+	commitAt(t, root, "revert beta", t2.Add(time.Minute))
+	*walks = 0
+	got = loadEditedAt(t, root)
+	if *walks != 1 {
+		t.Errorf("after an edit and its revert: %d walks, want 1 (beta)", *walks)
+	}
+	if want := t2.Add(time.Minute); !got["moe/beta"].Equal(want) {
+		t.Errorf("beta EditedAt = %v, want the revert's %v", got["moe/beta"], want)
+	}
+
+	// A reset to an older commit is not an advance: every path re-walks
+	// and the answers are the older commit's.
+	gittest.Run(t, root, "reset", "-q", "--hard", "HEAD~3")
+	*walks = 0
+	got = loadEditedAt(t, root)
+	if *walks != 2 {
+		t.Errorf("after a reset: %d walks, want 2", *walks)
+	}
+	if !got["moe/alpha"].Equal(t1) || !got["moe/beta"].Equal(t0) {
+		t.Errorf("after a reset: alpha=%v beta=%v, want %v and %v", got["moe/alpha"], got["moe/beta"], t1, t0)
 	}
 }
 
