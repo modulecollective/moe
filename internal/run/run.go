@@ -1579,9 +1579,12 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 		if id == "" {
 			id = c.revision // Legacy parks referenced the claim commit.
 		}
-		c.ciRepair.Park, c.ciRepair.Settled = w.ciRepairParks[runKey][id]
+		// A copy: the parsed commit is shared by every log that holds
+		// it, and two logs can fold at once.
+		attempt := *c.ciRepair
+		attempt.Park, attempt.Settled = w.ciRepairParks[runKey][id]
 		delete(w.ciRepairParks[runKey], id)
-		idx.CIRepairAttempts[runKey] = append(idx.CIRepairAttempts[runKey], *c.ciRepair)
+		idx.CIRepairAttempts[runKey] = append(idx.CIRepairAttempts[runKey], attempt)
 	}
 	if c.promotedTo != "" {
 		if _, ok := idx.PromotedTo[runKey]; !ok {
