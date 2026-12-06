@@ -162,3 +162,33 @@ func TestLastDefinitionEditDoesNotCacheFailure(t *testing.T) {
 		t.Errorf("uncommitted path walked %d times over two calls, want 1", *walks)
 	}
 }
+
+// TestLastDefinitionEditSeesQuotedPaths: Git C-quotes a changed path
+// holding a non-ASCII byte, a double quote or a backslash, so the
+// memo's changed-path read must see the real name or an edit to such a
+// file keeps the chore's old EditedAt.
+func TestLastDefinitionEditSeesQuotedPaths(t *testing.T) {
+	for _, name := range []string{"é.md", `a"b.md`, `a\b.md`} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			gittest.InitAt(t, root)
+			t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			writeChore(t, root, "projects/moe/project.json", `{"id":"moe"}`)
+			writeChore(t, root, "projects/moe/chores/alpha/chore.json", `{"cadence":"24h"}`)
+			commitAt(t, root, "seed chore", t0)
+			loadEditedAt(t, root)
+
+			t1 := t0.Add(time.Hour)
+			writeChore(t, root, "projects/moe/chores/alpha/"+name, "notes\n")
+			commitAt(t, root, "edit alpha", t1)
+			walks := countEditWalks(t)
+			got := loadEditedAt(t, root)
+			if *walks != 1 {
+				t.Errorf("after a commit adding %q: %d walks, want 1 (alpha)", name, *walks)
+			}
+			if !got["moe/alpha"].Equal(t1) {
+				t.Errorf("alpha EditedAt = %v, want %v after adding %q", got["moe/alpha"], t1, name)
+			}
+		})
+	}
+}

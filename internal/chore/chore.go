@@ -367,8 +367,10 @@ func advanceEditMemo(root, head string) *editMemoEntry {
 		// Every commit's own paths, merges against each parent and with
 		// renames split, so a change later reverted inside the range
 		// still counts as an edit, as `log -1 -- <path>` will see it.
-		if out, err := git.Output(root, "log", "-m", "--no-renames", "--name-only", "--format=", e.head+".."+head); err == nil {
-			changed := strings.Split(out, "\n")
+		// Names are read NUL-framed: -z prints every path verbatim, so a
+		// name Git would C-quote (non-ASCII, `"`, `\`) still matches.
+		if out, err := git.Output(root, "log", "-z", "-m", "--no-renames", "--name-only", "--format=", e.head+".."+head); err == nil {
+			changed := strings.Split(out, "\x00")
 			for rel, t := range e.edits {
 				if !touches(changed, rel) {
 					next.edits[rel] = t
