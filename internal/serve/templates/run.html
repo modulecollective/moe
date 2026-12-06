@@ -52,6 +52,7 @@
 
 {{define "run_inputs"}}{{if .Inputs.Any}}<section id="run-inputs" data-live>
   <div class="section-head"><h2>Input</h2></div>
+  {{with .Inputs.Earlier}}<details class="input-earlier"><summary>Show {{len .}} earlier</summary><ul class="rows rows-stacked">{{range .}}{{template "inputentry" .}}{{end}}</ul></details>{{end}}
   {{if .Inputs.Entries}}<ul class="rows rows-stacked">{{range .Inputs.Entries}}{{template "inputentry" .}}{{end}}</ul>{{end}}
   {{with .Inputs.Form}}{{template "inputform" .}}{{end}}
 </section>{{end}}{{end}}

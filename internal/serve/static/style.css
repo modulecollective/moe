@@ -499,3 +499,7 @@ form.stack button[type=submit] { justify-self: start; }
 .docket-x:hover, .docket-x:focus-visible { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--bg)); }
 .docket-notice { font-size: .9rem; }
 .docket-notice.failed { color: var(--warn); }
+/* run page input: older entries fold behind one quiet line */
+.input-earlier > summary { cursor: pointer; padding: .4rem 0; font-size: .85rem; color: var(--muted); }
+.input-earlier > summary:hover { color: var(--accent); }
+.input-earlier[open] > summary { border-bottom: 1px solid var(--hairline); }

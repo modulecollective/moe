@@ -2,6 +2,7 @@ package serve
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -146,5 +147,30 @@ func TestCommentRoutesRefuseCrossOrigin(t *testing.T) {
 	s.Handler().ServeHTTP(rr, req)
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin send = %d", rr.Code)
+	}
+}
+
+// A long input history folds on the run page: the newest few show and
+// the rest sit behind one "Show N earlier" disclosure, which works without
+// script.
+func TestRunPageFoldsEarlierInput(t *testing.T) {
+	root := seedInputRoot(t)
+	for i := 1; i <= 5; i++ {
+		if _, err := input.Add(root, "alpha", "fix-it", fmt.Sprintf("note number %d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+	page := getBody(t, s, "/run/alpha/fix-it")
+	fold := strings.Index(page, `<details class="input-earlier"><summary>Show 2 earlier</summary>`)
+	end := strings.Index(page, "</details>")
+	if fold < 0 {
+		t.Fatalf("no fold:\n%s", page)
+	}
+	for i := 1; i <= 5; i++ {
+		at := strings.Index(page, fmt.Sprintf("note number %d", i))
+		if folded := at > fold && at < end; folded != (i <= 2) {
+			t.Errorf("note %d folded = %v", i, folded)
+		}
 	}
 }

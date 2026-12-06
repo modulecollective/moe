@@ -85,6 +85,8 @@
   const wide = root.matchMedia('(min-width: 72rem)');
   const storage = (() => { try { return root.localStorage; } catch (_) { return null; } })();
   aside.hidden = false;
+  const headSlot = doc.getElementById('comment-head-slot');
+  if (headSlot) headSlot.hidden = false;
   layout.appendChild(add);
 
   const body = () => doc.getElementById('canvas-body');
@@ -237,7 +239,7 @@
   // ---- rail actions --------------------------------------------------
   doc.addEventListener('click', async e => {
     const btn = e.target.closest && e.target.closest('[data-comment-send], [data-comment-edit], [data-comment-withdraw]');
-    if (!btn || !layout.contains(btn)) return;
+    if (!btn || !(layout.contains(btn) || (headSlot && headSlot.contains(btn)))) return;
     const li = btn.closest('.comment');
     try {
       if (btn.hasAttribute('data-comment-send')) {

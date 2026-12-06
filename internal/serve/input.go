@@ -226,6 +226,9 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 // delivery markers, the open question's reply box, and — while the run
 // is live — a box for an unprompted note.
 type runInputsVM struct {
+	// Earlier is the history behind a disclosure; Entries is what shows:
+	// the last few entries and any older question still open.
+	Earlier []inputEntryVM
 	Entries []inputEntryVM
 	// Form is the input box, nil on a terminal run, which keeps its history
 	// and loses the form: there is no next turn to deliver to.
@@ -233,7 +236,11 @@ type runInputsVM struct {
 }
 
 // Any reports whether the section has anything to render at all.
-func (v runInputsVM) Any() bool { return len(v.Entries) > 0 || v.Form != nil }
+func (v runInputsVM) Any() bool { return len(v.Entries) > 0 || len(v.Earlier) > 0 || v.Form != nil }
+
+// recentInputs is how many of the newest entries a run page shows before
+// the rest fold away.
+const recentInputs = 3
 
 // gatherRunInputs reads a run's input history for its page. A run with
 // no record and no next turn — nearly all of them — renders no section.
@@ -260,6 +267,19 @@ func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runIn
 		if e.Open() && vm.Form != nil {
 			vm.Form.Hint = e.AnswerHint()
 		}
+	}
+	// A long conversation folds: the newest few stay, an open question
+	// stays wherever it is, and the rest wait behind "Show earlier".
+	if cut := len(vm.Entries) - recentInputs; cut > 0 {
+		var shown []inputEntryVM
+		for i, e := range vm.Entries {
+			if i < cut && !e.Open {
+				vm.Earlier = append(vm.Earlier, e)
+			} else {
+				shown = append(shown, e)
+			}
+		}
+		vm.Entries = shown
 	}
 	return vm
 }

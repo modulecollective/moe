@@ -35,11 +35,14 @@
   border: 1px solid var(--hairline); border-radius: var(--r-pill); background: var(--surface); color: var(--muted); cursor: pointer; box-shadow: var(--shadow);
 }
 .comment-add:hover, .comment-add:focus-visible { color: var(--accent); border-color: var(--accent); }
-.comment-rail { margin-top: 2rem; position: relative; }
-.comment-head { display: flex; align-items: center; gap: 1rem; margin-bottom: .4rem; }
+.comment-rail { position: relative; }
+.comment-head-slot { display: flex; flex-direction: column; align-items: flex-end; gap: .2rem; }
+.comment-head-slot[hidden] { display: none; }
+.comment-head { display: flex; align-items: center; gap: 1rem; }
 .comment-head h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0; }
 .comment-head .n { margin-left: .4rem; }
-.comment-status { min-height: 1.2em; margin: 0 0 .4rem; font-size: .8rem; color: var(--muted); }
+.comment-status { margin: 0; font-size: .8rem; color: var(--muted); }
+.comment-status:empty { display: none; }
 .comments { list-style: none; margin: 0; padding: 0; position: relative; }
 .comment, .comment-box {
   background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md);
@@ -66,9 +69,7 @@
 .comment-slot .comment + .comment { margin-top: 0; }
 @media (min-width: 72rem) {
   .canvas-layout[data-comments] { display: grid; grid-template-columns: minmax(0, var(--prose)) minmax(15rem, 21rem); column-gap: 3rem; align-items: start; }
-  .comment-rail { margin-top: 0; }
   .comment-rail .comment { position: absolute; left: 0; right: 0; }
   .comment-rail .comment + .comment { margin-top: 0; }
   .comment-rail .comment-box { position: absolute; left: 0; right: 0; }
-  .comment-rail > .comment-list > .comment-head { position: sticky; top: 0; background: var(--bg); z-index: 3; padding: .2rem 0; }
 }
