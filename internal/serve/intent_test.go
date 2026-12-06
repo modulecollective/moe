@@ -435,7 +435,13 @@ func TestIntentPageShowsStatusBesideCanvas(t *testing.T) {
 		},
 		RunStages: func(_, _ string) ([]string, error) { return []string{dash.IntentDocID}, nil },
 	})
-	for _, path := range []string{"/run/alpha/ship-faster", "/run/alpha/ship-faster/canvas/intent"} {
+	// The run page's card leads with the operator's words; the canvas
+	// page shows both files.
+	card := get(t, s, "/run/alpha/ship-faster").Body.String()
+	if !strings.Contains(card, `<p class="canvas-card-lede">The operator&#39;s words.</p>`) {
+		t.Errorf("intent card does not lead with the intent:\n%s", card)
+	}
+	for _, path := range []string{"/run/alpha/ship-faster/canvas/intent"} {
 		out := get(t, s, path).Body.String()
 		last := -1
 		for _, want := range []string{

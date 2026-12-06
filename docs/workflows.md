@@ -714,8 +714,9 @@ Input is one concept on the web and the CLI. A run that asks you something is
 that count and leads to the `/input` page: each waiting run's question above
 its input box, then the input you have given on open runs, newest first, each
 **Unread** or **Read at** the stage whose turn took it. A closed run keeps its
-input on its own page. A run page has one input box; when the run is waiting
-for input, what you send answers it. `moe input add moe/change-auth-defaults
+input on its own page. A run page shows the newest few entries and any open
+question, with older input behind **Show earlier**, and has one input box;
+when the run is waiting for input, what you send answers it. `moe input add moe/change-auth-defaults
 "<prose>"` does the same. The next turn gets the question and answer as a
 pair. Each run can have one open question. While it is unanswered, turns see
 it, proceed on their best judgment and note the call on the canvas.
@@ -732,6 +733,11 @@ There is no dismiss verb. A question you'd rather not answer is discharged by
 answering it — "not relevant, proceed" is prose the next turn can read.
 
 ### Comments on a canvas
+
+A run page summarises each stage's canvas on a card: its gates, its opening
+prose, and its comments (how many, how many saved and not sent, how many the
+agent has not read yet). The card links to the canvas page, where the canvas is
+read and commented on.
 
 A canvas page takes comments on its passages. Select text, or hover or focus
 a block and press `c`, and the comment box opens beside it: in the right rail

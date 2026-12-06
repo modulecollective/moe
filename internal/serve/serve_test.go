@@ -722,19 +722,26 @@ func TestNewIdeaSubmitUnknownProject(t *testing.T) {
 	}
 }
 
-// TestRunPageRendersDiskCanvases: the run page renders disk-backed
-// status and canvases, with links to each standalone canvas route.
+// TestRunPageRendersDiskCanvases: the run page summarises each disk
+// canvas on a card — its gate, its opening prose — linked to the canvas
+// page, where it is read and commented on.
 func TestRunPageRendersDiskCanvases(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	writeCanvas(t, root, "alpha", "fix-it", "design", "# design body\n")
-	writeCanvas(t, root, "alpha", "fix-it", "code", "# code body\n")
+	writeCanvas(t, root, "alpha", "fix-it", "design", "# design body\n\n## Gate\n\n```json\n{\"status\":\"ready\"}\n```\n\n## Problem\n\nThe design opens here.\n")
+	writeCanvas(t, root, "alpha", "fix-it", "code", "# code body\n\nThe code opens here.\n")
 
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
 		CanvasCheckout: func(_, _, _ string) (string, error) {
 			return root, nil
+		},
+		CanvasGate: func(_, _, body string) string {
+			if strings.Contains(body, `"ready"`) {
+				return "ready"
+			}
+			return ""
 		},
 		RunStages: func(_, _ string) ([]string, error) {
 			return []string{"design", "code", "test", "review", "push"}, nil
@@ -783,29 +790,34 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 			iDesign, iCode, body)
 	}
 
-	// Both canvases render inline — the whole point of the section is
-	// that you don't click through to read the run's own document.
-	for _, want := range []string{"<h1>design body</h1>", "<h1>code body</h1>"} {
+	// Each card carries the opening prose and the gate, not the canvas:
+	// the canvas page is the one place a canvas is read.
+	for _, want := range []string{
+		`<p class="canvas-card-lede">The design opens here.</p>`,
+		`<p class="canvas-card-lede">The code opens here.</p>`,
+		`<span class="badge badge-ready">ready</span>`,
+	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("canvas body not rendered inline: missing %q\n%s", want, body)
+			t.Errorf("card missing %q\n%s", want, body)
 		}
 	}
+	if strings.Contains(body, "<h1>design body</h1>") {
+		t.Error("the run page renders a canvas inline")
+	}
 
-	// Ladder-last open, the rest closed: code is the stage this run is
-	// at, design is one toggle away. Slice each disclosure from its
-	// opening tag to the stage link inside its summary.
+	// The ladder-last card is the current one: code is the stage this run
+	// is at. Slice each card from its opening tag to its stage link.
 	for _, tc := range []struct {
-		stage string
-		open  bool
+		stage   string
+		current bool
 	}{{"design", false}, {"code", true}} {
 		i := strings.Index(body, "canvas/"+tc.stage)
-		j := strings.LastIndex(body[:i], "<details")
+		j := strings.LastIndex(body[:i], `<li class="canvas-card`)
 		if j < 0 {
-			t.Fatalf("no <details> wrapping the %s canvas\n%s", tc.stage, body)
+			t.Fatalf("no card for the %s canvas\n%s", tc.stage, body)
 		}
-		if got := strings.Contains(body[j:i], " open"); got != tc.open {
-			t.Errorf("%s disclosure open=%v, want %v; tag was %q",
-				tc.stage, got, tc.open, body[j:i])
+		if got := strings.Contains(body[j:i], "is-current"); got != tc.current {
+			t.Errorf("%s card current=%v, want %v", tc.stage, got, tc.current)
 		}
 	}
 
@@ -847,7 +859,7 @@ func TestRunPageInProgressRunSurfacesWorktreeCanvas(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(wtCanvas), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(wtCanvas, []byte("# live edit\n"), 0o644); err != nil {
+	if err := os.WriteFile(wtCanvas, []byte("# live edit\n\nWritten in the worktree.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -877,11 +889,10 @@ func TestRunPageInProgressRunSurfacesWorktreeCanvas(t *testing.T) {
 	if !strings.Contains(body, `href="/run/alpha/fix-it/canvas/design"`) {
 		t.Errorf("in-progress run page must link to the worktree canvas, body:\n%s", body)
 	}
-	// And render it: the live document is what the operator opened the
-	// page for, so the worktree copy has to reach the page as a body,
-	// not just as a link.
-	if !strings.Contains(body, "<h1>live edit</h1>") {
-		t.Errorf("in-progress run page must render the worktree canvas inline, body:\n%s", body)
+	// And summarise it: the card's lede comes from the worktree copy,
+	// the live document, not the canonical one.
+	if !strings.Contains(body, "Written in the worktree.") {
+		t.Errorf("in-progress run page must summarise the worktree canvas, body:\n%s", body)
 	}
 	// The other ladder stages have no canvas yet (worktree or canonical) —
 	// they should not get links. Asserting absence keeps the test honest

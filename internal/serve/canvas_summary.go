@@ -1,0 +1,101 @@
+package serve
+
+import (
+	"strings"
+	"unicode/utf8"
+
+	"github.com/modulecollective/moe/internal/input"
+)
+
+// canvasFileSummary is one canvas file on a run page card: its name (empty
+// for a file-form canvas) and its gate status ("" when it has none).
+type canvasFileSummary struct {
+	Name string
+	Gate string
+}
+
+// commentCounts is a stage's comments as a run page card counts them.
+type commentCounts struct {
+	Total, Held, Waiting int
+}
+
+// stageComments counts the run's comments by stage: every comment not
+// withdrawn, those saved and not sent, and those sent and not yet read.
+func stageComments(f input.File) map[string]commentCounts {
+	out := map[string]commentCounts{}
+	for _, e := range f.Notes {
+		if !e.IsComment() || e.Withdrawn {
+			continue
+		}
+		c := out[e.Anchor.Stage]
+		c.Total++
+		if e.Held {
+			c.Held++
+		} else if e.Pending() {
+			c.Waiting++
+		}
+		out[e.Anchor.Stage] = c
+	}
+	return out
+}
+
+// maxLede bounds a card's lede.
+const maxLede = 280
+
+// canvasLede is a canvas's opening prose for a run page card: the first
+// paragraph or list item outside the title, the gate section, code fences,
+// tables and unfilled placeholders, as plain text, cut at a word near
+// maxLede.
+func canvasLede(body string) string {
+	var para []string
+	inGate, inFence := false, false
+	for _, line := range strings.Split(body, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			inFence = !inFence
+			if len(para) > 0 {
+				break
+			}
+			continue
+		}
+		if inFence {
+			continue
+		}
+		if strings.HasPrefix(t, "#") {
+			if len(para) > 0 {
+				break
+			}
+			inGate = strings.EqualFold(strings.TrimSpace(strings.TrimLeft(t, "#")), "Gate")
+			continue
+		}
+		if t == "" {
+			if len(para) > 0 {
+				break
+			}
+			continue
+		}
+		if inGate || strings.HasPrefix(t, "|") || strings.HasPrefix(t, "(agent fills") || strings.HasPrefix(t, "<!--") {
+			continue
+		}
+		if len(para) > 0 && (strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ")) {
+			break // one list item, not the list
+		}
+		para = append(para, strings.TrimLeft(t, "-*> "))
+	}
+	text := strings.Join(para, " ")
+	text = strings.NewReplacer("**", "", "__", "", "`", "").Replace(text)
+	if utf8.RuneCountInString(text) <= maxLede {
+		return text
+	}
+	cut := 0
+	for i := range text {
+		if utf8.RuneCountInString(text[:i]) > maxLede {
+			break
+		}
+		cut = i
+	}
+	if sp := strings.LastIndexByte(text[:cut], ' '); sp > maxLede/2 {
+		cut = sp
+	}
+	return strings.TrimRight(text[:cut], " ,;:.") + "…"
+}

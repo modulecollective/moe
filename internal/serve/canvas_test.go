@@ -61,7 +61,7 @@ func TestCanvasRouteRendersBody(t *testing.T) {
 	}
 }
 
-func TestCanvasTableOnStandaloneAndRunPage(t *testing.T) {
+func TestCanvasTableOnCanvasPage(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	seedRun(t, root, "alpha", "target-run", "sdlc")
@@ -78,7 +78,7 @@ func TestCanvasTableOnStandaloneAndRunPage(t *testing.T) {
 			return []string{"design"}, nil
 		},
 	})
-	for _, route := range []string{"/run/alpha/fix-it/canvas/design", "/run/alpha/fix-it"} {
+	for _, route := range []string{"/run/alpha/fix-it/canvas/design"} {
 		t.Run(route, func(t *testing.T) {
 			rr := get(t, s, route)
 			if rr.Code != http.StatusOK {

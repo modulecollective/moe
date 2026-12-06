@@ -16,6 +16,7 @@ import (
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
@@ -222,13 +223,17 @@ type canvasLink struct {
 	// Transcripts are the per-agent transcript links for this stage (one
 	// per backend thread on disk), rendered beside the canvas link.
 	Transcripts []transcriptLink
-	// Body is the rendered canvas, inline on the run page. Empty when
-	// the read failed after a successful Stat, which degrades the row to
-	// a bare link rather than failing the page.
-	Body template.HTML
-	// Open renders this disclosure expanded — set on the ladder-last
-	// canvas that exists, which is the stage the run is at or just left.
-	Open bool
+	// Files are the stage's canvas files with their gates; Lede is the
+	// opening prose. The canvas itself is read on its own page, the one
+	// place it is read and commented on. Both are empty when the read
+	// failed after the canvas was found, which degrades the card to its
+	// links rather than failing the page.
+	Files    []canvasFileSummary
+	Lede     string
+	Comments commentCounts
+	// Current marks the ladder-last canvas that exists: the stage the run
+	// is at or just left.
+	Current bool
 }
 
 type transcriptLink struct {
@@ -726,44 +731,57 @@ func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 	if err != nil {
 		return nil
 	}
-	// One resolver for the whole page: it caches run lookups, so
-	// building it per stage would re-walk the same ids.
-	refs := s.canvasReferenceResolver(projectID)
 	out := make([]canvasLink, 0, len(ladder))
 	artifacts := run.NewArtifactReader(s.opts.Root)
+	var comments map[string]commentCounts
+	if f, err := input.Load(s.opts.Root, projectID, slug); err == nil {
+		comments = stageComments(f)
+	}
 	for _, stage := range ladder {
 		checkout, err := s.opts.CanvasCheckout(projectID, slug, stage)
 		if err != nil {
 			continue
 		}
-		// readCanvas resolves the layout (content.md or content/) and
-		// reports a stage with no canvas as ErrNotExist — skipped, as a
-		// missing content.md always was. Any other failure is a race
-		// with a session commit (or a genuinely unreadable file): log
-		// it and emit the row with no body, so the reader still gets
-		// the stage link.
-		body, mod, err := readCanvas(checkout, projectID, slug, stage, s.canvasFiles(projectID, slug, stage), refs)
-		if err == nil && stage == dash.IntentDocID {
-			body, mod, err = withIntentStatus(checkout, projectID, slug, body, mod, refs)
-		}
-		if errors.Is(err, fs.ErrNotExist) {
+		// A stage with no canvas is skipped. Any other failure is a race
+		// with a session commit (or a genuinely unreadable file): log it
+		// and keep the card, so the reader still gets the stage link.
+		files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
+		if errors.Is(err, fs.ErrNotExist) || (err == nil && len(files) == 0) {
 			continue
 		}
 		if err != nil {
 			s.logf("run page canvas %s/%s/%s: %v", projectID, slug, stage, err)
 		}
-		modTime, modTitle := relTime(now, mod)
-		out = append(out, canvasLink{
+		link := canvasLink{
 			Stage:       stage,
 			URL:         "/run/" + projectID + "/" + slug + "/canvas/" + stage,
-			ModTime:     modTime,
-			ModTitle:    modTitle,
 			Transcripts: s.transcriptLinks(artifacts, projectID, slug, stage),
-			Body:        body,
-		})
+			Comments:    comments[stage],
+		}
+		var mod time.Time
+		for _, f := range files {
+			if f.ModTime.After(mod) {
+				mod = f.ModTime
+			}
+			gate := ""
+			if s.opts.CanvasGate != nil {
+				gate = s.opts.CanvasGate(stage, f.Name, string(f.Body))
+			}
+			link.Files = append(link.Files, canvasFileSummary{Name: f.Name, Gate: gate})
+			if link.Lede == "" {
+				link.Lede = canvasLede(string(f.Body))
+			}
+		}
+		if stage == dash.IntentDocID {
+			if _, statusMod, err := run.ReadIntentStatus(checkout, projectID, slug); err == nil && statusMod.After(mod) {
+				mod = statusMod
+			}
+		}
+		link.ModTime, link.ModTitle = relTime(now, mod)
+		out = append(out, link)
 	}
 	if len(out) > 0 {
-		out[len(out)-1].Open = true
+		out[len(out)-1].Current = true
 	}
 	return out
 }

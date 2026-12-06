@@ -169,6 +169,16 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 			}
 			return location.checkout, nil
 		},
+		CanvasGate: func(stage, file, body string) string {
+			g, err := parseStageGate(body, stage, file)
+			if errors.Is(err, errNoStageGate) {
+				return ""
+			}
+			if err != nil {
+				return "malformed"
+			}
+			return g.Status
+		},
 		CanvasReplies: func(project, runID, stage string) (map[int]string, error) {
 			md, err := run.Load(root, project, runID)
 			if err != nil {

@@ -383,14 +383,6 @@ form.stack button[type=submit] { justify-self: start; }
 .prose .canvas-file-label { font-size: .78rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
 .wikilink { color: var(--muted); border-bottom: 1px dashed var(--hairline); }
 
-/* run page canvases: each a disclosure, the open one reads as a document */
-.canvas { border-top: 1px solid var(--hairline); }
-.canvas:last-child { border-bottom: 1px solid var(--hairline); }
-.canvas > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .8rem; padding: .65rem 0; cursor: pointer; color: var(--muted); font-size: .9rem; }
-.canvas > summary .stage { color: var(--fg); font-weight: 600; font-size: .95rem; }
-.canvas > summary a { font-size: .84rem; }
-.canvas > .prose { padding: .5rem 0 1.5rem; }
-
 /* run page lists: provenance, traces, work, inputs */
 .plain-list { list-style: none; padding: 0; margin: 0; }
 .plain-list > li { display: flex; flex-wrap: wrap; gap: .25rem .7rem; align-items: baseline; padding: .45rem 0; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: .9rem; }
@@ -503,3 +495,14 @@ form.stack button[type=submit] { justify-self: start; }
 .input-earlier > summary { cursor: pointer; padding: .4rem 0; font-size: .85rem; color: var(--muted); }
 .input-earlier > summary:hover { color: var(--accent); }
 .input-earlier[open] > summary { border-bottom: 1px solid var(--hairline); }
+/* run page canvases: one card per stage; the canvas reads on its own page */
+.canvas-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.canvas-card { padding: .7rem .9rem; border: 1px solid var(--hairline); border-radius: var(--r-md); }
+.canvas-card.is-current { border-color: color-mix(in srgb, var(--accent) 40%, var(--hairline)); }
+.canvas-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; }
+.canvas-card-head .stage { font-weight: 600; }
+.badge-ready { color: var(--live); background: color-mix(in srgb, var(--live) 10%, transparent); }
+.canvas-card-head time { margin-left: auto; font-size: .82rem; color: var(--muted); }
+.canvas-card-file { display: inline-flex; gap: .3rem; align-items: baseline; font-size: .8rem; color: var(--muted); }
+.canvas-card-lede { margin: .35rem 0 0; color: var(--fg); font-size: .92rem; line-height: 1.45; }
+.canvas-card-meta { margin: .35rem 0 0; font-size: .82rem; color: var(--muted); }

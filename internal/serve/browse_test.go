@@ -538,10 +538,8 @@ func TestDocumentsShareTheProseClass(t *testing.T) {
 		}
 	}
 	writeCanvas(t, root, "alpha", "fix-it", "design", "# Design\n\nBody text.\n")
-	for _, path := range []string{"/run/alpha/fix-it/canvas/design", "/run/alpha/fix-it"} {
-		if body := getBody(t, s, path); !strings.Contains(body, `<article class="prose`) {
-			t.Errorf("%s renders no prose canvas", path)
-		}
+	if body := getBody(t, s, "/run/alpha/fix-it/canvas/design"); !strings.Contains(body, `<article class="prose`) {
+		t.Error("the canvas page renders no prose canvas")
 	}
 	js := getBody(t, s, "/static/moe.js")
 	if !strings.Contains(js, `'moe-markdown prose'`) {

@@ -125,6 +125,10 @@ type Options struct {
 	// included — keyed by entry id, so the canvas page shows a reply
 	// before the turn commits it. Nil shows only committed replies.
 	CanvasReplies func(project, run, stage string) (map[int]string, error)
+	// CanvasGate reads a canvas file's gate status ("ready", "blocked",
+	// "close", or "" when it has none) for the run page's cards. The
+	// parser is the stages' own.
+	CanvasGate func(stage, file, body string) string
 
 	// CanvasFiles returns a directory-form stage's declared canvas file
 	// names (e.g. code.md, test.md) for an on-disk run, or nil for a

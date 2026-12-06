@@ -19,10 +19,14 @@
 {{template "run_inputs" .}}
 {{if .CanvasLinks}}
 <section class="canvases" aria-label="Canvases">
-  {{range .CanvasLinks}}<details class="canvas"{{if .Open}} open{{end}}>
-    <summary><span class="stage">{{sentence .Stage}}</span>{{if .ModTime}}<time title="{{.ModTitle}}">{{.ModTime}}</time>{{end}}<a href="{{.URL}}">Open</a>{{range .Transcripts}}<a href="{{.URL}}">{{sentence .Agent}} transcript</a>{{end}}</summary>
-    {{if .Body}}<article class="prose">{{.Body}}</article>{{end}}
-  </details>{{end}}
+  <div class="section-head"><h2>Canvases</h2></div>
+  <ul class="canvas-cards">{{range .CanvasLinks}}<li class="canvas-card{{if .Current}} is-current{{end}}">
+    <div class="canvas-card-head"><a class="stage" href="{{.URL}}">{{sentence .Stage}}</a>
+      {{range .Files}}{{if or .Name .Gate}}<span class="canvas-card-file">{{with .Name}}<span class="mono">{{.}}</span>{{end}}{{with .Gate}}<span class="badge{{if eq . "ready"}} badge-ready{{else if eq . "blocked"}} badge-mark{{end}}">{{.}}</span>{{end}}</span>{{end}}{{end}}
+      {{if .ModTime}}<time title="{{.ModTitle}}">{{.ModTime}}</time>{{end}}</div>
+    {{with .Lede}}<p class="canvas-card-lede">{{.}}</p>{{end}}
+    <p class="canvas-card-meta"><a href="{{.URL}}">{{if .Comments.Total}}{{.Comments.Total}} comment{{if ne .Comments.Total 1}}s{{end}}{{else}}Read and comment{{end}}</a>{{if .Comments.Held}} · {{.Comments.Held}} saved, not sent{{end}}{{if .Comments.Waiting}} · {{.Comments.Waiting}} unread{{end}}{{range .Transcripts}} · <a href="{{.URL}}">{{sentence .Agent}} transcript</a>{{end}}</p>
+  </li>{{end}}</ul>
 </section>
 {{end}}
 {{if .Work}}<section class="intent-work">

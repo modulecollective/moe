@@ -121,7 +121,7 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 		}
 	}
 	body = get("/run/alpha/ridden")
-	for _, want := range []string{"<h1>design findings</h1>", `href="/run/alpha/ridden/canvas/design"`} {
+	for _, want := range []string{`href="/run/alpha/ridden/canvas/design"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("ridden run page missing %q", want)
 		}
