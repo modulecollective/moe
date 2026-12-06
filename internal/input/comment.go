@@ -62,11 +62,19 @@ type Anchor struct {
 	End   int    `json:"end"`
 	// Quote is the commented text: the selection, or the lines.
 	Quote string `json:"quote"`
-	// Commit is the bureaucracy commit the canvas was read at. Empty when
-	// the canvas differed from its checkout's HEAD, which Uncommitted
-	// then says; exactly one of the two is set.
-	Commit      string `json:"commit,omitempty"`
-	Uncommitted bool   `json:"uncommitted,omitempty"`
+	// Blob is the Git blob id of the canvas file as the writer read it:
+	// the hash of its content, which names that exact text and survives
+	// the rebases a session close and a journal pull put the commit
+	// carrying it through. Empty when the canvas differed from its
+	// checkout's HEAD, which Uncommitted then says.
+	Blob string `json:"blob,omitempty"`
+	// Commit is the bureaucracy commit an earlier writer recorded in
+	// Blob's place. It is read so those records still load and is never
+	// written: a session-branch commit does not survive the close rebase.
+	Commit string `json:"commit,omitempty"`
+	// Uncommitted marks a canvas read that differed from its checkout's
+	// HEAD. Exactly one of Blob, Commit and Uncommitted is set.
+	Uncommitted bool `json:"uncommitted,omitempty"`
 }
 
 // Path is the canvas file's path relative to the bureaucracy root.
@@ -85,10 +93,15 @@ func (a Anchor) Lines() string {
 	return fmt.Sprintf("L%d-%d", a.Start, a.End)
 }
 
-// Version is the short commit, or "(uncommitted)".
+// Version is `blob <short id>`, an earlier record's short commit, or
+// "(uncommitted)". The label says the id names the file's content, so
+// `git show <id>` prints the canvas.
 func (a Anchor) Version() string {
-	if a.Uncommitted {
+	switch {
+	case a.Uncommitted:
 		return "(uncommitted)"
+	case a.Blob != "":
+		return "blob " + git.ShortSHA(a.Blob)
 	}
 	return git.ShortSHA(a.Commit)
 }
@@ -171,15 +184,18 @@ func (at *At) resolve(projectID, runID string) (*Anchor, error) {
 		return nil, refusal.Mark(fmt.Errorf("%w: lines %d-%d of %s are blank", ErrBadAnchor, at.Start, at.End, at.address()))
 	}
 	a := &Anchor{Stage: at.Stage, File: at.File, Start: at.Start, End: at.End, Quote: clip(quote, maxQuote)}
-	// The writer, not the caller, establishes the version: the commit
-	// only when the file read is exactly what the checkout's HEAD holds.
+	// The writer, not the caller, establishes the version: the blob id
+	// only when the file read is exactly what the checkout's HEAD holds,
+	// so the id names an object the store has.
+	a.Uncommitted = true
 	rel := filepath.ToSlash(a.Path(projectID, runID))
-	head, headErr := git.HEAD(checkout)
-	committed, showErr := git.OutputLocal(checkout, "show", head+":"+rel)
-	if headErr == nil && showErr == nil && committed == string(body) {
-		a.Commit = head
-	} else {
-		a.Uncommitted = true
+	if head, err := git.HEAD(checkout); err == nil {
+		spec := head + ":" + rel
+		if committed, err := git.OutputLocal(checkout, "show", spec); err == nil && committed == string(body) {
+			if blob, err := git.OutputLocal(checkout, "rev-parse", spec); err == nil {
+				a.Blob, a.Uncommitted = strings.TrimSpace(blob), false
+			}
+		}
 	}
 	return a, nil
 }
@@ -219,8 +235,14 @@ func (e Entry) validateComment() error {
 	if a.Stage == "" || a.Start < 1 || a.End < a.Start || strings.TrimSpace(a.Quote) == "" {
 		return fmt.Errorf("entry %d has a malformed anchor", e.ID)
 	}
-	if (a.Commit == "") == !a.Uncommitted {
-		return fmt.Errorf("entry %d's anchor needs exactly one of a commit or the uncommitted mark", e.ID)
+	versions := 0
+	for _, set := range []bool{a.Blob != "", a.Commit != "", a.Uncommitted} {
+		if set {
+			versions++
+		}
+	}
+	if versions != 1 {
+		return fmt.Errorf("entry %d's anchor needs exactly one of a blob, a commit or the uncommitted mark", e.ID)
 	}
 	if e.Held && (e.Delivered() || e.Withdrawn) {
 		return fmt.Errorf("entry %d is held after delivery or withdrawal", e.ID)

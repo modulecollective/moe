@@ -41,7 +41,7 @@ func TestInputAddAtAndSend(t *testing.T) {
 	if code := runInputAdd([]string{"moe/cache", "--at", "design:3", "Why", "hourly?"}, &out, &errb); code != 0 {
 		t.Fatalf("input add --at exited %d: %s", code, errb.String())
 	}
-	if got := out.String(); !strings.Contains(got, "comment saved on moe/cache#1 at design:3") || !strings.Contains(got, "moe input send moe/cache") {
+	if got := out.String(); !strings.Contains(got, "comment saved on moe/cache#1 at design:3 blob ") || !strings.Contains(got, "moe input send moe/cache") {
 		t.Fatalf("add --at output = %q", got)
 	}
 	out.Reset()

@@ -759,12 +759,14 @@ the numbers a comment and `--at` address. Clicking a comment, or pressing
 `Enter` on it, scrolls its passage into view and marks it.
 
 A comment records its stage, file, lines and quoted text, and the canvas
-version it was made on: the commit, or **uncommitted** when the canvas read
-differed from its checkout's head. It reaches the agent as ordinary input,
-quoting the passage. The agent can answer each comment once per turn; the
-answer shows under the comment as the turn writes it and is kept when the turn
-ends. A comment whose passage has since been rewritten is marked as referring
-to changed text.
+version it was made on: the file's Git blob id, shown as `blob <id>`, or
+**uncommitted** when the canvas read differed from its checkout's head. A blob
+id names the file's content, so it survives the rebase that closes a session,
+and `git show <id>` prints the canvas as it was. The comment reaches the agent
+as ordinary input, quoting the passage. The agent can answer each comment once
+per turn; the answer shows under the comment as the turn writes it and is kept
+when the turn ends. A comment whose passage has since been rewritten is marked
+as referring to changed text.
 
 Input sent while an interactive stage session is open reaches that session
 without anyone typing in the terminal: Claude Code is woken by a stop hook,

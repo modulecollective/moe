@@ -2,6 +2,7 @@ package input
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -78,8 +79,9 @@ func TestCommentRecordsAnchorAndIsHeld(t *testing.T) {
 	seedRun(t, root, "cache")
 	seedCanvas(t, root, "cache", designBody)
 	fakeTurn(t, root, "cache")
-	// The version is the checkout's HEAD when the canvas there matches it.
-	head := strings.TrimSpace(gittest.Output(t, root, "rev-parse", "HEAD"))
+	// The version is the canvas file's blob at the checkout's HEAD when
+	// the canvas there matches it.
+	blob := gittest.Output(t, root, "rev-parse", "HEAD:"+run.ContentPath("moe", "cache", "design"))
 
 	e := comment(t, root, "cache", "design:3-4", "  Why hourly?  ")
 	if !e.IsComment() || !e.Held || e.Pending() || !e.Undelivered() {
@@ -92,8 +94,8 @@ func TestCommentRecordsAnchorAndIsHeld(t *testing.T) {
 	if a.Quote != "The cache is per run.\nIt expires hourly." {
 		t.Fatalf("quote = %q", a.Quote)
 	}
-	if a.Commit != head || a.Uncommitted || a.Version() != head[:7] {
-		t.Fatalf("version = %+v, want commit %s", a, head)
+	if a.Blob != blob || a.Commit != "" || a.Uncommitted || a.Version() != "blob "+blob[:7] {
+		t.Fatalf("version = %+v (%q), want blob %s", a, a.Version(), blob)
 	}
 	if e.Text != "Why hourly?" {
 		t.Fatalf("text = %q", e.Text)
@@ -130,8 +132,107 @@ func TestCommentSelectionAndUncommittedVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Anchor.Quote != "hourly" || !e.Anchor.Uncommitted || e.Anchor.Commit != "" || e.Anchor.Version() != "(uncommitted)" {
+	if e.Anchor.Quote != "hourly" || !e.Anchor.Uncommitted || e.Anchor.Blob != "" || e.Anchor.Commit != "" || e.Anchor.Version() != "(uncommitted)" {
 		t.Fatalf("anchor = %+v", e.Anchor)
+	}
+}
+
+// A comment made on a session branch keeps naming its canvas after the
+// close rebases that branch onto main and fast-forwards main: the blob id
+// is a version of main's canvas, where the session commit it was read at
+// is no longer reachable.
+func TestCommentVersionSurvivesSessionRebase(t *testing.T) {
+	root := seedRoot(t)
+	seedRun(t, root, "cache")
+	rel := run.ContentPath("moe", "cache", "design")
+
+	// The session's branch, checked out in its own worktree, carries the
+	// canvas the operator reads.
+	wt := filepath.Join(t.TempDir(), "session")
+	gittest.Run(t, root, "worktree", "add", "-q", "-b", "session", wt)
+	write(t, wt, rel, designBody)
+	gittest.Run(t, wt, "add", "-A")
+	gittest.Run(t, wt, "commit", "-q", "-m", "design canvas")
+	sessionHead := gittest.HeadSHA(t, wt)
+
+	// The comment reads the canvas from the session worktree and lands on
+	// main, advancing main past the session's fork point.
+	a, err := ParseAt("design:3-4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Locate = func(string) (string, error) { return wt, nil }
+	e, err := AddWithOrigin(root, "moe", "cache", "Why hourly?", nil, &a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Anchor.Blob == "" || e.Anchor.Uncommitted || e.Anchor.Commit != "" {
+		t.Fatalf("anchor = %+v, want a blob", e.Anchor)
+	}
+
+	// Session close: rebase the branch onto main, fast-forward main.
+	gittest.Run(t, wt, "rebase", "-q", "main")
+	gittest.Run(t, root, "merge", "-q", "--ff-only", "session")
+
+	// A commit id would have gone stale here: the session commit the
+	// canvas was read at is not on main.
+	gittest.RunFails(t, root, "merge-base", "--is-ancestor", sessionHead, "main")
+	if got := gittest.Output(t, root, "rev-parse", "main:"+rel); got != e.Anchor.Blob {
+		t.Fatalf("main's canvas is blob %s, comment recorded %s", got, e.Anchor.Blob)
+	}
+	f, err := Load(root, "moe", "cache")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Notes[0].Anchor; got == nil || got.Blob != e.Anchor.Blob {
+		t.Fatalf("record on main = %+v", got)
+	}
+	if got := gittest.Output(t, root, "show", e.Anchor.Blob); got+"\n" != designBody {
+		t.Fatalf("git show %s = %q, want the canvas", e.Anchor.Version(), got)
+	}
+}
+
+// A record an earlier writer saved with a commit still loads and shows
+// its short commit; an anchor with more than one version, or none, makes
+// the record malformed.
+func TestCommentAnchorVersionRecords(t *testing.T) {
+	root := seedRoot(t)
+	seedRun(t, root, "cache")
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	for _, tc := range []struct {
+		name   string
+		anchor Anchor
+		want   string // Version(), or "" when the record must be refused
+	}{
+		{"legacy commit", Anchor{Commit: sha}, "0123456"},
+		{"blob", Anchor{Blob: sha}, "blob 0123456"},
+		{"uncommitted", Anchor{Uncommitted: true}, "(uncommitted)"},
+		{"blob and commit", Anchor{Blob: sha, Commit: sha}, ""},
+		{"blob and uncommitted", Anchor{Blob: sha, Uncommitted: true}, ""},
+		{"commit and uncommitted", Anchor{Commit: sha, Uncommitted: true}, ""},
+		{"no version", Anchor{}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := tc.anchor
+			a.Stage, a.Start, a.End, a.Quote = "design", 3, 3, "The cache is per run."
+			rec := File{Notes: []Entry{{ID: 1, Text: "Why?", Anchor: &a, Held: true}}}
+			if err := writeFile(filepath.Join(root, Path("moe", "cache")), rec); err != nil {
+				t.Fatal(err)
+			}
+			f, err := Load(root, "moe", "cache")
+			if tc.want == "" {
+				if !errors.Is(err, ErrMalformed) || !strings.Contains(err.Error(), "exactly one of a blob, a commit or the uncommitted mark") {
+					t.Fatalf("Load = %v, want ErrMalformed naming the version rule", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.Notes[0].Anchor.Version(); got != tc.want {
+				t.Fatalf("Version() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

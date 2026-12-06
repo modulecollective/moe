@@ -91,7 +91,7 @@ func TestStageReentersForHeldCommentAndHarvestsTheReply(t *testing.T) {
 		t.Fatalf("a held comment reached the first turn:\n%s", prompts[0])
 	}
 	for _, want := range []string{
-		"- #1 design `documents/design/content.md` L3 at ",
+		"- #1 design `documents/design/content.md` L3 at blob ",
 		"  > The cache expires hourly.",
 		"  Why hourly?",
 		"feedback/replies.md",

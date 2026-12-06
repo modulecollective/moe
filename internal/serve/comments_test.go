@@ -81,7 +81,7 @@ func TestCommentRoutes(t *testing.T) {
 	page := getBody(t, s, "/run/alpha/fix-it/canvas/design")
 	for _, want := range []string{
 		`data-comments="open"`, `data-run="alpha/fix-it"`,
-		`id="comment-1"`, `data-start="3"`, `Why hourly, not daily?`, `Send to agent (1)`, `data-comment-edit`,
+		`id="comment-1"`, `data-start="3"`, `lines 3–3 at blob `, `Why hourly, not daily?`, `Send to agent (1)`, `data-comment-edit`,
 		`id="comment-2"`, `is-withdrawn`, `>known</blockquote>`, `Agent · this turn</span> Still deciding.`,
 		`<p data-lines="3-3">The cache expires hourly.</p>`,
 		`/static/canvas.js`, `/static/canvas.css`,
