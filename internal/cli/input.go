@@ -19,9 +19,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -31,8 +36,22 @@ func init() {
 		Name:    "add",
 		Summary: "give a run input for its next agent turn; answers it when it is waiting for input",
 		Run:     runInputAdd,
-		Shared:  []sharedOperation{sharedRunInput("note_run", "Give a run input for its next turn; when it is waiting for input, this answers it.")},
+		Shared: []sharedOperation{sharedRunInput("note_run", "Give a run input for its next turn; when it is waiting for input, this answers it. "+
+			"With at (<stage>[/<file>]:<start>[-<end>]) it is instead a comment on those canvas lines, saved and held until send_comments.")},
 		argKind: argProjectRun,
+	})
+	g.Register(&Command{
+		Name:    "send",
+		Summary: "send a run's saved canvas comments to its agent",
+		Run:     runInputSend,
+		Shared:  []sharedOperation{sendCommentsOperation},
+		argKind: argProjectRun,
+	})
+	g.Register(&Command{
+		Name:    "wait",
+		Summary: "block until a run has operator input for a live session, then hand it over (hook)",
+		Run:     runInputWait,
+		Hidden:  true,
 	})
 	g.Register(&Command{Shared: []sharedOperation{inputListOperation},
 		Name:    "list",
@@ -45,13 +64,18 @@ func init() {
 func runInputAdd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("input add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	atSpec := fs.String("at", "", "comment on canvas lines: <stage>[/<file>]:<start>[-<end>]")
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe input add <project>/<run> [text ...]")
+		moePrintln(stderr, "usage: moe input add <project>/<run> [--at <stage>[/<file>]:<start>[-<end>]] [text ...]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Gives the run input. With no text arguments the input is read from")
 		moePrintln(stderr, "stdin, so a paragraph can be piped or heredoc'd. The run's next")
 		moePrintln(stderr, "successful agent turn receives it verbatim in its prompt, once. When the")
 		moePrintln(stderr, "run is waiting for input, this answers its question.")
+		moePrintln(stderr, "")
+		moePrintln(stderr, "With --at the text is a comment on those lines of a stage's canvas,")
+		moePrintln(stderr, "quoted from the source. A comment is saved and held: nothing reaches the")
+		moePrintln(stderr, "agent until `moe input send <project>/<run>`.")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Starts nothing: the input is available to the next agent turn. On a run")
 		moePrintln(stderr, "parked at a gate it releases the park, so an armed serve rides the run")
@@ -59,14 +83,133 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 	}
 	return inputWrite(fs, args, stdout, stderr, "input add",
 		func(root, projectID, runID, text string) (input.Entry, error) {
-			return input.Add(root, projectID, runID, text)
+			if *atSpec == "" {
+				return input.Add(root, projectID, runID, text)
+			}
+			at, err := canvasCommentAt(root, projectID, runID, *atSpec)
+			if err != nil {
+				return input.Entry{}, err
+			}
+			return input.AddWithOrigin(root, projectID, runID, text, nil, at)
 		},
 		func(projectID, runID string, e input.Entry) string {
+			if e.IsComment() {
+				return fmt.Sprintf("comment saved on %s/%s#%d at %s %s (held; moe input send %s/%s)\n",
+					projectID, runID, e.ID, e.Anchor.Address(), e.Anchor.Version(), projectID, runID)
+			}
 			if e.IsPing() {
 				return fmt.Sprintf("answered %s/%s#%d — %s\n", projectID, runID, e.ID, e.Question)
 			}
 			return fmt.Sprintf("input on %s/%s#%d\n", projectID, runID, e.ID)
 		})
+}
+
+// canvasCommentAt parses an `--at` address and binds it to the canvas
+// page's routing, so the writer reads the canvas where the page does.
+func canvasCommentAt(root, projectID, runID, spec string) (*input.At, error) {
+	at, err := input.ParseAt(spec)
+	if err != nil {
+		return nil, err
+	}
+	at.Locate = canvasLocator(root, projectID, runID)
+	return &at, nil
+}
+
+// canvasLocator is locateCanvas for one run, as input.At takes it.
+func canvasLocator(root, projectID, runID string) func(string) (string, error) {
+	return func(stage string) (string, error) {
+		md, err := run.Load(root, projectID, runID)
+		if err != nil {
+			return "", err
+		}
+		location, err := locateCanvas(root, md.Workflow, projectID, runID, stage)
+		if err != nil {
+			return "", err
+		}
+		return location.checkout, nil
+	}
+}
+
+type sendCommentsRequest struct {
+	Project string `json:"project"`
+	Run     string `json:"run"`
+}
+
+var sendCommentsOperation = sharedMutation("send_comments",
+	"Send every saved, held canvas comment on a run to its agent. Nothing held is a no-op.",
+	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
+	func(q sendCommentsRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
+	func(ctx context.Context, root string, q sendCommentsRequest, _ conversation.Action, _ *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {
+		if err := ctx.Err(); err != nil {
+			return conversation.ActionResult{}, err
+		}
+		ref := q.Project + "/" + q.Run
+		if reconcile {
+			// Send is idempotent: a replay finds nothing held and commits nothing.
+			return conversation.ActionResult{State: "sent", Reference: ref}, nil
+		}
+		if _, err := project.LoadTarget(root, q.Project); err != nil {
+			return conversation.ActionResult{}, err
+		}
+		ids, err := input.Send(root, q.Project, q.Run)
+		if err != nil {
+			return conversation.ActionResult{}, err
+		}
+		if len(ids) == 0 {
+			return conversation.ActionResult{State: "nothing held", Reference: ref}, nil
+		}
+		return conversation.ActionResult{State: "sent", Reference: fmt.Sprintf("%s#%s", ref, joinInts(ids))}, nil
+	})
+
+func runInputSend(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("input send", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		moePrintln(stderr, "usage: moe input send <project>/<run>")
+		moePrintln(stderr, "")
+		moePrintln(stderr, "Sends every saved canvas comment on the run to its agent, in one act.")
+		moePrintln(stderr, "From then they are ordinary input: the next turn receives them, a live")
+		moePrintln(stderr, "interactive session is handed them, and a gate park is released.")
+	}
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return 2
+	}
+	projectID, runID, err := splitProjectRun(fs.Arg(0))
+	if err != nil {
+		moePrintf(stderr, "input send: %v\n", err)
+		return 2
+	}
+	root, err := findRoot(stderr)
+	if err != nil {
+		return 1
+	}
+	if err := requireProject(root, projectID); err != nil {
+		moePrintf(stderr, "input send: %v\n", err)
+		return 1
+	}
+	ids, err := input.Send(root, projectID, runID)
+	if err != nil {
+		moePrintf(stderr, "input send: %v\n", err)
+		return 1
+	}
+	if len(ids) == 0 {
+		moePrintf(stdout, "input send: nothing held on %s/%s\n", projectID, runID)
+		return 0
+	}
+	moePrintf(stdout, "sent %s/%s#%s\n", projectID, runID, joinInts(ids))
+	return 0
+}
+
+func joinInts(ids []int) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.Itoa(id)
+	}
+	return strings.Join(parts, ",")
 }
 
 // inputWrite is `add`'s body: the argument shape, the stdin fallback and
@@ -248,18 +391,9 @@ func operatorInputSection(root string, md *run.Metadata) (string, stagePromptInp
 	b.WriteString("## Operator input\n\n")
 	ids := make([]int, 0, len(pending))
 	if len(pending) > 0 {
-		b.WriteString("The operator pushed this at the run. Act on it where it bears on this\n")
-		b.WriteString("stage, and fold anything durable into your canvas — the canvas is what\n")
-		b.WriteString("downstream stages read, and you are the only turn that receives this.\n")
-		b.WriteString("It is direction for the work ahead of you, not licence to rewrite an\n")
-		b.WriteString("earlier canvas to match it.\n\n")
+		writeOperatorInput(&b, root, md, pending)
 		for _, e := range pending {
 			ids = append(ids, e.ID)
-			if e.IsPing() {
-				fmt.Fprintf(&b, "- asked: %s\n  answer: %s\n", e.Question, indentContinuation(e.Text))
-				continue
-			}
-			fmt.Fprintf(&b, "- %s\n", indentContinuation(e.Text))
 		}
 	}
 	if hasOpen {
@@ -271,6 +405,53 @@ func operatorInputSection(root string, md *run.Metadata) (string, stagePromptInp
 		b.WriteString("on the canvas — nothing is waiting on this.\n")
 	}
 	return b.String(), stagePromptInput{deliveredIDs: ids, openQuestion: openPing}
+}
+
+// writeOperatorInput writes the standing paragraph and each pending
+// entry. It is the block a stage prompt carries and the text a live
+// interactive session is handed, so both read the same.
+//
+// A comment carries its address — the entry id, the canvas path inside
+// the run, the lines and the version — and the quoted passage, and the
+// paragraph names the reply file, since a reply is addressed by that id.
+//
+// root is the checkout the agent works in; the reply file is named
+// absolute beneath it, as the followups file is.
+func writeOperatorInput(b *strings.Builder, root string, md *run.Metadata, pending []input.Entry) {
+	b.WriteString("The operator pushed this at the run. Act on it where it bears on this\n")
+	b.WriteString("stage, and fold anything durable into your canvas — the canvas is what\n")
+	b.WriteString("downstream stages read, and you are the only turn that receives this.\n")
+	b.WriteString("It is direction for the work ahead of you, not licence to rewrite an\n")
+	b.WriteString("earlier canvas to match it.\n\n")
+	comments := false
+	for _, e := range pending {
+		switch {
+		case e.IsComment():
+			comments = true
+			a := e.Anchor
+			rel, err := filepath.Rel(run.Dir(md.Project, md.ID), a.Path(md.Project, md.ID))
+			if err != nil {
+				rel = a.Path(md.Project, md.ID)
+			}
+			fmt.Fprintf(b, "- #%d %s `%s` %s at %s:\n", e.ID, a.Stage, filepath.ToSlash(rel), a.Lines(), a.Version())
+			for _, line := range strings.Split(a.Quote, "\n") {
+				fmt.Fprintf(b, "  > %s\n", line)
+			}
+			fmt.Fprintf(b, "  %s\n", indentContinuation(e.Text))
+		case e.IsPing():
+			fmt.Fprintf(b, "- asked: %s\n  answer: %s\n", e.Question, indentContinuation(e.Text))
+		default:
+			fmt.Fprintf(b, "- %s\n", indentContinuation(e.Text))
+		}
+	}
+	if comments {
+		fmt.Fprintf(b, "\nThe #-numbered entries are comments on a canvas passage. Answer each,\n")
+		fmt.Fprintf(b, "once, in a line or two — what you changed, or why you did not — in\n")
+		fmt.Fprintf(b, "  %s\n", filepath.Join(root, run.FeedbackPath(md.Project, md.ID, repliesRecipient)))
+		b.WriteString("as `- [ ] `<id>` — <reply>`. The harness attaches each to its comment\n")
+		b.WriteString("when the turn ends and refuses an id that is not a comment. A reply\n")
+		b.WriteString("points at the canvas change; it does not replace it.\n")
+	}
 }
 
 // indentContinuation keeps a multi-line note readable inside a markdown

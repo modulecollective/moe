@@ -68,6 +68,10 @@ controls, exit codes, and consequences of choosing to bypass it.
   the run page as history, and the turn's canvas carries durable direction
   forward. `moe input list [project]` shows runs waiting for input followed
   by unread input, oldest first within each group.
+- `moe input add <project>/<run> --at <stage>[/<file>]:<start>[-<end>] [text ...]`
+  saves a [comment on canvas lines](workflows.md#comments-on-a-canvas) and
+  holds it. `moe input send <project>/<run>` sends every held comment on the
+  run in one act.
 - `moe archive` searches and reads [original MoE
   exchanges](#original-moe-exchanges) from the current bureaucracy snapshot.
 - `moe usage [--project <id>] [--since <dur>]` sums the token usage recorded in

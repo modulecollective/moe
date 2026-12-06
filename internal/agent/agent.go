@@ -13,6 +13,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"sort"
@@ -127,6 +128,33 @@ type RestoreOutcome struct {
 // Request is the inputs for one interactive turn on one document.
 // All path / id fields are populated by stage.go from the resolved
 // run metadata.
+// Delivery hands operator input to a live interactive session, whether
+// it is idle at the prompt or working, without the operator typing in
+// the terminal. Waiting for pending input, rendering it and stamping it
+// delivered are one routine on MoE's side; only the hand-over differs by
+// backend. Nil on a Request leaves the session to its prompt alone.
+type Delivery struct {
+	// HookCommand is the waiter verb's argv, for a backend that arms it
+	// on each stop and lets its exit wake the session (Claude Code's
+	// asyncRewake hook). The verb blocks until input is pending, writes
+	// it to stderr and exits 2.
+	HookCommand []string
+	// Waiter is the same routine in-process, for a backend that hands
+	// over through a protocol call (Codex's app-server).
+	Waiter Waiter
+}
+
+// Waiter is MoE's side of live delivery.
+type Waiter interface {
+	// Next blocks until operator input no hand-over has carried is
+	// pending, and returns the text to hand over and the entries it
+	// carries. It returns ctx's error when ctx ends.
+	Next(ctx context.Context) (text string, ids []int, err error)
+	// Handed records that the session acknowledged ids: they are
+	// stamped delivered. Never called on the strength of a send alone.
+	Handed(ids []int) error
+}
+
 type Request struct {
 	// Root is the bureaucracy repo root. Passed to the agent as a
 	// writable add-dir so the canvas stays reachable when cwd is the
@@ -198,6 +226,9 @@ type Request struct {
 	// can write to the isolated MOE_HOME / MOE_DEV_TMPDIR the dev-env
 	// hook emitted. Empty for stages that don't open a working tree.
 	AddDirs []string
+	// Delivery, when set, hands operator input sent during the session
+	// to it live. Interactive stage turns only.
+	Delivery *Delivery
 }
 
 // OneShotRequest drives a single non-interactive streaming turn: the

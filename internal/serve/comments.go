@@ -1,0 +1,272 @@
+package serve
+
+// Comments on a canvas: the rail on the canvas page and the four writes
+// behind it. A comment is an input entry with an anchor (internal/input);
+// it is saved held as it is written, and one Send releases every held
+// comment on the run to the agent. The writes are journal-only, like the
+// input box's, and each answers JSON for the page's script.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/refusal"
+	"github.com/modulecollective/moe/internal/run"
+)
+
+// commentsVM is the canvas page's comment rail.
+type commentsVM struct {
+	Project, Slug, Stage string
+	// Open says the run can take input: the rail offers new comments and
+	// Send. A run that can no longer take input keeps its comments,
+	// read-only.
+	Open bool
+	// Held counts the saved comments Send would release, run-wide.
+	Held  int
+	Items []commentVM
+}
+
+// commentVM is one comment in the rail. File, Start and End place it
+// beside its block; Quote is what it commented on; Changed says that
+// text is no longer in the canvas.
+type commentVM struct {
+	ID         int
+	File       string
+	Start, End int
+	Quote      string
+	Text       string
+	TextHTML   template.HTML
+	Version    string
+	State      string
+	Held       bool
+	Withdrawn  bool
+	Changed    bool
+	Reply      string
+	ReplyLive  bool
+	WhenText   string
+	WhenTitle  string
+}
+
+// gatherComments reads the run's comments on one stage for its canvas
+// page. checkout is the tree the page reads the canvas from, so the
+// changed-text check and the live replies match what the page shows.
+func (s *Server) gatherComments(projectID, slug, stage, checkout string) *commentsVM {
+	md, err := run.Load(s.opts.Root, projectID, slug)
+	if err != nil {
+		return nil
+	}
+	vm := &commentsVM{Project: projectID, Slug: slug, Stage: stage,
+		Open: md.Status == run.StatusInProgress || md.Status == run.StatusPushed}
+	f, err := input.Load(s.opts.Root, projectID, slug)
+	if err != nil {
+		s.logf("canvas comments %s/%s: %v", projectID, slug, err)
+		return vm
+	}
+	vm.Held = len(f.Held())
+	var live map[int]string
+	if s.opts.CanvasReplies != nil {
+		if live, err = s.opts.CanvasReplies(projectID, slug, stage); err != nil {
+			s.logf("canvas replies %s/%s: %v", projectID, slug, err)
+		}
+	}
+	var at map[string]time.Time
+	sources := map[string]string{}
+	if files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage); err == nil {
+		for _, cf := range files {
+			sources[cf.Name] = string(cf.Body)
+		}
+	}
+	for _, e := range f.Notes {
+		if e.Anchor == nil || e.Anchor.Stage != stage {
+			continue
+		}
+		if at == nil {
+			if at, err = input.EntryTimes(s.opts.Root); err != nil {
+				s.logf("canvas comments %s/%s: %v", projectID, slug, err)
+				at = map[string]time.Time{}
+			}
+		}
+		a := e.Anchor
+		c := commentVM{
+			ID: e.ID, File: a.File, Start: a.Start, End: a.End, Quote: a.Quote,
+			Text: e.Text, TextHTML: codeSpansHTML(e.Text), Version: a.Version(),
+			State: commentState(e), Held: e.Held, Withdrawn: e.Withdrawn, Reply: e.Reply,
+		}
+		if src, ok := sources[a.File]; !ok || !quoteIn(a.Quote, src) {
+			c.Changed = true
+		}
+		if r, ok := live[e.ID]; ok && r != e.Reply {
+			c.Reply, c.ReplyLive = r, true
+		}
+		c.WhenText, c.WhenTitle = relTime(time.Now(), at[fmt.Sprintf("%s/%s#%d", projectID, slug, e.ID)])
+		vm.Items = append(vm.Items, c)
+	}
+	return vm
+}
+
+// commentState is the rail's word for where a comment is: saved, sent,
+// delivered to the stage that received it, or withdrawn.
+func commentState(e input.Entry) string {
+	switch {
+	case e.Withdrawn:
+		return "Withdrawn"
+	case e.Held:
+		return "Saved"
+	case e.Delivered():
+		return "Delivered to " + e.DeliveredTo
+	default:
+		return "Sent"
+	}
+}
+
+// quoteIn reports whether quote still reads in src. A quote is either
+// source lines or a selection of rendered text, so both sides are
+// compared as plain words: markdown punctuation dropped, whitespace
+// collapsed.
+func quoteIn(quote, src string) bool {
+	q := plainWords(quote)
+	return q == "" || strings.Contains(plainWords(src), q)
+}
+
+func plainWords(s string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		switch {
+		case strings.ContainsRune("*_`#|>[]", r):
+			continue
+		case unicode.IsSpace(r):
+			space = b.Len() > 0
+			continue
+		}
+		if space {
+			b.WriteByte(' ')
+			space = false
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// commentReply is the JSON a comment write answers with.
+type commentReply struct {
+	ID    int    `json:"id,omitempty"`
+	State string `json:"state,omitempty"`
+	Sent  []int  `json:"sent,omitempty"`
+	Held  int    `json:"held"`
+	Error string `json:"error,omitempty"`
+}
+
+func (s *Server) writeCommentJSON(w http.ResponseWriter, code int, v commentReply) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// commentFailure maps a writer error to a status and its reason. A
+// refusal names what was wrong; nothing is accepted and dropped.
+func (s *Server) commentFailure(w http.ResponseWriter, ref string, err error) {
+	code := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, run.ErrRunNotFound):
+		code = http.StatusNotFound
+	case errors.Is(err, input.ErrNotLive), errors.Is(err, input.ErrNotHeld):
+		code = http.StatusConflict
+	case refusal.Is(err), errors.Is(err, input.ErrEmpty), errors.Is(err, input.ErrBadAnchor):
+		code = http.StatusBadRequest
+	default:
+		s.logf("comment %s: %v", ref, err)
+	}
+	s.writeCommentJSON(w, code, commentReply{Error: err.Error()})
+}
+
+func (s *Server) heldCount(projectID, slug string) int {
+	f, err := input.Load(s.opts.Root, projectID, slug)
+	if err != nil {
+		return 0
+	}
+	return len(f.Held())
+}
+
+// formText reads a prose field with the browser's CRLF folded to LF.
+func formText(r *http.Request, name string) string {
+	return strings.ReplaceAll(r.FormValue(name), "\r\n", "\n")
+}
+
+// handleCommentAdd saves one comment, held, through the input writer. The
+// writer resolves the canvas through the same routing the page reads.
+func (s *Server) handleCommentAdd(w http.ResponseWriter, r *http.Request) {
+	projectID, slug := r.PathValue("project"), r.PathValue("slug")
+	ref := projectID + "/" + slug
+	start, errStart := strconv.Atoi(r.FormValue("start"))
+	end, errEnd := strconv.Atoi(r.FormValue("end"))
+	if errStart != nil || errEnd != nil {
+		s.writeCommentJSON(w, http.StatusBadRequest, commentReply{Error: "comment: start and end must be line numbers"})
+		return
+	}
+	if s.opts.CanvasCheckout == nil {
+		s.writeCommentJSON(w, http.StatusInternalServerError, commentReply{Error: "canvas not configured"})
+		return
+	}
+	at := &input.At{
+		Stage: r.FormValue("stage"), File: r.FormValue("file"), Start: start, End: end,
+		Quote: formText(r, "quote"),
+		Locate: func(stage string) (string, error) {
+			return s.opts.CanvasCheckout(projectID, slug, stage)
+		},
+	}
+	e, err := input.AddWithOrigin(s.opts.Root, projectID, slug, formText(r, "text"), nil, at)
+	if err != nil {
+		s.commentFailure(w, ref, err)
+		return
+	}
+	s.writeCommentJSON(w, http.StatusOK, commentReply{ID: e.ID, State: commentState(e), Held: s.heldCount(projectID, slug)})
+}
+
+// handleCommentSend releases every held comment on the run. Nothing held
+// answers with an empty list, not an error: a second tab's Send is a no-op.
+func (s *Server) handleCommentSend(w http.ResponseWriter, r *http.Request) {
+	projectID, slug := r.PathValue("project"), r.PathValue("slug")
+	ids, err := input.Send(s.opts.Root, projectID, slug)
+	if err != nil {
+		s.commentFailure(w, projectID+"/"+slug, err)
+		return
+	}
+	s.writeCommentJSON(w, http.StatusOK, commentReply{Sent: ids, State: "Sent", Held: 0})
+}
+
+func (s *Server) handleCommentEdit(w http.ResponseWriter, r *http.Request) {
+	s.changeComment(w, r, func(projectID, slug string, id int) (input.Entry, error) {
+		return input.Edit(s.opts.Root, projectID, slug, id, formText(r, "text"))
+	})
+}
+
+func (s *Server) handleCommentWithdraw(w http.ResponseWriter, r *http.Request) {
+	s.changeComment(w, r, func(projectID, slug string, id int) (input.Entry, error) {
+		return input.Withdraw(s.opts.Root, projectID, slug, id)
+	})
+}
+
+func (s *Server) changeComment(w http.ResponseWriter, r *http.Request, change func(projectID, slug string, id int) (input.Entry, error)) {
+	projectID, slug := r.PathValue("project"), r.PathValue("slug")
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil || id < 1 {
+		s.writeCommentJSON(w, http.StatusBadRequest, commentReply{Error: "comment: no such entry"})
+		return
+	}
+	e, err := change(projectID, slug, id)
+	if err != nil {
+		s.commentFailure(w, fmt.Sprintf("%s/%s#%d", projectID, slug, id), err)
+		return
+	}
+	s.writeCommentJSON(w, http.StatusOK, commentReply{ID: e.ID, State: commentState(e), Held: s.heldCount(projectID, slug)})
+}

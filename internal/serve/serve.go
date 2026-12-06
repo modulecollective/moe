@@ -120,6 +120,12 @@ type Options struct {
 	// refused; a missing canvas renders the 200 empty state.
 	CanvasCheckout func(project, run, stage string) (checkout string, err error)
 
+	// CanvasReplies returns the agent's open replies to comments as the
+	// stage's canvas checkout holds them — a live session's worktree
+	// included — keyed by entry id, so the canvas page shows a reply
+	// before the turn commits it. Nil shows only committed replies.
+	CanvasReplies func(project, run, stage string) (map[int]string, error)
+
 	// CanvasFiles returns a directory-form stage's declared canvas file
 	// names (e.g. code.md, test.md) for an on-disk run, or nil for a
 	// file-form stage. The canvas route and the run page use it to show
@@ -630,6 +636,11 @@ func (s *Server) registerRoutes() {
 	// and slug fall out of the URL without manual splitting.
 	s.router.HandleFunc("GET /run/{project}/{slug}", s.handleRunPage)
 	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}", s.handleCanvas)
+	comments := http.NewCrossOriginProtection()
+	s.router.Handle("POST /run/{project}/{slug}/comments", comments.Handler(http.HandlerFunc(s.handleCommentAdd)))
+	s.router.Handle("POST /run/{project}/{slug}/comments/send", comments.Handler(http.HandlerFunc(s.handleCommentSend)))
+	s.router.Handle("POST /run/{project}/{slug}/comments/{id}/edit", comments.Handler(http.HandlerFunc(s.handleCommentEdit)))
+	s.router.Handle("POST /run/{project}/{slug}/comments/{id}/withdraw", comments.Handler(http.HandlerFunc(s.handleCommentWithdraw)))
 	// Read-only agent-transcript viewer for a stage. Same unarmed-serve
 	// bucket as the canvas route; ?agent / ?before / ?fragment are the
 	// backend pick, the paging cursor, and the load-earlier fetch form.

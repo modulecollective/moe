@@ -373,6 +373,9 @@ var runStageSession = func(projectID, runID, docID string, opts stageSessionOpts
 		return code
 	}
 	code := s.settle(runStageTurn(root, s.turnInputs(), stdout, stderr))
+	if code == 0 && !opts.projectDocFixTurn {
+		code = reenterForInput(root, md, docID, opts, freshOwner, stdout, stderr)
+	}
 	if code != 0 {
 		if !opts.projectDocFixTurn {
 			banner.SetTitle(stdout, banner.StageTitle(md.Project, md.ID, md.Workflow, docID))
@@ -387,6 +390,85 @@ var runStageSession = func(projectID, runID, docID string, opts stageSessionOpts
 		return 0
 	}
 	return promptNextStageOverride(root, md, docID, s.opts.NextStageOverride, false, stdout, stderr)
+}
+
+// liveDelivery is an interactive turn's live input delivery: the waiter
+// as a hook for a backend that arms one, and in-process for one that
+// hands over by protocol. Headless turns take no input while they run.
+func (s *stageSession) liveDelivery(workRoot string) *agent.Delivery {
+	if s.opts.Headless || s.opts.projectDocFixTurn {
+		return nil
+	}
+	s.waiter = &inputWaiter{root: s.root, workRoot: workRoot, md: s.md, docID: s.docID}
+	return &agent.Delivery{
+		HookCommand: waitHookCommand(s.root, workRoot, s.md, s.docID),
+		Waiter:      s.waiter,
+	}
+}
+
+// primeDelivery records the entries this turn's prompt carries, which
+// the session receives at launch, as already handed over: in the hook
+// waiter's state and the in-process waiter's skip list.
+func (s *stageSession) primeDelivery() error {
+	if s.waiter != nil {
+		s.waiter.skip = append([]int(nil), s.deliveredInputIDs...)
+	}
+	return primeInputWait(inputWaitDir(s.root, s.projectID, s.runID, s.docID), s.deliveredInputIDs)
+}
+
+// reenterForInput is the stage-end check: a stage does not end past
+// operator input no turn has received. While the run has any, held or
+// sent, the stage is entered again — holds released first, since this
+// is the last moment a comment can be acted on where it was made — and
+// that turn's prompt carries it. It sits before every route out of a
+// stage (the chain prompt, a cascade's next step, a ride), so it holds
+// for interactive and headless turns on every backend.
+//
+// Re-entry is driven only by new input: a turn that delivers it stamps
+// it, so the check then passes unless more arrived meanwhile. A re-entry
+// that leaves the same entries undelivered stops with an error rather
+// than spinning. The re-entered turn is an ordinary admitted entry: its
+// gate resets and the agent stamps it again.
+func reenterForInput(root string, md *run.Metadata, docID string, opts stageSessionOpts, freshOwner bool, stdout, stderr io.Writer) int {
+	var last string
+	for {
+		f, err := input.Load(root, md.Project, md.ID)
+		if err != nil {
+			moePrintf(stderr, "input: %v\n", err)
+			return 1
+		}
+		waiting := f.Undelivered()
+		if len(waiting) == 0 {
+			return 0
+		}
+		ids := make([]int, len(waiting))
+		for i, e := range waiting {
+			ids[i] = e.ID
+		}
+		key := joinInts(ids)
+		if key == last {
+			moePrintf(stderr, "%s: operator input %s/%s#%s is still undelivered after a re-entry; stopping\n", docID, md.Project, md.ID, key)
+			return 1
+		}
+		last = key
+		if _, err := input.ReleaseHeld(root, md.Project, md.ID, walkConsent()); err != nil {
+			moePrintf(stderr, "input: release held comments: %v\n", err)
+			return 1
+		}
+		moePrintf(stdout, "%s: operator input %s/%s#%s has not reached a turn — entering %s again\n", docID, md.Project, md.ID, key, docID)
+		again := opts
+		again.InitialPrompt = fmt.Sprintf("This %s turn was entered again because operator input arrived that no turn has received. It is in the Operator input section.", docID)
+		s := &stageSession{
+			root: root, projectID: md.Project, runID: md.ID, docID: docID,
+			stdout: stdout, stderr: stderr, opts: again, md: md,
+		}
+		if code := s.enter(freshOwner); code != 0 {
+			return code
+		}
+		if code := s.settle(runStageTurn(root, s.turnInputs(), stdout, stderr)); code != 0 {
+			return code
+		}
+	}
 }
 
 // stageSession is one runStageSession invocation's state, shared across
@@ -449,6 +531,8 @@ type stageSession struct {
 	deliveredInputIDs []int
 	// The eligible question seen by this review, if any.
 	spentReviewQuestionID int
+	// The live delivery waiter for an interactive turn, set by buildSpec.
+	waiter *inputWaiter
 
 	// Set by commitStager when this turn's commit actually touched
 	// projects/<p>/knowledge/. The knowledge-hygiene gate in settle reads it
@@ -721,6 +805,8 @@ func (s *stageSession) buildSpec(workRoot string) (stageTurnSpec, error) {
 		Agent:                s.agentName,
 		ExtraEnv:             mapToEnv(s.devEnv),
 		AddDirs:              devEnvWritableDirs(s.devEnv),
+		Delivery:             s.liveDelivery(workRoot),
+		PrimeDelivery:        s.primeDelivery,
 		BuildPrompt:          s.buildPrompt,
 		CommitStager:         s.commitStager,
 	}, nil
@@ -1039,6 +1125,11 @@ func (s *stageSession) settle(code int) int {
 			return 1
 		}
 	}
+	// A live session's waiter state ends with it; a waiter still blocked
+	// on it sees it go and exits.
+	if !s.opts.Headless {
+		_ = os.RemoveAll(inputWaitDir(root, s.projectID, s.runID, docID))
+	}
 	if code != 0 {
 		return code
 	}
@@ -1096,6 +1187,16 @@ func (s *stageSession) settle(code int) int {
 	if opts.HarvestOnExit && !opts.projectDocFixTurn {
 		if err := harvestRunInProcess(root, md.Workflow, md.Project, md.ID); err != nil {
 			moePrintf(stderr, "harvest: %v\n", err)
+			return 1
+		}
+	}
+	// The agent's replies to operator comments ride the turn's commit in
+	// feedback/replies.md; attach them to their entries now. A reply to an
+	// address the run lacks refuses here, loudly, and nothing is dropped:
+	// the line stays open for the next turn to fix.
+	if !opts.projectDocFixTurn {
+		if err := harvestReplies(root, md); err != nil {
+			moePrintf(stderr, "replies: %v\n", err)
 			return 1
 		}
 	}
@@ -1176,6 +1277,11 @@ type stageTurnInputs struct {
 // pluggable callbacks for prompt assembly and per-turn staging that
 // differ per stage.
 type stageTurnSpec struct {
+	// Delivery hands operator input sent during an interactive turn to
+	// the live session; nil on headless turns. PrimeDelivery runs just
+	// before launch, once the prompt has been built.
+	Delivery      *agent.Delivery
+	PrimeDelivery func() error
 	// Metadata is the run state; nil is tolerated for test callers
 	// that build the spec directly. Drives transcript mirroring in
 	// the executor.
@@ -1449,7 +1555,16 @@ func runStageTurn(root string, in stageTurnInputs, stdout, stderr io.Writer) (co
 			tailHeadlessTranscript(in.Agent, threadPath, logCmd, stderr)
 		}
 	} else {
+		if spec.Delivery != nil && spec.PrimeDelivery != nil {
+			if err := spec.PrimeDelivery(); err != nil {
+				// Live delivery is a convenience over the prompt: without it
+				// input waits for the stage-end re-entry, so launch anyway.
+				moePrintf(stderr, "input: live delivery off for this session: %v\n", err)
+				spec.Delivery = nil
+			}
+		}
 		returnedSid, runErr = a.Execute(agent.Request{
+			Delivery:      spec.Delivery,
 			Root:          workRoot,
 			Metadata:      spec.Metadata,
 			DocID:         spec.DocID,

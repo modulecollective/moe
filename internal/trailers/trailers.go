@@ -48,6 +48,12 @@ const (
 	// not count it as an operator touch, so it never releases a gate
 	// park or a reap hold.
 	KindBookkeeping = "bookkeeping"
+	// KindHeld marks the operator's own act that is deliberately inert
+	// until a later one releases it: saving, editing or withdrawing a
+	// held canvas comment. Like bookkeeping it is not an operator touch,
+	// so a saved comment releases no gate park; the send that releases
+	// the hold is an ordinary operator commit and does.
+	KindHeld = "held"
 )
 
 // Docket membership trailers repeat once per qualified entry that joined or left.
@@ -138,14 +144,19 @@ type Block struct {
 	// duty is Kind's (KindBookkeeping).
 	Consent string
 	Chore   string
-	// InputAdded, InputAsked, InputAnswered and InputWithdrawn name
-	// "<project>/<run>#<id>". InputDelivered names
+	// InputAdded, InputAsked, InputAnswered, InputEdited and
+	// InputWithdrawn name "<project>/<run>#<id>". InputDelivered names
 	// "<project>/<run>#<ids> <doc>", with comma-joined IDs for entries
-	// consumed by the same turn. Each operation has its own commit.
+	// consumed by the same turn; InputSent and InputReplied name
+	// "<project>/<run>#<ids>" the same way. Each operation has its own
+	// commit.
 	InputAdded     string
 	InputAsked     string
 	InputAnswered  string
+	InputEdited    string
 	InputWithdrawn string
+	InputSent      string
+	InputReplied   string
 	InputCarried   string
 	InputDelivered string
 	// ChoreSkipped carries "<project>/<chore>" on the empty commit
@@ -200,7 +211,10 @@ func (b Block) String() string {
 	write(&sb, "MoE-Input-Added", b.InputAdded)
 	write(&sb, "MoE-Input-Asked", b.InputAsked)
 	write(&sb, "MoE-Input-Answered", b.InputAnswered)
+	write(&sb, "MoE-Input-Edited", b.InputEdited)
 	write(&sb, "MoE-Input-Withdrawn", b.InputWithdrawn)
+	write(&sb, "MoE-Input-Sent", b.InputSent)
+	write(&sb, "MoE-Input-Replied", b.InputReplied)
 	write(&sb, "MoE-Input-Carried", b.InputCarried)
 	write(&sb, "MoE-Input-Delivered", b.InputDelivered)
 	for _, v := range b.ChoreTouched {

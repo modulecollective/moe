@@ -17,6 +17,13 @@
 //     ping is open is its answer: the operator only ever writes a note.
 //   - question and withdrawn — an unanswered ping kept as history.
 //
+// A note may carry an anchor (comment.go): the canvas passage it is a
+// comment on. An anchored note is written held — durable but inert, not
+// pending — until the operator sends it (Send), and while held it can be
+// edited or withdrawn. Nothing else downstream of the writer branches on
+// the anchor except the prompt rendering and the canvas page. The agent
+// may answer an anchored note once (Reply).
+//
 // Nothing here holds anything. An open ping does not stop a stage turn
 // or a kick; a spent review's hold is reviewLoopHold's, read from the
 // review canvas, not from the ping. The record's job is to make the
@@ -92,6 +99,13 @@ type Entry struct {
 	// DeliveredTo names the stage doc whose turn consumed this entry.
 	// An entry with operator text is pending until this field is set.
 	DeliveredTo string `json:"delivered_to,omitempty"`
+	// Anchor, when set, is the canvas passage this note comments on.
+	Anchor *Anchor `json:"anchor,omitempty"`
+	// Held marks an anchored note saved but not yet sent: in the record
+	// and on the page, and otherwise inert.
+	Held bool `json:"held,omitempty"`
+	// Reply is the agent's one answer to an anchored note.
+	Reply string `json:"reply,omitempty"`
 }
 
 // IsPing reports whether this entry is a question put to the operator,
@@ -101,8 +115,16 @@ func (e Entry) IsPing() bool { return e.Question != "" }
 // Open reports whether this is a ping still awaiting the operator.
 func (e Entry) Open() bool { return e.IsPing() && e.Text == "" && !e.Withdrawn }
 
-// Pending reports whether this entry has prose no turn has consumed yet.
-func (e Entry) Pending() bool { return e.Text != "" && e.DeliveredTo == "" }
+// Pending reports whether this entry has prose no turn has consumed yet
+// and nothing holds back: what a stage prompt delivers.
+func (e Entry) Pending() bool { return e.Undelivered() && !e.Held }
+
+// Undelivered reports whether this entry has prose no turn has received,
+// held or not. A stage does not end past one.
+func (e Entry) Undelivered() bool { return e.Text != "" && e.DeliveredTo == "" && !e.Withdrawn }
+
+// IsComment reports whether this entry is anchored to a canvas passage.
+func (e Entry) IsComment() bool { return e.Anchor != nil }
 
 // Delivered reports whether a turn has already consumed this entry.
 func (e Entry) Delivered() bool { return e.DeliveredTo != "" }
@@ -201,6 +223,29 @@ func (f File) Pending() []Entry {
 	return out
 }
 
+// Undelivered returns every entry no turn has received, held or sent,
+// oldest first — what the stage-end check refuses to move past.
+func (f File) Undelivered() []Entry {
+	var out []Entry
+	for _, e := range f.Notes {
+		if e.Undelivered() {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// Held returns the anchored entries saved but not sent, oldest first.
+func (f File) Held() []Entry {
+	var out []Entry
+	for _, e := range f.Notes {
+		if e.Held {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // Path returns the record's path relative to the bureaucracy root.
 func Path(projectID, runID string) string {
 	return filepath.Join(run.Dir(projectID, runID), FileName)
@@ -267,11 +312,14 @@ func (f File) validate() error {
 		if e.Text != "" && strings.TrimSpace(e.Text) == "" {
 			return fmt.Errorf("entry %d has blank text", e.ID)
 		}
-		if e.Withdrawn && (!e.IsPing() || e.Text != "" || e.Delivered()) {
+		if e.Withdrawn && !e.IsComment() && (!e.IsPing() || e.Text != "" || e.Delivered()) {
 			return fmt.Errorf("entry %d is withdrawn without an unanswered, undelivered question", e.ID)
 		}
 		if e.DeliveredTo != "" && e.Text == "" {
 			return fmt.Errorf("entry %d is marked delivered with no text", e.ID)
+		}
+		if err := e.validateComment(); err != nil {
+			return err
 		}
 		if e.Open() {
 			open++
@@ -290,17 +338,22 @@ func (f File) validate() error {
 // No consent trailer: a note is the operator's own act, which is the
 // whole point of the record.
 func Add(root, projectID, runID, text string) (Entry, error) {
-	return AddWithOrigin(root, projectID, runID, text, nil)
+	return AddWithOrigin(root, projectID, runID, text, nil, nil)
 }
 
 // AddWithOrigin adds a note exactly once for a conversation action. Receipt
 // lookup and the ordinary live-run validation share the writer's existing lock.
-func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Origin) (Entry, error) {
+//
+// at, when set, makes the note a comment on a canvas passage: the writer
+// resolves the canvas, refuses an address the run does not have, takes
+// the quote and version itself, and writes the entry held. A comment
+// never answers an open ping; only a plain note does.
+func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Origin, at *At) (Entry, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return Entry{}, refusal.Mark(fmt.Errorf("%w: input has no text", ErrEmpty))
 	}
-	bound, err := bindNoteOrigin(origin, projectID, runID, text)
+	bound, err := bindNoteOrigin(origin, projectID, runID, text, at)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -315,6 +368,18 @@ func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Ori
 		md, f, err := loadLive(root, projectID, runID)
 		if err != nil {
 			return File{}, "", err
+		}
+		if at != nil {
+			anchor, err := at.resolve(projectID, runID)
+			if err != nil {
+				return File{}, "", err
+			}
+			e = Entry{ID: len(f.Notes) + 1, Text: text, Anchor: anchor, Held: true}
+			f.Notes = append(f.Notes, e)
+			ref := fmt.Sprintf("%s/%s#%d", projectID, runID, e.ID)
+			block := noteTrailers(bound, runID, projectID, md.Workflow, ref, false)
+			block.Kind = trailers.KindHeld
+			return f, fmt.Sprintf("Comment %s on %s\n\n", ref, anchor.Address()) + block.String(), nil
 		}
 		if open, ok := f.OpenPing(); ok {
 			f.Notes[open.ID-1].Text = text
@@ -624,6 +689,15 @@ func commit(root, rel, label, purpose string, prepare func() (File, string, erro
 }
 
 func commitWithOrigin(root, rel, label, purpose string, bound trailers.Block, prepare func() (File, string, error)) error {
+	return commitAll(root, rel, label, purpose, bound, nil, prepare)
+}
+
+// commitFiles is commit with other files riding the same journal commit.
+func commitFiles(root, rel, label, purpose string, also map[string][]byte, prepare func() (File, string, error)) error {
+	return commitAll(root, rel, label, purpose, trailers.Block{}, also, prepare)
+}
+
+func commitAll(root, rel, label, purpose string, bound trailers.Block, also map[string][]byte, prepare func() (File, string, error)) error {
 	err := repolock.With(root, repolock.Options{
 		Purpose: purpose,
 		Run:     label,
@@ -639,7 +713,11 @@ func commitWithOrigin(root, rel, label, purpose string, bound trailers.Block, pr
 		if err != nil {
 			return err
 		}
-		res, err := journal.Commit(root, journal.Change{Message: msg, Files: map[string][]byte{rel: append(body, '\n')}})
+		files := map[string][]byte{rel: append(body, '\n')}
+		for path, content := range also {
+			files[path] = content
+		}
+		res, err := journal.Commit(root, journal.Change{Message: msg, Files: files})
 		if err == nil && !res.Changed {
 			return run.ErrNothingToCommit
 		}
@@ -759,7 +837,7 @@ func EntryTimes(root string) (map[string]time.Time, error) {
 
 // entryTimeKeys are the input trailers EntryTimes reads, in the order a
 // commit carrying several is read.
-var entryTimeKeys = []string{"MoE-Input-Added", "MoE-Input-Answered", "MoE-Input-Withdrawn", "MoE-Input-Asked"}
+var entryTimeKeys = []string{"MoE-Input-Added", "MoE-Input-Answered", "MoE-Input-Edited", "MoE-Input-Withdrawn", "MoE-Input-Asked"}
 
 // live says a run still has a next turn to deliver input to.
 func live(md *run.Metadata) bool {
@@ -865,14 +943,20 @@ func priorOriginEntry(root, projectID, runID string, bound trailers.Block) (Entr
 	return f.Notes[id-1], true, nil
 }
 
-func bindNoteOrigin(origin *actionorigin.Origin, projectID, runID, text string) (trailers.Block, error) {
+func bindNoteOrigin(origin *actionorigin.Origin, projectID, runID, text string, at *At) (trailers.Block, error) {
+	if at != nil {
+		return origin.Bind(struct {
+			Kind, Project, Run, Text, Stage, File, Quote string
+			Start, End                                   int
+		}{"comment", projectID, runID, strings.TrimSpace(text), at.Stage, at.File, at.Quote, at.Start, at.End})
+	}
 	return origin.Bind(struct{ Kind, Project, Run, Text string }{"note", projectID, runID, strings.TrimSpace(text)})
 }
 
 // FindNoteOrigin reads the ordinary committed receipt and current delivery state.
 // It never adds a note, even if the original effect did not commit.
-func FindNoteOrigin(root, projectID, runID, text string, origin *actionorigin.Origin) (Entry, bool, error) {
-	bound, err := bindNoteOrigin(origin, projectID, runID, text)
+func FindNoteOrigin(root, projectID, runID, text string, origin *actionorigin.Origin, at *At) (Entry, bool, error) {
+	bound, err := bindNoteOrigin(origin, projectID, runID, text, at)
 	if err != nil {
 		return Entry{}, false, err
 	}

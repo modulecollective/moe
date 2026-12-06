@@ -75,6 +75,12 @@ type inputEntryVM struct {
 	Attention bool
 	WhenText  string
 	WhenTitle string
+	// CommentAt and CommentURL are set on a canvas comment: its address
+	// and the link to it beside its block on the canvas page. Reply is
+	// the agent's answer to it.
+	CommentAt  string
+	CommentURL string
+	Reply      string
 }
 
 func newInputEntry(e input.Entry, at time.Time) inputEntryVM {
@@ -83,9 +89,20 @@ func newInputEntry(e input.Entry, at time.Time) inputEntryVM {
 		Text:      codeSpansHTML(e.Text),
 		Open:      e.Open(),
 		State:     entryState(e),
-		Attention: e.Open() || e.Pending(),
+		Attention: e.Open() || e.Pending() || e.Held,
+		Reply:     e.Reply,
 	}
 	vm.WhenText, vm.WhenTitle = relTime(time.Now(), at)
+	return vm
+}
+
+// withComment links a comment entry to its block on the canvas page.
+func (vm inputEntryVM) withComment(projectID, slug string, e input.Entry) inputEntryVM {
+	if e.Anchor == nil {
+		return vm
+	}
+	vm.CommentAt = e.Anchor.Address()
+	vm.CommentURL = fmt.Sprintf("/run/%s/%s/canvas/%s#comment-%d", projectID, slug, e.Anchor.Stage, e.ID)
 	return vm
 }
 
@@ -122,7 +139,7 @@ func (s *Server) handleInputQueue(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, wt := range given {
-		row := newInputEntry(wt.Entry, wt.When)
+		row := newInputEntry(wt.Entry, wt.When).withComment(wt.Project, wt.Run, wt.Entry)
 		row.RunID, row.URL = wt.Project+"/"+wt.Run, "/run/"+wt.Project+"/"+wt.Run
 		vm.Given = append(vm.Given, row)
 	}
@@ -239,7 +256,7 @@ func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runIn
 		}
 	}
 	for _, e := range f.Notes {
-		vm.Entries = append(vm.Entries, newInputEntry(e, at[fmt.Sprintf("%s/%s#%d", projectID, slug, e.ID)]))
+		vm.Entries = append(vm.Entries, newInputEntry(e, at[fmt.Sprintf("%s/%s#%d", projectID, slug, e.ID)]).withComment(projectID, slug, e))
 		if e.Open() && vm.Form != nil {
 			vm.Form.Hint = e.AnswerHint()
 		}
@@ -251,6 +268,8 @@ func entryState(e input.Entry) string {
 	switch {
 	case e.Withdrawn:
 		return "Withdrawn"
+	case e.Held:
+		return "Saved"
 	case e.Open():
 		return "Unanswered"
 	case e.Delivered():

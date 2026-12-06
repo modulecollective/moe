@@ -731,6 +731,41 @@ starts no agent and does not clear an explicit pause or handoff.
 There is no dismiss verb. A question you'd rather not answer is discharged by
 answering it — "not relevant, proceed" is prose the next turn can read.
 
+### Comments on a canvas
+
+A canvas page takes comments on its passages. Select text, or hover or focus
+a block and press `c`, and the comment box opens beside it: in the right rail
+on a wide window, under the block on a narrow one. `Ctrl`/`⌘`+`Enter` saves.
+A saved comment is held: no agent sees it, and it does not release a gate
+park, until **Send to agent** sends every held comment on the run in one act.
+Until then you can edit or withdraw it. An unsaved draft stays in the browser
+across reloads. The CLI does the same:
+
+```
+moe input add moe/change-auth-defaults --at design:42-45 "Why hourly?"
+moe input add moe/change-auth-defaults --at build/code.md:12 "Name the flag."
+moe input send moe/change-auth-defaults
+```
+
+The canvas page numbers the source lines in a quiet gutter beside the prose,
+the numbers a comment and `--at` address. Clicking a comment, or pressing
+`Enter` on it, scrolls its passage into view and marks it.
+
+A comment records its stage, file, lines and quoted text, and the canvas
+version it was made on: the commit, or **uncommitted** when the canvas read
+differed from its checkout's head. It reaches the agent as ordinary input,
+quoting the passage. The agent can answer each comment once per turn; the
+answer shows under the comment as the turn writes it and is kept when the turn
+ends. A comment whose passage has since been rewritten is marked as referring
+to changed text.
+
+Input sent while an interactive stage session is open reaches that session
+without anyone typing in the terminal: Claude Code is woken by a stop hook,
+Codex is given a new turn or steered into the running one. A stage does not
+move on while input no turn has received is waiting, held comments included:
+it releases what is held and enters the same stage again. The run page lists
+each comment by its address, linked to the passage.
+
 ### The heartbeat
 
 `moe serve --dynamic` arms the heartbeat. Every five minutes it reaps dead

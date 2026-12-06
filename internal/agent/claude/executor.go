@@ -6,6 +6,7 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -100,6 +101,49 @@ func dropScrubbed(in []string) []string {
 // paths work without per-payload widening.
 const sandboxSettingsJSON = `{"sandbox":{"enabled":true}}`
 
+// interactiveSettingsJSON is the interactive `--settings` payload: the
+// sandbox pin, plus — when MoE hands this session live operator input —
+// one Stop hook running the waiter with async and asyncRewake set. The
+// hook arms whenever the session stops, so a waiter runs whenever it is
+// idle; its exit 2 wakes the model at once with its stderr, and the next
+// stop re-arms it. Hooks run outside the Bash sandbox.
+func interactiveSettingsJSON(d *agent.Delivery) string {
+	if d == nil || len(d.HookCommand) == 0 {
+		return sandboxSettingsJSON
+	}
+	type hook struct {
+		Type        string `json:"type"`
+		Command     string `json:"command"`
+		Async       bool   `json:"async"`
+		AsyncRewake bool   `json:"asyncRewake"`
+	}
+	type matcher struct {
+		Hooks []hook `json:"hooks"`
+	}
+	// The same waiter arms at session start, so input sent before the
+	// first turn wakes a session idle at its first prompt, and at every
+	// stop after that.
+	wait := []matcher{{Hooks: []hook{{Type: "command", Command: shellJoin(d.HookCommand), Async: true, AsyncRewake: true}}}}
+	settings := map[string]any{
+		"sandbox": map[string]any{"enabled": true},
+		"hooks":   map[string][]matcher{"SessionStart": wait, "Stop": wait},
+	}
+	body, err := json.Marshal(settings)
+	if err != nil {
+		return sandboxSettingsJSON
+	}
+	return string(body)
+}
+
+// shellJoin quotes argv for the hook's shell command line.
+func shellJoin(argv []string) string {
+	parts := make([]string, len(argv))
+	for i, a := range argv {
+		parts[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+	}
+	return strings.Join(parts, " ")
+}
+
 // executeArgs builds the interactive `claude` flag set. Kept separate
 // from Execute so the argument shape can be exercised in tests without
 // shelling out to the binary.
@@ -157,7 +201,7 @@ func executeArgs(r agent.Request) []string {
 		args = append(args, "--system-prompt-snapshot", "off")
 	}
 	args = append(args,
-		"--settings", sandboxSettingsJSON,
+		"--settings", interactiveSettingsJSON(r.Delivery),
 		"--append-system-prompt", r.Prompt,
 	)
 	// A positional prompt launches claude interactively but auto-sends

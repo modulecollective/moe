@@ -27,6 +27,8 @@ type canvasVM struct {
 	ModTitle string        // the exact modified time
 	Missing  bool          // true when the canvas file isn't on disk yet
 	Path     string        // absolute path; surfaced in the empty-state message
+	// Comments is the comment rail; nil leaves the page read-only.
+	Comments *commentsVM
 }
 
 // handleCanvas renders a single stage canvas at
@@ -57,7 +59,8 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 		Path:    filepath.Join(checkout, run.ContentPath(projectID, slug, stage)),
 	}
 	refs := s.canvasReferenceResolver(projectID)
-	body, mod, err := readCanvas(checkout, projectID, slug, stage, s.canvasFiles(projectID, slug, stage), refs)
+	vm.Comments = s.gatherComments(projectID, slug, stage, checkout)
+	body, mod, err := readCanvasAnchored(checkout, projectID, slug, stage, s.canvasFiles(projectID, slug, stage), refs, true)
 	if err == nil && stage == dash.IntentDocID {
 		body, mod, err = withIntentStatus(checkout, projectID, slug, body, mod, refs)
 	}
@@ -113,12 +116,29 @@ func (s *Server) canvasFiles(projectID, slug, stage string) []string {
 // it has no relative-link routes to resolve (nil route resolver: any
 // relative link renders with its source target untouched).
 func readCanvas(checkout, projectID, slug, stage string, declared []string, refs func(md.Reference) string) (template.HTML, time.Time, error) {
+	return readCanvasAnchored(checkout, projectID, slug, stage, declared, refs, false)
+}
+
+// readCanvasAnchored is readCanvas for the canvas page: with anchored set
+// each block carries its source lines (md.RenderAnchored) and each file
+// its name as data-canvas-file ("" for a file-form canvas), which is the
+// address a comment is written against.
+func readCanvasAnchored(checkout, projectID, slug, stage string, declared []string, refs func(md.Reference) string, anchored bool) (template.HTML, time.Time, error) {
 	files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
 	if err != nil {
 		return "", time.Time{}, err
 	}
+	renderFile := func(body []byte) string {
+		if anchored {
+			return md.RenderAnchored(string(body), nil, refs)
+		}
+		return md.RenderWithReferences(string(body), nil, refs)
+	}
 	if len(files) == 1 && files[0].Name == "" {
-		return template.HTML(md.RenderWithReferences(string(files[0].Body), nil, refs)), files[0].ModTime, nil
+		if anchored {
+			return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"\">\n" + renderFile(files[0].Body) + "</div>\n"), files[0].ModTime, nil
+		}
+		return template.HTML(renderFile(files[0].Body)), files[0].ModTime, nil
 	}
 	byName := map[string]run.CanvasFile{}
 	for _, f := range files {
@@ -135,7 +155,11 @@ func readCanvas(checkout, projectID, slug, stage string, declared []string, refs
 	for _, name := range names {
 		label := template.HTMLEscapeString(run.CanvasLabel(name))
 		file := template.HTMLEscapeString("content/" + name)
-		fmt.Fprintf(&b, "<section class=\"canvas-file\">\n<h2 class=\"canvas-file-label\">%s <span class=\"meta\">%s</span></h2>\n", label, file)
+		attr := ""
+		if anchored {
+			attr = fmt.Sprintf(" data-canvas-file=\"%s\"", template.HTMLEscapeString(name))
+		}
+		fmt.Fprintf(&b, "<section class=\"canvas-file\"%s>\n<h2 class=\"canvas-file-label\">%s <span class=\"meta\">%s</span></h2>\n", attr, label, file)
 		f, ok := byName[name]
 		if !ok {
 			fmt.Fprintf(&b, "<p class=\"meta\">no %s yet</p>\n</section>\n", file)
@@ -144,7 +168,7 @@ func readCanvas(checkout, projectID, slug, stage string, declared []string, refs
 		if f.ModTime.After(mod) {
 			mod = f.ModTime
 		}
-		b.WriteString(md.RenderWithReferences(string(f.Body), nil, refs))
+		b.WriteString(renderFile(f.Body))
 		b.WriteString("\n</section>\n")
 	}
 	return template.HTML(b.String()), mod, nil

@@ -86,12 +86,15 @@ type runInputRequest struct {
 	Project string `json:"project"`
 	Run     string `json:"run"`
 	Text    string `json:"text"`
+	// At makes the note a held comment on canvas lines, in `--at`'s grammar.
+	At string `json:"at,omitempty"`
 }
 
 // sharedRunInput is the conversation's note on a run, which answers its
-// open question when it has one: the same rule as `moe input add`.
+// open question when it has one: the same rule as `moe input add`, and
+// like it a held canvas comment when At is set.
 func sharedRunInput(name, description string) sharedOperation {
-	props := properties{"project": textProperty, "run": textProperty, "text": textProperty}
+	props := properties{"project": textProperty, "run": textProperty, "text": textProperty, "at": textProperty}
 	return sharedMutation(name, description, props, []string{"project", "run", "text"}, func(q runInputRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q runInputRequest, _ conversation.Action, origin *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {
 			return conversationRunInput(ctx, root, q, origin, reconcile)
@@ -105,7 +108,15 @@ func conversationRunInput(ctx context.Context, root string, q runInputRequest, o
 	if strings.TrimSpace(q.Text) == "" {
 		return conversation.ActionResult{}, refusal.Mark(input.ErrEmpty)
 	}
-	entry, found, err := input.FindNoteOrigin(root, q.Project, q.Run, q.Text, origin)
+	var at *input.At
+	if q.At != "" {
+		parsed, err := canvasCommentAt(root, q.Project, q.Run, q.At)
+		if err != nil {
+			return conversation.ActionResult{}, err
+		}
+		at = parsed
+	}
+	entry, found, err := input.FindNoteOrigin(root, q.Project, q.Run, q.Text, origin, at)
 	if err != nil {
 		return conversation.ActionResult{}, err
 	}
@@ -116,13 +127,18 @@ func conversationRunInput(ctx context.Context, root string, q runInputRequest, o
 		if _, err := project.LoadTarget(root, q.Project); err != nil {
 			return conversation.ActionResult{}, err
 		}
-		if entry, err = input.AddWithOrigin(root, q.Project, q.Run, q.Text, origin); err != nil {
+		if entry, err = input.AddWithOrigin(root, q.Project, q.Run, q.Text, origin, at); err != nil {
 			return conversation.ActionResult{}, err
 		}
 	}
 	state := "pending delivery"
-	if entry.Delivered() {
+	switch {
+	case entry.Delivered():
 		state = "delivered"
+	case entry.Held:
+		state = "held; send_comments sends it"
+	case entry.Withdrawn:
+		state = "withdrawn"
 	}
 	return conversation.ActionResult{State: state, Reference: fmt.Sprintf("%s/%s#%d", q.Project, q.Run, entry.ID)}, nil
 }

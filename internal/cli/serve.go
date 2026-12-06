@@ -169,6 +169,17 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 			}
 			return location.checkout, nil
 		},
+		CanvasReplies: func(project, runID, stage string) (map[int]string, error) {
+			md, err := run.Load(root, project, runID)
+			if err != nil {
+				return nil, err
+			}
+			location, err := locateCanvas(root, md.Workflow, project, runID, stage)
+			if err != nil {
+				return nil, err
+			}
+			return PendingReplies(location.checkout, project, runID)
+		},
 		CanvasFiles: func(project, runID, stage string) []string {
 			md, err := run.Load(root, project, runID)
 			if err != nil {

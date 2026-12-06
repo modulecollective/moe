@@ -68,8 +68,29 @@ func Render(src string, resolve func(target string) string) string {
 // SHAs and run ids. Returning an empty or unsafe href leaves the escaped source
 // text inert.
 func RenderWithReferences(src string, resolve func(target string) string, resolveReference func(Reference) string) string {
+	return render(src, resolve, resolveReference, false)
+}
+
+// RenderAnchored is RenderWithReferences with each top-level block —
+// heading, paragraph, list item, table row, code block — carrying its
+// 1-based inclusive source line range as data-lines="start-end", so a
+// reader can address a rendered block back to the lines that made it.
+// Without the attributes the output is RenderWithReferences' exactly.
+func RenderAnchored(src string, resolve func(target string) string, resolveReference func(Reference) string) string {
+	return render(src, resolve, resolveReference, true)
+}
+
+func render(src string, resolve func(target string) string, resolveReference func(Reference) string, anchored bool) string {
 	lines := strings.Split(src, "\n")
 	var b strings.Builder
+	// at renders the line-range attribute for source lines [from, to),
+	// zero-based, or nothing when the caller did not ask for anchors.
+	at := func(from, to int) string {
+		if !anchored {
+			return ""
+		}
+		return fmt.Sprintf(` data-lines="%d-%d"`, from+1, to)
+	}
 	i := 0
 	for i < len(lines) {
 		line := lines[i]
@@ -84,6 +105,7 @@ func RenderWithReferences(src string, resolve func(target string) string, resolv
 		// (or EOF). Content is escaped but never inline-parsed, so an
 		// ASCII diagram inside a fence survives intact.
 		if strings.HasPrefix(trimmed, "```") {
+			start := i
 			i++
 			var code []string
 			for i < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[i]), "```") {
@@ -93,7 +115,7 @@ func RenderWithReferences(src string, resolve func(target string) string, resolv
 			if i < len(lines) {
 				i++ // consume closing fence
 			}
-			b.WriteString("<pre><code>")
+			fmt.Fprintf(&b, "<pre%s><code>", at(start, i))
 			b.WriteString(html.EscapeString(strings.Join(code, "\n")))
 			b.WriteString("</code></pre>\n")
 			continue
@@ -103,7 +125,7 @@ func RenderWithReferences(src string, resolve func(target string) string, resolv
 		if m := headingRe.FindStringSubmatch(line); m != nil {
 			level := len(m[1])
 			text := stripATXClosing(strings.TrimSpace(m[2]))
-			fmt.Fprintf(&b, "<h%d>%s</h%d>\n", level, renderInline(text, resolve, resolveReference), level)
+			fmt.Fprintf(&b, "<h%d%s>%s</h%d>\n", level, at(i, i+1), renderInline(text, resolve, resolveReference), level)
 			i++
 			continue
 		}
@@ -139,6 +161,7 @@ func RenderWithReferences(src string, resolve func(target string) string, resolv
 				}
 				var content strings.Builder
 				content.WriteString(im[2])
+				itemStart := i
 				i++
 				// Lazy continuation: an indented, non-blank line that
 				// can't itself interrupt a paragraph belongs to this item
@@ -160,7 +183,7 @@ func RenderWithReferences(src string, resolve func(target string) string, resolv
 					content.WriteString(strings.TrimSpace(cl))
 					i++
 				}
-				b.WriteString("<li>")
+				fmt.Fprintf(&b, "<li%s>", at(itemStart, i))
 				b.WriteString(renderInline(content.String(), resolve, resolveReference))
 				b.WriteString("</li>\n")
 			}
@@ -169,7 +192,9 @@ func RenderWithReferences(src string, resolve func(target string) string, resolv
 		}
 
 		if header, align := tableHeader(lines, i); header != nil {
-			b.WriteString("<div class=\"table-scroll\"><table>\n<thead><tr>")
+			// The header row's lines take in the delimiter row, which renders
+			// as nothing of its own.
+			fmt.Fprintf(&b, "<div class=\"table-scroll\"><table>\n<thead><tr%s>", at(i, i+2))
 			for col, cell := range header {
 				fmt.Fprintf(&b, `<th scope="col" class="align-%s">%s</th>`, align[col], renderInline(cell, resolve, resolveReference))
 			}
@@ -183,7 +208,7 @@ func RenderWithReferences(src string, resolve func(target string) string, resolv
 				if !ok {
 					break
 				}
-				b.WriteString("<tr>")
+				fmt.Fprintf(&b, "<tr%s>", at(i, i+1))
 				for col := range header {
 					cell := ""
 					if col < len(cells) {
@@ -203,6 +228,7 @@ func RenderWithReferences(src string, resolve func(target string) string, resolv
 		// unfenced multi-line ASCII reflows (a known, authoring-fixable
 		// casualty).
 		var para []string
+		paraStart := i
 		for i < len(lines) {
 			if strings.TrimSpace(lines[i]) == "" || isBlockStart(lines[i]) {
 				break
@@ -213,7 +239,7 @@ func RenderWithReferences(src string, resolve func(target string) string, resolv
 			para = append(para, lines[i])
 			i++
 		}
-		b.WriteString("<p>")
+		fmt.Fprintf(&b, "<p%s>", at(paraStart, i))
 		b.WriteString(renderInline(strings.Join(para, "\n"), resolve, resolveReference))
 		b.WriteString("</p>\n")
 	}

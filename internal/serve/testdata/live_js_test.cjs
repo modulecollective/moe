@@ -60,13 +60,14 @@ test('liveURL keeps the query and adds live=1', () => {
 });
 
 function liveEnv() {
-  const listeners = {}; const sources = []; const dispatched = []; const requests = [];
+  const listeners = {}; const sources = []; const dispatched = []; const swapped = []; const requests = [];
   let pending = null;
   const env = {
     doc: {
       hidden: false, body: {}, activeElement: null,
       addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
-      dispatchEvent: e => dispatched.push(e.type),
+      // moe:swapped follows every refetch; the topic tests count topics.
+      dispatchEvent: e => { if (e.type === 'moe:swapped') swapped.push(e.type); else dispatched.push(e.type); },
       getElementById: () => null,
     },
     fetch(url) {
@@ -82,7 +83,7 @@ function liveEnv() {
     setTimeout: fn => fn(),
   };
   return {
-    env, listeners, sources, dispatched, requests,
+    env, listeners, sources, dispatched, swapped, requests,
     release: (ok = true) => pending?.resolve({ ok, text: async () => '' }),
     fail: () => pending?.reject(new Error('network')),
   };
@@ -119,6 +120,7 @@ test('a visible stream refreshes the run actions once per interruption', async (
   h.release(); await settle();
   assert.equal(actions.replacedBy, fresh);
   assert.deepEqual(h.dispatched, [], 'recovery does not dispatch a topic');
+  assert.ok(h.swapped.length > 0, 'a refetch announces its swap for the canvas page');
   assert.deepEqual(h.sources, [source], 'the browser retries the same source');
   assert.equal(source.closed, false);
 

@@ -19,7 +19,7 @@ func TestConversationNoteReceiptSurvivesLostOutcomeAndTerminalRun(t *testing.T) 
 	root := seedRoot(t)
 	md := seedRun(t, root, "target")
 	origin := conversationOrigin("note")
-	first, err := AddWithOrigin(root, "moe", "target", "preserve the current API", origin)
+	first, err := AddWithOrigin(root, "moe", "target", "preserve the current API", origin, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,18 +30,18 @@ func TestConversationNoteReceiptSurvivesLostOutcomeAndTerminalRun(t *testing.T) 
 			t.Errorf("missing %q: %s", want, message)
 		}
 	}
-	retry, err := AddWithOrigin(root, "moe", "target", "preserve the current API", origin)
+	retry, err := AddWithOrigin(root, "moe", "target", "preserve the current API", origin, nil)
 	if err != nil || retry.ID != first.ID {
 		t.Fatalf("retry: %+v %v", retry, err)
 	}
 	if gittest.HeadSHA(t, root) != head {
 		t.Fatal("retry duplicated effect")
 	}
-	if _, err := AddWithOrigin(root, "moe", "target", "changed text", origin); !errors.Is(err, actionorigin.ErrConflict) {
+	if _, err := AddWithOrigin(root, "moe", "target", "changed text", origin, nil); !errors.Is(err, actionorigin.ErrConflict) {
 		t.Fatalf("changed arguments: %v", err)
 	}
 	seedRun(t, root, "other")
-	if _, err := AddWithOrigin(root, "moe", "other", "preserve the current API", origin); !errors.Is(err, actionorigin.ErrConflict) {
+	if _, err := AddWithOrigin(root, "moe", "other", "preserve the current API", origin, nil); !errors.Is(err, actionorigin.ErrConflict) {
 		t.Fatalf("changed target: %v", err)
 	}
 	md.Status = run.StatusClosed
@@ -50,11 +50,11 @@ func TestConversationNoteReceiptSurvivesLostOutcomeAndTerminalRun(t *testing.T) 
 	}
 	gittest.Commit(t, root, "close target")
 	head = gittest.HeadSHA(t, root)
-	retry, err = AddWithOrigin(root, "moe", "target", "preserve the current API", origin)
+	retry, err = AddWithOrigin(root, "moe", "target", "preserve the current API", origin, nil)
 	if err != nil || retry.ID != first.ID || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("terminal retry: %+v %v", retry, err)
 	}
-	if _, err := AddWithOrigin(root, "moe", "target", "new note", conversationOrigin("other")); !errors.Is(err, ErrNotLive) {
+	if _, err := AddWithOrigin(root, "moe", "target", "new note", conversationOrigin("other"), nil); !errors.Is(err, ErrNotLive) {
 		t.Fatalf("bypassed live check: %v", err)
 	}
 }
@@ -66,7 +66,7 @@ func TestConversationNoteAnswersTheQuestionAndReplaysOnlyReceipt(t *testing.T) {
 	seedRun(t, root, "target")
 	first := ask(t, root, "target")
 	origin := conversationOrigin("answer")
-	answer, err := AddWithOrigin(root, "moe", "target", "answer", origin)
+	answer, err := AddWithOrigin(root, "moe", "target", "answer", origin, nil)
 	if err != nil || answer.ID != first.ID || answer.Text != "answer" {
 		t.Fatalf("note on the open question: %+v %v", answer, err)
 	}
@@ -75,11 +75,11 @@ func TestConversationNoteAnswersTheQuestionAndReplaysOnlyReceipt(t *testing.T) {
 	}
 	second := ask(t, root, "target")
 	head := gittest.HeadSHA(t, root)
-	retry, err := AddWithOrigin(root, "moe", "target", "answer", origin)
+	retry, err := AddWithOrigin(root, "moe", "target", "answer", origin, nil)
 	if err != nil || retry.ID != answer.ID || head != gittest.HeadSHA(t, root) {
 		t.Fatalf("receipt retry: %+v %v", retry, err)
 	}
-	if found, ok, err := FindNoteOrigin(root, "moe", "target", "answer", origin); err != nil || !ok || found.ID != first.ID {
+	if found, ok, err := FindNoteOrigin(root, "moe", "target", "answer", origin, nil); err != nil || !ok || found.ID != first.ID {
 		t.Fatalf("receipt lookup: %+v %v %v", found, ok, err)
 	}
 	f, err := Load(root, "moe", "target")
@@ -96,7 +96,7 @@ func TestConversationInputCommitFailureLeavesNoEffectReceipt(t *testing.T) {
 	seedRun(t, root, "target")
 	origin := conversationOrigin("note")
 	restore := rejectInputCommits(t, root, "")
-	if _, err := AddWithOrigin(root, "moe", "target", "note", origin); err == nil {
+	if _, err := AddWithOrigin(root, "moe", "target", "note", origin, nil); err == nil {
 		t.Fatal("commit succeeded")
 	}
 	if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
@@ -106,7 +106,7 @@ func TestConversationInputCommitFailureLeavesNoEffectReceipt(t *testing.T) {
 		t.Fatal("failed effect has a receipt")
 	}
 	restore()
-	first, err := AddWithOrigin(root, "moe", "target", "note", origin)
+	first, err := AddWithOrigin(root, "moe", "target", "note", origin, nil)
 	if err != nil || first.ID != 1 {
 		t.Fatalf("retry: %+v %v", first, err)
 	}
@@ -122,10 +122,10 @@ func TestConversationInputLostCommitAcknowledgmentPreservesCommittedEffect(t *te
 			}
 			origin := conversationOrigin("lost-ack")
 			write := func() (Entry, error) {
-				return AddWithOrigin(root, "moe", "target", "original text", origin)
+				return AddWithOrigin(root, "moe", "target", "original text", origin, nil)
 			}
 			find := func() (Entry, bool, error) {
-				return FindNoteOrigin(root, "moe", "target", "original text", origin)
+				return FindNoteOrigin(root, "moe", "target", "original text", origin, nil)
 			}
 			before := gittest.HeadSHA(t, root)
 			gittest.LoseCommitAcknowledgment(t)
@@ -160,7 +160,7 @@ func TestConversationInputReceiptLookupNeverPerformsMissingEffect(t *testing.T) 
 	seedRun(t, root, "target")
 	ask(t, root, "target")
 	head := gittest.HeadSHA(t, root)
-	if _, found, err := FindNoteOrigin(root, "moe", "target", "note", conversationOrigin("never-note")); err != nil || found {
+	if _, found, err := FindNoteOrigin(root, "moe", "target", "note", conversationOrigin("never-note"), nil); err != nil || found {
 		t.Fatalf("missing note: %v %v", found, err)
 	}
 	if gittest.HeadSHA(t, root) != head {

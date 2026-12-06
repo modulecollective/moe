@@ -2,5 +2,43 @@
 <header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>{{sentence .Stage}}</h1>
   <p class="status-line"><span class="badge">{{.Stage}}</span>{{if .ModTime}} · Modified <time title="{{.ModTitle}}">{{.ModTime}}</time>{{end}}</p></div></div></header>
 {{if .Missing}}<p class="empty">No canvas yet at <code>{{.Path}}</code></p>
-{{else}}<article class="prose">{{.Body}}</article>{{end}}
+{{else}}<div class="canvas-layout" id="canvas-layout"{{with .Comments}} data-comments="{{if .Open}}open{{else}}closed{{end}}" data-run="{{.Project}}/{{.Slug}}" data-stage="{{.Stage}}"{{end}}>
+{{template "canvas_body" .}}
+{{with .Comments}}<aside class="comment-rail" aria-label="Comments" hidden>
+{{template "canvas_rail" .}}
+<form class="comment-box" id="comment-box" hidden>
+  <p class="comment-quote" id="comment-box-quote"></p>
+  <label class="sr-only" for="comment-box-text">Comment</label>
+  <textarea class="field" id="comment-box-text" name="text" rows="3" placeholder="Comment on this passage" aria-describedby="comment-box-hint"></textarea>
+  <p class="input-hint" id="comment-box-hint"><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> saves · <kbd>Esc</kbd> closes. Saved comments wait for Send.</p>
+  <p class="comment-error" id="comment-box-error" role="alert" hidden></p>
+  <div class="comment-actions"><button class="btn small primary" type="submit">Save</button><button class="btn small" type="button" data-comment-cancel>Cancel</button></div>
+</form>
+</aside>{{end}}
+</div>
+<button class="comment-add" id="comment-add" type="button" hidden aria-label="Comment on this passage" title="Comment on this passage">{{template "icon" "chat"}}</button>
+<link rel="stylesheet" href="/static/canvas.css"><script defer src="/static/canvas.js"></script>{{end}}
 {{template "shell_close" $.Shell}}{{end}}
+
+{{define "canvas.html:live"}}{{with .Page}}{{if not .Missing}}{{template "canvas_body" .}}{{with .Comments}}{{template "canvas_rail" .}}{{end}}{{end}}{{end}}{{end}}
+
+{{define "canvas_body"}}<article class="prose canvas-body" id="canvas-body" data-live>{{.Body}}</article>{{end}}
+
+{{/* The rail's live half: the header with the one Send button, and the
+     saved comments. The open comment box sits outside it, so a refresh
+     never takes text the operator is typing. */}}
+{{define "canvas_rail"}}<div class="comment-list" id="comment-rail" data-live data-held="{{.Held}}">
+  <div class="comment-head"><h2>Comments{{if .Items}}<span class="n">{{len .Items}}</span>{{end}}</h2>
+  {{if .Open}}<button class="btn small primary" type="button" data-comment-send{{if not .Held}} disabled{{end}} title="Release every saved comment on this run to the agent">Send to agent{{if .Held}} ({{.Held}}){{end}}</button>{{end}}</div>
+  <p class="comment-status" id="comment-status" role="status"></p>
+  {{if not .Open}}<p class="empty">This run takes no more input; its comments are read-only.</p>
+  {{else if not .Items}}<p class="empty comment-empty">Select text, or hover a passage, to comment.</p>{{end}}
+  <ol class="comments">{{range .Items}}<li class="comment{{if .Held}} is-held{{end}}{{if .Withdrawn}} is-withdrawn{{end}}{{if .Changed}} is-changed{{end}}" id="comment-{{.ID}}" tabindex="0" title="Show the passage" data-id="{{.ID}}" data-file="{{.File}}" data-start="{{.Start}}" data-end="{{.End}}" data-quote="{{.Quote}}">
+    <div class="comment-meta"><span class="badge{{if .Held}} badge-mark{{end}}">{{.State}}</span><a class="mono" href="#comment-{{.ID}}" title="Entry #{{.ID}}, lines {{.Start}}–{{.End}} at {{.Version}}">#{{.ID}}</a>{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}</div>
+    {{if .Changed}}<p class="comment-changed">Refers to text that has changed:</p>{{end}}
+    <blockquote class="comment-quote">{{.Quote}}</blockquote>
+    <p class="comment-text" data-comment-text>{{.TextHTML}}</p>
+    {{if .Reply}}<p class="comment-reply"><span class="comment-reply-label">Agent{{if .ReplyLive}} · this turn{{end}}</span> {{.Reply}}</p>{{end}}
+    {{if and .Held $.Open}}<div class="comment-actions"><button class="btn small" type="button" data-comment-edit>Edit</button><button class="btn small danger" type="button" data-comment-withdraw>Withdraw</button></div>{{end}}
+  </li>{{end}}</ol>
+</div>{{end}}

@@ -8,7 +8,8 @@
 // one follow-up fetch. The stream closes while the tab is hidden and
 // reconnects, with one refetch, when it shows again. A visible page also
 // refetches once when its stream reopens after an error. Each signal is
-// re-dispatched on the document as `moe:<topic>` for chat.
+// re-dispatched on the document as `moe:<topic>` for chat, and every
+// refetch that swapped regions dispatches `moe:swapped` after it.
 //
 // Recents' Show more sets its link's recents on the page's address and
 // refreshes: the live URL copies the page's query, so this and every later
@@ -96,6 +97,7 @@
             if (!response.ok) continue;
             const skipped = swapRegions(doc, env.parse(await response.text()), env.getSelection(), want && want.id);
             stale = skipped.length > 0;
+            doc.dispatchEvent(new env.CustomEvent('moe:swapped'));
             if (want && reveal === want) {
               reveal = null;
               const rows = rowsOf(doc.getElementById(want.id));
@@ -233,6 +235,8 @@
     replaceURL: href => root.history.replaceState(root.history.state, '', href),
   };
   const live = createLive(env);
+  // The canvas page's script refreshes through the same path.
+  root.moeLive = live;
   if (!doc.hidden) live.connect();
   root.addEventListener('pagehide', live.disconnect);
   root.addEventListener('pageshow', e => { if (e.persisted) { live.connect(); live.refresh(); } });

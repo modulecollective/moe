@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -39,9 +40,15 @@ func TestCanvasRouteRendersBody(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	out := rr.Body.String()
+	raw := rr.Body.String()
+	for _, want := range []string{`<h1 data-lines="1-1">Design body</h1>`, `<p data-lines="3-3">first paragraph.</p>`} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("body missing anchor %q\n%s", want, raw)
+		}
+	}
+	out := stripLineAnchors(raw)
 	for _, want := range []string{
-		`<article class="prose">`,
+		`<article class="prose canvas-body"`,
 		"<h1>Design body</h1>",
 		"<p>first paragraph.</p>",
 		`href="/run/alpha/fix-it"`,
@@ -77,9 +84,9 @@ func TestCanvasTableOnStandaloneAndRunPage(t *testing.T) {
 			if rr.Code != http.StatusOK {
 				t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 			}
-			body := rr.Body.String()
+			body := stripLineAnchors(rr.Body.String())
 			for _, want := range []string{
-				`class="prose"`,
+				`class="prose`,
 				`<div class="table-scroll"><table>`,
 				`<thead><tr><th scope="col" class="align-left">Reference</th><th scope="col" class="align-right">Detail</th></tr></thead>`,
 				"<tbody>\n<tr><td class=\"align-left\"><code><a href=\"/run/alpha/target-run\">target-run</a></code></td>",
@@ -416,7 +423,7 @@ func TestCanvasRouteRendersDirectoryFormWithLabels(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	out := rr.Body.String()
+	out := stripLineAnchors(rr.Body.String())
 	order := []string{
 		`canvas-file-label">Code <span class="meta">content/code.md</span>`,
 		"<h1>Code body</h1>",
@@ -440,3 +447,11 @@ func TestCanvasRouteRendersDirectoryFormWithLabels(t *testing.T) {
 		t.Fatal("a harness file beside content/ rendered as a canvas")
 	}
 }
+
+// stripLineAnchors drops the data-lines attributes the canvas page puts on
+// each block for comments, so assertions about markup read as before.
+func stripLineAnchors(s string) string {
+	return lineAnchorRE.ReplaceAllString(s, "")
+}
+
+var lineAnchorRE = regexp.MustCompile(` data-lines="[0-9]+-[0-9]+"`)

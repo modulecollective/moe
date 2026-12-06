@@ -175,7 +175,7 @@
 {{/* One entry of an input history, on the run page and /input: run link
      (on /input), badge and when on one line, then the question it asked
      and the input given. */}}
-{{define "inputentry"}}<li class="row input-entry"><span class="input-head">{{with .URL}}<a class="slug" href="{{.}}">{{$.RunID}}</a>{{end}}<span class="badge{{if .Attention}} badge-mark{{end}}">{{.State}}</span>{{with .WhenText}}<time title="{{$.WhenTitle}}">{{.}}</time>{{end}}</span>{{with .Question}}<span class="note input-asked{{if $.Open}} input-open{{end}}"><span class="input-asked-label">Asked</span> {{.}}</span>{{end}}{{with .Text}}<span class="note input-sent">{{.}}</span>{{end}}</li>{{end}}
+{{define "inputentry"}}<li class="row input-entry"><span class="input-head">{{with .URL}}<a class="slug" href="{{.}}">{{$.RunID}}</a>{{end}}<span class="badge{{if .Attention}} badge-mark{{end}}">{{.State}}</span>{{with .WhenText}}<time title="{{$.WhenTitle}}">{{.}}</time>{{end}}</span>{{with .Question}}<span class="note input-asked{{if $.Open}} input-open{{end}}"><span class="input-asked-label">Asked</span> {{.}}</span>{{end}}{{with .CommentURL}}<a class="note mono input-comment-at" href="{{.}}">{{$.CommentAt}}</a>{{end}}{{with .Text}}<span class="note input-sent">{{.}}</span>{{end}}{{with .Reply}}<span class="note input-reply-text"><span class="comment-reply-label">Agent</span> {{.}}</span>{{end}}</li>{{end}}
 
 {{/* A run's one input box, on the run page and under each run waiting
      for input on /input: when the run is waiting, the input answers it,

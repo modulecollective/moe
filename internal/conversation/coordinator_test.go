@@ -322,7 +322,7 @@ func TestCoordinatorActionExactlyOnceAndCheckpointFailureInhibitsMutations(t *te
 	release := make(chan struct{})
 	hooks := t.TempDir()
 	handler := func(ctx context.Context, a Action, origin *actionorigin.Origin) (ActionResult, error) {
-		entry, err := input.AddWithOrigin(store.Root, "_cabinet", "target", "operator instructions", origin)
+		entry, err := input.AddWithOrigin(store.Root, "_cabinet", "target", "operator instructions", origin, nil)
 		if err != nil {
 			return ActionResult{}, err
 		}

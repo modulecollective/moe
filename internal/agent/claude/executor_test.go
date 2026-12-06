@@ -300,3 +300,33 @@ func assertArgsEqual(t *testing.T, got, want []string) {
 		}
 	}
 }
+
+// With live delivery the interactive --settings keeps the sandbox pin and
+// adds the waiter as an async, rewaking hook at session start and at every
+// stop, its argv quoted for the shell; without it the payload is the bare
+// sandbox pin.
+func TestInteractiveSettingsCarryTheDeliveryHook(t *testing.T) {
+	if got := interactiveSettingsJSON(nil); got != sandboxSettingsJSON {
+		t.Fatalf("no delivery: %s", got)
+	}
+	got := interactiveSettingsJSON(&agent.Delivery{HookCommand: []string{"/opt/moe", "input", "wait", "p/r", "--work", "/it's here"}})
+	hook := `[{"hooks":[{"type":"command","command":"'/opt/moe' 'input' 'wait' 'p/r' '--work' '/it'\\''s here'","async":true,"asyncRewake":true}]}]`
+	want := `{"hooks":{"SessionStart":` + hook + `,"Stop":` + hook + `},"sandbox":{"enabled":true}}`
+	if got != want {
+		t.Fatalf("settings =\n%s\nwant\n%s", got, want)
+	}
+	args := executeArgs(agent.Request{Root: "/b", Prompt: "p", InitialPrompt: "go", NewSession: true,
+		Delivery: &agent.Delivery{HookCommand: []string{"moe"}}})
+	if i := indexOfArg(args, "--settings"); i < 0 || !strings.Contains(args[i+1], `"asyncRewake":true`) {
+		t.Fatalf("interactive argv lacks the hook settings: %v", args)
+	}
+}
+
+func indexOfArg(args []string, want string) int {
+	for i, a := range args {
+		if a == want {
+			return i
+		}
+	}
+	return -1
+}

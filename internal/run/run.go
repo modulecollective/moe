@@ -1303,12 +1303,14 @@ func (c *journalCommit) runKey() string {
 // on the commit at all, not what it pointed at. A commit moe lands as
 // the consequence of a turn rather than as anyone's decision (MoE-Kind
 // bookkeeping or diagnostic) is not a touch either, whoever typed the
-// verb that produced it. Every other unstamped commit counts, including
-// kinds no writer declares yet: an act left off the list costs one
-// turn, where the other direction would stall a saved instruction.
+// verb that produced it, and neither is a held act (MoE-Kind held): a
+// saved comment waits for its send. Every other unstamped commit
+// counts, including kinds no writer declares yet: an act left off the
+// list costs one turn, where the other direction would stall a saved
+// instruction.
 func (c *journalCommit) operatorAuthored() bool {
 	return c.consent == "" && c.spawnedBy == "" &&
-		c.kind != trailers.KindBookkeeping && c.kind != trailers.KindDiagnostic
+		c.kind != trailers.KindBookkeeping && c.kind != trailers.KindDiagnostic && c.kind != trailers.KindHeld
 }
 
 // parseJournalCommit parses one commit's trailers into the fields the

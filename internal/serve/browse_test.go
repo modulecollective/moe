@@ -539,7 +539,7 @@ func TestDocumentsShareTheProseClass(t *testing.T) {
 	}
 	writeCanvas(t, root, "alpha", "fix-it", "design", "# Design\n\nBody text.\n")
 	for _, path := range []string{"/run/alpha/fix-it/canvas/design", "/run/alpha/fix-it"} {
-		if body := getBody(t, s, path); !strings.Contains(body, `<article class="prose">`) {
+		if body := getBody(t, s, path); !strings.Contains(body, `<article class="prose`) {
 			t.Errorf("%s renders no prose canvas", path)
 		}
 	}

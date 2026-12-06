@@ -148,6 +148,22 @@ func (Agent) Execute(r agent.Request) (string, error) {
 	}
 
 	cmdArgs := executeArgs(r)
+	// Live delivery: serve the session from an app-server on a private
+	// socket and attach the TUI to it, so a second client can start or
+	// steer a turn. Without a waiter the TUI runs embedded, as before.
+	var live *liveSession
+	if r.Delivery != nil && r.Delivery.Waiter != nil {
+		live, err = startAppServer(bin, r)
+		if err != nil {
+			if r.Stderr != nil {
+				fmt.Fprintf(r.Stderr, "codex: live delivery off for this session: %v\n", err)
+			}
+			live = nil
+		} else {
+			defer live.stop()
+			cmdArgs = remoteArgs(interactiveArgs(r, true), live.socket)
+		}
+	}
 
 	cmd := exec.Command(bin, cmdArgs...)
 	// cwd-inversion shape: codex always runs cwd = r.Root (the
@@ -187,10 +203,17 @@ func (Agent) Execute(r agent.Request) (string, error) {
 	if startErr != nil {
 		runErr = startErr
 	} else {
+		if live != nil {
+			go live.deliver(r.Delivery.Waiter, r.Root)
+		}
 		runErr = ac.Wait()
 	}
 
-	sid, err := discoverSessionID(before, r.Root)
+	source := "cli"
+	if live != nil {
+		source = appServerSource
+	}
+	sid, err := discoverSessionIDFrom(before, r.Root, source)
 	if errors.Is(err, errNoRollout) && !r.NewSession {
 		sid, err = r.SessionID, nil
 	}
@@ -421,13 +444,32 @@ func rolloutPath(sessionID string) (string, error) {
 // from Execute so the argument shape (and its dependence on AddDirs)
 // is unit-testable without shelling out.
 func executeArgs(r agent.Request) []string {
-	args := commonArgs(r.ClonePath, r.Prompt)
-	// Stage-provided AddDirs (dev-env MOE_HOME / MOE_DEV_TMPDIR) widen
-	// the writable scope alongside the clone path commonArgs passes.
-	// Loop shape mirrors executeOneShotArgs's so the two call sites
-	// stay structurally identical.
-	for _, d := range r.AddDirs {
-		args = append(args, "--add-dir", d)
+	return interactiveArgs(r, false)
+}
+
+// interactiveArgs is executeArgs, or with remote set the argv for a TUI
+// attached to an app-server: a remote TUI refuses --add-dir, so the
+// clone and every stage add-dir become absolute write grants in the
+// permissions profile instead, with .git writable as under
+// :workspace_roots. The server takes the same profile (serverArgs), so
+// the write boundary is the one an embedded session has.
+func interactiveArgs(r agent.Request, remote bool) []string {
+	var args []string
+	if remote {
+		roots := append([]string{}, r.AddDirs...)
+		if r.ClonePath != "" {
+			roots = append([]string{r.ClonePath}, roots...)
+		}
+		args = commonArgsRoots("", r.Prompt, roots)
+	} else {
+		args = commonArgs(r.ClonePath, r.Prompt)
+		// Stage-provided AddDirs (dev-env MOE_HOME / MOE_DEV_TMPDIR) widen
+		// the writable scope alongside the clone path commonArgs passes.
+		// Loop shape mirrors executeOneShotArgs's so the two call sites
+		// stay structurally identical.
+		for _, d := range r.AddDirs {
+			args = append(args, "--add-dir", d)
+		}
 	}
 	// --model mirrors the one-shot path; empty leaves the flag off so
 	// codex uses its configured default.
@@ -528,6 +570,30 @@ const (
 // Document-only stages have an empty clonePath; cwd alone gives them
 // the canvas's writable surface.
 func commonArgs(clonePath, systemPrompt string) []string {
+	return commonArgsRoots(clonePath, systemPrompt, nil)
+}
+
+// gitWritableProfileRoots is gitWritableProfile with extra absolute
+// roots granted write, .git included.
+func gitWritableProfileRoots(roots []string) string {
+	if len(roots) == 0 {
+		return gitWritableProfile
+	}
+	var extra strings.Builder
+	for _, r := range roots {
+		fmt.Fprintf(&extra, `, %s = { "." = "write", ".git" = "write" }`, tomlBasic(r))
+	}
+	return strings.TrimSuffix(gitWritableProfile, " }") + extra.String() + " }"
+}
+
+// tomlBasic quotes s as a TOML basic string.
+func tomlBasic(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	return `"` + s + `"`
+}
+
+func commonArgsRoots(clonePath, systemPrompt string, roots []string) []string {
 	args := []string{
 		"-c", "developer_instructions=" + tomlMultilineBasic(systemPrompt),
 	}
@@ -544,7 +610,7 @@ func commonArgs(clonePath, systemPrompt string) []string {
 	// Selecting the profile alone drops the flag override and makes
 	// `.git` genuinely writable, chain shape irrelevant. The sandbox
 	// stays on: the profile bounds writes exactly as before.
-	args = append(args, "-c", gitWritableProfile)
+	args = append(args, "-c", gitWritableProfileRoots(roots))
 	// Network access defaults off in a permissions profile. Enable it for
 	// ordinary development tools; without the proxy this is intentionally
 	// direct command networking rather than a destination allowlist.
@@ -622,6 +688,17 @@ var errNoRollout = errors.New("no interactive rollout")
 // discoverSessionID accepts exactly one new interactive rollout owned by
 // cwd. A missing or ambiguous owner cannot safely bind the run.
 func discoverSessionID(before map[string]struct{}, cwd string) (string, error) {
+	return discoverSessionIDFrom(before, cwd, "cli")
+}
+
+// appServerSource is the session source an app-server records for a
+// thread a remote TUI started (observed on 0.173.0).
+const appServerSource = "vscode"
+
+// discoverSessionIDFrom is discoverSessionID for rollouts whose session
+// source is source: "cli" for an embedded TUI, appServerSource for one
+// attached to MoE's app-server.
+func discoverSessionIDFrom(before map[string]struct{}, cwd, source string) (string, error) {
 	after, err := rolloutSnapshot()
 	if err != nil {
 		return "", err
@@ -654,7 +731,7 @@ func discoverSessionID(before map[string]struct{}, cwd string) (string, error) {
 		if meta.Type != "session_meta" || meta.Payload.ID == "" || meta.Payload.Cwd == "" || len(meta.Payload.Source) == 0 {
 			return "", fmt.Errorf("incomplete session metadata in %s", path)
 		}
-		cli, err := cliSessionSource(meta.Payload.Source)
+		cli, err := sessionSourceIs(meta.Payload.Source, source)
 		if err != nil {
 			return "", fmt.Errorf("invalid session source in %s: %w", path, err)
 		}
@@ -679,6 +756,12 @@ func discoverSessionID(before map[string]struct{}, cwd string) (string, error) {
 // Codex serializes SessionSource as a string for unit variants and as a
 // tagged object for custom, internal, and subagent variants.
 func cliSessionSource(raw json.RawMessage) (bool, error) {
+	return sessionSourceIs(raw, "cli")
+}
+
+// sessionSourceIs reports whether a rollout's source is the unit variant
+// want, validating the other variants as cliSessionSource always has.
+func sessionSourceIs(raw json.RawMessage, want string) (bool, error) {
 	var name string
 	if raw[0] == '"' {
 		if err := json.Unmarshal(raw, &name); err != nil {
@@ -687,7 +770,7 @@ func cliSessionSource(raw json.RawMessage) (bool, error) {
 		if name == "" {
 			return false, errors.New("empty source")
 		}
-		return name == "cli", nil
+		return name == want, nil
 	}
 	if raw[0] != '{' {
 		return false, fmt.Errorf("expected string or object, got %s", raw)

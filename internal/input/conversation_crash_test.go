@@ -21,9 +21,9 @@ func TestConversationInputCrashHelper(t *testing.T) {
 	var err error
 	switch os.Getenv("MOE_EFFECT_CRASH_MODE") {
 	case "note":
-		_, err = AddWithOrigin(root, "moe", "destination", "uncommitted note", conversationOrigin("crash"))
+		_, err = AddWithOrigin(root, "moe", "destination", "uncommitted note", conversationOrigin("crash"), nil)
 	case "answer":
-		_, err = AddWithOrigin(root, "moe", "destination", "uncommitted answer", conversationOrigin("crash"))
+		_, err = AddWithOrigin(root, "moe", "destination", "uncommitted answer", conversationOrigin("crash"), nil)
 	case "carry":
 		_, err = CarryWithOrigin(root, "moe", "source", "moe", "destination", "", conversationOrigin("crash"))
 	}

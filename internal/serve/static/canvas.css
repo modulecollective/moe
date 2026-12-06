@@ -1,0 +1,74 @@
+/* The canvas page only: line numbers and the comment rail. Loaded by
+   canvas.html, so no other page pays for it. */
+
+/* ---- canvas comments ------------------------------------------------ */
+/* The prose column keeps its --prose cap; on a wide screen the rail takes
+   the free space to its right, so opening it never moves the prose. Below
+   that width a comment sits under its block (canvas.js moves it there). */
+.canvas-layout { position: relative; }
+.prose > .canvas-file { max-width: none; }
+.prose .canvas-file > * { max-width: var(--prose); }
+.prose .canvas-file > pre, .prose .canvas-file > .table-scroll { max-width: 100%; width: max-content; min-width: min(100%, var(--prose)); }
+/* Source line numbers: canvas.js draws each block's first line in a quiet
+   gutter left of the prose. The narrow layout reserves the gutter up
+   front, so the numbers arriving never shift the text. */
+.canvas-body { position: relative; }
+.line-gutter { position: absolute; inset: 0 auto 0 0; width: 0; pointer-events: none; user-select: none; }
+.line-gutter span {
+  position: absolute; right: .9rem; display: flex; align-items: center;
+  font-family: var(--mono); font-size: .66rem; font-variant-numeric: tabular-nums;
+  color: var(--muted); opacity: .45; white-space: nowrap;
+}
+@media (max-width: 63.99rem) { .canvas-layout .canvas-body { padding-left: 1.9rem; } .line-gutter { left: 1.9rem; } }
+/* A clicked comment shows its passage: block, line numbers, quoted words. */
+.line-gutter span.is-shown { color: var(--accent); opacity: 1; font-weight: 600; }
+.canvas-body .is-shown[data-lines] { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: var(--r-sm); transition: background .3s; }
+::highlight(comment-quote) { background-color: color-mix(in srgb, var(--accent) 28%, transparent); }
+.comment { cursor: pointer; }
+.comment textarea { cursor: auto; }
+.comment:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.comment.is-shown { border-color: var(--accent); }
+.canvas-body [data-lines][tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.canvas-body [data-lines]:has(+ .comment-slot) { background: color-mix(in srgb, var(--amber) 7%, transparent); border-radius: var(--r-sm); }
+.comment-add {
+  position: absolute; z-index: 5; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; padding: 0;
+  border: 1px solid var(--hairline); border-radius: var(--r-pill); background: var(--surface); color: var(--muted); cursor: pointer; box-shadow: var(--shadow);
+}
+.comment-add:hover, .comment-add:focus-visible { color: var(--accent); border-color: var(--accent); }
+.comment-rail { margin-top: 2rem; position: relative; }
+.comment-head { display: flex; align-items: center; gap: 1rem; margin-bottom: .4rem; }
+.comment-head h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0; }
+.comment-head .n { margin-left: .4rem; }
+.comment-status { min-height: 1.2em; margin: 0 0 .4rem; font-size: .8rem; color: var(--muted); }
+.comments { list-style: none; margin: 0; padding: 0; position: relative; }
+.comment, .comment-box {
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md);
+  padding: .55rem .7rem; font-size: .86rem; line-height: 1.45;
+}
+.comment + .comment { margin-top: .5rem; }
+.comment.is-held { border-color: color-mix(in srgb, var(--amber) 45%, var(--hairline)); }
+.comment.is-withdrawn { opacity: .7; }
+.comment.is-withdrawn .comment-text { text-decoration: line-through; }
+.comment.is-target { box-shadow: 0 0 0 2px var(--accent); }
+.comment-meta { display: flex; align-items: center; gap: .5rem; font-size: .75rem; color: var(--muted); }
+.comment-meta time { margin-left: auto; }
+.comment-quote { margin: .35rem 0; padding-left: .55rem; border-left: 2px solid var(--hairline); color: var(--muted); font-size: .8rem; max-height: 4.5em; overflow: hidden; white-space: pre-line; }
+.comment-changed { margin: .35rem 0 0; font-size: .75rem; color: var(--warn); }
+.comment-text { margin: 0; white-space: pre-wrap; }
+.comment-reply { margin: .45rem 0 0; padding-top: .4rem; border-top: 1px dashed var(--hairline); }
+.comment-reply-label { font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--live); }
+.comment-actions { display: flex; gap: .4rem; margin-top: .45rem; }
+.comment-box { box-shadow: var(--shadow); z-index: 4; }
+.comment-box textarea { width: 100%; resize: vertical; }
+.comment-box .input-hint { margin: .3rem 0 0; font-size: .75rem; }
+.comment-error { margin: .3rem 0 0; color: var(--warn); font-size: .8rem; }
+.comment-slot { margin: .4rem 0 1rem; display: grid; gap: .5rem; }
+.comment-slot .comment + .comment { margin-top: 0; }
+@media (min-width: 72rem) {
+  .canvas-layout[data-comments] { display: grid; grid-template-columns: minmax(0, var(--prose)) minmax(15rem, 21rem); column-gap: 3rem; align-items: start; }
+  .comment-rail { margin-top: 0; }
+  .comment-rail .comment { position: absolute; left: 0; right: 0; }
+  .comment-rail .comment + .comment { margin-top: 0; }
+  .comment-rail .comment-box { position: absolute; left: 0; right: 0; }
+  .comment-rail > .comment-list > .comment-head { position: sticky; top: 0; background: var(--bg); z-index: 3; padding: .2rem 0; }
+}

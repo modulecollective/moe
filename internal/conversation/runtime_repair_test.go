@@ -21,12 +21,12 @@ func TestCoordinatorRepairsMissingOutcomeWithoutRestartOrRepeatingEffect(t *test
 	entered := make(chan Execution, 4)
 	c := startCoordinator(t, store, CoordinatorOptions{
 		Catalog: Catalog{testActionTool("note_run", "_cabinet/target", func(_ context.Context, _ Action, origin *actionorigin.Origin) (ActionResult, error) {
-			if _, err := input.AddWithOrigin(store.Root, "_cabinet", "target", "Keep compatibility.", origin); err != nil {
+			if _, err := input.AddWithOrigin(store.Root, "_cabinet", "target", "Keep compatibility.", origin, nil); err != nil {
 				return ActionResult{}, err
 			}
 			return ActionResult{}, errors.New("lost outcome after ordinary note receipt")
 		}, func(_ context.Context, _ Action, origin *actionorigin.Origin) (ActionResult, error) {
-			entry, found, err := input.FindNoteOrigin(store.Root, "_cabinet", "target", "Keep compatibility.", origin)
+			entry, found, err := input.FindNoteOrigin(store.Root, "_cabinet", "target", "Keep compatibility.", origin, nil)
 			if err != nil {
 				return ActionResult{}, err
 			}

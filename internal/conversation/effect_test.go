@@ -55,7 +55,7 @@ func TestEffectSurvivesFailedConversationCheckpointAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin := &actionorigin.Origin{Conversation: state.ID, Turn: turn.Reference.ID, Message: message.MessageID, Action: intent.ID}
-	noted, err := input.AddWithOrigin(root, "alpha", "target", "Keep compatibility.", origin)
+	noted, err := input.AddWithOrigin(root, "alpha", "target", "Keep compatibility.", origin, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestEffectSurvivesFailedConversationCheckpointAndRestart(t *testing.T) {
 	head := gittest.HeadSHA(t, root)
 	// The same action can recover its outcome even if its chat checkpoint was
 	// lost. Domain idempotency is independent of the conversation spool.
-	retried, err := input.AddWithOrigin(root, "alpha", "target", "Keep compatibility.", origin)
+	retried, err := input.AddWithOrigin(root, "alpha", "target", "Keep compatibility.", origin, nil)
 	if err != nil || retried.ID != noted.ID || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("duplicate effect: %+v %v", retried, err)
 	}
