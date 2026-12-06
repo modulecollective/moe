@@ -715,11 +715,12 @@ that count and leads to the `/input` page: each waiting run's question above
 its input box, then the input you have given on open runs, newest first, each
 **Unread** or **Read at** the stage whose turn took it. A closed run keeps its
 input on its own page. A run page shows the newest few entries and any open
-question, with older input behind **Show earlier**, and has one input box;
-when the run is waiting for input, what you send answers it. `moe input add moe/change-auth-defaults
-"<prose>"` does the same. The next turn gets the question and answer as a
-pair. Each run can have one open question. While it is unanswered, turns see
-it, proceed on their best judgment and note the call on the canvas.
+question, with older input behind **Show earlier**, and has one input box; when
+the run is waiting for input, what you send answers it. `moe input add
+moe/change-auth-defaults "<prose>"` does the same. The next turn gets the
+question and answer as a pair. Each run can have one open question. While it is
+unanswered, turns see it, proceed on their best judgment and note the call on
+the canvas.
 
 If a later review passes its gate, it withdraws the still-unanswered
 question from the stopped review loop, even if the run stops before push.
