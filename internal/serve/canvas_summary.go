@@ -19,19 +19,22 @@ type commentCounts struct {
 	Total, Held, Waiting int
 }
 
-// stageComments counts the run's comments by stage: every comment not
-// withdrawn, those saved and not sent, and those sent and not yet read.
+// stageComments counts the run's comments by stage: all of them, as the
+// canvas page's rail lists and counts them (withdrawn included), then
+// those saved and not sent, and those sent and not yet read.
 func stageComments(f input.File) map[string]commentCounts {
 	out := map[string]commentCounts{}
 	for _, e := range f.Notes {
-		if !e.IsComment() || e.Withdrawn {
+		if !e.IsComment() {
 			continue
 		}
 		c := out[e.Anchor.Stage]
 		c.Total++
-		if e.Held {
+		switch {
+		case e.Withdrawn:
+		case e.Held:
 			c.Held++
-		} else if e.Pending() {
+		case e.Pending():
 			c.Waiting++
 		}
 		out[e.Anchor.Stage] = c

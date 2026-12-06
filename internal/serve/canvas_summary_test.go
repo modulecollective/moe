@@ -3,6 +3,8 @@ package serve
 import (
 	"strings"
 	"testing"
+
+	"github.com/modulecollective/moe/internal/input"
 )
 
 // A card's lede is the canvas's opening prose: past the title, the gate,
@@ -22,5 +24,24 @@ func TestCanvasLede(t *testing.T) {
 	long := canvasLede(strings.Repeat("word ", 200))
 	if !strings.HasSuffix(long, "…") || len([]rune(long)) > maxLede+1 {
 		t.Errorf("long lede = %d runes, %q…", len([]rune(long)), long[:20])
+	}
+}
+
+// A card counts the comments the canvas page's rail counts: withdrawn
+// ones too, so the two pages agree; held and unread exclude them.
+func TestStageCommentsMatchTheRail(t *testing.T) {
+	f := input.File{Notes: []input.Entry{
+		{ID: 1, Anchor: &input.Anchor{Stage: "design"}, Held: true},
+		{ID: 2, Anchor: &input.Anchor{Stage: "design"}, Text: "sent"},
+		{ID: 3, Anchor: &input.Anchor{Stage: "design"}, Withdrawn: true, Held: true},
+		{ID: 4, Anchor: &input.Anchor{Stage: "build"}},
+		{ID: 5},
+	}}
+	got := stageComments(f)
+	if want := (commentCounts{Total: 3, Held: 1, Waiting: 1}); got["design"] != want {
+		t.Errorf("design = %+v, want %+v", got["design"], want)
+	}
+	if got["build"].Total != 1 || len(got) != 2 {
+		t.Errorf("counts = %+v", got)
 	}
 }

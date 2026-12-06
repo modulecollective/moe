@@ -25,7 +25,7 @@
       {{range .Files}}{{if or .Name .Gate}}<span class="canvas-card-file">{{with .Name}}<span class="mono">{{.}}</span>{{end}}{{with .Gate}}<span class="badge{{if eq . "ready"}} badge-ready{{else if eq . "blocked"}} badge-mark{{end}}">{{.}}</span>{{end}}</span>{{end}}{{end}}
       {{if .ModTime}}<time title="{{.ModTitle}}">{{.ModTime}}</time>{{end}}</div>
     {{with .Lede}}<p class="canvas-card-lede">{{.}}</p>{{end}}
-    <p class="canvas-card-meta"><a href="{{.URL}}">{{if .Comments.Total}}{{.Comments.Total}} comment{{if ne .Comments.Total 1}}s{{end}}{{else}}Read and comment{{end}}</a>{{if .Comments.Held}} · {{.Comments.Held}} saved, not sent{{end}}{{if .Comments.Waiting}} · {{.Comments.Waiting}} unread{{end}}{{range .Transcripts}} · <a href="{{.URL}}">{{sentence .Agent}} transcript</a>{{end}}</p>
+    <p class="canvas-card-meta">{{if .Comments.Total}}{{.Comments.Total}} comment{{if ne .Comments.Total 1}}s{{end}}{{else}}No comments{{end}}{{if .Comments.Held}} · {{.Comments.Held}} saved, not sent{{end}}{{if .Comments.Waiting}} · {{.Comments.Waiting}} unread{{end}}{{range .Transcripts}} · <a href="{{.URL}}">{{sentence .Agent}} transcript</a>{{end}}</p>
   </li>{{end}}</ul>
 </section>
 {{end}}
