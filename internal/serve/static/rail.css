@@ -47,7 +47,9 @@
 .comment-reply-label { font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--live); }
 .comment-actions { display: flex; gap: .4rem; margin-top: .45rem; }
 .comment-box { box-shadow: var(--shadow); z-index: 4; }
-.comment-box textarea { width: 100%; resize: vertical; }
+/* 16px or more: iOS zooms the page on focusing smaller text, and the zoom
+   fights the keyboard for the layout. */
+.comment-box textarea { width: 100%; resize: vertical; font-size: max(1rem, 16px); }
 .comment-box .input-hint { margin: .3rem 0 0; font-size: .75rem; }
 .comment-error { margin: .3rem 0 0; color: var(--warn); font-size: .8rem; }
 .comment-slot { margin: .4rem 0 1rem; display: grid; gap: .5rem; }

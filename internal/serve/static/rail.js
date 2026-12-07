@@ -212,8 +212,9 @@
     });
 
     // ---- placement -----------------------------------------------------
-    // restore puts every comment and the box back in the rail; place then
-    // aligns them beside (wide) or under (narrow) their elements.
+    // restore puts every comment and the box back in the rail, for the wide
+    // layout, which aligns them beside their elements; the narrow layout
+    // moves them under their elements with placeUnder.
     function restore() {
       const list = rail();
       for (const slot of Array.from(doc.querySelectorAll('.comment-slot'))) {
@@ -309,31 +310,57 @@
       shownTimer = root.setTimeout(() => { shownId = ''; relight(); }, 4000);
     }
 
+    // placeUnder puts each comment and the open box in a slot under its
+    // element, moving only what is not already there. The box above all
+    // must stay put while it is open in the same slot: moving a focused
+    // textarea drops its focus, which on a phone closes the keyboard, and
+    // placement runs on every live refresh while the reader types.
+    let under = [];
+    function placeUnder(list, ol, boxAt, at) {
+      ol.style.minHeight = '';
+      const owned = Array.from(ol.children).concat(under.filter(li => li.moeRail === list && !ol.contains(li)));
+      owned.sort((a, b) => a.dataset.id - b.dataset.id);
+      const keep = new Set();
+      under = [];
+      for (const li of owned) {
+        li.style.top = '';
+        const el = at(li);
+        if (!el) { if (li.parentNode !== ol) ol.appendChild(li); continue; }
+        li.moeRail = list;
+        const slot = slotAfter(el);
+        if (li.parentNode !== slot) slot.insertBefore(li, box.parentNode === slot ? box : null);
+        keep.add(li);
+        under.push(li);
+      }
+      if (boxAt) {
+        const slot = slotAfter(boxAt);
+        if (box.parentNode !== slot) slot.appendChild(box);
+        keep.add(box);
+      } else if (box.parentNode !== aside) aside.appendChild(box);
+      box.style.top = '';
+      // Whatever else a slot holds is left from an earlier list or passage.
+      for (const slot of Array.from(doc.querySelectorAll('.comment-slot'))) {
+        for (const child of Array.from(slot.children)) if (!keep.has(child)) child.remove();
+        if (!slot.children.length) slot.remove();
+      }
+    }
+
     function place() {
-      restore();
       const list = rail();
       const body = page.body();
+      if (!list || page.wide()) { restore(); under = []; }
       if (!body) return;
       if (!list) { afterPlace(); return; }
       const ol = list.querySelector('.comments');
-      const items = Array.from(ol.children);
       const boxAt = !box.hidden && current ? page.elementFor(current) : null;
       const at = li => page.elementFor(page.addressOfComment(li), li);
       if (!page.wide()) {
-        ol.style.minHeight = '';
-        for (const li of items) {
-          li.style.top = '';
-          const el = at(li);
-          if (!el) continue;
-          li.moeRail = list;
-          slotAfter(el).appendChild(li);
-        }
-        if (boxAt) slotAfter(boxAt).appendChild(box);
-        box.style.top = '';
+        placeUnder(list, ol, boxAt, at);
         afterPlace();
         drawLinks(false);
         return;
       }
+      const items = Array.from(ol.children);
       const origin = ol.getBoundingClientRect().top;
       // Stack in passage order, not comment order: a later comment on an
       // earlier passage sits above the ones below it. The list follows, so
