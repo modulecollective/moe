@@ -53,6 +53,11 @@ type diffVM struct {
 	Comments *commentsVM
 	// Query is the page's own query (full=…), for the live fetch.
 	Query string
+	// Merged marks an empty diff on a shipped run: its branch is inside
+	// Default, so the page points at the PR rather than saying nothing
+	// has changed yet.
+	Merged  bool
+	Default string
 }
 
 // diffFileVM is one file's section.
@@ -399,6 +404,12 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	vm.Dirty = rundiff.Dirty(src)
 	if len(d.Files) == 0 {
 		vm.State = "empty"
+		// A shipped run whose branch is now inside the default branch
+		// has nothing past its base: it is merged, not unstarted.
+		if md.Status == run.StatusMerged || md.Status == run.StatusPushed {
+			vm.Merged, vm.Default = true, src.Default
+			vm.PRURL = s.runPRURL(projectID, slug)
+		}
 	}
 
 	shown := d.Files

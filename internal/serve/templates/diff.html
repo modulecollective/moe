@@ -6,7 +6,7 @@
   <div class="stage-tabs-row">{{with .Tabs}}{{template "stage_tabs" .}}{{end}}{{if not .State}}<div class="segmented small diff-views" role="group" aria-label="View"><button type="button" data-diff-view="inline" aria-pressed="{{if eq .View "inline"}}true{{else}}false{{end}}">Inline</button><button type="button" data-diff-view="split" aria-pressed="{{if eq .View "split"}}true{{else}}false{{end}}">Side by side</button></div>{{end}}</div></header>
 {{if eq .State "notree"}}<p class="empty">{{.Reason}}{{with .PRURL}} The PR is the record: <a href="{{.}}">{{.}}</a>.{{end}}</p>
 {{with .Comments}}{{if .Away}}<section class="diff-orphans" aria-label="Code comments"><div class="section-head"><h2>Code comments</h2></div>{{template "comment_rail" .}}</section>{{end}}{{end}}
-{{else if eq .State "empty"}}<p class="empty">No changes yet on <code>{{.Branch}}</code>.</p>
+{{else if eq .State "empty"}}<p class="empty">{{if .Merged}}<code>{{.Branch}}</code> has merged into <code>{{.Default}}</code>, so nothing is left past its base.{{with .PRURL}} The PR is the record: <a href="{{.}}">{{.}}</a>.{{end}}{{else}}No changes yet on <code>{{.Branch}}</code>.{{end}}</p>
 {{with .Comments}}{{if .Away}}<section class="diff-orphans" aria-label="Code comments"><div class="section-head"><h2>Code comments</h2></div>{{template "comment_rail" .}}</section>{{end}}{{end}}
 {{else}}<div class="diff-layout" id="diff-layout"{{with .Comments}} data-comments="{{if .Open}}open{{else}}closed{{end}}" data-run="{{.Project}}/{{.Slug}}"{{end}} data-query="{{.Query}}">
 {{template "diff_body" .}}

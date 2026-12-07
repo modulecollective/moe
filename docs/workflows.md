@@ -735,10 +735,13 @@ answering it — "not relevant, proceed" is prose the next turn can read.
 
 ### Comments on a canvas
 
-A run page summarises each stage's canvas on a card: its gates, its opening
-prose, and its comments (how many, how many saved and not sent, how many the
-agent has not read yet). The card links to the canvas page, where the canvas is
-read and commented on.
+A run page summarises each stage's canvas on a card: its files and their
+gates, its opening prose, and its comments (how many, how many saved and not
+sent, how many the agent has not read yet). The stage's name and each file on
+the card link to the canvas page, where the canvas is read and commented on. A
+stage with several files, such as build's `code.md` and `test.md`, shows each
+on its own page under a row of tabs; the comment count above the tabs covers
+all of them, and each tab shows its own.
 
 A canvas page takes comments on its passages. Select text, or hover or focus
 a block and press `c`, and the comment box opens beside it: in the right rail
@@ -774,6 +777,39 @@ Codex is given a new turn or steered into the running one. A stage does not
 move on while input no turn has received is waiting, held comments included:
 it releases what is held and enters the same stage again. The run page lists
 each comment by its address, linked to the passage.
+
+### Comments on the run's diff
+
+Build's canvas page has a third tab, **Diff**: the run's committed branch
+diff against its merge base with the default branch, the diff review
+judges. The Build card links to it with the lines added and removed. It
+shows commits only; a line says when the working tree has uncommitted
+changes. It is read and commented on as a canvas is, through the same rail
+and the same **Send to agent**: hover a row and press `c` or the button,
+select text inside a line, or select a run of lines. A row added or kept is a
+line of the run's file; a removed row is a line of the base file. Hover a
+file's header bar to comment on the file as a whole, which is how a picture
+or another binary file takes a comment. Changed pictures show before and
+after.
+
+Each file starts with its changes and three lines round them; **Show whole
+file** opens the rest. **Inline** and **Side by side** switch the view, and
+the choice is kept. Code is coloured by language, and a changed word inside a
+line is marked. The CLI does the same:
+
+```
+moe input add moe/change-auth-defaults --at code:internal/auth/flags.go:40-44 "Why a flag?"
+moe input add moe/change-auth-defaults --at base:internal/auth/old.go:12 "Still needed?"
+moe input add moe/change-auth-defaults --at code:docs/logo.png "Lighter, please."
+```
+
+A code comment records the file's path, its side and the file's Git blob id,
+so it survives the rebase that ships the run. As the code moves the page keeps
+a comment beside its quoted lines, marks it when they have been rewritten, and
+lists one whose file has left the diff under **Not in the diff now**. The
+agent receives it as `code `<path>` L<lines>`, quoting the lines. Once the
+run has merged or its source tree is gone, the page says so and links the
+PR, which is the record of what shipped.
 
 ### The heartbeat
 

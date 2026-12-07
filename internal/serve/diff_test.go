@@ -579,3 +579,27 @@ func TestStageHeaderCountsEveryTab(t *testing.T) {
 		}
 	}
 }
+
+// TestDiffPageMergedRunIsNotUnstarted: once a shipped run's branch is
+// inside the default branch the diff is empty, and the page says the run
+// merged rather than that nothing has changed yet.
+func TestDiffPageMergedRunIsNotUnstarted(t *testing.T) {
+	src := rundifftest.Repo(t)
+	s, root := diffServerFor(t, src)
+	gittest.Run(t, src.Dir, "checkout", "-q", "main")
+	gittest.Run(t, src.Dir, "merge", "-q", "--ff-only", rundifftest.Branch)
+	gittest.Run(t, src.Dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	if page := getOK(t, s, diffPage); !strings.Contains(page, "No changes yet on <code>moe/r</code>.") {
+		t.Fatalf("an in-progress run with nothing past its base\n%s", page)
+	}
+	md, err := run.Load(root, "alpha", "fix-it")
+	if err != nil {
+		t.Fatal(err)
+	}
+	md.Status = run.StatusMerged
+	writeRunJSON(t, root, md)
+	page := getOK(t, s, diffPage)
+	if !strings.Contains(page, "<code>moe/r</code> has merged into <code>main</code>") || strings.Contains(page, "No changes yet") {
+		t.Fatalf("merged run\n%s", page)
+	}
+}
