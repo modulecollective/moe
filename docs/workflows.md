@@ -710,7 +710,9 @@ history, **Read at** that turn's stage. Save durable direction in the canvas
 that turn writes. A failed turn leaves the input unread for the next attempt.
 
 Input is one concept on the web and the CLI. A run that asks you something is
-**Waiting for input** on the Board, and its row sorts to the top of Active. The
+**Waiting for input** on the Board. Waiting runs come first wherever active
+runs are listed newest first: among the Board's undocketed runs, in a project
+page's Active section and in `moe dash`. A docket entry keeps its position. The
 web side nav's **Board** entry carries a dot while any run is waiting. You
 answer on the run page: it shows the newest few entries and any open question,
 each **Unread** or **Read at** the stage whose turn took it, with older input
