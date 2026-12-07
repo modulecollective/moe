@@ -55,6 +55,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
+	"github.com/modulecollective/moe/internal/rundiff"
 )
 
 // DefaultPort is the listener port when --port isn't set.
@@ -120,11 +121,19 @@ type Options struct {
 	// refused; a missing canvas renders the 200 empty state.
 	CanvasCheckout func(project, run, stage string) (checkout string, err error)
 
-	// CanvasReplies returns the agent's open replies to comments as the
-	// stage's canvas checkout holds them — a live session's worktree
-	// included — keyed by entry id, so the canvas page shows a reply
-	// before the turn commits it. Nil shows only committed replies.
-	CanvasReplies func(project, run, stage string) (map[int]string, error)
+	// RunReplies returns the agent's open replies to the run's comments
+	// as its live session's worktree holds them, whatever the session's
+	// stage, else as the bureaucracy root does, keyed by entry id, so a
+	// rail shows a reply before the turn commits it. Nil shows only
+	// committed replies.
+	RunReplies func(project, run string) (map[int]string, error)
+
+	// RunSource returns where a run's diff is read: its source tree (the
+	// per-run clone or its named workspace; empty when there is none on
+	// this box), its branch and the project's default branch. The Diff
+	// page reads through it and so does a code comment's write. Nil
+	// leaves the Diff page off.
+	RunSource func(project, run string) (rundiff.Source, error)
 	// CanvasGate reads a canvas file's gate status ("ready", "blocked",
 	// "close", or "" when it has none) for the run page's cards. The
 	// parser is the stages' own.
@@ -318,6 +327,8 @@ type Server struct {
 	// holds the board snapshot the shell's nav renders (shell.go).
 	hub      *hub
 	navCache navCache
+	// diffs caches each run's parsed diff for the Diff page.
+	diffs diffCache
 }
 
 //go:embed templates/*.html static/*
@@ -640,6 +651,7 @@ func (s *Server) registerRoutes() {
 	// and slug fall out of the URL without manual splitting.
 	s.router.HandleFunc("GET /run/{project}/{slug}", s.handleRunPage)
 	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}", s.handleCanvas)
+	s.router.HandleFunc("GET /run/{project}/{slug}/diff", s.handleDiff)
 	comments := http.NewCrossOriginProtection()
 	s.router.Handle("POST /run/{project}/{slug}/comments", comments.Handler(http.HandlerFunc(s.handleCommentAdd)))
 	s.router.Handle("POST /run/{project}/{slug}/comments/send", comments.Handler(http.HandlerFunc(s.handleCommentSend)))

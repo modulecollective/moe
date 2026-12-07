@@ -22,6 +22,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/rundiff"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
@@ -91,6 +92,9 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		RunStages: func(_, _ string) ([]string, error) {
 			return []string{"design", "code", "test", "review", "push"}, nil
 		},
+		RunSource: func(_, _ string) (rundiff.Source, error) {
+			return rundiff.Source{Branch: "moe/fix-it", Default: "main"}, nil
+		},
 	})
 
 	paths := []string{
@@ -101,6 +105,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		"/idea/new",                           // new_idea
 		"/run/alpha/fix-it",                   // run
 		"/run/alpha/fix-it/canvas/design",     // canvas
+		"/run/alpha/fix-it/diff",              // diff (no source tree)
 		"/run/alpha/my-idea/edit",             // edit_idea
 		"/run/alpha/fix-it/transcript/design", // transcript (empty state)
 		"/chore/alpha/readme-refresh",         // chore

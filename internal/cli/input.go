@@ -28,6 +28,7 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/rundiff"
 )
 
 func init() {
@@ -37,7 +38,8 @@ func init() {
 		Summary: "give a run input for its next agent turn; answers it when it is waiting for input",
 		Run:     runInputAdd,
 		Shared: []sharedOperation{sharedRunInput("note_run", "Give a run input for its next turn; when it is waiting for input, this answers it. "+
-			"With at (<stage>[/<file>]:<start>[-<end>]) it is instead a comment on those canvas lines, saved and held until send_comments.")},
+			"With at it is instead a comment on those lines, saved and held until send_comments: <stage>[/<file>]:<start>[-<end>] for canvas lines, "+
+			"code:<path>:<start>[-<end>] for lines of the run's file in its committed diff, base:<path>:<start>[-<end>] for lines of the base file.")},
 		argKind: argProjectRun,
 	})
 	g.Register(&Command{
@@ -64,18 +66,20 @@ func init() {
 func runInputAdd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("input add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	atSpec := fs.String("at", "", "comment on canvas lines: <stage>[/<file>]:<start>[-<end>]")
+	atSpec := fs.String("at", "", "comment on canvas lines, <stage>[/<file>]:<start>[-<end>], or on the run's diff, code:<path>:<start>[-<end>] or base:<path>:<start>[-<end>]")
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe input add <project>/<run> [--at <stage>[/<file>]:<start>[-<end>]] [text ...]")
+		moePrintln(stderr, "usage: moe input add <project>/<run> [--at <address>] [text ...]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Gives the run input. With no text arguments the input is read from")
 		moePrintln(stderr, "stdin, so a paragraph can be piped or heredoc'd. The run's next")
 		moePrintln(stderr, "successful agent turn receives it verbatim in its prompt, once. When the")
 		moePrintln(stderr, "run is waiting for input, this answers its question.")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "With --at the text is a comment on those lines of a stage's canvas,")
-		moePrintln(stderr, "quoted from the source. A comment is saved and held: nothing reaches the")
-		moePrintln(stderr, "agent until `moe input send <project>/<run>`.")
+		moePrintln(stderr, "With --at the text is a comment on those lines, quoted from the source:")
+		moePrintln(stderr, "<stage>[/<file>]:<start>[-<end>] for a stage's canvas,")
+		moePrintln(stderr, "code:<path>:<start>[-<end>] for the run's file in its committed diff,")
+		moePrintln(stderr, "base:<path>:<start>[-<end>] for the base file. A comment is saved and")
+		moePrintln(stderr, "held: nothing reaches the agent until `moe input send <project>/<run>`.")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Starts nothing: the input is available to the next agent turn. On a run")
 		moePrintln(stderr, "parked at a gate it releases the park, so an armed serve rides the run")
@@ -104,15 +108,36 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 		})
 }
 
-// canvasCommentAt parses an `--at` address and binds it to the canvas
-// page's routing, so the writer reads the canvas where the page does.
+// canvasCommentAt parses an `--at` address and binds it to the pages'
+// routing, so the writer reads a canvas, or the run's diff, where the
+// board does.
 func canvasCommentAt(root, projectID, runID, spec string) (*input.At, error) {
 	at, err := input.ParseAt(spec)
 	if err != nil {
 		return nil, err
 	}
 	at.Locate = canvasLocator(root, projectID, runID)
+	at.Source = func() (rundiff.Source, error) { return runSource(root, projectID, runID) }
 	return &at, nil
+}
+
+// runSource is where a run's diff is read: its source tree (the per-run
+// clone or its named workspace), its branch and the project's default
+// branch.
+func runSource(root, projectID, runID string) (rundiff.Source, error) {
+	md, err := run.Load(root, projectID, runID)
+	if err != nil {
+		return rundiff.Source{}, err
+	}
+	p, err := project.Load(root, projectID)
+	if err != nil {
+		return rundiff.Source{}, err
+	}
+	src := rundiff.Source{Branch: branchPrefix + runID, Default: p.DefaultBranch}
+	if dir, err := resolveRunWorkspacePath(root, md); err == nil {
+		src.Dir = dir
+	}
+	return src, nil
 }
 
 // canvasLocator is locateCanvas for one run, as input.At takes it.
@@ -412,8 +437,9 @@ func operatorInputSection(root string, md *run.Metadata) (string, stagePromptInp
 // interactive session is handed, so both read the same.
 //
 // A comment carries its address — the entry id, the canvas path inside
-// the run, the lines and the version — and the quoted passage, and the
-// paragraph names the reply file, since a reply is addressed by that id.
+// the run or the code path inside the source tree, the lines and the
+// version — and the quoted passage, and the paragraph names the reply
+// file, since a reply is addressed by that id.
 //
 // root is the checkout the agent works in; the reply file is named
 // absolute beneath it, as the followups file is.
@@ -426,12 +452,24 @@ func writeOperatorInput(b *strings.Builder, root string, md *run.Metadata, pendi
 	comments := false
 	for _, e := range pending {
 		switch {
+		case e.IsComment() && e.Anchor.IsCode():
+			comments = true
+			a := e.Anchor
+			where := "code"
+			if a.Side == rundiff.Base {
+				where = "code (base)"
+			}
+			fmt.Fprintf(b, "- #%d %s `%s` %s at %s:\n", e.ID, where, a.Path, a.Lines(), a.Version())
+			for _, line := range strings.Split(a.Quote, "\n") {
+				fmt.Fprintf(b, "  > %s\n", line)
+			}
+			fmt.Fprintf(b, "  %s\n", indentContinuation(e.Text))
 		case e.IsComment():
 			comments = true
 			a := e.Anchor
-			rel, err := filepath.Rel(run.Dir(md.Project, md.ID), a.Path(md.Project, md.ID))
+			rel, err := filepath.Rel(run.Dir(md.Project, md.ID), a.CanvasPath(md.Project, md.ID))
 			if err != nil {
-				rel = a.Path(md.Project, md.ID)
+				rel = a.CanvasPath(md.Project, md.ID)
 			}
 			fmt.Fprintf(b, "- #%d %s `%s` %s at %s:\n", e.ID, a.Stage, filepath.ToSlash(rel), a.Lines(), a.Version())
 			for _, line := range strings.Split(a.Quote, "\n") {
@@ -445,8 +483,9 @@ func writeOperatorInput(b *strings.Builder, root string, md *run.Metadata, pendi
 		}
 	}
 	if comments {
-		fmt.Fprintf(b, "\nThe #-numbered entries are comments on a canvas passage. Answer each,\n")
-		fmt.Fprintf(b, "once, in a line or two — what you changed, or why you did not — in\n")
+		fmt.Fprintf(b, "\nThe #-numbered entries are comments on a passage of a canvas or of the\n")
+		fmt.Fprintf(b, "run's code. Answer each, once, in a line or two — what you changed, or\n")
+		fmt.Fprintf(b, "why you did not — in\n")
 		fmt.Fprintf(b, "  %s\n", filepath.Join(root, run.FeedbackPath(md.Project, md.ID, repliesRecipient)))
 		b.WriteString("as `- [ ] `<id>` — <reply>`. The harness attaches each to its comment\n")
 		b.WriteString("when the turn ends and refuses an id that is not a comment. A reply\n")

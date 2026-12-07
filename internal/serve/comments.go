@@ -1,7 +1,7 @@
 package serve
 
-// Comments on a canvas: the rail on the canvas page and the four writes
-// behind it. A comment is an input entry with an anchor (internal/input);
+// Comments on a canvas or on a run's diff: the rail on the canvas page
+// and the Diff page, and the four writes behind it. A comment is an input entry with an anchor (internal/input);
 // it is saved held as it is written, and one Send releases every held
 // comment on the run to the agent. The writes are journal-only, like the
 // input box's, and each answers JSON for the page's script.
@@ -20,9 +20,11 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/rundiff"
 )
 
-// commentsVM is the canvas page's comment rail.
+// commentsVM is a page's comment rail: the canvas page's or the Diff
+// page's.
 type commentsVM struct {
 	Project, Slug, Stage string
 	// Open says the run can take input: the rail offers new comments and
@@ -32,14 +34,22 @@ type commentsVM struct {
 	// Held counts the saved comments Send would release, run-wide.
 	Held  int
 	Items []commentVM
+	// Away lists the comments a page could not place: on the Diff page,
+	// those whose file has left the diff or has no lines to show.
+	Away []commentVM
 }
 
-// commentVM is one comment in the rail. File, Start and End place it
-// beside its block; Quote is what it commented on; Changed says that
-// text is no longer in the canvas.
+// commentVM is one comment in the rail. File, Start and End place a
+// canvas comment beside its block; Path, Side and Row place a code
+// comment beside its row. Quote is what it commented on; Changed says
+// that text is no longer where it was.
 type commentVM struct {
 	ID         int
 	File       string
+	Path, Side string
+	// Row names the Diff page row the comment sits beside; Where is its
+	// address as the rail prints it.
+	Row, Where string
 	Start, End int
 	Quote      string
 	Text       string
@@ -55,59 +65,80 @@ type commentVM struct {
 	WhenTitle  string
 }
 
-// gatherComments reads the run's comments on one stage for its canvas
-// page. checkout is the tree the page reads the canvas from, so the
-// changed-text check and the live replies match what the page shows.
-func (s *Server) gatherComments(projectID, slug, stage, checkout string) *commentsVM {
+// gatherComments reads the run's comments that keep selects into a rail.
+// place settles each one against what the page shows: it may move the
+// lines and mark the text changed, and it returns false for a comment
+// the page cannot show, which the rail lists under Away. Replies come
+// from the run's live session wherever it is, else the record.
+func (s *Server) gatherComments(projectID, slug string, keep func(input.Anchor) bool, place func(*commentVM, input.Anchor) bool) *commentsVM {
 	md, err := run.Load(s.opts.Root, projectID, slug)
 	if err != nil {
 		return nil
 	}
-	vm := &commentsVM{Project: projectID, Slug: slug, Stage: stage,
+	vm := &commentsVM{Project: projectID, Slug: slug,
 		Open: md.Status == run.StatusInProgress || md.Status == run.StatusPushed}
 	f, err := input.Load(s.opts.Root, projectID, slug)
 	if err != nil {
-		s.logf("canvas comments %s/%s: %v", projectID, slug, err)
+		s.logf("comments %s/%s: %v", projectID, slug, err)
 		return vm
 	}
 	vm.Held = len(f.Held())
 	var live map[int]string
-	if s.opts.CanvasReplies != nil {
-		if live, err = s.opts.CanvasReplies(projectID, slug, stage); err != nil {
-			s.logf("canvas replies %s/%s: %v", projectID, slug, err)
+	if s.opts.RunReplies != nil {
+		if live, err = s.opts.RunReplies(projectID, slug); err != nil {
+			s.logf("comment replies %s/%s: %v", projectID, slug, err)
 		}
 	}
 	var at map[string]time.Time
+	for _, e := range f.Notes {
+		if e.Anchor == nil || !keep(*e.Anchor) {
+			continue
+		}
+		if at == nil {
+			if at, err = input.EntryTimes(s.opts.Root); err != nil {
+				s.logf("comments %s/%s: %v", projectID, slug, err)
+				at = map[string]time.Time{}
+			}
+		}
+		a := e.Anchor
+		c := commentVM{
+			ID: e.ID, File: a.File, Path: a.Path, Side: a.Side, Start: a.Start, End: a.End, Quote: a.Quote,
+			Text: e.Text, TextHTML: codeSpansHTML(e.Text), Version: a.Version(),
+			State: commentState(e), Held: e.Held, Withdrawn: e.Withdrawn, Reply: e.Reply,
+		}
+		if r, ok := live[e.ID]; ok && r != e.Reply {
+			c.Reply, c.ReplyLive = r, true
+		}
+		c.WhenText, c.WhenTitle = relTime(time.Now(), at[fmt.Sprintf("%s/%s#%d", projectID, slug, e.ID)])
+		if place(&c, *a) {
+			vm.Items = append(vm.Items, c)
+		} else {
+			vm.Away = append(vm.Away, c)
+		}
+	}
+	return vm
+}
+
+// canvasComments is the canvas page's rail: the comments on one stage,
+// each marked changed when its quote no longer reads in the canvas as
+// checkout holds it.
+func (s *Server) canvasComments(projectID, slug, stage, checkout string) *commentsVM {
 	sources := map[string]string{}
 	if files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage); err == nil {
 		for _, cf := range files {
 			sources[cf.Name] = string(cf.Body)
 		}
 	}
-	for _, e := range f.Notes {
-		if e.Anchor == nil || e.Anchor.Stage != stage {
-			continue
-		}
-		if at == nil {
-			if at, err = input.EntryTimes(s.opts.Root); err != nil {
-				s.logf("canvas comments %s/%s: %v", projectID, slug, err)
-				at = map[string]time.Time{}
+	vm := s.gatherComments(projectID, slug,
+		func(a input.Anchor) bool { return a.Stage == stage },
+		func(c *commentVM, a input.Anchor) bool {
+			if src, ok := sources[a.File]; !ok || !quoteIn(a.Quote, src) {
+				c.Changed = true
 			}
-		}
-		a := e.Anchor
-		c := commentVM{
-			ID: e.ID, File: a.File, Start: a.Start, End: a.End, Quote: a.Quote,
-			Text: e.Text, TextHTML: codeSpansHTML(e.Text), Version: a.Version(),
-			State: commentState(e), Held: e.Held, Withdrawn: e.Withdrawn, Reply: e.Reply,
-		}
-		if src, ok := sources[a.File]; !ok || !quoteIn(a.Quote, src) {
-			c.Changed = true
-		}
-		if r, ok := live[e.ID]; ok && r != e.Reply {
-			c.Reply, c.ReplyLive = r, true
-		}
-		c.WhenText, c.WhenTitle = relTime(time.Now(), at[fmt.Sprintf("%s/%s#%d", projectID, slug, e.ID)])
-		vm.Items = append(vm.Items, c)
+			return true
+		})
+	if vm != nil {
+		vm.Stage = stage
 	}
 	return vm
 }
@@ -203,7 +234,8 @@ func formText(r *http.Request, name string) string {
 }
 
 // handleCommentAdd saves one comment, held, through the input writer. The
-// writer resolves the canvas through the same routing the page reads.
+// writer resolves the canvas, or the run's diff for a comment carrying
+// path and side, through the same routing the pages read.
 func (s *Server) handleCommentAdd(w http.ResponseWriter, r *http.Request) {
 	projectID, slug := r.PathValue("project"), r.PathValue("slug")
 	ref := projectID + "/" + slug
@@ -213,16 +245,24 @@ func (s *Server) handleCommentAdd(w http.ResponseWriter, r *http.Request) {
 		s.writeCommentJSON(w, http.StatusBadRequest, commentReply{Error: "comment: start and end must be line numbers"})
 		return
 	}
-	if s.opts.CanvasCheckout == nil {
+	at := &input.At{
+		Stage: r.FormValue("stage"), File: r.FormValue("file"),
+		Path: r.FormValue("path"), Side: r.FormValue("side"),
+		Start: start, End: end, Quote: formText(r, "quote"),
+	}
+	switch {
+	case at.Path != "" && s.opts.RunSource == nil:
+		s.writeCommentJSON(w, http.StatusInternalServerError, commentReply{Error: "diff not configured"})
+		return
+	case at.Path != "":
+		at.Source = func() (rundiff.Source, error) { return s.opts.RunSource(projectID, slug) }
+	case s.opts.CanvasCheckout == nil:
 		s.writeCommentJSON(w, http.StatusInternalServerError, commentReply{Error: "canvas not configured"})
 		return
-	}
-	at := &input.At{
-		Stage: r.FormValue("stage"), File: r.FormValue("file"), Start: start, End: end,
-		Quote: formText(r, "quote"),
-		Locate: func(stage string) (string, error) {
+	default:
+		at.Locate = func(stage string) (string, error) {
 			return s.opts.CanvasCheckout(projectID, slug, stage)
-		},
+		}
 	}
 	e, err := input.AddWithOrigin(s.opts.Root, projectID, slug, formText(r, "text"), nil, at)
 	if err != nil {

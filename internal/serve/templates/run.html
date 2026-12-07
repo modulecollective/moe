@@ -17,15 +17,19 @@
   The docket ride will not start this thread again while the reap's tombstone stands. An operator touch on
   the thread releases it, and opening any stage here clears it outright.</p>{{end}}
 {{template "run_inputs" .}}
-{{if .CanvasLinks}}
+{{if or .CanvasLinks .Diff}}
 <section class="canvases" aria-label="Canvases">
   <div class="section-head"><h2>Canvases</h2></div>
   <ul class="canvas-cards">{{range .CanvasLinks}}<li class="canvas-card{{if .Current}} is-current{{end}}">
     <div class="canvas-card-head"><a class="stage" href="{{.URL}}">{{sentence .Stage}}</a>
-      {{range .Files}}{{if or .Name .Gate}}<span class="canvas-card-file">{{with .Name}}<span class="mono">{{.}}</span>{{end}}{{with .Gate}}<span class="badge{{if eq . "ready"}} badge-ready{{else if eq . "blocked"}} badge-mark{{end}}">{{.}}</span>{{end}}</span>{{end}}{{end}}
+      {{range .Files}}<span class="canvas-card-file"><span class="mono">{{.Label}}</span>{{with .Gate}}<span class="badge{{if eq . "ready"}} badge-ready{{else if eq . "blocked"}} badge-mark{{end}}">{{.}}</span>{{end}}</span>{{end}}
       {{if .ModTime}}<time title="{{.ModTitle}}">{{.ModTime}}</time>{{end}}</div>
     {{with .Lede}}<p class="canvas-card-lede">{{.}}</p>{{end}}
     <p class="canvas-card-meta">{{if .Comments.Total}}{{.Comments.Total}} comment{{if ne .Comments.Total 1}}s{{end}}{{else}}No comments{{end}}{{if .Comments.Held}} · {{.Comments.Held}} saved, not sent{{end}}{{if .Comments.Waiting}} · {{.Comments.Waiting}} unread{{end}}{{range .Transcripts}} · <a href="{{.URL}}">{{sentence .Agent}} transcript</a>{{end}}</p>
+  </li>{{end}}{{with .Diff}}<li class="canvas-card diff-card">
+    <div class="canvas-card-head"><a class="stage" href="{{.URL}}">Diff</a><span class="canvas-card-file"><span class="mono">{{.Branch}}</span></span></div>
+    <p class="canvas-card-lede">{{if .NoTree}}No source tree on this box.{{else if not .Files}}No changes yet.{{else}}{{.Files}} file{{if ne .Files 1}}s{{end}} · <span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span>{{end}}</p>
+    <p class="canvas-card-meta">{{if .Comments.Total}}{{.Comments.Total}} comment{{if ne .Comments.Total 1}}s{{end}}{{else}}No comments{{end}}{{if .Comments.Held}} · {{.Comments.Held}} saved, not sent{{end}}{{if .Comments.Waiting}} · {{.Comments.Waiting}} unread{{end}}</p>
   </li>{{end}}</ul>
 </section>
 {{end}}

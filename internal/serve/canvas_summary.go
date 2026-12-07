@@ -14,6 +14,15 @@ type canvasFileSummary struct {
 	Gate string
 }
 
+// Label is the file's name as the card shows it: a file-form canvas is
+// content.md.
+func (f canvasFileSummary) Label() string {
+	if f.Name == "" {
+		return "content.md"
+	}
+	return f.Name
+}
+
 // commentCounts is a stage's comments as a run page card counts them.
 type commentCounts struct {
 	Total, Held, Waiting int
@@ -21,7 +30,8 @@ type commentCounts struct {
 
 // stageComments counts the run's comments by stage: all of them, as the
 // canvas page's rail lists and counts them (withdrawn included), then
-// those saved and not sent, and those sent and not yet read.
+// those saved and not sent, and those sent and not yet read. Code
+// comments count under the empty stage, as the Diff card shows them.
 func stageComments(f input.File) map[string]commentCounts {
 	out := map[string]commentCounts{}
 	for _, e := range f.Notes {

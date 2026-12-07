@@ -1,0 +1,125 @@
+// Package rundifftest builds a scratch source tree whose run branch
+// changes one file of every kind the Diff page and the code-comment
+// writer handle.
+package rundifftest
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/rundiff"
+)
+
+// Branch is the run branch Repo builds.
+const Branch = "moe/r"
+
+// Paths in the fixture.
+const (
+	Modified    = "mod.go"
+	Added       = `new "quoted" ü.txt`
+	Deleted     = "gone.txt"
+	RenamedFrom = "old name.txt"
+	RenamedTo   = "new name.txt"
+	MovedFrom   = "same.txt"
+	MovedTo     = "moved/same.txt"
+	ModeOnly    = "script.sh"
+	NoEOL       = "noeol.txt"
+	Binary      = "bin.dat"
+	Submodule   = "sub"
+)
+
+// ModLines is mod.go on the base side: 40 numbered lines inside a func.
+func ModLines() []string {
+	lines := []string{"package mod", "", "func Mod() {"}
+	for i := 4; i <= 39; i++ {
+		lines = append(lines, fmt.Sprintf("\t_ = %d // line %d", i, i))
+	}
+	return append(lines, "}")
+}
+
+// RunModLines is mod.go on the run side: line 20 rewritten, two lines
+// added after 30, line 35 removed.
+func RunModLines() []string {
+	base := ModLines()
+	var out []string
+	for i, l := range base {
+		n := i + 1
+		switch n {
+		case 20:
+			out = append(out, "\t_ = 20 // line twenty, rewritten")
+			continue
+		case 35:
+			continue
+		}
+		out = append(out, l)
+		if n == 30 {
+			out = append(out, "\t_ = \"a\" // added one", "\t_ = \"b\" // added two")
+		}
+	}
+	return out
+}
+
+func text(lines []string) string { return strings.Join(lines, "\n") + "\n" }
+
+// Write puts content at dir/rel, making its directory.
+func Write(t *testing.T, dir, rel, content string) {
+	t.Helper()
+	full := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Repo builds the fixture and returns its source: main holds the base
+// files, origin/main points at it, and the run branch carries two
+// commits of changes and is checked out with a clean tree.
+func Repo(t *testing.T) rundiff.Source {
+	t.Helper()
+	dir := gittest.Init(t)
+	gittest.Run(t, dir, "checkout", "-q", "-B", "main")
+	Write(t, dir, Modified, text(ModLines()))
+	Write(t, dir, Deleted, "one\ntwo\n")
+	Write(t, dir, RenamedFrom, "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta\n")
+	Write(t, dir, MovedFrom, "unchanged content\nkept as is\n")
+	Write(t, dir, ModeOnly, "#!/bin/sh\necho hi\n")
+	Write(t, dir, NoEOL, "first\nlast without newline")
+	Write(t, dir, Binary, "\x00\x01\x02binary")
+	gittest.Commit(t, dir, "base")
+	sub := gittest.HeadSHA(t, dir)
+	gittest.Run(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+sub+","+Submodule)
+	// An empty directory is an unpopulated submodule, so `add -A` keeps
+	// the pointer.
+	if err := os.Mkdir(filepath.Join(dir, Submodule), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, dir, "commit", "-q", "-m", "submodule")
+	gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+	gittest.Run(t, dir, "checkout", "-q", "-b", Branch)
+	Write(t, dir, Modified, text(RunModLines()))
+	Write(t, dir, Added, "brand new\nfile\n")
+	gittest.Run(t, dir, "rm", "-q", Deleted)
+	gittest.Commit(t, dir, "run: one")
+
+	gittest.Run(t, dir, "mv", RenamedFrom, RenamedTo)
+	Write(t, dir, RenamedTo, "alpha\nbeta\ngamma\nDELTA\nepsilon\nzeta\neta\ntheta\n")
+	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(MovedTo)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, dir, "mv", MovedFrom, MovedTo)
+	if err := os.Chmod(filepath.Join(dir, ModeOnly), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	Write(t, dir, NoEOL, "first\nlast, still without newline")
+	Write(t, dir, Binary, "\x00\x01\x03binary")
+	gittest.Run(t, dir, "update-index", "--cacheinfo", "160000,"+gittest.HeadSHA(t, dir)+","+Submodule)
+	gittest.Commit(t, dir, "run: two")
+	return rundiff.Source{Dir: dir, Branch: Branch, Default: "main"}
+}

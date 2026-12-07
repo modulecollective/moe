@@ -17,6 +17,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
+	"github.com/modulecollective/moe/internal/rundiff"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/serve"
@@ -179,16 +180,11 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 			}
 			return g.Status
 		},
-		CanvasReplies: func(project, runID, stage string) (map[int]string, error) {
-			md, err := run.Load(root, project, runID)
-			if err != nil {
-				return nil, err
-			}
-			location, err := locateCanvas(root, md.Workflow, project, runID, stage)
-			if err != nil {
-				return nil, err
-			}
-			return PendingReplies(location.checkout, project, runID)
+		RunReplies: func(project, runID string) (map[int]string, error) {
+			return runPendingReplies(root, project, runID)
+		},
+		RunSource: func(project, runID string) (rundiff.Source, error) {
+			return runSource(root, project, runID)
 		},
 		CanvasFiles: func(project, runID, stage string) []string {
 			md, err := run.Load(root, project, runID)

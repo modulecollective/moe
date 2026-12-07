@@ -344,9 +344,10 @@ func Add(root, projectID, runID, text string) (Entry, error) {
 // AddWithOrigin adds a note exactly once for a conversation action. Receipt
 // lookup and the ordinary live-run validation share the writer's existing lock.
 //
-// at, when set, makes the note a comment on a canvas passage: the writer
-// resolves the canvas, refuses an address the run does not have, takes
-// the quote and version itself, and writes the entry held. A comment
+// at, when set, makes the note a comment on a canvas passage or on lines
+// of the run's diff: the writer resolves the canvas or the diff, refuses
+// an address the run does not have, takes the quote and version itself,
+// and writes the entry held. A comment
 // never answers an open ping; only a plain note does.
 func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Origin, at *At) (Entry, error) {
 	text = strings.TrimSpace(text)
@@ -944,6 +945,12 @@ func priorOriginEntry(root, projectID, runID string, bound trailers.Block) (Entr
 }
 
 func bindNoteOrigin(origin *actionorigin.Origin, projectID, runID, text string, at *At) (trailers.Block, error) {
+	if at != nil && at.Path != "" {
+		return origin.Bind(struct {
+			Kind, Project, Run, Text, Path, Side, Quote string
+			Start, End                                  int
+		}{"code-comment", projectID, runID, strings.TrimSpace(text), at.Path, at.Side, at.Quote, at.Start, at.End})
+	}
 	if at != nil {
 		return origin.Bind(struct {
 			Kind, Project, Run, Text, Stage, File, Quote string

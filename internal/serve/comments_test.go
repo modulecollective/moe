@@ -25,7 +25,7 @@ func commentServer(t *testing.T) (*Server, string) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0", Root: root,
 		CanvasCheckout: func(_, _, _ string) (string, error) { return root, nil },
-		CanvasReplies: func(_, _, _ string) (map[int]string, error) {
+		RunReplies: func(_, _ string) (map[int]string, error) {
 			return map[int]string{2: "Still deciding."}, nil
 		},
 	})

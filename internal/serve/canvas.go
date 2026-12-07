@@ -59,7 +59,7 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 		Path:    filepath.Join(checkout, run.ContentPath(projectID, slug, stage)),
 	}
 	refs := s.canvasReferenceResolver(projectID)
-	vm.Comments = s.gatherComments(projectID, slug, stage, checkout)
+	vm.Comments = s.canvasComments(projectID, slug, stage, checkout)
 	body, mod, err := readCanvas(checkout, projectID, slug, stage, s.canvasFiles(projectID, slug, stage), refs)
 	if err == nil && stage == dash.IntentDocID {
 		body, mod, err = withIntentStatus(checkout, projectID, slug, body, mod, refs)

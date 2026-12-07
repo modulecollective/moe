@@ -1,0 +1,45 @@
+{{/* The comment rail, shared by the canvas page and the Diff page. */}}
+
+{{/* The count and the one Send button, in the page header's row so the
+     rail starts level with the canvas. */}}
+{{define "comment_head"}}<div class="comment-head" id="comment-head" data-live><h2>Comments{{if .Items}}<span class="n">{{len .Items}}</span>{{end}}</h2>
+  {{if .Open}}<button class="btn small primary" type="button" data-comment-send{{if not .Held}} disabled{{end}} title="Release every saved comment on this run to the agent">Send to agent{{if .Held}} ({{.Held}}){{end}}</button>{{end}}</div>{{end}}
+
+{{/* The rail's live half: the saved comments. The open comment box sits
+     outside it, so a refresh never takes text the operator is typing. */}}
+{{define "comment_rail"}}<div class="comment-list" id="comment-rail" data-live data-held="{{.Held}}">
+  {{if not .Open}}<p class="empty">This run takes no more input; its comments are read-only.</p>
+  {{else if not (or .Items .Away)}}<p class="empty comment-empty">Select text, or hover a passage, to comment.</p>{{end}}
+  <ol class="comments">{{range .Items}}<li class="comment{{if .Held}} is-held{{end}}{{if .Withdrawn}} is-withdrawn{{end}}{{if .Changed}} is-changed{{end}}" id="comment-{{.ID}}" tabindex="0" title="Show the passage" data-id="{{.ID}}"{{if .Path}} data-path="{{.Path}}" data-side="{{.Side}}" data-row="{{.Row}}"{{else}} data-file="{{.File}}"{{end}} data-start="{{.Start}}" data-end="{{.End}}" data-quote="{{.Quote}}">
+    <div class="comment-meta"><span class="badge{{if .Held}} badge-mark{{end}}">{{.State}}</span><a class="mono" href="#comment-{{.ID}}" title="Entry #{{.ID}}, lines {{.Start}}–{{.End}} at {{.Version}}">#{{.ID}}</a>{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}</div>
+    {{if .Path}}<p class="comment-where mono">{{.Where}}</p>{{end}}
+    {{if .Changed}}<p class="comment-changed">Refers to {{if .Path}}code{{else}}text{{end}} that has changed:</p>{{end}}
+    <blockquote class="comment-quote">{{.Quote}}</blockquote>
+    <p class="comment-text" data-comment-text>{{.TextHTML}}</p>
+    {{if .Reply}}<p class="comment-reply"><span class="comment-reply-label">Agent{{if .ReplyLive}} · this turn{{end}}</span> {{.Reply}}</p>{{end}}
+    {{if and .Held $.Open}}<div class="comment-actions"><button class="btn small" type="button" data-comment-edit>Edit</button><button class="btn small danger" type="button" data-comment-withdraw>Withdraw</button></div>{{end}}
+  </li>{{end}}</ol>
+  {{if .Away}}<div class="comment-away"><h3>Not in the diff now</h3>
+  <ol class="comments-away">{{range .Away}}<li class="comment{{if .Held}} is-held{{end}}{{if .Withdrawn}} is-withdrawn{{end}}" id="comment-{{.ID}}" data-id="{{.ID}}" data-quote="{{.Quote}}">
+    <div class="comment-meta"><span class="badge{{if .Held}} badge-mark{{end}}">{{.State}}</span><a class="mono" href="#comment-{{.ID}}" title="Entry #{{.ID}} at {{.Version}}">#{{.ID}}</a>{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}</div>
+    <p class="comment-where mono">{{.Where}}</p>
+    <blockquote class="comment-quote">{{.Quote}}</blockquote>
+    <p class="comment-text" data-comment-text>{{.TextHTML}}</p>
+    {{if .Reply}}<p class="comment-reply"><span class="comment-reply-label">Agent{{if .ReplyLive}} · this turn{{end}}</span> {{.Reply}}</p>{{end}}
+    {{if and .Held $.Open}}<div class="comment-actions"><button class="btn small danger" type="button" data-comment-withdraw>Withdraw</button></div>{{end}}
+  </li>{{end}}</ol></div>{{end}}
+</div>{{end}}
+
+{{/* The comment box: outside the live regions, so a refresh never takes
+     text the operator is typing. The argument is its placeholder. */}}
+{{define "comment_box"}}<form class="comment-box" id="comment-box" hidden>
+  <p class="comment-quote" id="comment-box-quote"></p>
+  <label class="sr-only" for="comment-box-text">Comment</label>
+  <textarea class="field" id="comment-box-text" name="text" rows="3" placeholder="{{.}}" aria-describedby="comment-box-hint"></textarea>
+  <p class="input-hint" id="comment-box-hint"><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> saves · <kbd>Esc</kbd> closes. Saved comments wait for Send.</p>
+  <p class="comment-error" id="comment-box-error" role="alert" hidden></p>
+  <div class="comment-actions"><button class="btn small primary" type="submit">Save</button><button class="btn small" type="button" data-comment-cancel>Cancel</button></div>
+</form>
+{{end}}
+
+{{define "comment_add"}}<button class="comment-add" id="comment-add" type="button" hidden aria-label="{{.}}" title="{{.}}">{{template "icon" "chat"}}</button>{{end}}

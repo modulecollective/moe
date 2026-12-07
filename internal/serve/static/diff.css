@@ -1,0 +1,116 @@
+/* The Diff page only. Loaded by diff.html, so no other page pays for it;
+   the rail is rail.css. Line numbers and +/− markers are drawn from data
+   attributes, never text, so a selection and a quote see only the code. */
+
+.diff-layout { position: relative; }
+.diff-status { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .4rem; }
+.diff-dirty { flex-basis: 100%; color: var(--warn); }
+.diff-moved { margin: .3rem 0 0; font-size: .85rem; color: var(--accent); }
+.diff-moved[hidden] { display: none; }
+.diff-plus { color: var(--live); font-variant-numeric: tabular-nums; }
+.diff-minus { color: var(--warn); font-variant-numeric: tabular-nums; }
+
+.diff-tools { display: flex; justify-content: flex-end; margin: 0 0 .6rem; }
+.diff-views { display: inline-flex; }
+.diff-views .btn { border-radius: 0; }
+.diff-views .btn:first-child { border-radius: var(--r-pill) 0 0 var(--r-pill); }
+.diff-views .btn:last-child { border-radius: 0 var(--r-pill) var(--r-pill) 0; margin-left: -1px; }
+.diff-views .btn[aria-pressed="true"] { background: var(--hover); color: var(--fg); border-color: var(--accent); }
+
+.diff-index { margin: 0 0 1.2rem; font-size: .84rem; }
+.diff-index ol { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface); }
+.diff-index li + li { border-top: 1px solid var(--hairline); }
+.diff-index a { display: flex; align-items: center; gap: .6rem; padding: .3rem .7rem; color: var(--fg); text-decoration: none; }
+.diff-index a:hover, .diff-index a:focus-visible { background: var(--hover); }
+.diff-index-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.diff-index-stat { white-space: nowrap; font-size: .78rem; }
+.diff-index .n { font-size: .72rem; }
+.diff-omitted { margin: .3rem 0 0; padding-left: 1.2rem; font-size: .8rem; color: var(--muted); }
+
+/* Status letters: A added, D deleted, M modified, R renamed. */
+.diff-st { display: inline-grid; place-items: center; width: 1.3rem; height: 1.3rem; flex: none; border-radius: var(--r-sm); font: 600 .7rem/1 var(--mono); color: var(--muted); background: var(--hover); }
+.diff-st.st-A { color: var(--live); background: color-mix(in srgb, var(--live) 14%, transparent); }
+.diff-st.st-D { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.diff-st.st-R, .diff-st.st-C { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+.diff-file { margin: 0 0 1.2rem; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--bg); }
+.diff-file-head {
+  position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem;
+  padding: .45rem .7rem; background: var(--surface); border-bottom: 1px solid var(--hairline);
+  border-radius: var(--r-md) var(--r-md) 0 0; cursor: pointer; font-size: .86rem;
+}
+.diff-file:not([open]) > .diff-file-head { border-bottom: 0; border-radius: var(--r-md); }
+.diff-path { font-weight: 600; overflow-wrap: anywhere; }
+.diff-file-stat { font-size: .78rem; }
+.diff-whole { margin-left: auto; font-size: .78rem; }
+.diff-note { margin: 0; padding: .6rem .8rem; color: var(--muted); font-size: .85rem; }
+
+.diff-rows { font-family: var(--mono); font-size: .78rem; line-height: 1.55; tab-size: 4; -moz-tab-size: 4; }
+.diff-rows:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.diff-hunk-head {
+  padding: .2rem .7rem .2rem 7.4rem; color: var(--muted); background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; user-select: none;
+}
+.diff-hunk:first-child .diff-hunk-head { border-top: 0; }
+
+/* A row: old number, new number, marker, text. Text wraps; nothing
+   scrolls sideways, so each row's height is its own. */
+.drow { display: grid; grid-template-columns: 3.2rem 3.2rem 1.1rem minmax(0, 1fr); }
+.dpair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.dcell { display: grid; grid-template-columns: 3.2rem 1.1rem minmax(0, 1fr); min-width: 0; }
+.dcell + .dcell { border-left: 1px solid var(--hairline); }
+.dcell.empty { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--hairline) 45%, transparent) 6px 7px); }
+.ln, .mk { user-select: none; color: var(--muted); }
+.ln { padding-right: .55rem; text-align: right; font-variant-numeric: tabular-nums; opacity: .7; }
+.ln::before { content: attr(data-ln); }
+.ln[data-ln="0"]::before { content: ""; }
+.mk { text-align: center; }
+.add > .mk::before { content: "+"; color: var(--live); }
+.del > .mk::before { content: "−"; color: var(--warn); }
+.tx { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.55em; padding-right: .7rem; }
+.drow.add, .dcell.add { background: color-mix(in srgb, var(--live) 11%, transparent); }
+.drow.del, .dcell.del { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.drow.add > .ln, .dcell.add > .ln { background: color-mix(in srgb, var(--live) 9%, transparent); }
+.drow.del > .ln, .dcell.del > .ln { background: color-mix(in srgb, var(--warn) 8%, transparent); }
+::highlight(diff-mark-add) { background-color: color-mix(in srgb, var(--live) 32%, transparent); }
+::highlight(diff-mark-del) { background-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+
+/* The keyboard cursor, a row with a comment, a shown passage. */
+.drow.is-cursor, .dpair.is-cursor { box-shadow: inset 3px 0 0 var(--accent); }
+.drow:has(+ .comment-slot), .dpair:has(+ .comment-slot) { box-shadow: inset 3px 0 0 var(--amber); }
+.drow.is-shown, .dpair.is-shown { outline: 1px solid var(--accent); outline-offset: -1px; background-image: linear-gradient(color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 10%, transparent)); }
+.diff-rows .comment-slot { margin: .3rem .7rem .6rem 7.4rem; font-family: var(--sans); font-size: 1rem; line-height: normal; }
+
+.comment-where { margin: .3rem 0 0; font-size: .74rem; color: var(--muted); overflow-wrap: anywhere; }
+.comment-away { margin-top: 1rem; }
+.comment-away h3 { font-size: .75rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 .4rem; }
+.comments-away { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.diff-orphans { max-width: var(--prose); }
+
+/* Two columns of code need room: below it the page is inline whatever
+   the cookie says, and the toggle goes. */
+@media (max-width: 63.99rem) {
+  .diff-tools { display: none; }
+  .drow { grid-template-columns: 2.6rem 2.6rem 1rem minmax(0, 1fr); }
+  .diff-hunk-head, .diff-rows .comment-slot { padding-left: .7rem; margin-left: .4rem; }
+}
+@media (min-width: 72rem) {
+  .diff-layout[data-comments]:has(> .diff-body[data-view="inline"]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 21rem); column-gap: 2rem; align-items: start; }
+}
+/* Side by side takes the whole main area; comments sit under their row. */
+.diff-layout:has(> .diff-body[data-view="split"]) > .comment-rail { margin-top: 1rem; }
+
+/* highlight.js token classes, in the board's own colours. */
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-literal, .hljs-meta .hljs-keyword { color: color-mix(in srgb, var(--accent) 85%, var(--fg)); font-weight: 600; }
+.hljs-string, .hljs-regexp, .hljs-symbol, .hljs-template-variable, .hljs-addition { color: color-mix(in srgb, var(--live) 85%, var(--fg)); }
+.hljs-number, .hljs-variable.constant_, .hljs-attr, .hljs-attribute { color: color-mix(in srgb, #3a6ea5 80%, var(--fg)); }
+.hljs-comment, .hljs-quote, .hljs-doctag { color: var(--muted); font-style: italic; }
+.hljs-title, .hljs-title.function_, .hljs-section, .hljs-name { color: color-mix(in srgb, #7a4fa0 75%, var(--fg)); }
+.hljs-type, .hljs-title.class_, .hljs-params .hljs-type { color: color-mix(in srgb, #2f8a8a 75%, var(--fg)); }
+.hljs-meta, .hljs-tag, .hljs-subst, .hljs-variable, .hljs-template-tag { color: color-mix(in srgb, var(--fg) 80%, var(--muted)); }
+.hljs-deletion { color: var(--warn); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 600; }
+[data-theme="dark"] .hljs-number, [data-theme="dark"] .hljs-attr, [data-theme="dark"] .hljs-attribute { color: color-mix(in srgb, #8ab4e8 85%, var(--fg)); }
+[data-theme="dark"] .hljs-title, [data-theme="dark"] .hljs-title.function_, [data-theme="dark"] .hljs-section, [data-theme="dark"] .hljs-name { color: color-mix(in srgb, #c9a0e8 80%, var(--fg)); }
+[data-theme="dark"] .hljs-type, [data-theme="dark"] .hljs-title.class_ { color: color-mix(in srgb, #7fd0d0 80%, var(--fg)); }

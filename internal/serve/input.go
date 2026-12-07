@@ -96,12 +96,17 @@ func newInputEntry(e input.Entry, at time.Time) inputEntryVM {
 	return vm
 }
 
-// withComment links a comment entry to its block on the canvas page.
+// withComment links a comment entry to its block on the canvas page, or
+// a code comment to its row on the Diff page.
 func (vm inputEntryVM) withComment(projectID, slug string, e input.Entry) inputEntryVM {
 	if e.Anchor == nil {
 		return vm
 	}
 	vm.CommentAt = e.Anchor.Address()
+	if e.Anchor.IsCode() {
+		vm.CommentURL = fmt.Sprintf("/run/%s/%s/diff#comment-%d", projectID, slug, e.ID)
+		return vm
+	}
 	vm.CommentURL = fmt.Sprintf("/run/%s/%s/canvas/%s#comment-%d", projectID, slug, e.Anchor.Stage, e.ID)
 	return vm
 }

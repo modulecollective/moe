@@ -12,6 +12,7 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/rundiff"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
@@ -40,33 +41,49 @@ const maxReply = 2000
 // inclusive source line range. Quote, when set, is a selection inside
 // those lines; empty means the lines themselves.
 //
+// A code address names Path, a file of the run's diff, and Side in place
+// of Stage and File: rundiff.Base for a line of the base file, empty for
+// a line of the run's file.
+//
 // Locate resolves the checkout a stage's canvas is read from — the same
 // routing the canvas page reads through, so a live session's worktree is
-// read when there is one. The writer calls it under its lock.
+// read when there is one. Source resolves the run's source tree for a
+// code address, as the Diff page reads it. The writer calls them under
+// its lock.
 type At struct {
 	Stage      string
 	File       string
+	Path       string
+	Side       string
 	Start, End int
 	Quote      string
 	Locate     func(stage string) (checkout string, err error)
+	Source     func() (rundiff.Source, error)
 }
 
-// Anchor is the canvas passage an entry comments on, as the writer
-// resolved it at write time.
+// Anchor is the passage an entry comments on, as the writer resolved it
+// at write time: lines of a canvas, or lines of a file on one side of the
+// run's diff. Exactly one of Stage and Path is set.
 type Anchor struct {
-	Stage string `json:"stage"`
+	Stage string `json:"stage,omitempty"`
 	// File is the canvas file inside a directory-form stage, empty for a
 	// file-form canvas.
-	File  string `json:"file,omitempty"`
+	File string `json:"file,omitempty"`
+	// Path is a code comment's file, in the source repository, on the
+	// commented side. Side is rundiff.Base for a line of the base file,
+	// empty for a line of the run's file.
+	Path  string `json:"path,omitempty"`
+	Side  string `json:"side,omitempty"`
 	Start int    `json:"start"`
 	End   int    `json:"end"`
 	// Quote is the commented text: the selection, or the lines.
 	Quote string `json:"quote"`
-	// Blob is the Git blob id of the canvas file as the writer read it:
-	// the hash of its content, which names that exact text and survives
-	// the rebases a session close and a journal pull put the commit
-	// carrying it through. Empty when the canvas differed from its
-	// checkout's HEAD, which Uncommitted then says.
+	// Blob is the Git blob id of the file as the writer read it: the hash
+	// of its content, which names that exact text and survives the rebases
+	// a session close, a journal pull and a push put the commit carrying
+	// it through. A canvas's is empty when the canvas differed from its
+	// checkout's HEAD, which Uncommitted then says; a code comment's is in
+	// the source repository and always set.
 	Blob string `json:"blob,omitempty"`
 	// Commit is the bureaucracy commit an earlier writer recorded in
 	// Blob's place. It is read so those records still load and is never
@@ -77,8 +94,11 @@ type Anchor struct {
 	Uncommitted bool `json:"uncommitted,omitempty"`
 }
 
-// Path is the canvas file's path relative to the bureaucracy root.
-func (a Anchor) Path(projectID, runID string) string {
+// IsCode reports a comment on the run's code rather than on a canvas.
+func (a Anchor) IsCode() bool { return a.Path != "" }
+
+// CanvasPath is the canvas file's path relative to the bureaucracy root.
+func (a Anchor) CanvasPath(projectID, runID string) string {
 	if a.File == "" {
 		return run.ContentPath(projectID, runID, a.Stage)
 	}
@@ -106,10 +126,22 @@ func (a Anchor) Version() string {
 	return git.ShortSHA(a.Commit)
 }
 
+// Address words for a code comment: a line of the run's file, or of the
+// base file.
+const (
+	codeWord = "code"
+	baseWord = "base"
+)
+
 // Address is the anchor in the CLI's `--at` grammar.
 func (a Anchor) Address() string {
 	at := a.Stage
-	if a.File != "" {
+	switch {
+	case a.IsCode() && a.Side == rundiff.Base:
+		at = baseWord + ":" + a.Path
+	case a.IsCode():
+		at = codeWord + ":" + a.Path
+	case a.File != "":
 		at += "/" + a.File
 	}
 	if a.End == a.Start {
@@ -118,14 +150,42 @@ func (a Anchor) Address() string {
 	return fmt.Sprintf("%s:%d-%d", at, a.Start, a.End)
 }
 
-// ParseAt reads the `<stage>[/<file>]:<start>[-<end>]` address grammar
-// that `moe input add --at` and the shared operation take.
+// ParseAt reads the address grammar `moe input add --at` and the shared
+// operation take: `<stage>[/<file>]:<start>[-<end>]` for canvas lines,
+// `code:<path>:<start>[-<end>]` for lines of the run's file and
+// `base:<path>:<start>[-<end>]` for lines of the base file. A canvas
+// address has exactly one colon, so `code:12` is line 12 of a stage named
+// code; the lines are cut at the last colon, so a path may hold one.
 func ParseAt(spec string) (At, error) {
-	where, lines, ok := strings.Cut(strings.TrimSpace(spec), ":")
-	if !ok || where == "" || lines == "" {
-		return At{}, refusal.Mark(fmt.Errorf("%w: %q is not <stage>[/<file>]:<start>[-<end>]", ErrBadAnchor, spec))
+	spec = strings.TrimSpace(spec)
+	cut := strings.LastIndex(spec, ":")
+	if cut < 0 {
+		return At{}, refusal.Mark(fmt.Errorf("%w: %q is not <stage>[/<file>]:<start>[-<end>] or code:<path>:<start>[-<end>]", ErrBadAnchor, spec))
 	}
-	stage, file, _ := strings.Cut(where, "/")
+	where, lines := spec[:cut], spec[cut+1:]
+	var at At
+	if word, path, code := strings.Cut(where, ":"); code {
+		switch word {
+		case codeWord:
+			at.Side = rundiff.Run
+		case baseWord:
+			at.Side = rundiff.Base
+		default:
+			return At{}, refusal.Mark(fmt.Errorf("%w: %q: a code address starts code: or base:", ErrBadAnchor, spec))
+		}
+		if path == "" {
+			return At{}, refusal.Mark(fmt.Errorf("%w: %q names no file", ErrBadAnchor, spec))
+		}
+		at.Path = path
+	} else {
+		if where == "" {
+			return At{}, refusal.Mark(fmt.Errorf("%w: %q is not <stage>[/<file>]:<start>[-<end>]", ErrBadAnchor, spec))
+		}
+		at.Stage, at.File, _ = strings.Cut(where, "/")
+	}
+	if lines == "" {
+		return At{}, refusal.Mark(fmt.Errorf("%w: %q names no lines", ErrBadAnchor, spec))
+	}
 	from, to, ranged := strings.Cut(lines, "-")
 	start, err := strconv.Atoi(from)
 	if err != nil {
@@ -137,12 +197,16 @@ func ParseAt(spec string) (At, error) {
 			return At{}, refusal.Mark(fmt.Errorf("%w: %q: end line is not a number", ErrBadAnchor, spec))
 		}
 	}
-	return At{Stage: stage, File: file, Start: start, End: end}, nil
+	at.Start, at.End = start, end
+	return at, nil
 }
 
-// resolve reads the addressed canvas and returns the anchor the entry
+// resolve reads the addressed passage and returns the anchor the entry
 // records, or a refusal naming what was wrong.
 func (at *At) resolve(projectID, runID string) (*Anchor, error) {
+	if at.Path != "" {
+		return at.resolveCode()
+	}
 	if at.Locate == nil {
 		return nil, errors.New("input: comment has no canvas locator")
 	}
@@ -188,7 +252,7 @@ func (at *At) resolve(projectID, runID string) (*Anchor, error) {
 	// only when the file read is exactly what the checkout's HEAD holds,
 	// so the id names an object the store has.
 	a.Uncommitted = true
-	rel := filepath.ToSlash(a.Path(projectID, runID))
+	rel := filepath.ToSlash(a.CanvasPath(projectID, runID))
 	if head, err := git.HEAD(checkout); err == nil {
 		spec := head + ":" + rel
 		if committed, err := git.OutputLocal(checkout, "show", spec); err == nil && committed == string(body) {
@@ -200,8 +264,92 @@ func (at *At) resolve(projectID, runID string) (*Anchor, error) {
 	return a, nil
 }
 
+// resolveCode reads the run's diff as the Diff page does and resolves a
+// line range of one file on one side of it. The version is the blob id
+// of that side of the file, so the anchor names the content commented on
+// and survives the push rebase that replaces the branch's commits.
+func (at *At) resolveCode() (*Anchor, error) {
+	if at.Source == nil {
+		return nil, errors.New("input: comment has no source tree locator")
+	}
+	if at.Side != rundiff.Run && at.Side != rundiff.Base {
+		return nil, refusal.Mark(fmt.Errorf("%w: side %q is not base or the run's", ErrBadAnchor, at.Side))
+	}
+	src, err := at.Source()
+	if err != nil {
+		return nil, refusal.Mark(fmt.Errorf("%w: %v", ErrBadAnchor, err))
+	}
+	d, err := rundiff.Read(src)
+	switch {
+	case errors.Is(err, rundiff.ErrNoTree):
+		return nil, refusal.Mark(fmt.Errorf("%w: the run has no source tree on this box", ErrBadAnchor))
+	case errors.Is(err, rundiff.ErrNoBranch):
+		return nil, refusal.Mark(fmt.Errorf("%w: the source tree has no run branch %s", ErrBadAnchor, src.Branch))
+	case err != nil:
+		return nil, err
+	}
+	f := d.FileOn(at.Path, at.Side)
+	if f == nil {
+		if other := d.FileOn(at.Path, otherSide(at.Side)); other != nil {
+			return nil, refusal.Mark(fmt.Errorf("%w: %s has no %s side in the diff (it is %s)", ErrBadAnchor, at.Path, sideName(at.Side), statusWord(other.Status)))
+		}
+		return nil, refusal.Mark(fmt.Errorf("%w: %s is not a file of the run's diff", ErrBadAnchor, at.Path))
+	}
+	switch {
+	case f.Submodule:
+		return nil, refusal.Mark(fmt.Errorf("%w: %s is a submodule pointer and has no lines", ErrBadAnchor, at.Path))
+	case f.Binary:
+		return nil, refusal.Mark(fmt.Errorf("%w: %s is a binary file and has no lines", ErrBadAnchor, at.Path))
+	}
+	blob := f.BlobOn(at.Side)
+	lines, err := rundiff.Blob(src.Dir, blob)
+	if err != nil {
+		return nil, err
+	}
+	if at.Start < 1 || at.End < at.Start || at.End > len(lines) {
+		return nil, refusal.Mark(fmt.Errorf("%w: lines %d-%d are outside %s, which has %d", ErrBadAnchor, at.Start, at.End, at.address(), len(lines)))
+	}
+	quote := strings.TrimSpace(at.Quote)
+	if quote == "" {
+		quote = strings.TrimSpace(strings.Join(lines[at.Start-1:at.End], "\n"))
+	}
+	if quote == "" {
+		return nil, refusal.Mark(fmt.Errorf("%w: lines %d-%d of %s are blank", ErrBadAnchor, at.Start, at.End, at.address()))
+	}
+	return &Anchor{Path: at.Path, Side: at.Side, Start: at.Start, End: at.End, Quote: clip(quote, maxQuote), Blob: blob}, nil
+}
+
+func otherSide(side string) string {
+	if side == rundiff.Base {
+		return rundiff.Run
+	}
+	return rundiff.Base
+}
+
+func sideName(side string) string {
+	if side == rundiff.Base {
+		return "base"
+	}
+	return "run"
+}
+
+func statusWord(status byte) string {
+	switch status {
+	case 'A':
+		return "added"
+	case 'D':
+		return "deleted"
+	}
+	return "changed"
+}
+
 func (at *At) address() string {
-	if at.File == "" {
+	switch {
+	case at.Path != "" && at.Side == rundiff.Base:
+		return baseWord + ":" + at.Path
+	case at.Path != "":
+		return codeWord + ":" + at.Path
+	case at.File == "":
 		return at.Stage
 	}
 	return at.Stage + "/" + at.File
@@ -232,8 +380,14 @@ func (e Entry) validateComment() error {
 	if e.IsPing() || e.Text == "" {
 		return fmt.Errorf("entry %d is anchored without comment text", e.ID)
 	}
-	if a.Stage == "" || a.Start < 1 || a.End < a.Start || strings.TrimSpace(a.Quote) == "" {
+	if (a.Stage == "") == (a.Path == "") || a.Start < 1 || a.End < a.Start || strings.TrimSpace(a.Quote) == "" {
 		return fmt.Errorf("entry %d has a malformed anchor", e.ID)
+	}
+	if a.File != "" && a.Stage == "" || a.Side != "" && (a.Path == "" || a.Side != rundiff.Base) {
+		return fmt.Errorf("entry %d has a malformed anchor", e.ID)
+	}
+	if a.IsCode() && a.Blob == "" {
+		return fmt.Errorf("entry %d's code anchor has no blob", e.ID)
 	}
 	versions := 0
 	for _, set := range []bool{a.Blob != "", a.Commit != "", a.Uncommitted} {

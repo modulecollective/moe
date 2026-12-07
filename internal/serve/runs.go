@@ -74,6 +74,9 @@ type runVM struct {
 	// RunState is the run record's status, the fallback status line.
 	RunState    string
 	CanvasLinks []canvasLink
+	// Diff is the run's Diff card, after the canvases; nil when the run
+	// has no source tree with a run branch and no code comment.
+	Diff *diffCardVM
 	// Provenance is the run's origin story, root first: the actor or run
 	// it descends from, then a step per hop down the spawn chain — by
 	// whom, under what consent — ending at this run. Empty when no
@@ -577,6 +580,7 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 		Workflow:    md.Workflow,
 		RunState:    md.Status,
 		CanvasLinks: s.canvasLinks(projectID, slug, now),
+		Diff:        s.diffCard(projectID, slug),
 		Traces:      s.gatherRunTraces(projectID, slug),
 		Inputs:      s.gatherRunInputs(projectID, slug, md),
 		Reaped:      reapedNotice(md, now),

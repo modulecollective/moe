@@ -508,6 +508,8 @@ form.stack button[type=submit] { justify-self: start; }
 .canvas-card.is-current { border-color: color-mix(in srgb, var(--accent) 40%, var(--hairline)); }
 .canvas-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; }
 .canvas-card-head .stage { font-weight: 600; }
+.diff-card .diff-plus { color: var(--live); }
+.diff-card .diff-minus { color: var(--warn); }
 .badge-ready { color: var(--live); background: color-mix(in srgb, var(--live) 10%, transparent); }
 .canvas-card-head time { margin-left: auto; font-size: .82rem; color: var(--muted); }
 .canvas-card-file { display: inline-flex; gap: .3rem; align-items: baseline; font-size: .8rem; color: var(--muted); }

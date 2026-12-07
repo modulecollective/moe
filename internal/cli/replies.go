@@ -10,6 +10,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/session"
 )
 
 // repliesRecipient names the agent's reply file under the run's feedback
@@ -69,6 +70,38 @@ func PendingReplies(checkout, projectID, runID string) (map[int]string, error) {
 	out := make(map[int]string, len(items))
 	for _, it := range items {
 		out[it.id] = it.text
+	}
+	return out, nil
+}
+
+// runPendingReplies is the run's open replies wherever its live session
+// is: the reply file in that session's worktree, whatever its stage, over
+// the one at the root. A code comment has no stage to read them through,
+// and a canvas comment's reply can come from a later stage's session.
+func runPendingReplies(root, projectID, runID string) (map[int]string, error) {
+	out, err := PendingReplies(root, projectID, runID)
+	if err != nil {
+		return nil, err
+	}
+	md, err := run.Load(root, projectID, runID)
+	if err != nil {
+		return out, nil
+	}
+	for _, doc := range docsForRun(root, md) {
+		worktree, err := session.CanvasWorktree(root, projectID, runID, doc)
+		if err != nil || worktree == "" {
+			continue
+		}
+		live, err := PendingReplies(worktree, projectID, runID)
+		if err != nil {
+			return nil, err
+		}
+		if out == nil {
+			out = map[int]string{}
+		}
+		for id, text := range live {
+			out[id] = text
+		}
 	}
 	return out, nil
 }
