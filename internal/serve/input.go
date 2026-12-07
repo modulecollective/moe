@@ -109,7 +109,12 @@ func (vm inputEntryVM) withComment(projectID, slug string, e input.Entry, diffUR
 		}
 		return vm
 	}
-	vm.CommentURL = fmt.Sprintf("/run/%s/%s/canvas/%s#comment-%d", projectID, slug, e.Anchor.Stage, e.ID)
+	// A directory-form stage's files are each their own page.
+	stage := e.Anchor.Stage
+	if e.Anchor.File != "" {
+		stage += "/" + url.PathEscape(e.Anchor.File)
+	}
+	vm.CommentURL = fmt.Sprintf("/run/%s/%s/canvas/%s#comment-%d", projectID, slug, stage, e.ID)
 	return vm
 }
 
