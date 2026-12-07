@@ -200,9 +200,9 @@ func waitHookCommand(root, workRoot string, md *run.Metadata, docID string) []st
 }
 
 // runInputWait is the hook: stamp what the previous wake handed over,
-// skip what the stage prompt carried, then wait for pending input and hand it over by exiting 2 with it on
-// stderr. It exits 0, quietly, when another waiter is alive or the
-// session is gone.
+// skip what the stage prompt carried, then wait for pending input and
+// hand it over by exiting 2 with it on stderr. It exits 0, quietly, when
+// another waiter is alive or the session is gone.
 func runInputWait(args []string, stdout, stderr io.Writer) int {
 	return runInputWaitFrom(os.Stdin, args, stdout, stderr)
 }
