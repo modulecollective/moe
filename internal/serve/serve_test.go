@@ -810,6 +810,23 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 	if strings.Contains(body, "<h1>design body</h1>") {
 		t.Error("the run page renders a canvas inline")
 	}
+	// A card names each view as its tab does, and a one-view stage's page
+	// has the same tab row, title and crumbs as any other, with its gate
+	// as the status line's pill.
+	if !strings.Contains(body, `href="/run/alpha/fix-it/canvas/design">Canvas<span class="badge badge-ready">ready</span>`) {
+		t.Errorf("design card does not name its Canvas view\n%s", body)
+	}
+	design := getOK(t, s, "/run/alpha/fix-it/canvas/design")
+	for _, want := range []string{
+		`<title>Design · Canvas · MoE</title>`,
+		`<li><a href="/run/alpha/fix-it/canvas/design">Design</a></li><li><span>Canvas</span></li>`,
+		`class="stage-tab is-current" href="/run/alpha/fix-it/canvas/design">Canvas</a>`,
+		`<p class="status-line"><span class="badge badge-ready">ready</span> · Modified`,
+	} {
+		if !strings.Contains(design, want) {
+			t.Errorf("design page missing %q", want)
+		}
+	}
 
 	// The ladder-last card is the current one: code is the stage this run
 	// is at. Slice each card from its opening tag to its stage link.

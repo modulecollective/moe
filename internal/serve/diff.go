@@ -58,9 +58,8 @@ type diffVM struct {
 	// has changed yet.
 	Merged  bool
 	Default string
-	// Note says where a diff read from the canonical repository's review
-	// refs comes from; empty for the source tree as it stands. CurrentURL
-	// links back from a comment's own diff to the tab's.
+	// Note is a caveat on the range shown. CurrentURL links back from a
+	// comment's own diff to the tab's.
 	Note       string
 	CurrentURL string
 }
@@ -190,8 +189,10 @@ type diffShown struct {
 	// takes code comments. Every other view is read from the canonical
 	// repository's review refs, and is read-only.
 	live bool
-	// note is the status line's word on where a read-only view comes
-	// from.
+	// branch is the branch the diff is on, when not the run's: the
+	// default branch for what shipped.
+	branch string
+	// note is a caveat on the range, for an altered merge.
 	note string
 	// state is "notree", "unavailable" (a run that shipped before MoE
 	// kept a run's diff) or "pending" (a merge not yet in the canonical
@@ -237,11 +238,7 @@ func (s *Server) showDiff(md *run.Metadata, src rundiff.Source, stage, at string
 			if err != nil {
 				return diffShown{}, err
 			}
-			note := "What build ended with: the source tree is gone, so this is read from the commits MoE kept."
-			if treeErr == nil {
-				note = "What build ended with: the branch has since merged, so this is read from the commits MoE kept."
-			}
-			return diffShown{d: pd, dir: src.Canonical, note: note}, nil
+			return diffShown{d: pd, dir: src.Canonical}, nil
 		}
 		if md.Status == run.StatusMerged {
 			return diffShown{state: "unavailable", reason: notAvailable, prURL: s.runPRURL(md.Project, md.ID)}, nil
@@ -278,14 +275,13 @@ func (s *Server) showReviewed(md *run.Metadata, src rundiff.Source, head string)
 	if base == "" {
 		return diffShown{}, errNoSuchHead
 	}
-	note := fmt.Sprintf("As reviewed: the diff at %s, where comments were made on it.", git.ShortSHA(head))
 	for _, dir := range []string{src.Canonical, src.Dir} {
 		if rundiff.HasCommit(dir, head) && rundiff.HasCommit(dir, base) {
 			d, err := s.diffs.between(md.Project+"/"+md.ID+" at", dir, src.Branch, base, head)
 			if err != nil {
 				return diffShown{}, err
 			}
-			return diffShown{d: d, dir: dir, note: note}, nil
+			return diffShown{d: d, dir: dir}, nil
 		}
 	}
 	return diffShown{state: "notree", reason: fmt.Sprintf("The diff at %s is not on this box: it was not pinned, and the source tree no longer has it.", git.ShortSHA(head))}, nil
@@ -302,12 +298,11 @@ func (s *Server) showShipped(md *run.Metadata, src rundiff.Source) (diffShown, e
 	}
 	base, final, ok := rundiff.Pins(src.Canonical, md.ID)
 	if !ok || merged == "" {
-		return diffShown{state: "unavailable", reason: notAvailable, prURL: prURL}, nil
+		return diffShown{state: "unavailable", branch: src.Default, reason: notAvailable, prURL: prURL}, nil
 	}
 	if !rundiff.HasCommit(src.Canonical, merged) {
-		return diffShown{state: "pending", prURL: prURL, reason: fmt.Sprintf(
-			"The merge, %s, is not in this box's copy of the project yet; the project pointer bump that follows a merge fetches it.",
-			git.ShortSHA(merged))}, nil
+		return diffShown{state: "pending", branch: src.Default, prURL: prURL, reason: fmt.Sprintf(
+			"The merge, %s, is not in this box's copy of the project yet.", git.ShortSHA(merged))}, nil
 	}
 	rng, err := s.diffs.shipped(src.Canonical, merged, final, base)
 	if err != nil {
@@ -317,12 +312,11 @@ func (s *Server) showShipped(md *run.Metadata, src rundiff.Source) (diffShown, e
 	if err != nil {
 		return diffShown{}, err
 	}
-	note := fmt.Sprintf("What shipped: the merge %s into %s.", git.ShortSHA(merged), src.Default)
+	note := ""
 	if !rng.Exact {
-		note = fmt.Sprintf("The merge's last commit alone: the full range could not be determined, since %s is not the run's branch merged onto any one commit of %s.",
-			git.ShortSHA(merged), src.Default)
+		note = "The merge's last commit alone: the merged result was changed while merging."
 	}
-	return diffShown{d: d, dir: src.Canonical, note: note, prURL: prURL}, nil
+	return diffShown{d: d, dir: src.Canonical, branch: src.Default, note: note, prURL: prURL}, nil
 }
 
 type diffHunkVM struct {
@@ -545,8 +539,8 @@ const diffTab = "/diff"
 
 // stageTabs is the tab bar for one view of stage: current names the
 // canvas file shown, empty for a file-form canvas, or diffTab. names are
-// the stage's canvas files (nil for file form). Nil when the stage has
-// one view.
+// the stage's canvas files (nil for file form). Every stage has one, even
+// with a single view, so every stage page reads the same way.
 func (s *Server) stageTabs(projectID, slug, stage, current string, names []string) *stageTabsVM {
 	canvas := "/run/" + projectID + "/" + slug + "/canvas/" + stage
 	tabs := &stageTabsVM{CanvasURL: canvas}
@@ -554,14 +548,11 @@ func (s *Server) stageTabs(projectID, slug, stage, current string, names []strin
 		tabs.Tabs = append(tabs.Tabs, stageTabVM{Label: run.CanvasLabel(name), File: name,
 			URL: canvas + "/" + url.PathEscape(name), Current: current == name})
 	}
-	if s.hasDiffTab(projectID, slug, stage) {
-		if len(names) == 0 {
-			tabs.Tabs = append(tabs.Tabs, stageTabVM{Label: "Canvas", File: "content.md", URL: canvas, Current: current == ""})
-		}
-		tabs.Tabs = append(tabs.Tabs, stageTabVM{Label: "Diff", URL: canvas + diffTab, Current: current == diffTab})
+	if len(names) == 0 {
+		tabs.Tabs = append(tabs.Tabs, stageTabVM{Label: "Canvas", File: "content.md", URL: canvas, Current: current == ""})
 	}
-	if len(tabs.Tabs) < 2 {
-		return nil
+	if s.hasDiffTab(projectID, slug, stage) {
+		tabs.Tabs = append(tabs.Tabs, stageTabVM{Label: "Diff", URL: canvas + diffTab, Current: current == diffTab})
 	}
 	s.countTabComments(tabs, projectID, slug, stage)
 	return tabs
@@ -641,6 +632,9 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	}
 	tabs := s.stageTabs(projectID, slug, stage, diffTab, names)
 	vm := diffVM{Project: projectID, Slug: slug, Stage: stage, Tabs: tabs, Branch: src.Branch, View: diffView(r), Note: shown.note}
+	if shown.branch != "" {
+		vm.Branch = shown.branch
+	}
 	if at != "" {
 		vm.CurrentURL = r.URL.Path
 	}

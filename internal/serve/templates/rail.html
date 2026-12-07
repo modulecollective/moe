@@ -8,7 +8,7 @@
 {{/* The rail's live half: the saved comments. The open comment box sits
      outside it, so a refresh never takes text the operator is typing. */}}
 {{define "comment_rail"}}<div class="comment-list" id="comment-rail" data-live data-held="{{.Held}}">
-  {{if .Kept}}<p class="empty">This page shows commits MoE kept, not the source tree, so it takes no new comments.</p>
+  {{if .Kept}}
   {{else if not .Open}}<p class="empty">This run takes no more input; its comments are read-only.</p>
   {{else if not (or .Items .Away)}}<p class="empty comment-empty">Select text, or hover a passage, to comment.</p>{{end}}
   <ol class="comments">{{range .Items}}<li class="comment{{if .Held}} is-held{{end}}{{if .Withdrawn}} is-withdrawn{{end}}{{if .Changed}} is-changed{{end}}" id="comment-{{.ID}}" tabindex="0" title="Show the passage" data-id="{{.ID}}"{{if .Path}} data-path="{{.Path}}" data-side="{{.Side}}" data-row="{{.Row}}"{{else}} data-file="{{.File}}"{{end}} data-start="{{.Start}}" data-end="{{.End}}" data-quote="{{.Quote}}">

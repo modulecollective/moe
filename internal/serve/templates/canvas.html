@@ -1,6 +1,6 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
 <header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>{{sentence .Stage}}</h1>
-  <p class="status-line"><span class="badge">{{.Stage}}</span>{{if .ModTime}} · Modified <time title="{{.ModTitle}}">{{.ModTime}}</time>{{end}}</p></div>
+  <p class="status-line">{{with .Gate}}<span class="badge{{if eq . "ready"}} badge-ready{{else if eq . "blocked"}} badge-mark{{end}}">{{.}}</span>{{end}}{{if .ModTime}}{{if .Gate}} · {{end}}Modified <time title="{{.ModTitle}}">{{.ModTime}}</time>{{end}}</p></div>
   {{if not .Missing}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div>
   {{with .Tabs}}{{template "stage_tabs" .}}{{end}}</header>
 {{if .Missing}}<p class="empty">No canvas yet at <code>{{.Path}}</code></p>
@@ -19,7 +19,7 @@
 
 {{/* A stage's views: each canvas file of a directory-form stage, and
      Diff on the stage that writes the run's code. */}}
-{{define "stage_tabs"}}<div class="stage-tabs" id="stage-tabs" data-live>{{range .Tabs}}<a class="stage-tab{{if .Current}} is-current{{end}}" href="{{.URL}}">{{.Label}}{{with .File}} <span class="mono">{{.}}</span>{{end}}{{with .Comments}}<span class="n" title="{{.}} comment{{if ne . 1}}s{{end}}">{{.}}</span>{{end}}</a>{{end}}</div>{{end}}
+{{define "stage_tabs"}}<div class="stage-tabs" id="stage-tabs" data-live>{{range .Tabs}}<a class="stage-tab{{if .Current}} is-current{{end}}" href="{{.URL}}">{{.Label}}{{with .Comments}}<span class="n" title="{{.}} comment{{if ne . 1}}s{{end}}">{{.}}</span>{{end}}</a>{{end}}</div>{{end}}
 
 {{define "canvas_body"}}<article class="prose canvas-body" id="canvas-body" data-live>{{.Body}}</article>{{end}}
 

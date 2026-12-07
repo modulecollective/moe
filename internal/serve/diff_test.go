@@ -570,14 +570,14 @@ func TestStageHeaderCountsEveryTab(t *testing.T) {
 			wants = nil // not written yet: the page has no rail, only the tabs
 		}
 		for _, want := range append(wants,
-			`code.md</span><span class="n" title="1 comment">1</span>`,
+			`code.md">Code<span class="n" title="1 comment">1</span>`,
 			`>Diff<span class="n" title="2 comments">2</span>`,
 		) {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: missing %q", page, want)
 			}
 		}
-		if strings.Contains(body, `test.md</span><span class="n"`) {
+		if strings.Contains(body, `test.md">Test<span class="n"`) {
 			t.Errorf("%s: test.md counts a comment it does not have", page)
 		}
 	}

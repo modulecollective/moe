@@ -424,9 +424,9 @@ func TestCanvasRouteRendersDirectoryFormAsViews(t *testing.T) {
 		t.Fatalf("bare stage = %d %q", rr.Code, rr.Header().Get("Location"))
 	}
 	tabs := []string{
-		`href="/run/alpha/fix-it/canvas/build/code.md"`, `>Code <span class="mono">code.md</span>`,
-		`href="/run/alpha/fix-it/canvas/build/test.md"`, `>Test <span class="mono">test.md</span>`,
-		`href="/run/alpha/fix-it/canvas/build/notes.md"`, `>Notes <span class="mono">notes.md</span>`,
+		`href="/run/alpha/fix-it/canvas/build/code.md">Code<`,
+		`href="/run/alpha/fix-it/canvas/build/test.md">Test<`,
+		`href="/run/alpha/fix-it/canvas/build/notes.md">Notes<`,
 	}
 	for file, want := range map[string]string{
 		"code.md":  "<h1>Code body</h1>",

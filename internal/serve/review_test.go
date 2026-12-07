@@ -102,12 +102,15 @@ func TestBuildDiffReadsPinsOnceTheTreeIsGone(t *testing.T) {
 	page := getOK(t, f.s, diffPage)
 	for _, want := range []string{
 		git.ShortSHA(f.base) + ".." + git.ShortSHA(f.final),
-		"What build ended with: the source tree is gone",
+		`<span class="badge mono">` + rundifftest.Branch + `</span>`,
 		`data-path="mod.go"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page missing %q", want)
 		}
+	}
+	if strings.Contains(page, `class="diff-kept"`) {
+		t.Error("build's kept diff carries a note")
 	}
 	// Read-only is the rail's closed mode. The composer stays in the page,
 	// hidden: rail.js wires it up on every rail, and without it diff.js
@@ -141,8 +144,7 @@ func TestDiffAtAReviewedHead(t *testing.T) {
 	f := newReviewFixture(t)
 	page := getOK(t, f.s, diffPage+"?at="+f.reviewed)
 	for _, want := range []string{
-		"As reviewed: the diff at " + git.ShortSHA(f.reviewed),
-		`Show the current diff`,
+		`· <a href="` + diffPage + `">Show the current diff</a>`,
 		".." + git.ShortSHA(f.reviewed),
 	} {
 		if !strings.Contains(page, want) {
@@ -150,7 +152,7 @@ func TestDiffAtAReviewedHead(t *testing.T) {
 		}
 	}
 	// The run is open; only this diff takes no comments.
-	if !strings.Contains(page, "This page shows commits MoE kept") || strings.Contains(page, "This run takes no more input") {
+	if strings.Contains(page, "This run takes no more input") {
 		t.Error("an open run's kept diff reads as a closed run")
 	}
 	if item := railItem(t, page, f.byHunk); strings.Contains(item, "is-changed") || strings.Contains(item, "Show the diff as reviewed") {
@@ -199,7 +201,7 @@ func TestPushDiffShowsWhatShipped(t *testing.T) {
 	pending := strings.Repeat("b", 40)
 	f.merge(t, pending)
 	page := getOK(t, f.s, pushDiffPage)
-	if !strings.Contains(page, "The merge, "+git.ShortSHA(pending)+", is not in this box") {
+	if !strings.Contains(page, "The merge, "+git.ShortSHA(pending)+", is not in this box") || !strings.Contains(page, `<span class="badge mono">main</span>`) {
 		t.Errorf("pending merge\n%s", page)
 	}
 	if card := pushCard(); !strings.Contains(card, "merge not fetched yet") {
@@ -210,7 +212,7 @@ func TestPushDiffShowsWhatShipped(t *testing.T) {
 	f.merge(t, m)
 	page = getOK(t, f.s, pushDiffPage)
 	for _, want := range []string{
-		"What shipped: the merge " + git.ShortSHA(m) + " into main.",
+		`<span class="badge mono">main</span>`,
 		git.ShortSHA(f.base) + ".." + git.ShortSHA(m),
 		`href="/run/alpha/fix-it/canvas/push/diff">Diff`,
 		`data-path="mod.go"`,
@@ -219,6 +221,9 @@ func TestPushDiffShowsWhatShipped(t *testing.T) {
 			i := strings.Index(page, "stage-tabs")
 			t.Errorf("shipped page missing %q\n%s", want, page[max(i, 0):min(len(page), max(i, 0)+800)])
 		}
+	}
+	if strings.Contains(page, `class="diff-kept"`) {
+		t.Error("an exact shipped range carries a note")
 	}
 	if card := pushCard(); !strings.Contains(card, `<span class="diff-plus">+`) {
 		t.Errorf("shipped push card: %q", card)
@@ -285,7 +290,7 @@ func TestRunPageHasNoStandaloneDiffCard(t *testing.T) {
 	if !strings.Contains(page, `<h2>Stages</h2>`) {
 		t.Error("the stage cards are not headed Stages")
 	}
-	if !strings.Contains(page, `href="/run/alpha/fix-it/canvas/build/diff"><span class="mono">diff</span> <span class="diff-plus">`) || !strings.Contains(page, "1 comment") {
+	if !strings.Contains(page, `href="/run/alpha/fix-it/canvas/build/diff">Diff <span class="diff-plus">`) || !strings.Contains(page, "1 comment") {
 		i := strings.Index(page, "canvas-cards")
 		t.Errorf("build card\n%s", page[max(i, 0):min(len(page), max(i, 0)+3000)])
 	}

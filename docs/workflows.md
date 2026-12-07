@@ -735,15 +735,16 @@ answering it — "not relevant, proceed" is prose the next turn can read.
 
 ### Comments on a canvas
 
-A run page's **Stages** section has a card per stage: its canvas files and
-their gates, its Diff when it has one, its opening prose, and its comments
-(how many, how many saved and not sent, how many the agent has not read yet).
-The stage's name and each file on the card link to the canvas page, where the
-canvas is read and commented on. A stage with more than one view, such as
-build's `code.md`, `test.md` and Diff, shows each on its own page under a row
-of tabs; the page is titled and crumbed by stage then tab ("Build · Code"),
-the comment count above the tabs covers all of them, and each tab shows its
-own.
+A run page's **Stages** section has a card per stage: its views and their
+gates, its opening prose, and its comments (how many, how many saved and not
+sent, how many the agent has not read yet). Every stage page has a row of
+tabs, one per view, even when there is only one: **Canvas** for a stage with
+one canvas file, one tab per file for a stage with several (build's **Code**
+and **Test**), and **Diff** on a stage that has one. The card names its views
+as the tabs do and links each. A page is titled and crumbed by stage then tab
+("Build · Code"), and its status line's pill is the canvas's gate, or on a
+Diff tab the branch the diff is on. The comment count above the tabs covers
+all of them, and each tab shows its own.
 
 A canvas page takes comments on its passages. Select text, or hover or focus
 a block and press `c`, and the comment box opens beside it: in the right rail

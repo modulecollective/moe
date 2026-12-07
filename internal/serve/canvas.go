@@ -28,12 +28,13 @@ type canvasVM struct {
 	ModTime  string        // relTime text, empty when no file
 	ModTitle string        // the exact modified time
 	Missing  bool          // true when the canvas file isn't on disk yet
+	Gate     string        // the file's gate status, as its card shows it; empty for none
 	Path     string        // absolute path; surfaced in the empty-state message
 	// Comments is the comment rail; nil leaves the page read-only.
 	Comments *commentsVM
-	// Tabs switches between a stage's views: one per canvas file of a
-	// directory-form stage, and Diff on the stage that writes the run's
-	// code. Nil when the stage has one view.
+	// Tabs switches between a stage's views: Canvas for a file-form stage
+	// or one per canvas file of a directory-form one, and Diff on a stage
+	// that has one. Present even when the stage has one view.
 	Tabs *stageTabsVM
 }
 
@@ -88,7 +89,10 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	refs := s.canvasReferenceResolver(projectID)
 	vm.Comments = s.canvasComments(projectID, slug, stage, file, checkout)
 	vm.Tabs.withStageCount(vm.Comments)
-	body, mod, err := readCanvas(checkout, projectID, slug, stage, file, refs)
+	body, raw, mod, err := readCanvas(checkout, projectID, slug, stage, file, refs)
+	if err == nil && s.opts.CanvasGate != nil {
+		vm.Gate = s.opts.CanvasGate(stage, file, raw)
+	}
 	if err == nil && stage == dash.IntentDocID {
 		body, mod, err = withIntentStatus(checkout, projectID, slug, body, mod, refs)
 	}
@@ -118,10 +122,9 @@ func canvasMeta(vm canvasVM) pageMeta {
 }
 
 // stageMeta is the title and crumbs of one view of a stage: a canvas
-// file, or a Diff tab. Both read "Stage · Tab" and end "… › Stage › Tab",
-// the stage linking to its first view, when the stage has a tab row; a
-// stage with one view is just "Stage". tab is the view's label when the
-// tab row does not name one.
+// file, or a Diff tab. Every view reads "Stage · Tab" and ends
+// "… › Stage › Tab", the stage linking to its first view. tab is the
+// view's label when the tab row does not name one.
 func stageMeta(project, slug, stage string, tabs *stageTabsVM, tab string) pageMeta {
 	name := sentence(stage)
 	if tabs != nil {
@@ -185,19 +188,19 @@ func (s *Server) canvasNames(checkout, projectID, slug, stage string) []string {
 // Each block carries its source lines (md.RenderAnchored) and the file
 // its name as data-canvas-file ("" for a file-form canvas), which is the
 // address a comment is written against.
-func readCanvas(checkout, projectID, slug, stage, file string, refs func(md.Reference) string) (template.HTML, time.Time, error) {
+func readCanvas(checkout, projectID, slug, stage, file string, refs func(md.Reference) string) (template.HTML, string, time.Time, error) {
 	files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
 	if err != nil {
-		return "", time.Time{}, err
+		return "", "", time.Time{}, err
 	}
 	for _, f := range files {
 		if f.Name != file {
 			continue
 		}
 		attr := template.HTMLEscapeString(f.Name)
-		return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"" + attr + "\">\n" + md.RenderAnchored(string(f.Body), nil, refs) + "</div>\n"), f.ModTime, nil
+		return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"" + attr + "\">\n" + md.RenderAnchored(string(f.Body), nil, refs) + "</div>\n"), string(f.Body), f.ModTime, nil
 	}
-	return "", time.Time{}, fmt.Errorf("canvas %s %q: %w", stage, file, fs.ErrNotExist)
+	return "", "", time.Time{}, fmt.Errorf("canvas %s %q: %w", stage, file, fs.ErrNotExist)
 }
 
 // withIntentStatus joins an intent's status.md to its rendered canvas.

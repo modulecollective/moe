@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/run"
 )
 
 // canvasFileSummary is one canvas file on a run page card: its name (empty
@@ -16,13 +17,13 @@ type canvasFileSummary struct {
 	URL string
 }
 
-// Label is the file's name as the card shows it: a file-form canvas is
-// content.md.
+// Label is the file's view as the card names it, the label of its tab on
+// the stage page: Canvas for a file-form canvas, else its file's label.
 func (f canvasFileSummary) Label() string {
 	if f.Name == "" {
-		return "content.md"
+		return "Canvas"
 	}
-	return f.Name
+	return run.CanvasLabel(f.Name)
 }
 
 // commentCounts is a stage's comments as a run page card counts them.
