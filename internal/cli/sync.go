@@ -323,7 +323,7 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 		moePrintf(stderr, "warning: %s/%s: %v\n", md.Project, md.ID, err)
 	}
 
-	ok, err := finalizePushedRunOwned(owner, root, md.Project, md.ID, status, extra, via, stderr)
+	ok, err := finalizePushedRunOwned(owner, root, md.Project, md.ID, status, extra, via, stdout, stderr)
 	if ok {
 		moePrintf(stdout, "%s", line)
 	}
@@ -351,7 +351,7 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 // `pushed`, prints a one-line warning, and returns (false, nil) so
 // reconcile can continue with other runs and the next `moe sync`
 // retries. Returns (true, nil) when the transition committed.
-func finalizePushedRunOwned(owner *runowner.Handle, root, projectID, runID, status string, extra trailers.Block, via reconcileVia, stderr io.Writer) (bool, error) {
+func finalizePushedRunOwned(owner *runowner.Handle, root, projectID, runID, status string, extra trailers.Block, via reconcileVia, stdout, stderr io.Writer) (bool, error) {
 	moved := false
 	var finalized *run.Metadata
 	// The gate is entered per short section, never across the gh calls
@@ -401,7 +401,7 @@ func finalizePushedRunOwned(owner *runowner.Handle, root, projectID, runID, stat
 		return false, err
 	}
 	if moved {
-		if err := releaseRunWorkspace(owner, finalized, via.gate); err != nil {
+		if err := releaseRunWorkspace(owner, finalized, via.gate, stdout, stderr); err != nil {
 			return true, &terminalCleanupError{Project: projectID, Run: runID, Status: status, Err: err}
 		}
 	}

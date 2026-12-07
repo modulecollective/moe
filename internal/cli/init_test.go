@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -73,7 +74,7 @@ func TestRunInitWithDevNullStdinLeavesStaged(t *testing.T) {
 	if staged == "" {
 		t.Fatal("init must leave a staged scaffold")
 	}
-	srv, err := serve.New(serveOptions(dir, &stderr))
+	srv, err := serve.New(serveOptions(dir, io.Discard, &stderr))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestInitDashboardBrokenHEAD(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	srv, err := serve.New(serveOptions(dir, &stderr))
+	srv, err := serve.New(serveOptions(dir, io.Discard, &stderr))
 	if err != nil {
 		t.Fatal(err)
 	}

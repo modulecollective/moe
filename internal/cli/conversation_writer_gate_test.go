@@ -32,7 +32,7 @@ func TestServeHeartbeatMutationsShareConversationWriteGate(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			opts := serveOptions(s.Root, io.Discard)
+			opts := serveOptions(s.Root, io.Discard, io.Discard)
 			g := opts.Heartbeat.(*heartbeatGate)
 			if _, err := serve.New(opts); err != nil {
 				t.Fatal(err)
@@ -122,7 +122,7 @@ while [ ! -e "$MOE_BOTS_HOOK_RELEASE" ]; do
  sleep 0.01
 done
 `)
-	opts := serveOptions(root, io.Discard)
+	opts := serveOptions(root, io.Discard, io.Discard)
 	g := opts.Heartbeat.(*heartbeatGate)
 	if _, err := serve.New(opts); err != nil {
 		t.Fatal(err)

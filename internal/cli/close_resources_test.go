@@ -230,7 +230,7 @@ func TestServeCloseReleasesResources(t *testing.T) {
 			root := seedCloseFixture(t, "tele", "finish", workflow, run.StatusInProgress)
 			installCloseResourceHooks(t, root, "tele")
 			resources := allocateCloseResources(t, root, "tele", "finish")
-			if err := serveOptions(root, io.Discard).CloseRun("tele", "finish", func(write func() error) error { return write() }); err != nil {
+			if err := serveOptions(root, io.Discard, io.Discard).CloseRun("tele", "finish", func(write func() error) error { return write() }); err != nil {
 				t.Fatal(err)
 			}
 			resources.assertReleased(t)
@@ -264,7 +264,7 @@ while [ ! -f "$TEST_CLOSE_RECEIPT.release" ]; do sleep 0.02; done
 		return fn()
 	}
 	closed := make(chan error, 1)
-	go func() { closed <- serveOptions(root, io.Discard).CloseRun("tele", "finish", gate) }()
+	go func() { closed <- serveOptions(root, io.Discard, io.Discard).CloseRun("tele", "finish", gate) }()
 	defer func() {
 		if err := os.WriteFile(filepath.Join(parent, "teardown.release"), nil, 0600); err != nil {
 			t.Error(err)
@@ -444,7 +444,7 @@ esac
 		t.Fatal(err)
 	}
 	gittest.Run(t, root, "config", "core.hooksPath", hooks)
-	opts := serveOptions(root, io.Discard)
+	opts := serveOptions(root, io.Discard, io.Discard)
 	requestedGate := make(chan struct{}, 4)
 	closeRun := opts.CloseRun
 	opts.CloseRun = func(project, id string, gate func(func() error) error) error {

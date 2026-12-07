@@ -85,7 +85,7 @@ func closeRunOperation(workflow, subject string, cleanup closeCleanup) sharedOpe
 					}
 				}
 			}()
-			return closeRunPreparedOwned(owner, root, workflow, subject, cleanup, nil, nil, q.Project, q.Run, io.Discard, bound)
+			return closeRunPreparedOwned(owner, root, workflow, subject, cleanup, nil, nil, q.Project, q.Run, io.Discard, io.Discard, bound)
 		})
 }
 

@@ -150,7 +150,7 @@ func TestServeOptionsCheckStageGateWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gate := serveOptions(root, io.Discard).CheckStageGate
+	gate := serveOptions(root, io.Discard, io.Discard).CheckStageGate
 	if gate == nil {
 		t.Fatal("serveOptions must wire CheckStageGate; a nil callback silently skips the check")
 	}

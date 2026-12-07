@@ -405,7 +405,7 @@ func TestReviewChoreOwnershipControls(t *testing.T) {
 	if got := reviewChoreCommand(t, "chore", "check", key); !strings.Contains(got, "open: "+dstKey) {
 		t.Fatal(got)
 	}
-	server, err := serve.New(serveOptions(root, io.Discard))
+	server, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

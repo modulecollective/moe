@@ -358,7 +358,7 @@ func TestMergeControlWebAndChat(t *testing.T) {
 	t.Setenv("MOE_HOME", f.root)
 	key, path := "moe/fix-ci", "/run/moe/fix-ci"
 	reason := "Awaiting release sign-off"
-	srv, err := serve.New(serveOptions(f.root, io.Discard))
+	srv, err := serve.New(serveOptions(f.root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

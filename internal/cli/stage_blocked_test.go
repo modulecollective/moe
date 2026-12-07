@@ -203,7 +203,7 @@ func TestStageBlockedBoardAndWeb(t *testing.T) {
 	if !strings.Contains(out.String(), "last authored stage result: design blocked") || !strings.Contains(out.String(), "moe sdlc cat moe/change-auth design") {
 		t.Fatalf("control: %s", &out)
 	}
-	srv, err := serve.New(serveOptions(root, io.Discard))
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -521,7 +521,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		// ff-push, or a stage-open freshen after a PR merged as a merge
 		// commit — and from then on the branch has nothing past its base,
 		// so the release keeps these pins instead of taking its own.
-		pinRunReview(root, md, clonePath)
+		pinRunReview(root, md, clonePath, stderr)
 
 		if openPR {
 			if pushInterrupted(ctx, stderr) {
@@ -627,7 +627,7 @@ func closeNoShipRun(root string, md *run.Metadata, branch string, stdout, stderr
 	subject := reg.subject + " — no ship: no project change"
 	prepare, restoreStylesheet := stylesheetClosePreparation()
 	if err := closeRunPrepared(root, md.Workflow, subject, reg.cleanup, prepare, md.Project, md.ID,
-		stderr); err != nil {
+		stdout, stderr); err != nil {
 		if _, cleanupFailed := errors.AsType[*terminalCleanupError](err); cleanupFailed {
 			return 1, err
 		}
@@ -1144,7 +1144,7 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 			pj.DefaultBranch, md.Workflow, md.Project, md.ID)
 		return 1, nil
 	}
-	return finishRecordedMerge(root, md, tipSHA, stdout)
+	return finishRecordedMerge(root, md, tipSHA, stdout, stderr)
 }
 
 // The two transfers share one budget. Keep it injectable for tests that
@@ -1263,12 +1263,12 @@ func resumeMergeRecord(ctx context.Context, root string, md *run.Metadata, pendi
 		moePrintf(stderr, "warning: remove %s: %v\n", mergeRecordPendingName, err)
 		return 1, nil
 	}
-	return finishRecordedMerge(root, md, pending.Tip, stdout)
+	return finishRecordedMerge(root, md, pending.Tip, stdout, stderr)
 }
 
-func finishRecordedMerge(root string, md *run.Metadata, tip string, stdout io.Writer) (int, error) {
+func finishRecordedMerge(root string, md *run.Metadata, tip string, stdout, stderr io.Writer) (int, error) {
 	moePrintf(stdout, "merged %s/%s at %s\n", md.Project, md.ID, git.ShortSHA(tip))
-	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md, nil); err != nil {
+	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md, nil, stdout, stderr); err != nil {
 		return 1, newTerminalCleanupError(root, md, err)
 	}
 	return 0, nil

@@ -109,7 +109,7 @@ func TestDeliverControlRefusesRetiredKind(t *testing.T) {
 // live owner endpoint.
 func TestWebRefusesRetiredParkAction(t *testing.T) {
 	root, md := controlFixture(t)
-	srv, err := serve.New(serveOptions(root, io.Discard))
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,9 +3,11 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -290,6 +292,7 @@ fi
 		}
 		summary := "cascade tele/fix-it: push ok — " + outcome
 		assertCascadeCleanupReport(t, code, out.String(), errOut.String(), summary)
+		assertTeardownPadding(t, out.String(), errOut.String())
 		_, report, _ = strings.Cut(out.String(), summary+"\n")
 		control, err := runcontrol.Load(f.root, f.projectID, f.runID)
 		finish, _ := control.Find("finish-cleanup")
@@ -299,8 +302,9 @@ fi
 	} else {
 		out, errOut, code := f.runInRoot("sdlc", "push", "tele/fix-it")
 		if code != 1 || !strings.Contains(errOut, "run tele/fix-it is "+status+"; cleanup failed") {
-			t.Fatalf("standalone push: %d\n%s\n%s", code, out, errOut)
+			t.Fatalf("standalone push: %d\n%s\n%s", code, collapseSpaces(out), collapseSpaces(errOut))
 		}
+		assertTeardownPadding(t, out, errOut)
 		report = errOut
 		t.Log(strings.TrimSpace(report))
 	}
@@ -318,7 +322,7 @@ fi
 		"Look for `removed` on the run's output line. A `held` result leaves cleanup pending."
 	if !strings.Contains(report, "interrupted teardown needs stopped-worker recovery") || !strings.Contains(report, attempt) ||
 		!strings.Contains(report, want) || strings.Count(report, "moe clone gc --apply") != 1 {
-		t.Fatalf("bad interrupted teardown report: %s", report)
+		t.Fatalf("bad interrupted teardown report: %s", collapseSpaces(report))
 	}
 	if route == "no-ship" {
 		closeSubject := gitLog(t, f.root, "-1", "--format=%s", "--", filepath.Join(run.Dir(f.projectID, f.runID), "run.json"))
@@ -424,12 +428,41 @@ func assertCascadeCleanupReport(t *testing.T, code int, stdout, stderr, summary 
 	if code != 1 || !found || !strings.Contains(stdout, prefix) ||
 		strings.Contains(stdout+stderr, "push failed") || strings.Contains(stdout+stderr, "— stopped") ||
 		strings.Contains(stdout+stderr, "— shipped") || strings.Contains(stderr, "cleanup failed") {
-		t.Fatalf("cleanup outcome: %d\n%s\n%s", code, stdout, stderr)
+		t.Fatalf("cleanup outcome: %d\n%s\n%s", code, collapseSpaces(stdout), collapseSpaces(stderr))
 	}
 	for _, want := range detail {
 		if !strings.Contains(report, want) {
-			t.Errorf("cleanup report missing %q: %s", want, report)
+			t.Errorf("cleanup report missing %q: %s", want, collapseSpaces(report))
 		}
 	}
-	t.Log(summary + "\n" + strings.TrimSpace(report))
+	t.Log(summary + "\n" + collapseSpaces(strings.TrimSpace(report)))
+}
+
+// teardownPadding is what the stopped-worker hook's printf leaves after the
+// cleanup supervisor cancels it at its 2 MiB output limit.
+var teardownPadding = strings.Repeat(" ", 2<<20)
+
+// assertTeardownPadding proves the terminal release hands teardown hook
+// output to the command's own writers, on the stream the hook wrote it to,
+// rather than to the process streams around them.
+func assertTeardownPadding(t *testing.T, stdout, stderr string) {
+	t.Helper()
+	if !strings.Contains(stdout, teardownPadding) {
+		t.Errorf("command stdout lacks the teardown hook's %d-byte padding: %s", len(teardownPadding), collapseSpaces(stdout))
+	}
+	if strings.Contains(stderr, teardownPadding) {
+		t.Errorf("teardown hook stdout reached the command's stderr: %s", collapseSpaces(stderr))
+	}
+}
+
+// longSpaceRun matches a run of spaces longer than any line this suite
+// formats on purpose.
+var longSpaceRun = regexp.MustCompile(` {81,}`)
+
+// collapseSpaces replaces each long run of spaces with a [N spaces] marker,
+// so a failure message quoting a command's output stays readable.
+func collapseSpaces(s string) string {
+	return longSpaceRun.ReplaceAllStringFunc(s, func(run string) string {
+		return fmt.Sprintf("[%d spaces]", len(run))
+	})
 }

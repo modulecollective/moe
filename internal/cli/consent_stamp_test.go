@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,7 +145,7 @@ func TestCloseStampsConsentOnlyInsideAWalk(t *testing.T) {
 			}
 			var errb bytes.Buffer
 			if err := closeRunInProcess(root, "sdlc", reg.subject, reg.cleanup,
-				"tele", "close-me", &errb); err != nil {
+				"tele", "close-me", io.Discard, &errb); err != nil {
 				t.Fatalf("close: %v stderr=%q", err, errb.String())
 			}
 			tip, err := git.HEAD(root)

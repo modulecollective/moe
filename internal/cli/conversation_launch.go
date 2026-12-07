@@ -170,7 +170,7 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 			moePrintf(stderr, "%v\n", err)
 			return 1
 		}
-		if err := closeRunPreparedOwned(heldRun(root, projectID, runID), root, workflow, registration.subject, registration.cleanup, nil, nil, projectID, runID, stderr, origin); err != nil {
+		if err := closeRunPreparedOwned(heldRun(root, projectID, runID), root, workflow, registration.subject, registration.cleanup, nil, nil, projectID, runID, stdout, stderr, origin); err != nil {
 			moePrintf(stderr, "%v\n", err)
 			return 1
 		}

@@ -236,7 +236,7 @@ func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, 
 	return result
 }
 
-func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteGate) error {
+func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteGate, stdout, stderr io.Writer) error {
 	if h == nil || !h.Owns(h.Root, md.Project, md.ID) {
 		return errors.New("workspace release requires held run ownership")
 	}
@@ -245,7 +245,7 @@ func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteG
 	} else if err != nil {
 		return err
 	}
-	result := disposeClone(h, gate, true, false, "terminal", time.Now().UTC(), os.Stdout, os.Stderr)
+	result := disposeClone(h, gate, true, false, "terminal", time.Now().UTC(), stdout, stderr)
 	gc := fmt.Sprintf("`moe clone gc --apply %s/%s`", md.Project, md.ID)
 	if hold, ok := errors.AsType[*clonereclaim.HoldError](result.cause); ok && hold.StoppedWorkerRecovery {
 		key := md.Project + "/" + md.ID
@@ -264,7 +264,7 @@ func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteG
 	}
 	if result.Outcome == "held" && result.Reason != "already_absent" {
 		if result.Reason == "terminal_history_unproven" {
-			fmt.Fprintf(os.Stderr, "retained clone %s: %s; inspect with `moe clone gc %s/%s`\n", result.Path, result.Reason, md.Project, md.ID)
+			fmt.Fprintf(stderr, "retained clone %s: %s; inspect with `moe clone gc %s/%s`\n", result.Path, result.Reason, md.Project, md.ID)
 			return nil
 		}
 		return &clonereclaim.HoldError{Reason: result.Reason + ": " + result.Detail, Receipt: result.Receipt}

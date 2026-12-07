@@ -121,7 +121,7 @@ func TestServeContinuationEligibility(t *testing.T) {
 			}
 			gittest.Run(t, root, "add", "-A")
 			gittest.Commit(t, root, "record conversation")
-			srv, err := serve.New(serveOptions(root, io.Discard))
+			srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 			if err != nil {
 				t.Fatal(err)
 			}

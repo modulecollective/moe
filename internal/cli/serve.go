@@ -97,7 +97,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
-	opts := serveOptions(root, stderr)
+	opts := serveOptions(root, stdout, stderr)
 	opts.MoeBin = bin
 	opts.Addr = *addr
 	opts.Port = *port
@@ -133,7 +133,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 // security fields (Addr, Port, Dynamic, NotifyURL) are the caller's to
 // set — they come from flags and env in runServe, and from the test
 // directly in tests.
-func serveOptions(root string, stderr io.Writer) serve.Options {
+func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 	return serve.Options{
 		ConversationCatalog: mustCommandCatalog(root),
 		ConversationWorker: func(ctx context.Context, x conversation.Execution, emit func(string, any) error) (conversation.WorkerResult, error) {
@@ -256,10 +256,11 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 		// (subject, cleanup) pair `moe <workflow> close` registered —
 		// so the in-process path and the CLI verb stay one pipeline.
 		// The close's stderr is serve's own log: nothing left on that
-		// path prompts, and the one thing it writes — the advisory for
-		// a canvas that claimed a followup it never filed — is a
-		// dropped thread. A close from the web must not be the quiet
-		// one, so the writer goes to the log, not to io.Discard.
+		// path prompts, and what it writes — the advisory for a canvas
+		// that claimed a followup it never filed, the release's
+		// notices — is a dropped thread if lost. A close from the web
+		// must not be the quiet one, so the writer goes to the log, not
+		// to io.Discard. Teardown hook stdout goes to serve's stdout.
 		CloseRun: func(project, runID string, journalWrite func(func() error) error) (err error) {
 			// A direct acquisition, never a borrow from the CLI's
 			// invocation table: two requests in this one process must
@@ -282,12 +283,12 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 					"workflow %s has no close pipeline", md.Workflow)}
 			}
 			return closeRunPreparedOwned(h, root, md.Workflow, reg.subject,
-				func(_ string, md *run.Metadata) error {
+				func(_ string, md *run.Metadata, stdout, stderr io.Writer) error {
 					if reg.cleanup == nil {
 						return nil
 					}
-					return releaseRunWorkspace(h, md, journalWrite)
-				}, nil, journalWrite, project, runID, stderr)
+					return releaseRunWorkspace(h, md, journalWrite, stdout, stderr)
+				}, nil, journalWrite, project, runID, stdout, stderr)
 		},
 		// The workflow registries are init-time static, so the serve UI
 		// declarations cross the seam as a lookup plus a precomputed

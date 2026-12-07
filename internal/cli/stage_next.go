@@ -1243,7 +1243,7 @@ func closeNominatedRun(root string, md *run.Metadata, stage string, stdout, stde
 		return cascadeStepResult{stage: "close", code: 1}
 	}
 	moePrintf(stdout, "%s nominated close: the run is moot — closing it.\n", stage)
-	if err := closeRunInProcess(root, md.Workflow, reg.subject, reg.cleanup, md.Project, md.ID, stderr); err != nil {
+	if err := closeRunInProcess(root, md.Workflow, reg.subject, reg.cleanup, md.Project, md.ID, stdout, stderr); err != nil {
 		return nominatedCloseFailure(md, err, stderr)
 	}
 	moePrintf(stdout, "closed %s %s/%s\n", md.Workflow, md.Project, md.ID)

@@ -139,16 +139,16 @@ func resolveRunWorkspacePath(root string, md *run.Metadata) (string, error) {
 // this is called, so any failure is logged and the claim is still
 // released. The operator can recover by hand with `moe workspace
 // shell` and a manual `git checkout <default> && git pull`.
-func releaseRunWorkspace(h *runowner.Handle, md *run.Metadata, gate journalWriteGate) error {
+func releaseRunWorkspace(h *runowner.Handle, md *run.Metadata, gate journalWriteGate, stdout, stderr io.Writer) error {
 	if h == nil || !h.Owns(h.Root, md.Project, md.ID) {
 		return fmt.Errorf("workspace release requires held run ownership")
 	}
 	root := h.Root
 	if md.Workspace == "" {
 		if sandbox.Exists(root, md.Project, md.ID) {
-			pinRunReview(root, md, sandbox.Path(root, md.Project, md.ID))
+			pinRunReview(root, md, sandbox.Path(root, md.Project, md.ID), stderr)
 		}
-		return releasePerRunClone(h, md, gate)
+		return releasePerRunClone(h, md, gate, stdout, stderr)
 	}
 	if err := clonereclaim.CheckRunRecovery(h); err != nil {
 		return err
@@ -158,14 +158,14 @@ func releaseRunWorkspace(h *runowner.Handle, md *run.Metadata, gate journalWrite
 		return err
 	}
 	if workspace.Exists(root, md.Project, md.Workspace) {
-		pinRunReview(root, md, workspace.Path(root, md.Project, md.Workspace))
+		pinRunReview(root, md, workspace.Path(root, md.Project, md.Workspace), stderr)
 		if defaultBranch, err := defaultBranchForProject(root, md.Project); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: reposition workspace: %v\n", err)
+			fmt.Fprintf(stderr, "warning: reposition workspace: %v\n", err)
 		} else {
 			wp := workspace.Path(root, md.Project, md.Workspace)
 			runBranch := branchPrefix + md.ID
 			if err := workspace.ResetToDefault(wp, defaultBranch, runBranch); err != nil {
-				fmt.Fprintf(os.Stderr, "warning: reposition workspace: %v\n", err)
+				fmt.Fprintf(stderr, "warning: reposition workspace: %v\n", err)
 			}
 		}
 	}
@@ -179,17 +179,17 @@ func releaseRunWorkspace(h *runowner.Handle, md *run.Metadata, gate journalWrite
 // again before the tree goes. A branch with nothing past its base pins
 // nothing and keeps earlier pins. A failure warns and is not returned:
 // every caller is the last step of an act that has already landed.
-func pinRunReview(root string, md *run.Metadata, tree string) {
+func pinRunReview(root string, md *run.Metadata, tree string, stderr io.Writer) {
 	defaultBranch, err := defaultBranchForProject(root, md.Project)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: pin %s/%s's review: %v\n", md.Project, md.ID, err)
+		fmt.Fprintf(stderr, "warning: pin %s/%s's review: %v\n", md.Project, md.ID, err)
 		return
 	}
 	src := rundiff.Source{Dir: tree, Branch: branchPrefix + md.ID, Default: defaultBranch,
 		Canonical: filepath.Join(root, project.SubmoduleDir(md.Project))}
 	_, err = rundiff.PinFinal(src, md.ID)
 	if err != nil && !errors.Is(err, rundiff.ErrNoTree) && !errors.Is(err, rundiff.ErrNoBranch) {
-		fmt.Fprintf(os.Stderr, "warning: pin %s/%s's review: %v\n", md.Project, md.ID, err)
+		fmt.Fprintf(stderr, "warning: pin %s/%s's review: %v\n", md.Project, md.ID, err)
 	}
 }
 

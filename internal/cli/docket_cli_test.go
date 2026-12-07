@@ -118,7 +118,7 @@ func TestConversationCatalogCarriesTheDocketVerbs(t *testing.T) {
 func TestDocketMembershipViaWebAndChat(t *testing.T) {
 	root := walkBoard(t)
 	const ref = "moe/a"
-	srv, err := serve.New(serveOptions(root, io.Discard))
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

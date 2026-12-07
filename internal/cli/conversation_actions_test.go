@@ -22,7 +22,7 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 	for _, kind := range []string{"note_run", "note_answers", "open_idea", "no_effect"} {
 		t.Run(kind, func(t *testing.T) {
 			root := conversationContextFixture(t)
-			opts := serveOptions(root, io.Discard)
+			opts := serveOptions(root, io.Discard, io.Discard)
 			name, target := kind, "tele/work"
 			args := map[string]string{"project": "tele", "run": "work", "text": "Keep the original API."}
 			wantState, wantRef := "pending delivery", "tele/work#1"
@@ -190,7 +190,7 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 
 func TestConversationIdeaScopeAndExactQuestionGuards(t *testing.T) {
 	root := conversationContextFixture(t)
-	opts := serveOptions(root, io.Discard)
+	opts := serveOptions(root, io.Discard, io.Discard)
 	for _, scope := range []string{"plain"} {
 		a := conversation.Action{Kind: "open_idea", Target: "tele/" + scope, Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": scope, "body": "# Original body"})}
 		origin := &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: scope}

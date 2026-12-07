@@ -102,7 +102,7 @@ func TestProjectStylesheetStageAdmissions(t *testing.T) {
 	gittest.WriteAndCommit(t, root, docket.FileName, "tele/ride\n", "docket the ride")
 	turn("tele/ride", "design", "codex", "design-x", blocked, "docket", "ride")
 
-	server, err := serve.New(serveOptions(root, io.Discard))
+	server, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

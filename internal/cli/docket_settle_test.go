@@ -377,7 +377,7 @@ func TestServeCloseDropsDocketEntry(t *testing.T) {
 	docketAround(t, root, "tele/web-close")
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
-	srv, err := serve.New(serveOptions(root, io.Discard))
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

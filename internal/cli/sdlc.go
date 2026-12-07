@@ -253,7 +253,7 @@ func persistSDLCStageWorkspace(verb, stage, projectID, runID, name string, stdou
 	// The binding is durable; a failed release leaves a stale hold that
 	// `moe workspace release` (or removing the clone) clears.
 	if old != nil {
-		if err := releaseRunWorkspace(heldRun(root, projectID, runID), old, nil); err != nil {
+		if err := releaseRunWorkspace(heldRun(root, projectID, runID), old, nil, stdout, stderr); err != nil {
 			moePrintf(stderr, "warning: release previous working tree: %v\n", err)
 		}
 	}

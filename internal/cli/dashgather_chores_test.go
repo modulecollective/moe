@@ -151,7 +151,7 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 	}
 	// Use the same callbacks as moe serve, including its real GatherChore and
 	// GatherRunRow paths; no listener or heartbeat is started.
-	s, err := serve.New(serveOptions(root, io.Discard))
+	s, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

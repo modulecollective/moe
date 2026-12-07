@@ -22,7 +22,7 @@ func choreServer(t *testing.T, cooldown string) (root string, h http.Handler, cl
 	root = seedChoreRootWith(t, cooldown)
 	claudeRan = filepath.Join(t.TempDir(), "claude-ran")
 	fakeClaudeOnPath(t, "#!/bin/sh\ntouch '"+claudeRan+"'\n")
-	srv, err := serve.New(serveOptions(root, io.Discard))
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

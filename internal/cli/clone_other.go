@@ -36,7 +36,7 @@ func runCloneRecover(args []string, stdout, stderr io.Writer) int {
 	moePrintln(stderr, "clone recovery requires the verified Linux host view")
 	return 1
 }
-func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteGate) error {
+func releasePerRunClone(h *runowner.Handle, md *run.Metadata, gate journalWriteGate, stdout, stderr io.Writer) error {
 	return errors.New("unattended clone cleanup requires verified Linux confinement; clone retained")
 }
 func ensureRunClone(h *runowner.Handle) (string, error) {

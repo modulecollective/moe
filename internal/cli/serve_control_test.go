@@ -35,7 +35,7 @@ func testServeLiveControlRevision(t *testing.T, status string) {
 	const page = "/run/" + key
 	root := seedCloseFixture(t, project, slug, sdlcWorkflow, status)
 	path := filepath.Join(root, runcontrol.Path(project, slug))
-	srv, err := serve.New(serveOptions(root, io.Discard))
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

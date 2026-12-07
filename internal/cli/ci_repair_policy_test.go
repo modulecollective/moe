@@ -269,7 +269,7 @@ func noteForRepair(t *testing.T, root, text string) int {
 
 func assertRepairBoard(t *testing.T, root, key, label, pr string) {
 	t.Helper()
-	s, err := serve.New(serveOptions(root, io.Discard))
+	s, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

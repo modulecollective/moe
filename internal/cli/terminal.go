@@ -43,7 +43,7 @@ func enterTerminal(root string, md *run.Metadata, newStatus string, tr *trailers
 // Harvest may commit child ideas. Stage this run's own journal preparation
 // afterward so a child commit cannot accidentally carry the parent's stamp or
 // proposed stylesheet before its terminal transaction succeeds.
-func enterTerminalPrepared(root string, md *run.Metadata, newStatus string, prepare closeCleanup, tr *trailers.Block) ([]string, error) {
+func enterTerminalPrepared(root string, md *run.Metadata, newStatus string, prepare closePrepare, tr *trailers.Block) ([]string, error) {
 	if err := checkTerminalStatus(newStatus); err != nil {
 		return nil, err
 	}

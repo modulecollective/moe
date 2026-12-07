@@ -258,7 +258,7 @@ func TestWebDashShowsCIFailed(t *testing.T) {
 	seedPushedPR(t, root)
 	seedServeSnapshot(t, root, time.Now().Add(-time.Minute),
 		serve.PRState{Run: "tele/fix-it", PR: "https://example.com/pr/42", CI: serve.PRCIFailed})
-	s, err := serve.New(serveOptions(root, &bytes.Buffer{}))
+	s, err := serve.New(serveOptions(root, io.Discard, &bytes.Buffer{}))
 	if err != nil {
 		t.Fatal(err)
 	}

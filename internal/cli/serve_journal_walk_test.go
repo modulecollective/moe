@@ -30,7 +30,7 @@ func TestServePagesAfterACommitReadOnlyTheNewRange(t *testing.T) {
 	if _, err := input.Add(root, "moe", "slow", "An earlier note."); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := serve.New(serveOptions(root, io.Discard))
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

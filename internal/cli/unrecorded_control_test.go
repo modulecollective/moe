@@ -303,7 +303,7 @@ func TestLocalReceiptEvidenceEdges(t *testing.T) {
 // control POST redirects to.
 func TestServeShowsOwedOutcomeThroughRealWiring(t *testing.T) {
 	root, _, _, _, _ := owedFinishFixture(t)
-	srv, err := serve.New(serveOptions(root, io.Discard))
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -265,7 +265,7 @@ func TestCloseCleanupRefusalReportsTheTerminalEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	failure := refusal.Mark(errors.New("resources are still claimed"))
-	tool := closeRunOperation("idea", "Close idea %s/%s", func(string, *run.Metadata) error { return failure })(root)
+	tool := closeRunOperation("idea", "Close idea %s/%s", func(string, *run.Metadata, io.Writer, io.Writer) error { return failure })(root)
 	a := conversation.Action{Target: "tele/idea", Arguments: contextRequest(t, runTargetRequest{"tele", "idea"})}
 	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: "close"}
 	got, err := tool.Apply(t.Context(), a, origin)

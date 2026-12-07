@@ -67,7 +67,7 @@ func applyProposedStylesheet(root string, md *run.Metadata) (string, error) {
 // applied file. The returned restore puts the root file back when the
 // close fails: left applied, it would both wedge every later close on
 // the repo-wide dirty gate and steer every turn on the box.
-func stylesheetClosePreparation() (closeCleanup, func(root string)) {
+func stylesheetClosePreparation() (closePrepare, func(root string)) {
 	var prior []byte
 	var hadPrior, applied bool
 	prepare := func(root string, md *run.Metadata) error {

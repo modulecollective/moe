@@ -4,6 +4,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -50,5 +51,5 @@ func releaseTestRunWorkspace(t *testing.T, root string, md *run.Metadata) error 
 		return err
 	}
 	defer h.Release()
-	return releaseRunWorkspace(h, md, nil)
+	return releaseRunWorkspace(h, md, nil, io.Discard, io.Discard)
 }

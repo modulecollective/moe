@@ -31,8 +31,13 @@ import (
 func isCaptureWorkflow(workflow string) bool { return dash.IsCapture(workflow) }
 
 // closeCleanup runs workflow-specific teardown after the terminal commit,
-// outside repolock while the caller still owns the run.
-type closeCleanup func(root string, md *run.Metadata) error
+// outside repolock while the caller still owns the run. Teardown hook
+// output and the release's notices go to the close command's writers.
+type closeCleanup func(root string, md *run.Metadata, stdout, stderr io.Writer) error
+
+// closePrepare stages journal content inside the close's lock window,
+// before the terminal flip. It writes nothing to a stream.
+type closePrepare func(root string, md *run.Metadata) error
 
 type terminalCleanupError struct {
 	Project, Run, Status string
@@ -169,7 +174,7 @@ func runClose(workflow, subject string, cleanup closeCleanup, args []string, std
 	}
 	defer releaseRun()
 
-	if err := closeRunInProcess(root, workflow, subject, cleanup, projectID, runID, stderr); err != nil {
+	if err := closeRunInProcess(root, workflow, subject, cleanup, projectID, runID, stdout, stderr); err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
@@ -187,21 +192,21 @@ func runClose(workflow, subject string, cleanup closeCleanup, args []string, std
 // back as *runopen.NotClosableError so serve can answer 409; the
 // canvas-empty gate and any IO/commit failure come back as plain errors
 // (serve answers 500).
-func closeRunInProcess(root, workflow, subject string, cleanup closeCleanup, projectID, runID string, stderr io.Writer, extraTrailers ...trailers.Block) error {
-	return closeRunPrepared(root, workflow, subject, cleanup, nil, projectID, runID, stderr, extraTrailers...)
+func closeRunInProcess(root, workflow, subject string, cleanup closeCleanup, projectID, runID string, stdout, stderr io.Writer, extraTrailers ...trailers.Block) error {
+	return closeRunPrepared(root, workflow, subject, cleanup, nil, projectID, runID, stdout, stderr, extraTrailers...)
 }
 
 // prepare contributes journal content (the stylesheet stamp), never resource cleanup.
-func closeRunPrepared(root, workflow, subject string, cleanup, prepare closeCleanup, projectID, runID string, stderr io.Writer, extraTrailers ...trailers.Block) error {
+func closeRunPrepared(root, workflow, subject string, cleanup closeCleanup, prepare closePrepare, projectID, runID string, stdout, stderr io.Writer, extraTrailers ...trailers.Block) error {
 	release, err := ownRun(root, projectID, runID, false)
 	if err != nil {
 		return err
 	}
 	defer release()
-	return closeRunPreparedOwned(heldRun(root, projectID, runID), root, workflow, subject, cleanup, prepare, nil, projectID, runID, stderr, extraTrailers...)
+	return closeRunPreparedOwned(heldRun(root, projectID, runID), root, workflow, subject, cleanup, prepare, nil, projectID, runID, stdout, stderr, extraTrailers...)
 }
 
-func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject string, cleanup, prepare closeCleanup, journalWrite journalWriteGate, projectID, runID string, stderr io.Writer, extraTrailers ...trailers.Block) error {
+func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject string, cleanup closeCleanup, prepare closePrepare, journalWrite journalWriteGate, projectID, runID string, stdout, stderr io.Writer, extraTrailers ...trailers.Block) error {
 	if owner == nil || !owner.Owns(root, projectID, runID) {
 		return fmt.Errorf("close requires held run ownership")
 	}
@@ -341,7 +346,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 		return err
 	}
 	if cleanup != nil {
-		if err := cleanup(root, md); err != nil {
+		if err := cleanup(root, md, stdout, stderr); err != nil {
 			return newTerminalCleanupError(root, md, err)
 		}
 	}
@@ -369,8 +374,8 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 // abandoned before the first source stage) is a no-op either way.
 //
 // Used by staged-workflow closes.
-func releaseWorkspaceCleanup(root string, md *run.Metadata) error {
-	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md, nil); err != nil {
+func releaseWorkspaceCleanup(root string, md *run.Metadata, stdout, stderr io.Writer) error {
+	if err := releaseRunWorkspace(heldRun(root, md.Project, md.ID), md, nil, stdout, stderr); err != nil {
 		return fmt.Errorf("release workspace: %w", err)
 	}
 	return nil

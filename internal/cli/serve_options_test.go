@@ -29,7 +29,7 @@ import (
 func TestServeOptionsRendersRealWiring(t *testing.T) {
 	root := seedChoreRoot(t)
 
-	srv, err := serve.New(serveOptions(root, io.Discard))
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatalf("serve.New: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 		t.Fatalf("the CLI listing should keep the walk's reasons: %d\n%s", code, list.String())
 	}
 
-	srv, err := serve.New(serveOptions(root, io.Discard))
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestServeCloseWarnsUnverifiedFollowupClaim(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var logbuf bytes.Buffer
-	srv, err := serve.New(serveOptions(root, &logbuf))
+	srv, err := serve.New(serveOptions(root, io.Discard, &logbuf))
 	if err != nil {
 		t.Fatalf("serve.New: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestServeCloseRefusesOwnedRun(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var logbuf bytes.Buffer
-	srv, err := serve.New(serveOptions(root, &logbuf))
+	srv, err := serve.New(serveOptions(root, io.Discard, &logbuf))
 	if err != nil {
 		t.Fatalf("serve.New: %v", err)
 	}

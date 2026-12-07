@@ -133,7 +133,7 @@ fi
 
 func reconcileConversationLaunch(t *testing.T, store *conversation.Store) conversation.RecoveryMessage {
 	t.Helper()
-	opts := serveOptions(store.Root, io.Discard)
+	opts := serveOptions(store.Root, io.Discard, io.Discard)
 	coordinator, err := conversation.NewCoordinator(store.Root, conversation.CoordinatorOptions{
 		Worker: opts.ConversationWorker, Catalog: opts.ConversationCatalog,
 	})
@@ -544,7 +544,7 @@ func TestConversationStartLostLaunchIntentRecoversCreationWithoutDispatch(t *tes
 		t.Fatal(err)
 	}
 	gittest.Run(t, root, "config", "core.hooksPath", hooks)
-	opts := serveOptions(root, io.Discard)
+	opts := serveOptions(root, io.Discard, io.Discard)
 	if _, err := testTool(opts.ConversationCatalog, "start_run").Apply(context.Background(), a, origin); err == nil {
 		t.Fatal("launch intent failure hidden")
 	}
@@ -760,7 +760,7 @@ func TestConversationStartUnavailableIdeasAreRefusedWithinReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := serveOptions(root, io.Discard)
+	opts := serveOptions(root, io.Discard, io.Discard)
 	reply := make(chan error, 1)
 	var c *conversation.Coordinator
 	c, err = conversation.NewCoordinator(root, conversation.CoordinatorOptions{

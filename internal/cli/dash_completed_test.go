@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -40,7 +41,7 @@ func TestCompletedChildVisibleAcrossDashSurfaces(t *testing.T) {
 			t.Fatalf("%v: child must be listed first, flat, with lineage, among all 8:\n%s", args, out.String())
 		}
 	}
-	s, err := serve.New(serveOptions(root, &bytes.Buffer{}))
+	s, err := serve.New(serveOptions(root, io.Discard, &bytes.Buffer{}))
 	if err != nil {
 		t.Fatal(err)
 	}
