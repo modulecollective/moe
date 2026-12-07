@@ -119,8 +119,10 @@ func resolveRunWorkspacePath(root string, md *run.Metadata) (string, error) {
 
 // releaseRunWorkspace uses the caller's run ownership. It first pins
 // what the run branch ends with in the canonical repository
-// (pinRunReview). Private clones use
-// the same terminal teardown and removal transaction as clone gc.
+// (pinRunReview), replacing the last push's pins when commits came after
+// it and keeping them when the branch has nothing past its base. Private
+// clones use the same terminal teardown and removal transaction as clone
+// gc.
 // Named workspaces park on the project's default branch, delete the local run
 // branch and release the claim. Their directory and dev-env remain warm until
 // explicit workspace refresh or removal.
@@ -172,10 +174,11 @@ func releaseRunWorkspace(h *runowner.Handle, md *run.Metadata, gate journalWrite
 
 // pinRunReview pins what the run branch in tree ends with, its tip and
 // its base, in the project's canonical repository (rundiff.PinFinal), so
-// build's Diff and a merged run's push Diff outlive the tree. A branch
-// with nothing past its base pins nothing and keeps earlier pins. A
-// failure warns and is not returned: every caller is the last step of an
-// act that has already landed.
+// build's Diff and a merged run's push Diff outlive the tree. Push calls
+// it once the run branch reaches the remote, and releaseRunWorkspace
+// again before the tree goes. A branch with nothing past its base pins
+// nothing and keeps earlier pins. A failure warns and is not returned:
+// every caller is the last step of an act that has already landed.
 func pinRunReview(root string, md *run.Metadata, tree string) {
 	defaultBranch, err := defaultBranchForProject(root, md.Project)
 	if err != nil {

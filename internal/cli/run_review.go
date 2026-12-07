@@ -166,7 +166,7 @@ func readRunReview(ctx context.Context, root string, q reviewRequest) (reviewRec
 		r.Page = page(wf.DiffStage(), "")
 		rec.Final = &r
 	} else {
-		rec.Missing = append(rec.Missing, "final: not pinned; the source tree has not been released since MoE kept a run's diff")
+		rec.Missing = append(rec.Missing, "final: not pinned; the run has not been pushed or its source tree released since MoE kept a run's diff")
 	}
 
 	if err := ctx.Err(); err != nil {

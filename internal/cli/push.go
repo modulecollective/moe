@@ -515,6 +515,13 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			}
 			return pushErrorCode(err), nil
 		}
+		// Pin the run's review now that the branch is on the remote and
+		// its base still reads as one. Both routes later move the clone's
+		// origin/<default> to or past the tip — the merge route's
+		// ff-push, or a stage-open freshen after a PR merged as a merge
+		// commit — and from then on the branch has nothing past its base,
+		// so the release keeps these pins instead of taking its own.
+		pinRunReview(root, md, clonePath)
 
 		if openPR {
 			if pushInterrupted(ctx, stderr) {
@@ -1010,10 +1017,6 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 	if pushInterrupted(ctx, stderr) {
 		return exitInterrupted, nil
 	}
-	// Pin the run's review while its base still reads as one: the
-	// ff-push moves the clone's origin/<default> to the tip, after which
-	// the release finds nothing past the base and keeps these pins.
-	pinRunReview(root, md, clonePath)
 	moePrintf(stdout, "fast-forwarding %s to %s on %s...\n", pj.DefaultBranch, branch, pj.Remote)
 	if err := remoteGit.FastForwardToDefault(clonePath, branch, pj.DefaultBranch, stdout, stderr); err != nil {
 		moePrintf(stderr, "%v\n", err)

@@ -51,6 +51,8 @@ func TestPushPRRecordsShippedHeadOnFirstPushAndUpdates(t *testing.T) {
 	if head, url, consent := mustPRHeadIndex(t, f.root, key); head != f.tipSHA || url != f.url || consent != "dynamic" {
 		t.Fatalf("after first push: head=%s url=%s consent=%s", head, url, consent)
 	}
+	base := f.originHead()
+	f.assertReviewPins(base, f.tipSHA)
 
 	defer withRideMode(rideNone)()
 	next := f.commitToClone(t, "second.txt")
@@ -71,6 +73,8 @@ func TestPushPRRecordsShippedHeadOnFirstPushAndUpdates(t *testing.T) {
 	if head, url, consent := mustPRHeadIndex(t, f.root, key); head != next || url != f.url || consent != "dynamic" {
 		t.Fatalf("after update: head=%s url=%s consent=%s (URL and push consent must not move)", head, url, consent)
 	}
+	// Each push replaces the pins with the head it shipped.
+	f.assertReviewPins(base, next)
 
 	before := gittest.HeadSHA(t, f.root)
 	if _, stderr, code := f.pushPR(t); code != 0 {

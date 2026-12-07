@@ -1041,6 +1041,72 @@ func TestPushPRPathOpensPRAndKeepsSandbox(t *testing.T) {
 	if !strings.Contains(stdout, "opened PR: https://github.com/owner/repo/pull/99") {
 		t.Fatalf("expected PR URL in stdout, got:\n%s", stdout)
 	}
+	// The push pins the run's review: final is the head that reached
+	// origin, base the default tip it sat on.
+	if got := gittest.Output(t, f.origin, "rev-parse", f.branch); got != f.tipSHA {
+		t.Fatalf("origin %s = %s, want %s", f.branch, got, f.tipSHA)
+	}
+	f.assertReviewPins(mainBefore, f.tipSHA)
+}
+
+// TestPushPRPinsSurviveMergeCommitBeforeSync is the sequence the PR
+// route's pin exists for: the PR merges on the remote as a merge commit,
+// a stage opened before `moe sync` freshens the branch onto the merge,
+// and the release then finds nothing past the base. The pins the push
+// took still name the pushed head and its base, and the push Diff's
+// range from them is exact.
+func TestPushPRPinsSurviveMergeCommitBeforeSync(t *testing.T) {
+	f := newPushFixture(t)
+	const fakeRemote = "https://github.com/owner/repo.git"
+	addInsteadOfRewrite(t, fakeRemote, f.origin)
+	writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
+		`{"id":"`+f.projectID+`","submodule":"projects/`+f.projectID+`/src","remote":"`+fakeRemote+`","default_branch":"main"}`+"\n")
+	gittest.Run(t, f.root, "add", filepath.Join("projects", f.projectID, "project.json"))
+	gittest.Run(t, f.root, "commit", "-m", "use GitHub-shaped remote for --pr test")
+	fakeGh(t, nil)
+	stubSynthesisWritesCanvas(t, f.root, f.projectID, f.runID,
+		"# Push\n\n## PR body\n\nSynthesized body for review.\n\n## Ship readiness\n\nGreen.\n")
+
+	base := f.originHead()
+	if stdout, stderr, code := f.runInRoot("sdlc", "push", "--pr", f.projectID+"/"+f.runID); code != 0 {
+		t.Fatalf("exit=%d\nstdout=%s\nstderr=%s", code, stdout, stderr)
+	}
+
+	// GitHub merges the PR with a merge commit; main moves past the run.
+	work := t.TempDir()
+	gittest.Run(t, "", "clone", "-b", "main", f.origin, work)
+	gittest.Run(t, work, "merge", "--no-ff", "-m", "Merge pull request #99", "origin/"+f.branch)
+	gittest.Run(t, work, "push", "origin", "main")
+	merge := gittest.HeadSHA(t, work)
+
+	// A stage opened before sync freshens the branch onto the merge.
+	freshenRunBranch(f.clonePath, f.branch, "main")
+	if got := gittest.Output(t, f.clonePath, "rev-parse", f.branch); got != merge {
+		t.Fatalf("freshen left %s at %s, want the merge %s", f.branch, got, merge)
+	}
+
+	// Sync reconciles the merged PR and releases the tree.
+	md := f.reloadRun()
+	md.Status = run.StatusMerged
+	if err := run.Save(f.root, md); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, f.root, "add", run.Dir(f.projectID, f.runID))
+	gittest.Run(t, f.root, "commit", "-q", "-m", "merged\n\nMoE-Project: "+f.projectID+"\nMoE-Run: "+f.runID+"\nMoE-Workflow: sdlc\n")
+	if err := releaseTestRunWorkspace(t, f.root, md); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	f.assertReviewPins(base, f.tipSHA)
+
+	canonical := filepath.Join(f.root, project.SubmoduleDir(f.projectID))
+	gittest.Run(t, canonical, "fetch", f.origin, "main")
+	got, err := rundiff.ShippedRange(canonical, merge, f.tipSHA, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (rundiff.Shipped{Base: base, Head: merge, Exact: true}); got != want {
+		t.Fatalf("shipped range = %+v, want %+v", got, want)
+	}
 }
 
 // TestPushPRPathSynthesizesBeforeExistingPR pins the re-run behavior:
