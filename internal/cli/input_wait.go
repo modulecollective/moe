@@ -45,8 +45,9 @@ type inputWaiter struct {
 	root, workRoot string
 	md             *run.Metadata
 	docID          string
-	// skip holds entries already handed over and not yet stamped, so a
-	// waiter does not hand them over twice.
+	// skip holds entries the session already has and this waiter must not
+	// hand over again: those the stage prompt carried, which only the
+	// turn's settle stamps, and those handed over and not yet stamped.
 	skip []int
 }
 
@@ -109,20 +110,23 @@ func (w *inputWaiter) Handed(ids []int) error {
 }
 
 // inputWaitDir is a session's waiter state under the canonical root's
-// .moe/: the hand-over record and the one-waiter marker.
+// .moe/: the prompt's entries, the hand-over record and the one-waiter
+// marker.
 func inputWaitDir(root, projectID, runID, docID string) string {
 	return filepath.Join(root, ".moe", "input-wait", projectID, runID, docID)
 }
 
 const (
+	promptFile = "prompt.json"
 	handedFile = "handed.json"
 	waiterFile = "waiter.pid"
 )
 
 // primeInputWait resets a session's waiter state before launch and
-// records the entries the stage prompt itself carries as handed over:
-// the first stop proves the session received them, so the first arm
-// stamps them, and a waiter never hands them over a second time.
+// records the entries the stage prompt itself carries, apart from the
+// hand-over record. A waiter skips them and never stamps them: they stay
+// pending until the turn settles, which stamps them only on success, so
+// a failed or interrupted turn redelivers them.
 func primeInputWait(dir string, rendered []int) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return err
@@ -130,10 +134,12 @@ func primeInputWait(dir string, rendered []int) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return writeHanded(dir, rendered)
+	return writeIDs(dir, promptFile, rendered)
 }
 
-func writeHanded(dir string, ids []int) error {
+// writeIDs atomically records a list of entry IDs as the named file in a
+// session's waiter state.
+func writeIDs(dir, name string, ids []int) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -141,15 +147,16 @@ func writeHanded(dir string, ids []int) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, handedFile+".tmp")
+	tmp := filepath.Join(dir, name+".tmp")
 	if err := os.WriteFile(tmp, body, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(dir, handedFile))
+	return os.Rename(tmp, filepath.Join(dir, name))
 }
 
-func readHanded(dir string) ([]int, error) {
-	body, err := os.ReadFile(filepath.Join(dir, handedFile))
+// readIDs reads a list writeIDs recorded; an absent file is an empty list.
+func readIDs(dir, name string) ([]int, error) {
+	body, err := os.ReadFile(filepath.Join(dir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -193,7 +200,7 @@ func waitHookCommand(root, workRoot string, md *run.Metadata, docID string) []st
 }
 
 // runInputWait is the hook: stamp what the previous wake handed over,
-// then wait for pending input and hand it over by exiting 2 with it on
+// skip what the stage prompt carried, then wait for pending input and hand it over by exiting 2 with it on
 // stderr. It exits 0, quietly, when another waiter is alive or the
 // session is gone.
 func runInputWait(args []string, stdout, stderr io.Writer) int {
@@ -262,17 +269,25 @@ func runInputWaitFrom(stdin io.Reader, args []string, stdout, stderr io.Writer) 
 	}
 	defer release()
 	w := &inputWaiter{root: *root, workRoot: workRoot, md: md, docID: *docID}
-	// At a stop the session survived to stop again: what the last wake
-	// handed over reached it. At session start no turn has run, so nothing
-	// is stamped yet.
-	handed, err := readHanded(dir)
+	// The prompt's entries are the session's from launch, and settle's to
+	// stamp: every arm skips them.
+	prompt, err := readIDs(dir, promptFile)
 	if err != nil {
 		moePrintf(stderr, "input wait: %v\n", err)
 		return 1
 	}
+	handed, err := readIDs(dir, handedFile)
+	if err != nil {
+		moePrintf(stderr, "input wait: %v\n", err)
+		return 1
+	}
+	w.skip = prompt
+	// At a stop the session survived to stop again: what the last wake
+	// handed over reached it. At session start no turn has run, so nothing
+	// is stamped yet.
 	if sessionStartEvent(stdin) {
 		// Not yet received: never hand them over a second time.
-		w.skip = handed
+		w.skip = append(w.skip, handed...)
 	} else if len(handed) > 0 {
 		if err := w.Handed(handed); err != nil {
 			moePrintf(stderr, "input wait: mark delivered: %v\n", err)
@@ -292,12 +307,12 @@ func runInputWaitFrom(stdin io.Reader, args []string, stdout, stderr io.Writer) 
 		return 1
 	}
 	// What an earlier arm handed over and nobody has stamped stays recorded.
-	prev, err := readHanded(dir)
+	prev, err := readIDs(dir, handedFile)
 	if err != nil {
 		moePrintf(stderr, "input wait: %v\n", err)
 		return 1
 	}
-	if err := writeHanded(dir, append(prev, ids...)); err != nil {
+	if err := writeIDs(dir, handedFile, append(prev, ids...)); err != nil {
 		moePrintf(stderr, "input wait: %v\n", err)
 		return 1
 	}

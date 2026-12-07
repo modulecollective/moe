@@ -2,8 +2,10 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -78,15 +80,18 @@ func TestInputAddAtAndSend(t *testing.T) {
 }
 
 // The hook waiter: with no primed session it exits 0 and does nothing; a
-// primed one stamps what the prompt carried, waits for pending input,
+// primed one skips what the prompt carried, waits for pending input,
 // hands it over on stderr with exit 2, and the next arm stamps that; a
-// second waiter while one is alive steps aside.
+// second waiter while one is alive steps aside. The prompt's entry is
+// never the waiter's to stamp: a turn that fails after a wake leaves it
+// pending for the next attempt, and only a turn that settles with a zero
+// exit stamps it.
 func TestInputWaitHook(t *testing.T) {
 	old := inputWaitPoll
 	inputWaitPoll = 20 * time.Millisecond
 	t.Cleanup(func() { inputWaitPoll = old })
 	root := spawnFixture(t)
-	seedParkedRun(t, root, "cache")
+	md := seedParkedRun(t, root, "cache")
 	args := []string{"moe/cache", "--doc", "design", "--root", root, "--work", root}
 
 	var out, errb bytes.Buffer
@@ -116,8 +121,11 @@ func TestInputWaitHook(t *testing.T) {
 		t.Fatalf("handed block = %q", got)
 	}
 	f, _ := input.Load(root, "moe", "cache")
-	if f.Notes[0].DeliveredTo != "design" || f.Notes[1].Delivered() {
-		t.Fatalf("after first wake: %+v", f.Notes)
+	if f.Notes[0].Delivered() || f.Notes[1].Delivered() {
+		t.Fatalf("stamped by the first wake: %+v", f.Notes)
+	}
+	if handed, _ := readIDs(dir, handedFile); !slices.Equal(handed, []int{2}) {
+		t.Fatalf("handed = %v, want only the wake's", handed)
 	}
 
 	// A live waiter holds the marker: a second one steps aside.
@@ -130,24 +138,44 @@ func TestInputWaitHook(t *testing.T) {
 	}
 	os.Remove(filepath.Join(dir, waiterFile))
 
-	// The next arm stamps what the last wake handed over, then waits until
-	// the session's waiter state goes away at settle.
+	// The next arm stamps what the last wake handed over and goes on
+	// skipping the prompt's entry, still pending, until the turn fails and
+	// settle removes the session's waiter state.
+	sess := &stageSession{root: root, projectID: "moe", runID: "cache", docID: "design",
+		stdout: io.Discard, stderr: io.Discard, md: md, deliveredInputIDs: []int{1}}
+	settled := make(chan int)
 	go func() {
 		time.Sleep(150 * time.Millisecond)
-		os.RemoveAll(dir)
+		settled <- sess.settle(3)
 	}()
-	if code := runInputWait(args, &out, &errb); code != 0 {
-		t.Fatalf("arm after wake = %d %q", code, errb.String())
+	errb.Reset()
+	if code := runInputWait(args, &out, &errb); code != 0 || errb.Len() != 0 {
+		t.Fatalf("arm after wake = %d %q, want a quiet 0", code, errb.String())
+	}
+	if code := <-settled; code != 3 {
+		t.Fatalf("settle(3) = %d", code)
 	}
 	f, _ = input.Load(root, "moe", "cache")
 	if f.Notes[1].DeliveredTo != "design" {
 		t.Fatalf("handed entry not stamped: %+v", f.Notes[1])
 	}
+	if pending := f.Pending(); len(pending) != 1 || pending[0].ID != 1 {
+		t.Fatalf("pending after a failed turn = %+v, want the prompt's entry", pending)
+	}
+
+	// The next attempt's turn succeeds: settle stamps the prompt's entry.
+	if code := sess.settle(0); code != 0 {
+		t.Fatalf("settle(0) = %d", code)
+	}
+	f, _ = input.Load(root, "moe", "cache")
+	if f.Notes[0].DeliveredTo != "design" {
+		t.Fatalf("prompt's entry not stamped by a good turn: %+v", f.Notes[0])
+	}
 }
 
 // At session start no turn has run: the waiter stamps nothing, skips what
-// the prompt carries, and records what it hands over beside it, so the
-// first stop stamps both.
+// the prompt carries, and records only what it hands over, so the first
+// stop stamps that and leaves the prompt's entry to settle.
 func TestInputWaitAtSessionStart(t *testing.T) {
 	old := inputWaitPoll
 	inputWaitPoll = 20 * time.Millisecond
@@ -181,18 +209,19 @@ func TestInputWaitAtSessionStart(t *testing.T) {
 	if f.Notes[0].Delivered() || f.Notes[1].Delivered() {
 		t.Fatalf("stamped at session start: %+v", f.Notes)
 	}
-	if handed, _ := readHanded(dir); len(handed) != 2 {
-		t.Fatalf("handed = %v, want the prompt's and the wake's", handed)
+	if handed, _ := readIDs(dir, handedFile); !slices.Equal(handed, []int{2}) {
+		t.Fatalf("handed = %v, want only the wake's", handed)
 	}
 	go func() {
 		time.Sleep(150 * time.Millisecond)
 		os.RemoveAll(dir)
 	}()
-	if code := runInputWaitFrom(strings.NewReader(`{"hook_event_name":"Stop"}`), args, &out, &errb); code != 0 {
+	errb.Reset()
+	if code := runInputWaitFrom(strings.NewReader(`{"hook_event_name":"Stop"}`), args, &out, &errb); code != 0 || errb.Len() != 0 {
 		t.Fatalf("stop arm = %d %q", code, errb.String())
 	}
 	f, _ = input.Load(root, "moe", "cache")
-	if f.Notes[0].DeliveredTo != "design" || f.Notes[1].DeliveredTo != "design" {
-		t.Fatalf("first stop did not stamp both: %+v", f.Notes)
+	if f.Notes[0].Delivered() || f.Notes[1].DeliveredTo != "design" {
+		t.Fatalf("first stop should stamp only the wake's entry: %+v", f.Notes)
 	}
 }

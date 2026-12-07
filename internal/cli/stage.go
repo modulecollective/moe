@@ -407,8 +407,9 @@ func (s *stageSession) liveDelivery(workRoot string) *agent.Delivery {
 }
 
 // primeDelivery records the entries this turn's prompt carries, which
-// the session receives at launch, as already handed over: in the hook
-// waiter's state and the in-process waiter's skip list.
+// the session receives at launch, so no waiter hands them over again: in
+// the hook waiter's state and the in-process waiter's skip list. Neither
+// waiter stamps them; settle does, on a zero exit only.
 func (s *stageSession) primeDelivery() error {
 	if s.waiter != nil {
 		s.waiter.skip = append([]int(nil), s.deliveredInputIDs...)
