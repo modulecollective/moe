@@ -402,8 +402,7 @@ form.stack button[type=submit] { justify-self: start; }
 .input-hint { margin: -.2rem 0 0; color: var(--muted); font-size: .82rem; }
 .rows-stacked .input-asked { font-size: .8rem; white-space: pre-wrap; }
 .rows-stacked .input-sent { color: var(--fg); white-space: pre-wrap; }
-/* An input history row's first line: run link, badge and when, spaced
-   so the pill does not crowd the slug. */
+/* An input history row's first line: badge and when. */
 .input-entry .input-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
 .rows-stacked .input-asked.input-open { color: var(--fg); font-size: .9rem; }
 .input-asked-label { font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: .72rem; margin-right: .3rem; }

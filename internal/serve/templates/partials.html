@@ -103,7 +103,7 @@
 {{end}}
 
 {{/* The Board entry carries a dot while any board row is waiting for
-     input; those rows sort first in Active and carry the badge. */}}
+     input; those rows carry the badge. */}}
 {{define "nav_board"}}<li id="nav-board" data-live><a class="nav-item" href="/"{{if eq .Current "board"}} aria-current="page"{{end}}>{{template "icon" "board"}}<span class="label">Board</span>{{if .Nav.Asking}}<span class="dot dot-warn" role="img" aria-label="Waiting for input"></span>{{end}}</a></li>{{end}}
 
 {{define "nav_recents"}}<div class="nav-section nav-recents" id="nav-recents" data-live>

@@ -144,8 +144,8 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 	// One os.ReadFile per in-progress or pushed run, nearly all of which miss. Over
 	// the scan already in hand rather than input.Scan: the hints need only
 	// "is something live", and Scan additionally dates each record with a
-	// git log it would fork per hit — an ordering the queue page needs and
-	// a row hint does not.
+	// git log it would fork per hit — an ordering `moe input list` needs
+	// and a row hint does not.
 	//
 	// A malformed record drops its row hints rather than failing the dash,
 	// but status consumers must retain the uncertainty.
