@@ -110,14 +110,39 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 }
 
 func canvasMeta(vm canvasVM) pageMeta {
-	title := sentence(vm.Stage)
+	tab := ""
 	if vm.File != "" {
-		title += " · " + run.CanvasLabel(vm.File)
+		tab = run.CanvasLabel(vm.File)
 	}
-	return pageMeta{Title: title, Current: "project:" + vm.Project, Crumbs: []crumb{
-		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
-		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, {Label: vm.Stage},
-	}}
+	return stageMeta(vm.Project, vm.Slug, vm.Stage, vm.Tabs, tab)
+}
+
+// stageMeta is the title and crumbs of one view of a stage: a canvas
+// file, or a Diff tab. Both read "Stage · Tab" and end "… › Stage › Tab",
+// the stage linking to its first view, when the stage has a tab row; a
+// stage with one view is just "Stage". tab is the view's label when the
+// tab row does not name one.
+func stageMeta(project, slug, stage string, tabs *stageTabsVM, tab string) pageMeta {
+	name := sentence(stage)
+	if tabs != nil {
+		for _, t := range tabs.Tabs {
+			if t.Current {
+				tab = t.Label
+			}
+		}
+	}
+	crumbs := []crumb{
+		{Label: "Projects", Href: "/projects"}, {Label: project, Href: "/projects/" + project},
+		{Label: slug, Href: "/run/" + project + "/" + slug},
+	}
+	if tab == "" {
+		return pageMeta{Title: name, Current: "project:" + project, Crumbs: append(crumbs, crumb{Label: name})}
+	}
+	stageCrumb := crumb{Label: name}
+	if tabs != nil {
+		stageCrumb.Href = tabs.CanvasURL
+	}
+	return pageMeta{Title: name + " · " + tab, Current: "project:" + project, Crumbs: append(crumbs, stageCrumb, crumb{Label: tab})}
 }
 
 // canvasFiles is Options.CanvasFiles, nil-safe.

@@ -18,8 +18,8 @@
   the thread releases it, and opening any stage here clears it outright.</p>{{end}}
 {{template "run_inputs" .}}
 {{if .CanvasLinks}}
-<section class="canvases" aria-label="Canvases">
-  <div class="section-head"><h2>Canvases</h2></div>
+<section class="canvases" aria-label="Stages">
+  <div class="section-head"><h2>Stages</h2></div>
   <ul class="canvas-cards">{{range .CanvasLinks}}<li class="canvas-card{{if .Current}} is-current{{end}}">
     <div class="canvas-card-head"><a class="stage" href="{{.URL}}">{{sentence .Stage}}</a>
       {{range .Files}}<a class="canvas-card-file" href="{{.URL}}"><span class="mono">{{.Label}}</span>{{with .Gate}}<span class="badge{{if eq . "ready"}} badge-ready{{else if eq . "blocked"}} badge-mark{{end}}">{{.}}</span>{{end}}</a>{{end}}

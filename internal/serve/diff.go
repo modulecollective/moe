@@ -582,6 +582,9 @@ func (s *Server) countTabComments(tabs *stageTabsVM, projectID, slug, stage stri
 		for i := range tabs.Tabs {
 			tab := &tabs.Tabs[i]
 			diff := tab.URL == tabs.CanvasURL+diffTab
+			if diff && stage != s.diffStage(projectID, slug) {
+				continue // only build's Diff lists code comments
+			}
 			file := tab.File
 			if tab.File == "content.md" && tab.URL == tabs.CanvasURL {
 				file = ""
@@ -664,13 +667,18 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		c.AsReviewed = href
 	}
 
+	// Code comments are build's review, made on build's diffs: only the
+	// code stage's Diff tab lists them. What shipped is a plain diff.
+	review := stage == s.diffStage(projectID, slug)
 	if shown.state != "" {
 		vm.State, vm.Reason, vm.PRURL = shown.state, shown.reason, shown.prURL
-		vm.Comments = s.gatherComments(projectID, slug, input.Anchor.IsCode, func(c *commentVM, a input.Anchor) bool {
-			c.Where = codeWhere(a.Path, a.Side, a.Start, a.End)
-			keep(c, a)
-			return false
-		})
+		if review {
+			vm.Comments = s.gatherComments(projectID, slug, input.Anchor.IsCode, func(c *commentVM, a input.Anchor) bool {
+				c.Where = codeWhere(a.Path, a.Side, a.Start, a.End)
+				keep(c, a)
+				return false
+			})
+		}
 		vm.Tabs.withStageCount(vm.Comments)
 		s.renderPage(w, r, "diff.html", diffMeta(vm), vm)
 		return
@@ -705,7 +713,7 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	type want struct{ old, new [][2]int }
 	wants := map[*rundiff.File]*want{}
 	counts := map[*rundiff.File]int{}
-	vm.Comments = s.gatherComments(projectID, slug, input.Anchor.IsCode, func(c *commentVM, a input.Anchor) bool {
+	place := func(c *commentVM, a input.Anchor) bool {
 		c.Where = codeWhere(a.Path, a.Side, a.Start, a.End)
 		f := d.FileOn(a.Path, a.Side)
 		if f == nil || !slices.Contains(files, f) {
@@ -755,7 +763,10 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		}
 		counts[f]++
 		return true
-	})
+	}
+	if review {
+		vm.Comments = s.gatherComments(projectID, slug, input.Anchor.IsCode, place)
+	}
 	if !shown.live && vm.Comments != nil {
 		vm.Comments.Kept = vm.Comments.Open
 		vm.Comments.Open = false
@@ -825,11 +836,7 @@ func atQuery(at string) string {
 }
 
 func diffMeta(vm diffVM) pageMeta {
-	return pageMeta{Title: sentence(vm.Stage) + " · Diff", Current: "project:" + vm.Project, Crumbs: []crumb{
-		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
-		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug},
-		{Label: vm.Stage, Href: vm.Tabs.CanvasURL}, {Label: "Diff"},
-	}}
+	return stageMeta(vm.Project, vm.Slug, vm.Stage, vm.Tabs, "Diff")
 }
 
 // diffView is the view asked for: the query's, else the cookie's, else
@@ -1034,9 +1041,9 @@ type diffCardVM struct {
 
 // diffCard is stage's Diff tab for its card, or nil. The code stage's is
 // shown when the tab has a diff to show, the source tree's or the one MoE
-// kept, or the run has any code comment, and carries the comment counts;
-// the shipping stage's is shown for what shipped, or for a merge not
-// fetched yet.
+// kept, or the run has any code comment, and carries the code comment
+// counts; the shipping stage's is shown for what shipped, or for a merge
+// not fetched yet, and carries none: only build's Diff lists comments.
 func (s *Server) diffCard(projectID, slug, stage string) *diffCardVM {
 	if s.opts.RunSource == nil || !s.hasDiffTab(projectID, slug, stage) {
 		return nil

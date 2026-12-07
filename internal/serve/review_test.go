@@ -166,15 +166,17 @@ func TestDiffAtAReviewedHead(t *testing.T) {
 }
 
 // TestPushDiffShowsWhatShipped: a merged run's push page carries a Diff
-// tab whose range comes from the merge and the pins, read-only; before
-// the merge reaches the canonical repository the tab says so; a run not
-// merged has no such tab; a merged run with no pins says its diff is not
-// available on both tabs, its comments still listed.
+// tab whose range comes from the merge and the pins, linked from the Push
+// card; before the merge reaches the canonical repository the tab says
+// so; a run not merged has no such tab; a merged run with no pins says
+// its diff is not available on both tabs. Code comments are build's
+// review: build's Diff lists them, push's carries no rail and no count.
 func TestPushDiffShowsWhatShipped(t *testing.T) {
 	f := newReviewFixture(t)
+	rundifftest.Write(t, f.root, run.ContentFilePath("alpha", "fix-it", "build", "code.md"), "# Code\n\nWork.\n")
 	rundifftest.Write(t, f.root, run.ContentPath("alpha", "fix-it", "push"), "# Push\n\nShipped.\n")
 	gittest.Run(t, f.root, "add", "-A")
-	gittest.Run(t, f.root, "commit", "-q", "-m", "push canvas")
+	gittest.Run(t, f.root, "commit", "-q", "-m", "build and push canvases")
 	// pushCard is the push card's Diff line on the run page, or "".
 	pushCard := func() string {
 		t.Helper()
@@ -221,26 +223,34 @@ func TestPushDiffShowsWhatShipped(t *testing.T) {
 	if card := pushCard(); !strings.Contains(card, `<span class="diff-plus">+`) {
 		t.Errorf("shipped push card: %q", card)
 	}
-	if !strings.Contains(page, `data-comments="closed"`) || !strings.Contains(page, `id="comment-add"`) || !strings.Contains(page, "This run takes no more input") {
-		t.Error("the shipped diff is not a closed rail with its hidden composer, or does not say the run is done")
+	for _, unwanted := range []string{`data-comments=`, `class="comment-rail"`, "Brand new how?", `Diff<span class="n"`} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("the shipped diff carries code comments: %q", unwanted)
+		}
 	}
-	if !strings.Contains(page, "<h1>Push</h1>") || !strings.Contains(page, "<title>Push · Diff") {
-		t.Error("the shipped Diff tab is not titled Push")
-	}
-	if item := railItem(t, page, f.byQuote); strings.Contains(item, "is-changed") {
-		t.Errorf("by quote on the shipped diff:\n%s", item)
+	if !strings.Contains(page, "<h1>Push</h1>") || !strings.Contains(page, "<title>Push · Diff") ||
+		!strings.Contains(page, `<li><a href="/run/alpha/fix-it/canvas/push">Push</a></li><li><span>Diff</span></li>`) {
+		t.Error("the shipped Diff tab is not titled and crumbed Push › Diff")
 	}
 	canvas := getOK(t, f.s, "/run/alpha/fix-it/canvas/push")
-	if !strings.Contains(canvas, `href="/run/alpha/fix-it/canvas/push/diff"`) {
-		t.Error("a merged run's push page has no Diff tab")
+	if !strings.Contains(canvas, `href="/run/alpha/fix-it/canvas/push/diff"`) || strings.Contains(canvas, `Diff<span class="n"`) {
+		t.Error("a merged run's push page has no Diff tab, or counts code comments on it")
+	}
+	if !strings.Contains(canvas, "<title>Push · Canvas") || !strings.Contains(canvas, `<li><a href="/run/alpha/fix-it/canvas/push">Push</a></li><li><span>Canvas</span></li>`) {
+		t.Error("the push canvas tab is not titled and crumbed Push › Canvas")
+	}
+	if run := getOK(t, f.s, "/run/alpha/fix-it"); strings.Count(run, "3 comments") != 1 {
+		t.Errorf("the run page counts the 3 code comments %d times, want once (build's card)", strings.Count(run, "3 comments"))
 	}
 
-	// No pins: the not-available message on both tabs, comments listed.
+	// No pins: the not-available message on both tabs; build's lists the
+	// comments, push's does not.
 	gittest.Run(t, f.src.Canonical, "update-ref", "-d", rundiff.ReviewRef("fix-it", rundiff.FinalPin))
 	for _, p := range []string{diffPage, pushDiffPage} {
 		page := getOK(t, f.s, p)
-		if !strings.Contains(page, "The diff is not available: this run shipped before MoE kept a run&#39;s diff.") || !strings.Contains(page, "Code comments") || !strings.Contains(page, "Brand new how?") {
-			t.Errorf("%s without pins\n%s", p, page)
+		listed := strings.Contains(page, "Code comments") && strings.Contains(page, "Brand new how?")
+		if !strings.Contains(page, "The diff is not available: this run shipped before MoE kept a run&#39;s diff.") || listed != (p == diffPage) {
+			t.Errorf("%s without pins (comments listed %v)\n%s", p, listed, page)
 		}
 	}
 }
@@ -272,6 +282,9 @@ func TestRunPageHasNoStandaloneDiffCard(t *testing.T) {
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-q", "-m", "build canvas")
 	page := getOK(t, s2, "/run/alpha/fix-it")
+	if !strings.Contains(page, `<h2>Stages</h2>`) {
+		t.Error("the stage cards are not headed Stages")
+	}
 	if !strings.Contains(page, `href="/run/alpha/fix-it/canvas/build/diff"><span class="mono">diff</span> <span class="diff-plus">`) || !strings.Contains(page, "1 comment") {
 		i := strings.Index(page, "canvas-cards")
 		t.Errorf("build card\n%s", page[max(i, 0):min(len(page), max(i, 0)+3000)])
