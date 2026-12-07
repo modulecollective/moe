@@ -204,7 +204,7 @@ func TestPrerequisiteResumeNeedsTheGateToNameIt(t *testing.T) {
 
 // TestPrerequisiteSettledMeansLanded: pushed is not settled; merged,
 // closed, an old idea closed unpromoted and a cross-project owner are. An
-// old open idea names its conversion.
+// old open idea is named as a record no run owns.
 func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 	for _, tc := range []struct {
 		name, owner, workflow, status string
@@ -228,7 +228,7 @@ func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 			exit := filingExitLines(root, mustLoad(t, root, "beta", "study"), "design")
 			filed := "filed: " + tc.owner + " (sdlc run, in_progress"
 			if tc.workflow == "idea" {
-				filed = "filed: " + tc.owner + " (open idea; run `moe idea convert`)"
+				filed = "filed: " + tc.owner + " (idea record; no run owns it)"
 			}
 			for _, want := range []string{filed, "moe docket add " + tc.owner + " && moe docket add beta/study", "this run resumes when it settles, once this run is on the docket"} {
 				if !strings.Contains(exit, want) {

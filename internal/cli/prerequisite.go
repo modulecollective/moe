@@ -246,7 +246,7 @@ func filingExitLines(root string, md *run.Metadata, stage string) string {
 				fmt.Fprintf(&b, "  now: %s/%s\n", f.Owner.Project, f.Owner.ID)
 			}
 		default:
-			fmt.Fprintf(&b, "filed: %s (open idea; run `moe idea convert`)\n", f.Ref)
+			fmt.Fprintf(&b, "filed: %s (idea record; no run owns it)\n", f.Ref)
 		}
 		// The command names what the docket accepts: the owning run.
 		// --before needs this run to be an entry.

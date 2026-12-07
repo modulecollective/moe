@@ -150,9 +150,8 @@ func TestDocketIsTheAdmission(t *testing.T) {
 }
 
 // Entries leave when their run merges or closes, when they name an old idea
-// that closed or was promoted, and when they name nothing; an unconverted
-// open idea stays. A pushed, unmerged run
-// stays, and as the head it holds the docket until its PR merges.
+// of any status, and when they name nothing. A pushed, unmerged run stays,
+// and as the head it holds the docket until its PR merges.
 func TestDocketEntriesLeave(t *testing.T) {
 	root := walkBoard(t)
 	setRunStatus(t, root, "moe", "a", run.StatusMerged)
@@ -166,6 +165,7 @@ func TestDocketEntriesLeave(t *testing.T) {
 		"moe/a":            "its run is merged",
 		"moe/b":            "its run is closed",
 		"beta/closed-idea": "its idea is closed",
+		"beta/open-idea":   "its idea is in_progress",
 		"moe/gone":         "names nothing on the board",
 	}
 	for _, it := range w.Items {
@@ -203,7 +203,7 @@ func TestDocketEntriesLeave(t *testing.T) {
 		t.Fatalf("drop made %s commits", n)
 	}
 	doc, _ := docket.Read(root)
-	if string(doc.Body) != "beta/c\nbeta/d\nbeta/open-idea\n" {
+	if string(doc.Body) != "beta/c\nbeta/d\n" {
 		t.Fatalf("after drop: %q", doc.Body)
 	}
 }

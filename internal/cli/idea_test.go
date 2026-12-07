@@ -264,11 +264,11 @@ func TestRunMoveRefusals(t *testing.T) {
 		}, "has a design turn"},
 		{"session", "tele/x", "moe", func(t *testing.T, root string) { gittest.Run(t, root, "branch", "session/tele/x/design") }, "session"},
 		{"docketed", "tele/x", "moe", func(t *testing.T, root string) { docketRuns(t, root, "tele/x") }, "is on the docket"},
-		{"unconverted idea", "tele/x", "moe", func(t *testing.T, root string) {
+		{"open idea", "tele/x", "moe", func(t *testing.T, root string) {
 			md, _ := run.Load(root, "tele", "x")
 			md.Workflow = "idea"
 			saveCommittedMetadata(t, root, md)
-		}, "moe idea convert"},
+		}, "only an in-progress sdlc run nobody has started moves"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := captureRoot(t)
@@ -319,70 +319,4 @@ func seedOpenIdea(t *testing.T, root, projectID, slug, status string) {
 	}
 	gittest.Run(t, root, "add", "--", dir)
 	gittest.Run(t, root, "commit", "-m", "Open idea "+projectID+"/"+slug+"\n\nMoE-Run: "+slug+"\nMoE-Project: "+projectID+"\nMoE-Workflow: idea")
-}
-
-// `moe idea convert` turns every open idea into a parked sdlc run in
-// place, one commit each, and is safe to run again; closed and promoted
-// ideas stay as they are.
-func TestIdeaConvertTurnsOpenIdeasIntoParkedRuns(t *testing.T) {
-	root := captureRoot(t)
-	seedOpenIdea(t, root, "tele", "alpha", run.StatusInProgress)
-	seedOpenIdea(t, root, "moe", "beta", run.StatusInProgress)
-	seedOpenIdea(t, root, "tele", "gone", run.StatusClosed)
-	seedOpenIdea(t, root, "tele", "went", run.StatusPromoted)
-	before := gitLog(t, root, "-1", "--format=%H")
-
-	var out, errb bytes.Buffer
-	if code := Run([]string{"idea", "convert"}, &out, &errb); code != 0 {
-		t.Fatalf("exit=%d stderr=%q", code, errb.String())
-	}
-	if out.String() != "converted moe/beta\nconverted tele/alpha\n" {
-		t.Fatalf("stdout = %q", out.String())
-	}
-	if n := strings.TrimSpace(gitLog(t, root, "--format=%H", before+"..HEAD")); len(strings.Fields(n)) != 2 {
-		t.Fatalf("want one commit per idea, got %q", n)
-	}
-	md, err := run.Load(root, "tele", "alpha")
-	if err != nil || md.Workflow != "sdlc" || md.Status != run.StatusInProgress || md.Documents["idea"] != nil {
-		t.Fatalf("converted run.json = %+v, %v", md, err)
-	}
-	if b, err := os.ReadFile(designCanvas(root, "tele", "alpha")); err != nil || !strings.Contains(string(b), "The brief.") {
-		t.Fatalf("design canvas = %q, %v", b, err)
-	}
-	ideaDir := filepath.Join(root, run.DocDir("tele", "alpha", "idea"))
-	if _, err := os.Stat(filepath.Join(root, run.DocDir("tele", "alpha", "design"), "fig.png")); err != nil {
-		t.Fatalf("image did not move: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(ideaDir, "content.md")); !os.IsNotExist(err) {
-		t.Fatalf("idea canvas left behind: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(ideaDir, "thread-claude.jsonl")); err != nil {
-		t.Fatalf("transcript should stay under the idea document: %v", err)
-	}
-	head := gitLog(t, root, "-1", "--format=%B")
-	if want := "Convert idea tele/alpha to an sdlc run\n\nMoE-Run: alpha\nMoE-Project: tele\nMoE-Workflow: sdlc"; head != want {
-		t.Fatalf("commit =\n%q\nwant\n%q", head, want)
-	}
-	for _, key := range []string{"tele/gone", "tele/went"} {
-		p, s, _ := strings.Cut(key, "/")
-		if md, err := run.Load(root, p, s); err != nil || md.Workflow != "idea" {
-			t.Fatalf("%s changed: %+v %v", key, md, err)
-		}
-	}
-	// The converted run is a Backlog row: design unsettled, nothing open.
-	if settled, turned := rootDesignSettled(root, md, nil); settled || turned {
-		t.Fatalf("converted run settled: settled=%v turn=%v", settled, turned)
-	}
-	if entries, err := git.Status(root); err != nil || len(entries) != 0 {
-		t.Fatalf("tree after convert: %v %v", entries, err)
-	}
-
-	head1 := gitLog(t, root, "-1", "--format=%H")
-	out.Reset()
-	if code := Run([]string{"idea", "convert"}, &out, &errb); code != 0 || out.String() != "no open ideas to convert\n" {
-		t.Fatalf("second convert: %d %q %q", code, out.String(), errb.String())
-	}
-	if gitLog(t, root, "-1", "--format=%H") != head1 {
-		t.Fatal("second convert committed")
-	}
 }

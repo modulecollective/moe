@@ -77,17 +77,18 @@ func TestQuotaDeferralCommitsNothingStaged(t *testing.T) {
 	}
 }
 
-// An open idea from before ideas became runs holds the docket at the head,
-// with a reason that names the command that converts it.
-func TestUnconvertedIdeaHoldsTheDocket(t *testing.T) {
+// An open idea from before ideas became runs is no longer a state moe
+// supports: at the head it leaves the docket, and the entry below it
+// becomes the head.
+func TestOpenIdeaLeavesTheDocket(t *testing.T) {
 	root := walkBoard(t)
 	seedIdea(t, root, "beta", "spark")
 	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "beta/spark\nmoe/a\n"), nil)
-	if w.Picked() != nil || w.Items[0].State != docketHeld || w.Items[1].State != docketQueued {
-		t.Fatalf("an unconverted idea at the head should stop the docket: %+v", w.Items)
+	if it := w.Items[0]; it.State != docketLeaving || it.Reason != "its idea is in_progress" {
+		t.Fatalf("an open idea at the head should leave: %+v", it)
 	}
-	if !strings.Contains(w.Items[0].Reason, "moe idea convert") {
-		t.Fatalf("idea reason %q", w.Items[0].Reason)
+	if p := w.Picked(); p == nil || p.Entry.Key() != "moe/a" {
+		t.Fatalf("the entry below the idea should be the head: %+v", w.Items)
 	}
 }
 

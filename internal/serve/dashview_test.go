@@ -304,8 +304,8 @@ func TestRunHeaderMatchesBoardRow(t *testing.T) {
 // A run's status line answers who runs it, whether anything does, and
 // which stage: the owner's running stage wins over the parked one, a
 // running phase under another word folds into the age, and an in-progress
-// run with no owner says Stopped, and a Backlog run — one nobody has
-// started, or an open idea awaiting conversion — Parked.
+// run with no owner says Stopped, and a Backlog run, one nobody has
+// started, Parked.
 func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 	now := time.Now()
 	root := t.TempDir()
@@ -317,7 +317,6 @@ func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 			Control: "finishing · agent running build 4m ago", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
 		{Project: "alpha", Run: "idle", Workflow: "sdlc", Stage: "design", Stopped: true, Bucket: dash.BucketActiveRuns, When: now.Add(-2 * time.Hour)},
 		{Project: "alpha", Run: "spark", Workflow: "sdlc", Stage: "design", Note: "sdlc:design", Stopped: true, Bucket: dash.BucketBacklog, When: now},
-		{Project: "alpha", Run: "old", Workflow: "idea", Note: "idea:unconverted · run moe idea convert", Bucket: dash.BucketBacklog, When: now},
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
 		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil },
@@ -337,12 +336,7 @@ func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 	if strings.Contains(idle, "status-who") {
 		t.Errorf("a stopped run names no one running it:\n%s", idle)
 	}
-	for _, run := range []string{"spark", "old"} {
-		if r := row(run); !strings.Contains(r, `<span class="dot dot-idle"></span><span class="status-label">Parked</span>`) {
-			t.Errorf("Backlog row %s should read Parked:\n%s", run, r)
-		}
-	}
-	if r := row("old"); !strings.Contains(r, "moe idea convert") {
-		t.Errorf("an unconverted idea should name the conversion:\n%s", r)
+	if r := row("spark"); !strings.Contains(r, `<span class="dot dot-idle"></span><span class="status-label">Parked</span>`) {
+		t.Errorf("Backlog row spark should read Parked:\n%s", r)
 	}
 }

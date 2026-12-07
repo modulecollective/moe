@@ -537,7 +537,7 @@ func TestFilingOpenProblem(t *testing.T) {
 // TestHarvestVerbsAreGone: the manual harvest verb is unregistered on
 // every workflow that carried it.
 func TestHarvestVerbsAreGone(t *testing.T) {
-	for _, wf := range []string{"sdlc", "idea", "intent", "chat"} {
+	for _, wf := range []string{"sdlc", "intent", "chat"} {
 		g, err := LookupGroup(wf)
 		if err != nil {
 			t.Fatalf("%s: %v", wf, err)

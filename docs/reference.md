@@ -98,9 +98,9 @@ controls, exit codes, and consequences of choosing to bypass it.
   have transcripts for the stage.
 
 Both `cat` and `log` require a stage for `sdlc`. For `intent` and historical
-`chat` and `idea` records, the stage defaults to the workflow's document.
-Use `<project>/@latest` with either verb to select the run with the most
-recent journal activity in that project and workflow.
+`chat` records, the stage defaults to the workflow's document. Use
+`<project>/@latest` with either verb to select the run with the most recent
+journal activity in that project and workflow.
 
 ### Project And Run Management
 
@@ -138,8 +138,6 @@ recent journal activity in that project and workflow.
   it; see [Backlog](workflows.md#backlog).
 - `moe chat cat|log` reads historical project chats. See [After An
   Upgrade](#after-an-upgrade) for the retired verbs.
-- `moe idea convert` turns open ideas from before ideas became runs into
-  parked sdlc runs; see [After An Upgrade](#after-an-upgrade).
 - `moe intent new|edit|close|reopen|runs|list|cat|log` manages intents:
   standing direction and goals. `runs` lists the work linked to one, and
   `reopen` undoes a close, with links intact. `moe intent list [--project <id>]`
@@ -1039,28 +1037,16 @@ Docket membership changes made before the journal started recording docket
 trailers have unknown history. An eligible legacy run may be admitted by a
 passing review when its prior removal has no receipt.
 
-Ideas are runs now. An open idea from before the change shows in the Backlog
-with `unconverted · run moe idea convert`; the docket refuses to add one and
-holds at one that is already its head, each naming the same command. Run it
-once:
-
-```sh
-moe idea convert
-```
-
-It turns every open idea into a parked sdlc run under the same slug, one
-commit each: `run.json` names the sdlc workflow and the canvas and its images
-move from `documents/idea/` to `documents/design/`. The docket entry, operator
-input, intent link and any filing that names the idea keep pointing at it.
-Transcripts of an earlier `idea edit --chat` stay under `documents/idea/`,
-still readable with `moe sdlc log`. Running it again converts nothing. Closed
-and promoted ideas stay as records: closed ones under Closed, promoted ones
-only through their run. `moe idea new`, `edit`, `list`, `move`, `close`,
-`reopen`, `cat` and `log`, `moe sdlc new --from-idea`, the web `/idea/new`
-form and the conversation's `open_idea` and `idea_promote` are gone, with no
-alias: use `moe sdlc new --seed --park`, `moe sdlc edit`,
-`moe run list --backlog`, `moe run move`, `moe sdlc close`, `moe sdlc reopen`,
-`moe sdlc cat` and `moe sdlc log`, `/run/new` and `open_run`.
+Ideas are runs now. Closed and promoted ideas stay as records: closed ones under
+Closed, promoted ones only through their run. `moe idea new`, `edit`, `list`,
+`move`, `close`, `reopen`, `cat` and `log`, `moe sdlc new --from-idea`, the web
+`/idea/new` form and the conversation's `open_idea` and `idea_promote` are gone,
+with no alias: use `moe sdlc new --seed --park`, `moe sdlc edit`, `moe run list
+--backlog`, `moe run move`, `moe sdlc close`, `moe sdlc reopen`, `moe sdlc cat`
+and `moe sdlc log`, `/run/new` and `open_run`. `moe idea convert`, which turned
+the open ideas left by that change into parked sdlc runs, is gone too: a
+bureaucracy that still has open ideas must run it with a binary from before its
+removal first.
 
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.
@@ -1128,9 +1114,8 @@ stop serve, remove `.moe/conversation/spool/`, and start it again.
 
 A `project.json` carrying `mode` still loads; the field is ignored. A project
 the old mode held `paused` now starts nothing because nothing of it is on the
-docket. Ideas tagged for the pulse, including design-only ones, are ordinary
-ideas with ignored tags; convert them and put the ones you want worked on the
-docket.
+docket. Ideas tagged for the pulse, including design-only ones, are parked sdlc
+runs with ignored tags; put the ones you want worked on the docket.
 
 Use `moe sdlc build` for implementation and verification. A run started
 before build existed keeps its code and test canvases readable through

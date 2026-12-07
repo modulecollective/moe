@@ -74,8 +74,8 @@ func TestPromoteAndSpawnKeepOwnRecency(t *testing.T) {
 	}
 }
 
-// An open idea from before ideas became runs waits in BACKLOG for
-// `moe idea convert`; its closed successor stays completed.
+// An open idea from before ideas became runs is off the board; its
+// closed successor stays completed.
 func TestPromoteReopenedIdeaDoesNotFold(t *testing.T) {
 	base := time.Now().UTC()
 	runs := []*run.Metadata{
@@ -88,14 +88,14 @@ func TestPromoteReopenedIdeaDoesNotFold(t *testing.T) {
 	}
 	byKey, rows := buildPromote(t, runs, when, map[string]string{"p/some-idea": "p/the-run"}, nil)
 
-	if got := strings.Join(keysOf(rows, BucketBacklog), ","); got != "p/some-idea" {
-		t.Fatalf("backlog rows = %s, want the open idea alone at top level", got)
+	if got := strings.Join(keysOf(rows, BucketBacklog), ","); got != "" {
+		t.Fatalf("backlog rows = %s, want none", got)
 	}
 	if got := strings.Join(keysOf(rows, BucketCompletedRuns), ","); got != "p/the-run" {
 		t.Fatalf("completed rows = %s, want the abandoned run left flat in COMPLETED", got)
 	}
-	if got, want := byKey["p/some-idea"].Note, "idea:unconverted · run moe idea convert"; got != want {
-		t.Fatalf("open idea note = %q, want %q", got, want)
+	if _, ok := byKey["p/some-idea"]; ok {
+		t.Fatalf("open idea has a row: %+v", byKey["p/some-idea"])
 	}
 }
 
@@ -123,15 +123,15 @@ func TestPromoteOpenSuccessorStaysFlat(t *testing.T) {
 	}
 }
 
-// TestLegacyTaggedIdeaNoteIsPlain: a retired workflow tag left in an
-// idea's run.json licenses nothing, so the board does not show it.
-func TestLegacyTaggedIdeaNoteIsPlain(t *testing.T) {
+// TestLegacyTaggedIdeaHasNoRow: a retired workflow tag left in an open
+// idea's run.json licenses nothing, so the idea stays off the board.
+func TestLegacyTaggedIdeaHasNoRow(t *testing.T) {
 	runs := []*run.Metadata{
 		{ID: "legacy", Project: "p", Workflow: IdeaWorkflow, Status: run.StatusInProgress, PromoteTo: "sdlc", DesignOnly: true},
 	}
 	when := map[string]time.Time{"p/legacy": time.Now().UTC().Add(-2 * time.Hour)}
 	byKey, _ := buildPromote(t, runs, when, nil, nil)
-	if got, want := byKey["p/legacy"].Note, "idea:unconverted · run moe idea convert"; got != want {
-		t.Fatalf("legacy tagged idea note = %q, want %q", got, want)
+	if _, ok := byKey["p/legacy"]; ok {
+		t.Fatalf("legacy tagged idea has a row: %+v", byKey["p/legacy"])
 	}
 }

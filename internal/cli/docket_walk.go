@@ -125,10 +125,6 @@ func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) dock
 func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (state, reason string, exhausted bool) {
 	key := md.Project + "/" + md.ID
 	switch {
-	case md.Workflow == dash.IdeaWorkflow:
-		// An open idea from before ideas became runs holds the docket
-		// until it is converted, so nothing below it starts.
-		return docketHeld, ideaConvertHint, false
 	case md.Status == run.StatusPushed:
 		p, ok := repairEvidence(prs, key)
 		if !ok {
@@ -155,8 +151,8 @@ func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (sta
 }
 
 // docketLeaves says why an entry has left the docket, or "" while it
-// stays: its run merged or closed, or it names an idea that was closed or
-// promoted before ideas became runs. An entry naming nothing on the board
+// stays: its run merged or closed, or it names an idea, which is only a
+// record now and never rides. An entry naming nothing on the board
 // leaves too: the run was removed. The commit that ends a run already
 // takes its entry with it, so this is the backstop for an entry that
 // commit missed.
@@ -166,12 +162,7 @@ func docketLeaves(sc *boardScan, e docket.Entry) string {
 		return "names nothing on the board"
 	}
 	if md.Workflow == dash.IdeaWorkflow {
-		switch md.Status {
-		case run.StatusInProgress:
-			return ""
-		default:
-			return "its idea is " + md.Status
-		}
+		return "its idea is " + md.Status
 	}
 	switch md.Status {
 	case run.StatusMerged, run.StatusClosed, run.StatusPromoted:

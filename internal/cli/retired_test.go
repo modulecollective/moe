@@ -23,16 +23,26 @@ func TestRetiredCommandsAreGone(t *testing.T) {
 	if g, err := LookupGroup("control"); err != nil || g.Lookup("park") != nil {
 		t.Errorf("control park is still registered (%v)", err)
 	}
+	if _, err := LookupGroup("idea"); err == nil {
+		t.Error("the idea group is still registered")
+	}
+	if _, err := LookupWorkflow("idea"); err != nil {
+		t.Errorf("the idea workflow must stay registered for old records: %v", err)
+	}
 	before := gittest.HeadSHA(t, root)
 	for _, args := range [][]string{
 		{"pulse"}, {"pulse", "new"},
 		{"project", "mode", "moe", "auto"},
+		{"idea"}, {"idea", "convert"},
 		{"idea", "tag", "moe/spark", "sdlc"}, {"idea", "untag", "moe/spark"},
 		{"control", "park", "moe/change-auth"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := Run(args, &stdout, &stderr); code == 0 {
 			t.Errorf("moe %s exit 0: %s", strings.Join(args, " "), &stdout)
+		}
+		if args[0] == "idea" && !strings.Contains(stderr.String(), `unknown command "idea"`) {
+			t.Errorf("moe %s stderr = %q, want the unknown-command message", strings.Join(args, " "), &stderr)
 		}
 	}
 	if after := gittest.HeadSHA(t, root); after != before {

@@ -51,7 +51,7 @@ func TestDocketAddRefusals(t *testing.T) {
 		want string
 	}{
 		{[]string{"moe/nope"}, "moe/nope: names no run"},
-		{[]string{"moe/old-idea"}, "moe/old-idea: is an open idea from before ideas became runs; run `moe idea convert`"},
+		{[]string{"moe/old-idea"}, "moe/old-idea: is a run of the idea workflow, which the machine does not ride"},
 		{[]string{"moe/done-idea"}, "moe/done-idea: is a run of the idea workflow, which the machine does not ride"},
 		{[]string{"moe/bet"}, "moe/bet: is a run of the intent workflow, which the machine does not ride"},
 		{[]string{"--to", "design", "moe/work"}, "flag provided but not defined: -to"},
@@ -218,14 +218,14 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 }
 
 // `moe docket edit` opens the docket with every run not on it as
-// commented-out lines, grouped (an unconverted idea is not offered); uncommenting one docket it,
+// commented-out lines, grouped (an open idea is not offered); uncommenting one docket it,
 // commenting an entry out takes it off, and the result is one write.
 func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 	root := walkBoard(t)
 	if _, err := run.New(root, "beta", parkedRunOptions("spark", "# Spark\n")); err != nil {
 		t.Fatal(err)
 	}
-	seedIdea(t, root, "beta", "unconverted")
+	seedIdea(t, root, "beta", "open-idea")
 	seedIdea(t, root, "beta", "old")
 	setRunStatus(t, root, "beta", "old", run.StatusClosed)
 	setRunStatus(t, root, "beta", "d", run.StatusPushed)

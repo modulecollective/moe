@@ -22,7 +22,7 @@ import (
 // IdeaWorkflow and IdeaDocID name the retired idea workflow on old
 // records: the workflow name in run.json and its one document. Work is
 // captured as an sdlc run now; a closed or promoted idea still loads and
-// renders, and an open one waits for `moe idea convert`.
+// renders.
 const (
 	IdeaWorkflow = "idea"
 	IdeaDocID    = "idea"
@@ -535,13 +535,9 @@ func classify(md *run.Metadata, idx *run.JournalIndex, openSessionDocs []string,
 		return BucketNone, "", "", "", ""
 	}
 	if md.Workflow == IdeaWorkflow {
-		// Old records. An open idea waits in Backlog for `moe idea
-		// convert`; a promoted one is off the board, since the run it
-		// became is listed; a closed one is history.
-		switch md.Status {
-		case run.StatusInProgress:
-			return BucketBacklog, prefix + "unconverted · run moe idea convert", "", "", ""
-		case run.StatusClosed:
+		// Old records. A closed one is history; a promoted one is off the
+		// board, since the run it became is listed.
+		if md.Status == run.StatusClosed {
 			return BucketCompletedRuns, prefix + "closed", "", "", ""
 		}
 		return BucketNone, "", "", "", ""

@@ -43,8 +43,8 @@ func boardBucket(t *testing.T, root, projectID, slug string) (dash.Bucket, strin
 // Backlog is derived: an in-progress sdlc run is a Backlog row while its
 // design is unsettled, no session is open, no invocation owns it and it
 // is not awaiting an answer. Any of those, or a design that advanced,
-// makes it Active. An open idea from before ideas became runs is a
-// Backlog row that names the conversion.
+// makes it Active. An open idea from before ideas became runs gets no
+// row.
 func TestBacklogIsDerivedFromRunState(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -93,12 +93,12 @@ func TestBacklogIsDerivedFromRunState(t *testing.T) {
 		})
 	}
 
-	t.Run("unconverted idea", func(t *testing.T) {
+	// An open idea is no longer a state moe supports: it gets no row.
+	t.Run("open idea", func(t *testing.T) {
 		root := captureRoot(t)
 		seedOpenIdea(t, root, "tele", "old", run.StatusInProgress)
-		got, note := boardBucket(t, root, "tele", "old")
-		if got != dash.BucketBacklog || !strings.Contains(note, "moe idea convert") {
-			t.Fatalf("unconverted idea = %v %q", got, note)
+		if got, note := boardBucket(t, root, "tele", "old"); got != dash.BucketNone {
+			t.Fatalf("open idea = %v %q, want no row", got, note)
 		}
 	})
 }
@@ -269,14 +269,13 @@ func TestBriefEditReleasesADesignGatePark(t *testing.T) {
 // ideaWord matches "idea" as a word, not inside another one.
 var ideaWord = regexp.MustCompile(`(?i)\bideas?\b`)
 
-// No operator-facing command text says "idea" outside the `idea convert`
-// group that turns old ideas into runs: command and group summaries, the
-// top-level and every group's usage, and every conversation tool's name
-// and description.
+// No operator-facing command text says "idea": command and group
+// summaries, the top-level and every group's usage, and every
+// conversation tool's name and description.
 func TestOperatorFacingTextSaysNoIdea(t *testing.T) {
 	var texts []string
 	for name, cmd := range commands {
-		if name == dash.IdeaWorkflow || cmd.Hidden {
+		if cmd.Hidden {
 			continue
 		}
 		texts = append(texts, name+": "+cmd.Summary)
@@ -295,9 +294,7 @@ func TestOperatorFacingTextSaysNoIdea(t *testing.T) {
 	var out, errb bytes.Buffer
 	Run(nil, &out, &errb)
 	for _, line := range strings.Split(out.String()+errb.String(), "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "idea") {
-			texts = append(texts, "usage: "+line)
-		}
+		texts = append(texts, "usage: "+line)
 	}
 	for _, tool := range mustCommandCatalog(t.TempDir()) {
 		texts = append(texts, "tool "+tool.Definition.Name+": "+tool.Definition.Description)

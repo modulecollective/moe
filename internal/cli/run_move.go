@@ -14,7 +14,6 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/journal"
@@ -175,9 +174,6 @@ func moveRun(root string, q runMoveRequest, origin *actionorigin.Origin, recover
 // working tree a stage already made for it. A docketed run is refused too.
 func requireUnstarted(root string, md *run.Metadata) error {
 	key := md.Project + "/" + md.ID
-	if md.Workflow == dash.IdeaWorkflow && md.Status == run.StatusInProgress {
-		return refusal.Mark(fmt.Errorf("%s %s", key, ideaConvertHint))
-	}
 	if md.Workflow != sdlcWorkflow || md.Status != run.StatusInProgress {
 		return refusal.Mark(fmt.Errorf("%s is a %s %s run; only an in-progress sdlc run nobody has started moves", key, md.Status, md.Workflow))
 	}

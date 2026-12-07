@@ -159,9 +159,9 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 				}
 			} else {
 				legacyWorkflow, doc := "idea", "idea"
-				// An unconverted idea cannot ride the docket, so the
-				// docket-history scenarios start from what `moe idea
-				// convert` leaves: a parked sdlc run under the slug.
+				// An open idea cannot ride the docket, so the
+				// docket-history scenarios start from a parked sdlc run
+				// under the slug.
 				if scenario == "pushed" || scenario == "undocketed" || scenario == "unrecorded docket history" {
 					legacyWorkflow, doc = sdlcWorkflow, "design"
 				}
@@ -221,8 +221,8 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 				}
 			case "idea":
 				// An open idea from before ideas became runs is refused
-				// at the docket with the conversion named.
-				if !strings.Contains(out.String(), "moe idea convert") {
+				// at the docket by the generic workflow rule.
+				if !strings.Contains(out.String(), "which the machine does not ride") {
 					t.Fatal(out.String())
 				}
 			case "queued", "undocketed", "queued partial promotion", "removed partial promotion":

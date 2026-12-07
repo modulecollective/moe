@@ -27,7 +27,7 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 	root := newMoeHome(t)
 	trailerstest.SeedProject(t, root, "alpha")
 	trailerstest.SeedProject(t, root, "beta")
-	trailerstest.SeedRun(t, root, "alpha", "idea", "idea", run.StatusInProgress)
+	parkedRun(t, root, "alpha", "parked", "# Parked\n")
 	now := time.Now().UTC().Truncate(time.Second)
 	atTime(t, now.Add(-8*time.Hour), func() {
 		if _, err := run.New(root, "alpha", run.Options{

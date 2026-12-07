@@ -318,7 +318,7 @@ func TestBuildRowsMarksInputHints(t *testing.T) {
 
 // A run waiting for input leads ACTIVE however long it has sat: it is
 // parked on the operator, so recency would sink it. The rest of ACTIVE
-// keeps newest-first, and BACKLOG ignores the flag.
+// keeps newest-first, and so does BACKLOG.
 func TestBuildRowsSortsWaitingRowsFirstInActive(t *testing.T) {
 	day := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
 	var runs []*run.Metadata
@@ -327,8 +327,11 @@ func TestBuildRowsSortsWaitingRowsFirstInActive(t *testing.T) {
 		runs = append(runs, &run.Metadata{ID: id, Project: "alpha", Status: run.StatusInProgress, Workflow: "sdlc"})
 		next["alpha/"+id] = NextDecision{Stage: "build"}
 	}
-	for _, id := range []string{"idea-old", "idea-new"} {
-		runs = append(runs, &run.Metadata{ID: id, Project: "alpha", Status: run.StatusInProgress, Workflow: IdeaWorkflow})
+	unsettled := map[string]bool{}
+	for _, id := range []string{"brief-old", "brief-new"} {
+		runs = append(runs, &run.Metadata{ID: id, Project: "alpha", Status: run.StatusInProgress, Workflow: "sdlc"})
+		next["alpha/"+id] = NextDecision{Stage: "design"}
+		unsettled["alpha/"+id] = true
 	}
 	in := Inputs{
 		Runs: runs,
@@ -337,11 +340,12 @@ func TestBuildRowsSortsWaitingRowsFirstInActive(t *testing.T) {
 			"alpha/parked-too": day(2),
 			"alpha/newer":      day(3),
 			"alpha/newest":     day(4),
-			"alpha/idea-old":   day(1),
-			"alpha/idea-new":   day(4),
+			"alpha/brief-old":  day(1),
+			"alpha/brief-new":  day(4),
 		}},
-		NextByRun:      next,
-		AwaitingAnswer: map[string]bool{"alpha/parked": true, "alpha/parked-too": true, "alpha/idea-old": true},
+		NextByRun:       next,
+		DesignUnsettled: unsettled,
+		AwaitingAnswer:  map[string]bool{"alpha/parked": true, "alpha/parked-too": true},
 	}
 	ids := func(b Bucket) []string {
 		var out []string
@@ -353,7 +357,7 @@ func TestBuildRowsSortsWaitingRowsFirstInActive(t *testing.T) {
 	if got, want := ids(BucketActiveRuns), []string{"parked-too", "parked", "newest", "newer"}; !slices.Equal(got, want) {
 		t.Errorf("active order = %v, want %v", got, want)
 	}
-	if got, want := ids(BucketBacklog), []string{"idea-new", "idea-old"}; !slices.Equal(got, want) {
+	if got, want := ids(BucketBacklog), []string{"brief-new", "brief-old"}; !slices.Equal(got, want) {
 		t.Errorf("backlog order = %v, want %v", got, want)
 	}
 }

@@ -12,8 +12,10 @@ func TestChoresStandingSection(t *testing.T) {
 	now := time.Now()
 	in := Inputs{
 		Now: now, Index: &run.JournalIndex{LastActivity: map[string]time.Time{}},
-		Runs:    []*run.Metadata{{Project: "moe", ID: "an-idea", Workflow: IdeaWorkflow, Status: run.StatusInProgress}},
-		Intents: []IntentInput{{Project: "moe", Slug: "north-star", Title: "Direction"}},
+		Runs:            []*run.Metadata{{Project: "moe", ID: "parked", Workflow: "sdlc", Status: run.StatusInProgress}},
+		NextByRun:       map[string]NextDecision{"moe/parked": {Stage: "design"}},
+		DesignUnsettled: map[string]bool{"moe/parked": true},
+		Intents:         []IntentInput{{Project: "moe", Slug: "north-star", Title: "Direction"}},
 		Chores: []ChoreInput{
 			{Project: "moe", Name: "a-judged", Status: "judged — review decides", Summary: "when docs change"},
 			{Project: "moe", Name: "z-due", Status: "due — cadence", Summary: "every 30d", Due: true},
@@ -29,7 +31,7 @@ func TestChoresStandingSection(t *testing.T) {
 	for _, r := range rows {
 		order = append(order, r.Project+"/"+r.Run)
 	}
-	if got, want := strings.Join(order, ","), "moe/north-star,moe/z-due,other/a-due,moe/a-judged,moe/b-idle,moe/an-idea"; got != want {
+	if got, want := strings.Join(order, ","), "moe/north-star,moe/z-due,other/a-due,moe/a-judged,moe/b-idle,moe/parked"; got != want {
 		t.Fatalf("order %s, want %s", got, want)
 	}
 	buckets := map[Bucket]int{}

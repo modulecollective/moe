@@ -85,17 +85,16 @@ func TestCaptureSessionRowIntentKeepsStandingRow(t *testing.T) {
 }
 
 // TestCaptureSessionRowIgnoresOldIdea: an idea is no longer a capture
-// workflow, so a stray session on an unconverted idea adds no row; its
-// standing BACKLOG row is the one that names the conversion.
+// workflow, so a stray session on an open idea adds no row, and the idea
+// has no standing row either.
 func TestCaptureSessionRowIgnoresOldIdea(t *testing.T) {
 	md := &run.Metadata{ID: "half-thought", Project: "moe", Workflow: IdeaWorkflow, Status: run.StatusInProgress}
 	in := captureInputs(md, []string{IdeaDocID}, time.Date(2026, 8, 17, 9, 30, 0, 0, time.UTC), time.Time{})
 	if active := rowsInBucket(t, in, BucketActiveRuns); len(active) != 0 {
 		t.Fatalf("active rows = %+v, want none", active)
 	}
-	backlog := rowsInBucket(t, in, BucketBacklog)
-	if len(backlog) != 1 || backlog[0].Note != "idea:unconverted · run moe idea convert" {
-		t.Fatalf("BACKLOG row = %+v", backlog)
+	if backlog := rowsInBucket(t, in, BucketBacklog); len(backlog) != 0 {
+		t.Fatalf("BACKLOG rows = %+v, want none", backlog)
 	}
 }
 

@@ -13,7 +13,6 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/refusal"
@@ -61,8 +60,6 @@ func checkDocketRun(e docket.Entry, md *run.Metadata) error {
 		return docket.Refuse(e, "run identity does not match")
 	}
 	switch {
-	case md.Workflow == dash.IdeaWorkflow && md.Status == run.StatusInProgress:
-		return docket.Refuse(e, "%s", ideaConvertHint)
 	case !operatorCascades(md.Workflow):
 		return docket.Refuse(e, "is a run of the %s workflow, which the machine does not ride", md.Workflow)
 	case md.Status != run.StatusInProgress && md.Status != run.StatusPushed:
