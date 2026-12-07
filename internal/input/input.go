@@ -773,45 +773,6 @@ func Scan(root, projectFilter string) ([]Waiting, []error) {
 	return out, errs
 }
 
-// History returns every piece of input the operator has given on the
-// runs still open (in progress or pushed), newest first: unsolicited
-// input and answers alike, pending or delivered. Unanswered questions are
-// not input and stay out; a terminal run keeps its history on its own
-// page. projectFilter and malformed records behave as in Scan.
-//
-// When is the time the input was given (EntryTimes), read in one log for
-// every run. Only an entry with no such commit (written by hand, or
-// carried from an idea) costs its run a lookup of the record's last
-// activity, so the page does not spend a Git call per run.
-func History(root, projectFilter string) ([]Waiting, []error) {
-	out, errs := scan(root, projectFilter, func(md *run.Metadata, f File) []Entry {
-		if !live(md) {
-			return nil
-		}
-		var given []Entry
-		for _, e := range f.Notes {
-			if e.Text != "" {
-				given = append(given, e)
-			}
-		}
-		return given
-	})
-	at, err := EntryTimes(root)
-	if err != nil {
-		errs = append(errs, err)
-	}
-	activity := recordActivity(root)
-	for i, w := range out {
-		if t, ok := at[fmt.Sprintf("%s/%s#%d", w.Project, w.Run, w.Entry.ID)]; ok {
-			out[i].When = t
-		} else {
-			out[i].When = activity(w.Project, w.Run)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return waitingBefore(out[j], out[i]) })
-	return out, errs
-}
-
 // EntryTimes maps each entry reference ("<project>/<run>#<id>") to the
 // time of its latest write, from the journal's commit log
 // (run.JournalCommits): when it was given (added, or answered), else when
@@ -864,7 +825,7 @@ func recordActivity(root string) func(projectID, runID string) time.Time {
 	}
 }
 
-// scan is Scan's and History's walk: every run's record, keep's entries.
+// scan is Scan's walk: every run's record, keep's entries.
 // The caller sets each row's When.
 func scan(root, projectFilter string, keep func(*run.Metadata, File) []Entry) ([]Waiting, []error) {
 	mds, err := run.Scan(root)

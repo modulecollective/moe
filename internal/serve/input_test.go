@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
@@ -48,26 +49,22 @@ func postInput(t *testing.T, s *Server, path, referer string, form url.Values) *
 	return rr
 }
 
-// The queue is the phone surface: every open question with its run's note
-// box, posting to that run's route.
-func TestInputQueueListsOpenQuestionsWithInputBoxes(t *testing.T) {
+// The board-wide input page is gone: the Board's badged rows and its nav
+// dot say what is asking, and each run page takes the answer.
+func TestInputPageIsGone(t *testing.T) {
 	root := seedInputRoot(t)
 	askOn(t, root, "fix-it", "Which compatibility policy?")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	mustContain(t, get(t, s, "/input"),
-		"alpha/fix-it",
-		"Which compatibility policy?",
-		`action="/run/alpha/fix-it/input"`,
-		`name="text"`,
-		`>Send input</button>`,
-	)
-	if body := getBody(t, s, "/input"); strings.Contains(body, `name="ping"`) || strings.Contains(body, ">Answer</button>") {
-		t.Fatal("the queue still offers a separate answer box")
+	for _, path := range []string{"/input", "/input?project=alpha", "/input?live=1"} {
+		if rr := get(t, s, path); rr.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, rr.Code)
+		}
 	}
 }
 
-func TestWithdrawnQuestionStaysInHistoryAndLeavesTheWebQueue(t *testing.T) {
+// A withdrawn question stays in the run's history, offers no hint, and a
+// later note is a fresh note rather than its answer.
+func TestWithdrawnQuestionStaysInRunHistory(t *testing.T) {
 	root := seedInputRoot(t)
 	seedRun(t, root, "alpha", "still-asking", "sdlc")
 	gittest.Run(t, root, "add", "-A")
@@ -76,20 +73,11 @@ func TestWithdrawnQuestionStaysInHistoryAndLeavesTheWebQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := askOn(t, root, "still-asking", "Should we change the default?")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	mustContain(t, get(t, s, "/input"), e.Question, other.Question, `aria-label="2 waiting"`)
-
+	askOn(t, root, "still-asking", "Should we change the default?")
 	if err := input.WithdrawSpentReview(root, "alpha", "fix-it", e.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	s.refreshSnapshot()
-	queue := get(t, s, "/input")
-	mustContain(t, queue, other.Question, `aria-label="1 waiting"`, `action="/run/alpha/still-asking/input"`)
-	if body := queue.Body.String(); strings.Contains(body, e.Question) ||
-		strings.Contains(body, `action="/run/alpha/fix-it/input"`) || strings.Count(body, `class="input-reply"`) != 1 {
-		t.Fatalf("withdrawn question in queue: %s", body)
-	}
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	page := get(t, s, "/run/alpha/fix-it")
 	mustContain(t, page, e.Question, `<span class="badge">Withdrawn</span>`, "Input for the next turn")
 	if body := page.Body.String(); strings.Contains(body, "input-hint") || strings.Contains(body, `class="prose-note"`) {
@@ -97,7 +85,7 @@ func TestWithdrawnQuestionStaysInHistoryAndLeavesTheWebQueue(t *testing.T) {
 	}
 	// A note after the withdrawal is a fresh note, not the withdrawn
 	// question's answer.
-	reply := postInput(t, s, "/run/alpha/fix-it/input", "http://x/input", url.Values{"text": {"A later note."}})
+	reply := postInput(t, s, "/run/alpha/fix-it/input", "", url.Values{"text": {"A later note."}})
 	if reply.Code != http.StatusSeeOther {
 		t.Fatalf("note returned %d: %s", reply.Code, reply.Body.String())
 	}
@@ -106,100 +94,93 @@ func TestWithdrawnQuestionStaysInHistoryAndLeavesTheWebQueue(t *testing.T) {
 	}
 }
 
-// Below the runs waiting for input, every piece of input given on the open
-// runs: unsolicited input and answers alike, unread or read, newest first.
-// Unanswered questions are not input and stay out of it, and so does a
-// closed run's input, which stays on its own page.
-func TestInputPageListsEveryInputGivenPendingOrRead(t *testing.T) {
-	root := seedInputRoot(t)
-	seedRun(t, root, "alpha", "closed", "sdlc")
-	gittest.Run(t, root, "add", "-A")
-	gittest.Run(t, root, "commit", "-m", "seed a second run")
-	if _, err := input.Add(root, "alpha", "closed", "Read and done."); err != nil {
-		t.Fatal(err)
-	}
-	if err := input.MarkDelivered(root, "alpha", "closed", "build", []int{1}, ""); err != nil {
-		t.Fatal(err)
-	}
-	md, err := run.Load(root, "alpha", "closed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	md.Status = run.StatusMerged
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, root, "add", "-A")
-	gittest.Run(t, root, "commit", "-m", "merge the second run")
-	if _, err := input.Add(root, "alpha", "fix-it", "Start with the parser."); err != nil {
-		t.Fatal(err)
-	}
-	if err := input.MarkDelivered(root, "alpha", "fix-it", "design", []int{1}, ""); err != nil {
-		t.Fatal(err)
-	}
-	askOn(t, root, "fix-it", "Which compatibility policy?")
-	if _, err := input.Add(root, "alpha", "fix-it", "Keep it."); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := input.Add(root, "alpha", "fix-it", "Ship behind the flag.\nDetails follow."); err != nil {
-		t.Fatal(err)
-	}
-	askOn(t, root, "fix-it", "And the migration?")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	sent := htmlSection(t, getBody(t, s, "/input"), `<section id="sent"`, "</section>")
-	assertInOrder(t, "given", sent, `<h2>Given<span class="n">3</span>`,
-		`<span class="badge badge-mark">Unread</span>`, "Ship behind the flag.\nDetails follow.",
-		`<span class="badge badge-mark">Unread</span>`, `<span class="input-asked-label">Asked</span> Which compatibility policy?`, "Keep it.",
-		`href="/run/alpha/fix-it">alpha/fix-it</a><span class="badge">Read at design</span>`, "Start with the parser.")
-	if strings.Contains(sent, "alpha/closed") || strings.Contains(sent, "Read and done.") {
-		t.Errorf("Given should leave a closed run's input to its own page:\n%s", sent)
-	}
-	if strings.Contains(sent, "And the migration?") || strings.Contains(sent, "<textarea") {
-		t.Errorf("Given should hold only input, with no box:\n%s", sent)
-	}
-	if n := strings.Count(sent, "Ship behind the flag."); n != 1 {
-		t.Errorf("unsolicited input should show its text once, got %d", n)
-	}
-	// Each row says when it was given, from its own input commit.
-	if n := strings.Count(sent, `<time title="`); n != 3 {
-		t.Errorf("want a time on each of the 3 rows, got %d:\n%s", n, sent)
-	}
+// boardEntry is the nav's Board item as a page renders it.
+func boardEntry(t *testing.T, body string) string {
+	t.Helper()
+	return htmlSection(t, body, `<li id="nav-board" data-live>`, "</li>")
 }
 
-func TestInputQueueEmptyState(t *testing.T) {
-	root := seedInputRoot(t)
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	mustContain(t, get(t, s, "/input"), "Nothing waiting for input", "No input given yet")
-}
+const askingDot = `<span class="dot dot-warn" role="img" aria-label="Waiting for input"></span>`
 
-// The nav's Input entry carries a count where there is something to count.
-// A pending note is not something asking: it needs a turn, not a tap. The
-// count rides the nav snapshot, which the sampler refreshes on change.
-func TestDashLinksInputOnlyWhenSomethingIsAsking(t *testing.T) {
+// The Board entry carries a dot while any board row is waiting for input,
+// on every shell page and in the live fragment. A pending note is not
+// something asking: it needs a turn, not the operator. The dot rides the
+// nav snapshot, which the sampler refreshes on change.
+func TestBoardEntryDotsOnlyWhileARowIsAsking(t *testing.T) {
 	root := seedInputRoot(t)
+	seedProject(t, root, "alpha")
+	row := dash.Row{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: time.Now()}
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 1, 0, nil, nil },
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return []dash.Row{row}, 1, 1, nil, nil },
 	})
+	pages := []string{"/", "/projects", "/projects/alpha", "/run/alpha/fix-it", "/lore", "/serve"}
 
-	if body := get(t, s, "/").Body.String(); strings.Contains(body, `class="count-badge"`) {
-		t.Fatalf("quiet board counts the queue:\n%s", body)
+	for _, path := range pages {
+		if entry := boardEntry(t, getBody(t, s, path)); strings.Contains(entry, "dot") {
+			t.Errorf("%s: quiet board lights the Board entry: %s", path, entry)
+		}
 	}
-	if _, err := input.Add(root, "alpha", "fix-it", "a note"); err != nil {
-		t.Fatal(err)
-	}
+	row.PendingInput = true
 	s.refreshSnapshot()
-	if body := get(t, s, "/").Body.String(); strings.Contains(body, `class="count-badge"`) {
-		t.Fatalf("a pending note counted in the queue:\n%s", body)
+	if entry := boardEntry(t, getBody(t, s, "/")); strings.Contains(entry, "dot") {
+		t.Errorf("a pending note lit the Board entry: %s", entry)
 	}
-	askOn(t, root, "fix-it", "Which policy?")
+	row.AwaitingAnswer = true
 	s.refreshSnapshot()
-	mustContain(t, get(t, s, "/"), `<span class="count-badge" aria-label="1 waiting">1</span>`)
+	for _, path := range pages {
+		if entry := boardEntry(t, getBody(t, s, path)); !strings.Contains(entry, askingDot) {
+			t.Errorf("%s: asking row left the Board entry dark: %s", path, entry)
+		}
+	}
+	for _, path := range []string{"/?live=1", "/projects?live=1", "/run/alpha/fix-it?live=1"} {
+		if entry := boardEntry(t, getBody(t, s, path)); !strings.Contains(entry, askingDot) {
+			t.Errorf("%s: live fragment's Board entry has no dot: %s", path, entry)
+		}
+	}
 }
 
-// The note route is journal-only: it writes a commit, redirects, and
-// starts nothing. With a question open, the note is its answer.
+// The dot and the Recents mark read the row flag, not the input record: a
+// question still open on a run whose row carries no badge (a pushed run,
+// say) lights neither, so a lit dot always has a badged row behind it.
+func TestBoardDotReadsTheRowNotTheRecord(t *testing.T) {
+	root := seedInputRoot(t)
+	askOn(t, root, "fix-it", "Which policy?")
+	s := newTestServer(t, Options{
+		Addr: "127.0.0.1:0", Root: root,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+			return []dash.Row{{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: time.Now()}}, 1, 1, nil, nil
+		},
+	})
+	body := getBody(t, s, "/")
+	if entry := boardEntry(t, body); strings.Contains(entry, "dot") {
+		t.Errorf("an open question with no badged row lit the Board entry: %s", entry)
+	}
+	if recents := htmlSection(t, body, `id="nav-recents"`, "</div>"); strings.Contains(recents, "Waiting for input") {
+		t.Errorf("an open question with no badged row marked Recents: %s", recents)
+	}
+
+	// And the other way: the flag alone, with no record on disk, lights both.
+	bare := t.TempDir()
+	seedRun(t, bare, "alpha", "fix-it", "sdlc")
+	flagged := newTestServer(t, Options{
+		Addr: "127.0.0.1:0", Root: bare,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+			return []dash.Row{{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: time.Now(), AwaitingAnswer: true}}, 1, 1, nil, nil
+		},
+	})
+	body = getBody(t, flagged, "/")
+	if entry := boardEntry(t, body); !strings.Contains(entry, askingDot) {
+		t.Errorf("a badged row left the Board entry dark: %s", entry)
+	}
+	if recents := htmlSection(t, body, `id="nav-recents"`, "</div>"); !strings.Contains(recents, askingDot) {
+		t.Errorf("a badged row left its Recents item unmarked: %s", recents)
+	}
+}
+
+// The note route is journal-only: it writes a commit, redirects to the
+// run page whatever the Referer, and starts nothing. With a question open,
+// the note is its answer.
 func TestNoteOnAnOpenQuestionAnswersItAndSpawnsNothing(t *testing.T) {
 	root := seedInputRoot(t)
 	askOn(t, root, "fix-it", "Which compatibility policy?")
@@ -210,8 +191,8 @@ func TestNoteOnAnOpenQuestionAnswersItAndSpawnsNothing(t *testing.T) {
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	if got := rr.Header().Get("Location"); !strings.HasPrefix(got, "/input") {
-		t.Fatalf("Location = %q, want back to the queue", got)
+	if got := rr.Header().Get("Location"); got != "/run/alpha/fix-it" {
+		t.Fatalf("Location = %q, want the run page", got)
 	}
 	if len(s.children.all) != 0 {
 		t.Fatalf("the reply route spawned %d children", len(s.children.all))
@@ -315,8 +296,6 @@ func TestTerminalRunPageShowsHistoryWithoutForms(t *testing.T) {
 	if strings.Contains(rr.Body.String(), `/fix-it/input`) {
 		t.Fatalf("a terminal run still offers input forms:\n%s", rr.Body.String())
 	}
-	// And it has dropped out of the queue.
-	mustContain(t, get(t, s, "/input"), "Nothing waiting for input")
 }
 
 func TestPushedRunPageAcceptsRepairNotes(t *testing.T) {
@@ -383,32 +362,22 @@ func TestRunPageSeparatesQuestionFromAnswerHint(t *testing.T) {
 	}
 }
 
-// The input queue stacks its rows and shows a spent-review hint below
-// the note box. Sent rows show the question under "Asked", followed by
-// the reply, and render backtick spans as code.
-func TestInputQueueStacksRowsAndShowsWhatWasSent(t *testing.T) {
+// The run page's history renders `backtick` spans as code in the
+// question and the input, and escapes the operator's markup.
+func TestRunPageRendersCodeSpansInAskedAndSent(t *testing.T) {
 	root := seedInputRoot(t)
-	seedRun(t, root, "alpha", "other", "sdlc")
-	if _, err := input.AskSpentReview(root, "alpha", "fix-it", "Review stopped: the reviewer escalated — `x` or `y`?", "dynamic"); err != nil {
+	if _, err := input.Ask(root, "alpha", "fix-it", "alpha/pulse-one", "Which `store`?", "dynamic"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := input.Ask(root, "alpha", "other", "alpha/pulse-one", "Which `store`?", "dynamic")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := input.Add(root, "alpha", "other", "Use <the> `pg` one."); err != nil {
+	if _, err := input.Add(root, "alpha", "fix-it", "Use <the> `pg` one."); err != nil {
 		t.Fatal(err)
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	body := getBody(t, s, "/input")
-	questions := htmlSection(t, body, `<section id="questions"`, "</section>")
-	assertInOrder(t, "questions", questions, `<ul class="rows rows-stacked">`, `href="/run/alpha/fix-it">alpha/fix-it</a>`,
-		"<code>x</code> or <code>y</code>?", `aria-describedby="input-hint-alpha-fix-it"`, spentHint)
-	sent := htmlSection(t, body, `<section id="sent"`, "</section>")
-	assertInOrder(t, "sent", sent, `<ul class="rows rows-stacked">`, `href="/run/alpha/other">alpha/other</a>`,
+	section := htmlSection(t, getBody(t, s, "/run/alpha/fix-it"), `<section id="run-inputs"`, "</section>")
+	assertInOrder(t, "run inputs", section, `<ul class="rows rows-stacked">`,
 		`<span class="input-asked-label">Asked</span> Which <code>store</code>?`, "Use &lt;the&gt; <code>pg</code> one.")
-	if strings.Contains(sent, "<textarea") {
-		t.Errorf("a sent row rendered a reply box:\n%s", sent)
+	if strings.Contains(section, `class="slug"`) {
+		t.Errorf("a run page's own history links back to its run:\n%s", section)
 	}
 }
 
@@ -443,8 +412,8 @@ func TestRunInputsSitAboveCanvasesAndMarkTheQuestion(t *testing.T) {
 			note = li
 		}
 	}
-	// The run page draws the same row as /input: badge and when, then the
-	// question it answered, then the input.
+	// Each row: badge and when, then the question it answered, then the
+	// input.
 	assertInOrder(t, "answered entry", answered, `<span class="badge badge-mark">Unread</span>`, `<time title="`,
 		`<span class="note input-asked"><span class="input-asked-label">Asked</span> Which compatibility policy?</span>`,
 		`<span class="note input-sent">Keep the old flag.</span>`)

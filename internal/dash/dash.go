@@ -343,6 +343,11 @@ func BuildRows(in Inputs) ([]Row, error) {
 		if rows[i].Bucket != rows[j].Bucket {
 			return rows[i].Bucket < rows[j].Bucket
 		}
+		// A run parked on a question has stopped moving, so recency alone
+		// sinks it under every run that hasn't. Waiting rows lead ACTIVE.
+		if rows[i].Bucket == BucketActiveRuns && rows[i].AwaitingAnswer != rows[j].AwaitingAnswer {
+			return rows[i].AwaitingAnswer
+		}
 		return rows[i].When.After(rows[j].When)
 	})
 	annotateSpawnLineage(rows, in.Index)

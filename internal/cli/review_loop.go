@@ -61,7 +61,7 @@ func reviewLoopSpent(root string, md *run.Metadata, canvas string, rounds int) s
 
 // askSpentReview opens the operator's ping for a review the loop gave
 // up on, so the park reaches every surface that projects an open
-// question — the phone queue, the dash, Rex — not just a sweep's held
+// question — the board, the dash, Rex — not just a sweep's held
 // line. An answer is a pending note, which reviewLoopHold releases on:
 // the reply is the release.
 //

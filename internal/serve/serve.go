@@ -680,11 +680,9 @@ func (s *Server) registerRoutes() {
 	// so the run's next pickup starts at the successor. A journal commit,
 	// not a spawn — the heartbeat is what rides it.
 	s.router.HandleFunc("POST /run/{project}/{slug}/advance", s.handleAdvance)
-	// The operator input channel: what runs have asked and what the
-	// operator has pushed at them. Read-only queue plus one write POST,
-	// both journal-only — the write lands a commit and starts nothing,
-	// same as the advance mark.
-	s.router.HandleFunc("GET /input", s.handleInputQueue)
+	// The operator input channel: one write POST per run, journal-only —
+	// the write lands a commit and starts nothing, same as the advance
+	// mark.
 	s.router.HandleFunc("POST /run/{project}/{slug}/input", s.handleInput)
 	s.router.HandleFunc("GET /run/{project}/{slug}/status", s.handleRunStatus)
 	s.router.HandleFunc("POST /run/{project}/{slug}/control", s.handleRunControl)

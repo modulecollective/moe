@@ -124,10 +124,6 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 .nav-item[aria-current="page"] { background: var(--hover); font-weight: 600; }
 .nav-item .label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-new { color: var(--accent); font-weight: 600; }
-.count-badge {
-  min-width: 1.4rem; padding: 0 .4rem; border-radius: var(--r-pill); text-align: center;
-  background: var(--accent); color: var(--bg); font-size: .75rem; font-weight: 700; line-height: 1.4rem;
-}
 .nav-section { margin-top: .9rem; }
 .nav-section h2 {
   margin: 0 0 .2rem; padding: 0 .55rem; font-size: .72rem; font-weight: 600;
@@ -173,10 +169,13 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
   .main { padding: 1.5rem 2.5rem 4rem; }
   html.rail .app { grid-template-columns: 3.5rem minmax(0, 1fr); }
   html.rail .nav { padding-inline: .4rem; align-items: center; }
-  html.rail .nav .label, html.rail .nav .count-badge, html.rail .nav-section, html.rail .nav-search,
+  html.rail .nav .label, html.rail .nav-section, html.rail .nav-search,
   html.rail .nav-foot .serve-status .muted, html.rail #theme-toggle, html.rail .nav-head { display: none; }
   html.rail .foot-row { justify-content: center; padding: 0; }
-  html.rail .nav-item { justify-content: center; padding: .5rem; }
+  html.rail .nav-item { justify-content: center; padding: .5rem; position: relative; }
+  /* The rail is too narrow for a dot beside the icon: the Board entry's
+     waiting dot sits on the icon's corner instead. */
+  html.rail .nav-item > .dot { position: absolute; top: .3rem; right: .3rem; }
   html.rail .serve-status { padding: .5rem; }
   html.rail .serve-status .line { justify-content: center; }
 }
@@ -401,7 +400,6 @@ form.stack button[type=submit] { justify-self: start; }
 .plain-list .input-asked { flex-basis: 100%; color: var(--muted); font-size: .8rem; white-space: pre-wrap; }
 .plain-list .input-asked.input-open { color: var(--fg); font-size: .9rem; }
 .input-hint { margin: -.2rem 0 0; color: var(--muted); font-size: .82rem; }
-.rows-stacked .input-question { color: var(--fg); white-space: pre-wrap; }
 .rows-stacked .input-asked { font-size: .8rem; white-space: pre-wrap; }
 .rows-stacked .input-sent { color: var(--fg); white-space: pre-wrap; }
 /* An input history row's first line: run link, badge and when, spaced

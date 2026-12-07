@@ -22,7 +22,6 @@
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4 3.5V17H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></symbol>
 <symbol id="i-board" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="7" rx="1"/><rect x="13.5" y="4" width="6.5" height="4" rx="1"/><rect x="4" y="14" width="6.5" height="6" rx="1"/><rect x="13.5" y="11" width="6.5" height="9" rx="1"/></symbol>
-<symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13 6.5 5h11L20 13v6H4z"/><path d="M4 13h4.5l1 2.5h5l1-2.5H20"/></symbol>
 <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 6.5h6l2 2h8V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></symbol>
 <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v14H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19"/></symbol>
 <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19V11M10 19V6M15 19v-5M20 19V9"/></symbol>
@@ -74,8 +73,7 @@
     <ul>
       <li><a class="nav-item nav-new" href="/idea/new"{{if eq .Current "new"}} aria-current="page"{{end}}>{{template "icon" "plus"}}<span class="label">New idea</span></a></li>
       <li><a class="nav-item" href="/chat"{{if eq .Current "chat"}} aria-current="page"{{end}}>{{template "icon" "chat"}}<span class="label">Chat</span></a></li>
-      <li><a class="nav-item" href="/"{{if eq .Current "board"}} aria-current="page"{{end}}>{{template "icon" "board"}}<span class="label">Board</span></a></li>
-      {{template "nav_inbox" .}}
+      {{template "nav_board" .}}
       <li><a class="nav-item" href="/projects"{{if .InProjects}} aria-current="page"{{end}}>{{template "icon" "folder"}}<span class="label">Projects</span></a></li>
       <li><a class="nav-item" href="/lore"{{if eq .Current "lore"}} aria-current="page"{{end}}>{{template "icon" "book"}}<span class="label">Lore</span></a></li>
       <li><a class="nav-item" href="/usage"{{if eq .Current "usage"}} aria-current="page"{{end}}>{{template "icon" "chart"}}<span class="label">Usage</span></a></li>
@@ -104,7 +102,9 @@
 </html>
 {{end}}
 
-{{define "nav_inbox"}}<li id="nav-inbox" data-live><a class="nav-item" href="/input"{{if eq .Current "input"}} aria-current="page"{{end}}>{{template "icon" "inbox"}}<span class="label">Input</span>{{if .Nav.InputCount}}<span class="count-badge" aria-label="{{.Nav.InputCount}} waiting">{{.Nav.InputCount}}</span>{{end}}</a></li>{{end}}
+{{/* The Board entry carries a dot while any board row is waiting for
+     input; those rows sort first in Active and carry the badge. */}}
+{{define "nav_board"}}<li id="nav-board" data-live><a class="nav-item" href="/"{{if eq .Current "board"}} aria-current="page"{{end}}>{{template "icon" "board"}}<span class="label">Board</span>{{if .Nav.Asking}}<span class="dot dot-warn" role="img" aria-label="Waiting for input"></span>{{end}}</a></li>{{end}}
 
 {{define "nav_recents"}}<div class="nav-section nav-recents" id="nav-recents" data-live>
   <h2>Recents</h2>
@@ -125,7 +125,7 @@
   </a>
 </div>{{end}}
 
-{{define "nav_live"}}{{template "nav_inbox" .}}{{template "nav_recents" .}}{{template "nav_status" .}}{{end}}
+{{define "nav_live"}}{{template "nav_board" .}}{{template "nav_recents" .}}{{template "nav_status" .}}{{end}}
 
 {{define "crumbs"}}{{if .Crumbs}}<ol class="crumbs">{{range .Crumbs}}<li>{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}</li>{{end}}</ol>{{end}}{{end}}
 
@@ -172,14 +172,13 @@
 {{define "statusbadges"}}{{if .Blocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{range .Marks}}<span class="badge badge-mark">{{.}}</span>{{end}}{{if .Agent}}<span class="badge badge-agent" title="{{.AgentTitle}}">Agent</span>{{end}}{{end}}
 {{define "statustail"}}{{with .Stage}}<span class="run-stage">{{.}}</span>{{end}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}{{end}}
 
-{{/* One entry of an input history, on the run page and /input: run link
-     (on /input), badge and when on one line, then the question it asked
-     and the input given. */}}
-{{define "inputentry"}}<li class="row input-entry"><span class="input-head">{{with .URL}}<a class="slug" href="{{.}}">{{$.RunID}}</a>{{end}}<span class="badge{{if .Attention}} badge-mark{{end}}">{{.State}}</span>{{with .WhenText}}<time title="{{$.WhenTitle}}">{{.}}</time>{{end}}</span>{{with .Question}}<span class="note input-asked{{if $.Open}} input-open{{end}}"><span class="input-asked-label">Asked</span> {{.}}</span>{{end}}{{with .CommentURL}}<a class="note mono input-comment-at" href="{{.}}">{{$.CommentAt}}</a>{{end}}{{with .Text}}<span class="note input-sent">{{.}}</span>{{end}}{{with .Reply}}<span class="note input-reply-text"><span class="comment-reply-label">Agent</span> {{.}}</span>{{end}}</li>{{end}}
+{{/* One entry of a run page's input history: badge and when on one line,
+     then the question it asked and the input given. */}}
+{{define "inputentry"}}<li class="row input-entry"><span class="input-head"><span class="badge{{if .Attention}} badge-mark{{end}}">{{.State}}</span>{{with .WhenText}}<time title="{{$.WhenTitle}}">{{.}}</time>{{end}}</span>{{with .Question}}<span class="note input-asked{{if $.Open}} input-open{{end}}"><span class="input-asked-label">Asked</span> {{.}}</span>{{end}}{{with .CommentURL}}<a class="note mono input-comment-at" href="{{.}}">{{$.CommentAt}}</a>{{end}}{{with .Text}}<span class="note input-sent">{{.}}</span>{{end}}{{with .Reply}}<span class="note input-reply-text"><span class="comment-reply-label">Agent</span> {{.}}</span>{{end}}</li>{{end}}
 
-{{/* A run's one input box, on the run page and under each run waiting
-     for input on /input: when the run is waiting, the input answers it,
-     and the question's hint sits under the textarea and describes it. */}}
+{{/* A run's one input box, on its page: when the run is waiting, the
+     input answers it, and the question's hint sits under the textarea and
+     describes it. */}}
 {{define "inputform"}}<form method="post" action="{{.URL}}/input" class="input-reply">
     <label class="sr-only" for="input-{{.Project}}-{{.Slug}}">Input for the next turn</label>
     <textarea id="input-{{.Project}}-{{.Slug}}" name="text" rows="3" placeholder="Input for the next turn" required{{if .Hint}} aria-describedby="input-hint-{{.Project}}-{{.Slug}}"{{end}}></textarea>

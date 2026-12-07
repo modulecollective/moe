@@ -63,7 +63,7 @@ func getBody(t *testing.T, s *Server, path string) string {
 // the trace stays on /serve.
 func TestTopLineIsTheClockAndTheClusterLivesInThePulseSection(t *testing.T) {
 	s := panelServer(t)
-	for _, path := range []string{"/", "/projects/alpha", "/input"} {
+	for _, path := range []string{"/", "/projects/alpha", "/projects"} {
 		body := getBody(t, s, path)
 		nav := htmlSection(t, body, `<div id="nav-status" data-live>`, "</div>")
 		if !strings.Contains(nav, ">Armed<") || !strings.Contains(nav, "<time title=") {

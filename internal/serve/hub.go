@@ -261,7 +261,7 @@ func (s *Server) boardSample() []byte {
 	}
 	v.Panel = s.activity.panel(now.UTC())
 	v.Agent = defaultAgentView(s.opts.Root)
-	v.Inputs = s.openPingCount("")
+	v.Inputs = s.openPingCount()
 	v.Minute = dash.Clock(now)
 	b, _ := json.Marshal(v)
 	return b

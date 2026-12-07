@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
-	"github.com/modulecollective/moe/internal/input"
 )
 
 // The nav's Recents list is runs and ideas, newest first: recentCap rows
@@ -38,7 +37,7 @@ type pageMeta struct {
 	// and carries no link. Empty for a top-level destination.
 	Crumbs []crumb
 	// Current is the nav key that gets aria-current: "chat", "board",
-	// "input", "projects", "lore", "usage", "serve", "search", "new", or
+	// "projects", "lore", "usage", "serve", "search", "new", or
 	// "project:<id>" for a hub.
 	Current string
 	// Chat loads the conversation client.
@@ -59,7 +58,9 @@ type shellVM struct {
 }
 
 type navVM struct {
-	InputCount int
+	// Asking lights the Board entry's dot: some board row is waiting for
+	// input, read from the same flag that draws that row's badge.
+	Asking bool
 	// Recents is every recent row in the snapshot; shell cuts it to the
 	// page's cap.
 	Recents []navRecentVM
@@ -157,19 +158,11 @@ func (s *Server) gatherCount() int {
 // buildNav derives the nav's dynamic sections from one board snapshot.
 func (s *Server) buildNav(now time.Time, rows []dash.Row) navVM {
 	var nav navVM
-	asking := map[string]bool{}
-	waiting, errs := input.Scan(s.opts.Root, "")
-	for _, err := range errs {
-		s.logf("nav input: %v", err)
-	}
-	for _, wt := range waiting {
-		if wt.Entry.Open() {
-			nav.InputCount++
-			asking[wt.Project+"/"+wt.Run] = true
-		}
-	}
 	var recent []dash.Row
 	for _, r := range rows {
+		if r.AwaitingAnswer {
+			nav.Asking = true
+		}
 		switch r.Bucket {
 		case dash.BucketActiveRuns, dash.BucketBacklog, dash.BucketCompletedRuns:
 			recent = append(recent, r)
@@ -180,7 +173,7 @@ func (s *Server) buildNav(now time.Time, rows []dash.Row) navVM {
 		key := r.Project + "/" + r.Run
 		item := navRecentVM{ID: key, URL: "/run/" + key, Title: r.Note}
 		switch {
-		case asking[key]:
+		case r.AwaitingAnswer:
 			item.Mark = "asking"
 		case r.StageBlocked:
 			item.Mark = "blocked"

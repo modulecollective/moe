@@ -1,6 +1,7 @@
 package dash
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -312,6 +313,48 @@ func TestBuildRowsMarksInputHints(t *testing.T) {
 	}
 	if strings.Contains(rows[0].Note, "input") || strings.Contains(rows[0].Note, "ask?") {
 		t.Fatalf("note = %q, want no hints on an untouched run", rows[0].Note)
+	}
+}
+
+// A run waiting for input leads ACTIVE however long it has sat: it is
+// parked on the operator, so recency would sink it. The rest of ACTIVE
+// keeps newest-first, and BACKLOG ignores the flag.
+func TestBuildRowsSortsWaitingRowsFirstInActive(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
+	var runs []*run.Metadata
+	next := map[string]NextDecision{}
+	for _, id := range []string{"parked", "newer", "newest", "parked-too"} {
+		runs = append(runs, &run.Metadata{ID: id, Project: "alpha", Status: run.StatusInProgress, Workflow: "sdlc"})
+		next["alpha/"+id] = NextDecision{Stage: "build"}
+	}
+	for _, id := range []string{"idea-old", "idea-new"} {
+		runs = append(runs, &run.Metadata{ID: id, Project: "alpha", Status: run.StatusInProgress, Workflow: IdeaWorkflow})
+	}
+	in := Inputs{
+		Runs: runs,
+		Index: &run.JournalIndex{LastActivity: map[string]time.Time{
+			"alpha/parked":     day(1),
+			"alpha/parked-too": day(2),
+			"alpha/newer":      day(3),
+			"alpha/newest":     day(4),
+			"alpha/idea-old":   day(1),
+			"alpha/idea-new":   day(4),
+		}},
+		NextByRun:      next,
+		AwaitingAnswer: map[string]bool{"alpha/parked": true, "alpha/parked-too": true, "alpha/idea-old": true},
+	}
+	ids := func(b Bucket) []string {
+		var out []string
+		for _, r := range rowsInBucket(t, in, b) {
+			out = append(out, r.Run)
+		}
+		return out
+	}
+	if got, want := ids(BucketActiveRuns), []string{"parked-too", "parked", "newest", "newer"}; !slices.Equal(got, want) {
+		t.Errorf("active order = %v, want %v", got, want)
+	}
+	if got, want := ids(BucketBacklog), []string{"idea-new", "idea-old"}; !slices.Equal(got, want) {
+		t.Errorf("backlog order = %v, want %v", got, want)
 	}
 }
 

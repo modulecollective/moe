@@ -117,7 +117,6 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		"/projects",                           // projects_index
 		"/projects/alpha",                     // project_hub
 		"/projects/alpha/knowledge",           // library_index
-		"/input",                              // input queue (empty state)
 		"/usage",                              // usage report (empty state)
 		"/search?q=fix",                       // search
 	}
@@ -175,7 +174,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 				sep = "&"
 			}
 			s.Handler().ServeHTTP(live, httptest.NewRequest("GET", path+sep+"live=1", nil))
-			if body := live.Body.String(); rr.Code == http.StatusOK && (strings.Contains(body, "<html") || strings.Contains(body, `<nav class="nav"`) || !strings.Contains(body, `id="nav-inbox"`)) {
+			if body := live.Body.String(); rr.Code == http.StatusOK && (strings.Contains(body, "<html") || strings.Contains(body, `<nav class="nav"`) || !strings.Contains(body, `id="nav-board"`)) {
 				t.Errorf("live response is not regions only:\n%s", body)
 			}
 		})
@@ -195,7 +194,7 @@ func assertSharedHead(t *testing.T, body string) {
 		`<nav class="nav" id="nav" aria-label="Main">`,
 		`<main class="main" id="main">`,
 		`id="theme-toggle"`,
-		`href="/input"`,
+		`id="nav-board"`,
 	} {
 		if got := strings.Count(body, fragment); got != 1 {
 			t.Fatalf("want exactly one %q, got %d\n%s", fragment, got, body)
@@ -204,7 +203,7 @@ func assertSharedHead(t *testing.T, body string) {
 	if strings.Count(body, "<nav") != 1 {
 		t.Fatal("more than one nav landmark")
 	}
-	for _, gone := range []string{`class="menu"`, "header.js", `class="page-header"`, "banner-art"} {
+	for _, gone := range []string{`class="menu"`, "header.js", `class="page-header"`, "banner-art", `href="/input`, `id="nav-inbox"`} {
 		if strings.Contains(body, gone) {
 			t.Errorf("page still carries %s", gone)
 		}
@@ -242,7 +241,6 @@ func TestBannerSubCarriesDashboardCrumb(t *testing.T) {
 	for path, want := range map[string]string{
 		"/run/alpha/fix-it":    `<li><a href="/projects">Projects</a></li><li><a href="/projects/alpha">alpha</a></li><li><span>fix-it</span></li>`,
 		"/usage?project=alpha": `<li><a href="/projects">Projects</a></li><li><a href="/projects/alpha">alpha</a></li><li><span>Usage</span></li>`,
-		"/input?project=alpha": `<li><a href="/projects">Projects</a></li><li><a href="/projects/alpha">alpha</a></li><li><span>Input</span></li>`,
 	} {
 		if got := htmlSection(t, getBody(t, s, path), `<ol class="crumbs">`, "</ol>"); got != want {
 			t.Errorf("%s breadcrumb = %q, want %q", path, got, want)

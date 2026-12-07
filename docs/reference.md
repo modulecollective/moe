@@ -243,15 +243,16 @@ Beyond runs and canvases, its read-only surface browses lore, a projects index
 with per-project hubs, project knowledge topics, twin documents, the token-spend
 report at `/usage`, and a dashboard.
 
-Every web page shares one side nav: Chat, the Board, Input with its open count,
-projects, lore, usage, Recents, and serve's status and clock at the foot, with a
-search field (`/` focuses it) over runs, ideas, intents, chores, projects, lore,
-knowledge and twin docs. **Recents** lists runs and ideas, newest first, and
-ends in a **Show more** link when there are more. Settings sit on the page they
-govern: the agent default and the docket-rides switch on `/serve`, the ship
-route on each project hub. Pages update while visible over one change-signal
-stream at `/events`, re-reading their own content when the board or chat moves.
-A visible page also refreshes when its stream recovers from a connection error.
+Every web page shares one side nav: Chat, the Board with a dot while a run is
+[waiting for input](workflows.md#prose-both-directions), projects, lore, usage,
+Recents, and serve's status and clock at the foot, with a search field (`/`
+focuses it) over runs, ideas, intents, chores, projects, lore, knowledge and
+twin docs. **Recents** lists runs and ideas, newest first, and ends in a **Show
+more** link when there are more. Settings sit on the page they govern: the
+agent default and the docket-rides switch on `/serve`, the ship route on each
+project hub. Pages update while visible over one change-signal stream at
+`/events`, re-reading their own content when the board or chat moves. A
+visible page also refreshes when its stream recovers from a connection error.
 A region you are typing or selecting in waits until you leave it. With
 JavaScript disabled, reload to refresh and submit ordinary forms as page
 requests. Sending chat messages and dragging Board docket entries to reorder

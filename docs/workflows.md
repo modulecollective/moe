@@ -147,9 +147,9 @@ the reviewer sets `"escalate":true` on a blocked gate and gives a short
 plain-text `"reason"` naming the blocker or decision. On escalation or at the
 cap, MoE parks and files a question beginning `Review stopped:`. It gives the
 reviewer's reason on one line when supplied, a generic escalation reason for
-older gates, or the review cap. Read the question on the run page, the **Input**
-page or in `moe input list`. Any input releases one more review turn. You can
-also kick the run back by hand or close it.
+older gates, or the review cap. Read the question on the run page or in `moe
+input list`. Any input releases one more review turn. You can also kick the run
+back by hand or close it.
 
 Open the review canvas with `moe sdlc cat <project>/<run> review` for
 supporting evidence in **Findings** and **Rounds**. **Rounds** records
@@ -710,23 +710,22 @@ history, **Read at** that turn's stage. Save durable direction in the canvas
 that turn writes. A failed turn leaves the input unread for the next attempt.
 
 Input is one concept on the web and the CLI. A run that asks you something is
-**Waiting for input** on the Board. The web side nav's **Input** entry carries
-that count and leads to the `/input` page: each waiting run's question above
-its input box, then the input you have given on open runs, newest first, each
-**Unread** or **Read at** the stage whose turn took it. A closed run keeps its
-input on its own page. A run page shows the newest few entries and any open
-question, with older input behind **Show earlier**, and has one input box; when
-the run is waiting for input, what you send answers it. `moe input add
-moe/change-auth-defaults "<prose>"` does the same. The next turn gets the
-question and answer as a pair. Each run can have one open question. While it is
-unanswered, turns see it, proceed on their best judgment and note the call on
-the canvas.
+**Waiting for input** on the Board, and its row sorts to the top of Active. The
+web side nav's **Board** entry carries a dot while any run is waiting. You
+answer on the run page: it shows the newest few entries and any open question,
+each **Unread** or **Read at** the stage whose turn took it, with older input
+behind **Show earlier**, and has one input box; when the run is waiting for
+input, what you send answers it. A closed run keeps its input on its own page.
+`moe input add moe/change-auth-defaults "<prose>"` does the same. The next turn
+gets the question and answer as a pair. Each run can have one open question.
+While it is unanswered, turns see it, proceed on their best judgment and note
+the call on the canvas.
 
 If a later review passes its gate, it withdraws the still-unanswered
 question from the stopped review loop, even if the run stops before push.
 The review canvas needs a ready verdict and a filled **Followups filed**
-section when that heading is present. The withdrawn question leaves the
-input queue and appears as **Withdrawn** in the run's input history. See
+section when that heading is present. The withdrawn question stops waiting
+for input and appears as **Withdrawn** in the run's input history. See
 [Blocked gates](#cascades-the-bang-vocabulary) for the recovery path. Input
 starts no agent and does not clear an explicit pause or handoff.
 

@@ -18,9 +18,9 @@ import (
 )
 
 // TestServePagesAfterACommitReadOnlyTheNewRange drives the handler moe
-// serve builds: once the run page, /input, the dash and the project hub
-// are warm, a note landed through the input route costs the next loads no
-// walk of the whole journal. Every `git log` they run is bounded by the
+// serve builds: once the run page, the dash and the project hub are warm,
+// a note landed through the input route costs the next loads no walk of
+// the whole journal. Every `git log` they run is bounded by the
 // new range or by -1, and none narrows a --grep with a pathspec.
 func TestServePagesAfterACommitReadOnlyTheNewRange(t *testing.T) {
 	root := seedChoreRootWith(t, "")
@@ -35,7 +35,7 @@ func TestServePagesAfterACommitReadOnlyTheNewRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := srv.Handler()
-	pages := []string{"/run/moe/slow", "/input", "/", "/projects/moe"}
+	pages := []string{"/run/moe/slow", "/", "/projects/moe"}
 	for _, p := range pages {
 		if rr := do(t, h, "GET", p, nil); rr.Code != http.StatusOK {
 			t.Fatalf("warm %s: %d %s", p, rr.Code, rr.Body.String())

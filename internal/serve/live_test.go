@@ -249,7 +249,7 @@ func TestShellRendersFromOneSnapshot(t *testing.T) {
 	if first == 0 {
 		t.Fatal("the board never gathered")
 	}
-	for _, path := range []string{"/projects/alpha", "/serve", "/input", "/run/alpha/fix-it", "/search?q=fix", "/lore", "/projects", "/?live=1"} {
+	for _, path := range []string{"/projects/alpha", "/serve", "/run/alpha/fix-it", "/search?q=fix", "/lore", "/projects", "/?live=1"} {
 		getBody(t, s, path)
 	}
 	if got := gathers.Load(); got != first {
@@ -268,14 +268,14 @@ func TestLiveResponsesCarryRegionsOnly(t *testing.T) {
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, Dynamic: true,
 		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 1, 0, nil, nil }})
-	for _, path := range []string{"/?live=1", "/projects/alpha?live=1", "/serve?live=1", "/input?live=1", "/run/alpha/fix-it?live=1"} {
+	for _, path := range []string{"/?live=1", "/projects/alpha?live=1", "/serve?live=1", "/run/alpha/fix-it?live=1"} {
 		body := getBody(t, s, path)
 		for _, unwanted := range []string{"<!doctype", "<nav", "<main", "<script"} {
 			if strings.Contains(strings.ToLower(body), unwanted) {
 				t.Errorf("%s carries %s", path, unwanted)
 			}
 		}
-		if !strings.Contains(body, `id="nav-status" data-live`) || strings.Count(body, "data-live") < 2 {
+		if !strings.Contains(body, `id="nav-status" data-live`) || !strings.Contains(body, `id="nav-board" data-live`) || strings.Count(body, "data-live") < 2 {
 			t.Errorf("%s carries too few regions: %s", path, body)
 		}
 	}

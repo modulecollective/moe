@@ -231,10 +231,7 @@ type hubVM struct {
 	Live         bool
 	HasKnowledge bool
 	TopicCount   int
-	// InputCount is this project's open questions, matching what the
-	// status line's link opens (/input?project=…).
-	InputCount int
-	Twin       []twinDocVM
+	Twin         []twinDocVM
 }
 
 type twinDocVM struct {
@@ -286,7 +283,6 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vm.InputCount = s.openPingCount(projectID)
 	// Completed fragments have no settings. A full page can still render
 	// with the default choices if its metadata is unavailable.
 	pmd, err := project.Load(s.opts.Root, projectID)

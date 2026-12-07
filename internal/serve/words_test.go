@@ -34,7 +34,7 @@ func TestWordsFollowTheRules(t *testing.T) {
 		"Retry send", "Unconfirmed send", "nothing yet", "dark mode", "light mode", "asked you", "awaiting pickup", "Input pending",
 		"your answer, in prose", "Reason (optional)", "Pause for 24 hours", "Return to stylesheet", "Use Codex for 24h",
 		"close idea", "advance past", "tag sdlc", "Loading history", "Enter to send", "New messages", "Waiting for admission"}
-	for _, path := range []string{"/", "/projects", "/projects/alpha", "/serve", "/input", "/run/alpha/fix-it", "/run/alpha/my-idea",
+	for _, path := range []string{"/", "/projects", "/projects/alpha", "/serve", "/run/alpha/fix-it", "/run/alpha/my-idea",
 		"/search", "/search?q=fix", "/lore", "/idea/new", "/intent/new", "/chat"} {
 		text := visibleText(getBody(t, s, path))
 		for _, old := range retired {
@@ -54,7 +54,6 @@ func TestWordsFollowTheRules(t *testing.T) {
 		"/":                 {"Active", "Backlog"},
 		"/projects/alpha":   {"No intents", "No chores"},
 		"/serve":            {"Armed", "Next ride", "Docket rides", "Agent default", "Stylesheet", "Claude", "Codex", "No rides yet"},
-		"/input":            {"Nothing waiting for input"},
 		"/run/alpha/fix-it": {"Close", "Advance"},
 		"/chat":             {"What would you like to work on?", "Not sent", "Discard"},
 	} {

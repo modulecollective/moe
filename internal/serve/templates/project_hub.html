@@ -24,7 +24,7 @@
 </section>
 {{template "completedjs"}}
 {{template "shell_close" $.Shell}}{{end}}
-{{define "hub_status"}}<p class="status-line" id="hub-status" data-live>{{if .Live}}<span class="status"><span class="dot dot-live"></span><span class="status-label">Live</span></span> · {{end}}{{len .Active}} active · <a href="/usage?project={{.Project}}">Usage</a>{{if .InputCount}} · <a href="/input?project={{.Project}}">{{.InputCount}} waiting</a>{{end}}</p>{{end}}
+{{define "hub_status"}}<p class="status-line" id="hub-status" data-live>{{if .Live}}<span class="status"><span class="dot dot-live"></span><span class="status-label">Live</span></span> · {{end}}{{len .Active}} active · <a href="/usage?project={{.Project}}">Usage</a></p>{{end}}
 {{define "project_hub.html:live"}}{{with .Page}}{{template "hub_status" .}}
 {{template "hub_settings" .}}
 {{template "rowsection" (dict "ID" "intents" "Title" "Intents" "Rows" .Intents "Empty" "No intents" "Action" (dict "Href" (printf "/intent/new?project=%s" .Project) "Label" "New intent" "Title" "Park an intent for this project: a direction it is heading."))}}

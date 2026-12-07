@@ -1,12 +1,11 @@
 // Package serve — the operator's input channel to a run.
 //
-// Two surfaces: /input, the board-wide queue of questions runs have
-// asked and notes they are still carrying, and one POST per run that
-// takes a note. The operator only ever writes notes: a note on a run with
-// an open question is its answer (internal/input decides that).
-// Both are journal-only. The write lands one commit and returns; the
-// heartbeat is what turns that commit back into motion, exactly as it
-// does for the advance mark.
+// Each run page carries its input section, and one POST per run takes a
+// note. The operator only ever writes notes: a note on a run with an open
+// question is its answer (internal/input decides that). The POST is
+// journal-only. The write lands one commit and returns; the heartbeat is
+// what turns that commit back into motion, exactly as it does for the
+// advance mark.
 //
 // internal/input is imported directly rather than crossing the seam as
 // an Options callback, the same way runopen is: neither package needs
@@ -26,19 +25,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// inputQueueVM is the /input page: the questions needing the operator,
-// each with its own reply box, then what has already been given and is
-// waiting on a turn.
-type inputQueueVM struct {
-	// Project scopes the page when the operator arrived from a project
-	// hub; empty is the board-wide view.
-	Project string
-	Asked   []openPingVM
-	Given   []inputEntryVM
-}
-
-// inputFormVM is a run's one input box, on its page and under each run
-// waiting for input on /input.
+// inputFormVM is a run's one input box, on its page.
 type inputFormVM struct {
 	Project string
 	Slug    string
@@ -49,25 +36,13 @@ type inputFormVM struct {
 	Hint string
 }
 
-// openPingVM is one run waiting for input: its question, run link and
-// input box.
-type openPingVM struct {
-	ID string
-	inputFormVM
-	// Question is the question with `backtick` spans as <code>.
-	Question template.HTML
-}
-
-// inputEntryVM is one entry in an input history, drawn by the shared
-// "inputentry" row on the run page and /input. URL and RunID are set on
-// /input, where rows from many runs mix. Question is set when the entry
+// inputEntryVM is one entry in a run's input history, drawn by the
+// "inputentry" row on the run page. Question is set when the entry
 // asked one, Text when input was given; both carry `backtick` spans as
 // <code>. State is the badge word; Attention marks the ones still owed
 // (Unread, Unanswered). When is the entry's latest write
 // (input.EntryTimes).
 type inputEntryVM struct {
-	RunID     string
-	URL       string
 	Question  template.HTML
 	Text      template.HTML
 	Open      bool
@@ -118,63 +93,19 @@ func (vm inputEntryVM) withComment(projectID, slug string, e input.Entry, diffUR
 	return vm
 }
 
-func newOpenPing(projectID, slug string, e input.Entry) openPingVM {
-	return openPingVM{
-		ID:          projectID + "/" + slug,
-		inputFormVM: inputFormVM{Project: projectID, Slug: slug, URL: "/run/" + projectID + "/" + slug, Hint: e.AnswerHint()},
-		Question:    codeSpansHTML(e.Question),
-	}
-}
-
-// handleInputQueue renders the board's input: runs waiting for input
-// first, because those need the operator, then every piece of input
-// given on the open runs, newest first, each unread or read, so one page
-// answers "what needs me, and what have I said." Read-only in the GET
-// sense, so it serves on an unarmed serve like the rest of the browse
-// routes.
-//
-// A malformed record degrades to a missing row and a log line rather
-// than a 500: the operator came here to answer the other questions.
-func (s *Server) handleInputQueue(w http.ResponseWriter, r *http.Request) {
-	// ?project= scopes the page the way the hub's link means it: the
-	// count on a project page has to name what that page's link opens.
-	projectID := r.URL.Query().Get("project")
-	waiting, errs := input.Scan(s.opts.Root, projectID)
-	given, historyErrs := input.History(s.opts.Root, projectID)
-	for _, err := range append(errs, historyErrs...) {
-		s.logf("input: %v", err)
-	}
-	vm := inputQueueVM{Project: projectID}
-	for _, wt := range waiting {
-		if wt.Entry.Open() {
-			vm.Asked = append(vm.Asked, newOpenPing(wt.Project, wt.Run, wt.Entry))
-		}
-	}
-	for _, wt := range given {
-		row := newInputEntry(wt.Entry, wt.When).withComment(wt.Project, wt.Run, wt.Entry, s.diffURL)
-		row.RunID, row.URL = wt.Project+"/"+wt.Run, "/run/"+wt.Project+"/"+wt.Run
-		vm.Given = append(vm.Given, row)
-	}
-
-	meta := pageMeta{Title: "Input", Current: "input"}
-	if projectID != "" {
-		meta.Crumbs = []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: "Input"}}
-	}
-	s.renderPage(w, r, "input.html", meta, vm)
-}
-
 // openPingCount is how many questions are waiting on the operator, for
-// the dash and hub links that render only when there is something to
-// link to. A count, not a permanent navigation landmark: the queue
-// should be invisible on a board with nothing asking.
+// the sampler's change signal (boardSample): a question asked or answered
+// changes the count, and the regather that follows redraws the Board
+// entry's dot and the badged rows. The dot itself reads the rows, not
+// this count.
 //
-// Counts questions only, not pending notes. The link's job is "something
-// needs you"; a note already given needs a turn, not a tap.
+// Counts questions only, not pending notes: a note already given needs a
+// turn, not the operator.
 //
-// Errors are logged and counted as zero — a link is not the place to
-// surface a broken record.
-func (s *Server) openPingCount(projectID string) int {
-	waiting, errs := input.Scan(s.opts.Root, projectID)
+// Errors are logged and counted as zero — a change signal is not the
+// place to surface a broken record.
+func (s *Server) openPingCount() int {
+	waiting, errs := input.Scan(s.opts.Root, "")
 	for _, err := range errs {
 		s.logf("input count: %v", err)
 	}
@@ -219,16 +150,6 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.logf("input %s: %v", id, err)
 		http.Error(w, "input: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	// Back where the operator was. The queue is the phone surface, and
-	// answering from it should leave them looking at what's left rather
-	// than on a run page they never opened. Only the path is honoured, and
-	// only when it is the queue — a Referer is attacker-controllable, so
-	// it picks between two known destinations here rather than becoming
-	// one.
-	if u, err := url.Parse(r.Referer()); err == nil && u.Path == "/input" {
-		http.Redirect(w, r, "/input?"+u.RawQuery, http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/run/"+projectID+"/"+slug, http.StatusSeeOther)
