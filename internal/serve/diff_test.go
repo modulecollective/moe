@@ -578,6 +578,11 @@ func TestStageHeaderCountsEveryTab(t *testing.T) {
 			t.Errorf("%s: test.md counts a comment it does not have", page)
 		}
 	}
+	// The run page links the canvas comment to its own file's page, not
+	// the stage's bare address, which redirects to the first file.
+	if runPage := getOK(t, s, "/run/alpha/fix-it"); !strings.Contains(runPage, `/run/alpha/fix-it/canvas/build/code.md#comment-3`) {
+		t.Error("run page: the canvas comment does not link to its file's page")
+	}
 }
 
 // TestDiffPageMergedRunIsNotUnstarted: once a shipped run's branch is
