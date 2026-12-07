@@ -1,7 +1,8 @@
 package serve
 
 // Comments on a canvas or on a run's diff: the rail on the canvas page
-// and the Diff page, and the four writes behind it. A comment is an input entry with an anchor (internal/input);
+// and the Diff page, and the four writes behind it. A comment is an input
+// entry with an anchor (internal/input);
 // it is saved held as it is written, and one Send releases every held
 // comment on the run to the agent. The writes are journal-only, like the
 // input box's, and each answers JSON for the page's script.
