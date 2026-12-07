@@ -101,6 +101,16 @@ func dropScrubbed(in []string) []string {
 // paths work without per-payload widening.
 const sandboxSettingsJSON = `{"sandbox":{"enabled":true}}`
 
+// deliveryHookTimeout is the waiter hook's `timeout`, in seconds. Claude
+// Code kills an asyncRewake hook's process at its timeout (default 600
+// seconds) and that kill wakes nothing, so a waiter without this field
+// lives ten minutes and an idle session older than that misses live
+// input. The value becomes a JavaScript timer delay in milliseconds;
+// past 2^31-1 ms (2147483 seconds) a Node timer fires at once, so the
+// value stays under that. Twenty days does, and outlasts any stage
+// session left open.
+const deliveryHookTimeout = 20 * 24 * 60 * 60
+
 // interactiveSettingsJSON is the interactive `--settings` payload: the
 // sandbox pin, plus — when MoE hands this session live operator input —
 // one Stop hook running the waiter with async and asyncRewake set. The
@@ -116,6 +126,7 @@ func interactiveSettingsJSON(d *agent.Delivery) string {
 		Command     string `json:"command"`
 		Async       bool   `json:"async"`
 		AsyncRewake bool   `json:"asyncRewake"`
+		Timeout     int    `json:"timeout"`
 	}
 	type matcher struct {
 		Hooks []hook `json:"hooks"`
@@ -123,7 +134,7 @@ func interactiveSettingsJSON(d *agent.Delivery) string {
 	// The same waiter arms at session start, so input sent before the
 	// first turn wakes a session idle at its first prompt, and at every
 	// stop after that.
-	wait := []matcher{{Hooks: []hook{{Type: "command", Command: shellJoin(d.HookCommand), Async: true, AsyncRewake: true}}}}
+	wait := []matcher{{Hooks: []hook{{Type: "command", Command: shellJoin(d.HookCommand), Async: true, AsyncRewake: true, Timeout: deliveryHookTimeout}}}}
 	settings := map[string]any{
 		"sandbox": map[string]any{"enabled": true},
 		"hooks":   map[string][]matcher{"SessionStart": wait, "Stop": wait},

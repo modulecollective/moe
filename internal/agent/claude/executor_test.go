@@ -310,10 +310,16 @@ func TestInteractiveSettingsCarryTheDeliveryHook(t *testing.T) {
 		t.Fatalf("no delivery: %s", got)
 	}
 	got := interactiveSettingsJSON(&agent.Delivery{HookCommand: []string{"/opt/moe", "input", "wait", "p/r", "--work", "/it's here"}})
-	hook := `[{"hooks":[{"type":"command","command":"'/opt/moe' 'input' 'wait' 'p/r' '--work' '/it'\\''s here'","async":true,"asyncRewake":true}]}]`
+	hook := `[{"hooks":[{"type":"command","command":"'/opt/moe' 'input' 'wait' 'p/r' '--work' '/it'\\''s here'","async":true,"asyncRewake":true,"timeout":1728000}]}]`
 	want := `{"hooks":{"SessionStart":` + hook + `,"Stop":` + hook + `},"sandbox":{"enabled":true}}`
 	if got != want {
 		t.Fatalf("settings =\n%s\nwant\n%s", got, want)
+	}
+	// Claude Code turns the timeout into a JavaScript timer delay in
+	// milliseconds; at or past 2^31 ms a Node timer fires at once, which
+	// would kill the waiter as soon as it arms.
+	if deliveryHookTimeout*1000 >= 1<<31 {
+		t.Fatalf("deliveryHookTimeout %d s overflows a 32-bit millisecond timer", deliveryHookTimeout)
 	}
 	args := executeArgs(agent.Request{Root: "/b", Prompt: "p", InitialPrompt: "go", NewSession: true,
 		Delivery: &agent.Delivery{HookCommand: []string{"moe"}}})
