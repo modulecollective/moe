@@ -270,7 +270,7 @@ type Options struct {
 	AllowDirty bool
 
 	// Adopt opens the run around a directory already on disk: the files
-	// an agent wrote at the run's path (an idea canvas and the images
+	// an agent wrote at the run's path (a filed design canvas and the images
 	// beside it) before any run.json existed. Requires ID. The directory
 	// must exist and hold no run.json; its files, tracked or not, ride
 	// the open commit as they sit, alongside the new run.json, and the
@@ -1188,9 +1188,9 @@ type JournalIndex struct {
 	// the trailer landed carries no consent. Readers must render absence
 	// as nothing rather than as a claim.
 	SpawnConsent map[string]string
-	// FromRun maps "<project>/<slug>" of an idea a turn filed → the
+	// FromRun maps "<project>/<slug>" of a run a turn filed → the
 	// qualified "<project>/<slug>" of the run whose turn opened it, from
-	// the MoE-From-Run trailer on the idea's open commit (commitFilings
+	// the MoE-From-Run trailer on its open commit (commitFilings
 	// today; the retired followups and twin-feedback harvests before it).
 	// Keyed by the destination like ReopenedFrom and SpawnedBy, first
 	// (newest) commit wins, and only an open commit ever carries the
@@ -1932,7 +1932,7 @@ func SlugTaken(root, projectID, slug string) (bool, error) {
 
 // SlugInHistory is SlugTaken's history half: whether a commit reachable
 // from HEAD names (projectID, slug) in its MoE-Project and MoE-Run
-// trailers. An agent-written idea canvas sits at its run directory
+// trailers. An agent-filed design canvas sits at its run directory
 // before the run exists, so the opener asks only this.
 func SlugInHistory(root, projectID, slug string) (bool, error) {
 	out, err := git.Output(root,

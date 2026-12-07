@@ -148,9 +148,9 @@ func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 			source := idx.FromRun[cur]
 			edges = append(edges, provEdge{
 				child: cur, kind: provCapture, source: source,
-				// MoE-From-Run is only ever written when a turn's idea
+				// MoE-From-Run is only ever written when a turn's filed
 				// canvas opens (and, before that, by the retired harvest of
-				// a run's scratch file), so the idea is an agent turn's
+				// a run's scratch file), so the filing is an agent turn's
 				// writing — what the badge's title says.
 				agent: true, consent: idx.OpenConsent[cur],
 			})
