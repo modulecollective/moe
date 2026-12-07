@@ -199,7 +199,7 @@ func readCanvas(checkout, projectID, slug, stage, file string, refs func(md.Refe
 			continue
 		}
 		attr := template.HTMLEscapeString(f.Name)
-		return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"" + attr + "\">\n" + md.RenderWith(string(f.Body), md.Options{Reference: refs, Image: image, Anchored: true}) + "</div>\n"), string(f.Body), f.ModTime, nil
+		return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"" + attr + "\">\n" + md.RenderWith(string(f.Body), md.Options{Reference: refs, Image: image, Anchored: true, HeadingIDs: true}) + "</div>\n"), string(f.Body), f.ModTime, nil
 	}
 	return "", "", time.Time{}, fmt.Errorf("canvas %s %q: %w", stage, file, fs.ErrNotExist)
 }

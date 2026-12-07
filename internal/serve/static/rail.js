@@ -47,7 +47,7 @@
   //   wide()                     align beside (true) or under (false)
   //   addLeft(outer)             the affordance's left offset
   //   spanOf(address)            [first, last] elements a comment covers
-//   afterPlace()               redraw page furniture after placement
+  //   afterPlace()               redraw page furniture after placement
   function createRail(page) {
     const doc = root.document;
     const layout = page.layout;
@@ -361,8 +361,11 @@
     doc.addEventListener('moe:swapped', () => place());
     // A drawn diagram changes its block's height.
     doc.addEventListener('moe:drawn', () => place());
-    // A collapsed or opened section moves everything below it.
+    // A collapsed or opened section moves everything below it, and so does
+    // an image arriving: it has no size until it loads. Neither event
+    // bubbles, so both listen in the capture phase.
     layout.addEventListener('toggle', () => place(), true);
+    layout.addEventListener('load', e => { if (e.target.tagName === 'IMG') place(); }, true);
     // Text reflows on resize at any width, so cards follow it.
     let pending = 0;
     root.addEventListener('resize', () => {

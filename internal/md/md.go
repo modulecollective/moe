@@ -27,6 +27,7 @@ import (
 	"html"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // headingRe matches an ATX heading: 1–6 leading '#' then at least one
@@ -85,6 +86,69 @@ type Options struct {
 	// rendered block back to the lines that made it. Without it the
 	// output is otherwise identical.
 	Anchored bool
+	// HeadingIDs gives each heading GitHub's automatic anchor, an id of
+	// HeadingIDPrefix plus its slug (see Slugger), and writes every
+	// in-page link `[text](#fragment)` as `#` + HeadingIDPrefix + the
+	// fragment lowercased, so the link reaches the heading. Set it only
+	// where one Markdown file is the page: two renders on one page would
+	// repeat ids. Without it the output is otherwise identical.
+	HeadingIDs bool
+}
+
+// HeadingIDPrefix starts every heading id HeadingIDs writes, as GitHub's
+// do, so a heading can never take an id the page around it uses.
+const HeadingIDPrefix = "user-content-"
+
+// Slugger turns heading text into GitHub's heading anchors, one document
+// at a time: the text lowercased, every character that is not a letter,
+// digit, mark, underscore, hyphen or space deleted, then each space a
+// hyphen. Hyphens are neither collapsed nor trimmed, so "A & B" is
+// "a--b". A slug already given out in the document gets "-1", "-2" and
+// so on, skipping any suffix form that is itself taken. The zero value
+// is ready to use.
+type Slugger struct {
+	seen map[string]int
+}
+
+// Slug returns text's anchor, or "" when nothing of it survives; an
+// empty slug is not recorded.
+func (s *Slugger) Slug(text string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(text) {
+		switch {
+		case r == ' ':
+			b.WriteByte('-')
+		case r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r):
+			b.WriteRune(r)
+		}
+	}
+	base := b.String()
+	if base == "" {
+		return ""
+	}
+	if s.seen == nil {
+		s.seen = make(map[string]int)
+	}
+	slug := base
+	for {
+		if _, taken := s.seen[slug]; !taken {
+			break
+		}
+		s.seen[base]++
+		slug = fmt.Sprintf("%s-%d", base, s.seen[base])
+	}
+	s.seen[slug] = 0
+	return slug
+}
+
+// tagRe matches one tag of the renderer's own output, whose text and
+// attribute values are always escaped, so a '>' never sits inside one.
+var tagRe = regexp.MustCompile(`<[^>]*>`)
+
+// plainText is rendered inline HTML as the text a reader sees: tags
+// dropped, entities decoded.
+func plainText(rendered string) string {
+	return html.UnescapeString(tagRe.ReplaceAllString(rendered, ""))
 }
 
 // Render converts src to safe HTML with only a link resolver (see
@@ -138,7 +202,8 @@ func ImageType(name string) string {
 
 // RenderWith converts src to safe HTML through the given hooks.
 func RenderWith(src string, o Options) string {
-	h := hooks{resolve: o.Resolve, reference: o.Reference, image: o.Image}
+	h := hooks{resolve: o.Resolve, reference: o.Reference, image: o.Image, fragments: o.HeadingIDs}
+	var slugs Slugger
 	lines := strings.Split(src, "\n")
 	var b strings.Builder
 	// at renders the line-range attribute for source lines [from, to),
@@ -187,8 +252,14 @@ func RenderWith(src string, o Options) string {
 		// ATX heading.
 		if m := headingRe.FindStringSubmatch(line); m != nil {
 			level := len(m[1])
-			text := stripATXClosing(strings.TrimSpace(m[2]))
-			fmt.Fprintf(&b, "<h%d%s>%s</h%d>\n", level, at(i, i+1), renderInline(text, h), level)
+			text := renderInline(stripATXClosing(strings.TrimSpace(m[2])), h)
+			id := ""
+			if o.HeadingIDs {
+				if slug := slugs.Slug(plainText(text)); slug != "" {
+					id = ` id="` + html.EscapeString(HeadingIDPrefix+slug) + `"`
+				}
+			}
+			fmt.Fprintf(&b, "<h%d%s%s>%s</h%d>\n", level, at(i, i+1), id, text, level)
 			i++
 			continue
 		}
@@ -474,6 +545,8 @@ type hooks struct {
 	resolve   func(string) string
 	reference func(Reference) string
 	image     func(string) string
+	// fragments writes an in-page link to the heading id HeadingIDs gives.
+	fragments bool
 }
 
 // renderInlineOpts is renderInline with suppression flags used inside authored
@@ -532,6 +605,9 @@ func renderInlineOpts(s string, h hooks, noAutolink, noReferences bool) string {
 		if s[i] == '[' {
 			if text, url, n, ok := matchLink(s[i:]); ok {
 				href := url
+				if h.fragments && len(url) > 1 && url[0] == '#' {
+					href = "#" + HeadingIDPrefix + strings.ToLower(url[1:])
+				}
 				if resolve != nil && isRelativeLink(url) {
 					if h := resolve(url); h != "" {
 						href = h

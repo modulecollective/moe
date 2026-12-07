@@ -41,7 +41,7 @@ func TestCanvasRouteRendersBody(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	raw := rr.Body.String()
-	for _, want := range []string{`<h1 data-lines="1-1">Design body</h1>`, `<p data-lines="3-3">first paragraph.</p>`} {
+	for _, want := range []string{`<h1 data-lines="1-1" id="user-content-design-body">Design body</h1>`, `<p data-lines="3-3">first paragraph.</p>`} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("body missing anchor %q\n%s", want, raw)
 		}
@@ -462,9 +462,10 @@ func TestCanvasRouteRendersDirectoryFormAsViews(t *testing.T) {
 }
 
 // stripLineAnchors drops the data-lines attributes the canvas page puts on
-// each block for comments, so assertions about markup read as before.
+// each block for comments, and the ids it puts on headings for links, so
+// assertions about markup read as before.
 func stripLineAnchors(s string) string {
 	return lineAnchorRE.ReplaceAllString(s, "")
 }
 
-var lineAnchorRE = regexp.MustCompile(` data-lines="[0-9]+-[0-9]+"`)
+var lineAnchorRE = regexp.MustCompile(` data-lines="[0-9]+-[0-9]+"| id="user-content-[^"]*"`)

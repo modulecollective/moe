@@ -10,9 +10,10 @@
 .prose > .canvas-file { max-width: none; }
 .prose .canvas-file > * { max-width: var(--prose); }
 .prose .canvas-file > pre, .prose .canvas-file > .table-scroll { max-width: 100%; width: max-content; min-width: min(100%, var(--prose)); }
-/* Source line numbers: canvas.js draws each block's first line in a quiet
-   gutter left of the prose. The narrow layout reserves the gutter up
-   front, so the numbers arriving never shift the text. */
+/* Source line numbers: canvas.js numbers every source line in a quiet
+   gutter left of the prose (a drawn diagram shows its first and last).
+   The narrow layout reserves the gutter up front, so the numbers arriving
+   never shift the text. */
 .canvas-body { position: relative; }
 .line-gutter { position: absolute; inset: 0 auto 0 0; width: 0; pointer-events: none; user-select: none; }
 .line-gutter span {

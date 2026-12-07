@@ -59,3 +59,57 @@ test('the rail stacks in passage order whatever order comments were made', () =>
   assert.deepEqual(order.map(o => o.id), [9, 3, 6, 4]);
   assert.deepEqual(canvas.stackTops(order, 8), [40, 500, 568, 900]);
 });
+
+// placeLines: block geometry as plain numbers, the shape measureBlocks
+// reads off the page. A phone-width paragraph row is 27px; a code row 20px.
+const para = (start, end, top, bottom) => ({ start, end, top, bottom, padTop: 0, padBottom: 0, lh: 27, rows: false, drawn: false, below: null });
+const between = (marks, from, to) => marks.filter(m => m.n >= from && m.n <= to);
+
+test('placeLines shows a drawn diagram as its first and last line, inside its box', () => {
+  // The screenshot's flowchart: lines 70-82 drawn 90px tall, then a blank
+  // line and a paragraph of lines 84-88.
+  const diagram = { start: 70, end: 82, top: 1000, bottom: 1090, padTop: 6.4, padBottom: 6.4, lh: 20, rows: false, drawn: true, below: null };
+  const marks = canvas.placeLines([para(1, 66, 0, 727), diagram, para(84, 88, 1106, 1241)]);
+  const own = between(marks, 70, 82);
+  assert.deepEqual(own.map(m => m.n), [70, 82]);
+  for (const m of own) assert.ok(m.top >= 1000 && m.top + m.h <= 1090, `line ${m.n} at ${m.top}+${m.h} leaves the box`);
+  const m84 = marks.find(m => m.n === 84);
+  assert.equal(m84.top, 1106, 'the next paragraph starts at its own top');
+  const m83 = marks.find(m => m.n === 83);
+  assert.ok(m83.top >= 1090 && m83.top + m83.h <= 1106, 'the blank line sits in the gap');
+});
+
+test('placeLines shows only the first line of a picture too short for two', () => {
+  const diagram = { start: 70, end: 82, top: 1000, bottom: 1030, padTop: 6.4, padBottom: 6.4, lh: 20, rows: false, drawn: true, below: null };
+  assert.deepEqual(between(canvas.placeLines([diagram]), 70, 82).map(m => m.n), [70]);
+});
+
+test('placeLines gives an undrawn code block one number per row', () => {
+  // The same lines as a code block: the fences in the padding, 11 code
+  // lines as 20px rows. A paragraph of lines 1-68 sits above it.
+  const pre = { start: 70, end: 82, top: 1000, bottom: 1000 + 13 + 11 * 20 + 13, padTop: 13, padBottom: 13, lh: 20, rows: true, drawn: false, below: null };
+  const own = between(canvas.placeLines([para(1, 68, 0, 68 * 13), pre]), 70, 82);
+  assert.deepEqual(own.map(m => m.n), [70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82]);
+  for (let n = 71; n <= 81; n++) assert.equal(own.find(m => m.n === n).top, 1013 + (n - 71) * 20);
+});
+
+test('placeLines spreads a paragraph that has room over its rows', () => {
+  // 5 source lines wrapped to 7 rows: one number per row from the top.
+  const marks = canvas.placeLines([para(1, 5, 100, 100 + 7 * 27)]);
+  assert.deepEqual(marks.map(m => [m.n, m.top, m.h]), [[1, 100, 27], [2, 127, 27], [3, 154, 27], [4, 181, 27], [5, 208, 27]]);
+});
+
+test('placeLines shows the ends of a block whose lines would stack', () => {
+  // 12 hard-wrapped source lines reflowed to 3 rows: 6.75px apart.
+  const marks = canvas.placeLines([para(1, 12, 100, 181)]);
+  assert.deepEqual(marks.map(m => [m.n, m.top]), [[1, 100], [12, 181 - 27]]);
+});
+
+test('placeLines numbers a blank line below a comment card, not across it', () => {
+  // Lines 1-2, a comment slot 120px tall under them, blank line 3, lines 4-5.
+  const first = Object.assign(para(1, 2, 0, 54), { below: 54 + 120 });
+  const marks = canvas.placeLines([first, para(4, 5, 198, 252)]);
+  const m3 = marks.find(m => m.n === 3);
+  assert.ok(m3.top >= 174 && m3.top + m3.h <= 198, `line 3 at ${m3.top} is beside the card, not the gap`);
+  assert.equal(marks.find(m => m.n === 4).top, 198);
+});

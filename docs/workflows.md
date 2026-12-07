@@ -761,17 +761,21 @@ moe input add moe/change-auth-defaults --at build/code.md:12 "Name the flag."
 moe input send moe/change-auth-defaults
 ```
 
-The canvas page numbers the source lines in a quiet gutter beside the prose,
-the numbers a comment and `--at` address. Clicking a comment, or pressing
-`Enter` on it, scrolls its passage into view and marks it.
+The canvas page numbers the source lines in a quiet gutter beside the prose, the
+numbers a comment and `--at` address; a drawn diagram shows only its first and
+last line, at its top and bottom. Clicking a comment, or pressing `Enter` on it,
+scrolls its passage into view and marks it.
 
 A fenced `mermaid` block draws as a diagram in the page's light or dark theme,
 using the Mermaid build vendored in the binary, which has no mindmap,
 architecture or math diagrams. One that does not parse shows its source and
 Mermaid's message. A comment on a diagram addresses the fence's lines.
-`![alt](name.png)` shows an image file saved beside the Markdown file that
-names it (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` or `.svg`), here and on
-knowledge, twin and lore pages; any other target, a URL or a path, stays text.
+`![alt](name.png)` shows an image file saved beside the Markdown file that names
+it (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` or `.svg`), here and on knowledge,
+twin and lore pages; any other target, a URL or a path, stays text. On the same
+pages `[text](#slug)` links to a heading in the same file by GitHub's slug: the
+heading's text lowercased, punctuation dropped, each space a hyphen, and `-1`,
+`-2` on a repeat, so `## A & B` is `#a--b`.
 
 A comment records its stage, file, lines and quoted text, and the canvas
 version it was made on: the file's Git blob id, shown as `blob <id>`, or

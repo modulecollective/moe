@@ -363,6 +363,9 @@ form.stack button[type=submit] { justify-self: start; }
 .prose h2 { font-size: 1.28rem; }
 .prose h3 { font-size: 1.1rem; }
 .prose h4, .prose h5, .prose h6 { font-size: 1rem; }
+/* A heading a link jumps to lands clear of the narrow layout's sticky top
+   bar. */
+.prose :is(h1, h2, h3, h4, h5, h6)[id] { scroll-margin-top: 4rem; }
 .prose p { margin: .75em 0; }
 .prose ul, .prose ol { margin: .75em 0; padding-left: 1.4em; }
 .prose li { margin: .25em 0; }

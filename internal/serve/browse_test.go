@@ -79,7 +79,7 @@ func TestLoreSearchIndexAndEntry(t *testing.T) {
 			header := htmlSection(t, page, `<header class="page-head">`, "</header>")
 			assertInOrder(t, "entry header", header, "<h1>Anemone tide</h1>", "Applies when checking the shore")
 			article := htmlSection(t, page, `<article class="prose">`, "</article>")
-			assertInOrder(t, "entry article", article, "<h1>Tide notes</h1>", "<strong>body</strong>")
+			assertInOrder(t, "entry article", article, `<h1 id="user-content-tide-notes">Tide notes</h1>`, "<strong>body</strong>")
 			if strings.Contains(article, "discovered-in") {
 				t.Errorf("frontmatter leaked into article: %s", article)
 			}
@@ -100,7 +100,7 @@ func TestLoreEntryUnterminatedFrontmatter(t *testing.T) {
 		t.Errorf("entry header missing fallback title: %s", header)
 	}
 	article := htmlSection(t, page, `<article class="prose">`, "</article>")
-	assertInOrder(t, "entry article", article, "title: Anemone tide", "---draft", "<h1>Tide notes</h1>")
+	assertInOrder(t, "entry article", article, "title: Anemone tide", "---draft", `<h1 id="user-content-tide-notes">Tide notes</h1>`)
 }
 
 func TestSplitFrontmatter(t *testing.T) {
@@ -361,7 +361,7 @@ func TestKnowledgeIndexRewritesTopicLinks(t *testing.T) {
 	)
 
 	topic := get(t, s, "/projects/alpha/knowledge/claude-code")
-	mustContain(t, topic, "<h1>Claude Code</h1>", "<p>body.</p>")
+	mustContain(t, topic, `<h1 id="user-content-claude-code">Claude Code</h1>`, "<p>body.</p>")
 	for _, page := range []*httptest.ResponseRecorder{idx, topic} {
 		article := htmlSection(t, page.Body.String(), `<article class="prose">`, "</article>")
 		if strings.Contains(article, "metadata") {
@@ -400,7 +400,7 @@ func TestTwinDocRenders(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	rr := get(t, s, "/projects/alpha/twin/patterns")
 	mustContain(t, rr,
-		"<h1>Patterns</h1>",
+		`<h1 id="user-content-patterns">Patterns</h1>`,
 		"<p>named patterns.</p>",
 		`<a href="/run/alpha/shape-twin">alpha/shape-twin</a>`,
 	)
@@ -426,7 +426,7 @@ func TestBrowseWorksUnarmed(t *testing.T) {
 	writeFile(t, root, "lore/x.md", "# X\n\nbody.\n")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	mustContain(t, get(t, s, "/lore"), "lore")
-	mustContain(t, get(t, s, "/lore/x"), "<h1>X</h1>")
+	mustContain(t, get(t, s, "/lore/x"), `<h1 id="user-content-x">X</h1>`)
 }
 
 // Intents and chores appear above Active on the project hub and in

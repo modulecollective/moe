@@ -40,9 +40,64 @@
     for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i].start <= start) return i;
     return blocks.length ? 0 : -1;
   }
+  // placeLines places every source line of one canvas file in the gutter:
+  // [{n, top, h}], tops in the same coordinates as the blocks. blocks is
+  // [{start, end, top, bottom, padTop, padBottom, lh, rows, drawn, below}]
+  // in source order, measured by the page: rows marks a code block whose
+  // lines are its rows, drawn a diagram shown as a picture, below the
+  // bottom of a comment slot that follows the block.
+  //
+  // Rendered text does not keep source lines, so a block's lines are
+  // spread over its height, a code block's are its rows, and the blank
+  // lines between two blocks are spread over the gap. A picture has no
+  // rows, and a block whose lines would sit closer than one number's
+  // pitch cannot show each: either shows its first line at its top and
+  // its last at its bottom, or only the first when there is no room for
+  // both, so no number leaves its block's box. The gap after a block
+  // starts below any comment slot under it, so a blank line's number
+  // stays beside the gap and not beside the comment.
+  const markH = 14, pitch = 12;
+  function placeLines(blocks) {
+    const marks = [];
+    const spread = (from, to, top, bottom) => {
+      const count = to - from + 1;
+      if (count <= 0) return;
+      const step = Math.max(0, bottom - top) / count;
+      for (let k = 0; k < count; k++) marks.push({ n: from + k, top: top + k * step + (step - markH) / 2, h: markH });
+    };
+    let next = 1;
+    let floor = blocks.length ? Math.max(0, blocks[0].top - markH) : 0;
+    for (const bl of blocks) {
+      spread(next, bl.start - 1, floor, bl.top);
+      const rowsTop = bl.top + bl.padTop;
+      const rowsBottom = bl.bottom - bl.padBottom;
+      const count = bl.end - bl.start + 1;
+      const step = Math.min(bl.lh, (rowsBottom - rowsTop) / count);
+      if (bl.rows) {
+        // Fence lines sit in the padding; the code lines are the rows.
+        marks.push({ n: bl.start, top: Math.max(bl.top, rowsTop - bl.lh), h: bl.lh });
+        for (let n = bl.start + 1; n < bl.end; n++) marks.push({ n, top: rowsTop + (n - bl.start - 1) * bl.lh, h: bl.lh });
+        if (bl.end > bl.start) marks.push({ n: bl.end, top: Math.min(bl.bottom - bl.lh, rowsTop + (bl.end - bl.start - 1) * bl.lh), h: bl.lh });
+      } else if (bl.drawn || (count > 1 && step < pitch)) {
+        marks.push({ n: bl.start, top: rowsTop, h: bl.lh });
+        const last = rowsBottom - bl.lh;
+        if (bl.end > bl.start && last - rowsTop >= pitch) marks.push({ n: bl.end, top: last, h: bl.lh });
+      } else {
+        for (let k = 0; k < count; k++) marks.push({ n: bl.start + k, top: rowsTop + k * step, h: Math.max(step, markH) });
+      }
+      next = bl.end + 1;
+      floor = bl.below > bl.bottom ? bl.below : bl.bottom;
+    }
+    // Never stack two numbers on each other.
+    for (let i = 1; i < marks.length; i++) {
+      const min = marks[i - 1].top + Math.min(marks[i - 1].h, markH) - 2;
+      if (marks[i].top < min) marks[i].top = min;
+    }
+    return marks;
+  }
   const shared = typeof module !== 'undefined' && module.exports ? require('./rail.js') : root.moeRail;
   const { stackTops, railOrder, draftKey, saveKey } = shared;
-  const exported = { plainWords, parseLines, pickBlock, stackTops, railOrder, draftKey, saveKey };
+  const exported = { plainWords, parseLines, pickBlock, placeLines, stackTops, railOrder, draftKey, saveKey };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (!root.document) return;
 
@@ -116,10 +171,8 @@
   // ---- line numbers ---------------------------------------------------
   // Every source line's number, in a quiet gutter left of the prose. An
   // overlay, not text in the blocks: copying, selection quotes and the
-  // rail's quote matching never see the numbers. Rendered text does not
-  // keep source lines, so a block's lines are spread over its height (a
-  // code block's over its rows) and the blank lines between blocks over
-  // the gap; a file in a directory-form canvas counts from 1 again.
+  // rail's quote matching never see the numbers. placeLines does the
+  // arithmetic; a file in a directory-form canvas counts from 1 again.
   function numberLines() {
     const b = body();
     if (!b) return;
@@ -131,8 +184,7 @@
     const origin = b.getBoundingClientRect().top;
     const files = b.querySelectorAll('[data-canvas-file]');
     for (const file of (files.length ? files : [b])) {
-      const marks = lineMarks(file, origin);
-      for (const m of marks) {
+      for (const m of placeLines(measureBlocks(file, origin))) {
         const n = doc.createElement('span');
         n.textContent = m.n;
         n.dataset.n = m.n;
@@ -144,8 +196,9 @@
     }
     b.appendChild(gutter);
   }
-  // lineMarks places each source line of one canvas file: {n, top, h}.
-  function lineMarks(file, origin) {
+  // measureBlocks reads one canvas file's blocks for placeLines, tops
+  // relative to origin.
+  function measureBlocks(file, origin) {
     const blocks = [];
     for (const el of file.querySelectorAll('[data-lines]')) {
       const lines = parseLines(el.dataset.lines);
@@ -155,48 +208,18 @@
       const box = el.tagName === 'TR' && el.firstElementChild ? el.firstElementChild : el;
       const cs = root.getComputedStyle(box);
       const r = el.getBoundingClientRect();
-      const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
+      const slot = el.nextElementSibling;
+      const drawn = el.tagName === 'PRE' && el.classList.contains('diagram-drawn');
       blocks.push({
-        // A drawn diagram shows a picture, not rows: its lines spread.
-        start: lines[0], end: lines[1], pre: el.tagName === 'PRE' && !el.classList.contains('diagram-drawn'), lh,
+        start: lines[0], end: lines[1], rows: el.tagName === 'PRE' && !drawn, drawn,
+        lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5,
         top: r.top - origin, bottom: r.bottom - origin,
         padTop: parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth),
         padBottom: parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth),
+        below: slot && slot.classList.contains('comment-slot') ? slot.getBoundingClientRect().bottom - origin : null,
       });
     }
-    const marks = [];
-    const small = 14;
-    const spread = (from, to, top, bottom) => {
-      const count = to - from + 1;
-      if (count <= 0) return;
-      const step = Math.max(0, bottom - top) / count;
-      for (let k = 0; k < count; k++) marks.push({ n: from + k, top: top + k * step + (step - small) / 2, h: small });
-    };
-    let next = 1;
-    let floor = blocks.length ? Math.max(0, blocks[0].top - small) : 0;
-    for (const bl of blocks) {
-      spread(next, bl.start - 1, floor, bl.top);
-      const rowsTop = bl.top + bl.padTop;
-      if (bl.pre) {
-        // Fence lines sit in the padding; the code lines are the rows.
-        marks.push({ n: bl.start, top: Math.max(bl.top, rowsTop - bl.lh), h: bl.lh });
-        for (let n = bl.start + 1; n < bl.end; n++) marks.push({ n, top: rowsTop + (n - bl.start - 1) * bl.lh, h: bl.lh });
-        if (bl.end > bl.start) marks.push({ n: bl.end, top: Math.min(bl.bottom - bl.lh, rowsTop + (bl.end - bl.start - 1) * bl.lh), h: bl.lh });
-      } else {
-        const count = bl.end - bl.start + 1;
-        const room = bl.bottom - bl.padBottom - rowsTop;
-        const step = Math.min(bl.lh, room / count);
-        for (let k = 0; k < count; k++) marks.push({ n: bl.start + k, top: rowsTop + k * step, h: Math.max(step, small) });
-      }
-      next = bl.end + 1;
-      floor = bl.bottom;
-    }
-    // Never stack two numbers on each other.
-    for (let i = 1; i < marks.length; i++) {
-      const min = marks[i - 1].top + Math.min(marks[i - 1].h, small) - 2;
-      if (marks[i].top < min) marks[i].top = min;
-    }
-    return marks;
+    return blocks;
   }
 
   // ---- showing a comment's passage --------------------------------------
