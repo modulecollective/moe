@@ -423,9 +423,12 @@ func runInputWaitFrom(stdin io.Reader, args []string, stdout, stderr io.Writer) 
 		return 0
 	}
 	defer func() { release() }()
+	// The arm returns only after its watcher has exited, so nothing the
+	// watcher reads outlives the call (tests swap inputWaitPoll around it).
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go watchSessionGone(ctx, cancel, dir)
+	gone := make(chan struct{})
+	go func() { defer close(gone); watchSessionGone(ctx, cancel, dir) }()
+	defer func() { cancel(); <-gone }()
 	if slot == standbyFile {
 		waiter, err := awaitWaiterSlot(ctx, dir)
 		if err != nil {
