@@ -56,6 +56,11 @@ function stubDoc(refs) {
   const outside = { closest: () => null };
   const idea = { dataset: { docketAdd: 'beta/idea' }, classList: classList() };
   idea.closest = sel => (sel.includes('[data-docket-add]') ? idea : null);
+  // A running run off the docket: its row sits in the section's
+  // .docket-others list, above the entries, and drags as an add.
+  const othersList = {};
+  const other = { dataset: { docketAdd: 'beta/running' }, classList: classList() };
+  other.closest = sel => (sel.includes('[data-docket-add]') ? other : sel === '.docket-others' ? othersList : sel === '#docket' ? section : null);
   const rows = refs.map((ref, i) => {
     const row = {
       dataset: { ref },
@@ -79,7 +84,7 @@ function stubDoc(refs) {
     listeners[type](ev);
     return ev;
   };
-  return { doc, rows, section, heading, outside, idea, submitted, fire };
+  return { doc, rows, section, heading, outside, idea, other, submitted, fire };
 }
 
 test('a Backlog idea dropped between two entries is added there', () => {
@@ -162,4 +167,20 @@ test('a drop back in its own place, outside the section, or with no drag submits
   fire('dragend', rows[0], {});
   fire('drop', section, { clientY: 230 });
   assert.deepEqual(submitted, []);
+});
+
+test('an undocketed row released over the undocketed rows, itself included, adds nothing', () => {
+  const { doc, rows, other, submitted, fire } = stubDoc(['a', 'b']);
+  install(doc);
+  fire('dragstart', other, {});
+  const over = fire('dragover', other, { clientY: 60 });
+  assert.ok(!over.prevented, 'over the undocketed rows the browser refuses the drop');
+  assert.ok(rows.every(r => !r.classList.has('drop-before') && !r.classList.has('drop-after')), 'no indicator over the undocketed rows');
+  fire('drop', other, { clientY: 60 });
+  assert.deepEqual(submitted, []);
+  // The same drag carried onto the entries still adds where it lands.
+  const onEntry = fire('dragover', rows[0], { clientY: 130 });
+  assert.ok(onEntry.prevented);
+  fire('drop', rows[0], { clientY: 130 });
+  assert.deepEqual(submitted, [{ action: 'add', ref: 'beta/running', before: 'b' }]);
 });

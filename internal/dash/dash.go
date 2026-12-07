@@ -97,20 +97,21 @@ func CompletedCutoff(n, cap int) int {
 	return min(n, cap)
 }
 
-// Bucket labels a row's section. Active runs (next stage to run) and
-// completed runs (pushed or terminal) live on different rails from
-// the backlog of unstarted runs; the operator's eye lands on active work
-// first, so the iota order mirrors the on-screen order.
+// Bucket labels a row's section. Every open run lands in exactly one
+// place (see Place): the top section (on the docket, running, or waiting
+// on the operator's answer), or the Backlog (everything else). Completed
+// runs are merged or closed. The operator's eye lands on the top first,
+// so the iota order mirrors the on-screen order.
 type Bucket int
 
 const (
-	BucketActiveRuns Bucket = iota // in-progress runs with a next stage
+	BucketActiveRuns Bucket = iota // the top section: docketed, owned, or asking the operator
 	BucketIntents                  // open intents: operator-authored standing direction, above the backlog
 	// BucketChores holds all standing registrations, independent of their runs.
 	// They have their own section and count neither as active work nor backlog.
 	BucketChores
-	BucketBacklog       // in-progress runs nobody has started on: design unsettled, no session, no owner, no question
-	BucketCompletedRuns // pushed or terminal runs, shown as "done"
+	BucketBacklog       // open runs off the docket that nothing runs and that ask nothing
+	BucketCompletedRuns // merged or closed runs, shown as "done"
 	BucketNone          // not placed in any section (a promoted idea; an in-progress run with no next-stage decision)
 )
 
@@ -126,6 +127,10 @@ type Row struct {
 	RunningDoc string    // doc with an open session that "wins" the liveness slot; "" when no session is open. Live reads it to decide whether today's histogram bar wears the star.
 	When       time.Time // sort key within the section; most recent first.
 	Bucket     Bucket
+	// DocketRank is the run's 1-based place on the docket, 0 off it. Only
+	// an open (in-progress or pushed) run row carries one. A top-section
+	// row with rank 0 is there because it is running or asking.
+	DocketRank int
 	// Agent is true when the run was machine-opened — it carries a
 	// MoE-Spawned-By edge, even when the spawner is off the board.
 	Agent bool
@@ -142,13 +147,14 @@ type Row struct {
 	// Driver and LiveStage are empty when no owner reports.
 	Driver, LiveStage string
 	Stopped           bool
-	// AwaitingAnswer, PendingInput and Unfinished are an ACTIVE row's
+	// AwaitingAnswer, PendingInput and Unfinished are an open run row's
 	// " · ask?", " · input" and " · unfinished" marks as facts, set where
 	// BuildRows appends them to Note; the web renders them as pills.
 	AwaitingAnswer, PendingInput, Unfinished bool
-	// Detail is the rest of an ACTIVE row's note once the workflow, stage,
-	// running marker and those three marks are taken out: a PR number, a
-	// close? hint, the @workspace label, spawn lineage. Empty elsewhere.
+	// Detail is the rest of an open run row's note once the workflow,
+	// stage, running marker and those three marks are taken out: a PR
+	// number, a close? hint, the @workspace label, spawn lineage. Empty on
+	// completed, intent and chore rows.
 	// Note stays the terminal's whole line; Detail is for surfaces that
 	// show the rest as separate fields.
 	Detail string
@@ -184,13 +190,12 @@ type Inputs struct {
 	Index            *run.JournalIndex
 	SessionDocsByRun map[string][]string     // keyed "<project>/<slug>"
 	NextByRun        map[string]NextDecision // keyed "<project>/<slug>"; populated only for in-progress staged runs.
-	// DesignUnsettled holds the in-progress runs whose design is not
-	// settled (the kick floor's rootDesignSettled is false: not past the
-	// first stage, not machine-minted, not chore-rooted), and Owned the
-	// runs an active moe invocation owns. With no open session and no
-	// question waiting, an unsettled run nobody owns is a Backlog row.
-	DesignUnsettled map[string]bool
-	Owned           map[string]bool
+	// Docket is the docket's refs ("<project>/<slug>") in order, and Owned
+	// the runs an active moe invocation owns (a failed probe counts as
+	// owned). With AwaitingAnswer they are the only facts placement reads
+	// (see Place).
+	Docket []string
+	Owned  map[string]bool
 	// SessionWhenByRun dates an open session from its branch tip, keyed
 	// "<project>/<slug>" like the maps above. Only capture runs read it
 	// (see captureSessionRow): a session's commits land on the session
@@ -206,10 +211,11 @@ type Inputs struct {
 	// slug so the render is stable.
 	Intents []IntentInput
 	// AwaitingAnswer and PendingInput hold the "<project>/<slug>" of the
-	// runs with, respectively, a question waiting on the operator and
+	// open runs with, respectively, a question waiting on the operator and
 	// prose waiting on a turn. The caller reads the records (dash stays
-	// off-disk); BuildRows turns each into a hint on the run's ACTIVE row
-	// — `· ask?` for the half that needs a human, `· input` for the half
+	// off-disk). A question lifts the run to the top section; BuildRows
+	// also turns each into a hint on the row — `· ask?` (in-progress runs
+	// only) for the half that needs a human, `· input` for the half
 	// already in flight. Neither means the run is held: nothing in the
 	// input record stops work.
 	AwaitingAnswer map[string]bool
@@ -261,6 +267,12 @@ func intentNote(it IntentInput) string {
 // per-workflow plumbing.
 func BuildRows(in Inputs) ([]Row, error) {
 	rows := make([]Row, 0, len(in.Runs))
+	rank := make(map[string]int, len(in.Docket))
+	for i, ref := range in.Docket {
+		if _, dup := rank[ref]; !dup {
+			rank[ref] = i + 1
+		}
+	}
 	for _, md := range in.Runs {
 		if in.ProjectFilter != "" && md.Project != in.ProjectFilter {
 			continue
@@ -277,17 +289,22 @@ func BuildRows(in Inputs) ([]Row, error) {
 		if b == BucketNone {
 			continue
 		}
-		if b == BucketActiveRuns && unstarted(md, runKey, in) {
-			b, detail = BucketBacklog, ""
+		open := b == BucketActiveRuns
+		docketRank := 0
+		if open {
+			docketRank = rank[runKey]
+			b = Place(docketRank, in.Owned[runKey], in.AwaitingAnswer[runKey])
 		}
 		// An unanswered question is an action hint like `· close?`, so it
 		// reads in the same slot — after the stage, before the workspace
 		// label, which is a location rather than a thing to do. Pending
 		// prose sits beside it without the question mark: it is state the
-		// operator caused, not something asked of them.
+		// operator caused, not something asked of them. The marks follow
+		// the run, wherever it is placed.
 		var awaiting, pending, unfinished bool
-		if b == BucketActiveRuns {
-			awaiting, pending = in.AwaitingAnswer[runKey], in.PendingInput[runKey]
+		if open {
+			awaiting = in.AwaitingAnswer[runKey] && md.Status == run.StatusInProgress
+			pending = in.PendingInput[runKey]
 			if awaiting {
 				note = note + " · ask?"
 			}
@@ -308,18 +325,12 @@ func BuildRows(in Inputs) ([]Row, error) {
 				note = note + " · unfinished"
 			}
 		}
-		// A parked run keeps a note it has not read yet in view: input given
-		// to an unstarted run waits for its first design turn.
-		if b == BucketBacklog && in.PendingInput[runKey] {
-			pending = true
-			note = note + " · input"
-		}
 		// A run bound to a named workspace surfaces it as "@<name>" on
-		// the active row so the operator can see at a glance which
-		// workspace the row iterates against. For sdlc that's the run's
-		// working tree; for hooks it's a no-claim label. Either way the
-		// label is the cwd the operator's about to type into.
-		if md.Workspace != "" && b == BucketActiveRuns {
+		// its row so the operator can see at a glance which workspace the
+		// row iterates against. For sdlc that's the run's working tree; for
+		// hooks it's a no-claim label. Either way the label is the cwd the
+		// operator's about to type into.
+		if md.Workspace != "" && open {
 			note = note + " @" + md.Workspace
 			detail = joinDetail(detail, "@"+md.Workspace)
 		}
@@ -336,6 +347,7 @@ func BuildRows(in Inputs) ([]Row, error) {
 			Detail:         detail,
 			When:           last,
 			Bucket:         b,
+			DocketRank:     docketRank,
 			Agent:          in.Index.SpawnedBy[runKey] != "",
 		})
 	}
@@ -343,10 +355,21 @@ func BuildRows(in Inputs) ([]Row, error) {
 		if rows[i].Bucket != rows[j].Bucket {
 			return rows[i].Bucket < rows[j].Bucket
 		}
-		// A run parked on a question has stopped moving, so recency alone
-		// sinks it under every run that hasn't. Waiting rows lead ACTIVE.
-		if rows[i].Bucket == BucketActiveRuns && rows[i].AwaitingAnswer != rows[j].AwaitingAnswer {
-			return rows[i].AwaitingAnswer
+		if rows[i].Bucket == BucketActiveRuns {
+			// Rows off the docket lead the top section, then the docket in
+			// its own order.
+			ri, rj := rows[i].DocketRank, rows[j].DocketRank
+			if (ri == 0) != (rj == 0) {
+				return ri == 0
+			}
+			if ri != rj {
+				return ri < rj
+			}
+			// A run parked on a question has stopped moving, so recency
+			// alone sinks it under every run that hasn't. Waiting rows lead.
+			if ri == 0 && rows[i].AwaitingAnswer != rows[j].AwaitingAnswer {
+				return rows[i].AwaitingAnswer
+			}
 		}
 		return rows[i].When.After(rows[j].When)
 	})
@@ -440,7 +463,7 @@ func annotateSpawnLineage(rows []Row, idx *run.JournalIndex) {
 		}
 		if p, ok := rowIdx[spawner]; ok {
 			rows[p].Note += " · spawned → " + key
-			if rows[p].Bucket == BucketActiveRuns {
+			if rows[p].Bucket == BucketActiveRuns || rows[p].Bucket == BucketBacklog {
 				rows[p].Detail = joinDetail(rows[p].Detail, "spawned → "+key)
 			}
 		}
@@ -459,13 +482,17 @@ func joinDetail(detail, part string) string {
 	return detail + " · " + part
 }
 
-// unstarted reports whether an in-progress run is a Backlog row: its
-// design is not settled, no session is open on it, no invocation owns it
-// and it is not waiting on an operator answer. A docketed one shows on its
-// Docket entry instead; the board, not this, takes it there.
-func unstarted(md *run.Metadata, runKey string, in Inputs) bool {
-	return md.Status == run.StatusInProgress && in.DesignUnsettled[runKey] &&
-		len(in.SessionDocsByRun[runKey]) == 0 && !in.Owned[runKey] && !in.AwaitingAnswer[runKey]
+// Place is the one placement rule for an open run, read by every surface:
+// a run on the docket sits at its docket rank in the top section, whatever
+// else is true of it; one off the docket that an invocation owns, or that
+// waits on the operator's answer, sits at the top without a rank; every
+// other open run is in the Backlog. Nothing else feeds it: not who opened
+// the run, not whether a stage has run, not an open session branch.
+func Place(docketRank int, owned, awaitingAnswer bool) Bucket {
+	if docketRank > 0 || owned || awaitingAnswer {
+		return BucketActiveRuns
+	}
+	return BucketBacklog
 }
 
 // captureSessionRow emits the extra ACTIVE row an intent earns while an
@@ -508,11 +535,12 @@ func captureSessionRow(md *run.Metadata, openSessionDocs []string, sessionWhen, 
 	}, true
 }
 
-// classify decides which section a run lands in, what note to render,
-// the bare next-stage name, the doc with an open session that "wins" the liveness
-// slot, and an active note's tail after the stage and its running marker
-// (a PR number, a close? hint; Row.Detail starts from it). Pure over its
-// inputs — no disk I/O.
+// classify decides whether a run is open (BucketActiveRuns, which
+// BuildRows then places with Place), completed or off the board; what
+// note to render; the bare next-stage name; the doc with an open session
+// that "wins" the liveness slot; and an open note's tail after the stage
+// and its running marker (a PR number, a close? hint; Row.Detail starts
+// from it). Pure over its inputs — no disk I/O.
 func classify(md *run.Metadata, idx *run.JournalIndex, openSessionDocs []string, nextByRun map[string]NextDecision, prCI string) (Bucket, string, string, string, string) {
 	runKey := md.Project + "/" + md.ID
 	prefix := md.Workflow + ":"
@@ -792,12 +820,13 @@ func CountProjects(root string) (int, error) {
 	return len(matches), nil
 }
 
-// Live reports whether any active run in rows has an open session — the
-// test that caps today's histogram bar with a star. A project hub passes
-// project-scoped rows, so its star is that project's liveness.
+// Live reports whether any open run in rows, wherever it is placed, has an
+// open session — the test that caps today's histogram bar with a star. A
+// project hub passes project-scoped rows, so its star is that project's
+// liveness.
 func Live(rows []Row) bool {
 	for _, r := range rows {
-		if r.Bucket == BucketActiveRuns && r.RunningDoc != "" {
+		if (r.Bucket == BucketActiveRuns || r.Bucket == BucketBacklog) && r.RunningDoc != "" {
 			return true
 		}
 	}

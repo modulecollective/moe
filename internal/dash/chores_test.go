@@ -12,10 +12,9 @@ func TestChoresStandingSection(t *testing.T) {
 	now := time.Now()
 	in := Inputs{
 		Now: now, Index: &run.JournalIndex{LastActivity: map[string]time.Time{}},
-		Runs:            []*run.Metadata{{Project: "moe", ID: "parked", Workflow: "sdlc", Status: run.StatusInProgress}},
-		NextByRun:       map[string]NextDecision{"moe/parked": {Stage: "design"}},
-		DesignUnsettled: map[string]bool{"moe/parked": true},
-		Intents:         []IntentInput{{Project: "moe", Slug: "north-star", Title: "Direction"}},
+		Runs:      []*run.Metadata{{Project: "moe", ID: "parked", Workflow: "sdlc", Status: run.StatusInProgress}},
+		NextByRun: map[string]NextDecision{"moe/parked": {Stage: "design"}},
+		Intents:   []IntentInput{{Project: "moe", Slug: "north-star", Title: "Direction"}},
 		Chores: []ChoreInput{
 			{Project: "moe", Name: "a-judged", Status: "judged — review decides", Summary: "when docs change"},
 			{Project: "moe", Name: "z-due", Status: "due — cadence", Summary: "every 30d", Due: true},

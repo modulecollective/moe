@@ -834,7 +834,7 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 			section = &docketSectionVM{Error: "docket: " + err.Error()}
 		} else {
 			section = newDocketSectionVM(v, r.URL.Query().Get("docket"))
-			rows = section.takeDocketed(now, rows, docketKeys(s.opts.Root))
+			rows = section.takeDocketed(now, rows)
 			hash = v.Hash
 		}
 	}

@@ -1,10 +1,12 @@
 (function (root) {
   'use strict';
   // Dragging is the Board's way to change the docket. An entry dragged
-  // within the section moves; a row carrying data-docket-add (an active run
-  // not on the docket, or a Backlog run) dropped on the section is added
-  // where it lands. Dropping fills the hidden #docket-move form (action,
-  // ref, and the entry it now goes before, "" for the end) and submits it.
+  // within the section moves; a row carrying data-docket-add (a running or
+  // asking run not on the docket, or a Backlog run) dropped on the section
+  // is added where it lands, except over the undocketed rows themselves
+  // (.docket-others), where releasing a row on itself would add it first.
+  // Dropping fills the hidden #docket-move form (action, ref, and the entry
+  // it now goes before, "" for the end) and submits it.
   // Listeners are delegated on the document, so a live refresh that
   // replaces the section keeps working.
 
@@ -47,7 +49,10 @@
   function install(doc) {
     let drag = null;
     const sourceOf = el => el && el.closest ? el.closest('.docket-row, [data-docket-add]') : null;
-    const inSection = el => !!(el && el.closest && el.closest('#docket'));
+    const overOthers = el => !!(el && el.closest && el.closest('.docket-others'));
+    // accepts is whether the pointer over el may take the drag: inside the
+    // section, and for an add not over the undocketed rows.
+    const accepts = el => !!(el && el.closest && el.closest('#docket')) && !(drag.add && overOthers(el));
     const rows = () => Array.from(doc.querySelectorAll('.docket-row'));
     const section = () => doc.getElementById('docket');
     const clear = () => {
@@ -71,7 +76,8 @@
       if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = add ? 'copy' : 'move'; ev.dataTransfer.setData('text/plain', drag.ref); }
     });
     doc.addEventListener('dragover', ev => {
-      if (drag === null || !inSection(ev.target)) return;
+      if (drag === null) return;
+      if (!accepts(ev.target)) { clear(); return; }
       ev.preventDefault();
       clear();
       const { all, before } = target(ev.clientY);
@@ -81,7 +87,7 @@
       else all.find(r => r.dataset.ref === before).classList.add('drop-before');
     });
     doc.addEventListener('dragleave', ev => {
-      if (drag !== null && !inSection(ev.relatedTarget)) clear();
+      if (drag !== null && !accepts(ev.relatedTarget)) clear();
     });
     doc.addEventListener('dragend', ev => {
       const src = sourceOf(ev.target);
@@ -90,7 +96,7 @@
       drag = null;
     });
     doc.addEventListener('drop', ev => {
-      if (drag === null || !inSection(ev.target)) return;
+      if (drag === null || !accepts(ev.target)) return;
       ev.preventDefault();
       const { before } = target(ev.clientY);
       const d = drag;

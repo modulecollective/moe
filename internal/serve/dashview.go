@@ -119,7 +119,8 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 	if r.Stopped && st.Label == "" {
 		st = statusVM{Label: wordStopped, Dot: statusDot[wordStopped], Title: st.Title}
 	}
-	// A Backlog run is parked, not stopped: nobody has started on it.
+	// A Backlog run is parked, not stopped: it is open, off the docket and
+	// nothing runs it.
 	if r.Bucket == dash.BucketBacklog && (st.Label == "" || st.Label == wordStopped) {
 		st = statusVM{Label: wordParked, Dot: statusDot[wordParked], Title: st.Title}
 	}
@@ -236,11 +237,12 @@ type rowBuckets struct {
 // section, an intent's Work list and the search page render a run's row
 // the same way.
 //
-// An ACTIVE row composes its status line from dash.Row's fields rather
-// than its note, and its note is only dash.Row.Detail: the running
-// marker is dropped, since the status says so. Any other run row whose
-// note leads with "<workflow>:" gives that first word to the stage
-// ("sdlc:design", "sdlc:merged") and keeps the rest as its note. The
+// An open run's row, wherever it is placed (top section or Backlog),
+// composes its status line from dash.Row's fields rather than its note,
+// and its note is only dash.Row.Detail: the running marker is dropped,
+// since the status says so. A completed row whose note leads with
+// "<workflow>:" gives that first word to the stage ("sdlc:merged") and
+// keeps the rest as its note. The
 // dot is the control status's; with none, a finished row reads Closed with
 // a done dot (its stage says how it ended), every other row idle. Intent and chore rows have no workflow and no
 // time on the board: their note stays whole, and with no status word they
@@ -257,7 +259,7 @@ func newDashRowVM(now time.Time, r dash.Row) dashRowVM {
 	}
 	row.Parts = statusParts(now, r, st)
 	switch r.Bucket {
-	case dash.BucketActiveRuns:
+	case dash.BucketActiveRuns, dash.BucketBacklog:
 		row.Note = noteHTML(r.Project, r.Detail)
 	case dash.BucketChores:
 		// Chore criteria are prose, not run-note link syntax.
@@ -283,7 +285,7 @@ func registrationParts(p statusPartsVM, st statusVM) statusPartsVM {
 	return p
 }
 
-// noteStage splits a non-ACTIVE run row's note into its leading
+// noteStage splits a completed run row's note into its leading
 // "<workflow>:<state>" word and the rest, with the rest's leading "· "
 // dropped. The note is linkified whole first, so a lineage hint whose
 // connector sits in the first word keeps its link.

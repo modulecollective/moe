@@ -386,11 +386,15 @@ moe sdlc close <project>/<slug>
 moe sdlc reopen <project>/<slug>
 ```
 
-The Backlog is derived, not stored. A run is in it while it is an
-in-progress sdlc run that is not on the docket, has no design turn, has no
-open session, is not held by an invocation and is not waiting on your answer.
-Backlog rows read **Parked**. Starting design, opening a session or putting
-the run on the docket takes it out; a docketed run shows only on its entry.
+The Backlog is derived, not stored. Every open run, in progress or pushed,
+sits in exactly one place. A run on the docket shows at its docket position,
+whatever else is true of it. A run off the docket that an invocation is
+running, or that is waiting on your answer, sits at the top with a dash for a
+position. Every other open run is in the Backlog, whatever its workflow, its
+stage or who opened it: a chore's run, a stopped run past design and a pushed
+run awaiting merge included. Input you queued that the run has not read yet
+does not lift it. Backlog rows read **Parked**. Running a stage, asking you a
+question or putting the run on the docket takes it out.
 
 `moe sdlc edit` rewrites the brief in `$EDITOR`, and the web run page's
 **Edit** opens the same writer, while the run is unstarted. To sharpen a
@@ -582,22 +586,23 @@ The editor rejects duplicate entries and anything after the reference on a
 line. For new entries it also rejects unknown IDs, terminal runs and
 unsupported workflows. Errors include line numbers.
 
-On the web, the Board's Docket section leads the page and shows each active
-run once. Active runs not on the docket come first, a dash in place of a
+On the web, the Board's Docket section leads the page and shows each run at
+the top once, as the [Backlog](#backlog) rule places it. Runs not on the docket
+that are running or waiting on your answer come first, a dash in place of a
 position. Each entry follows on one line with its board row's stage and age.
 Its status is the run's own word when it has one. Otherwise the first entry
-reads **Next** when the next ride starts it, or **Needs you** with `stuck`
-when it cannot move (the reason shows on hover), and every entry below it
-reads **Queued**. A docketed parked or pushed run shows only on its entry.
-The Board has no Active section unless the docket cannot be read; a project
-page keeps its own. Finished runs sit under **Closed**. With JavaScript, drag
-an entry to reorder it, and drag an undocketed or Backlog run onto the section
-to docket it where you drop it; an entry's **×** takes it off. Each run page
-carries a **Docket** button, turning to **Undocket**
-once it is on, which works without JavaScript and wherever dragging does not.
-`moe docket edit` does the rest. The [MoE conversation](#moe-conversation) can
-list, add and remove entries; editing the whole file and riding stay with you
-and the clock.
+reads **Next** when the next ride starts it, or **Needs you** with `stuck` when
+it cannot move (the reason shows on hover), and every entry below it reads
+**Queued**. A docketed parked or pushed run shows only on its entry. The Board
+has no Active section unless the docket cannot be read; a project page keeps
+its own. Finished runs sit under **Closed**. With JavaScript, drag an entry to
+reorder it, and drag an undocketed or Backlog run onto the entries to docket it
+where you drop it; releasing it over the undocketed rows adds nothing. An
+entry's **×** takes it off. Each run page carries a **Docket** button, turning
+to **Undocket** once it is on, which works without JavaScript and wherever
+dragging does not. `moe docket edit` does the rest. The [MoE
+conversation](#moe-conversation) can list, add and remove entries; editing the
+whole file and riding stay with you and the clock.
 
 ### The walk
 

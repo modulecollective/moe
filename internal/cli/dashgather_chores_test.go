@@ -86,7 +86,9 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 		return s
 	}
 	snap := gather(now, DashFilter{})
-	if n := len(bucketRows(snap, dash.BucketChores)); n != 7 || snap.ActiveProjects != 1 {
+	// The chore-opened run is open, off the docket and unstarted: Backlog,
+	// like the parked one, so no project has top-section work.
+	if n := len(bucketRows(snap, dash.BucketChores)); n != 7 || snap.ActiveProjects != 0 {
 		t.Fatalf("snapshot chores=%d active=%d", n, snap.ActiveProjects)
 	}
 	wantStates := map[string]string{"judged": "judged — review decides", "due": "due — ", "idle": "not due", "cooling": "cooling down until ", "expired": "judged — review decides", "linked": "open run alpha/linked"}
@@ -121,7 +123,7 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 		}
 	}
 	alpha := gather(now, DashFilter{ProjectFilter: "alpha"})
-	if n, b := len(bucketRows(alpha, dash.BucketChores)), len(bucketRows(alpha, dash.BucketBacklog)); n != 6 || b != 1 {
+	if n, b := len(bucketRows(alpha, dash.BucketChores)), len(bucketRows(alpha, dash.BucketBacklog)); n != 6 || b != 2 {
 		t.Fatalf("alpha board chores=%d backlog=%d", n, b)
 	}
 	row, ok, err := GatherRunRow(root, "alpha", "linked", now)

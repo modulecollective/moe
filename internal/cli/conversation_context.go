@@ -104,6 +104,9 @@ func conversationReadState(ctx context.Context, root string, q stateRequest) (co
 	for _, err := range snap.InputErrors {
 		p.Warnings = append(p.Warnings, err.Error())
 	}
+	if snap.DocketError != nil {
+		p.Warnings = append(p.Warnings, "docket unread, no run ranked: "+snap.DocketError.Error())
+	}
 	start := min(q.Offset, len(snap.Rows))
 	end := start + min(q.Limit, len(snap.Rows)-start)
 	for _, row := range snap.Rows[start:end] {

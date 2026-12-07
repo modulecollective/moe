@@ -152,7 +152,7 @@ var docketAddOperation = sharedMutation("", "Add an exact run to the docket on a
 		return conversationDocketWrite(root, "add", q, a, origin, recovering)
 	})
 
-var docketRmOperation = sharedMutation("", "Remove an exact entry from the docket on an explicit request. A ride in flight keeps going; a run nobody has started goes back to the backlog.",
+var docketRmOperation = sharedMutation("", "Remove an exact entry from the docket on an explicit request. A ride in flight keeps going; a run nothing runs and that asks nothing goes back to the backlog.",
 	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
 	func(q docketEntryRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(_ context.Context, root string, q docketEntryRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {

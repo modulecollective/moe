@@ -15,12 +15,13 @@ controls, exit codes, and consequences of choosing to bypass it.
 
 - `moe run list [--project <id>] [--workflow <name>] [--backlog | --all]`
   prints the board's runs as text, for agents and scripts: one line per run,
-  `<project>/<slug>`, workflow and note separated by tabs, with no header,
-  colour or ages. It lists active runs newest first, then the
-  [Backlog](workflows.md#backlog); `--backlog` lists only the Backlog, and
-  `--all` adds every completed run after them. The notes and filters are the
-  board's own. An unregistered `--project` is an error; an unknown workflow
-  lists nothing. Intents have their own `list` verb.
+  docket rank, `<project>/<slug>`, workflow and note separated by tabs, with no
+  header, colour or ages. Running or asking runs off the docket (rank `-`) and
+  the docket in order come first, then the [Backlog](workflows.md#backlog)
+  newest first (no rank); `--backlog` lists only the Backlog, `--all` adds
+  completed runs. Placement, notes and filters are the board's own. An
+  unregistered `--project` is an error; an unknown workflow lists nothing.
+  Intents have their own `list` verb.
 - `moe run move <project>/<slug> <to-project>` moves a run nobody has started
   to another registered project under the same slug.
 - `moe run state --project <id>` reads paged board JSON. Use `--offset`

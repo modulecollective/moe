@@ -99,7 +99,8 @@ func TestPromoteReopenedIdeaDoesNotFold(t *testing.T) {
 	}
 }
 
-// An open successor stays ACTIVE; its promoted idea is off the board.
+// An open successor stays an open row (Backlog here: off the docket,
+// nothing runs it); its promoted idea is off the board.
 func TestPromoteOpenSuccessorStaysFlat(t *testing.T) {
 	base := time.Now().UTC()
 	runs := []*run.Metadata{
@@ -112,8 +113,8 @@ func TestPromoteOpenSuccessorStaysFlat(t *testing.T) {
 	}
 	byKey, rows := buildPromote(t, runs, when, map[string]string{"p/some-idea": "p/the-run"}, nil)
 
-	if got := strings.Join(keysOf(rows, BucketActiveRuns), ","); got != "p/the-run" {
-		t.Fatalf("active rows = %s, want the open successor top-level", got)
+	if got := strings.Join(keysOf(rows, BucketBacklog), ","); got != "p/the-run" {
+		t.Fatalf("backlog rows = %s, want the open successor top-level", got)
 	}
 	if got := strings.Join(keysOf(rows, BucketCompletedRuns), ","); got != "" {
 		t.Fatalf("completed rows = %s, want none", got)

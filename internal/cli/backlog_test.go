@@ -3,9 +3,13 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +22,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runowner"
+	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/session"
 )
 
@@ -40,87 +45,256 @@ func boardBucket(t *testing.T, root, projectID, slug string) (dash.Bucket, strin
 	return dash.BucketNone, ""
 }
 
-// Backlog is derived: an in-progress sdlc run is a Backlog row while its
-// design is unsettled, no session is open, no invocation owns it and it
-// is not awaiting an answer. Any of those, or a design that advanced,
-// makes it Active. An open idea from before ideas became runs gets no
-// row.
-func TestBacklogIsDerivedFromRunState(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		setup func(t *testing.T, root string)
-		want  dash.Bucket
-	}{
-		{"unstarted", func(*testing.T, string) {}, dash.BucketBacklog},
-		{"edited brief", func(t *testing.T, root string) {
-			if err := runopen.EditCanvas(root, "tele", "x", runopen.Edit{Workflow: sdlcWorkflow, Body: "# X\n\nSharper.\n", FirstStage: firstStageCanvas(root)}); err != nil {
-				t.Fatal(err)
-			}
-		}, dash.BucketBacklog},
-		{"session open", func(t *testing.T, root string) {
-			s, err := session.Open(root, "tele", "x", "design")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = session.Abandon(s) })
-		}, dash.BucketActiveRuns},
-		{"owned", func(t *testing.T, root string) {
-			h, err := runowner.Acquire(root, "tele", "x")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { h.Release() })
-		}, dash.BucketActiveRuns},
-		{"awaiting answer", func(t *testing.T, root string) {
-			if _, err := input.Ask(root, "tele", "x", "tele/x", "Which store?", ""); err != nil {
-				t.Fatal(err)
-			}
-		}, dash.BucketActiveRuns},
-		{"past design", func(t *testing.T, root string) {
-			commitWorkTurn(t, root, "tele", "x", "# X\n\n## Gate\n\n```json\n{\"status\":\"ready\"}\n```\n")
-			if err := runopen.MarkAdvanced(root, "tele", "x", "design"); err != nil {
-				t.Fatal(err)
-			}
-		}, dash.BucketActiveRuns},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := captureRoot(t)
-			parkedRun(t, root, "tele", "x", "# X\n")
-			tc.setup(t, root)
-			if got, note := boardBucket(t, root, "tele", "x"); got != tc.want {
-				t.Fatalf("bucket = %v (%q), want %v", got, note, tc.want)
-			}
-		})
+// placementBoard is a bureaucracy holding one open run per line of the
+// placement rule, a docket, and a due chore opened through the real
+// chore-open path. It returns the root and each run's expected (bucket,
+// rank) keyed "<project>/<slug>".
+func placementBoard(t *testing.T) (string, map[string]wantPlace) {
+	t.Helper()
+	root := captureRoot(t)
+	gittest.WriteAndCommit(t, root, "projects/moe/chores/readme-refresh/chore.json", `{"trigger":"README.md"}`, "register chore")
+	gittest.Run(t, root, "commit", "--allow-empty", "-m", "work: touch\n\nMoE-Chore-Touched: moe/readme-refresh\n")
+	opened, err := openChoreInProcess(root, "moe", "readme-refresh", choreOpenNormal)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// An open idea is no longer a state moe supports: it gets no row.
-	t.Run("open idea", func(t *testing.T) {
-		root := captureRoot(t)
-		seedOpenIdea(t, root, "tele", "old", run.StatusInProgress)
-		if got, note := boardBucket(t, root, "tele", "old"); got != dash.BucketNone {
-			t.Fatalf("open idea = %v %q, want no row", got, note)
+	for _, slug := range []string{"dock-unstarted", "dock-running", "dock-asking", "running", "asking", "unread", "stopped", "parked", "shipped"} {
+		parkedRun(t, root, "tele", slug, "# "+slug+"\n")
+	}
+	for _, slug := range []string{"dock-running", "running"} {
+		h, err := runowner.Acquire(root, "tele", slug)
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
+		t.Cleanup(func() { _ = h.Release() })
+	}
+	for _, slug := range []string{"dock-asking", "asking"} {
+		if _, err := input.Ask(root, "tele", slug, "tele/"+slug, "Which store?", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := input.Add(root, "tele", "unread", "Use the new store."); err != nil {
+		t.Fatal(err)
+	}
+	// Stopped after stages ran: past design, its build session branch left
+	// open with nobody running it.
+	pastDesign(t, root, "tele", "stopped", time.Now())
+	sess, err := session.Open(root, "tele", "stopped", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Abandon(sess) })
+	md := mustLoad(t, root, "tele", "shipped")
+	md.Status = run.StatusPushed
+	if err := run.Save(root, md); err != nil {
+		t.Fatal(err)
+	}
+	docketRuns(t, root, "tele/dock-asking", "tele/dock-unstarted", "tele/dock-running")
+	chore := "moe/" + opened.Metadata.ID
+	return root, map[string]wantPlace{
+		"tele/dock-asking":    {dash.BucketActiveRuns, 1},
+		"tele/dock-unstarted": {dash.BucketActiveRuns, 2},
+		"tele/dock-running":   {dash.BucketActiveRuns, 3},
+		"tele/running":        {dash.BucketActiveRuns, 0},
+		"tele/asking":         {dash.BucketActiveRuns, 0},
+		"tele/unread":         {dash.BucketBacklog, 0},
+		"tele/stopped":        {dash.BucketBacklog, 0},
+		"tele/parked":         {dash.BucketBacklog, 0},
+		"tele/shipped":        {dash.BucketBacklog, 0},
+		chore:                 {dash.BucketBacklog, 0},
+	}
 }
 
-// A docketed run nobody has started is the machine's work: `run list`
-// shows it with the active runs and `run list --backlog` leaves it out.
-func TestRunListBacklogExcludesDocketedRuns(t *testing.T) {
-	root := captureRoot(t)
-	parkedRun(t, root, "tele", "queued", "# Queued\n")
-	parkedRun(t, root, "tele", "waiting", "# Waiting\n")
-	docketRuns(t, root, "tele/queued")
-	backlog := runList(t, "--backlog")
-	if !strings.Contains(backlog, "tele/waiting") || strings.Contains(backlog, "tele/queued") {
-		t.Fatalf("run list --backlog:\n%s", backlog)
+type wantPlace struct {
+	Bucket dash.Bucket
+	Rank   int
+}
+
+// placements is each run row's (bucket, rank), keyed "<project>/<slug>",
+// failing on a run listed twice.
+func placements(t *testing.T, surface string, rows []dash.Row) map[string]wantPlace {
+	t.Helper()
+	out := map[string]wantPlace{}
+	for _, r := range rows {
+		if r.Bucket == dash.BucketChores || r.Bucket == dash.BucketIntents {
+			continue
+		}
+		key := r.Project + "/" + r.Run
+		if _, dup := out[key]; dup {
+			t.Fatalf("%s lists %s twice", surface, key)
+		}
+		out[key] = wantPlace{r.Bucket, r.DocketRank}
 	}
-	all := listLines(runList(t))
-	if len(all) != 2 || !strings.HasPrefix(all[0], "tele/queued") {
-		t.Fatalf("run list should list the docketed run first, with the active runs:\n%s", strings.Join(all, "\n"))
+	return out
+}
+
+// Every open run lands in exactly one place, decided by docket membership,
+// ownership and an unanswered question only, and every reader agrees: the
+// gather, `run list`, `run list --backlog` and the conversation's
+// read_state report the same bucket and rank per run.
+func TestPlacementAgreesAcrossSurfaces(t *testing.T) {
+	root, want := placementBoard(t)
+	snap := gatherBoard(t, root, DashFilter{})
+	if snap.DocketError != nil {
+		t.Fatal(snap.DocketError)
+	}
+	gathered := placements(t, "gather", snap.Rows)
+	for key, w := range want {
+		if got := gathered[key]; got != w {
+			t.Errorf("gather places %s at %+v, want %+v", key, got, w)
+		}
+	}
+	listed, err := listRuns(context.Background(), root, runListRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backlog, err := listRuns(context.Background(), root, runListRequest{Backlog: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := conversationReadState(context.Background(), root, stateRequest{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stateRows []dash.Row
+	for _, it := range state.Items {
+		stateRows = append(stateRows, it.Row)
+	}
+	backlogSet := map[string]wantPlace{}
+	for key, w := range gathered {
+		if w.Bucket == dash.BucketBacklog {
+			backlogSet[key] = w
+		}
+	}
+	for surface, got := range map[string]map[string]wantPlace{
+		"run list":           placements(t, "run list", listed),
+		"run list --backlog": placements(t, "run list --backlog", backlog),
+		"read_state":         placements(t, "read_state", stateRows),
+	} {
+		for key, w := range want {
+			if surface == "run list --backlog" && w.Bucket != dash.BucketBacklog {
+				if _, ok := got[key]; ok {
+					t.Errorf("%s lists top run %s", surface, key)
+				}
+				continue
+			}
+			if got[key] != w {
+				t.Errorf("%s places %s at %+v, want %+v", surface, key, got[key], w)
+			}
+		}
+	}
+	if got := placements(t, "run list --backlog", backlog); len(got) != len(backlogSet) {
+		t.Errorf("run list --backlog = %v, want exactly the Backlog %v", got, backlogSet)
+	}
+	// One row order on every surface: rank - first, then the docket, then
+	// the Backlog.
+	var order []string
+	for _, r := range listed {
+		order = append(order, r.Project+"/"+r.Run)
+	}
+	if len(order) < 5 || !slices.Contains(order[:2], "tele/asking") || !slices.Contains(order[:2], "tele/running") ||
+		order[2] != "tele/dock-asking" || order[3] != "tele/dock-unstarted" || order[4] != "tele/dock-running" {
+		t.Errorf("run list order = %v, want rank - rows, then the docket in order, then the Backlog", order)
+	}
+	// The marks follow the run wherever it is placed.
+	for _, r := range snap.Rows {
+		if r.Project+"/"+r.Run == "tele/unread" && (!r.PendingInput || r.Bucket != dash.BucketBacklog) {
+			t.Errorf("unread input row = %+v, want a Backlog row with the input mark", r)
+		}
+	}
+}
+
+// `moe run list` prints the rank first: the docket number, "-" for a top
+// row off the docket, empty for the Backlog.
+func TestRunListPrintsTheRankColumn(t *testing.T) {
+	placementBoard(t)
+	lines := listLines(runList(t))
+	got := map[string]string{}
+	for _, line := range lines {
+		cols := strings.Split(line, "\t")
+		if len(cols) != 4 {
+			t.Fatalf("line %q is not <rank> TAB <project>/<slug> TAB <workflow> TAB <note>", line)
+		}
+		got[cols[1]] = cols[0]
+	}
+	for ref, rank := range map[string]string{
+		"tele/dock-asking": "1", "tele/dock-unstarted": "2", "tele/dock-running": "3",
+		"tele/running": "-", "tele/asking": "-",
+		"tele/parked": "", "tele/stopped": "", "tele/shipped": "",
+	} {
+		if r, ok := got[ref]; !ok || r != rank {
+			t.Errorf("rank of %s = %q (listed %v), want %q", ref, r, ok, rank)
+		}
+	}
+	backlog := runList(t, "--backlog")
+	if strings.Contains(backlog, "tele/dock-unstarted") || !strings.Contains(backlog, "\ttele/parked\t") {
+		t.Fatalf("run list --backlog:\n%s", backlog)
 	}
 	var out, errb bytes.Buffer
 	if code := Run([]string{"run", "list", "--all", "--backlog"}, &out, &errb); code != 2 {
 		t.Fatalf("--all --backlog: exit %d %q", code, errb.String())
+	}
+}
+
+// The board renders the same placement: docketed runs at their number,
+// rank - runs among the undocketed rows above the entries, everything else
+// open in the Backlog reading Parked, no run twice. A pushed Backlog row
+// keeps its whole stage.
+func TestBoardRendersThePlacement(t *testing.T) {
+	root, want := placementBoard(t)
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
+	if rr.Code != 200 {
+		t.Fatalf("GET /: %d", rr.Code)
+	}
+	_, board, _ := strings.Cut(rr.Body.String(), `id="board-status"`)
+	section := func(from, to string) string {
+		t.Helper()
+		_, rest, ok := strings.Cut(board, from)
+		if !ok {
+			t.Fatalf("no %q on the board:\n%s", from, board)
+		}
+		rest, _, _ = strings.Cut(rest, to)
+		return rest
+	}
+	entries := section(`<ol class="rows docket-rows"`, "</ol>")
+	others := section(`<ul class="rows docket-rows docket-others">`, "</ul>")
+	backlog := section(`<section id="backlog"`, "</section>")
+	for key, w := range want {
+		if n := strings.Count(board, `href="/run/`+key+`"`); n != 1 {
+			t.Errorf("%s renders %d times on the board, want once", key, n)
+		}
+		switch {
+		case w.Rank > 0:
+			if !strings.Contains(entries, fmt.Sprintf(`data-ref="%s">
+      <span class="docket-pos">%d</span>`, key, w.Rank)) {
+				t.Errorf("%s is not entry %d:\n%s", key, w.Rank, entries)
+			}
+		case w.Bucket == dash.BucketActiveRuns:
+			if !strings.Contains(others, `data-docket-add="`+key+`"`) {
+				t.Errorf("%s is not among the undocketed top rows:\n%s", key, others)
+			}
+		default:
+			_, row, ok := strings.Cut(backlog, `href="/run/`+key+`"`)
+			row, _, _ = strings.Cut(row, "</li>")
+			if !ok {
+				t.Errorf("%s is not in the Backlog:\n%s", key, backlog)
+			} else if key != "tele/shipped" && !strings.Contains(row, `<span class="status-label">Parked</span>`) {
+				t.Errorf("Backlog row %s does not read Parked:\n%s", key, row)
+			}
+		}
+	}
+	if !strings.Contains(others, ">–</span>") {
+		t.Errorf("undocketed top rows lack the dash for a rank:\n%s", others)
+	}
+	_, shipped, _ := strings.Cut(backlog, `href="/run/tele/shipped"`)
+	shipped, _, _ = strings.Cut(shipped, "</li>")
+	if !strings.Contains(shipped, `<span class="run-stage">sdlc:awaiting merge</span>`) {
+		t.Errorf("pushed Backlog row lost its whole stage:\n%s", shipped)
 	}
 }
 

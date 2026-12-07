@@ -63,7 +63,7 @@ func boardBucketRows(now time.Time) []dash.Row {
 		{Project: "alpha", Run: "steady", Bucket: dash.BucketIntents, Note: "Hold the board steady", When: now},
 		{Project: "alpha", Run: "readme", Bucket: dash.BucketChores, Note: "due · README is stale <3>", When: now},
 		{Project: "alpha", Run: "spark", Workflow: "sdlc", Stage: "design", Note: "sdlc:design", Stopped: true, Bucket: dash.BucketBacklog, When: now},
-		{Project: "alpha", Run: "parent", Workflow: "sdlc", Stage: "design", Note: "sdlc:design · spawned → alpha/kid", Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "parent", Workflow: "sdlc", Stage: "design", Note: "sdlc:design · spawned → alpha/kid", Detail: "spawned → alpha/kid", Bucket: dash.BucketBacklog, When: now},
 		{Project: "alpha", Run: "landed", Workflow: "sdlc", Note: "sdlc:merged · reopen?", Bucket: dash.BucketCompletedRuns, When: now},
 		{Project: "alpha", Run: "dropped", Workflow: "idea", Note: "idea:closed", Bucket: dash.BucketCompletedRuns, When: now},
 		{Project: "alpha", Run: "talk", Workflow: "chat", Note: "chat:retired · history", Bucket: dash.BucketCompletedRuns, When: now},

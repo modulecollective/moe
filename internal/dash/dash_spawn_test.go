@@ -90,7 +90,7 @@ func TestSpawnNotesKeepDirectEdges(t *testing.T) {
 	if got, want := byKey["b/child"].Note, "sdlc:closed · reopen? · from a/parent · spawned → b/open · spawned → b/older"; got != want {
 		t.Fatalf("child note = %q, want %q", got, want)
 	}
-	if byKey["a/parent"].Note != "pulse:closed" || byKey["b/open"].Bucket != BucketActiveRuns || byKey["b/older"].Bucket != BucketActiveRuns {
+	if byKey["a/parent"].Note != "pulse:closed" || byKey["b/open"].Bucket != BucketBacklog || byKey["b/older"].Bucket != BucketBacklog {
 		t.Fatalf("rows = %+v", byKey)
 	}
 }

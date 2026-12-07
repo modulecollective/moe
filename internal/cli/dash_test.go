@@ -119,7 +119,7 @@ func TestDashAfterCodeShowsCodeStage(t *testing.T) {
 	trailerstest.CommitWorkTurnAt(t, root, "tele", "fix-it", "sdlc", "build", t0.Add(time.Hour))
 
 	got := runList(t)
-	if want := "tele/fix-it\tsdlc\tsdlc:build [blocked]\n"; got != want {
+	if want := "\ttele/fix-it\tsdlc\tsdlc:build [blocked]\n"; got != want {
 		t.Fatalf("run list = %q, want the parked build row with its unready gate badge %q", got, want)
 	}
 }
@@ -226,9 +226,9 @@ func TestDashClosedRunShowsClosed(t *testing.T) {
 }
 
 // TestDashStaleInProgressRunSurfacesInActive: a 60-day-old in-progress
-// run past design shows up in ACTIVE, carrying its real age. There is no
-// dormancy filter — stale in-progress work is surfaced for grooming, not
-// hidden.
+// run past design, off the docket and unowned, shows up in the Backlog,
+// carrying its real age. There is no dormancy filter — stale in-progress
+// work is surfaced for grooming, not hidden.
 func TestDashStaleInProgressRunSurfacesInActive(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
@@ -236,12 +236,12 @@ func TestDashStaleInProgressRunSurfacesInActive(t *testing.T) {
 	trailerstest.SeedRun(t, root, "tele", "old-one", "sdlc", run.StatusInProgress)
 	pastDesign(t, root, "tele", "old-one", time.Now().UTC().Add(-60*24*time.Hour))
 
-	if got := runList(t); !strings.HasPrefix(got, "tele/old-one\t") {
-		t.Fatalf("stale in-progress run should be listed as active, got:\n%s", got)
+	if got := runList(t, "--backlog"); !strings.HasPrefix(got, "\ttele/old-one\t") {
+		t.Fatalf("stale in-progress run should be listed in the backlog, got:\n%s", got)
 	}
-	active := bucketRows(gatherBoard(t, root, DashFilter{}), dash.BucketActiveRuns)
+	active := bucketRows(gatherBoard(t, root, DashFilter{}), dash.BucketBacklog)
 	if len(active) != 1 {
-		t.Fatalf("stale in-progress run should surface in ACTIVE, got:\n%+v", active)
+		t.Fatalf("stale in-progress run should surface in the Backlog, got:\n%+v", active)
 	}
 	// The age is the grooming signal: 60 days reads as "60d ago".
 	if got := dash.HumanAgo(time.Now(), active[0].When); got != "60d ago" {
@@ -380,6 +380,7 @@ func TestDashFooterActiveCountsProjectsNotRuns(t *testing.T) {
 		trailerstest.SeedRun(t, root, "tele", slug, "sdlc", run.StatusInProgress)
 		pastDesign(t, root, "tele", slug, time.Now())
 	}
+	docketRuns(t, root, "tele/fix-a", "tele/fix-b")
 
 	snap := gatherBoard(t, root, DashFilter{})
 	if got := bucketRows(snap, dash.BucketActiveRuns); len(got) != 2 {
@@ -426,7 +427,7 @@ func TestDashFilterByProject(t *testing.T) {
 		t.Fatalf("expected both projects' rows without a filter, got:\n%s", got)
 	}
 	got := runList(t, "--project", "foo")
-	if want := "foo/alpha\tsdlc\tsdlc:design\n"; got != want {
+	if want := "\tfoo/alpha\tsdlc\tsdlc:design\n"; got != want {
 		t.Fatalf("run list --project foo = %q, want %q", got, want)
 	}
 }
@@ -441,7 +442,7 @@ func TestDashFilterByWorkflow(t *testing.T) {
 	trailerstest.SeedRun(t, root, "tele", "lookup", "chat", run.StatusInProgress)
 
 	got := runList(t, "--all", "--workflow", "chat")
-	if want := "tele/lookup\tchat\tchat:retired · history\n"; got != want {
+	if want := "\ttele/lookup\tchat\tchat:retired · history\n"; got != want {
 		t.Fatalf("run list --workflow chat = %q, want %q", got, want)
 	}
 }
@@ -457,7 +458,7 @@ func TestDashFilterCombined(t *testing.T) {
 	trailerstest.SeedRun(t, root, "bar", "lookup", "chat", run.StatusInProgress)
 
 	got := runList(t, "--all", "--project", "foo", "--workflow", "chat")
-	if want := "foo/lookup\tchat\tchat:retired · history\n"; got != want {
+	if want := "\tfoo/lookup\tchat\tchat:retired · history\n"; got != want {
 		t.Fatalf("run list --project foo --workflow chat = %q, want %q", got, want)
 	}
 }
@@ -520,22 +521,23 @@ func TestDashAllListsEveryCompletedRun(t *testing.T) {
 			time.Now().UTC().Add(-time.Duration(12-i)*time.Hour))
 	}
 
-	if got := runList(t); got != "tele/live\tsdlc\tsdlc:design\n" {
-		t.Fatalf("default list = %q, want only the active run", got)
+	if got := runList(t); got != "\ttele/live\tsdlc\tsdlc:design\n" {
+		t.Fatalf("default list = %q, want only the open run", got)
 	}
 	lines := strings.Split(strings.TrimSuffix(runList(t, "--all"), "\n"), "\n")
-	if len(lines) != 13 || !strings.HasPrefix(lines[0], "tele/live\t") {
-		t.Fatalf("--all = %q, want the active run then all 12 completed", lines)
+	if len(lines) != 13 || !strings.HasPrefix(lines[0], "\ttele/live\t") {
+		t.Fatalf("--all = %q, want the open run then all 12 completed", lines)
 	}
 	for i, line := range lines[1:] {
-		if want := fmt.Sprintf("tele/done-%02d\tsdlc\tsdlc:merged · reopen?", 11-i); line != want {
+		if want := fmt.Sprintf("\ttele/done-%02d\tsdlc\tsdlc:merged · reopen?", 11-i); line != want {
 			t.Fatalf("--all line %d = %q, want %q", i+1, line, want)
 		}
 	}
 }
 
-// TestRunListShape: three tab-separated fields per line and, even with
-// colour allowed, no escape bytes on a non-terminal stdout.
+// TestRunListShape: four tab-separated fields per line, the rank first
+// and empty on a Backlog or completed row, and, even with colour allowed,
+// no escape bytes on a non-terminal stdout.
 func TestRunListShape(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "")
@@ -552,8 +554,8 @@ func TestRunListShape(t *testing.T) {
 		t.Fatalf("lines = %q", lines)
 	}
 	for _, line := range lines {
-		if f := strings.Split(line, "\t"); len(f) != 3 || f[0] == "" || f[1] == "" || f[2] == "" {
-			t.Fatalf("line %q is not <project>/<slug> TAB <workflow> TAB <note>", line)
+		if f := strings.Split(line, "\t"); len(f) != 4 || f[0] != "" || f[1] == "" || f[2] == "" || f[3] == "" {
+			t.Fatalf("line %q is not <rank> TAB <project>/<slug> TAB <workflow> TAB <note>", line)
 		}
 	}
 }
@@ -656,13 +658,11 @@ func TestDashStarsLiveSession(t *testing.T) {
 func containsRunRow(out, project, runID, stage string) bool {
 	target := project + "/" + runID
 	for line := range strings.SplitSeq(out, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		cols := strings.Split(line, "\t")
+		if len(cols) < 2 || cols[1] != target {
 			continue
 		}
-		if fields[0] != target {
-			continue
-		}
+		fields := strings.Fields(strings.Join(cols[1:], "\t"))
 		// Suffix rather than last-field so a note carrying an action hint
 		// ("sdlc:merged · reopen?") is assertable as one string. Anchored
 		// at end-of-row either way.

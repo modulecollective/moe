@@ -44,8 +44,26 @@ func (f *docketFake) edit(expect string, op DocketOp) error {
 	return nil
 }
 
+// placeOnDocket ranks rows as the gather does (dash.Place): an open run
+// row (top or Backlog) whose ref is an entry is a top row at its rank.
+func placeOnDocket(rows []dash.Row, entries []DocketEntryView) []dash.Row {
+	out := append([]dash.Row(nil), rows...)
+	for i, r := range out {
+		if r.Bucket != dash.BucketActiveRuns && r.Bucket != dash.BucketBacklog {
+			continue
+		}
+		for n, e := range entries {
+			if e.Ref == r.Project+"/"+r.Run {
+				out[i].Bucket, out[i].DocketRank = dash.BucketActiveRuns, n+1
+			}
+		}
+	}
+	return out
+}
+
 func docketServer(t *testing.T, f *docketFake, rows []dash.Row) (*Server, string) {
 	t.Helper()
+	rows = placeOnDocket(rows, f.view.Entries)
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	seedRun(t, root, "alpha", "parked", "sdlc")
@@ -403,7 +421,7 @@ func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 	rows := []dash.Row{
 		{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Stage: "build", Bucket: dash.BucketActiveRuns, When: now, Control: "agent running build 1m ago"},
 		{Project: "beta", Run: "other", Workflow: "sdlc", Stage: "design", Bucket: dash.BucketActiveRuns, When: now},
-		{Project: "alpha", Run: "parked", Workflow: "sdlc", Note: "sdlc:design", Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "parked", Workflow: "sdlc", Stage: "design", Note: "sdlc:design", Bucket: dash.BucketBacklog, When: now},
 	}
 	s, _ := docketServer(t, f, rows)
 	sec := htmlSection(t, getBody(t, s, "/"), `<section id="docket" data-live>`, "</section>")

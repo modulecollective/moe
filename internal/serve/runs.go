@@ -627,7 +627,7 @@ func (s *Server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) 
 		return dash.Row{}, false
 	}
 	note := row.Note
-	if row.Bucket == dash.BucketActiveRuns {
+	if row.Bucket == dash.BucketActiveRuns || row.Bucket == dash.BucketBacklog {
 		note = row.Detail
 	}
 	vm.RowNote = noteHTML(row.Project, note)

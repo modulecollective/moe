@@ -37,7 +37,7 @@ func TestCompletedChildVisibleAcrossDashSurfaces(t *testing.T) {
 			t.Fatalf("%v: %d %s", args, code, errb.String())
 		}
 		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-		if len(lines) != 8 || !strings.HasPrefix(lines[0], "p/child\t") || !strings.HasSuffix(lines[0], "· from p/pulse") || strings.Contains(out.String(), "↳") {
+		if len(lines) != 8 || !strings.HasPrefix(lines[0], "\tp/child\t") || !strings.HasSuffix(lines[0], "· from p/pulse") || strings.Contains(out.String(), "↳") {
 			t.Fatalf("%v: child must be listed first, flat, with lineage, among all 8:\n%s", args, out.String())
 		}
 	}

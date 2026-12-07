@@ -5,24 +5,24 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
-	"github.com/modulecollective/moe/internal/docket"
 )
 
 // `moe run list` is the board's run rows as plain text: the read an agent
 // or a script takes. One tab-separated line per run, no header, colour or
-// ages, so the output is stable to read and to diff. Rows and notes come
-// from the same gather the web board renders, so the list and the board
-// cannot disagree.
+// ages, so the output is stable to read and to diff. Rows, their placement
+// and notes come from the same gather the web board renders, so the list
+// and the board cannot disagree.
 func init() {
 	g := NewCommandGroup("run", "runs across the bureaucracy")
 	g.Register(&Command{Shared: []sharedOperation{runListOperation},
 		Name:    "list",
-		Summary: "list active and backlog runs, one tab-separated line each (--backlog: only the backlog; --all adds completed)",
+		Summary: "list docketed, running and backlog runs, one tab-separated line each (--backlog: only the backlog; --all adds completed)",
 		Run:     runRunList,
 	})
 	g.Register(&Command{Shared: []sharedOperation{runMoveOperation},
@@ -45,7 +45,7 @@ type runListRequest struct {
 	Backlog  bool   `json:"backlog"`
 }
 
-var runListOperation = sharedRead("", "List active runs, then the backlog of runs nobody has started; only the backlog when backlog is true; completed runs too when all is true.",
+var runListOperation = sharedRead("", "List the top runs (on the docket, running, or waiting for the operator's answer), then the backlog of every other open run; only the backlog when backlog is true; completed runs too when all is true.",
 	properties{"project": textProperty, "workflow": textProperty, "all": conversation.ToolProperty{Type: "boolean"}, "backlog": conversation.ToolProperty{Type: "boolean"}}, nil, listRuns)
 
 func listRuns(_ context.Context, root string, q runListRequest) ([]dash.Row, error) {
@@ -58,16 +58,9 @@ func listRuns(_ context.Context, root string, q runListRequest) ([]dash.Row, err
 	if err != nil {
 		return nil, err
 	}
-	// A docketed run is the machine's work, not the Backlog's: it lists
-	// with the active runs, as the board shows it on its Docket entry.
-	doc, err := docket.Read(root)
-	if err != nil {
-		return nil, err
-	}
-	for i, row := range snap.Rows {
-		if row.Bucket == dash.BucketBacklog && docket.IndexOf(doc.Entries, row.Project+"/"+row.Run) >= 0 {
-			snap.Rows[i].Bucket = dash.BucketActiveRuns
-		}
+	// Without the docket the placement is wrong, so the list refuses.
+	if snap.DocketError != nil {
+		return nil, snap.DocketError
 	}
 	buckets := []dash.Bucket{dash.BucketActiveRuns, dash.BucketBacklog}
 	switch {
@@ -93,12 +86,14 @@ func runRunList(args []string, stdout, stderr io.Writer) int {
 	project := fs.String("project", "", "list only this project's runs")
 	workflow := fs.String("workflow", "", "list only runs of this workflow")
 	all := fs.Bool("all", false, "also list completed runs (merged and closed)")
-	backlog := fs.Bool("backlog", false, "list only the backlog: runs nobody has started")
+	backlog := fs.Bool("backlog", false, "list only the backlog: open runs off the docket that nothing runs and that ask nothing")
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe run list [--project <id>] [--workflow <name>] [--backlog|--all]")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "One line per run: <project>/<slug> <TAB> <workflow> <TAB> <note>,")
-		moePrintln(stderr, "newest first: active runs, then the backlog, then completed ones.")
+		moePrintln(stderr, "One line per run: <rank> <TAB> <project>/<slug> <TAB> <workflow> <TAB> <note>.")
+		moePrintln(stderr, "Top runs first: running or asking off the docket (rank -), then the")
+		moePrintln(stderr, "docket in order (its rank); then the backlog and completed runs (no rank),")
+		moePrintln(stderr, "newest first.")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -118,7 +113,19 @@ func runRunList(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	for _, row := range rows {
-		fmt.Fprintln(stdout, strings.Join([]string{row.Project + "/" + row.Run, row.Workflow, dash.NoteWithControl(row)}, "\t"))
+		fmt.Fprintln(stdout, strings.Join([]string{rankColumn(row), row.Project + "/" + row.Run, row.Workflow, dash.NoteWithControl(row)}, "\t"))
 	}
 	return 0
+}
+
+// rankColumn is a row's docket rank as `run list` prints it: the number on
+// the docket, "-" for a top row off it, empty for every other row.
+func rankColumn(r dash.Row) string {
+	switch {
+	case r.DocketRank > 0:
+		return strconv.Itoa(r.DocketRank)
+	case r.Bucket == dash.BucketActiveRuns:
+		return "-"
+	}
+	return ""
 }

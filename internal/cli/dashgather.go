@@ -7,10 +7,10 @@ import (
 
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/session"
 )
@@ -31,6 +31,9 @@ type DashSnapshot struct {
 	Questions    map[string]string
 	InputErrors  []error
 	SessionError error
+	// DocketError is a docket that could not be read. The rows then rank
+	// nothing: placement goes on from ownership and questions alone.
+	DocketError error
 	// Observations is the live and control overlay behind rows' Control
 	// text, keyed by project/run.
 	Observations map[string]RunObservation
@@ -85,8 +88,6 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 
 	progressByRun := make(map[string]WorkflowProgress, len(mds))
 	nextByRun := make(map[string]dash.NextDecision, len(mds))
-	designUnsettled := map[string]bool{}
-	owned := map[string]bool{}
 	for _, md := range mds {
 		// An intent is a capture with no next-stage decision to compute:
 		// its standing row is the INTENTS section, and the extra ACTIVE row
@@ -121,19 +122,6 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 			}
 		}
 		nextByRun[md.Project+"/"+md.ID] = dec
-		// Backlog candidates: an sdlc run nobody has started on. The
-		// owner probe is a file read, so only a candidate with no open
-		// session pays it.
-		key := md.Project + "/" + md.ID
-		if md.Workflow == sdlcWorkflow {
-			if settled, _ := rootDesignSettled(root, md, idx); !settled {
-				designUnsettled[key] = true
-				if len(sessionDocsByRun[key]) == 0 {
-					busy, err := runowner.Busy(root, md.Project, md.ID)
-					owned[key] = busy || err != nil
-				}
-			}
-		}
 	}
 	var choreInputs []dash.ChoreInput
 	if filter.WorkflowFilter == "" {
@@ -164,10 +152,15 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 	//
 	// A malformed record drops its row hints rather than failing the dash,
 	// but status consumers must retain the uncertainty.
+	//
+	// The same open runs are the ones placement asks about, so the owner
+	// probe (a file read) runs over this set once, and observation below
+	// reads the same answers.
 	awaitingAnswer := map[string]bool{}
 	pendingInput := map[string]bool{}
 	questions := map[string]string{}
 	var inputErrors []error
+	var open []*run.Metadata
 	for _, md := range mds {
 		if md.Status != run.StatusInProgress && md.Status != run.StatusPushed {
 			continue
@@ -178,6 +171,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		if filter.WorkflowFilter != "" && md.Workflow != filter.WorkflowFilter {
 			continue
 		}
+		open = append(open, md)
 		f, err := input.Load(root, md.Project, md.ID)
 		if err != nil {
 			inputErrors = append(inputErrors, err)
@@ -186,10 +180,23 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		key := md.Project + "/" + md.ID
 		if ping, open := f.OpenPing(); open {
 			questions[key] = ping.Question
-			awaitingAnswer[key] = md.Status == run.StatusInProgress
+			awaitingAnswer[key] = true
 		}
 		if md.Status == run.StatusInProgress && len(f.Pending()) > 0 {
 			pendingInput[key] = true
+		}
+	}
+
+	owners := probeOwners(root, open)
+	owned := make(map[string]bool, len(owners))
+	for key, p := range owners {
+		owned[key] = p.busy || p.err != nil
+	}
+	var docketRefs []string
+	doc, docketErr := docket.Read(root)
+	if docketErr == nil {
+		for _, e := range doc.Entries {
+			docketRefs = append(docketRefs, e.Key())
 		}
 	}
 
@@ -202,7 +209,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		SessionDocsByRun: sessionDocsByRun,
 		SessionWhenByRun: sessionWhenByRun,
 		NextByRun:        nextByRun,
-		DesignUnsettled:  designUnsettled,
+		Docket:           docketRefs,
 		Owned:            owned,
 		Chores:           choreInputs,
 		Intents:          gatherIntents(root, mds),
@@ -214,7 +221,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		return DashSnapshot{}, err
 	}
 
-	observations := observeRows(root, rows, mds, now, progressByRun, idx)
+	observations := observeRows(root, rows, mds, now, progressByRun, idx, owners)
 
 	projectCount, err := dash.CountProjects(root)
 	if err != nil {
@@ -236,6 +243,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		Questions:      questions,
 		InputErrors:    inputErrors,
 		SessionError:   sessionErr,
+		DocketError:    docketErr,
 		Observations:   observations,
 		Runs:           runsByKey(mds),
 	}, nil

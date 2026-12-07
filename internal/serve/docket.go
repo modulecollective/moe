@@ -41,8 +41,9 @@ type DocketOp struct {
 type docketSectionVM struct {
 	Hash    string
 	Entries []docketEntryVM
-	// Others are the active runs not on the docket, listed above the
-	// entries, so every active run shows once: here or at its entry.
+	// Others are the top-section runs not on the docket (running, or
+	// waiting on the operator's answer), listed above the entries with a
+	// dash for a rank, so every top run shows once: here or at its entry.
 	Others []dashRowVM
 	// Notice is the outcome of the last post that came back here: a stale
 	// hash, or a refusal.
@@ -83,33 +84,21 @@ func newDocketSectionVM(v DocketView, notice string) *docketSectionVM {
 	return vm
 }
 
-// docketKeys is the set of refs on the docket, read from the file alone.
-// A docket that cannot be read hides nothing.
-func docketKeys(root string) map[string]bool {
-	out := map[string]bool{}
-	doc, err := docket.Read(root)
-	if err != nil {
-		return out
-	}
-	for _, e := range doc.Entries {
-		out[e.Key()] = true
-	}
-	return out
-}
-
-// takeDocketed gives each Docket entry the meta its bucket row carries,
-// moves every active run not on the docket into Others, and returns the
-// rows left for the buckets. A run shows once on the Board: an active run
-// at its entry or among Others, so Active is left empty; a docketed parked
-// or pushed run on its entry, since its Backlog or Completed row says
-// nothing the entry doesn't.
+// takeDocketed hangs each top-section row with a docket rank on its entry,
+// moves every top-section row without one into Others, and returns the
+// rows left for the buckets. Placement is the row's own (dash.Place), so a
+// run shows once on the Board: a top run at its entry or among Others, so
+// Active is left empty. A completed run still on the docket (leaving)
+// shows on its entry too, since its Completed row says nothing the entry
+// doesn't. The entries and the rows are two reads: a ranked row with no
+// entry joins Others rather than vanish.
 //
 // An entry whose run has nothing more to say (no status word, Stopped, or
 // a Backlog row's Parked) then shows its docket state there instead: the queue is what says why
 // the run is not moving. A run's own status (Running, Merge held, a
 // control hold) is more specific than the walk's, so it stays, as it does
 // on a riding entry.
-func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed map[string]bool) []dash.Row {
+func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row) []dash.Row {
 	defer vm.showStates()
 	at := map[string]int{}
 	for i, e := range vm.Entries {
@@ -123,13 +112,16 @@ func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row, docketed
 			// A chore registration can share its run's slug; only a run
 			// row stands in for an entry.
 			out = append(out, r)
-		case docketed[key]:
-			if i, ok := at[key]; ok {
-				row := newDashRowVM(now, r)
-				vm.Entries[i].Row = &row
-			}
 		case r.Bucket == dash.BucketActiveRuns:
-			vm.Others = append(vm.Others, newDashRowVM(now, r))
+			row := newDashRowVM(now, r)
+			if i, ok := at[key]; ok && r.DocketRank > 0 {
+				vm.Entries[i].Row = &row
+				continue
+			}
+			vm.Others = append(vm.Others, row)
+		case r.Bucket == dash.BucketCompletedRuns && hasEntry(at, key):
+			row := newDashRowVM(now, r)
+			vm.Entries[at[key]].Row = &row
 		default:
 			out = append(out, r)
 		}
@@ -250,4 +242,9 @@ func (s *Server) runDocketSlot(projectID, slug string, md *run.Metadata) (slotVM
 		slot.Reason = "Only an open or pushed run goes on the docket."
 	}
 	return slot, true
+}
+
+func hasEntry(at map[string]int, key string) bool {
+	_, ok := at[key]
+	return ok
 }

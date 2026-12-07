@@ -87,9 +87,9 @@ MoE's memory improves through a few explicit channels:
   lore from a turn](reference.md#new-runs-and-lore-from-a-turn). [Chores,
   reviews and a red branch](workflows.md#chores-reviews-and-a-red-branch)
   covers prerequisites.
-- The Backlog holds the runs nobody has started: work worth remembering, each
-  a parked sdlc run whose brief is its design canvas. It is derived, not
-  stored; see [Backlog](workflows.md#backlog).
+- The Backlog holds every open run off the docket that nothing is running and
+  that asks you nothing: captured work nobody has started, and work that
+  stopped. It is derived, not stored; see [Backlog](workflows.md#backlog).
 - Ask about current work or request a run in the [MoE
   conversation](workflows.md#moe-conversation).
 - The digital twin records project intent in `vision`, `architecture`,

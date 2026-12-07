@@ -71,8 +71,8 @@ func TestPerpetualDoneRendersRepeatableStageNotCloseNag(t *testing.T) {
 	r := rowsByKey(t, []*run.Metadata{md},
 		map[string]NextDecision{"big-goal": {Stage: "reconcile", Done: true, Perpetual: true}},
 		nil)["moe/big-goal"]
-	if r.Bucket != BucketActiveRuns {
-		t.Fatalf("bucket=%v want ACTIVE", r.Bucket)
+	if r.Bucket != BucketBacklog {
+		t.Fatalf("bucket=%v want an open row (Backlog: nothing owns it)", r.Bucket)
 	}
 	if r.Note != "planner:reconcile" {
 		t.Fatalf("note=%q want %q", r.Note, "planner:reconcile")
@@ -327,11 +327,9 @@ func TestBuildRowsSortsWaitingRowsFirstInActive(t *testing.T) {
 		runs = append(runs, &run.Metadata{ID: id, Project: "alpha", Status: run.StatusInProgress, Workflow: "sdlc"})
 		next["alpha/"+id] = NextDecision{Stage: "build"}
 	}
-	unsettled := map[string]bool{}
 	for _, id := range []string{"brief-old", "brief-new"} {
 		runs = append(runs, &run.Metadata{ID: id, Project: "alpha", Status: run.StatusInProgress, Workflow: "sdlc"})
 		next["alpha/"+id] = NextDecision{Stage: "design"}
-		unsettled["alpha/"+id] = true
 	}
 	in := Inputs{
 		Runs: runs,
@@ -343,9 +341,9 @@ func TestBuildRowsSortsWaitingRowsFirstInActive(t *testing.T) {
 			"alpha/brief-old":  day(1),
 			"alpha/brief-new":  day(4),
 		}},
-		NextByRun:       next,
-		DesignUnsettled: unsettled,
-		AwaitingAnswer:  map[string]bool{"alpha/parked": true, "alpha/parked-too": true},
+		NextByRun:      next,
+		Owned:          map[string]bool{"alpha/newer": true, "alpha/newest": true},
+		AwaitingAnswer: map[string]bool{"alpha/parked": true, "alpha/parked-too": true},
 	}
 	ids := func(b Bucket) []string {
 		var out []string

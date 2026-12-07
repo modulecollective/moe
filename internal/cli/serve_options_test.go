@@ -13,6 +13,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/serve"
@@ -67,9 +68,18 @@ func TestServeOptionsRendersRealWiring(t *testing.T) {
 // the same row markup as the board.
 func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 	root := walkBoard(t)
-	// The board's undocketed active runs are runs somebody started.
+	// The board's undocketed top runs: one an invocation owns, one waiting
+	// on the operator's answer.
 	for _, id := range []string{"c", "d"} {
 		pastDesign(t, root, "beta", id, time.Now())
+	}
+	owner, err := runowner.Acquire(root, "beta", "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = owner.Release() })
+	if _, err := input.Ask(root, "beta", "d", "beta/d", "Which store?", ""); err != nil {
+		t.Fatal(err)
 	}
 	for _, o := range []run.Options{
 		parkedRunOptions("spark", "# spark\n"),

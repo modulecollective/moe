@@ -99,10 +99,31 @@ func (o RunObservation) Stopped() bool {
 // whose guard is held, with bounded concurrency and an overall budget.
 // Callers pass runs already narrowed by their own filters.
 func ObserveRuns(root string, mds []*run.Metadata, now time.Time) map[string]RunObservation {
-	return observeRuns(root, mds, now, nil, nil)
+	return observeRuns(root, mds, now, nil, nil, nil)
 }
 
-func observeRuns(root string, mds []*run.Metadata, now time.Time, progress map[string]WorkflowProgress, idx *run.JournalIndex) map[string]RunObservation {
+// ownerProbe is one runowner.Busy answer: the guard is held, or the probe
+// failed.
+type ownerProbe struct {
+	busy bool
+	err  error
+}
+
+// probeOwners asks runowner.Busy once per run, keyed project/run. The dash
+// gather takes it once and hands it to both placement and observation, so
+// one snapshot cannot place a run by one answer and read it by another.
+func probeOwners(root string, mds []*run.Metadata) map[string]ownerProbe {
+	out := make(map[string]ownerProbe, len(mds))
+	for _, md := range mds {
+		busy, err := runowner.Busy(root, md.Project, md.ID)
+		out[md.Project+"/"+md.ID] = ownerProbe{busy, err}
+	}
+	return out
+}
+
+// observeRuns observes mds. owners, when not nil, is the ownership the
+// caller already probed; a run missing from it is probed here.
+func observeRuns(root string, mds []*run.Metadata, now time.Time, progress map[string]WorkflowProgress, idx *run.JournalIndex, owners map[string]ownerProbe) map[string]RunObservation {
 	out := make(map[string]RunObservation, len(mds))
 	var probe []*run.Metadata
 	for _, md := range mds {
@@ -119,7 +140,11 @@ func observeRuns(root string, mds []*run.Metadata, now time.Time, progress map[s
 		}
 		o.Control, o.ControlErr = runcontrol.Load(root, md.Project, md.ID)
 		o.Unrecorded, o.UnrecordedErr = runcontrol.Unrecorded(root, md.Project, md.ID)
-		o.Owned, o.OwnerErr = runowner.Busy(root, md.Project, md.ID)
+		if p, ok := owners[o.key()]; ok {
+			o.Owned, o.OwnerErr = p.busy, p.err
+		} else {
+			o.Owned, o.OwnerErr = runowner.Busy(root, md.Project, md.ID)
+		}
 		out[o.key()] = o
 		if o.Owned {
 			probe = append(probe, md)
@@ -412,7 +437,7 @@ func (o RunObservation) Details(now time.Time) []string {
 
 // observeRows fills each active row's Control text from one observation
 // pass over the live runs behind those rows.
-func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Time, progress map[string]WorkflowProgress, idx *run.JournalIndex) map[string]RunObservation {
+func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Time, progress map[string]WorkflowProgress, idx *run.JournalIndex, owners map[string]ownerProbe) map[string]RunObservation {
 	byKey := make(map[string]*run.Metadata, len(mds))
 	for _, md := range mds {
 		byKey[md.Project+"/"+md.ID] = md
@@ -431,7 +456,7 @@ func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Tim
 		seen[key] = true
 		live = append(live, md)
 	}
-	obs := observeRuns(root, live, now, progress, idx)
+	obs := observeRuns(root, live, now, progress, idx, owners)
 	for i := range rows {
 		if rows[i].Bucket == dash.BucketChores {
 			continue
