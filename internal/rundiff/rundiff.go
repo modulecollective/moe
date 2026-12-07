@@ -489,6 +489,8 @@ func Dirty(src Source) bool {
 	if err != nil || strings.TrimSpace(ref) != "refs/heads/"+src.Branch {
 		return false
 	}
-	entries, err := git.Status(src.Dir)
-	return err == nil && len(entries) > 0
+	// No optional locks: a page polls this while the agent commits in the
+	// same tree, and a status that refreshed the index would take its lock.
+	out, err := git.OutputLocal(src.Dir, "--no-optional-locks", "status", "--porcelain")
+	return err == nil && strings.TrimSpace(out) != ""
 }
