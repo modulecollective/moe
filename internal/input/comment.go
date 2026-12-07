@@ -21,7 +21,7 @@ import (
 var (
 	// ErrBadAnchor reports a comment address the run does not have: an
 	// unknown stage or file, or lines outside the file as it stands.
-	ErrBadAnchor = errors.New("input: no such canvas passage")
+	ErrBadAnchor = errors.New("input: no such passage")
 	// ErrNotHeld reports an edit or withdrawal of an entry that is not a
 	// held comment. Once sent, a comment is fixed.
 	ErrNotHeld = errors.New("input: entry is not a held comment")
@@ -97,6 +97,11 @@ type Anchor struct {
 // IsCode reports a comment on the run's code rather than on a canvas.
 func (a Anchor) IsCode() bool { return a.Path != "" }
 
+// IsWholeFile reports a code comment on a file as a whole rather than on
+// lines of it: Start and End are zero and there is no quote. A picture or
+// any other binary file takes only this kind.
+func (a Anchor) IsWholeFile() bool { return a.IsCode() && a.Start == 0 }
+
 // CanvasPath is the canvas file's path relative to the bureaucracy root.
 func (a Anchor) CanvasPath(projectID, runID string) string {
 	if a.File == "" {
@@ -105,8 +110,12 @@ func (a Anchor) CanvasPath(projectID, runID string) string {
 	return run.ContentFilePath(projectID, runID, a.Stage, a.File)
 }
 
-// Lines is the anchor's line range as `L<start>` or `L<start>-<end>`.
+// Lines is the anchor's line range as `L<start>` or `L<start>-<end>`, or
+// "(whole file)".
 func (a Anchor) Lines() string {
+	if a.IsWholeFile() {
+		return "(whole file)"
+	}
 	if a.End == a.Start {
 		return fmt.Sprintf("L%d", a.Start)
 	}
@@ -144,6 +153,9 @@ func (a Anchor) Address() string {
 	case a.File != "":
 		at += "/" + a.File
 	}
+	if a.IsWholeFile() {
+		return at
+	}
 	if a.End == a.Start {
 		return fmt.Sprintf("%s:%d", at, a.Start)
 	}
@@ -153,11 +165,17 @@ func (a Anchor) Address() string {
 // ParseAt reads the address grammar `moe input add --at` and the shared
 // operation take: `<stage>[/<file>]:<start>[-<end>]` for canvas lines,
 // `code:<path>:<start>[-<end>]` for lines of the run's file and
-// `base:<path>:<start>[-<end>]` for lines of the base file. A canvas
+// `base:<path>:<start>[-<end>]` for lines of the base file, and
+// `code:<path>` or `base:<path>` for the file as a whole. A canvas
 // address has exactly one colon, so `code:12` is line 12 of a stage named
-// code; the lines are cut at the last colon, so a path may hold one.
+// code; the lines are cut at the last colon, so a path may hold one, and
+// a code address whose text after its last colon is not lines names a
+// whole file.
 func ParseAt(spec string) (At, error) {
 	spec = strings.TrimSpace(spec)
+	if at, ok := parseWholeFile(spec); ok {
+		return at, nil
+	}
 	cut := strings.LastIndex(spec, ":")
 	if cut < 0 {
 		return At{}, refusal.Mark(fmt.Errorf("%w: %q is not <stage>[/<file>]:<start>[-<end>] or code:<path>:<start>[-<end>]", ErrBadAnchor, spec))
@@ -199,6 +217,33 @@ func ParseAt(spec string) (At, error) {
 	}
 	at.Start, at.End = start, end
 	return at, nil
+}
+
+// parseWholeFile reads `code:<path>` or `base:<path>`: a code address
+// whose text after the last colon is not a line range, and which is not
+// the one-colon canvas address `code:<lines>`.
+func parseWholeFile(spec string) (At, bool) {
+	word, rest, ok := strings.Cut(spec, ":")
+	if !ok || rest == "" || word != codeWord && word != baseWord {
+		return At{}, false
+	}
+	if isLines(rest[strings.LastIndex(rest, ":")+1:]) {
+		return At{}, false
+	}
+	side := rundiff.Run
+	if word == baseWord {
+		side = rundiff.Base
+	}
+	return At{Path: rest, Side: side}, true
+}
+
+// isLines reports s is `<start>[-<end>]` in digits.
+func isLines(s string) bool {
+	from, to, ranged := strings.Cut(s, "-")
+	digits := func(v string) bool {
+		return v != "" && strings.Trim(v, "0123456789") == ""
+	}
+	return digits(from) && (!ranged || digits(to))
 }
 
 // resolve reads the addressed passage and returns the anchor the entry
@@ -295,6 +340,10 @@ func (at *At) resolveCode() (*Anchor, error) {
 		}
 		return nil, refusal.Mark(fmt.Errorf("%w: %s is not a file of the run's diff", ErrBadAnchor, at.Path))
 	}
+	if at.Start == 0 && at.End == 0 {
+		// The file as a whole: any file of the diff, lines or none.
+		return &Anchor{Path: at.Path, Side: at.Side, Blob: f.BlobOn(at.Side)}, nil
+	}
 	switch {
 	case f.Submodule:
 		return nil, refusal.Mark(fmt.Errorf("%w: %s is a submodule pointer and has no lines", ErrBadAnchor, at.Path))
@@ -380,7 +429,8 @@ func (e Entry) validateComment() error {
 	if e.IsPing() || e.Text == "" {
 		return fmt.Errorf("entry %d is anchored without comment text", e.ID)
 	}
-	if (a.Stage == "") == (a.Path == "") || a.Start < 1 || a.End < a.Start || strings.TrimSpace(a.Quote) == "" {
+	whole := a.IsWholeFile() && a.End == 0 && a.Quote == ""
+	if (a.Stage == "") == (a.Path == "") || !whole && (a.Start < 1 || a.End < a.Start || strings.TrimSpace(a.Quote) == "") {
 		return fmt.Errorf("entry %d has a malformed anchor", e.ID)
 	}
 	if a.File != "" && a.Stage == "" || a.Side != "" && (a.Path == "" || a.Side != rundiff.Base) {

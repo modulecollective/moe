@@ -1,8 +1,10 @@
 package serve
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -15,8 +17,7 @@ import (
 // source tree and build as its diff stage.
 func diffServer(t *testing.T) (*Server, rundiff.Source) {
 	t.Helper()
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	root := seedInputRoot(t)
 	src := rundifftest.Repo(t)
 	return newTestServer(t, Options{
 		Addr:           "127.0.0.1:0",
@@ -80,5 +81,52 @@ func TestDiffPageShowsPictureSides(t *testing.T) {
 	}
 	if regexp.MustCompile(`<img[^>]+bin\.dat`).MatchString(page) {
 		t.Error("bin.dat shown as a picture")
+	}
+}
+
+// TestDiffPageTakesWholeFileComments: the page's comment route saves a
+// comment on a file as a whole (lines 0-0, no quote), and the page places
+// it at that file's header, counts it in the file index, and labels it
+// the whole file. A picture takes one; a side the file is not on does not.
+func TestDiffPageTakesWholeFileComments(t *testing.T) {
+	s, src := diffServer(t)
+	code, reply := postComment(t, s, "/run/alpha/fix-it/comments", url.Values{
+		"path": {rundifftest.Image}, "start": {"0"}, "end": {"0"}, "text": {"New logo?"},
+	})
+	if code != http.StatusOK || reply.ID != 1 {
+		t.Fatalf("save = %d %+v", code, reply)
+	}
+	code, reply = postComment(t, s, "/run/alpha/fix-it/comments", url.Values{
+		"path": {rundifftest.Deleted}, "start": {"0"}, "end": {"0"}, "text": {"x"},
+	})
+	if code == http.StatusOK || !strings.Contains(reply.Error, "no run side") {
+		t.Fatalf("run side of a deleted file = %d %+v", code, reply)
+	}
+
+	d, err := rundiff.Read(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := -1
+	for i, f := range d.Files {
+		if f.Path() == rundifftest.Image {
+			n = i
+		}
+	}
+	page := getOK(t, s, diffPage)
+	for _, want := range []string{
+		fmt.Sprintf(`data-path="logo.png" data-side="" data-row="%d:file" data-start="0" data-end="0"`, n),
+		`logo.png (whole file)`,
+		fmt.Sprintf(`<details class="diff-file" id="file-%d" open data-f="%d" data-status="M" data-path="logo.png"`, n, n),
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+	if !regexp.MustCompile(`logo\.png</span><span class="diff-index-stat">binary</span><span class="n" title="1 comment">1</span>`).MatchString(page) {
+		t.Error("file index does not count the whole-file comment")
+	}
+	if strings.Contains(page, "Not in the diff now") {
+		t.Error("the whole-file comment fell to the away group")
 	}
 }

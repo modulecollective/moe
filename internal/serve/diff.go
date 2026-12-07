@@ -376,7 +376,18 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	vm.Comments = s.gatherComments(projectID, slug, input.Anchor.IsCode, func(c *commentVM, a input.Anchor) bool {
 		c.Where = codeWhere(a.Path, a.Side, a.Start, a.End)
 		f := d.FileOn(a.Path, a.Side)
-		if f == nil || !f.Lines() || !slices.Contains(shown, f) {
+		if f == nil || !slices.Contains(shown, f) {
+			return false
+		}
+		if a.IsWholeFile() {
+			// Beside the file's header; changed once the file is not
+			// the one commented on.
+			c.Row = fmt.Sprintf("%d:file", slices.Index(d.Files, f))
+			c.Changed = f.BlobOn(a.Side) != a.Blob
+			counts[f]++
+			return true
+		}
+		if !f.Lines() {
 			return false
 		}
 		lines, err := s.diffs.blob(src.Dir, f.BlobOn(a.Side))
@@ -587,7 +598,10 @@ func collapse(s string) string {
 // codeWhere is a code comment's address as the rail prints it.
 func codeWhere(p, side string, start, end int) string {
 	lines := fmt.Sprintf("L%d", start)
-	if end != start {
+	switch {
+	case start == 0:
+		lines = "(whole file)"
+	case end != start:
 		lines = fmt.Sprintf("L%d-%d", start, end)
 	}
 	if side == rundiff.Base {

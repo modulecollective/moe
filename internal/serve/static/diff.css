@@ -40,6 +40,11 @@
   border-radius: var(--r-md) var(--r-md) 0 0; cursor: pointer; font-size: .86rem;
 }
 .diff-file:not([open]) > .diff-file-head { border-bottom: 0; border-radius: var(--r-md); }
+/* The header bar takes comments on the whole file: the add button sits
+   at its right end, so the bar keeps that end clear. */
+.diff-layout[data-comments="open"] .diff-file-head { padding-right: 2.9rem; }
+.diff-file-head.is-shown { background-image: linear-gradient(color-mix(in srgb, var(--accent) 12%, transparent), color-mix(in srgb, var(--accent) 12%, transparent)); }
+.diff-file > .comment-slot { margin: .6rem .8rem; }
 .diff-path { font-weight: 600; overflow-wrap: anywhere; }
 .diff-file-stat { font-size: .78rem; }
 .diff-whole { margin-left: auto; font-size: .78rem; }

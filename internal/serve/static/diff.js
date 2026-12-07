@@ -94,7 +94,24 @@
     a.selection = !!quote;
     return a;
   }
-  function addressOf(cell, quote) { return addressOfCells([cell], quote); }
+  // A file's header bar addresses the file as a whole: lines 0-0, no
+  // quote, on the base side only for a deleted file.
+  function headOf(node) {
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    const head = el && el.closest('.diff-file-head');
+    return head && body() && body().contains(head) ? head : null;
+  }
+  function blockOf(node) { return cellOf(node) || headOf(node); }
+  function fileAddress(file) {
+    const side = file.dataset.status === 'D' ? 'base' : '';
+    const path = side ? file.dataset.oldPath : file.dataset.path;
+    if (!path) return null;
+    return { f: file.dataset.f, row: file.dataset.f + ':file', path, side, start: 0, end: 0, quote: '', selection: false };
+  }
+  function addressOf(el, quote) {
+    if (el.classList.contains('diff-file-head')) return fileAddress(el.closest('.diff-file'));
+    return addressOfCells([el], quote);
+  }
   function selectionAddress(sel) {
     const a = cellOf(sel.anchorNode), f = cellOf(sel.focusNode);
     if (!a || !f) return null;
@@ -121,6 +138,10 @@
     return file.querySelector(a.side === 'base' ? '[data-o="' + line + '"]' : '[data-n="' + line + '"]');
   }
   function elementFor(a) {
+    if (a.start === 0) {
+      const file = fileFor(a);
+      return file && file.querySelector('.diff-file-head');
+    }
     const cell = cellFor(a, a.start);
     return cell ? unitOf(cell) : null;
   }
@@ -128,6 +149,7 @@
     return { row: li.dataset.row, path: li.dataset.path, side: li.dataset.side || '', start: Number(li.dataset.start), end: Number(li.dataset.end), quote: li.dataset.quote };
   }
   function label(a) {
+    if (a.start === 0) return a.path + (a.side === 'base' ? ' (base)' : '') + ' — the whole file';
     const lines = [];
     for (let n = a.start; n <= a.end && lines.length < 6; n++) {
       const cell = cellFor(a, n);
@@ -139,6 +161,7 @@
 
   // spanOf is the first and last row a comment covers.
   function spanOf(a) {
+    if (a.start === 0) { const head = elementFor(a); return [head, head]; }
     const first = cellFor(a, a.start), last = cellFor(a, a.end) || first;
     return [first && unitOf(first), last && unitOf(last)];
   }
@@ -181,6 +204,12 @@
     if (file && !file.open) file.open = true;
     const still = root.matchMedia('(prefers-reduced-motion: reduce)').matches;
     first.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    li.classList.add('is-shown');
+    if (a.start === 0) {
+      first.classList.add('is-shown');
+      shownTimer = root.setTimeout(clearShown, 4000);
+      return;
+    }
     const cells = [];
     for (let n = a.start; n <= a.end; n++) {
       const cell = cellFor(a, n);
@@ -195,7 +224,7 @@
   }
 
   const rail = open || layout.dataset.comments ? root.moeRail.createRail({
-    layout, scope: 'diff', body, blockOf: cellOf, addressOf, selectionAddress,
+    layout, scope: 'diff', body, blockOf, addressOf, selectionAddress,
     fields: a => ({ path: a.path, side: a.side, start: a.start, end: a.end }),
     addressOfComment, elementFor, spanOf, label, show,
     wide: () => wide.matches && view() === 'inline',
