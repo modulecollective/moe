@@ -142,7 +142,7 @@ func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, 
 }
 
 func closeJobOperation(workflow string) sharedOperation {
-	return sharedMutation("", "Close this exact "+workflow+" run without shipment. Its ordinary owner performs harvest and cleanup.",
+	return sharedMutation("", "Close this exact "+workflow+" run without shipment. Its ordinary owner performs cleanup.",
 		properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
 		func(q conversation.StageTarget) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q conversation.StageTarget, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {

@@ -409,9 +409,6 @@ form.stack button[type=submit] { justify-self: start; }
 .input-entry .input-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
 .rows-stacked .input-asked.input-open { color: var(--fg); font-size: .9rem; }
 .input-asked-label { font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: .72rem; margin-right: .3rem; }
-.trace-body { flex-basis: 100%; }
-.trace-body > summary { cursor: pointer; font-size: .84rem; }
-.trace-body .prose { font-size: .95rem; }
 .run-details { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
 .run-details ul { margin: .4rem 0; padding-left: 1.1rem; }
 

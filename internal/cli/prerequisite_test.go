@@ -40,38 +40,62 @@ func blockedDesignGate(gateText string) string {
 }
 
 // operatorSourceBlocked opens an operator-typed sdlc run (no SpawnedBy) in
-// beta and lands one blocked design turn with the given gate prose, plus a
-// followups.md recording checked as its filings.
-func operatorSourceBlocked(t *testing.T, root, id, gateText, checked string, when time.Time) {
+// beta and lands one blocked design turn with the given gate prose.
+func operatorSourceBlocked(t *testing.T, root, id, gateText string, when time.Time) {
 	t.Helper()
 	if _, err := runopen.Open(root, "beta", run.Options{
 		ID: id, Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Seed\n"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	commitDesignTurn(t, root, "beta", id, blockedDesignGate(gateText), checked, when)
+	commitDesignTurn(t, root, "beta", id, blockedDesignGate(gateText), when)
 }
 
-// commitDesignTurn commits a design work turn on beta/id: the canvas and, when
-// non-empty, followups.md.
-func commitDesignTurn(t *testing.T, root, projectID, id, canvas, followups string, when time.Time) {
+// commitDesignTurn commits a design work turn on projectID/id.
+func commitDesignTurn(t *testing.T, root, projectID, id, canvas string, when time.Time) {
 	t.Helper()
-	paths := []string{filepath.Join(root, run.ContentPath(projectID, id, "design"))}
-	if err := os.WriteFile(paths[0], []byte(canvas), 0o644); err != nil {
+	path := filepath.Join(root, run.ContentPath(projectID, id, "design"))
+	if err := os.WriteFile(path, []byte(canvas), 0o644); err != nil {
 		t.Fatal(err)
-	}
-	if followups != "" {
-		p := filepath.Join(root, run.FollowupsPath(projectID, id))
-		if err := os.WriteFile(p, []byte(followups), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		paths = append(paths, p)
 	}
 	msg := "x\n\n" + trailers.Block{
 		Run: id, Project: projectID, Workflow: "sdlc", Document: "design", Kind: trailers.KindTurn,
 	}.String()
 	atTime(t, when, func() {
-		if err := run.StageAndCommit(root, msg, paths...); err != nil {
+		if err := run.StageAndCommit(root, msg, path); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// fileIdea opens projectID/id as an idea filed by the run from (its open
+// commit carries MoE-From-Run), as a turn's commitFilings does.
+func fileIdea(t *testing.T, root, projectID, id, from string) {
+	t.Helper()
+	if _, err := runopen.Open(root, projectID, run.Options{
+		ID: id, Workflow: "idea", SeedDocs: map[string]string{"idea": "# " + id + "\n"},
+		Trailers: trailers.Block{FromRun: from},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// promoteIdea records projectID/idea's promotion to projectID/dest, an
+// in-progress sdlc run, the way the journal index reads it.
+func promoteIdea(t *testing.T, root, projectID, idea, dest string, when time.Time) {
+	t.Helper()
+	seedOwner(t, root, projectID, dest, "sdlc")
+	md, err := run.Load(root, projectID, idea)
+	if err != nil {
+		t.Fatal(err)
+	}
+	md.Status = run.StatusPromoted
+	if err := run.Save(root, md); err != nil {
+		t.Fatal(err)
+	}
+	msg := "promote " + idea + "\n\n" + trailers.Block{Run: idea, Project: projectID, Workflow: "idea", PromotedTo: projectID + "/" + dest}.String()
+	atTime(t, when, func() {
+		if err := run.StageAndCommit(root, msg, filepath.Join(run.Dir(projectID, idea), "run.json")); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -119,8 +143,9 @@ func scanOf(t *testing.T, root string) *boardScan {
 	return sc
 }
 
-// TestPrerequisiteResumeNeedsTheGateToNameIt: only a backticked token in the
-// gate section admits. The slug elsewhere on the canvas, or bare, does not,
+// TestPrerequisiteResumeNeedsTheGateToNameIt: the run opened the idea
+// fix-metric, so it is a filing either way, but only a backticked token in
+// the gate section admits. The slug elsewhere on the canvas, or bare, does not,
 // and the exit says nothing will resume the run. A token hard-wrapped onto
 // the next line of the gate section still matches.
 func TestPrerequisiteResumeNeedsTheGateToNameIt(t *testing.T) {
@@ -138,8 +163,8 @@ func TestPrerequisiteResumeNeedsTheGateToNameIt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root, _ := nextFixture(t)
 			t0 := time.Now().Add(-3 * time.Hour)
-			seedOwner(t, root, "beta", "fix-metric", "sdlc")
-			operatorSourceBlocked(t, root, "study", tc.gate, "- [x] `fix-metric` — Fix the metric\n", t0)
+			fileIdea(t, root, "beta", "fix-metric", "beta/study")
+			operatorSourceBlocked(t, root, "study", tc.gate, t0)
 			md := mustLoad(t, root, "beta", "study")
 			if tc.name == "malformed blocked" {
 				path := run.ContentPath(md.Project, md.ID, "design")
@@ -154,7 +179,7 @@ func TestPrerequisiteResumeNeedsTheGateToNameIt(t *testing.T) {
 			if resumes != tc.admit || nothing != wantNothing {
 				t.Fatalf("exit lines (admit=%v):\n%s", tc.admit, exit)
 			}
-			settleRun(t, root, "beta", "fix-metric", run.StatusMerged, t0.Add(time.Hour))
+			settleRun(t, root, "beta", "fix-metric", run.StatusClosed, t0.Add(time.Hour))
 			docketRuns(t, root, "beta/study")
 			hold := kickFloorHold(root, "beta/study", scanOf(t, root))
 			if (hold == "") != tc.admit {
@@ -183,11 +208,19 @@ func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 			t0 := time.Now().Add(-3 * time.Hour)
 			proj, id, _ := strings.Cut(tc.owner, "/")
 			seedOwner(t, root, proj, id, tc.workflow)
-			line := "- [x] `fix` — Fix\n"
-			if proj != "beta" {
-				line = "- [x] `" + tc.owner + "` — Fix\n"
+			operatorSourceBlocked(t, root, "study", "Waiting on `"+tc.owner+"`.", t0)
+			// A live run the gate names, though this run never opened it,
+			// is a filing: the exit says where it is and how to docket it.
+			exit := filingExitLines(root, mustLoad(t, root, "beta", "study"), "design")
+			filed := "filed: " + tc.owner + " (sdlc run, in_progress"
+			if tc.workflow == "idea" {
+				filed = "filed: " + tc.owner + " (idea)"
 			}
-			operatorSourceBlocked(t, root, "study", "Waiting on `"+tc.owner+"`.", line, t0)
+			for _, want := range []string{filed, "moe docket add " + tc.owner + " && moe docket add beta/study", "this run resumes when it settles, once this run is on the docket"} {
+				if !strings.Contains(exit, want) {
+					t.Fatalf("exit lines missing %q:\n%s", want, exit)
+				}
+			}
 			if tc.status != run.StatusInProgress {
 				settleRun(t, root, proj, id, tc.status, t0.Add(time.Hour))
 			}
@@ -207,15 +240,10 @@ func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 func TestFilingExitLines(t *testing.T) {
 	root, _ := nextFixture(t)
 	for _, id := range []string{"docketed-fix", "judgment"} {
-		if _, err := runopen.Open(root, "beta", run.Options{
-			ID: id, Workflow: "idea", SeedDocs: map[string]string{"idea": "# " + id + "\n"},
-		}); err != nil {
-			t.Fatal(err)
-		}
+		fileIdea(t, root, "beta", id, "beta/study")
 	}
 	gittest.WriteAndCommit(t, root, docket.FileName, "beta/docketed-fix\n", "docket the fix")
-	operatorSourceBlocked(t, root, "study", "Waiting on `docketed-fix`.",
-		"- [x] `docketed-fix` (sdlc) — Docketed\n- [x] `judgment` — Judgment\n", time.Now().Add(-time.Hour))
+	operatorSourceBlocked(t, root, "study", "Waiting on `docketed-fix`.", time.Now().Add(-time.Hour))
 	md := mustLoad(t, root, "beta", "study")
 	// The run is not on the docket: --before would be refused, and nothing
 	// resumes it until it is an entry.
@@ -265,7 +293,7 @@ printf '\nRe-checked; still waiting.\n' >> "$canvas"
 `)
 	t0 := time.Now().Add(-3 * time.Hour)
 	seedOwner(t, root, "tele", "fix", "sdlc")
-	commitDesignTurn(t, root, "tele", md.ID, blockedDesignGate("Waiting on `fix`."), "- [x] `fix` — Fix\n", t0)
+	commitDesignTurn(t, root, "tele", md.ID, blockedDesignGate("Waiting on `fix`."), t0)
 
 	var out bytes.Buffer
 	if code := openSdlcStage("design", "tele", md.ID, true, &out, &out); code != 0 {
@@ -292,5 +320,38 @@ printf '\nRe-checked; still waiting.\n' >> "$canvas"
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("resumed kickoff argv missing %q:\n%s", want, b)
 		}
+	}
+}
+
+// TestPrerequisiteResumesOnAnOpenedIdeasPromotedRun: a gate blocked on
+// the slug of an idea the run opened becomes due when the idea's
+// promoted run merges, and not before; the exit names the idea and the
+// run it became. A gate naming a live run the source did not open is
+// covered by TestPrerequisiteSettledMeansLanded.
+func TestPrerequisiteResumesOnAnOpenedIdeasPromotedRun(t *testing.T) {
+	root, _ := nextFixture(t)
+	t0 := time.Now().Add(-3 * time.Hour)
+	fileIdea(t, root, "beta", "fix-metric", "beta/study")
+	operatorSourceBlocked(t, root, "study", "Waiting on `fix-metric`.", t0)
+	promoteIdea(t, root, "beta", "fix-metric", "fix-metric-2026-12-07", t0.Add(30*time.Minute))
+	docketRuns(t, root, "beta/study")
+
+	md := mustLoad(t, root, "beta", "study")
+	exit := filingExitLines(root, md, "design")
+	for _, want := range []string{
+		"filed: beta/fix-metric (sdlc run, in_progress",
+		"  now: beta/fix-metric-2026-12-07\n",
+		"  this run resumes when it settles\n",
+	} {
+		if !strings.Contains(exit, want) {
+			t.Errorf("exit lines missing %q:\n%s", want, exit)
+		}
+	}
+	if hold := kickFloorHold(root, "beta/study", scanOf(t, root)); hold == "" {
+		t.Fatal("an unsettled promoted run admitted the source")
+	}
+	settleRun(t, root, "beta", "fix-metric-2026-12-07", run.StatusMerged, t0.Add(time.Hour))
+	if hold := kickFloorHold(root, "beta/study", scanOf(t, root)); hold != "" {
+		t.Fatalf("hold = %q after the promoted run merged, want admit", hold)
 	}
 }

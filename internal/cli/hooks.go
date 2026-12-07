@@ -263,7 +263,7 @@ func openRecoveryStageSession(md *run.Metadata, document, override string, headl
 		skeleton = designCanvasSkeleton
 	}
 	code := runStageSession(md.Project, md.ID, document, stageSessionOpts{
-		HarvestOnExit:          true,
+		CommitFilings:          true,
 		CanvasSkeleton:         skeleton,
 		ValidateEntry:          sdlcSessionEntry,
 		NeedsSandbox:           true,

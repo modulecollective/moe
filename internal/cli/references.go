@@ -327,7 +327,7 @@ func prepareReferenceFiles(root, dir, kind, mode string, q referenceWriteRequest
 			if strings.TrimSpace(q.Title) == "" || strings.TrimSpace(q.AppliesWhen) == "" || strings.ContainsAny(q.Title+q.AppliesWhen, "\r\n\x00") {
 				return nil, refusal.Mark(errors.New("lore requires a title and a one-line applies-when"))
 			}
-			body = renderLoreFile(q.Title, q.AppliesWhen, "", "", q.Body)
+			body = renderLoreFile(q.Title, q.AppliesWhen, q.Body)
 		} else {
 			first, rest, ok := strings.Cut(old.Body, "\n")
 			if ok && strings.TrimSpace(first) == "---" {
@@ -569,4 +569,25 @@ func referenceWriteCLI(kind, mode string) func([]string, io.Writer, io.Writer) i
 		moePrintf(stdout, "%s %s\n", result.State, result.Reference)
 		return 0
 	}
+}
+
+// renderLoreFile assembles a new lore/<slug>.md body: frontmatter
+// carrying title and applies-when, a Markdown H1, then the prose. The
+// same shape an agent writes in place and the hygiene gate checks
+// (lore.Scan).
+func renderLoreFile(title, appliesWhen, prose string) string {
+	var b strings.Builder
+	b.WriteString("---\n")
+	fmt.Fprintf(&b, "title: %s\n", title)
+	fmt.Fprintf(&b, "applies-when: %s\n", appliesWhen)
+	b.WriteString("---\n\n")
+	fmt.Fprintf(&b, "# %s\n", title)
+	if prose != "" {
+		b.WriteString("\n")
+		b.WriteString(prose)
+		if !strings.HasSuffix(prose, "\n") {
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
 }

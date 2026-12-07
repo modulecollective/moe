@@ -5,8 +5,8 @@ bureaucracy directory. The build deliverables are `digital-twin/vision.md`,
 `architecture.md`, `patterns.md`, `operations.md` and `glossary.md`. The
 `moe-twin` skill defines their roles and cross-references. Cite source
 paths for observed behavior and operator guidance or recorded decisions
-for intent. Put unresolved intent on the review canvas or in
-`feedback/twin.md` for operator review.
+for intent. Put unresolved intent on the review canvas or in an idea for
+operator review.
 
 Design and build receive the canonical project directory and its target
 observation. Check the target at design and again before writing the twin

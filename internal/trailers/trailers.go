@@ -42,8 +42,8 @@ const (
 	KindDiagnostic = "diagnostic"
 	KindChoreAdopt = "chore-adopt"
 	// KindBookkeeping marks a commit moe lands as the consequence of a
-	// turn or a request rather than as anyone's decision: harvest and
-	// its progress commits, input delivery and carry, conversation
+	// turn or a request rather than as anyone's decision: reply
+	// attachment, input delivery and carry, conversation
 	// launch receipts, run-control settlements. The journal index does
 	// not count it as an operator touch, so it never releases a gate
 	// park or a reap hold.
@@ -107,15 +107,13 @@ type Block struct {
 	// alone. The heartbeat merges only this commit.
 	PRHead string
 	// CIRepair is the JSON claim for a bounded same-PR CI repair.
-	CIRepair     string
-	CIRepairPark string
-	QuotaRetry   string
-	Merged       string
-	Closed       string
-	PromotedTo   string
-	FromRun      string
-	// FollowupKey identifies a tagged extraction across retries.
-	FollowupKey   string
+	CIRepair      string
+	CIRepairPark  string
+	QuotaRetry    string
+	Merged        string
+	Closed        string
+	PromotedTo    string
+	FromRun       string
 	Idea          string
 	IdeaMovedFrom string
 	ReopenOf      string
@@ -200,7 +198,6 @@ func (b Block) String() string {
 	write(&sb, "MoE-Closed", b.Closed)
 	write(&sb, "MoE-Promoted-To", b.PromotedTo)
 	write(&sb, "MoE-From-Run", b.FromRun)
-	write(&sb, "MoE-Followup-Key", b.FollowupKey)
 	write(&sb, "MoE-Idea", b.Idea)
 	write(&sb, "MoE-Idea-Moved-From", b.IdeaMovedFrom)
 	write(&sb, "MoE-Reopen-Of", b.ReopenOf)

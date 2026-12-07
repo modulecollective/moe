@@ -69,7 +69,7 @@ var ErrNotReopenableIntent = errors.New("runopen: not a reopenable intent")
 // of ErrNotCapture.
 //
 // The close pipeline itself stays in the cli package (it leans on
-// cli-resident workspace teardown and harvest helpers), but serve must
+// cli-resident workspace teardown helpers), but serve must
 // classify its result without importing cli. So the type lives here, in
 // the package cli and serve already share: cli's close core returns it
 // through serve's CloseRun callback, and serve maps it to HTTP 409 while

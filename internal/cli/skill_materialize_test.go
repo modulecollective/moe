@@ -15,7 +15,7 @@ import (
 // TestMoeBureaucracySkillEmbedded pins the //go:embed wiring. A
 // silently broken embed directive (typo'd path, renamed file) would
 // otherwise degrade to an empty skill body — the skill would land on
-// disk with `{{.TwinFeedback}}`-style placeholders unsubstituted, and
+// disk with `{{.IdeaCanvas}}`-style placeholders unsubstituted, and
 // the agent would silently lose its trace-recording guidance.
 func TestMoeBureaucracySkillEmbedded(t *testing.T) {
 	body := moe.MoeBureaucracySkill()
@@ -24,17 +24,21 @@ func TestMoeBureaucracySkillEmbedded(t *testing.T) {
 	}
 	for _, want := range []string{
 		"name: moe-bureaucracy",
-		"{{.TwinFeedback}}",
-		"{{.LoreFeedback}}",
-		"{{.Followups}}",
-		"supersedes:",
-		"not support superseding lore",
-		// A patch-shaped amendment ("keep the existing body and add
-		// this") once replaced two lore entries' bodies with itself.
-		"whole replacement body",
+		"{{.IdeaCanvas}}",
+		"{{.Lore}}",
+		"applies-when:",
+		"discovered-in:",
+		".collision/",
+		"MoE-From-Run",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("embedded skill missing %q in body", want)
+		}
+	}
+	// The checklist channels are gone; nothing may teach them.
+	for _, deny := range []string{"followups.md", "feedback/lore.md", "feedback/twin.md", "harvest", "supersedes:", "- [ ]"} {
+		if strings.Contains(body, deny) {
+			t.Errorf("embedded skill still teaches %q", deny)
 		}
 	}
 }
@@ -51,9 +55,8 @@ func TestMaterializeMoeBureaucracySkillWorkRootCodexOnly(t *testing.T) {
 		t.Fatalf("materialize: %v", err)
 	}
 
-	wantTwin := filepath.Join(root, run.FeedbackPath(md.Project, md.ID, "twin"))
-	wantLore := filepath.Join(root, run.FeedbackPath(md.Project, md.ID, "lore"))
-	wantFollowups := filepath.Join(root, run.FollowupsPath(md.Project, md.ID))
+	wantIdea := filepath.Join(root, "projects", "tele", "runs", "<slug>", "documents", "idea", "content.md")
+	wantLore := filepath.Join(root, "lore")
 
 	path := filepath.Join(root, ".codex", "skills", "moe-bureaucracy", "SKILL.md")
 	body, err := os.ReadFile(path)
@@ -66,13 +69,13 @@ func TestMaterializeMoeBureaucracySkillWorkRootCodexOnly(t *testing.T) {
 		t.Errorf("missing name: frontmatter:\n%s", got)
 	}
 	// Placeholders substituted, not left as raw template text.
-	for _, raw := range []string{"{{.TwinFeedback}}", "{{.LoreFeedback}}", "{{.Followups}}"} {
+	for _, raw := range []string{"{{.IdeaCanvas}}", "{{.Lore}}"} {
 		if strings.Contains(got, raw) {
 			t.Errorf("placeholder %q left unsubstituted:\n%s", raw, got)
 		}
 	}
 	// Absolute per-run paths land in the body.
-	for _, want := range []string{wantTwin, wantLore, wantFollowups} {
+	for _, want := range []string{wantIdea, "  " + wantLore + "\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing substituted path %q:\n%s", want, got)
 		}

@@ -226,7 +226,7 @@ type reconcileVia struct {
 // reconcileOnePushedRun asks GitHub about one pushed run's PR and
 // applies the transition it implies. The bool is whether the run
 // actually moved — a still-open PR, a skipped run, or a deferred
-// harvest all report false.
+// transition all report false.
 //
 // Phase one reads PR state and changed paths and deletes the remote
 // branch outside the repository lock. The delete takes the run's owner
@@ -279,8 +279,8 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 		return false, nil
 	}
 
-	// Delete the branch before the lock rather than between harvest and
-	// commit. MERGED/CLOSED is already GitHub's point of no return for
+	// Delete the branch before the lock rather than between the flip and
+	// its commit. MERGED/CLOSED is already GitHub's point of no return for
 	// a pushed run, and sync.DeleteRemoteBranch reads a 422 "Reference
 	// does not exist" as success — so a delete whose transition then
 	// fails to commit costs nothing: the run stays `pushed`, the next
@@ -331,7 +331,7 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 }
 
 // finalizePushedRun is phase two: the one lock window a transition
-// needs. Inside it, harvest follow-ups and commit terminal status. Then
+// needs. Inside it, commit terminal status. Then
 // release the source environment outside repolock under the run guard. The
 // cleanup mirrors the direct-merge path so the end state is
 // indistinguishable regardless of how the run reached a terminal
@@ -347,8 +347,8 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 // first commits, the second prints nothing. That is what keeps
 // "exactly one stdout line per transition" true.
 //
-// Harvest is best-effort here: a follow-up failure leaves the run in
-// `pushed`, prints a one-line warning, and returns (false, nil) so
+// The flip is best-effort here: a failure to prepare it leaves the run
+// in `pushed`, prints a one-line warning, and returns (false, nil) so
 // reconcile can continue with other runs and the next `moe sync`
 // retries. Returns (true, nil) when the transition committed.
 func finalizePushedRunOwned(owner *runowner.Handle, root, projectID, runID, status string, extra trailers.Block, via reconcileVia, stdout, stderr io.Writer) (bool, error) {
@@ -384,7 +384,7 @@ func finalizePushedRunOwned(owner *runowner.Handle, root, projectID, runID, stat
 			}
 			paths, err := enterTerminal(root, md, status, &extra)
 			if err != nil {
-				moePrintf(stderr, "moe sync: %s/%s harvest failed: %v; retry next sync\n", projectID, runID, err)
+				moePrintf(stderr, "moe sync: %s/%s terminal flip failed: %v; retry next sync\n", projectID, runID, err)
 				return nil
 			}
 			msg := "Sync " + projectID + "/" + runID + " — " + strings.ToLower(status) + "\n\n" +

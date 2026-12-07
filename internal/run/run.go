@@ -123,8 +123,8 @@ type Metadata struct {
 	// Intent, when non-empty, names the open intent this run serves, as
 	// "<project>/<slug>". One per run. Review writes it through its
 	// gate's `serves` key and a later review may change it; idea
-	// promotion and an sdlc reopen successor carry it forward, a
-	// harvested followup does not. It is state rather than a trailer
+	// promotion and an sdlc reopen successor carry it forward, a filed
+	// idea does not. It is state rather than a trailer
 	// because the link is review's to correct, and every reader (the
 	// kickoff, the dashes, `moe intent runs`) already has run.json.
 	Intent string `json:"intent,omitempty"`
@@ -219,8 +219,7 @@ type Options struct {
 	// Trailers carries optional MoE-* trailers to attach to the open
 	// commit alongside the always-emitted MoE-Run / MoE-Project. The
 	// caller leaves the Run/Project fields zero — New fills them in
-	// canonical order. Today only MoE-Idea (--from-idea) and
-	// MoE-From-Run (followups harvest) are populated by callers.
+	// canonical order.
 	Trailers trailers.Block
 
 	// Workspace, when non-empty, attaches this run to a named
@@ -265,10 +264,23 @@ type Options struct {
 	Intent string
 
 	// AllowDirty bypasses the working-tree-clean precondition (staged
-	// changes and tracked modifications, never untracked files). The
-	// harvester uses this for modified scratch files. New stages and
-	// commits only its own additions, preserving unrelated index entries.
+	// changes and tracked modifications, never untracked files). New
+	// stages and commits only its own additions, preserving unrelated
+	// index entries.
 	AllowDirty bool
+
+	// Adopt opens the run around a directory already on disk: the files
+	// an agent wrote at the run's path (an idea canvas and the images
+	// beside it) before any run.json existed. Requires ID. The directory
+	// must exist and hold no run.json; its files, tracked or not, ride
+	// the open commit as they sit, alongside the new run.json, and the
+	// commit is scoped to the run directory, so other edits in the
+	// worktree stay put. Only the history half of SlugTaken applies —
+	// the directory on disk is the agent's, not a prior run's. On
+	// failure the agent's files are left in place and only run.json is
+	// removed. SeedDocs and OpenFiles are refused: the files on disk are
+	// the seed.
+	Adopt bool
 }
 
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -357,6 +369,10 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 		dateSuffix = true
 	default:
 		return nil, fmt.Errorf("run: one of Options.ID or Options.IDBase is required")
+	}
+
+	if opts.Adopt {
+		return adopt(root, projectID, id, opts, now)
 	}
 
 	taken, err := SlugTaken(root, projectID, id)
@@ -457,6 +473,75 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 	return md, nil
 }
 
+// adopt is New for Options.Adopt: the run directory already holds the
+// agent's files, so the open commit is a path-scoped add and commit of
+// that directory with run.json written beside them, rather than a
+// journal change from bytes. The journal writer refuses untracked and
+// edited checkout files by design; here they are the payload.
+func adopt(root, projectID, id string, opts Options, now func() time.Time) (*Metadata, error) {
+	if opts.ID == "" || opts.IDBase != "" {
+		return nil, fmt.Errorf("run: adopting a directory needs an explicit Options.ID")
+	}
+	if len(opts.SeedDocs) > 0 || opts.OpenFiles != nil {
+		return nil, fmt.Errorf("run: adopting a directory takes no seed or extra files")
+	}
+	runDirRel := Dir(projectID, id)
+	info, err := os.Lstat(filepath.Join(root, runDirRel))
+	if err != nil {
+		return nil, fmt.Errorf("run: adopt %s: %w", runDirRel, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("run: adopt %s: not a directory", runDirRel)
+	}
+	runJSONRel := filepath.Join(runDirRel, "run.json")
+	if _, err := os.Lstat(filepath.Join(root, runJSONRel)); err == nil {
+		return nil, refusal.Mark(fmt.Errorf("%w: %s already holds a run", ErrSlugTaken, runDirRel))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	used, err := SlugInHistory(root, projectID, id)
+	if err != nil {
+		return nil, err
+	}
+	if used {
+		return nil, refusal.Mark(fmt.Errorf("%w: slug %q in project %s (prior history)", ErrSlugTaken, id, projectID))
+	}
+	md := &Metadata{
+		ID:        id,
+		Project:   projectID,
+		Status:    StatusInProgress,
+		Workflow:  opts.Workflow,
+		Agent:     opts.Agent,
+		Created:   now().Local().Format("2006-01-02"),
+		Workspace: opts.Workspace,
+		ReopenOf:  opts.ReopenOf,
+		SpawnedBy: opts.SpawnedBy,
+		Intent:    opts.Intent,
+		Documents: map[string]*Document{},
+	}
+	if err := Save(root, md); err != nil {
+		return nil, err
+	}
+	tr := opts.Trailers
+	tr.Run, tr.Project, tr.Kind = id, projectID, trailers.KindOpen
+	subject := fmt.Sprintf("Open run %s/%s", projectID, id)
+	if opts.SubjectFrom != "" {
+		subject += " from " + opts.SubjectFrom
+	}
+	err = Stage(root, runDirRel)
+	if err == nil {
+		err = git.Run(root, "commit", "-q", "-m", subject+"\n\n"+tr.String(), "--", runDirRel)
+	}
+	if err != nil {
+		// Unstage what the add took and drop only the file New wrote.
+		// The agent's files stay exactly as they were.
+		return nil, errors.Join(fmt.Errorf("run: open %s/%s: %w", projectID, id, err),
+			git.Run(root, "reset", "-q", "--", runDirRel),
+			os.Remove(filepath.Join(root, runJSONRel)))
+	}
+	return md, nil
+}
+
 // Save persists md to projects/<project>/runs/<id>/run.json, creating
 // the directory if needed. The caller is responsible for staging and
 // committing afterward.
@@ -501,15 +586,6 @@ func PromptPathFor(agent, projectID, id, docID string) string {
 	return filepath.Join(DocDir(projectID, id, docID), "prompt-"+agent+".md")
 }
 
-// FollowupsPath returns the path (relative to the bureaucracy root) of
-// a run's follow-ups scratch file: a markdown checklist sibling of
-// run.json that grows during stages and is harvested into ideas at
-// close. The file is optional — a run without follow-ups never has one
-// on disk.
-func FollowupsPath(projectID, id string) string {
-	return filepath.Join(Dir(projectID, id), "followups.md")
-}
-
 // StatusPath returns the path (relative to the bureaucracy root) of an
 // intent's status.md: review's companion to the operator's canvas,
 // sibling of run.json. Review is its one writer; the canvas stays
@@ -520,19 +596,15 @@ func StatusPath(projectID, id string) string {
 }
 
 // FeedbackDir returns the path (relative to the bureaucracy root) of a
-// run's feedback/ directory: sibling of run.json that holds free-form
-// notes workflow agents leave for downstream recipients (twin,
-// …). The directory is optional — a run that
-// never produces feedback never has one on disk.
+// run's feedback/ directory: sibling of run.json that holds the agent's
+// replies to operator comments (feedback/replies.md). The directory is
+// optional — a run that never replies never has one on disk.
 func FeedbackDir(projectID, id string) string {
 	return filepath.Join(Dir(projectID, id), "feedback")
 }
 
 // FeedbackPath returns the path (relative to the bureaucracy root) of a
-// per-recipient feedback file under a run's feedback/ directory. v1
-// callers pass "twin" so the close-time harvest picks the notes up;
-// the recipient axis is the wedge that lets a future "moe" recipient
-// slot in without restructuring.
+// per-recipient feedback file under a run's feedback/ directory.
 func FeedbackPath(projectID, id, recipient string) string {
 	return filepath.Join(FeedbackDir(projectID, id), recipient+".md")
 }
@@ -659,8 +731,7 @@ var ErrNothingToCommit = errors.New("run: nothing to commit")
 // ErrSlugTaken is returned by New when an explicit Options.ID collides
 // with an existing run dir or a slug that already appears in main's
 // commit history. Wrapped (not the bare error) so callers can detect
-// the condition with errors.Is and retry under a different slug — the
-// followups harvester uses this for auto-disambiguation across a batch.
+// the condition with errors.Is and retry under a different slug.
 var ErrSlugTaken = errors.New("run: slug already used")
 
 // LatestWorkTurnSHA returns the SHA and committer time of the most recent
@@ -1073,8 +1144,9 @@ type JournalIndex struct {
 	// by a clock that stepped back, still counts when it was committed
 	// after the turn, and one committed below the turn never does. The
 	// turn commit itself is never counted, so an operator-run turn does
-	// not read as a touch after itself, and neither does the harvest,
-	// input delivery or launch receipt moe lands right after it. A
+	// not read as a touch after itself, and neither does the reply
+	// attachment, input delivery or launch receipt moe lands right after
+	// it. A
 	// missing key reads false.
 	OperatorSinceTurn map[WorkTurnKey]bool
 	// AdvanceTime maps (project, run, doc) → committer time of the
@@ -1116,17 +1188,18 @@ type JournalIndex struct {
 	// the trailer landed carries no consent. Readers must render absence
 	// as nothing rather than as a claim.
 	SpawnConsent map[string]string
-	// FromRun maps "<project>/<slug>" of a harvested idea → the
-	// qualified "<project>/<slug>" of the run out of whose scratch file
-	// it was captured, from the MoE-From-Run trailer on the idea's open
-	// commit. Written by the followups and twin-feedback harvests; keyed
-	// by the destination like ReopenedFrom and SpawnedBy, first (newest)
-	// commit wins, and only an open commit ever carries the trailer.
+	// FromRun maps "<project>/<slug>" of an idea a turn filed → the
+	// qualified "<project>/<slug>" of the run whose turn opened it, from
+	// the MoE-From-Run trailer on the idea's open commit (commitFilings
+	// today; the retired followups and twin-feedback harvests before it).
+	// Keyed by the destination like ReopenedFrom and SpawnedBy, first
+	// (newest) commit wins, and only an open commit ever carries the
+	// trailer.
 	FromRun map[string]string
 	// OpenConsent maps "<project>/<slug>" → the MoE-Consent value on the
 	// commit that opened the run — the one carrying MoE-Kind: open.
 	// Wider than SpawnConsent, which only keeps consent sitting beside a
-	// MoE-Spawned-By: a harvested idea and a heartbeat chore run each open with consent and no spawner, and this
+	// MoE-Spawned-By: a filed idea and a heartbeat chore run each open with consent and no spawner, and this
 	// is the map that remembers it. The two overlap on spawned runs and
 	// agree there.
 	//
@@ -1854,6 +1927,14 @@ func SlugTaken(root, projectID, slug string) (bool, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, fmt.Errorf("run: stat %s: %w", Dir(projectID, slug), err)
 	}
+	return SlugInHistory(root, projectID, slug)
+}
+
+// SlugInHistory is SlugTaken's history half: whether a commit reachable
+// from HEAD names (projectID, slug) in its MoE-Project and MoE-Run
+// trailers. An agent-written idea canvas sits at its run directory
+// before the run exists, so the opener asks only this.
+func SlugInHistory(root, projectID, slug string) (bool, error) {
 	out, err := git.Output(root,
 		"log", "-1",
 		"--all-match",

@@ -2,15 +2,10 @@ package cli
 
 import (
 	"bytes"
-	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/modulecollective/moe/internal/actionorigin"
-	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -114,29 +109,6 @@ func TestLeftoverCabinetIsNotAProject(t *testing.T) {
 	stderr.Reset()
 	if code := runDocketAdd([]string{"_cabinet/pulse-1"}, &stdout, &stderr); code == 0 {
 		t.Fatal("docketed a _cabinet run")
-	}
-}
-
-// A followup routed to `_cabinet/` is rejected at harvest and nothing is
-// extracted.
-func TestFollowupToCabinetIsRejected(t *testing.T) {
-	root := conversationContextFixture(t)
-	gittest.WriteAndCommit(t, root, "projects/_cabinet/project.json", `{"id":"_cabinet"}`+"\n", "leftover")
-	path := filepath.Join(root, run.FollowupsPath("tele", "work"))
-	body := "- [ ] `_cabinet/first` — First\n"
-	writeFile(t, path, body)
-	a := conversation.Action{Kind: "sdlc_harvest", ID: "h", Target: "tele/work", Arguments: contextRequest(t, runTargetRequest{"tele", "work"})}
-	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: a.ID}
-	head := gittest.HeadSHA(t, root)
-	res, err := testTool(mustCommandCatalog(root), a.Kind).Apply(context.Background(), a, origin)
-	if err == nil && res.State != "refused" {
-		t.Fatalf("harvest accepted a _cabinet followup: %+v", res)
-	}
-	if gittest.HeadSHA(t, root) != head {
-		t.Fatal("a rejected harvest committed")
-	}
-	if kept, _ := os.ReadFile(path); string(kept) != body {
-		t.Fatalf("followups changed: %q", kept)
 	}
 }
 

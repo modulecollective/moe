@@ -81,12 +81,11 @@ shell` does the same for a named workspace directly.
 
 MoE's memory improves through a few explicit channels:
 
-- Followups are out-of-scope work noticed during a run. Agents write them
-  to `followups.md` for harvest into backlog ideas. A `<project>/` prefix
-  on the followup slug routes the idea to that project's backlog. See the
-  [workflow reference](reference.md#workflows) for harvest and
-  [Chores, reviews and a red branch](workflows.md#chores-reviews-and-a-red-branch)
-  for prerequisites.
+- Followups are out-of-scope work noticed during a run. An agent writes each
+  one as a new idea canvas under any project's `runs/`, and MoE opens it as a
+  backlog idea when the turn succeeds; see [Ideas and lore from a
+  turn](reference.md#ideas-and-lore-from-a-turn). [Chores, reviews and a red
+  branch](workflows.md#chores-reviews-and-a-red-branch) covers prerequisites.
 - The idea backlog holds work that is worth remembering but not ready for a
   full run.
 - Ask about current work or request a run in the [MoE
@@ -95,17 +94,17 @@ MoE's memory improves through a few explicit channels:
   `patterns`, `operations`, and `glossary` documents. When code and twin
   disagree, the twin wins until a deliberate edit updates it. An sdlc stage
   makes that edit in place, riding its own turn commit; the stage won't close on
-  a twin left structurally broken. A twin edit a run sees but shouldn't make
-  goes to `feedback/twin.md` for harvest into a backlog idea. A project with no
-  twin yet gets its first draft from a chore that a passing review queues; see
-  [Chores, reviews and a red
+  a twin left structurally broken. A twin change too large for the run, or one
+  seen from a session without twin write access, is deferred as an ordinary
+  idea. A project with no twin yet gets its first draft from a chore that a
+  passing review queues; see [Chores, reviews and a red
   branch](workflows.md#chores-reviews-and-a-red-branch).
 - Lore stores portable facts that apply across projects. Every prompt carries
   each entry's title and filename; the `applies-when` hint and the body stay
-  on disk. Lore harvested from runs records the discovering run in
-  `discovered-in` and later amendments from runs in `updated-in`. See
-  [Knowledge topics](reference.md#knowledge-topics) for direct lore and
-  knowledge commands.
+  on disk. Agents edit `lore/` in place and a new entry records its run in
+  `discovered-in`; see [Ideas and lore from a
+  turn](reference.md#ideas-and-lore-from-a-turn). See [Knowledge
+  topics](reference.md#knowledge-topics) for direct lore and knowledge commands.
 
 ## How Agents Are Steered
 
@@ -123,7 +122,7 @@ markdown:
 - Operator input — prose pushed at the run, or a question and your answer — is
   delivered to that run's next stage prompt.
 - The lore catalog lists every entry by title, and the followups section
-  names where to leave traces.
+  names where to write new ideas and what a prerequisite needs.
 - Project-specific guidance such as `AGENTS.md` or `CLAUDE.md` is named
   explicitly because the agent's working directory may be the bureaucracy
   rather than the target repo.
@@ -143,8 +142,7 @@ Claude Code and Codex can load a skill when its description matches the
 situation. MoE ships these markdown guides.
 
 - `moe-bureaucracy` teaches agents how to leave traces for downstream runs:
-  followups, twin observations, and lore, without exceeding the current stage's
-  scope.
+  idea canvases and lore entries, without exceeding the current stage's scope.
 - `moe-context` teaches agents how to read the bureaucracy as context: prior
   runs' canvases, journal trailers for slicing by run/doc/workflow, past
   transcripts, the twin, and lore.

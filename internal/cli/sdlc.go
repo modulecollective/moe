@@ -66,7 +66,6 @@ func init() {
 		argKind: argProjectRun,
 	})
 	g.Register(closeCommand("sdlc", sdlcCloseSubject, releaseWorkspaceCleanup))
-	g.Register(harvestCommand("sdlc"))
 	g.Register(&Command{Shared: []sharedOperation{canvasReadOperation("sdlc", "")},
 		Name:    "cat",
 		Summary: "dump a stage canvas to stdout (sdlc cat <project>/<run> <stage>)",
@@ -378,7 +377,7 @@ func openSdlcDesign(projectID, runID string, headless bool, agentOverride string
 	return runStageSession(projectID, runID, "design",
 		stageSessionOpts{
 			ValidateEntry:          sdlcSessionEntry,
-			HarvestOnExit:          true,
+			CommitFilings:          true,
 			NeedsSandbox:           true,
 			EnforceSandboxBoundary: true,
 			Headless:               headless,
@@ -411,7 +410,7 @@ func openSdlcBuild(projectID, runID string, headless bool, agentOverride string,
 	return runStageSession(projectID, runID, "build",
 		stageSessionOpts{
 			ValidateEntry:   sdlcSessionEntry,
-			HarvestOnExit:   true,
+			CommitFilings:   true,
 			NeedsSandbox:    true,
 			Headless:        headless,
 			Agent:           agentOverride,
@@ -440,7 +439,7 @@ func runSdlcReview(projectID, runID string, headless bool, agentOverride string,
 	return runStageSession(projectID, runID, "review",
 		stageSessionOpts{
 			ValidateEntry:          sdlcSessionEntry,
-			HarvestOnExit:          true,
+			CommitFilings:          true,
 			NeedsSandbox:           true,
 			EnforceSandboxBoundary: true,
 			BoundaryAllowsCommits:  true,
@@ -538,7 +537,7 @@ const reviewCanvasSkeleton = `# Review
 {"status":"blocked"}
 ` + "```" + `
 
-Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the cascade. When another build round won't clear it, use ` + "`" + `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` + "`" + ` with a short plain-text reason naming this round's blocker or the operator decision. The cascade puts that reason in its question. Non-blocking observations that shape verification can be recorded under Findings while leaving status "ready". Out-of-scope work worth doing later goes to the run's followups.md. A ready gate may also carry ` + "`" + `"serves":"<project>/<intent>"` + "`" + ` naming the one open intent this run serves (the harness links the run; you may update that intent's status.md in the same turn) and ` + "`" + `"chores":["<name>"]` + "`" + ` naming judged chores whose ` + "`" + `when` + "`" + ` this change satisfies (the harness opens them and appends them to the docket).
+Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the cascade. When another build round won't clear it, use ` + "`" + `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` + "`" + ` with a short plain-text reason naming this round's blocker or the operator decision. The cascade puts that reason in its question. Non-blocking observations that shape verification can be recorded under Findings while leaving status "ready". Out-of-scope work worth doing later is filed as an idea. A ready gate may also carry ` + "`" + `"serves":"<project>/<intent>"` + "`" + ` naming the one open intent this run serves (the harness links the run; you may update that intent's status.md in the same turn) and ` + "`" + `"chores":["<name>"]` + "`" + ` naming judged chores whose ` + "`" + `when` + "`" + ` this change satisfies (the harness opens them and appends them to the docket).
 
 ## Findings
 
@@ -558,7 +557,7 @@ Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness
 
 ## Followups filed
 
-(agent fills: one row per followup filed in the run's followups.md — ` + "`slug`" + ` — why it's deferred; or an explicit "None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.")
+(agent fills: one row per idea this run opened — ` + "`slug`" + ` — why it's deferred; or an explicit "None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.")
 `
 
 // buildCodeSkeleton seeds content/code.md. Every `## ` section in a

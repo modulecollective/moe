@@ -193,16 +193,11 @@ type Options struct {
 	// enrichment, not the reason the page exists.
 	RunProvenance func(project, run string) (hops []ProvHop, err error)
 
-	// GatherRunTraces returns what a run left behind outside its
-	// canvases: the checklist entries in its followups.md,
-	// feedback/lore.md, and feedback/twin.md, each harvested one
-	// resolved to the idea run or lore entry it became. The checklist
-	// grammar is unexported cli state and serve can't import cli, so it
-	// crosses the seam as a callback rather than by moving the parser.
-	//
-	// Absent — or erroring — leaves the run page as it was: no traces
-	// sections. A broken trace file degrades its section, not the page.
-	GatherRunTraces func(project, run string) (RunTraces, error)
+	// RunFollowups returns the ideas a run opened, read from the
+	// MoE-From-Run trailer on their open commits. cli owns the journal
+	// index walk and the canvas title read, so it crosses the seam as a
+	// callback. Absent — or erroring — leaves the section off the page.
+	RunFollowups func(project, run string) ([]RunFollowup, error)
 
 	// Dynamic arms only the automatic heartbeat ticker. Explicit conversation
 	// requests retain their own consent independently of this clock switch.
@@ -226,8 +221,8 @@ type Options struct {
 	NotifyURL string
 
 	// CloseRun closes an in-progress non-idea run in-process:
-	// the full cli close pipeline — workspace release, feedback harvest,
-	// status flip, trailered commit. cli/serve.go wires this to the cli close core so the
+	// the full cli close pipeline — workspace release, status flip,
+	// trailered commit. cli/serve.go wires this to the cli close core so the
 	// serve package stays free of the workflow registry and the
 	// cli-resident teardown helpers. The callback uses journalWrite for
 	// the durable close and releases it before cleaning up the workspace.

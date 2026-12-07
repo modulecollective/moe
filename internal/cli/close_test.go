@@ -453,17 +453,22 @@ func TestChatCloseRefusesEmptyCanvas(t *testing.T) {
 	}
 }
 
-// TestIntentCloseSkipsHarvest: intent is a capture workflow, so its
-// close skips the feedback harvest the same way idea's does.
-// Regression canary for enterTerminal's isCaptureWorkflow gate — with
-// the older `!= dash.IdeaWorkflow` guard, the hand-authored scratch
-// files below get harvested (fanned out into an idea run and
-// lore/<slug>.md, and rewritten in place), or the unchecked entries pop
-// $EDITOR, which EDITOR=false turns into a hard close failure.
-func TestIntentCloseSkipsHarvest(t *testing.T) {
-	root := seedCloseFixture(t, "tele", "harvest-exempt", "intent", run.StatusInProgress)
+// TestCloseLeavesScratchFilesAlone: close reads no scratch file. A run
+// from before ideas were filed directly may still carry followups.md and
+// feedback/lore.md with unchecked entries; they stay as history,
+// byte-identical, and nothing fans out of them — for a staged workflow
+// and a capture alike. EDITOR=false makes any editor launch a loud
+// failure rather than a hang.
+func TestCloseLeavesScratchFilesAlone(t *testing.T) {
+	for _, workflow := range []string{"intent", "sdlc"} {
+		t.Run(workflow, func(t *testing.T) { closeLeavesScratchFilesAlone(t, workflow) })
+	}
+}
 
-	followupsRel := run.FollowupsPath("tele", "harvest-exempt")
+func closeLeavesScratchFilesAlone(t *testing.T, workflow string) {
+	root := seedCloseFixture(t, "tele", "harvest-exempt", workflow, run.StatusInProgress)
+
+	followupsRel := filepath.Join(run.Dir("tele", "harvest-exempt"), "followups.md")
 	loreRel := run.FeedbackPath("tele", "harvest-exempt", "lore")
 	followupsBody := "- [ ] `some-followup` — A follow-up nobody should harvest\n"
 	loreBody := "- [ ] `some-fact` — A portable fact nobody should promote\n"
@@ -489,7 +494,7 @@ func TestIntentCloseSkipsHarvest(t *testing.T) {
 	t.Setenv("VISUAL", "false")
 
 	var out, errb bytes.Buffer
-	if code := Run([]string{"intent", "close", "tele/harvest-exempt"}, &out, &errb); code != 0 {
+	if code := Run([]string{workflow, "close", "tele/harvest-exempt"}, &out, &errb); code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
 
@@ -603,10 +608,9 @@ func TestCloseSucceedsSilentlyWithUnreachableOrigin(t *testing.T) {
 	}
 }
 
-// TestSDLCCloseIgnoresUnrelatedUntrackedFile: close and its harvest leg
-// share the narrowed clean-tree gate — an untracked stray anywhere in
-// the tree is not dirt, because the close commit stages only its own
-// paths.
+// TestSDLCCloseIgnoresUnrelatedUntrackedFile: close's narrowed
+// clean-tree gate — an untracked stray anywhere in the tree is not dirt,
+// because the close commit stages only its own paths.
 func TestSDLCCloseIgnoresUnrelatedUntrackedFile(t *testing.T) {
 	root := seedCloseFixture(t, "tele", "ship-it", "sdlc", run.StatusInProgress)
 	t.Setenv("MOE_HOME", root)
@@ -617,11 +621,6 @@ func TestSDLCCloseIgnoresUnrelatedUntrackedFile(t *testing.T) {
 	}
 
 	var out, errb bytes.Buffer
-	if code := Run([]string{"sdlc", "harvest", "tele/ship-it"}, &out, &errb); code != 0 {
-		t.Fatalf("expected harvest to ignore an untracked stray, exit=%d stderr=%q", code, errb.String())
-	}
-	out.Reset()
-	errb.Reset()
 	if code := Run([]string{"sdlc", "close", "tele/ship-it"}, &out, &errb); code != 0 {
 		t.Fatalf("expected close to ignore an untracked stray, exit=%d stderr=%q", code, errb.String())
 	}

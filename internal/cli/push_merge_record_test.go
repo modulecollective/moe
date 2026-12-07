@@ -17,7 +17,7 @@ import (
 // failMergeRecordCommits points root's core.hooksPath at a commit-msg
 // hook that refuses only the merge record commit (`Push <p>/<r> —
 // merged`). Scoped like failCloseCommits rather than blanket: the
-// harvest's own commits and the auto-bump still work, so the push dies
+// push's other commits and the auto-bump still work, so the push dies
 // on exactly the commit this resume path exists for. Returns a func
 // that lifts the hook so the same fixture can retry.
 func failMergeRecordCommits(t *testing.T, root string) func() {

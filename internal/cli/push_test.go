@@ -400,7 +400,6 @@ exit 0
 		t.Fatal(err)
 	}
 	mainBefore := f.originHead()
-	commitFollowup(t, f)
 
 	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
 	if code != 1 {
@@ -418,22 +417,9 @@ exit 0
 	assertRejectedMergeLeftNothing(t, f)
 }
 
-// commitFollowup files and commits one unchecked follow-up on the
-// fixture run, the way a stage turn would, so the merge path's harvest
-// rewrite is a tracked change rather than an untracked file.
-func commitFollowup(t *testing.T, f *pushFixture) {
-	t.Helper()
-	writeFollowups(t, f.root, f.projectID, f.runID,
-		"- [ ] `chase-it` — Chase the thing\n")
-	gittest.Run(t, f.root, "add", run.FollowupsPath(f.projectID, f.runID))
-	gittest.Run(t, f.root, "commit", "-m", "work: file a followup")
-}
-
 // assertRejectedMergeLeftNothing pins the on-disk state after an
 // ff-push that never landed: run.json still reads its pre-merge status
-// (there is no flip to revert any more), the root is clean, and the
-// harvest made exactly one commit — a retry re-harvests
-// already-checked entries to a no-op and commits nothing.
+// (there is no flip to revert any more) and the root is clean.
 func assertRejectedMergeLeftNothing(t *testing.T, f *pushFixture) {
 	t.Helper()
 	if md := f.reloadRun(); md.Status != run.StatusInProgress {
@@ -441,14 +427,6 @@ func assertRejectedMergeLeftNothing(t *testing.T, f *pushFixture) {
 	}
 	if dirty, err := run.WorkingTreeDirty(f.root); err != nil || dirty {
 		t.Fatalf("root dirty after a rejected ff-push (err=%v):\n%s", err, gittest.Output(t, f.root, "status", "--porcelain"))
-	}
-	log := gittest.Output(t, f.root, "log", "--format=%H",
-		"--grep=^Harvest "+f.projectID+"/"+f.runID+"$")
-	if got := len(strings.Fields(log)); got != 1 {
-		t.Fatalf("harvest commits: want 1, got %d:\n%s", got, log)
-	}
-	if !strings.Contains(readFollowups(t, f.root, f.projectID, f.runID), "- [x] `chase-it`") {
-		t.Fatalf("followup not harvested:\n%s", readFollowups(t, f.root, f.projectID, f.runID))
 	}
 }
 
@@ -460,7 +438,6 @@ func assertRejectedMergeLeftNothing(t *testing.T, f *pushFixture) {
 func TestPushExhaustsRetriesWhenOriginAdvancesEveryAttempt(t *testing.T) {
 	f := newPushFixture(t)
 
-	commitFollowup(t, f)
 	counter := filepath.Join(t.TempDir(), "n")
 	scratch := t.TempDir()
 	// Each hook run clones origin fresh, adds a uniquely-named file, and
@@ -860,106 +837,29 @@ func TestPushNoRebaseNeededFastPath(t *testing.T) {
 	}
 }
 
-// TestPushHarvestsFollowupsWithBodyAtMerge pins push-time harvest
-// end-to-end: no $EDITOR opens, the captured body lands in the harvested
-// idea's seed canvas, the line is rewritten as `[x]` carrying the
-// resolved slug, and the merge proceeds.
-func TestPushHarvestsFollowupsWithBodyAtMerge(t *testing.T) {
+// TestPushLeavesFollowupsFileAlone: push reads no scratch file. A run
+// from before ideas were filed directly may still carry an unchecked
+// followups.md; the merge proceeds, the file is byte-identical, and no
+// idea opens from it.
+func TestPushLeavesFollowupsFileAlone(t *testing.T) {
 	f := newPushFixture(t)
-
-	// Sentinel editor: writes a marker file when invoked. No harvest
-	// opens an editor, so push must harvest without touching it.
-	marker := filepath.Join(t.TempDir(), "editor-was-called")
-	editorScript := filepath.Join(t.TempDir(), "editor.sh")
-	if err := os.WriteFile(editorScript,
-		[]byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("EDITOR", editorScript)
-	t.Setenv("VISUAL", "")
-
-	writeFollowups(t, f.root, f.projectID, f.runID, strings.Join([]string{
-		"# Follow-ups",
-		"",
-		"- [ ] `cleanup-foo` — Clean up foo helper",
-		"",
-		"  Why: foo's internals leak; foo.go:42 is the load-bearing line.",
-		"",
-	}, "\n"))
+	noEditor(t)
+	rel := filepath.Join(run.Dir(f.projectID, f.runID), "followups.md")
+	body := "- [ ] `cleanup-foo` — Clean up foo helper\n\n  Why: foo's internals leak.\n"
+	gittest.WriteAndCommit(t, f.root, rel, body, "work: an old followups file")
 
 	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
 	if code != 0 {
 		t.Fatalf("exit=%d\nstdout=%s\nstderr=%s", code, stdout, stderr)
 	}
-
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatalf("push harvest invoked $EDITOR: %v", err)
-	}
-
-	canvas, err := os.ReadFile(filepath.Join(f.root,
-		"projects", f.projectID, "runs", "cleanup-foo", "documents", "idea", "content.md"))
-	if err != nil {
-		t.Fatalf("read harvested idea canvas: %v", err)
-	}
-	want := "# Clean up foo helper\n" +
-		"\n" +
-		"Why: foo's internals leak; foo.go:42 is the load-bearing line.\n"
-	if string(canvas) != want {
-		t.Errorf("idea canvas missing body:\nwant: %q\n got: %q", want, string(canvas))
-	}
-
-	got, err := os.ReadFile(filepath.Join(f.root, run.FollowupsPath(f.projectID, f.runID)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(got), "- [x] `cleanup-foo` — Clean up foo helper") {
-		t.Errorf("followups.md not rewritten as harvested:\n%s", got)
-	}
-}
-
-func TestCascadePushHarvestsFollowupsWithoutEditor(t *testing.T) {
-	f := newPushFixture(t)
-	noEditor(t)
-
-	writeFollowups(t, f.root, f.projectID, f.runID, strings.Join([]string{
-		"# Follow-ups",
-		"",
-		"- [ ] `cleanup-foo` — Clean up foo helper",
-		"",
-		"  Why: foo's internals leak; foo.go:42 is the load-bearing line.",
-		"",
-	}, "\n"))
-
-	t.Setenv("MOE_HOME", f.root)
-	t.Setenv("NO_COLOR", "1")
-	var stdout, stderr bytes.Buffer
-	code, err := runPushTypedWithOptions("sdlc", []string{f.projectID + "/" + f.runID}, pushRunOptions{
-		Headless: true,
-	}, &stdout, &stderr)
-	if err != nil {
-		t.Fatalf("runPushTypedWithOptions error: %v", err)
-	}
-	if code != 0 {
-		t.Fatalf("exit=%d\nstdout=%s\nstderr=%s", code, stdout.String(), stderr.String())
-	}
-	if got := f.originHead(); got != f.tipSHA {
-		t.Fatalf("origin/main: want %s, got %s", f.tipSHA, got)
-	}
 	if md := f.reloadRun(); md.Status != run.StatusMerged {
 		t.Fatalf("status: want %s, got %s", run.StatusMerged, md.Status)
 	}
-
-	canvas, err := os.ReadFile(filepath.Join(f.root,
-		"projects", f.projectID, "runs", "cleanup-foo", "documents", "idea", "content.md"))
-	if err != nil {
-		t.Fatalf("read harvested idea canvas: %v", err)
+	if got, err := os.ReadFile(filepath.Join(f.root, rel)); err != nil || string(got) != body {
+		t.Fatalf("followups.md changed (err=%v):\n%s", err, got)
 	}
-	if want := "Why: foo's internals leak; foo.go:42 is the load-bearing line."; !strings.Contains(string(canvas), want) {
-		t.Fatalf("idea canvas missing follow-up body %q:\n%s", want, canvas)
-	}
-	got := readFollowups(t, f.root, f.projectID, f.runID)
-	if !strings.Contains(got, "- [x] `cleanup-foo` — Clean up foo helper") {
-		t.Fatalf("followups.md not rewritten as harvested:\n%s", got)
+	if _, err := os.Stat(filepath.Join(f.root, run.Dir(f.projectID, "cleanup-foo"))); !os.IsNotExist(err) {
+		t.Fatalf("push opened an idea from followups.md: %v", err)
 	}
 }
 
@@ -2171,8 +2071,8 @@ func TestPushSynthesisDispatchesHeadlessStage(t *testing.T) {
 	if capturedOpts.Model != "" {
 		t.Errorf("Model: want empty agent default, got %q", capturedOpts.Model)
 	}
-	if capturedOpts.HarvestOnExit {
-		t.Error("push synthesis must not trigger session-end harvest")
+	if capturedOpts.CommitFilings {
+		t.Error("push synthesis must not open filed ideas")
 	}
 }
 

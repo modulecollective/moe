@@ -24,16 +24,14 @@ func TestRepairLandedGateSurvivesFailure(t *testing.T) {
 	}{
 		{"build-agent", "claude exited: exit status 3", "build gate is blocked"},
 		{"build-cleanup", "session cleanup: additional tracked/staged edits", "build gate is blocked"},
-		{"build-harvest", "harvest:", "build gate is blocked"},
-		{"review-harvest", "harvest:", "review escalated: A runner owner must confirm."},
+		{"review-idea", "findings survived the fix turn", "review escalated: A runner owner must confirm."},
 		{"review-boundary", "sandbox has uncommitted tracked-file changes", "review gate is blocked"},
 		{"build-hygiene", "findings survived the fix turn", "build gate is blocked"},
 		{"build-hygiene-restamp", "findings survived the fix turn", ""},
 		{"hook", "push deferred to recovery (hook-failure)", "build gate is blocked"},
-		{"hook-harvest", "harvest:", "build gate is blocked"},
+		{"hook-idea", "findings survived the fix turn", "build gate is blocked"},
 		{"hook-ready", "push deferred to recovery (hook-failure)", ""},
 		{"rebase", "push deferred to recovery (rebase-conflict)", "build nominated close"},
-		{"ready-harvest", "harvest:", ""},
 		{"stale-build", "are unchanged since dispatch", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -174,21 +172,22 @@ for a in "$@"; do
 done
 mode=$MOE_TEST_REPAIR_CASE
 clone=$MOE_TEST_REPAIR_CLONE
-bad_followup() {
-  printf '%s\n' '- [ ] This is not a valid followup' > "$1/followups.md"
+bad_idea() {
+  mkdir -p "$1/../Bad_Slug/documents/idea"
+  printf '# Misnamed\n' > "$1/../Bad_Slug/documents/idea/content.md"
 }
 canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
 if [ -n "$canvas" ]; then
   verdict='{"status":"ready"}'
   case "$mode" in
-    review-harvest)
+    review-idea)
       verdict='{"status":"blocked","escalate":true,"reason":"A runner owner must confirm."}'
-      bad_followup "${canvas%/documents/review/content.md}" ;;
+      bad_idea "${canvas%/documents/review/content.md}" ;;
     review-boundary)
       verdict='{"status":"blocked"}'
       printf 'review left dirt\n' >> "$clone/fix.txt" ;;
   esac
-  printf '# Review\n\n## Gate\n\n%sjson\n%s\n%s\n\n## Findings\n\nFresh review.\n' '` + "\x60\x60\x60" + `' "$verdict" '` + "\x60\x60\x60" + `' > "$canvas"
+  printf '# Review\n\n## Gate\n\n%sjson\n%s\n%s\n\n## Findings\n\nFresh review (pid %s).\n' '` + "\x60\x60\x60" + `' "$verdict" '` + "\x60\x60\x60" + `' "$$" > "$canvas"
   exit 0
 fi
 if [ "$mode" = stale-build ]; then
@@ -203,11 +202,9 @@ if [ -f "$MOE_TEST_REPAIR_BUILD_STARTED" ]; then
 fi
 printf '%s' "$build_canvas" > "$MOE_TEST_REPAIR_BUILD_STARTED"
 case "$mode/$turn" in
-  build-harvest/initial|hook-harvest/recovery)
+  hook-idea/recovery)
     verdict=blocked
-    bad_followup "$run_dir" ;;
-  ready-harvest/initial)
-    bad_followup "$run_dir" ;;
+    bad_idea "$run_dir" ;;
   hook/recovery|build-agent/initial|build-cleanup/initial)
     verdict=blocked ;;
   rebase/recovery)
@@ -228,7 +225,7 @@ esac
 for bf in $build_files; do
   sed "s/\"ready\"/\"$verdict\"/" "$bf" > "$bf.tmp"
   mv "$bf.tmp" "$bf"
-  printf '\nBuild turn was %s.\n' "$turn" >> "$bf"
+  printf '\nBuild turn was %s (pid %s).\n' "$turn" "$$" >> "$bf"
 done
 if [ "$mode" = build-agent ]; then
   exit 3

@@ -85,12 +85,6 @@ func init() {
 		Run:     runLog(dash.IntentWorkflow, dash.IntentDocID),
 		argKind: argIntent,
 	})
-	// Manual recovery for captures a session couldn't fan out — a run
-	// that stranded entries before HarvestOnExit existed, or a
-	// session-end harvest that failed partway. Intent close never
-	// harvests (capture close), so without this verb there is no
-	// operator-driven path at all.
-	g.Register(harvestCommand(dash.IntentWorkflow))
 	RegisterGroup(g)
 
 	// Register the intent workflow so run.Load, dash lookup, and the cat
@@ -106,7 +100,7 @@ func init() {
 // runIntentClose closes an intent (satisfied or abandoned). Delegates to
 // the shared close handler in close.go; intents keep the short `Close
 // intent <p>/<r>` subject and the capture-workflow close path (clean-tree
-// gate, no followups harvest, canvas-empty exemption) — the same path
+// gate, canvas-empty exemption) — the same path
 // idea close rides.
 func runIntentClose(args []string, stdout, stderr io.Writer) int {
 	return runClose(dash.IntentWorkflow, "Close intent %s/%s", nil, args, stdout, stderr)

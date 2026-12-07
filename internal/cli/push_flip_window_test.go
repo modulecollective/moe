@@ -138,49 +138,6 @@ func TestPushMergeLeavesRootCleanDuringFFPush(t *testing.T) {
 	assertRootCleanDuringHeldMerge(t, f)
 }
 
-// TestPushMergeCommitsHarvestBeforeFFPush: a run with a committed,
-// unchecked follow-up. The harvest's `[x]` rewrite is tracked dirt, so
-// the root only stays clean if the push-harvest window commits it —
-// the deferred flip alone doesn't cover this case. Afterwards the
-// rewrite sits on a `harvest:` commit and the merge record no longer
-// carries followups.md.
-func TestPushMergeCommitsHarvestBeforeFFPush(t *testing.T) {
-	f := newPushFixture(t)
-	writeFollowups(t, f.root, f.projectID, f.runID,
-		"- [ ] `chase-it` — Chase the thing\n")
-	followupsRel := run.FollowupsPath(f.projectID, f.runID)
-	gittest.Run(t, f.root, "add", followupsRel)
-	gittest.Run(t, f.root, "commit", "-m", "work: file a followup")
-
-	assertRootCleanDuringHeldMerge(t, f)
-
-	harvest := gittest.Output(t, f.root, "log", "--format=%H",
-		"--grep=^Harvest "+f.projectID+"/"+f.runID+"$")
-	if harvest == "" {
-		t.Fatalf("no Harvest commit in the journal:\n%s", gittest.Output(t, f.root, "log", "--format=%s"))
-	}
-	if strings.Contains(harvest, "\n") {
-		t.Fatalf("want one Harvest commit, got:\n%s", harvest)
-	}
-	files := gittest.Output(t, f.root, "show", "--name-only", "--format=", harvest)
-	if !strings.Contains(files, followupsRel) {
-		t.Fatalf("harvest commit does not carry %s:\n%s", followupsRel, files)
-	}
-	show := gittest.Output(t, f.root, "show", harvest, "--", followupsRel)
-	if !strings.Contains(show, "+- [x] `chase-it`") {
-		t.Fatalf("harvest commit does not carry the [x] rewrite:\n%s", show)
-	}
-	merge := gittest.Output(t, f.root, "log", "--format=%H", "-1",
-		"--grep=^Push "+f.projectID+"/"+f.runID+" — merged$")
-	mergeFiles := gittest.Output(t, f.root, "show", "--name-only", "--format=", merge)
-	if strings.Contains(mergeFiles, followupsRel) {
-		t.Fatalf("merge record still touches %s:\n%s", followupsRel, mergeFiles)
-	}
-	if !strings.Contains(mergeFiles, filepath.Join(run.Dir(f.projectID, f.runID), "run.json")) {
-		t.Fatalf("merge record missing run.json:\n%s", mergeFiles)
-	}
-}
-
 // TestPushNoteFailureAfterFFPushLeavesPendingRecord: the push note is
 // now written inside the push-merge window, after the flip. A write
 // that fails there — past the point of no return — takes the same

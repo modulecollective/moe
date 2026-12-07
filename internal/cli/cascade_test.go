@@ -806,8 +806,8 @@ func TestPromptStageNextStageNoCascadeLegendWithoutDispatcher(t *testing.T) {
 }
 
 // TestPromptPushNextStageBangBangShips: typing `!!` at the push
-// gate ships through the typed cascade path, so terminal harvest can
-// skip the editor while manual `m` stays interactive.
+// gate ships through the typed cascade path while manual `m` stays
+// interactive.
 func TestPromptPushNextStageBangBangShips(t *testing.T) {
 	for _, answer := range []string{"!!", "!!!"} {
 		t.Run(answer, func(t *testing.T) {

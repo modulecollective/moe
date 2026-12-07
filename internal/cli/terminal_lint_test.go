@@ -11,11 +11,10 @@ import (
 // TestTerminalStatusWriteIsCentralised pins the invariant that the
 // only place writing a terminal run status is enterTerminal in
 // terminal.go. Every other code path that ends a run must flow
-// through enterTerminal so harvest stays glued to the state
-// transition. A new caller that flips status by hand is exactly the
-// regression that put us here in the first place: harvest hung off a
-// command instead of the transition, and a new terminal site silently
-// reintroduced the bug.
+// through enterTerminal so the status check, the run's journal
+// preparation and the docket's leave stay glued to the state
+// transition. A new caller that flips status by hand silently skips
+// them; that is how the invariant first came to be pinned.
 //
 // The grep is deliberately dumb. If a future caller has a genuinely
 // different reason to write md.Status = run.Status{Merged,Closed} it
@@ -53,13 +52,13 @@ func TestTerminalStatusWriteIsCentralised(t *testing.T) {
 			t.Fatalf("read %s: %v", e.Name(), err)
 		}
 		for i, line := range strings.Split(string(body), "\n") {
-			// markTerminal is the flip without the harvest. mergePath
-			// needs the halves apart (harvest before the ff-push, flip in
-			// the window that commits it); any other caller should take
-			// enterTerminal, which keeps them welded.
+			// markTerminal is the flip without the check and preparation.
+			// mergePath needs the halves apart (preparation before the
+			// ff-push, flip in the window that commits it); any other
+			// caller should take enterTerminal, which keeps them welded.
 			if markTerminalCall.MatchString(line) && e.Name() != "push.go" {
 				t.Errorf("%s:%d: markTerminal called outside terminal.go and push.go: %s\n"+
-					"       route this through enterTerminal so follow-up harvest stays attached to the transition",
+					"       route this through enterTerminal so the transition's preparation stays attached",
 					e.Name(), i+1, strings.TrimSpace(line))
 			}
 			if !terminalWritePattern.MatchString(line) {
@@ -69,7 +68,7 @@ func TestTerminalStatusWriteIsCentralised(t *testing.T) {
 				continue
 			}
 			t.Errorf("%s:%d: terminal status written outside terminal.go: %s\n"+
-				"       route this through enterTerminal so follow-up harvest stays attached to the transition,\n"+
+				"       route this through enterTerminal so the transition's preparation stays attached,\n"+
 				"       or annotate the line with //nolint:terminal-lint and explain why",
 				e.Name(), i+1, strings.TrimSpace(line))
 		}

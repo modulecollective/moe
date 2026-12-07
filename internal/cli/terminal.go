@@ -14,41 +14,24 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// enterTerminal advances md to newStatus (merged or closed), running
-// follow-up harvest first when the workflow owns one. Returns the
-// repo-relative paths the caller must include in its status-flip
-// commit (run.json, docket.txt when the run leaves the docket, plus
-// followups.md when it ends up on disk). tr is the flip commit's
-// trailer block; markTerminal stamps the docket change on it.
+// enterTerminal advances md to newStatus (merged or closed). Returns
+// the repo-relative paths the caller must include in its status-flip
+// commit (run.json, and docket.txt when the run leaves the docket). tr
+// is the flip commit's trailer block; markTerminal stamps the docket
+// change on it.
 //
-// No harvest opens an editor: the files are extracted as written.
-//
-// The whole rule "any non-capture run reaching a terminal status
-// harvests its follow-ups" lives here, once. Every site that flips a
-// run to merged or closed must flow through this helper — the lint
-// test in terminal_lint_test.go pins that invariant.
-//
-// Idempotent on harvest: lines already marked `[x]` are skipped, and
-// partial progress is committed by harvestFollowups itself, so a
-// retry after partial failure picks up where it left off.
-//
-// enterTerminal is harvestTerminal then markTerminal. mergePath is the
-// one caller that uses the halves apart: it commits the harvest before
-// the ff-push and flips inside the lock window that commits the flip,
-// so no tracked write sits on disk across the network call.
+// Every site that flips a run to merged or closed flows through this
+// helper or markTerminal — the lint test in terminal_lint_test.go pins
+// that invariant.
 func enterTerminal(root string, md *run.Metadata, newStatus string, tr *trailers.Block) ([]string, error) {
 	return enterTerminalPrepared(root, md, newStatus, nil, tr)
 }
 
-// Harvest may commit child ideas. Stage this run's own journal preparation
-// afterward so a child commit cannot accidentally carry the parent's stamp or
-// proposed stylesheet before its terminal transaction succeeds.
+// enterTerminalPrepared runs prepare, which writes this run's own
+// journal preparation (its stamp, its proposed stylesheet), before the
+// flip.
 func enterTerminalPrepared(root string, md *run.Metadata, newStatus string, prepare closePrepare, tr *trailers.Block) ([]string, error) {
 	if err := checkTerminalStatus(newStatus); err != nil {
-		return nil, err
-	}
-	paths, err := harvestTerminal(root, md)
-	if err != nil {
 		return nil, err
 	}
 	if prepare != nil {
@@ -56,22 +39,7 @@ func enterTerminalPrepared(root string, md *run.Metadata, newStatus string, prep
 			return nil, err
 		}
 	}
-	flipped, err := markTerminal(root, md, newStatus, tr)
-	if err != nil {
-		return nil, err
-	}
-	return append(flipped, paths...), nil
-}
-
-// harvestTerminal runs the three scratch harvests a non-capture run
-// owes on reaching a terminal status, and returns the repo-relative
-// paths they left on disk for the caller to commit. It writes no
-// status; markTerminal is its pair.
-func harvestTerminal(root string, md *run.Metadata) ([]string, error) {
-	if isCaptureWorkflow(md.Workflow) {
-		return nil, nil
-	}
-	return harvestScratchFiles(root, md.Project, md.ID, md.Workflow)
+	return markTerminal(root, md, newStatus, tr)
 }
 
 // markTerminal flips md to newStatus (merged or closed), saves
@@ -81,8 +49,6 @@ func harvestTerminal(root string, md *run.Metadata) ([]string, error) {
 // stamped on tr; a run off the docket writes and stamps nothing more.
 // When the commit carrying the flip is not confirmed, the caller restores
 // docket.txt with restoreDocketFromHead and leaves the entry to the walk.
-// Outside enterTerminal it must follow a harvestTerminal for the same
-// transition; the lint test pins push.go as the only such caller.
 //
 // The caller holds the repository lock, as docket.Settle requires. On an
 // error nothing is left changed on disk.
@@ -159,8 +125,8 @@ func restoreDocketFromHead(root string, paths []string) error {
 // from HEAD so the shared docket is not held hostage to it.
 //
 // A rejected commit restores the status and resets the affected index paths.
-// Harvest output stays on disk so a retry can pick up where it left off. The
-// run directory also covers a stylesheet stamp staged during close preparation.
+// The run directory also covers a stylesheet stamp staged during close
+// preparation.
 func commitTerminal(root string, md *run.Metadata, priorStatus, msg string, paths []string) error {
 	err := run.Stage(root, paths...)
 	if err == nil {

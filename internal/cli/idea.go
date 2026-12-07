@@ -15,7 +15,6 @@ import (
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
-	"github.com/modulecollective/moe/internal/trailers"
 )
 
 // `moe idea` is the backlog surface: a shelf of thoughts-worth-capturing
@@ -82,11 +81,6 @@ func init() {
 		Run:     runIdeaReopen,
 		argKind: argIdea,
 	})
-	// Manual recovery for captures a session couldn't fan out — same
-	// reasoning as the intent group's registration: idea close is a
-	// capture close and never harvests, so this verb is the only
-	// operator-driven path to what an `edit --chat` session filed.
-	g.Register(harvestCommand(dash.IdeaWorkflow))
 	RegisterGroup(g)
 
 	// Register the idea workflow so run.Load, dash lookup, and
@@ -99,51 +93,6 @@ func init() {
 	w := NewWorkflow(dash.IdeaWorkflow)
 	w.RegisterStage(dash.IdeaDocID)
 	RegisterWorkflow(w)
-}
-
-// createIdea opens a new idea run with slug auto-disambiguated from
-// slugBase: if slugBase is taken, tries slugBase-2, slugBase-3, … until
-// one is free. Used by the close-time followups harvester (idea new
-// goes through run.New directly with the operator-typed slug). Caller
-// holds the bureaucracy lock — createIdea does NOT take its own, so it
-// can run inside an existing repolock acquisition (e.g. the harvest
-// loop inside runClose).
-//
-// body is the seed canvas body; an empty body falls back to "# slug\n"
-// so the canvas isn't blank. extra carries optional
-// trailers riding along on the open commit (e.g. MoE-From-Run for
-// harvested ideas). Returns the opened run's metadata so callers can
-// see the resolved slug.
-func createIdea(root, projectID, slugBase, body string, extra trailers.Block) (*run.Metadata, error) {
-	if slugBase == "" {
-		return nil, fmt.Errorf("idea: empty slug")
-	}
-	candidate := slugBase
-	for n := 2; ; n++ {
-		if body == "" {
-			body = fmt.Sprintf("# %s\n", candidate)
-		}
-		opts := run.Options{
-			ID:       candidate,
-			Workflow: dash.IdeaWorkflow,
-			SeedDocs: map[string]string{dash.IdeaDocID: body},
-			Trailers: extra,
-			// Callers (idea new, harvest) gate on dirty state above.
-			// The harvester in particular runs while followups.md is
-			// dirty by design — let those modifications stand and
-			// rely on New's path-scoped staging and commit to preserve
-			// those edits, including any pre-staged scratch.
-			AllowDirty: true,
-		}
-		md, err := run.New(root, projectID, opts)
-		if err == nil {
-			return md, nil
-		}
-		if !errors.Is(err, run.ErrSlugTaken) {
-			return nil, err
-		}
-		candidate = fmt.Sprintf("%s-%d", slugBase, n)
-	}
 }
 
 // checkChatAgentFlags validates the `--chat` / `--agent` pair the two

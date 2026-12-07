@@ -244,14 +244,12 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 		RunProvenance: func(project, runID string) ([]serve.ProvHop, error) {
 			return runProvenance(root, project, runID)
 		},
-		// The checklist grammar all three harvest pipelines share lives
-		// in cli; the run page needs to read it the way harvest does, so
-		// it crosses as one gather rather than as a re-implementation on
-		// the serve side.
-		GatherRunTraces: func(project, runID string) (serve.RunTraces, error) {
-			return GatherRunTraces(root, project, runID)
+		// The ideas a run opened, from the journal index's MoE-From-Run
+		// edges.
+		RunFollowups: func(project, runID string) ([]serve.RunFollowup, error) {
+			return runFollowups(root, project, runID)
 		},
-		// Close harvests the feedback files as they sit on disk. Dispatch is by the
+		// Dispatch is by the
 		// run's own workflow through the close registry — the same
 		// (subject, cleanup) pair `moe <workflow> close` registered —
 		// so the in-process path and the CLI verb stay one pipeline.

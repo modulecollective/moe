@@ -9,14 +9,16 @@ import (
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/knowledge"
+	"github.com/modulecollective/moe/internal/lore"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/twin"
 )
 
-// projectdoc_gate.go holds the close-time hygiene gate over the project
-// doc trees an sdlc stage may write: `projects/<p>/knowledge/` and
-// `projects/<p>/digital-twin/`.
+// projectdoc_gate.go holds the close-time hygiene gate over the doc
+// trees a stage may write: `projects/<p>/knowledge/` and
+// `projects/<p>/digital-twin/`, the bureaucracy's `lore/`, and the idea
+// canvases a turn files under `projects/*/runs/`.
 //
 // Both trees used to be a workflow's deliverable, and each had its
 // structural check welded to that workflow's own session — kb's lint
@@ -28,36 +30,47 @@ import (
 // still loaded, instead of a survey block noticing weeks later and an
 // eventual fix run paying for it twice.
 //
-// One gate, two scanners — not two gates. The dispositions, the fix
+// One gate, one scanner per tree — not a gate per tree. The dispositions, the fix
 // turn, and the re-scan are the expensive parts and they are identical;
 // only the scan differs.
 //
 // Trigger precision is the cost story: the gate reads the turn's own
 // commit, so a turn that touched neither tree pays nothing, and a turn
 // that touched only one scans only that one.
+//
+// An idea canvas the turn could not open and a misshapen lore entry are
+// committed regardless, so nothing the agent wrote is lost; the finding
+// is what sends the agent back to fix it.
 
-// projectDocScanner is one watched dir plus the scan that checks it.
+// projectDocScanner is one watched tree plus the scan that checks it.
 // scan returns the finding count and the block to print; zero means
 // clean and the block is never rendered.
 type projectDocScanner struct {
-	// subdir is the directory name under projects/<p>/. Matches an
-	// entry projectCommitDirs whitelists for sdlc.
-	subdir string
+	// name keys the scanner in the touched list a turn records.
+	name string
+	// rel is the watched tree as the gate's header names it, relative to
+	// the bureaucracy root.
+	rel func(projectID string) string
+	// touches reports whether the turn's commit, whose paths are given,
+	// changed the tree. root is the session worktree the commit is in.
+	touches func(root, projectID string, paths []string) bool
 	// fixHint is the one-line orientation appended to the fix turn's
 	// kickoff — what shape the tree is supposed to have.
 	fixHint string
-	scan    func(dir string) (count int, rendered string, err error)
+	scan    func(root, projectID string) (count int, rendered string, err error)
 }
 
 // projectDocScanners is the watch list, in the order findings render.
-// Adding a third doc tree is a scanner here plus its entry in
-// projectCommitDirs.
+// The two project trees are the ones projectCommitDirs lets sdlc write;
+// lore/ and the idea canvases are the filings commitFilings carries.
 var projectDocScanners = []projectDocScanner{
 	{
-		subdir:  knowledgeSubdir,
+		name:    knowledgeSubdir,
+		rel:     func(p string) string { return projectDocRel(p, knowledgeSubdir) },
+		touches: touchesUnder(func(p string) string { return projectDocRel(p, knowledgeSubdir) }),
 		fixHint: "Every flat topics/ file appears in index.md.",
-		scan: func(dir string) (int, string, error) {
-			f, err := knowledge.Scan(dir)
+		scan: func(root, p string) (int, string, error) {
+			f, err := knowledge.Scan(filepath.Join(root, projectDocRel(p, knowledgeSubdir)))
 			if err != nil {
 				return 0, "", err
 			}
@@ -65,16 +78,70 @@ var projectDocScanners = []projectDocScanner{
 		},
 	},
 	{
-		subdir:  twin.DirRel,
+		name:    twin.DirRel,
+		rel:     func(p string) string { return projectDocRel(p, twin.DirRel) },
+		touches: touchesUnder(func(p string) string { return projectDocRel(p, twin.DirRel) }),
 		fixHint: "The five twin docs are vision, architecture, patterns, operations and glossary. Cross-references name existing headings.",
-		scan: func(dir string) (int, string, error) {
-			f, err := twin.Scan(dir)
+		scan: func(root, p string) (int, string, error) {
+			f, err := twin.Scan(filepath.Join(root, projectDocRel(p, twin.DirRel)))
 			if err != nil {
 				return 0, "", err
 			}
 			return f.Count(), twin.Render(f), nil
 		},
 	},
+	{
+		name:    lore.DirRel,
+		rel:     func(string) string { return lore.DirRel },
+		touches: touchesUnder(func(string) string { return lore.DirRel }),
+		fixHint: "Each lore/<slug>.md opens with `---` frontmatter carrying nonempty title: and applies-when:, then a nonempty body.",
+		scan: func(root, _ string) (int, string, error) {
+			f, err := lore.Scan(lore.Dir(root))
+			if err != nil {
+				return 0, "", err
+			}
+			return len(f), lore.Render(f), nil
+		},
+	},
+	{
+		name: ideaCanvasesScanner,
+		rel:  func(string) string { return "projects/*/runs/*/documents/idea" },
+		// Touched when the commit changed a run directory that has no
+		// run.json: an idea canvas the turn left unopened, or one it moved.
+		touches: func(root, _ string, paths []string) bool {
+			for _, p := range paths {
+				if k, ok := runDirOf(p); ok && !hasRunJSON(root, k) {
+					return true
+				}
+			}
+			return false
+		},
+		fixHint: "An idea opens from projects/<project>/runs/<slug>/documents/idea/content.md when the project is registered, the slug is lowercase letters, digits and dashes and no run has used it, and the canvas is not empty. Move or fill the canvas, or delete it to withdraw the idea.",
+		scan: func(root, _ string) (int, string, error) {
+			f, err := scanUnopenedIdeas(root)
+			if err != nil {
+				return 0, "", err
+			}
+			return len(f), renderUnopenedIdeas(f), nil
+		},
+	},
+}
+
+// ideaCanvasesScanner names the unopened-idea scanner in a touched list.
+const ideaCanvasesScanner = "ideas"
+
+// touchesUnder is the touches check for a tree at one path: any
+// committed path under it.
+func touchesUnder(rel func(projectID string) string) func(string, string, []string) bool {
+	return func(_, projectID string, paths []string) bool {
+		prefix := rel(projectID) + "/"
+		for _, p := range paths {
+			if strings.HasPrefix(filepath.ToSlash(p), prefix) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // knowledgeSubdir is the knowledge tree's directory name under
@@ -101,36 +168,45 @@ func projectDocRel(projectID, subdir string) string {
 	return filepath.ToSlash(filepath.Join(project.Dir(projectID), subdir))
 }
 
-// commitTouchedProjectDocs returns the watched subdirs the commit at
-// HEAD in dir changed something under. Called from inside the session
+// commitTouchedProjectDocs returns the watched trees the commit at HEAD
+// in dir changed something under. Called from inside the session
 // worktree right after commitTurn, where HEAD *is* this turn's commit.
 //
 // An error reads as "didn't touch it": the gate is a hygiene check, and
 // failing a turn because a git probe hiccuped would be worse than
 // missing one scan.
 func commitTouchedProjectDocs(dir, projectID string) []string {
+	out, err := git.Output(dir, "show", "--name-only", "--format=", "HEAD")
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	for p := range strings.SplitSeq(out, "\n") {
+		if p = strings.TrimSpace(p); p != "" {
+			paths = append(paths, p)
+		}
+	}
 	var touched []string
 	for _, s := range projectDocScanners {
-		out, err := git.Output(dir, "show", "--name-only", "--format=", "HEAD", "--", projectDocRel(projectID, s.subdir))
-		if err == nil && strings.TrimSpace(out) != "" {
-			touched = append(touched, s.subdir)
+		if s.touches(dir, projectID, paths) {
+			touched = append(touched, s.name)
 		}
 	}
 	return touched
 }
 
-// projectDocFindings scans each named subdir and returns the total
+// projectDocFindings scans each named tree and returns the total
 // finding count plus the rendered blocks, joined in watch-list order.
-func projectDocFindings(root, projectID string, subdirs []string) (int, string, error) {
+func projectDocFindings(root, projectID string, names []string) (int, string, error) {
 	var total int
 	var blocks []string
 	for _, s := range projectDocScanners {
-		if !slices.Contains(subdirs, s.subdir) {
+		if !slices.Contains(names, s.name) {
 			continue
 		}
-		count, rendered, err := s.scan(filepath.Join(root, projectDocRel(projectID, s.subdir)))
+		count, rendered, err := s.scan(root, projectID)
 		if err != nil {
-			return 0, "", fmt.Errorf("%s scan: %w", s.subdir, err)
+			return 0, "", fmt.Errorf("%s scan: %w", s.name, err)
 		}
 		total += count
 		if count > 0 {
@@ -207,11 +283,11 @@ func enforceProjectDocHygiene(root string, md *run.Metadata, touched []string, d
 
 // touchedRels renders the watched paths this turn touched, for the
 // gate's one-line "this turn edited X" header.
-func touchedRels(projectID string, subdirs []string) string {
-	rels := make([]string, 0, len(subdirs))
+func touchedRels(projectID string, names []string) string {
+	rels := make([]string, 0, len(names))
 	for _, s := range projectDocScanners {
-		if slices.Contains(subdirs, s.subdir) {
-			rels = append(rels, projectDocRel(projectID, s.subdir))
+		if slices.Contains(names, s.name) {
+			rels = append(rels, s.rel(projectID))
 		}
 	}
 	return strings.Join(rels, " and ")
@@ -231,10 +307,10 @@ func projectDocFixKickoff(projectID string, touched []string, rendered string) s
 	b.WriteString(rendered)
 	b.WriteString("\n")
 	for _, s := range projectDocScanners {
-		if !slices.Contains(touched, s.subdir) {
+		if !slices.Contains(touched, s.name) {
 			continue
 		}
-		fmt.Fprintf(&b, "%s — %s\n", projectDocRel(projectID, s.subdir), s.fixHint)
+		fmt.Fprintf(&b, "%s — %s\n", s.rel(projectID), s.fixHint)
 	}
 	return b.String()
 }

@@ -479,15 +479,14 @@ func TestReconcileRejudgesUnderTheLock(t *testing.T) {
 }
 
 // TestReconcileDeletesBranchBeforeTheFlip pins the reorder and its
-// safety net together. The delete used to sit between harvest and
-// commit; it now runs before the lock, so a transition that never
+// safety net together. The delete used to sit inside the lock window,
+// before the flip's commit; it now runs before the lock, so a transition that never
 // lands still leaves a `pushed` run with no remote branch — the state
 // the design accepted as recoverable.
 //
-// The fixture makes the harvest itself fail (a follow-up to fan out,
-// with every commit refused), which is the case that discriminates:
-// under the old order a failed harvest returned before the delete was
-// ever issued. Then the retry re-issues the delete against a ref
+// The fixture makes the flip's commit fail (every commit refused),
+// which is the case that discriminates: under the old order a failed
+// transition returned before the delete was ever issued. Then the retry re-issues the delete against a ref
 // GitHub has already dropped, 422s, and DeleteRemoteBranch swallows it
 // — the idempotency the whole reorder leans on — so the run still
 // reaches merged with exactly one line of output.
@@ -496,19 +495,14 @@ func TestReconcileDeletesBranchBeforeTheFlip(t *testing.T) {
 	spy := fakeGh(t, map[string]string{
 		f.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`,
 	})
-	writeFollowups(t, f.root, f.projectID, f.runID,
-		"# Follow-ups\n\n- [ ] `cleanup-foo` — Clean up foo helper\n\n")
 	unfail := failCommits(t, f.root)
 
 	var stdout, stderr bytes.Buffer
-	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
-		t.Fatalf("a failed harvest should warn and continue, not error: %v", err)
-	}
-	if !strings.Contains(stderr.String(), "harvest failed") {
-		t.Fatalf("stderr = %q, want the harvest failure named", stderr.String())
+	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err == nil {
+		t.Fatalf("a refused flip commit should surface as an error")
 	}
 	if md := f.reload(); md.Status != run.StatusPushed {
-		t.Fatalf("status = %q, want pushed after the failed harvest", md.Status)
+		t.Fatalf("status = %q, want pushed after the failed flip", md.Status)
 	}
 	if got := spy.Lines(); len(got) != 1 {
 		t.Fatalf("deletes after the failed attempt = %v, want exactly one issued before the flip", got)

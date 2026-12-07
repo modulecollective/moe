@@ -18,7 +18,6 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
-	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
@@ -87,10 +86,9 @@ type runVM struct {
 	// the operator, the answers, and the choice buttons for the one still
 	// open. Zero value renders no section, which is nearly every run.
 	Inputs runInputsVM
-	// Traces is what the run left behind outside its canvases —
-	// follow-ups, lore, and twin notes — each landed one linked to
-	// what it became. Zero value renders no sections.
-	Traces runTracesVM
+	// Followups are the ideas this run opened, each linked with its
+	// current status. Empty renders no section.
+	Followups []RunFollowup
 	// Work is the work linked to an intent, grouped by state. Empty on
 	// every other run, and on an intent nothing serves yet.
 	Work []intentWorkGroupVM
@@ -110,51 +108,15 @@ type reapedVM struct {
 	LogCommand string
 }
 
-// RunTraces is the non-canvas residue of one run, as the run page shows
-// it: the checklist entries it left in followups.md, feedback/lore.md,
-// and feedback/twin.md. Bodies cross the seam as markdown; serve
-// renders them, same as every other doc.
-type RunTraces struct {
-	Followups []RunTrace
-	Lore      []RunTrace
-	Twin      []RunTrace
-}
-
-// RunTrace is one checklist entry from followups.md, feedback/lore.md,
-// or feedback/twin.md. A harvested entry (Done) that still resolves to
-// what it became carries TargetURL; one the operator checked by hand to
-// drop it doesn't. Raw is set instead of Slug/Title when the line
-// didn't match the grammar — display is lenient where harvest is
-// strict, so a malformed file degrades to plain text rather than a 500.
-type RunTrace struct {
-	Done  bool
-	Raw   string
-	Slug  string
-	Title string
-	Body  string // markdown; the indented `Why:` block, "" when absent
-	// TargetURL is the promoted idea run (/run/<p>/<slug>) or lore entry
-	// (/lore/<slug>); "" when nothing landed or the target is gone.
-	TargetURL string
-	// TargetStatus is the target run's current status, rendered as a
-	// badge. Empty for lore, which has no lifecycle.
-	TargetStatus string
-}
-
-// runTracesVM is the rendered form of RunTraces.
-type runTracesVM struct {
-	Followups []runTraceVM
-	Lore      []runTraceVM
-	Twin      []runTraceVM
-}
-
-type runTraceVM struct {
-	Done         bool
-	Raw          string
-	Slug         string
-	Title        string
-	BodyHTML     template.HTML
-	TargetURL    string
-	TargetStatus string
+// RunFollowup is one idea a run opened: its open commit carries
+// MoE-From-Run naming the run. Title is the canvas's first heading, or
+// the slug when it has none; URL and Status are empty when the idea is
+// no longer on disk.
+type RunFollowup struct {
+	Ref    string // <project>/<slug>
+	Title  string
+	URL    string
+	Status string
 }
 
 // reapedNotice renders md.Reaped for the run page, or nil when the run
@@ -176,41 +138,17 @@ func reapedNotice(md *run.Metadata, now time.Time) *reapedVM {
 	return vm
 }
 
-// gatherRunTraces resolves the run's non-canvas traces. No callback
-// wired, or a gather error, yields the zero value — the page renders as
-// it did before the sections existed. Same posture as gatherChainState:
-// a broken trace file must degrade its section, never the page.
-func (s *Server) gatherRunTraces(projectID, slug string) runTracesVM {
-	if s.opts.GatherRunTraces == nil {
-		return runTracesVM{}
+// runFollowups resolves the ideas the run opened. No callback wired, or
+// an error, yields none — same posture as gatherChainState: the section
+// is enrichment and must never break the page.
+func (s *Server) runFollowups(projectID, slug string) []RunFollowup {
+	if s.opts.RunFollowups == nil {
+		return nil
 	}
-	traces, err := s.opts.GatherRunTraces(projectID, slug)
+	out, err := s.opts.RunFollowups(projectID, slug)
 	if err != nil {
-		s.logf("run traces %s/%s: %v", projectID, slug, err)
-		return runTracesVM{}
-	}
-	return runTracesVM{
-		Followups: traceVMs(traces.Followups),
-		Lore:      traceVMs(traces.Lore),
-		Twin:      traceVMs(traces.Twin),
-	}
-}
-
-func traceVMs(traces []RunTrace) []runTraceVM {
-	var out []runTraceVM
-	for _, t := range traces {
-		vm := runTraceVM{
-			Done:         t.Done,
-			Raw:          t.Raw,
-			Slug:         t.Slug,
-			Title:        t.Title,
-			TargetURL:    t.TargetURL,
-			TargetStatus: t.TargetStatus,
-		}
-		if t.Body != "" {
-			vm.BodyHTML = template.HTML(md.Render(t.Body, nil))
-		}
-		out = append(out, vm)
+		s.logf("run followups %s/%s: %v", projectID, slug, err)
+		return nil
 	}
 	return out
 }
@@ -343,7 +281,7 @@ const closeRunRoute = "POST /run/{project}/{slug}/close"
 
 // handleClose closes a run from the per-run page. It loads the run's
 // metadata and dispatches by workflow: capture runs (idea, intent) flip
-// closed in-process via runopen.CloseCapture (no harvest, no sandbox);
+// closed in-process via runopen.CloseCapture (no sandbox);
 // everything else
 // routes through the CloseRun callback, which dispatches the full cli
 // close pipeline by the run's own workflow.
@@ -581,7 +519,7 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 		Workflow:    md.Workflow,
 		RunState:    md.Status,
 		CanvasLinks: s.canvasLinks(projectID, slug, now),
-		Traces:      s.gatherRunTraces(projectID, slug),
+		Followups:   s.runFollowups(projectID, slug),
 		Inputs:      s.gatherRunInputs(projectID, slug, md),
 		Reaped:      reapedNotice(md, now),
 	}

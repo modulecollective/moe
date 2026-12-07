@@ -236,7 +236,7 @@ td:first-child { white-space: nowrap; }
   lore/                 <span class="c"># portable facts, one file each</span>
   projects/&lt;p&gt;/
     project.json  src/  <span class="c"># settings; the target repo as a submodule</span>
-    runs/&lt;slug&gt;/        <span class="c"># run.json, documents/&lt;stage&gt;/, followups.md</span>
+    runs/&lt;slug&gt;/        <span class="c"># run.json, documents/&lt;stage&gt;/</span>
     hooks/  chores/     <span class="c"># pre-push and dev-env scripts; recurring work</span>
     knowledge/          <span class="c"># domain reference topics</span>
     digital-twin/       <span class="c"># the five intent docs</span>
@@ -474,7 +474,7 @@ td:first-child { white-space: nowrap; }
     <li><code>internal/cli/canvas_files.go</code> refuses a turn that left its canvas unchanged.</li>
     <li><code>internal/cli/stage_commit.go</code> commits the turn with its trailers.</li>
     <li><code>internal/cli/stage_rebase.go</code>: a rebase conflict gets one agent resolve attempt.</li>
-    <li><code>internal/cli/harvest.go</code> collects followups, lore and twin notes at turn end.</li>
+    <li><code>internal/cli/idea_filing.go</code>, called from the stage commit in <code>internal/cli/stage.go</code>, opens each new idea canvas the turn wrote as an idea before the commit.</li>
     <li><code>internal/cli/stage_next.go</code> offers the next stage: the chain prompt.</li>
   </ul>
   <div class="notes"><p>See <a href="workflows.md#gate">Gate</a>.</p></div>
@@ -539,10 +539,9 @@ td:first-child { white-space: nowrap; }
   <span class="kicker">D · The ladder and shipping</span>
   <h2>What a run leaves behind</h2>
   <ul>
-    <li><code>followups.md</code>: out-of-scope work, harvested into backlog ideas.</li>
-    <li><code>feedback/twin.md</code>: a twin edit seen but not made, harvested the same way.</li>
-    <li><code>feedback/lore.md</code>: portable facts for the cross-project <code>lore/</code> tree.</li>
-    <li>Knowledge topics and in-scope twin edits ride the stage's own turn commit.</li>
+    <li>New idea canvases under <code>runs/&lt;slug&gt;/</code>: out-of-scope work, opened as backlog ideas.</li>
+    <li>A twin change too large for the run is deferred the same way.</li>
+    <li>Lore entries, knowledge topics and in-scope twin edits ride the stage's own turn commit.</li>
     <li><code>internal/input</code>: operator prose reaches the run's next stage prompt.</li>
     <li>Comments on a canvas or on the run's diff travel the same way.</li>
   </ul>

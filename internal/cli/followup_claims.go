@@ -2,8 +2,6 @@ package cli
 
 import (
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -11,8 +9,8 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// A canvas that says it filed a followup is making a claim about a file
-// on disk. When the claim is false the item silently evaporates — and
+// A canvas that says it filed a followup is making a claim about a run
+// on disk: a followup is an idea the turn opened. When the claim is false the item silently evaporates — and
 // because the *canvas* still reports it, a later reader (a review, an operator skimming a closed run)
 // believes the work is tracked. The 2026-07-18 chains lost an item
 // exactly this way: a design canvas said it "filed as followup
@@ -34,25 +32,15 @@ var followupClaimVerbRE = regexp.MustCompile(`(?i)\b(filed|logged|captured|recor
 // followupWordRE matches either spelling the codebase uses.
 var followupWordRE = regexp.MustCompile(`(?i)follow-?ups?\b`)
 
-// canvasSlugRE plucks backticked slugs from a line. Shape matches
-// followupOpenRE's slug group — bare or `<project>/`-prefixed — so a
-// slug this finds is one the harvest grammar would have accepted, with
-// one narrowing: the bare-slug half must contain a hyphen. Single-word
+// canvasSlugRE plucks backticked slugs from a line: run-id shaped, bare
+// or `<project>/`-prefixed, with one narrowing: the bare-slug half must
+// contain a hyphen. Single-word
 // backticks on a claim-shaped line are overwhelmingly commands and tool
 // names (`vet`, `new`, `pgrep`), and against the bureaucracy's whole
 // history that one condition removed five of the six false positives at
 // the cost of a hypothetical single-word followup slug, of which the
 // corpus contains none.
 var canvasSlugRE = regexp.MustCompile("`([a-z0-9][a-z0-9-]*/)?([a-z0-9][a-z0-9-]*-[a-z0-9][a-z0-9-]*)`")
-
-// followupFiledSlugRE plucks the slug from a followups.md entry in
-// either box state. parseFollowups deliberately returns only unchecked
-// entries (checked ones are the audit trail of past harvests), but a
-// claim is satisfied by either: `- [x]` means the item was filed *and*
-// already promoted to an idea. This scan is also lenient where
-// parseFollowups is total — a malformed followups.md must not turn an
-// advisory warning into a close-time error.
-var followupFiledSlugRE = regexp.MustCompile("^\\s*-\\s+\\[[ xX]\\]\\s+`((?:[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?))`")
 
 // followupClaimSlugs returns the followup slugs a canvas claims, in
 // first-appearance order, deduped: a line that names a followup in the
@@ -77,23 +65,6 @@ func followupClaimSlugs(canvas []byte) []string {
 	return out
 }
 
-// filedFollowupSlugs reads the run's followups.md and returns the slugs
-// it records, checked or unchecked. A missing file is not an error —
-// most runs file nothing.
-func filedFollowupSlugs(root, projectID, runID string) map[string]bool {
-	filed := map[string]bool{}
-	body, err := os.ReadFile(filepath.Join(root, run.FollowupsPath(projectID, runID)))
-	if err != nil {
-		return filed
-	}
-	for line := range strings.SplitSeq(string(body), "\n") {
-		if m := followupFiledSlugRE.FindStringSubmatch(line); m != nil {
-			filed[m[1]] = true
-		}
-	}
-	return filed
-}
-
 // allRunSlugs lists every run slug on record, any project, any status —
 // the second half of the claim check's double condition. Prose
 // *discussing* a real followup names a slug that became a run; only a
@@ -111,10 +82,9 @@ func allRunSlugs(root string) []string {
 }
 
 // unverifiedFollowupClaims returns, per document, the claimed slugs
-// that name neither a followups.md entry nor an existing run. Docs are
-// walked in sorted order so the warning stream is deterministic.
+// that name no existing run. Docs are walked in sorted order so the
+// warning stream is deterministic.
 func unverifiedFollowupClaims(root string, md *run.Metadata) map[string][]string {
-	filed := filedFollowupSlugs(root, md.Project, md.ID)
 	runSlugs := allRunSlugs(root)
 
 	out := map[string][]string{}
@@ -130,7 +100,7 @@ func unverifiedFollowupClaims(root string, md *run.Metadata) map[string][]string
 			if i := strings.IndexByte(base, '/'); i >= 0 {
 				base = base[i+1:]
 			}
-			if filed[slug] || slugBaseMatches(runSlugs, base) {
+			if slugBaseMatches(runSlugs, base) {
 				continue
 			}
 			out[docID] = append(out[docID], slug)

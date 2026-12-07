@@ -9,7 +9,6 @@ import (
 
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/dash"
-	"github.com/modulecollective/moe/internal/lore"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -22,12 +21,11 @@ import (
 
 // isCaptureWorkflow reports whether a workflow is one of the cheap
 // operator-authored capture surfaces — ideas and intents. Both share the
-// same close shape: the run *is* the capture, so close skips the
-// feedback harvest, gates on a fully clean tree, keeps the short
-// `Close <wf> <p>/<r>` subject, and exempts the canvas from the
+// same close shape: the run *is* the capture, so close keeps the short
+// `Close <wf> <p>/<r>` subject and exempts the canvas from the
 // non-empty seal (an empty capture on close is operator intent, not a
 // missed write). Everything else is a staged workflow whose close runs
-// the harvest and the canvas seal.
+// the canvas seal.
 func isCaptureWorkflow(workflow string) bool { return dash.IsCapture(workflow) }
 
 // closeCleanup runs workflow-specific teardown after the terminal commit,
@@ -183,7 +181,7 @@ func runClose(workflow, subject string, cleanup closeCleanup, args []string, std
 }
 
 // closeRunInProcess runs the shared close pipeline — state guards,
-// feedback harvest, status flip/commit, then workspace cleanup —
+// status flip/commit, then workspace cleanup —
 // for an already-resolved run, returning an error instead of
 // printing. The CLI wrapper handles flag parsing and slug resolution.
 // Stage nominations use the typed error to report the outcome.
@@ -225,32 +223,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 			return err
 		}
 
-		// Capture closes (idea, intent) have no follow-ups dance — the run
-		// *is* the capture. For everything else, the operator's local edits
-		// to the harvest scratch files (followups.md, feedback/lore.md, feedback/twin.md) are
-		// expected — that's where stage-time captures land — so the
-		// clean-tree gate ignores changes on those paths. Anything else dirty
-		// stays a refusal.
-		//
-		// lore/ is exempt for the same reason one level out: it's harvest
-		// *output*, and enterTerminal stages it into this very close commit.
-		// The exemption list is exactly the set of paths the close is about
-		// to commit anyway, so exempting them widens nothing. It still earns
-		// its keep on a retry after a failed close commit: a re-promoted
-		// lore/<slug>.md that already existed is tracked-and-modified, which
-		// would otherwise trip the run's own gate.
-		if !isCaptureWorkflow(workflow) {
-			followupsRel := run.FollowupsPath(projectID, runID)
-			loreRel := run.FeedbackPath(projectID, runID, "lore")
-			twinRel := run.FeedbackPath(projectID, runID, "twin")
-			dirty, derr := dirtyOutsidePaths(root, followupsRel, loreRel, twinRel, lore.DirRel+"/")
-			if derr != nil {
-				return derr
-			}
-			if dirty {
-				return refusal.Mark(run.ErrDirtyWorkingTree)
-			}
-		} else if err := requireCleanTree(root); err != nil {
+		if err := requireCleanTree(root); err != nil {
 			return err
 		}
 

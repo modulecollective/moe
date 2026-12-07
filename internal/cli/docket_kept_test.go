@@ -119,7 +119,7 @@ func TestEveryDocketRideCommitCarriesConsent(t *testing.T) {
 	if _, err := run.New(root, "beta", run.Options{ID: "done", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# done\n"}}); err != nil {
 		t.Fatal(err)
 	}
-	commitDesignTurn(t, root, "beta", "done", readyDesign, "", time.Now().Add(-time.Hour))
+	commitDesignTurn(t, root, "beta", "done", readyDesign, time.Now().Add(-time.Hour))
 
 	// ride runs one tick and returns the subjects of the commits it made,
 	// failing on any that lacks the ride's consent.

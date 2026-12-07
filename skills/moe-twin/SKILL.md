@@ -37,5 +37,5 @@ carries the rule. Finished transitions can go.
   replace the rule with the new decision.
 
 Keep edits to what the run established. Thin evidence, out-of-scope
-changes and operator decisions go to `feedback/twin.md` under the
+changes and operator decisions are deferred as an idea under the
 `moe-bureaucracy` filing contract.

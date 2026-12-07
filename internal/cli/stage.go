@@ -190,17 +190,14 @@ type stageSessionOpts struct {
 	// callers populate this from the run.json field when present, or
 	// from a --agent flag override.
 	Agent string
-	// HarvestOnExit runs the full harvest — followups, lore and twin
-	// notes — against the canonical root once a successful turn is
-	// committed and merged, whether its gate reads ready or blocked. Set
-	// by the capture openers (whose runs never
-	// reach a harvesting terminal), the sdlc stage openers, CI repair and
-	// the hook-failure opener. Filers file first and work ideas later, so
-	// an entry is extracted when the turn that wrote it ends rather than
-	// waiting for its source to close. No harvest opens an editor; a
-	// failed or refused turn extracts nothing, and `moe <workflow>
-	// harvest` is the manual retry.
-	HarvestOnExit bool
+	// CommitFilings makes the turn's filings part of its commit: once a
+	// turn ends cleanly, each idea canvas it wrote under
+	// projects/*/runs/<slug>/ opens as an idea run with its own open
+	// commit, and lore/ plus any run directory still without a run.json
+	// ride the turn commit (commitFilings). Set by the sdlc stage
+	// openers, CI repair, the hook-failure opener and the capture
+	// openers' chat sessions. A failed or refused turn opens nothing.
+	CommitFilings bool
 }
 
 // stageAgentName resolves the agent backend for a stage turn. It is
@@ -535,9 +532,9 @@ type stageSession struct {
 	// The live delivery waiter for an interactive turn, set by buildSpec.
 	waiter *inputWaiter
 
-	// Set by commitStager when this turn's commit actually touched
-	// projects/<p>/knowledge/. The knowledge-hygiene gate in settle reads it
-	// so turns that didn't write knowledge pay nothing.
+	// Set by commitStager to the watched trees this turn's commit
+	// touched (projectDocScanners). The hygiene gate in settle reads it
+	// so turns that wrote none of them pay nothing.
 	projectDocsTouched []string
 	turnCommitted      bool
 
@@ -960,11 +957,11 @@ func (s *stageSession) buildPrompt(workRoot string) (string, error) {
 func (s *stageSession) commitStager(workRoot string, runErr error) error {
 	md := s.md
 	// cwd-inversion shape: the agent writes the canvas,
-	// followups, and feedback files at their natural
-	// absolute bureaucracy paths under the session
-	// worktree. No clone-to-bureaucracy shuttle to run
-	// here — commitTurn reads the same paths the agent
-	// just wrote.
+	// idea canvases and lore at their natural absolute
+	// bureaucracy paths under the session worktree. No
+	// clone-to-bureaucracy shuttle to run here —
+	// commitTurn reads the same paths the agent just
+	// wrote.
 	var extras []string
 	if s.opts.ExtraStagePaths != nil {
 		more, err := s.opts.ExtraStagePaths(workRoot, md)
@@ -987,6 +984,18 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 		if err := checkCanvasOutput(workRoot, md, s.docID, s.canvasBaseline); err != nil {
 			return err
 		}
+	}
+	// Filings ride only a turn that ended cleanly and wrote its canvas:
+	// the canvas refusal runs first so a refused turn opens no idea.
+	if s.opts.CommitFilings && runErr == nil {
+		if err := checkTurnCanvas(workRoot, md, s.docID); err != nil {
+			return err
+		}
+		more, err := commitFilings(workRoot, md, s.stderr)
+		if err != nil {
+			return err
+		}
+		extras = append(extras, more...)
 	}
 	err := commitTurn(workRoot, md, s.docID, s.agentName, timedOut, extras...)
 	if err != nil && !errors.Is(err, run.ErrNothingToCommit) {
@@ -1170,25 +1179,6 @@ func (s *stageSession) settle(code int) int {
 	if len(s.projectDocsTouched) > 0 && !opts.projectDocFixTurn {
 		if code := enforceProjectDocHygiene(root, md, s.projectDocsTouched, docID, opts, stdout, stderr); code != 0 {
 			return code
-		}
-	}
-	// Session-end harvest for the conversational surfaces. This slot is
-	// the whole point: runStageTurn has returned, so the turn's commit
-	// is on main, the session worktree is torn down, and the repo lock is
-	// free for the harvest's own journal push to take. Running any
-	// earlier would deadlock on the lock and harvest a scratch file the
-	// agent's turn hadn't committed yet.
-	//
-	// A failure here is reported and exits non-zero, but it cannot
-	// un-commit the turn: the captures stay unchecked on disk and the
-	// next session end — or a manual `moe <workflow> harvest` — retries,
-	// which the `- [x]` skip makes free.
-	// A hygiene fix turn is provisional until the outer turn re-scans
-	// it, so only the outer turn harvests.
-	if opts.HarvestOnExit && !opts.projectDocFixTurn {
-		if err := harvestRunInProcess(root, md.Workflow, md.Project, md.ID); err != nil {
-			moePrintf(stderr, "harvest: %v\n", err)
-			return 1
 		}
 	}
 	// The agent's replies to operator comments ride the turn's commit in

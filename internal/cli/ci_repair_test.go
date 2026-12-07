@@ -235,7 +235,7 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 			runStageSession = func(projectID, runID, doc string, opts stageSessionOpts, _, _ io.Writer) int {
 				stages = append(stages, doc)
 				if doc == "review" {
-					if !opts.Headless || !opts.HarvestOnExit || opts.turnLanded == nil {
+					if !opts.Headless || !opts.CommitFilings || opts.turnLanded == nil {
 						t.Fatalf("review options: %+v", opts)
 					}
 					body := readyReviewCanvas
@@ -253,7 +253,7 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 					return 0
 				}
 				kickoff, err := opts.InitialPromptBuilder(f.root)
-				if err != nil || !opts.Headless || !opts.HarvestOnExit || opts.NextStageOverride != "review" || !strings.Contains(kickoff, p.PR) {
+				if err != nil || !opts.Headless || !opts.CommitFilings || opts.NextStageOverride != "review" || !strings.Contains(kickoff, p.PR) {
 					t.Fatalf("recovery options: %+v", opts)
 				}
 				if doc == stop {

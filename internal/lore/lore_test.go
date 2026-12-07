@@ -32,7 +32,7 @@ func TestLoreReferenceSectionRendersEntries(t *testing.T) {
 		"## Lore (cross-project)",
 		"- Reaching compose ports — compose-tailscale.md\n",
 		"- Interactive codex blocks .git/ — codex-sandbox.md\n",
-		"`feedback/lore.md`",
+		"Add, amend, merge or delete entries in place there",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lore reference missing %q in:\n%s", want, got)

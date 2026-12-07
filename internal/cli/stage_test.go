@@ -1078,20 +1078,11 @@ func TestSessionDocCwdDistinguishesByDoc(t *testing.T) {
 	}
 }
 
-// The moe-bureaucracy skill teaches the agent three trace-recording
-// channels: twin observations, portable lore, and followups. The
-// split is the whole point — the existing dashboard pollution is
-// category confusion between them — so pin all three paragraphs,
-// the twin-first ordering (an agent who has already mentally drafted
-// a followup never re-checks), the mechanical trigger that names the
-// twin docs, and the backward link from followups that catches an
-// agent who drafted there first.
-//
-// Previously this block lived in operationalCore and got asserted
-// against the prompt directly. After the moe-bureaucracy skill
-// extraction the materialised SKILL.md is the surface to pin — the
-// per-turn prompt no longer carries the prose.
-func TestMoeBureaucracySkillCarriesAllThreeTraceChannels(t *testing.T) {
+// TestMoeBureaucracySkillCarriesTheFilingPaths pins the materialised
+// skill's two write targets — the idea-canvas path under this project's
+// runs/ and the bureaucracy's lore/ — and the twin-doc names that
+// trigger the twin section.
+func TestMoeBureaucracySkillCarriesTheFilingPaths(t *testing.T) {
 	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	if err := materializeMoeBureaucracySkill(root, "", md); err != nil {
@@ -1104,44 +1095,24 @@ func TestMoeBureaucracySkillCarriesAllThreeTraceChannels(t *testing.T) {
 	}
 	got := string(body)
 
-	followups := filepath.Join(root, run.FollowupsPath("tele", "fix-it"))
-	twin := filepath.Join(root, run.FeedbackPath("tele", "fix-it", "twin"))
-	lore := filepath.Join(root, run.FeedbackPath("tele", "fix-it", "lore"))
-	for _, want := range []string{followups, twin, lore} {
+	for _, want := range []string{
+		filepath.Join(root, run.ContentPath("tele", "<slug>", "idea")),
+		filepath.Join(root, "lore") + "\n",
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("skill missing path %q:\n%s", want, got)
 		}
 	}
-	// Ordering: twin first, lore second, followups last. Reordering
-	// is a deliberate change — pin by path position so a regression
-	// shows up as a failing test.
-	ti := strings.Index(got, twin)
-	li := strings.Index(got, lore)
-	fi := strings.Index(got, followups)
-	if !(ti >= 0 && li >= 0 && fi >= 0 && ti < li && li < fi) {
-		t.Errorf("expected twin < lore < followups ordering; got twin=%d lore=%d followups=%d:\n%s", ti, li, fi, got)
-	}
-	// Mechanical trigger: enumerate the twin docs the agent should
-	// recognize. Philosophical phrasing ("a decision the doc doesn't
-	// reflect") is what failed in claim-seems-broken; the names of
-	// the actual files are the load-bearing cue.
 	for _, doc := range []string{"architecture.md", "vision.md", "patterns.md", "operations.md", "glossary.md"} {
 		if !strings.Contains(got, doc) {
-			t.Errorf("twin trigger missing twin doc name %q:\n%s", doc, got)
+			t.Errorf("twin section missing twin doc name %q:\n%s", doc, got)
 		}
-	}
-	// Backward link from the followups paragraph closes the
-	// asymmetric-redirect hole: an agent who reads only the
-	// followups paragraph still gets sent to feedback/twin.md.
-	if !strings.Contains(got, "feedback/twin.md") {
-		t.Errorf("followups paragraph missing backward link to feedback/twin.md:\n%s", got)
 	}
 }
 
-// commitTurn stages feedback/*.md alongside followups.md when a stage
-// turn lands. Without this the agent's twin-note would sit on disk in
-// the sandbox clone and never reach the bureaucracy journal, so the
-// next reflect's loadTwinFeedback walk would never see it.
+// commitTurn stages feedback/*.md when a stage turn lands. Without this
+// the agent's replies to operator comments would sit on disk in the
+// session worktree and never reach the journal for harvestReplies.
 func TestCommitTurnStagesFeedbackFile(t *testing.T) {
 	root := newTestBureaucracy(t)
 
@@ -1162,12 +1133,12 @@ func TestCommitTurnStagesFeedbackFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Agent drops a twin feedback note this turn.
-	feedbackRel := run.FeedbackPath("tele", "fix-it", "twin")
+	// Agent writes a reply this turn.
+	feedbackRel := run.FeedbackPath("tele", "fix-it", repliesRecipient)
 	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, feedbackRel)), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, feedbackRel), []byte("patterns.md drifted from cli/foo.go:42.\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, feedbackRel), []byte("- [ ] `1` — Fixed.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1181,9 +1152,8 @@ func TestCommitTurnStagesFeedbackFile(t *testing.T) {
 	}
 }
 
-// stageableFeedback returns every feedback/*.md path on disk so a
-// future moe.md (or any other recipient) rides the same commit without
-// a code change. Pin the multi-recipient case directly.
+// stageableFeedback returns every feedback/*.md path on disk. Pin the
+// multi-recipient case directly.
 func TestStageableFeedbackGlobsRecipients(t *testing.T) {
 	root := newTestBureaucracy(t)
 
@@ -1192,7 +1162,7 @@ func TestStageableFeedbackGlobsRecipients(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"twin.md", "moe.md"} {
+	for _, name := range []string{"replies.md", "moe.md"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("note\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -1204,8 +1174,8 @@ func TestStageableFeedbackGlobsRecipients(t *testing.T) {
 
 	got := stageableFeedback(root, md)
 	wantSet := map[string]bool{
-		run.FeedbackPath("tele", "fix-it", "twin"): false,
-		run.FeedbackPath("tele", "fix-it", "moe"):  false,
+		run.FeedbackPath("tele", "fix-it", "replies"): false,
+		run.FeedbackPath("tele", "fix-it", "moe"):     false,
 	}
 	for _, p := range got {
 		if _, ok := wantSet[p]; !ok {

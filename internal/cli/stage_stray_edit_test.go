@@ -14,7 +14,9 @@ import (
 )
 
 // TestStageDropsTrackedEditOutsideWriteSet: an sdlc design turn whose
-// agent also edits another run's canvas closes clean. The stray edit is
+// agent also edits another run's design canvas closes clean. (An edit to
+// another run's idea canvas is moved aside as an unopened filing
+// instead; idea_filing_test.go covers that.) The stray edit is
 // reset after the turn's commit and named on stderr, so the close's
 // rebase never sees a dirty tree and no resolve agent is launched.
 func TestStageDropsTrackedEditOutsideWriteSet(t *testing.T) {
@@ -25,8 +27,8 @@ func TestStageDropsTrackedEditOutsideWriteSet(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	stubEditor(t)
 	suppressNextStagePrompt(t)
-	seedIdea(t, root, "tele", "bystander")
-	ideaRel := run.ContentPath("tele", "bystander", dash.IdeaDocID)
+	seedOwner(t, root, "tele", "bystander", "sdlc")
+	ideaRel := run.ContentPath("tele", "bystander", "design")
 	ideaBefore, _ := os.ReadFile(filepath.Join(root, ideaRel))
 
 	fakeClaudeOnPath(t, `#!/bin/sh
@@ -60,7 +62,7 @@ exit 0
 		t.Errorf("a resolve agent was launched:\n%s", errb.String())
 	}
 	if after, _ := os.ReadFile(filepath.Join(root, ideaRel)); !bytes.Equal(after, ideaBefore) {
-		t.Errorf("idea canvas changed on main: %q", after)
+		t.Errorf("bystander canvas changed on main: %q", after)
 	}
 	body, _ := os.ReadFile(filepath.Join(root, run.ContentPath("tele", "strays", "design")))
 	if !strings.Contains(string(body), "design body") {

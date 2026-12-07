@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -12,17 +13,15 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// filing is one entry a run's followups.md has extracted, resolved to
-// where it landed. Harvest rewrites a checked line to the id the entry
-// actually landed at, so the source's own file is the relationship and
-// the scan resolves it: checked line → idea → promoted run → status.
-// An entry linked to a live owner rewrites to that owner, so the walk
-// starts at the run itself.
+// filing is one piece of work a run depends on or deferred: an idea the
+// run opened (its open commit carries MoE-From-Run naming the run), or a
+// run the run's blocked gate names. The scan resolves it: idea →
+// promoted run → status.
 type filing struct {
-	// Ref is `<project>/<id>` as the checked line resolved it.
+	// Ref is the `<project>/<id>` of the idea or named run.
 	Ref string
-	// Owner is the run doing the work — the promoted run, or the live
-	// owner the entry linked to. Nil for an idea not yet promoted.
+	// Owner is the run doing the work — the promoted run, or the named
+	// run itself. Nil for an idea not yet promoted.
 	Owner *run.Metadata
 	// Settled is true once the work can no longer change: the owner merged
 	// or closed, or the idea closed without promotion. Pushed is not
@@ -45,28 +44,41 @@ func (f filing) Key() string {
 	return f.Ref
 }
 
-// runFilings resolves every checked entry in md's followups.md against
-// the scan. An entry whose target is not on the board is dropped: it
-// cannot settle, and nothing here can say where it went.
-func runFilings(sc *boardScan, md *run.Metadata) []filing {
-	body, err := os.ReadFile(filepath.Join(sc.root, run.FollowupsPath(md.Project, md.ID)))
-	if err != nil {
-		return nil
-	}
-	var out []filing
-	for line := range strings.SplitSeq(string(body), "\n") {
-		m := followupDoneCaptureRE.FindStringSubmatch(line)
-		if m == nil {
-			continue
+// runFilings lists md's filings: the ideas whose open commit names md
+// in MoE-From-Run, then the runs names (a blocked gate's backticked
+// tokens, from stageGateSection) identify by `<project>/<slug>` or by a
+// bare slug in md's project. A token that names no run on the board, or
+// names md itself, is not a filing.
+func runFilings(sc *boardScan, md *run.Metadata, names map[string]bool) []filing {
+	self := md.Project + "/" + md.ID
+	var refs []string
+	seen := map[string]bool{}
+	var opened []string
+	for idea, from := range sc.idx.FromRun {
+		if from == self {
+			opened = append(opened, idea)
 		}
-		ref := m[2]
+	}
+	sort.Strings(opened)
+	var named []string
+	for tok := range names {
+		ref := tok
 		if !strings.Contains(ref, "/") {
 			ref = md.Project + "/" + ref
 		}
-		target := sc.byKey[ref]
-		if target == nil {
+		named = append(named, ref)
+	}
+	sort.Strings(named)
+	for _, ref := range append(opened, named...) {
+		if ref == self || seen[ref] || sc.byKey[ref] == nil {
 			continue
 		}
+		seen[ref] = true
+		refs = append(refs, ref)
+	}
+	out := make([]filing, 0, len(refs))
+	for _, ref := range refs {
+		target := sc.byKey[ref]
 		f := filing{Ref: ref}
 		if target.Workflow == dash.IdeaWorkflow {
 			switch target.Status {
@@ -120,13 +132,10 @@ func stageGateSection(root string, md *run.Metadata, stage string) (blocked bool
 	return blocked, names
 }
 
-// namedBy reports whether a gate's tokens name f: its resolved id or the
-// owner's, either bare or with the `<project>/` prefix. The agent writes
-// its gate before harvest resolves the entry, so a token may be the slug
-// it filed rather than the id the checked line now carries: a dated live
-// owner (`fix` → `fix-2026-11-20`) matches through slugBaseMatches, and a
-// collision-allocated idea (`fix` → `fix-2`) through gateReceipts. Only
-// the run's own filings are ever candidates.
+// namedBy reports whether a gate's tokens name f: the idea's id or its
+// owner's, either bare or with the `<project>/` prefix. A promotion
+// whose slug was dated on collision (`fix` → `fix-2026-11-20`) still
+// matches the slug the gate named, through slugBaseMatches.
 func (f filing) namedBy(names map[string]bool) bool {
 	keys := []string{f.Ref}
 	if f.Owner != nil {
@@ -147,27 +156,6 @@ func (f filing) namedBy(names map[string]bool) bool {
 	return false
 }
 
-// gateReceipts adds to names, for each token that is a slug md filed, the
-// idea its extraction receipt says the entry landed at. Harvest rewrites
-// the checked line to the allocated id, so the receipt is where the filed
-// slug survives. One history read per token; callers reach for it only
-// when a cheaper match has failed.
-func gateReceipts(root string, md *run.Metadata, names map[string]bool) map[string]bool {
-	out := make(map[string]bool, len(names))
-	for tok := range names {
-		out[tok] = true
-		tp, tid, prefixed := strings.Cut(tok, "/")
-		if !prefixed {
-			tp, tid = md.Project, tok
-		}
-		p, id, err := run.FollowupDestination(root, md.Project+"/"+md.ID+"/"+tp+"/"+tid)
-		if err == nil && id != "" {
-			out[p+"/"+id] = true
-		}
-	}
-	return out
-}
-
 // dueFiling returns the filing that makes md due at stage: the stage's
 // gate is authored blocked, names the filing, and the filing settled
 // after the stage's last work turn. Nil when there is none. The re-check
@@ -182,21 +170,8 @@ func dueFiling(sc *boardScan, md *run.Metadata, stage string) *filing {
 	if !blocked || len(names) == 0 {
 		return nil
 	}
-	var settled []filing
-	for _, f := range runFilings(sc, md) {
-		if f.Settled && f.At.After(last) {
-			if f.namedBy(names) {
-				return &f
-			}
-			settled = append(settled, f)
-		}
-	}
-	if len(settled) == 0 {
-		return nil
-	}
-	names = gateReceipts(sc.root, md, names)
-	for _, f := range settled {
-		if f.namedBy(names) {
+	for _, f := range runFilings(sc, md, names) {
+		if f.Settled && f.At.After(last) && f.namedBy(names) {
 			return &f
 		}
 	}
@@ -241,18 +216,18 @@ func filingExitLines(root string, md *run.Metadata, stage string) string {
 	if !ok {
 		return ""
 	}
+	blocked, names := stageGateSection(root, md, stage)
+	if !blocked {
+		names = nil
+	}
 	var open []filing
-	for _, f := range runFilings(sc, md) {
+	for _, f := range runFilings(sc, md, names) {
 		if !f.Settled {
 			open = append(open, f)
 		}
 	}
 	if len(open) == 0 {
 		return ""
-	}
-	blocked, names := stageGateSection(root, md, stage)
-	if blocked && len(names) > 0 {
-		names = gateReceipts(root, md, names)
 	}
 	var b strings.Builder
 	named := false

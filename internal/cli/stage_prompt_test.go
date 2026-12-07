@@ -372,40 +372,33 @@ func TestBuildSystemPromptOmitsIntentsWhenNone(t *testing.T) {
 	}
 }
 
-// TestFollowupsReferenceSection pins the followups nudge: a short
-// "Out-of-scope work" block naming the per-run followups path and the
-// moe-bureaucracy skill by name. Sibling of TwinReferenceSection /
-// LoreReferenceSection — each trace channel gets one recognise-and-
-// contribute cue in the prompt so the agent has *capture* as a live
-// category. The skill body retains the *how*.
+// TestFollowupsReferenceSection pins the filing contract inlined in the
+// prompt: the idea-canvas path and what makes it open, the lore path,
+// the skill by name, and the prerequisite and live-dependency contract
+// — and none of the retired checklist channels.
 func TestFollowupsReferenceSection(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{Project: "tele", ID: "fix-it", Workflow: "sdlc"}
 	got := followupsReferenceSection(root, md)
-	wantPath := filepath.Join(root, run.FollowupsPath(md.Project, md.ID))
 	for _, want := range []string{
 		"## Out-of-scope work",
 		"`moe-bureaucracy`",
-		wantPath,
-		// The entry grammar is inlined so an agent that never opens
-		// the skill still writes a parseable shape, plus the loud-at-close
-		// note so a wrong shape reads as recoverable, not silent.
-		"`- [ ] `slug` — Title`",
-		"rejected at harvest",
-		// The body floor and its reason: the harvest renders the entry
-		// into an idea canvas verbatim, so a bodyless entry seeds a
-		// bare-title idea that forces design to rediscover the context.
-		"an indented body of a sentence",
-		"becomes an idea canvas verbatim",
+		filepath.Join(root, "projects", "tele", "runs", "<slug>", "documents", "idea", "content.md"),
+		filepath.Join(root, "lore"),
+		"opens each new canvas as an idea",
+		"committed unopened",
 		"not just a path",
-		// Routing travels with the grammar: a twin-doc edit filed as a
-		// followup is harvested into an idea and promoted to a run whose
-		// workflow holds twin docs read-only.
-		"`feedback/twin.md`",
-		"`feedback/lore.md`",
+		"A twin edit this run shouldn't make is an idea too",
+		"naming the idea's slug in\nbackticks",
+		"name the owner run\non the gate",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("followups reference missing %q in:\n%s", want, got)
+		}
+	}
+	for _, deny := range []string{"followups.md", "feedback/twin.md", "feedback/lore.md", "harvest", "- [ ]"} {
+		if strings.Contains(got, deny) {
+			t.Errorf("followups reference still names %q:\n%s", deny, got)
 		}
 	}
 }
@@ -431,9 +424,16 @@ func TestBuildSystemPromptIncludesFollowupsNudge(t *testing.T) {
 		t.Errorf("followups nudge must precede operationalCore; followups=%d op=%d",
 			followupsIdx, opIdx)
 	}
-	wantPath := filepath.Join(root, run.FollowupsPath(md.Project, md.ID))
+	wantPath := filepath.Join(root, run.ContentPath(md.Project, "<slug>", "idea"))
 	if !strings.Contains(got, wantPath) {
-		t.Errorf("followups nudge missing per-run path %q in:\n%s", wantPath, got)
+		t.Errorf("followups nudge missing the idea-canvas path %q in:\n%s", wantPath, got)
+	}
+	// Item 10 of the design: no rendered stage prompt names the retired
+	// channels.
+	for _, deny := range []string{"followups.md", "feedback/lore.md", "feedback/twin.md", "harvest"} {
+		if strings.Contains(got, deny) {
+			t.Errorf("rendered prompt still names %q", deny)
+		}
 	}
 }
 
@@ -603,9 +603,7 @@ func TestOperationalCoreNoLongerCarriesTraceBlocks(t *testing.T) {
 		// appear in operationalCore either, since they only made sense
 		// alongside their now-extracted prose.
 		for _, deny := range []string{
-			filepath.Join(root, run.FeedbackPath(md.Project, md.ID, "twin")),
-			filepath.Join(root, run.FeedbackPath(md.Project, md.ID, "lore")),
-			filepath.Join(root, run.FollowupsPath(md.Project, md.ID)),
+			filepath.Join(root, run.ContentPath(md.Project, "<slug>", "idea")),
 		} {
 			if strings.Contains(got, deny) {
 				t.Errorf("stage %q: trace-recording path %q reinlined into operationalCore:\n%s", stage, deny, got)
@@ -732,7 +730,9 @@ func writePriorRun(t *testing.T, root, projectID, slug, status, reopenOf string,
 		}
 	}
 	if withFollowups {
-		path := filepath.Join(root, run.FollowupsPath(projectID, slug))
+		// A run from before ideas were filed directly: its followups.md
+		// stays on disk as history and the prompt does not list it.
+		path := filepath.Join(root, run.Dir(projectID, slug), "followups.md")
 		if err := os.WriteFile(path, []byte("- something\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -741,8 +741,8 @@ func writePriorRun(t *testing.T, root, projectID, slug, status, reopenOf string,
 
 // TestPriorRunsSectionSingleDeep: a reopen with one prior names the
 // prior's slug, its status, and the absolute paths to each existing
-// documents/<doc>/content.md plus followups.md. This is the common
-// case — most reopens are one level deep.
+// documents/<doc>/content.md, and not an old followups.md. This is the
+// common case — most reopens are one level deep.
 func TestPriorRunsSectionSingleDeep(t *testing.T) {
 	root := newTestBureaucracy(t)
 	writePriorRun(t, root, "tele", "fix-it", run.StatusClosed, "",
@@ -761,12 +761,14 @@ func TestPriorRunsSectionSingleDeep(t *testing.T) {
 		"`fix-it` (status: closed):",
 		filepath.Join(root, run.ContentPath("tele", "fix-it", "design")),
 		filepath.Join(root, run.ContentPath("tele", "fix-it", "code")),
-		filepath.Join(root, run.FollowupsPath("tele", "fix-it")),
 	}
 	for _, want := range wantSubs {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, "followups.md") {
+		t.Errorf("prior runs section lists followups.md:\n%s", got)
 	}
 }
 
@@ -904,8 +906,7 @@ func TestOperationalCoreNamesProjectCommitDirs(t *testing.T) {
 				// writing contract; the routing sentence still has to
 				// name the out-of-scope channel so the two don't blur.
 				"`moe-twin` skill has the writing contract",
-				"feedback/twin.md",
-				"feedback/lore.md",
+				"`lore/`; a twin edit you can see but this run shouldn't make, and\nother work worth doing later → an idea canvas",
 			}},
 		// Every other workflow stages nothing under projects/<p>/ —
 		// no carve-out sentence.

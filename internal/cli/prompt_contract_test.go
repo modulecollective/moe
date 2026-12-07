@@ -16,9 +16,10 @@ import (
 //
 // The token lists come from the parsers: parseStageGate and reviewStageGate's Followups filed
 // check, writePRBodyFile's `## PR body` slice, the push skeleton, and
-// the harvest's followup grammar.
+// the paths commitFilings and the hygiene gate read: idea canvases and
+// lore entries.
 func TestStagePromptsTeachEveryParsedToken(t *testing.T) {
-	followupGrammar := []string{"`- [ ] `slug` — Title`", "`feedback/twin.md`", "`feedback/lore.md`", "`## Gate`"}
+	followupGrammar := []string{"/projects/tele/runs/<slug>/documents/idea/content.md", "`lore/<slug>.md`", "`## Gate`"}
 	gate := []string{"## Gate", "```json", `{"status":"blocked"}`}
 	stages := map[string][]string{
 		"design": {`"status"`, "**blocked:**", "**ready:**", "**close:**", "## Design review"},

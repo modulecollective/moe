@@ -974,45 +974,14 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 	touched := touchedChoresForBranch(root, md.Project, clonePath, pj.DefaultBranch, branch)
 
 	// Every tracked root write lands inside the lock window that commits
-	// it. A run.json flip or a harvest rewrite left on disk across the
-	// ff-push dirties the whole root for the length of a network call,
-	// and every run.New that takes the lock meanwhile refuses on the
-	// repo-wide clean-tree check — one project's ship failing another's
-	// sweep.
-	//
-	// So this window harvests and commits its own rewrites, but leaves
-	// the status alone; the flip waits for the push-merge window, past
-	// the point of no return. A rejected ff-push then has nothing to
-	// revert, and a ship killed mid-push leaves a clean tree and a run
-	// that a re-run pushes again. Harvest runs under lock so each
-	// createIdea sees a held bureaucracy lock.
+	// it. A run.json flip left on disk across the ff-push dirties the
+	// whole root for the length of a network call, and every run.New
+	// that takes the lock meanwhile refuses on the repo-wide clean-tree
+	// check — one project's ship failing another's sweep. So the flip
+	// waits for the push-merge window, past the point of no return. A
+	// rejected ff-push then has nothing to revert, and a ship killed
+	// mid-push leaves a clean tree and a run that a re-run pushes again.
 	consent := walkConsent()
-	harvestMsg := fmt.Sprintf("Harvest %s/%s\n\n", md.Project, md.ID) +
-		trailers.Block{
-			Run:      md.ID,
-			Project:  md.Project,
-			Workflow: md.Workflow,
-			Consent:  consent,
-		}.String()
-	err = repolock.With(root, repolock.Options{
-		Purpose: "push-harvest",
-		Run:     md.Project + "/" + md.ID,
-	}, func() error {
-		paths, err := harvestTerminal(root, md)
-		if err != nil || len(paths) == 0 {
-			return err
-		}
-		// A run with nothing new to fan out — or an errFFRetryable
-		// retry re-harvesting already-checked entries — stages nothing.
-		if err := run.StageAndCommit(root, harvestMsg, paths...); err != nil && !errors.Is(err, run.ErrNothingToCommit) {
-			return err
-		}
-		return nil
-	})
-	if err != nil {
-		moePrintf(stderr, "push: harvest: %v\n", err)
-		return 1, nil
-	}
 
 	if pushInterrupted(ctx, stderr) {
 		return exitInterrupted, nil

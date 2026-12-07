@@ -163,8 +163,8 @@ func TestRegisteredPreflightRefusalsKeepConversationAvailable(t *testing.T) {
 			return conversation.ActionResult{}
 		}
 	}
-	if r := do("sdlc_harvest", "Harvest tele/missing.", "tele/missing", runTargetRequest{"tele", "missing"}); r.State != "refused" || !strings.Contains(r.Detail, "does not exist") {
-		t.Fatalf("missing harvest: %+v", r)
+	if r := do("sdlc_close", "Close tele/missing.", "tele/missing", runTargetRequest{"tele", "missing"}); r.State != "refused" || !strings.Contains(r.Detail, "run not found") {
+		t.Fatalf("missing close: %+v", r)
 	}
 	if r := do("idea_edit", "Change the wording of tele/idea.", "tele/idea", captureEditRequest{"tele", "idea", documentRevision([]byte(idea)), "# Would replace live work\n"}); r.State != "refused" || !strings.Contains(r.Detail, "unresolved sessions") {
 		t.Fatalf("reserved idea edit: %+v", r)

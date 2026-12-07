@@ -147,7 +147,7 @@ func (k captureKind) runNew(args []string, stdout, stderr io.Writer) int {
 	// that fails after the operator may have written content keeps the
 	// tempfile and names its absolute path on stderr — the pre-flight
 	// above closes the common collision case, this is the safety net for
-	// whatever races slip through (concurrent harvest, late-arriving
+	// whatever races slip through (a concurrent open, late-arriving
 	// error from run.New).
 	keepTmp := false
 	defer func() {
@@ -264,10 +264,10 @@ func (k captureKind) runEdit(args []string, stdout, stderr io.Writer) int {
 //     no successor, so the only post-turn prompt available is the close
 //     nudge — wrong for an entry the operator is still deciding about.
 //     Session exit drops them back to the shell.
-//   - HarvestOnExit is always on. The session's prompt invites the agent
-//     to file followups and lore like any other stage, but capture close
-//     skips harvest, so without this the captures would be committed to
-//     the journal and stranded there.
+//   - CommitFilings is always on. The session's prompt invites the agent
+//     to file ideas and edit lore like any other stage, and without it
+//     the idea canvases would never open and the lore edits would be
+//     dropped as outside the write set.
 //
 // For intents the agent is the pen, not the author: the fragment and the
 // kickoff both cast it as scribe (see intent.go's package comment).
@@ -280,7 +280,7 @@ func (k captureKind) openChat(projectID, slug, agentOverride string, stdout, std
 			ValidateEntry: inProgressSessionEntry(k.workflow),
 			InitialPrompt: k.kickoff,
 			SkipNextStage: true,
-			HarvestOnExit: true,
+			CommitFilings: true,
 			Agent:         agentOverride,
 		}, stdout, stderr)
 }

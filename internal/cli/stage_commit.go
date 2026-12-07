@@ -90,6 +90,32 @@ func (e *canvasRefusalError) Error() string {
 	return fmt.Sprintf("commit: canvas %s is empty", e.Path)
 }
 
+// checkTurnCanvas refuses a file-form turn whose canvas is missing or
+// empty. Cheap os.Stat checks, so a missing-canvas turn fails before any
+// git invocation and leaves the index untouched. The per-agent thread
+// file is mirrored every turn, so without this guard the staging set is
+// non-empty and the turn would commit a transcript-only snapshot — the
+// failure mode the missing-canvas-doc run was opened against.
+//
+// A directory-form stage has no content.md; its caller has already
+// compared the content files against the pre-dispatch baseline
+// (checkCanvasOutput), which is the stronger form of this check.
+func checkTurnCanvas(root string, md *run.Metadata, docID string) error {
+	if stageCanvasFiles(md.Workflow, docID) != nil {
+		return nil
+	}
+	canvas := filepath.Join(root, run.ContentPath(md.Project, md.ID, docID))
+	switch info, err := os.Stat(canvas); {
+	case errors.Is(err, fs.ErrNotExist):
+		return &canvasRefusalError{Path: canvas, Reason: "missing"}
+	case err != nil:
+		return fmt.Errorf("commit: stat canvas %s: %w", canvas, err)
+	case info.Size() == 0:
+		return &canvasRefusalError{Path: canvas, Reason: "empty"}
+	}
+	return nil
+}
+
 // commitTurn stages the document dir and run.json, then commits with
 // a trailer block keyed to the document/session. See docs/concepts.md
 // §"Runs, Stages, And Canvases" for the trailer convention.
@@ -108,26 +134,8 @@ func commitTurn(root string, md *run.Metadata, docID, backend string, timedOut t
 	docDir := run.DocDir(md.Project, md.ID, docID)
 	runJSON := filepath.Join(run.Dir(md.Project, md.ID), "run.json")
 
-	// Cheap os.Stat first so a missing-canvas turn fails before any
-	// git invocation and leaves the index untouched. The per-agent
-	// thread file is mirrored every turn, so without this guard the
-	// staging set is non-empty and the turn would commit a
-	// transcript-only snapshot — the failure mode the missing-canvas-doc
-	// run was opened against.
-	//
-	// A directory-form stage has no content.md; its caller has already
-	// compared the content files against the pre-dispatch baseline
-	// (checkCanvasOutput), which is the stronger form of this check.
-	if stageCanvasFiles(md.Workflow, docID) == nil {
-		canvas := filepath.Join(root, run.ContentPath(md.Project, md.ID, docID))
-		switch info, err := os.Stat(canvas); {
-		case errors.Is(err, fs.ErrNotExist):
-			return &canvasRefusalError{Path: canvas, Reason: "missing"}
-		case err != nil:
-			return fmt.Errorf("commit: stat canvas %s: %w", canvas, err)
-		case info.Size() == 0:
-			return &canvasRefusalError{Path: canvas, Reason: "empty"}
-		}
+	if err := checkTurnCanvas(root, md, docID); err != nil {
+		return err
 	}
 
 	md.LastTurn = &run.Turn{Stage: docID, Agent: backend}
@@ -149,18 +157,9 @@ func commitTurn(root string, md *run.Metadata, docID, backend string, timedOut t
 	}
 	msg := run.WorkTurnSubject(md.Project, md.ID, docID) + "\n\n" + block.String()
 	allPaths := append([]string{docDir, runJSON}, extraPaths...)
-	// followups.md is sibling of run.json — stages append to it as
-	// they spot adjacent work to capture. Stage it conditionally so
-	// turns that touched neither the doc nor the followups file still
-	// trip ErrNothingToCommit cleanly inside StageAndCommit.
-	if followupsRel, ok := stageableFollowups(root, md); ok {
-		allPaths = append(allPaths, followupsRel)
-	}
-	// feedback/*.md is the sibling directory for notes a run leaves for
-	// something downstream to harvest — twin.md and lore.md today,
-	// another feedback/*.md here for free. Same conditional-stage
-	// pattern as followups so a turn that touched neither still trips
-	// ErrNothingToCommit cleanly.
+	// feedback/replies.md is the run's reply file for operator comments;
+	// stage it conditionally so a turn that touched neither it nor the
+	// doc still trips ErrNothingToCommit cleanly.
 	allPaths = append(allPaths, stageableFeedback(root, md)...)
 	return run.StageAndCommit(root, msg, allPaths...)
 }
@@ -196,18 +195,6 @@ func dropStrayEdits(workRoot string, stderr io.Writer) error {
 		moePrintf(stderr, "dropped edit outside this turn's write set: %s\n", p)
 	}
 	return nil
-}
-
-// stageableFollowups returns the run's followups.md path (relative to
-// root) if the file exists, along with true. A missing file means no
-// agent or operator has captured anything yet — leave it out of the
-// staging set rather than passing a non-existent pathspec to git add.
-func stageableFollowups(root string, md *run.Metadata) (string, bool) {
-	rel := run.FollowupsPath(md.Project, md.ID)
-	if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
-		return "", false
-	}
-	return rel, true
 }
 
 // projectCommitDirs names the directories under projects/<p>/ whose
@@ -281,12 +268,10 @@ func stageCommitPathsPresent(workRoot string, md *run.Metadata) ([]string, error
 	return out, nil
 }
 
-// stageableFeedback returns every feedback/<recipient>.md path
-// (relative to root) the run has on disk. v1 writers only produce
-// twin.md, but the helper globs the directory so a future moe.md (and
-// any other recipient added later) rides the same stage commit
-// without a code change here. Returns nil when the dir is absent or
-// empty — a run with no feedback never touches the index.
+// stageableFeedback returns every feedback/<name>.md path (relative to
+// root) the run has on disk — feedback/replies.md, the agent's replies to
+// operator comments, today. Returns nil when the dir is absent or empty,
+// so a run with no feedback never touches the index.
 func stageableFeedback(root string, md *run.Metadata) []string {
 	dir := filepath.Join(root, run.FeedbackDir(md.Project, md.ID))
 	entries, err := os.ReadDir(dir)

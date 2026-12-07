@@ -453,8 +453,8 @@ Where intents reach the robots:
   closed keep their `pulse` mark.
 
 A link follows its work when an idea is promoted and to an `sdlc reopen`
-successor. Followups harvested from a linked run start unlinked: some serve the
-goal and some are tidying, and each one's own review judges it.
+successor. Ideas opened from a linked run start unlinked: some serve the goal
+and some are tidying, and each one's own review judges it.
 
 ## Chores
 
@@ -621,10 +621,10 @@ PR of another run in its project, and a stage that closed with its gate blocked.
 The journal preserves a gate park across restarts. Input or an edit on the run
 committed after the blocked turn releases it for one more turn; journal order
 decides, so input in the turn's own second counts. moe's own bookkeeping does
-not count, whoever typed the command that wrote it: a harvest, the delivery of
-input to a turn, a conversation launch receipt, an owner settling a control
-request, a stage's archived diagnostic. A design parked on a prerequisite it
-filed also resumes when that prerequisite settles. See [prerequisite
+not count, whoever typed the command that wrote it: the delivery of input to a
+turn, a conversation launch receipt, an owner settling a control request, a
+stage's archived diagnostic. A design parked on a prerequisite its gate names
+also resumes when that prerequisite settles. See [prerequisite
 filings](#chores-reviews-and-a-red-branch).
 
 Promotion of a picked idea allocates a new SDLC run ID and seeds its design
@@ -676,16 +676,19 @@ nothing eligible after these checks, the heartbeat starts no stage.
 
 A prerequisite is filed only when it belongs to another project, should land
 whether or not the source does, or must produce evidence before the source's
-design can finish; otherwise the source builds it in place. A design that
-parked itself with a blocked first gate on a prerequisite it filed, naming that
-followup's slug in backticks inside its `## Gate` section, is released for one
-more ride once the prerequisite's run merges or closes (or its idea closes
-unpromoted). Closure may mean the prerequisite was dropped, so any code still
-needed must have landed on default; a pushed PR is not settled. One settlement
-buys one resume, and only a run that is itself on the docket is resumed. The
-stage's exit lists each filing and, for one not yet on the docket, prints the
-`moe docket add` command that puts it ahead of the run, with a second command
-for the run when the run is not an entry either.
+design can finish; otherwise the source builds it in place. A run's filings are
+the ideas opened from it (their open commits carry its `MoE-From-Run`) and any
+run its blocked first gate names, in backticks inside its `## Gate` section, as
+`<project>/<slug>` or as a bare slug in its own project. To depend on live work
+it did not open, the gate names that run. A design that parked itself with a
+blocked first gate naming a filing is released for one more ride once that
+filing's run merges or closes (or its idea closes unpromoted). Closure may mean
+the prerequisite was dropped, so any code still needed must have landed on
+default; a pushed PR is not settled. One settlement buys one resume, and only a
+run that is itself on the docket is resumed. The stage's exit lists each filing
+and, for one not yet on the docket, prints the `moe docket add` command that
+puts it ahead of the run, with a second command for the run when the run is not
+an entry either.
 
 ### Prose, both directions
 
@@ -1069,7 +1072,7 @@ freely, tighten wording on evidence, reverse a stated bet only loudly, and
 treat compression as a valid edit. A stage that leaves the tree structurally
 broken — a dangling cross-reference, an empty doc — doesn't get to close on it.
 
-File out-of-scope twin edits through [Feedback
+Defer an out-of-scope twin change as an idea; see [Feedback
 Channels](concepts.md#feedback-channels).
 
 ## Hooks

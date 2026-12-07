@@ -89,13 +89,6 @@ func closeRunOperation(workflow, subject string, cleanup closeCleanup) sharedOpe
 		})
 }
 
-func harvestRunOperation(workflow string) sharedOperation {
-	return sharedRunChange("Harvest recorded followups and feedback for this exact "+workflow+" run.", workflow+"-harvest", "harvested", true,
-		func(root string, q runTargetRequest, bound trailers.Block) error {
-			return harvestRunInProcess(root, workflow, q.Project, q.Run, bound)
-		})
-}
-
 func reopenCaptureOperation(workflow string) sharedOperation {
 	return sharedRunChange("Reopen this exact closed "+workflow+" using the ordinary eligibility checks.", workflow+"-reopen", "reopened", false,
 		func(root string, q runTargetRequest, bound trailers.Block) error {

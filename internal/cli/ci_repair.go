@@ -408,7 +408,7 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 	var landed bool
 	stageCode := runStageSession(md.Project, md.ID, "build", stageSessionOpts{
 		ValidateEntry: sdlcSessionEntry,
-		HarvestOnExit: true,
+		CommitFilings: true,
 		turnLanded:    &landed,
 		NeedsSandbox:  true, Headless: true, NextStageOverride: "review",
 		InitialPromptBuilder: func(string) (string, error) { return ciRepairKickoff(p), nil },

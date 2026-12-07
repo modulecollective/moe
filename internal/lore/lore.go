@@ -91,7 +91,7 @@ func ReferenceSectionAt(root string) string {
 	for _, e := range entries {
 		fmt.Fprintf(&b, "- %s — %s\n", e.Title, e.Filename)
 	}
-	b.WriteString("\nA new or amended lore entry goes to `feedback/lore.md` (format in the\n`moe-bureaucracy` skill).\n")
+	b.WriteString("\nAdd, amend, merge or delete entries in place there; the turn's commit\ncarries them (file shape in the `moe-bureaucracy` skill).\n")
 	return b.String()
 }
 

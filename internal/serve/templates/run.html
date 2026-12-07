@@ -45,9 +45,12 @@
     </li>{{end}}{{end}}
   </ul>
 </section>{{end}}
-{{template "traces" (dict "Title" "Followups" "Items" .Traces.Followups)}}
-{{template "traces" (dict "Title" "Lore" "Items" .Traces.Lore)}}
-{{template "traces" (dict "Title" "Twin notes" "Items" .Traces.Twin)}}
+{{with .Followups}}<section class="traces">
+  <div class="section-head"><h2>Followups</h2></div>
+  <ul class="plain-list">{{range .}}<li>
+    {{if .URL}}<a class="slug" href="{{.URL}}">{{.Ref}}</a>{{else}}<span class="slug">{{.Ref}}</span>{{end}}<span>{{.Title}}</span>{{with .Status}}{{template "status" (status .)}}{{end}}
+  </li>{{end}}</ul>
+</section>{{end}}
 {{template "run_details" .RunStatus}}
 {{template "shell_close" $.Shell}}{{end}}
 
@@ -69,14 +72,5 @@
   {{if .Requests}}<p>Control requests</p><ul>{{range .Requests}}<li>{{.}}</li>{{end}}</ul>{{end}}
   </details>
 {{end}}</section>{{end}}
-
-{{define "traces"}}{{if .Items}}<section class="traces">
-  <div class="section-head"><h2>{{.Title}}</h2></div>
-  <ul class="plain-list">{{range .Items}}<li>
-    <span class="badge" title="{{if .Done}}Harvested into its target{{else}}Not harvested yet{{end}}">{{if .Done}}Harvested{{else}}Pending{{end}}</span>
-    {{if .Raw}}<span>{{.Raw}}</span>{{else}}{{if .TargetURL}}<a class="slug" href="{{.TargetURL}}">{{.Slug}}</a>{{else}}<span class="slug">{{.Slug}}</span>{{end}}<span>{{.Title}}</span>{{with .TargetStatus}}{{template "status" (status .)}}{{end}}{{end}}
-    {{if .BodyHTML}}<details class="trace-body"><summary>Why</summary><div class="prose">{{.BodyHTML}}</div></details>{{end}}
-  </li>{{end}}</ul>
-</section>{{end}}{{end}}
 
 {{define "run.html:live"}}{{with .Page}}{{template "run_statusline" .}}{{template "run_actions" .}}{{template "run_inputs" .}}{{template "run_details" .RunStatus}}{{end}}{{end}}

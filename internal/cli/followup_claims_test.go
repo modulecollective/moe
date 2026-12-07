@@ -39,21 +39,18 @@ func TestFollowupClaimSlugsGenericRule(t *testing.T) {
 }
 
 // TestUnverifiedFollowupClaims is the end-to-end predicate: a claim is
-// clean when the slug is in followups.md (either box state) or names a
-// run that exists; only a slug found nowhere is reported.
+// clean when the slug names a run that exists — an idea the turn opened
+// is one; only a slug found nowhere is reported.
 func TestUnverifiedFollowupClaims(t *testing.T) {
 	root := newTestBureaucracy(t)
 	seedRun(t, root, "moe", "existing-run-2026-07-18", "sdlc", run.StatusClosed, time.Now().Local(), nil)
+	seedRun(t, root, "moe", "opened-idea", "idea", run.StatusInProgress, time.Now().Local(), nil)
 	seedRun(t, root, "moe", "the-run", "sdlc", run.StatusInProgress, time.Now().Local(), map[string]string{
 		"design": "# Design\n\nFiled as followup `never-filed-thing`.\n" +
-			"Filed as followup `in-followups-file`.\n" +
-			"Filed as followup `promoted-already`.\n" +
+			"Filed as followup `opened-idea`.\n" +
 			"Filed as followup `existing-run`.\n",
 		"code": "# Code\n\nnothing claimed here\n",
 	})
-	writeFollowups(t, root, "moe", "the-run", "# Follow-ups\n\n"+
-		"- [ ] `in-followups-file` — something\n"+
-		"- [x] `promoted-already` — already harvested\n")
 
 	md, err := run.Load(root, "moe", "the-run")
 	if err != nil {
@@ -85,24 +82,5 @@ func TestWarnUnverifiedFollowupClaimsIsAdvisory(t *testing.T) {
 	warnUnverifiedFollowupClaims(root, md, &errb)
 	if !strings.Contains(errb.String(), "canvas design claims followup `never-filed-thing` that was never filed") {
 		t.Errorf("stderr=%q, want the claim warning", errb.String())
-	}
-}
-
-// TestFiledFollowupSlugsToleratesMalformedFile: parseFollowups is total
-// and rejects a malformed file, but an advisory check must not turn one
-// into noise — a malformed entry simply doesn't count as filed, and the
-// well-formed lines around it still do.
-func TestFiledFollowupSlugsToleratesMalformedFile(t *testing.T) {
-	root := newTestBureaucracy(t)
-	writeFollowups(t, root, "moe", "the-run", "# Follow-ups\n\n"+
-		"- [ ] no-backticks-here — malformed\n"+
-		"- [ ] `good-one` — fine\n")
-
-	filed := filedFollowupSlugs(root, "moe", "the-run")
-	if !filed["good-one"] {
-		t.Error("well-formed entry not recognised as filed")
-	}
-	if len(filed) != 1 {
-		t.Errorf("filed=%v, want only the well-formed entry", filed)
 	}
 }

@@ -49,8 +49,8 @@ const (
 func (k provKind) verb() string {
 	switch k {
 	case provCapture:
-		// The harvest's own word: `moe close` prints "captured idea p/s"
-		// as it lifts a followup out of the run's scratch file.
+		// An idea a run's turn filed: its open commit names the run in
+		// MoE-From-Run.
 		return "captured"
 	case provReopen:
 		return "reopened as"
@@ -81,7 +81,7 @@ func (k provKind) verb() string {
 // rendered as a claim. A commit written before the MoE-Consent trailer
 // landed has unknown consent, so the hop shows no consent word; the
 // positive "opened by operator" claim is earned only by an open commit
-// carrying no machine mark at all — no spawner, no harvest source, no
+// carrying no machine mark at all — no spawner, no filing source, no
 // chore key, no consent — because every one of those marks is written by
 // a machine verb and none by an operator's. A link is a claim too — that
 // the page it points at exists — so a run the walk could name but not
@@ -148,13 +148,10 @@ func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 			source := idx.FromRun[cur]
 			edges = append(edges, provEdge{
 				child: cur, kind: provCapture, source: source,
-				// MoE-From-Run is only ever written by a harvest, and what a
-				// harvest lifts is an entry an agent wrote into the run's
-				// scratch file. The operator can add a line there too, in
-				// the close-time editor pass, and it rides the same trailer
-				// — but the common case is the agent's, and the badge's own
-				// title says "written by a machine turn", which a followup
-				// entry is.
+				// MoE-From-Run is only ever written when a turn's idea
+				// canvas opens (and, before that, by the retired harvest of
+				// a run's scratch file), so the idea is an agent turn's
+				// writing — what the badge's title says.
 				agent: true, consent: idx.OpenConsent[cur],
 			})
 			cur = source

@@ -246,7 +246,7 @@ func TestServeCloseWarnsUnverifiedFollowupClaim(t *testing.T) {
 // invocation owns must answer 409 and leave the run untouched. The
 // prompt gap is the case that matters — an owner can still be deciding
 // after its session branch is gone — so this fixture deliberately has
-// no session reservation, terminal status or harvest claim: ownership
+// no session reservation or terminal status: ownership
 // is the only thing that can refuse. Driving the real serveOptions
 // pins both halves at once: CloseRun's acquisition and the route's
 // busy-to-409 mapping. Releasing and retrying proves ownership was the

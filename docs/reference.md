@@ -125,47 +125,55 @@ recent journal activity in that project and workflow.
   and reports the conflict. Each later open tries the pull again. Interactive
   opens and `moe sync` leave the conflict available for manual resolution.
 - `moe <workflow> close <project>/<run>` closes a run; for `sdlc` it abandons
-  the run instead of shipping it through `sdlc push`. Harvest reads the
-  followups and feedback files as they are; no editor opens. Capture workflows
-  (`idea` and `intent`) skip harvesting.
+  the run instead of shipping it through `sdlc push`.
 
 ### Workflows
 
-- `moe sdlc new|design|build|review|push|close|harvest|shell|reopen|cat|log`
-  drives designed code work.
+- `moe sdlc new|design|build|review|push|close|shell|reopen|cat|log` drives
+  designed code work.
 - `moe chat cat|log` reads historical project chats. See [After An
   Upgrade](#after-an-upgrade) for the retired verbs.
-- `moe idea new|edit|close|list|move|reopen|cat|log|harvest` manages
-  backlog notes. Put an idea on the [docket](workflows.md#docket) for automatic
-  pickup, or [promote it by hand](workflows.md#ideas). `moe idea list
-  [--project <id>]` prints open idea references in sorted order. Use
-  `--project` to narrow the list to one project.
-- `moe intent new|edit|close|reopen|runs|list|cat|log|harvest` manages
-  intents: standing direction and goals. `runs` lists the work linked to one,
-  and `reopen` undoes a close, with links intact.
-  `moe intent list [--project <id>]` prints open intents the same way.
+- `moe idea new|edit|close|list|move|reopen|cat|log` manages backlog notes. Put
+  an idea on the [docket](workflows.md#docket) for automatic pickup, or [promote
+  it by hand](workflows.md#ideas). `moe idea list [--project <id>]` prints open
+  idea references in sorted order. Use `--project` to narrow the list to one
+  project.
+- `moe intent new|edit|close|reopen|runs|list|cat|log` manages intents:
+  standing direction and goals. `runs` lists the work linked to one, and
+  `reopen` undoes a close, with links intact. `moe intent list [--project <id>]`
+  prints open intents the same way.
 
-`moe <workflow> harvest <project>/<run>` is available for `sdlc`, `idea`,
-`intent` and historical `chat`. It re-runs extraction from `followups.md`,
-`feedback/lore.md` and `feedback/twin.md` into ideas, `lore/` and twin-edit
-ideas respectively, without closing the run. Use it to retry an incomplete
-harvest or pick up captures regenerated after closure.
+### Ideas and lore from a turn
 
-Every successful stage turn harvests all three files when it ends, even
-when the gate stays blocked. This includes SDLC design, build and review, CI
-repair, hook-failure turns and the conversational sessions `moe idea edit
---chat` and `moe intent edit --chat`. The outer turn handles harvest for any
-project-document fix. Failed and refused turns extract nothing. Harvest runs
-without an editor, with a terminal transition as a backstop. The resulting
-ideas await [triage](workflows.md#ideas).
+An agent defers out-of-scope work by writing a new idea canvas in its session
+worktree at `projects/<project>/runs/<slug>/documents/idea/content.md`, with any
+images beside it. `<project>` is any registered project and `<slug>` is one not
+already present under that project's `runs/`. At the end of a successful turn
+MoE opens each such canvas as an idea: it writes the idea's `run.json` and makes
+the idea's own open commit, stamped `MoE-From-Run: <project>/<run>` with the
+source run. This covers SDLC design, build and review, CI repair, hook-failure
+turns, and the conversational sessions `moe idea edit --chat` and `moe intent
+edit --chat`. A failed or refused turn opens nothing. The source run's page
+lists the ideas opened from it, with title, status and link. The ideas await
+[triage](workflows.md#ideas).
 
-Every followup extraction uses a journal receipt (`MoE-Followup-Key`) keyed by
-source project/run and target project/original slug. Retry reuses the original
-idea after promotion or closure, including a collision-allocated name. Without
-a receipt, one exact or dated live owner is linked with its contents intact.
-Multiple owners fail for explicit triage. A checked line marks extraction.
-Title and body edits keep the original receipt. Use another slug for a
-separate request. Twin notes and lore have no receipt.
+MoE never picks a slug. A canvas it cannot open (an invalid slug, an empty
+file, a project without `project.json`, or a slug already used in history) is
+committed where it sits, unopened. A canvas written into an existing run's
+directory, as a new file or over another idea's canvas, is moved to
+`runs/<slug>.collision/documents/idea/`, with the overwritten canvas restored,
+and committed there unopened. Each one is a finding of the project-document
+gate that also checks knowledge topics and the twin. An interactive turn exits
+non-zero with the findings and the re-run resumes the session; a headless turn
+gets one fix turn with the findings as its prompt, then parks if they survive.
+Once the agent moves or fills the canvas, its next turn opens the idea.
+
+Agents add, amend, merge and delete `lore/<slug>.md` entries in place, and the
+files ride the turn commit. An entry has a slug-shaped filename, frontmatter
+with a nonempty `title:` and `applies-when:`, and a nonempty body. A new entry
+also records `discovered-in: <project>/runs/<run>`. When a turn touches `lore/`,
+the same gate checks that shape. [Knowledge topics](#knowledge-topics) covers
+the `moe lore` commands.
 
 A design can file a prerequisite and resume when it settles; [Chores, reviews
 and a red branch](workflows.md#chores-reviews-and-a-red-branch) has the rules.
@@ -1068,9 +1076,8 @@ and keep the query string. For example, `/moe?turn=ID` becomes `/chat?turn=ID`
 and opens the same exchange.
 
 Use `moe chat cat <project>/<run>` to read a historical project chat canvas or
-`moe chat log <project>/<run>` to read its transcript. Close and harvest are
-still available for those runs. To give a run input, use `moe input add
-<project>/<run>`.
+`moe chat log <project>/<run>` to read its transcript. Close is still available
+for those runs. To give a run input, use `moe input add <project>/<run>`.
 
 The pulse, project modes, idea tags and the `_cabinet` root project are gone;
 the [docket](workflows.md#docket) is what the machine may start. After
@@ -1094,8 +1101,7 @@ stop serve, remove `.moe/conversation/spool/`, and start it again.
 A `project.json` carrying `mode` still loads; the field is ignored. A project
 the old mode held `paused` now starts nothing because nothing of it is on the
 docket. Ideas tagged for the pulse, including design-only ones, are ordinary
-ideas with ignored tags. Put the ones you want worked on the docket. A
-legacy `(sdlc)` tag on a followup line is accepted and ignored.
+ideas with ignored tags. Put the ones you want worked on the docket.
 
 Use `moe sdlc build` for implementation and verification. A run started
 before build existed keeps its code and test canvases readable through
@@ -1134,3 +1140,13 @@ older MoE binaries when adopting this admission policy.
 If an older binary crashed mid-write, the next command refuses and names
 `.moe/conversation/effect.json`; check the run it names with `git log` and
 `git status`, then remove the file.
+
+Followups, lore and twin notes are no longer filed through `followups.md`,
+`feedback/lore.md` or `feedback/twin.md`; see [Ideas and lore from a
+turn](#ideas-and-lore-from-a-turn). Those files in old runs stay as history and
+nothing reads them, so their unchecked entries are not extracted. Five old runs
+carry some; file any you still want as ideas by hand. `moe sdlc harvest`, `moe
+idea harvest`, `moe intent harvest` and `moe chat harvest` are gone, with no
+alias. A blocked gate that relied on a linked live owner, with no idea opened
+behind it, no longer resumes on its own when that owner settles: re-drive the
+design, or name the owner on the gate.

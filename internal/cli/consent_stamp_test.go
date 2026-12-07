@@ -110,12 +110,9 @@ func TestStageCommitsStampConsentOnlyInsideAWalk(t *testing.T) {
 	}
 }
 
-// TestCloseStampsConsentOnlyInsideAWalk is the same pin for a close,
-// which is more than one commit: enterTerminal harvests follow-ups
-// first, so an `Open run` per filed idea lands beside the close itself.
-// The whole close is one act, so the range it leaves behind is asserted
-// whole rather than one HEAD body — that is also the shape the gate
-// reads it in.
+// TestCloseStampsConsentOnlyInsideAWalk is the same pin for a close.
+// The range a close leaves behind is asserted whole rather than one HEAD
+// body — that is the shape the gate reads it in.
 func TestCloseStampsConsentOnlyInsideAWalk(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -128,10 +125,6 @@ func TestCloseStampsConsentOnlyInsideAWalk(t *testing.T) {
 			root := seedCloseFixture(t, "tele", "close-me", "sdlc", run.StatusInProgress)
 			t.Setenv("MOE_HOME", root)
 			t.Setenv("NO_COLOR", "1")
-			writeFollowups(t, root, "tele", "close-me", "- [ ] `harvested-fix` — Something the stage spotted\n")
-			if err := run.StageAndCommit(root, "test: file a follow-up", run.FollowupsPath("tele", "close-me")); err != nil {
-				t.Fatal(err)
-			}
 			reg, ok := lookupCloseRegistration("sdlc")
 			if !ok {
 				t.Fatal("sdlc has no registered close")
@@ -152,11 +145,9 @@ func TestCloseStampsConsentOnlyInsideAWalk(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// The close commit plus the harvested idea's open — if the
-			// harvest didn't run, the assertions below prove much less.
 			n := commitsIn(t, root, "tele", base, tip)
-			if n < 2 {
-				t.Fatalf("close landed %d project commits, want the close plus the harvested idea's open", n)
+			if n < 1 {
+				t.Fatalf("close landed %d project commits, want the close", n)
 			}
 			unmarked := unmarkedIn(t, root, "tele", base, tip)
 			if tc.ride && len(unmarked) != 0 {
