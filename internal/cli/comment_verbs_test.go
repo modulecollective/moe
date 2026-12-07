@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -128,19 +127,20 @@ func TestInputWaitHook(t *testing.T) {
 		t.Fatalf("handed = %v, want only the wake's", handed)
 	}
 
-	// A live waiter holds the marker: a second one steps aside.
-	if err := os.WriteFile(filepath.Join(dir, waiterFile), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// A live waiter and a live standby hold both slots: a third arm steps
+	// aside, after stamping what the last wake handed over.
+	holdSlot(t, dir, waiterFile)
+	holdSlot(t, dir, standbyFile)
 	errb.Reset()
 	if code := runInputWait(args, &out, &errb); code != 0 {
-		t.Fatalf("second waiter = %d %q", code, errb.String())
+		t.Fatalf("third arm = %d %q", code, errb.String())
 	}
 	os.Remove(filepath.Join(dir, waiterFile))
+	os.Remove(filepath.Join(dir, standbyFile))
 
-	// The next arm stamps what the last wake handed over and goes on
-	// skipping the prompt's entry, still pending, until the turn fails and
-	// settle removes the session's waiter state.
+	// The next arm takes the waiter slot and goes on skipping the
+	// prompt's entry, still pending, until the turn fails and settle
+	// removes the session's waiter state.
 	sess := &stageSession{root: root, projectID: "moe", runID: "cache", docID: "design",
 		stdout: io.Discard, stderr: io.Discard, md: md, deliveredInputIDs: []int{1}}
 	settled := make(chan int)

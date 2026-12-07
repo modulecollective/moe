@@ -10,9 +10,18 @@ package cli
 // Codex calls turn/start or turn/steer on its app-server in-process.
 //
 // Delivery is at least once. The hook waiter records what it handed over
-// and exits; the next arm, which only runs if the session survived to
-// stop again, stamps those entries. A session that ends first leaves
+// and exits; the next stop's arms, which only run if the session survived
+// to stop again, stamp those entries. A session that ends first leaves
 // them pending, and the stage-end check re-enters the stage with them.
+//
+// A session keeps a standby beside its waiter, because only a stop arms
+// a new hook and a turn the operator interrupts never stops: without one,
+// the wake a hand-over starts leaves the session with no waiter until
+// some later turn completes. Each arm takes the waiter slot if it is
+// free, else the standby slot, else exits; a standby takes the waiter
+// slot once its holder hands over. Claude Code runs an identical hook
+// command once per event, so the second hook entry carries --standby,
+// which changes nothing about what the process does.
 
 import (
 	"context"
@@ -49,6 +58,11 @@ type inputWaiter struct {
 	// hand over again: those the stage prompt carried, which only the
 	// turn's settle stamps, and those handed over and not yet stamped.
 	skip []int
+	// state, for the hook waiter, is the session's waiter state. Its
+	// prompt and hand-over records join skip at every poll: a waiter
+	// promoted from standby must see what its predecessor handed over
+	// after it armed.
+	state string
 }
 
 var _ agent.Waiter = (*inputWaiter)(nil)
@@ -56,6 +70,21 @@ var _ agent.Waiter = (*inputWaiter)(nil)
 // pending returns the run's pending entries the session has not been
 // handed, and the block that hands them over.
 func (w *inputWaiter) pending() (string, []int, error) {
+	skip := w.skip
+	if w.state != "" {
+		// Before the input record: a stamp marks entries delivered before
+		// it drops them from the hand-over record, so in this order an
+		// entry is never missing from both.
+		prompt, err := readIDs(w.state, promptFile)
+		if err != nil {
+			return "", nil, err
+		}
+		handed, err := readIDs(w.state, handedFile)
+		if err != nil {
+			return "", nil, err
+		}
+		skip = slices.Concat(w.skip, prompt, handed)
+	}
 	f, err := input.Load(w.root, w.md.Project, w.md.ID)
 	if err != nil {
 		return "", nil, err
@@ -63,7 +92,7 @@ func (w *inputWaiter) pending() (string, []int, error) {
 	var entries []input.Entry
 	var ids []int
 	for _, e := range f.Pending() {
-		if slices.Contains(w.skip, e.ID) {
+		if slices.Contains(skip, e.ID) {
 			continue
 		}
 		entries = append(entries, e)
@@ -110,16 +139,19 @@ func (w *inputWaiter) Handed(ids []int) error {
 }
 
 // inputWaitDir is a session's waiter state under the canonical root's
-// .moe/: the prompt's entries, the hand-over record and the one-waiter
-// marker.
+// .moe/: the prompt's entries, the hand-over record, the waiter and
+// standby slot markers and the locks over them.
 func inputWaitDir(root, projectID, runID, docID string) string {
 	return filepath.Join(root, ".moe", "input-wait", projectID, runID, docID)
 }
 
 const (
-	promptFile = "prompt.json"
-	handedFile = "handed.json"
-	waiterFile = "waiter.pid"
+	promptFile  = "prompt.json"
+	handedFile  = "handed.json"
+	waiterFile  = "waiter.pid"
+	standbyFile = "standby.pid"
+	slotsLock   = "slots.lock"
+	handedLock  = "handed.lock"
 )
 
 // primeInputWait resets a session's waiter state before launch and
@@ -167,30 +199,130 @@ func readIDs(dir, name string) ([]int, error) {
 	return ids, json.Unmarshal(body, &ids)
 }
 
-// claimWaiter makes this process the session's one waiter. False means
-// another live waiter holds it; a marker left by a dead one is taken over.
-func claimWaiter(dir string) (bool, func(), error) {
-	path := filepath.Join(dir, waiterFile)
-	for range 3 {
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-		if err == nil {
-			fmt.Fprintf(f, "%d\n", os.Getpid())
-			f.Close()
-			return true, func() { os.Remove(path) }, nil
-		}
-		if !errors.Is(err, os.ErrExist) {
-			return false, nil, err
-		}
-		body, _ := os.ReadFile(path)
-		if pid, perr := strconv.Atoi(strings.TrimSpace(string(body))); perr == nil && pid > 0 && syscall.Kill(pid, 0) == nil {
-			return false, nil, nil
-		}
-		os.Remove(path)
+// liveHolder is the pid a slot marker names, if that process is alive,
+// and 0 otherwise: no marker, an unreadable one, or one a dead holder
+// left behind.
+func liveHolder(path string) int {
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return 0
 	}
-	return false, nil, errors.New("input wait: could not claim the waiter marker")
+	pid, err := strconv.Atoi(strings.TrimSpace(string(body)))
+	if err != nil || pid <= 0 || syscall.Kill(pid, 0) != nil {
+		return 0
+	}
+	return pid
 }
 
-// waitHookCommand is the argv Claude Code's Stop hook runs.
+// lockState takes the named lock in a session's waiter state and returns
+// its release. A state directory settle has removed fails with
+// os.ErrNotExist.
+func lockState(dir, name string) (func(), error) {
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+// claimSlot makes this process the holder of the named slot, the waiter
+// or the standby. False means a live process holds it; a marker left by
+// a dead one is taken over. Claims and releases run under one lock, so a
+// slot never has two holders.
+func claimSlot(dir, name string) (bool, func(), error) {
+	unlock, err := lockState(dir, slotsLock)
+	if err != nil {
+		return false, nil, err
+	}
+	defer unlock()
+	path := filepath.Join(dir, name)
+	if liveHolder(path) != 0 {
+		return false, nil, nil
+	}
+	me := os.Getpid()
+	if err := os.WriteFile(path, fmt.Appendf(nil, "%d\n", me), 0o644); err != nil {
+		return false, nil, err
+	}
+	return true, func() {
+		unlock, err := lockState(dir, slotsLock)
+		if err != nil {
+			return // settle removed the state, marker and all
+		}
+		defer unlock()
+		if body, _ := os.ReadFile(path); strings.TrimSpace(string(body)) == strconv.Itoa(me) {
+			os.Remove(path)
+		}
+	}, nil
+}
+
+// awaitWaiterSlot is a standby's wait: poll until the waiter slot is
+// free, because its holder handed over and exited or died, and take it.
+func awaitWaiterSlot(ctx context.Context, dir string) (func(), error) {
+	t := time.NewTicker(inputWaitPoll)
+	defer t.Stop()
+	for {
+		mine, release, err := claimSlot(dir, waiterFile)
+		if err != nil || mine {
+			return release, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-t.C:
+		}
+	}
+}
+
+// recordHanded adds ids to the hand-over record, under the record's lock.
+func recordHanded(dir string, ids []int) error {
+	unlock, err := lockState(dir, handedLock)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	prev, err := readIDs(dir, handedFile)
+	if err != nil {
+		return err
+	}
+	return writeIDs(dir, handedFile, append(prev, ids...))
+}
+
+// stampHanded stamps what the hand-over record holds and drops exactly
+// those ids from it, all under the record's lock: a waiter handing over
+// meanwhile waits to record its ids, and they survive the stamp.
+func stampHanded(dir string, stamp func([]int) error) error {
+	unlock, err := lockState(dir, handedLock)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	ids, err := readIDs(dir, handedFile)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	if err := stamp(ids); err != nil {
+		return err
+	}
+	now, err := readIDs(dir, handedFile)
+	if err != nil {
+		return err
+	}
+	rest := slices.DeleteFunc(now, func(id int) bool { return slices.Contains(ids, id) })
+	if len(rest) == 0 {
+		if err := os.Remove(filepath.Join(dir, handedFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	return writeIDs(dir, handedFile, rest)
+}
+
+// waitHookCommand is the argv Claude Code's SessionStart and Stop hooks
+// run; the second entry per event appends --standby.
 func waitHookCommand(root, workRoot string, md *run.Metadata, docID string) []string {
 	bin, err := os.Executable()
 	if err != nil {
@@ -199,10 +331,12 @@ func waitHookCommand(root, workRoot string, md *run.Metadata, docID string) []st
 	return []string{bin, "input", "wait", md.Project + "/" + md.ID, "--doc", docID, "--root", root, "--work", workRoot}
 }
 
-// runInputWait is the hook: stamp what the previous wake handed over,
-// skip what the stage prompt carried, then wait for pending input and
-// hand it over by exiting 2 with it on stderr. It exits 0, quietly, when
-// another waiter is alive or the session is gone.
+// runInputWait is the hook: at a stop, stamp what earlier wakes handed
+// over; take the waiter slot, or the standby slot and wait for the waiter
+// slot; then, skipping what the stage prompt carried and what is handed
+// over and unstamped, wait for pending input and hand it over by exiting
+// 2 with it on stderr. It exits 0, quietly, when both slots are held by
+// live processes or the session is gone.
 func runInputWait(args []string, stdout, stderr io.Writer) int {
 	return runInputWaitFrom(os.Stdin, args, stdout, stderr)
 }
@@ -234,11 +368,12 @@ func runInputWaitFrom(stdin io.Reader, args []string, stdout, stderr io.Writer) 
 	docID := fs.String("doc", "", "stage document")
 	root := fs.String("root", "", "canonical bureaucracy root")
 	work := fs.String("work", "", "the session's working checkout")
+	_ = fs.Bool("standby", false, "the second hook entry's mark; changes nothing")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 1
 	}
 	if fs.NArg() != 1 || *docID == "" || *root == "" {
-		moePrintln(stderr, "usage: moe input wait <project>/<run> --doc <stage> --root <root> [--work <checkout>]")
+		moePrintln(stderr, "usage: moe input wait <project>/<run> --doc <stage> --root <root> [--work <checkout>] [--standby]")
 		return 1
 	}
 	projectID, runID, err := splitProjectRun(fs.Arg(0))
@@ -259,62 +394,59 @@ func runInputWaitFrom(stdin io.Reader, args []string, stdout, stderr io.Writer) 
 	if _, err := os.Stat(dir); err != nil {
 		return 0 // no live session primed this
 	}
-	mine, release, err := claimWaiter(dir)
-	if err != nil {
+	fail := func(err error) int {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0 // settle removed the session's waiter state
+		}
 		moePrintf(stderr, "input wait: %v\n", err)
 		return 1
+	}
+	w := &inputWaiter{root: *root, workRoot: workRoot, md: md, docID: *docID, state: dir}
+	// At a stop the session survived to stop again: what earlier wakes
+	// handed over reached it. Every arm stamps, whichever slot it gets or
+	// none. At session start no turn has run, so nothing is stamped yet.
+	if !sessionStartEvent(stdin) {
+		if err := stampHanded(dir, w.Handed); err != nil {
+			return fail(fmt.Errorf("mark delivered: %w", err))
+		}
+	}
+	slot := waiterFile
+	mine, release, err := claimSlot(dir, waiterFile)
+	if err == nil && !mine {
+		slot = standbyFile
+		mine, release, err = claimSlot(dir, standbyFile)
+	}
+	if err != nil {
+		return fail(err)
 	}
 	if !mine {
 		return 0
 	}
-	defer release()
-	w := &inputWaiter{root: *root, workRoot: workRoot, md: md, docID: *docID}
-	// The prompt's entries are the session's from launch, and settle's to
-	// stamp: every arm skips them.
-	prompt, err := readIDs(dir, promptFile)
-	if err != nil {
-		moePrintf(stderr, "input wait: %v\n", err)
-		return 1
-	}
-	handed, err := readIDs(dir, handedFile)
-	if err != nil {
-		moePrintf(stderr, "input wait: %v\n", err)
-		return 1
-	}
-	w.skip = prompt
-	// At a stop the session survived to stop again: what the last wake
-	// handed over reached it. At session start no turn has run, so nothing
-	// is stamped yet.
-	if sessionStartEvent(stdin) {
-		// Not yet received: never hand them over a second time.
-		w.skip = append(w.skip, handed...)
-	} else if len(handed) > 0 {
-		if err := w.Handed(handed); err != nil {
-			moePrintf(stderr, "input wait: mark delivered: %v\n", err)
-			return 1
-		}
-		os.Remove(filepath.Join(dir, handedFile))
-	}
+	defer func() { release() }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go watchSessionGone(ctx, cancel, dir)
+	if slot == standbyFile {
+		waiter, err := awaitWaiterSlot(ctx, dir)
+		if err != nil {
+			if ctx.Err() != nil {
+				return 0
+			}
+			return fail(err)
+		}
+		release()
+		release = waiter
+	}
 	text, ids, err := w.Next(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return 0
 		}
-		moePrintf(stderr, "input wait: %v\n", err)
-		return 1
+		return fail(err)
 	}
 	// What an earlier arm handed over and nobody has stamped stays recorded.
-	prev, err := readIDs(dir, handedFile)
-	if err != nil {
-		moePrintf(stderr, "input wait: %v\n", err)
-		return 1
-	}
-	if err := writeIDs(dir, handedFile, append(prev, ids...)); err != nil {
-		moePrintf(stderr, "input wait: %v\n", err)
-		return 1
+	if err := recordHanded(dir, ids); err != nil {
+		return fail(err)
 	}
 	fmt.Fprint(stderr, text)
 	return 2

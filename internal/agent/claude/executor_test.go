@@ -310,7 +310,12 @@ func TestInteractiveSettingsCarryTheDeliveryHook(t *testing.T) {
 		t.Fatalf("no delivery: %s", got)
 	}
 	got := interactiveSettingsJSON(&agent.Delivery{HookCommand: []string{"/opt/moe", "input", "wait", "p/r", "--work", "/it's here"}})
-	hook := `[{"hooks":[{"type":"command","command":"'/opt/moe' 'input' 'wait' 'p/r' '--work' '/it'\\''s here'","async":true,"asyncRewake":true,"timeout":1728000}]}]`
+	// Two entries whose commands differ, or Claude Code runs only one:
+	// a waiter and a standby.
+	hook := `[{"hooks":[` +
+		`{"type":"command","command":"'/opt/moe' 'input' 'wait' 'p/r' '--work' '/it'\\''s here'","async":true,"asyncRewake":true,"timeout":1728000},` +
+		`{"type":"command","command":"'/opt/moe' 'input' 'wait' 'p/r' '--work' '/it'\\''s here' '--standby'","async":true,"asyncRewake":true,"timeout":1728000}` +
+		`]}]`
 	want := `{"hooks":{"SessionStart":` + hook + `,"Stop":` + hook + `},"sandbox":{"enabled":true}}`
 	if got != want {
 		t.Fatalf("settings =\n%s\nwant\n%s", got, want)

@@ -137,7 +137,9 @@ type Delivery struct {
 	// HookCommand is the waiter verb's argv, for a backend that arms it
 	// on each stop and lets its exit wake the session (Claude Code's
 	// asyncRewake hook). The verb blocks until input is pending, writes
-	// it to stderr and exits 2.
+	// it to stderr and exits 2. It also accepts a trailing --standby,
+	// which changes nothing, for a backend that must list it twice under
+	// commands that differ.
 	HookCommand []string
 	// Waiter is the same routine in-process, for a backend that hands
 	// over through a protocol call (Codex's app-server).

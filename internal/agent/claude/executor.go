@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/modulecollective/moe/internal/agent"
@@ -133,8 +134,17 @@ func interactiveSettingsJSON(d *agent.Delivery) string {
 	}
 	// The same waiter arms at session start, so input sent before the
 	// first turn wakes a session idle at its first prompt, and at every
-	// stop after that.
-	wait := []matcher{{Hooks: []hook{{Type: "command", Command: shellJoin(d.HookCommand), Async: true, AsyncRewake: true, Timeout: deliveryHookTimeout}}}}
+	// stop after that. Two entries per event arm a waiter and a standby,
+	// which takes over once the waiter hands over: an interrupted turn
+	// never stops to arm the next. Claude Code runs an identical command
+	// once per event, so the second carries --standby to differ.
+	arm := func(argv []string) hook {
+		return hook{Type: "command", Command: shellJoin(argv), Async: true, AsyncRewake: true, Timeout: deliveryHookTimeout}
+	}
+	wait := []matcher{{Hooks: []hook{
+		arm(d.HookCommand),
+		arm(append(slices.Clone(d.HookCommand), "--standby")),
+	}}}
 	settings := map[string]any{
 		"sandbox": map[string]any{"enabled": true},
 		"hooks":   map[string][]matcher{"SessionStart": wait, "Stop": wait},
