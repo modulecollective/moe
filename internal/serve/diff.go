@@ -825,7 +825,7 @@ func atQuery(at string) string {
 }
 
 func diffMeta(vm diffVM) pageMeta {
-	return pageMeta{Title: "Diff", Current: "project:" + vm.Project, Crumbs: []crumb{
+	return pageMeta{Title: sentence(vm.Stage) + " · Diff", Current: "project:" + vm.Project, Crumbs: []crumb{
 		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
 		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug},
 		{Label: vm.Stage, Href: vm.Tabs.CanvasURL}, {Label: "Diff"},

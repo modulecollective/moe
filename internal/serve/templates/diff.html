@@ -1,5 +1,5 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
-<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Diff</h1>
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>{{sentence .Stage}}</h1>
   {{template "diff_status" .}}
   <p class="diff-moved" id="diff-moved" role="status" hidden>The diff has changed. <button class="btn small" type="button" data-diff-refresh>Refresh</button></p></div>
   {{if not .State}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div>
@@ -13,10 +13,10 @@
 {{template "diff_body" .}}
 {{with .Comments}}<aside class="comment-rail" aria-label="Comments" hidden>
 {{template "comment_rail" .}}
-{{if .Open}}{{template "comment_box" "Comment on these lines"}}{{end}}
+{{template "comment_box" "Comment on these lines"}}
 </aside>{{end}}
 </div>
-{{if and .Comments .Comments.Open}}{{template "comment_add" "Comment on these lines"}}{{end}}
+{{template "comment_add" "Comment on these lines"}}
 <script defer src="/static/rail.js"></script><script defer src="/static/third_party/highlight-11.12.0.min.js"></script><script defer src="/static/diff.js"></script>{{end}}
 {{template "shell_close" $.Shell}}{{end}}
 

@@ -109,8 +109,14 @@ func TestBuildDiffReadsPinsOnceTheTreeIsGone(t *testing.T) {
 			t.Errorf("page missing %q", want)
 		}
 	}
-	if strings.Contains(page, `id="comment-box"`) || strings.Contains(page, `id="comment-add"`) || !strings.Contains(page, `data-comments="closed"`) {
-		t.Error("a pinned diff offers a comment composer")
+	// Read-only is the rail's closed mode. The composer stays in the page,
+	// hidden: rail.js wires it up on every rail, and without it diff.js
+	// stops before the view switcher's handler.
+	if !strings.Contains(page, `data-comments="closed"`) || !strings.Contains(page, `id="comment-box"`) || !strings.Contains(page, `id="comment-add"`) {
+		t.Error("a pinned diff is not a closed rail with its hidden composer")
+	}
+	if !strings.Contains(page, "<h1>Build</h1>") || !strings.Contains(page, "<title>Build · Diff") {
+		t.Error("the Diff tab is not titled by its stage")
 	}
 	blob := railItem(t, page, f.byBlob)
 	if strings.Contains(blob, "is-changed") || strings.Contains(blob, "comment-hunk") || !strings.Contains(blob, `data-start="4"`) {
@@ -215,8 +221,11 @@ func TestPushDiffShowsWhatShipped(t *testing.T) {
 	if card := pushCard(); !strings.Contains(card, `<span class="diff-plus">+`) {
 		t.Errorf("shipped push card: %q", card)
 	}
-	if strings.Contains(page, `id="comment-box"`) || !strings.Contains(page, "This run takes no more input") {
-		t.Error("the shipped diff offers a comment composer, or does not say the run is done")
+	if !strings.Contains(page, `data-comments="closed"`) || !strings.Contains(page, `id="comment-add"`) || !strings.Contains(page, "This run takes no more input") {
+		t.Error("the shipped diff is not a closed rail with its hidden composer, or does not say the run is done")
+	}
+	if !strings.Contains(page, "<h1>Push</h1>") || !strings.Contains(page, "<title>Push · Diff") {
+		t.Error("the shipped Diff tab is not titled Push")
 	}
 	if item := railItem(t, page, f.byQuote); strings.Contains(item, "is-changed") {
 		t.Errorf("by quote on the shipped diff:\n%s", item)
