@@ -143,6 +143,10 @@ func TestDiffAtAReviewedHead(t *testing.T) {
 			t.Errorf("page missing %q", want)
 		}
 	}
+	// The run is open; only this diff takes no comments.
+	if !strings.Contains(page, "This page shows commits MoE kept") || strings.Contains(page, "This run takes no more input") {
+		t.Error("an open run's kept diff reads as a closed run")
+	}
 	if item := railItem(t, page, f.byHunk); strings.Contains(item, "is-changed") || strings.Contains(item, "Show the diff as reviewed") {
 		t.Errorf("on its own diff the comment is changed:\n%s", item)
 	}
@@ -162,10 +166,26 @@ func TestDiffAtAReviewedHead(t *testing.T) {
 // available on both tabs, its comments still listed.
 func TestPushDiffShowsWhatShipped(t *testing.T) {
 	f := newReviewFixture(t)
+	rundifftest.Write(t, f.root, run.ContentPath("alpha", "fix-it", "push"), "# Push\n\nShipped.\n")
+	gittest.Run(t, f.root, "add", "-A")
+	gittest.Run(t, f.root, "commit", "-q", "-m", "push canvas")
+	// pushCard is the push card's Diff line on the run page, or "".
+	pushCard := func() string {
+		t.Helper()
+		page := getOK(t, f.s, "/run/alpha/fix-it")
+		i := strings.Index(page, `href="`+pushDiffPage+`"`)
+		if i < 0 {
+			return ""
+		}
+		return page[i:min(len(page), i+200)]
+	}
 	rr := httptest.NewRecorder()
 	f.s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", pushDiffPage, nil))
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("push Diff of an unmerged run = %d", rr.Code)
+	}
+	if card := pushCard(); card != "" {
+		t.Errorf("an unmerged run's push card links a Diff: %s", card)
 	}
 
 	pending := strings.Repeat("b", 40)
@@ -173,6 +193,9 @@ func TestPushDiffShowsWhatShipped(t *testing.T) {
 	page := getOK(t, f.s, pushDiffPage)
 	if !strings.Contains(page, "The merge, "+git.ShortSHA(pending)+", is not in this box") {
 		t.Errorf("pending merge\n%s", page)
+	}
+	if card := pushCard(); !strings.Contains(card, "merge not fetched yet") {
+		t.Errorf("pending push card: %q", card)
 	}
 
 	m := f.squash(t)
@@ -189,8 +212,11 @@ func TestPushDiffShowsWhatShipped(t *testing.T) {
 			t.Errorf("shipped page missing %q\n%s", want, page[max(i, 0):min(len(page), max(i, 0)+800)])
 		}
 	}
-	if strings.Contains(page, `id="comment-box"`) {
-		t.Error("the shipped diff offers a comment composer")
+	if card := pushCard(); !strings.Contains(card, `<span class="diff-plus">+`) {
+		t.Errorf("shipped push card: %q", card)
+	}
+	if strings.Contains(page, `id="comment-box"`) || !strings.Contains(page, "This run takes no more input") {
+		t.Error("the shipped diff offers a comment composer, or does not say the run is done")
 	}
 	if item := railItem(t, page, f.byQuote); strings.Contains(item, "is-changed") {
 		t.Errorf("by quote on the shipped diff:\n%s", item)

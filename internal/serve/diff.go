@@ -529,11 +529,15 @@ func (s *Server) hasDiffTab(projectID, slug, stage string) bool {
 
 // diffURL is the run's Diff page, empty when its workflow has none.
 func (s *Server) diffURL(projectID, slug string) string {
-	stage := s.diffStage(projectID, slug)
+	return stageDiffURL(projectID, slug, s.diffStage(projectID, slug))
+}
+
+// stageDiffURL is stage's Diff tab, or "" for no stage.
+func stageDiffURL(projectID, slug, stage string) string {
 	if stage == "" {
 		return ""
 	}
-	return "/run/" + projectID + "/" + slug + "/canvas/" + stage + "/diff"
+	return "/run/" + projectID + "/" + slug + "/canvas/" + stage + diffTab
 }
 
 // diffTab names the Diff view in a stage's tab bar.
@@ -753,6 +757,7 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		return true
 	})
 	if !shown.live && vm.Comments != nil {
+		vm.Comments.Kept = vm.Comments.Open
 		vm.Comments.Open = false
 	}
 	vm.Tabs.withStageCount(vm.Comments)
@@ -1016,20 +1021,24 @@ func diffLang(p string) string {
 	return diffLangs[strings.ToLower(path.Ext(base))]
 }
 
-// diffCardVM is the run's diff on the run page's card of the stage that
-// writes its code.
+// diffCardVM is a Diff tab's line on the run page's card of its stage:
+// the stage that writes the run's code, and the stage that ships it once
+// the run is merged.
 type diffCardVM struct {
-	URL                   string
-	NoTree                bool
+	URL string
+	// Note stands in for the counts when there is no diff to count.
+	Note                  string
 	Files, Added, Removed int
 	Comments              commentCounts
 }
 
-// diffCard is the run's diff for its build card: shown when the Diff tab
-// has a diff to show, the source tree's or the one MoE kept, or the run
-// has any code comment.
-func (s *Server) diffCard(projectID, slug string) *diffCardVM {
-	if s.opts.RunSource == nil {
+// diffCard is stage's Diff tab for its card, or nil. The code stage's is
+// shown when the tab has a diff to show, the source tree's or the one MoE
+// kept, or the run has any code comment, and carries the comment counts;
+// the shipping stage's is shown for what shipped, or for a merge not
+// fetched yet.
+func (s *Server) diffCard(projectID, slug, stage string) *diffCardVM {
+	if s.opts.RunSource == nil || !s.hasDiffTab(projectID, slug, stage) {
 		return nil
 	}
 	md, err := run.Load(s.opts.Root, projectID, slug)
@@ -1040,22 +1049,24 @@ func (s *Server) diffCard(projectID, slug string) *diffCardVM {
 	if err != nil {
 		return nil
 	}
-	card := &diffCardVM{URL: s.diffURL(projectID, slug)}
-	if card.URL == "" {
+	card := &diffCardVM{URL: stageDiffURL(projectID, slug, stage)}
+	code := stage == s.diffStage(projectID, slug)
+	if code {
+		if f, err := input.Load(s.opts.Root, projectID, slug); err == nil {
+			card.Comments = stageComments(f)[""]
+		}
+	}
+	shown, err := s.showDiff(md, src, stage, "")
+	switch {
+	case err == nil && shown.d != nil:
+		card.Files = len(shown.d.Files)
+		card.Added, card.Removed = shown.d.Totals()
+	case code && card.Comments.Total > 0:
+		card.Note = "no source tree"
+	case !code && err == nil && shown.state == "pending":
+		card.Note = "merge not fetched yet"
+	default:
 		return nil
 	}
-	if f, err := input.Load(s.opts.Root, projectID, slug); err == nil {
-		card.Comments = stageComments(f)[""]
-	}
-	shown, err := s.showDiff(md, src, s.diffStage(projectID, slug), "")
-	if err != nil || shown.d == nil {
-		if card.Comments.Total == 0 {
-			return nil
-		}
-		card.NoTree = true
-		return card
-	}
-	card.Files = len(shown.d.Files)
-	card.Added, card.Removed = shown.d.Totals()
 	return card
 }

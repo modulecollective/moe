@@ -32,6 +32,9 @@ type commentsVM struct {
 	// Send. A run that can no longer take input keeps its comments,
 	// read-only.
 	Open bool
+	// Kept says the page shows commits MoE kept rather than the source
+	// tree, so it takes no new comments even while the run is open.
+	Kept bool
 	// Held counts the saved comments Send would release, run-wide.
 	Held int
 	// Total is the count the header shows: the page's comments, or on a

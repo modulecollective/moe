@@ -821,16 +821,17 @@ reap), `final`, the branch tip, and `base`, its merge base. A comment whose
 pin fails is saved all the same, with a warning. The refs stay on this box:
 nothing pushes them, and a fresh checkout of the bureaucracy has none. Once
 the tree is gone, build's Diff tab shows `base..final`, read-only. A merged
-run's push page carries a Diff tab of its own, of what the merge shipped,
-worked out from the merged commit and the two pins by comparing trees, so a
-squash, a rebase and a merge commit all show the run's own change; when the
-merged result was altered while merging, the tab shows the merge's last commit
-and says so. Until the pointer bump brings the merge into the canonical
-repository, the tab says that, and links the PR when there is one. A run that
-shipped before MoE kept a run's diff says the diff is not available on both
-tabs, and its comments still list. `moe run review --project <p> --run <r>`
-(the `read_review` operation, for an MCP client) prints each of these diffs as
-a pair of commits in a named repository, with its refs, page and files.
+run's push page carries a Diff tab of its own, linked from the Push card, of
+what the merge shipped, worked out from the merged commit and the two pins by
+comparing trees, so a squash, a rebase and a merge commit all show the run's
+own change; when the merged result was altered while merging, the tab shows
+the merge's last commit and says so. Until the pointer bump brings the merge
+into the canonical repository, the tab says that, and links the PR when there
+is one. A run that shipped before MoE kept a run's diff says the diff is not
+available on both tabs, and its comments still list. `moe run review --project
+<p> --run <r>` (the `read_review` operation, for an MCP client) prints each of
+these diffs as a pair of commits in a named repository, with its refs, page
+and files.
 
 ### The heartbeat
 

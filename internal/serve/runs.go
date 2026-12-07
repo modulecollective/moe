@@ -795,25 +795,21 @@ func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 	return out
 }
 
-// attachDiff puts the run's diff on the card of the stage that writes
-// its code, counting code comments with that stage's. A run with no such
-// card yet shows no diff on its run page.
+// attachDiff puts each Diff tab on its stage's card: the code stage's,
+// counting code comments with that stage's, and the shipping stage's once
+// the run is merged. A run with no such card yet shows no diff on its run
+// page.
 func (s *Server) attachDiff(vm *runVM, projectID, slug string) {
-	stage := s.diffStage(projectID, slug)
 	for i := range vm.CanvasLinks {
 		l := &vm.CanvasLinks[i]
-		if l.Stage != stage {
-			continue
-		}
-		card := s.diffCard(projectID, slug)
+		card := s.diffCard(projectID, slug, l.Stage)
 		if card == nil {
-			return
+			continue
 		}
 		l.Diff = card
 		l.Comments.Total += card.Comments.Total
 		l.Comments.Held += card.Comments.Held
 		l.Comments.Waiting += card.Comments.Waiting
-		return
 	}
 }
 
