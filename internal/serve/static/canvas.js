@@ -79,9 +79,19 @@
         for (let n = bl.start + 1; n < bl.end; n++) marks.push({ n, top: rowsTop + (n - bl.start - 1) * bl.lh, h: bl.lh });
         if (bl.end > bl.start) marks.push({ n: bl.end, top: Math.min(bl.bottom - bl.lh, rowsTop + (bl.end - bl.start - 1) * bl.lh), h: bl.lh });
       } else if (bl.drawn || (count > 1 && step < pitch)) {
-        marks.push({ n: bl.start, top: rowsTop, h: bl.lh });
+        // The first number on the first row and the last on the last row
+        // when those sit a pitch apart. A shorter box that still holds two
+        // numbers a pitch apart (a table's header row, a one-row list
+        // item) gets the two a pitch apart, the first as near its row as
+        // the box allows. A box too short for two shows the first alone.
+        const first = { n: bl.start, top: rowsTop, h: bl.lh };
         const last = rowsBottom - bl.lh;
-        if (bl.end > bl.start && last - rowsTop >= pitch) marks.push({ n: bl.end, top: last, h: bl.lh });
+        if (bl.end === bl.start) marks.push(first);
+        else if (last - rowsTop >= pitch) marks.push(first, { n: bl.end, top: last, h: bl.lh });
+        else if (bl.bottom - bl.top >= markH + pitch) {
+          const top = Math.max(bl.top, Math.min(rowsTop + (bl.lh - markH) / 2, bl.bottom - markH - pitch));
+          marks.push({ n: bl.start, top, h: markH }, { n: bl.end, top: top + pitch, h: markH });
+        } else marks.push(first);
       } else {
         for (let k = 0; k < count; k++) marks.push({ n: bl.start + k, top: rowsTop + k * step, h: Math.max(step, markH) });
       }

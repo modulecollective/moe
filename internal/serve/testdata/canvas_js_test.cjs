@@ -80,8 +80,31 @@ test('placeLines shows a drawn diagram as its first and last line, inside its bo
 });
 
 test('placeLines shows only the first line of a picture too short for two', () => {
-  const diagram = { start: 70, end: 82, top: 1000, bottom: 1030, padTop: 6.4, padBottom: 6.4, lh: 20, rows: false, drawn: true, below: null };
+  // Two 14px numbers 12px apart need 26px; this picture is 25px.
+  const diagram = { start: 70, end: 82, top: 1000, bottom: 1025, padTop: 6.4, padBottom: 6.4, lh: 20, rows: false, drawn: true, below: null };
   assert.deepEqual(between(canvas.placeLines([diagram]), 70, 82).map(m => m.n), [70]);
+});
+
+test('placeLines shows both lines of a table header row, inside the row', () => {
+  // A table's header and |---| lines on one rendered row, as measured in
+  // Chrome with style.css and canvas.css: too short to centre each number
+  // on a row a pitch apart, tall enough for two numbers a pitch apart.
+  const header = { start: 3, end: 4, top: 44.6, bottom: 81.9, padTop: 7.4, padBottom: 7.4, lh: 23.55, rows: false, drawn: false, below: null };
+  const body = { start: 5, end: 5, top: 81.9, bottom: 119.2, padTop: 7.4, padBottom: 7.4, lh: 23.55, rows: false, drawn: false, below: null };
+  const marks = canvas.placeLines([para(1, 1, 0, 27), header, body]);
+  const own = between(marks, 3, 4);
+  assert.deepEqual(own.map(m => m.n), [3, 4]);
+  for (const m of own) assert.ok(m.top >= 44.6 && m.top + m.h <= 81.9 + 1e-9, `line ${m.n} at ${m.top}+${m.h} leaves the row`);
+  assert.ok(own[1].top - own[0].top >= 12 - 1e-9, 'the two numbers sit a pitch apart');
+  assert.equal(marks.find(m => m.n === 5).top, 81.9 + 7.4, 'the next row keeps its own top');
+});
+
+test('placeLines shows the first and last line of a one-row list item', () => {
+  // Three source lines rendered as one 27px row.
+  const own = canvas.placeLines([para(1, 3, 100, 127)]);
+  assert.deepEqual(own.map(m => m.n), [1, 3]);
+  for (const m of own) assert.ok(m.top >= 100 && m.top + m.h <= 127, `line ${m.n} at ${m.top}+${m.h} leaves the item`);
+  assert.ok(own[1].top - own[0].top >= 12);
 });
 
 test('placeLines gives an undrawn code block one number per row', () => {
