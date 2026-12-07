@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,9 +11,11 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,7 +74,6 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 	gittest.InitAt(t, root)
 	gittest.Commit(t, root, "seed")
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	seedRun(t, root, "alpha", "my-idea", "idea")
 	writeCanvas(t, root, "alpha", "fix-it", "design", "# design\n")
 	writeFile(t, root, "projects/alpha/chores/readme-refresh/chore.json", `{"trigger":"README.md"}`)
 	writeFile(t, root, "lore/widget-thing.md",
@@ -95,7 +97,8 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		RunSource: func(_, _ string) (rundiff.Source, error) {
 			return rundiff.Source{Branch: "moe/fix-it", Default: "main"}, nil
 		},
-		DiffStage: func(_, _ string) string { return "build" },
+		DiffStage:      func(_, _ string) string { return "build" },
+		EditableCanvas: testEditableCanvas,
 	})
 
 	paths := []string{
@@ -103,11 +106,11 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		"/serve/pause",                        // stale pause readback
 		"/",                                   // dash
 		"/chat",                               // shared conversation
-		"/idea/new",                           // new_idea
+		"/run/new",                            // new_capture
 		"/run/alpha/fix-it",                   // run
 		"/run/alpha/fix-it/canvas/design",     // canvas
 		"/run/alpha/fix-it/canvas/build/diff", // diff (no source tree)
-		"/run/alpha/my-idea/edit",             // edit_idea
+		"/run/alpha/fix-it/edit",              // edit_capture
 		"/run/alpha/fix-it/transcript/design", // transcript (empty state)
 		"/chore/alpha/readme-refresh",         // chore
 		"/chore/alpha/readme-refresh/edit",    // chore_form
@@ -574,13 +577,13 @@ func TestFaviconServed(t *testing.T) {
 	}
 }
 
-func TestNewIdeaFormEmptyRoot(t *testing.T) {
+func TestNewRunFormEmptyRoot(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: t.TempDir(),
 	})
 	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/idea/new", nil))
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/new", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
@@ -593,19 +596,19 @@ func TestNewIdeaFormEmptyRoot(t *testing.T) {
 	}
 }
 
-func TestNewIdeaFormWithProjects(t *testing.T) {
+func TestNewRunFormWithProjects(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	seedProject(t, root, "beta")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/idea/new", nil))
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/new", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	body := htmlSection(t, rr.Body.String(), `<main class="main" id="main">`, "</main>")
 	for _, want := range []string{
-		`<form`, `action="/idea/new"`,
+		`<form`, `action="/run/new"`,
 		`name="id"`, `name="body"`,
 		`placeholder="project/slug"`,
 		`<datalist`, `value="alpha/"`, `value="beta/"`,
@@ -621,23 +624,23 @@ func TestNewIdeaFormWithProjects(t *testing.T) {
 		}
 	}
 	// No split project/slug controls, and no workspace/agent dropdowns —
-	// idea runs have neither.
+	// opening a run starts no session, so it needs neither.
 	for _, banned := range []string{
 		`name="project"`, `name="slug"`, `name="workspace"`, `name="agent"`,
 	} {
 		if strings.Contains(body, banned) {
-			t.Errorf("idea form must not have %q\n%s", banned, body)
+			t.Errorf("New run form must not have %q\n%s", banned, body)
 		}
 	}
 }
 
-func TestNewIdeaMethodNotAllowed(t *testing.T) {
+func TestNewRunMethodNotAllowed(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: t.TempDir(),
 	})
 	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("PUT", "/idea/new", nil))
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("PUT", "/run/new", nil))
 	if rr.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("want 405, got %d", rr.Code)
 	}
@@ -646,18 +649,18 @@ func TestNewIdeaMethodNotAllowed(t *testing.T) {
 	}
 }
 
-// TestNewIdeaSubmitInvalidSlug: POST with a slug that doesn't match
+// TestNewRunSubmitInvalidSlug: POST with a slug that doesn't match
 // the kebab-case pattern re-renders the form with the inline banner
 // at 422, echoes the operator's raw id + body back into the form, and
 // opens no run on disk. Mirrors the validation shape of
 // handleNewRunSubmit.
-func TestNewIdeaSubmitInvalidSlug(t *testing.T) {
+func TestNewRunSubmitInvalidSlug(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	form := "id=alpha/Bad_Slug&body=keep+this+text"
-	req := httptest.NewRequest("POST", "/idea/new", strings.NewReader(form))
+	req := httptest.NewRequest("POST", "/run/new", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
@@ -669,7 +672,7 @@ func TestNewIdeaSubmitInvalidSlug(t *testing.T) {
 	if !strings.Contains(body, "slug:") {
 		t.Errorf("body should carry an inline 'slug:' banner, got:\n%s", body)
 	}
-	// The typed id and idea body survive the re-render.
+	// The typed id and brief survive the re-render.
 	if !strings.Contains(body, `value="alpha/Bad_Slug"`) {
 		t.Errorf("form should echo the raw typed id, got:\n%s", body)
 	}
@@ -682,16 +685,16 @@ func TestNewIdeaSubmitInvalidSlug(t *testing.T) {
 	}
 }
 
-// TestNewIdeaSubmitMalformedID: an id with no slash can't split into
+// TestNewRunSubmitMalformedID: an id with no slash can't split into
 // project/slug and fails on-page with the "expected `project/slug`"
 // banner.
-func TestNewIdeaSubmitMalformedID(t *testing.T) {
+func TestNewRunSubmitMalformedID(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	form := "id=noslash&body=hello"
-	req := httptest.NewRequest("POST", "/idea/new", strings.NewReader(form))
+	req := httptest.NewRequest("POST", "/run/new", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
@@ -704,16 +707,16 @@ func TestNewIdeaSubmitMalformedID(t *testing.T) {
 	}
 }
 
-// TestNewIdeaSubmitUnknownProject: a well-formed id whose project isn't
+// TestNewRunSubmitUnknownProject: a well-formed id whose project isn't
 // registered is rejected on-page with an "unknown project" banner
 // rather than leaking a downstream open error.
-func TestNewIdeaSubmitUnknownProject(t *testing.T) {
+func TestNewRunSubmitUnknownProject(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	form := "id=ghost/valid-slug&body=hello"
-	req := httptest.NewRequest("POST", "/idea/new", strings.NewReader(form))
+	req := httptest.NewRequest("POST", "/run/new", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
@@ -723,6 +726,94 @@ func TestNewIdeaSubmitUnknownProject(t *testing.T) {
 	}
 	if !strings.Contains(rr.Body.String(), "unknown project: ghost") {
 		t.Errorf("body should carry an 'unknown project' banner, got:\n%s", rr.Body.String())
+	}
+}
+
+// TestNewRunSubmitOpensParkedRun: the New run form opens a parked sdlc
+// run through Options.OpenRun under the exact slug, with the brief as its
+// design canvas, and redirects to the run page. Nothing starts: no
+// session, no clone.
+func TestNewRunSubmitOpensParkedRun(t *testing.T) {
+	root := t.TempDir()
+	gittest.InitAt(t, root)
+	seedProject(t, root, "alpha")
+	gittest.Commit(t, root, "seed")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+
+	rr := postForm(t, s, "/run/new", url.Values{"id": {"alpha/tidy-logs"}, "body": {"# Tidy logs\r\n\r\nDrop the noise.\r\n"}}.Encode())
+	if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/run/alpha/tidy-logs" {
+		t.Fatalf("want 303 to the run page, got %d %q body=%s", rr.Code, rr.Header().Get("Location"), rr.Body.String())
+	}
+	md, err := run.Load(root, "alpha", "tidy-logs")
+	if err != nil || md.Workflow != "sdlc" || md.Status != run.StatusInProgress || len(md.Documents) != 0 {
+		t.Fatalf("opened run = %+v, %v", md, err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, run.ContentPath("alpha", "tidy-logs", "design")))
+	if err != nil || string(b) != "# Tidy logs\n\nDrop the noise.\n" {
+		t.Fatalf("design canvas = %q, %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".moe", "clones", "alpha", "tidy-logs")); !os.IsNotExist(err) {
+		t.Fatalf("opening made a clone: %v", err)
+	}
+	if got := gittest.Output(t, root, "branch", "--list", "session/*"); got != "" {
+		t.Fatalf("opening reserved a session: %q", got)
+	}
+}
+
+// TestNewRunSubmitRefusesEmptyBrief: a run's brief must say what the run
+// is for, as `moe sdlc new --seed` requires — an empty body and the bare
+// `# slug` heading are both refused on the page, with nothing opened.
+func TestNewRunSubmitRefusesEmptyBrief(t *testing.T) {
+	for _, body := range []string{"", "  \n", "# tidy-logs\n"} {
+		root := t.TempDir()
+		seedProject(t, root, "alpha")
+		s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+		rr := postForm(t, s, "/run/new", url.Values{"id": {"alpha/tidy-logs"}, "body": {body}}.Encode())
+		if rr.Code != http.StatusUnprocessableEntity || !strings.Contains(rr.Body.String(), "brief: say what the run is for") {
+			t.Fatalf("body %q: want 422 with the brief banner, got %d", body, rr.Code)
+		}
+		if _, err := os.Stat(filepath.Join(root, "projects", "alpha", "runs")); !os.IsNotExist(err) {
+			t.Fatalf("body %q: a refused brief opened a run (stat err=%v)", body, err)
+		}
+	}
+}
+
+// TestNewRunSubmitRefusesTakenSlug: an operator-chosen slug is used as
+// typed, never dated; a taken one is refused on the page with the
+// operator's text kept, and the existing run is untouched.
+func TestNewRunSubmitRefusesTakenSlug(t *testing.T) {
+	root := t.TempDir()
+	gittest.InitAt(t, root)
+	seedProject(t, root, "alpha")
+	gittest.Commit(t, root, "seed")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+	if rr := postForm(t, s, "/run/new", url.Values{"id": {"alpha/tidy-logs"}, "body": {"# First\n"}}.Encode()); rr.Code != http.StatusSeeOther {
+		t.Fatalf("first open: %d %s", rr.Code, rr.Body.String())
+	}
+	head := gittest.HeadSHA(t, root)
+	rr := postForm(t, s, "/run/new", url.Values{"id": {"alpha/tidy-logs"}, "body": {"# Second\n"}}.Encode())
+	if rr.Code != http.StatusUnprocessableEntity || !strings.Contains(rr.Body.String(), "# Second") {
+		t.Fatalf("taken slug: want 422 keeping the text, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("taken slug committed")
+	}
+	if runs, _ := os.ReadDir(filepath.Join(root, "projects", "alpha", "runs")); len(runs) != 1 {
+		t.Fatalf("taken slug opened a dated run: %v", runs)
+	}
+}
+
+// TestIdeaNewIsGone: the retired door answers 404.
+func TestIdeaNewIsGone(t *testing.T) {
+	root := t.TempDir()
+	seedProject(t, root, "alpha")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+	for _, method := range []string{"GET", "POST"} {
+		rr := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rr, httptest.NewRequest(method, "/idea/new", strings.NewReader("id=alpha/x&body=hello")))
+		if rr.Code != http.StatusNotFound {
+			t.Fatalf("%s /idea/new = %d, want 404", method, rr.Code)
+		}
 	}
 }
 
@@ -950,79 +1041,43 @@ func TestRunPageMissingRun404(t *testing.T) {
 	}
 }
 
-// TestIdeaPageRendersActionsForInProgressIdea: when the loaded run is
-// an in-progress idea, the per-run page renders the edit link and the
-// tag chips. The edit form lives on its own sub-page — not inline.
-func TestIdeaPageRendersActionsForInProgressIdea(t *testing.T) {
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "my-idea", "idea")
+// TestUnstartedRunPageLeadsWithEdit: a run nobody has started — design
+// not advanced, no session — leads its action bar with Edit, which opens
+// the brief form, and keeps its Close. There is no promote surface.
+func TestUnstartedRunPageLeadsWithEdit(t *testing.T) {
+	root := gitRunRoot(t, "# Fix it\n")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, EditableCanvas: testEditableCanvas})
 
-	s := newTestServer(t, Options{
-		Addr: "127.0.0.1:0",
-		Root: root,
-	})
-
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
+	body := htmlSection(t, getRunPage(t, s, "/run/alpha/fix-it"), `<main class="main" id="main">`, "</main>")
+	if ids := slotIDs(t, body); len(ids) == 0 || ids[0] != "edit" || !slices.Contains(ids, "close") {
+		t.Fatalf("slots = %v, want edit first and close kept", ids)
 	}
-	body := htmlSection(t, rr.Body.String(), `<main class="main" id="main">`, "</main>")
-	assertTitled(t, body, "Edit the text.", "Close this and take it off the board")
-	for _, want := range []string{
-		`id="actions"`,
-		`href="/run/alpha/my-idea/edit"`,
-		`>Edit</a>`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("body missing %q\n%s", want, body)
-		}
-	}
-	// The page never inlined the promote form, and now there is no
-	// promote surface to link to at all.
-	for _, banned := range []string{
-		`/run/alpha/my-idea/promote`,
-		`/run/alpha/my-idea/tag`,
-		`name="agent"`,
-		`name="workspace"`,
-	} {
+	assertInOrder(t, "action bar", body, `href="/run/alpha/fix-it/edit"`, `>Edit</a>`, `action="/run/alpha/fix-it/close"`)
+	assertTitled(t, body, editBriefTip)
+	for _, banned := range []string{`/run/alpha/fix-it/promote`, `/run/alpha/fix-it/tag`} {
 		if strings.Contains(body, banned) {
-			t.Errorf("idea page must not offer promotion (found %q)\n%s", banned, body)
+			t.Errorf("run page must not offer %q\n%s", banned, body)
 		}
 	}
 }
 
-// TestSDLCPageRendersCloseChipNotIdeaAffordances: an in-progress sdlc
-// run surfaces the close-run chip (POST /close) but none of the
-// idea-only affordances (edit/promote) — those must not leak across
-// workflows.
-func TestSDLCPageRendersCloseChipNotIdeaAffordances(t *testing.T) {
+// TestStartedRunPageHasNoEdit: past design (or with a session open) the
+// brief is the run's own; the bar offers Close but no Edit.
+func TestStartedRunPageHasNoEdit(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
+		EditableCanvas: func(*run.Metadata) (string, error) { return "", runopen.ErrNotCapture }})
 
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/fix-it", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
-	}
-	body := rr.Body.String()
-	for _, want := range []string{
-		`id="actions"`,
-		`<form method="post" action="/run/alpha/fix-it/close"`,
-		`>Close</button>`,
-	} {
+	body := getRunPage(t, s, "/run/alpha/fix-it")
+	for _, want := range []string{`id="actions"`, `<form method="post" action="/run/alpha/fix-it/close"`, `>Close</button>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("sdlc page missing %q\n%s", want, body)
 		}
 	}
-	for _, banned := range []string{
-		`href="/run/alpha/fix-it/promote"`,
-		`href="/run/alpha/fix-it/edit"`,
-	} {
+	for _, banned := range []string{`href="/run/alpha/fix-it/promote"`, `href="/run/alpha/fix-it/edit"`} {
 		if strings.Contains(body, banned) {
-			t.Errorf("sdlc page must not render idea affordance %q\n%s", banned, body)
+			t.Errorf("started run must not render %q\n%s", banned, body)
 		}
 	}
 }
@@ -1354,14 +1409,14 @@ func TestRunPageHidesAdvanceChipsBeforePush(t *testing.T) {
 	}
 }
 
-// TestAdvanceRefusesNonSDLC: POST /advance on an idea run is the wrong
+// TestAdvanceRefusesNonSDLC: POST /advance on an intent is the wrong
 // surface — 409, no spawn.
 func TestAdvanceRefusesNonSDLC(t *testing.T) {
 	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
+	seedRun(t, root, "alpha", "my-goal", "intent")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, MoeBin: "/bin/echo"})
 
-	req := httptest.NewRequest("POST", "/run/alpha/my-idea/advance", strings.NewReader(""))
+	req := httptest.NewRequest("POST", "/run/alpha/my-goal/advance", strings.NewReader(""))
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
 	if rr.Code != http.StatusConflict {
@@ -1518,10 +1573,9 @@ func TestAdvanceRefusesMissingRun(t *testing.T) {
 	}
 }
 
-// TestIdeaPageHiddenActionsForPromotedIdea: once an idea has been
-// promoted, its status is no longer in_progress and the actions block
-// goes away — re-promoting or editing a hand-off idea would be a foot-
-// gun (the destination run already owns the canvas).
+// TestIdeaPageHiddenActionsForPromotedIdea: an idea promoted before
+// ideas became runs is an old record; its page still renders, with no
+// edit or promote action (the run it became owns the canvas).
 func TestIdeaPageHiddenActionsForPromotedIdea(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
@@ -1621,25 +1675,31 @@ func TestRunPageFallbackMetaWhenNoRow(t *testing.T) {
 	}
 }
 
-// TestIdeaEditPageRendersBody: GET /run/{p}/{s}/edit seeds the textarea
-// with the on-disk canvas body.
-func TestIdeaEditPageRendersBody(t *testing.T) {
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	writeCanvas(t, root, "alpha", "my-idea", "idea", "# my idea\n\nbody text\n")
+// gitRunRoot is a committed bureaucracy holding one parked sdlc run whose
+// design canvas reads brief.
+func gitRunRoot(t *testing.T, brief string) string {
+	t.Helper()
+	root := newGitServeRoot(t)
+	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	writeCanvas(t, root, "alpha", "fix-it", "design", brief)
+	gittest.Commit(t, root, "seed run")
+	return root
+}
 
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+func revisionOf(body string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(body))) }
 
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea/edit", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
-	}
-	body := rr.Body.String()
+// TestBriefEditPageRendersBodyAndRevision: an unstarted run's edit form
+// is seeded with its design canvas and carries the revision it opened.
+func TestBriefEditPageRendersBodyAndRevision(t *testing.T) {
+	root := gitRunRoot(t, "# Fix it\n\nbody text\n")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, EditableCanvas: testEditableCanvas})
+	body := getRunPage(t, s, "/run/alpha/fix-it/edit")
 	for _, want := range []string{
+		`<h1>Edit brief</h1>`,
 		`<textarea`,
-		`action="/run/alpha/my-idea/edit"`,
+		`action="/run/alpha/fix-it/edit"`,
 		"body text",
+		`name="revision" value="` + revisionOf("# Fix it\n\nbody text\n") + `"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q\n%s", want, body)
@@ -1647,32 +1707,97 @@ func TestIdeaEditPageRendersBody(t *testing.T) {
 	}
 }
 
-// TestIdeaEditPageRefusesNonIdea: GET on a non-idea returns 409, same
-// shape as the promote page's gate.
-func TestIdeaEditPageRefusesNonIdea(t *testing.T) {
-	root := t.TempDir()
-	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/fix-it/edit", nil))
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("want 409, got %d body=%s", rr.Code, rr.Body.String())
+// TestBriefEditSubmitCommitsThroughTheEditWriter: a save at the opened
+// revision commits the design canvas with no MoE-Kind, so the run stays
+// unstarted, and lands back on the run page.
+func TestBriefEditSubmitCommitsThroughTheEditWriter(t *testing.T) {
+	root := gitRunRoot(t, "# Fix it\n")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, EditableCanvas: testEditableCanvas})
+	rr := postForm(t, s, "/run/alpha/fix-it/edit", url.Values{"revision": {revisionOf("# Fix it\n")}, "body": {"# Fix it\r\n\r\nSharper.\r\n"}}.Encode())
+	if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/run/alpha/fix-it" {
+		t.Fatalf("want 303 to the run, got %d %q body=%s", rr.Code, rr.Header().Get("Location"), rr.Body.String())
+	}
+	b, err := os.ReadFile(filepath.Join(root, run.ContentPath("alpha", "fix-it", "design")))
+	if err != nil || string(b) != "# Fix it\n\nSharper.\n" {
+		t.Fatalf("canvas = %q, %v", b, err)
+	}
+	if got, want := gittest.Output(t, root, "log", "-1", "--format=%B"), "Edit design for alpha/fix-it\n\nMoE-Run: fix-it\nMoE-Project: alpha\nMoE-Workflow: sdlc\nMoE-Document: design"; got != want {
+		t.Fatalf("commit =\n%s\nwant\n%s", got, want)
 	}
 }
 
-// TestPromoteRefusesMissingRun: a slug that doesn't exist on disk
-// returns 404 from the load step.
-func TestPromoteRefusesMissingRun(t *testing.T) {
-	root := t.TempDir()
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, MoeBin: "/bin/echo"})
+// TestBriefEditSubmitRefusesStaleRevision: a save over a canvas that
+// changed since the form opened is refused (409), nothing is written,
+// and the re-rendered form keeps the operator's text and the revision it
+// opened, so saving again is refused again rather than overwriting the
+// change unseen.
+func TestBriefEditSubmitRefusesStaleRevision(t *testing.T) {
+	root := gitRunRoot(t, "# Fix it\n")
+	gittest.WriteAndCommit(t, root, run.ContentPath("alpha", "fix-it", "design"), "# Fix it\n\nSomeone else.\n", "Edit design for alpha/fix-it")
+	head := gittest.HeadSHA(t, root)
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, EditableCanvas: testEditableCanvas})
+	stale := revisionOf("# Fix it\n")
+	for range 2 {
+		rr := postForm(t, s, "/run/alpha/fix-it/edit", url.Values{"revision": {stale}, "body": {"# Mine\n"}}.Encode())
+		if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "# Mine") ||
+			!strings.Contains(rr.Body.String(), `name="revision" value="`+stale+`"`) {
+			t.Fatalf("stale save: want 409 keeping text and revision, got %d body=%s", rr.Code, rr.Body.String())
+		}
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("stale save committed")
+	}
+}
 
-	req := httptest.NewRequest("POST", "/run/ghost/ghost/promote", strings.NewReader(""))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+// TestBriefEditRefusesOpenSession: a session on the run holds the brief;
+// both the form and the save answer 409 with nothing written.
+func TestBriefEditRefusesOpenSession(t *testing.T) {
+	root := gitRunRoot(t, "# Fix it\n")
+	gittest.Run(t, root, "branch", "session/alpha/fix-it/design")
+	head := gittest.HeadSHA(t, root)
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, EditableCanvas: testEditableCanvas})
 	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, req)
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("want 404, got %d body=%s", rr.Code, rr.Body.String())
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/fix-it/edit", nil))
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("form: want 409, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if strings.Contains(getRunPage(t, s, "/run/alpha/fix-it"), `href="/run/alpha/fix-it/edit"`) {
+		t.Fatal("run page offers Edit with a session open")
+	}
+	rr = postForm(t, s, "/run/alpha/fix-it/edit", url.Values{"revision": {revisionOf("# Fix it\n")}, "body": {"# Mine\n"}}.Encode())
+	if rr.Code != http.StatusConflict || gittest.HeadSHA(t, root) != head {
+		t.Fatalf("save: want 409 and no commit, got %d body=%s", rr.Code, rr.Body.String())
+	}
+}
+
+// TestBriefEditRefusesRunPastDesign: once design has advanced the brief
+// is the run's; the form and the save are refused (409), nothing written.
+func TestBriefEditRefusesRunPastDesign(t *testing.T) {
+	root := gitRunRoot(t, "# Fix it\n")
+	head := gittest.HeadSHA(t, root)
+	past := func(*run.Metadata) (string, error) { return "", fmt.Errorf("%w: past design", runopen.ErrNotCapture) }
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, EditableCanvas: past})
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/fix-it/edit", nil))
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("form: want 409, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	rr = postForm(t, s, "/run/alpha/fix-it/edit", url.Values{"revision": {revisionOf("# Fix it\n")}, "body": {"# Mine\n"}}.Encode())
+	if rr.Code != http.StatusConflict || gittest.HeadSHA(t, root) != head {
+		t.Fatalf("save: want 409 and no commit, got %d body=%s", rr.Code, rr.Body.String())
+	}
+}
+
+// TestEditRefusesOtherWorkflows: a chat run (or any run that is neither
+// an intent nor an unstarted sdlc run) has no edit form.
+func TestEditRefusesOtherWorkflows(t *testing.T) {
+	root := t.TempDir()
+	seedRun(t, root, "alpha", "talk", "chat")
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, EditableCanvas: testEditableCanvas})
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/talk/edit", nil))
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("want 409, got %d body=%s", rr.Code, rr.Body.String())
 	}
 }
 
@@ -1773,6 +1898,16 @@ func newTestServer(t *testing.T, opts Options) *Server {
 	if opts.WorkflowUI == nil {
 		opts.WorkflowUI = testWorkflowUI
 	}
+	// The New run door, on the shape cli/serve.go wires: a parked sdlc
+	// run seeded at design. The brief edit form is opt-in per test
+	// (EditableCanvas: testEditableCanvas), since it adds Edit to every
+	// unstarted sdlc run's bar.
+	if opts.OpenRun == nil {
+		root := opts.Root
+		opts.OpenRun = func(projectID, slug, body string) (*run.Metadata, error) {
+			return runopen.Open(root, projectID, run.Options{ID: slug, Workflow: "sdlc", SeedDocs: map[string]string{"design": body}})
+		}
+	}
 	s, err := New(opts)
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -1796,6 +1931,15 @@ func newTestServer(t *testing.T, opts Options) *Server {
 		_ = s.dropActivity()
 	})
 	return s
+}
+
+// testEditableCanvas stands in for cli's firstStageCanvas: an sdlc
+// run's design canvas, and nothing else.
+func testEditableCanvas(md *run.Metadata) (string, error) {
+	if md.Workflow != "sdlc" {
+		return "", runopen.ErrNotCapture
+	}
+	return "design", nil
 }
 
 // testWorkflowUI is the sdlc slice of the production declarations
@@ -1838,20 +1982,20 @@ func seedProject(t *testing.T, root, id string) {
 	}
 }
 
-func TestIdeaPageRendersCloseAndReopenActions(t *testing.T) {
+func TestIntentPageRendersCloseAndReopenActions(t *testing.T) {
 	root := t.TempDir()
-	seedRun(t, root, "alpha", "my-idea", "idea")
+	seedRun(t, root, "alpha", "my-goal", "intent")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea", nil))
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-goal", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	body := rr.Body.String()
 	for _, want := range []string{
-		`href="/run/alpha/my-idea/edit"`,
-		`<form method="post" action="/run/alpha/my-idea/close"`,
+		`href="/run/alpha/my-goal/edit"`,
+		`<form method="post" action="/run/alpha/my-goal/close"`,
 		`>Close</button>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -1862,20 +2006,20 @@ func TestIdeaPageRendersCloseAndReopenActions(t *testing.T) {
 		t.Errorf("close action should not carry browser confirmation\n%s", body)
 	}
 
-	md, err := run.Load(root, "alpha", "my-idea")
+	md, err := run.Load(root, "alpha", "my-goal")
 	if err != nil {
 		t.Fatal(err)
 	}
 	md.Status = run.StatusClosed
 	writeRunJSON(t, root, md)
 	rr = httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-idea", nil))
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/my-goal", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	body = rr.Body.String()
 	for _, want := range []string{
-		`<form method="post" action="/run/alpha/my-idea/reopen"`,
+		`<form method="post" action="/run/alpha/my-goal/reopen"`,
 		`>Reopen</button>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -1883,44 +2027,23 @@ func TestIdeaPageRendersCloseAndReopenActions(t *testing.T) {
 		}
 	}
 	for _, banned := range []string{
-		`href="/run/alpha/my-idea/edit"`,
-		`href="/run/alpha/my-idea/promote"`,
-		`action="/run/alpha/my-idea/close"`,
+		`href="/run/alpha/my-goal/edit"`,
+		`href="/run/alpha/my-goal/promote"`,
+		`action="/run/alpha/my-goal/close"`,
 	} {
 		if strings.Contains(body, banned) {
-			t.Errorf("closed idea page must not render %q\n%s", banned, body)
+			t.Errorf("closed intent page must not render %q\n%s", banned, body)
 		}
 	}
 }
 
-func TestIdeaCloseRouteClosesAndRedirects(t *testing.T) {
+// TestIntentCloseAndReopenRoutesReturnConflictForStalePosts: a replayed
+// close on a closed intent, or a reopen on an open one, is refused 409.
+func TestIntentCloseAndReopenRoutesReturnConflictForStalePosts(t *testing.T) {
 	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	gittest.Commit(t, root, "seed idea")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	req := httptest.NewRequest("POST", "/run/alpha/my-idea/close", strings.NewReader(""))
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, req)
-	if rr.Code != http.StatusSeeOther {
-		t.Fatalf("want 303, got %d body=%s", rr.Code, rr.Body.String())
-	}
-	if got := rr.Header().Get("Location"); got != "/run/alpha/my-idea" {
-		t.Fatalf("Location=%q", got)
-	}
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if md.Status != run.StatusClosed {
-		t.Fatalf("status=%q, want closed", md.Status)
-	}
-}
-
-func TestIdeaReopenRouteReopensAndRedirects(t *testing.T) {
-	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	md, err := run.Load(root, "alpha", "my-idea")
+	seedRun(t, root, "alpha", "open-goal", "intent")
+	seedRun(t, root, "alpha", "done-goal", "intent")
+	md, err := run.Load(root, "alpha", "done-goal")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1928,44 +2051,12 @@ func TestIdeaReopenRouteReopensAndRedirects(t *testing.T) {
 	if err := run.Save(root, md); err != nil {
 		t.Fatal(err)
 	}
-	gittest.Commit(t, root, "seed closed idea")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-
-	req := httptest.NewRequest("POST", "/run/alpha/my-idea/reopen", strings.NewReader(""))
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, req)
-	if rr.Code != http.StatusSeeOther {
-		t.Fatalf("want 303, got %d body=%s", rr.Code, rr.Body.String())
-	}
-	if got := rr.Header().Get("Location"); got != "/run/alpha/my-idea" {
-		t.Fatalf("Location=%q", got)
-	}
-	md, err = run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if md.Status != run.StatusInProgress {
-		t.Fatalf("status=%q, want in_progress", md.Status)
-	}
-}
-
-func TestIdeaCloseAndReopenRoutesReturnConflictForStalePosts(t *testing.T) {
-	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	md.Status = run.StatusPromoted
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Commit(t, root, "seed promoted idea")
+	gittest.Commit(t, root, "seed intents")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	for _, path := range []string{
-		"/run/alpha/my-idea/close",
-		"/run/alpha/my-idea/reopen",
+		"/run/alpha/done-goal/close",
+		"/run/alpha/open-goal/reopen",
 	} {
 		rr := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", path, strings.NewReader("")))
@@ -1989,7 +2080,7 @@ func newGitServeRoot(t *testing.T) string {
 func TestUndeclaredWorkflowPageRendersNoChips(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "talk", "chat")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, EditableCanvas: testEditableCanvas})
 
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/talk", nil))
@@ -2069,13 +2160,13 @@ func sampleBoardServer(t *testing.T) *Server {
 	t.Helper()
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	seedRun(t, root, "alpha", "my-idea", "idea")
+	seedRun(t, root, "alpha", "tidy-logs", "sdlc")
 	now := time.Now()
 	return newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, Dynamic: true,
 		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
 			return []dash.Row{
 				{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, Control: "handed_off · waiting_for_operator", When: now.Add(-3 * time.Minute)},
-				{Project: "alpha", Run: "my-idea", Workflow: "idea", Bucket: dash.BucketBacklog, When: now.Add(-50 * time.Hour)},
+				{Project: "alpha", Run: "tidy-logs", Workflow: "sdlc", Note: "sdlc:design", Stage: "design", Bucket: dash.BucketBacklog, When: now.Add(-50 * time.Hour)},
 				{Project: "alpha", Run: "done", Workflow: "sdlc", Bucket: dash.BucketCompletedRuns, When: now.Add(-30 * 24 * time.Hour)},
 			}, 1, 1, nil, nil
 		},

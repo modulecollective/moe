@@ -92,7 +92,7 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
-	// A stage that concluded the run itself is moot — the idea is
+	// A stage that concluded the run itself is moot — the work is
 	// already done, the smallest correct diff is no diff — says so with
 	// `{"status":"close"}` on its canvas. Honour the nomination before
 	// anything else here: whatever the ladder would offer next is moot
@@ -147,8 +147,8 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 	next := g.Lookup(stage)
 	if next == nil {
 		// Workflow tracks the stage but the group has no matching
-		// command (idea is the case today). Treat the same as "no
-		// runnable next" — print the stage hint and return.
+		// command. Treat the same as "no runnable next" — print the
+		// stage hint and return.
 		moePrintf(stdout, "next: %s %s (no runnable command)\n", wf.Name, stage)
 		return 0
 	}
@@ -226,9 +226,8 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 // to: every stage up to and including justFinished in the workflow
 // ladder, mapped through the paired command group. An empty justFinished
 // (fresh-run callers) gets an empty slice — no just-read stage to
-// amend. Stages whose command group has no matching verb (idea is the
-// only such case today) are skipped silently so the operator only sees
-// options that actually dispatch.
+// amend. Stages whose command group has no matching verb are skipped
+// silently so the operator only sees options that actually dispatch.
 //
 // Today every workflow's ladder is linear, so "up to" means "appears
 // no later than justFinished in wf.Stages()". A fan-in or fan-out would
@@ -448,7 +447,7 @@ func promptStageNextStage(next *Command, back []*Command, scuttle *Command, root
 	// advance marker satisfies that stage so the next pickup starts at the
 	// successor instead. Gated to sdlc's gates (design→code, code→test,
 	// test→review), where priorCanvas names the stage to mark; other gates
-	// (idea) keep the plain decline.
+	// keep the plain decline.
 	offerAdvance := md.Workflow == "sdlc" && priorCanvas != ""
 	if offerAdvance {
 		opts = append(opts, promptOption{key: 'a', hint: "decline, advance to " + next.Name})

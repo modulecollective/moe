@@ -21,13 +21,15 @@ import (
 const heldPRURL = "https://github.com/owner/repo/pull/75"
 
 // While one of a project's runs has an open PR, the project's other docket
-// entries, runs and ideas alike, wait on it, and as the head it stops the
+// entries, parked runs too, wait on it, and as the head it stops the
 // docket: another project's entry below does not ride. The ride's re-ask
 // gives the same answer. The PR merging releases them.
 func TestOpenPRHoldsItsProjectsDocketEntries(t *testing.T) {
 	root := walkBoard(t)
 	stages := stubOpenSdlcStage(t, nil)
-	seedIdea(t, root, "beta", "spark")
+	if _, err := run.New(root, "beta", parkedRunOptions("spark", "# Spark\n")); err != nil {
+		t.Fatal(err)
+	}
 	trailerstest.SeedRun(t, root, "beta", "dep-fix", sdlcWorkflow, run.StatusPushed)
 	gittest.Run(t, root, "commit", "--allow-empty", "-m", "push: beta/dep-fix\n\n"+
 		trailers.Block{Run: "dep-fix", Project: "beta", Workflow: sdlcWorkflow, PR: heldPRURL}.String())
@@ -110,12 +112,15 @@ func TestHeartbeatOffersADueMechanicalChore(t *testing.T) {
 }
 
 // Every commit a docket ride makes carries MoE-Consent: the drop of a
-// leaving entry, the promote that rewrites the entry, the advance of a
-// stage the operator already passed, and a quota deferral.
+// leaving entry, the advance of a stage the operator already passed, and
+// a quota deferral. A parked run rides from design under its own slug,
+// with no commit of its own.
 func TestEveryDocketRideCommitCarriesConsent(t *testing.T) {
 	root, stages, _ := kickFixture(t)
 	seedGitHubProject(t, root, "beta")
-	seedIdea(t, root, "moe", "spark")
+	if _, err := run.New(root, "moe", parkedRunOptions("spark", "# Spark\n")); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := run.New(root, "beta", run.Options{ID: "done", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# done\n"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -143,14 +148,14 @@ func TestEveryDocketRideCommitCarriesConsent(t *testing.T) {
 		return subjects
 	}
 
-	got := strings.Join(ride(t, "moe/gone\nmoe/spark\n"), "\n")
-	for _, want := range []string{"Docket: drop moe/gone", "Promote idea moe/spark", "Open run moe/spark-"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("drop and promote: no %q in\n%s", want, got)
-		}
+	if got := ride(t, "moe/gone\nmoe/spark\n"); len(got) != 1 || got[0] != "Docket: drop moe/gone" {
+		t.Fatalf("drop: %q", got)
 	}
-	if doc, _ := docket.Read(root); len(doc.Entries) != 1 || !strings.HasPrefix(doc.Entries[0].Slug, "spark") || doc.Entries[0].Slug == "spark" {
-		t.Fatalf("the promote did not rewrite the entry: %q", doc.Body)
+	if doc, _ := docket.Read(root); string(doc.Body) != "moe/spark\n" {
+		t.Fatalf("the parked run's entry changed: %q", doc.Body)
+	}
+	if s := strings.Join(kickStages(*stages), " "); !strings.Contains(s, "spark:design") {
+		t.Fatalf("the parked run did not ride from design: %v", s)
 	}
 	if got := ride(t, "beta/done\n"); len(got) != 1 || !strings.HasPrefix(got[0], "Advance design") {
 		t.Fatalf("advance: %q", got)

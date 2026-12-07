@@ -32,7 +32,7 @@ func TestCommandCatalogClassifiesPublicLeaves(t *testing.T) {
 	if !slices.IsSorted(names) {
 		t.Fatalf("unstable tool order: %v", names)
 	}
-	for _, name := range []string{"read_state", "read_context", "read_journal", "search_history", "read_history", "open_idea", "start_run", "note_run"} {
+	for _, name := range []string{"read_state", "read_context", "read_journal", "search_history", "read_history", "open_run", "start_run", "note_run"} {
 		testTool(catalog, name)
 	}
 	for _, name := range []string{"project_add", "project_remove", "sync", "conversation_worker", "sdlc_shell"} {
@@ -224,7 +224,7 @@ func TestSharedMutationRefusalClassification(t *testing.T) {
 
 func TestRegisteredDomainGuardsUseSharedRefusal(t *testing.T) {
 	root := conversationContextFixture(t)
-	for _, workflow := range []string{"idea", "intent"} {
+	for _, workflow := range []string{"intent"} {
 		if _, err := runopen.Open(root, "tele", run.Options{ID: workflow, Workflow: workflow}); err != nil {
 			t.Fatal(err)
 		}
@@ -240,7 +240,6 @@ func TestRegisteredDomainGuardsUseSharedRefusal(t *testing.T) {
 		{"run_advance", "tele/missing", run.ErrRunNotFound.Error(), canvasReadRequest{"tele", "missing", "design"}},
 		{"chore_skip", "tele/missing", "tele/missing not found", choreTargetRequest{"tele", "missing"}},
 		{"control_finish", "tele/work", runcontrol.ErrHeld.Error(), controlRequest{Project: "tele", Run: "work"}},
-		{"idea_reopen", "tele/idea", runopen.ErrNotReopenableIdea.Error(), runTargetRequest{"tele", "idea"}},
 		{"intent_reopen", "tele/intent", runopen.ErrNotReopenableIntent.Error(), runTargetRequest{"tele", "intent"}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
@@ -261,18 +260,18 @@ func TestRegisteredDomainGuardsUseSharedRefusal(t *testing.T) {
 
 func TestCloseCleanupRefusalReportsTheTerminalEffect(t *testing.T) {
 	root := conversationContextFixture(t)
-	if _, err := runopen.Open(root, "tele", run.Options{ID: "idea", Workflow: "idea"}); err != nil {
+	if _, err := runopen.Open(root, "tele", parkedRunOptions("parked", "# Parked\n")); err != nil {
 		t.Fatal(err)
 	}
 	failure := refusal.Mark(errors.New("resources are still claimed"))
-	tool := closeRunOperation("idea", "Close idea %s/%s", func(string, *run.Metadata, io.Writer, io.Writer) error { return failure })(root)
-	a := conversation.Action{Target: "tele/idea", Arguments: contextRequest(t, runTargetRequest{"tele", "idea"})}
+	tool := closeRunOperation(sdlcWorkflow, "Close sdlc run %s/%s", func(string, *run.Metadata, io.Writer, io.Writer) error { return failure })(root)
+	a := conversation.Action{Target: "tele/parked", Arguments: contextRequest(t, runTargetRequest{"tele", "parked"})}
 	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: "close"}
 	got, err := tool.Apply(t.Context(), a, origin)
 	if err != nil || got.State != "closed" || got.Reference != a.Target || !strings.Contains(got.Detail, failure.Error()) {
 		t.Fatalf("close with cleanup trouble: %+v %v", got, err)
 	}
-	if md := mustLoad(t, root, "tele", "idea"); md.Status != run.StatusClosed {
+	if md := mustLoad(t, root, "tele", "parked"); md.Status != run.StatusClosed {
 		t.Fatalf("close did not persist terminal state: %+v", md)
 	}
 	got, err = tool.Recover(t.Context(), a, origin)

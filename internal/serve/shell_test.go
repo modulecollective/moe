@@ -46,7 +46,7 @@ func TestNavMainListCarriesLoreAndUsage(t *testing.T) {
 	}
 }
 
-// Recents is the twenty newest runs and ideas, open or finished; standing
+// Recents is the twenty newest runs, open or finished; standing
 // registrations (chores, intents) stay off it. While rows remain, a Show
 // more link right after the list asks for twenty more through the page's
 // own URL; View All is gone.
@@ -234,16 +234,16 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 		!strings.Contains(r.Body, "gap: .5rem") || !strings.Contains(r.Body, "align-items: center") || strings.Contains(r.Body, "justify-content:") {
 		t.Errorf("the top bar should start at the left with a half-rem gap: %+v", r)
 	}
-	// The operator asked for the wordmark centred once New idea took the
+	// The operator asked for the wordmark centred once New run took the
 	// bar's right edge (moe/ux-session): equal-width buttons either side,
 	// auto margins on the wordmark.
 	if r, ok := hasSelector(narrow, "html.js .topbar .wordmark"); !ok || !strings.Contains(r.Body, "margin-inline: auto") {
 		t.Errorf("the top bar wordmark should be centred: %+v", r)
 	}
-	// On a phone New idea is the bar's right-edge button, and the Board's
+	// On a phone New run is the bar's right-edge button, and the Board's
 	// own button row goes, so its title stands alone.
 	if _, ok := hasSelector(narrow, ".topbar-new"); !ok {
-		t.Error("the top bar's New idea has no narrow rule")
+		t.Error("the top bar's New run has no narrow rule")
 	}
 	if r, ok := hasSelector(narrow, "html.js .board-actions"); !ok || !strings.Contains(r.Body, "display: none") {
 		t.Errorf("the narrow Board should drop its button row: %+v", r)
@@ -261,7 +261,7 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 		t.Errorf("a row's state word should not wrap: %+v", r)
 	}
 	if _, ok := hasSelector(wide, "html.js .board-actions"); ok {
-		t.Error("the wide Board should keep its New idea button")
+		t.Error("the wide Board should keep its New run button")
 	}
 }
 
@@ -338,8 +338,8 @@ func TestNavHeadWordmarkAndFootRailButton(t *testing.T) {
 	if !strings.Contains(topbar, `<a class="wordmark wordmark-full" href="/"><span class="art">▓▒░</span> MINISTRY OF EVERYTHING <span class="art">░▒▓</span></a>`) {
 		t.Errorf("the top bar should carry the full wordmark: %s", topbar)
 	}
-	if !strings.Contains(topbar, `<a class="icon-btn topbar-new" href="/idea/new" aria-label="New idea"`) {
-		t.Errorf("the top bar should carry New idea: %s", topbar)
+	if !strings.Contains(topbar, `<a class="icon-btn topbar-new" href="/run/new" aria-label="New run"`) {
+		t.Errorf("the top bar should carry New run: %s", topbar)
 	}
 	if strings.Contains(topbar, "> MoE <") || strings.Contains(topbar, "topbar-title") {
 		t.Errorf("the top bar keeps the short wordmark or a page title: %s", topbar)

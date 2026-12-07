@@ -226,16 +226,15 @@ func TestDashClosedRunShowsClosed(t *testing.T) {
 }
 
 // TestDashStaleInProgressRunSurfacesInActive: a 60-day-old in-progress
-// run shows up in ACTIVE, carrying its real age. There is no dormancy
-// filter — stale in-progress work is surfaced for grooming, not hidden.
+// run past design shows up in ACTIVE, carrying its real age. There is no
+// dormancy filter — stale in-progress work is surfaced for grooming, not
+// hidden.
 func TestDashStaleInProgressRunSurfacesInActive(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
 
 	trailerstest.SeedRun(t, root, "tele", "old-one", "sdlc", run.StatusInProgress)
-	trailerstest.CommitTrailer(t, root, "work: update spec",
-		"MoE-Run: old-one\nMoE-Project: tele\nMoE-Document: spec",
-		time.Now().UTC().Add(-60*24*time.Hour))
+	pastDesign(t, root, "tele", "old-one", time.Now().UTC().Add(-60*24*time.Hour))
 
 	if got := runList(t); !strings.HasPrefix(got, "tele/old-one\t") {
 		t.Fatalf("stale in-progress run should be listed as active, got:\n%s", got)
@@ -298,19 +297,20 @@ func TestDashSortsNewestFirstWithinBucket(t *testing.T) {
 	}
 }
 
-func TestDashBacklogShowsCapturedIdeas(t *testing.T) {
+func TestDashBacklogShowsParkedRuns(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
 	trailerstest.SeedProject(t, root, "tele")
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
-	stubEditor(t)
 
-	// Capture two ideas via the CLI so the commit shape comes straight
+	// Capture two runs via the CLI so the commit shape comes straight
 	// from production code paths.
 	for _, slug := range []string{"cross-project-search", "faster-dash-load"} {
-		if code := Run([]string{"idea", "new", "tele/" + slug}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
-			t.Fatalf("setup capture failed for %q", slug)
+		rewriteEditor(t, "# "+slug+"\n\nWorth doing.\n")
+		var errb bytes.Buffer
+		if code := Run([]string{"sdlc", "new", "--seed", "--park", "tele/" + slug}, &bytes.Buffer{}, &errb); code != 0 {
+			t.Fatalf("setup capture failed for %q: %s", slug, errb.String())
 		}
 	}
 
@@ -323,18 +323,16 @@ func TestDashBacklogShowsCapturedIdeas(t *testing.T) {
 			t.Fatalf("backlog missing %q in:\n%+v", want, backlog)
 		}
 	}
-	// Each backlog row carries an `idea:capture` note so the workflow
-	// identity is visible even on the backlog rail; the idea's title is
-	// already its slug, so the note surfaces the stage instead.
+	// A Backlog row is a run: its note names the workflow and the stage
+	// it would start at.
 	for _, r := range backlog {
-		if !strings.Contains(r.Note, "idea:capture") {
-			t.Fatalf("backlog row %s missing `idea:capture` stage note: %q", r.Run, r.Note)
+		if r.Workflow != sdlcWorkflow || !strings.Contains(r.Note, "sdlc:design") {
+			t.Fatalf("backlog row %s: workflow %q note %q", r.Run, r.Workflow, r.Note)
 		}
 	}
-	// Open ideas are the backlog, not runs: the run list leaves them to
-	// `moe idea list`.
-	if out := runList(t, "--all"); out != "" {
-		t.Fatalf("run list carried backlog ideas:\n%s", out)
+	// The run list carries the Backlog after the active runs.
+	if out := runList(t, "--backlog"); len(listLines(out)) != 2 {
+		t.Fatalf("run list --backlog:\n%s", out)
 	}
 }
 
@@ -378,8 +376,10 @@ func TestDashFooterActiveCountsProjectsNotRuns(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
 
-	trailerstest.SeedRun(t, root, "tele", "fix-a", "sdlc", run.StatusInProgress)
-	trailerstest.SeedRun(t, root, "tele", "fix-b", "sdlc", run.StatusInProgress)
+	for _, slug := range []string{"fix-a", "fix-b"} {
+		trailerstest.SeedRun(t, root, "tele", slug, "sdlc", run.StatusInProgress)
+		pastDesign(t, root, "tele", slug, time.Now())
+	}
 
 	snap := gatherBoard(t, root, DashFilter{})
 	if got := bucketRows(snap, dash.BucketActiveRuns); len(got) != 2 {
@@ -390,52 +390,10 @@ func TestDashFooterActiveCountsProjectsNotRuns(t *testing.T) {
 	}
 }
 
-// TestDashPromotedIdeaShowsSuccessorSlug: a promoted idea row gains a
-// " → <slug>" suffix naming the run it was promoted to, sourced from
-// the MoE-Promoted-To trailer. The slug points the operator at the
-// destination run directly; the workflow is already visible once that
-// run shows up in ACTIVE/COMPLETED.
-func TestDashPromotedIdeaShowsSuccessorSlug(t *testing.T) {
-	root := newMoeHome(t)
-	t.Setenv("NO_COLOR", "1")
-
-	trailerstest.SeedRun(t, root, "tele", "search-idea", dash.IdeaWorkflow, run.StatusPromoted)
-	trailerstest.SeedRun(t, root, "tele", "search-impl", "sdlc", run.StatusInProgress)
-	trailerstest.CommitTrailer(t, root, "Promote idea tele/search-idea → tele/search-impl",
-		"MoE-Run: search-idea\nMoE-Project: tele\nMoE-Workflow: idea\nMoE-Promoted-To: tele/search-impl",
-		time.Time{})
-
-	got := runList(t, "--all")
-	if !containsRunRow(got, "tele", "search-idea", "idea:promoted → tele/search-impl") {
-		t.Fatalf("expected 'idea:promoted → tele/search-impl' on the promoted row, got:\n%s", got)
-	}
-}
-
-// TestDashPromotedIdeaMissingTargetFallsBack: when the successor run
-// recorded on the trailer isn't present in the scanned set (deleted,
-// not yet pulled, etc.), the row falls back to the bare
-// "idea:promoted" label — the arrow only appears when we can name the
-// destination run.
-func TestDashPromotedIdeaMissingTargetFallsBack(t *testing.T) {
-	root := newMoeHome(t)
-	t.Setenv("NO_COLOR", "1")
-
-	trailerstest.SeedRun(t, root, "tele", "ghost-idea", dash.IdeaWorkflow, run.StatusPromoted)
-	trailerstest.CommitTrailer(t, root, "Promote idea tele/ghost-idea → tele/never-seeded",
-		"MoE-Run: ghost-idea\nMoE-Project: tele\nMoE-Workflow: idea\nMoE-Promoted-To: tele/never-seeded",
-		time.Time{})
-
-	got := runList(t, "--all")
-	if !containsRunRow(got, "tele", "ghost-idea", "idea:promoted") {
-		t.Fatalf("expected promoted row, got:\n%s", got)
-	}
-	if strings.Contains(got, "→") {
-		t.Fatalf("expected no arrow when destination is missing, got:\n%s", got)
-	}
-}
-
-// Completed promotion pairs keep their own recency slots and inline lineage.
-func TestDashPromotedIdeaKeepsSettledSuccessorFlat(t *testing.T) {
+// TestDashOldIdeaRecords: ideas from before ideas became runs still load.
+// A promoted one is off the board, since the run it became is listed; a
+// closed one is history in COMPLETED.
+func TestDashOldIdeaRecords(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
 
@@ -443,19 +401,15 @@ func TestDashPromotedIdeaKeepsSettledSuccessorFlat(t *testing.T) {
 	trailerstest.SeedRun(t, root, "tele", "search-impl", "sdlc", run.StatusMerged)
 	trailerstest.CommitTrailer(t, root, "Promote idea tele/search-idea → tele/search-impl",
 		"MoE-Run: search-idea\nMoE-Project: tele\nMoE-Workflow: idea\nMoE-Promoted-To: tele/search-impl",
-		time.Now().UTC().Add(-21*24*time.Hour))
-	trailerstest.CommitTrailer(t, root, "push: search-impl merged",
-		"MoE-Run: search-impl\nMoE-Project: tele\nMoE-Merged: deadbeef",
-		time.Now().UTC().Add(-2*time.Hour))
+		time.Time{})
+	trailerstest.SeedRun(t, root, "tele", "dropped-idea", dash.IdeaWorkflow, run.StatusClosed)
 
 	got := runList(t, "--all")
-	if strings.Contains(got, "↳") || !strings.Contains(got, "idea:promoted → tele/search-impl") {
-		t.Fatalf("expected flat rows with inline lineage:\n%s", got)
+	if strings.Contains(got, "tele/search-idea") || !containsRunRow(got, "tele", "search-impl", "sdlc:merged · reopen?") {
+		t.Fatalf("a promoted idea should leave the board to its successor:\n%s", got)
 	}
-	ideaAt := strings.Index(got, "tele/search-idea\t")
-	implAt := strings.Index(got, "tele/search-impl\t")
-	if ideaAt < 0 || implAt < 0 || implAt > ideaAt {
-		t.Fatalf("expected the newer successor first:\n%s", got)
+	if !containsRunRow(got, "tele", "dropped-idea", "idea:closed") {
+		t.Fatalf("a closed idea should read as history:\n%s", got)
 	}
 }
 
@@ -545,7 +499,7 @@ func TestRunListRejectsPositionalArgs(t *testing.T) {
 	if code := Run([]string{"run", "list", "tele"}, &out, &errb); code != 2 {
 		t.Fatalf("exit=%d, want 2", code)
 	}
-	if !strings.Contains(errb.String(), "usage: moe run list [--project <id>] [--workflow <name>] [--all]") {
+	if !strings.Contains(errb.String(), "usage: moe run list [--project <id>] [--workflow <name>] [--backlog|--all]") {
 		t.Fatalf("stderr = %q", errb.String())
 	}
 }

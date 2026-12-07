@@ -13,18 +13,19 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// filing is one piece of work a run depends on or deferred: an idea the
+// filing is one piece of work a run depends on or deferred: a run the
 // run opened (its open commit carries MoE-From-Run naming the run), or a
-// run the run's blocked gate names. The scan resolves it: idea →
-// promoted run → status.
+// run the run's blocked gate names. The scan resolves it to the run doing
+// the work and its status. An idea filed before ideas became runs
+// resolves through its promotion, when it had one.
 type filing struct {
-	// Ref is the `<project>/<id>` of the idea or named run.
+	// Ref is the `<project>/<id>` of the filed or named run.
 	Ref string
-	// Owner is the run doing the work — the promoted run, or the named
-	// run itself. Nil for an idea not yet promoted.
+	// Owner is the run doing the work — the run itself, or an old idea's
+	// promoted run. Nil for an old idea that was never promoted.
 	Owner *run.Metadata
 	// Settled is true once the work can no longer change: the owner merged
-	// or closed, or the idea closed without promotion. Pushed is not
+	// or closed, or an old idea closed without promotion. Pushed is not
 	// settled; a pushed PR is not a landed prerequisite.
 	Settled bool
 	// How is the settling status, `merged` or `closed`.
@@ -44,8 +45,8 @@ func (f filing) Key() string {
 	return f.Ref
 }
 
-// runFilings lists md's filings: the ideas whose open commit names md
-// in MoE-From-Run, then the runs names (a blocked gate's backticked
+// runFilings lists md's filings: the runs whose open commit names md in
+// MoE-From-Run, then the runs names (a blocked gate's backticked
 // tokens, from stageGateSection) identify by `<project>/<slug>` or by a
 // bare slug in md's project. A token that names no run on the board, or
 // names md itself, is not a filing.
@@ -54,9 +55,9 @@ func runFilings(sc *boardScan, md *run.Metadata, names map[string]bool) []filing
 	var refs []string
 	seen := map[string]bool{}
 	var opened []string
-	for idea, from := range sc.idx.FromRun {
+	for filed, from := range sc.idx.FromRun {
 		if from == self {
-			opened = append(opened, idea)
+			opened = append(opened, filed)
 		}
 	}
 	sort.Strings(opened)
@@ -132,10 +133,10 @@ func stageGateSection(root string, md *run.Metadata, stage string) (blocked bool
 	return blocked, names
 }
 
-// namedBy reports whether a gate's tokens name f: the idea's id or its
-// owner's, either bare or with the `<project>/` prefix. A promotion
-// whose slug was dated on collision (`fix` → `fix-2026-11-20`) still
-// matches the slug the gate named, through slugBaseMatches.
+// namedBy reports whether a gate's tokens name f: its id or its owner's,
+// either bare or with the `<project>/` prefix. A slug dated on collision
+// (`fix` → `fix-2026-11-20`, an old idea's promotion or a machine
+// reuse) still matches the slug the gate named, through slugBaseMatches.
 func (f filing) namedBy(names map[string]bool) bool {
 	keys := []string{f.Ref}
 	if f.Owner != nil {
@@ -245,10 +246,10 @@ func filingExitLines(root string, md *run.Metadata, stage string) string {
 				fmt.Fprintf(&b, "  now: %s/%s\n", f.Owner.Project, f.Owner.ID)
 			}
 		default:
-			fmt.Fprintf(&b, "filed: %s (idea)\n", f.Ref)
+			fmt.Fprintf(&b, "filed: %s (open idea; run `moe idea convert`)\n", f.Ref)
 		}
-		// The command names what the docket accepts: the owning run once
-		// the idea is promoted. --before needs this run to be an entry.
+		// The command names what the docket accepts: the owning run.
+		// --before needs this run to be an entry.
 		work, self := f.Ref, md.Project+"/"+md.ID
 		if f.Owner != nil {
 			work = f.Owner.Project + "/" + f.Owner.ID

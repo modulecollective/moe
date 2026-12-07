@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/bureaucracy"
+	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -35,8 +36,14 @@ func init() {
 	g := NewCommandGroup("sdlc", "sdlc workflow")
 	newRun := newRunCommand("sdlc")
 	newRun.CLIOnly = false
-	newRun.Shared = []sharedOperation{openParkedSDLCOperation, startRunOperation, promoteIdeaOperation}
+	newRun.Shared = []sharedOperation{openRunOperation, startRunOperation}
 	g.Register(newRun)
+	g.Register(&Command{Shared: []sharedOperation{sdlcEditOperation},
+		Name:    "edit",
+		Summary: "edit an unstarted run's design canvas in $EDITOR",
+		Run:     runSDLCEdit,
+		argKind: argProjectRun,
+	})
 	g.Register(&Command{Shared: []sharedOperation{singleStageOperation("design")},
 		Name:    "design",
 		Summary: "open an agent session on the run's design document",
@@ -111,6 +118,9 @@ func init() {
 	// run page) on the runs that carry them; they are no longer stages.
 	w.RegisterDoc("code")
 	w.RegisterDoc("test")
+	// A run converted from an idea keeps the transcripts of its earlier
+	// chat under the idea document; they stay readable (log, the web).
+	w.RegisterDoc(dash.IdeaDocID)
 	w.RetireStage("code", "build")
 	w.RetireStage("test", "build")
 	RegisterWorkflow(w)
@@ -534,7 +544,7 @@ const reviewCanvasSkeleton = `# Review
 {"status":"blocked"}
 ` + "```" + `
 
-Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the cascade. When another build round won't clear it, use ` + "`" + `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` + "`" + ` with a short plain-text reason naming this round's blocker or the operator decision. The cascade puts that reason in its question. Non-blocking observations that shape verification can be recorded under Findings while leaving status "ready". Out-of-scope work worth doing later is filed as an idea. A ready gate may also carry ` + "`" + `"serves":"<project>/<intent>"` + "`" + ` naming the one open intent this run serves (the harness links the run; you may update that intent's status.md in the same turn) and ` + "`" + `"chores":["<name>"]` + "`" + ` naming judged chores whose ` + "`" + `when` + "`" + ` this change satisfies (the harness opens them and appends them to the docket).
+Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness, scope, maintainability, or reviewability problem that should stop the cascade. When another build round won't clear it, use ` + "`" + `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` + "`" + ` with a short plain-text reason naming this round's blocker or the operator decision. The cascade puts that reason in its question. Non-blocking observations that shape verification can be recorded under Findings while leaving status "ready". Out-of-scope work worth doing later is filed as a new run. A ready gate may also carry ` + "`" + `"serves":"<project>/<intent>"` + "`" + ` naming the one open intent this run serves (the harness links the run; you may update that intent's status.md in the same turn) and ` + "`" + `"chores":["<name>"]` + "`" + ` naming judged chores whose ` + "`" + `when` + "`" + ` this change satisfies (the harness opens them and appends them to the docket).
 
 ## Findings
 
@@ -554,7 +564,7 @@ Allowed values: "ready" or "blocked". Use "blocked" only for a known correctness
 
 ## Followups filed
 
-(agent fills: one row per idea this run opened — ` + "`slug`" + ` — why it's deferred; or an explicit "None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.")
+(agent fills: one row per run this run filed — ` + "`slug`" + ` — why it's deferred; or an explicit "None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.")
 `
 
 // buildCodeSkeleton seeds content/code.md. Every `## ` section in a

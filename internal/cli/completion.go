@@ -4,7 +4,7 @@ package cli
 //
 //   - `moe __complete <words...>` is the hidden callback the shell shims
 //     invoke on every TAB. It walks the in-memory command registry plus
-//     a handful of value sources (runs, ideas, workspaces) and prints
+//     a handful of value sources (runs, intents, workspaces) and prints
 //     newline-separated candidates. All the intelligence lives here in
 //     Go where it's testable in-process — the shell stays dumb.
 //   - `moe completion <bash|zsh|fish>` prints the static shim the
@@ -42,18 +42,15 @@ const (
 	argNone argKind = iota
 	argProjectRun
 	argWorkspace
-	argIdea
 	argIntent
 )
 
 // flagArgKind maps a value-taking flag to the candidate source for its
-// value. Kept tiny and name-keyed on purpose: it lets the single
-// highest-traffic flag (`--from-idea`) complete its idea slug without
-// exposing every command's FlagSet — the framework-shaped refactor the
-// design ruled out. `--workspace` takes `<project>/<name>`, the shape
-// workspaceCandidates yields.
+// value. Kept tiny and name-keyed on purpose: it lets a flag complete its
+// value without exposing every command's FlagSet — the framework-shaped
+// refactor the design ruled out. `--workspace` takes `<project>/<name>`,
+// the shape workspaceCandidates yields.
 var flagArgKind = map[string]argKind{
-	"--from-idea": argIdea,
 	"--workspace": argWorkspace,
 }
 
@@ -64,7 +61,6 @@ var flagArgKind = map[string]argKind{
 // the partial is the command's first positional. A flag absent here is
 // treated as a bare switch — its successor token is a fresh positional.
 var valueFlags = map[string]bool{
-	"--from-idea": true,
 	"--agent":     true,
 	"--workspace": true,
 	"--to":        true,
@@ -137,7 +133,7 @@ func completeWords(root string, words []string) []string {
 	prior := words[:len(words)-1]
 
 	// 1. Flag-value completion runs ahead of positional resolution: the
-	//    value of `--from-idea` is an idea slug regardless of which
+	//    value of `--workspace` is a workspace regardless of which
 	//    command carries the flag.
 	if cands, handled := completeFlagValue(root, prior, partial); handled {
 		return cands
@@ -181,9 +177,9 @@ func completeWords(root string, words []string) []string {
 // completeFlagValue handles the three token shapes a flag value can
 // arrive in across the supported shells:
 //
-//	--from-idea <partial>     space form: prior ends with the flag
-//	--from-idea=<partial>     single token (zsh, fish)
-//	--from-idea = <partial>   bash splits on '=' into three tokens
+//	--workspace <partial>     space form: prior ends with the flag
+//	--workspace=<partial>     single token (zsh, fish)
+//	--workspace = <partial>   bash splits on '=' into three tokens
 //
 // handled is true when the partial is a flag's value, in which case
 // cands is the (possibly empty) candidate list and the caller must not
@@ -252,8 +248,6 @@ func valueCandidates(root string, k argKind, partial string) []string {
 		return projectRunCandidates(root, partial)
 	case argWorkspace:
 		return workspaceCandidates(root)
-	case argIdea:
-		return ideaCandidates(root, partial)
 	case argIntent:
 		return intentCandidates(root, partial)
 	default:
@@ -261,10 +255,9 @@ func valueCandidates(root string, k argKind, partial string) []string {
 	}
 }
 
-// projectRunCandidates lists matching non-capture runs as `project/run`. Idea
-// runs are excluded — they share the slug shape but are a different
-// token kind (completed via argIdea), and an sdlc verb can't act on
-// one. No status filter: cat, log, and reopen legitimately target
+// projectRunCandidates lists matching non-capture runs as `project/run`.
+// Intents and old idea records are excluded — they share the slug shape
+// but an sdlc verb can't act on one. No status filter: cat, log, and reopen legitimately target
 // closed and merged runs, so hiding them would cost more than the noise
 // of listing them.
 func projectRunCandidates(root, partial string) []string {
@@ -274,32 +267,10 @@ func projectRunCandidates(root, partial string) []string {
 	}
 	out := make([]string, 0, len(mds))
 	for _, md := range mds {
-		// Idea and intent runs share the slug shape but are their own
-		// token kinds (argIdea / argIntent); an sdlc verb can't act on
-		// one, so keep them out of the generic project/run set.
+		// Intents are their own token kind (argIntent) and old ideas are
+		// records; an sdlc verb can't act on either, so keep them out of
+		// the generic project/run set.
 		if md.Workflow == dash.IdeaWorkflow || md.Workflow == dash.IntentWorkflow {
-			continue
-		}
-		out = append(out, md.Project+"/"+md.ID)
-	}
-	return out
-}
-
-// ideaCandidates lists matching open ideas as `project/slug`. Only in-progress
-// ideas are offered: a promoted or closed idea is a dead target for
-// `--from-idea` and `idea edit`, and the live set is what either verb
-// wants.
-func ideaCandidates(root, partial string) []string {
-	mds, err := run.ScanPrefix(root, partial)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, md := range mds {
-		if md.Workflow != dash.IdeaWorkflow {
-			continue
-		}
-		if md.Status != run.StatusInProgress {
 			continue
 		}
 		out = append(out, md.Project+"/"+md.ID)
@@ -311,8 +282,7 @@ func ideaCandidates(root, partial string) []string {
 // intents are offered: edit/close/cat legitimately target a parked
 // intent, and a closed one is a dead target for the write verbs — the
 // live set is what the operator reaches for. (cat also reads closed ones,
-// but the open set is the useful completion default, same call idea's
-// argIdea makes.)
+// but the open set is the useful completion default.)
 func intentCandidates(root, partial string) []string {
 	mds, err := run.ScanPrefix(root, partial)
 	if err != nil {

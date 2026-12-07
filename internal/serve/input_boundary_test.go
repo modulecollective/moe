@@ -19,8 +19,8 @@ import (
 // the HTTP decoding and journal boundary, not just the validators in isolation.
 func TestFormBoundariesRejectHostileValuesWithoutWriting(t *testing.T) {
 	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	gittest.Commit(t, root, "seed idea")
+	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	gittest.Commit(t, root, "seed run")
 	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}

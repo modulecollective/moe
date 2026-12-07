@@ -10,7 +10,7 @@ import (
 )
 
 func registerRunReads(g *CommandGroup) {
-	state := scopedRead("read_state", "Read current project, run, idea, control and question status. Page the results.",
+	state := scopedRead("read_state", "Read current project, run, control and question status. Page the results.",
 		properties{"project": textProperty, "offset": offsetProperty, "limit": limitProperty(100)}, []string{"offset", "limit"},
 		func(ctx context.Context, root string, scope conversation.ReadScope, q stateRequest) (any, error) {
 			state, err := conversationReadState(ctx, root, q)

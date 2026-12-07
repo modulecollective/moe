@@ -19,7 +19,6 @@ import (
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/trailers"
 	"github.com/modulecollective/moe/internal/twin"
@@ -160,7 +159,10 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 				}
 			} else {
 				legacyWorkflow, doc := "idea", "idea"
-				if scenario == "pushed" {
+				// An unconverted idea cannot ride the docket, so the
+				// docket-history scenarios start from what `moe idea
+				// convert` leaves: a parked sdlc run under the slug.
+				if scenario == "pushed" || scenario == "undocketed" || scenario == "unrecorded docket history" {
 					legacyWorkflow, doc = sdlcWorkflow, "design"
 				}
 				if _, err := run.New(root, "moe", run.Options{ID: base, Workflow: legacyWorkflow,
@@ -169,11 +171,7 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 				}
 				switch scenario {
 				case "promoted":
-					p, err := runopen.Promote(root, "moe", base, runopen.PromoteOptions{Workflow: sdlcWorkflow, FirstStage: "design"}, io.Discard, io.Discard)
-					if err != nil || p.MarkErr != nil {
-						t.Fatalf("promote: %+v, %v", p, err)
-					}
-					owner = p.Run.ID
+					owner = legacyPromote(t, root, "moe", base)
 				case "partial promotion", "queued partial promotion", "removed partial promotion":
 					if scenario != "partial promotion" {
 						line := "moe/" + base + ""
@@ -221,6 +219,12 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 				if !strings.Contains(out.String(), "cannot verify chore owner") {
 					t.Fatal(out.String())
 				}
+			case "idea":
+				// An open idea from before ideas became runs is refused
+				// at the docket with the conversion named.
+				if !strings.Contains(out.String(), "moe idea convert") {
+					t.Fatal(out.String())
+				}
 			case "queued", "undocketed", "queued partial promotion", "removed partial promotion":
 			default:
 				want += "moe/" + owner + "\n"
@@ -251,9 +255,11 @@ func TestReviewDocketRemovalSurvivesPromotion(t *testing.T) {
 	const key = "moe/" + slug
 	seedIdea(t, root, "moe", slug)
 	commitReview(t, root, md, `{"status":"ready"}`)
-	reviewChoreCommand(t, "docket", "add", key)
-	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: "+key)
-	reviewChoreCommand(t, "docket", "rm", key)
+	// The idea was docketed and taken off before ideas became runs; an
+	// open idea can no longer be docketed, so the history is written as
+	// the docket verbs wrote it.
+	gittest.WriteAndCommit(t, root, docket.FileName, key+"\n", "Add "+key+" to the docket\n\n"+trailers.Block{DocketAdded: []string{key}}.String())
+	gittest.WriteAndCommit(t, root, docket.FileName, "", "Remove "+key+" from the docket\n\n"+trailers.Block{DocketRemoved: []string{key}}.String())
 	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: "+key)
 
 	checkRetry := func() {
@@ -266,7 +272,7 @@ func TestReviewDocketRemovalSurvivesPromotion(t *testing.T) {
 		}
 	}
 	checkRetry()
-	t.Log(strings.TrimSpace(reviewChoreCommand(t, "sdlc", "new", "--from-idea", key)))
+	legacyPromote(t, root, "moe", slug)
 	idx, err := run.BuildJournalIndex(root)
 	if err != nil || idx.PromotedTo[key] == "" || idx.DocketEvents[key] != trailers.DocketRemoved {
 		t.Fatalf("missing promotion or removal receipt: %v, %v", idx, err)
@@ -387,20 +393,17 @@ func TestReviewChoreOwnershipControls(t *testing.T) {
 	const name = chore.SeedDigitalTwin
 	const key = "moe/" + name
 	root, reviewed := reviewFixture(t)
-	idea, err := run.New(root, "moe", run.Options{ID: name, Workflow: "idea",
-		SeedDocs: map[string]string{"idea": "# Operator seed\n"}})
+	// The operator parked a run under the chore's own name: review adopts
+	// it as the owner rather than opening another.
+	owner, err := run.New(root, "moe", parkedRunOptions(name, "# Operator seed\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	commitReview(t, root, reviewed, `{"status":"ready"}`)
 	applyReviewChores(root, reviewed, io.Discard)
 	expectReviewDocket(t, root, key+"\n")
-	dst, code := promoteDocketIdea(root, docket.Entry{Project: "moe", Slug: idea.ID}, io.Discard, os.Stderr)
-	if code != 0 || dst == "" {
-		t.Fatalf("promote exit %d, destination %q", code, dst)
-	}
+	dst := owner.ID
 	dstKey := "moe/" + dst
-	expectReviewDocket(t, root, dstKey+"\n")
 
 	if got := reviewChoreCommand(t, "chore", "check", key); !strings.Contains(got, "open: "+dstKey) {
 		t.Fatal(got)

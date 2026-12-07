@@ -182,10 +182,10 @@ func TestCaptureEditFormRefusesLinksAndSpecialFiles(t *testing.T) {
 	for _, kind := range []string{"symlink", "fifo"} {
 		t.Run(kind, func(t *testing.T) {
 			root := t.TempDir()
-			seedRun(t, root, "alpha", "my-idea", dash.IdeaWorkflow)
-			plant(t, filepath.Join(root, run.ContentPath("alpha", "my-idea", dash.IdeaDocID)), kind)
+			seedRun(t, root, "alpha", "my-goal", dash.IntentWorkflow)
+			plant(t, filepath.Join(root, run.ContentPath("alpha", "my-goal", dash.IntentDocID)), kind)
 			s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-			rr := getWithin(t, s, "/run/alpha/my-idea/edit")
+			rr := getWithin(t, s, "/run/alpha/my-goal/edit")
 			if rr.Code != http.StatusInternalServerError {
 				t.Fatalf("want 500, got %d body=%s", rr.Code, rr.Body.String())
 			}

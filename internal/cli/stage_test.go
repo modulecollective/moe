@@ -66,7 +66,7 @@ func dirtyTracked(t *testing.T, root string) {
 // build a system prompt, and are exempt by design.
 func TestEmbeddedFragmentsCoverRegisteredStages(t *testing.T) {
 	// `push` is operational (no stage session) and is the last stage
-	// with no fragment: idea and intent both open one via
+	// with no fragment: intent opens one via
 	// `edit --chat`, so their fragments are shipped and covered here.
 	noFragmentStages := map[string]bool{"push": true}
 	for _, wfName := range WorkflowNames() {
@@ -1079,7 +1079,7 @@ func TestSessionDocCwdDistinguishesByDoc(t *testing.T) {
 }
 
 // TestMoeBureaucracySkillCarriesTheFilingPaths pins the materialised
-// skill's two write targets — the idea-canvas path under this project's
+// skill's two write targets — the new run canvas path under this project's
 // runs/ and the bureaucracy's lore/ — and the twin-doc names that
 // trigger the twin section.
 func TestMoeBureaucracySkillCarriesTheFilingPaths(t *testing.T) {
@@ -1096,7 +1096,7 @@ func TestMoeBureaucracySkillCarriesTheFilingPaths(t *testing.T) {
 	got := string(body)
 
 	for _, want := range []string{
-		filepath.Join(root, run.ContentPath("tele", "<slug>", "idea")),
+		filepath.Join(root, run.ContentPath("tele", "<slug>", "design")),
 		filepath.Join(root, "lore") + "\n",
 	} {
 		if !strings.Contains(got, want) {

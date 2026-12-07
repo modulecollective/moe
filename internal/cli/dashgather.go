@@ -10,6 +10,7 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/session"
 )
@@ -84,13 +85,14 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 
 	progressByRun := make(map[string]WorkflowProgress, len(mds))
 	nextByRun := make(map[string]dash.NextDecision, len(mds))
+	designUnsettled := map[string]bool{}
+	owned := map[string]bool{}
 	for _, md := range mds {
-		// Idea and intent are single-stage capture workflows with no
-		// next-stage decision to compute: their standing row is BACKLOG
-		// (ideas) or the INTENTS section, and the extra ACTIVE row an
-		// open `edit --chat` session earns them is built from the session
-		// list, not from a next-stage decision. Skip the workflow lookup
-		// and NextWithIndex entirely.
+		// An intent is a capture with no next-stage decision to compute:
+		// its standing row is the INTENTS section, and the extra ACTIVE row
+		// an open `edit --chat` session earns it is built from the session
+		// list. An idea is an old record with no stages. Skip the workflow
+		// lookup and NextWithIndex entirely.
 		if md.Workflow == dash.IdeaWorkflow || md.Workflow == dash.IntentWorkflow {
 			continue
 		}
@@ -119,6 +121,19 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 			}
 		}
 		nextByRun[md.Project+"/"+md.ID] = dec
+		// Backlog candidates: an sdlc run nobody has started on. The
+		// owner probe is a file read, so only a candidate with no open
+		// session pays it.
+		key := md.Project + "/" + md.ID
+		if md.Workflow == sdlcWorkflow {
+			if settled, _ := rootDesignSettled(root, md, idx); !settled {
+				designUnsettled[key] = true
+				if len(sessionDocsByRun[key]) == 0 {
+					busy, err := runowner.Busy(root, md.Project, md.ID)
+					owned[key] = busy || err != nil
+				}
+			}
+		}
 	}
 	var choreInputs []dash.ChoreInput
 	if filter.WorkflowFilter == "" {
@@ -187,6 +202,8 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		SessionDocsByRun: sessionDocsByRun,
 		SessionWhenByRun: sessionWhenByRun,
 		NextByRun:        nextByRun,
+		DesignUnsettled:  designUnsettled,
+		Owned:            owned,
 		Chores:           choreInputs,
 		Intents:          gatherIntents(root, mds),
 		AwaitingAnswer:   awaitingAnswer,

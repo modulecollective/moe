@@ -17,8 +17,8 @@ import (
 
 // projectdoc_gate.go holds the close-time hygiene gate over the doc
 // trees a stage may write: `projects/<p>/knowledge/` and
-// `projects/<p>/digital-twin/`, the bureaucracy's `lore/`, and the idea
-// canvases a turn files under `projects/*/runs/`.
+// `projects/<p>/digital-twin/`, the bureaucracy's `lore/`, and the new
+// run canvases a turn files under `projects/*/runs/`.
 //
 // Both trees used to be a workflow's deliverable, and each had its
 // structural check welded to that workflow's own session — kb's lint
@@ -38,7 +38,7 @@ import (
 // commit, so a turn that touched neither tree pays nothing, and a turn
 // that touched only one scans only that one.
 //
-// An idea canvas the turn could not open and a misshapen lore entry are
+// A filed canvas the turn could not open and a misshapen lore entry are
 // committed regardless, so nothing the agent wrote is lost; the finding
 // is what sends the agent back to fix it.
 
@@ -62,7 +62,7 @@ type projectDocScanner struct {
 
 // projectDocScanners is the watch list, in the order findings render.
 // The two project trees are the ones projectCommitDirs lets sdlc write;
-// lore/ and the idea canvases are the filings commitFilings carries.
+// lore/ and the new run canvases are the filings commitFilings carries.
 var projectDocScanners = []projectDocScanner{
 	{
 		name:    knowledgeSubdir,
@@ -104,10 +104,10 @@ var projectDocScanners = []projectDocScanner{
 		},
 	},
 	{
-		name: ideaCanvasesScanner,
-		rel:  func(string) string { return "projects/*/runs/*/documents/idea" },
+		name: filingsScanner,
+		rel:  func(string) string { return "projects/*/runs/*/documents/" + filingDoc },
 		// Touched when the commit changed a run directory that has no
-		// run.json: an idea canvas the turn left unopened, or one it moved.
+		// run.json: a canvas the turn left unopened, or one it moved.
 		touches: func(root, _ string, paths []string) bool {
 			for _, p := range paths {
 				if k, ok := runDirOf(p); ok && !hasRunJSON(root, k) {
@@ -116,19 +116,19 @@ var projectDocScanners = []projectDocScanner{
 			}
 			return false
 		},
-		fixHint: "An idea opens from projects/<project>/runs/<slug>/documents/idea/content.md when the project is registered, the slug is lowercase letters, digits and dashes and no run has used it, and the canvas is not empty. Move or fill the canvas, or delete it to withdraw the idea.",
+		fixHint: "A new run opens from projects/<project>/runs/<slug>/documents/design/content.md when the project is registered, the slug is lowercase letters, digits and dashes and no run has used it, and the canvas is not empty. Move or fill the canvas, or delete it to withdraw the filing.",
 		scan: func(root, _ string) (int, string, error) {
-			f, err := scanUnopenedIdeas(root)
+			f, err := scanUnopenedFilings(root)
 			if err != nil {
 				return 0, "", err
 			}
-			return len(f), renderUnopenedIdeas(f), nil
+			return len(f), renderUnopenedFilings(f), nil
 		},
 	},
 }
 
-// ideaCanvasesScanner names the unopened-idea scanner in a touched list.
-const ideaCanvasesScanner = "ideas"
+// filingsScanner names the unopened-filing scanner in a touched list.
+const filingsScanner = "filings"
 
 // touchesUnder is the touches check for a tree at one path: any
 // committed path under it.

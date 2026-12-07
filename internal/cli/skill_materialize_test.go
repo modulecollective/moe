@@ -15,7 +15,7 @@ import (
 // TestMoeBureaucracySkillEmbedded pins the //go:embed wiring. A
 // silently broken embed directive (typo'd path, renamed file) would
 // otherwise degrade to an empty skill body — the skill would land on
-// disk with `{{.IdeaCanvas}}`-style placeholders unsubstituted, and
+// disk with `{{.RunCanvas}}`-style placeholders unsubstituted, and
 // the agent would silently lose its trace-recording guidance.
 func TestMoeBureaucracySkillEmbedded(t *testing.T) {
 	body := moe.MoeBureaucracySkill()
@@ -24,7 +24,7 @@ func TestMoeBureaucracySkillEmbedded(t *testing.T) {
 	}
 	for _, want := range []string{
 		"name: moe-bureaucracy",
-		"{{.IdeaCanvas}}",
+		"{{.RunCanvas}}",
 		"{{.Lore}}",
 		"applies-when:",
 		"discovered-in:",
@@ -55,7 +55,7 @@ func TestMaterializeMoeBureaucracySkillWorkRootCodexOnly(t *testing.T) {
 		t.Fatalf("materialize: %v", err)
 	}
 
-	wantIdea := filepath.Join(root, "projects", "tele", "runs", "<slug>", "documents", "idea", "content.md")
+	wantCanvas := filepath.Join(root, "projects", "tele", "runs", "<slug>", "documents", "design", "content.md")
 	wantLore := filepath.Join(root, "lore")
 
 	path := filepath.Join(root, ".codex", "skills", "moe-bureaucracy", "SKILL.md")
@@ -69,13 +69,13 @@ func TestMaterializeMoeBureaucracySkillWorkRootCodexOnly(t *testing.T) {
 		t.Errorf("missing name: frontmatter:\n%s", got)
 	}
 	// Placeholders substituted, not left as raw template text.
-	for _, raw := range []string{"{{.IdeaCanvas}}", "{{.Lore}}"} {
+	for _, raw := range []string{"{{.RunCanvas}}", "{{.Lore}}"} {
 		if strings.Contains(got, raw) {
 			t.Errorf("placeholder %q left unsubstituted:\n%s", raw, got)
 		}
 	}
 	// Absolute per-run paths land in the body.
-	for _, want := range []string{wantIdea, "  " + wantLore + "\n"} {
+	for _, want := range []string{wantCanvas, "  " + wantLore + "\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing substituted path %q:\n%s", want, got)
 		}
@@ -403,7 +403,6 @@ func TestStageMaterializeSkillsIncludesRex(t *testing.T) {
 	}{
 		{sdlcWorkflow, true},
 		{sdlcWorkflow, false},
-		{"idea", false},
 		{"intent", false},
 		{"pulse", false},
 	} {

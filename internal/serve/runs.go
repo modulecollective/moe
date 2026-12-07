@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"html/template"
@@ -25,13 +26,13 @@ import (
 	"github.com/modulecollective/moe/internal/session"
 )
 
-// slugPattern is the kebab-case shape `moe idea new` accepts. Mirrors
+// slugPattern is the kebab-case shape `moe sdlc new` accepts. Mirrors
 // the validation moe does itself so a bad slug fails at the form rather
 // than at the open. Lowercase letters, digits, and hyphens; must start
 // with a letter or digit.
 var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// splitID parses the single `project/slug` field the new-idea form
+// splitID parses the single `project/slug` field the New run form
 // takes into its two halves, mirroring the CLI's splitProjectRun
 // (internal/cli/args.go): cut on the first slash, reject either half
 // empty. Kept local rather than shared because internal/cli imports
@@ -86,7 +87,7 @@ type runVM struct {
 	// the operator, the answers, and the choice buttons for the one still
 	// open. Zero value renders no section, which is nearly every run.
 	Inputs runInputsVM
-	// Followups are the ideas this run opened, each linked with its
+	// Followups are the runs this run filed, each linked with its
 	// current status. Empty renders no section.
 	Followups []RunFollowup
 	// Work is the work linked to an intent, grouped by state. Empty on
@@ -108,9 +109,9 @@ type reapedVM struct {
 	LogCommand string
 }
 
-// RunFollowup is one idea a run opened: its open commit carries
+// RunFollowup is one run a run filed: its open commit carries
 // MoE-From-Run naming the run. Title is the canvas's first heading, or
-// the slug when it has none; URL and Status are empty when the idea is
+// the slug when it has none; URL and Status are empty when the filing is
 // no longer on disk.
 type RunFollowup struct {
 	Ref    string // <project>/<slug>
@@ -138,7 +139,7 @@ func reapedNotice(md *run.Metadata, now time.Time) *reapedVM {
 	return vm
 }
 
-// runFollowups resolves the ideas the run opened. No callback wired, or
+// runFollowups resolves the runs the run filed. No callback wired, or
 // an error, yields none — same posture as gatherChainState: the section
 // is enrichment and must never break the page.
 func (s *Server) runFollowups(projectID, slug string) []RunFollowup {
@@ -194,8 +195,8 @@ type transcriptLink struct {
 // arrow, so all but the first carry an empty Subject: it is always the
 // hop above, and the arrow already says so.
 type ProvHop struct {
-	// Subject is who the story starts from — "operator", or the run or
-	// idea the chain descends from, qualified "<project>/<slug>". Set on
+	// Subject is who the story starts from — "operator", or the run (or
+	// old idea) the chain descends from, qualified "<project>/<slug>". Set on
 	// the first hop only.
 	Subject    string
 	SubjectURL string
@@ -239,7 +240,7 @@ func (s *Server) gatherProvenance(projectID, slug string) []ProvHop {
 // written, so callers just return.
 //
 // Deliberately not used by the post-mutation error switches
-// (closeCaptureRun, handleIdeaReopen, handleCaptureEditSubmit): those
+// (closeCaptureRun, handleCaptureReopen, handleCaptureEditSubmit): those
 // map errors out of a mutation call and have conflict cases of their
 // own, which this would have to grow knobs for.
 func (s *Server) loadRunOr404(w http.ResponseWriter, projectID, slug, verb string) (*run.Metadata, bool) {
@@ -280,8 +281,8 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request) {
 const closeRunRoute = "POST /run/{project}/{slug}/close"
 
 // handleClose closes a run from the per-run page. It loads the run's
-// metadata and dispatches by workflow: capture runs (idea, intent) flip
-// closed in-process via runopen.CloseCapture (no sandbox);
+// metadata and dispatches by workflow: an intent flips closed
+// in-process via runopen.CloseCapture (no sandbox);
 // everything else
 // routes through the CloseRun callback, which dispatches the full cli
 // close pipeline by the run's own workflow.
@@ -343,30 +344,22 @@ func (s *Server) closeWorkflowRun(w http.ResponseWriter, r *http.Request, projec
 	http.Redirect(w, r, "/run/"+projectID+"/"+slug, http.StatusSeeOther)
 }
 
-// handleCaptureReopen reopens a closed idea or intent, dispatching on
-// the run's own workflow so each keeps its CLI verb's guards.
+// handleCaptureReopen reopens a closed intent with its CLI verb's
+// guards.
 func (s *Server) handleCaptureReopen(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	id := projectID + "/" + slug
 
-	md, ok := s.loadRunOr404(w, projectID, slug, "reopen")
-	if !ok {
-		return
-	}
-	reopen, noun := runopen.ReopenIdea, "idea"
-	if md.Workflow == dash.IntentWorkflow {
-		reopen, noun = runopen.ReopenIntent, "intent"
-	}
-	if err := reopen(s.opts.Root, projectID, slug); err != nil {
+	if err := runopen.ReopenIntent(s.opts.Root, projectID, slug); err != nil {
 		switch {
 		case errors.Is(err, run.ErrRunNotFound):
 			http.Error(w, "no such run: "+id, http.StatusNotFound)
-		case errors.Is(err, runopen.ErrNotReopenableIdea), errors.Is(err, runopen.ErrNotReopenableIntent):
-			http.Error(w, "reopen "+noun+": "+err.Error(), http.StatusConflict)
+		case errors.Is(err, runopen.ErrNotReopenableIntent):
+			http.Error(w, "reopen intent: "+err.Error(), http.StatusConflict)
 		default:
-			s.logf("reopen %s %s: %v", noun, id, err)
-			http.Error(w, "reopen "+noun+": "+err.Error(), http.StatusInternalServerError)
+			s.logf("reopen intent %s: %v", id, err)
+			http.Error(w, "reopen intent: "+err.Error(), http.StatusInternalServerError)
 		}
 		return
 	}
@@ -647,7 +640,7 @@ func (s *Server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) 
 // Only stages whose content.md actually exists are surfaced.
 //
 // The bodies ride along because on the run page the canvas is what you
-// came to read — for an idea it is the whole run. The template renders
+// came to read — for a parked run it is the whole run. The template renders
 // each as a disclosure and opens the ladder-last one: the stage the run
 // is at or just finished.
 //
@@ -797,7 +790,7 @@ func (s *Server) listProjectIDs() ([]string, error) {
 }
 
 // requireKnownProject rejects a project id that isn't in the registered
-// set, mirroring the CLI's requireProject (internal/cli/idea.go) so the
+// set, mirroring the CLI's requireProject (internal/cli/capture.go) so the
 // web forms fail the same way the CLI does. The dropdown the forms used
 // to carry made an unknown project unreachable; a free-text field
 // doesn't, so the check moves server-side — catching it here yields a
@@ -814,12 +807,12 @@ func (s *Server) requireKnownProject(projectID string) error {
 	return nil
 }
 
-// newCaptureVM backs the new-capture form for both kinds. Projects are
-// gathered from disk at request time; there are no workspace / agent
-// dropdowns because capture runs don't host a PTY session and have no
-// workspace binding. Kind is the capture's workflow (idea|intent), so
-// the page's chrome, form action and submit verb follow the door the
-// operator came in through — including on an error re-render.
+// newCaptureVM backs the shared form behind New run and new intent.
+// Projects are gathered from disk at request time; there are no
+// workspace / agent dropdowns because opening starts no session. Kind is
+// the door ("run" or "intent"), so the page's chrome, form action and
+// submit verb follow the door the operator came in through — including
+// on an error re-render.
 type newCaptureVM struct {
 	Projects    []string
 	Kind        string
@@ -848,11 +841,11 @@ func (s *Server) handleNewCaptureForm(w http.ResponseWriter, r *http.Request, ki
 }
 
 func (s *Server) renderCaptureForm(w http.ResponseWriter, r *http.Request, vm newCaptureVM) {
-	meta := pageMeta{Title: "New idea", Current: "new"}
+	meta := pageMeta{Title: "New run", Current: "new"}
 	if vm.Kind == dash.IntentWorkflow {
 		meta = pageMeta{Title: "New intent", Current: "board"}
 	}
-	s.renderPage(w, r, "new_idea.html", meta, vm)
+	s.renderPage(w, r, "new_capture.html", meta, vm)
 }
 
 // handleNewCaptureSubmit validates the form and opens a capture run
@@ -862,8 +855,8 @@ func (s *Server) renderCaptureForm(w http.ResponseWriter, r *http.Request, vm ne
 //
 // Body is taken verbatim with CRLF normalised to LF (browsers send
 // \r\n in textarea bodies; canvases live on disk as LF). An empty body
-// falls back to "# {slug}\n", matching the CLI stubs
-// (internal/cli/idea.go, internal/cli/intent.go).
+// falls back to "# {slug}\n" for an intent, matching `moe intent new`;
+// a run's brief must say something, as `moe sdlc new --seed` requires.
 func (s *Server) handleNewCaptureSubmit(w http.ResponseWriter, r *http.Request, kind, docID string) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form: "+err.Error(), http.StatusBadRequest)
@@ -889,15 +882,28 @@ func (s *Server) handleNewCaptureSubmit(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	seed := body
-	if seed == "" {
-		seed = "# " + slug + "\n"
+	var md *run.Metadata
+	if kind == newRunKind {
+		if strings.TrimSpace(body) == "" || strings.TrimSpace(body) == "# "+slug {
+			fail("brief: say what the run is for")
+			return
+		}
+		if s.opts.OpenRun == nil {
+			http.Error(w, "new run not configured (Options.OpenRun is nil)", http.StatusInternalServerError)
+			return
+		}
+		md, err = s.opts.OpenRun(projectID, slug, body)
+	} else {
+		seed := body
+		if seed == "" {
+			seed = "# " + slug + "\n"
+		}
+		md, err = runopen.Open(s.opts.Root, projectID, run.Options{
+			ID:       slug,
+			Workflow: kind,
+			SeedDocs: map[string]string{docID: seed},
+		})
 	}
-	md, err := runopen.Open(s.opts.Root, projectID, run.Options{
-		ID:       slug,
-		Workflow: kind,
-		SeedDocs: map[string]string{docID: seed},
-	})
 	if err != nil {
 		fail("open: " + err.Error())
 		return
@@ -907,7 +913,7 @@ func (s *Server) handleNewCaptureSubmit(w http.ResponseWriter, r *http.Request, 
 
 // renderCaptureFormError re-renders the form at 422 with the banner.
 // The kind rides through so a failed intent submit lands back on the
-// intent form, not the idea one.
+// intent form, not the New run one.
 func (s *Server) renderCaptureFormError(w http.ResponseWriter, r *http.Request, kind, id, body, msg string) {
 	vm, err := s.gatherNewCaptureVM(kind)
 	if err != nil {
@@ -929,10 +935,12 @@ func (s *Server) gatherNewCaptureVM(kind string) (newCaptureVM, error) {
 	return newCaptureVM{Projects: projectIDs, Kind: kind}, nil
 }
 
-// editCaptureVM backs the per-capture edit page (GET
-// /run/{p}/{s}/edit) for both ideas and intents. Body is the current
-// canvas content (seeded into the textarea); a missing file falls back
-// to empty and the operator can save into it. Kind is the capture's
+// editCaptureVM backs the edit page (GET /run/{p}/{s}/edit) for an
+// intent and for an unstarted run's first-stage canvas. Body is the
+// current canvas content (seeded into the textarea); a missing file
+// falls back to empty and the operator can save into it. Revision is the
+// canvas revision the form opened, so a save over someone else's lands
+// as a refusal rather than a silent overwrite. Kind is the run's
 // workflow, so the page's chrome says "edit intent" on an intent.
 // ErrorBanner is populated on POST validation failure.
 type editCaptureVM struct {
@@ -940,12 +948,37 @@ type editCaptureVM struct {
 	Slug        string
 	Kind        string
 	Body        string
+	Revision    string
 	ErrorBanner string
 }
 
-// handleCaptureEditForm renders the textarea seeded with the capture's
-// canvas. 404 when the run is missing, 409 when it isn't an in-progress
-// capture — the submit below re-derives both.
+// editableDoc is the document the edit form writes on md, under the
+// conditions the edit writer re-checks under the lock: an in-progress
+// intent's canvas, or a staged run's first-stage canvas while that stage
+// has not advanced and no session reserves the run.
+func (s *Server) editableDoc(md *run.Metadata) (string, error) {
+	if md.Status != run.StatusInProgress {
+		return "", runopen.ErrNotCapture
+	}
+	if docID, ok := dash.CaptureDocID(md.Workflow); ok {
+		return docID, nil
+	}
+	if s.opts.EditableCanvas == nil {
+		return "", runopen.ErrNotCapture
+	}
+	docID, err := s.opts.EditableCanvas(md)
+	if err != nil {
+		return "", err
+	}
+	if err := session.RequireUnreserved(s.opts.Root, md.Project, md.ID); err != nil {
+		return "", err
+	}
+	return docID, nil
+}
+
+// handleCaptureEditForm renders the textarea seeded with the canvas.
+// 404 when the run is missing, 409 when its canvas is not open to an
+// edit — the submit below re-derives both.
 func (s *Server) handleCaptureEditForm(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
@@ -955,11 +988,9 @@ func (s *Server) handleCaptureEditForm(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	docID, ok := dash.CaptureDocID(md.Workflow)
-	if !ok || md.Status != run.StatusInProgress {
-		http.Error(w,
-			"run "+id+" is not an editable capture (workflow="+md.Workflow+", status="+md.Status+")",
-			http.StatusConflict)
+	docID, err := s.editableDoc(md)
+	if err != nil {
+		http.Error(w, "run "+id+" is not editable here: "+err.Error(), http.StatusConflict)
 		return
 	}
 
@@ -970,18 +1001,19 @@ func (s *Server) handleCaptureEditForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderCaptureEdit(w, r, editCaptureVM{
-		Project: projectID,
-		Slug:    slug,
-		Kind:    md.Workflow,
-		Body:    string(body),
+		Project:  projectID,
+		Slug:     slug,
+		Kind:     md.Workflow,
+		Body:     string(body),
+		Revision: fmt.Sprintf("%x", sha256.Sum256(body)),
 	})
 }
 
-// handleCaptureEditSubmit writes the textarea body to the capture's
-// canvas and commits with the trailers the matching CLI edit verb
-// produces. CRLF is normalised to LF (mirrors handleNewCaptureSubmit).
-// Defends against a replayed POST landing on a now-terminal capture by
-// re-checking the gate inside runopen.EditCapture.
+// handleCaptureEditSubmit writes the textarea body to the canvas through
+// the one edit writer the CLI uses, against the revision the form
+// opened. CRLF is normalised to LF (mirrors handleNewCaptureSubmit). A
+// replayed POST landing on a run that has moved on is refused by the
+// writer's own checks under the lock.
 func (s *Server) handleCaptureEditSubmit(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
@@ -992,48 +1024,62 @@ func (s *Server) handleCaptureEditSubmit(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	body := strings.ReplaceAll(r.FormValue("body"), "\r\n", "\n")
+	revision := r.FormValue("revision")
 
-	err := runopen.EditCapture(s.opts.Root, projectID, slug, body)
+	err := runopen.EditCanvas(s.opts.Root, projectID, slug, runopen.Edit{
+		Revision: revision, Body: body, FirstStage: s.opts.EditableCanvas,
+	})
 	switch {
 	case errors.Is(err, run.ErrRunNotFound):
 		http.Error(w, "no such run: "+id, http.StatusNotFound)
 		return
 	case errors.Is(err, runopen.ErrNotCapture):
 		http.Error(w,
-			"run "+id+" is not an editable capture",
+			"run "+id+" is not editable here",
 			http.StatusConflict)
+		return
+	case isSessionConflict(err):
+		http.Error(w, "edit: "+err.Error(), http.StatusConflict)
+		return
+	case errors.Is(err, runopen.ErrCaptureChanged):
+		// The re-render keeps the revision the form opened, so saving
+		// again is refused again: the operator reloads to see the change
+		// rather than overwriting it unseen.
+		s.renderCaptureEditError(w, r, projectID, slug, body, revision, http.StatusConflict,
+			"The canvas changed since this form opened. Copy your text, then reload the form to see the change.")
 		return
 	case errors.Is(err, run.ErrNothingToCommit):
 		// No-op edit — body matched on-disk content. Treat as success;
 		// the operator wanted to land their text and it's there.
 	case err != nil:
-		s.renderCaptureEditError(w, r, projectID, slug, body, "edit: "+err.Error())
+		s.renderCaptureEditError(w, r, projectID, slug, body, revision, http.StatusUnprocessableEntity, "edit: "+err.Error())
 		return
 	}
 	http.Redirect(w, r, "/run/"+projectID+"/"+slug, http.StatusSeeOther)
 }
 
-// renderCaptureEditError re-renders the edit page with the operator's
-// unsaved body and a banner. It re-loads the run only for the Kind
+// renderCaptureEditError re-renders the edit page at status with the
+// operator's unsaved body, the revision the form opened, and a banner. It re-loads the run only for the Kind
 // label — the happy path never pays for this — and leaves Kind empty
 // if the load fails, which the template falls back on.
-func (s *Server) renderCaptureEditError(w http.ResponseWriter, r *http.Request, projectID, slug, body, msg string) {
+func (s *Server) renderCaptureEditError(w http.ResponseWriter, r *http.Request, projectID, slug, body, revision string, status int, msg string) {
 	kind := ""
 	if md, err := run.Load(s.opts.Root, projectID, slug); err == nil {
 		kind = md.Workflow
 	}
-	w.WriteHeader(http.StatusUnprocessableEntity)
+	w.WriteHeader(status)
 	s.renderCaptureEdit(w, r, editCaptureVM{
 		Project:     projectID,
 		Slug:        slug,
 		Kind:        kind,
 		Body:        body,
+		Revision:    revision,
 		ErrorBanner: msg,
 	})
 }
 
 func (s *Server) renderCaptureEdit(w http.ResponseWriter, r *http.Request, vm editCaptureVM) {
-	s.renderPage(w, r, "edit_idea.html", pageMeta{Title: "Edit " + vm.Project + "/" + vm.Slug, Current: "project:" + vm.Project, Crumbs: []crumb{
+	s.renderPage(w, r, "edit_capture.html", pageMeta{Title: "Edit " + vm.Project + "/" + vm.Slug, Current: "project:" + vm.Project, Crumbs: []crumb{
 		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
 		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, {Label: "Edit"},
 	}}, vm)

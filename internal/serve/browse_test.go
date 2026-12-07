@@ -477,7 +477,7 @@ func TestIntentsAndChoresMoveToTheProjectHub(t *testing.T) {
 	for _, path := range []string{"/projects/alpha", "/projects/alpha?live=1"} {
 		body := getBody(t, s, path)
 		assertInOrder(t, path, body, `<section id="intents"`, "ship-faster", `<section id="chores"`, "readme-refresh", `<section id="active"`, "fix-it", `<section id="backlog"`)
-		assertInOrder(t, path+" capture actions", body, `href="/intent/new?project=alpha"`, `href="/projects/alpha/chores/new"`, `href="/idea/new?project=alpha"`)
+		assertInOrder(t, path+" capture actions", body, `href="/intent/new?project=alpha"`, `href="/projects/alpha/chores/new"`, `href="/run/new?project=alpha"`)
 	}
 }
 

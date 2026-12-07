@@ -18,8 +18,7 @@ import (
 // `moe intent` parks a goal on a project: a short statement of where the
 // project is going, or of an outcome larger than one run, kept open
 // until it is done or stops being relevant. Intents are just runs in a
-// dedicated single-stage workflow (dash.IntentWorkflow, dash.IntentDocID),
-// the same shape as ideas.
+// dedicated single-stage workflow (dash.IntentWorkflow, dash.IntentDocID).
 //
 // The operator writes the direction, and the canvas is theirs whole.
 // Review keeps the rest: status.md beside run.json (run.StatusPath),
@@ -77,8 +76,7 @@ func init() {
 	})
 	// `edit --chat` mints a durable session on the intent document, so
 	// the transcript needs a reader — without one the sessions this
-	// feature creates would be unreadable, the dead surface the removed
-	// idea-chat path left behind.
+	// feature creates would be unreadable.
 	g.Register(&Command{Shared: []sharedOperation{logReadOperation(dash.IntentWorkflow, dash.IntentDocID)},
 		Name:    "log",
 		Summary: "render an intent's agent transcript",
@@ -91,7 +89,7 @@ func init() {
 	// resolver's wf.Stages() all resolve it. The single stage name
 	// `intent` lives in the DAG without a matching `moe intent intent`
 	// verb — operator-facing verbs (new/edit/close/list/cat) are group
-	// subcommands above, same shape as idea.
+	// subcommands above.
 	w := NewWorkflow(dash.IntentWorkflow)
 	w.RegisterStage(dash.IntentDocID)
 	RegisterWorkflow(w)
@@ -100,8 +98,7 @@ func init() {
 // runIntentClose closes an intent (satisfied or abandoned). Delegates to
 // the shared close handler in close.go; intents keep the short `Close
 // intent <p>/<r>` subject and the capture-workflow close path (clean-tree
-// gate, canvas-empty exemption) — the same path
-// idea close rides.
+// gate, canvas-empty exemption).
 func runIntentClose(args []string, stdout, stderr io.Writer) int {
 	return runClose(dash.IntentWorkflow, "Close intent %s/%s", nil, args, stdout, stderr)
 }

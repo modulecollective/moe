@@ -10,23 +10,23 @@ func TestBlockEmpty(t *testing.T) {
 
 func TestBlockCanonicalOrderAllFields(t *testing.T) {
 	b := Block{
-		Run:           "r",
-		Project:       "p",
-		Workflow:      "w",
-		Document:      "d",
-		Kind:          "turn",
-		Session:       "s",
-		TimedOut:      "3h0m0s",
-		PR:            "pr",
-		Merged:        "m",
-		Closed:        "c",
-		PromotedTo:    "pt",
-		FromRun:       "fr",
-		Idea:          "i",
-		IdeaMovedFrom: "imf",
-		ReopenOf:      "ro",
-		SpawnedBy:     "sb",
-		Consent:       "dynamic",
+		Run:        "r",
+		Project:    "p",
+		Workflow:   "w",
+		Document:   "d",
+		Kind:       "turn",
+		Session:    "s",
+		TimedOut:   "3h0m0s",
+		PR:         "pr",
+		Merged:     "m",
+		Closed:     "c",
+		PromotedTo: "pt",
+		FromRun:    "fr",
+		Idea:       "i",
+		MovedFrom:  "imf",
+		ReopenOf:   "ro",
+		SpawnedBy:  "sb",
+		Consent:    "dynamic",
 	}
 	want := "MoE-Run: r\n" +
 		"MoE-Project: p\n" +
@@ -41,7 +41,7 @@ func TestBlockCanonicalOrderAllFields(t *testing.T) {
 		"MoE-Promoted-To: pt\n" +
 		"MoE-From-Run: fr\n" +
 		"MoE-Idea: i\n" +
-		"MoE-Idea-Moved-From: imf\n" +
+		"MoE-Moved-From: imf\n" +
 		"MoE-Reopen-Of: ro\n" +
 		"MoE-Spawned-By: sb\n" +
 		"MoE-Consent: dynamic\n"

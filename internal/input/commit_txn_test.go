@@ -104,7 +104,7 @@ func requireInputOnlyCommit(t *testing.T, root, head, rel string) {
 }
 
 func TestInputCommitSuccessPreservesUnrelatedStaging(t *testing.T) {
-	for _, verb := range []string{"add", "ask", "answer", "delivered", "carry"} {
+	for _, verb := range []string{"add", "ask", "answer", "delivered"} {
 		for _, state := range []string{"absent", "tracked"} {
 			if state == "absent" && (verb == "answer" || verb == "delivered") {
 				continue
@@ -120,10 +120,6 @@ func TestInputCommitSuccessPreservesUnrelatedStaging(t *testing.T) {
 						before.Notes[0] = Entry{ID: 1, AskedBy: "moe/pulse-one", Question: "Which store?"}
 					}
 					commitRecord(t, root, "destination", before, "seed input")
-				}
-				if verb == "carry" {
-					seedRun(t, root, "source")
-					add(t, root, "source", "source HEAD")
 				}
 				foreign := stageUnrelatedInputWork(t, root)
 				src := Path("moe", "source")
@@ -151,14 +147,6 @@ func TestInputCommitSuccessPreservesUnrelatedStaging(t *testing.T) {
 					err = MarkDelivered(root, "moe", "destination", "code", []int{1}, "dynamic")
 					want.Notes[0].DeliveredTo = "code"
 					trailer = "MoE-Input-Delivered: moe/destination#1 code"
-				case "carry":
-					var n int
-					n, err = Carry(root, "moe", "source", "moe", "destination", "dynamic")
-					if err == nil && n != 1 {
-						t.Fatalf("carried %d entries, want 1", n)
-					}
-					want.Notes = append(want.Notes, Entry{ID: id, Text: "source HEAD"})
-					trailer = "Carry moe/source#1 → " + ref
 				}
 				if err != nil {
 					t.Fatal(err)
@@ -202,7 +190,7 @@ func requireRejectedCommit(t *testing.T, err error) {
 // Every writer must restore before returning failure and retry without
 // consuming unrelated staging left in place across both attempts.
 func TestInputCommitFailureRestoresAllWriters(t *testing.T) {
-	for _, verb := range []string{"add", "ask", "answer", "delivered", "carry"} {
+	for _, verb := range []string{"add", "ask", "answer", "delivered"} {
 		t.Run(verb, func(t *testing.T) {
 			root := seedRoot(t)
 			seedRun(t, root, "destination")
@@ -233,11 +221,8 @@ func TestInputCommitFailureRestoresAllWriters(t *testing.T) {
 				case "answer":
 					_, err := Add(root, "moe", "destination", "sqlite")
 					return err
-				case "delivered":
-					return MarkDelivered(root, "moe", "destination", "code", []int{1}, "")
 				default:
-					_, err := Carry(root, "moe", "source", "moe", "destination", "")
-					return err
+					return MarkDelivered(root, "moe", "destination", "code", []int{1}, "")
 				}
 			}
 			err := mutate()
@@ -428,11 +413,6 @@ func TestInputNothingToCommitRemainsNoOp(t *testing.T) {
 	}
 	if err := MarkDelivered(root, "moe", "source", "code", []int{1}, ""); err != nil {
 		t.Fatalf("already delivered = %v", err)
-	}
-	for _, source := range []string{"no-record", "source"} {
-		if n, err := Carry(root, "moe", source, "moe", "destination", ""); err != nil || n != 0 {
-			t.Fatalf("no-op carry from %s = %d, %v", source, n, err)
-		}
 	}
 	if gittest.HeadSHA(t, root) != head {
 		t.Fatal("no-op moved HEAD")

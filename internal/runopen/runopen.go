@@ -6,18 +6,15 @@
 // Two callers today:
 //
 //   - `moe sdlc new` (and other workflows' `new` facade) — uses Open
-//     directly, and Promote when --from-idea is set. The thin verb
-//     wrapper still parses flags, prints `opened run …`, and falls
-//     through to promptNextStage.
+//     directly. The thin verb wrapper still parses flags, prints
+//     `opened run …`, and falls through to promptNextStage.
 //
-//   - `moe serve` — calls Open / Promote from its HTTP handlers, then
-//     spawns `moe sdlc design <p>/<slug>` to host the agent session.
-//     Knowing the slug synchronously is what lets serve drop the
-//     `:promoting` placeholder + `opened run …` regex it used before.
+//   - `moe serve` — calls Open from its HTTP handlers. Knowing the slug
+//     synchronously is what lets serve land on the new run's page.
 //
-// Open, Promote, CloseCapture, Reopen, and ReopenIdea take the repolock
-// around their mutations so concurrent invocations do not clobber
-// each other.s git index.
+// Open, Edit, CloseCapture and Reopen take the repolock around their
+// mutations so concurrent invocations do not clobber each other's git
+// index.
 package runopen
 
 import (
@@ -25,9 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -36,7 +31,6 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
-	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
@@ -46,24 +40,19 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// ErrNotCapture is returned when the slug names a run that is not an
-// in-progress capture (idea or intent) — either a staged workflow, or
-// a capture that has already been promoted/closed. Defence in depth:
-// serve handlers gate on the same check before rendering actions, and
-// this catches replayed POSTs landing on a now-terminal capture.
-var ErrNotCapture = errors.New("runopen: not an in-progress capture (workflow not idea/intent, or status!=in_progress)")
-
-// ErrNotReopenableIdea is returned by ReopenIdea when the slug is not
-// an idea that can be flipped back to in_progress. The wrapped error
-// text names the specific status or destination-state problem.
-var ErrNotReopenableIdea = errors.New("runopen: not a reopenable idea")
+// ErrNotCapture is returned when the slug names a run whose canvas is
+// not open to an operator edit or close: not an in-progress intent, or an
+// sdlc run past its first stage. Defence in depth: serve handlers gate on
+// the same check before rendering actions, and this catches replayed
+// POSTs landing on a run that has moved on.
+var ErrNotCapture = errors.New("runopen: not an editable canvas (an in-progress intent, or an in-progress run before its first stage advances)")
 
 // ErrNotReopenableIntent is returned by ReopenIntent when the slug is
 // not a closed intent.
 var ErrNotReopenableIntent = errors.New("runopen: not a reopenable intent")
 
 // NotClosableError reports a close refused because of the run's current
-// state — a non-idea run that is pushed, already terminal, or of a
+// state — a staged run that is pushed, already terminal, or of a
 // different workflow — rather than an internal failure (the
 // canvas-empty gate, a dirty tree, a commit error). The sdlc-side peer
 // of ErrNotCapture.
@@ -78,38 +67,6 @@ var ErrNotReopenableIntent = errors.New("runopen: not a reopenable intent")
 type NotClosableError struct{ Reason string }
 
 func (e *NotClosableError) Error() string { return e.Reason }
-
-// PromoteOptions configures Promote. The destination run's workflow,
-// workspace, and agent are caller-provided; the first-stage doc id is
-// where the source idea's canvas lands as a seed.
-type PromoteOptions struct {
-	Workflow   string // destination workflow (e.g. "sdlc")
-	FirstStage string // destination workflow's first-stage doc id (gets the seeded idea canvas)
-	Workspace  string // optional workspace binding for the destination
-	Agent      string // optional agent override persisted to run.json
-	SpawnedBy  string // optional qualified machine spawner persisted to metadata + trailer
-	// Consent is the MoE-Consent value for the destination's open
-	// commit. Set by machine callers alongside SpawnedBy (the two travel
-	// together — a promote the machine made); empty for the operator's
-	// `moe idea promote`, which stamps no consent trailer at all.
-	Consent string
-	// DocketRides reports whether the docket rides the destination
-	// workflow. A docketed idea's entry passes to the destination in the
-	// promote mark commit when it does, and is dropped when it does not.
-	DocketRides bool
-}
-
-// Promoted is Promote's result. Run is the destination run's
-// metadata. MarkErr is non-nil when the destination opened but the
-// source idea's status bump (or its commit) failed, or an origin-aware input
-// carry failed; the caller should
-// surface this as a warning, not a fatal — the destination is fully
-// open and carries a MoE-Idea trailer pointing back, so the
-// transition stays greppable.
-type Promoted struct {
-	Run     *run.Metadata
-	MarkErr error
-}
 
 // Open opens a fresh run under repolock and races the open commit to
 // origin. opts.Workflow must be set; opts.ID names the slug (collisions
@@ -167,177 +124,16 @@ func OpenWithOrigin(root, projectID string, opts run.Options, origin *actionorig
 	return md, nil
 }
 
-// Promote opens a destination run seeded from an idea, then marks the
-// source idea promoted in a separate commit (and carries its
-// undelivered operator input in a third, when it has any). One commit
-// per event keeps git history honest.
-//
-// Fails loud if ideaSlug doesn't name an in-progress idea run in
-// projectID. Once the destination opens, a markIdeaPromoted failure
-// is recorded on Promoted.MarkErr rather than rolled back — the
-// destination's MoE-Idea trailer still records the source, so the
-// promotion stays greppable, and the operator can re-mark the idea
-// by hand if needed.
-func Promote(root, projectID, ideaSlug string, opts PromoteOptions, stdout, stderr io.Writer) (Promoted, error) {
-	if opts.Workflow == "" {
-		return Promoted{}, errors.New("runopen: PromoteOptions.Workflow is required")
-	}
-	if opts.FirstStage == "" {
-		return Promoted{}, errors.New("runopen: PromoteOptions.FirstStage is required")
-	}
-	if opts.Workflow == dash.IdeaWorkflow {
-		return Promoted{}, errors.New("runopen: cannot promote an idea into another idea run")
-	}
-
-	src, seed, err := loadIdeaForPromote(root, projectID, ideaSlug, opts.Workflow)
-	if err != nil {
-		return Promoted{}, err
-	}
-
-	runOpts := run.Options{
-		Workflow:    opts.Workflow,
-		Workspace:   opts.Workspace,
-		Agent:       opts.Agent,
-		IDBase:      ideaSlug,
-		SeedDocs:    map[string]string{opts.FirstStage: seed},
-		SubjectFrom: "idea " + ideaSlug,
-		SpawnedBy:   opts.SpawnedBy,
-		// The link follows the work across the slug change.
-		Intent:   src.Intent,
-		Trailers: trailers.Block{Idea: ideaSlug, SpawnedBy: opts.SpawnedBy, Consent: opts.Consent},
-	}
-
-	md, err := Open(root, projectID, runOpts)
-	if err != nil {
-		return Promoted{}, err
-	}
-	markErr := markIdeaPromoted(root, src, md.Project, md.ID, opts.Consent, opts.DocketRides, stdout, stderr)
-	return Promoted{Run: md, MarkErr: markErr}, nil
-}
-
-// IdeaUnavailableError identifies promotion refusals before destination creation.
-type IdeaUnavailableError struct{ Reason string }
-
-func (e *IdeaUnavailableError) Error() string { return e.Reason }
-
-// loadIdeaForPromote returns the source idea run and its canvas body
-// to seed the destination workflow's first-stage doc with. The canvas
-// is the full file — H1 included — so the agent that opens the first
-// stage starts on a canvas that already names what it's about.
-func loadIdeaForPromote(root, projectID, slug, workflow string) (*run.Metadata, string, error) {
-	// Through the journal: the promote mark later commits this run.json, so
-	// an unsettled source is refused before the destination opens.
-	md, err := run.LoadCommitted(root, projectID, slug)
-	if err != nil {
-		if errors.Is(err, run.ErrRunNotFound) {
-			return nil, "", refusal.Mark(&IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: run %s/%s does not exist", projectID, slug)})
-		}
-		return nil, "", fmt.Errorf("--from-idea: %w", err)
-	}
-	if md.Workflow != dash.IdeaWorkflow {
-		return nil, "", refusal.Mark(&IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: run %s/%s is a %s run, not an idea", projectID, slug, md.Workflow)})
-	}
-	if md.Status != run.StatusInProgress {
-		return nil, "", refusal.Mark(&IdeaUnavailableError{Reason: fmt.Sprintf("--from-idea: idea %s/%s is already %s", projectID, slug, md.Status)})
-	}
-	canvasRel := run.ContentPath(projectID, slug, dash.IdeaDocID)
-	b, exists, err := journal.Read(root, canvasRel)
-	if err == nil && !exists {
-		err = os.ErrNotExist
-	}
-	if err != nil {
-		return nil, "", fmt.Errorf("--from-idea: read %s: %w", canvasRel, err)
-	}
-	return md, string(b), nil
-}
-
-// markIdeaPromoted bumps the source idea run's status to
-// StatusPromoted and commits the transition with a MoE-Promoted-To
-// trailer pointing at the destination run, then carries the idea's
-// undelivered operator input onto the destination. Separate commit for
-// each: short commits keep git history honest (one event per commit).
-//
-// The carry runs after the bump, not before: while the idea is still in
-// progress both records would list the same entries, and the bump is
-// what takes the originals out of every scan. It is best-effort — a
-// failure leaves the entries where they already were, which is the
-// behaviour that shipped before the carry existed, so warning beats
-// unwinding a promotion that is otherwise complete.
-//
-// consent is the caller's MoE-Consent value — the same one the
-// destination's open commit carries — and is empty for an operator's
-// `moe idea promote`. Both halves of the promotion are one act, so a
-// docket ride's promote leaves two machine-marked commits rather than a
-// marked open beside an unmarked status bump.
-func markIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, docketRides bool, stdout, stderr io.Writer) error {
-	if err := bumpIdeaPromoted(root, md, destProjectID, destSlug, consent, docketRides); err != nil {
-		return err
-	}
-	n, err := input.Carry(root, md.Project, md.ID, destProjectID, destSlug, consent)
-	switch {
-	case err != nil:
-		fmt.Fprintf(stderr, "warning: promoted %s/%s but could not carry its operator input to %s/%s: %v\n",
-			md.Project, md.ID, destProjectID, destSlug, err)
-	case n == 1:
-		fmt.Fprintf(stdout, "carried 1 operator input entry from idea %s/%s\n", md.Project, md.ID)
-	case n > 1:
-		fmt.Fprintf(stdout, "carried %d operator input entries from idea %s/%s\n", n, md.Project, md.ID)
-	}
-	return nil
-}
-
-// bumpIdeaPromoted is the status flip and its commit, which also hands a
-// docketed idea's entry to the destination (settleDocket).
-func bumpIdeaPromoted(root string, md *run.Metadata, destProjectID, destSlug, consent string, docketRides bool) error {
-	md.Status = run.StatusPromoted
-	runJSONRel := filepath.Join(run.Dir(md.Project, md.ID), "run.json")
-	tr := trailers.Block{
-		Run:        md.ID,
-		Project:    md.Project,
-		Workflow:   dash.IdeaWorkflow,
-		PromotedTo: destProjectID + "/" + destSlug,
-		Consent:    consent,
-	}
-	return repolock.With(root, repolock.Options{
-		Purpose: "idea-promote",
-		Run:     md.Project + "/" + md.ID,
-	}, func() error {
-		fresh, err := run.LoadCommitted(root, md.Project, md.ID)
-		if err != nil {
-			return err
-		}
-		if fresh.Workflow != dash.IdeaWorkflow || fresh.Status != run.StatusInProgress {
-			return refusal.Mark(ErrNotCapture)
-		}
-		fresh.Status = run.StatusPromoted
-		extra, err := settleDocket(root, &tr, fresh, promotedDocketHeir(destProjectID+"/"+destSlug, docketRides))
-		if err != nil {
-			return err
-		}
-		msg := fmt.Sprintf("Promote idea %s/%s → %s/%s\n\n", md.Project, md.ID, destProjectID, destSlug) + tr.String()
-		return saveCaptureMetadata(root, msg, runJSONRel, fresh, extra)
-	})
-}
-
 // settleDocket returns the docket edit for a capture leaving play, for
-// its status flip commit to carry: md's entry is dropped, or handed to
-// heir in place when heir is non-empty. A capture off the docket returns
-// nil and leaves tr alone. The caller holds the repository lock.
-func settleDocket(root string, tr *trailers.Block, md *run.Metadata, heir string) (map[string][]byte, error) {
-	body, docketed, err := docket.Settle(root, tr, md.Project+"/"+md.ID, heir)
+// its status flip commit to carry: md's entry is dropped. A capture off
+// the docket returns nil and leaves tr alone. The caller holds the
+// repository lock.
+func settleDocket(root string, tr *trailers.Block, md *run.Metadata) (map[string][]byte, error) {
+	body, docketed, err := docket.Settle(root, tr, md.Project+"/"+md.ID)
 	if err != nil || !docketed {
 		return nil, err
 	}
 	return map[string][]byte{docket.FileName: body}, nil
-}
-
-// promotedDocketHeir is the docket entry a promoted idea's entry passes
-// to: the destination when the docket rides its workflow, else none.
-func promotedDocketHeir(destination string, docketRides bool) string {
-	if !docketRides {
-		return ""
-	}
-	return destination
 }
 
 // ErrNotAdvanceable is returned by MarkAdvanced when the run or the
@@ -420,11 +216,10 @@ func MarkAdvanced(root, projectID, slug, docID string, options ...AdvanceOptions
 	})
 }
 
-// CloseCapture flips an in-progress capture run (idea or intent) to
-// closed and commits only its run.json with that workflow's close
-// trailer block. Subject and lock purpose derive from the run's own
-// workflow, so the resulting commit is byte-identical to the one the
-// matching CLI verb (`moe idea close` / `moe intent close`) writes.
+// CloseCapture flips an in-progress intent to closed and commits only
+// its run.json with the intent close trailer block. Subject and lock
+// purpose derive from the run's own workflow, so the resulting commit is
+// byte-identical to the one `moe intent close` writes.
 func CloseCapture(root, projectID, slug string) error {
 	return CloseCaptureWith(root, projectID, slug, CloseOptions{})
 }
@@ -469,7 +264,7 @@ func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 			msg += why + "\n\n"
 		}
 		tr := trailers.Block{Run: slug, Project: projectID, Workflow: md.Workflow, Consent: opts.Consent}
-		extra, err := settleDocket(root, &tr, md, "")
+		extra, err := settleDocket(root, &tr, md)
 		if err != nil {
 			return err
 		}
@@ -482,13 +277,13 @@ func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 // Reopen is the bare flip behind every reopen path: it sets a terminal
 // run's status back to in_progress and commits run.json under repolock
 // with a reopen trailer derived from the run's own workflow. The caller
-// owns all the policy — ReopenIdea's workflow/promoted-destination
-// guards, the chat verb's closed-only check — and hands a loaded md
+// owns all the policy — ReopenIntent's workflow and closed-only
+// checks — and hands a loaded md
 // here only once the run is known reopenable. The held owner spans this flip
 // and subsequent stage admission. Fresh metadata is reloaded under repolock;
 // caller fields are updated only after a successful commit.
 //
-// Workflow-derived subject ("Reopen idea …", "Reopen chat …"), trailer
+// Workflow-derived subject ("Reopen intent …"), trailer
 // block, and lock purpose keep each workflow's history greppable while
 // the flip itself lives in exactly one place.
 func Reopen(root string, md *run.Metadata, owner *runowner.Handle) error {
@@ -520,11 +315,6 @@ func reopen(root string, md *run.Metadata, owner *runowner.Handle, bound trailer
 		if fresh.Workflow != expectedWorkflow || fresh.Status != expectedStatus {
 			return refusal.Mark(errors.New("run workflow/status changed before reopen"))
 		}
-		if fresh.Workflow == dash.IdeaWorkflow && fresh.Status == run.StatusPromoted {
-			if err := verifyPromotedDestinationClosed(root, fresh.Project, fresh.ID); err != nil {
-				return err
-			}
-		}
 		if err := session.RequireUnreserved(root, fresh.Project, fresh.ID); err != nil {
 			return err
 		}
@@ -542,41 +332,6 @@ func reopen(root string, md *run.Metadata, owner *runowner.Handle, bound trailer
 		*md = *fresh
 		return nil
 	})
-}
-
-// ReopenIdea flips a closed idea back to in_progress. For promoted
-// ideas, it preserves the old CLI policy: the promoted destination must
-// resolve through MoE-Promoted-To and be closed, otherwise reopening
-// would create two live owners of the same intent or resurrect shipped
-// work. The flip itself routes through Reopen.
-func ReopenIdea(root, projectID, slug string) error {
-	return ReopenIdeaWithReceipt(root, projectID, slug, trailers.Block{})
-}
-
-func ReopenIdeaWithReceipt(root, projectID, slug string, bound trailers.Block) (err error) {
-	owner, err := runowner.Acquire(root, projectID, slug)
-	if err != nil {
-		return err
-	}
-	defer owner.ReleaseInto(&err)
-	md, err := run.LoadTarget(root, projectID, slug)
-	if err != nil {
-		return err
-	}
-	if md.Workflow != dash.IdeaWorkflow {
-		return refusal.Mark(fmt.Errorf("%w: run %s/%s is a %s run, not an idea", ErrNotReopenableIdea, projectID, slug, md.Workflow))
-	}
-	switch md.Status {
-	case run.StatusClosed:
-		// Plain closed idea: direct reopen.
-	case run.StatusPromoted:
-		if err := verifyPromotedDestinationClosed(root, projectID, slug); err != nil {
-			return err
-		}
-	default:
-		return refusal.Mark(fmt.Errorf("%w: idea %s/%s is %s, not closed or promoted", ErrNotReopenableIdea, projectID, slug, md.Status))
-	}
-	return reopen(root, md, owner, bound)
 }
 
 // ReopenIntent flips a closed intent back to in_progress under the same
@@ -606,88 +361,55 @@ func ReopenIntentWithReceipt(root, projectID, slug string, bound trailers.Block)
 	return reopen(root, md, owner, bound)
 }
 
-func verifyPromotedDestinationClosed(root, projectID, slug string) error {
-	idx, err := run.BuildJournalIndex(root)
-	if err != nil {
-		return fmt.Errorf("idea reopen: %w", err)
-	}
-	destValue := idx.PromotedTo[projectID+"/"+slug]
-	if destValue == "" {
-		return fmt.Errorf("%w: idea %s/%s is promoted but has no MoE-Promoted-To trailer on record; cannot resolve destination", ErrNotReopenableIdea, projectID, slug)
-	}
-	destProject, destSlug, ok := splitPromotedTo(destValue)
-	if !ok {
-		return fmt.Errorf("%w: idea %s/%s has malformed MoE-Promoted-To trailer %q", ErrNotReopenableIdea, projectID, slug, destValue)
-	}
-	dest, err := run.Load(root, destProject, destSlug)
-	if err != nil {
-		if errors.Is(err, run.ErrRunNotFound) {
-			return fmt.Errorf("%w: idea %s/%s points at %s/%s but that run is gone; cannot verify destination status", ErrNotReopenableIdea, projectID, slug, destProject, destSlug)
-		}
-		return fmt.Errorf("idea reopen: %w", err)
-	}
-	switch dest.Status {
-	case run.StatusClosed:
-		return nil
-	case run.StatusInProgress:
-		return refusal.Mark(fmt.Errorf("%w: idea %s/%s destination %s/%s is in_progress; just keep working on it", ErrNotReopenableIdea, projectID, slug, destProject, destSlug))
-	case run.StatusPushed:
-		return refusal.Mark(fmt.Errorf("%w: idea %s/%s destination %s/%s is pushed; resolve via GitHub + `moe sync` before reopening", ErrNotReopenableIdea, projectID, slug, destProject, destSlug))
-	case run.StatusMerged:
-		return refusal.Mark(fmt.Errorf("%w: idea %s/%s already shipped via %s/%s; run `moe idea new` for a fresh capture instead", ErrNotReopenableIdea, projectID, slug, destProject, destSlug))
-	case run.StatusPromoted:
-		return refusal.Mark(fmt.Errorf("%w: idea %s/%s destination %s/%s is itself promoted; resolve that chain before reopening", ErrNotReopenableIdea, projectID, slug, destProject, destSlug))
-	default:
-		return fmt.Errorf("%w: idea %s/%s destination %s/%s has unexpected status %q", ErrNotReopenableIdea, projectID, slug, destProject, destSlug, dest.Status)
-	}
-}
-
-func splitPromotedTo(v string) (projectID, slug string, ok bool) {
-	projectID, slug, ok = strings.Cut(v, "/")
-	if !ok || projectID == "" || slug == "" || strings.Contains(slug, "/") {
-		return "", "", false
-	}
-	return projectID, slug, true
-}
-
 // ErrCaptureChanged refuses a checked edit whose canvas no longer reads
 // what the editor opened: someone else saved in between. The caller
 // keeps its draft and offers to reload or discard it.
 var ErrCaptureChanged = errors.New("runopen: capture changed since it was opened")
 
-// EditCapture overwrites a capture run's canvas (idea or intent) with
-// body and commits the change under that workflow's edit trailer
-// block. Body is taken verbatim — CRLF normalisation is the caller's
-// responsibility.
+// Edit is one operator edit of a run's canvas: an intent's, or an
+// unstarted sdlc run's first-stage canvas.
+type Edit struct {
+	// Workflow, when set, is the workflow the caller expects the run to
+	// be in; a run in another workflow is refused.
+	Workflow string
+	// Revision is the canvas revision the editor opened (documentRevision
+	// of its bytes). A canvas that no longer reads so is refused with
+	// ErrCaptureChanged. Empty skips the check.
+	Revision string
+	Body     string
+	Origin   *actionorigin.Origin
+	// RecoverOnly finds an earlier attempt's receipt and writes nothing.
+	RecoverOnly bool
+	// FirstStage names a staged run's first stage while that stage has
+	// not advanced, and refuses otherwise. The caller resolves it from its
+	// workflow registry; it runs under the repository lock against
+	// committed metadata. Nil refuses every staged run.
+	FirstStage func(*run.Metadata) (string, error)
+}
+
+// EditCanvas overwrites the canvas with e.Body and commits it. The body
+// is taken verbatim — CRLF normalisation is the caller's.
 //
-// Returns run.ErrNothingToCommit when body matches the on-disk content
-// (caller can treat this as success). Returns run.ErrRunNotFound when
-// no such run exists. Returns ErrNotCapture when the run is not an
-// in-progress capture (defence in depth — promoted ideas are owned by
-// the destination's design stage and must not be rewritten through
-// this path).
-func EditCapture(root, projectID, slug, body string) error {
-	return editCapture(root, projectID, slug, "", "", body, nil, false)
-}
-
-// editCapture is the one writer behind both: read, validate, write and
-// commit inside the repository lock, so a close, promotion or another
-// save cannot land between the check and the write. A failed commit
-// puts the canvas and its index entry back as they were.
-func EditCaptureWithOrigin(root, projectID, slug, workflow, revision, body string, origin *actionorigin.Origin, recoverOnly bool) error {
-	if revision == "" {
-		return refusal.Mark(ErrCaptureChanged)
-	}
-	return editCapture(root, projectID, slug, workflow, revision, body, origin, recoverOnly)
-}
-
-func editCapture(root, projectID, slug string, workflow, revision, body string, origin *actionorigin.Origin, recoverOnly bool) error {
-	bound, err := origin.Bind(struct{ Kind, Project, Slug, Workflow, Revision, Body string }{"edit-capture", projectID, slug, workflow, revision, body})
+// Inside the repository lock it reloads committed metadata and refuses
+// unless the run is in progress, it is an intent or e.FirstStage accepts
+// it, and no session reserves it. An intent's edit commits as a turn on
+// its one document, as it always has. A staged run's commits with run,
+// project, workflow and document trailers and no MoE-Kind: it is not a
+// work turn, so the floor never reads it as a design turn that closed,
+// and it is an operator touch, so it releases a gate park the way a note
+// does.
+//
+// Returns run.ErrNothingToCommit when the body matches the canvas,
+// run.ErrRunNotFound when there is no such run, and ErrNotCapture when
+// the run's canvas is not open to an edit. A failed commit puts the
+// canvas and its index entry back as they were.
+func EditCanvas(root, projectID, slug string, e Edit) error {
+	bound, err := e.Origin.Bind(struct{ Kind, Project, Slug, Workflow, Revision, Body string }{"edit-capture", projectID, slug, e.Workflow, e.Revision, e.Body})
 	if err != nil {
 		return err
 	}
 	bound.Project, bound.Run = projectID, slug
-	purpose := workflow
+	purpose := e.Workflow
 	if purpose == "" {
 		preflight, err := run.LoadTarget(root, projectID, slug)
 		if err != nil {
@@ -699,36 +421,48 @@ func editCapture(root, projectID, slug string, workflow, revision, body string, 
 		Purpose: purpose + "-edit",
 		Run:     projectID + "/" + slug,
 	}, func() error {
-		if found, err := checkCaptureOrigin(root, bound, recoverOnly); found || err != nil {
+		if found, err := checkCaptureOrigin(root, bound, e.RecoverOnly); found || err != nil {
 			return err
 		}
 		md, err := run.LoadCommittedTarget(root, projectID, slug)
 		if err != nil {
 			return err
 		}
-		docID, ok := dash.CaptureDocID(md.Workflow)
-		if !ok || md.Status != run.StatusInProgress || (workflow != "" && md.Workflow != workflow) {
+		if md.Status != run.StatusInProgress || (e.Workflow != "" && md.Workflow != e.Workflow) {
 			return refusal.Mark(ErrNotCapture)
+		}
+		docID, turn := dash.CaptureDocID(md.Workflow)
+		if !turn {
+			if e.FirstStage == nil {
+				return refusal.Mark(ErrNotCapture)
+			}
+			if docID, err = e.FirstStage(md); err != nil {
+				return err
+			}
+		}
+		if !turn || e.Revision != "" {
+			if err := session.RequireUnreserved(root, projectID, slug); err != nil {
+				return err
+			}
 		}
 		canvasRel := run.ContentPath(projectID, slug, docID)
 		prev, _, err := journal.Read(root, canvasRel)
 		if err != nil {
 			return err
 		}
-		if revision != "" {
-			if err := session.RequireUnreserved(root, projectID, slug); err != nil {
-				return err
-			}
-			if revision != fmt.Sprintf("%x", sha256.Sum256(prev)) {
-				return refusal.Mark(ErrCaptureChanged)
-			}
+		if e.Revision != "" && e.Revision != fmt.Sprintf("%x", sha256.Sum256(prev)) {
+			return refusal.Mark(ErrCaptureChanged)
 		}
-		if string(prev) == body {
+		if string(prev) == e.Body {
 			return run.ErrNothingToCommit
 		}
-		bound.Workflow, bound.Document, bound.Kind = md.Workflow, docID, trailers.KindTurn
-		msg := run.WorkTurnSubject(projectID, slug, docID) + "\n\n" + bound.String()
-		_, err = journal.Commit(root, journal.Change{Message: msg, Files: map[string][]byte{canvasRel: []byte(body)}})
+		bound.Workflow, bound.Document = md.Workflow, docID
+		subject := "Edit " + docID + " for " + projectID + "/" + slug
+		if turn {
+			bound.Kind = trailers.KindTurn
+			subject = run.WorkTurnSubject(projectID, slug, docID)
+		}
+		_, err = journal.Commit(root, journal.Change{Message: subject + "\n\n" + bound.String(), Files: map[string][]byte{canvasRel: []byte(e.Body)}})
 		return err
 	})
 }

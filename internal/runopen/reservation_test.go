@@ -23,7 +23,7 @@ func TestMutationsRefuseUnresolvedReservationsWithoutEffects(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				md.Workflow = "idea"
+				md.Workflow = "intent"
 				if err := run.Save(root, md); err != nil {
 					t.Fatal(err)
 				}
@@ -88,7 +88,7 @@ func TestMutationRefReadFailuresFailWithoutEffects(t *testing.T) {
 			root := stagedRunFixture(t, true)
 			if capture {
 				md, _ := run.Load(root, "alpha", "fix-it")
-				md.Workflow = "idea"
+				md.Workflow = "intent"
 				if err := run.Save(root, md); err != nil {
 					t.Fatal(err)
 				}

@@ -16,16 +16,16 @@ import (
 )
 
 // `moe <workflow> cat` is the canvas-dump verb shared across every
-// run-bearing workflow. The per-workflow wrappers (in idea/intent/
-// sdlc/twin/chat) parse positional args and
+// run-bearing workflow. The per-workflow wrappers (in intent/sdlc/
+// twin/chat) parse positional args and
 // delegate here; this file owns the resolver (worktree-vs-checkout,
 // @latest, stage validation, error shapes) and the io.Copy to stdout.
 //
 // The surface lives at the workflow group, not as a top-level `moe
 // cat`, so each verb is namespaced like every other workflow verb
-// (`moe sdlc design`, `moe idea edit`, `moe sdlc cat`). The slug ↔
-// run-id equivalence in the idea workflow is preserved by passing
-// the workflow's only stage as a non-empty defaultStage.
+// (`moe sdlc design`, `moe sdlc edit`, `moe sdlc cat`). A single-stage
+// workflow passes its only stage as a non-empty defaultStage, so the
+// slug alone names the canvas.
 
 // latestRunSentinel is the magic <run> token that picks the most
 // recently active run in <project>+<workflow>. Resolved before any
@@ -35,7 +35,7 @@ const latestRunSentinel = "@latest"
 // runCat returns the typed Command.Run for `moe <workflow> cat`.
 // defaultStage, when non-empty, is the stage used when the operator
 // omits a stage argument — picked up automatically by single-stage
-// workflows (idea, intent, chat). Pass "" to force the operator
+// workflows (intent, chat). Pass "" to force the operator
 // to name a stage.
 func runCat(workflow, defaultStage string) func(args []string, stdout, stderr io.Writer) int {
 	return func(args []string, stdout, stderr io.Writer) int {

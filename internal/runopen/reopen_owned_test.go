@@ -10,7 +10,7 @@ import (
 
 func ownedClosedRun(t *testing.T) (string, *run.Metadata, *runowner.Handle) {
 	t.Helper()
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# idea\n")
+	root := newParkedRun(t, "alpha", "my-idea", "# idea\n")
 	setRunFields(t, root, "alpha", "my-idea", "chat", run.StatusClosed)
 	gittest.Commit(t, root, "closed fixture")
 	md, err := run.Load(root, "alpha", "my-idea")

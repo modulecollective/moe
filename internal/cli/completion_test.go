@@ -136,23 +136,19 @@ func TestCompleteSecondPositionalIsNotARun(t *testing.T) {
 	}
 }
 
-// TestCompleteIdeaValues: argIdea draws open ideas only.
-func TestCompleteIdeaValues(t *testing.T) {
+// TestCompleteIntentValues: argIntent draws open intents only; an old
+// open idea is neither an intent nor a run.
+func TestCompleteIntentValues(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
-	seedRunJSON(t, root, "tele", "open-idea", dash.IdeaWorkflow, run.StatusInProgress)
-	seedRunJSON(t, root, "tele", "dead-idea", dash.IdeaWorkflow, run.StatusClosed)
+	seedRunJSON(t, root, "tele", "open-intent", dash.IntentWorkflow, run.StatusInProgress)
+	seedRunJSON(t, root, "tele", "dead-intent", dash.IntentWorkflow, run.StatusClosed)
+	seedRunJSON(t, root, "tele", "old-idea", dash.IdeaWorkflow, run.StatusInProgress)
 	seedRunJSON(t, root, "tele", "a-run", "sdlc", run.StatusInProgress)
 
-	got := completeWords(root, []string{"idea", "edit", ""})
-	if !slices.Contains(got, "tele/open-idea") {
-		t.Fatalf("open idea missing: %v", got)
-	}
-	if slices.Contains(got, "tele/dead-idea") {
-		t.Fatalf("closed idea should not be offered: %v", got)
-	}
-	if slices.Contains(got, "tele/a-run") {
-		t.Fatalf("sdlc run leaked into idea completion: %v", got)
+	got := completeWords(root, []string{"intent", "edit", ""})
+	if !slices.Equal(got, []string{"tele/open-intent"}) {
+		t.Fatalf("intent completion = %v, want only the open intent", got)
 	}
 }
 
@@ -211,34 +207,6 @@ func TestCompleteWorkspaceFlagValue(t *testing.T) {
 	}
 }
 
-// TestCompleteFromIdeaFlagValue covers all three token shapes the
-// --from-idea value arrives in across shells: space form, single-token
-// `=` form, and bash's wordbreak-split `=` form.
-func TestCompleteFromIdeaFlagValue(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	seedRunJSON(t, root, "tele", "open-idea", dash.IdeaWorkflow, run.StatusInProgress)
-
-	// Space form: `... --from-idea <TAB>`.
-	space := completeWords(root, []string{"sdlc", "new", "--from-idea", ""})
-	if !slices.Contains(space, "tele/open-idea") {
-		t.Fatalf("space form missing idea: %v", space)
-	}
-
-	// Single token (zsh/fish): `--from-idea=tele/<TAB>` — candidate
-	// carries the flag prefix back so the whole token is replaced.
-	single := completeWords(root, []string{"sdlc", "new", "--from-idea=tele/"})
-	if !slices.Contains(single, "--from-idea=tele/open-idea") {
-		t.Fatalf("single-token form missing prefixed idea: %v", single)
-	}
-
-	// bash wordbreak: `--from-idea` `=` `<partial>` — bare value.
-	bash := completeWords(root, []string{"sdlc", "new", "--from-idea", "=", "tele/"})
-	if !slices.Contains(bash, "tele/open-idea") {
-		t.Fatalf("bash split form missing idea: %v", bash)
-	}
-}
-
 // TestCompleteValueFlagSuppressesPositional: a value-taking flag with no
 // completion source (--agent) must not let its value slot fall through
 // to positional run candidates.
@@ -260,15 +228,15 @@ func TestCompleteValueFlagSuppressesPositional(t *testing.T) {
 	}
 }
 
-// TestCompleteUnannotatedLeafIsTreeOnly: a leaf with no argKind (idea
+// TestCompleteUnannotatedLeafIsTreeOnly: a leaf with no argKind (sdlc
 // new takes a fresh, user-invented slug) offers no value candidates —
 // the safe degrade-to-tree-only behaviour.
 func TestCompleteUnannotatedLeafIsTreeOnly(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
-	seedRunJSON(t, root, "tele", "open-idea", dash.IdeaWorkflow, run.StatusInProgress)
+	seedRunJSON(t, root, "tele", "open-run", sdlcWorkflow, run.StatusInProgress)
 
-	got := completeWords(root, []string{"idea", "new", ""})
+	got := completeWords(root, []string{"sdlc", "new", ""})
 	if len(got) != 0 {
 		t.Fatalf("unannotated leaf should offer no value candidates, got %v", got)
 	}
@@ -358,11 +326,7 @@ func TestCompletePrunesRunMetadata(t *testing.T) {
 		want  []string
 	}{
 		{[]string{"sdlc", "build", "tele/r"}, []string{"tele/run"}},
-		{[]string{"idea", "edit", "tele/i"}, []string{"tele/idea"}},
 		{[]string{"intent", "edit", "tele/i"}, []string{"tele/intent"}},
-		{[]string{"sdlc", "new", "--from-idea", "tele/i"}, []string{"tele/idea"}},
-		{[]string{"sdlc", "new", "--from-idea=tele/i"}, []string{"--from-idea=tele/idea"}},
-		{[]string{"sdlc", "new", "--from-idea", "=", "tele/i"}, []string{"tele/idea"}},
 		{[]string{"sdlc", "build", "absent/"}, nil},
 		{[]string{"sdlc", "build", "tele/poison"}, nil},
 		{[]string{"sdlc", "build", "tele/"}, nil},
@@ -416,7 +380,6 @@ func TestCompletePrefixPolicyAndFreshness(t *testing.T) {
 		{[]string{"sdlc", "build", "../"}, nil},
 		{[]string{"sdlc", "build", "tele/../"}, nil},
 		{[]string{"sdlc", "build", "tele/*"}, nil},
-		{[]string{"idea", "edit", "tele/"}, []string{"tele/idea-open"}},
 		{[]string{"intent", "edit", "tele/"}, []string{"tele/intent-open"}},
 	} {
 		if got := completeWords(root, tt.words); !slices.Equal(got, tt.want) {
@@ -425,12 +388,12 @@ func TestCompletePrefixPolicyAndFreshness(t *testing.T) {
 	}
 	// A same-length workflow rewrite and a status rewrite must immediately
 	// change which completion kind offers the run.
-	seedRunJSON(t, root, "tele", "shared", dash.IdeaWorkflow, run.StatusInProgress)
-	if got := completeWords(root, []string{"idea", "edit", "tele/sh"}); !slices.Equal(got, []string{"tele/shared"}) {
+	seedRunJSON(t, root, "tele", "shared", dash.IntentWorkflow, run.StatusInProgress)
+	if got := completeWords(root, []string{"intent", "edit", "tele/sh"}); !slices.Equal(got, []string{"tele/shared"}) {
 		t.Fatalf("rewritten workflow: %v", got)
 	}
-	seedRunJSON(t, root, "tele", "shared", dash.IdeaWorkflow, run.StatusClosed)
-	if got := completeWords(root, []string{"idea", "edit", "tele/sh"}); len(got) != 0 {
-		t.Fatalf("closed idea still offered: %v", got)
+	seedRunJSON(t, root, "tele", "shared", dash.IntentWorkflow, run.StatusClosed)
+	if got := completeWords(root, []string{"intent", "edit", "tele/sh"}); len(got) != 0 {
+		t.Fatalf("closed intent still offered: %v", got)
 	}
 }

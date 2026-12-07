@@ -10,7 +10,7 @@ import (
 )
 
 // A canvas that says it filed a followup is making a claim about a run
-// on disk: a followup is an idea the turn opened. When the claim is false the item silently evaporates — and
+// on disk: a followup is a run the turn filed. When the claim is false the item silently evaporates — and
 // because the *canvas* still reports it, a later reader (a review, an operator skimming a closed run)
 // believes the work is tracked. The 2026-07-18 chains lost an item
 // exactly this way: a design canvas said it "filed as followup

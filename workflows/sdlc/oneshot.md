@@ -9,7 +9,7 @@ The canvas is the stage's whole deliverable, written in this one turn
 to the standard the stage guidance sets. A turn can also end in one of
 two other ways:
 
-**The run shouldn't proceed at all** — the idea is already done, the
+**The run shouldn't proceed at all** — the work is already done, the
 premise is falsified by the code, the smallest correct diff is no diff.
 Write a real canvas: what you checked, what you found, why the run is
 moot. Edit the existing first gate (add it below the title only if
@@ -37,7 +37,7 @@ canvases unchanged — for build, both seeded files untouched — so the
 refusal stops the chain and the run parks for the operator
 (`moe sdlc <stage>`).
 
-At design, a baked canvas (a promoted idea, a reopened run's prior
-design, an upstream seed) still needs a canvas edit on success: the
+At design, a baked canvas (the operator's brief, a reopened run's
+prior design, an upstream seed) still needs a canvas edit on success: the
 `## Design review` note the stage guidance describes plus a ready stamp,
 or the uncertainty written down with the gate kept blocked.

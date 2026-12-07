@@ -17,14 +17,16 @@ import (
 	"github.com/modulecollective/moe/internal/serve"
 )
 
+// rowFor is key's in-progress row: Active, or Backlog for a run nobody
+// has started. The overlay rides either.
 func rowFor(t *testing.T, snap DashSnapshot, key string) dash.Row {
 	t.Helper()
 	for _, r := range snap.Rows {
-		if r.Project+"/"+r.Run == key && r.Bucket == dash.BucketActiveRuns {
+		if r.Project+"/"+r.Run == key && (r.Bucket == dash.BucketActiveRuns || r.Bucket == dash.BucketBacklog) {
 			return r
 		}
 	}
-	t.Fatalf("no active row for %s", key)
+	t.Fatalf("no in-progress row for %s", key)
 	return dash.Row{}
 }
 

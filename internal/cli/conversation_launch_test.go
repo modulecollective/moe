@@ -455,12 +455,14 @@ func TestConversationStartAndChildPreserveHoldsAndOwners(t *testing.T) {
 	}
 }
 
-func TestConversationStartCreationAndPromotionDoNotExecute(t *testing.T) {
-	for _, source := range []string{"new", "idea"} {
+// Starting new work and starting a parked run both stop at the launch:
+// nothing is bound or executed before the launch is dispatched.
+func TestConversationStartCreationAndParkedRunDoNotExecute(t *testing.T) {
+	for _, source := range []string{"new", "run"} {
 		t.Run(source, func(t *testing.T) {
 			root := conversationContextFixture(t)
-			if source == "idea" {
-				if _, err := runopen.Open(root, "tele", run.Options{ID: "brief", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Original idea\n"}}); err != nil {
+			if source == "run" {
+				if _, err := runopen.Open(root, "tele", parkedRunOptions("brief", "# Original brief\n")); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -742,19 +744,20 @@ func TestConversationStartRespectsAuthoredStageBlock(t *testing.T) {
 	}
 }
 
-func TestConversationStartUnavailableIdeasAreRefusedWithinReply(t *testing.T) {
+// A start the run cannot take — no such run, a closed one, an old open
+// idea — is refused inside the reply, which goes on.
+func TestConversationStartUnavailableRunsAreRefusedWithinReply(t *testing.T) {
 	root := stageWorkspaceFixture(t)
-	for _, status := range []string{run.StatusClosed, run.StatusPromoted} {
-		if _, err := runopen.Open(root, "tele", run.Options{ID: status, Workflow: "idea", SeedDocs: map[string]string{"idea": "# Prior idea"}}); err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(run.Dir("tele", status), "run.json")
-		body, err := os.ReadFile(filepath.Join(root, path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		gittest.WriteAndCommit(t, root, path, strings.Replace(string(body), run.StatusInProgress, status, 1), "Set idea status")
+	if _, err := runopen.Open(root, "tele", parkedRunOptions(run.StatusClosed, "# Dropped\n")); err != nil {
+		t.Fatal(err)
 	}
+	path := filepath.Join(run.Dir("tele", run.StatusClosed), "run.json")
+	body, err := os.ReadFile(filepath.Join(root, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.WriteAndCommit(t, root, path, strings.Replace(string(body), run.StatusInProgress, run.StatusClosed, 1), "Set run status")
+	seedIdea(t, root, "tele", "old-idea")
 	store := &conversation.Store{Root: root}
 	runsBefore, err := run.ScanPrefix(root, "tele/")
 	if err != nil {
@@ -775,21 +778,20 @@ func TestConversationStartUnavailableIdeasAreRefusedWithinReply(t *testing.T) {
 				return result, err
 			}
 			for _, tc := range []struct{ slug, detail string }{
-				{"missing", "does not exist"},
-				{run.StatusClosed, "already closed"},
-				{run.StatusPromoted, "already promoted"},
-				{"fix-it", "not an idea"},
+				{"missing", "run not found"},
+				{run.StatusClosed, "run target must be an in-progress sdlc run"},
+				{"old-idea", "run target must be an in-progress sdlc run"},
 			} {
 				a := conversation.Action{
 					ID: tc.slug, MessageID: user.MessageID, Kind: "start_run", Target: "tele/" + tc.slug,
-					Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": tc.slug, "source": "idea", "scope": "design"}),
+					Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": tc.slug, "source": "run", "scope": "design"}),
 				}
 				outcome, err := c.Do(ctx, x.Generation, a)
 				if err != nil || outcome.State != "refused" || !strings.Contains(outcome.Detail, tc.detail) || ctx.Err() != nil {
-					return result, fmt.Errorf("promotion %s interrupted the worker: %+v %v (worker %v)", tc.slug, outcome, err, ctx.Err())
+					return result, fmt.Errorf("start %s interrupted the worker: %+v %v (worker %v)", tc.slug, outcome, err, ctx.Err())
 				}
 			}
-			return result, emit(conversation.Assistant, conversation.Message{ID: "reply", Text: "I can explain each unavailable idea."})
+			return result, emit(conversation.Assistant, conversation.Message{ID: "reply", Text: "I can explain each unavailable run."})
 		},
 	})
 	if err != nil {
@@ -799,7 +801,7 @@ func TestConversationStartUnavailableIdeasAreRefusedWithinReply(t *testing.T) {
 	if err := c.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	turn, err := c.Submit("promote-ideas", "Please start these ideas.")
+	turn, err := c.Submit("start-runs", "Please start these runs.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -809,7 +811,7 @@ func TestConversationStartUnavailableIdeasAreRefusedWithinReply(t *testing.T) {
 			t.Fatal(err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("reply did not continue after refused promotion")
+		t.Fatal("reply did not continue after a refused start")
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		live, err := c.Read(turn.Reference.ID)
@@ -831,9 +833,9 @@ func TestConversationStartUnavailableIdeasAreRefusedWithinReply(t *testing.T) {
 		t.Fatalf("reply did not complete: %+v %v", saved.Events, err)
 	}
 	if runs, err := run.ScanPrefix(root, "tele/"); err != nil || len(runs) != len(runsBefore) {
-		t.Fatalf("refused promotion left a run: %v %v", runs, err)
+		t.Fatalf("a refused start left a run: %v %v", runs, err)
 	}
 	if state, err := store.Snapshot(); err != nil || len(state.Launches) != 0 {
-		t.Fatalf("refused promotion left a launch: %v %v", state.Launches, err)
+		t.Fatalf("a refused start left a launch: %v %v", state.Launches, err)
 	}
 }

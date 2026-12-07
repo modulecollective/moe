@@ -10,25 +10,28 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/lore"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// An agent defers work by writing an idea canvas at its natural path,
-// projects/<project>/runs/<slug>/documents/idea/content.md, in its
-// session worktree, and records a portable fact by editing lore/<slug>.md
-// in place. commitFilings is the turn's one step that turns those writes
-// into journal state: it opens each new idea canvas as an idea run, with
-// its own open commit stamped MoE-From-Run, and names the paths the turn
-// commit must carry — lore/ and every run directory still without a
-// run.json. Nothing the agent wrote is dropped: a canvas the step cannot
-// open is committed where it sits, and the project-doc hygiene gate
-// reports it (scanUnopenedIdeas) so the agent fixes it.
+// An agent defers work by writing a new run's design canvas at its
+// natural path, projects/<project>/runs/<slug>/documents/design/content.md,
+// in its session worktree, and records a portable fact by editing
+// lore/<slug>.md in place. commitFilings is the turn's one step that turns
+// those writes into journal state: it opens each new canvas as a parked
+// sdlc run, with its own open commit stamped MoE-From-Run, and names the
+// paths the turn commit must carry — lore/ and every run directory still
+// without a run.json. Nothing the agent wrote is dropped: a canvas the
+// step cannot open is committed where it sits, and the project-doc
+// hygiene gate reports it (scanUnopenedFilings) so the agent fixes it.
 
-// collisionSuffix marks the directory an idea canvas is moved to when it
+// filingDoc is the document a filed canvas is written to: the new run's
+// design.
+const filingDoc = "design"
+
+// collisionSuffix marks the directory a filed canvas is moved to when it
 // was written into an existing run's directory. The dot keeps the name
 // from ever being a valid run id, so the moved canvas cannot open until
 // the agent gives it a slug of its own.
@@ -89,14 +92,14 @@ func changedRunDirs(root string) ([]runDirKey, map[runDirKey][]string, error) {
 
 // commitFilings runs in the session worktree after every agent turn
 // that passes the canvas check, failed or timed-out ones included, and
-// before commitTurn. It opens every changed run directory that
-// holds an idea canvas and no run.json as an idea run, moves an idea
-// canvas written into an existing run's directory aside to
+// before commitTurn. It opens every changed run directory that holds a
+// design canvas and no run.json as a parked sdlc run, moves a canvas
+// written into an existing run's design document aside to
 // <slug>.collision, and returns the paths commitTurn must stage: lore/
 // and every changed run directory left without a run.json.
 //
 // The session's own run directory is the turn's ordinary write set and
-// is skipped. Changes in another run's directory outside its idea
+// is skipped. Changes in another run's directory outside its design
 // document are left to dropStrayEdits, as any edit outside the write set
 // is.
 func commitFilings(root string, md *run.Metadata, stderr io.Writer) ([]string, error) {
@@ -116,20 +119,20 @@ func commitFilings(root string, md *run.Metadata, stderr io.Writer) ([]string, e
 			continue
 		}
 		if hasRunJSON(root, k) {
-			dest, err := moveCollidingIdea(root, k, byDir[k])
+			dest, err := moveCollidingFiling(root, k, byDir[k])
 			if err != nil {
 				return nil, err
 			}
 			if dest != "" {
-				moePrintf(stderr, "idea canvas written into existing run %s/%s moved to %s, unopened\n", k.project, k.slug, dest)
+				moePrintf(stderr, "canvas written into existing run %s/%s moved to %s, unopened\n", k.project, k.slug, dest)
 				paths = append(paths, dest)
 			}
 			continue
 		}
-		if opened, err := openFiledIdea(root, md, k); err != nil {
-			moePrintf(stderr, "idea %s/%s not opened: %v\n", k.project, k.slug, err)
+		if opened, err := openFiledRun(root, md, k); err != nil {
+			moePrintf(stderr, "run %s/%s not opened: %v\n", k.project, k.slug, err)
 		} else if opened {
-			moePrintf(stderr, "opened idea %s/%s\n", k.project, k.slug)
+			moePrintf(stderr, "opened run %s/%s\n", k.project, k.slug)
 			continue
 		}
 		paths = append(paths, k.rel())
@@ -137,31 +140,31 @@ func commitFilings(root string, md *run.Metadata, stderr io.Writer) ([]string, e
 	return paths, nil
 }
 
-// openFiledIdea opens k as an idea run when it holds an idea canvas the
-// harness can open. opened is false, with a nil error, when there is no
-// canvas or ideaOpenProblem names a reason; the canvas then rides the
-// turn commit unopened and the hygiene gate reports the reason.
-func openFiledIdea(root string, md *run.Metadata, k runDirKey) (opened bool, err error) {
-	canvas := filepath.Join(root, run.ContentPath(k.project, k.slug, dash.IdeaDocID))
+// openFiledRun opens k as a parked sdlc run when it holds a design canvas
+// the harness can open. opened is false, with a nil error, when there is
+// no canvas or filingOpenProblem names a reason; the canvas then rides
+// the turn commit unopened and the hygiene gate reports the reason.
+func openFiledRun(root string, md *run.Metadata, k runDirKey) (opened bool, err error) {
+	canvas := filepath.Join(root, run.ContentPath(k.project, k.slug, filingDoc))
 	if _, err := os.Stat(canvas); err != nil {
 		return false, nil
 	}
-	if ideaOpenProblem(root, k.project, k.slug) != "" {
+	if filingOpenProblem(root, k.project, k.slug) != "" {
 		return false, nil
 	}
 	_, err = run.New(root, k.project, run.Options{
 		ID:       k.slug,
-		Workflow: dash.IdeaWorkflow,
+		Workflow: sdlcWorkflow,
 		Adopt:    true,
 		Trailers: trailers.Block{FromRun: md.Project + "/" + md.ID, Consent: walkConsent()},
 	})
 	return err == nil, err
 }
 
-// ideaOpenProblem says why the idea canvas at k cannot open, or "" when
-// it can. The opener and the hygiene scan share it, so the finding names
-// the reason the opener skipped the canvas.
-func ideaOpenProblem(root, projectID, slug string) string {
+// filingOpenProblem says why the canvas at k cannot open, or "" when it
+// can. The opener and the hygiene scan share it, so the finding names the
+// reason the opener skipped the canvas.
+func filingOpenProblem(root, projectID, slug string) string {
 	if base, _, ok := strings.Cut(slug, collisionSuffix); ok && base != "" {
 		return fmt.Sprintf("it was written into existing run %s/%s; move it to a slug no run has used", projectID, base)
 	}
@@ -171,7 +174,7 @@ func ideaOpenProblem(root, projectID, slug string) string {
 	if err := requireProject(root, projectID); err != nil {
 		return fmt.Sprintf("project %q is not registered (no projects/%s/project.json)", projectID, projectID)
 	}
-	body, err := os.ReadFile(filepath.Join(root, run.ContentPath(projectID, slug, dash.IdeaDocID)))
+	body, err := os.ReadFile(filepath.Join(root, run.ContentPath(projectID, slug, filingDoc)))
 	if err != nil {
 		return fmt.Sprintf("the canvas cannot be read: %v", err)
 	}
@@ -188,14 +191,14 @@ func ideaOpenProblem(root, projectID, slug string) string {
 	return ""
 }
 
-// moveCollidingIdea moves the changed files under an existing run's
-// idea document to a fresh <slug>.collision directory and restores the
-// run's own files from HEAD, so an idea canvas written over another run
-// is kept, unopened, and the run it landed in is unchanged. Returns the
-// collision directory, or "" when no changed path is under the idea
+// moveCollidingFiling moves the changed files under an existing run's
+// design document to a fresh <slug>.collision directory and restores the
+// run's own files from HEAD, so a canvas written over another run is
+// kept, unopened, and the run it landed in is unchanged. Returns the
+// collision directory, or "" when no changed path is under the design
 // document.
-func moveCollidingIdea(root string, k runDirKey, changed []string) (string, error) {
-	prefix := filepath.ToSlash(run.DocDir(k.project, k.slug, dash.IdeaDocID)) + "/"
+func moveCollidingFiling(root string, k runDirKey, changed []string) (string, error) {
+	prefix := filepath.ToSlash(run.DocDir(k.project, k.slug, filingDoc)) + "/"
 	var hit []string
 	for _, p := range changed {
 		if strings.HasPrefix(p, prefix) {
@@ -216,7 +219,7 @@ func moveCollidingIdea(root string, k runDirKey, changed []string) (string, erro
 		}
 		dest.slug = fmt.Sprintf("%s%s-%d", k.slug, collisionSuffix, n)
 	}
-	destDoc := filepath.Join(root, run.DocDir(dest.project, dest.slug, dash.IdeaDocID))
+	destDoc := filepath.Join(root, run.DocDir(dest.project, dest.slug, filingDoc))
 	for _, p := range hit {
 		abs := filepath.Join(root, p)
 		tracked := git.Probe(root, "cat-file", "-e", "HEAD:"+p)
@@ -265,16 +268,16 @@ func presentOrTracked(root, rel string) (bool, error) {
 	return strings.TrimSpace(out) != "", nil
 }
 
-// unopenedIdea is one hygiene finding: an idea canvas with no run.json
-// beside it, and why it did not open.
-type unopenedIdea struct {
+// unopenedFiling is one hygiene finding: a filed design canvas with no
+// run.json beside it, and why it did not open.
+type unopenedFiling struct {
 	Path, Problem string
 }
 
-// scanUnopenedIdeas walks every run directory in the bureaucracy for an
-// idea canvas without a run.json. Directories without an idea canvas
-// (pre-idea leftovers with no run.json) are not findings.
-func scanUnopenedIdeas(root string) ([]unopenedIdea, error) {
+// scanUnopenedFilings walks every run directory in the bureaucracy for a
+// design canvas without a run.json. Directories without one (leftovers
+// with no run.json) are not findings.
+func scanUnopenedFilings(root string) ([]unopenedFiling, error) {
 	projects, err := os.ReadDir(filepath.Join(root, "projects"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -282,7 +285,7 @@ func scanUnopenedIdeas(root string) ([]unopenedIdea, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []unopenedIdea
+	var out []unopenedFiling
 	for _, p := range projects {
 		if !p.IsDir() {
 			continue
@@ -302,27 +305,27 @@ func scanUnopenedIdeas(root string) ([]unopenedIdea, error) {
 			if _, err := os.Stat(filepath.Join(root, k.rel(), "run.json")); err == nil {
 				continue
 			}
-			canvas := filepath.ToSlash(run.ContentPath(k.project, k.slug, dash.IdeaDocID))
+			canvas := filepath.ToSlash(run.ContentPath(k.project, k.slug, filingDoc))
 			if _, err := os.Stat(filepath.Join(root, canvas)); err != nil {
 				continue
 			}
-			problem := ideaOpenProblem(root, k.project, k.slug)
+			problem := filingOpenProblem(root, k.project, k.slug)
 			if problem == "" {
 				problem = "it could not be opened when its turn ended; edit the canvas to retry"
 			}
-			out = append(out, unopenedIdea{Path: canvas, Problem: problem})
+			out = append(out, unopenedFiling{Path: canvas, Problem: problem})
 		}
 	}
 	return out, nil
 }
 
-// renderUnopenedIdeas formats the findings for the gate's report.
-func renderUnopenedIdeas(found []unopenedIdea) string {
+// renderUnopenedFilings formats the findings for the gate's report.
+func renderUnopenedFilings(found []unopenedFiling) string {
 	if len(found) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("## Unopened idea canvases\n\n")
+	b.WriteString("## Unopened run canvases\n\n")
 	for _, f := range found {
 		fmt.Fprintf(&b, "- %s — %s\n", f.Path, f.Problem)
 	}

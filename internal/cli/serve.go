@@ -57,7 +57,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "--addr <tailnet-ip> to bind wider. --port is ignored when --addr")
 		moePrintln(stderr, "already includes a port. Ctrl-C to stop.")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Capture forms write journal commits: create or edit an idea or intent,")
+		moePrintln(stderr, "Capture forms write journal commits: open a run, edit a brief or intent,")
 		moePrintln(stderr, "edit the docket, manage a run or give it input. Explicit MoE requests")
 		moePrintln(stderr, "can start guarded work through the shared conversation, armed or unarmed.")
 		moePrintln(stderr, "Whoever can reach the listener steers the machine. Reach is the only auth,")
@@ -244,7 +244,7 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 		RunProvenance: func(project, runID string) ([]serve.ProvHop, error) {
 			return runProvenance(root, project, runID)
 		},
-		// The ideas a run opened, from the journal index's MoE-From-Run
+		// The runs a run filed, from the journal index's MoE-From-Run
 		// edges.
 		RunFollowups: func(project, runID string) ([]serve.RunFollowup, error) {
 			return runFollowups(root, project, runID)
@@ -292,6 +292,10 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 		// declarations cross the seam as a lookup plus a precomputed
 		// tag-destination list.
 		WorkflowUI: lookupServeWorkflowUI,
+		OpenRun: func(project, slug, body string) (*run.Metadata, error) {
+			return runopen.Open(root, project, parkedRunOptions(slug, body))
+		},
+		EditableCanvas: firstStageCanvas(root),
 		// The stage gates live on the workflow, so the verdict crosses
 		// the seam per-run rather than riding the static WorkflowUI
 		// declaration. Both the advance chip and the advance route ask,

@@ -57,7 +57,7 @@ type dashRowVM struct {
 	// run row's note after its leading "workflow:state" word, an intent's
 	// title or a chore's criterion whole.
 	Note template.HTML
-	// URL is where the row's slug links. Runs, ideas and intents go to
+	// URL is where the row's slug links. Runs and intents go to
 	// /run/; a chore registration goes to /chore/. Shared row templates
 	// use this rather than building the path themselves.
 	URL string
@@ -76,7 +76,7 @@ type dashRowVM struct {
 type statusPartsVM struct {
 	// Status is the dot, the state word and any detail the live status
 	// carries beyond its stage and age ("held"). An in-progress run that
-	// nothing runs says Stopped, an open idea Parked; other quiet rows
+	// nothing runs says Stopped, a Backlog run Parked; other quiet rows
 	// (completed runs, intents, chores) leave Label empty, where the
 	// section heading already says what the row is.
 	Status statusVM
@@ -119,8 +119,8 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 	if r.Stopped && st.Label == "" {
 		st = statusVM{Label: wordStopped, Dot: statusDot[wordStopped], Title: st.Title}
 	}
-	// An open idea is parked, not stopped: it has no stages to run.
-	if r.Workflow == dash.IdeaWorkflow && r.Bucket != dash.BucketCompletedRuns && (st.Label == "" || st.Label == wordStopped) {
+	// A Backlog run is parked, not stopped: nobody has started on it.
+	if r.Bucket == dash.BucketBacklog && (st.Label == "" || st.Label == wordStopped) {
 		st = statusVM{Label: wordParked, Dot: statusDot[wordParked], Title: st.Title}
 	}
 	if st.Dot == "" {
@@ -240,7 +240,7 @@ type rowBuckets struct {
 // than its note, and its note is only dash.Row.Detail: the running
 // marker is dropped, since the status says so. Any other run row whose
 // note leads with "<workflow>:" gives that first word to the stage
-// ("idea:capture", "sdlc:merged") and keeps the rest as its note. The
+// ("sdlc:design", "sdlc:merged") and keeps the rest as its note. The
 // dot is the control status's; with none, a finished row reads Closed with
 // a done dot (its stage says how it ended), every other row idle. Intent and chore rows have no workflow and no
 // time on the board: their note stays whole, and with no status word they
@@ -286,7 +286,7 @@ func registrationParts(p statusPartsVM, st statusVM) statusPartsVM {
 // noteStage splits a non-ACTIVE run row's note into its leading
 // "<workflow>:<state>" word and the rest, with the rest's leading "· "
 // dropped. The note is linkified whole first, so a lineage hint whose
-// connector sits in the first word ("idea:promoted → x") keeps its link.
+// connector sits in the first word keeps its link.
 // A note that does not lead with the row's workflow has no stage.
 func noteStage(r dash.Row) (string, template.HTML) {
 	note := noteHTML(r.Project, r.Note)

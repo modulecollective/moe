@@ -19,7 +19,7 @@ back to `build` or `design`, not to decorate the ladder.
 
 ```sh
 moe sdlc new [--workspace <project>/<name>] [--agent <name>] [--seed] [--park|--ship] <project>/<slug>
-moe sdlc new [--workspace <project>/<name>] [--agent <name>] [--park|--ship] --from-idea <project>/<slug>
+moe sdlc edit <project>/<slug>
 moe sdlc design [--workspace <project>/<name>] [--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>
 moe sdlc build  [--workspace <project>/<name>] [--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>
 moe sdlc review [--workspace <project>/<name>] [--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>
@@ -77,25 +77,29 @@ the registered project remote. If push finds commits ahead or cannot verify
 the count, it leaves the run open and reports the reason. A malformed gate in
 `test.md` stops a fresh push on either route. Fix the build gate before retrying.
 
-`moe sdlc new --from-idea <project>/<slug>` promotes an idea into a run and
-seeds the design canvas from the idea body. `moe sdlc reopen <project>/<slug>`
-starts a new run seeded with a terminal prior run's design canvas, useful
-when a closed or merged topic still has more work behind it; reopen inherits
-the prior run's agent and workspace, with `--workspace`/`--no-workspace` and
-`--agent`/`--no-agent` to override or clear either.
+The slug you type is the run's slug for life. A slug the project has already
+used is refused with the next free one suggested; no date is added to a slug
+you chose. `moe sdlc reopen <project>/<slug>` starts a new run seeded with a
+terminal prior run's design canvas, useful when a closed or merged topic
+still has more work behind it; reopen inherits the prior run's agent and
+workspace, with `--workspace`/`--no-workspace` and `--agent`/`--no-agent` to
+override or clear either.
 
 A few tail flags shape how `new` opens the run. `--seed` pops `$EDITOR` on a
-stub and opens the run with your edited body as the first-stage seed (mutually
-exclusive with `--from-idea`, which already claims that seed). `--park` opens
-the run and stops, printing the next-stage hint instead of prompting to run
-the first stage — handy for minting a run to pick up later. Opposite it sits
-`--ship` (= `!!`), which opens the run and cascades every stage headless through
-push, then ships — fire-and-forget. `--park` excludes it. Either tail composes
-with either seed: `--seed --park` mints from a typed seed and walks away,
-`--from-idea --ship` promotes an idea and ships it. All ride the shared `new`
-facade, so every workflow's `new` that takes `--from-idea` takes these too (a
-cascade tail needs the workflow to have a cascade dispatcher, which it refuses
-to mint a run without). These tails reach past `new`: `moe chore open` and `moe
+stub and opens the run with your edited body as its brief, the design canvas;
+an unchanged stub opens nothing. `--park` opens the run and stops, printing
+the next-stage hint instead of prompting to run the first stage.
+`--seed --park` is capture: a run with a brief and nothing started, which is
+what the [Backlog](#backlog) holds. Opposite `--park` sits `--ship` (= `!!`),
+which opens the run and cascades every stage headless through push, then
+ships — fire-and-forget. All ride the shared `new` facade, so every
+workflow's `new` takes these too (a cascade tail needs the workflow to have a
+cascade dispatcher, which it refuses to mint a run without).
+
+`moe sdlc edit <project>/<slug>` rewrites a parked run's brief in `$EDITOR`
+while nobody has started on it: design has not advanced and no session holds
+the run. The edit is an operator commit, not a design turn, so the run stays
+in the Backlog. Past that point, steer the run with a note instead. These tails reach past `new`: `moe chore open` and `moe
 sdlc reopen` — the other creators that end at the chain prompt — take `--park`
 and `--ship` with the same meaning.
 
@@ -216,8 +220,8 @@ next-stage prompt, a ride, a CI repair or a push. The web Board and run page
 fold it into one word: **Running** (working, and will carry on by itself, by
 **serve** or by **operator**), **Needs you** (it cannot move until you act,
 with a short reason such as `paused` or `asking to continue`), **Stopped**
-(nothing runs it), or **Broken** (moe cannot tell). An open idea reads
-**Parked** and a finished run **Closed**. The stage shown is the one the owner
+(nothing runs it), or **Broken** (moe cannot tell). A [Backlog](#backlog) run
+reads **Parked** and a finished run **Closed**. The stage shown is the one the owner
 reports running, and hovering the word shows the whole account. `moe run list`
 uses bracketed owner notes such as `[agent running build 4m ago]`, `[waiting
 for operator]` and `[owned · no live status]`. `moe control show
@@ -294,7 +298,7 @@ Select **chat** (`/chat`) on the web dashboard. It holds one conversation across
 projects through `moe serve`.
 
 Ask about current work or a project's guidance and source. With an explicit
-request in your current message, you can file an idea, give a run input, skip a
+request in your current message, you can open a run, give a run input, skip a
 named chore, record a lore or knowledge entry, or recover a stopped session.
 Each request grants permission for the work you named, including putting work on
 the docket or taking it off. Project registration, standing policy changes and
@@ -361,39 +365,42 @@ fixes it in the same turn. Hand edits bypass the gate; the tree is yours.
 `moe serve` browses the tree. To read or write topics directly, see
 [Knowledge topics](reference.md#knowledge-topics).
 
-## Ideas
+## Backlog
 
 Capture has to be cheaper than the thought is fleeting, or you lose the
-thought. `moe idea new` captures a note without launching an agent. Ideas
-await your triage. Put one on the docket for later or promote it by hand
-with [`moe sdlc new --from-idea`](#sdlc) when you want a run now. See
-[The walk](#the-walk) for what happens to a docketed idea.
-
-`moe idea` is the cheap backlog surface:
+thought. Every piece of work is an sdlc run from the moment it is captured:
+one slug that is never renamed, a brief that is its design canvas, and
+nothing started. `moe sdlc new --seed --park` captures one from the terminal
+without launching an agent; the web **New run** form and the conversation's
+`open_run` write the same thing. Put a parked run on the docket for the
+machine to take from design, or run `moe sdlc design` on it when you want it
+now.
 
 ```sh
-moe idea new <project>/<slug>
-moe idea edit [--chat [--agent <name>]] <project>/<slug>
-moe idea list [--project <id>]
-moe idea log <project>/<slug>
-moe idea move <project>/<slug> <to-project>
-moe idea close <project>/<slug>
-moe idea reopen <project>/<slug>
+moe sdlc new --seed --park <project>/<slug>
+moe sdlc edit <project>/<slug>
+moe sdlc design <project>/<slug>
+moe run list --backlog [--project <id>]
+moe run move <project>/<slug> <to-project>
+moe sdlc close <project>/<slug>
+moe sdlc reopen <project>/<slug>
 ```
 
-Capture uses `$EDITOR` and launches no agent. `idea edit --chat` opens an
-interactive session on the idea's own document; add `--agent <name>` to run that
-one session on another backend without changing any stored setting. To read its
-transcript, run `moe idea log <project>/<slug>`. The session is document-only,
-with no project-source clone. Use the shared MoE view for questions across
-projects and `edit --chat` to sharpen one note. `moe idea reopen
-<project>/<slug>` returns a directly closed idea to the backlog. It also
-reopens a promoted idea when its destination run has status `closed`.
+The Backlog is derived, not stored. A run is in it while it is an
+in-progress sdlc run that is not on the docket, has no design turn, has no
+open session, is not held by an invocation and is not waiting on your answer.
+Backlog rows read **Parked**. Starting design, opening a session or putting
+the run on the docket takes it out; a docketed run shows only on its entry.
 
-`idea move` moves a committed idea between projects. Preserve or commit local
-files under the idea directory, including ignored drafts, before moving it.
+`moe sdlc edit` rewrites the brief in `$EDITOR`, and the web run page's
+**Edit** opens the same writer, while the run is unstarted. To sharpen a
+brief with an agent, run `moe sdlc design`: that is the design stage itself.
+`moe run move` moves an unstarted run between projects under the same slug;
+it refuses once the run has a design turn, a session or a working tree.
+Preserve or commit local files under the run directory before moving it.
 
-Followups an agent files become backlog ideas. See [Feedback
+Followups an agent files become parked runs in the Backlog, and a red default
+branch files its own fix run. See [Feedback
 Channels](concepts.md#feedback-channels).
 
 ## Intents
@@ -415,13 +422,13 @@ moe intent close <project>/<slug>                           # satisfied or aband
 moe intent reopen <project>/<slug>                          # undo a close; links stay
 ```
 
-Intents are just runs in a single-stage `intent` workflow, the same shape as
-ideas, and capture stays cheap the same way — `intent new` launches no agent. A
-project hub's `New intent` action reaches the same capture seam from a phone or
-browser: it writes the intent and returns without starting an agent. `intent
-edit --chat` opens the same document-only session `idea edit --chat` does, with
-the same [one-session `--agent` override](#ideas) and one difference that is all
-prose: the agent is a scribe there. It types what the conversation converges on
+Intents are just runs in a single-stage `intent` workflow, and capture stays
+cheap — `intent new` launches no agent. A project hub's `New intent` action
+reaches the same capture seam from a phone or browser: it writes the intent
+and returns without starting an agent. `intent edit --chat` opens an
+interactive session on the intent's own document, with no project-source
+clone; `--agent <name>` runs that one session on another backend without
+changing any stored setting. The agent is a scribe there. It types what the conversation converges on
 and asks the question that tightens the bet; it never originates direction. The
 canvas body is freeform markdown: no fields, no priority, no until-date.
 Parked = open.
@@ -452,9 +459,9 @@ Where intents reach the robots:
   work and offers reopen once it is closed. Intents a retired pulse opened or
   closed keep their `pulse` mark.
 
-A link follows its work when an idea is promoted and to an `sdlc reopen`
-successor. Ideas opened from a linked run start unlinked: some serve the goal
-and some are tidying, and each one's own review judges it.
+A link follows its work to an `sdlc reopen` successor. Runs filed from a
+linked run start unlinked: some serve the goal and some are tidying, and each
+one's own review judges it.
 
 ## Chores
 
@@ -494,7 +501,7 @@ on the web. Due chores come first; the rest sort by project/name. Rows show an
 open run, a local cooldown eligibility time, a due reason, `judged — review
 decides`, one-time review status, or `not due`, alongside the condition or
 schedule. A linked run keeps its ordinary run row. Registrations are shown
-separately from active runs and backlog ideas.
+separately from active and Backlog runs.
 
 Rows link to the chore's page and its open run. The page shows the full
 condition or trigger/cadence, cooldown, last completion, cooldown eligibility,
@@ -549,8 +556,8 @@ tele/better-search
 moe/spark
 ```
 
-An entry names an in-progress or pushed SDLC run or an open idea as
-`<project>/<slug>`, and nothing else: the line is the reference. The machine
+An entry names an in-progress or pushed SDLC run as `<project>/<slug>`, and
+nothing else: the line is the reference. The machine
 works the list strictly from the top, one entry at a time, across projects.
 You put work on the docket yourself or let the harness add it under the
 [automatic filing rules](#chores-reviews-and-a-red-branch).
@@ -568,11 +575,11 @@ of another. Adding an entry already there without `--before` changes nothing
 and makes no commit. Each change writes one journal commit. Saving from the
 web or the editor checks the docket hash seen at open and refuses a stale edit.
 
-`moe docket edit` opens the docket with undocketed in-progress runs, pushed
-runs and open ideas listed in groups of commented-out lines. Remove a `# ` to
+`moe docket edit` opens the docket with undocketed in-progress and pushed
+runs listed in groups of commented-out lines. Remove a `# ` to
 put an entry on, comment out a line to take it off, or move a line to reorder.
 The editor rejects duplicate entries and anything after the reference on a
-line. For new entries it also rejects unknown IDs, closed ideas and
+line. For new entries it also rejects unknown IDs, terminal runs and
 unsupported workflows. Errors include line numbers.
 
 On the web, the Board's Docket section leads the page and shows each active
@@ -581,12 +588,12 @@ position. Each entry follows on one line with its board row's stage and age.
 Its status is the run's own word when it has one. Otherwise the first entry
 reads **Next** when the next ride starts it, or **Needs you** with `stuck`
 when it cannot move (the reason shows on hover), and every entry below it
-reads **Queued**. A docketed idea or pushed run shows only on its entry. The
-Board has no Active section unless the docket cannot be read; a project page
-keeps its own. Finished runs and ideas sit under **Closed**. With JavaScript,
-drag an entry to reorder it, and drag an undocketed run or a Backlog idea onto
-the section to docket it where you drop it; an entry's **×** takes it off.
-Each run or idea page carries a **Docket** button, turning to **Undocket**
+reads **Queued**. A docketed parked or pushed run shows only on its entry.
+The Board has no Active section unless the docket cannot be read; a project
+page keeps its own. Finished runs sit under **Closed**. With JavaScript, drag
+an entry to reorder it, and drag an undocketed or Backlog run onto the section
+to docket it where you drop it; an entry's **×** takes it off. Each run page
+carries a **Docket** button, turning to **Undocket**
 once it is on, which works without JavaScript and wherever dragging does not.
 `moe docket edit` does the rest. The [MoE conversation](#moe-conversation) can
 list, add and remove entries; editing the whole file and riding stay with you
@@ -598,10 +605,9 @@ Each tick the heartbeat walks the docket from the top. Entries that left drop
 out; the first entry that stays is the head, and only the head starts. An
 entry is:
 
-- **leaving** when its run merged or closed, its idea closed or was promoted,
-  or it names nothing on the board. A close or merge takes its entry with it in
-  the same commit and a promotion hands it on (below), so the heartbeat drops
-  only the leaving entries those missed, in one commit.
+- **leaving** when its run merged or closed, or it names nothing on the
+  board. A close or merge takes its entry with it in the same commit, so the
+  heartbeat drops only the leaving entries those missed, in one commit.
 - **next** when it is the head and the floor clears it. For a pushed run, next
   means a CI repair of its PR.
 - **riding** when it is the head and a stage of it is running now.
@@ -627,11 +633,9 @@ stage's archived diagnostic. A design parked on a prerequisite its gate names
 also resumes when that prerequisite settles. See [prerequisite
 filings](#chores-reviews-and-a-red-branch).
 
-Promotion of a picked idea allocates a new SDLC run ID and seeds its design
-from the idea canvas. Promoting a docketed idea, picked or by hand, rewrites
-its entry to the destination ID in place in the promotion commit, or drops it
-when the docket does not ride the destination's workflow. Removing an unpicked
-idea's entry leaves the idea open.
+A picked run that nobody has started rides from design under its own slug;
+its brief is the design canvas the first turn reads. Removing an unpicked
+run's entry leaves it parked in the Backlog.
 
 A picked run follows the [cascade rules](#cascades-the-bang-vocabulary) and
 rides through ship. A stage you already ran and passed advances without another
@@ -650,10 +654,10 @@ accepted:
   chores in its gate, for example `{"status":"ready","chores":["readme-sync"]}`.
   It also checks the project's one-time conditions without a nomination. A new
   run opens in the same commit that appends it to the end of the docket. An
-  eligible legacy idea or run keeps its identity. Existing docket positions stay
+  eligible existing run keeps its identity. Existing docket positions stay
   in effect. The journal records membership changes as qualified
   `MoE-Docket-Added` and `MoE-Docket-Removed` trailers. A recorded removal
-  spends one-time admission even after an idea is promoted. A refused nomination
+  spends one-time admission. A refused nomination
   leaves the review verdict in place. Queueing leaves execution to an eligible
   ride. For both existing and new projects, the first eligible review lazily
   installs the editable `seed-digital-twin` definition if the twin is absent or
@@ -663,11 +667,12 @@ accepted:
   merged in the last day, the heartbeat reads the default branch's latest CI.
   The day covers the merge that took the project's last entry off the docket
   before its CI ran. When the head commit has a failed workflow, it files one
-  fix idea naming the head and each failure and places it first on the docket,
-  so the project's other entries wait behind it while other projects carry on.
-  Nothing more is filed for the same head, a second failing workflow or a
-  restart, or while a fix with that slug is open or parked. If the branch turns
-  green before the fix is picked, the entry is dropped and the idea closed. Any
+  parked fix run whose brief names the head and each failure, and places it
+  first on the docket, so the project's other entries wait behind it while
+  other projects carry on. Nothing more is filed for the same head, a second
+  failing workflow or a restart, or while a fix with that slug is open or
+  parked. If the branch turns green before anything starts on the fix, the
+  entry is dropped and the run closed. Any
   other project is not read.
 
 An empty docket can acquire work when a mechanical chore comes due or the
@@ -677,12 +682,12 @@ nothing eligible after these checks, the heartbeat starts no stage.
 A prerequisite is filed only when it belongs to another project, should land
 whether or not the source does, or must produce evidence before the source's
 design can finish; otherwise the source builds it in place. A run's filings are
-the ideas opened from it (their open commits carry its `MoE-From-Run`) and any
+the runs opened from it (their open commits carry its `MoE-From-Run`) and any
 run its blocked first gate names, in backticks inside its `## Gate` section, as
 `<project>/<slug>` or as a bare slug in its own project. To depend on live work
 it did not open, the gate names that run. A design that parked itself with a
 blocked first gate naming a filing is released for one more ride once that
-filing's run merges or closes (or its idea closes unpromoted). Closure may mean
+filing's run merges or closes. Closure may mean
 the prerequisite was dropped, so any code still needed must have landed on
 default; a pushed PR is not settled. One settlement buys one resume, and only a
 run that is itself on the docket is resumed. The stage's exit lists each filing
@@ -694,9 +699,8 @@ an entry either.
 
 Give a run input in the **Input** section of its web page or with
 `moe input add`. In-progress and pushed runs accept input, and the next agent
-turn receives it verbatim. Open ideas also accept input and carry unread input
-to the destination run on promotion. Closed, merged, and promoted records refuse
-new input.
+turn receives it verbatim, a parked run's first design turn included. Closed,
+merged, and promoted records refuse new input.
 
 ```
 moe input add moe/change-auth-defaults "The failing test is a known flake — skip it and ship."
@@ -1072,7 +1076,7 @@ freely, tighten wording on evidence, reverse a stated bet only loudly, and
 treat compression as a valid edit. A stage that leaves the tree structurally
 broken — a dangling cross-reference, an empty doc — doesn't get to close on it.
 
-Defer an out-of-scope twin change as an idea; see [Feedback
+Defer an out-of-scope twin change as a new run; see [Feedback
 Channels](concepts.md#feedback-channels).
 
 ## Hooks

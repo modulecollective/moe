@@ -250,7 +250,7 @@ func TestBuildSystemPromptIntentsFullOnlyForIntent(t *testing.T) {
 	for _, tc := range []struct {
 		workflow, doc string
 		full          bool
-	}{{"sdlc", "design", false}, {"sdlc", "build", false}, {"idea", "idea", false}, {"intent", "intent", true}} {
+	}{{"sdlc", "design", false}, {"sdlc", "build", false}, {"intent", "intent", true}} {
 		md := &run.Metadata{ID: "x", Project: "tele", Workflow: tc.workflow}
 		got, _, err := buildSystemPrompt(root, md, tc.doc, "", false, "claude")
 		if err != nil {
@@ -373,7 +373,8 @@ func TestBuildSystemPromptOmitsIntentsWhenNone(t *testing.T) {
 }
 
 // TestFollowupsReferenceSection pins the filing contract inlined in the
-// prompt: the idea-canvas path and what makes it open, the lore path,
+// prompt: the new run's design-canvas path and what makes it open, the
+// lore path,
 // the skill by name, and the prerequisite and live-dependency contract
 // — and none of the retired checklist channels.
 func TestFollowupsReferenceSection(t *testing.T) {
@@ -383,13 +384,13 @@ func TestFollowupsReferenceSection(t *testing.T) {
 	for _, want := range []string{
 		"## Out-of-scope work",
 		"`moe-bureaucracy`",
-		filepath.Join(root, "projects", "tele", "runs", "<slug>", "documents", "idea", "content.md"),
+		filepath.Join(root, "projects", "tele", "runs", "<slug>", "documents", "design", "content.md"),
 		filepath.Join(root, "lore"),
-		"opens each new canvas as an idea",
-		"committed unopened",
+		"opens each new canvas as a parked\nrun in the Backlog",
+		"committed\nunopened",
 		"not just a path",
-		"A twin edit this run shouldn't make is an idea too",
-		"naming the idea's slug in\nbackticks",
+		"A twin edit this run shouldn't make\nis a new run too",
+		"naming the new run's slug in\nbackticks",
 		"name the owner run\non the gate",
 	} {
 		if !strings.Contains(got, want) {
@@ -424,9 +425,9 @@ func TestBuildSystemPromptIncludesFollowupsNudge(t *testing.T) {
 		t.Errorf("followups nudge must precede operationalCore; followups=%d op=%d",
 			followupsIdx, opIdx)
 	}
-	wantPath := filepath.Join(root, run.ContentPath(md.Project, "<slug>", "idea"))
+	wantPath := filepath.Join(root, run.ContentPath(md.Project, "<slug>", "design"))
 	if !strings.Contains(got, wantPath) {
-		t.Errorf("followups nudge missing the idea-canvas path %q in:\n%s", wantPath, got)
+		t.Errorf("followups nudge missing the new run canvas path %q in:\n%s", wantPath, got)
 	}
 	// Item 10 of the design: no rendered stage prompt names the retired
 	// channels.
@@ -603,7 +604,7 @@ func TestOperationalCoreNoLongerCarriesTraceBlocks(t *testing.T) {
 		// appear in operationalCore either, since they only made sense
 		// alongside their now-extracted prose.
 		for _, deny := range []string{
-			filepath.Join(root, run.ContentPath(md.Project, "<slug>", "idea")),
+			filepath.Join(root, run.ContentPath(md.Project, "<slug>", "design")),
 		} {
 			if strings.Contains(got, deny) {
 				t.Errorf("stage %q: trace-recording path %q reinlined into operationalCore:\n%s", stage, deny, got)
@@ -612,18 +613,18 @@ func TestOperationalCoreNoLongerCarriesTraceBlocks(t *testing.T) {
 	}
 }
 
-// TestStageLocationSectionIdeaStage exercises the single-stage / no-
-// runnable-verb branch: idea registers `idea` as its only stage and
-// has no `moe idea idea` verb, so the header renders the ladder and
+// TestStageLocationSectionSingleStage exercises the single-stage / no-
+// runnable-verb branch: intent registers `intent` as its only stage and
+// has no `moe intent intent` verb, so the header renders the ladder and
 // the you-are-at line without a chain-prompt invocation hint and
 // without prev/next lines.
-func TestStageLocationSectionIdeaStage(t *testing.T) {
-	md := &run.Metadata{Project: "p", ID: "r", Workflow: "idea"}
-	got := stageLocationSection(md, "idea")
+func TestStageLocationSectionSingleStage(t *testing.T) {
+	md := &run.Metadata{Project: "p", ID: "r", Workflow: "intent"}
+	got := stageLocationSection(md, "intent")
 	wantSubs := []string{
 		"## Stage location",
-		"Workflow: idea — **idea**",
-		"You are at: idea",
+		"Workflow: intent — **intent**",
+		"You are at: intent",
 	}
 	for _, sub := range wantSubs {
 		if !strings.Contains(got, sub) {
@@ -906,7 +907,7 @@ func TestOperationalCoreNamesProjectCommitDirs(t *testing.T) {
 				// writing contract; the routing sentence still has to
 				// name the out-of-scope channel so the two don't blur.
 				"`moe-twin` skill has the writing contract",
-				"`lore/`; a twin edit you can see but this run shouldn't make, and\nother work worth doing later → an idea canvas",
+				"`lore/`; a twin edit you can see but this run shouldn't make, and\nother work worth doing later → a new run's canvas",
 			}},
 		// Every other workflow stages nothing under projects/<p>/ —
 		// no carve-out sentence.
@@ -1000,7 +1001,7 @@ func TestRexGuidanceInSharedPromptsWithoutRex(t *testing.T) {
 			stage    string
 		}{
 			{sdlcWorkflow, "design"}, {sdlcWorkflow, "build"}, {sdlcWorkflow, "review"},
-			{"idea", "idea"}, {"intent", "intent"}, {"pulse", "pulse"},
+			{"intent", "intent"}, {"pulse", "pulse"},
 		} {
 			t.Run(backend+"/"+tc.workflow+"/"+tc.stage, func(t *testing.T) {
 				md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: tc.workflow}

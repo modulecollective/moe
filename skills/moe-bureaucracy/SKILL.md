@@ -1,6 +1,6 @@
 ---
 name: moe-bureaucracy
-description: File MoE ideas and lore, edit the twin, or maintain project knowledge, hooks and chores.
+description: File new MoE runs and lore, edit the twin, or maintain project knowledge, hooks and chores.
 ---
 
 # Bureaucracy artifacts
@@ -10,11 +10,11 @@ Agents write each artifact at its final path in the session worktree;
 the turn's commit carries it, also when the turn fails or times out. A
 turn refused for a missing or empty canvas commits none of it.
 
-## Ideas
+## New runs
 
-Deferred work is a new idea canvas:
+Deferred work is a new run's design canvas:
 
-  {{.IdeaCanvas}}
+  {{.RunCanvas}}
 
 `<slug>` is lowercase letters, digits and dashes, and no run in that
 project has used it. Another registered project's `projects/<project>/`
@@ -22,10 +22,11 @@ works the same way. Images sit beside `content.md`, and a fenced
 `mermaid` block draws, as on any canvas. The canvas opens with a `# `
 title and gives the symptom and why it matters, not just a path.
 
-When the turn commits, the harness opens each new canvas as an idea:
-it writes `run.json` and commits the run directory with `MoE-From-Run`
-naming this run. The idea waits until the operator puts it on the
-docket. Later edits from this run's turns do not reach an opened idea.
+When the turn commits, the harness opens each new canvas as a parked
+sdlc run: it writes `run.json` and commits the run directory with
+`MoE-From-Run` naming this run. The run waits in the Backlog until the
+operator puts it on the docket. Later edits from this run's turns do not
+reach an opened run.
 
 A canvas that cannot open is committed where it sits, unopened: an
 invalid or used slug, an empty canvas, or an unregistered project. A
@@ -36,11 +37,11 @@ gets one fix turn to move or fill the canvas, then parks.
 
 Missing prerequisites are in scope unless they belong to another
 project, should land independently, or must produce evidence before
-the design can finish. In those cases, file the prerequisite as an idea
-with the source run and the required evidence in its body. On the
+the design can finish. In those cases, file the prerequisite as a new
+run with the source run and the required evidence in its body. On the
 source's blocked first gate give the reason, the backticked slug of the
-idea and the evidence the re-check needs. Settlement of the named idea's
-work makes the source due for re-check. Code must reach default through
+new run and the evidence the re-check needs. Settlement of the named
+run makes the source due for re-check. Code must reach default through
 the ordinary landing route. An open PR alone leaves it unsettled. The
 re-check owns the gate and only ready continues the ride. A prerequisite
 the operator has docketed resumes the source when it settles; otherwise
@@ -56,7 +57,7 @@ claims a filing names a run that exists.
 
 Authorized, evidence-backed changes go directly in the twin under the
 `moe-twin` contract. A twin change too large for this run, or one seen
-from a session without twin write access, is deferred as an idea that
+from a session without twin write access, is deferred as a new run that
 names the doc and the evidence. The fixed docs are `vision.md`,
 `architecture.md`, `patterns.md`, `operations.md` and `glossary.md`.
 
@@ -85,7 +86,7 @@ The filename is `<slug>.md` with a lowercase, hyphenated slug. The
 frontmatter carries a nonempty `title:` that states the fact and a
 nonempty `applies-when:`; a new entry also carries `discovered-in:`
 naming this run. A nonempty body follows. The hygiene gate refuses any
-other shape, with the same fix turn as an unopened idea.
+other shape, with the same fix turn as an unopened run canvas.
 
 ```markdown
 ---

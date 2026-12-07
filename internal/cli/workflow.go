@@ -209,8 +209,8 @@ func (w *Workflow) HasStageGate(stage string) bool {
 // The stage name is the document id under projects/<p>/runs/<r>/documents/.
 // Whether the name is also a typed verb on the workflow's paired
 // CommandGroup is a separate question — the workflow doesn't know or
-// care. (idea is the example: stage name "idea" lives in the DAG but
-// no `moe idea idea` verb is registered.)
+// care. (intent is the example: stage name "intent" lives in the DAG
+// but no `moe intent intent` verb is registered.)
 func (w *Workflow) RegisterStage(name string, prereqs ...string) {
 	for _, s := range w.stageOrder {
 		if s == name {

@@ -70,6 +70,19 @@ func commitDesignTurn(t *testing.T, root, projectID, id, canvas string, when tim
 
 // fileIdea opens projectID/id as an idea filed by the run from (its open
 // commit carries MoE-From-Run), as a turn's commitFilings does.
+// fileRun opens projectID/id the way a turn files out-of-scope work: a
+// parked sdlc run whose open commit names the filing run.
+func fileRun(t *testing.T, root, projectID, id, from string) {
+	t.Helper()
+	opts := parkedRunOptions(id, "# "+id+"\n")
+	opts.Trailers = trailers.Block{FromRun: from}
+	if _, err := runopen.Open(root, projectID, opts); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fileIdea is the filing as it was before ideas became runs: an idea
+// whose open commit names the filing run.
 func fileIdea(t *testing.T, root, projectID, id, from string) {
 	t.Helper()
 	if _, err := runopen.Open(root, projectID, run.Options{
@@ -163,7 +176,7 @@ func TestPrerequisiteResumeNeedsTheGateToNameIt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root, _ := nextFixture(t)
 			t0 := time.Now().Add(-3 * time.Hour)
-			fileIdea(t, root, "beta", "fix-metric", "beta/study")
+			fileRun(t, root, "beta", "fix-metric", "beta/study")
 			operatorSourceBlocked(t, root, "study", tc.gate, t0)
 			md := mustLoad(t, root, "beta", "study")
 			if tc.name == "malformed blocked" {
@@ -190,7 +203,8 @@ func TestPrerequisiteResumeNeedsTheGateToNameIt(t *testing.T) {
 }
 
 // TestPrerequisiteSettledMeansLanded: pushed is not settled; merged,
-// closed, an idea closed unpromoted and a cross-project owner are.
+// closed, an old idea closed unpromoted and a cross-project owner are. An
+// old open idea names its conversion.
 func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 	for _, tc := range []struct {
 		name, owner, workflow, status string
@@ -214,7 +228,7 @@ func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 			exit := filingExitLines(root, mustLoad(t, root, "beta", "study"), "design")
 			filed := "filed: " + tc.owner + " (sdlc run, in_progress"
 			if tc.workflow == "idea" {
-				filed = "filed: " + tc.owner + " (idea)"
+				filed = "filed: " + tc.owner + " (open idea; run `moe idea convert`)"
 			}
 			for _, want := range []string{filed, "moe docket add " + tc.owner + " && moe docket add beta/study", "this run resumes when it settles, once this run is on the docket"} {
 				if !strings.Contains(exit, want) {
@@ -240,7 +254,7 @@ func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 func TestFilingExitLines(t *testing.T) {
 	root, _ := nextFixture(t)
 	for _, id := range []string{"docketed-fix", "judgment"} {
-		fileIdea(t, root, "beta", id, "beta/study")
+		fileRun(t, root, "beta", id, "beta/study")
 	}
 	gittest.WriteAndCommit(t, root, docket.FileName, "beta/docketed-fix\n", "docket the fix")
 	operatorSourceBlocked(t, root, "study", "Waiting on `docketed-fix`.", time.Now().Add(-time.Hour))
@@ -249,8 +263,8 @@ func TestFilingExitLines(t *testing.T) {
 	// resumes it until it is an entry.
 	got := stageNotReadyMessage(root, "sdlc", md, "design", []string{"gate not satisfied"})
 	for _, want := range []string{
-		"filed: beta/docketed-fix (idea)\n  this run resumes when it settles, once this run is on the docket\n",
-		"filed: beta/judgment (idea)\n  docket it, then this run: moe docket add beta/judgment && moe docket add beta/study\n",
+		"filed: beta/docketed-fix (sdlc run, in_progress, at design)\n  this run resumes when it settles, once this run is on the docket\n",
+		"filed: beta/judgment (sdlc run, in_progress, at design)\n  docket it, then this run: moe docket add beta/judgment && moe docket add beta/study\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -260,8 +274,8 @@ func TestFilingExitLines(t *testing.T) {
 	got = stageNotReadyMessage(root, "sdlc", md, "design", []string{"gate not satisfied"})
 	for _, want := range []string{
 		"next: moe sdlc design beta/study",
-		"filed: beta/docketed-fix (idea)\n  this run resumes when it settles\n",
-		"filed: beta/judgment (idea)\n  docket it ahead of this run: moe docket add beta/judgment --before beta/study\n",
+		"filed: beta/docketed-fix (sdlc run, in_progress, at design)\n  this run resumes when it settles\n",
+		"filed: beta/judgment (sdlc run, in_progress, at design)\n  docket it ahead of this run: moe docket add beta/judgment --before beta/study\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)

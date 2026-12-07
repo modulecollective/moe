@@ -36,7 +36,10 @@ func assertDocketTrailers(t *testing.T, root, rev string, want ...string) {
 func TestDocketAddRefusals(t *testing.T) {
 	root := spawnFixture(t)
 	groomFixture(t, root, "work")
-	seedIdea(t, root, "moe", "spark")
+	if _, err := run.New(root, "moe", parkedRunOptions("spark", "# Spark\n")); err != nil {
+		t.Fatal(err)
+	}
+	seedIdea(t, root, "moe", "old-idea")
 	seedIdea(t, root, "moe", "done-idea")
 	setRunStatus(t, root, "moe", "done-idea", run.StatusClosed)
 	seedIntentRun(t, root, "moe", "bet", run.StatusInProgress, "# Bet\n")
@@ -47,8 +50,9 @@ func TestDocketAddRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"moe/nope"}, "moe/nope: names no run or idea"},
-		{[]string{"moe/done-idea"}, "moe/done-idea: is a closed idea"},
+		{[]string{"moe/nope"}, "moe/nope: names no run"},
+		{[]string{"moe/old-idea"}, "moe/old-idea: is an open idea from before ideas became runs; run `moe idea convert`"},
+		{[]string{"moe/done-idea"}, "moe/done-idea: is a run of the idea workflow, which the machine does not ride"},
 		{[]string{"moe/bet"}, "moe/bet: is a run of the intent workflow, which the machine does not ride"},
 		{[]string{"--to", "design", "moe/work"}, "flag provided but not defined: -to"},
 		{[]string{"--blocks", "moe/work"}, "flag provided but not defined: -blocks"},
@@ -192,7 +196,7 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "move", Ref: "beta/c"}); err == nil || !refusal.Is(err) || !strings.Contains(err.Error(), "beta/c is not on the docket") {
 		t.Fatalf("move of an absent entry: %v", err)
 	}
-	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "add", Ref: "beta/nope"}); err == nil || !strings.Contains(err.Error(), "names no run or idea") {
+	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "add", Ref: "beta/nope"}); err == nil || !strings.Contains(err.Error(), "names no run") {
 		t.Fatalf("add of nothing: %v", err)
 	}
 	if gittest.HeadSHA(t, root) != head {
@@ -213,12 +217,15 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: beta/c")
 }
 
-// `moe docket edit` opens the docket with every run and open idea not on
-// it as commented-out lines, grouped; uncommenting one docket it,
+// `moe docket edit` opens the docket with every run not on it as
+// commented-out lines, grouped (an unconverted idea is not offered); uncommenting one docket it,
 // commenting an entry out takes it off, and the result is one write.
 func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 	root := walkBoard(t)
-	seedIdea(t, root, "beta", "spark")
+	if _, err := run.New(root, "beta", parkedRunOptions("spark", "# Spark\n")); err != nil {
+		t.Fatal(err)
+	}
+	seedIdea(t, root, "beta", "unconverted")
 	seedIdea(t, root, "beta", "old")
 	setRunStatus(t, root, "beta", "old", run.StatusClosed)
 	setRunStatus(t, root, "beta", "d", run.StatusPushed)
@@ -229,9 +236,8 @@ func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 	doc, _ := docket.Read(root)
 	buf := docketEditBuffer(root, doc)
 	want := docketEditStub + "\nmoe/a\nmoe/b\n" +
-		"\n# --- runs in progress, not on the docket ---\n# beta/c\n" +
-		"\n# --- pushed runs, not on the docket ---\n# beta/d\n" +
-		"\n# --- open ideas, not on the docket ---\n# beta/spark\n"
+		"\n# --- runs in progress, not on the docket ---\n# beta/c\n# beta/spark\n" +
+		"\n# --- pushed runs, not on the docket ---\n# beta/d\n"
 	if buf != want {
 		t.Fatalf("edit buffer:\n%s\nwant:\n%s", buf, want)
 	}
@@ -267,7 +273,7 @@ func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 		"moe/b to:design\n":          `docket line 1 (moe/b to:design): unexpected "to:design" after the reference`,
 		"moe/b\nmoe/b\n":             "docket line 2 (moe/b): duplicate of line 1",
 		"moe/b soon\n":               `unexpected "soon"`,
-		"moe/b\nbeta/nothing-here\n": "docket line 2 (beta/nothing-here): names no run or idea",
+		"moe/b\nbeta/nothing-here\n": "docket line 2 (beta/nothing-here): names no run",
 	} {
 		fakeChoreEditor(t, body)
 		stderr.Reset()

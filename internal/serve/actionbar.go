@@ -84,9 +84,10 @@ type menuItemVM struct {
 }
 
 // runSlots is the run page's action bar. The set and its order depend only
-// on the run's kind — capture (idea or intent), a staged workflow with or
-// without controls, or a kind the web has no actions for — and each slot's
-// availability on the run's state.
+// on the run's kind — an intent, a staged workflow with or without
+// controls, or a kind the web has no actions for — and each slot's
+// availability on the run's state. A staged run whose first-stage canvas
+// is open to an edit (editableDoc) leads with Edit.
 func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, status runStatusVM) []slotVM {
 	base := "/run/" + projectID + "/" + slug
 	open := md.Status == run.StatusInProgress
@@ -106,10 +107,7 @@ func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 		case run.StatusInProgress:
 		case run.StatusClosed:
 			closeSlot.Label, closeSlot.Href, closeSlot.Destructive = "Reopen", base+"/reopen", false
-			closeSlot.Title = reopenIdeaTip
-			if md.Workflow == dash.IntentWorkflow {
-				closeSlot.Title = reopenIntentTip
-			}
+			closeSlot.Title = reopenIntentTip
 		default:
 			closeSlot.Reason = notOpen
 		}
@@ -123,6 +121,9 @@ func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 		return nil
 	}
 	var out []slotVM
+	if _, err := s.editableDoc(md); err == nil {
+		out = append(out, slotVM{ID: "edit", Label: "Edit", Kind: "link", Href: base + "/edit", Title: editBriefTip})
+	}
 	if len(ui.Stages) > 0 {
 		adv := slotVM{ID: "advance", Label: "Advance", Kind: "post", Href: base + "/advance", Primary: true}
 		markable := slices.Contains(ui.Stages, nextStage)

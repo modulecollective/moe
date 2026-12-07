@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
@@ -27,26 +28,22 @@ func failCommits(t *testing.T, root string) {
 
 func canvas(t *testing.T, root string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, run.ContentPath("alpha", "my-idea", "idea")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
+	return canvasOf(t, root, "my-run", "design")
 }
 
-// editRevision is the revision a web editor holds for body: the hex
-// SHA-256 EditCaptureWithOrigin compares against the canvas on disk.
+// editRevision is the revision an editor holds for body: the hex SHA-256
+// EditCanvas compares against the canvas on disk.
 func editRevision(body string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(body))) }
 
-// editChecked saves body over the canvas the editor opened as from.
+// editChecked saves body over the brief the editor opened as from.
 func editChecked(root, from, body string) error {
-	return EditCaptureWithOrigin(root, "alpha", "my-idea", "", editRevision(from), body, nil, false)
+	return EditCanvas(root, "alpha", "my-run", designEdit(editRevision(from), body))
 }
 
 // A checked save lands only over the body the editor opened; anything
 // else is refused with the canvas, journal and tree untouched.
-func TestEditCaptureRevisionRefusesIntervening(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# one\n")
+func TestEditCanvasRevisionRefusesIntervening(t *testing.T) {
+	root := newParkedRun(t, "alpha", "my-run", "# one\n")
 	if err := editChecked(root, "# one\n", "# two\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -66,22 +63,24 @@ func TestEditCaptureRevisionRefusesIntervening(t *testing.T) {
 		t.Fatal("unchanged save committed")
 	}
 
-	// Closed in between: refused as no longer a capture.
-	if err := CloseCapture(root, "alpha", "my-idea"); err != nil {
-		t.Fatal(err)
-	}
+	// Closed in between: refused as no longer open to an edit.
+	setRunFields(t, root, "alpha", "my-run", "sdlc", run.StatusClosed)
 	if err := editChecked(root, "# two\n", "# four\n"); !errors.Is(err, ErrNotCapture) {
 		t.Fatalf("closed save = %v", err)
 	}
 }
 
-// A session reservation (an open edit --chat) refuses a checked save.
-func TestEditCaptureRevisionRefusesReservedSession(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# one\n")
-	gittest.Run(t, root, "branch", "session/alpha/my-idea/idea")
+// A session reservation (an open design session) refuses a save, with a
+// revision or without.
+func TestEditCanvasRefusesReservedSession(t *testing.T) {
+	root := newParkedRun(t, "alpha", "my-run", "# one\n")
+	gittest.Run(t, root, "branch", "session/alpha/my-run/design")
 	var conflict *session.UnresolvedError
 	if err := editChecked(root, "# one\n", "# two\n"); !errors.As(err, &conflict) {
 		t.Fatalf("reserved save = %v", err)
+	}
+	if err := EditCanvas(root, "alpha", "my-run", designEdit("", "# two\n")); !errors.As(err, &conflict) {
+		t.Fatalf("reserved unchecked save = %v", err)
 	}
 	if canvas(t, root) != "# one\n" {
 		t.Fatal("reserved save wrote")
@@ -90,15 +89,15 @@ func TestEditCaptureRevisionRefusesReservedSession(t *testing.T) {
 
 // A failed commit puts the canvas and its index entry back, and leaves
 // the operator's unrelated dirty work alone.
-func TestEditCaptureCommitFailureRestores(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# one\n")
+func TestEditCanvasCommitFailureRestores(t *testing.T) {
+	root := newParkedRun(t, "alpha", "my-run", "# one\n")
 	stray := filepath.Join(root, "notes.txt")
 	if err := os.WriteFile(stray, []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	head := gittest.Output(t, root, "rev-parse", "HEAD")
 	failCommits(t, root)
-	err := EditCapture(root, "alpha", "my-idea", "# two\n")
+	err := EditCanvas(root, "alpha", "my-run", designEdit("", "# two\n"))
 	if err == nil || !strings.Contains(err.Error(), "nothing recorded") {
 		t.Fatalf("failed commit = %v", err)
 	}
@@ -111,12 +110,12 @@ func TestEditCaptureCommitFailureRestores(t *testing.T) {
 }
 
 func TestCloseCaptureCommitFailureRestores(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# one\n")
+	root := newCaptureBureaucracy(t, dash.IntentWorkflow, "alpha", "goal", "# one\n")
 	failCommits(t, root)
-	if err := CloseCapture(root, "alpha", "my-idea"); err == nil {
+	if err := CloseCapture(root, "alpha", "goal"); err == nil {
 		t.Fatal("close with a failing commit succeeded")
 	}
-	md, err := run.Load(root, "alpha", "my-idea")
+	md, err := run.Load(root, "alpha", "goal")
 	if err != nil || md.Status != run.StatusInProgress {
 		t.Fatalf("after failed close: %+v, %v", md, err)
 	}
@@ -134,16 +133,19 @@ func TestCaptureRefusalPreservesStagedAndUnstaged(t *testing.T) {
 		rel   string
 		write func(root string) error
 	}{
-		{"edit", "staged change differs from HEAD", run.ContentPath("alpha", "my-idea", "idea"), func(root string) error {
-			return EditCapture(root, "alpha", "my-idea", "# mine\n")
+		{"edit", "staged change differs from HEAD", run.ContentPath("alpha", "my-run", "design"), func(root string) error {
+			return EditCanvas(root, "alpha", "my-run", designEdit("", "# mine\n"))
 		}},
-		{"close", "staged change differs from HEAD", filepath.Join(run.Dir("alpha", "my-idea"), "run.json"), func(root string) error {
-			return CloseCapture(root, "alpha", "my-idea")
+		{"close", "staged change differs from HEAD", filepath.Join(run.Dir("alpha", "goal"), "run.json"), func(root string) error {
+			return CloseCapture(root, "alpha", "goal")
 		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			root := newIdeaBureaucracy(t, "alpha", "my-idea", "# one\n")
+			root := newParkedRun(t, "alpha", "my-run", "# one\n")
+			if c.name == "close" {
+				root = newCaptureBureaucracy(t, dash.IntentWorkflow, "alpha", "goal", "# one\n")
+			}
 			abs := filepath.Join(root, c.rel)
 			orig, err := os.ReadFile(abs)
 			if err != nil {
@@ -175,32 +177,5 @@ func TestCaptureRefusalPreservesStagedAndUnstaged(t *testing.T) {
 				t.Fatal("failed commit moved HEAD")
 			}
 		})
-	}
-}
-
-func TestPromoteFailedOpenPreservesSource(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# Original idea\n")
-	head := gittest.Output(t, root, "rev-parse", "HEAD")
-	before := gittest.Output(t, root, "ls-tree", "-r", "HEAD")
-	failCommits(t, root)
-	result, err := Promote(root, "alpha", "my-idea", PromoteOptions{
-		Workflow: "sdlc", FirstStage: "design",
-	}, nil, nil)
-	if result.Run != nil || err == nil || !strings.Contains(err.Error(), "nothing recorded") {
-		t.Fatalf("Promote = %+v, %v", result, err)
-	}
-	if gittest.Output(t, root, "rev-parse", "HEAD") != head || gittest.Output(t, root, "ls-tree", "-r", "HEAD") != before {
-		t.Fatal("failed promotion changed history")
-	}
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil || md.Status != run.StatusInProgress || canvas(t, root) != "# Original idea\n" {
-		t.Fatalf("source after failed promotion = %+v, %v", md, err)
-	}
-	if got := gittest.Output(t, root, "status", "--porcelain"); got != "" {
-		t.Fatalf("failed destination left files or index entries: %s", got)
-	}
-	entries, err := os.ReadDir(filepath.Join(root, "projects", "alpha", "runs"))
-	if err != nil || len(entries) != 1 || entries[0].Name() != "my-idea" {
-		t.Fatalf("destination survived: %v, %v", entries, err)
 	}
 }

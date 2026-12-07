@@ -2,6 +2,9 @@ package serve
 
 import (
 	"regexp"
+
+	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"strings"
 	"testing"
 	"time"
@@ -34,8 +37,8 @@ func TestWordsFollowTheRules(t *testing.T) {
 		"Retry send", "Unconfirmed send", "nothing yet", "dark mode", "light mode", "asked you", "awaiting pickup", "Input pending",
 		"your answer, in prose", "Reason (optional)", "Pause for 24 hours", "Return to stylesheet", "Use Codex for 24h",
 		"close idea", "advance past", "tag sdlc", "Loading history", "Enter to send", "New messages", "Waiting for admission"}
-	for _, path := range []string{"/", "/projects", "/projects/alpha", "/serve", "/run/alpha/fix-it", "/run/alpha/my-idea",
-		"/search", "/search?q=fix", "/lore", "/idea/new", "/intent/new", "/chat"} {
+	for _, path := range []string{"/", "/projects", "/projects/alpha", "/serve", "/run/alpha/fix-it", "/run/alpha/tidy-logs",
+		"/search", "/search?q=fix", "/lore", "/run/new", "/intent/new", "/chat"} {
 		text := visibleText(getBody(t, s, path))
 		for _, old := range retired {
 			if strings.Contains(text, old) {
@@ -124,5 +127,58 @@ func TestRelTimeWords(t *testing.T) {
 		if got, _ := relTime(now, at); got != want {
 			t.Errorf("relTime(%v) = %q, want %q", now.Sub(at), got, want)
 		}
+	}
+}
+
+// ideaWordRE is the retired noun, any case, singular or plural.
+var ideaWordRE = regexp.MustCompile(`(?i)\bideas?\b`)
+
+// attrTextRE is the operator-facing text kept in attributes: tooltips,
+// accessible names and placeholders.
+var attrTextRE = regexp.MustCompile(`\s(?:title|aria-label|placeholder)="([^"]*)"`)
+
+// TestNoPageSaysIdea: work is a run from capture on, so no page an
+// operator reads — the board, a project hub, a run page, the New run and
+// New intent forms, search and the serve panel — names an idea, in its
+// text or its tooltips. Old idea records are the exception and are not
+// rendered here.
+func TestNoPageSaysIdea(t *testing.T) {
+	root := newGitServeRoot(t)
+	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	seedRun(t, root, "alpha", "tidy-logs", "sdlc")
+	writeCanvas(t, root, "alpha", "tidy-logs", "design", "# Tidy logs\n")
+	seedRun(t, root, "alpha", "steady", "intent")
+	gittest.Commit(t, root, "seed")
+	now := time.Now()
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, Dynamic: true, EditableCanvas: testEditableCanvas,
+		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+			return []dash.Row{
+				{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: now.Add(-3 * time.Minute)},
+				{Project: "alpha", Run: "tidy-logs", Workflow: "sdlc", Note: "sdlc:design", Stage: "design", Bucket: dash.BucketBacklog, When: now.Add(-50 * time.Hour)},
+				{Project: "alpha", Run: "steady", Workflow: "intent", Note: "Steady", Bucket: dash.BucketIntents, When: now},
+				{Project: "alpha", Run: "done", Workflow: "sdlc", Bucket: dash.BucketCompletedRuns, When: now.Add(-30 * 24 * time.Hour)},
+			}, 1, 1, nil, nil
+		},
+	})
+	if !strings.Contains(getBody(t, s, "/run/alpha/tidy-logs"), `href="/run/alpha/tidy-logs/edit"`) {
+		t.Fatal("fixture: the unstarted run should offer Edit")
+	}
+	for _, path := range []string{"/", "/?live=1", "/projects", "/projects/alpha", "/run/alpha/fix-it", "/run/alpha/tidy-logs",
+		"/run/alpha/tidy-logs/edit", "/run/alpha/steady", "/run/alpha/steady/edit",
+		"/run/new", "/run/new?project=alpha", "/intent/new", "/search", "/search?q=fix", "/serve", "/lore", "/chat"} {
+		body := getBody(t, s, path)
+		if m := ideaWordRE.FindString(visibleText(body)); m != "" {
+			t.Errorf("%s says %q", path, m)
+		}
+		for _, attr := range attrTextRE.FindAllStringSubmatch(body, -1) {
+			if ideaWordRE.MatchString(attr[1]) {
+				t.Errorf("%s has a tooltip or label %q", path, attr[1])
+			}
+		}
+	}
+	// The run form's own error re-render, too.
+	rr := postForm(t, s, "/run/new", "id=alpha/x&body=")
+	if m := ideaWordRE.FindString(visibleText(rr.Body.String())); m != "" {
+		t.Errorf("New run error page says %q", m)
 	}
 }

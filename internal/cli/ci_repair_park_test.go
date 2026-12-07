@@ -24,12 +24,12 @@ func TestRepairLandedGateSurvivesFailure(t *testing.T) {
 	}{
 		{"build-agent", "claude exited: exit status 3", "build gate is blocked"},
 		{"build-cleanup", "session cleanup: additional tracked/staged edits", "build gate is blocked"},
-		{"review-idea", "findings survived the fix turn", "review escalated: A runner owner must confirm."},
+		{"review-filing", "findings survived the fix turn", "review escalated: A runner owner must confirm."},
 		{"review-boundary", "sandbox has uncommitted tracked-file changes", "review gate is blocked"},
 		{"build-hygiene", "findings survived the fix turn", "build gate is blocked"},
 		{"build-hygiene-restamp", "findings survived the fix turn", ""},
 		{"hook", "push deferred to recovery (hook-failure)", "build gate is blocked"},
-		{"hook-idea", "findings survived the fix turn", "build gate is blocked"},
+		{"hook-filing", "findings survived the fix turn", "build gate is blocked"},
 		{"hook-ready", "push deferred to recovery (hook-failure)", ""},
 		{"rebase", "push deferred to recovery (rebase-conflict)", "build nominated close"},
 		{"stale-build", "are unchanged since dispatch", ""},
@@ -172,17 +172,17 @@ for a in "$@"; do
 done
 mode=$MOE_TEST_REPAIR_CASE
 clone=$MOE_TEST_REPAIR_CLONE
-bad_idea() {
-  mkdir -p "$1/../Bad_Slug/documents/idea"
-  printf '# Misnamed\n' > "$1/../Bad_Slug/documents/idea/content.md"
+bad_filing() {
+  mkdir -p "$1/../Bad_Slug/documents/design"
+  printf '# Misnamed\n' > "$1/../Bad_Slug/documents/design/content.md"
 }
 canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
 if [ -n "$canvas" ]; then
   verdict='{"status":"ready"}'
   case "$mode" in
-    review-idea)
+    review-filing)
       verdict='{"status":"blocked","escalate":true,"reason":"A runner owner must confirm."}'
-      bad_idea "${canvas%/documents/review/content.md}" ;;
+      bad_filing "${canvas%/documents/review/content.md}" ;;
     review-boundary)
       verdict='{"status":"blocked"}'
       printf 'review left dirt\n' >> "$clone/fix.txt" ;;
@@ -202,9 +202,9 @@ if [ -f "$MOE_TEST_REPAIR_BUILD_STARTED" ]; then
 fi
 printf '%s' "$build_canvas" > "$MOE_TEST_REPAIR_BUILD_STARTED"
 case "$mode/$turn" in
-  hook-idea/recovery)
+  hook-filing/recovery)
     verdict=blocked
-    bad_idea "$run_dir" ;;
+    bad_filing "$run_dir" ;;
   hook/recovery|build-agent/initial|build-cleanup/initial)
     verdict=blocked ;;
   rebase/recovery)

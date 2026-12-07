@@ -84,22 +84,18 @@ func TestCaptureSessionRowIntentKeepsStandingRow(t *testing.T) {
 	}
 }
 
-// TestCaptureSessionRowIdeaKeepsBacklogRow: same for an idea, whose
-// standing row lives in BACKLOG via classify rather than the splice.
-func TestCaptureSessionRowIdeaKeepsBacklogRow(t *testing.T) {
+// TestCaptureSessionRowIgnoresOldIdea: an idea is no longer a capture
+// workflow, so a stray session on an unconverted idea adds no row; its
+// standing BACKLOG row is the one that names the conversion.
+func TestCaptureSessionRowIgnoresOldIdea(t *testing.T) {
 	md := &run.Metadata{ID: "half-thought", Project: "moe", Workflow: IdeaWorkflow, Status: run.StatusInProgress}
 	in := captureInputs(md, []string{IdeaDocID}, time.Date(2026, 8, 17, 9, 30, 0, 0, time.UTC), time.Time{})
-
-	active := rowsInBucket(t, in, BucketActiveRuns)
-	if len(active) != 1 || active[0].Note != "idea:edit --chat [running]" {
-		t.Fatalf("active rows = %+v, want one idea:edit --chat row", active)
-	}
-	if active[0].Stage != IdeaDocID || active[0].RunningDoc != IdeaDocID {
-		t.Errorf("stage/runningDoc = %q/%q, want %q both", active[0].Stage, active[0].RunningDoc, IdeaDocID)
+	if active := rowsInBucket(t, in, BucketActiveRuns); len(active) != 0 {
+		t.Fatalf("active rows = %+v, want none", active)
 	}
 	backlog := rowsInBucket(t, in, BucketBacklog)
-	if len(backlog) != 1 || backlog[0].Note != "idea:capture" {
-		t.Fatalf("standing BACKLOG row disturbed: %+v", backlog)
+	if len(backlog) != 1 || backlog[0].Note != "idea:unconverted · run moe idea convert" {
+		t.Fatalf("BACKLOG row = %+v", backlog)
 	}
 }
 
@@ -107,7 +103,7 @@ func TestCaptureSessionRowIdeaKeepsBacklogRow(t *testing.T) {
 // exactly as before — the row is liveness, not decoration. A session
 // open on some *other* doc id doesn't count either.
 func TestCaptureSessionRowAbsentWithoutSession(t *testing.T) {
-	md := &run.Metadata{ID: "half-thought", Project: "moe", Workflow: IdeaWorkflow, Status: run.StatusInProgress}
+	md := &run.Metadata{ID: "half-thought", Project: "moe", Workflow: IntentWorkflow, Status: run.StatusInProgress}
 	for _, docs := range [][]string{nil, {"design"}} {
 		in := captureInputs(md, docs, time.Time{}, time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC))
 		if active := rowsInBucket(t, in, BucketActiveRuns); len(active) != 0 {
@@ -117,13 +113,13 @@ func TestCaptureSessionRowAbsentWithoutSession(t *testing.T) {
 }
 
 // TestCaptureSessionRowSkipsSettledRuns: a stray session branch left on
-// a closed or promoted capture run gets no ACTIVE row. Cleaning strays
+// a closed capture run gets no ACTIVE row. Cleaning strays
 // up is the harvest fix's job; an ACTIVE row inviting a resume on a
 // settled run advertises the wrong action.
 func TestCaptureSessionRowSkipsSettledRuns(t *testing.T) {
-	for _, status := range []string{run.StatusClosed, run.StatusPromoted} {
-		md := &run.Metadata{ID: "half-thought", Project: "moe", Workflow: IdeaWorkflow, Status: status}
-		in := captureInputs(md, []string{IdeaDocID}, time.Date(2026, 8, 17, 9, 30, 0, 0, time.UTC), time.Time{})
+	for _, status := range []string{run.StatusClosed} {
+		md := &run.Metadata{ID: "half-thought", Project: "moe", Workflow: IntentWorkflow, Status: status}
+		in := captureInputs(md, []string{IntentDocID}, time.Date(2026, 8, 17, 9, 30, 0, 0, time.UTC), time.Time{})
 		if active := rowsInBucket(t, in, BucketActiveRuns); len(active) != 0 {
 			t.Fatalf("status %s: active rows = %+v, want none", status, active)
 		}

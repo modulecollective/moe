@@ -24,7 +24,7 @@ import (
 // of them falls through the mux and spawns nothing, armed or not.
 func TestServeHasNoSpawnRoutes(t *testing.T) {
 	for _, path := range []string{
-		"/run/new",
+		"/idea/new",
 		"/run/alpha/x/promote",
 		"/run/alpha/x/ship",
 		"/run/alpha/x/chain",
@@ -68,17 +68,17 @@ func TestKickRouteIsGone(t *testing.T) {
 	}
 }
 
-// TestUnarmedServeAllowsIdeaCapture: the journal-write surface the
-// operator actually uses stays open on an unarmed serve — POST
-// /idea/new opens a run and redirects, no flag required.
-func TestUnarmedServeAllowsIdeaCapture(t *testing.T) {
+// TestUnarmedServeAllowsRunCapture: the journal-write surface the
+// operator actually uses stays open on an unarmed serve — POST /run/new
+// opens a parked run and redirects, no flag required, and spawns nothing.
+func TestUnarmedServeAllowsRunCapture(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedProject(t, root, "alpha")
 	gittest.Commit(t, root, "seed project")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
-	form := "id=alpha/new-idea&body=capture+this"
-	req := httptest.NewRequest("POST", "/idea/new", strings.NewReader(form))
+	form := "id=alpha/new-work&body=capture+this"
+	req := httptest.NewRequest("POST", "/run/new", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
@@ -86,29 +86,32 @@ func TestUnarmedServeAllowsIdeaCapture(t *testing.T) {
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("want 303, got %d body=%s", rr.Code, rr.Body.String())
 	}
-	if got := rr.Header().Get("Location"); got != "/run/alpha/new-idea" {
+	if got := rr.Header().Get("Location"); got != "/run/alpha/new-work" {
 		t.Fatalf("Location=%q", got)
 	}
-	if _, err := run.Load(root, "alpha", "new-idea"); err != nil {
+	if _, err := run.Load(root, "alpha", "new-work"); err != nil {
 		t.Fatalf("run.Load after capture: %v", err)
+	}
+	if len(s.children.all) != 0 {
+		t.Errorf("opening a run must not spawn; registry has %d", len(s.children.all))
 	}
 }
 
-// TestUnarmedServeAllowsIdeaClose: closing a run is journal-only (no
-// agent), so it works on an unarmed serve too.
-func TestUnarmedServeAllowsIdeaClose(t *testing.T) {
+// TestUnarmedServeAllowsIntentClose: closing a capture is journal-only
+// (no agent), so it works on an unarmed serve too.
+func TestUnarmedServeAllowsIntentClose(t *testing.T) {
 	root := newGitServeRoot(t)
-	seedRun(t, root, "alpha", "my-idea", "idea")
-	gittest.Commit(t, root, "seed idea")
+	seedRun(t, root, "alpha", "my-goal", "intent")
+	gittest.Commit(t, root, "seed intent")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
-	req := httptest.NewRequest("POST", "/run/alpha/my-idea/close", strings.NewReader(""))
+	req := httptest.NewRequest("POST", "/run/alpha/my-goal/close", strings.NewReader(""))
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("want 303, got %d body=%s", rr.Code, rr.Body.String())
 	}
-	md, err := run.Load(root, "alpha", "my-idea")
+	md, err := run.Load(root, "alpha", "my-goal")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,10 +157,10 @@ func TestUnarmedServeAllowsTheAdvanceMark(t *testing.T) {
 	}
 }
 
-// TestUnarmedServeDashKeepsTheIdeaLink: the idea door is journal-only,
-// so it survives being unarmed. Its intent sibling is pinned alongside
-// it in TestDashRendersTheIntentCaptureLink.
-func TestUnarmedServeDashKeepsTheIdeaLink(t *testing.T) {
+// TestUnarmedServeDashKeepsTheNewRunLink: the New run door is
+// journal-only, so it survives being unarmed. Its intent sibling is
+// pinned alongside it in TestDashRendersTheIntentCaptureLink.
+func TestUnarmedServeDashKeepsTheNewRunLink(t *testing.T) {
 	gather := func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), GatherDash: gather})
 
@@ -167,11 +170,11 @@ func TestUnarmedServeDashKeepsTheIdeaLink(t *testing.T) {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	body := rr.Body.String()
-	if !strings.Contains(body, `href="/idea/new"`) {
-		t.Errorf("unarmed dash should render the idea capture link\n%s", body)
+	if !strings.Contains(body, `href="/run/new"`) {
+		t.Errorf("unarmed dash should render the New run link\n%s", body)
 	}
-	if strings.Contains(body, `href="/run/new"`) {
-		t.Errorf("the new-run door is gone; every web-initiated piece of work is an idea first\n%s", body)
+	if strings.Contains(body, `href="/idea/new"`) {
+		t.Errorf("the retired idea door is still linked\n%s", body)
 	}
 }
 

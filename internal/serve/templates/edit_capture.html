@@ -1,7 +1,8 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
-<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Edit {{if .Kind}}{{.Kind}}{{else}}capture{{end}}</h1></div></div></header>
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Edit {{if eq .Kind "intent"}}intent{{else}}brief{{end}}</h1></div></div></header>
 {{with .ErrorBanner}}<p class="error">{{.}}</p>{{end}}
 <form method="post" action="/run/{{.Project}}/{{.Slug}}/edit" class="stack">
+  {{with .Revision}}<input type="hidden" name="revision" value="{{.}}">{{end}}
   <label>Body <span class="hint">Markdown.</span><textarea name="body" rows="16" autofocus>{{.Body}}</textarea></label>
   <button class="btn primary" type="submit">Save</button>
 </form>

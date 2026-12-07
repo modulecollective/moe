@@ -56,7 +56,7 @@ func markTerminal(root string, md *run.Metadata, newStatus string, tr *trailers.
 	if err := checkTerminalStatus(newStatus); err != nil {
 		return nil, err
 	}
-	body, docketed, err := docket.Settle(root, tr, md.Project+"/"+md.ID, "")
+	body, docketed, err := docket.Settle(root, tr, md.Project+"/"+md.ID)
 	if err != nil {
 		return nil, err
 	}

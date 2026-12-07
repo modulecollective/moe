@@ -1,5 +1,5 @@
-// Package dash assembles the board's rows: runs, intents, chores and
-// ideas. The cli gatherer (dashgather.go) collects inputs (run scan,
+// Package dash assembles the board's rows: runs, intents and chores.
+// The cli gatherer (dashgather.go) collects inputs (run scan,
 // journal index, open-session list, per-run next-stage decisions) and
 // hands them to BuildRows here; the web board and `moe run list` read
 // the result.
@@ -19,51 +19,39 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// IdeaWorkflow and IdeaDocID are the cross-cutting contract for the
-// idea workflow: the workflow name written to run.json and the doc id
-// for the single canvas stage. Every non-test caller (cli, runopen,
-// serve) routes through these two symbols on purpose — they live in
-// dash because dash is the one package every caller already depends
-// on (it owns the home-screen render and is the lowest leaf that
-// names the idea workflow). The cli package can't host them without
-// pulling its dependency edge into runopen and serve.
+// IdeaWorkflow and IdeaDocID name the retired idea workflow on old
+// records: the workflow name in run.json and its one document. Work is
+// captured as an sdlc run now; a closed or promoted idea still loads and
+// renders, and an open one waits for `moe idea convert`.
 const (
 	IdeaWorkflow = "idea"
 	IdeaDocID    = "idea"
 )
 
 // IntentWorkflow and IntentDocID are the intent workflow's cross-cutting
-// contract, the same shape as the idea pair: the workflow name written
-// to run.json and the doc id for the single canvas stage. Intents are
-// operator-authored standing direction parked on a project — runs in a
-// single-stage workflow whose verbs never launch an agent, exactly like
-// ideas. dash names them because it owns the INTENTS render and is the
+// contract: the workflow name written to run.json and the doc id for the
+// single canvas stage. Intents are operator-authored standing direction
+// parked on a project — runs in a single-stage workflow whose verbs never
+// launch an agent. dash names them because it owns the INTENTS render and is the
 // lowest leaf every caller (cli, serve) already depends on.
 const (
 	IntentWorkflow = "intent"
 	IntentDocID    = "intent"
 )
 
-// IsCapture reports whether a workflow is one of the cheap
-// operator-authored capture surfaces — ideas and intents. Both are
-// single-stage workflows whose run *is* the capture: the canvas is the
-// whole artifact, no agent ever runs, and edit/close are plain journal
-// commits. Callers that treat the pair alike (cli's close pipeline,
-// runopen's edit/close helpers, serve's action chips and edit form)
-// route through here rather than re-spelling the two-way comparison.
+// IsCapture reports whether a workflow is a capture surface: a
+// single-stage workflow whose run *is* the capture, where the canvas is
+// the whole artifact and close is a plain journal commit. Intents are the
+// one such workflow; callers (cli's close pipeline, runopen's close
+// helper, serve's action chips) route through here.
 func IsCapture(workflow string) bool {
-	return workflow == IdeaWorkflow || workflow == IntentWorkflow
+	return workflow == IntentWorkflow
 }
 
 // CaptureDocID returns the single canvas doc id for a capture
-// workflow, ok=false for anything else. The two ids happen to equal
-// their workflow names, but the switch keeps the constants
-// load-bearing: a caller that derived the doc id by reusing the
-// workflow string would silently keep working if either pair diverged.
+// workflow, ok=false for anything else.
 func CaptureDocID(workflow string) (string, bool) {
 	switch workflow {
-	case IdeaWorkflow:
-		return IdeaDocID, true
 	case IntentWorkflow:
 		return IntentDocID, true
 	}
@@ -111,8 +99,8 @@ func CompletedCutoff(n, cap int) int {
 
 // Bucket labels a row's section. Active runs (next stage to run) and
 // completed runs (pushed or terminal) live on different rails from
-// backlog ideas; the operator's eye lands on active work first, so
-// the iota order mirrors the on-screen order.
+// the backlog of unstarted runs; the operator's eye lands on active work
+// first, so the iota order mirrors the on-screen order.
 type Bucket int
 
 const (
@@ -121,9 +109,9 @@ const (
 	// BucketChores holds all standing registrations, independent of their runs.
 	// They have their own section and count neither as active work nor backlog.
 	BucketChores
-	BucketBacklog       // captured ideas, not yet promoted to a run
+	BucketBacklog       // in-progress runs nobody has started on: design unsettled, no session, no owner, no question
 	BucketCompletedRuns // pushed or terminal runs, shown as "done"
-	BucketNone          // not placed in any section (idea with an unrecognised status; in-progress non-idea run with no next-stage decision)
+	BucketNone          // not placed in any section (a promoted idea; an in-progress run with no next-stage decision)
 )
 
 // Row is one entry in the dashboard. Kept flat so tabwriter can
@@ -133,8 +121,8 @@ type Row struct {
 	Project    string
 	Run        string
 	Workflow   string    // the run's workflow; empty on intent and chore rows, which are not runs on the board
-	Note       string    // for runs: next stage name, or "done"; for backlog: idea title.
-	Stage      string    // bare next-stage name for active runs (no workflow prefix); "" for backlog/completed. Serve's run page reads it.
+	Note       string    // for runs: next stage name, or "done"
+	Stage      string    // bare next-stage name for active and backlog runs (no workflow prefix); "" for completed. Serve's run page reads it.
 	RunningDoc string    // doc with an open session that "wins" the liveness slot; "" when no session is open. Live reads it to decide whether today's histogram bar wears the star.
 	When       time.Time // sort key within the section; most recent first.
 	Bucket     Bucket
@@ -195,7 +183,14 @@ type Inputs struct {
 	Runs             []*run.Metadata
 	Index            *run.JournalIndex
 	SessionDocsByRun map[string][]string     // keyed "<project>/<slug>"
-	NextByRun        map[string]NextDecision // keyed "<project>/<slug>"; populated only for in-progress, non-idea runs.
+	NextByRun        map[string]NextDecision // keyed "<project>/<slug>"; populated only for in-progress staged runs.
+	// DesignUnsettled holds the in-progress runs whose design is not
+	// settled (the kick floor's rootDesignSettled is false: not past the
+	// first stage, not machine-minted, not chore-rooted), and Owned the
+	// runs an active moe invocation owns. With no open session and no
+	// question waiting, an unsettled run nobody owns is a Backlog row.
+	DesignUnsettled map[string]bool
+	Owned           map[string]bool
 	// SessionWhenByRun dates an open session from its branch tip, keyed
 	// "<project>/<slug>" like the maps above. Only capture runs read it
 	// (see captureSessionRow): a session's commits land on the session
@@ -239,8 +234,8 @@ type IntentInput struct {
 	// Pulse marks an intent a retired pulse opened (its run carries
 	// spawned_by).
 	Pulse bool
-	// Open and Landed count the work linked to the intent: live runs
-	// and ideas, and merged runs. Both zero renders no counts.
+	// Open and Landed count the work linked to the intent: live runs,
+	// and merged runs. Both zero renders no counts.
 	Open, Landed int
 }
 
@@ -261,14 +256,10 @@ func intentNote(it IntentInput) string {
 // reads come straight from in.Index (built once by the caller via
 // run.BuildJournalIndex) instead of forking git per row. The caller
 // has already pre-computed the next-stage decision for every
-// in-progress non-idea run via in.NextByRun, so BuildRows doesn't
+// in-progress staged run via in.NextByRun, so BuildRows doesn't
 // need a workflow registry — keeping this package free of cli's
 // per-workflow plumbing.
 func BuildRows(in Inputs) ([]Row, error) {
-	byRunKey := make(map[string]*run.Metadata, len(in.Runs))
-	for _, md := range in.Runs {
-		byRunKey[md.Project+"/"+md.ID] = md
-	}
 	rows := make([]Row, 0, len(in.Runs))
 	for _, md := range in.Runs {
 		if in.ProjectFilter != "" && md.Project != in.ProjectFilter {
@@ -282,9 +273,12 @@ func BuildRows(in Inputs) ([]Row, error) {
 		if row, ok := captureSessionRow(md, in.SessionDocsByRun[runKey], in.SessionWhenByRun[runKey], last); ok {
 			rows = append(rows, row)
 		}
-		b, note, stage, runningDoc, detail := classify(md, byRunKey, in.Index, in.SessionDocsByRun[runKey], in.NextByRun, in.PRCIByRun[runKey])
+		b, note, stage, runningDoc, detail := classify(md, in.Index, in.SessionDocsByRun[runKey], in.NextByRun, in.PRCIByRun[runKey])
 		if b == BucketNone {
 			continue
+		}
+		if b == BucketActiveRuns && unstarted(md, runKey, in) {
+			b, detail = BucketBacklog, ""
 		}
 		// An unanswered question is an action hint like `· close?`, so it
 		// reads in the same slot — after the stage, before the workspace
@@ -313,6 +307,12 @@ func BuildRows(in Inputs) ([]Row, error) {
 				unfinished = true
 				note = note + " · unfinished"
 			}
+		}
+		// A parked run keeps a note it has not read yet in view: input given
+		// to an unstarted run waits for its first design turn.
+		if b == BucketBacklog && in.PendingInput[runKey] {
+			pending = true
+			note = note + " · input"
 		}
 		// A run bound to a named workspace surfaces it as "@<name>" on
 		// the active row so the operator can see at a glance which
@@ -459,22 +459,28 @@ func joinDetail(detail, part string) string {
 	return detail + " · " + part
 }
 
-// captureSessionRow emits the extra ACTIVE row a capture run earns
-// while an `edit --chat` session is open on its canvas. It is additive:
-// the run keeps its standing row too — an intent stays in INTENTS via
-// the Inputs.Intents splice, an in-progress idea still classifies to
-// BACKLOG — because the parked entry and the live session are two true
-// things at once: the direction is still parked, and someone is working
-// on it right now.
+// unstarted reports whether an in-progress run is a Backlog row: its
+// design is not settled, no session is open on it, no invocation owns it
+// and it is not waiting on an operator answer. A docketed one shows on its
+// Docket entry instead; the board, not this, takes it there.
+func unstarted(md *run.Metadata, runKey string, in Inputs) bool {
+	return md.Status == run.StatusInProgress && in.DesignUnsettled[runKey] &&
+		len(in.SessionDocsByRun[runKey]) == 0 && !in.Owned[runKey] && !in.AwaitingAnswer[runKey]
+}
+
+// captureSessionRow emits the extra ACTIVE row an intent earns while an
+// `edit --chat` session is open on its canvas. It is additive: the intent
+// stays in INTENTS via the Inputs.Intents splice, because the parked
+// direction and the live session are two true things at once.
 //
 // The note doubles as the resume instruction: "<workflow>:edit --chat"
 // spells the exact verb that re-enters the session, and [running]
 // carries the same "branch + worktree exist" liveness the rest of the
 // dash means by it.
 //
-// In-progress only. A stray session branch on a closed or promoted
-// capture run gets no row: an ACTIVE entry inviting a resume on a
-// settled run advertises an action the operator shouldn't take.
+// In-progress only. A stray session branch on a closed intent gets no
+// row: an ACTIVE entry inviting a resume on a settled run advertises an
+// action the operator shouldn't take.
 func captureSessionRow(md *run.Metadata, openSessionDocs []string, sessionWhen, last time.Time) (Row, bool) {
 	if !IsCapture(md.Workflow) || md.Status != run.StatusInProgress {
 		return Row{}, false
@@ -507,7 +513,7 @@ func captureSessionRow(md *run.Metadata, openSessionDocs []string, sessionWhen, 
 // slot, and an active note's tail after the stage and its running marker
 // (a PR number, a close? hint; Row.Detail starts from it). Pure over its
 // inputs — no disk I/O.
-func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.JournalIndex, openSessionDocs []string, nextByRun map[string]NextDecision, prCI string) (Bucket, string, string, string, string) {
+func classify(md *run.Metadata, idx *run.JournalIndex, openSessionDocs []string, nextByRun map[string]NextDecision, prCI string) (Bucket, string, string, string, string) {
 	runKey := md.Project + "/" + md.ID
 	prefix := md.Workflow + ":"
 	if md.Workflow == ChatWorkflow {
@@ -529,15 +535,12 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 		return BucketNone, "", "", "", ""
 	}
 	if md.Workflow == IdeaWorkflow {
+		// Old records. An open idea waits in Backlog for `moe idea
+		// convert`; a promoted one is off the board, since the run it
+		// became is listed; a closed one is history.
 		switch md.Status {
 		case run.StatusInProgress:
-			return BucketBacklog, prefix + "capture", "", "", ""
-		case run.StatusPromoted:
-			note := prefix + "promoted"
-			if slug, ok := promotedToRun(idx, runKey, byRunKey); ok {
-				note += " → " + slug
-			}
-			return BucketCompletedRuns, note, "", "", ""
+			return BucketBacklog, prefix + "unconverted · run moe idea convert", "", "", ""
 		case run.StatusClosed:
 			return BucketCompletedRuns, prefix + "closed", "", "", ""
 		}
@@ -596,7 +599,7 @@ func classify(md *run.Metadata, byRunKey map[string]*run.Metadata, idx *run.Jour
 	dec, ok := nextByRun[runKey]
 	if !ok {
 		// Caller didn't compute a next-stage decision — treat as no
-		// next stage. Shouldn't happen for in-progress non-idea runs
+		// next stage. Shouldn't happen for in-progress staged runs
 		// in practice; surfaces as bucketNone so the row drops out
 		// rather than rendering a blank stage cell.
 		return BucketNone, "", "", "", ""
@@ -644,22 +647,6 @@ func openSessionMarker(runningDoc, parkedDoc string) string {
 		return " [" + runningDoc + " running]"
 	}
 	return " [running]"
-}
-
-// promotedToRun returns project/slug of the successor run recorded on
-// a promoted idea's MoE-Promoted-To trailer. runKey is the idea's
-// qualified "<project>/<slug>" identity — the key PromotedTo is indexed
-// by.
-func promotedToRun(idx *run.JournalIndex, runKey string, byRunKey map[string]*run.Metadata) (string, bool) {
-	v := idx.PromotedTo[runKey]
-	if v == "" {
-		return "", false
-	}
-	dest, ok := byRunKey[v]
-	if !ok {
-		return "", false
-	}
-	return dest.Project + "/" + dest.ID, true
 }
 
 // hasBeenReopened reports whether any run in projectID claims slug as

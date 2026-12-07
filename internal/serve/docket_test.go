@@ -48,7 +48,7 @@ func docketServer(t *testing.T, f *docketFake, rows []dash.Row) (*Server, string
 	t.Helper()
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	seedRun(t, root, "alpha", "my-idea", "idea")
+	seedRun(t, root, "alpha", "parked", "sdlc")
 	seedRun(t, root, "beta", "other", "sdlc")
 	body := ""
 	for _, e := range f.view.Entries {
@@ -75,31 +75,31 @@ func postDocket(t *testing.T, s *Server, form url.Values) *httptest.ResponseReco
 // first, a dash for their position, then each entry with its state and
 // the note and status its bucket row carries. Every run shows once: an
 // active run among those or at its entry, with no Active section; a
-// docketed idea or pushed run only on its entry.
+// docketed parked or pushed run only on its entry.
 func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
 		{Ref: "alpha/fix-it", State: "next"},
-		{Ref: "alpha/my-idea", State: "queued", Reason: "waits behind alpha/fix-it"},
+		{Ref: "alpha/parked", State: "queued", Reason: "waits behind alpha/fix-it"},
 		{Ref: "beta/shipped", State: "queued", Reason: "waits behind alpha/fix-it"},
 	}}}
 	now := time.Now()
 	rows := []dash.Row{
 		{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: now, Detail: "ROW-DETAIL at build", Stage: "build"},
 		{Project: "beta", Run: "other", Bucket: dash.BucketActiveRuns, When: now},
-		{Project: "alpha", Run: "my-idea", Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "parked", Bucket: dash.BucketBacklog, When: now},
 		{Project: "beta", Run: "shipped", Bucket: dash.BucketCompletedRuns, When: now, Note: "SHIPPED-NOTE"},
 	}
 	s, _ := docketServer(t, f, rows)
 	for _, path := range []string{"/", "/?live=1"} {
 		body := getBody(t, s, path)
 		assertInOrder(t, path, body, `<section id="docket" data-live>`, `<li class="row docket-other"`, `title="Not on the docket`, ">–</span>", "beta/other",
-			`<ol class="rows docket-rows"`, "alpha/fix-it", "alpha/my-idea", "beta/shipped", `<section id="backlog"`, `<section id="completed"`)
+			`<ol class="rows docket-rows"`, "alpha/fix-it", "alpha/parked", "beta/shipped", `<section id="backlog"`, `<section id="completed"`)
 		if strings.Contains(body, `<section id="active"`) {
 			t.Errorf("%s still renders an Active section beside the Docket", path)
 		}
 		// The nav's Recents link runs too; count the board's own sections.
 		_, board, _ := strings.Cut(body, `id="board-status"`)
-		for _, ref := range []string{"alpha/fix-it", "beta/other", "alpha/my-idea", "beta/shipped"} {
+		for _, ref := range []string{"alpha/fix-it", "beta/other", "alpha/parked", "beta/shipped"} {
 			if n := strings.Count(board, `href="/run/`+ref+`"`); n != 1 {
 				t.Errorf("%s shows %s %d times, want once", path, ref, n)
 			}
@@ -137,8 +137,8 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 		}
 		backlog := htmlSection(t, body, `<section id="backlog"`, "</section>")
 		completed := htmlSection(t, body, `<section id="completed"`, "</section>")
-		if strings.Contains(backlog, "alpha/my-idea") || strings.Contains(completed, "beta/shipped") {
-			t.Errorf("%s shows a docketed idea or pushed run outside the Docket section:\n%s\n%s", path, backlog, completed)
+		if strings.Contains(backlog, "alpha/parked") || strings.Contains(completed, "beta/shipped") {
+			t.Errorf("%s shows a docketed parked or pushed run outside the Docket section:\n%s\n%s", path, backlog, completed)
 		}
 	}
 	if !strings.Contains(getBody(t, s, "/"), `src="/static/docket.js"`) {
@@ -188,7 +188,7 @@ func TestBoardBacklogRowsDragOntoTheDocket(t *testing.T) {
 	now := time.Now()
 	rows := []dash.Row{
 		{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: now},
-		{Project: "alpha", Run: "my-idea", Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "parked", Bucket: dash.BucketBacklog, When: now},
 		{Project: "beta", Run: "spark", Bucket: dash.BucketBacklog, When: now},
 		{Project: "beta", Run: "done", Bucket: dash.BucketCompletedRuns, When: now},
 	}
@@ -196,7 +196,7 @@ func TestBoardBacklogRowsDragOntoTheDocket(t *testing.T) {
 	for _, path := range []string{"/", "/?live=1"} {
 		body := getBody(t, s, path)
 		backlog := htmlSection(t, body, `<section id="backlog"`, "</section>")
-		for _, ref := range []string{"alpha/my-idea", "beta/spark"} {
+		for _, ref := range []string{"alpha/parked", "beta/spark"} {
 			if !strings.Contains(backlog, `<li class="row" draggable="true" data-docket-add="`+ref+`">`) {
 				t.Errorf("%s Backlog row %s does not drag onto the docket:\n%s", path, ref, backlog)
 			}
@@ -259,12 +259,12 @@ func TestDocketPostsForwardEachAction(t *testing.T) {
 		want DocketOp
 		back string
 	}{
-		{url.Values{"action": {"add"}, "ref": {" alpha/my-idea "}}, DocketOp{Action: "add", Ref: "alpha/my-idea"}, "/"},
+		{url.Values{"action": {"add"}, "ref": {" alpha/parked "}}, DocketOp{Action: "add", Ref: "alpha/parked"}, "/"},
 		{url.Values{"action": {"rm"}, "ref": {"beta/other"}}, DocketOp{Action: "rm", Ref: "beta/other"}, "/"},
 		{url.Values{"action": {"move"}, "ref": {"beta/other"}, "before": {"alpha/fix-it"}}, DocketOp{Action: "move", Ref: "beta/other", Before: "alpha/fix-it"}, "/"},
-		{url.Values{"action": {"add"}, "ref": {"alpha/my-idea"}, "back": {"/run/alpha/my-idea"}}, DocketOp{Action: "add", Ref: "alpha/my-idea"}, "/run/alpha/my-idea"},
-		{url.Values{"action": {"rm"}, "ref": {"alpha/my-idea"}, "back": {"https://evil.example/"}}, DocketOp{Action: "rm", Ref: "alpha/my-idea"}, "/"},
-		{url.Values{"action": {"rm"}, "ref": {"alpha/my-idea"}, "back": {"/run/../../x/y"}}, DocketOp{Action: "rm", Ref: "alpha/my-idea"}, "/"},
+		{url.Values{"action": {"add"}, "ref": {"alpha/parked"}, "back": {"/run/alpha/parked"}}, DocketOp{Action: "add", Ref: "alpha/parked"}, "/run/alpha/parked"},
+		{url.Values{"action": {"rm"}, "ref": {"alpha/parked"}, "back": {"https://evil.example/"}}, DocketOp{Action: "rm", Ref: "alpha/parked"}, "/"},
+		{url.Values{"action": {"rm"}, "ref": {"alpha/parked"}, "back": {"/run/../../x/y"}}, DocketOp{Action: "rm", Ref: "alpha/parked"}, "/"},
 	} {
 		tc.form.Set("hash", "h1")
 		f.ops = nil
@@ -299,13 +299,13 @@ func TestDocketStaleHashRerendersWithoutWriting(t *testing.T) {
 		t.Fatalf("stale re-render:\n%s", sec)
 	}
 
-	f.fail = errors.New("docket: alpha/ghost names no run or idea")
+	f.fail = errors.New("docket: alpha/ghost names no run")
 	rr = postDocket(t, s, url.Values{"hash": {"h2"}, "action": {"add"}, "ref": {"alpha/ghost"}})
 	if loc := rr.Header().Get("Location"); rr.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/?docket=") {
 		t.Fatalf("refused post: %d → %q", rr.Code, loc)
 	}
 	sec = htmlSection(t, getBody(t, s, strings.TrimSuffix(rr.Header().Get("Location"), "#docket")), `<section id="docket" data-live>`, "</section>")
-	if !strings.Contains(sec, "alpha/ghost names no run or idea") || writes != 0 {
+	if !strings.Contains(sec, "alpha/ghost names no run") || writes != 0 {
 		t.Fatalf("refusal re-render (writes %d):\n%s", writes, sec)
 	}
 }
@@ -324,7 +324,7 @@ func TestDocketPostRefusesCrossOrigin(t *testing.T) {
 	}
 }
 
-// The run and idea pages carry one Docket action: add when off the docket,
+// The run page carries one Docket action: add when off the docket,
 // remove when on it, both posting the file's current hash.
 func TestRunPageDocketSlot(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "unused", Entries: []DocketEntryView{{Ref: "alpha/fix-it"}}}}
@@ -339,10 +339,10 @@ func TestRunPageDocketSlot(t *testing.T) {
 			t.Errorf("docketed run bar missing %q:\n%s", want, on)
 		}
 	}
-	off := htmlSection(t, getBody(t, s, "/run/alpha/my-idea"), `id="actions"`, "</div>")
-	for _, want := range []string{`data-slot="docket"`, `value="add"`, `value="alpha/my-idea"`, ">Docket<"} {
+	off := htmlSection(t, getBody(t, s, "/run/alpha/parked"), `id="actions"`, "</div>")
+	for _, want := range []string{`data-slot="docket"`, `value="add"`, `value="alpha/parked"`, ">Docket<"} {
 		if !strings.Contains(off, want) {
-			t.Errorf("idea bar missing %q:\n%s", want, off)
+			t.Errorf("parked run bar missing %q:\n%s", want, off)
 		}
 	}
 }
@@ -391,19 +391,19 @@ func TestDocketRowStyles(t *testing.T) {
 	}
 }
 
-// A docketed idea reads as it does in Backlog, with its docket state as
+// A docketed parked run reads as it does in Backlog, with its docket state as
 // its status. A riding entry keeps the run's own Running status.
 func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
 		{Ref: "alpha/fix-it", State: "riding"},
 		{Ref: "beta/other", State: "next"},
-		{Ref: "alpha/my-idea", State: "queued", Reason: "waits behind alpha/fix-it"},
+		{Ref: "alpha/parked", State: "queued", Reason: "waits behind alpha/fix-it"},
 	}}}
 	now := time.Now()
 	rows := []dash.Row{
 		{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Stage: "build", Bucket: dash.BucketActiveRuns, When: now, Control: "agent running build 1m ago"},
 		{Project: "beta", Run: "other", Workflow: "sdlc", Stage: "design", Bucket: dash.BucketActiveRuns, When: now},
-		{Project: "alpha", Run: "my-idea", Workflow: "idea", Note: "idea:capture", Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "parked", Workflow: "sdlc", Note: "sdlc:design", Bucket: dash.BucketBacklog, When: now},
 	}
 	s, _ := docketServer(t, f, rows)
 	sec := htmlSection(t, getBody(t, s, "/"), `<section id="docket" data-live>`, "</section>")
@@ -415,12 +415,12 @@ func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 	riding := htmlSection(t, sec, `data-ref="alpha/fix-it"`, "</li>")
 	assertInOrder(t, "riding", riding, `href="/run/alpha/fix-it"`, `<span class="status-label">Running</span>`, `<span class="run-stage">sdlc:build</span>`)
 	assertInOrder(t, "next", htmlSection(t, sec, `data-ref="beta/other"`, "</li>"), `<span class="status-parts">`, `<span class="status-label">Next</span>`)
-	idea := htmlSection(t, sec, `data-ref="alpha/my-idea"`, "</li>")
-	assertInOrder(t, "queued idea", idea,
-		`<div class="docket-main">`, `href="/run/alpha/my-idea"`,
-		`<span class="dot dot-idle"></span><span class="status-label">Queued</span>`, `<span class="run-stage">idea:capture</span>`, `</div>`, `name="action" value="rm"`)
-	if strings.Contains(idea, `class="note"`) {
-		t.Errorf("docketed idea keeps a note:\n%s", idea)
+	entry := htmlSection(t, sec, `data-ref="alpha/parked"`, "</li>")
+	assertInOrder(t, "queued parked run", entry,
+		`<div class="docket-main">`, `href="/run/alpha/parked"`,
+		`<span class="dot dot-idle"></span><span class="status-label">Queued</span>`, `<span class="run-stage">sdlc:design</span>`, `</div>`, `name="action" value="rm"`)
+	if strings.Contains(entry, `class="note"`) {
+		t.Errorf("docketed parked run keeps a note:\n%s", entry)
 	}
 }
 

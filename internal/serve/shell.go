@@ -21,7 +21,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 )
 
-// The nav's Recents list is runs and ideas, newest first: recentCap rows
+// The nav's Recents list is runs and intents, newest first: recentCap rows
 // by default, and each Show more asks for recentStep more through the
 // page's ?recents=N.
 const (
@@ -350,11 +350,11 @@ const (
 	wordRunning  = "Running"   // an owner is working and will carry on by itself
 	wordNeedsYou = "Needs you" // it cannot move until the operator acts
 	wordBroken   = "Broken"    // moe cannot tell what is happening
-	// wordParked is an open idea's word: captured, waiting to be promoted
-	// or docketed, with no stages of its own to run.
+	// wordParked is a Backlog run's word: captured, waiting for the
+	// operator to start it or put it on the docket.
 	wordParked = "Parked"
 	// wordClosed is every finished row's word on the Board: merged,
-	// promoted, closed or abandoned alike; its stage says which.
+	// closed or abandoned alike; its stage says which.
 	wordClosed = "Closed"
 )
 

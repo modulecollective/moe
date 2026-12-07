@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -31,8 +30,8 @@ type startRunRequest struct {
 }
 
 var startRunOperation = sharedMutation("start_run",
-	"Create, promote or reuse an sdlc run and request guarded execution. Scope design stops after design. Scope ship requires an explicit shipment request. Read the receipt for observed admission.",
-	properties{"project": textProperty, "slug": textProperty, "source": enumProperty("new", "idea", "run"), "brief": textProperty, "scope": enumProperty("design", "build", "ship")},
+	"Create or reuse an sdlc run and request guarded execution. Scope design stops after design. Scope ship requires an explicit shipment request. Read the receipt for observed admission.",
+	properties{"project": textProperty, "slug": textProperty, "source": enumProperty("new", "run"), "brief": textProperty, "scope": enumProperty("design", "build", "ship")},
 	[]string{"project", "slug", "source", "scope"}, func(q startRunRequest) (string, error) { return qualifiedTarget(q.Project, q.Slug) },
 	conversationStartRun)
 
@@ -46,7 +45,7 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 	if q.Scope != "design" && q.Scope != "build" && q.Scope != "ship" {
 		return conversation.ActionResult{}, refusal.Mark(errors.New("invalid requested run scope"))
 	}
-	if q.Source != "new" && q.Source != "idea" && q.Source != "run" {
+	if q.Source != "new" && q.Source != "run" {
 		return conversation.ActionResult{}, refusal.Mark(errors.New("invalid requested run source"))
 	}
 	if (q.Source == "new" && strings.TrimSpace(q.Brief) == "") || (q.Source != "new" && q.Brief != "") {
@@ -81,30 +80,6 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 				return conversation.ActionResult{}, err
 			}
 			created = true
-		}
-	case "idea":
-		opts := runopen.PromoteOptions{Workflow: sdlcWorkflow, FirstStage: "design", DocketRides: operatorCascades(sdlcWorkflow)}
-		if reconcile {
-			evidence, found, lookupErr := runopen.FindPromotionOrigin(root, q.Project, q.Slug, opts, origin)
-			if lookupErr != nil {
-				return conversation.ActionResult{}, lookupErr
-			}
-			created, md = found, evidence.Run
-			if found && (!evidence.Marked || !evidence.CarryComplete) {
-				return conversation.ActionResult{State: "unknown", Reference: md.Project + "/" + md.ID, Detail: "Destination created; promotion marking/input carry is incomplete. No missing mutation or launch was replayed."}, nil
-			}
-		} else {
-			if _, err := project.LoadTarget(root, q.Project); err != nil {
-				return conversation.ActionResult{}, err
-			}
-			promoted, promoteErr := runopen.PromoteWithOrigin(root, q.Project, q.Slug, opts, io.Discard, io.Discard, origin)
-			if promoteErr != nil {
-				return conversation.ActionResult{}, promoteErr
-			}
-			md, created = promoted.Run, true
-			if promoted.MarkErr != nil {
-				return conversation.ActionResult{State: "unknown", Reference: md.Project + "/" + md.ID, Detail: "Destination created; promotion incomplete: " + promoted.MarkErr.Error()}, nil
-			}
 		}
 	case "run":
 		if !reconcile {

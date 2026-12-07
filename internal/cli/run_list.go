@@ -4,12 +4,13 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"github.com/modulecollective/moe/internal/conversation"
 	"io"
 	"strings"
 	"time"
 
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/docket"
 )
 
 // `moe run list` is the board's run rows as plain text: the read an agent
@@ -21,8 +22,14 @@ func init() {
 	g := NewCommandGroup("run", "runs across the bureaucracy")
 	g.Register(&Command{Shared: []sharedOperation{runListOperation},
 		Name:    "list",
-		Summary: "list active runs, one tab-separated line each (--all adds completed)",
+		Summary: "list active and backlog runs, one tab-separated line each (--backlog: only the backlog; --all adds completed)",
 		Run:     runRunList,
+	})
+	g.Register(&Command{Shared: []sharedOperation{runMoveOperation},
+		Name:    "move",
+		Summary: "re-home a run nobody has started under a different project",
+		Run:     runRunMove,
+		argKind: argProjectRun,
 	})
 	registerRunReads(g)
 	registerRunReview(g)
@@ -35,10 +42,11 @@ type runListRequest struct {
 	Project  string `json:"project"`
 	Workflow string `json:"workflow"`
 	All      bool   `json:"all"`
+	Backlog  bool   `json:"backlog"`
 }
 
-var runListOperation = sharedRead("", "List active runs, with completed runs included when all is true.",
-	properties{"project": textProperty, "workflow": textProperty, "all": conversation.ToolProperty{Type: "boolean"}}, nil, listRuns)
+var runListOperation = sharedRead("", "List active runs, then the backlog of runs nobody has started; only the backlog when backlog is true; completed runs too when all is true.",
+	properties{"project": textProperty, "workflow": textProperty, "all": conversation.ToolProperty{Type: "boolean"}, "backlog": conversation.ToolProperty{Type: "boolean"}}, nil, listRuns)
 
 func listRuns(_ context.Context, root string, q runListRequest) ([]dash.Row, error) {
 	if q.Project != "" {
@@ -50,11 +58,26 @@ func listRuns(_ context.Context, root string, q runListRequest) ([]dash.Row, err
 	if err != nil {
 		return nil, err
 	}
-	var rows []dash.Row
-	for _, bucket := range []dash.Bucket{dash.BucketActiveRuns, dash.BucketCompletedRuns} {
-		if bucket == dash.BucketCompletedRuns && !q.All {
-			break
+	// A docketed run is the machine's work, not the Backlog's: it lists
+	// with the active runs, as the board shows it on its Docket entry.
+	doc, err := docket.Read(root)
+	if err != nil {
+		return nil, err
+	}
+	for i, row := range snap.Rows {
+		if row.Bucket == dash.BucketBacklog && docket.IndexOf(doc.Entries, row.Project+"/"+row.Run) >= 0 {
+			snap.Rows[i].Bucket = dash.BucketActiveRuns
 		}
+	}
+	buckets := []dash.Bucket{dash.BucketActiveRuns, dash.BucketBacklog}
+	switch {
+	case q.Backlog:
+		buckets = []dash.Bucket{dash.BucketBacklog}
+	case q.All:
+		buckets = append(buckets, dash.BucketCompletedRuns)
+	}
+	var rows []dash.Row
+	for _, bucket := range buckets {
 		for _, row := range snap.Rows {
 			if row.Bucket == bucket {
 				rows = append(rows, row)
@@ -69,18 +92,19 @@ func runRunList(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	project := fs.String("project", "", "list only this project's runs")
 	workflow := fs.String("workflow", "", "list only runs of this workflow")
-	all := fs.Bool("all", false, "also list completed runs (merged, closed, promoted)")
+	all := fs.Bool("all", false, "also list completed runs (merged and closed)")
+	backlog := fs.Bool("backlog", false, "list only the backlog: runs nobody has started")
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe run list [--project <id>] [--workflow <name>] [--all]")
+		moePrintln(stderr, "usage: moe run list [--project <id>] [--workflow <name>] [--backlog|--all]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "One line per run: <project>/<slug> <TAB> <workflow> <TAB> <note>,")
-		moePrintln(stderr, "newest first, active runs before completed ones.")
+		moePrintln(stderr, "newest first: active runs, then the backlog, then completed ones.")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 0 {
+	if fs.NArg() != 0 || *all && *backlog {
 		fs.Usage()
 		return 2
 	}
@@ -88,7 +112,7 @@ func runRunList(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	rows, err := listRuns(context.Background(), root, runListRequest{*project, *workflow, *all})
+	rows, err := listRuns(context.Background(), root, runListRequest{*project, *workflow, *all, *backlog})
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1

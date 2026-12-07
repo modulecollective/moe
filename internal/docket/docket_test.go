@@ -151,35 +151,26 @@ func TestRewriteRefusesUnreadableResult(t *testing.T) {
 	}
 }
 
-// Settle drops an entry or hands it on in place, stamps the membership
-// change, and leaves work off the docket alone.
+// Settle drops an entry, stamps the membership change, and leaves work
+// off the docket alone.
 func TestSettle(t *testing.T) {
 	root := gittest.InitSeeded(t)
-	gittest.WriteAndCommit(t, root, FileName, "alpha/a\nalpha/idea\nalpha/b\n", "docket")
-	for _, tt := range []struct {
-		name, from, to, want string
-		added, removed       []string
-	}{
-		{"drop", "alpha/idea", "", "alpha/a\nalpha/b\n", nil, []string{"alpha/idea"}},
-		{"hand on", "alpha/idea", "alpha/run", "alpha/a\nalpha/run\nalpha/b\n", []string{"alpha/run"}, []string{"alpha/idea"}},
-		{"heir already listed", "alpha/idea", "alpha/b", "alpha/a\nalpha/b\n", nil, []string{"alpha/idea"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			var tr trailers.Block
-			body, ok, err := Settle(root, &tr, tt.from, tt.to)
-			if err != nil || !ok || string(body) != tt.want {
-				t.Fatalf("Settle = %q %v %v, want %q", body, ok, err, tt.want)
-			}
-			if !slices.Equal(tr.DocketAdded, tt.added) || !slices.Equal(tr.DocketRemoved, tt.removed) {
-				t.Fatalf("trailers added=%v removed=%v, want %v %v", tr.DocketAdded, tr.DocketRemoved, tt.added, tt.removed)
-			}
-		})
+	gittest.WriteAndCommit(t, root, FileName, "alpha/a\nalpha/fix\nalpha/b\n", "docket")
+	{
+		var tr trailers.Block
+		body, ok, err := Settle(root, &tr, "alpha/fix")
+		if err != nil || !ok || string(body) != "alpha/a\nalpha/b\n" {
+			t.Fatalf("Settle = %q %v %v", body, ok, err)
+		}
+		if len(tr.DocketAdded) != 0 || !slices.Equal(tr.DocketRemoved, []string{"alpha/fix"}) {
+			t.Fatalf("trailers added=%v removed=%v", tr.DocketAdded, tr.DocketRemoved)
+		}
 	}
 	var tr trailers.Block
-	if body, ok, err := Settle(root, &tr, "alpha/off", ""); err != nil || ok || body != nil || tr.String() != "" {
+	if body, ok, err := Settle(root, &tr, "alpha/off"); err != nil || ok || body != nil || tr.String() != "" {
 		t.Fatalf("Settle off the docket = %q %v %v %q", body, ok, err, tr.String())
 	}
-	if body, ok, err := Settle(gittest.InitSeeded(t), &tr, "alpha/a", ""); err != nil || ok || body != nil {
+	if body, ok, err := Settle(gittest.InitSeeded(t), &tr, "alpha/a"); err != nil || ok || body != nil {
 		t.Fatalf("Settle with no docket = %q %v %v", body, ok, err)
 	}
 }

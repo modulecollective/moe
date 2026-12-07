@@ -284,7 +284,7 @@ func TestChatCloseRefusesTerminal(t *testing.T) {
 }
 
 func TestCloseHelpMatchesHarvesting(t *testing.T) {
-	for _, workflow := range []string{"sdlc", "chat", "idea", "intent"} {
+	for _, workflow := range []string{"sdlc", "chat", "intent"} {
 		t.Run(workflow, func(t *testing.T) {
 			var out, errb bytes.Buffer
 			if code := Run([]string{workflow, "close", "--help"}, &out, &errb); code != 2 || out.Len() != 0 {
@@ -532,22 +532,21 @@ func closeLeavesScratchFilesAlone(t *testing.T, workflow string) {
 	}
 }
 
-// TestIdeaCloseStillAllowsEmpty: idea is exempt — its content.md is
-// the operator's free-form capture, and an empty idea on close is
-// operator intent. Regression canary for the workflow != dash.IdeaWorkflow
-// branch.
-func TestIdeaCloseStillAllowsEmpty(t *testing.T) {
-	root := seedCloseFixture(t, "tele", "idea-empty", "idea", run.StatusInProgress)
-	addDocEntryAndCommit(t, root, "tele", "idea-empty", "idea", "")
+// TestCaptureCloseStillAllowsEmpty: intent is exempt — its content.md
+// is the operator's free-form capture, and an empty one on close is
+// operator intent. Regression canary for the isCaptureWorkflow branch.
+func TestCaptureCloseStillAllowsEmpty(t *testing.T) {
+	root := seedCloseFixture(t, "tele", "intent-empty", "intent", run.StatusInProgress)
+	addDocEntryAndCommit(t, root, "tele", "intent-empty", "intent", "")
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	code := Run([]string{"idea", "close", "tele/idea-empty"}, &out, &errb)
+	code := Run([]string{"intent", "close", "tele/intent-empty"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "closed idea tele/idea-empty") {
+	if !strings.Contains(out.String(), "closed intent tele/intent-empty") {
 		t.Fatalf("missing close confirmation: %q", out.String())
 	}
 }
@@ -559,8 +558,8 @@ func TestIdeaCloseStillAllowsEmpty(t *testing.T) {
 // reached origin before the verb returned — which is the seconds-long
 // network leg this change took off the path.
 func TestCloseCommitsToLocalMainWithoutPushing(t *testing.T) {
-	root := seedCloseFixture(t, "tele", "push-me", "idea", run.StatusInProgress)
-	addDocEntryAndCommit(t, root, "tele", "push-me", "idea", "# idea\n")
+	root := seedCloseFixture(t, "tele", "push-me", "intent", run.StatusInProgress)
+	addDocEntryAndCommit(t, root, "tele", "push-me", "intent", "# intent\n")
 	origin := gittest.InitBare(t)
 	gittest.Run(t, root, "remote", "add", "origin", origin)
 	gittest.Run(t, root, "push", "-u", "origin", "main")
@@ -570,7 +569,7 @@ func TestCloseCommitsToLocalMainWithoutPushing(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	if code := Run([]string{"idea", "close", "tele/push-me"}, &out, &errb); code != 0 {
+	if code := Run([]string{"intent", "close", "tele/push-me"}, &out, &errb); code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
 	if gittest.HeadSHA(t, root) == localBefore {
@@ -586,8 +585,8 @@ func TestCloseCommitsToLocalMainWithoutPushing(t *testing.T) {
 // no attempt, no warn line, no cost. The commit sits on local main until
 // origin comes back and the pusher drains it.
 func TestCloseSucceedsSilentlyWithUnreachableOrigin(t *testing.T) {
-	root := seedCloseFixture(t, "tele", "offline", "idea", run.StatusInProgress)
-	addDocEntryAndCommit(t, root, "tele", "offline", "idea", "# idea\n")
+	root := seedCloseFixture(t, "tele", "offline", "intent", run.StatusInProgress)
+	addDocEntryAndCommit(t, root, "tele", "offline", "intent", "# intent\n")
 	origin := gittest.InitBare(t)
 	gittest.Run(t, root, "remote", "add", "origin", origin)
 	gittest.Run(t, root, "push", "-u", "origin", "main")
@@ -597,7 +596,7 @@ func TestCloseSucceedsSilentlyWithUnreachableOrigin(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	if code := Run([]string{"idea", "close", "tele/offline"}, &out, &errb); code != 0 {
+	if code := Run([]string{"intent", "close", "tele/offline"}, &out, &errb); code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
 	if strings.Contains(errb.String(), "auto-sync skipped") {

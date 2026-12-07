@@ -21,7 +21,7 @@ func searchServer(t *testing.T, extra int) *Server {
 	rows := []dash.Row{
 		{Project: "alpha", Run: "fix-login", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
 		{Project: "alpha", Run: "old-fix-login", Workflow: "sdlc", Bucket: dash.BucketCompletedRuns, When: now.Add(-48 * time.Hour)},
-		{Project: "alpha", Run: "faster-boot", Workflow: "idea", Bucket: dash.BucketBacklog, Note: "Make the login page faster", When: now},
+		{Project: "alpha", Run: "faster-boot", Workflow: "sdlc", Bucket: dash.BucketBacklog, Note: "Make the login page faster", When: now},
 		{Project: "alpha", Run: "steady-state", Workflow: "intent", Bucket: dash.BucketIntents, Note: "Hold the board steady", When: now},
 		{Project: "alpha", Run: "readme-refresh", Workflow: "chore", Bucket: dash.BucketChores, When: now},
 	}
@@ -58,11 +58,11 @@ func TestSearchFindsEveryKindAndOrdersSlugPrefixFirst(t *testing.T) {
 			t.Errorf("login: missing %s", want)
 		}
 	}
-	// Slug matches rank above the idea found only by its title.
+	// Slug matches rank above the parked run found only by its title.
 	if strings.Index(body, "fix-login") > strings.Index(body, "faster-boot") {
 		t.Error("a title-only match outranked slug matches")
 	}
-	// An idea and an intent by a word of their title.
+	// A parked run and an intent by a word of their title.
 	for q, want := range map[string]string{"faster": "faster-boot", "steady": "steady-state", "chore+readme": "", "readme": "/chore/alpha/readme-refresh",
 		"alpha": `href="/projects/alpha"`, "release": "/projects/alpha/knowledge/release-train", "vision": "/projects/alpha/twin/vision", "rebase": "/lore/git-quirk"} {
 		if want == "" {
@@ -85,7 +85,7 @@ func TestSearchFindsEveryKindAndOrdersSlugPrefixFirst(t *testing.T) {
 	}
 	// Empty and whitespace queries render the empty page.
 	for _, q := range []string{"", "+++"} {
-		if body := page(q); !strings.Contains(body, "Search runs, ideas") || strings.Contains(body, `class="rows"`) {
+		if body := page(q); !strings.Contains(body, "Search runs, intents") || strings.Contains(body, `class="rows"`) {
 			t.Errorf("%q: %s", q, body)
 		}
 	}

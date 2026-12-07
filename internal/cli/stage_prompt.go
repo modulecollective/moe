@@ -100,7 +100,7 @@ func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, s
 	}
 
 	// Filing has no read-shaped reference block of its own, so a
-	// section names the idea-canvas and lore paths and points at the
+	// section names the new-run canvas and lore paths and points at the
 	// skill, before operationalCore.
 	sections = append(sections, followupsReferenceSection(root, md))
 
@@ -184,8 +184,7 @@ func stageLocationSection(md *run.Metadata, docID string) string {
 		// Same gate promptNextStage uses: only render the invocation
 		// hint when the paired CommandGroup actually has a runnable
 		// command for the successor. Stage names that live in the DAG
-		// without a matching verb (idea today) get a bare stage name
-		// and no hint.
+		// without a matching verb get a bare stage name and no hint.
 		fmt.Fprintf(&b, "Next stage: %s\n", next)
 		if g, err := LookupGroup(wf.Name); err == nil {
 			if cmd := g.Lookup(next); cmd != nil {
@@ -476,7 +475,7 @@ Read it before substantive work, then open the topics under
 }
 
 // followupsReferenceSection carries the filing contract the turn's
-// commit acts on (commitFilings): where an idea canvas goes and what
+// commit acts on (commitFilings): where a new run's canvas goes and what
 // makes it open, where lore lives, and the prerequisite and
 // live-dependency contract. This section is the single home of that
 // contract in the prompt; the stage fragments do not restate it. It is
@@ -486,21 +485,22 @@ func followupsReferenceSection(root string, md *run.Metadata) string {
 	if root == "" || md == nil || md.Project == "" || md.ID == "" {
 		return ""
 	}
-	idea := filepath.Join(root, run.ContentPath(md.Project, "<slug>", dash.IdeaDocID))
+	canvas := filepath.Join(root, run.ContentPath(md.Project, "<slug>", filingDoc))
 	return fmt.Sprintf(`## Out-of-scope work
 
-Work worth doing but out of scope for this canvas is a new idea canvas at
+Work worth doing but out of scope for this canvas is a new run's design
+canvas at
   %s
 where `+"`<slug>`"+` is lowercase letters, digits and dashes and no run in
 the project has used it; another registered project's directory works
 the same way. Images sit beside it. When this turn ends successfully,
-even on a blocked gate, the harness opens each new canvas as an idea
-naming this run as its source; the operator puts it on the docket when
-they want it worked. A canvas that cannot open, or one written into an
-existing run's directory, is committed unopened and sends the turn back
-to fix it. The canvas gives the symptom and why it matters,
-not just a path. A twin edit this run shouldn't make is an idea too. A
-portable fact that applies to other projects is a `+"`lore/<slug>.md`"+` entry under
+even on a blocked gate, the harness opens each new canvas as a parked
+run in the Backlog naming this run as its source; the operator starts it
+or puts it on the docket when they want it worked. A canvas that cannot
+open, or one written into an existing run's directory, is committed
+unopened and sends the turn back to fix it. The canvas gives the symptom
+and why it matters, not just a path. A twin edit this run shouldn't make
+is a new run too. A portable fact that applies to other projects is a `+"`lore/<slug>.md`"+` entry under
   %s
 edited in place. The `+"`moe-bureaucracy`"+` skill has both contracts.
 
@@ -508,8 +508,8 @@ When this run needs something that does not exist yet, the design
 widens to build it here, first, unless it belongs to another project, it
 should land whether or not this run does, or this design cannot be
 finished until the built thing produces evidence. Only then is it filed
-as a prerequisite idea with the first gate kept blocked, the gate saying
-in one clause which of the three applies and naming the idea's slug in
+as a prerequisite run with the first gate kept blocked, the gate saying
+in one clause which of the three applies and naming the new run's slug in
 backticks inside the `+"`## Gate`"+` section, with the evidence the
 re-check must verify. The turn's exit prints the `+"`moe docket add`"+`
 line that puts the filing on the docket ahead of this run; when it
@@ -521,7 +521,7 @@ on the gate in backticks as `+"`<project>/<slug>`"+` or a bare slug in this
 project, and this run becomes due when the owner settles. A finished
 owner matches nothing; name it on the canvas and re-check its evidence
 in this turn. A separate request needs a new slug.
-`, idea, lore.Dir(root))
+`, canvas, lore.Dir(root))
 }
 
 // canvasPictures is what the board draws beyond text, an environment
@@ -538,7 +538,7 @@ image file saved beside the Markdown file that names it (.png, .jpg,
 // guidance layered on top.
 //
 // Trace-recording guidance (twin observations, portable lore,
-// ideas) used to live here too, repeating ~90 lines on every
+// filed runs) used to live here too, repeating ~90 lines on every
 // turn even when nothing got recorded. That block moved to the
 // moe-bureaucracy skill (skills/moe-bureaucracy/SKILL.md, materialised
 // into each backend's skills/ tree — claude under sessionCwd, codex
@@ -551,7 +551,7 @@ func operationalCore(root string, md *run.Metadata, docID, clonePath string, san
 	// worktree and reach the project clone via --add-dir; document-only
 	// stages run with cwd = sessionCwd under .moe/sessions/ and reach
 	// the bureaucracy root via --add-dir. Either way, writes to canvas,
-	// idea canvases and lore land at the same absolute paths MoE's
+	// filed run canvases and lore land at the same absolute paths MoE's
 	// commit-turn logic reads back from.
 	canvasPara := fmt.Sprintf(`Your canvas for this document is the single file:
   %s
@@ -606,7 +606,7 @@ behind. Untracked scratch files are fine.
 
 Your working directory is the bureaucracy session worktree, where the
 canvas above lives at its natural path. Write run artifacts (canvas,
-idea canvases, lore) at the absolute bureaucracy paths named in this
+new run canvases, lore) at the absolute bureaucracy paths named in this
 prompt. Run metadata, prior canvases, digital-twin docs, and
 other bureaucracy paths are read-only context; do not edit those
 paths.
@@ -623,7 +623,7 @@ submodule until the run is pushed.
 
 Your working directory is the bureaucracy session worktree, where the
 canvas above lives at its natural path. Edit code under the clone
-path, edit run artifacts (canvas, idea canvases, lore) at the absolute
+path, edit run artifacts (canvas, new run canvases, lore) at the absolute
 bureaucracy paths named in this prompt. Run metadata, prior
 canvases, digital-twin docs, and other bureaucracy paths are
 read-only context; do not edit those paths.
@@ -681,7 +681,7 @@ this project *is* or how it works, when this run has the evidence →
 edit `+"`digital-twin/`"+` in place (the `+"`moe-twin`"+` skill has the
 writing contract); a portable fact true of other projects too →
 `+"`lore/`"+`; a twin edit you can see but this run shouldn't make, and
-other work worth doing later → an idea canvas. Run-specific notes stay
+other work worth doing later → a new run's canvas. Run-specific notes stay
 on the canvas.
 The `+"`moe-bureaucracy`"+` skill has the conventions for each.
 `, strings.Join(paths, "\n  "))

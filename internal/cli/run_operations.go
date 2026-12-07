@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -92,9 +92,6 @@ func closeRunOperation(workflow, subject string, cleanup closeCleanup) sharedOpe
 func reopenCaptureOperation(workflow string) sharedOperation {
 	return sharedRunChange("Reopen this exact closed "+workflow+" using the ordinary eligibility checks.", workflow+"-reopen", "reopened", false,
 		func(root string, q runTargetRequest, bound trailers.Block) error {
-			if workflow == dash.IdeaWorkflow {
-				return runopen.ReopenIdeaWithReceipt(root, q.Project, q.Run, bound)
-			}
 			return runopen.ReopenIntentWithReceipt(root, q.Project, q.Run, bound)
 		})
 }
@@ -164,14 +161,17 @@ type parkedRunRequest struct {
 	Brief   string `json:"brief,omitempty"`
 }
 
-var openParkedSDLCOperation = sharedMutation("", "Create a parked sdlc run with the exact slug and optional design brief. Starts no stage.",
-	properties{"project": textProperty, "slug": textProperty, "brief": textProperty}, []string{"project", "slug"},
+// openRunOperation is capture: a parked sdlc run with the exact slug
+// and the brief as its design seed. It starts nothing; docket_add puts
+// it in the machine's order.
+var openRunOperation = sharedMutation("open_run", "Open a parked sdlc run with the exact slug and the operator's brief as its design canvas, on an explicit request. Starts no stage; docket_add puts it in the machine's order.",
+	properties{"project": textProperty, "slug": textProperty, "brief": textProperty}, []string{"project", "slug", "brief"},
 	func(q parkedRunRequest) (string, error) { return qualifiedTarget(q.Project, q.Slug) },
 	func(ctx context.Context, root string, q parkedRunRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
-		opts := run.Options{ID: q.Slug, Workflow: "sdlc"}
-		if q.Brief != "" {
-			opts.SeedDocs = map[string]string{"design": q.Brief}
+		if strings.TrimSpace(q.Brief) == "" {
+			return conversation.ActionResult{}, refusal.Mark(errors.New("the brief is empty"))
 		}
+		opts := parkedRunOptions(q.Slug, q.Brief)
 		_, found, err := runopen.FindOpenOrigin(root, q.Project, opts, origin)
 		if err != nil {
 			return conversation.ActionResult{}, err
@@ -191,8 +191,18 @@ var openParkedSDLCOperation = sharedMutation("", "Create a parked sdlc run with 
 		if taken, err := run.SlugTaken(root, q.Project, q.Slug); err != nil {
 			return conversation.ActionResult{}, err
 		} else if taken {
-			return conversation.ActionResult{}, refusal.Mark(errors.New("run slug already used"))
+			suggestion, err := run.NextFreeID(root, q.Project, q.Slug)
+			if err != nil {
+				return conversation.ActionResult{}, err
+			}
+			return conversation.ActionResult{}, refusal.Mark(fmt.Errorf("run slug already used; try %q", suggestion))
 		}
 		_, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
 		return captureMutationResult(a.Target, "created", err)
 	})
+
+// parkedRunOptions opens an sdlc run under the exact slug with brief as
+// its design seed: what every capture door writes.
+func parkedRunOptions(slug, brief string) run.Options {
+	return run.Options{ID: slug, Workflow: sdlcWorkflow, SeedDocs: map[string]string{"design": brief}}
+}

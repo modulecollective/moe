@@ -19,9 +19,8 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// isCaptureWorkflow reports whether a workflow is one of the cheap
-// operator-authored capture surfaces — ideas and intents. Both share the
-// same close shape: the run *is* the capture, so close keeps the short
+// isCaptureWorkflow reports whether a workflow is a capture surface —
+// intents. The run *is* the capture, so close keeps the short
 // `Close <wf> <p>/<r>` subject and exempts the canvas from the
 // non-empty seal (an empty capture on close is operator intent, not a
 // missed write). Everything else is a staged workflow whose close runs
@@ -95,7 +94,7 @@ var closeRegistrations = map[string]closeRegistration{}
 
 // lookupCloseRegistration returns the (subject, cleanup) recorded when
 // workflow registered its close command. ok=false means the workflow
-// has no closeCommand-built close (idea is the case today — its close
+// has no closeCommand-built close (intent is the case today — its close
 // is bespoke, runopen.CloseCapture).
 func lookupCloseRegistration(workflow string) (closeRegistration, bool) {
 	reg, ok := closeRegistrations[workflow]
@@ -109,9 +108,8 @@ func lookupCloseRegistration(workflow string) (closeRegistration, bool) {
 //
 // subject is the commit subject template — a fmt.Sprintf string taking
 // two %s args (projectID, runID). It stays a parameter rather than a
-// derived string so existing commit-history shapes stay stable: idea
-// close lands `Close idea <p>/<r>`, while sdlc lands `Close <wf> run
-// <p>/<r>` per the design doc.
+// derived string so existing commit-history shapes stay stable: sdlc
+// lands `Close <wf> run <p>/<r>` per the design doc.
 //
 // Building the command also records (subject, cleanup) into the close
 // registry — registration is the declaration, so a workflow can't be
@@ -262,7 +260,7 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 		// document the run reached must have a non-empty canvas on disk.
 		// This is the post-merge belt to gate-1's pre-merge braces — it
 		// catches a canvas hand-edited or `git rm`'d to zero bytes after
-		// the session merged. Capture workflows (idea, intent) are exempt:
+		// the session merged. A capture workflow (intent) is exempt:
 		// their content.md is the operator's free-form capture written at
 		// open time, and an empty one on close is operator intent, not a
 		// missed write.
@@ -274,6 +272,12 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 		// uses.
 		if !isCaptureWorkflow(workflow) {
 			for _, docID := range sortedDocIDs(md) {
+				// A converted idea's canvas moved to design; an idea
+				// entry left in run.json names a document the run's
+				// workflow never had, so it has nothing to verify.
+				if docID == dash.IdeaDocID {
+					continue
+				}
 				// Through the shared layout resolver: a directory-form
 				// document (build) has no content.md, and an ambiguous
 				// or empty one refuses the same way a missing file did.
@@ -299,14 +303,21 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 			Workflow: workflow,
 			Consent:  walkConsent(),
 		}
+		// A machine closing outside a ride (the heartbeat) names its
+		// consent on an extra block; it stamps the close's own.
+		var extra string
+		for _, block := range extraTrailers {
+			if tr.Consent == "" {
+				tr.Consent = block.Consent
+			}
+			block.Consent = ""
+			extra += block.String()
+		}
 		paths, err := enterTerminalPrepared(root, md, run.StatusClosed, prepare, &tr)
 		if err != nil {
 			return err
 		}
-		msg := fmt.Sprintf(subject+"\n\n", projectID, runID) + tr.String()
-		for _, block := range extraTrailers {
-			msg += block.String()
-		}
+		msg := fmt.Sprintf(subject+"\n\n", projectID, runID) + tr.String() + extra
 		return commitTerminal(root, md, run.StatusInProgress, msg, paths)
 	}
 	err := journalWrite.write(func() error {

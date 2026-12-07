@@ -2,135 +2,130 @@ package runopen
 
 import (
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// TestEditCaptureWritesCanvasAndCommits is the happy path: a fresh idea
-// run, EditCapture overwrites the canvas, the commit lands with the
-// expected trailer block.
-func TestEditCaptureWritesCanvasAndCommits(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# my idea\n")
+// designFirst is the FirstStage the CLI and serve pass for an unstarted
+// sdlc run: the design canvas.
+func designFirst(*run.Metadata) (string, error) { return "design", nil }
 
-	if err := EditCapture(root, "alpha", "my-idea", "# my idea\n\nrefined.\n"); err != nil {
-		t.Fatalf("EditCapture: %v", err)
-	}
+// designEdit is an edit of an sdlc run's brief.
+func designEdit(revision, body string) Edit {
+	return Edit{Workflow: "sdlc", Revision: revision, Body: body, FirstStage: designFirst}
+}
 
-	got, err := os.ReadFile(filepath.Join(root, run.ContentPath("alpha", "my-idea", "idea")))
-	if err != nil {
-		t.Fatalf("read canvas: %v", err)
+// An edit of a parked run's brief overwrites the design canvas and
+// commits with run, project, workflow and document trailers and no
+// MoE-Kind: not a work turn, so the run's design stays unsettled.
+func TestEditCanvasWritesBriefAndCommits(t *testing.T) {
+	root := newParkedRun(t, "alpha", "my-run", "# my run\n")
+	if err := EditCanvas(root, "alpha", "my-run", designEdit("", "# my run\n\nrefined.\n")); err != nil {
+		t.Fatalf("EditCanvas: %v", err)
 	}
-	if want := "# my idea\n\nrefined.\n"; string(got) != want {
-		t.Fatalf("canvas body:\nwant: %q\ngot:  %q", want, string(got))
+	got, err := os.ReadFile(filepath.Join(root, run.ContentPath("alpha", "my-run", "design")))
+	if err != nil || string(got) != "# my run\n\nrefined.\n" {
+		t.Fatalf("canvas = %q, %v", got, err)
 	}
-
-	// HEAD commit carries the work-turn subject + the trailers
-	// the CLI's runIdeaEdit produces.
-	msg := gittest.Output(t, root, "log", "-1", "--format=%s%n%b")
-	for _, want := range []string{
-		"Update idea for alpha/my-idea",
-		"MoE-Run: my-idea",
-		"MoE-Project: alpha",
-		"MoE-Workflow: idea",
-		"MoE-Document: idea",
-	} {
-		if !contains(msg, want) {
-			t.Errorf("commit message missing %q\n%s", want, msg)
-		}
+	msg := gittest.Output(t, root, "log", "-1", "--format=%B")
+	want := "Edit design for alpha/my-run\n\nMoE-Run: my-run\nMoE-Project: alpha\nMoE-Workflow: sdlc\nMoE-Document: design"
+	if msg != want {
+		t.Fatalf("commit =\n%s\nwant\n%s", msg, want)
+	}
+	if sha, _, err := run.LatestWorkTurnSHA(root, "alpha", "my-run", "design"); err != nil || sha != "" {
+		t.Fatalf("edit read as a work turn: %q %v", sha, err)
 	}
 }
 
-// TestEditCaptureNothingToCommit: writing the same body the canvas already
-// holds returns run.ErrNothingToCommit so the caller can treat it as a
-// success-but-no-op.
-func TestEditCaptureNothingToCommit(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# stays the same\n")
-
-	err := EditCapture(root, "alpha", "my-idea", "# stays the same\n")
-	if !errors.Is(err, run.ErrNothingToCommit) {
+// Writing the bytes the canvas already holds is a no-op.
+func TestEditCanvasNothingToCommit(t *testing.T) {
+	root := newParkedRun(t, "alpha", "my-run", "# stays the same\n")
+	if err := EditCanvas(root, "alpha", "my-run", designEdit("", "# stays the same\n")); !errors.Is(err, run.ErrNothingToCommit) {
 		t.Fatalf("want ErrNothingToCommit, got %v", err)
 	}
 }
 
-// TestEditCaptureRefusesPromotedIdea: defence in depth — once an idea is
-// promoted, the destination's design stage owns the canvas. EditCapture
-// must refuse with ErrNotCapture.
-func TestEditCaptureRefusesPromotedIdea(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# my idea\n")
-
-	// Flip the run's status without going through the proper promote
-	// path — we just need EditCapture to read status==promoted from disk.
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	md.Status = run.StatusPromoted
-	saveCommitted(t, root, md)
-
-	err = EditCapture(root, "alpha", "my-idea", "# rewrite\n")
-	if !errors.Is(err, ErrNotCapture) {
-		t.Fatalf("want ErrNotCapture, got %v", err)
-	}
-}
-
-// TestEditCaptureRefusesNonIdeaWorkflow: a sdlc run gets ErrNotCapture even
-// when status is in_progress. The destination's design stage owns the
-// canvas through its agent session.
-func TestEditCaptureRefusesNonIdeaWorkflow(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-run", "# placeholder\n")
-	// Re-save as a sdlc run.
-	md, err := run.Load(root, "alpha", "my-run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	md.Workflow = "sdlc"
-	saveCommitted(t, root, md)
-
-	err = EditCapture(root, "alpha", "my-run", "# rewrite\n")
-	if !errors.Is(err, ErrNotCapture) {
-		t.Fatalf("want ErrNotCapture, got %v", err)
+// The writer refuses a run that is not in progress, a run in another
+// workflow than the caller expects, a staged run with no FirstStage, and
+// passes FirstStage's own refusal through — each with nothing written.
+func TestEditCanvasRefusals(t *testing.T) {
+	stagePast := errors.New("past design")
+	for _, tc := range []struct {
+		name   string
+		status string
+		edit   Edit
+		want   error
+	}{
+		{"closed", run.StatusClosed, designEdit("", "# x\n"), ErrNotCapture},
+		{"merged", run.StatusMerged, designEdit("", "# x\n"), ErrNotCapture},
+		{"wrong workflow", run.StatusInProgress, Edit{Workflow: "intent", Body: "# x\n", FirstStage: designFirst}, ErrNotCapture},
+		{"no first stage", run.StatusInProgress, Edit{Workflow: "sdlc", Body: "# x\n"}, ErrNotCapture},
+		{"past first stage", run.StatusInProgress, Edit{Workflow: "sdlc", Body: "# x\n", FirstStage: func(*run.Metadata) (string, error) { return "", stagePast }}, stagePast},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newParkedRun(t, "alpha", "my-run", "# one\n")
+			setRunFields(t, root, "alpha", "my-run", "sdlc", tc.status)
+			head := gittest.HeadSHA(t, root)
+			if err := EditCanvas(root, "alpha", "my-run", tc.edit); !errors.Is(err, tc.want) {
+				t.Fatalf("want %v, got %v", tc.want, err)
+			}
+			if gittest.HeadSHA(t, root) != head || canvasOf(t, root, "my-run", "design") != "# one\n" {
+				t.Fatal("refused edit wrote")
+			}
+		})
 	}
 }
 
-// TestEditCaptureMissingRun: a slug that doesn't exist on disk produces
-// run.ErrRunNotFound so the serve handler can map it to 404.
-func TestEditCaptureMissingRun(t *testing.T) {
+// A slug that does not exist is run.ErrRunNotFound, so serve answers 404.
+func TestEditCanvasMissingRun(t *testing.T) {
 	root := t.TempDir()
 	gittest.InitAt(t, root)
 	gittest.Commit(t, root, "seed")
-
-	err := EditCapture(root, "ghost", "ghost", "# nope\n")
-	if !errors.Is(err, run.ErrRunNotFound) {
+	if err := EditCanvas(root, "ghost", "ghost", designEdit("", "# nope\n")); !errors.Is(err, run.ErrRunNotFound) {
 		t.Fatalf("want ErrRunNotFound, got %v", err)
 	}
 }
 
-// newIdeaBureaucracy stands up an initialized git repo with one open
-// idea run for projectID/slug, canvas seeded with body. Returns the
-// repo root.
-func newIdeaBureaucracy(t *testing.T, projectID, slug, body string) string {
+func canvasOf(t *testing.T, root, slug, doc string) string {
 	t.Helper()
-	return newCaptureBureaucracy(t, dash.IdeaWorkflow, projectID, slug, body)
+	b, err := os.ReadFile(filepath.Join(root, run.ContentPath("alpha", slug, doc)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
-// newCaptureBureaucracy is the same seed for either capture workflow —
-// the intent tests below reuse it with dash.IntentWorkflow.
+// newParkedRun stands up an initialized git repo with one parked sdlc
+// run for projectID/slug, its design canvas seeded with body. Returns the
+// repo root.
+func newParkedRun(t *testing.T, projectID, slug, body string) string {
+	t.Helper()
+	return newRunBureaucracy(t, "sdlc", "design", projectID, slug, body)
+}
+
+// newCaptureBureaucracy seeds an open intent.
 func newCaptureBureaucracy(t *testing.T, workflow, projectID, slug, body string) string {
+	t.Helper()
+	docID, ok := dash.CaptureDocID(workflow)
+	if !ok {
+		t.Fatalf("newCaptureBureaucracy: %q is not a capture workflow", workflow)
+	}
+	return newRunBureaucracy(t, workflow, docID, projectID, slug, body)
+}
+
+// newRunBureaucracy is the shared seed: one in-progress run in workflow
+// with body on docID's canvas, committed.
+func newRunBureaucracy(t *testing.T, workflow, docID, projectID, slug, body string) string {
 	t.Helper()
 	root := t.TempDir()
 	gittest.InitAt(t, root)
 	gittest.Commit(t, root, "seed")
 
-	// Minimal project.json (run.Save / run.Load don't require it but
-	// future extensions / dash gather would).
 	projectDir := filepath.Join(root, "projects", projectID)
 	if err := os.MkdirAll(projectDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -152,11 +147,6 @@ func newCaptureBureaucracy(t *testing.T, workflow, projectID, slug, body string)
 	if err := run.Save(root, md); err != nil {
 		t.Fatal(err)
 	}
-
-	docID, ok := dash.CaptureDocID(workflow)
-	if !ok {
-		t.Fatalf("newCaptureBureaucracy: %q is not a capture workflow", workflow)
-	}
 	canvasDir := filepath.Join(root, run.DocDir(projectID, slug, docID))
 	if err := os.MkdirAll(canvasDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -164,9 +154,6 @@ func newCaptureBureaucracy(t *testing.T, workflow, projectID, slug, body string)
 	if err := os.WriteFile(filepath.Join(canvasDir, "content.md"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	// Commit the open-run state so EditCapture's StageAndCommit has a
-	// clean baseline.
 	gittest.Commit(t, root, "seed "+workflow+" "+projectID+"/"+slug)
 	return root
 }
@@ -178,8 +165,8 @@ func newCaptureBureaucracy(t *testing.T, workflow, projectID, slug, body string)
 func TestEditCaptureWritesIntentCanvas(t *testing.T) {
 	root := newCaptureBureaucracy(t, dash.IntentWorkflow, "alpha", "ship-faster", "# ship faster\n")
 
-	if err := EditCapture(root, "alpha", "ship-faster", "# ship faster\n\nsharpened\n"); err != nil {
-		t.Fatalf("EditCapture: %v", err)
+	if err := EditCanvas(root, "alpha", "ship-faster", Edit{Workflow: dash.IntentWorkflow, Body: "# ship faster\n\nsharpened\n"}); err != nil {
+		t.Fatalf("EditCanvas: %v", err)
 	}
 	got, err := os.ReadFile(filepath.Join(root, run.ContentPath("alpha", "ship-faster", dash.IntentDocID)))
 	if err != nil {
@@ -236,8 +223,8 @@ func TestCaptureHelpersRefuseTerminalIntent(t *testing.T) {
 	root := newCaptureBureaucracy(t, dash.IntentWorkflow, "alpha", "ship-faster", "# ship faster\n")
 	setRunFields(t, root, "alpha", "ship-faster", dash.IntentWorkflow, run.StatusClosed)
 
-	if err := EditCapture(root, "alpha", "ship-faster", "x\n"); !errors.Is(err, ErrNotCapture) {
-		t.Errorf("EditCapture: want ErrNotCapture, got %v", err)
+	if err := EditCanvas(root, "alpha", "ship-faster", Edit{Workflow: dash.IntentWorkflow, Body: "x\n"}); !errors.Is(err, ErrNotCapture) {
+		t.Errorf("EditCanvas: want ErrNotCapture, got %v", err)
 	}
 	if err := CloseCapture(root, "alpha", "ship-faster"); !errors.Is(err, ErrNotCapture) {
 		t.Errorf("CloseCapture: want ErrNotCapture, got %v", err)
@@ -253,133 +240,18 @@ func contains(s, sub string) bool {
 	return false
 }
 
-func TestCloseCaptureBumpsStatusAndCommits(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# my idea\n")
-
-	if err := CloseCapture(root, "alpha", "my-idea"); err != nil {
-		t.Fatalf("CloseCapture: %v", err)
+// CloseCapture is intent-only now: a staged run closes through its
+// workflow's close.
+func TestCloseCaptureRefusesStagedAndTerminal(t *testing.T) {
+	root := newParkedRun(t, "alpha", "my-run", "# my run\n")
+	if err := CloseCapture(root, "alpha", "my-run"); !errors.Is(err, ErrNotCapture) {
+		t.Fatalf("staged run: want ErrNotCapture, got %v", err)
 	}
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
+	root = newCaptureBureaucracy(t, dash.IntentWorkflow, "alpha", "goal", "# goal\n")
+	setRunFields(t, root, "alpha", "goal", dash.IntentWorkflow, run.StatusClosed)
+	if err := CloseCapture(root, "alpha", "goal"); !errors.Is(err, ErrNotCapture) {
+		t.Fatalf("closed intent: want ErrNotCapture, got %v", err)
 	}
-	if md.Status != run.StatusClosed {
-		t.Fatalf("status=%q, want %q", md.Status, run.StatusClosed)
-	}
-	msg := gittest.Output(t, root, "log", "-1", "--format=%s%n%b")
-	for _, want := range []string{
-		"Close idea alpha/my-idea",
-		"MoE-Run: my-idea",
-		"MoE-Project: alpha",
-		"MoE-Workflow: idea",
-	} {
-		if !contains(msg, want) {
-			t.Errorf("commit message missing %q\n%s", want, msg)
-		}
-	}
-}
-
-func TestCloseCaptureRefusesNonIdeaAndTerminalIdea(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		workflow string
-		status   string
-	}{
-		{name: "non-idea", workflow: "sdlc", status: run.StatusInProgress},
-		{name: "closed", workflow: dash.IdeaWorkflow, status: run.StatusClosed},
-		{name: "promoted", workflow: dash.IdeaWorkflow, status: run.StatusPromoted},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := newIdeaBureaucracy(t, "alpha", "my-idea", "# my idea\n")
-			setRunFields(t, root, "alpha", "my-idea", tc.workflow, tc.status)
-			if err := CloseCapture(root, "alpha", "my-idea"); !errors.Is(err, ErrNotCapture) {
-				t.Fatalf("want ErrNotCapture, got %v", err)
-			}
-		})
-	}
-}
-
-func TestReopenIdeaReopensClosedIdea(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# my idea\n")
-	setRunFields(t, root, "alpha", "my-idea", dash.IdeaWorkflow, run.StatusClosed)
-	gittest.Commit(t, root, "close fixture")
-
-	if err := ReopenIdea(root, "alpha", "my-idea"); err != nil {
-		t.Fatalf("ReopenIdea: %v", err)
-	}
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if md.Status != run.StatusInProgress {
-		t.Fatalf("status=%q, want %q", md.Status, run.StatusInProgress)
-	}
-	msg := gittest.Output(t, root, "log", "-1", "--format=%s%n%b")
-	for _, want := range []string{
-		"Reopen idea alpha/my-idea",
-		"MoE-Run: my-idea",
-		"MoE-Project: alpha",
-		"MoE-Workflow: idea",
-	} {
-		if !contains(msg, want) {
-			t.Errorf("commit message missing %q\n%s", want, msg)
-		}
-	}
-}
-
-func TestReopenIdeaPreservesPromotedDestinationClosedPath(t *testing.T) {
-	root := promotedIdeaFixture(t, run.StatusClosed, "alpha/my-idea-dest")
-
-	if err := ReopenIdea(root, "alpha", "my-idea"); err != nil {
-		t.Fatalf("ReopenIdea: %v", err)
-	}
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if md.Status != run.StatusInProgress {
-		t.Fatalf("status=%q, want %q", md.Status, run.StatusInProgress)
-	}
-}
-
-func TestReopenIdeaRefusesInvalidStates(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		workflow  string
-		status    string
-		dest      string
-		destState string
-	}{
-		{name: "non-idea", workflow: "sdlc", status: run.StatusClosed},
-		{name: "in-progress", workflow: dash.IdeaWorkflow, status: run.StatusInProgress},
-		{name: "pushed-destination", workflow: dash.IdeaWorkflow, status: run.StatusPromoted, dest: "alpha/my-idea-dest", destState: run.StatusPushed},
-		{name: "merged-destination", workflow: dash.IdeaWorkflow, status: run.StatusPromoted, dest: "alpha/my-idea-dest", destState: run.StatusMerged},
-		{name: "malformed-destination", workflow: dash.IdeaWorkflow, status: run.StatusPromoted, dest: "not/a/pair", destState: run.StatusClosed},
-		{name: "missing-destination", workflow: dash.IdeaWorkflow, status: run.StatusPromoted, dest: "alpha/missing", destState: ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := newIdeaBureaucracy(t, "alpha", "my-idea", "# my idea\n")
-			setRunFields(t, root, "alpha", "my-idea", tc.workflow, tc.status)
-			if tc.dest != "" {
-				if tc.destState != "" && tc.dest == "alpha/my-idea-dest" {
-					seedRunMetadata(t, root, "alpha", "my-idea-dest", "sdlc", tc.destState)
-				}
-				gittest.Commit(t, root, "promote fixture\n\nMoE-Run: my-idea\nMoE-Project: alpha\nMoE-Workflow: idea\nMoE-Promoted-To: "+tc.dest)
-			}
-			if err := ReopenIdea(root, "alpha", "my-idea"); !errors.Is(err, ErrNotReopenableIdea) {
-				t.Fatalf("want ErrNotReopenableIdea, got %v", err)
-			}
-		})
-	}
-}
-
-func promotedIdeaFixture(t *testing.T, destStatus, promotedTo string) string {
-	t.Helper()
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# my idea\n")
-	setRunFields(t, root, "alpha", "my-idea", dash.IdeaWorkflow, run.StatusPromoted)
-	seedRunMetadata(t, root, "alpha", "my-idea-dest", "sdlc", destStatus)
-	gittest.Commit(t, root, "Promote idea alpha/my-idea\n\nMoE-Run: my-idea\nMoE-Project: alpha\nMoE-Workflow: idea\nMoE-Promoted-To: "+promotedTo)
-	return root
 }
 
 func setRunFields(t *testing.T, root, projectID, slug, workflow, status string) {
@@ -419,103 +291,11 @@ func seedRunMetadata(t *testing.T, root, projectID, slug, workflow, status strin
 	}
 }
 
-func TestIdeaTransitionsReturnRunNotFoundForMissingRuns(t *testing.T) {
+func TestCloseCaptureReturnsRunNotFoundForMissingRuns(t *testing.T) {
 	root := t.TempDir()
 	gittest.InitAt(t, root)
 	gittest.Commit(t, root, "seed")
 	if err := CloseCapture(root, "ghost", "ghost"); !errors.Is(err, run.ErrRunNotFound) {
 		t.Fatalf("CloseCapture: want ErrRunNotFound, got %v", err)
-	}
-	if err := ReopenIdea(root, "ghost", "ghost"); !errors.Is(err, run.ErrRunNotFound) {
-		t.Fatalf("ReopenIdea: want ErrRunNotFound, got %v", err)
-	}
-}
-
-// A promote carries the idea's undelivered operator input onto the run
-// it opened, in its own commit after the status bump. Without this the
-// entries strand: a promoted idea is terminal, so input.Scan drops it
-// and no turn ever renders them.
-func TestPromoteCarriesTheIdeasUndeliveredInput(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# my idea\n")
-	if _, err := input.Add(root, "alpha", "my-idea", "Do the design pass and park."); err != nil {
-		t.Fatal(err)
-	}
-
-	var stdout strings.Builder
-	promoted, err := Promote(root, "alpha", "my-idea", PromoteOptions{
-		Workflow:   "sdlc",
-		FirstStage: "design",
-		Consent:    "dynamic",
-	}, &stdout, io.Discard)
-	if err != nil {
-		t.Fatalf("Promote: %v", err)
-	}
-	if promoted.MarkErr != nil {
-		t.Fatalf("MarkErr = %v", promoted.MarkErr)
-	}
-	if !strings.Contains(stdout.String(), "carried 1 operator input entry from idea alpha/my-idea") {
-		t.Fatalf("promote said nothing about the carry: %q", stdout.String())
-	}
-
-	dst, err := input.Load(root, "alpha", promoted.Run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(dst.Notes) != 1 || dst.Notes[0].Text != "Do the design pass and park." || dst.Notes[0].Delivered() {
-		t.Fatalf("destination record = %+v, want the note pending", dst.Notes)
-	}
-	src, err := input.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(src.Notes) != 1 || src.Notes[0].Delivered() {
-		t.Fatalf("source record = %+v, want it untouched", src.Notes)
-	}
-
-	// The carry is its own commit, and it lands after the status bump —
-	// while the idea is still in progress both records would list the
-	// same entries.
-	if got := gittest.Output(t, root, "log", "-1", "--format=%s"); !strings.Contains(got, "Carry alpha/my-idea#1") {
-		t.Fatalf("HEAD = %q, want the carry commit", got)
-	}
-	if got := gittest.Output(t, root, "log", "-1", "--skip=1", "--format=%s"); !strings.Contains(got, "Promote idea alpha/my-idea") {
-		t.Fatalf("HEAD~1 = %q, want the promote commit", got)
-	}
-}
-
-// A carry that fails must not fail the promote: the entries stay where
-// they already were, which is the behaviour that shipped before the
-// carry existed, and the operator gets a warning instead of a rollback.
-func TestPromoteSurvivesAFailedCarry(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "my-idea", "# my idea\n")
-	// A machine-written record that violates its own invariants is
-	// ErrMalformed, never repaired in place — the one failure mode the
-	// carry can hit with the destination freshly opened.
-	if err := os.WriteFile(filepath.Join(root, input.Path("alpha", "my-idea")),
-		[]byte(`{"notes":[{"id":7,"text":"stranded"}]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Commit(t, root, "seed malformed input record")
-
-	var stderr strings.Builder
-	promoted, err := Promote(root, "alpha", "my-idea", PromoteOptions{
-		Workflow:   "sdlc",
-		FirstStage: "design",
-	}, io.Discard, &stderr)
-	if err != nil {
-		t.Fatalf("Promote: %v", err)
-	}
-	if promoted.MarkErr != nil {
-		t.Fatalf("MarkErr = %v, want the promote to have completed", promoted.MarkErr)
-	}
-	md, err := run.Load(root, "alpha", "my-idea")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if md.Status != run.StatusPromoted {
-		t.Fatalf("idea status = %q, want promoted despite the carry failure", md.Status)
-	}
-	if !strings.Contains(stderr.String(), "could not carry its operator input") {
-		t.Fatalf("failed carry went unreported: %q", stderr.String())
 	}
 }

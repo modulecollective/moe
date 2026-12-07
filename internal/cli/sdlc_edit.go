@@ -1,0 +1,134 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/atomicfile"
+	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/refusal"
+	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runopen"
+)
+
+// `moe sdlc edit` rewrites an unstarted run's brief: its design canvas,
+// while design has not advanced and no session holds the run. It writes
+// through runopen.EditCanvas, the one writer the web edit form and the
+// conversation also use. Past design, the canvas is steered with notes.
+
+var sdlcEditOperation = sharedMutation("", "Replace the exact unstarted sdlc run's design canvas with the operator's supplied wording. Read its revision first. Refused once design has advanced or a session holds the run.",
+	properties{"project": textProperty, "run": textProperty, "revision": textProperty, "body": textProperty}, []string{"project", "run", "revision", "body"},
+	func(q captureEditRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
+	func(_ context.Context, root string, q captureEditRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
+		return editCanvasOperation(root, a, runopen.Edit{Workflow: sdlcWorkflow, Revision: q.Revision, Body: q.Body, Origin: origin, RecoverOnly: recovering, FirstStage: firstStageCanvas(root)})
+	})
+
+// firstStageCanvas resolves the canvas an operator may edit on an sdlc
+// run: its first stage, while that stage has not advanced. Any other run
+// is refused with runopen.ErrNotCapture.
+func firstStageCanvas(root string) func(*run.Metadata) (string, error) {
+	return func(md *run.Metadata) (string, error) {
+		key := md.Project + "/" + md.ID
+		if md.Workflow != sdlcWorkflow {
+			return "", refusal.Mark(fmt.Errorf("%w: %s is a %s run", runopen.ErrNotCapture, key, md.Workflow))
+		}
+		wf, err := LookupWorkflow(md.Workflow)
+		if err != nil {
+			return "", err
+		}
+		first := wf.Stages()[0]
+		next, kind, err := wf.Next(root, md)
+		if err != nil {
+			return "", err
+		}
+		if kind != NextKindStage || next != first {
+			return "", refusal.Mark(fmt.Errorf("%w: %s is past %s; steer it with a note", runopen.ErrNotCapture, key, first))
+		}
+		return first, nil
+	}
+}
+
+func runSDLCEdit(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("sdlc edit", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		moePrintln(stderr, "usage: moe sdlc edit <project>/<slug>")
+		moePrintln(stderr, "")
+		moePrintln(stderr, "Edits the run's design canvas in $EDITOR while nobody has started on it:")
+		moePrintln(stderr, "design not advanced and no session open. `moe sdlc design` opens an agent")
+		moePrintln(stderr, "session on it instead.")
+	}
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return 2
+	}
+	projectID, slug, err := splitProjectRun(fs.Arg(0))
+	if err != nil {
+		moePrintf(stderr, "sdlc edit: %v\n", err)
+		return 2
+	}
+	root, err := findRoot(stderr)
+	if err != nil {
+		return 1
+	}
+	if err := requireProject(root, projectID); err != nil {
+		moePrintf(stderr, "%v\n", err)
+		return 1
+	}
+	if err := requireCleanTree(root); err != nil {
+		moePrintf(stderr, "%v\n", err)
+		return 1
+	}
+	if os.Getenv("VISUAL") == "" && os.Getenv("EDITOR") == "" {
+		moePrintln(stderr, "sdlc edit: set $EDITOR or $VISUAL")
+		return 1
+	}
+	md, err := run.Load(root, projectID, slug)
+	if err != nil {
+		moePrintf(stderr, "sdlc edit: %v\n", err)
+		return 1
+	}
+	docID, err := firstStageCanvas(root)(md)
+	if err != nil {
+		moePrintf(stderr, "sdlc edit: %v\n", err)
+		return 1
+	}
+	previous, err := atomicfile.ReadRegularAt(root, run.ContentPath(projectID, slug, docID))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		moePrintf(stderr, "sdlc edit: read canvas: %v\n", err)
+		return 1
+	}
+	body, temp, code := captureEditorBody("moe-sdlc-edit-", string(previous), stderr)
+	if code != 0 {
+		if temp != "" {
+			moePrintf(stderr, "sdlc edit: your edited canvas is preserved at %s\n", temp)
+		}
+		return code
+	}
+	err = runopen.EditCanvas(root, projectID, slug, runopen.Edit{
+		Workflow: sdlcWorkflow, Revision: documentRevision(previous), Body: body, FirstStage: firstStageCanvas(root),
+	})
+	if err == nil || errors.Is(err, run.ErrNothingToCommit) {
+		os.RemoveAll(filepath.Dir(temp))
+	}
+	switch {
+	case errors.Is(err, run.ErrNothingToCommit):
+		moePrintf(stdout, "%s/%s %s unchanged\n", projectID, slug, docID)
+	case err != nil:
+		moePrintf(stderr, "sdlc edit: %v\n", err)
+		moePrintf(stderr, "sdlc edit: your edited canvas is preserved at %s\n", temp)
+		return 1
+	default:
+		moePrintf(stdout, "edited %s/%s %s\n", projectID, slug, docID)
+	}
+	return 0
+}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
@@ -66,17 +67,20 @@ func TestServeOptionsRendersRealWiring(t *testing.T) {
 // the same row markup as the board.
 func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 	root := walkBoard(t)
+	// The board's undocketed active runs are runs somebody started.
+	for _, id := range []string{"c", "d"} {
+		pastDesign(t, root, "beta", id, time.Now())
+	}
 	for _, o := range []run.Options{
-		{ID: "spark", Workflow: dash.IdeaWorkflow, SeedDocs: map[string]string{"capture": "# spark\n"}},
+		parkedRunOptions("spark", "# spark\n"),
 		{ID: "goal", Workflow: dash.IntentWorkflow, SeedDocs: map[string]string{"intent": "# Goal\n"}},
-		{ID: "grown", Workflow: dash.IdeaWorkflow, SeedDocs: map[string]string{"capture": "# grown\n"}},
 	} {
 		if _, err := run.New(root, "moe", o); err != nil {
 			t.Fatal(err)
 		}
 	}
 	groomFixture(t, root, "shipped", "landed", "dropped")
-	for id, status := range map[string]string{"a": run.StatusInProgress, "shipped": run.StatusPushed, "landed": run.StatusMerged, "dropped": run.StatusClosed, "grown": run.StatusPromoted} {
+	for id, status := range map[string]string{"a": run.StatusInProgress, "shipped": run.StatusPushed, "landed": run.StatusMerged, "dropped": run.StatusClosed} {
 		md, err := run.Load(root, "moe", id)
 		if err != nil {
 			t.Fatal(err)
@@ -145,8 +149,8 @@ func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 		}
 	}
 	spark := between(sec, `data-ref="moe/spark"`, "</li>")
-	if !strings.Contains(spark, `<span class="dot dot-idle"></span>`) || !strings.Contains(spark, `<span class="run-stage">idea:capture</span>`) || strings.Contains(spark, `class="note"`) {
-		t.Errorf("docketed idea should read as a dot and idea:capture with no note:\n%s", spark)
+	if !strings.Contains(spark, `<span class="dot dot-idle"></span>`) || !strings.Contains(spark, `<span class="run-stage">sdlc:design</span>`) || strings.Contains(spark, `class="note"`) {
+		t.Errorf("a docketed parked run should read as a dot and sdlc:design with no note:\n%s", spark)
 	}
 
 	work := between(get("/run/moe/goal"), `<section class="intent-work">`, "</section>")
@@ -155,7 +159,6 @@ func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 		"shipped": {`<span class="dot dot-idle"></span>`, `<span class="run-stage">sdlc:awaiting merge</span>`},
 		"landed":  {`<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:merged</span>`},
 		"dropped": {`<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:closed</span>`},
-		"grown":   {`<span class="dot dot-done"></span>`, `<span class="run-stage">idea:promoted</span>`},
 	} {
 		row := between(work, `href="/run/moe/`+slug+`"`, "</li>")
 		for _, w := range want {
@@ -169,7 +172,7 @@ func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 	}
 
 	hits := between(get("/search?q=spark"), `<main class="main" id="main">`, "</main>")
-	if !strings.Contains(hits, `<span class="run-stage">idea:capture</span>`) || strings.Contains(hits, `<span class="badge">Active</span>`) {
+	if !strings.Contains(hits, `<span class="run-stage">sdlc:design</span>`) || strings.Contains(hits, `<span class="badge">Active</span>`) {
 		t.Errorf("search hit should render as its board row:\n%s", hits)
 	}
 }
@@ -191,7 +194,7 @@ func TestServeUsageDisclosesSteering(t *testing.T) {
 		"Stopping serve prevents new rides",
 		"Rex-hosted rides can finish independently",
 		"Locally hosted rides stop with serve",
-		"idea or intent",
+		"edit a brief or intent",
 		"starts only what is on the docket",
 		"can start guarded work through the shared conversation",
 		"Whoever can reach the listener steers",

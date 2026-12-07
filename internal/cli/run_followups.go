@@ -12,12 +12,12 @@ import (
 	"github.com/modulecollective/moe/internal/serve"
 )
 
-// runFollowups backs serve.Options.RunFollowups: the ideas a run opened,
-// for its run page. The edge is the MoE-From-Run trailer on each idea's
-// open commit, read from the journal index, so a run from before ideas
-// were opened at turn end lists the ideas its followups.md opened then.
+// runFollowups backs serve.Options.RunFollowups: the runs a run filed,
+// for its run page. The edge is the MoE-From-Run trailer on each filed
+// run's open commit, read from the journal index, so an older run lists
+// the ideas it filed before ideas became runs.
 //
-// Reads the canonical bureaucracy root, so a live run's ideas appear
+// Reads the canonical bureaucracy root, so a live run's filings appear
 // once the turn that opened them lands.
 func runFollowups(root, projectID, runID string) ([]serve.RunFollowup, error) {
 	idx, err := run.BuildJournalIndex(root)
@@ -26,9 +26,9 @@ func runFollowups(root, projectID, runID string) ([]serve.RunFollowup, error) {
 	}
 	self := projectID + "/" + runID
 	var refs []string
-	for idea, from := range idx.FromRun {
+	for filed, from := range idx.FromRun {
 		if from == self {
-			refs = append(refs, idea)
+			refs = append(refs, filed)
 		}
 	}
 	sort.Strings(refs)
@@ -39,7 +39,11 @@ func runFollowups(root, projectID, runID string) ([]serve.RunFollowup, error) {
 		if md, err := run.Load(root, p, id); err == nil {
 			f.URL = "/run/" + ref
 			f.Status = md.Status
-			if title := canvasHeading(filepath.Join(root, run.ContentPath(p, id, dash.IdeaDocID))); title != "" {
+			doc := filingDoc
+			if md.Workflow == dash.IdeaWorkflow {
+				doc = dash.IdeaDocID
+			}
+			if title := canvasHeading(filepath.Join(root, run.ContentPath(p, id, doc))); title != "" {
 				f.Title = title
 			}
 		}

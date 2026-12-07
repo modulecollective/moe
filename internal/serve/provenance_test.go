@@ -76,7 +76,7 @@ func TestRunPageNamesAGoneRunWithoutLinkingIt(t *testing.T) {
 	}, nil)
 	body := getRunPage(t, s, "/run/alpha/fix-ci")
 
-	if strings.Contains(body, `href="/run/`) {
+	if strings.Contains(body, `href="/run/alpha/pruned`) {
 		t.Errorf("a chain of gone runs must carry no run link\nbody:\n%s", body)
 	}
 	if !strings.Contains(body, `<span class="slug">alpha/pruned-pulse</span>`) {

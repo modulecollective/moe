@@ -50,20 +50,32 @@ func keysOf(rows []Row, bucket Bucket) []string {
 	return out
 }
 
+// A closed idea is history: a COMPLETED row.
+func TestClosedIdeaStaysCompleted(t *testing.T) {
+	runs := []*run.Metadata{{ID: "dropped", Project: "p", Workflow: IdeaWorkflow, Status: run.StatusClosed}}
+	byKey, _ := buildPromote(t, runs, map[string]time.Time{"p/dropped": time.Now().UTC()}, nil, nil)
+	if r := byKey["p/dropped"]; r.Bucket != BucketCompletedRuns || r.Note != "idea:closed" {
+		t.Fatalf("closed idea row = %+v", r)
+	}
+}
+
 func TestPromoteAndSpawnKeepOwnRecency(t *testing.T) {
 	base := time.Now().UTC()
 	runs := []*run.Metadata{promotedIdea("p", "idea"), mergedRun("p", "successor"), closedRun("p", "pulse", "pulse"), mergedRun("p", "unrelated")}
 	when := map[string]time.Time{"p/idea": base.Add(-21 * 24 * time.Hour), "p/successor": base.Add(-2 * time.Hour), "p/pulse": base.Add(-time.Hour), "p/unrelated": base.Add(-24 * time.Hour)}
 	byKey, rows := buildPromote(t, runs, when, map[string]string{"p/idea": "p/successor"}, map[string]string{"p/pulse": "p/successor"})
-	if got, want := strings.Join(keysOf(rows, BucketCompletedRuns), ","), "p/pulse,p/successor,p/unrelated,p/idea"; got != want {
+	if got, want := strings.Join(keysOf(rows, BucketCompletedRuns), ","), "p/pulse,p/successor,p/unrelated"; got != want {
 		t.Fatalf("completed = %s, want %s", got, want)
 	}
-	if byKey["p/idea"].Note != "idea:promoted → p/successor" || !byKey["p/idea"].When.Equal(when["p/idea"]) {
-		t.Fatalf("idea = %+v", byKey["p/idea"])
+	// A promoted idea is an old record off the board: the run it became
+	// is listed in its own right.
+	if _, ok := byKey["p/idea"]; ok {
+		t.Fatalf("promoted idea has a row: %+v", byKey["p/idea"])
 	}
 }
 
-// A reopened idea belongs in BACKLOG; its closed successor stays completed.
+// An open idea from before ideas became runs waits in BACKLOG for
+// `moe idea convert`; its closed successor stays completed.
 func TestPromoteReopenedIdeaDoesNotFold(t *testing.T) {
 	base := time.Now().UTC()
 	runs := []*run.Metadata{
@@ -77,17 +89,17 @@ func TestPromoteReopenedIdeaDoesNotFold(t *testing.T) {
 	byKey, rows := buildPromote(t, runs, when, map[string]string{"p/some-idea": "p/the-run"}, nil)
 
 	if got := strings.Join(keysOf(rows, BucketBacklog), ","); got != "p/some-idea" {
-		t.Fatalf("backlog rows = %s, want the reopened idea alone at top level", got)
+		t.Fatalf("backlog rows = %s, want the open idea alone at top level", got)
 	}
 	if got := strings.Join(keysOf(rows, BucketCompletedRuns), ","); got != "p/the-run" {
 		t.Fatalf("completed rows = %s, want the abandoned run left flat in COMPLETED", got)
 	}
-	if got := byKey["p/some-idea"].Note; got != "idea:capture" {
-		t.Fatalf("reopened idea note = %q, want %q", got, "idea:capture")
+	if got, want := byKey["p/some-idea"].Note, "idea:unconverted · run moe idea convert"; got != want {
+		t.Fatalf("open idea note = %q, want %q", got, want)
 	}
 }
 
-// An open successor stays ACTIVE while its promoted idea keeps the target hint.
+// An open successor stays ACTIVE; its promoted idea is off the board.
 func TestPromoteOpenSuccessorStaysFlat(t *testing.T) {
 	base := time.Now().UTC()
 	runs := []*run.Metadata{
@@ -103,11 +115,11 @@ func TestPromoteOpenSuccessorStaysFlat(t *testing.T) {
 	if got := strings.Join(keysOf(rows, BucketActiveRuns), ","); got != "p/the-run" {
 		t.Fatalf("active rows = %s, want the open successor top-level", got)
 	}
-	if got := strings.Join(keysOf(rows, BucketCompletedRuns), ","); got != "p/some-idea" {
-		t.Fatalf("completed rows = %s, want the idea flat", got)
+	if got := strings.Join(keysOf(rows, BucketCompletedRuns), ","); got != "" {
+		t.Fatalf("completed rows = %s, want none", got)
 	}
-	if got := byKey["p/some-idea"].Note; got != "idea:promoted → p/the-run" {
-		t.Fatalf("idea note = %q, want the inline hint while the successor is open", got)
+	if _, ok := byKey["p/some-idea"]; ok {
+		t.Fatal("promoted idea has a row")
 	}
 }
 
@@ -119,7 +131,7 @@ func TestLegacyTaggedIdeaNoteIsPlain(t *testing.T) {
 	}
 	when := map[string]time.Time{"p/legacy": time.Now().UTC().Add(-2 * time.Hour)}
 	byKey, _ := buildPromote(t, runs, when, nil, nil)
-	if got := byKey["p/legacy"].Note; got != "idea:capture" {
-		t.Fatalf("legacy tagged idea note = %q, want idea:capture", got)
+	if got, want := byKey["p/legacy"].Note, "idea:unconverted · run moe idea convert"; got != want {
+		t.Fatalf("legacy tagged idea note = %q, want %q", got, want)
 	}
 }

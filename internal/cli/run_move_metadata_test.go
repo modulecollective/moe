@@ -21,7 +21,7 @@ import (
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
-func TestIdeaMoveMetadata(t *testing.T) {
+func TestRunMoveMetadata(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		mode      os.FileMode
@@ -50,7 +50,7 @@ func testMoveMetadata(t *testing.T, caller, outcome string, mode os.FileMode, tr
 	root := conversationContextFixture(t)
 	t.Setenv("MOE_HOME", root)
 	trailerstest.SeedProject(t, root, "beta")
-	if _, err := runopen.Open(root, "tele", run.Options{ID: "portable", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Portable\n"}}); err != nil {
+	if _, err := runopen.Open(root, "tele", parkedRunOptions("portable", "# Portable\n")); err != nil {
 		t.Fatal(err)
 	}
 	source := run.Dir("tele", "portable")
@@ -70,7 +70,7 @@ func testMoveMetadata(t *testing.T, caller, outcome string, mode os.FileMode, tr
 	if err := os.Chmod(filepath.Join(root, rel), mode); err != nil {
 		t.Fatal(err)
 	}
-	const subject = "Move idea tele/portable to beta"
+	const subject = "Move run tele/portable to beta"
 	wantCount, wantCode, diagnostic := "1", 0, ""
 	switch outcome {
 	case "rejected":
@@ -86,9 +86,9 @@ func testMoveMetadata(t *testing.T, caller, outcome string, mode os.FileMode, tr
 	before := gittest.HeadSHA(t, root)
 	if caller == "cli" {
 		var out, stderr bytes.Buffer
-		code := Run([]string{"idea", "move", "tele/portable", "beta"}, &out, &stderr)
+		code := Run([]string{"run", "move", "tele/portable", "beta"}, &out, &stderr)
 		if code != wantCode || !strings.Contains(stderr.String(), diagnostic) ||
-			(code == 0 && !strings.Contains(out.String(), "moved idea tele/portable to beta/portable")) {
+			(code == 0 && !strings.Contains(out.String(), "moved run tele/portable to beta/portable")) {
 			t.Fatalf("CLI move: %d %s %s", code, &out, &stderr)
 		}
 		if count := gittest.Output(t, root, "rev-list", "--count", before+"..HEAD"); count != wantCount {
@@ -97,7 +97,7 @@ func testMoveMetadata(t *testing.T, caller, outcome string, mode os.FileMode, tr
 	} else {
 		client, generation, message := openRegisteredToolTurn(t, root, "Move tele/portable to beta.")
 		a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
-			ID: "move", Kind: "idea_move", Target: "tele/portable", MessageID: message, Arguments: contextRequest(t, ideaMoveRequest{"tele", "portable", "beta"}),
+			ID: "move", Kind: "run_move", Target: "tele/portable", MessageID: message, Arguments: contextRequest(t, runMoveRequest{"tele", "portable", "beta"}),
 		}}
 		var result conversation.ActionResult
 		err := client.Call(t.Context(), "action", a, &result)
@@ -143,30 +143,30 @@ func testMoveMetadata(t *testing.T, caller, outcome string, mode os.FileMode, tr
 	}
 }
 
-func TestIdeaMovePreservesLocalDraftsAndRecoversSourceCleanup(t *testing.T) {
+func TestRunMovePreservesLocalDraftsAndRecoversSourceCleanup(t *testing.T) {
 	root := conversationContextFixture(t)
 	t.Setenv("MOE_HOME", root)
 	trailerstest.SeedProject(t, root, "beta")
 	catalog := mustCommandCatalog(root)
 	origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "create"}
-	open := conversation.Action{Kind: "open_idea", Target: "tele/portable", Arguments: contextRequest(t, openIdeaRequest{Project: "tele", Slug: "portable", Body: "# Portable\n\nKeep the idea.\n"})}
+	open := conversation.Action{Kind: "open_run", Target: "tele/portable", Arguments: contextRequest(t, parkedRunRequest{Project: "tele", Slug: "portable", Brief: "# Portable\n\nKeep the brief.\n"})}
 	if result, err := testTool(catalog, open.Kind).Apply(t.Context(), open, origin); err != nil || result.State != "created" {
-		t.Fatalf("create idea: %+v %v", result, err)
+		t.Fatalf("create run: %+v %v", result, err)
 	}
 	source, destination := filepath.Join(root, run.Dir("tele", "portable")), filepath.Join(root, run.Dir("beta", "portable"))
 	exclude := gittest.Output(t, root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
 	writeFile(t, exclude, "draft.md\n")
-	draft := filepath.Join(source, "documents", "idea", "draft.md")
-	writeFile(t, draft, "Ignored local idea draft.\n")
+	draft := filepath.Join(source, "documents", "design", "draft.md")
+	writeFile(t, draft, "Ignored local draft.\n")
 	if status, err := git.Status(root); err != nil || len(status) != 0 {
 		t.Fatalf("draft should be hidden from Git status: %+v %v", status, err)
 	}
-	a := conversation.Action{Kind: "idea_move", Target: "tele/portable", Arguments: contextRequest(t, ideaMoveRequest{"tele", "portable", "beta"})}
+	a := conversation.Action{Kind: "run_move", Target: "tele/portable", Arguments: contextRequest(t, runMoveRequest{"tele", "portable", "beta"})}
 	origin.Action = "move"
 	tool := testTool(catalog, a.Kind)
 	head := gittest.HeadSHA(t, root)
 	var out, stderr bytes.Buffer
-	if code := Run([]string{"idea", "move", a.Target, "beta"}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "draft.md") {
+	if code := Run([]string{"run", "move", a.Target, "beta"}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "draft.md") {
 		t.Fatalf("CLI move with local draft: %d %s %s", code, &out, &stderr)
 	}
 	result, err := tool.Apply(t.Context(), a, origin)
@@ -174,7 +174,7 @@ func TestIdeaMovePreservesLocalDraftsAndRecoversSourceCleanup(t *testing.T) {
 		t.Fatalf("registered move with local draft: %+v %v", result, err)
 	}
 	got, err := os.ReadFile(draft)
-	if err != nil || string(got) != "Ignored local idea draft.\n" || gittest.HeadSHA(t, root) != head {
+	if err != nil || string(got) != "Ignored local draft.\n" || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("refusal altered draft or journal: %q %v", got, err)
 	}
 	if _, err := os.Lstat(destination); !os.IsNotExist(err) {
@@ -214,21 +214,21 @@ func TestIdeaMovePreservesLocalDraftsAndRecoversSourceCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	stderr.Reset()
-	if code := Run([]string{"idea", "move", "beta/portable", "tele"}, &out, &stderr); code != 0 {
+	if code := Run([]string{"run", "move", "beta/portable", "tele"}, &out, &stderr); code != 0 {
 		t.Fatalf("CLI reverse move: %d %s %s", code, &out, &stderr)
 	}
 	if _, err := tool.Recover(t.Context(), a, origin); err != nil {
 		t.Fatal(err)
 	}
 	if md, err := run.Load(root, "tele", "portable"); err != nil || md.Project != "tele" {
-		t.Fatalf("old recovery changed the restored idea: %+v %v", md, err)
+		t.Fatalf("old recovery changed the restored run: %+v %v", md, err)
 	}
 }
 
 // A checkout Git converts (eol=crlf) is not the bytes HEAD records, so the
 // byte-exact journal refuses the move (condition 5); literal paths with
 // spaces and brackets move as tracked entries.
-func TestIdeaMoveRefusesConvertedCheckoutAndKeepsLiteralPaths(t *testing.T) {
+func TestRunMoveRefusesConvertedCheckoutAndKeepsLiteralPaths(t *testing.T) {
 	for _, tc := range []struct {
 		name, caller string
 		converted    bool
@@ -244,14 +244,14 @@ func TestIdeaMoveRefusesConvertedCheckoutAndKeepsLiteralPaths(t *testing.T) {
 			t.Setenv("MOE_HOME", root)
 			gittest.Run(t, root, "config", "core.autocrlf", "false")
 			trailerstest.SeedProject(t, root, "beta")
-			if _, err := runopen.Open(root, "tele", run.Options{ID: "portable", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Portable\n"}}); err != nil {
+			if _, err := runopen.Open(root, "tele", parkedRunOptions("portable", "# Portable\n")); err != nil {
 				t.Fatal(err)
 			}
 			source, dest := run.Dir("tele", "portable"), run.Dir("beta", "portable")
 			const researchBody = "# Research\n\nOriginal observations.\n"
 			wantFiles := map[string]string{}
 			if tc.converted {
-				gittest.WriteAndCommit(t, root, filepath.Join(source, ".gitattributes"), "*.txt text eol=crlf\n", "Set idea checkout attributes")
+				gittest.WriteAndCommit(t, root, filepath.Join(source, ".gitattributes"), "*.txt text eol=crlf\n", "Set run checkout attributes")
 				gittest.WriteAndCommit(t, root, filepath.Join(source, "notes.txt"), "first line\r\nsecond line\r\n", "Add tracked CRLF working copy")
 			} else {
 				for _, file := range []string{"Research Notes.md", "Résumé [draft].md"} {
@@ -261,12 +261,12 @@ func TestIdeaMoveRefusesConvertedCheckoutAndKeepsLiteralPaths(t *testing.T) {
 			}
 			baseline := gittest.HeadSHA(t, root)
 
-			request := ideaMoveRequest{"tele", "portable", "beta"}
-			a := conversation.Action{Kind: "idea_move", Target: "tele/portable", Arguments: contextRequest(t, request)}
+			request := runMoveRequest{"tele", "portable", "beta"}
+			a := conversation.Action{Kind: "run_move", Target: "tele/portable", Arguments: contextRequest(t, request)}
 			switch tc.caller {
 			case "cli":
 				var out, stderr bytes.Buffer
-				code := Run([]string{"idea", "move", a.Target, "beta"}, &out, &stderr)
+				code := Run([]string{"run", "move", a.Target, "beta"}, &out, &stderr)
 				if tc.converted && (code != 1 || !strings.Contains(stderr.String(), "journal: "+filepath.Join(source, "notes.txt"))) || !tc.converted && code != 0 {
 					t.Fatalf("CLI move: %d %s %s", code, &out, &stderr)
 				}
@@ -281,7 +281,7 @@ func TestIdeaMoveRefusesConvertedCheckoutAndKeepsLiteralPaths(t *testing.T) {
 					t.Fatalf("registered move: %+v %v", result, err)
 				}
 			case "coordinator":
-				applyIdeaMoveInConversation(t, root, a)
+				applyRunMoveInConversation(t, root, a)
 			}
 
 			tip := gittest.HeadSHA(t, root)
@@ -317,7 +317,7 @@ func TestIdeaMoveRefusesConvertedCheckoutAndKeepsLiteralPaths(t *testing.T) {
 	}
 }
 
-func applyIdeaMoveInConversation(t *testing.T, root string, a conversation.Action) {
+func applyRunMoveInConversation(t *testing.T, root string, a conversation.Action) {
 	t.Helper()
 	entered := make(chan conversation.Execution, 1)
 	c, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{
@@ -358,7 +358,7 @@ func applyIdeaMoveInConversation(t *testing.T, root string, a conversation.Actio
 	}
 }
 
-func TestIdeaMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
+func TestRunMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
 	const executable, ignored, link, rules = "script.sh", "ignored.txt", "reference", ".gitignore"
 	for _, tc := range []struct {
 		name, caller string
@@ -375,7 +375,7 @@ func TestIdeaMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
 			root := conversationContextFixture(t)
 			t.Setenv("MOE_HOME", root)
 			trailerstest.SeedProject(t, root, "beta")
-			if _, err := runopen.Open(root, "tele", run.Options{ID: "portable", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Portable\n"}}); err != nil {
+			if _, err := runopen.Open(root, "tele", parkedRunOptions("portable", "# Portable\n")); err != nil {
 				t.Fatal(err)
 			}
 			src, dst := run.Dir("tele", "portable"), run.Dir("beta", "portable")
@@ -403,17 +403,17 @@ func TestIdeaMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
 				}
 			}
 			gittest.Run(t, root, "add", "--force", "--", src)
-			gittest.Run(t, root, "commit", "-m", "Add committed idea attachments")
+			gittest.Run(t, root, "commit", "-m", "Add committed run attachments")
 			before := gittest.HeadSHA(t, root)
-			a := conversation.Action{Kind: "idea_move", Target: "tele/portable", Arguments: contextRequest(t, ideaMoveRequest{"tele", "portable", "beta"})}
+			a := conversation.Action{Kind: "run_move", Target: "tele/portable", Arguments: contextRequest(t, runMoveRequest{"tele", "portable", "beta"})}
 			switch tc.caller {
 			case "cli":
 				var out, stderr bytes.Buffer
-				if code := Run([]string{"idea", "move", a.Target, "beta"}, &out, &stderr); code != 0 {
+				if code := Run([]string{"run", "move", a.Target, "beta"}, &out, &stderr); code != 0 {
 					t.Fatalf("CLI move: %d %s %s", code, &out, &stderr)
 				}
 			case "coordinator":
-				applyIdeaMoveInConversation(t, root, a)
+				applyRunMoveInConversation(t, root, a)
 			case "lost acknowledgement", "commit refused":
 				origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "move"}
 				tool := testTool(mustCommandCatalog(root), a.Kind)
@@ -487,7 +487,7 @@ func TestIdeaMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
 				}
 			}
 			if _, err := os.Lstat(filepath.Join(root, absent)); !os.IsNotExist(err) {
-				t.Fatalf("unexpected idea directory %s: %v", absent, err)
+				t.Fatalf("unexpected run directory %s: %v", absent, err)
 			}
 			if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
 				t.Fatalf("move left journal dirt: %s", status)

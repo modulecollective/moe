@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/run"
 )
 
 func TestConversationInputCrashHelper(t *testing.T) {
@@ -24,14 +23,12 @@ func TestConversationInputCrashHelper(t *testing.T) {
 		_, err = AddWithOrigin(root, "moe", "destination", "uncommitted note", conversationOrigin("crash"), nil)
 	case "answer":
 		_, err = AddWithOrigin(root, "moe", "destination", "uncommitted answer", conversationOrigin("crash"), nil)
-	case "carry":
-		_, err = CarryWithOrigin(root, "moe", "source", "moe", "destination", "", conversationOrigin("crash"))
 	}
 	t.Fatalf("crash hook did not kill writer: %v", err)
 }
 
 func TestConversationInputDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
-	for _, mode := range []string{"note", "answer", "carry"} {
+	for _, mode := range []string{"note", "answer"} {
 		t.Run(mode, func(t *testing.T) {
 			root := seedRoot(t)
 			seedRun(t, root, "destination")
@@ -39,19 +36,6 @@ func TestConversationInputDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
 			seedRun(t, root, "other")
 			if mode == "answer" {
 				ask(t, root, "destination")
-			}
-			if mode == "carry" {
-				add(t, root, "source", "pending source")
-				md, err := run.Load(root, "moe", "source")
-				if err != nil {
-					t.Fatal(err)
-				}
-				md.Workflow, md.Status = "idea", run.StatusPromoted
-				if err := run.Save(root, md); err != nil {
-					t.Fatal(err)
-				}
-				gittest.Run(t, root, "add", "--", filepath.Join(run.Dir("moe", "source"), "run.json"))
-				gittest.Run(t, root, "commit", "-m", "Promote source")
 			}
 			rel := Path("moe", "destination")
 			before := readInputPath(t, root, rel)

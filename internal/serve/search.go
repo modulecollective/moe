@@ -1,7 +1,7 @@
 package serve
 
 // Search over names and titles: every board row by project/run and its note
-// (an idea's or intent's title lives there), project ids, lore titles,
+// (an intent's title lives there), project ids, lore titles,
 // knowledge topics and twin doc names. Bodies are not searched; conversation
 // text belongs to `moe archive --text`. A plain GET, so it works without
 // script; with ?fragment=1 it returns the top results bare, for the nav's
@@ -27,14 +27,14 @@ const (
 )
 
 type searchHit struct {
-	Kind  string // "Run", "Idea", "Intent", "Chore", "Project", "Lore", "Knowledge", "Twin"
+	Kind  string // "Run", "Intent", "Chore", "Project", "Lore", "Knowledge", "Twin"
 	Label string // the slug-like name the hit is known by
 	Title string // the human title, when it has one beyond the label
 	URL   string
 	// Row is a board hit's row as the board draws it, set for the results
 	// page only; nil on library hits, which keep label and title.
 	Row   *dashRowVM
-	board *dash.Row // the board row a Run, Idea, Intent or Chore hit came from
+	board *dash.Row // the board row a Run, Intent or Chore hit came from
 	slug  string    // what slug matching reads, lowercased
 	text  string    // everything matching reads, lowercased
 	live  bool
@@ -63,14 +63,12 @@ func (s *Server) searchItems(now time.Time) []searchHit {
 		switch r.Bucket {
 		case dash.BucketActiveRuns:
 			h.Kind, h.live = "Run", true
-		case dash.BucketCompletedRuns:
+		case dash.BucketCompletedRuns, dash.BucketBacklog:
 			h.Kind = "Run"
 		case dash.BucketIntents:
 			h.Kind = "Intent"
 		case dash.BucketChores:
 			h.Kind = "Chore"
-		case dash.BucketBacklog:
-			h.Kind = "Idea"
 		default:
 			continue
 		}

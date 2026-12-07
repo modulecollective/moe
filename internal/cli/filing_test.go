@@ -103,8 +103,8 @@ func seedCaptureRun(t *testing.T, workflow, runID string) string {
 	return root
 }
 
-// ideaOpenCommit returns the commit that opened projectID/slug.
-func ideaOpenCommit(t *testing.T, root, projectID, slug string) string {
+// filingOpenCommit returns the commit that opened projectID/slug.
+func filingOpenCommit(t *testing.T, root, projectID, slug string) string {
 	t.Helper()
 	out := strings.Fields(gittest.Output(t, root, "log", "--format=%H", "--all-match",
 		"--grep", "^MoE-Run: "+slug+"$", "--grep", "^MoE-Kind: open$", "--grep", "^MoE-Project: "+projectID+"$"))
@@ -114,27 +114,29 @@ func ideaOpenCommit(t *testing.T, root, projectID, slug string) string {
 	return out[0]
 }
 
-// assertIdeaOpened checks projectID/slug is an idea run whose own open
-// commit names from in MoE-From-Run and carries exactly files.
-func assertIdeaOpened(t *testing.T, root, projectID, slug, from string, files ...string) {
+// assertFilingOpened checks projectID/slug is a parked sdlc run whose own
+// open commit names from in MoE-From-Run and carries exactly files under
+// its design document.
+func assertFilingOpened(t *testing.T, root, projectID, slug, from string, files ...string) {
 	t.Helper()
 	md, err := run.Load(root, projectID, slug)
 	if err != nil {
-		t.Fatalf("idea %s/%s not opened: %v", projectID, slug, err)
+		t.Fatalf("run %s/%s not opened: %v", projectID, slug, err)
 	}
-	if md.Workflow != dash.IdeaWorkflow || md.Status != run.StatusInProgress {
-		t.Fatalf("idea %s/%s = %s/%s, want an in-progress idea", projectID, slug, md.Workflow, md.Status)
+	if md.Workflow != sdlcWorkflow || md.Status != run.StatusInProgress {
+		t.Fatalf("run %s/%s = %s/%s, want an in-progress sdlc run", projectID, slug, md.Workflow, md.Status)
 	}
-	sha := ideaOpenCommit(t, root, projectID, slug)
+	sha := filingOpenCommit(t, root, projectID, slug)
 	body := gittest.Output(t, root, "log", "-1", "--format=%B", sha)
 	if !slices.Contains(strings.Split(body, "\n"), "MoE-From-Run: "+from) {
 		t.Fatalf("open commit of %s/%s lacks MoE-From-Run %s:\n%s", projectID, slug, from, body)
 	}
 	want := []string{filepath.Join(run.Dir(projectID, slug), "run.json")}
 	for _, f := range files {
-		want = append(want, filepath.Join(run.DocDir(projectID, slug, "idea"), f))
+		want = append(want, filepath.Join(run.DocDir(projectID, slug, "design"), f))
 	}
 	assertCommitPaths(t, root, sha, want...)
+	assertParkedDoor(t, root, projectID, slug, "MoE-From-Run: "+from)
 }
 
 func assertClean(t *testing.T, root string) {
@@ -146,15 +148,14 @@ func assertClean(t *testing.T, root string) {
 
 const pngBytes = "\x89PNG\r\n\x1a\nfake"
 
-// TestChatTurnOpensFiledIdeaAndCommitsLore drives `idea edit --chat` and
-// `intent edit --chat` through the real session: a turn that writes a
-// new idea canvas with an image beside it, adds a lore entry, edits one
-// and deletes another leaves an opened idea (its own open commit, image
-// tracked, listed by `moe idea list`) and all three lore changes in the
+// TestChatTurnOpensFiledRunAndCommitsLore drives `intent edit --chat`
+// through the real session: a turn that writes a new run's design canvas
+// with an image beside it, adds a lore entry, edits one and deletes
+// another leaves an opened run (its own open commit, image tracked,
+// listed by `moe run list --backlog`) and all three lore changes in the
 // turn commit. A second, quiet session opens nothing more.
-func TestChatTurnOpensFiledIdeaAndCommitsLore(t *testing.T) {
+func TestChatTurnOpensFiledRunAndCommitsLore(t *testing.T) {
 	for _, tc := range []struct{ workflow, slug string }{
-		{dash.IdeaWorkflow, "shelf-note"},
 		{dash.IntentWorkflow, "sharpen-me"},
 	} {
 		t.Run(tc.workflow, func(t *testing.T) {
@@ -162,7 +163,7 @@ func TestChatTurnOpensFiledIdeaAndCommitsLore(t *testing.T) {
 			gittest.WriteAndCommit(t, root, "lore/old-a.md", "---\ntitle: A\napplies-when: a\n---\n\n# A\n\nBody a.\n", "seed lore a")
 			gittest.WriteAndCommit(t, root, "lore/old-b.md", "---\ntitle: B\napplies-when: b\n---\n\n# B\n\nBody b.\n", "seed lore b")
 			filingFake(t, `
-d="$root/projects/tele/runs/chase-the-thing/documents/idea"
+d="$root/projects/tele/runs/chase-the-thing/documents/design"
 mkdir -p "$d"
 printf '# Chase the thing\n\nThe report omits expired records.\n\n![flow](flow.png)\n' > "$d/content.md"
 printf '\211PNG\r\n\032\nfake' > "$d/flow.png"
@@ -175,8 +176,8 @@ rm "$root/lore/old-b.md"
 			if code := Run([]string{tc.workflow, "edit", "--chat", "tele/" + tc.slug}, &out, &errb); code != 0 {
 				t.Fatalf("exit=%d stderr=%q stdout=%q", code, errb.String(), out.String())
 			}
-			assertIdeaOpened(t, root, "tele", "chase-the-thing", "tele/"+tc.slug, "content.md", "flow.png")
-			if got, err := os.ReadFile(filepath.Join(root, run.DocDir("tele", "chase-the-thing", "idea"), "flow.png")); err != nil || string(got) != pngBytes {
+			assertFilingOpened(t, root, "tele", "chase-the-thing", "tele/"+tc.slug, "content.md", "flow.png")
+			if got, err := os.ReadFile(filepath.Join(root, run.DocDir("tele", "chase-the-thing", "design"), "flow.png")); err != nil || string(got) != pngBytes {
 				t.Fatalf("image not carried byte-for-byte (err=%v): %q", err, got)
 			}
 			turn := gittest.Output(t, root, "log", "-1", "--format=%H", "--grep", "^MoE-Kind: turn$")
@@ -189,26 +190,26 @@ rm "$root/lore/old-b.md"
 			assertClean(t, root)
 
 			out.Reset()
-			if code := Run([]string{"idea", "list"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "chase-the-thing") {
-				t.Fatalf("idea list (exit %d) misses the opened idea:\n%s", code, out.String())
+			if code := Run([]string{"run", "list", "--backlog"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "chase-the-thing") {
+				t.Fatalf("run list --backlog (exit %d) misses the opened run:\n%s", code, out.String())
 			}
 
 			fakeClaudeOnPath(t, quietFakeClaudeScript)
 			if code := Run([]string{tc.workflow, "edit", "--chat", "tele/" + tc.slug}, &out, &errb); code != 0 {
 				t.Fatalf("second session exit=%d stderr=%q", code, errb.String())
 			}
-			ideas := 0
+			filed := 0
 			mds, err := run.Scan(root)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, md := range mds {
-				if md.Workflow == dash.IdeaWorkflow && md.ID != tc.slug {
-					ideas++
+				if md.Workflow == sdlcWorkflow {
+					filed++
 				}
 			}
-			if ideas != 1 {
-				t.Fatalf("filed ideas after a quiet second session = %d, want 1", ideas)
+			if filed != 1 {
+				t.Fatalf("filed runs after a quiet second session = %d, want 1", filed)
 			}
 		})
 	}
@@ -231,15 +232,15 @@ func runFilingDesign(t *testing.T, md *run.Metadata) (int, string) {
 	return code, out.String() + errb.String()
 }
 
-// TestHeadlessTurnOpensIdeasAcrossProjects: an sdlc design turn files
-// one idea in its own project and one in another registered project;
+// TestHeadlessTurnOpensRunsAcrossProjects: an sdlc design turn files
+// one run in its own project and one in another registered project;
 // both open with the source run in MoE-From-Run. An sdlc stage commits
 // lore edits too.
-func TestHeadlessTurnOpensIdeasAcrossProjects(t *testing.T) {
+func TestHeadlessTurnOpensRunsAcrossProjects(t *testing.T) {
 	root, md := filingDesignFixture(t)
 	filingFake(t, `
 for p in tele other; do
-  d="$root/projects/$p/runs/filed-in-$p/documents/idea"
+  d="$root/projects/$p/runs/filed-in-$p/documents/design"
   mkdir -p "$d"
   printf '# Filed in %s\n\nWhy it matters.\n' "$p" > "$d/content.md"
 done
@@ -249,15 +250,15 @@ printf -- '---\ntitle: T\napplies-when: w\n---\n\n# T\n\nB.\n' > "$root/lore/sdl
 	if code, out := runFilingDesign(t, md); code != 0 {
 		t.Fatalf("design exit %d:\n%s", code, out)
 	}
-	assertIdeaOpened(t, root, "tele", "filed-in-tele", "tele/design-gate", "content.md")
-	assertIdeaOpened(t, root, "other", "filed-in-other", "tele/design-gate", "content.md")
+	assertFilingOpened(t, root, "tele", "filed-in-tele", "tele/design-gate", "content.md")
+	assertFilingOpened(t, root, "other", "filed-in-other", "tele/design-gate", "content.md")
 	if got := gittest.Output(t, root, "ls-files", "lore/sdlc-fact.md"); got != "lore/sdlc-fact.md" {
 		t.Fatalf("sdlc turn did not commit its lore entry: %q", got)
 	}
 	assertClean(t, root)
 }
 
-// TestUnopenableCanvasFixTurnOpensIt: a headless turn that writes an idea
+// TestUnopenableCanvasFixTurnOpensIt: a headless turn that writes a run
 // under an invalid slug and another with an empty canvas has both
 // committed unopened; the gate's one fix turn renames one and fills the
 // other, both open, and the turn exits zero. The first canvas's text
@@ -265,31 +266,31 @@ printf -- '---\ntitle: T\napplies-when: w\n---\n\n# T\n\nB.\n' > "$root/lore/sdl
 func TestUnopenableCanvasFixTurnOpensIt(t *testing.T) {
 	root, md := filingDesignFixture(t)
 	filingFake(t, `
-d="$root/projects/tele/runs/Bad_Slug/documents/idea"
+d="$root/projects/tele/runs/Bad_Slug/documents/design"
 mkdir -p "$d"
 printf '# Misnamed\n\nkept text\n' > "$d/content.md"
-e="$root/projects/tele/runs/empty-one/documents/idea"
+e="$root/projects/tele/runs/empty-one/documents/design"
 mkdir -p "$e"
 : > "$e/content.md"
 `, `
 mv "$root/projects/tele/runs/Bad_Slug" "$root/projects/tele/runs/good-slug"
-printf '# Filled\n\nNow it says something.\n' > "$root/projects/tele/runs/empty-one/documents/idea/content.md"
+printf '# Filled\n\nNow it says something.\n' > "$root/projects/tele/runs/empty-one/documents/design/content.md"
 `)
 	code, out := runFilingDesign(t, md)
 	if code != 0 {
 		t.Fatalf("design exit %d:\n%s", code, out)
 	}
 	for _, want := range []string{
-		"projects/tele/runs/Bad_Slug/documents/idea/content.md — slug \"Bad_Slug\" is not a run id",
-		"projects/tele/runs/empty-one/documents/idea/content.md — the canvas is empty",
+		"projects/tele/runs/Bad_Slug/documents/design/content.md — slug \"Bad_Slug\" is not a run id",
+		"projects/tele/runs/empty-one/documents/design/content.md — the canvas is empty",
 		"project-doc hygiene (headless fix turn)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
 	}
-	assertIdeaOpened(t, root, "tele", "good-slug", "tele/design-gate", "content.md")
-	assertIdeaOpened(t, root, "tele", "empty-one", "tele/design-gate", "content.md")
+	assertFilingOpened(t, root, "tele", "good-slug", "tele/design-gate", "content.md")
+	assertFilingOpened(t, root, "tele", "empty-one", "tele/design-gate", "content.md")
 	if got := gittest.Output(t, root, "ls-tree", "-r", "--name-only", "HEAD", "projects/tele/runs/Bad_Slug"); got != "" {
 		t.Fatalf("renamed canvas still tracked at its old path: %s", got)
 	}
@@ -305,7 +306,7 @@ printf '# Filled\n\nNow it says something.\n' > "$root/projects/tele/runs/empty-
 func TestUnfixedFindingsParkTheRun(t *testing.T) {
 	root, md := filingDesignFixture(t)
 	filingFake(t, `
-d="$root/projects/tele/runs/Bad_Slug/documents/idea"
+d="$root/projects/tele/runs/Bad_Slug/documents/design"
 mkdir -p "$d"
 printf '# Misnamed\n' > "$d/content.md"
 mkdir -p "$root/lore"
@@ -317,7 +318,7 @@ printf -- '---\ntitle: No applies\n---\n\n' > "$root/lore/Bad_Name.md"
 	}
 	for _, want := range []string{
 		"findings survived the fix turn; parking",
-		"projects/tele/runs/Bad_Slug/documents/idea/content.md",
+		"projects/tele/runs/Bad_Slug/documents/design/content.md",
 		"lore/Bad_Name.md — filename is not a slug",
 		"lore/Bad_Name.md — frontmatter has no nonempty applies-when:",
 		"lore/Bad_Name.md — body is empty",
@@ -326,7 +327,7 @@ printf -- '---\ntitle: No applies\n---\n\n' > "$root/lore/Bad_Name.md"
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
 	}
-	for _, rel := range []string{"projects/tele/runs/Bad_Slug/documents/idea/content.md", "lore/Bad_Name.md"} {
+	for _, rel := range []string{"projects/tele/runs/Bad_Slug/documents/design/content.md", "lore/Bad_Name.md"} {
 		if got := gittest.Output(t, root, "ls-files", rel); got != rel {
 			t.Errorf("%s not committed: %q", rel, got)
 		}
@@ -337,17 +338,17 @@ printf -- '---\ntitle: No applies\n---\n\n' > "$root/lore/Bad_Name.md"
 // gets no fix turn; it exits non-zero with the finding, the canvas
 // committed where it sits.
 func TestInteractiveUnopenableCanvasRefusesTheTurn(t *testing.T) {
-	root := seedCaptureRun(t, dash.IdeaWorkflow, "shelf-note")
+	root := seedCaptureRun(t, dash.IntentWorkflow, "shelf-note")
 	filingFake(t, `
-d="$root/projects/tele/runs/blank-idea/documents/idea"
+d="$root/projects/tele/runs/blank-idea/documents/design"
 mkdir -p "$d"
 printf '\n\n' > "$d/content.md"
 `, "")
 	var out, errb bytes.Buffer
-	if code := Run([]string{"idea", "edit", "--chat", "tele/shelf-note"}, &out, &errb); code == 0 {
+	if code := Run([]string{"intent", "edit", "--chat", "tele/shelf-note"}, &out, &errb); code == 0 {
 		t.Fatalf("an unopenable canvas let the turn exit zero:\n%s", errb.String())
 	}
-	for _, want := range []string{"blank-idea/documents/idea/content.md — the canvas is empty", "Re-run this stage"} {
+	for _, want := range []string{"blank-idea/documents/design/content.md — the canvas is empty", "Re-run this stage"} {
 		if !strings.Contains(errb.String(), want) {
 			t.Errorf("stderr missing %q:\n%s", want, errb.String())
 		}
@@ -355,35 +356,35 @@ printf '\n\n' > "$d/content.md"
 	if _, err := os.Stat(filepath.Join(root, run.Dir("tele", "blank-idea"), "run.json")); err == nil {
 		t.Fatal("an empty canvas opened")
 	}
-	if got := gittest.Output(t, root, "ls-files", run.ContentPath("tele", "blank-idea", "idea")); got == "" {
+	if got := gittest.Output(t, root, "ls-files", run.ContentPath("tele", "blank-idea", "design")); got == "" {
 		t.Fatal("the empty canvas was not committed")
 	}
 }
 
 // TestCollidingCanvasesNeverOpenUnderAnotherID: a canvas under a slug
 // used only in history, one written into an existing sdlc run's
-// directory, and one overwriting another idea's canvas. None opens; the
+// directory, and one overwriting another parked run's brief. None opens; the
 // last two move to <slug>.collision with the overwritten canvas
 // restored; each is a finding. The fix turn moves all three to free
 // slugs, they open, and no .collision directory remains.
 func TestCollidingCanvasesNeverOpenUnderAnotherID(t *testing.T) {
 	root, md := filingDesignFixture(t)
 	gittest.Run(t, root, "commit", "--allow-empty", "-m", "Old run\n\n"+trailers.Block{Project: "tele", Run: "gone-run"}.String())
-	if _, err := runopen.Open(root, "tele", run.Options{ID: "existing-idea", Workflow: "idea",
-		SeedDocs: map[string]string{"idea": "# Existing\n\nOriginal.\n"}}); err != nil {
+	if _, err := runopen.Open(root, "tele", parkedRunOptions("existing-idea", "# Existing\n\nOriginal.\n")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runopen.Open(root, "tele", run.Options{ID: "other-run", Workflow: "sdlc",
-		SeedDocs: map[string]string{"design": "# Other\n"}}); err != nil {
+	// An sdlc run with no design canvas yet: the filed canvas is a new
+	// file inside an existing run's directory.
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "other-run", Workflow: "sdlc"}); err != nil {
 		t.Fatal(err)
 	}
-	original := gittest.Output(t, root, "show", "HEAD:"+run.ContentPath("tele", "existing-idea", "idea"))
+	original := gittest.Output(t, root, "show", "HEAD:"+run.ContentPath("tele", "existing-idea", "design"))
 	filingFake(t, `
 r="$root/projects/tele/runs"
-mkdir -p "$r/gone-run/documents/idea" "$r/other-run/documents/idea"
-printf '# Reused\n\nhistory slug\n' > "$r/gone-run/documents/idea/content.md"
-printf '# Into other\n\nexisting dir\n' > "$r/other-run/documents/idea/content.md"
-printf '# Overwrite\n\nclobber\n' > "$r/existing-idea/documents/idea/content.md"
+mkdir -p "$r/gone-run/documents/design" "$r/other-run/documents/design"
+printf '# Reused\n\nhistory slug\n' > "$r/gone-run/documents/design/content.md"
+printf '# Into other\n\nexisting dir\n' > "$r/other-run/documents/design/content.md"
+printf '# Overwrite\n\nclobber\n' > "$r/existing-idea/documents/design/content.md"
 `, `
 r="$root/projects/tele/runs"
 mv "$r/gone-run" "$r/fresh-a"
@@ -395,22 +396,22 @@ mv "$r/existing-idea.collision" "$r/fresh-c"
 		t.Fatalf("design exit %d:\n%s", code, out)
 	}
 	for _, want := range []string{
-		"projects/tele/runs/gone-run/documents/idea/content.md — slug \"gone-run\" was already used in project tele's history",
-		"projects/tele/runs/other-run.collision/documents/idea/content.md — it was written into existing run tele/other-run",
-		"projects/tele/runs/existing-idea.collision/documents/idea/content.md — it was written into existing run tele/existing-idea",
+		"projects/tele/runs/gone-run/documents/design/content.md — slug \"gone-run\" was already used in project tele's history",
+		"projects/tele/runs/other-run.collision/documents/design/content.md — it was written into existing run tele/other-run",
+		"projects/tele/runs/existing-idea.collision/documents/design/content.md — it was written into existing run tele/existing-idea",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
 	}
 	for _, slug := range []string{"fresh-a", "fresh-b", "fresh-c"} {
-		assertIdeaOpened(t, root, "tele", slug, "tele/design-gate", "content.md")
+		assertFilingOpened(t, root, "tele", slug, "tele/design-gate", "content.md")
 	}
-	if got := gittest.Output(t, root, "show", "HEAD:"+run.ContentPath("tele", "existing-idea", "idea")); got != original {
+	if got := gittest.Output(t, root, "show", "HEAD:"+run.ContentPath("tele", "existing-idea", "design")); got != original {
 		t.Fatalf("overwritten canvas not restored:\n%s", got)
 	}
-	if got := gittest.Output(t, root, "ls-tree", "-r", "--name-only", "HEAD", "projects/tele/runs/other-run/documents"); strings.Contains(got, "/idea/") {
-		t.Fatalf("existing run gained an idea document: %s", got)
+	if got := gittest.Output(t, root, "ls-tree", "-r", "--name-only", "HEAD", "projects/tele/runs/other-run/documents"); strings.Contains(got, "/design/") {
+		t.Fatalf("existing run gained a design document: %s", got)
 	}
 	if got := gittest.Output(t, root, "ls-tree", "--name-only", "HEAD", "projects/tele/runs/"); strings.Contains(got, ".collision") {
 		t.Fatalf("a .collision directory remains:\n%s", got)
@@ -418,7 +419,7 @@ mv "$r/existing-idea.collision" "$r/fresh-c"
 	// None of the three ever opened under the taken ids.
 	for _, slug := range []string{"gone-run", "other-run", "existing-idea"} {
 		if log := gittest.Output(t, root, "log", "--format=%H", "--all-match", "--grep", "^MoE-Run: "+slug+"$", "--grep", "^MoE-From-Run:"); log != "" {
-			t.Errorf("an idea opened under taken id %s: %s", slug, log)
+			t.Errorf("a run opened under taken id %s: %s", slug, log)
 		}
 	}
 	assertClean(t, root)
@@ -448,21 +449,21 @@ func TestOldScratchFilesAreLeftAlone(t *testing.T) {
 		}
 	}
 	if _, err := os.Stat(filepath.Join(root, run.Dir("tele", "old-entry"))); !os.IsNotExist(err) {
-		t.Errorf("an idea opened from followups.md: %v", err)
+		t.Errorf("a run opened from followups.md: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, lore.DirRel)); !os.IsNotExist(err) {
 		t.Errorf("lore promoted from feedback/lore.md: %v", err)
 	}
 }
 
-// TestOpenFiledIdeaFailureLeavesTheCanvas: when the open commit is
+// TestOpenFiledRunFailureLeavesTheCanvas: when the open commit is
 // refused, nothing is opened, run.json is gone, nothing stays staged, and
 // the agent's canvas and image are untouched for the turn commit to
 // carry.
-func TestOpenFiledIdeaFailureLeavesTheCanvas(t *testing.T) {
+func TestOpenFiledRunFailureLeavesTheCanvas(t *testing.T) {
 	root := newTestBureaucracy(t)
 	gittest.WriteAndCommit(t, root, "projects/tele/project.json", "{\"id\":\"tele\"}\n", "register tele")
-	canvas := filepath.Join(root, run.ContentPath("tele", "refused", "idea"))
+	canvas := filepath.Join(root, run.ContentPath("tele", "refused", "design"))
 	writeFile(t, canvas, "# Refused\n\nbody\n")
 	writeFile(t, filepath.Join(filepath.Dir(canvas), "img.png"), pngBytes)
 	installCreateFailureHook(t, root, `if [ "$(head -n 1 "$1")" = "Open run tele/refused" ]; then exit 1; fi
@@ -475,7 +476,7 @@ func TestOpenFiledIdeaFailureLeavesTheCanvas(t *testing.T) {
 	if !slices.Contains(paths, "projects/tele/runs/refused") {
 		t.Fatalf("write set %v misses the unopened canvas", paths)
 	}
-	if !strings.Contains(errb.String(), "idea tele/refused not opened") {
+	if !strings.Contains(errb.String(), "run tele/refused not opened") {
 		t.Fatalf("stderr = %q", errb.String())
 	}
 	if _, err := os.Stat(filepath.Join(root, run.Dir("tele", "refused"), "run.json")); !os.IsNotExist(err) {
@@ -489,7 +490,7 @@ func TestOpenFiledIdeaFailureLeavesTheCanvas(t *testing.T) {
 	}
 }
 
-func TestIdeaOpenProblem(t *testing.T) {
+func TestFilingOpenProblem(t *testing.T) {
 	root := newTestBureaucracy(t)
 	gittest.WriteAndCommit(t, root, "projects/tele/project.json", "{\"id\":\"tele\"}\n", "register tele")
 	gittest.WriteAndCommit(t, root, "projects/_cabinet/project.json", "{}\n", "leftover")
@@ -499,10 +500,10 @@ func TestIdeaOpenProblem(t *testing.T) {
 		if slug == "empty" {
 			body = " \n"
 		}
-		writeFile(t, filepath.Join(root, run.ContentPath("tele", slug, "idea")), body)
+		writeFile(t, filepath.Join(root, run.ContentPath("tele", slug, "design")), body)
 	}
-	writeFile(t, filepath.Join(root, run.ContentPath("_cabinet", "first", "idea")), "# T\n")
-	writeFile(t, filepath.Join(root, run.ContentPath("nowhere", "first", "idea")), "# T\n")
+	writeFile(t, filepath.Join(root, run.ContentPath("_cabinet", "first", "design")), "# T\n")
+	writeFile(t, filepath.Join(root, run.ContentPath("nowhere", "first", "design")), "# T\n")
 	for _, tc := range []struct{ project, slug, want string }{
 		{"tele", "fine", ""},
 		{"tele", "used", "already used in project tele's history"},
@@ -513,14 +514,14 @@ func TestIdeaOpenProblem(t *testing.T) {
 		{"_cabinet", "first", "is not registered"},
 		{"nowhere", "first", "is not registered"},
 	} {
-		got := ideaOpenProblem(root, tc.project, tc.slug)
+		got := filingOpenProblem(root, tc.project, tc.slug)
 		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
 			t.Errorf("%s/%s: problem %q, want %q", tc.project, tc.slug, got, tc.want)
 		}
 	}
 	// The scan reports every unopened canvas but the openable one's
 	// fallback, in path order, and a run directory with a run.json never.
-	found, err := scanUnopenedIdeas(root)
+	found, err := scanUnopenedFilings(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,18 +552,18 @@ func TestHarvestVerbsAreGone(t *testing.T) {
 	}
 }
 
-// TestBoardShowsOpenedIdeas drives the real server (serveOptions, so the
-// real runFollowups) over a bureaucracy where an `idea edit --chat` turn
-// opened an idea with an image and a mermaid block, wrote a lore entry
+// TestBoardShowsFiledRuns drives the real server (serveOptions, so the
+// real runFollowups) over a bureaucracy where an `intent edit --chat` turn
+// opened a run with an image and a mermaid block, wrote a lore entry
 // with a mermaid block, and left an unopened canvas under a project
-// directory with no project.json. The source run's page lists the idea
-// with its status, the idea's canvas serves the image and the diagram,
-// the lore page draws its diagram, and the dashboard, project listing
-// and run scan all still work.
-func TestBoardShowsOpenedIdeas(t *testing.T) {
-	root := seedCaptureRun(t, dash.IdeaWorkflow, "shelf-note")
+// directory with no project.json. The source run's page lists the filed
+// run with its status, its design canvas serves the image and the diagram,
+// the lore page draws its diagram, the dashboard lists the filed run, and
+// the project listing and run scan still work.
+func TestBoardShowsFiledRuns(t *testing.T) {
+	root := seedCaptureRun(t, dash.IntentWorkflow, "shelf-note")
 	filingFake(t, `
-d="$root/projects/tele/runs/chase-the-thing/documents/idea"
+d="$root/projects/tele/runs/chase-the-thing/documents/design"
 mkdir -p "$d"
 printf '# Chase the thing\n\n![flow](flow.png)\n\n`+"```"+`mermaid\nflowchart LR\n  A --> B\n`+"```"+`\n' > "$d/content.md"
 printf '\211PNG\r\n\032\nfake' > "$d/flow.png"
@@ -570,12 +571,12 @@ mkdir -p "$root/lore"
 printf -- '---\ntitle: Drawn fact\napplies-when: always\n---\n\n# Drawn fact\n\n`+"```"+`mermaid\nflowchart LR\n  C --> D\n`+"```"+`\n' > "$root/lore/drawn-fact.md"
 `, "")
 	var out, errb bytes.Buffer
-	if code := Run([]string{"idea", "edit", "--chat", "tele/shelf-note"}, &out, &errb); code != 0 {
+	if code := Run([]string{"intent", "edit", "--chat", "tele/shelf-note"}, &out, &errb); code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
 	// An unopened canvas under an unregistered project directory, committed
 	// the way the gate leaves one.
-	gittest.WriteAndCommit(t, root, run.ContentPath("ghost", "lost-idea", "idea"), "# Lost\n", "unopened canvas")
+	gittest.WriteAndCommit(t, root, run.ContentPath("ghost", "lost-idea", "design"), "# Lost\n", "unopened canvas")
 
 	s, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
@@ -596,13 +597,13 @@ printf -- '---\ntitle: Drawn fact\napplies-when: always\n---\n\n# Drawn fact\n\n
 			t.Errorf("source run page missing %q:\n%s", want, page)
 		}
 	}
-	canvas := get("/run/tele/chase-the-thing/canvas/idea")
+	canvas := get("/run/tele/chase-the-thing/canvas/design")
 	if !strings.Contains(canvas, `data-diagram="mermaid"`) {
-		t.Error("idea canvas lost its mermaid block")
+		t.Error("filed canvas lost its mermaid block")
 	}
 	src := regexp.MustCompile(`<img src="([^"]+)" alt="flow"`).FindStringSubmatch(canvas)
 	if src == nil {
-		t.Fatalf("idea canvas has no image:\n%s", canvas)
+		t.Fatalf("filed canvas has no image:\n%s", canvas)
 	}
 	if img := get(html.UnescapeString(src[1])); img != pngBytes {
 		t.Fatalf("image bytes = %q", img)
@@ -610,8 +611,8 @@ printf -- '---\ntitle: Drawn fact\napplies-when: always\n---\n\n# Drawn fact\n\n
 	if lorePage := get("/lore/drawn-fact"); !strings.Contains(lorePage, `data-diagram="mermaid"`) {
 		t.Errorf("lore page lost its mermaid block:\n%s", lorePage)
 	}
-	if dash := get("/"); !strings.Contains(dash, "shelf-note") {
-		t.Error("dashboard lost the source run")
+	if dash := get("/"); !strings.Contains(dash, "tele/chase-the-thing") {
+		t.Errorf("dashboard lost the filed run:\n%s", dash)
 	}
 	out.Reset()
 	errb.Reset()
@@ -624,12 +625,12 @@ printf -- '---\ntitle: Drawn fact\napplies-when: always\n---\n\n# Drawn fact\n\n
 }
 
 // TestRefusedTurnOpensNothing: a turn whose own canvas comes back empty
-// is refused before the filing step, so the idea canvas it also wrote is
+// is refused before the filing step, so the new run canvas it also wrote is
 // not opened and stays in the worktree as the turn's evidence.
 func TestRefusedTurnOpensNothing(t *testing.T) {
 	root, md := filingDesignFixture(t)
 	filingFake(t, `
-d="$root/projects/tele/runs/never-opened/documents/idea"
+d="$root/projects/tele/runs/never-opened/documents/design"
 mkdir -p "$d"
 printf '# Never opened\n\nbody\n' > "$d/content.md"
 : > "$canvas"
@@ -639,25 +640,25 @@ printf '# Never opened\n\nbody\n' > "$d/content.md"
 		t.Fatalf("a refused turn exited zero:\n%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(root, run.Dir("tele", "never-opened"), "run.json")); !os.IsNotExist(err) {
-		t.Fatalf("a refused turn opened its idea: %v\n%s", err, out)
+		t.Fatalf("a refused turn opened its filing: %v\n%s", err, out)
 	}
 	if log := gittest.Output(t, root, "log", "--all", "--format=%H", "--grep", "^MoE-Run: never-opened$"); log != "" {
 		t.Fatalf("an open commit exists on some ref: %s", log)
 	}
-	kept, _ := filepath.Glob(filepath.Join(root, ".moe", "worktrees", "*", run.ContentPath("tele", "never-opened", "idea")))
+	kept, _ := filepath.Glob(filepath.Join(root, ".moe", "worktrees", "*", run.ContentPath("tele", "never-opened", "design")))
 	if len(kept) != 1 {
-		t.Fatalf("the refused worktree did not keep the idea canvas (%v):\n%s", kept, out)
+		t.Fatalf("the refused worktree did not keep the filed canvas (%v):\n%s", kept, out)
 	}
 }
 
 // failedTurnFiles is what each failed-turn case files before it fails:
-// an openable idea, an idea under an invalid slug, a new lore entry and
+// an openable run canvas, one under an invalid slug, a new lore entry and
 // an edit to a tracked one.
 const failedTurnFiles = `
-d="$root/projects/tele/runs/kept-idea/documents/idea"
+d="$root/projects/tele/runs/kept-idea/documents/design"
 mkdir -p "$d"
 printf '# Kept idea\n\nWhy it matters.\n' > "$d/content.md"
-b="$root/projects/tele/runs/Bad_Slug/documents/idea"
+b="$root/projects/tele/runs/Bad_Slug/documents/design"
 mkdir -p "$b"
 printf '# Misnamed\n\nkept text\n' > "$b/content.md"
 mkdir -p "$root/lore"
@@ -672,19 +673,19 @@ func seedOldLore(t *testing.T, root string) {
 }
 
 // assertFailedTurnFiled checks what failedTurnFiles wrote reached the
-// journal after a turn that did not end cleanly: the openable idea is
+// journal after a turn that did not end cleanly: the openable canvas is
 // opened from from, the invalid one is committed unopened and reported,
 // and both lore changes are committed rather than dropped.
 func assertFailedTurnFiled(t *testing.T, root, from, out string) {
 	t.Helper()
-	assertIdeaOpened(t, root, "tele", "kept-idea", from, "content.md")
-	if got := gittest.Output(t, root, "ls-files", run.ContentPath("tele", "Bad_Slug", "idea")); got == "" {
+	assertFilingOpened(t, root, "tele", "kept-idea", from, "content.md")
+	if got := gittest.Output(t, root, "ls-files", run.ContentPath("tele", "Bad_Slug", "design")); got == "" {
 		t.Errorf("the unopenable canvas was not committed:\n%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(root, run.Dir("tele", "Bad_Slug"), "run.json")); !os.IsNotExist(err) {
 		t.Errorf("an invalid slug opened: %v", err)
 	}
-	if !strings.Contains(out, `projects/tele/runs/Bad_Slug/documents/idea/content.md — slug "Bad_Slug" is not a run id`) {
+	if !strings.Contains(out, `projects/tele/runs/Bad_Slug/documents/design/content.md — slug "Bad_Slug" is not a run id`) {
 		t.Errorf("the unopened canvas was not reported:\n%s", out)
 	}
 	if got := gittest.Output(t, root, "ls-files", "lore/new-fact.md"); got != "lore/new-fact.md" {
@@ -701,7 +702,7 @@ func assertFailedTurnFiled(t *testing.T, root, from, out string) {
 
 // TestFailedTurnStillCommitsFilings: a turn that writes its canvas and
 // then exits non-zero still commits and closes, so its filings ride its
-// commit rather than leaving with the worktree. The idea it wrote opens,
+// commit rather than leaving with the worktree. The run it filed opens,
 // lore edits land, and an unopenable canvas is committed and reported
 // even though the hygiene gate does not run.
 func TestFailedTurnStillCommitsFilings(t *testing.T) {
@@ -752,12 +753,12 @@ func TestTimedOutTurnStillCommitsFilings(t *testing.T) {
 }
 
 // TestPushSynthesisCommitsFilings: the push synthesis session's prompt
-// teaches filing like every stage's, so its idea opens and its lore
+// teaches filing like every stage's, so its run opens and its lore
 // lands.
 func TestPushSynthesisCommitsFilings(t *testing.T) {
 	root, md := filingDesignFixture(t)
 	filingFake(t, `
-d="$root/projects/tele/runs/from-push/documents/idea"
+d="$root/projects/tele/runs/from-push/documents/design"
 mkdir -p "$d"
 printf '# From push\n\nSeen while shipping.\n' > "$d/content.md"
 mkdir -p "$root/lore"
@@ -767,7 +768,7 @@ printf -- '---\ntitle: P\napplies-when: p\n---\n\n# P\n\nB.\n' > "$root/lore/pus
 	if code := runPushSynthesisSession(md.Project, md.ID, true, &out, &errb); code != 0 {
 		t.Fatalf("synthesis exit %d:\n%s%s", code, out.String(), errb.String())
 	}
-	assertIdeaOpened(t, root, "tele", "from-push", "tele/design-gate", "content.md")
+	assertFilingOpened(t, root, "tele", "from-push", "tele/design-gate", "content.md")
 	if got := gittest.Output(t, root, "ls-files", "lore/push-fact.md"); got != "lore/push-fact.md" {
 		t.Fatalf("push synthesis did not commit its lore entry: %q", got)
 	}

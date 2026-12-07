@@ -44,8 +44,8 @@ permits normal advancement under existing consent; it starts nothing by itself.
 
 ## Seeded canvases
 
-The canvas may already carry a real design: a promoted idea, a reopened
-run's prior design, or an upstream seed. A successful design turn always
+The canvas may already carry a real design: the operator's brief, a
+reopened run's prior design, or an upstream seed. A successful design turn always
 edits the canvas; the harness refuses a turn that leaves it unchanged.
 
 - **Incomplete:** edit the design itself.

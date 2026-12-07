@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"path/filepath"
+	"strings"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
@@ -92,9 +92,19 @@ func (k captureKind) editOperation() sharedOperation {
 		properties{"project": textProperty, "run": textProperty, "revision": textProperty, "body": textProperty}, []string{"project", "run", "revision", "body"},
 		func(q captureEditRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(_ context.Context, root string, q captureEditRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
-			err := runopen.EditCaptureWithOrigin(root, q.Project, q.Run, k.workflow, q.Revision, q.Body, origin, recovering)
-			return captureMutationResult(a.Target, "edited", err)
+			return editCanvasOperation(root, a, runopen.Edit{Workflow: k.workflow, Revision: q.Revision, Body: q.Body, Origin: origin, RecoverOnly: recovering})
 		})
+}
+
+// editCanvasOperation is the conversation's edit of a canvas through the
+// one edit writer. A conversation edit always names the revision it read.
+func editCanvasOperation(root string, a conversation.Action, e runopen.Edit) (conversation.ActionResult, error) {
+	if e.Revision == "" {
+		return conversation.ActionResult{}, refusal.Mark(runopen.ErrCaptureChanged)
+	}
+	project, slug, _ := strings.Cut(a.Target, "/")
+	err := runopen.EditCanvas(root, project, slug, e)
+	return captureMutationResult(a.Target, "edited", err)
 }
 
 type intentOpenRequest struct {
@@ -168,33 +178,3 @@ func readIntentRuns(_ context.Context, root string, q runTargetRequest) (intentW
 	}
 	return intentWork(mds, q.Project+"/"+q.Run), nil
 }
-
-var promoteIdeaOperation = sharedMutation("idea_promote", "Promote an exact idea into a parked sdlc run and carry its inputs. Starts no stage.",
-	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
-	func(q runTargetRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
-	func(_ context.Context, root string, q runTargetRequest, _ conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
-		opts := runopen.PromoteOptions{Workflow: sdlcWorkflow, FirstStage: "design", DocketRides: operatorCascades(sdlcWorkflow)}
-		if recovering {
-			evidence, found, err := runopen.FindPromotionOrigin(root, q.Project, q.Run, opts, origin)
-			if err != nil {
-				return conversation.ActionResult{}, err
-			}
-			if !found {
-				return interruptedJournalOperation, nil
-			}
-			state := "promoted"
-			if !evidence.Marked || !evidence.CarryComplete {
-				state = "unknown"
-			}
-			return conversation.ActionResult{State: state, Reference: evidence.Run.Project + "/" + evidence.Run.ID}, nil
-		}
-		opened, err := runopen.PromoteWithOrigin(root, q.Project, q.Run, opts, io.Discard, io.Discard, origin)
-		if err != nil {
-			return conversation.ActionResult{}, err
-		}
-		out := conversation.ActionResult{State: "promoted", Reference: opened.Run.Project + "/" + opened.Run.ID}
-		if opened.MarkErr != nil {
-			out.State, out.Detail = "unknown", opened.MarkErr.Error()
-		}
-		return out, nil
-	})

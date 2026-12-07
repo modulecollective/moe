@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
@@ -18,18 +17,6 @@ import (
 // the same suffix run.nextFreeDatedID appends on an IDBase collision.
 func todayDateSuffix() string {
 	return time.Now().Local().Format("2006-01-02")
-}
-
-// captureIdea is a small wrapper around `moe idea new` for tests that
-// need a pre-existing idea to promote. slug is the operator-typed
-// kebab slug — moe idea new takes `<project>/<slug>` as a single
-// positional now.
-func captureIdea(t *testing.T, projectID, slug string) {
-	t.Helper()
-	stubEditor(t)
-	if code := Run([]string{"idea", "new", projectID + "/" + slug}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
-		t.Fatalf("setup capture failed for %q", slug)
-	}
 }
 
 // suppressNextStagePrompt redirects os.Stdin to a regular file so
@@ -52,193 +39,6 @@ func suppressNextStagePrompt(t *testing.T) {
 	})
 }
 
-// Ideas and runs share a single slug namespace per project. The idea
-// run captured first occupies "cross-project-search"; the promoted
-// target run date-suffixes (YYYY-MM-DD) because IDBase collided. The
-// idea canvas gets copied into the new run's first-stage doc, and the
-// source idea is bumped to StatusPromoted with a MoE-Promoted-To
-// trailer — two commits, not one.
-func TestRunNewFromIdeaSeedsFirstStageAndPromotesSource(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	trailerstest.SeedProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	stubEditor(t)
-	suppressNextStagePrompt(t)
-
-	captureIdea(t, "tele", "cross-project-search")
-
-	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--from-idea=tele/cross-project-search"}, &out, &errb)
-	if code != 0 {
-		t.Fatalf("exit=%d stderr=%q", code, errb.String())
-	}
-	dated := "cross-project-search-" + todayDateSuffix()
-	// Namespace is shared — the sdlc run date-suffixes because the idea
-	// took "cross-project-search" first.
-	if !strings.Contains(out.String(), "opened run tele/"+dated) {
-		t.Fatalf("expected slug %q in output, got: %q", dated, out.String())
-	}
-
-	// First-stage (design) doc is seeded with the idea canvas. The
-	// idea was captured by its slug — the H1 echoes the slug.
-	body, err := os.ReadFile(filepath.Join(root, "projects", "tele", "runs", dated, "documents", "design", "content.md"))
-	if err != nil {
-		t.Fatalf("seeded design doc missing: %v", err)
-	}
-	if string(body) != "# cross-project-search\n" {
-		t.Fatalf("unexpected seeded body: %q", body)
-	}
-
-	// HEAD is the idea-promote commit (status bump). Its predecessor
-	// is the sdlc open commit.
-	head := gitLog(t, root, "-1", "--format=%s%n%b")
-	if !strings.Contains(head, "Promote idea tele/cross-project-search → tele/"+dated) {
-		t.Fatalf("expected promote commit at HEAD, got:\n%s", head)
-	}
-	for _, want := range []string{
-		"MoE-Run: cross-project-search",
-		"MoE-Project: tele",
-		"MoE-Workflow: idea",
-		"MoE-Promoted-To: tele/" + dated,
-	} {
-		if !strings.Contains(head, want) {
-			t.Fatalf("promote commit missing %q:\n%s", want, head)
-		}
-	}
-
-	// HEAD~1 is the sdlc run-open commit.
-	prev := gitLog(t, root, "-1", "HEAD~1", "--format=%s%n%b")
-	if !strings.Contains(prev, "Open run tele/"+dated+" from idea cross-project-search") {
-		t.Fatalf("expected sdlc open commit below promote, got:\n%s", prev)
-	}
-	for _, want := range []string{
-		"MoE-Run: " + dated,
-		"MoE-Project: tele",
-		"MoE-Idea: cross-project-search",
-	} {
-		if !strings.Contains(prev, want) {
-			t.Fatalf("sdlc open commit missing %q:\n%s", want, prev)
-		}
-	}
-
-	// Idea canvas is still on disk (ideas are now runs; we don't delete
-	// their files on promotion — the status bump is the lifecycle event).
-	if _, err := os.Stat(filepath.Join(root, "projects", "tele", "runs", "cross-project-search", "documents", "idea", "content.md")); err != nil {
-		t.Fatalf("source idea canvas should remain on disk after promotion: %v", err)
-	}
-
-	// Source run.json now has status=promoted.
-	srcJSON, err := os.ReadFile(filepath.Join(root, "projects", "tele", "runs", "cross-project-search", "run.json"))
-	if err != nil {
-		t.Fatalf("source run.json missing: %v", err)
-	}
-	if !strings.Contains(string(srcJSON), `"status": "promoted"`) {
-		t.Fatalf("source run.json status not promoted:\n%s", srcJSON)
-	}
-}
-
-func TestRunNewFromIdeaWorksForNonSdlcFirstStage(t *testing.T) {
-	w := NewWorkflow("test-first-stage")
-	w.RegisterStage("draft")
-	RegisterWorkflow(w)
-	g := NewCommandGroup(w.Name, "fixture")
-	g.Register(newRunCommand(w.Name))
-	RegisterGroup(g)
-	t.Cleanup(func() { delete(workflows, w.Name); delete(groups, w.Name); delete(commands, w.Name) })
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	trailerstest.SeedProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	stubEditor(t)
-	suppressNextStagePrompt(t)
-
-	captureIdea(t, "tele", "dns-basics")
-
-	var out, errb bytes.Buffer
-	code := runNew(w.Name, []string{"--from-idea=tele/dns-basics"}, &out, &errb)
-	if code != 0 {
-		t.Fatalf("exit=%d stderr=%q", code, errb.String())
-	}
-	// the first stage is "draft"; slug date-suffixes on collision.
-	dated := "dns-basics-" + todayDateSuffix()
-	if _, err := os.Stat(filepath.Join(root, "projects", "tele", "runs", dated, "documents", "draft", "content.md")); err != nil {
-		t.Fatalf("first-stage doc not seeded under %s: %v", dated, err)
-	}
-}
-
-func TestRunNewFromIdeaErrorsOnMissingIdea(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	trailerstest.SeedProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	stubEditor(t)
-
-	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--from-idea=tele/nope"}, &out, &errb)
-	if code == 0 {
-		t.Fatalf("expected non-zero on missing idea, got 0; stdout=%q", out.String())
-	}
-	if !strings.Contains(errb.String(), "--from-idea") {
-		t.Fatalf("expected missing-idea error to name the flag, got: %q", errb.String())
-	}
-}
-
-func TestRunNewFromIdeaRefusesPromotedIdea(t *testing.T) {
-	// Promoting the same idea twice would split a single intent
-	// across two runs — refuse the second attempt.
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	trailerstest.SeedProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	stubEditor(t)
-	suppressNextStagePrompt(t)
-
-	captureIdea(t, "tele", "twice-over")
-	if code := runNew("sdlc", []string{"--from-idea=tele/twice-over"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
-		t.Fatal("first promote failed")
-	}
-	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--from-idea=tele/twice-over"}, &out, &errb)
-	if code == 0 {
-		t.Fatalf("expected non-zero on second promote, got 0; stdout=%q", out.String())
-	}
-	if !strings.Contains(errb.String(), "already") {
-		t.Fatalf("expected already-promoted error, got: %q", errb.String())
-	}
-}
-
-// Smoke test of the flag-only invocation: --from-idea takes a full
-// `<project>/<slug>` value and no positional. (Originally a regression
-// for stdlib `flag` stopping at the first positional, when the shape
-// included a trailing `<project>` positional; the shape collapsed when
-// the run reference moved onto the flag value.)
-func TestRunNewFromIdeaFlagOnlyInvocation(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	trailerstest.SeedProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	stubEditor(t)
-	suppressNextStagePrompt(t)
-
-	captureIdea(t, "tele", "flag-ordering")
-
-	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--from-idea=tele/flag-ordering"}, &out, &errb)
-	if code != 0 {
-		t.Fatalf("exit=%d stderr=%q", code, errb.String())
-	}
-	want := "opened run tele/flag-ordering-" + todayDateSuffix()
-	if !strings.Contains(out.String(), want) {
-		t.Fatalf("missing open confirmation %q: %q", want, out.String())
-	}
-}
-
 // After reorderFlags hoists every --foo to the front, stdlib `flag`
 // rejects unknown ones outright rather than silently taking them as
 // slugs. That's the belt-and-braces behavior the design called for.
@@ -259,7 +59,7 @@ func TestRunNewRejectsUnknownFlagLookalike(t *testing.T) {
 	}
 }
 
-// Without --from-idea the positional must be `<project>/<slug>`; a
+// The positional must be `<project>/<slug>`; a
 // bare project token is the old shape and now rejected.
 func TestRunNewRequiresSlugPositional(t *testing.T) {
 	root := newTestBureaucracy(t)
@@ -363,31 +163,6 @@ func TestRunNewParkPrintsHintAndExits(t *testing.T) {
 	}
 }
 
-// --park composes with --from-idea: promote, print the hint, stop.
-func TestRunNewParkWithFromIdea(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	trailerstest.SeedProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	stubEditor(t)
-
-	captureIdea(t, "tele", "parked-promote")
-
-	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--from-idea=tele/parked-promote", "--park"}, &out, &errb)
-	if code != 0 {
-		t.Fatalf("exit=%d stderr=%q", code, errb.String())
-	}
-	dated := "parked-promote-" + todayDateSuffix()
-	if !strings.Contains(out.String(), "next: moe sdlc design tele/"+dated) {
-		t.Fatalf("missing next-stage hint for promoted run: %q", out.String())
-	}
-	if strings.Contains(out.String(), "run now?") {
-		t.Fatalf("--park must not print the chain prompt: %q", out.String())
-	}
-}
-
 // --seed pops the editor and opens the run with the edited body as its
 // first-stage (design) seed — the same SeedDocs mechanism promote uses.
 func TestRunNewSeedOpensWithEditedBody(t *testing.T) {
@@ -452,7 +227,7 @@ func TestRunNewSeedParkComposition(t *testing.T) {
 
 // An unchanged stub (editor is a no-op) mints nothing — an accidental
 // sdlc run is a dashboard entry that needs an explicit close, so --seed
-// aborts rather than capturing a bare heading the way `idea new` does.
+// aborts rather than capturing a bare heading.
 func TestRunNewSeedAbortsOnUnchangedStub(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
@@ -471,25 +246,6 @@ func TestRunNewSeedAbortsOnUnchangedStub(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "projects", "tele", "runs", "untouched")); !os.IsNotExist(err) {
 		t.Fatalf("aborted --seed must mint nothing; run dir exists (err=%v)", err)
-	}
-}
-
-// --seed and --from-idea both claim the first-stage seed — reject the
-// combination at the verb boundary.
-func TestRunNewSeedMutuallyExclusiveWithFromIdea(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	trailerstest.SeedProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-
-	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--seed", "--from-idea=tele/whatever"}, &out, &errb)
-	if code != 2 {
-		t.Fatalf("expected usage exit (2), got %d stderr=%q", code, errb.String())
-	}
-	if !strings.Contains(errb.String(), "mutually exclusive") {
-		t.Fatalf("expected mutual-exclusion error, got: %q", errb.String())
 	}
 }
 
@@ -756,47 +512,6 @@ func TestRunNewSeedShipComposition(t *testing.T) {
 	}
 }
 
-// --ship --from-idea is the motivating case: promote an idea and ride
-// it all the way to the ship, hands-off. The cascade drives the newly
-// minted (date-suffixed) run.
-func TestRunNewShipFromIdea(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	trailerstest.SeedProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	stubEditor(t)
-
-	captureIdea(t, "tele", "ship-idea")
-
-	stages := stubOpenSdlcStage(t, nil)
-	pushes := stubPushFromCascade(t, 0, nil)
-
-	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--from-idea=tele/ship-idea", "--ship"}, &out, &errb)
-	if code != 0 {
-		t.Fatalf("exit=%d stderr=%q stdout=%q", code, errb.String(), out.String())
-	}
-	dated := "ship-idea-" + todayDateSuffix()
-	if !strings.Contains(out.String(), "opened run tele/"+dated) {
-		t.Fatalf("missing open confirmation for promoted run: %q", out.String())
-	}
-	if len(*stages) != 3 {
-		t.Fatalf("openSdlcStage invocations: got %d, want 3 (%+v)", len(*stages), *stages)
-	}
-	for _, inv := range *stages {
-		if inv.runID != dated {
-			t.Fatalf("cascade dispatched run %q, want %q", inv.runID, dated)
-		}
-	}
-	if len(*pushes) != 1 {
-		t.Fatalf("pushFromCascade invocations = %d, want 1 (%+v)", len(*pushes), *pushes)
-	}
-	if !strings.Contains(out.String(), "— shipped") {
-		t.Fatalf("cascade summary missing ship marker: %q", out.String())
-	}
-}
-
 func TestRunNewAgentHelpNamesPersistenceBoundary(t *testing.T) {
 	var out, errb bytes.Buffer
 	code := runNew("sdlc", []string{"--help"}, &out, &errb)
@@ -823,12 +538,15 @@ func TestRunNewHelpMatchesWorkflowOptions(t *testing.T) {
 				t.Fatalf("help: exit=%d stdout=%q stderr=%q", code, out.String(), errb.String())
 			}
 			got := errb.String()
-			for _, name := range []string{"agent", "seed", "park", "from-idea"} {
+			for _, name := range []string{"agent", "seed", "park"} {
 				for _, spelling := range []string{"--" + name, "\n  -" + name} {
 					if !strings.Contains(got, spelling) {
 						t.Errorf("help missing %s:\n%s", spelling, got)
 					}
 				}
+			}
+			if strings.Contains(got, "idea") {
+				t.Errorf("help still names ideas:\n%s", got)
 			}
 			for _, name := range []string{"workspace", "ship"} {
 				description := "\n  -" + name
@@ -845,43 +563,21 @@ func TestRunNewHelpMatchesWorkflowOptions(t *testing.T) {
 	}
 }
 
-// TestRunNewFromIdeaDoesNotCarryDesignOnly: the design-only tag is a
-// licence written for the machine. `--from-idea` is the hand-shaping
-// door — the operator picked the destination and is seeding the run
-// now — and its --park/--ship rung is typed consent that
-// outranks it. Copying the bit here would hold a run the operator
-// opened themselves, and would render the design-only paragraph into an
-// interactive design session.
-func TestRunNewFromIdeaDoesNotCarryDesignOnly(t *testing.T) {
+// --from-idea is gone with the idea workflow: an idea is a parked sdlc
+// run, so there is nothing to promote. The flag is unknown, refused at
+// parse time, and nothing is opened.
+func TestRunNewFromIdeaIsUnknown(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
 	trailerstest.SeedProject(t, root, "tele")
 	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	stubEditor(t)
-
-	captureIdea(t, "tele", "briefed-by-hand")
-	// A legacy design-only idea, as the retired tag verb left it.
-	idea, err := run.Load(root, "tele", "briefed-by-hand")
-	if err != nil {
-		t.Fatal(err)
-	}
-	idea.DesignOnly, idea.PromoteTo = true, "sdlc"
-	if err := run.Save(root, idea); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, root, "add", "-A")
-	gittest.Run(t, root, "commit", "-m", "legacy tag")
-
+	head := gittest.HeadSHA(t, root)
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"--from-idea=tele/briefed-by-hand", "--park"}, &out, &errb); code != 0 {
-		t.Fatalf("exit=%d stderr=%q", code, errb.String())
+	if code := runNew("sdlc", []string{"--from-idea=tele/spark"}, &out, &errb); code != 2 ||
+		!strings.Contains(errb.String(), "flag provided but not defined: -from-idea") {
+		t.Fatalf("exit %d stderr %q", code, errb.String())
 	}
-	md, err := run.Load(root, "tele", "briefed-by-hand-"+todayDateSuffix())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if md.DesignOnly {
-		t.Errorf("design_only = true, want the operator's own promote to leave the machine's licence behind")
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("a refused --from-idea committed")
 	}
 }

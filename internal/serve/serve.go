@@ -193,7 +193,7 @@ type Options struct {
 	// enrichment, not the reason the page exists.
 	RunProvenance func(project, run string) (hops []ProvHop, err error)
 
-	// RunFollowups returns the ideas a run opened, read from the
+	// RunFollowups returns the runs a run filed, read from the
 	// MoE-From-Run trailer on their open commits. cli owns the journal
 	// index walk and the canvas title read, so it crosses the seam as a
 	// callback. Absent — or erroring — leaves the section off the page.
@@ -220,7 +220,20 @@ type Options struct {
 	// The cli wrapper populates this from $MOE_SERVE_NOTIFY_URL.
 	NotifyURL string
 
-	// CloseRun closes an in-progress non-idea run in-process:
+	// OpenRun opens a parked sdlc run with body as its design seed and
+	// starts nothing: the New run form's door. cli/serve.go wires it to
+	// the same opener `moe sdlc new --seed --park` and the conversation's
+	// open_run use. Absent means the New run form returns 500.
+	OpenRun func(project, slug, body string) (*run.Metadata, error)
+
+	// EditableCanvas names the canvas an operator may edit on a staged
+	// run — its first stage, while that stage has not advanced — and
+	// refuses otherwise. The run page offers the edit form on it, and the
+	// edit writer re-asks under the repository lock. cli/serve.go wires it
+	// to the workflow registry. Absent means only intents are editable.
+	EditableCanvas func(md *run.Metadata) (string, error)
+
+	// CloseRun closes an in-progress staged run in-process:
 	// the full cli close pipeline — workspace release, status flip,
 	// trailered commit. cli/serve.go wires this to the cli close core so the
 	// serve package stays free of the workflow registry and the
@@ -230,7 +243,7 @@ type Options struct {
 	// Returns *runopen.NotClosableError when the run's state forbids a
 	// close (pushed, already terminal, wrong workflow); the close route
 	// maps that to 409 and anything else to 500. Absent means the close
-	// route returns 500 for non-idea runs (idea closes don't need it).
+	// route returns 500 for staged runs (intent closes don't need it).
 	CloseRun func(project, run string, journalWrite func(func() error) error) error
 
 	// GatherChore returns the computed state of one chore for the chore
@@ -260,7 +273,7 @@ type Options struct {
 	// its runs render read-only (canvas links, no chips) and the
 	// stage/advance routes refuse. cli/serve.go wires this to the
 	// cli-side registry so serve carries no per-workflow UI policy of
-	// its own. Absent means the advance route returns 500; idea chips
+	// its own. Absent means the advance route returns 500; intent chips
 	// (bespoke, not stage-derived) still render.
 	WorkflowUI func(workflow string) (ui WorkflowUI, ok bool)
 
@@ -646,9 +659,10 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("GET /events", s.handleEvents)
 	s.router.HandleFunc("GET /search", s.handleSearch)
 	s.router.Handle("/chat/api/", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleConversationAPI)))
-	// Both capture doors run through one handler keyed by workflow; the
-	// form, validation and open are identical either side of the kind.
-	s.router.HandleFunc("/idea/new", s.handleNewCapture(dash.IdeaWorkflow))
+	// Both capture doors run through one form: a New run opens a parked
+	// sdlc run with the brief as its design seed, a new intent parks
+	// direction on a project.
+	s.router.HandleFunc("/run/new", s.handleNewCapture(newRunKind))
 	s.router.HandleFunc("/intent/new", s.handleNewCapture(dash.IntentWorkflow))
 	// Per-run page. Uses Go 1.22+ pattern wildcards so the project
 	// and slug fall out of the URL without manual splitting.
@@ -748,17 +762,19 @@ func staticHandler(files http.Handler) http.Handler {
 	})
 }
 
-// handleNewCapture builds the handler for one capture door — /idea/new
+// newRunKind is the New run door's kind on the shared capture form.
+const newRunKind = "run"
+
+// handleNewCapture builds the handler for one capture door — /run/new
 // or /intent/new — dispatching GET (form render) vs POST (open the
-// run) on the single path. No PTY spawn — capture runs are a single
-// canvas with no live agent.
+// run) on the single path. Neither starts an agent.
 func (s *Server) handleNewCapture(kind string) http.HandlerFunc {
 	docID, ok := dash.CaptureDocID(kind)
-	if !ok {
-		// Both call sites pass a capture-workflow constant; a miss here
-		// means the route table was wired to something else entirely,
-		// which is a build-time mistake, not a request-time one.
-		panic("serve: new-capture route for non-capture workflow " + kind)
+	if !ok && kind != newRunKind {
+		// Both call sites pass a known kind; a miss here means the route
+		// table was wired to something else entirely, which is a
+		// build-time mistake, not a request-time one.
+		panic("serve: new-capture route for unknown kind " + kind)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {

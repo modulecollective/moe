@@ -111,15 +111,14 @@ func TestRunPageNamesTheProject(t *testing.T) {
 }
 
 // Run and hub pages carry no chat box of their own (talking to MoE is the
-// chat page's), nor the script it needed; an open idea and intent lead
-// their action bar with Edit.
+// chat page's), nor the script it needed; an unstarted run and an open
+// intent lead their action bar with Edit.
 func TestNoPageComposerAndCaptureSlots(t *testing.T) {
-	root := t.TempDir()
+	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	seedRun(t, root, "alpha", "my-idea", "idea")
 	seedRun(t, root, "alpha", "my-intent", "intent")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	for _, path := range []string{"/run/alpha/fix-it", "/projects/alpha", "/run/alpha/my-idea"} {
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, EditableCanvas: testEditableCanvas})
+	for _, path := range []string{"/run/alpha/fix-it", "/projects/alpha", "/run/alpha/my-intent"} {
 		body := getBody(t, s, path)
 		for _, gone := range []string{"page-composer", "Message MoE about", `src="/static/moe.js"`} {
 			if strings.Contains(body, gone) {
@@ -127,7 +126,7 @@ func TestNoPageComposerAndCaptureSlots(t *testing.T) {
 			}
 		}
 	}
-	for _, slug := range []string{"my-idea", "my-intent"} {
+	for _, slug := range []string{"fix-it", "my-intent"} {
 		if ids := slotIDs(t, getBody(t, s, "/run/alpha/"+slug)); len(ids) == 0 || ids[0] != "edit" {
 			t.Errorf("%s first slot = %v, want edit", slug, ids)
 		}

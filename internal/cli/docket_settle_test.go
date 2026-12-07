@@ -402,42 +402,6 @@ func TestServeCloseDropsDocketEntry(t *testing.T) {
 	}
 }
 
-// A hand promote of a docketed idea leaves the new run in the idea's place,
-// in the promote mark commit; an undocketed idea's promote leaves the docket
-// alone.
-func TestHandPromoteHandsTheDocketEntryOn(t *testing.T) {
-	root := seedCloseFixture(t, "tele", "unused", "sdlc", run.StatusInProgress)
-	seedIdea(t, root, "tele", "spark")
-	seedIdea(t, root, "tele", "loose")
-	docketAround(t, root, "tele/spark")
-	t.Setenv("MOE_HOME", root)
-	t.Setenv("NO_COLOR", "1")
-	t.Chdir(root)
-
-	if code := runNew("sdlc", []string{"--from-idea", "tele/spark", "--park"}, io.Discard, io.Discard); code != 0 {
-		t.Fatalf("promote spark: %d", code)
-	}
-	mark := gittest.Output(t, root, "log", "-1", "--format=%H", "--grep=^Promote idea tele/spark")
-	dest := strings.TrimPrefix(gittest.Output(t, root, "log", "-1", "--format=%(trailers:key=MoE-Promoted-To,valueonly)", mark), "tele/")
-	if dest == "" {
-		t.Fatal("no promote mark commit")
-	}
-	assertSettledIn(t, root, mark, filepath.Join(run.Dir("tele", "spark"), "run.json"),
-		"tele/before\ntele/"+dest+"\ntele/after\n",
-		"MoE-Docket-Added: tele/"+dest, "MoE-Docket-Removed: tele/spark")
-
-	before := docketCommitFor(t, root, docket.FileName)
-	if code := runNew("sdlc", []string{"--from-idea", "tele/loose", "--park"}, io.Discard, io.Discard); code != 0 {
-		t.Fatalf("promote loose: %d", code)
-	}
-	if after := docketCommitFor(t, root, docket.FileName); after != before {
-		t.Fatalf("an undocketed promote rewrote the docket in %s", after)
-	}
-	if body := gittest.Output(t, root, "log", "-1", "--format=%B", "--grep=^Promote idea tele/loose"); strings.Contains(body, "MoE-Docket") {
-		t.Fatalf("an undocketed promote stamped a docket trailer:\n%s", body)
-	}
-}
-
 // A record that fails before its commit, after the flip wrote the docket
 // drop, restores docket.txt the same way.
 func TestPendingMergeRecordBeforeCommitRestoresTheDocket(t *testing.T) {

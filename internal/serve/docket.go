@@ -100,13 +100,12 @@ func docketKeys(root string) map[string]bool {
 // takeDocketed gives each Docket entry the meta its bucket row carries,
 // moves every active run not on the docket into Others, and returns the
 // rows left for the buckets. A run shows once on the Board: an active run
-// at its entry or among Others, so Active is left empty; a docketed idea
+// at its entry or among Others, so Active is left empty; a docketed parked
 // or pushed run on its entry, since its Backlog or Completed row says
 // nothing the entry doesn't.
 //
 // An entry whose run has nothing more to say (no status word, Stopped, or
-// an idea's Parked)
-// then shows its docket state there instead: the queue is what says why
+// a Backlog row's Parked) then shows its docket state there instead: the queue is what says why
 // the run is not moving. A run's own status (Running, Merge held, a
 // control hold) is more specific than the walk's, so it stays, as it does
 // on a riding entry.
@@ -225,9 +224,9 @@ func withDocketNotice(back, notice string) string {
 	return back + "?docket=" + url.QueryEscape(notice) + frag
 }
 
-// runDocketSlot is the run page's Docket action: add when the run or idea is
-// off the docket, remove when it is on. Only an open idea or a run the
-// machine may ride is offered; the write itself is the final check.
+// runDocketSlot is the run page's Docket action: add when the run is off
+// the docket, remove when it is on. Only a run the machine may ride is
+// offered; the write itself is the final check.
 func (s *Server) runDocketSlot(projectID, slug string, md *run.Metadata) (slotVM, bool) {
 	if s.opts.EditDocket == nil {
 		return slotVM{}, false
@@ -248,7 +247,7 @@ func (s *Server) runDocketSlot(projectID, slug string, md *run.Metadata) (slotVM
 	case md.Workflow == dash.IntentWorkflow:
 		return slotVM{}, false
 	case md.Status != run.StatusInProgress && md.Status != run.StatusPushed:
-		slot.Reason = "Only an open idea or an open or pushed run goes on the docket."
+		slot.Reason = "Only an open or pushed run goes on the docket."
 	}
 	return slot, true
 }

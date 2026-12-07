@@ -442,12 +442,12 @@ func TestIntentCatRefusesNonIntentRun(t *testing.T) {
 }
 
 func TestIsCaptureWorkflow(t *testing.T) {
-	for _, wf := range []string{"idea", "intent"} {
+	for _, wf := range []string{"intent"} {
 		if !isCaptureWorkflow(wf) {
 			t.Errorf("expected %q to be a capture workflow", wf)
 		}
 	}
-	for _, wf := range []string{"sdlc", "chat", "pulse"} {
+	for _, wf := range []string{"sdlc", "chat", "pulse", "idea"} {
 		if isCaptureWorkflow(wf) {
 			t.Errorf("expected %q not to be a capture workflow", wf)
 		}

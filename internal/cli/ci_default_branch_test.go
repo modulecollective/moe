@@ -3,14 +3,12 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
@@ -44,7 +42,7 @@ func ciRun(workflow, conclusion, head string) ghCIRun {
 	return ghCIRun{WorkflowName: workflow, Conclusion: conclusion, Status: status, URL: "https://ci/" + workflow, HeadSha: head}
 }
 
-// redFixes lists the project's red-branch fix ideas and runs, by status.
+// redFixes lists the project's red-branch fix runs, by workflow and status.
 func redFixes(t *testing.T, root, projectID string) map[string]string {
 	t.Helper()
 	mds, err := run.Scan(root)
@@ -66,12 +64,12 @@ func registerRepoProject(t *testing.T, root, projectID, repo string) {
 		`{"id":"`+projectID+`","remote":"https://github.com/`+repo+`.git","default_branch":"main"}`+"\n", "register "+projectID)
 }
 
-// A red default branch in a project with a docket entry files one fix idea
-// and places it first. A second tick, a second failed workflow and a serve
+// A red default branch in a project with a docket entry files one fix run,
+// parked with the failure as its design brief, and places it first. A second tick, a second failed workflow and a serve
 // restart file nothing more; the project's other entries wait behind it
 // while another project's entry stays eligible; green before the pick
-// removes the entry and closes the idea; the same head never files twice;
-// a parked fix files no successor; a project with no entry and no recent
+// removes the entry and closes the fix through the sdlc close; the same head
+// never files twice; a started fix is kept on green and files no successor; a project with no entry and no recent
 // merge is not read.
 func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	root := spawnFixture(t)
@@ -98,24 +96,30 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	var fix string
 	for id, state := range fixes {
 		fix = id
-		if state != "idea:in_progress" {
+		if state != "sdlc:in_progress" {
 			t.Fatalf("fix %s is %s", id, state)
 		}
 	}
+	// The fix door: an sdlc run with a design seed, no clone, no session,
+	// opened with dynamic consent under the bare slug base.
+	if fix != redFixBase {
+		t.Fatalf("first fix slug = %q, want the bare base", fix)
+	}
+	assertParkedDoor(t, root, "moe", fix, "MoE-Consent: dynamic")
 	doc, _ := docket.Read(root)
 	if string(doc.Body) != "moe/"+fix+"\nmoe/a\nbeta/c\n" {
 		t.Fatalf("docket = %q", doc.Body)
 	}
 	admission := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
 	assertDocketTrailers(t, root, admission, "MoE-Docket-Added: moe/"+fix)
-	if body := readCanvas(t, root, "moe", fix, dash.IdeaDocID); !strings.Contains(body, "`h1`") || !strings.Contains(body, "CI (failure): https://ci/CI") || strings.Contains(body, "Lint") {
+	if body := readCanvas(t, root, "moe", fix, "design"); !strings.Contains(body, "`h1`") || !strings.Contains(body, "CI (failure): https://ci/CI") || strings.Contains(body, "Lint") {
 		t.Fatalf("fix canvas:\n%s", body)
 	}
 	if slices.Contains(ci.reads, "owner/gamma") {
 		t.Fatalf("read CI for a project with no docket entry: %v", ci.reads)
 	}
 	w := walkDocket(mustBoardScan(t, root), doc.Entries, nil)
-	if p := w.Picked(); p == nil || p.Entry.Key() != "moe/"+fix || !p.Idea {
+	if p := w.Picked(); p == nil || p.Entry.Key() != "moe/"+fix || p.State != docketNext {
 		t.Fatalf("pick: %+v", w.Items)
 	}
 	for _, it := range w.Items[1:] {
@@ -136,10 +140,10 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 		t.Fatalf("docket moved: %q", d.Body)
 	}
 
-	// Green before the pick: the entry goes and the idea closes.
+	// Green before the pick: the entry goes and the fix closes.
 	ci.runs["owner/repo"] = []ghCIRun{ciRun("CI", "success", "h2")}
 	dueWithLog(t, g)
-	if got := redFixes(t, root, "moe")[fix]; got != "idea:closed" {
+	if got := redFixes(t, root, "moe")[fix]; got != "sdlc:closed" {
 		t.Fatalf("green left the fix %s", got)
 	}
 	if d, _ := docket.Read(root); string(d.Body) != "moe/a\nbeta/c\n" {
@@ -147,6 +151,9 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	}
 	removal := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
 	assertDocketTrailers(t, root, removal, "MoE-Docket-Removed: moe/"+fix)
+	if subject := gittest.Output(t, root, "log", "-1", "--format=%s", "--", run.Dir("moe", fix)+"/run.json"); subject != "Close sdlc run moe/"+fix {
+		t.Fatalf("fix closed by %q, want the sdlc close", subject)
+	}
 
 	// The same red head never files twice; a new red head does.
 	ci.runs["owner/repo"] = []ghCIRun{ciRun("CI", "failure", "h1")}
@@ -167,19 +174,28 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 		}
 	}
 
-	// Promoted, the fix is a parked run: a later red head files no successor.
-	t.Chdir(root)
-	if code := runNew("sdlc", []string{"--from-idea", "moe/" + second, "--park"}, io.Discard, io.Discard); code != 0 {
-		t.Fatalf("promote the fix: %d", code)
+	// A machine-reused slug base keeps IDBase's dated suffix.
+	if rest, ok := strings.CutPrefix(second, redFixBase); !ok || !datedSlugSuffix.MatchString(rest) {
+		t.Fatalf("second fix slug = %q, want %s-<date>", second, redFixBase)
+	}
+
+	// Started, the fix is no longer the heartbeat's to close: green keeps
+	// it, and a later red head files no successor while it is open.
+	gittest.WriteAndCommit(t, root, run.ContentPath("moe", second, "design"), "# worked\n",
+		"Update design for moe/"+second+"\n\nMoE-Run: "+second+"\nMoE-Project: moe\nMoE-Workflow: sdlc\nMoE-Document: design\nMoE-Kind: turn")
+	ci.runs["owner/repo"] = []ghCIRun{ciRun("CI", "success", "h5")}
+	dueWithLog(t, g)
+	if got := redFixes(t, root, "moe")[second]; got != "sdlc:in_progress" {
+		t.Fatalf("green closed a started fix: %s", got)
 	}
 	docketRuns(t, root, "moe/a")
 	ci.runs["owner/repo"] = []ghCIRun{ciRun("CI", "failure", "h4")}
 	dueWithLog(t, g)
-	if got := redFixes(t, root, "moe"); len(got) != 3 {
-		t.Fatalf("fixes after a parked fix: %v (want the two ideas and the promoted run)", got)
+	if got := redFixes(t, root, "moe"); len(got) != 2 {
+		t.Fatalf("fixes after a started fix: %v (want the closed fix and the started one)", got)
 	}
 	if d, _ := docket.Read(root); string(d.Body) != "moe/a\n" {
-		t.Fatalf("a parked fix filed a successor onto the docket: %q", d.Body)
+		t.Fatalf("a started fix filed a successor onto the docket: %q", d.Body)
 	}
 }
 

@@ -33,9 +33,8 @@ func TestIntentRowsLinkToRunPage(t *testing.T) {
 }
 
 // TestIntentPageRendersEditAndCloseChips: an in-progress intent gets
-// the same journal-only chips an idea does. Promote stays idea-only
-// even here, where the server runs dynamic — an intent is never
-// promoted.
+// journal-only Edit and Close chips, and no promote, even where the
+// server runs dynamic — an intent is never promoted.
 func TestIntentPageRendersEditAndCloseChips(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "ship-faster", dash.IntentWorkflow)
@@ -165,7 +164,7 @@ func TestIntentEditSubmitWritesCanvasAndRedirects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// CRLF from the browser is normalised to LF, same as the idea path.
+	// CRLF from the browser is normalised to LF, same as the New run path.
 	if string(got) != "# ship faster\n\nsharpened\n" {
 		t.Fatalf("canvas=%q", got)
 	}
@@ -218,8 +217,7 @@ func TestIntentCloseRouteClosesAndRedirects(t *testing.T) {
 }
 
 // TestUnarmedServeKeepsIntentEditAndClose: edit and close are
-// journal-only, so they survive an unarmed serve exactly as the idea
-// pair does.
+// journal-only, so they survive an unarmed serve.
 func TestUnarmedServeKeepsIntentEditAndClose(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "ship-faster", dash.IntentWorkflow)
@@ -239,7 +237,7 @@ func setStatus(t *testing.T, root, projectID, slug, status string) {
 }
 
 // TestNewIntentFormRendersIntentKind: /intent/new serves the shared
-// capture form keyed to the intent kind — same fields as the idea
+// capture form keyed to the intent kind — same fields as the New run
 // form, but the action posts back to /intent/new and the submit verb
 // is the CLI's ("park").
 func TestNewIntentFormRendersIntentKind(t *testing.T) {
@@ -261,7 +259,7 @@ func TestNewIntentFormRendersIntentKind(t *testing.T) {
 			t.Errorf("intent form missing %q\n%s", want, body)
 		}
 	}
-	for _, banned := range []string{`action="/idea/new"`, `name="workspace"`, `name="agent"`} {
+	for _, banned := range []string{`action="/run/new"`, `name="workspace"`, `name="agent"`} {
 		if strings.Contains(body, banned) {
 			t.Errorf("intent form must not carry %q\n%s", banned, body)
 		}
@@ -331,7 +329,7 @@ func TestNewIntentSubmitBlankBodyStubs(t *testing.T) {
 // TestNewIntentSubmitInvalidSlugKeepsTheIntentForm: the assertion that
 // pins the kind to the error path. A rejected intent submit must
 // re-render the *intent* form with the typed body intact — a re-render
-// hard-coded to the idea kind would bounce the operator onto the wrong
+// hard-coded to the run kind would bounce the operator onto the wrong
 // door with their text still in the box.
 func TestNewIntentSubmitInvalidSlugKeepsTheIntentForm(t *testing.T) {
 	root := t.TempDir()
@@ -348,15 +346,15 @@ func TestNewIntentSubmitInvalidSlugKeepsTheIntentForm(t *testing.T) {
 			t.Errorf("error re-render missing %q\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, `action="/idea/new"`) {
-		t.Errorf("a failed intent submit must not land on the idea form\n%s", body)
+	if strings.Contains(body, `action="/run/new"`) {
+		t.Errorf("a failed intent submit must not land on the New run form\n%s", body)
 	}
 	if _, err := os.Stat(filepath.Join(root, "projects", "alpha", "runs")); !os.IsNotExist(err) {
 		t.Errorf("validation failure must not create runs dir (stat err=%v)", err)
 	}
 }
 
-// TestNewIntentMethodNotAllowed: same 405 + Allow contract the idea
+// TestNewIntentMethodNotAllowed: same 405 + Allow contract the New run
 // door has, since both come off the one dispatcher.
 func TestNewIntentMethodNotAllowed(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir()})
@@ -372,7 +370,7 @@ func TestNewIntentMethodNotAllowed(t *testing.T) {
 }
 
 // TestCaptureLinksLiveOnTheProjectHub: the board keeps only its primary
-// "New idea"; the project hub's Intents and Backlog headers carry their
+// "New run"; the project hub's Intents and Backlog headers carry their
 // own capture links with the project prefilled, and the forms open with
 // the name field holding "<project>/". An unknown project prefills
 // nothing.
@@ -384,8 +382,8 @@ func TestCaptureLinksLiveOnTheProjectHub(t *testing.T) {
 
 	board := get(t, s, "/").Body.String()
 	head := htmlSection(t, board, `<header class="page-head">`, "</header>")
-	if !strings.Contains(head, `href="/idea/new"`) || strings.Contains(head, "/intent/new") {
-		t.Errorf("board header should keep New idea and drop New intent:\n%s", head)
+	if !strings.Contains(head, `href="/run/new"`) || strings.Contains(head, "/intent/new") {
+		t.Errorf("board header should keep New run and drop New intent:\n%s", head)
 	}
 	hub := get(t, s, "/projects/alpha").Body.String()
 	intents := htmlSection(t, hub, `<section id="intents"`, "</section>")
@@ -393,13 +391,13 @@ func TestCaptureLinksLiveOnTheProjectHub(t *testing.T) {
 	if !strings.Contains(intents, `href="/intent/new?project=alpha"`) {
 		t.Errorf("hub Intents header lacks its capture link:\n%s", intents)
 	}
-	if !strings.Contains(backlog, `href="/idea/new?project=alpha"`) {
+	if !strings.Contains(backlog, `href="/run/new?project=alpha"`) {
 		t.Errorf("hub Backlog header lacks its capture link:\n%s", backlog)
 	}
-	for _, path := range []string{"/intent/new?project=alpha", "/idea/new?project=alpha"} {
+	for _, path := range []string{"/intent/new?project=alpha", "/run/new?project=alpha"} {
 		mustContain(t, get(t, s, path), `value="alpha/"`)
 	}
-	if body := get(t, s, "/idea/new?project=nope").Body.String(); strings.Contains(body, `value="nope/"`) {
+	if body := get(t, s, "/run/new?project=nope").Body.String(); strings.Contains(body, `value="nope/"`) {
 		t.Errorf("an unknown project should prefill nothing")
 	}
 }

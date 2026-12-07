@@ -138,7 +138,7 @@ func TestRegisteredReferenceRevisionsRecoveryAndReadParity(t *testing.T) {
 	}
 }
 
-func TestRegisteredChoreDeletionAndIdeaMoveHaveDurableReceipts(t *testing.T) {
+func TestRegisteredChoreDeletionAndRunMoveHaveDurableReceipts(t *testing.T) {
 	root := conversationContextFixture(t)
 	trailerstest.SeedProject(t, root, "beta")
 	t.Setenv("MOE_HOME", root)
@@ -219,17 +219,34 @@ func TestRegisteredChoreDeletionAndIdeaMoveHaveDurableReceipts(t *testing.T) {
 		t.Fatalf("CLI chore check: %d %q %q", code, &out, &stderr)
 	}
 
-	act("open_idea", "tele/portable", openIdeaRequest{Project: "tele", Slug: "portable", Body: "# Portable\n\nKeep the idea.\n"}, "created")
-	act("idea_move", "tele/portable", ideaMoveRequest{"tele", "portable", "beta"}, "moved")
+	act("open_run", "tele/portable", parkedRunRequest{Project: "tele", Slug: "portable", Brief: "# Portable\n\nKeep the brief.\n"}, "created")
+	act("run_move", "tele/portable", runMoveRequest{"tele", "portable", "beta"}, "moved")
 	md, err := run.Load(root, "beta", "portable")
-	if err != nil || md.Project != "beta" {
-		t.Fatalf("moved idea: %+v %v", md, err)
+	if err != nil || md.Project != "beta" || md.Workflow != sdlcWorkflow {
+		t.Fatalf("moved run: %+v %v", md, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, run.Dir("tele", "portable"))); !os.IsNotExist(err) {
 		t.Fatalf("moved source remains: %v", err)
 	}
-	act("idea_close", "beta/portable", runTargetRequest{"beta", "portable"}, "closed")
-	act("idea_reopen", "beta/portable", runTargetRequest{"beta", "portable"}, "reopened")
+	// A run nobody started has no clone; closing it from chat still
+	// closes, under its own owner like any close.
+	result, _, closeOrigin := prepareRegisteredLaunch(t, root, "sdlc_close", "beta/portable", conversation.StageTarget{Project: "beta", Run: "portable"})
+	if result.State != "launching" {
+		t.Fatalf("close: %+v", result)
+	}
+	store := &conversation.Store{Root: root}
+	id := conversation.LaunchID(closeOrigin)
+	if _, err := store.AppendLaunch(id, conversation.LaunchEvent{At: time.Now().UTC(), Kind: conversation.LaunchDispatching, Host: "local-pty"}); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	stderr.Reset()
+	if code := Run([]string{"conversation-launch", id}, &out, &stderr); code != 0 {
+		t.Fatalf("close: %d %s %s", code, &out, &stderr)
+	}
+	if md := mustLoad(t, root, "beta", "portable"); md.Status != run.StatusClosed {
+		t.Fatalf("never-started close: %+v", md)
+	}
 }
 
 func TestRegisteredExactDesignLaunchStopsAtDesign(t *testing.T) {
@@ -427,13 +444,16 @@ func TestCLIAndRegisteredWritersProduceEquivalentProjectRecords(t *testing.T) {
 	chat := conversationContextFixture(t)
 	t.Setenv("MOE_HOME", terminal)
 	stubEditor(t)
+	const brief = "# run-parity\n\nThe brief.\n"
 	commands := [][]string{
-		{"idea", "new", "tele/idea-parity"},
 		{"intent", "new", "tele/intent-parity"},
-		{"sdlc", "new", "--park", "tele/run-parity"},
 		{"chore", "new", "tele/chore-parity", "--cadence", "30d"},
+		{"sdlc", "new", "--seed", "--park", "tele/run-parity"},
 	}
 	for _, args := range commands {
+		if args[0] == "sdlc" {
+			rewriteEditor(t, brief)
+		}
 		var stdout, stderr bytes.Buffer
 		if code := Run(args, &stdout, &stderr); code != 0 {
 			t.Fatalf("CLI %v: %d %s %s", args, code, stdout.String(), stderr.String())
@@ -444,9 +464,8 @@ func TestCLIAndRegisteredWritersProduceEquivalentProjectRecords(t *testing.T) {
 		Tool, Target string
 		Arguments    any
 	}{
-		{"open_idea", "tele/idea-parity", openIdeaRequest{Project: "tele", Slug: "idea-parity", Body: "# idea-parity\n"}},
 		{"intent_new", "tele/intent-parity", intentOpenRequest{Project: "tele", Slug: "intent-parity", Body: "# intent-parity\n"}},
-		{"sdlc_new", "tele/run-parity", parkedRunRequest{Project: "tele", Slug: "run-parity"}},
+		{"open_run", "tele/run-parity", parkedRunRequest{Project: "tele", Slug: "run-parity", Brief: brief}},
 		{"chore_new", "tele/chore-parity", choreSpecRequest{Project: "tele", Chore: "chore-parity", Spec: "cadence: 30d\n---\n# chore-parity\n"}},
 	} {
 		origin := &actionorigin.Origin{Conversation: "chat", Turn: "turn", Message: "message", Action: call.Tool}
@@ -457,7 +476,7 @@ func TestCLIAndRegisteredWritersProduceEquivalentProjectRecords(t *testing.T) {
 		}
 	}
 	for _, rel := range []string{
-		run.ContentPath("tele", "idea-parity", "idea"),
+		run.ContentPath("tele", "run-parity", "design"),
 		run.ContentPath("tele", "intent-parity", "intent"),
 		filepath.Join(chore.Dir("tele", "chore-parity"), "chore.json"),
 		filepath.Join(chore.Dir("tele", "chore-parity"), "prompt.md"),
@@ -473,13 +492,14 @@ func TestCLIAndRegisteredWritersProduceEquivalentProjectRecords(t *testing.T) {
 		if md.Status != run.StatusInProgress || len(md.Documents) != 0 {
 			t.Fatalf("parked creation admitted execution: %+v", md)
 		}
+		assertParkedDoor(t, root, "tele", "run-parity")
 	}
 }
 
-func TestRegisteredWriteRollbackLeavesChoreDiscoveryAndIdeaRetryUsable(t *testing.T) {
+func TestRegisteredWriteRollbackLeavesChoreDiscoveryAndMoveRetryUsable(t *testing.T) {
 	root := conversationContextFixture(t)
 	trailerstest.SeedProject(t, root, "beta")
-	if _, err := runopen.Open(root, "tele", run.Options{ID: "portable", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Portable\n\nKeep this.\n"}}); err != nil {
+	if _, err := runopen.Open(root, "tele", parkedRunOptions("portable", "# Portable\n\nKeep this.\n")); err != nil {
 		t.Fatal(err)
 	}
 	catalog := mustCommandCatalog(root)
@@ -509,7 +529,7 @@ func TestRegisteredWriteRollbackLeavesChoreDiscoveryAndIdeaRetryUsable(t *testin
 		t.Fatalf("discovery after rejected chore: %+v %v", chores, err)
 	}
 	move := func() (conversation.ActionResult, error) {
-		return apply("idea_move", "tele/portable", ideaMoveRequest{"tele", "portable", "beta"})
+		return apply("run_move", "tele/portable", runMoveRequest{"tele", "portable", "beta"})
 	}
 	if got, err := move(); err == nil {
 		t.Fatalf("hook failure returned success: %+v", got)

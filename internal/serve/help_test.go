@@ -17,13 +17,13 @@ var (
 )
 
 // TestEveryActionChipHasATitle keeps "tooltips everywhere" true as slots
-// are added: every control in a rendered action bar, across an idea, a
+// are added: every control in a rendered action bar, across an intent, a
 // staged run and a chore, carries a title, and a disabled one carries its
 // reason.
 func TestEveryActionChipHasATitle(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
-	seedRun(t, root, "alpha", "my-idea", "idea")
+	seedRun(t, root, "alpha", "my-goal", "intent")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
 		RunControl: func(string, string) (RunControlView, bool, error) {
 			return RunControlView{Revision: 1, Actions: []string{"pause", "hold-merge"}}, true, nil
@@ -31,7 +31,7 @@ func TestEveryActionChipHasATitle(t *testing.T) {
 		GatherChore: func(_, _ string) (chore.State, bool, error) { return dueChoreState(), true, nil },
 	})
 	controls := 0
-	for _, path := range []string{"/run/alpha/fix-it", "/run/alpha/my-idea", "/chore/alpha/readme-refresh"} {
+	for _, path := range []string{"/run/alpha/fix-it", "/run/alpha/my-goal", "/chore/alpha/readme-refresh"} {
 		body := getBody(t, s, path)
 		bar := htmlSection(t, body, `id="actions"`, "</header>")
 		for _, tag := range openTagRE.FindAllString(bar, -1) {
@@ -91,7 +91,7 @@ func TestTooltipsAvoidInternalVocabulary(t *testing.T) {
 		"advanceTip":    advanceTip("build"),
 		"advanceAnyTip": advanceAnyTip,
 		"closeRun":      closeRunTip, "closeCapture": closeCaptureTip,
-		"reopenIdea": reopenIdeaTip, "reopenIntent": reopenIntentTip,
+		"reopenIntent": reopenIntentTip, "editBrief": editBriefTip,
 		"edit": editTip, "docket": docketTip, "undocket": undocketTip,
 	}
 	for k, v := range tips {

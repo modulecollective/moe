@@ -8,12 +8,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
 )
+
+func conversationActionOrigin() *actionorigin.Origin {
+	return &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: strings.Repeat("a", 128)}
+}
 
 func TestConversationRunCrashHelper(t *testing.T) {
 	root := os.Getenv("MOE_RUN_CRASH_ROOT")
@@ -23,18 +28,23 @@ func TestConversationRunCrashHelper(t *testing.T) {
 	t.Setenv("MOE_RUN_CRASH_PID", strconv.Itoa(os.Getpid()))
 	var err error
 	if strings.HasPrefix(os.Getenv("MOE_RUN_CRASH_MODE"), "open") {
-		_, err = OpenWithOrigin(root, "alpha", run.Options{ID: "uncommitted", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Original complete seed\n"}}, promotionOrigin())
+		_, err = OpenWithOrigin(root, "alpha", run.Options{ID: "uncommitted", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Original complete seed\n"}}, conversationActionOrigin())
 	} else {
-		err = markPromotedWithOrigin(root, "alpha", "my-idea", "destination", "", true, promotionOrigin())
+		e := designEdit("", "# Uncommitted brief\n")
+		e.Origin = conversationActionOrigin()
+		err = EditCanvas(root, "alpha", "my-run", e)
 	}
 	t.Fatalf("crash hook did not kill writer: %v", err)
 }
 
 func TestConversationRunDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
-	for _, mode := range []string{"open", "mark", "open-project"} {
+	for _, mode := range []string{"open", "edit", "open-project"} {
 		t.Run(mode, func(t *testing.T) {
-			root := newIdeaBureaucracy(t, "alpha", "my-idea", "# Original idea\n")
-			rel := filepath.Join(run.Dir("alpha", "my-idea"), "run.json")
+			root := newParkedRun(t, "alpha", "my-run", "# Original brief\n")
+			rel := filepath.Join(run.Dir("alpha", "my-run"), "run.json")
+			if mode == "edit" {
+				rel = run.ContentPath("alpha", "my-run", "design")
+			}
 			body, err := os.ReadFile(filepath.Join(root, rel))
 			if err != nil {
 				t.Fatal(err)
@@ -64,15 +74,14 @@ func TestConversationRunDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
 					t.Fatal("uncommitted run reached the checkout", err)
 				}
 			} else {
-				md, err := run.Load(root, "alpha", "my-idea")
-				if err != nil || md.Status != run.StatusInProgress {
-					t.Fatalf("uncommitted mark reached the checkout: %+v %v", md, err)
+				if got := canvasOf(t, root, "my-run", "design"); got != "# Original brief\n" {
+					t.Fatalf("uncommitted edit reached the checkout: %q", got)
 				}
 			}
 			if err := run.Stage(root, "."); err == nil {
 				t.Fatal("generic staging consumed unfinished effect")
 			}
-			candidate, err := run.Load(root, "alpha", "my-idea")
+			candidate, err := run.Load(root, "alpha", "my-run")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,7 +100,7 @@ func TestConversationRunDeathRecoversBeforeOrdinaryWriter(t *testing.T) {
 				if paths := gittest.Output(t, root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"); paths != "projects/alpha/project.json" {
 					t.Fatalf("project commit consumed unfinished run: %s", paths)
 				}
-			} else if _, err := input.Add(root, "alpha", "my-idea", "Ordinary operator note"); err != nil {
+			} else if _, err := input.Add(root, "alpha", "my-run", "Ordinary operator note"); err != nil {
 				t.Fatal(err)
 			}
 			if got := gittest.Output(t, root, "ls-files", "-s", "--", rel); got != beforeIndex {

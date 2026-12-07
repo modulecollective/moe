@@ -47,11 +47,11 @@ func advanceTip(stage string) string {
 const advanceAnyTip = "Approve the current stage as it stands. The run moves on to the next stage the next time it is picked up."
 
 const (
-	closeRunTip     = "Close this run without shipping. Its followups and feedback are still collected."
+	closeRunTip     = "Close this run without shipping."
 	closeCaptureTip = "Close this and take it off the board."
-	reopenIdeaTip   = "Put this closed idea back on the board."
 	reopenIntentTip = "Put this closed intent back on the board. Work linked to it stays linked."
 	editTip         = "Edit the text."
+	editBriefTip    = "Edit the brief. Open while nobody has started on the run."
 	docketTip       = "Put this on the docket: the machine starts docketed work in order."
 	undocketTip     = "Take this off the docket. A ride in flight keeps going."
 )

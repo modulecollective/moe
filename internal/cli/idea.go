@@ -1,307 +1,160 @@
 package cli
 
 import (
-	"errors"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
+	"path"
 	"path/filepath"
+	"sort"
+	"strings"
 
-	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/dash"
-	"github.com/modulecollective/moe/internal/project"
-	"github.com/modulecollective/moe/internal/refusal"
+	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/journal"
+	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/runopen"
+	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// `moe idea` is the backlog surface: a shelf of thoughts-worth-capturing
-// that sit between nothing and a full run. Ideas are just runs in a
-// dedicated single-stage workflow (dash.IdeaWorkflow, dash.IdeaDocID) so
-// the slug namespace, dash bucketing, and trailer conventions are the
-// same as sdlc. Capture stays cheap: `moe idea new` never launches an
-// agent. Refinement is the one door an agent may hold — `moe idea edit
-// --chat` opens an ordinary stage session on the idea's own document
-// (see captureKind.openChat).
-//
-// idea is reached one way — `moe idea <verb>` — same as every other
-// workflow's top-level form. The Workflow registration is a separate
-// concern (run.Load, dash lookup, `--from-idea` resolution all key off
-// it); the operator-facing dispatch table is the top-level Command
-// registered here.
+// The idea workflow is retired: work is captured as an sdlc run whose
+// design canvas holds the brief. It stays registered with no stages, the
+// way chat is, so closed and promoted ideas still load and their pages
+// render. `moe idea convert` turns the ideas still open into sdlc runs in
+// place; once it has been run everywhere, the verb and this group go.
 
 func init() {
-	g := NewCommandGroup("idea", "idea workflow")
-	g.Register(&Command{
-		Name:    "new",
-		Summary: "capture a new idea in $EDITOR",
-		Run:     ideaKind.runNew,
-		Shared:  []sharedOperation{openIdeaOperation},
-	})
-	g.Register(&Command{Shared: []sharedOperation{ideaKind.editOperation()},
-		Name:    "edit",
-		Summary: "refine a captured idea ($EDITOR, or --chat for an agent session)",
-		Run:     ideaKind.runEdit,
-		argKind: argIdea,
-	})
-	g.Register(&Command{Shared: []sharedOperation{closeRunOperation(dash.IdeaWorkflow, "Close idea %s/%s", nil)},
-		Name:    "close",
-		Summary: "close a captured idea without promoting (status → closed)",
-		Run:     runIdeaClose,
-		argKind: argIdea,
-	})
-	g.Register(&Command{Shared: []sharedOperation{ideaKind.listOperation()},
-		Name:    "list",
-		Summary: "list open ideas as <project>/<slug> (--project narrows)",
-		Run:     ideaKind.runList,
-	})
-	g.Register(&Command{Shared: []sharedOperation{canvasReadOperation(dash.IdeaWorkflow, dash.IdeaDocID)},
-		Name:    "cat",
-		Summary: "dump an idea's canvas to stdout",
-		Run:     runCat(dash.IdeaWorkflow, dash.IdeaDocID),
-		argKind: argIdea,
-	})
-	g.Register(&Command{Shared: []sharedOperation{logReadOperation(dash.IdeaWorkflow, dash.IdeaDocID)},
-		Name:    "log",
-		Summary: "render an idea's agent transcript",
-		Run:     runLog(dash.IdeaWorkflow, dash.IdeaDocID),
-		argKind: argIdea,
-	})
-	g.Register(&Command{Shared: []sharedOperation{ideaMoveOperation},
-		Name:    "move",
-		Summary: "re-home an open idea under a different project",
-		Run:     runIdeaMove,
-		argKind: argIdea,
-	})
-	g.Register(&Command{Shared: []sharedOperation{reopenCaptureOperation(dash.IdeaWorkflow)},
-		Name:    "reopen",
-		Summary: "reopen a closed idea, or a promoted idea whose destination was closed",
-		Run:     runIdeaReopen,
-		argKind: argIdea,
+	g := NewCommandGroup(dash.IdeaWorkflow, "retired idea records")
+	g.Register(&Command{CLIOnly: true,
+		Name:    "convert",
+		Summary: "turn every open idea into a parked sdlc run under the same slug (safe to run again)",
+		Run:     runIdeaConvert,
 	})
 	RegisterGroup(g)
-
-	// Register the idea workflow so run.Load, dash lookup, and
-	// --from-idea's wf.Stages() all resolve it. The single stage name
-	// `idea` lives in the DAG without a matching `moe idea idea` verb
-	// — operator-facing verbs (new/edit/close/list/cat) are group
-	// subcommands above. wf.Next reporting "idea" is fine: `edit --chat`
-	// opens the stage session directly and suppresses the chain prompt
-	// (a single-stage workflow has nowhere to chain to).
 	w := NewWorkflow(dash.IdeaWorkflow)
-	w.RegisterStage(dash.IdeaDocID)
+	w.RegisterDoc(dash.IdeaDocID)
 	RegisterWorkflow(w)
 }
 
-// checkChatAgentFlags validates the `--chat` / `--agent` pair the two
-// edit verbs share. `--agent` without `--chat` is a usage error rather
-// than a silent no-op: the editor path spawns no agent, so accepting the
-// flag would be the dead-flag smell the removed idea-chat path had.
-// verb names the caller for the error prefix. Returns 0 to proceed.
-func checkChatAgentFlags(verb string, chat bool, agentOverride string, stderr io.Writer) int {
-	if agentOverride == "" {
-		return 0
-	}
-	if !chat {
-		moePrintf(stderr, "%s: --agent needs --chat; the $EDITOR path launches no agent\n", verb)
-		return 2
-	}
-	if _, err := agent.Get(agentOverride); err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 2
-	}
-	return 0
-}
+// ideaConvertHint is the reason every surface that meets an unconverted
+// open idea gives.
+const ideaConvertHint = "is an open idea from before ideas became runs; run `moe idea convert`"
 
-// runIdeaClose is the entry point for `moe idea close`. Delegates to
-// the shared close handler in close.go; ideas keep the short `Close
-// idea <p>/<r>` subject shape that predates the shared helper (sdlc
-// use `Close <wf> run <p>/<r>` — see design).
-func runIdeaClose(args []string, stdout, stderr io.Writer) int {
-	return runClose(dash.IdeaWorkflow, "Close idea %s/%s", nil, args, stdout, stderr)
-}
-
-// runIdeaMove re-homes an open idea run from <project>/<slug> to
-// <to-project>/<slug>. Slug is unchanged — slugs are project-scoped on
-// disk and keeping it stable means any stored reference (followups
-// notes, prior canvases) doesn't silently break. Refuses on wrong
-// workflow, non-open status, missing destination project, slug
-// collision at destination, or same-project no-op. See design doc
-// move-ideas-between-projects-or-at-capture for rationale.
-func runIdeaMove(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("idea move", flag.ContinueOnError)
+func runIdeaConvert(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("idea convert", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		moePrintf(stderr, "usage: moe idea move <project>/<slug> <to-project>\n")
-	}
-	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
-		return 2
-	}
-	if fs.NArg() != 2 {
-		fs.Usage()
-		return 2
-	}
-	fromProject, slug, err := splitProjectRun(fs.Arg(0))
-	if err != nil {
-		moePrintf(stderr, "idea move: %v\n", err)
-		return 2
-	}
-	toProject := fs.Arg(1)
-
-	root, err := findRoot(stderr)
-	if err != nil {
-		return 1
-	}
-	_, err = moveIdea(root, ideaMoveRequest{fromProject, slug, toProject}, nil, false)
-	if err != nil {
-		if refusal.Is(err) {
-			moePrintf(stderr, "idea: %v\n", err)
-		} else {
-			moePrintf(stderr, "idea: move: %v\n", err)
-		}
-		return 1
-	}
-	moePrintf(stdout, "moved idea %s/%s to %s/%s\n", fromProject, slug, toProject, slug)
-	return 0
-}
-
-// runIdeaReopen flips a closed idea back to in_progress. For promoted
-// ideas, runopen.ReopenIdea preserves the destination-closed guard so
-// reopening cannot create two live owners of the same intent.
-func runIdeaReopen(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("idea reopen", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() {
-		moePrintf(stderr, "usage: moe idea reopen <project>/<slug>\n")
+		moePrintln(stderr, "usage: moe idea convert")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Reopens a closed idea, or a promoted idea whose destination run was")
-		moePrintln(stderr, "closed. A merged destination cannot be reopened this way.")
+		moePrintln(stderr, "Turns every open idea into a parked sdlc run under the same slug: the")
+		moePrintln(stderr, "canvas and its images move to the design document. Safe to run again.")
 	}
-	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 {
+	if fs.NArg() != 0 {
 		fs.Usage()
 		return 2
 	}
-	projectID, slug, err := splitProjectRun(fs.Arg(0))
-	if err != nil {
-		moePrintf(stderr, "idea reopen: %v\n", err)
-		return 2
-	}
-
 	root, err := findRoot(stderr)
 	if err != nil {
 		return 1
 	}
-	if err := requireProject(root, projectID); err != nil {
-		moePrintf(stderr, "%v\n", err)
+	converted, err := convertIdeas(root)
+	for _, key := range converted {
+		moePrintf(stdout, "converted %s\n", key)
+	}
+	if err != nil {
+		moePrintf(stderr, "idea convert: %v\n", err)
 		return 1
 	}
-	if err := requireCleanTree(root); err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
+	if len(converted) == 0 {
+		moePrintln(stdout, "no open ideas to convert")
 	}
+	return 0
+}
 
-	if err := runopen.ReopenIdea(root, projectID, slug); err != nil {
-		if errors.Is(err, run.ErrRunNotFound) {
-			moePrintf(stderr, "idea %s/%s does not exist; run `moe idea list --project %s` to see open ideas\n", projectID, slug, projectID)
-		} else {
-			moePrintf(stderr, "idea: reopen: %v\n", err)
+// convertIdeas converts every open idea in the bureaucracy and returns
+// the converted keys in order. Each idea is its own commit: run.json's
+// workflow becomes sdlc and loses the idea session binding, and the
+// canvas and the images beside it move from documents/idea/ to
+// documents/design/. Transcripts of an earlier chat stay where they are.
+// The slug does not change, so the docket entry, input, intent link and
+// every filing that names the idea keep pointing at it.
+func convertIdeas(root string) ([]string, error) {
+	mds, err := run.Scan(root)
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, md := range mds {
+		if md.Workflow == dash.IdeaWorkflow && md.Status == run.StatusInProgress {
+			keys = append(keys, md.Project+"/"+md.ID)
 		}
-		return 1
 	}
-	moePrintf(stdout, "reopened idea %s/%s\n", projectID, slug)
-	return 0
+	sort.Strings(keys)
+	var done []string
+	for _, key := range keys {
+		projectID, slug, _ := strings.Cut(key, "/")
+		if err := convertIdea(root, projectID, slug); err != nil {
+			return done, fmt.Errorf("%s: %w", key, err)
+		}
+		done = append(done, key)
+	}
+	return done, nil
 }
 
-// requireProject errors if projectID has no project.json on disk.
-func requireProject(root, projectID string) error {
-	if !project.ValidID(projectID) {
-		return refusal.Mark(fmt.Errorf("%q is not a project id", projectID))
-	}
-	rel := filepath.Join("projects", projectID, "project.json")
-	if _, err := os.Stat(filepath.Join(root, rel)); errors.Is(err, os.ErrNotExist) {
-		return refusal.Mark(fmt.Errorf("project %s not registered (%s missing)", projectID, rel))
-	} else if err != nil {
-		return fmt.Errorf("inspect project %s: %w", projectID, err)
-	}
-	return nil
-}
-
-// requireCleanTree errors if the working tree has uncommitted changes.
-func requireCleanTree(root string) error {
-	dirty, err := run.WorkingTreeDirty(root)
-	if err != nil {
+func convertIdea(root, projectID, slug string) error {
+	key := projectID + "/" + slug
+	return repolock.With(root, repolock.Options{Purpose: "idea-convert", Run: key}, func() error {
+		md, err := run.LoadCommitted(root, projectID, slug)
+		if err != nil {
+			return err
+		}
+		if md.Workflow != dash.IdeaWorkflow || md.Status != run.StatusInProgress {
+			return nil
+		}
+		md.Workflow = sdlcWorkflow
+		delete(md.Documents, dash.IdeaDocID)
+		body, err := json.MarshalIndent(md, "", "  ")
+		if err != nil {
+			return err
+		}
+		tr := trailers.Block{Run: slug, Project: projectID, Workflow: sdlcWorkflow}
+		change := journal.Change{
+			Message: fmt.Sprintf("Convert idea %s to an sdlc run\n\n", key) + tr.String(),
+			Files:   map[string][]byte{filepath.Join(run.Dir(projectID, slug), "run.json"): append(body, '\n')},
+			Moves:   map[string]string{},
+		}
+		from := filepath.ToSlash(run.DocDir(projectID, slug, dash.IdeaDocID))
+		to := filepath.ToSlash(run.DocDir(projectID, slug, "design"))
+		out, err := git.Output(root, "ls-tree", "-r", "--name-only", "-z", "HEAD", "--", from+"/")
+		if err != nil {
+			return err
+		}
+		for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+			rest, ok := strings.CutPrefix(p, from+"/")
+			if !ok || !convertMoves(rest) {
+				continue
+			}
+			change.Moves[to+"/"+rest] = p
+		}
+		_, err = journal.Commit(root, change)
 		return err
-	}
-	if dirty {
-		return refusal.Mark(run.ErrDirtyWorkingTree)
-	}
-	return nil
+	})
 }
 
-// captureEditorBody seeds a fresh tempfile (content.md under a
-// prefix-named tempdir outside the bureaucracy tree) with stub, launches
-// $EDITOR/$VISUAL on it, and returns the edited body. Callers gate on an
-// editor being configured before invoking.
-//
-// tmpPath is returned non-empty only when the editor actually ran, i.e.
-// when there may be operator-typed text worth preserving: a failure
-// before the editor pops (tempdir/stub write) cleans up its own scratch
-// dir and returns an empty path, while an editor-launch or read failure
-// returns the live path so the caller can preserve it. code is 0 on
-// success. On success the caller owns tmpPath — it should delete
-// filepath.Dir(tmpPath) once the body is committed, and keep it (naming
-// the path on stderr) if the commit fails, since the multi-minute editor
-// window makes the typed body the recoverable asset.
-func captureEditorBody(prefix, stub string, stderr io.Writer) (body, tmpPath string, code int) {
-	tmpDir, err := os.MkdirTemp("", prefix)
-	if err != nil {
-		moePrintf(stderr, "tempdir: %v\n", err)
-		return "", "", 1
+// convertMoves reports whether a file under an idea's document moves to
+// design: the canvas and the images beside it. A transcript or prompt
+// stays.
+func convertMoves(name string) bool {
+	if name == "content.md" {
+		return true
 	}
-	path := filepath.Join(tmpDir, "content.md")
-	if err := os.WriteFile(path, []byte(stub), 0o644); err != nil {
-		// Nothing typed yet — drop the scratch dir and return no path so
-		// the caller never advertises a "preserved" file holding only the
-		// stub.
-		os.RemoveAll(tmpDir)
-		moePrintf(stderr, "write stub: %v\n", err)
-		return "", "", 1
+	switch strings.ToLower(path.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg":
+		return true
 	}
-	// Past this point the operator may type into the file, so failures
-	// hand the path back for the caller to preserve.
-	if c := launchEditor(path, stderr); c != 0 {
-		return "", path, c
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		moePrintf(stderr, "read edited canvas: %v\n", err)
-		return "", path, 1
-	}
-	return string(b), path, 0
-}
-
-// launchEditor opens path in $VISUAL or $EDITOR with stdio wired to
-// the terminal, so the operator drops straight into editing the file.
-// Callers are expected to have gated on an editor being available —
-// running with neither var set is a programmer error.
-func launchEditor(path string, stderr io.Writer) int {
-	editor := os.Getenv("VISUAL")
-	if editor == "" {
-		editor = os.Getenv("EDITOR")
-	}
-	// $1 (not string interp) keeps paths with spaces/quotes/`;` shell-safe — don't collapse.
-	cmd := exec.Command("sh", "-c", editor+` "$1"`, "sh", path)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		moePrintf(stderr, "editor exited: %v\n", err)
-		return 1
-	}
-	return 0
+	return false
 }

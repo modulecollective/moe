@@ -25,10 +25,9 @@ func TestStageVerbAgentFlagRejectsUnknown(t *testing.T) {
 		{"sdlc design", []string{"sdlc", "design", "--agent=gpt", "moe/x"}},
 		{"sdlc build", []string{"sdlc", "build", "--agent=gpt", "moe/x"}},
 		{"sdlc review", []string{"sdlc", "review", "--agent=gpt", "moe/x"}},
-		// The two edit verbs validate only on the --chat path; without
-		// it, --agent is a usage error before the backend lookup (see
+		// intent edit validates only on the --chat path; without it,
+		// --agent is a usage error before the backend lookup (see
 		// TestEditChatAgentFlagNeedsChat).
-		{"idea edit", []string{"idea", "edit", "--chat", "--agent=gpt", "moe/x"}},
 		{"intent edit", []string{"intent", "edit", "--chat", "--agent=gpt", "moe/x"}},
 	}
 	for _, tc := range cases {
@@ -55,8 +54,9 @@ func TestCaptureVerbsRejectAgentFlagsAsUnknown(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"idea new agent", []string{"idea", "new", "--agent=gpt", "moe/x"}},
-		{"idea new chat", []string{"idea", "new", "--chat", "moe/x"}},
+		// sdlc edit is the brief's $EDITOR door: no agent, no chat.
+		{"sdlc edit agent", []string{"sdlc", "edit", "--agent=gpt", "moe/x"}},
+		{"sdlc edit chat", []string{"sdlc", "edit", "--chat", "moe/x"}},
 		{"intent new agent", []string{"intent", "new", "--agent=gpt", "moe/x"}},
 		{"intent new chat", []string{"intent", "new", "--chat", "moe/x"}},
 	}
@@ -83,7 +83,7 @@ func TestCaptureVerbsRejectAgentFlagsAsUnknown(t *testing.T) {
 // time (exit 2), before any project or run lookup — note the fixture-free
 // invocation.
 func TestEditChatAgentFlagNeedsChat(t *testing.T) {
-	for _, verb := range []string{"idea", "intent"} {
+	for _, verb := range []string{"intent"} {
 		t.Run(verb, func(t *testing.T) {
 			var out, errb bytes.Buffer
 			code := Run([]string{verb, "edit", "--agent=claude", "moe/x"}, &out, &errb)

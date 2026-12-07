@@ -2,7 +2,7 @@
   'use strict';
   // Dragging is the Board's way to change the docket. An entry dragged
   // within the section moves; a row carrying data-docket-add (an active run
-  // not on the docket, or a Backlog idea) dropped on the section is added
+  // not on the docket, or a Backlog run) dropped on the section is added
   // where it lands. Dropping fills the hidden #docket-move form (action,
   // ref, and the entry it now goes before, "" for the end) and submits it.
   // Listeners are delegated on the document, so a live refresh that

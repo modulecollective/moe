@@ -949,7 +949,7 @@ func (s *stageSession) buildPrompt(workRoot string) (string, error) {
 func (s *stageSession) commitStager(workRoot string, runErr error) error {
 	md := s.md
 	// cwd-inversion shape: the agent writes the canvas,
-	// idea canvases and lore at their natural absolute
+	// new run canvases and lore at their natural absolute
 	// bureaucracy paths under the session worktree. No
 	// clone-to-bureaucracy shuttle to run here —
 	// commitTurn reads the same paths the agent just
@@ -981,7 +981,7 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 	// the prompt teaches filing to every stage session, and a failed,
 	// timed-out or interrupted turn still commits and closes, taking an
 	// untracked canvas with its worktree. The canvas refusal runs first,
-	// as commitTurn would, so a refused turn opens no idea and keeps its
+	// as commitTurn would, so a refused turn opens no run and keeps its
 	// dirt.
 	if err := checkTurnCanvas(workRoot, md, s.docID); err != nil {
 		return err
@@ -1011,7 +1011,7 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 	// this turn write?" question is cheap to answer exactly.
 	s.projectDocsTouched = commitTouchedProjectDocs(workRoot, md.Project)
 	// A turn that did not end cleanly exits non-zero before the hygiene
-	// gate, so its findings (an idea it could not open, a misshapen lore
+	// gate, so its findings (a canvas it could not open, a misshapen lore
 	// entry) print here, while its commit is still HEAD.
 	if runErr != nil {
 		reportProjectDocFindings(workRoot, md, s.projectDocsTouched, s.docID, s.stderr)

@@ -62,12 +62,12 @@ func boardBucketRows(now time.Time) []dash.Row {
 		{Project: "alpha", Run: "building", Workflow: "sdlc", Stage: "build", Note: "sdlc:build", Bucket: dash.BucketActiveRuns, When: now},
 		{Project: "alpha", Run: "steady", Bucket: dash.BucketIntents, Note: "Hold the board steady", When: now},
 		{Project: "alpha", Run: "readme", Bucket: dash.BucketChores, Note: "due · README is stale <3>", When: now},
-		{Project: "alpha", Run: "spark", Workflow: "idea", Note: "idea:capture", Bucket: dash.BucketBacklog, When: now},
-		{Project: "alpha", Run: "parent-idea", Workflow: "idea", Note: "idea:capture · spawned → alpha/kid", Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "spark", Workflow: "sdlc", Stage: "design", Note: "sdlc:design", Stopped: true, Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "parent", Workflow: "sdlc", Stage: "design", Note: "sdlc:design · spawned → alpha/kid", Bucket: dash.BucketBacklog, When: now},
 		{Project: "alpha", Run: "landed", Workflow: "sdlc", Note: "sdlc:merged · reopen?", Bucket: dash.BucketCompletedRuns, When: now},
-		{Project: "alpha", Run: "grown", Workflow: "idea", Note: "idea:promoted → alpha/landed", Bucket: dash.BucketCompletedRuns, When: now},
+		{Project: "alpha", Run: "dropped", Workflow: "idea", Note: "idea:closed", Bucket: dash.BucketCompletedRuns, When: now},
 		{Project: "alpha", Run: "talk", Workflow: "chat", Note: "chat:retired · history", Bucket: dash.BucketCompletedRuns, When: now},
-		{Project: "alpha", Run: "kid", Workflow: "sdlc", Note: "sdlc:closed · from alpha/parent-idea", Bucket: dash.BucketCompletedRuns, When: now, Agent: true},
+		{Project: "alpha", Run: "kid", Workflow: "sdlc", Note: "sdlc:closed · from alpha/parent", Bucket: dash.BucketCompletedRuns, When: now, Agent: true},
 	}
 }
 
@@ -83,7 +83,7 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 		row := func(href string) string {
 			return htmlSection(t, body, `class="slug" href="`+href+`">`, "</li>")
 		}
-		hrefs := []string{"/run/alpha/building", "/run/alpha/spark", "/run/alpha/parent-idea", "/run/alpha/landed", "/run/alpha/grown", "/run/alpha/talk", "/run/alpha/kid"}
+		hrefs := []string{"/run/alpha/building", "/run/alpha/spark", "/run/alpha/parent", "/run/alpha/landed", "/run/alpha/dropped", "/run/alpha/talk", "/run/alpha/kid"}
 		for _, href := range hrefs {
 			r := row(href)
 			if n := strings.Count(r, `<span class="status-parts">`); n != 1 || !strings.Contains(r, `<span class="dot `) {
@@ -95,17 +95,18 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 		}
 
 		spark := row("/run/alpha/spark")
-		assertInOrder(t, path+" idea", spark, `<span class="dot dot-idle"></span>`, `<span class="run-stage">idea:capture</span>`, "<time")
+		assertInOrder(t, path+" parked", spark, `<span class="dot dot-idle"></span><span class="status-label">Parked</span>`, `<span class="run-stage">sdlc:design</span>`, "<time")
 		if strings.Contains(spark, `class="note"`) {
-			t.Errorf("%s idea row keeps a note:\n%s", path, spark)
+			t.Errorf("%s parked row keeps a note:\n%s", path, spark)
 		}
-		if p := row("/run/alpha/parent-idea"); !strings.Contains(p, `<span class="note">spawned → <a href="/run/alpha/kid">alpha/kid</a></span>`) {
-			t.Errorf("%s spawning idea lost its lineage link:\n%s", path, p)
+		if p := row("/run/alpha/parent"); !strings.Contains(p, `<span class="note">spawned → <a href="/run/alpha/kid">alpha/kid</a></span>`) {
+			t.Errorf("%s spawning run lost its lineage link:\n%s", path, p)
 		}
 		assertInOrder(t, path+" merged", row("/run/alpha/landed"),
 			`<span class="note">reopen?</span>`, `<span class="dot dot-done"></span><span class="status-label">Closed</span>`, `<span class="run-stage">sdlc:merged</span>`)
-		assertInOrder(t, path+" promoted", row("/run/alpha/grown"),
-			`<span class="note">→ <a href="/run/alpha/landed">alpha/landed</a></span>`, `<span class="dot dot-done"></span><span class="status-label">Closed</span>`, `<span class="run-stage">idea:promoted</span>`)
+		// An old closed idea is a record, and still renders as one.
+		assertInOrder(t, path+" old idea", row("/run/alpha/dropped"),
+			`<span class="dot dot-done"></span><span class="status-label">Closed</span>`, `<span class="run-stage">idea:closed</span>`)
 		assertInOrder(t, path+" chat", row("/run/alpha/talk"),
 			`<span class="note">history</span>`, `<span class="run-stage">chat:retired</span>`)
 		// The finished rows' section is Closed: some were abandoned, not
@@ -116,7 +117,7 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 		// A row's badges sit before its meta column, outside it, so the
 		// columns line up whatever badges a row carries.
 		assertInOrder(t, path+" spawned child", row("/run/alpha/kid"),
-			`<span class="note">from alpha/parent-idea</span>`, `<span class="row-badges"><span class="badge badge-agent"`, `<span class="row-meta">`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:closed</span>`)
+			`<span class="note">from alpha/parent</span>`, `<span class="row-badges"><span class="badge badge-agent"`, `<span class="row-meta">`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:closed</span>`)
 
 		if path != "/projects/alpha" {
 			continue
@@ -303,7 +304,8 @@ func TestRunHeaderMatchesBoardRow(t *testing.T) {
 // A run's status line answers who runs it, whether anything does, and
 // which stage: the owner's running stage wins over the parked one, a
 // running phase under another word folds into the age, and an in-progress
-// run with no owner says Stopped, and an open idea Parked.
+// run with no owner says Stopped, and a Backlog run — one nobody has
+// started, or an open idea awaiting conversion — Parked.
 func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 	now := time.Now()
 	root := t.TempDir()
@@ -314,7 +316,8 @@ func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 		{Project: "alpha", Run: "finishing", Workflow: "sdlc", Stage: "design", RunningDoc: "build", LiveStage: "build", Driver: "operator",
 			Control: "finishing · agent running build 4m ago", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
 		{Project: "alpha", Run: "idle", Workflow: "sdlc", Stage: "design", Stopped: true, Bucket: dash.BucketActiveRuns, When: now.Add(-2 * time.Hour)},
-		{Project: "alpha", Run: "spark", Workflow: "idea", Note: "idea:capture", Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "spark", Workflow: "sdlc", Stage: "design", Note: "sdlc:design", Stopped: true, Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "old", Workflow: "idea", Note: "idea:unconverted · run moe idea convert", Bucket: dash.BucketBacklog, When: now},
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
 		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil },
@@ -334,7 +337,12 @@ func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 	if strings.Contains(idle, "status-who") {
 		t.Errorf("a stopped run names no one running it:\n%s", idle)
 	}
-	if spark := row("spark"); !strings.Contains(spark, `<span class="dot dot-idle"></span><span class="status-label">Parked</span>`) {
-		t.Errorf("an open idea should read Parked:\n%s", spark)
+	for _, run := range []string{"spark", "old"} {
+		if r := row(run); !strings.Contains(r, `<span class="dot dot-idle"></span><span class="status-label">Parked</span>`) {
+			t.Errorf("Backlog row %s should read Parked:\n%s", run, r)
+		}
+	}
+	if r := row("old"); !strings.Contains(r, "moe idea convert") {
+		t.Errorf("an unconverted idea should name the conversion:\n%s", r)
 	}
 }

@@ -11,7 +11,7 @@ import (
 )
 
 func TestConversationOpenExactlyOnceAndArgumentsStayBound(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "seed", "# seed\n")
+	root := newParkedRun(t, "alpha", "seed", "# seed\n")
 	origin := &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: "create"}
 	opts := run.Options{IDBase: "requested", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Requested idea\n\nOriginal instructions.\n"}}
 	first, err := OpenWithOrigin(root, "alpha", opts, origin)
@@ -47,7 +47,7 @@ func TestConversationOpenExactlyOnceAndArgumentsStayBound(t *testing.T) {
 }
 
 func TestConversationOpenLostAcknowledgmentPreservesCommittedRun(t *testing.T) {
-	root := newIdeaBureaucracy(t, "alpha", "seed", "# seed\n")
+	root := newParkedRun(t, "alpha", "seed", "# seed\n")
 	origin := &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: "create"}
 	opts := run.Options{IDBase: "requested", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# Original brief\n"}}
 	before := gittest.HeadSHA(t, root)

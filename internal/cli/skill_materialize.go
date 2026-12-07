@@ -8,7 +8,6 @@ import (
 	"text/template"
 
 	moe "github.com/modulecollective/moe"
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/lore"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -42,11 +41,11 @@ func materializeMoeBureaucracySkill(workRoot, sessionCwd string, md *run.Metadat
 		return fmt.Errorf("skill: parse moe-bureaucracy template: %w", err)
 	}
 	data := struct {
-		IdeaCanvas string
-		Lore       string
+		RunCanvas string
+		Lore      string
 	}{
-		IdeaCanvas: filepath.Join(workRoot, run.ContentPath(md.Project, "<slug>", dash.IdeaDocID)),
-		Lore:       lore.Dir(workRoot),
+		RunCanvas: filepath.Join(workRoot, run.ContentPath(md.Project, "<slug>", filingDoc)),
+		Lore:      lore.Dir(workRoot),
 	}
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, data); err != nil {

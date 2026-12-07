@@ -19,7 +19,7 @@ import (
 )
 
 func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T) {
-	for _, kind := range []string{"note_run", "note_answers", "open_idea", "no_effect"} {
+	for _, kind := range []string{"note_run", "note_answers", "open_run", "no_effect"} {
 		t.Run(kind, func(t *testing.T) {
 			root := conversationContextFixture(t)
 			opts := serveOptions(root, io.Discard, io.Discard)
@@ -34,9 +34,9 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 					t.Fatalf("ping: %+v %v", ping, err)
 				}
 				name = "note_run"
-			case "open_idea":
+			case "open_run":
 				target = "tele/original"
-				args = map[string]string{"project": "tele", "slug": "original", "body": "# Original idea\n\nKeep the original API."}
+				args = map[string]string{"project": "tele", "slug": "original", "brief": "# Original brief\n\nKeep the original API."}
 				wantState, wantRef = "created", target
 			case "no_effect":
 				name, wantState, wantRef = "note_run", "interrupted before effect", ""
@@ -155,17 +155,18 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 				t.Fatal(err)
 			}
 			wantNotes := 1
-			if kind == "open_idea" || kind == "no_effect" {
+			if kind == "open_run" || kind == "no_effect" {
 				wantNotes = 0
 			}
 			if len(f.Notes) != wantNotes {
 				t.Fatalf("effect missing/repeated: %+v", f)
 			}
-			if kind == "open_idea" {
+			if kind == "open_run" {
 				md, err := run.Load(root, "tele", "original")
-				if err != nil || md.PromoteTo != "" || len(md.Documents) != 0 {
+				if err != nil || md.PromoteTo != "" || md.DesignOnly {
 					t.Fatalf("creation implied execution: %+v %v", md, err)
 				}
+				assertParkedDoor(t, root, "tele", "original")
 			}
 			head := gittest.HeadSHA(t, root)
 			third, err := conversation.NewCoordinator(root, conversation.CoordinatorOptions{Catalog: opts.ConversationCatalog, Worker: func(context.Context, conversation.Execution, func(string, any) error) (conversation.WorkerResult, error) {
@@ -188,20 +189,21 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 	}
 }
 
-func TestConversationIdeaScopeAndExactQuestionGuards(t *testing.T) {
+func TestConversationOpenRunScopeAndExactQuestionGuards(t *testing.T) {
 	root := conversationContextFixture(t)
 	opts := serveOptions(root, io.Discard, io.Discard)
 	for _, scope := range []string{"plain"} {
-		a := conversation.Action{Kind: "open_idea", Target: "tele/" + scope, Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": scope, "body": "# Original body"})}
+		a := conversation.Action{Kind: "open_run", Target: "tele/" + scope, Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": scope, "brief": "# Original body"})}
 		origin := &actionorigin.Origin{Conversation: "conversation", Turn: "turn", Message: "message", Action: scope}
 		result, err := testTool(opts.ConversationCatalog, a.Kind).Apply(context.Background(), a, origin)
 		if err != nil || result.State != "created" {
-			t.Fatalf("idea: %+v %v", result, err)
+			t.Fatalf("open_run: %+v %v", result, err)
 		}
 		md, err := run.Load(root, "tele", scope)
-		if err != nil || md.PromoteTo != "" || md.DesignOnly || len(md.Documents) != 0 {
+		if err != nil || md.PromoteTo != "" || md.DesignOnly {
 			t.Fatalf("wrong scope: %+v %v", md, err)
 		}
+		assertParkedDoor(t, root, "tele", scope)
 	}
 	if _, ok := opts.ConversationCatalog.Lookup("answer_run"); ok {
 		t.Fatal("answer_run is still offered: a note answers an open question")

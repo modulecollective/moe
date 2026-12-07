@@ -19,9 +19,9 @@ type Command struct {
 	Summary string
 	Run     func(args []string, stdout, stderr io.Writer) int
 	// Hidden omits the command from usage listings while keeping it
-	// reachable by exact name. Used for stub stages (e.g. the idea
-	// workflow's single stage is load-bearing for Workflow.Next but
-	// isn't an operator-facing verb).
+	// reachable by exact name. Used for stub stages (a single-stage
+	// workflow's stage is load-bearing for Workflow.Next but isn't an
+	// operator-facing verb).
 	Hidden bool
 	// argKind tags this command's first positional with the value
 	// source shell completion should draw from (see completion.go). The

@@ -16,7 +16,7 @@ func TestStaleMutationPostsRefuseSessionRefs(t *testing.T) {
 			root := newGitServeRoot(t)
 			workflow := "sdlc"
 			if action == "capture-close" {
-				workflow = "idea"
+				workflow = "intent"
 			}
 			seedRun(t, root, "alpha", "fix-it", workflow)
 			gittest.Commit(t, root, "seed run")

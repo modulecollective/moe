@@ -30,7 +30,7 @@ func TestProjectStylesheetStageAdmissions(t *testing.T) {
 		{"tele", "design", "sdlc", "", "design"},
 		{"tele", "bound", "sdlc", "claude", "design"},
 		{"tele", "ride", "sdlc", "", "design"},
-		{"tele", "idea", "idea", "", "idea"},
+		{"tele", "aim", "intent", "", "intent"},
 		{"sibling", "design", "sdlc", "", "design"},
 	} {
 		if _, err := run.New(root, tc.project, run.Options{ID: tc.id, Workflow: tc.workflow, Agent: tc.binding, SeedDocs: map[string]string{tc.doc: "# Seed\n"}}); err != nil {
@@ -98,7 +98,7 @@ func TestProjectStylesheetStageAdmissions(t *testing.T) {
 	if md := loadRun(t, root, "tele", "bound"); md.Agent != "claude" {
 		t.Fatalf("saved binding = %q, want claude", md.Agent)
 	}
-	turn("tele/idea", "idea", "codex", "local-x", "", "idea", "edit", "--chat", "tele/idea")
+	turn("tele/aim", "intent", "codex", "local-x", "", "intent", "edit", "--chat", "tele/aim")
 	gittest.WriteAndCommit(t, root, docket.FileName, "tele/ride\n", "docket the ride")
 	turn("tele/ride", "design", "codex", "design-x", blocked, "docket", "ride")
 

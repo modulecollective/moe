@@ -13,13 +13,16 @@ controls, exit codes, and consequences of choosing to bypass it.
 
 ### Re-Entry And Supervision
 
-- `moe run list [--project <id>] [--workflow <name>] [--all]` prints the
-  board's runs as text, for agents and scripts: one line per run,
+- `moe run list [--project <id>] [--workflow <name>] [--backlog | --all]`
+  prints the board's runs as text, for agents and scripts: one line per run,
   `<project>/<slug>`, workflow and note separated by tabs, with no header,
-  colour or ages. It lists active runs newest first; `--all` adds every
-  completed run after them. The notes and filters are the board's own. An
-  unregistered `--project` is an error; an unknown workflow lists nothing.
-  Open ideas and intents have their own `list` verbs.
+  colour or ages. It lists active runs newest first, then the
+  [Backlog](workflows.md#backlog); `--backlog` lists only the Backlog, and
+  `--all` adds every completed run after them. The notes and filters are the
+  board's own. An unregistered `--project` is an error; an unknown workflow
+  lists nothing. Intents have their own `list` verb.
+- `moe run move <project>/<slug> <to-project>` moves a run nobody has started
+  to another registered project under the same slug.
 - `moe run state --project <id>` reads paged board JSON. Use `--offset`
   and `--limit` to page through the rows.
 - `moe run context --project <id> --area source --path README.md` reads a file
@@ -94,8 +97,8 @@ controls, exit codes, and consequences of choosing to bypass it.
   transcript in workflow context. Use `--agent claude|codex` when both backends
   have transcripts for the stage.
 
-Both `cat` and `log` require a stage for `sdlc`. For `idea`,
-`intent` and historical `chat`, the stage defaults to the workflow's document.
+Both `cat` and `log` require a stage for `sdlc`. For `intent` and historical
+`chat` and `idea` records, the stage defaults to the workflow's document.
 Use `<project>/@latest` with either verb to select the run with the most
 recent journal activity in that project and workflow.
 
@@ -129,47 +132,47 @@ recent journal activity in that project and workflow.
 
 ### Workflows
 
-- `moe sdlc new|design|build|review|push|close|shell|reopen|cat|log` drives
-  designed code work.
+- `moe sdlc new|edit|design|build|review|push|close|shell|reopen|cat|log`
+  drives designed code work. `moe sdlc new --seed --park` captures work as a
+  parked run, and `moe sdlc edit` rewrites its brief until someone starts on
+  it; see [Backlog](workflows.md#backlog).
 - `moe chat cat|log` reads historical project chats. See [After An
   Upgrade](#after-an-upgrade) for the retired verbs.
-- `moe idea new|edit|close|list|move|reopen|cat|log` manages backlog notes. Put
-  an idea on the [docket](workflows.md#docket) for automatic pickup, or [promote
-  it by hand](workflows.md#ideas). `moe idea list [--project <id>]` prints open
-  idea references in sorted order. Use `--project` to narrow the list to one
-  project.
+- `moe idea convert` turns open ideas from before ideas became runs into
+  parked sdlc runs; see [After An Upgrade](#after-an-upgrade).
 - `moe intent new|edit|close|reopen|runs|list|cat|log` manages intents:
   standing direction and goals. `runs` lists the work linked to one, and
   `reopen` undoes a close, with links intact. `moe intent list [--project <id>]`
   prints open intents the same way.
 
-### Ideas and lore from a turn
+### New runs and lore from a turn
 
-An agent defers out-of-scope work by writing a new idea canvas in its session
-worktree at `projects/<project>/runs/<slug>/documents/idea/content.md`, with any
-images beside it. `<project>` is any registered project and `<slug>` is one not
-already present under that project's `runs/`. When a turn commits, MoE first
-opens each such canvas as an idea: it writes the idea's `run.json` and makes the
-idea's own open commit, stamped `MoE-From-Run: <project>/<run>` with the source
-run. Every stage session does this: the SDLC stages including push synthesis, CI
-repair, hook-failure turns, and the conversational sessions `moe idea edit
---chat` and `moe intent edit --chat`. A turn that exits non-zero or times out
-still commits, so it opens its ideas too and prints any findings, since the
-hygiene gate does not run after it. A turn refused for a missing or empty canvas
-commits nothing and opens nothing; its session worktree keeps the files. The
-source run's page lists the ideas opened from it, with title, status and link.
-The ideas await [triage](workflows.md#ideas).
+An agent defers out-of-scope work by writing a new run's design canvas in its
+session worktree at `projects/<project>/runs/<slug>/documents/design/content.md`,
+with any images beside it. `<project>` is any registered project and `<slug>`
+is one not already present under that project's `runs/`. When a turn commits,
+MoE first opens each such canvas as a parked sdlc run: it writes the run's
+`run.json` and makes the run's own open commit, stamped
+`MoE-From-Run: <project>/<run>` with the source run. Every stage session does
+this: the SDLC stages including push synthesis, CI repair, hook-failure turns,
+and the conversational session `moe intent edit --chat`. A turn that exits
+non-zero or times out still commits, so it opens its runs too and prints any
+findings, since the hygiene gate does not run after it. A turn refused for a
+missing or empty canvas commits nothing and opens nothing; its session worktree
+keeps the files. The source run's page lists the runs opened from it, with
+title, status and link. They wait in the [Backlog](workflows.md#backlog).
 
 MoE never picks a slug. A canvas it cannot open (an invalid slug, an empty
 file, a project without `project.json`, or a slug already used in history) is
 committed where it sits, unopened. A canvas written into an existing run's
-directory, as a new file or over another idea's canvas, is moved to
-`runs/<slug>.collision/documents/idea/`, with the overwritten canvas restored,
-and committed there unopened. Each one is a finding of the project-document
-gate that also checks knowledge topics and the twin. An interactive turn exits
-non-zero with the findings and the re-run resumes the session; a headless turn
-gets one fix turn with the findings as its prompt, then parks if they survive.
-Once the agent moves or fills the canvas, its next turn opens the idea.
+directory, as a new file or over that run's canvas, is moved to
+`runs/<slug>.collision/documents/design/`, with the overwritten canvas
+restored, and committed there unopened. Each one is a finding of the
+project-document gate that also checks knowledge topics and the twin. An
+interactive turn exits non-zero with the findings and the re-run resumes the
+session; a headless turn gets one fix turn with the findings as its prompt,
+then parks if they survive. Once the agent moves or fills the canvas, its next
+turn opens the run.
 
 Agents add, amend, merge and delete `lore/<slug>.md` entries in place, and the
 files ride the turn commit. An entry has a slug-shaped filename, frontmatter
@@ -257,8 +260,8 @@ report at `/usage`, and a dashboard.
 Every web page shares one side nav: Chat, the Board with a dot while a run is
 [waiting for input](workflows.md#prose-both-directions), projects, lore, usage,
 Recents, and serve's status and clock at the foot, with a search field (`/`
-focuses it) over runs, ideas, intents, chores, projects, lore, knowledge and
-twin docs. **Recents** lists runs and ideas, newest first, and ends in a **Show
+focuses it) over runs, intents, chores, projects, lore, knowledge and twin
+docs. **Recents** lists runs and intents, newest first, and ends in a **Show
 more** link when there are more. Settings sit on the page they govern: the
 agent default and the docket-rides switch on `/serve`, the ship route on each
 project hub. Pages update while visible over one change-signal stream at
@@ -573,8 +576,7 @@ moe completion fish | source
 
 Completion covers verbs and subcommands (`moe sd⇥` → `sdlc`, `moe sdlc ⇥` →
 `design build review …`) and the `<project>/<run>` slug for run-taking verbs
-(`moe sdlc build ⇥`), plus idea slugs (including `--from-idea`) and named
-workspaces. The script itself never changes as commands are added — all the
+(`moe sdlc build ⇥`), plus intent slugs and named workspaces. The script itself never changes as commands are added — all the
 logic lives in `moe` and is best-effort, so completion stays silent outside a
 bureaucracy rather than erroring.
 
@@ -1034,8 +1036,31 @@ when recovery needs that mirror.
 These notes apply only to state or processes left by an older MoE binary.
 
 Docket membership changes made before the journal started recording docket
-trailers have unknown history. An eligible legacy idea or run may be admitted
-by a passing review when its prior removal has no receipt.
+trailers have unknown history. An eligible legacy run may be admitted by a
+passing review when its prior removal has no receipt.
+
+Ideas are runs now. An open idea from before the change shows in the Backlog
+with `unconverted · run moe idea convert`; the docket refuses to add one and
+holds at one that is already its head, each naming the same command. Run it
+once:
+
+```sh
+moe idea convert
+```
+
+It turns every open idea into a parked sdlc run under the same slug, one
+commit each: `run.json` names the sdlc workflow and the canvas and its images
+move from `documents/idea/` to `documents/design/`. The docket entry, operator
+input, intent link and any filing that names the idea keep pointing at it.
+Transcripts of an earlier `idea edit --chat` stay under `documents/idea/`,
+still readable with `moe sdlc log`. Running it again converts nothing. Closed
+and promoted ideas stay as records: closed ones under Closed, promoted ones
+only through their run. `moe idea new`, `edit`, `list`, `move`, `close`,
+`reopen`, `cat` and `log`, `moe sdlc new --from-idea`, the web `/idea/new`
+form and the conversation's `open_idea` and `idea_promote` are gone, with no
+alias: use `moe sdlc new --seed --park`, `moe sdlc edit`,
+`moe run list --backlog`, `moe run move`, `moe sdlc close`, `moe sdlc reopen`,
+`moe sdlc cat` and `moe sdlc log`, `/run/new` and `open_run`.
 
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.
@@ -1104,7 +1129,8 @@ stop serve, remove `.moe/conversation/spool/`, and start it again.
 A `project.json` carrying `mode` still loads; the field is ignored. A project
 the old mode held `paused` now starts nothing because nothing of it is on the
 docket. Ideas tagged for the pulse, including design-only ones, are ordinary
-ideas with ignored tags. Put the ones you want worked on the docket.
+ideas with ignored tags; convert them and put the ones you want worked on the
+docket.
 
 Use `moe sdlc build` for implementation and verification. A run started
 before build existed keeps its code and test canvases readable through
@@ -1145,11 +1171,11 @@ If an older binary crashed mid-write, the next command refuses and names
 `git status`, then remove the file.
 
 Followups, lore and twin notes are no longer filed through `followups.md`,
-`feedback/lore.md` or `feedback/twin.md`; see [Ideas and lore from a
-turn](#ideas-and-lore-from-a-turn). Those files in old runs stay as history and
-nothing reads them, so their unchecked entries are not extracted. Five old runs
-carry some; file any you still want as ideas by hand. `moe sdlc harvest`, `moe
+`feedback/lore.md` or `feedback/twin.md`; see [New runs and lore from a
+turn](#new-runs-and-lore-from-a-turn). Those files in old runs stay as history
+and nothing reads them, so their unchecked entries are not extracted. Five old
+runs carry some; file any you still want as runs by hand. `moe sdlc harvest`, `moe
 idea harvest`, `moe intent harvest` and `moe chat harvest` are gone, with no
-alias. A blocked gate that relied on a linked live owner, with no idea opened
+alias. A blocked gate that relied on a linked live owner, with no run filed
 behind it, no longer resumes on its own when that owner settles: re-drive the
 design, or name the owner on the gate.

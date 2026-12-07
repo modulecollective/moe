@@ -56,7 +56,7 @@
 <header class="topbar">
   <button class="icon-btn" id="nav-open" type="button" aria-controls="nav" aria-expanded="false" aria-label="Open navigation">{{template "icon" "menu"}}</button>
   <a class="wordmark wordmark-full" href="/"><span class="art">▓▒░</span> MINISTRY OF EVERYTHING <span class="art">░▒▓</span></a>
-  <a class="icon-btn topbar-new" href="/idea/new" aria-label="New idea" title="Capture an idea for the backlog.">{{template "icon" "plus"}}</a>
+  <a class="icon-btn topbar-new" href="/run/new" aria-label="New run" title="Open a run for the backlog.">{{template "icon" "plus"}}</a>
 </header>
 <nav class="nav" id="nav" aria-label="Main">
   <div class="nav-head">
@@ -67,11 +67,11 @@
     <form class="nav-search" role="search" method="get" action="/search">
       <label class="sr-only" for="nav-q">Search</label>
       {{template "icon" "search"}}
-      <input id="nav-q" name="q" type="search" placeholder="Search" autocomplete="off" spellcheck="false" value="{{.Query}}" aria-controls="search-pop" title="Search runs, ideas, projects and the library. Press / to focus.">
+      <input id="nav-q" name="q" type="search" placeholder="Search" autocomplete="off" spellcheck="false" value="{{.Query}}" aria-controls="search-pop" title="Search runs, projects and the library. Press / to focus.">
       <div class="search-pop" id="search-pop" role="listbox" hidden></div>
     </form>
     <ul>
-      <li><a class="nav-item nav-new" href="/idea/new"{{if eq .Current "new"}} aria-current="page"{{end}}>{{template "icon" "plus"}}<span class="label">New idea</span></a></li>
+      <li><a class="nav-item nav-new" href="/run/new"{{if eq .Current "new"}} aria-current="page"{{end}}>{{template "icon" "plus"}}<span class="label">New run</span></a></li>
       <li><a class="nav-item" href="/chat"{{if eq .Current "chat"}} aria-current="page"{{end}}>{{template "icon" "chat"}}<span class="label">Chat</span></a></li>
       {{template "nav_board" .}}
       <li><a class="nav-item" href="/projects"{{if .InProjects}} aria-current="page"{{end}}>{{template "icon" "folder"}}<span class="label">Projects</span></a></li>

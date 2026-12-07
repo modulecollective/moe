@@ -11,13 +11,10 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/conversation"
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/runopen"
-	"github.com/modulecollective/moe/internal/trailers"
 )
 
 func decodeConversationAction(raw json.RawMessage, target any) error {
@@ -41,45 +38,6 @@ func qualifiedTarget(projectID, slug string) (string, error) {
 
 var interruptedJournalOperation = conversation.ActionResult{
 	State: "interrupted before effect", Detail: "No matching ordinary journal receipt; no mutation was replayed.",
-}
-
-type openIdeaRequest struct {
-	Project string `json:"project"`
-	Slug    string `json:"slug"`
-	Body    string `json:"body"`
-}
-
-var openIdeaOperation = sharedMutation("open_idea",
-	"Open an ordinary idea on an explicit request. An idea starts nothing; docket_add puts it in the machine's order.",
-	properties{"project": textProperty, "slug": textProperty, "body": textProperty},
-	[]string{"project", "slug", "body"}, func(q openIdeaRequest) (string, error) { return qualifiedTarget(q.Project, q.Slug) },
-	conversationOpenIdea)
-
-func conversationOpenIdea(ctx context.Context, root string, q openIdeaRequest, _ conversation.Action, origin *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {
-	if err := ctx.Err(); err != nil {
-		return conversation.ActionResult{}, err
-	}
-	if strings.TrimSpace(q.Body) == "" {
-		return conversation.ActionResult{}, refusal.Mark(errors.New("idea body is empty"))
-	}
-	opts := run.Options{IDBase: q.Slug, Workflow: dash.IdeaWorkflow, SeedDocs: map[string]string{dash.IdeaDocID: q.Body}, Trailers: trailers.Block{Workflow: dash.IdeaWorkflow}}
-	md, found, err := runopen.FindOpenOrigin(root, q.Project, opts, origin)
-	if err != nil {
-		return conversation.ActionResult{}, err
-	}
-	if !found {
-		if reconcile {
-			return interruptedJournalOperation, nil
-		}
-		if _, err := project.LoadTarget(root, q.Project); err != nil {
-			return conversation.ActionResult{}, err
-		}
-		md, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
-		if err != nil {
-			return conversation.ActionResult{}, err
-		}
-	}
-	return conversation.ActionResult{State: "created", Reference: md.Project + "/" + md.ID, Detail: "Idea creation recorded; no agent was started."}, nil
 }
 
 type runInputRequest struct {

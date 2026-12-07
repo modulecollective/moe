@@ -61,8 +61,8 @@ condition as in scope, defects under that condition block.
 
 Every finding worth writing down gets exactly one disposition: **fixed
 in place** (a `Fixes applied` row), **blocks the gate** (a `Findings`
-row plus `{"status":"blocked"}`), **filed as a followup** (an
-idea canvas plus a `Followups filed` row), or **deliberately
+row plus `{"status":"blocked"}`), **filed as a followup** (a new
+run's canvas plus a `Followups filed` row), or **deliberately
 dropped** (omitted, or named as a drop). A finding left in the report
 with no disposition is itself a defect the gate refuses — "noted, no
 disposition" is not a legal exit.
@@ -109,7 +109,7 @@ ready canvas that leaves `Followups filed` on its placeholder.
 {"status":"blocked"}
 ```
 
-Allowed values: "ready" or "blocked". Use "blocked" for a known correctness, scope, maintainability, or reviewability problem that should stop shipment. When another build round won't clear it, use `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` with a short plain-text reason naming this round's blocker or the operator decision. Non-blocking observations belong in Findings and out-of-scope work worth doing later is filed as an idea. A ready gate may also carry `"serves":"<project>/<intent>"` naming the one open intent this run serves (the harness links the run; you may update that intent's status.md in the same turn) and `"chores":["<name>"]` naming judged chores whose `when` this change satisfies (the harness opens them and appends them to the docket).
+Allowed values: "ready" or "blocked". Use "blocked" for a known correctness, scope, maintainability, or reviewability problem that should stop shipment. When another build round won't clear it, use `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` with a short plain-text reason naming this round's blocker or the operator decision. Non-blocking observations belong in Findings and out-of-scope work worth doing later is filed as a new run. A ready gate may also carry `"serves":"<project>/<intent>"` naming the one open intent this run serves (the harness links the run; you may update that intent's status.md in the same turn) and `"chores":["<name>"]` naming judged chores whose `when` this change satisfies (the harness opens them and appends them to the docket).
 
 ## Findings
 
@@ -129,7 +129,7 @@ Allowed values: "ready" or "blocked". Use "blocked" for a known correctness, sco
 
 ## Followups filed
 
-(agent fills: one row per idea this run opened — `slug` — why it's deferred; or an explicit "None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.")
+(agent fills: one row per run this run filed — `slug` — why it's deferred; or an explicit "None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.")
 ````
 
 When review re-enters after a kickback the canvas comes back as the

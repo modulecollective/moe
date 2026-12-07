@@ -30,15 +30,15 @@ stages to ship its own changes.
 
 ## A Quick Taste
 
-Write the idea down when it occurs to you, then turn it into a run:
+Open a run for the change and write its brief:
 
 ```sh
-moe idea new my-project/add-batch-support              # jot it down
-moe sdlc new --from-idea my-project/add-batch-support  # promote it to a run
+moe sdlc new --seed my-project/add-batch-support
 ```
 
-Promoting the idea offers to start the design stage, where the agent turns
-your note into a plan you can review. When it ends, MoE asks what to do next.
+The brief becomes the design canvas, and MoE offers to start the design
+stage, where the agent turns your note into a plan you can review. When it
+ends, MoE asks what to do next.
 Type `!!` to have the run build, review and ship without you. Type `!` to run
 just the next stage and stop there for a look. The full set of answers is in
 [docs/workflows.md](docs/workflows.md#sdlc).
@@ -51,16 +51,17 @@ overhead becomes the default path. What still costs is coordination: opening
 work, handing context forward, checking progress, writing down the lessons
 that should shape the next run. So coordination is what MoE automates.
 
-To leave an idea for later, capture it and put it on the docket.
+To leave work for later, park a run with its brief and put it on the
+docket.
 
 ```sh
-moe idea new my-project/improve-import-errors
+moe sdlc new --seed --park my-project/improve-import-errors
 moe docket add my-project/improve-import-errors
 ```
 
 Run `moe serve --dynamic` to arm the heartbeat. Every few minutes it checks
-the docket and can start the entry at its top. It can promote a picked idea and
-carry the resulting run through its stages, subject to the run's gates. Plain
+the docket and can start the entry at its top, carrying the run through its
+stages from design, subject to the run's gates. Plain
 `moe serve` opens the web UI with the heartbeat unarmed. See [The
 docket](docs/workflows.md#docket) for order and holds, and [The
 heartbeat](docs/workflows.md#the-heartbeat) for timing and pause.
@@ -129,8 +130,8 @@ moe init
 moe project add <repo-url>
 ```
 
-`moe serve` opens the web UI. Start on the Board for runs, ideas, the docket
-and the controls to steer work. Open a project hub to see its registered
+`moe serve` opens the web UI. Start on the Board for runs, the Backlog, the
+docket and the controls to steer work. Open a project hub to see its registered
 chores. MoE uses `claude` unless you choose otherwise. With only Codex
 installed, run `moe agent codex` once after `moe init`. The [model
 stylesheet](docs/reference.md#model-stylesheet) covers choosing a backend and
@@ -145,7 +146,6 @@ full treatment.
 | Workflow | Stages | Use it for |
 | --- | --- | --- |
 | [`sdlc`](docs/workflows.md#sdlc) | `design` -> `build` -> `review` -> `push` | designed code changes with a ship gate |
-| [`idea`](docs/workflows.md#ideas) | one `idea` canvas, edited through verbs | backlog capture before a full run exists |
 | [`intent`](docs/workflows.md#intents) | one `intent` canvas, edited through verbs | standing direction and goals for a project |
 
 Use the [MoE conversation](docs/workflows.md#moe-conversation) to ask about

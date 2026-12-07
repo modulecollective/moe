@@ -14,9 +14,9 @@ import (
 )
 
 // TestStageDropsTrackedEditOutsideWriteSet: an sdlc design turn whose
-// agent also edits another run's design canvas closes clean. (An edit to
-// another run's idea canvas is moved aside as an unopened filing
-// instead; idea_filing_test.go covers that.) The stray edit is
+// agent also edits another run's run.json closes clean. (An edit to
+// another run's design canvas is moved aside as an unopened filing
+// instead; filing_test.go covers that.) The stray edit is
 // reset after the turn's commit and named on stderr, so the close's
 // rebase never sees a dirty tree and no resolve agent is launched.
 func TestStageDropsTrackedEditOutsideWriteSet(t *testing.T) {
@@ -28,8 +28,8 @@ func TestStageDropsTrackedEditOutsideWriteSet(t *testing.T) {
 	stubEditor(t)
 	suppressNextStagePrompt(t)
 	seedOwner(t, root, "tele", "bystander", "sdlc")
-	ideaRel := run.ContentPath("tele", "bystander", "design")
-	ideaBefore, _ := os.ReadFile(filepath.Join(root, ideaRel))
+	strayRel := filepath.Join(run.Dir("tele", "bystander"), "run.json")
+	strayBefore, _ := os.ReadFile(filepath.Join(root, strayRel))
 
 	fakeClaudeOnPath(t, `#!/bin/sh
 prompt=
@@ -42,7 +42,7 @@ canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the sing
 [ -n "$canvas" ] || exit 1
 wt=${canvas%%/projects/*}
 printf 'design body\n' >> "$canvas"
-printf 'stray\n' >> "$wt/`+ideaRel+`"
+printf 'stray\n' >> "$wt/`+strayRel+`"
 exit 0
 `)
 
@@ -55,14 +55,14 @@ exit 0
 	if code := openSdlcDesign("tele", "strays", true, "", &out, &errb); code != 0 {
 		t.Fatalf("design exit=%d stderr=%s", code, errb.String())
 	}
-	if want := "dropped edit outside this turn's write set: " + ideaRel; !strings.Contains(errb.String(), want) {
+	if want := "dropped edit outside this turn's write set: " + strayRel; !strings.Contains(errb.String(), want) {
 		t.Errorf("stderr lacks %q:\n%s", want, errb.String())
 	}
 	if strings.Contains(errb.String(), "launching an agent") {
 		t.Errorf("a resolve agent was launched:\n%s", errb.String())
 	}
-	if after, _ := os.ReadFile(filepath.Join(root, ideaRel)); !bytes.Equal(after, ideaBefore) {
-		t.Errorf("bystander canvas changed on main: %q", after)
+	if after, _ := os.ReadFile(filepath.Join(root, strayRel)); !bytes.Equal(after, strayBefore) {
+		t.Errorf("bystander run.json changed on main: %q", after)
 	}
 	body, _ := os.ReadFile(filepath.Join(root, run.ContentPath("tele", "strays", "design")))
 	if !strings.Contains(string(body), "design body") {
@@ -85,8 +85,8 @@ func TestRefusedCommitKeepsStrayEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	md := mustLoad(t, root, "tele", "strays")
-	ideaRel := run.ContentPath("tele", "bystander", dash.IdeaDocID)
-	if err := os.WriteFile(filepath.Join(root, ideaRel), []byte("stray\n"), 0o644); err != nil {
+	strayRel := run.ContentPath("tele", "bystander", dash.IdeaDocID)
+	if err := os.WriteFile(filepath.Join(root, strayRel), []byte("stray\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var errb bytes.Buffer
@@ -95,7 +95,7 @@ func TestRefusedCommitKeepsStrayEdits(t *testing.T) {
 	if _, ok := err.(*canvasRefusalError); !ok {
 		t.Fatalf("commitStager = %v, want a canvas refusal", err)
 	}
-	if st := gittest.Output(t, root, "status", "--porcelain", "--", ideaRel); !strings.Contains(st, ideaRel) {
+	if st := gittest.Output(t, root, "status", "--porcelain", "--", strayRel); !strings.Contains(st, strayRel) {
 		t.Errorf("refused turn dropped the stray edit; status %q", st)
 	}
 	if strings.Contains(errb.String(), "dropped edit") {

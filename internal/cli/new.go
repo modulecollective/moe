@@ -31,33 +31,19 @@ func newRunCommand(workflowName string) *Command {
 }
 
 // runNew is the shared creator behind every workflow's `new` facade.
-// It parses --from-idea, loads the bureaucracy root, writes the run,
-// commits it, and prints the first stage's invocation so the operator
-// can move straight into work. The workflow is baked in via the caller
-// — there is no --workflow flag here, because the workflow is implicit
-// in which workflow the operator typed (`moe sdlc new` vs `moe idea new`).
+// It loads the bureaucracy root, writes the run, commits it, and prints
+// the first stage's invocation so the operator can move straight into
+// work. The workflow is baked in via the caller — there is no
+// --workflow flag here, because the workflow is implicit in which
+// workflow the operator typed (`moe sdlc new` vs `moe chore new`).
 //
-// Positional shape:
-//   - Normal:        `<project>/<slug>` — operator-typed slug, collisions
-//     fail loud with a free-suggestion in the error.
-//   - --from-idea:   no positional      — the run reference is on the
-//     flag value (`--from-idea=<project>/<slug>`); the new run's slug
-//     is derived from the idea's filename via IDBase, date-suffixed on
-//     collision so two promotes of the same idea read as "same topic,
-//     opened on date X".
-//
-// --from-idea=<project>/<slug> promotes an idea run into a fresh run
-// in the target workflow: the idea's canvas seeds the new run's
-// first-stage doc, and the idea run's status is bumped to
-// StatusPromoted with a MoE-Promoted-To trailer so the original is
-// still greppable and the dash can tell "handed off" from "dropped".
-// The new run carries a reciprocal MoE-Idea trailer on its open
-// commit. Two commits total — not one, since the status bump lives
-// on its own.
+// The one positional is `<project>/<slug>`: the operator-typed slug,
+// which is used as typed. A taken slug fails loud with the next free one
+// suggested. `--seed --park` is capture: a run with a brief and nothing
+// started, which is what Backlog holds.
 func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(workflowName+" new", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fromIdea := fs.String("from-idea", "", "promote an open idea run (by `<project>/<slug>`) into a new run, seeding the first-stage doc from its canvas")
 	// --workspace binds an sdlc run to the named workspace as its working
 	// tree (claim taken at first stage attach — sdlc design). The flag
 	// parses on every workflow's shared `new` facade and we reject it for
@@ -72,26 +58,23 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	//
 	// --ship / --chain are the same consent ladder the stage verbs
 	// carry, mapping to `!!` / `!!!`. Opening a run and riding it is one
-	// intent an operator has in one breath — "promote this idea and ride
-	// the chain" — and the flag path used to stop at `!!`, so that intent
+	// intent an operator has in one breath — "open this and ride the
+	// chain" — and the flag path used to stop at `!!`, so that intent
 	// wasn't sayable in one command even though the interactive open
 	// prompt has always offered the whole ladder.
 	//
 	// --seed composes with any tail; --park and the cascade flags are
 	// opposite tails (mutually exclusive), and the cascade flags are
-	// mutually exclusive with each other; --seed and --from-idea are
-	// mutually exclusive (both claim the first-stage seed).
+	// mutually exclusive with each other.
 	park := fs.Bool("park", false, "open the run and stop: print the next-stage hint instead of prompting to run it")
-	seed := fs.Bool("seed", false, "pop $EDITOR on a stub and open the run with the edited body as its first-stage seed (mutually exclusive with --from-idea)")
+	seed := fs.Bool("seed", false, "pop $EDITOR on a stub and open the run with the edited body as its first-stage seed")
 	ship := fs.Bool("ship", false, "open the run and cascade every stage headless to the ship (the flag twin of !! at the chain prompt; mutually exclusive with --park)")
 	fs.Usage = func() {
 		if workflowName == sdlcWorkflow {
 			moePrintf(stderr, "usage: moe %s new [--workspace <project>/<name>] [--agent <name>] [--seed] [--park|--ship] <project>/<slug>\n", workflowName)
-			moePrintf(stderr, "       moe %s new [--workspace <project>/<name>] [--agent <name>] [--park|--ship] --from-idea <project>/<slug>\n", workflowName)
 			fs.PrintDefaults()
 		} else {
 			moePrintf(stderr, "usage: moe %s new [--agent <name>] [--seed] [--park] <project>/<slug>\n", workflowName)
-			moePrintf(stderr, "       moe %s new [--agent <name>] [--park] --from-idea <project>/<slug>\n", workflowName)
 			public := flag.NewFlagSet(fs.Name(), flag.ContinueOnError)
 			public.SetOutput(stderr)
 			fs.VisitAll(func(f *flag.Flag) {
@@ -110,10 +93,6 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	if *ship {
 		cascade = "!!"
 	}
-	if *seed && *fromIdea != "" {
-		moePrintf(stderr, "%s new: --seed and --from-idea are mutually exclusive (both seed the first stage)\n", workflowName)
-		return 2
-	}
 	// Preflight the mint tail before the open commit: --park/--ship are
 	// opposite tails, and --ship hands off to the same cascade path the
 	// `!!` chain answer takes — a workflow that doesn't cascade
@@ -123,12 +102,7 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	if code := preflightMintTail(workflowName+" new", workflowName, *park, cascade, stderr); code != 0 {
 		return code
 	}
-	if *fromIdea != "" {
-		if fs.NArg() != 0 {
-			fs.Usage()
-			return 2
-		}
-	} else if fs.NArg() != 1 {
+	if fs.NArg() != 1 {
 		fs.Usage()
 		return 2
 	}
@@ -146,33 +120,14 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	// Single identifier shape across modes: `<project>/<slug>`. With
-	// --from-idea the slug names the source idea (the new run's own
-	// slug is derived via IDBase below); without it, the slug is the
-	// operator-typed name of the new run.
-	var project, slug string
-	if *fromIdea != "" {
-		p, s, err := splitProjectRun(*fromIdea)
-		if err != nil {
-			moePrintf(stderr, "%s new: --from-idea: %v\n", workflowName, err)
-			return 2
-		}
-		project = p
-		// Rewrite the flag value to the bare idea slug — runopen.Promote
-		// wants the bare slug (it composes the SubjectFrom, MoE-Idea
-		// trailer, and IDBase from it).
-		*fromIdea = s
-	} else {
-		p, s, err := splitProjectRun(fs.Arg(0))
-		if err != nil {
-			moePrintf(stderr, "%s new: %v\n", workflowName, err)
-			return 2
-		}
-		if canonical := run.Slugify(s); canonical != s {
-			moePrintf(stderr, "%s new: slug must match [a-z0-9-]+ (lowercase kebab), got %q\n", workflowName, s)
-			return 2
-		}
-		project, slug = p, s
+	project, slug, err := splitProjectRun(fs.Arg(0))
+	if err != nil {
+		moePrintf(stderr, "%s new: %v\n", workflowName, err)
+		return 2
+	}
+	if canonical := run.Slugify(slug); canonical != slug {
+		moePrintf(stderr, "%s new: slug must match [a-z0-9-]+ (lowercase kebab), got %q\n", workflowName, slug)
+		return 2
 	}
 
 	// Sanity check against the workflow registry. The facade's caller
@@ -205,69 +160,40 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 		*workspaceName = name
 	}
 
-	var md *run.Metadata
-	if *fromIdea != "" {
-		stages := wf.Stages()
-		if len(stages) == 0 {
-			moePrintf(stderr, "workflow %q has no stages to seed from --from-idea\n", workflowName)
-			return 1
-		}
-		promoted, err := runopen.Promote(root, project, *fromIdea, runopen.PromoteOptions{
-			Workflow:    workflowName,
-			FirstStage:  stages[0],
-			Workspace:   *workspaceName,
-			Agent:       *agentOverride,
-			DocketRides: operatorCascades(workflowName),
-		}, stdout, stderr)
-		if err != nil {
-			moePrintf(stderr, "%v\n", err)
-			return 1
-		}
-		md = promoted.Run
-		moePrintf(stdout, "opened run %s/%s\n", md.Project, md.ID)
-		if promoted.MarkErr != nil {
-			moePrintf(stderr, "warning: could not mark idea %s/%s promoted: %v\n", project, *fromIdea, promoted.MarkErr)
-			// The new run is already open; surface the warning but
-			// don't fail the command, since the idea->run transition
-			// is still greppable via the new run's MoE-Idea trailer.
-		}
-	} else {
-		openOpts := run.Options{
-			ID:        slug,
-			Workflow:  workflowName,
-			Workspace: *workspaceName,
-			Agent:     *agentOverride,
-		}
-		// seedTmpPath is non-empty once --seed's editor capture has left a
-		// tempfile worth preserving; keepSeedTmp defers its cleanup so a
-		// late runopen.Open failure keeps the operator's typed seed.
-		var seedTmpPath string
-		keepSeedTmp := false
-		if *seed {
-			code := seedFirstStage(root, wf, project, slug, &openOpts, &seedTmpPath, stderr)
-			if code != 0 {
-				return code
-			}
-			defer func() {
-				if !keepSeedTmp {
-					os.RemoveAll(filepath.Dir(seedTmpPath))
-				}
-			}()
-		}
-		m, err := runopen.Open(root, project, openOpts)
-		if err != nil {
-			if seedTmpPath != "" {
-				keepSeedTmp = true
-				moePrintf(stderr, "%s new: %v\n", workflowName, err)
-				moePrintf(stderr, "%s new: your edited seed is preserved at %s\n", workflowName, seedTmpPath)
-				return 1
-			}
-			moePrintf(stderr, "%v\n", err)
-			return 1
-		}
-		md = m
-		moePrintf(stdout, "opened run %s/%s\n", md.Project, md.ID)
+	openOpts := run.Options{
+		ID:        slug,
+		Workflow:  workflowName,
+		Workspace: *workspaceName,
+		Agent:     *agentOverride,
 	}
+	// seedTmpPath is non-empty once --seed's editor capture has left a
+	// tempfile worth preserving; keepSeedTmp defers its cleanup so a
+	// late runopen.Open failure keeps the operator's typed seed.
+	var seedTmpPath string
+	keepSeedTmp := false
+	if *seed {
+		code := seedFirstStage(root, wf, project, slug, &openOpts, &seedTmpPath, stderr)
+		if code != 0 {
+			return code
+		}
+		defer func() {
+			if !keepSeedTmp {
+				os.RemoveAll(filepath.Dir(seedTmpPath))
+			}
+		}()
+	}
+	md, err := runopen.Open(root, project, openOpts)
+	if err != nil {
+		if seedTmpPath != "" {
+			keepSeedTmp = true
+			moePrintf(stderr, "%s new: %v\n", workflowName, err)
+			moePrintf(stderr, "%s new: your edited seed is preserved at %s\n", workflowName, seedTmpPath)
+			return 1
+		}
+		moePrintf(stderr, "%v\n", err)
+		return 1
+	}
+	moePrintf(stdout, "opened run %s/%s\n", md.Project, md.ID)
 
 	// The shared mint tail: --park prints the next-stage hint and stops,
 	// --ship cascades headless to the ship (`!!` from the first pending
@@ -277,12 +203,11 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 }
 
 // seedFirstStage runs --seed's editor capture and, on success, wires the
-// edited body into opts.SeedDocs under the workflow's first stage — the
-// same SeedDocs mechanism `--from-idea`'s promote uses. It gates on an
-// editor being configured, pre-flights the slug so a collision fails
-// before the editor pops (not after the operator types into a tempfile
-// we'd throw away), pops $EDITOR on a `# slug` stub, and refuses to mint
-// anything when the operator leaves the stub unchanged.
+// edited body into opts.SeedDocs under the workflow's first stage. It
+// gates on an editor being configured, pre-flights the slug so a
+// collision fails before the editor pops (not after the operator types
+// into a tempfile we'd throw away), pops $EDITOR on a `# slug` stub, and
+// refuses to mint anything when the operator leaves the stub unchanged.
 //
 // *tmpPath is set to the capture tempfile so the caller can preserve it
 // (and name its path) if the later open commit fails — the multi-minute
@@ -292,10 +217,8 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 // unchanged-stub abort) and returns a nonzero exit code; the caller just
 // bubbles it up.
 //
-// The unchanged-stub abort deliberately diverges from `idea new`, which
-// happily captures a bare heading: an idea is cheap to capture and cheap
-// to close, but an accidental sdlc run is a dashboard entry that needs an
-// explicit close, so a no-op edit should mint nothing.
+// An unchanged stub mints nothing: a run that is only a heading is an
+// accidental Backlog row that needs an explicit close.
 func seedFirstStage(root string, wf *Workflow, project, slug string, opts *run.Options, tmpPath *string, stderr io.Writer) int {
 	if os.Getenv("VISUAL") == "" && os.Getenv("EDITOR") == "" {
 		moePrintf(stderr, "%s new: set $EDITOR or $VISUAL — --seed needs an editor\n", wf.Name)

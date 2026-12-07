@@ -2,7 +2,7 @@
 <header class="page-head"><div class="page-head-row"><div class="page-title"><h1>Search</h1>{{if .Query}}<p class="status-line">{{.Total}} result{{if ne .Total 1}}s{{end}} for “{{.Query}}”</p>{{end}}</div></div></header>
 <div class="search-page">
 <form method="get" action="/search" role="search"><label class="sr-only" for="search-q">Search</label><input class="field" id="search-q" type="search" name="q" value="{{.Query}}" placeholder="Search"><button class="btn primary" type="submit">Search</button></form>
-{{if not .Query}}<p class="empty">Search runs, ideas, intents, chores, projects, lore, knowledge and twin docs by name or title.</p>
+{{if not .Query}}<p class="empty">Search runs, intents, chores, projects, lore, knowledge and twin docs by name or title.</p>
 {{else if not .Groups}}<p class="empty">Nothing matches</p>
 {{else}}{{range .Groups}}<section>
   <div class="section-head"><h2>{{.Kind}}<span class="n">{{len .Hits}}</span></h2></div>

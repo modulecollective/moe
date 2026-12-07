@@ -77,26 +77,16 @@ func TestQuotaDeferralCommitsNothingStaged(t *testing.T) {
 	}
 }
 
-// An idea with a live run of the same slug base beside it is declined by
-// the promote; the walk holds it, and another entry is the pick.
-func TestIdeaWithALiveRunBesideItIsHeld(t *testing.T) {
+// An open idea from before ideas became runs holds the docket at the head,
+// with a reason that names the command that converts it.
+func TestUnconvertedIdeaHoldsTheDocket(t *testing.T) {
 	root := walkBoard(t)
 	seedIdea(t, root, "beta", "spark")
-	if _, err := run.New(root, "beta", run.Options{ID: "spark-2026-12-01", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# spark\n"}}); err != nil {
-		t.Fatal(err)
-	}
-	docketRuns(t, root, "beta/spark", "moe/a")
-	if _, code := promoteDocketIdea(root, parseEntries(t, "beta/spark\n")[0], io.Discard, io.Discard); code != 0 {
-		t.Fatalf("decline exit %d", code)
-	}
-	if md := mustLoad(t, root, "beta", "spark"); md.Status != run.StatusInProgress {
-		t.Fatalf("the declined idea is %s", md.Status)
-	}
 	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "beta/spark\nmoe/a\n"), nil)
 	if w.Picked() != nil || w.Items[0].State != docketHeld || w.Items[1].State != docketQueued {
-		t.Fatalf("a declined idea at the head should stop the docket: %+v", w.Items)
+		t.Fatalf("an unconverted idea at the head should stop the docket: %+v", w.Items)
 	}
-	if !strings.Contains(w.Items[0].Reason, "has a live run beside the idea") {
+	if !strings.Contains(w.Items[0].Reason, "moe idea convert") {
 		t.Fatalf("idea reason %q", w.Items[0].Reason)
 	}
 }

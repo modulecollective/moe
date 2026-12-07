@@ -65,8 +65,8 @@ func readJournalWriterState(t *testing.T, root, rel string) journalWriterState {
 // target through internal/journal: an edit Git cannot see is refused by the
 // journal itself, and HEAD, index and checkout are unchanged.
 func TestJournalWritersRefuseUnsettledTargets(t *testing.T) {
-	const ideaJSON = "projects/tele/runs/capture/run.json"
-	ideaCanvas := run.ContentPath("tele", "capture", "idea")
+	const captureJSON = "projects/tele/runs/capture/run.json"
+	briefCanvas := run.ContentPath("tele", "capture", "design")
 	type writer struct {
 		name, target string
 		plant        func(t *testing.T, root string)
@@ -105,9 +105,9 @@ func TestJournalWritersRefuseUnsettledTargets(t *testing.T) {
 			},
 		},
 		{
-			name: "idea move", target: ideaJSON,
-			cli: []string{"idea", "move", "tele/capture", "beta"}, kind: "idea_move", ref: "tele/capture",
-			args: func(*testing.T, string) any { return ideaMoveRequest{"tele", "capture", "beta"} },
+			name: "run move", target: captureJSON,
+			cli: []string{"run", "move", "tele/capture", "beta"}, kind: "run_move", ref: "tele/capture",
+			args: func(*testing.T, string) any { return runMoveRequest{"tele", "capture", "beta"} },
 		},
 		{
 			name: "run open", target: ".gitattributes",
@@ -117,22 +117,17 @@ func TestJournalWritersRefuseUnsettledTargets(t *testing.T) {
 				gittest.Run(t, root, "config", "filter.up.clean", "tr a-z A-Z")
 				gittest.WriteAndCommit(t, root, ".gitattributes", "projects/tele/runs/fresh/** filter=up\n", "Filter fresh runs")
 			},
-			cli: []string{"idea", "new", "tele/fresh"}, kind: "open_idea", ref: "tele/fresh",
+			cli: []string{"sdlc", "new", "--seed", "--park", "tele/fresh"}, kind: "open_run", ref: "tele/fresh",
 			args: func(*testing.T, string) any {
-				return openIdeaRequest{Project: "tele", Slug: "fresh", Body: "# Fresh\n"}
+				return parkedRunRequest{Project: "tele", Slug: "fresh", Brief: "# Fresh\n"}
 			},
 		},
 		{
-			name: "capture edit", target: ideaCanvas,
-			cli: []string{"idea", "edit", "tele/capture"}, kind: "idea_edit", ref: "tele/capture",
+			name: "brief edit", target: briefCanvas,
+			cli: []string{"sdlc", "edit", "tele/capture"}, kind: "sdlc_edit", ref: "tele/capture",
 			args: func(*testing.T, string) any {
-				return captureEditRequest{"tele", "capture", documentRevision([]byte("# Capture idea\n")), "# Rewritten\n"}
+				return captureEditRequest{"tele", "capture", documentRevision([]byte("# Capture brief\n")), "# Rewritten\n"}
 			},
-		},
-		{
-			name: "promote mark", target: ideaJSON,
-			cli: []string{"sdlc", "new", "--park", "--from-idea=tele/capture"}, kind: "idea_promote", ref: "tele/capture",
-			args: func(*testing.T, string) any { return runTargetRequest{"tele", "capture"} },
 		},
 	}
 	for _, w := range writers {
@@ -143,7 +138,7 @@ func TestJournalWritersRefuseUnsettledTargets(t *testing.T) {
 				t.Setenv("VISUAL", "")
 				t.Setenv("EDITOR", "sh -c 'printf \"# Edited\\n\" >> \"$1\"' editor")
 				trailerstest.SeedProject(t, root, "beta")
-				if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Capture idea\n"}}); err != nil {
+				if _, err := runopen.Open(root, "tele", parkedRunOptions("capture", "# Capture brief\n")); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := input.Add(root, "tele", "capture", "first note"); err != nil {

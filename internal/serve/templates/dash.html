@@ -6,7 +6,7 @@
       {{template "board_status" .}}
     </div>
     <div class="action-bar board-actions" id="actions">
-      <a class="btn primary" data-slot="new-idea" href="/idea/new" title="Capture an idea for the backlog.">New idea</a>
+      <a class="btn primary" data-slot="new-run" href="/run/new" title="Open a run for the backlog. Nothing starts until you start it or docket it.">New run</a>
     </div>
   </div>
 </header>
@@ -17,14 +17,14 @@
 {{define "board_sections"}}
 {{if or .Active (not .Docket)}}{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}{{end}}
 {{with .Docket}}{{template "docketsection" .}}{{end}}
-{{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "No ideas waiting")}}
+{{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "Nothing waiting")}}
 {{template "completedsection" .Completed}}
 {{template "completedjs"}}
 {{end}}
 {{define "dash.html:live"}}{{with .Page}}{{template "board_status" .}}
 {{if or .Active (not .Docket)}}{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}{{end}}
 {{with .Docket}}{{template "docketsection" .}}{{end}}
-{{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "No ideas waiting")}}
+{{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "Nothing waiting")}}
 {{template "completedsection" .Completed}}{{end}}{{end}}
 {{define "docketsection"}}<section id="docket" data-live>
   <div class="section-head"><h2>Docket{{if .Entries}}<span class="n">{{len .Entries}}</span>{{end}}</h2></div>

@@ -55,8 +55,8 @@ func runSDLCReopen(args []string, stdout, stderr io.Writer) int {
 	park := fs.Bool("park", false, "open the run and stop: print the next-stage hint instead of prompting to run it")
 	// The consent ladder, same pair the stage verbs and `new` carry
 	// (`!!` / `!!!`). A reopened run mints seeded at design; the
-	// rungs ride it from there, exactly as `new --from-idea --chain`
-	// does for a promoted idea. Mutually exclusive with each other and --park.
+	// rungs ride it from there, exactly as `new --ship` does for a new
+	// run. Mutually exclusive with each other and --park.
 	ship := fs.Bool("ship", false, "open the run and cascade every stage headless to the ship (the flag twin of !! at the chain prompt; mutually exclusive with --park)")
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe sdlc reopen [--workspace <project>/<name> | --no-workspace] [--agent <name> | --no-agent] [--park|--ship] <project>/<slug>")

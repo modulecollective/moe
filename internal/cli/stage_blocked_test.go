@@ -193,6 +193,8 @@ func TestStageBlockedBoardAndWeb(t *testing.T) {
 	if code := runRunList(nil, &out, &errb); code != 0 {
 		t.Fatalf("run list %d: %s", code, &errb)
 	}
+	// A design worked and left blocked with no session is a Backlog row;
+	// it keeps the stage mark and the waiting input in view.
 	if !strings.Contains(out.String(), "sdlc:design") || strings.Count(out.String(), "[blocked]") != 1 || !strings.Contains(out.String(), "· input") {
 		t.Fatalf("run list: %s", &out)
 	}

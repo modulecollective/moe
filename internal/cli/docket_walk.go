@@ -36,8 +36,6 @@ type docketItem struct {
 	// state but next.
 	State  string
 	Reason string
-	// Idea says the entry names an open idea, promoted when picked.
-	Idea bool
 	// Repair says the entry is a pushed run whose PR a CI repair would
 	// follow up.
 	Repair          bool
@@ -77,11 +75,8 @@ func (w docketWalk) Summary() string {
 		switch it.State {
 		case docketNext:
 			kind := "ride"
-			switch {
-			case it.Repair:
+			if it.Repair {
 				kind = "CI repair"
-			case it.Idea:
-				kind = "promote and ride"
 			}
 			return fmt.Sprintf("next: %s (%s)", it.Entry.Key(), kind)
 		case docketRiding:
@@ -111,7 +106,6 @@ func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) dock
 			continue
 		}
 		md := sc.byKey[e.Key()]
-		it.Idea = md.Workflow == dash.IdeaWorkflow
 		it.Repair = md.Status == run.StatusPushed
 		if head != "" {
 			it.State, it.Reason = docketQueued, "waits behind "+head
@@ -132,10 +126,9 @@ func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (sta
 	key := md.Project + "/" + md.ID
 	switch {
 	case md.Workflow == dash.IdeaWorkflow:
-		if hold := ideaDocketHold(sc, md); hold != "" {
-			return docketHeld, hold, false
-		}
-		return docketNext, "", false
+		// An open idea from before ideas became runs holds the docket
+		// until it is converted, so nothing below it starts.
+		return docketHeld, ideaConvertHint, false
 	case md.Status == run.StatusPushed:
 		p, ok := repairEvidence(prs, key)
 		if !ok {
@@ -161,30 +154,12 @@ func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (sta
 	return docketNext, "", false
 }
 
-// ideaDocketHold is why a docketed idea cannot be promoted and ridden.
-func ideaDocketHold(sc *boardScan, md *run.Metadata) string {
-	if md.Status != run.StatusInProgress {
-		return "is a " + md.Status + " idea — starting nothing"
-	}
-	if hold := openPRHold(sc, md); hold != "" {
-		return hold
-	}
-	if hold := quotaWaitHold(sc, md); hold != "" {
-		return hold
-	}
-	// promoteDocketIdea declines beside a live run of the same slug base;
-	// the walk says so rather than pick the idea again every tick.
-	if len(liveRunsMatching(sc.mds, md.Project, md.ID)) != 1 {
-		return "has a live run beside the idea — promote or close it by hand"
-	}
-	return ""
-}
-
 // docketLeaves says why an entry has left the docket, or "" while it
-// stays: its run merged or closed, or its idea was closed or promoted. An
-// entry naming nothing on the board leaves too: the run was removed. The
-// commit that ends a run or idea already takes its entry with it, so this
-// is the backstop for an entry that commit missed.
+// stays: its run merged or closed, or it names an idea that was closed or
+// promoted before ideas became runs. An entry naming nothing on the board
+// leaves too: the run was removed. The commit that ends a run already
+// takes its entry with it, so this is the backstop for an entry that
+// commit missed.
 func docketLeaves(sc *boardScan, e docket.Entry) string {
 	md := sc.byKey[e.Key()]
 	if md == nil {

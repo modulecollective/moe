@@ -6,46 +6,30 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 
+	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 )
 
-// captureKind is what tells the two capture workflows apart in the verbs
-// they share — new, edit, list, the edit --chat session, scan and load.
-// The plumbing is identical; only the workflow, the document and the
-// operator-facing words differ. Verbs one kind has and the other doesn't
-// (idea move/reopen) stay in that kind's file.
+// captureKind is the intent workflow's verbs — new, edit, list, the
+// edit --chat session, scan and load — kept as one value so the
+// operator-facing words sit beside the workflow and document they name.
 type captureKind struct {
 	workflow string
 	docID    string
-	noun     string // "idea": usage lines, errors, list hints
-	captured string // past tense `new` prints: "captured idea p/s"
+	noun     string // "intent": usage lines, errors, list hints
+	captured string // past tense `new` prints: "parked intent p/s"
 	refine   string // the --chat flag's verb: "refine in an interactive …"
-	refined  string // past tense `edit` prints: "refined idea p/s"
+	refined  string // past tense `edit` prints: "sharpened intent p/s"
 	kickoff  string // first user message of an edit --chat session
-}
-
-var ideaKind = captureKind{
-	workflow: dash.IdeaWorkflow,
-	docID:    dash.IdeaDocID,
-	noun:     "idea",
-	captured: "captured",
-	refine:   "refine",
-	refined:  "refined",
-	// It has to do two jobs the fragment can't: say that *this* turn was
-	// opened by an operator who wants to talk (so the agent asks before
-	// editing rather than rewriting on sight), and re-assert the shelf
-	// boundary at the point of action.
-	kickoff: "The operator just opened this idea to refine it. Read the " +
-		"canvas first, then ask what they want to sharpen — one question, and wait for " +
-		"their answer before you edit. Keep it a shelf note: sharper framing, a concrete " +
-		"example, a smaller scope. Not a design.",
 }
 
 var intentKind = captureKind{
@@ -55,8 +39,8 @@ var intentKind = captureKind{
 	captured: "parked",
 	refine:   "sharpen",
 	refined:  "sharpened",
-	// Where the idea kickoff guards against a design pass, this one guards
-	// against authorship: the agent asks, then types what it heard.
+	// The kickoff guards against authorship: the agent asks, then types
+	// what it heard.
 	kickoff: "The operator just opened this intent to sharpen it. Read " +
 		"the canvas first, then ask what they want to change — one question, and wait for " +
 		"their answer before you edit. The direction is theirs: write what they say, ask " +
@@ -231,7 +215,7 @@ func (k captureKind) runEdit(args []string, stdout, stderr io.Writer) int {
 		}
 		return code
 	}
-	err = runopen.EditCaptureWithOrigin(root, projectID, slug, k.workflow, documentRevision(previous), body, nil, false)
+	err = runopen.EditCanvas(root, projectID, slug, runopen.Edit{Workflow: k.workflow, Revision: documentRevision(previous), Body: body})
 	if err == nil || errors.Is(err, run.ErrNothingToCommit) {
 		os.RemoveAll(filepath.Dir(temp))
 	}
@@ -248,25 +232,23 @@ func (k captureKind) runEdit(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// openChat is the Go-level seam behind `moe idea edit --chat` and `moe
-// intent edit --chat`: an ordinary interactive stage session on the
-// capture's own document. Riding runStageSession (rather than the
-// run-less bespoke path this feature had before `ditch-idea-chat` removed
-// it) is the whole point — the session id lands in run.json's
-// `documents.<doc>.session` and resumes on the next `--chat`, which is
-// what gives `moe idea log` / `moe intent log` a transcript to render.
+// openChat is the Go-level seam behind `moe intent edit --chat`: an
+// ordinary interactive stage session on the capture's own document.
+// Riding runStageSession is the whole point — the session id lands in
+// run.json's `documents.<doc>.session` and resumes on the next `--chat`,
+// which is what gives `moe intent log` a transcript to render.
 //
 // Two knobs beyond the defaults:
 //
-//   - NeedsSandbox stays false. A capture is a shelf note or a few lines
-//     of direction; sharpening it doesn't verify claims about code.
-//   - SkipNextStage is always on. Both are single-stage workflows with
+//   - NeedsSandbox stays false. An intent is a few lines of direction;
+//     sharpening it doesn't verify claims about code.
+//   - SkipNextStage is always on. It is a single-stage workflow with
 //     no successor, so the only post-turn prompt available is the close
 //     nudge — wrong for an entry the operator is still deciding about.
 //     Session exit drops them back to the shell.
 //
-// For intents the agent is the pen, not the author: the fragment and the
-// kickoff both cast it as scribe (see intent.go's package comment).
+// The agent is the pen, not the author: the fragment and the kickoff
+// both cast it as scribe (see intent.go's package comment).
 //
 // Interactive-only: there is no headless parameter and no oneshot.md
 // fragment, because nothing cascades into a capture.
@@ -350,4 +332,113 @@ func (k captureKind) loadRun(root, projectID, slug string) (*run.Metadata, error
 		return nil, refusal.Mark(fmt.Errorf("run %s/%s is a %s run, not an %s", projectID, slug, md.Workflow, k.noun))
 	}
 	return md, nil
+}
+
+// checkChatAgentFlags validates intent edit's `--chat` / `--agent` pair.
+// `--agent` without `--chat` is a usage error rather than a silent
+// no-op: the editor path spawns no agent, so accepting the flag would
+// be a dead flag.
+// verb names the caller for the error prefix. Returns 0 to proceed.
+func checkChatAgentFlags(verb string, chat bool, agentOverride string, stderr io.Writer) int {
+	if agentOverride == "" {
+		return 0
+	}
+	if !chat {
+		moePrintf(stderr, "%s: --agent needs --chat; the $EDITOR path launches no agent\n", verb)
+		return 2
+	}
+	if _, err := agent.Get(agentOverride); err != nil {
+		moePrintf(stderr, "%v\n", err)
+		return 2
+	}
+	return 0
+}
+
+// requireProject errors if projectID has no project.json on disk.
+func requireProject(root, projectID string) error {
+	if !project.ValidID(projectID) {
+		return refusal.Mark(fmt.Errorf("%q is not a project id", projectID))
+	}
+	rel := filepath.Join("projects", projectID, "project.json")
+	if _, err := os.Stat(filepath.Join(root, rel)); errors.Is(err, os.ErrNotExist) {
+		return refusal.Mark(fmt.Errorf("project %s not registered (%s missing)", projectID, rel))
+	} else if err != nil {
+		return fmt.Errorf("inspect project %s: %w", projectID, err)
+	}
+	return nil
+}
+
+// requireCleanTree errors if the working tree has uncommitted changes.
+func requireCleanTree(root string) error {
+	dirty, err := run.WorkingTreeDirty(root)
+	if err != nil {
+		return err
+	}
+	if dirty {
+		return refusal.Mark(run.ErrDirtyWorkingTree)
+	}
+	return nil
+}
+
+// captureEditorBody seeds a fresh tempfile (content.md under a
+// prefix-named tempdir outside the bureaucracy tree) with stub, launches
+// $EDITOR/$VISUAL on it, and returns the edited body. Callers gate on an
+// editor being configured before invoking.
+//
+// tmpPath is returned non-empty only when the editor actually ran, i.e.
+// when there may be operator-typed text worth preserving: a failure
+// before the editor pops (tempdir/stub write) cleans up its own scratch
+// dir and returns an empty path, while an editor-launch or read failure
+// returns the live path so the caller can preserve it. code is 0 on
+// success. On success the caller owns tmpPath — it should delete
+// filepath.Dir(tmpPath) once the body is committed, and keep it (naming
+// the path on stderr) if the commit fails, since the multi-minute editor
+// window makes the typed body the recoverable asset.
+func captureEditorBody(prefix, stub string, stderr io.Writer) (body, tmpPath string, code int) {
+	tmpDir, err := os.MkdirTemp("", prefix)
+	if err != nil {
+		moePrintf(stderr, "tempdir: %v\n", err)
+		return "", "", 1
+	}
+	path := filepath.Join(tmpDir, "content.md")
+	if err := os.WriteFile(path, []byte(stub), 0o644); err != nil {
+		// Nothing typed yet — drop the scratch dir and return no path so
+		// the caller never advertises a "preserved" file holding only the
+		// stub.
+		os.RemoveAll(tmpDir)
+		moePrintf(stderr, "write stub: %v\n", err)
+		return "", "", 1
+	}
+	// Past this point the operator may type into the file, so failures
+	// hand the path back for the caller to preserve.
+	if c := launchEditor(path, stderr); c != 0 {
+		return "", path, c
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		moePrintf(stderr, "read edited canvas: %v\n", err)
+		return "", path, 1
+	}
+	return string(b), path, 0
+}
+
+// launchEditor opens path in $VISUAL or $EDITOR with stdio wired to
+// the terminal, so the operator drops straight into editing the file.
+// Callers are expected to have gated on an editor being available —
+// running with neither var set is a programmer error.
+func launchEditor(path string, stderr io.Writer) int {
+	editor := os.Getenv("VISUAL")
+	if editor == "" {
+		editor = os.Getenv("EDITOR")
+	}
+	// $1 (not string interp) keeps paths with spaces/quotes/`;` shell-safe — don't collapse.
+	cmd := exec.Command("sh", "-c", editor+` "$1"`, "sh", path)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		moePrintf(stderr, "editor exited: %v\n", err)
+		return 1
+	}
+	return 0
 }

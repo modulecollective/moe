@@ -107,16 +107,16 @@ type Block struct {
 	// alone. The heartbeat merges only this commit.
 	PRHead string
 	// CIRepair is the JSON claim for a bounded same-PR CI repair.
-	CIRepair      string
-	CIRepairPark  string
-	QuotaRetry    string
-	Merged        string
-	Closed        string
-	PromotedTo    string
-	FromRun       string
-	Idea          string
-	IdeaMovedFrom string
-	ReopenOf      string
+	CIRepair     string
+	CIRepairPark string
+	QuotaRetry   string
+	Merged       string
+	Closed       string
+	PromotedTo   string
+	FromRun      string
+	Idea         string
+	MovedFrom    string
+	ReopenOf     string
 	// SpawnedBy carries the qualified "<project>/<slug>" of the run that
 	// machine-opened this run. Qualified so the edge can name a foreign spawner for
 	// cross-project coordination. The general run-lineage edge, mirrored
@@ -199,7 +199,7 @@ func (b Block) String() string {
 	write(&sb, "MoE-Promoted-To", b.PromotedTo)
 	write(&sb, "MoE-From-Run", b.FromRun)
 	write(&sb, "MoE-Idea", b.Idea)
-	write(&sb, "MoE-Idea-Moved-From", b.IdeaMovedFrom)
+	write(&sb, "MoE-Moved-From", b.MovedFrom)
 	write(&sb, "MoE-Reopen-Of", b.ReopenOf)
 	write(&sb, "MoE-Spawned-By", b.SpawnedBy)
 	write(&sb, "MoE-Consent", b.Consent)

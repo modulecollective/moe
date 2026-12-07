@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
@@ -150,8 +149,9 @@ func TestDocketIsTheAdmission(t *testing.T) {
 	}
 }
 
-// Entries leave when their run merges or closes, when their idea closes or
-// is promoted, and when they name nothing. A pushed, unmerged run
+// Entries leave when their run merges or closes, when they name an old idea
+// that closed or was promoted, and when they name nothing; an unconverted
+// open idea stays. A pushed, unmerged run
 // stays, and as the head it holds the docket until its PR merges.
 func TestDocketEntriesLeave(t *testing.T) {
 	root := walkBoard(t)
@@ -392,45 +392,35 @@ func TestDocketQuotaWaitHoldsTheDocket(t *testing.T) {
 	}
 }
 
-// A picked idea is promoted and its entry rewritten to the new run in the
-// promote's own commit; removing an unpicked idea entry leaves the idea
-// open.
-func TestDocketPromotesAPickedIdea(t *testing.T) {
+// A docketed run nobody has started rides from design under its own slug:
+// the entry is not rewritten and no successor run is opened.
+func TestDocketRidesAParkedRunFromDesign(t *testing.T) {
 	root, stages, _ := kickFixture(t)
-	seedIdea(t, root, "moe", "spark")
-	seedIdea(t, root, "moe", "later")
-	docketRuns(t, root, "moe/spark", "moe/later")
+	if _, err := run.New(root, "moe", parkedRunOptions("spark", "# spark\n\nThe brief.\n")); err != nil {
+		t.Fatal(err)
+	}
+	docketRuns(t, root, "moe/spark")
+	before, _ := docket.Read(root)
 	if code := docketRide(root, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("ride exit %d", code)
 	}
-	idea := mustLoad(t, root, "moe", "spark")
-	if idea.Status != run.StatusPromoted {
-		t.Fatalf("idea status %s", idea.Status)
+	if got := kickStages(*stages); len(got) == 0 || got[0] != "spark:design" {
+		t.Fatalf("rode %v, want spark:design", got)
 	}
-	doc, _ := docket.Read(root)
-	if len(doc.Entries) != 2 || doc.Entries[0].Project != "moe" || doc.Entries[0].Slug == "spark" {
-		t.Fatalf("entry not rewritten to the run: %q", doc.Body)
+	if doc, _ := docket.Read(root); string(doc.Body) != string(before.Body) {
+		t.Fatalf("the entry was rewritten: %q", doc.Body)
 	}
-	promoted := mustLoad(t, root, "moe", doc.Entries[0].Slug)
-	if promoted.Workflow != "sdlc" || promoted.PromoteTo != "" || promoted.DesignOnly {
-		t.Fatalf("promoted run %+v", promoted)
-	}
-	if got := gittest.Output(t, root, "log", "-1", "--format=%s", "--", docket.FileName); !strings.Contains(strings.ToLower(got), "promote") {
-		t.Fatalf("the rewrite is not the promote's commit: %q", got)
-	}
-	promotion := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
-	assertDocketTrailers(t, root, promotion, "MoE-Docket-Added: moe/"+promoted.ID, "MoE-Docket-Removed: moe/spark")
-	if got := kickStages(*stages); len(got) == 0 || got[0] != promoted.ID+":design" {
-		t.Fatalf("rode %v", got)
-	}
-
-	if _, err := docketWrite(root, doc.Hash, "Docket: remove", trailers.Block{}, func(cur []docket.Entry) ([]docket.Entry, error) {
-		return docketRemove(cur, "moe/later")
-	}); err != nil {
+	mds, err := run.Scan(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if later := mustLoad(t, root, "moe", "later"); later.Status != run.StatusInProgress || later.Workflow != dash.IdeaWorkflow {
-		t.Fatalf("removed idea entry changed the idea: %+v", later)
+	for _, md := range mds {
+		if md.Project == "moe" && md.ID != "spark" && strings.HasPrefix(md.ID, "spark") {
+			t.Fatalf("the ride opened a successor %s", md.ID)
+		}
+	}
+	if md := mustLoad(t, root, "moe", "spark"); md.Workflow != sdlcWorkflow || md.Status != run.StatusInProgress {
+		t.Fatalf("spark = %+v", md)
 	}
 }
 

@@ -16,7 +16,6 @@ import (
 	"github.com/modulecollective/moe/internal/push"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/sync"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -24,11 +23,11 @@ import (
 // A red default branch puts its own fix at the top of the docket. Each tick
 // the heartbeat reads, for every project with a docket entry or a run merged
 // in the last day, the CI verdict on the default branch's head commit. A
-// failed workflow files one idea and places it first, so the project's other
-// entries wait behind it while other projects carry on. A branch that turns
-// green before the idea is picked takes the entry off and closes the idea.
+// failed workflow files one fix run and places it first, so the project's
+// other entries wait behind it while other projects carry on. A branch that
+// turns green before the fix is started takes the entry off and closes it.
 
-// redFixBase is the slug base of a red-branch fix idea.
+// redFixBase is the slug base of a red-branch fix run.
 const redFixBase = "fix-red-default-branch"
 
 // redWatchAfterMerge is how long a project stays watched after one of its
@@ -155,10 +154,11 @@ func (g *heartbeatGate) watchDefaultBranches(sc *boardScan, projects []*project.
 	}
 }
 
-// fileRedFix files one fix idea for a red head and places it at the top of
-// the docket. Nothing is filed while an idea or run with the slug base is
-// open in the project — a parked fix holds its project until the operator
-// acts — and nothing is filed for a head an earlier fix already named.
+// fileRedFix files one fix run for a red head, parked with the failure as
+// its design brief, and places it at the top of the docket. Nothing is
+// filed while a run with the slug base is open in the project — a parked
+// fix holds its project until the operator acts — and nothing is filed
+// for a head an earlier fix already named.
 func (g *heartbeatGate) fileRedFix(sc *boardScan, pj *project.Metadata, v branchVerdict, log io.Writer) {
 	for _, md := range sc.mds {
 		if md.Project != pj.ID || !slugBaseMatches([]string{md.ID}, redFixBase) {
@@ -167,7 +167,7 @@ func (g *heartbeatGate) fileRedFix(sc *boardScan, pj *project.Metadata, v branch
 		if md.Status == run.StatusInProgress || md.Status == run.StatusPushed {
 			return
 		}
-		if md.Workflow == dash.IdeaWorkflow && redFixNamesHead(g.root, md, v.Head) {
+		if redFixNamesHead(g.root, md, v.Head) {
 			return
 		}
 	}
@@ -176,8 +176,8 @@ func (g *heartbeatGate) fileRedFix(sc *boardScan, pj *project.Metadata, v branch
 	err := g.withRepo(repolock.Options{Purpose: "red-branch-fix", Run: pj.ID + "/" + redFixBase}, func() error {
 		md, err := run.New(g.root, pj.ID, run.Options{
 			IDBase:     redFixBase,
-			Workflow:   dash.IdeaWorkflow,
-			SeedDocs:   map[string]string{dash.IdeaDocID: body},
+			Workflow:   sdlcWorkflow,
+			SeedDocs:   map[string]string{"design": body},
 			Trailers:   trailers.Block{Consent: rideDynamic.String()},
 			AllowDirty: true,
 		})
@@ -203,14 +203,18 @@ func (g *heartbeatGate) fileRedFix(sc *boardScan, pj *project.Metadata, v branch
 		pj.DefaultBranch, git.ShortSHA(v.Head), pj.ID, filed)
 }
 
-// clearRedFix takes a green branch's open, docketed fix ideas off the
-// docket and closes them. A fix already promoted is a run, and stays; an
-// idea the operator took off the docket is theirs, and stays open.
+// clearRedFix takes a green branch's docketed fix runs that nothing has
+// started off the docket and closes them through the sdlc close path. A
+// fix whose design has a turn or an open session stays; a fix the
+// operator took off the docket is theirs, and stays open.
 func (g *heartbeatGate) clearRedFix(sc *boardScan, doc docket.Doc, projectID string, log io.Writer) {
 	for _, e := range doc.Entries {
 		md := sc.byKey[e.Key()]
-		if e.Project != projectID || md == nil || md.Workflow != dash.IdeaWorkflow ||
+		if e.Project != projectID || md == nil || md.Workflow != sdlcWorkflow ||
 			md.Status != run.StatusInProgress || !slugBaseMatches([]string{md.ID}, redFixBase) {
+			continue
+		}
+		if sha, _, err := run.LatestWorkTurnSHA(g.root, md.Project, md.ID, "design"); err != nil || sha != "" || openSessionStage(g.root, md) != "" {
 			continue
 		}
 		key := e.Key()
@@ -221,10 +225,8 @@ func (g *heartbeatGate) clearRedFix(sc *boardScan, doc docket.Doc, projectID str
 			continue
 		}
 		err := g.gated(func() error {
-			return runopen.CloseCaptureWith(g.root, md.Project, md.ID, runopen.CloseOptions{
-				Why:     "The default branch turned green before the fix was picked.",
-				Consent: rideDynamic.String(),
-			})
+			return closeRunInProcess(g.root, sdlcWorkflow, sdlcCloseSubject+"\n\nThe default branch turned green before the fix was picked.",
+				releaseWorkspaceCleanup, md.Project, md.ID, io.Discard, log, trailers.Block{Consent: rideDynamic.String()})
 		})
 		if err != nil {
 			fmt.Fprintf(log, "heartbeat: close %s: %v\n", key, err)
@@ -234,14 +236,19 @@ func (g *heartbeatGate) clearRedFix(sc *boardScan, doc docket.Doc, projectID str
 	}
 }
 
-// redFixNamesHead reports whether a fix idea's canvas names head: the
-// record that keeps a head from being filed twice, across restarts.
+// redFixNamesHead reports whether a fix's brief names head: the record
+// that keeps a head from being filed twice, across restarts. A fix filed
+// before fixes were runs kept its brief in the idea document.
 func redFixNamesHead(root string, md *run.Metadata, head string) bool {
-	body, err := os.ReadFile(root + "/" + run.ContentPath(md.Project, md.ID, dash.IdeaDocID))
+	doc := "design"
+	if md.Workflow == dash.IdeaWorkflow {
+		doc = dash.IdeaDocID
+	}
+	body, err := os.ReadFile(root + "/" + run.ContentPath(md.Project, md.ID, doc))
 	return err == nil && strings.Contains(string(body), head)
 }
 
-// redFixBody is the fix idea's canvas: what failed, where, on which head.
+// redFixBody is the fix run's brief: what failed, where, on which head.
 func redFixBody(pj *project.Metadata, v branchVerdict) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Fix the red %s branch\n\n", pj.DefaultBranch)

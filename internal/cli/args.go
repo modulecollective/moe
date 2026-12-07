@@ -37,8 +37,8 @@ func splitProjectRun(s string) (proj, run string, err error) {
 // reorderFlags moves flag-looking tokens ("-x", "--x", "--x=y") to the
 // front of the slice, preserving original order within each group. The
 // Go stdlib `flag` package stops parsing at the first non-flag token,
-// so `moe sdlc new moe --from-idea=x` would otherwise treat
-// `--from-idea=x` as a positional title. Commands that call
+// so `moe sdlc new moe/x --park` would otherwise treat `--park` as a
+// second positional. Commands that call
 // fs.Parse(reorderFlags(fs, args)) tolerate flags placed anywhere in
 // the arg list.
 //

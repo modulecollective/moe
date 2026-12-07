@@ -18,7 +18,7 @@ question to ask, not text to write.
   this workflow carry only the title, that paragraph and the
   canvas path; the rest of the file is on disk.
 - **A direction, not a task list.** A discrete piece of work belongs on
-  the backlog as an idea.
+  the backlog as a run.
 - **Falsifiable enough to close.** It says what would end it.
 - **No status.** The canvas is the operator's whole. Where the intent
   stands lives in `status.md` beside it, and review keeps that file;

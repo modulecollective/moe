@@ -19,12 +19,11 @@ import (
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
 // The docket is what the machine may start: the operator's ordered list of
-// runs and ideas (internal/docket). These verbs read and write it; `moe
+// runs (internal/docket). These verbs read and write it; `moe
 // docket ride` is the clock's one start and the operator's way to run the
 // clock's step by hand.
 
@@ -40,8 +39,7 @@ func init() {
 }
 
 // checkDocketEntry is the reference check every writer shares: the entry
-// names an in-progress or pushed run of a workflow the machine can ride, or
-// an open idea.
+// names an in-progress or pushed run of a workflow the machine can ride.
 func checkDocketEntry(root string) func(docket.Entry) error {
 	return func(e docket.Entry) error {
 		if err := requireProject(root, e.Project); err != nil {
@@ -50,7 +48,7 @@ func checkDocketEntry(root string) func(docket.Entry) error {
 		md, err := run.Load(root, e.Project, e.Slug)
 		if err != nil {
 			if errors.Is(err, run.ErrRunNotFound) {
-				return docket.Refuse(e, "names no run or idea")
+				return docket.Refuse(e, "names no run")
 			}
 			return err
 		}
@@ -63,10 +61,8 @@ func checkDocketRun(e docket.Entry, md *run.Metadata) error {
 		return docket.Refuse(e, "run identity does not match")
 	}
 	switch {
-	case md.Workflow == dash.IdeaWorkflow:
-		if md.Status != run.StatusInProgress {
-			return docket.Refuse(e, "is a %s idea", md.Status)
-		}
+	case md.Workflow == dash.IdeaWorkflow && md.Status == run.StatusInProgress:
+		return docket.Refuse(e, "%s", ideaConvertHint)
 	case !operatorCascades(md.Workflow):
 		return docket.Refuse(e, "is a run of the %s workflow, which the machine does not ride", md.Workflow)
 	case md.Status != run.StatusInProgress && md.Status != run.StatusPushed:
@@ -152,14 +148,14 @@ var docketListOperation = sharedRead("", "List the docket: what the machine may 
 		return readDocketView(root, io.Discard)
 	})
 
-var docketAddOperation = sharedMutation("", "Add an exact run or open idea to the docket on an explicit request, or move an existing entry. before places it ahead of the named entry; without it a new entry goes last and an existing one keeps its place.",
+var docketAddOperation = sharedMutation("", "Add an exact run to the docket on an explicit request, or move an existing entry. before places it ahead of the named entry; without it a new entry goes last and an existing one keeps its place.",
 	properties{"project": textProperty, "run": textProperty, "before": textProperty}, []string{"project", "run"},
 	func(q docketEntryRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(_ context.Context, root string, q docketEntryRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 		return conversationDocketWrite(root, "add", q, a, origin, recovering)
 	})
 
-var docketRmOperation = sharedMutation("", "Remove an exact entry from the docket on an explicit request. A ride in flight keeps going; an idea stays in the backlog.",
+var docketRmOperation = sharedMutation("", "Remove an exact entry from the docket on an explicit request. A ride in flight keeps going; a run nobody has started goes back to the backlog.",
 	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
 	func(q docketEntryRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(_ context.Context, root string, q docketEntryRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
@@ -277,7 +273,7 @@ func runDocketAdd(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe docket add <project>/<slug> [--before <project>/<slug>]")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Appends a run or an open idea to the docket, or places it before another")
+		moePrintln(stderr, "Appends a run to the docket, or places it before another")
 		moePrintln(stderr, "entry. An entry already on the docket keeps its place without --before.")
 		fs.PrintDefaults()
 	}
@@ -340,7 +336,7 @@ const docketEditStub = `# One entry per line: <project>/<slug>
 `
 
 // docketEditBuffer is the text `moe docket edit` opens: the stub, the
-// docket's entries, then every run and open idea not on it as commented-out
+// docket's entries, then every run not on it as commented-out
 // lines, so moving work on is deleting a "# " and moving it off is
 // commenting a line out.
 func docketEditBuffer(root string, doc docket.Doc) string {
@@ -367,9 +363,9 @@ type docketCandidateGroup struct {
 }
 
 // docketCandidates lists what checkDocketEntry would accept and the docket
-// does not hold, grouped: runs in progress, pushed runs, open ideas.
+// does not hold, grouped: runs in progress, pushed runs.
 func docketCandidates(root string, entries []docket.Entry) []docketCandidateGroup {
-	groups := []docketCandidateGroup{{label: "runs in progress"}, {label: "pushed runs"}, {label: "open ideas"}}
+	groups := []docketCandidateGroup{{label: "runs in progress"}, {label: "pushed runs"}}
 	mds, err := run.Scan(root)
 	if err != nil {
 		return nil
@@ -385,10 +381,6 @@ func docketCandidates(root string, entries []docket.Entry) []docketCandidateGrou
 			continue
 		}
 		switch {
-		case md.Workflow == dash.IdeaWorkflow:
-			if md.Status == run.StatusInProgress {
-				groups[2].refs = append(groups[2].refs, key)
-			}
 		case !operatorCascades(md.Workflow):
 		case md.Status == run.StatusPushed:
 			groups[1].refs = append(groups[1].refs, key)
@@ -529,13 +521,6 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 		moePrintf(stderr, "docket: following up %s's PR\n", key)
 		return combineRideExit(0, kickCIRepair(root, key, prs, stdout, stderr))
 	}
-	if pick.Idea {
-		id, code := promoteDocketIdea(root, pick.Entry, stdout, stderr)
-		if id == "" {
-			return code
-		}
-		key = pick.Entry.Project + "/" + id
-	}
 	return rideDocketEntry(root, key, stdout, stderr)
 }
 
@@ -628,42 +613,6 @@ func dropLeftEntries(write docketWriter, w docketWalk, stderr io.Writer) error {
 	return write("Docket: drop "+strings.Join(names, ", "), func(cur []docket.Entry) []docket.Entry {
 		return slices.DeleteFunc(cur, func(e docket.Entry) bool { return gone[e.Key()] })
 	})
-}
-
-// promoteDocketIdea promotes a picked idea through the ordinary promote path,
-// whose mark commit hands its entry to the new run. It
-// returns the new run id, or "" and the exit code when nothing was promoted.
-func promoteDocketIdea(root string, e docket.Entry, stdout, stderr io.Writer) (string, int) {
-	matches, err := matchingLiveRuns(root, e.Project, e.Slug)
-	if err != nil {
-		moePrintf(stderr, "docket: %s: %v\n", e.Key(), err)
-		return "", 1
-	}
-	if len(matches) != 1 {
-		moePrintf(stderr, "docket: %s has a live run beside the idea — promote or close it by hand\n", e.Key())
-		return "", 0
-	}
-	wf, err := LookupWorkflow(sdlcWorkflow)
-	if err != nil {
-		moePrintf(stderr, "docket: %v\n", err)
-		return "", 1
-	}
-	promoted, err := runopen.Promote(root, e.Project, e.Slug, runopen.PromoteOptions{
-		Workflow:    sdlcWorkflow,
-		FirstStage:  wf.Stages()[0],
-		Consent:     walkConsent(),
-		DocketRides: operatorCascades(sdlcWorkflow),
-	}, stdout, stderr)
-	if err != nil {
-		moePrintf(stderr, "docket: promote %s: %v\n", e.Key(), err)
-		return "", 1
-	}
-	if promoted.MarkErr != nil {
-		moePrintf(stderr, "docket: promoted %s to %s/%s but could not mark the idea: %v\n", e.Key(), e.Project, promoted.Run.ID, promoted.MarkErr)
-		return "", 1
-	}
-	moePrintf(stderr, "docket: promoted %s to %s/%s\n", e.Key(), e.Project, promoted.Run.ID)
-	return promoted.Run.ID, 0
 }
 
 // rideDocketEntry re-asks the floor against the board as it stands now and

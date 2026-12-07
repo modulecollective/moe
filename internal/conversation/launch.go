@@ -34,6 +34,11 @@ const (
 
 var ErrLaunchSpent = errors.New("conversation: launch already claimed or dispatched")
 
+// launchSources are the start_run sources a recorded launch may carry.
+// "idea" was retired when ideas became runs; a launch recorded before
+// then still reads.
+var launchSources = []string{"new", "run", "idea"}
+
 // Launch separates durable intent, the host's acknowledgment and actual child
 // admission. Its append-only evidence survives the reply and server that asked
 // for it. Neither a host receipt nor a run's existence is model admission.
@@ -161,7 +166,7 @@ func (l Launch) validateRequest(projectID, runID string) error {
 	if err := decode(l.Action.Arguments, &q); err != nil {
 		return err
 	}
-	if q.Scope != l.Scope || q.Project != projectID || !run.ValidID(q.Slug) || l.Action.Target != q.Project+"/"+q.Slug || !slices.Contains([]string{"new", "idea", "run"}, q.Source) || (q.Source == "run" && q.Slug != runID) {
+	if q.Scope != l.Scope || q.Project != projectID || !run.ValidID(q.Slug) || l.Action.Target != q.Project+"/"+q.Slug || !slices.Contains(launchSources, q.Source) || (q.Source == "run" && q.Slug != runID) {
 		return fmt.Errorf("%w: launch differs from requested target/scope", ErrConflict)
 	}
 	if !slices.Contains([]string{"design", "build", "ship"}, l.Scope) {

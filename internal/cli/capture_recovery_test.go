@@ -29,20 +29,20 @@ import (
 
 func TestCaptureReadPinsTheRevisionToReturnedBytes(t *testing.T) {
 	root := conversationContextFixture(t)
-	const old = "# Idea\n\nOld body without final newline."
-	const newer = "# Idea\n\nSave that arrived during the read.\n"
-	if _, err := runopen.Open(root, "tele", run.Options{ID: "idea", Workflow: "idea", SeedDocs: map[string]string{"idea": old}}); err != nil {
+	const old = "# Brief\n\nOld body without final newline."
+	const newer = "# Brief\n\nSave that arrived during the read.\n"
+	if _, err := runopen.Open(root, "tele", parkedRunOptions("brief", old)); err != nil {
 		t.Fatal(err)
 	}
-	rel := run.ContentPath("tele", "idea", "idea")
+	rel := run.ContentPath("tele", "brief", "design")
 	path := filepath.Join(root, rel)
-	got, err := readWorkflowCanvas(root, "idea", canvasReadRequest{"tele", "idea", "idea"})
+	got, err := readWorkflowCanvas(root, "sdlc", canvasReadRequest{"tele", "brief", "design"})
 	if err != nil || got.Body != old || got.Revision != documentRevision([]byte(old)) {
 		t.Fatalf("canvas and revision: %+v %v", got, err)
 	}
-	head := gittest.WriteAndCommit(t, root, rel, newer, "Save a concurrent idea edit")
-	a := conversation.Action{Kind: "idea_edit", Target: "tele/idea",
-		Arguments: contextRequest(t, captureEditRequest{"tele", "idea", got.Revision, "# Idea\n\nStale edit.\n"})}
+	head := gittest.WriteAndCommit(t, root, rel, newer, "Save a concurrent brief edit")
+	a := conversation.Action{Kind: "sdlc_edit", Target: "tele/brief",
+		Arguments: contextRequest(t, captureEditRequest{"tele", "brief", got.Revision, "# Brief\n\nStale edit.\n"})}
 	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "message", Action: "edit"}
 	result, err := testTool(mustCommandCatalog(root), a.Kind).Apply(t.Context(), a, origin)
 	if err != nil || result.State != "refused" || gittest.HeadSHA(t, root) != head {
@@ -126,11 +126,11 @@ func TestRegisteredCanvasRejectsLinksAndSpecialFiles(t *testing.T) {
 
 func TestRegisteredPreflightRefusalsKeepConversationAvailable(t *testing.T) {
 	root := conversationContextFixture(t)
-	const idea = "# Idea\n\nKeep this wording.\n"
-	if _, err := runopen.Open(root, "tele", run.Options{ID: "idea", Workflow: "idea", SeedDocs: map[string]string{"idea": idea}}); err != nil {
+	const brief = "# Brief\n\nKeep this wording.\n"
+	if _, err := runopen.Open(root, "tele", parkedRunOptions("brief", brief)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := session.Open(root, "tele", "idea", "idea"); err != nil {
+	if _, err := session.Open(root, "tele", "brief", "design"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -166,8 +166,8 @@ func TestRegisteredPreflightRefusalsKeepConversationAvailable(t *testing.T) {
 	if r := do("sdlc_close", "Close tele/missing.", "tele/missing", runTargetRequest{"tele", "missing"}); r.State != "refused" || !strings.Contains(r.Detail, "run not found") {
 		t.Fatalf("missing close: %+v", r)
 	}
-	if r := do("idea_edit", "Change the wording of tele/idea.", "tele/idea", captureEditRequest{"tele", "idea", documentRevision([]byte(idea)), "# Would replace live work\n"}); r.State != "refused" || !strings.Contains(r.Detail, "unresolved sessions") {
-		t.Fatalf("reserved idea edit: %+v", r)
+	if r := do("sdlc_edit", "Change the wording of tele/brief.", "tele/brief", captureEditRequest{"tele", "brief", documentRevision([]byte(brief)), "# Would replace live work\n"}); r.State != "refused" || !strings.Contains(r.Detail, "unresolved sessions") {
+		t.Fatalf("reserved brief edit: %+v", r)
 	}
 	if r := do("note_run", "Note on tele/work to carry on.", "tele/work", map[string]string{"project": "tele", "run": "work", "text": "Carry on."}); r.State != "pending delivery" {
 		t.Fatalf("later action on the same coordinator: %+v", r)
@@ -206,29 +206,22 @@ func captureRecoveryCoordinator(t *testing.T, root string) (*conversation.Coordi
 	return c, entered, release
 }
 
-func TestRegisteredDirtyReopenAndPromotionKeepGeneration(t *testing.T) {
+func TestRegisteredDirtyReopenKeepsGeneration(t *testing.T) {
 	for _, tc := range []struct {
 		kind, state string
 	}{
 		{"sdlc_reopen", "created"},
-		{"idea_promote", "promoted"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			root := conversationContextFixture(t)
 			const target = "tele/prior"
-			if tc.kind == "sdlc_reopen" {
-				if _, err := runopen.Open(root, "tele", run.Options{ID: "prior", Workflow: "sdlc"}); err != nil {
-					t.Fatal(err)
-				}
-				t.Setenv("MOE_HOME", root)
-				var stdout, stderr bytes.Buffer
-				if code := Run([]string{"sdlc", "close", target}, &stdout, &stderr); code != 0 {
-					t.Fatalf("close the source run: %d %q %q", code, stdout.String(), stderr.String())
-				}
-			} else if _, err := runopen.Open(root, "tele", run.Options{
-				ID: "prior", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Source idea\n"},
-			}); err != nil {
+			if _, err := runopen.Open(root, "tele", run.Options{ID: "prior", Workflow: "sdlc"}); err != nil {
 				t.Fatal(err)
+			}
+			t.Setenv("MOE_HOME", root)
+			var stdout, stderr bytes.Buffer
+			if code := Run([]string{"sdlc", "close", target}, &stdout, &stderr); code != 0 {
+				t.Fatalf("close the source run: %d %q %q", code, stdout.String(), stderr.String())
 			}
 			const rel = "operator.md"
 			gittest.WriteAndCommit(t, root, rel, "original\n", "Track an unrelated file")
@@ -373,8 +366,8 @@ func TestRegisteredCreationRecoverySeparatesPublicationAndReadbackFailures(t *te
 		t.Fatal(err)
 	}
 	gittest.Run(t, root, "config", "core.hooksPath", hooks)
-	a := conversation.Action{Kind: "open_idea", Target: "tele/created",
-		Arguments: contextRequest(t, openIdeaRequest{Project: "tele", Slug: "created", Body: "# Created\n"})}
+	a := conversation.Action{Kind: "open_run", Target: "tele/created",
+		Arguments: contextRequest(t, parkedRunRequest{Project: "tele", Slug: "created", Brief: "# Created\n"})}
 	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: "create"}
 	tool := testTool(mustCommandCatalog(root), a.Kind)
 	created, err := tool.Apply(t.Context(), a, origin)
@@ -412,43 +405,6 @@ func TestRegisteredCreationRecoverySeparatesPublicationAndReadbackFailures(t *te
 	t.Log("publication conflict stayed an error, repair replayed the landed creation, and missing receipt metadata stayed an error")
 }
 
-func TestRegisteredPromotionWithRefusedMarkRetainsDestination(t *testing.T) {
-	root := conversationContextFixture(t)
-	rel := filepath.Join(run.Dir("tele", "idea"), "run.json")
-	if _, err := runopen.Open(root, "tele", run.Options{
-		ID: "idea", Workflow: "idea", SeedDocs: map[string]string{"idea": "# Original idea\n"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	hooks := t.TempDir()
-	body := "#!/bin/sh\nprintf ' \\n' >> " + rel + "\n"
-	if err := os.WriteFile(filepath.Join(hooks, "post-commit"), []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, root, "config", "core.hooksPath", hooks)
-	a := conversation.Action{Kind: "idea_promote", Target: "tele/idea",
-		Arguments: contextRequest(t, runTargetRequest{"tele", "idea"})}
-	origin := &actionorigin.Origin{Conversation: "conv", Turn: "turn", Message: "msg", Action: "promote"}
-	tool := testTool(mustCommandCatalog(root), a.Kind)
-	got, err := tool.Apply(t.Context(), a, origin)
-	if err != nil || got.State != "unknown" || !strings.Contains(got.Detail, "uncommitted edit in the checkout") {
-		t.Fatalf("partially applied promotion: %+v %v", got, err)
-	}
-	projectID, slug, ok := strings.Cut(got.Reference, "/")
-	if !ok || projectID != "tele" || slug == "idea" || mustLoad(t, root, projectID, slug).Workflow != "sdlc" {
-		t.Fatalf("promotion omitted the created destination: %+v", got)
-	}
-	landed := gittest.HeadSHA(t, root)
-	recovered, err := tool.Recover(t.Context(), a, origin)
-	if err != nil || recovered.State != "unknown" || recovered.Reference != got.Reference || gittest.HeadSHA(t, root) != landed {
-		t.Fatalf("partial promotion recovery: %+v %v", recovered, err)
-	}
-	if md := mustLoad(t, root, "tele", "idea"); md.Status != run.StatusInProgress {
-		t.Fatalf("the source was marked despite a refused mark: %+v", md)
-	}
-	t.Log("a refused source mark preserved the created destination and recovered as unknown")
-}
-
 func TestRunAdvanceCLIPrintsRefusalAndExitsOne(t *testing.T) {
 	root := conversationContextFixture(t)
 	t.Setenv("MOE_HOME", root)
@@ -462,7 +418,7 @@ func TestRunAdvanceCLIPrintsRefusalAndExitsOne(t *testing.T) {
 
 func TestRegisteredPreflightPropagatesFailedInspections(t *testing.T) {
 	root := conversationContextFixture(t)
-	if _, err := runopen.Open(root, "tele", run.Options{ID: "idea", Workflow: "idea"}); err != nil {
+	if _, err := runopen.Open(root, "tele", parkedRunOptions("parked", "# Parked\n")); err != nil {
 		t.Fatal(err)
 	}
 	s, err := session.Open(root, "tele", "work", "design")
@@ -483,14 +439,14 @@ func TestRegisteredPreflightPropagatesFailedInspections(t *testing.T) {
 		return testTool(catalog, a.Kind).Apply(t.Context(), a, origin)
 	}
 	head := gittest.HeadSHA(t, root)
-	if got, err := apply("idea_move", "tele/idea", ideaMoveRequest{"tele", "idea", "missing"}); err != nil || got.State != "refused" || !strings.Contains(got.Detail, "not registered") {
+	if got, err := apply("run_move", "tele/parked", runMoveRequest{"tele", "parked", "missing"}); err != nil || got.State != "refused" || !strings.Contains(got.Detail, "not registered") {
 		t.Fatalf("absent destination: %+v %v", got, err)
 	}
 	for _, tc := range []struct {
 		kind, target string
 		request      any
 	}{
-		{"idea_move", "tele/idea", ideaMoveRequest{"tele", "idea", "unreadable"}},
+		{"run_move", "tele/parked", runMoveRequest{"tele", "parked", "unreadable"}},
 		{"knowledge_add", "knowledge/unreadable/entry", referenceWriteRequest{Project: "unreadable", Slug: "entry", Body: "# Entry\n"}},
 		{"sdlc_design", "tele/work", conversation.StageTarget{Project: "tele", Run: "work"}},
 		{"control_resume", "tele/work", controlRequest{Project: "tele", Run: "work", Revision: 1}},
@@ -499,10 +455,10 @@ func TestRegisteredPreflightPropagatesFailedInspections(t *testing.T) {
 		t.Run(tc.kind, func(t *testing.T) {
 			got, err := apply(tc.kind, tc.target, tc.request)
 			var syntax *json.SyntaxError
-			if (tc.kind == "idea_move" || tc.kind == "knowledge_add") && !errors.Is(err, syscall.ELOOP) {
+			if (tc.kind == "run_move" || tc.kind == "knowledge_add") && !errors.Is(err, syscall.ELOOP) {
 				t.Fatalf("unreadable project: %+v %v", got, err)
 			}
-			if tc.kind != "idea_move" && tc.kind != "knowledge_add" && !errors.As(err, &syntax) {
+			if tc.kind != "run_move" && tc.kind != "knowledge_add" && !errors.As(err, &syntax) {
 				t.Fatalf("corrupt metadata or claim: %+v %v", got, err)
 			}
 			if got.State == "refused" || gittest.HeadSHA(t, root) != head {
@@ -512,14 +468,14 @@ func TestRegisteredPreflightPropagatesFailedInspections(t *testing.T) {
 	}
 }
 
-func TestIdeaCloseCommitRecovery(t *testing.T) {
-	const subject = "Close idea tele/capture"
+func TestCaptureCloseCommitRecovery(t *testing.T) {
+	const subject = "Close intent tele/capture"
 	for _, caller := range []string{"CLI", "registered", "local capture writer"} {
 		for _, outcome := range []string{"lost acknowledgement", "commit rejected"} {
 			t.Run(caller+"/"+outcome, func(t *testing.T) {
 				root := conversationContextFixture(t)
 				t.Setenv("MOE_HOME", root)
-				if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea"}); err != nil {
+				if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "intent"}); err != nil {
 					t.Fatal(err)
 				}
 				rel := filepath.Join(run.Dir("tele", "capture"), "run.json")
@@ -534,7 +490,7 @@ func TestIdeaCloseCommitRecovery(t *testing.T) {
 				switch caller {
 				case "CLI":
 					var stdout, stderr bytes.Buffer
-					status := Run([]string{"idea", "close", "tele/capture"}, &stdout, &stderr)
+					status := Run([]string{"intent", "close", "tele/capture"}, &stdout, &stderr)
 					if lost && status != 0 || !lost && (status != 1 || !strings.Contains(stderr.String(), "test commit rejected by hook")) {
 						t.Errorf("close result: %d %s %s", status, &stdout, &stderr)
 					}
@@ -546,7 +502,7 @@ func TestIdeaCloseCommitRecovery(t *testing.T) {
 				case "registered":
 					client, generation, message := openRegisteredToolTurn(t, root, "Close tele/capture.")
 					req := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
-						Kind: "idea_close", ID: "close", MessageID: message, Target: "tele/capture",
+						Kind: "intent_close", ID: "close", MessageID: message, Target: "tele/capture",
 						Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
 					}}
 					var result conversation.ActionResult
@@ -598,17 +554,17 @@ func TestIdeaCloseCommitRecovery(t *testing.T) {
 	}
 }
 
-func TestIdeaCloseUncertainOutcomePreservesMetadata(t *testing.T) {
+func TestCaptureCloseUncertainOutcomePreservesMetadata(t *testing.T) {
 	root := conversationContextFixture(t)
 	t.Setenv("MOE_HOME", root)
-	if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea"}); err != nil {
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "intent"}); err != nil {
 		t.Fatal(err)
 	}
 	advanceAfterCommit(t, root)
-	gittest.LoseCommitAcknowledgment(t, "Close idea tele/capture")
+	gittest.LoseCommitAcknowledgment(t, "Close intent tele/capture")
 
 	var out, stderr bytes.Buffer
-	if code := Run([]string{"idea", "close", "tele/capture"}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "commit outcome requires reconciliation") {
+	if code := Run([]string{"intent", "close", "tele/capture"}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "commit outcome requires reconciliation") {
 		t.Errorf("uncertain close: %d %s %s", code, &out, &stderr)
 	}
 	if subject := gittest.Output(t, root, "show", "-s", "--format=%s", "HEAD"); strings.TrimSpace(subject) != "Record intervening work" {
@@ -627,29 +583,29 @@ func TestIdeaCloseUncertainOutcomePreservesMetadata(t *testing.T) {
 	assertGitFile(t, root, ":"+rel, string(body))
 }
 
-func TestRegisteredDirtyIdeaCloseLeavesTurnAvailable(t *testing.T) {
+func TestRegisteredDirtyCaptureCloseLeavesTurnAvailable(t *testing.T) {
 	root := conversationContextFixture(t)
-	const original = "# Open idea\n"
+	const original = "# Open intent\n"
 	const draft = "# Local draft\n"
-	if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea", SeedDocs: map[string]string{"idea": original}}); err != nil {
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "intent", SeedDocs: map[string]string{"intent": original}}); err != nil {
 		t.Fatal(err)
 	}
 	client, generation, message := openRegisteredToolTurn(t, root, "Close tele/capture, check the project settings and note on tele/work to carry on.")
-	path := filepath.Join(root, run.ContentPath("tele", "capture", "idea"))
+	path := filepath.Join(root, run.ContentPath("tele", "capture", "intent"))
 	writeFile(t, path, draft)
 	closeAction := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
-		Kind: "idea_close", ID: "close", MessageID: message, Target: "tele/capture",
+		Kind: "intent_close", ID: "close", MessageID: message, Target: "tele/capture",
 		Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
 	}}
 	var result conversation.ActionResult
 	if err := client.Call(t.Context(), "action", closeAction, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "uncommitted changes") {
-		t.Errorf("dirty idea close: %+v %v", result, err)
+		t.Errorf("dirty intent close: %+v %v", result, err)
 	}
 	if body, err := os.ReadFile(path); err != nil || string(body) != draft {
 		t.Errorf("local draft: %q %v", body, err)
 	}
 	if md, err := run.Load(root, "tele", "capture"); err != nil || md.Status != run.StatusInProgress {
-		t.Errorf("idea status after refusal: %+v %v", md, err)
+		t.Errorf("intent status after refusal: %+v %v", md, err)
 	}
 	writeFile(t, path, original)
 	q := conversation.ReadToolRequest{Generation: generation, Name: "project_ship", Arguments: contextRequest(t, map[string]string{"project": "tele"})}
@@ -675,7 +631,7 @@ func TestRegisteredDirtyIdeaCloseLeavesTurnAvailable(t *testing.T) {
 		t.Errorf("fresh close after restoring: %+v %v", result, err)
 	}
 	if md, err := run.Load(root, "tele", "capture"); err != nil || md.Status != run.StatusClosed {
-		t.Errorf("idea status after close: %+v %v", md, err)
+		t.Errorf("intent status after close: %+v %v", md, err)
 	}
 }
 
@@ -683,7 +639,6 @@ func TestCLIMetadataCommitRecovery(t *testing.T) {
 	for _, command := range []struct {
 		workflow, verb string
 	}{
-		{"idea", "reopen"},
 		{"intent", "reopen"},
 	} {
 		for _, lostReply := range []bool{true, false} {
@@ -758,7 +713,7 @@ func TestCLIMetadataCommitRecovery(t *testing.T) {
 }
 
 func TestRegisteredDirtyReopenLeavesTurnAvailable(t *testing.T) {
-	for _, workflow := range []string{"idea", "intent"} {
+	for _, workflow := range []string{"intent"} {
 		t.Run(workflow, func(t *testing.T) {
 			root := conversationContextFixture(t)
 			const original = "# Closed capture\n"
@@ -814,9 +769,8 @@ func TestRegisteredDirtyCreationLeavesTurnAvailable(t *testing.T) {
 		kind, success string
 		request       any
 	}{
-		{"open_idea", "created", openIdeaRequest{Project: "tele", Slug: "fresh", Body: "# New idea\n"}},
 		{"intent_new", "created", intentOpenRequest{"tele", "fresh", "# New intent\n"}},
-		{"sdlc_new", "created", parkedRunRequest{"tele", "fresh", "# New work\n"}},
+		{"open_run", "created", parkedRunRequest{"tele", "fresh", "# New work\n"}},
 		{"start_run", "launching", startRunRequest{"tele", "fresh", "new", "# New design\n", "design"}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
@@ -869,9 +823,8 @@ func TestCanvasMutationsRefuseFIFOWithoutHoldingJournal(t *testing.T) {
 		workflow, stage, tool string
 		args                  []string
 	}{
-		{"idea", "idea", "idea_edit", []string{"idea", "edit", "tele/target"}},
+		{"sdlc", "design", "sdlc_edit", []string{"sdlc", "edit", "tele/target"}},
 		{"intent", "intent", "intent_edit", []string{"intent", "edit", "tele/target"}},
-		{"idea", "idea", "idea_promote", []string{"sdlc", "new", "--park", "--from-idea=tele/target"}},
 		{"sdlc", "design", "sdlc_reopen", []string{"sdlc", "reopen", "--park", "tele/target"}},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
@@ -900,7 +853,7 @@ func TestCanvasMutationsRefuseFIFOWithoutHoldingJournal(t *testing.T) {
 			head := gittest.HeadSHA(t, root)
 			result, err := testTool(mustCommandCatalog(root), a.Kind).Apply(t.Context(), a, origin)
 			// A journal target is refused, reaching chat as a refusal; the
-			// promotion and reopen verbs still read the canvas themselves.
+			// reopen verb still reads the canvas itself.
 			refused := err == nil && result.State == "refused" && strings.Contains(result.Detail, diagnostic)
 			if !refused && (err == nil || !strings.Contains(err.Error(), diagnostic)) {
 				t.Fatalf("registered mutation: %+v %v", result, err)
@@ -923,7 +876,7 @@ func TestCLICaptureSaveCommitScopeAndOutcome(t *testing.T) {
 			root := conversationContextFixture(t)
 			t.Setenv("MOE_HOME", root)
 			base := "# Before\n"
-			if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea", SeedDocs: map[string]string{"idea": base}}); err != nil {
+			if _, err := runopen.Open(root, "tele", parkedRunOptions("capture", base)); err != nil {
 				t.Fatal(err)
 			}
 			head := gittest.WriteAndCommit(t, root, "independent.txt", "original\n", "Seed independent data")
@@ -950,8 +903,8 @@ printf '# After\n' > "$1"
 				gittest.Run(t, root, "config", "core.hooksPath", hooks)
 			}
 			var out, stderr bytes.Buffer
-			code := Run([]string{"idea", "edit", "tele/capture"}, &out, &stderr)
-			rel := run.ContentPath("tele", "capture", "idea")
+			code := Run([]string{"sdlc", "edit", "tele/capture"}, &out, &stderr)
+			rel := run.ContentPath("tele", "capture", "design")
 			expected := "# After\n"
 			_, draft, hasDraft := strings.Cut(stderr.String(), "your edited canvas is preserved at ")
 			draft = strings.TrimSpace(draft)
@@ -970,7 +923,7 @@ printf '# After\n' > "$1"
 				}
 				expected = base
 			} else {
-				if code != 0 || !strings.Contains(out.String(), "refined idea tele/capture") {
+				if code != 0 || !strings.Contains(out.String(), "edited tele/capture design") {
 					t.Fatalf("saved edit: %d %s %s", code, &out, &stderr)
 				}
 				assertCommitPaths(t, root, "HEAD", rel)
@@ -1002,10 +955,10 @@ func TestCLICaptureEditorPreservesStagedCanvas(t *testing.T) {
 			root := conversationContextFixture(t)
 			t.Setenv("MOE_HOME", root)
 			const before = "# Opened canvas\n"
-			if _, err := runopen.Open(root, "tele", run.Options{ID: "capture", Workflow: "idea", SeedDocs: map[string]string{"idea": before}}); err != nil {
+			if _, err := runopen.Open(root, "tele", parkedRunOptions("capture", before)); err != nil {
 				t.Fatal(err)
 			}
-			rel := run.ContentPath("tele", "capture", "idea")
+			rel := run.ContentPath("tele", "capture", "design")
 			t.Setenv("TEST_CANVAS", rel)
 			head := gittest.HeadSHA(t, root)
 			editor := filepath.Join(t.TempDir(), "editor")
@@ -1023,7 +976,7 @@ cat "$1" > "$MOE_HOME/$TEST_CANVAS"
 			}
 			t.Setenv("VISUAL", editor)
 			var out, stderr bytes.Buffer
-			code := Run([]string{"idea", "edit", "tele/capture"}, &out, &stderr)
+			code := Run([]string{"sdlc", "edit", "tele/capture"}, &out, &stderr)
 			if changed {
 				_, draft, ok := strings.Cut(stderr.String(), "your edited canvas is preserved at ")
 				if !ok {

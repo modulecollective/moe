@@ -10,7 +10,7 @@ import (
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
-// `moe {idea,intent} edit --chat` opens an ordinary stage session on the
+// `moe intent edit --chat` opens an ordinary stage session on the
 // document the capture run already is. These tests pin the wiring at the
 // seam — which document, which knobs, which backend — without spinning a
 // real session worktree; the fragment's effect on the assembled prompt
@@ -56,7 +56,6 @@ func TestEditChatOpensDocumentSession(t *testing.T) {
 		workflow string
 		docID    string
 	}{
-		{"idea", dash.IdeaWorkflow, dash.IdeaDocID},
 		{"intent", dash.IntentWorkflow, dash.IntentDocID},
 	}
 	for _, tc := range cases {
@@ -111,7 +110,6 @@ func TestEditChatThreadsAgentOverride(t *testing.T) {
 		verb     string
 		workflow string
 	}{
-		{"idea", dash.IdeaWorkflow},
 		{"intent", dash.IntentWorkflow},
 	} {
 		t.Run(tc.verb, func(t *testing.T) {
@@ -165,7 +163,7 @@ func TestEditChatRefusesDirtyTree(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
 	trailerstest.SeedProject(t, root, "tele")
-	trailerstest.SeedRun(t, root, "tele", "shelf-note", dash.IdeaWorkflow, run.StatusInProgress)
+	trailerstest.SeedRun(t, root, "tele", "shelf-note", dash.IntentWorkflow, run.StatusInProgress)
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
 	noEditor(t)
@@ -173,7 +171,7 @@ func TestEditChatRefusesDirtyTree(t *testing.T) {
 
 	got := captureEditChatSession(t)
 	var out, errb bytes.Buffer
-	if code := Run([]string{"idea", "edit", "--chat", "tele/shelf-note"}, &out, &errb); code == 0 {
+	if code := Run([]string{"intent", "edit", "--chat", "tele/shelf-note"}, &out, &errb); code == 0 {
 		t.Fatalf("expected refusal on a dirty tree, got 0; stdout=%q", out.String())
 	}
 	if got.called {

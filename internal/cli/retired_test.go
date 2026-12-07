@@ -103,8 +103,8 @@ func TestLeftoverCabinetIsNotAProject(t *testing.T) {
 		t.Fatal("requireProject accepted _cabinet")
 	}
 	stderr.Reset()
-	if code := Run([]string{"idea", "new", "_cabinet", "--body", "x"}, &stdout, &stderr); code == 0 {
-		t.Fatal("filed an idea in _cabinet")
+	if code := Run([]string{"sdlc", "new", "--park", "_cabinet/x"}, &stdout, &stderr); code == 0 {
+		t.Fatal("opened a run in _cabinet")
 	}
 	stderr.Reset()
 	if code := runDocketAdd([]string{"_cabinet/pulse-1"}, &stdout, &stderr); code == 0 {
@@ -118,7 +118,7 @@ func TestNoBureaucracyIntentsSection(t *testing.T) {
 	root := newTestBureaucracy(t)
 	seedIntentRun(t, root, "tele", "aim", run.StatusInProgress, "# Aim\n\nOpening.\n")
 	seedIntentRun(t, root, "_cabinet", "root-aim", run.StatusInProgress, "# Root aim\n\nROOT-SENTINEL\n")
-	for _, tc := range []struct{ workflow, doc string }{{"sdlc", "design"}, {"sdlc", "build"}, {"idea", "idea"}, {"intent", "intent"}} {
+	for _, tc := range []struct{ workflow, doc string }{{"sdlc", "design"}, {"sdlc", "build"}, {"intent", "intent"}} {
 		got, _, err := buildSystemPrompt(root, &run.Metadata{ID: "x", Project: "tele", Workflow: tc.workflow}, tc.doc, "", false, "claude")
 		if err != nil {
 			t.Fatal(err)
