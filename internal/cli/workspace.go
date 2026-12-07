@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/modulecollective/moe/internal/clonereclaim"
@@ -12,6 +14,7 @@ import (
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/rundiff"
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/sandbox"
 	"github.com/modulecollective/moe/internal/workspace"
@@ -114,7 +117,9 @@ func resolveRunWorkspacePath(root string, md *run.Metadata) (string, error) {
 	return workspace.Path(root, md.Project, md.Workspace), nil
 }
 
-// releaseRunWorkspace uses the caller's run ownership. Private clones use
+// releaseRunWorkspace uses the caller's run ownership. It first pins
+// what the run branch ends with in the canonical repository
+// (pinRunReview). Private clones use
 // the same terminal teardown and removal transaction as clone gc.
 // Named workspaces park on the project's default branch, delete the local run
 // branch and release the claim. Their directory and dev-env remain warm until
@@ -138,6 +143,9 @@ func releaseRunWorkspace(h *runowner.Handle, md *run.Metadata, gate journalWrite
 	}
 	root := h.Root
 	if md.Workspace == "" {
+		if sandbox.Exists(root, md.Project, md.ID) {
+			pinRunReview(root, md, sandbox.Path(root, md.Project, md.ID))
+		}
 		return releasePerRunClone(h, md, gate)
 	}
 	if err := clonereclaim.CheckRunRecovery(h); err != nil {
@@ -148,6 +156,7 @@ func releaseRunWorkspace(h *runowner.Handle, md *run.Metadata, gate journalWrite
 		return err
 	}
 	if workspace.Exists(root, md.Project, md.Workspace) {
+		pinRunReview(root, md, workspace.Path(root, md.Project, md.Workspace))
 		if defaultBranch, err := defaultBranchForProject(root, md.Project); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: reposition workspace: %v\n", err)
 		} else {
@@ -159,6 +168,26 @@ func releaseRunWorkspace(h *runowner.Handle, md *run.Metadata, gate journalWrite
 		}
 	}
 	return workspace.Release(root, md.Project, md.Workspace)
+}
+
+// pinRunReview pins what the run branch in tree ends with, its tip and
+// its base, in the project's canonical repository (rundiff.PinFinal), so
+// build's Diff and a merged run's push Diff outlive the tree. A branch
+// with nothing past its base pins nothing and keeps earlier pins. A
+// failure warns and is not returned: every caller is the last step of an
+// act that has already landed.
+func pinRunReview(root string, md *run.Metadata, tree string) {
+	defaultBranch, err := defaultBranchForProject(root, md.Project)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: pin %s/%s's review: %v\n", md.Project, md.ID, err)
+		return
+	}
+	src := rundiff.Source{Dir: tree, Branch: branchPrefix + md.ID, Default: defaultBranch,
+		Canonical: filepath.Join(root, project.SubmoduleDir(md.Project))}
+	_, err = rundiff.PinFinal(src, md.ID)
+	if err != nil && !errors.Is(err, rundiff.ErrNoTree) && !errors.Is(err, rundiff.ErrNoBranch) {
+		fmt.Fprintf(os.Stderr, "warning: pin %s/%s's review: %v\n", md.Project, md.ID, err)
+	}
 }
 
 // runHoldsWorkspace reports whether the claim on the run's named

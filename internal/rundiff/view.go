@@ -204,3 +204,67 @@ func RowMarks(rows []Row) map[int]Span {
 	}
 	return out
 }
+
+// Excerpt is the rows the page shows around lines start..end of f on
+// side: the side's lines from ContextLines before start to ContextLines
+// after end, with the other side's rows that fall among them. Past maxRows
+// rows or maxBytes bytes of text it keeps the commented rows from start
+// down, then the context nearest them, and always start's own row. oldLines and newLines are the file's two
+// sides. Nil when the lines do not agree with the hunks or the side has
+// no such lines.
+func Excerpt(f *File, oldLines, newLines []string, side string, start, end, maxRows, maxBytes int) *Hunk {
+	rows := Full(f, oldLines, newLines)
+	if rows == nil {
+		return nil
+	}
+	line := func(r Row) int {
+		if side == Base {
+			return r.Old
+		}
+		return r.New
+	}
+	first, lo, hi := -1, -1, -1
+	for i, r := range rows {
+		l := line(r)
+		if l == start && first < 0 {
+			first = i
+		}
+		if l >= start-ContextLines && l <= end+ContextLines && l > 0 {
+			if lo < 0 {
+				lo = i
+			}
+			hi = i
+		}
+	}
+	if first < 0 {
+		return nil
+	}
+	a, b := first, first
+	size := len(rows[first].Text)
+	fits := func(i int) bool { return b-a+2 <= maxRows && size+len(rows[i].Text) <= maxBytes }
+	// The commented lines first, then context either side in turn.
+	for b < hi && line(rows[b+1]) <= end && fits(b+1) {
+		b++
+		size += len(rows[b].Text)
+	}
+	for {
+		grew := false
+		if b < hi && fits(b+1) {
+			b++
+			size += len(rows[b].Text)
+			grew = true
+		}
+		if a > lo && fits(a-1) {
+			a--
+			size += len(rows[a].Text)
+			grew = true
+		}
+		if !grew {
+			break
+		}
+	}
+	h := &Hunk{Rows: append([]Row(nil), rows[a:b+1]...)}
+	h.OldStart, h.OldCount = span(h.Rows, func(r Row) int { return r.Old })
+	h.NewStart, h.NewCount = span(h.Rows, func(r Row) int { return r.New })
+	return h
+}

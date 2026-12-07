@@ -88,21 +88,26 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "parked at a gate it releases the park, so an armed serve rides the run")
 		moePrintln(stderr, "again if it is on the docket (`moe docket add <project>/<run>`).")
 	}
+	var at *input.At
 	return inputWrite(fs, args, stdout, stderr, "input add",
 		func(root, projectID, runID, text string) (input.Entry, error) {
 			if *atSpec == "" {
 				return input.Add(root, projectID, runID, text)
 			}
-			at, err := canvasCommentAt(root, projectID, runID, *atSpec)
-			if err != nil {
+			var err error
+			if at, err = canvasCommentAt(root, projectID, runID, *atSpec); err != nil {
 				return input.Entry{}, err
 			}
 			return input.AddWithOrigin(root, projectID, runID, text, nil, at)
 		},
 		func(projectID, runID string, e input.Entry) string {
 			if e.IsComment() {
-				return fmt.Sprintf("comment saved on %s/%s#%d at %s %s (held; moe input send %s/%s)\n",
+				out := fmt.Sprintf("comment saved on %s/%s#%d at %s %s (held; moe input send %s/%s)\n",
 					projectID, runID, e.ID, e.Anchor.Address(), e.Anchor.Version(), projectID, runID)
+				if at != nil && at.PinErr != nil {
+					out += fmt.Sprintf("warning: the diff it was made on is not pinned (%v); its stored hunk keeps the context\n", at.PinErr)
+				}
+				return out
 			}
 			if e.IsPing() {
 				return fmt.Sprintf("answered %s/%s#%d — %s\n", projectID, runID, e.ID, e.Question)
@@ -125,8 +130,8 @@ func canvasCommentAt(root, projectID, runID, spec string) (*input.At, error) {
 }
 
 // runSource is where a run's diff is read: its source tree (the per-run
-// clone or its named workspace), its branch and the project's default
-// branch.
+// clone or its named workspace), its branch, the project's default
+// branch and its canonical repository, where the run's review is pinned.
 func runSource(root, projectID, runID string) (rundiff.Source, error) {
 	md, err := run.Load(root, projectID, runID)
 	if err != nil {
@@ -136,7 +141,8 @@ func runSource(root, projectID, runID string) (rundiff.Source, error) {
 	if err != nil {
 		return rundiff.Source{}, err
 	}
-	src := rundiff.Source{Branch: branchPrefix + runID, Default: p.DefaultBranch}
+	src := rundiff.Source{Branch: branchPrefix + runID, Default: p.DefaultBranch,
+		Canonical: filepath.Join(root, project.SubmoduleDir(projectID))}
 	if dir, err := resolveRunWorkspacePath(root, md); err == nil {
 		src.Dir = dir
 	}

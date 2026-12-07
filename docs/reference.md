@@ -26,6 +26,11 @@ controls, exit codes, and consequences of choosing to bypass it.
   or directory by its path relative to the project's source root.
 - `moe run journal --project <id> --run <slug>` reads original journal commit
   messages. Pass the returned cursor as `--before` to read older entries.
+- `moe run review --project <id> --run <slug>` reads, as JSON, where a run's
+  diffs live in Git: its source tree's, what build ended with, each diff a
+  code comment was made on and what its merge shipped, each as base and head
+  commits with their refs, Diff page and files. See
+  [Comments on the run's diff](workflows.md#comments-on-the-runs-diff).
 - `moe run diagnose <project>/<run>` reports the evidence for a run's current
   state. See [Cleanup And Recovery](#cleanup-and-recovery).
 - `moe run advance <project>/<run> <stage>` marks the current, authored SDLC

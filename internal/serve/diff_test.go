@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -38,6 +39,8 @@ func diffServerFor(t *testing.T, src rundiff.Source) (*Server, string) {
 		CanvasCheckout: func(_, _, _ string) (string, error) { return root, nil },
 		RunSource:      func(_, _ string) (rundiff.Source, error) { return src, nil },
 		DiffStage:      func(_, _ string) string { return "build" },
+		ShippedStage:   func(_, _ string) string { return "push" },
+		RunStages:      func(_, _ string) ([]string, error) { return []string{"design", "build", "review", "push"}, nil },
 		CanvasFiles: func(_, _, stage string) []string {
 			if stage == "build" {
 				return []string{"code.md", "test.md"}
@@ -414,7 +417,7 @@ func TestDiffPagePostWritesTheCLIEntry(t *testing.T) {
 				web = e
 			}
 		}
-		if web.Anchor == nil || *web.Anchor != *cli.Anchor || web.Anchor.Address() != tc.spec {
+		if web.Anchor == nil || !reflect.DeepEqual(*web.Anchor, *cli.Anchor) || web.Anchor.Address() != tc.spec || web.Anchor.Hunk == nil {
 			t.Fatalf("%s: page %+v, CLI %+v", tc.spec, web.Anchor, cli.Anchor)
 		}
 	}
@@ -585,9 +588,10 @@ func TestStageHeaderCountsEveryTab(t *testing.T) {
 	}
 }
 
-// TestDiffPageMergedRunIsNotUnstarted: once a shipped run's branch is
+// TestDiffPageMergedRunIsNotUnstarted: once a pushed run's branch is
 // inside the default branch the diff is empty, and the page says the run
-// merged rather than that nothing has changed yet.
+// merged rather than that nothing has changed yet; a merged run with no
+// pins says its diff is not available.
 func TestDiffPageMergedRunIsNotUnstarted(t *testing.T) {
 	src := rundifftest.Repo(t)
 	s, root := diffServerFor(t, src)
@@ -601,10 +605,17 @@ func TestDiffPageMergedRunIsNotUnstarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	md.Status = run.StatusMerged
+	md.Status = run.StatusPushed
 	writeRunJSON(t, root, md)
 	page := getOK(t, s, diffPage)
 	if !strings.Contains(page, "<code>moe/r</code> has merged into <code>main</code>") || strings.Contains(page, "No changes yet") {
+		t.Fatalf("pushed run\n%s", page)
+	}
+	// A merged run with no pins shipped before MoE kept a run's diff.
+	md.Status = run.StatusMerged
+	writeRunJSON(t, root, md)
+	page = getOK(t, s, diffPage)
+	if !strings.Contains(page, "The diff is not available: this run shipped before MoE kept a run&#39;s diff.") || strings.Contains(page, "has merged into") {
 		t.Fatalf("merged run\n%s", page)
 	}
 }

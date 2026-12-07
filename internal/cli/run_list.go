@@ -25,6 +25,7 @@ func init() {
 		Run:     runRunList,
 	})
 	registerRunReads(g)
+	registerRunReview(g)
 	registerRunDiagnosis(g)
 	registerRunAdvance(g)
 	RegisterGroup(g)

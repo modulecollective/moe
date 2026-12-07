@@ -67,6 +67,36 @@ type commentVM struct {
 	ReplyLive  bool
 	WhenText   string
 	WhenTitle  string
+	// Hunk is a code comment's stored copy of the rows around it, shown
+	// when the page cannot show those rows as they were. AsReviewed links
+	// the diff the comment was made on, when this box still has it.
+	Hunk       *commentHunkVM
+	AsReviewed string
+}
+
+// commentHunkVM is a stored hunk as the rail shows it.
+type commentHunkVM struct {
+	Header string
+	Rows   []diffRowVM
+}
+
+// storedHunkVM is a stored hunk for the rail, nil for none.
+func storedHunkVM(h *input.Hunk) *commentHunkVM {
+	if h == nil || len(h.Rows) == 0 {
+		return nil
+	}
+	out := &commentHunkVM{Header: h.Header}
+	for _, r := range h.Rows {
+		row := diffRowVM{Old: r.Old, New: r.New, Text: r.Text, Kind: "ctx"}
+		switch r.Kind {
+		case string(rundiff.Added):
+			row.Kind = "add"
+		case string(rundiff.Removed):
+			row.Kind = "del"
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	return out
 }
 
 // gatherComments reads the run's comments that keep selects into a rail.
@@ -199,6 +229,9 @@ type commentReply struct {
 	Sent  []int  `json:"sent,omitempty"`
 	Held  int    `json:"held"`
 	Error string `json:"error,omitempty"`
+	// Warning reports a save that succeeded short of something: a code
+	// comment whose diff could not be pinned.
+	Warning string `json:"warning,omitempty"`
 }
 
 func (s *Server) writeCommentJSON(w http.ResponseWriter, code int, v commentReply) {
@@ -274,7 +307,12 @@ func (s *Server) handleCommentAdd(w http.ResponseWriter, r *http.Request) {
 		s.commentFailure(w, ref, err)
 		return
 	}
-	s.writeCommentJSON(w, http.StatusOK, commentReply{ID: e.ID, State: commentState(e), Held: s.heldCount(projectID, slug)})
+	reply := commentReply{ID: e.ID, State: commentState(e), Held: s.heldCount(projectID, slug)}
+	if at.PinErr != nil {
+		s.logf("comment %s#%d: %v", ref, e.ID, at.PinErr)
+		reply.Warning = "The diff this comment was made on is not pinned: " + at.PinErr.Error()
+	}
+	s.writeCommentJSON(w, http.StatusOK, reply)
 }
 
 // handleCommentSend releases every held comment on the run. Nothing held

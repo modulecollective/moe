@@ -133,3 +133,14 @@ func Repo(t *testing.T) rundiff.Source {
 	gittest.Commit(t, dir, "run: two")
 	return rundiff.Source{Dir: dir, Branch: Branch, Default: "main"}
 }
+
+// WithCanonical gives src a canonical repository of its own, as
+// projects/<p>/src is to a run's clone: it holds the default branch and
+// none of the run branch's objects, so a pin is what brings them there.
+func WithCanonical(t *testing.T, src rundiff.Source) rundiff.Source {
+	t.Helper()
+	canon := gittest.Init(t)
+	gittest.Run(t, canon, "fetch", "-q", "--update-head-ok", "--no-tags", src.Dir, "refs/heads/"+src.Default+":refs/heads/"+src.Default)
+	src.Canonical = canon
+	return src
+}

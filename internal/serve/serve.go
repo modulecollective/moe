@@ -138,6 +138,10 @@ type Options struct {
 	// tab (sdlc's build), empty for a workflow with none. The Diff page is
 	// served beneath that stage's canvas route. Nil means none.
 	DiffStage func(project, run string) string
+	// ShippedStage names the stage whose canvas page carries a merged
+	// run's Diff tab of what shipped (sdlc's push), empty for a workflow
+	// with none. Nil means none.
+	ShippedStage func(project, run string) string
 	// CanvasGate reads a canvas file's gate status ("ready", "blocked",
 	// "close", or "" when it has none) for the run page's cards. The
 	// parser is the stages' own.

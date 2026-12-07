@@ -780,17 +780,17 @@ each comment by its address, linked to the passage.
 
 ### Comments on the run's diff
 
-Build's canvas page has a third tab, **Diff**: the run's committed branch
-diff against its merge base with the default branch, the diff review
-judges. The Build card links to it with the lines added and removed. It
-shows commits only; a line says when the working tree has uncommitted
-changes. It is read and commented on as a canvas is, through the same rail
-and the same **Send to agent**: hover a row and press `c` or the button,
-select text inside a line, or select a run of lines. A row added or kept is a
-line of the run's file; a removed row is a line of the base file. Hover a
-file's header bar to comment on the file as a whole, which is how a picture
-or another binary file takes a comment. Changed pictures show before and
-after.
+Build's canvas page has a third tab, **Diff**: the run's committed branch diff
+against its merge base with the default branch, the diff review judges. The
+Build card links to it with the lines added and removed; a run with no Build
+card yet shows no diff on its run page. It shows commits only; a line says
+when the working tree has uncommitted changes. It is read and commented on as
+a canvas is, through the same rail and the same **Send to agent**: hover a row
+and press `c` or the button, select text inside a line, or select a run of
+lines. A row added or kept is a line of the run's file; a removed row is a
+line of the base file. Hover a file's header bar to comment on the file as a
+whole, which is how a picture or another binary file takes a comment. Changed
+pictures show before and after.
 
 Each file starts with its changes and three lines round them; **Show whole
 file** opens the rest. **Inline** and **Side by side** switch the view, and
@@ -804,12 +804,33 @@ moe input add moe/change-auth-defaults --at code:docs/logo.png "Lighter, please.
 ```
 
 A code comment records the file's path, its side and the file's Git blob id,
-so it survives the rebase that ships the run. As the code moves the page keeps
-a comment beside its quoted lines, marks it when they have been rewritten, and
-lists one whose file has left the diff under **Not in the diff now**. The
-agent receives it as `code `<path>` L<lines>`, quoting the lines. Once the
-run has merged or its source tree is gone, the page says so, and links the
-run's PR when it shipped through one.
+so it survives the rebase that ships the run. It also records the diff it was
+made on (its base and head commits) and a copy of the rows the page showed
+around it. As the code moves the page keeps a comment beside its quoted lines,
+marks it when they have been rewritten, and lists one whose file has left the
+diff under **Not in the diff now**; either way the rail shows the stored rows
+and links **Show the diff as reviewed**, which opens the Diff tab at that
+comment's own diff. The agent receives it as `code `<path>` L<lines>`, quoting
+the lines.
+
+A run's commits live in its source tree until they ship, so MoE keeps them in
+the project's canonical repository, `projects/<p>/src`, under
+`refs/moe/review/<run>/`: one ref per head a code comment was made on, and,
+when the tree is released (a merge, a reconciled PR, a close, a rebind or a
+reap), `final`, the branch tip, and `base`, its merge base. A comment whose
+pin fails is saved all the same, with a warning. The refs stay on this box:
+nothing pushes them, and a fresh checkout of the bureaucracy has none. Once
+the tree is gone, build's Diff tab shows `base..final`, read-only. A merged
+run's push page carries a Diff tab of its own, of what the merge shipped,
+worked out from the merged commit and the two pins by comparing trees, so a
+squash, a rebase and a merge commit all show the run's own change; when the
+merged result was altered while merging, the tab shows the merge's last commit
+and says so. Until the pointer bump brings the merge into the canonical
+repository, the tab says that, and links the PR when there is one. A run that
+shipped before MoE kept a run's diff says the diff is not available on both
+tabs, and its comments still list. `moe run review --project <p> --run <r>`
+(the `read_review` operation, for an MCP client) prints each of these diffs as
+a pair of commits in a named repository, with its refs, page and files.
 
 ### The heartbeat
 

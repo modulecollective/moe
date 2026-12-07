@@ -59,6 +59,10 @@ type At struct {
 	Quote      string
 	Locate     func(stage string) (checkout string, err error)
 	Source     func() (rundiff.Source, error)
+	// PinErr is set by the writer when a code comment's diff could not be
+	// pinned in the canonical repository. The comment is saved all the
+	// same, its hunk copy standing in; the caller reports the failure.
+	PinErr error
 }
 
 // Anchor is the passage an entry comments on, as the writer resolved it
@@ -92,6 +96,50 @@ type Anchor struct {
 	// Uncommitted marks a canvas read that differed from its checkout's
 	// HEAD. Exactly one of Blob, Commit and Uncommitted is set.
 	Uncommitted bool `json:"uncommitted,omitempty"`
+	// Base and Head name the diff a code comment was made on: its merge
+	// base and the run branch tip, as the writer read them. Head is
+	// pinned in the canonical repository under the run's review refs.
+	// Both are empty on a record written before they were kept.
+	Base string `json:"base,omitempty"`
+	Head string `json:"head,omitempty"`
+	// Hunk is a copy of the rows the page showed around a code comment
+	// on lines, kept so the comment's context outlives every tree and
+	// ref. Nil for a whole-file comment and on older records.
+	Hunk *Hunk `json:"hunk,omitempty"`
+}
+
+// Hunk is a stored excerpt of a diff: its `@@` header and its rows.
+type Hunk struct {
+	Header string    `json:"header"`
+	Rows   []HunkRow `json:"rows"`
+}
+
+// HunkRow is one stored row: its kind (" ", "+" or "-"), its line
+// numbers on each side (zero on the side it is not a line of) and text.
+type HunkRow struct {
+	Kind string `json:"k"`
+	Old  int    `json:"o,omitempty"`
+	New  int    `json:"n,omitempty"`
+	Text string `json:"t"`
+}
+
+// Bounds on a stored hunk: rows, and bytes of row text.
+const (
+	maxHunkRows  = 60
+	maxHunkBytes = 8 << 10
+)
+
+// storedHunk converts an excerpt to its stored form, clipping a row
+// longer than the byte bound on its own.
+func storedHunk(h *rundiff.Hunk) *Hunk {
+	if h == nil || len(h.Rows) == 0 {
+		return nil
+	}
+	out := &Hunk{Header: h.Header()}
+	for _, r := range h.Rows {
+		out.Rows = append(out.Rows, HunkRow{Kind: string(r.Kind), Old: r.Old, New: r.New, Text: clip(r.Text, maxHunkBytes)})
+	}
+	return out
 }
 
 // IsCode reports a comment on the run's code rather than on a canvas.
@@ -250,7 +298,7 @@ func isLines(s string) bool {
 // records, or a refusal naming what was wrong.
 func (at *At) resolve(projectID, runID string) (*Anchor, error) {
 	if at.Path != "" {
-		return at.resolveCode()
+		return at.resolveCode(runID)
 	}
 	if at.Locate == nil {
 		return nil, errors.New("input: comment has no canvas locator")
@@ -312,8 +360,11 @@ func (at *At) resolve(projectID, runID string) (*Anchor, error) {
 // resolveCode reads the run's diff as the Diff page does and resolves a
 // line range of one file on one side of it. The version is the blob id
 // of that side of the file, so the anchor names the content commented on
-// and survives the push rebase that replaces the branch's commits.
-func (at *At) resolveCode() (*Anchor, error) {
+// and survives the push rebase that replaces the branch's commits. The
+// anchor also records the diff's two ends and a copy of the rows around
+// the lines, and the diff's head is pinned in the canonical repository;
+// a pin that fails is left on PinErr and the comment still resolves.
+func (at *At) resolveCode(runID string) (*Anchor, error) {
 	if at.Source == nil {
 		return nil, errors.New("input: comment has no source tree locator")
 	}
@@ -340,9 +391,10 @@ func (at *At) resolveCode() (*Anchor, error) {
 		}
 		return nil, refusal.Mark(fmt.Errorf("%w: %s is not a file of the run's diff", ErrBadAnchor, at.Path))
 	}
+	at.PinErr = rundiff.PinHead(src, runID, d.Head)
 	if at.Start == 0 && at.End == 0 {
 		// The file as a whole: any file of the diff, lines or none.
-		return &Anchor{Path: at.Path, Side: at.Side, Blob: f.BlobOn(at.Side)}, nil
+		return &Anchor{Path: at.Path, Side: at.Side, Blob: f.BlobOn(at.Side), Base: d.Base, Head: d.Head}, nil
 	}
 	switch {
 	case f.Submodule:
@@ -365,7 +417,19 @@ func (at *At) resolveCode() (*Anchor, error) {
 	if quote == "" {
 		return nil, refusal.Mark(fmt.Errorf("%w: lines %d-%d of %s are blank", ErrBadAnchor, at.Start, at.End, at.address()))
 	}
-	return &Anchor{Path: at.Path, Side: at.Side, Start: at.Start, End: at.End, Quote: clip(quote, maxQuote), Blob: blob}, nil
+	a := &Anchor{Path: at.Path, Side: at.Side, Start: at.Start, End: at.End, Quote: clip(quote, maxQuote), Blob: blob,
+		Base: d.Base, Head: d.Head}
+	if f.Lines() {
+		other, err := rundiff.Blob(src.Dir, f.BlobOn(otherSide(at.Side)))
+		if err == nil {
+			oldLines, newLines := other, lines
+			if at.Side == rundiff.Base {
+				oldLines, newLines = lines, other
+			}
+			a.Hunk = storedHunk(rundiff.Excerpt(f, oldLines, newLines, at.Side, at.Start, at.End, maxHunkRows, maxHunkBytes))
+		}
+	}
+	return a, nil
 }
 
 func otherSide(side string) string {

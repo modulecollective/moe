@@ -666,6 +666,12 @@ func gatePointerWrite(t *testing.T, dir, checkout string, cold bool) {
 set -e
 dir="$MOE_POINTER_TRANSPORT"
 if [ "$#" -gt 0 ] && [ "$1" != prepared ]; then exit 0; fi
+# The ship's review pins land in refs/moe/ before the pointer transfer;
+# only the transfer's own writes are gated.
+if [ "$#" -gt 0 ]; then
+  refs=$(cat)
+  if [ -n "$refs" ] && ! printf '%s\n' "$refs" | grep -qv ' refs/moe/'; then exit 0; fi
+fi
 if [ -n "$MOE_POINTER_WAIT_PACKED_REFS" ] && [ ! -s "$MOE_POINTER_WAIT_PACKED_REFS" ]; then exit 0; fi
 if [ ! -f "$dir/write.release" ]; then
   exec 9>"$dir/write.lease"

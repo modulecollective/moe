@@ -5,6 +5,7 @@
 .diff-layout { position: relative; }
 .diff-status { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .4rem; }
 .diff-dirty { flex-basis: 100%; color: var(--warn); }
+.diff-kept { flex-basis: 100%; color: var(--muted); }
 .diff-moved { margin: .3rem 0 0; font-size: .85rem; color: var(--accent); }
 .diff-moved[hidden] { display: none; }
 .diff-plus { color: var(--live); font-variant-numeric: tabular-nums; }

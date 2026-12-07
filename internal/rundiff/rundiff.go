@@ -31,11 +31,14 @@ var (
 )
 
 // Source is where a run's diff is read: the source tree, the run branch
-// and the project's default branch, by name.
+// and the project's default branch, by name. Canonical is the project's
+// canonical repository (projects/<p>/src), where a run's review refs are
+// pinned and read once the source tree is gone; empty leaves pins off.
 type Source struct {
-	Dir     string
-	Branch  string
-	Default string
+	Dir       string
+	Branch    string
+	Default   string
+	Canonical string
 }
 
 // Side names one side of the diff in a comment address: Base for a line

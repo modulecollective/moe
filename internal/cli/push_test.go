@@ -17,6 +17,7 @@ import (
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/push"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/rundiff"
 	"github.com/modulecollective/moe/internal/sandbox"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
@@ -235,6 +236,21 @@ func TestPushMergeFFAdvancesOriginAndMarksMerged(t *testing.T) {
 	if strings.Contains(gotCanvas, "Synthesized body") {
 		t.Fatalf("merge path should not synthesize push canvas, got:\n%s", canvas)
 	}
+	// The run's review is pinned before the ff-push moves the clone's
+	// origin/main to the tip, after which the release finds nothing past
+	// the base: final is the shipped tip, base the commit it sat on.
+	f.assertReviewPins(gittest.Output(t, f.origin, "rev-parse", f.tipSHA+"^"), f.tipSHA)
+}
+
+// assertReviewPins checks the run's final and base pins in the canonical
+// repository.
+func (f *pushFixture) assertReviewPins(base, final string) {
+	f.t.Helper()
+	canonical := filepath.Join(f.root, project.SubmoduleDir(f.projectID))
+	gotBase, gotFinal, ok := rundiff.Pins(canonical, f.runID)
+	if !ok || gotBase != base || gotFinal != final {
+		f.t.Fatalf("review pins = base %s final %s (%v), want base %s final %s", gotBase, gotFinal, ok, base, final)
+	}
 }
 
 // TestPushRebasesAndMergesWhenDefaultMovedCleanly: when origin/main
@@ -287,6 +303,7 @@ func TestPushRebasesAndMergesWhenDefaultMovedCleanly(t *testing.T) {
 	if md := f.reloadRun(); md.Status != run.StatusMerged {
 		t.Fatalf("status: want %s, got %s", run.StatusMerged, md.Status)
 	}
+	f.assertReviewPins(movedBaseSHA, headOut)
 }
 
 // TestPushRetriesWhenOriginAdvancesDuringChecks: origin/main advances

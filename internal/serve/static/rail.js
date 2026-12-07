@@ -161,12 +161,13 @@
       if (!text.trim()) { boxError.textContent = 'Write a comment first.'; boxError.hidden = false; return; }
       saving = true;
       try {
-        if (current.mode === 'edit') await post(base + '/' + current.id + '/edit', { text });
-        else await post(base, Object.assign(page.fields(current), { quote: current.selection ? current.quote : '', text }));
+        let done = {};
+        if (current.mode === 'edit') done = await post(base + '/' + current.id + '/edit', { text });
+        else done = await post(base, Object.assign(page.fields(current), { quote: current.selection ? current.quote : '', text }));
         closeBox();
-        // No status line: the comment shows in the rail as Saved and the
-        // Send button counts it.
-        status('');
+        // No status line unless the save fell short: the comment shows in
+        // the rail as Saved and the Send button counts it.
+        status(done.warning || '');
         await refresh();
       } catch (err) {
         boxError.textContent = err.message;

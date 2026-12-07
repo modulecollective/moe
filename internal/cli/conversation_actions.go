@@ -138,6 +138,9 @@ func conversationRunInput(ctx context.Context, root string, q runInputRequest, o
 		state = "delivered"
 	case entry.Held:
 		state = "held; send_comments sends it"
+		if at != nil && at.PinErr != nil {
+			state += fmt.Sprintf("; the diff it was made on is not pinned (%v), its stored hunk keeps the context", at.PinErr)
+		}
 	case entry.Withdrawn:
 		state = "withdrawn"
 	}

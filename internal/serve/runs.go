@@ -75,9 +75,6 @@ type runVM struct {
 	// RunState is the run record's status, the fallback status line.
 	RunState    string
 	CanvasLinks []canvasLink
-	// Diff is the run's diff as a card of its own, for a run whose diff
-	// stage has no canvas yet; nil otherwise.
-	Diff *diffCardVM
 	// Provenance is the run's origin story, root first: the actor or run
 	// it descends from, then a step per hop down the spawn chain — by
 	// whom, under what consent — ending at this run. Empty when no
@@ -799,18 +796,18 @@ func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 }
 
 // attachDiff puts the run's diff on the card of the stage that writes
-// its code, counting code comments with that stage's; with no such card
-// the diff stands as a card of its own.
+// its code, counting code comments with that stage's. A run with no such
+// card yet shows no diff on its run page.
 func (s *Server) attachDiff(vm *runVM, projectID, slug string) {
-	card := s.diffCard(projectID, slug)
-	if card == nil {
-		return
-	}
 	stage := s.diffStage(projectID, slug)
 	for i := range vm.CanvasLinks {
 		l := &vm.CanvasLinks[i]
 		if l.Stage != stage {
 			continue
+		}
+		card := s.diffCard(projectID, slug)
+		if card == nil {
+			return
 		}
 		l.Diff = card
 		l.Comments.Total += card.Comments.Total
@@ -818,7 +815,6 @@ func (s *Server) attachDiff(vm *runVM, projectID, slug string) {
 		l.Comments.Waiting += card.Comments.Waiting
 		return
 	}
-	vm.Diff = card
 }
 
 // transcriptLinks returns the per-agent transcript links for a stage —

@@ -1049,6 +1049,11 @@ type JournalIndex struct {
 	// the most recent commit scoped to the run. Replaces a per-row
 	// trailerValue fork.
 	PRURL map[string]string
+	// Merged maps "<project>/<slug>" → the MoE-Merged trailer value: the
+	// commit the run's merge landed as on the default branch (the run
+	// branch tip on the merge route, GitHub's merge commit on the PR
+	// route).
+	Merged map[string]string
 	// PRHead maps "<project>/<slug>" → the newest MoE-PR-Head: the
 	// commit MoE's gated push last shipped to the run's PR.
 	PRHead map[string]string
@@ -1440,6 +1445,7 @@ func newJournalWalk() *journalWalk {
 			PromotedTo:           make(map[string]string),
 			IdeaByRun:            make(map[string]string),
 			PRURL:                make(map[string]string),
+			Merged:               make(map[string]string),
 			PRHead:               make(map[string]string),
 			CIRepairAttempts:     make(map[string][]CIRepairAttempt),
 			QuotaRetries:         make(map[string]QuotaRetry),
@@ -1625,6 +1631,11 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 	if c.prURL != "" {
 		if _, ok := idx.PRURL[runKey]; !ok {
 			idx.PRURL[runKey] = c.prURL
+		}
+	}
+	if c.merged != "" {
+		if _, ok := idx.Merged[runKey]; !ok {
+			idx.Merged[runKey] = c.merged
 		}
 	}
 	if c.prHead != "" {

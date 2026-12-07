@@ -197,6 +197,17 @@ func serveOptions(root string, stderr io.Writer) serve.Options {
 			}
 			return wf.DiffStage()
 		},
+		ShippedStage: func(project, runID string) string {
+			md, err := run.Load(root, project, runID)
+			if err != nil {
+				return ""
+			}
+			wf, err := LookupWorkflow(md.Workflow)
+			if err != nil {
+				return ""
+			}
+			return wf.ShippedStage()
+		},
 		CanvasFiles: func(project, runID, stage string) []string {
 			md, err := run.Load(root, project, runID)
 			if err != nil {

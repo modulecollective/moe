@@ -3,9 +3,11 @@ package input
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/rundiff"
@@ -200,5 +202,104 @@ func TestCodeAnchorValidation(t *testing.T) {
 		if err := e.validateComment(); err != nil {
 			t.Errorf("refused %+v: %v", a, err)
 		}
+	}
+}
+
+// TestCodeCommentKeepsItsReview: a line comment records its diff's ends
+// and a copy of the rows around it, and pins its head in the canonical
+// repository, one ref for two comments on one head, which survives an
+// amend, the tree's removal and gc; a whole-file comment stores no hunk;
+// a pin that cannot be made still saves the comment and says why.
+func TestCodeCommentKeepsItsReview(t *testing.T) {
+	root := seedRoot(t)
+	seedRun(t, root, "cache")
+	src := rundifftest.WithCanonical(t, rundifftest.Repo(t))
+	base, head, err := rundiff.Ends(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	at := codeAt(t, src, "code:mod.go:20")
+	e, err := AddWithOrigin(root, "moe", "cache", "Why?", nil, at)
+	if err != nil || at.PinErr != nil {
+		t.Fatalf("add: %v, pin: %v", err, at.PinErr)
+	}
+	a := e.Anchor
+	if a.Base != base || a.Head != head || a.Hunk == nil {
+		t.Fatalf("anchor = %+v", a)
+	}
+	if a.Hunk.Header != "@@ -17,7 +17,7 @@" || len(a.Hunk.Rows) != 8 {
+		t.Fatalf("hunk = %+v", a.Hunk)
+	}
+	var kinds string
+	for _, r := range a.Hunk.Rows {
+		kinds += r.Kind
+	}
+	if kinds != "   -+   " || a.Hunk.Rows[4].New != 20 || a.Hunk.Rows[4].Text != "\t_ = 20 // line twenty, rewritten" {
+		t.Fatalf("hunk rows = %q %+v", kinds, a.Hunk.Rows)
+	}
+
+	baseAt := codeAt(t, src, "base:mod.go:35")
+	e2, err := AddWithOrigin(root, "moe", "cache", "Gone?", nil, baseAt)
+	if err != nil || e2.Anchor.Hunk == nil || e2.Anchor.Hunk.Rows[3].Kind != "-" || e2.Anchor.Hunk.Rows[3].Old != 35 {
+		t.Fatalf("base-side hunk: %v %+v", err, e2.Anchor.Hunk)
+	}
+	whole, err := AddWithOrigin(root, "moe", "cache", "Logo?", nil, codeAt(t, src, "code:"+rundifftest.Image))
+	if err != nil || whole.Anchor.Hunk != nil || whole.Anchor.Head != head {
+		t.Fatalf("whole-file anchor: %v %+v", err, whole.Anchor)
+	}
+	refs := gittest.Output(t, src.Canonical, "for-each-ref", "--format=%(refname)", "refs/moe/")
+	if refs != rundiff.ReviewRef("cache", head) {
+		t.Fatalf("refs = %q, want one pin of %s", refs, head)
+	}
+
+	// The record round-trips the hunk.
+	f, err := Load(root, "moe", "cache")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Notes[e.ID-1].Anchor.Hunk; got == nil || len(got.Rows) != 8 || got.Header != a.Hunk.Header {
+		t.Fatalf("loaded hunk = %+v", got)
+	}
+
+	gittest.Run(t, src.Dir, "commit", "-q", "--amend", "-m", "amended")
+	if err := os.RemoveAll(src.Dir); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, src.Canonical, "reflog", "expire", "--expire=now", "--all")
+	gittest.Run(t, src.Canonical, "gc", "-q", "--prune=now")
+	if !rundiff.HasCommit(src.Canonical, head) {
+		t.Fatal("the commented head did not survive gc")
+	}
+
+	// An unwritable canonical repository: saved, with the failure on PinErr.
+	src2 := rundifftest.Repo(t)
+	src2.Canonical = filepath.Join(t.TempDir(), "not-a-repo")
+	at2 := codeAt(t, src2, "code:mod.go:20")
+	e3, err := AddWithOrigin(root, "moe", "cache", "Still saved?", nil, at2)
+	if err != nil || at2.PinErr == nil || e3.Anchor.Hunk == nil || e3.Anchor.Head == "" {
+		t.Fatalf("unpinned comment: %v, pin err %v, %+v", err, at2.PinErr, e3.Anchor)
+	}
+}
+
+// TestStoredHunkBounds: a stored hunk keeps at most maxHunkRows rows and
+// clips a row past maxHunkBytes.
+func TestStoredHunkBounds(t *testing.T) {
+	h := &rundiff.Hunk{OldStart: 1, OldCount: 1, NewStart: 1, NewCount: 1,
+		Rows: []rundiff.Row{{Kind: rundiff.Context, Old: 1, New: 1, Text: strings.Repeat("é", maxHunkBytes)}}}
+	got := storedHunk(h)
+	if len(got.Rows) != 1 || len(got.Rows[0].Text) > maxHunkBytes || !utf8.ValidString(got.Rows[0].Text) {
+		t.Fatalf("clipped row = %d bytes", len(got.Rows[0].Text))
+	}
+	if storedHunk(nil) != nil {
+		t.Fatal("a nil excerpt stored a hunk")
+	}
+	src := rundifftest.Repo(t)
+	d, _ := rundiff.Read(src)
+	f := d.FileOn(rundifftest.Modified, rundiff.Run)
+	oldLines, _ := rundiff.Blob(src.Dir, f.OldBlob)
+	newLines, _ := rundiff.Blob(src.Dir, f.NewBlob)
+	if ex := rundiff.Excerpt(f, oldLines, newLines, rundiff.Run, 1, 41, maxHunkRows, maxHunkBytes); ex == nil || len(ex.Rows) > maxHunkRows {
+		t.Fatalf("a whole-file range kept %d rows", len(ex.Rows))
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -51,7 +52,7 @@ func TestCodeCommentFromCLIAndConversation(t *testing.T) {
 	cli, conv := *f.Notes[0].Anchor, *f.Notes[1].Anchor
 	want := strings.TrimSpace(gittest.Output(t, clone, "rev-parse", branchPrefix+"work:mod.go"))
 	lines := rundifftest.RunModLines()
-	if cli != conv || cli.Blob != want || cli.Quote != strings.TrimSpace(strings.Join(lines[29:32], "\n")) || !f.Notes[0].Held || !f.Notes[1].Held {
+	if !reflect.DeepEqual(cli, conv) || cli.Hunk == nil || cli.Blob != want || cli.Quote != strings.TrimSpace(strings.Join(lines[29:32], "\n")) || !f.Notes[0].Held || !f.Notes[1].Held {
 		t.Fatalf("CLI %+v, conversation %+v, want blob %s", cli, conv, want)
 	}
 }

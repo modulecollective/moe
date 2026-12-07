@@ -61,6 +61,9 @@ type Workflow struct {
 	// stage that writes the run's code. Empty for a workflow with no
 	// source tree.
 	diffStage string
+	// shippedStage is the stage whose page carries a merged run's Diff
+	// of what shipped: sdlc's push.
+	shippedStage string
 }
 
 // StageGate is the optional canvas-aware check a stage can register
@@ -136,6 +139,18 @@ func (w *Workflow) SetDiffStage(stage string) {
 
 // DiffStage is the stage SetDiffStage named, empty when none.
 func (w *Workflow) DiffStage() string { return w.diffStage }
+
+// SetShippedStage names the stage whose canvas page carries a merged
+// run's Diff tab of what shipped, the one that ships the run's code.
+func (w *Workflow) SetShippedStage(stage string) {
+	if !slices.Contains(w.stageOrder, stage) {
+		panic("cli: shipped stage is not a stage of " + w.Name + ": " + stage)
+	}
+	w.shippedStage = stage
+}
+
+// ShippedStage is the stage SetShippedStage named, empty when none.
+func (w *Workflow) ShippedStage() string { return w.shippedStage }
 
 // StageFiles returns a directory-form stage's declared canvases in
 // declaration order, or nil for a file-form stage.

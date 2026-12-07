@@ -53,11 +53,16 @@ type diffVM struct {
 	Comments *commentsVM
 	// Query is the page's own query (full=…), for the live fetch.
 	Query string
-	// Merged marks an empty diff on a shipped run: its branch is inside
+	// Merged marks an empty diff on a pushed run: its branch is inside
 	// Default, so the page points at the PR rather than saying nothing
 	// has changed yet.
 	Merged  bool
 	Default string
+	// Note says where a diff read from the canonical repository's review
+	// refs comes from; empty for the source tree as it stands. CurrentURL
+	// links back from a comment's own diff to the tab's.
+	Note       string
+	CurrentURL string
 }
 
 // diffFileVM is one file's section.
@@ -96,29 +101,38 @@ var imageTypes = map[string]string{
 // imageType is path's picture format, empty when it is not one.
 func imageType(p string) string { return imageTypes[strings.ToLower(path.Ext(p))] }
 
-// diffImage is f's picture sides, nil when f is not a picture.
-func diffImage(base string, f *rundiff.File) *diffImageVM {
+// diffImage is f's picture sides, nil when f is not a picture. base is
+// the page's path, query its own query (?at=…) or empty.
+func diffImage(base, query string, f *rundiff.File) *diffImageVM {
 	if f.Submodule || imageType(f.Path()) == "" || (f.OldBlob == "" && f.NewBlob == "") {
 		return nil
 	}
+	if query != "" {
+		query = "?" + query
+	}
 	img := &diffImageVM{}
 	if f.OldBlob != "" && imageType(f.PathOn(rundiff.Base)) != "" {
-		img.Old = base + "/blob/" + f.OldBlob
+		img.Old = base + "/blob/" + f.OldBlob + query
 	}
 	if f.NewBlob != "" {
-		img.New = base + "/blob/" + f.NewBlob
+		img.New = base + "/blob/" + f.NewBlob + query
 	}
 	return img
 }
 
 // handleDiffBlob serves GET …/canvas/{stage}/diff/blob/{id}: one side of
-// a picture file in the run's diff as it stands. Only a blob of a picture
-// file in that diff is served, typed by its path, so the route reads
-// nothing else in the repository. A blob id names its bytes, so a browser
-// may keep it.
+// a picture file in the diff the tab shows, ?at= included. Only a blob of
+// a picture file in that diff is served, typed by its path, so the route
+// reads nothing else in the repository. A blob id names its bytes, so a
+// browser may keep it.
 func (s *Server) handleDiffBlob(w http.ResponseWriter, r *http.Request) {
 	projectID, slug, id := r.PathValue("project"), r.PathValue("slug"), r.PathValue("id")
-	if s.opts.RunSource == nil || r.PathValue("stage") != s.diffStage(projectID, slug) {
+	if s.opts.RunSource == nil {
+		http.NotFound(w, r)
+		return
+	}
+	md, err := run.Load(s.opts.Root, projectID, slug)
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -127,13 +141,13 @@ func (s *Server) handleDiffBlob(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	d, err := s.diffs.diff(projectID+"/"+slug, src)
-	if err != nil {
+	shown, err := s.showDiff(md, src, r.PathValue("stage"), r.URL.Query().Get("at"))
+	if err != nil || shown.d == nil {
 		http.NotFound(w, r)
 		return
 	}
 	kind := ""
-	for _, f := range d.Files {
+	for _, f := range shown.d.Files {
 		switch {
 		case f.Submodule:
 		case f.NewBlob == id:
@@ -149,7 +163,7 @@ func (s *Server) handleDiffBlob(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	body, err := rundiff.BlobBytes(src.Dir, id, rundiff.MaxImageBytes)
+	body, err := rundiff.BlobBytes(shown.dir, id, rundiff.MaxImageBytes)
 	if err != nil {
 		if errors.Is(err, rundiff.ErrTooBig) {
 			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
@@ -165,6 +179,150 @@ func (s *Server) handleDiffBlob(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("Cache-Control", "private, max-age=31536000, immutable")
 	_, _ = w.Write(body)
+}
+
+// diffShown is what one Diff tab shows: a diff and the repository its
+// blobs are read from, or a state saying why there is none.
+type diffShown struct {
+	d   *rundiff.Diff
+	dir string
+	// live marks the source tree read as it stands: the one view that
+	// takes code comments. Every other view is read from the canonical
+	// repository's review refs, and is read-only.
+	live bool
+	// note is the status line's word on where a read-only view comes
+	// from.
+	note string
+	// state is "notree", "unavailable" (a run that shipped before MoE
+	// kept a run's diff) or "pending" (a merge not yet in the canonical
+	// repository) when there is no diff; reason says so.
+	state, reason, prURL string
+}
+
+var (
+	// errNoDiffTab refuses a Diff page on a stage that has none.
+	errNoDiffTab = errors.New("diff: this stage has no Diff tab for this run")
+	// errNoSuchHead refuses ?at= naming a head no code comment records.
+	errNoSuchHead = errors.New("diff: no code comment of this run was made on that commit")
+)
+
+// notAvailable is the one message for a run that shipped before MoE kept
+// a run's diff, on both its Diff tabs.
+const notAvailable = "The diff is not available: this run shipped before MoE kept a run's diff."
+
+// showDiff resolves what stage's Diff tab shows for the run. On the
+// stage that writes the run's code: at, when set, is the head a code
+// comment was made on, shown against its recorded base from wherever the
+// commit is; else the source tree as it stands; else, once the tree is
+// gone or its branch has merged, base..final from the run's pins. On the
+// stage that ships it, for a merged run: the range the merge shipped.
+func (s *Server) showDiff(md *run.Metadata, src rundiff.Source, stage, at string) (diffShown, error) {
+	key := md.Project + "/" + md.ID
+	switch {
+	case stage != "" && stage == s.diffStage(md.Project, md.ID):
+		if at != "" {
+			return s.showReviewed(md, src, at)
+		}
+		d, err := s.diffs.diff(key, src)
+		shipped := md.Status == run.StatusMerged || md.Status == run.StatusPushed
+		switch {
+		case err == nil && (len(d.Files) > 0 || !shipped):
+			return diffShown{d: d, dir: src.Dir, live: true}, nil
+		case err != nil && !errors.Is(err, rundiff.ErrNoTree) && !errors.Is(err, rundiff.ErrNoBranch):
+			return diffShown{}, err
+		}
+		treeErr := err
+		if base, final, ok := rundiff.Pins(src.Canonical, md.ID); ok {
+			pd, err := s.diffs.between(key+" final", src.Canonical, src.Branch, base, final)
+			if err != nil {
+				return diffShown{}, err
+			}
+			note := "What build ended with: the source tree is gone, so this is read from the commits MoE kept."
+			if treeErr == nil {
+				note = "What build ended with: the branch has since merged, so this is read from the commits MoE kept."
+			}
+			return diffShown{d: pd, dir: src.Canonical, note: note}, nil
+		}
+		if md.Status == run.StatusMerged {
+			return diffShown{state: "unavailable", reason: notAvailable, prURL: s.runPRURL(md.Project, md.ID)}, nil
+		}
+		if treeErr == nil {
+			return diffShown{d: d, dir: src.Dir, live: true}, nil
+		}
+		return diffShown{state: "notree", reason: noTreeReason(md, src, treeErr), prURL: s.runPRURL(md.Project, md.ID)}, nil
+	case stage != "" && stage == s.shippedStage(md.Project, md.ID) && md.Status == run.StatusMerged:
+		if at != "" {
+			return diffShown{}, errNoSuchHead
+		}
+		return s.showShipped(md, src)
+	}
+	return diffShown{}, errNoDiffTab
+}
+
+// showReviewed is the diff a code comment was made on: its recorded base
+// against head, read from the canonical repository's pin, or from the
+// source tree when the pin is missing and the tree still has it. head
+// must be one some code comment of the run records.
+func (s *Server) showReviewed(md *run.Metadata, src rundiff.Source, head string) (diffShown, error) {
+	f, err := input.Load(s.opts.Root, md.Project, md.ID)
+	if err != nil {
+		return diffShown{}, err
+	}
+	base := ""
+	for _, e := range f.Notes {
+		if a := e.Anchor; a != nil && a.IsCode() && a.Head == head && a.Base != "" {
+			base = a.Base
+			break
+		}
+	}
+	if base == "" {
+		return diffShown{}, errNoSuchHead
+	}
+	note := fmt.Sprintf("As reviewed: the diff at %s, where comments were made on it.", git.ShortSHA(head))
+	for _, dir := range []string{src.Canonical, src.Dir} {
+		if rundiff.HasCommit(dir, head) && rundiff.HasCommit(dir, base) {
+			d, err := s.diffs.between(md.Project+"/"+md.ID+" at", dir, src.Branch, base, head)
+			if err != nil {
+				return diffShown{}, err
+			}
+			return diffShown{d: d, dir: dir, note: note}, nil
+		}
+	}
+	return diffShown{state: "notree", reason: fmt.Sprintf("The diff at %s is not on this box: it was not pinned, and the source tree no longer has it.", git.ShortSHA(head))}, nil
+}
+
+// showShipped is the range a merged run shipped, read from the canonical
+// repository: the merged commit the journal records against the run's
+// final and base pins (rundiff.ShippedRange).
+func (s *Server) showShipped(md *run.Metadata, src rundiff.Source) (diffShown, error) {
+	key := md.Project + "/" + md.ID
+	var merged, prURL string
+	if idx, err := run.BuildJournalIndex(s.opts.Root); err == nil {
+		merged, prURL = idx.Merged[key], idx.PRURL[key]
+	}
+	base, final, ok := rundiff.Pins(src.Canonical, md.ID)
+	if !ok || merged == "" {
+		return diffShown{state: "unavailable", reason: notAvailable, prURL: prURL}, nil
+	}
+	if !rundiff.HasCommit(src.Canonical, merged) {
+		return diffShown{state: "pending", prURL: prURL, reason: fmt.Sprintf(
+			"The merge, %s, is not in this box's copy of the project yet; the project pointer bump that follows a merge fetches it.",
+			git.ShortSHA(merged))}, nil
+	}
+	rng, err := s.diffs.shipped(src.Canonical, merged, final, base)
+	if err != nil {
+		return diffShown{}, err
+	}
+	d, err := s.diffs.between(key+" shipped", src.Canonical, src.Default, rng.Base, rng.Head)
+	if err != nil {
+		return diffShown{}, err
+	}
+	note := fmt.Sprintf("What shipped: the merge %s into %s.", git.ShortSHA(merged), src.Default)
+	if !rng.Exact {
+		note = fmt.Sprintf("The merge's last commit alone: the full range could not be determined, since %s is not the run's branch merged onto any one commit of %s.",
+			git.ShortSHA(merged), src.Default)
+	}
+	return diffShown{d: d, dir: src.Canonical, note: note, prURL: prURL}, nil
 }
 
 type diffHunkVM struct {
@@ -191,9 +349,11 @@ type diffPairVM struct{ Left, Right *diffRowVM }
 // refresh that finds the same pair of commits re-reads no patch, and the
 // blobs placement and widening read, which never change.
 type diffCache struct {
-	mu    sync.Mutex
-	diffs map[string]*rundiff.Diff
-	blobs map[string][]string
+	mu      sync.Mutex
+	diffs   map[string]*rundiff.Diff
+	blobs   map[string][]string
+	ranges  map[string]rundiff.Shipped
+	commits map[string]bool
 }
 
 const maxCachedBlobs = 256
@@ -222,6 +382,70 @@ func (c *diffCache) diff(key string, src rundiff.Source) (*rundiff.Diff, error) 
 	return d, nil
 }
 
+// between is the diff base..head in dir, cached under key while the pair
+// holds.
+func (c *diffCache) between(key, dir, branch, base, head string) (*rundiff.Diff, error) {
+	c.mu.Lock()
+	d := c.diffs[key]
+	c.mu.Unlock()
+	if d != nil && d.Base == base && d.Head == head {
+		return d, nil
+	}
+	d, err := rundiff.ReadBetween(dir, branch, base, head)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	if c.diffs == nil {
+		c.diffs = map[string]*rundiff.Diff{}
+	}
+	c.diffs[key] = d
+	c.mu.Unlock()
+	return d, nil
+}
+
+// shipped is rundiff.ShippedRange, cached: its inputs are commit ids, so
+// its answer never changes.
+func (c *diffCache) shipped(canonical, merged, final, base string) (rundiff.Shipped, error) {
+	key := canonical + " " + merged + " " + final + " " + base
+	c.mu.Lock()
+	rng, ok := c.ranges[key]
+	c.mu.Unlock()
+	if ok {
+		return rng, nil
+	}
+	rng, err := rundiff.ShippedRange(canonical, merged, final, base)
+	if err != nil {
+		return rng, err
+	}
+	c.mu.Lock()
+	if c.ranges == nil {
+		c.ranges = map[string]rundiff.Shipped{}
+	}
+	c.ranges[key] = rng
+	c.mu.Unlock()
+	return rng, nil
+}
+
+// hasCommit is rundiff.HasCommit, cached once true: a commit a
+// repository holds stays held while its pin does.
+func (c *diffCache) hasCommit(dir, id string) bool {
+	key := dir + " " + id
+	c.mu.Lock()
+	ok := c.commits[key]
+	c.mu.Unlock()
+	if ok || !rundiff.HasCommit(dir, id) {
+		return ok
+	}
+	c.mu.Lock()
+	if c.commits == nil {
+		c.commits = map[string]bool{}
+	}
+	c.commits[key] = true
+	c.mu.Unlock()
+	return true
+}
+
 func (c *diffCache) blob(dir, id string) ([]string, error) {
 	if id == "" {
 		return nil, nil
@@ -247,8 +471,8 @@ func (c *diffCache) blob(dir, id string) ([]string, error) {
 
 // stageTabsVM is a stage's tab bar: one tab per canvas file of a
 // directory-form stage (or one for a file-form canvas beside Diff), then
-// Diff on the stage that writes the run's code. CanvasURL is the stage's
-// own address.
+// Diff on the stage that writes the run's code, and on the stage that
+// ships it once the run has merged. CanvasURL is the stage's own address.
 type stageTabsVM struct {
 	CanvasURL string
 	Tabs      []stageTabVM
@@ -278,6 +502,31 @@ func (s *Server) diffStage(projectID, slug string) string {
 	return s.opts.DiffStage(projectID, slug)
 }
 
+// shippedStage is Options.ShippedStage, nil-safe.
+func (s *Server) shippedStage(projectID, slug string) string {
+	if s.opts.ShippedStage == nil || s.opts.RunSource == nil {
+		return ""
+	}
+	return s.opts.ShippedStage(projectID, slug)
+}
+
+// hasDiffTab reports whether stage's page carries a Diff tab: the stage
+// that writes the run's code always, the stage that ships it once the
+// run has merged.
+func (s *Server) hasDiffTab(projectID, slug, stage string) bool {
+	if stage == "" {
+		return false
+	}
+	if stage == s.diffStage(projectID, slug) {
+		return true
+	}
+	if stage != s.shippedStage(projectID, slug) {
+		return false
+	}
+	md, err := run.Load(s.opts.Root, projectID, slug)
+	return err == nil && md.Status == run.StatusMerged
+}
+
 // diffURL is the run's Diff page, empty when its workflow has none.
 func (s *Server) diffURL(projectID, slug string) string {
 	stage := s.diffStage(projectID, slug)
@@ -301,7 +550,7 @@ func (s *Server) stageTabs(projectID, slug, stage, current string, names []strin
 		tabs.Tabs = append(tabs.Tabs, stageTabVM{Label: run.CanvasLabel(name), File: name,
 			URL: canvas + "/" + url.PathEscape(name), Current: current == name})
 	}
-	if stage != "" && stage == s.diffStage(projectID, slug) {
+	if s.hasDiffTab(projectID, slug, stage) {
 		if len(names) == 0 {
 			tabs.Tabs = append(tabs.Tabs, stageTabVM{Label: "Canvas", File: "content.md", URL: canvas, Current: current == ""})
 		}
@@ -342,9 +591,11 @@ func (s *Server) countTabComments(tabs *stageTabsVM, projectID, slug, stage stri
 }
 
 // handleDiff renders GET /run/{project}/{slug}/canvas/{stage}/diff, the
-// Diff tab of the stage that writes the run's code. ?full=<path>
-// (repeatable) shows a file whole; ?view=inline|split overrides the
-// cookie, which the page's script uses below the width two columns fit.
+// Diff tab of the stage that writes the run's code, and of the stage
+// that ships it once the run has merged; showDiff says what each shows.
+// ?full=<path> (repeatable) shows a file whole; ?view=inline|split
+// overrides the cookie, which the page's script uses below the width two
+// columns fit; ?at=<head> shows the diff a code comment was made on.
 func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	projectID, slug := r.PathValue("project"), r.PathValue("slug")
 	if s.opts.RunSource == nil {
@@ -356,8 +607,23 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stage := r.PathValue("stage")
-	if stage == "" || stage != s.diffStage(projectID, slug) {
-		http.Error(w, "diff: "+stage+" is not where this run's code is written", http.StatusNotFound)
+	src, err := s.opts.RunSource(projectID, slug)
+	if err != nil {
+		http.Error(w, "diff: "+err.Error(), http.StatusNotFound)
+		return
+	}
+	at := r.URL.Query().Get("at")
+	shown, err := s.showDiff(md, src, stage, at)
+	switch {
+	case errors.Is(err, errNoDiffTab):
+		http.Error(w, "diff: "+stage+" is not where this run's code is written or shipped", http.StatusNotFound)
+		return
+	case errors.Is(err, errNoSuchHead):
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	case err != nil:
+		s.logf("diff %s/%s: %v", projectID, slug, err)
+		http.Error(w, "diff: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	var names []string
@@ -367,57 +633,68 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	tabs := s.stageTabs(projectID, slug, stage, diffTab, names)
-	src, err := s.opts.RunSource(projectID, slug)
-	if err != nil {
-		http.Error(w, "diff: "+err.Error(), http.StatusNotFound)
-		return
+	vm := diffVM{Project: projectID, Slug: slug, Stage: stage, Tabs: tabs, Branch: src.Branch, View: diffView(r), Note: shown.note}
+	if at != "" {
+		vm.CurrentURL = r.URL.Path
 	}
-	vm := diffVM{Project: projectID, Slug: slug, Stage: stage, Tabs: tabs, Branch: src.Branch, View: diffView(r)}
 	q := r.URL.Query()
 	q.Del("live")
 	q.Del("view")
 	vm.Query = q.Encode()
 	full := r.URL.Query()["full"]
+	// A comment's stored hunk and its link to the diff it was made on,
+	// for a comment the page cannot show as it was.
+	reviewed := map[string]string{}
+	keep := func(c *commentVM, a input.Anchor) {
+		c.Hunk = storedHunkVM(a.Hunk)
+		if a.Head == "" || a.Head == at {
+			return
+		}
+		href, seen := reviewed[a.Head]
+		if !seen {
+			if s.diffs.hasCommit(src.Canonical, a.Head) || s.diffs.hasCommit(src.Dir, a.Head) {
+				href = s.diffURL(projectID, slug) + "?at=" + url.QueryEscape(a.Head)
+			}
+			reviewed[a.Head] = href
+		}
+		c.AsReviewed = href
+	}
 
-	d, err := s.diffs.diff(projectID+"/"+slug, src)
-	switch {
-	case errors.Is(err, rundiff.ErrNoTree), errors.Is(err, rundiff.ErrNoBranch):
-		vm.State = "notree"
-		vm.Reason = noTreeReason(md, src, err)
-		vm.PRURL = s.runPRURL(projectID, slug)
+	if shown.state != "" {
+		vm.State, vm.Reason, vm.PRURL = shown.state, shown.reason, shown.prURL
 		vm.Comments = s.gatherComments(projectID, slug, input.Anchor.IsCode, func(c *commentVM, a input.Anchor) bool {
 			c.Where = codeWhere(a.Path, a.Side, a.Start, a.End)
+			keep(c, a)
 			return false
 		})
 		vm.Tabs.withStageCount(vm.Comments)
 		s.renderPage(w, r, "diff.html", diffMeta(vm), vm)
 		return
-	case err != nil:
-		s.logf("diff %s/%s: %v", projectID, slug, err)
-		http.Error(w, "diff: "+err.Error(), http.StatusInternalServerError)
-		return
 	}
+	d, dir := shown.d, shown.dir
 	vm.Identity = d.Identity()
 	vm.BaseShort, vm.HeadShort = git.ShortSHA(d.Base), git.ShortSHA(d.Head)
 	vm.Commits, vm.FileCount = d.Commits, len(d.Files)
 	vm.Added, vm.Removed = d.Totals()
-	vm.Dirty = rundiff.Dirty(src)
+	if shown.live {
+		vm.Dirty = rundiff.Dirty(src)
+	}
 	if len(d.Files) == 0 {
 		vm.State = "empty"
-		// A shipped run whose branch is now inside the default branch
+		// A pushed run whose branch is now inside the default branch
 		// has nothing past its base: it is merged, not unstarted.
-		if md.Status == run.StatusMerged || md.Status == run.StatusPushed {
+		if md.Status == run.StatusPushed {
 			vm.Merged, vm.Default = true, src.Default
 			vm.PRURL = s.runPRURL(projectID, slug)
 		}
 	}
 
-	shown := d.Files
-	if len(shown) > rundiff.MaxFiles {
-		for _, f := range shown[rundiff.MaxFiles:] {
+	files := d.Files
+	if len(files) > rundiff.MaxFiles {
+		for _, f := range files[rundiff.MaxFiles:] {
 			vm.Omitted = append(vm.Omitted, f.Path())
 		}
-		shown = shown[:rundiff.MaxFiles]
+		files = files[:rundiff.MaxFiles]
 	}
 	// Place every code comment first: placing decides which lines each
 	// file must show.
@@ -427,26 +704,34 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	vm.Comments = s.gatherComments(projectID, slug, input.Anchor.IsCode, func(c *commentVM, a input.Anchor) bool {
 		c.Where = codeWhere(a.Path, a.Side, a.Start, a.End)
 		f := d.FileOn(a.Path, a.Side)
-		if f == nil || !slices.Contains(shown, f) {
+		if f == nil || !slices.Contains(files, f) {
+			keep(c, a)
 			return false
 		}
 		if a.IsWholeFile() {
 			// Beside the file's header; changed once the file is not
 			// the one commented on.
 			c.Row = fmt.Sprintf("%d:file", slices.Index(d.Files, f))
-			c.Changed = f.BlobOn(a.Side) != a.Blob
+			if c.Changed = f.BlobOn(a.Side) != a.Blob; c.Changed {
+				keep(c, a)
+			}
 			counts[f]++
 			return true
 		}
 		if !f.Lines() {
+			keep(c, a)
 			return false
 		}
-		lines, err := s.diffs.blob(src.Dir, f.BlobOn(a.Side))
+		lines, err := s.diffs.blob(dir, f.BlobOn(a.Side))
 		if err != nil || len(lines) == 0 {
+			keep(c, a)
 			return false
 		}
 		start, end, changed := placeCode(lines, a, f.BlobOn(a.Side))
 		c.Start, c.End, c.Changed = start, end, changed
+		if changed {
+			keep(c, a)
+		}
 		n := slices.Index(d.Files, f)
 		sideKey := "n"
 		if a.Side == rundiff.Base {
@@ -467,10 +752,13 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		counts[f]++
 		return true
 	})
+	if !shown.live && vm.Comments != nil {
+		vm.Comments.Open = false
+	}
 	vm.Tabs.withStageCount(vm.Comments)
 
 	split := vm.View == "split"
-	for i, f := range shown {
+	for i, f := range files {
 		fv := diffFileVM{
 			N: i, Status: string(f.Status), Word: statusWord(f), Path: f.Path(),
 			Added: f.Added, Removed: f.Removed, Binary: f.Binary,
@@ -486,7 +774,7 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		case f.Submodule:
 			fv.Note = "Submodule pointer: no lines to show."
 		case f.Binary:
-			if fv.Image = diffImage(r.URL.Path, f); fv.Image == nil {
+			if fv.Image = diffImage(r.URL.Path, atQuery(at), f); fv.Image == nil {
 				fv.Note = "Binary file: no lines to show."
 			}
 		case f.TooLarge:
@@ -502,8 +790,8 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		fv.FullHref, fv.LessHref = fullHrefs(r, f.Path())
 		hunks := f.Hunks
 		if f.Lines() && (fv.Whole || wants[f] != nil) {
-			oldLines, errOld := s.diffs.blob(src.Dir, f.OldBlob)
-			newLines, errNew := s.diffs.blob(src.Dir, f.NewBlob)
+			oldLines, errOld := s.diffs.blob(dir, f.OldBlob)
+			newLines, errNew := s.diffs.blob(dir, f.NewBlob)
 			if all := rundiff.Full(f, oldLines, newLines); errOld == nil && errNew == nil && all != nil {
 				keep := func(rundiff.Row) bool { return true }
 				if !fv.Whole {
@@ -521,6 +809,14 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		vm.Files = append(vm.Files, fv)
 	}
 	s.renderPage(w, r, "diff.html", diffMeta(vm), vm)
+}
+
+// atQuery is the ?at= query a page's own links carry, empty for none.
+func atQuery(at string) string {
+	if at == "" {
+		return ""
+	}
+	return url.Values{"at": {at}}.Encode()
 }
 
 func diffMeta(vm diffVM) pageMeta {
@@ -720,40 +1016,46 @@ func diffLang(p string) string {
 	return diffLangs[strings.ToLower(path.Ext(base))]
 }
 
-// diffCardVM is the run page's Diff card.
+// diffCardVM is the run's diff on the run page's card of the stage that
+// writes its code.
 type diffCardVM struct {
-	URL, Branch           string
+	URL                   string
 	NoTree                bool
 	Files, Added, Removed int
 	Comments              commentCounts
 }
 
-// diffCard is the run's Diff card: shown when the run has a source tree
-// with a run branch, or has any code comment.
+// diffCard is the run's diff for its build card: shown when the Diff tab
+// has a diff to show, the source tree's or the one MoE kept, or the run
+// has any code comment.
 func (s *Server) diffCard(projectID, slug string) *diffCardVM {
 	if s.opts.RunSource == nil {
+		return nil
+	}
+	md, err := run.Load(s.opts.Root, projectID, slug)
+	if err != nil {
 		return nil
 	}
 	src, err := s.opts.RunSource(projectID, slug)
 	if err != nil {
 		return nil
 	}
-	card := &diffCardVM{URL: s.diffURL(projectID, slug), Branch: src.Branch}
+	card := &diffCardVM{URL: s.diffURL(projectID, slug)}
 	if card.URL == "" {
 		return nil
 	}
 	if f, err := input.Load(s.opts.Root, projectID, slug); err == nil {
 		card.Comments = stageComments(f)[""]
 	}
-	d, err := s.diffs.diff(projectID+"/"+slug, src)
-	if err != nil {
+	shown, err := s.showDiff(md, src, s.diffStage(projectID, slug), "")
+	if err != nil || shown.d == nil {
 		if card.Comments.Total == 0 {
 			return nil
 		}
 		card.NoTree = true
 		return card
 	}
-	card.Files = len(d.Files)
-	card.Added, card.Removed = d.Totals()
+	card.Files = len(shown.d.Files)
+	card.Added, card.Removed = shown.d.Totals()
 	return card
 }

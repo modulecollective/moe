@@ -32,6 +32,16 @@
 .comment-meta time { margin-left: auto; }
 .comment-quote { margin: .35rem 0; padding-left: .55rem; border-left: 2px solid var(--hairline); color: var(--muted); font-size: .8rem; max-height: 4.5em; overflow: hidden; white-space: pre-line; }
 .comment-changed { margin: .35rem 0 0; font-size: .75rem; color: var(--warn); }
+/* A code comment's stored hunk: the rows as they were commented on. */
+.comment-hunk { margin: .35rem 0; border: 1px solid var(--hairline); border-radius: 4px; font-family: var(--mono); font-size: .72rem; overflow-x: auto; max-height: 16rem; overflow-y: auto; }
+.comment-hunk-head { padding: .1rem .4rem; color: var(--muted); border-bottom: 1px solid var(--hairline); white-space: pre; }
+.hrow { display: grid; grid-template-columns: 2.4rem 2.4rem minmax(0, 1fr); white-space: pre; }
+.hrow .ln { user-select: none; padding-right: .4rem; text-align: right; color: var(--muted); opacity: .7; font-variant-numeric: tabular-nums; }
+.hrow .ln::before { content: attr(data-ln); }
+.hrow .ln[data-ln="0"]::before { content: ""; }
+.hrow.add { background: color-mix(in srgb, var(--live) 11%, transparent); }
+.hrow.del { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.comment-reviewed { margin: .25rem 0 0; font-size: .75rem; }
 .comment-text { margin: 0; white-space: pre-wrap; }
 .comment-reply { margin: .45rem 0 0; padding-top: .4rem; border-top: 1px dashed var(--hairline); }
 .comment-reply-label { font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--live); }

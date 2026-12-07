@@ -1,0 +1,244 @@
+package serve
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/rundiff"
+	"github.com/modulecollective/moe/internal/rundiff/rundifftest"
+)
+
+const pushDiffPage = "/run/alpha/fix-it/canvas/push/diff"
+
+// reviewFixture is alpha/fix-it with three code comments made on its
+// first head, then a second commit that moves one comment's quote and
+// rewrites another's line, the final pins taken and the source tree
+// deleted: the state every route that ends a run leaves.
+type reviewFixture struct {
+	s          *Server
+	root       string
+	src        rundiff.Source
+	reviewed   string // the head the comments were made on
+	base       string
+	final      string
+	byBlob     int // on a file the second commit leaves alone
+	byQuote    int // on a line the second commit moves down
+	byHunk     int // on a line the second commit rewrites
+	movedStart int // where byQuote's line now is
+}
+
+func newReviewFixture(t *testing.T) *reviewFixture {
+	t.Helper()
+	src := rundifftest.WithCanonical(t, rundifftest.Repo(t))
+	s, root := diffServerFor(t, src)
+	f := &reviewFixture{s: s, root: root, src: src}
+	add := func(spec, text string) int {
+		t.Helper()
+		at := codeAtFor(t, src, spec)
+		e, err := input.AddWithOrigin(root, "alpha", "fix-it", text, nil, at)
+		if err != nil || at.PinErr != nil {
+			t.Fatalf("%s: %v, pin %v", spec, err, at.PinErr)
+		}
+		return e.ID
+	}
+	f.byBlob = add("code:"+rundifftest.RenamedTo+":4", "Shouting?")
+	f.byQuote = add("code:mod.go:20", "Why rewrite twenty?")
+	f.byHunk = add("code:"+rundifftest.Added+":1", "Brand new how?")
+	f.reviewed = gittest.HeadSHA(t, src.Dir)
+
+	lines := append([]string{"// a header line"}, rundifftest.RunModLines()...)
+	rundifftest.Write(t, src.Dir, "mod.go", strings.Join(lines, "\n")+"\n")
+	rundifftest.Write(t, src.Dir, rundifftest.Added, "rewritten\nfile\n")
+	gittest.Commit(t, src.Dir, "run: three")
+	f.movedStart = 21
+	if _, err := rundiff.PinFinal(src, "fix-it"); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if f.base, f.final, ok = rundiff.Pins(src.Canonical, "fix-it"); !ok {
+		t.Fatal("no pins")
+	}
+	if err := os.RemoveAll(src.Dir); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// merge records the run merged as m and lands m in the canonical
+// repository when land is set.
+func (f *reviewFixture) merge(t *testing.T, m string) {
+	t.Helper()
+	md, err := run.Load(f.root, "alpha", "fix-it")
+	if err != nil {
+		t.Fatal(err)
+	}
+	md.Status = run.StatusMerged
+	writeRunJSON(t, f.root, md)
+	gittest.Run(t, f.root, "add", "-A")
+	gittest.Run(t, f.root, "commit", "-q", "--allow-empty", "-m", "merged\n\nMoE-Run: fix-it\nMoE-Project: alpha\nMoE-Workflow: sdlc\nMoE-Document: push\nMoE-Merged: "+m+"\n")
+}
+
+// squash lands the run's final tree on main in the canonical repository
+// as one commit and returns it.
+func (f *reviewFixture) squash(t *testing.T) string {
+	t.Helper()
+	m := gittest.Output(t, f.src.Canonical, "commit-tree", f.final+"^{tree}", "-p", "main", "-m", "squashed")
+	gittest.Run(t, f.src.Canonical, "update-ref", "refs/heads/main", m)
+	return m
+}
+
+// TestBuildDiffReadsPinsOnceTheTreeIsGone: build's Diff shows base..final
+// from the canonical repository, says so, places one comment by blob, one
+// by quote and one by its stored hunk, and takes no comments.
+func TestBuildDiffReadsPinsOnceTheTreeIsGone(t *testing.T) {
+	f := newReviewFixture(t)
+	page := getOK(t, f.s, diffPage)
+	for _, want := range []string{
+		git.ShortSHA(f.base) + ".." + git.ShortSHA(f.final),
+		"What build ended with: the source tree is gone",
+		`data-path="mod.go"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+	if strings.Contains(page, `id="comment-box"`) || strings.Contains(page, `id="comment-add"`) || !strings.Contains(page, `data-comments="closed"`) {
+		t.Error("a pinned diff offers a comment composer")
+	}
+	blob := railItem(t, page, f.byBlob)
+	if strings.Contains(blob, "is-changed") || strings.Contains(blob, "comment-hunk") || !strings.Contains(blob, `data-start="4"`) {
+		t.Errorf("by blob:\n%s", blob)
+	}
+	quote := railItem(t, page, f.byQuote)
+	if strings.Contains(quote, "is-changed") || !strings.Contains(quote, `data-start="21"`) {
+		t.Errorf("by quote:\n%s", quote)
+	}
+	hunk := railItem(t, page, f.byHunk)
+	for _, want := range []string{"is-changed", `class="comment-hunk"`, `<span class="tx">brand new</span>`, "?at=" + f.reviewed, "Show the diff as reviewed"} {
+		if !strings.Contains(hunk, want) {
+			t.Errorf("by hunk missing %q:\n%s", want, hunk)
+		}
+	}
+}
+
+// TestDiffAtAReviewedHead: ?at= a head a comment records renders that
+// diff from its pin, names it, links back and places its comments
+// unchanged; any other commit is a 404.
+func TestDiffAtAReviewedHead(t *testing.T) {
+	f := newReviewFixture(t)
+	page := getOK(t, f.s, diffPage+"?at="+f.reviewed)
+	for _, want := range []string{
+		"As reviewed: the diff at " + git.ShortSHA(f.reviewed),
+		`Show the current diff`,
+		".." + git.ShortSHA(f.reviewed),
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+	if item := railItem(t, page, f.byHunk); strings.Contains(item, "is-changed") || strings.Contains(item, "Show the diff as reviewed") {
+		t.Errorf("on its own diff the comment is changed:\n%s", item)
+	}
+	for _, at := range []string{f.final, f.base, strings.Repeat("a", 40), "HEAD"} {
+		rr := httptest.NewRecorder()
+		f.s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", diffPage+"?at="+at, nil))
+		if rr.Code != http.StatusNotFound {
+			t.Errorf("?at=%s = %d, want 404", at, rr.Code)
+		}
+	}
+}
+
+// TestPushDiffShowsWhatShipped: a merged run's push page carries a Diff
+// tab whose range comes from the merge and the pins, read-only; before
+// the merge reaches the canonical repository the tab says so; a run not
+// merged has no such tab; a merged run with no pins says its diff is not
+// available on both tabs, its comments still listed.
+func TestPushDiffShowsWhatShipped(t *testing.T) {
+	f := newReviewFixture(t)
+	rr := httptest.NewRecorder()
+	f.s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", pushDiffPage, nil))
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("push Diff of an unmerged run = %d", rr.Code)
+	}
+
+	pending := strings.Repeat("b", 40)
+	f.merge(t, pending)
+	page := getOK(t, f.s, pushDiffPage)
+	if !strings.Contains(page, "The merge, "+git.ShortSHA(pending)+", is not in this box") {
+		t.Errorf("pending merge\n%s", page)
+	}
+
+	m := f.squash(t)
+	f.merge(t, m)
+	page = getOK(t, f.s, pushDiffPage)
+	for _, want := range []string{
+		"What shipped: the merge " + git.ShortSHA(m) + " into main.",
+		git.ShortSHA(f.base) + ".." + git.ShortSHA(m),
+		`href="/run/alpha/fix-it/canvas/push/diff">Diff`,
+		`data-path="mod.go"`,
+	} {
+		if !strings.Contains(page, want) {
+			i := strings.Index(page, "stage-tabs")
+			t.Errorf("shipped page missing %q\n%s", want, page[max(i, 0):min(len(page), max(i, 0)+800)])
+		}
+	}
+	if strings.Contains(page, `id="comment-box"`) {
+		t.Error("the shipped diff offers a comment composer")
+	}
+	if item := railItem(t, page, f.byQuote); strings.Contains(item, "is-changed") {
+		t.Errorf("by quote on the shipped diff:\n%s", item)
+	}
+	canvas := getOK(t, f.s, "/run/alpha/fix-it/canvas/push")
+	if !strings.Contains(canvas, `href="/run/alpha/fix-it/canvas/push/diff"`) {
+		t.Error("a merged run's push page has no Diff tab")
+	}
+
+	// No pins: the not-available message on both tabs, comments listed.
+	gittest.Run(t, f.src.Canonical, "update-ref", "-d", rundiff.ReviewRef("fix-it", rundiff.FinalPin))
+	for _, p := range []string{diffPage, pushDiffPage} {
+		page := getOK(t, f.s, p)
+		if !strings.Contains(page, "The diff is not available: this run shipped before MoE kept a run&#39;s diff.") || !strings.Contains(page, "Code comments") || !strings.Contains(page, "Brand new how?") {
+			t.Errorf("%s without pins\n%s", p, page)
+		}
+	}
+}
+
+// TestRunPageHasNoStandaloneDiffCard: a run with a source tree and no
+// build card shows no diff on its run page, with an empty branch and with
+// changes and a code comment alike; with a build card the diff link and
+// the code-comment count sit on that card.
+func TestRunPageHasNoStandaloneDiffCard(t *testing.T) {
+	empty := gittest.Init(t)
+	gittest.Run(t, empty, "checkout", "-q", "-B", "main")
+	gittest.WriteAndCommit(t, empty, "a.txt", "a\n", "base")
+	gittest.Run(t, empty, "update-ref", "refs/remotes/origin/main", "HEAD")
+	gittest.Run(t, empty, "branch", rundifftest.Branch)
+	s, _ := diffServerFor(t, rundiff.Source{Dir: empty, Branch: rundifftest.Branch, Default: "main"})
+	if page := getOK(t, s, "/run/alpha/fix-it"); strings.Contains(page, `class="canvases"`) || strings.Contains(page, "No changes yet") {
+		t.Errorf("empty branch, no build card\n%s", page)
+	}
+
+	src := rundifftest.Repo(t)
+	s2, root := diffServerFor(t, src)
+	if _, err := input.AddWithOrigin(root, "alpha", "fix-it", "Why?", nil, codeAtFor(t, src, "code:mod.go:20")); err != nil {
+		t.Fatal(err)
+	}
+	if page := getOK(t, s2, "/run/alpha/fix-it"); strings.Contains(page, `class="canvases"`) {
+		t.Errorf("changes and a comment, no build card\n%s", page)
+	}
+	rundifftest.Write(t, root, run.ContentFilePath("alpha", "fix-it", "build", "code.md"), "# Code\n\nWork.\n")
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-q", "-m", "build canvas")
+	page := getOK(t, s2, "/run/alpha/fix-it")
+	if !strings.Contains(page, `href="/run/alpha/fix-it/canvas/build/diff"><span class="mono">diff</span> <span class="diff-plus">`) || !strings.Contains(page, "1 comment") {
+		i := strings.Index(page, "canvas-cards")
+		t.Errorf("build card\n%s", page[max(i, 0):min(len(page), max(i, 0)+3000)])
+	}
+}
