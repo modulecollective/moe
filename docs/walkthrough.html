@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoE: a walkthrough of the source</title>
+<link rel="icon" href="data:,">
+<style>
+/* Palette copied from internal/serve/static/style.css: docs/ cannot link
+   into the binary's static tree, and this file must open from disk. */
+:root {
+  --bg: #fdfcf8;
+  --surface: #f5f2e9;
+  --hover: #ece7da;
+  --fg: #1f1f1f;
+  --muted: #666460;
+  --accent: #875f00;
+  --hairline: #e4dfd2;
+  --amber: #b07800;
+  --line: #a9a59c;
+  --letterbox: #ece7da;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1c;
+    --surface: #242322;
+    --hover: #2f2d2a;
+    --fg: #f0ede4;
+    --muted: #a3a09a;
+    --accent: #d78700;
+    --hairline: #33312e;
+    --amber: #e0a030;
+    --line: #5c5954;
+    --letterbox: #121212;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); }
+body { font: 1rem/1.5 var(--sans); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a code { color: inherit; }
+code, pre, kbd { font-family: var(--mono); }
+code { font-size: .86em; background: var(--surface); border-radius: 4px; padding: .05em .3em; }
+kbd { font-size: .8em; border: 1px solid var(--line); border-radius: 4px; padding: .05em .35em; }
+
+/* Document mode: the base. Every slide in normal flow, one page. */
+main { font-size: 18px; }
+.slide { max-width: 72rem; margin: 0 auto; padding: 2.5rem 1.25rem; border-bottom: 1px solid var(--hairline); }
+.slide h2 { font-size: 1.75em; line-height: 1.15; margin: 0 0 .7em; letter-spacing: -.01em; }
+.kicker { display: block; margin-bottom: .5em; color: var(--accent); font: 600 .62em/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.slide ul { margin: 0; padding-left: 1.1em; }
+.slide li { margin: .4em 0; }
+.slide li::marker { color: var(--accent); }
+.notes { margin-top: .9em; color: var(--muted); font-size: .8em; }
+.notes p { margin: .3em 0; }
+.diagram { overflow-x: auto; }
+.diagram svg { display: block; width: 100%; min-width: 640px; height: auto; }
+pre.tree { margin: 0; padding: .9em 1.1em; background: var(--surface); border-radius: 10px; font-size: .74em; line-height: 1.45; overflow-x: auto; }
+pre.tree .c { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; font-size: .78em; }
+th, td { text-align: left; vertical-align: top; padding: .45em .7em; border-bottom: 1px solid var(--hairline); }
+th { color: var(--muted); font-weight: 600; }
+td:first-child { white-space: nowrap; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2.5em; }
+.cols h3 { margin: 0 0 .4em; font-size: .8em; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+@media (max-width: 699px) { .cols { grid-template-columns: 1fr; } }
+.wordmark { font-family: var(--mono); font-weight: 600; color: var(--amber); white-space: nowrap; letter-spacing: .02em; font-size: 1.3em; margin: 0 0 1.2em; }
+.title h2 { font-size: 2.4em; }
+.lede { font-size: 1.1em; color: var(--muted); margin: 0 0 2em; }
+.keys { color: var(--muted); font-size: .8em; }
+.agenda { list-style: none; padding: 0; margin: 0; }
+.agenda li { display: grid; grid-template-columns: 2.2em 1fr 4.5em 6em; gap: .6em; align-items: baseline; padding: .35em 0; border-bottom: 1px solid var(--hairline); margin: 0; }
+.agenda .part { font-family: var(--mono); color: var(--accent); font-weight: 600; }
+.agenda .min, .agenda .range { color: var(--muted); font-size: .85em; text-align: right; }
+
+/* Diagram vocabulary. Colours come from the variables above, so light
+   and dark both work without a second drawing. */
+.d-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.d-acc { stroke: var(--accent); stroke-width: 2.5; }
+.d-band { fill: var(--surface); opacity: .55; }
+.d-chip { fill: var(--bg); stroke: var(--line); stroke-width: 1.2; }
+.d-chip.d-acc { stroke: var(--accent); stroke-width: 2.5; }
+.d-t { fill: var(--fg); font: 600 19px var(--sans); }
+.d-s { fill: var(--muted); font: 16px var(--sans); }
+.d-m { fill: var(--muted); font: 15px var(--mono); }
+.d-m.d-strong { fill: var(--fg); font: 600 19px var(--mono); }
+.d-pkg, .d-path { fill: var(--fg); font: 17px var(--mono); }
+.d-tag { fill: var(--accent); font: 600 14px var(--mono); letter-spacing: .04em; }
+.d-edge { stroke: var(--muted); stroke-width: 2; fill: none; marker-end: url(#arrow); }
+.d-loop { stroke: var(--accent); marker-end: url(#arrow-acc); }
+.d-bracket { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.d-lbl { fill: var(--fg); font: 15px var(--sans); paint-order: stroke; stroke: var(--bg); stroke-width: 6px; stroke-linejoin: round; }
+.d-lbl-acc { fill: var(--accent); font-weight: 600; }
+.d-num { fill: var(--accent); }
+.d-numt { fill: var(--bg); font: 700 16px var(--sans); text-anchor: middle; }
+.arrowhead { fill: var(--muted); }
+.arrowhead-acc { fill: var(--accent); }
+
+.nav { position: fixed; right: 14px; bottom: 10px; display: flex; gap: 6px; align-items: center; color: var(--muted); font: 13px var(--mono); }
+.nav[hidden] { display: none; }
+.nav button { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--hairline); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+.nav button:hover { background: var(--hover); }
+.nav output { min-width: 4.5em; text-align: center; }
+
+/* Deck mode: added by the script on viewports at least 700px wide. One
+   slide at a time on a fixed 1280x720 stage, scaled to fit. Layout is
+   fixed at the logical size, so a slide that fits here fits at every
+   viewport size. */
+@media screen {
+  html.deck, html.deck body { height: 100%; overflow: hidden; background: var(--letterbox); }
+  html.deck main { position: fixed; left: 50%; top: 50%; width: 1280px; height: 720px; font-size: 25px; background: var(--bg); overflow: clip; transform-origin: 50% 50%; transform: translate(-50%, -50%); }
+  html.deck .slide { display: none; position: absolute; inset: 0; max-width: none; margin: 0; padding: 48px 72px 72px; border: 0; overflow: hidden; }
+  html.deck .slide.current { display: block; }
+  html.deck .slide.title.current { display: flex; flex-direction: column; justify-content: center; }
+  html.deck .diagram { overflow: visible; }
+  html.deck .diagram svg { min-width: 0; max-height: 350px; }
+  html.deck .notes { margin-top: .6em; line-height: 1.35; }
+}
+
+@media print {
+  @page { size: landscape; margin: 12mm; }
+  .slide { break-after: page; break-inside: avoid; border: 0; }
+  .nav { display: none; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="arrowhead"/></marker>
+    <marker id="arrow-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="arrowhead-acc"/></marker>
+  </defs>
+</svg>
+<main>
+
+<section class="slide title" id="1">
+  <p class="wordmark">▓▒░ MINISTRY OF EVERYTHING ░▒▓</p>
+  <h2>A walkthrough of the source</h2>
+  <p class="lede">Thirty minutes from <code>cmd/moe/main.go</code> to the heartbeat.</p>
+  <p class="keys"><kbd>→</kbd> or <kbd>Space</kbd> next · <kbd>←</kbd> back · <kbd>Home</kbd> / <kbd>End</kbd> · the address bar keeps your slide. On a narrow window this is one scrolling page.</p>
+</section>
+
+<section class="slide" id="2">
+  <span class="kicker">A · Orientation</span>
+  <h2>What MoE is</h2>
+  <ul>
+    <li>A CLI for one operator getting finished work out of coding agents.</li>
+    <li>No accounts and nothing shared: multi-operator is a recorded non-goal.</li>
+    <li>Each stage's work lives in a Markdown canvas, committed every turn.</li>
+    <li>Agents are the real <code>claude</code> or <code>codex</code> CLIs, run as subprocesses.</li>
+    <li>A thin wrapper around <code>git</code>, the agent CLIs and the Go standard library.</li>
+    <li><code>moe serve</code> adds a web board and a clock that runs the same verbs.</li>
+  </ul>
+  <div class="notes"><p>The why: <a href="../README.md">README.md</a>. The moving parts: <a href="concepts.md">concepts.md</a>.</p></div>
+</section>
+
+<section class="slide" id="3">
+  <span class="kicker">A · Orientation</span>
+  <h2>Agenda</h2>
+  <ol class="agenda">
+    <li data-minutes="4"><span class="part">A</span><a href="#1">Orientation</a><span class="min">4 min</span><span class="range">slides 1–4</span></li>
+    <li data-minutes="5"><span class="part">B</span><a href="#5">State on disk</a><span class="min">5 min</span><span class="range">slides 5–8</span></li>
+    <li data-minutes="9"><span class="part">C</span><a href="#9">Life of a stage turn</a><span class="min">9 min</span><span class="range">slides 9–14</span></li>
+    <li data-minutes="4"><span class="part">D</span><a href="#15">The ladder and shipping</a><span class="min">4 min</span><span class="range">slides 15–17</span></li>
+    <li data-minutes="5"><span class="part">E</span><a href="#18">The machine: serve and the heartbeat</a><span class="min">5 min</span><span class="range">slides 18–21</span></li>
+    <li data-minutes="2"><span class="part">F</span><a href="#22">Guards and house rules</a><span class="min">2 min</span><span class="range">slides 22–23</span></li>
+    <li data-minutes="1"><span class="part">G</span><a href="#24">Where to read next</a><span class="min">1 min</span><span class="range">slide 24</span></li>
+  </ol>
+</section>
+
+<section class="slide" id="4">
+  <span class="kicker">A · Orientation</span>
+  <h2>Two repos, and what sits between them</h2>
+  <div class="diagram">
+<svg viewBox="-4 -4 1144 408" role="img" aria-labelledby="d1-t">
+<title id="d1-t">The moe binary, the bureaucracy repo, the agent CLI, the per-run clone and the target repo, with the operator driving moe</title>
+<rect x="20" y="20" width="300" height="140" rx="10" class="d-box"/>
+<text x="170" y="70" class="d-t" text-anchor="middle">operator</text>
+<text x="170" y="96" class="d-s" text-anchor="middle">a terminal, or a phone</text>
+<text x="170" y="122" class="d-s" text-anchor="middle">on the web board</text>
+<rect x="418" y="20" width="300" height="140" rx="10" class="d-box d-acc"/>
+<text x="568" y="57" class="d-t" text-anchor="middle">moe binary</text>
+<text x="568" y="83" class="d-m" text-anchor="middle">cmd/moe + internal/</text>
+<text x="568" y="109" class="d-s" text-anchor="middle">embeds workflows/, skills/</text>
+<text x="568" y="135" class="d-s" text-anchor="middle">through guides.go</text>
+<rect x="816" y="20" width="300" height="140" rx="10" class="d-box"/>
+<text x="966" y="57" class="d-t" text-anchor="middle">agent CLI</text>
+<text x="966" y="83" class="d-s" text-anchor="middle">claude or codex</text>
+<text x="966" y="109" class="d-s" text-anchor="middle">one subprocess per turn</text>
+<text x="966" y="135" class="d-s" text-anchor="middle">edits canvas and code</text>
+<rect x="20" y="240" width="300" height="140" rx="10" class="d-box"/>
+<text x="170" y="277" class="d-t" text-anchor="middle">bureaucracy repo</text>
+<text x="170" y="303" class="d-s" text-anchor="middle">private; main only</text>
+<text x="170" y="329" class="d-s" text-anchor="middle">one commit per turn</text>
+<text x="170" y="355" class="d-m" text-anchor="middle">projects/&lt;p&gt;/src: submodule</text>
+<rect x="418" y="240" width="300" height="140" rx="10" class="d-box"/>
+<text x="568" y="277" class="d-t" text-anchor="middle">per-run clone</text>
+<text x="568" y="303" class="d-m" text-anchor="middle">.moe/clones/&lt;p&gt;/&lt;run&gt;/</text>
+<text x="568" y="329" class="d-m" text-anchor="middle">branch moe/&lt;run&gt;</text>
+<text x="568" y="355" class="d-s" text-anchor="middle">isolated from other runs</text>
+<rect x="816" y="240" width="300" height="140" rx="10" class="d-box"/>
+<text x="966" y="290" class="d-t" text-anchor="middle">target repo</text>
+<text x="966" y="316" class="d-s" text-anchor="middle">on GitHub:</text>
+<text x="966" y="342" class="d-s" text-anchor="middle">default branch, PRs, CI</text>
+<line x1="320" y1="90" x2="414" y2="90" class="d-edge"/>
+<text x="367" y="80" class="d-lbl" text-anchor="middle">runs</text>
+<line x1="718" y1="90" x2="812" y2="90" class="d-edge"/>
+<text x="765" y="80" class="d-lbl" text-anchor="middle">spawns</text>
+<line x1="440" y1="160" x2="324" y2="238" class="d-edge"/>
+<text x="372" y="204" class="d-lbl" text-anchor="middle">commits</text>
+<line x1="840" y1="160" x2="722" y2="238" class="d-edge"/>
+<text x="770" y="204" class="d-lbl" text-anchor="middle">edits</text>
+<line x1="320" y1="310" x2="414" y2="310" class="d-edge"/>
+<text x="367" y="300" class="d-lbl" text-anchor="middle">clones</text>
+<line x1="718" y1="310" x2="812" y2="310" class="d-edge"/>
+<text x="765" y="300" class="d-lbl" text-anchor="middle">push</text>
+</svg>
+</div>
+  <div class="notes">
+    <p>The binary holds no state; <code>$MOE_HOME</code> or a <code>bureaucracy.conf</code> above you names the bureaucracy.</p>
+    <p>No agent edits the canonical submodule; each run has its own clone. See <a href="concepts.md#bureaucracy-repo-and-target-repos">Two repos</a>.</p>
+  </div>
+</section>
+
+<section class="slide" id="5">
+  <span class="kicker">B · State on disk</span>
+  <h2>The bureaucracy tree, trimmed</h2>
+<pre class="tree">bureaucracy/
+  bureaucracy.conf  model-stylesheet.css  overrides.json
+  docket.txt            <span class="c"># what the machine may start, in order</span>
+  conversation/         <span class="c"># the MoE conversation</span>
+  lore/                 <span class="c"># portable facts, one file each</span>
+  projects/&lt;p&gt;/
+    project.json  src/  <span class="c"># settings; the target repo as a submodule</span>
+    runs/&lt;slug&gt;/        <span class="c"># run.json, documents/&lt;stage&gt;/, followups.md</span>
+    hooks/  chores/     <span class="c"># pre-push and dev-env scripts; recurring work</span>
+    knowledge/          <span class="c"># domain reference topics</span>
+    digital-twin/       <span class="c"># the five intent docs</span>
+  .moe/                 <span class="c"># local, never committed: clones, worktrees, locks</span></pre>
+  <div class="notes"><p>Everything above <code>.moe/</code> is ordinary tracked files. See <a href="concepts.md#runs-stages-and-canvases">Runs, Stages, And Canvases</a>.</p></div>
+</section>
+
+<section class="slide" id="6">
+  <span class="kicker">B · State on disk</span>
+  <h2>Five lifetimes</h2>
+  <table>
+    <thead><tr><th>Thing</th><th>What it is</th><th>Lives for</th></tr></thead>
+    <tbody>
+      <tr><td>Session</td><td>One stage turn: a bureaucracy worktree on its own branch</td><td>one turn</td></tr>
+      <tr><td>Stage</td><td>One canvas document; sdlc build has two files</td><td>many sessions</td></tr>
+      <tr><td>Run</td><td>One pass through a workflow's ladder</td><td>until closed, merged or promoted</td></tr>
+      <tr><td>Sandbox clone</td><td>A per-run clone of the target repo</td><td>first source stage to run close</td></tr>
+      <tr><td>Named workspace</td><td>A reusable tree; one run claims it at a time</td><td>outlives runs</td></tr>
+    </tbody>
+  </table>
+  <div class="notes"><p>See <a href="concepts.md#sandboxes-and-workspaces">Sandboxes And Workspaces</a>.</p></div>
+</section>
+
+<section class="slide" id="7">
+  <span class="kicker">B · State on disk</span>
+  <h2>The journal</h2>
+  <ul>
+    <li>The bureaucracy is branchless on purpose: <code>main</code> gets one commit per turn.</li>
+    <li>Work commits carry <code>MoE-Run</code>, <code>MoE-Document</code>, <code>MoE-Session</code>, <code>MoE-Workflow</code> trailers.</li>
+    <li>Run status is read back from trailers; the journal outranks <code>run.json</code>.</li>
+    <li>moe reads a commit through its trailers only, never its headline.</li>
+    <li><code>internal/journal</code> writes commit-first: a refused commit changes nothing.</li>
+    <li><code>internal/trailers</code> renders the block; <code>internal/run</code> reads runs back.</li>
+  </ul>
+</section>
+
+<section class="slide" id="8">
+  <span class="kicker">B · State on disk</span>
+  <h2>The source tree in layers</h2>
+  <div class="diagram">
+<svg viewBox="-4 -4 1144 424" role="img" aria-labelledby="d2-t">
+<title id="d2-t">MoE&#x27;s packages in six layers: entry, orchestration, domain records, trees and guards, edges, read side</title>
+<rect x="0" y="8" width="1136" height="56" rx="10" class="d-band"/>
+<text x="200" y="43" class="d-s" text-anchor="end">entry</text>
+<rect x="220" y="17" width="182" height="38" rx="8" class="d-chip"/>
+<text x="311" y="42" class="d-path" text-anchor="middle">cmd/moe/main.go</text>
+<rect x="414" y="17" width="120" height="38" rx="8" class="d-chip"/>
+<text x="474" y="42" class="d-path" text-anchor="middle">guides.go</text>
+<rect x="0" y="76" width="1136" height="56" rx="10" class="d-band"/>
+<text x="200" y="111" class="d-s" text-anchor="end">orchestration</text>
+<rect x="220" y="85" width="57" height="38" rx="8" class="d-chip d-acc"/>
+<text x="248.5" y="110" class="d-pkg" text-anchor="middle">cli</text>
+<rect x="289" y="85" width="78" height="38" rx="8" class="d-chip"/>
+<text x="328" y="110" class="d-pkg" text-anchor="middle">serve</text>
+<rect x="379" y="85" width="151" height="38" rx="8" class="d-chip"/>
+<text x="454.5" y="110" class="d-pkg" text-anchor="middle">conversation</text>
+<rect x="0" y="144" width="1136" height="56" rx="10" class="d-band"/>
+<text x="200" y="179" class="d-s" text-anchor="end">domain records</text>
+<rect x="220" y="153" width="57" height="38" rx="8" class="d-chip"/>
+<text x="248.5" y="178" class="d-pkg" text-anchor="middle">run</text>
+<rect x="289" y="153" width="78" height="38" rx="8" class="d-chip"/>
+<text x="328" y="178" class="d-pkg" text-anchor="middle">input</text>
+<rect x="379" y="153" width="88" height="38" rx="8" class="d-chip"/>
+<text x="423" y="178" class="d-pkg" text-anchor="middle">docket</text>
+<rect x="479" y="153" width="130" height="38" rx="8" class="d-chip"/>
+<text x="544" y="178" class="d-pkg" text-anchor="middle">runcontrol</text>
+<rect x="621" y="153" width="78" height="38" rx="8" class="d-chip"/>
+<text x="660" y="178" class="d-pkg" text-anchor="middle">chore</text>
+<rect x="711" y="153" width="99" height="38" rx="8" class="d-chip"/>
+<text x="760.5" y="178" class="d-pkg" text-anchor="middle">project</text>
+<rect x="0" y="212" width="1136" height="56" rx="10" class="d-band"/>
+<text x="200" y="247" class="d-s" text-anchor="end">trees and guards</text>
+<rect x="220" y="221" width="99" height="38" rx="8" class="d-chip"/>
+<text x="269.5" y="246" class="d-pkg" text-anchor="middle">session</text>
+<rect x="331" y="221" width="99" height="38" rx="8" class="d-chip"/>
+<text x="380.5" y="246" class="d-pkg" text-anchor="middle">sandbox</text>
+<rect x="442" y="221" width="120" height="38" rx="8" class="d-chip"/>
+<text x="502" y="246" class="d-pkg" text-anchor="middle">workspace</text>
+<rect x="574" y="221" width="109" height="38" rx="8" class="d-chip"/>
+<text x="628.5" y="246" class="d-pkg" text-anchor="middle">repolock</text>
+<rect x="695" y="221" width="109" height="38" rx="8" class="d-chip"/>
+<text x="749.5" y="246" class="d-pkg" text-anchor="middle">runowner</text>
+<rect x="816" y="221" width="99" height="38" rx="8" class="d-chip"/>
+<text x="865.5" y="246" class="d-pkg" text-anchor="middle">runsock</text>
+<rect x="927" y="221" width="151" height="38" rx="8" class="d-chip"/>
+<text x="1002.5" y="246" class="d-pkg" text-anchor="middle">clonereclaim</text>
+<rect x="0" y="280" width="1136" height="56" rx="10" class="d-band"/>
+<text x="200" y="315" class="d-s" text-anchor="end">edges</text>
+<rect x="220" y="289" width="57" height="38" rx="8" class="d-chip"/>
+<text x="248.5" y="314" class="d-pkg" text-anchor="middle">git</text>
+<rect x="289" y="289" width="78" height="38" rx="8" class="d-chip"/>
+<text x="328" y="314" class="d-pkg" text-anchor="middle">agent</text>
+<rect x="379" y="289" width="68" height="38" rx="8" class="d-chip"/>
+<text x="413" y="314" class="d-pkg" text-anchor="middle">push</text>
+<rect x="459" y="289" width="68" height="38" rx="8" class="d-chip"/>
+<text x="493" y="314" class="d-pkg" text-anchor="middle">sync</text>
+<rect x="0" y="348" width="1136" height="56" rx="10" class="d-band"/>
+<text x="200" y="383" class="d-s" text-anchor="end">read side</text>
+<rect x="220" y="357" width="68" height="38" rx="8" class="d-chip"/>
+<text x="254" y="382" class="d-pkg" text-anchor="middle">dash</text>
+<rect x="300" y="357" width="78" height="38" rx="8" class="d-chip"/>
+<text x="339" y="382" class="d-pkg" text-anchor="middle">usage</text>
+<rect x="390" y="357" width="130" height="38" rx="8" class="d-chip"/>
+<text x="455" y="382" class="d-pkg" text-anchor="middle">transcript</text>
+<rect x="532" y="357" width="130" height="38" rx="8" class="d-chip"/>
+<text x="597" y="382" class="d-pkg" text-anchor="middle">contextuse</text>
+<rect x="674" y="357" width="47" height="38" rx="8" class="d-chip"/>
+<text x="697.5" y="382" class="d-pkg" text-anchor="middle">md</text>
+</svg>
+</div>
+  <div class="notes">
+    <p>Below the entry row, every chip is a package under <code>internal/</code>; a test holds the names to the tree.</p>
+    <p>Not shown: small helpers such as <code>internal/cliout</code>, <code>internal/atomicfile</code> and <code>internal/procgroup</code>.</p>
+  </div>
+</section>
+
+<section class="slide" id="9">
+  <span class="kicker">C · Life of a stage turn</span>
+  <h2>Dispatch</h2>
+  <ul>
+    <li><code>cmd/moe/main.go</code> calls <code>cli.Run</code> with the arguments and two writers.</li>
+    <li>Commands register into one flat table in <code>init()</code>: <a href="../internal/cli/cli.go"><code>internal/cli/cli.go</code></a>.</li>
+    <li>A <code>CommandGroup</code> owns a verb's subcommands and usage: <code>internal/cli/cmdgroup.go</code>.</li>
+    <li>A <code>Workflow</code> owns stage order, prerequisites and <code>Next</code>: <code>internal/cli/workflow.go</code>.</li>
+    <li><code>internal/cli/sdlc.go</code> pairs the two for <code>moe sdlc design</code> through <code>push</code>.</li>
+    <li>Stage fragments live in <code>workflows/sdlc/</code>, embedded by <code>guides.go</code>.</li>
+  </ul>
+</section>
+
+<section class="slide" id="10">
+  <span class="kicker">C · Life of a stage turn</span>
+  <h2>The turn at a glance</h2>
+  <div class="diagram">
+<svg viewBox="-4 -4 1144 348" role="img" aria-labelledby="d3-t">
+<title id="d3-t">One stage turn in nine steps, from the verb to the next-stage offer</title>
+<rect x="0" y="20" width="200" height="112" rx="10" class="d-box"/>
+<text x="100" y="62" class="d-m d-strong" text-anchor="middle">moe sdlc build</text>
+<text x="100" y="90" class="d-s" text-anchor="middle">a verb, or a ride</text>
+<rect x="234" y="20" width="200" height="112" rx="10" class="d-box"/>
+<text x="334" y="62" class="d-t" text-anchor="middle">run-owner flock</text>
+<text x="334" y="90" class="d-s" text-anchor="middle">held all invocation</text>
+<rect x="468" y="20" width="200" height="112" rx="10" class="d-box d-acc"/>
+<text x="568" y="62" class="d-t" text-anchor="middle">open session</text>
+<text x="568" y="90" class="d-s" text-anchor="middle">worktree + branch</text>
+<text x="568" y="116" class="d-tag" text-anchor="middle">slide 11</text>
+<rect x="702" y="20" width="200" height="112" rx="10" class="d-box"/>
+<text x="802" y="62" class="d-t" text-anchor="middle">assemble prompt</text>
+<text x="802" y="90" class="d-s" text-anchor="middle">fresh every turn</text>
+<text x="802" y="116" class="d-tag" text-anchor="middle">slide 12</text>
+<rect x="936" y="20" width="200" height="112" rx="10" class="d-box"/>
+<text x="1036" y="62" class="d-t" text-anchor="middle">agent turn</text>
+<text x="1036" y="90" class="d-s" text-anchor="middle">claude or codex</text>
+<text x="1036" y="116" class="d-tag" text-anchor="middle">slide 13</text>
+<rect x="936" y="210" width="200" height="112" rx="10" class="d-box"/>
+<text x="1036" y="252" class="d-t" text-anchor="middle">read the gate</text>
+<text x="1036" y="280" class="d-s" text-anchor="middle">canvas must change</text>
+<text x="1036" y="306" class="d-tag" text-anchor="middle">slide 14</text>
+<rect x="702" y="210" width="200" height="112" rx="10" class="d-box"/>
+<text x="802" y="252" class="d-t" text-anchor="middle">commit the turn</text>
+<text x="802" y="280" class="d-s" text-anchor="middle">MoE-* trailers</text>
+<text x="802" y="306" class="d-tag" text-anchor="middle">slide 14</text>
+<rect x="468" y="210" width="200" height="112" rx="10" class="d-box d-acc"/>
+<text x="568" y="252" class="d-t" text-anchor="middle">rebase onto main</text>
+<text x="568" y="280" class="d-s" text-anchor="middle">then fast-forward</text>
+<text x="568" y="306" class="d-tag" text-anchor="middle">slide 14</text>
+<rect x="234" y="210" width="200" height="112" rx="10" class="d-box"/>
+<text x="334" y="252" class="d-t" text-anchor="middle">offer next stage</text>
+<text x="334" y="280" class="d-s" text-anchor="middle">the chain prompt</text>
+<text x="334" y="306" class="d-tag" text-anchor="middle">slide 14</text>
+<line x1="200" y1="76.0" x2="230" y2="76.0" class="d-edge"/>
+<line x1="434" y1="76.0" x2="464" y2="76.0" class="d-edge"/>
+<line x1="668" y1="76.0" x2="698" y2="76.0" class="d-edge"/>
+<line x1="902" y1="76.0" x2="932" y2="76.0" class="d-edge"/>
+<line x1="1036.0" y1="132" x2="1036.0" y2="206" class="d-edge"/>
+<line x1="936" y1="266.0" x2="906" y2="266.0" class="d-edge"/>
+<line x1="702" y1="266.0" x2="672" y2="266.0" class="d-edge"/>
+<line x1="468" y1="266.0" x2="438" y2="266.0" class="d-edge"/>
+<rect x="20" y="236" width="20" height="20" rx="4" class="d-box d-acc"/>
+<text x="50" y="252" class="d-s" text-anchor="start">holds the repo lock</text>
+<text x="20" y="290" class="d-s" text-anchor="start">everything else runs</text>
+<text x="20" y="314" class="d-s" text-anchor="start">without it</text>
+</svg>
+</div>
+  <div class="notes">
+    <p>The orchestration is <a href="../internal/cli/stage.go"><code>internal/cli/stage.go</code></a>: open under lock, hand to the agent, commit, close under lock.</p>
+    <p>Slides 11 to 14 each expand one span.</p>
+  </div>
+</section>
+
+<section class="slide" id="11">
+  <span class="kicker">C · Life of a stage turn</span>
+  <h2>Where the agent works</h2>
+  <ul>
+    <li><code>internal/session</code>: a worktree under <code>.moe/worktrees/</code> on its own branch.</li>
+    <li>The repo lock, <code>internal/repolock</code>, is held to open and close, never across the turn.</li>
+    <li>Source edits go to <code>internal/sandbox</code>: a <code>git clone --shared</code> per run.</li>
+    <li><code>internal/workspace</code>: named trees whose caches survive from run to run.</li>
+    <li>A project's <code>dev-env.d</code> hooks build each tree's environment; moe caches it.</li>
+  </ul>
+  <div class="notes"><p>See <a href="concepts.md#sandboxes-and-workspaces">Sandboxes And Workspaces</a> and <a href="reference.md#hooks-and-environments">Hooks And Environments</a>.</p></div>
+</section>
+
+<section class="slide" id="12">
+  <span class="kicker">C · Life of a stage turn</span>
+  <h2>Prompt assembly</h2>
+  <ul>
+    <li><a href="../internal/cli/stage_prompt.go"><code>internal/cli/stage_prompt.go</code></a> builds the prompt fresh for every turn.</li>
+    <li>The stage lens is a fragment from <code>workflows/sdlc/</code>.</li>
+    <li>Then: stage location, twin and knowledge paths, intents, operator input, lore titles.</li>
+    <li>The project's own agent guidance file is named by absolute path.</li>
+    <li><code>internal/cli/skill_materialize.go</code> writes the skills, run paths filled in.</li>
+    <li>Every prompt says what, not how. See <a href="concepts.md#how-agents-are-steered">How Agents Are Steered</a>.</li>
+  </ul>
+</section>
+
+<section class="slide" id="13">
+  <span class="kicker">C · Life of a stage turn</span>
+  <h2>The agent seam</h2>
+  <ul>
+    <li><code>internal/agent</code> is a registry: backends register in <code>init()</code>, callers <code>Get</code> one.</li>
+    <li><code>internal/agent/claude/</code> and <code>internal/agent/codex/</code> drive the vendor CLIs.</li>
+    <li>Two entry points: <code>Execute</code> for interactive turns, <code>ExecuteOneShot</code> for headless.</li>
+    <li>The transcript is mirrored beside the canvas as agent-specific JSONL.</li>
+    <li><code>internal/transcript</code> renders it for <code>moe sdlc log</code> and the board.</li>
+    <li><code>internal/stylesheet</code> picks backend and model from CSS-like rules.</li>
+  </ul>
+  <div class="notes"><p>See <a href="reference.md#model-stylesheet">Model Stylesheet</a>.</p></div>
+</section>
+
+<section class="slide" id="14">
+  <span class="kicker">C · Life of a stage turn</span>
+  <h2>Closing the turn</h2>
+  <ul>
+    <li><code>internal/cli/stage_gate.go</code> reads each canvas's first <code>## Gate</code> JSON.</li>
+    <li><code>internal/cli/canvas_files.go</code> refuses a turn that left its canvas unchanged.</li>
+    <li><code>internal/cli/stage_commit.go</code> commits the turn with its trailers.</li>
+    <li><code>internal/cli/stage_rebase.go</code>: a rebase conflict gets one agent resolve attempt.</li>
+    <li><code>internal/cli/harvest.go</code> collects followups, lore and twin notes at turn end.</li>
+    <li><code>internal/cli/stage_next.go</code> offers the next stage: the chain prompt.</li>
+  </ul>
+  <div class="notes"><p>See <a href="workflows.md#gate">Gate</a>.</p></div>
+</section>
+
+<section class="slide" id="15">
+  <span class="kicker">D · The ladder and shipping</span>
+  <h2>The sdlc ladder</h2>
+  <div class="diagram">
+<svg viewBox="-4 -4 1144 338" role="img" aria-labelledby="d4-t">
+<title id="d4-t">The sdlc ladder: design, build, review and push, with review&#x27;s loop back to build</title>
+<rect x="0" y="110" width="200" height="92" rx="10" class="d-box"/>
+<text x="100" y="150" class="d-m d-strong" text-anchor="middle">design</text>
+<text x="100" y="178" class="d-s" text-anchor="middle">the plan</text>
+<rect x="312" y="110" width="200" height="92" rx="10" class="d-box"/>
+<text x="412" y="150" class="d-m d-strong" text-anchor="middle">build</text>
+<text x="412" y="178" class="d-s" text-anchor="middle">code.md + test.md</text>
+<rect x="624" y="110" width="200" height="92" rx="10" class="d-box d-acc"/>
+<text x="724" y="150" class="d-m d-strong" text-anchor="middle">review</text>
+<text x="724" y="178" class="d-s" text-anchor="middle">judges the diff</text>
+<rect x="936" y="110" width="200" height="92" rx="10" class="d-box"/>
+<text x="1036" y="150" class="d-m d-strong" text-anchor="middle">push</text>
+<text x="1036" y="178" class="d-s" text-anchor="middle">merge or pr</text>
+<line x1="200" y1="156" x2="308" y2="156" class="d-edge"/>
+<text x="256" y="146" class="d-lbl" text-anchor="middle">ready</text>
+<line x1="512" y1="156" x2="620" y2="156" class="d-edge"/>
+<text x="568" y="146" class="d-lbl" text-anchor="middle">ready</text>
+<line x1="824" y1="156" x2="932" y2="156" class="d-edge"/>
+<text x="880" y="146" class="d-lbl" text-anchor="middle">ready</text>
+<path d="M 724 202 C 724 282, 412 282, 412 208" class="d-edge d-loop"/>
+<text x="568" y="290" class="d-lbl d-lbl-acc" text-anchor="middle">blocked: back to build, capped</text>
+<text x="100" y="236" class="d-s" text-anchor="middle">blocked: parks</text>
+<text x="100" y="262" class="d-s" text-anchor="middle">close: ends the run</text>
+<text x="1036" y="236" class="d-s" text-anchor="middle">pushed, or merged</text>
+<text x="724" y="92" class="d-s" text-anchor="middle">escalate: to the operator</text>
+<path d="M 100 70 L 100 54 L 1036 54 L 1036 70" class="d-bracket"/>
+<text x="568" y="40" class="d-lbl" text-anchor="middle">!! or a docket ride: every stage headless, gate by gate</text>
+</svg>
+</div>
+  <div class="notes">
+    <p>Review's gate also names the intent the run serves: <code>internal/cli/review_gate.go</code>.</p>
+    <p>The headless review-to-build loop has a hard cap: <code>internal/cli/review_loop.go</code>. A ride is <code>internal/cli/ride.go</code>.</p>
+    <p>Cascades: <a href="workflows.md#cascades-the-bang-vocabulary">the bang vocabulary</a>.</p>
+  </div>
+</section>
+
+<section class="slide" id="16">
+  <span class="kicker">D · The ladder and shipping</span>
+  <h2>Push</h2>
+  <ul>
+    <li><code>internal/push</code>: preflight on the clone, then pre-push hooks and a rebase onto default.</li>
+    <li>The <code>merge</code> route fast-forwards the default branch and deletes the remote branch.</li>
+    <li>The <code>pr</code> route pushes <code>moe/&lt;run&gt;</code>, opens or updates a PR, marks it pushed.</li>
+    <li><code>pushed</code> is not terminal: feedback can re-push the same PR.</li>
+    <li><code>internal/sync</code> brings GitHub's merge or close back into the journal.</li>
+    <li>It also fast-forwards each project submodule and commits the pointer bumps.</li>
+  </ul>
+  <div class="notes"><p>See <a href="reference.md#ship-route">Ship Route</a>.</p></div>
+</section>
+
+<section class="slide" id="17">
+  <span class="kicker">D · The ladder and shipping</span>
+  <h2>What a run leaves behind</h2>
+  <ul>
+    <li><code>followups.md</code>: out-of-scope work, harvested into backlog ideas.</li>
+    <li><code>feedback/twin.md</code>: a twin edit seen but not made, harvested the same way.</li>
+    <li><code>feedback/lore.md</code>: portable facts for the cross-project <code>lore/</code> tree.</li>
+    <li>Knowledge topics and in-scope twin edits ride the stage's own turn commit.</li>
+    <li><code>internal/input</code>: operator prose reaches the run's next stage prompt.</li>
+    <li>Comments on a canvas or on the run's diff travel the same way.</li>
+  </ul>
+  <div class="notes"><p>See <a href="concepts.md#feedback-channels">Feedback Channels</a>.</p></div>
+</section>
+
+<section class="slide" id="18">
+  <span class="kicker">E · The machine</span>
+  <h2><code>moe serve</code></h2>
+  <ul>
+    <li><code>internal/serve</code>: a small HTTP server for the board, canvases, transcripts and controls.</li>
+    <li>Pages come from <code>internal/serve/templates/</code>; assets from <code>internal/serve/static/</code>.</li>
+    <li>Every board view reads one snapshot: <code>internal/cli/dashgather.go</code> feeds <code>internal/dash</code>.</li>
+    <li><code>/events</code> streams change signals only; the page refetches what it shows.</li>
+    <li>Forms write ordinary journal commits, the same as the CLI.</li>
+    <li>Armed with <code>--dynamic</code>, it runs the heartbeat; unarmed, it starts no agent work.</li>
+  </ul>
+  <div class="notes"><p>See <a href="reference.md#the-server-moe-serve">The Server</a>.</p></div>
+</section>
+
+<section class="slide" id="19">
+  <span class="kicker">E · The machine</span>
+  <h2>The docket</h2>
+  <ul>
+    <li><code>docket.txt</code>: one <code>&lt;project&gt;/&lt;slug&gt;</code> per line, in the order to start them.</li>
+    <li>Only the head starts; a stuck head holds everything below it.</li>
+    <li><code>internal/docket</code>: a locked, atomic replace, checked against the hash read.</li>
+    <li>One writer for the CLI, the web page, the conversation and the walker.</li>
+    <li><code>internal/cli/docket_walk.go</code>: the mechanical pick; no agent chooses.</li>
+    <li><code>internal/overrides</code> holds the operator's switch that pauses new rides.</li>
+  </ul>
+  <div class="notes"><p>See <a href="workflows.md#docket">Docket</a>.</p></div>
+</section>
+
+<section class="slide" id="20">
+  <span class="kicker">E · The machine</span>
+  <h2>One heartbeat tick</h2>
+  <div class="diagram">
+<svg viewBox="-4 -4 1144 408" role="img" aria-labelledby="d5-t">
+<title id="d5-t">One heartbeat tick: serve&#x27;s clock asks the CLI&#x27;s gate, which runs five steps, and spawns one docket ride on a pick</title>
+<rect x="0" y="0" width="380" height="400" rx="12" class="d-band"/>
+<text x="24" y="32" class="d-path" text-anchor="start">internal/serve</text>
+<text x="356" y="32" class="d-s" text-anchor="end">the clock</text>
+<rect x="420" y="0" width="716" height="400" rx="12" class="d-band"/>
+<text x="444" y="32" class="d-path" text-anchor="start">internal/cli</text>
+<text x="1112" y="32" class="d-s" text-anchor="end">the gate</text>
+<rect x="40" y="56" width="300" height="90" rx="10" class="d-box"/>
+<text x="190" y="94" class="d-t" text-anchor="middle">tick</text>
+<text x="190" y="120" class="d-s" text-anchor="middle">armed only; backoff on failure</text>
+<rect x="40" y="176" width="300" height="90" rx="10" class="d-box"/>
+<text x="190" y="214" class="d-t" text-anchor="middle">verdict</text>
+<text x="190" y="240" class="d-s" text-anchor="middle">a pick, a due chore, or quiet</text>
+<rect x="40" y="296" width="300" height="84" rx="10" class="d-box d-acc"/>
+<text x="190" y="331" class="d-t" text-anchor="middle">spawn one child</text>
+<text x="190" y="357" class="d-m" text-anchor="middle">moe docket ride</text>
+<rect x="460" y="56" width="636" height="54" rx="8" class="d-chip"/>
+<circle cx="490" cy="83" r="15" class="d-num"/>
+<text x="490" y="89" class="d-numt" text-anchor="middle">1</text>
+<text x="520" y="89" class="d-t" text-anchor="start">reap dead sessions; GC clones</text>
+<rect x="460" y="122" width="636" height="54" rx="8" class="d-chip"/>
+<circle cx="490" cy="149" r="15" class="d-num"/>
+<text x="490" y="155" class="d-numt" text-anchor="middle">2</text>
+<text x="520" y="155" class="d-t" text-anchor="start">poll PRs; record merges and closes</text>
+<rect x="460" y="188" width="636" height="54" rx="8" class="d-chip"/>
+<circle cx="490" cy="215" r="15" class="d-num"/>
+<text x="490" y="221" class="d-numt" text-anchor="middle">3</text>
+<text x="520" y="221" class="d-t" text-anchor="start">merge green PRs of docketed runs</text>
+<rect x="460" y="254" width="636" height="54" rx="8" class="d-chip"/>
+<circle cx="490" cy="281" r="15" class="d-num"/>
+<text x="490" y="287" class="d-numt" text-anchor="middle">4</text>
+<text x="520" y="287" class="d-t" text-anchor="start">read default-branch CI; red files a fix</text>
+<rect x="460" y="320" width="636" height="54" rx="8" class="d-chip"/>
+<circle cx="490" cy="347" r="15" class="d-num"/>
+<text x="490" y="353" class="d-numt" text-anchor="middle">5</text>
+<text x="520" y="353" class="d-t" text-anchor="start">walk the docket; the head is the pick</text>
+<line x1="340" y1="101" x2="456" y2="83" class="d-edge"/>
+<text x="398" y="82" class="d-lbl" text-anchor="middle">Due()</text>
+<line x1="460" y1="345" x2="344" y2="228" class="d-edge"/>
+<line x1="190" y1="266" x2="190" y2="292" class="d-edge"/>
+<text x="228" y="285" class="d-lbl" text-anchor="start">a pick</text>
+</svg>
+</div>
+  <div class="notes">
+    <p>Clock: <code>internal/serve/heartbeat.go</code>. Gate: <code>internal/cli/heartbeat.go</code>, one callback.</p>
+    <p>Step 3: <code>internal/cli/heartbeat_merge.go</code>. Step 4: <code>internal/cli/ci_default_branch.go</code>.</p>
+    <p>A red PR's fix rides as a walk pick: <code>internal/cli/ci_repair.go</code>. See <a href="workflows.md#the-heartbeat">The heartbeat</a>.</p>
+  </div>
+</section>
+
+<section class="slide" id="21">
+  <span class="kicker">E · The machine</span>
+  <h2>The MoE conversation</h2>
+  <ul>
+    <li><code>internal/conversation</code>: one serial chat with the operator, checkpointed in the journal.</li>
+    <li>It lives in <code>conversation/</code> at the bureaucracy root, outside any run.</li>
+    <li>Each command declares itself CLI-only or shared: <code>internal/cli/operations.go</code>.</li>
+    <li>Shared operations become the chat's tools; one registration serves both.</li>
+    <li><code>internal/actionorigin</code> marks a chat-requested change in its ordinary commit.</li>
+    <li>Coding work it asks for goes to the same guarded run host.</li>
+  </ul>
+  <div class="notes"><p>See <a href="workflows.md#moe-conversation">MoE Conversation</a>.</p></div>
+</section>
+
+<section class="slide" id="22">
+  <span class="kicker">F · Guards and house rules</span>
+  <h2>Who may touch what, and for how long</h2>
+  <table>
+    <thead><tr><th>Guard</th><th>What it guards</th><th>Held for</th></tr></thead>
+    <tbody>
+      <tr><td><code>internal/repolock</code></td><td>Mutating the bureaucracy checkout</td><td>a short window</td></tr>
+      <tr><td><code>internal/runowner</code></td><td>One run, as a flock per run</td><td>the whole invocation</td></tr>
+      <tr><td><code>internal/session</code></td><td>A document's session claim, with a heartbeat</td><td>the session</td></tr>
+      <tr><td><code>internal/runsock</code></td><td>The owner's live socket: status and control</td><td>while the owner runs</td></tr>
+      <tr><td><code>internal/runcontrol</code></td><td>Operator holds and requests, with receipts</td><td>until answered</td></tr>
+      <tr><td><code>internal/atomicfile</code></td><td>Whole-file writes by temp file and rename</td><td>one write</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="slide" id="23">
+  <span class="kicker">F · Guards and house rules</span>
+  <h2>Rules that shape the code</h2>
+  <ul>
+    <li>Every <code>git</code> call goes through <code>internal/git</code>; <code>make check-git-boundary</code> fails CI otherwise.</li>
+    <li>Stdlib only where practical: no CLI framework, YAML parser or DAG engine.</li>
+    <li>Hence the hand-rolled <code>internal/md</code> and <code>internal/stylesheet</code>.</li>
+    <li>Model-facing prompts say what, not how: <a href="../AGENTS.md"><code>AGENTS.md</code></a>.</li>
+    <li>A doc fact has one home in <code>docs/</code>; everything else links to it.</li>
+    <li><code>make test-race</code> is the same suite CI runs.</li>
+  </ul>
+</section>
+
+<section class="slide" id="24">
+  <span class="kicker">G · Close</span>
+  <h2>Where to read next</h2>
+  <div class="cols">
+    <div>
+      <h3>The docs</h3>
+      <ul>
+        <li><a href="concepts.md"><code>docs/concepts.md</code></a>: the moving parts</li>
+        <li><a href="workflows.md"><code>docs/workflows.md</code></a>: driving each workflow</li>
+        <li><a href="reference.md"><code>docs/reference.md</code></a>: commands and setup</li>
+        <li><a href="evolution.md"><code>docs/evolution.md</code></a>: how it got here</li>
+        <li><a href="un-changelist.md"><code>docs/un-changelist.md</code></a>: what was removed</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Five files to open first</h3>
+      <ul>
+        <li><a href="../internal/cli/cli.go"><code>internal/cli/cli.go</code></a></li>
+        <li><a href="../internal/cli/stage.go"><code>internal/cli/stage.go</code></a></li>
+        <li><a href="../internal/cli/stage_prompt.go"><code>internal/cli/stage_prompt.go</code></a></li>
+        <li><a href="../internal/cli/docket_walk.go"><code>internal/cli/docket_walk.go</code></a></li>
+        <li><a href="../internal/serve/heartbeat.go"><code>internal/serve/heartbeat.go</code></a></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</main>
+<nav class="nav" id="nav" hidden aria-label="Slides">
+  <button type="button" id="prev" aria-label="Previous slide">‹</button>
+  <output id="counter" aria-live="polite"></output>
+  <button type="button" id="next" aria-label="Next slide">›</button>
+</nav>
+<script>
+(function () {
+  "use strict";
+  var root = document.documentElement;
+  var main = document.querySelector("main");
+  var slides = Array.prototype.slice.call(main.querySelectorAll("section.slide"));
+  var nav = document.getElementById("nav");
+  var counter = document.getElementById("counter");
+  var wide = window.matchMedia("(min-width: 700px)");
+  var W = 1280, H = 720, cur = 0;
+
+  function fromHash() {
+    var n = parseInt(location.hash.slice(1), 10);
+    return n >= 1 && n <= slides.length ? n - 1 : 0;
+  }
+  function show(i) {
+    cur = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach(function (s, k) { s.classList.toggle("current", k === cur); });
+    counter.textContent = (cur + 1) + " / " + slides.length;
+    if (location.hash !== "#" + (cur + 1)) history.replaceState(null, "", "#" + (cur + 1));
+  }
+  function fit() {
+    var s = Math.min(window.innerWidth / W, window.innerHeight / H);
+    main.style.transform = "translate(-50%, -50%) scale(" + s + ")";
+  }
+  function mode() {
+    var deck = wide.matches;
+    root.classList.toggle("deck", deck);
+    nav.hidden = !deck;
+    if (deck) { fit(); show(fromHash()); } else { main.style.transform = ""; }
+  }
+  function deck() { return root.classList.contains("deck"); }
+
+  document.addEventListener("keydown", function (e) {
+    if (!deck() || e.altKey || e.ctrlKey || e.metaKey) return;
+    var to = null;
+    switch (e.key) {
+      case "ArrowRight": case "ArrowDown": case "PageDown": case " ": to = cur + 1; break;
+      case "ArrowLeft": case "ArrowUp": case "PageUp": to = cur - 1; break;
+      case "Home": to = 0; break;
+      case "End": to = slides.length - 1; break;
+    }
+    if (to === null) return;
+    e.preventDefault();
+    show(to);
+  });
+  document.getElementById("prev").addEventListener("click", function () { show(cur - 1); });
+  document.getElementById("next").addEventListener("click", function () { show(cur + 1); });
+  window.addEventListener("hashchange", function () { if (deck()) show(fromHash()); });
+  window.addEventListener("resize", function () { if (deck()) fit(); });
+  if (wide.addEventListener) wide.addEventListener("change", mode); else wide.addListener(mode);
+  mode();
+})();
+</script>
+</body>
+</html>

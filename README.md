@@ -171,6 +171,9 @@ land them: a stage's per-turn commit picks all four up.
   sessions to automatically riding the work you put in order.
 - [docs/un-changelist.md](docs/un-changelist.md) — what removed experiments
   taught MoE about services, workflows, queues, memory, and trust.
+- [docs/walkthrough.html](docs/walkthrough.html) — a 30-minute slide deck
+  through the source tree, from `cmd/moe` to the heartbeat. Open the file in a
+  browser from your clone; GitHub shows it as source.
 
 ## Status
 
