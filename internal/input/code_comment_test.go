@@ -103,6 +103,49 @@ func TestWholeFileCodeComment(t *testing.T) {
 	}
 }
 
+// TestTypeChangedFileComments: a diff holding a type change still takes
+// comments. A whole-file comment on the type-changed path resolves on
+// each side with that side's blob; a line range on it is refused for the
+// type change; a line comment on another file of the diff resolves.
+func TestTypeChangedFileComments(t *testing.T) {
+	root := seedRoot(t)
+	seedRun(t, root, "cache")
+	src := rundifftest.Repo(t)
+	d, err := rundiff.Read(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turned := d.FileOn(rundifftest.Turned, rundiff.Run)
+	if turned == nil || turned.Status != 'T' {
+		t.Fatalf("fixture's type change = %+v", turned)
+	}
+	for spec, blob := range map[string]string{
+		"code:" + rundifftest.Turned: turned.NewBlob,
+		"base:" + rundifftest.Turned: turned.OldBlob,
+	} {
+		e, err := AddWithOrigin(root, "moe", "cache", "Why a link?", nil, codeAt(t, src, spec))
+		if err != nil {
+			t.Fatalf("%s: %v", spec, err)
+		}
+		if !e.Anchor.IsWholeFile() || e.Anchor.Blob != blob || e.Anchor.Address() != spec {
+			t.Errorf("%s: anchor = %+v, want whole file at %s", spec, e.Anchor, blob)
+		}
+	}
+	for _, spec := range []string{"code:" + rundifftest.Turned + ":1", "base:" + rundifftest.Turned + ":1-2"} {
+		_, err := AddWithOrigin(root, "moe", "cache", "x", nil, codeAt(t, src, spec))
+		if !errors.Is(err, ErrBadAnchor) || !strings.Contains(err.Error(), "changed type and has no lines") {
+			t.Errorf("%s: %v, want the type-change refusal", spec, err)
+		}
+	}
+	e, err := AddWithOrigin(root, "moe", "cache", "And this?", nil, codeAt(t, src, "code:mod.go:20"))
+	if err != nil {
+		t.Fatalf("a line comment beside a type change: %v", err)
+	}
+	if e.Anchor.Start != 20 || e.Anchor.Hunk == nil {
+		t.Errorf("line anchor beside a type change = %+v", e.Anchor)
+	}
+}
+
 // TestCodeCommentRecord: a run-side line records the path, no side and
 // the blob `rev-parse <head>:<path>` gives, quoting the lines; a removed
 // line records side base and the base blob. Each address round-trips.

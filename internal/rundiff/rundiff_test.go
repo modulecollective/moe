@@ -2,6 +2,8 @@ package rundiff_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -27,6 +29,7 @@ func TestReadParsesEveryFileKind(t *testing.T) {
 		rundifftest.Modified: 'M', rundifftest.Added: 'A', rundifftest.Deleted: 'D',
 		rundifftest.RenamedTo: 'R', rundifftest.MovedTo: 'R', rundifftest.ModeOnly: 'M',
 		rundifftest.NoEOL: 'M', rundifftest.Binary: 'M', rundifftest.Image: 'M', rundifftest.Submodule: 'M',
+		rundifftest.Turned: 'T',
 	}
 	if len(d.Files) != len(want) {
 		var got []string
@@ -58,6 +61,10 @@ func TestReadParsesEveryFileKind(t *testing.T) {
 	}
 	if f := byPath[rundifftest.Submodule]; !f.Submodule || f.Lines() || f.Hunks != nil {
 		t.Errorf("submodule: %+v", f)
+	}
+	if f := byPath[rundifftest.Turned]; f.OldMode != "100644" || f.NewMode != "120000" || f.OldBlob == "" || f.NewBlob == "" ||
+		f.Lines() || f.Hunks != nil || f.Added != 1 || f.Removed != 2 {
+		t.Errorf("type change: %+v", f)
 	}
 	if f := byPath[rundifftest.Added]; f.OldPath != "" || f.OldBlob != "" || f.NewBlob == "" || f.Added != 2 {
 		t.Errorf("added: %+v", f)
@@ -105,6 +112,115 @@ func TestReadParsesEveryFileKind(t *testing.T) {
 	rundifftest.Write(t, src.Dir, "scratch.txt", "x")
 	if !rundiff.Dirty(src) {
 		t.Error("untracked file does not read dirty")
+	}
+}
+
+// TestReadTypeChanges: a type change Git prints as two patch sections
+// reads as one file with no lines, in each shape besides the fixture's
+// file → symlink, and a modified file sorting after it keeps its own
+// rows, so the sections after it did not shift.
+func TestReadTypeChanges(t *testing.T) {
+	const path, after = "kind", "later.txt"
+	regular := func(content string) func(t *testing.T, dir string) {
+		return func(t *testing.T, dir string) {
+			rundifftest.Write(t, dir, path, content)
+		}
+	}
+	link := func(t *testing.T, dir string) {
+		if err := os.Symlink(after, filepath.Join(dir, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitlink := func(t *testing.T, dir string) {
+		gittest.Run(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+gittest.HeadSHA(t, dir)+","+path)
+		if err := os.Mkdir(filepath.Join(dir, path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name            string
+		base, run       func(t *testing.T, dir string)
+		oldMode, newMod string
+		submodule       bool
+	}{
+		{"symlink to file", link, regular("now a file\n"), "120000", "100644", false},
+		{"empty file to symlink", regular(""), link, "100644", "120000", false},
+		{"symlink to empty file", link, regular(""), "120000", "100644", false},
+		{"file to gitlink", regular("a file\n"), gitlink, "100644", "160000", true},
+		{"symlink to gitlink", link, gitlink, "120000", "160000", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := gittest.Init(t)
+			gittest.Run(t, dir, "checkout", "-q", "-B", "main")
+			rundifftest.Write(t, dir, after, "one\ntwo\nthree\n")
+			tc.base(t, dir)
+			gittest.Commit(t, dir, "base")
+			gittest.Run(t, dir, "checkout", "-q", "-b", "moe/r")
+			if err := os.RemoveAll(filepath.Join(dir, path)); err != nil {
+				t.Fatal(err)
+			}
+			gittest.Run(t, dir, "rm", "-q", "--cached", path)
+			tc.run(t, dir)
+			rundifftest.Write(t, dir, after, "one\nTWO\nthree\n")
+			gittest.Commit(t, dir, "run")
+			d, err := rundiff.Read(rundiff.Source{Dir: dir, Branch: "moe/r", Default: "main"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(d.Files) != 2 {
+				t.Fatalf("%d files, want 2", len(d.Files))
+			}
+			f, later := d.Files[0], d.Files[1]
+			if f.Path() != path || f.Status != 'T' || f.OldMode != tc.oldMode || f.NewMode != tc.newMod ||
+				f.Submodule != tc.submodule || f.Lines() || f.Hunks != nil {
+				t.Errorf("type change: %+v", f)
+			}
+			if later.Path() != after || later.Status != 'M' || later.Added != 1 || later.Removed != 1 || len(later.Hunks) != 1 {
+				t.Fatalf("file after the type change: %+v", later)
+			}
+			var rows []string
+			for _, r := range later.Hunks[0].Rows {
+				rows = append(rows, string(r.Kind)+r.Text)
+			}
+			if got := strings.Join(rows, "|"); got != " one|-two|+TWO| three" {
+				t.Errorf("rows after the type change: %q", got)
+			}
+		})
+	}
+}
+
+// TestPairSectionsRefusesMiscount: a type change with one section, or any
+// other file with two, is the whole diff's error, as is a T file whose
+// second section is missing at the end of the list.
+func TestPairSectionsRefusesMiscount(t *testing.T) {
+	section := []string{"diff --git a/x b/x", "--- a/x", "+++ b/x", "@@ -1 +1 @@", "-a", "+b"}
+	for name, tc := range map[string]struct {
+		status   []byte
+		sections int
+	}{
+		"T with one section":   {[]byte{'T'}, 1},
+		"M with two sections":  {[]byte{'M'}, 2},
+		"T then M, two in all": {[]byte{'T', 'M'}, 2},
+	} {
+		var files []*rundiff.File
+		for _, st := range tc.status {
+			files = append(files, &rundiff.File{Status: st, OldPath: "x", NewPath: "x"})
+		}
+		var sections [][]string
+		for range tc.sections {
+			sections = append(sections, section)
+		}
+		err := rundiff.PairSectionsForTest(files, sections)
+		if err == nil || !strings.Contains(err.Error(), "files listed") || !strings.Contains(err.Error(), "in the patch") {
+			t.Errorf("%s: %v, want the count refusal", name, err)
+		}
+	}
+	files := []*rundiff.File{{Status: 'T', OldPath: "x", NewPath: "x"}, {Status: 'M', OldPath: "y", NewPath: "y"}}
+	if err := rundiff.PairSectionsForTest(files, [][]string{section, section, section}); err != nil {
+		t.Fatal(err)
+	}
+	if files[0].Hunks != nil || files[0].Added != 2 || files[0].Removed != 2 || len(files[1].Hunks) != 1 || files[1].Added != 1 {
+		t.Errorf("paired: %+v %+v", files[0], files[1])
 	}
 }
 

@@ -781,6 +781,10 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 			fv.Mode = f.OldMode + " → " + f.NewMode
 		}
 		switch {
+		case f.Status == 'T':
+			// First: a type change may also be a submodule pointer or
+			// binary, and a symlink's blob is no picture.
+			fv.Note = "Type changed: no lines to show."
 		case f.Submodule:
 			fv.Note = "Submodule pointer: no lines to show."
 		case f.Binary:

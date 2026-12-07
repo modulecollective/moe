@@ -31,6 +31,11 @@ const (
 	Binary      = "bin.dat"
 	Image       = "logo.png"
 	Submodule   = "sub"
+	// Turned is a regular file on main and a symlink to TurnedTarget on
+	// the run branch: a type change. It sorts last, so the other files
+	// keep their places.
+	Turned       = "turned"
+	TurnedTarget = Modified
 )
 
 // ImageBase and ImageRun are logo.png's two sides: a PNG signature and a
@@ -100,6 +105,7 @@ func Repo(t *testing.T) rundiff.Source {
 	Write(t, dir, NoEOL, "first\nlast without newline")
 	Write(t, dir, Binary, "\x00\x01\x02binary")
 	Write(t, dir, Image, ImageBase)
+	Write(t, dir, Turned, "a regular file\nfor now\n")
 	gittest.Commit(t, dir, "base")
 	sub := gittest.HeadSHA(t, dir)
 	gittest.Run(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+sub+","+Submodule)
@@ -129,6 +135,12 @@ func Repo(t *testing.T) rundiff.Source {
 	Write(t, dir, NoEOL, "first\nlast, still without newline")
 	Write(t, dir, Binary, "\x00\x01\x03binary")
 	Write(t, dir, Image, ImageRun)
+	if err := os.Remove(filepath.Join(dir, Turned)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(TurnedTarget, filepath.Join(dir, Turned)); err != nil {
+		t.Fatal(err)
+	}
 	gittest.Run(t, dir, "update-index", "--cacheinfo", "160000,"+gittest.HeadSHA(t, dir)+","+Submodule)
 	gittest.Commit(t, dir, "run: two")
 	return rundiff.Source{Dir: dir, Branch: Branch, Default: "main"}

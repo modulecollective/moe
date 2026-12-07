@@ -219,6 +219,19 @@ func TestDiffPageRendersEveryFileKind(t *testing.T) {
 	if sec := fileSection(t, page, rundifftest.ModeOnly); !strings.Contains(sec, "100644 → 100755") {
 		t.Errorf("mode change not shown\n%s", sec)
 	}
+	// A type change is a note and its mode arrow: no rows, no picture,
+	// no whole-file link.
+	sec := fileSection(t, page, rundifftest.Turned)
+	for _, want := range []string{"Type changed: no lines to show.", "100644 → 120000", `title="type changed">T<`} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("type change: missing %q\n%s", want, sec)
+		}
+	}
+	for _, bad := range []string{"diff-rows", "diff-image", "Show whole file"} {
+		if strings.Contains(sec, bad) {
+			t.Errorf("type change: has %q\n%s", bad, sec)
+		}
+	}
 	if sec := fileSection(t, page, rundifftest.Deleted); !strings.Contains(sec, `class="drow del"`) || strings.Contains(sec, `class="drow add"`) {
 		t.Errorf("deleted file rows\n%s", sec)
 	}

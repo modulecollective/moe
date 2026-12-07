@@ -113,8 +113,8 @@ func (f *File) BlobOn(side string) string {
 }
 
 // Lines says whether the file has lines to show and address: not binary,
-// not a submodule pointer, not over the row bound.
-func (f *File) Lines() bool { return !f.Binary && !f.Submodule && !f.TooLarge }
+// not a submodule pointer, not a type change, not over the row bound.
+func (f *File) Lines() bool { return !f.Binary && !f.Submodule && f.Status != 'T' && !f.TooLarge }
 
 // Hunk is a run of rows with its header.
 type Hunk struct {
@@ -229,17 +229,45 @@ func ReadBetween(dir, branch, base, head string) (*Diff, error) {
 	if err != nil {
 		return nil, err
 	}
-	sections := splitPatch(patch)
-	if len(sections) != len(files) {
-		return nil, fmt.Errorf("rundiff: %d files listed, %d in the patch", len(files), len(sections))
-	}
-	for i, f := range files {
-		if err := parseSection(f, sections[i]); err != nil {
-			return nil, fmt.Errorf("rundiff: %s: %w", f.Path(), err)
-		}
+	if err := pairSections(files, splitPatch(patch)); err != nil {
+		return nil, err
 	}
 	d.Files = files
 	return d, nil
+}
+
+// pairSections parses the patch's sections into the raw list's files, in
+// order. A type-changed file (T) takes two sections, since Git prints it
+// as a deletion and then a creation; every other file takes one. Any
+// other count is an error for the whole diff, since nothing after a
+// miscount can be trusted to line up.
+func pairSections(files []*File, sections [][]string) error {
+	want := len(files)
+	for _, f := range files {
+		if f.Status == 'T' {
+			want++
+		}
+	}
+	if len(sections) != want {
+		return fmt.Errorf("rundiff: %d files listed (%d sections expected), %d in the patch", len(files), want, len(sections))
+	}
+	next := 0
+	for _, f := range files {
+		n := 1
+		if f.Status == 'T' {
+			n = 2
+		}
+		for _, s := range sections[next : next+n] {
+			if err := parseSection(f, s); err != nil {
+				return fmt.Errorf("rundiff: %s: %w", f.Path(), err)
+			}
+		}
+		next += n
+		if f.Status == 'T' {
+			f.Hunks = nil
+		}
+	}
+	return nil
 }
 
 // parseRaw reads `diff --raw -z` output: per file, a `:` header with
@@ -296,7 +324,8 @@ func parseRaw(raw string) ([]*File, error) {
 
 func zeroID(id string) bool { return strings.Trim(id, "0") == "" }
 
-// splitPatch cuts patch text into one section per file. A section starts
+// splitPatch cuts patch text into its `diff --git` sections: one per file,
+// two for a type change (see pairSections). A section starts
 // at a `diff --git ` line; a content line can never start one, since every
 // row is prefixed with a space, plus or minus.
 func splitPatch(patch string) [][]string {
@@ -316,8 +345,8 @@ func splitPatch(patch string) [][]string {
 	return out
 }
 
-// parseSection reads one file's patch section into f's hunks. Paths come
-// from the raw list, never from these header lines.
+// parseSection reads one patch section into f's hunks and counts. Paths
+// come from the raw list, never from these header lines.
 func parseSection(f *File, lines []string) error {
 	i := 0
 	for ; i < len(lines) && !strings.HasPrefix(lines[i], "@@ "); i++ {

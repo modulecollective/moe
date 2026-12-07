@@ -397,6 +397,8 @@ func (at *At) resolveCode(runID string) (*Anchor, error) {
 		return &Anchor{Path: at.Path, Side: at.Side, Blob: f.BlobOn(at.Side), Base: d.Base, Head: d.Head}, nil
 	}
 	switch {
+	case f.Status == 'T':
+		return nil, refusal.Mark(fmt.Errorf("%w: %s changed type and has no lines", ErrBadAnchor, at.Path))
 	case f.Submodule:
 		return nil, refusal.Mark(fmt.Errorf("%w: %s is a submodule pointer and has no lines", ErrBadAnchor, at.Path))
 	case f.Binary:
