@@ -2,7 +2,7 @@
 
 {{/* The count and the one Send button, in the page header's row so the
      rail starts level with the canvas. */}}
-{{define "comment_head"}}<div class="comment-head" id="comment-head" data-live><h2>Comments{{if .Items}}<span class="n">{{len .Items}}</span>{{end}}</h2>
+{{define "comment_head"}}<div class="comment-head" id="comment-head" data-live><h2>Comments{{if .Total}}<span class="n">{{.Total}}</span>{{end}}</h2>
   {{if .Open}}<button class="btn small primary" type="button" data-comment-send{{if not .Held}} disabled{{end}} title="Release every saved comment on this run to the agent">Send to agent{{if .Held}} ({{.Held}}){{end}}</button>{{end}}</div>{{end}}
 
 {{/* The rail's live half: the saved comments. The open comment box sits

@@ -15,11 +15,11 @@
 <link rel="stylesheet" href="/static/rail.css"><link rel="stylesheet" href="/static/canvas.css"><script defer src="/static/rail.js"></script><script defer src="/static/canvas.js"></script>{{end}}
 {{template "shell_close" $.Shell}}{{end}}
 
-{{define "canvas.html:live"}}{{with .Page}}{{if not .Missing}}{{template "canvas_body" .}}{{with .Comments}}{{template "comment_head" .}}{{template "comment_rail" .}}{{end}}{{end}}{{end}}{{end}}
+{{define "canvas.html:live"}}{{with .Page}}{{with .Tabs}}{{template "stage_tabs" .}}{{end}}{{if not .Missing}}{{template "canvas_body" .}}{{with .Comments}}{{template "comment_head" .}}{{template "comment_rail" .}}{{end}}{{end}}{{end}}{{end}}
 
 {{/* A stage's views: each canvas file of a directory-form stage, and
      Diff on the stage that writes the run's code. */}}
-{{define "stage_tabs"}}<div class="stage-tabs">{{range .Tabs}}<a class="stage-tab{{if .Current}} is-current{{end}}" href="{{.URL}}">{{.Label}}{{with .File}} <span class="mono">{{.}}</span>{{end}}</a>{{end}}</div>{{end}}
+{{define "stage_tabs"}}<div class="stage-tabs" id="stage-tabs" data-live>{{range .Tabs}}<a class="stage-tab{{if .Current}} is-current{{end}}" href="{{.URL}}">{{.Label}}{{with .File}} <span class="mono">{{.}}</span>{{end}}{{with .Comments}}<span class="n" title="{{.}} comment{{if ne . 1}}s{{end}}">{{.}}</span>{{end}}</a>{{end}}</div>{{end}}
 
 {{define "canvas_body"}}<article class="prose canvas-body" id="canvas-body" data-live>{{.Body}}</article>{{end}}
 

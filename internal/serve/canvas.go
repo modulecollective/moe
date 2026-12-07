@@ -87,6 +87,7 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	}
 	refs := s.canvasReferenceResolver(projectID)
 	vm.Comments = s.canvasComments(projectID, slug, stage, file, checkout)
+	vm.Tabs.withStageCount(vm.Comments)
 	body, mod, err := readCanvas(checkout, projectID, slug, stage, file, refs)
 	if err == nil && stage == dash.IntentDocID {
 		body, mod, err = withIntentStatus(checkout, projectID, slug, body, mod, refs)

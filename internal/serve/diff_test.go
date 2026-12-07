@@ -13,6 +13,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/rundiff"
 	"github.com/modulecollective/moe/internal/rundiff/rundifftest"
 )
@@ -37,6 +38,12 @@ func diffServerFor(t *testing.T, src rundiff.Source) (*Server, string) {
 		CanvasCheckout: func(_, _, _ string) (string, error) { return root, nil },
 		RunSource:      func(_, _ string) (rundiff.Source, error) { return src, nil },
 		DiffStage:      func(_, _ string) string { return "build" },
+		CanvasFiles: func(_, _, stage string) []string {
+			if stage == "build" {
+				return []string{"code.md", "test.md"}
+			}
+			return nil
+		},
 	}), root
 }
 
@@ -526,5 +533,49 @@ func TestCodeCommentSurvivesPushRebase(t *testing.T) {
 	item := railItem(t, getOK(t, s, diffPage), e.ID)
 	if !strings.Contains(item, fmt.Sprintf(`data-row="%d:n:31"`, modIndex(t, src))) || strings.Contains(item, "is-changed") {
 		t.Fatalf("after the rebase\n%s", item)
+	}
+}
+
+// TestStageHeaderCountsEveryTab: on a tabbed stage the header's comment
+// count is every tab's, on the Diff page and on each canvas file's page
+// alike, and each tab carries its own count; the live response carries
+// the tab row so the counts follow a save.
+func TestStageHeaderCountsEveryTab(t *testing.T) {
+	src := rundifftest.Repo(t)
+	s, root := diffServerFor(t, src)
+	writeCanvasFile(t, filepath.Join(root, run.ContentFilePath("alpha", "fix-it", "build", "code.md")), "# Code\n\nThe change.\n")
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-q", "-m", "build canvas")
+	for _, spec := range []string{"code:mod.go:20", "base:mod.go:35"} {
+		if _, err := input.AddWithOrigin(root, "alpha", "fix-it", "x", nil, codeAtFor(t, src, spec)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at, err := input.ParseAt("build/code.md:3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at.Locate = func(string) (string, error) { return root, nil }
+	if _, err := input.AddWithOrigin(root, "alpha", "fix-it", "y", nil, &at); err != nil {
+		t.Fatal(err)
+	}
+	head := `<h2>Comments<span class="n">3</span></h2>`
+	for _, page := range []string{diffPage, "/run/alpha/fix-it/canvas/build/code.md", "/run/alpha/fix-it/canvas/build/test.md", diffPage + "?live=1"} {
+		body := getOK(t, s, page)
+		wants := []string{head}
+		if strings.HasSuffix(page, "test.md") {
+			wants = nil // not written yet: the page has no rail, only the tabs
+		}
+		for _, want := range append(wants,
+			`code.md</span><span class="n" title="1 comment">1</span>`,
+			`>Diff<span class="n" title="2 comments">2</span>`,
+		) {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %q", page, want)
+			}
+		}
+		if strings.Contains(body, `test.md</span><span class="n"`) {
+			t.Errorf("%s: test.md counts a comment it does not have", page)
+		}
 	}
 }

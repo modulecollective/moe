@@ -512,6 +512,7 @@ a.canvas-card-file .mono { color: var(--accent); }
 .stage-tabs { display: flex; flex-wrap: wrap; gap: .2rem; margin-top: .7rem; border-bottom: 1px solid var(--hairline); }
 .stage-tab { padding: .35rem .8rem; margin-bottom: -1px; border: 1px solid transparent; border-radius: var(--r-sm) var(--r-sm) 0 0; color: var(--muted); text-decoration: none; font-size: .9rem; }
 .stage-tab .mono { font-size: .75rem; opacity: .8; }
+.stage-tab .n { margin-left: .4rem; padding: 0 .4rem; border-radius: var(--r-pill); background: var(--hover); color: var(--muted); font-size: .72rem; font-variant-numeric: tabular-nums; }
 .stage-tab:hover { color: var(--fg); background: var(--hover); }
 .stage-tab.is-current { color: var(--fg); font-weight: 600; border-color: var(--hairline); border-bottom-color: var(--bg); background: var(--bg); }
 .badge-ready { color: var(--live); background: color-mix(in srgb, var(--live) 10%, transparent); }

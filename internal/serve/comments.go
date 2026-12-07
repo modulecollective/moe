@@ -32,7 +32,10 @@ type commentsVM struct {
 	// read-only.
 	Open bool
 	// Held counts the saved comments Send would release, run-wide.
-	Held  int
+	Held int
+	// Total is the count the header shows: the page's comments, or on a
+	// stage with tabs every tab's, since the header sits above them.
+	Total int
 	Items []commentVM
 	// Away lists the comments a page could not place: on the Diff page,
 	// those whose file has left the diff or has no lines to show.
@@ -116,6 +119,7 @@ func (s *Server) gatherComments(projectID, slug string, keep func(input.Anchor) 
 			vm.Away = append(vm.Away, c)
 		}
 	}
+	vm.Total = len(vm.Items) + len(vm.Away)
 	return vm
 }
 

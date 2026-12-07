@@ -21,7 +21,7 @@
 
 {{/* The live response: the status line carries the diff's identity, so
      the page refetches its body only when the pair of commits moves. */}}
-{{define "diff.html:live"}}{{with .Page}}{{template "diff_status" .}}{{if not .State}}{{with .Comments}}{{template "comment_head" .}}{{template "comment_rail" .}}{{end}}{{end}}{{end}}{{end}}
+{{define "diff.html:live"}}{{with .Page}}{{with .Tabs}}{{template "stage_tabs" .}}{{end}}{{template "diff_status" .}}{{if not .State}}{{with .Comments}}{{template "comment_head" .}}{{template "comment_rail" .}}{{end}}{{end}}{{end}}{{end}}
 
 {{define "diff_status"}}<p class="status-line diff-status" id="diff-status" data-live data-identity="{{.Identity}}"><span class="badge mono">{{.Branch}}</span>{{if .Identity}} · {{.Commits}} commit{{if ne .Commits 1}}s{{end}} · {{.FileCount}} file{{if ne .FileCount 1}}s{{end}} · <span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span> · <span class="mono" title="{{.Identity}}">{{.BaseShort}}..{{.HeadShort}}</span>{{end}}{{if .Dirty}}<span class="diff-dirty">Uncommitted changes in the working tree are not shown.</span>{{end}}</p>{{end}}
 

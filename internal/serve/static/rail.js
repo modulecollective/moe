@@ -161,11 +161,12 @@
       if (!text.trim()) { boxError.textContent = 'Write a comment first.'; boxError.hidden = false; return; }
       saving = true;
       try {
-        const done = current.mode === 'edit'
-          ? await post(base + '/' + current.id + '/edit', { text })
-          : await post(base, Object.assign(page.fields(current), { quote: current.selection ? current.quote : '', text }));
+        if (current.mode === 'edit') await post(base + '/' + current.id + '/edit', { text });
+        else await post(base, Object.assign(page.fields(current), { quote: current.selection ? current.quote : '', text }));
         closeBox();
-        status('Saved #' + done.id + '. ' + (done.held === 1 ? '1 comment waits' : done.held + ' comments wait') + ' for Send.');
+        // No status line: the comment shows in the rail as Saved and the
+        // Send button counts it.
+        status('');
         await refresh();
       } catch (err) {
         boxError.textContent = err.message;

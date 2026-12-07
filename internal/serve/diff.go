@@ -247,11 +247,22 @@ func (c *diffCache) blob(dir, id string) ([]string, error) {
 type stageTabsVM struct {
 	CanvasURL string
 	Tabs      []stageTabVM
+	// Comments counts the comments on every tab.
+	Comments int
 }
 
 type stageTabVM struct {
 	Label, File, URL string
 	Current          bool
+	Comments         int
+}
+
+// withStageCount makes a tabbed stage's header count every tab's
+// comments, as Send already releases every held comment on the run.
+func (t *stageTabsVM) withStageCount(c *commentsVM) {
+	if t != nil && c != nil {
+		c.Total = t.Comments
+	}
 }
 
 // diffStage is Options.DiffStage, nil-safe.
@@ -294,7 +305,35 @@ func (s *Server) stageTabs(projectID, slug, stage, current string, names []strin
 	if len(tabs.Tabs) < 2 {
 		return nil
 	}
+	s.countTabComments(tabs, projectID, slug, stage)
 	return tabs
+}
+
+// countTabComments counts each tab's comments: a canvas file's by its
+// stage and file, the Diff tab's every code comment.
+func (s *Server) countTabComments(tabs *stageTabsVM, projectID, slug, stage string) {
+	f, err := input.Load(s.opts.Root, projectID, slug)
+	if err != nil {
+		return
+	}
+	for _, e := range f.Notes {
+		a := e.Anchor
+		if a == nil {
+			continue
+		}
+		for i := range tabs.Tabs {
+			tab := &tabs.Tabs[i]
+			diff := tab.URL == tabs.CanvasURL+diffTab
+			file := tab.File
+			if tab.File == "content.md" && tab.URL == tabs.CanvasURL {
+				file = ""
+			}
+			if diff && a.IsCode() || !diff && !a.IsCode() && a.Stage == stage && a.File == file {
+				tab.Comments++
+				tabs.Comments++
+			}
+		}
+	}
 }
 
 // handleDiff renders GET /run/{project}/{slug}/canvas/{stage}/diff, the
@@ -345,6 +384,7 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 			c.Where = codeWhere(a.Path, a.Side, a.Start, a.End)
 			return false
 		})
+		vm.Tabs.withStageCount(vm.Comments)
 		s.renderPage(w, r, "diff.html", diffMeta(vm), vm)
 		return
 	case err != nil:
@@ -416,6 +456,7 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		counts[f]++
 		return true
 	})
+	vm.Tabs.withStageCount(vm.Comments)
 
 	split := vm.View == "split"
 	for i, f := range shown {

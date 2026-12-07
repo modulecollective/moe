@@ -86,7 +86,8 @@ type runInputRequest struct {
 	Project string `json:"project"`
 	Run     string `json:"run"`
 	Text    string `json:"text"`
-	// At makes the note a held comment on canvas lines, in `--at`'s grammar.
+	// At makes the note a held comment on canvas or code lines, in
+	// `--at`'s grammar.
 	At string `json:"at,omitempty"`
 }
 
