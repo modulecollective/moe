@@ -57,11 +57,13 @@ type diffVM struct {
 
 // diffFileVM is one file's section.
 type diffFileVM struct {
-	N                  int
-	Status, Word       string
-	Path, OldPath      string
-	Added, Removed     int
-	Binary             bool
+	N              int
+	Status, Word   string
+	Path, OldPath  string
+	Added, Removed int
+	Binary         bool
+	// Image shows a picture file's two sides in place of rows.
+	Image              *diffImageVM
 	Mode               string
 	Note               string
 	Lang               string
@@ -70,6 +72,94 @@ type diffFileVM struct {
 	Hunks              []diffHunkVM
 	Split              bool
 	FullHref, LessHref string
+}
+
+// diffImageVM is a picture file's sides, each the URL of its blob; empty
+// on the side the file is not on.
+type diffImageVM struct {
+	Old, New string
+}
+
+// imageTypes are the picture formats the Diff page shows, by extension.
+// SVG is text, so it diffs as lines like any source file.
+var imageTypes = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+	".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",
+	".bmp": "image/bmp", ".ico": "image/x-icon",
+}
+
+// imageType is path's picture format, empty when it is not one.
+func imageType(p string) string { return imageTypes[strings.ToLower(path.Ext(p))] }
+
+// diffImage is f's picture sides, nil when f is not a picture.
+func diffImage(base string, f *rundiff.File) *diffImageVM {
+	if f.Submodule || imageType(f.Path()) == "" || (f.OldBlob == "" && f.NewBlob == "") {
+		return nil
+	}
+	img := &diffImageVM{}
+	if f.OldBlob != "" && imageType(f.PathOn(rundiff.Base)) != "" {
+		img.Old = base + "/blob/" + f.OldBlob
+	}
+	if f.NewBlob != "" {
+		img.New = base + "/blob/" + f.NewBlob
+	}
+	return img
+}
+
+// handleDiffBlob serves GET …/canvas/{stage}/diff/blob/{id}: one side of
+// a picture file in the run's diff as it stands. Only a blob of a picture
+// file in that diff is served, typed by its path, so the route reads
+// nothing else in the repository. A blob id names its bytes, so a browser
+// may keep it.
+func (s *Server) handleDiffBlob(w http.ResponseWriter, r *http.Request) {
+	projectID, slug, id := r.PathValue("project"), r.PathValue("slug"), r.PathValue("id")
+	if s.opts.RunSource == nil || r.PathValue("stage") != s.diffStage(projectID, slug) {
+		http.NotFound(w, r)
+		return
+	}
+	src, err := s.opts.RunSource(projectID, slug)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	d, err := s.diffs.diff(projectID+"/"+slug, src)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	kind := ""
+	for _, f := range d.Files {
+		switch {
+		case f.Submodule:
+		case f.NewBlob == id:
+			kind = imageType(f.Path())
+		case f.OldBlob == id:
+			kind = imageType(f.PathOn(rundiff.Base))
+		}
+		if kind != "" {
+			break
+		}
+	}
+	if kind == "" {
+		http.NotFound(w, r)
+		return
+	}
+	body, err := rundiff.BlobBytes(src.Dir, id, rundiff.MaxImageBytes)
+	if err != nil {
+		if errors.Is(err, rundiff.ErrTooBig) {
+			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+			return
+		}
+		s.logf("diff blob %s: %v", id, err)
+		http.Error(w, "diff blob: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", kind)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	_, _ = w.Write(body)
 }
 
 type diffHunkVM struct {
@@ -333,7 +423,9 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		case f.Submodule:
 			fv.Note = "Submodule pointer: no lines to show."
 		case f.Binary:
-			fv.Note = "Binary file: no lines to show."
+			if fv.Image = diffImage(r.URL.Path, f); fv.Image == nil {
+				fv.Note = "Binary file: no lines to show."
+			}
 		case f.TooLarge:
 			fv.Note = fmt.Sprintf("Over %d changed rows: not shown.", rundiff.MaxRows)
 		case len(f.Hunks) == 0 && fv.OldPath != "":

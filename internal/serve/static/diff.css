@@ -44,6 +44,20 @@
 .diff-file-stat { font-size: .78rem; }
 .diff-whole { margin-left: auto; font-size: .78rem; }
 .diff-note { margin: 0; padding: .6rem .8rem; color: var(--muted); font-size: .85rem; }
+/* A picture file: its sides as pictures, before beside after, on a
+   checkerboard so transparency reads. */
+.diff-image { display: flex; flex-wrap: wrap; gap: 1rem; padding: .8rem; }
+.diff-image-side { flex: 1 1 14rem; max-width: 100%; margin: 0; display: grid; gap: .35rem; justify-items: start; align-content: start; }
+.diff-image-side figcaption { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.diff-image-side.del figcaption { color: var(--warn); }
+.diff-image-side.add figcaption { color: var(--live); }
+.diff-image-side a { display: block; max-width: 100%; }
+.diff-image-side img {
+  display: block; max-width: 100%; max-height: 28rem; height: auto; border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  background: repeating-conic-gradient(color-mix(in srgb, var(--hairline) 60%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+.diff-image-side.del img { border-color: color-mix(in srgb, var(--warn) 45%, var(--hairline)); }
+.diff-image-side.add img { border-color: color-mix(in srgb, var(--live) 45%, var(--hairline)); }
 
 .diff-rows { font-family: var(--mono); font-size: .78rem; line-height: 1.55; tab-size: 4; -moz-tab-size: 4; }
 .diff-rows:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

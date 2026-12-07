@@ -29,7 +29,15 @@ const (
 	ModeOnly    = "script.sh"
 	NoEOL       = "noeol.txt"
 	Binary      = "bin.dat"
+	Image       = "logo.png"
 	Submodule   = "sub"
+)
+
+// ImageBase and ImageRun are logo.png's two sides: a PNG signature and a
+// byte that differs, enough for Git to call it binary.
+const (
+	ImageBase = "\x89PNG\r\n\x1a\n\x00base"
+	ImageRun  = "\x89PNG\r\n\x1a\n\x00run"
 )
 
 // ModLines is mod.go on the base side: 40 numbered lines inside a func.
@@ -91,6 +99,7 @@ func Repo(t *testing.T) rundiff.Source {
 	Write(t, dir, ModeOnly, "#!/bin/sh\necho hi\n")
 	Write(t, dir, NoEOL, "first\nlast without newline")
 	Write(t, dir, Binary, "\x00\x01\x02binary")
+	Write(t, dir, Image, ImageBase)
 	gittest.Commit(t, dir, "base")
 	sub := gittest.HeadSHA(t, dir)
 	gittest.Run(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+sub+","+Submodule)
@@ -119,6 +128,7 @@ func Repo(t *testing.T) rundiff.Source {
 	}
 	Write(t, dir, NoEOL, "first\nlast, still without newline")
 	Write(t, dir, Binary, "\x00\x01\x03binary")
+	Write(t, dir, Image, ImageRun)
 	gittest.Run(t, dir, "update-index", "--cacheinfo", "160000,"+gittest.HeadSHA(t, dir)+","+Submodule)
 	gittest.Commit(t, dir, "run: two")
 	return rundiff.Source{Dir: dir, Branch: Branch, Default: "main"}

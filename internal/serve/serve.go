@@ -657,6 +657,7 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}", s.handleCanvas)
 	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}/{file}", s.handleCanvas)
 	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}/diff", s.handleDiff)
+	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}/diff/blob/{id}", s.handleDiffBlob)
 	comments := http.NewCrossOriginProtection()
 	s.router.Handle("POST /run/{project}/{slug}/comments", comments.Handler(http.HandlerFunc(s.handleCommentAdd)))
 	s.router.Handle("POST /run/{project}/{slug}/comments/send", comments.Handler(http.HandlerFunc(s.handleCommentSend)))

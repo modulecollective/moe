@@ -446,6 +446,33 @@ func Blob(dir, id string) ([]string, error) {
 	return SplitLines(out), nil
 }
 
+// MaxImageBytes bounds a blob the Diff page shows as a picture.
+const MaxImageBytes = 16 << 20
+
+// ErrTooBig refuses a blob over the size asked for.
+var ErrTooBig = errors.New("rundiff: blob too large")
+
+// BlobBytes reads blob id from dir's repository as it is stored,
+// refusing one over limit bytes before reading it.
+func BlobBytes(dir, id string, limit int64) ([]byte, error) {
+	size, err := git.OutputLocal(dir, "cat-file", "-s", id)
+	if err != nil {
+		return nil, err
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(size), 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("rundiff: size of %s: %w", id, err)
+	}
+	if n > limit {
+		return nil, fmt.Errorf("%w: %s is %d bytes", ErrTooBig, id, n)
+	}
+	out, err := git.OutputLocal(dir, "cat-file", "blob", id)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(out), nil
+}
+
 // SplitLines cuts text into lines the way a diff numbers them.
 func SplitLines(text string) []string {
 	if text == "" {

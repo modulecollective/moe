@@ -26,7 +26,7 @@ func TestReadParsesEveryFileKind(t *testing.T) {
 	want := map[string]byte{
 		rundifftest.Modified: 'M', rundifftest.Added: 'A', rundifftest.Deleted: 'D',
 		rundifftest.RenamedTo: 'R', rundifftest.MovedTo: 'R', rundifftest.ModeOnly: 'M',
-		rundifftest.NoEOL: 'M', rundifftest.Binary: 'M', rundifftest.Submodule: 'M',
+		rundifftest.NoEOL: 'M', rundifftest.Binary: 'M', rundifftest.Image: 'M', rundifftest.Submodule: 'M',
 	}
 	if len(d.Files) != len(want) {
 		var got []string
@@ -263,5 +263,26 @@ func TestMarks(t *testing.T) {
 	})
 	if len(marks) != 2 {
 		t.Errorf("an unpaired line is marked: %v", marks)
+	}
+}
+
+// TestBlobBytesReadsStoredBytesWithinLimit: a blob comes back byte for
+// byte, and one over the limit is refused before it is read.
+func TestBlobBytesReadsStoredBytesWithinLimit(t *testing.T) {
+	src := rundifftest.Repo(t)
+	d, err := rundiff.Read(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := d.FileOn(rundifftest.Image, rundiff.Run)
+	if f == nil || !f.Binary {
+		t.Fatalf("logo.png = %+v", f)
+	}
+	got, err := rundiff.BlobBytes(src.Dir, f.NewBlob, rundiff.MaxImageBytes)
+	if err != nil || string(got) != rundifftest.ImageRun {
+		t.Fatalf("run side = %q, %v", got, err)
+	}
+	if _, err := rundiff.BlobBytes(src.Dir, f.OldBlob, 4); !errors.Is(err, rundiff.ErrTooBig) {
+		t.Fatalf("over the limit: %v", err)
 	}
 }
