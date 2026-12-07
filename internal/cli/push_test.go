@@ -1049,6 +1049,60 @@ func TestPushPRPathOpensPRAndKeepsSandbox(t *testing.T) {
 	f.assertReviewPins(mainBefore, f.tipSHA)
 }
 
+// TestPushPRPinFailureWarnsAndReleaseRepins: a pin that fails at push
+// warns and the push still ships, since the branch has already reached
+// the remote; once the cause is gone, the release pins the run.
+func TestPushPRPinFailureWarnsAndReleaseRepins(t *testing.T) {
+	f := newPushFixture(t)
+	const fakeRemote = "https://github.com/owner/repo.git"
+	addInsteadOfRewrite(t, fakeRemote, f.origin)
+	writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
+		`{"id":"`+f.projectID+`","submodule":"projects/`+f.projectID+`/src","remote":"`+fakeRemote+`","default_branch":"main"}`+"\n")
+	gittest.Run(t, f.root, "add", filepath.Join("projects", f.projectID, "project.json"))
+	gittest.Run(t, f.root, "commit", "-m", "use GitHub-shaped remote for --pr test")
+	fakeGh(t, nil)
+	stubSynthesisWritesCanvas(t, f.root, f.projectID, f.runID,
+		"# Push\n\n## PR body\n\nSynthesized body for review.\n\n## Ship readiness\n\nGreen.\n")
+
+	// A file where the run's ref directory goes makes the pin fail.
+	canonical := filepath.Join(f.root, project.SubmoduleDir(f.projectID))
+	dir := filepath.Join(gittest.Output(t, canonical, "rev-parse", "--absolute-git-dir"), "refs", "moe", "review")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	blocker := filepath.Join(dir, f.runID)
+	if err := os.WriteFile(blocker, []byte("not a directory\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	base := f.originHead()
+	stdout, stderr, code := f.runInRoot("sdlc", "push", "--pr", f.projectID+"/"+f.runID)
+	if code != 0 {
+		t.Fatalf("exit=%d\nstdout=%s\nstderr=%s", code, stdout, stderr)
+	}
+	if md := f.reloadRun(); md.Status != run.StatusPushed {
+		t.Fatalf("status: want pushed, got %s", md.Status)
+	}
+	if _, _, ok := rundiff.Pins(canonical, f.runID); ok {
+		t.Fatal("pins present though the pin was made to fail")
+	}
+
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	md := f.reloadRun()
+	md.Status = run.StatusMerged
+	if err := run.Save(f.root, md); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, f.root, "add", run.Dir(f.projectID, f.runID))
+	gittest.Run(t, f.root, "commit", "-q", "-m", "merged\n\nMoE-Project: "+f.projectID+"\nMoE-Run: "+f.runID+"\nMoE-Workflow: sdlc\n")
+	if err := releaseTestRunWorkspace(t, f.root, md); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	f.assertReviewPins(base, f.tipSHA)
+}
+
 // TestPushPRPinsSurviveMergeCommitBeforeSync is the sequence the PR
 // route's pin exists for: the PR merges on the remote as a merge commit,
 // a stage opened before `moe sync` freshens the branch onto the merge,
