@@ -3,8 +3,15 @@
 // the bureaucracy corpus actually uses (ATX headings, paragraphs,
 // one-level lists, fenced code, horizontal rules, pipe tables; inline code, bold,
 // italic, links, bare-URL autolinks, and `[[wikilinks]]`). Markup it
-// doesn't understand — images, nested lists past one level —
-// renders as its literal escaped text rather than as broken HTML.
+// doesn't understand — nested lists past one level, an image the caller
+// gives no hook for — renders as its literal escaped text rather than
+// as broken HTML.
+//
+// Two constructs are only marked for the page: a fence tagged `mermaid`
+// carries data-diagram="mermaid" on its <pre> with its source escaped
+// like any other fence, and the board's diagram script draws it. An
+// image link `![alt](name.png)` becomes an <img> only through
+// Options.Image and only for a bare file name ImageType accepts.
 //
 // Every text node is HTML-escaped and the result is returned as
 // template.HTML. The content is the operator's own markdown, but
@@ -54,39 +61,90 @@ type Reference struct {
 	Text string
 }
 
-// Render converts src to safe HTML. resolve, when non-nil, rewrites a
-// relative link target (e.g. "topics/claude-code.md") to the route that
-// serves it; it receives the raw target and returns the replacement
-// href (return "" to leave the target unchanged). Absolute links
-// (scheme://…, mailto:, root-relative "/…", and "#anchors") bypass
-// resolve untouched.
+// Options are the caller's hooks. The zero value renders with none: no
+// link rewriting, no reference links, image syntax as literal text, no
+// line anchors.
+type Options struct {
+	// Resolve, when non-nil, rewrites a relative link target (e.g.
+	// "topics/claude-code.md") to the route that serves it; it receives
+	// the raw target and returns the replacement href (return "" to
+	// leave the target unchanged). Absolute links (scheme://…, mailto:,
+	// root-relative "/…", and "#anchors") bypass it untouched.
+	Resolve func(target string) string
+	// Reference links recognized commit SHAs and run ids. Returning an
+	// empty or unsafe href leaves the escaped source text inert.
+	Reference func(Reference) string
+	// Image maps the bare file name of an image link to the URL that
+	// serves it; it is called only for a name ImageType accepts.
+	// Returning "" (or a nil hook) leaves the image syntax as the text
+	// it renders today.
+	Image func(name string) string
+	// Anchored gives each top-level block — heading, paragraph, list
+	// item, table row, code block — its 1-based inclusive source line
+	// range as data-lines="start-end", so a reader can address a
+	// rendered block back to the lines that made it. Without it the
+	// output is otherwise identical.
+	Anchored bool
+}
+
+// Render converts src to safe HTML with only a link resolver (see
+// Options.Resolve).
 func Render(src string, resolve func(target string) string) string {
-	return RenderWithReferences(src, resolve, nil)
+	return RenderWith(src, Options{Resolve: resolve})
 }
 
-// RenderWithReferences is Render with an optional hook for recognized commit
-// SHAs and run ids. Returning an empty or unsafe href leaves the escaped source
-// text inert.
+// RenderWithReferences is Render with a reference hook (see
+// Options.Reference).
 func RenderWithReferences(src string, resolve func(target string) string, resolveReference func(Reference) string) string {
-	return render(src, resolve, resolveReference, false)
+	return RenderWith(src, Options{Resolve: resolve, Reference: resolveReference})
 }
 
-// RenderAnchored is RenderWithReferences with each top-level block —
-// heading, paragraph, list item, table row, code block — carrying its
-// 1-based inclusive source line range as data-lines="start-end", so a
-// reader can address a rendered block back to the lines that made it.
-// Without the attributes the output is RenderWithReferences' exactly.
+// RenderAnchored is RenderWithReferences with line anchors (see
+// Options.Anchored).
 func RenderAnchored(src string, resolve func(target string) string, resolveReference func(Reference) string) string {
-	return render(src, resolve, resolveReference, true)
+	return RenderWith(src, Options{Resolve: resolve, Reference: resolveReference, Anchored: true})
 }
 
-func render(src string, resolve func(target string) string, resolveReference func(Reference) string, anchored bool) string {
+// DiagramMermaid is the fence tag the board draws as a diagram, and the
+// value of the data-diagram attribute its <pre> carries.
+const DiagramMermaid = "mermaid"
+
+// imageTypes are the picture formats an image link may name, by
+// lowercased extension, with the content type each is served as.
+var imageTypes = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+	".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+}
+
+// imageNameRe is a bare file name: one path component of plain
+// characters, not starting with a dot, so no scheme, separator,
+// traversal or hidden file gets through.
+var imageNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// ImageType is the content type of name when an image link may name it —
+// a bare file name ending in .png, .jpg, .jpeg, .gif, .webp or .svg —
+// and "" otherwise. It is the one rule the renderer and the board's
+// image handler share.
+func ImageType(name string) string {
+	if !imageNameRe.MatchString(name) {
+		return ""
+	}
+	dot := strings.LastIndexByte(name, '.')
+	if dot < 0 {
+		return ""
+	}
+	return imageTypes[strings.ToLower(name[dot:])]
+}
+
+// RenderWith converts src to safe HTML through the given hooks.
+func RenderWith(src string, o Options) string {
+	h := hooks{resolve: o.Resolve, reference: o.Reference, image: o.Image}
 	lines := strings.Split(src, "\n")
 	var b strings.Builder
 	// at renders the line-range attribute for source lines [from, to),
 	// zero-based, or nothing when the caller did not ask for anchors.
 	at := func(from, to int) string {
-		if !anchored {
+		if !o.Anchored {
 			return ""
 		}
 		return fmt.Sprintf(` data-lines="%d-%d"`, from+1, to)
@@ -103,9 +161,14 @@ func render(src string, resolve func(target string) string, resolveReference fun
 
 		// Fenced code block — collect verbatim until the closing fence
 		// (or EOF). Content is escaped but never inline-parsed, so an
-		// ASCII diagram inside a fence survives intact.
+		// ASCII diagram inside a fence survives intact. A `mermaid` tag
+		// only marks the <pre>; every other tag is dropped.
 		if strings.HasPrefix(trimmed, "```") {
 			start := i
+			diagram := ""
+			if tag, _, _ := strings.Cut(strings.TrimSpace(trimmed[3:]), " "); tag == DiagramMermaid {
+				diagram = ` data-diagram="` + DiagramMermaid + `"`
+			}
 			i++
 			var code []string
 			for i < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[i]), "```") {
@@ -115,7 +178,7 @@ func render(src string, resolve func(target string) string, resolveReference fun
 			if i < len(lines) {
 				i++ // consume closing fence
 			}
-			fmt.Fprintf(&b, "<pre%s><code>", at(start, i))
+			fmt.Fprintf(&b, "<pre%s%s><code>", at(start, i), diagram)
 			b.WriteString(html.EscapeString(strings.Join(code, "\n")))
 			b.WriteString("</code></pre>\n")
 			continue
@@ -125,7 +188,7 @@ func render(src string, resolve func(target string) string, resolveReference fun
 		if m := headingRe.FindStringSubmatch(line); m != nil {
 			level := len(m[1])
 			text := stripATXClosing(strings.TrimSpace(m[2]))
-			fmt.Fprintf(&b, "<h%d%s>%s</h%d>\n", level, at(i, i+1), renderInline(text, resolve, resolveReference), level)
+			fmt.Fprintf(&b, "<h%d%s>%s</h%d>\n", level, at(i, i+1), renderInline(text, h), level)
 			i++
 			continue
 		}
@@ -184,7 +247,7 @@ func render(src string, resolve func(target string) string, resolveReference fun
 					i++
 				}
 				fmt.Fprintf(&b, "<li%s>", at(itemStart, i))
-				b.WriteString(renderInline(content.String(), resolve, resolveReference))
+				b.WriteString(renderInline(content.String(), h))
 				b.WriteString("</li>\n")
 			}
 			fmt.Fprintf(&b, "</%s>\n", tag)
@@ -196,7 +259,7 @@ func render(src string, resolve func(target string) string, resolveReference fun
 			// as nothing of its own.
 			fmt.Fprintf(&b, "<div class=\"table-scroll\"><table>\n<thead><tr%s>", at(i, i+2))
 			for col, cell := range header {
-				fmt.Fprintf(&b, `<th scope="col" class="align-%s">%s</th>`, align[col], renderInline(cell, resolve, resolveReference))
+				fmt.Fprintf(&b, `<th scope="col" class="align-%s">%s</th>`, align[col], renderInline(cell, h))
 			}
 			b.WriteString("</tr></thead>\n<tbody>\n")
 			i += 2 // header and delimiter
@@ -214,7 +277,7 @@ func render(src string, resolve func(target string) string, resolveReference fun
 					if col < len(cells) {
 						cell = cells[col]
 					}
-					fmt.Fprintf(&b, `<td class="align-%s">%s</td>`, align[col], renderInline(cell, resolve, resolveReference))
+					fmt.Fprintf(&b, `<td class="align-%s">%s</td>`, align[col], renderInline(cell, h))
 				}
 				b.WriteString("</tr>\n")
 				i++
@@ -240,7 +303,7 @@ func render(src string, resolve func(target string) string, resolveReference fun
 			i++
 		}
 		fmt.Fprintf(&b, "<p%s>", at(paraStart, i))
-		b.WriteString(renderInline(strings.Join(para, "\n"), resolve, resolveReference))
+		b.WriteString(renderInline(strings.Join(para, "\n"), h))
 		b.WriteString("</p>\n")
 	}
 	return b.String()
@@ -402,13 +465,21 @@ func isOrderedMarker(marker string) bool {
 // renderInline renders inline markup within a single text run and
 // returns escaped HTML. It scans left to right, handling the highest-
 // priority construct at each position and escaping anything else.
-func renderInline(s string, resolve func(string) string, resolveReference func(Reference) string) string {
-	return renderInlineOpts(s, resolve, resolveReference, false, false)
+func renderInline(s string, h hooks) string {
+	return renderInlineOpts(s, h, false, false)
+}
+
+// hooks are Options' inline hooks, carried through the inline scanner.
+type hooks struct {
+	resolve   func(string) string
+	reference func(Reference) string
+	image     func(string) string
 }
 
 // renderInlineOpts is renderInline with suppression flags used inside authored
 // link text, where emitting another anchor would produce invalid HTML.
-func renderInlineOpts(s string, resolve func(string) string, resolveReference func(Reference) string, noAutolink, noReferences bool) string {
+func renderInlineOpts(s string, h hooks, noAutolink, noReferences bool) string {
+	resolve, resolveReference := h.resolve, h.reference
 	var b strings.Builder
 	i := 0
 	for i < len(s) {
@@ -440,6 +511,23 @@ func renderInlineOpts(s string, resolve func(string) string, resolveReference fu
 			}
 		}
 
+		// Image ![alt](name.png): only through the hook, only for a bare
+		// name ImageType accepts. Anything else falls through and renders
+		// as it always has — a literal '!' before a link.
+		if h.image != nil && strings.HasPrefix(s[i:], "![") {
+			if alt, name, n, ok := matchLink(s[i+1:]); ok && ImageType(name) != "" {
+				if src := h.image(name); src != "" && safeHref(src) {
+					b.WriteString(`<img src="`)
+					b.WriteString(html.EscapeString(src))
+					b.WriteString(`" alt="`)
+					b.WriteString(html.EscapeString(alt))
+					b.WriteString(`" loading="lazy">`)
+					i += 1 + n
+					continue
+				}
+			}
+		}
+
 		// Link [text](url).
 		if s[i] == '[' {
 			if text, url, n, ok := matchLink(s[i:]); ok {
@@ -454,7 +542,7 @@ func renderInlineOpts(s string, resolve func(string) string, resolveReference fu
 					// anchor, keep the visible label as inert inline text —
 					// the renderer's usual "degrade to text" behaviour.
 					// No enclosing <a> here, so autolinks stay live.
-					b.WriteString(renderInlineOpts(text, resolve, resolveReference, noAutolink, true))
+					b.WriteString(renderInlineOpts(text, h, noAutolink, true))
 					i += n
 					continue
 				}
@@ -463,7 +551,7 @@ func renderInlineOpts(s string, resolve func(string) string, resolveReference fu
 				b.WriteString(`">`)
 				// Suppress autolinks in the label: a bare URL here would
 				// otherwise emit an <a> nested inside this one.
-				b.WriteString(renderInlineOpts(text, resolve, resolveReference, true, true))
+				b.WriteString(renderInlineOpts(text, h, true, true))
 				b.WriteString("</a>")
 				i += n
 				continue
@@ -474,7 +562,7 @@ func renderInlineOpts(s string, resolve func(string) string, resolveReference fu
 		if strings.HasPrefix(s[i:], "**") {
 			if inner, n, ok := matchDelim(s[i:], "**"); ok {
 				b.WriteString("<strong>")
-				b.WriteString(renderInlineOpts(inner, resolve, resolveReference, noAutolink, noReferences))
+				b.WriteString(renderInlineOpts(inner, h, noAutolink, noReferences))
 				b.WriteString("</strong>")
 				i += n
 				continue
@@ -485,7 +573,7 @@ func renderInlineOpts(s string, resolve func(string) string, resolveReference fu
 		if s[i] == '*' {
 			if inner, n, ok := matchDelim(s[i:], "*"); ok {
 				b.WriteString("<em>")
-				b.WriteString(renderInlineOpts(inner, resolve, resolveReference, noAutolink, noReferences))
+				b.WriteString(renderInlineOpts(inner, h, noAutolink, noReferences))
 				b.WriteString("</em>")
 				i += n
 				continue

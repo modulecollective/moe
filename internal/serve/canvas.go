@@ -89,7 +89,7 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	refs := s.canvasReferenceResolver(projectID)
 	vm.Comments = s.canvasComments(projectID, slug, stage, file, checkout)
 	vm.Tabs.withStageCount(vm.Comments)
-	body, raw, mod, err := readCanvas(checkout, projectID, slug, stage, file, refs)
+	body, raw, mod, err := readCanvas(checkout, projectID, slug, stage, file, refs, imageURL(canvasImageBase(projectID, slug, stage)))
 	if err == nil && s.opts.CanvasGate != nil {
 		vm.Gate = s.opts.CanvasGate(stage, file, raw)
 	}
@@ -185,10 +185,11 @@ func (s *Server) canvasNames(checkout, projectID, slug, stage string) []string {
 // it has no relative-link routes to resolve (nil route resolver: any
 // relative link renders with its source target untouched).
 //
-// Each block carries its source lines (md.RenderAnchored) and the file
+// Each block carries its source lines (md.Options.Anchored) and the file
 // its name as data-canvas-file ("" for a file-form canvas), which is the
-// address a comment is written against.
-func readCanvas(checkout, projectID, slug, stage, file string, refs func(md.Reference) string) (template.HTML, string, time.Time, error) {
+// address a comment is written against. image is the md.Options.Image
+// hook for the stage's canvas directory.
+func readCanvas(checkout, projectID, slug, stage, file string, refs func(md.Reference) string, image func(string) string) (template.HTML, string, time.Time, error) {
 	files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
 	if err != nil {
 		return "", "", time.Time{}, err
@@ -198,7 +199,7 @@ func readCanvas(checkout, projectID, slug, stage, file string, refs func(md.Refe
 			continue
 		}
 		attr := template.HTMLEscapeString(f.Name)
-		return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"" + attr + "\">\n" + md.RenderAnchored(string(f.Body), nil, refs) + "</div>\n"), string(f.Body), f.ModTime, nil
+		return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"" + attr + "\">\n" + md.RenderWith(string(f.Body), md.Options{Reference: refs, Image: image, Anchored: true}) + "</div>\n"), string(f.Body), f.ModTime, nil
 	}
 	return "", "", time.Time{}, fmt.Errorf("canvas %s %q: %w", stage, file, fs.ErrNotExist)
 }

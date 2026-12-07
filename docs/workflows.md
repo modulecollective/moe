@@ -764,6 +764,14 @@ The canvas page numbers the source lines in a quiet gutter beside the prose,
 the numbers a comment and `--at` address. Clicking a comment, or pressing
 `Enter` on it, scrolls its passage into view and marks it.
 
+A fenced `mermaid` block draws as a diagram in the page's light or dark theme,
+using the Mermaid build vendored in the binary, which has no mindmap,
+architecture or math diagrams. One that does not parse shows its source and
+Mermaid's message. A comment on a diagram addresses the fence's lines.
+`![alt](name.png)` shows an image file saved beside the Markdown file that
+names it (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` or `.svg`), here and on
+knowledge, twin and lore pages; any other target, a URL or a path, stays text.
+
 A comment records its stage, file, lines and quoted text, and the canvas
 version it was made on: the file's Git blob id, shown as `blob <id>`, or
 **uncommitted** when the canvas read differed from its checkout's head. A blob

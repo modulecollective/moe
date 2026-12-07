@@ -1043,3 +1043,21 @@ func TestStageLocationSectionOnAPushedBuild(t *testing.T) {
 		t.Errorf("pushed review block =\n%s\nwant no paragraph", got)
 	}
 }
+
+// Every stage's prompt tells the agent what the board draws beyond text,
+// in both canvas forms: the file form and the directory form.
+func TestOperationalCoreNamesDiagramsAndImages(t *testing.T) {
+	root := newTestBureaucracy(t)
+	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
+	for _, doc := range []string{"design", "build"} {
+		got := operationalCore(root, md, doc, "", false)
+		for _, want := range []string{
+			"A fenced `mermaid` block draws as a diagram on the canvas page\n(no mindmap, architecture or math)",
+			"`![alt](name.png)` shows an\nimage file saved beside the Markdown file that names it (.png, .jpg,\n.jpeg, .gif, .webp or .svg).",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s prompt missing %q:\n%s", doc, want, got)
+			}
+		}
+	}
+}

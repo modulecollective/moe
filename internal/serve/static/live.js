@@ -16,8 +16,8 @@
 // refresh render Recents at the longer cap. That one refresh swaps Recents although
 // the clicked link has focus, and focus moves to the first new row.
 //
-// Also here: the theme toggle, the narrow-screen drawer, the rail, and the
-// search dropdown. Without script every one of these degrades to a link, a
+// Also here: loading diagram.js once a diagram block is on the page, the
+// theme toggle, the narrow-screen drawer, the rail, and the search dropdown. Without script every one of these degrades to a link, a
 // block nav or a plain GET form.
 (function (root) {
   'use strict';
@@ -246,6 +246,18 @@
     e.preventDefault();
     live.more(link);
   });
+
+  // Diagrams: diagram.js draws marked blocks, and loads once one appears.
+  let diagrams = false;
+  const wantDiagrams = () => {
+    if (diagrams || !doc.querySelector('pre[data-diagram]')) return;
+    diagrams = true;
+    const s = doc.createElement('script');
+    s.src = '/static/diagram.js';
+    doc.head.appendChild(s);
+  };
+  new root.MutationObserver(wantDiagrams).observe(html, { childList: true, subtree: true });
+  wantDiagrams();
 
   // Theme: the segmented Light / Dark control in the nav foot.
   function paintTheme() {

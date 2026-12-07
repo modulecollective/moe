@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -58,10 +59,14 @@ func stageComments(f input.File) map[string]commentCounts {
 // maxLede bounds a card's lede.
 const maxLede = 280
 
+// imageLineRe is a line that is only image syntax, which a card skips
+// rather than open with.
+var imageLineRe = regexp.MustCompile(`^!\[[^\]]*\]\([^)]*\)$`)
+
 // canvasLede is a canvas's opening prose for a run page card: the first
 // paragraph or list item outside the title, the gate section, code fences,
-// tables and unfilled placeholders, as plain text, cut at a word near
-// maxLede.
+// tables, image-only lines and unfilled placeholders, as plain text, cut at
+// a word near maxLede.
 func canvasLede(body string) string {
 	var para []string
 	inGate, inFence := false, false
@@ -90,7 +95,7 @@ func canvasLede(body string) string {
 			}
 			continue
 		}
-		if inGate || strings.HasPrefix(t, "|") || strings.HasPrefix(t, "(agent fills") || strings.HasPrefix(t, "<!--") {
+		if inGate || strings.HasPrefix(t, "|") || strings.HasPrefix(t, "(agent fills") || strings.HasPrefix(t, "<!--") || imageLineRe.MatchString(t) {
 			continue
 		}
 		if len(para) > 0 && (strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ")) {

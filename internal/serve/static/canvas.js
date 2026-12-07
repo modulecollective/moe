@@ -157,7 +157,8 @@
       const r = el.getBoundingClientRect();
       const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
       blocks.push({
-        start: lines[0], end: lines[1], pre: el.tagName === 'PRE', lh,
+        // A drawn diagram shows a picture, not rows: its lines spread.
+        start: lines[0], end: lines[1], pre: el.tagName === 'PRE' && !el.classList.contains('diagram-drawn'), lh,
         top: r.top - origin, bottom: r.bottom - origin,
         padTop: parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth),
         padBottom: parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth),

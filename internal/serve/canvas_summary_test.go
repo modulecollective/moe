@@ -8,7 +8,7 @@ import (
 )
 
 // A card's lede is the canvas's opening prose: past the title, the gate,
-// code, tables and placeholders, one paragraph or list item, plain text.
+// code, tables, image-only lines and placeholders, one paragraph or list item, plain text.
 func TestCanvasLede(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"paragraph after gate", "# T\n\n## Gate\n\n```json\n{\"status\":\"ready\"}\n```\n\n## Problem\n\nThe cache\nexpires **hourly**.\n\nMore.\n", "The cache expires hourly."},
@@ -16,6 +16,8 @@ func TestCanvasLede(t *testing.T) {
 		{"one list item", "# T\n\n- first point\n- second point\n", "first point"},
 		{"table skipped", "| a | b |\n|---|---|\n\nAfter the table.\n", "After the table."},
 		{"nothing", "# Only a title\n", ""},
+		{"image line skipped", "# T\n\n![the flow](flow.png)\n\nThe flow runs left to right.\n", "The flow runs left to right."},
+		{"image inside prose kept", "# T\n\nSee ![x](a.png) here.\n", "See ![x](a.png) here."},
 	} {
 		if got := canvasLede(tc.body); got != tc.want {
 			t.Errorf("%s: lede = %q, want %q", tc.name, got, tc.want)

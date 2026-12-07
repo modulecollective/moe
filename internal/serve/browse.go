@@ -146,7 +146,7 @@ func (s *Server) handleLoreEntry(w http.ResponseWriter, r *http.Request) {
 			{Label: name},
 		},
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
-		Body: template.HTML(md.Render(body, resolve)),
+		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(loreImageBase)})),
 	}
 	s.renderDoc(w, r, vm)
 }
@@ -380,7 +380,7 @@ func (s *Server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 	}
 	if src := readFileString(filepath.Join(s.knowledgeDir(projectID), "index.md")); src != "" {
 		_, body := splitFrontmatter(src)
-		vm.Index = template.HTML(md.Render(body, resolve))
+		vm.Index = template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(knowledgeImageBase(projectID))}))
 		vm.HasIndex = true
 	}
 
@@ -445,7 +445,7 @@ func (s *Server) handleKnowledgeTopic(w http.ResponseWriter, r *http.Request) {
 			{Label: topic},
 		},
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
-		Body: template.HTML(md.Render(body, resolve)),
+		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(topicImageBase(projectID))})),
 	}
 	s.renderDoc(w, r, vm)
 }
@@ -479,7 +479,7 @@ func (s *Server) handleTwinDoc(w http.ResponseWriter, r *http.Request) {
 			{Label: doc},
 		},
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
-		Body: template.HTML(md.Render(body, resolve)),
+		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(twinImageBase(projectID))})),
 	}
 	s.renderDoc(w, r, vm)
 }

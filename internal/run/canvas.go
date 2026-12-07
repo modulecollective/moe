@@ -174,7 +174,7 @@ func readCanvasFiles(doc *os.Root) ([]CanvasFile, error) {
 	if fileErr != nil && !errors.Is(fileErr, fs.ErrNotExist) {
 		return nil, fileErr
 	}
-	content, dirErr := openCanvasDir(doc, contentDirName)
+	content, dirErr := atomicfile.OpenDir(doc, contentDirName)
 	if dirErr != nil && !errors.Is(dirErr, fs.ErrNotExist) {
 		return nil, dirErr
 	}
@@ -216,42 +216,26 @@ func readCanvasFiles(doc *os.Root) ([]CanvasFile, error) {
 	return out, nil
 }
 
-// Open each directory relative to its checked parent. Root confines opens
-// even during a rename and SameFile rejects a substituted directory.
-func openCanvasDir(root *os.Root, rel string) (*os.Root, error) {
-	if !filepath.IsLocal(rel) || rel == "." || filepath.Clean(rel) != rel {
-		return nil, fmt.Errorf("invalid canvas directory: %q", rel)
+// OpenCanvasDir opens the directory a document's canvases are files of,
+// beneath the selected checkout and with the same confinement as
+// ReadCanvasFiles: content/ for the directory form, the document
+// directory itself otherwise. The caller closes it.
+func OpenCanvasDir(root, projectID, id, docID string) (*os.Root, error) {
+	checkout, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
 	}
-	parent := root
-	for name := range strings.SplitSeq(rel, string(os.PathSeparator)) {
-		info, err := parent.Lstat(name)
-		var child *os.Root
-		if err == nil {
-			if !info.IsDir() {
-				err = fmt.Errorf("canvas path is not a directory: %s", filepath.Join(parent.Name(), name))
-			} else {
-				child, err = parent.OpenRoot(name)
-				if err == nil {
-					var opened os.FileInfo
-					opened, err = child.Stat(".")
-					if err == nil && !os.SameFile(info, opened) {
-						err = fmt.Errorf("canvas directory changed during open: %s", child.Name())
-					}
-				}
-			}
-		}
-		if parent != root {
-			parent.Close()
-		}
-		if err != nil {
-			if child != nil {
-				child.Close()
-			}
-			return nil, err
-		}
-		parent = child
+	defer checkout.Close()
+	doc, err := atomicfile.OpenDir(checkout, DocDir(projectID, id, docID))
+	if err != nil {
+		return nil, err
 	}
-	return parent, nil
+	content, err := atomicfile.OpenDir(doc, contentDirName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return doc, nil
+	}
+	doc.Close()
+	return content, err
 }
 
 // ReadCanvas renders a document beneath the selected checkout.
@@ -261,7 +245,7 @@ func ReadCanvas(root, projectID, id, docID string) (string, error) {
 		return "", err
 	}
 	defer checkout.Close()
-	doc, err := openCanvasDir(checkout, DocDir(projectID, id, docID))
+	doc, err := atomicfile.OpenDir(checkout, DocDir(projectID, id, docID))
 	if err != nil {
 		return "", err
 	}
@@ -277,7 +261,7 @@ func ReadCanvasFiles(root, projectID, id, docID string) ([]CanvasFile, error) {
 		return nil, err
 	}
 	defer checkout.Close()
-	doc, err := openCanvasDir(checkout, DocDir(projectID, id, docID))
+	doc, err := atomicfile.OpenDir(checkout, DocDir(projectID, id, docID))
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +277,7 @@ func ReadIntentStatus(root, projectID, id string) (string, time.Time, error) {
 		return "", time.Time{}, err
 	}
 	defer checkout.Close()
-	dir, err := openCanvasDir(checkout, Dir(projectID, id))
+	dir, err := atomicfile.OpenDir(checkout, Dir(projectID, id))
 	if err != nil {
 		return "", time.Time{}, err
 	}

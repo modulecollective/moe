@@ -359,6 +359,8 @@
       else root.location.reload();
     }
     doc.addEventListener('moe:swapped', () => place());
+    // A drawn diagram changes its block's height.
+    doc.addEventListener('moe:drawn', () => place());
     // A collapsed or opened section moves everything below it.
     layout.addEventListener('toggle', () => place(), true);
     // Text reflows on resize at any width, so cards follow it.

@@ -662,6 +662,7 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}/{file}", s.handleCanvas)
 	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}/diff", s.handleDiff)
 	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}/diff/blob/{id}", s.handleDiffBlob)
+	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}/image/{name}", s.handleCanvasImage)
 	comments := http.NewCrossOriginProtection()
 	s.router.Handle("POST /run/{project}/{slug}/comments", comments.Handler(http.HandlerFunc(s.handleCommentAdd)))
 	s.router.Handle("POST /run/{project}/{slug}/comments/send", comments.Handler(http.HandlerFunc(s.handleCommentSend)))
@@ -713,6 +714,7 @@ func (s *Server) registerRoutes() {
 	// from os.ReadFile + the internal/md renderer.
 	s.router.HandleFunc("GET /lore", s.handleLoreIndex)
 	s.router.HandleFunc("GET /lore/{name}", s.handleLoreEntry)
+	s.router.HandleFunc("GET /lore/image/{name}", s.handleLoreImage)
 	// The spend report, same one `moe usage` prints. ?project and ?since
 	// mirror its two flags; the project hub links here scoped.
 	s.router.HandleFunc("GET /usage", s.handleUsage)
@@ -725,6 +727,9 @@ func (s *Server) registerRoutes() {
 	s.router.HandleFunc("GET /projects/{project}/knowledge/{topic}", s.handleKnowledgeTopic)
 	s.router.HandleFunc("GET /projects/{project}/twin", s.handleTwinIndex)
 	s.router.HandleFunc("GET /projects/{project}/twin/{doc}", s.handleTwinDoc)
+	s.router.HandleFunc("GET /projects/{project}/knowledge/image/{name}", s.handleKnowledgeImage)
+	s.router.HandleFunc("GET /projects/{project}/knowledge/topics/image/{name}", s.handleTopicImage)
+	s.router.HandleFunc("GET /projects/{project}/twin/image/{name}", s.handleTwinImage)
 
 	// Static assets are embedded under static/; strip the URL prefix
 	// so /static/style.css maps to embedded static/style.css.
@@ -734,7 +739,20 @@ func (s *Server) registerRoutes() {
 		// here would mean the //go:embed directive went wrong.
 		panic("serve: sub static FS: " + err.Error())
 	}
-	s.router.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
+	s.router.Handle("/static/", http.StripPrefix("/static/", staticHandler(http.FileServer(http.FS(staticFS)))))
+}
+
+// staticHandler serves the embedded assets. A file under third_party/
+// carries its version in its name, so a new version is a new URL and the
+// browser may keep each one for good; the board's own scripts and styles
+// change under the same name and keep revalidating.
+func staticHandler(files http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "third_party/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		files.ServeHTTP(w, r)
+	})
 }
 
 // handleNewCapture builds the handler for one capture door — /idea/new

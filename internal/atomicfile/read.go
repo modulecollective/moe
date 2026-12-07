@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -58,4 +59,45 @@ func ReadRegularWithInfo(root *os.Root, name string) ([]byte, os.FileInfo, error
 	}
 	body, err := io.ReadAll(file)
 	return body, info, err
+}
+
+// OpenDir opens the directory rel beneath root one component at a time,
+// each relative to its checked parent. Root confines opens even during a
+// rename, a component that is a link or not a directory is refused, and
+// SameFile rejects a directory substituted between check and open. The
+// caller closes the result.
+func OpenDir(root *os.Root, rel string) (*os.Root, error) {
+	if !filepath.IsLocal(rel) || rel == "." || filepath.Clean(rel) != rel {
+		return nil, fmt.Errorf("invalid directory: %q", rel)
+	}
+	parent := root
+	for name := range strings.SplitSeq(rel, string(os.PathSeparator)) {
+		info, err := parent.Lstat(name)
+		var child *os.Root
+		if err == nil {
+			if !info.IsDir() {
+				err = fmt.Errorf("path is not a directory: %s", filepath.Join(parent.Name(), name))
+			} else {
+				child, err = parent.OpenRoot(name)
+				if err == nil {
+					var opened os.FileInfo
+					opened, err = child.Stat(".")
+					if err == nil && !os.SameFile(info, opened) {
+						err = fmt.Errorf("directory changed during open: %s", child.Name())
+					}
+				}
+			}
+		}
+		if parent != root {
+			parent.Close()
+		}
+		if err != nil {
+			if child != nil {
+				child.Close()
+			}
+			return nil, err
+		}
+		parent = child
+	}
+	return parent, nil
 }

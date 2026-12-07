@@ -529,6 +529,14 @@ request needs a new slug.
 `, path)
 }
 
+// canvasPictures is what the board draws beyond text, an environment
+// fact an agent cannot see from the canvas file.
+const canvasPictures = `A fenced ` + "`mermaid`" + ` block draws as a diagram on the canvas page
+(no mindmap, architecture or math), and ` + "`![alt](name.png)`" + ` shows an
+image file saved beside the Markdown file that names it (.png, .jpg,
+.jpeg, .gif, .webp or .svg).
+`
+
 // operationalCore is the "what are you doing right now" framing: canvas
 // file, clone workspace (if any), run title. It's the one section
 // that's always present — everything else in the prompt is optional
@@ -576,6 +584,7 @@ and none of its sections is empty or still on its placeholder.
 for run %q (project %q) in a Ministry of Everything bureaucracy repo.
 
 %s`, docID, md.ID, md.Project, canvasPara) + `
+` + canvasPictures + `
 The ` + "`moe-context`" + ` skill reaches this project's prior runs: their
 canvases, their stage transcripts, and the journal sliced by run, doc or
 workflow.
