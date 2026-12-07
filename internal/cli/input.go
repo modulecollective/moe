@@ -463,8 +463,10 @@ func writeOperatorInput(b *strings.Builder, root string, md *run.Metadata, pendi
 				where = "code (base)"
 			}
 			fmt.Fprintf(b, "- #%d %s `%s` %s at %s:\n", e.ID, where, a.Path, a.Lines(), a.Version())
-			for _, line := range strings.Split(a.Quote, "\n") {
-				fmt.Fprintf(b, "  > %s\n", line)
+			if !a.IsWholeFile() {
+				for _, line := range strings.Split(a.Quote, "\n") {
+					fmt.Fprintf(b, "  > %s\n", line)
+				}
 			}
 			fmt.Fprintf(b, "  %s\n", indentContinuation(e.Text))
 		case e.IsComment():

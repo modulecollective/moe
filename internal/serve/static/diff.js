@@ -363,6 +363,7 @@
     const moved = doc.getElementById('diff-moved');
     if (moved) moved.hidden = true;
     decorate(body());
+    for (const b of doc.querySelectorAll('[data-diff-view]')) b.setAttribute('aria-pressed', String(b.dataset.diffView === view()));
     if (rail) await rail.refresh();
   }
   doc.addEventListener('click', async e => {

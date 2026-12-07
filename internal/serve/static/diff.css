@@ -10,12 +10,10 @@
 .diff-plus { color: var(--live); font-variant-numeric: tabular-nums; }
 .diff-minus { color: var(--warn); font-variant-numeric: tabular-nums; }
 
-.diff-tools { display: flex; justify-content: flex-end; margin: 0 0 .6rem; }
-.diff-views { display: inline-flex; }
-.diff-views .btn { border-radius: 0; }
-.diff-views .btn:first-child { border-radius: var(--r-pill) 0 0 var(--r-pill); }
-.diff-views .btn:last-child { border-radius: 0 var(--r-pill) var(--r-pill) 0; margin-left: -1px; }
-.diff-views .btn[aria-pressed="true"] { background: var(--hover); color: var(--fg); border-color: var(--accent); }
+/* The view switch sits at the right end of the stage's tab row. */
+.stage-tabs-row { display: flex; align-items: flex-end; gap: 1rem; margin-top: .7rem; border-bottom: 1px solid var(--hairline); }
+.stage-tabs-row > .stage-tabs { flex: 1; margin-top: 0; border-bottom: 0; }
+.stage-tabs-row > .diff-views { margin: 0 0 .3rem auto; flex: none; }
 
 .diff-index { margin: 0 0 1.2rem; font-size: .84rem; }
 .diff-index ol { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface); }
@@ -114,7 +112,7 @@
 /* Two columns of code need room: below it the page is inline whatever
    the cookie says, and the toggle goes. */
 @media (max-width: 63.99rem) {
-  .diff-tools { display: none; }
+  .diff-views { display: none; }
   .drow { grid-template-columns: 2.6rem 2.6rem 1rem minmax(0, 1fr); }
   .diff-hunk-head, .diff-rows .comment-slot { padding-left: .7rem; margin-left: .4rem; }
 }

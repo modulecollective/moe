@@ -2,8 +2,12 @@ package input
 
 import (
 	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/rundiff"
 	"github.com/modulecollective/moe/internal/rundiff/rundifftest"
 )
@@ -93,6 +97,108 @@ func TestWholeFileCodeComment(t *testing.T) {
 	} {
 		if _, err := AddWithOrigin(root, "moe", "cache", "x", nil, codeAt(t, src, spec)); !errors.Is(err, ErrBadAnchor) {
 			t.Errorf("%s: %v, want ErrBadAnchor", spec, err)
+		}
+	}
+}
+
+// TestCodeCommentRecord: a run-side line records the path, no side and
+// the blob `rev-parse <head>:<path>` gives, quoting the lines; a removed
+// line records side base and the base blob. Each address round-trips.
+// The refusals carry a reason and add no commit. A code comment is held,
+// not pending, and released by the same Send as a canvas comment held
+// beside it, in one commit.
+func TestCodeCommentRecord(t *testing.T) {
+	root := seedRoot(t)
+	seedRun(t, root, "cache")
+	seedCanvas(t, root, "cache", designBody)
+	src := rundifftest.Repo(t)
+
+	e, err := AddWithOrigin(root, "moe", "cache", "Why?", nil, codeAt(t, src, "code:mod.go:20-21"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := *e.Anchor
+	want := gittest.Output(t, src.Dir, "rev-parse", "HEAD:mod.go")
+	run := rundifftest.RunModLines()
+	if a.Path != "mod.go" || a.Side != "" || a.Stage != "" || a.Blob != want || a.Quote != strings.TrimSpace(run[19]+"\n"+run[20]) {
+		t.Fatalf("run-side anchor = %+v, want blob %s", a, want)
+	}
+	if !e.Held || e.Pending() {
+		t.Fatalf("code comment = %+v, want held and not pending", e)
+	}
+
+	b, err := AddWithOrigin(root, "moe", "cache", "Gone?", nil, codeAt(t, src, "base:mod.go:35"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseBlob := gittest.Output(t, src.Dir, "rev-parse", "main:mod.go")
+	if b.Anchor.Side != rundiff.Base || b.Anchor.Blob != baseBlob || b.Anchor.Quote != strings.TrimSpace(rundifftest.ModLines()[34]) {
+		t.Fatalf("base anchor = %+v, want blob %s", b.Anchor, baseBlob)
+	}
+	for _, x := range []Anchor{a, *b.Anchor} {
+		back, err := ParseAt(x.Address())
+		if err != nil || back.Path != x.Path || back.Side != x.Side || back.Start != x.Start || back.End != x.End {
+			t.Fatalf("%s does not round-trip: %+v %v", x.Address(), back, err)
+		}
+	}
+
+	head := gittest.HeadSHA(t, root)
+	noTree := codeAt(t, rundiff.Source{Dir: filepath.Join(t.TempDir(), "none"), Branch: rundifftest.Branch, Default: "main"}, "code:mod.go:1")
+	for spec, at := range map[string]*At{
+		"no source tree":          noTree,
+		"outside the diff":        codeAt(t, src, "code:nowhere.go:1"),
+		"run side of a deleted":   codeAt(t, src, "code:"+rundifftest.Deleted+":1"),
+		"base side of an added":   codeAt(t, src, "base:"+rundifftest.Added+":1"),
+		"binary lines":            codeAt(t, src, "code:"+rundifftest.Binary+":1"),
+		"submodule lines":         codeAt(t, src, "code:"+rundifftest.Submodule+":1"),
+		"lines past the file end": codeAt(t, src, "code:mod.go:40-90"),
+	} {
+		_, err := AddWithOrigin(root, "moe", "cache", "x", nil, at)
+		if !errors.Is(err, ErrBadAnchor) || strings.Contains(err.Error(), "canvas") {
+			t.Errorf("%s: %v, want a code refusal", spec, err)
+		}
+	}
+	if got := gittest.HeadSHA(t, root); got != head {
+		t.Fatal("a refusal committed")
+	}
+
+	canvas := comment(t, root, "cache", "design:3-4", "And this?")
+	before := gittest.HeadSHA(t, root)
+	ids, err := Send(root, "moe", "cache")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(ids) != fmt.Sprint([]int{e.ID, b.ID, canvas.ID}) {
+		t.Fatalf("sent %v", ids)
+	}
+	if n := strings.TrimSpace(gittest.Output(t, root, "rev-list", "--count", before+"..HEAD")); n != "1" {
+		t.Fatalf("Send made %s commits, want 1", n)
+	}
+}
+
+// TestCodeAnchorValidation: a record with both stage and path, or
+// neither, or a side beside a stage, or a code anchor with no blob, is
+// refused on load; a whole-file anchor with a quote is too.
+func TestCodeAnchorValidation(t *testing.T) {
+	ok := Anchor{Path: "mod.go", Start: 1, End: 1, Quote: "x", Blob: "b"}
+	for name, a := range map[string]Anchor{
+		"both":            {Stage: "design", Path: "mod.go", Start: 1, End: 1, Quote: "x", Blob: "b"},
+		"neither":         {Start: 1, End: 1, Quote: "x", Blob: "b"},
+		"side on a stage": {Stage: "design", Side: "base", Start: 1, End: 1, Quote: "x", Blob: "b"},
+		"run side named":  {Path: "mod.go", Side: "run", Start: 1, End: 1, Quote: "x", Blob: "b"},
+		"no blob":         {Path: "mod.go", Start: 1, End: 1, Quote: "x", Commit: "c"},
+		"whole, quoted":   {Path: "mod.go", Quote: "x", Blob: "b"},
+		"whole, half":     {Path: "mod.go", End: 3, Blob: "b"},
+	} {
+		e := Entry{ID: 1, Text: "t", Held: true, Anchor: &a}
+		if err := e.validateComment(); err == nil {
+			t.Errorf("%s: accepted %+v", name, a)
+		}
+	}
+	for _, a := range []Anchor{ok, {Path: "logo.png", Blob: "b"}, {Path: "gone.txt", Side: "base", Blob: "b"}} {
+		e := Entry{ID: 1, Text: "t", Held: true, Anchor: &a}
+		if err := e.validateComment(); err != nil {
+			t.Errorf("refused %+v: %v", a, err)
 		}
 	}
 }

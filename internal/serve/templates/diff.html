@@ -3,7 +3,7 @@
   {{template "diff_status" .}}
   <p class="diff-moved" id="diff-moved" role="status" hidden>The diff has changed. <button class="btn small" type="button" data-diff-refresh>Refresh</button></p></div>
   {{if not .State}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div>
-  {{with .Tabs}}{{template "stage_tabs" .}}{{end}}</header>
+  <div class="stage-tabs-row">{{with .Tabs}}{{template "stage_tabs" .}}{{end}}{{if not .State}}<div class="segmented small diff-views" role="group" aria-label="View"><button type="button" data-diff-view="inline" aria-pressed="{{if eq .View "inline"}}true{{else}}false{{end}}">Inline</button><button type="button" data-diff-view="split" aria-pressed="{{if eq .View "split"}}true{{else}}false{{end}}">Side by side</button></div>{{end}}</div></header>
 {{if eq .State "notree"}}<p class="empty">{{.Reason}}{{with .PRURL}} The PR is the record: <a href="{{.}}">{{.}}</a>.{{end}}</p>
 {{with .Comments}}{{if .Away}}<section class="diff-orphans" aria-label="Code comments"><div class="section-head"><h2>Code comments</h2></div>{{template "comment_rail" .}}</section>{{end}}{{end}}
 {{else if eq .State "empty"}}<p class="empty">No changes yet on <code>{{.Branch}}</code>.</p>
@@ -26,7 +26,6 @@
 {{define "diff_status"}}<p class="status-line diff-status" id="diff-status" data-live data-identity="{{.Identity}}"><span class="badge mono">{{.Branch}}</span>{{if .Identity}} · {{.Commits}} commit{{if ne .Commits 1}}s{{end}} · {{.FileCount}} file{{if ne .FileCount 1}}s{{end}} · <span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span> · <span class="mono" title="{{.Identity}}">{{.BaseShort}}..{{.HeadShort}}</span>{{end}}{{if .Dirty}}<span class="diff-dirty">Uncommitted changes in the working tree are not shown.</span>{{end}}</p>{{end}}
 
 {{define "diff_body"}}<div class="diff-body" id="diff-body" data-identity="{{.Identity}}" data-view="{{.View}}">
-<div class="diff-tools"><div class="diff-views" role="group" aria-label="View"><button class="btn small" type="button" data-diff-view="inline" aria-pressed="{{if eq .View "inline"}}true{{else}}false{{end}}">Inline</button><button class="btn small" type="button" data-diff-view="split" aria-pressed="{{if eq .View "split"}}true{{else}}false{{end}}">Side by side</button></div></div>
 <nav class="diff-index" aria-label="Files"><ol>{{range .Files}}<li><a href="#file-{{.N}}"><span class="diff-st st-{{.Status}}" title="{{.Word}}">{{.Status}}</span><span class="diff-index-path mono">{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}</span><span class="diff-index-stat">{{if .Binary}}binary{{else}}<span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span>{{end}}</span>{{if .Comments}}<span class="n" title="{{.Comments}} comment{{if ne .Comments 1}}s{{end}}">{{.Comments}}</span>{{end}}</a></li>{{end}}</ol>
 {{if .Omitted}}<p class="meta">{{len .Omitted}} more file{{if ne (len .Omitted) 1}}s{{end}} not shown:</p><ul class="diff-omitted mono">{{range .Omitted}}<li>{{.}}</li>{{end}}</ul>{{end}}</nav>
 {{range .Files}}{{template "diff_file" .}}{{end}}
