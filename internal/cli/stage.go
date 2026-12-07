@@ -190,14 +190,6 @@ type stageSessionOpts struct {
 	// callers populate this from the run.json field when present, or
 	// from a --agent flag override.
 	Agent string
-	// CommitFilings makes the turn's filings part of its commit: once a
-	// turn ends cleanly, each idea canvas it wrote under
-	// projects/*/runs/<slug>/ opens as an idea run with its own open
-	// commit, and lore/ plus any run directory still without a run.json
-	// ride the turn commit (commitFilings). Set by the sdlc stage
-	// openers, CI repair, the hook-failure opener and the capture
-	// openers' chat sessions. A failed or refused turn opens nothing.
-	CommitFilings bool
 }
 
 // stageAgentName resolves the agent backend for a stage turn. It is
@@ -985,19 +977,21 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 			return err
 		}
 	}
-	// Filings ride only a turn that ended cleanly and wrote its canvas:
-	// the canvas refusal runs first so a refused turn opens no idea.
-	if s.opts.CommitFilings && runErr == nil {
-		if err := checkTurnCanvas(workRoot, md, s.docID); err != nil {
-			return err
-		}
-		more, err := commitFilings(workRoot, md, s.stderr)
-		if err != nil {
-			return err
-		}
-		extras = append(extras, more...)
+	// Every turn that reaches its commit carries the agent's filings:
+	// the prompt teaches filing to every stage session, and a failed,
+	// timed-out or interrupted turn still commits and closes, taking an
+	// untracked canvas with its worktree. The canvas refusal runs first,
+	// as commitTurn would, so a refused turn opens no idea and keeps its
+	// dirt.
+	if err := checkTurnCanvas(workRoot, md, s.docID); err != nil {
+		return err
 	}
-	err := commitTurn(workRoot, md, s.docID, s.agentName, timedOut, extras...)
+	more, err := commitFilings(workRoot, md, s.stderr)
+	if err != nil {
+		return err
+	}
+	extras = append(extras, more...)
+	err = commitTurn(workRoot, md, s.docID, s.agentName, timedOut, extras...)
 	if err != nil && !errors.Is(err, run.ErrNothingToCommit) {
 		return err
 	}
@@ -1016,6 +1010,12 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 	// open — the one moment the "which project doc trees did
 	// this turn write?" question is cheap to answer exactly.
 	s.projectDocsTouched = commitTouchedProjectDocs(workRoot, md.Project)
+	// A turn that did not end cleanly exits non-zero before the hygiene
+	// gate, so its findings (an idea it could not open, a misshapen lore
+	// entry) print here, while its commit is still HEAD.
+	if runErr != nil {
+		reportProjectDocFindings(workRoot, md, s.projectDocsTouched, s.docID, s.stderr)
+	}
 	return nil
 }
 

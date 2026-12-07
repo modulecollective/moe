@@ -256,7 +256,7 @@ func (k captureKind) runEdit(args []string, stdout, stderr io.Writer) int {
 // `documents.<doc>.session` and resumes on the next `--chat`, which is
 // what gives `moe idea log` / `moe intent log` a transcript to render.
 //
-// Three knobs beyond the defaults:
+// Two knobs beyond the defaults:
 //
 //   - NeedsSandbox stays false. A capture is a shelf note or a few lines
 //     of direction; sharpening it doesn't verify claims about code.
@@ -264,10 +264,6 @@ func (k captureKind) runEdit(args []string, stdout, stderr io.Writer) int {
 //     no successor, so the only post-turn prompt available is the close
 //     nudge — wrong for an entry the operator is still deciding about.
 //     Session exit drops them back to the shell.
-//   - CommitFilings is always on. The session's prompt invites the agent
-//     to file ideas and edit lore like any other stage, and without it
-//     the idea canvases would never open and the lore edits would be
-//     dropped as outside the write set.
 //
 // For intents the agent is the pen, not the author: the fragment and the
 // kickoff both cast it as scribe (see intent.go's package comment).
@@ -280,7 +276,6 @@ func (k captureKind) openChat(projectID, slug, agentOverride string, stdout, std
 			ValidateEntry: inProgressSessionEntry(k.workflow),
 			InitialPrompt: k.kickoff,
 			SkipNextStage: true,
-			CommitFilings: true,
 			Agent:         agentOverride,
 		}, stdout, stderr)
 }

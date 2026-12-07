@@ -55,6 +55,9 @@ type fakeAgent struct {
 	// timeout-stamp test. The canvas is written either way, mirroring a
 	// real kill: the agent had already edited before the deadline hit.
 	oneShotErr error
+	// files, when set, runs in the worktree root after the canvas write
+	// on a one-shot turn — what the agent filed before oneShotErr.
+	files func(root string) error
 
 	writes int // bumps the canvas body each turn so it differs from main
 
@@ -96,6 +99,11 @@ func (f *fakeAgent) ExecuteOneShot(r agent.OneShotRequest) (string, error) {
 	})
 	if err := f.writeCanvas(r.Root); err != nil {
 		return "", err
+	}
+	if f.files != nil {
+		if err := f.files(r.Root); err != nil {
+			return "", err
+		}
 	}
 	// OneShotRequest carries no session id (claude headless mints its
 	// own and stage.go reads it back). Returning "" exercises the

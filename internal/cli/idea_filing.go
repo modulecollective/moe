@@ -87,8 +87,9 @@ func changedRunDirs(root string) ([]runDirKey, map[runDirKey][]string, error) {
 	return keys, byDir, nil
 }
 
-// commitFilings runs in the session worktree after a successful agent
-// turn and before commitTurn. It opens every changed run directory that
+// commitFilings runs in the session worktree after every agent turn
+// that passes the canvas check, failed or timed-out ones included, and
+// before commitTurn. It opens every changed run directory that
 // holds an idea canvas and no run.json as an idea run, moves an idea
 // canvas written into an existing run's directory aside to
 // <slug>.collision, and returns the paths commitTurn must stage: lore/

@@ -2071,9 +2071,6 @@ func TestPushSynthesisDispatchesHeadlessStage(t *testing.T) {
 	if capturedOpts.Model != "" {
 		t.Errorf("Model: want empty agent default, got %q", capturedOpts.Model)
 	}
-	if capturedOpts.CommitFilings {
-		t.Error("push synthesis must not open filed ideas")
-	}
 }
 
 // TestPromptPushNextStageIgnoresPushCanvas pins the rule that the

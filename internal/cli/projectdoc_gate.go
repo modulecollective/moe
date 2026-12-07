@@ -281,6 +281,28 @@ func enforceProjectDocHygiene(root string, md *run.Metadata, touched []string, d
 	return 1
 }
 
+// reportProjectDocFindings prints the findings of the trees a turn that
+// did not end cleanly touched. That turn exits non-zero before
+// enforceProjectDocHygiene, so no fix turn runs; the operator re-running
+// the stage reads what is committed broken. Best-effort, as the touch
+// probe is.
+func reportProjectDocFindings(root string, md *run.Metadata, touched []string, docID string, stderr io.Writer) {
+	if len(touched) == 0 {
+		return
+	}
+	count, rendered, err := projectDocFindings(root, md.Project, touched)
+	if err != nil {
+		moePrintf(stderr, "%s: %v\n", docID, err)
+		return
+	}
+	if count == 0 {
+		return
+	}
+	moePrintf(stderr, "%s: this turn did not end cleanly; it committed %s with %d structural finding(s).\n",
+		docID, touchedRels(md.Project, touched), count)
+	moePrintln(stderr, rendered)
+}
+
 // touchedRels renders the watched paths this turn touched, for the
 // gate's one-line "this turn edited X" header.
 func touchedRels(projectID string, names []string) string {

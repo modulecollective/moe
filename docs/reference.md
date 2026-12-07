@@ -148,14 +148,17 @@ recent journal activity in that project and workflow.
 An agent defers out-of-scope work by writing a new idea canvas in its session
 worktree at `projects/<project>/runs/<slug>/documents/idea/content.md`, with any
 images beside it. `<project>` is any registered project and `<slug>` is one not
-already present under that project's `runs/`. At the end of a successful turn
-MoE opens each such canvas as an idea: it writes the idea's `run.json` and makes
-the idea's own open commit, stamped `MoE-From-Run: <project>/<run>` with the
-source run. This covers SDLC design, build and review, CI repair, hook-failure
-turns, and the conversational sessions `moe idea edit --chat` and `moe intent
-edit --chat`. A failed or refused turn opens nothing. The source run's page
-lists the ideas opened from it, with title, status and link. The ideas await
-[triage](workflows.md#ideas).
+already present under that project's `runs/`. When a turn commits, MoE first
+opens each such canvas as an idea: it writes the idea's `run.json` and makes the
+idea's own open commit, stamped `MoE-From-Run: <project>/<run>` with the source
+run. Every stage session does this: the SDLC stages including push synthesis, CI
+repair, hook-failure turns, and the conversational sessions `moe idea edit
+--chat` and `moe intent edit --chat`. A turn that exits non-zero or times out
+still commits, so it opens its ideas too and prints any findings, since the
+hygiene gate does not run after it. A turn refused for a missing or empty canvas
+commits nothing and opens nothing; its session worktree keeps the files. The
+source run's page lists the ideas opened from it, with title, status and link.
+The ideas await [triage](workflows.md#ideas).
 
 MoE never picks a slug. A canvas it cannot open (an invalid slug, an empty
 file, a project without `project.json`, or a slug already used in history) is

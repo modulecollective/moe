@@ -2,16 +2,20 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"html"
 	"io"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/lore"
@@ -644,4 +648,128 @@ printf '# Never opened\n\nbody\n' > "$d/content.md"
 	if len(kept) != 1 {
 		t.Fatalf("the refused worktree did not keep the idea canvas (%v):\n%s", kept, out)
 	}
+}
+
+// failedTurnFiles is what each failed-turn case files before it fails:
+// an openable idea, an idea under an invalid slug, a new lore entry and
+// an edit to a tracked one.
+const failedTurnFiles = `
+d="$root/projects/tele/runs/kept-idea/documents/idea"
+mkdir -p "$d"
+printf '# Kept idea\n\nWhy it matters.\n' > "$d/content.md"
+b="$root/projects/tele/runs/Bad_Slug/documents/idea"
+mkdir -p "$b"
+printf '# Misnamed\n\nkept text\n' > "$b/content.md"
+mkdir -p "$root/lore"
+printf -- '---\ntitle: New fact\napplies-when: always\n---\n\n# New fact\n\nBody.\n' > "$root/lore/new-fact.md"
+printf '\nAmended.\n' >> "$root/lore/old-a.md"
+`
+
+// seedOldLore commits the tracked lore entry failedTurnFiles edits.
+func seedOldLore(t *testing.T, root string) {
+	t.Helper()
+	gittest.WriteAndCommit(t, root, "lore/old-a.md", "---\ntitle: A\napplies-when: a\n---\n\n# A\n\nBody a.\n", "seed lore a")
+}
+
+// assertFailedTurnFiled checks what failedTurnFiles wrote reached the
+// journal after a turn that did not end cleanly: the openable idea is
+// opened from from, the invalid one is committed unopened and reported,
+// and both lore changes are committed rather than dropped.
+func assertFailedTurnFiled(t *testing.T, root, from, out string) {
+	t.Helper()
+	assertIdeaOpened(t, root, "tele", "kept-idea", from, "content.md")
+	if got := gittest.Output(t, root, "ls-files", run.ContentPath("tele", "Bad_Slug", "idea")); got == "" {
+		t.Errorf("the unopenable canvas was not committed:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(root, run.Dir("tele", "Bad_Slug"), "run.json")); !os.IsNotExist(err) {
+		t.Errorf("an invalid slug opened: %v", err)
+	}
+	if !strings.Contains(out, `projects/tele/runs/Bad_Slug/documents/idea/content.md — slug "Bad_Slug" is not a run id`) {
+		t.Errorf("the unopened canvas was not reported:\n%s", out)
+	}
+	if got := gittest.Output(t, root, "ls-files", "lore/new-fact.md"); got != "lore/new-fact.md" {
+		t.Errorf("new lore entry not committed: %q", got)
+	}
+	if got := gittest.Output(t, root, "show", "HEAD:lore/old-a.md"); !strings.Contains(got, "Amended.") {
+		t.Errorf("edit to tracked lore not committed:\n%s", got)
+	}
+	if strings.Contains(out, "dropped edit outside this turn's write set") {
+		t.Errorf("a filing was dropped as a stray edit:\n%s", out)
+	}
+	assertClean(t, root)
+}
+
+// TestFailedTurnStillCommitsFilings: a turn that writes its canvas and
+// then exits non-zero still commits and closes, so its filings ride its
+// commit rather than leaving with the worktree. The idea it wrote opens,
+// lore edits land, and an unopenable canvas is committed and reported
+// even though the hygiene gate does not run.
+func TestFailedTurnStillCommitsFilings(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	seedOldLore(t, root)
+	filingFake(t, failedTurnFiles+"exit 3\n", "")
+	code, out := runFilingDesign(t, md)
+	if code == 0 {
+		t.Fatalf("a failed turn exited zero:\n%s", out)
+	}
+	if !strings.Contains(out, "this turn did not end cleanly") {
+		t.Errorf("failed turn did not print its findings:\n%s", out)
+	}
+	assertFailedTurnFiled(t, root, "tele/design-gate", out)
+}
+
+// TestTimedOutTurnStillCommitsFilings is the same seam for a headless
+// deadline kill: the turn commit carries MoE-Timed-Out and the filings.
+func TestTimedOutTurnStillCommitsFilings(t *testing.T) {
+	root, fake := setupResumeFixture(t, "fake-timeout-filings")
+	gittest.Run(t, root, "add", "bureaucracy.conf")
+	gittest.Run(t, root, "commit", "-m", "mark bureaucracy")
+	seedOldLore(t, root)
+	fake.oneShotErr = &agent.TimeoutError{Label: "claude: -p", Timeout: time.Hour}
+	fake.files = func(wt string) error {
+		cmd := exec.Command("sh", "-c", "set -eu\n"+failedTurnFiles)
+		cmd.Env = append(os.Environ(), "root="+wt)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("%v: %s", err, b)
+		}
+		return nil
+	}
+	var stdout, stderr bytes.Buffer
+	code := runStageSession("tele", "fix-it", "design", stageSessionOpts{
+		Agent:         "fake-timeout-filings",
+		Headless:      true,
+		SkipNextStage: true,
+	}, &stdout, &stderr)
+	out := stdout.String() + stderr.String()
+	if code == 0 {
+		t.Fatalf("a timed-out turn exited zero:\n%s", out)
+	}
+	turn := gittest.Output(t, root, "log", "-1", "--format=%B", "--grep", "^MoE-Kind: turn$")
+	if !strings.Contains(turn, "MoE-Timed-Out: 1h0m0s") {
+		t.Fatalf("turn commit lacks the timeout stamp:\n%s", turn)
+	}
+	assertFailedTurnFiled(t, root, "tele/fix-it", out)
+}
+
+// TestPushSynthesisCommitsFilings: the push synthesis session's prompt
+// teaches filing like every stage's, so its idea opens and its lore
+// lands.
+func TestPushSynthesisCommitsFilings(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	filingFake(t, `
+d="$root/projects/tele/runs/from-push/documents/idea"
+mkdir -p "$d"
+printf '# From push\n\nSeen while shipping.\n' > "$d/content.md"
+mkdir -p "$root/lore"
+printf -- '---\ntitle: P\napplies-when: p\n---\n\n# P\n\nB.\n' > "$root/lore/push-fact.md"
+`, "")
+	var out, errb bytes.Buffer
+	if code := runPushSynthesisSession(md.Project, md.ID, true, &out, &errb); code != 0 {
+		t.Fatalf("synthesis exit %d:\n%s%s", code, out.String(), errb.String())
+	}
+	assertIdeaOpened(t, root, "tele", "from-push", "tele/design-gate", "content.md")
+	if got := gittest.Output(t, root, "ls-files", "lore/push-fact.md"); got != "lore/push-fact.md" {
+		t.Fatalf("push synthesis did not commit its lore entry: %q", got)
+	}
+	assertClean(t, root)
 }

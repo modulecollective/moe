@@ -7,7 +7,8 @@ description: File MoE ideas and lore, edit the twin, or maintain project knowled
 
 The stage supplies write permissions. Intents belong to the operator.
 Agents write each artifact at its final path in the session worktree;
-the turn's commit carries it. A failed or refused turn opens nothing.
+the turn's commit carries it, also when the turn fails or times out. A
+turn refused for a missing or empty canvas commits none of it.
 
 ## Ideas
 
@@ -21,7 +22,7 @@ works the same way. Images sit beside `content.md`, and a fenced
 `mermaid` block draws, as on any canvas. The canvas opens with a `# `
 title and gives the symptom and why it matters, not just a path.
 
-When the turn ends cleanly the harness opens each new canvas as an idea:
+When the turn commits, the harness opens each new canvas as an idea:
 it writes `run.json` and commits the run directory with `MoE-From-Run`
 naming this run. The idea waits until the operator puts it on the
 docket. Later edits from this run's turns do not reach an opened idea.

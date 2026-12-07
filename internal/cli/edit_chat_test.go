@@ -97,11 +97,6 @@ func TestEditChatOpensDocumentSession(t *testing.T) {
 			if got.opts.Headless {
 				t.Error("edit --chat is interactive-only; nothing cascades into a capture run")
 			}
-			// Without this the session's idea canvases never open and its
-			// lore edits are dropped as outside the write set.
-			if !got.opts.CommitFilings {
-				t.Error("a capture chat session must commit its filings")
-			}
 			if got.opts.Agent != "" {
 				t.Errorf("Agent=%q without --agent, want the ladder's empty default", got.opts.Agent)
 			}
