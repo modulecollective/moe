@@ -808,8 +808,8 @@ so it survives the rebase that ships the run. As the code moves the page keeps
 a comment beside its quoted lines, marks it when they have been rewritten, and
 lists one whose file has left the diff under **Not in the diff now**. The
 agent receives it as `code `<path>` L<lines>`, quoting the lines. Once the
-run has merged or its source tree is gone, the page says so and links the
-PR, which is the record of what shipped.
+run has merged or its source tree is gone, the page says so, and links the
+run's PR when it shipped through one.
 
 ### The heartbeat
 
