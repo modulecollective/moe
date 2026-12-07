@@ -75,10 +75,15 @@
 ::highlight(diff-mark-add) { background-color: color-mix(in srgb, var(--live) 32%, transparent); }
 ::highlight(diff-mark-del) { background-color: color-mix(in srgb, var(--warn) 30%, transparent); }
 
-/* The keyboard cursor, a row with a comment, a shown passage. */
-.drow.is-cursor, .dpair.is-cursor { box-shadow: inset 3px 0 0 var(--accent); }
-.drow:has(+ .comment-slot), .dpair:has(+ .comment-slot) { box-shadow: inset 3px 0 0 var(--amber); }
-.drow.is-shown, .dpair.is-shown { outline: 1px solid var(--accent); outline-offset: -1px; background-image: linear-gradient(color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 10%, transparent)); }
+/* As on the canvas: a shown comment's rows tint in the accent with their
+   numbers lit, the keyboard cursor tints lighter, and a row with a
+   comment under it tints amber. A tint is a layer over the row's own
+   add or remove colour. */
+.drow.is-shown, .dpair.is-shown { background-image: linear-gradient(color-mix(in srgb, var(--accent) 12%, transparent), color-mix(in srgb, var(--accent) 12%, transparent)); transition: background-image .3s; }
+.is-shown .ln { color: var(--accent); opacity: 1; font-weight: 600; }
+.drow.is-cursor, .dpair.is-cursor { background-image: linear-gradient(color-mix(in srgb, var(--accent) 7%, transparent), color-mix(in srgb, var(--accent) 7%, transparent)); }
+.is-cursor .ln { color: var(--accent); opacity: 1; }
+.drow:has(+ .comment-slot), .dpair:has(+ .comment-slot) { background-image: linear-gradient(color-mix(in srgb, var(--amber) 7%, transparent), color-mix(in srgb, var(--amber) 7%, transparent)); }
 .diff-rows .comment-slot { margin: .3rem .7rem .6rem 7.4rem; font-family: var(--sans); font-size: 1rem; line-height: normal; }
 
 .comment-where { margin: .3rem 0 0; font-size: .74rem; color: var(--muted); overflow-wrap: anywhere; }

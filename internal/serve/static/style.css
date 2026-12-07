@@ -498,18 +498,22 @@ form.stack button[type=submit] { justify-self: start; }
 /* run page canvases: one card per stage; the canvas reads on its own page */
 .canvas-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
 .canvas-card { position: relative; padding: .7rem .9rem; border: 1px solid var(--hairline); border-radius: var(--r-md); }
-/* The whole card opens the canvas: the stage link stretches over it, and
-   the transcript links sit above the stretch. */
-.canvas-card .stage::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.canvas-card .canvas-card-meta a { position: relative; z-index: 1; }
-.canvas-card:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 4%, transparent); }
-.canvas-card:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.canvas-card .stage:focus-visible { outline: none; }
+/* The card itself is not a link: the stage name opens the stage, and
+   each file chip, and the diff chip, opens its own view. */
+a.canvas-card-file { text-decoration: none; padding: .05rem .4rem; margin: -.05rem -.1rem; border-radius: var(--r-sm); }
+a.canvas-card-file:hover { background: var(--hover); }
+a.canvas-card-file .mono { color: var(--accent); }
 .canvas-card.is-current { border-color: color-mix(in srgb, var(--accent) 40%, var(--hairline)); }
 .canvas-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; }
 .canvas-card-head .stage { font-weight: 600; }
-.diff-card .diff-plus { color: var(--live); }
-.diff-card .diff-minus { color: var(--warn); }
+.canvas-card .diff-plus { color: var(--live); }
+.canvas-card .diff-minus { color: var(--warn); }
+/* A stage's views: its canvas files, and Diff where the run's code is. */
+.stage-tabs { display: flex; flex-wrap: wrap; gap: .2rem; margin-top: .7rem; border-bottom: 1px solid var(--hairline); }
+.stage-tab { padding: .35rem .8rem; margin-bottom: -1px; border: 1px solid transparent; border-radius: var(--r-sm) var(--r-sm) 0 0; color: var(--muted); text-decoration: none; font-size: .9rem; }
+.stage-tab .mono { font-size: .75rem; opacity: .8; }
+.stage-tab:hover { color: var(--fg); background: var(--hover); }
+.stage-tab.is-current { color: var(--fg); font-weight: 600; border-color: var(--hairline); border-bottom-color: var(--bg); background: var(--bg); }
 .badge-ready { color: var(--live); background: color-mix(in srgb, var(--live) 10%, transparent); }
 .canvas-card-head time { margin-left: auto; font-size: .82rem; color: var(--muted); }
 .canvas-card-file { display: inline-flex; gap: .3rem; align-items: baseline; font-size: .8rem; color: var(--muted); }

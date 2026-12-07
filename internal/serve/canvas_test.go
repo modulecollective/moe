@@ -383,12 +383,12 @@ func setProjectRemote(t *testing.T, root, projectID, remote string) {
 	}
 }
 
-// TestCanvasRouteRendersDirectoryFormWithLabels: a directory-form stage
-// (build) renders each content file under its own label, declared files
-// first in declaration order, and a declared file not written yet shows
-// a labelled missing state instead of vanishing. Harness files beside
-// content/ never render.
-func TestCanvasRouteRendersDirectoryFormWithLabels(t *testing.T) {
+// TestCanvasRouteRendersDirectoryFormAsViews: each content file of a
+// directory-form stage (build) is its own view, tabbed by label with the
+// declared files first in declaration order; the bare stage route
+// redirects to the first; a declared file not written yet shows the
+// missing state in its view. Harness files beside content/ are no view.
+func TestCanvasRouteRendersDirectoryFormAsViews(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	docDir := filepath.Join(root, "projects", "alpha", "runs", "fix-it", "documents", "build")
@@ -419,32 +419,45 @@ func TestCanvasRouteRendersDirectoryFormWithLabels(t *testing.T) {
 		},
 	})
 	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/fix-it/canvas/build", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/fix-it/canvas/build?x=1", nil))
+	if rr.Code != http.StatusFound || rr.Header().Get("Location") != "/run/alpha/fix-it/canvas/build/code.md?x=1" {
+		t.Fatalf("bare stage = %d %q", rr.Code, rr.Header().Get("Location"))
 	}
-	out := stripLineAnchors(rr.Body.String())
-	order := []string{
-		`canvas-file-label">Code <span class="meta">content/code.md</span>`,
-		"<h1>Code body</h1>",
-		`canvas-file-label">Test <span class="meta">content/test.md</span>`,
-		"no content/test.md yet",
-		`canvas-file-label">Notes <span class="meta">content/notes.md</span>`,
-		"<h1>Notes body</h1>",
+	tabs := []string{
+		`href="/run/alpha/fix-it/canvas/build/code.md"`, `>Code <span class="mono">code.md</span>`,
+		`href="/run/alpha/fix-it/canvas/build/test.md"`, `>Test <span class="mono">test.md</span>`,
+		`href="/run/alpha/fix-it/canvas/build/notes.md"`, `>Notes <span class="mono">notes.md</span>`,
 	}
-	last := -1
-	for _, want := range order {
-		at := strings.Index(out, want)
-		if at < 0 {
-			t.Fatalf("body missing %q\n%s", want, out)
+	for file, want := range map[string]string{
+		"code.md":  "<h1>Code body</h1>",
+		"test.md":  "No canvas yet at",
+		"notes.md": "<h1>Notes body</h1>",
+	} {
+		out := stripLineAnchors(getOK(t, s, "/run/alpha/fix-it/canvas/build/"+file))
+		if !strings.Contains(out, want) {
+			t.Errorf("%s: missing %q\n%s", file, want, out)
 		}
-		if at < last {
-			t.Fatalf("%q out of order\n%s", want, out)
+		if !strings.Contains(out, `class="stage-tab is-current" href="/run/alpha/fix-it/canvas/build/`+file+`"`) {
+			t.Errorf("%s: its tab is not current", file)
 		}
-		last = at
+		last := -1
+		for _, tab := range tabs {
+			at := strings.Index(out, tab)
+			if at < last {
+				t.Fatalf("%s: tab %q missing or out of order\n%s", file, tab, out)
+			}
+			last = at
+		}
+		for other, body := range map[string]string{"code.md": "Code body", "notes.md": "Notes body"} {
+			if other != file && strings.Contains(out, body) {
+				t.Errorf("%s: shows %s too", file, other)
+			}
+		}
 	}
-	if strings.Contains(out, "Harness prompt") {
-		t.Fatal("a harness file beside content/ rendered as a canvas")
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/alpha/fix-it/canvas/build/prompt-claude.md", nil))
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("a harness file beside content/ is a view: %d", rr.Code)
 	}
 }
 

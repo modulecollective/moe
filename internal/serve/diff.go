@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -28,6 +29,10 @@ const diffViewCookie = "moe-diff-view"
 // diffVM backs the Diff page.
 type diffVM struct {
 	Project, Slug string
+	// Stage is the stage whose page carries the Diff tab; Tabs links the
+	// two.
+	Stage string
+	Tabs  *stageTabsVM
 	// State is "" when there is a diff to show, "empty" when the branch
 	// has no commits past the base, "notree" when there is no source tree
 	// or run branch on this box.
@@ -145,7 +150,65 @@ func (c *diffCache) blob(dir, id string) ([]string, error) {
 	return lines, nil
 }
 
-// handleDiff renders GET /run/{project}/{slug}/diff. ?full=<path>
+// stageTabsVM is a stage's tab bar: one tab per canvas file of a
+// directory-form stage (or one for a file-form canvas beside Diff), then
+// Diff on the stage that writes the run's code. CanvasURL is the stage's
+// own address.
+type stageTabsVM struct {
+	CanvasURL string
+	Tabs      []stageTabVM
+}
+
+type stageTabVM struct {
+	Label, File, URL string
+	Current          bool
+}
+
+// diffStage is Options.DiffStage, nil-safe.
+func (s *Server) diffStage(projectID, slug string) string {
+	if s.opts.DiffStage == nil || s.opts.RunSource == nil {
+		return ""
+	}
+	return s.opts.DiffStage(projectID, slug)
+}
+
+// diffURL is the run's Diff page, empty when its workflow has none.
+func (s *Server) diffURL(projectID, slug string) string {
+	stage := s.diffStage(projectID, slug)
+	if stage == "" {
+		return ""
+	}
+	return "/run/" + projectID + "/" + slug + "/canvas/" + stage + "/diff"
+}
+
+// diffTab names the Diff view in a stage's tab bar.
+const diffTab = "/diff"
+
+// stageTabs is the tab bar for one view of stage: current names the
+// canvas file shown, empty for a file-form canvas, or diffTab. names are
+// the stage's canvas files (nil for file form). Nil when the stage has
+// one view.
+func (s *Server) stageTabs(projectID, slug, stage, current string, names []string) *stageTabsVM {
+	canvas := "/run/" + projectID + "/" + slug + "/canvas/" + stage
+	tabs := &stageTabsVM{CanvasURL: canvas}
+	for _, name := range names {
+		tabs.Tabs = append(tabs.Tabs, stageTabVM{Label: run.CanvasLabel(name), File: name,
+			URL: canvas + "/" + url.PathEscape(name), Current: current == name})
+	}
+	if stage != "" && stage == s.diffStage(projectID, slug) {
+		if len(names) == 0 {
+			tabs.Tabs = append(tabs.Tabs, stageTabVM{Label: "Canvas", File: "content.md", URL: canvas, Current: current == ""})
+		}
+		tabs.Tabs = append(tabs.Tabs, stageTabVM{Label: "Diff", URL: canvas + diffTab, Current: current == diffTab})
+	}
+	if len(tabs.Tabs) < 2 {
+		return nil
+	}
+	return tabs
+}
+
+// handleDiff renders GET /run/{project}/{slug}/canvas/{stage}/diff, the
+// Diff tab of the stage that writes the run's code. ?full=<path>
 // (repeatable) shows a file whole; ?view=inline|split overrides the
 // cookie, which the page's script uses below the width two columns fit.
 func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
@@ -158,12 +221,24 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	stage := r.PathValue("stage")
+	if stage == "" || stage != s.diffStage(projectID, slug) {
+		http.Error(w, "diff: "+stage+" is not where this run's code is written", http.StatusNotFound)
+		return
+	}
+	var names []string
+	if s.opts.CanvasCheckout != nil {
+		if checkout, err := s.opts.CanvasCheckout(projectID, slug, stage); err == nil {
+			names = s.canvasNames(checkout, projectID, slug, stage)
+		}
+	}
+	tabs := s.stageTabs(projectID, slug, stage, diffTab, names)
 	src, err := s.opts.RunSource(projectID, slug)
 	if err != nil {
 		http.Error(w, "diff: "+err.Error(), http.StatusNotFound)
 		return
 	}
-	vm := diffVM{Project: projectID, Slug: slug, Branch: src.Branch, View: diffView(r)}
+	vm := diffVM{Project: projectID, Slug: slug, Stage: stage, Tabs: tabs, Branch: src.Branch, View: diffView(r)}
 	q := r.URL.Query()
 	q.Del("live")
 	q.Del("view")
@@ -296,7 +371,8 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 func diffMeta(vm diffVM) pageMeta {
 	return pageMeta{Title: "Diff", Current: "project:" + vm.Project, Crumbs: []crumb{
 		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
-		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, {Label: "Diff"},
+		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug},
+		{Label: vm.Stage, Href: vm.Tabs.CanvasURL}, {Label: "Diff"},
 	}}
 }
 
@@ -504,7 +580,10 @@ func (s *Server) diffCard(projectID, slug string) *diffCardVM {
 	if err != nil {
 		return nil
 	}
-	card := &diffCardVM{URL: "/run/" + projectID + "/" + slug + "/diff", Branch: src.Branch}
+	card := &diffCardVM{URL: s.diffURL(projectID, slug), Branch: src.Branch}
+	if card.URL == "" {
+		return nil
+	}
 	if f, err := input.Load(s.opts.Root, projectID, slug); err == nil {
 		card.Comments = stageComments(f)[""]
 	}

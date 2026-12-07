@@ -50,6 +50,7 @@
   const layout = doc.getElementById('canvas-layout');
   if (!layout || !layout.dataset.comments) return;
   const stage = layout.dataset.stage;
+  const file = layout.dataset.file || '';
   const open = layout.dataset.comments === 'open';
   const wide = root.matchMedia('(min-width: 72rem)');
   const body = () => doc.getElementById('canvas-body');
@@ -78,7 +79,7 @@
   }
 
   const rail = shared.createRail({
-    layout, scope: stage, body, blockOf, addressOf,
+    layout, scope: file ? stage + '/' + file : stage, body, blockOf, addressOf,
     // A selection inside one block comments on that block, quoting it.
     selectionAddress(sel) {
       const a = blockOf(sel.anchorNode), f = blockOf(sel.focusNode);

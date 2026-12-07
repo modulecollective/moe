@@ -1,9 +1,10 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
 <header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>{{sentence .Stage}}</h1>
   <p class="status-line"><span class="badge">{{.Stage}}</span>{{if .ModTime}} · Modified <time title="{{.ModTitle}}">{{.ModTime}}</time>{{end}}</p></div>
-  {{if not .Missing}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div></header>
+  {{if not .Missing}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div>
+  {{with .Tabs}}{{template "stage_tabs" .}}{{end}}</header>
 {{if .Missing}}<p class="empty">No canvas yet at <code>{{.Path}}</code></p>
-{{else}}<div class="canvas-layout" id="canvas-layout"{{with .Comments}} data-comments="{{if .Open}}open{{else}}closed{{end}}" data-run="{{.Project}}/{{.Slug}}" data-stage="{{.Stage}}"{{end}}>
+{{else}}<div class="canvas-layout" id="canvas-layout"{{with .Comments}} data-comments="{{if .Open}}open{{else}}closed{{end}}" data-run="{{.Project}}/{{.Slug}}" data-stage="{{.Stage}}"{{end}} data-file="{{.File}}">
 {{template "canvas_body" .}}
 {{with .Comments}}<aside class="comment-rail" aria-label="Comments" hidden>
 {{template "comment_rail" .}}
@@ -15,6 +16,10 @@
 {{template "shell_close" $.Shell}}{{end}}
 
 {{define "canvas.html:live"}}{{with .Page}}{{if not .Missing}}{{template "canvas_body" .}}{{with .Comments}}{{template "comment_head" .}}{{template "comment_rail" .}}{{end}}{{end}}{{end}}{{end}}
+
+{{/* A stage's views: each canvas file of a directory-form stage, and
+     Diff on the stage that writes the run's code. */}}
+{{define "stage_tabs"}}<div class="stage-tabs">{{range .Tabs}}<a class="stage-tab{{if .Current}} is-current{{end}}" href="{{.URL}}">{{.Label}}{{with .File}} <span class="mono">{{.}}</span>{{end}}</a>{{end}}</div>{{end}}
 
 {{define "canvas_body"}}<article class="prose canvas-body" id="canvas-body" data-live>{{.Body}}</article>{{end}}
 

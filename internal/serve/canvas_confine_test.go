@@ -105,7 +105,7 @@ func TestCanvasRouteRefusesLinksAndSpecialFiles(t *testing.T) {
 			seedRun(t, root, "alpha", "fix-it", "sdlc")
 			plant(t, filepath.Join(root, run.ContentPath("alpha", "fix-it", "design")), kind)
 		}},
-		{"directory form content/code.md", "/run/alpha/fix-it/canvas/build", func(t *testing.T, root, kind string) {
+		{"directory form content/code.md", "/run/alpha/fix-it/canvas/build/code.md", func(t *testing.T, root, kind string) {
 			seedRun(t, root, "alpha", "fix-it", "sdlc")
 			writeCanvasFile(t, filepath.Join(root, run.ContentFilePath("alpha", "fix-it", "build", "test.md")), "# Test\n")
 			plant(t, filepath.Join(root, run.ContentFilePath("alpha", "fix-it", "build", "code.md")), kind)
@@ -224,20 +224,20 @@ func TestCanvasRouteModTimeIsNewestFile(t *testing.T) {
 	age(t, intent, 48*time.Hour)
 	age(t, status, 5*time.Hour)
 
+	// Each file of a directory-form stage is its own view with its own
+	// age; an intent's one view is its canvas and status.md together.
 	s := checkoutServer(t, root)
-	for route, want := range map[string]string{
-		"/run/alpha/fix-it/canvas/build":       `Modified <time title="`,
-		"/run/alpha/ship-faster/canvas/intent": `Modified <time title="`,
+	for route, age := range map[string]string{
+		"/run/alpha/fix-it/canvas/build/code.md": ">" + now.Add(-48*time.Hour).Format("Mon") + "</time>",
+		"/run/alpha/fix-it/canvas/build/test.md": ">3h</time>",
+		"/run/alpha/ship-faster/canvas/intent":   ">5h</time>",
 	} {
 		body := getOK(t, s, route)
-		if !strings.Contains(body, want) {
-			t.Errorf("%s: missing %q\n%s", route, want, body)
+		if !strings.Contains(body, `Modified <time title="`) || !strings.Contains(body, age) {
+			t.Errorf("%s: want age %q\n%s", route, age, body)
 		}
-		if !strings.Contains(body, map[string]string{"/run/alpha/fix-it/canvas/build": ">3h</time>", "/run/alpha/ship-faster/canvas/intent": ">5h</time>"}[route]) {
-			t.Errorf("%s: wrong age\n%s", route, body)
-		}
-		if strings.Contains(body, ">2d</time>") {
-			t.Errorf("%s: shows the older file's age\n%s", route, body)
-		}
+	}
+	if body := getOK(t, s, "/run/alpha/ship-faster/canvas/intent"); strings.Contains(body, ">"+now.Add(-48*time.Hour).Format("Mon")+"</time>") {
+		t.Errorf("intent shows the older file's age\n%s", body)
 	}
 }

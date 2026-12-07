@@ -41,6 +41,13 @@
 .comment-box .input-hint { margin: .3rem 0 0; font-size: .75rem; }
 .comment-error { margin: .3rem 0 0; color: var(--warn); font-size: .8rem; }
 .comment-slot { margin: .4rem 0 1rem; display: grid; gap: .5rem; }
+/* The bracket at the right edge of a comment's lines, and the elbow to
+   its card (rail.js draws both). */
+.comment-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 2; }
+.comment-link path { fill: none; stroke: color-mix(in srgb, var(--muted) 45%, transparent); stroke-width: 1.5; stroke-linejoin: round; transition: stroke .15s; }
+.comment-link.is-held path { stroke: color-mix(in srgb, var(--amber) 65%, transparent); }
+.comment-link.is-withdrawn path { stroke-dasharray: 3 3; opacity: .6; }
+.comment-link.is-lit path { stroke: var(--accent); stroke-width: 2; }
 .comment-slot .comment + .comment { margin-top: 0; }
 @media (min-width: 72rem) {
   .comment-rail .comment { position: absolute; left: 0; right: 0; }

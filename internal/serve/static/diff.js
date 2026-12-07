@@ -137,11 +137,39 @@
     return lines.length ? lines.join('\n') : a.path + ' L' + a.start + (a.end !== a.start ? '–' + a.end : '');
   }
 
+  // spanOf is the first and last row a comment covers.
+  function spanOf(a) {
+    const first = cellFor(a, a.start), last = cellFor(a, a.end) || first;
+    return [first && unitOf(first), last && unitOf(last)];
+  }
+
   // ---- showing a comment's lines ---------------------------------------
+  // As on the canvas: the rows tint, and the quoted words highlight where
+  // the browser can mark a range.
   let shownTimer = 0;
   function clearShown() {
     root.clearTimeout(shownTimer);
     for (const el of doc.querySelectorAll('.is-shown')) el.classList.remove('is-shown');
+    if (root.CSS && CSS.highlights) CSS.highlights.delete('comment-quote');
+  }
+  // quoteRanges finds the quote in the shown rows' text, whitespace
+  // collapsed: within one row, or the quote's lines row by row.
+  function quoteRanges(cells, quote) {
+    const out = [];
+    const lines = String(quote || '').split('\n').map(l => l.trim()).filter(Boolean);
+    if (!lines.length) return out;
+    for (const cell of cells) {
+      const tx = cell.querySelector('.tx');
+      if (!tx) continue;
+      for (const line of lines) {
+        const at = tx.textContent.indexOf(line);
+        if (at < 0) continue;
+        const range = textRange(tx, at, at + line.length);
+        if (range) out.push(range);
+        break;
+      }
+    }
+    return out;
   }
   function show(li) {
     clearShown();
@@ -153,18 +181,23 @@
     if (file && !file.open) file.open = true;
     const still = root.matchMedia('(prefers-reduced-motion: reduce)').matches;
     first.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    const cells = [];
     for (let n = a.start; n <= a.end; n++) {
       const cell = cellFor(a, n);
-      if (cell) unitOf(cell).classList.add('is-shown');
+      if (!cell) continue;
+      cells.push(cell);
+      unitOf(cell).classList.add('is-shown');
     }
     li.classList.add('is-shown');
+    const ranges = quoteRanges(cells, li.dataset.quote);
+    if (ranges.length && root.Highlight && CSS.highlights) CSS.highlights.set('comment-quote', new Highlight(...ranges));
     shownTimer = root.setTimeout(clearShown, 4000);
   }
 
   const rail = open || layout.dataset.comments ? root.moeRail.createRail({
     layout, scope: 'diff', body, blockOf: cellOf, addressOf, selectionAddress,
     fields: a => ({ path: a.path, side: a.side, start: a.start, end: a.end }),
-    addressOfComment, elementFor, label, show,
+    addressOfComment, elementFor, spanOf, label, show,
     wide: () => wide.matches && view() === 'inline',
     addLeft(outer) { return body().getBoundingClientRect().right - outer.left - 38; },
   }) : null;

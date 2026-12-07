@@ -134,6 +134,10 @@ type Options struct {
 	// page reads through it and so does a code comment's write. Nil
 	// leaves the Diff page off.
 	RunSource func(project, run string) (rundiff.Source, error)
+	// DiffStage names the stage whose canvas page carries the run's Diff
+	// tab (sdlc's build), empty for a workflow with none. The Diff page is
+	// served beneath that stage's canvas route. Nil means none.
+	DiffStage func(project, run string) string
 	// CanvasGate reads a canvas file's gate status ("ready", "blocked",
 	// "close", or "" when it has none) for the run page's cards. The
 	// parser is the stages' own.
@@ -651,7 +655,8 @@ func (s *Server) registerRoutes() {
 	// and slug fall out of the URL without manual splitting.
 	s.router.HandleFunc("GET /run/{project}/{slug}", s.handleRunPage)
 	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}", s.handleCanvas)
-	s.router.HandleFunc("GET /run/{project}/{slug}/diff", s.handleDiff)
+	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}/{file}", s.handleCanvas)
+	s.router.HandleFunc("GET /run/{project}/{slug}/canvas/{stage}/diff", s.handleDiff)
 	comments := http.NewCrossOriginProtection()
 	s.router.Handle("POST /run/{project}/{slug}/comments", comments.Handler(http.HandlerFunc(s.handleCommentAdd)))
 	s.router.Handle("POST /run/{project}/{slug}/comments/send", comments.Handler(http.HandlerFunc(s.handleCommentSend)))

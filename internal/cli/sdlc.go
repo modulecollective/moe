@@ -102,6 +102,8 @@ func init() {
 		CanvasFile{Name: "code.md", Skeleton: buildCodeSkeleton, LegacyDoc: "code"},
 		CanvasFile{Name: "test.md", Skeleton: buildTestSkeleton, LegacyDoc: "test"},
 	)
+	// Build writes the run's code, so its page carries the Diff tab.
+	w.SetDiffStage("build")
 	w.RegisterStageGate("design", designStageGate)
 	w.RegisterStageGate("review", reviewStageGate)
 	// The retired code and test documents stay readable (cat, the web

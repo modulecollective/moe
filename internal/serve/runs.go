@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -74,8 +75,8 @@ type runVM struct {
 	// RunState is the run record's status, the fallback status line.
 	RunState    string
 	CanvasLinks []canvasLink
-	// Diff is the run's Diff card, after the canvases; nil when the run
-	// has no source tree with a run branch and no code comment.
+	// Diff is the run's diff as a card of its own, for a run whose diff
+	// stage has no canvas yet; nil otherwise.
 	Diff *diffCardVM
 	// Provenance is the run's origin story, root first: the actor or run
 	// it descends from, then a step per hop down the spawn chain — by
@@ -234,6 +235,9 @@ type canvasLink struct {
 	Files    []canvasFileSummary
 	Lede     string
 	Comments commentCounts
+	// Diff is the run's diff, on the card of the stage that writes the
+	// run's code; nil elsewhere.
+	Diff *diffCardVM
 	// Current marks the ladder-last canvas that exists: the stage the run
 	// is at or just left.
 	Current bool
@@ -580,11 +584,11 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 		Workflow:    md.Workflow,
 		RunState:    md.Status,
 		CanvasLinks: s.canvasLinks(projectID, slug, now),
-		Diff:        s.diffCard(projectID, slug),
 		Traces:      s.gatherRunTraces(projectID, slug),
 		Inputs:      s.gatherRunInputs(projectID, slug, md),
 		Reaped:      reapedNotice(md, now),
 	}
+	s.attachDiff(&vm, projectID, slug)
 	row, hasRow := s.fillRunRow(&vm, projectID, slug)
 	vm.Provenance = s.gatherProvenance(projectID, slug)
 	vm.RunStatus = s.runStatusVM(projectID, slug)
@@ -771,7 +775,11 @@ func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 			if s.opts.CanvasGate != nil {
 				gate = s.opts.CanvasGate(stage, f.Name, string(f.Body))
 			}
-			link.Files = append(link.Files, canvasFileSummary{Name: f.Name, Gate: gate})
+			fileURL := link.URL
+			if f.Name != "" {
+				fileURL += "/" + url.PathEscape(f.Name)
+			}
+			link.Files = append(link.Files, canvasFileSummary{Name: f.Name, Gate: gate, URL: fileURL})
 			if link.Lede == "" {
 				link.Lede = canvasLede(string(f.Body))
 			}
@@ -788,6 +796,29 @@ func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 		out[len(out)-1].Current = true
 	}
 	return out
+}
+
+// attachDiff puts the run's diff on the card of the stage that writes
+// its code, counting code comments with that stage's; with no such card
+// the diff stands as a card of its own.
+func (s *Server) attachDiff(vm *runVM, projectID, slug string) {
+	card := s.diffCard(projectID, slug)
+	if card == nil {
+		return
+	}
+	stage := s.diffStage(projectID, slug)
+	for i := range vm.CanvasLinks {
+		l := &vm.CanvasLinks[i]
+		if l.Stage != stage {
+			continue
+		}
+		l.Diff = card
+		l.Comments.Total += card.Comments.Total
+		l.Comments.Held += card.Comments.Held
+		l.Comments.Waiting += card.Comments.Waiting
+		return
+	}
+	vm.Diff = card
 }
 
 // transcriptLinks returns the per-agent transcript links for a stage —

@@ -12,6 +12,8 @@ import (
 type canvasFileSummary struct {
 	Name string
 	Gate string
+	// URL is the file's own view.
+	URL string
 }
 
 // Label is the file's name as the card shows it: a file-form canvas is

@@ -46,7 +46,8 @@
   //   show(li)                   bring a comment's passage into view
   //   wide()                     align beside (true) or under (false)
   //   addLeft(outer)             the affordance's left offset
-  //   afterPlace()               redraw page furniture after placement
+  //   spanOf(address)            [first, last] elements a comment covers
+//   afterPlace()               redraw page furniture after placement
   function createRail(page) {
     const doc = root.document;
     const layout = page.layout;
@@ -200,12 +201,12 @@
       const li = e.target.closest && e.target.closest('#comment-rail .comment, .comment-slot .comment');
       if (!li || e.target.closest('button, textarea, form, a[href]:not([href^="#comment-"])')) return;
       if (root.getSelection && String(root.getSelection())) return; // selecting text in a card
-      page.show(li);
+      show(li);
     });
     layout.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || !e.target.classList || !e.target.classList.contains('comment')) return;
       e.preventDefault();
-      page.show(e.target);
+      show(e.target);
     });
 
     // ---- placement -----------------------------------------------------
@@ -234,6 +235,78 @@
       el.after(slot);
       return slot;
     }
+    // ---- brackets ------------------------------------------------------
+    // Each placed comment gets a thin bracket at the right edge of the
+    // lines it covers and, when the rail sits beside the content, an elbow
+    // from the bracket to its card. Held comments draw amber; the comment
+    // shown or hovered draws in the accent.
+    const svgNS = 'http://www.w3.org/2000/svg';
+    let overlay = null;
+    let shownId = '', hotId = '';
+    function linkState(li) {
+      let cls = 'comment-link';
+      if (li.classList.contains('is-held')) cls += ' is-held';
+      if (li.classList.contains('is-withdrawn')) cls += ' is-withdrawn';
+      if (li.dataset.id === shownId || li.dataset.id === hotId) cls += ' is-lit';
+      return cls;
+    }
+    function drawLinks(beside) {
+      if (!overlay) {
+        overlay = doc.createElementNS(svgNS, 'svg');
+        overlay.setAttribute('class', 'comment-links');
+        overlay.setAttribute('aria-hidden', 'true');
+        layout.prepend(overlay);
+      }
+      overlay.replaceChildren();
+      const body = page.body();
+      if (!body) return;
+      const outer = layout.getBoundingClientRect();
+      overlay.setAttribute('width', layout.offsetWidth);
+      overlay.setAttribute('height', layout.offsetHeight);
+      const right = body.getBoundingClientRect().right - outer.left;
+      const x = beside ? right + 8 : Math.min(right, layout.offsetWidth) - 4;
+      for (const li of doc.querySelectorAll('#comment-rail .comments > .comment, .comment-slot > .comment')) {
+        const a = page.addressOfComment(li);
+        const span = page.spanOf ? page.spanOf(a) : [page.elementFor(a), page.elementFor(a)];
+        const first = span[0], last = span[1] || span[0];
+        if (!first || !first.getClientRects().length) continue;
+        const r1 = first.getBoundingClientRect(), r2 = last.getBoundingClientRect();
+        const top = r1.top - outer.top + 2, bottom = Math.max(r1.bottom, r2.bottom) - outer.top - 2;
+        const g = doc.createElementNS(svgNS, 'g');
+        g.setAttribute('class', linkState(li));
+        g.dataset.id = li.dataset.id;
+        let d = 'M' + (x - 5) + ',' + top + 'H' + x + 'V' + bottom + 'H' + (x - 5);
+        if (beside && !li.closest('.comment-slot')) {
+          const c = li.getBoundingClientRect();
+          const cx = c.left - outer.left, cy = c.top - outer.top + 14;
+          const y0 = Math.min(Math.max(cy, top), bottom);
+          const xm = x + Math.max(6, (cx - x) / 2);
+          d += y0 === cy ? 'M' + x + ',' + cy + 'H' + cx : 'M' + x + ',' + y0 + 'H' + xm + 'V' + cy + 'H' + cx;
+        }
+        const path = doc.createElementNS(svgNS, 'path');
+        path.setAttribute('d', d);
+        g.appendChild(path);
+        overlay.appendChild(g);
+      }
+    }
+    function relight() {
+      if (!overlay) return;
+      for (const g of overlay.children) g.classList.toggle('is-lit', g.dataset.id === shownId || g.dataset.id === hotId);
+    }
+    layout.addEventListener('mouseover', e => {
+      const li = e.target.closest && e.target.closest('.comment');
+      const id = li ? li.dataset.id : '';
+      if (id !== hotId) { hotId = id; relight(); }
+    });
+    let shownTimer = 0;
+    function show(li) {
+      page.show(li);
+      shownId = li.dataset.id;
+      relight();
+      root.clearTimeout(shownTimer);
+      shownTimer = root.setTimeout(() => { shownId = ''; relight(); }, 4000);
+    }
+
     function place() {
       restore();
       const list = rail();
@@ -256,6 +329,7 @@
         if (boxAt) slotAfter(boxAt).appendChild(box);
         box.style.top = '';
         afterPlace();
+        drawLinks(false);
         return;
       }
       const origin = ol.getBoundingClientRect().top;
@@ -276,12 +350,15 @@
         box.style.top = Math.max(0, boxAt.getBoundingClientRect().top - asideTop) + 'px';
       } else box.style.top = '';
       afterPlace();
+      drawLinks(true);
     }
     async function refresh() {
       if (root.moeLive) await root.moeLive.refresh();
       else root.location.reload();
     }
     doc.addEventListener('moe:swapped', () => place());
+    // A collapsed or opened section moves everything below it.
+    layout.addEventListener('toggle', () => place(), true);
     // Text reflows on resize at any width, so cards follow it.
     let pending = 0;
     root.addEventListener('resize', () => {
@@ -311,7 +388,7 @@
         // A link to #comment-N (the run page's input list) shows that comment.
         if (root.location.hash) {
           const li = doc.getElementById(root.location.hash.slice(1));
-          if (li && li.classList.contains('comment')) { li.classList.add('is-target'); page.show(li); }
+          if (li && li.classList.contains('comment')) { li.classList.add('is-target'); show(li); }
         }
       },
     };

@@ -98,13 +98,15 @@ func newInputEntry(e input.Entry, at time.Time) inputEntryVM {
 
 // withComment links a comment entry to its block on the canvas page, or
 // a code comment to its row on the Diff page.
-func (vm inputEntryVM) withComment(projectID, slug string, e input.Entry) inputEntryVM {
+func (vm inputEntryVM) withComment(projectID, slug string, e input.Entry, diffURL func(projectID, slug string) string) inputEntryVM {
 	if e.Anchor == nil {
 		return vm
 	}
 	vm.CommentAt = e.Anchor.Address()
 	if e.Anchor.IsCode() {
-		vm.CommentURL = fmt.Sprintf("/run/%s/%s/diff#comment-%d", projectID, slug, e.ID)
+		if url := diffURL(projectID, slug); url != "" {
+			vm.CommentURL = fmt.Sprintf("%s#comment-%d", url, e.ID)
+		}
 		return vm
 	}
 	vm.CommentURL = fmt.Sprintf("/run/%s/%s/canvas/%s#comment-%d", projectID, slug, e.Anchor.Stage, e.ID)
@@ -144,7 +146,7 @@ func (s *Server) handleInputQueue(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, wt := range given {
-		row := newInputEntry(wt.Entry, wt.When).withComment(wt.Project, wt.Run, wt.Entry)
+		row := newInputEntry(wt.Entry, wt.When).withComment(wt.Project, wt.Run, wt.Entry, s.diffURL)
 		row.RunID, row.URL = wt.Project+"/"+wt.Run, "/run/"+wt.Project+"/"+wt.Run
 		vm.Given = append(vm.Given, row)
 	}
@@ -268,7 +270,7 @@ func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runIn
 		}
 	}
 	for _, e := range f.Notes {
-		vm.Entries = append(vm.Entries, newInputEntry(e, at[fmt.Sprintf("%s/%s#%d", projectID, slug, e.ID)]).withComment(projectID, slug, e))
+		vm.Entries = append(vm.Entries, newInputEntry(e, at[fmt.Sprintf("%s/%s#%d", projectID, slug, e.ID)]).withComment(projectID, slug, e, s.diffURL))
 		if e.Open() && vm.Form != nil {
 			vm.Form.Hint = e.AnswerHint()
 		}

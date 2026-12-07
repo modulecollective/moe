@@ -95,6 +95,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		RunSource: func(_, _ string) (rundiff.Source, error) {
 			return rundiff.Source{Branch: "moe/fix-it", Default: "main"}, nil
 		},
+		DiffStage: func(_, _ string) string { return "build" },
 	})
 
 	paths := []string{
@@ -105,7 +106,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		"/idea/new",                           // new_idea
 		"/run/alpha/fix-it",                   // run
 		"/run/alpha/fix-it/canvas/design",     // canvas
-		"/run/alpha/fix-it/diff",              // diff (no source tree)
+		"/run/alpha/fix-it/canvas/build/diff", // diff (no source tree)
 		"/run/alpha/my-idea/edit",             // edit_idea
 		"/run/alpha/fix-it/transcript/design", // transcript (empty state)
 		"/chore/alpha/readme-refresh",         // chore

@@ -57,6 +57,10 @@ type Workflow struct {
 	// retired maps a stage this workflow no longer runs to the stage
 	// that replaced it. See RetireStage.
 	retired map[string]string
+	// diffStage is the stage whose page carries the run's Diff tab: the
+	// stage that writes the run's code. Empty for a workflow with no
+	// source tree.
+	diffStage string
 }
 
 // StageGate is the optional canvas-aware check a stage can register
@@ -120,6 +124,18 @@ func (w *Workflow) RegisterStageFiles(stage string, files ...CanvasFile) {
 	}
 	w.stageFiles[stage] = append([]CanvasFile(nil), files...)
 }
+
+// SetDiffStage names the stage whose canvas page carries the run's Diff
+// tab, the one that writes the run's code.
+func (w *Workflow) SetDiffStage(stage string) {
+	if !slices.Contains(w.stageOrder, stage) {
+		panic("cli: diff stage is not a stage of " + w.Name + ": " + stage)
+	}
+	w.diffStage = stage
+}
+
+// DiffStage is the stage SetDiffStage named, empty when none.
+func (w *Workflow) DiffStage() string { return w.diffStage }
 
 // StageFiles returns a directory-form stage's declared canvases in
 // declaration order, or nil for a file-form stage.

@@ -119,10 +119,10 @@ func (s *Server) gatherComments(projectID, slug string, keep func(input.Anchor) 
 	return vm
 }
 
-// canvasComments is the canvas page's rail: the comments on one stage,
-// each marked changed when its quote no longer reads in the canvas as
-// checkout holds it.
-func (s *Server) canvasComments(projectID, slug, stage, checkout string) *commentsVM {
+// canvasComments is the canvas page's rail: the comments on one canvas
+// file of a stage, each marked changed when its quote no longer reads in
+// the canvas as checkout holds it.
+func (s *Server) canvasComments(projectID, slug, stage, file, checkout string) *commentsVM {
 	sources := map[string]string{}
 	if files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage); err == nil {
 		for _, cf := range files {
@@ -130,7 +130,7 @@ func (s *Server) canvasComments(projectID, slug, stage, checkout string) *commen
 		}
 	}
 	vm := s.gatherComments(projectID, slug,
-		func(a input.Anchor) bool { return a.Stage == stage },
+		func(a input.Anchor) bool { return a.Stage == stage && a.File == file },
 		func(c *commentVM, a input.Anchor) bool {
 			if src, ok := sources[a.File]; !ok || !quoteIn(a.Quote, src) {
 				c.Changed = true

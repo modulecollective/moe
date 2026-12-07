@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ type canvasVM struct {
 	Project  string
 	Slug     string
 	Stage    string
+	File     string        // the canvas file shown, empty for a file-form canvas
 	Body     template.HTML // rendered markdown (empty when no file)
 	ModTime  string        // relTime text, empty when no file
 	ModTitle string        // the exact modified time
@@ -29,18 +31,25 @@ type canvasVM struct {
 	Path     string        // absolute path; surfaced in the empty-state message
 	// Comments is the comment rail; nil leaves the page read-only.
 	Comments *commentsVM
+	// Tabs switches between a stage's views: one per canvas file of a
+	// directory-form stage, and Diff on the stage that writes the run's
+	// code. Nil when the stage has one view.
+	Tabs *stageTabsVM
 }
 
-// handleCanvas renders a single stage canvas at
-// GET /run/{project}/{slug}/canvas/{stage}. The checkout comes from
-// Options.CanvasCheckout, which closes over the bureaucracy root and
-// validates project → run → workflow → stage (mirrors
-// `moe sdlc cat`). A missing canvas file is a 200 with an empty
-// state, not a 404 — a stale bookmark shouldn't punish the reader.
+// handleCanvas renders a stage canvas at
+// GET /run/{project}/{slug}/canvas/{stage}, and one file of a
+// directory-form stage at …/canvas/{stage}/{file}. The bare route of a
+// directory-form stage redirects to its first file, so each file has one
+// address. The checkout comes from Options.CanvasCheckout, which closes
+// over the bureaucracy root and validates project → run → workflow →
+// stage (mirrors `moe sdlc cat`). A missing canvas file is a 200 with an
+// empty state, not a 404 — a stale bookmark shouldn't punish the reader.
 func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	stage := r.PathValue("stage")
+	file := r.PathValue("file")
 
 	if s.opts.CanvasCheckout == nil {
 		http.Error(w, "canvas not configured (Options.CanvasCheckout is nil)", http.StatusInternalServerError)
@@ -51,16 +60,34 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "canvas: "+err.Error(), http.StatusNotFound)
 		return
 	}
+	names := s.canvasNames(checkout, projectID, slug, stage)
+	switch {
+	case file == "" && len(names) > 0:
+		target := "/run/" + projectID + "/" + slug + "/canvas/" + stage + "/" + url.PathEscape(names[0])
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusFound)
+		return
+	case file != "" && !slices.Contains(names, file):
+		http.Error(w, fmt.Sprintf("canvas: %s has no canvas file %q", stage, file), http.StatusNotFound)
+		return
+	}
 
 	vm := canvasVM{
 		Project: projectID,
 		Slug:    slug,
 		Stage:   stage,
+		File:    file,
 		Path:    filepath.Join(checkout, run.ContentPath(projectID, slug, stage)),
+		Tabs:    s.stageTabs(projectID, slug, stage, file, names),
+	}
+	if file != "" {
+		vm.Path = filepath.Join(checkout, run.ContentFilePath(projectID, slug, stage, file))
 	}
 	refs := s.canvasReferenceResolver(projectID)
-	vm.Comments = s.canvasComments(projectID, slug, stage, checkout)
-	body, mod, err := readCanvas(checkout, projectID, slug, stage, s.canvasFiles(projectID, slug, stage), refs)
+	vm.Comments = s.canvasComments(projectID, slug, stage, file, checkout)
+	body, mod, err := readCanvas(checkout, projectID, slug, stage, file, refs)
 	if err == nil && stage == dash.IntentDocID {
 		body, mod, err = withIntentStatus(checkout, projectID, slug, body, mod, refs)
 	}
@@ -82,7 +109,11 @@ func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 }
 
 func canvasMeta(vm canvasVM) pageMeta {
-	return pageMeta{Title: sentence(vm.Stage), Current: "project:" + vm.Project, Crumbs: []crumb{
+	title := sentence(vm.Stage)
+	if vm.File != "" {
+		title += " · " + run.CanvasLabel(vm.File)
+	}
+	return pageMeta{Title: title, Current: "project:" + vm.Project, Crumbs: []crumb{
 		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
 		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, {Label: vm.Stage},
 	}}
@@ -96,69 +127,51 @@ func (s *Server) canvasFiles(projectID, slug, stage string) []string {
 	return s.opts.CanvasFiles(projectID, slug, stage)
 }
 
-// readCanvas reads a stage's canvases beneath checkout and renders
-// their markdown. The read goes through run.ReadCanvasFiles, which
-// confines every component to the checkout and refuses links and
-// special files, and which decides the layout (content.md or
-// content/). refs is a resolver from canvasReferenceResolver; a caller
-// rendering several canvases into one page builds it once, since it
-// caches run lookups.
-//
-// A file-form canvas renders exactly as it always has. A
-// directory-form stage renders each file under its own label (Code,
-// Test, …), declared files first in declaration order, then any extra
-// Markdown file the agent added; a declared file not yet written shows
-// a labelled missing state instead of vanishing. Nothing on disk at all
-// returns an fs.ErrNotExist error so callers keep their empty state.
-// modTime is the newest file's.
+// canvasNames is a directory-form stage's canvas files, each its own view:
+// the declared ones first in declaration order, then any extra Markdown
+// file the agent added. Nil for a file-form stage. A read that fails
+// leaves the declared names, so the failing file's own view reports it.
+func (s *Server) canvasNames(checkout, projectID, slug, stage string) []string {
+	names := append([]string(nil), s.canvasFiles(projectID, slug, stage)...)
+	files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
+	if err != nil {
+		return names
+	}
+	for _, f := range files {
+		if f.Name != "" && !slices.Contains(names, f.Name) {
+			names = append(names, f.Name)
+		}
+	}
+	return names
+}
+
+// readCanvas reads one canvas beneath checkout and renders its markdown:
+// the file-form canvas when file is empty, else that file of a
+// directory-form stage. The read goes through run.ReadCanvasFiles, which
+// confines every component to the checkout and refuses links and special
+// files. A canvas not on disk returns an fs.ErrNotExist error so callers
+// keep their empty state. refs is a resolver from canvasReferenceResolver.
 //
 // A canvas is a run document, not part of the wiki/twin link graph, so
 // it has no relative-link routes to resolve (nil route resolver: any
 // relative link renders with its source target untouched).
 //
-// Each block carries its source lines (md.RenderAnchored) and each file
+// Each block carries its source lines (md.RenderAnchored) and the file
 // its name as data-canvas-file ("" for a file-form canvas), which is the
 // address a comment is written against.
-func readCanvas(checkout, projectID, slug, stage string, declared []string, refs func(md.Reference) string) (template.HTML, time.Time, error) {
+func readCanvas(checkout, projectID, slug, stage, file string, refs func(md.Reference) string) (template.HTML, time.Time, error) {
 	files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	renderFile := func(body []byte) string {
-		return md.RenderAnchored(string(body), nil, refs)
-	}
-	if len(files) == 1 && files[0].Name == "" {
-		return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"\">\n" + renderFile(files[0].Body) + "</div>\n"), files[0].ModTime, nil
-	}
-	byName := map[string]run.CanvasFile{}
 	for _, f := range files {
-		byName[f.Name] = f
-	}
-	names := append([]string(nil), declared...)
-	for _, f := range files {
-		if !slices.Contains(names, f.Name) {
-			names = append(names, f.Name)
-		}
-	}
-	var b strings.Builder
-	var mod time.Time
-	for _, name := range names {
-		label := template.HTMLEscapeString(run.CanvasLabel(name))
-		file := template.HTMLEscapeString("content/" + name)
-		attr := fmt.Sprintf(" data-canvas-file=\"%s\"", template.HTMLEscapeString(name))
-		fmt.Fprintf(&b, "<section class=\"canvas-file\"%s>\n<h2 class=\"canvas-file-label\">%s <span class=\"meta\">%s</span></h2>\n", attr, label, file)
-		f, ok := byName[name]
-		if !ok {
-			fmt.Fprintf(&b, "<p class=\"meta\">no %s yet</p>\n</section>\n", file)
+		if f.Name != file {
 			continue
 		}
-		if f.ModTime.After(mod) {
-			mod = f.ModTime
-		}
-		b.WriteString(renderFile(f.Body))
-		b.WriteString("\n</section>\n")
+		attr := template.HTMLEscapeString(f.Name)
+		return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"" + attr + "\">\n" + md.RenderAnchored(string(f.Body), nil, refs) + "</div>\n"), f.ModTime, nil
 	}
-	return template.HTML(b.String()), mod, nil
+	return "", time.Time{}, fmt.Errorf("canvas %s %q: %w", stage, file, fs.ErrNotExist)
 }
 
 // withIntentStatus joins an intent's status.md to its rendered canvas.

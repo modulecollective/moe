@@ -2,7 +2,8 @@
 <header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Diff</h1>
   {{template "diff_status" .}}
   <p class="diff-moved" id="diff-moved" role="status" hidden>The diff has changed. <button class="btn small" type="button" data-diff-refresh>Refresh</button></p></div>
-  {{if not .State}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div></header>
+  {{if not .State}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div>
+  {{with .Tabs}}{{template "stage_tabs" .}}{{end}}</header>
 {{if eq .State "notree"}}<p class="empty">{{.Reason}}{{with .PRURL}} The PR is the record: <a href="{{.}}">{{.}}</a>.{{end}}</p>
 {{with .Comments}}{{if .Away}}<section class="diff-orphans" aria-label="Code comments"><div class="section-head"><h2>Code comments</h2></div>{{template "comment_rail" .}}</section>{{end}}{{end}}
 {{else if eq .State "empty"}}<p class="empty">No changes yet on <code>{{.Branch}}</code>.</p>
