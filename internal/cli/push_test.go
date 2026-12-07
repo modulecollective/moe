@@ -369,6 +369,9 @@ fi
 	if got := f.originHead(); got == divergentSHA {
 		t.Fatalf("origin/main should have advanced past the divergent commit, still at %s", got)
 	}
+	// The retry's push replaced the first attempt's pins with the rebased
+	// head and the base it was rebased onto.
+	f.assertReviewPins(divergentSHA, f.originHead())
 }
 
 // TestPushDoesNotRetryWhenFFFailsWithoutAdvance: an ff-push that's
