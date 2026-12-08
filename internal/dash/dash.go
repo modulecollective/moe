@@ -130,7 +130,7 @@ type Row struct {
 	Control string
 	// StageBlocked is supplied by workflow observation, after live suppression.
 	StageBlocked bool
-	QuotaWait    QuotaWait
+	QuotaWait    QuotaWait `json:"-"`
 	// Driver, LiveStage and Stopped are supplied by the same observation:
 	// who runs the live turn ("operator" or "serve"), the stage its owner
 	// reports running, and that an in-progress run has no live owner.
