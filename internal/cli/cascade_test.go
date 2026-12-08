@@ -6,11 +6,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/push"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 // TestRenderCascadeSummaryShapes pins the four summary shapes the
@@ -904,9 +909,24 @@ func TestPromptPushNextStageBangStageIsNoOp(t *testing.T) {
 // TestPromptPushNextStageShowsBangBangLegend: the push prompt
 // legend mentions `!!` / `!!!` for sdlc workflows.
 func TestPromptPushNextStageShowsBangBangLegend(t *testing.T) {
-	next := &command{Name: "push", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+	out := declinePushPrompt(t, t.TempDir(), md)
+	// The route in parentheses is what `!!` will actually do — the
+	// project default, since the bangs carry no flag. A tempdir root has
+	// no project.json, which reads as the pr default.
+	if !strings.Contains(out, "!! = ship this run (pr)") {
+		t.Fatalf("expected !! legend at push gate, got: %q", out)
+	}
+}
 
+// declinePushPrompt drives the production push prompt with "n" on stdin
+// and returns what it printed.
+func declinePushPrompt(t *testing.T, root string, md *run.Metadata) string {
+	t.Helper()
+	next := &command{Name: "push", Run: func(_ []string, _, _ io.Writer) int {
+		t.Fatal("declined push prompt dispatched push")
+		return 1
+	}}
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -921,14 +941,173 @@ func TestPromptPushNextStageShowsBangBangLegend(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptPushNextStage(next, nil, nil, t.TempDir(), md, "moe sdlc push tele fix-it", &stdout, &stderr); code != 0 {
-		t.Fatalf("push prompt exit=%d", code)
+	if code := promptPushNextStage(next, nil, nil, root, md, "moe sdlc push tele fix-it", &stdout, &stderr); code != 0 {
+		t.Fatalf("push prompt exit=%d stderr=%q", code, stderr.String())
 	}
-	// The route in parentheses is what `!!` will actually do — the
-	// project default, since the bangs carry no flag. A tempdir root has
-	// no project.json, which reads as the pr default.
-	if !strings.Contains(stdout.String(), "!! = ship this run (pr)") {
-		t.Fatalf("expected !! legend at push gate, got: %q", stdout.String())
+	return stdout.String()
+}
+
+// bangLegendLine is the printed `!!` legend line, trimmed.
+func bangLegendLine(t *testing.T, out string) string {
+	t.Helper()
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "!! = ship this run") {
+			return strings.TrimSpace(line)
+		}
+	}
+	t.Fatalf("no !! legend in push prompt output: %q", out)
+	return ""
+}
+
+// recordingGH puts a gh on PATH that appends its argv to a file and
+// fails, and returns that file's path.
+func recordingGH(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell shim gh fake only works on unix-y OSes")
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "gh.log")
+	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+// TestPromptPushNextStageBangRoute: the `!!` legend names where a ship
+// is aimed from the same local state push admission pins on. A pushed
+// run with a recorded PR goes to that PR whatever the project's ship
+// setting, and the label is read without reaching GitHub.
+func TestPromptPushNextStageBangRoute(t *testing.T) {
+	const url = "https://example.com/pr/42"
+	mergeProject := func(t *testing.T, root string) {
+		t.Helper()
+		writeProjectMetadata(t, root, &project.Metadata{ID: "tele", Ship: string(project.ShipMerge), Remote: "https://example.com/tele.git"})
+		if got := project.ReadShip(root, "tele"); got != project.ShipMerge {
+			t.Fatalf("fixture project ship = %q, want merge", got)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		seed func(t *testing.T) (string, *run.Metadata)
+		want string
+	}{
+		{
+			name: "pushed with recorded PR on a merge project",
+			seed: func(t *testing.T) (string, *run.Metadata) {
+				root := newMoeHome(t)
+				seedPushedPR(t, root)
+				mergeProject(t, root)
+				return root, &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusPushed}
+			},
+			want: "!! = ship this run (update recorded PR " + url + ")",
+		},
+		{
+			name: "in progress on a merge project",
+			seed: func(t *testing.T) (string, *run.Metadata) {
+				root := newMoeHome(t)
+				trailerstest.SeedRun(t, root, "tele", "fix-it", "sdlc", run.StatusInProgress)
+				mergeProject(t, root)
+				return root, &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
+			},
+			want: "!! = ship this run (merge)",
+		},
+		{
+			name: "pushed without a recorded PR on a merge project",
+			seed: func(t *testing.T) (string, *run.Metadata) {
+				root := newMoeHome(t)
+				trailerstest.SeedRun(t, root, "tele", "fix-it", "sdlc", run.StatusPushed)
+				mergeProject(t, root)
+				return root, &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusPushed}
+			},
+			want: "!! = ship this run (merge)",
+		},
+		{
+			name: "pushed with an unreadable journal",
+			seed: func(t *testing.T) (string, *run.Metadata) {
+				// A plain directory, not a Git repository: the journal
+				// index read fails, as it does for admission. The project
+				// still reads as merge, so a fallback to the setting shows.
+				root := t.TempDir()
+				mergeProject(t, root)
+				if _, err := run.BuildJournalIndex(root); err == nil {
+					t.Fatal("BuildJournalIndex on a non-repository succeeded; pick another unreadable root")
+				}
+				return root, &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusPushed}
+			},
+			want: "!! = ship this run",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ghLog := recordingGH(t)
+			root, md := tc.seed(t)
+			out := declinePushPrompt(t, root, md)
+			if got := bangLegendLine(t, out); got != tc.want {
+				t.Fatalf("!! legend = %q, want %q\nfull output: %q", got, tc.want, out)
+			}
+			if b, err := os.ReadFile(ghLog); err == nil || !os.IsNotExist(err) {
+				t.Fatalf("push prompt reached gh before the operator answered: %q (err=%v)", b, err)
+			}
+		})
+	}
+}
+
+// TestPromptPushBangRouteMatchesAdmission: on a merge project whose run
+// already has a recorded PR, the push prompt names that PR, and `!!`
+// through the real cascade push updates it and leaves main where it was.
+func TestPromptPushBangRouteMatchesAdmission(t *testing.T) {
+	f := routeFixture(t, "merge")
+	f.writeReviewGate(readyPushReview)
+	ref := f.projectID + "/" + f.runID
+	const url = "https://github.com/owner/repo/pull/99"
+	if out, errs, code := f.runInRoot("sdlc", "push", "--pr", ref); code != 0 {
+		t.Fatalf("record initial PR: exit=%d stdout=%q stderr=%q", code, out, errs)
+	}
+	md := f.reloadRun()
+	if md.Status != run.StatusPushed || push.TrailerValue(f.root, f.projectID, f.runID, "MoE-PR") != url {
+		t.Fatalf("fixture is not a pushed run with a recorded PR: status=%s", md.Status)
+	}
+	mainBefore := f.originHead()
+	newTip := gittest.WriteAndCommit(t, f.clonePath, "feature.txt", "followup\n", "Update feature")
+	fakeGhExistingPR(t, url)
+	md = f.reloadRun()
+
+	next := &command{Name: "push", Run: func(_ []string, _, _ io.Writer) int {
+		t.Fatal("!! dispatched through command.Run")
+		return 1
+	}}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err := io.WriteString(w, "!!\n"); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	oldStdin := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() { os.Stdin = oldStdin })
+
+	var stdout, stderr bytes.Buffer
+	code := promptPushNextStage(next, nil, nil, f.root, md, "moe sdlc push "+ref, &stdout, &stderr)
+	t.Logf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout.String(), stderr.String())
+	if got, want := bangLegendLine(t, stdout.String()), "!! = ship this run (update recorded PR "+url+")"; got != want {
+		t.Fatalf("!! legend = %q, want %q", got, want)
+	}
+	if code != 0 {
+		t.Fatalf("!! ship exit=%d", code)
+	}
+	if !strings.Contains(stdout.String(), "existing PR: "+url) {
+		t.Fatalf("!! did not update the recorded PR: %q", stdout.String())
+	}
+	if f.originHead() != mainBefore || gittest.Output(t, f.origin, "rev-parse", f.branch) != newTip {
+		t.Fatal("!! should publish the run branch to the PR and leave main unmoved")
+	}
+	if f.reloadRun().Status != run.StatusPushed {
+		t.Fatalf("run status = %s, want pushed", f.reloadRun().Status)
 	}
 }
 

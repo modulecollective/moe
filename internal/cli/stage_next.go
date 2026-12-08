@@ -10,6 +10,7 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runsock"
 )
 
@@ -704,7 +705,7 @@ func promptPushNextStage(next *command, back []*command, scuttle *command, root 
 	extra := ""
 	if md.Workflow == "sdlc" {
 		// Name the standing route before the operator types a bang.
-		extra = fmt.Sprintf("  !! = ship this run (%s)", project.ReadShip(root, md.Project))
+		extra = "  !! = ship this run" + bangShipRoute(root, md)
 	}
 	sig, stopSig := installSigint()
 	defer stopSig()
@@ -1552,6 +1553,25 @@ func staleDecision(root string, md *run.Metadata, out io.Writer) bool {
 		return true
 	}
 	return false
+}
+
+// bangShipRoute is the push prompt's parenthetical for `!!`: where the
+// ship goes, read from the same local state push admission pins on and
+// from nothing remote. A pushed run with a recorded PR ships only to
+// that PR, whatever the project's setting; admission still checks the
+// PR is open after the operator answers. When the journal index cannot
+// be read, admission fails the ship, so the label names no route.
+func bangShipRoute(root string, md *run.Metadata) string {
+	if md.Status == run.StatusPushed {
+		idx, err := run.BuildJournalIndex(root)
+		if err != nil {
+			return ""
+		}
+		if runcontrol.HasPushedPR(md, idx) {
+			return " (update recorded PR " + idx.PRURL[md.Project+"/"+md.ID] + ")"
+		}
+	}
+	return " (" + string(project.ReadShip(root, md.Project)) + ")"
 }
 
 // readStageDecision prints a chain prompt and reads one answer. An
