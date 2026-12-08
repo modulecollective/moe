@@ -22,9 +22,7 @@ var tips = map[string]string{
 	"pr":    "Finished runs open a pull request and wait for it to merge.",
 	"merge": "Finished runs merge straight into the default branch.",
 
-	// The Board's Backlog rows and Docket entries; the run page's slot uses
-	// the same words.
-	"docket":   docketTip,
+	// The Board's Docket entries; the run page's slot uses the same words.
 	"undocket": undocketTip,
 
 	// Operator input; the input box renders in two templates.

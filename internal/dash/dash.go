@@ -85,11 +85,7 @@ const CompletedCap = 5
 const CompletedStep = 25
 
 // CompletedCutoff returns the number of leading completed rows to render.
-// A negative cap means unlimited.
 func CompletedCutoff(n, cap int) int {
-	if cap < 0 {
-		return n
-	}
 	return min(n, cap)
 }
 

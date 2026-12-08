@@ -40,7 +40,6 @@
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --r-sm: 6px;
   --r-md: 10px;
-  --r-lg: 18px;
   --r-pill: 999px;
   --prose: 46rem;
   --shadow: 0 2px 10px rgb(0 0 0 / .08);
@@ -129,7 +128,6 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
   margin: 0 0 .2rem; padding: 0 .55rem; font-size: .72rem; font-weight: 600;
   letter-spacing: .07em; text-transform: uppercase; color: var(--muted);
 }
-.nav-section h2 a { color: inherit; }
 .nav-section .nav-item { font-size: .86rem; }
 .nav-recents .nav-item .label { font-family: var(--mono); font-size: .8rem; }
 .nav-empty { padding: .2rem .55rem; color: var(--muted); font-size: .82rem; }
@@ -238,7 +236,7 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 .slot { position: relative; }
 .slot-reason { display: none; position: absolute; z-index: 25; top: calc(100% + .3rem); right: 0; width: max-content; max-width: 16rem;
   background: var(--fg); color: var(--bg); font-size: .78rem; padding: .35rem .55rem; border-radius: var(--r-sm); white-space: normal; }
-.slot:focus-within .slot-reason, .slot.show-reason .slot-reason { display: block; }
+.slot:focus-within .slot-reason { display: block; }
 details.slot > summary { list-style: none; }
 details.slot > summary::-webkit-details-marker { display: none; }
 details.slot > summary::after { content: ""; width: .4rem; height: .4rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translateY(-2px); margin-left: .15rem; }
@@ -320,7 +318,6 @@ section { margin-top: 1.75rem; }
 .rows-stacked code { font-size: .92em; }
 .badge { display: inline-flex; align-items: center; gap: .3rem; font-size: .72rem; font-weight: 600; padding: .1rem .45rem; border-radius: var(--r-pill); background: var(--hover); color: var(--muted); white-space: nowrap; }
 .badge-fail { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
-.badge-live { color: var(--live); background: color-mix(in srgb, var(--live) 14%, transparent); }
 .badge-agent { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .badge-mark { color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); font-weight: 500; }
 .empty { color: var(--muted); margin: .4rem 0 0; font-size: .9rem; }
@@ -402,10 +399,6 @@ form.stack button[type=submit] { justify-self: start; }
 .plain-list > li { display: flex; flex-wrap: wrap; gap: .25rem .7rem; align-items: baseline; padding: .45rem 0; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: .9rem; }
 .plain-list > li:last-child { border-bottom: 0; }
 .plain-list .slug { color: var(--fg); font-size: .85rem; }
-.plain-list .prose-note { color: var(--fg); white-space: pre-wrap; flex-basis: 100%; }
-/* A run's question, under the operator's text in weight: small, muted, labelled. */
-.plain-list .input-asked { flex-basis: 100%; color: var(--muted); font-size: .8rem; white-space: pre-wrap; }
-.plain-list .input-asked.input-open { color: var(--fg); font-size: .9rem; }
 .input-hint { margin: -.2rem 0 0; color: var(--muted); font-size: .82rem; }
 .rows-stacked .input-asked { font-size: .8rem; white-space: pre-wrap; }
 .rows-stacked .input-sent { color: var(--fg); white-space: pre-wrap; }
@@ -511,7 +504,6 @@ form.stack button[type=submit] { justify-self: start; }
    each file chip, and the diff chip, opens its own view. */
 a.canvas-card-file { text-decoration: none; padding: .05rem .4rem; margin: -.05rem -.1rem; border-radius: var(--r-sm); }
 a.canvas-card-file:hover { background: var(--hover); }
-a.canvas-card-file .mono { color: var(--accent); }
 .canvas-card.is-current { border-color: color-mix(in srgb, var(--accent) 40%, var(--hairline)); }
 .canvas-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; }
 .canvas-card-head .stage { font-weight: 600; }
@@ -520,7 +512,6 @@ a.canvas-card-file .mono { color: var(--accent); }
 /* A stage's views: its canvas files, and Diff where the run's code is. */
 .stage-tabs { display: flex; flex-wrap: wrap; gap: .2rem; margin-top: .7rem; border-bottom: 1px solid var(--hairline); }
 .stage-tab { padding: .35rem .8rem; margin-bottom: -1px; border: 1px solid transparent; border-radius: var(--r-sm) var(--r-sm) 0 0; color: var(--muted); text-decoration: none; font-size: .9rem; }
-.stage-tab .mono { font-size: .75rem; opacity: .8; }
 .stage-tab .n { margin-left: .4rem; padding: 0 .4rem; border-radius: var(--r-pill); background: var(--hover); color: var(--muted); font-size: .72rem; font-variant-numeric: tabular-nums; }
 .stage-tab:hover { color: var(--fg); background: var(--hover); }
 .stage-tab.is-current { color: var(--fg); font-weight: 600; border-color: var(--hairline); border-bottom-color: var(--bg); background: var(--bg); }

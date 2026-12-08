@@ -39,7 +39,7 @@
       </div>
     </li>{{end}}
   </ul>{{end}}
-  {{if .Entries}}<ol class="rows docket-rows" data-hash="{{.Hash}}">{{range .Entries}}
+  {{if .Entries}}<ol class="rows docket-rows">{{range .Entries}}
     <li class="row docket-row" draggable="true" data-ref="{{.Ref}}">
       <span class="docket-pos">{{.Pos}}</span>
       <div class="docket-main">
