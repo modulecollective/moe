@@ -103,14 +103,6 @@ type Metadata struct {
 	// empty on every other path. omitempty keeps pre-existing run.json
 	// bodies unchanged.
 	ReopenOf string `json:"reopen_of,omitempty"`
-	// PromoteTo is a retired idea tag, the machine's old licence to
-	// promote an idea. Read so old records load; nothing writes or acts
-	// on it — the docket is the one licence.
-	PromoteTo string `json:"promote_to,omitempty"`
-	// DesignOnly is a retired bound of one headless design turn. Read so
-	// old records load; nothing writes or acts on it — a docket entry's
-	// to:design is the bound now.
-	DesignOnly bool `json:"design_only,omitempty"`
 	// Intent, when non-empty, names the open intent this run serves, as
 	// "<project>/<slug>". One per run. Review writes it through its
 	// gate's `serves` key and a later review may change it; idea

@@ -467,29 +467,18 @@ func TestDocketRideAppendsAndRidesADueChore(t *testing.T) {
 	}
 }
 
-// With an empty docket nothing starts: not parked sdlc runs, open ideas,
-// or legacy runs and ideas carrying promote_to and design_only.
+// With an empty docket nothing starts: not parked sdlc runs or open
+// ideas.
 func TestEmptyDocketStartsNothing(t *testing.T) {
 	root, stages, _ := kickFixture(t)
 	groomFixture(t, root, "parked")
 	seedIdea(t, root, "moe", "open-idea")
-	seedIdea(t, root, "moe", "legacy-idea")
-	legacy := mustLoad(t, root, "moe", "legacy-idea")
-	legacy.PromoteTo, legacy.DesignOnly = "sdlc", true
-	if err := run.Save(root, legacy); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, root, "add", "-A")
-	gittest.Run(t, root, "commit", "-m", "legacy tag")
 	g := newHeartbeatGate(root)
 	if ids := dueProjects(t, g); len(ids) != 0 {
 		t.Fatalf("an empty docket offered %v", ids)
 	}
 	if code := docketRide(root, io.Discard, io.Discard); code != 0 || len(*stages) != 0 {
 		t.Fatalf("ride on an empty docket: exit %d, stages %v", code, kickStages(*stages))
-	}
-	if md := mustLoad(t, root, "moe", "legacy-idea"); md.Status != run.StatusInProgress {
-		t.Fatalf("legacy idea touched: %+v", md)
 	}
 	// One entry makes the same tick offer the ride. A docketed project's
 	// default branch is read, so the gh behind that read is a fake.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -190,33 +191,53 @@ func TestNewPersistsReopenOf(t *testing.T) {
 	}
 }
 
-// TestLegacyPromoteToLoadsInert: a run.json written while ideas carried a
-// workflow tag still loads; the field is read and nothing acts on it.
-func TestLegacyPromoteToLoadsInert(t *testing.T) {
+// TestRetiredRecordShapeLoads: a committed run.json carrying every field
+// a retired reader used to act on — spawn lineage, an intent's closed_by,
+// an idea's promote_to and design_only, a document's single legacy
+// session — and the promoted status still loads, lists and reads as
+// terminal. Nothing else about the shape is promised.
+func TestRetiredRecordShapeLoads(t *testing.T) {
 	root := newTestRoot(t)
 	seedProject(t, root, "tele")
-	md, err := New(root, "tele", Options{Workflow: "idea", ID: "cleanup-foo"})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	path := filepath.Join(root, Dir("tele", md.ID), "run.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
+	dir := filepath.Join(root, Dir("tele", "old-idea"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "promote_to") || strings.Contains(string(raw), "design_only") {
-		t.Fatalf("a new run.json carries a retired field:\n%s", raw)
-	}
-	legacy := strings.Replace(string(raw), "{", `{"promote_to": "sdlc", "design_only": true,`, 1)
-	if err := os.WriteFile(path, []byte(legacy), 0o644); err != nil {
+	legacy := `{
+  "id": "old-idea",
+  "project": "tele",
+  "status": "promoted",
+  "workflow": "idea",
+  "created": "2026-07-01",
+  "spawned_by": "_cabinet/pulse-1",
+  "closed_by": "_cabinet/pulse-2",
+  "promote_to": "sdlc",
+  "design_only": true,
+  "documents": {"idea": {"session": "0b6d3c1e-58d2-4b5e-9d0a-6f1e2a3b4c5d"}}
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "run.json"), []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := Load(root, "tele", md.ID)
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "an old record")
+
+	md, err := Load(root, "tele", "old-idea")
 	if err != nil {
-		t.Fatalf("Load legacy: %v", err)
+		t.Fatalf("Load: %v", err)
 	}
-	if loaded.PromoteTo != "sdlc" || !loaded.DesignOnly {
-		t.Fatalf("legacy fields not read back: %+v", loaded)
+	if md.Status != StatusPromoted || !IsTerminal(md.Status) {
+		t.Fatalf("status = %q, want promoted and terminal", md.Status)
+	}
+	if _, err := LoadCommitted(root, "tele", "old-idea"); err != nil {
+		t.Fatalf("LoadCommitted: %v", err)
+	}
+	mds, err := Scan(root)
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	if !slices.ContainsFunc(mds, func(m *Metadata) bool { return m.Project == "tele" && m.ID == "old-idea" }) {
+		t.Fatalf("Scan = %+v, want the old record listed", mds)
 	}
 }
 

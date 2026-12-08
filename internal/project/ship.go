@@ -10,10 +10,8 @@ import (
 // The per-project ship setting: the operator's standing answer to "how
 // does a finished run land here".
 //
-// Orthogonal to mode. Mode caps what the clock may *start*; ship picks
-// how a finished run *lands*, whoever started it. A paused project the
-// operator cascades by hand still ships by its ship setting; an auto
-// project's heartbeat rides follow the same ship setting.
+// Ship picks how a finished run *lands*, whoever started it: an
+// operator's cascade and a heartbeat ride follow the same setting.
 //
 // New registrations explicitly store merge in project.json. Existing
 // settings stay unchanged: an absent field still means pr, and setting

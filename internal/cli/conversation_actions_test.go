@@ -163,7 +163,7 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 			}
 			if kind == "open_run" {
 				md, err := run.Load(root, "tele", "original")
-				if err != nil || md.PromoteTo != "" || md.DesignOnly {
+				if err != nil {
 					t.Fatalf("creation implied execution: %+v %v", md, err)
 				}
 				assertParkedDoor(t, root, "tele", "original")
@@ -200,7 +200,7 @@ func TestConversationOpenRunScopeAndExactQuestionGuards(t *testing.T) {
 			t.Fatalf("open_run: %+v %v", result, err)
 		}
 		md, err := run.Load(root, "tele", scope)
-		if err != nil || md.PromoteTo != "" || md.DesignOnly {
+		if err != nil {
 			t.Fatalf("wrong scope: %+v %v", md, err)
 		}
 		assertParkedDoor(t, root, "tele", scope)

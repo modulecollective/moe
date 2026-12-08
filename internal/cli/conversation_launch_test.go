@@ -471,7 +471,7 @@ func TestConversationStartCreationAndParkedRunDoNotExecute(t *testing.T) {
 				t.Fatalf("start: %+v", result)
 			}
 			md, err := run.Load(root, "tele", strings.TrimPrefix(result.Reference, "tele/"))
-			if err != nil || md.Agent != "" || md.DesignOnly || len(md.Documents) != 0 {
+			if err != nil || md.Agent != "" || len(md.Documents) != 0 {
 				t.Fatalf("creation bound agent or executed: %+v %v", md, err)
 			}
 			head := gittest.HeadSHA(t, root)

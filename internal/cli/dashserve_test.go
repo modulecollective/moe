@@ -11,7 +11,6 @@ import (
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/overrides"
-	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/serve"
 )
@@ -164,24 +163,6 @@ func TestDashSurvivesATruncatedStateFile(t *testing.T) {
 	}
 	if tail := serveCluster(t, root, now); tail != "" {
 		t.Errorf("banner tail = %q for an unreadable state file, want nothing", tail)
-	}
-}
-
-// TestDashBannerIgnoresALegacyMode: a project.json still carrying the
-// retired mode adds nothing to the banner.
-func TestDashBannerIgnoresALegacyMode(t *testing.T) {
-	root := t.TempDir()
-	now := time.Now()
-	writeServeState(t, root, serve.ActivitySnapshot{
-		Pid: os.Getpid(), Armed: true,
-		Started:  now.Add(-4 * time.Minute),
-		NextTick: now.Add(12 * time.Minute),
-	})
-	writeProjectMetadata(t, root, &project.Metadata{
-		ID: "alpha", Mode: "paused", Remote: "x", DefaultBranch: "main"})
-
-	if got, want := serveCluster(t, root, now), "serve armed · up 4m · next 12m"; got != want {
-		t.Errorf("banner tail = %q, want %q", got, want)
 	}
 }
 

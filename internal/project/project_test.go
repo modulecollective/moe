@@ -400,15 +400,18 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 // List skips it and Load refuses it.
 func TestRetiredRootAndModeStayHarmless(t *testing.T) {
 	root := t.TempDir()
-	if err := writeJSON(filepath.Join(root, Dir("alpha"), "project.json"), &Metadata{ID: "alpha", Remote: "git@example.com:a.git", Mode: "paused"}); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, Dir("alpha")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, Dir("alpha"), "project.json"), []byte(`{"id":"alpha","mode":"paused","remote":"git@example.com:a.git"}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeJSON(filepath.Join(root, "projects", "_cabinet", "project.json"), &Metadata{ID: "_cabinet"}); err != nil {
 		t.Fatal(err)
 	}
 	md, err := Load(root, "alpha")
-	if err != nil || md.Mode != "paused" {
-		t.Fatalf("Load(alpha) = %+v, %v; want the retired mode read back", md, err)
+	if err != nil || md.ID != "alpha" {
+		t.Fatalf("Load(alpha) = %+v, %v; want the project despite the retired mode", md, err)
 	}
 	mds, warns, err := List(root)
 	if err != nil {

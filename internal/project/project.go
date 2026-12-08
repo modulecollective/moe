@@ -34,10 +34,6 @@ import (
 // field. One name, derived from the URL, used everywhere.
 type Metadata struct {
 	ID string `json:"id"`
-	// Mode is a retired per-project cap on the clock, kept so a
-	// project.json that still carries one reads and rewrites unchanged.
-	// The docket decides what the clock may start; nothing reads this.
-	Mode string `json:"mode,omitempty"`
 	// Ship is how a finished run lands here — see ship.go. Absent means
 	// pr; new registrations explicitly store merge.
 	Ship          string `json:"ship,omitempty"`

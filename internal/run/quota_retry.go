@@ -26,8 +26,9 @@ type QuotaTarget struct {
 // or updates one ride obligation; Resolves names
 // only tokens observed by the invocation on entry. Replacing a token never grants stage execution.
 type QuotaRetry struct {
-	// Survey marked a retired pulse survey's admission. Read so old
-	// journals parse; nothing acts on it.
+	// Survey marked a retired pulse survey's admission. Nothing acts on
+	// it, but Fingerprint hashes it: a resolution recorded against an old
+	// survey retry matches only with the field read back.
 	Survey    bool          `json:"survey,omitempty"`
 	Project   string        `json:"project"`
 	Token     string        `json:"token,omitempty"`
