@@ -69,8 +69,10 @@ type projectDocScanner struct {
 	// rel is the watched tree as the gate's header names it, relative to
 	// the bureaucracy root.
 	rel func(t docScanTarget) string
-	// touches reports whether the turn's commit, whose paths are given,
-	// changed the tree. root is the session worktree the commit is in.
+	// touches reports whether the given committed paths changed the
+	// tree: one turn's commit read in its session worktree, or what
+	// landed in the bureaucracy root while the fix turn ran
+	// (fixTurnWrites). root is the tree the paths were read from.
 	touches func(root string, t docScanTarget, paths []string) bool
 	// fixHint is the one-line orientation appended to the fix turn's
 	// kickoff — what shape the tree is supposed to have.
