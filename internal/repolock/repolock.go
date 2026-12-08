@@ -608,17 +608,8 @@ func (l *Lock) beat() bool {
 		fmt.Fprintf(l.opts.Logger, "repolock: heartbeat marshal: %v\n", marshalErr)
 		return true // keep trying; a transient failure shouldn't drop the lock
 	}
-	// Rename-over is atomic within the same filesystem and keeps
-	// concurrent readers from seeing a half-written file.
-	tmp := l.path + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o644); err != nil {
+	if err := atomicfile.Write(l.path, body, 0o644); err != nil {
 		fmt.Fprintf(l.opts.Logger, "repolock: heartbeat write: %v\n", err)
-		return true
-	}
-	if err := os.Rename(tmp, l.path); err != nil {
-		_ = os.Remove(tmp)
-		fmt.Fprintf(l.opts.Logger, "repolock: heartbeat rename: %v\n", err)
-		return true
 	}
 	return true
 }

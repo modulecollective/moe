@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -48,14 +47,8 @@ func runCloneList(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	cwd, err := os.Getwd()
+	root, err := findRoot(stderr)
 	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	root, err := bureaucracy.Find(cwd, os.Getenv)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
 

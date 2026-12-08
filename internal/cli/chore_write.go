@@ -120,8 +120,8 @@ func runChoreNew(args []string, stdout, stderr io.Writer) int {
 		moePrintf(stderr, "chore new: %v\n", err)
 		return 2
 	}
-	root, ok := choreRoot(stderr)
-	if !ok {
+	root, err := findRoot(stderr)
+	if err != nil {
 		return 1
 	}
 	s := chore.Spec{Prompt: "# " + name + "\n"}
@@ -180,8 +180,8 @@ func runChoreEdit(args []string, stdout, stderr io.Writer) int {
 		moePrintf(stderr, "chore edit: %v\n", err)
 		return 2
 	}
-	root, ok := choreRoot(stderr)
-	if !ok {
+	root, err := findRoot(stderr)
+	if err != nil {
 		return 1
 	}
 	cur, err := chore.LoadSpec(root, projectID, name)
@@ -264,8 +264,8 @@ func runChoreRm(args []string, stdout, stderr io.Writer) int {
 		moePrintf(stderr, "chore rm: %v\n", err)
 		return 2
 	}
-	root, ok := choreRoot(stderr)
-	if !ok {
+	root, err := findRoot(stderr)
+	if err != nil {
 		return 1
 	}
 	if err := chore.Remove(root, projectID, name); err != nil {

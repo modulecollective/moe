@@ -1243,7 +1243,7 @@ func TestReleaseStopsTheHeartbeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if e.Name() == "lock" || strings.HasPrefix(e.Name(), "lock.tmp") {
+		if e.Name() == "lock" || strings.HasPrefix(e.Name(), "lock.tmp") || strings.HasPrefix(e.Name(), ".lock.tmp") {
 			t.Errorf("%s reappeared in .moe/ after Release", e.Name())
 		}
 	}

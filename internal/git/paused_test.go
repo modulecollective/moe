@@ -165,3 +165,30 @@ func TestPausedSummaryAndRecovery(t *testing.T) {
 		t.Fatalf("%d paused states, %d driven here", len(pausedStates), len(pausedOps))
 	}
 }
+
+// RebaseInProgress sees a paused rebase under either backend and nothing
+// else; a like-named regular file is not a stopped rebase.
+func TestRebaseInProgress(t *testing.T) {
+	for _, tc := range pausedOps {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := gittest.InitSeeded(t)
+			gittest.Pause(t, dir, tc.op...)
+			want := strings.HasPrefix(tc.state, "rebase-")
+			if got, err := RebaseInProgress(dir); err != nil || got != want {
+				t.Fatalf("RebaseInProgress = %v, %v; want %v", got, err, want)
+			}
+		})
+	}
+	t.Run("clean", func(t *testing.T) {
+		if got, err := RebaseInProgress(gittest.InitSeeded(t)); err != nil || got {
+			t.Fatalf("RebaseInProgress = %v, %v on a clean worktree", got, err)
+		}
+	})
+	t.Run("regular-file-not-dir", func(t *testing.T) {
+		dir := gittest.InitSeeded(t)
+		writeFile(t, filepath.Join(dir, ".git", "rebase-merge"), "x")
+		if got, err := RebaseInProgress(dir); got || err == nil {
+			t.Fatalf("RebaseInProgress = %v, %v for a regular file named rebase-merge", got, err)
+		}
+	})
+}

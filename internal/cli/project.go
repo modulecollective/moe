@@ -4,10 +4,8 @@ import (
 	"context"
 	"flag"
 	"io"
-	"os"
 	"strings"
 
-	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/workspace"
@@ -80,14 +78,8 @@ func runProjectAdd(args []string, stdout, stderr io.Writer) int {
 	}
 	url := fs.Arg(0)
 
-	cwd, err := os.Getwd()
+	root, err := findRoot(stderr)
 	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	root, err := bureaucracy.Find(cwd, os.Getenv)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
 	var md *project.Metadata
@@ -223,14 +215,8 @@ func runProjectRemove(args []string, stdout, stderr io.Writer) int {
 	}
 	id := fs.Arg(0)
 
-	cwd, err := os.Getwd()
+	root, err := findRoot(stderr)
 	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	root, err := bureaucracy.Find(cwd, os.Getenv)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
 	// Refuse if any named workspace still exists under .moe/named/<id>/*.

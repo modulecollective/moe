@@ -547,7 +547,7 @@ func TestDoSyncRebaseConflictHaltsWithRecovery(t *testing.T) {
 	if err == nil {
 		t.Fatalf("doSync: expected error\nstdout=%s\nstderr=%s", stdout.String(), stderr.String())
 	}
-	if !sync.RebaseInProgress(f.root) {
+	if !rebasePaused(t, f.root) {
 		t.Fatal("expected worktree to be left in rebase-in-progress state")
 	}
 	msg := err.Error()
@@ -921,13 +921,13 @@ func TestOpenStageSessionHeadlessPullRecoveryFailures(t *testing.T) {
 				t.Fatalf("state probe failure authorized an abort: %v", err)
 			}
 			if failure == "before-pull" {
-				if output != "" || f.bureaucracyHead() != local || sync.RebaseInProgress(f.root) {
+				if output != "" || f.bureaucracyHead() != local || rebasePaused(t, f.root) {
 					t.Fatalf("preflight failure allowed a pull: %s", output)
 				}
 			} else {
 				requireSyncText(t, err.Error(), "git pull failed")
 				requireSyncText(t, output, "CONFLICT", "shared.txt")
-				if !sync.RebaseInProgress(f.root) {
+				if !rebasePaused(t, f.root) {
 					t.Fatal("post-pull probe failure lost the paused rebase")
 				}
 			}
@@ -970,6 +970,18 @@ exec "$TEST_STAGE_PULL_REAL_GIT" "$@"
 	return attempts
 }
 
+// rebasePaused reads the rebase state through PausedOperation rather than
+// git.RebaseInProgress: failStagePullCommand's shim fails exactly
+// RebaseInProgress's probe, and the assertions must still see the state.
+func rebasePaused(t *testing.T, dir string) bool {
+	t.Helper()
+	p, err := git.PausedOperation(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p != nil && p.Op == "rebase"
+}
+
 func (f *syncFixture) refusedStageOpen(in stageTurnInputs) (error, string) {
 	f.t.Helper()
 	var stdout, stderr bytes.Buffer
@@ -997,14 +1009,14 @@ func (f *syncFixture) assertHeadlessKeepsPausedRebase(in stageTurnInputs) {
 	f.t.Helper()
 	before := f.bureaucracyHead()
 	unmerged := gittest.Output(f.t, f.root, "ls-files", "-u")
-	if !sync.RebaseInProgress(f.root) || unmerged == "" {
+	if !rebasePaused(f.t, f.root) || unmerged == "" {
 		f.t.Fatal("expected a paused rebase with unmerged index entries")
 	}
 	in.Headless = true
 	err, output := f.refusedStageOpen(in)
 	requireSyncText(f.t, err.Error(), "rebase is in progress", "rebase --continue", "rebase --abort", "shared.txt")
 	if f.bureaucracyHead() != before || gittest.Output(f.t, f.root, "ls-files", "-u") != unmerged ||
-		!sync.RebaseInProgress(f.root) || output != "" {
+		!rebasePaused(f.t, f.root) || output != "" {
 		f.t.Fatalf("headless open disturbed the existing rebase: %s", output)
 	}
 }

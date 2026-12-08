@@ -11,7 +11,6 @@ import (
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/sync"
 )
 
 // pusherFixture is a bureaucracy root whose main tracks a bare origin —
@@ -224,7 +223,7 @@ func TestDrainToOriginSkipsDuringRebase(t *testing.T) {
 	if git.Probe(root, "pull", "--rebase") {
 		t.Fatal("pull --rebase succeeded; the fixture did not diverge")
 	}
-	if !sync.RebaseInProgress(root) {
+	if paused, err := git.RebaseInProgress(root); err != nil || !paused {
 		t.Fatal("no rebase paused after the conflicting pull")
 	}
 	if n, err := s.drainToOrigin(t.Context(), pushTimeout); err != nil || n != 0 {

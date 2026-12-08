@@ -1,11 +1,6 @@
 package cli
 
-import (
-	"io"
-	"os"
-
-	"github.com/modulecollective/moe/internal/bureaucracy"
-)
+import "io"
 
 func init() {
 	Register(&Command{CLIOnly: true,
@@ -16,14 +11,8 @@ func init() {
 }
 
 func runWhere(args []string, stdout, stderr io.Writer) int {
-	cwd, err := os.Getwd()
+	path, err := findRoot(stderr)
 	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	path, err := bureaucracy.Find(cwd, os.Getenv)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
 	moePrintln(stdout, path)

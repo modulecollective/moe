@@ -5,13 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
-	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
@@ -76,8 +74,8 @@ func runChoreList(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	root, ok := choreRoot(stderr)
-	if !ok {
+	root, err := findRoot(stderr)
+	if err != nil {
 		return 1
 	}
 	states, err := gatherChoreStates(root, *projectFilter)
@@ -125,8 +123,8 @@ func runChoreCheck(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	root, ok := choreRoot(stderr)
-	if !ok {
+	root, err := findRoot(stderr)
+	if err != nil {
 		return 1
 	}
 	states, err := gatherChoreStates(root, *projectFilter)
@@ -210,8 +208,8 @@ func runChoreOpen(args []string, stdout, stderr io.Writer) int {
 		moePrintf(stderr, "chore open: %v\n", err)
 		return 2
 	}
-	root, ok := choreRoot(stderr)
-	if !ok {
+	root, err := findRoot(stderr)
+	if err != nil {
 		return 1
 	}
 	md, code := openDueChore(root, projectID, choreName, *now, stdout, stderr)
@@ -435,8 +433,8 @@ func runChoreSkip(args []string, stdout, stderr io.Writer) int {
 		moePrintf(stderr, "chore skip: %v\n", err)
 		return 2
 	}
-	root, ok := choreRoot(stderr)
-	if !ok {
+	root, err := findRoot(stderr)
+	if err != nil {
 		return 1
 	}
 	if err := skipChore(root, projectID, choreName, nil, false); err != nil {
@@ -513,20 +511,6 @@ func gatherChoreStates(root, projectFilter string) ([]chore.State, error) {
 		states = append(states, evaluateChoreState(root, d, mds, idx, now))
 	}
 	return states, nil
-}
-
-func choreRoot(stderr io.Writer) (string, bool) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return "", false
-	}
-	root, err := bureaucracy.Find(cwd, os.Getenv)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return "", false
-	}
-	return root, true
 }
 
 func humanChoreAgo(now, t time.Time) string {

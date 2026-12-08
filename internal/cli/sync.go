@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 
-	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
@@ -34,14 +32,8 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "usage: moe sync")
 		return 2
 	}
-	cwd, err := os.Getwd()
+	root, err := findRoot(stderr)
 	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	root, err := bureaucracy.Find(cwd, os.Getenv)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
 
@@ -111,7 +103,7 @@ func syncWorktree(root string, stdout, stderr io.Writer) error {
 	// recovery block instead of charging into another pull. Resolution
 	// is plain git: `git status` → fix → `git rebase --continue` (or
 	// `--abort`). Once the rebase is gone, the next sync proceeds.
-	if sync.RebaseInProgress(root) {
+	if paused, _ := git.RebaseInProgress(root); paused {
 		return sync.RebaseRecoveryError(root)
 	}
 
@@ -146,7 +138,7 @@ func syncWorktree(root string, stdout, stderr io.Writer) error {
 		// an empty/conflicting duplicate bump back in. Suppress the advice;
 		// the bare warning stays as honest signal.
 		if err := git.Stream(root, stdout, stderr, "-c", "advice.skippedCherryPicks=false", "pull", "--rebase", "--autostash", "--no-recurse-submodules"); err != nil {
-			if sync.RebaseInProgress(root) {
+			if paused, _ := git.RebaseInProgress(root); paused {
 				return sync.RebaseRecoveryError(root)
 			}
 			return fmt.Errorf("git pull: %w", err)

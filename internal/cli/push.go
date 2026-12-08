@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
@@ -225,14 +224,8 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		runID = resolved
 	}
 
-	cwd, err := os.Getwd()
+	root, err := findRoot(stderr)
 	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1, nil
-	}
-	root, err := bureaucracy.Find(cwd, os.Getenv)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
 		return 1, nil
 	}
 
@@ -376,8 +369,9 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	// CheckCleanWorkTree would misread the staged resolution as an
 	// uncommitted-edit lapse. Catch it first and hand the operator the
 	// exact unblock — you can't stash out of a mid-rebase, so the only
-	// moves are finish it or abort it.
-	if push.RebaseInProgress(clonePath) {
+	// moves are finish it or abort it. A probe that can't answer reads as
+	// not mid-rebase and falls through to the clean-tree check.
+	if paused, _ := git.RebaseInProgress(clonePath); paused {
 		moePrintf(stderr, `push: sandbox clone is mid-rebase — a previous rebase stopped at a conflict and was never finished
        sandbox: %s
        finish it: GIT_EDITOR=true git -C %s rebase --continue   (resolve any remaining conflicts and `+"`git add`"+` them first)

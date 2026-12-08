@@ -586,32 +586,6 @@ func PRFilesOf(prURL string) ([]string, *int, error) {
 	return paths, count, countErr
 }
 
-// RebaseInProgress reports whether a `git rebase` is paused in dir's
-// worktree. True on either apply-style (`rebase-apply/`) or
-// merge-style (`rebase-merge/`) rebases — `git pull --rebase` uses
-// one or the other depending on backend. Goes through
-// `git rev-parse --git-path` so it resolves correctly when .git is a
-// file pointing into a shared gitdir (linked worktrees).
-func RebaseInProgress(dir string) bool {
-	for _, name := range []string{"rebase-merge", "rebase-apply"} {
-		out, err := git.Output(dir, "rev-parse", "--git-path", name)
-		if err != nil {
-			continue
-		}
-		p := strings.TrimSpace(out)
-		if p == "" {
-			continue
-		}
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(dir, p)
-		}
-		if _, err := os.Stat(p); err == nil {
-			return true
-		}
-	}
-	return false
-}
-
 // RebaseRecoveryError builds the refuse-with-recovery message used
 // when the bureaucracy worktree has a rebase paused — either because
 // a just-run pull hit a conflict, or because a previous sync left
@@ -677,7 +651,8 @@ func AutoPull(root string, headless bool, stdout, stderr io.Writer) error {
 
 func autoPullRebaseState(root string, headless bool) (bool, error) {
 	if !headless {
-		return RebaseInProgress(root), nil
+		paused, _ := git.RebaseInProgress(root)
+		return paused, nil
 	}
 	paused, err := git.RebaseInProgress(root)
 	if err != nil {
@@ -727,7 +702,7 @@ func abortStagePullRebase(root string, stderr io.Writer, pullErr error) error {
 // dashes report it. What counts as unpushed can't drift between the
 // loop that does the pushing and the surfaces that say whether it has.
 func Unpushed(root string) (int, error) {
-	if RebaseInProgress(root) {
+	if paused, _ := git.RebaseInProgress(root); paused {
 		return 0, nil
 	}
 	upstream, _ := git.Upstream(root)

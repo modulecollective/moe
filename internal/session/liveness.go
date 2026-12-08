@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/repolock"
 )
 
@@ -287,22 +288,12 @@ func claimDead(c Claim, now time.Time) bool {
 }
 
 func writeClaim(path string, c Claim) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("session: mkdir claim dir: %w", err)
-	}
 	body, err := json.Marshal(c)
 	if err != nil {
 		return fmt.Errorf("session: marshal claim: %w", err)
 	}
-	// Atomic swap, so a concurrent reader never sees a half-written
-	// record — the same tmp+rename discipline repolock's writer uses.
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(body, '\n'), 0o644); err != nil {
+	if err := atomicfile.Write(path, append(body, '\n'), 0o644); err != nil {
 		return fmt.Errorf("session: write claim: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("session: rename claim: %w", err)
 	}
 	return nil
 }

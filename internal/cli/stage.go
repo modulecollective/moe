@@ -29,7 +29,6 @@ import (
 	_ "github.com/modulecollective/moe/internal/agent/claude"
 	_ "github.com/modulecollective/moe/internal/agent/codex"
 	"github.com/modulecollective/moe/internal/banner"
-	"github.com/modulecollective/moe/internal/bureaucracy"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/overrides"
@@ -281,14 +280,8 @@ func resolveAgentName(explicit, runDefault, stylesheet string) string {
 // push.go) can be exercised end-to-end in tests without spinning a
 // real session worktree. Production callers see no difference.
 var runStageSession = func(projectID, runID, docID string, opts stageSessionOpts, stdout, stderr io.Writer) (exit int) {
-	cwd, err := os.Getwd()
+	root, err := findRoot(stderr)
 	if err != nil {
-		moePrintf(stderr, "%v\n", err)
-		return 1
-	}
-	root, err := bureaucracy.Find(cwd, os.Getenv)
-	if err != nil {
-		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
 
