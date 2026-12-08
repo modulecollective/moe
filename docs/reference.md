@@ -1209,12 +1209,11 @@ rename the key and commit. Serve rewrites its own ride state on its next tick,
 `.moe/sweep-<project>` is safe to delete.
 
 A conversation launch recorded with the retired `idea` source, from when the
-conversation could start a run from an idea, no longer reads: serve's
-conversation fails to start with `conversation: identity conflicts with
-recorded content`. `grep -l '"source": "idea"' conversation/launches/*.json`
-finds one. A launch must match the turn that asked for it, so it cannot be
-edited in place; to start the conversation over, stop serve, run `git rm -r
-conversation`, commit, and start serve again.
+conversation could start a run from an idea, no longer reads: serve refuses to
+start with `conversation: identity conflicts with recorded content`. `grep -l
+'"source": "idea"' conversation/launches/*.json` finds one. A launch must match
+the turn that asked for it, so it cannot be edited in place; to start the
+conversation over, run `git rm -r conversation`, commit, and start serve again.
 
 A `Review stopped` question a run asked itself before questions carried a kind
 is now an ordinary question: the next review turn does not take it as its own,
