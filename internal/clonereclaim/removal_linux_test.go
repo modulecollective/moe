@@ -292,54 +292,6 @@ func TestConfinedRemovalResumesPartialInventoryWithoutTouchingReplacement(t *tes
 	}
 }
 
-func TestLegacyRebindRemovalRefusesChangedInventory(t *testing.T) {
-	for _, kind := range []string{"new", "changed"} {
-		t.Run(kind, func(t *testing.T) {
-			fresh := DisposalBasis{Purpose: "rebind", Preservation: "independently_preserved"}
-			legacy := fresh
-			expired := false
-			deadline := time.Time{}
-			legacy.LegacyExpired = &expired
-			legacy.Terminal.LegacyDeadline = &deadline
-			h, r, d := disposalWithBasis(t, legacy)
-			if err := r.InspectRemoval(h, d.ID, fresh); err != nil {
-				t.Fatalf("legacy rebind receipt: %v", err)
-			}
-			attempt, err := r.disposalDir(d.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer attempt.Close()
-			tree := filepath.Join(attempt.Name(), "tree")
-			if err := os.Rename(r.Identity.Path, tree); err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(tree, "new-output")
-			if kind == "changed" {
-				path = filepath.Join(tree, "nested", "evidence")
-			}
-			writeFixture(t, path, "local work")
-			writeFixture(t, filepath.Join(r.Identity.Path, "replacement"), "survives")
-			for _, operation := range []func() error{
-				func() error { return r.InspectRemoval(h, d.ID, fresh) },
-				func() error { return r.FinishRemoval(h, d.ID, fresh) },
-			} {
-				if err := operation(); err == nil || !strings.Contains(err.Error(), "changed since") {
-					t.Fatal("rebind retry admitted changed inventory:", err)
-				}
-			}
-			for file, want := range map[string]string{
-				path: "local work", filepath.Join(r.Identity.Path, "replacement"): "survives",
-			} {
-				if b, err := os.ReadFile(file); err != nil || string(b) != want {
-					t.Fatalf("lost %s: %q %v", file, b, err)
-				}
-			}
-			t.Logf("inspect and finish held with %s files in the legacy rebind inventory", kind)
-		})
-	}
-}
-
 func TestRemovalRequiresExactTerminalAuthority(t *testing.T) {
 	for _, field := range []string{"commit", "status", "time", "purpose"} {
 		t.Run(field, func(t *testing.T) {
@@ -372,14 +324,11 @@ func TestRemovalRequiresExactTerminalAuthority(t *testing.T) {
 func TestDisposalRequiresPreservation(t *testing.T) {
 	for _, purpose := range []string{"terminal", "rebind"} {
 		for _, status := range []string{run.StatusMerged, run.StatusClosed, run.StatusPromoted} {
-			for _, expired := range []bool{false, true} {
-				basis := terminalTestBasis(status)
-				basis.Purpose = purpose
-				basis.LegacyExpired = &expired
-				want := purpose == "rebind"
-				if got := basis.RequiresPreservation(); got != want {
-					t.Fatalf("%+v: got %v want %v", basis, got, want)
-				}
+			basis := terminalTestBasis(status)
+			basis.Purpose = purpose
+			want := purpose == "rebind"
+			if got := basis.RequiresPreservation(); got != want {
+				t.Fatalf("%+v: got %v want %v", basis, got, want)
 			}
 		}
 	}

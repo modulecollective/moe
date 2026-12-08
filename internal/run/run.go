@@ -44,8 +44,6 @@ var ErrRunNotFound = errors.New("run not found")
 // Documents themselves are just files on disk (content.md); this struct
 // carries the latest conversation identity for each agent backend.
 type Document struct {
-	// Session is legacy input, retained unchanged for evidence-based adoption.
-	Session  string            `json:"session,omitempty"`
 	Sessions map[string]string `json:"sessions,omitempty"`
 }
 
@@ -613,11 +611,8 @@ func (d *Document) SetSession(backend, id string) {
 	d.Sessions[backend] = id
 }
 
-// HasSession recognizes started documents in both current and legacy metadata.
+// HasSession recognizes started documents.
 func (d *Document) HasSession() bool {
-	if d.Session != "" {
-		return true
-	}
 	for _, id := range d.Sessions {
 		if id != "" {
 			return true
@@ -1224,7 +1219,7 @@ func foldJournalIndex(commits []JournalCommit) (*JournalIndex, error) {
 			w.fold(c.parsed)
 		}
 	}
-	return w.finish(), nil
+	return w.idx, nil
 }
 
 // journalCommit is one journal commit's trailers, parsed once and read
@@ -1373,10 +1368,7 @@ type journalWalk struct {
 	idx           *JournalIndex
 	quotaSeen     map[string]bool
 	quotaResolved map[string]map[string]bool
-	// A historical open could carry MoE-Chore before MoE-Kind existed.
-	// Only the first scoped record can supply that legacy open.
-	legacyChoreOpens map[string]ChoreEvent
-	ciRepairParks    map[string]map[string]string
+	ciRepairParks map[string]map[string]string
 }
 
 func newJournalWalk() *journalWalk {
@@ -1402,10 +1394,9 @@ func newJournalWalk() *journalWalk {
 			ChoreTouched:         make(map[string]time.Time),
 			ChoreSkipped:         make(map[string]time.Time),
 		},
-		quotaSeen:        make(map[string]bool),
-		quotaResolved:    make(map[string]map[string]bool),
-		legacyChoreOpens: make(map[string]ChoreEvent),
-		ciRepairParks:    make(map[string]map[string]string),
+		quotaSeen:     make(map[string]bool),
+		quotaResolved: make(map[string]map[string]bool),
+		ciRepairParks: make(map[string]map[string]string),
 	}
 }
 
@@ -1500,9 +1491,6 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 	}
 	if c.ciRepair != nil {
 		id := c.ciRepair.ID
-		if id == "" {
-			id = c.revision // Legacy parks referenced the claim commit.
-		}
 		// A copy: the parsed commit is shared by every log that holds
 		// it, and two logs can fold at once.
 		attempt := *c.ciRepair
@@ -1567,9 +1555,6 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 			idx.PushConsent[runKey] = c.consent
 		}
 	}
-	// The walk is newest first. Any older run record disqualifies a
-	// kindless chore association from opening provenance.
-	delete(w.legacyChoreOpens, runKey)
 	if c.chore != "" && c.project != "" {
 		event := ChoreEvent{Key: c.chore, Revision: c.revision}
 		switch c.kind {
@@ -1581,8 +1566,6 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 			if _, ok := idx.ChoreOpens[runKey]; !ok {
 				idx.ChoreOpens[runKey] = event
 			}
-		case "":
-			w.legacyChoreOpens[runKey] = event
 		}
 	}
 }
@@ -1611,18 +1594,6 @@ func (w *journalWalk) foldTurns(c *journalCommit) {
 			w.idx.AdvanceTime[k] = c.when
 		}
 	}
-}
-
-// finish lets a legacy chore open stand only where no typed open was
-// seen.
-func (w *journalWalk) finish() *JournalIndex {
-	idx := w.idx
-	for key, event := range w.legacyChoreOpens {
-		if _, typed := idx.ChoreOpens[key]; !typed {
-			idx.ChoreOpens[key] = event
-		}
-	}
-	return idx
 }
 
 // LastFileActivity returns the committer time of the most recent commit

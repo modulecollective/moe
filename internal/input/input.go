@@ -47,8 +47,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/journal"
@@ -162,38 +160,9 @@ func (e Entry) AnswerHint() string {
 }
 
 // OpenSpentReview reports whether this is the run's own outstanding
-// spent-review question. Older self-asks need the full harness wording.
+// spent-review question.
 func (e Entry) OpenSpentReview(qualifiedRun string) bool {
-	if !e.Open() || e.AskedBy != qualifiedRun {
-		return false
-	}
-	switch e.AskKind {
-	case spentReviewAskKind:
-		return true
-	case "":
-		return hasLegacySpentReviewWording(e.Question)
-	default:
-		return false
-	}
-}
-
-func hasLegacySpentReviewWording(question string) bool {
-	if reason, ok := strings.CutPrefix(question, "Review is blocked and the loop has stopped: "); ok {
-		reason, ok := strings.CutSuffix(reason, ".\nReply with direction and review gets one more turn with your answer; or kick it back by hand, or close the run.")
-		return ok && strings.TrimSpace(reason) != ""
-	}
-	reason, ok := strings.CutPrefix(question, "Review stopped: ")
-	if !ok {
-		return false
-	}
-	reason, ok = strings.CutSuffix(reason, " Reply with direction for one more review turn, or close the run.")
-	if !ok {
-		return false
-	}
-	// dc0e232 always appended a period. 43aa8b2 kept existing
-	// punctuation, including before trailing quotes and brackets.
-	last, _ := utf8.DecodeLastRuneInString(strings.TrimRight(reason, "\"'”’)]}"))
-	return unicode.IsPunct(last)
+	return e.Open() && e.AskedBy == qualifiedRun && e.AskKind == spentReviewAskKind
 }
 
 // File is the on-disk shape of inputs.json.

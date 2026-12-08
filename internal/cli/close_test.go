@@ -334,7 +334,7 @@ func addDocEntryAndCommit(t *testing.T, root, projectID, runID, docID, body stri
 	if md.Documents == nil {
 		md.Documents = map[string]*run.Document{}
 	}
-	md.Documents[docID] = &run.Document{Session: "00000000-0000-4000-8000-000000000000"}
+	md.Documents[docID] = &run.Document{Sessions: map[string]string{"claude": "00000000-0000-4000-8000-000000000000"}}
 	if err := run.Save(root, md); err != nil {
 		t.Fatalf("run.Save: %v", err)
 	}

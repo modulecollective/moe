@@ -22,10 +22,6 @@ import (
 
 const FileName = "overrides.json"
 
-// legacyFiles are the expiring records this file replaced. They are never
-// read; the first committed write removes whichever of them are tracked.
-var legacyFiles = []string{"serve-pause.json", "agent-default.json"}
-
 var ErrStale = errors.New("overrides changed; refresh and try again")
 var ErrRollback = errors.New("overrides rollback failed")
 
@@ -183,8 +179,8 @@ func (p snapshot) restore(root string) error {
 // update is the one transaction behind every setter: lock, refuse a dirty
 // tracked tree, read, let edit change the state (false means it already
 // matches, a no-op with no commit even on an older revision), refuse a stale
-// revision, write, remove tracked legacy records, and commit exactly those
-// paths. A failed write or commit restores every path in worktree and index.
+// revision, write, and commit exactly that path. A failed write or commit
+// restores it in worktree and index.
 func update(root string, expected *int, label string, edit func(*State) bool) (State, error) {
 	var result State
 	err := repolock.With(root, repolock.Options{Purpose: "overrides"}, func() error {
@@ -211,12 +207,6 @@ func update(root string, expected *int, label string, edit func(*State) bool) (S
 		}
 		next.Revision = s.Revision + 1
 		paths := []string{FileName}
-		tracked, err := git.Output(root, append([]string{"ls-files", "--"}, legacyFiles...)...)
-		if err != nil {
-			return err
-		}
-		removed := strings.Fields(tracked)
-		paths = append(paths, removed...)
 		var snaps []snapshot
 		for _, p := range paths {
 			body, readErr := os.ReadFile(filepath.Join(root, p))
@@ -236,9 +226,6 @@ func update(root string, expected *int, label string, edit func(*State) bool) (S
 		err = atomicfile.Write(filepath.Join(root, FileName), append(body, '\n'), 0o644)
 		if err == nil {
 			err = git.Run(root, "add", "--", FileName)
-		}
-		if err == nil && len(removed) > 0 {
-			err = git.Run(root, append([]string{"rm", "-q", "--"}, removed...)...)
 		}
 		if err == nil {
 			err = git.Run(root, append([]string{"commit", "-m", "Set override: " + label, "--"}, paths...)...)

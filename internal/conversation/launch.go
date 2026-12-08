@@ -35,9 +35,7 @@ const (
 var ErrLaunchSpent = errors.New("conversation: launch already claimed or dispatched")
 
 // launchSources are the start_run sources a recorded launch may carry.
-// "idea" was retired when ideas became runs; a launch recorded before
-// then still reads.
-var launchSources = []string{"new", "run", "idea"}
+var launchSources = []string{"new", "run"}
 
 // Launch separates durable intent, the host's acknowledgment and actual child
 // admission. Its append-only evidence survives the reply and server that asked

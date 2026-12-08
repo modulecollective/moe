@@ -383,7 +383,7 @@ func TestStaleIdeaDocumentOnSDLCRunTripsNothing(t *testing.T) {
 	if md.Documents == nil {
 		md.Documents = map[string]*run.Document{}
 	}
-	md.Documents[dash.IdeaDocID] = &run.Document{Session: "abc"}
+	md.Documents[dash.IdeaDocID] = &run.Document{Sessions: map[string]string{"claude": "abc"}}
 	saveCommittedMetadata(t, root, md)
 	md = mustLoad(t, root, "tele", "converted")
 	wf, err := LookupWorkflow(sdlcWorkflow)

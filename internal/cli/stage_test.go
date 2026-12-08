@@ -577,14 +577,14 @@ func TestCommitSessionStartLeavesUnrelatedDirtyFilesAlone(t *testing.T) {
 	}
 }
 
-// TestCommitSessionStartRegeneratesUUIDForLegacyDocument checks that selection
-// mints a valid keyed ID while preserving invalid legacy input for adoption.
-func TestCommitSessionStartRegeneratesUUIDForLegacyDocument(t *testing.T) {
+// TestCommitSessionStartRegeneratesUUIDForInvalidSession checks that
+// selection replaces an invalid keyed ID with a valid one.
+func TestCommitSessionStartRegeneratesUUIDForInvalidSession(t *testing.T) {
 	root := newTestBureaucracy(t)
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc",
 		Documents: map[string]*run.Document{
-			"design": {Session: "not-a-uuid"},
+			"design": {Sessions: map[string]string{"claude": "not-a-uuid"}},
 		},
 	}
 	doc, mutated, err := ensureClaudeDocument(root, md, "design")
@@ -593,9 +593,6 @@ func TestCommitSessionStartRegeneratesUUIDForLegacyDocument(t *testing.T) {
 	}
 	if !mutated {
 		t.Fatalf("expected backend selection to mint a keyed session id")
-	}
-	if doc.Session != "not-a-uuid" {
-		t.Fatal("legacy input was overwritten")
 	}
 	if !run.ValidSessionID(doc.Sessions["claude"]) {
 		t.Fatalf("Session not refreshed: %q", doc.Sessions["claude"])

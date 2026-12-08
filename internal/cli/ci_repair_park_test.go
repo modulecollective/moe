@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,9 +10,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
-	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/sync"
-	"github.com/modulecollective/moe/internal/trailers"
 )
 
 func TestRepairLandedGateSurvivesFailure(t *testing.T) {
@@ -321,23 +318,6 @@ func TestRepairParkSurvivesJournalRebase(t *testing.T) {
 			now = now.Add(time.Hour)
 			assertList("next: " + key)
 		})
-	}
-}
-
-// ID-less bounded claims from the previous writer still match SHA-based
-// parks when the exact original commit is reachable.
-func TestRepairProjectsLegacyPark(t *testing.T) {
-	root, p := pushedRepairFixture(t)
-	now := time.Now().UTC().Truncate(time.Second)
-	setRepairClock(t, &now)
-	rev := seedRepairClaim(t, root, p.Run, run.CIRepairAttempt{PR: p.PR, Head: p.Head, Bounded: true}, now)
-	const reason = "legacy review stopped"
-	block := trailers.Block{Project: "moe", Run: "fix-ci", Workflow: sdlcWorkflow,
-		CIRepairPark: fmt.Sprintf(`{"claim":%q,"reason":%q}`, rev, reason)}
-	gittest.Run(t, root, "commit", "--allow-empty", "-m", "park with original receipt format\n\n"+block.String())
-	now = now.Add(time.Hour)
-	if d := ciRepairEligibility(mustBoardScan(t, root), p, ""); !strings.Contains(d.hold, reason) {
-		t.Fatalf("legacy exact-revision park lost: %+v", d)
 	}
 }
 

@@ -287,8 +287,8 @@ func TestStageTurnPreservesPulledRunState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("machine A load run: %v", err)
 	}
-	mdA.Documents["design"] = &run.Document{Session: sessionA}
-	mdA.Documents["code"] = &run.Document{Session: sessionC}
+	mdA.Documents["design"] = &run.Document{Sessions: map[string]string{"fake-pulled-run-state": sessionA}}
+	mdA.Documents["code"] = &run.Document{Sessions: map[string]string{"fake-pulled-run-state": sessionC}}
 	if err := run.Save(machineA, mdA); err != nil {
 		t.Fatalf("machine A save run: %v", err)
 	}
@@ -317,10 +317,10 @@ func TestStageTurnPreservesPulledRunState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload run after turn: %v", err)
 	}
-	if got := md.Documents["design"]; got == nil || got.Session != sessionA {
+	if got := md.Documents["design"]; got == nil || got.Sessions["fake-pulled-run-state"] != sessionA {
 		t.Errorf("design session after turn = %+v, want %q (pulled id preserved)", got, sessionA)
 	}
-	if got := md.Documents["code"]; got == nil || got.Session != sessionC {
+	if got := md.Documents["code"]; got == nil || got.Sessions["fake-pulled-run-state"] != sessionC {
 		t.Errorf("code marker after turn = %+v, want %q (untouched pulled entry preserved)", got, sessionC)
 	}
 }

@@ -11,34 +11,12 @@ import (
 )
 
 // selectBackendSession keeps metadata dirtiness separate from launch freshness.
-// Legacy IDs are evidence candidates, never a projection of the active backend.
 func selectBackendSession(a agent.Agent, doc *run.Document, backend, cwd, mirrorPath, workRoot string, stderr io.Writer) (id string, fresh, changed bool, err error) {
 	id, keyed := doc.Sessions[backend]
 	if !keyed {
-		if run.ValidSessionID(doc.Session) {
-			found, probeErr := a.TranscriptExists(doc.Session, cwd)
-			if probeErr != nil {
-				return "", false, false, fmt.Errorf("session: stat transcript: %w", probeErr)
-			}
-			if !found {
-				outcome, restoreErr := a.RestoreTranscript(doc.Session, cwd, "")
-				if restoreErr != nil {
-					return "", false, false, fmt.Errorf("session: restore transcript: %w", restoreErr)
-				}
-				found = outcome.Result != agent.RestoreMissing
-				if found {
-					reportSessionRestore(stderr, workRoot, doc.Session, outcome)
-				}
-			}
-			if found {
-				id = doc.Session
-			}
-		}
-		if id == "" {
-			id, err = a.TranscriptSessionID(mirrorPath)
-			if err != nil {
-				return "", false, false, fmt.Errorf("session: read mirror identity: %w", err)
-			}
+		id, err = a.TranscriptSessionID(mirrorPath)
+		if err != nil {
+			return "", false, false, fmt.Errorf("session: read mirror identity: %w", err)
 		}
 		if id != "" {
 			doc.SetSession(backend, id)
@@ -54,9 +32,6 @@ func selectBackendSession(a agent.Agent, doc *run.Document, backend, cwd, mirror
 		id, err = run.NewSessionID()
 		if err != nil {
 			return "", false, false, err
-		}
-		if doc.Session != "" && !keyed {
-			moePrintf(stderr, "legacy session %s has no recoverable %s identity; starting fresh as %s\n", doc.Session, backend, id)
 		}
 		doc.SetSession(backend, id)
 		return id, true, true, nil

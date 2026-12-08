@@ -870,14 +870,15 @@ func TestJournalIndexChoreSkipped(t *testing.T) {
 // then died would otherwise mint a shipped-by-machine hop for a run that
 // never shipped. The pin is the ship's own trailers (PR, Merged or
 // Closed); every headline here is junk so none of it can be read.
-func TestJournalIndexUsesDocketTrailersAndKeepsLegacyChoreOpens(t *testing.T) {
+func TestJournalIndexUsesDocketTrailersAndChoreEvents(t *testing.T) {
 	root := newTestRoot(t)
 	commit := func(body string) string {
 		t.Helper()
 		gittest.Run(t, root, "commit", "--allow-empty", "-m", "Record work\n\n"+body)
 		return gittest.HeadSHA(t, root)
 	}
-	open := commit("MoE-Run: sample\nMoE-Project: a\nMoE-Chore: a/seed")
+	open := commit("MoE-Run: sample\nMoE-Project: a\nMoE-Kind: open\nMoE-Chore: a/seed")
+	// A kindless chore record opens and adopts nothing.
 	commit("MoE-Run: sample\nMoE-Project: a\nMoE-Chore: a/older-adoption")
 	commit("MoE-Run: sample\nMoE-Project: a\nMoE-Kind: chore-adopt\nMoE-Chore: a/adoption")
 	commit("MoE-Docket-Added: a/sample\nMoE-Docket-Added: b/sample")
@@ -889,7 +890,7 @@ func TestJournalIndexUsesDocketTrailersAndKeepsLegacyChoreOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := idx.ChoreOpens["a/sample"]; got != (ChoreEvent{Key: "a/seed", Revision: open}) {
-		t.Fatalf("legacy opening provenance = %+v", got)
+		t.Fatalf("opening provenance = %+v", got)
 	}
 	if got := idx.ChoreAdoptions["a/sample"]; got.Key != "a/adoption" {
 		t.Fatalf("adoption provenance = %+v", got)

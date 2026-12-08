@@ -7,13 +7,10 @@ import (
 )
 
 func TestDocumentBackendSessions(t *testing.T) {
-	const legacy = "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa"
+	const id = "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa"
 	var doc Document
-	if err := json.Unmarshal([]byte(`{"session":"`+legacy+`"}`), &doc); err != nil {
-		t.Fatal(err)
-	}
 	doc.SetSession("codex", "bbbbbbbb-2222-4bbb-8bbb-bbbbbbbbbbbb")
-	doc.SetSession("claude", legacy)
+	doc.SetSession("claude", id)
 	body, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -22,25 +19,19 @@ func TestDocumentBackendSessions(t *testing.T) {
 	if err := json.Unmarshal(body, &reloaded); err != nil {
 		t.Fatal(err)
 	}
-	if reloaded.Session != legacy || reloaded.Sessions["claude"] != legacy || reloaded.Sessions["codex"] != doc.Sessions["codex"] {
+	if reloaded.Sessions["claude"] != id || reloaded.Sessions["codex"] != doc.Sessions["codex"] {
 		t.Fatalf("lost identity: %s", body)
 	}
-	var fresh Document
-	fresh.SetSession("codex", legacy)
-	body, err = json.Marshal(fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if strings.Contains(string(body), `"session":`) || !strings.Contains(string(body), `"sessions":`) {
-		t.Fatalf("new metadata must write only keyed IDs: %s", body)
+		t.Fatalf("metadata must write only keyed IDs: %s", body)
 	}
 	for _, tc := range []struct {
 		doc  Document
 		want bool
 	}{
-		{Document{}, false}, {Document{Session: legacy}, true},
+		{Document{}, false},
 		{Document{Sessions: map[string]string{"claude": ""}}, false},
-		{Document{Sessions: map[string]string{"codex": legacy}}, true},
+		{Document{Sessions: map[string]string{"codex": id}}, true},
 	} {
 		if got := tc.doc.HasSession(); got != tc.want {
 			t.Errorf("HasSession(%+v)=%v, want %v", tc.doc, got, tc.want)
@@ -58,7 +49,6 @@ func TestEnsureDocumentDoesNotSelectBackend(t *testing.T) {
 	if first.HasSession() {
 		t.Fatal("directory creation invented conversation identity")
 	}
-	first.Session = "legacy"
 	first.SetSession("claude", "invalid-but-unselected")
 	other, _, err := EnsureDocument(root, md, "design")
 	if err != nil {
@@ -66,7 +56,7 @@ func TestEnsureDocumentDoesNotSelectBackend(t *testing.T) {
 	}
 	other.SetSession("codex", "another-session")
 	same, changed, err := EnsureDocument(root, md, "code")
-	if err != nil || changed || same != first || first.Session != "legacy" || first.Sessions["claude"] != "invalid-but-unselected" || other.Sessions["codex"] != "another-session" {
+	if err != nil || changed || same != first || first.Sessions["claude"] != "invalid-but-unselected" || other.Sessions["codex"] != "another-session" {
 		t.Fatalf("creation changed session metadata: %+v %v %v", same, changed, err)
 	}
 }

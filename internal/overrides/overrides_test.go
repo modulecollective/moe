@@ -241,54 +241,6 @@ func TestSummaries(t *testing.T) {
 	}
 }
 
-const (
-	legacyPause = "serve-pause.json"
-	legacyAgent = "agent-default.json"
-)
-
-func seedLegacy(t *testing.T, root string) {
-	t.Helper()
-	gittest.WriteAndCommit(t, root, legacyPause, "{\"revision\":3,\"expires_at\":\"2099-01-01T00:00:00Z\"}\n", "seed old pause")
-	gittest.WriteAndCommit(t, root, legacyAgent, "{\"revision\":2,\"agent\":\"codex\",\"expires_at\":\"2099-01-01T00:00:00Z\"}\n", "seed old agent")
-}
-
-// The old expiring records are never read, and the first committed write
-// deletes them in its own commit.
-func TestLegacyRecordsIgnoredAndRemovedByFirstWrite(t *testing.T) {
-	root := gittest.InitSeeded(t)
-	seedLegacy(t, root)
-	state, err := Read(root)
-	if err != nil || state != (State{}) {
-		t.Fatalf("legacy records read: %+v %v", state, err)
-	}
-	if err := Check(root); err != nil {
-		t.Fatalf("legacy pause held admission: %v", err)
-	}
-	if _, err := SetAgent(root, "claude", nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := gittest.Output(t, root, "show", "--name-status", "--format=", "HEAD"); got != "D\tagent-default.json\nA\toverrides.json\nD\tserve-pause.json" {
-		t.Fatalf("first write commit:\n%s", got)
-	}
-	for _, p := range []string{legacyPause, legacyAgent} {
-		if _, err := os.Stat(filepath.Join(root, p)); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("%s remains: %v", p, err)
-		}
-	}
-	if st := gittest.Output(t, root, "status", "--porcelain"); st != "" {
-		t.Fatalf("residue:\n%s", st)
-	}
-	// Only one tracked: the other path is not named.
-	root = gittest.InitSeeded(t)
-	gittest.WriteAndCommit(t, root, legacyPause, "{\"revision\":1}\n", "seed old pause")
-	if _, err := SetRidesPaused(root, true, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := gittest.Output(t, root, "show", "--name-status", "--format=", "HEAD"); got != "A\toverrides.json\nD\tserve-pause.json" {
-		t.Fatalf("one legacy file:\n%s", got)
-	}
-}
-
 func failCommits(t *testing.T, root string) {
 	t.Helper()
 	hooks := t.TempDir()
@@ -298,13 +250,12 @@ func failCommits(t *testing.T, root string) {
 	gittest.Run(t, root, "config", "core.hooksPath", hooks)
 }
 
-// A failed commit leaves the new record and both legacy records exactly as
-// they were, in worktree and index.
-func TestFailedCommitRestoresAllThreePaths(t *testing.T) {
+// A failed commit leaves the record exactly as it was, in worktree and
+// index.
+func TestFailedCommitRestoresTheRecord(t *testing.T) {
 	for _, initial := range []string{"missing", "tracked", "untracked"} {
 		t.Run(initial, func(t *testing.T) {
 			root := gittest.InitSeeded(t)
-			seedLegacy(t, root)
 			before := "{\"revision\":7,\"agent\":\"claude\"}\n"
 			if initial != "missing" {
 				if err := os.WriteFile(filepath.Join(root, FileName), []byte(before), 0o644); err != nil {
@@ -317,14 +268,6 @@ func TestFailedCommitRestoresAllThreePaths(t *testing.T) {
 			gittest.WriteAndCommit(t, root, "unrelated", "keep", "seed unrelated")
 			if err := os.WriteFile(filepath.Join(root, "scratch"), []byte("keep too"), 0o644); err != nil {
 				t.Fatal(err)
-			}
-			legacy := map[string]string{}
-			for _, p := range []string{legacyPause, legacyAgent} {
-				b, err := os.ReadFile(filepath.Join(root, p))
-				if err != nil {
-					t.Fatal(err)
-				}
-				legacy[p] = string(b)
 			}
 			failCommits(t, root)
 			head := gittest.HeadSHA(t, root)
@@ -344,12 +287,6 @@ func TestFailedCommitRestoresAllThreePaths(t *testing.T) {
 				}
 			} else if e != nil || string(body) != before {
 				t.Fatalf("record changed: %q %v", body, e)
-			}
-			for path, want := range legacy {
-				b, e := os.ReadFile(filepath.Join(root, path))
-				if e != nil || string(b) != want {
-					t.Fatalf("%s changed: %q %v", path, b, e)
-				}
 			}
 			for path, want := range map[string]string{"unrelated": "keep", "scratch": "keep too"} {
 				b, e := os.ReadFile(filepath.Join(root, path))

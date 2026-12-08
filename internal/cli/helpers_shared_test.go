@@ -105,28 +105,6 @@ func quietFixture(t *testing.T) string {
 	return root
 }
 
-// journalCommit stamps a file-changing commit in the project's tree, so
-// the tip walk has something project-scoped to find. trailers is the
-// block appended verbatim — empty for an operator-authored commit, a
-// MoE-Consent line for a machine one.
-func journalCommit(t *testing.T, root, projectID, subject, trailers string) {
-	t.Helper()
-	rel := "projects/" + projectID + "/.journal-probe"
-	if err := os.WriteFile(root+"/"+rel, []byte(subject+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := git.Run(root, "add", "--", rel); err != nil {
-		t.Fatal(err)
-	}
-	msg := subject
-	if trailers != "" {
-		msg += "\n\n" + trailers
-	}
-	if err := git.Run(root, "commit", "-m", msg); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func rideIDs(decisions []serve.HeartbeatDecision) []string {
 	var ids []string
 	for _, d := range decisions {

@@ -37,9 +37,6 @@ func TestBackendSwitchRoundTrip(t *testing.T) {
 				if got := md.Documents["design"].Sessions[f.name]; got != f.id {
 					t.Fatalf("saved slot %s = %q, want %s", f.name, got, f.id)
 				}
-				if md.Documents["design"].Session != "" {
-					t.Fatal("new metadata wrote legacy scalar")
-				}
 				msg := gittest.Output(t, root, "log", "-1", "--format=%B", "--grep=^Update design for ")
 				if !strings.Contains(msg, "MoE-Session: "+f.id) {
 					t.Fatalf("wrong turn trailer: %s", msg)
@@ -118,32 +115,24 @@ func writeIdentityMirror(t *testing.T, path, id string) {
 	}
 }
 
-func TestLegacyBackendAdoption(t *testing.T) {
+func TestUnkeyedBackendAdoption(t *testing.T) {
 	for _, tc := range []struct {
-		name                   string
-		native, mirror, legacy string
-		wantFresh              bool
-		want                   string
+		name      string
+		mirror    string
+		wantFresh bool
+		want      string
 	}{
-		{name: "native without mirror", native: identityA, legacy: identityA, want: identityA},
-		{name: "native outranks lagging mirror", native: identityA, mirror: identityB, legacy: identityA, want: identityA},
-		{name: "other backend owns scalar", mirror: identityB, legacy: identityA, want: identityB},
 		{name: "mirror only", mirror: identityB, want: identityB},
-		{name: "unrecoverable", legacy: identityA, wantFresh: true},
 		{name: "first use", wantFresh: true},
-		{name: "invalid legacy", legacy: "old-id", wantFresh: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, "config"))
 			mirror := filepath.Join(root, "thread-claude.jsonl")
-			if tc.native != "" {
-				writeIdentityMirror(t, filepath.Join(root, "config", "projects", "old-bucket", tc.native+".jsonl"), tc.native)
-			}
 			if tc.mirror != "" {
 				writeIdentityMirror(t, mirror, tc.mirror)
 			}
-			doc := &run.Document{Session: tc.legacy, Sessions: map[string]string{"codex": identityC}}
+			doc := &run.Document{Sessions: map[string]string{"codex": identityC}}
 			var diagnostics bytes.Buffer
 			id, fresh, changed, err := selectBackendSession(claude.Agent{}, doc, "claude", filepath.Join(root, "cwd"), mirror, root, &diagnostics)
 			if err != nil {
@@ -152,24 +141,16 @@ func TestLegacyBackendAdoption(t *testing.T) {
 			if fresh != tc.wantFresh || !changed || !run.ValidSessionID(id) || (tc.want != "" && id != tc.want) {
 				t.Fatalf("selection %q fresh=%v changed=%v", id, fresh, changed)
 			}
-			if tc.wantFresh {
-				if tc.legacy == "" && diagnostics.Len() != 0 {
-					t.Fatalf("first use warned of history loss: %s", &diagnostics)
-				}
-				if tc.legacy != "" && !strings.Contains(diagnostics.String(), "has no recoverable claude identity") {
-					t.Fatalf("missing identity-evidence diagnostic: %s", &diagnostics)
-				}
-				if strings.Contains(diagnostics.String(), "prior chat history not recoverable") {
-					t.Fatalf("unowned legacy identity claimed history loss: %s", &diagnostics)
-				}
+			if tc.wantFresh && diagnostics.Len() != 0 {
+				t.Fatalf("first use warned of history loss: %s", &diagnostics)
 			}
-			if doc.Session != tc.legacy || doc.Sessions["codex"] != identityC {
+			if doc.Sessions["codex"] != identityC {
 				t.Fatalf("other identity changed: %+v", doc)
 			}
 			md := &run.Metadata{ID: "r", Project: "p", Workflow: "sdlc", Documents: map[string]*run.Document{"design": doc}}
 			writeRunJSON(t, root, md)
 			reloaded := loadRun(t, root, "p", "r")
-			if reloaded.Documents["design"].Sessions["claude"] != id || reloaded.Documents["design"].Session != tc.legacy {
+			if reloaded.Documents["design"].Sessions["claude"] != id {
 				t.Fatal("adoption did not survive reload")
 			}
 		})
@@ -242,7 +223,7 @@ func TestBackendRecoveryIdentityControls(t *testing.T) {
 	}
 }
 
-func TestLegacySwitchAdoptsBothBackends(t *testing.T) {
+func TestSwitchAdoptsBothBackends(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, "claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(root, "codex"))
@@ -260,7 +241,7 @@ func TestLegacySwitchAdoptsBothBackends(t *testing.T) {
 	if err := os.WriteFile(native, []byte(codexBody), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	md := &run.Metadata{ID: "r", Project: "p", Workflow: "sdlc", Agent: "claude", Documents: map[string]*run.Document{"design": {Session: identityA}}}
+	md := &run.Metadata{ID: "r", Project: "p", Workflow: "sdlc", Agent: "claude", Documents: map[string]*run.Document{"design": {}}}
 	for _, backend := range []string{"claude", "codex", "claude", "codex"} {
 		a, err := agent.Get(backend)
 		if err != nil {
@@ -279,19 +260,19 @@ func TestLegacySwitchAdoptsBothBackends(t *testing.T) {
 		writeRunJSON(t, root, md)
 		md = loadRun(t, root, "p", "r")
 	}
-	if md.Documents["design"].Session != identityA || len(md.Documents["design"].Sessions) != 2 {
-		t.Fatalf("lost legacy identities: %+v", md.Documents["design"])
+	if len(md.Documents["design"].Sessions) != 2 {
+		t.Fatalf("lost identities: %+v", md.Documents["design"])
 	}
 }
 
 func TestBackendSelectionHealsOnlySelectedSlot(t *testing.T) {
 	root := t.TempDir()
-	doc := &run.Document{Session: identityA, Sessions: map[string]string{"selected": "invalid", "other": "also-invalid"}}
+	doc := &run.Document{Sessions: map[string]string{"selected": "invalid", "other": "also-invalid"}}
 	id, fresh, changed, err := selectBackendSession(&fakeAgent{}, doc, "selected", root, filepath.Join(root, "missing"), root, io.Discard)
 	if err != nil || !fresh || !changed || !run.ValidSessionID(id) {
 		t.Fatalf("healing %s %v %v: %v", id, fresh, changed, err)
 	}
-	if doc.Session != identityA || doc.Sessions["other"] != "also-invalid" {
+	if doc.Sessions["other"] != "also-invalid" {
 		t.Fatalf("healed unselected metadata: %+v", doc)
 	}
 }
@@ -302,7 +283,7 @@ func TestBackendEmptyReturnPreservesSelectedSlot(t *testing.T) {
 			const backend = "empty-return"
 			root, f := setupResumeFixture(t, backend)
 			md := loadRun(t, root, "tele", "fix-it")
-			md.Documents["design"] = &run.Document{Session: identityC, Sessions: map[string]string{backend: identityA, "other": identityB}}
+			md.Documents["design"] = &run.Document{Sessions: map[string]string{backend: identityA, "other": identityB}}
 			writeRunJSON(t, root, md)
 			gittest.Commit(t, root, "existing backend slots")
 			if withError {
@@ -313,7 +294,7 @@ func TestBackendEmptyReturnPreservesSelectedSlot(t *testing.T) {
 				t.Fatalf("exit=%d error=%v", code, withError)
 			}
 			doc := loadRun(t, root, "tele", "fix-it").Documents["design"]
-			if doc.Sessions[backend] != identityA || doc.Sessions["other"] != identityB || doc.Session != identityC {
+			if doc.Sessions[backend] != identityA || doc.Sessions["other"] != identityB {
 				t.Fatalf("empty return changed identities: %+v", doc)
 			}
 		})
