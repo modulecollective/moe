@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,9 +132,6 @@ func checkTurnCanvas(root string, md *run.Metadata, docID string) error {
 // transcript it interrupted gets overwritten by the next drive. Zero
 // leaves the message byte-identical to what every ordinary turn writes.
 func commitTurn(root string, md *run.Metadata, docID, backend string, timedOut time.Duration, extraPaths ...string) error {
-	docDir := run.DocDir(md.Project, md.ID, docID)
-	runJSON := filepath.Join(run.Dir(md.Project, md.ID), "run.json")
-
 	if err := checkTurnCanvas(root, md, docID); err != nil {
 		return err
 	}
@@ -156,24 +154,149 @@ func commitTurn(root string, md *run.Metadata, docID, backend string, timedOut t
 		block.TimedOut = timedOut.String()
 	}
 	msg := run.WorkTurnSubject(md.Project, md.ID, docID) + "\n\n" + block.String()
-	allPaths := append([]string{docDir, runJSON}, extraPaths...)
-	// feedback/replies.md is the run's reply file for operator comments;
-	// stage it conditionally so a turn that touched neither it nor the
-	// doc still trips ErrNothingToCommit cleanly.
-	allPaths = append(allPaths, stageableFeedback(root, md)...)
-	return run.StageAndCommit(root, msg, allPaths...)
+	return run.StageAndCommit(root, msg, turnPaths(root, md, docID, extraPaths)...)
+}
+
+// turnPaths is every path spec commitTurn stages: the document dir,
+// run.json, extraPaths, and the run's feedback files. feedback/replies.md
+// is the run's reply file for operator comments; it is listed only when
+// present, so a turn that touched neither it nor the doc still trips
+// ErrNothingToCommit cleanly.
+func turnPaths(root string, md *run.Metadata, docID string, extraPaths []string) []string {
+	out := []string{run.DocDir(md.Project, md.ID, docID), filepath.Join(run.Dir(md.Project, md.ID), "run.json")}
+	out = append(out, extraPaths...)
+	return append(out, stageableFeedback(root, md)...)
+}
+
+// straysDir is the directory under a run that keeps what its turns wrote
+// outside their write set.
+const straysDir = "strays"
+
+// straysRel is the run's strays/ directory, relative to the bureaucracy
+// root and slash-separated.
+func straysRel(projectID, runID string) string {
+	return filepath.ToSlash(filepath.Join(run.Dir(projectID, runID), straysDir))
+}
+
+// collectStrays keeps every regular file the turn left written outside
+// staged, the paths its commit is about to stage, under the run's
+// strays/ at the path it was written at. An untracked file is moved
+// there; a modified tracked file is copied, and dropStrayEdits reverts
+// the original once the turn has committed. A deleted file keeps
+// nothing, and dropStrayEdits restores it. Entries that are not regular
+// files (the sandbox's device nodes, a nested repository, a submodule, a
+// symlink) and paths with a .claude or .codex component are the agent
+// tools' own and are left alone. Anything the agent staged in the index
+// outside staged is unstaged, since the turn commit takes the whole
+// index.
+//
+// Returns strays/ as a path to stage when it is present or tracked, so a
+// later turn's deletions from it ride the commit too. The project-doc
+// hygiene gate reports every file under it until it is empty.
+func collectStrays(root string, md *run.Metadata, staged []string) ([]string, error) {
+	dest := straysRel(md.Project, md.ID)
+	covered := append(slices.Clone(staged), dest)
+	entries, err := git.Status(root)
+	if err != nil {
+		return nil, fmt.Errorf("collect strays: %w", err)
+	}
+	var unstage []string
+	for _, e := range entries {
+		if underAny(e.Path, covered) || toolPath(e.Path) {
+			continue
+		}
+		if e.XY[0] != ' ' && e.XY[0] != '?' {
+			unstage = append(unstage, e.Path)
+			if e.From != "" {
+				unstage = append(unstage, e.From)
+			}
+		}
+		abs := filepath.Join(root, filepath.FromSlash(e.Path))
+		info, err := os.Lstat(abs)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("collect strays: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		body, err := os.ReadFile(abs)
+		if err != nil {
+			return nil, fmt.Errorf("collect strays: %w", err)
+		}
+		target := filepath.Join(root, filepath.FromSlash(dest), filepath.FromSlash(e.Path))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return nil, fmt.Errorf("collect strays: %w", err)
+		}
+		if err := os.WriteFile(target, body, info.Mode().Perm()); err != nil {
+			return nil, fmt.Errorf("collect strays: %w", err)
+		}
+		if e.Untracked() || !git.Probe(root, "cat-file", "-e", "HEAD:"+e.Path) {
+			if err := os.Remove(abs); err != nil {
+				return nil, fmt.Errorf("collect strays: %w", err)
+			}
+			removeEmptyParents(root, filepath.Dir(abs))
+		}
+	}
+	if len(unstage) > 0 {
+		if err := git.Run(root, append([]string{"reset", "-q", "--"}, unstage...)...); err != nil {
+			return nil, fmt.Errorf("collect strays: %w", err)
+		}
+	}
+	if ok, err := presentOrTracked(root, dest); err != nil || !ok {
+		return nil, err
+	}
+	return []string{dest}, nil
+}
+
+// underAny reports whether the slash-separated path p is one of specs or
+// lies under one of them.
+func underAny(p string, specs []string) bool {
+	for _, s := range specs {
+		s = strings.TrimSuffix(filepath.ToSlash(filepath.Clean(s)), "/")
+		if p == s || strings.HasPrefix(p, s+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// toolPath reports whether p has a .claude or .codex component: the
+// agent backends' own files, which the sandbox plants in the worktree.
+func toolPath(p string) bool {
+	for part := range strings.SplitSeq(p, "/") {
+		if part == ".claude" || part == ".codex" {
+			return true
+		}
+	}
+	return false
+}
+
+// removeEmptyParents removes dir and each parent up to root while they
+// are empty, so a moved stray leaves no hollow directory behind for a
+// tree walker to find. Best-effort: a non-empty directory stops it.
+func removeEmptyParents(root, dir string) {
+	root = filepath.Clean(root)
+	for dir != root && strings.HasPrefix(dir, root+string(filepath.Separator)) {
+		if os.Remove(dir) != nil {
+			return
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // dropStrayEdits resets the session worktree to HEAD when a tracked
 // file is still modified after the turn's commit, and names each path
 // it dropped. Such an edit is outside the turn's write set by
 // definition: left in place it refuses the close's rebase and wedges
-// the turn. Untracked files are left alone; they never block a rebase
-// and die with the pruned worktree. Submodule state is left alone too:
-// the rebase's clean-tree check ignores submodules, and the
-// superproject's reset cannot clear a dirty or moved submodule, so
-// naming one would report a drop that never happened. The turn's
-// transcript, committed with the canvas, still holds the dropped edit.
+// the turn. collectStrays has already kept the edited text under the
+// run's strays/, committed with the turn, and moved every untracked
+// file there. Submodule state is left alone: the rebase's clean-tree
+// check ignores submodules, and the superproject's reset cannot clear a
+// dirty or moved submodule, so naming one would report a drop that
+// never happened.
 func dropStrayEdits(workRoot string, stderr io.Writer) error {
 	out, err := git.Output(workRoot, "diff", "--name-only", "-z", "--ignore-submodules=all", "HEAD")
 	if err != nil {

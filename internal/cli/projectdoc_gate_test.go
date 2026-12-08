@@ -299,6 +299,6 @@ func seedTwin(t *testing.T, root, projectID string) {
 
 // touchedOnly is commitTouchedProjectDocs without the filings scope.
 func touchedOnly(dir, projectID string) []string {
-	touched, _ := commitTouchedProjectDocs(dir, projectID)
+	touched, _ := commitTouchedProjectDocs(dir, projectID, "no-such-run")
 	return touched
 }

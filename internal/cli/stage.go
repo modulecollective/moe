@@ -525,8 +525,9 @@ type stageSession struct {
 	waiter *inputWaiter
 
 	// Set by commitStager to the watched trees this turn's commit
-	// touched (projectDocScanners). The hygiene gate in settle reads it
-	// so turns that wrote none of them pay nothing.
+	// touched, plus strays when the run's strays/ holds a file
+	// (projectDocScanners). The hygiene gate in settle reads it so turns
+	// that wrote none of them pay nothing.
 	projectDocsTouched []string
 	// Set beside it to the run directories without a run.json that
 	// commit changed: the filings scan's scope (unopenedRunDirs).
@@ -994,6 +995,14 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 		return err
 	}
 	extras = append(extras, more...)
+	// What the turn wrote outside everything staged so far moves to the
+	// run's strays/, which rides this commit, and the hygiene gate
+	// reports it.
+	more, err = collectStrays(workRoot, md, turnPaths(workRoot, md, s.docID, extras))
+	if err != nil {
+		return err
+	}
+	extras = append(extras, more...)
 	err = commitTurn(workRoot, md, s.docID, s.agentName, timedOut, extras...)
 	if err != nil && !errors.Is(err, run.ErrNothingToCommit) {
 		return err
@@ -1001,8 +1010,8 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 	s.turnCommitted = err == nil
 	// Past a clean commit, any tracked edit left in the worktree is
 	// outside what this turn may write, and it would refuse the close's
-	// rebase. Drop it here, as an untracked stray already is. A refused
-	// commit returned above and keeps its dirt as evidence.
+	// rebase. collectStrays kept its text; drop it here. A refused commit
+	// returned above and keeps its dirt as evidence.
 	if dropErr := dropStrayEdits(workRoot, s.stderr); dropErr != nil {
 		return errors.Join(err, dropErr)
 	}
@@ -1012,7 +1021,7 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 	// HEAD is this turn's commit and the worktree is still
 	// open — the one moment the "which project doc trees did
 	// this turn write?" question is cheap to answer exactly.
-	s.projectDocsTouched, s.filingScope = commitTouchedProjectDocs(workRoot, md.Project)
+	s.projectDocsTouched, s.filingScope = commitTouchedProjectDocs(workRoot, md.Project, md.ID)
 	// A turn that did not end cleanly exits non-zero before the hygiene
 	// gate, so its findings (a canvas it could not open, a misshapen lore
 	// entry) print here, while its commit is still HEAD.

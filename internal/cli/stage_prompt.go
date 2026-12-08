@@ -631,6 +631,8 @@ read-only context; do not edit those paths.
 	}
 	out += `
 The harness commits run artifacts after the turn; never run ` + "`git add` or `git commit`" + ` in the bureaucracy worktree.
+A file written or edited at a bureaucracy path this prompt does not name
+as writable is moved under ` + "`" + straysRel(md.Project, md.ID) + "/`" + ` and sends the turn back.
 `
 
 	// Names the paths that ride the turn commit. Without it the

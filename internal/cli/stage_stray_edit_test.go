@@ -14,11 +14,13 @@ import (
 )
 
 // TestStageDropsTrackedEditOutsideWriteSet: an sdlc design turn whose
-// agent also edits another run's run.json closes clean. (An edit to
-// another run's design canvas is moved aside as an unopened filing
-// instead; filing_test.go covers that.) The stray edit is
-// reset after the turn's commit and named on stderr, so the close's
-// rebase never sees a dirty tree and no resolve agent is launched.
+// agent also edits another run's run.json keeps the edited text under
+// its own strays/ and parks at the hygiene gate, since the fake repeats
+// the edit in its fix turn. (An edit to another run's design canvas is
+// moved aside as an unopened filing instead; filing_test.go covers
+// that.) The stray edit is reset after the turn's commit and named on
+// stderr, so the close's rebase never sees a dirty tree and no resolve
+// agent is launched.
 func TestStageDropsTrackedEditOutsideWriteSet(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
@@ -52,8 +54,15 @@ exit 0
 	}
 	out.Reset()
 	errb.Reset()
-	if code := openSdlcDesign("tele", "strays", true, "", &out, &errb); code != 0 {
-		t.Fatalf("design exit=%d stderr=%s", code, errb.String())
+	if code := openSdlcDesign("tele", "strays", true, "", &out, &errb); code == 0 {
+		t.Fatalf("design exit 0, want the strays finding to park it; stderr=%s", errb.String())
+	}
+	kept := filepath.ToSlash(filepath.Join(straysRel("tele", "strays"), strayRel))
+	if want := kept + " — written at " + filepath.ToSlash(strayRel); !strings.Contains(errb.String(), want) {
+		t.Errorf("stderr lacks the finding %q:\n%s", want, errb.String())
+	}
+	if got := gittest.Output(t, root, "show", "HEAD:"+kept); !strings.HasSuffix(got, "stray") {
+		t.Errorf("strays/ does not hold the edited text: %q", got)
 	}
 	if want := "dropped edit outside this turn's write set: " + strayRel; !strings.Contains(errb.String(), want) {
 		t.Errorf("stderr lacks %q:\n%s", want, errb.String())

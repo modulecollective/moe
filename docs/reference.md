@@ -175,6 +175,15 @@ with the findings and the re-run resumes the session; a headless turn gets one
 fix turn with the findings as its prompt, then parks if they survive. Once the
 agent moves or fills the canvas, its next turn opens the run.
 
+Anything else a turn leaves written outside what its stage may write is kept,
+not lost: an untracked file is moved to the run's `strays/` at the path it was
+written at, and an edited tracked file's text is copied there before the edit is
+reverted. `strays/` rides the turn commit, and the same gate reports each file
+under it on every turn of the run until the directory is empty. A follow-up
+moved from there to a new run's canvas path opens like any filing; anything else
+is moved to a writable path or deleted. Device nodes, symlinks and paths under
+`.claude` or `.codex` are the agent tools' own and are left alone.
+
 Agents add, amend, merge and delete `lore/<slug>.md` entries in place, and the
 files ride the turn commit. An entry has a slug-shaped filename, frontmatter
 with a nonempty `title:` and `applies-when:`, and a nonempty body. A new entry

@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,8 +19,10 @@ import (
 
 // projectdoc_gate.go holds the close-time hygiene gate over the doc
 // trees a stage may write: `projects/<p>/knowledge/` and
-// `projects/<p>/digital-twin/`, the bureaucracy's `lore/`, and the new
-// run canvases a turn files under `projects/*/runs/`.
+// `projects/<p>/digital-twin/`, the bureaucracy's `lore/`, the new run
+// canvases a turn files under `projects/*/runs/`, and the run's own
+// `strays/`, where collectStrays keeps what a turn wrote outside its
+// write set.
 //
 // Both trees used to be a workflow's deliverable, and each had its
 // structural check welded to that workflow's own session — kb's lint
@@ -36,11 +40,22 @@ import (
 //
 // Trigger precision is the cost story: the gate reads the turn's own
 // commit, so a turn that touched neither tree pays nothing, and a turn
-// that touched only one scans only that one.
+// that touched only one scans only that one. strays/ is the exception:
+// it triggers on the run's tree, so a run that parked with strays is
+// reported again on its next turn, whichever stage that is.
 //
 // A filed canvas the turn could not open and a misshapen lore entry are
 // committed regardless, so nothing the agent wrote is lost; the finding
 // is what sends the agent back to fix it.
+
+// docScanTarget is what a scanner checks a tree on behalf of: the run
+// whose turns are being checked, and the run directories without a
+// run.json those turns wrote to (unopenedRunDirs), the filings scan's
+// scope.
+type docScanTarget struct {
+	project, run string
+	scope        []runDirKey
+}
 
 // projectDocScanner is one watched tree plus the scan that checks it.
 // scan returns the finding count and the block to print; zero means
@@ -50,30 +65,29 @@ type projectDocScanner struct {
 	name string
 	// rel is the watched tree as the gate's header names it, relative to
 	// the bureaucracy root.
-	rel func(projectID string) string
+	rel func(t docScanTarget) string
 	// touches reports whether the turn's commit, whose paths are given,
 	// changed the tree. root is the session worktree the commit is in.
-	touches func(root, projectID string, paths []string) bool
+	touches func(root string, t docScanTarget, paths []string) bool
 	// fixHint is the one-line orientation appended to the fix turn's
 	// kickoff — what shape the tree is supposed to have.
 	fixHint string
-	// scan checks the tree. scope is the run directories without a
-	// run.json the turns being checked wrote to (unopenedRunDirs); only
-	// the filings scanner reads it.
-	scan func(root, projectID string, scope []runDirKey) (count int, rendered string, err error)
+	// scan checks the tree.
+	scan func(root string, t docScanTarget) (count int, rendered string, err error)
 }
 
 // projectDocScanners is the watch list, in the order findings render.
 // The two project trees are the ones projectCommitDirs lets sdlc write;
-// lore/ and the new run canvases are the filings commitFilings carries.
+// lore/ and the new run canvases are the filings commitFilings carries;
+// strays/ is what collectStrays keeps.
 var projectDocScanners = []projectDocScanner{
 	{
 		name:    knowledgeSubdir,
-		rel:     func(p string) string { return projectDocRel(p, knowledgeSubdir) },
-		touches: touchesUnder(func(p string) string { return projectDocRel(p, knowledgeSubdir) }),
+		rel:     func(t docScanTarget) string { return projectDocRel(t.project, knowledgeSubdir) },
+		touches: touchesUnder(func(t docScanTarget) string { return projectDocRel(t.project, knowledgeSubdir) }),
 		fixHint: "Every flat topics/ file appears in index.md.",
-		scan: func(root, p string, _ []runDirKey) (int, string, error) {
-			f, err := knowledge.Scan(filepath.Join(root, projectDocRel(p, knowledgeSubdir)))
+		scan: func(root string, t docScanTarget) (int, string, error) {
+			f, err := knowledge.Scan(filepath.Join(root, projectDocRel(t.project, knowledgeSubdir)))
 			if err != nil {
 				return 0, "", err
 			}
@@ -82,11 +96,11 @@ var projectDocScanners = []projectDocScanner{
 	},
 	{
 		name:    twin.DirRel,
-		rel:     func(p string) string { return projectDocRel(p, twin.DirRel) },
-		touches: touchesUnder(func(p string) string { return projectDocRel(p, twin.DirRel) }),
+		rel:     func(t docScanTarget) string { return projectDocRel(t.project, twin.DirRel) },
+		touches: touchesUnder(func(t docScanTarget) string { return projectDocRel(t.project, twin.DirRel) }),
 		fixHint: "The five twin docs are vision, architecture, patterns, operations and glossary. Cross-references name existing headings.",
-		scan: func(root, p string, _ []runDirKey) (int, string, error) {
-			f, err := twin.Scan(filepath.Join(root, projectDocRel(p, twin.DirRel)))
+		scan: func(root string, t docScanTarget) (int, string, error) {
+			f, err := twin.Scan(filepath.Join(root, projectDocRel(t.project, twin.DirRel)))
 			if err != nil {
 				return 0, "", err
 			}
@@ -95,10 +109,10 @@ var projectDocScanners = []projectDocScanner{
 	},
 	{
 		name:    lore.DirRel,
-		rel:     func(string) string { return lore.DirRel },
-		touches: touchesUnder(func(string) string { return lore.DirRel }),
+		rel:     func(docScanTarget) string { return lore.DirRel },
+		touches: touchesUnder(func(docScanTarget) string { return lore.DirRel }),
 		fixHint: "Each lore/<slug>.md opens with `---` frontmatter carrying nonempty title: and applies-when:, then a nonempty body.",
-		scan: func(root, _ string, _ []runDirKey) (int, string, error) {
+		scan: func(root string, _ docScanTarget) (int, string, error) {
 			f, err := lore.Scan(lore.Dir(root))
 			if err != nil {
 				return 0, "", err
@@ -108,21 +122,39 @@ var projectDocScanners = []projectDocScanner{
 	},
 	{
 		name: filingsScanner,
-		rel:  func(string) string { return "projects/*/runs/*" },
+		rel:  func(docScanTarget) string { return "projects/*/runs/*" },
 		// Touched when the commit changed a run directory that has no
 		// run.json: a canvas the turn left unopened, one it moved, or
 		// one it wrote at the wrong path. The same directories are the
 		// scan's scope, so trigger and scope cannot disagree.
-		touches: func(root, _ string, paths []string) bool {
+		touches: func(root string, _ docScanTarget, paths []string) bool {
 			return len(unopenedRunDirs(root, paths)) > 0
 		},
 		fixHint: "A new run opens from projects/<project>/runs/<slug>/documents/design/content.md when the project is registered, the slug is lowercase letters, digits and dashes and no run has used it, and the canvas is not empty. A run directory holding anything else is reported until the canvas is at that path or the directory is deleted. Move or fill the canvas, or delete it to withdraw the filing.",
-		scan: func(root, _ string, scope []runDirKey) (int, string, error) {
-			f, err := scanUnopenedFilings(root, scope)
+		scan: func(root string, t docScanTarget) (int, string, error) {
+			f, err := scanUnopenedFilings(root, t.scope)
 			if err != nil {
 				return 0, "", err
 			}
 			return len(f), renderUnopenedFilings(f), nil
+		},
+	},
+	{
+		name: straysScanner,
+		rel:  func(t docScanTarget) string { return straysRel(t.project, t.run) },
+		// Touched when this run's strays/ holds a file, whatever the
+		// commit changed: a run that parked with strays is reported again
+		// on its next turn.
+		touches: func(root string, t docScanTarget, _ []string) bool {
+			return holdsStrays(root, t.project, t.run)
+		},
+		fixHint: "Each file under strays/ was written outside what this stage may write and moved there; its path under strays/ is where it was written. A follow-up belongs at projects/<project>/runs/<slug>/documents/design/content.md. Anything else moves to a path this stage may write or is deleted. The finding repeats until strays/ is empty.",
+		scan: func(root string, t docScanTarget) (int, string, error) {
+			f, err := scanStrays(root, t.project, t.run)
+			if err != nil {
+				return 0, "", err
+			}
+			return len(f), renderStrays(straysRel(t.project, t.run), f), nil
 		},
 	},
 }
@@ -130,11 +162,73 @@ var projectDocScanners = []projectDocScanner{
 // filingsScanner names the unopened-filing scanner in a touched list.
 const filingsScanner = "filings"
 
+// straysScanner names the strays/ scanner in a touched list.
+const straysScanner = "strays"
+
+// errStrayFound stops holdsStrays' walk at the first file.
+var errStrayFound = errors.New("stray found")
+
+// holdsStrays reports whether the run's strays/ under root holds a file.
+// An unreadable directory reads as empty, as the touch probe's git
+// errors do.
+func holdsStrays(root, projectID, runID string) bool {
+	err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(straysRel(projectID, runID))), func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			return errStrayFound
+		}
+		return nil
+	})
+	return errors.Is(err, errStrayFound)
+}
+
+// scanStrays returns every file under the run's strays/, relative to it
+// and in path order: each is the path a turn wrote at outside its write
+// set.
+func scanStrays(root, projectID, runID string) ([]string, error) {
+	dir := filepath.Join(root, filepath.FromSlash(straysRel(projectID, runID)))
+	var out []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		out = append(out, filepath.ToSlash(rel))
+		return nil
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return out, err
+}
+
+// renderStrays formats the strays/ findings for the gate's report. dir
+// is strays/ relative to the bureaucracy root.
+func renderStrays(dir string, written []string) string {
+	if len(written) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Writes outside this stage's write set\n\n")
+	for _, p := range written {
+		fmt.Fprintf(&b, "- %s/%s — written at %s, outside what this stage may write\n", dir, p, p)
+	}
+	return b.String()
+}
+
 // touchesUnder is the touches check for a tree at one path: any
 // committed path under it.
-func touchesUnder(rel func(projectID string) string) func(string, string, []string) bool {
-	return func(_, projectID string, paths []string) bool {
-		prefix := rel(projectID) + "/"
+func touchesUnder(rel func(t docScanTarget) string) func(string, docScanTarget, []string) bool {
+	return func(_ string, t docScanTarget, paths []string) bool {
+		prefix := rel(t) + "/"
 		for _, p := range paths {
 			if strings.HasPrefix(filepath.ToSlash(p), prefix) {
 				return true
@@ -169,22 +263,24 @@ func projectDocRel(projectID, subdir string) string {
 }
 
 // commitTouchedProjectDocs returns the watched trees the commit at HEAD
-// in dir changed something under, and the run directories without a
-// run.json it changed (unopenedRunDirs), the filings scan's scope.
+// in dir changed something under, strays when runID's strays/ holds a
+// file, and the run directories without a run.json the commit changed
+// (unopenedRunDirs), the filings scan's scope.
 // Called from inside the session worktree right after commitTurn, where
 // HEAD *is* this turn's commit.
 //
 // An error reads as "didn't touch it": the gate is a hygiene check, and
 // failing a turn because a git probe hiccuped would be worse than
 // missing one scan.
-func commitTouchedProjectDocs(dir, projectID string) (touched []string, scope []runDirKey) {
+func commitTouchedProjectDocs(dir, projectID, runID string) (touched []string, scope []runDirKey) {
 	out, err := git.Output(dir, "show", "--name-only", "--format=", "HEAD")
 	if err != nil {
 		return nil, nil
 	}
 	paths := splitPaths(out)
+	t := docScanTarget{project: projectID, run: runID}
 	for _, s := range projectDocScanners {
-		if s.touches(dir, projectID, paths) {
+		if s.touches(dir, t, paths) {
 			touched = append(touched, s.name)
 		}
 	}
@@ -226,14 +322,14 @@ func fixTurnRunDirs(root, before string, scope []runDirKey) []runDirKey {
 
 // projectDocFindings scans each named tree and returns the total
 // finding count plus the rendered blocks, joined in watch-list order.
-func projectDocFindings(root, projectID string, names []string, scope []runDirKey) (int, string, error) {
+func projectDocFindings(root string, t docScanTarget, names []string) (int, string, error) {
 	var total int
 	var blocks []string
 	for _, s := range projectDocScanners {
 		if !slices.Contains(names, s.name) {
 			continue
 		}
-		count, rendered, err := s.scan(root, projectID, scope)
+		count, rendered, err := s.scan(root, t)
 		if err != nil {
 			return 0, "", fmt.Errorf("%s scan: %w", s.name, err)
 		}
@@ -265,7 +361,8 @@ func projectDocFindings(root, projectID string, names []string, scope []runDirKe
 // Operator hand-edits never reach here — the gate polices agent
 // writers, and the trees are the operator's.
 func enforceProjectDocHygiene(root string, md *run.Metadata, touched []string, scope []runDirKey, docID string, opts stageSessionOpts, stdout, stderr io.Writer) int {
-	count, rendered, err := projectDocFindings(root, md.Project, touched, scope)
+	t := docScanTarget{project: md.Project, run: md.ID, scope: scope}
+	count, rendered, err := projectDocFindings(root, t, touched)
 	if err != nil {
 		moePrintf(stderr, "%s: %v\n", docID, err)
 		return 1
@@ -275,7 +372,7 @@ func enforceProjectDocHygiene(root string, md *run.Metadata, touched []string, s
 	}
 
 	moePrintf(stderr, "%s: this turn edited %s and left %d structural finding(s).\n",
-		docID, touchedRels(md.Project, touched), count)
+		docID, touchedRels(t, touched), count)
 	moePrintln(stderr, rendered)
 
 	if !opts.Headless {
@@ -289,7 +386,7 @@ func enforceProjectDocHygiene(root string, md *run.Metadata, touched []string, s
 	fixOpts.projectDocFixTurn = true
 	// This turn continues the admitted stage and spends no second CI claim.
 	fixOpts.AfterAdmission = nil
-	fixOpts.InitialPrompt = projectDocFixKickoff(md.Project, touched, rendered)
+	fixOpts.InitialPrompt = projectDocFixKickoff(t, touched, rendered)
 	// The kickoff is the findings; a builder would overwrite it with the
 	// stage's ordinary framing.
 	fixOpts.InitialPromptBuilder = nil
@@ -301,10 +398,15 @@ func enforceProjectDocHygiene(root string, md *run.Metadata, touched []string, s
 		return code
 	}
 	if before != "" {
-		scope = fixTurnRunDirs(root, before, scope)
+		t.scope = fixTurnRunDirs(root, before, t.scope)
+	}
+	// strays/ is rescanned whenever it holds a file now, so a fix turn
+	// that itself wrote outside its write set is caught by this rescan.
+	if !slices.Contains(touched, straysScanner) && holdsStrays(root, md.Project, md.ID) {
+		touched = append(slices.Clone(touched), straysScanner)
 	}
 
-	after, afterRendered, err := projectDocFindings(root, md.Project, touched, scope)
+	after, afterRendered, err := projectDocFindings(root, t, touched)
 	if err != nil {
 		moePrintf(stderr, "%s: %v\n", docID, err)
 		return 1
@@ -326,7 +428,8 @@ func reportProjectDocFindings(root string, md *run.Metadata, touched []string, s
 	if len(touched) == 0 {
 		return
 	}
-	count, rendered, err := projectDocFindings(root, md.Project, touched, scope)
+	t := docScanTarget{project: md.Project, run: md.ID, scope: scope}
+	count, rendered, err := projectDocFindings(root, t, touched)
 	if err != nil {
 		moePrintf(stderr, "%s: %v\n", docID, err)
 		return
@@ -335,17 +438,17 @@ func reportProjectDocFindings(root string, md *run.Metadata, touched []string, s
 		return
 	}
 	moePrintf(stderr, "%s: this turn did not end cleanly; it committed %s with %d structural finding(s).\n",
-		docID, touchedRels(md.Project, touched), count)
+		docID, touchedRels(t, touched), count)
 	moePrintln(stderr, rendered)
 }
 
 // touchedRels renders the watched paths this turn touched, for the
 // gate's one-line "this turn edited X" header.
-func touchedRels(projectID string, names []string) string {
+func touchedRels(t docScanTarget, names []string) string {
 	rels := make([]string, 0, len(names))
 	for _, s := range projectDocScanners {
 		if slices.Contains(names, s.name) {
-			rels = append(rels, s.rel(projectID))
+			rels = append(rels, s.rel(t))
 		}
 	}
 	return strings.Join(rels, " and ")
@@ -359,7 +462,7 @@ func touchedRels(projectID string, names []string) string {
 // The canvas line is load-bearing rather than housekeeping: session
 // close refuses a turn whose canvas blob is unchanged from main, so a
 // fix turn that only edits index.md would fail on the way out.
-func projectDocFixKickoff(projectID string, touched []string, rendered string) string {
+func projectDocFixKickoff(t docScanTarget, touched []string, rendered string) string {
 	var b strings.Builder
 	b.WriteString("Repair only the structural findings below and add one line to your canvas naming the fix. The harness rescans after this turn.\n\n")
 	b.WriteString(rendered)
@@ -368,7 +471,7 @@ func projectDocFixKickoff(projectID string, touched []string, rendered string) s
 		if !slices.Contains(touched, s.name) {
 			continue
 		}
-		fmt.Fprintf(&b, "%s — %s\n", s.rel(projectID), s.fixHint)
+		fmt.Fprintf(&b, "%s — %s\n", s.rel(t), s.fixHint)
 	}
 	return b.String()
 }
