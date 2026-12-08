@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/modulecollective/moe/internal/run"
@@ -26,10 +27,13 @@ type DisposalBasis struct {
 	Purpose      string           `json:"purpose"`
 	Terminal     disposalTerminal `json:"terminal"`
 	Preservation string           `json:"preservation"`
+	// Legacy fields serve only to decode and compare saved version-1 records.
+	LegacyExpired *bool `json:"retention_expired,omitempty"`
 }
 
 type disposalTerminal struct {
 	run.TerminalEvidence
+	LegacyDeadline *time.Time `json:"retention_deadline,omitempty"`
 }
 
 // RequiresPreservation applies after the caller validates terminal journal
