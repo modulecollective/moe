@@ -208,11 +208,20 @@ func gatherDashSnapshot(root string, now time.Time, filter dashFilter) (dashSnap
 		TitleByRun:       titleByRun,
 	})
 
+	byKey := runsByKey(mds)
 	observations := observeRows(root, rows, mds, now, progressByRun, idx, owners)
 	for i := range rows {
 		r := &rows[i]
-		if r.Bucket == dash.BucketActiveRuns || r.Bucket == dash.BucketBacklog {
-			r.QuotaWait = gatherQuotaWait(idx, r.Project, r.Run, now)
+		if r.Bucket != dash.BucketActiveRuns && r.Bucket != dash.BucketBacklog {
+			continue
+		}
+		md := byKey[r.Project+"/"+r.Run]
+		if md == nil {
+			continue
+		}
+		target, deadline, err := pendingQuotaRetry(root, md, idx, now)
+		if err == nil {
+			r.QuotaWait = dash.QuotaWait{NotBefore: deadline, Backend: target.Backend, Stage: target.Stage}
 		}
 	}
 
@@ -237,23 +246,8 @@ func gatherDashSnapshot(root string, now time.Time, filter dashFilter) (dashSnap
 		SessionError:   sessionErr,
 		DocketError:    docketErr,
 		Observations:   observations,
-		Runs:           runsByKey(mds),
+		Runs:           byKey,
 	}, nil
-}
-
-func gatherQuotaWait(idx *run.JournalIndex, project, slug string, now time.Time) dash.QuotaWait {
-	retry, ok := idx.ActiveQuotaRetry(project, slug, now)
-	if !ok {
-		return dash.QuotaWait{}
-	}
-	wait := dash.QuotaWait{NotBefore: retry.NotBefore}
-	for _, target := range retry.Targets {
-		if target.Project == project && target.Run == slug {
-			wait.Backend, wait.Stage = target.Backend, target.Stage
-			break
-		}
-	}
-	return wait
 }
 
 // backlogTitles reads the brief of every open run that dash.Place puts in

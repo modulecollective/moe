@@ -173,23 +173,23 @@ func docketLeaves(sc *boardScan, e docket.Entry) string {
 
 // docketRideStart projects the ride's one automatic advance over a completed,
 // passing stage. The ride commits that advance after picking up the run.
-func docketRideStart(sc *boardScan, md *run.Metadata) (stage, advance string, err error) {
+func docketRideStart(root string, md *run.Metadata, idx *run.JournalIndex) (stage, advance string, err error) {
 	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return "", "", err
 	}
-	prog, err := wf.ProgressWithIndex(sc.root, md, sc.idx)
+	prog, err := wf.ProgressWithIndex(root, md, idx)
 	if err != nil || prog.Kind != nextKindStage {
 		return "", "", err
 	}
-	turn := sc.idx.WorkTurnTime[run.WorkTurnKey{Project: md.Project, Run: md.ID, Doc: prog.Stage}]
+	turn := idx.WorkTurnTime[run.WorkTurnKey{Project: md.Project, Run: md.ID, Doc: prog.Stage}]
 	if turn.IsZero() || len(prog.GateProblems) != 0 || wf.Successor(prog.Stage) == "" {
 		return prog.Stage, "", nil
 	}
 	// Apply the usual satisfaction rules to the remaining stages. A newer
 	// turn at the parked stage can coexist with already-satisfied successors.
 	remaining := wf.stageOrder[slices.Index(wf.stageOrder, prog.Stage)+1:]
-	next, err := wf.progressThrough(sc.root, md, sc.idx, remaining)
+	next, err := wf.progressThrough(root, md, idx, remaining)
 	return next.Stage, prog.Stage, err
 }
 
@@ -223,39 +223,52 @@ func gateParkHold(sc *boardScan, md *run.Metadata) string {
 		prog.Stage, strings.Join(prog.GateProblems, "; "))
 }
 
-// quotaWaitHold holds a run until the retry time while the pending stage
-// and its effective selection still match a deferred target.
-func quotaWaitHold(sc *boardScan, md *run.Metadata, now time.Time) string {
-	r, ok := sc.idx.ActiveQuotaRetry(md.Project, md.ID, now)
+// pendingQuotaRetry returns the matching target and deadline, if a future
+// retry applies to the next ride. The walk and web status share this read.
+func pendingQuotaRetry(root string, md *run.Metadata, idx *run.JournalIndex, now time.Time) (run.QuotaTarget, time.Time, error) {
+	retry, ok := idx.ActiveQuotaRetry(md.Project, md.ID, now)
 	if !ok {
-		return ""
+		return run.QuotaTarget{}, time.Time{}, nil
 	}
 	stage := ciRepairEntryStage
 	if md.Status != run.StatusPushed {
 		var err error
-		stage, _, err = docketRideStart(sc, md)
+		stage, _, err = docketRideStart(root, md, idx)
 		if err != nil {
-			return "cannot resolve pending stage for quota retry: " + err.Error()
+			return run.QuotaTarget{}, time.Time{}, fmt.Errorf("cannot resolve pending stage for quota retry: %w", err)
 		}
 		if stage == "" {
-			return ""
+			return run.QuotaTarget{}, time.Time{}, nil
 		}
 	}
-	sheet, err := loadStageStylesheet(sc.root, md.Project)
+	sheet, err := loadStageStylesheet(root, md.Project)
 	if err != nil {
-		return "cannot resolve " + stage + " selection for quota retry: " + err.Error()
+		return run.QuotaTarget{}, time.Time{}, fmt.Errorf("cannot resolve %s selection for quota retry: %w", stage, err)
 	}
-	backend, model, err := selectStageAgent(sc.root, sheet, stageSessionOpts{}, md, stage, "")
+	backend, model, err := selectStageAgent(root, sheet, stageSessionOpts{}, md, stage, "")
 	if err != nil {
-		return "cannot resolve " + stage + " selection for quota retry: " + err.Error()
+		return run.QuotaTarget{}, time.Time{}, fmt.Errorf("cannot resolve %s selection for quota retry: %w", stage, err)
 	}
-	for _, target := range r.Targets {
+	for _, target := range retry.Targets {
 		if target.Project == md.Project && target.Run == md.ID && target.Stage == stage &&
 			target.Backend == backend && target.Model == model {
-			return "is deferred for quota until " + r.NotBefore.Local().Format("2006-01-02 15:04:05 MST")
+			return target, retry.NotBefore, nil
 		}
 	}
-	return ""
+	return run.QuotaTarget{}, time.Time{}, nil
+}
+
+// quotaWaitHold reports the refusal reason and whether a retry matched.
+// Failed selection or progress reads hold the floor with their own reason.
+func quotaWaitHold(sc *boardScan, md *run.Metadata, now time.Time) (reason string, waiting bool) {
+	_, deadline, err := pendingQuotaRetry(sc.root, md, sc.idx, now)
+	if err != nil {
+		return err.Error(), false
+	}
+	if deadline.IsZero() {
+		return "", false
+	}
+	return "is deferred for quota until " + deadline.Local().Format("2006-01-02 15:04:05 MST"), true
 }
 
 // docketPRChecks gathers PR evidence for the docket's pushed entries only.

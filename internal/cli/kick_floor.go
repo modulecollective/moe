@@ -58,8 +58,8 @@ func kickFloor(root, key string, sc *boardScan) (reason string, quota bool) {
 	if hold := gateParkHold(sc, md); hold != "" {
 		return hold, false
 	}
-	if hold := quotaWaitHold(sc, md, time.Now()); hold != "" {
-		return hold, true
+	if hold, waiting := quotaWaitHold(sc, md, time.Now()); hold != "" {
+		return hold, waiting
 	}
 	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[key]); why != "" {
 		return "is held — " + why, false

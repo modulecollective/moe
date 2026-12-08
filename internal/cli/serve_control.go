@@ -132,15 +132,18 @@ func serveRunStatuses(root, projectID string) (map[string]serve.RunRowStatus, er
 			out[md.Project+"/"+md.ID] = serve.RunRowStatus{Status: md.Status}
 		}
 	}
-	for key, o := range observeRuns(root, live, now, progress, idx, nil) {
-		_, quotaWaiting := idx.ActiveQuotaRetry(o.Project, o.Run, now)
+	observations := observeRuns(root, live, now, progress, idx, nil)
+	for _, md := range live {
+		key := md.Project + "/" + md.ID
+		o := observations[key]
+		_, deadline, err := pendingQuotaRetry(root, md, idx, now)
 		out[key] = serve.RunRowStatus{
 			Status:          o.Status,
 			Summary:         o.Summary(now),
 			StageBlocked:    o.StageBlocked(),
 			Driver:          o.Driver(),
 			ControlRevision: o.Control.Revision,
-			QuotaWaiting:    quotaWaiting,
+			QuotaWaiting:    err == nil && !deadline.IsZero(),
 		}
 	}
 	return out, nil

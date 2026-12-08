@@ -213,7 +213,7 @@ func TestDocketQuotaRetryTargets(t *testing.T) {
 			gittest.Run(t, root, "commit", "--allow-empty", "-m", "quota retry\n\n"+block.String())
 			expectReadOnlyQuotaWalk(t, root, tc.reason)
 			sc := mustBoardScan(t, root)
-			if reason := quotaWaitHold(sc, sc.byKey["moe/head"], retryAt); reason != "" {
+			if reason, waiting := quotaWaitHold(sc, sc.byKey["moe/head"], retryAt); reason != "" || waiting {
 				t.Fatalf("at the retry deadline got %q", reason)
 			}
 			t.Logf("At the deadline the retry releases even with selection %q", selection)

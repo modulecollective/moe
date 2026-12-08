@@ -78,7 +78,7 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[p.Run]); why != "" {
 		return repairDecision{hold: "is held — " + why}
 	}
-	if hold := quotaWaitHold(sc, md, time.Now()); hold != "" {
+	if hold, _ := quotaWaitHold(sc, md, time.Now()); hold != "" {
 		return repairDecision{hold: hold}
 	}
 	if stage := openSessionStageExcept(sc.root, md, ownBranch); stage != "" {

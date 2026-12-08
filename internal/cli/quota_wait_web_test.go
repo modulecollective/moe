@@ -15,9 +15,11 @@ import (
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runsock"
 	"github.com/modulecollective/moe/internal/serve"
+	"github.com/modulecollective/moe/internal/stylesheet"
 )
 
 func serveQuotaWaitTestHandler(t *testing.T, root string) http.Handler {
@@ -66,6 +68,7 @@ func quotaOmits(t *testing.T, text string, unwanted ...string) {
 
 func recordWebQuotaWait(t *testing.T, root, slug, backend, stage string, due time.Time) {
 	t.Helper()
+	defer withRideMode(rideDynamic)()
 	q := docketQuota{root: root}
 	deferral := quotaDeferral{
 		target:  run.QuotaTarget{Project: "moe", Run: slug, Stage: stage, Backend: backend, Reason: "provider diagnostic"},
@@ -91,13 +94,15 @@ func TestServeQuotaWaitExpiresAtDeadline(t *testing.T) {
 	const page = "/run/" + key
 	const second, third = "update-model-prices-2026-12-08", "readme-update-2026-12-08"
 	root := spawnFixture(t)
+	t.Setenv("MOE_FORCE_AGENT", "")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, "sdlc {agent:claude;}", "select Claude for SDLC")
 	groomFixture(t, root, slug, second, third)
 	commitDesignTurn(t, root, "moe", slug, readyDesign, time.Now())
 	// A stale docket entry must not count as head or as a follower.
 	docketRuns(t, root, "moe/gone", key, "moe/"+second, "moe/"+third)
 	due := time.Date(2026, time.December, 8, 19, 40, 4, 815348000, time.UTC)
 	recordWebQuotaWait(t, root, slug, "claude", "build", due)
-	recordWebQuotaWait(t, root, second, "codex", "review", due.Add(time.Hour))
+	recordWebQuotaWait(t, root, second, "claude", "design", due.Add(time.Hour))
 	head := gittest.HeadSHA(t, root)
 
 	local := time.Local
@@ -169,11 +174,13 @@ func TestServeQuotaWaitExpiresAtDeadline(t *testing.T) {
 
 func TestServeQuotaWaitReordersAndResolves(t *testing.T) {
 	root := walkBoard(t)
+	t.Setenv("MOE_FORCE_AGENT", "")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, "sdlc.design {agent:codex;}", "select Codex for design")
 	docketRuns(t, root, "moe/a", "moe/b")
 	due := time.Now().Add(time.Hour)
-	recordWebQuotaWait(t, root, "a", "codex", "review", due)
+	recordWebQuotaWait(t, root, "a", "codex", "design", due)
 	h := serveQuotaWaitTestHandler(t, root)
-	quotaContains(t, quotaDocketRow(quotaPage(t, h, "/"), "moe/a"), "Codex review", "First on the docket · 1 run queued behind it")
+	quotaContains(t, quotaDocketRow(quotaPage(t, h, "/"), "moe/a"), "Codex design", "First on the docket · 1 run queued behind it")
 
 	edit := func(action, ref, before string) {
 		t.Helper()
@@ -204,7 +211,7 @@ func TestServeQuotaWaitReordersAndResolves(t *testing.T) {
 	parked := htmlBetween(quotaPage(t, h, "/"), `class="slug" href="/run/moe/a"`, "</li>")
 	parkedStatus := quotaStatusLine(quotaPage(t, h, "/run/moe/a"))
 	for _, text := range []string{parked, parkedStatus} {
-		quotaContains(t, text, `>Parked</span>`, "Waiting for quota · Codex review · Earliest retry")
+		quotaContains(t, text, `>Parked</span>`, "Waiting for quota · Codex design · Earliest retry")
 	}
 	quotaOmits(t, quotaStatusLine(quotaPage(t, h, "/run/moe/b")), "Waiting for quota", "Earliest retry")
 	t.Log("POST /docket move and rm: former head shows Queued, lone head has no follower count, and removal shows Parked with the retry on the Board and run page.")
@@ -220,32 +227,39 @@ func TestServeQuotaWaitReordersAndResolves(t *testing.T) {
 	quotaOmits(t, quotaStatusLine(quotaPage(t, h, "/run/moe/a")), "Waiting for quota", "Earliest retry")
 	t.Log("GET / and GET /run/moe/a after the resolution trailer: Next and ordinary run status.")
 
-	recordWebQuotaWait(t, root, "a", "", "", time.Now())
+	recordWebQuotaWait(t, root, "a", "codex", "design", time.Now())
 	quotaContains(t, quotaDocketRow(quotaPage(t, h, "/"), "moe/a"), `>Next</span>`)
 	quotaOmits(t, quotaStatusLine(quotaPage(t, h, "/run/moe/a")), "Waiting for quota", "Earliest retry")
 	t.Log("An unknown-reset record due at observation time leaves the Board head Next and the run page at its ordinary status.")
 
 	recordWebQuotaWait(t, root, "a", "", "", due)
 	fresh := serveQuotaWaitTestHandler(t, root)
-	first = quotaDocketRow(quotaPage(t, fresh, "/"), "moe/a")
-	quotaContains(t, first, `class="status-detail">Earliest retry `)
+	quotaContains(t, quotaDocketRow(quotaPage(t, fresh, "/"), "moe/a"), `>Next</span>`)
+	quotaOmits(t, quotaStatusLine(quotaPage(t, fresh, "/run/moe/a")), "Waiting for quota", "Earliest retry")
+	t.Log("A future record with missing target fields leaves the Board head Next and the run page at its ordinary status.")
+
+	recordWebQuotaWait(t, root, "a", "codex", "design", due)
+	fresh = serveQuotaWaitTestHandler(t, root)
+	quotaContains(t, quotaDocketRow(quotaPage(t, fresh, "/"), "moe/a"), "Waiting for quota")
 	close := do(t, fresh, http.MethodPost, "/run/moe/a/close", nil)
 	if close.Code != http.StatusSeeOther {
 		t.Fatalf("POST close: %d %s", close.Code, close.Body.String())
 	}
 	quotaContains(t, quotaStatusLine(quotaPage(t, fresh, "/run/moe/a")), `>Closed</span>`)
 	quotaOmits(t, quotaPage(t, fresh, "/"), "Earliest retry")
-	t.Log("Missing target fields leave the deadline visible by itself. POST close then renders Closed with no retry on either surface.")
+	t.Log("POST close on a head with a matching retry renders Closed with no retry on either surface.")
 }
 
 func TestServeQuotaWaitKeepsBlockedGate(t *testing.T) {
 	root := walkBoard(t)
+	t.Setenv("MOE_FORCE_AGENT", "")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, "sdlc.design {agent:claude;}", "select Claude for design")
 	docketRuns(t, root, "moe/a")
 	blocked := strings.Replace(readyDesign, `"ready"`, `"blocked"`, 1)
 	commitDesignTurn(t, root, "moe", "a", blocked, time.Now())
 	for _, recordRetry := range []bool{false, true} {
 		if recordRetry {
-			recordWebQuotaWait(t, root, "a", "claude", "build", time.Now().Add(time.Hour))
+			recordWebQuotaWait(t, root, "a", "claude", "design", time.Now().Add(time.Hour))
 		}
 		h := serveQuotaWaitTestHandler(t, root)
 		row := quotaDocketRow(quotaPage(t, h, "/"), "moe/a")
@@ -260,13 +274,15 @@ func TestServeQuotaWaitKeepsBlockedGate(t *testing.T) {
 
 func TestServeQuotaWaitKeepsRunControls(t *testing.T) {
 	root, _ := controlFixture(t)
+	t.Setenv("MOE_FORCE_AGENT", "")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, "sdlc.design {agent:claude;}", "select Claude for design")
 	const key = "moe/change-auth"
 	const page = "/run/" + key
 	docketRuns(t, root, key)
 	if _, err := input.AskSpentReview(root, "moe", "change-auth", "Which store?", ""); err != nil {
 		t.Fatal(err)
 	}
-	recordWebQuotaWait(t, root, "change-auth", "claude", "build", time.Now().Add(time.Hour))
+	recordWebQuotaWait(t, root, "change-auth", "claude", "design", time.Now().Add(time.Hour))
 	h := serveQuotaWaitTestHandler(t, root)
 	quotaContains(t, quotaDocketRow(quotaPage(t, h, "/"), key), "Waiting for input", "Waiting for quota")
 	runPage := quotaPage(t, h, page)
@@ -307,4 +323,148 @@ func TestServeQuotaWaitKeepsRunControls(t *testing.T) {
 		quotaOmits(t, text, "Waiting for quota", "Earliest retry")
 	}
 	t.Log("GET / and GET " + page + " with a live run endpoint: Running by operator, sdlc:build.")
+}
+
+func TestServeQuotaWaitMatchesPendingSelection(t *testing.T) {
+	root := walkBoard(t)
+	t.Setenv("MOE_FORCE_AGENT", "")
+	groomFixture(t, root, "parked")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, "sdlc.design {agent:codex;} sdlc.build {agent:claude;model-claude:build-x;}", "select different design and build agents")
+	for _, slug := range []string{"a", "parked"} {
+		commitDesignTurn(t, root, "moe", slug, readyDesign, time.Now())
+	}
+	docketRuns(t, root, "moe/a", "moe/b")
+	due := time.Now().Add(time.Hour).UTC()
+	target := run.QuotaTarget{Project: "moe", Run: "a", Stage: "build", Backend: "claude", Model: "build-x"}
+	block, err := quotaRetryTrailer(run.QuotaRetry{
+		Project: "moe", Token: "moe/a", NotBefore: due,
+		Targets: []run.QuotaTarget{{Project: "moe", Run: "a", Stage: "design", Backend: "codex"}, target},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	block.Run, block.Project, block.Consent = "a", "moe", rideDynamic.String()
+	gittest.Run(t, root, "commit", "--allow-empty", "-m", "Record aggregate quota retry\n\n"+block.String())
+	parkedTarget := target
+	parkedTarget.Run = "parked"
+	restore := withRideMode(rideDynamic)
+	err = (&docketQuota{root: root}).record(quotaDeferral{target: parkedTarget, retryAt: due}, io.Discard)
+	restore()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		h := serveQuotaWaitTestHandler(t, root)
+		check := func(waiting bool) {
+			t.Helper()
+			before := gittest.HeadSHA(t, root)
+			board := quotaPage(t, h, "/?live=1")
+			head := quotaDocketRow(board, "moe/a")
+			follower := quotaDocketRow(board, "moe/b")
+			runHeader := quotaStatusLine(quotaPage(t, h, "/run/moe/a?live=1"))
+			parkedRow := htmlBetween(board, `class="slug" href="/run/moe/parked"`, "</li>")
+			parkedHeader := quotaStatusLine(quotaPage(t, h, "/run/moe/parked?live=1"))
+			quotaContains(t, follower, `>Queued</span>`)
+			quotaOmits(t, follower, "Earliest retry")
+			for _, text := range []string{parkedRow, parkedHeader} {
+				quotaContains(t, text, `>Parked</span>`)
+			}
+			if waiting {
+				for _, text := range []string{head, runHeader, parkedRow, parkedHeader} {
+					quotaContains(t, text, "Waiting for quota", "Claude build · Earliest retry")
+					quotaOmits(t, text, "Codex design")
+				}
+				quotaContains(t, head, "1 run queued behind it")
+			} else {
+				quotaContains(t, head, `>Next</span>`)
+				quotaContains(t, runHeader, `>Stopped</span>`)
+				for _, text := range []string{head, runHeader, parkedRow, parkedHeader} {
+					quotaOmits(t, text, "Waiting for quota", "Earliest retry", "queued behind it")
+				}
+			}
+			statuses, err := serveRunStatuses(root, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"moe/a", "moe/parked"} {
+				if got := statuses[key].QuotaWaiting; got != waiting {
+					t.Errorf("%s: sampler QuotaWaiting = %v, want %v", key, got, waiting)
+				}
+			}
+			diagnosis, err := diagnoseRun(t.Context(), root, runTargetRequest{Project: "moe", Run: "a"})
+			if err != nil || len(diagnosis.Quota) != 1 || !diagnosis.Quota[0].NotBefore.Equal(due) ||
+				len(diagnosis.Quota[0].Targets) != 2 || diagnosis.Quota[0].Targets[1] != target || diagnosis.Stage != "design" {
+				t.Fatalf("saved retry and unadvanced design changed: %+v, %v", diagnosis, err)
+			}
+			if got := gittest.HeadSHA(t, root); got != before {
+				t.Fatalf("status reads changed journal HEAD: %s -> %s", before, got)
+			}
+		}
+
+		check(true)
+		t.Log("Before the override, GET / and both run headers show Claude build quota; the first stored target was Codex design and the follower shows Queued.")
+		ctx, cancel := context.WithCancel(context.Background())
+		stream := &quotaEventRecorder{httptest.NewRecorder(), make(chan string, 2)}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			h.ServeHTTP(stream, httptest.NewRequest(http.MethodGet, "/events", nil).WithContext(ctx))
+		}()
+		defer func() { cancel(); <-done }()
+		select {
+		case connected := <-stream.flushes:
+			quotaContains(t, connected, ": connected")
+		case <-time.After(3 * time.Second):
+			t.Fatal("GET /events did not connect")
+		}
+		synctest.Wait()
+		for _, backend := range []string{"codex", "claude"} {
+			if _, err := overrides.SetAgent(root, backend, nil); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case sample := <-stream.flushes:
+				quotaContains(t, sample, "event: board\ndata: \n\n")
+			case <-time.After(3 * time.Second):
+				t.Fatalf("GET /events did not announce the %s override", backend)
+			}
+			check(backend == "claude")
+			t.Logf("After the %s override and Board event, the same server rendered the matching wait state. The sampler agreed and diagnosis retained the original retry.", backend)
+		}
+	})
+}
+
+func TestServeQuotaWaitMatchesPushedRepairSelection(t *testing.T) {
+	root, _ := pushedRepairFixture(t)
+	t.Setenv("MOE_FORCE_AGENT", "")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, "sdlc.build {agent:claude;}", "select Claude for repair build")
+	recordWebQuotaWait(t, root, "fix-ci", "claude", "build", time.Now().Add(time.Hour))
+
+	const key = "moe/fix-ci"
+	for _, backend := range []string{"claude", "codex", "claude"} {
+		if _, err := overrides.SetAgent(root, backend, nil); err != nil {
+			t.Fatal(err)
+		}
+		h := serveQuotaWaitTestHandler(t, root)
+		boardRow := quotaDocketRow(quotaPage(t, h, "/"), key)
+		runHeader := quotaStatusLine(quotaPage(t, h, "/run/"+key))
+		waiting := backend == "claude"
+		if waiting {
+			for _, text := range []string{boardRow, runHeader} {
+				quotaContains(t, text, "Waiting for quota", "Claude build · Earliest retry")
+			}
+		} else {
+			quotaContains(t, boardRow, `>Needs you</span>`, "is pushed; awaits merge")
+			quotaContains(t, runHeader, `>Pushed</span>`)
+			for _, text := range []string{boardRow, runHeader} {
+				quotaOmits(t, text, "Waiting for quota", "Earliest retry")
+			}
+		}
+		statuses, err := serveRunStatuses(root, "moe")
+		if err != nil || statuses[key].QuotaWaiting != waiting {
+			t.Fatalf("pushed repair with %s: statuses = %+v, err = %v", backend, statuses, err)
+		}
+		t.Logf("Pushed repair with %s: GET / and GET /run/%s show matching quota wait = %v, as does the sampler.", backend, key, waiting)
+	}
 }

@@ -634,7 +634,7 @@ func rideDocketEntry(root, key string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	md := sc.byKey[key]
-	_, advance, err := docketRideStart(sc, md)
+	_, advance, err := docketRideStart(root, md, sc.idx)
 	if err != nil {
 		moePrintf(stderr, "docket: resolve pending stage for %s: %v\n", key, err)
 		return 1
