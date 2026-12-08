@@ -729,7 +729,7 @@ func openPRPath(ctx context.Context, root string, md *run.Metadata, pj *project.
 	if existing {
 		moePrintf(stdout, "existing PR: %s\n", url)
 	} else {
-		// The shared push preflight synthesized the canvas. The
+		// The PR route's synthesis turn wrote the canvas. The
 		// `## PR body` section is what `gh pr create --body-file`
 		// reads below.
 		bodyPath, cleanup, err := writePRBodyFile(root, md)
@@ -1237,9 +1237,8 @@ func finishRecordedMerge(root string, md *run.Metadata, tip string, stdout, stde
 }
 
 // writeMechanicalPushNote leaves an explicit push canvas for the
-// fast-forward merge path without running synthesis. The note points
-// future readers at the canonical records and names the test canvas
-// only when that stage actually wrote one.
+// fast-forward merge path without running synthesis. The note lists
+// each stage record file and whether it was present.
 func writeMechanicalPushNote(root string, md *run.Metadata) (string, error) {
 	rel := run.ContentPath(md.Project, md.ID, "push")
 	path := filepath.Join(root, rel)
@@ -1257,11 +1256,8 @@ func writeMechanicalPushNote(root string, md *run.Metadata) (string, error) {
 	b.WriteString("Shipped by fast-forward merge. No push synthesis was run for this path.\n\n")
 	b.WriteString("Authoritative records:\n")
 	// Enumerate the workflow's own stages so this note tracks the ladder
-	// automatically — adding a stage in RegisterStage is enough. Each
-	// stage's present/absent line is sourced from a stat, uniformly: the
-	// gated stages render as "record" lines, test stays the optional one,
-	// and an unexpectedly-missing canvas reads honestly rather than as a
-	// dangling link.
+	// automatically. Stat each record file to report missing canvases
+	// explicitly.
 	for _, stage := range wf.Stages() {
 		if stage == "push" {
 			continue

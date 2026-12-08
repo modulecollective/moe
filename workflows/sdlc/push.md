@@ -2,14 +2,14 @@
 
 Push synthesizes the prior canvases into the PR body. Build's `code.md`
 carries the PR draft and its `test.md` what was and wasn't verified;
-review has issued its ship verdict on both. This stage runs inside the
-push command before either ship route, and the pre-push hooks (lint,
-test, build, rebase-onto-default) run after it.
+review has issued its ship verdict on both. This turn runs inside the
+push command on the PR route only. The pre-push hooks have passed
+(rebase onto default, then any configured project scripts), and the run
+branch is already on the remote. MoE opens any new PR after this turn.
 
-On the PR route, `gh pr create --body-file` reads the `## PR body`
-section of this canvas verbatim — headings, links, code blocks and all —
-as the PR description. On the fast-forward merge route the merge commit
-body stays bare, and the canvas is the run's durable shipping record.
+`gh pr create --body-file` takes the contents of `## PR body` as the PR
+description, with the Markdown preserved after trimming surrounding
+whitespace. The next line beginning with `## ` ends the section.
 
 ## The canvas
 
@@ -40,10 +40,6 @@ they agree)
   behavior that doesn't match the design), with the prior stage that
   needs reopening. Empty when they agree.
 
-Push does not re-verify and does not change the diff; the hooks re-run
-the checks, and a bug found here goes under `Conflicts surfaced`.
-
-## Committing
-
-Your one commit is the push canvas write, in the run's working tree.
-`git status` must be clean when you hand back.
+The PR carries the branch already on the remote. Keep the project clone
+unchanged during synthesis. A commit made in the clone now would stay
+local for this shipment. Record bugs you find under `Conflicts surfaced`.
