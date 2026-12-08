@@ -12,7 +12,7 @@
 //
 //   - pause — hold the run: the owner settles work already begun, then
 //     yields before any further workflow work. The hold is committed at
-//     acceptance, so it closes admission at once and survives sweeps,
+//     acceptance, so it closes admission at once and survives rides,
 //     disconnects and restarts until Resume clears it.
 //   - handoff — the same hold, labelled as handing the run to a human,
 //     with the stage/backend whose conversation the human picks up.

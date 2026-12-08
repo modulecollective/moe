@@ -241,7 +241,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 // boardSample is what the sampler digests: every input a live region shows.
 // HEAD carries journal motion (opens, closes, tags, answers, completed runs,
 // chore edits); the run-status map carries the control overlay; the serve
-// panel carries cluster, pause, host and sweep state; then the agent default,
+// panel carries cluster, pause, host and ride state; then the agent default,
 // the open-question count and the box clock's minute. A region whose content
 // changes without one of these changing is a missing input.
 func (s *Server) boardSample() []byte {

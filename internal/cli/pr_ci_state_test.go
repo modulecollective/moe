@@ -109,7 +109,7 @@ func countGHMerges(t *testing.T) func() int {
 }
 
 // A paused project — the case the feature was filed for — is polled for
-// the board and nothing else: no sweep, no merge on a green PR.
+// the board and nothing else: no ride, no merge on a green PR.
 // A pushed run off the docket still shows its PR's CI on the board, and
 // the heartbeat never merges it however green it goes.
 func TestHeartbeatPublishesPRStatesForAnUndocketedRun(t *testing.T) {

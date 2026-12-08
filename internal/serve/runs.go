@@ -367,7 +367,7 @@ func (s *Server) handleCaptureReopen(w http.ResponseWriter, r *http.Request) {
 // empty marker commit and a push, no agent, no child — which is why it
 // carries no dynamic-mode gate. The mark is one of the shapes a kick
 // already admits, and the commit moves the journal, so the next
-// heartbeat tick sweeps and rides it.
+// heartbeat tick rides it.
 //
 // The "advance past <stage>" chip on the per-run page posts here.
 // Everything is re-derived server-side; the button is never trusted.

@@ -94,7 +94,7 @@ func TestHoldStopsCascadeAtNextBoundary(t *testing.T) {
 }
 
 // A machine kick of a held run starts nothing, and the planner's floor
-// says why; a yield costs the sweep nothing.
+// says why; a yield costs the ride nothing.
 func TestHeldRunRefusesKick(t *testing.T) {
 	root, md := controlFixture(t)
 	captured := stubOpenSdlcStage(t, nil)
@@ -111,10 +111,10 @@ func TestHeldRunRefusesKick(t *testing.T) {
 		t.Fatalf("floor phrase = %q", phrase)
 	}
 	if combineRideExit(0, exitYielded) != 0 || combineRideExit(1, exitYielded) != 1 {
-		t.Fatal("a yield must neither fail the sweep nor mask a failure")
+		t.Fatal("a yield must neither fail the ride nor mask a failure")
 	}
 	if combineRideExit(0, exitParked) != 0 || combineRideExit(1, exitParked) != 1 {
-		t.Fatal("a park must neither fail the sweep nor mask a failure")
+		t.Fatal("a park must neither fail the ride nor mask a failure")
 	}
 	if !controlRecord(t, root).Held() {
 		t.Fatal("a machine entry cleared the hold")

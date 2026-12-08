@@ -83,7 +83,7 @@ func newChoreVM(now time.Time, st chore.State) choreVM {
 	// Mirror the dash/CLI precedence for why a chore isn't going to fire:
 	// an open run wins, then cooldown, then plain not-due — except a
 	// judged chore, which is never mechanically due and waits on the
-	// sweep's judgment.
+	// ride's judgment.
 	if !st.Due {
 		vm.Waiting = sentence(st.Status())
 	}

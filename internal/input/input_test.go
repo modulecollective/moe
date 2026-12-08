@@ -135,7 +135,7 @@ func TestAskWritesOpenPingWithConsent(t *testing.T) {
 		t.Fatalf("ask commit missing its trailer:\n%s", msg)
 	}
 	if !strings.Contains(msg, "MoE-Consent: dynamic") {
-		t.Fatalf("ask commit missing the sweep's consent:\n%s", msg)
+		t.Fatalf("ask commit missing the ride's consent:\n%s", msg)
 	}
 }
 

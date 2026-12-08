@@ -325,7 +325,7 @@ func BuildRows(in Inputs) []Row {
 			if pending {
 				note = note + " · input"
 			}
-			// The reap's tombstone, and the sweep will not re-offer the
+			// The reap's tombstone, and the ride will not re-offer the
 			// thread while it stands: the note is the kick floor's brake
 			// (see reapHeldThread), released by any touch of the
 			// operator's own on the thread. Still no `?`, because the

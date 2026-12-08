@@ -380,7 +380,7 @@ func BumpProjectPointers(root string, stdout io.Writer) error {
 // push call sites, so empty for an operator's own `moe push`. This is
 // the one bump that lands *inside* a machine walk: it is scoped to
 // projects/<id>/src, which puts it in the range the heartbeat's
-// sweep-exit walk reads, and a sweep whose ride ships a run would
+// ride-exit walk reads, and a ride that ships a run would
 // otherwise leave it there unmarked and freeze both cursors.
 //
 // ctx is shared by its Git transfers. A cancellable caller holds

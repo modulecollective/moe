@@ -41,8 +41,8 @@ import (
 
 // heartbeatInterval is the tick. Baked, not configurable: the gate makes
 // quiet ticks free, and a knob here would be one more thing to get
-// wrong. Sweeps run one at a time, so the tick is also the gap between
-// one sweep finishing and the next starting — an idle slot with work
+// wrong. Rides run one at a time, so the tick is also the gap between
+// one ride finishing and the next starting — an idle slot with work
 // parked. Short keeps that gap small. Variable rather than const so tests
 // can shorten it.
 var heartbeatInterval = 5 * time.Minute
@@ -50,11 +50,11 @@ var heartbeatInterval = 5 * time.Minute
 // heartbeatBackoffCap bounds the exponential cool-off. Twenty-four skipped
 // ticks is two hours of quiet at the default cadence — long enough that a
 // night of exhausted plan limits or a dead network mints a handful of
-// failed sweeps rather than a pile, short enough that the loop comes
+// failed rides rather than a pile, short enough that the loop comes
 // back on its own once the vendor does.
 const heartbeatBackoffCap = 24
 
-// heartbeatChildPrefix labels project sweep jobs in the child registry
+// heartbeatChildPrefix labels project ride jobs in the child registry
 // and Rex. A restarted serve uses the same label to reconcile its jobs;
 // the registry supplies single-flight, notifications and local shutdown.
 const heartbeatChildPrefix = "heartbeat:"
@@ -65,19 +65,19 @@ const heartbeatChildPrefix = "heartbeat:"
 const DocketSubject = "docket"
 
 // HeartbeatDecision is one project's verdict for one tick: whether to
-// sweep it, whether a stand-down held a sweep that wanted to run, and
+// ride it, whether a stand-down held a ride that wanted to run, and
 // the gate's own words for why.
 //
 // The reason is the display string, not a code. Every one of them is a
 // sentence the gate already had to compose to make the call, so
 // returning them costs the gate nothing and buys the operator the whole
-// trace — "the journal moved", "a sweep already surveyed the current
-// tip", "new automatic sweeps paused until …". Nothing parses them
+// trace — "the journal moved", "a ride already surveyed the current
+// tip", "new docket rides paused". Nothing parses them
 // back, and nothing branches on them.
 //
 // Held is what keeps that true now that /serve renders only the
 // non-trivial. The gate produces two kinds of quiet: nothing to do (the
-// background hum) and held — a sweep blocked by something the operator
+// background hum) and held — a ride blocked by something the operator
 // can act on. Only the second earns a row and a line in the ring, and
 // the split rides on this bit rather than on matching the reason text.
 type HeartbeatDecision struct {
@@ -112,7 +112,7 @@ const (
 type Heartbeat interface {
 	// Due returns the tick's verdict after session cleanup, PR merges,
 	// reconciliation and red-branch filing: a decision keyed DocketSubject
-	// whose Sweep says whether to spawn the docket ride, and one display
+	// whose Ride says whether to spawn the docket ride, and one display
 	// decision per docket entry with its state. Warn-only: a failed read
 	// stands the tick down rather than failing it.
 	Due(log io.Writer) []HeartbeatDecision
@@ -126,7 +126,7 @@ type rideObserver interface {
 
 // heartbeat is the ticker's own state: per project, the cool-off a run
 // of failures earned and how much of it is left. Guarded because the
-// tick reads it on the ticker goroutine while each sweep's watcher
+// tick reads it on the ticker goroutine while each ride's watcher
 // writes it on its own.
 type heartbeat struct {
 	mu    sync.Mutex
@@ -151,9 +151,9 @@ func (h *heartbeat) cooling(projectID string) (bool, int, int) {
 	return true, left - 1, h.fails[projectID]
 }
 
-// record folds one finished sweep into the ledger and returns the run of
+// record folds one finished ride into the ledger and returns the run of
 // failures it now stands at and the cool-off it earned (0, 0 for a clean
-// sweep, which resets both). The activity record keeps a copy for the
+// ride, which resets both). The activity record keeps a copy for the
 // dash, which is why both come back rather than just the skip count.
 func (h *heartbeat) record(projectID string, failed bool) (fails, skip int) {
 	h.mu.Lock()
@@ -173,7 +173,7 @@ func (h *heartbeat) record(projectID string, failed bool) (fails, skip int) {
 // process is armed and a gate is wired; returns when ctx is cancelled.
 //
 // Failure cools itself off. Consecutive failed children back a project's
-// tick off exponentially and a clean sweep resets it — deliberately
+// tick off exponentially and a clean ride resets it — deliberately
 // generic, so a night of exhausted plan limits, a dead network and a
 // broken `gh` all read the same. There is no vendor-error parsing and no
 // budget accounting here on purpose: the first failure's run, left open
@@ -194,12 +194,12 @@ func (s *Server) runHeartbeat(ctx context.Context) {
 }
 
 // heartbeatTick is one pass: ask the gate, filter by the ticker's own
-// state, spawn what's left, and record the whole verdict set — swept and
+// state, spawn what's left, and record the whole verdict set — ridden and
 // skipped alike — into the activity record both dashes read.
 //
-// The tick is recorded once, after the ticker has had its say. A sweep
+// The tick is recorded once, after the ticker has had its say. A ride
 // verdict the ticker then held is rewritten to the hold first, so the
-// ring never announces a sweep that did not start.
+// ring never announces a ride that did not start.
 func (s *Server) heartbeatTick() {
 	hostErr := s.reconcileHost()
 	now := time.Now()
@@ -234,7 +234,7 @@ func (s *Server) heartbeatTick() {
 	// failing stalls every entry alike.
 	if cooling, left, fails := s.heartbeat.cooling(DocketSubject); cooling {
 		s.logf("heartbeat: cooling off after %d failure(s) — %d tick(s) left", fails, left)
-		// The gate wanted these swept and the backoff held them, so its
+		// The gate wanted these ridden and the backoff held them, so its
 		// reason is not what happened.
 		reason := fmt.Sprintf("cooling off after %d failure(s)", fails)
 		holdDue(decisions, reason, false)
@@ -246,16 +246,16 @@ func (s *Server) heartbeatTick() {
 		s.saveActivity()
 		return
 	}
-	// An unsettled heartbeat child holds the single automatic sweep slot
+	// An unsettled heartbeat child holds the single automatic ride slot
 	// across projects, including after Rex adoption. Its ride can span
-	// several ticks. The active sweep's row explains the wait, so the
+	// several ticks. The active ride's row explains the wait, so the
 	// heartbeat records it as quiet.
 	// Explicit conversation handoffs use a separate dispatcher and can
-	// run alongside the sweep and its ride.
+	// run alongside the ride.
 	if s.children.rideActive() {
-		// The root project's record backs the live sweep's own row, which
+		// The root project's record backs the live ride's own row, which
 		// renders its reason; that row must not say it waits on itself.
-		// Clearing Sweep keeps the ring from announcing a second sweep.
+		// Clearing Ride keeps the ring from announcing a second ride.
 		for i := range decisions {
 			if decisions[i].Project == DocketSubject {
 				decisions[i].Ride = false
@@ -266,7 +266,7 @@ func (s *Server) heartbeatTick() {
 		return
 	}
 	// The successful locked read is the admission boundary. Release before
-	// host/process work; a later pause lets this sweep and its ride finish.
+	// host/process work; a later pause lets this ride finish.
 	if err := overrides.Check(s.opts.Root); err != nil {
 		holdDue(decisions, err.Error(), true)
 		record()
@@ -286,7 +286,7 @@ func (s *Server) heartbeatTick() {
 	s.logf("heartbeat: riding the docket — %s", due[0].Reason)
 }
 
-// holdDue rewrites the gate's sweep verdicts in place to the ticker's
+// holdDue rewrites the gate's ride verdicts in place to the ticker's
 // hold, so the tick records what happened rather than what was asked.
 func holdDue(decisions []HeartbeatDecision, reason string, held bool) {
 	for i := range decisions {
@@ -356,12 +356,12 @@ func (s *Server) quotaDeferralReason(runKey string) string {
 // Under `.moe/`, which carries a `*` gitignore — rides never dirty the
 // tree.
 func rideRunPath(root, projectID string) string {
-	return filepath.Join(root, ".moe", "sweep-"+projectID)
+	return filepath.Join(root, ".moe", "ride-"+projectID)
 }
 
 // clearRideRun drops a project's emit file. Called before each spawn:
-// a file left by a sweep whose exit serve never saw (a restart mid-sweep)
-// would otherwise be read as the new sweep's run.
+// a file left by a ride whose exit serve never saw (a restart mid-ride)
+// would otherwise be read as the new ride's run.
 func clearRideRun(root, projectID string) error {
 	err := os.Remove(rideRunPath(root, projectID))
 	if os.IsNotExist(err) {
@@ -403,9 +403,9 @@ func takeRideRun(root, subject string) string {
 }
 
 // heartbeatProject returns the project a child id names when the child
-// is a heartbeat sweep, and "" otherwise. Callers use it to get from a
-// child id back to the swept project: the exit hook to claim the run the
-// sweep minted, the dashboard to link an event's project row.
+// is a heartbeat ride, and "" otherwise. Callers use it to get from a
+// child id back to the ridden project: the exit hook to claim the run the
+// ride minted, the dashboard to link an event's project row.
 func heartbeatProject(childID string) string {
 	p, ok := strings.CutPrefix(childID, heartbeatChildPrefix)
 	if !ok || !project.ValidID(p) {
@@ -414,11 +414,11 @@ func heartbeatProject(childID string) string {
 	return p
 }
 
-// logRideExit writes the sweep's ending to serve's log, which is the
+// logRideExit writes the ride's ending to serve's log, which is the
 // only channel here that outlives the process. The exit error, the
 // output tail and the minted slug are held by the child registry and the
 // activity ring, both of which reset on restart — so an account of a
-// sweep that died before the last restart had to be dug out of dangling
+// ride that died before the last restart had to be dug out of dangling
 // commits. The log is already durable and already rotated wherever
 // serve runs under a supervisor, so the trace rides it rather than a
 // new artifact.

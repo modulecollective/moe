@@ -44,15 +44,15 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 			t.Fatalf("serve status should report %q once: %s", pause, status)
 		}
 	}
-	sweeps := func(body string) string {
+	rides := func(body string) string {
 		t.Helper()
 		return htmlSection(t, body, `<div class="setting" id="serve-pause">`, "\n</div>")
 	}
 	assertBoard("")
-	sw := sweeps(getBody(t, s, "/serve"))
+	sw := rides(getBody(t, s, "/serve"))
 	for _, want := range []string{"Docket rides", `role="switch" aria-checked="true"`, `action="/serve/pause"`, `name="revision" value="0"`, "Serve rides the next eligible docket entry."} {
 		if !strings.Contains(sw, want) {
-			t.Fatalf("/serve sweeps lacks %s: %s", want, sw)
+			t.Fatalf("/serve rides lacks %s: %s", want, sw)
 		}
 	}
 	for _, form := range []string{"", "revision=x", "revision=-1"} {
@@ -88,7 +88,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 			t.Fatalf("project hub rendered global pause UI %q", unwanted)
 		}
 	}
-	sw = sweeps(getBody(t, s, "/serve"))
+	sw = rides(getBody(t, s, "/serve"))
 	if !strings.Contains(sw, "Paused. A ride that had already started still finishes.") || !strings.Contains(sw, `action="/serve/unpause"`) || !strings.Contains(sw, `aria-checked="false"`) {
 		t.Fatalf("paused view: %s", sw)
 	}
@@ -107,7 +107,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	}
 	head = gittest.HeadSHA(t, root)
 	assertBoard(summary)
-	sw = sweeps(getBody(t, s, "/serve"))
+	sw = rides(getBody(t, s, "/serve"))
 	if !strings.Contains(sw, `aria-checked="false"`) || !strings.Contains(sw, fmt.Sprintf(`name="revision" value="%d"`, state.Revision)) {
 		t.Fatalf("remote view: %s", sw)
 	}
@@ -119,7 +119,7 @@ func TestPauseHTTPControlsAndRemoteRefresh(t *testing.T) {
 	}
 	const unavailable = "docket ride pause unavailable"
 	assertBoard(unavailable)
-	if sw := sweeps(getBody(t, s, "/serve")); !strings.Contains(sw, " disabled>") {
+	if sw := rides(getBody(t, s, "/serve")); !strings.Contains(sw, " disabled>") {
 		t.Fatalf("malformed state left the switch live: %s", sw)
 	}
 	if r := postForm(t, s, "/serve/unpause", "revision=3"); r.Code != http.StatusInternalServerError {
@@ -192,14 +192,14 @@ func TestPauseLetsAdmittedRideFinishAndHoldsNext(t *testing.T) {
 		s.heartbeatTick()
 	}
 	if gate.dispatchingCount() != 1 || len(gate.rideEndedList()) != 0 {
-		t.Fatal("paused running sweep replaced/cancelled")
+		t.Fatal("paused running ride replaced/cancelled")
 	}
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	waitForRideSettled(t, s)
 	if got := gate.rideEndedList(); len(got) != 1 {
-		t.Fatalf("swept = %v, want one sweep", got)
+		t.Fatalf("ridden = %v, want one ride", got)
 	}
 	if !gate.cleanList()[0] {
 		t.Fatal("pause turned completion into failure")
@@ -245,7 +245,7 @@ func TestPauseAndBackoffRemainIndependent(t *testing.T) {
 	s.heartbeatTick()
 	waitForRideSettled(t, s)
 	if got := gate.rideEndedList(); len(got) != 1 {
-		t.Fatalf("swept = %v, want one sweep", got)
+		t.Fatalf("ridden = %v, want one ride", got)
 	}
 	// A malformed record also holds final admission without changing completion.
 	if err := os.WriteFile(filepath.Join(root, overrides.FileName), []byte("bad"), 0o644); err != nil {
@@ -253,7 +253,7 @@ func TestPauseAndBackoffRemainIndependent(t *testing.T) {
 	}
 	s.heartbeatTick()
 	if gate.dispatchingCount() != 1 {
-		t.Fatal("malformed state admitted sweep")
+		t.Fatal("malformed state admitted ride")
 	}
 }
 
@@ -279,7 +279,7 @@ func TestPausePreservesAdoptedRexRide(t *testing.T) {
 	s.selectHost()
 	c, ok := s.children.get("heartbeat:docket")
 	if !ok {
-		t.Fatal("sweep not adopted")
+		t.Fatal("ride not adopted")
 	}
 	if _, err := overrides.SetRidesPaused(root, true, nil); err != nil {
 		t.Fatal(err)
@@ -288,7 +288,7 @@ func TestPausePreservesAdoptedRexRide(t *testing.T) {
 		s.heartbeatTick()
 	}
 	if gate.dispatchingCount() != 0 || fake.called("run ") || fake.called("new") || argv() != "" {
-		t.Fatalf("paused adopted sweep replaced: %v", fake.calls())
+		t.Fatalf("paused adopted ride replaced: %v", fake.calls())
 	}
 	if child, ok := s.children.get("heartbeat:docket"); !ok || child != c {
 		t.Fatal("adopted identity lost")
@@ -314,13 +314,13 @@ func TestPauseHoldsWithoutClockAndLegacyRecordIsIgnored(t *testing.T) {
 	bin, _ := argvRecorder(t, 0)
 	gate := &fakeHeartbeat{due: []string{"alpha"}}
 	s := newTestServer(t, Options{Root: root, MoeBin: bin, Heartbeat: gate})
-	gittest.WriteAndCommit(t, root, overrides.FileName, "{\"revision\": 1, \"sweeps_paused\": true}\n", "pause set long ago")
+	gittest.WriteAndCommit(t, root, overrides.FileName, "{\"revision\": 1, \"rides_paused\": true}\n", "pause set long ago")
 	gittest.Run(t, root, "commit", "--amend", "--no-edit", "--date=2001-01-01T00:00:00Z")
 	for range 2 {
 		s.heartbeatTick()
 	}
 	if gate.dispatchingCount() != 0 {
-		t.Fatal("old pause admitted a sweep")
+		t.Fatal("old pause admitted a ride")
 	}
 	if _, err := overrides.SetRidesPaused(root, false, nil); err != nil {
 		t.Fatal(err)
@@ -333,6 +333,29 @@ func TestPauseHoldsWithoutClockAndLegacyRecordIsIgnored(t *testing.T) {
 	waitForRideSettled(t, s)
 	if gate.dispatchingCount() != 1 {
 		t.Fatal("legacy record held admission")
+	}
+}
+
+// A record still carrying the retired sweeps_paused key is a read error,
+// and the tick's brake read holds on it — even when the old record said
+// unpaused. Renaming the key to rides_paused releases the hold.
+func TestRetiredSweepsPausedKeyHoldsRides(t *testing.T) {
+	root := gittest.InitSeeded(t)
+	bin, argv := argvRecorder(t, 0)
+	gate := &fakeHeartbeat{due: []string{"alpha"}}
+	s := newTestServer(t, Options{Root: root, MoeBin: bin, Heartbeat: gate})
+	gittest.WriteAndCommit(t, root, overrides.FileName, "{\"revision\": 1, \"sweeps_paused\": false}\n", "unpaused by an older binary")
+	for range 2 {
+		s.heartbeatTick()
+	}
+	if gate.dispatchingCount() != 0 || argv() != "" {
+		t.Fatalf("retired key admitted a ride: argv %q", argv())
+	}
+	gittest.WriteAndCommit(t, root, overrides.FileName, "{\"revision\": 1, \"rides_paused\": false}\n", "rename the key")
+	s.heartbeatTick()
+	waitForRideSettled(t, s)
+	if gate.dispatchingCount() != 1 {
+		t.Fatal("renamed key still held admission")
 	}
 }
 

@@ -25,7 +25,7 @@ const mergeRetryInterval = 30 * time.Minute
 
 // mergeGreen merges the green PRs of docketed runs in projects on the pr
 // route: the clock's half of "merge when CI is good". It runs in serve's
-// tick with no agent turn, and not while sweeps are paused. It updates
+// tick with no agent turn, and not while rides are paused. It updates
 // this tick's observation in place — a merged PR reads MERGED, a held or
 // refused one carries its MergeHold — so the docket walk that follows
 // reads the reason a green entry is still waiting.

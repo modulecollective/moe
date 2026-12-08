@@ -12,12 +12,12 @@ import (
 
 // notifyPayload is the JSON body POSTed to the notify URL on each
 // child exit. Kept small on purpose — the operator just wants to
-// know which sweep finished and whether it succeeded; the activity
+// know which ride finished and whether it succeeded; the activity
 // log on the per-run page carries the detail.
 type notifyPayload struct {
 	// ID is always "heartbeat:<project>". The heartbeat is serve's only
-	// spawner, so every child serve reaps is a sweep and the id already
-	// names the project that was swept.
+	// spawner, so every child serve reaps is a ride and the id already
+	// names the project that was ridden.
 	ID     string `json:"id"`
 	Status string `json:"status"` // "exited"
 	OK     bool   `json:"ok"`

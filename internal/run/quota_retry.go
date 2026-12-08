@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// ExitQuotaDeferred identifies a clock sweep that yielded without a failure.
+// ExitQuotaDeferred identifies a clock ride that yielded without a failure.
 // It crosses both local process exits and Rex's recorded exit status.
 const ExitQuotaDeferred = 76
 

@@ -37,7 +37,7 @@ import (
 // durable record of a ride is the run it rode.
 
 // activityRing is how many events the record keeps: fifty pieces of news
-// — spawns, exits, ticks that swept or held. A quiet tick never enters,
+// — spawns, exits, ticks that rode or held. A quiet tick never enters,
 // and a tick repeating the newest entry's news folds into it (see
 // recordTick), so the reach back is set by how much happened, not by the
 // tick cadence, and still renders on a phone in one page.
@@ -61,7 +61,7 @@ type activityEvent struct {
 	Failed  bool
 	// Run is the run a docket ride rode, read out of the
 	// child's emit file at exit. Empty for every other child — a run
-	// child's subject already names its run — and empty for a sweep that
+	// child's subject already names its run — and empty for a ride that
 	// died before minting one.
 	Run string
 	// Tail is the child's last output bytes (a PTY read or a Rex screen
@@ -85,14 +85,14 @@ type activityProject struct {
 	// held is the last tick's HeartbeatDecision.Held: a stand-down worth
 	// a row on /serve rather than a tally mark. Runtime-only, like the
 	// rest of this struct — it never reaches the state file, because the
-	// CLI's readers see only sweeping/cooling/failed.
+	// CLI's readers see only riding/cooling/failed.
 	held bool
 	// runID is the run the current-or-last ride rode, learned
-	// from the child's emit file — lazily while the sweep is live, and at
-	// its exit. Empty until one is known, and cleared at each sweep start:
-	// the previous sweep's run is not this one's.
+	// from the child's emit file — lazily while the ride is live, and at
+	// its exit. Empty until one is known, and cleared at each ride start:
+	// the previous ride's run is not this one's.
 	runID       string
-	started     time.Time // current sweep's start; zero when none is running
+	started     time.Time // current ride's start; zero when none is running
 	rideEndedAt time.Time
 	clean       bool
 	deferred    bool
@@ -105,8 +105,8 @@ type activity struct {
 	mu sync.Mutex
 
 	// root is the bureaucracy the record belongs to. Held because a live
-	// sweep's run is on disk, not in the record: panel() reads the emit
-	// file for a project whose sweep is still running (see rideRunPath).
+	// ride's run is on disk, not in the record: panel() reads the emit
+	// file for a project whose ride is still running (see rideRunPath).
 	root  string
 	pid   int
 	addr  string
@@ -119,7 +119,7 @@ type activity struct {
 	started time.Time
 	// interval is the tick cadence, captured once at construction rather
 	// than read on each snapshot. Snapshots run on the child-reader and
-	// sweep-watcher goroutines, and heartbeatInterval is a var only so
+	// ride-watcher goroutines, and heartbeatInterval is a var only so
 	// tests can shorten it — reading it from there would be a write those
 	// goroutines race. The cadence is baked in production, so holding a
 	// copy costs nothing.
@@ -180,16 +180,16 @@ func (a *activity) push(ev activityEvent) {
 
 // recordTick folds one heartbeat pass into the record: the tick instant
 // (which is also what dates the next one) and every project's verdict.
-// Only a tick that swept or held something is news for the ring. A quiet
+// Only a tick that rode or held something is news for the ring. A quiet
 // one is already said by lastTick, and at a five-minute cadence letting
-// it in would push a failed sweep's exit and tail out of the ring within
+// it in would push a failed ride's exit and tail out of the ring within
 // hours.
 //
-// A hold repeats the same way — "new automatic sweeps paused until …"
+// A hold repeats the same way — "new docket rides paused"
 // every tick for a day — so a tick whose news equals the
 // newest entry's folds into that entry instead of pushing its own. Only
 // the newest event, and only if it is a tick: folding past a spawn or
-// exit would leave one row straddling that sweep on the timeline.
+// exit would leave one row straddling that ride on the timeline.
 func (a *activity) recordTick(at time.Time, decisions []HeartbeatDecision) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -281,7 +281,7 @@ func (a *activity) recordRideStart(projectID string, at time.Time) {
 	a.project(projectID).started = at
 }
 
-// recordRideRun folds in the run a sweep minted, once serve has read it
+// recordRideRun folds in the run a ride minted, once serve has read it
 // out of the child's emit file.
 func (a *activity) recordRideRun(projectID, runID string) {
 	a.mu.Lock()
@@ -328,7 +328,7 @@ func (a *activity) setHost(host, hostErr string) {
 // recordChildSpawn and recordChildExit are the registry's two hooks, so
 // every child the registry spawns, whichever host parents it, lands in
 // the ring on the same terms. Today that's one spawn site — the
-// heartbeat sweep — but hanging the hooks off the registry rather than
+// heartbeat ride — but hanging the hooks off the registry rather than
 // the caller keeps it one call per child whoever spawns it. The child
 // id is the subject: "heartbeat:<project>".
 func (a *activity) recordChildSpawn(id string, at time.Time, detail string) {
@@ -483,26 +483,26 @@ type ActivityProject struct {
 	// Decision is the verdict text from the last tick — the gate's own
 	// reason string, or the ticker's when the cool-off overrode it.
 	Decision string `json:"decision,omitempty"`
-	// Ride reports that the last tick decided to sweep this project.
-	Ride bool `json:"sweep,omitempty"`
-	// RideStarted dates a sweep that is running right now; zero when
+	// Ride reports that the last tick decided to ride this project.
+	Ride bool `json:"ride,omitempty"`
+	// RideStarted dates a ride that is running right now; zero when
 	// none is.
-	RideStarted  time.Time `json:"sweep_started,omitzero"`
-	RideEndedAt  time.Time `json:"swept_at,omitzero"`
-	RideClean    bool      `json:"sweep_clean,omitempty"`
-	RideDeferred bool      `json:"sweep_deferred,omitempty"`
+	RideStarted  time.Time `json:"ride_started,omitzero"`
+	RideEndedAt  time.Time `json:"ride_ended_at,omitzero"`
+	RideClean    bool      `json:"ride_clean,omitempty"`
+	RideDeferred bool      `json:"ride_deferred,omitempty"`
 	Fails        int       `json:"fails,omitempty"`
 	CoolTicks    int       `json:"cool_ticks,omitempty"`
 }
 
-// Riding reports whether a sweep child is live for this project.
+// Riding reports whether a ride child is live for this project.
 func (p ActivityProject) Riding() bool { return !p.RideStarted.IsZero() }
 
-// Cooling reports a failure cool-off unless the latest sweep deferred.
+// Cooling reports a failure cool-off unless the latest ride deferred.
 func (p ActivityProject) Cooling() bool { return p.CoolTicks > 0 && !p.RideDeferred }
 
-// Failed reports that the last finished sweep died. Only meaningful once
-// a sweep has finished at all.
+// Failed reports that the last finished ride died. Only meaningful once
+// a ride has finished at all.
 func (p ActivityProject) Failed() bool {
 	return !p.RideEndedAt.IsZero() && !p.RideClean && !p.RideDeferred
 }
@@ -581,7 +581,7 @@ func ReadActivitySnapshot(root string) (snap ActivitySnapshot, ok bool, err erro
 // writeSnapshot writes the state file atomically — tmp then rename — so
 // a reader mid-repaint never sees a half-written record. Called on
 // listen, on every tick, spawn and exit, and on every push that lands or
-// fails. Ticks and children are one event every few minutes; a sweep's
+// fails. Ticks and children are one event every few minutes; a ride's
 // pushes burst to a handful a minute, each already behind a 1-5s network
 // push, so the write is still free.
 func writeSnapshot(root string, snap ActivitySnapshot) error {

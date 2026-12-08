@@ -22,7 +22,7 @@ func TestHeartbeatKeepsRunPagesAndCloseIndependent(t *testing.T) {
 	writeCanvas(t, root, "alpha", "ridden", "design", "# design findings\n")
 	bin := filepath.Join(t.TempDir(), "fake-moe")
 	// Honor heartbeatTick's actual emit-file argument. The release file
-	// keeps the sweep live until all requests have completed.
+	// keeps the ride live until all requests have completed.
 	script := `#!/bin/sh
 set -eu
 emit=
@@ -86,11 +86,11 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 		return err == nil && string(body) == "alpha/ridden\n"
 	})
 	if exited, _ := c.snapshot(); exited || c.isSettled() {
-		t.Fatal("sweep exited before the HTTP requests")
+		t.Fatal("ride exited before the HTTP requests")
 	}
 	s.heartbeatTick()
 	if current, _ := s.children.get(heartbeatChildPrefix + DocketSubject); current != c {
-		t.Fatal("a second tick replaced the live sweep")
+		t.Fatal("a second tick replaced the live ride")
 	}
 
 	get := func(path string) string {
@@ -148,9 +148,9 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 	}
 
 	release()
-	waitFor(t, "sweep settlement", c.isSettled)
+	waitFor(t, "ride settlement", c.isSettled)
 	if got := gate.cleanList(); len(got) != 1 || !got[0] {
-		t.Fatalf("completed sweep callbacks=%v, want one clean sweep", got)
+		t.Fatalf("completed ride callbacks=%v, want one clean ride", got)
 	}
 	body = get("/serve")
 	if !strings.Contains(body, `<span class="kind">exit`) || !strings.Contains(body, `href="/run/alpha/ridden"`) {
@@ -159,10 +159,10 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 	s.heartbeatTick()
 	next, ok := s.children.get(heartbeatChildPrefix + DocketSubject)
 	if !ok || next == c {
-		t.Fatal("a settled sweep blocked the next dispatch")
+		t.Fatal("a settled ride blocked the next dispatch")
 	}
-	waitFor(t, "replacement sweep settlement", next.isSettled)
+	waitFor(t, "replacement ride settlement", next.isSettled)
 	if got := gate.cleanList(); len(got) != 2 || !got[1] {
-		t.Fatalf("replacement sweep callbacks=%v, want two clean sweeps", got)
+		t.Fatalf("replacement ride callbacks=%v, want two clean rides", got)
 	}
 }

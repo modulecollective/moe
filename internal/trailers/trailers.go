@@ -135,9 +135,9 @@ type Block struct {
 	// the emit sites are what make it true: every journal commit package
 	// cli writes while a machine walk is in flight stamps this, through
 	// the one walkConsent() call each site shares. The heartbeat's
-	// sweep-exit walk reads that coverage directly — a machine commit
+	// ride-exit walk reads that coverage directly — a machine commit
 	// that lands unstamped reads as the operator's and costs a
-	// redundant sweep — so a new emit site owes the stamp. Consent
+	// redundant ride — so a new emit site owes the stamp. Consent
 	// alone does not cover an operator-typed turn's bookkeeping; that
 	// duty is Kind's (KindBookkeeping).
 	Consent string

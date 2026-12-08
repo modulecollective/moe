@@ -29,7 +29,7 @@ type ownedPRChecks struct {
 	Error     string
 	// MergeHold is the heartbeat's own reason it did not merge this green
 	// PR — GitHub's refusal, or a hold it found under the run's guard —
-	// carried so the sweep it wakes reads the same exception.
+	// carried so the ride it wakes reads the same exception.
 	MergeHold string `json:",omitempty"`
 }
 

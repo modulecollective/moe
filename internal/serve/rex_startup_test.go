@@ -135,9 +135,9 @@ func TestRexStartupWaitsForReconciliation(t *testing.T) {
 			if !ok || testBlock(s.children, a) != "block:A" || testAdoptionError(s) != nil {
 				t.Fatalf("alpha not reconciled before dispatch: child %v, error %v", a, testAdoptionError(s))
 			}
-			// The adopted live sweep holds the server's one slot.
+			// The adopted live ride holds the server's one slot.
 			if _, ok := s.children.get("heartbeat:docket"); ok || len(s.children.all) != 2 {
-				t.Fatalf("sweep dispatched beside adopted alpha or foreign block adopted: %d children", len(s.children.all))
+				t.Fatalf("ride dispatched beside adopted alpha or foreign block adopted: %d children", len(s.children.all))
 			}
 			if fake.called("run --json --focus=false --keep-open -s session:OLD --label heartbeat:alpha ") || fake.called("new ") || fake.called("block close block:X") {
 				t.Fatalf("recovery duplicated alpha, replaced session, or closed foreign block: %q", fake.calls())
@@ -180,11 +180,11 @@ func TestRexStartupWaitsForReconciliation(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("adopted alpha never settled")
 			}
-			// Alpha's exit frees the slot for the one root sweep.
+			// Alpha's exit frees the slot for the one root ride.
 			s.heartbeatTick()
 			b, ok := s.children.get("heartbeat:docket")
 			if !ok || testBlock(s.children, b) != "block:B" {
-				t.Fatalf("root sweep not dispatched once the slot freed: child %v", b)
+				t.Fatalf("root ride not dispatched once the slot freed: child %v", b)
 			}
 			runs := 0
 			for _, call := range fake.calls() {
@@ -193,7 +193,7 @@ func TestRexStartupWaitsForReconciliation(t *testing.T) {
 				}
 			}
 			if fake.called("block close block:D") || runs != 1 {
-				t.Fatalf("want the root sweep the only launch, the dash block left alone: %q", fake.calls())
+				t.Fatalf("want the root ride the only launch, the dash block left alone: %q", fake.calls())
 			}
 			waitRexWorkers(t, testRex(s.children))
 			waitFor(t, "completion backoff", func() bool {
@@ -262,7 +262,7 @@ func TestRexStartupRecoversOnIdleTick(t *testing.T) {
 	fake.reply("run@heartbeat:docket", `{"block_ids":["block:A"]}`, 0)
 	s.heartbeatTick()
 	waitRexWorkers(t, testRex(s.children))
-	waitFor(t, "eligible sweep after idle recovery", func() bool { return len(gate.rideEndedList()) == 1 })
+	waitFor(t, "eligible ride after idle recovery", func() bool { return len(gate.rideEndedList()) == 1 })
 	if testRex(s.children).sessionID() != "session:OLD" || fake.called("new ") {
 		t.Fatalf("empty block array replaced the session: %q", fake.calls())
 	}
@@ -292,7 +292,7 @@ func TestRexStartupMissingSessionRetainsIdentityOnFailedReplacement(t *testing.T
 				return n
 			}
 			// Startup adopts nothing from the missing session and
-			// launches nothing; replacement waits for a sweep.
+			// launches nothing; replacement waits for a ride.
 			if testAdoptionError(s) != nil || newCalls() != 0 || fake.called("run ") {
 				t.Fatalf("startup adoption %v or replaced the session: %q", testAdoptionError(s), fake.calls())
 			}
@@ -304,7 +304,7 @@ func TestRexStartupMissingSessionRetainsIdentityOnFailedReplacement(t *testing.T
 				t.Fatalf("failed replacement changed persisted ID: %q", body)
 			}
 			if newCalls() != 1 {
-				t.Fatalf("the sweep must make one replacement attempt: %q", fake.calls())
+				t.Fatalf("the ride must make one replacement attempt: %q", fake.calls())
 			}
 
 			// Absence was true on that tick; it is not cached permission
@@ -320,7 +320,7 @@ func TestRexStartupMissingSessionRetainsIdentityOnFailedReplacement(t *testing.T
 			fake.reply("run@session:NEW", `{"block_ids":["block:A"]}`, 0)
 			s.heartbeatTick()
 			waitRexWorkers(t, testRex(s.children))
-			waitFor(t, "replacement sweep backoff", func() bool {
+			waitFor(t, "replacement ride backoff", func() bool {
 				s.heartbeat.mu.Lock()
 				defer s.heartbeat.mu.Unlock()
 				return s.heartbeat.fails[DocketSubject] == 1
@@ -332,15 +332,15 @@ func TestRexStartupMissingSessionRetainsIdentityOnFailedReplacement(t *testing.T
 				t.Fatalf("successful replacement not persisted: %q", body)
 			}
 			if !fake.called("run --json --focus=false --keep-open -s session:NEW --label heartbeat:docket ") {
-				t.Fatalf("sweep missing from replacement: %q", fake.calls())
+				t.Fatalf("ride missing from replacement: %q", fake.calls())
 			}
 			s.heartbeat.record(DocketSubject, false)
 			fake.reply("run@session:NEW", `{"block_ids":["block:B"]}`, 0)
 			s.heartbeatTick()
 			waitRexWorkers(t, testRex(s.children))
-			waitFor(t, "second sweep", func() bool { return len(gate.rideEndedList()) == 2 })
+			waitFor(t, "second ride", func() bool { return len(gate.rideEndedList()) == 2 })
 			if newCalls() != 2 || !fake.called("run --json --focus=false --keep-open -s session:NEW --label heartbeat:docket ") {
-				t.Fatalf("next sweep did not reuse replacement: %q", fake.calls())
+				t.Fatalf("next ride did not reuse replacement: %q", fake.calls())
 			}
 		})
 	}

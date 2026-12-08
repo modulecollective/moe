@@ -1838,7 +1838,7 @@ func TestDashRowsRenderAnchors(t *testing.T) {
 
 // TestMakeNotifierPostsJSON pins the whole wire shape, both ways —
 // the field set as much as the values. Every child serve spawns is a
-// heartbeat sweep, so the id names the swept project and there is no
+// heartbeat ride, so the id names the ridden project and there is no
 // second kind to tell apart; a "kind" back on the wire could only ever
 // say "heartbeat", and would read to whoever consumes the webhook as
 // an invitation to branch on something that never varies.
@@ -1915,7 +1915,7 @@ func newTestServer(t *testing.T, opts Options) *Server {
 	if o, ok := opts.Heartbeat.(rideObserver); ok {
 		s.rideObserver = o
 	}
-	// Serve's state-file writers outlive the assertions: a sweep watcher
+	// Serve's state-file writers outlive the assertions: a ride watcher
 	// and a child's exit hook both save after the condition a test waits
 	// on, and t.TempDir's cleanup would race that write ("RemoveAll
 	// cleanup: directory not empty"). Cleanups run last-registered-first,

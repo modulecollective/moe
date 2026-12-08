@@ -6,7 +6,7 @@ package serve
 //
 // Read routes write nothing. The control route records a request or
 // releases a hold — it never launches an agent; a released run waits
-// for an eligible sweep, and the conversation command is printed for
+// for an eligible ride, and the conversation command is printed for
 // the operator to run at a terminal. Forms work without JavaScript and
 // POST redirects to a fresh readback; the page's live refresh swaps the
 // status block with its other regions.

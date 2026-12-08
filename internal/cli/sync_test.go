@@ -1063,7 +1063,7 @@ func lastCommitMessage(t *testing.T, root string) string {
 // sync.BumpOne runs from the push merge path, so it lands inside a
 // machine walk whenever a ride ships a run — and its commit is scoped to
 // projects/<id>/src, which is exactly the path filter the heartbeat's
-// sweep-exit walk uses. Unstamped, a sweep whose ride shipped read its
+// ride-exit walk uses. Unstamped, a ride that shipped read its
 // own bump as an operator act and froze both cursors. The operator
 // direction matters as much: `moe push` by hand must leave the message
 // byte-identical to what it was before the trailer existed.
@@ -1092,7 +1092,7 @@ func TestPushBumpStampsConsentOnlyInsideAWalk(t *testing.T) {
 			}
 			switch {
 			case tc.ride && !strings.Contains(msg, "MoE-Consent: dynamic"):
-				t.Errorf("a ride's pointer bump is unmarked — the sweep-exit walk reads it as the operator's:\n%s", msg)
+				t.Errorf("a ride's pointer bump is unmarked — the ride-exit walk reads it as the operator's:\n%s", msg)
 			case !tc.ride && strings.Contains(msg, "MoE-Consent:"):
 				t.Errorf("an operator's own push stamped its bump:\n%s", msg)
 			}

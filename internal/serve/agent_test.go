@@ -244,10 +244,10 @@ func TestOverridesRenderWithoutDeadline(t *testing.T) {
 		revision++
 	}
 
-	// Sweeps on, stylesheet agent.
-	_, sweeps, agentSeg := settings()
-	if !strings.Contains(sweeps, `aria-checked="true"`) || !strings.Contains(sweeps, "Serve rides the next eligible docket entry.") || !strings.Contains(sweeps, `title="Stop starting new rides."`) {
-		t.Fatalf("on: %s", sweeps)
+	// Rides on, stylesheet agent.
+	_, rides, agentSeg := settings()
+	if !strings.Contains(rides, `aria-checked="true"`) || !strings.Contains(rides, "Serve rides the next eligible docket entry.") || !strings.Contains(rides, `title="Stop starting new rides."`) {
+		t.Fatalf("on: %s", rides)
 	}
 	if !strings.Contains(agentSeg, `aria-pressed="true" title="Use each stage&#39;s model stylesheet.">Stylesheet<`) || strings.Contains(agentSeg, `class="setting-help"`) {
 		t.Fatalf("stylesheet: %s", agentSeg)
@@ -258,19 +258,19 @@ func TestOverridesRenderWithoutDeadline(t *testing.T) {
 
 	// Paused: the switch turns off and stays off.
 	post("/serve/pause", "")
-	_, sweeps, _ = settings()
-	if !strings.Contains(sweeps, `aria-checked="false"`) || !strings.Contains(sweeps, "Paused. A ride that had already started still finishes.") || !strings.Contains(sweeps, `title="Start docket rides again."`) {
-		t.Fatalf("paused: %s", sweeps)
+	_, rides, _ = settings()
+	if !strings.Contains(rides, `aria-checked="false"`) || !strings.Contains(rides, "Paused. A ride that had already started still finishes.") || !strings.Contains(rides, `title="Start docket rides again."`) {
+		t.Fatalf("paused: %s", rides)
 	}
 
 	// Codex: selected, with an empty help line.
 	post("/agent", "agent=codex")
-	_, sweeps, agentSeg = settings()
+	_, rides, agentSeg = settings()
 	if !strings.Contains(agentSeg, `aria-pressed="true" title="Use Codex for every stage.">Codex<`) || strings.Contains(agentSeg, `class="setting-help"`) {
 		t.Fatalf("codex: %s", agentSeg)
 	}
-	if !strings.Contains(sweeps, `aria-checked="false"`) {
-		t.Fatalf("agent change released the pause: %s", sweeps)
+	if !strings.Contains(rides, `aria-checked="false"`) {
+		t.Fatalf("agent change released the pause: %s", rides)
 	}
 	nav := navStatus()
 	clockless("nav", nav)
@@ -284,8 +284,8 @@ func TestOverridesRenderWithoutDeadline(t *testing.T) {
 	if nav := navStatus(); strings.Contains(nav, "Rides paused") || strings.Contains(nav, " default") {
 		t.Fatalf("cleared nav: %s", nav)
 	}
-	_, sweeps, agentSeg = settings()
-	if !strings.Contains(sweeps, `aria-checked="true"`) || !strings.Contains(agentSeg, `aria-pressed="true" title="Use each stage&#39;s model stylesheet.">Stylesheet<`) {
-		t.Fatalf("cleared: %s %s", sweeps, agentSeg)
+	_, rides, agentSeg = settings()
+	if !strings.Contains(rides, `aria-checked="true"`) || !strings.Contains(agentSeg, `aria-pressed="true" title="Use each stage&#39;s model stylesheet.">Stylesheet<`) {
+		t.Fatalf("cleared: %s %s", rides, agentSeg)
 	}
 }

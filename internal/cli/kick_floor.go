@@ -154,8 +154,8 @@ func rootDesignSettled(root string, md *run.Metadata, idx *run.JournalIndex) (se
 //
 // A headless stage that refuses because the work needs an operator
 // exits with its canvas unwritten, the heartbeat's reap tombstones the
-// dead session, and the run parks — and before this the next sweep
-// kicked the same stage again, one full turn of burn per sweep until a
+// dead session, and the run parks — and before this the next ride
+// kicked the same stage again, one full turn of burn per ride until a
 // human noticed. So the note is a brake, and `touched` is the release.
 //
 // The comparison is strictly After on purpose. Reaped.At has second
@@ -207,7 +207,7 @@ func designHeldReason(turnClosed bool) string {
 //
 // A run that died mid-stage keeps its branch, and this cannot tell that
 // leftover from an operator's live session — so such a root is held,
-// one skip line per sweep, until the session is resumed or abandoned.
+// one skip line per ride, until the session is resumed or abandoned.
 // Conservative on purpose; the line is the recovery signpost.
 func openSessionStage(root string, md *run.Metadata) string {
 	return openSessionStageExcept(root, md, "")

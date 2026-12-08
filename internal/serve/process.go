@@ -108,7 +108,7 @@ func (cs *children) get(id string) (*child, bool) {
 	return c, ok
 }
 
-// rideActive reports whether any heartbeat sweep has yet to settle.
+// rideActive reports whether any heartbeat ride has yet to settle.
 func (cs *children) rideActive() bool {
 	cs.mu.RLock()
 	defer cs.mu.RUnlock()

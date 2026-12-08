@@ -19,7 +19,7 @@ import (
 
 // Rex as the host for serve's background jobs.
 //
-// When a local Rex server answers at startup, each heartbeat sweep runs
+// When a local Rex server answers at startup, each heartbeat ride runs
 // as a terminal block in one Rex session labelled "moe" instead of on a
 // PTY serve owns. Rex then owns the screen and the process lifetime: the
 // operator can open the block, watch it, Ctrl-C it, and the job outlives

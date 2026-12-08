@@ -20,8 +20,8 @@ import (
 	"github.com/modulecollective/moe/internal/session"
 )
 
-// mustBoardScan builds the one-per-sweep scan the context blocks read
-// from. The blocks take it rather than a root so a sweep pays for one
+// mustBoardScan builds the one-per-ride scan the context blocks read
+// from. The blocks take it rather than a root so a ride pays for one
 // read instead of five.
 func mustBoardScan(t *testing.T, root string) *boardScan {
 	t.Helper()
@@ -80,7 +80,7 @@ func mustLoad(t *testing.T, root, projectID, slug string) *run.Metadata {
 }
 
 // nextFixture is a scratch bureaucracy of two projects with the agent's
-// stage and ship seams captured, so a sweep's ride is observable.
+// stage and ship seams captured, so a ride is observable.
 func nextFixture(t *testing.T) (string, *[]openSdlcStageInvocation) {
 	t.Helper()
 	root, stages, _ := kickFixture(t)
@@ -199,7 +199,7 @@ func seedRun(t *testing.T, root, projectID, id, workflow, status string, created
 	}
 }
 
-// dueProjects runs one gate pass and returns the subjects it would sweep:
+// dueProjects runs one gate pass and returns the subjects it would ride:
 // DocketSubject when the docket ride is due.
 func dueProjects(t *testing.T, g *heartbeatGate) []string {
 	t.Helper()
@@ -218,7 +218,7 @@ func seedIdea(t *testing.T, root, projectID, slug string) {
 }
 
 // backdateHead rewrites HEAD's committer date to ago in the past, which
-// is the field the durable unswept-work probes compare.
+// is the field the durable unridden-work probes compare.
 func backdateHead(t *testing.T, root string, ago time.Duration) {
 	t.Helper()
 	when := time.Now().Add(-ago).Format(time.RFC3339)

@@ -71,13 +71,13 @@ func TestRexHeartbeatRecoversKilledSession(t *testing.T) {
 			s.heartbeatTick()
 			first, ok := s.children.get("heartbeat:docket")
 			if !ok {
-				t.Fatal("initial sweep was not registered")
+				t.Fatal("initial ride was not registered")
 			}
 			waitFor(t, "live watcher", func() bool { return fake.called("wait --json block:B1") })
 			before := len(fake.calls())
 			s.heartbeatTick()
 			if len(fake.calls()) != before {
-				t.Fatalf("single-flight dispatched beside live sweep: %q", fake.calls())
+				t.Fatalf("single-flight dispatched beside live ride: %q", fake.calls())
 			}
 
 			if tc.live {
@@ -87,13 +87,13 @@ func TestRexHeartbeatRecoversKilledSession(t *testing.T) {
 				fake.reply("ls", `{"sessions":[]}`, 0)
 			}
 			fake.release("wait")
-			waitFor(t, "first sweep completion", func() bool { return len(gate.rideEndedList()) == 1 })
+			waitFor(t, "first ride completion", func() bool { return len(gate.rideEndedList()) == 1 })
 			waitRexWorkers(t, testRex(s.children))
 			if tc.live && !errors.Is(first.exitErr, errRexBlockGone) {
-				t.Fatalf("killed sweep exit = %v", first.exitErr)
+				t.Fatalf("killed ride exit = %v", first.exitErr)
 			}
 			if gate.cleanList()[0] {
-				t.Fatal("killed/failed sweep was acknowledged as clean")
+				t.Fatal("killed/failed ride was acknowledged as clean")
 			}
 			waitFor(t, "failure backoff", func() bool {
 				s.heartbeat.mu.Lock()
@@ -131,15 +131,15 @@ func TestRexHeartbeatRecoversKilledSession(t *testing.T) {
 			s.heartbeatTick()
 			recovered, ok := s.children.get("heartbeat:docket")
 			if !ok || recovered == first || testBlock(s.children, recovered) != "block:B2" {
-				t.Fatalf("replacement sweep = %#v", recovered)
+				t.Fatalf("replacement ride = %#v", recovered)
 			}
-			waitFor(t, "recovered sweep completion", func() bool { return len(gate.rideEndedList()) == 2 })
+			waitFor(t, "recovered ride completion", func() bool { return len(gate.rideEndedList()) == 2 })
 			waitRexWorkers(t, testRex(s.children))
 			if body, err := os.ReadFile(rexSessionPath(s.opts.Root)); err != nil || string(body) != "session:NEW\n" {
 				t.Fatalf("replacement session file = %q, %v", body, err)
 			}
 
-			// Another ordinary sweep uses the replacement session.
+			// Another ordinary ride uses the replacement session.
 			waitFor(t, "second failure backoff", func() bool {
 				s.heartbeat.mu.Lock()
 				defer s.heartbeat.mu.Unlock()
@@ -148,17 +148,17 @@ func TestRexHeartbeatRecoversKilledSession(t *testing.T) {
 			s.heartbeat.record(DocketSubject, false)
 			fake.reply("run@session:NEW", `{"block_ids":["block:B3"]}`, 0)
 			s.heartbeatTick()
-			waitFor(t, "third sweep completion", func() bool { return len(gate.rideEndedList()) == 3 })
+			waitFor(t, "third ride completion", func() bool { return len(gate.rideEndedList()) == 3 })
 			waitRexWorkers(t, testRex(s.children))
 			news := 0
 			for _, call := range fake.calls() {
 				if strings.HasPrefix(call, "new ") {
 					news++
 				}
-				// The session serve replaced is the sweep's; nothing else
+				// The session serve replaced is the ride's; nothing else
 				// is launched into it.
 				if strings.HasPrefix(call, "run ") && !strings.Contains(call, " --label heartbeat:docket ") {
-					t.Fatalf("rex launched %q beside the sweep", call)
+					t.Fatalf("rex launched %q beside the ride", call)
 				}
 			}
 			if news != 1 || localArgv() != "" {

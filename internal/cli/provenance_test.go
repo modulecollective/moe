@@ -123,7 +123,7 @@ func TestRunProvenanceCaptureNamesAPrunedSourceWithoutALink(t *testing.T) {
 
 // TestRunProvenanceWalksSpawnThenCaptureThenPromote: the long shape the
 // design draws. A pulse spawns a run, an agent in that run files a
-// followup, the close harvests it into an idea, a later sweep promotes
+// followup, the close harvests it into an idea, a later ride promotes
 // the idea. Every hop of that is on disk, and the page tells it as one
 // story rather than four disconnected facts.
 func TestRunProvenanceWalksSpawnThenCaptureThenPromote(t *testing.T) {
@@ -141,7 +141,7 @@ func TestRunProvenanceWalksSpawnThenCaptureThenPromote(t *testing.T) {
 	}
 	harvestedIdea(t, root, "moe", "tag-on-ideas", "moe/design-only-spawn", "none")
 	// The destination run, and the idea's own status bump that records
-	// the promotion. Both carry the sweep's consent, as a real kick's do.
+	// the promotion. Both carry the ride's consent, as a real kick's do.
 	if _, err := run.New(root, "moe", run.Options{
 		ID: "tag-on-ideas-run", Workflow: "sdlc",
 		Trailers: trailers.Block{Idea: "tag-on-ideas", Consent: "dynamic"},
@@ -175,7 +175,7 @@ func TestRunProvenanceWalksSpawnThenCaptureThenPromote(t *testing.T) {
 	}
 	promote := hops[4]
 	if !promote.Agent || promote.Consent != "dynamic" {
-		t.Errorf("promote hop = %+v, want the sweep's mark and its dynamic ride", promote)
+		t.Errorf("promote hop = %+v, want the dynamic ride's mark", promote)
 	}
 }
 
@@ -212,14 +212,14 @@ func TestRunProvenanceHandPromotedIdeaKeepsItsOperator(t *testing.T) {
 }
 
 // TestRunProvenanceDynamicPulseSurveyOpensAsAMachineWalk: a survey a
-// dynamic sweep minted records no spawner — it *is* the sweep's first
+// dynamic ride minted records no spawner — it *is* the ride's first
 // act — so consent standing alone is the whole mark, and it used to read
 // as the operator's own work.
 func TestRunProvenanceDynamicPulseSurveyOpensAsAMachineWalk(t *testing.T) {
 	t.Parallel()
 	root := parallelProjectFixture(t)
 	if _, err := run.New(root, "moe", run.Options{
-		ID: "pulse-swept", Workflow: "pulse",
+		ID: "pulse-ridden", Workflow: "pulse",
 		Trailers: trailers.Block{Consent: "dynamic"},
 	}); err != nil {
 		t.Fatal(err)
@@ -228,7 +228,7 @@ func TestRunProvenanceDynamicPulseSurveyOpensAsAMachineWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hops, err := runProvenance(root, "moe", "pulse-swept")
+	hops, err := runProvenance(root, "moe", "pulse-ridden")
 	if err != nil {
 		t.Fatal(err)
 	}

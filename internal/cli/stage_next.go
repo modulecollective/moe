@@ -1080,7 +1080,7 @@ var checkCascadeStageGate = func(wf *Workflow, md *run.Metadata, stage string, s
 // spent (reviewLoopSpent): the reviewer escalated, or the run's journal
 // holds maxReviewTurns review turns. It is the judgement-recovery
 // analogue of cascadeShipStep's mechanical push retry. The count lives
-// in the journal so it survives across cascades and sweeps; the
+// in the journal so it survives across cascades and rides; the
 // in-process rounds bound is a belt in case a round lands no review
 // turn to count. A spent loop parks exactly as the single retry did.
 //
@@ -1204,7 +1204,7 @@ func cascadeStageBlocked(md *run.Metadata, stage string, stderr io.Writer) (canv
 // moot and should be closed rather than advanced. It is the durable
 // form of a refusal that would otherwise be an unwritten canvas: the
 // reasoning is the committed canvas, and the closed run is what stops
-// the next sweep re-riding the same root into the same refusal.
+// the next ride re-riding the same root into the same refusal.
 //
 // Scoped to sdlc, where the gate grammar and the re-ride loop both
 // live. Twin's ladder has its own finalize seal; extending close

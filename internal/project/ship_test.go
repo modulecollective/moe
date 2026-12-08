@@ -91,7 +91,7 @@ func TestSetShipPRDropsTheField(t *testing.T) {
 
 // TestSetShipIsIdempotent: re-setting the route a project already has
 // mints no commit, so a double-tap on the hub switch doesn't move the
-// tip and wake a sweep.
+// tip and wake a ride.
 func TestSetShipIsIdempotent(t *testing.T) {
 	root := seedProject(t, bareProjectJSON)
 	before := gittest.HeadSHA(t, root)

@@ -61,7 +61,7 @@ func reviewLoopSpent(root string, md *run.Metadata, canvas string, rounds int) s
 
 // askSpentReview opens the operator's ping for a review the loop gave
 // up on, so the park reaches every surface that projects an open
-// question — the board, the dash, Rex — not just a sweep's held
+// question — the board, the dash, Rex — not just a ride's held
 // line. An answer is a pending note, which reviewLoopHold releases on:
 // the reply is the release.
 //
@@ -108,7 +108,7 @@ func reviewGateEscalation(canvas string) (escalated bool, reason string) {
 }
 
 // reviewLoopHold is the kick floor's leg for a run parked at a blocked
-// review the loop has given up on. Without it every armed sweep would
+// review the loop has given up on. Without it every armed ride would
 // re-run review on an unchanged tree and park again. Only a run whose
 // newest work turn is the blocked review is held — once any later work
 // turn has answered it (an operator's hand kickback to build or

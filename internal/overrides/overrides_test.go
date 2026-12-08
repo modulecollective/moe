@@ -46,7 +46,7 @@ func TestSettersShareOneRevisionAndKeepTheOtherKey(t *testing.T) {
 	if err != nil || state != (State{Revision: 1, RidesPaused: true}) {
 		t.Fatalf("pause: %+v %v", state, err)
 	}
-	if got := readRecord(t, root); got != "{\n  \"revision\": 1,\n  \"sweeps_paused\": true\n}\n" {
+	if got := readRecord(t, root); got != "{\n  \"revision\": 1,\n  \"rides_paused\": true\n}\n" {
 		t.Fatalf("record after pause:\n%s", got)
 	}
 	if got := gittest.Output(t, root, "log", "-1", "--format=%s"); got != "Set override: rides paused" {
@@ -147,7 +147,7 @@ func TestNoClock(t *testing.T) {
 }
 
 func TestMalformedRefusesAndHoldsAdmission(t *testing.T) {
-	for _, body := range []string{"", "null", "[]", "{}", `{"revision":0}`, `{"revision":-1}`, `{"revision":1.5}`, `{"revision":1,"extra":true}`, `{"revision":1} {}`, `{"revision":null}`, `{"revision":1,"agent":null}`, `{"revision":1,"sweeps_paused":null}`, `{"revision":1,"agent":"nope"}`, `{"revision":1,"sweeps_paused":"yes"}`} {
+	for _, body := range []string{"", "null", "[]", "{}", `{"revision":0}`, `{"revision":-1}`, `{"revision":1.5}`, `{"revision":1,"extra":true}`, `{"revision":1} {}`, `{"revision":null}`, `{"revision":1,"agent":null}`, `{"revision":1,"rides_paused":null}`, `{"revision":1,"agent":"nope"}`, `{"revision":1,"rides_paused":"yes"}`} {
 		t.Run(body, func(t *testing.T) {
 			root := gittest.InitSeeded(t)
 			if err := os.WriteFile(filepath.Join(root, FileName), []byte(body), 0o644); err != nil {
@@ -157,7 +157,7 @@ func TestMalformedRefusesAndHoldsAdmission(t *testing.T) {
 				t.Fatalf("accepted %q", body)
 			}
 			if err := Check(root); err == nil {
-				t.Fatal("malformed state admitted sweep")
+				t.Fatal("malformed state admitted ride")
 			}
 			if _, err := SetRidesPaused(root, false, nil); err == nil {
 				t.Fatal("malformed state silently unpaused")
@@ -172,7 +172,27 @@ func TestMalformedRefusesAndHoldsAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := Check(root); err == nil {
-		t.Fatal("unreadable state admitted sweep")
+		t.Fatal("unreadable state admitted ride")
+	}
+}
+
+// The key was renamed from sweeps_paused with no compatibility reader. A
+// record an older binary wrote is a read error, so the brake holds rather
+// than reading an old pause as unpaused.
+func TestRetiredSweepsPausedKeyIsAReadError(t *testing.T) {
+	for _, body := range []string{`{"revision":1,"sweeps_paused":true}`, `{"revision":1,"sweeps_paused":false}`} {
+		t.Run(body, func(t *testing.T) {
+			root := gittest.InitSeeded(t)
+			if err := os.WriteFile(filepath.Join(root, FileName), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Read(root); err == nil {
+				t.Fatalf("accepted %s", body)
+			}
+			if err := Check(root); err == nil {
+				t.Fatal("retired key admitted a ride")
+			}
+		})
 	}
 }
 

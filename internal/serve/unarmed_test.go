@@ -16,7 +16,7 @@ import (
 // Unarmed is the production default, and after the spawn cull it is
 // barely a distinction: nothing serve routes starts an agent, so every
 // POST here works armed or not. What Dynamic gates is the heartbeat —
-// unarmed, what the web wrote waits for the next hand-run sweep or
+// unarmed, what the web wrote waits for the next hand-run ride or
 // interactive stage instead of the next tick.
 
 // TestServeHasNoSpawnRoutes: the routes that used to run agent

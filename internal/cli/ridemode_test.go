@@ -50,7 +50,7 @@ func TestConsentTrailerValueTracksTheWalk(t *testing.T) {
 		defer withRideMode(rideDynamic)()
 		value, active := consentTrailerValue()
 		if !active || value != "dynamic" {
-			t.Errorf("inside a dynamic sweep: (%q, %v), want (\"dynamic\", true)", value, active)
+			t.Errorf("inside a dynamic ride: (%q, %v), want (\"dynamic\", true)", value, active)
 		}
 	}()
 	if _, active := consentTrailerValue(); active {

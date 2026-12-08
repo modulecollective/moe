@@ -53,7 +53,7 @@ const beatInterval = 30 * time.Second
 type Claim struct {
 	Branch string `json:"branch"`
 	// Machine reports that a machine walk opened this session — a bang
-	// cascade, a heartbeat sweep. False means an operator
+	// cascade, a heartbeat ride. False means an operator
 	// typed a bare stage verb; absent (no record at all) means unknown.
 	// Only a true here makes a dead session reapable.
 	Machine bool `json:"machine"`
@@ -274,7 +274,7 @@ func claimDead(c Claim, now time.Time) bool {
 		// reading a host claim, or the reverse. The pid number means
 		// nothing here, and reaping demands proof. The claim stays
 		// visible and reapable to a same-namespace reader, which is
-		// where the sweep runs anyway.
+		// where the reap runs anyway.
 		return false
 	}
 	if repolock.ProcessAlive(pid) {

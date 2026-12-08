@@ -69,7 +69,7 @@ func TestNewSuccessPreservesUnrelatedIndex(t *testing.T) {
 	head := gittest.Output(t, root, "rev-parse", "HEAD")
 	opts := Options{ID: "fix-it", Workflow: "sdlc", SeedDocs: map[string]string{
 		"design": "# Design\n", "code": "# Code\n",
-	}, Trailers: trailers.Block{Idea: "source", SpawnedBy: "tele/sweep", Consent: "dynamic"}}
+	}, Trailers: trailers.Block{Idea: "source", SpawnedBy: "tele/ride", Consent: "dynamic"}}
 	if md, err := New(root, "tele", opts); md != nil || err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
 		t.Fatalf("default dirty-tree refusal = %+v, %v", md, err)
 	}
@@ -96,7 +96,7 @@ func TestNewSuccessPreservesUnrelatedIndex(t *testing.T) {
 		t.Fatalf("open commit paths = %v, want %v", paths, wantPaths)
 	}
 	msg := gittest.Output(t, root, "log", "-1", "--format=%B")
-	for _, want := range []string{"Open run tele/fix-it", "MoE-Run: fix-it", "MoE-Project: tele", "MoE-Idea: source", "MoE-Spawned-By: tele/sweep", "MoE-Consent: dynamic"} {
+	for _, want := range []string{"Open run tele/fix-it", "MoE-Run: fix-it", "MoE-Project: tele", "MoE-Idea: source", "MoE-Spawned-By: tele/ride", "MoE-Consent: dynamic"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("commit missing %q: %s", want, msg)
 		}
@@ -129,7 +129,7 @@ func TestNewCommitFailureRestoresAndRetries(t *testing.T) {
 	head := gittest.Output(t, root, "rev-parse", "HEAD")
 	opts := Options{ID: "fix-it", Workflow: "sdlc", SeedDocs: map[string]string{
 		"design": "# Design\n", "code": "# Code\n",
-	}, Trailers: trailers.Block{Idea: "source", SpawnedBy: "tele/sweep", Consent: "dynamic"}}
+	}, Trailers: trailers.Block{Idea: "source", SpawnedBy: "tele/ride", Consent: "dynamic"}}
 	newFailureHook(t, root, "echo reject-new >&2\nexit 1\n")
 	md, err := New(root, "tele", opts)
 	if md != nil || err == nil || !strings.Contains(err.Error(), "reject-new") {
@@ -157,7 +157,7 @@ func TestNewCommitFailureRestoresAndRetries(t *testing.T) {
 		t.Fatalf("retry commits = %s", got)
 	}
 	msg := gittest.Output(t, root, "log", "-1", "--format=%B")
-	for _, want := range []string{"Open run tele/fix-it", "MoE-Run: fix-it", "MoE-Project: tele", "MoE-Idea: source", "MoE-Spawned-By: tele/sweep", "MoE-Consent: dynamic"} {
+	for _, want := range []string{"Open run tele/fix-it", "MoE-Run: fix-it", "MoE-Project: tele", "MoE-Idea: source", "MoE-Spawned-By: tele/ride", "MoE-Consent: dynamic"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("commit missing %q: %s", want, msg)
 		}

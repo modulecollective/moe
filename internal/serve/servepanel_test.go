@@ -19,8 +19,8 @@ import (
 
 // panelServer is an armed serve with projects registered on disk (so the
 // hub route resolves) and an activity record staged the way a live
-// heartbeat would leave it: one project mid-sweep, one held by the gate,
-// one with nothing to do, and a failed sweep in the ring carrying its
+// heartbeat would leave it: one project mid-ride, one held by the gate,
+// one with nothing to do, and a failed ride in the ring carrying its
 // output tail.
 func panelServer(t *testing.T) *Server {
 	t.Helper()
@@ -40,7 +40,7 @@ func panelServer(t *testing.T) *Server {
 	s.activity.recordTick(now.Add(-3*time.Minute), []HeartbeatDecision{
 		{Project: "alpha", Ride: true, Reason: "the journal moved"},
 		{Project: "beta", Held: true, Reason: "somebody is already inside the project"},
-		{Project: "gamma", Reason: "a sweep already surveyed the current tip"},
+		{Project: "gamma", Reason: "a ride already surveyed the current tip"},
 	})
 	s.activity.recordRideStart("alpha", now.Add(-3*time.Minute))
 	s.activity.recordChildExit(heartbeatChildPrefix+"beta", now.Add(-40*time.Minute),
@@ -109,7 +109,7 @@ func TestServeClusterRendersUnarmed(t *testing.T) {
 		t.Errorf("an unarmed serve should say so in the serve status: %s", status)
 	}
 	if strings.Contains(status, "Next ride") {
-		t.Error("an unarmed serve promised a sweep it will never run")
+		t.Error("an unarmed serve promised a ride it will never run")
 	}
 }
 
@@ -145,7 +145,7 @@ func TestServePageSummarisesTheTrivial(t *testing.T) {
 	if !strings.Contains(body, "1 quiet") {
 		t.Error("/serve should collapse the quiet projects to a count")
 	}
-	if strings.Contains(body, "a sweep already surveyed the current tip") {
+	if strings.Contains(body, "a ride already surveyed the current tip") {
 		t.Error("/serve still spells out a quiet project's reason")
 	}
 	if strings.Contains(body, "gamma") {
@@ -173,7 +173,7 @@ func TestServePageRendersAnAllQuietBoard(t *testing.T) {
 	// Armed: the board this renders is a heartbeat-alive one.
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), Dynamic: true})
 	s.activity.recordTick(time.Now().Add(-4*time.Minute), []HeartbeatDecision{
-		{Project: "alpha", Reason: "a sweep already surveyed the current tip"},
+		{Project: "alpha", Reason: "a ride already surveyed the current tip"},
 		{Project: "beta", Reason: "no journal history yet"},
 	})
 
@@ -210,7 +210,7 @@ func TestServePageDoesNotReadTheStateFile(t *testing.T) {
 
 // TestServePanelLinksRidesToTheirRuns: the panel's job here is to stop
 // the operator leaving /serve to hunt the dash for the run a ride took. Both halves render as links — the project row's
-// sweep, and a ring event whose subject already names a run.
+// ride, and a ring event whose subject already names a run.
 func TestServePanelLinksRidesToTheirRuns(t *testing.T) {
 	s := panelServer(t)
 	s.activity.recordRideRun("alpha", "alpha/old-run")
@@ -356,7 +356,7 @@ func TestServePanelShowsAPausedOperation(t *testing.T) {
 
 // TestServePanelOrdersTheRidePauseBeforeTheGitPause: the PULSE line is
 // the CLI banner's tail byte for byte, so with every item present it
-// reads serve status · sweep pause · Git pause · origin — the order
+// reads serve status · ride pause · Git pause · origin — the order
 // internal/cli's TestDashBannerOrdersTheRidePauseBeforeTheGitPause pins
 // on the terminal. An unreadable pause file keeps the same slot.
 func TestServePanelOrdersTheRidePauseBeforeTheGitPause(t *testing.T) {

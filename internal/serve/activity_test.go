@@ -23,20 +23,20 @@ func TestActivityRecordsEveryVerdictNotJustTheRides(t *testing.T) {
 	a := testActivity(t, now, true)
 	a.recordTick(now, []HeartbeatDecision{
 		{Project: "moe", Ride: true, Reason: "the journal moved"},
-		{Project: "bureaucracy", Reason: "a sweep already surveyed the current tip"},
+		{Project: "bureaucracy", Reason: "a ride already surveyed the current tip"},
 	})
 
 	snap := a.snapshot(now)
 	if len(snap.Projects) != 2 {
-		t.Fatalf("snapshot has %d projects, want both the swept and the quiet one", len(snap.Projects))
+		t.Fatalf("snapshot has %d projects, want both the ridden and the quiet one", len(snap.Projects))
 	}
 	// Sorted by id, so bureaucracy leads.
 	if got := snap.Projects[0]; got.Project != "bureaucracy" || got.Ride ||
-		got.Decision != "a sweep already surveyed the current tip" {
+		got.Decision != "a ride already surveyed the current tip" {
 		t.Errorf("quiet project = %+v, want the stand-down reason recorded", got)
 	}
 	if got := snap.Projects[1]; got.Project != "moe" || !got.Ride || got.Decision != "the journal moved" {
-		t.Errorf("swept project = %+v, want the sweep reason recorded", got)
+		t.Errorf("ridden project = %+v, want the ride reason recorded", got)
 	}
 }
 
@@ -78,7 +78,7 @@ func TestActivityDropsVerdictsATickNoLongerNames(t *testing.T) {
 }
 
 // TestActivityCoolOffOverridesTheGatesReason: the gate wanted the project
-// swept and the ticker's backoff held it. Leaving the gate's reason
+// ridden and the ticker's backoff held it. Leaving the gate's reason
 // standing would render "riding — the journal moved" for a project
 // doing nothing of the kind.
 func TestActivityCoolOffOverridesTheGatesReason(t *testing.T) {
@@ -89,7 +89,7 @@ func TestActivityCoolOffOverridesTheGatesReason(t *testing.T) {
 
 	p := a.snapshot(now).Projects[0]
 	if p.Ride {
-		t.Error("a project held by the cool-off must not read as swept")
+		t.Error("a project held by the cool-off must not read as ridden")
 	}
 	if !strings.Contains(p.Decision, "cooling off") {
 		t.Errorf("decision = %q, want the cool-off named", p.Decision)
@@ -102,33 +102,33 @@ func TestActivityCoolOffOverridesTheGatesReason(t *testing.T) {
 	}
 }
 
-// TestActivityRideLifecycle walks one sweep: start marks the project
+// TestActivityRideLifecycle walks one ride: start marks the project
 // live, exit clears that and records the outcome.
 func TestActivityRideLifecycle(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now, true)
 	a.recordRideStart("moe", now)
 	if p := a.snapshot(now).Projects[0]; !p.Riding() {
-		t.Fatalf("project = %+v, want a live sweep", p)
+		t.Fatalf("project = %+v, want a live ride", p)
 	}
 	a.recordRideEnd("moe", now.Add(time.Minute), false /*failed*/, 1, 1)
 
 	p := a.snapshot(now).Projects[0]
 	if p.Riding() {
-		t.Error("a finished sweep must stop reading as live")
+		t.Error("a finished ride must stop reading as live")
 	}
 	if !p.Failed() {
-		t.Error("Failed() should report the dead sweep")
+		t.Error("Failed() should report the dead ride")
 	}
 }
 
 // TestActivityFailedNeedsAFinishedRide: RideClean is false on a
-// zero-valued record, so a project that has never swept must not read as
-// one whose sweep died.
+// zero-valued record, so a project that has never ridden must not read as
+// one whose ride died.
 func TestActivityFailedNeedsAFinishedRide(t *testing.T) {
 	var p ActivityProject
 	if p.Failed() {
-		t.Error("a project with no finished sweep reads as failed")
+		t.Error("a project with no finished ride reads as failed")
 	}
 }
 
@@ -146,7 +146,7 @@ func TestActivityRingIsBounded(t *testing.T) {
 }
 
 // TestActivityQuietTicksDoNotEvictAFailure: the ring's job is to reach
-// past the last thing that went wrong. A sweep that dies at night must
+// past the last thing that went wrong. A ride that dies at night must
 // still be on the page the next morning, however many quiet ticks the
 // heartbeat ran in between.
 func TestActivityQuietTicksDoNotEvictAFailure(t *testing.T) {
@@ -156,7 +156,7 @@ func TestActivityQuietTicksDoNotEvictAFailure(t *testing.T) {
 	at := start
 	for range int(24 * time.Hour / heartbeatInterval) {
 		at = at.Add(heartbeatInterval)
-		a.recordTick(at, []HeartbeatDecision{{Project: "moe", Reason: "a sweep already surveyed the current tip"}})
+		a.recordTick(at, []HeartbeatDecision{{Project: "moe", Reason: "a ride already surveyed the current tip"}})
 	}
 
 	vm := a.panel(at)
@@ -179,7 +179,7 @@ func TestActivityRepeatedHoldDoesNotEvictAFailure(t *testing.T) {
 		at = at.Add(heartbeatInterval)
 		a.recordTick(at, []HeartbeatDecision{
 			{Project: "moe", Held: true, Reason: "somebody is already inside the project"},
-			{Project: "alpha", Reason: "a sweep already surveyed the current tip"},
+			{Project: "alpha", Reason: "a ride already surveyed the current tip"},
 		})
 	}
 
@@ -206,7 +206,7 @@ func TestActivityRepeatedHoldDoesNotEvictAFailure(t *testing.T) {
 }
 
 // TestActivityDifferentNewsDoesNotFold: only a repeat folds. A changed
-// reason, the same hold on another project, or a sweep landing between
+// reason, the same hold on another project, or a ride landing between
 // two holds is news, and each gets its own entry.
 func TestActivityDifferentNewsDoesNotFold(t *testing.T) {
 	now := time.Now()
@@ -258,8 +258,8 @@ func TestActivityDifferentNewsDoesNotFold(t *testing.T) {
 }
 
 // TestActivityNextTickIsExactBeforeTheFirstTick: the ticker is
-// fixed-cadence and starts with the listener, so "next sweep in 12m" is
-// answerable from the moment serve is up — "armed, nothing swept yet" is
+// fixed-cadence and starts with the listener, so "next ride in 12m" is
+// answerable from the moment serve is up — "armed, nothing ridden yet" is
 // a different answer from "no serve at all".
 func TestActivityNextTickIsExactBeforeTheFirstTick(t *testing.T) {
 	now := time.Now()
@@ -276,7 +276,7 @@ func TestActivityNextTickIsExactBeforeTheFirstTick(t *testing.T) {
 }
 
 // TestActivityUnarmedServeHasNoNextTick: an unarmed serve never ticks, so
-// promising a sweep would be a lie. The strip still renders — "it's up but
+// promising a ride would be a lie. The strip still renders — "it's up but
 // will never pulse" is exactly the confusion being fixed.
 func TestActivityUnarmedServeHasNoNextTick(t *testing.T) {
 	now := time.Now()
@@ -362,7 +362,7 @@ func TestActivityStateFileRejectsGarbage(t *testing.T) {
 }
 
 // TestActivityPanelPrecedence: what the operator needs first wins the
-// line. A live sweep beats a cool-off beats a dead last sweep beats a
+// line. A live ride beats a cool-off beats a dead last ride beats a
 // hold; quiet earns no line at all.
 func TestActivityPanelPrecedence(t *testing.T) {
 	now := time.Now()
@@ -375,7 +375,7 @@ func TestActivityPanelPrecedence(t *testing.T) {
 		want string
 	}{
 		{
-			name: "sweeping wins over a cool-off",
+			name: "riding wins over a cool-off",
 			setup: func(a *activity) {
 				a.recordRideEnd("moe", now.Add(-time.Hour), false, 1, 1)
 				a.recordRideStart("moe", now.Add(-3*time.Minute))
@@ -383,19 +383,19 @@ func TestActivityPanelPrecedence(t *testing.T) {
 			want: "riding",
 		},
 		{
-			name:  "cooling wins over a dead last sweep",
+			name:  "cooling wins over a dead last ride",
 			setup: func(a *activity) { a.recordRideEnd("moe", now.Add(-time.Hour), false, 1, 2) },
 			want:  "cooling",
 		},
 		{
-			name:  "a dead sweep with no cool-off left",
+			name:  "a dead ride with no cool-off left",
 			setup: func(a *activity) { a.recordRideEnd("moe", now.Add(-time.Hour), false, 1, 0) },
 			want:  "failed",
 		},
 		{
 			// A stand-down that names something outside the machine is the
 			// one quiet worth a row: an operator can act on it.
-			name: "a held sweep earns its row",
+			name: "a held ride earns its row",
 			setup: func(a *activity) {
 				a.recordTick(now, []HeartbeatDecision{
 					{Project: "moe", Held: true, Reason: "somebody is already inside the project"},
@@ -404,13 +404,13 @@ func TestActivityPanelPrecedence(t *testing.T) {
 			want: "held",
 		},
 		{
-			name:  "a dead sweep outranks a hold",
+			name:  "a dead ride outranks a hold",
 			setup: func(a *activity) { a.recordRideEnd("moe", now.Add(-time.Hour), false, 1, 0) },
 			held:  true,
 			want:  "failed",
 		},
 		{
-			name:  "a clean sweep is quiet",
+			name:  "a clean ride is quiet",
 			setup: func(a *activity) { a.recordRideEnd("moe", now.Add(-time.Hour), true, 0, 0) },
 			want:  "",
 		},
@@ -494,14 +494,14 @@ func TestActivityPanelCollapsesTheQuiet(t *testing.T) {
 	a := testActivity(t, now, true)
 	a.recordTick(now, []HeartbeatDecision{
 		{Project: "moe", Ride: true, Reason: "the journal moved"},
-		{Project: "alpha", Reason: "a sweep already surveyed the current tip"},
+		{Project: "alpha", Reason: "a ride already surveyed the current tip"},
 		{Project: "beta", Reason: "the journal hasn't moved and nothing settled is parked"},
 	})
 	a.recordRideStart("moe", now)
 
 	vm := a.panel(now)
 	if len(vm.Projects) != 1 || vm.Projects[0].Project != "moe" {
-		t.Errorf("panel projects = %+v, want only the sweeping one", vm.Projects)
+		t.Errorf("panel projects = %+v, want only the riding one", vm.Projects)
 	}
 	if vm.QuietCount != 2 {
 		t.Errorf("quiet count = %d, want both quiet projects tallied", vm.QuietCount)
@@ -509,7 +509,7 @@ func TestActivityPanelCollapsesTheQuiet(t *testing.T) {
 	if got, want := vm.Events[0].Text, "moe riding — the journal moved · 2 quiet"; got != want {
 		t.Errorf("tick text = %q, want %q", got, want)
 	}
-	for _, gone := range []string{"a sweep already surveyed the current tip", "alpha", "beta"} {
+	for _, gone := range []string{"a ride already surveyed the current tip", "alpha", "beta"} {
 		if strings.Contains(vm.Events[0].Text, gone) {
 			t.Errorf("tick text = %q, still spells out %q", vm.Events[0].Text, gone)
 		}
@@ -523,10 +523,10 @@ func TestActivityPanelDropsAnAllQuietTick(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now.Add(-time.Hour), true)
 	a.recordTick(now.Add(-24*time.Minute), []HeartbeatDecision{
-		{Project: "moe", Reason: "a sweep already surveyed the current tip"},
+		{Project: "moe", Reason: "a ride already surveyed the current tip"},
 	})
 	a.recordTick(now.Add(-4*time.Minute), []HeartbeatDecision{
-		{Project: "moe", Reason: "a sweep already surveyed the current tip"},
+		{Project: "moe", Reason: "a ride already surveyed the current tip"},
 	})
 
 	vm := a.panel(now)
@@ -565,8 +565,8 @@ func TestActivityPanelIsNewestFirst(t *testing.T) {
 	}
 }
 
-// TestActivityExitCarriesItsTail is what turns "sweep failed, exit 1"
-// into "sweep failed: credit limit reached" — the difference between a
+// TestActivityExitCarriesItsTail is what turns "ride failed, exit 1"
+// into "ride failed: credit limit reached" — the difference between a
 // glance and an ssh session. Only on a failure: a clean exit's output is
 // noise.
 func TestActivityExitCarriesItsTail(t *testing.T) {
@@ -654,7 +654,7 @@ func TestActivityPanelStatusFacts(t *testing.T) {
 	}
 }
 
-// TestActivityPanelCountsFailingProjects: it is what keeps "a sweep is
+// TestActivityPanelCountsFailingProjects: it is what keeps "a ride is
 // failing" on a board glance now that the panel itself lives on /serve.
 func TestActivityPanelCountsFailingProjects(t *testing.T) {
 	now := time.Now()
@@ -662,7 +662,7 @@ func TestActivityPanelCountsFailingProjects(t *testing.T) {
 	a.recordTick(now, []HeartbeatDecision{
 		{Project: "alpha", Ride: true, Reason: "the journal moved"},
 		{Project: "beta", Ride: true, Reason: "the journal moved"},
-		{Project: "gamma", Reason: "a sweep already surveyed the current tip"},
+		{Project: "gamma", Reason: "a ride already surveyed the current tip"},
 	})
 	a.recordRideEnd("alpha", now, false /*failed*/, 1, 1)
 	a.recordRideEnd("beta", now, true /*clean*/, 0, 0)

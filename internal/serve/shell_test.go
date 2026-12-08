@@ -403,7 +403,7 @@ func TestTogglesRenderOneCurrentSegment(t *testing.T) {
 	}
 	sw := htmlSection(t, getBody(t, s, "/serve"), `id="serve-pause"`, "</div>")
 	if !strings.Contains(sw, `role="switch" aria-checked="true"`) || !strings.Contains(sw, `action="/serve/pause"`) {
-		t.Errorf("sweeps switch: %s", sw)
+		t.Errorf("rides switch: %s", sw)
 	}
 }
 

@@ -1263,7 +1263,7 @@ type stageTurnInputs struct {
 	// "-open" / "-close" for the two short-held windows.
 	LockPurpose string
 	// Headless reports that nobody is waiting on this turn — a cascade
-	// driver, a heartbeat sweep's child. It sets the stage lock budget
+	// driver, a heartbeat ride's child. It sets the stage lock budget
 	// and permits the opener to abort a rebase started by its own pull.
 	Headless bool
 	// BuildSpec resolves the per-turn parameters once the worktree is
@@ -1722,7 +1722,7 @@ func openStageSession(root string, in stageTurnInputs, stdout, stderr io.Writer)
 // turn has no such caller, so it takes the same CronBudget every other
 // unattended entry point (`moe sync`, the tick's reconcile) already takes.
 // The open window spans the network — AutoPull before Open — so a herd
-// of sweeps starting on one tick can hold the lock well past thirty
+// of rides starting on one tick can hold the lock well past thirty
 // seconds. Close keeps the same budget rather than a tighter one: it
 // contends with those same open windows even though it no longer adds a
 // network leg of its own. A headless child that times out on

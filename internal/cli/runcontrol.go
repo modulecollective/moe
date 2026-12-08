@@ -5,7 +5,7 @@ package cli
 // stage is admitted or its agent launched, at a next-stage decision,
 // before a gate kickback, a ship attempt, a nominated close or a run
 // ride — and at a quota wait. The record is re-read every time: a
-// sweep's snapshot from before the request is exactly what must not
+// ride's snapshot from before the request is exactly what must not
 // decide.
 //
 // Boundaries read the record without the repository lock. Writers
@@ -38,7 +38,7 @@ import (
 // exitYielded is the exit code of an owner that stopped because the
 // operator asked it to: a hold honoured at a boundary. It is
 // neither a failure (no backoff, no "failed" summary) nor an interrupt
-// (a sweep carries on with unrelated threads).
+// (a ride carries on with unrelated threads).
 const exitYielded = 77
 
 // exitParked is the code of a ride (rideRun, or a CI repair) that
@@ -46,7 +46,7 @@ const exitYielded = 77
 // turn ran and committed, and the run waits on what its canvas says.
 // It also covers a CI repair whose turns ran cleanly and found nothing
 // to ship (no repair commit, or a nominated close).
-// Like a yield it is no failure, so the sweep's exit (and the
+// Like a yield it is no failure, so the ride's exit (and the
 // heartbeat's shared backoff) ignores it. It never leaves the process:
 // combineRideExit folds it.
 const exitParked = 78

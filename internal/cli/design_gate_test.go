@@ -290,7 +290,7 @@ func TestDesignMachineKickCannotAdvanceAnUnreadyVerdict(t *testing.T) {
 	calls := stubSdlcStageWritingCanvas(t, root, md, "design", designCanvasSkeleton+"\nStill needs a contract decision.\n")
 	pushes := stubPushFromCascade(t, 0, nil)
 	// Parked, not failed: the design turn ran and committed, so the
-	// sweep must not feed this to the shared failure backoff.
+	// ride must not feed this to the shared failure backoff.
 	if code := rideRun(root, md.Project, md.ID, io.Discard, io.Discard); code != exitParked {
 		t.Fatalf("unready machine design: exit %d, want exitParked", code)
 	}

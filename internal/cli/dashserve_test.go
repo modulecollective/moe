@@ -100,7 +100,7 @@ func TestDashBannerCarriesAnUnarmedServe(t *testing.T) {
 		t.Errorf("banner tail = %q, want %q", got, want)
 	}
 	if strings.Contains(got, "next") {
-		t.Errorf("banner tail = %q promised a sweep an unarmed serve never runs", got)
+		t.Errorf("banner tail = %q promised a ride an unarmed serve never runs", got)
 	}
 }
 
@@ -115,12 +115,12 @@ func TestDashBannerCountsFailingProjects(t *testing.T) {
 		Pid: os.Getpid(), Armed: true, Started: now.Add(-4 * time.Minute),
 		NextTick: now.Add(15 * time.Minute),
 		Projects: []serve.ActivityProject{
-			// A live sweep is not a failure, even mid-cool-off: the row it
-			// renders says "sweeping", and the count follows the rows.
-			{Project: "sweeper", Ride: true, CoolTicks: 1, RideStarted: now.Add(-time.Minute)},
+			// A live ride is not a failure, even mid-cool-off: the row it
+			// renders says "riding", and the count follows the rows.
+			{Project: "rider", Ride: true, CoolTicks: 1, RideStarted: now.Add(-time.Minute)},
 			{Project: "cooler", CoolTicks: 2, RideEndedAt: now.Add(-40 * time.Minute)},
 			{Project: "faller", RideEndedAt: now.Add(-5 * time.Minute)},
-			{Project: "quiet", Decision: "a sweep already surveyed the current tip"},
+			{Project: "quiet", Decision: "a ride already surveyed the current tip"},
 		},
 	})
 	if got, want := serveCluster(t, root, now), "serve armed · up 4m · next 15m · 2 failing"; got != want {
@@ -202,7 +202,7 @@ func TestDashWontCallAServeDeadItCannotSee(t *testing.T) {
 		Started: now.Add(-2 * time.Hour), WrittenAt: now.Add(-3 * time.Minute),
 		NextTick: now.Add(14 * time.Minute),
 		Projects: []serve.ActivityProject{
-			{Project: "sweeper", Decision: "the journal moved", Ride: true,
+			{Project: "rider", Decision: "the journal moved", Ride: true,
 				RideStarted: now.Add(-time.Minute)},
 			{Project: "deferrer", RideDeferred: true, Decision: "deferred for quota"},
 		},
@@ -349,7 +349,7 @@ func TestDashDropsAFailureOnceTheQueueIsEmpty(t *testing.T) {
 }
 
 // TestDashBannerNamesTheHost: where serve runs its jobs rides the banner
-// after uptime, so an operator can tell serve found Rex before any sweep
+// after uptime, so an operator can tell serve found Rex before any ride
 // fires. An unusable one also earns the first row, with the reason —
 // every project below it would otherwise only read "held".
 func TestDashBannerNamesTheHost(t *testing.T) {
@@ -411,7 +411,7 @@ func TestDashShowsAPausedOperationWithoutAServe(t *testing.T) {
 }
 
 // TestDashBannerOrdersTheRidePauseBeforeTheGitPause: with every item
-// present the tail reads serve status · sweep pause · Git pause · origin.
+// present the tail reads serve status · ride pause · Git pause · origin.
 // The web PULSE line is the same string (internal/serve's
 // TestServePanelOrdersTheRidePauseBeforeTheGitPause holds the other
 // half), so the two goldens share a fixture shape and a suffix.

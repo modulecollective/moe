@@ -350,7 +350,7 @@ type servePanelVM struct {
 	// NextRide is how long until the next tick ("12m"), empty for an
 	// unarmed serve, which never ticks.
 	NextRide string
-	// Failing counts the project rows whose last sweep failed.
+	// Failing counts the project rows whose last ride failed.
 	Failing int
 	// Push is the drain to origin: the item the serve status line
 	// carries, and the row the panel spends when the push is being
@@ -386,17 +386,17 @@ type serveProjectVM struct {
 	// Href is where the row's name links: the project's hub, or the
 	// board's Docket section for the docket ride's own row.
 	Href string
-	// State is the one-word status the line leads with — "sweeping",
+	// State is the one-word status the line leads with — "riding",
 	// "cooling", "failed", "held", "quiet".
 	State  string
 	Detail string // "(3m)", "(2 ticks left)", "" — qualifies State
 	Reason string // the gate's own words
 	// Run is the run the current-or-last ride rode, linked from
-	// the row. Only the states a sweep earns carry one — sweeping,
+	// the row. Only the states a ride earns carry one — riding,
 	// cooling, failed — and it is empty when serve hasn't learned the
-	// slug (a sweep that just started, one that died before minting).
+	// slug (a ride that just started, one that died before minting).
 	Run string
-	// Failed marks the states worth a colour: a dead last sweep, or a
+	// Failed marks the states worth a colour: a dead last ride, or a
 	// cool-off serving one out.
 	Failed bool
 }
@@ -441,8 +441,8 @@ type serveEventVM struct {
 	Text   string
 	Failed bool
 	// Tail is the child's output snippet, shown behind a <details> on a
-	// failed exit and empty everywhere else. This is what turns "sweep
-	// failed, exit 1" into "sweep failed: credit limit reached".
+	// failed exit and empty everywhere else. This is what turns "ride
+	// failed, exit 1" into "ride failed: credit limit reached".
 	Tail string
 }
 
@@ -471,10 +471,10 @@ func (a *activity) panel(now time.Time) servePanelVM {
 	failing := 0
 	for _, id := range slices.Sorted(maps.Keys(a.projects)) {
 		p := a.projects[id]
-		// A live sweep's run exists on disk seconds after the spawn, but
-		// nothing tells serve about it until the child exits — and a sweep
-		// that kicked a ride can be live for hours. One small read per live
-		// sweep per page load buys the mid-flight link; once seen, the
+		// A live ride's run exists on disk seconds after the spawn, but
+		// nothing tells serve about it until the child exits — and a ride
+		// that kicked a stage can be live for hours. One small read per live
+		// ride per page load buys the mid-flight link; once seen, the
 		// record keeps it.
 		if p.runID == "" && !p.started.IsZero() {
 			p.runID = readRideRun(a.root, id)
@@ -524,12 +524,12 @@ func (a *activity) panel(now time.Time) servePanelVM {
 }
 
 // serveProjectLine turns one project's record into its line. State
-// precedence is what the operator needs first: a live sweep, then a
-// quota deferral, then a failure cool-off or dead last sweep, then a
-// sweep the gate held, then quiet.
+// precedence is what the operator needs first: a live ride, then a
+// quota deferral, then a failure cool-off or dead last ride, then a
+// ride the gate held, then quiet.
 //
 // held comes last of the earned states on purpose: it is this tick's
-// verdict, and a project whose last sweep died has a bigger problem than
+// verdict, and a project whose last ride died has a bigger problem than
 // why this tick stood down.
 func serveProjectLine(now time.Time, id string, p *activityProject) serveProjectVM {
 	line := serveProjectVM{Project: id, Href: "/projects/" + id, State: serveStateQuiet, Reason: p.decision}
@@ -551,7 +551,7 @@ func serveProjectLine(now time.Time, id string, p *activityProject) serveProject
 	case !p.rideEndedAt.IsZero() && !p.clean:
 		line.State, line.Failed = "failed", true
 		line.Detail = "(" + dash.HumanAgo(now, p.rideEndedAt) + ")"
-		// The payoff: the run a dead sweep left open is exactly what the
+		// The payoff: the run a dead ride left open is exactly what the
 		// operator wants one click away.
 		line.Run = p.runID
 	case p.held:
@@ -561,7 +561,7 @@ func serveProjectLine(now time.Time, id string, p *activityProject) serveProject
 }
 
 // serveEventLine turns one ring entry into its line. A tick's body is
-// the verdicts that are news — sweeps and holds, each with its reason —
+// the verdicts that are news — rides and holds, each with its reason —
 // plus a tally of the ones that aren't; a child's is what happened to
 // it. ok is false for a tick that was entirely trivial; recordTick
 // already keeps those out of the ring, since a "nothing happened" line
@@ -612,7 +612,7 @@ func serveEventLine(now time.Time, ev activityEvent) (serveEventVM, bool) {
 
 // eventRunURL is where a child event's subject links, and "" when it
 // links nowhere. Two kinds of child, two ways to reach the run: a
-// heartbeat sweep carries the run it minted (read out of its emit file
+// heartbeat ride carries the run it minted (read out of its emit file
 // at exit), and every other child's subject already *is* a run id, which
 // needs no channel at all.
 func eventRunURL(ev activityEvent) string {

@@ -53,9 +53,9 @@ exit 0
 // assertRootCleanDuringHeldMerge runs the merge push with origin's
 // ff-push held open, and — while it is held — checks the bureaucracy
 // root is clean and that a concurrent run open, taking the repo lock
-// the way a sweep does, succeeds. This is the reproduction of the
+// the way a ride does, succeeds. This is the reproduction of the
 // 2026-11-16 failure: a lightpool ship mid-merge failing the westworld
-// and claudia sweeps' run.New on `working tree has uncommitted changes`.
+// and claudia rides' run.New on `working tree has uncommitted changes`.
 func assertRootCleanDuringHeldMerge(t *testing.T, f *pushFixture) {
 	t.Helper()
 	entered, release := holdOriginMainPush(t, f)
@@ -109,7 +109,7 @@ func assertRootCleanDuringHeldMerge(t *testing.T, f *pushFixture) {
 		Purpose: "run-new",
 		Budget:  10 * time.Second,
 	}, func() error {
-		_, err := run.New(f.root, f.projectID, run.Options{ID: "sweep-open", Workflow: "sdlc"})
+		_, err := run.New(f.root, f.projectID, run.Options{ID: "ride-open", Workflow: "sdlc"})
 		return err
 	})
 
@@ -218,7 +218,7 @@ exit 2
 }
 
 // TestPushPRContendedLockLeavesRootClean is the PR-route twin of the
-// held-merge reproduction: a sweep holding the repo lock when the PR
+// held-merge reproduction: a ride holding the repo lock when the PR
 // record wants it must find the root clean, and the push's later resume
 // must flip, apply and commit the exact record. The test holds the lock
 // in-process, so the push's push-pr acquire fails at once with a
@@ -267,7 +267,7 @@ func TestPushPRContendedLockLeavesRootClean(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	// Take the lock the way a sweep's run.New does, then let gh answer.
+	// Take the lock the way a ride's run.New does, then let gh answer.
 	// Everything below runs while the push's record window is shut out.
 	var r result
 	var dirty bool
@@ -282,7 +282,7 @@ func TestPushPRContendedLockLeavesRootClean(t *testing.T) {
 		if dirty {
 			status = gittest.Output(t, f.root, "status", "--porcelain")
 		}
-		_, openErr = run.New(f.root, f.projectID, run.Options{ID: "sweep-open", Workflow: "sdlc"})
+		_, openErr = run.New(f.root, f.projectID, run.Options{ID: "ride-open", Workflow: "sdlc"})
 		return nil
 	}); err != nil {
 		restoreRide()
@@ -313,7 +313,7 @@ func TestPushPRContendedLockLeavesRootClean(t *testing.T) {
 		return
 	}
 
-	// The sweep's run is committed; resume under a different ride. The
+	// The ride's run is committed; resume under a different ride. The
 	// unflipped marker must take the resume route, not walk the push.
 	defer withRideMode(rideNone)()
 	synthBefore := *f.synthCalls

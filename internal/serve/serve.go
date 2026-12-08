@@ -5,7 +5,7 @@
 // Ordinary capture/control forms write journal commits. Explicit MoE messages
 // instead enter a serial, serve-owned conversation whose named actions may hand
 // coding work to the existing guarded run host. Options.Dynamic governs only
-// automatic heartbeat sweeps; explicit requests work armed or unarmed.
+// automatic heartbeat rides; explicit requests work armed or unarmed.
 //
 // The selected host owns coding-job resources: a local PTY or a retained Rex
 // block. Conversation inference runs separately in a bounded child. Reach is
@@ -25,7 +25,7 @@
 // ticker that rides the next docket entry when the walk picks one. Running the armed process *is* the consent act —
 // the legible replacement for installing a crontab. Stopping it
 // retracts. Unarmed, every route still works; what the web wrote simply
-// waits for a sweep or interactive stage instead of the next tick. Explicit
+// waits for a ride or interactive stage instead of the next tick. Explicit
 // conversation requests are independent of this automatic-work consent.
 //
 // Under that switch the heartbeat starts only what the docket names, in
@@ -64,7 +64,7 @@ const DefaultPort = 4242
 // Options configures a Server.
 type Options struct {
 	// ConversationWorker hosts one bounded child process per explicit message.
-	// Admission is independent of Dynamic and the automatic-sweep pause.
+	// Admission is independent of Dynamic and the automatic-ride pause.
 	ConversationWorker  conversation.Worker
 	ConversationCatalog conversation.Catalog
 
@@ -201,7 +201,7 @@ type Options struct {
 	Dynamic bool
 
 	// Heartbeat is the cli-side gate the resident ticker consults each
-	// tick: which projects warrant a sweep, plus the reap of dead machine
+	// tick: which projects warrant a ride, plus the reap of dead machine
 	// sessions that runs ahead of it. Every question it answers needs the
 	// journal, the chain graph or the workflow registry, so it crosses
 	// the seam as a callback like everything else serve can't know.
@@ -413,12 +413,12 @@ func New(opts Options) (*Server, error) {
 		s.saveActivity()
 	}
 	s.children.onExit = func(id string, at time.Time, exitErr error, tail string) {
-		// A heartbeat sweep names the run it minted in its emit file. This
+		// A heartbeat ride names the run it minted in its emit file. This
 		// is where both are known at once, so it is where the exit event and
 		// the project row learn it — and where the file goes. Recorded even
-		// when empty: panel() may have lazily cached the slug mid-sweep
+		// when empty: panel() may have lazily cached the slug mid-ride
 		// without checking the run was ever committed, and this read is the
-		// check — a sweep whose run never landed takes its link back off
+		// check — a ride whose run never landed takes its link back off
 		// the row here.
 		runID := ""
 		project := heartbeatProject(id)
@@ -542,7 +542,7 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 	}
 	s.logf("listening on http://%s/", s.addr)
 	// Printed armed or not: unarmed only means the steering waits for the
-	// next sweep or interactive stage instead of for the next tick.
+	// next ride or interactive stage instead of for the next tick.
 	if s.opts.ConversationWorker != nil {
 		s.logf("security: explicit MoE requests can start guarded work; whoever can reach http://%s/ steers the machine — reach is the only auth", s.addr)
 	} else {
@@ -550,7 +550,7 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 	}
 	// The state file goes down as soon as the listener is up, so `moe
 	// ui` can see an armed serve before its first tick — "up, nothing
-	// swept yet" is a different answer from "no serve at all", and both
+	// ridden yet" is a different answer from "no serve at all", and both
 	// are worth telling apart.
 	if s.opts.ConversationWorker != nil || (s.opts.Dynamic && s.opts.Heartbeat != nil) {
 		s.selectHost()
@@ -872,7 +872,7 @@ type serveVM struct {
 }
 
 // serveStatus is the serve page's status line: armed or not, then the
-// next sweep and uptime, then whatever is wrong.
+// next ride and uptime, then whatever is wrong.
 func serveStatus(p servePanelVM) statusVM {
 	st := statusVM{Label: "Unarmed", Dot: "dot-idle"}
 	if p.Armed {
@@ -905,7 +905,7 @@ func serveStatus(p servePanelVM) statusVM {
 }
 
 // serveExceptions are what is wrong in the serve cluster, in the CLI
-// banner's order: paused projects, failing sweeps, a stopped git
+// banner's order: paused projects, failing rides, a stopped git
 // operation, the push queue and its failure.
 func serveExceptions(p servePanelVM) []string {
 	var out []string
@@ -938,14 +938,14 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 // can't write it should still serve.
 //
 // The lock is what makes the file honest. Callers arrive from three
-// goroutines at once — the ticker, each sweep watcher, and the registry
-// hooks — and a child that ends a sweep wakes two of them on the same
+// goroutines at once — the ticker, each ride watcher, and the registry
+// hooks — and a child that ends a ride wakes two of them on the same
 // instant. writeSnapshot is atomic per write, but atomicity says nothing
 // about *order*: unserialised, a caller can snapshot, be descheduled
 // while a second caller records and writes something newer, and then
 // rename its stale copy over the top. Nothing rewrites the file until
 // the next event, which is minutes away, so the dash spends that whole
-// window showing a sweep that already finished. Holding stateMu across
+// window showing a ride that already finished. Holding stateMu across
 // snapshot-and-write makes rename order match record order: every
 // mutation is followed by a write whose snapshot is taken after it.
 //
@@ -966,7 +966,7 @@ func (s *Server) saveActivity() {
 //
 // The flag is the point. children.shutdown returns as soon as every
 // child's done channel closes, but each reader goroutine runs its exit
-// hook *after* closing it, and the sweep watchers aren't waited on at
+// hook *after* closing it, and the ride watchers aren't waited on at
 // all — so on the ordinary Ctrl-C with a live child, a straggling save
 // lands after the remove and re-creates the file. Serve then exits
 // leaving a record that names a dead pid, and every later reader of the

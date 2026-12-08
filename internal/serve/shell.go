@@ -174,8 +174,8 @@ func (s *Server) buildNav(rows []dash.Row) navVM {
 	return nav
 }
 
-// navServe is the foot's read-only status: armed or not, the next sweep, a
-// sweep pause, a global agent default.
+// navServe is the foot's read-only status: armed or not, the next ride, a
+// ride pause, a global agent default.
 func (s *Server) navServe(now time.Time) navServeVM {
 	panel := s.activity.panel(now.UTC())
 	vm := navServeVM{State: "Unarmed", Dot: "dot-idle"}

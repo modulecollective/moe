@@ -3,7 +3,7 @@ package cli
 // `moe control` is the terminal door to a run's control record
 // (internal/runcontrol). pause/handoff/finish record intent the
 // run's owner honours at its next boundary; resume releases a hold for
-// a later eligible sweep. None of them starts an agent: the stage verb
+// a later eligible ride. None of them starts an agent: the stage verb
 // `show` prints is how the operator picks the conversation up now.
 
 import (

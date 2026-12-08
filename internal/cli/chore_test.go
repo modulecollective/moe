@@ -305,7 +305,7 @@ func TestRunChoreOpenParkExcludesEveryCascadeRung(t *testing.T) {
 }
 
 // The pulse's chore step is the "automation acts on standing intent"
-// half of a sweep: it opens every due chore's run and executes none.
+// half of a ride: it opens every due chore's run and executes none.
 // These ride seedChoreRoot and the real openChoreInProcess — the same
 // pipeline `moe chore open` drives.
 

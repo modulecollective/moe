@@ -83,7 +83,7 @@ var (
 
 // runStatusReporter follows an owner's published status and reports it
 // to the Rex pane behind w as one OSC 7501 record per change, under an ID
-// naming the run, so a sweep and the run it kicks can share a pane. A
+// naming the run, so a ride and the run it kicks can share a pane. A
 // record is written only when it differs from the last one written, so
 // activity and revision ticks say nothing. Closing the endpoint clears
 // the ID rather than leaving a done or error record behind: the pane no

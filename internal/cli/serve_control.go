@@ -146,7 +146,7 @@ func serveRunStatuses(root, projectID string) (map[string]serve.RunRowStatus, er
 
 // serveSubmitControl records a control from the web. Resume takes the run
 // guard directly — serve is a long-lived process whose writers never
-// borrow — and releases the hold for a later eligible sweep; it starts
+// borrow — and releases the hold for a later eligible ride; it starts
 // nothing. A revision from a stale page cannot clear a newer hold.
 func serveSubmitControl(root, projectID, runID string, req runcontrol.Request) (string, error) {
 	md, err := run.Load(root, projectID, runID)

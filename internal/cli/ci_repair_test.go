@@ -373,7 +373,7 @@ func TestKickCIRepairParkedIsClean(t *testing.T) {
 	}
 }
 
-// A repair whose build finds nothing to ship reaches the sweep as a clean
+// A repair whose build finds nothing to ship reaches the ride as a clean
 // exit too, with no "exited" line past the stop's own.
 func TestKickCIRepairNothingToShipIsClean(t *testing.T) {
 	f := newPushFixture(t)

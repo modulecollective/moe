@@ -12,7 +12,7 @@ import (
 
 const unreadyDesignCanvas = designCanvasSkeleton + "\nStill needs a contract decision.\n"
 
-// machineParkFixture is controlFixture's run, spawned by a sweep so the
+// machineParkFixture is controlFixture's run, spawned by a ride so the
 // floor would let a pulse pick it.
 func machineParkFixture(t *testing.T) (string, *run.Metadata) {
 	t.Helper()

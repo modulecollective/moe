@@ -76,7 +76,7 @@ func (h *localHost) spawn(id, moeBin string, args []string, root string, logger 
 	//
 	// A child on this PTY passes stdinIsTerminal() even when nobody is
 	// there to answer a prompt. MOE_SERVE_AGENT also reaches any moe
-	// grandchildren started by a sweep or a conversation launch.
+	// grandchildren started by a ride or a conversation launch.
 	env := append([]string{}, os.Environ()...)
 	env = append(env, "TERM=xterm-256color", "MOE_SERVE_AGENT=1", "MOE_HOME="+root)
 	env = append(env, launchOriginEnv("local-pty", id)...)

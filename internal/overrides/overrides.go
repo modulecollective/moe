@@ -30,10 +30,10 @@ var ErrStale = errors.New("overrides changed; refresh and try again")
 var ErrRollback = errors.New("overrides rollback failed")
 
 // State is the record. A key is present only while its override is set, so
-// {"revision": 7} means sweeps on and stylesheet agents.
+// {"revision": 7} means rides on and stylesheet agents.
 type State struct {
 	Revision    int    `json:"revision"`
-	RidesPaused bool   `json:"sweeps_paused,omitempty"`
+	RidesPaused bool   `json:"rides_paused,omitempty"`
 	Agent       string `json:"agent,omitempty"`
 }
 
@@ -104,7 +104,7 @@ func (s State) AgentSummary() string {
 }
 
 // Check serializes admission with the writer, including a rollback. The lock
-// ends before any host or process work; success admits this sweep and its ride.
+// ends before any host or process work; success admits this ride.
 func Check(root string) error {
 	return repolock.With(root, repolock.Options{Purpose: "docket ride admission"}, func() error {
 		s, err := Read(root)
@@ -118,7 +118,7 @@ func Check(root string) error {
 	})
 }
 
-// SetRidesPaused locks and commits the sweep switch. expected is nil for a
+// SetRidesPaused locks and commits the ride switch. expected is nil for a
 // CLI invocation, or the revision displayed by a web/UI control.
 func SetRidesPaused(root string, paused bool, expected *int) (State, error) {
 	label := "rides on"

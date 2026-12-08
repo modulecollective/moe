@@ -37,11 +37,11 @@ type boardScan struct {
 // keeps the chore legs inside the gate's cheap-read budget.
 //
 // Not safe for concurrent use, like the rest of boardScan: a scan
-// belongs to one sweep or one tick, and both walk their projects in
+// belongs to one ride or one tick, and both walk their projects in
 // sequence.
 //
 // A chore-load failure yields no states, which reads as "nothing is
-// due". Same warn-by-silence posture the sweep's own chore blocks take
+// due". Same warn-by-silence posture the ride's own chore blocks take
 // — a broken definition must not decide a tick.
 func (sc *boardScan) choreStates(now time.Time) []chore.State {
 	if sc.choresLoaded {
@@ -57,7 +57,7 @@ func (sc *boardScan) choreStates(now time.Time) []chore.State {
 }
 
 // newBoardScan reads the runs and the journal. ok is false when either
-// read fails; the caller drops its blocks rather than failing the sweep,
+// read fails; the caller drops its blocks rather than failing the ride,
 // which is what each block did on its own.
 func newBoardScan(root string) (*boardScan, bool) {
 	mds, err := run.Scan(root)

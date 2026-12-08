@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 }
 
 // TestChildKeepsAnOutputTail: PTY bytes used to go straight on the floor,
-// so a sweep that died to a vendor error left an exit code and nothing
+// so a ride that died to a vendor error left an exit code and nothing
 // else. The tail is what makes the difference between a glance and an ssh
 // session.
 func TestChildKeepsAnOutputTail(t *testing.T) {
@@ -84,7 +84,7 @@ func TestChildTailKeepsTheNewestBytes(t *testing.T) {
 
 // TestChildHooksLandInTheActivityRing: the registry fires one spawn and
 // one exit hook per child, which is how every spawn site — a phone-launched
-// run, a chore, a heartbeat sweep — reaches the activity record without
+// run, a chore, a heartbeat ride — reaches the activity record without
 // each one remembering to say so.
 func TestChildHooksLandInTheActivityRing(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: "/bin/false"})
@@ -291,7 +291,7 @@ func TestShutdownPhaseThreeHangsUpStubbornChild(t *testing.T) {
 // the whole crash signal rests on. children.shutdown returns as soon as
 // each child's done channel closes, but the reader goroutine runs its
 // exit hook — and the state-file save inside it — after closing it, and
-// the sweep watchers aren't waited on at all. So the ordinary Ctrl-C
+// the ride watchers aren't waited on at all. So the ordinary Ctrl-C
 // with a live child has a straggling save landing after ListenAndServe
 // removed the file, re-creating it. Serve then exits leaving a record
 // that names a pid which no longer exists, and every later reader of
@@ -345,7 +345,7 @@ func TestShutdownWithALiveChildLeavesNoStateFile(t *testing.T) {
 }
 
 // TestShutdownSuppressesNotify: the notify hook is the operator's
-// phone. A sweep serve itself interrupted exits 130, which would POST
+// phone. A ride serve itself interrupted exits 130, which would POST
 // `ok:false` — a "vendor is down" tell for a shutdown the operator
 // asked for. The negative is deterministic because read fires onExit
 // after notify on the same goroutine, so the channel below is a

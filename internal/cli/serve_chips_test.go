@@ -104,7 +104,7 @@ func seedServeRun(t *testing.T, root, projectID, runID, workflow string) {
 }
 
 // TestParkedRunRowResolvesToFirstStage pins the fact the whole parked
-// flow leans on: a run a sweep just promoted — no agent has touched it,
+// flow leans on: a run a ride just promoted — no agent has touched it,
 // no stage document exists — resolves through the real GatherRunRow to
 // its workflow's first stage. That Stage is what the kick and the run
 // page both key off, so a parked run resolving to "" would strand it.
@@ -117,7 +117,7 @@ func TestParkedRunRowResolvesToFirstStage(t *testing.T) {
 	seedServeRun(t, root, "alpha", "seed-run", "sdlc")
 	gittest.Commit(t, root, "seed project")
 
-	// Park a run exactly the way a sweep's promote does.
+	// Park a run exactly the way a ride's promote does.
 	if _, err := runopen.Open(root, "alpha", run.Options{
 		ID: "parked-one", Workflow: "sdlc", Agent: "claude",
 	}); err != nil {

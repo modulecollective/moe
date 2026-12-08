@@ -150,7 +150,7 @@ func TestConversationLocalHandoffRecordsActualExitWithoutClaimingAdmission(t *te
 	}
 	select {
 	case id := <-notified:
-		t.Fatalf("explicit handoff reached sweep webhook: %s", id)
+		t.Fatalf("explicit handoff reached ride webhook: %s", id)
 	default:
 	}
 	got := jobResult(t, store, l.ID, "failed")

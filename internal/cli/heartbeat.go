@@ -114,7 +114,7 @@ func (g *heartbeatGate) docketWrite(subject string, edit func([]docket.Entry) []
 // projects with a docket entry or a run merged in the last day; drop
 // entries that left; then walk the docket. The first decision, keyed
 // serve.DocketSubject, offers the ride when the walk picks an entry (a CI
-// repair first) or a mechanical chore is due; serve holds it while sweeps
+// repair first) or a mechanical chore is due; serve holds it while rides
 // are paused or a ride is in flight. One display decision per project with
 // an entry or a PR on record follows.
 //

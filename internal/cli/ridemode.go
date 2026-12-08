@@ -42,7 +42,7 @@ var currentRideMode = rideNone
 // so the zero value stands" (a bare operator `moe push`). currentRideMode
 // alone can't: both read rideNone. Every withRideMode entry point is a
 // machine-walk entry, so the flag is exactly "did a bang answer or a
-// sweep hand this invocation to the machine".
+// ride hand this invocation to the machine".
 var rideWalkActive = false
 
 // withRideMode sets the process ride mode and returns the restore.

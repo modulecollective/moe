@@ -956,7 +956,7 @@ func TestJournalIndexPushConsentPinsTheTerminalRecord(t *testing.T) {
 	commit("x",
 		"MoE-Project: a\nMoE-Run: dropped\nMoE-Workflow: sdlc\nMoE-Document: push\nMoE-Closed: https://example.com/pr/8\nMoE-Consent: static\n")
 	// The gitlink bump sync.BumpOne lands right after a ride's merge
-	// record, and is consent-stamped so the heartbeat's sweep-exit walk
+	// record, and is consent-stamped so the heartbeat's ride-exit walk
 	// reads it as the machine's. Pin that it still isn't a ship record:
 	// it carries no MoE-Run, so the slug gate above drops it before any
 	// of these arms, and no MoE-Document either. A pin, not a
@@ -1287,7 +1287,7 @@ func TestJournalIndexOpenCommitMarks(t *testing.T) {
 	// A followups harvest inside a bang cascade's close.
 	commit("x",
 		"MoE-Run: harvested\nMoE-Project: a\nMoE-Kind: open\nMoE-From-Run: a/source\nMoE-Consent: none\n")
-	// A survey a dynamic sweep minted: consent and nothing else.
+	// A survey a dynamic ride minted: consent and nothing else.
 	commit("x", "MoE-Run: pulse-1\nMoE-Project: a\nMoE-Kind: open\nMoE-Consent: dynamic\n")
 	// An operator's own open, and a machine work turn landing on it
 	// afterwards. Every commit of a walk is consent-stamped, so without
@@ -1296,7 +1296,7 @@ func TestJournalIndexOpenCommitMarks(t *testing.T) {
 	commit("x", "MoE-Run: by-hand\nMoE-Project: a\nMoE-Kind: open\n")
 	commit("x",
 		"MoE-Run: by-hand\nMoE-Project: a\nMoE-Document: design\nMoE-Kind: turn\nMoE-Consent: static\n")
-	// Two promotions, one driven by a sweep's kick and one typed.
+	// Two promotions, one driven by a ride's kick and one typed.
 	commit("Promote idea a/idea-1 → a/run-1",
 		"MoE-Run: idea-1\nMoE-Project: a\nMoE-Promoted-To: a/run-1\nMoE-Consent: dynamic\n")
 	commit("Promote idea a/idea-2 → a/run-2",

@@ -168,7 +168,7 @@ func TestRexWorkerCancellationLeavesLiveJob(t *testing.T) {
 			default:
 			}
 			if len(gate.rideEndedList()) != 0 || len(s.heartbeat.fails) != 0 || len(s.heartbeat.skip) != 0 {
-				t.Fatalf("live job acknowledged: swept %v, failures %v, skips %v", gate.rideEndedList(), s.heartbeat.fails, s.heartbeat.skip)
+				t.Fatalf("live job acknowledged: ridden %v, failures %v, skips %v", gate.rideEndedList(), s.heartbeat.fails, s.heartbeat.skip)
 			}
 			if body, err := os.ReadFile(path); err != nil || string(body) != "sentinel\n" {
 				t.Fatalf("live emit file changed: %q, %v", body, err)

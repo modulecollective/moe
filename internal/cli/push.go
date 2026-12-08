@@ -976,7 +976,7 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 	// it. A run.json flip left on disk across the ff-push dirties the
 	// whole root for the length of a network call, and every run.New
 	// that takes the lock meanwhile refuses on the repo-wide clean-tree
-	// check — one project's ship failing another's sweep. So the flip
+	// check — one project's ship failing another's ride. So the flip
 	// waits for the push-merge window, past the point of no return. A
 	// rejected ff-push then has nothing to revert, and a ship killed
 	// mid-push leaves a clean tree and a run that a re-run pushes again.

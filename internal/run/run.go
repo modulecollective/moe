@@ -128,7 +128,7 @@ type Metadata struct {
 	// because the link is review's to correct, and every reader (the
 	// kickoff, the dashes, `moe intent runs`) already has run.json.
 	Intent string `json:"intent,omitempty"`
-	// ClosedBy, set only on an intent, names the retired pulse sweep that
+	// ClosedBy, set only on an intent, names the retired pulse ride that
 	// closed it. Nothing writes it now; readers mark the close as a
 	// machine's.
 	// Reopen leaves it in place for exactly that reason.
