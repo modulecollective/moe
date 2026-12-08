@@ -1079,9 +1079,8 @@ func TestSessionDocCwdDistinguishesByDoc(t *testing.T) {
 }
 
 // TestMoeBureaucracySkillCarriesTheFilingPaths pins the materialised
-// skill's two write targets — the new run canvas path under this project's
-// runs/ and the bureaucracy's lore/ — and the twin-doc names that
-// trigger the twin section.
+// skill's two write targets: the new run canvas path under this
+// project's runs/ and the bureaucracy's lore/.
 func TestMoeBureaucracySkillCarriesTheFilingPaths(t *testing.T) {
 	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
@@ -1101,11 +1100,6 @@ func TestMoeBureaucracySkillCarriesTheFilingPaths(t *testing.T) {
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("skill missing path %q:\n%s", want, got)
-		}
-	}
-	for _, doc := range []string{"architecture.md", "vision.md", "patterns.md", "operations.md", "glossary.md"} {
-		if !strings.Contains(got, doc) {
-			t.Errorf("twin section missing twin doc name %q:\n%s", doc, got)
 		}
 	}
 }

@@ -58,8 +58,7 @@ claims a filing names a run that exists.
 Authorized, evidence-backed changes go directly in the twin under the
 `moe-twin` contract. A twin change too large for this run, or one seen
 from a session without twin write access, is deferred as a new run that
-names the doc and the evidence. The fixed docs are `vision.md`,
-`architecture.md`, `patterns.md`, `operations.md` and `glossary.md`.
+names the doc and the evidence.
 
 ## Lore
 
