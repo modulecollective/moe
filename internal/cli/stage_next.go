@@ -808,7 +808,7 @@ func promptPushCascadeShip(md *run.Metadata, stdout, stderr io.Writer) int {
 // open in a pane while the run was scuttled or ridden to a merge from
 // somewhere else), and a stale load is exactly how a cascade ends up
 // driving stages onto a sealed run. A pushed run is not sealed: its walk
-// is a follow-up that ships only to its recorded PR (cascadeShipPin).
+// is a follow-up that ships only to its recorded PR (cascadeShipStep).
 func dispatchCascade(answer, startStage, root string, md *run.Metadata, stdout, stderr io.Writer) int {
 	fresh, err := run.Load(root, md.Project, md.ID)
 	if err != nil {
@@ -1272,11 +1272,8 @@ func nominatedCloseFailure(md *run.Metadata, err error, stderr io.Writer) cascad
 // above reads uniformly — dispatch each stage; the terminal ship is one
 // call.
 //
-// The push carries no route flag, so the project's ship setting decides
-// whether it merges or opens a PR — the same answer a bare `moe sdlc
-// push` gets. That is the whole point of the setting: the heartbeat's
-// rides land here too, so the operator sets the
-// route once per project rather than per ship. runPushTyped owns
+// The push carries no route flag. It uses the project's ship setting
+// unless admission pins it to an already recorded PR. runPushTyped owns
 // synthesis before the shared ship gate, so the cascade drives the ship
 // through the one typed push entry — no separate synthesis call. The push
 // goes through pushFromCascade (bypassing g.Lookup("push")) so the
@@ -1306,14 +1303,8 @@ func nominatedCloseFailure(md *run.Metadata, err error, stderr io.Writer) cascad
 func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer) (steps []cascadeStepResult, shipped bool, code int) {
 	ctx, stop := watchHeadlessShip()
 	defer stop()
-	args, opts, code := cascadeShipPin(md, stderr)
-	if pushInterrupted(ctx, stderr) {
-		return []cascadeStepResult{{stage: "push", code: exitInterrupted}}, false, exitInterrupted
-	}
-	if code != 0 {
-		return []cascadeStepResult{{stage: "push", code: code}}, false, code
-	}
-	opts.shipContext = ctx
+	args := []string{md.Project + "/" + md.ID}
+	opts := pushRunOptions{Headless: true, shipContext: ctx, prPin: &pushPRPin{}}
 	retries := 0
 	for {
 		// The push entry itself is the ship's control checkpoint, on the
@@ -1397,50 +1388,6 @@ func shippedRunStatus(md *run.Metadata, stderr io.Writer) (string, bool) {
 		return "", false
 	}
 	return fresh.Status, true
-}
-
-// cascadeShipPin is the push a walk hands off: the project's route for a
-// run not yet pushed, and for a pushed run with a recorded PR, that PR
-// only — --pr with RepairPR/RepairHead pinned to its current head, so the
-// push refuses a closed, merged or moved PR, never opens a replacement and
-// never takes the merge route. Read fresh: md may be a stale prompt load.
-// A PR that cannot be read refuses the ship; `moe sdlc push --pr` is the
-// operator's way past it.
-func cascadeShipPin(md *run.Metadata, stderr io.Writer) ([]string, pushRunOptions, int) {
-	key := md.Project + "/" + md.ID
-	opts := pushRunOptions{Headless: true}
-	root, err := findRoot(stderr)
-	if err != nil {
-		return nil, opts, 1
-	}
-	fresh, err := run.Load(root, md.Project, md.ID)
-	if err != nil {
-		moePrintf(stderr, "push: %v\n", err)
-		return nil, opts, 1
-	}
-	if fresh.Status != run.StatusPushed {
-		return []string{key}, opts, 0
-	}
-	idx, err := run.BuildJournalIndex(root)
-	if err != nil {
-		moePrintf(stderr, "push: %v\n", err)
-		return nil, opts, 1
-	}
-	url := idx.PRURL[key]
-	if url == "" {
-		return []string{key}, opts, 0
-	}
-	p := gatherPRChecks(key, url)
-	if p.Error != "" || p.State != "OPEN" {
-		why := p.Error
-		if why == "" {
-			why = "PR is " + strings.ToLower(p.State)
-		}
-		moePrintf(stderr, "push: PR %s is unavailable or not open; refusing ship (%s)\n", url, why)
-		return nil, opts, 1
-	}
-	opts.RepairPR, opts.RepairHead = url, p.Head
-	return []string{"--pr", key}, opts, 0
 }
 
 // renderCascadeSummary formats the summary printed after
@@ -1579,10 +1526,9 @@ func lookupCascadeDispatcher(workflow string) cascadeDispatcher {
 	return cascadeDispatchers[workflow]
 }
 
-// errStaleDecision is readStageDecision's answer when the run left
-// in_progress while its prompt waited. The run guard keeps cooperating
-// invocations out, but not an older binary or another clone; acting on
-// the answer then would re-enter a finished run.
+// errStaleDecision is readStageDecision's answer when the run can no
+// longer act on the prompt. A run can advance elsewhere while it waits
+// if an older binary or another clone does not share the run guard.
 var errStaleDecision = errors.New("stale decision")
 
 // staleDecision reloads the run and reports whether an answer to its
@@ -1600,7 +1546,8 @@ func staleDecision(root string, md *run.Metadata, out io.Writer) bool {
 		moePrintf(out, "%s/%s: cannot reload run state (%v) — nothing launched\n", md.Project, md.ID, err)
 		return true
 	}
-	if fresh.Status != run.StatusInProgress {
+	pushedFollowUp := md.Workflow == sdlcWorkflow && md.Status == run.StatusPushed && fresh.Status == run.StatusPushed
+	if fresh.Status != run.StatusInProgress && !pushedFollowUp {
 		moePrintf(out, "%s/%s is now %s — nothing launched\n", md.Project, md.ID, fresh.Status)
 		return true
 	}
@@ -1611,8 +1558,7 @@ func staleDecision(root string, md *run.Metadata, out io.Writer) bool {
 // interrupted, failed or empty-EOF read returns as-is for the caller's
 // decline path; the interrupted read's goroutine may still own the shared
 // reader, so nothing reads again. Every completed answer first re-checks
-// the run, and a run that has left in_progress ends the prompt with
-// errStaleDecision.
+// the run before dispatching the selected action.
 func readStageDecision(root string, md *run.Metadata, opts []promptOption, question, extra string, sig <-chan os.Signal, out io.Writer) (string, bool, error) {
 	moePrintf(out, "%s %s\n", question, renderPromptLabel(opts))
 	moePrintln(out, renderPromptLegend(opts))

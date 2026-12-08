@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -436,8 +437,6 @@ func TestSDLCReviewShipOnPushedRun(t *testing.T) {
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "push: tele/follow-up\n\n"+
 		trailers.Block{Run: "follow-up", Project: "tele", Workflow: "sdlc", PR: repairURL}.String())
-	pr := ownedPRChecks{Run: "tele/follow-up", PR: repairURL, State: "OPEN", Head: "pr-head"}
-	stubPRChecks(t, &pr)
 	stages := stubOpenSdlcStage(t, nil)
 	pushes := stubPushFromCascade(t, 0, nil)
 
@@ -449,8 +448,9 @@ func TestSDLCReviewShipOnPushedRun(t *testing.T) {
 	if len(*stages) != 1 || (*stages)[0].stage != "review" {
 		t.Fatalf("dispatched %+v, want review", *stages)
 	}
-	if len(*pushes) != 1 || (*pushes)[0].args[0] != "--pr" || (*pushes)[0].options.RepairPR != repairURL {
-		t.Fatalf("pushes = %+v, want one pinned to %s", *pushes, repairURL)
+	if len(*pushes) != 1 || !slices.Equal((*pushes)[0].args, []string{"tele/follow-up"}) ||
+		(*pushes)[0].options.prPin == nil || *(*pushes)[0].options.prPin != (pushPRPin{}) {
+		t.Fatalf("pushes = %+v, want one requesting PR resolution at admission", *pushes)
 	}
 }
 

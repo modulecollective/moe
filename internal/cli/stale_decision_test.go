@@ -85,6 +85,11 @@ func TestStalePromptLaunchesNothing(t *testing.T) {
 		name, want string
 		finish     func(t *testing.T, root string, md *run.Metadata)
 	}{
+		{"pushed", "demo/decide is now pushed — nothing launched", func(t *testing.T, root string, md *run.Metadata) {
+			shipped := *md
+			shipped.Status = run.StatusPushed
+			writeRunJSON(t, root, &shipped)
+		}},
 		{"merged", "demo/decide is now merged — nothing launched", func(t *testing.T, root string, md *run.Metadata) {
 			finished := *md
 			finished.Status = run.StatusMerged

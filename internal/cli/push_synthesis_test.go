@@ -51,6 +51,8 @@ func newPinnedPushFixture(t *testing.T) *pinnedPushFixture {
 	t.Setenv("MOE_TEST_SYNTHESIS_ORIGIN", f.origin)
 	t.Setenv("MOE_TEST_SYNTHESIS_REF", "refs/heads/"+f.branch)
 	t.Setenv("MOE_TEST_SYNTHESIS_EXISTING", "")
+	t.Setenv("MOE_TEST_SYNTHESIS_GH_OFFLINE", "")
+	t.Setenv("MOE_TEST_SYNTHESIS_PR_HEAD_FILE", "")
 	agenttest.FakeOnPath(t, "gh", `#!/bin/sh
 set -eu
 printf '%s\n' "$1 $2" >> "$MOE_TEST_SYNTHESIS_GH"
@@ -61,6 +63,17 @@ case "$1 $2" in
     else
       printf '[]\n'
     fi ;;
+  'pr view')
+    test "$3" = '`+synthesisPR+`'
+    if [ "$MOE_TEST_SYNTHESIS_GH_OFFLINE" = 1 ]; then
+      echo 'GitHub is unavailable' >&2
+      exit 9
+    fi
+    head=$(git -C "$MOE_TEST_SYNTHESIS_ORIGIN" rev-parse "$MOE_TEST_SYNTHESIS_REF")
+    if [ -f "$MOE_TEST_SYNTHESIS_PR_HEAD_FILE" ]; then
+      head=$(cat "$MOE_TEST_SYNTHESIS_PR_HEAD_FILE")
+    fi
+    printf '{"state":"OPEN","url":"%s","headRefOid":"%s"}\n' '`+synthesisPR+`' "$head" ;;
   'pr create')
     while [ "$#" -gt 0 ]; do
       if [ "$1" = --body-file ]; then cp "$2" "$MOE_TEST_SYNTHESIS_BODY"; break; fi
@@ -73,7 +86,7 @@ esac
 	return p
 }
 
-func (f *pinnedPushFixture) agent(extra string) {
+func (f *pinnedPushFixture) agent(extra string, before ...string) {
 	f.t.Helper()
 	agenttest.FakeOnPath(f.t, "claude", `#!/bin/sh
 set -eu
@@ -83,8 +96,9 @@ for arg in "$@"; do
   if [ "$next" = 1 ]; then prompt=$arg; next=0; fi
   case "$arg" in --append-system-prompt) next=1 ;; esac
 done
-printf 'turn\n' >> "$MOE_TEST_SYNTHESIS_AGENTS"
 canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
+`+strings.Join(before, "\n")+`
+printf 'turn\n' >> "$MOE_TEST_SYNTHESIS_AGENTS"
 tree=$(printf '%s' "$prompt" | awk '/Your project.s source tree is exposed read-only as an additional/ {getline; getline; gsub(/^ +| +$/, ""); print; exit}')
 test -n "$tree"
 test "$(git -C "$tree" symbolic-ref HEAD)" = "$MOE_TEST_SYNTHESIS_REF"
@@ -377,6 +391,132 @@ func TestPushSynthesisRepushPreservesExistingPR(t *testing.T) {
 	}
 	if got := gittest.Output(t, f.root, "show", "HEAD:"+run.ContentPath(f.projectID, f.runID, "push")); !strings.Contains(got, "Updated evidence.") {
 		t.Fatalf("existing PR did not receive a refreshed canvas: %q", got)
+	}
+}
+
+func TestPushSynthesisCascadeRepushAdmission(t *testing.T) {
+	f := newPinnedPushFixture(t)
+	f.agent("")
+	f.pushPR(0)
+	body := readSynthesisTestFile(t, f.body)
+	out, errs, code := f.runInRoot("project", "ship", f.projectID, "merge")
+	if code != 0 {
+		t.Fatalf("set project ship route = %d\n%s%s", code, out, errs)
+	}
+
+	base := f.originHead()
+	reviewed := gittest.WriteAndCommit(t, f.clonePath, "reviewed.txt", "reviewed update\n", "later reviewed update")
+	f.agent(`git -C "$tree" commit --allow-empty -m 'unreviewed repush synthesis'`)
+	f.pushPR(1, "HEAD advanced", reviewed)
+	drift := gittest.HeadSHA(t, f.clonePath)
+	hook := f.hooksCanary()
+	f.agent(`printf '\nUpdated cascade evidence.\n' >> "$canvas"`, `
+case "$canvas" in
+  */documents/review/content.md)
+    printf '%s' "$MOE_TEST_SYNTHESIS_REVIEW" > "$canvas"
+    exit ;;
+esac
+`)
+	const ghBefore = "pr list\npr create\n"
+	for _, offline := range []string{"0", "1"} {
+		t.Setenv("MOE_TEST_SYNTHESIS_GH_OFFLINE", offline)
+		t.Setenv("MOE_TEST_SYNTHESIS_REVIEW", readyPushReview+"\nReviewed cascade retry with outage flag "+offline+".\n")
+		f.assertPush(1, []string{"--no-cooldown", "sdlc", "review", "--ship"},
+			"review ok", "HEAD advanced", f.clonePath, "refs/heads/"+f.branch, reviewed, drift)
+		if got := readSynthesisTestFile(t, f.gh); got != ghBefore {
+			t.Fatalf("review --ship with GitHub offline=%s called GitHub: %q", offline, got)
+		}
+		f.assertBangPush(1, "HEAD advanced", f.clonePath, "refs/heads/"+f.branch, reviewed, drift)
+		if got := readSynthesisTestFile(t, f.gh); got != ghBefore {
+			t.Fatalf("!! at push with GitHub offline=%s called GitHub: %q", offline, got)
+		}
+		if got := readSynthesisTestFile(t, f.pin); got != reviewed+"\n" {
+			t.Fatalf("pending pin = %q, want %s", got, reviewed)
+		}
+		if got := gittest.HeadSHA(t, f.clonePath); got != drift {
+			t.Fatalf("local checkout = %s, want %s", got, drift)
+		}
+		f.assertState(reviewed, f.tipSHA, run.StatusPushed)
+		assertSynthesisTestAbsent(t, hook)
+	}
+	if got := readSynthesisTestFile(t, f.agents); got != "turn\nturn\n" {
+		t.Fatalf("refused cascade retries started synthesis: %q", got)
+	}
+
+	gittest.Run(t, f.clonePath, "reset", "--hard", reviewed)
+	t.Setenv("MOE_TEST_SYNTHESIS_GH_OFFLINE", "0")
+	t.Setenv("MOE_TEST_SYNTHESIS_REVIEW", readyPushReview+"\nReviewed restored checkout.\n")
+	f.assertPush(0, []string{"--no-cooldown", "sdlc", "review", "--ship"}, "existing PR: "+synthesisPR)
+	f.assertState(reviewed, reviewed, run.StatusPushed)
+	assertSynthesisTestAbsent(t, f.pin)
+	if got := f.originHead(); got != base {
+		t.Fatalf("cascade moved the default branch from %s to %s", base, got)
+	}
+	if got := readSynthesisTestFile(t, f.gh); got != ghBefore+"pr view\npr view\npr view\n" {
+		t.Fatalf("restored cascade should observe, recheck and reuse the existing PR: %q", got)
+	}
+	if got := readSynthesisTestFile(t, f.body); got != body {
+		t.Fatalf("existing PR body changed: %q", got)
+	}
+	if got := gittest.Output(t, f.root, "show", "HEAD:"+run.ContentPath(f.projectID, f.runID, "push")); !strings.Contains(got, "Updated cascade evidence.") {
+		t.Fatalf("cascade did not refresh the synthesis canvas: %q", got)
+	}
+}
+
+func (f *pinnedPushFixture) assertBangPush(wantCode int, want ...string) {
+	f.t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err := io.WriteString(w, "!!\n"); err != nil {
+		w.Close()
+		f.t.Fatal(err)
+	}
+	w.Close()
+	oldStdin := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = oldStdin }()
+	defer cooldownSkipped.Store(cooldownSkipped.Swap(true))
+
+	var stdout, stderr bytes.Buffer
+	if code := promptPushNextStage(&command{Name: "push"}, nil, nil, f.root, f.reloadRun(),
+		"moe sdlc push "+f.projectID+"/"+f.runID, &stdout, &stderr); code != wantCode {
+		f.t.Fatalf("!! at push = %d, want %d\n%s%s", code, wantCode, &stdout, &stderr)
+	}
+	for _, word := range want {
+		if !strings.Contains(stdout.String()+stderr.String(), word) {
+			f.t.Fatalf("!! at push missing %q\n%s%s", word, &stdout, &stderr)
+		}
+	}
+}
+
+func TestPushSynthesisCascadeKeepsPRHeadThroughHookRecovery(t *testing.T) {
+	f := newPinnedPushFixture(t)
+	f.agent("")
+	f.pushPR(0)
+	gittest.WriteAndCommit(t, f.clonePath, "reviewed.txt", "reviewed update\n", "later reviewed update")
+	observed := filepath.Join(t.TempDir(), "pr-head")
+	t.Setenv("MOE_TEST_SYNTHESIS_PR_HEAD_FILE", observed)
+	writeHookScript(t, f.root, f.projectID, "pre-push", "10-once", `#!/bin/sh
+test -f "$MOE_TEST_SYNTHESIS_PR_HEAD_FILE"
+`)
+	f.agent("", fakeBuildCanvasesSnippet("Repaired the failing hook.")+`
+if [ -n "$build_canvas" ]; then
+  git -C "$MOE_TEST_SYNTHESIS_ORIGIN" rev-parse main > "$MOE_TEST_SYNTHESIS_PR_HEAD_FILE"
+  exit
+fi
+`)
+
+	f.assertBangPush(1, "push deferred to recovery (pre-push hook)", "moved or is unavailable/closed; refusing ship")
+	f.assertState(f.tipSHA, f.tipSHA, run.StatusPushed)
+	assertSynthesisTestAbsent(t, f.pin)
+	if got := readSynthesisTestFile(t, f.gh); got != "pr list\npr create\npr view\npr view\n" {
+		t.Fatalf("recovery retry should recheck the first observation: %q", got)
+	}
+	if got := readSynthesisTestFile(t, f.agents); got != "turn\n" {
+		t.Fatalf("refused recovery retry started synthesis: %q", got)
 	}
 }
 

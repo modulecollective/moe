@@ -82,33 +82,12 @@ func seedPushedCascadeRun(t *testing.T, withPR bool) (string, *run.Metadata) {
 	return root, stale
 }
 
-// TestDispatchCascadeOnPushedRunShipsToItsPR: a bang at a pushed run's
-// chain prompt walks like any other, and its ship is pinned to the run's
-// recorded PR at the head GitHub reports — --pr even though the project
-// ships by merge. Without a recorded PR, or on a run not yet pushed, the
-// ship carries no pin (the negative controls).
-func TestDispatchCascadeOnPushedRunShipsToItsPR(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		status   string
-		withPR   bool
-		wantArgs []string
-		wantPR   string
-	}{
-		{"pushed with PR", run.StatusPushed, true, []string{"--pr", "tele/fix-it"}, repairURL},
-		{"pushed without PR", run.StatusPushed, false, []string{"tele/fix-it"}, ""},
-		{"in progress", run.StatusInProgress, false, []string{"tele/fix-it"}, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var root string
-			var stale *run.Metadata
-			if tc.status == run.StatusPushed {
-				root, stale = seedPushedCascadeRun(t, tc.withPR)
-			} else {
-				root, stale = seedCascadeEntryRun(t, tc.status)
-			}
-			pr := ownedPRChecks{Run: "tele/fix-it", PR: repairURL, State: "OPEN", Head: "pr-head"}
-			stubPRChecks(t, &pr)
+// TestDispatchCascadeRequestsShipAdmission checks the handoff from a stale
+// prompt. The ship entry, under the run owner, resolves the recorded PR.
+func TestDispatchCascadeRequestsShipAdmission(t *testing.T) {
+	for _, status := range []string{run.StatusInProgress, run.StatusPushed} {
+		t.Run(status, func(t *testing.T) {
+			root, stale := seedCascadeEntryRun(t, status)
 			stages := stubOpenSdlcStage(t, nil)
 			pushes := stubPushFromCascade(t, 0, nil)
 
@@ -123,11 +102,8 @@ func TestDispatchCascadeOnPushedRunShipsToItsPR(t *testing.T) {
 				t.Fatalf("pushes = %+v, want one", *pushes)
 			}
 			got := (*pushes)[0]
-			if !slices.Equal(got.args, tc.wantArgs) || got.options.RepairPR != tc.wantPR {
-				t.Fatalf("push args=%v RepairPR=%q, want %v %q", got.args, got.options.RepairPR, tc.wantArgs, tc.wantPR)
-			}
-			if wantHead := map[bool]string{true: "pr-head"}[tc.wantPR != ""]; got.options.RepairHead != wantHead {
-				t.Fatalf("RepairHead=%q, want %q", got.options.RepairHead, wantHead)
+			if !slices.Equal(got.args, []string{"tele/fix-it"}) || got.options.prPin == nil || *got.options.prPin != (pushPRPin{}) {
+				t.Fatalf("push args=%v pin=%+v, want run and empty PR pin", got.args, got.options.prPin)
 			}
 		})
 	}
@@ -143,17 +119,12 @@ func TestDispatchCascadeOnPushedRunRefusesClosedPR(t *testing.T) {
 			pr := ownedPRChecks{Run: "tele/fix-it", PR: repairURL, State: tc.state, Head: "pr-head", Error: tc.err}
 			stubPRChecks(t, &pr)
 			stubOpenSdlcStage(t, nil)
-			pushes := stubPushFromCascade(t, 0, nil)
-
 			var stdout, stderr bytes.Buffer
 			if code := dispatchCascade("!!", "review", root, stale, &stdout, &stderr); code != 1 {
 				t.Fatalf("exit=%d, want 1; stderr=%q", code, stderr.String())
 			}
 			if want := "push: PR " + repairURL + " is unavailable or not open; refusing ship"; !strings.Contains(stderr.String(), want) {
 				t.Fatalf("stderr = %q, want %q", stderr.String(), want)
-			}
-			if len(*pushes) != 0 {
-				t.Fatalf("pushed %+v past a %s PR", *pushes, tc.state)
 			}
 		})
 	}

@@ -471,7 +471,7 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 	// ride. The push revalidates the recorded PR again after hooks, before
 	// moving the remote, and cannot fall back to creating a replacement PR.
 	code, err = pushFromCascade(md.Workflow, []string{"--pr", md.Project + "/" + md.ID}, pushRunOptions{
-		Headless: true, RepairPR: p.PR, RepairHead: p.Head,
+		Headless: true, prPin: &pushPRPin{url: p.PR, head: p.Head},
 	}, stdout, stderr)
 	if recovery, ok := errors.AsType[*pushDeferredError](err); ok {
 		parkReason = recovery.recoveryPark

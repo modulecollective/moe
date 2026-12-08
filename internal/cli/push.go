@@ -55,9 +55,14 @@ type pushRunOptions struct {
 	Headless bool
 	// A cascade shares this context across its ship attempts.
 	shipContext context.Context
-	// RepairPR pins a same-PR recovery; it must never create or merge a PR.
-	RepairPR   string
-	RepairHead string
+	// CI repair supplies its observed PR. A cascade starts with an empty
+	// pin and keeps the observation across its retry after hook recovery.
+	prPin *pushPRPin
+}
+
+type pushPRPin struct {
+	url  string
+	head string
 }
 
 func watchHeadlessShip() (context.Context, context.CancelFunc) {
@@ -233,9 +238,9 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		return 1, nil
 	}
 
-	if opts.RepairPR != "" {
+	if pin := opts.prPin; pin != nil && pin.url != "" {
 		idx, err := run.BuildJournalIndex(root)
-		if err != nil || md.Status != run.StatusPushed || idx.PRURL[projectID+"/"+runID] != opts.RepairPR || !*prFlag || *mergeFlag {
+		if err != nil || md.Status != run.StatusPushed || idx.PRURL[projectID+"/"+runID] != pin.url || *mergeFlag {
 			moePrintln(stderr, "push: run or its recorded PR changed; refusing ship")
 			return 1, nil
 		}
@@ -291,6 +296,22 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		return 1, nil
 	}
 
+	var requiredPR pushPRPin
+	if pin := opts.prPin; pin != nil {
+		if pin.url == "" && md.Status == run.StatusPushed {
+			observed, err := observeRecordedPushPR(root, md)
+			if pushInterrupted(ctx, stderr) {
+				return exitInterrupted, nil
+			}
+			if err != nil {
+				moePrintf(stderr, "push: %v\n", err)
+				return 1, nil
+			}
+			*pin = observed
+		}
+		requiredPR = *pin
+	}
+
 	pj, err := project.Load(root, md.Project)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
@@ -302,8 +323,9 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	// bare `moe <wf> push`, a `!!` cascade and a heartbeat ride all land
 	// the same way, and the operator sets that way once per project
 	// instead of remembering a flag per ship.
+	forcePR := *prFlag || requiredPR.url != ""
 	openPR := project.ShipOf(pj) == project.ShipPR
-	if *prFlag {
+	if forcePR {
 		openPR = true
 	}
 	if *mergeFlag {
@@ -338,7 +360,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		}
 		if gate.Status == "blocked" && !*forceReview {
 			route := ""
-			if *prFlag {
+			if forcePR {
 				route = " --pr"
 			} else if *mergeFlag {
 				route = " --merge"
@@ -387,7 +409,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	// A bureaucracy-only run can close once its branch is verified.
 	// Both ship routes bypass origin setup, rebase, hooks and publication.
 	if shipNone {
-		if opts.RepairPR != "" {
+		if requiredPR.url != "" {
 			moePrintln(stderr, "push: test declares no ship; keeping the existing PR")
 			return 1, nil
 		}
@@ -480,10 +502,10 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			return pushErrorCode(err), nil
 		}
 
-		if opts.RepairPR != "" {
-			p := gatherPRChecks(md.Project+"/"+md.ID, opts.RepairPR)
-			if p.Error != "" || p.State != "OPEN" || p.Head != opts.RepairHead {
-				moePrintf(stderr, "push: PR %s moved or is unavailable/closed; refusing ship (%s)\n", opts.RepairPR, p.Error)
+		if requiredPR.url != "" {
+			p := gatherPRChecks(md.Project+"/"+md.ID, requiredPR.url)
+			if p.Error != "" || p.State != "OPEN" || p.Head != requiredPR.head {
+				moePrintf(stderr, "push: PR %s moved or is unavailable/closed; refusing ship (%s)\n", requiredPR.url, p.Error)
 				return 1, nil
 			}
 		}
@@ -527,7 +549,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			if code, err := synthesizePublishedPR(root, md, clonePath, shipped, stdout, stderr); code != 0 {
 				return code, err
 			}
-			return openPRPath(ctx, root, md, pj, branch, shipped, opts.RepairPR, stdout, stderr), nil
+			return openPRPath(ctx, root, md, pj, branch, shipped, requiredPR.url, stdout, stderr), nil
 		}
 
 		code, err := mergePath(ctx, root, md, pj, remoteGit, clonePath, branch, stdout, stderr)
@@ -685,6 +707,29 @@ func buildRebaseConflictKickoff(workflow string, c *push.RebaseConflictError) st
 	}
 	b.WriteString("Leave the branch rebased onto that target with the resolution committed and verified against the design. After a ready recovery, the harness offers or retries push.\n")
 	return b.String()
+}
+
+// observeRecordedPushPR pins a pushed cascade to its recorded PR. Later
+// checks compare against this observation before publishing the branch.
+func observeRecordedPushPR(root string, md *run.Metadata) (pushPRPin, error) {
+	key := md.Project + "/" + md.ID
+	idx, err := run.BuildJournalIndex(root)
+	if err != nil {
+		return pushPRPin{}, err
+	}
+	url := idx.PRURL[key]
+	if url == "" {
+		return pushPRPin{}, nil
+	}
+	p := gatherPRChecks(key, url)
+	if p.Error != "" || p.State != "OPEN" {
+		why := p.Error
+		if why == "" {
+			why = "PR is " + strings.ToLower(p.State)
+		}
+		return pushPRPin{}, fmt.Errorf("PR %s is unavailable or not open; refusing ship (%s)", url, why)
+	}
+	return pushPRPin{url: url, head: p.Head}, nil
 }
 
 // openPRPath is the PR route: open (or re-use) a PR for the

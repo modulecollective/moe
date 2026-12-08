@@ -325,7 +325,7 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 					t.Fatalf("drive code=%d stages=%v pushes=%v: %s", code, stages, *pushes, log.String())
 				}
 				push := (*pushes)[0]
-				if !slices.Contains(push.args, "--pr") || push.options.RepairPR != p.PR || push.options.RepairHead != p.Head {
+				if !slices.Contains(push.args, "--pr") || push.options.prPin == nil || *push.options.prPin != (pushPRPin{url: p.PR, head: p.Head}) {
 					t.Fatalf("push not pinned: %+v", push)
 				}
 			} else if code == 0 {
@@ -760,7 +760,7 @@ func TestNoteFollowUpShipsCloneAheadOfPR(t *testing.T) {
 				t.Fatalf("note kickoff = %q", kickoff)
 			}
 			if ahead {
-				if code != 0 || !slices.Equal(stages, []string{"build", "review"}) || len(*pushes) != 1 || (*pushes)[0].options.RepairHead != p.Head {
+				if code != 0 || !slices.Equal(stages, []string{"build", "review"}) || len(*pushes) != 1 || (*pushes)[0].options.prPin == nil || (*pushes)[0].options.prPin.head != p.Head {
 					t.Fatalf("ahead: code=%d stages=%v pushes=%+v log=%s", code, stages, *pushes, log.String())
 				}
 				return

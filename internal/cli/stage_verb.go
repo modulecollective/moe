@@ -307,7 +307,7 @@ func dispatchCascadeForStage(cfg stageVerbCfg, projectID, runID, answer, to stri
 // standing between a sealed run and a cascade. They stay because the
 // typed leg earns the verb-prefixed refusal ("moe sdlc build: …", not
 // "cascade: …") and refuses before resolving anything further. A pushed
-// run passes: its walk ships only to its recorded PR (cascadeShipPin).
+// run passes: its walk ships only to its recorded PR (cascadeShipStep).
 func resolveAndGuardForCascade(cfg stageVerbCfg, projectID, runID string, stdout, stderr io.Writer) (*run.Metadata, string, int) {
 	resolved, code := resolveSDLCRunSlug(cfg.verb(), projectID, runID, stdout, stderr)
 	if code != 0 {
