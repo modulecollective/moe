@@ -1001,7 +1001,8 @@ list. Filter it with `--run <project>/<run>`. Pass the branch and revision to
 `moe session resolve <branch> --revision SHA`. Both commands check the run guard
 and compare the branch, checkout contents and Git index with the inspection.
 Abandon and unlanded resolve require a matching claim that proves the owner
-stopped. Inspect again after any change.
+stopped. Inspect and preserve unfinished work before either; listing alone
+establishes no permission to discard it. Inspect again after any change.
 
 Session GC, `moe session gc` or the heartbeat's, collects registered sessions on
 terminal or missing runs or projects, and branches without worktrees. A present
