@@ -71,7 +71,7 @@ each run is still gated, committed and revertible in the morning. When a
 run needs your judgment, send it a sentence with `moe input add` or from
 your phone through the web UI. Its next turn acts on it.
 
-![Ministry of Everything Screenshot](./docs/moe-screenshot.jpg)
+![Ministry of Everything Screenshot](./docs/moe-screenshot.png)
 
 ## Is It For You?
 
