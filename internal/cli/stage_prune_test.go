@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
@@ -269,6 +271,42 @@ func TestRefusedTurnPrunesNothing(t *testing.T) {
 	if strings.Contains(errb.String(), "not kept") {
 		t.Errorf("refused turn reported a prune:\n%s", errb.String())
 	}
+}
+
+// TestTimedOutCodexTurnIsPruned: a turn that reaches its commit after a
+// timeout prunes like any other, and the codex backend's prompt and
+// thread are kept as MoE's own.
+func TestTimedOutCodexTurnIsPruned(t *testing.T) {
+	root := newTestBureaucracy(t)
+	markBureaucracy(t, root)
+	trailerstest.SeedProject(t, root, "tele")
+	if _, err := run.New(root, "tele", run.Options{ID: "timed", Workflow: "sdlc"}); err != nil {
+		t.Fatal(err)
+	}
+	md := mustLoad(t, root, "tele", "timed")
+	if _, _, err := run.EnsureDocument(root, md, "design"); err != nil {
+		t.Fatal(err)
+	}
+	doc := filepath.ToSlash(run.DocDir("tele", "timed", "design"))
+	for name, body := range map[string]string{
+		"content.md": "# Timed\n\nhalf done\n", "prompt-codex.md": "prompt\n", "thread-codex.jsonl": "{}\n",
+		"probe.py": "print(1)\n", "evidence/run.log": "ok\n",
+	} {
+		gittest.WriteFile(t, filepath.Join(root, doc, name), body)
+	}
+	var errb bytes.Buffer
+	s := &stageSession{root: root, projectID: "tele", runID: "timed", docID: "design", md: md, agentName: "codex", stderr: &errb}
+	if err := s.commitStager(root, &agent.TimeoutError{Label: "codex: exec", Timeout: time.Minute}); err != nil {
+		t.Fatalf("commitStager: %v\n%s", err, errb.String())
+	}
+	if got, want := trackedUnder(t, root, doc), []string{"content.md", "prompt-codex.md", "thread-codex.jsonl"}; !slices.Equal(got, want) {
+		t.Errorf("tracked = %v, want %v", got, want)
+	}
+	if body := gittest.Output(t, root, "log", "-1", "--format=%B"); !strings.Contains(body, "MoE-Timed-Out: 1m0s") {
+		t.Errorf("turn commit is not the timed-out turn's:\n%s", body)
+	}
+	assertNotKept(t, root, doc, straysRel("tele", "timed"), errb.String(), "evidence/run.log", "probe.py")
+	assertClean(t, root)
 }
 
 // TestPruneStageFolder covers the keep set directly: harness files of
