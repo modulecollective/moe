@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"strings"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/clonereclaim"
@@ -221,21 +220,6 @@ func MarkAdvanced(root, projectID, slug, docID string, options ...AdvanceOptions
 // purpose derive from the run's own workflow, so the resulting commit is
 // byte-identical to the one `moe intent close` writes.
 func CloseCapture(root, projectID, slug string) error {
-	return CloseCaptureWith(root, projectID, slug, CloseOptions{})
-}
-
-// CloseOptions marks a capture close a machine made. The zero value is
-// the operator's close, byte-identical to what it always wrote.
-type CloseOptions struct {
-	// Why is the reason, carried in the commit body.
-	Why string
-	// Consent is the MoE-Consent value for the close commit.
-	Consent string
-}
-
-// CloseCaptureWith is CloseCapture with a machine's reason and consent
-// on the close commit.
-func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 	preflight, err := run.LoadTarget(root, projectID, slug)
 	if err != nil {
 		return err
@@ -260,10 +244,7 @@ func CloseCaptureWith(root, projectID, slug string, opts CloseOptions) error {
 		}
 		rel := filepath.Join(run.Dir(projectID, slug), "run.json")
 		msg := fmt.Sprintf("Close %s %s/%s\n\n", md.Workflow, projectID, slug)
-		if why := strings.TrimSpace(opts.Why); why != "" {
-			msg += why + "\n\n"
-		}
-		tr := trailers.Block{Run: slug, Project: projectID, Workflow: md.Workflow, Consent: opts.Consent}
+		tr := trailers.Block{Run: slug, Project: projectID, Workflow: md.Workflow}
 		extra, err := settleDocket(root, &tr, md)
 		if err != nil {
 			return err
