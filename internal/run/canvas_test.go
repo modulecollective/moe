@@ -7,17 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-)
 
-func writeFile(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
+	"github.com/modulecollective/moe/internal/git/gittest"
+)
 
 func renderDocDir(t *testing.T, dir string) (string, error) {
 	t.Helper()
@@ -31,8 +23,8 @@ func renderDocDir(t *testing.T, dir string) (string, error) {
 
 func TestDocCanvasesFileForm(t *testing.T) {
 	doc := t.TempDir()
-	writeFile(t, filepath.Join(doc, "content.md"), "# Design\n")
-	writeFile(t, filepath.Join(doc, "prompt-claude.md"), "prompt")
+	gittest.WriteFile(t, filepath.Join(doc, "content.md"), "# Design\n")
+	gittest.WriteFile(t, filepath.Join(doc, "prompt-claude.md"), "prompt")
 	got, err := DocCanvases(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -48,11 +40,11 @@ func TestDocCanvasesFileForm(t *testing.T) {
 
 func TestDocCanvasesDirectoryFormOrderedDirectMarkdownOnly(t *testing.T) {
 	doc := t.TempDir()
-	writeFile(t, filepath.Join(doc, "content", "test.md"), "# Test\n")
-	writeFile(t, filepath.Join(doc, "content", "code.md"), "# Code")
-	writeFile(t, filepath.Join(doc, "content", "notes.txt"), "not a canvas")
-	writeFile(t, filepath.Join(doc, "content", "nested", "deep.md"), "not a canvas")
-	writeFile(t, filepath.Join(doc, "prompt-codex.md"), "harness output")
+	gittest.WriteFile(t, filepath.Join(doc, "content", "test.md"), "# Test\n")
+	gittest.WriteFile(t, filepath.Join(doc, "content", "code.md"), "# Code")
+	gittest.WriteFile(t, filepath.Join(doc, "content", "notes.txt"), "not a canvas")
+	gittest.WriteFile(t, filepath.Join(doc, "content", "nested", "deep.md"), "not a canvas")
+	gittest.WriteFile(t, filepath.Join(doc, "prompt-codex.md"), "harness output")
 	got, err := DocCanvases(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +79,7 @@ func TestDocCanvasesAmbiguousAndMissing(t *testing.T) {
 	if _, err := renderDocDir(t, doc); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("empty content dir render err = %v, want ErrNotExist", err)
 	}
-	writeFile(t, filepath.Join(doc, "content.md"), "x")
+	gittest.WriteFile(t, filepath.Join(doc, "content.md"), "x")
 	if _, err := DocCanvases(doc); !errors.Is(err, ErrAmbiguousLayout) {
 		t.Fatalf("both present err = %v, want ErrAmbiguousLayout", err)
 	}

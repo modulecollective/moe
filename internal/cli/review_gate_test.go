@@ -24,7 +24,7 @@ func reviewFixture(t *testing.T) (string, *run.Metadata) {
 	root := spawnFixture(t)
 	seedIntentRun(t, root, "moe", "level-up", run.StatusInProgress, "# Level up\n")
 	seedIntentRun(t, root, "moe", "old-bet", run.StatusClosed, "# Old bet\n")
-	writeFile(t, filepath.Join(root, run.StatusPath("moe", "level-up")), "2026-12-01\n- Started.\n")
+	gittest.WriteFile(t, filepath.Join(root, run.StatusPath("moe", "level-up")), "2026-12-01\n- Started.\n")
 	groomFixture(t, root, "work", "other")
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "seed intents")
@@ -33,7 +33,7 @@ func reviewFixture(t *testing.T) (string, *run.Metadata) {
 
 func commitReview(t *testing.T, root string, md *run.Metadata, gate string) {
 	t.Helper()
-	writeFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(gate))
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(gate))
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "review turn")
 }
@@ -101,7 +101,7 @@ func TestReviewStagePathsLinkTheIntent(t *testing.T) {
 		`{"status":"ready","serves":"level-up","sevres":"missing"}`,
 		`{"status":"ready","serves":"level-up","status":null}`,
 	} {
-		writeFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(rejected))
+		gittest.WriteFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(rejected))
 		var err error
 		paths, err = reviewStagePaths(root, md)
 		if err != nil {
@@ -116,8 +116,8 @@ func TestReviewStagePathsLinkTheIntent(t *testing.T) {
 		t.Fatalf("status paths: %v", paths)
 	}
 
-	writeFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(`{"status":"ready","serves":"level-up"}`))
-	writeFile(t, filepath.Join(root, status), "2026-12-03\n- Landed the docket.\n")
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(`{"status":"ready","serves":"level-up"}`))
+	gittest.WriteFile(t, filepath.Join(root, status), "2026-12-03\n- Landed the docket.\n")
 	paths, err := reviewStagePaths(root, md)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestReviewStagePathsLinkTheIntent(t *testing.T) {
 
 func writeChoreJSON(t *testing.T, root, name, body string) {
 	t.Helper()
-	writeFile(t, filepath.Join(root, "projects", "moe", "chores", name, "chore.json"), body)
+	gittest.WriteFile(t, filepath.Join(root, "projects", "moe", "chores", name, "chore.json"), body)
 }
 
 // A passing review's `chores` opens each judged chore's run and appends it
@@ -150,7 +150,7 @@ func writeChoreJSON(t *testing.T, root, name, body string) {
 // run while that run's PR is unmerged.
 func TestReviewChoresOpenJudgedChoresOntoTheDocket(t *testing.T) {
 	root, md := reviewFixture(t)
-	writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note.md"), "Existing project context.\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note.md"), "Existing project context.\n")
 	writeChoreJSON(t, root, "readme-sync", `{"when":"the change alters a command's usage"}`)
 	writeChoreJSON(t, root, "deps", `{"cadence":"7d"}`)
 	writeChoreJSON(t, root, "cooling", `{"when":"anything","cooldown":"30d"}`)

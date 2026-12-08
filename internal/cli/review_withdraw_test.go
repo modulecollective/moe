@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -30,7 +31,7 @@ func TestReviewSettlementWithdrawsSpentQuestion(t *testing.T) {
 	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
 	t.Setenv("MOE_TEST_REVIEW_PROMPT", promptFile)
 	t.Setenv("MOE_TEST_REVIEW_EXIT", "0")
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 set -eu
 prompt=
 next=0
@@ -60,7 +61,7 @@ exit "$MOE_TEST_REVIEW_EXIT"
 
 	review := func(body string, flags ...string) int {
 		t.Helper()
-		writeFile(t, result, body)
+		gittest.WriteFile(t, result, body)
 		out.Reset()
 		errs.Reset()
 		args := append([]string{"--no-cooldown", "sdlc", "review", qualified}, flags...)

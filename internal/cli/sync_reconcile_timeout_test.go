@@ -33,7 +33,7 @@ func shortenGHTimeout(t *testing.T) {
 func stallGh(t *testing.T, verb string) {
 	t.Helper()
 	hook := filepath.Join(t.TempDir(), "stall.sh")
-	writeFile(t, hook, "#!/bin/sh\nif [ \"$1\" = \""+verb+"\" ]; then sleep 3; fi\nexit 0\n")
+	gittest.WriteFile(t, hook, "#!/bin/sh\nif [ \"$1\" = \""+verb+"\" ]; then sleep 3; fi\nexit 0\n")
 	t.Setenv("MOE_FAKE_GH_HOOK", hook)
 }
 
@@ -80,7 +80,7 @@ func TestReconcilePRFilesTimeoutLeavesRunPushed(t *testing.T) {
 	spy.setPRFiles(t, f.prURL, prFileReply(1, "go.mod"))
 	shortenGHTimeout(t)
 	hook := filepath.Join(t.TempDir(), "stall-files.sh")
-	writeFile(t, hook, "#!/bin/sh\nif [ \"$5\" = files,changedFiles ]; then sleep 3; fi\n")
+	gittest.WriteFile(t, hook, "#!/bin/sh\nif [ \"$5\" = files,changedFiles ]; then sleep 3; fi\n")
 	t.Setenv("MOE_FAKE_GH_HOOK", hook)
 	before := gittest.HeadSHA(t, f.root)
 
@@ -149,7 +149,7 @@ func TestReconcileDeleteFailureStillMoves(t *testing.T) {
 		f.prURL: `{"state":"CLOSED","mergeCommit":null}`,
 	})
 	hook := filepath.Join(t.TempDir(), "fail.sh")
-	writeFile(t, hook, "#!/bin/sh\nif [ \"$1\" = api ]; then echo 'gh: HTTP 500' >&2; exit 1; fi\nexit 0\n")
+	gittest.WriteFile(t, hook, "#!/bin/sh\nif [ \"$1\" = api ]; then echo 'gh: HTTP 500' >&2; exit 1; fi\nexit 0\n")
 	t.Setenv("MOE_FAKE_GH_HOOK", hook)
 
 	var stdout, stderr bytes.Buffer

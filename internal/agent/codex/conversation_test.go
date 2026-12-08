@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 )
 
 const conversationSession = "019e28c3-feb5-7291-aafb-12a7071a8fdb"
@@ -42,7 +43,7 @@ func TestConversationNativeStreamAndAppendedCompactionKeepOriginalEvidence(t *te
 	t.Setenv("MOE_CONVERSATION_TEST_DIR", dir)
 	t.Setenv("MOE_CONVERSATION_TEST_ROLLOUT", path)
 	t.Setenv("OPENAI_API_KEY", "must-not-reach-child")
-	fakeCodexOnPath(t, "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$@\" > \"$MOE_CONVERSATION_TEST_DIR/argv\"\ncat > \"$MOE_CONVERSATION_TEST_DIR/prompt\"\n[ -z \"${OPENAI_API_KEY:-}\" ]\n[ \"$MOE_CONVERSATION_GENERATION\" = current-generation ]\ncat <<'EVENTS'\n"+conversationFixture+"EVENTS\ncat >>\"$MOE_CONVERSATION_TEST_ROLLOUT\" <<'NATIVE'\n"+`{"type":"turn_context","payload":{"model":"observed-model"}}
+	agenttest.FakeOnPath(t, "codex", "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$@\" > \"$MOE_CONVERSATION_TEST_DIR/argv\"\ncat > \"$MOE_CONVERSATION_TEST_DIR/prompt\"\n[ -z \"${OPENAI_API_KEY:-}\" ]\n[ \"$MOE_CONVERSATION_GENERATION\" = current-generation ]\ncat <<'EVENTS'\n"+conversationFixture+"EVENTS\ncat >>\"$MOE_CONVERSATION_TEST_ROLLOUT\" <<'NATIVE'\n"+`{"type":"turn_context","payload":{"model":"observed-model"}}
 {"type":"compacted","payload":{"message":"new native summary must not replace originals"}}
 `+"NATIVE\n")
 	req := agent.ConversationRequest{Cwd: dir, Model: "chosen-model", Instructions: "stable instructions", Prompt: "full current original\nλ", SessionID: conversationSession, MCP: agent.MCPServer{Command: "moe", Args: []string{"conversation-mcp"}, Env: map[string]string{"MOE_CONVERSATION_GENERATION": "current-generation"}, Tools: []string{"read_state", "open_idea"}}}
@@ -103,7 +104,7 @@ func TestConversationNativeRejectsErrorsUnexpectedToolsAndChangedResume(t *testi
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("CODEX_HOME", t.TempDir())
-			fakeCodexOnPath(t, "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+tc.body+"EVENTS\nexit "+tc.exit+"\n")
+			agenttest.FakeOnPath(t, "codex", "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+tc.body+"EVENTS\nexit "+tc.exit+"\n")
 			var events []agent.ConversationEvent
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -132,7 +133,7 @@ func TestConversationMCPFailuresPreserveResultsAndAllowAnswer(t *testing.T) {
 {"type":"item.completed","item":{"id":"answer","type":"agent_message","text":"Recovered with the current board."}}
 {"type":"turn.completed"}
 `
-	fakeCodexOnPath(t, "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+body+"EVENTS\n")
+	agenttest.FakeOnPath(t, "codex", "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+body+"EVENTS\n")
 	var events []agent.ConversationEvent
 	result, err := (Agent{}).ExecuteConversation(t.Context(), agent.ConversationRequest{
 		Cwd: t.TempDir(), MCP: agent.MCPServer{Command: "moe", Tools: []string{"read_state"}},
@@ -172,7 +173,7 @@ func TestConversationCodexEmptyReplyKeepsProgressAndToolExchange(t *testing.T) {
 				start = strings.Split(conversationFixture, `{"type":"item.completed","item":{"id":"item_3"`)[0]
 			}
 			body := start + `{"type":"item.completed","item":{"id":"empty","type":"agent_message","text":""}}` + "\n" + `{"type":"turn.completed"}` + "\n"
-			fakeCodexOnPath(t, "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+body+"EVENTS\n")
+			agenttest.FakeOnPath(t, "codex", "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+body+"EVENTS\n")
 			var events []agent.ConversationEvent
 			result, err := (Agent{}).ExecuteConversation(t.Context(), agent.ConversationRequest{
 				Cwd: t.TempDir(), MCP: agent.MCPServer{Command: "moe", Tools: []string{"read_state"}},

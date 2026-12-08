@@ -17,25 +17,14 @@ func seedRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	gittest.InitAt(t, root)
-	write(t, root, "bureaucracy.conf", "")
-	write(t, root, "projects/moe/project.json", `{"id":"moe"}`)
+	gittest.WriteFile(t, filepath.Join(root, "bureaucracy.conf"), "")
+	gittest.WriteFile(t, filepath.Join(root, "projects/moe/project.json"), `{"id":"moe"}`)
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "seed bureaucracy")
 	if _, err := run.New(root, "moe", run.Options{ID: "r1", Workflow: "sdlc"}); err != nil {
 		t.Fatal(err)
 	}
 	return root
-}
-
-func write(t *testing.T, root, rel, body string) {
-	t.Helper()
-	p := filepath.Join(root, rel)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func load(t *testing.T, root string) File {
@@ -175,11 +164,11 @@ func TestRetiredParkKind(t *testing.T) {
 	if head(t, root) != before {
 		t.Fatal("a refused park made a commit")
 	}
-	write(t, root, Path("moe", "r1"), `{"revision":0,"requests":[{"id":"k2","kind":"park","accepted_at":"2026-11-20T10:00:00Z","owner":"gen-7","state":"accepted"}]}`)
+	gittest.WriteFile(t, filepath.Join(root, Path("moe", "r1")), `{"revision":0,"requests":[{"id":"k2","kind":"park","accepted_at":"2026-11-20T10:00:00Z","owner":"gen-7","state":"accepted"}]}`)
 	if _, err := Load(root, "moe", "r1"); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("Load with a park request: err = %v, want ErrMalformed", err)
 	}
-	write(t, root, Path("moe", "r1"), `{"revision":0,"requests":[{"id":"f1","kind":"finish","accepted_at":"2026-11-20T10:00:00Z","owner":"gen-7","state":"accepted"}]}`)
+	gittest.WriteFile(t, filepath.Join(root, Path("moe", "r1")), `{"revision":0,"requests":[{"id":"f1","kind":"finish","accepted_at":"2026-11-20T10:00:00Z","owner":"gen-7","state":"accepted"}]}`)
 	if f, err := Load(root, "moe", "r1"); err != nil || len(f.Open(KindFinish)) != 1 {
 		t.Fatalf("Load with a stale owner key = %+v, %v; want the finish", f, err)
 	}
@@ -358,7 +347,7 @@ func TestResumeGuards(t *testing.T) {
 // as "no hold".
 func TestMalformedRefusesMotion(t *testing.T) {
 	root := seedRoot(t)
-	write(t, root, Path("moe", "r1"), `{"revision":1,"hold":{"request":"ghost","kind":"pause"},"requests":[]}`)
+	gittest.WriteFile(t, filepath.Join(root, Path("moe", "r1")), `{"revision":1,"hold":{"request":"ghost","kind":"pause"},"requests":[]}`)
 	if _, err := Load(root, "moe", "r1"); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("Load err = %v, want ErrMalformed", err)
 	}
@@ -378,7 +367,7 @@ func TestFailedCommitRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 	hooks := t.TempDir()
-	write(t, hooks, "pre-commit", "#!/bin/sh\nexit 1\n")
+	gittest.WriteFile(t, filepath.Join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n")
 	if err := os.Chmod(filepath.Join(hooks, "pre-commit"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +505,7 @@ func TestUnrecordedReceiptKeepsItsRecordingError(t *testing.T) {
 
 	// An entry kept before RecordingError existed.
 	submit(t, root, Request{ID: "p1", Kind: KindPause})
-	write(t, root, unrecordedPath("", "moe", "r1"),
+	gittest.WriteFile(t, filepath.Join(root, unrecordedPath("", "moe", "r1")),
 		`{"p1": {"State": "completed", "Boundary": "stage test", "Outcome": "held before stage test", "Recovery": false}}`)
 	owed, err := Unrecorded(root, "moe", "r1")
 	if want := (Settlement{State: StateCompleted, Boundary: "stage test", Outcome: "held before stage test"}); err != nil || owed["p1"] != want {

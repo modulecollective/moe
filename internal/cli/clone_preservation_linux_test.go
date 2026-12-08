@@ -51,7 +51,7 @@ func TestCloneRebindInspectsRawTrackedBytesWithoutFilters(t *testing.T) {
 					gittest.Run(t, path, "config", "filter.strip-local.clean", "echo invoked >> '"+marker+"'; sed '/^LOCAL:/d'")
 					// Establish a filtered index/stat cache, then change only same-size
 					// local notes. These bytes never become a Git object.
-					writeFile(t, filepath.Join(path, "tracked"), canonical+"LOCAL: stored experiment notes\n")
+					gittest.WriteFile(t, filepath.Join(path, "tracked"), canonical+"LOCAL: stored experiment notes\n")
 					gittest.Run(t, path, "add", "tracked")
 					if err := os.Remove(marker); err != nil {
 						t.Fatal(err)
@@ -70,7 +70,7 @@ func TestCloneRebindInspectsRawTrackedBytesWithoutFilters(t *testing.T) {
 				} else if kind == "ident" {
 					want = "$Id: unique experiment notes $\n"
 				}
-				writeFile(t, filepath.Join(path, "tracked"), want)
+				gittest.WriteFile(t, filepath.Join(path, "tracked"), want)
 				if kind == "crlf" || kind == "ident" {
 					// Cache the converted content as clean without storing the raw
 					// worktree bytes. A stat-cache hit is still not preservation.
@@ -129,10 +129,10 @@ func TestCloneRebindRefusesHiddenTrackedEdits(t *testing.T) {
 			case "core-worktree":
 				gittest.Run(t, path, "config", "core.worktree", source)
 			case "common-dir":
-				writeFile(t, filepath.Join(path, ".git", "commondir"), filepath.Join(source, ".git")+"\n")
+				gittest.WriteFile(t, filepath.Join(path, ".git", "commondir"), filepath.Join(source, ".git")+"\n")
 			}
 			if kind != "clean" {
-				writeFile(t, filepath.Join(path, "tracked"), "unique uncommitted "+kind+"\n")
+				gittest.WriteFile(t, filepath.Join(path, "tracked"), "unique uncommitted "+kind+"\n")
 			}
 			indexBefore, err := os.ReadFile(filepath.Join(path, ".git", "index"))
 			if err != nil {

@@ -3,7 +3,6 @@ package contextuse
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,24 +17,14 @@ import (
 // the journal index dates it by.
 func seedRun(t *testing.T, root, project, id, workflow, stage, agent, thread string) {
 	t.Helper()
-	write(t, filepath.Join(root, run.Dir(project, id), "run.json"), mustJSON(t, run.Metadata{
+	gittest.WriteFile(t, filepath.Join(root, run.Dir(project, id), "run.json"), mustJSON(t, run.Metadata{
 		ID: id, Project: project, Status: run.StatusInProgress, Workflow: workflow,
 		Documents: map[string]*run.Document{stage: {}},
 	}))
-	write(t, filepath.Join(root, run.ThreadPathFor(agent, project, id, stage)), thread)
+	gittest.WriteFile(t, filepath.Join(root, run.ThreadPathFor(agent, project, id, stage)), thread)
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-q", "-m",
 		"x\n\nMoE-Run: "+id+"\nMoE-Project: "+project+"\nMoE-Document: "+stage+"\nMoE-Kind: turn\n")
-}
-
-func write(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func mustJSON(t *testing.T, v any) string {
@@ -89,13 +78,13 @@ func fixture(t *testing.T) (root string, sessions []Session) {
 	t.Helper()
 	root = gittest.InitSeeded(t)
 	b := root + "/projects/p"
-	write(t, filepath.Join(root, "lore", "read-me.md"), "x\n")
-	write(t, filepath.Join(root, "lore", "never-read.md"), "x\n")
-	write(t, b+"/knowledge/index.md", "# k\n\n- [t](topics/opened.md)\n")
-	write(t, b+"/knowledge/topics/opened.md", "x\n")
-	write(t, b+"/knowledge/topics/ignored.md", "x\n")
-	write(t, b+"/digital-twin/vision.md", "# Vision\n")
-	write(t, b+"/digital-twin/architecture.md", "# Architecture\n"+strings.Repeat("x", 4*CodexResultCapTokens+40)+"\n")
+	gittest.WriteFile(t, filepath.Join(root, "lore", "read-me.md"), "x\n")
+	gittest.WriteFile(t, filepath.Join(root, "lore", "never-read.md"), "x\n")
+	gittest.WriteFile(t, b+"/knowledge/index.md", "# k\n\n- [t](topics/opened.md)\n")
+	gittest.WriteFile(t, b+"/knowledge/topics/opened.md", "x\n")
+	gittest.WriteFile(t, b+"/knowledge/topics/ignored.md", "x\n")
+	gittest.WriteFile(t, b+"/digital-twin/vision.md", "# Vision\n")
+	gittest.WriteFile(t, b+"/digital-twin/architecture.md", "# Architecture\n"+strings.Repeat("x", 4*CodexResultCapTokens+40)+"\n")
 
 	// Claude: a skill load, a clean twin read, a lore read that came back
 	// persisted (truncated), a knowledge-index Read that wasn't there, a

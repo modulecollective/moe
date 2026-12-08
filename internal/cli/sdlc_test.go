@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
@@ -165,7 +166,7 @@ func TestSDLCDesignNoOpSessionRefusesAndBlocksCascade(t *testing.T) {
 	// Fake claude exits 0 without touching anything — the "agent had
 	// a conversation but never wrote the canvas" shape from the
 	// reconstructed git history in the design canvas.
-	fakeClaudeOnPath(t, "#!/bin/sh\nexit 0\n")
+	agenttest.FakeOnPath(t, "claude", "#!/bin/sh\nexit 0\n")
 
 	var out, errb bytes.Buffer
 	if code := runNew("sdlc", []string{"tele/noop-cascade"},
@@ -383,7 +384,7 @@ func TestSDLCDesignSandboxBoundaryRefusesCommit(t *testing.T) {
 	// the cwd-inversion shape, so the sandbox path has to come from the
 	// prompt — same pattern the existing fake-claude scripts use for
 	// the canvas path.
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 prompt=
 next=0
 for a in "$@"; do

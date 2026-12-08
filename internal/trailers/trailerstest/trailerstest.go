@@ -15,6 +15,7 @@
 package trailerstest
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,4 +143,35 @@ func SeedRun(t *testing.T, root, projectID, runID, workflow, status string) *run
 	CommitTrailer(t, root, JunkSubject,
 		"MoE-Run: "+runID+"\nMoE-Project: "+projectID+"\nMoE-Kind: "+trailers.KindOpen, time.Time{})
 	return md
+}
+
+// WriteRun writes a run.json (and optional canvases) straight to disk,
+// uncommitted: run.Scan reads nothing else, and going through run.New
+// would drag in the whole open pipeline for a fixture. A "build"
+// canvas is directory-form, so its body seeds both declared files.
+func WriteRun(t *testing.T, root, projectID, id, workflow, status string, created time.Time, canvases map[string]string) {
+	t.Helper()
+	md := run.Metadata{
+		ID:        id,
+		Project:   projectID,
+		Status:    status,
+		Workflow:  workflow,
+		Created:   created.Format("2006-01-02"),
+		Documents: map[string]*run.Document{},
+	}
+	for docID, body := range canvases {
+		md.Documents[docID] = &run.Document{}
+		if docID == "build" {
+			for _, name := range []string{"code.md", "test.md"} {
+				gittest.WriteFile(t, filepath.Join(root, run.ContentFilePath(projectID, id, docID, name)), body)
+			}
+			continue
+		}
+		gittest.WriteFile(t, filepath.Join(root, run.ContentPath(projectID, id, docID)), body)
+	}
+	body, err := json.Marshal(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.WriteFile(t, filepath.Join(root, run.Dir(projectID, id), "run.json"), string(body))
 }

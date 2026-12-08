@@ -248,3 +248,14 @@ func TestRunWithEnv_CallerEditorBeatsThePin(t *testing.T) {
 		t.Fatalf("subject = %q, want the caller's editor to have run", got)
 	}
 }
+
+// WriteFile makes the missing directories on the way to its file, so a
+// fixture's nested paths need no setup of their own.
+func TestWriteFileMakesParentDirs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a", "b", "topic.md")
+	WriteFile(t, path, "# Topic\n")
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "# Topic\n" {
+		t.Fatalf("ReadFile(%s) = %q, %v", path, got, err)
+	}
+}

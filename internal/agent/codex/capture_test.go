@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 )
 
 func TestOneShotRawCapture(t *testing.T) {
@@ -32,7 +33,7 @@ func TestOneShotRawCapture(t *testing.T) {
 		{name: "timeout", tail: "sleep 300\n", timeout: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fakeCodexOnPath(t, "#!/bin/sh\nprintf '%s' '"+raw+"'\nprintf 'stderr bytes\\000without newline' >&2\n"+tc.tail)
+			agenttest.FakeOnPath(t, "codex", "#!/bin/sh\nprintf '%s' '"+raw+"'\nprintf 'stderr bytes\\000without newline' >&2\n"+tc.tail)
 			capture := &agent.OneShotCapture{}
 			t.Cleanup(func() { os.RemoveAll(capture.Dir) })
 			var out, errb bytes.Buffer
@@ -80,7 +81,7 @@ func TestOneShotRawCapture(t *testing.T) {
 func TestOneShotCaptureSetupFailurePreservesExit(t *testing.T) {
 	// MkdirTemp fails, but the executable still launches and both pipes drain.
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "absent"))
-	fakeCodexOnPath(t, "#!/bin/sh\nprintf '%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"x\"}'\nprintf 'diagnostic' >&2\nexit 19\n")
+	agenttest.FakeOnPath(t, "codex", "#!/bin/sh\nprintf '%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"x\"}'\nprintf 'diagnostic' >&2\nexit 19\n")
 	var errb bytes.Buffer
 	capture := &agent.OneShotCapture{}
 	_, err := (Agent{}).ExecuteOneShot(agent.OneShotRequest{Root: t.TempDir(), Stdout: io.Discard, Stderr: &errb, Capture: capture, Timeout: time.Second})
@@ -120,7 +121,7 @@ func (zeroReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 func TestOneShotLargeRawCaptureHasBoundedAllocation(t *testing.T) {
 	const size = 64 * 1024 * 1024
 	const prefix = "{\"type\":\"thread.started\",\"thread_id\":\"large\"}\n"
-	fakeCodexOnPath(t, "#!/bin/sh\nprintf '%s' '"+prefix+"'\nhead -c 67108864 /dev/zero\nprintf 'tail'\nhead -c 67108864 /dev/zero >&2\nprintf 'end' >&2\n")
+	agenttest.FakeOnPath(t, "codex", "#!/bin/sh\nprintf '%s' '"+prefix+"'\nhead -c 67108864 /dev/zero\nprintf 'tail'\nhead -c 67108864 /dev/zero >&2\nprintf 'end' >&2\n")
 	c := &agent.OneShotCapture{}
 	t.Cleanup(func() { os.RemoveAll(c.Dir) })
 	var before, after runtime.MemStats

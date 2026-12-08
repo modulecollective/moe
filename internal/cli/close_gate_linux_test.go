@@ -55,7 +55,7 @@ func TestNominatedCloseReportsCommittedCloseWhenTeardownFails(t *testing.T) {
 			t.Log(strings.TrimSpace(got))
 
 			head := gittest.HeadSHA(t, f.root)
-			writeFile(t, allowTeardown, "")
+			gittest.WriteFile(t, allowTeardown, "")
 			stdout, stderr, code := f.runInRoot("clone", "gc", "--apply", "tele/fix-it")
 			if code != 0 || !strings.Contains(stdout, "tele/fix-it: removed") {
 				t.Fatalf("%s: %d\n%s\n%s", advice, code, stdout, stderr)
@@ -132,7 +132,7 @@ func TestNominatedCloseReportsNamedWorkspaceReleaseFailure(t *testing.T) {
 	t.Log(strings.TrimSpace(got))
 
 	head := gittest.HeadSHA(t, f.root)
-	writeFile(t, claim, string(originalClaim))
+	gittest.WriteFile(t, claim, string(originalClaim))
 	stdout, stderr, code := f.runInRoot("workspace", "release", "tele/dev")
 	if code != 0 || !strings.Contains(stdout, "workspace tele/dev: released claim previously held by tele/fix-it") {
 		t.Fatalf("workspace release: %d\n%s\n%s", code, stdout, stderr)

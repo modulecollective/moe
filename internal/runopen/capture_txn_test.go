@@ -15,17 +15,6 @@ import (
 	"github.com/modulecollective/moe/internal/session"
 )
 
-// failCommits makes every commit in root fail at commit-msg.
-func failCommits(t *testing.T, root string) {
-	t.Helper()
-	hooks := t.TempDir()
-	if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, root, "config", "core.hooksPath", hooks)
-	t.Cleanup(func() { gittest.Run(t, root, "config", "--unset", "core.hooksPath") })
-}
-
 func canvas(t *testing.T, root string) string {
 	t.Helper()
 	return canvasOf(t, root, "my-run", "design")
@@ -96,7 +85,7 @@ func TestEditCanvasCommitFailureRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := gittest.Output(t, root, "rev-parse", "HEAD")
-	failCommits(t, root)
+	gittest.FailCommits(t, root)
 	err := EditCanvas(root, "alpha", "my-run", designEdit("", "# two\n"))
 	if err == nil || !strings.Contains(err.Error(), "nothing recorded") {
 		t.Fatalf("failed commit = %v", err)
@@ -111,7 +100,7 @@ func TestEditCanvasCommitFailureRestores(t *testing.T) {
 
 func TestCloseCaptureCommitFailureRestores(t *testing.T) {
 	root := newCaptureBureaucracy(t, dash.IntentWorkflow, "alpha", "goal", "# one\n")
-	failCommits(t, root)
+	gittest.FailCommits(t, root)
 	if err := CloseCapture(root, "alpha", "goal"); err == nil {
 		t.Fatal("close with a failing commit succeeded")
 	}
@@ -163,7 +152,7 @@ func TestCaptureRefusalPreservesStagedAndUnstaged(t *testing.T) {
 				t.Fatal(err)
 			}
 			head := gittest.Output(t, root, "rev-parse", "HEAD")
-			failCommits(t, root)
+			gittest.FailCommits(t, root)
 			if err := c.write(root); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("failed commit = %v", err)
 			}

@@ -101,7 +101,7 @@ func TestRestorePublishesGeneration(t *testing.T) {
 	rel := Path("moe", "r1")
 	path := filepath.Join(root, rel)
 	const original = " { \"revision\" : 0, \"requests\" : [] }\n\n"
-	write(t, root, rel, original)
+	gittest.WriteFile(t, filepath.Join(root, rel), original)
 	before := readControlPath(t, root, rel)
 	if err := writeFile(path, File{Revision: 1}); err != nil {
 		t.Fatal(err)
@@ -153,10 +153,10 @@ func TestControlCommitFailureKeepsGenerationWhenRestoreFails(t *testing.T) {
 	// Distinct HEAD/staged/working bytes and staged mode must
 	// survive independently of failed working-file restoration.
 	original := string(readControlPath(t, root, rel).body)
-	write(t, root, rel, original+"\n")
+	gittest.WriteFile(t, filepath.Join(root, rel), original+"\n")
 	gittest.Run(t, root, "add", "--", rel)
 	gittest.Run(t, root, "update-index", "--chmod=+x", "--", rel)
-	write(t, root, rel, original+"\n\n")
+	gittest.WriteFile(t, filepath.Join(root, rel), original+"\n\n")
 	before := readControlPath(t, root, rel)
 	beforeHead := head(t, root)
 	rejectControlCommits(t, root, "")

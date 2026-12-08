@@ -54,7 +54,7 @@ func TestPushReviewGateRoutes(t *testing.T) {
 					writeHookScript(t, f.root, f.projectID, "pre-push", "10-observe", fmt.Sprintf("#!/bin/sh\necho hook >> %q\n", hookLog))
 					ghLog := filepath.Join(t.TempDir(), "gh.log")
 					ghObserver := filepath.Join(t.TempDir(), "observe-gh")
-					writeFile(t, ghObserver, fmt.Sprintf("echo gh >> %q\n", ghLog))
+					gittest.WriteFile(t, ghObserver, fmt.Sprintf("echo gh >> %q\n", ghLog))
 					t.Setenv("MOE_FAKE_GH_HOOK", ghObserver)
 					synthesis := 0
 					synthesize := runStageSession

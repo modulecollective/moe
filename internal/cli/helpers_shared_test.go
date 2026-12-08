@@ -115,68 +115,6 @@ func rideIDs(decisions []serve.HeartbeatDecision) []string {
 	return ids
 }
 
-// failCommits points root's core.hooksPath at a pre-commit hook that
-// always refuses, so every later `git commit` under root fails while
-// every other git operation keeps working. The returned func lifts the
-// hook again, so a test can drive a failed attempt and its retry
-// against one fixture.
-func failCommits(t *testing.T, root string) func() {
-	t.Helper()
-	hooks := t.TempDir()
-	hook := filepath.Join(hooks, "pre-commit")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Output(t, root, "config", "core.hooksPath", hooks)
-	return func() {
-		t.Helper()
-		gittest.Output(t, root, "config", "--unset", "core.hooksPath")
-	}
-}
-
-// seedRun writes a run.json (and optional canvases) straight to disk —
-// run.Scan reads nothing else, and going through run.New would drag in
-// the whole open pipeline for a fixture.
-func seedRun(t *testing.T, root, projectID, id, workflow, status string, created time.Time, canvases map[string]string) {
-	t.Helper()
-	md := run.Metadata{
-		ID:        id,
-		Project:   projectID,
-		Status:    status,
-		Workflow:  workflow,
-		Created:   created.Format("2006-01-02"),
-		Documents: map[string]*run.Document{},
-	}
-	for docID, body := range canvases {
-		md.Documents[docID] = &run.Document{}
-		// build is directory-form: the body seeds both declared files.
-		if docID == "build" {
-			for _, name := range []string{"code.md", "test.md"} {
-				writeFile(t, filepath.Join(root, run.ContentFilePath(projectID, id, docID, name)), body)
-			}
-			continue
-		}
-		rel := run.ContentPath(projectID, id, docID)
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, rel)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, rel), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	dir := filepath.Join(root, run.Dir(projectID, id))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body, err := json.Marshal(md)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "run.json"), body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // dueProjects runs one gate pass and returns the subjects it would ride:
 // DocketSubject when the docket ride is due.
 func dueProjects(t *testing.T, g *heartbeatGate) []string {
@@ -211,7 +149,7 @@ func backdateHead(t *testing.T, root string, ago time.Duration) {
 func commitCanvasOnSession(t *testing.T, s *session.Session, body string) {
 	t.Helper()
 	rel := run.ContentPath(s.Project, s.Run, s.Doc)
-	writeFile(t, filepath.Join(s.WorktreePath, rel), body)
+	gittest.WriteFile(t, filepath.Join(s.WorktreePath, rel), body)
 	gittest.Run(t, s.WorktreePath, "add", "--", rel)
 	gittest.Run(t, s.WorktreePath, "commit", "-m", "work: update "+s.Doc)
 }

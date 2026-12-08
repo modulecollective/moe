@@ -28,7 +28,7 @@ func changedTeardownFixture(t *testing.T, status string) (string, closeResources
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, script, string(body)+`printf 'replacement ran\n' > "$TEST_CLOSE_PARENT/replacement"
+	gittest.WriteFile(t, script, string(body)+`printf 'replacement ran\n' > "$TEST_CLOSE_PARENT/replacement"
 `)
 	gittest.Run(t, root, "add", script)
 	gittest.Commit(t, root, "replace recorded teardown hook")

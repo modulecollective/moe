@@ -66,7 +66,7 @@ func TestCloneCLIExclusiveShellOwnsDetachedJobs(t *testing.T) {
 	root, _ := gcFixture(t, run.StatusInProgress, time.Now().UTC())
 	barrier := filepath.Join(t.TempDir(), "release")
 	script := filepath.Join(t.TempDir(), "shell")
-	writeFile(t, script, "#!/bin/sh\nsetsid sh -c 'printf started > \"$MOE_TEST_BARRIER-started\"; i=0; while [ ! -f \"$MOE_TEST_BARRIER\" ] && [ \"$i\" -lt 800 ]; do i=$((i+1)); sleep .01; done' </dev/null >/dev/null 2>&1 &\nprintf exited > \"$MOE_TEST_BARRIER-exited\"\nexit 7\n")
+	gittest.WriteFile(t, script, "#!/bin/sh\nsetsid sh -c 'printf started > \"$MOE_TEST_BARRIER-started\"; i=0; while [ ! -f \"$MOE_TEST_BARRIER\" ] && [ \"$i\" -lt 800 ]; do i=$((i+1)); sleep .01; done' </dev/null >/dev/null 2>&1 &\nprintf exited > \"$MOE_TEST_BARRIER-exited\"\nexit 7\n")
 	if err := os.Chmod(script, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestCloneCLIShellPublishesWaitingPhase(t *testing.T) {
 	root, _ := gcFixture(t, run.StatusInProgress, time.Now().UTC())
 	barrier := filepath.Join(t.TempDir(), "release")
 	script := filepath.Join(t.TempDir(), "shell")
-	writeFile(t, script, "#!/bin/sh\nsetsid sh -c 'i=0; while [ ! -f \"$MOE_TEST_BARRIER\" ] && [ \"$i\" -lt 800 ]; do i=$((i+1)); sleep .01; done' </dev/null >/dev/null 2>&1 &\nexit 7\n")
+	gittest.WriteFile(t, script, "#!/bin/sh\nsetsid sh -c 'i=0; while [ ! -f \"$MOE_TEST_BARRIER\" ] && [ \"$i\" -lt 800 ]; do i=$((i+1)); sleep .01; done' </dev/null >/dev/null 2>&1 &\nexit 7\n")
 	if err := os.Chmod(script, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -280,11 +280,11 @@ func TestCloneGCApplyOwnsHooksAgainstAnotherCollector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\nprintf started > \"$TEST_CLOSE_PARENT/started\"\ni=0; while [ ! -f \"$TEST_CLOSE_PARENT/release\" ] && [ \"$i\" -lt 800 ]; do i=$((i+1)); sleep .01; done\n", 1))
+	gittest.WriteFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\nprintf started > \"$TEST_CLOSE_PARENT/started\"\ni=0; while [ ! -f \"$TEST_CLOSE_PARENT/release\" ] && [ \"$i\" -lt 800 ]; do i=$((i+1)); sleep .01; done\n", 1))
 	gittest.Run(t, root, "add", script)
 	gittest.Commit(t, root, "blocking cleanup contract")
 	resources := allocateCloseResources(t, root, "tele", "finish")
-	writeFile(t, filepath.Join(resources.clone, "local-output"), "disposable merged output")
+	gittest.WriteFile(t, filepath.Join(resources.clone, "local-output"), "disposable merged output")
 	commitGCState(t, root, run.StatusMerged, time.Now().UTC().Add(-time.Hour))
 	cmd := cloneCLICommand(t, root, "clone", "gc", "--apply", "--json", "tele/finish")
 	var stdout, stderr safeBuffer
@@ -344,7 +344,7 @@ func TestCloneGCRecoversAfterParentDiesDuringTeardown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\nprintf started > \"$TEST_CLOSE_PARENT/started\"\ni=0; while [ ! -f \"$TEST_CLOSE_PARENT/release\" ] && [ \"$i\" -lt 800 ]; do i=$((i+1)); sleep .01; done\n", 1))
+	gittest.WriteFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\nprintf started > \"$TEST_CLOSE_PARENT/started\"\ni=0; while [ ! -f \"$TEST_CLOSE_PARENT/release\" ] && [ \"$i\" -lt 800 ]; do i=$((i+1)); sleep .01; done\n", 1))
 	gittest.Run(t, root, "add", script)
 	gittest.Commit(t, root, "parent-death cleanup contract")
 	resources := allocateCloseResources(t, root, "tele", "finish")

@@ -46,7 +46,7 @@ var malformedNoShipGate = strings.Replace(noShipGate, `"ship":"none"`, `"ship":"
 func (f *pushFixture) writeTestGate(body string) {
 	f.t.Helper()
 	path := run.ContentFilePath(f.projectID, f.runID, "build", "test.md")
-	writeFile(f.t, filepath.Join(f.root, path), body)
+	gittest.WriteFile(f.t, filepath.Join(f.root, path), body)
 	gittest.Run(f.t, f.root, "add", path)
 	gittest.Run(f.t, f.root, "commit", "--only", "-m",
 		"work: update build\n\nMoE-Run: "+f.runID+"\nMoE-Document: build\n", "--", path)
@@ -64,7 +64,7 @@ func (f *pushFixture) onNoShipClose(body string) {
 	f.t.Helper()
 	f.t.Setenv("TEST_CLOSE_CLONE", f.clonePath)
 	hook := filepath.Join(f.t.TempDir(), "post-commit")
-	writeFile(f.t, hook, `#!/bin/sh
+	gittest.WriteFile(f.t, hook, `#!/bin/sh
 set -eu
 case "$(git log -1 --format=%s)" in
   *"no ship: no project change"*)
@@ -294,12 +294,12 @@ func TestPushNoShipGateClosesRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, teardown, strings.Replace(string(body), "set -eu\n", "set -eu\ntest -f \"$MOE_SANDBOX/after-close\"\n", 1))
+	gittest.WriteFile(t, teardown, strings.Replace(string(body), "set -eu\n", "set -eu\ntest -f \"$MOE_SANDBOX/after-close\"\n", 1))
 	gittest.Run(t, f.root, "add", teardown)
 	gittest.Commit(t, f.root, "Require the untracked file from the close commit hook")
 	resources := allocateCloseResources(t, f.root, f.projectID, f.runID)
 	seedIgnoredDependencies(t, f.clonePath)
-	writeFile(t, filepath.Join(f.clonePath, "README.md"), "unpublished stash\n")
+	gittest.WriteFile(t, filepath.Join(f.clonePath, "README.md"), "unpublished stash\n")
 	gittest.Run(t, f.clonePath, "stash", "push", "--", "README.md")
 	gittest.Run(t, f.clonePath, "rev-parse", "--verify", "refs/stash")
 	gittest.RunFails(t, filepath.Join(f.root, "projects", f.projectID, "src"), "cat-file", "-e", f.tipSHA+"^{commit}")
@@ -347,7 +347,7 @@ func TestPushMalformedNoShipGateLeavesRunOpen(t *testing.T) {
 				writeHookScript(t, f.root, f.projectID, "pre-push", "10-observe", fmt.Sprintf("#!/bin/sh\necho hook >> %q\n", hookLog))
 				ghLog := filepath.Join(t.TempDir(), "gh.log")
 				ghObserver := filepath.Join(t.TempDir(), "observe-gh")
-				writeFile(t, ghObserver, fmt.Sprintf("echo gh >> %q\n", ghLog))
+				gittest.WriteFile(t, ghObserver, fmt.Sprintf("echo gh >> %q\n", ghLog))
 				t.Setenv("MOE_FAKE_GH_HOOK", ghObserver)
 
 				id := f.projectID + "/" + f.runID
@@ -547,12 +547,12 @@ func TestPushNoShipExactRunRef(t *testing.T) {
 			case "count error":
 				tree := gittest.Output(t, f.clonePath, "rev-parse", "main^{tree}")
 				object := filepath.Join(t.TempDir(), "commit")
-				writeFile(t, object, "tree "+tree+"\nparent "+strings.Repeat("a", len(tree))+"\n"+
+				gittest.WriteFile(t, object, "tree "+tree+"\nparent "+strings.Repeat("a", len(tree))+"\n"+
 					"author Test <test@example.invalid> 0 +0000\ncommitter Test <test@example.invalid> 0 +0000\n\nMissing parent\n")
 				refContents = gittest.Output(t, f.clonePath, "hash-object", "-t", "commit", "-w", object)
 			}
 			if refContents != "" {
-				writeFile(t, filepath.Join(f.clonePath, ".git", "refs", "heads", f.branch), refContents+"\n")
+				gittest.WriteFile(t, filepath.Join(f.clonePath, ".git", "refs", "heads", f.branch), refContents+"\n")
 				f.requireNoShipVerificationRefusal(tc.diagnostic, args)
 				return
 			}
@@ -579,7 +579,7 @@ func TestPushNoShipRefusesUnresolvableFetchedTip(t *testing.T) {
 	blob := gittest.Output(t, f.origin, "rev-parse", "main:README.md")
 	// Simulate a corrupt remote branch ref. Git can fetch the object into
 	// FETCH_HEAD without updating a local branch.
-	writeFile(t, filepath.Join(f.origin, "refs", "heads", "main"), blob+"\n")
+	gittest.WriteFile(t, filepath.Join(f.origin, "refs", "heads", "main"), blob+"\n")
 	f.requireNoShipVerificationRefusal("resolve fetched default refs/heads/main", []string{"sdlc", "push", f.projectID + "/" + f.runID})
 	if got := gittest.Output(t, f.clonePath, "rev-parse", "FETCH_HEAD"); got != blob {
 		t.Fatalf("FETCH_HEAD = %s, want fetched object %s", got, blob)
@@ -635,7 +635,7 @@ func TestPushNoShipGateSkipsPrePushHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	hook := filepath.Join(hookDir, "10-fail.sh")
-	writeFile(t, hook, "#!/bin/sh\necho 'hook ran' >&2\nexit 1\n")
+	gittest.WriteFile(t, hook, "#!/bin/sh\necho 'hook ran' >&2\nexit 1\n")
 	if err := os.Chmod(hook, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -661,7 +661,7 @@ func TestPushNoShipGateRefusesDirtySandbox(t *testing.T) {
 	f := newPushFixture(t)
 	f.rewindBranchToDefault()
 	f.writeTestGate(noShipGate)
-	writeFile(t, filepath.Join(f.clonePath, "stray.txt"), "uncommitted work\n")
+	gittest.WriteFile(t, filepath.Join(f.clonePath, "stray.txt"), "uncommitted work\n")
 
 	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
 	if code == 0 {

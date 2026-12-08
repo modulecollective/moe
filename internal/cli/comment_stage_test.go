@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -76,7 +77,7 @@ func TestStageReentersForHeldCommentAndHarvestsTheReply(t *testing.T) {
 	suppressNextStagePrompt(t)
 	promptFile := filepath.Join(t.TempDir(), "prompts.txt")
 	t.Setenv("MOE_TEST_PROMPT_DUMP", promptFile)
-	fakeClaudeOnPath(t, replyingClaude)
+	agenttest.FakeOnPath(t, "claude", replyingClaude)
 	seedCommentRun(t, root)
 
 	var out, errb bytes.Buffer

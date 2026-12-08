@@ -60,7 +60,7 @@ func TestRegisteredCanvasRejectsLinksAndSpecialFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	outside := filepath.Join(t.TempDir(), "outside.md")
-	writeFile(t, outside, "external content")
+	gittest.WriteFile(t, outside, "external content")
 	for _, tc := range []struct {
 		tool, workflow, slug, stage, path string
 	}{
@@ -228,7 +228,7 @@ func TestRegisteredDirtyReopenKeepsGeneration(t *testing.T) {
 			c, entered, _ := captureRecoveryCoordinator(t, root)
 			turn, x, message := submitCaptureRecoveryTurn(t, c, entered)
 			const draft = "unsaved operator draft\n"
-			writeFile(t, filepath.Join(root, rel), draft)
+			gittest.WriteFile(t, filepath.Join(root, rel), draft)
 			a := conversation.Action{
 				Kind: tc.kind, ID: "blocked", Target: target, MessageID: message,
 				Arguments: contextRequest(t, runTargetRequest{"tele", "prior"}),
@@ -425,7 +425,7 @@ func TestRegisteredPreflightPropagatesFailedInspections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, session.ClaimPath(root, s.Project, s.Run, s.Doc), "{broken\n")
+	gittest.WriteFile(t, session.ClaimPath(root, s.Project, s.Run, s.Doc), "{broken\n")
 	brokenProject := filepath.Join(root, "projects", "unreadable")
 	if err := os.Symlink("unreadable", brokenProject); err != nil {
 		t.Fatal(err)
@@ -592,7 +592,7 @@ func TestRegisteredDirtyCaptureCloseLeavesTurnAvailable(t *testing.T) {
 	}
 	client, generation, message := openRegisteredToolTurn(t, root, "Close tele/capture, check the project settings and note on tele/work to carry on.")
 	path := filepath.Join(root, run.ContentPath("tele", "capture", "intent"))
-	writeFile(t, path, draft)
+	gittest.WriteFile(t, path, draft)
 	closeAction := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
 		Kind: "intent_close", ID: "close", MessageID: message, Target: "tele/capture",
 		Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
@@ -607,7 +607,7 @@ func TestRegisteredDirtyCaptureCloseLeavesTurnAvailable(t *testing.T) {
 	if md, err := run.Load(root, "tele", "capture"); err != nil || md.Status != run.StatusInProgress {
 		t.Errorf("intent status after refusal: %+v %v", md, err)
 	}
-	writeFile(t, path, original)
+	gittest.WriteFile(t, path, original)
 	q := conversation.ReadToolRequest{Generation: generation, Name: "project_ship", Arguments: contextRequest(t, map[string]string{"project": "tele"})}
 	var route string
 	if err := client.Call(t.Context(), "read_tool", q, &route); err != nil || route != "pr" {
@@ -726,7 +726,7 @@ func TestRegisteredDirtyReopenLeavesTurnAvailable(t *testing.T) {
 			}
 			client, generation, message := openRegisteredToolTurn(t, root, "Reopen tele/capture and check the project settings.")
 			path := filepath.Join(root, run.ContentPath("tele", "capture", workflow))
-			writeFile(t, path, draft)
+			gittest.WriteFile(t, path, draft)
 			a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
 				Kind: workflow + "_reopen", ID: "dirty", MessageID: message, Target: "tele/capture",
 				Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
@@ -741,7 +741,7 @@ func TestRegisteredDirtyReopenLeavesTurnAvailable(t *testing.T) {
 			if md, err := run.Load(root, "tele", "capture"); err != nil || md.Status != run.StatusClosed {
 				t.Errorf("status after refusal: %+v %v", md, err)
 			}
-			writeFile(t, path, original)
+			gittest.WriteFile(t, path, original)
 			q := conversation.ReadToolRequest{Generation: generation, Name: "project_ship", Arguments: contextRequest(t, map[string]string{"project": "tele"})}
 			var route string
 			if err := client.Call(t.Context(), "read_tool", q, &route); err != nil || route != "pr" {
@@ -777,7 +777,7 @@ func TestRegisteredDirtyCreationLeavesTurnAvailable(t *testing.T) {
 			root := conversationContextFixture(t)
 			gittest.WriteAndCommit(t, root, "draft.md", "original", "Seed independent file")
 			client, generation, message := openRegisteredToolTurn(t, root, "Create tele/fresh and check its ship policy.")
-			writeFile(t, filepath.Join(root, "draft.md"), "local draft")
+			gittest.WriteFile(t, filepath.Join(root, "draft.md"), "local draft")
 			a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
 				Kind: tc.kind, ID: "create", MessageID: message, Target: "tele/fresh", Arguments: contextRequest(t, tc.request),
 			}}

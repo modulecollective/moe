@@ -305,9 +305,9 @@ func TestChoreCreateRefusesExistingPrompt(t *testing.T) {
 				}
 			}
 
-			writeFile(t, abs, draft)
+			gittest.WriteFile(t, abs, draft)
 			create("draft-present", true)
-			writeFile(t, filepath.Join(root, ".git", "info", "exclude"), "/"+prompt+"\n")
+			gittest.WriteFile(t, filepath.Join(root, ".git", "info", "exclude"), "/"+prompt+"\n")
 			create("draft-ignored", true)
 			if body, err := os.ReadFile(abs); err != nil || string(body) != draft {
 				t.Errorf("draft after refusal: %q %v", body, err)
@@ -322,7 +322,7 @@ func TestChoreCreateRefusesExistingPrompt(t *testing.T) {
 			if err := os.Rename(abs, saved); err != nil {
 				t.Fatal(err)
 			}
-			writeFile(t, filepath.Join(root, ".git", "info", "exclude"), "")
+			gittest.WriteFile(t, filepath.Join(root, ".git", "info", "exclude"), "")
 			create("draft-moved", false)
 			effect := gittest.Output(t, root, "log", "-1", "--format=%H", "--", dir)
 			assertCommitPaths(t, root, effect, manifest, prompt)
@@ -406,13 +406,13 @@ func TestCLIChoreEditScopesCommitAndRecovery(t *testing.T) {
 			head := gittest.HeadSHA(t, root)
 			dir := chore.Dir("tele", "check")
 			manifest, draft := dir+"/chore.json", dir+"/notes.md"
-			writeFile(t, filepath.Join(root, draft), "private draft\n")
+			gittest.WriteFile(t, filepath.Join(root, draft), "private draft\n")
 			switch outcome {
 			case "lost acknowledgement":
 				gittest.LoseCommitAcknowledgment(t)
 			case "refused commit":
 				hooks := t.TempDir()
-				writeFile(t, filepath.Join(hooks, "commit-msg"), "#!/bin/sh\nexit 1\n")
+				gittest.WriteFile(t, filepath.Join(hooks, "commit-msg"), "#!/bin/sh\nexit 1\n")
 				if err := os.Chmod(filepath.Join(hooks, "commit-msg"), 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -511,7 +511,7 @@ func TestRegisteredChoreRemovalPreservesMissingTrackedPrompt(t *testing.T) {
 			case "assume-unchanged", "skip-worktree":
 				gittest.Run(t, root, "update-index", "--no-"+change, "--", prompt)
 			}
-			writeFile(t, filepath.Join(root, prompt), original)
+			gittest.WriteFile(t, filepath.Join(root, prompt), original)
 			if err := client.Call(t.Context(), "read_tool", q, &rows); err != nil || len(rows) != 1 {
 				t.Fatalf("read restored definition: %+v %v", rows, err)
 			}
@@ -547,9 +547,9 @@ func TestChoreEditRefusesLocalPromptChanges(t *testing.T) {
 			visible := before
 			indexBody := committed
 			if change == "staged prompt" {
-				writeFile(t, abs, staged)
+				gittest.WriteFile(t, abs, staged)
 				gittest.Run(t, root, "add", "--", prompt)
-				writeFile(t, abs, committed)
+				gittest.WriteFile(t, abs, committed)
 				indexBody = staged
 			} else {
 				if err := os.Remove(abs); err != nil {

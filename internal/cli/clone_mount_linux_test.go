@@ -48,7 +48,7 @@ func TestCloneRecoveryInUnapprovedMountView(t *testing.T) {
 	seedIgnoredDependencies(t, resources.clone)
 	result := assertChangedTeardownHold(t)
 	outside := filepath.Join(filepath.Dir(resources.receipt), "outside")
-	writeFile(t, filepath.Join(outside, "sentinel"), "survives")
+	gittest.WriteFile(t, filepath.Join(outside, "sentinel"), "survives")
 	out := runCloneMountFixture(t, "TestCloneRecoveryMountHelper",
 		"MOE_TEST_RECOVERY_ROOT="+root, "MOE_TEST_RECOVERY_CLONE="+resources.clone,
 		"MOE_TEST_RECOVERY_OUTSIDE="+outside, "MOE_TEST_RECOVERY_RECEIPT="+result.Receipt)
@@ -152,14 +152,14 @@ func TestCloneGCBindMountHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, script, string(body)+`mount --bind "$TEST_CLOSE_PARENT/outside" "$MOE_SANDBOX/mounted dir"
+	gittest.WriteFile(t, script, string(body)+`mount --bind "$TEST_CLOSE_PARENT/outside" "$MOE_SANDBOX/mounted dir"
 `)
 	gittest.Run(t, root, "add", script)
 	gittest.Commit(t, root, "exercise bind introduced by teardown")
 	resources := allocateCloseResources(t, root, "tele", "finish")
 	commitGCState(t, root, run.StatusClosed, time.Now().UTC())
 	outside := filepath.Join(parent, "outside")
-	writeFile(t, filepath.Join(outside, "sentinel"), "survives")
+	gittest.WriteFile(t, filepath.Join(outside, "sentinel"), "survives")
 	target := filepath.Join(path, "mounted dir")
 	if err := os.Mkdir(target, 0o755); err != nil {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func TestCloneGCBindMountHelper(t *testing.T) {
 	if body, err := os.ReadFile(filepath.Join(mountedAt, "sentinel")); err != nil || string(body) != "survives" {
 		t.Fatalf("mount contents changed: %q, %v", body, err)
 	}
-	writeFile(t, filepath.Join(path, "replacement"), "keep replacement")
+	gittest.WriteFile(t, filepath.Join(path, "replacement"), "keep replacement")
 	report, code = gcReport(t, "tele/finish")
 	result = report.Candidates[0]
 	if code != 0 || result.Outcome != "held" || result.Reason != "pending_removal_unproven" || !strings.Contains(result.Detail, "nested mount in clone") {

@@ -479,7 +479,7 @@ func TestWorkspaceRefreshClaimedPublishesHoldingRunRevision(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	runDir := filepath.Join(root, run.Dir("tele", "run-a"))
-	writeFile(t, filepath.Join(runDir, "run.json"),
+	gittest.WriteFile(t, filepath.Join(runDir, "run.json"),
 		`{"id":"run-a","project":"tele","status":"in_progress","workflow":"sdlc","workspace":"dev","documents":{}}`+"\n")
 	wp, err := workspace.Acquire(root, "tele", "dev", "tele/run-a")
 	if err != nil {
@@ -490,7 +490,7 @@ func TestWorkspaceRefreshClaimedPublishesHoldingRunRevision(t *testing.T) {
 	setup := "#!/bin/sh\n" +
 		"printf 'REFRESH_RUN=%s\\n' \"$MOE_RUN\"\n" +
 		"printf 'setup\\n' >> " + receipt + "\n"
-	writeFile(t, setupPath, setup)
+	gittest.WriteFile(t, setupPath, setup)
 	if err := os.Chmod(setupPath, 0o755); err != nil {
 		t.Fatal(err)
 	}

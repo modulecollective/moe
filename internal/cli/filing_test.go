@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/lore"
@@ -85,7 +86,7 @@ func filingFake(t *testing.T, turn, fix string) {
 	t.Setenv("MOE_TEST_TURN", filepath.Join(dir, "turn.sh"))
 	t.Setenv("MOE_TEST_FIX", filepath.Join(dir, "fix.sh"))
 	t.Setenv("MOE_FORCE_AGENT", "")
-	fakeClaudeOnPath(t, filingFakeClaudeScript)
+	agenttest.FakeOnPath(t, "claude", filingFakeClaudeScript)
 }
 
 // seedCaptureRun stands up a bureaucracy with one document-only capture
@@ -194,7 +195,7 @@ rm "$root/lore/old-b.md"
 				t.Fatalf("run list --backlog (exit %d) misses the opened run:\n%s", code, out.String())
 			}
 
-			fakeClaudeOnPath(t, quietFakeClaudeScript)
+			agenttest.FakeOnPath(t, "claude", quietFakeClaudeScript)
 			if code := Run([]string{tc.workflow, "edit", "--chat", "tele/" + tc.slug}, &out, &errb); code != 0 {
 				t.Fatalf("second session exit=%d stderr=%q", code, errb.String())
 			}
@@ -552,12 +553,12 @@ func TestFailedTurnReportsMisplacedCanvas(t *testing.T) {
 func TestScanUnopenedFilingsScope(t *testing.T) {
 	root := newTestBureaucracy(t)
 	for _, rel := range []string{"a.md", "b/c.md", "d.md", "e.md"} {
-		writeFile(t, filepath.Join(root, "projects/tele/runs/many", rel), "x\n")
+		gittest.WriteFile(t, filepath.Join(root, "projects/tele/runs/many", rel), "x\n")
 	}
-	writeFile(t, filepath.Join(root, "projects/tele/runs/one/documents/design.md"), "x\n")
-	writeFile(t, filepath.Join(root, "projects/tele/runs/outside/content.md"), "x\n")
-	writeFile(t, filepath.Join(root, "projects/tele/runs/opened/run.json"), "{}\n")
-	writeFile(t, filepath.Join(root, "projects/tele/runs/opened/notes.md"), "x\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/tele/runs/one/documents/design.md"), "x\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/tele/runs/outside/content.md"), "x\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/tele/runs/opened/run.json"), "{}\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/tele/runs/opened/notes.md"), "x\n")
 	if err := os.MkdirAll(filepath.Join(root, "projects/tele/runs/hollow/sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -681,8 +682,8 @@ func TestOpenFiledRunFailureLeavesTheCanvas(t *testing.T) {
 	root := newTestBureaucracy(t)
 	gittest.WriteAndCommit(t, root, "projects/tele/project.json", "{\"id\":\"tele\"}\n", "register tele")
 	canvas := filepath.Join(root, run.ContentPath("tele", "refused", "design"))
-	writeFile(t, canvas, "# Refused\n\nbody\n")
-	writeFile(t, filepath.Join(filepath.Dir(canvas), "img.png"), pngBytes)
+	gittest.WriteFile(t, canvas, "# Refused\n\nbody\n")
+	gittest.WriteFile(t, filepath.Join(filepath.Dir(canvas), "img.png"), pngBytes)
 	installCreateFailureHook(t, root, `if [ "$(head -n 1 "$1")" = "Open run tele/refused" ]; then exit 1; fi
 `)
 	var errb bytes.Buffer
@@ -717,10 +718,10 @@ func TestFilingOpenProblem(t *testing.T) {
 		if slug == "empty" {
 			body = " \n"
 		}
-		writeFile(t, filepath.Join(root, run.ContentPath("tele", slug, "design")), body)
+		gittest.WriteFile(t, filepath.Join(root, run.ContentPath("tele", slug, "design")), body)
 	}
-	writeFile(t, filepath.Join(root, run.ContentPath("_cabinet", "first", "design")), "# T\n")
-	writeFile(t, filepath.Join(root, run.ContentPath("nowhere", "first", "design")), "# T\n")
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath("_cabinet", "first", "design")), "# T\n")
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath("nowhere", "first", "design")), "# T\n")
 	for _, tc := range []struct{ project, slug, want string }{
 		{"tele", "fine", ""},
 		{"tele", "used", "already used in project tele's history"},

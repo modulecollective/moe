@@ -15,6 +15,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
@@ -96,7 +97,7 @@ func conversationLaunchBackend(t *testing.T, root, id string) string {
 	t.Setenv("MOE_LAUNCH_TEST_RECORD", filepath.Join(root, conversation.Directory, "launches", id+".json"))
 	t.Setenv("MOE_LAUNCH_TEST_CALLS", calls)
 	t.Setenv("MOE_LAUNCH_TEST_BLOCKED_STAGE", "")
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 case "$(cat "$MOE_LAUNCH_TEST_RECORD")" in
   *'"kind": "admitted"'*) ;;
   *) echo 'model ran before durable child admission' >&2; exit 1;;

@@ -70,10 +70,10 @@ exec git-upload-pack "$origin"
 	t.Setenv("MOE_POINTER_ORIGIN", f.origin)
 	t.Setenv("MOE_POINTER_CANONICAL", filepath.Join(f.root, project.SubmoduleDir(f.projectID)))
 	if stallClone {
-		writeFile(t, filepath.Join(dir, "clone.stall"), "")
+		gittest.WriteFile(t, filepath.Join(dir, "clone.stall"), "")
 	}
 	if stallFetch {
-		writeFile(t, filepath.Join(dir, "fetch.stall"), "")
+		gittest.WriteFile(t, filepath.Join(dir, "fetch.stall"), "")
 	}
 	return dir
 }
@@ -476,7 +476,7 @@ func TestHeadlessMergePointerTimeoutAndSync(t *testing.T) {
 				t.Fatalf("missing deadline diagnosis:\n%s", log)
 			}
 			verifyPointerGitlink(t, f, old)
-			writeFile(t, filepath.Join(dir, tc.phase+".release"), "")
+			gittest.WriteFile(t, filepath.Join(dir, tc.phase+".release"), "")
 			verifyPointerSync(t, f)
 			if tc.nested {
 				if got := gittest.HeadSHA(t, filepath.Join(mount, "dependency")); got != nestedTip {
@@ -501,7 +501,7 @@ func TestHeadlessMergePointerRetainsUncertainModuleStore(t *testing.T) {
 	store := coldPointerMount(t, f, false)
 	retained := t.TempDir()
 	sentinel := filepath.Join(retained, "existing-bytes")
-	writeFile(t, sentinel, "keep\n")
+	gittest.WriteFile(t, sentinel, "keep\n")
 	if err := os.MkdirAll(filepath.Dir(store), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +539,7 @@ func TestHeadlessMergePointerHangupSettlesBeforeUnlock(t *testing.T) {
 	log := ship.finish(t)
 	verifyPointerRecovery(t, f, log, "context canceled")
 	checkPointerLease(t, dir, "fetch", false)
-	writeFile(t, filepath.Join(dir, "fetch.release"), "")
+	gittest.WriteFile(t, filepath.Join(dir, "fetch.release"), "")
 	if _, err := os.Stat(filepath.Join(dir, "fetch.released")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("cancelled transport continued after hangup: %v", err)
 	}
@@ -557,7 +557,7 @@ func TestMergePointerSharedBudgetAndForeground(t *testing.T) {
 		ship := startPointerShip(t, f, dir, "headless", pointerTestBudget, false)
 		waitPointerTransport(t, dir, "clone")
 		time.Sleep(1700 * time.Millisecond)
-		writeFile(t, filepath.Join(dir, "clone.release"), "")
+		gittest.WriteFile(t, filepath.Join(dir, "clone.release"), "")
 		waitPointerTransport(t, dir, "fetch")
 		log := ship.finish(t)
 		verifyPointerRecovery(t, f, log, "fetch "+project.SubmoduleDir(f.projectID))
@@ -583,7 +583,7 @@ func TestMergePointerSharedBudgetAndForeground(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 		checkPointerLease(t, dir, "fetch", true)
-		writeFile(t, filepath.Join(dir, "fetch.release"), "")
+		gittest.WriteFile(t, filepath.Join(dir, "fetch.release"), "")
 		log := ship.finish(t)
 		if strings.Contains(log, "warning: auto-bump") || !strings.Contains(log, "bumped 1 project pointer(s)") {
 			t.Fatalf("foreground bump did not finish:\n%s", log)
@@ -694,9 +694,9 @@ if [ "$#" -eq 0 ]; then exec cat; fi
 
 func seedPointerCheckoutFilter(t *testing.T, f *pushFixture, mount, checkout string) {
 	t.Helper()
-	writeFile(t, filepath.Join(checkout, ".gitattributes"), "zz-lock-probe filter=pointer-lock\n")
-	writeFile(t, filepath.Join(checkout, "aa-first"), "already checked out\n")
-	writeFile(t, filepath.Join(checkout, "zz-lock-probe"), "filtered contents\n")
+	gittest.WriteFile(t, filepath.Join(checkout, ".gitattributes"), "zz-lock-probe filter=pointer-lock\n")
+	gittest.WriteFile(t, filepath.Join(checkout, "aa-first"), "already checked out\n")
+	gittest.WriteFile(t, filepath.Join(checkout, "zz-lock-probe"), "filtered contents\n")
 	gittest.Commit(t, checkout, "Register probe filter")
 	if checkout != mount {
 		gittest.Run(t, checkout, "push", "origin", "HEAD:main")
@@ -768,7 +768,7 @@ func TestHeadlessMergePointerLocalWriteAndSync(t *testing.T) {
 			// This lock was not made by the transfer and does not obstruct its
 			// ref updates. Leave its bytes in place through the sync retry.
 			foreignLock := filepath.Join(store, "refs", "heads", "unknown-owner.lock")
-			writeFile(t, foreignLock, "preserve existing lock\n")
+			gittest.WriteFile(t, foreignLock, "preserve existing lock\n")
 			gatePointerWrite(t, dir, checkout, tc.cold)
 			liveLock := filepath.Join(store, "refs", "remotes", "origin", "main.lock")
 			if tc.cold {
@@ -802,7 +802,7 @@ func TestHeadlessMergePointerLocalWriteAndSync(t *testing.T) {
 				t.Fatal(err)
 			}
 			journalLock := filepath.Join(f.root, ".git", "refs", "heads", "other-writer.lock")
-			writeFile(t, journalLock, "another writer\n")
+			gittest.WriteFile(t, journalLock, "another writer\n")
 			checkPointerLease(t, dir, "write", true)
 			verifyPointerMergeRecord(t, f, consent)
 			verifyPointerWriter(t, f, "")
@@ -829,7 +829,7 @@ func TestHeadlessMergePointerLocalWriteAndSync(t *testing.T) {
 				}
 			}
 			verifyPointerGitlink(t, f, old)
-			writeFile(t, filepath.Join(dir, "write.release"), "")
+			gittest.WriteFile(t, filepath.Join(dir, "write.release"), "")
 			verifyPointerSync(t, f)
 			if nestedTip != "" {
 				if got := gittest.Output(t, checkout, "rev-parse", "refs/remotes/origin/main"); got != nestedTip {
@@ -880,7 +880,7 @@ func TestHeadlessMergePointerPackedPruneAndSync(t *testing.T) {
 			dir := pointerTransport(t, f, false, false)
 			pruneFailure := "timed out after"
 			if name == "pre-existing" {
-				writeFile(t, temp, "pre-existing temporary file\n")
+				gittest.WriteFile(t, temp, "pre-existing temporary file\n")
 				pruneFailure = "File exists"
 			} else {
 				t.Setenv("MOE_POINTER_WAIT_PACKED_REFS", temp)
@@ -893,7 +893,7 @@ func TestHeadlessMergePointerPackedPruneAndSync(t *testing.T) {
 				if body, err := os.ReadFile(temp); err != nil || len(body) == 0 {
 					t.Fatalf("Git did not stage a packed-refs replacement: %q, %v", body, err)
 				}
-				writeFile(t, journalTemp, "outside the project store\n")
+				gittest.WriteFile(t, journalTemp, "outside the project store\n")
 				checkPointerLease(t, dir, "write", true)
 				verifyPointerMergeRecord(t, f, consent)
 				verifyPointerWriter(t, f, "")
@@ -923,7 +923,7 @@ func TestHeadlessMergePointerPackedPruneAndSync(t *testing.T) {
 				if body, err := os.ReadFile(journalTemp); err != nil || string(body) != "outside the project store\n" {
 					t.Fatalf("the superproject's file changed: %q, %v", body, err)
 				}
-				writeFile(t, filepath.Join(dir, "write.release"), "")
+				gittest.WriteFile(t, filepath.Join(dir, "write.release"), "")
 			}
 			verifyPointerSync(t, f)
 			if git.HasRef(mount, staleRef) {
@@ -965,7 +965,7 @@ until [ -f "$dir/record.release" ]; do sleep 0.02; done
 				t.Fatal(err)
 			}
 			waitPointerTransport(t, dir, "interrupt")
-			writeFile(t, filepath.Join(dir, "record.release"), "")
+			gittest.WriteFile(t, filepath.Join(dir, "record.release"), "")
 			verifyPointerWriter(t, f, "record")
 			log := ship.finish(t)
 			verifyPointerRecovery(t, f, log, "context canceled")
@@ -974,7 +974,7 @@ until [ -f "$dir/record.release" ]; do sleep 0.02; done
 			if _, err := os.Lstat(filepath.Join(dir, "fetch.started")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("canonical fetch started after ship cancellation: %v", err)
 			}
-			writeFile(t, filepath.Join(dir, "fetch.release"), "")
+			gittest.WriteFile(t, filepath.Join(dir, "fetch.release"), "")
 			verifyPointerSync(t, f)
 		})
 	}

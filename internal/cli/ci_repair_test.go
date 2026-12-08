@@ -478,7 +478,7 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 			t.Setenv("MOE_HOME", f.root)
 			const remote = "https://github.com/example/repo.git"
 			addInsteadOfRewrite(t, remote, f.origin)
-			writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"), `{"id":"tele","ship":"merge","submodule":"projects/tele/src","remote":"`+remote+`","default_branch":"main"}`)
+			gittest.WriteFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"), `{"id":"tele","ship":"merge","submodule":"projects/tele/src","remote":"`+remote+`","default_branch":"main"}`)
 			md, _ := run.Load(f.root, f.projectID, f.runID)
 			md.Status = run.StatusPushed
 			if err := run.Save(f.root, md); err != nil {
@@ -511,7 +511,7 @@ func TestRepairShipUpdatesSamePRWithoutMerging(t *testing.T) {
 					t.Fatal("repair became interactive")
 				}
 				if doc == "build" {
-					writeFile(t, filepath.Join(f.clonePath, "ci-fix.txt"), "fixed\n")
+					gittest.WriteFile(t, filepath.Join(f.clonePath, "ci-fix.txt"), "fixed\n")
 					gittest.Run(t, f.clonePath, "add", "ci-fix.txt")
 					gittest.Run(t, f.clonePath, "commit", "-m", "fix CI")
 					writeStampedBuild(t, f.root, md)
@@ -783,7 +783,7 @@ func TestRepairClaimAllowsOtherRunAndExcludesOnlyOwnReservation(t *testing.T) {
 			reserved := own
 			switch kind {
 			case "other-run":
-				seedRun(t, root, "moe", "human", "sdlc", run.StatusInProgress, time.Now(), nil)
+				trailerstest.WriteRun(t, root, "moe", "human", "sdlc", run.StatusInProgress, time.Now(), nil)
 				human, err := session.Open(root, "moe", "human", "design")
 				if err != nil {
 					t.Fatal(err)

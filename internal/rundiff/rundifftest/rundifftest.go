@@ -78,18 +78,6 @@ func RunModLines() []string {
 
 func text(lines []string) string { return strings.Join(lines, "\n") + "\n" }
 
-// Write puts content at dir/rel, making its directory.
-func Write(t *testing.T, dir, rel, content string) {
-	t.Helper()
-	full := filepath.Join(dir, rel)
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // Repo builds the fixture and returns its source: main holds the base
 // files, origin/main points at it, and the run branch carries two
 // commits of changes and is checked out with a clean tree.
@@ -97,15 +85,15 @@ func Repo(t *testing.T) rundiff.Source {
 	t.Helper()
 	dir := gittest.Init(t)
 	gittest.Run(t, dir, "checkout", "-q", "-B", "main")
-	Write(t, dir, Modified, text(ModLines()))
-	Write(t, dir, Deleted, "one\ntwo\n")
-	Write(t, dir, RenamedFrom, "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta\n")
-	Write(t, dir, MovedFrom, "unchanged content\nkept as is\n")
-	Write(t, dir, ModeOnly, "#!/bin/sh\necho hi\n")
-	Write(t, dir, NoEOL, "first\nlast without newline")
-	Write(t, dir, Binary, "\x00\x01\x02binary")
-	Write(t, dir, Image, ImageBase)
-	Write(t, dir, Turned, "a regular file\nfor now\n")
+	gittest.WriteFile(t, filepath.Join(dir, Modified), text(ModLines()))
+	gittest.WriteFile(t, filepath.Join(dir, Deleted), "one\ntwo\n")
+	gittest.WriteFile(t, filepath.Join(dir, RenamedFrom), "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta\n")
+	gittest.WriteFile(t, filepath.Join(dir, MovedFrom), "unchanged content\nkept as is\n")
+	gittest.WriteFile(t, filepath.Join(dir, ModeOnly), "#!/bin/sh\necho hi\n")
+	gittest.WriteFile(t, filepath.Join(dir, NoEOL), "first\nlast without newline")
+	gittest.WriteFile(t, filepath.Join(dir, Binary), "\x00\x01\x02binary")
+	gittest.WriteFile(t, filepath.Join(dir, Image), ImageBase)
+	gittest.WriteFile(t, filepath.Join(dir, Turned), "a regular file\nfor now\n")
 	gittest.Commit(t, dir, "base")
 	sub := gittest.HeadSHA(t, dir)
 	gittest.Run(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+sub+","+Submodule)
@@ -118,13 +106,13 @@ func Repo(t *testing.T) rundiff.Source {
 	gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 
 	gittest.Run(t, dir, "checkout", "-q", "-b", Branch)
-	Write(t, dir, Modified, text(RunModLines()))
-	Write(t, dir, Added, "brand new\nfile\n")
+	gittest.WriteFile(t, filepath.Join(dir, Modified), text(RunModLines()))
+	gittest.WriteFile(t, filepath.Join(dir, Added), "brand new\nfile\n")
 	gittest.Run(t, dir, "rm", "-q", Deleted)
 	gittest.Commit(t, dir, "run: one")
 
 	gittest.Run(t, dir, "mv", RenamedFrom, RenamedTo)
-	Write(t, dir, RenamedTo, "alpha\nbeta\ngamma\nDELTA\nepsilon\nzeta\neta\ntheta\n")
+	gittest.WriteFile(t, filepath.Join(dir, RenamedTo), "alpha\nbeta\ngamma\nDELTA\nepsilon\nzeta\neta\ntheta\n")
 	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(MovedTo)), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -132,9 +120,9 @@ func Repo(t *testing.T) rundiff.Source {
 	if err := os.Chmod(filepath.Join(dir, ModeOnly), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	Write(t, dir, NoEOL, "first\nlast, still without newline")
-	Write(t, dir, Binary, "\x00\x01\x03binary")
-	Write(t, dir, Image, ImageRun)
+	gittest.WriteFile(t, filepath.Join(dir, NoEOL), "first\nlast, still without newline")
+	gittest.WriteFile(t, filepath.Join(dir, Binary), "\x00\x01\x03binary")
+	gittest.WriteFile(t, filepath.Join(dir, Image), ImageRun)
 	if err := os.Remove(filepath.Join(dir, Turned)); err != nil {
 		t.Fatal(err)
 	}

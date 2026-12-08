@@ -473,7 +473,7 @@ func TestMergeControlRequiresGuardAndReadableRecord(t *testing.T) {
 	if _, err := runcontrol.SetMergeHold(h, runcontrol.Request{}); !errors.Is(err, runcontrol.ErrNotOwner) {
 		t.Fatalf("write with released guard: %v", err)
 	}
-	writeFile(t, filepath.Join(f.root, runcontrol.Path("moe", "fix-ci")), `{"merge_hold_id":"unknown"}`)
+	gittest.WriteFile(t, filepath.Join(f.root, runcontrol.Path("moe", "fix-ci")), `{"merge_hold_id":"unknown"}`)
 	f.tick(t)
 	f.tick(t)
 	if len(f.gh.merges) != 0 || !strings.Contains(f.observed(t).MergeHold, "could not read control record") {

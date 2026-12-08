@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/docket"
@@ -59,9 +60,9 @@ func TestReviewBootstrapPresence(t *testing.T) {
 				gittest.Run(t, root, "add", "projects/moe/digital-twin")
 				gittest.Run(t, root, "commit", "-m", "existing twin")
 			case "note":
-				writeFile(t, filepath.Join(path, "note"), "an untracked note\n")
+				gittest.WriteFile(t, filepath.Join(path, "note"), "an untracked note\n")
 			case "file":
-				writeFile(t, path, "operator file\n")
+				gittest.WriteFile(t, path, "operator file\n")
 			case "symlink":
 				if err := os.Symlink(t.TempDir(), path); err != nil {
 					t.Fatal(err)
@@ -102,7 +103,7 @@ func TestReviewBootstrapRespectsOperatorHistory(t *testing.T) {
 			case "edited":
 				reviewChoreCommand(t, "chore", "edit", "moe/seed-digital-twin", "--once-if-missing", "local context")
 				spec.OnceIfMissing = "local context"
-				writeFile(t, filepath.Join(root, "projects/moe/local context/operator-note.md"), "local\n")
+				gittest.WriteFile(t, filepath.Join(root, "projects/moe/local context/operator-note.md"), "local\n")
 			case "removed":
 				reviewChoreCommand(t, "chore", "rm", "moe/seed-digital-twin")
 			case "skipped":
@@ -266,7 +267,7 @@ func TestReviewChoreCommitFailureAndConcurrentRetry(t *testing.T) {
 	gittest.Run(t, root, "commit", "-m", "judged definition")
 
 	hook := filepath.Join(t.TempDir(), "pre-commit")
-	writeFile(t, hook, "#!/bin/sh\nif git diff --cached --name-only | grep -qx docket.txt; then echo 'admission refused by test hook' >&2; exit 1; fi\n")
+	gittest.WriteFile(t, hook, "#!/bin/sh\nif git diff --cached --name-only | grep -qx docket.txt; then echo 'admission refused by test hook' >&2; exit 1; fi\n")
 	if err := os.Chmod(hook, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +434,7 @@ func TestReviewChoreAdoptionPreservesProvenance(t *testing.T) {
 				if err := chore.Create(root, "moe", id, chore.Spec{OnceIfMissing: "digital-twin"}); err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, filepath.Join(root, docket.FileName), "moe/"+id+"\n")
+				gittest.WriteFile(t, filepath.Join(root, docket.FileName), "moe/"+id+"\n")
 				gittest.Run(t, root, "add", docket.FileName)
 				gittest.Run(t, root, "commit", "-m", "Docket existing owner\n\n"+(trailers.Block{Project: "moe", Run: id, Chore: "moe/" + id, Consent: "none"}).String())
 			} else {
@@ -503,8 +504,8 @@ func TestReviewChoreEditorSurfaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	commitReview(t, root, md, `{"status":"ready","chores":["one-time"]}`)
-	writeFile(t, filepath.Join(root, "projects/moe", spec.OnceIfMissing, "operator-note"), "keep this\n")
-	writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this too\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/moe", spec.OnceIfMissing, "operator-note"), "keep this\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this too\n")
 	head := gittest.HeadSHA(t, root)
 	applyReviewChores(root, md, io.Discard)
 	expectReviewDocket(t, root, "")
@@ -542,7 +543,7 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 			writeStampedBuild(t, root, md)
 			gittest.Run(t, root, "add", "-A")
 			gittest.Run(t, root, "commit", "-m", "prior build")
-			fakeClaudeOnPath(t, bootstrapClaudeScript())
+			agenttest.FakeOnPath(t, "claude", bootstrapClaudeScript())
 			before := gittest.HeadSHA(t, root)
 			reviewChoreCommand(t, "docket", "list")
 			decisions := newHeartbeatGate(root).Due(io.Discard)
@@ -566,7 +567,7 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 				if err := chore.Create(root, "moe", "present", chore.Spec{OnceIfMissing: "existing-context"}); err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, filepath.Join(root, "projects/moe/existing-context/note"), "existing content\n")
+				gittest.WriteFile(t, filepath.Join(root, "projects/moe/existing-context/note"), "existing content\n")
 				if err := chore.Create(root, "moe", "judged", chore.Spec{When: "this change affects docs", Prompt: "# Judged seed\n"}); err != nil {
 					t.Fatal(err)
 				}
@@ -636,7 +637,7 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 			seed := "moe/" + chore.SeedDigitalTwin
 			if scenario == "superseded" {
 				reviewChoreCommand(t, "chore", "edit", "--once-if-missing", "new-target", seed)
-				writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
+				gittest.WriteFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
 			}
 			if scenario == "removed before build" {
 				// One headless stage settles design while the target is absent.
@@ -648,7 +649,7 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 				}
 				reviewChoreCommand(t, "chore", "edit", "--once-if-missing", "new-target", seed)
 				reviewChoreCommand(t, "chore", "rm", seed)
-				writeFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
+				gittest.WriteFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
 				expectReviewDocket(t, root, seed+"\n")
 			}
 			reviewChoreCommand(t, "control", "pause", seed)

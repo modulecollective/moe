@@ -56,7 +56,7 @@ func newPushFixture(t *testing.T) *pushFixture {
 	gittest.Run(t, "", "init", "--bare", "-b", "main", origin)
 	seed := t.TempDir()
 	gittest.Run(t, "", "init", "-b", "main", seed)
-	writeFile(t, filepath.Join(seed, "README.md"), "seed\n")
+	gittest.WriteFile(t, filepath.Join(seed, "README.md"), "seed\n")
 	gittest.Run(t, seed, "add", "README.md")
 	gittest.Run(t, seed, "commit", "-m", "seed")
 	gittest.Run(t, seed, "remote", "add", "origin", origin)
@@ -76,7 +76,7 @@ func newPushFixture(t *testing.T) *pushFixture {
 	// every call site — and the route-selection matrix
 	// (TestPushRouteSelection) overwrites this field per case, so the
 	// default is still pinned.
-	writeFile(t, filepath.Join(root, "projects", projectID, "project.json"),
+	gittest.WriteFile(t, filepath.Join(root, "projects", projectID, "project.json"),
 		`{"id":"`+projectID+`","ship":"merge","submodule":"`+subPath+`","remote":"`+origin+`","default_branch":"main"}`+"\n")
 	// bureaucracy.conf rides along here: markBureaucracy only writes the
 	// marker, and run.New refuses a dirty tree — so any test that chains
@@ -86,7 +86,7 @@ func newPushFixture(t *testing.T) *pushFixture {
 		filepath.Join("projects", projectID, "project.json"))
 	gittest.Run(t, root, "commit", "-m", "Register project "+projectID)
 	for _, name := range []string{"code.md", "test.md"} {
-		writeFile(t, filepath.Join(root, run.ContentFilePath(projectID, runID, "build", name)), "# build "+name+"\n")
+		gittest.WriteFile(t, filepath.Join(root, run.ContentFilePath(projectID, runID, "build", name)), "# build "+name+"\n")
 	}
 	gittest.Run(t, root, "add", filepath.Join("projects", projectID, "runs", runID, "documents", "build"))
 	gittest.Run(t, root, "commit", "-m", "work: update build\n\nMoE-Run: "+runID+"\nMoE-Document: build\n")
@@ -103,7 +103,7 @@ func newPushFixture(t *testing.T) *pushFixture {
 	}
 	// Put a single commit on moe/<run> so checkBranchHasCommits
 	// passes and FF-merge has something to ship.
-	writeFile(t, filepath.Join(clonePath, "feature.txt"), "hello\n")
+	gittest.WriteFile(t, filepath.Join(clonePath, "feature.txt"), "hello\n")
 	gittest.Run(t, clonePath, "add", "feature.txt")
 	gittest.Run(t, clonePath, "commit", "-m", "add feature")
 	tipSHA := gittest.HeadSHA(t, clonePath)
@@ -267,7 +267,7 @@ func TestPushRebasesAndMergesWhenDefaultMovedCleanly(t *testing.T) {
 	// so the rebase is clean.
 	work := t.TempDir()
 	gittest.Run(t, "", "clone", "-b", "main", f.origin, work)
-	writeFile(t, filepath.Join(work, "other.txt"), "other\n")
+	gittest.WriteFile(t, filepath.Join(work, "other.txt"), "other\n")
 	gittest.Run(t, work, "add", "other.txt")
 	gittest.Run(t, work, "commit", "-m", "divergent")
 	gittest.Run(t, work, "push", "origin", "main")
@@ -324,7 +324,7 @@ func TestPushRetriesWhenOriginAdvancesDuringChecks(t *testing.T) {
 	// `feature.txt`, so attempt 2's rebase is clean.
 	advanceRepo := t.TempDir()
 	gittest.Run(t, "", "clone", "-b", "main", f.origin, advanceRepo)
-	writeFile(t, filepath.Join(advanceRepo, "other.txt"), "other\n")
+	gittest.WriteFile(t, filepath.Join(advanceRepo, "other.txt"), "other\n")
 	gittest.Run(t, advanceRepo, "add", "other.txt")
 	gittest.Run(t, advanceRepo, "commit", "-m", "divergent")
 	divergentSHA := gittest.HeadSHA(t, advanceRepo)
@@ -387,7 +387,7 @@ func TestPushDoesNotRetryWhenFFFailsWithoutAdvance(t *testing.T) {
 	// lands (only main is rejected), so the failure surfaces on the
 	// ff-push, with origin/main unmoved.
 	hookPath := filepath.Join(f.origin, "hooks", "pre-receive")
-	writeFile(t, hookPath, `#!/bin/sh
+	gittest.WriteFile(t, hookPath, `#!/bin/sh
 while read old new ref; do
   if [ "$ref" = "refs/heads/main" ]; then
     echo "pre-receive: main is locked" >&2
@@ -492,7 +492,7 @@ func TestPushRebaseConflictOpensCodeSession(t *testing.T) {
 	// the run branch added — guarantees a rebase conflict.
 	work := t.TempDir()
 	gittest.Run(t, "", "clone", "-b", "main", f.origin, work)
-	writeFile(t, filepath.Join(work, "feature.txt"), "from-default\n")
+	gittest.WriteFile(t, filepath.Join(work, "feature.txt"), "from-default\n")
 	gittest.Run(t, work, "add", "feature.txt")
 	gittest.Run(t, work, "commit", "-m", "default-side feature")
 	gittest.Run(t, work, "push", "origin", "main")
@@ -633,7 +633,7 @@ func TestRunPushReturnsDeferredOnRebaseRecovery(t *testing.T) {
 		// real conflict.
 		work := t.TempDir()
 		gittest.Run(t, "", "clone", "-b", "main", f.origin, work)
-		writeFile(t, filepath.Join(work, "feature.txt"), "from-default\n")
+		gittest.WriteFile(t, filepath.Join(work, "feature.txt"), "from-default\n")
 		gittest.Run(t, work, "add", "feature.txt")
 		gittest.Run(t, work, "commit", "-m", "default-side feature")
 		gittest.Run(t, work, "push", "origin", "main")
@@ -738,7 +738,7 @@ func TestRunPushHeadlessRecoveryOptionReachesRebaseChainBack(t *testing.T) {
 
 	work := t.TempDir()
 	gittest.Run(t, "", "clone", "-b", "main", f.origin, work)
-	writeFile(t, filepath.Join(work, "feature.txt"), "from-default\n")
+	gittest.WriteFile(t, filepath.Join(work, "feature.txt"), "from-default\n")
 	gittest.Run(t, work, "add", "feature.txt")
 	gittest.Run(t, work, "commit", "-m", "default-side feature")
 	gittest.Run(t, work, "push", "origin", "main")
@@ -905,7 +905,7 @@ func TestPushPRPathOpensPRAndKeepsSandbox(t *testing.T) {
 	f := newPushFixture(t)
 	const fakeRemote = "https://github.com/owner/repo.git"
 	addInsteadOfRewrite(t, fakeRemote, f.origin)
-	writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
+	gittest.WriteFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
 		`{"id":"`+f.projectID+`","submodule":"projects/`+f.projectID+`/src","remote":"`+fakeRemote+`","default_branch":"main"}`+"\n")
 	gittest.Run(t, f.root, "add", filepath.Join("projects", f.projectID, "project.json"))
 	gittest.Run(t, f.root, "commit", "-m", "use GitHub-shaped remote for --pr test")
@@ -959,7 +959,7 @@ func TestPushPRPinFailureWarnsAndReleaseRepins(t *testing.T) {
 	f := newPushFixture(t)
 	const fakeRemote = "https://github.com/owner/repo.git"
 	addInsteadOfRewrite(t, fakeRemote, f.origin)
-	writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
+	gittest.WriteFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
 		`{"id":"`+f.projectID+`","submodule":"projects/`+f.projectID+`/src","remote":"`+fakeRemote+`","default_branch":"main"}`+"\n")
 	gittest.Run(t, f.root, "add", filepath.Join("projects", f.projectID, "project.json"))
 	gittest.Run(t, f.root, "commit", "-m", "use GitHub-shaped remote for --pr test")
@@ -1016,7 +1016,7 @@ func TestPushPRPinsSurviveMergeCommitBeforeSync(t *testing.T) {
 	f := newPushFixture(t)
 	const fakeRemote = "https://github.com/owner/repo.git"
 	addInsteadOfRewrite(t, fakeRemote, f.origin)
-	writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
+	gittest.WriteFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
 		`{"id":"`+f.projectID+`","submodule":"projects/`+f.projectID+`/src","remote":"`+fakeRemote+`","default_branch":"main"}`+"\n")
 	gittest.Run(t, f.root, "add", filepath.Join("projects", f.projectID, "project.json"))
 	gittest.Run(t, f.root, "commit", "-m", "use GitHub-shaped remote for --pr test")
@@ -1075,7 +1075,7 @@ func TestPushPRPathSynthesizesBeforeExistingPR(t *testing.T) {
 	const fakeRemote = "https://github.com/owner/repo.git"
 	const existingURL = "https://github.com/owner/repo/pull/77"
 	addInsteadOfRewrite(t, fakeRemote, f.origin)
-	writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
+	gittest.WriteFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
 		`{"id":"`+f.projectID+`","submodule":"projects/`+f.projectID+`/src","remote":"`+fakeRemote+`","default_branch":"main"}`+"\n")
 	gittest.Run(t, f.root, "add", filepath.Join("projects", f.projectID, "project.json"))
 	gittest.Run(t, f.root, "commit", "-m", "use GitHub-shaped remote for existing PR test")
@@ -2262,7 +2262,7 @@ func TestPushRefreshesDevEnvBeforeProjectHooks(t *testing.T) {
 	f := newPushFixture(t)
 
 	setup := filepath.Join(f.root, project.Dir(f.projectID), "hooks", devEnvDirRel, "10-env.sh")
-	writeFile(t, setup, "#!/bin/sh\nprintf 'GEN=v2\\n'\n")
+	gittest.WriteFile(t, setup, "#!/bin/sh\nprintf 'GEN=v2\\n'\n")
 	if err := os.Chmod(setup, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -2295,7 +2295,7 @@ func TestPushDevEnvFailureStopsProjectHooksAndPublication(t *testing.T) {
 	f := newPushFixture(t)
 
 	setup := filepath.Join(f.root, project.Dir(f.projectID), "hooks", devEnvDirRel, "10-fail.sh")
-	writeFile(t, setup, "#!/bin/sh\nexit 7\n")
+	gittest.WriteFile(t, setup, "#!/bin/sh\nexit 7\n")
 	if err := os.Chmod(setup, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -2595,7 +2595,7 @@ func routeFixture(t *testing.T, ship string) *pushFixture {
 	if ship != "" {
 		shipField = `"ship":"` + ship + `",`
 	}
-	writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
+	gittest.WriteFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
 		`{"id":"`+f.projectID+`",`+shipField+`"submodule":"projects/`+f.projectID+`/src",`+
 			`"remote":"`+fakeRemote+`","default_branch":"main"}`+"\n")
 	gittest.Run(t, f.root, "add", filepath.Join("projects", f.projectID, "project.json"))

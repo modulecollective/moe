@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -32,7 +33,7 @@ func dirFormWorkflow(t *testing.T) *Workflow {
 
 func writeAssemble(t *testing.T, root string, md *run.Metadata, name, body string) {
 	t.Helper()
-	writeFile(t, filepath.Join(root, run.ContentFilePath(md.Project, md.ID, "assemble", name)), body)
+	gittest.WriteFile(t, filepath.Join(root, run.ContentFilePath(md.Project, md.ID, "assemble", name)), body)
 }
 
 const stampedA = "# Alpha\n\n## Gate\n\n```json\n{\"status\":\"ready\"}\n```\n\n## Body\n\ndone\n"
@@ -97,7 +98,7 @@ func TestDirectoryFormGateRefusesAmbiguousLayout(t *testing.T) {
 	md := &run.Metadata{Project: "p", ID: "r", Workflow: w.Name}
 	writeAssemble(t, root, md, "alpha.md", stampedA)
 	writeAssemble(t, root, md, "beta.md", stampedA)
-	writeFile(t, filepath.Join(root, run.ContentPath("p", "r", "assemble")), stampedA)
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath("p", "r", "assemble")), stampedA)
 	problems, err := w.StageGateProblems(root, md, "assemble")
 	if err != nil || len(problems) != 1 || !strings.Contains(problems[0], "both content.md and content/") {
 		t.Fatalf("problems = %v, %v", problems, err)
@@ -160,7 +161,7 @@ func TestSeedAndResetCanvasFiles(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{Project: "p", ID: "r", Workflow: w.Name}
 	legacy := "# Old\n\nwhat the retired stage wrote\n"
-	writeFile(t, filepath.Join(root, run.ContentPath("p", "r", "old")), legacy)
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath("p", "r", "old")), legacy)
 	writeAssemble(t, root, md, "notes.md", stampedA)
 
 	if err := seedCanvasFiles(root, md, "assemble", w.StageFiles("assemble")); err != nil {
@@ -224,7 +225,7 @@ func TestCheckCanvasOutput(t *testing.T) {
 
 	alphaPath := filepath.Join(root, run.ContentFilePath("p", "r", "assemble", "alpha.md"))
 	body, _ := os.ReadFile(alphaPath)
-	writeFile(t, alphaPath, string(body)+"\nProgress: half the parser is in.\n")
+	gittest.WriteFile(t, alphaPath, string(body)+"\nProgress: half the parser is in.\n")
 	if err := checkCanvasOutput(root, md, "assemble", baseline); err != nil {
 		t.Fatalf("a progress note must save the turn: %v", err)
 	}

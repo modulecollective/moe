@@ -192,20 +192,45 @@ func Commit(t *testing.T, dir, msg string) string {
 	return HeadSHA(t, dir)
 }
 
+// WriteFile puts content at path, making its directory.
+func WriteFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // WriteAndCommit writes content to <dir>/<relpath> (creating parent
 // directories), stages it, commits with msg, and returns the SHA.
 func WriteAndCommit(t *testing.T, dir, relpath, content, msg string) string {
 	t.Helper()
-	full := filepath.Join(dir, relpath)
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", filepath.Dir(full), err)
-	}
-	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", full, err)
-	}
+	WriteFile(t, filepath.Join(dir, relpath), content)
 	Run(t, dir, "add", "--", relpath)
 	Run(t, dir, "commit", "-m", msg)
 	return HeadSHA(t, dir)
+}
+
+// FailCommits points dir's core.hooksPath at a pre-commit hook that
+// always refuses with "gittest.FailCommits refused the commit" on
+// stderr, so every later `git commit` under dir fails while every other
+// git operation keeps working. The returned func lifts the hook again,
+// so a test can drive a failed attempt and its retry against one
+// fixture.
+func FailCommits(t *testing.T, dir string) (restore func()) {
+	t.Helper()
+	hooks := t.TempDir()
+	hook := "#!/bin/sh\necho 'gittest.FailCommits refused the commit' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	Run(t, dir, "config", "core.hooksPath", hooks)
+	return func() {
+		t.Helper()
+		Run(t, dir, "config", "--unset", "core.hooksPath")
+	}
 }
 
 // HeadSHA returns the HEAD SHA of dir. Fails the test on error.

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/sandbox"
@@ -181,12 +182,12 @@ func TestStageWorkspaceRefusesWhenTreeHasWork(t *testing.T) {
 		want string
 	}{
 		{"commit", func(t *testing.T, clone string) {
-			writeFile(t, filepath.Join(clone, "new.txt"), "work\n")
+			gittest.WriteFile(t, filepath.Join(clone, "new.txt"), "work\n")
 			gittest.Run(t, clone, "add", "new.txt")
 			gittest.Run(t, clone, "commit", "-m", "work")
 		}, "unique_git_objects"},
 		{"modified", func(t *testing.T, clone string) {
-			writeFile(t, filepath.Join(clone, "README.md"), "edited\n")
+			gittest.WriteFile(t, filepath.Join(clone, "README.md"), "edited\n")
 		}, "local_modifications"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -284,7 +285,7 @@ func TestWorkspaceFlagShapeOnOpenVerbs(t *testing.T) {
 func TestStageWorkspaceInteractiveOpensInNamedTree(t *testing.T) {
 	root := stageWorkspaceFixture(t)
 	argvFile := filepath.Join(t.TempDir(), "argv")
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 printf '%s\n' "$@" > '`+argvFile+`'
 prompt=
 next=0

@@ -16,7 +16,7 @@ const designBody = "# Design\n\nThe cache is per run.\nIt expires hourly.\n\n## 
 // seedCanvas commits a design canvas for the run.
 func seedCanvas(t *testing.T, root, slug, body string) {
 	t.Helper()
-	write(t, root, run.ContentPath("moe", slug, "design"), body)
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath("moe", slug, "design")), body)
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "design canvas")
 }
@@ -124,7 +124,7 @@ func TestCommentSelectionAndUncommittedVersion(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "cache")
 	seedCanvas(t, root, "cache", designBody)
-	write(t, root, run.ContentPath("moe", "cache", "design"), designBody+"\nAn edit in progress.\n")
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath("moe", "cache", "design")), designBody+"\nAn edit in progress.\n")
 
 	a := at(root, "design:4")
 	a.Quote = "  hourly  "
@@ -150,7 +150,7 @@ func TestCommentVersionSurvivesSessionRebase(t *testing.T) {
 	// canvas the operator reads.
 	wt := filepath.Join(t.TempDir(), "session")
 	gittest.Run(t, root, "worktree", "add", "-q", "-b", "session", wt)
-	write(t, wt, rel, designBody)
+	gittest.WriteFile(t, filepath.Join(wt, rel), designBody)
 	gittest.Run(t, wt, "add", "-A")
 	gittest.Run(t, wt, "commit", "-q", "-m", "design canvas")
 	sessionHead := gittest.HeadSHA(t, wt)
@@ -241,7 +241,7 @@ func TestCommentRefusesBadAddresses(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "cache")
 	seedCanvas(t, root, "cache", designBody)
-	write(t, root, run.ContentFilePath("moe", "cache", "build", "code.md"), "# Code\n")
+	gittest.WriteFile(t, filepath.Join(root, run.ContentFilePath("moe", "cache", "build", "code.md")), "# Code\n")
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "build canvas")
 	before := gittest.Output(t, root, "rev-parse", "HEAD")

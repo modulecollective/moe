@@ -5,6 +5,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/stylesheet"
 )
@@ -23,7 +24,7 @@ func TestHeadlessProjectDocFixTurnInheritsResolvedModel(t *testing.T) {
 		"sdlc.design { model-claude: pinned-design-model; }\n", "seed stylesheet")
 	// Writes the canvas (so the turn lands) and a knowledge topic that
 	// index.md doesn't list (so the hygiene gate finds something).
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 set -eu
 prompt=
 next=0

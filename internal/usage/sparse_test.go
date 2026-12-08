@@ -12,12 +12,13 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 func TestSparseUsageMatchesFull(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	for _, p := range []string{"alpha", "beta"} {
-		seedRun(t, root, p, "history", "sdlc", run.StatusInProgress, time.Now(), nil)
+		trailerstest.WriteRun(t, root, p, "history", "sdlc", run.StatusInProgress, time.Now(), nil)
 		// No canvas: sparse checkout removes this entire stage directory.
 		seedThread(t, root, p, "history", "design", "claude", claudeTurn(p, "claude-opus-4-8", 10, 20, 30))
 	}

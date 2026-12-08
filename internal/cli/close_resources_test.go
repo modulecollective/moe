@@ -29,7 +29,7 @@ import (
 func installCloseResourceHooks(t *testing.T, root, projectID string) string {
 	t.Helper()
 	parent := t.TempDir()
-	writeFile(t, filepath.Join(parent, "sibling"), "keep\n")
+	gittest.WriteFile(t, filepath.Join(parent, "sibling"), "keep\n")
 	t.Setenv("TEST_CLOSE_PARENT", parent)
 	t.Setenv("TEST_CLOSE_ROOT", filepath.Join(parent, "sibling"))
 	hooks := filepath.Join("projects", projectID, "hooks")
@@ -50,7 +50,7 @@ rm -r -- "$TEST_CLOSE_ROOT"
 `,
 	} {
 		path := filepath.Join(root, hooks, dir, "10-resources.sh")
-		writeFile(t, path, script)
+		gittest.WriteFile(t, path, script)
 		if err := os.Chmod(path, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +119,7 @@ func seedIgnoredDependencies(t *testing.T, clone string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, exclude, string(body)+"\n/node_modules/\n")
+	gittest.WriteFile(t, exclude, string(body)+"\n/node_modules/\n")
 	deps := filepath.Join(clone, "node_modules")
 	if err := os.Mkdir(deps, 0o700); err != nil {
 		t.Fatal(err)
@@ -163,10 +163,10 @@ func TestWorkflowCloseReleasesResources(t *testing.T) {
 						gittest.WriteAndCommit(t, resources.clone, "tracked", "local commit\n", "unpublished work")
 						tip := gittest.HeadSHA(t, resources.clone)
 						gittest.RunFails(t, filepath.Join(root, "projects", "tele", "src"), "cat-file", "-e", tip+"^{commit}")
-						writeFile(t, filepath.Join(resources.clone, "tracked"), "stash only\n")
+						gittest.WriteFile(t, filepath.Join(resources.clone, "tracked"), "stash only\n")
 						gittest.Run(t, resources.clone, "stash", "push")
 						gittest.Run(t, resources.clone, "rev-parse", "--verify", "refs/stash")
-						writeFile(t, filepath.Join(resources.clone, "untracked"), "local output\n")
+						gittest.WriteFile(t, filepath.Join(resources.clone, "untracked"), "local output\n")
 					}
 					if state == "no-cache" {
 						if err := devEnvClearCache(resources.clone); err != nil {
@@ -176,7 +176,7 @@ func TestWorkflowCloseReleasesResources(t *testing.T) {
 				}
 				if state != "cached" {
 					path := filepath.Join(root, "projects", "tele", "hooks", devEnvTeardownDirRel, "10-resources.sh")
-					writeFile(t, path, "#!/bin/sh\nprintf called > \"$TEST_CLOSE_PARENT/teardown\"\nexit 1\n")
+					gittest.WriteFile(t, path, "#!/bin/sh\nprintf called > \"$TEST_CLOSE_PARENT/teardown\"\nexit 1\n")
 					gittest.Run(t, root, "add", path)
 					gittest.Run(t, root, "commit", "-m", "test: fail if teardown runs without cache")
 				}
@@ -357,7 +357,7 @@ func TestWorkflowCloseKeepsNamedWorkspaceWarm(t *testing.T) {
 				t.Fatal(err)
 			}
 			sentinel := filepath.Join(tree, ".moe", "local-sentinel")
-			writeFile(t, sentinel, "keep local contents\n")
+			gittest.WriteFile(t, sentinel, "keep local contents\n")
 			var log bytes.Buffer
 			if code := Run([]string{workflow, "close", "tele/fix-it"}, &log, &log); code != 0 {
 				t.Fatalf("close exit=%d: %s", code, &log)

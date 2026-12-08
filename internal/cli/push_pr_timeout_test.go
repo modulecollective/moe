@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/push"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -23,7 +24,7 @@ func TestPushPRCreateTimeoutRecoversOnRerun(t *testing.T) {
 
 	// Shadow the fixture's gh: no open PR yet, and a create that stalls.
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "gh"), fmt.Sprintf(`#!/bin/sh
+	gittest.WriteFile(t, filepath.Join(dir, "gh"), fmt.Sprintf(`#!/bin/sh
 printf '%%s\n' "$*" >> %q
 if [ "$1" = "pr" ] && [ "$2" = "list" ]; then
   echo '[]'

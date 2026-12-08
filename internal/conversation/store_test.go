@@ -138,16 +138,6 @@ func TestConcurrentSubmissionsShareAcceptanceOrder(t *testing.T) {
 	clean(t, store)
 }
 
-func failCommits(t *testing.T, store *Store) func() {
-	t.Helper()
-	hooks := t.TempDir()
-	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\necho intentional-conversation-failure >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, store.Root, "config", "core.hooksPath", hooks)
-	return func() { gittest.Run(t, store.Root, "config", "--unset", "core.hooksPath") }
-}
-
 func TestAcceptanceCommitFailureRollsBackAndRetryWorks(t *testing.T) {
 	for _, existing := range []bool{false, true} {
 		t.Run(fmt.Sprint(existing), func(t *testing.T) {
@@ -167,8 +157,8 @@ func TestAcceptanceCommitFailureRollsBackAndRetryWorks(t *testing.T) {
 			}
 			status := gittest.Output(t, store.Root, "status", "--porcelain")
 			index := gittest.Output(t, store.Root, "show", ":operator.txt")
-			restore := failCommits(t, store)
-			if _, err := store.Accept("retry", "keep this draft", instant); err == nil || !strings.Contains(err.Error(), "intentional-conversation-failure") {
+			restore := gittest.FailCommits(t, store.Root)
+			if _, err := store.Accept("retry", "keep this draft", instant); err == nil || !strings.Contains(err.Error(), "gittest.FailCommits refused the commit") {
 				t.Fatalf("failure: %v", err)
 			}
 			if head != gittest.HeadSHA(t, store.Root) {
@@ -249,7 +239,7 @@ func TestCheckpointFailureKeepsOriginalAndRetries(t *testing.T) {
 	turn := accept(t, store, "one")
 	turn.Events = append(turn.Events, event(t, turn, Assistant, Message{ID: "reply", Text: "retain me"}))
 	before := gittest.HeadSHA(t, store.Root)
-	restore := failCommits(t, store)
+	restore := gittest.FailCommits(t, store.Root)
 	if err := store.Checkpoint(turn.Reference.ID, turn.Events, nil); err == nil {
 		t.Fatal("commit succeeded")
 	}

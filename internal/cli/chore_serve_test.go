@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/serve"
@@ -21,7 +22,7 @@ func choreServer(t *testing.T, cooldown string) (root string, h http.Handler, cl
 	t.Helper()
 	root = seedChoreRootWith(t, cooldown)
 	claudeRan = filepath.Join(t.TempDir(), "claude-ran")
-	fakeClaudeOnPath(t, "#!/bin/sh\ntouch '"+claudeRan+"'\n")
+	agenttest.FakeOnPath(t, "claude", "#!/bin/sh\ntouch '"+claudeRan+"'\n")
 	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)

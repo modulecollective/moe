@@ -427,7 +427,7 @@ func TestDevEnvHookRevisionScopesToCommittedExactRunChanges(t *testing.T) {
 	root := newDevEnvTestRoot(t)
 	md := &run.Metadata{Project: "tele", ID: "fix-it"}
 	hook := filepath.Join(root, project.Dir("tele"), "hooks", devEnvDirRel, "10-env.sh")
-	writeFile(t, hook, "v1\n")
+	gittest.WriteFile(t, hook, "v1\n")
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "seed hooks")
 
@@ -445,7 +445,7 @@ func TestDevEnvHookRevisionScopesToCommittedExactRunChanges(t *testing.T) {
 
 	commit := func(path, body, message string) {
 		t.Helper()
-		writeFile(t, filepath.Join(root, path), body)
+		gittest.WriteFile(t, filepath.Join(root, path), body)
 		gittest.Run(t, root, "add", "-A")
 		gittest.Run(t, root, "commit", "-m", message)
 	}
@@ -723,10 +723,10 @@ fi
 printf 'setup:%s\n' >> %q
 printf 'GEN=%s\n'
 `, generation, receipt, generation)
-		writeFile(t, filepath.Join(setupDir, "10-env.sh"), body)
+		gittest.WriteFile(t, filepath.Join(setupDir, "10-env.sh"), body)
 	}
 	writeSetup("v1")
-	writeFile(t, filepath.Join(teardownDir, "10-clean.sh"), fmt.Sprintf(`#!/bin/sh
+	gittest.WriteFile(t, filepath.Join(teardownDir, "10-clean.sh"), fmt.Sprintf(`#!/bin/sh
 printf 'teardown:%%s\n' "$GEN" >> %q
 `, receipt))
 	if err := os.Chmod(filepath.Join(setupDir, "10-env.sh"), 0o755); err != nil {
@@ -797,7 +797,7 @@ func TestDevEnvSetupEnvAdoptsLegacyCacheWithoutOwnHookChange(t *testing.T) {
 	root := newDevEnvTestRoot(t)
 	projectID := "tele"
 	hookDir := filepath.Join(root, project.Dir(projectID), "hooks", devEnvDirRel)
-	writeFile(t, filepath.Join(hookDir, "10-must-not-run.sh"), "#!/bin/sh\nexit 9\n")
+	gittest.WriteFile(t, filepath.Join(hookDir, "10-must-not-run.sh"), "#!/bin/sh\nexit 9\n")
 	if err := os.Chmod(filepath.Join(hookDir, "10-must-not-run.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -825,7 +825,7 @@ func TestDevEnvSetupEnvMetadataErrorDoesNotRunTeardown(t *testing.T) {
 	projectID := "tele"
 	receipt := filepath.Join(t.TempDir(), "receipt")
 	teardown := filepath.Join(root, project.Dir(projectID), "hooks", devEnvTeardownDirRel, "10-clean.sh")
-	writeFile(t, teardown, "#!/bin/sh\ntouch "+receipt+"\n")
+	gittest.WriteFile(t, teardown, "#!/bin/sh\ntouch "+receipt+"\n")
 	if err := os.Chmod(teardown, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -855,7 +855,7 @@ func TestDevEnvInspectCacheFindsOwnRevisionAndKeepsNewRunWarm(t *testing.T) {
 	root := newDevEnvTestRoot(t)
 	projectID := "tele"
 	hook := filepath.Join(root, project.Dir(projectID), "hooks", devEnvDirRel, "10-env.sh")
-	writeFile(t, hook, "v1\n")
+	gittest.WriteFile(t, hook, "v1\n")
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "outside hook")
 
@@ -864,7 +864,7 @@ func TestDevEnvInspectCacheFindsOwnRevisionAndKeepsNewRunWarm(t *testing.T) {
 	if err := writeDevEnvCacheRevision(cachePath, map[string]string{"GEN": "warm"}, "tele/fix-it", devEnvNoHookRevision); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, hook, "v2\n")
+	gittest.WriteFile(t, hook, "v2\n")
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "own hook\n\nMoE-Project: tele\nMoE-Run: fix-it\n")
 
@@ -885,7 +885,7 @@ func TestDevEnvSetupEnvGitErrorPreservesCacheAndSkipsTeardown(t *testing.T) {
 	projectID := "tele"
 	receipt := filepath.Join(t.TempDir(), "receipt")
 	teardown := filepath.Join(root, project.Dir(projectID), "hooks", devEnvTeardownDirRel, "10-clean.sh")
-	writeFile(t, teardown, "#!/bin/sh\ntouch "+receipt+"\n")
+	gittest.WriteFile(t, teardown, "#!/bin/sh\ntouch "+receipt+"\n")
 	if err := os.Chmod(teardown, 0o755); err != nil {
 		t.Fatal(err)
 	}

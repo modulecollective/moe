@@ -18,7 +18,7 @@ func TestWorkflowCloseCommitFailureRetainsSourceAndEnvironment(t *testing.T) {
 			t.Setenv("MOE_HOME", root)
 			installCloseResourceHooks(t, root, "tele")
 			resources := allocateCloseResources(t, root, "tele", "finish")
-			allow := failCommits(t, root)
+			allow := gittest.FailCommits(t, root)
 			defer allow()
 			var log bytes.Buffer
 			if code := Run([]string{workflow, "close", "tele/finish"}, &log, &log); code == 0 {
@@ -44,7 +44,7 @@ func TestWorkflowCloseTeardownFailureKeepsTerminalTruthAndCache(t *testing.T) {
 				t.Fatal(err)
 			}
 			script := filepath.Join(root, "projects", "tele", "hooks", devEnvTeardownDirRel, "10-resources.sh")
-			writeFile(t, script, "#!/bin/sh\nexit 21\n")
+			gittest.WriteFile(t, script, "#!/bin/sh\nexit 21\n")
 			gittest.Run(t, root, "add", script)
 			gittest.Run(t, root, "commit", "-m", "test: fail resource teardown")
 			var log bytes.Buffer

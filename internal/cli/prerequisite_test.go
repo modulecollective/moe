@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
@@ -256,7 +257,7 @@ func TestResumedDesignKickoffCarriesTheSettledFiling(t *testing.T) {
 	root, md, _ := designFixture(t, "# Seed\n")
 	argv := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("MOE_TEST_ARGV", argv)
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 set -eu
 printf '%s\n' "$@" > "$MOE_TEST_ARGV"
 prompt=

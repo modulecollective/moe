@@ -75,8 +75,8 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 	gittest.Commit(t, root, "seed")
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	writeCanvas(t, root, "alpha", "fix-it", "design", "# design\n")
-	writeFile(t, root, "projects/alpha/chores/readme-refresh/chore.json", `{"trigger":"README.md"}`)
-	writeFile(t, root, "lore/widget-thing.md",
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/chores/readme-refresh/chore.json"), `{"trigger":"README.md"}`)
+	gittest.WriteFile(t, filepath.Join(root, "lore/widget-thing.md"),
 		"---\ntitle: Widgets jam on Tuesdays\napplies-when: a widget is involved\n---\n\n# Widgets\n\nbody.\n")
 	now := time.Now().UTC()
 	s := newTestServer(t, Options{

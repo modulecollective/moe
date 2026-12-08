@@ -86,8 +86,8 @@ func TestReconcileStampsWholeRebasedPR(t *testing.T) {
 
 	src := filepath.Join(f.root, project.SubmoduleDir(f.projectID))
 	gittest.Run(t, src, "switch", "-c", "topic")
-	writeFile(t, filepath.Join(src, "go.mod"), "module example.com/rebased\n")
-	writeFile(t, filepath.Join(src, "reverted"), "temporary\n")
+	gittest.WriteFile(t, filepath.Join(src, "go.mod"), "module example.com/rebased\n")
+	gittest.WriteFile(t, filepath.Join(src, "reverted"), "temporary\n")
 	gittest.Commit(t, src, "Change dependencies")
 	gittest.Run(t, src, "rm", "reverted")
 	head := gittest.WriteAndCommit(t, src, "README.md", "new README\n", "Update README")
@@ -155,9 +155,9 @@ func TestReconcilePRFilesAtLimit(t *testing.T) {
 		src := filepath.Join(f.root, project.SubmoduleDir(f.projectID))
 		gittest.Run(t, src, "switch", "-c", "topic")
 		for _, path := range paths {
-			writeFile(t, filepath.Join(src, path), "added by the PR\n")
+			gittest.WriteFile(t, filepath.Join(src, path), "added by the PR\n")
 		}
-		writeFile(t, filepath.Join(src, "reverted"), "temporary\n")
+		gittest.WriteFile(t, filepath.Join(src, "reverted"), "temporary\n")
 		gittest.Commit(t, src, "Add first 100 paths")
 		gittest.Run(t, src, "rm", "reverted")
 		head := gittest.WriteAndCommit(t, src, "file-101", "overflow\n", "Add last path")
@@ -338,8 +338,8 @@ func TestReconcilePRFilesDefersUntilVerified(t *testing.T) {
 			f.addChore("deps", "go.mod")
 			src := filepath.Join(f.root, project.SubmoduleDir(f.projectID))
 			base := gittest.HeadSHA(t, src)
-			writeFile(t, filepath.Join(src, "README.md"), "another changed path\n")
-			writeFile(t, filepath.Join(src, "go.mod"), "module example.com/wait\n")
+			gittest.WriteFile(t, filepath.Join(src, "README.md"), "another changed path\n")
+			gittest.WriteFile(t, filepath.Join(src, "go.mod"), "module example.com/wait\n")
 			head := gittest.Commit(t, src, "Change dependencies")
 			landing := head
 			switch tc.name {
@@ -348,7 +348,7 @@ func TestReconcilePRFilesDefersUntilVerified(t *testing.T) {
 			case "count mismatch":
 				head = gittest.WriteAndCommit(t, src, "third", "changed too\n", "Add third path")
 			case "broken definition":
-				writeFile(t, filepath.Join(f.root, chore.Dir(f.projectID, "deps"), "chore.json"), "{")
+				gittest.WriteFile(t, filepath.Join(f.root, chore.Dir(f.projectID, "deps"), "chore.json"), "{")
 			case "missing merge SHA":
 				landing = ""
 			}
@@ -366,8 +366,8 @@ func TestReconcilePRFilesDefersUntilVerified(t *testing.T) {
 			}
 
 			landing = gittest.HeadSHA(t, src)
-			writeFile(t, filepath.Join(spy.stateDir, urlKey(f.prURL)), mergedPRState(base, head, landing))
-			writeFile(t, filepath.Join(f.root, chore.Dir(f.projectID, "deps"), "chore.json"), "{\"trigger\":\"go.mod\"}\n")
+			gittest.WriteFile(t, filepath.Join(spy.stateDir, urlKey(f.prURL)), mergedPRState(base, head, landing))
+			gittest.WriteFile(t, filepath.Join(f.root, chore.Dir(f.projectID, "deps"), "chore.json"), "{\"trigger\":\"go.mod\"}\n")
 			spy.setPRFiles(t, f.prURL, prFileReply(2, "README.md", "go.mod"))
 			if moved, warning := f.reconcile(); moved != 1 || warning != "" {
 				t.Fatalf("retry = %d, warning %q, want one clean transition", moved, warning)

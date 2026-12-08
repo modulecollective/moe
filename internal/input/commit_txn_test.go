@@ -65,14 +65,14 @@ func stageUnrelatedInputWork(t *testing.T, root string) map[string]inputPathStat
 	sibling := "projects/moe/runs/destination/operator.txt"
 	tracked := []string{"other.txt", "deleted.txt", "mode.txt", sibling}
 	for _, rel := range tracked {
-		write(t, root, rel, "HEAD\n")
+		gittest.WriteFile(t, filepath.Join(root, rel), "HEAD\n")
 	}
 	gittest.Run(t, root, append([]string{"add", "--"}, tracked...)...)
 	gittest.Run(t, root, append([]string{"commit", "--only", "-m", "unrelated baseline", "--"}, tracked...)...)
 	for _, rel := range []string{"other.txt", "added.txt", sibling} {
-		write(t, root, rel, "index\n")
+		gittest.WriteFile(t, filepath.Join(root, rel), "index\n")
 		gittest.Run(t, root, "add", "--", rel)
-		write(t, root, rel, "working\n")
+		gittest.WriteFile(t, filepath.Join(root, rel), "working\n")
 	}
 	if err := os.Remove(filepath.Join(root, "deleted.txt")); err != nil {
 		t.Fatal(err)
@@ -300,14 +300,14 @@ func TestInputRefusesOperatorWorkOnTheRecord(t *testing.T) {
 			gittest.WriteAndCommit(t, root, "other.txt", "HEAD\n", "other work")
 			if tracked {
 				gittest.WriteAndCommit(t, root, rel, original, "HEAD input")
-				write(t, root, rel, original+"\n")
+				gittest.WriteFile(t, filepath.Join(root, rel), original+"\n")
 				gittest.Run(t, root, "add", "--", rel)
 				gittest.Run(t, root, "update-index", "--chmod=+x", "--", rel)
 			}
-			write(t, root, rel, original+"\n\n")
-			write(t, root, "other.txt", "staged\n")
+			gittest.WriteFile(t, filepath.Join(root, rel), original+"\n\n")
+			gittest.WriteFile(t, filepath.Join(root, "other.txt"), "staged\n")
 			gittest.Run(t, root, "add", "--", "other.txt")
-			write(t, root, "other.txt", "working\n")
+			gittest.WriteFile(t, filepath.Join(root, "other.txt"), "working\n")
 			before := readInputPath(t, root, rel)
 			other := readInputPath(t, root, "other.txt")
 			head := gittest.HeadSHA(t, root)
@@ -351,7 +351,7 @@ func TestInputIgnoredRecordPathStillCommits(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "destination")
 	rel := Path("moe", "destination")
-	write(t, root, ".git/info/exclude", rel+"\n")
+	gittest.WriteFile(t, filepath.Join(root, ".git/info/exclude"), rel+"\n")
 	head := gittest.HeadSHA(t, root)
 	if _, err := Add(root, "moe", "destination", "ignored input"); err != nil {
 		t.Fatal(err)
@@ -372,7 +372,7 @@ func TestInputRefusesUnmergedIndex(t *testing.T) {
 		t.Fatal("fixture did not conflict")
 	}
 	// Resolve the working bytes without resolving the index.
-	write(t, root, rel, "{\"notes\":[{\"id\":1,\"text\":\"working\"}]}\n")
+	gittest.WriteFile(t, filepath.Join(root, rel), "{\"notes\":[{\"id\":1,\"text\":\"working\"}]}\n")
 	before := readInputPath(t, root, rel)
 	if len(strings.Split(before.index, "\n")) != 3 {
 		t.Fatalf("fixture has no three-stage conflict: %q", before.index)

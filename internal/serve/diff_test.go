@@ -307,13 +307,13 @@ func TestDiffPageWholeFileQuery(t *testing.T) {
 func TestDiffPageBounds(t *testing.T) {
 	dir := gittest.Init(t)
 	gittest.Run(t, dir, "checkout", "-q", "-B", "main")
-	rundifftest.Write(t, dir, "keep.txt", "x\n")
+	gittest.WriteFile(t, filepath.Join(dir, "keep.txt"), "x\n")
 	gittest.Commit(t, dir, "base")
 	gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	gittest.Run(t, dir, "checkout", "-q", "-b", rundifftest.Branch)
-	rundifftest.Write(t, dir, "big.txt", strings.Repeat("row\n", rundiff.MaxRows+1))
+	gittest.WriteFile(t, filepath.Join(dir, "big.txt"), strings.Repeat("row\n", rundiff.MaxRows+1))
 	for i := range rundiff.MaxFiles {
-		rundifftest.Write(t, dir, fmt.Sprintf("many/f%03d.txt", i), "x\n")
+		gittest.WriteFile(t, filepath.Join(dir, fmt.Sprintf("many/f%03d.txt", i)), "x\n")
 	}
 	gittest.Commit(t, dir, "run")
 	s, _ := diffServerFor(t, rundiff.Source{Dir: dir, Branch: rundifftest.Branch, Default: "main"})
@@ -338,7 +338,7 @@ func TestDiffPageStates(t *testing.T) {
 	if _, err := input.AddWithOrigin(root, "alpha", "fix-it", "Why?", nil, codeAtFor(t, src, "code:mod.go:20")); err != nil {
 		t.Fatal(err)
 	}
-	rundifftest.Write(t, src.Dir, "mod.go", "dirty\n")
+	gittest.WriteFile(t, filepath.Join(src.Dir, "mod.go"), "dirty\n")
 	if page := getOK(t, s, diffPage); !strings.Contains(page, "Uncommitted changes in the working tree are not shown.") {
 		t.Error("a dirty tree is not named")
 	}
@@ -492,7 +492,7 @@ func TestDiffPagePlacesCodeComments(t *testing.T) {
 
 	// Two lines inserted at the top: both comments follow their quotes.
 	lines := append([]string{"// one", "// two"}, rundifftest.RunModLines()...)
-	rundifftest.Write(t, src.Dir, rundifftest.Modified, strings.Join(lines, "\n")+"\n")
+	gittest.WriteFile(t, filepath.Join(src.Dir, rundifftest.Modified), strings.Join(lines, "\n")+"\n")
 	gittest.Commit(t, src.Dir, "insert above")
 	page = getOK(t, s, diffPage)
 	for id, line := range map[int]int{1: 7, 2: 22} {
@@ -503,7 +503,7 @@ func TestDiffPagePlacesCodeComments(t *testing.T) {
 
 	// Line 20's text rewritten again: #2's quote is gone.
 	lines[21] = "\tcompletely different"
-	rundifftest.Write(t, src.Dir, rundifftest.Modified, strings.Join(lines, "\n")+"\n")
+	gittest.WriteFile(t, filepath.Join(src.Dir, rundifftest.Modified), strings.Join(lines, "\n")+"\n")
 	gittest.Commit(t, src.Dir, "rewrite")
 	page = getOK(t, s, diffPage)
 	if item := railItem(t, page, 2); !strings.Contains(item, row("n", 20)) || !strings.Contains(item, "is-changed") {
@@ -511,7 +511,7 @@ func TestDiffPagePlacesCodeComments(t *testing.T) {
 	}
 
 	// mod.go back to its base: out of the diff.
-	rundifftest.Write(t, src.Dir, rundifftest.Modified, strings.Join(rundifftest.ModLines(), "\n")+"\n")
+	gittest.WriteFile(t, filepath.Join(src.Dir, rundifftest.Modified), strings.Join(rundifftest.ModLines(), "\n")+"\n")
 	gittest.Commit(t, src.Dir, "revert")
 	page = getOK(t, s, diffPage)
 	away := page[strings.Index(page, "Not in the diff now"):]

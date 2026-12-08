@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -74,9 +75,9 @@ func TestImageBesideEachMarkdownFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			seedRun(t, root, "alpha", "fix-it", "sdlc")
-			writeFile(t, root, filepath.Join(tc.dir, tc.file), doc)
-			writeFile(t, root, filepath.Join(tc.dir, "pic.png"), string(pngBytes))
-			writeFile(t, root, filepath.Join(tc.dir, "draw.svg"), svgDoc)
+			gittest.WriteFile(t, filepath.Join(root, filepath.Join(tc.dir, tc.file)), doc)
+			gittest.WriteFile(t, filepath.Join(root, filepath.Join(tc.dir, "pic.png")), string(pngBytes))
+			gittest.WriteFile(t, filepath.Join(root, filepath.Join(tc.dir, "draw.svg")), svgDoc)
 			s := checkoutServer(t, root)
 
 			rr := get(t, s, tc.page)
@@ -103,11 +104,11 @@ func TestCanvasImageRefusals(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	design := run.DocDir("alpha", "fix-it", "design")
-	writeFile(t, root, filepath.Join(design, "content.md"), "# D\n")
-	writeFile(t, root, filepath.Join(design, "prompt-claude.md"), "prompt\n")
-	writeFile(t, root, filepath.Join(design, "thread-claude.jsonl"), "{}\n")
-	writeFile(t, root, filepath.Join(design, "ok.png"), string(pngBytes))
-	writeFile(t, root, filepath.Join(run.Dir("alpha", "fix-it"), "secret.png"), string(pngBytes))
+	gittest.WriteFile(t, filepath.Join(root, filepath.Join(design, "content.md")), "# D\n")
+	gittest.WriteFile(t, filepath.Join(root, filepath.Join(design, "prompt-claude.md")), "prompt\n")
+	gittest.WriteFile(t, filepath.Join(root, filepath.Join(design, "thread-claude.jsonl")), "{}\n")
+	gittest.WriteFile(t, filepath.Join(root, filepath.Join(design, "ok.png")), string(pngBytes))
+	gittest.WriteFile(t, filepath.Join(root, filepath.Join(run.Dir("alpha", "fix-it"), "secret.png")), string(pngBytes))
 	outside := filepath.Join(t.TempDir(), "outside.png")
 	if err := os.WriteFile(outside, pngBytes, 0o644); err != nil {
 		t.Fatal(err)
@@ -118,8 +119,8 @@ func TestCanvasImageRefusals(t *testing.T) {
 	// Directory form: content/ is the directory; an image beside content/
 	// is not beside any canvas.
 	build := run.DocDir("alpha", "fix-it", "build")
-	writeFile(t, root, filepath.Join(build, "content", "code.md"), "# C\n")
-	writeFile(t, root, filepath.Join(build, "beside.png"), string(pngBytes))
+	gittest.WriteFile(t, filepath.Join(root, filepath.Join(build, "content", "code.md")), "# C\n")
+	gittest.WriteFile(t, filepath.Join(root, filepath.Join(build, "beside.png")), string(pngBytes))
 
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",

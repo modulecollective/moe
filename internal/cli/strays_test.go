@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
@@ -274,7 +275,7 @@ func TestBuildLegitimateWritesLeaveNoStrays(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("MOE_TEST_TURN", turn)
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 set -eu
 prompt=
 next=0
@@ -311,9 +312,9 @@ func TestReviewStagePathsLeaveNoStrays(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := run.StatusPath("moe", "level-up")
-	writeFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(`{"status":"ready","serves":"level-up"}`))
-	writeFile(t, filepath.Join(root, status), "2026-12-07\n- Reviewed.\n")
-	writeFile(t, filepath.Join(root, "projects/moe/runs/level-up/notes.md"), "beside the status\n")
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "review")), reviewCanvas(`{"status":"ready","serves":"level-up"}`))
+	gittest.WriteFile(t, filepath.Join(root, status), "2026-12-07\n- Reviewed.\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/moe/runs/level-up/notes.md"), "beside the status\n")
 	var errb bytes.Buffer
 	s := &stageSession{root: root, projectID: "moe", runID: md.ID, docID: "review", md: md, agentName: "claude", stderr: &errb,
 		opts: stageSessionOpts{ExtraStagePaths: reviewStagePaths}}
@@ -385,8 +386,8 @@ func TestStagedStrayIsNotCommittedInPlace(t *testing.T) {
 	}
 	gittest.WriteAndCommit(t, root, "README.md", "# Bureaucracy\n", "readme")
 	writeStageCanvas(t, root, md, "design", "# Design\n\nbody\n")
-	writeFile(t, filepath.Join(root, "staged-new.md"), "new\n")
-	writeFile(t, filepath.Join(root, "README.md"), "# Bureaucracy\nedited\n")
+	gittest.WriteFile(t, filepath.Join(root, "staged-new.md"), "new\n")
+	gittest.WriteFile(t, filepath.Join(root, "README.md"), "# Bureaucracy\nedited\n")
 	gittest.Run(t, root, "add", "--", "staged-new.md", "README.md")
 	var errb bytes.Buffer
 	s := &stageSession{root: root, projectID: "tele", runID: md.ID, docID: "design", md: md, agentName: "claude", stderr: &errb,

@@ -34,7 +34,7 @@ func seedProjectWithSubmodule(t *testing.T, root, projectID string) {
 	gittest.Run(t, "", "init", "--bare", "-b", "main", origin)
 	seed := t.TempDir()
 	gittest.Run(t, "", "init", "-b", "main", seed)
-	writeFile(t, filepath.Join(seed, "README.md"), "seed\n")
+	gittest.WriteFile(t, filepath.Join(seed, "README.md"), "seed\n")
 	gittest.Run(t, seed, "add", "README.md")
 	gittest.Run(t, seed, "commit", "-m", "seed")
 	gittest.Run(t, seed, "remote", "add", "origin", origin)
@@ -43,7 +43,7 @@ func seedProjectWithSubmodule(t *testing.T, root, projectID string) {
 	subPath := filepath.Join("projects", projectID, "src")
 	gittest.Run(t, root, "-c", "protocol.file.allow=always",
 		"submodule", "add", "-b", "main", origin, subPath)
-	writeFile(t, filepath.Join(root, "projects", projectID, "project.json"),
+	gittest.WriteFile(t, filepath.Join(root, "projects", projectID, "project.json"),
 		`{"id":"`+projectID+`","submodule":"`+subPath+`","remote":"`+origin+`","default_branch":"main"}`+"\n")
 	// -A so bureaucracy.conf (markBureaucracy's marker) and any other
 	// pending state ride along — seedProject does the same so run.New's
@@ -80,7 +80,7 @@ func TestAttachRunWorkspaceFreshensCommitFreeBranch(t *testing.T) {
 			}
 
 			src := filepath.Join(root, "projects", "tele", "src")
-			writeFile(t, filepath.Join(src, "fresh.txt"), "fresh\n")
+			gittest.WriteFile(t, filepath.Join(src, "fresh.txt"), "fresh\n")
 			gittest.Run(t, src, "add", "fresh.txt")
 			gittest.Run(t, src, "commit", "-m", "advance main")
 
@@ -127,9 +127,9 @@ func TestAttachRunWorkspaceWarnsAndContinuesOnDirtyFreshen(t *testing.T) {
 	want := gittest.Output(t, workTree, "rev-parse", "HEAD")
 
 	src := filepath.Join(root, "projects", "tele", "src")
-	writeFile(t, filepath.Join(src, "README.md"), "upstream\n")
+	gittest.WriteFile(t, filepath.Join(src, "README.md"), "upstream\n")
 	gittest.Run(t, src, "commit", "-am", "advance main")
-	writeFile(t, filepath.Join(workTree, "README.md"), "local\n")
+	gittest.WriteFile(t, filepath.Join(workTree, "README.md"), "local\n")
 
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -388,7 +388,7 @@ func TestClaimedShellsRefuseStaleDevEnvHookRevision(t *testing.T) {
 				t.Fatal(err)
 			}
 			hook := filepath.Join(root, project.Dir("tele"), "hooks", devEnvDirRel, "10-env.sh")
-			writeFile(t, hook, "#!/bin/sh\nprintf 'GEN=v2\\n'\n")
+			gittest.WriteFile(t, hook, "#!/bin/sh\nprintf 'GEN=v2\\n'\n")
 			if err := os.Chmod(hook, 0o755); err != nil {
 				t.Fatal(err)
 			}

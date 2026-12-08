@@ -7,29 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/run"
 )
-
-// fakeClaudeOnPath writes an executable `claude` shell script into a
-// fresh dir and prepends it to PATH, so ExecuteOneShot's LookPath
-// resolves to it. Mirrors the codex package's fake-CLI idiom.
-func fakeClaudeOnPath(t *testing.T, script string) {
-	t.Helper()
-	binDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
 
 // TestExecuteOneShotDrainsAllProgress is the drain-before-Wait
 // regression: the fake CLI emits the system/init sid event plus a burst
@@ -48,7 +35,7 @@ func TestExecuteOneShotDrainsAllProgress(t *testing.T) {
 		`  printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"echo hi"}}]}}'` + "\n" +
 		"  i=$((i+1))\n" +
 		"done\n"
-	fakeClaudeOnPath(t, script)
+	agenttest.FakeOnPath(t, "claude", script)
 
 	// Stdout and Stderr must be distinct writers: the progress reader
 	// writes to Stdout while exec's stderr copier writes to Stderr, so
@@ -86,7 +73,7 @@ func TestExecuteOneShotDeadlineKillsProcessGroup(t *testing.T) {
 		"sleep 300 &\n" +
 		"echo $! > " + pidFile + "\n" +
 		"wait\n"
-	fakeClaudeOnPath(t, script)
+	agenttest.FakeOnPath(t, "claude", script)
 
 	start := time.Now()
 	_, err := Agent{}.ExecuteOneShot(agent.OneShotRequest{
@@ -112,43 +99,9 @@ func TestExecuteOneShotDeadlineKillsProcessGroup(t *testing.T) {
 		t.Errorf("TimeoutError.Timeout = %s, want the request's 500ms cap", toErr.Timeout)
 	}
 
-	pid := readPID(t, pidFile)
-	if !processGoneWithin(pid, 5*time.Second) {
+	pid := agenttest.ReadPID(t, pidFile)
+	if !agenttest.ProcessGoneWithin(pid, 5*time.Second) {
 		t.Errorf("grandchild pid %d survived the deadline — group kill missed it", pid)
-	}
-}
-
-// readPID reads a pid the fake CLI wrote to path, retrying briefly since
-// the shell writes it asynchronously after backgrounding the grandchild.
-func readPID(t *testing.T, path string) int {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		b, err := os.ReadFile(path)
-		if err == nil {
-			if pid, perr := strconv.Atoi(strings.TrimSpace(string(b))); perr == nil {
-				return pid
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("grandchild pid file never appeared: %v", err)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-// processGoneWithin polls kill(pid, 0) until it reports ESRCH (no such
-// process) or the deadline passes.
-func processGoneWithin(pid int, within time.Duration) bool {
-	deadline := time.Now().Add(within)
-	for {
-		if err := syscall.Kill(pid, 0); err == syscall.ESRCH {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }
 
@@ -173,7 +126,7 @@ func TestExecutorsMirrorActiveCwd(t *testing.T) {
 					t.Fatal("fixture must sort stale bucket before active bucket")
 				}
 				t.Setenv("MOE_TEST_SESSION_ID", sid)
-				fakeClaudeOnPath(t, `#!/bin/sh
+				agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 set -eu
 bucket=$(printf '%s' "$PWD" | sed 's|[/.]|-|g')
 printf '%s\n' 'new active turn' >> "$CLAUDE_CONFIG_DIR/projects/$bucket/$MOE_TEST_SESSION_ID.jsonl"

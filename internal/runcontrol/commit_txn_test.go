@@ -86,13 +86,13 @@ func TestControlCommitFailurePreservesOperatorWork(t *testing.T) {
 			rel := Path("moe", "r1")
 			original := readControlPath(t, root, rel).body
 			gittest.WriteAndCommit(t, root, "other.txt", "HEAD\n", "other work")
-			write(t, root, rel, string(original)+"\n")
+			gittest.WriteFile(t, filepath.Join(root, rel), string(original)+"\n")
 			gittest.Run(t, root, "add", "--", rel)
 			gittest.Run(t, root, "update-index", "--chmod=+x", "--", rel)
-			write(t, root, rel, string(original)+"\n\n")
-			write(t, root, "other.txt", "staged\n")
+			gittest.WriteFile(t, filepath.Join(root, rel), string(original)+"\n\n")
+			gittest.WriteFile(t, filepath.Join(root, "other.txt"), "staged\n")
 			gittest.Run(t, root, "add", "--", "other.txt")
-			write(t, root, "other.txt", "working\n")
+			gittest.WriteFile(t, filepath.Join(root, "other.txt"), "working\n")
 			before := readControlPath(t, root, rel)
 			other := readControlPath(t, root, "other.txt")
 			beforeHead := head(t, root)
@@ -150,7 +150,7 @@ func TestControlCommitFailurePreservesAbsentIndexEntry(t *testing.T) {
 			root := seedRoot(t)
 			rel := Path("moe", "r1")
 			if state != "new" {
-				write(t, root, rel, "{\"requests\":[]}\n\n")
+				gittest.WriteFile(t, filepath.Join(root, rel), "{\"requests\":[]}\n\n")
 			}
 			if state == "staged deletion" {
 				gittest.Run(t, root, "add", "--", rel)
@@ -190,7 +190,7 @@ func TestControlCommitFailureSnapshotsUnderLock(t *testing.T) {
 		gittest.Run(t, root, "add", "--", rel)
 		gittest.Run(t, root, "update-index", "--chmod=+x", "--", rel)
 		b := readControlPath(t, root, rel).body
-		write(t, root, rel, string(b)+"\n")
+		gittest.WriteFile(t, filepath.Join(root, rel), string(b)+"\n")
 		before = readControlPath(t, root, rel)
 	}
 	t.Cleanup(func() { testLocked = nil })
@@ -207,8 +207,8 @@ func TestControlCommitFailureSnapshotsUnderLock(t *testing.T) {
 func TestControlStagingFailureRestores(t *testing.T) {
 	root := seedRoot(t)
 	rel := Path("moe", "r1")
-	write(t, root, rel, "{\"requests\":[]}\n\n")
-	write(t, root, ".git/info/exclude", rel+"\n")
+	gittest.WriteFile(t, filepath.Join(root, rel), "{\"requests\":[]}\n\n")
+	gittest.WriteFile(t, filepath.Join(root, ".git/info/exclude"), rel+"\n")
 	before := readControlPath(t, root, rel)
 	beforeHead := head(t, root)
 	_, err := Submit(root, "moe", "r1", Request{ID: "new", Kind: KindPause})
@@ -232,7 +232,7 @@ func TestControlRefusesUnmergedIndex(t *testing.T) {
 	if err := git.Run(root, "merge", "other"); err == nil {
 		t.Fatal("fixture did not conflict")
 	}
-	write(t, root, rel, "{\"revision\":3,\"requests\":[]}\n")
+	gittest.WriteFile(t, filepath.Join(root, rel), "{\"revision\":3,\"requests\":[]}\n")
 	before := readControlPath(t, root, rel)
 	if len(strings.Split(before.index, "\n")) != 3 {
 		t.Fatalf("fixture has no three-stage conflict: %q", before.index)
@@ -251,7 +251,7 @@ func TestControlRefusesUnmergedIndex(t *testing.T) {
 func TestControlIndexReadFailureRefusesBeforeWrite(t *testing.T) {
 	root := seedRoot(t)
 	rel := Path("moe", "r1")
-	write(t, root, rel, "{\"requests\":[]}\n\n")
+	gittest.WriteFile(t, filepath.Join(root, rel), "{\"requests\":[]}\n\n")
 	before := readControlPath(t, root, rel)
 	beforeHead := head(t, root)
 	if err := os.Rename(filepath.Join(root, ".git/index"), filepath.Join(root, ".git/index.saved")); err != nil {
@@ -283,7 +283,7 @@ func TestControlCommitFailureReportsRestorationFailures(t *testing.T) {
 			submit(t, root, Request{ID: "f1", Kind: KindFinish})
 			rel := Path("moe", "r1")
 			b := readControlPath(t, root, rel).body
-			write(t, root, rel, string(b)+"\n")
+			gittest.WriteFile(t, filepath.Join(root, rel), string(b)+"\n")
 			gittest.Run(t, root, "add", "--", rel)
 			before := readControlPath(t, root, rel)
 			beforeHead := head(t, root)

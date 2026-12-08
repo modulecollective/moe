@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 // TestFollowupClaimSlugsGenericRule: a past-tense filing claim with a
@@ -43,9 +44,9 @@ func TestFollowupClaimSlugsGenericRule(t *testing.T) {
 // is one; only a slug found nowhere is reported.
 func TestUnverifiedFollowupClaims(t *testing.T) {
 	root := newTestBureaucracy(t)
-	seedRun(t, root, "moe", "existing-run-2026-07-18", "sdlc", run.StatusClosed, time.Now().Local(), nil)
-	seedRun(t, root, "moe", "opened-idea", "idea", run.StatusInProgress, time.Now().Local(), nil)
-	seedRun(t, root, "moe", "the-run", "sdlc", run.StatusInProgress, time.Now().Local(), map[string]string{
+	trailerstest.WriteRun(t, root, "moe", "existing-run-2026-07-18", "sdlc", run.StatusClosed, time.Now().Local(), nil)
+	trailerstest.WriteRun(t, root, "moe", "opened-idea", "idea", run.StatusInProgress, time.Now().Local(), nil)
+	trailerstest.WriteRun(t, root, "moe", "the-run", "sdlc", run.StatusInProgress, time.Now().Local(), map[string]string{
 		"design": "# Design\n\nFiled as followup `never-filed-thing`.\n" +
 			"Filed as followup `opened-idea`.\n" +
 			"Filed as followup `existing-run`.\n",
@@ -70,7 +71,7 @@ func TestUnverifiedFollowupClaims(t *testing.T) {
 // goes to stderr rather than becoming an error.
 func TestWarnUnverifiedFollowupClaimsIsAdvisory(t *testing.T) {
 	root := newTestBureaucracy(t)
-	seedRun(t, root, "moe", "the-run", "sdlc", run.StatusInProgress, time.Now().Local(), map[string]string{
+	trailerstest.WriteRun(t, root, "moe", "the-run", "sdlc", run.StatusInProgress, time.Now().Local(), map[string]string{
 		"design": "# Design\n\nFiled as followup `never-filed-thing`.\n",
 	})
 

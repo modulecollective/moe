@@ -42,7 +42,7 @@ func ownedEnvFixture(t *testing.T) (*runowner.Handle, *run.Metadata, string) {
 	}
 	r.Close()
 	parent := t.TempDir()
-	writeFile(t, filepath.Join(parent, "sibling"), "outer resource must survive\n")
+	gittest.WriteFile(t, filepath.Join(parent, "sibling"), "outer resource must survive\n")
 	t.Setenv("TEST_OWNED_PARENT", parent)
 	t.Setenv("OWNED_ROOT", filepath.Join(parent, "sibling"))
 	t.Setenv("MOE_HOME", filepath.Join(parent, "sibling"))
@@ -317,7 +317,7 @@ func TestOwnedDevEnvFailedTeardownBlocksSetupAndRetriesSavedSnapshot(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(parent, "fail"), "fail after partial cleanup")
+	gittest.WriteFile(t, filepath.Join(parent, "fail"), "fail after partial cleanup")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := devEnvTeardownOwned(ctx, h, md, "refresh", false, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "exited 13") {

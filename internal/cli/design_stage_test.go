@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -21,7 +22,7 @@ func designFixture(t *testing.T, seed string) (string, *run.Metadata, string) {
 	t.Setenv("NO_COLOR", "1")
 	stubEditor(t)
 	suppressNextStagePrompt(t)
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 set -eu
 prompt=
 next=0
@@ -149,7 +150,7 @@ func TestDesignPreparationDoesNotCountAsOutput(t *testing.T) {
 func TestDesignResetThenRestoreIsNotNewConclusion(t *testing.T) {
 	root, _, _ := designFixture(t, readyDesign)
 	original := filepath.Join(t.TempDir(), "original.md")
-	writeFile(t, original, readyDesign)
+	gittest.WriteFile(t, original, readyDesign)
 	t.Setenv("MOE_TEST_DESIGN_ORIGINAL", original)
 	if code, out := designTurn(t, "restamp"); code == 0 || !strings.Contains(out, "unchanged") {
 		t.Fatalf("restoring old bytes counted as new conclusion: exit %d %s", code, out)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/modulecollective/moe/internal/dash"
@@ -183,7 +184,7 @@ func TestEditCaptureWritesIntentCanvas(t *testing.T) {
 		"MoE-Workflow: intent",
 		"MoE-Document: intent",
 	} {
-		if !contains(msg, want) {
+		if !strings.Contains(msg, want) {
 			t.Errorf("commit message missing %q\n%s", want, msg)
 		}
 	}
@@ -210,7 +211,7 @@ func TestCloseCaptureClosesIntent(t *testing.T) {
 		"Close intent alpha/ship-faster",
 		"MoE-Workflow: intent",
 	} {
-		if !contains(msg, want) {
+		if !strings.Contains(msg, want) {
 			t.Errorf("commit message missing %q\n%s", want, msg)
 		}
 	}
@@ -229,15 +230,6 @@ func TestCaptureHelpersRefuseTerminalIntent(t *testing.T) {
 	if err := CloseCapture(root, "alpha", "ship-faster"); !errors.Is(err, ErrNotCapture) {
 		t.Errorf("CloseCapture: want ErrNotCapture, got %v", err)
 	}
-}
-
-func contains(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
 }
 
 // CloseCapture is intent-only now: a staged run closes through its

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 )
 
@@ -306,7 +307,7 @@ func TestExecuteSeedsTrustBeforeLaunch(t *testing.T) {
 	body := configWith(map[string]map[string]any{root: {"hasTrustDialogAccepted": true}}, nil)
 	path := writeClaudeConfig(t, body)
 	snap := filepath.Join(t.TempDir(), "at-launch.json")
-	fakeClaudeOnPath(t, "#!/bin/sh\ncp \"$CLAUDE_CONFIG_DIR/.claude.json\" "+snap+"\n")
+	agenttest.FakeOnPath(t, "claude", "#!/bin/sh\ncp \"$CLAUDE_CONFIG_DIR/.claude.json\" "+snap+"\n")
 
 	if _, err := (Agent{}).ExecuteOneShot(agent.OneShotRequest{
 		Root: root, ClonePath: "/clone/run", Stdout: io.Discard, Stderr: io.Discard,

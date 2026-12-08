@@ -226,7 +226,7 @@ func TestDocketGateParkHoldsUntilANote(t *testing.T) {
 				var paths []string
 				for _, name := range []string{"code.md", "test.md"} {
 					p := filepath.Join(root, run.ContentFilePath("moe", "parked", "build", name))
-					writeFile(t, p, "# Build\n\n## Gate\n\n```json\n{\"status\":\"blocked\"}\n```\n\n## Notes\n\nStill failing.\n")
+					gittest.WriteFile(t, p, "# Build\n\n## Gate\n\n```json\n{\"status\":\"blocked\"}\n```\n\n## Notes\n\nStill failing.\n")
 					paths = append(paths, p)
 				}
 				msg := "x\n\n" + trailers.Block{Run: "parked", Project: "moe", Workflow: "sdlc", Document: "build", Kind: trailers.KindTurn}.String()
@@ -282,7 +282,7 @@ func TestDocketGateParkReleaseFollowsJournalOrder(t *testing.T) {
 				note()
 			}
 			p := filepath.Join(root, run.ContentPath("moe", "parked", "design"))
-			writeFile(t, p, blockedDesignGate("Waiting."))
+			gittest.WriteFile(t, p, blockedDesignGate("Waiting."))
 			msg := "x\n\n" + trailers.Block{Run: "parked", Project: "moe", Workflow: "sdlc", Document: "design",
 				Kind: trailers.KindTurn, Consent: tc.consent}.String()
 			atTime(t, at, func() {

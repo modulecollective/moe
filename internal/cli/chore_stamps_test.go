@@ -14,8 +14,8 @@ import (
 func addTriggerChore(t *testing.T, root, projectID, name, trigger string) {
 	t.Helper()
 	rel := chore.Dir(projectID, name)
-	writeFile(t, filepath.Join(root, rel, "chore.json"), fmt.Sprintf("{\"trigger\":%q}\n", trigger))
-	writeFile(t, filepath.Join(root, rel, "prompt.md"), "# Chore\n")
+	gittest.WriteFile(t, filepath.Join(root, rel, "chore.json"), fmt.Sprintf("{\"trigger\":%q}\n", trigger))
+	gittest.WriteFile(t, filepath.Join(root, rel, "prompt.md"), "# Chore\n")
 	gittest.Run(t, root, "add", "--", rel)
 	gittest.Run(t, root, "commit", "-m", "Define "+name)
 }
@@ -57,7 +57,7 @@ func TestPushMergeStampsLiteralChorePaths(t *testing.T) {
 	gittest.Run(t, f.clonePath, "update-index", "--cacheinfo", "160000", nextPointer, "deps/lib")
 	paths := []string{"résumé.txt", " padded.txt ", "line\nbreak.txt"}
 	for _, path := range paths {
-		writeFile(t, filepath.Join(f.clonePath, path), "changed\n")
+		gittest.WriteFile(t, filepath.Join(f.clonePath, path), "changed\n")
 	}
 	gittest.Run(t, f.clonePath, append([]string{"add", "--"}, paths...)...)
 	gittest.Run(t, f.clonePath, "commit", "-m", "Change literal paths and the library pointer")

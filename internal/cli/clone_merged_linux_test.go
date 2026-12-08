@@ -26,7 +26,7 @@ func TestCloneGCTerminalDiscardsLocalContents(t *testing.T) {
 				switch kind {
 				case "tracked", "stash", "history":
 					gittest.WriteAndCommit(t, path, "tracked", "unique local commit\n", "local history")
-					writeFile(t, filepath.Join(path, "tracked"), "uncommitted local edits\n")
+					gittest.WriteFile(t, filepath.Join(path, "tracked"), "uncommitted local edits\n")
 					if kind == "stash" {
 						gittest.Run(t, path, "stash", "push")
 					}
@@ -34,9 +34,9 @@ func TestCloneGCTerminalDiscardsLocalContents(t *testing.T) {
 						gittest.Run(t, path, "reset", "--hard", "origin/main")
 					}
 				case "untracked", "ignored", "dangling":
-					writeFile(t, filepath.Join(path, "output"), "local output\n")
+					gittest.WriteFile(t, filepath.Join(path, "output"), "local output\n")
 					if kind == "ignored" {
-						writeFile(t, filepath.Join(path, ".git", "info", "exclude"), "output\n")
+						gittest.WriteFile(t, filepath.Join(path, ".git", "info", "exclude"), "output\n")
 					}
 					if kind == "dangling" {
 						gittest.Run(t, path, "hash-object", "-w", "output")
@@ -141,7 +141,7 @@ func TestCloneGCDisposesLargeTreeWithoutInventory(t *testing.T) {
 			}
 			// Pause the transaction through a retryable hook failure so the watch
 			// can distinguish inventory from the actual deletion.
-			writeFile(t, script, strings.Replace(string(body), "set -eu\n", `set -eu
+			gittest.WriteFile(t, script, strings.Replace(string(body), "set -eu\n", `set -eu
 if [ ! -e "$TEST_CLOSE_PARENT/entered" ]; then
   touch "$TEST_CLOSE_PARENT/entered"
   exit 19
@@ -249,7 +249,7 @@ func TestCloneGCTerminalStillRequiresAuthorityAndConfinement(t *testing.T) {
 				gittest.Run(t, root, "update-ref", "refs/heads/session/tele/finish/old/claude", "HEAD")
 				want = "lifecycle_evidence_missing"
 			case "pending-close":
-				writeFile(t, filepath.Join(root, ".moe", "session-closes", "tele", "finish", "old.json"), "{}")
+				gittest.WriteFile(t, filepath.Join(root, ".moe", "session-closes", "tele", "finish", "old.json"), "{}")
 				want = "lifecycle_evidence_missing"
 			case "owner":
 				h, err := runowner.Acquire(root, "tele", "finish")
@@ -267,7 +267,7 @@ func TestCloneGCTerminalStillRequiresAuthorityAndConfinement(t *testing.T) {
 				if err := os.Rename(path, path+"-original"); err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, filepath.Join(path, "replacement"), "survives")
+				gittest.WriteFile(t, filepath.Join(path, "replacement"), "survives")
 				want = "generation_evidence_invalid"
 			case "shell":
 				h, err := runowner.Acquire(root, "tele", "finish")
@@ -280,7 +280,7 @@ func TestCloneGCTerminalStillRequiresAuthorityAndConfinement(t *testing.T) {
 				}
 				id := strings.Repeat("e", 32)
 				body := `{"version":1,"generation":"` + r.Identity.Generation + `","id":"` + id + `","shell":"/bin/sh"}`
-				writeFile(t, filepath.Join(r.Receipt(), "shells", id, "start.json"), body)
+				gittest.WriteFile(t, filepath.Join(r.Receipt(), "shells", id, "start.json"), body)
 				if err := os.Chmod(filepath.Join(r.Receipt(), "shells"), 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -331,7 +331,7 @@ func TestMergedTerminalCleanupDisposesHookOutput(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			writeFile(t, script, string(body)+"printf 'disposable hook output\\n' > \"$MOE_SANDBOX/after-hook\"\n")
+			gittest.WriteFile(t, script, string(body)+"printf 'disposable hook output\\n' > \"$MOE_SANDBOX/after-hook\"\n")
 			gittest.Run(t, root, "add", script)
 			gittest.Commit(t, root, "teardown emits disposable output")
 			resources := allocateCloseResources(t, root, p, id)
@@ -343,7 +343,7 @@ func TestMergedTerminalCleanupDisposesHookOutput(t *testing.T) {
 			} else {
 				// Reconciliation receives merge truth from GitHub; local leftovers have
 				// not necessarily been fetched into canonical source storage.
-				writeFile(t, filepath.Join(resources.clone, "local-notes"), "disposable")
+				gittest.WriteFile(t, filepath.Join(resources.clone, "local-notes"), "disposable")
 				fakeGh(t, map[string]string{sf.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`})
 				var out, errb strings.Builder
 				moved, err := reconcilePushedRuns(root, "", reconcileVia{}, &out, &errb)
@@ -383,11 +383,11 @@ func TestMergedTerminalTeardownFailureCanRetryGC(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			writeFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\nif [ -f \"$TEST_CLOSE_PARENT/fail\" ]; then exit 21; fi\n", 1))
+			gittest.WriteFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\nif [ -f \"$TEST_CLOSE_PARENT/fail\" ]; then exit 21; fi\n", 1))
 			gittest.Run(t, root, "add", script)
 			gittest.Commit(t, root, "retryable teardown failure")
 			resources := allocateCloseResources(t, root, p, id)
-			writeFile(t, filepath.Join(parent, "fail"), "fail")
+			gittest.WriteFile(t, filepath.Join(parent, "fail"), "fail")
 			if pf != nil {
 				var log strings.Builder
 				code := Run([]string{"sdlc", "push", p + "/" + id}, &log, &log)

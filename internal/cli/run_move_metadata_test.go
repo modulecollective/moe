@@ -155,9 +155,9 @@ func TestRunMovePreservesLocalDraftsAndRecoversSourceCleanup(t *testing.T) {
 	}
 	source, destination := filepath.Join(root, run.Dir("tele", "portable")), filepath.Join(root, run.Dir("beta", "portable"))
 	exclude := gittest.Output(t, root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
-	writeFile(t, exclude, "draft.md\n")
+	gittest.WriteFile(t, exclude, "draft.md\n")
 	draft := filepath.Join(source, "documents", "design", "draft.md")
-	writeFile(t, draft, "Ignored local draft.\n")
+	gittest.WriteFile(t, draft, "Ignored local draft.\n")
 	if status, err := git.Status(root); err != nil || len(status) != 0 {
 		t.Fatalf("draft should be hidden from Git status: %+v %v", status, err)
 	}
@@ -193,7 +193,7 @@ func TestRunMovePreservesLocalDraftsAndRecoversSourceCleanup(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(draft), 0755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, draft, "Created after the move.\n")
+	gittest.WriteFile(t, draft, "Created after the move.\n")
 	recovered, err := tool.Recover(t.Context(), a, origin)
 	if err != nil || recovered != result {
 		t.Fatalf("recover beside later draft: %+v %v", recovered, err)
@@ -383,18 +383,18 @@ func TestRunMovePreservesTrackedExecutableIgnoredAndSymlink(t *testing.T) {
 				abs := filepath.Join(root, src, path)
 				switch path {
 				case executable:
-					writeFile(t, abs, "#!/bin/sh\nexit 0\n")
+					gittest.WriteFile(t, abs, "#!/bin/sh\nexit 0\n")
 					if err := os.Chmod(abs, 0755); err != nil {
 						t.Fatal(err)
 					}
 				case ignored:
-					writeFile(t, abs, "tracked but ignored\n")
+					gittest.WriteFile(t, abs, "tracked but ignored\n")
 				case link:
 					if err := os.Symlink(ignored, abs); err != nil {
 						t.Fatal(err)
 					}
 				case rules:
-					writeFile(t, abs, ignored+"\nrun.json\n")
+					gittest.WriteFile(t, abs, ignored+"\nrun.json\n")
 				}
 			}
 			if tc.caller == "lost acknowledgement" {

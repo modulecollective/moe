@@ -23,7 +23,7 @@ func uncertainGCClaim(t *testing.T, s *session.Session, kind string) {
 	path := session.ClaimPath(s.Root, s.Project, s.Run, s.Doc)
 	switch kind {
 	case "malformed":
-		writeFile(t, path, `{"branch":`)
+		gittest.WriteFile(t, path, `{"branch":`)
 	case "unreadable":
 		if os.Geteuid() == 0 {
 			t.Skip("requires non-root permission checks")
@@ -84,7 +84,7 @@ func assertGCSessionRetained(t *testing.T, s *session.Session) func() {
 		t.Fatal(err)
 	}
 	if s.WorktreePath != "" {
-		writeFile(t, filepath.Join(s.WorktreePath, "uncommitted-sentinel"), "keep this work\n")
+		gittest.WriteFile(t, filepath.Join(s.WorktreePath, "uncommitted-sentinel"), "keep this work\n")
 	}
 	return func() {
 		t.Helper()
@@ -217,7 +217,7 @@ func TestHeartbeatGCHoldsUncertainClaims(t *testing.T) {
 				root := parallelQuietFixture(t)
 				groomFixture(t, root, "fix-a")
 				g := newHeartbeatGate(root)
-				seedRun(t, root, "moe", "finished", "sdlc", run.StatusClosed, time.Now(), nil)
+				trailerstest.WriteRun(t, root, "moe", "finished", "sdlc", run.StatusClosed, time.Now(), nil)
 				s := &session.Session{Root: root, Project: "moe", Run: "finished", Doc: "design", Branch: session.BranchName("moe", "finished", "design")}
 				if registered {
 					var err error

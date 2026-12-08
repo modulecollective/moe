@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 )
 
 const conversationFixture = `{"type":"system","subtype":"init","session_id":"native-session","model":"observed-model"}
@@ -40,7 +41,7 @@ func TestConversationNativeStreamRetainsOriginalsAndUsesNamedPolicy(t *testing.T
 	t.Setenv("MOE_CONVERSATION_TEST_DIR", dir)
 	t.Setenv("ANTHROPIC_API_KEY", "must-not-reach-child")
 	script := "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$@\" > \"$MOE_CONVERSATION_TEST_DIR/argv\"\ncat > \"$MOE_CONVERSATION_TEST_DIR/prompt\"\n[ -z \"${ANTHROPIC_API_KEY:-}\" ]\ncat <<'EVENTS'\n" + conversationFixture + "EVENTS\n"
-	fakeClaudeOnPath(t, script)
+	agenttest.FakeOnPath(t, "claude", script)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var events []agent.ConversationEvent
@@ -107,7 +108,7 @@ func TestConversationFailureKeepsPartialAndNeverClaimsCompletion(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fakeClaudeOnPath(t, "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+tc.body+"EVENTS\nexit "+tc.exit+"\n")
+			agenttest.FakeOnPath(t, "claude", "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+tc.body+"EVENTS\nexit "+tc.exit+"\n")
 			var events []agent.ConversationEvent
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -149,7 +150,7 @@ func TestConversationNativeTextCompletion(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fakeClaudeOnPath(t, "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+messageStart+tc.body+"EVENTS\n")
+			agenttest.FakeOnPath(t, "claude", "#!/bin/sh\ncat >/dev/null\ncat <<'EVENTS'\n"+messageStart+tc.body+"EVENTS\n")
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			var gotText []string
@@ -214,7 +215,7 @@ func BenchmarkClaudeConversationStreamConsume(b *testing.B) {
 }
 
 func TestConversationNativeCannotOutrunRefusedIdentityCheckpoint(t *testing.T) {
-	fakeClaudeOnPath(t, "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"native-session\"}'\nread unused\n")
+	agenttest.FakeOnPath(t, "claude", "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"native-session\"}'\nread unused\n")
 	refused := errors.New("checkpoint refused")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

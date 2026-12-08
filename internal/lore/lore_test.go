@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/modulecollective/moe/internal/git/gittest"
 )
 
 func TestLoreReferenceSectionEmptyWithoutDir(t *testing.T) {
@@ -15,7 +17,7 @@ func TestLoreReferenceSectionEmptyWithoutDir(t *testing.T) {
 
 func TestLoreReferenceSectionEmptyDir(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "lore", ".gitkeep"), "")
+	gittest.WriteFile(t, filepath.Join(root, "lore", ".gitkeep"), "")
 	if got := ReferenceSectionAt(root); got != "" {
 		t.Errorf("expected empty for lore dir with no .md entries, got %q", got)
 	}
@@ -23,9 +25,9 @@ func TestLoreReferenceSectionEmptyDir(t *testing.T) {
 
 func TestLoreReferenceSectionRendersEntries(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "lore", "compose-tailscale.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", "compose-tailscale.md"),
 		"---\ntitle: Reaching compose ports\napplies-when: fly + compose + tailscale\n---\n\nbody\n")
-	writeFile(t, filepath.Join(root, "lore", "codex-sandbox.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", "codex-sandbox.md"),
 		"---\ntitle: Interactive codex blocks .git/\napplies-when: codex under a submodule\n---\n\nbody\n")
 	got := ReferenceSectionAt(root)
 	for _, want := range []string{
@@ -55,11 +57,11 @@ func TestLoreReferenceSectionRendersEntries(t *testing.T) {
 // filesystems whose ReadDir ordering may vary).
 func TestLoreReferenceSectionOrderingByFilename(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "lore", "zeta.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", "zeta.md"),
 		"---\ntitle: Zeta\napplies-when: z\n---\n")
-	writeFile(t, filepath.Join(root, "lore", "alpha.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", "alpha.md"),
 		"---\ntitle: Alpha\napplies-when: a\n---\n")
-	writeFile(t, filepath.Join(root, "lore", "mid.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", "mid.md"),
 		"---\ntitle: Mid\napplies-when: m\n---\n")
 	got := ReferenceSectionAt(root)
 	ai := strings.Index(got, "alpha.md")
@@ -78,9 +80,9 @@ func TestLoreReferenceSectionOrderingByFilename(t *testing.T) {
 // stage prompt.
 func TestLoreReferenceSectionFallsBackForMissingFrontmatter(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "lore", "no-frontmatter.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", "no-frontmatter.md"),
 		"# Plain markdown, no frontmatter at all\n\nbody\n")
-	writeFile(t, filepath.Join(root, "lore", "title-only.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", "title-only.md"),
 		"---\ntitle: Just A Title\n---\n\nbody\n")
 	got := ReferenceSectionAt(root)
 	for _, want := range []string{
@@ -100,11 +102,11 @@ func TestLoreReferenceSectionFallsBackForMissingFrontmatter(t *testing.T) {
 // therefore the tempdir path).
 func TestLoreReferenceSectionSkipsHiddenAndDraftFiles(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "lore", ".hidden.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", ".hidden.md"),
 		"---\ntitle: SENTINEL-hidden-title\napplies-when: never\n---\n")
-	writeFile(t, filepath.Join(root, "lore", "_draft.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", "_draft.md"),
 		"---\ntitle: SENTINEL-draft-title\napplies-when: never\n---\n")
-	writeFile(t, filepath.Join(root, "lore", "real.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", "real.md"),
 		"---\ntitle: Real Entry\napplies-when: always\n---\n")
 	got := ReferenceSectionAt(root)
 	if !strings.Contains(got, "Real Entry") {
@@ -127,7 +129,7 @@ func TestLoreReferenceSectionSkipsHiddenAndDraftFiles(t *testing.T) {
 // safety.
 func TestLoreReferenceSectionStripsQuotes(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "lore", "quoted.md"),
+	gittest.WriteFile(t, filepath.Join(root, "lore", "quoted.md"),
 		"---\ntitle: 'Quoted Title'\n---\n")
 	got := ReferenceSectionAt(root)
 	if !strings.Contains(got, "Quoted Title") || strings.Contains(got, "'Quoted Title'") {
@@ -140,7 +142,7 @@ func TestLoreReferenceSectionStripsQuotes(t *testing.T) {
 // about to rewrite the entry doesn't take the partial map for the whole.
 func TestFrontmatterReportsOverlongLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "entry.md")
-	writeFile(t, path, "---\ntitle: \"t\"\nnote: \""+strings.Repeat("x", 70<<10)+"\"\ndiscovered-in: \"p/runs/r\"\n---\nbody\n")
+	gittest.WriteFile(t, path, "---\ntitle: \"t\"\nnote: \""+strings.Repeat("x", 70<<10)+"\"\ndiscovered-in: \"p/runs/r\"\n---\nbody\n")
 	fm, err := Frontmatter(path)
 	if err == nil || !strings.Contains(err.Error(), "token too long") {
 		t.Fatalf("err = %v, want the overlong line reported", err)

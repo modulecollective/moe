@@ -1,10 +1,12 @@
 package twin
 
 import (
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/modulecollective/moe/internal/git/gittest"
 )
 
 func TestRenderFindingsGroupsByCategory(t *testing.T) {
@@ -42,11 +44,11 @@ func TestRenderFindingsEmptyReturnsEmpty(t *testing.T) {
 // a no-op.
 func TestScanGlossaryOrphans(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "vision.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "vision.md"),
 		"# Vision\n\nThe sandbox worktree is per-run.\n")
-	writeFile(t, filepath.Join(dir, "architecture.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "architecture.md"),
 		"# Architecture\n\nThe wiki engine has two modes.\n")
-	writeFile(t, filepath.Join(dir, "glossary.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "glossary.md"),
 		"# Glossary\n\n"+
 			"### Sandbox worktree\n\nPer-run working tree of the target submodule.\n\n"+
 			"### Wiki engine\n\nGeneric engine backing kb and twin.\n\n"+
@@ -56,7 +58,7 @@ func TestScanGlossaryOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := f.GlossaryOrphans, []string{"Phantom term"}; !equalStrings(got, want) {
+	if got, want := f.GlossaryOrphans, []string{"Phantom term"}; !slices.Equal(got, want) {
 		t.Errorf("GlossaryOrphans: got %v want %v", got, want)
 	}
 }
@@ -66,8 +68,8 @@ func TestScanGlossaryOrphans(t *testing.T) {
 // initial stub is just `# Glossary\n` until the agent populates it.
 func TestScanGlossaryOrphansEmptyGlossary(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "vision.md"), "# Vision\n\nbody\n")
-	writeFile(t, filepath.Join(dir, "glossary.md"), "# Glossary\n\n")
+	gittest.WriteFile(t, filepath.Join(dir, "vision.md"), "# Vision\n\nbody\n")
+	gittest.WriteFile(t, filepath.Join(dir, "glossary.md"), "# Glossary\n\n")
 	stubMissing(t, dir)
 	f, err := Scan(dir)
 	if err != nil {
@@ -98,7 +100,7 @@ func TestRenderFindingsIncludesGlossaryOrphans(t *testing.T) {
 // known-issues block doesn't render at all.
 func TestScanIgnoresDocSize(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "vision.md"), "# Vision\n\n"+strings.Repeat("x", 512*1024))
+	gittest.WriteFile(t, filepath.Join(dir, "vision.md"), "# Vision\n\n"+strings.Repeat("x", 512*1024))
 	stubMissing(t, dir)
 	f, err := Scan(dir)
 	if err != nil {
@@ -140,8 +142,8 @@ Top-level command surface today:
 // the cited doc; anything else is a pointer some rename stranded.
 func TestScanDanglingXrefs(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "architecture.md"), architectureFixture)
-	writeFile(t, filepath.Join(dir, "vision.md"), `# Vision
+	gittest.WriteFile(t, filepath.Join(dir, "architecture.md"), architectureFixture)
+	gittest.WriteFile(t, filepath.Join(dir, "vision.md"), `# Vision
 
 The intent surface is architecture.md "Components → `+"`moe intent`"+`"
 and it holds.
@@ -291,8 +293,8 @@ func TestXrefResolvesSectionScoped(t *testing.T) {
 // continuation quote is checked against the doc its line already named.
 func TestScanDanglingXrefsScopedAndContinuation(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "architecture.md"), scopedFixture)
-	writeFile(t, filepath.Join(dir, "glossary.md"), `# Glossary
+	gittest.WriteFile(t, filepath.Join(dir, "architecture.md"), scopedFixture)
+	gittest.WriteFile(t, filepath.Join(dir, "glossary.md"), `# Glossary
 
 ### internal/dash
 
@@ -345,7 +347,7 @@ A possessive citation anchors continuations too:
 // piles onto the same finding.
 func TestScanDanglingXrefsSkipsAbsentTarget(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "vision.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "vision.md"),
 		"# Vision\n\nSee architecture.md \"Components\" for the shape.\n")
 	stubMissing(t, dir, "architecture.md")
 	f, err := Scan(dir)
@@ -355,7 +357,7 @@ func TestScanDanglingXrefsSkipsAbsentTarget(t *testing.T) {
 	if len(f.DanglingXrefs) != 0 {
 		t.Errorf("absent target should not produce xref findings, got %+v", f.DanglingXrefs)
 	}
-	if got, want := f.MissingManagedDocs, []string{"architecture.md"}; !equalStrings(got, want) {
+	if got, want := f.MissingManagedDocs, []string{"architecture.md"}; !slices.Equal(got, want) {
 		t.Errorf("MissingManagedDocs: got %v want %v", got, want)
 	}
 }
@@ -374,32 +376,5 @@ func TestRenderFindingsIncludesDanglingXrefs(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("Render missing %q in:\n%s", want, got)
 		}
-	}
-}
-
-// equalStrings compares two string slices element-wise. We can't use
-// reflect.DeepEqual on []string{} vs nil cleanly; this helper treats
-// them as equal when both have the same elements in the same order.
-func equalStrings(got, want []string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// Sanity check the writeFile helper from helpers_test.go produces a real
-// file Scan can find — a regression here would mean the other tests
-// pass for the wrong reason.
-func TestScanFixtureSanity(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "topic.md")
-	writeFile(t, path, "# Topic\n\nbody\n")
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("writeFile didn't create %s: %v", path, err)
 	}
 }

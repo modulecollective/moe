@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
@@ -409,7 +410,7 @@ func TestIntentCatPrintsCanvas(t *testing.T) {
 
 	// With a status.md beside run.json, cat prints the canvas, then the
 	// pulse's status under its own heading.
-	writeFile(t, filepath.Join(root, run.StatusPath("tele", "read-me-back")), "2026-11-24, pulse\n- Landed: half.\n")
+	gittest.WriteFile(t, filepath.Join(root, run.StatusPath("tele", "read-me-back")), "2026-11-24, pulse\n- Landed: half.\n")
 	out.Reset()
 	if code := Run([]string{"intent", "cat", "tele/read-me-back"}, &out, &errb); code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())

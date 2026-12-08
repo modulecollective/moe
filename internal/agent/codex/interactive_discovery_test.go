@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -153,7 +154,7 @@ func TestExecuteMirrorsOwnedInteractiveSession(t *testing.T) {
 		rolloutDest(t, home, "2026/09/25", pulseID), pulseBody,
 		rolloutDest(t, home, "2026/09/26", secondID), subagentBody)
 	script += fmt.Sprintf("touch -d '2030-01-01 00:00:00 UTC' %q\n", rolloutDest(t, home, "2026/09/25", pulseID))
-	fakeCodexOnPath(t, script)
+	agenttest.FakeOnPath(t, "codex", script)
 	md := &run.Metadata{Project: "p", ID: "r"}
 	sid, err := (Agent{}).Execute(agent.Request{Root: root, Metadata: md, DocID: "chat", SessionID: secondID, NewSession: true, Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard})
 	if err != nil || sid != chatID {
@@ -199,7 +200,7 @@ func TestExecuteDiscoveryFailurePreservesMirrorAndChildError(t *testing.T) {
 				script += fmt.Sprintf("cat > %q <<'EOF'\n%sEOF\n", rolloutDest(t, home, "2026/09/26", secondID), rolloutMeta(secondID, root, "cli"))
 			}
 			script += fmt.Sprintf("exit %d\n", tc.exit)
-			fakeCodexOnPath(t, script)
+			agenttest.FakeOnPath(t, "codex", script)
 			sid, err := (Agent{}).Execute(agent.Request{Root: root, Metadata: md, DocID: "chat", SessionID: secondID, NewSession: true, Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard})
 			if sid != "" || err == nil {
 				t.Fatalf("got %q, %v; want empty ID and error", sid, err)
@@ -228,7 +229,7 @@ func TestExecuteReturningLaunchBindsNewSession(t *testing.T) {
 	writeFakeRollout(t, home, "2026/09/23", chatID, rolloutMeta(chatID, root, "cli")+"old\n")
 	newBody := rolloutMeta(secondID, root, "cli") + "new\n"
 	argvPath := filepath.Join(t.TempDir(), "argv")
-	fakeCodexOnPath(t, fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$@\" > %q\ncat > %q <<'EOF'\n%sEOF\n",
+	agenttest.FakeOnPath(t, "codex", fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$@\" > %q\ncat > %q <<'EOF'\n%sEOF\n",
 		argvPath, rolloutDest(t, home, "2026/09/24", secondID), newBody))
 	md := &run.Metadata{Project: "p", ID: "r"}
 	sid, err := (Agent{}).Execute(agent.Request{Root: root, Metadata: md, DocID: "chat", SessionID: chatID, NewSession: false, Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard})
@@ -257,7 +258,7 @@ func TestExecuteEmptyReopenKeepsStoredSession(t *testing.T) {
 	for _, exit := range []int{0, 7} {
 		t.Run(fmt.Sprintf("exit %d", exit), func(t *testing.T) {
 			t.Setenv("CODEX_HOME", t.TempDir())
-			fakeCodexOnPath(t, fmt.Sprintf("#!/bin/sh\nexit %d\n", exit))
+			agenttest.FakeOnPath(t, "codex", fmt.Sprintf("#!/bin/sh\nexit %d\n", exit))
 			sid, err := (Agent{}).Execute(agent.Request{Root: t.TempDir(), SessionID: chatID, NewSession: false, Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard})
 			if sid != chatID {
 				t.Fatalf("got %q; want stored ID", sid)
@@ -279,7 +280,7 @@ func TestExecuteEmptyReopenKeepsStoredSession(t *testing.T) {
 // session there is nothing to fall back to.
 func TestExecuteFirstLaunchWithoutRolloutStillFails(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
-	fakeCodexOnPath(t, "#!/bin/sh\nexit 0\n")
+	agenttest.FakeOnPath(t, "codex", "#!/bin/sh\nexit 0\n")
 	sid, err := (Agent{}).Execute(agent.Request{Root: t.TempDir(), SessionID: chatID, NewSession: true, Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard})
 	if sid != "" || !errors.Is(err, errNoRollout) {
 		t.Fatalf("got %q, %v; want errNoRollout", sid, err)
@@ -296,7 +297,7 @@ func TestExecuteReturningLaunchAmbiguousStillFails(t *testing.T) {
 	script := fmt.Sprintf("#!/bin/sh\ncat > %q <<'EOF'\n%sEOF\ncat > %q <<'EOF'\n%sEOF\n",
 		rolloutDest(t, home, "2026/09/25", pulseID), rolloutMeta(pulseID, root, "cli"),
 		rolloutDest(t, home, "2026/09/26", secondID), rolloutMeta(secondID, root, "cli"))
-	fakeCodexOnPath(t, script)
+	agenttest.FakeOnPath(t, "codex", script)
 	sid, err := (Agent{}).Execute(agent.Request{Root: root, SessionID: chatID, NewSession: false, Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard})
 	if sid != "" || err == nil || errors.Is(err, errNoRollout) {
 		t.Fatalf("got %q, %v; want ambiguity error", sid, err)

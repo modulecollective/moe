@@ -177,7 +177,7 @@ exit 2
 
 func (s *deleteSpy) setPRFiles(t *testing.T, url, body string) {
 	t.Helper()
-	writeFile(t, filepath.Join(s.stateDir, urlKey(url)+".files"), body)
+	gittest.WriteFile(t, filepath.Join(s.stateDir, urlKey(url)+".files"), body)
 }
 
 // urlKey returns the same hash the shim computes — sha1 hex of the
@@ -227,7 +227,7 @@ func newReconcileFixture(t *testing.T, status string) *reconcileFixture {
 	if err := os.MkdirAll(filepath.Join(root, "projects", projectID), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(root, "projects", projectID, "project.json"),
+	gittest.WriteFile(t, filepath.Join(root, "projects", projectID, "project.json"),
 		`{"id":"`+projectID+`","remote":"https://github.com/owner/repo.git","default_branch":"main"}`+"\n")
 
 	md := &run.Metadata{
@@ -456,7 +456,7 @@ func TestReconcileRejudgesUnderTheLock(t *testing.T) {
 	// answers: rewrite run.json to merged, in place, uncommitted.
 	runJSON := filepath.Join(f.root, run.Dir(f.projectID, f.runID), "run.json")
 	hook := filepath.Join(t.TempDir(), "finalise.sh")
-	writeFile(t, hook, "#!/bin/sh\nsed -i.bak 's/\"pushed\"/\"merged\"/' "+runJSON+"\n")
+	gittest.WriteFile(t, hook, "#!/bin/sh\nsed -i.bak 's/\"pushed\"/\"merged\"/' "+runJSON+"\n")
 	t.Setenv("MOE_FAKE_GH_HOOK", hook)
 
 	before := lastCommitMessage(t, f.root)
@@ -495,7 +495,7 @@ func TestReconcileDeletesBranchBeforeTheFlip(t *testing.T) {
 	spy := fakeGh(t, map[string]string{
 		f.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`,
 	})
-	unfail := failCommits(t, f.root)
+	unfail := gittest.FailCommits(t, f.root)
 
 	var stdout, stderr bytes.Buffer
 	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err == nil {

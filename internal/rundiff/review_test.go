@@ -86,22 +86,22 @@ func shipRepo(t *testing.T, commits int) (dir, base, final string, own map[strin
 	dir = gittest.Init(t)
 	gittest.Run(t, dir, "checkout", "-q", "-B", "main")
 	shared := "top\n" + strings.Repeat("middle\n", 10) + "bottom\n"
-	rundifftest.Write(t, dir, "shared.txt", shared)
-	rundifftest.Write(t, dir, "other.txt", "untouched\n")
+	gittest.WriteFile(t, filepath.Join(dir, "shared.txt"), shared)
+	gittest.WriteFile(t, filepath.Join(dir, "other.txt"), "untouched\n")
 	base = gittest.Commit(t, dir, "base")
 	gittest.Run(t, dir, "checkout", "-q", "-b", "moe/r")
 	for i := range commits {
 		if i == 0 {
-			rundifftest.Write(t, dir, "shared.txt", "top, by the run\n"+strings.Repeat("middle\n", 10)+"bottom\n")
+			gittest.WriteFile(t, filepath.Join(dir, "shared.txt"), "top, by the run\n"+strings.Repeat("middle\n", 10)+"bottom\n")
 		}
-		rundifftest.Write(t, dir, "run.txt", strings.Repeat("run line\n", i+1))
+		gittest.WriteFile(t, filepath.Join(dir, "run.txt"), strings.Repeat("run line\n", i+1))
 		gittest.Commit(t, dir, "run "+string(rune('a'+i)))
 	}
 	final = gittest.HeadSHA(t, dir)
 	own = map[string][2]int{"shared.txt": {1, 1}, "run.txt": {commits, 0}}
 	gittest.Run(t, dir, "checkout", "-q", "main")
-	rundifftest.Write(t, dir, "shared.txt", "top\n"+strings.Repeat("middle\n", 10)+"bottom, advanced\n")
-	rundifftest.Write(t, dir, "other.txt", "advanced\n")
+	gittest.WriteFile(t, filepath.Join(dir, "shared.txt"), "top\n"+strings.Repeat("middle\n", 10)+"bottom, advanced\n")
+	gittest.WriteFile(t, filepath.Join(dir, "other.txt"), "advanced\n")
 	gittest.Commit(t, dir, "advance main")
 	return dir, base, final, own
 }
@@ -223,7 +223,7 @@ func TestShippedRange(t *testing.T) {
 	t.Run("altered merge", func(t *testing.T) {
 		dir, base, final, _ := shipRepo(t, 3)
 		gittest.Run(t, dir, "merge", "-q", "--squash", "moe/r")
-		rundifftest.Write(t, dir, "extra.txt", "slipped in while merging\n")
+		gittest.WriteFile(t, filepath.Join(dir, "extra.txt"), "slipped in while merging\n")
 		m := gittest.Commit(t, dir, "squashed, with more")
 		rng, err := rundiff.ShippedRange(dir, m, final, base)
 		if err != nil {

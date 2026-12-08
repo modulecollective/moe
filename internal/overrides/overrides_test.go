@@ -241,15 +241,6 @@ func TestSummaries(t *testing.T) {
 	}
 }
 
-func failCommits(t *testing.T, root string) {
-	t.Helper()
-	hooks := t.TempDir()
-	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, root, "config", "core.hooksPath", hooks)
-}
-
 // A failed commit leaves the record exactly as it was, in worktree and
 // index.
 func TestFailedCommitRestoresTheRecord(t *testing.T) {
@@ -269,7 +260,7 @@ func TestFailedCommitRestoresTheRecord(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "scratch"), []byte("keep too"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			failCommits(t, root)
+			gittest.FailCommits(t, root)
 			head := gittest.HeadSHA(t, root)
 			index := gittest.Output(t, root, "ls-files", "-s")
 			status := gittest.Output(t, root, "status", "--porcelain")

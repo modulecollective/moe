@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -314,7 +315,7 @@ func TestStageTurnDeliversTheNoteOnceAndStampsIt(t *testing.T) {
 
 	promptFile := filepath.Join(t.TempDir(), "prompts.txt")
 	t.Setenv("MOE_TEST_PROMPT_DUMP", promptFile)
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 prompt=
 next=0
 for a in "$@"; do
@@ -387,7 +388,7 @@ func TestFailedStageTurnLeavesTheNotePending(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	stubEditor(t)
 	suppressNextStagePrompt(t)
-	fakeClaudeOnPath(t, "#!/bin/sh\nexit 3\n")
+	agenttest.FakeOnPath(t, "claude", "#!/bin/sh\nexit 3\n")
 
 	var out, errb bytes.Buffer
 	if code := runNew("sdlc", []string{"tele/note-me"}, &out, &errb); code != 0 {

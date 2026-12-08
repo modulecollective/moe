@@ -82,7 +82,7 @@ func TestReopenRejectsStaleStateAndMissingOwner(t *testing.T) {
 
 func TestReopenCommitFailureRestoresMetadataAndIndex(t *testing.T) {
 	root, md, h := ownedClosedRun(t)
-	failCommits(t, root)
+	gittest.FailCommits(t, root)
 	if err := reopen(root, md, h, trailers.Block{}); err == nil {
 		t.Fatal("failed commit succeeded")
 	}

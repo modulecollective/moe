@@ -28,7 +28,7 @@ func TestScopedSessionRecoveryDiagnosisAndRetry(t *testing.T) {
 	}
 	gittest.WriteAndCommit(t, s.WorktreePath, run.ContentPath("tele", "work", "design"), "# Keep this canvas\n", "author design")
 	writeDeadClaim(t, s, false)
-	writeFile(t, filepath.Join(s.WorktreePath, "operator-scratch"), "retain")
+	gittest.WriteFile(t, filepath.Join(s.WorktreePath, "operator-scratch"), "retain")
 	unrelated := "session/tele/unrelated/design"
 	gittest.Run(t, root, "branch", unrelated)
 	catalog := mustCommandCatalog(root)
@@ -84,7 +84,7 @@ func TestScopedSessionRecoveryDiagnosisAndRetry(t *testing.T) {
 	if err != nil || result.State != "refused" || !strings.Contains(result.Detail, "changed") {
 		t.Fatalf("replacement abandon: %+v %v", result, err)
 	}
-	writeFile(t, filepath.Join(replacement.WorktreePath, "discard-me"), "discard")
+	gittest.WriteFile(t, filepath.Join(replacement.WorktreePath, "discard-me"), "discard")
 	newState, err := session.InspectRecovery(replacement, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestSessionAbandonPreservesChangesAndUncertainOwners(t *testing.T) {
 	}
 	tip := gittest.Output(t, root, "rev-parse", s.Branch)
 	scratch := filepath.Join(s.WorktreePath, "scratch")
-	writeFile(t, scratch, "first bytes")
+	gittest.WriteFile(t, scratch, "first bytes")
 	inspect := func() session.RecoveryState {
 		t.Helper()
 		state, err := session.InspectRecovery(s, time.Now())
@@ -174,7 +174,7 @@ func TestSessionAbandonPreservesChangesAndUncertainOwners(t *testing.T) {
 	writeDeadClaim(t, s, false)
 	assertRefused(session.RecoveryState{}, "requires --revision", "first bytes")
 	seen := inspect()
-	writeFile(t, scratch, "other bytes")
+	gittest.WriteFile(t, scratch, "other bytes")
 	current := inspect()
 	if len(seen.Changes) != 1 || len(current.Changes) != 1 || seen.Changes[0] != current.Changes[0] {
 		t.Fatalf("fixture changed Git status: %+v -> %+v", seen.Changes, current.Changes)
@@ -229,9 +229,9 @@ func TestResolveRequiresStoppedOwnerAndPreservesHiddenWork(t *testing.T) {
 		t.Fatalf("CLI resolve accepted missing revision: %d %q %q", code, &out, &stderr)
 	}
 	exclude := gittest.Output(t, s.WorktreePath, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
-	writeFile(t, exclude, "operator-draft\n")
+	gittest.WriteFile(t, exclude, "operator-draft\n")
 	draft := filepath.Join(s.WorktreePath, "operator-draft")
-	writeFile(t, draft, "ignored operator draft")
+	gittest.WriteFile(t, draft, "ignored operator draft")
 	refuse("operator-draft")
 	if got, err := os.ReadFile(draft); err != nil || string(got) != "ignored operator draft" {
 		t.Fatalf("ignored work lost: %q %v", got, err)
@@ -241,7 +241,7 @@ func TestResolveRequiresStoppedOwnerAndPreservesHiddenWork(t *testing.T) {
 	}
 	gittest.Run(t, s.WorktreePath, "update-index", "--assume-unchanged", "--", rel)
 	path := filepath.Join(s.WorktreePath, rel)
-	writeFile(t, path, "# Hidden edit\n")
+	gittest.WriteFile(t, path, "# Hidden edit\n")
 	refuse(rel)
 	if got, err := os.ReadFile(path); err != nil || string(got) != "# Hidden edit\n" {
 		t.Fatalf("hidden tracked work lost: %q %v", got, err)
@@ -285,7 +285,7 @@ func TestResolveAfterStageSkillMaterialization(t *testing.T) {
 				want[skill] += "\nLocal skill edit.\n"
 				want["skills/moe-context/draft.md"] = "Keep ignored local work.\n"
 				for path, body := range want {
-					writeFile(t, filepath.Join(s.WorktreePath, ".codex", path), body)
+					gittest.WriteFile(t, filepath.Join(s.WorktreePath, ".codex", path), body)
 				}
 			}
 			if files := gittest.Output(t, s.WorktreePath, "status", "--porcelain"); files != "" {
@@ -302,7 +302,7 @@ func TestResolveAfterStageSkillMaterialization(t *testing.T) {
 			}
 			main := gittest.HeadSHA(t, root)
 			edited := string(rawRun) + "\r\n"
-			writeFile(t, runPath, edited)
+			gittest.WriteFile(t, runPath, edited)
 			var kept string
 			if caller == "cli" {
 				var out, stderr bytes.Buffer
@@ -313,7 +313,7 @@ func TestResolveAfterStageSkillMaterialization(t *testing.T) {
 				if got, err := os.ReadFile(runPath); err != nil || string(got) != edited {
 					t.Fatalf("stale CLI resolve changed the edit: %q %v", got, err)
 				}
-				writeFile(t, runPath, string(rawRun))
+				gittest.WriteFile(t, runPath, string(rawRun))
 				stderr.Reset()
 				if code := Run(args, &out, &stderr); code != 0 || !strings.Contains(out.String(), "resolved "+s.Branch) {
 					t.Fatalf("CLI resolve: %d %s %s", code, &out, &stderr)
@@ -333,7 +333,7 @@ func TestResolveAfterStageSkillMaterialization(t *testing.T) {
 				if got, err := os.ReadFile(runPath); err != nil || string(got) != edited {
 					t.Fatalf("stale registered resolve changed the edit: %q %v", got, err)
 				}
-				writeFile(t, runPath, string(rawRun))
+				gittest.WriteFile(t, runPath, string(rawRun))
 				origin.Action = "resolve"
 				result, err := tool.Apply(t.Context(), a, origin)
 				if err != nil || result.State != "resolved" {
@@ -424,7 +424,7 @@ func TestResolvePreservesHiddenTrackedDeletionAndMode(t *testing.T) {
 			if body, err := os.ReadFile(filepath.Join(s.WorktreePath, rel)); err != nil || string(body) != "# Authored design\n" {
 				t.Fatalf("refusal lost authored checkout: %q %v", body, err)
 			}
-			writeFile(t, file, "tracked text\n")
+			gittest.WriteFile(t, file, "tracked text\n")
 			if err := os.Chmod(file, 0644); err != nil {
 				t.Fatal(err)
 			}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
@@ -225,7 +226,7 @@ func TestSessionStartClearsTheTombstone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fakeClaudeOnPath(t, quietFakeClaudeScript)
+	agenttest.FakeOnPath(t, "claude", quietFakeClaudeScript)
 	out.Reset()
 	errb.Reset()
 	if code := openSdlcDesign("tele", "revived", true, "", &out, &errb); code != 0 {

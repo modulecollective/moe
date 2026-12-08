@@ -109,7 +109,7 @@ func TestReadParsesEveryFileKind(t *testing.T) {
 	if rundiff.Dirty(src) {
 		t.Error("fresh fixture reads dirty")
 	}
-	rundifftest.Write(t, src.Dir, "scratch.txt", "x")
+	gittest.WriteFile(t, filepath.Join(src.Dir, "scratch.txt"), "x")
 	if !rundiff.Dirty(src) {
 		t.Error("untracked file does not read dirty")
 	}
@@ -123,7 +123,7 @@ func TestReadTypeChanges(t *testing.T) {
 	const path, after = "kind", "later.txt"
 	regular := func(content string) func(t *testing.T, dir string) {
 		return func(t *testing.T, dir string) {
-			rundifftest.Write(t, dir, path, content)
+			gittest.WriteFile(t, filepath.Join(dir, path), content)
 		}
 	}
 	link := func(t *testing.T, dir string) {
@@ -152,7 +152,7 @@ func TestReadTypeChanges(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := gittest.Init(t)
 			gittest.Run(t, dir, "checkout", "-q", "-B", "main")
-			rundifftest.Write(t, dir, after, "one\ntwo\nthree\n")
+			gittest.WriteFile(t, filepath.Join(dir, after), "one\ntwo\nthree\n")
 			tc.base(t, dir)
 			gittest.Commit(t, dir, "base")
 			gittest.Run(t, dir, "checkout", "-q", "-b", "moe/r")
@@ -161,7 +161,7 @@ func TestReadTypeChanges(t *testing.T) {
 			}
 			gittest.Run(t, dir, "rm", "-q", "--cached", path)
 			tc.run(t, dir)
-			rundifftest.Write(t, dir, after, "one\nTWO\nthree\n")
+			gittest.WriteFile(t, filepath.Join(dir, after), "one\nTWO\nthree\n")
 			gittest.Commit(t, dir, "run")
 			d, err := rundiff.Read(rundiff.Source{Dir: dir, Branch: "moe/r", Default: "main"})
 			if err != nil {

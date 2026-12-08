@@ -103,16 +103,16 @@ func TestWorkflowProgressRealGates(t *testing.T) {
 				}
 				if s == "build" {
 					for _, name := range []string{"code.md", "test.md"} {
-						writeFile(t, filepath.Join(root, run.ContentFilePath("p", "r", s, name)), stampedA)
+						gittest.WriteFile(t, filepath.Join(root, run.ContentFilePath("p", "r", s, name)), stampedA)
 					}
 				}
 				trailerstest.CommitWorkTurnAt(t, root, "p", "r", "sdlc", s, at.Add(time.Duration(i)*time.Minute))
 				trailerstest.CommitAdvanceAt(t, root, "p", "r", "sdlc", s, at.Add(time.Duration(i)*time.Minute))
 			}
 			if stage == "build" {
-				writeFile(t, filepath.Join(root, run.ContentFilePath("p", "r", stage, "code.md")), stampedA)
+				gittest.WriteFile(t, filepath.Join(root, run.ContentFilePath("p", "r", stage, "code.md")), stampedA)
 			} else {
-				writeFile(t, filepath.Join(root, run.ContentPath("p", "r", stage)), skeletonA)
+				gittest.WriteFile(t, filepath.Join(root, run.ContentPath("p", "r", stage)), skeletonA)
 			}
 			gittest.Run(t, root, "add", "-A")
 			gittest.Commit(t, root, "seed canvases")
@@ -167,7 +167,7 @@ func blockedBoardFixture(t *testing.T) (string, *run.Metadata) {
 	root, md := controlFixture(t)
 	fresh := seedParkedRun(t, root, "fresh")
 	for _, m := range []*run.Metadata{md, fresh} {
-		writeFile(t, filepath.Join(root, run.ContentPath(m.Project, m.ID, "design")), skeletonA)
+		gittest.WriteFile(t, filepath.Join(root, run.ContentPath(m.Project, m.ID, "design")), skeletonA)
 	}
 	gittest.Run(t, root, "add", "-A")
 	gittest.Commit(t, root, "seed blocked templates")
@@ -328,7 +328,7 @@ func TestStageBlockedIgnoresSessionCanvas(t *testing.T) {
 func TestStageBlockedMalformedGate(t *testing.T) {
 	root, md := blockedBoardFixture(t)
 	for _, body := range []string{"# Authored without a gate", "# Authored\n\n## Gate\n\n```json\n{broken}\n```"} {
-		writeFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "design")), body)
+		gittest.WriteFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "design")), body)
 		gittest.Run(t, root, "add", "-A")
 		trailerstest.CommitWorkTurnAt(t, root, md.Project, md.ID, md.Workflow, "design", time.Now())
 		snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})

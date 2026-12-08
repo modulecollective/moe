@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
@@ -25,7 +26,7 @@ func seedSdlcOneShotProject(t *testing.T, root, projectID string) {
 	gittest.Run(t, "", "init", "--bare", "-b", "main", origin)
 	seed := t.TempDir()
 	gittest.Run(t, "", "init", "-b", "main", seed)
-	writeFile(t, filepath.Join(seed, "README.md"), "seed\n")
+	gittest.WriteFile(t, filepath.Join(seed, "README.md"), "seed\n")
 	gittest.Run(t, seed, "add", "README.md")
 	gittest.Run(t, seed, "commit", "-m", "seed")
 	gittest.Run(t, seed, "remote", "add", "origin", origin)
@@ -34,7 +35,7 @@ func seedSdlcOneShotProject(t *testing.T, root, projectID string) {
 	subPath := filepath.Join("projects", projectID, "src")
 	gittest.Run(t, root, "-c", "protocol.file.allow=always",
 		"submodule", "add", "-b", "main", origin, subPath)
-	writeFile(t, filepath.Join(root, "projects", projectID, "project.json"),
+	gittest.WriteFile(t, filepath.Join(root, "projects", projectID, "project.json"),
 		`{"id":"`+projectID+`","submodule":"`+subPath+`","remote":"`+origin+`","default_branch":"main"}`+"\n")
 	// `git add -A` so bureaucracy.conf (laid down by markBureaucracy
 	// before this helper runs) and any other pending files come along
@@ -69,7 +70,7 @@ if [ -n "$canvas" ]; then printf '` + marker + `\n' >> "$canvas"; fi
 ` + fakeBuildCanvasesSnippet(marker) + `
 exit 0
 `
-	fakeClaudeOnPath(t, script)
+	agenttest.FakeOnPath(t, "claude", script)
 }
 
 // failOnSnippet emits the shell case that exits early when the canvas
@@ -105,7 +106,7 @@ func TestRunDesignOneShot(t *testing.T) {
 
 	argvFile := filepath.Join(t.TempDir(), "argv.txt")
 	t.Setenv("MOE_TEST_ARGV_DUMP", argvFile)
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 prompt=
 next=0
 for a in "$@"; do

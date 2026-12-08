@@ -1,29 +1,21 @@
 package knowledge
 
 import (
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-)
 
-func writeFile(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
+	"github.com/modulecollective/moe/internal/git/gittest"
+)
 
 func TestScanCleanTree(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "index.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "index.md"),
 		"# Knowledge\n\n- [DNS basics](topics/dns-basics.md)\n- [TCP](topics/tcp.md)\n")
-	writeFile(t, filepath.Join(dir, "topics", "dns-basics.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "topics", "dns-basics.md"),
 		"# DNS basics\n\nSee also [TCP](tcp.md).\n")
-	writeFile(t, filepath.Join(dir, "topics", "tcp.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "topics", "tcp.md"),
 		"# TCP\n\nThree-way handshake is described elsewhere.\n")
 
 	f, err := Scan(dir)
@@ -40,25 +32,25 @@ func TestScanFlagsOrphanBrokenAndEmpty(t *testing.T) {
 	// index.md links to one missing file and one real file; one
 	// topic doc is on disk but unreferenced (orphan); one topic doc
 	// is empty; one topic doc has a broken cross-link.
-	writeFile(t, filepath.Join(dir, "index.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "index.md"),
 		"# Knowledge\n\n- [DNS](topics/dns.md)\n- [Phantom](topics/missing.md)\n")
-	writeFile(t, filepath.Join(dir, "topics", "dns.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "topics", "dns.md"),
 		"# DNS\n\nSee [TCP handshake](tcp-handshake.md) for context.\n")
-	writeFile(t, filepath.Join(dir, "topics", "orphan.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "topics", "orphan.md"),
 		"# Orphan\n\nNobody links here.\n")
-	writeFile(t, filepath.Join(dir, "topics", "stub.md"), "# Stub\n")
+	gittest.WriteFile(t, filepath.Join(dir, "topics", "stub.md"), "# Stub\n")
 
 	f, err := Scan(dir)
 	if err != nil {
 		t.Fatalf("Scan: %v", err)
 	}
-	if got, want := f.Orphans, []string{"topics/orphan.md", "topics/stub.md"}; !equalStrings(got, want) {
+	if got, want := f.Orphans, []string{"topics/orphan.md", "topics/stub.md"}; !slices.Equal(got, want) {
 		t.Errorf("orphans: got %v want %v", got, want)
 	}
-	if got, want := f.MissingFromIndex, []string{"topics/missing.md"}; !equalStrings(got, want) {
+	if got, want := f.MissingFromIndex, []string{"topics/missing.md"}; !slices.Equal(got, want) {
 		t.Errorf("missing-from-index: got %v want %v", got, want)
 	}
-	if got, want := f.EmptyDocs, []string{"topics/stub.md"}; !equalStrings(got, want) {
+	if got, want := f.EmptyDocs, []string{"topics/stub.md"}; !slices.Equal(got, want) {
 		t.Errorf("empty: got %v want %v", got, want)
 	}
 	if len(f.BrokenLinks) != 1 ||
@@ -73,9 +65,9 @@ func TestScanFlagsOrphanBrokenAndEmpty(t *testing.T) {
 
 func TestScanIgnoresExternalLinksAndAnchors(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "index.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "index.md"),
 		"# Knowledge\n\n- [DNS](topics/dns.md)\n")
-	writeFile(t, filepath.Join(dir, "topics", "dns.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "topics", "dns.md"),
 		"# DNS\n\n"+
 			"See [RFC 1035](https://example.com/rfc1035) and "+
 			"the [intro section](#intro) for context. "+
@@ -93,8 +85,8 @@ func TestScanIgnoresExternalLinksAndAnchors(t *testing.T) {
 // must not read as a broken link.
 func TestScanAllowsUpLinkToIndex(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "index.md"), "# Knowledge\n\n- [DNS](topics/dns.md)\n")
-	writeFile(t, filepath.Join(dir, "topics", "dns.md"),
+	gittest.WriteFile(t, filepath.Join(dir, "index.md"), "# Knowledge\n\n- [DNS](topics/dns.md)\n")
+	gittest.WriteFile(t, filepath.Join(dir, "topics", "dns.md"),
 		"# DNS\n\nBack to the [index](../index.md).\n")
 	f, err := Scan(dir)
 	if err != nil {
@@ -122,7 +114,7 @@ func TestScanMissingDirIsCleanFindings(t *testing.T) {
 // so a first knowledge write doesn't trip a phantom failure.
 func TestScanMissingTopicsDirIsCleanFindings(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "index.md"), "# Knowledge\n\nNothing yet.\n")
+	gittest.WriteFile(t, filepath.Join(dir, "index.md"), "# Knowledge\n\nNothing yet.\n")
 	f, err := Scan(dir)
 	if err != nil {
 		t.Fatalf("Scan with missing topics dir: %v", err)
@@ -136,7 +128,7 @@ func TestScanMissingTopicsDirIsCleanFindings(t *testing.T) {
 // says nothing useful — the orphan check waits for a catalog to exist.
 func TestScanWithoutIndexSkipsOrphans(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "topics", "dns.md"), "# DNS\n\nbody\n")
+	gittest.WriteFile(t, filepath.Join(dir, "topics", "dns.md"), "# DNS\n\nbody\n")
 	f, err := Scan(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -175,18 +167,4 @@ func TestRenderEmptyReturnsEmpty(t *testing.T) {
 	if got := Render(Findings{}); got != "" {
 		t.Errorf("expected empty string for clean findings, got %q", got)
 	}
-}
-
-// equalStrings compares two string slices element-wise, treating an
-// empty slice and nil as equal.
-func equalStrings(got, want []string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
 }

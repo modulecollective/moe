@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/sync"
@@ -48,7 +49,7 @@ func TestRepairLandedGateSurvivesFailure(t *testing.T) {
 			case strings.HasPrefix(tc.name, "hook"):
 				rel := "projects/moe/hooks/pre-push.d/10-fail"
 				path := filepath.Join(f.root, rel)
-				writeFile(t, path, "#!/bin/sh\necho 'repair hook intentionally failed' >&2\nexit 1\n")
+				gittest.WriteFile(t, path, "#!/bin/sh\necho 'repair hook intentionally failed' >&2\nexit 1\n")
 				if err := os.Chmod(path, 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -89,11 +90,11 @@ func TestRepairLandedGateSurvivesFailure(t *testing.T) {
 						t.Error(err)
 						return
 					}
-					writeFile(t, canvas, "# Teardown residue\n")
-					undoCleanupFault = func() { writeFile(t, canvas, string(body)) }
+					gittest.WriteFile(t, canvas, "# Teardown residue\n")
+					undoCleanupFault = func() { gittest.WriteFile(t, canvas, string(body)) }
 				}
 			}
-			fakeClaudeOnPath(t, repairFailureAgentScript())
+			agenttest.FakeOnPath(t, "claude", repairFailureAgentScript())
 			now := time.Now().UTC().Truncate(time.Second)
 			setRepairClock(t, &now)
 			stampRepairCommit(t, now)
@@ -333,7 +334,7 @@ func TestRepairDeadlineSurvivesJournalRebase(t *testing.T) {
 			t.Setenv("MOE_FORCE_AGENT", "claude")
 			suppressNextStagePrompt(t)
 			f.gh.verdicts = []string{"FAILURE"}
-			fakeClaudeOnPath(t, "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$next\" = 1 ]; then prompt=$a; next=0; fi\n  case \"$a\" in --append-system-prompt) next=1 ;; esac\ndone\n"+
+			agenttest.FakeOnPath(t, "claude", "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$next\" = 1 ]; then prompt=$a; next=0; fi\n  case \"$a\" in --append-system-prompt) next=1 ;; esac\ndone\n"+
 				fakeBuildCanvasesSnippet("ready no-change build"))
 
 			journalOrigin := filepath.Join(t.TempDir(), "journal.git")

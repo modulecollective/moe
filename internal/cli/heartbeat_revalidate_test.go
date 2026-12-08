@@ -65,7 +65,7 @@ func writeReapClaim(t *testing.T, s *session.Session, c session.Claim) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, session.ClaimPath(s.Root, s.Project, s.Run, s.Doc), string(body))
+	gittest.WriteFile(t, session.ClaimPath(s.Root, s.Project, s.Run, s.Doc), string(body))
 }
 
 // pauseSelectedReap joins the reaper on every exit, including failed admission.
@@ -126,7 +126,7 @@ func TestHeartbeatReapPreservesResumedOwner(t *testing.T) {
 				t.Fatal("admission did not resume the selected worktree")
 			}
 			sentinel := filepath.Join(resumed.WorktreePath, "unsaved-work.txt")
-			writeFile(t, sentinel, "keep this uncommitted work\n")
+			gittest.WriteFile(t, sentinel, "keep this uncommitted work\n")
 			claim, ok := session.ReadClaim(s.Root, s.Project, s.Run, s.Doc)
 			_, pid, parsed := repolock.ParseOwner(claim.Owner)
 			if !ok || !parsed || pid != os.Getpid() || claim.Machine != machine || claim.Branch != s.Branch {

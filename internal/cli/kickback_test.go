@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/sandbox"
@@ -177,7 +178,7 @@ func TestReviewKickbackSandboxBoundary(t *testing.T) {
 			observedPrompt := filepath.Join(t.TempDir(), "prompt")
 			t.Setenv("MOE_TEST_KICKBACK_PROMPT", observedPrompt)
 			t.Setenv("MOE_TEST_KICKBACK_ACTION", tc.action)
-			fakeClaudeOnPath(t, `#!/bin/sh
+			agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 set -eu
 while [ "$1" != --append-system-prompt ]; do shift; done
 prompt=$2

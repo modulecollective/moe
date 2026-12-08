@@ -91,7 +91,7 @@ func TestCloneGCKeepsNonterminalClones(t *testing.T) {
 	for _, status := range []string{run.StatusInProgress, run.StatusPushed} {
 		t.Run(status, func(t *testing.T) {
 			_, path := gcFixture(t, status, time.Now().UTC().AddDate(-1, 0, 0))
-			writeFile(t, filepath.Join(path, "experiment.out"), "local work")
+			gittest.WriteFile(t, filepath.Join(path, "experiment.out"), "local work")
 			report, code := gcReport(t, "--apply", "tele/finish")
 			result := report.Candidates[0]
 			if code != 0 || result.Outcome != "held" || result.Reason != "nonterminal" {
@@ -208,7 +208,7 @@ func TestCloneGCRealResourcesAndNoisyJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, script, string(body)+"printf 'noisy cleanup output\\n'\n")
+	gittest.WriteFile(t, script, string(body)+"printf 'noisy cleanup output\\n'\n")
 	gittest.Run(t, root, "add", script)
 	gittest.Commit(t, root, "noisy teardown fixture")
 	resources := allocateCloseResources(t, root, "tele", "finish")
@@ -254,11 +254,11 @@ func TestCloneRecoveryRepairsActiveRefreshWithoutClosingOrDeleting(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\nif [ -f \"$TEST_CLOSE_PARENT/fail\" ]; then exit 17; fi\n", 1))
+	gittest.WriteFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\nif [ -f \"$TEST_CLOSE_PARENT/fail\" ]; then exit 17; fi\n", 1))
 	gittest.Run(t, root, "add", script)
 	gittest.Commit(t, root, "retryable fixture contract")
 	resources := allocateCloseResources(t, root, "tele", "finish")
-	writeFile(t, filepath.Join(parent, "fail"), "fail")
+	gittest.WriteFile(t, filepath.Join(parent, "fail"), "fail")
 	h, err := runowner.Acquire(root, "tele", "finish")
 	if err != nil {
 		t.Fatal(err)
@@ -276,7 +276,7 @@ func TestCloneRecoveryRepairsActiveRefreshWithoutClosingOrDeleting(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, script, string(body)+"printf 'replacement ran\\n'\n")
+	gittest.WriteFile(t, script, string(body)+"printf 'replacement ran\\n'\n")
 	if err := devEnvTeardownOwned(t.Context(), h, md, "refresh", true, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "teardown scripts missing or changed") {
 		t.Fatalf("retry accepted an unapproved replacement: %v", err)
 	}
@@ -314,7 +314,7 @@ func TestCloneRecoveryRepairsActiveRefreshWithoutClosingOrDeleting(t *testing.T)
 	if trace, err := os.ReadFile(resources.receipt); err != nil || string(trace) != resources.owned+"\n" {
 		t.Fatalf("cleanup did not run exactly once on the original address: %q %v", trace, err)
 	}
-	writeFile(t, filepath.Join(parent, "allow-added"), "next setup owns added hook")
+	gittest.WriteFile(t, filepath.Join(parent, "allow-added"), "next setup owns added hook")
 	if _, fresh, err := devEnvSetupOwned(h, md, io.Discard, io.Discard); err != nil || !fresh {
 		t.Fatalf("resume setup fresh=%v %v", fresh, err)
 	}
@@ -379,9 +379,9 @@ func TestCloneRecoveryRefusesStalePromptAndIndependentDebts(t *testing.T) {
 			case "session-ref":
 				gittest.Run(t, root, "update-ref", "refs/heads/session/tele/finish/old/claude", "HEAD")
 			case "pending-close":
-				writeFile(t, filepath.Join(root, ".moe", "session-closes", "tele", "finish", "old.json"), "{}")
+				gittest.WriteFile(t, filepath.Join(root, ".moe", "session-closes", "tele", "finish", "old.json"), "{}")
 			case "ship":
-				writeFile(t, mergeRecordPendingPath(root, loadRun(t, root, "tele", "finish")), "{}")
+				gittest.WriteFile(t, mergeRecordPendingPath(root, loadRun(t, root, "tele", "finish")), "{}")
 			}
 			var log bytes.Buffer
 			if err := recoverClone(h, bufio.NewReader(input), &log, &log); err == nil {
@@ -405,7 +405,7 @@ func TestStageWorkspaceRebindRetainsPostTeardownOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, script, string(body)+"printf 'late evidence\\n' > \"$MOE_SANDBOX/after-hook\"\n")
+	gittest.WriteFile(t, script, string(body)+"printf 'late evidence\\n' > \"$MOE_SANDBOX/after-hook\"\n")
 	gittest.Run(t, root, "add", script)
 	gittest.Commit(t, root, "cleanup emits local evidence")
 	resources := allocateCloseResources(t, root, "tele", "fix-it")
@@ -445,15 +445,15 @@ func TestCloneShellAndCloseRefuseIndependentDebts(t *testing.T) {
 				gittest.Run(t, root, "update-ref", "refs/heads/session/tele/finish/old/claude", "HEAD")
 				want = "unresolved sessions"
 			case "pending-close":
-				writeFile(t, filepath.Join(root, ".moe", "session-closes", "tele", "finish", "old.json"), "{}")
+				gittest.WriteFile(t, filepath.Join(root, ".moe", "session-closes", "tele", "finish", "old.json"), "{}")
 				want = "pending session close"
 			case "ship":
-				writeFile(t, mergeRecordPendingPath(root, loadRun(t, root, "tele", "finish")), "{}")
+				gittest.WriteFile(t, mergeRecordPendingPath(root, loadRun(t, root, "tele", "finish")), "{}")
 				want = "unrecorded shipment"
 			}
 			marker := filepath.Join(t.TempDir(), "shell-started")
 			script := filepath.Join(t.TempDir(), "shell")
-			writeFile(t, script, "#!/bin/sh\nprintf started > \"$MOE_TEST_SHELL_MARKER\"\n")
+			gittest.WriteFile(t, script, "#!/bin/sh\nprintf started > \"$MOE_TEST_SHELL_MARKER\"\n")
 			if err := os.Chmod(script, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -512,7 +512,7 @@ func TestCloneGCProbeFailuresExitOneAndRetainResources(t *testing.T) {
 			t.Fatal(err)
 		}
 		outside := t.TempDir()
-		writeFile(t, filepath.Join(outside, "sentinel"), "survives")
+		gittest.WriteFile(t, filepath.Join(outside, "sentinel"), "survives")
 		if err := os.Symlink(outside, parent); err != nil {
 			t.Fatal(err)
 		}
@@ -630,9 +630,9 @@ func TestCloneGCAllInvalidInventorySucceeds(t *testing.T) {
 func TestCloneGCSkippedEntryBeforeFatalInventoryError(t *testing.T) {
 	root, path := gcFixture(t, run.StatusClosed, time.Now().UTC().Add(-time.Hour))
 	stray := filepath.Join(root, ".moe", "clones", ".claude")
-	writeFile(t, filepath.Join(stray, ".cc-writes", "sentinel"), "retained stray")
+	gittest.WriteFile(t, filepath.Join(stray, ".cc-writes", "sentinel"), "retained stray")
 	outside := t.TempDir()
-	writeFile(t, filepath.Join(outside, "sentinel"), "outside survives")
+	gittest.WriteFile(t, filepath.Join(outside, "sentinel"), "outside survives")
 	if err := os.Symlink(outside, filepath.Join(root, ".moe", "clone-reclamation", "valid-link")); err != nil {
 		t.Fatal(err)
 	}

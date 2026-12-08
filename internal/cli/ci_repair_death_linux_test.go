@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/session"
@@ -50,7 +51,7 @@ func TestRepairWorkerDeathHoldsClaim(t *testing.T) {
 			f.gh.verdicts = []string{"FAILURE"}
 			if tc.hook {
 				rel := "projects/moe/hooks/pre-push.d/10-fail"
-				writeFile(t, filepath.Join(f.root, rel), "#!/bin/sh\necho 'repair hook intentionally failed' >&2\nexit 1\n")
+				gittest.WriteFile(t, filepath.Join(f.root, rel), "#!/bin/sh\necho 'repair hook intentionally failed' >&2\nexit 1\n")
 				if err := os.Chmod(filepath.Join(f.root, rel), 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -63,7 +64,7 @@ func TestRepairWorkerDeathHoldsClaim(t *testing.T) {
 			t.Setenv("MOE_TEST_REVIEW_GATE", tc.reviewGate)
 			t.Setenv("MOE_TEST_BUILD_COMMIT", strconv.FormatBool(tc.commit))
 			t.Setenv("MOE_TEST_BUILD_STARTED", filepath.Join(t.TempDir(), "build-started"))
-			fakeClaudeOnPath(t, workerDeathAgentScript())
+			agenttest.FakeOnPath(t, "claude", workerDeathAgentScript())
 
 			claimed := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 			now := claimed

@@ -33,16 +33,6 @@ func noEditor(t *testing.T) {
 	t.Setenv("VISUAL", "")
 }
 
-func fakeClaudeOnPath(t *testing.T, script string) {
-	t.Helper()
-	dir := t.TempDir()
-	p := filepath.Join(dir, "claude")
-	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
 // gitLog runs `git -C root log <args>` and returns its stdout.
 func gitLog(t *testing.T, root string, args ...string) string {
 	t.Helper()

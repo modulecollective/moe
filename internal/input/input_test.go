@@ -19,22 +19,11 @@ func seedRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	gittest.InitAt(t, root)
-	write(t, root, "bureaucracy.conf", "")
-	write(t, root, "projects/moe/project.json", `{"id":"moe"}`)
+	gittest.WriteFile(t, filepath.Join(root, "bureaucracy.conf"), "")
+	gittest.WriteFile(t, filepath.Join(root, "projects/moe/project.json"), `{"id":"moe"}`)
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "seed bureaucracy")
 	return root
-}
-
-func write(t *testing.T, root, rel, body string) {
-	t.Helper()
-	p := filepath.Join(root, rel)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func seedRun(t *testing.T, root, slug string) *run.Metadata {
@@ -357,7 +346,7 @@ func TestLoadRefusesMalformedRecord(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := seedRoot(t)
 			seedRun(t, root, "change-auth")
-			write(t, root, Path("moe", "change-auth"), body)
+			gittest.WriteFile(t, filepath.Join(root, Path("moe", "change-auth")), body)
 			if _, err := Load(root, "moe", "change-auth"); !errors.Is(err, ErrMalformed) {
 				t.Fatalf("Load = %v, want ErrMalformed", err)
 			}
@@ -443,7 +432,7 @@ func TestScanDropsDeliveredEntries(t *testing.T) {
 
 func TestScanFiltersByProject(t *testing.T) {
 	root := seedRoot(t)
-	write(t, root, "projects/other/project.json", `{"id":"other"}`)
+	gittest.WriteFile(t, filepath.Join(root, "projects/other/project.json"), `{"id":"other"}`)
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "seed second project")
 	seedRun(t, root, "mine")
@@ -467,7 +456,7 @@ func TestScanSkipsMalformedRecordWithError(t *testing.T) {
 	seedRun(t, root, "good")
 	seedRun(t, root, "bad")
 	ask(t, root, "good")
-	write(t, root, Path("moe", "bad"), `{`)
+	gittest.WriteFile(t, filepath.Join(root, Path("moe", "bad")), `{`)
 
 	waiting, errs := Scan(root, "")
 	if len(waiting) != 1 || waiting[0].Run != "good" {

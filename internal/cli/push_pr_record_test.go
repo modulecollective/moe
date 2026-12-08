@@ -55,7 +55,7 @@ func newPRRecordFixture(t *testing.T) *prRecordFixture {
 	const fakeRemote = "https://github.com/owner/repo.git"
 	const url = "https://github.com/owner/repo/pull/77"
 	addInsteadOfRewrite(t, fakeRemote, f.origin)
-	writeFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
+	gittest.WriteFile(t, filepath.Join(f.root, "projects", f.projectID, "project.json"),
 		`{"id":"`+f.projectID+`","submodule":"projects/`+f.projectID+`/src","remote":"`+fakeRemote+`","default_branch":"main"}`+"\n")
 	writeContent(t, f.root, f.projectID, f.runID, "push",
 		"# Push\n\n## PR body\n\nPrepared body.\n\n## Ship readiness\n\nGreen.\n\n## Conflicts surfaced\n\n")

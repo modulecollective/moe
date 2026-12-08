@@ -38,7 +38,7 @@ func TestRegisteredReferenceRevisionsRecoveryAndReadParity(t *testing.T) {
 	indexRel := filepath.Join("projects", "tele", "knowledge", "index.md")
 	const originalIndex = "# Topics\n"
 	dirtyBase := gittest.WriteAndCommit(t, root, indexRel, originalIndex, "Start an empty knowledge index")
-	writeFile(t, filepath.Join(root, indexRel), q.Index)
+	gittest.WriteFile(t, filepath.Join(root, indexRel), q.Index)
 	q.IndexRevision = documentRevision([]byte(q.Index))
 	result, _ := apply("knowledge_add", "knowledge/tele/wire", q)
 	if result.State != "refused" || !strings.Contains(result.Detail, "journal: "+indexRel) || gittest.HeadSHA(t, root) != dirtyBase {
@@ -61,7 +61,7 @@ func TestRegisteredReferenceRevisionsRecoveryAndReadParity(t *testing.T) {
 	gittest.Run(t, root, "restore", "--", indexRel)
 	q.IndexRevision = documentRevision([]byte(originalIndex))
 	sibling := filepath.Join(base, "topics", "local.md")
-	writeFile(t, sibling, "# Local\n\nAn untracked sibling.\n")
+	gittest.WriteFile(t, sibling, "# Local\n\nAn untracked sibling.\n")
 	completeIndex := q.Index
 	q.Index += "- [Local](topics/local.md)\n"
 	result, _ = apply("knowledge_add", "knowledge/tele/wire", q)
@@ -175,7 +175,7 @@ func TestRegisteredChoreDeletionAndRunMoveHaveDurableReceipts(t *testing.T) {
 	act("chore_new", "beta/review", choreSpecRequest{Project: "beta", Chore: "review", Spec: "when: Review open work.\n---\n"}, "created")
 	dir := filepath.Join(root, chore.Dir("tele", "due"))
 	keep := filepath.Join(dir, "operator-notes")
-	writeFile(t, keep, "retain these notes")
+	gittest.WriteFile(t, keep, "retain these notes")
 	rm := choreSpecRequest{Project: "tele", Chore: "due", Revision: chore.SpecRevision(current)}
 	origin.Action = "refused-removal"
 	refused := conversation.Action{Kind: "chore_rm", Target: "tele/due", Arguments: contextRequest(t, rm)}
@@ -202,7 +202,7 @@ func TestRegisteredChoreDeletionAndRunMoveHaveDurableReceipts(t *testing.T) {
 	if result, err := testTool(catalog, a.Kind).Recover(t.Context(), a, origin); err != nil || result.State != "removed" {
 		t.Fatalf("recover removal receipt: %+v %v", result, err)
 	}
-	writeFile(t, keep, "created after removal")
+	gittest.WriteFile(t, keep, "created after removal")
 	if result, err := testTool(catalog, a.Kind).Recover(t.Context(), a, origin); err != nil || result.State != "removed" {
 		t.Fatalf("recover beside unmanaged file: %+v %v", result, err)
 	}
@@ -356,7 +356,7 @@ func TestRegisteredExactShipRefreshesAnExistingPR(t *testing.T) {
 		if stage != "push" {
 			t.Fatalf("unexpected stage %s", stage)
 		}
-		writeFile(t, filepath.Join(f.root, run.ContentPath(f.projectID, f.runID, stage)), "# Push\n\n## PR body\n\nRefresh the existing PR.\n")
+		gittest.WriteFile(t, filepath.Join(f.root, run.ContentPath(f.projectID, f.runID, stage)), "# Push\n\n## PR body\n\nRefresh the existing PR.\n")
 		return 0
 	}
 	t.Cleanup(func() { runStageSession = prev })
@@ -420,7 +420,7 @@ func stampParityGate(t *testing.T, f *pushFixture, stage, text string) {
 		}
 	}
 	for _, rel := range paths {
-		writeFile(t, filepath.Join(f.root, rel), body)
+		gittest.WriteFile(t, filepath.Join(f.root, rel), body)
 	}
 	gittest.Run(t, f.root, append([]string{"add", "--"}, paths...)...)
 	gittest.Commit(t, f.root, "Update "+stage+" for "+f.projectID+"/"+f.runID+

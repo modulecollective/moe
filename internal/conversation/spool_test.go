@@ -155,7 +155,7 @@ func TestRecoveryCommitFailureKeepsSpoolForRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restore := failCommits(t, store)
+	restore := gittest.FailCommits(t, store.Root)
 	if err := owner.Recover(store, instant); err == nil {
 		t.Fatal("recovery committed")
 	}

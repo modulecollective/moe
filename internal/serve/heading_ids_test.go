@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -32,7 +33,7 @@ func TestHeadingIDsOnEachMarkdownPage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			seedRun(t, root, "alpha", "fix-it", "sdlc")
-			writeFile(t, root, filepath.Join(tc.dir, tc.file), doc)
+			gittest.WriteFile(t, filepath.Join(root, filepath.Join(tc.dir, tc.file)), doc)
 			s := checkoutServer(t, root)
 			rr := get(t, s, tc.page)
 			if rr.Code != http.StatusOK {
@@ -55,7 +56,7 @@ func TestHeadingIDsOffWhereRendersSharePage(t *testing.T) {
 
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "ship-faster", dash.IntentWorkflow)
-	writeFile(t, root, run.ContentPath("alpha", "ship-faster", dash.IntentDocID), "# Ship faster\n\n## Decision\n")
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath("alpha", "ship-faster", dash.IntentDocID)), "# Ship faster\n\n## Decision\n")
 	if err := os.WriteFile(filepath.Join(root, run.StatusPath("alpha", "ship-faster")), []byte("## Decision\n\n- Landed.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

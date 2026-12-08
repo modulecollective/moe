@@ -18,7 +18,7 @@ func (f *prRecordFixture) pushPR(t *testing.T) (stdout, stderr string, code int)
 
 func (f *prRecordFixture) commitToClone(t *testing.T, name string) string {
 	t.Helper()
-	writeFile(t, filepath.Join(f.clonePath, name), name+"\n")
+	gittest.WriteFile(t, filepath.Join(f.clonePath, name), name+"\n")
 	gittest.Run(t, f.clonePath, "add", name)
 	gittest.Run(t, f.clonePath, "commit", "-m", "add "+name)
 	return gittest.HeadSHA(t, f.clonePath)

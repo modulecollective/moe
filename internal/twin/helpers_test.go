@@ -19,16 +19,6 @@ func newGitRepo(t *testing.T) string {
 	return root
 }
 
-func writeFile(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // stubMissing writes a harmless placeholder for every managed doc the
 // fixture didn't seed, so a test that cares about one finding isn't
 // also reading MissingManagedDocs for the docs it never mentioned. The
@@ -44,6 +34,6 @@ func stubMissing(t *testing.T, dir string, skip ...string) {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 			continue
 		}
-		writeFile(t, filepath.Join(dir, name), "# Stub\n\nPlaceholder prose.\n")
+		gittest.WriteFile(t, filepath.Join(dir, name), "# Stub\n\nPlaceholder prose.\n")
 	}
 }

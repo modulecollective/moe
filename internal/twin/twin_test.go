@@ -2,30 +2,33 @@ package twin
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/modulecollective/moe/internal/git/gittest"
 )
 
 func TestScanManagedDocs(t *testing.T) {
 	root := newGitRepo(t)
 	twinDir := filepath.Join(root, "projects", "p", "digital-twin")
-	writeFile(t, filepath.Join(twinDir, "vision.md"), "# Vision\n\nthe bet\n")
+	gittest.WriteFile(t, filepath.Join(twinDir, "vision.md"), "# Vision\n\nthe bet\n")
 	// architecture.md missing → MissingManagedDocs
 	// patterns.md present but stub → EmptyDocs
-	writeFile(t, filepath.Join(twinDir, "patterns.md"), "# Patterns\n")
+	gittest.WriteFile(t, filepath.Join(twinDir, "patterns.md"), "# Patterns\n")
 	// operations.md links to a missing sibling → BrokenLinks
-	writeFile(t, filepath.Join(twinDir, "operations.md"),
+	gittest.WriteFile(t, filepath.Join(twinDir, "operations.md"),
 		"# Operations\n\nSee [missing](missing.md) for details.\n")
-	writeFile(t, filepath.Join(twinDir, "glossary.md"), "# Glossary\n\nNo entries yet.\n")
+	gittest.WriteFile(t, filepath.Join(twinDir, "glossary.md"), "# Glossary\n\nNo entries yet.\n")
 
 	f, err := Scan(twinDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := f.MissingManagedDocs, []string{"architecture.md"}; !equalStrings(got, want) {
+	if got, want := f.MissingManagedDocs, []string{"architecture.md"}; !slices.Equal(got, want) {
 		t.Errorf("MissingManagedDocs: got %v want %v", got, want)
 	}
-	if got, want := f.EmptyDocs, []string{"patterns.md"}; !equalStrings(got, want) {
+	if got, want := f.EmptyDocs, []string{"patterns.md"}; !slices.Equal(got, want) {
 		t.Errorf("EmptyDocs: got %v want %v", got, want)
 	}
 	if len(f.BrokenLinks) != 1 || f.BrokenLinks[0].From != "operations.md" || f.BrokenLinks[0].Target != "missing.md" {
@@ -45,7 +48,7 @@ func TestTwinReferenceSectionEmptyWithoutDir(t *testing.T) {
 // header over an empty list.
 func TestTwinReferenceSectionEmptyWithoutManagedDocs(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "projects", "p", "digital-twin", "notes.md"), "# Notes\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects", "p", "digital-twin", "notes.md"), "# Notes\n")
 	if got := ReferenceSectionAt(root, "p", "claude"); got != "" {
 		t.Errorf("expected empty without managed docs, got %q", got)
 	}
@@ -58,8 +61,8 @@ func TestTwinReferenceSectionEmptyWithoutManagedDocs(t *testing.T) {
 func TestTwinReferenceSectionRendersWithDocs(t *testing.T) {
 	root := t.TempDir()
 	twinDir := filepath.Join(root, "projects", "p", "digital-twin")
-	writeFile(t, filepath.Join(twinDir, "vision.md"), "# Vision\n\nthe bet\n")
-	writeFile(t, filepath.Join(twinDir, "architecture.md"), "# Architecture\n\nno trailing newline")
+	gittest.WriteFile(t, filepath.Join(twinDir, "vision.md"), "# Vision\n\nthe bet\n")
+	gittest.WriteFile(t, filepath.Join(twinDir, "architecture.md"), "# Architecture\n\nno trailing newline")
 	got := ReferenceSectionAt(root, "p", "claude")
 	for _, want := range []string{
 		"## Project digital twin",

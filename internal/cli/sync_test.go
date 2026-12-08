@@ -49,7 +49,7 @@ func (f *syncFixture) addProjectSubmodule(id, branch string) string {
 	// Seed the origin with one commit on <branch>.
 	seed := f.t.TempDir()
 	gittest.Run(f.t, "", "init", "-b", branch, seed)
-	writeFile(f.t, filepath.Join(seed, "README.md"), "seed\n")
+	gittest.WriteFile(f.t, filepath.Join(seed, "README.md"), "seed\n")
 	gittest.Run(f.t, seed, "add", "README.md")
 	gittest.Run(f.t, seed, "commit", "-m", "seed")
 	gittest.Run(f.t, seed, "remote", "add", "origin", origin)
@@ -61,7 +61,7 @@ func (f *syncFixture) addProjectSubmodule(id, branch string) string {
 	gittest.Run(f.t, f.root, "-c", "protocol.file.allow=always", "submodule", "add", "-b", branch, origin, subPath)
 
 	projectJSON := filepath.Join(f.root, "projects", id, "project.json")
-	writeFile(f.t, projectJSON, `{"id":"`+id+`","default_branch":"`+branch+`"}`+"\n")
+	gittest.WriteFile(f.t, projectJSON, `{"id":"`+id+`","default_branch":"`+branch+`"}`+"\n")
 	gittest.Run(f.t, f.root, "add", projectJSON, ".gitmodules", subPath)
 	gittest.Run(f.t, f.root, "commit", "-m", "Register project "+id)
 
@@ -80,7 +80,7 @@ func (f *syncFixture) advanceOrigin(id, branch, content string) string {
 	}
 	work := f.t.TempDir()
 	gittest.Run(f.t, "", "clone", "-b", branch, origin, work)
-	writeFile(f.t, filepath.Join(work, "change.txt"), content)
+	gittest.WriteFile(f.t, filepath.Join(work, "change.txt"), content)
 	gittest.Run(f.t, work, "add", "change.txt")
 	gittest.Run(f.t, work, "commit", "-m", "advance")
 	gittest.Run(f.t, work, "push", "origin", branch)
@@ -169,7 +169,7 @@ func TestBumpProjectPointersAbortsOnDirtySubmodule(t *testing.T) {
 
 	// Dirty the checkout. An untracked file is enough for `git status
 	// --porcelain` to return non-empty.
-	writeFile(t, filepath.Join(f.root, "projects/proj/src", "scratch.txt"), "junk\n")
+	gittest.WriteFile(t, filepath.Join(f.root, "projects/proj/src", "scratch.txt"), "junk\n")
 
 	before := f.bureaucracyHead()
 	out, err := f.runBump()
@@ -195,7 +195,7 @@ func TestBumpProjectPointersAbortsOnDivergedSubmodule(t *testing.T) {
 	// Start a local commit that's NOT on origin, then advance origin
 	// separately so the two have diverged with no fast-forward path.
 	gittest.Run(t, subAbs, "checkout", "main")
-	writeFile(t, filepath.Join(subAbs, "local.txt"), "local\n")
+	gittest.WriteFile(t, filepath.Join(subAbs, "local.txt"), "local\n")
 	gittest.Run(t, subAbs, "add", "local.txt")
 	gittest.Run(t, subAbs, "commit", "-m", "local-only")
 	f.advanceOrigin("proj", "main", "remote\n")
@@ -248,7 +248,7 @@ func TestBumpProjectPointersAbortsOnFirstDirtyStopsSecond(t *testing.T) {
 	f.advanceOrigin("bbb", "main", "bbb change\n")
 
 	// Make "aaa" dirty; "bbb" is clean and ready to bump.
-	writeFile(t, filepath.Join(f.root, "projects/aaa/src", "scratch.txt"), "junk\n")
+	gittest.WriteFile(t, filepath.Join(f.root, "projects/aaa/src", "scratch.txt"), "junk\n")
 
 	before := f.bureaucracyHead()
 	bbbBeforeLink := f.gitlink("projects/bbb/src")
@@ -334,7 +334,7 @@ func TestBumpProjectPointersIgnoresUnrelatedStagedChanges(t *testing.T) {
 	f.advanceOrigin("proj", "main", "change\n")
 
 	scratch := filepath.Join(f.root, "scratch.txt")
-	writeFile(t, scratch, "operator's in-progress work\n")
+	gittest.WriteFile(t, scratch, "operator's in-progress work\n")
 	gittest.Run(t, f.root, "add", "scratch.txt")
 
 	if _, err := f.runBump(); err != nil {
@@ -396,7 +396,7 @@ func (f *syncFixture) advanceBureaucracyOrigin(path, content, msg string) string
 	}
 	work := f.t.TempDir()
 	gittest.Run(f.t, "", "clone", "-b", "main", f.origin, work)
-	writeFile(f.t, filepath.Join(work, path), content)
+	gittest.WriteFile(f.t, filepath.Join(work, path), content)
 	gittest.Run(f.t, work, "add", path)
 	gittest.Run(f.t, work, "commit", "-m", msg)
 	gittest.Run(f.t, work, "push", "origin", "main")
@@ -412,8 +412,8 @@ func (f *syncFixture) originHead() string {
 func (f *syncFixture) divergeBureaucracy() {
 	f.t.Helper()
 	f.initBureaucracyOrigin()
-	writeFile(f.t, filepath.Join(f.root, "shared.txt"), "base\n")
-	writeFile(f.t, filepath.Join(f.root, "draft.txt"), "base draft\n")
+	gittest.WriteFile(f.t, filepath.Join(f.root, "shared.txt"), "base\n")
+	gittest.WriteFile(f.t, filepath.Join(f.root, "draft.txt"), "base draft\n")
 	gittest.Run(f.t, f.root, "add", "shared.txt", "draft.txt")
 	gittest.Run(f.t, f.root, "commit", "-m", "base: shared and draft")
 	gittest.Run(f.t, f.root, "push", "origin", "main")
@@ -427,7 +427,7 @@ func TestDoSyncRebasesOverDivergedRemote(t *testing.T) {
 
 	// Local: one turn-shaped commit with a MoE-Run trailer, to confirm
 	// the trailer survives the rebase replay.
-	writeFile(t, filepath.Join(f.root, "local.txt"), "local\n")
+	gittest.WriteFile(t, filepath.Join(f.root, "local.txt"), "local\n")
 	gittest.Run(t, f.root, "add", "local.txt")
 	gittest.Run(t, f.root, "commit", "-m", "local: add local.txt\n\nMoE-Run: r-local\n")
 	localSubject := lastCommitMessage(t, f.root)
@@ -608,7 +608,7 @@ func TestDoSyncAheadOnlyPushes(t *testing.T) {
 	f := newSyncFixture(t)
 	f.initBureaucracyOrigin()
 
-	writeFile(t, filepath.Join(f.root, "local.txt"), "local\n")
+	gittest.WriteFile(t, filepath.Join(f.root, "local.txt"), "local\n")
 	gittest.Run(t, f.root, "add", "local.txt")
 	gittest.Run(t, f.root, "commit", "-m", "local: add local.txt")
 	local := f.bureaucracyHead()
@@ -823,7 +823,7 @@ func TestOpenStageSessionHeadlessAbortsAndRetriesPull(t *testing.T) {
 			local, upstream := f.bureaucracyHead(), f.originHead()
 			const draft = "unrelated unstaged draft\n"
 			draftPath := filepath.Join(f.root, "draft.txt")
-			writeFile(t, draftPath, draft)
+			gittest.WriteFile(t, draftPath, draft)
 			validations := 0
 			in.ValidateEntry = func(*run.Metadata) error {
 				validations++
@@ -1053,16 +1053,6 @@ func TestAutoPullWarnsAndContinuesOnNetworkFailure(t *testing.T) {
 }
 
 // ---- small test utilities ----
-
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func lastCommitMessage(t *testing.T, root string) string {
 	t.Helper()

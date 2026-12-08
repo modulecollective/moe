@@ -13,6 +13,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
@@ -101,7 +102,7 @@ func TestQuotaCleanupFailureIsAnError(t *testing.T) {
 	code := runStageTurn(root, stageTurnInputs{
 		Project: "tele", RunSlug: "r", DocID: "code", LockPurpose: "test",
 		Admit: func(s *session.Session) int {
-			writeFile(t, filepath.Join(s.WorktreePath, "unexpected.txt"), "preserve me")
+			gittest.WriteFile(t, filepath.Join(s.WorktreePath, "unexpected.txt"), "preserve me")
 			return exitQuotaDeferred
 		},
 		BuildSpec: func(string) (stageTurnSpec, error) { t.Fatal("unadmitted stage ran"); return stageTurnSpec{}, nil },
@@ -129,7 +130,7 @@ func TestClockAdmissionPreservesInputAndResumedDirtyWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(sess.WorktreePath, "saved.txt"), "saved")
+	gittest.WriteFile(t, filepath.Join(sess.WorktreePath, "saved.txt"), "saved")
 	if err := cancel(); err == nil {
 		t.Fatal("fresh dirty reservation unexpectedly removed")
 	}

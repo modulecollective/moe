@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/modulecollective/moe/internal/git/gittest"
 )
 
 func TestScanAbsentDirIsClean(t *testing.T) {
@@ -31,7 +33,7 @@ func TestScanFindsMisshapenEntries(t *testing.T) {
 		"notes.txt":      "plain",
 		"sub/nested.md":  good,
 	} {
-		writeFile(t, filepath.Join(dir, name), body)
+		gittest.WriteFile(t, filepath.Join(dir, name), body)
 	}
 	got, err := Scan(dir)
 	if err != nil {

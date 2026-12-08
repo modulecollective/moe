@@ -6,28 +6,15 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 )
-
-// fakeCodexOnPath writes an executable `codex` shell script into a fresh
-// dir and prepends it to PATH so ExecuteOneShot's LookPath resolves to
-// it.
-func fakeCodexOnPath(t *testing.T, script string) {
-	t.Helper()
-	binDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(binDir, "codex"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
 
 // TestExecuteOneShotDrainsAllProgress is the drain-before-Wait
 // regression for codex: the fake CLI emits thread.started plus a burst
@@ -45,7 +32,7 @@ func TestExecuteOneShotDrainsAllProgress(t *testing.T) {
 		`  printf '%s\n' '{"type":"item.started","item":{"id":"c","type":"command_execution","command":"echo hi"}}'` + "\n" +
 		"  i=$((i+1))\n" +
 		"done\n"
-	fakeCodexOnPath(t, script)
+	agenttest.FakeOnPath(t, "codex", script)
 
 	// Stdout and Stderr must be distinct writers: the progress reader
 	// writes to Stdout while exec's stderr copier writes to Stderr, so
@@ -81,7 +68,7 @@ func TestExecuteOneShotDeadlineKillsProcessGroup(t *testing.T) {
 		"sleep 300 &\n" +
 		"echo $! > " + pidFile + "\n" +
 		"wait\n"
-	fakeCodexOnPath(t, script)
+	agenttest.FakeOnPath(t, "codex", script)
 
 	start := time.Now()
 	_, err := Agent{}.ExecuteOneShot(agent.OneShotRequest{
@@ -107,38 +94,8 @@ func TestExecuteOneShotDeadlineKillsProcessGroup(t *testing.T) {
 		t.Errorf("TimeoutError.Timeout = %s, want the request's 500ms cap", toErr.Timeout)
 	}
 
-	pid := readPID(t, pidFile)
-	if !processGoneWithin(pid, 5*time.Second) {
+	pid := agenttest.ReadPID(t, pidFile)
+	if !agenttest.ProcessGoneWithin(pid, 5*time.Second) {
 		t.Errorf("grandchild pid %d survived the deadline — group kill missed it", pid)
-	}
-}
-
-func readPID(t *testing.T, path string) int {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		b, err := os.ReadFile(path)
-		if err == nil {
-			if pid, perr := strconv.Atoi(strings.TrimSpace(string(b))); perr == nil {
-				return pid
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("grandchild pid file never appeared: %v", err)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-func processGoneWithin(pid int, within time.Duration) bool {
-	deadline := time.Now().Add(within)
-	for {
-		if err := syscall.Kill(pid, 0); err == syscall.ESRCH {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }

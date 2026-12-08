@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 )
 
 func TestStageExitTitle(t *testing.T) {
@@ -20,7 +22,7 @@ func TestStageExitTitle(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	stubEditor(t)
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 set -eu
 for arg do
   if [ "$arg" = --append-system-prompt ]; then break; fi

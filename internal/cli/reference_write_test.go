@@ -66,7 +66,7 @@ func TestReferenceFIFORefusesBothSurfaces(t *testing.T) {
 				q.Project, read.Project, q.IndexRevision = "tele", "tele", "missing"
 				q.Index = "# Topics\n\n- [Wire](topics/wire.md)\n"
 				indexFile := filepath.Join(t.TempDir(), "index.md")
-				writeFile(t, indexFile, q.Index)
+				gittest.WriteFile(t, indexFile, q.Index)
 				writeArgs = []string{"--index", indexFile, "--index-revision", "missing"}
 				if strings.HasSuffix(path, "index.md") {
 					verb, read.Slug = "list", ""
@@ -109,7 +109,7 @@ func TestReferenceFIFORefusesBothSurfaces(t *testing.T) {
 func runCLIWithReferenceBody(t *testing.T, args []string, body string, stdout, stderr *bytes.Buffer) int {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "stdin.md")
-	writeFile(t, path, body)
+	gittest.WriteFile(t, path, body)
 	file, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)

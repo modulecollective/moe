@@ -218,7 +218,7 @@ func TestPushNoShipCleanupFailureKeepsCommittedStylesheet(t *testing.T) {
 	installCloseResourceHooks(t, f.root, f.projectID)
 	resources := allocateCloseResources(t, f.root, f.projectID, f.runID)
 	path := filepath.Join(f.root, "projects", f.projectID, "hooks", devEnvTeardownDirRel, "10-resources.sh")
-	writeFile(t, path, "#!/bin/sh\nexit 21\n")
+	gittest.WriteFile(t, path, "#!/bin/sh\nexit 21\n")
 	gittest.Run(t, f.root, "add", path)
 	gittest.Run(t, f.root, "commit", "-m", "test: fail no-ship cleanup")
 	f.proposeStylesheet(proposedSheet)

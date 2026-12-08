@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -18,19 +17,6 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/project"
 )
-
-// writeFile creates parent dirs and writes a browse-corpus file under
-// the bureaucracy root.
-func writeFile(t *testing.T, root, rel, body string) {
-	t.Helper()
-	path := filepath.Join(root, rel)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func get(t *testing.T, s *Server, path string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -89,7 +75,7 @@ func TestLoreSearchIndexAndEntry(t *testing.T) {
 
 func TestLoreEntryUnterminatedFrontmatter(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "lore/beach.md", "---\ntitle: Anemone tide\n---draft\n\n# Tide notes\n")
+	gittest.WriteFile(t, filepath.Join(root, "lore/beach.md"), "---\ntitle: Anemone tide\n---draft\n\n# Tide notes\n")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
 	mustContain(t, get(t, s, "/search?q=anemone"), "Nothing matches")
@@ -151,9 +137,9 @@ func TestProjectsIndexAndHub(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	seedProject(t, root, "beta")
-	writeFile(t, root, "projects/alpha/digital-twin/architecture.md", "# Architecture\n\nshape.\n")
-	writeFile(t, root, "projects/alpha/knowledge/index.md", "# alpha kb\n")
-	writeFile(t, root, "projects/alpha/knowledge/topics/foo.md", "# Foo\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/digital-twin/architecture.md"), "# Architecture\n\nshape.\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/knowledge/index.md"), "# alpha kb\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/knowledge/topics/foo.md"), "# Foo\n")
 
 	gather := func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
@@ -194,12 +180,12 @@ func TestProjectsIndexAndHub(t *testing.T) {
 func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
 	root := gittest.Init(t)
 	seedProject(t, root, "alpha") // legacy record with ship absent
-	writeFile(t, root, "projects/beta/project.json",
+	gittest.WriteFile(t, filepath.Join(root, "projects/beta/project.json"),
 		`{"id":"beta","remote":"git@example.test:beta.git","mode":"paused","ship":"merge"}`)
 	// A bureaucracy from before the root project was retired still holds it.
-	writeFile(t, root, "projects/_cabinet/project.json", `{"id":"_cabinet"}`)
-	writeFile(t, root, "projects/alpha/digital-twin/architecture.md", "# Architecture\n")
-	writeFile(t, root, "projects/alpha/knowledge/topics/foo.md", "# Foo\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/_cabinet/project.json"), `{"id":"_cabinet"}`)
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/digital-twin/architecture.md"), "# Architecture\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/knowledge/topics/foo.md"), "# Foo\n")
 	gittest.Commit(t, root, "seed projects")
 	s := newTestServer(t, Options{Root: root, GatherDash: func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
@@ -314,7 +300,7 @@ func TestProjectHubUnknownProject404(t *testing.T) {
 func TestProjectHubListsTwinDocsWithoutGitProvenance(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
-	writeFile(t, root, "projects/alpha/digital-twin/architecture.md", "# Architecture\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/digital-twin/architecture.md"), "# Architecture\n")
 
 	oldHook := git.Hook
 	t.Cleanup(func() { git.Hook = oldHook })
@@ -347,9 +333,9 @@ func TestProjectHubListsTwinDocsWithoutGitProvenance(t *testing.T) {
 func TestKnowledgeIndexRewritesTopicLinks(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
-	writeFile(t, root, "projects/alpha/knowledge/index.md",
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/knowledge/index.md"),
 		"---\r\ntitle: Index metadata\r\n---\r\n\r\n# alpha kb\n\n- [Claude Code](topics/claude-code.md) — the CLI\n")
-	writeFile(t, root, "projects/alpha/knowledge/topics/claude-code.md",
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/knowledge/topics/claude-code.md"),
 		"---\r\ntitle: Topic metadata\r\n---\r\n\r\n# Claude Code\n\nbody.\n")
 
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
@@ -377,8 +363,8 @@ func TestKnowledgeIndexRewritesTopicLinks(t *testing.T) {
 func TestKnowledgeIndexListsUnlinkedTopics(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
-	writeFile(t, root, "projects/alpha/knowledge/index.md", "# alpha kb\n\nno links here.\n")
-	writeFile(t, root, "projects/alpha/knowledge/topics/orphan.md", "# Orphan\n\nbody.\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/knowledge/index.md"), "# alpha kb\n\nno links here.\n")
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/knowledge/topics/orphan.md"), "# Orphan\n\nbody.\n")
 
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 
@@ -392,7 +378,7 @@ func TestKnowledgeIndexListsUnlinkedTopics(t *testing.T) {
 func TestTwinDocRenders(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
-	writeFile(t, root, "projects/alpha/digital-twin/patterns.md",
+	gittest.WriteFile(t, filepath.Join(root, "projects/alpha/digital-twin/patterns.md"),
 		"---\r\ntitle: Patterns metadata\r\n---\r\n\r\n# Patterns\n\nnamed patterns.\n")
 	gittest.InitAt(t, root)
 	gittest.Commit(t, root, "seed twin\n\nMoE-Project: alpha\nMoE-Run: shape-twin")
@@ -423,7 +409,7 @@ func TestBrowseMissingDocIs404(t *testing.T) {
 // bucket — they render identically with Dynamic off.
 func TestBrowseWorksUnarmed(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "lore/x.md", "# X\n\nbody.\n")
+	gittest.WriteFile(t, filepath.Join(root, "lore/x.md"), "# X\n\nbody.\n")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	mustContain(t, get(t, s, "/lore"), "lore")
 	mustContain(t, get(t, s, "/lore/x"), `<h1 id="user-content-x">X</h1>`)
@@ -474,7 +460,7 @@ func TestIntentsAndChoresMoveToTheProjectHub(t *testing.T) {
 // Text outside the spans is HTML-escaped.
 func TestLoreIndexStacksRowsAndRendersCodeSpans(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "lore/json-attr.md",
+	gittest.WriteFile(t, filepath.Join(root, "lore/json-attr.md"),
 		"---\ntitle: A PATH shim plus `go test -json` <b>attributes</b> it\napplies-when: a `*reflowing*` run & an *emphasis* that stays\n---\n\nbody\n")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	body := get(t, s, "/lore").Body.String()

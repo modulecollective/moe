@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/agent"
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
@@ -69,7 +70,7 @@ func TestRepairBudgetThroughDocketRide(t *testing.T) {
 	setRepairClock(t, &now)
 	argv := filepath.Join(t.TempDir(), "kickoff")
 	t.Setenv("MOE_TEST_REPAIR_ARGS", argv)
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 printf '%s\n' "$@" > "$MOE_TEST_REPAIR_ARGS"
 for a in "$@"; do
   if [ "$next" = 1 ]; then prompt=$a; next=0; fi
@@ -406,7 +407,7 @@ fi
 git -C "$MOE_TEST_REPAIR_CLONE" commit --allow-empty -m 'repair edits'
 `
 			}
-			fakeClaudeOnPath(t, script)
+			agenttest.FakeOnPath(t, "claude", script)
 			prevQuota := readStageQuota
 			t.Cleanup(func() { readStageQuota = prevQuota })
 			var quotaCalls int
@@ -520,7 +521,7 @@ func TestRepairIncidentRollupAndCurrentKickoff(t *testing.T) {
 
 	logFile := filepath.Join(t.TempDir(), "prompt")
 	t.Setenv("MOE_TEST_REPAIR_ARGS", logFile)
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 printf '%s\n' "$@" > "$MOE_TEST_REPAIR_ARGS"
 for a in "$@"; do
   if [ "$next" = 1 ]; then prompt=$a; next=0; fi
@@ -560,7 +561,7 @@ func TestRepairRideShipsReviewedCommitToExistingPR(t *testing.T) {
 	t.Setenv("MOE_TEST_HOOK_MARKER", hookMarker)
 	rel := "projects/moe/hooks/pre-push.d/10-probe"
 	path := filepath.Join(f.root, rel)
-	writeFile(t, path, "#!/bin/sh\nprintf 'hook fired' > \"$MOE_TEST_HOOK_MARKER\"\n")
+	gittest.WriteFile(t, path, "#!/bin/sh\nprintf 'hook fired' > \"$MOE_TEST_HOOK_MARKER\"\n")
 	if err := os.Chmod(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +576,7 @@ func TestRepairRideShipsReviewedCommitToExistingPR(t *testing.T) {
 		}
 	}
 	t.Setenv("MOE_TEST_REPAIR_CLONE", f.clone)
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 for a in "$@"; do
   if [ "$next" = 1 ]; then prompt=$a; next=0; fi
   case "$a" in --append-system-prompt) next=1 ;; esac

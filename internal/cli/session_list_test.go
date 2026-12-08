@@ -163,7 +163,7 @@ func TestSessionResolveFromLandedCloseReceipt(t *testing.T) {
 	main := gittest.HeadSHA(t, root)
 	tip := gittest.WriteAndCommit(t, s.WorktreePath, run.ContentPath("demo", "interrupted", "design"), "# Kept work\n", "Author design")
 	receipt := filepath.Join(root, ".moe", "session-closes", "demo", "interrupted", "design.json")
-	writeFile(t, receipt, string(contextRequest(t, map[string]string{"branch": s.Branch, "worktree": s.WorktreePath, "tip": tip, "main": main})))
+	gittest.WriteFile(t, receipt, string(contextRequest(t, map[string]string{"branch": s.Branch, "worktree": s.WorktreePath, "tip": tip, "main": main})))
 	gittest.Run(t, root, "merge", "--ff-only", s.Branch)
 	gittest.Run(t, root, "worktree", "remove", s.WorktreePath)
 	gittest.Run(t, root, "branch", "-d", s.Branch)

@@ -12,6 +12,7 @@ import (
 	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/sandbox"
 	"github.com/modulecollective/moe/internal/session"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 // holdElsewhere takes a run's guard on its own descriptor, outside this
@@ -69,7 +70,7 @@ func TestOwnRunBorrowsTheSameRunAndAcquiresOthers(t *testing.T) {
 func TestVerbsRefuseARunAnotherInvocationOwns(t *testing.T) {
 	root := spawnFixture(t)
 	t.Chdir(root)
-	seedRun(t, root, "moe", "held", "sdlc", run.StatusInProgress, time.Now(), map[string]string{"design": "# d\n"})
+	trailerstest.WriteRun(t, root, "moe", "held", "sdlc", run.StatusInProgress, time.Now(), map[string]string{"design": "# d\n"})
 	holdElsewhere(t, root, "moe", "held")
 	head, err := git.HEAD(root)
 	if err != nil {

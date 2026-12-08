@@ -2,7 +2,6 @@ package usage
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -14,44 +13,9 @@ import (
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 	"github.com/modulecollective/moe/internal/transcript"
 )
-
-// seedRun writes a run.json (and optional canvases) straight to disk —
-// run.Scan reads nothing else, and going through run.New would drag in
-// the whole open pipeline for a fixture.
-func seedRun(t *testing.T, root, projectID, id, workflow, status string, created time.Time, canvases map[string]string) {
-	t.Helper()
-	md := run.Metadata{
-		ID:        id,
-		Project:   projectID,
-		Status:    status,
-		Workflow:  workflow,
-		Created:   created.Format("2006-01-02"),
-		Documents: map[string]*run.Document{},
-	}
-	for docID, body := range canvases {
-		md.Documents[docID] = &run.Document{}
-		rel := run.ContentPath(projectID, id, docID)
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, rel)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, rel), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	dir := filepath.Join(root, run.Dir(projectID, id))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body, err := json.Marshal(md)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "run.json"), body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // seedThread writes a mirrored transcript for one stage and commits it
 // with the `work: update <doc>` trailer the journal index reads for the
@@ -133,7 +97,7 @@ func runByKey(rep Report, key string) (Run, bool) {
 func TestUsageBucketsByWorkflowStageModel(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "ship-it", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "ship-it", "sdlc", run.StatusMerged, now, nil)
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "seed run")
 	seedThread(t, root, "tele", "ship-it", "design", "claude",
@@ -172,7 +136,7 @@ func TestUsageBucketsByWorkflowStageModel(t *testing.T) {
 func TestUsageIncludesCodexTranscriptWithOversizedRecord(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "large-record", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "large-record", "sdlc", run.StatusMerged, now, nil)
 	gittest.Commit(t, root, "seed run")
 	large := `{"type":"event_msg","payload":{"type":"item_completed","padding":"` + strings.Repeat("x", 8*1024*1024+1) + `"}}` + "\n"
 	seedThread(t, root, "tele", "large-record", "build", "codex",
@@ -208,7 +172,7 @@ func TestUsageIncludesCodexTranscriptWithOversizedRecord(t *testing.T) {
 func TestUsageSinceWindowDropsOlderStages(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "ship-it", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "ship-it", "sdlc", run.StatusMerged, now, nil)
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "seed run")
 	seedThread(t, root, "tele", "ship-it", "design", "claude",
@@ -224,8 +188,8 @@ func TestUsageSinceWindowDropsOlderStages(t *testing.T) {
 func TestUsageProjectFilter(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "ship-it", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "moe", "other", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "ship-it", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "moe", "other", "sdlc", run.StatusMerged, now, nil)
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "seed runs")
 	seedThread(t, root, "tele", "ship-it", "design", "claude", claudeTurn("msg_1", "claude-fable-5", 1, 2, 3))
@@ -240,9 +204,9 @@ func TestUsageProjectFilter(t *testing.T) {
 func TestUsageByRunGroupsQualifiedRunsAndConservesTotals(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "alpha", "shared", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "beta", "shared", "chat", run.StatusClosed, now, nil)
-	seedRun(t, root, "gamma", "small", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "alpha", "shared", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "beta", "shared", "chat", run.StatusClosed, now, nil)
+	trailerstest.WriteRun(t, root, "gamma", "small", "sdlc", run.StatusMerged, now, nil)
 	gittest.Commit(t, root, "seed runs")
 	seedThread(t, root, "alpha", "shared", "design", "claude",
 		claudeTurn("a1", "claude-fable-5", 100, 200, 300)+
@@ -285,9 +249,9 @@ func TestUsageByRunGroupsQualifiedRunsAndConservesTotals(t *testing.T) {
 func TestUsageRunOrderIsRecencyThenUntimed(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "older", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "newer", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "undated", "sdlc", run.StatusMerged, now,
+	trailerstest.WriteRun(t, root, "tele", "older", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "newer", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "undated", "sdlc", run.StatusMerged, now,
 		map[string]string{"design": ""})
 	gittest.Commit(t, root, "seed runs")
 	seedThreadAt(t, root, "tele", "older", "design", "claude",
@@ -322,7 +286,7 @@ func TestUsageRunOrderIsRecencyThenUntimed(t *testing.T) {
 func TestUsageCutoffKeepsOnlyInWindowStagesInRunView(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "split", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "split", "sdlc", run.StatusMerged, now, nil)
 	gittest.Commit(t, root, "seed run")
 	seedThreadAt(t, root, "tele", "split", "design", "claude",
 		claudeTurn("old", "claude-fable-5", 1, 2, 300), now.Add(-48*time.Hour))
@@ -344,7 +308,7 @@ func TestUsageCutoffKeepsOnlyInWindowStagesInRunView(t *testing.T) {
 func TestUsageUnknownModelKeepsTokensDropsDollars(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "ship-it", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "ship-it", "sdlc", run.StatusMerged, now, nil)
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "seed run")
 	seedThread(t, root, "tele", "ship-it", "design", "claude",
@@ -371,7 +335,7 @@ func TestUsageUnknownModelKeepsTokensDropsDollars(t *testing.T) {
 func TestUsageMixedPriceTotalsAreStarred(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "mixed", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "mixed", "sdlc", run.StatusMerged, now, nil)
 	gittest.Commit(t, root, "seed run")
 	seedThread(t, root, "tele", "mixed", "design", "claude",
 		claudeTurn("priced", "claude-fable-5", 0, 0, 1_000_000)+
@@ -396,14 +360,14 @@ func TestUsageMixedPriceTotalsAreStarred(t *testing.T) {
 func TestUsageNewPricesAggregateThroughParsers(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "new-prices", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "sol-6-1", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "sol-6-2", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "astra-6-2", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "terra-6-1", "pulse", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "opus-5-5", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "fable-5-2", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "sonnet-5-5", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "new-prices", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "sol-6-1", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "sol-6-2", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "astra-6-2", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "terra-6-1", "pulse", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "opus-5-5", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "fable-5-2", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "sonnet-5-5", "sdlc", run.StatusMerged, now, nil)
 	gittest.Commit(t, root, "seed run")
 	seedThread(t, root, "tele", "new-prices", "design", "claude",
 		claudeTurn("fable", "claude-fable-5-1", 0, 1_000_000, 0)+
@@ -447,7 +411,7 @@ func TestUsageNewPricesAggregateThroughParsers(t *testing.T) {
 func TestUsageUntimedTranscriptStaysOutOfByDay(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "untimed", "sdlc", run.StatusMerged, now,
+	trailerstest.WriteRun(t, root, "tele", "untimed", "sdlc", run.StatusMerged, now,
 		map[string]string{"design": ""})
 	abs := filepath.Join(root, run.ThreadPathFor("claude", "tele", "untimed", "design"))
 	if err := os.WriteFile(abs, []byte(claudeTurn("u1", "claude-fable-5", 1, 2, 3)), 0o644); err != nil {
@@ -467,7 +431,7 @@ func TestUsageUntimedTranscriptStaysOutOfByDay(t *testing.T) {
 func TestScanMemoizedOnHEAD(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "memo", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "memo", "sdlc", run.StatusMerged, now, nil)
 	gittest.Commit(t, root, "seed run")
 	seedThread(t, root, "tele", "memo", "design", "claude",
 		claudeTurn("m1", "claude-fable-5", 1, 2, 3))
@@ -514,8 +478,8 @@ func TestScanMemoizedOnHEAD(t *testing.T) {
 func TestGatherReusesScanAcrossFilters(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "alpha", "one", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "beta", "two", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "alpha", "one", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "beta", "two", "sdlc", run.StatusMerged, now, nil)
 	gittest.Commit(t, root, "seed runs")
 	seedThread(t, root, "alpha", "one", "design", "claude", claudeTurn("a", "claude-fable-5", 1, 2, 3))
 	seedThread(t, root, "beta", "two", "design", "claude", claudeTurn("b", "claude-fable-5", 1, 2, 3))
@@ -554,8 +518,8 @@ func TestScanIsBoundedByTheWindow(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
 	old := now.Add(-60 * 24 * time.Hour)
-	seedRun(t, root, "tele", "recent", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "ancient", "sdlc", run.StatusMerged, old, nil)
+	trailerstest.WriteRun(t, root, "tele", "recent", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "ancient", "sdlc", run.StatusMerged, old, nil)
 	gittest.Commit(t, root, "seed runs")
 	seedThreadAt(t, root, "tele", "recent", "design", "claude",
 		claudeTurn("r", "claude-fable-5", 1, 2, 3), now)
@@ -807,8 +771,8 @@ func forgetParsed(root string) {
 func TestScanReparsesOnlyChangedTranscripts(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	now := time.Now().Local()
-	seedRun(t, root, "tele", "one", "sdlc", run.StatusMerged, now, nil)
-	seedRun(t, root, "tele", "two", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "one", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "two", "sdlc", run.StatusMerged, now, nil)
 	gittest.Commit(t, root, "seed runs")
 	seedThread(t, root, "tele", "one", "design", "claude", claudeTurn("a", "claude-fable-5", 1, 2, 3))
 	seedThread(t, root, "tele", "two", "design", "codex", codexTurn("gpt-5.5", 10, 4, 2))

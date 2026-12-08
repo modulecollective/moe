@@ -49,7 +49,7 @@ func TestCascadeNoShipReportsCommittedCloseWhenTeardownFails(t *testing.T) {
 	}
 	t.Log(strings.TrimSpace(stdout))
 	resources.assertRetained(t)
-	writeFile(t, allowTeardown, "")
+	gittest.WriteFile(t, allowTeardown, "")
 	stdout, stderr, code = f.runInRoot("clone", "gc", "--apply", "tele/fix-it")
 	if code != 0 || !strings.Contains(stdout, "tele/fix-it: removed") {
 		t.Fatalf("GC after allowing teardown: %d\n%s\n%s", code, stdout, stderr)
@@ -74,7 +74,7 @@ func TestCascadeNoShipAfterReviewReportsCleanupPrerequisite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, script, "#!/bin/sh\nexit 21\n")
+	gittest.WriteFile(t, script, "#!/bin/sh\nexit 21\n")
 	gittest.Run(t, f.root, "add", script)
 	gittest.Commit(t, f.root, "Change recorded teardown hook")
 
@@ -140,7 +140,7 @@ func installRetryableCloseResourceHooks(t *testing.T, f *pushFixture) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\ntest -f \"$TEST_CLOSE_PARENT/allow\" || exit 21\n", 1))
+	gittest.WriteFile(t, script, strings.Replace(string(body), "set -eu\n", "set -eu\ntest -f \"$TEST_CLOSE_PARENT/allow\" || exit 21\n", 1))
 	gittest.Run(t, f.root, "add", script)
 	gittest.Commit(t, f.root, "Require a fixture file during teardown")
 	return filepath.Join(parent, "allow")
@@ -216,7 +216,7 @@ func testMergeCleanupFinish(t *testing.T, f *pushFixture, allowTeardown string, 
 		t.Fatalf("finish: %+v (%v)", finish, err)
 	}
 	resources.assertRetained(t)
-	writeFile(t, allowTeardown, "")
+	gittest.WriteFile(t, allowTeardown, "")
 	if stdout, stderr, code := f.runInRoot("clone", "gc", "--apply", "tele/fix-it"); code != 0 ||
 		!strings.Contains(stdout, "tele/fix-it: removed") {
 		t.Fatalf("merge cleanup retry: %d\n%s\n%s", code, stdout, stderr)
@@ -251,7 +251,7 @@ func testPushStoppedWorkerRecovery(t *testing.T, mode, route string) {
 	// Exceed the supervisor's output limit, then stay in the process group
 	// until it is killed. Ignore SIGPIPE so the hook cannot exit and have
 	// its failure recorded during the cancellation.
-	writeFile(t, script, strings.Replace(string(body), "set -eu\n", `set -eu
+	gittest.WriteFile(t, script, strings.Replace(string(body), "set -eu\n", `set -eu
 if [ ! -f "$TEST_CLOSE_PARENT/allow" ]; then
     trap '' PIPE
     printf '%3145728s' '' || :
@@ -338,7 +338,7 @@ fi
 	resources.assertRetained(t)
 
 	// The reported prerequisite is necessary even for explicit exact-run GC.
-	writeFile(t, filepath.Join(parent, "allow"), "")
+	gittest.WriteFile(t, filepath.Join(parent, "allow"), "")
 	out, errOut, code := f.runInRoot("clone", "gc", "--apply", "tele/fix-it")
 	if code != 0 || !strings.Contains(out, "held (cleanup_recovery_required)") {
 		t.Fatalf("GC before recovery: %d\n%s\n%s", code, out, errOut)

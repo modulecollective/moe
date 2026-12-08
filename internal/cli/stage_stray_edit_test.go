@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
@@ -33,7 +34,7 @@ func TestStageDropsTrackedEditOutsideWriteSet(t *testing.T) {
 	strayRel := filepath.Join(run.Dir("tele", "bystander"), "run.json")
 	strayBefore, _ := os.ReadFile(filepath.Join(root, strayRel))
 
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 prompt=
 next=0
 for a in "$@"; do

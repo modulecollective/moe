@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,13 +58,13 @@ func TestMarkAdvancedWritesTheMarker(t *testing.T) {
 		"MoE-Workflow: sdlc",
 		"MoE-Document: design",
 	} {
-		if !contains(msg, want) {
+		if !strings.Contains(msg, want) {
 			t.Errorf("commit message missing %q\n%s", want, msg)
 		}
 	}
 	// A click is the operator's own act, not a ride at some level, so
 	// the marker carries no consent trailer.
-	if contains(msg, "MoE-Consent") {
+	if strings.Contains(msg, "MoE-Consent") {
 		t.Errorf("web advance mark must stamp no consent\n%s", msg)
 	}
 	// Empty: under this marker there is no file to change, so the marker

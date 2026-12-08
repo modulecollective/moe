@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/repolock"
@@ -37,7 +38,7 @@ func TestCloneStageAdmissionExplainsRegistryRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "malformed":
-				writeFile(t, marker, "{")
+				gittest.WriteFile(t, marker, "{")
 			case "foreign-view":
 				b, err := os.ReadFile(marker)
 				if err != nil {
@@ -52,13 +53,13 @@ func TestCloneStageAdmissionExplainsRegistryRecovery(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, marker, string(b))
+				gittest.WriteFile(t, marker, string(b))
 			}
 			const secret = "PRIVATE_CACHE_VALUE=must-stay-private\n"
 			cache := filepath.Join(path, devEnvCacheRel)
-			writeFile(t, cache, secret)
+			gittest.WriteFile(t, cache, secret)
 			local := filepath.Join(path, "local-work.txt")
-			writeFile(t, local, "keep this work\n")
+			gittest.WriteFile(t, local, "keep this work\n")
 			before := map[string][]byte{}
 			for _, p := range []string{marker, cache, local, filepath.Join(root, run.Dir("tele", "finish"), "run.json")} {
 				b, err := os.ReadFile(p)
@@ -79,7 +80,7 @@ func TestCloneStageAdmissionExplainsRegistryRecovery(t *testing.T) {
 			}
 			started := filepath.Join(t.TempDir(), "started")
 			t.Setenv("MOE_TEST_ADMISSION_STARTED", started)
-			fakeClaudeOnPath(t, "#!/bin/sh\ntouch \"$MOE_TEST_ADMISSION_STARTED\"\nexit 1\n")
+			agenttest.FakeOnPath(t, "claude", "#!/bin/sh\ntouch \"$MOE_TEST_ADMISSION_STARTED\"\nexit 1\n")
 			writeHookScript(t, root, "tele", "dev-env", "10-started.sh", "#!/bin/sh\ntouch \"$MOE_TEST_ADMISSION_STARTED\"\n")
 			gittest.Run(t, root, "add", "projects/tele/hooks")
 			gittest.Commit(t, root, "setup sentinel")

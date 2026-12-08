@@ -12,6 +12,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/session"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 // The heartbeat's reap and session GC, driven through Due as serve drives
@@ -59,7 +60,7 @@ func TestHeartbeatLeavesADeadMachineSessionThatWontLand(t *testing.T) {
 	}
 	commitCanvasOnSession(t, s, "# from the session\n")
 	canvasRel := run.ContentPath(s.Project, s.Run, s.Doc)
-	writeFile(t, filepath.Join(root, canvasRel), "# from main\n")
+	gittest.WriteFile(t, filepath.Join(root, canvasRel), "# from main\n")
 	gittest.Run(t, root, "add", "--", canvasRel)
 	gittest.Run(t, root, "commit", "-m", "main: conflicting canvas")
 	writeDeadClaim(t, s, true /*machine*/)
@@ -102,7 +103,7 @@ func TestHeartbeatNeverReapsAnUnmarkedSession(t *testing.T) {
 func TestHeartbeatGCRemovesAClaimlessBranchOnAFinishedRun(t *testing.T) {
 	t.Parallel()
 	root := parallelQuietFixture(t)
-	seedRun(t, root, "moe", "already-merged", "sdlc", run.StatusMerged, time.Now().Local(), nil)
+	trailerstest.WriteRun(t, root, "moe", "already-merged", "sdlc", run.StatusMerged, time.Now().Local(), nil)
 	s, err := session.Open(root, "moe", "already-merged", "code")
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +122,7 @@ func TestHeartbeatGCRemovesAClaimlessBranchOnAFinishedRun(t *testing.T) {
 func TestHeartbeatGCClearsARefWithNoWorktree(t *testing.T) {
 	t.Parallel()
 	root := parallelQuietFixture(t)
-	seedRun(t, root, "moe", "closed-by-hand", "sdlc", run.StatusClosed, time.Now().Local(), nil)
+	trailerstest.WriteRun(t, root, "moe", "closed-by-hand", "sdlc", run.StatusClosed, time.Now().Local(), nil)
 	branch := session.BranchName("moe", "closed-by-hand", "design")
 	gittest.Run(t, root, "branch", branch)
 
@@ -141,7 +142,7 @@ func TestHeartbeatGCClearsARefWithNoWorktree(t *testing.T) {
 func TestHeartbeatGCHoldsALiveClaimOnATerminalRun(t *testing.T) {
 	t.Parallel()
 	root := parallelQuietFixture(t)
-	seedRun(t, root, "moe", "closed-underneath", "sdlc", run.StatusClosed, time.Now().Local(), nil)
+	trailerstest.WriteRun(t, root, "moe", "closed-underneath", "sdlc", run.StatusClosed, time.Now().Local(), nil)
 	s, err := session.Open(root, "moe", "closed-underneath", "design")
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +169,7 @@ func TestHeartbeatGCHoldsALiveClaimOnATerminalRun(t *testing.T) {
 func TestHeartbeatGCReapsATerminalRunWithADeadClaim(t *testing.T) {
 	t.Parallel()
 	root := parallelQuietFixture(t)
-	seedRun(t, root, "moe", "merged-and-dead", "sdlc", run.StatusMerged, time.Now().Local(), nil)
+	trailerstest.WriteRun(t, root, "moe", "merged-and-dead", "sdlc", run.StatusMerged, time.Now().Local(), nil)
 	s, err := session.Open(root, "moe", "merged-and-dead", "code")
 	if err != nil {
 		t.Fatal(err)

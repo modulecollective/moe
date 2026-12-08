@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -25,7 +26,7 @@ import (
 // File-form stages (design) get a marker appended to their canvas.
 func buildFakeClaude(t *testing.T) {
 	t.Helper()
-	fakeClaudeOnPath(t, `#!/bin/sh
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
 prompt=
 next=0
 for a in "$@"; do
@@ -167,7 +168,7 @@ func TestBuildFirstEntrySeedsFromLegacyCanvases(t *testing.T) {
 	legacyCode := "# Code\n\nlegacy implementation notes\n"
 	legacyTest := "# Test\n\n## Gate\n\n```json\n{\"status\":\"ready\"}\n```\n\n## What was verified\n\nlegacy evidence\n"
 	for doc, body := range map[string]string{"code": legacyCode, "test": legacyTest} {
-		writeFile(t, filepath.Join(root, run.ContentPath("tele", "legacy-build", doc)), body)
+		gittest.WriteFile(t, filepath.Join(root, run.ContentPath("tele", "legacy-build", doc)), body)
 	}
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "legacy canvases")
@@ -220,7 +221,7 @@ func TestCatRendersBuildCanvasesInOrderWithLabels(t *testing.T) {
 	if out.String() != want {
 		t.Fatalf("cat =\n%q\nwant\n%q", out.String(), want)
 	}
-	writeFile(t, filepath.Join(root, run.ContentPath("tele", "cat-build", "build")), "stray\n")
+	gittest.WriteFile(t, filepath.Join(root, run.ContentPath("tele", "cat-build", "build")), "stray\n")
 	out.Reset()
 	errb.Reset()
 	if code := Run([]string{"sdlc", "cat", "tele/cat-build", "build"}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "ambiguous canvas layout") {

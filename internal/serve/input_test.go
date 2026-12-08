@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -358,7 +359,7 @@ func TestRunPageSeparatesQuestionFromAnswerHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, legacy, input.Path("alpha", "fix-it"), string(record))
+	gittest.WriteFile(t, filepath.Join(legacy, input.Path("alpha", "fix-it")), string(record))
 	gittest.Commit(t, legacy, "Ask alpha/fix-it#1")
 	ls := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: legacy})
 	section = htmlSection(t, getBody(t, ls, "/run/alpha/fix-it"), `<section id="run-inputs"`, "</section>")

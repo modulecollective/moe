@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -54,8 +55,8 @@ func newReviewFixture(t *testing.T) *reviewFixture {
 	f.reviewed = gittest.HeadSHA(t, src.Dir)
 
 	lines := append([]string{"// a header line"}, rundifftest.RunModLines()...)
-	rundifftest.Write(t, src.Dir, "mod.go", strings.Join(lines, "\n")+"\n")
-	rundifftest.Write(t, src.Dir, rundifftest.Added, "rewritten\nfile\n")
+	gittest.WriteFile(t, filepath.Join(src.Dir, "mod.go"), strings.Join(lines, "\n")+"\n")
+	gittest.WriteFile(t, filepath.Join(src.Dir, rundifftest.Added), "rewritten\nfile\n")
 	gittest.Commit(t, src.Dir, "run: three")
 	f.movedStart = 21
 	if _, err := rundiff.PinFinal(src, "fix-it"); err != nil {
@@ -175,8 +176,8 @@ func TestDiffAtAReviewedHead(t *testing.T) {
 // review: build's Diff lists them, push's carries no rail and no count.
 func TestPushDiffShowsWhatShipped(t *testing.T) {
 	f := newReviewFixture(t)
-	rundifftest.Write(t, f.root, run.ContentFilePath("alpha", "fix-it", "build", "code.md"), "# Code\n\nWork.\n")
-	rundifftest.Write(t, f.root, run.ContentPath("alpha", "fix-it", "push"), "# Push\n\nShipped.\n")
+	gittest.WriteFile(t, filepath.Join(f.root, run.ContentFilePath("alpha", "fix-it", "build", "code.md")), "# Code\n\nWork.\n")
+	gittest.WriteFile(t, filepath.Join(f.root, run.ContentPath("alpha", "fix-it", "push")), "# Push\n\nShipped.\n")
 	gittest.Run(t, f.root, "add", "-A")
 	gittest.Run(t, f.root, "commit", "-q", "-m", "build and push canvases")
 	// pushCard is the push card's Diff line on the run page, or "".
@@ -283,7 +284,7 @@ func TestRunPageHasNoStandaloneDiffCard(t *testing.T) {
 	if page := getOK(t, s2, "/run/alpha/fix-it"); strings.Contains(page, `class="canvases"`) {
 		t.Errorf("changes and a comment, no build card\n%s", page)
 	}
-	rundifftest.Write(t, root, run.ContentFilePath("alpha", "fix-it", "build", "code.md"), "# Code\n\nWork.\n")
+	gittest.WriteFile(t, filepath.Join(root, run.ContentFilePath("alpha", "fix-it", "build", "code.md")), "# Code\n\nWork.\n")
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-q", "-m", "build canvas")
 	page := getOK(t, s2, "/run/alpha/fix-it")

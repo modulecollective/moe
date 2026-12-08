@@ -13,7 +13,7 @@ import (
 
 // failCloseCommits points root's core.hooksPath at a commit-msg hook
 // that refuses any commit whose subject starts with "Close ". Unlike
-// pulse_test.go's blanket failCommits, this leaves the harvest's own
+// the blanket gittest.FailCommits, this leaves the harvest's own
 // commits — createIdea's `work: update idea`, the scratch progress
 // record — working, so the close reaches the status flip and dies on
 // exactly the commit this rollback exists for. Returns a func that
@@ -128,7 +128,7 @@ func TestReconcileCommitFailureLeavesRunPushed(t *testing.T) {
 	fakeGh(t, map[string]string{
 		f.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`,
 	})
-	failCommits(t, f.root)
+	gittest.FailCommits(t, f.root)
 
 	var stdout, stderr bytes.Buffer
 	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err == nil {

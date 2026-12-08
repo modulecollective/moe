@@ -29,7 +29,7 @@ func holdOriginMainPush(t *testing.T, f *pushFixture) (entered, release string) 
 	entered = filepath.Join(dir, "entered")
 	release = filepath.Join(dir, "release")
 	hookPath := filepath.Join(f.origin, "hooks", "pre-receive")
-	writeFile(t, hookPath, fmt.Sprintf(`#!/bin/sh
+	gittest.WriteFile(t, hookPath, fmt.Sprintf(`#!/bin/sh
 hold=
 while read old new ref; do
   [ "$ref" = "refs/heads/main" ] && hold=1
@@ -149,7 +149,7 @@ func TestPushNoteFailureAfterFFPushLeavesPendingRecord(t *testing.T) {
 	// A file where the push canvas's directory belongs makes the note's
 	// MkdirAll fail. Untracked, so it trips no dirty-tree gate.
 	blocker := filepath.Join(f.root, filepath.Dir(run.ContentPath(f.projectID, f.runID, "push")))
-	writeFile(t, blocker, "in the way\n")
+	gittest.WriteFile(t, blocker, "in the way\n")
 
 	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
 	if code == 0 {
@@ -194,7 +194,7 @@ func holdGHPRList(t *testing.T, f *prRecordFixture) (entered, release string) {
 	dir := t.TempDir()
 	entered = filepath.Join(dir, "entered")
 	release = filepath.Join(dir, "release")
-	writeFile(t, filepath.Join(dir, "gh"), fmt.Sprintf(`#!/bin/sh
+	gittest.WriteFile(t, filepath.Join(dir, "gh"), fmt.Sprintf(`#!/bin/sh
 printf '%%s\n' "$*" >> %q
 if [ "$1" = "pr" ] && [ "$2" = "list" ]; then
   touch %q
