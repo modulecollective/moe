@@ -161,17 +161,19 @@ missing or empty canvas commits nothing and opens nothing; its session worktree
 keeps the files. The source run's page lists the runs opened from it, with
 title, status and link. They wait in the [Backlog](workflows.md#backlog).
 
-MoE never picks a slug. A canvas it cannot open (an invalid slug, an empty
-file, a project without `project.json`, or a slug already used in history) is
-committed where it sits, unopened. A canvas written into an existing run's
+MoE never picks a slug. A canvas it cannot open (an invalid slug, an empty file,
+a project without `project.json`, or a slug already used in history) is
+committed where it sits, unopened. So is a new run directory the turn wrote
+without a canvas at `documents/design/content.md`, such as one holding
+`idea/content.md` or `content.md`. A canvas written into an existing run's
 directory, as a new file or over that run's canvas, is moved to
-`runs/<slug>.collision/documents/design/`, with the overwritten canvas
-restored, and committed there unopened. Each one is a finding of the
-project-document gate that also checks knowledge topics and the twin. An
-interactive turn exits non-zero with the findings and the re-run resumes the
-session; a headless turn gets one fix turn with the findings as its prompt,
-then parks if they survive. Once the agent moves or fills the canvas, its next
-turn opens the run.
+`runs/<slug>.collision/documents/design/`, with the overwritten canvas restored,
+and committed there unopened. Each one is a finding of the project-document gate
+that also checks knowledge topics and the twin; a misplaced canvas's finding
+names the directory and the files it holds. An interactive turn exits non-zero
+with the findings and the re-run resumes the session; a headless turn gets one
+fix turn with the findings as its prompt, then parks if they survive. Once the
+agent moves or fills the canvas, its next turn opens the run.
 
 Agents add, amend, merge and delete `lore/<slug>.md` entries in place, and the
 files ride the turn commit. An entry has a slug-shaped filename, frontmatter

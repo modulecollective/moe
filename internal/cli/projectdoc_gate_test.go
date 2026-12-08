@@ -37,10 +37,10 @@ func TestCommitTouchedProjectDocsTrigger(t *testing.T) {
 	writeTwinDoc(t, root, "tele", "vision.md", "# Vision\n\nA thing.\n")
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "seed both trees")
-	if got := commitTouchedProjectDocs(root, "tele"); len(got) != 2 {
+	if got := touchedOnly(root, "tele"); len(got) != 2 {
 		t.Fatalf("a commit touching both trees should report both, got %v", got)
 	}
-	if got := commitTouchedProjectDocs(root, "other"); len(got) != 0 {
+	if got := touchedOnly(root, "other"); len(got) != 0 {
 		t.Fatalf("another project's trees must not read as touched, got %v", got)
 	}
 
@@ -48,7 +48,7 @@ func TestCommitTouchedProjectDocsTrigger(t *testing.T) {
 	writeTwinDoc(t, root, "tele", "vision.md", "# Vision\n\nA revised thing.\n")
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "twin only")
-	if got := commitTouchedProjectDocs(root, "tele"); len(got) != 1 || got[0] != "digital-twin" {
+	if got := touchedOnly(root, "tele"); len(got) != 1 || got[0] != "digital-twin" {
 		t.Fatalf("twin-only commit should report just the twin, got %v", got)
 	}
 
@@ -58,7 +58,7 @@ func TestCommitTouchedProjectDocsTrigger(t *testing.T) {
 	}
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m", "unrelated")
-	if got := commitTouchedProjectDocs(root, "tele"); len(got) != 0 {
+	if got := touchedOnly(root, "tele"); len(got) != 0 {
 		t.Fatalf("a commit that touched neither tree must not trigger the gate, got %v", got)
 	}
 }
@@ -83,7 +83,7 @@ func TestEnforceProjectDocHygieneCleanTreeIsSilent(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, "design", stageSessionOpts{}, &stdout, &stderr); code != 0 {
+	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, nil, "design", stageSessionOpts{}, &stdout, &stderr); code != 0 {
 		t.Fatalf("clean tree: exit=%d stderr=%q", code, stderr.String())
 	}
 	if stderr.Len() != 0 || stdout.Len() != 0 {
@@ -101,7 +101,7 @@ func TestEnforceProjectDocHygieneInteractiveRefusesWithFindings(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, "design", stageSessionOpts{}, &stdout, &stderr)
+	code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, nil, "design", stageSessionOpts{}, &stdout, &stderr)
 	if code != 1 {
 		t.Fatalf("orphaned topic should refuse the close, got exit=%d", code)
 	}
@@ -136,7 +136,7 @@ func TestEnforceProjectDocHygieneHeadlessFixTurnClears(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, "design", stageSessionOpts{Headless: true}, &stdout, &stderr)
+	code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, nil, "design", stageSessionOpts{Headless: true}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("a fix turn that cleared the findings should pass, got exit=%d stderr=%q", code, stderr.String())
 	}
@@ -174,7 +174,7 @@ func TestEnforceProjectDocHygieneHeadlessParksAfterOneAttempt(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, "design", stageSessionOpts{Headless: true}, &stdout, &stderr); code != 1 {
+	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, nil, "design", stageSessionOpts{Headless: true}, &stdout, &stderr); code != 1 {
 		t.Fatalf("surviving findings should park the run, got exit=%d", code)
 	}
 	if dispatches != 1 {
@@ -198,7 +198,7 @@ func TestEnforceProjectDocHygieneHeadlessPropagatesFixTurnFailure(t *testing.T) 
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, "design", stageSessionOpts{Headless: true}, &stdout, &stderr); code != 7 {
+	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, nil, "design", stageSessionOpts{Headless: true}, &stdout, &stderr); code != 7 {
 		t.Fatalf("fix-turn exit should propagate, got %d", code)
 	}
 }
@@ -225,7 +225,7 @@ func TestEnforceProjectDocHygieneScansTheTwin(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	code := enforceProjectDocHygiene(root, md, []string{"digital-twin"}, "code", stageSessionOpts{}, &stdout, &stderr)
+	code := enforceProjectDocHygiene(root, md, []string{"digital-twin"}, nil, "code", stageSessionOpts{}, &stdout, &stderr)
 	if code != 1 {
 		t.Fatalf("a dangling xref should refuse the close, got exit=%d stderr=%q", code, stderr.String())
 	}
@@ -249,7 +249,7 @@ func TestEnforceProjectDocHygieneRendersBothScanners(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir, "digital-twin"}, "code", stageSessionOpts{}, &stdout, &stderr); code != 1 {
+	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir, "digital-twin"}, nil, "code", stageSessionOpts{}, &stdout, &stderr); code != 1 {
 		t.Fatalf("want a refusal, got exit=%d", code)
 	}
 	for _, want := range []string{
@@ -278,7 +278,7 @@ func TestEnforceProjectDocHygieneScansOnlyWhatWasTouched(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, "code", stageSessionOpts{}, &stdout, &stderr); code != 0 {
+	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, nil, "code", stageSessionOpts{}, &stdout, &stderr); code != 0 {
 		t.Fatalf("a knowledge-only turn must not be failed by the twin: exit=%d stderr=%q", code, stderr.String())
 	}
 }
@@ -295,4 +295,10 @@ func seedTwin(t *testing.T, root, projectID string) {
 		writeTwinDoc(t, root, projectID, name,
 			"# "+name+"\n\nPlaceholder prose so the doc isn't an empty stub.\n")
 	}
+}
+
+// touchedOnly is commitTouchedProjectDocs without the filings scope.
+func touchedOnly(dir, projectID string) []string {
+	touched, _ := commitTouchedProjectDocs(dir, projectID)
+	return touched
 }

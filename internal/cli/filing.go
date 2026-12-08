@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -24,8 +25,9 @@ import (
 // sdlc run, with its own open commit stamped MoE-From-Run, and names the
 // paths the turn commit must carry — lore/ and every run directory still
 // without a run.json. Nothing the agent wrote is dropped: a canvas the
-// step cannot open is committed where it sits, and the project-doc
-// hygiene gate reports it (scanUnopenedFilings) so the agent fixes it.
+// step cannot open is committed where it sits, and so is a run directory
+// the agent wrote to without a canvas at that path; the project-doc
+// hygiene gate reports both (scanUnopenedFilings) so the agent fixes them.
 
 // filingDoc is the document a filed canvas is written to: the new run's
 // design.
@@ -268,16 +270,49 @@ func presentOrTracked(root, rel string) (bool, error) {
 	return strings.TrimSpace(out) != "", nil
 }
 
-// unopenedFiling is one hygiene finding: a filed design canvas with no
-// run.json beside it, and why it did not open.
+// unopenedFiling is one hygiene finding: a run directory with no
+// run.json that holds a design canvas, or that a turn wrote to without
+// putting one at the canvas path, and why it did not open. Path is the
+// canvas for the first kind and the run directory for the second.
 type unopenedFiling struct {
 	Path, Problem string
 }
 
-// scanUnopenedFilings walks every run directory in the bureaucracy for a
-// design canvas without a run.json. Directories without one (leftovers
-// with no run.json) are not findings.
-func scanUnopenedFilings(root string) ([]unopenedFiling, error) {
+// unopenedRunDirs returns the run directories the given committed paths
+// name that hold no run.json, in path order: the directories a turn's
+// commit filed into, or left something in, without opening a run. The
+// filings scanner fires when it is non-empty and scans its result as the
+// scope of scanUnopenedFilings.
+func unopenedRunDirs(root string, paths []string) []runDirKey {
+	seen := map[runDirKey]bool{}
+	var out []runDirKey
+	for _, p := range paths {
+		k, ok := runDirOf(p)
+		if !ok || seen[k] {
+			continue
+		}
+		seen[k] = true
+		if !hasRunJSON(root, k) {
+			out = append(out, k)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].rel() < out[j].rel() })
+	return out
+}
+
+// misplacedListed caps how many of a misplaced directory's files a
+// finding names.
+const misplacedListed = 3
+
+// scanUnopenedFilings walks every run directory in the bureaucracy with
+// no run.json and reports two kinds of finding. Every one holding a
+// design canvas is reported, with the reason filingOpenProblem gives.
+// One in scope that holds files but no design canvas is reported with
+// the files it holds, so a canvas written at the wrong path is not
+// committed silently. Scope is the run directories the turns being
+// checked wrote to: elsewhere, a directory without a canvas is a
+// leftover of a removed workflow, not a finding.
+func scanUnopenedFilings(root string, scope []runDirKey) ([]unopenedFiling, error) {
 	projects, err := os.ReadDir(filepath.Join(root, "projects"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -307,6 +342,17 @@ func scanUnopenedFilings(root string) ([]unopenedFiling, error) {
 			}
 			canvas := filepath.ToSlash(run.ContentPath(k.project, k.slug, filingDoc))
 			if _, err := os.Stat(filepath.Join(root, canvas)); err != nil {
+				if !slices.Contains(scope, k) {
+					continue
+				}
+				files, total, err := runDirFiles(root, k)
+				if err != nil {
+					return nil, err
+				}
+				if total == 0 {
+					continue
+				}
+				out = append(out, unopenedFiling{Path: k.rel(), Problem: misplacedProblem(k, files, total)})
 				continue
 			}
 			problem := filingOpenProblem(root, k.project, k.slug)
@@ -317,6 +363,43 @@ func scanUnopenedFilings(root string) ([]unopenedFiling, error) {
 		}
 	}
 	return out, nil
+}
+
+// runDirFiles returns the first misplacedListed files under k, relative
+// to it and in path order, and how many files it holds in all.
+func runDirFiles(root string, k runDirKey) ([]string, int, error) {
+	dir := filepath.Join(root, k.rel())
+	var first []string
+	total := 0
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		total++
+		if len(first) < misplacedListed {
+			rel, err := filepath.Rel(dir, path)
+			if err != nil {
+				return err
+			}
+			first = append(first, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	return first, total, err
+}
+
+// misplacedProblem is the finding for a run directory that holds files
+// but no design canvas.
+func misplacedProblem(k runDirKey, files []string, total int) string {
+	want := strings.TrimPrefix(filepath.ToSlash(run.ContentPath(k.project, k.slug, filingDoc)), k.rel()+"/")
+	held := strings.Join(files, ", ")
+	if more := total - len(files); more > 0 {
+		held = fmt.Sprintf("%s and %d more", held, more)
+	}
+	return fmt.Sprintf("no canvas at %s (holds %s); move the canvas there or delete the directory", want, held)
 }
 
 // renderUnopenedFilings formats the findings for the gate's report.

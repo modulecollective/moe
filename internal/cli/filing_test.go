@@ -361,6 +361,223 @@ printf '\n\n' > "$d/content.md"
 	}
 }
 
+// misplacedTurn writes a design canvas at a wrong path inside a fresh
+// run directory: idea/content.md instead of documents/design/content.md.
+const misplacedTurn = `
+d="$root/projects/tele/runs/wrong-a/idea"
+mkdir -p "$d"
+printf '# Misplaced\n\nkept text\n' > "$d/content.md"
+`
+
+// misplacedFinding is the class of finding misplacedTurn earns.
+const misplacedFinding = "projects/tele/runs/wrong-a — no canvas at documents/design/content.md (holds idea/content.md); move the canvas there or delete the directory"
+
+// TestMisplacedCanvasFixTurnOpensIt: a headless turn that writes its
+// canvas at the wrong path inside a new run directory gets a finding
+// naming the directory and the file it holds. The fix turn moves the
+// canvas to the canvas path in the same directory, the run opens from
+// it, and the wrong path is no longer tracked.
+func TestMisplacedCanvasFixTurnOpensIt(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	filingFake(t, misplacedTurn, `
+r="$root/projects/tele/runs/wrong-a"
+mkdir -p "$r/documents/design"
+mv "$r/idea/content.md" "$r/documents/design/content.md"
+rmdir "$r/idea"
+`)
+	code, out := runFilingDesign(t, md)
+	if code != 0 {
+		t.Fatalf("design exit %d:\n%s", code, out)
+	}
+	for _, want := range []string{misplacedFinding, "project-doc hygiene (headless fix turn)", "this turn edited projects/*/runs/* and left 1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	// The open adopts the whole directory, so the wrong path's deletion
+	// rides the open commit beside the canvas.
+	md2, err := run.Load(root, "tele", "wrong-a")
+	if err != nil || md2.Workflow != sdlcWorkflow || md2.Status != run.StatusInProgress {
+		t.Fatalf("wrong-a not opened as an in-progress sdlc run: %+v, %v", md2, err)
+	}
+	sha := filingOpenCommit(t, root, "tele", "wrong-a")
+	if body := gittest.Output(t, root, "log", "-1", "--format=%B", sha); !slices.Contains(strings.Split(body, "\n"), "MoE-From-Run: tele/design-gate") {
+		t.Fatalf("open commit lacks MoE-From-Run:\n%s", body)
+	}
+	assertCommitPaths(t, root, sha,
+		"projects/tele/runs/wrong-a/documents/design/content.md",
+		"projects/tele/runs/wrong-a/idea/content.md",
+		"projects/tele/runs/wrong-a/run.json")
+	assertParkedDoor(t, root, "tele", "wrong-a", "MoE-From-Run: tele/design-gate")
+	if got := gittest.Output(t, root, "ls-files", "projects/tele/runs/wrong-a/idea"); got != "" {
+		t.Fatalf("the misplaced path is still tracked: %s", got)
+	}
+	if got := gittest.Output(t, root, "log", "--format=%H", "-S", "kept text", "--", "projects/tele/runs/wrong-a/idea"); got == "" {
+		t.Fatal("the misplaced canvas never reached the journal")
+	}
+	assertClean(t, root)
+}
+
+// TestMisplacedCanvasUnfixedParksTheRun: an empty fix turn leaves the
+// misplaced canvas where it is; the run parks with the finding printed
+// and the file committed.
+func TestMisplacedCanvasUnfixedParksTheRun(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	filingFake(t, misplacedTurn, "")
+	code, out := runFilingDesign(t, md)
+	if code == 0 {
+		t.Fatalf("design exited zero with a misplaced canvas left:\n%s", out)
+	}
+	if !strings.Contains(out, "findings survived the fix turn; parking") {
+		t.Errorf("output missing the park line:\n%s", out)
+	}
+	if n := strings.Count(out, misplacedFinding); n != 2 {
+		t.Errorf("finding printed %d times, want before and after the fix turn:\n%s", n, out)
+	}
+	if got := gittest.Output(t, root, "ls-files", "projects/tele/runs/wrong-a/idea/content.md"); got == "" {
+		t.Fatal("the misplaced canvas was not committed")
+	}
+	assertClean(t, root)
+}
+
+// TestMisplacedAgainByFixTurnParks: a fix turn that moves the canvas to
+// a second wrong directory does not pass the rescan, though its own
+// commit is not the turn the gate first read; the surviving finding
+// names the new directory.
+func TestMisplacedAgainByFixTurnParks(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	filingFake(t, misplacedTurn, `
+r="$root/projects/tele/runs"
+mkdir -p "$r/wrong-b"
+mv "$r/wrong-a/idea/content.md" "$r/wrong-b/content.md"
+rm -r "$r/wrong-a"
+`)
+	code, out := runFilingDesign(t, md)
+	if code == 0 {
+		t.Fatalf("design exited zero with the canvas misplaced again:\n%s", out)
+	}
+	_, after, ok := strings.Cut(out, "findings survived the fix turn; parking")
+	if !ok {
+		t.Fatalf("output missing the park line:\n%s", out)
+	}
+	if want := "projects/tele/runs/wrong-b — no canvas at documents/design/content.md (holds content.md)"; !strings.Contains(after, want) {
+		t.Errorf("surviving findings miss %q:\n%s", want, after)
+	}
+	if strings.Contains(after, "runs/wrong-a ") {
+		t.Errorf("the emptied first directory is still reported:\n%s", after)
+	}
+	if got := gittest.Output(t, root, "ls-files", "projects/tele/runs/wrong-b/content.md"); got == "" {
+		t.Fatal("the re-misplaced canvas was not committed")
+	}
+	assertClean(t, root)
+}
+
+// TestMisplacedScanLeavesLeftoversAlone: a run directory with no
+// run.json and no design canvas that this turn did not touch — the
+// shape removed workflows left behind — is never a finding, neither
+// beside a misplaced canvas nor on a turn that files nothing.
+func TestMisplacedScanLeavesLeftoversAlone(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	gittest.WriteAndCommit(t, root, "projects/tele/runs/old-reflect/documents/reflect/content.md", "# Old reflect\n", "leftover")
+	filingFake(t, misplacedTurn, `rm -r "$root/projects/tele/runs/wrong-a"`)
+	code, out := runFilingDesign(t, md)
+	if code != 0 {
+		t.Fatalf("design exit %d:\n%s", code, out)
+	}
+	if !strings.Contains(out, "left 1 structural finding(s)") || !strings.Contains(out, misplacedFinding) {
+		t.Errorf("want exactly the misplaced finding:\n%s", out)
+	}
+	if strings.Contains(out, "old-reflect") {
+		t.Errorf("the leftover was reported:\n%s", out)
+	}
+
+	filingFake(t, "", "")
+	code, out = runFilingDesign(t, md)
+	if code != 0 {
+		t.Fatalf("quiet turn exit %d:\n%s", code, out)
+	}
+	if strings.Contains(out, "structural finding") || strings.Contains(out, "old-reflect") {
+		t.Errorf("a quiet turn reported findings:\n%s", out)
+	}
+	if got := gittest.Output(t, root, "ls-files", "projects/tele/runs/old-reflect"); got == "" {
+		t.Fatal("the leftover was removed")
+	}
+	assertClean(t, root)
+}
+
+// TestInteractiveMisplacedCanvasRefusesTheTurn: an interactive session
+// that misplaces a canvas exits non-zero with the finding, the file
+// committed where it sits.
+func TestInteractiveMisplacedCanvasRefusesTheTurn(t *testing.T) {
+	root := seedCaptureRun(t, dash.IntentWorkflow, "shelf-note")
+	filingFake(t, misplacedTurn, "")
+	var out, errb bytes.Buffer
+	if code := Run([]string{"intent", "edit", "--chat", "tele/shelf-note"}, &out, &errb); code == 0 {
+		t.Fatalf("a misplaced canvas let the turn exit zero:\n%s", errb.String())
+	}
+	for _, want := range []string{misplacedFinding, "Re-run this stage"} {
+		if !strings.Contains(errb.String(), want) {
+			t.Errorf("stderr missing %q:\n%s", want, errb.String())
+		}
+	}
+	if got := gittest.Output(t, root, "ls-files", "projects/tele/runs/wrong-a/idea/content.md"); got == "" {
+		t.Fatal("the misplaced canvas was not committed")
+	}
+}
+
+// TestFailedTurnReportsMisplacedCanvas: a turn that misplaces a canvas
+// and exits non-zero prints the finding through the unclean-turn report.
+func TestFailedTurnReportsMisplacedCanvas(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	filingFake(t, misplacedTurn+"exit 3\n", "")
+	code, out := runFilingDesign(t, md)
+	if code == 0 {
+		t.Fatalf("a failed turn exited zero:\n%s", out)
+	}
+	for _, want := range []string{"this turn did not end cleanly", misplacedFinding} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	if got := gittest.Output(t, root, "ls-files", "projects/tele/runs/wrong-a/idea/content.md"); got == "" {
+		t.Fatal("the misplaced canvas was not committed")
+	}
+	assertClean(t, root)
+}
+
+// TestScanUnopenedFilingsScope pins the scoped finding: a run directory
+// in scope with files but no design canvas is reported with up to three
+// of them; one out of scope, an empty one, and one with a run.json are
+// not.
+func TestScanUnopenedFilingsScope(t *testing.T) {
+	root := newTestBureaucracy(t)
+	for _, rel := range []string{"a.md", "b/c.md", "d.md", "e.md"} {
+		writeFile(t, filepath.Join(root, "projects/tele/runs/many", rel), "x\n")
+	}
+	writeFile(t, filepath.Join(root, "projects/tele/runs/one/documents/design.md"), "x\n")
+	writeFile(t, filepath.Join(root, "projects/tele/runs/outside/content.md"), "x\n")
+	writeFile(t, filepath.Join(root, "projects/tele/runs/opened/run.json"), "{}\n")
+	writeFile(t, filepath.Join(root, "projects/tele/runs/opened/notes.md"), "x\n")
+	if err := os.MkdirAll(filepath.Join(root, "projects/tele/runs/hollow/sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	scope := []runDirKey{{"tele", "many"}, {"tele", "one"}, {"tele", "opened"}, {"tele", "hollow"}, {"tele", "gone"}}
+	found, err := scanUnopenedFilings(root, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []unopenedFiling{
+		{"projects/tele/runs/many", "no canvas at documents/design/content.md (holds a.md, b/c.md, d.md and 1 more); move the canvas there or delete the directory"},
+		{"projects/tele/runs/one", "no canvas at documents/design/content.md (holds documents/design.md); move the canvas there or delete the directory"},
+	}
+	if !slices.Equal(found, want) {
+		t.Fatalf("scan = %+v\nwant %+v", found, want)
+	}
+	if found, err := scanUnopenedFilings(root, nil); err != nil || len(found) != 0 {
+		t.Fatalf("unscoped scan = %+v, %v; want none", found, err)
+	}
+}
+
 // TestCollidingCanvasesNeverOpenUnderAnotherID: a canvas under a slug
 // used only in history, one written into an existing sdlc run's
 // directory, and one overwriting another parked run's brief. None opens; the
@@ -521,7 +738,7 @@ func TestFilingOpenProblem(t *testing.T) {
 	}
 	// The scan reports every unopened canvas but the openable one's
 	// fallback, in path order, and a run directory with a run.json never.
-	found, err := scanUnopenedFilings(root)
+	found, err := scanUnopenedFilings(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

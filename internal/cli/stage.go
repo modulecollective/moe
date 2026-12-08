@@ -528,7 +528,10 @@ type stageSession struct {
 	// touched (projectDocScanners). The hygiene gate in settle reads it
 	// so turns that wrote none of them pay nothing.
 	projectDocsTouched []string
-	turnCommitted      bool
+	// Set beside it to the run directories without a run.json that
+	// commit changed: the filings scan's scope (unopenedRunDirs).
+	filingScope   []runDirKey
+	turnCommitted bool
 
 	// Set by admit when the quota gate deferred the turn; settle records it.
 	deferred *quotaDeferral
@@ -1009,12 +1012,12 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 	// HEAD is this turn's commit and the worktree is still
 	// open — the one moment the "which project doc trees did
 	// this turn write?" question is cheap to answer exactly.
-	s.projectDocsTouched = commitTouchedProjectDocs(workRoot, md.Project)
+	s.projectDocsTouched, s.filingScope = commitTouchedProjectDocs(workRoot, md.Project)
 	// A turn that did not end cleanly exits non-zero before the hygiene
 	// gate, so its findings (a canvas it could not open, a misshapen lore
 	// entry) print here, while its commit is still HEAD.
 	if runErr != nil {
-		reportProjectDocFindings(workRoot, md, s.projectDocsTouched, s.docID, s.stderr)
+		reportProjectDocFindings(workRoot, md, s.projectDocsTouched, s.filingScope, s.docID, s.stderr)
 	}
 	return nil
 }
@@ -1177,7 +1180,7 @@ func (s *stageSession) settle(code int) int {
 	// chain forward. Skipped on a fix turn — that's the gate's own
 	// recovery attempt, and it re-scans on return instead of recursing.
 	if len(s.projectDocsTouched) > 0 && !opts.projectDocFixTurn {
-		if code := enforceProjectDocHygiene(root, md, s.projectDocsTouched, docID, opts, stdout, stderr); code != 0 {
+		if code := enforceProjectDocHygiene(root, md, s.projectDocsTouched, s.filingScope, docID, opts, stdout, stderr); code != 0 {
 			return code
 		}
 	}
