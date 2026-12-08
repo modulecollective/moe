@@ -171,16 +171,26 @@ func docketLeaves(sc *boardScan, e docket.Entry) string {
 	return ""
 }
 
-// stageDone reports whether stage holds a closed turn whose gate passes:
-// all a run parked there lacks is an advance. The docket's ride starts from
-// the successor rather than running such a stage again.
-func stageDone(root string, wf *workflowDef, md *run.Metadata, stage string, idx *run.JournalIndex) bool {
-	when, err := workTurnTime(root, md.Project, md.ID, stage, idx)
-	if err != nil || when.IsZero() {
-		return false
+// docketRideStart projects the ride's one automatic advance over a completed,
+// passing stage. The ride commits that advance after picking up the run.
+func docketRideStart(sc *boardScan, md *run.Metadata) (stage, advance string, err error) {
+	wf, err := lookupWorkflow(md.Workflow)
+	if err != nil {
+		return "", "", err
 	}
-	problems, err := wf.StageGateProblems(root, md, stage)
-	return err == nil && len(problems) == 0
+	prog, err := wf.ProgressWithIndex(sc.root, md, sc.idx)
+	if err != nil || prog.Kind != nextKindStage {
+		return "", "", err
+	}
+	turn := sc.idx.WorkTurnTime[run.WorkTurnKey{Project: md.Project, Run: md.ID, Doc: prog.Stage}]
+	if turn.IsZero() || len(prog.GateProblems) != 0 || wf.Successor(prog.Stage) == "" {
+		return prog.Stage, "", nil
+	}
+	// Apply the usual satisfaction rules to the remaining stages. A newer
+	// turn at the parked stage can coexist with already-satisfied successors.
+	remaining := wf.stageOrder[slices.Index(wf.stageOrder, prog.Stage)+1:]
+	next, err := wf.progressThrough(sc.root, md, sc.idx, remaining)
+	return next.Stage, prog.Stage, err
 }
 
 // gateParkHold holds a run whose latest stage turn closed with a gate that
@@ -213,14 +223,39 @@ func gateParkHold(sc *boardScan, md *run.Metadata) string {
 		prog.Stage, strings.Join(prog.GateProblems, "; "))
 }
 
-// quotaWaitHold holds a run a quota deferral names until the deferral's
-// retry time. Other entries are not held by it.
-func quotaWaitHold(sc *boardScan, md *run.Metadata) string {
-	r, ok := sc.idx.ActiveQuotaRetry(md.Project, md.ID, time.Now())
+// quotaWaitHold holds a run until the retry time while the pending stage
+// and its effective selection still match a deferred target.
+func quotaWaitHold(sc *boardScan, md *run.Metadata, now time.Time) string {
+	r, ok := sc.idx.ActiveQuotaRetry(md.Project, md.ID, now)
 	if !ok {
 		return ""
 	}
-	return "is deferred for quota until " + r.NotBefore.Local().Format("2006-01-02 15:04:05 MST")
+	stage := ciRepairEntryStage
+	if md.Status != run.StatusPushed {
+		var err error
+		stage, _, err = docketRideStart(sc, md)
+		if err != nil {
+			return "cannot resolve pending stage for quota retry: " + err.Error()
+		}
+		if stage == "" {
+			return ""
+		}
+	}
+	sheet, err := loadStageStylesheet(sc.root, md.Project)
+	if err != nil {
+		return "cannot resolve " + stage + " selection for quota retry: " + err.Error()
+	}
+	backend, model, err := selectStageAgent(sc.root, sheet, stageSessionOpts{}, md, stage, "")
+	if err != nil {
+		return "cannot resolve " + stage + " selection for quota retry: " + err.Error()
+	}
+	for _, target := range r.Targets {
+		if target.Project == md.Project && target.Run == md.ID && target.Stage == stage &&
+			target.Backend == backend && target.Model == model {
+			return "is deferred for quota until " + r.NotBefore.Local().Format("2006-01-02 15:04:05 MST")
+		}
+	}
+	return ""
 }
 
 // docketPRChecks gathers PR evidence for the docket's pushed entries only.

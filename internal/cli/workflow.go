@@ -345,7 +345,11 @@ func (w *workflowDef) ProgressWithIndex(root string, md *run.Metadata, idx *run.
 	case run.StatusPushed, run.StatusMerged, run.StatusClosed, run.StatusPromoted:
 		return workflowProgress{Kind: nextKindDone}, nil
 	}
-	for _, stage := range w.stageOrder {
+	return w.progressThrough(root, md, idx, w.stageOrder)
+}
+
+func (w *workflowDef) progressThrough(root string, md *run.Metadata, idx *run.JournalIndex, stages []string) (workflowProgress, error) {
+	for _, stage := range stages {
 		satisfied, problems, err := w.stageProgress(root, md, stage, idx)
 		if err != nil {
 			return workflowProgress{}, err

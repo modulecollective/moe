@@ -9,7 +9,10 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/overrides"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/session"
+	"github.com/modulecollective/moe/internal/stylesheet"
 )
 
 // A reason the ride declines for must be a hold the walk reports, or the
@@ -21,6 +24,8 @@ import (
 // as the head it stops the docket: another project's entry waits.
 func TestQuotaDeferredRepairHoldsTheDocket(t *testing.T) {
 	root, p := pushedRepairFixture(t)
+	t.Setenv("MOE_FORCE_AGENT", "")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, "sdlc.build {agent:claude;}", "select Claude for repair build")
 	seedGitHubProject(t, root, "beta")
 	if _, err := run.New(root, "beta", run.Options{ID: "c", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# c\n"}}); err != nil {
 		t.Fatal(err)
@@ -32,7 +37,7 @@ func TestQuotaDeferredRepairHoldsTheDocket(t *testing.T) {
 		t.Fatalf("before the deferral the repair is not the pick: %+v", w.Items)
 	}
 	q := &docketQuota{root: root}
-	d := quotaDeferral{target: run.QuotaTarget{Project: "moe", Run: "fix-ci", Stage: "code", Backend: "claude", Reason: "spent"}, retryAt: time.Now().Add(time.Hour)}
+	d := quotaDeferral{target: run.QuotaTarget{Project: "moe", Run: "fix-ci", Stage: "build", Backend: "claude", Reason: "spent"}, retryAt: time.Now().Add(time.Hour)}
 	if err := q.record(d, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +53,42 @@ func TestQuotaDeferredRepairHoldsTheDocket(t *testing.T) {
 	if hold := ciRepairEligibility(sc, p, "").hold; !strings.Contains(hold, "deferred for quota until") {
 		t.Fatalf("the repair's re-ask does not hold it: %q", hold)
 	}
+	reserved, err := session.Open(root, "moe", "fix-ci", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := gittest.Output(t, root, "rev-parse", "HEAD")
+	if _, err := claimCIRepair(root, p, reserved); err == nil || !strings.Contains(err.Error(), "deferred for quota until") {
+		t.Fatalf("locked claim with matching selection: %v", err)
+	}
+	if head := gittest.Output(t, root, "rev-parse", "HEAD"); head != before {
+		t.Fatal("pre-claim quota hold changed the journal")
+	}
+	// A walk has no reservation to exclude. Drop this one for the walk,
+	// then reserve again for the claim under the new selection.
+	if err := session.Abandon(reserved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
+		t.Fatal(err)
+	}
+	w = walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/fix-ci\nbeta/c\n"), prs)
+	if pick := w.Picked(); pick == nil || pick.Entry.Key() != "moe/fix-ci" || !pick.Repair || w.Items[1].State != docketQueued {
+		t.Fatalf("repair did not clear after the override: %+v", w.Items)
+	}
+	reserved, err = session.Open(root, "moe", "fix-ci", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := session.Abandon(reserved); err != nil {
+			t.Error(err)
+		}
+	})
+	if claim, err := claimCIRepair(root, p, reserved); err != nil || claim.id == "" {
+		t.Fatalf("locked claim after the override: %+v %v", claim, err)
+	}
+	t.Log("Matching build retry blocked the locked claim. Codex made the repair the pick and the locked claim committed.")
 }
 
 // The deferral commit carries its trailer and nothing the root index

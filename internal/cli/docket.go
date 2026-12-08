@@ -634,21 +634,17 @@ func rideDocketEntry(root, key string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	md := sc.byKey[key]
-	wf, err := lookupWorkflow(md.Workflow)
+	_, advance, err := docketRideStart(sc, md)
 	if err != nil {
-		moePrintf(stderr, "docket: %v\n", err)
+		moePrintf(stderr, "docket: resolve pending stage for %s: %v\n", key, err)
 		return 1
 	}
-	// A stage whose turn closed with a passing gate lacks only its advance:
-	// the operator ran it and put the run on the docket. Advance it rather
-	// than run it again.
-	if next, kind, err := wf.NextWithIndex(root, md, sc.idx); err == nil && kind == nextKindStage &&
-		wf.Successor(next) != "" && stageDone(root, wf, md, next, sc.idx) {
-		if err := commitAdvance(root, md, next); err != nil {
-			moePrintf(stderr, "docket: advance %s past %s: %v\n", key, next, err)
+	if advance != "" {
+		if err := commitAdvance(root, md, advance); err != nil {
+			moePrintf(stderr, "docket: advance %s past %s: %v\n", key, advance, err)
 			return 1
 		}
-		moePrintf(stderr, "docket: %s's %s is done — advanced\n", key, next)
+		moePrintf(stderr, "docket: %s's %s is done — advanced\n", key, advance)
 	}
 	emitDocketRun(key, stderr)
 	moePrintf(stderr, "docket: riding %s\n", key)

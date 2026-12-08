@@ -13,6 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
+	"github.com/modulecollective/moe/internal/stylesheet"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
@@ -399,6 +400,8 @@ func tombstone(t *testing.T, root, projectID, runID, doc string, at time.Time) {
 // for it: a later entry in another project does not ride meanwhile.
 func TestDocketQuotaWaitHoldsTheDocket(t *testing.T) {
 	root := walkBoard(t)
+	t.Setenv("MOE_FORCE_AGENT", "")
+	gittest.WriteAndCommit(t, root, stylesheet.FileName, "sdlc.design {agent:codex;}", "select Codex for design")
 	payload, err := json.Marshal(run.QuotaRetry{Project: "moe", Token: "moe/a", NotBefore: time.Now().Add(time.Hour).UTC(),
 		Targets: []run.QuotaTarget{{Project: "moe", Run: "a", Stage: "design", Backend: "codex", Reason: "spent"}}})
 	if err != nil {

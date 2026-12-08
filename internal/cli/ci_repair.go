@@ -46,6 +46,8 @@ var ciRepairNow = time.Now
 // it waits for an operator note. Fixed: a var only so tests can shorten it.
 var ciRepairLimit = 3
 
+const ciRepairEntryStage = "build"
+
 // The docket and the locked claim use the same eligibility decision.
 func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repairDecision {
 	md := sc.byKey[p.Run]
@@ -76,7 +78,7 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[p.Run]); why != "" {
 		return repairDecision{hold: "is held — " + why}
 	}
-	if hold := quotaWaitHold(sc, md); hold != "" {
+	if hold := quotaWaitHold(sc, md, time.Now()); hold != "" {
 		return repairDecision{hold: hold}
 	}
 	if stage := openSessionStageExcept(sc.root, md, ownBranch); stage != "" {
@@ -320,7 +322,7 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 	var claim ciRepairClaim
 	// stopped is the repair step under way: a stop is the outcome of a
 	// finish the operator asked for during the repair.
-	stopped := "build"
+	stopped := ciRepairEntryStage
 	// gateStop marks a stop at a gate after a stage turn that ran cleanly:
 	// the repair parked on its canvas, nothing failed.
 	gateStop := false
@@ -406,7 +408,7 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 		return gateCode
 	}
 	var landed bool
-	stageCode := runStageSession(md.Project, md.ID, "build", stageSessionOpts{
+	stageCode := runStageSession(md.Project, md.ID, ciRepairEntryStage, stageSessionOpts{
 		ValidateEntry: sdlcSessionEntry,
 		turnLanded:    &landed,
 		NeedsSandbox:  true, Headless: true, NextStageOverride: "review",

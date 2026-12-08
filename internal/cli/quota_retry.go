@@ -15,9 +15,8 @@ import (
 // Dispatchers keep integer results; admission carries typed details here.
 var clockQuota *docketQuota
 
-// docketQuota journals a ride's quota deferral against the run it names,
-// so the floor holds that run until the retry time while other entries
-// ride (quotaWaitHold).
+// docketQuota journals a ride's quota deferral. While the deferred target
+// matches the pending selection, the head holds the docket (quotaWaitHold).
 type docketQuota struct {
 	root string
 	// A claimed CI repair cannot be continued by a later ride. Later quota
@@ -53,7 +52,7 @@ func (q *docketQuota) record(d quotaDeferral, stderr io.Writer) error {
 			fmt.Sprintf("Defer %s %s for quota until %s\n\n", key, t.Stage, when)+block.String())
 	})
 	if err == nil {
-		moePrintf(stderr, "docket: %s deferred for quota — held until %s; other entries ride\n", key, when)
+		moePrintf(stderr, "docket: %s deferred for quota at %s — holds the docket until %s while the head's pending stage, backend and model match\n", key, t.Stage, when)
 	}
 	return err
 }

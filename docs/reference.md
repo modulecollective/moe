@@ -371,15 +371,16 @@ increase provider polling. Explicit choices that mask a default change keep
 their selection; executing agents stay put.
 
 Heartbeat-invoked stages instead read once and yield immediately when blocked.
-The ride journals a retry on the deferred run at that stage's latest blocking
-reset plus five seconds, and the docket walk holds that run until then while
-later entries in other projects ride. If any
-blocking reset is missing or past, the next ordinary tick can retry. Weekly
-resets may defer for days without retaining a process. Unavailable quota,
-including unresolved high model scope, refuses without transport sleeps and
-uses failure backoff. Every later stage admission reads fresh quota; a retry
-date never admits work on its own, and the global pause, same-run ownership
-and failure backoff still apply. `moe docket ride` typed at a terminal is the
+The ride journals a retry for that run, stage, backend and model at the latest
+blocking reset plus five seconds. While the docket head's pending selection
+matches, the docket waits until the retry time and all later entries stay
+queued. A different pending stage, backend or model lets the head go through
+ordinary admission on the next eligible walk. If any blocking reset is missing
+or past, the next ordinary tick can retry. Weekly resets may defer for days
+without retaining a process. Unavailable quota, including unresolved high model
+scope, refuses without transport sleeps and uses failure backoff. Every later
+stage admission reads fresh quota. The global pause, same-run ownership and
+failure backoff still apply. `moe docket ride` typed at a terminal is the
 heartbeat's step and yields the same way.
 
 At an interactive stage's attached terminal, `c` + Enter continues that stage
