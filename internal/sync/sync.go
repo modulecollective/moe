@@ -602,10 +602,11 @@ func RebaseRecoveryError(root string) error {
 // AutoPull is the session-open read-edge: pull bureaucracy's upstream
 // onto local main before the operator's first edit lands on a stale
 // canvas. Same pull as `moe sync` (PullRebase, including its one retry
-// over serve's pusher) but with a lighter failure policy. A rebase conflict refuses the
-// open. Headless opens abort a rebase started by their own pull so
-// the next open can retry. Other pull failures warn and allow offline
-// work. The caller holds repolock across the checks, pull and abort.
+// over serve's pusher) but with a lighter failure policy. A rebase
+// conflict refuses the open. Headless opens abort a rebase started by
+// their own pull so the next open can retry. Other pull failures warn
+// and allow offline work. The caller holds repolock across the checks,
+// pull and abort.
 //
 // No upstream configured is a silent no-op — brand-new branches with
 // no @{u} are common during local-only setup.
