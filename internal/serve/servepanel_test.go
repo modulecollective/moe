@@ -58,11 +58,11 @@ func getBody(t *testing.T, s *Server, path string) string {
 	return rec.Body.String()
 }
 
-// TestTopLineIsTheClockAndTheClusterLivesInThePulseSection: every page's
+// TestNavCarriesServeStateAndClockAndBoardStatusLeads: every page's
 // nav foot carries serve's state and the box clock; the Board's status line
 // carries the serve status ahead of its sections, with no pause control;
 // the trace stays on /serve.
-func TestTopLineIsTheClockAndTheClusterLivesInThePulseSection(t *testing.T) {
+func TestNavCarriesServeStateAndClockAndBoardStatusLeads(t *testing.T) {
 	s := panelServer(t)
 	for _, path := range []string{"/", "/projects/alpha", "/projects"} {
 		body := getBody(t, s, path)

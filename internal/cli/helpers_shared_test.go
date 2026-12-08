@@ -16,8 +16,10 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/session"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 // mustBoardScan builds the one-per-ride scan the context blocks read
@@ -268,4 +270,74 @@ func assertGitFile(t *testing.T, root, object, want string) {
 	if got, err := git.Output(root, "show", object); err != nil || got != want {
 		t.Errorf("%s = %q, %v; want %q", object, got, err, want)
 	}
+}
+
+// stubEditor points EDITOR at `true` — a no-op that exits 0 — so
+// launchEditor spawns something real but non-interactive. Satisfies
+// the editor-available gate without dropping the test into vi.
+func stubEditor(t *testing.T) {
+	t.Helper()
+	t.Setenv("EDITOR", "true")
+	t.Setenv("VISUAL", "")
+}
+
+// noEditor clears both EDITOR and VISUAL so the editor-available gate
+// trips. Used by the handful of tests that explicitly exercise the
+// "no editor configured" failure path.
+func noEditor(t *testing.T) {
+	t.Helper()
+	t.Setenv("EDITOR", "")
+	t.Setenv("VISUAL", "")
+}
+
+// gitLog runs `git -C root log <args>` and returns its stdout.
+func gitLog(t *testing.T, root string, args ...string) string {
+	t.Helper()
+	return gittest.Output(t, root, append([]string{"log"}, args...)...)
+}
+
+// parkedRun opens projectID/slug as a parked sdlc run with brief as its
+// design canvas — what `sdlc new --seed --park`, the New run form and
+// open_run all write.
+func parkedRun(t *testing.T, root, projectID, slug, brief string) {
+	t.Helper()
+	if _, err := runopen.Open(root, projectID, parkedRunOptions(slug, brief)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// captureRoot is a bureaucracy with projects tele and moe, MOE_HOME on it.
+func captureRoot(t *testing.T) string {
+	t.Helper()
+	root := newTestBureaucracy(t)
+	markBureaucracy(t, root)
+	trailerstest.SeedProject(t, root, "tele")
+	trailerstest.SeedProject(t, root, "moe")
+	t.Setenv("MOE_HOME", root)
+	t.Setenv("NO_COLOR", "1")
+	return root
+}
+
+// rewriteEditor points EDITOR at a script that replaces the file with body.
+func rewriteEditor(t *testing.T, body string) {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "editor.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ncat > \"$1\" <<'BODY'\n"+body+"BODY\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EDITOR", script)
+	t.Setenv("VISUAL", "")
+}
+
+func designCanvas(root, projectID, slug string) string {
+	return filepath.Join(root, run.ContentPath(projectID, slug, "design"))
+}
+
+func saveCommittedMetadata(t *testing.T, root string, md *run.Metadata) {
+	t.Helper()
+	body, err := json.MarshalIndent(md, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.WriteAndCommit(t, root, filepath.Join(run.Dir(md.Project, md.ID), "run.json"), string(body)+"\n", "fixture")
 }

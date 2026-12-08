@@ -372,12 +372,12 @@ func TestBuildSystemPromptOmitsIntentsWhenNone(t *testing.T) {
 	}
 }
 
-// TestFollowupsReferenceSection pins the filing contract inlined in the
+// TestOutOfScopeSectionCarriesFilingContract pins the filing contract inlined in the
 // prompt: the new run's design-canvas path and what makes it open, the
 // lore path,
 // the skill by name, and the prerequisite and live-dependency contract
 // — and none of the retired checklist channels.
-func TestFollowupsReferenceSection(t *testing.T) {
+func TestOutOfScopeSectionCarriesFilingContract(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{Project: "tele", ID: "fix-it", Workflow: "sdlc"}
 	got := followupsReferenceSection(root, md)
@@ -404,12 +404,11 @@ func TestFollowupsReferenceSection(t *testing.T) {
 	}
 }
 
-// TestBuildSystemPromptIncludesFollowupsNudge pins that the assembled
-// prompt for a code-stage session contains the followups nudge block,
-// landing between the lore catalog and operationalCore so the three
-// trace-channel nudges (twin, lore, followups) sit together as siblings
-// before the per-turn framing.
-func TestBuildSystemPromptIncludesFollowupsNudge(t *testing.T) {
+// TestSystemPromptPlacesOutOfScopeBeforeOperationalCore pins that the
+// assembled prompt carries the out-of-scope section, with the new run's
+// canvas path, ahead of operationalCore, and names none of the retired
+// channels.
+func TestSystemPromptPlacesOutOfScopeBeforeOperationalCore(t *testing.T) {
 	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	got, _, err := buildSystemPrompt(root, md, "code", "", false, "claude")

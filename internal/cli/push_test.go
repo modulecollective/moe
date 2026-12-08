@@ -479,13 +479,13 @@ git -C "$d" push -q origin main
 	}
 }
 
-// TestPushRebaseConflictOpensCodeSession: when the pre-push rebase
+// TestPushRebaseConflictOpensBuildSession: when the pre-push rebase
 // hits real conflicts (origin's divergent commit touches the same
 // file), push aborts the rebase, hands control to the chain-back
-// (a fresh code session), and exits non-zero. Origin is untouched
+// (a fresh build session), and exits non-zero. Origin is untouched
 // and the run stays in_progress so the operator's re-run after
 // the agent commits the resolution is the merge-trigger.
-func TestPushRebaseConflictOpensCodeSession(t *testing.T) {
+func TestPushRebaseConflictOpensBuildSession(t *testing.T) {
 	f := newPushFixture(t)
 
 	// Advance origin/main with a commit that touches the SAME file
@@ -837,11 +837,11 @@ func TestPushNoRebaseNeededFastPath(t *testing.T) {
 	}
 }
 
-// TestPushLeavesFollowupsFileAlone: push reads no scratch file. A run
+// TestPushIgnoresLegacyFollowupsFile: push reads no scratch file. A run
 // from before ideas were filed directly may still carry an unchecked
 // followups.md; the merge proceeds, the file is byte-identical, and no
 // idea opens from it.
-func TestPushLeavesFollowupsFileAlone(t *testing.T) {
+func TestPushIgnoresLegacyFollowupsFile(t *testing.T) {
 	f := newPushFixture(t)
 	noEditor(t)
 	rel := filepath.Join(run.Dir(f.projectID, f.runID), "followups.md")
@@ -2318,11 +2318,11 @@ func TestPushDevEnvFailureStopsProjectHooksAndPublication(t *testing.T) {
 	}
 }
 
-// TestPushHookFailureChainsBackToCodeSession asserts a non-zero
+// TestPushHookFailureChainsBackToBuildSession asserts a non-zero
 // project hook halts push, surfaces the captured output via the
 // generic chain-back, leaves origin / sandbox / run state untouched,
 // and exits non-zero.
-func TestPushHookFailureChainsBackToCodeSession(t *testing.T) {
+func TestPushHookFailureChainsBackToBuildSession(t *testing.T) {
 	f := newPushFixture(t)
 	f.writeReviewGate(blockedPushReview)
 

@@ -143,11 +143,11 @@ func seedChainedFixture(t *testing.T, withReopen bool) string {
 	return root
 }
 
-// TestSDLCCodeNotFoundLineageHintsNoTTY: operator typed `sdlc build
+// TestSDLCBuildNotFoundLineageHintsNoTTY: operator typed `sdlc build
 // tele foo` after foo was reopened and its run dir removed. With stdin not a tty (the test
 // process), the resolver prints the standard not-found error plus a
 // `hint:` line pointing at the dated descendant. Non-zero exit.
-func TestSDLCCodeNotFoundLineageHintsNoTTY(t *testing.T) {
+func TestSDLCBuildNotFoundLineageHintsNoTTY(t *testing.T) {
 	root := seedChainedFixture(t, false)
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
@@ -165,10 +165,10 @@ func TestSDLCCodeNotFoundLineageHintsNoTTY(t *testing.T) {
 	}
 }
 
-// TestSDLCCodeNotFoundMultiDescendantList: typed slug with two live
+// TestSDLCBuildNotFoundMultiDescendantList: typed slug with two live
 // descendants prints both candidates as runnable invocations, no
 // prompt and no default. Most-recent first.
-func TestSDLCCodeNotFoundMultiDescendantList(t *testing.T) {
+func TestSDLCBuildNotFoundMultiDescendantList(t *testing.T) {
 	root := seedChainedFixture(t, true)
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
@@ -203,9 +203,9 @@ func TestSDLCCodeNotFoundMultiDescendantList(t *testing.T) {
 	}
 }
 
-// TestSDLCCodeNotFoundZeroDescendants: a slug with no lineage at all
+// TestSDLCBuildNotFoundZeroDescendants: a slug with no lineage at all
 // surfaces as the standard not-found error, no hint, no list.
-func TestSDLCCodeNotFoundZeroDescendants(t *testing.T) {
+func TestSDLCBuildNotFoundZeroDescendants(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
 	trailerstest.SeedProject(t, root, "tele")

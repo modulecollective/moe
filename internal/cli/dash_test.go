@@ -100,12 +100,10 @@ func TestDashEmptyBureaucracy(t *testing.T) {
 	}
 }
 
-// TestDashAfterCodeShowsCodeStage: design + code turns are in, no
-// push turn yet. Under the forward-walking rule the run is parked at
-// code (push has no successor turn after code's), so the row reads
-// "sdlc:build". The operator either re-runs code, which fires the push
-// chain prompt again, or types `moe sdlc push` directly to ship.
-func TestDashAfterCodeShowsCodeStage(t *testing.T) {
+// TestRunListAfterBuildShowsBlockedBuild: design and build turns are in,
+// no push turn yet, and build's gate is not ready, so the row reads
+// "sdlc:build" with its blocked badge.
+func TestRunListAfterBuildShowsBlockedBuild(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
 

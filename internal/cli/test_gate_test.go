@@ -50,13 +50,13 @@ func TestParseTestCanvasSectionsFirstHeadingWins(t *testing.T) {
 	}
 }
 
-// TestTestStageGateAcceptsCanvasQuotingSkeleton is the regression for
+// TestTestFileStampedAcceptsCanvasQuotingSkeleton is the regression for
 // the phantom kickback that stranded moe/sdlc-for-b-repo-only-work: a
 // legitimately-ready canvas that quotes the seeded skeleton — headings
 // and a blocked ```json gate, nested inside its own fence — as evidence
 // of what the agent was handed. Before first-heading-wins the quoted
 // gate overrode the real one and the gate read blocked.
-func TestTestStageGateAcceptsCanvasQuotingSkeleton(t *testing.T) {
+func TestTestFileStampedAcceptsCanvasQuotingSkeleton(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	fence := "```"
@@ -314,9 +314,9 @@ func commitReviewCanvas(t *testing.T, root string, md *run.Metadata, body string
 	gittest.WriteAndCommit(t, root, run.ContentPath(md.Project, md.ID, "review"), body, "Commit review canvas")
 }
 
-// TestTestStageGateAcceptsFilledCanvas: a canvas with substantive
+// TestTestFileStampedAcceptsFilledCanvas: a canvas with substantive
 // content in both required sections satisfies the gate.
-func TestTestStageGateAcceptsFilledCanvas(t *testing.T) {
+func TestTestFileStampedAcceptsFilledCanvas(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	writeTestCanvas(t, root, md, `# Test
@@ -348,9 +348,9 @@ None.
 	}
 }
 
-// TestTestStageGateRefusesPlaceholderCanvas: a canvas that left the
+// TestTestFileStampedRefusesPlaceholderCanvas: a canvas that left the
 // placeholder text in place is detected as theater.
-func TestTestStageGateRefusesPlaceholderCanvas(t *testing.T) {
+func TestTestFileStampedRefusesPlaceholderCanvas(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	writeTestCanvas(t, root, md, buildTestSkeleton)
@@ -363,10 +363,10 @@ func TestTestStageGateRefusesPlaceholderCanvas(t *testing.T) {
 	}
 }
 
-// TestTestStageGateRefusesEmptySection: filling only "What was
+// TestTestFileStampedRefusesEmptySection: filling only "What was
 // verified" while leaving "What wasn't verified" empty is also
 // theater — the design's silence-isn't-valid rule.
-func TestTestStageGateRefusesEmptySection(t *testing.T) {
+func TestTestFileStampedRefusesEmptySection(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	writeTestCanvas(t, root, md, `# Test
@@ -394,7 +394,7 @@ ran tests
 	}
 }
 
-func TestTestStageGateRequiresReadyStatus(t *testing.T) {
+func TestTestFileStampedRequiresReadyStatus(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	writeTestCanvas(t, root, md, `# Test
@@ -422,11 +422,11 @@ nothing
 	}
 }
 
-// TestTestStageGateMissingCanvasIsUnsatisfied: a stage that never ran
+// TestTestFileStampedMissingCanvasIsUnsatisfied: a stage that never ran
 // (no canvas on disk) reports unsatisfied; the work-turn check
 // upstream is the authoritative "did the stage run" signal, but the
 // gate must not produce an error here.
-func TestTestStageGateMissingCanvasIsUnsatisfied(t *testing.T) {
+func TestTestFileStampedMissingCanvasIsUnsatisfied(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	ok, err := testFileStamped(root, md)
@@ -484,9 +484,9 @@ func TestTestGateShipNoneMissingCanvas(t *testing.T) {
 	}
 }
 
-// TestTestStageGateAcceptsShipNone: a valid no-ship declaration keeps
+// TestTestFileStampedAcceptsShipNone: a valid no-ship declaration keeps
 // the test file ready.
-func TestTestStageGateAcceptsShipNone(t *testing.T) {
+func TestTestFileStampedAcceptsShipNone(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 	writeTestCanvas(t, root, md, `# Test
