@@ -23,17 +23,15 @@ func init() {
 }
 
 // rideRun rides one parked run headlessly from its next pending stage to
-// its ship, then stops. mode is the consent the ride's commits carry.
-//
-// oneStage bounds the ride to the next stage, the machine's `!` where the
-// default is its `!!`.
-func rideRun(root, projectID, runID string, mode rideMode, oneStage bool, stdout, stderr io.Writer) int {
-	return rideRunTo(root, projectID, runID, mode, oneStage, "", stdout, stderr)
+// its ship, then stops. Its commits carry the docket ride's consent.
+func rideRun(root, projectID, runID string, stdout, stderr io.Writer) int {
+	return rideRunTo(root, projectID, runID, rideDynamic, "", stdout, stderr)
 }
 
 // A bounded explicit conversation handoff uses the same guarded ride, stopping
-// at its requested gate. Ordinary rides retain their existing ship destination.
-func rideRunTo(root, projectID, runID string, mode rideMode, oneStage bool, destination string, stdout, stderr io.Writer) int {
+// at its requested gate. Ordinary rides retain their existing ship
+// destination. mode is the consent the ride's commits carry.
+func rideRunTo(root, projectID, runID string, mode rideMode, destination string, stdout, stderr io.Writer) int {
 	defer withRideMode(mode)()
 	if err := requireProject(root, projectID); err != nil {
 		moePrintf(stderr, "ride: %v\n", err)
@@ -91,12 +89,12 @@ func rideRunTo(root, projectID, runID string, mode rideMode, oneStage bool, dest
 		})
 		return rideParked(root, wf, md, res, code, stderr)
 	}
-	res, code := cascadeFromGate(next, destination, oneStage, md, stdout, stderr)
+	res, code := cascadeFromGate(next, destination, false, md, stdout, stderr)
 	if summary := renderCascadeSummary(projectID+"/"+runID, res); summary != "" {
 		moePrintln(stdout, summary)
 	}
 	if destination == "" {
-		code = finishAfterKick(root, md, res, code, oneStage, stdout, stderr)
+		code = finishAfterKick(root, md, res, code, stderr)
 	}
 	return rideParked(root, wf, md, res, code, stderr)
 }
@@ -145,18 +143,14 @@ func rideParked(root string, wf *Workflow, md *run.Metadata, res cascadeResult, 
 //   - a yield leaves it to the hold that caused it, and a quota
 //     deferral to the ride that retries the kick;
 //   - a stage that stopped (finishWalkStopped), a blocked gate, or a
-//     full kick that ended without shipping is the finish's outcome,
-//     recorded as failed;
-//   - after a one-stage kick's stage settles cleanly, the finish runs
-//     this run's `!!` from that stage's successor — not Workflow.Next,
-//     which reports the just-settled stage as parked until its
-//     successor has a turn.
+//     kick that ended without shipping is the finish's outcome,
+//     recorded as failed.
 //
-// A full kick that shipped has completed the finish at the ship seam
+// A kick that shipped has completed the finish at the ship seam
 // (finishAtShip). A finish accepted but never reached because this
 // process died stays accepted for a later owner; that is a different
 // rule and not this one.
-func finishAfterKick(root string, md *run.Metadata, res cascadeResult, code int, oneStage bool, stdout, stderr io.Writer) int {
+func finishAfterKick(root string, md *run.Metadata, res cascadeResult, code int, stderr io.Writer) int {
 	if finishWalkStopped(root, md, res, code, stderr) {
 		return code
 	}
@@ -177,28 +171,8 @@ func finishAfterKick(root string, md *run.Metadata, res cascadeResult, code int,
 		moePrintf(stderr, "control: finish on %s/%s stopped: %s gate blocked\n", md.Project, md.ID, last)
 		return code
 	}
-	if !oneStage {
-		outcome := "the kick ended at " + last + " without shipping"
-		settleControl(root, md, r.ID, runcontrol.Settlement{State: runcontrol.StateFailed, Outcome: outcome}, stderr)
-		moePrintf(stderr, "control: finish on %s/%s stopped: %s\n", md.Project, md.ID, outcome)
-		return code
-	}
-	wf, err := LookupWorkflow(md.Workflow)
-	if err != nil {
-		moePrintf(stderr, "ride: %v\n", err)
-		return 1
-	}
-	next := wf.Successor(last)
-	if next == "" {
-		return code // nothing left to finish; the next boundary settles it
-	}
-	fresh, err := run.Load(root, md.Project, md.ID)
-	if err != nil {
-		moePrintf(stderr, "ride: %v\n", err)
-		return 1
-	}
-	if cc := controlCheckpoint(root, fresh, "stage "+next, stderr); cc != 0 {
-		return cc
-	}
-	return applyFinish(root, fresh, r, "stage "+next, stdout, stderr, finishWalk(root, fresh, next, stdout, stderr))
+	outcome := "the kick ended at " + last + " without shipping"
+	settleControl(root, md, r.ID, runcontrol.Settlement{State: runcontrol.StateFailed, Outcome: outcome}, stderr)
+	moePrintf(stderr, "control: finish on %s/%s stopped: %s\n", md.Project, md.ID, outcome)
+	return code
 }

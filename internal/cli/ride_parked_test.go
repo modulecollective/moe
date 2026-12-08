@@ -34,7 +34,7 @@ func TestRideFailedStageOverUnreadyGateStillFails(t *testing.T) {
 		inner(s, p, r, h, o, e)
 		return 1
 	}
-	if code := rideRun(root, md.Project, md.ID, rideDynamic, false, io.Discard, io.Discard); code != 1 {
+	if code := rideRun(root, md.Project, md.ID, io.Discard, io.Discard); code != 1 {
 		t.Fatalf("failed design turn: exit %d, want 1", code)
 	}
 }
@@ -57,7 +57,7 @@ func TestRideSpentReviewLoopParks(t *testing.T) {
 	pushes := stubPushFromCascade(t, 0, nil)
 
 	var errb bytes.Buffer
-	if code := rideRun(root, md.Project, md.ID, rideDynamic, false, io.Discard, &errb); code != exitParked {
+	if code := rideRun(root, md.Project, md.ID, io.Discard, &errb); code != exitParked {
 		t.Fatalf("spent review ride: exit %d, want exitParked; stderr:\n%s", code, errb.String())
 	}
 	if !strings.Contains(errb.String(), "parked at its review gate") {
@@ -94,7 +94,7 @@ func TestRideParkSettlesFinishOnRealCode(t *testing.T) {
 				submitControl(t, root, runcontrol.KindFinish, "finish-park")
 			}
 			pushes := stubPushFromCascade(t, 0, nil)
-			if code := rideRun(root, md.Project, md.ID, rideDynamic, false, io.Discard, io.Discard); code != exitParked {
+			if code := rideRun(root, md.Project, md.ID, io.Discard, io.Discard); code != exitParked {
 				t.Fatalf("exit %d, want exitParked", code)
 			}
 			f, _ := controlRecord(t, root).Find("finish-park")

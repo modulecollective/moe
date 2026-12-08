@@ -11,7 +11,6 @@ import (
 	"github.com/modulecollective/moe/internal/runcontrol"
 	"github.com/modulecollective/moe/internal/runsock"
 	"github.com/modulecollective/moe/internal/serve"
-	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +22,7 @@ import (
 	"time"
 )
 
-func TestFinishArrivingDuringOneStageKickApplies(t *testing.T) {
+func TestFinishArrivingDuringKickApplies(t *testing.T) {
 	root, _ := controlFixture(t)
 	captured := stubOpenSdlcStage(t, nil)
 	push := stubPushFromCascade(t, 0, nil)
@@ -33,7 +32,7 @@ func TestFinishArrivingDuringOneStageKickApplies(t *testing.T) {
 		return inner(s, p, r, h, o, e)
 	}
 	var out, errs bytes.Buffer
-	code := rideRun(root, "moe", "change-auth", rideDynamic, true, &out, &errs)
+	code := rideRun(root, "moe", "change-auth", &out, &errs)
 	if code != 0 {
 		t.Fatalf("kick=%d: %s", code, errs.String())
 	}
@@ -267,72 +266,6 @@ func TestHandoffNamesTheLastSettledTurn(t *testing.T) {
 	}
 }
 
-// Review round 2. A one-stage kick's finish continues from the successor
-// of the stage that just settled: Workflow.Next still reports that stage
-// as parked until its successor has a turn.
-func TestFinishAfterOneStageKickDoesNotRepeatSettledStage(t *testing.T) {
-	root, _ := controlFixture(t)
-	captured := stubOpenSdlcStage(t, nil)
-	push := stubPushFromCascade(t, 0, nil)
-	inner := openSdlcStage
-	openSdlcStage = func(s, p, r string, h bool, o, e io.Writer) int {
-		if len(*captured) == 0 {
-			submitControl(t, root, runcontrol.KindFinish, "mid-turn")
-			trailerstest.CommitWorkTurnAt(t, root, p, r, "sdlc", s, time.Now())
-		}
-		return inner(s, p, r, h, o, e)
-	}
-	var errs bytes.Buffer
-	if code := rideRun(root, "moe", "change-auth", rideDynamic, true, io.Discard, &errs); code != 0 {
-		t.Fatalf("exit %d: %s", code, &errs)
-	}
-	if n := countInvocations(*captured, "design"); n != 1 {
-		t.Fatalf("settled design dispatched %d times: %+v", n, *captured)
-	}
-	f, _ := controlRecord(t, root).Find("mid-turn")
-	if len(*push) != 1 || f.State != runcontrol.StateCompleted {
-		t.Fatalf("finish did not ship: pushes=%d receipt=%+v", len(*push), f)
-	}
-}
-
-// A one-stage kick whose review closes blocked stops the finish there:
-// finish obeys the gates and is not queued for another ride.
-func TestFinishAfterOneStageKickStopsAtBlockedGate(t *testing.T) {
-	root, md := controlFixture(t)
-	writeReadyDesign(t, root, md)
-	base := time.Now().Add(-time.Hour)
-	for i, s := range []string{"design", "build"} { // parked at review
-		trailerstest.CommitWorkTurnAt(t, root, md.Project, md.ID, "sdlc", s, base.Add(time.Duration(i)*time.Minute))
-	}
-	trailerstest.CommitAdvanceAt(t, root, md.Project, md.ID, "sdlc", "build", base.Add(2*time.Minute))
-	writeStampedBuild(t, root, md)
-	captured := stubOpenSdlcStage(t, nil)
-	push := stubPushFromCascade(t, 0, nil)
-	inner := openSdlcStage
-	openSdlcStage = func(s, p, r string, h bool, o, e io.Writer) int {
-		submitControl(t, root, runcontrol.KindFinish, "finish-blocked")
-		canvas := filepath.Join(root, run.ContentPath(p, r, s))
-		if err := os.MkdirAll(filepath.Dir(canvas), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(canvas, []byte("# Review\n\n## Gate\n\n```json\n{\"status\":\"blocked\"}\n```\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return inner(s, p, r, h, o, e)
-	}
-	var errs bytes.Buffer
-	if code := rideRun(root, "moe", "change-auth", rideDynamic, true, io.Discard, &errs); code != 0 {
-		t.Fatalf("exit %d: %s", code, &errs)
-	}
-	f, _ := controlRecord(t, root).Find("finish-blocked")
-	if len(*captured) != 1 || (*captured)[0].stage != "review" || len(*push) != 0 {
-		t.Fatalf("walked past a blocked gate: dispatches=%+v pushes=%d", *captured, len(*push))
-	}
-	if f.State != runcontrol.StateFailed || !strings.Contains(f.Outcome, "gate blocked") {
-		t.Fatalf("blocked gate not the finish's outcome: %+v", f)
-	}
-}
-
 // A finish accepted during a full kick that then fails is completed as
 // failed, not left accepted to widen a later invocation.
 func TestFinishDuringFailedFullKickSettles(t *testing.T) {
@@ -345,7 +278,7 @@ func TestFinishDuringFailedFullKickSettles(t *testing.T) {
 		}
 		return inner(s, p, r, h, o, e)
 	}
-	if code := rideRun(root, "moe", "change-auth", rideDynamic, false, io.Discard, io.Discard); code != 1 {
+	if code := rideRun(root, "moe", "change-auth", io.Discard, io.Discard); code != 1 {
 		t.Fatalf("want stage failure, got %d", code)
 	}
 	f, _ := controlRecord(t, root).Find("finish-during-failure")
@@ -384,13 +317,11 @@ func TestHandoffDuringFirstStageTurn(t *testing.T) {
 }
 
 // Review round 3. A finish accepted during the operator's typed cascade
-// that then fails is completed as failed, so a later kick runs as the
-// one stage it asked for rather than shipping under the stale finish.
+// that then fails is completed as failed.
 func TestFinishDuringFailedTypedCascadeSettles(t *testing.T) {
 	root, md := controlFixture(t)
-	exits := map[string]int{"build": 1}
-	stubOpenSdlcStage(t, exits)
-	push := stubPushFromCascade(t, 0, nil)
+	stubOpenSdlcStage(t, map[string]int{"build": 1})
+	stubPushFromCascade(t, 0, nil)
 	inner := openSdlcStage
 	openSdlcStage = func(s, p, r string, h bool, o, e io.Writer) int {
 		if s == "design" {
@@ -404,13 +335,6 @@ func TestFinishDuringFailedTypedCascadeSettles(t *testing.T) {
 	f, _ := controlRecord(t, root).Find("finish-typed")
 	if f.State != runcontrol.StateFailed || !strings.Contains(f.Outcome, "build stopped") {
 		t.Fatalf("failed typed cascade retained reusable finish authority: %+v", f)
-	}
-	delete(exits, "build")
-	if code := rideRun(root, "moe", "change-auth", rideDynamic, true, io.Discard, io.Discard); code != 0 {
-		t.Fatalf("later kick exit %d", code)
-	}
-	if len(*push) != 0 {
-		t.Fatalf("later one-stage kick shipped under a stale finish: pushes=%d", len(*push))
 	}
 }
 
@@ -427,8 +351,7 @@ func (f *failingAgent) Execute(r agent.Request) (string, error) {
 }
 
 // A finish asked during a stage entered on its own has that stage's
-// failure as its outcome: no outer walk is left to record it, and a later
-// one-stage kick must not ship under it.
+// failure as its outcome: no outer walk is left to record it.
 func TestFinishDuringFailedStandaloneStageSettles(t *testing.T) {
 	root, fake := setupResumeFixture(t, "failing")
 	t.Chdir(root)
@@ -453,12 +376,6 @@ func TestFinishDuringFailedStandaloneStageSettles(t *testing.T) {
 	}
 	if r, _ := rec.Find("during-stage"); r.State != runcontrol.StateFailed || !strings.Contains(r.Outcome, "design stopped") {
 		t.Fatalf("failed standalone stage left the finish open: %+v", r)
-	}
-	stubOpenSdlcStage(t, nil)
-	push := stubPushFromCascade(t, 0, nil)
-	rideRun(root, "tele", "fix-it", rideDynamic, true, io.Discard, &errs)
-	if len(*push) != 0 {
-		t.Fatalf("later one-stage kick shipped under a failed finish: pushes=%d", len(*push))
 	}
 }
 
@@ -538,8 +455,8 @@ func TestFinishDuringFailedCIRepairSettles(t *testing.T) {
 }
 
 // A failed finish whose receipt cannot be committed grants nothing: the
-// receipt is kept locally, the next owner records it before admitting
-// work — or refuses while it still cannot — and never ships under it.
+// receipt is kept locally, and the next owner records it before admitting
+// work — or refuses while it still cannot.
 func TestFinishFailedReceiptCannotReplay(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -552,7 +469,7 @@ func TestFinishFailedReceiptCannotReplay(t *testing.T) {
 			root, md := controlFixture(t)
 			exits := map[string]int{"build": 1}
 			stubOpenSdlcStage(t, exits)
-			push := stubPushFromCascade(t, 0, nil)
+			stubPushFromCascade(t, 0, nil)
 			refuseFailedReceipts(t, root)
 			inner := openSdlcStage
 			openSdlcStage = func(s, p, r string, h bool, o, e io.Writer) int {
@@ -575,10 +492,7 @@ func TestFinishFailedReceiptCannotReplay(t *testing.T) {
 				gittest.Run(t, root, "config", "--unset", "core.hooksPath")
 			}
 			delete(exits, "build")
-			later := rideRun(root, md.Project, md.ID, rideDynamic, true, io.Discard, &errs)
-			if len(*push) != 0 {
-				t.Fatalf("later kick shipped under the stale grant: pushes=%d stderr=%s", len(*push), errs.String())
-			}
+			later := rideRun(root, md.Project, md.ID, io.Discard, &errs)
 			r, _ := controlRecord(t, root).Find("failure-receipt")
 			owed, err := runcontrol.Unrecorded(root, md.Project, md.ID)
 			if err != nil {

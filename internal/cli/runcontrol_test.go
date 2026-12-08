@@ -101,7 +101,7 @@ func TestHeldRunRefusesKick(t *testing.T) {
 	submitControl(t, root, runcontrol.KindHandoff, "h1")
 
 	var stdout, stderr bytes.Buffer
-	if code := rideRun(root, "moe", "change-auth", rideDynamic, false, &stdout, &stderr); code != exitYielded {
+	if code := rideRun(root, "moe", "change-auth", &stdout, &stderr); code != exitYielded {
 		t.Fatalf("kick exit = %d; stderr:\n%s", code, stderr.String())
 	}
 	if len(*captured) != 0 {
@@ -121,16 +121,16 @@ func TestHeldRunRefusesKick(t *testing.T) {
 	}
 }
 
-// A finish turns a kick — even a one-stage one — into this run's `!!`:
+// A finish open when a kick starts runs this run's `!!` under the finish:
 // it walks to the ship and rides nothing, recorded applied then done.
-func TestFinishWidensKickToBangBang(t *testing.T) {
+func TestFinishOpenAtKickWalksToShip(t *testing.T) {
 	root, _ := controlFixture(t)
 	captured := stubOpenSdlcStage(t, nil)
 	push := stubPushFromCascade(t, 0, nil)
 	submitControl(t, root, runcontrol.KindFinish, "f1")
 
 	var stdout, stderr bytes.Buffer
-	if code := rideRun(root, "moe", "change-auth", rideDynamic, true, &stdout, &stderr); code != 0 {
+	if code := rideRun(root, "moe", "change-auth", &stdout, &stderr); code != 0 {
 		t.Fatalf("kick exit = %d; stderr:\n%s", code, stderr.String())
 	}
 	for _, s := range []string{"design", "build", "review"} {

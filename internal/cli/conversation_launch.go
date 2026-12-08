@@ -221,7 +221,7 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 	case "build":
 		destination = "push"
 	}
-	return rideRunTo(root, projectID, runID, rideNone, false, destination, stdout, stderr)
+	return rideRunTo(root, projectID, runID, rideNone, destination, stdout, stderr)
 }
 
 // The owning stage records quota waits and admission before model execution.

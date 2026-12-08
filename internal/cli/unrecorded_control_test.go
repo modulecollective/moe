@@ -194,21 +194,17 @@ func TestOwedFinishReadsBackOnResubmission(t *testing.T) {
 }
 
 // Once the receipt can be committed again, the next owner records it,
-// the debt clears, surfaces read the journal's receipt, and nothing ever
-// shipped under the old finish.
+// the debt clears, and surfaces read the journal's receipt.
 func TestOwedFinishClearsAfterRecovery(t *testing.T) {
-	root, md, dispatched, push, exits := owedFinishFixture(t)
+	root, md, dispatched, _, exits := owedFinishFixture(t)
 	ran := len(*dispatched)
 	delete(exits, "build")
 	var errs bytes.Buffer
-	if code := rideRun(root, md.Project, md.ID, rideDynamic, true, io.Discard, &errs); code != exitYielded || len(*dispatched) != ran {
+	if code := rideRun(root, md.Project, md.ID, io.Discard, &errs); code != exitYielded || len(*dispatched) != ran {
 		t.Fatalf("kick with the receipt still refused: exit=%d dispatched %d→%d: %s", code, ran, len(*dispatched), errs.String())
 	}
 	gittest.Run(t, root, "config", "--unset", "core.hooksPath")
-	rideRun(root, md.Project, md.ID, rideDynamic, true, io.Discard, io.Discard)
-	if len(*push) != 0 {
-		t.Fatalf("shipped under the failed finish: pushes=%d", len(*push))
-	}
+	rideRun(root, md.Project, md.ID, io.Discard, io.Discard)
 	if owed, err := runcontrol.Unrecorded(root, md.Project, md.ID); err != nil || len(owed) != 0 {
 		t.Fatalf("owed after recovery: %v, %v", owed, err)
 	}

@@ -652,7 +652,7 @@ func rideDocketEntry(root, key string, stdout, stderr io.Writer) int {
 	}
 	emitDocketRun(key, stderr)
 	moePrintf(stderr, "docket: riding %s\n", key)
-	code := rideRun(root, projectID, runID, rideDynamic, false, stdout, stderr)
+	code := rideRun(root, projectID, runID, stdout, stderr)
 	switch code {
 	case 0, exitParked:
 	case exitYielded:

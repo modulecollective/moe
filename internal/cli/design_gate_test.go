@@ -291,7 +291,7 @@ func TestDesignMachineKickCannotAdvanceAnUnreadyVerdict(t *testing.T) {
 	pushes := stubPushFromCascade(t, 0, nil)
 	// Parked, not failed: the design turn ran and committed, so the
 	// sweep must not feed this to the shared failure backoff.
-	if code := rideRun(root, md.Project, md.ID, rideDynamic, false, io.Discard, io.Discard); code != exitParked {
+	if code := rideRun(root, md.Project, md.ID, io.Discard, io.Discard); code != exitParked {
 		t.Fatalf("unready machine design: exit %d, want exitParked", code)
 	}
 	if len(*calls) != 1 || (*calls)[0] != "design" || len(*pushes) != 0 {
