@@ -8,24 +8,13 @@ import (
 	"unicode/utf8"
 )
 
-// RenderOptions tune the renderer's output. Zero-value defaults are
-// "show everything readable", which is what `moe <workflow> log` and the
-// auto-tail both want. Future verbose modes (thinking, raw JSON) hook
-// in here without touching the call site.
-type RenderOptions struct {
-	// MaxOutputLines controls when to elide the middle lines of tool output.
-	// Each retained line also has a byte cap. Zero uses the default line
-	// limit. Negative disables both forms of elision.
-	MaxOutputLines int
-}
-
 const (
-	// defaultMaxOutputLines is the "absurdly long" threshold from the
-	// design. 40 keeps the most useful operator surface (the head and
+	// maxOutputLines is the "absurdly long" threshold from the design:
+	// tool output past it has its middle lines elided. 40 keeps the most useful operator surface (the head and
 	// tail of a Bash run, a small Read, an error message) intact
 	// while collapsing the middle of a long file read or test-runner
 	// dump that nobody scrolls through anyway.
-	defaultMaxOutputLines = 40
+	maxOutputLines = 40
 	// 2 KiB leaves room for long compiler commands and errors while
 	// keeping a single line of minified JSON from flooding the terminal.
 	maxOutputLineBytes = 2 << 10
@@ -56,11 +45,7 @@ const (
 // Returns the first write error (io errors abort the render rather
 // than silently dropping later events). Zero events render to an
 // empty writer — callers print their own "no transcript" notice.
-func Render(w io.Writer, ev []Event, opts RenderOptions) error {
-	max := opts.MaxOutputLines
-	if max == 0 {
-		max = defaultMaxOutputLines
-	}
+func Render(w io.Writer, ev []Event) error {
 	lastModel := ""
 	for i, e := range ev {
 		if i > 0 && e.Kind != KindToolResult {
@@ -79,14 +64,14 @@ func Render(w io.Writer, ev []Event, opts RenderOptions) error {
 				return err
 			}
 		}
-		if err := renderEvent(w, e, max); err != nil {
+		if err := renderEvent(w, e); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func renderEvent(w io.Writer, e Event, maxOut int) error {
+func renderEvent(w io.Writer, e Event) error {
 	switch e.Kind {
 	case KindUserText, KindAssistantText, KindSystem:
 		if _, err := fmt.Fprintln(w, eventHeader(e)); err != nil {
@@ -114,7 +99,7 @@ func renderEvent(w io.Writer, e Event, maxOut int) error {
 				return err
 			}
 		}
-		return writeIndented(w, elide(e.Output, maxOut), "    ")
+		return writeIndented(w, elide(e.Output), "    ")
 	}
 	return nil
 }
@@ -166,18 +151,17 @@ func writeIndented(w io.Writer, s, indent string) error {
 	return nil
 }
 
-// elide keeps the head and tail when the output exceeds maxLines and
-// the excerpts would leave a gap. Each kept line is capped by bytes.
-// Markers report omitted lines and bytes. A negative maxLines disables
-// both caps.
-func elide(s string, maxLines int) string {
-	if s == "" || maxLines < 0 {
+// elide keeps the head and tail when the output exceeds maxOutputLines
+// and the excerpts would leave a gap. Each kept line is capped by bytes.
+// Markers report omitted lines and bytes.
+func elide(s string) string {
+	if s == "" {
 		return s
 	}
 	body := strings.TrimRight(s, "\n")
 	lines := strings.Split(body, "\n")
 	elided := 0
-	if len(lines) > maxLines && len(lines) > elisionHead+elisionTail {
+	if len(lines) > maxOutputLines && len(lines) > elisionHead+elisionTail {
 		elided = len(lines) - elisionHead - elisionTail
 		lines = append(lines[:elisionHead], lines[len(lines)-elisionTail:]...)
 	} else if len(body) <= maxOutputLineBytes {

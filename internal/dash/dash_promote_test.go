@@ -21,10 +21,7 @@ func buildPromote(t *testing.T, runs []*run.Metadata, when map[string]time.Time,
 		}
 	}
 	idx := &run.JournalIndex{LastActivity: when, PromotedTo: promotedTo, SpawnedBy: spawnedBy}
-	rows, err := BuildRows(Inputs{Now: time.Now().UTC(), Runs: runs, Index: idx, NextByRun: next})
-	if err != nil {
-		t.Fatalf("BuildRows: %v", err)
-	}
+	rows := BuildRows(Inputs{Runs: runs, Index: idx, NextByRun: next})
 	byKey := make(map[string]Row, len(rows))
 	for _, r := range rows {
 		byKey[r.Project+"/"+r.Run] = r

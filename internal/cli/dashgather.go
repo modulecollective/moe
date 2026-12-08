@@ -190,8 +190,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 	}
 	titleByRun := backlogTitles(root, open, docketRefs, owned, awaitingAnswer)
 
-	rows, err := dash.BuildRows(dash.Inputs{
-		Now:              now,
+	rows := dash.BuildRows(dash.Inputs{
 		ProjectFilter:    filter.ProjectFilter,
 		WorkflowFilter:   filter.WorkflowFilter,
 		Runs:             mds,
@@ -208,9 +207,6 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		PRCIByRun:        prCIByRun(root, idx, now),
 		TitleByRun:       titleByRun,
 	})
-	if err != nil {
-		return DashSnapshot{}, err
-	}
 
 	observations := observeRows(root, rows, mds, now, progressByRun, idx, owners)
 

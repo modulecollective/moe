@@ -21,7 +21,6 @@ import (
 type choreVM struct {
 	Project  string
 	Name     string
-	Key      string
 	Workflow string
 
 	Trigger  string
@@ -59,7 +58,6 @@ func newChoreVM(now time.Time, st chore.State) choreVM {
 	vm := choreVM{
 		Project:       d.Project,
 		Name:          d.Name,
-		Key:           d.Key(),
 		Workflow:      d.Workflow,
 		Trigger:       d.Trigger,
 		Cadence:       humanChoreInterval(d.Cadence),

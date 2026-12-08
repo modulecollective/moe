@@ -141,13 +141,13 @@ func (s *Server) gatherSnapshotLocked(now time.Time) *navSnapshot {
 			s.logf("nav gather: %v", snap.err)
 		}
 	}
-	snap.nav = s.buildNav(now, snap.rows)
+	snap.nav = s.buildNav(snap.rows)
 	s.navCache.snap = snap
 	return snap
 }
 
 // buildNav derives the nav's dynamic sections from one board snapshot.
-func (s *Server) buildNav(now time.Time, rows []dash.Row) navVM {
+func (s *Server) buildNav(rows []dash.Row) navVM {
 	var nav navVM
 	var recent []dash.Row
 	for _, r := range rows {

@@ -111,7 +111,7 @@ func runLog(workflow, defaultStage string) func(args []string, stdout, stderr io
 			moePrintf(stderr, "moe %s log: %s contains no rendered events\n", workflow, filepath.Join(root, result.Path))
 			return 0
 		}
-		if err := transcript.Render(stdout, result.Events, transcript.RenderOptions{}); err != nil {
+		if err := transcript.Render(stdout, result.Events); err != nil {
 			moePrintf(stderr, "moe %s log: render: %v\n", workflow, err)
 			return 1
 		}

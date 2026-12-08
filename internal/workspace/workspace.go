@@ -181,7 +181,6 @@ func Acquire(root, projectID, name, runRef string) (string, error) {
 type Info struct {
 	Project      string
 	Name         string
-	Path         string
 	Branch       string // current symbolic ref, or "" / "HEAD" on detached
 	Claim        string // claim.Run, or "" when unclaimed
 	Dirty        bool   // any uncommitted change or untracked file
@@ -258,7 +257,7 @@ func List(root, projectID string) ([]Info, error) {
 // rather than silently dropping the row.
 func describe(root, projectID, name string) (Info, error) {
 	wp := Path(root, projectID, name)
-	info := Info{Project: projectID, Name: name, Path: wp}
+	info := Info{Project: projectID, Name: name}
 
 	branch, err := git.Output(wp, "rev-parse", "--abbrev-ref", "HEAD")
 	if err == nil {

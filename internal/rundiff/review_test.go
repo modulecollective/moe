@@ -51,7 +51,7 @@ func TestPinsSurviveTheTree(t *testing.T) {
 	if !ok || gotBase != base || gotFinal != head {
 		t.Fatalf("Pins = %s %s %v, want %s %s", gotBase, gotFinal, ok, base, head)
 	}
-	d, err := rundiff.ReadBetween(src.Canonical, src.Branch, gotBase, gotFinal)
+	d, err := rundiff.ReadBetween(src.Canonical, gotBase, gotFinal)
 	if err != nil || len(d.Files) == 0 {
 		t.Fatalf("read the pinned diff: %v, %d files", err, len(d.Files))
 	}
@@ -136,7 +136,7 @@ func TestShippedRange(t *testing.T) {
 		if !rng.Exact {
 			t.Fatalf("range %+v is not exact", rng)
 		}
-		d, err := rundiff.ReadBetween(dir, "main", rng.Base, rng.Head)
+		d, err := rundiff.ReadBetween(dir, rng.Base, rng.Head)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -232,7 +232,7 @@ func TestShippedRange(t *testing.T) {
 		if rng.Exact || rng.Head != m || rng.Base != gittest.Output(t, dir, "rev-parse", m+"^1") {
 			t.Fatalf("altered merge range = %+v", rng)
 		}
-		d, _ := rundiff.ReadBetween(dir, "main", rng.Base, rng.Head)
+		d, _ := rundiff.ReadBetween(dir, rng.Base, rng.Head)
 		var paths []string
 		for _, f := range d.Files {
 			paths = append(paths, f.Path())

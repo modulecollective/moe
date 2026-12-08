@@ -20,7 +20,6 @@ import (
 func captureInputs(md *run.Metadata, openDocs []string, sessionWhen, lastActivity time.Time) Inputs {
 	key := md.Project + "/" + md.ID
 	in := Inputs{
-		Now:   time.Now().UTC(),
 		Runs:  []*run.Metadata{md},
 		Index: &run.JournalIndex{LastActivity: map[string]time.Time{}},
 	}
@@ -38,10 +37,7 @@ func captureInputs(md *run.Metadata, openDocs []string, sessionWhen, lastActivit
 
 func rowsInBucket(t *testing.T, in Inputs, b Bucket) []Row {
 	t.Helper()
-	rows, err := BuildRows(in)
-	if err != nil {
-		t.Fatalf("BuildRows: %v", err)
-	}
+	rows := BuildRows(in)
 	var out []Row
 	for _, r := range rows {
 		if r.Bucket == b {
@@ -161,7 +157,6 @@ func TestCaptureSessionRowSortsAboveOlderActive(t *testing.T) {
 	intent := &run.Metadata{ID: "sharpen-me", Project: "tele", Workflow: IntentWorkflow, Status: run.StatusInProgress}
 	sdlc := &run.Metadata{ID: "older-work", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 	in := Inputs{
-		Now:  time.Now().UTC(),
 		Runs: []*run.Metadata{sdlc, intent},
 		Index: &run.JournalIndex{LastActivity: map[string]time.Time{
 			"tele/older-work": time.Date(2026, 8, 16, 0, 0, 0, 0, time.UTC),

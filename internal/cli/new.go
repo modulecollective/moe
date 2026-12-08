@@ -89,16 +89,12 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2
 	}
-	cascade := ""
-	if *ship {
-		cascade = "!!"
-	}
 	// Preflight the mint tail before the open commit: --park/--ship are
 	// opposite tails, and --ship hands off to the same cascade path the
 	// `!!` chain answer takes — a workflow with no cascade dispatcher
 	// can't ship. The `new` facade is generic — refuse at flag-parse
 	// time rather than minting a run we then can't ship.
-	if code := preflightMintTail(workflowName+" new", workflowName, *park, cascade, stderr); code != 0 {
+	if code := preflightMintTail(workflowName+" new", workflowName, *park, *ship, stderr); code != 0 {
 		return code
 	}
 	if fs.NArg() != 1 {
@@ -198,7 +194,7 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	// --ship cascades headless to the ship (`!!` from the first pending
 	// stage), neither offers the standard chain prompt where the operator
 	// picks `!<stage>` / `!!` / `!!!` after seeing the seeded canvas.
-	return mintTail(root, md, *park, cascade, stdout, stderr)
+	return mintTail(root, md, *park, *ship, stdout, stderr)
 }
 
 // seedFirstStage runs --seed's editor capture and, on success, wires the

@@ -19,7 +19,7 @@ func TestRender_SmokeAllKinds(t *testing.T) {
 		{Kind: KindSystem, Time: ts, Text: "sandbox denied"},
 	}
 	var buf bytes.Buffer
-	if err := Render(&buf, events, RenderOptions{}); err != nil {
+	if err := Render(&buf, events); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	got := buf.String()
@@ -55,7 +55,7 @@ func TestRender_ElidesLongToolOutput(t *testing.T) {
 		{Kind: KindToolResult, CallID: "c1", Output: output},
 	}
 	var buf bytes.Buffer
-	if err := Render(&buf, events, RenderOptions{}); err != nil {
+	if err := Render(&buf, events); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	got := buf.String()
@@ -71,10 +71,9 @@ func TestRender_ElidesToolOutputByBytes(t *testing.T) {
 	ordinaryLine := strings.Repeat("x", 298) + "  "
 	continuations := strings.Repeat("\x80", 1020)
 	tests := []struct {
-		name     string
-		output   string
-		maxLines int
-		want     string
+		name   string
+		output string
+		want   string
 	}{
 		{
 			name:   "single line of 1 MiB",
@@ -104,13 +103,6 @@ func TestRender_ElidesToolOutputByBytes(t *testing.T) {
 			want:   "    " + head + "\n    [1 KiB elided]\n    " + tail + "\n",
 		},
 		{
-			name:     "excerpts meet",
-			output:   strings.Repeat("first\n", 7) + head + "x" + tail + "\n" + strings.Repeat("last\n", 8),
-			maxLines: 1,
-			want: strings.Repeat("    first\n", 7) + "    " + head + "\n    [1 KiB elided]\n    " + tail + "\n" +
-				strings.Repeat("    last\n", 8),
-		},
-		{
 			name:   "ordinary multiline output",
 			output: strings.Repeat(ordinaryLine+"\n", 40),
 			want:   strings.Repeat("    "+ordinaryLine+"\n", 40),
@@ -130,7 +122,7 @@ func TestRender_ElidesToolOutputByBytes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			events := []Event{{Kind: KindToolResult, Output: tt.output}}
-			if err := Render(&buf, events, RenderOptions{MaxOutputLines: tt.maxLines}); err != nil {
+			if err := Render(&buf, events); err != nil {
 				t.Fatalf("render: %v", err)
 			}
 			got := buf.String()
@@ -142,28 +134,12 @@ func TestRender_ElidesToolOutputByBytes(t *testing.T) {
 	}
 }
 
-func TestRender_NoElisionWhenDisabled(t *testing.T) {
-	longLine := strings.Repeat("x", 1<<20)
-	output := longLine + "\n" + strings.Repeat("short\n", 99)
-	events := []Event{
-		{Kind: KindToolResult, CallID: "c1", Output: output},
-	}
-	var buf bytes.Buffer
-	if err := Render(&buf, events, RenderOptions{MaxOutputLines: -1}); err != nil {
-		t.Fatalf("render: %v", err)
-	}
-	want := "    " + longLine + "\n" + strings.Repeat("    short\n", 99)
-	if got := buf.String(); got != want {
-		t.Errorf("expected no elision with MaxOutputLines=-1, rendered %d bytes, want %d", len(got), len(want))
-	}
-}
-
 func TestRender_DropsTimestampWhenZero(t *testing.T) {
 	events := []Event{
 		{Kind: KindAssistantText, Text: "hi"},
 	}
 	var buf bytes.Buffer
-	if err := Render(&buf, events, RenderOptions{}); err != nil {
+	if err := Render(&buf, events); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	got := buf.String()
@@ -181,7 +157,7 @@ func TestRender_ModelMarkerOnceAtTop(t *testing.T) {
 		{Kind: KindAssistantText, Text: "two", Model: "claude-opus-4-8"},
 	}
 	var buf bytes.Buffer
-	if err := Render(&buf, events, RenderOptions{}); err != nil {
+	if err := Render(&buf, events); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	got := buf.String()
@@ -199,7 +175,7 @@ func TestRender_ModelMarkerOnSwitch(t *testing.T) {
 		{Kind: KindAssistantText, Text: "after", Model: "claude-sonnet-5"},
 	}
 	var buf bytes.Buffer
-	if err := Render(&buf, events, RenderOptions{}); err != nil {
+	if err := Render(&buf, events); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	got := buf.String()
@@ -220,7 +196,7 @@ func TestRender_EmptyModelEventsDontResetTracker(t *testing.T) {
 		{Kind: KindAssistantText, Text: "more", Model: "claude-opus-4-8"},
 	}
 	var buf bytes.Buffer
-	if err := Render(&buf, events, RenderOptions{}); err != nil {
+	if err := Render(&buf, events); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	got := buf.String()
@@ -242,7 +218,7 @@ func TestRender_NoModelUnchanged(t *testing.T) {
 		{Kind: KindAssistantText, Text: "there"},
 	}
 	var buf bytes.Buffer
-	if err := Render(&buf, events, RenderOptions{}); err != nil {
+	if err := Render(&buf, events); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	if strings.Contains(buf.String(), "model:") {
@@ -259,7 +235,7 @@ func TestRender_MarkerNeverSplitsCallResult(t *testing.T) {
 		{Kind: KindToolResult, CallID: "c1", Output: "contents\n", Model: "claude-sonnet-5"},
 	}
 	var buf bytes.Buffer
-	if err := Render(&buf, events, RenderOptions{}); err != nil {
+	if err := Render(&buf, events); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	got := buf.String()

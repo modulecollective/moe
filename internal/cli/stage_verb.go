@@ -27,14 +27,12 @@ func cascadeUnavailableReason(workflow string) string {
 	return fmt.Sprintf("workflow %q has no cascade — open without a cascade flag and drive the stages yourself", workflow)
 }
 
-// parkCascadeExclusive refuses --park alongside a cascade flag, the
-// combination every mint verb shares: they're opposite tails (one
-// stops, one cascades). cascade is the bang answer the cascade flags
-// resolved to, "" when none was given. verb is the "<wf> <verb>"
-// stderr prefix. Returns 0 to proceed; exit 2 with the message written
-// on conflict.
-func parkCascadeExclusive(verb string, park bool, cascade string, stderr io.Writer) int {
-	if park && cascade != "" {
+// parkCascadeExclusive refuses --park alongside --ship, the combination
+// every mint verb shares: they're opposite tails (one stops, one
+// cascades). verb is the "<wf> <verb>" stderr prefix. Returns 0 to
+// proceed; exit 2 with the message written on conflict.
+func parkCascadeExclusive(verb string, park, ship bool, stderr io.Writer) int {
+	if park && ship {
 		moePrintf(stderr, "%s: %s and --park are opposite tails (one cascades, the other stops) — pick one\n",
 			verb, "--ship")
 		return 2
@@ -43,16 +41,16 @@ func parkCascadeExclusive(verb string, park bool, cascade string, stderr io.Writ
 }
 
 // preflightMintTail is the parse-time mint-verb check for the verbs
-// that know their workflow up front (new): the --park /
-// cascade exclusion, plus a cascade refusal on a workflow that can't
-// cascade — so a run we couldn't ship is never minted. chore open,
-// whose target workflow is only known after the open, uses
-// parkCascadeExclusive here and leans on mintTail's own cascade guard.
-func preflightMintTail(verb, workflow string, park bool, cascade string, stderr io.Writer) int {
-	if code := parkCascadeExclusive(verb, park, cascade, stderr); code != 0 {
+// that know their workflow up front (new): the --park / --ship
+// exclusion, plus a --ship refusal on a workflow that can't cascade —
+// so a run we couldn't ship is never minted. chore open, whose target
+// workflow is only known after the open, uses parkCascadeExclusive
+// here and leans on mintTail's own cascade guard.
+func preflightMintTail(verb, workflow string, park, ship bool, stderr io.Writer) int {
+	if code := parkCascadeExclusive(verb, park, ship, stderr); code != 0 {
 		return code
 	}
-	if cascade != "" && !operatorCascades(workflow) {
+	if ship && !operatorCascades(workflow) {
 		moePrintf(stderr, "%s: %s: %s\n", verb, "--ship", cascadeUnavailableReason(workflow))
 		return 2
 	}
@@ -60,21 +58,18 @@ func preflightMintTail(verb, workflow string, park bool, cascade string, stderr 
 }
 
 // mintTail is the shared post-open tail every mint verb ends with:
-// --park prints the next-stage hint and stops; a cascade flag runs the
-// fresh run headless from its first pending stage; neither offers the
-// standard chain prompt.
-//
-// cascade is the bang answer the verb's flags resolved to, "" for
-// neither tail. --ship is `!!` on every mint verb.
+// --park prints the next-stage hint and stops; --ship runs the fresh
+// run headless from its first pending stage (the `!!` cascade); neither
+// offers the standard chain prompt.
 //
 // Callers that know their workflow at parse time (new) have
 // already refused a non-cascading tail via preflightMintTail; the guard
 // here re-checks for chore open, whose workflow is only known now.
-func mintTail(root string, md *run.Metadata, park bool, cascade string, stdout, stderr io.Writer) int {
+func mintTail(root string, md *run.Metadata, park, ship bool, stdout, stderr io.Writer) int {
 	if park {
 		return promptNextStageParked(root, md, stdout, stderr)
 	}
-	if cascade != "" {
+	if ship {
 		if !operatorCascades(md.Workflow) {
 			moePrintf(stderr, "%s: %s\n", "--ship", cascadeUnavailableReason(md.Workflow))
 			return 1
@@ -95,87 +90,48 @@ func mintTail(root string, md *run.Metadata, park bool, cascade string, stdout, 
 			// case rather than feeding an empty start to the cascade.
 			return 0
 		}
-		return dispatchCascade(cascade, stage, root, md, stdout, stderr)
+		return dispatchCascade("!!", stage, root, md, stdout, stderr)
 	}
 	return promptNextStage(root, md, "", stdout, stderr)
 }
 
-// slugResolver resolves a typed <project>/<run> slug to the actual run
-// id for a cascade-flag invocation. sdlc, the only staged workflow, uses
-// resolveSDLCRunSlug (the promoted/reopened descendant walk); a workflow
-// with no such lineage would pass the slug through, since
-// resolveAndGuardForCascade does the load and the workflow check.
-// Returns the resolved id and a process exit code (0 to proceed;
-// non-zero with stderr already written).
-type slugResolver func(verb, projectID, runID string, stdout, stderr io.Writer) (string, int)
-
 // stageVerbCfg holds the per-stage knobs runStageVerb threads through:
-// the owning workflow, the operator-facing verb label (for error
-// messages), the stage's position in the workflow ladder (the
-// cascade's start when a mode flag is set), the multi-line usage
-// preamble (printed above the flag list), and the typed-CLI opener the
-// no-flag path falls into. The two per-workflow hooks are resolveSlug
-// (sdlc wires its lineage walk) and persistAgent (sdlc writes --agent to
-// run.json; a workflow that left it false would apply it per-turn).
-// reentryGuard is the third: the no-cascade-flag leg's status guard —
-// sdlc wires resolveSDLCReentry, which also forwards or reopens. A
-// workflow may leave it nil, but only deliberately: an unguarded
-// interactive door walks onto terminal runs, which is the bug this hook
-// exists to fence.
+// the stage's position in the sdlc ladder (the cascade's start when a
+// mode flag is set), the multi-line usage preamble (printed above the
+// flag list), and the typed-CLI opener the no-flag path falls into.
 type stageVerbCfg struct {
-	workflow     string
-	verb         string
-	stage        string
-	usage        []string
-	open         func(projectID, runID string, headless bool, agentOverride string, stdout, stderr io.Writer) int
-	resolveSlug  slugResolver
-	reentryGuard slugResolver
-	persistAgent bool
-	// bindWorkspace registers --workspace, which binds the run to a named
-	// workspace in run.json before the stage opens (sdlc). A workflow that
-	// leaves it false refuses the flag by never declaring it.
-	bindWorkspace bool
+	stage string
+	usage []string
+	open  func(projectID, runID string, headless bool, agentOverride string, stdout, stderr io.Writer) int
 }
 
-// runStageVerb is the shared body behind every workflow's stage verbs
-// (sdlc design/build/review): parse the per-stage
-// flags, branch to interactive
-// (no cascade flag) or cascade (one of --once / --to / --ship), and
-// surface cascade-mode mutual exclusion at parse time.
-// Per-workflow variance is the two cfg hooks; the cascade flags are
-// gated on operatorCascades so a non-participating workflow that routes
-// through here refuses them instead of half-honoring them.
-//
-// Keeping the body in one place is what makes the cascade vocabulary a
-// property of the workflow rather than a per-verb opt-in: adding a
-// workflow to the vocabulary is a cfg, not a re-implementation.
+// verb is the operator-facing "sdlc <stage>" label for error messages.
+func (cfg stageVerbCfg) verb() string { return sdlcWorkflow + " " + cfg.stage }
+
+// runStageVerb is the shared body behind the sdlc stage verbs
+// (design/build/review): parse the per-stage flags, branch to
+// interactive (no cascade flag) or cascade (one of --once / --to /
+// --ship), and surface cascade-mode mutual exclusion at parse time.
 func runStageVerb(cfg stageVerbCfg, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet(cfg.verb, flag.ContinueOnError)
+	verb := cfg.verb()
+	const agentUsage = "set the run's agent (claude/codex); persists to run.json"
+	fs := flag.NewFlagSet(verb, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	agentOverride := fs.String("agent", "", agentFlagUsage(cfg.persistAgent))
+	agentOverride := fs.String("agent", "", agentUsage)
 	once := fs.Bool("once", false, "run "+cfg.stage+" headless and park at the next chain prompt (= ! at the chain prompt)")
 	to := fs.String("to", "", "walk headless from "+cfg.stage+" up to (but not including) the named gate (= !<stage>)")
 	ship := fs.Bool("ship", false, "headless cascade through push, ship this run (= !!)")
-	var workspaceFlag *string
-	if cfg.bindWorkspace {
-		workspaceFlag = addWorkspaceFlag(fs, "refused while the current tree holds commits or modified tracked files")
-	}
+	workspaceFlag := addWorkspaceFlag(fs, "refused while the current tree holds commits or modified tracked files")
 	fs.Usage = func() {
-		wsUsage := ""
-		if cfg.bindWorkspace {
-			wsUsage = "[--workspace <project>/<name>] "
-		}
-		moePrintf(stderr, "usage: moe %s %s[--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>\n", cfg.verb, wsUsage)
+		moePrintf(stderr, "usage: moe %s [--workspace <project>/<name>] [--agent <name>] [--once | --to=<stage> | --ship] <project>/<run>\n", verb)
 		moePrintln(stderr, "")
 		for _, line := range cfg.usage {
 			moePrintln(stderr, line)
 		}
 		moePrintln(stderr, "")
-		if cfg.bindWorkspace {
-			moePrintln(stderr, "  --workspace <project>/<name> bind the run's working tree to that named workspace;")
-			moePrintln(stderr, "                 refused while the current tree holds commits or modified tracked files")
-		}
-		moePrintf(stderr, "  --agent <name> %s; $MOE_FORCE_AGENT overrides backend selection\n", agentFlagUsage(cfg.persistAgent))
+		moePrintln(stderr, "  --workspace <project>/<name> bind the run's working tree to that named workspace;")
+		moePrintln(stderr, "                 refused while the current tree holds commits or modified tracked files")
+		moePrintf(stderr, "  --agent <name> %s; $MOE_FORCE_AGENT overrides backend selection\n", agentUsage)
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Cascade mode flags (mutually exclusive):")
 		moePrintln(stderr, "  --once         dispatch one stage headless, park at the next gate (= !)")
@@ -197,22 +153,18 @@ func runStageVerb(cfg stageVerbCfg, args []string, stdout, stderr io.Writer) int
 	}
 	projectID, runID, err := splitProjectRun(fs.Arg(0))
 	if err != nil {
-		moePrintf(stderr, "%s: %v\n", cfg.verb, err)
+		moePrintf(stderr, "%s: %v\n", verb, err)
 		return 2
 	}
 	answer, ok := cascadeAnswerFromFlags(*once, *to, *ship)
 	if !ok {
-		moePrintf(stderr, "%s: cascade mode flags (--once, --to, --ship) are mutually exclusive\n", cfg.verb)
-		return 2
-	}
-	if answer != "" && !operatorCascades(cfg.workflow) {
-		moePrintf(stderr, "%s: %s\n", cfg.verb, cascadeUnavailableReason(cfg.workflow))
+		moePrintf(stderr, "%s: cascade mode flags (--once, --to, --ship) are mutually exclusive\n", verb)
 		return 2
 	}
 	// Check --workspace before the guard can prompt or anything writes: a
 	// malformed value or a workspace another run holds is refused here.
 	wsName := ""
-	if workspaceFlag != nil && *workspaceFlag != "" {
+	if *workspaceFlag != "" {
 		root, err := findRoot(stderr)
 		if err != nil {
 			return 1
@@ -230,22 +182,22 @@ func runStageVerb(cfg stageVerbCfg, args []string, stdout, stderr io.Writer) int
 	// the --agent persist so a forwarded-to or freshly-minted run is the
 	// one the agent gets written to, not the terminal run the operator
 	// typed.
-	if answer == "" && cfg.reentryGuard != nil {
-		resolvedRunID, code := cfg.reentryGuard(cfg.verb, projectID, runID, stdout, stderr)
+	if answer == "" {
+		resolvedRunID, code := resolveSDLCReentry(verb, projectID, runID, stdout, stderr)
 		if code != 0 {
 			return code
 		}
 		runID = resolvedRunID
 	}
 	if wsName != "" {
-		resolvedRunID, code := persistSDLCStageWorkspace(cfg.verb, cfg.stage, projectID, runID, wsName, stdout, stderr)
+		resolvedRunID, code := persistSDLCStageWorkspace(verb, cfg.stage, projectID, runID, wsName, stdout, stderr)
 		if code != 0 {
 			return code
 		}
 		runID = resolvedRunID
 	}
-	if cfg.persistAgent && *agentOverride != "" {
-		resolvedRunID, code := persistSDLCStageAgent(cfg.verb, cfg.stage, projectID, runID, *agentOverride, stdout, stderr)
+	if *agentOverride != "" {
+		resolvedRunID, code := persistSDLCStageAgent(verb, cfg.stage, projectID, runID, *agentOverride, stdout, stderr)
 		if code != 0 {
 			return code
 		}
@@ -255,16 +207,6 @@ func runStageVerb(cfg stageVerbCfg, args []string, stdout, stderr io.Writer) int
 		return cfg.open(projectID, runID, false, *agentOverride, stdout, stderr)
 	}
 	return dispatchCascadeForStage(cfg, projectID, runID, answer, *to, stdout, stderr)
-}
-
-// agentFlagUsage picks the --agent help text for a stage verb: sdlc
-// persists the value to run.json, every other workflow applies it for
-// the one turn. Same knob, honestly documented per workflow.
-func agentFlagUsage(persist bool) string {
-	if persist {
-		return "set the run's agent (claude/codex); persists to run.json"
-	}
-	return "override the run's agent for this turn (claude/codex); does not persist"
 }
 
 // cascadeAnswerFromFlags translates the three mode flags (--once, --to,
@@ -310,10 +252,9 @@ func cascadeAnswerFromFlags(once bool, to string, ship bool) (answer string, ok 
 // through to dispatchCascade's chain-prompt-shaped no-op return of
 // 0; resolve and guard the run (terminal / wrong-workflow
 // refused fast); then hand to dispatchCascade exactly as the chain
-// prompt does. cfg.verb is the "<wf> <stage>" preamble used in stderr
+// prompt does. cfg.verb() is the "sdlc <stage>" preamble used in stderr
 // so unknown-destination errors surface under the command the operator
-// just typed, and cfg.workflow parameterizes the ladder the destination
-// is checked against.
+// just typed.
 //
 // Validation keys on the raw `to` flag, not the composed answer:
 // cascadeAnswerFromFlags maps `--to=<stage>` to `"!"+<stage>`, so
@@ -324,24 +265,24 @@ func cascadeAnswerFromFlags(once bool, to string, ship bool) (answer string, ok 
 func dispatchCascadeForStage(cfg stageVerbCfg, projectID, runID, answer, to string, stdout, stderr io.Writer) int {
 	if to != "" {
 		dest := to
-		wf, err := LookupWorkflow(cfg.workflow)
+		wf, err := LookupWorkflow(sdlcWorkflow)
 		if err != nil {
-			moePrintf(stderr, "%s: %v\n", cfg.verb, err)
+			moePrintf(stderr, "%s: %v\n", cfg.verb(), err)
 			return 1
 		}
 		stages := wf.Stages()
 		destIdx := indexOfString(stages, dest)
 		if destIdx < 0 {
-			moePrintf(stderr, "%s: --to=%s is not a stage of %s; try: %s\n", cfg.verb, dest, cfg.workflow, strings.Join(stages, ", "))
+			moePrintf(stderr, "%s: --to=%s is not a stage of %s; try: %s\n", cfg.verb(), dest, sdlcWorkflow, strings.Join(stages, ", "))
 			return 2
 		}
 		startIdx := indexOfString(stages, cfg.stage)
 		if destIdx <= startIdx {
 			past := stages[startIdx+1:]
 			if len(past) == 0 {
-				moePrintf(stderr, "%s: --to=%s is at or behind %s and no stage follows %s\n", cfg.verb, dest, cfg.stage, cfg.stage)
+				moePrintf(stderr, "%s: --to=%s is at or behind %s and no stage follows %s\n", cfg.verb(), dest, cfg.stage, cfg.stage)
 			} else {
-				moePrintf(stderr, "%s: --to=%s is at or behind %s — pick a stage past %s (try: %s)\n", cfg.verb, dest, cfg.stage, cfg.stage, strings.Join(past, ", "))
+				moePrintf(stderr, "%s: --to=%s is at or behind %s — pick a stage past %s (try: %s)\n", cfg.verb(), dest, cfg.stage, cfg.stage, strings.Join(past, ", "))
 			}
 			return 2
 		}
@@ -355,8 +296,8 @@ func dispatchCascadeForStage(cfg stageVerbCfg, projectID, runID, answer, to stri
 
 // resolveAndGuardForCascade is the cascade-entry preflight every
 // `moe <wf> <stage> --<mode>` invocation shares: resolve the typed
-// slug (cfg.resolveSlug — sdlc's descendant walk for promoted/reopened
-// lineage, plain pass-through elsewhere), load the run, refuse a
+// slug (resolveSDLCRunSlug — sdlc's descendant walk for
+// promoted/reopened lineage), load the run, refuse a
 // wrong-workflow / terminal run. Returns the resolved
 // metadata, the bureaucracy root, and 0 on success; a non-zero exit
 // code (with stderr already written) on refusal.
@@ -368,7 +309,7 @@ func dispatchCascadeForStage(cfg stageVerbCfg, projectID, runID, answer, to stri
 // "cascade: …") and refuses before resolving anything further. A pushed
 // run passes: its walk ships only to its recorded PR (cascadeShipPin).
 func resolveAndGuardForCascade(cfg stageVerbCfg, projectID, runID string, stdout, stderr io.Writer) (*run.Metadata, string, int) {
-	resolved, code := cfg.resolveSlug(cfg.verb, projectID, runID, stdout, stderr)
+	resolved, code := resolveSDLCRunSlug(cfg.verb(), projectID, runID, stdout, stderr)
 	if code != 0 {
 		return nil, "", code
 	}
@@ -380,19 +321,19 @@ func resolveAndGuardForCascade(cfg stageVerbCfg, projectID, runID string, stdout
 	md, err := run.Load(root, projectID, runID)
 	if err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
-			moePrintf(stderr, "%s: run not found: %s/%s\n", cfg.verb, projectID, runID)
+			moePrintf(stderr, "%s: run not found: %s/%s\n", cfg.verb(), projectID, runID)
 		} else {
-			moePrintf(stderr, "%s: %v\n", cfg.verb, err)
+			moePrintf(stderr, "%s: %v\n", cfg.verb(), err)
 		}
 		return nil, "", 1
 	}
-	if md.Workflow != cfg.workflow {
-		moePrintf(stderr, "%s: %s/%s is a %s run, not %s\n", cfg.verb, projectID, runID, md.Workflow, cfg.workflow)
+	if md.Workflow != sdlcWorkflow {
+		moePrintf(stderr, "%s: %s/%s is a %s run, not %s\n", cfg.verb(), projectID, runID, md.Workflow, sdlcWorkflow)
 		return nil, "", 1
 	}
 	switch md.Status {
 	case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
-		moePrintf(stderr, "%s: %s/%s is %s; nothing to cascade\n", cfg.verb, projectID, runID, md.Status)
+		moePrintf(stderr, "%s: %s/%s is %s; nothing to cascade\n", cfg.verb(), projectID, runID, md.Status)
 		return nil, "", 1
 	}
 	return md, root, 0

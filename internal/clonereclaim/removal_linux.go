@@ -117,7 +117,7 @@ func (r *Registry) Artifacts(h *runowner.Handle) (map[string]string, error) {
 	return out, nil
 }
 
-func (r *Registry) CheckTree(h *runowner.Handle, hash bool) ([]TreeEntry, error) {
+func (r *Registry) CheckTree(h *runowner.Handle) ([]TreeEntry, error) {
 	if err := r.validateOwner(h); err != nil {
 		return nil, err
 	}
@@ -126,7 +126,7 @@ func (r *Registry) CheckTree(h *runowner.Handle, hash bool) ([]TreeEntry, error)
 		return nil, err
 	}
 	defer f.Close()
-	return scanTree(f, r.mount(), hash)
+	return scanTree(f, r.mount(), true)
 }
 
 // CheckMounts checks the whole clone boundary before hooks without opening its
@@ -296,7 +296,7 @@ func (r *Registry) BeginDisposal(h *runowner.Handle, basis DisposalBasis, plan C
 		if basis.Preservation != "independently_preserved" {
 			return d, errors.New("missing preservation basis")
 		}
-		if _, err := r.CheckTree(h, true); err != nil {
+		if _, err := r.CheckTree(h); err != nil {
 			return d, err
 		}
 	} else {
@@ -337,7 +337,7 @@ func (r *Registry) AuthorizeRemoval(h *runowner.Handle, d Disposal, plan Cleanup
 	inventory := []TreeEntry{}
 	if d.Basis.RequiresPreservation() {
 		var err error
-		inventory, err = r.CheckTree(h, true)
+		inventory, err = r.CheckTree(h)
 		if err != nil {
 			return err
 		}

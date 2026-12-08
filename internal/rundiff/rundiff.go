@@ -52,7 +52,6 @@ const (
 type Diff struct {
 	// Base is the merge base, Head the run branch tip.
 	Base, Head string
-	Branch     string
 	// Commits counts the commits from Base to Head.
 	Commits int
 	Files   []*File
@@ -168,7 +167,7 @@ func Read(src Source) (*Diff, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ReadBetween(src.Dir, src.Branch, base, head)
+	return ReadBetween(src.Dir, base, head)
 }
 
 // Ends resolves the pair of commits a diff is named by: the merge base of
@@ -209,8 +208,8 @@ func diffArgs(extra ...string) []string {
 }
 
 // ReadBetween reads the diff between two commits in dir.
-func ReadBetween(dir, branch, base, head string) (*Diff, error) {
-	d := &Diff{Base: base, Head: head, Branch: branch}
+func ReadBetween(dir, base, head string) (*Diff, error) {
+	d := &Diff{Base: base, Head: head}
 	if n, err := git.OutputLocal(dir, "rev-list", "--count", base+".."+head); err == nil {
 		d.Commits, _ = strconv.Atoi(strings.TrimSpace(n))
 	}

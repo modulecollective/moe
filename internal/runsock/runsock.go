@@ -171,9 +171,8 @@ func Path(dir string, id Identity) string {
 // Server is one owner's endpoint. Publish status through Update; set
 // Submit to persist control requests; Observe follows the published status.
 type Server struct {
-	id   Identity
-	path string
-	ln   net.Listener
+	id Identity
+	ln net.Listener
 
 	// Submit persists a control request and returns it as recorded. It
 	// runs under the dispatch lock, so it is serialised with the owner's
@@ -223,7 +222,7 @@ func Listen(dir string, id Identity, initial Status) (*Server, error) {
 	if st.PhaseSince.IsZero() {
 		st.PhaseSince = now
 	}
-	s := &Server{id: id, path: p, ln: ln, conns: map[net.Conn]struct{}{}, status: st}
+	s := &Server{id: id, ln: ln, conns: map[net.Conn]struct{}{}, status: st}
 	s.wg.Add(1)
 	go s.accept()
 	return s, nil

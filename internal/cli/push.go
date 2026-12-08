@@ -131,16 +131,15 @@ const pushCanvasSkeleton = `# Push
 `
 
 // runPushSynthesisSession opens the push stage session that curates
-// code's draft and test's findings into push/content.md. The PR path
-// invokes the headless variant because PR creation needs body text
-// synchronously; the fast-forward merge path writes a mechanical note
-// instead. SkipNextStage suppresses the post-session chain prompt —
+// code's draft and test's findings into push/content.md. It runs
+// headless because PR creation needs body text synchronously; the
+// fast-forward merge path writes a mechanical note instead. SkipNextStage suppresses the post-session chain prompt —
 // synthesis sits inside the push action, which owns its own routing.
-func runPushSynthesisSession(projectID, runID string, headless bool, stdout, stderr io.Writer) int {
+func runPushSynthesisSession(projectID, runID string, stdout, stderr io.Writer) int {
 	opts := stageSessionOpts{
 		ValidateEntry:   sdlcSessionEntry,
 		NeedsSandbox:    true,
-		Headless:        headless,
+		Headless:        true,
 		SkipNextStage:   true,
 		CanvasSkeleton:  pushCanvasSkeleton,
 		ExtraStagePaths: stageCommitPathsPresent,
@@ -538,7 +537,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			// The PR route never ff-pushes, so there's no advance race
 			// and no retry — this returns out of the loop on the first
 			// pass.
-			if code := runPushSynthesisSession(md.Project, md.ID, true, stdout, stderr); code != 0 {
+			if code := runPushSynthesisSession(md.Project, md.ID, stdout, stderr); code != 0 {
 				return code, nil
 			}
 			return openPRPath(ctx, root, md, pj, branch, shipped, opts.RepairPR, stdout, stderr), nil
@@ -662,7 +661,7 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			devEnv, _, err := setupRunEnvironment(heldRun(env.Bureaucracy, md.Project, md.ID), env.Sandbox, md, stdout, stderr)
+			devEnv, err := setupRunEnvironment(heldRun(env.Bureaucracy, md.Project, md.ID), env.Sandbox, md, stdout, stderr)
 			return devEnv, err
 		},
 	})

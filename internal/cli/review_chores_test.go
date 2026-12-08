@@ -112,7 +112,7 @@ func TestReviewBootstrapRespectsOperatorHistory(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				setRunStatus(t, root, md.Project, opened.Metadata.ID, run.StatusClosed)
+				setRunStatus(t, root, md.Project, opened.ID, run.StatusClosed)
 			}
 			head := gittest.HeadSHA(t, root)
 			applyReviewChores(root, md, io.Discard)

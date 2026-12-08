@@ -86,14 +86,18 @@ func freshenRunBranch(workTree, branch, defaultBranch string) {
 	}
 }
 
-func setupRunEnvironment(h *runowner.Handle, path string, md *run.Metadata, stdout, stderr io.Writer) (map[string]string, bool, error) {
+func setupRunEnvironment(h *runowner.Handle, path string, md *run.Metadata, stdout, stderr io.Writer) (map[string]string, error) {
 	if h == nil || !h.Owns(h.Root, md.Project, md.ID) {
-		return nil, false, fmt.Errorf("environment setup requires held run ownership")
+		return nil, fmt.Errorf("environment setup requires held run ownership")
 	}
+	var env map[string]string
+	var err error
 	if md.Workspace == "" {
-		return devEnvSetupOwned(h, md, stdout, stderr)
+		env, _, err = devEnvSetupOwned(h, md, stdout, stderr)
+	} else {
+		env, _, err = devEnvSetupEnv(h.Root, path, md, stdout, stderr)
 	}
-	return devEnvSetupEnv(h.Root, path, md, stdout, stderr)
+	return env, err
 }
 
 // resolveRunWorkspacePath returns the working-tree path the run is

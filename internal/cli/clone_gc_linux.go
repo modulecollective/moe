@@ -148,7 +148,7 @@ func disposeClone(h *runowner.Handle, gate journalWriteGate, apply, retry bool, 
 		return hold("cleanup_recovery_required", err)
 	}
 	if basis.RequiresPreservation() {
-		_, err = r.CheckTree(h, true)
+		_, err = r.CheckTree(h)
 	} else {
 		err = r.CheckMounts(h)
 	}

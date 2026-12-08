@@ -198,15 +198,11 @@ func runChoreOpen(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	cascade := ""
-	if *ship {
-		cascade = "!!"
-	}
 	// The chore's target workflow is only known after the open, so the
 	// cascade-can't-cascade preflight can't run here; parkCascadeExclusive
 	// is the parse-time half, and mintTail's own cascade guard is the
 	// other.
-	if code := parkCascadeExclusive("chore open", *park, cascade, stderr); code != 0 {
+	if code := parkCascadeExclusive("chore open", *park, *ship, stderr); code != 0 {
 		return code
 	}
 	projectID, choreName, err := splitProjectRun(fs.Arg(0))
@@ -222,7 +218,7 @@ func runChoreOpen(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	return mintTail(root, md, *park, cascade, stdout, stderr)
+	return mintTail(root, md, *park, *ship, stdout, stderr)
 }
 
 // openDueChore is the CLI-facing wrapper around openChoreInProcess: it
@@ -234,13 +230,13 @@ func openDueChore(root, projectID, choreName string, force bool, stdout, stderr 
 	if force {
 		mode = choreOpenForced
 	}
-	res, err := openChoreInProcess(root, projectID, choreName, mode)
+	md, err := openChoreInProcess(root, projectID, choreName, mode)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return nil, 1
 	}
-	moePrintf(stdout, "opened chore %s/%s as %s/%s\n", projectID, choreName, res.Metadata.Project, res.Metadata.ID)
-	return res.Metadata, 0
+	moePrintf(stdout, "opened chore %s/%s as %s/%s\n", projectID, choreName, md.Project, md.ID)
+	return md, 0
 }
 
 // choreNotFoundError is returned by openChoreInProcess when no chore
@@ -263,10 +259,6 @@ func (e *choreNotFoundError) Unwrap() error { return chore.ErrNotFound }
 type choreNotOpenableError struct {
 	Key    string
 	Reason string
-	// OpenRun is the run already holding this chore, when that is what
-	// forbade the open, and "" otherwise. A review's judged nomination
-	// reports it rather than opening a second run.
-	OpenRun string
 }
 
 func (e *choreNotOpenableError) Error() string {
@@ -274,16 +266,6 @@ func (e *choreNotOpenableError) Error() string {
 }
 
 func (e *choreNotOpenableError) Unwrap() error { return chore.ErrNotOpenable }
-
-// choreOpenResult carries what a successful in-process chore open
-// produced: the destination run metadata plus the workflow + first
-// stage that callers must spawn to host the run (serve can't look the
-// workflow up itself — it stays registry-free).
-type choreOpenResult struct {
-	Metadata   *run.Metadata
-	Workflow   string
-	FirstStage string
-}
 
 // choreOpenMode says which soft due-state guards an open honours. The
 // open-run guard is outside it entirely — two runs both stamping
@@ -304,12 +286,12 @@ const (
 // workflow lookup → run.New with the Chore trailer. Guard failures
 // come back as typed errors (*choreNotFoundError /
 // *choreNotOpenableError) so callers can branch on HTTP status or print
-// to stderr; everything else is a plain error.
-func openChoreInProcess(root, projectID, choreName string, mode choreOpenMode) (*choreOpenResult, error) {
+// to stderr; everything else is a plain error. Returns the opened run.
+func openChoreInProcess(root, projectID, choreName string, mode choreOpenMode) (*run.Metadata, error) {
 	return openChoreWithOrigin(root, projectID, choreName, mode, nil, false)
 }
 
-func openChoreWithOrigin(root, projectID, choreName string, mode choreOpenMode, origin *actionorigin.Origin, recovering bool) (*choreOpenResult, error) {
+func openChoreWithOrigin(root, projectID, choreName string, mode choreOpenMode, origin *actionorigin.Origin, recovering bool) (*run.Metadata, error) {
 	bound, err := origin.Bind(struct {
 		Operation, Project, Chore string
 		Mode                      choreOpenMode
@@ -318,7 +300,7 @@ func openChoreWithOrigin(root, projectID, choreName string, mode choreOpenMode, 
 		return nil, err
 	}
 	key := projectID + "/" + choreName
-	var result *choreOpenResult
+	var result *run.Metadata
 	err = repolock.With(root, repolock.Options{Purpose: "chore-open", Run: key}, func() error {
 		receipt, found, err := actionorigin.Find(root, bound)
 		if err != nil {
@@ -328,20 +310,8 @@ func openChoreWithOrigin(root, projectID, choreName string, mode choreOpenMode, 
 			if receipt.Project != projectID {
 				return actionorigin.ErrConflict
 			}
-			md, err := run.Load(root, receipt.Project, receipt.Run)
-			if err != nil {
-				return err
-			}
-			w, err := LookupWorkflow(md.Workflow)
-			if err != nil {
-				return err
-			}
-			stages := w.Stages()
-			if len(stages) == 0 {
-				return fmt.Errorf("chore open: workflow %q has no stages", md.Workflow)
-			}
-			result = &choreOpenResult{Metadata: md, Workflow: md.Workflow, FirstStage: stages[0]}
-			return nil
+			result, err = run.Load(root, receipt.Project, receipt.Run)
+			return err
 		}
 		if recovering {
 			return actionorigin.ErrMissing
@@ -352,7 +322,7 @@ func openChoreWithOrigin(root, projectID, choreName string, mode choreOpenMode, 
 	return result, err
 }
 
-func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, bound trailers.Block) (*choreOpenResult, error) {
+func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, bound trailers.Block) (*run.Metadata, error) {
 	states, err := gatherChoreStates(root, projectID)
 	if err != nil {
 		return nil, err
@@ -372,9 +342,8 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 	}
 	if state.OpenRun != "" {
 		return nil, refusal.Mark(&choreNotOpenableError{
-			Key:     state.Definition.Key(),
-			Reason:  fmt.Sprintf("already has open run %s/%s", projectID, state.OpenRun),
-			OpenRun: state.OpenRun,
+			Key:    state.Definition.Key(),
+			Reason: fmt.Sprintf("already has open run %s/%s", projectID, state.OpenRun),
 		})
 	}
 	if mode != choreOpenForced && state.CooldownBlocking {
@@ -397,7 +366,7 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 	return newChoreRun(root, state.Definition, bound, false)
 }
 
-func newChoreRun(root string, d chore.Definition, bound trailers.Block, enqueue bool) (*choreOpenResult, error) {
+func newChoreRun(root string, d chore.Definition, bound trailers.Block, enqueue bool) (*run.Metadata, error) {
 	wf, err := LookupWorkflow(d.Workflow)
 	if err != nil {
 		return nil, err
@@ -440,11 +409,7 @@ func newChoreRun(root string, d chore.Definition, bound trailers.Block, enqueue 
 			return map[string][]byte{docket.FileName: body}, nil
 		}
 	}
-	md, err := run.New(root, d.Project, opts)
-	if err != nil {
-		return nil, err
-	}
-	return &choreOpenResult{Metadata: md, Workflow: d.Workflow, FirstStage: stages[0]}, nil
+	return run.New(root, d.Project, opts)
 }
 
 func runChoreSkip(args []string, stdout, stderr io.Writer) int {

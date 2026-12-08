@@ -147,7 +147,7 @@ func admitReviewChore(root, projectID, name, consent string, nominated bool) (st
 	if d.Judged() {
 		family = "judged"
 	}
-	return fmt.Sprintf("opened %s chore %s as %s/%s and appended it to the docket", family, d.Key(), projectID, res.Metadata.ID), nil
+	return fmt.Sprintf("opened %s chore %s as %s/%s and appended it to the docket", family, d.Key(), projectID, res.ID), nil
 }
 
 // reviewAbsenceAdmission returns a live, never-docketed owner to adopt,

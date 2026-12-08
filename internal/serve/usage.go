@@ -76,9 +76,7 @@ type usageVM struct {
 	Projects []string
 	// Since is the window as the operator typed it, echoed back into the
 	// form so a reload keeps it.
-	Since string
-	// Scope is the human name for Project: "all projects" or the id.
-	Scope       string
+	Since       string
 	Transcripts int
 
 	Totals   usageTotalsVM
@@ -170,16 +168,11 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) newUsageVM(rep usage.Report, projectID, since string) usageVM {
-	scope := "all projects"
-	if projectID != "" {
-		scope = projectID
-	}
 	unpriced := rep.UnpricedTokens()
 	vm := usageVM{
 		Project:     projectID,
 		Projects:    s.projectIDs(),
 		Since:       since,
-		Scope:       scope,
 		Transcripts: rep.Transcripts,
 		Totals: usageTotalsVM{
 			Steps:    usageCount(rep.Total.Steps),

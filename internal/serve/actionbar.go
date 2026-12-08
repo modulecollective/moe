@@ -145,7 +145,7 @@ func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 		out = append(out, adv)
 	}
 	if ui.Control {
-		out = append(out, controlSlots(base, status)...)
+		out = append(out, controlSlots(status)...)
 	}
 	if slot, ok := s.runDocketSlot(projectID, slug, md); ok {
 		out = append(out, slot)
@@ -165,7 +165,7 @@ func sentenceLower(s string) string { return strings.ReplaceAll(s, "_", " ") }
 // controlSlots are the run-control positions: pause or resume, hand off,
 // finish, and hold or release merge. Availability is the observation's
 // own action list; everything else is disabled with its reason.
-func controlSlots(base string, st runStatusVM) []slotVM {
+func controlSlots(st runStatusVM) []slotVM {
 	var actions []string
 	reason := "This run is not live."
 	if st.Control != nil {

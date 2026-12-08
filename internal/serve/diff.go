@@ -51,8 +51,6 @@ type diffVM struct {
 	// Omitted lists the paths past the file bound.
 	Omitted  []string
 	Comments *commentsVM
-	// Query is the page's own query (full=…), for the live fetch.
-	Query string
 	// Merged marks an empty diff on a pushed run: its branch is inside
 	// Default, so the page points at the PR rather than saying nothing
 	// has changed yet.
@@ -234,7 +232,7 @@ func (s *Server) showDiff(md *run.Metadata, src rundiff.Source, stage, at string
 		}
 		treeErr := err
 		if base, final, ok := rundiff.Pins(src.Canonical, md.ID); ok {
-			pd, err := s.diffs.between(key+" final", src.Canonical, src.Branch, base, final)
+			pd, err := s.diffs.between(key+" final", src.Canonical, base, final)
 			if err != nil {
 				return diffShown{}, err
 			}
@@ -277,7 +275,7 @@ func (s *Server) showReviewed(md *run.Metadata, src rundiff.Source, head string)
 	}
 	for _, dir := range []string{src.Canonical, src.Dir} {
 		if rundiff.HasCommit(dir, head) && rundiff.HasCommit(dir, base) {
-			d, err := s.diffs.between(md.Project+"/"+md.ID+" at", dir, src.Branch, base, head)
+			d, err := s.diffs.between(md.Project+"/"+md.ID+" at", dir, base, head)
 			if err != nil {
 				return diffShown{}, err
 			}
@@ -308,7 +306,7 @@ func (s *Server) showShipped(md *run.Metadata, src rundiff.Source) (diffShown, e
 	if err != nil {
 		return diffShown{}, err
 	}
-	d, err := s.diffs.between(key+" shipped", src.Canonical, src.Default, rng.Base, rng.Head)
+	d, err := s.diffs.between(key+" shipped", src.Canonical, rng.Base, rng.Head)
 	if err != nil {
 		return diffShown{}, err
 	}
@@ -363,7 +361,7 @@ func (c *diffCache) diff(key string, src rundiff.Source) (*rundiff.Diff, error) 
 	if d != nil && d.Base == base && d.Head == head {
 		return d, nil
 	}
-	d, err = rundiff.ReadBetween(src.Dir, src.Branch, base, head)
+	d, err = rundiff.ReadBetween(src.Dir, base, head)
 	if err != nil {
 		return nil, err
 	}
@@ -378,14 +376,14 @@ func (c *diffCache) diff(key string, src rundiff.Source) (*rundiff.Diff, error) 
 
 // between is the diff base..head in dir, cached under key while the pair
 // holds.
-func (c *diffCache) between(key, dir, branch, base, head string) (*rundiff.Diff, error) {
+func (c *diffCache) between(key, dir, base, head string) (*rundiff.Diff, error) {
 	c.mu.Lock()
 	d := c.diffs[key]
 	c.mu.Unlock()
 	if d != nil && d.Base == base && d.Head == head {
 		return d, nil
 	}
-	d, err := rundiff.ReadBetween(dir, branch, base, head)
+	d, err := rundiff.ReadBetween(dir, base, head)
 	if err != nil {
 		return nil, err
 	}
@@ -638,10 +636,6 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	if at != "" {
 		vm.CurrentURL = r.URL.Path
 	}
-	q := r.URL.Query()
-	q.Del("live")
-	q.Del("view")
-	vm.Query = q.Encode()
 	full := r.URL.Query()["full"]
 	// A comment's stored hunk and its link to the diff it was made on,
 	// for a comment the page cannot show as it was.

@@ -169,7 +169,7 @@ var intentRunsOperation = sharedRead("", "Read the runs linked to an exact inten
 	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"}, readIntentRuns)
 
 func readIntentRuns(_ context.Context, root string, q runTargetRequest) (intentWorkGroups, error) {
-	if _, err := intentKind.loadRun(root, q.Project, q.Run); err != nil {
+	if err := intentKind.loadRun(root, q.Project, q.Run); err != nil {
 		return intentWorkGroups{}, err
 	}
 	mds, err := run.Scan(root)

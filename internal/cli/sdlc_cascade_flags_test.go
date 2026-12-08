@@ -629,7 +629,7 @@ func TestSDLCStageRejectsToWhenNothingFollows(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	cfg := sdlcStageVerbCfg("push", nil, nil)
+	cfg := stageVerbCfg{stage: "push"}
 	code := dispatchCascadeForStage(cfg, "tele", "ghost", "!push", "push", &out, &errb)
 	if code != 2 {
 		t.Fatalf("exit=%d, want 2; stderr=%q", code, errb.String())

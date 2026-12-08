@@ -179,7 +179,7 @@ func (s serveState) serveCluster(now time.Time) string {
 		next = dash.HumanDuration(max(s.snap.NextTick.Sub(now), 0))
 	}
 	return dash.ServeCluster(s.snap.Armed, dash.HumanDuration(now.Sub(s.snap.Started)),
-		s.snap.Host, next, s.failing(now))
+		s.snap.Host, next, s.failing())
 }
 
 // pushItem reports the current origin queue. Only a live or unknown serve
@@ -191,15 +191,12 @@ func (s serveState) pushItem(now time.Time) string {
 	return dash.PushItem(now, true, s.ahead, s.snap.PushFailingSince)
 }
 
-// failing counts the projects whose row would read "cooling" or
-// "failed" — the same states the web panel colours, derived from the
-// same predicate that earns the rows, so the banner's count and the
-// lines under it can't disagree.
-func (s serveState) failing(now time.Time) int {
+// failing counts the projects the web panel colours as cooling or
+// failed. A live ride outranks both, as it does on the panel.
+func (s serveState) failing() int {
 	n := 0
 	for _, p := range s.snap.Projects {
-		switch state, _ := serveProjectState(now, p); state {
-		case "cooling", "failed":
+		if !p.Riding() && (p.Cooling() || p.Failed()) {
 			n++
 		}
 	}
@@ -213,26 +210,4 @@ func (s serveState) pausedLine() string {
 		return ""
 	}
 	return "git: " + s.paused.Summary() + " in the bureaucracy; moe commits refuse until " + s.paused.Recovery()
-}
-
-// serveProjectState decides whether a project has earned a line and what
-// it says. An empty state means it hasn't: a quiet project is the normal
-// case and spending a line on it every repaint would drown the two or
-// three that mean something.
-//
-// Precedence matches the web panel's — a live sweep, then a cool-off
-// holding the project back, then a sweep that died.
-func serveProjectState(now time.Time, p serve.ActivityProject) (state, detail string) {
-	switch {
-	case p.Riding():
-		return "riding", fmt.Sprintf("(%s) — %s", dash.HumanDuration(now.Sub(p.RideStarted)), p.Decision)
-	case p.Cooling():
-		return "cooling", fmt.Sprintf("(%s left) — last ride failed %s",
-			dash.Plural(p.CoolTicks, "tick"), dash.HumanAgo(now, p.RideEndedAt))
-	case p.Failed():
-		return "failed", fmt.Sprintf("(%s) — %s", dash.HumanAgo(now, p.RideEndedAt), p.Decision)
-	case p.RideDeferred:
-		return "deferred", p.Decision
-	}
-	return "", ""
 }

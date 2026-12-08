@@ -13,15 +13,11 @@ import (
 func buildIntentRows(t *testing.T, intents []IntentInput, projectFilter string) []Row {
 	t.Helper()
 	idx := &run.JournalIndex{LastActivity: map[string]time.Time{}}
-	rows, err := BuildRows(Inputs{
-		Now:           time.Now().UTC(),
+	rows := BuildRows(Inputs{
 		ProjectFilter: projectFilter,
 		Index:         idx,
 		Intents:       intents,
 	})
-	if err != nil {
-		t.Fatalf("BuildRows: %v", err)
-	}
 	var out []Row
 	for _, r := range rows {
 		if r.Bucket == BucketIntents {
@@ -85,17 +81,13 @@ func TestIntentRowCarriesMarkAndCounts(t *testing.T) {
 // and gets a COMPLETED row, noted when a pulse closed it. An open one
 // stays off the run board (INTENTS carries it).
 func TestClosedIntentIsCompletedHistory(t *testing.T) {
-	now := time.Now().UTC()
 	idx := &run.JournalIndex{LastActivity: map[string]time.Time{}}
 	mds := []*run.Metadata{
 		{ID: "by-hand", Project: "moe", Workflow: IntentWorkflow, Status: run.StatusClosed},
 		{ID: "by-pulse", Project: "moe", Workflow: IntentWorkflow, Status: run.StatusClosed, ClosedBy: "_cabinet/pulse-1"},
 		{ID: "open", Project: "moe", Workflow: IntentWorkflow, Status: run.StatusInProgress},
 	}
-	rows, err := BuildRows(Inputs{Now: now, Runs: mds, Index: idx})
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := BuildRows(Inputs{Runs: mds, Index: idx})
 	notes := map[string]string{}
 	for _, r := range rows {
 		if r.Bucket == BucketCompletedRuns {

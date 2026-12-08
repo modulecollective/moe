@@ -330,7 +330,7 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 			if err != nil {
 				return "", err
 			}
-			return res.Metadata.ID, nil
+			return res.ID, nil
 		},
 	}
 }

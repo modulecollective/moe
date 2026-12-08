@@ -74,11 +74,7 @@ func runSDLCReopen(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	cascade := ""
-	if *ship {
-		cascade = "!!"
-	}
-	if code := preflightMintTail("sdlc reopen", "sdlc", *park, cascade, stderr); code != 0 {
+	if code := preflightMintTail("sdlc reopen", "sdlc", *park, *ship, stderr); code != 0 {
 		return code
 	}
 	if *workspaceName != "" && *noWorkspace {
@@ -165,7 +161,7 @@ func runSDLCReopen(args []string, stdout, stderr io.Writer) int {
 	// Shared mint tail: --park prints the next-stage hint and stops, a
 	// cascade rung rides the reopened run headless from design, neither
 	// offers the chain prompt.
-	return mintTail(root, md, *park, cascade, stdout, stderr)
+	return mintTail(root, md, *park, *ship, stdout, stderr)
 }
 
 // mintSDLCReopen mints the fresh run a reopen produces: seed the design

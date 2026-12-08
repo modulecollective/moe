@@ -710,7 +710,6 @@ func ParseBranch(branch string) (project, run, doc string, ok bool) {
 // worktreeEntry is one parsed record from `git worktree list --porcelain`.
 type worktreeEntry struct {
 	path   string
-	head   string
 	branch string // refs/heads/… trimmed to short form
 }
 
@@ -735,8 +734,6 @@ func parseWorktreeList(out string) []worktreeEntry {
 		switch key {
 		case "worktree":
 			cur.path = val
-		case "HEAD":
-			cur.head = val
 		case "branch":
 			cur.branch = strings.TrimPrefix(val, "refs/heads/")
 		case "detached":

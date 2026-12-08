@@ -142,7 +142,7 @@ func TestConfinedRemovalRejectsNestedReposAndReceiptFault(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(path, "nested", ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.CheckTree(h, false); err == nil {
+	if _, err := r.CheckTree(h); err == nil {
 		t.Fatal("nested repo admitted")
 	}
 	if err := os.Remove(filepath.Join(path, "nested", ".git")); err != nil {

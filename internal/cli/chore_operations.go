@@ -117,5 +117,5 @@ var choreOpenOperation = sharedMutation("", "Open a parked run for this exact ch
 		case err != nil:
 			return conversation.ActionResult{}, err
 		}
-		return conversation.ActionResult{State: "created", Reference: opened.Metadata.Project + "/" + opened.Metadata.ID}, nil
+		return conversation.ActionResult{State: "created", Reference: opened.Project + "/" + opened.ID}, nil
 	})

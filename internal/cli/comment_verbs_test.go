@@ -196,9 +196,9 @@ func TestInputWaitAtSessionStart(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	var out, errb bytes.Buffer
+	var errb bytes.Buffer
 	start := strings.NewReader(`{"hook_event_name":"SessionStart","source":"startup"}`)
-	if code := runInputWaitFrom(start, args, &out, &errb); code != 2 {
+	if code := runInputWaitFrom(start, args, &errb); code != 2 {
 		t.Fatalf("start wait = %d %q", code, errb.String())
 	}
 	<-added
@@ -217,7 +217,7 @@ func TestInputWaitAtSessionStart(t *testing.T) {
 		os.RemoveAll(dir)
 	}()
 	errb.Reset()
-	if code := runInputWaitFrom(strings.NewReader(`{"hook_event_name":"Stop"}`), args, &out, &errb); code != 0 || errb.Len() != 0 {
+	if code := runInputWaitFrom(strings.NewReader(`{"hook_event_name":"Stop"}`), args, &errb); code != 0 || errb.Len() != 0 {
 		t.Fatalf("stop arm = %d %q", code, errb.String())
 	}
 	f, _ = input.Load(root, "moe", "cache")

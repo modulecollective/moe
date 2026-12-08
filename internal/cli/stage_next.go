@@ -1016,7 +1016,7 @@ func cascadeFromGate(startStage, destination string, oneStep bool, md *run.Metad
 			}
 			continue
 		}
-		code := dispatcher(stage, md.Project, md.ID, true, stdout, stderr)
+		code := dispatcher(stage, md.Project, md.ID, stdout, stderr)
 		res.ran = append(res.ran, cascadeStepResult{stage: stage, code: code})
 		if code != 0 {
 			return res, code
@@ -1155,7 +1155,7 @@ func cascadeStageGate(wf *Workflow, dispatcher cascadeDispatcher, md *run.Metada
 					return steps, false, cc
 				}
 				moePrintf(stdout, "cascade: %s (headless)\n", stage)
-				dCode := dispatcher(stage, md.Project, md.ID, true, stdout, stderr)
+				dCode := dispatcher(stage, md.Project, md.ID, stdout, stderr)
 				steps = append(steps, cascadeStepResult{stage: stage, code: dCode})
 				if dCode != 0 {
 					return steps, false, dCode
@@ -1552,13 +1552,12 @@ func indexOfString(xs []string, s string) int {
 // cascadeDispatcher is the Go-level seam a workflow's per-stage init
 // registers so the chain prompt's cascade driver (`!` / `!<stage>` /
 // `!!` / `!!!`) can drive a stage without a hardcoded switch on
-// workflow name. The contract matches openSdlcStage exactly: take
-// (stage, projectID, runID, headless, stdout, stderr), invoke the right
-// per-stage helper, return its exit code. Every cascade dispatch is
-// headless, and a headless turn skips the post-turn prompt structurally
+// workflow name: take (stage, projectID, runID, stdout, stderr), run
+// that stage headless through the right per-stage helper, return its
+// exit code. A headless turn skips the post-turn prompt structurally
 // (runStageSession's tail guards on opts.Headless), so there is no
 // separate "suppress next stage" flag to thread.
-type cascadeDispatcher func(stage, projectID, runID string, headless bool, stdout, stderr io.Writer) int
+type cascadeDispatcher func(stage, projectID, runID string, stdout, stderr io.Writer) int
 
 var cascadeDispatchers = map[string]cascadeDispatcher{}
 

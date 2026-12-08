@@ -367,7 +367,7 @@ func TestCloneGCResumesLegacyTerminalRemoval(t *testing.T) {
 			attempt := filepath.Join(r.Receipt(), "disposals", d.ID)
 			inventory := []clonereclaim.TreeEntry{}
 			if change != "expired" {
-				inventory, err = r.CheckTree(h, true)
+				inventory, err = r.CheckTree(h)
 				if err != nil || len(inventory) == 0 {
 					t.Fatalf("early receipt needs a populated inventory: %v", err)
 				}

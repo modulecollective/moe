@@ -131,51 +131,32 @@ func init() {
 	})
 }
 
-// sdlcStageVerbCfg builds the shared stage-verb config for an sdlc
-// stage: sdlc is the one workflow with a promoted/reopened slug lineage
-// (resolveSDLCRunSlug), the one that guards interactive re-entry against
-// a terminal run (resolveSDLCReentry — sdlc is where the reopen lineage
-// lives), and the one that persists --agent to run.json.
-func sdlcStageVerbCfg(stage string, usage []string, open func(projectID, runID string, headless bool, agentOverride string, stdout, stderr io.Writer) int) stageVerbCfg {
-	return stageVerbCfg{
-		workflow:      "sdlc",
-		verb:          "sdlc " + stage,
-		stage:         stage,
-		usage:         usage,
-		open:          open,
-		resolveSlug:   resolveSDLCRunSlug,
-		reentryGuard:  resolveSDLCReentry,
-		persistAgent:  true,
-		bindWorkspace: true,
-	}
-}
-
 func runDesign(args []string, stdout, stderr io.Writer) int {
-	return runStageVerb(sdlcStageVerbCfg("design", []string{
+	return runStageVerb(stageVerbCfg{stage: "design", usage: []string{
 		"Opens an interactive agent session on the design canvas.",
 		"First use on a run creates the document; re-runs resume the session.",
-	}, openSdlcDesign), args, stdout, stderr)
+	}, open: openSdlcDesign}, args, stdout, stderr)
 }
 
 func runBuild(args []string, stdout, stderr io.Writer) int {
-	return runStageVerb(sdlcStageVerbCfg("build", []string{
+	return runStageVerb(stageVerbCfg{stage: "build", usage: []string{
 		"Opens an agent session on the build canvases (content/code.md and",
 		"content/test.md). The agent implements the change in the run's working",
 		"tree — a private clone or a bound named workspace — exercises it",
 		"end-to-end, repairs what it finds, and stamps both canvases ready.",
 		"`moe sdlc push` ships via the project's route, unless overridden with",
 		"--pr or --merge.",
-	}, openSdlcBuild), args, stdout, stderr)
+	}, open: openSdlcBuild}, args, stdout, stderr)
 }
 
 func runReview(args []string, stdout, stderr io.Writer) int {
-	return runStageVerb(sdlcStageVerbCfg("review", []string{
+	return runStageVerb(stageVerbCfg{stage: "review", usage: []string{
 		"Opens an interactive agent session on the review canvas. The agent",
 		"performs a senior-engineer review of the committed diff and the build",
 		"stage's evidence, ending in a ship verdict — blocking only for",
 		"correctness, scope, maintainability, or reviewability issues that",
 		"should send the run back to build.",
-	}, openSdlcReview), args, stdout, stderr)
+	}, open: openSdlcReview}, args, stdout, stderr)
 }
 
 // Private seams for failures after a partial save and cooperating lock writers.
@@ -440,7 +421,7 @@ func runSdlcReview(projectID, runID string, headless bool, agentOverride string,
 		return code
 	}
 	runID = resolved
-	if err := requireBuildCanvases(projectID, runID, "review"); err != nil {
+	if err := requireBuildCanvases(projectID, runID); err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
@@ -502,8 +483,8 @@ func init() {
 			return 1
 		}
 	}
-	registerCascadeDispatcher("sdlc", func(stage, projectID, runID string, headless bool, stdout, stderr io.Writer) int {
-		return openSdlcStage(stage, projectID, runID, headless, stdout, stderr)
+	registerCascadeDispatcher("sdlc", func(stage, projectID, runID string, stdout, stderr io.Writer) int {
+		return openSdlcStage(stage, projectID, runID, true, stdout, stderr)
 	})
 }
 
@@ -618,23 +599,14 @@ When the run deliberately ships no project-repo change — bureaucracy-only work
 (agent fills: skipped surfaces + why - needs human eye, needs prod-shaped data, out of scope. "Nothing - automated tests cover the change" is acceptable for pure-backend work.)
 `
 
-// requireDesignCanvas refuses the build stage when the run's design
-// canvas is missing or empty. The fail-loud invariant the design twin
-// records on the commit side carries into the read side: build can't
-// drive against a design that was never opened. Applies to both
-// interactive and headless paths so an operator skipping straight to
-// `sdlc build` on a fresh run gets the same error either way.
-func requireDesignCanvas(projectID, runID string) error {
-	return requirePriorCanvas(projectID, runID, "design", "build")
-}
-
-// requireBuildCanvases is the analogue for review: refuse to open a
-// review when either declared build canvas is missing or empty. Review
-// reads design, both build canvases and the diff; judging one without
-// the other is the split ownership build exists to end. Whether the
-// canvases are stamped is the gate's question, asked when the run
-// advances — this only refuses a review with nothing to read.
-func requireBuildCanvases(projectID, runID, currentStage string) error {
+// requireBuildCanvases is requireDesignCanvas's analogue for review:
+// refuse to open a review when either declared build canvas is missing
+// or empty. Review reads design, both build canvases and the diff;
+// judging one without the other is the split ownership build exists to
+// end. Whether the canvases are stamped is the gate's question, asked
+// when the run advances — this only refuses a review with nothing to
+// read.
+func requireBuildCanvases(projectID, runID string) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
@@ -649,24 +621,26 @@ func requireBuildCanvases(projectID, runID, currentStage string) error {
 	for _, f := range stageCanvasFiles(sdlcWorkflow, "build") {
 		info, err := os.Stat(filepath.Join(root, run.ContentFilePath(projectID, runID, "build", f.Name)))
 		if err != nil || info.Size() == 0 {
-			return fmt.Errorf("build canvas %s missing — run `moe sdlc build %s/%s` before `moe sdlc %s`",
-				f.Name, projectID, runID, currentStage)
+			return fmt.Errorf("build canvas %s missing — run `moe sdlc build %s/%s` before `moe sdlc review`",
+				f.Name, projectID, runID)
 		}
 	}
 	return nil
 }
 
-// requirePriorCanvas reads the prior stage's canvas and bails with a
-// pointer at the verb the operator needs to run first.
+// requireDesignCanvas refuses the build stage when the run's design
+// canvas is missing or unwritten, with a pointer at the verb the
+// operator needs to run first. Applies to both interactive and headless
+// paths so an operator skipping straight to `sdlc build` on a fresh run
+// gets the same error either way.
 //
 // Two failure modes, both fatal at this gate:
 //
-//  1. The canvas is missing or empty on disk — the prior stage was
-//     never opened. Same shape today's check covers; kept as a cheap
-//     early-out before reaching for git.
+//  1. The canvas is missing or empty on disk — design was never
+//     opened. Kept as a cheap early-out before reaching for git.
 //  2. The canvas at HEAD is byte-identical to the kickoff commit's
-//     blob — the prior stage was opened but the agent never wrote
-//     to the canvas (or someone reverted it back to the seed). This
+//     blob — design was opened but the agent never wrote to the
+//     canvas (or someone reverted it back to the seed). This
 //     is the cascade footgun the design twin records: a `!!` / `!!!` after
 //     a no-op session would otherwise dispatch the next stage
 //     against an unchanged stub.
@@ -675,7 +649,7 @@ func requireBuildCanvases(projectID, runID, currentStage string) error {
 // fast-forward an unchanged canvas, but operators can also commit
 // directly via `git commit` outside sessions, so the read-side gate
 // has to stand on its own.
-func requirePriorCanvas(projectID, runID, priorStage, currentStage string) error {
+func requireDesignCanvas(projectID, runID string) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
@@ -684,12 +658,12 @@ func requirePriorCanvas(projectID, runID, priorStage, currentStage string) error
 	if err != nil {
 		return err
 	}
-	canvasRel := run.ContentPath(projectID, runID, priorStage)
+	canvasRel := run.ContentPath(projectID, runID, "design")
 	canvas := filepath.Join(root, canvasRel)
 	info, err := os.Stat(canvas)
 	if err != nil || info.Size() == 0 {
-		return fmt.Errorf("%s canvas missing — run `moe sdlc %s %s/%s` before `moe sdlc %s`",
-			priorStage, priorStage, projectID, runID, currentStage)
+		return fmt.Errorf("design canvas missing — run `moe sdlc design %s/%s` before `moe sdlc build`",
+			projectID, runID)
 	}
 	// Compare the blob at HEAD to the blob at the canvas's kickoff
 	// commit. The check only fires when the kickoff was a run open
@@ -710,8 +684,8 @@ func requirePriorCanvas(projectID, runID, priorStage, currentStage string) error
 		return nil
 	}
 	if headBlob == kickoffBlob {
-		return fmt.Errorf("%s canvas unchanged from kickoff — run `moe sdlc %s %s/%s` and write to the canvas before `moe sdlc %s`",
-			priorStage, priorStage, projectID, runID, currentStage)
+		return fmt.Errorf("design canvas unchanged from kickoff — run `moe sdlc design %s/%s` and write to the canvas before `moe sdlc build`",
+			projectID, runID)
 	}
 	return nil
 }

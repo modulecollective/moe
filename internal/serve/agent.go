@@ -13,7 +13,6 @@ import (
 )
 
 type agentVM struct {
-	Summary  string
 	Revision int
 	Error    string
 	// Current is the segment that is on: "reset" (the stylesheet) or the
@@ -26,9 +25,9 @@ type agentVM struct {
 func defaultAgentView(root string) agentVM {
 	s, err := overrides.Read(root)
 	if err != nil {
-		return agentVM{Summary: "Default: unavailable", Error: err.Error()}
+		return agentVM{Error: err.Error()}
 	}
-	vm := agentVM{Summary: s.AgentSummary(), Revision: s.Revision, Current: "reset", Forced: os.Getenv("MOE_FORCE_AGENT")}
+	vm := agentVM{Revision: s.Revision, Current: "reset", Forced: os.Getenv("MOE_FORCE_AGENT")}
 	if s.Agent != "" {
 		vm.Current = s.Agent
 	}

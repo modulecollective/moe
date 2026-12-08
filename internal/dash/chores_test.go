@@ -9,9 +9,8 @@ import (
 )
 
 func TestChoresStandingSection(t *testing.T) {
-	now := time.Now()
 	in := Inputs{
-		Now: now, Index: &run.JournalIndex{LastActivity: map[string]time.Time{}},
+		Index:     &run.JournalIndex{LastActivity: map[string]time.Time{}},
 		Runs:      []*run.Metadata{{Project: "moe", ID: "parked", Workflow: "sdlc", Status: run.StatusInProgress}},
 		NextByRun: map[string]NextDecision{"moe/parked": {Stage: "design"}},
 		Intents:   []IntentInput{{Project: "moe", Slug: "north-star", Title: "Direction"}},
@@ -22,10 +21,7 @@ func TestChoresStandingSection(t *testing.T) {
 			{Project: "other", Name: "a-due", Status: "due — cadence", Due: true},
 		},
 	}
-	rows, err := BuildRows(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := BuildRows(in)
 	var order []string
 	for _, r := range rows {
 		order = append(order, r.Project+"/"+r.Run)
@@ -51,20 +47,14 @@ func TestChoresStandingSection(t *testing.T) {
 		t.Fatal("chore rows read as live")
 	}
 	in.ProjectFilter = "moe"
-	rows, err = BuildRows(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows = BuildRows(in)
 	for _, r := range rows {
 		if r.Project != "moe" {
 			t.Fatal("project filter", r)
 		}
 	}
 	in.WorkflowFilter = "sdlc"
-	rows, err = BuildRows(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows = BuildRows(in)
 	for _, r := range rows {
 		if r.Bucket == BucketChores {
 			t.Fatal("workflow filter", r)

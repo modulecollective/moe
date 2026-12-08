@@ -338,7 +338,7 @@ func waitHookCommand(root, workRoot string, md *run.Metadata, docID string) []st
 // 2 with it on stderr. It exits 0, quietly, when both slots are held by
 // live processes or the session is gone.
 func runInputWait(args []string, stdout, stderr io.Writer) int {
-	return runInputWaitFrom(os.Stdin, args, stdout, stderr)
+	return runInputWaitFrom(os.Stdin, args, stderr)
 }
 
 // sessionStartEvent reports whether the hook payload on stdin is Claude
@@ -362,7 +362,7 @@ func sessionStartEvent(stdin io.Reader) bool {
 	return payload.Event == "SessionStart"
 }
 
-func runInputWaitFrom(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
+func runInputWaitFrom(stdin io.Reader, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("input wait", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	docID := fs.String("doc", "", "stage document")

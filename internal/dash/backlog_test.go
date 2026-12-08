@@ -13,7 +13,6 @@ func placementInputs(mutate func(in *Inputs, key string)) Inputs {
 	md := &run.Metadata{ID: "r", Project: "p", Workflow: "sdlc", Status: run.StatusInProgress}
 	key := "p/r"
 	in := Inputs{
-		Now:            time.Now().UTC(),
 		Runs:           []*run.Metadata{md},
 		Index:          &run.JournalIndex{LastActivity: map[string]time.Time{key: time.Now().UTC()}, SpawnedBy: map[string]string{}},
 		NextByRun:      map[string]NextDecision{key: {Stage: "design"}},
@@ -69,10 +68,7 @@ func TestPlacementRule(t *testing.T) {
 		{"closed and still on the docket", func(in *Inputs, key string) { in.Runs[0].Status = run.StatusClosed; docketed(in, key) }, BucketCompletedRuns, 0, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, err := BuildRows(placementInputs(tc.mutate))
-			if err != nil {
-				t.Fatal(err)
-			}
+			rows := BuildRows(placementInputs(tc.mutate))
 			if len(rows) != 1 {
 				t.Fatalf("rows = %+v, want one", rows)
 			}
@@ -107,12 +103,12 @@ func TestPlace(t *testing.T) {
 // A Backlog row keeps the composition every open row has: its marks and
 // its detail (a workspace label here) wherever it is placed.
 func TestBacklogRowKeepsMarksAndDetail(t *testing.T) {
-	rows, err := BuildRows(placementInputs(func(in *Inputs, key string) {
+	rows := BuildRows(placementInputs(func(in *Inputs, key string) {
 		in.Runs[0].Workspace = "ws"
 		in.PendingInput[key] = true
 	}))
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("rows = %+v, %v", rows, err)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
 	}
 	if r := rows[0]; r.Bucket != BucketBacklog || r.Detail != "@ws" || !r.PendingInput || r.Note != "sdlc:design · input @ws" {
 		t.Fatalf("backlog row = %+v", r)
@@ -129,7 +125,6 @@ func TestPlacementOrder(t *testing.T) {
 	}
 	ids := []string{"done", "old-backlog", "new-backlog", "rank2", "rank1", "running-old", "running-new", "asking"}
 	in := Inputs{
-		Now:            now,
 		Index:          &run.JournalIndex{LastActivity: map[string]time.Time{}},
 		NextByRun:      map[string]NextDecision{},
 		Docket:         []string{"p/rank1", "p/rank2"},
@@ -149,10 +144,7 @@ func TestPlacementOrder(t *testing.T) {
 	in.Index.LastActivity["p/rank2"] = now.Add(time.Hour)
 	in.Index.LastActivity["p/new-backlog"] = now.Add(2 * time.Hour)
 	in.Index.LastActivity["p/asking"] = now.Add(-time.Hour)
-	rows, err := BuildRows(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := BuildRows(in)
 	var got []string
 	for _, r := range rows {
 		got = append(got, r.Run)
@@ -172,13 +164,13 @@ func TestPlacementOrder(t *testing.T) {
 // the note and ahead of the marks, and leading the detail every web
 // surface draws.
 func TestBacklogRowCarriesTitle(t *testing.T) {
-	rows, err := BuildRows(placementInputs(func(in *Inputs, key string) {
+	rows := BuildRows(placementInputs(func(in *Inputs, key string) {
 		in.Runs[0].Workspace = "ws"
 		in.PendingInput[key] = true
 		in.TitleByRun = map[string]string{key: "T"}
 	}))
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("rows = %+v, %v", rows, err)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
 	}
 	r := rows[0]
 	if r.Bucket != BucketBacklog || r.Title != "T" || r.Note != "sdlc:design · T · input @ws" || r.Detail != "T @ws" {
@@ -188,13 +180,13 @@ func TestBacklogRowCarriesTitle(t *testing.T) {
 
 // A pushed Backlog row keeps its PR number in the detail, after the title.
 func TestPushedBacklogRowTitleLeadsDetail(t *testing.T) {
-	rows, err := BuildRows(placementInputs(func(in *Inputs, key string) {
+	rows := BuildRows(placementInputs(func(in *Inputs, key string) {
 		in.Runs[0].Status = run.StatusPushed
 		in.Index.PRURL = map[string]string{key: "https://github.com/o/r/pull/12"}
 		in.TitleByRun = map[string]string{key: "T"}
 	}))
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("rows = %+v, %v", rows, err)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
 	}
 	r := rows[0]
 	if r.Bucket != BucketBacklog || r.Title != "T" || r.Detail != "T · #12" || r.Note != "sdlc:awaiting merge: #12 · T" {
@@ -211,10 +203,7 @@ func TestBacklogTitleBeforeLineage(t *testing.T) {
 	in.Runs = append(in.Runs, child)
 	in.NextByRun["p/c"] = NextDecision{Stage: "design"}
 	in.Index.SpawnedBy["p/c"] = "p/r"
-	rows, err := BuildRows(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := BuildRows(in)
 	for _, r := range rows {
 		if r.Run == "r" && r.Detail != "T · spawned → p/c" {
 			t.Fatalf("spawner row = %+v", r)
@@ -238,13 +227,13 @@ func TestTopRowsCarryNoTitle(t *testing.T) {
 		{"asking", func(in *Inputs, key string) { in.AwaitingAnswer[key] = true }, "sdlc:design · ask? @ws"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, err := BuildRows(placementInputs(func(in *Inputs, key string) {
+			rows := BuildRows(placementInputs(func(in *Inputs, key string) {
 				in.Runs[0].Workspace = "ws"
 				in.TitleByRun = map[string]string{key: "T"}
 				tc.mutate(in, key)
 			}))
-			if err != nil || len(rows) != 1 {
-				t.Fatalf("rows = %+v, %v", rows, err)
+			if len(rows) != 1 {
+				t.Fatalf("rows = %+v", rows)
 			}
 			r := rows[0]
 			if r.Bucket != BucketActiveRuns || r.Title != "" || r.Note != tc.note || r.Detail != "@ws" {

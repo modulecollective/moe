@@ -29,10 +29,7 @@ func TestBuildRowsCarriesActiveFactsAsFields(t *testing.T) {
 		AwaitingAnswer:   map[string]bool{"alpha/fix-it": true},
 		PendingInput:     map[string]bool{"alpha/fix-it": true},
 	}
-	rows, err := BuildRows(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := BuildRows(in)
 	by := map[string]Row{}
 	for _, r := range rows {
 		by[r.Run] = r

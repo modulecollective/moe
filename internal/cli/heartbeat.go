@@ -56,7 +56,6 @@ type heartbeatGate struct {
 	// or one early retry.
 	greenSeen  map[string]string
 	mergeTried map[string]mergeAttempt
-	log        io.Writer
 }
 
 type mergeAttempt struct {
@@ -123,7 +122,6 @@ func (g *heartbeatGate) docketWrite(subject string, edit func([]docket.Entry) []
 // than failing it. The next one is a few minutes away and re-derives
 // everything.
 func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
-	g.log = log
 	g.reap(log)
 	g.gc(log)
 

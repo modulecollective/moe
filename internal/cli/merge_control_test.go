@@ -85,7 +85,6 @@ func TestMergeControlHoldsAfterNoteDeliveryAndNewHead(t *testing.T) {
 	}
 	f.advance(t)
 	f.gate = newHeartbeatGate(f.root)
-	f.gate.log = &f.log
 	for range 3 {
 		f.tick(t)
 	}

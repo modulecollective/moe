@@ -49,7 +49,6 @@ func splitID(id string) (project, slug string, err error) {
 // runVM backs the per-run page (GET /run/{project}/{slug}) from
 // journal and disk state.
 type runVM struct {
-	ID      string
 	Project string
 	Slug    string
 	// RunStatus is the live status block and its control forms.
@@ -63,17 +62,13 @@ type runVM struct {
 	// RowNote is what the dash row says beyond the parts: an ACTIVE row's
 	// Detail (PR number, close hint, lineage), any other row's Note.
 	RowNote template.HTML
-	// Workflow is the run's workflow.
-	Workflow string
 	// Status is the run's live status in the status display's words.
 	Status statusVM
 	// NextStage is the run's bare next-stage name (row.Stage), or "" when
 	// there's no next stage / no row. The advance mark keys off it,
 	// rendering only when the next stage is markable (see
 	// composeRunActions).
-	NextStage string
-	// RunState is the run record's status, the fallback status line.
-	RunState    string
+	NextStage   string
 	CanvasLinks []canvasLink
 	// Provenance is the run's origin story, root first: the actor or run
 	// it descends from, then a step per hop down the spawn chain — by
@@ -263,7 +258,7 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	id := projectID + "/" + slug
 
-	vm, err := s.buildRunVM(projectID, slug, id)
+	vm, err := s.buildRunVM(projectID, slug)
 	if err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
 			http.Error(w, "no such run: "+id, http.StatusNotFound)
@@ -499,18 +494,15 @@ func (s *Server) stageGateOK(projectID, slug, stage string, md *run.Metadata) bo
 }
 
 // buildRunVM constructs the per-run page from journal and disk state.
-func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
+func (s *Server) buildRunVM(projectID, slug string) (runVM, error) {
 	md, err := run.Load(s.opts.Root, projectID, slug)
 	if err != nil {
 		return runVM{}, err
 	}
 	now := time.Now()
 	vm := runVM{
-		ID:          id,
 		Project:     projectID,
 		Slug:        slug,
-		Workflow:    md.Workflow,
-		RunState:    md.Status,
 		CanvasLinks: s.canvasLinks(projectID, slug, now),
 		Followups:   s.runFollowups(projectID, slug),
 		Inputs:      s.gatherRunInputs(projectID, slug, md),
@@ -536,7 +528,7 @@ func (s *Server) buildRunVM(projectID, slug, id string) (runVM, error) {
 		vm.Parts.Blocked = true
 	}
 	if md.Workflow == dash.IntentWorkflow {
-		vm.Work = s.intentWork(now, id)
+		vm.Work = s.intentWork(now, projectID+"/"+slug)
 	}
 	return vm, nil
 }

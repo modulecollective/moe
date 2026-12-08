@@ -169,7 +169,6 @@ type projectsIndexVM struct {
 
 type projectItemVM struct {
 	ID       string
-	Mode     string
 	Ship     string
 	Runs     int
 	Intents  int
@@ -231,11 +230,7 @@ type hubVM struct {
 	Live         bool
 	HasKnowledge bool
 	TopicCount   int
-	Twin         []twinDocVM
-}
-
-type twinDocVM struct {
-	Name string // slug for the link
+	TwinCount    int
 }
 
 // handleProjectHub aggregates everything under one project: runs and
@@ -295,11 +290,7 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		vm.HasKnowledge = true
 	}
 
-	twinDir := twin.Dir(s.opts.Root, projectID)
-	for _, name := range listMarkdown(twinDir) {
-		slug := strings.TrimSuffix(name, ".md")
-		vm.Twin = append(vm.Twin, twinDocVM{Name: slug})
-	}
+	vm.TwinCount = countMarkdown(twin.Dir(s.opts.Root, projectID))
 	s.renderPage(w, r, "project_hub.html", pageMeta{Title: projectID, Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID}}, Current: "project:" + projectID}, vm)
 }
 
@@ -336,7 +327,6 @@ func redirectAfterProjectSetting(w http.ResponseWriter, r *http.Request, project
 // libraryIndexVM is a project library's landing page: knowledge topics or
 // digital-twin docs, one template for both.
 type libraryIndexVM struct {
-	Project  string
 	Title    string // "Knowledge" or "Digital twin"
 	Unit     string // "topic" or "doc"
 	Base     string // the route each entry hangs off
@@ -364,7 +354,7 @@ func (s *Server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vm := libraryIndexVM{Project: projectID, Title: "Knowledge", Unit: "topic", Base: "/projects/" + projectID + "/knowledge"}
+	vm := libraryIndexVM{Title: "Knowledge", Unit: "topic", Base: "/projects/" + projectID + "/knowledge"}
 
 	// Curated index.md (optional): rewrite its topics/*.md links to the
 	// topic routes so the rendered front door is clickable.
@@ -402,7 +392,7 @@ func (s *Server) handleTwinIndex(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	vm := libraryIndexVM{Project: projectID, Title: "Digital twin", Unit: "doc", Base: "/projects/" + projectID + "/twin"}
+	vm := libraryIndexVM{Title: "Digital twin", Unit: "doc", Base: "/projects/" + projectID + "/twin"}
 	for _, name := range listMarkdown(twin.Dir(s.opts.Root, projectID)) {
 		vm.Topics = append(vm.Topics, topicItemVM{Name: strings.TrimSuffix(name, ".md")})
 	}

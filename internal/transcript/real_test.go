@@ -53,12 +53,12 @@ func TestParseReal(t *testing.T) {
 			}
 			// Render to a discard writer to make sure no event
 			// produces a write error.
-			if err := Render(io.Discard, ev, RenderOptions{}); err != nil {
+			if err := Render(io.Discard, ev); err != nil {
 				t.Fatalf("render %s: %v", c.path, err)
 			}
 			// And buffer-render a tail so we exercise that path too.
 			var buf bytes.Buffer
-			if err := Render(&buf, Tail(ev, 5), RenderOptions{}); err != nil {
+			if err := Render(&buf, Tail(ev, 5)); err != nil {
 				t.Fatalf("render tail %s: %v", c.path, err)
 			}
 			if buf.Len() == 0 {

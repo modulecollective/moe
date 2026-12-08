@@ -54,22 +54,20 @@ func choreUpdateChecked(root, projectID, name string, expected, s chore.Spec) er
 	return chore.UpdateChecked(root, projectID, name, expected, s)
 }
 
-// choreFlags are the scalar flags new and edit share.
+// choreFlags are the scalar flags new and edit share. apply reads them
+// back off the flag set, so only the ones passed count.
 type choreFlags struct {
-	fs                                                        *flag.FlagSet
-	trigger, cadence, cooldown, when, onceIfMissing, workflow *string
+	fs *flag.FlagSet
 }
 
 func newChoreFlags(fs *flag.FlagSet) choreFlags {
-	return choreFlags{
-		fs:            fs,
-		trigger:       fs.String("trigger", "", "path glob whose change makes the chore due"),
-		cadence:       fs.String("cadence", "", "interval after which the chore is due (e.g. 30d, 12h)"),
-		cooldown:      fs.String("cooldown", "", "minimum time between runs"),
-		when:          fs.String("when", "", "prose due-condition a run's review judges (exclusive with trigger and cadence)"),
-		onceIfMissing: fs.String("once-if-missing", "", "project-relative path that must be absent or empty at review"),
-		workflow:      fs.String("workflow", "", "workflow the chore's runs use (default sdlc)"),
-	}
+	fs.String("trigger", "", "path glob whose change makes the chore due")
+	fs.String("cadence", "", "interval after which the chore is due (e.g. 30d, 12h)")
+	fs.String("cooldown", "", "minimum time between runs")
+	fs.String("when", "", "prose due-condition a run's review judges (exclusive with trigger and cadence)")
+	fs.String("once-if-missing", "", "project-relative path that must be absent or empty at review")
+	fs.String("workflow", "", "workflow the chore's runs use (default sdlc)")
+	return choreFlags{fs: fs}
 }
 
 // apply sets on s exactly the flags that were passed; an empty value

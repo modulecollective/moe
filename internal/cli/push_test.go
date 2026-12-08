@@ -1328,7 +1328,7 @@ func TestRunPushSynthesisSessionLeavesModelToAgentDefault(t *testing.T) {
 	}
 	t.Cleanup(func() { runStageSession = prev })
 
-	if code := runPushSynthesisSession("tele", "fix-it", true, io.Discard, io.Discard); code != 0 {
+	if code := runPushSynthesisSession("tele", "fix-it", io.Discard, io.Discard); code != 0 {
 		t.Fatalf("synthesis session exit=%d, want 0", code)
 	}
 	if captured.Model != "" {
@@ -2050,7 +2050,7 @@ func TestPushSynthesisDispatchesHeadlessStage(t *testing.T) {
 	t.Cleanup(func() { runStageSession = prev })
 
 	var stdout, stderr bytes.Buffer
-	if code := runPushSynthesisSession("tele", "fix-it", true, &stdout, &stderr); code != 0 {
+	if code := runPushSynthesisSession("tele", "fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	if capturedDoc != "push" {

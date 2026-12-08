@@ -191,7 +191,7 @@ func (k captureKind) runEdit(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	if _, err := k.loadRun(root, projectID, slug); err != nil {
+	if err := k.loadRun(root, projectID, slug); err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
@@ -320,18 +320,18 @@ func (k captureKind) scanOpen(root, projectID string) ([]string, error) {
 
 // loadRun loads a run and verifies it is of this kind, producing a
 // recognisable error when the slug names a different workflow's run.
-func (k captureKind) loadRun(root, projectID, slug string) (*run.Metadata, error) {
+func (k captureKind) loadRun(root, projectID, slug string) error {
 	md, err := run.Load(root, projectID, slug)
 	if err != nil {
 		if errors.Is(err, run.ErrRunNotFound) {
-			return nil, refusal.Mark(fmt.Errorf("%s %s/%s does not exist; run `moe %s list --project %s` to see open %ss", k.noun, projectID, slug, k.noun, projectID, k.noun))
+			return refusal.Mark(fmt.Errorf("%s %s/%s does not exist; run `moe %s list --project %s` to see open %ss", k.noun, projectID, slug, k.noun, projectID, k.noun))
 		}
-		return nil, err
+		return err
 	}
 	if md.Workflow != k.workflow {
-		return nil, refusal.Mark(fmt.Errorf("run %s/%s is a %s run, not an %s", projectID, slug, md.Workflow, k.noun))
+		return refusal.Mark(fmt.Errorf("run %s/%s is a %s run, not an %s", projectID, slug, md.Workflow, k.noun))
 	}
-	return md, nil
+	return nil
 }
 
 // checkChatAgentFlags validates intent edit's `--chat` / `--agent` pair.

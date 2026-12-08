@@ -21,10 +21,7 @@ func buildSpawn(t *testing.T, runs []*run.Metadata, when map[string]time.Time, s
 		}
 	}
 	idx := &run.JournalIndex{LastActivity: when, SpawnedBy: spawnedBy}
-	rows, err := BuildRows(Inputs{Now: time.Now().UTC(), Runs: runs, Index: idx, NextByRun: next})
-	if err != nil {
-		t.Fatalf("BuildRows: %v", err)
-	}
+	rows := BuildRows(Inputs{Runs: runs, Index: idx, NextByRun: next})
 	byKey := make(map[string]Row, len(rows))
 	var completed []Row
 	for _, r := range rows {

@@ -70,7 +70,7 @@ func TestRequireDesignCanvasRefusesUnchangedKickoffStub(t *testing.T) {
 	runID := findFirstRunID(t, root, "tele")
 
 	// Switch into root so `bureaucracy.Find` resolves correctly
-	// (requirePriorCanvas walks up from cwd).
+	// (requireDesignCanvas walks up from cwd).
 	t.Chdir(root)
 	var out, errb bytes.Buffer
 	code := Run([]string{"sdlc", "build", "tele/" + runID}, &out, &errb)
@@ -479,7 +479,7 @@ func TestRequireBuildCanvasesGatesReview(t *testing.T) {
 	runID := findFirstRunID(t, root, "tele")
 	t.Chdir(root)
 
-	if err := requireBuildCanvases("tele", runID, "review"); err == nil {
+	if err := requireBuildCanvases("tele", runID); err == nil {
 		t.Fatal("review must refuse without build canvases")
 	} else if !strings.Contains(err.Error(), "moe sdlc build tele/"+runID) {
 		t.Fatalf("error should point at `moe sdlc build`, got: %v", err)
@@ -487,13 +487,13 @@ func TestRequireBuildCanvasesGatesReview(t *testing.T) {
 
 	gittest.WriteAndCommit(t, root, run.ContentFilePath("tele", runID, "build", "code.md"),
 		"# Code\n\nThe diff.\n\n## Test plan\n\n- run the suite\n", "work: update build")
-	if err := requireBuildCanvases("tele", runID, "review"); err == nil || !strings.Contains(err.Error(), "test.md") {
+	if err := requireBuildCanvases("tele", runID); err == nil || !strings.Contains(err.Error(), "test.md") {
 		t.Fatalf("review must refuse with test.md missing, got: %v", err)
 	}
 
 	gittest.WriteAndCommit(t, root, run.ContentFilePath("tele", runID, "build", "test.md"),
 		"# Test\n\n## What was verified\n\nran it\n", "work: update build")
-	if err := requireBuildCanvases("tele", runID, "review"); err != nil {
+	if err := requireBuildCanvases("tele", runID); err != nil {
 		t.Fatalf("review should pass with both build canvases written, got: %v", err)
 	}
 }

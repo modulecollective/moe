@@ -48,16 +48,6 @@ func serveCluster(t *testing.T, root string, now time.Time) string {
 	return readServeState(root).bannerCluster(now)
 }
 
-func TestQuotaDeferralDashRetainsFailureHistory(t *testing.T) {
-	p := serve.ActivityProject{
-		Project: "tele", RideEndedAt: time.Now(), RideDeferred: true,
-		Fails: 2, CoolTicks: 2, Decision: "deferred for quota until tomorrow",
-	}
-	if state, detail := serveProjectState(time.Now(), p); state != "deferred" || detail != p.Decision {
-		t.Fatalf("state=%q detail=%q", state, detail)
-	}
-}
-
 // TestDashSaysNothingWithoutAServe is the line budget's floor: an operator
 // who doesn't run serve sees the dash they saw before this change —
 // nothing below the banner and nothing in its tail.

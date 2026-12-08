@@ -63,8 +63,8 @@ type armResult struct {
 func arm(args []string) <-chan armResult {
 	done := make(chan armResult, 1)
 	go func() {
-		var out, errb bytes.Buffer
-		code := runInputWaitFrom(strings.NewReader(`{"hook_event_name":"Stop"}`), args, &out, &errb)
+		var errb bytes.Buffer
+		code := runInputWaitFrom(strings.NewReader(`{"hook_event_name":"Stop"}`), args, &errb)
 		done <- armResult{code, errb.String()}
 	}()
 	return done

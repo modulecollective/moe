@@ -177,7 +177,6 @@ type ChoreInput struct {
 // workflow-resolution loop) and threads the same values into Render
 // to keep the hot path off-disk.
 type Inputs struct {
-	Now              time.Time
 	ProjectFilter    string
 	WorkflowFilter   string
 	Runs             []*run.Metadata
@@ -264,7 +263,7 @@ func intentNote(it IntentInput) string {
 // in-progress staged run via in.NextByRun, so BuildRows doesn't
 // need a workflow registry — keeping this package free of cli's
 // per-workflow plumbing.
-func BuildRows(in Inputs) ([]Row, error) {
+func BuildRows(in Inputs) []Row {
 	rows := make([]Row, 0, len(in.Runs))
 	rank := make(map[string]int, len(in.Docket))
 	for i, ref := range in.Docket {
@@ -453,7 +452,7 @@ func BuildRows(in Inputs) ([]Row, error) {
 		}
 		rows = append(rows[:insert], append(choreRows, rows[insert:]...)...)
 	}
-	return rows, nil
+	return rows
 }
 
 // annotateSpawnLineage keeps lineage in notes without changing row order or

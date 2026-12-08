@@ -22,7 +22,7 @@ import (
 const pageUnits = 200
 
 // resultCollapseLines mirrors the text renderer's 40-line elision cutoff
-// (transcript's defaultMaxOutputLines): a tool result at or under this
+// (transcript's maxOutputLines): a tool result at or under this
 // many lines renders with its <details> open; longer output starts
 // collapsed so a big Read or test dump doesn't swamp the page. The web
 // page inlines the whole output either way (up to resultCapBytes) and

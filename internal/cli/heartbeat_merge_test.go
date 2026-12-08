@@ -113,7 +113,6 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 	f.gh = &fakeGitHub{state: "OPEN", head: f.head, mergeable: "MERGEABLE", verdicts: []string{"SUCCESS", "SKIPPED"}, rebase: true, squash: true, merge: true, mergeLands: true}
 	f.gh.install(t)
 	f.gate = newHeartbeatGate(root)
-	f.gate.log = &f.log
 	return f
 }
 

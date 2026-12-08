@@ -82,7 +82,7 @@ func placementBoard(t *testing.T) (string, map[string]wantPlace) {
 		t.Fatal(err)
 	}
 	docketRuns(t, root, "tele/dock-asking", "tele/dock-unstarted", "tele/dock-running")
-	chore := "moe/" + opened.Metadata.ID
+	chore := "moe/" + opened.ID
 	return root, map[string]wantPlace{
 		"tele/dock-asking":    {dash.BucketActiveRuns, 1},
 		"tele/dock-unstarted": {dash.BucketActiveRuns, 2},

@@ -584,8 +584,8 @@ func openDueMechanicalChores(root, projectID string, stderr io.Writer) []string 
 			}
 			continue
 		}
-		moePrintf(stderr, "docket: opened due chore %s as %s/%s\n", s.Definition.Key(), projectID, res.Metadata.ID)
-		out = append(out, res.Metadata.ID)
+		moePrintf(stderr, "docket: opened due chore %s as %s/%s\n", s.Definition.Key(), projectID, res.ID)
+		out = append(out, res.ID)
 	}
 	return out
 }

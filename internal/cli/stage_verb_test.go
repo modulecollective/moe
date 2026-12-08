@@ -65,8 +65,8 @@ func stubCascadeDispatcher(t *testing.T, workflow string, perStageExit map[strin
 	t.Helper()
 	var captured []openSdlcStageInvocation
 	prev := cascadeDispatchers[workflow]
-	cascadeDispatchers[workflow] = func(stage, projectID, runID string, headless bool, _, _ io.Writer) int {
-		captured = append(captured, openSdlcStageInvocation{stage, projectID, runID, headless})
+	cascadeDispatchers[workflow] = func(stage, projectID, runID string, _, _ io.Writer) int {
+		captured = append(captured, openSdlcStageInvocation{stage, projectID, runID, true})
 		return perStageExit[stage]
 	}
 	t.Cleanup(func() { cascadeDispatchers[workflow] = prev })

@@ -27,16 +27,12 @@ func rowsByKey(t *testing.T, runs []*run.Metadata, next map[string]NextDecision,
 			qSession[key] = docs
 		}
 	}
-	rows, err := BuildRows(Inputs{
-		Now:              time.Now().UTC(),
+	rows := BuildRows(Inputs{
 		Runs:             runs,
 		Index:            &run.JournalIndex{},
 		NextByRun:        qNext,
 		SessionDocsByRun: qSession,
 	})
-	if err != nil {
-		t.Fatalf("BuildRows: %v", err)
-	}
 	m := make(map[string]Row, len(rows))
 	for _, r := range rows {
 		m[r.Project+"/"+r.Run] = r
@@ -59,8 +55,7 @@ func TestCrossProjectSameSlugRowsDontBleed(t *testing.T) {
 		"alpha/shared": base,
 		"beta/shared":  base.Add(-72 * time.Hour),
 	}}
-	rows, err := BuildRows(Inputs{
-		Now:   base,
+	rows := BuildRows(Inputs{
 		Runs:  runs,
 		Index: idx,
 		NextByRun: map[string]NextDecision{
@@ -71,9 +66,6 @@ func TestCrossProjectSameSlugRowsDontBleed(t *testing.T) {
 			"alpha/shared": {"code"}, // alpha has a live session; beta does not.
 		},
 	})
-	if err != nil {
-		t.Fatalf("BuildRows: %v", err)
-	}
 	byKey := make(map[string]Row, len(rows))
 	for _, r := range rows {
 		byKey[r.Project+"/"+r.Run] = r
@@ -110,14 +102,10 @@ func TestMergedSDLCRendersReopenHint(t *testing.T) {
 // reopen again, so the hint drops.
 func TestMergedSDLCSuppressesReopenHintOnceReopened(t *testing.T) {
 	md := &run.Metadata{ID: "shipped", Project: "moe", Workflow: "sdlc", Status: run.StatusMerged}
-	rows, err := BuildRows(Inputs{
-		Now:   time.Now().UTC(),
+	rows := BuildRows(Inputs{
 		Runs:  []*run.Metadata{md},
 		Index: &run.JournalIndex{ReopenedFrom: map[string]string{"moe/shipped-2026-07-25": "shipped"}},
 	})
-	if err != nil {
-		t.Fatalf("BuildRows: %v", err)
-	}
 	if len(rows) != 1 {
 		t.Fatalf("rows=%d want 1", len(rows))
 	}
@@ -243,18 +231,12 @@ func TestBuildRowsMarksInputHints(t *testing.T) {
 		return in
 	}
 
-	rows, err := BuildRows(base(Inputs{AwaitingAnswer: map[string]bool{"alpha/fix-it": true}}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := BuildRows(base(Inputs{AwaitingAnswer: map[string]bool{"alpha/fix-it": true}}))
 	if len(rows) != 1 || !strings.Contains(rows[0].Note, "· ask?") {
 		t.Fatalf("note = %+v, want the ask hint", rows)
 	}
 
-	rows, err = BuildRows(base(Inputs{PendingInput: map[string]bool{"alpha/fix-it": true}}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows = BuildRows(base(Inputs{PendingInput: map[string]bool{"alpha/fix-it": true}}))
 	if !strings.Contains(rows[0].Note, "· input") {
 		t.Fatalf("note = %q, want the pending hint", rows[0].Note)
 	}
@@ -262,10 +244,7 @@ func TestBuildRowsMarksInputHints(t *testing.T) {
 		t.Fatalf("note = %q, want no ask hint with nothing open", rows[0].Note)
 	}
 
-	rows, err = BuildRows(base(Inputs{}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows = BuildRows(base(Inputs{}))
 	if strings.Contains(rows[0].Note, "input") || strings.Contains(rows[0].Note, "ask?") {
 		t.Fatalf("note = %q, want no hints on an untouched run", rows[0].Note)
 	}
@@ -328,19 +307,13 @@ func TestBuildRowsMarksAReapedRun(t *testing.T) {
 		NextByRun: map[string]NextDecision{"alpha/fix-it": {Stage: "design"}},
 	}
 
-	rows, err := BuildRows(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := BuildRows(in)
 	if len(rows) != 1 || strings.Contains(rows[0].Note, "· unfinished") || strings.Contains(rows[0].Note, "· died") {
 		t.Fatalf("note = %+v, want no unfinished marker on an untouched run", rows)
 	}
 
 	md.Reaped = &run.ReapNote{Doc: "design", At: "2026-08-23T23:14:14Z", Tip: "81c2d5a71"}
-	rows, err = BuildRows(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows = BuildRows(in)
 	if !strings.Contains(rows[0].Note, "· unfinished") || strings.Contains(rows[0].Note, "· died") {
 		t.Fatalf("note = %q, want only the unfinished marker", rows[0].Note)
 	}

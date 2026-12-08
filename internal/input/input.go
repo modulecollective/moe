@@ -359,7 +359,7 @@ func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Ori
 		return Entry{}, err
 	}
 	var e Entry
-	err = commitWithOrigin(root, Path(projectID, runID), projectID+"/"+runID, "input-add", bound, func() (File, string, error) {
+	err = commit(root, Path(projectID, runID), projectID+"/"+runID, "input-add", func() (File, string, error) {
 		if entry, found, err := priorOriginEntry(root, projectID, runID, bound); err != nil {
 			return File{}, "", err
 		} else if found {
@@ -582,19 +582,15 @@ var testLocked func()
 // rel is the record's path relative to root; label is the lock's
 // advisory scope ("<project>/<run>" for a run's record).
 func commit(root, rel, label, purpose string, prepare func() (File, string, error)) error {
-	return commitWithOrigin(root, rel, label, purpose, trailers.Block{}, prepare)
-}
-
-func commitWithOrigin(root, rel, label, purpose string, bound trailers.Block, prepare func() (File, string, error)) error {
-	return commitAll(root, rel, label, purpose, bound, nil, prepare)
+	return commitAll(root, rel, label, purpose, nil, prepare)
 }
 
 // commitFiles is commit with other files riding the same journal commit.
 func commitFiles(root, rel, label, purpose string, also map[string][]byte, prepare func() (File, string, error)) error {
-	return commitAll(root, rel, label, purpose, trailers.Block{}, also, prepare)
+	return commitAll(root, rel, label, purpose, also, prepare)
 }
 
-func commitAll(root, rel, label, purpose string, bound trailers.Block, also map[string][]byte, prepare func() (File, string, error)) error {
+func commitAll(root, rel, label, purpose string, also map[string][]byte, prepare func() (File, string, error)) error {
 	err := repolock.With(root, repolock.Options{
 		Purpose: purpose,
 		Run:     label,

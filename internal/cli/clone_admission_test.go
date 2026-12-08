@@ -23,7 +23,7 @@ func TestSourceStagePreparationWithoutHooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env, _, err := setupRunEnvironment(h, path, md, io.Discard, io.Discard)
+	env, err := setupRunEnvironment(h, path, md, io.Discard, io.Discard)
 	if err != nil || len(env) != 0 {
 		t.Fatalf("no-hook source preparation: %v %v", env, err)
 	}

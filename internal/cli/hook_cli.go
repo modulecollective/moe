@@ -183,7 +183,7 @@ func dispatchHookFire(root, sandboxPath string, pj *project.Metadata, md *run.Me
 			moePrintf(stderr, "%v\n", err)
 			return 1
 		}
-		if err := runDevEnvScripts(root, devEnvTeardownDirRel, sandboxPath, md, env, stdout, stderr); err != nil {
+		if err := runDevEnvScripts(root, sandboxPath, md, env, stdout, stderr); err != nil {
 			moePrintf(stderr, "%v\n", err)
 			return 1
 		}
@@ -212,7 +212,7 @@ func dispatchHookFire(root, sandboxPath string, pj *project.Metadata, md *run.Me
 			moePrintf(stderr, "%v\n", err)
 			exit = 1
 		}
-		if err := runDevEnvScripts(root, devEnvTeardownDirRel, sandboxPath, md, devEnv, stdout, stderr); err != nil {
+		if err := runDevEnvScripts(root, sandboxPath, md, devEnv, stdout, stderr); err != nil {
 			moePrintf(stderr, "%v\n", err)
 			exit = 1
 		}

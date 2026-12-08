@@ -55,7 +55,7 @@ func TestParseCodexToolResultShapes(t *testing.T) {
 	}
 
 	var rendered strings.Builder
-	if err := Render(&rendered, events, RenderOptions{}); err != nil {
+	if err := Render(&rendered, events); err != nil {
 		t.Fatal(err)
 	}
 	const wantRender = `model: codex-fixture

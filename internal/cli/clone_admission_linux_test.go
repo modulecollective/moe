@@ -152,7 +152,7 @@ func TestCloneAdmissionAcceptsCreatedRunIDs(t *testing.T) {
 				if withClone {
 					path, err = attachRunWorkspace(h, md, "moe/"+md.ID)
 					if err == nil {
-						_, _, err = setupRunEnvironment(h, path, md, io.Discard, io.Discard)
+						_, err = setupRunEnvironment(h, path, md, io.Discard, io.Discard)
 					}
 				}
 				h.Release()

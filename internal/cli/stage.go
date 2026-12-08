@@ -610,7 +610,7 @@ func (s *stageSession) prepareWorkspace() error {
 		// when one has vanished. Projects with no dev-env.d/
 		// directory get an empty env (the single-driver default) —
 		// no warning, no refusal.
-		env, _, err := setupRunEnvironment(heldRun(s.root, s.md.Project, s.md.ID), s.clonePath, s.md, s.stdout, s.stderr)
+		env, err := setupRunEnvironment(heldRun(s.root, s.md.Project, s.md.ID), s.clonePath, s.md, s.stdout, s.stderr)
 		if err != nil {
 			return fmt.Errorf("dev-env: %w", err)
 		}
@@ -1891,7 +1891,7 @@ func tailHeadlessTranscript(agentName, threadPath, logCmd string, w io.Writer) {
 	}
 	moePrintln(w, "")
 	moePrintf(w, "--- last %d transcript events (%s for full) ---\n", min(headlessTailLines, len(events)), logCmd)
-	if err := transcript.Render(w, transcript.Tail(events, headlessTailLines), transcript.RenderOptions{}); err != nil {
+	if err := transcript.Render(w, transcript.Tail(events, headlessTailLines)); err != nil {
 		moePrintf(w, "auto-tail render: %v\n", err)
 	}
 }

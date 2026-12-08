@@ -130,7 +130,7 @@ func readRunReview(ctx context.Context, root string, q reviewRequest) (reviewRec
 	rec := reviewRecord{Project: q.Project, Run: q.Run, Status: md.Status, Branch: src.Branch,
 		Default: src.Default, Canonical: project.SubmoduleDir(q.Project), Reviewed: []reviewedRange{}}
 	read := func(dir, base, head string) (reviewRange, error) {
-		d, err := rundiff.ReadBetween(dir, src.Branch, base, head)
+		d, err := rundiff.ReadBetween(dir, base, head)
 		if err != nil {
 			return reviewRange{}, err
 		}

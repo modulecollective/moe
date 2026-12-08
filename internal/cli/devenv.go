@@ -242,7 +242,7 @@ func devEnvRunTeardown(root, workTree string, md *run.Metadata, stdout, stderr i
 		// cleared it. No teardown work to do.
 		return nil
 	}
-	return runDevEnvScripts(root, devEnvTeardownDirRel, workTree, md, env, stdout, stderr)
+	return runDevEnvScripts(root, workTree, md, env, stdout, stderr)
 }
 
 // devEnvClearCache deletes the cached env file. Idempotent — missing
@@ -422,7 +422,7 @@ func rollbackDevEnvSetup(root, workTree string, md *run.Metadata, env map[string
 			cleanupEnv[key] = ""
 		}
 	}
-	if err := runDevEnvScripts(root, devEnvTeardownDirRel, workTree, md, cleanupEnv, stdout, stderr); err != nil {
+	if err := runDevEnvScripts(root, workTree, md, cleanupEnv, stdout, stderr); err != nil {
 		return fmt.Errorf("dev-env: rollback failed: %w", err)
 	}
 	return nil
@@ -445,13 +445,12 @@ func runDevEnvSetupScript(path, root, workTree string, md *run.Metadata, accumul
 	return stdoutBuf.String(), nil
 }
 
-// runDevEnvScripts is the generic walker shared by the teardown path
-// (and any future per-event walker that doesn't parse stdout). Each
+// runDevEnvScripts walks the project's dev-env-teardown.d scripts. Each
 // script gets the cached env merged on top of the base MOE_* vars;
 // stdout AND stderr stream straight to the operator since teardown
 // scripts don't communicate via KEY=VALUE.
-func runDevEnvScripts(root, eventDirRel, workTree string, md *run.Metadata, cached map[string]string, stdout, stderr io.Writer) error {
-	dirRel := filepath.Join(project.Dir(md.Project), "hooks", eventDirRel)
+func runDevEnvScripts(root, workTree string, md *run.Metadata, cached map[string]string, stdout, stderr io.Writer) error {
+	dirRel := filepath.Join(project.Dir(md.Project), "hooks", devEnvTeardownDirRel)
 	dir := filepath.Join(root, dirRel)
 	scripts, err := listExecutables(dir)
 	if err != nil {
@@ -460,10 +459,9 @@ func runDevEnvScripts(root, eventDirRel, workTree string, md *run.Metadata, cach
 	if len(scripts) == 0 {
 		return nil
 	}
-	// Label the section by the event dir name (e.g. "dev-env-teardown.d")
-	// — same shape the section header takes for setup, just with the
-	// event-specific prefix the design's walker discussion calls out.
-	banner.HookSection(stdout, eventDirRel, len(scripts), dirRel)
+	// Label the section by the event dir name — same shape the section
+	// header takes for setup.
+	banner.HookSection(stdout, devEnvTeardownDirRel, len(scripts), dirRel)
 	for _, script := range scripts {
 		banner.HookStart(stdout, script)
 		start := time.Now()
@@ -479,7 +477,7 @@ func runDevEnvScripts(root, eventDirRel, workTree string, md *run.Metadata, cach
 		runErr := cmd.Run()
 		banner.HookDone(stdout, script, time.Since(start))
 		if runErr != nil {
-			return fmt.Errorf("dev-env: %s exited non-zero: %w", filepath.Join(eventDirRel, script), runErr)
+			return fmt.Errorf("dev-env: %s exited non-zero: %w", filepath.Join(devEnvTeardownDirRel, script), runErr)
 		}
 	}
 	return nil

@@ -16,9 +16,9 @@
 {{template "completedsection" .Completed}}
 <section id="library">
   <div class="section-head"><h2>Library</h2></div>
-  {{if or .HasKnowledge .Twin}}<ul class="rows">
+  {{if or .HasKnowledge .TwinCount}}<ul class="rows">
     {{if .HasKnowledge}}<li class="row"><a href="/projects/{{.Project}}/knowledge">Knowledge</a><span class="note">{{.TopicCount}} topic{{if ne .TopicCount 1}}s{{end}}</span></li>{{end}}
-    {{with .Twin}}<li class="row"><a href="/projects/{{$.Page.Project}}/twin">Digital twin</a><span class="note">{{len .}} doc{{if ne (len .) 1}}s{{end}}</span></li>{{end}}
+    {{with .TwinCount}}<li class="row"><a href="/projects/{{$.Page.Project}}/twin">Digital twin</a><span class="note">{{.}} doc{{if ne . 1}}s{{end}}</span></li>{{end}}
   </ul>
   {{else}}<p class="empty">No knowledge or twin yet</p>{{end}}
 </section>

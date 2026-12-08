@@ -238,11 +238,9 @@ func runSessionGC(args []string, stdout, stderr io.Writer) int {
 }
 
 // reapedSession names one thing a gc pass removed: the label the verb
-// prints, and the project whose board it changed. Project is empty for
-// rule-5 worktree dirs, which name no run.
+// prints.
 type reapedSession struct {
-	label   string
-	project string
+	label string
 }
 
 // sessionOrphans is one pass's candidate set, kept split by the rule
@@ -285,7 +283,7 @@ func reapSessionOrphans(root string, o sessionOrphans) (reaped []reapedSession, 
 			reapErrs = append(reapErrs, fmt.Sprintf("%s: %v", s.Branch, err))
 			continue
 		}
-		reaped = append(reaped, reapedSession{label: s.Branch, project: s.Project})
+		reaped = append(reaped, reapedSession{label: s.Branch})
 	}
 	for _, b := range o.branches {
 		s, ferr := session.FindByBranch(root, b)
@@ -301,7 +299,7 @@ func reapSessionOrphans(root string, o sessionOrphans) (reaped []reapedSession, 
 			reapErrs = append(reapErrs, fmt.Sprintf("%s: %v", b, err))
 			continue
 		}
-		reaped = append(reaped, reapedSession{label: b, project: s.Project})
+		reaped = append(reaped, reapedSession{label: b})
 	}
 	for _, dir := range o.dirs {
 		if err := os.RemoveAll(dir); err != nil {

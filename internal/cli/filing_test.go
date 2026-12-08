@@ -982,7 +982,7 @@ mkdir -p "$root/lore"
 printf -- '---\ntitle: P\napplies-when: p\n---\n\n# P\n\nB.\n' > "$root/lore/push-fact.md"
 `, "")
 	var out, errb bytes.Buffer
-	if code := runPushSynthesisSession(md.Project, md.ID, true, &out, &errb); code != 0 {
+	if code := runPushSynthesisSession(md.Project, md.ID, &out, &errb); code != 0 {
 		t.Fatalf("synthesis exit %d:\n%s%s", code, out.String(), errb.String())
 	}
 	assertFilingOpened(t, root, "tele", "from-push", "tele/design-gate", "content.md")
