@@ -376,7 +376,7 @@ func TestSetReplies(t *testing.T) {
 		t.Fatal("a refused reply set committed")
 	}
 
-	marked := run.FeedbackPath("moe", "cache", "replies")
+	marked := run.RepliesPath("moe", "cache")
 	if err := SetReplies(root, "moe", "cache", map[int]string{c.ID: "Because the upstream TTL is an hour."}, "walk",
 		map[string][]byte{marked: []byte("- [x] `1` — Because the upstream TTL is an hour.\n")}); err != nil {
 		t.Fatal(err)

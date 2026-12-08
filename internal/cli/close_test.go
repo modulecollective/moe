@@ -469,7 +469,7 @@ func closeLeavesScratchFilesAlone(t *testing.T, workflow string) {
 	root := seedCloseFixture(t, "tele", "harvest-exempt", workflow, run.StatusInProgress)
 
 	followupsRel := filepath.Join(run.Dir("tele", "harvest-exempt"), "followups.md")
-	loreRel := run.FeedbackPath("tele", "harvest-exempt", "lore")
+	loreRel := filepath.Join(run.FeedbackDir("tele", "harvest-exempt"), "lore.md")
 	followupsBody := "- [ ] `some-followup` — A follow-up nobody should harvest\n"
 	loreBody := "- [ ] `some-fact` — A portable fact nobody should promote\n"
 	for rel, body := range map[string]string{followupsRel: followupsBody, loreRel: loreBody} {

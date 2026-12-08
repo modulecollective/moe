@@ -119,7 +119,7 @@ func TestStageReentersForHeldCommentAndHarvestsTheReply(t *testing.T) {
 	if !commitExists(t, root, "MoE-Input-Replied: tele/cache#1") {
 		t.Fatal("no reply commit")
 	}
-	marked, err := os.ReadFile(filepath.Join(root, run.FeedbackPath("tele", "cache", repliesRecipient)))
+	marked, err := os.ReadFile(filepath.Join(root, run.RepliesPath("tele", "cache")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestHarvestRepliesRefusesUnknownAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, run.FeedbackPath("tele", "cache", repliesRecipient))
+	path := filepath.Join(root, run.RepliesPath("tele", "cache"))
 	os.MkdirAll(filepath.Dir(path), 0o755)
 	for body, want := range map[string]string{
 		"- [ ] `2` — replying to a plain note\n": "no such comment",

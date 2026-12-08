@@ -63,7 +63,7 @@ func TestCodeCommentFromCLIAndConversation(t *testing.T) {
 func TestRunPendingRepliesReadsAnyLiveSession(t *testing.T) {
 	root := conversationContextFixture(t)
 	t.Setenv("MOE_HOME", root)
-	rel := run.FeedbackPath("tele", "work", repliesRecipient)
+	rel := run.RepliesPath("tele", "work")
 	gittest.WriteAndCommit(t, root, rel, "- [ ] `1` — From the root.\n- [ ] `2` — Old.\n", "harvested reply file")
 	s, err := session.Open(root, "tele", "work", "build")
 	if err != nil {

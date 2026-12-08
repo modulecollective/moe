@@ -603,10 +603,10 @@ func FeedbackDir(projectID, id string) string {
 	return filepath.Join(Dir(projectID, id), "feedback")
 }
 
-// FeedbackPath returns the path (relative to the bureaucracy root) of a
-// per-recipient feedback file under a run's feedback/ directory.
-func FeedbackPath(projectID, id, recipient string) string {
-	return filepath.Join(FeedbackDir(projectID, id), recipient+".md")
+// RepliesPath returns the path (relative to the bureaucracy root) of the
+// agent's reply file under a run's feedback/ directory.
+func RepliesPath(projectID, id string) string {
+	return filepath.Join(FeedbackDir(projectID, id), "replies.md")
 }
 
 // uuidV4Pattern matches the canonical 8-4-4-4-12 hex form Claude Code

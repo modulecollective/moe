@@ -1134,7 +1134,7 @@ func TestCommitTurnStagesFeedbackFile(t *testing.T) {
 	}
 
 	// Agent writes a reply this turn.
-	feedbackRel := run.FeedbackPath("tele", "fix-it", repliesRecipient)
+	feedbackRel := run.RepliesPath("tele", "fix-it")
 	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, feedbackRel)), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1174,8 +1174,8 @@ func TestStageableFeedbackGlobsRecipients(t *testing.T) {
 
 	got := stageableFeedback(root, md)
 	wantSet := map[string]bool{
-		run.FeedbackPath("tele", "fix-it", "replies"): false,
-		run.FeedbackPath("tele", "fix-it", "moe"):     false,
+		run.RepliesPath("tele", "fix-it"):                          false,
+		filepath.Join(run.FeedbackDir("tele", "fix-it"), "moe.md"): false,
 	}
 	for _, p := range got {
 		if _, ok := wantSet[p]; !ok {

@@ -497,7 +497,7 @@ func writeOperatorInput(b *strings.Builder, root string, md *run.Metadata, pendi
 		fmt.Fprintf(b, "\nThe #-numbered entries are comments on a passage of a canvas or of the\n")
 		fmt.Fprintf(b, "run's code. Answer each, once, in a line or two — what you changed, or\n")
 		fmt.Fprintf(b, "why you did not — in\n")
-		fmt.Fprintf(b, "  %s\n", filepath.Join(root, run.FeedbackPath(md.Project, md.ID, repliesRecipient)))
+		fmt.Fprintf(b, "  %s\n", filepath.Join(root, run.RepliesPath(md.Project, md.ID)))
 		b.WriteString("as `- [ ] `<id>` — <reply>`. The harness attaches each to its comment\n")
 		b.WriteString("when the turn ends and refuses an id that is not a comment. A reply\n")
 		b.WriteString("points at the canvas change; it does not replace it.\n")
