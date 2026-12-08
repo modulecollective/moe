@@ -318,10 +318,6 @@ func (s *Server) handleProjectShip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logf("project %s ship: %s", projectID, ship)
-	redirectAfterProjectSetting(w, r, projectID)
-}
-
-func redirectAfterProjectSetting(w http.ResponseWriter, r *http.Request, projectID string) {
 	http.Redirect(w, r, "/projects/"+projectID, http.StatusSeeOther)
 }
 

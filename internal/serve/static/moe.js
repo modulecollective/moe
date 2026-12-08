@@ -661,7 +661,7 @@
   });
   // Escape stops a running reply, from anywhere on the page but the drawer.
   doc.addEventListener('keydown', event => {
-    if (stopsOnEscape(event, replying(), doc.documentElement.classList.contains('drawer-open'))) stopReply();
+    if (stopsOnEscape(event, replying(), doc.documentElement.classList.contains('nav-open'))) stopReply();
   });
   earlier.addEventListener('click', loadEarlier);
   newer.addEventListener('click', () => { if (latestMode) { follow = true; pane.scrollTop = pane.scrollHeight; newer.hidden = true; applyPending(); } else followLatest(); });

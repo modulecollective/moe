@@ -278,7 +278,6 @@
   const scrim = doc.getElementById('nav-scrim');
   function setDrawer(open) {
     html.classList.toggle('nav-open', open);
-    html.classList.toggle('drawer-open', open);
     if (scrim) scrim.hidden = !open;
     if (opener) opener.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) { const first = nav.querySelector('a, button, input'); if (first) first.focus(); }

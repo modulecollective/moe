@@ -270,18 +270,18 @@ func summariseCodexFunctionArgs(name, argsJSON string) string {
 	}
 	switch name {
 	case "exec_command", "shell":
-		if c, ok := stringField(m, "cmd"); ok {
+		if c, ok := StringField(m, "cmd"); ok {
 			return collapseWhitespace(c)
 		}
-		if c, ok := stringField(m, "command"); ok {
+		if c, ok := StringField(m, "command"); ok {
 			return collapseWhitespace(c)
 		}
 	case "read_file":
-		if p, ok := stringField(m, "path"); ok {
+		if p, ok := StringField(m, "path"); ok {
 			return p
 		}
 	case "write_file":
-		if p, ok := stringField(m, "path"); ok {
+		if p, ok := StringField(m, "path"); ok {
 			return p
 		}
 	case "update_plan":
@@ -290,7 +290,7 @@ func summariseCodexFunctionArgs(name, argsJSON string) string {
 	// Unknown tool: collapse the first useful string value rather
 	// than dumping the whole map.
 	for _, k := range []string{"cmd", "command", "path", "query", "url"} {
-		if s, ok := stringField(m, k); ok {
+		if s, ok := StringField(m, k); ok {
 			return collapseWhitespace(s)
 		}
 	}

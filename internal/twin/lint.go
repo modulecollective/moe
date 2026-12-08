@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/modulecollective/moe/internal/knowledge"
 	"github.com/modulecollective/moe/internal/md"
 )
 
@@ -99,7 +100,7 @@ func Scan(dir string) (Findings, error) {
 	// Walk every present managed doc for empty bodies and broken
 	// cross-links.
 	for _, name := range managedDocs {
-		body, ok, err := readMaybe(filepath.Join(dir, name))
+		body, ok, err := knowledge.ReadMaybe(filepath.Join(dir, name))
 		if err != nil {
 			return f, err
 		}
@@ -206,7 +207,7 @@ var glossaryTermPattern = regexp.MustCompile(`(?m)^###\s+(.+?)\s*$`)
 // worktree …". Headings in the glossary itself don't count — the
 // check only walks the other managed docs.
 func scanGlossaryOrphans(dir string) []string {
-	body, ok, err := readMaybe(filepath.Join(dir, glossaryDocName))
+	body, ok, err := knowledge.ReadMaybe(filepath.Join(dir, glossaryDocName))
 	if err != nil || !ok {
 		return nil
 	}
@@ -219,7 +220,7 @@ func scanGlossaryOrphans(dir string) []string {
 		if name == glossaryDocName {
 			continue
 		}
-		otherBody, ok, err := readMaybe(filepath.Join(dir, name))
+		otherBody, ok, err := knowledge.ReadMaybe(filepath.Join(dir, name))
 		if err != nil || !ok {
 			continue
 		}
@@ -278,7 +279,7 @@ func scanDanglingXrefs(dir string) []DanglingXref {
 
 	bodies := map[string]string{}
 	for _, name := range names {
-		body, ok, err := readMaybe(filepath.Join(dir, name))
+		body, ok, err := knowledge.ReadMaybe(filepath.Join(dir, name))
 		if err != nil || !ok {
 			continue
 		}
@@ -574,18 +575,4 @@ func logicalLines(body string) []string {
 	}
 	flush()
 	return out
-}
-
-// readMaybe reads path, returning ("", false, nil) when the file is
-// absent so callers can branch on existence without two filesystem
-// trips. Other I/O errors propagate.
-func readMaybe(path string) (string, bool, error) {
-	body, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("twin: read %s: %w", path, err)
-	}
-	return string(body), true, nil
 }

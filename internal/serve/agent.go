@@ -37,7 +37,7 @@ func defaultAgentView(root string) agentVM {
 // agentSetting is the serve page's agent-default segmented control.
 func agentSetting(v agentVM) segmentedVM {
 	seg := segmentedVM{ID: "agent-default", Name: "Agent default", Action: "/agent", Field: "agent",
-		Hidden: []hiddenField{{"revision", strconvItoa(v.Revision)}}}
+		Hidden: []hiddenField{{"revision", strconv.Itoa(v.Revision)}}}
 	seg.add("reset", "Stylesheet", v.Current, "Use each stage's model stylesheet.")
 	for _, name := range agent.Names() {
 		seg.add(name, sentence(name), v.Current, "Use "+sentence(name)+" for every stage.")

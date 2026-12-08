@@ -17,8 +17,6 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-func strconvItoa(n int) string { return strconv.Itoa(n) }
-
 type hiddenField struct{ Name, Value string }
 
 // segmentedVM is a one-of-few setting: one form, a submit button per
@@ -91,7 +89,7 @@ type menuItemVM struct {
 func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, status runStatusVM) []slotVM {
 	base := "/run/" + projectID + "/" + slug
 	open := md.Status == run.StatusInProgress
-	notOpen := "This run is " + sentenceLower(md.Status) + "."
+	notOpen := "This run is " + strings.ReplaceAll(md.Status, "_", " ") + "."
 	if dash.IsCapture(md.Workflow) {
 		noun := md.Workflow
 		edit := slotVM{ID: "edit", Label: "Edit", Kind: "link", Href: base + "/edit", Title: editTip, Primary: true}
@@ -160,8 +158,6 @@ func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 	return out
 }
 
-func sentenceLower(s string) string { return strings.ReplaceAll(s, "_", " ") }
-
 // controlSlots are the run-control positions: pause or resume, hand off,
 // finish, and hold or release merge. Availability is the observation's
 // own action list; everything else is disabled with its reason.
@@ -182,7 +178,7 @@ func controlSlots(st runStatusVM) []slotVM {
 		if action == "hold-merge" || action == "release-merge" {
 			reqID += "-" + action
 		}
-		slot.Hidden = []hiddenField{{"action", action}, {"id", reqID}, {"revision", strconvItoa(st.Control.Revision)}}
+		slot.Hidden = []hiddenField{{"action", action}, {"id", reqID}, {"revision", strconv.Itoa(st.Control.Revision)}}
 		if action == "release-merge" {
 			slot.Hidden = append(slot.Hidden, hiddenField{"merge_hold_id", st.Control.MergeHoldID})
 		}

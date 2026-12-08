@@ -100,7 +100,7 @@ func Scan(dir string) (Findings, error) {
 		topicList = append(topicList, rel)
 	}
 
-	indexBody, indexExists, err := readMaybe(filepath.Join(dir, indexName))
+	indexBody, indexExists, err := ReadMaybe(filepath.Join(dir, indexName))
 	if err != nil {
 		return f, err
 	}
@@ -125,7 +125,7 @@ func Scan(dir string) (Findings, error) {
 	}
 
 	for _, t := range topicList {
-		body, _, err := readMaybe(filepath.Join(dir, t))
+		body, _, err := ReadMaybe(filepath.Join(dir, t))
 		if err != nil {
 			return f, err
 		}
@@ -193,16 +193,16 @@ func Render(f Findings) string {
 	return b.String()
 }
 
-// readMaybe reads path, returning ("", false, nil) when the file is
+// ReadMaybe reads path, returning ("", false, nil) when the file is
 // absent so callers can branch on existence without two filesystem
 // trips. Other I/O errors propagate.
-func readMaybe(p string) (string, bool, error) {
+func ReadMaybe(p string) (string, bool, error) {
 	body, err := os.ReadFile(p)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", false, nil
 		}
-		return "", false, fmt.Errorf("knowledge: read %s: %w", p, err)
+		return "", false, err
 	}
 	return string(body), true, nil
 }

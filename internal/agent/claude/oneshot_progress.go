@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/modulecollective/moe/internal/transcript"
 )
 
 // streamEvent is the minimum subset of `claude -p --output-format
@@ -102,44 +104,35 @@ func pipeOneShotProgress(r io.Reader, w io.Writer, trimRoot string, sidCh chan<-
 func renderToolCall(name string, input map[string]any, trimRoot string) string {
 	switch name {
 	case "Read":
-		if p, ok := stringField(input, "file_path"); ok {
+		if p, ok := transcript.StringField(input, "file_path"); ok {
 			return "reading " + relPath(p, trimRoot)
 		}
 	case "Edit":
-		if p, ok := stringField(input, "file_path"); ok {
+		if p, ok := transcript.StringField(input, "file_path"); ok {
 			return "editing " + relPath(p, trimRoot)
 		}
 	case "Write":
-		if p, ok := stringField(input, "file_path"); ok {
+		if p, ok := transcript.StringField(input, "file_path"); ok {
 			return "writing " + relPath(p, trimRoot)
 		}
 	case "Bash":
-		if cmd, ok := stringField(input, "command"); ok {
+		if cmd, ok := transcript.StringField(input, "command"); ok {
 			return "bash: " + truncate(cmd, 80)
 		}
 	case "Grep":
-		if pat, ok := stringField(input, "pattern"); ok {
+		if pat, ok := transcript.StringField(input, "pattern"); ok {
 			return "grep: " + truncate(pat, 80)
 		}
 	case "Glob":
-		if pat, ok := stringField(input, "pattern"); ok {
+		if pat, ok := transcript.StringField(input, "pattern"); ok {
 			return "glob: " + pat
 		}
 	case "Task":
-		if d, ok := stringField(input, "description"); ok {
+		if d, ok := transcript.StringField(input, "description"); ok {
 			return "task: " + truncate(d, 80)
 		}
 	}
 	return name
-}
-
-func stringField(m map[string]any, key string) (string, bool) {
-	v, ok := m[key]
-	if !ok {
-		return "", false
-	}
-	s, ok := v.(string)
-	return s, ok
 }
 
 // relPath renders an absolute path as repo-relative when it's under

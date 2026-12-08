@@ -27,7 +27,7 @@ func pauseView(root string) pauseVM {
 // are allowed, off while the operator holds them.
 func rideSwitch(p pauseVM) switchVM {
 	sw := switchVM{ID: "serve-pause", Name: "Docket rides", On: !p.Active,
-		Hidden: []hiddenField{{"revision", strconvItoa(p.Revision)}}}
+		Hidden: []hiddenField{{"revision", strconv.Itoa(p.Revision)}}}
 	if p.Active {
 		sw.Action, sw.Title = "/serve/unpause", "Start docket rides again."
 		sw.Help = "Paused. A ride that had already started still finishes."

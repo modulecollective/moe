@@ -222,38 +222,39 @@ func decodeClaudeResultContent(raw json.RawMessage) string {
 func summariseClaudeInput(name string, in map[string]any) string {
 	switch name {
 	case "Read", "Edit", "Write", "NotebookEdit":
-		if p, ok := stringField(in, "file_path"); ok {
+		if p, ok := StringField(in, "file_path"); ok {
 			return p
 		}
 	case "Bash":
-		if c, ok := stringField(in, "command"); ok {
+		if c, ok := StringField(in, "command"); ok {
 			return collapseWhitespace(c)
 		}
 	case "Grep":
-		if p, ok := stringField(in, "pattern"); ok {
+		if p, ok := StringField(in, "pattern"); ok {
 			return p
 		}
 	case "Glob":
-		if p, ok := stringField(in, "pattern"); ok {
+		if p, ok := StringField(in, "pattern"); ok {
 			return p
 		}
 	case "Task", "Agent":
-		if d, ok := stringField(in, "description"); ok {
+		if d, ok := StringField(in, "description"); ok {
 			return d
 		}
 	case "WebFetch":
-		if u, ok := stringField(in, "url"); ok {
+		if u, ok := StringField(in, "url"); ok {
 			return u
 		}
 	case "WebSearch":
-		if q, ok := stringField(in, "query"); ok {
+		if q, ok := StringField(in, "query"); ok {
 			return q
 		}
 	}
 	return ""
 }
 
-func stringField(m map[string]any, key string) (string, bool) {
+// StringField reads m[key] as a string, false when absent or not a string.
+func StringField(m map[string]any, key string) (string, bool) {
 	v, ok := m[key]
 	if !ok {
 		return "", false

@@ -310,16 +310,14 @@ func relTime(now, t time.Time) (text, title string) {
 	case d < time.Minute:
 		return "now", title
 	case d < time.Hour:
-		return itoa(int(d.Minutes())) + "m", title
+		return strconv.Itoa(int(d.Minutes())) + "m", title
 	case d < 24*time.Hour:
-		return itoa(int(d.Hours())) + "h", title
+		return strconv.Itoa(int(d.Hours())) + "h", title
 	case d < 7*24*time.Hour:
 		return t.Format("Mon"), title
 	}
 	return t.Format("Jan 2, 2006"), title
 }
-
-func itoa(n int) string { return strconv.Itoa(n) }
 
 // statusVM is one status as the pages show it: a one- or two-word label, a
 // dot colour, and the rest of the detail in muted text.
