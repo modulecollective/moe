@@ -34,11 +34,6 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// PulseWorkflow is reported apart from every other workflow: its
-// fragment mandates prior-run and intent reads, so folding it into the
-// stage rates would flatter them.
-const PulseWorkflow = "pulse"
-
 // CodexResultCapTokens is the whole-script output cap observed on Codex
 // in 2026-11 (the stage prompt's twin section quotes the same figure).
 // A twin doc larger than this can't arrive whole in one read.
@@ -86,9 +81,6 @@ type Session struct {
 	// the path.
 	Misses []string `json:"misses,omitempty"`
 }
-
-// Pulse reports whether s is a pulse session.
-func (s Session) Pulse() bool { return s.Workflow == PulseWorkflow }
 
 // DeepRead reports whether s read any context beyond its own run.
 func (s Session) DeepRead() bool {

@@ -178,8 +178,8 @@ func TestGatherClaude(t *testing.T) {
 func TestGatherCodex(t *testing.T) {
 	_, sessions := fixture(t)
 	s := byAgent(sessions, "codex")
-	if !s.Skill || !s.Pulse() {
-		t.Errorf("Skill=%v Pulse=%v, want both", s.Skill, s.Pulse())
+	if !s.Skill {
+		t.Error("SKILL.md read not counted as a skill load")
 	}
 	if want := []string{"p/architecture.md"}; !slices.Equal(s.Twin, want) {
 		t.Errorf("Twin = %v, want %v", s.Twin, want)

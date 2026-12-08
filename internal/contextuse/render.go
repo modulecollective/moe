@@ -144,7 +144,6 @@ func RenderSessions(w io.Writer, sessions []Session) error {
 // Truncated is measured over Reads, not Sessions.
 type Adoption struct {
 	Agent     string `json:"agent"`
-	Kind      string `json:"kind"`
 	Period    string `json:"period,omitempty"`
 	Sessions  int    `json:"sessions"`
 	Skill     int    `json:"skill"`
@@ -161,13 +160,10 @@ type Adoption struct {
 }
 
 func adoptionRows(sessions []Session, byPeriod bool) []Adoption {
-	type key struct{ agent, period, kind string }
+	type key struct{ agent, period string }
 	groups := map[key][]Session{}
 	for _, s := range sessions {
-		k := key{agent: s.Agent, kind: "stage"}
-		if s.Pulse() {
-			k.kind = "pulse"
-		}
+		k := key{agent: s.Agent}
 		if byPeriod {
 			k.period = "untimed"
 			if !s.When.IsZero() {
@@ -184,9 +180,6 @@ func adoptionRows(sessions []Session, byPeriod bool) []Adoption {
 		a, b := keys[i], keys[j]
 		if a.agent != b.agent {
 			return a.agent < b.agent
-		}
-		if a.kind != b.kind {
-			return a.kind > b.kind // stage before pulse
 		}
 		return a.period < b.period
 	})
@@ -209,7 +202,7 @@ func adoptionRows(sessions []Session, byPeriod bool) []Adoption {
 			trunc += s.Truncated
 		}
 		rows = append(rows, Adoption{
-			Agent: k.agent, Kind: k.kind, Period: k.period, Sessions: len(ss),
+			Agent: k.agent, Period: k.period, Sessions: len(ss),
 			Skill:     count(func(s Session) bool { return s.Skill }),
 			Any:       count(Session.DeepRead),
 			Index:     count(func(s Session) bool { return s.Index }),
@@ -228,13 +221,13 @@ func adoptionRows(sessions []Session, byPeriod bool) []Adoption {
 func rateTable(w io.Writer, total int, rows []Adoption, byPeriod bool) {
 	fmt.Fprintf(w, "SESSIONS  %d transcripts; share reading each kind of context at least once\n", total)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
-	head := "AGENT\tKIND\t"
+	head := "AGENT\t"
 	if byPeriod {
 		head += "PERIOD\t"
 	}
 	fmt.Fprintln(tw, head+"N\tSKILL\tANY\tINDEX\tTOPIC\tLORE\tTWIN\tINTENT\tPRIOR\tTRUNC\tMISS\t")
 	for _, r := range rows {
-		prefix := r.Agent + "\t" + r.Kind + "\t"
+		prefix := r.Agent + "\t"
 		if byPeriod {
 			prefix += r.Period + "\t"
 		}
