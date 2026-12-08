@@ -57,16 +57,20 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 // and retried once by sync.PushOverLocalRival, which prints the reason
 // and lands as "Everything up-to-date".
 //
-// What that gives up: two `moe sync` invocations racing can now fail
-// each other, and the loser fails in its *pull* at least as often as
-// in its push. The winner's out-of-lock `git push` updates
-// refs/remotes/origin/main while the loser is fetching inside its own
-// first window, and the fetch reports `cannot lock ref
-// 'refs/remotes/origin/main'` — the non-fast-forward push both syncs
-// committing an identical bump would give is the other shape. Both
-// are loud, both are fixed by running `moe sync` again, and both cost
-// an operator typing the verb twice — cheaper than half a second of
-// `gh` per pushed run with the whole bureaucracy locked behind it.
+// The pull meets the same out-of-lock pushes. A push that lands while
+// the pull is fetching updates refs/remotes/origin/main under it and
+// the fetch reports `cannot lock ref 'refs/remotes/origin/main'`. When
+// the push published history local main already contains — serve's
+// pusher, or another sync of the same commits — sync.PullRebase
+// retries once and the pull lands.
+//
+// What that gives up: two `moe sync` invocations with different local
+// commits racing can still fail each other once, in the pull (the
+// winner published a commit the loser lacks, so no retry) or in the
+// push (non-fast-forward). Both are loud, both are fixed by running
+// `moe sync` again, and both cost an operator typing the verb twice —
+// cheaper than half a second of `gh` per pushed run with the whole
+// bureaucracy locked behind it.
 func doSync(root string, stdout, stderr io.Writer) error {
 	if err := repolock.With(root, repolock.Options{
 		Purpose: "sync",
@@ -113,37 +117,12 @@ func syncWorktree(root string, stdout, stderr io.Writer) error {
 		return sync.RebaseRecoveryError(root)
 	}
 
-	// --rebase --autostash so the two-machines case (operator commits
-	// turns on machine A and B between syncs) reconciles to a linear
-	// sequence. Rebase preserves MoE-* trailers on replayed commits,
-	// which is what every trailer-aware reader (dash, sync's own
-	// reconcile walk) relies on. Skipped on a brand-new branch
-	// with no upstream — nothing to pull from. On rebase conflict, git
-	// leaves the worktree mid-rebase; we surface a recovery block
-	// rather than git's raw stderr.
-	//
-	// --no-recurse-submodules is explicit: rebase preflights
-	// submodule_touches_in_range(upstream..HEAD) and aborts if any
-	// local commit ahead of upstream changes a gitlink. Bump commits
-	// from sync itself routinely move gitlinks, so the preflight would
-	// fire on every sync against a worktree that is ahead. The recursion
-	// work the flag would do (fetch submodules in parallel, then
-	// `git submodule update` to match the new gitlinks) is already
-	// owned by BumpProjectPointers below, which fetches each submodule
-	// and reconciles its worktree against the recorded gitlink. Passing
-	// --no- explicitly so a user-side pull.recurseSubmodules / submodule.recurse
-	// config can't re-enable it.
+	// Skipped on a brand-new branch with no upstream — nothing to pull
+	// from. On a rebase conflict git leaves the worktree mid-rebase; we
+	// surface a recovery block rather than git's raw stderr. PullRebase
+	// owns the command line and its one retry over serve's pusher.
 	if sync.HasUpstream(root) {
-		// -c advice.skippedCherryPicks=false: when this pull rebases a
-		// local "Bump project pointers" commit over an identical
-		// bump that another machine already pushed, git deduplicates the
-		// patch and prints a "skipped previously applied commit" warning
-		// plus two hints to re-run with --reapply-cherry-picks. The dedup
-		// is correct and benign (the gitlink converges either way), but
-		// the hints are actively misleading here — reapplying would force
-		// an empty/conflicting duplicate bump back in. Suppress the advice;
-		// the bare warning stays as honest signal.
-		if err := git.Stream(root, stdout, stderr, "-c", "advice.skippedCherryPicks=false", "pull", "--rebase", "--autostash", "--no-recurse-submodules"); err != nil {
+		if err := sync.PullRebase(root, stdout, stderr); err != nil {
 			if paused, _ := git.RebaseInProgress(root); paused {
 				return sync.RebaseRecoveryError(root)
 			}

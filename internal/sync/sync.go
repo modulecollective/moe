@@ -601,9 +601,8 @@ func RebaseRecoveryError(root string) error {
 
 // AutoPull is the session-open read-edge: pull bureaucracy's upstream
 // onto local main before the operator's first edit lands on a stale
-// canvas. Same pull command as `moe sync` (rebase + autostash, no
-// submodule recursion — `BumpProjectPointers` is sync's job, not ours)
-// but with a lighter failure policy. A rebase conflict refuses the
+// canvas. Same pull as `moe sync` (PullRebase, including its one retry
+// over serve's pusher) but with a lighter failure policy. A rebase conflict refuses the
 // open. Headless opens abort a rebase started by their own pull so
 // the next open can retry. Other pull failures warn and allow offline
 // work. The caller holds repolock across the checks, pull and abort.
@@ -621,13 +620,7 @@ func AutoPull(root string, headless bool, stdout, stderr io.Writer) error {
 	if !HasUpstream(root) {
 		return nil
 	}
-	// -c advice.skippedCherryPicks=false: session-open auto-pull hits the
-	// same patch-id dedup as `moe sync` when machine B opens a session
-	// after machine A pushed a "Bump project pointers" commit — the
-	// rebase drops the duplicate bump and git would otherwise print two
-	// misleading --reapply-cherry-picks hints. Suppress the advice; keep
-	// the bare warning. See doSync for the full rationale.
-	if err := git.Stream(root, stdout, stderr, "-c", "advice.skippedCherryPicks=false", "pull", "--rebase", "--autostash", "--no-recurse-submodules"); err != nil {
+	if err := PullRebase(root, stdout, stderr); err != nil {
 		paused, probeErr := autoPullRebaseState(root, headless)
 		if probeErr != nil {
 			return fmt.Errorf("stage did not start after git pull failed: %w", errors.Join(err, probeErr))
@@ -642,6 +635,95 @@ func AutoPull(root string, headless bool, stdout, stderr io.Writer) error {
 		return nil
 	}
 	return nil
+}
+
+// PullRebase is the bureaucracy root's pull, shared by `moe sync`'s
+// first leg and the stage-open AutoPull. Both callers hold the repo lock
+// across it and keep their own policy for a failure it returns.
+//
+// The command line:
+//
+//   - --rebase --autostash so two machines committing between syncs
+//     reconcile to a linear sequence; rebase preserves MoE-* trailers
+//     on replayed commits, which every trailer-aware reader relies on.
+//     On a conflict git leaves the rebase paused for the caller.
+//   - --no-recurse-submodules, explicit so a user-side
+//     pull.recurseSubmodules / submodule.recurse can't re-enable it:
+//     rebase preflights submodule touches in upstream..HEAD and aborts
+//     when a local commit moves a gitlink, which sync's own bump
+//     commits routinely do. The recursion work (fetch each submodule,
+//     match its worktree to the gitlink) is BumpProjectPointers'.
+//   - -c advice.skippedCherryPicks=false: rebasing a local "Bump project
+//     pointers" commit over an identical bump another machine already
+//     pushed makes git drop the duplicate patch and print two hints to
+//     re-run with --reapply-cherry-picks. The dedup is correct and the
+//     hints are actively misleading (reapplying would force a duplicate
+//     bump back in), so the advice goes and the bare warning stays.
+//
+// The pull runs once more when it failed because serve's pusher, which
+// pushes outside the repo lock, published our own history mid-fetch
+// (pullOverLocalPush has the rule). The notice goes to stderr first,
+// since git's "cannot lock ref" text from the first attempt has already
+// streamed there and would otherwise read as the outcome.
+func PullRebase(root string, stdout, stderr io.Writer) error {
+	return pullOverLocalPush(root, func() error {
+		return pullOnce(root, stdout, stderr)
+	}, func(tracking, tip string) {
+		cliout.Printf(stderr, "moe: %s moved to %s during the pull (a local push, usually moe serve) — retrying\n", tracking, git.ShortSHA(tip))
+	})
+}
+
+// pullOnce runs the pull itself. A variable so call-site tests can put a
+// collision in front of the real pull.
+var pullOnce = func(root string, stdout, stderr io.Writer) error {
+	return git.Stream(root, stdout, stderr, "-c", "advice.skippedCherryPicks=false", "pull", "--rebase", "--autostash", "--no-recurse-submodules")
+}
+
+// pullOverLocalPush runs pull and runs it exactly once more when it
+// failed because a local push moved the tracking ref during the fetch.
+//
+// A successful `git push` also writes the tracking ref
+// (refs/remotes/origin/main). When it lands between a concurrent
+// fetch's read of that ref and its update, the fetch refuses ("cannot
+// lock ref … is at X but expected Y") and the pull dies before autostash
+// or rebase start. A re-run fetches cleanly.
+//
+// The rule reads refs, never git's wording, mirroring
+// PushOverLocalRival. A retry needs all of:
+//
+//   - an upstream whose tracking ref resolved before the pull (its
+//     value is `before`);
+//   - the pull failed, and no rebase is paused afterwards — a conflict
+//     is the caller's to recover;
+//   - the tracking ref now differs from `before`, and its new value is
+//     HEAD or an ancestor of HEAD: a local push published our own
+//     history. A fetch that succeeded before a later step failed leaves
+//     the ref at a commit HEAD lacks, and a network or auth failure
+//     leaves it where it was; both fail once.
+//
+// One retry is enough while the caller holds the repo lock: the
+// colliding push left main not ahead of origin, journal commits need
+// the lock, so the pusher has nothing to push during the second
+// attempt. Its result is the result. retrying is told the tracking
+// ref's short name and new value just before the retry.
+func pullOverLocalPush(root string, pull func() error, retrying func(tracking, tip string)) error {
+	up, tracked := readUpstream(root)
+	err := pull()
+	if err == nil || !tracked {
+		return err
+	}
+	if paused, probeErr := git.RebaseInProgress(root); paused || probeErr != nil {
+		return err
+	}
+	tip, resolveErr := git.ResolveCommit(root, up.tracking)
+	if resolveErr != nil || tip == up.before {
+		return err
+	}
+	if !git.Probe(root, "merge-base", "--is-ancestor", tip, "HEAD") {
+		return err
+	}
+	retrying(strings.TrimPrefix(up.tracking, "refs/remotes/"), tip)
+	return pull()
 }
 
 func autoPullRebaseState(root string, headless bool) (bool, error) {
@@ -796,10 +878,10 @@ func PushOverLocalRival(ctx context.Context, root string, push func() error, ret
 }
 
 // upstreamTarget names where a plain push of the checked-out branch
-// goes: the remote and its branch ref, and the local tracking ref's
-// commit before the push.
+// goes: the remote and its branch ref, the local tracking ref, and that
+// ref's commit before the push or pull.
 type upstreamTarget struct {
-	remote, ref, before string
+	remote, ref, tracking, before string
 }
 
 // readUpstream resolves the checked-out branch's upstream. False for
@@ -824,7 +906,7 @@ func readUpstream(root string) (upstreamTarget, bool) {
 	if err != nil {
 		return upstreamTarget{}, false
 	}
-	return upstreamTarget{remote: fields[1], ref: fields[2], before: before}, true
+	return upstreamTarget{remote: fields[1], ref: fields[2], tracking: fields[0], before: before}, true
 }
 
 // remoteTip asks the upstream remote where its branch is now, under
