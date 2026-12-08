@@ -238,29 +238,12 @@
     t.innerHTML = html; // server-rendered through internal/md, never model HTML
     return Array.from(t.content.children);
   }
-  function copyButton(getText, label) {
-    const button = element('button', 'icon-btn');
-    button.type = 'button'; button.title = label; button.setAttribute('aria-label', label);
-    button.innerHTML = sprite('copy');
-    button.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(getText()); button.classList.add('done'); setTimeout(() => button.classList.remove('done'), 1200); }
-      catch (_) { errors.send = 'The browser refused the clipboard.'; showErrors(); }
-    });
-    return button;
-  }
-  function decorate(nodes) {
-    for (const node of nodes) {
-      const pres = node.tagName === 'PRE' ? [node] : Array.from(node.querySelectorAll ? node.querySelectorAll('pre') : []);
-      for (const pre of pres) {
-        if (pre.querySelector('.code-copy')) continue;
-        const b = copyButton(() => (pre.querySelector('code') || pre).textContent, 'Copy code');
-        b.classList.add('code-copy'); pre.appendChild(b);
-      }
-    }
-  }
+  // The copy button and the code-block decorator are copy.js's (moeCopy,
+  // loaded just before this script), shared with every other page.
+  const copy = root.moeCopy;
   function patchHTML(record, html) {
     const result = patchBlocks(record.body, parse(html), node => selectionIn(node));
-    decorate(result.added);
+    for (const node of result.added) copy.decorateCode(node);
     record.pendingHTML = result.deferred ? html : null;
   }
   function applyPending() {
@@ -312,7 +295,7 @@
   }
   function actions(turn, record, own) {
     const row = element('div', 'msg-actions');
-    row.appendChild(copyButton(() => record.text, 'Copy message'));
+    row.appendChild(copy.button(() => record.text, 'Copy message'));
     const link = element('a', 'icon-btn');
     link.href = '/chat?turn=' + encodeURIComponent(turn.ref.id);
     link.title = 'Link to this exchange'; link.setAttribute('aria-label', 'Link to this exchange');

@@ -79,6 +79,8 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
   border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); cursor: pointer; padding: 0;
 }
 .icon-btn:hover { background: var(--hover); color: var(--fg); }
+.icon-btn.done { color: var(--live); }
+.icon-btn.failed { color: var(--warn); }
 
 .nav {
   display: flex; flex-direction: column; gap: .25rem;
@@ -372,8 +374,13 @@ form.stack button[type=submit] { justify-self: start; }
 .prose li { margin: .25em 0; }
 .prose blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid var(--hairline); color: var(--muted); }
 .prose code { font-family: var(--mono); font-size: .86em; background: var(--hover); border-radius: 4px; padding: .08em .3em; }
-.prose pre { font-family: var(--mono); font-size: .84rem; line-height: 1.5; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: .8rem 1rem; overflow-x: auto; }
+.prose pre { font-family: var(--mono); font-size: .84rem; line-height: 1.5; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: .8rem 1rem; overflow-x: auto; position: relative; }
 .prose pre code { background: none; padding: 0; font-size: inherit; }
+/* The copy button live.js puts on each code block: hidden until the block
+   is hovered or the button focused, always shown where nothing hovers. */
+.code-copy { position: absolute; top: .3rem; right: .3rem; width: 1.9rem; height: 1.9rem; background: var(--surface); opacity: 0; }
+.prose pre:hover .code-copy, .code-copy:focus-visible, .code-copy.done, .code-copy.failed { opacity: 1; }
+@media (hover: none) { .code-copy { opacity: 1; } }
 /* An image beside the Markdown file, and a drawn diagram (diagram.js):
    the block loses its code frame and shows the picture at its own size,
    scaled down to the column. A parse error keeps the frame and puts

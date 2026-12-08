@@ -13,6 +13,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(process.env.MOE_JS || path.join(__dirname, '..', 'static', 'moe.js'), 'utf8');
+// copy.js loads before moe.js on the page and gives chat its copy button.
+const copySource = fs.readFileSync(path.join(__dirname, '..', 'static', 'copy.js'), 'utf8');
 const positionKey = 'moe-position:';
 
 class Node {
@@ -164,7 +166,8 @@ async function boot({ latest, saved, search = '', pointer }) {
   byID['moe-turns'].root = false; pane.appendChild(byID['moe-turns']);
   const doc = new Node('#document');
   Object.assign(doc, {
-    hidden: false, activeElement: null, documentElement: new Node('html'),
+    // A Document is not an Element: it has no matches().
+    hidden: false, activeElement: null, documentElement: new Node('html'), matches: undefined,
     getElementById: id => byID[id] || null,
     querySelector: () => null,
     createElement: tag => new Node(tag),
@@ -182,7 +185,9 @@ async function boot({ latest, saved, search = '', pointer }) {
   };
   if (pointer) ctx.matchMedia = query => ({ matches: pointer === 'fine' && query === '(hover: hover) and (pointer: fine)' });
   ctx.globalThis = ctx;
-  vm.runInNewContext(source, ctx);
+  vm.createContext(ctx);
+  vm.runInContext(copySource, ctx);
+  vm.runInContext(source, ctx);
   await settle();
   const turnIDs = () => byID['moe-turns'].children.map(n => n.dataset.turn);
   return {

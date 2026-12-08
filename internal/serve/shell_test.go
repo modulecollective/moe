@@ -421,7 +421,7 @@ func TestFirstPartyBytesStayInBudget(t *testing.T) {
 	}
 	s := sampleBoardServer(t)
 	page := size("static/style.css") + size("static/live.js") + len(getBody(t, s, "/"))
-	chat := page + size("static/moe.js") + size("static/moe.css")
+	chat := page + size("static/copy.js") + size("static/moe.js") + size("static/moe.css")
 	t.Logf("board page %d bytes, chat %d bytes", page, chat)
 	if page > 60<<10 {
 		t.Errorf("a page costs %d bytes, over 60 KB", page)
@@ -433,7 +433,7 @@ func TestFirstPartyBytesStayInBudget(t *testing.T) {
 		body := getBody(t, s, path)
 		for _, m := range regexp.MustCompile(`(?:src|href)="(/static/[^"]+)"`).FindAllStringSubmatch(body, -1) {
 			switch m[1] {
-			case "/static/style.css", "/static/live.js", "/static/moe.js", "/static/moe.css", "/static/favicon.svg", "/static/docket.js":
+			case "/static/style.css", "/static/live.js", "/static/copy.js", "/static/moe.js", "/static/moe.css", "/static/favicon.svg", "/static/docket.js":
 			default:
 				t.Errorf("%s requests %s", path, m[1])
 			}

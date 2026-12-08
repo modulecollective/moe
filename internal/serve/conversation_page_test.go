@@ -21,10 +21,14 @@ func TestConversationPageAndNavigationAreAvailableWithoutExecution(t *testing.T)
 		t.Fatalf("page: %d %s", response.Code, response.Body.String())
 	}
 	body := response.Body.String()
-	for _, want := range []string{`id="moe-message"`, `id="moe-earlier"`, `id="moe-primary"`, `href="/chat" aria-current="page"`, `id="moe-live"`, `id="moe-model"`, `href="/"`, `/static/moe.js`, `/static/moe.css`, `Message MoE`} {
+	for _, want := range []string{`id="moe-message"`, `id="moe-earlier"`, `id="moe-primary"`, `href="/chat" aria-current="page"`, `id="moe-live"`, `id="moe-model"`, `href="/"`, `/static/copy.js`, `/static/moe.js`, `/static/moe.css`, `Message MoE`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}
+	}
+	// moe.js builds its copy buttons with copy.js's moeCopy: it must run first.
+	if strings.Index(body, `/static/copy.js`) > strings.Index(body, `/static/moe.js`) {
+		t.Fatal("chat loads moe.js before copy.js")
 	}
 	if strings.Contains(body, "moe-navigation") || strings.Contains(body, "moe-board-link") || strings.Contains(body, "Enter to send") {
 		t.Fatal("conversation rendered its old navigation")
@@ -32,7 +36,7 @@ func TestConversationPageAndNavigationAreAvailableWithoutExecution(t *testing.T)
 	if response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("conversation page can be cached")
 	}
-	for _, path := range []string{"/static/moe.js", "/static/moe.css"} {
+	for _, path := range []string{"/static/copy.js", "/static/moe.js", "/static/moe.css"} {
 		response = httptest.NewRecorder()
 		s.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != 200 || response.Body.Len() == 0 {
@@ -173,11 +177,31 @@ func TestChatSheetLeavesShellIconButtonsAlone(t *testing.T) {
 	if r, ok := hasSelector(chat, ".moe-timeline .icon-btn"); !ok || !strings.Contains(r.Body, "1.9rem") {
 		t.Errorf("moe.css lost the chat buttons' 1.9rem size: %+v", r)
 	}
-	if _, ok := hasSelector(chat, ".icon-btn.done"); !ok {
-		t.Error("moe.css lost .icon-btn.done")
-	}
-	if r, ok := hasSelector(cssRules(t, "style.css"), ".nav-close"); !ok || !strings.Contains(r.Body, "display: none") {
+	shell := cssRules(t, "style.css")
+	if r, ok := hasSelector(shell, ".nav-close"); !ok || !strings.Contains(r.Body, "display: none") {
 		t.Errorf("style.css no longer hides .nav-close by default: %+v", r)
+	}
+}
+
+// The copy button's look lives in the shared sheet: live.js puts it on
+// code blocks on every page, and chat's sheet loads only on chat.
+func TestCopyButtonStylesAreShared(t *testing.T) {
+	shell := cssRules(t, "style.css")
+	for sel, want := range map[string]string{
+		".icon-btn.done":   "var(--live)",
+		".icon-btn.failed": "var(--warn)",
+		".code-copy":       "position: absolute",
+		".prose pre":       "position: relative",
+	} {
+		if r, ok := hasSelector(shell, sel); !ok || !strings.Contains(r.Body, want) {
+			t.Errorf("style.css %s lacks %q: %+v", sel, want, r)
+		}
+	}
+	chat := cssRules(t, "moe.css")
+	for _, sel := range []string{".code-copy", ".icon-btn.done"} {
+		if _, ok := hasSelector(chat, sel); ok {
+			t.Errorf("moe.css still declares %s; it belongs in style.css", sel)
+		}
 	}
 }
 

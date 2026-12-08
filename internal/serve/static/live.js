@@ -16,9 +16,11 @@
 // refresh render Recents at the longer cap. That one refresh swaps Recents although
 // the clicked link has focus, and focus moves to the first new row.
 //
-// Also here: loading diagram.js once a diagram block is on the page, the
-// theme toggle, the narrow-screen drawer, the rail, and the search dropdown. Without script every one of these degrades to a link, a
-// block nav or a plain GET form.
+// Also here: loading diagram.js once a diagram block is on the page and
+// copy.js once a code block is, the theme toggle, the narrow-screen drawer,
+// the rail, and the search dropdown. Without script every one of these
+// degrades to a link, a block nav or a plain GET form (a code block to no
+// copy button).
 (function (root) {
   'use strict';
 
@@ -247,17 +249,22 @@
     live.more(link);
   });
 
-  // Diagrams: diagram.js draws marked blocks, and loads once one appears.
-  let diagrams = false;
-  const wantDiagrams = () => {
-    if (diagrams || !doc.querySelector('pre[data-diagram]')) return;
-    diagrams = true;
-    const s = doc.createElement('script');
-    s.src = '/static/diagram.js';
-    doc.head.appendChild(s);
+  // Scripts a page needs only once a block of theirs is on it: diagram.js
+  // draws marked blocks, copy.js puts a copy button on each code block.
+  // A script the page already names (chat names copy.js) is not added again.
+  const onDemand = [{ sel: 'pre[data-diagram]', src: '/static/diagram.js' }, { sel: '.prose pre', src: '/static/copy.js' }];
+  const wantScripts = () => {
+    for (const want of onDemand) {
+      if (want.loaded || !doc.querySelector(want.sel)) continue;
+      want.loaded = true;
+      if (doc.querySelector('script[src="' + want.src + '"]')) continue;
+      const s = doc.createElement('script');
+      s.src = want.src;
+      doc.head.appendChild(s);
+    }
   };
-  new root.MutationObserver(wantDiagrams).observe(html, { childList: true, subtree: true });
-  wantDiagrams();
+  new root.MutationObserver(wantScripts).observe(html, { childList: true, subtree: true });
+  wantScripts();
 
   // Theme: the segmented Light / Dark control in the nav foot.
   function paintTheme() {

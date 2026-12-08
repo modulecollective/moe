@@ -14,14 +14,11 @@
 .moe-bubble > :last-child, .moe-markdown > :last-child { margin-bottom: 0; }
 .moe-bubble p { margin: .4rem 0; }
 .moe-plain { margin: 0; white-space: pre-wrap; font: inherit; }
-.moe-markdown pre { position: relative; overflow-x: auto; white-space: pre; }
-.code-copy { position: absolute; top: .3rem; right: .3rem; opacity: 0; }
-.moe-markdown pre:hover .code-copy, .code-copy:focus-visible { opacity: 1; }
+.moe-markdown pre { overflow-x: auto; white-space: pre; }
 .msg-actions { display: flex; gap: .15rem; margin-top: .35rem; opacity: 0; transition: opacity .12s; }
 .moe-entry:hover .msg-actions, .moe-entry:focus-within .msg-actions, .moe-entry.latest .msg-actions { opacity: 1; }
-@media (hover: none) { .msg-actions { opacity: 1; } .code-copy { opacity: 1; } }
+@media (hover: none) { .msg-actions { opacity: 1; } }
 .moe-timeline .icon-btn { width: 1.9rem; height: 1.9rem; }
-.icon-btn.done { color: var(--live); }
 .moe-tools { color: var(--muted); font-size: .85rem; margin: .4rem 0 1rem; }
 .moe-tools > summary { cursor: pointer; list-style: none; }
 .moe-tools > summary::before { content: '▸ '; }

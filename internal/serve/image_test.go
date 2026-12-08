@@ -202,13 +202,19 @@ func TestStaticCaching(t *testing.T) {
 		}
 	}
 	// The shell's live.js loads the diagram script when a marked block
-	// appears; no page names it up front, so a page without a diagram
-	// pays nothing for it.
-	if live := getBody(t, s, "/static/live.js"); !strings.Contains(live, "s.src = '/static/diagram.js'") || !strings.Contains(live, "pre[data-diagram]") {
-		t.Errorf("live.js does not load diagram.js for a marked block")
+	// appears, and the copy script when a code block does; no page but
+	// chat names either up front, so a page without one pays nothing.
+	live := getBody(t, s, "/static/live.js")
+	for _, want := range []string{"{ sel: 'pre[data-diagram]', src: '/static/diagram.js' }", "{ sel: '.prose pre', src: '/static/copy.js' }"} {
+		if !strings.Contains(live, want) {
+			t.Errorf("live.js does not load on demand: %s", want)
+		}
 	}
-	if rr := get(t, s, "/lore"); strings.Contains(rr.Body.String(), "diagram.js") {
-		t.Errorf("shell names diagram.js up front")
+	lore := get(t, s, "/lore").Body.String()
+	for _, script := range []string{"diagram.js", "copy.js"} {
+		if strings.Contains(lore, script) {
+			t.Errorf("shell names %s up front", script)
+		}
 	}
 }
 

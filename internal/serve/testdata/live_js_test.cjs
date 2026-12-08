@@ -1,8 +1,10 @@
-// live.js and the page composer's pure parts, on a hand-rolled DOM stub.
+// live.js, copy.js and the page composer's pure parts, on a hand-rolled DOM
+// stub.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const live = require('../static/live.js');
 const chat = require('../static/moe.js');
+const { createCopy } = require('../static/copy.js');
 
 // A minimal element: enough of the DOM for region swaps.
 class El {
@@ -332,3 +334,160 @@ test('patchBlocks keeps unchanged nodes and replaces changed ones', () => {
   assert.equal(r.deferred, true); assert.equal(target.moeBlocks[0].node, p1);
 });
 
+
+// copy.js's button, on a small DOM stub: elements with classes, attributes,
+// children and listeners; `.prose pre:not([data-diagram])` is the only
+// selector decorateCode asks for, and `.code-copy` / `code` the only ones
+// a block is asked for.
+class CEl {
+  constructor(tag, opts = {}) {
+    this.tagName = tag.toUpperCase(); this.children = []; this.parent = null; this.attrs = {};
+    this.listeners = {}; this.style = {}; this.text = opts.text || ''; this.classes = new Set(opts.classes || []);
+    this.prose = !!opts.prose; this.focused = 0; this.blurred = 0;
+    const self = this;
+    this.classList = {
+      add: (...c) => c.forEach(x => self.classes.add(x)),
+      remove: (...c) => c.forEach(x => self.classes.delete(x)),
+      contains: c => self.classes.has(c),
+    };
+    for (const c of opts.children || []) this.appendChild(c);
+  }
+  set className(v) { this.classes = new Set(String(v).split(/\s+/).filter(Boolean)); }
+  get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  hasAttribute(k) { return k in this.attrs; }
+  appendChild(c) { c.parent = this; this.children.push(c); return c; }
+  remove() { if (this.parent) { this.parent.children = this.parent.children.filter(c => c !== this); this.parent = null; } }
+  addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+  focus() { this.focused++; }
+  blur() { this.blurred++; }
+  inProse() { for (let n = this.parent; n; n = n.parent) if (n.prose) return true; return false; }
+  matches(sel) {
+    if (sel === '.prose pre:not([data-diagram])') return this.tagName === 'PRE' && !this.hasAttribute('data-diagram') && this.inProse();
+    if (sel === '.code-copy') return this.classes.has('code-copy');
+    if (sel === 'code') return this.tagName === 'CODE';
+    throw new Error('stub selector: ' + sel);
+  }
+  querySelectorAll(sel) {
+    const out = [];
+    const walk = n => { for (const c of n.children) { if (c.matches(sel)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+}
+
+// copyEnv is a page for createCopy: navigator as given, execCommand
+// recording the textarea it copied from and answering `copies`.
+function copyEnv({ clipboard, copies = true } = {}) {
+  const body = new CEl('body');
+  const log = { exec: [], timers: [] };
+  const doc = {
+    body, activeElement: body,
+    createElement: tag => {
+      const el = new CEl(tag);
+      if (tag === 'textarea') {
+        el.select = () => { log.selected = el.value; };
+        el.setSelectionRange = (a, b) => { log.range = [a, b]; };
+      }
+      return el;
+    },
+    execCommand(cmd) {
+      const area = body.children.find(c => c.tagName === 'TEXTAREA');
+      log.exec.push({ cmd, value: area && area.value, style: area && area.style.cssText });
+      return copies;
+    },
+  };
+  const env = { doc, navigator: clipboard === undefined ? {} : { clipboard }, setTimeout: (fn, ms) => log.timers.push({ fn, ms }) };
+  return { env, doc, body, log, copy: createCopy(env) };
+}
+
+test('copyText writes through the clipboard API when the page has one', async () => {
+  const written = [];
+  const { copy, body, log } = copyEnv({ clipboard: { writeText: async t => { written.push(t); } } });
+  assert.equal(await copy.copyText('echo hi'), true);
+  assert.deepEqual(written, ['echo hi']);
+  assert.equal(log.exec.length, 0, 'no fallback when writeText succeeds');
+  assert.equal(body.children.length, 0, 'no textarea left behind');
+});
+
+test('copyText falls back to a selected textarea where navigator.clipboard is undefined', async () => {
+  const { copy, body, log } = copyEnv();
+  assert.equal(await copy.copyText('make test'), true);
+  assert.deepEqual(log.exec.map(e => [e.cmd, e.value]), [['copy', 'make test']]);
+  assert.equal(log.selected, 'make test');
+  assert.deepEqual(log.range, [0, 'make test'.length]);
+  assert.match(log.exec[0].style, /font-size:16px/, 'iOS does not zoom onto the field');
+  assert.equal(body.children.length, 0, 'the textarea is removed');
+});
+
+test('copyText falls back when writeText rejects, and reports execCommand refusing', async () => {
+  const rejecting = { writeText: async () => { throw new Error('NotAllowedError'); } };
+  let { copy, log } = copyEnv({ clipboard: rejecting });
+  assert.equal(await copy.copyText('x'), true);
+  assert.equal(log.exec.length, 1, 'a rejected writeText falls through to execCommand');
+  ({ copy, log } = copyEnv({ copies: false }));
+  assert.equal(await copy.copyText('x'), false);
+});
+
+test('the fallback gives focus back to the element that held it', async () => {
+  const { copy, doc } = copyEnv();
+  const held = new CEl('button');
+  doc.activeElement = held;
+  await copy.copyText('x');
+  assert.equal(held.focused, 1);
+});
+
+test('decorateCode puts one button on each rendered code block, never a diagram', () => {
+  const code = new CEl('code', { text: 'go test ./...' });
+  const pre = new CEl('pre', { children: [code] });
+  const bare = new CEl('pre', { text: 'plain' });
+  const diagram = new CEl('pre', { text: 'graph TD' }); diagram.setAttribute('data-diagram', 'mermaid');
+  const outside = new CEl('pre', { text: 'not markdown' });
+  const article = new CEl('article', { prose: true, children: [pre, bare, diagram] });
+  const page = new CEl('main', { children: [article, outside] });
+  const before = [pre, bare].map(p => p.textContent);
+  const { copy } = copyEnv();
+  copy.decorateCode(page);
+  copy.decorateCode(page);
+  const buttons = p => p.children.filter(c => c.classes.has('code-copy'));
+  assert.equal(buttons(pre).length, 1, 'one button, even after a second pass');
+  assert.equal(buttons(bare).length, 1);
+  assert.equal(buttons(diagram).length, 0, 'a Mermaid block is drawn, not copied');
+  assert.equal(buttons(outside).length, 0, 'only rendered markdown (.prose) gets a button');
+  assert.deepEqual([pre, bare].map(p => p.textContent), before, 'the button adds no text: the comment rail anchors on it');
+  assert.equal(buttons(pre)[0].attrs['aria-label'], 'Copy code');
+  // A block passed in itself is decorated too (chat hands over added nodes).
+  const added = new CEl('pre', { text: 'added' }); article.appendChild(added);
+  copy.decorateCode(added);
+  assert.equal(buttons(added).length, 1);
+});
+
+test('a code button copies its code, marks the outcome, and lets go of focus after a pointer click', async () => {
+  const code = new CEl('code', { text: 'npm ci' });
+  const pre = new CEl('pre', { children: [code] });
+  new CEl('article', { prose: true, children: [pre] });
+  const { copy, log } = copyEnv();
+  copy.decorateCode(pre);
+  const b = pre.children[1];
+  await b.listeners.click[0]({ detail: 1 });
+  assert.equal(log.exec[0].value, 'npm ci', 'the code text, not the button');
+  assert.ok(b.classes.has('done'));
+  assert.equal(b.blurred, 1, 'a pointer click blurs: live.js skips a region holding focus');
+  assert.equal(log.timers[0].ms, 1200);
+  log.timers[0].fn();
+  assert.ok(!b.classes.has('done'));
+  await b.listeners.click[0]({ detail: 0 });
+  assert.equal(b.blurred, 1, 'keyboard activation keeps focus');
+});
+
+test('a failed copy marks the button failed and says so in its title', async () => {
+  const { copy, log } = copyEnv({ copies: false });
+  const b = copy.button(() => 'text', 'Copy message');
+  await b.listeners.click[0]({ detail: 1 });
+  assert.ok(b.classes.has('failed'));
+  assert.equal(b.title, 'Copy failed');
+  log.timers[0].fn();
+  assert.ok(!b.classes.has('failed'));
+  assert.equal(b.title, 'Copy message');
+});
