@@ -100,6 +100,17 @@ func cssRules(t *testing.T, name string) []cssRule {
 	return out
 }
 
+// cssDecls reads a rule body as property → value, whitespace collapsed.
+func cssDecls(body string) map[string]string {
+	out := map[string]string{}
+	for d := range strings.SplitSeq(body, ";") {
+		if k, v, ok := strings.Cut(d, ":"); ok {
+			out[strings.TrimSpace(k)] = strings.Join(strings.Fields(v), " ")
+		}
+	}
+	return out
+}
+
 func hasSelector(rules []cssRule, sel string) (cssRule, bool) {
 	for _, r := range rules {
 		for _, s := range r.Selectors {

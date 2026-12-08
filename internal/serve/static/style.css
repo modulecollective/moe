@@ -102,7 +102,7 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 .nav-search { position: relative; margin: .2rem 0 .4rem; }
 .nav-search .icon { position: absolute; left: .6rem; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .nav-search input {
-  width: 100%; font: inherit; color: var(--fg); background: var(--bg);
+  width: 100%; font-family: inherit; line-height: inherit; color: var(--fg); background: var(--bg);
   border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: .45rem .6rem .45rem 2rem;
 }
 .nav-search input:focus { outline: none; border-color: var(--accent); }
@@ -251,7 +251,7 @@ details.slot > summary::after { content: ""; width: .4rem; height: .4rem; border
 .slot-menu button { width: 100%; text-align: left; border: 0; background: transparent; font: inherit; color: var(--fg); padding: .5rem .6rem; border-radius: var(--r-sm); cursor: pointer; }
 .slot-menu button:hover { background: var(--hover); }
 .slot-text { display: grid; gap: .5rem; padding: .4rem; min-width: 16rem; }
-.slot-text input { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: .45rem .6rem; }
+.slot-text input { font-family: inherit; line-height: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: .45rem .6rem; }
 
 /* settings rows: name left, control right, helper beneath */
 .hub-settings { gap: .5rem 1rem; }
@@ -337,13 +337,17 @@ section { margin-top: 1.75rem; }
 /* ---- forms --------------------------------------------------------- */
 
 form.stack { display: grid; gap: 1rem; max-width: 40rem; }
+/* 16px or more: iOS zooms the page on focusing smaller text, and the zoom
+   fights the keyboard for the layout. No other rule sizes a text control. */
+input, textarea, select { font-size: max(1rem, 16px); }
+
 form.stack label { display: grid; gap: .35rem; font-weight: 600; font-size: .9rem; }
 form.stack .hint { font-weight: 400; color: var(--muted); font-size: .82rem; }
 .field, form.stack input[type=text], form.stack textarea, form.stack select, .input-reply textarea {
-  font: .95rem/1.5 var(--sans); color: var(--fg); background: var(--bg);
+  font-family: var(--sans); line-height: 1.5; color: var(--fg); background: var(--bg);
   border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: .55rem .7rem; width: 100%;
 }
-form.stack textarea { min-height: 14rem; resize: vertical; font-family: var(--mono); font-size: .88rem; }
+form.stack textarea { min-height: 14rem; resize: vertical; font-family: var(--mono); }
 .field:focus, form.stack input:focus, form.stack textarea:focus, .input-reply textarea:focus { outline: none; border-color: var(--accent); }
 form.stack button[type=submit] { justify-self: start; }
 .input-reply { display: grid; gap: .5rem; margin-top: .6rem; max-width: 40rem; flex-basis: 100%; }
@@ -432,7 +436,7 @@ form.stack button[type=submit] { justify-self: start; }
 .table-scroll { overflow-x: auto; }
 .usage-filter { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem .75rem; margin-bottom: 1rem; }
 .usage-filter label { display: grid; gap: .2rem; font-size: .8rem; color: var(--muted); }
-.usage-filter select, .usage-filter input { font: .9rem/1.4 var(--sans); color: var(--fg); background: var(--bg); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: .4rem .55rem; }
+.usage-filter select, .usage-filter input { font-family: var(--sans); line-height: 1.4; color: var(--fg); background: var(--bg); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: .4rem .55rem; }
 .usage-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
 .usage-table th, .usage-table td { padding: .45rem .7rem .45rem 0; border-bottom: 1px solid var(--hairline); text-align: left; white-space: nowrap; }
 .usage-table tbody tr:last-child td { border-bottom: 0; }

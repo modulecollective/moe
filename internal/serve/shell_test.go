@@ -448,19 +448,10 @@ func TestFirstPartyBytesStayInBudget(t *testing.T) {
 // carries it (scrollbar-width does not inherit), and no other rule in
 // either stylesheet sets its own.
 func TestScrollbarsAreThinAndTrackless(t *testing.T) {
-	decls := func(body string) map[string]string {
-		out := map[string]string{}
-		for d := range strings.SplitSeq(body, ";") {
-			if k, v, ok := strings.Cut(d, ":"); ok {
-				out[strings.TrimSpace(k)] = strings.Join(strings.Fields(v), " ")
-			}
-		}
-		return out
-	}
 	var star []map[string]string
 	for _, r := range cssScopes(t, "style.css")[""] {
 		if len(r.Selectors) == 1 && r.Selectors[0] == "*" {
-			star = append(star, decls(r.Body))
+			star = append(star, cssDecls(r.Body))
 		}
 	}
 	if len(star) != 1 {
@@ -482,10 +473,55 @@ func TestScrollbarsAreThinAndTrackless(t *testing.T) {
 				if len(r.Selectors) == 1 && r.Selectors[0] == "*" && scope == "" && name == "style.css" {
 					continue
 				}
-				d := decls(r.Body)
+				d := cssDecls(r.Body)
 				for _, p := range []string{"scrollbar-width", "scrollbar-color"} {
 					if v, ok := d[p]; ok {
 						t.Errorf("%s %q %v sets its own %s: %s", name, scope, r.Selectors, p, v)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Every text control renders at 16px or more, or iOS zooms the page when
+// it takes focus. One top-level rule in style.css carries the size, and
+// no other rule that targets a control sets font-size or the font
+// shorthand, which would beat the element selector and reset it.
+func TestTextControlsSizeFromOneRule(t *testing.T) {
+	var carriers []cssRule
+	for _, r := range cssScopes(t, "style.css")[""] {
+		if strings.Join(r.Selectors, ",") == "input,textarea,select" {
+			carriers = append(carriers, r)
+		}
+	}
+	if len(carriers) != 1 {
+		t.Errorf("want one top-level input, textarea, select rule in style.css, got %d", len(carriers))
+	} else if got := cssDecls(carriers[0].Body)["font-size"]; got != "max(1rem, 16px)" {
+		t.Errorf("carrier font-size = %q, want max(1rem, 16px)", got)
+	}
+	compound := regexp.MustCompile(`[ >+~]+`)
+	control := regexp.MustCompile(`^(input|textarea|select)([^-\w]|$)|\.field([^-\w]|$)`)
+	for _, name := range []string{"style.css", "moe.css", "rail.css", "canvas.css", "diff.css"} {
+		for scope, rules := range cssScopes(t, name) {
+			for _, r := range rules {
+				if name == "style.css" && scope == "" && strings.Join(r.Selectors, ",") == "input,textarea,select" {
+					continue
+				}
+				targets := false
+				for _, sel := range r.Selectors {
+					parts := compound.Split(sel, -1)
+					if control.MatchString(parts[len(parts)-1]) {
+						targets = true
+					}
+				}
+				if !targets {
+					continue
+				}
+				d := cssDecls(r.Body)
+				for _, p := range []string{"font-size", "font"} {
+					if v, ok := d[p]; ok {
+						t.Errorf("%s %q %v sizes a text control with %s: %s", name, scope, r.Selectors, p, v)
 					}
 				}
 			}

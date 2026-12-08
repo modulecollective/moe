@@ -46,7 +46,7 @@
 .moe-composer { flex-shrink: 0; padding: 0 0 max(.6rem, env(safe-area-inset-bottom)); background: var(--bg); }
 .moe-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 1.4rem; box-shadow: var(--shadow); padding: .4rem .45rem .4rem 1rem; }
 .moe-input-row { display: flex; align-items: flex-end; gap: .5rem; }
-.moe-input-row textarea { flex: 1; min-height: 2.2rem; max-height: 26dvh; padding: .45rem 0; border: 0; resize: none; background: transparent; color: var(--fg); font: inherit; font-size: 1rem; line-height: 1.45; outline: none; }
+.moe-input-row textarea { flex: 1; min-height: 2.2rem; max-height: 26dvh; padding: .45rem 0; border: 0; resize: none; background: transparent; color: var(--fg); font-family: inherit; line-height: 1.45; outline: none; }
 .moe-pending { font-size: .8rem; color: var(--muted); background: var(--hover); border-radius: var(--r-md); padding: .4rem .6rem; margin: .2rem .4rem .4rem 0; }
 .moe-pending summary { cursor: pointer; }
 .moe-pending pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 8rem; overflow: auto; color: var(--fg); }
