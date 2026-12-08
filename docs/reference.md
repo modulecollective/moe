@@ -181,8 +181,10 @@ written at, and an edited tracked file's text is copied there before the edit is
 reverted. `strays/` rides the turn commit, and the same gate reports each file
 under it on every turn of the run until the directory is empty. A follow-up
 moved from there to a new run's canvas path opens like any filing; anything else
-is moved to a writable path or deleted. Device nodes, symlinks and paths under
-`.claude` or `.codex` are the agent tools' own and are left alone.
+is moved to a writable path or deleted. Empty files, symlinks and paths under
+`.claude` or `.codex` are left alone: the agent tools' own files are among them,
+including the empty files the Claude sandbox leaves where it masks `.mcp.json`
+and similar names, and an empty file has no text to keep.
 
 Agents add, amend, merge and delete `lore/<slug>.md` entries in place, and the
 files ride the turn commit. An entry has a slug-shaped filename, frontmatter

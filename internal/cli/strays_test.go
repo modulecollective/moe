@@ -345,16 +345,22 @@ func TestReviewStagePathsLeaveNoStrays(t *testing.T) {
 }
 
 // TestToolDirtIsNotAStray: the agent tools' files (.claude and .codex
-// paths at any depth) and anything that is not a regular file stay
-// where they are; the turn closes clean with no strays/.
+// paths at any depth), anything that is not a regular file, and empty
+// files stay where they are; the turn closes clean with no strays/. The
+// empty mode-0444 .mcp.json and .gitconfig are what the Claude sandbox's
+// /dev/null masks leave on disk as the harness sees them, at the root
+// and in any directory a sandboxed command ran in.
 func TestToolDirtIsNotAStray(t *testing.T) {
 	root, md := filingDesignFixture(t)
 	filingFake(t, `
-mkdir -p "$root/.claude" "$root/sub/.claude/.cc-writes" "$root/.codex"
+mkdir -p "$root/.claude" "$root/sub/.claude/.cc-writes" "$root/.codex" "$root/projects/tele"
 printf 'x\n' > "$root/.claude/x"
 printf 'y\n' > "$root/sub/.claude/.cc-writes/y"
 printf 'z\n' > "$root/.codex/z"
 ln -s /nonexistent "$root/dangling-link"
+for f in "$root/.mcp.json" "$root/.gitconfig" "$root/projects/tele/.mcp.json"; do
+  : > "$f"; chmod 0444 "$f"
+done
 `, "")
 	code, out := runFilingDesign(t, md)
 	if code != 0 {

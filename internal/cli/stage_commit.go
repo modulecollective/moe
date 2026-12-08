@@ -183,9 +183,15 @@ func straysRel(projectID, runID string) string {
 // strays/ at the path it was written at. An untracked file is moved
 // there; a modified tracked file is copied, and dropStrayEdits reverts
 // the original once the turn has committed. A deleted file keeps
-// nothing, and dropStrayEdits restores it. Entries that are not regular
-// files (the sandbox's device nodes, a nested repository, a submodule, a
-// symlink) and paths with a .claude or .codex component are the agent
+// nothing, and dropStrayEdits restores it. An empty file keeps nothing
+// either and stays where it is: it has no text to lose, and the Claude
+// sandbox's masks are empty files to this process. The sandbox
+// bind-mounts /dev/null over files such as .mcp.json, .bashrc and
+// .gitconfig in any directory a command ran in; the agent sees a device
+// node, but the mount target it leaves on disk is a 0-byte regular
+// file, and the set of names changes between Claude Code versions.
+// Entries that are not regular files (a nested repository, a submodule,
+// a symlink) and paths with a .claude or .codex component are the agent
 // tools' own and are left alone. Anything the agent staged in the index
 // outside staged is unstaged, since the turn commit takes the whole
 // index.
@@ -219,7 +225,7 @@ func collectStrays(root string, md *run.Metadata, staged []string) ([]string, er
 		if err != nil {
 			return nil, fmt.Errorf("collect strays: %w", err)
 		}
-		if !info.Mode().IsRegular() {
+		if !info.Mode().IsRegular() || info.Size() == 0 {
 			continue
 		}
 		body, err := os.ReadFile(abs)
