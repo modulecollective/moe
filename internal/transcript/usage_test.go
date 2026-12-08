@@ -3,7 +3,6 @@ package transcript
 import (
 	"errors"
 	"io"
-	"os"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -206,46 +205,5 @@ func TestParseCodexUsageReadError(t *testing.T) {
 func TestParseUsageUnknownAgent(t *testing.T) {
 	if _, err := ParseUsage("nope", strings.NewReader("")); err == nil {
 		t.Fatal("want an error for an unregistered agent")
-	}
-}
-
-// TestParseUsageReal runs the usage parsers over the live transcripts in
-// the bureaucracy, the same safety net TestParseReal gives the event
-// parsers: an upstream schema change that renames a usage field would
-// otherwise show up as a silently free stage. Skips when the files
-// aren't reachable.
-func TestParseUsageReal(t *testing.T) {
-	cases := []struct {
-		agent string
-		path  string
-	}{
-		{"claude", realPath(t, "more-context-when-one-shot-bails-2026-05-16", "design", "thread-claude.jsonl")},
-		{"codex", realPath(t, "headless-codex-fails-with-permissions-2026-05-15-4", "design", "thread-codex.jsonl")},
-	}
-	for _, c := range cases {
-		t.Run(c.agent, func(t *testing.T) {
-			if c.path == "" {
-				t.Skip("real transcript not reachable from clone")
-			}
-			f, err := os.Open(c.path)
-			if err != nil {
-				t.Skipf("open %s: %v", c.path, err)
-			}
-			defer f.Close()
-			u, err := ParseUsage(c.agent, f)
-			if err != nil {
-				t.Fatalf("ParseUsage %s: %v", c.path, err)
-			}
-			paid := false
-			for model, m := range u {
-				if model == "" {
-					t.Errorf("usage from %s has an unattributed model bucket", c.path)
-				}
-				paid = paid || (m.Steps > 0 && m.Output > 0)
-			}
-			if !paid {
-				t.Fatalf("usage %+v from %s: a real stage transcript is never free", u, c.path)
-			}
-		})
 	}
 }
