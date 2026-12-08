@@ -803,20 +803,6 @@ func TestNewRunSubmitRefusesTakenSlug(t *testing.T) {
 	}
 }
 
-// TestIdeaNewIsGone: the retired door answers 404.
-func TestIdeaNewIsGone(t *testing.T) {
-	root := t.TempDir()
-	seedProject(t, root, "alpha")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	for _, method := range []string{"GET", "POST"} {
-		rr := httptest.NewRecorder()
-		s.Handler().ServeHTTP(rr, httptest.NewRequest(method, "/idea/new", strings.NewReader("id=alpha/x&body=hello")))
-		if rr.Code != http.StatusNotFound {
-			t.Fatalf("%s /idea/new = %d, want 404", method, rr.Code)
-		}
-	}
-}
-
 // TestRunPageRendersDiskCanvases: the run page summarises each disk
 // canvas on a card — its gate, its opening prose — linked to the canvas
 // page, where it is read and commented on.

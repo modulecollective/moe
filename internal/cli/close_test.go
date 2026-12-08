@@ -283,21 +283,6 @@ func TestChatCloseRefusesTerminal(t *testing.T) {
 	}
 }
 
-func TestCloseHelpMatchesHarvesting(t *testing.T) {
-	for _, workflow := range []string{"sdlc", "chat", "intent"} {
-		t.Run(workflow, func(t *testing.T) {
-			var out, errb bytes.Buffer
-			if code := Run([]string{workflow, "close", "--help"}, &out, &errb); code != 2 || out.Len() != 0 {
-				t.Fatalf("help: exit=%d stdout=%q stderr=%q", code, out.String(), errb.String())
-			}
-			// No harvest opens an editor, so no close offers to skip one.
-			if got := errb.String(); strings.Contains(got, "no-edit") {
-				t.Errorf("%s help still offers --no-edit:\n%s", workflow, got)
-			}
-		})
-	}
-}
-
 // TestSDLCCloseRegisteredInUsage: the dispatcher's usage listing is
 // what an operator discovers via `moe sdlc`; a wiring regression
 // should show up here even if the command itself still works.

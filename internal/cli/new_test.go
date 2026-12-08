@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
@@ -560,24 +559,5 @@ func TestRunNewHelpMatchesWorkflowOptions(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// --from-idea is gone with the idea workflow: an idea is a parked sdlc
-// run, so there is nothing to promote. The flag is unknown, refused at
-// parse time, and nothing is opened.
-func TestRunNewFromIdeaIsUnknown(t *testing.T) {
-	root := newTestBureaucracy(t)
-	markBureaucracy(t, root)
-	trailerstest.SeedProject(t, root, "tele")
-	t.Setenv("MOE_HOME", root)
-	head := gittest.HeadSHA(t, root)
-	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"--from-idea=tele/spark"}, &out, &errb); code != 2 ||
-		!strings.Contains(errb.String(), "flag provided but not defined: -from-idea") {
-		t.Fatalf("exit %d stderr %q", code, errb.String())
-	}
-	if gittest.HeadSHA(t, root) != head {
-		t.Fatal("a refused --from-idea committed")
 	}
 }

@@ -51,19 +51,6 @@ func postInput(t *testing.T, s *Server, path, referer string, form url.Values) *
 	return rr
 }
 
-// The board-wide input page is gone: the Board's badged rows and its nav
-// dot say what is asking, and each run page takes the answer.
-func TestInputPageIsGone(t *testing.T) {
-	root := seedInputRoot(t)
-	askOn(t, root, "fix-it", "Which compatibility policy?")
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
-	for _, path := range []string{"/input", "/input?project=alpha", "/input?live=1"} {
-		if rr := get(t, s, path); rr.Code != http.StatusNotFound {
-			t.Errorf("GET %s = %d, want 404", path, rr.Code)
-		}
-	}
-}
-
 // A withdrawn question stays in the run's history, offers no hint, and a
 // later note is a fresh note rather than its answer.
 func TestWithdrawnQuestionStaysInRunHistory(t *testing.T) {

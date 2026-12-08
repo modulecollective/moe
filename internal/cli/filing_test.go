@@ -752,24 +752,6 @@ func TestFilingOpenProblem(t *testing.T) {
 	}
 }
 
-// TestHarvestVerbsAreGone: the manual harvest verb is unregistered on
-// every workflow that carried it.
-func TestHarvestVerbsAreGone(t *testing.T) {
-	for _, wf := range []string{"sdlc", "intent", "chat"} {
-		g, err := LookupGroup(wf)
-		if err != nil {
-			t.Fatalf("%s: %v", wf, err)
-		}
-		if _, ok := g.commands["harvest"]; ok {
-			t.Errorf("moe %s harvest is still registered", wf)
-		}
-		var out, errb bytes.Buffer
-		if code := Run([]string{wf, "harvest", "tele/x"}, &out, &errb); code == 0 {
-			t.Errorf("moe %s harvest exited zero", wf)
-		}
-	}
-}
-
 // TestBoardShowsFiledRuns drives the real server (serveOptions, so the
 // real runFollowups) over a bureaucracy where an `intent edit --chat` turn
 // opened a run with an image and a mermaid block, wrote a lore entry

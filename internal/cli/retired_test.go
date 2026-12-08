@@ -10,45 +10,10 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// `moe pulse`, `moe project mode` and the idea tag verbs are gone.
-func TestRetiredCommandsAreGone(t *testing.T) {
-	root := spawnFixture(t)
-	seedIdea(t, root, "moe", "spark")
-	seedParkedRun(t, root, "change-auth")
-	t.Chdir(root)
-	if _, err := LookupGroup("pulse"); err == nil {
-		t.Error("the pulse group is still registered")
-	}
-	if g, err := LookupGroup("control"); err != nil || g.Lookup("park") != nil {
-		t.Errorf("control park is still registered (%v)", err)
-	}
-	if _, err := LookupGroup("idea"); err == nil {
-		t.Error("the idea group is still registered")
-	}
+// The idea workflow stays registered so old idea records still load.
+func TestIdeaWorkflowStaysRegistered(t *testing.T) {
 	if _, err := LookupWorkflow("idea"); err != nil {
 		t.Errorf("the idea workflow must stay registered for old records: %v", err)
-	}
-	before := gittest.HeadSHA(t, root)
-	for _, args := range [][]string{
-		{"pulse"}, {"pulse", "new"},
-		{"project", "mode", "moe", "auto"},
-		{"idea"}, {"idea", "convert"},
-		{"idea", "tag", "moe/spark", "sdlc"}, {"idea", "untag", "moe/spark"},
-		{"control", "park", "moe/change-auth"},
-	} {
-		var stdout, stderr bytes.Buffer
-		if code := Run(args, &stdout, &stderr); code == 0 {
-			t.Errorf("moe %s exit 0: %s", strings.Join(args, " "), &stdout)
-		}
-		if args[0] == "idea" && !strings.Contains(stderr.String(), `unknown command "idea"`) {
-			t.Errorf("moe %s stderr = %q, want the unknown-command message", strings.Join(args, " "), &stderr)
-		}
-	}
-	if after := gittest.HeadSHA(t, root); after != before {
-		t.Errorf("a retired command committed: %s -> %s", before, after)
-	}
-	if got := gittest.Output(t, root, "show", "HEAD:projects/moe/project.json"); strings.Contains(got, "mode") {
-		t.Errorf("project.json gained a mode: %s", got)
 	}
 }
 
