@@ -83,7 +83,7 @@ MoE's memory improves through a few explicit channels:
 
 - Followups are out-of-scope work noticed during a run. An agent writes each
   one as a new run's design canvas under any project's `runs/`, and MoE opens
-  it as a parked run in the Backlog when the turn succeeds; see [New runs and
+  it as a parked run in the Backlog when the turn commits; see [New runs and
   lore from a turn](reference.md#new-runs-and-lore-from-a-turn). [Chores,
   reviews and a red branch](workflows.md#chores-reviews-and-a-red-branch)
   covers prerequisites.

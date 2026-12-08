@@ -176,9 +176,9 @@ Design starts with Problem, Decision, Scope, Verification and Open questions
 headings, plus a fenced JSON gate initially `blocked`. The headings guide
 authorship; readiness requires an explicit `ready` judgment. Every admitted
 design entry resets the first gate to `blocked` while preserving existing prose,
-including promoted, baked and reopened seeds. Seeding/reset alone never counts
-as a work turn. A blocked, missing or malformed gate parks automatic progression
-at design, including recovery overrides; resume with `moe sdlc design`. Old
+including baked and reopened seeds. Seeding/reset alone never counts as a work
+turn. A blocked, missing or malformed gate parks automatic progression at
+design, including recovery overrides; resume with `moe sdlc design`. Old
 gate-less unfinished designs need a design pass too. A ready verdict still needs
 the ordinary work-turn and advance/successor evidence; explicit stage verbs
 retain their gate bypass and prior-canvas checks.
@@ -726,8 +726,8 @@ that turn writes. A failed turn leaves the input unread for the next attempt.
 Input is one concept on the web and the CLI. A run that asks you something is
 **Waiting for input** on the Board. Waiting runs come first wherever active
 runs are listed newest first: among the Board's undocketed runs, in a project
-page's Active section and in `moe dash`. A docket entry keeps its position. The
-web side nav's **Board** entry carries a dot while any run is waiting. You
+page's Active section and in `moe run list`. A docket entry keeps its position.
+The web side nav's **Board** entry carries a dot while any run is waiting. You
 answer on the run page: it shows the newest few entries and any open question,
 each **Unread** or **Read at** the stage whose turn took it, with older input
 behind **Show earlier**, and has one input box; when the run is waiting for

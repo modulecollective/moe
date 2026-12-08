@@ -36,12 +36,11 @@ Open a run for the change and write its brief:
 moe sdlc new --seed my-project/add-batch-support
 ```
 
-The brief becomes the design canvas, and MoE offers to start the design
-stage, where the agent turns your note into a plan you can review. When it
-ends, MoE asks what to do next.
-Type `!!` to have the run build, review and ship without you. Type `!` to run
-just the next stage and stop there for a look. The full set of answers is in
-[docs/workflows.md](docs/workflows.md#sdlc).
+The brief becomes the design canvas, and MoE offers to start the design stage,
+where the agent turns your note into a plan you can review. When it ends, MoE
+asks what to do next. Type `!!` to have the run build, review and ship without
+you. Type `!` to run just the next stage and stop there for a look. The full
+set of answers is in [docs/workflows.md](docs/workflows.md#sdlc).
 
 ## Leaving It Running
 
@@ -51,20 +50,19 @@ overhead becomes the default path. What still costs is coordination: opening
 work, handing context forward, checking progress, writing down the lessons
 that should shape the next run. So coordination is what MoE automates.
 
-To leave work for later, park a run with its brief and put it on the
-docket.
+To leave work for later, park a run with its brief and put it on the docket.
 
 ```sh
 moe sdlc new --seed --park my-project/improve-import-errors
 moe docket add my-project/improve-import-errors
 ```
 
-Run `moe serve --dynamic` to arm the heartbeat. Every few minutes it checks
-the docket and can start the entry at its top, carrying the run through its
-stages from design, subject to the run's gates. Plain
-`moe serve` opens the web UI with the heartbeat unarmed. See [The
-docket](docs/workflows.md#docket) for order and holds, and [The
-heartbeat](docs/workflows.md#the-heartbeat) for timing and pause.
+Run `moe serve --dynamic` to arm the heartbeat. Every few minutes it checks the
+docket and can start the entry at its top, carrying the run through its stages
+from design, subject to the run's gates. Plain `moe serve` opens the web UI
+with the heartbeat unarmed. See [The docket](docs/workflows.md#docket) for
+order and holds, and [The heartbeat](docs/workflows.md#the-heartbeat) for
+timing and pause.
 
 That is where the economics turn. Shape a few runs during the day, put the
 ones you want done on the docket in the order you want them, and step away.
