@@ -52,7 +52,10 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 // worktree, so only it is serialized; the reconcile walk takes its own
 // lock per transition (see reconcilePushedRuns), and the final push is
 // outside every window because a push writes no worktree state and no
-// local ref — serve's pusher already races it today.
+// local ref. Serve's pusher sees sync's bump commit ahead of origin and
+// may publish it first; whichever push reaches origin second is refused
+// and retried once by sync.PushOverLocalRival, which prints the reason
+// and lands as "Everything up-to-date".
 //
 // What that gives up: two `moe sync` invocations racing can now fail
 // each other, and the loser fails in its *pull* at least as often as
@@ -89,7 +92,10 @@ func doSync(root string, stdout, stderr io.Writer) error {
 	if !sync.HasUpstream(root) {
 		pushArgs = []string{"push", "--recurse-submodules=on-demand", "-u", "origin", "HEAD"}
 	}
-	if err := git.Stream(root, stdout, stderr, pushArgs...); err != nil {
+	push := func() error { return git.Stream(root, stdout, stderr, pushArgs...) }
+	if err := sync.PushOverLocalRival(context.Background(), root, push, func(tip string) {
+		moePrintf(stdout, "moe sync: origin moved to %s during the push (another local push, usually moe serve) — retrying\n", git.ShortSHA(tip))
+	}); err != nil {
 		return fmt.Errorf("git push: %w", err)
 	}
 	return nil

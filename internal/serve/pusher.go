@@ -28,12 +28,16 @@ import (
 //   - **Outside the repo lock.** `git push` writes no worktree state and
 //     no local branch ref — only refs/remotes/origin/main, which nothing
 //     under the lock writes except a pull. Taking the lock would
-//     reintroduce exactly the stall this removes. The one concurrent
-//     case is an auto-pull's rebase: the pusher either pushes a tip
+//     reintroduce exactly the stall this removes. Two concurrent cases
+//     remain. An auto-pull's rebase: the pusher either pushes a tip
 //     origin already has (no-op) or one origin has moved past
 //     (non-fast-forward rejection, logged, retried after the rebase
-//     lands). Neither corrupts anything, which is why the ahead-count is
-//     re-read every tick rather than latched.
+//     lands). And `moe sync`'s own push of the same commits: whichever
+//     reaches origin second is refused, sees origin now at a commit
+//     local main contains, and retries once (sync.PushOverLocalRival),
+//     so neither side logs a failure. Nothing here corrupts anything,
+//     which is why the ahead-count is re-read every tick rather than
+//     latched.
 
 // pushInterval is the drain cadence. Baked, not configurable: a quiet
 // tick is one `rev-list --count` against local refs, ~2 ms, so the

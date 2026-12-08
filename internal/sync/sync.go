@@ -721,17 +721,131 @@ func Unpushed(root string) (int, error) {
 // ctx bounds the push. Nobody is watching this one — a transport that
 // black-holes would otherwise wedge the pusher's whole loop silently,
 // since a hang never returns the error the back-off is keyed on.
+//
+// A push that loses the race to `moe sync` publishing the same history
+// is retried once (PushOverLocalRival), so it lands as a quiet success
+// rather than a failure that starts the back-off.
 func PushMain(ctx context.Context, root string) error {
-	out, err := git.CombinedContext(ctx, root, "push")
-	if err == nil {
-		return nil
+	return PushOverLocalRival(ctx, root, func() error {
+		out, err := git.CombinedContext(ctx, root, "push")
+		if err == nil {
+			return nil
+		}
+		// A killed push prints nothing, and a bare "()" reads like git had
+		// something to say and we lost it.
+		if out == "" {
+			return fmt.Errorf("git push: %w", err)
+		}
+		return fmt.Errorf("git push: %w (%s)", err, out)
+	}, nil)
+}
+
+// rivalProbeTimeout bounds PushOverLocalRival's ls-remote. Baked, not
+// configurable: a probe that cannot answer in this long means the
+// transport is the problem, and the original push error says so.
+const rivalProbeTimeout = 20 * time.Second
+
+// PushOverLocalRival runs push, a push of the bureaucracy root's
+// checked-out branch to its upstream, and runs it exactly once more
+// when it failed because origin moved during the push to a commit local
+// main already contains.
+//
+// That is the shape two local pushes of the same history leave:
+// `moe sync` commits a pointer bump, serve's pusher sees main ahead and
+// pushes it, and sync's own push reaches origin second. Both asked
+// origin to move main from the same old tip; the winner's lands and the
+// loser's is refused by the server's compare-and-swap ("cannot lock
+// ref … is at X but expected Y"), with nothing left to publish.
+//
+// The rule reads refs, never git's wording, which differs between
+// GitHub and plain git. A retry needs all of:
+//
+//   - an upstream with a resolvable tracking ref before the push (its
+//     value is `before`); a first `-u` push has no rival to lose to;
+//   - origin's tip for the upstream branch, asked with a bounded
+//     ls-remote, answered;
+//   - that tip differs from `before`, so origin moved under this push —
+//     an auth failure, a dropped network, a declining hook or branch
+//     protection leave origin where it was and fail once, as before;
+//   - that tip is HEAD or an ancestor of HEAD, judged locally, so the
+//     retry is a no-op or a plain fast-forward. Another machine's
+//     divergent push names a commit local main lacks (often one this
+//     repo has never seen) and fails once, for `moe sync` to pull.
+//
+// The retry re-runs push rather than declaring success from the tip:
+// sync's push recurses into submodules and the pusher's does not, so
+// only git can say the whole push is done. Its result is the result.
+// retrying, when non-nil, is told the tip just before the retry.
+func PushOverLocalRival(ctx context.Context, root string, push func() error, retrying func(tip string)) error {
+	up, tracked := readUpstream(root)
+	err := push()
+	if err == nil || !tracked {
+		return err
 	}
-	// A killed push prints nothing, and a bare "()" reads like git had
-	// something to say and we lost it.
-	if out == "" {
-		return fmt.Errorf("git push: %w", err)
+	tip, answered := remoteTip(ctx, root, up)
+	if !answered || tip == "" || tip == up.before {
+		return err
 	}
-	return fmt.Errorf("git push: %w (%s)", err, out)
+	if !git.Probe(root, "merge-base", "--is-ancestor", tip, "HEAD") {
+		return err
+	}
+	if retrying != nil {
+		retrying(tip)
+	}
+	return push()
+}
+
+// upstreamTarget names where a plain push of the checked-out branch
+// goes: the remote and its branch ref, and the local tracking ref's
+// commit before the push.
+type upstreamTarget struct {
+	remote, ref, before string
+}
+
+// readUpstream resolves the checked-out branch's upstream. False for
+// a detached HEAD, no upstream, or a tracking ref that doesn't resolve —
+// every case where there is no `before` to compare origin against.
+func readUpstream(root string) (upstreamTarget, bool) {
+	branch, err := git.Output(root, "symbolic-ref", "-q", "HEAD")
+	if err != nil {
+		return upstreamTarget{}, false
+	}
+	out, err := git.Output(root, "for-each-ref",
+		"--format=%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)",
+		strings.TrimSpace(branch))
+	if err != nil {
+		return upstreamTarget{}, false
+	}
+	fields := strings.Split(strings.TrimSpace(out), "\x00")
+	if len(fields) != 3 || fields[0] == "" || fields[1] == "" || fields[2] == "" {
+		return upstreamTarget{}, false
+	}
+	before, err := git.ResolveCommit(root, fields[0])
+	if err != nil {
+		return upstreamTarget{}, false
+	}
+	return upstreamTarget{remote: fields[1], ref: fields[2], before: before}, true
+}
+
+// remoteTip asks the upstream remote where its branch is now, under
+// rivalProbeTimeout. ("", true) is an answer: the branch is gone.
+// Any failure to answer is (_, false).
+func remoteTip(ctx context.Context, root string, up upstreamTarget) (string, bool) {
+	ctx, cancel := context.WithTimeout(ctx, rivalProbeTimeout)
+	defer cancel()
+	out, err := git.OutputContext(ctx, root, "ls-remote", "--", up.remote, up.ref)
+	if err != nil {
+		return "", false
+	}
+	// ls-remote patterns match on trailing path components, so take
+	// only the line naming the ref exactly.
+	for line := range strings.SplitSeq(out, "\n") {
+		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if ok && ref == up.ref {
+			return sha, true
+		}
+	}
+	return "", true
 }
 
 // DeleteRemoteBranch asks GitHub to drop refs/heads/<branch> from

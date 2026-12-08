@@ -7,8 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
@@ -622,6 +625,66 @@ func TestDoSyncAheadOnlyPushes(t *testing.T) {
 	}
 	if got := f.originHead(); got != local {
 		t.Fatalf("origin didn't receive push: want %s, got %s", local, got)
+	}
+}
+
+// TestDoSyncRetriesWhenServePublishedItsBumpFirst is the reported
+// failure end to end: sync commits a pointer bump, and while its push
+// is in flight serve's pusher (PushMain, from the same repo) publishes
+// the same commit. Sync's push is refused by origin's compare-and-swap;
+// sync says why, retries once, and succeeds with origin at its HEAD.
+func TestDoSyncRetriesWhenServePublishedItsBumpFirst(t *testing.T) {
+	f := newSyncFixture(t)
+	f.addProjectSubmodule("proj", "main")
+	f.initBureaucracyOrigin()
+	toSHA := f.advanceOrigin("proj", "main", "merged upstream\n")
+	gate := gittest.HoldFirstPush(t, f.origin, false)
+
+	var syncPushes atomic.Int32
+	prev := git.Hook
+	git.Hook = func(dir string, args []string, _ time.Duration, _ error) {
+		if dir == f.root && len(args) > 0 && args[0] == "push" && slices.Contains(args, "--recurse-submodules=on-demand") {
+			syncPushes.Add(1)
+		}
+	}
+	t.Cleanup(func() { git.Hook = prev })
+
+	var stdout, stderr bytes.Buffer
+	done := make(chan error, 1)
+	go func() { done <- doSync(f.root, &stdout, &stderr) }()
+	gate.WaitHeld()
+	// The rival is the pusher's own call, so its retry rule runs too: it
+	// lands first and has nothing to retry.
+	if err := sync.PushMain(t.Context(), f.root); err != nil {
+		t.Fatalf("rival PushMain: %v", err)
+	}
+	gate.Release()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(60 * time.Second):
+		t.Fatal("doSync did not return within 60s of release")
+	}
+
+	if err != nil {
+		t.Fatalf("doSync: %v\nstdout=%s\nstderr=%s", err, stdout.String(), stderr.String())
+	}
+	head := f.bureaucracyHead()
+	if got := f.gitlink("projects/proj/src"); got != toSHA {
+		t.Fatalf("sync did not bump the pointer: gitlink %s, want %s", got, toSHA)
+	}
+	if got := f.originHead(); got != head {
+		t.Fatalf("origin main = %s, want HEAD %s", got, head)
+	}
+	if got := gittest.Output(t, f.root, "rev-parse", "refs/remotes/origin/main"); got != head {
+		t.Fatalf("tracking ref = %s, want HEAD %s", got, head)
+	}
+	if got := syncPushes.Load(); got != 2 {
+		t.Fatalf("sync push attempts = %d, want 2 (refused, then retried)\nstderr=%s", got, stderr.String())
+	}
+	want := "moe sync: origin moved to " + git.ShortSHA(head) + " during the push (another local push, usually moe serve) — retrying\n"
+	if !strings.Contains(stdout.String(), want) {
+		t.Fatalf("stdout missing the retry line %q:\n%s", want, stdout.String())
 	}
 }
 
