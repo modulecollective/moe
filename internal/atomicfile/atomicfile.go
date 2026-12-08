@@ -4,6 +4,7 @@
 package atomicfile
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -51,4 +52,14 @@ func Write(path string, body []byte, perm os.FileMode) (err error) {
 		return err
 	}
 	return rename(tmp, path)
+}
+
+// WriteJSON publishes v as two-space-indented JSON with a trailing newline,
+// mode 0o644.
+func WriteJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return Write(path, append(b, '\n'), 0o644)
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/git/gittest"
 )
 
@@ -406,7 +407,7 @@ func TestRetiredRootAndModeStayHarmless(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, Dir("alpha"), "project.json"), []byte(`{"id":"alpha","mode":"paused","remote":"git@example.com:a.git"}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeJSON(filepath.Join(root, "projects", "_cabinet", "project.json"), &Metadata{ID: "_cabinet"}); err != nil {
+	if err := atomicfile.WriteJSON(filepath.Join(root, "projects", "_cabinet", "project.json"), &Metadata{ID: "_cabinet"}); err != nil {
 		t.Fatal(err)
 	}
 	md, err := Load(root, "alpha")

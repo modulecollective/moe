@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/conversation/checkpoint"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/journal"
@@ -516,7 +517,7 @@ func Save(root string, md *Metadata) error {
 		return err
 	}
 	path := filepath.Join(root, Dir(md.Project, md.ID), "run.json")
-	return writeJSON(path, md)
+	return atomicfile.WriteJSON(path, md)
 }
 
 // DocDir returns the path (relative to the bureaucracy root) where a
@@ -1735,18 +1736,6 @@ func WorkingTreeDirty(root string) (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-func writeJSON(path string, v any) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
-	return os.WriteFile(path, b, 0o644)
 }
 
 // CIRepairAttempt is the durable journal claim made before a PR repair starts.

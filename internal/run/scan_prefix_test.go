@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/modulecollective/moe/internal/atomicfile"
 )
 
 func TestScanPrefixPrunesReads(t *testing.T) {
@@ -149,7 +151,7 @@ func TestScanPrefixFreshMetadata(t *testing.T) {
 		// Both pairs have equal byte lengths; no sleeps or stat changes needed.
 		for _, pair := range [][2]string{{"sdlc", StatusClosed}, {"idea", StatusMerged}} {
 			md.Workflow, md.Status = pair[0], pair[1]
-			if err := writeJSON(filepath.Join(root, Dir(md.Project, md.ID), "run.json"), md); err != nil {
+			if err := atomicfile.WriteJSON(filepath.Join(root, Dir(md.Project, md.ID), "run.json"), md); err != nil {
 				t.Fatal(err)
 			}
 			got, err := ScanPrefix(root, "p/")

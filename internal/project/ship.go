@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/git"
 )
 
@@ -107,7 +108,7 @@ func SetShip(root, id string, ship ShipMode) error {
 		md.Ship = string(ship)
 	}
 	rel := filepath.Join(Dir(id), "project.json")
-	if err := writeJSON(filepath.Join(root, rel), md); err != nil {
+	if err := atomicfile.WriteJSON(filepath.Join(root, rel), md); err != nil {
 		return err
 	}
 	if err := git.Run(root, "add", rel); err != nil {

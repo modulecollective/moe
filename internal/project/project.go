@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/refusal"
 )
@@ -112,7 +113,7 @@ func Register(root, url string, opts Options) (*Metadata, error) {
 		Created:       now().Local().Format("2006-01-02"),
 	}
 
-	if err := writeJSON(filepath.Join(root, projectJSONPath), md); err != nil {
+	if err := atomicfile.WriteJSON(filepath.Join(root, projectJSONPath), md); err != nil {
 		return nil, err
 	}
 
@@ -309,16 +310,4 @@ func Unregister(root, id string) error {
 		return fmt.Errorf("project: git commit: %w", err)
 	}
 	return nil
-}
-
-func writeJSON(path string, v any) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
-	return os.WriteFile(path, b, 0o644)
 }
