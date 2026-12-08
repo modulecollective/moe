@@ -142,7 +142,7 @@ func TestReviewBootstrapRespectsOperatorHistory(t *testing.T) {
 
 func TestReviewBootstrapLegacyOwners(t *testing.T) {
 	const base = "seed-digital-twin"
-	for _, scenario := range []string{"idea", "promoted", "partial promotion", "queued partial promotion", "removed partial promotion", "pushed", "queued", "undocketed", "unrecorded docket history", "ambiguous", "missing history", "unrelated"} {
+	for _, scenario := range []string{"idea", "pushed", "queued", "undocketed", "unrecorded docket history", "ambiguous", "missing history", "unrelated"} {
 		t.Run(scenario, func(t *testing.T) {
 			root, md := reviewFixture(t)
 			docketRuns(t, root, "moe/work")
@@ -170,22 +170,6 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 					t.Fatal(err)
 				}
 				switch scenario {
-				case "promoted":
-					owner = legacyPromote(t, root, "moe", base)
-				case "partial promotion", "queued partial promotion", "removed partial promotion":
-					if scenario != "partial promotion" {
-						line := "moe/" + base + ""
-						docketRuns(t, root, line, "moe/work")
-						if scenario == "queued partial promotion" {
-							want = line + "\n" + want
-						} else {
-							reviewChoreCommand(t, "docket", "rm", "moe/"+base)
-						}
-					}
-					owner = base + "-2026-12-02-2026-12-03-2"
-					if _, err := run.New(root, "moe", run.Options{ID: owner, Workflow: sdlcWorkflow, Trailers: trailers.Block{Idea: base}}); err != nil {
-						t.Fatal(err)
-					}
 				case "pushed":
 					setRunStatus(t, root, "moe", base, run.StatusPushed)
 				case "queued":
@@ -225,7 +209,7 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 				if !strings.Contains(out.String(), "which the machine does not ride") {
 					t.Fatal(out.String())
 				}
-			case "queued", "undocketed", "queued partial promotion", "removed partial promotion":
+			case "queued", "undocketed":
 			default:
 				want += "moe/" + owner + "\n"
 			}
@@ -233,7 +217,7 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 			if scenario != "unrelated" && gittest.Output(t, root, "log", "--format=%H", "--grep=^MoE-Kind: open$") != before {
 				t.Fatal("adoption created an open record")
 			}
-			if scenario == "idea" || scenario == "promoted" || scenario == "pushed" {
+			if scenario == "idea" || scenario == "pushed" {
 				doc := "design"
 				if scenario == "idea" {
 					doc = "idea"
@@ -246,40 +230,6 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 			applyReviewChores(root, md, io.Discard)
 			expectReviewDocket(t, root, want)
 		})
-	}
-}
-
-func TestReviewDocketRemovalSurvivesPromotion(t *testing.T) {
-	root, md := reviewFixture(t)
-	const slug = chore.SeedDigitalTwin
-	const key = "moe/" + slug
-	seedIdea(t, root, "moe", slug)
-	commitReview(t, root, md, `{"status":"ready"}`)
-	// The idea was docketed and taken off before ideas became runs; an
-	// open idea can no longer be docketed, so the history is written as
-	// the docket verbs wrote it.
-	gittest.WriteAndCommit(t, root, docket.FileName, key+"\n", "Add "+key+" to the docket\n\n"+trailers.Block{DocketAdded: []string{key}}.String())
-	gittest.WriteAndCommit(t, root, docket.FileName, "", "Remove "+key+" from the docket\n\n"+trailers.Block{DocketRemoved: []string{key}}.String())
-	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: "+key)
-
-	checkRetry := func() {
-		t.Helper()
-		head := gittest.HeadSHA(t, root)
-		applyReviewChores(root, md, io.Discard)
-		expectReviewDocket(t, root, "")
-		if gittest.HeadSHA(t, root) != head {
-			t.Fatal("retry after a recorded removal wrote a commit")
-		}
-	}
-	checkRetry()
-	legacyPromote(t, root, "moe", slug)
-	idx, err := run.BuildJournalIndex(root)
-	if err != nil || idx.PromotedTo[key] == "" || idx.DocketEvents[key] != trailers.DocketRemoved {
-		t.Fatalf("missing promotion or removal receipt: %v, %v", idx, err)
-	}
-	checkRetry()
-	if _, err := os.Stat(filepath.Join(root, chore.Dir("moe", slug))); !os.IsNotExist(err) {
-		t.Fatalf("retry installed the default: %v", err)
 	}
 }
 

@@ -12,14 +12,13 @@ import (
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
-// TestFindChainedDescendantsEmptyOnZeroLineage: a slug nobody promoted
-// or reopened from yields no descendants. The literal-slug contract
+// TestFindChainedDescendantsEmptyOnZeroLineage: a slug nobody reopened
+// from yields no descendants. The literal-slug contract
 // still wins downstream, but at this layer "nothing in the journal
 // claims me as an ancestor" must surface as a clean empty result.
 func TestFindChainedDescendantsEmptyOnZeroLineage(t *testing.T) {
 	idx := &run.JournalIndex{
 		LastActivity: map[string]time.Time{},
-		PromotedTo:   map[string]string{},
 		ReopenedFrom: map[string]string{},
 		PRURL:        map[string]string{},
 		WorkTurnTime: map[run.WorkTurnKey]time.Time{},
@@ -30,11 +29,11 @@ func TestFindChainedDescendantsEmptyOnZeroLineage(t *testing.T) {
 	}
 }
 
-// TestFindChainedDescendantsPromoteThenReopen: the design's worked
-// example — typed slug `foo` was promoted to `foo-2026-05-14`, which
-// terminated and was reopened as `foo-2026-05-14-2`. The walker
-// reports both descendants, most-recent first.
-func TestFindChainedDescendantsPromoteThenReopen(t *testing.T) {
+// TestFindChainedDescendantsReopenThenReopen: typed slug `foo` was
+// reopened as `foo-2026-05-14`, which terminated and was reopened as
+// `foo-2026-05-14-2`. The walker reports both descendants, most-recent
+// first.
+func TestFindChainedDescendantsReopenThenReopen(t *testing.T) {
 	now := time.Now().UTC()
 	idx := &run.JournalIndex{
 		LastActivity: map[string]time.Time{
@@ -42,11 +41,9 @@ func TestFindChainedDescendantsPromoteThenReopen(t *testing.T) {
 			"tele/foo-2026-05-14":   now.Add(-24 * time.Hour),
 			"tele/foo-2026-05-14-2": now.Add(-1 * time.Hour),
 		},
-		PromotedTo: map[string]string{
-			"tele/foo": "tele/foo-2026-05-14",
-		},
 		// Key qualified "<project>/<new-slug>"; value stays a bare slug.
 		ReopenedFrom: map[string]string{
+			"tele/foo-2026-05-14":   "foo",
 			"tele/foo-2026-05-14-2": "foo-2026-05-14",
 		},
 	}
@@ -59,22 +56,6 @@ func TestFindChainedDescendantsPromoteThenReopen(t *testing.T) {
 	}
 	if got[1].slug != "foo-2026-05-14" {
 		t.Errorf("least-recent last: got[1]=%q, want foo-2026-05-14", got[1].slug)
-	}
-}
-
-// TestFindChainedDescendantsDropsCrossProjectPromote: a future cross-
-// project promote (none today, but the trailer carries the project
-// field for a reason) must not surface as a same-project descendant.
-func TestFindChainedDescendantsDropsCrossProjectPromote(t *testing.T) {
-	idx := &run.JournalIndex{
-		LastActivity: map[string]time.Time{},
-		PromotedTo: map[string]string{
-			"tele/foo": "other-project/foo-2026-05-14",
-		},
-	}
-	got := findChainedDescendants(idx, "tele", "foo")
-	if len(got) != 0 {
-		t.Fatalf("expected no descendants from cross-project promote, got %+v", got)
 	}
 }
 
@@ -99,9 +80,9 @@ func TestFindChainedDescendantsDropsCrossProjectReopen(t *testing.T) {
 	}
 }
 
-// TestSplitPromotedToShape pins the parser: the only writer today
-// emits `<project>/<id>`; anything else surfaces as parsed=false.
-func TestSplitPromotedToShape(t *testing.T) {
+// TestSplitRunKeyShape pins the parser: a qualified run key is
+// `<project>/<id>`; anything else surfaces as parsed=false.
+func TestSplitRunKeyShape(t *testing.T) {
 	cases := []struct {
 		in       string
 		wantProj string
@@ -117,16 +98,16 @@ func TestSplitPromotedToShape(t *testing.T) {
 		{"a/b/c", "", "", false},
 	}
 	for _, tc := range cases {
-		p, id, ok := splitPromotedTo(tc.in)
+		p, id, ok := splitRunKey(tc.in)
 		if p != tc.wantProj || id != tc.wantID || ok != tc.wantOK {
-			t.Errorf("splitPromotedTo(%q) = (%q,%q,%v), want (%q,%q,%v)",
+			t.Errorf("splitRunKey(%q) = (%q,%q,%v), want (%q,%q,%v)",
 				tc.in, p, id, ok, tc.wantProj, tc.wantID, tc.wantOK)
 		}
 	}
 }
 
 // seedChainedFixture stamps the worked example onto a fresh
-// bureaucracy: idea `foo` (status=promoted) → sdlc run
+// bureaucracy: a run `foo` whose run dir is gone, reopened as sdlc run
 // `foo-2026-05-14`, optionally reopened to `foo-2026-05-14-2`. Returns
 // the root so tests can drive sdlc verbs against it.
 //
@@ -143,19 +124,12 @@ func seedChainedFixture(t *testing.T, withReopen bool) string {
 
 	now := time.Now().UTC()
 
-	// Idea run (promoted). Original capture lands oldest; the promote
-	// commit pins LastActivity for `foo` to -72h.
-	trailerstest.SeedRun(t, root, "tele", "foo", "idea", run.StatusPromoted)
-	trailerstest.CommitTrailer(t, root, "Promote idea tele/foo → tele/foo-2026-05-14",
-		"MoE-Run: foo\nMoE-Project: tele\nMoE-Workflow: idea\nMoE-Promoted-To: tele/foo-2026-05-14",
-		now.Add(-72*time.Hour))
-
-	// Destination sdlc run — backdate its LastActivity to -48h with an
-	// explicit MoE-Run-tagged commit so the resolver doesn't tie-break
-	// on real-wall-clock SeedRun timing.
+	// Reopened sdlc run — backdate its LastActivity to -48h with its
+	// reopen commit so the resolver doesn't tie-break on
+	// real-wall-clock SeedRun timing.
 	trailerstest.SeedRun(t, root, "tele", "foo-2026-05-14", "sdlc", run.StatusInProgress)
-	trailerstest.CommitTrailer(t, root, "work: update design",
-		"MoE-Run: foo-2026-05-14\nMoE-Project: tele\nMoE-Workflow: sdlc",
+	trailerstest.CommitTrailer(t, root, "Open run tele foo-2026-05-14 from reopen of foo: T",
+		"MoE-Run: foo-2026-05-14\nMoE-Project: tele\nMoE-Workflow: sdlc\nMoE-Reopen-Of: foo",
 		now.Add(-48*time.Hour))
 
 	if withReopen {
@@ -170,7 +144,7 @@ func seedChainedFixture(t *testing.T, withReopen bool) string {
 }
 
 // TestSDLCCodeNotFoundLineageHintsNoTTY: operator typed `sdlc build
-// tele foo` after foo was promoted. With stdin not a tty (the test
+// tele foo` after foo was reopened and its run dir removed. With stdin not a tty (the test
 // process), the resolver prints the standard not-found error plus a
 // `hint:` line pointing at the dated descendant. Non-zero exit.
 func TestSDLCCodeNotFoundLineageHintsNoTTY(t *testing.T) {
@@ -183,11 +157,8 @@ func TestSDLCCodeNotFoundLineageHintsNoTTY(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("expected non-zero, stdout=%q stderr=%q", out.String(), errb.String())
 	}
-	// Typed slug is the idea itself, so the resolver names the
-	// workflow mismatch rather than a bare "run not found". The hint
-	// line still points at the live descendant.
-	if !strings.Contains(errb.String(), "sdlc build: tele/foo is a idea run, not sdlc") {
-		t.Fatalf("missing workflow-mismatch preamble:\n%s", errb.String())
+	if !strings.Contains(errb.String(), "sdlc build: run not found: tele/foo") {
+		t.Fatalf("missing not-found preamble:\n%s", errb.String())
 	}
 	if !strings.Contains(errb.String(), "hint: moe sdlc build tele/foo-2026-05-14") {
 		t.Fatalf("missing hint:\n%s", errb.String())
@@ -311,8 +282,8 @@ func TestResolveSDLCRunSlugTTYDeclinesOnN(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("expected non-zero on decline, stdout=%q stderr=%q", out.String(), errb.String())
 	}
-	if !strings.Contains(errb.String(), "sdlc build: tele/foo is a idea run, not sdlc") {
-		t.Fatalf("decline should surface the workflow-mismatch error for the typed slug:\n%s", errb.String())
+	if !strings.Contains(errb.String(), "sdlc build: run not found: tele/foo") {
+		t.Fatalf("decline should surface the not-found error for the typed slug:\n%s", errb.String())
 	}
 }
 

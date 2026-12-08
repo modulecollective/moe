@@ -481,19 +481,15 @@ func TestJournalIndexMemoizedOnHEAD(t *testing.T) {
 	}
 }
 
-// TestJournalIndexCapturesPromotedToAndPRURL pins the multi-trailer
-// extraction: PromotedTo/PRURL on a run-scoped commit must surface in
-// the index without a second git log walk. Replaces N trailerValue
-// forks dash used to do per row.
-func TestJournalIndexCapturesPromotedToAndPRURL(t *testing.T) {
+// TestJournalIndexCapturesPRURL pins the trailer extraction: PRURL on a
+// run-scoped commit must surface in the index without a second git log
+// walk. Replaces N trailerValue forks dash used to do per row.
+func TestJournalIndexCapturesPRURL(t *testing.T) {
 	root := newTestRoot(t)
 	commitWith := func(subject, body string) {
 		t.Helper()
 		gittest.Run(t, root, "commit", "--allow-empty", "-m", subject+"\n\n"+body)
 	}
-	// idea promoted to a run; the promotion commit carries both trailers.
-	commitWith("Promote idea p/idea-x → p/run-y",
-		"MoE-Run: idea-x\nMoE-Project: p\nMoE-Workflow: idea\nMoE-Promoted-To: p/run-y\n")
 	// run pushed; the push commit carries MoE-PR alongside MoE-Run.
 	commitWith("x",
 		"MoE-Run: run-y\nMoE-Project: p\nMoE-PR: https://example.com/pr/42\n")
@@ -502,16 +498,13 @@ func TestJournalIndexCapturesPromotedToAndPRURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildJournalIndex: %v", err)
 	}
-	if got := idx.PromotedTo["p/idea-x"]; got != "p/run-y" {
-		t.Errorf("PromotedTo[p/idea-x] = %q, want %q", got, "p/run-y")
-	}
 	if got := idx.PRURL["p/run-y"]; got != "https://example.com/pr/42" {
 		t.Errorf("PRURL[p/run-y] = %q, want %q", got, "https://example.com/pr/42")
 	}
 	// Unrelated runs read as the zero value, so callers don't need
 	// presence checks.
-	if got := idx.PromotedTo["p/never"]; got != "" {
-		t.Errorf("PromotedTo[p/never] = %q, want \"\"", got)
+	if got := idx.PRURL["p/never"]; got != "" {
+		t.Errorf("PRURL[p/never] = %q, want \"\"", got)
 	}
 }
 
@@ -709,9 +702,8 @@ func TestJournalIndexPRHeadIsNewestAndLeavesPushFactsAlone(t *testing.T) {
 
 // TestJournalIndexCapturesReopenedFrom: a reopen commit's
 // MoE-Reopen-Of trailer lands in the index keyed by the new run's
-// slug (the commit's MoE-Run value) → the prior slug. Mirrors the
-// PromotedTo shape but read in the opposite direction; dash inverts
-// the map to find unreopened candidates.
+// slug (the commit's MoE-Run value) → the prior slug; dash inverts the
+// map to find unreopened candidates.
 func TestJournalIndexCapturesReopenedFrom(t *testing.T) {
 	root := newTestRoot(t)
 	commitWith := func(subject, body string) {
@@ -787,8 +779,8 @@ func TestLatestWorkTurnSHAIgnoresPrefixSibling(t *testing.T) {
 
 // TestJournalIndexCrossProjectSameSlugDistinct: two runs sharing a slug
 // in different projects get their own qualified index entries — a
-// bare-slug key would have collapsed them, letting one project's PR /
-// promotion / age read for the other's run.
+// bare-slug key would have collapsed them, letting one project's PR or
+// age read for the other's run.
 func TestJournalIndexCrossProjectSameSlugDistinct(t *testing.T) {
 	root := newTestRoot(t)
 	commit := func(subject, body string, when time.Time) {
@@ -799,10 +791,10 @@ func TestJournalIndexCrossProjectSameSlugDistinct(t *testing.T) {
 	}
 	tA := time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
 	tB := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
-	// alpha/shared: a promoted idea with a PR. beta/shared: a plain run,
-	// active a month later.
+	// alpha/shared: a run with a PR. beta/shared: a plain run, active a
+	// month later.
 	commit("x",
-		"MoE-Project: alpha\nMoE-Run: shared\nMoE-PR: https://example.com/pr/alpha\nMoE-Promoted-To: alpha/impl\n", tA)
+		"MoE-Project: alpha\nMoE-Run: shared\nMoE-PR: https://example.com/pr/alpha\n", tA)
 	commit("x",
 		"MoE-Project: beta\nMoE-Run: shared\nMoE-Workflow: sdlc\nMoE-Document: code\nMoE-Kind: turn\n", tB)
 
@@ -815,14 +807,6 @@ func TestJournalIndexCrossProjectSameSlugDistinct(t *testing.T) {
 	}
 	if got := idx.LastActivity["beta/shared"]; !got.Equal(tB) {
 		t.Errorf("LastActivity[beta/shared] = %v, want %v", got, tB)
-	}
-	if got := idx.PromotedTo["alpha/shared"]; got != "alpha/impl" {
-		t.Errorf("PromotedTo[alpha/shared] = %q, want alpha/impl", got)
-	}
-	// beta/shared carries no promotion — its entry must stay empty, not
-	// borrow alpha's.
-	if got := idx.PromotedTo["beta/shared"]; got != "" {
-		t.Errorf("PromotedTo[beta/shared] = %q, want empty", got)
 	}
 	if got := idx.PRURL["beta/shared"]; got != "" {
 		t.Errorf("PRURL[beta/shared] = %q, want empty (alpha's PR must not leak)", got)
@@ -883,10 +867,10 @@ func TestJournalIndexUsesDocketTrailersAndKeepsLegacyChoreOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := idx.ChoreOpenForRun("a/sample"); got != (ChoreEvent{Key: "a/seed", Revision: open}) {
+	if got := idx.ChoreOpens["a/sample"]; got != (ChoreEvent{Key: "a/seed", Revision: open}) {
 		t.Fatalf("legacy opening provenance = %+v", got)
 	}
-	if got := idx.ChoreAdoptionForRun("a/sample"); got.Key != "a/adoption" {
+	if got := idx.ChoreAdoptions["a/sample"]; got.Key != "a/adoption" {
 		t.Fatalf("adoption provenance = %+v", got)
 	}
 	if idx.DocketEvents["a/sample"] != trailers.DocketRemoved ||
@@ -1232,10 +1216,9 @@ func TestJournalIndexBookkeepingIsNotAnOperatorTouch(t *testing.T) {
 	}
 }
 
-// TestJournalIndexOpenCommitMarks: the three marks a run's *opening* can
-// carry — a harvest source, the consent on the open itself, and the
-// consent on a promotion. Each is what tells a reader that a run was the
-// machine's doing.
+// TestJournalIndexOpenCommitMarks: the two marks a run's *opening* can
+// carry — a harvest source and the consent on the open itself. Each is
+// what tells a reader that a run was the machine's doing.
 func TestJournalIndexOpenCommitMarks(t *testing.T) {
 	root := newTestRoot(t)
 	commit := func(subject, body string) {
@@ -1254,11 +1237,6 @@ func TestJournalIndexOpenCommitMarks(t *testing.T) {
 	commit("x", "MoE-Run: by-hand\nMoE-Project: a\nMoE-Kind: open\n")
 	commit("x",
 		"MoE-Run: by-hand\nMoE-Project: a\nMoE-Document: design\nMoE-Kind: turn\nMoE-Consent: static\n")
-	// Two promotions, one driven by a ride's kick and one typed.
-	commit("Promote idea a/idea-1 → a/run-1",
-		"MoE-Run: idea-1\nMoE-Project: a\nMoE-Promoted-To: a/run-1\nMoE-Consent: dynamic\n")
-	commit("Promote idea a/idea-2 → a/run-2",
-		"MoE-Run: idea-2\nMoE-Project: a\nMoE-Promoted-To: a/run-2\n")
 
 	idx, err := BuildJournalIndex(root)
 	if err != nil {
@@ -1275,15 +1253,6 @@ func TestJournalIndexOpenCommitMarks(t *testing.T) {
 	}
 	if got, ok := idx.OpenConsent["a/by-hand"]; ok {
 		t.Errorf("OpenConsent[a/by-hand] = %q, want absent — only the open commit's own consent counts", got)
-	}
-	if got, want := idx.PromoteConsent["a/idea-1"], "dynamic"; got != want {
-		t.Errorf("PromoteConsent[a/idea-1] = %q, want %q", got, want)
-	}
-	if got, want := idx.PromotedTo["a/idea-2"], "a/run-2"; got != want {
-		t.Fatalf("PromotedTo[a/idea-2] = %q, want %q", got, want)
-	}
-	if got, ok := idx.PromoteConsent["a/idea-2"]; ok {
-		t.Errorf("PromoteConsent[a/idea-2] = %q, want absent — an operator promote stamps nothing", got)
 	}
 }
 

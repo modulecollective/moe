@@ -68,8 +68,6 @@ func commitDesignTurn(t *testing.T, root, projectID, id, canvas string, when tim
 	})
 }
 
-// fileIdea opens projectID/id as an idea filed by the run from (its open
-// commit carries MoE-From-Run), as a turn's commitFilings does.
 // fileRun opens projectID/id the way a turn files out-of-scope work: a
 // parked sdlc run whose open commit names the filing run.
 func fileRun(t *testing.T, root, projectID, id, from string) {
@@ -79,39 +77,6 @@ func fileRun(t *testing.T, root, projectID, id, from string) {
 	if _, err := runopen.Open(root, projectID, opts); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// fileIdea is the filing as it was before ideas became runs: an idea
-// whose open commit names the filing run.
-func fileIdea(t *testing.T, root, projectID, id, from string) {
-	t.Helper()
-	if _, err := runopen.Open(root, projectID, run.Options{
-		ID: id, Workflow: "idea", SeedDocs: map[string]string{"idea": "# " + id + "\n"},
-		Trailers: trailers.Block{FromRun: from},
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// promoteIdea records projectID/idea's promotion to projectID/dest, an
-// in-progress sdlc run, the way the journal index reads it.
-func promoteIdea(t *testing.T, root, projectID, idea, dest string, when time.Time) {
-	t.Helper()
-	seedOwner(t, root, projectID, dest, "sdlc")
-	md, err := run.Load(root, projectID, idea)
-	if err != nil {
-		t.Fatal(err)
-	}
-	md.Status = run.StatusPromoted
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
-	msg := "promote " + idea + "\n\n" + trailers.Block{Run: idea, Project: projectID, Workflow: "idea", PromotedTo: projectID + "/" + dest}.String()
-	atTime(t, when, func() {
-		if err := run.StageAndCommit(root, msg, filepath.Join(run.Dir(projectID, idea), "run.json")); err != nil {
-			t.Fatal(err)
-		}
-	})
 }
 
 // settleRun flips projectID/id to status in a commit naming the run.
@@ -203,8 +168,8 @@ func TestPrerequisiteResumeNeedsTheGateToNameIt(t *testing.T) {
 }
 
 // TestPrerequisiteSettledMeansLanded: pushed is not settled; merged,
-// closed, an old idea closed unpromoted and a cross-project owner are. An
-// old open idea is named as a record no run owns.
+// closed, a cross-project owner and an old idea closed or promoted are —
+// a terminal target is settled, whatever its workflow.
 func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 	for _, tc := range []struct {
 		name, owner, workflow, status string
@@ -214,6 +179,7 @@ func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 		{"merged", "beta/fix", "sdlc", run.StatusMerged, true},
 		{"closed", "beta/fix", "sdlc", run.StatusClosed, true},
 		{"idea closed unpromoted", "beta/fix", "idea", run.StatusClosed, true},
+		{"idea promoted", "beta/fix", "idea", run.StatusPromoted, true},
 		{"idea still open", "beta/fix", "idea", run.StatusInProgress, false},
 		{"cross-project", "moe/fix", "sdlc", run.StatusMerged, true},
 	} {
@@ -226,10 +192,7 @@ func TestPrerequisiteSettledMeansLanded(t *testing.T) {
 			// A live run the gate names, though this run never opened it,
 			// is a filing: the exit says where it is and how to docket it.
 			exit := filingExitLines(root, mustLoad(t, root, "beta", "study"), "design")
-			filed := "filed: " + tc.owner + " (sdlc run, in_progress"
-			if tc.workflow == "idea" {
-				filed = "filed: " + tc.owner + " (idea record; no run owns it)"
-			}
+			filed := "filed: " + tc.owner + " (" + tc.workflow + " run, in_progress"
 			for _, want := range []string{filed, "moe docket add " + tc.owner + " && moe docket add beta/study", "this run resumes when it settles, once this run is on the docket"} {
 				if !strings.Contains(exit, want) {
 					t.Fatalf("exit lines missing %q:\n%s", want, exit)
@@ -334,38 +297,5 @@ printf '\nRe-checked; still waiting.\n' >> "$canvas"
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("resumed kickoff argv missing %q:\n%s", want, b)
 		}
-	}
-}
-
-// TestPrerequisiteResumesOnAnOpenedIdeasPromotedRun: a gate blocked on
-// the slug of an idea the run opened becomes due when the idea's
-// promoted run merges, and not before; the exit names the idea and the
-// run it became. A gate naming a live run the source did not open is
-// covered by TestPrerequisiteSettledMeansLanded.
-func TestPrerequisiteResumesOnAnOpenedIdeasPromotedRun(t *testing.T) {
-	root, _ := nextFixture(t)
-	t0 := time.Now().Add(-3 * time.Hour)
-	fileIdea(t, root, "beta", "fix-metric", "beta/study")
-	operatorSourceBlocked(t, root, "study", "Waiting on `fix-metric`.", t0)
-	promoteIdea(t, root, "beta", "fix-metric", "fix-metric-2026-12-07", t0.Add(30*time.Minute))
-	docketRuns(t, root, "beta/study")
-
-	md := mustLoad(t, root, "beta", "study")
-	exit := filingExitLines(root, md, "design")
-	for _, want := range []string{
-		"filed: beta/fix-metric (sdlc run, in_progress",
-		"  now: beta/fix-metric-2026-12-07\n",
-		"  this run resumes when it settles\n",
-	} {
-		if !strings.Contains(exit, want) {
-			t.Errorf("exit lines missing %q:\n%s", want, exit)
-		}
-	}
-	if hold := kickFloorHold(root, "beta/study", scanOf(t, root)); hold == "" {
-		t.Fatal("an unsettled promoted run admitted the source")
-	}
-	settleRun(t, root, "beta", "fix-metric-2026-12-07", run.StatusMerged, t0.Add(time.Hour))
-	if hold := kickFloorHold(root, "beta/study", scanOf(t, root)); hold != "" {
-		t.Fatalf("hold = %q after the promoted run merged, want admit", hold)
 	}
 }

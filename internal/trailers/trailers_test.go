@@ -10,22 +10,20 @@ func TestBlockEmpty(t *testing.T) {
 
 func TestBlockCanonicalOrderAllFields(t *testing.T) {
 	b := Block{
-		Run:        "r",
-		Project:    "p",
-		Workflow:   "w",
-		Document:   "d",
-		Kind:       "turn",
-		Session:    "s",
-		TimedOut:   "3h0m0s",
-		PR:         "pr",
-		Merged:     "m",
-		Closed:     "c",
-		PromotedTo: "pt",
-		FromRun:    "fr",
-		Idea:       "i",
-		MovedFrom:  "imf",
-		ReopenOf:   "ro",
-		Consent:    "dynamic",
+		Run:       "r",
+		Project:   "p",
+		Workflow:  "w",
+		Document:  "d",
+		Kind:      "turn",
+		Session:   "s",
+		TimedOut:  "3h0m0s",
+		PR:        "pr",
+		Merged:    "m",
+		Closed:    "c",
+		FromRun:   "fr",
+		MovedFrom: "imf",
+		ReopenOf:  "ro",
+		Consent:   "dynamic",
 	}
 	want := "MoE-Run: r\n" +
 		"MoE-Project: p\n" +
@@ -37,9 +35,7 @@ func TestBlockCanonicalOrderAllFields(t *testing.T) {
 		"MoE-PR: pr\n" +
 		"MoE-Merged: m\n" +
 		"MoE-Closed: c\n" +
-		"MoE-Promoted-To: pt\n" +
 		"MoE-From-Run: fr\n" +
-		"MoE-Idea: i\n" +
 		"MoE-Moved-From: imf\n" +
 		"MoE-Reopen-Of: ro\n" +
 		"MoE-Consent: dynamic\n"
@@ -96,12 +92,12 @@ func TestBlockChoreSkippedTrailer(t *testing.T) {
 func TestBlockOrderIndependentOfFieldAssignment(t *testing.T) {
 	// Renders should not depend on which fields the caller populated
 	// first — the struct field order is what determines wire order.
-	a := Block{Idea: "i", Run: "r", Project: "p"}
-	b := Block{Project: "p", Run: "r", Idea: "i"}
+	a := Block{FromRun: "f", Run: "r", Project: "p"}
+	b := Block{Project: "p", Run: "r", FromRun: "f"}
 	if a.String() != b.String() {
 		t.Fatalf("output depends on assignment order:\n a: %q\n b: %q", a.String(), b.String())
 	}
-	want := "MoE-Run: r\nMoE-Project: p\nMoE-Idea: i\n"
+	want := "MoE-Run: r\nMoE-Project: p\nMoE-From-Run: f\n"
 	if a.String() != want {
 		t.Fatalf("got %q want %q", a.String(), want)
 	}

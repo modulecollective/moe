@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -493,7 +492,7 @@ func stageCooldown(g *cooldownGate, agentName, model *string, resolve func(*run.
 			moePrintf(stderr, "not started: reconcile after cooldown: %v\n", err)
 			return exitNotStarted
 		}
-		if terminal := []string{run.StatusClosed, run.StatusMerged, run.StatusPromoted}; slices.Contains(terminal, md.Status) {
+		if run.IsTerminal(md.Status) {
 			moePrintf(stderr, "not started: %s/%s became %s while waiting\n", md.Project, md.ID, md.Status)
 			return exitNotStarted
 		}

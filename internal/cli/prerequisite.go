@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -21,28 +20,19 @@ import (
 type filing struct {
 	// Ref is the `<project>/<id>` of the filed or named run.
 	Ref string
-	// Owner is the run doing the work — the run itself, or an old idea's
-	// promoted run. Nil for an old idea that was never promoted.
+	// Owner is the filed or named run itself.
 	Owner *run.Metadata
-	// Settled is true once the work can no longer change: the owner merged
-	// or closed, or an old idea closed without promotion. Pushed is not
-	// settled; a pushed PR is not a landed prerequisite.
+	// Settled is true once the work can no longer change: the run is
+	// terminal, whatever its workflow. Pushed is not settled; a pushed PR
+	// is not a landed prerequisite.
 	Settled bool
-	// How is the settling status, `merged` or `closed`.
+	// How is the settling status: `merged`, `closed`, or an old idea's
+	// `promoted`.
 	How string
 	// At approximates when it settled: the latest commit naming the
 	// settling run. Intent links carry no MoE-Run trailer, so nothing a
 	// terminal run routinely receives afterwards moves it.
 	At time.Time
-}
-
-// Key is the name a printed line should use: the owner when there is
-// one, since that is where the work happened.
-func (f filing) Key() string {
-	if f.Owner != nil {
-		return f.Owner.Project + "/" + f.Owner.ID
-	}
-	return f.Ref
 }
 
 // runFilings lists md's filings: the runs whose open commit names md in
@@ -79,20 +69,10 @@ func runFilings(sc *boardScan, md *run.Metadata, names map[string]bool) []filing
 	}
 	out := make([]filing, 0, len(refs))
 	for _, ref := range refs {
-		target := sc.byKey[ref]
-		f := filing{Ref: ref}
-		if target.Workflow == dash.IdeaWorkflow {
-			switch target.Status {
-			case run.StatusPromoted:
-				f.Owner = sc.byKey[sc.idx.PromotedTo[ref]]
-			case run.StatusClosed:
-				f.Settled, f.How, f.At = true, run.StatusClosed, sc.idx.LastActivity[ref]
-			}
-		} else {
-			f.Owner = target
-		}
-		if o := f.Owner; o != nil && (o.Status == run.StatusMerged || o.Status == run.StatusClosed) {
-			f.Settled, f.How, f.At = true, o.Status, sc.idx.LastActivity[o.Project+"/"+o.ID]
+		o := sc.byKey[ref]
+		f := filing{Ref: ref, Owner: o}
+		if run.IsTerminal(o.Status) {
+			f.Settled, f.How, f.At = true, o.Status, sc.idx.LastActivity[ref]
 		}
 		out = append(out, f)
 	}
@@ -133,25 +113,19 @@ func stageGateSection(root string, md *run.Metadata, stage string) (blocked bool
 	return blocked, names
 }
 
-// namedBy reports whether a gate's tokens name f: its id or its owner's,
-// either bare or with the `<project>/` prefix. A slug dated on collision
-// (`fix` → `fix-2026-11-20`, an old idea's promotion or a machine
-// reuse) still matches the slug the gate named, through slugBaseMatches.
+// namedBy reports whether a gate's tokens name f: its id, either bare or
+// with the `<project>/` prefix. A slug dated on collision (`fix` →
+// `fix-2026-11-20`, a machine reuse) still matches the slug the gate
+// named, through slugBaseMatches.
 func (f filing) namedBy(names map[string]bool) bool {
-	keys := []string{f.Ref}
-	if f.Owner != nil {
-		keys = append(keys, f.Owner.Project+"/"+f.Owner.ID)
-	}
+	kp, kid, _ := strings.Cut(f.Ref, "/")
 	for tok := range names {
 		tp, tid, prefixed := strings.Cut(tok, "/")
 		if !prefixed {
 			tp, tid = "", tok
 		}
-		for _, k := range keys {
-			kp, kid, _ := strings.Cut(k, "/")
-			if (tp == "" || tp == kp) && slugBaseMatches([]string{kid}, tid) {
-				return true
-			}
+		if (tp == "" || tp == kp) && slugBaseMatches([]string{kid}, tid) {
+			return true
 		}
 	}
 	return false
@@ -206,7 +180,7 @@ func prerequisiteResumeKickoff(root string, md *run.Metadata, stage string) stri
 		return ""
 	}
 	return fmt.Sprintf("Your gate names `%s`, which %s since your last turn. "+
-		"Ready requires the evidence named on the gate. Keep it blocked with a reason if evidence is missing.", f.Key(), f.How)
+		"Ready requires the evidence named on the gate. Keep it blocked with a reason if evidence is missing.", f.Ref, f.How)
 }
 
 // filingExitLines tells the operator, at a not-ready park, where each of
@@ -233,27 +207,15 @@ func filingExitLines(root string, md *run.Metadata, stage string) string {
 	var b strings.Builder
 	named := false
 	for _, f := range open {
-		switch {
-		case f.Owner != nil:
-			next := "nothing pending"
-			if w, err := LookupWorkflow(f.Owner.Workflow); err == nil {
-				if ns, _, err := w.NextWithIndex(root, f.Owner, sc.idx); err == nil && ns != "" {
-					next = "at " + ns
-				}
+		next := "nothing pending"
+		if w, err := LookupWorkflow(f.Owner.Workflow); err == nil {
+			if ns, _, err := w.NextWithIndex(root, f.Owner, sc.idx); err == nil && ns != "" {
+				next = "at " + ns
 			}
-			fmt.Fprintf(&b, "filed: %s (%s run, %s, %s)\n", f.Ref, f.Owner.Workflow, f.Owner.Status, next)
-			if f.Owner.Project+"/"+f.Owner.ID != f.Ref {
-				fmt.Fprintf(&b, "  now: %s/%s\n", f.Owner.Project, f.Owner.ID)
-			}
-		default:
-			fmt.Fprintf(&b, "filed: %s (idea record; no run owns it)\n", f.Ref)
 		}
-		// The command names what the docket accepts: the owning run.
+		fmt.Fprintf(&b, "filed: %s (%s run, %s, %s)\n", f.Ref, f.Owner.Workflow, f.Owner.Status, next)
 		// --before needs this run to be an entry.
 		work, self := f.Ref, md.Project+"/"+md.ID
-		if f.Owner != nil {
-			work = f.Owner.Project + "/" + f.Owner.ID
-		}
 		switch {
 		case sc.docketed[work]:
 		case sc.docketed[self]:

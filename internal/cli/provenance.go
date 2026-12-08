@@ -23,7 +23,7 @@ const provenanceMaxHops = 10
 type provEdge struct {
 	child string // qualified run this edge explains
 	kind  provKind
-	// source is a qualified run or idea, the chore key "<project>/<chore>"
+	// source is a qualified run, the chore key "<project>/<chore>"
 	// for provChore, and empty for the two kinds that name no source:
 	// provOperator and provMachineOpen.
 	source  string
@@ -36,7 +36,6 @@ type provKind int
 const (
 	provCapture provKind = iota
 	provReopen
-	provPromote
 	provChore
 	provMachineOpen
 	provOperator
@@ -53,8 +52,6 @@ func (k provKind) verb() string {
 		return "captured"
 	case provReopen:
 		return "reopened as"
-	case provPromote:
-		return "promoted to"
 	default:
 		return "opened"
 	}
@@ -68,11 +65,10 @@ func (k provKind) verb() string {
 // The walk itself goes the other way: describe how this run opened,
 // then — if another run's turn filed it — describe how that run opened,
 // and so on up. Everything it reads is already on disk: run.json's
-// reopen_of and the journal index's filing, consent and promote maps.
+// reopen_of and the journal index's filing and consent maps.
 //
-// Nothing here fails a page. A run whose source has been pruned, an idea
-// that no longer exists — each degrades to a hop that says less, never
-// to an error. The one hard rule is the honesty rule: absence is never
+// Nothing here fails a page. A run whose source has been pruned degrades
+// to a hop that says less, never to an error. The one hard rule is the honesty rule: absence is never
 // rendered as a claim. A commit written before the MoE-Consent trailer
 // landed has unknown consent, so the hop shows no consent word; the
 // positive "opened by operator" claim is earned only by an open commit
@@ -86,16 +82,6 @@ func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Reverse PromotedTo (source idea → destination run) so a hop can ask
-	// "which idea was I promoted from?". The forward map is the one the
-	// journal carries; the run page reads the edge backwards.
-	promotedFrom := make(map[string]string, len(idx.PromotedTo))
-	for idea, dest := range idx.PromotedTo {
-		if _, dup := promotedFrom[dest]; !dup {
-			promotedFrom[dest] = idea
-		}
-	}
-
 	self := projectID + "/" + slug
 
 	var edges []provEdge
@@ -131,16 +117,6 @@ func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 			edges = append(edges, provEdge{
 				child: cur, kind: provReopen, source: curProject + "/" + md.ReopenOf,
 			})
-		case promotedFrom[cur] != "":
-			idea := promotedFrom[cur]
-			edges = append(edges, provEdge{
-				child: cur, kind: provPromote, source: idea,
-				// Keyed by the idea, not by this run: the trailer rides the
-				// idea's own status bump. Absent for `moe idea promote`.
-				agent: idx.PromoteConsent[idea] != "", consent: idx.PromoteConsent[idea],
-			})
-			cur = idea
-			continue
 		case idx.ChoreOpens[cur].Key != "":
 			edges = append(edges, provEdge{
 				child: cur, kind: provChore, source: idx.ChoreOpens[cur].Key,

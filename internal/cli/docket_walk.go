@@ -164,8 +164,7 @@ func docketLeaves(sc *boardScan, e docket.Entry) string {
 	if md.Workflow == dash.IdeaWorkflow {
 		return "its idea is " + md.Status
 	}
-	switch md.Status {
-	case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
+	if run.IsTerminal(md.Status) {
 		return "its run is " + md.Status
 	}
 	return ""

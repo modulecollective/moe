@@ -77,10 +77,7 @@ func resolveSDLCReentryWithMode(verb, projectID, runID string, tty bool, stdout,
 		moePrintf(stderr, "%s: %v\n", verb, err)
 		return "", 1
 	}
-	switch md.Status {
-	case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
-		// Terminal — guard below.
-	default:
+	if !run.IsTerminal(md.Status) {
 		return runID, 0
 	}
 
@@ -165,8 +162,7 @@ func liveSDLCDescendants(root string, idx *run.JournalIndex, projectID, slug str
 		if err != nil || md.Workflow != "sdlc" {
 			continue
 		}
-		switch md.Status {
-		case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
+		if run.IsTerminal(md.Status) {
 			continue
 		}
 		out = append(out, d.slug)

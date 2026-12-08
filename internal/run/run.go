@@ -1064,7 +1064,7 @@ func (m *Metadata) clone() *Metadata {
 // lookups instead of forking git per run, dropping dash's hot-path
 // invocation count from ~99 to ~3.
 //
-// LastActivity / PromotedTo / PRURL are keyed by "<project>/<slug>"
+// LastActivity / PRURL are keyed by "<project>/<slug>"
 // (slugs are only per-project unique, so a bare-slug key would collapse
 // two same-named runs in different projects) and follow the same "first
 // commit encountered wins" rule LastActivity uses — `--topo-order` from
@@ -1086,12 +1086,6 @@ type JournalIndex struct {
 	// first-commit-wins rule, and a missing key reads as the zero time —
 	// "nobody has touched this run by hand".
 	LastOperatorActivity map[string]time.Time
-	// PromotedTo maps "<project>/<slug>" → MoE-Promoted-To trailer
-	// value (`<project>/<runID>`) recorded on the most recent commit
-	// scoped to the run. Replaces a per-row trailerValue fork.
-	PromotedTo map[string]string
-	// IdeaByRun records the source idea slug from a destination open.
-	IdeaByRun map[string]string
 	// PRURL maps "<project>/<slug>" → MoE-PR trailer value recorded on
 	// the most recent commit scoped to the run. Replaces a per-row
 	// trailerValue fork.
@@ -1133,14 +1127,11 @@ type JournalIndex struct {
 	AdvanceTime map[WorkTurnKey]time.Time
 	// ReopenedFrom maps "<project>/<new-slug>" → prior run slug (bare),
 	// populated from the MoE-Reopen-Of trailer carried on a reopened
-	// run's open commit. The key is qualified like PromotedTo; the value
+	// run's open commit. The key is qualified like the rest; the value
 	// stays a bare slug because reopens are same-project by construction
 	// and every consumer walk carries the project to re-qualify it.
-	// Parallel in shape to PromotedTo, but read in the opposite
-	// direction: PromotedTo is keyed by the source run (whose commit
-	// carries the trailer at status-bump time); ReopenedFrom is keyed by
-	// the destination run (whose open commit carries the trailer). Dash
-	// uses the value set to recognise prior runs that have *not* been
+	// ReopenedFrom is keyed by the destination run (whose open commit
+	// carries the trailer). Dash uses the value set to recognise prior runs that have *not* been
 	// reopened yet — those are the candidates the closed bucket marks.
 	ReopenedFrom map[string]string
 	// FromRun maps "<project>/<slug>" of a run a turn filed → the
@@ -1161,11 +1152,6 @@ type JournalIndex struct {
 	// written since the trailer landed, and as unknown on older ones.
 	// Readers must render absence as nothing rather than as a claim.
 	OpenConsent map[string]string
-	// PromoteConsent maps "<project>/<slug>" of a *source idea* → the
-	// MoE-Consent value on the commit that promoted it. A key here always
-	// has a PromotedTo entry too. Present only when a machine walk drove
-	// the promotion; an operator `moe idea promote` stamps nothing.
-	PromoteConsent map[string]string
 	// PushConsent maps "<project>/<slug>" → the MoE-Consent value on the
 	// run's push record — the consent level the ladder shipped under.
 	// Present only when a machine walk (a bang cascade, a docket ride)
@@ -1204,39 +1190,11 @@ type ChoreEvent struct {
 	Key, Revision string
 }
 
-// ChoreOpenForRun identifies the chore that supplied the run's seed,
-// including a seed copied from a promoted idea.
-func (idx *JournalIndex) ChoreOpenForRun(key string) ChoreEvent {
-	if event := idx.ChoreOpens[key]; event.Key != "" {
-		return event
-	}
-	return idx.ChoreOpens[idx.promotionSource(key)]
-}
-
-// ChoreAdoptionForRun follows an adopted idea to its SDLC destination.
-func (idx *JournalIndex) ChoreAdoptionForRun(key string) ChoreEvent {
-	if event := idx.ChoreAdoptions[key]; event.Key != "" {
-		return event
-	}
-	return idx.ChoreAdoptions[idx.promotionSource(key)]
-}
-
-func (idx *JournalIndex) promotionSource(key string) string {
-	if idea := idx.IdeaByRun[key]; idea != "" {
-		projectID, _, _ := strings.Cut(key, "/")
-		source := projectID + "/" + idea
-		if dest := idx.PromotedTo[source]; dest == "" || dest == key {
-			return source
-		}
-	}
-	return ""
-}
-
 // BuildJournalIndex walks `git log` once and indexes every MoE-Run
-// trailer, plus the MoE-Promoted-To and MoE-PR trailers carried on
-// the same run-scoped commits. One fork+exec replaces the per-run
-// trailerValue + LastActivity + LastActivityMap calls dash used to
-// make on the hot path.
+// trailer, plus the MoE-PR trailers carried on the same run-scoped
+// commits. One fork+exec replaces the per-run trailerValue +
+// LastActivity + LastActivityMap calls dash used to make on the hot
+// path.
 //
 // HEAD-only walk: a run only reaches the dash via run.json on disk,
 // and run.json lands on main as part of the opening commit, so any
@@ -1284,10 +1242,10 @@ type journalCommit struct {
 
 	// First-wins string trailers: the first line carrying the key sets
 	// the field, later duplicates are ignored.
-	slug, project, doc, kind                           string
-	promotedTo, idea, prURL, prHead, reopenOf, fromRun string
-	merged, closed                                     string
-	consent, chore, choreSkipped                       string
+	slug, project, doc, kind         string
+	prURL, prHead, reopenOf, fromRun string
+	merged, closed                   string
+	consent, chore, choreSkipped     string
 
 	revision      string
 	choreTouched  []string
@@ -1376,10 +1334,6 @@ func parseJournalCommit(rev string, when time.Time, ts []Trailer) (c journalComm
 			setFirst(&c.merged, v)
 		case "MoE-Closed":
 			setFirst(&c.closed, v)
-		case "MoE-Promoted-To":
-			setFirst(&c.promotedTo, v)
-		case "MoE-Idea":
-			setFirst(&c.idea, v)
 		case "MoE-From-Run":
 			setFirst(&c.fromRun, v)
 		case "MoE-PR":
@@ -1438,8 +1392,6 @@ func newJournalWalk() *journalWalk {
 		idx: &JournalIndex{
 			LastActivity:         make(map[string]time.Time),
 			LastOperatorActivity: make(map[string]time.Time),
-			PromotedTo:           make(map[string]string),
-			IdeaByRun:            make(map[string]string),
 			PRURL:                make(map[string]string),
 			Merged:               make(map[string]string),
 			PRHead:               make(map[string]string),
@@ -1451,7 +1403,6 @@ func newJournalWalk() *journalWalk {
 			ReopenedFrom:         make(map[string]string),
 			FromRun:              make(map[string]string),
 			OpenConsent:          make(map[string]string),
-			PromoteConsent:       make(map[string]string),
 			PushConsent:          make(map[string]string),
 			ChoreOpens:           make(map[string]ChoreEvent),
 			ChoreAdoptions:       make(map[string]ChoreEvent),
@@ -1541,7 +1492,7 @@ func (w *journalWalk) foldActivity(c *journalCommit) {
 	}
 }
 
-// foldProvenance records the run's edges to other runs, ideas and PRs,
+// foldProvenance records the run's edges to other runs and PRs,
 // and the consent levels pinned to them.
 func (w *journalWalk) foldProvenance(c *journalCommit) {
 	idx := w.idx
@@ -1566,22 +1517,6 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 		attempt.Park, attempt.Settled = w.ciRepairParks[runKey][id]
 		delete(w.ciRepairParks[runKey], id)
 		idx.CIRepairAttempts[runKey] = append(idx.CIRepairAttempts[runKey], attempt)
-	}
-	if c.promotedTo != "" {
-		if _, ok := idx.PromotedTo[runKey]; !ok {
-			idx.PromotedTo[runKey] = c.promotedTo
-			// Paired with the promotion: the level belongs to the commit
-			// that recorded the edge, so a later commit re-stating it can't swap the
-			// level underneath.
-			if c.consent != "" {
-				idx.PromoteConsent[runKey] = c.consent
-			}
-		}
-	}
-	if c.idea != "" && c.kind == trailers.KindOpen {
-		if _, ok := idx.IdeaByRun[runKey]; !ok {
-			idx.IdeaByRun[runKey] = c.idea
-		}
 	}
 	if c.fromRun != "" {
 		if _, ok := idx.FromRun[runKey]; !ok {

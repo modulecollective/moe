@@ -122,13 +122,13 @@ func runSDLCReopen(args []string, stdout, stderr io.Writer) int {
 		moePrintf(stderr, "sdlc reopen: %s/%s is a %s run, not sdlc\n", projectID, priorSlug, prior.Workflow)
 		return 1
 	}
-	switch prior.Status {
-	case run.StatusClosed, run.StatusMerged, run.StatusPromoted:
-		// Terminal — proceed.
-	case run.StatusInProgress:
+	switch {
+	case run.IsTerminal(prior.Status):
+		// Proceed.
+	case prior.Status == run.StatusInProgress:
 		moePrintf(stderr, "sdlc reopen: %s/%s is in_progress; just keep working\n", projectID, priorSlug)
 		return 1
-	case run.StatusPushed:
+	case prior.Status == run.StatusPushed:
 		moePrintf(stderr, "sdlc reopen: %s/%s is pushed; resolve via GitHub + `moe sync` before reopening\n", projectID, priorSlug)
 		return 1
 	default:

@@ -12,7 +12,7 @@ import (
 
 // `moe sdlc <verb> <p> <slug>` accepts a literal slug — same contract
 // every other run-taking verb honours. When `<slug>` misses on disk
-// and the journal records a promotion or reopen chain rooted at it,
+// and the journal records a reopen chain rooted at it,
 // resolveSDLCRunSlug offers the live descendant(s) instead of bouncing
 // the operator back to the dash for a slug lookup. The literal-slug
 // contract still wins: descendants only surface on miss, and an
@@ -30,28 +30,19 @@ type chainedDescendant struct {
 }
 
 // findChainedDescendants walks the journal index from typedSlug to
-// every reachable descendant via promotion (idea → sdlc) and reopen
-// (sdlc → sdlc) trailers. Returns descendants sorted by last journal
-// activity, most-recent first.
+// every reachable descendant via reopen (sdlc → sdlc) trailers. Returns
+// descendants sorted by last journal activity, most-recent first.
 //
-// Walk is breadth-first over two index maps, both now keyed by the
-// qualified "<project>/<slug>" run identity:
+// Walk is breadth-first over ReopenedFrom["<project>/<new-slug>"] =
+// priorSlug, set on a reopen's open commit. The qualified key lets us
+// drop any entry whose project doesn't match projectID here, so a
+// cross-project slug collision can no longer surface a phantom
+// descendant. (resolveSDLCRunSlug still run.Loads each candidate before
+// offering it — the belt behind this suspenders.)
 //
-//   - PromotedTo["<project>/<slug>"] = "<dest-project>/<dest-slug>" —
-//     set on an idea's promote commit. Idea promotion stays in the same
-//     project, so the dest-project field is informational; we still
-//     parse it and drop entries whose project doesn't match projectID,
-//     in case a future promote variant crosses projects.
-//   - ReopenedFrom["<project>/<new-slug>"] = priorSlug — set on a
-//     reopen's open commit. The qualified key lets us drop any entry
-//     whose project doesn't match projectID here, so a cross-project
-//     slug collision can no longer surface a phantom descendant.
-//     (resolveSDLCRunSlug still run.Loads each candidate before offering
-//     it — the belt behind this suspenders.)
-//
-// Cycles in PromotedTo+ReopenedFrom would be a journal-shape bug
-// (promote and reopen are linear, descendant-only operations), but
-// the seen-set guards the walk anyway so a corrupt index can't spin.
+// A cycle in ReopenedFrom would be a journal-shape bug (reopen is a
+// linear, descendant-only operation), but the seen-set guards the walk
+// anyway so a corrupt index can't spin.
 func findChainedDescendants(idx *run.JournalIndex, projectID, typedSlug string) []chainedDescendant {
 	if idx == nil {
 		return nil
@@ -64,15 +55,8 @@ func findChainedDescendants(idx *run.JournalIndex, projectID, typedSlug string) 
 		cur := queue[0]
 		queue = queue[1:]
 
-		if pt, ok := idx.PromotedTo[projectID+"/"+cur]; ok {
-			if proj, slug, parsed := splitPromotedTo(pt); parsed && proj == projectID && !seen[slug] {
-				seen[slug] = true
-				out = append(out, chainedDescendant{slug: slug, lastActivity: idx.LastActivity[projectID+"/"+slug]})
-				queue = append(queue, slug)
-			}
-		}
 		for childKey, prior := range idx.ReopenedFrom {
-			proj, child, ok := splitPromotedTo(childKey)
+			proj, child, ok := splitRunKey(childKey)
 			if !ok || proj != projectID || prior != cur || seen[child] {
 				continue
 			}
@@ -87,13 +71,11 @@ func findChainedDescendants(idx *run.JournalIndex, projectID, typedSlug string) 
 	return out
 }
 
-// splitPromotedTo parses a `<project>/<run-id>` pair into its halves.
-// It fits both a MoE-Promoted-To trailer value (what markIdeaPromoted
-// emits) and a qualified JournalIndex run key (how ReopenedFrom is
-// keyed), which share that wire shape. Returns parsed=false for any
-// value that does not contain exactly one `/` — a malformed value isn't
-// worth guessing at.
-func splitPromotedTo(v string) (project, slug string, parsed bool) {
+// splitRunKey parses a qualified JournalIndex run key
+// (`<project>/<run-id>`, how ReopenedFrom is keyed) into its halves.
+// Returns parsed=false for any value that does not contain exactly one
+// `/` — a malformed value isn't worth guessing at.
+func splitRunKey(v string) (project, slug string, parsed bool) {
 	i := strings.IndexByte(v, '/')
 	if i <= 0 || i == len(v)-1 {
 		return "", "", false
@@ -106,7 +88,7 @@ func splitPromotedTo(v string) (project, slug string, parsed bool) {
 
 // resolveSDLCRunSlug is the seam every sdlc verb passes <project>
 // <run> through. On exact match it returns the runID unchanged.
-// On not-found it looks for a promotion/reopen chain rooted at the
+// On not-found it looks for a reopen chain rooted at the
 // typed slug and:
 //
 //   - 0 descendants — prints the standard not-found error and returns
@@ -151,14 +133,9 @@ func resolveSDLCRunSlugWithMode(verb, projectID, runID string, tty bool, stdout,
 		// canvas guards from here. Pass through verbatim.
 		return runID, 0
 	case err == nil && md.Workflow != "sdlc":
-		// Idea-rooted lineage is the primary worked example: typed
-		// slug is the promoted idea (workflow=idea), the natural
-		// reach is its sdlc descendant. Fall through to the descendant
-		// walk; if nothing's there, the wrong-workflow case surfaces
-		// as a clean not-found below rather than the verb-specific
-		// "is a <wf> run, not sdlc" message — same standard error a
-		// truly-missing slug gets, with the lineage hint when one
-		// exists.
+		// Fall through to the descendant walk; if nothing's there, the
+		// wrong-workflow case surfaces below as "is a <wf> run, not
+		// sdlc".
 	case errors.Is(err, run.ErrRunNotFound):
 		// Fall through to descendant walk.
 	default:
@@ -187,9 +164,9 @@ func resolveSDLCRunSlugWithMode(verb, projectID, runID string, tty bool, stdout,
 
 	notFound := func() {
 		if md != nil && md.Workflow != "" && md.Workflow != "sdlc" {
-			// Typed slug exists but in another workflow (today: an idea
-			// that was never promoted). "run not found" would mislead;
-			// say what's actually wrong.
+			// Typed slug exists but in another workflow (an old idea, an
+			// intent). "run not found" would mislead; say what's actually
+			// wrong.
 			moePrintf(stderr, "%s: %s/%s is a %s run, not sdlc\n", verb, projectID, runID, md.Workflow)
 			return
 		}

@@ -246,10 +246,7 @@ func Evaluate(d Definition, mds []*run.Metadata, idx *run.JournalIndex, now time
 	s := State{Definition: d}
 	for _, md := range mds {
 		key := md.Project + "/" + md.ID
-		if idx.ChoreOpenForRun(key).Key != d.Key() && idx.ChoreAdoptionForRun(key).Key != d.Key() {
-			continue
-		}
-		if idx.PromotedTo[key] != "" && md.Status == run.StatusPromoted {
+		if idx.ChoreOpens[key].Key != d.Key() && idx.ChoreAdoptions[key].Key != d.Key() {
 			continue
 		}
 		if run.IsTerminal(md.Status) {

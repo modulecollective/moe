@@ -437,8 +437,7 @@ func findOrphanSessions(root string, now time.Time) ([]*session.Session, error) 
 			out = append(out, s)
 			continue
 		}
-		switch st {
-		case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
+		if run.IsTerminal(st) {
 			out = append(out, s)
 		}
 	}

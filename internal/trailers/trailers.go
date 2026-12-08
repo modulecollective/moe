@@ -112,9 +112,7 @@ type Block struct {
 	QuotaRetry   string
 	Merged       string
 	Closed       string
-	PromotedTo   string
 	FromRun      string
-	Idea         string
 	MovedFrom    string
 	ReopenOf     string
 	// Consent records that a *machine* turn made this commit, and the
@@ -190,9 +188,7 @@ func (b Block) String() string {
 	write(&sb, "MoE-Quota-Retry", b.QuotaRetry)
 	write(&sb, "MoE-Merged", b.Merged)
 	write(&sb, "MoE-Closed", b.Closed)
-	write(&sb, "MoE-Promoted-To", b.PromotedTo)
 	write(&sb, "MoE-From-Run", b.FromRun)
-	write(&sb, "MoE-Idea", b.Idea)
 	write(&sb, "MoE-Moved-From", b.MovedFrom)
 	write(&sb, "MoE-Reopen-Of", b.ReopenOf)
 	write(&sb, "MoE-Consent", b.Consent)

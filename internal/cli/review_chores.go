@@ -186,25 +186,20 @@ func reviewAbsenceAdmission(root string, d chore.Definition) (*run.Metadata, boo
 	if err := checkDocketRun(docket.Entry{Project: owner.Project, Slug: owner.ID}, owner); err != nil {
 		return nil, false, err
 	}
-	for _, key := range ownership.entryKeys {
-		// During a docket promotion, the source holds the entry until
-		// the destination replaces it in the promotion mark.
-		if docket.IndexOf(entries, key) >= 0 || idx.DocketEvents[key] != "" {
-			return nil, false, nil
-		}
+	if key := owner.Project + "/" + owner.ID; docket.IndexOf(entries, key) >= 0 || idx.DocketEvents[key] != "" {
+		return nil, false, nil
 	}
 	return owner, true, nil
 }
 
 type absenceOwnership struct {
 	open          *run.Metadata
-	entryKeys     []string
 	spent         bool
 	lastCompleted time.Time
 }
 
 // resolveAbsenceOwnership distinguishes a live owner from facts that spend
-// automatic admission. A promotion has one owner and can have two docket keys.
+// automatic admission.
 func resolveAbsenceOwnership(root string, d chore.Definition, idx *run.JournalIndex) (absenceOwnership, error) {
 	var result absenceOwnership
 	key := d.Key()
@@ -242,15 +237,7 @@ func resolveAbsenceOwnership(root string, d chore.Definition, idx *run.JournalIn
 	for ref := range idx.LastActivity {
 		add(ref)
 	}
-	destinations := make(map[string][]string)
-	for ref, idea := range idx.IdeaByRun {
-		if strings.HasPrefix(ref, prefix) {
-			destinations[prefix+idea] = append(destinations[prefix+idea], ref)
-		}
-	}
-
 	owners := make(map[string]*run.Metadata)
-	sources := make(map[string][]string)
 	for ref := range candidates {
 		md, err := loadAbsenceOwner(root, d.Project, ref)
 		if err != nil {
@@ -259,35 +246,8 @@ func resolveAbsenceOwnership(root string, d chore.Definition, idx *run.JournalIn
 		if idx.ChoreAdoptions[ref].Key == key {
 			result.spent = true
 		}
-		if md.Workflow == dash.IdeaWorkflow {
-			dest := idx.PromotedTo[ref]
-			if dest == "" {
-				switch pending := destinations[ref]; len(pending) {
-				case 0:
-				case 1:
-					dest = pending[0]
-				default:
-					return result, fmt.Errorf("ambiguous promotion of %s", ref)
-				}
-			}
-			if dest == "" && md.Status == run.StatusPromoted {
-				return result, fmt.Errorf("cannot verify promotion destination of %s", ref)
-			}
-			if dest != "" {
-				if linked := linkedChore(dest); linked != "" && linked != key {
-					return result, fmt.Errorf("promotion of %s points to another chore's owner %s", ref, dest)
-				}
-				md, err = loadAbsenceOwner(root, d.Project, dest)
-				if err != nil {
-					return result, err
-				}
-				if md.Workflow != sdlcWorkflow {
-					return result, fmt.Errorf("promotion of %s does not name an SDLC run", ref)
-				}
-				sources[dest] = append(sources[dest], ref)
-				ref = dest
-			}
-		} else if md.Workflow != sdlcWorkflow && linkedChore(ref) != key {
+		// An old idea run owns the way it always did: as itself.
+		if md.Workflow != sdlcWorkflow && md.Workflow != dash.IdeaWorkflow && linkedChore(ref) != key {
 			continue
 		}
 		owners[ref] = md
@@ -304,7 +264,6 @@ func resolveAbsenceOwnership(root string, d chore.Definition, idx *run.JournalIn
 			return result, fmt.Errorf("ambiguous owners for %s", key)
 		}
 		result.open = owner
-		result.entryKeys = append(sources[ref], ref)
 	}
 	return result, nil
 }
@@ -365,7 +324,7 @@ func oneTimeChorePrompt(root string, md *run.Metadata) string {
 		return ""
 	}
 	runKey := md.Project + "/" + md.ID
-	for _, event := range []run.ChoreEvent{idx.ChoreOpenForRun(runKey), idx.ChoreAdoptionForRun(runKey)} {
+	for _, event := range []run.ChoreEvent{idx.ChoreOpens[runKey], idx.ChoreAdoptions[runKey]} {
 		name, sameProject := strings.CutPrefix(event.Key, md.Project+"/")
 		if !sameProject {
 			continue

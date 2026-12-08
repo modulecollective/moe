@@ -331,8 +331,7 @@ func resolveAndGuardForCascade(cfg stageVerbCfg, projectID, runID string, stdout
 		moePrintf(stderr, "%s: %s/%s is a %s run, not %s\n", cfg.verb(), projectID, runID, md.Workflow, sdlcWorkflow)
 		return nil, "", 1
 	}
-	switch md.Status {
-	case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
+	if run.IsTerminal(md.Status) {
 		moePrintf(stderr, "%s: %s/%s is %s; nothing to cascade\n", cfg.verb(), projectID, runID, md.Status)
 		return nil, "", 1
 	}

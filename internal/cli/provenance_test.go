@@ -121,40 +121,36 @@ func TestRunProvenanceCaptureNamesAPrunedSourceWithoutALink(t *testing.T) {
 	}
 }
 
-// TestRunProvenanceWalksCaptureThenPromote: the long shape. An agent in
-// an operator's run files a followup, the close harvests it into an
-// idea, a later ride promotes the idea. Every hop of that is on disk,
-// and the page tells it as one story rather than disconnected facts.
-func TestRunProvenanceWalksCaptureThenPromote(t *testing.T) {
+// TestRunProvenanceWalksTwoCaptures: the long shape. An agent in an
+// operator's run files a run, and an agent in that run files another.
+// Every hop of that is on disk, and the page tells it as one story
+// rather than disconnected facts.
+func TestRunProvenanceWalksTwoCaptures(t *testing.T) {
 	t.Parallel()
 	root := parallelProjectFixture(t)
 	if _, err := run.New(root, "moe", run.Options{ID: "source-run", Workflow: "sdlc"}); err != nil {
 		t.Fatal(err)
 	}
 	harvestedIdea(t, root, "moe", "tag-on-ideas", "moe/source-run", "none")
-	// The destination run, and the idea's own status bump that records
-	// the promotion. Both carry the ride's consent, as a real kick's do.
 	if _, err := run.New(root, "moe", run.Options{
 		ID: "tag-on-ideas-run", Workflow: "sdlc",
-		Trailers: trailers.Block{Idea: "tag-on-ideas", Consent: "dynamic"},
+		Trailers: trailers.Block{FromRun: "moe/tag-on-ideas", Consent: "dynamic"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	journalCommit(t, root, "moe", "Promote idea moe/tag-on-ideas → moe/tag-on-ideas-run",
-		"MoE-Run: tag-on-ideas\nMoE-Project: moe\nMoE-Promoted-To: moe/tag-on-ideas-run\nMoE-Consent: dynamic")
 
 	hops, err := runProvenance(root, "moe", "tag-on-ideas-run")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(hops) != 4 {
-		t.Fatalf("hops = %+v, want 4 (operator, source, capture, promote)", hops)
+		t.Fatalf("hops = %+v, want 4 (operator, source, capture, capture)", hops)
 	}
 	want := []struct{ verb, object string }{
 		{"", ""},
 		{"opened", "moe/source-run"},
 		{"captured", "moe/tag-on-ideas"},
-		{"promoted to", "this run"},
+		{"captured", "this run"},
 	}
 	for i, w := range want {
 		if hops[i].Verb != w.verb || hops[i].Object != w.object {
@@ -164,41 +160,8 @@ func TestRunProvenanceWalksCaptureThenPromote(t *testing.T) {
 	if hops[0].Subject != "operator" {
 		t.Errorf("root hop = %+v, want the operator who opened the source run", hops[0])
 	}
-	promote := hops[3]
-	if !promote.Agent || promote.Consent != "dynamic" {
-		t.Errorf("promote hop = %+v, want the dynamic ride's mark", promote)
-	}
-}
-
-// TestRunProvenanceHandPromotedIdeaKeepsItsOperator: the cost of walking
-// through a promote, and the check that it is only a cost. An idea the
-// operator typed and promoted by hand gains a line — but no agent badge
-// and no consent word, because nothing machine-authored is on either
-// commit.
-func TestRunProvenanceHandPromotedIdeaKeepsItsOperator(t *testing.T) {
-	t.Parallel()
-	root := parallelProjectFixture(t)
-	if _, err := run.New(root, "moe", run.Options{ID: "an-idea", Workflow: "idea"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := run.New(root, "moe", run.Options{ID: "an-idea-run", Workflow: "sdlc"}); err != nil {
-		t.Fatal(err)
-	}
-	journalCommit(t, root, "moe", "Promote idea moe/an-idea → moe/an-idea-run",
-		"MoE-Run: an-idea\nMoE-Project: moe\nMoE-Promoted-To: moe/an-idea-run")
-
-	hops, err := runProvenance(root, "moe", "an-idea-run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hops) != 3 {
-		t.Fatalf("hops = %+v, want 3 (operator, the idea, the promote)", hops)
-	}
-	if hops[0].Subject != "operator" || hops[1].Object != "moe/an-idea" {
-		t.Errorf("hops = %+v, want the operator who typed the idea named above it", hops[:2])
-	}
-	if hops[2].Verb != "promoted to" || hops[2].Agent || hops[2].Consent != "" {
-		t.Errorf("promote hop = %+v, want no agent marker and no consent claim", hops[2])
+	if last := hops[3]; !last.Agent || last.Consent != "dynamic" {
+		t.Errorf("last hop = %+v, want the dynamic ride's mark", last)
 	}
 }
 

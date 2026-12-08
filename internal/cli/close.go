@@ -238,17 +238,17 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 				"run %s/%s is a %s run, not %s", projectID, runID, md.Workflow, workflow)})
 		}
 
-		switch md.Status {
-		case run.StatusInProgress:
+		switch {
+		case md.Status == run.StatusInProgress:
 			// Proceed.
-		case run.StatusPushed:
+		case md.Status == run.StatusPushed:
 			// Refusing here keeps PR-state reconciliation on a single path
 			// (GitHub → sync); letting local close race the remote state
 			// risks divergence on partial failure.
 			return refusal.Mark(&runopen.NotClosableError{Reason: fmt.Sprintf(
 				"%s %s/%s is pushed — close the PR on GitHub and run `moe sync` to reconcile",
 				workflow, projectID, runID)})
-		case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
+		case run.IsTerminal(md.Status):
 			return refusal.Mark(&runopen.NotClosableError{Reason: fmt.Sprintf(
 				"%s %s/%s already %s", workflow, projectID, runID, md.Status)})
 		default:

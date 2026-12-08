@@ -816,8 +816,7 @@ func dispatchCascade(answer, startStage, root string, md *run.Metadata, stdout, 
 		moePrintf(stderr, "cascade: %v\n", err)
 		return 1
 	}
-	switch fresh.Status {
-	case run.StatusMerged, run.StatusClosed, run.StatusPromoted:
+	if run.IsTerminal(fresh.Status) {
 		moePrintf(stderr, "cascade: %s/%s is %s; nothing to cascade\n", fresh.Project, fresh.ID, fresh.Status)
 		return 1
 	}
