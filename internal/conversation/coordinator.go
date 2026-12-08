@@ -72,7 +72,7 @@ type activeTurn struct {
 	turn       Turn
 	generation string
 	cancel     context.CancelFunc
-	spool      *Spool
+	spool      *spool
 	events     []Event
 	stopping   bool
 }
@@ -91,7 +91,7 @@ type CoordinatorStatus struct {
 // while a worker waits for quota, runs a model or hands off ordinary coding work.
 type Coordinator struct {
 	store       *Store
-	owner       *Owner
+	owner       *owner
 	opts        CoordinatorOptions
 	journal     sync.Mutex
 	dispatch    sync.Mutex
@@ -701,7 +701,7 @@ func (c *Coordinator) loadPending() error {
 			original.Outcome, original.Reference, original.Detail = "", "", ""
 			intent, found := intents[key]
 			if !found || !sameJSON(intent, original) {
-				return fmt.Errorf("%w: recovery has no matching original intent", ErrMalformed)
+				return fmt.Errorf("%w: recovery has no matching original intent", errMalformed)
 			}
 			latest[key] = link.Action
 			continue

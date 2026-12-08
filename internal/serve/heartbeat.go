@@ -118,7 +118,7 @@ type Heartbeat interface {
 	Due(log io.Writer) []HeartbeatDecision
 }
 
-// rideObserver is Server.rideObserver's shape.
+// rideObserver is server.rideObserver's shape.
 type rideObserver interface {
 	Dispatching()
 	RideEnded(subject string, clean bool)
@@ -179,7 +179,7 @@ func (h *heartbeat) record(projectID string, failed bool) (fails, skip int) {
 // budget accounting here on purpose: the first failure's run, left open
 // on the dash's ACTIVE list, is the operator's tell, and the backoff is
 // only what keeps a dead vendor from minting a pile of them by morning.
-func (s *Server) runHeartbeat(ctx context.Context) {
+func (s *server) runHeartbeat(ctx context.Context) {
 	t := time.NewTicker(heartbeatInterval)
 	defer t.Stop()
 	s.logf("heartbeat: armed, every %s", heartbeatInterval)
@@ -200,7 +200,7 @@ func (s *Server) runHeartbeat(ctx context.Context) {
 // The tick is recorded once, after the ticker has had its say. A ride
 // verdict the ticker then held is rewritten to the hold first, so the
 // ring never announces a ride that did not start.
-func (s *Server) heartbeatTick() {
+func (s *server) heartbeatTick() {
 	hostErr := s.reconcileHost()
 	now := time.Now()
 	decisions := s.opts.Heartbeat.Due(s.syncWriter())
@@ -300,7 +300,7 @@ func holdDue(decisions []HeartbeatDecision, reason string, held bool) {
 // exits, into the backoff ledger: a real failure cools the clock, a clean
 // ride, a park or nothing to start resets it, and a quota deferral leaves
 // it alone (the deferred run is held by the floor until its retry time).
-func (s *Server) completeHeartbeat(projectID string, c *child) {
+func (s *server) completeHeartbeat(projectID string, c *child) {
 	failed := c.exitErr != nil
 	deferred := quotaDeferred(c.exitErr)
 	if s.rideObserver != nil {
@@ -333,7 +333,7 @@ func quotaDeferred(err error) bool {
 
 // quotaDeferralReason names the run a ride deferred and its retry time,
 // read from the deferral the ride journalled against it.
-func (s *Server) quotaDeferralReason(runKey string) string {
+func (s *server) quotaDeferralReason(runKey string) string {
 	reason := "deferred for quota"
 	if runKey == "" {
 		return reason
@@ -425,7 +425,7 @@ func heartbeatProject(childID string) string {
 //
 // Emitted as a single logf: the header and its tail lines have to stay
 // contiguous, and other goroutines are writing to the same stream.
-func (s *Server) logRideExit(project string, exitErr error, tail, runID string) {
+func (s *server) logRideExit(project string, exitErr error, tail, runID string) {
 	minted := "rode nothing"
 	if runID != "" {
 		minted = "rode " + runID

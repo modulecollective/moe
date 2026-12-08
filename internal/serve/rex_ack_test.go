@@ -83,7 +83,7 @@ func TestRexAcknowledgedFailureSurvivesRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var restarted *Server
+	var restarted *server
 	for range 2 {
 		freshGate := &fakeHeartbeat{due: []string{DocketSubject}}
 		restarted = rexServer(t, fake, Options{Root: root, MoeBin: "/bin/true", Heartbeat: freshGate, Logger: &log})

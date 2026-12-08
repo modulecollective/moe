@@ -718,7 +718,7 @@ func TestCommitRefusedDuringPausedOperation(t *testing.T) {
 func TestNoOpCommitDuringPausedMerge(t *testing.T) {
 	root := pausedRepo(t, []string{"merge", "side"})
 	res, err := Commit(root, Change{Message: "m", Files: map[string][]byte{"a.md": []byte("alpha\n")}})
-	if err != nil || res != (Result{}) {
+	if err != nil || res != (result{}) {
 		t.Fatalf("Commit = %+v, %v", res, err)
 	}
 }

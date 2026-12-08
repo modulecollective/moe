@@ -15,13 +15,13 @@ func noEnv(string) string { return "" }
 
 func writeMarker(t *testing.T, dir string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, Marker), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, marker), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // isolatedTempDir returns a temp dir with no bureaucracy marker anywhere
-// on its ancestor chain, so walk-up tests can assert ErrNotFound.
+// on its ancestor chain, so walk-up tests can assert errNotFound.
 //
 // t.TempDir() honours $GOTMPDIR, which stage sandboxes point inside the
 // clone — itself under the operator's real bureaucracy — so the walk
@@ -62,8 +62,8 @@ func TestFindWalksUpToMarker(t *testing.T) {
 func TestFindReturnsNotFoundAtFilesystemRoot(t *testing.T) {
 	dir := isolatedTempDir(t) // no marker anywhere up the chain to /
 	_, err := Find(dir, noEnv)
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("err=%v want ErrNotFound", err)
+	if !errors.Is(err, errNotFound) {
+		t.Fatalf("err=%v want errNotFound", err)
 	}
 }
 
@@ -96,7 +96,7 @@ func TestFindErrorsWhenMoeHomeLacksMarker(t *testing.T) {
 		}
 		return ""
 	})
-	if err == nil || errors.Is(err, ErrNotFound) {
+	if err == nil || errors.Is(err, errNotFound) {
 		t.Fatalf("expected descriptive error, got %v", err)
 	}
 }
@@ -179,8 +179,8 @@ func TestFindCwdFirstFallsBackToMoeHome(t *testing.T) {
 func TestFindCwdFirstNotFoundWhenNeitherResolves(t *testing.T) {
 	startDir := isolatedTempDir(t)
 	_, _, err := FindCwdFirst(startDir, noEnv)
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("err=%v want ErrNotFound", err)
+	if !errors.Is(err, errNotFound) {
+		t.Fatalf("err=%v want errNotFound", err)
 	}
 }
 
@@ -193,7 +193,7 @@ func TestFindCwdFirstReportsMoeHomeError(t *testing.T) {
 		}
 		return ""
 	})
-	if err == nil || errors.Is(err, ErrNotFound) {
+	if err == nil || errors.Is(err, errNotFound) {
 		t.Fatalf("expected descriptive $MOE_HOME error, got %v", err)
 	}
 }
@@ -204,7 +204,7 @@ func TestInitScaffoldsAndCommits(t *testing.T) {
 	if err := Init(dir, ""); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{Marker, "projects/.gitkeep", ".git"} {
+	for _, p := range []string{marker, "projects/.gitkeep", ".git"} {
 		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
 			t.Errorf("missing %s: %v", p, err)
 		}

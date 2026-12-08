@@ -165,8 +165,8 @@ func TestRetiredParkKind(t *testing.T) {
 		t.Fatal("a refused park made a commit")
 	}
 	gittest.WriteFile(t, filepath.Join(root, Path("moe", "r1")), `{"revision":0,"requests":[{"id":"k2","kind":"park","accepted_at":"2026-11-20T10:00:00Z","owner":"gen-7","state":"accepted"}]}`)
-	if _, err := Load(root, "moe", "r1"); !errors.Is(err, ErrMalformed) {
-		t.Fatalf("Load with a park request: err = %v, want ErrMalformed", err)
+	if _, err := Load(root, "moe", "r1"); !errors.Is(err, errMalformed) {
+		t.Fatalf("Load with a park request: err = %v, want errMalformed", err)
 	}
 	gittest.WriteFile(t, filepath.Join(root, Path("moe", "r1")), `{"revision":0,"requests":[{"id":"f1","kind":"finish","accepted_at":"2026-11-20T10:00:00Z","owner":"gen-7","state":"accepted"}]}`)
 	if f, err := Load(root, "moe", "r1"); err != nil || len(f.Open(KindFinish)) != 1 {
@@ -348,10 +348,10 @@ func TestResumeGuards(t *testing.T) {
 func TestMalformedRefusesMotion(t *testing.T) {
 	root := seedRoot(t)
 	gittest.WriteFile(t, filepath.Join(root, Path("moe", "r1")), `{"revision":1,"hold":{"request":"ghost","kind":"pause"},"requests":[]}`)
-	if _, err := Load(root, "moe", "r1"); !errors.Is(err, ErrMalformed) {
+	if _, err := Load(root, "moe", "r1"); !errors.Is(err, errMalformed) {
 		t.Fatalf("Load err = %v, want ErrMalformed", err)
 	}
-	if _, err := Submit(root, "moe", "r1", Request{ID: "p", Kind: KindPause}); !errors.Is(err, ErrMalformed) {
+	if _, err := Submit(root, "moe", "r1", Request{ID: "p", Kind: KindPause}); !errors.Is(err, errMalformed) {
 		t.Fatalf("Submit err = %v, want ErrMalformed", err)
 	}
 }

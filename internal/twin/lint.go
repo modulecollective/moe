@@ -12,16 +12,16 @@ import (
 	"github.com/modulecollective/moe/internal/md"
 )
 
-// Findings is the structural pre-scan result. Each field is a sorted
+// findings is the structural pre-scan result. Each field is a sorted
 // list so the rendered known-issues block is deterministic.
 //
 // Scan is intentionally narrow: only deterministic, file-shape
 // problems land here. Semantic findings (overlap, breadth, framing
 // drift) come from the agent walking the corpus during the session.
-type Findings struct {
+type findings struct {
 	// BrokenLinks are internal links from managed docs that point at
 	// files that don't exist.
-	BrokenLinks []BrokenLink
+	BrokenLinks []brokenLink
 	// EmptyDocs are docs with no meaningful content (zero-byte,
 	// whitespace-only, or just a title heading and nothing else) —
 	// typically unfilled, just-bootstrapped stubs.
@@ -37,18 +37,18 @@ type Findings struct {
 	GlossaryOrphans []string
 	// DanglingXrefs are citations of the form `other.md "Some heading"`
 	// whose quoted span names no heading or bold lead in the cited doc.
-	DanglingXrefs []DanglingXref
+	DanglingXrefs []danglingXref
 }
 
-// DanglingXref is one quoted-heading citation that doesn't resolve.
-type DanglingXref struct {
+// danglingXref is one quoted-heading citation that doesn't resolve.
+type danglingXref struct {
 	From   string // managed doc containing the citation
 	Target string // managed doc it cites
 	Span   string // the quoted span as authored, line-unwrapped
 }
 
-// BrokenLink is one cross-link a managed doc makes that doesn't resolve.
-type BrokenLink struct {
+// brokenLink is one cross-link a managed doc makes that doesn't resolve.
+type brokenLink struct {
 	From   string // doc that contains the link, relative to the twin dir
 	Target string // path the link resolves to, relative to the twin dir
 }
@@ -57,7 +57,7 @@ type BrokenLink struct {
 // finding the scan produces is structural and blocking, so a non-zero
 // count doubles as the "is there anything to render" predicate for the
 // known-issues block.
-func (f Findings) Count() int {
+func (f findings) Count() int {
 	return len(f.BrokenLinks) +
 		len(f.EmptyDocs) +
 		len(f.MissingManagedDocs) +
@@ -66,7 +66,7 @@ func (f Findings) Count() int {
 }
 
 // HasBlocking reports whether f carries any finding at all.
-func (f Findings) HasBlocking() bool { return f.Count() > 0 }
+func (f findings) HasBlocking() bool { return f.Count() > 0 }
 
 // Scan walks a project's digital-twin directory and returns the
 // structural findings. The catalogue is managedDocs (flat, no topics/);
@@ -78,8 +78,8 @@ func (f Findings) HasBlocking() bool { return f.Count() > 0 }
 // a doc it couldn't read becomes an absence in the link checks rather
 // than a hard error. Errors that would prevent any scan from completing
 // propagate.
-func Scan(dir string) (Findings, error) {
-	var f Findings
+func Scan(dir string) (findings, error) {
+	var f findings
 
 	// Catalogue managed docs from the schema, not from disk — the twin
 	// is closed and extras aren't docs. Disk presence drives
@@ -115,7 +115,7 @@ func Scan(dir string) (Findings, error) {
 			if docs[canon] {
 				continue
 			}
-			f.BrokenLinks = append(f.BrokenLinks, BrokenLink{From: name, Target: canon})
+			f.BrokenLinks = append(f.BrokenLinks, brokenLink{From: name, Target: canon})
 		}
 	}
 
@@ -142,7 +142,7 @@ func Scan(dir string) (Findings, error) {
 // short rubric so the agent knows what kind of fix the entries
 // invite. Operator judgement decides what to act on — the renderer
 // doesn't editorialise.
-func Render(f Findings) string {
+func Render(f findings) string {
 	if !f.HasBlocking() {
 		return ""
 	}
@@ -274,7 +274,7 @@ const xrefPathSeparator = "→"
 // Citations into a managed doc that isn't on disk are skipped:
 // MissingManagedDocs already reports that, and every citation into the
 // absent doc would otherwise pile on as noise.
-func scanDanglingXrefs(dir string) []DanglingXref {
+func scanDanglingXrefs(dir string) []danglingXref {
 	names := managedDocs
 
 	bodies := map[string]string{}
@@ -292,7 +292,7 @@ func scanDanglingXrefs(dir string) []DanglingXref {
 	}
 
 	pattern := xrefCitationPattern(names)
-	var out []DanglingXref
+	var out []danglingXref
 	for _, from := range names {
 		body, ok := bodies[from]
 		if !ok {
@@ -307,7 +307,7 @@ func scanDanglingXrefs(dir string) []DanglingXref {
 				if xrefResolves(c.span, catalogue) {
 					continue
 				}
-				out = append(out, DanglingXref{From: from, Target: c.target, Span: c.span})
+				out = append(out, danglingXref{From: from, Target: c.target, Span: c.span})
 			}
 		}
 	}

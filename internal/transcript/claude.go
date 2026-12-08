@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	Register("claude", parseClaude)
+	register("claude", parseClaude)
 }
 
 // claudeEvent is the subset of a `thread-claude.jsonl` line we care
@@ -279,7 +279,7 @@ func parseClaudeTimestamp(s string) time.Time {
 }
 
 func init() {
-	RegisterUsage("claude", parseClaudeUsage)
+	registerUsage("claude", parseClaudeUsage)
 }
 
 // claudeUsageLine is the usage-bearing subset of a `thread-claude.jsonl`

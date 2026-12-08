@@ -18,10 +18,10 @@ import (
 	"strings"
 )
 
-// ConfigDir returns the effective Claude Code config root — $CLAUDE_CONFIG_DIR
+// configDir returns the effective Claude Code config root — $CLAUDE_CONFIG_DIR
 // when set, else ~/.claude. Empty string when neither is available (no home
 // dir; unusual but possible in hermetic environments).
-func ConfigDir() string {
+func configDir() string {
 	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
 		return d
 	}
@@ -35,19 +35,19 @@ func ConfigDir() string {
 var cwdEncoder = strings.NewReplacer(string(os.PathSeparator), "-", ".", "-", "_", "-")
 
 // encodeCwd returns the directory name Claude Code uses to bucket
-// per-session JSONLs under <ConfigDir>/projects. Claude encodes absCwd
+// per-session JSONLs under <configDir>/projects. Claude encodes absCwd
 // by mapping separators, dots and underscores to hyphens. For example,
 // `/.moe/` becomes `--moe-`.
 func encodeCwd(absCwd string) string { return cwdEncoder.Replace(absCwd) }
 
 // canonicalTranscriptPath is the path Claude Code reads when you pass
-// `--resume sessionID` from cwd: <ConfigDir>/projects/<encodeCwd(cwd)>/<sessionID>.jsonl.
+// `--resume sessionID` from cwd: <configDir>/projects/<encodeCwd(cwd)>/<sessionID>.jsonl.
 // Returned regardless of whether the file exists; callers stat it
 // themselves to drive the migrate-or-re-mint decision. Returns "" when
-// ConfigDir is unavailable (no $HOME and no $CLAUDE_CONFIG_DIR), which
+// configDir is unavailable (no $HOME and no $CLAUDE_CONFIG_DIR), which
 // callers should treat the same as "transcript not found here."
 func canonicalTranscriptPath(cwd, sessionID string) string {
-	root := ConfigDir()
+	root := configDir()
 	if root == "" {
 		return ""
 	}
@@ -61,7 +61,7 @@ func canonicalTranscriptPath(cwd, sessionID string) string {
 // this fallback can be ambiguous; prefer the active cwd when mirroring.
 // The glob also tolerates drift in Claude's cwd-encoding scheme.
 func transcriptPath(sessionID string) (string, error) {
-	root := ConfigDir()
+	root := configDir()
 	if root == "" {
 		return "", nil
 	}
@@ -75,14 +75,14 @@ func transcriptPath(sessionID string) (string, error) {
 	return matches[0], nil
 }
 
-// CopyTranscript copies Claude Code's session transcript for sessionID to
+// copyTranscript copies Claude Code's session transcript for sessionID to
 // dest, preferring the canonical file for the active execution cwd. An empty
 // cwd or absent canonical file falls back to the cross-bucket lookup. Creates
 // dest's parent dir if needed. Returns (found, err): found is
 // false when no transcript exists yet — a legitimate state (operator aborted
 // before claude wrote anything, or ran on a different machine) that callers
 // should treat as a no-op rather than an error.
-func CopyTranscript(sessionID, cwd, dest string) (bool, error) {
+func copyTranscript(sessionID, cwd, dest string) (bool, error) {
 	var src string
 	if cwd != "" {
 		if canonical := canonicalTranscriptPath(cwd, sessionID); canonical != "" {
@@ -131,7 +131,7 @@ func CopyTranscript(sessionID, cwd, dest string) (bool, error) {
 	return true, nil
 }
 
-// RestoreFromCache stages a transcript copy from src into the canonical
+// restoreFromCache stages a transcript copy from src into the canonical
 // path `--resume sessionID` will read from cwd, rewriting each line's
 // top-level "cwd" field to absCwd so claude's resume doesn't trip on the
 // mismatch. Source file is left in place (the design's "copy, don't move"
@@ -145,7 +145,7 @@ func CopyTranscript(sessionID, cwd, dest string) (bool, error) {
 // path; code stages already have a stable cwd) rarely embed absolute paths
 // in past tool output, and stale absolute references in past assistant text
 // don't block resume.
-func RestoreFromCache(src, absCwd, sessionID string) (string, error) {
+func restoreFromCache(src, absCwd, sessionID string) (string, error) {
 	dest := canonicalTranscriptPath(absCwd, sessionID)
 	if dest == "" {
 		return "", fmt.Errorf("claude: no config dir for canonical path")
@@ -159,12 +159,12 @@ func RestoreFromCache(src, absCwd, sessionID string) (string, error) {
 	return filepath.Base(filepath.Dir(src)), nil
 }
 
-// RestoreFromMirror is the cross-machine / cache-wipe fallback: copy the
+// restoreFromMirror is the cross-machine / cache-wipe fallback: copy the
 // bureaucracy-side mirror at mirrorPath into the canonical cache slot for
 // (absCwd, sessionID), rewriting top-level cwd lines on the way. Returns
 // (true, nil) on success, (false, nil) when mirrorPath doesn't exist —
 // the legitimate "nothing to fall back to" state.
-func RestoreFromMirror(mirrorPath, absCwd, sessionID string) (bool, error) {
+func restoreFromMirror(mirrorPath, absCwd, sessionID string) (bool, error) {
 	if mirrorPath == "" {
 		return false, nil
 	}

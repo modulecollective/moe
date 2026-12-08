@@ -21,7 +21,7 @@ import (
 
 // diffServer serves run alpha/fix-it with the rundifftest fixture as its
 // source tree and build as its diff stage.
-func diffServer(t *testing.T) (*Server, rundiff.Source) {
+func diffServer(t *testing.T) (*server, rundiff.Source) {
 	t.Helper()
 	src := rundifftest.Repo(t)
 	s, _ := diffServerFor(t, src)
@@ -30,7 +30,7 @@ func diffServer(t *testing.T) (*Server, rundiff.Source) {
 
 // diffServerFor serves alpha/fix-it over src and returns the
 // bureaucracy root too.
-func diffServerFor(t *testing.T, src rundiff.Source) (*Server, string) {
+func diffServerFor(t *testing.T, src rundiff.Source) (*server, string) {
 	t.Helper()
 	root := seedInputRoot(t)
 	return newTestServer(t, Options{
@@ -175,7 +175,7 @@ func rowAddresses(section string) map[string]bool {
 	return out
 }
 
-func getWith(t *testing.T, s *Server, path string, cookie *http.Cookie) string {
+func getWith(t *testing.T, s *server, path string, cookie *http.Cookie) string {
 	t.Helper()
 	req := httptest.NewRequest("GET", path, nil)
 	if cookie != nil {

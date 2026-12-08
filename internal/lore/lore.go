@@ -95,7 +95,7 @@ func ReferenceSectionAt(root string) string {
 	return b.String()
 }
 
-// Frontmatter reads a lore entry's YAML frontmatter into a
+// frontmatter reads a lore entry's YAML frontmatter into a
 // key→value map. The map is always non-nil and holds whatever was read
 // before any failure, so a caller that only wants placeholders can
 // ignore the error — a half-written entry shouldn't break every stage
@@ -107,7 +107,7 @@ func ReferenceSectionAt(root string) string {
 // Stdlib only: we read just enough lines to clear the second `---`
 // fence, collect every `key: value` pair, and stop. No YAML parser
 // needed for the flat, quoted-scalar schema lore entries carry.
-func Frontmatter(path string) (map[string]string, error) {
+func frontmatter(path string) (map[string]string, error) {
 	out := map[string]string{}
 	f, err := os.Open(path)
 	if err != nil {
@@ -137,10 +137,10 @@ func Frontmatter(path string) (map[string]string, error) {
 
 // readLoreTitle pulls `title:` out of a lore entry's frontmatter, or ""
 // so the catalog can fall back to the filename. Thin wrapper over
-// Frontmatter; the catalog is best effort, so a read error just means
+// frontmatter; the catalog is best effort, so a read error just means
 // the fallback.
 func readLoreTitle(path string) string {
-	fm, _ := Frontmatter(path)
+	fm, _ := frontmatter(path)
 	return fm["title"]
 }
 

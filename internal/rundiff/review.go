@@ -28,8 +28,8 @@ func ReviewRef(runID, name string) string {
 	return "refs/moe/review/" + runID + "/" + name
 }
 
-// ErrNoCanonical reports a source with no canonical repository to pin in.
-var ErrNoCanonical = errors.New("rundiff: no canonical repository")
+// errNoCanonical reports a source with no canonical repository to pin in.
+var errNoCanonical = errors.New("rundiff: no canonical repository")
 
 // PinHead pins head, a commit of src's tree, in src's canonical
 // repository under the run's review refs, named by the commit itself, so
@@ -37,7 +37,7 @@ var ErrNoCanonical = errors.New("rundiff: no canonical repository")
 // removal. A head already pinned costs one ref read.
 func PinHead(src Source, runID, head string) error {
 	if src.Canonical == "" {
-		return ErrNoCanonical
+		return errNoCanonical
 	}
 	ref := ReviewRef(runID, head)
 	if got, err := git.ResolveCommit(src.Canonical, ref); err == nil && got == head {
@@ -61,7 +61,7 @@ func PinFinal(src Source, runID string) (bool, error) {
 		return false, nil
 	}
 	if src.Canonical == "" {
-		return false, ErrNoCanonical
+		return false, errNoCanonical
 	}
 	err = fetchPins(src.Canonical, src.Dir,
 		"+"+head+":"+ReviewRef(runID, FinalPin), "+"+base+":"+ReviewRef(runID, BasePin))

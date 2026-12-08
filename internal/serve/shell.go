@@ -108,7 +108,7 @@ type navCache struct {
 // boardSnapshot returns the nav snapshot, gathering the board when the held
 // one is older than the sampler cadence. This is every page's only board
 // gather.
-func (s *Server) boardSnapshot(now time.Time) *navSnapshot {
+func (s *server) boardSnapshot(now time.Time) *navSnapshot {
 	s.navCache.mu.Lock()
 	defer s.navCache.mu.Unlock()
 	if snap := s.navCache.snap; snap != nil && now.Sub(snap.at) < boardCadence && snap.err == nil {
@@ -118,14 +118,14 @@ func (s *Server) boardSnapshot(now time.Time) *navSnapshot {
 }
 
 // refreshSnapshot regathers unconditionally: the sampler saw a change.
-func (s *Server) refreshSnapshot() {
+func (s *server) refreshSnapshot() {
 	s.navCache.mu.Lock()
 	defer s.navCache.mu.Unlock()
 	s.gatherSnapshotLocked(time.Now())
 }
 
 // staleSnapshot makes the next read regather: a write just landed.
-func (s *Server) staleSnapshot() {
+func (s *server) staleSnapshot() {
 	s.navCache.mu.Lock()
 	defer s.navCache.mu.Unlock()
 	if s.navCache.snap != nil {
@@ -133,7 +133,7 @@ func (s *Server) staleSnapshot() {
 	}
 }
 
-func (s *Server) gatherSnapshotLocked(now time.Time) *navSnapshot {
+func (s *server) gatherSnapshotLocked(now time.Time) *navSnapshot {
 	snap := &navSnapshot{at: now}
 	if s.opts.GatherDash != nil {
 		snap.rows, snap.projectCount, snap.activeProjects, snap.err = s.opts.GatherDash()
@@ -147,7 +147,7 @@ func (s *Server) gatherSnapshotLocked(now time.Time) *navSnapshot {
 }
 
 // buildNav derives the nav's dynamic sections from one board snapshot.
-func (s *Server) buildNav(rows []dash.Row) navVM {
+func (s *server) buildNav(rows []dash.Row) navVM {
 	var nav navVM
 	var recent []dash.Row
 	for _, r := range rows {
@@ -176,7 +176,7 @@ func (s *Server) buildNav(rows []dash.Row) navVM {
 
 // navServe is the foot's read-only status: armed or not, the next ride, a
 // ride pause, a global agent default.
-func (s *Server) navServe(now time.Time) navServeVM {
+func (s *server) navServe(now time.Time) navServeVM {
 	panel := s.activity.panel(now.UTC())
 	vm := navServeVM{State: "Unarmed", Dot: "dot-idle"}
 	if panel.Armed {
@@ -206,12 +206,12 @@ func (s *Server) navServe(now time.Time) navServeVM {
 }
 
 // rootKey names this bureaucracy for browser storage keys.
-func (s *Server) rootKey() string {
+func (s *server) rootKey() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(s.opts.Root)))
 }
 
 // shell assembles the shell for one render, marking the current project.
-func (s *Server) shell(r *http.Request, meta pageMeta) shellVM {
+func (s *server) shell(r *http.Request, meta pageMeta) shellVM {
 	now := time.Now()
 	nav := s.boardSnapshot(now).nav
 	// The serve status is read per render: it is in-process state and the
@@ -262,7 +262,7 @@ func moreURL(r *http.Request, key string, n int) string {
 // renderPage renders a full page inside the shell. With ?live=1 it renders
 // only the live regions: the nav's, then the page's own when the page
 // defines "<name>:live". Same view model, smaller wire.
-func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, name string, meta pageMeta, page any) {
+func (s *server) renderPage(w http.ResponseWriter, r *http.Request, name string, meta pageMeta, page any) {
 	data := struct {
 		Shell shellVM
 		Page  any

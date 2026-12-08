@@ -43,7 +43,7 @@ func (b DisposalBasis) sameAuthority(other DisposalBasis) bool {
 	return b.Purpose == other.Purpose && a.Commit == fresh.Commit && a.Status == fresh.Status && a.At.Equal(fresh.At)
 }
 
-type Disposal struct {
+type disposal struct {
 	Version     int           `json:"version"`
 	Generation  string        `json:"generation"`
 	ID          string        `json:"id"`
@@ -53,7 +53,7 @@ type Disposal struct {
 	Scripts     []Script      `json:"scripts,omitempty"`
 }
 
-type TreeEntry struct {
+type treeEntry struct {
 	Path   string `json:"path"`
 	Mode   uint32 `json:"mode"`
 	Device uint64 `json:"device"`
@@ -68,9 +68,9 @@ type UnsafeTreeError struct{ Reason string }
 func (e *UnsafeTreeError) Error() string { return e.Reason }
 
 type removalAuthorization struct {
-	Disposal  Disposal    `json:"disposal"`
+	Disposal  disposal    `json:"disposal"`
 	Identity  Identity    `json:"identity"`
-	Inventory []TreeEntry `json:"inventory"`
+	Inventory []treeEntry `json:"inventory"`
 }
 
 type removedRecord struct {
@@ -113,7 +113,7 @@ func (r *Registry) Artifacts(h *runowner.Handle) (map[string]string, error) {
 	return out, nil
 }
 
-func (r *Registry) CheckTree(h *runowner.Handle) ([]TreeEntry, error) {
+func (r *Registry) CheckTree(h *runowner.Handle) ([]treeEntry, error) {
 	if err := r.validateOwner(h); err != nil {
 		return nil, err
 	}
@@ -160,8 +160,8 @@ func checkNestedMounts(root, table string) error {
 	return nil
 }
 
-func scanTree(root *os.File, mount string, hash bool) ([]TreeEntry, error) {
-	var out []TreeEntry
+func scanTree(root *os.File, mount string, hash bool) ([]treeEntry, error) {
+	var out []treeEntry
 	var bytesRead int64
 	var walk func(*os.File, string) error
 	walk = func(dir *os.File, rel string) error {
@@ -213,7 +213,7 @@ func scanTree(root *os.File, mount string, hash bool) ([]TreeEntry, error) {
 			if entryMount != mount {
 				return &UnsafeTreeError{Reason: "nested mount in clone"}
 			}
-			item := TreeEntry{Path: path, Mode: st.Mode, Device: uint64(st.Dev), Inode: st.Ino}
+			item := treeEntry{Path: path, Mode: st.Mode, Device: uint64(st.Dev), Inode: st.Ino}
 			switch st.Mode & syscall.S_IFMT {
 			case syscall.S_IFDIR:
 				child, err := childDir(dir, e.Name(), false)
@@ -276,8 +276,8 @@ func scanTree(root *os.File, mount string, hash bool) ([]TreeEntry, error) {
 	return out, nil
 }
 
-func (r *Registry) BeginDisposal(h *runowner.Handle, basis DisposalBasis, plan CleanupPlan) (Disposal, error) {
-	var d Disposal
+func (r *Registry) BeginDisposal(h *runowner.Handle, basis DisposalBasis, plan CleanupPlan) (disposal, error) {
+	var d disposal
 	basis.Terminal.At = basis.Terminal.At.UTC()
 	if err := r.validateOwner(h); err != nil {
 		return d, err
@@ -312,7 +312,7 @@ func (r *Registry) BeginDisposal(h *runowner.Handle, basis DisposalBasis, plan C
 		return d, err
 	}
 	defer attempt.Close()
-	d = Disposal{Version: protocolVersion, Generation: r.Identity.Generation, ID: id, Basis: basis, Scripts: plan.Scripts}
+	d = disposal{Version: protocolVersion, Generation: r.Identity.Generation, ID: id, Basis: basis, Scripts: plan.Scripts}
 	if plan.Resources != nil {
 		d.Resource = plan.Resources.ID
 		d.CacheDigest = plan.Resources.Digest
@@ -323,14 +323,14 @@ func (r *Registry) BeginDisposal(h *runowner.Handle, basis DisposalBasis, plan C
 // AuthorizeRemoval is called only after shared teardown/cache clear, followed by
 // a fresh journal and preservation decision. For preservation-required trees,
 // the inventory distinguishes partial deletion from new or changed work.
-func (r *Registry) AuthorizeRemoval(h *runowner.Handle, d Disposal, plan CleanupPlan) error {
+func (r *Registry) AuthorizeRemoval(h *runowner.Handle, d disposal, plan CleanupPlan) error {
 	if err := r.validateOwner(h); err != nil {
 		return err
 	}
 	if !plan.CacheCleared && plan.Resources != nil {
 		return errors.New("resources are not durably cleared")
 	}
-	inventory := []TreeEntry{}
+	inventory := []treeEntry{}
 	if d.Basis.RequiresPreservation() {
 		var err error
 		inventory, err = r.CheckTree(h)
@@ -343,7 +343,7 @@ func (r *Registry) AuthorizeRemoval(h *runowner.Handle, d Disposal, plan Cleanup
 		return err
 	}
 	defer attempt.Close()
-	saved, err := readRecord[Disposal](attempt, "intent.json")
+	saved, err := readRecord[disposal](attempt, "intent.json")
 	if err != nil {
 		return err
 	}
@@ -385,7 +385,7 @@ func (r *Registry) InspectRemoval(h *runowner.Handle, id string, basis DisposalB
 	if err := r.checkShellRecords(); err != nil {
 		return err
 	}
-	if err := CheckNamedShells(h); err != nil {
+	if err := checkNamedShells(h); err != nil {
 		return err
 	}
 	attempt, err := r.disposalDir(id)
@@ -397,7 +397,7 @@ func (r *Registry) InspectRemoval(h *runowner.Handle, id string, basis DisposalB
 	if err != nil {
 		return err
 	}
-	intent, err := readRecord[Disposal](attempt, "intent.json")
+	intent, err := readRecord[disposal](attempt, "intent.json")
 	if err != nil {
 		return err
 	}
@@ -444,7 +444,7 @@ func (r *Registry) InspectRemoval(h *runowner.Handle, id string, basis DisposalB
 	if err != nil {
 		return err
 	}
-	saved := map[string]TreeEntry{}
+	saved := map[string]treeEntry{}
 	for _, e := range auth.Inventory {
 		saved[e.Path] = e
 	}
@@ -465,7 +465,7 @@ func (r *Registry) FinishRemoval(h *runowner.Handle, id string, basis DisposalBa
 	if err := r.checkShellRecords(); err != nil {
 		return err
 	}
-	if err := CheckNamedShells(h); err != nil {
+	if err := checkNamedShells(h); err != nil {
 		return err
 	}
 	attempt, err := r.disposalDir(id)
@@ -477,7 +477,7 @@ func (r *Registry) FinishRemoval(h *runowner.Handle, id string, basis DisposalBa
 	if err != nil {
 		return err
 	}
-	intent, err := readRecord[Disposal](attempt, "intent.json")
+	intent, err := readRecord[disposal](attempt, "intent.json")
 	if err != nil {
 		return err
 	}
@@ -618,7 +618,7 @@ func (r *Registry) FinishRemoval(h *runowner.Handle, id string, basis DisposalBa
 		if err != nil {
 			return err
 		}
-		admitted := map[string]TreeEntry{}
+		admitted := map[string]treeEntry{}
 		for _, e := range auth.Inventory {
 			admitted[e.Path] = e
 		}
@@ -848,29 +848,29 @@ func Registries(h *runowner.Handle) ([]*Registry, error) {
 	return out, nil
 }
 
-func (r *Registry) PendingRemoval() (Disposal, bool, error) {
+func (r *Registry) PendingRemoval() (disposal, bool, error) {
 	base, err := privateChildDir(r.dir, "disposals", false)
 	if errors.Is(err, os.ErrNotExist) {
-		return Disposal{}, false, nil
+		return disposal{}, false, nil
 	}
 	if err != nil {
-		return Disposal{}, false, err
+		return disposal{}, false, err
 	}
 	defer base.Close()
 	entries, err := base.ReadDir(4097)
 	if err != nil && err != io.EOF {
-		return Disposal{}, false, err
+		return disposal{}, false, err
 	}
 	if len(entries) > 4096 {
-		return Disposal{}, false, errors.New("disposal inventory limit exceeded")
+		return disposal{}, false, errors.New("disposal inventory limit exceeded")
 	}
-	var pending Disposal
+	var pending disposal
 	for _, e := range entries {
 		f, err := r.disposalDir(e.Name())
 		if err != nil {
 			return pending, false, err
 		}
-		d, err := readRecord[Disposal](f, "intent.json")
+		d, err := readRecord[disposal](f, "intent.json")
 		if err != nil {
 			f.Close()
 			return pending, false, err
@@ -931,7 +931,7 @@ func (r *Registry) Removed() (bool, error) {
 				return false, errors.New("invalid removed receipt")
 			}
 			auth, aerr := readRecord[removalAuthorization](f, "removal-authorized.json")
-			intent, ierr := readRecord[Disposal](f, "intent.json")
+			intent, ierr := readRecord[disposal](f, "intent.json")
 			plan, perr := readRecord[CleanupPlan](f, "teardown-complete.json")
 			tree, terr := childDir(f, "tree", false)
 			if tree != nil {

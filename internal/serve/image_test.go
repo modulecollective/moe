@@ -31,7 +31,7 @@ func imgSrcs(body string) []string {
 
 // checkImage fetches src and wants the file's bytes, its content type and
 // the sandboxing headers.
-func checkImage(t *testing.T, s *Server, src, wantType string, want []byte) {
+func checkImage(t *testing.T, s *server, src, wantType string, want []byte) {
 	t.Helper()
 	rr := get(t, s, src)
 	if rr.Code != http.StatusOK {

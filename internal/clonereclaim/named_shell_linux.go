@@ -77,7 +77,7 @@ func namedShellIdentity(h *runowner.Handle, path string) (Identity, error) {
 }
 
 func BeginNamedShell(h *runowner.Handle, path string) (*Registry, error) {
-	if err := CheckNamedShells(h); err != nil {
+	if err := checkNamedShells(h); err != nil {
 		return nil, err
 	}
 	id, err := namedShellIdentity(h, path)
@@ -142,7 +142,7 @@ func loadShellRegistry(h *runowner.Handle, id Identity) (*Registry, error) {
 	return r, nil
 }
 
-func CheckNamedShells(h *runowner.Handle) error {
+func checkNamedShells(h *runowner.Handle) error {
 	base, err := namedShellBase(h, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

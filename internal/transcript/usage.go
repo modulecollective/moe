@@ -43,15 +43,15 @@ func (u Usage) Add(model string, m ModelUsage) {
 	u[model] = cur
 }
 
-// UsageParser is an adapter that extracts token accounting from one
-// backend's JSONL stream. Stateless per call, like Parser.
-type UsageParser func(r io.Reader) (Usage, error)
+// usageParser is an adapter that extracts token accounting from one
+// backend's JSONL stream. Stateless per call, like parser.
+type usageParser func(r io.Reader) (Usage, error)
 
-var usageParsers = map[string]UsageParser{}
+var usageParsers = map[string]usageParser{}
 
-// RegisterUsage adds a usage parser under name. Called from each
-// adapter's init() next to Register.
-func RegisterUsage(name string, p UsageParser) {
+// registerUsage adds a usage parser under name. Called from each
+// adapter's init() next to register.
+func registerUsage(name string, p usageParser) {
 	if _, dup := usageParsers[name]; dup {
 		panic("transcript: duplicate usage parser registration for " + name)
 	}

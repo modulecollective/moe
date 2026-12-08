@@ -79,7 +79,7 @@ var pushTimeout = 60 * time.Second
 // a remote nobody reached, reset the cool-off, and let the next tick
 // re-log the failure. While failing, a skip stays silent and holds the
 // cool-off where it is.
-func (s *Server) runPusher(ctx context.Context) {
+func (s *server) runPusher(ctx context.Context) {
 	// Read the tunables once. The loop is not joined at shutdown, so it
 	// can outlive the ListenAndServe that started it by a tick — and a
 	// test that shortens these restores them in a cleanup that would
@@ -140,7 +140,7 @@ func (s *Server) runPusher(ctx context.Context) {
 // same number from the same predicate, so the drain and the surfaces
 // that describe it can't disagree. Its skips are all "ask again next
 // tick", never errors.
-func (s *Server) drainToOrigin(ctx context.Context, timeout time.Duration) (int, error) {
+func (s *server) drainToOrigin(ctx context.Context, timeout time.Duration) (int, error) {
 	root := s.opts.Root
 	n, err := sync.Unpushed(root)
 	if err != nil || n == 0 {

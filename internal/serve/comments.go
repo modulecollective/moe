@@ -107,7 +107,7 @@ func storedHunkVM(h *input.Hunk) *commentHunkVM {
 // lines and mark the text changed, and it returns false for a comment
 // the page cannot show, which the rail lists under Away. Replies come
 // from the run's live session wherever it is, else the record.
-func (s *Server) gatherComments(projectID, slug string, keep func(input.Anchor) bool, place func(*commentVM, input.Anchor) bool) *commentsVM {
+func (s *server) gatherComments(projectID, slug string, keep func(input.Anchor) bool, place func(*commentVM, input.Anchor) bool) *commentsVM {
 	md, err := run.Load(s.opts.Root, projectID, slug)
 	if err != nil {
 		return nil
@@ -160,7 +160,7 @@ func (s *Server) gatherComments(projectID, slug string, keep func(input.Anchor) 
 // canvasComments is the canvas page's rail: the comments on one canvas
 // file of a stage, each marked changed when its quote no longer reads in
 // the canvas as checkout holds it.
-func (s *Server) canvasComments(projectID, slug, stage, file, checkout string) *commentsVM {
+func (s *server) canvasComments(projectID, slug, stage, file, checkout string) *commentsVM {
 	sources := map[string]string{}
 	if files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage); err == nil {
 		for _, cf := range files {
@@ -237,7 +237,7 @@ type commentReply struct {
 	Warning string `json:"warning,omitempty"`
 }
 
-func (s *Server) writeCommentJSON(w http.ResponseWriter, code int, v commentReply) {
+func (s *server) writeCommentJSON(w http.ResponseWriter, code int, v commentReply) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
@@ -246,7 +246,7 @@ func (s *Server) writeCommentJSON(w http.ResponseWriter, code int, v commentRepl
 
 // commentFailure maps a writer error to a status and its reason. A
 // refusal names what was wrong; nothing is accepted and dropped.
-func (s *Server) commentFailure(w http.ResponseWriter, ref string, err error) {
+func (s *server) commentFailure(w http.ResponseWriter, ref string, err error) {
 	code := http.StatusInternalServerError
 	switch {
 	case errors.Is(err, run.ErrRunNotFound):
@@ -261,7 +261,7 @@ func (s *Server) commentFailure(w http.ResponseWriter, ref string, err error) {
 	s.writeCommentJSON(w, code, commentReply{Error: err.Error()})
 }
 
-func (s *Server) heldCount(projectID, slug string) int {
+func (s *server) heldCount(projectID, slug string) int {
 	f, err := input.Load(s.opts.Root, projectID, slug)
 	if err != nil {
 		return 0
@@ -277,7 +277,7 @@ func formText(r *http.Request, name string) string {
 // handleCommentAdd saves one comment, held, through the input writer. The
 // writer resolves the canvas, or the run's diff for a comment carrying
 // path and side, through the same routing the pages read.
-func (s *Server) handleCommentAdd(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleCommentAdd(w http.ResponseWriter, r *http.Request) {
 	projectID, slug := r.PathValue("project"), r.PathValue("slug")
 	ref := projectID + "/" + slug
 	start, errStart := strconv.Atoi(r.FormValue("start"))
@@ -320,7 +320,7 @@ func (s *Server) handleCommentAdd(w http.ResponseWriter, r *http.Request) {
 
 // handleCommentSend releases every held comment on the run. Nothing held
 // answers with an empty list, not an error: a second tab's Send is a no-op.
-func (s *Server) handleCommentSend(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleCommentSend(w http.ResponseWriter, r *http.Request) {
 	projectID, slug := r.PathValue("project"), r.PathValue("slug")
 	ids, err := input.Send(s.opts.Root, projectID, slug)
 	if err != nil {
@@ -330,19 +330,19 @@ func (s *Server) handleCommentSend(w http.ResponseWriter, r *http.Request) {
 	s.writeCommentJSON(w, http.StatusOK, commentReply{Sent: ids, State: "Sent", Held: 0})
 }
 
-func (s *Server) handleCommentEdit(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleCommentEdit(w http.ResponseWriter, r *http.Request) {
 	s.changeComment(w, r, func(projectID, slug string, id int) (input.Entry, error) {
 		return input.Edit(s.opts.Root, projectID, slug, id, formText(r, "text"))
 	})
 }
 
-func (s *Server) handleCommentWithdraw(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleCommentWithdraw(w http.ResponseWriter, r *http.Request) {
 	s.changeComment(w, r, func(projectID, slug string, id int) (input.Entry, error) {
 		return input.Withdraw(s.opts.Root, projectID, slug, id)
 	})
 }
 
-func (s *Server) changeComment(w http.ResponseWriter, r *http.Request, change func(projectID, slug string, id int) (input.Entry, error)) {
+func (s *server) changeComment(w http.ResponseWriter, r *http.Request, change func(projectID, slug string, id int) (input.Entry, error)) {
 	projectID, slug := r.PathValue("project"), r.PathValue("slug")
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id < 1 {

@@ -61,7 +61,7 @@ import (
 // DefaultPort is the listener port when --port isn't set.
 const DefaultPort = 4242
 
-// Options configures a Server.
+// Options configures a server.
 type Options struct {
 	// ConversationWorker hosts one bounded child process per explicit message.
 	// Admission is independent of Dynamic and the automatic-ride pause.
@@ -92,7 +92,7 @@ type Options struct {
 	// rows of every run, which a project hub filters to its project.
 	// The ?completed=N page size is a render-time concern (it sets the
 	// COMPLETED cap in newDashVM), not a gather input. The cli/serve.go
-	// entry point wires this to cli.GatherDashSnapshot so serve itself
+	// entry point wires this to cli.gatherDashSnapshot so serve itself
 	// doesn't depend on the workflow registry.
 	//
 	// Required by the dash route; absent means GET / returns 500.
@@ -251,7 +251,7 @@ type Options struct {
 	// CreateChore and UpdateChore write a chore definition through the
 	// cli's registry-checking wrapper around the chore writer (serve
 	// can't look a workflow up). Refusals come back as
-	// *chore.InvalidError or chore.ErrExists / chore.ErrNotFound. Delete
+	// *chore.InvalidError or chore.errExists / chore.ErrNotFound. Delete
 	// needs no registry and calls chore.Remove directly.
 	CreateChore func(project, name string, s chore.Spec) error
 	UpdateChore func(project, name string, s chore.Spec) error
@@ -300,8 +300,8 @@ type WorkflowUI struct {
 	Control bool
 }
 
-// Server owns the HTTP listener and the registry of background jobs.
-type Server struct {
+// server owns the HTTP listener and the registry of background jobs.
+type server struct {
 	// rideObserver, when set, is told of each docket ride the ticker
 	// dispatches and each completion it records. Production leaves it nil;
 	// the tests set it to prove a completion is recorded exactly once,
@@ -344,7 +344,7 @@ var assets embed.FS
 
 // New parses templates, resolves the listener address, and registers
 // routes. It does not start listening; call ListenAndServe.
-func New(opts Options) (*Server, error) {
+func New(opts Options) (*server, error) {
 	if opts.Root == "" {
 		return nil, errors.New("serve: Root is required")
 	}
@@ -362,7 +362,7 @@ func New(opts Options) (*Server, error) {
 		return nil, fmt.Errorf("serve: parse templates: %w", err)
 	}
 
-	s := &Server{
+	s := &server{
 		opts:      opts,
 		addr:      addr,
 		tmpl:      tmpl,
@@ -438,11 +438,11 @@ func New(opts Options) (*Server, error) {
 }
 
 // Addr returns the resolved "ip:port" the server binds to.
-func (s *Server) Addr() string { return s.addr }
+func (s *server) Addr() string { return s.addr }
 
 // journalWrite serializes same-process canonical mutations before domain writers
 // enter repolock. It never wraps model waits or the heartbeat's read/network scan.
-func (s *Server) journalWrite(fn func() error) error {
+func (s *server) journalWrite(fn func() error) error {
 	s.journalMu.Lock()
 	defer s.journalMu.Unlock()
 	return fn()
@@ -450,7 +450,7 @@ func (s *Server) journalWrite(fn func() error) error {
 
 // Handler returns the wired-up http.Handler. Exposed so tests can
 // drive routes through httptest without binding a real listener.
-func (s *Server) Handler() http.Handler {
+func (s *server) Handler() http.Handler {
 	routed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Conversation methods use this gate around each short journal write.
 		// Other HTTP mutations take it for their existing domain writer. Never
@@ -521,7 +521,7 @@ func (r *statusRecorder) status() int {
 // ListenAndServe binds, serves, and blocks until ctx is cancelled. On
 // shutdown it drains in-flight requests for up to 5 seconds, then invokes
 // the selected host's stop policy.
-func (s *Server) ListenAndServe(ctx context.Context) error {
+func (s *server) ListenAndServe(ctx context.Context) error {
 	ln, err := net.Listen("tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("serve: listen %s: %w", s.addr, err)
@@ -530,7 +530,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 }
 
 // serve owns cleanup after a listener has been acquired, on either return path.
-func (s *Server) serve(ctx context.Context, ln net.Listener) error {
+func (s *server) serve(ctx context.Context, ln net.Listener) error {
 	defer ln.Close()
 	if err := s.prepareConversation(); err != nil {
 		return err
@@ -644,7 +644,7 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 	return serveErr
 }
 
-func (s *Server) registerRoutes() {
+func (s *server) registerRoutes() {
 	s.router.HandleFunc("/", s.handleDash)
 	s.router.HandleFunc("/chat", s.handleConversation)
 	// The live channel: change signals only (hub.go).
@@ -759,7 +759,7 @@ const newRunKind = "run"
 // handleNewCapture builds the handler for one capture door — /run/new
 // or /intent/new — dispatching GET (form render) vs POST (open the
 // run) on the single path. Neither starts an agent.
-func (s *Server) handleNewCapture(kind string) http.HandlerFunc {
+func (s *server) handleNewCapture(kind string) http.HandlerFunc {
 	docID, ok := dash.CaptureDocID(kind)
 	if !ok && kind != newRunKind {
 		// Both call sites pass a known kind; a miss here means the route
@@ -802,7 +802,7 @@ func completedCap(r *http.Request) int {
 // registry-free. ?completed=N sets how many top-level completed runs
 // to show; ?completed=N&fragment=1 returns just those rows, for the
 // show-more JS to swap in place.
-func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleDash(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
@@ -850,7 +850,7 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 // with each failed child's output tail behind a details. Board-wide —
 // single operator, at most 50 events, so one page and one scan beat a
 // per-project filter.
-func (s *Server) handleServePage(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleServePage(w http.ResponseWriter, r *http.Request) {
 	panel := s.activity.panel(time.Now().UTC())
 	s.renderPage(w, r, "serve.html", pageMeta{Title: "Serve", Current: "serve"}, serveVM{
 		Panel:  panel,
@@ -921,7 +921,7 @@ func serveExceptions(p servePanelVM) []string {
 // errors via the logger. Template errors return 500 only when the
 // header hasn't been written yet; once bytes are on the wire a
 // partial render is the lesser evil.
-func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, data any) {
+func (s *server) render(w http.ResponseWriter, r *http.Request, name string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.tmpl.ExecuteTemplate(w, name, data); err != nil {
 		s.logf("template %s: %v", name, err)
@@ -946,7 +946,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 // mutation is followed by a write whose snapshot is taken after it.
 //
 // Once stopped is set the save is a no-op — see dropActivity.
-func (s *Server) saveActivity() {
+func (s *server) saveActivity() {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
 	if s.stopped {
@@ -970,14 +970,14 @@ func (s *Server) saveActivity() {
 // start. Setting stopped under the same mutex saveActivity takes lets a
 // save already in flight finish before the remove and turns every later
 // one into a no-op.
-func (s *Server) dropActivity() error {
+func (s *server) dropActivity() error {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
 	s.stopped = true
 	return removeSnapshot(s.opts.Root)
 }
 
-func (s *Server) logf(format string, a ...any) {
+func (s *server) logf(format string, a ...any) {
 	if s.opts.Logger == nil {
 		return
 	}
@@ -987,7 +987,7 @@ func (s *Server) logf(format string, a ...any) {
 // syncWriter is the io.Writer handed to callers that write to it
 // unconditionally — the heartbeat gate's Due and usage.Gather's parse
 // warnings. Same sink as logf; never nil for that reason.
-func (s *Server) syncWriter() io.Writer {
+func (s *server) syncWriter() io.Writer {
 	if s.opts.Logger == nil {
 		return io.Discard
 	}
@@ -1007,7 +1007,7 @@ func resolveAddr(override string, port int) string {
 	return net.JoinHostPort(override, strconv.Itoa(port))
 }
 
-func (s *Server) reconcileHost() error {
+func (s *server) reconcileHost() error {
 	s.children.spawnMu.Lock()
 	err := s.children.host.reconcile()
 	s.children.spawnMu.Unlock()

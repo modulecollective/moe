@@ -119,7 +119,7 @@ func TestRecoveryRejectsChangedOriginAndCannotBeExtended(t *testing.T) {
 		t.Fatal(err)
 	}
 	recovered.Events = append(recovered.Events, event(t, recovered, Assistant, Message{ID: "rewrite", Text: "must not append"}))
-	if err := store.Checkpoint(recovered.Reference.ID, recovered.Events, nil); !errors.Is(err, ErrSealed) && !errors.Is(err, ErrMalformed) {
+	if err := store.Checkpoint(recovered.Reference.ID, recovered.Events, nil); !errors.Is(err, ErrSealed) && !errors.Is(err, errMalformed) {
 		t.Fatalf("sealed recovery extended: %v", err)
 	}
 	clean(t, store)
@@ -257,7 +257,7 @@ func TestRecoveryMustBeCompletedAndValidatedBeforeSpoolImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateEvents(incomplete); !errors.Is(err, ErrMalformed) {
+	if err := validateEvents(incomplete); !errors.Is(err, errMalformed) {
 		t.Fatalf("incomplete system evidence accepted: %v", err)
 	}
 	queued := accept(t, store, "queued-before-validation")

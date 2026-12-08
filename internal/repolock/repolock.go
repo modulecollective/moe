@@ -10,12 +10,12 @@
 // Staleness rules — stale means dead (or not being scheduled), never
 // merely slow:
 //
-//   - heartbeat_at older than StaleThreshold → stale, next acquirer
+//   - heartbeat_at older than staleThreshold → stale, next acquirer
 //     takes over.
 //   - owner names a pid on the same host that isn't running → stale.
 //
 // A holder that is alive but hung keeps the lock: other acquirers time
-// out with a TimeoutError naming the pid and how long it has held.
+// out with a timeoutError naming the pid and how long it has held.
 //
 // Lock scope is one-per-repo, not per-run. Bureaucracy ops are short
 // and serializing them is fine; stage sessions escape the single-writer
@@ -58,19 +58,19 @@ const (
 	// DefaultBudget because no human is watching and deferring a tick
 	// is worse than waiting a minute.
 	CronBudget = 5 * time.Minute
-	// HeartbeatInterval is how often every held lock rewrites
+	// heartbeatInterval is how often every held lock rewrites
 	// heartbeat_at.
-	HeartbeatInterval = 5 * time.Second
-	// StaleThreshold is the heartbeat age past which a holder is
+	heartbeatInterval = 5 * time.Second
+	// staleThreshold is the heartbeat age past which a holder is
 	// declared dead and may be taken over. Four heartbeat intervals
 	// gives a missed heartbeat or two of slack; a hold's length plays
 	// no part, since every hold beats.
-	StaleThreshold = 20 * time.Second
+	staleThreshold = 20 * time.Second
 )
 
-// Record is the on-disk JSON payload of .moe/lock. Exposed so callers
+// record is the on-disk JSON payload of .moe/lock. Exposed so callers
 // can render it in error messages ("held by …").
-type Record struct {
+type record struct {
 	Owner string `json:"owner"`
 	// PidNS is the pid namespace the holder wrote from, as
 	// PidNamespace's handle. Empty when it can't be read (non-Linux, no
@@ -110,16 +110,16 @@ type Options struct {
 	// to os.Stderr. Set io.Discard in tests that shouldn't spew.
 	Logger io.Writer
 
-	// heartbeatInterval is the heartbeat tick, HeartbeatInterval
+	// heartbeatInterval is the heartbeat tick, heartbeatInterval
 	// unless a test in this package shortens it to watch the real loop
 	// tick without waiting out the wall clock.
 	heartbeatInterval time.Duration
 }
 
-// Lock is an acquired lock on <root>/.moe/lock. Release it exactly once.
-type Lock struct {
+// lock is an acquired lock on <root>/.moe/lock. Release it exactly once.
+type lock struct {
 	path string
-	rec  Record
+	rec  record
 	opts Options
 
 	mu       sync.Mutex // guards rec during heartbeat rewrites
@@ -128,15 +128,15 @@ type Lock struct {
 	released bool
 }
 
-// TimeoutError is returned by Acquire when the budget is exhausted and
+// timeoutError is returned by Acquire when the budget is exhausted and
 // someone else still holds the lock. Holder is the record read at the
 // moment of timeout.
-type TimeoutError struct {
+type timeoutError struct {
 	Path   string
-	Holder Record
+	Holder record
 }
 
-func (e *TimeoutError) Error() string {
+func (e *timeoutError) Error() string {
 	age := ""
 	if !e.Holder.AcquiredAt.IsZero() {
 		// Every hold beats, so the heartbeat age alone is always a few
@@ -156,7 +156,7 @@ func (e *TimeoutError) Error() string {
 // immediately as a bug in the caller.
 type NestedError struct {
 	Path    string
-	Holder  Record // the outer hold's record
+	Holder  record // the outer hold's record
 	Purpose string // what the nested caller wanted the lock for
 }
 
@@ -187,13 +187,13 @@ func EnsureDir(root string) (string, error) {
 // Acquire obtains the repo-wide lock at <root>/.moe/lock.
 //
 // Retries with bounded backoff while someone else holds the lock,
-// gives up after opts.Budget with a TimeoutError, and takes over a
-// lock whose heartbeat has gone stale (see StaleThreshold). Fails
+// gives up after opts.Budget with a timeoutError, and takes over a
+// lock whose heartbeat has gone stale (see staleThreshold). Fails
 // immediately with a NestedError when the live holder is this same
 // process (see the package doc). Ensures <root>/.moe exists and drops
 // a `*` gitignore inside so the lock file never leaks into git
 // history.
-func Acquire(root string, opts Options) (*Lock, error) {
+func Acquire(root string, opts Options) (*lock, error) {
 	opts = applyDefaults(opts)
 
 	moeDir, err := EnsureDir(root)
@@ -208,7 +208,7 @@ func Acquire(root string, opts Options) (*Lock, error) {
 
 	for {
 		now := opts.Now().UTC()
-		rec := Record{
+		rec := record{
 			Owner:       OwnerString(localHost),
 			PidNS:       PidNamespace(),
 			Run:         opts.Run,
@@ -267,7 +267,7 @@ func Acquire(root string, opts Options) (*Lock, error) {
 
 		// Live holder. Wait or give up.
 		if !opts.Now().Before(deadline) {
-			return nil, &TimeoutError{Path: lockPath, Holder: existing}
+			return nil, &timeoutError{Path: lockPath, Holder: existing}
 		}
 		sleep := backoff
 		if remaining := deadline.Sub(opts.Now()); sleep > remaining {
@@ -306,7 +306,7 @@ func With(root string, opts Options, fn func() error) error {
 // Release stops the heartbeat goroutine and removes the lock file.
 // Safe on a nil receiver and idempotent — calling twice is a no-op
 // after the first success.
-func (l *Lock) Release() error {
+func (l *lock) Release() error {
 	if l == nil {
 		return nil
 	}
@@ -331,15 +331,15 @@ func (l *Lock) Release() error {
 // holder's lock and let the next acquirer become a second live holder —
 // so a record that names someone else is left intact and the overlap is
 // logged loudly (it is evidence an overlap already happened).
-func (l *Lock) removeIfOwned() error {
+func (l *lock) removeIfOwned() error {
 	release, ok, err := acquireGuardRetry(filepath.Dir(l.path), l.opts)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		// Couldn't serialise the removal. Leaving the file is safe: it
-		// goes stale in StaleThreshold and the next acquirer takes over.
-		return fmt.Errorf("repolock: release could not acquire guard for %s; leaving lock (self-heals in %s)", l.path, StaleThreshold)
+		// goes stale in staleThreshold and the next acquirer takes over.
+		return fmt.Errorf("repolock: release could not acquire guard for %s; leaving lock (self-heals in %s)", l.path, staleThreshold)
 	}
 	defer release()
 
@@ -374,7 +374,7 @@ func (l *Lock) removeIfOwned() error {
 // it stays bounded even under an injected frozen clock (opts.Now), while
 // opts.Sleep keeps it fast in tests. Guard critical sections are
 // milliseconds, so ~2s clears any realistic pileup with an order of
-// magnitude of headroom while staying trivial next to the StaleThreshold
+// magnitude of headroom while staying trivial next to the staleThreshold
 // stall a give-up would cost the next acquirer.
 func acquireGuardRetry(moeDir string, opts Options) (release func(), ok bool, err error) {
 	backoff := 5 * time.Millisecond
@@ -422,7 +422,7 @@ func applyDefaults(opts Options) Options {
 		opts.Logger = os.Stderr
 	}
 	if opts.heartbeatInterval <= 0 {
-		opts.heartbeatInterval = HeartbeatInterval
+		opts.heartbeatInterval = heartbeatInterval
 	}
 	return opts
 }
@@ -434,7 +434,7 @@ func applyDefaults(opts Options) Options {
 // the create-then-write window in which a peer could observe an empty
 // lock file. Returns os.ErrExist on contention so Acquire's existing
 // errors.Is branch keeps working.
-func tryCreate(path string, rec Record, opts Options) (*Lock, error) {
+func tryCreate(path string, rec record, opts Options) (*lock, error) {
 	body, err := marshalRecord(rec)
 	if err != nil {
 		return nil, err
@@ -458,7 +458,7 @@ func tryCreate(path string, rec Record, opts Options) (*Lock, error) {
 		}
 		return nil, err
 	}
-	l := &Lock{path: path, rec: rec, opts: opts}
+	l := &lock{path: path, rec: rec, opts: opts}
 	l.startHeartbeat()
 	return l, nil
 }
@@ -543,13 +543,13 @@ func takeoverUnderGuard(moeDir, lockPath, localHost string, opts Options) (took 
 	return true, nil
 }
 
-func (l *Lock) startHeartbeat() {
+func (l *lock) startHeartbeat() {
 	l.stopHB = make(chan struct{})
 	l.doneHB = make(chan struct{})
 	go l.heartbeatLoop()
 }
 
-func (l *Lock) heartbeatLoop() {
+func (l *lock) heartbeatLoop() {
 	defer close(l.doneHB)
 	t := time.NewTicker(l.opts.heartbeatInterval)
 	defer t.Stop()
@@ -572,7 +572,7 @@ func (l *Lock) heartbeatLoop() {
 // takeover can't land between the owner check and the rename and get
 // resurrected. Returns false when the caller should exit the heartbeat
 // loop.
-func (l *Lock) beat() bool {
+func (l *lock) beat() bool {
 	release, ok, err := acquireGuard(filepath.Dir(l.path))
 	if err != nil {
 		// A guard error is a filesystem problem, not a lost lock — keep
@@ -582,7 +582,7 @@ func (l *Lock) beat() bool {
 	}
 	if !ok {
 		// Guard busy: skip this tick. One skipped beat costs nothing
-		// against StaleThreshold, and a blocking beat could wedge the
+		// against staleThreshold, and a blocking beat could wedge the
 		// heartbeat goroutine.
 		return true
 	}
@@ -614,7 +614,7 @@ func (l *Lock) beat() bool {
 	return true
 }
 
-func marshalRecord(rec Record) ([]byte, error) {
+func marshalRecord(rec record) ([]byte, error) {
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("repolock: marshal: %w", err)
@@ -622,8 +622,8 @@ func marshalRecord(rec Record) ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-func readRecord(path string) (Record, error) {
-	var rec Record
+func readRecord(path string) (record, error) {
+	var rec record
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return rec, err
@@ -641,14 +641,14 @@ func readRecord(path string) (Record, error) {
 // localHost is the caller's host handle (see hostHandle); passing it in
 // avoids a re-lookup per iteration and keeps the comparison stable
 // across the Acquire loop.
-func isStale(rec Record, now time.Time, localHost string) bool {
+func isStale(rec record, now time.Time, localHost string) bool {
 	if rec.HeartbeatAt.IsZero() {
 		// No heartbeat recorded at all — treat as stale only if the
 		// acquisition time is also old, so a racing partial-write
 		// doesn't get clobbered the instant it appears.
-		return !rec.AcquiredAt.IsZero() && now.Sub(rec.AcquiredAt) > StaleThreshold
+		return !rec.AcquiredAt.IsZero() && now.Sub(rec.AcquiredAt) > staleThreshold
 	}
-	if now.Sub(rec.HeartbeatAt) > StaleThreshold {
+	if now.Sub(rec.HeartbeatAt) > staleThreshold {
 		return true
 	}
 	host, pid, ok := ParseOwner(rec.Owner)

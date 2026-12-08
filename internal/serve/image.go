@@ -51,7 +51,7 @@ const loreImageBase = "/lore"
 // (no link, no special file) from the confined directory, takes the
 // content type from the extension, and sandboxes the response so an SVG
 // opened directly runs no script in the board's origin.
-func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, dir *os.Root, name string) {
+func (s *server) serveImage(w http.ResponseWriter, r *http.Request, dir *os.Root, name string) {
 	kind := md.ImageType(name)
 	if kind == "" {
 		http.NotFound(w, r)
@@ -76,7 +76,7 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, dir *os.Root
 // serveImageUnder serves name from the directory rel beneath base, opened
 // one checked component at a time. A directory that is missing, a link or
 // not a directory is a 404.
-func (s *Server) serveImageUnder(w http.ResponseWriter, r *http.Request, base, rel, name string) {
+func (s *server) serveImageUnder(w http.ResponseWriter, r *http.Request, base, rel, name string) {
 	root, err := os.OpenRoot(base)
 	if err != nil {
 		http.NotFound(w, r)
@@ -95,7 +95,7 @@ func (s *Server) serveImageUnder(w http.ResponseWriter, r *http.Request, base, r
 // handleCanvasImage serves an image beside a stage's canvases, from the
 // checkout the canvas page reads, so a live session's uncommitted image
 // shows.
-func (s *Server) handleCanvasImage(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleCanvasImage(w http.ResponseWriter, r *http.Request) {
 	projectID, slug, stage := r.PathValue("project"), r.PathValue("slug"), r.PathValue("stage")
 	if s.opts.CanvasCheckout == nil {
 		http.NotFound(w, r)
@@ -115,7 +115,7 @@ func (s *Server) handleCanvasImage(w http.ResponseWriter, r *http.Request) {
 	s.serveImage(w, r, dir, r.PathValue("name"))
 }
 
-func (s *Server) handleKnowledgeImage(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleKnowledgeImage(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	if !project.ValidID(projectID) {
 		http.NotFound(w, r)
@@ -124,7 +124,7 @@ func (s *Server) handleKnowledgeImage(w http.ResponseWriter, r *http.Request) {
 	s.serveImageUnder(w, r, s.opts.Root, filepath.Join("projects", projectID, "knowledge"), r.PathValue("name"))
 }
 
-func (s *Server) handleTopicImage(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleTopicImage(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	if !project.ValidID(projectID) {
 		http.NotFound(w, r)
@@ -133,7 +133,7 @@ func (s *Server) handleTopicImage(w http.ResponseWriter, r *http.Request) {
 	s.serveImageUnder(w, r, s.opts.Root, filepath.Join("projects", projectID, "knowledge", "topics"), r.PathValue("name"))
 }
 
-func (s *Server) handleTwinImage(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleTwinImage(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	if !project.ValidID(projectID) {
 		http.NotFound(w, r)
@@ -142,6 +142,6 @@ func (s *Server) handleTwinImage(w http.ResponseWriter, r *http.Request) {
 	s.serveImageUnder(w, r, s.opts.Root, filepath.Join("projects", projectID, twin.DirRel), r.PathValue("name"))
 }
 
-func (s *Server) handleLoreImage(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleLoreImage(w http.ResponseWriter, r *http.Request) {
 	s.serveImageUnder(w, r, s.opts.Root, lore.DirRel, r.PathValue("name"))
 }

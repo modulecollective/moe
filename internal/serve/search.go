@@ -55,7 +55,7 @@ type searchVM struct {
 }
 
 // searchItems is the corpus: the snapshot's rows and the library's names.
-func (s *Server) searchItems(now time.Time) []searchHit {
+func (s *server) searchItems(now time.Time) []searchHit {
 	var items []searchHit
 	for _, r := range s.boardSnapshot(now).rows {
 		key := r.Project + "/" + r.Run
@@ -149,7 +149,7 @@ func searchFor(items []searchHit, q string) []searchHit {
 	return out
 }
 
-func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	hits := searchFor(s.searchItems(now), q)

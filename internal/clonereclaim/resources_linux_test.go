@@ -315,7 +315,7 @@ func TestCleanupPreflightRefusals(t *testing.T) {
 				if kind == "unsafe-script" {
 					teardown = []Script{{Path: "../outside", Digest: strings.Repeat("0", 64)}}
 				}
-				s := Resources{Version: 1, Generation: f.r.Identity.Generation, ID: strings.Repeat("1", 32), Sequence: 2, Cache: cache, Digest: digest(cache), Teardown: teardown, ResourceFree: free}
+				s := resources{Version: 1, Generation: f.r.Identity.Generation, ID: strings.Repeat("1", 32), Sequence: 2, Cache: cache, Digest: digest(cache), Teardown: teardown, ResourceFree: free}
 				if err := f.r.validateResources(s); err == nil {
 					t.Fatal("invalid ownership accepted")
 				}

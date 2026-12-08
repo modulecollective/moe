@@ -16,7 +16,7 @@ import (
 
 const (
 	Version            = 1
-	MaxMessageBytes    = 64 << 10
+	maxMessageBytes    = 64 << 10
 	Accepted           = "accepted"
 	Recovery           = "recovery"
 	Selection          = "selection"
@@ -36,8 +36,8 @@ var (
 	ErrSealed         = errors.New("conversation: turn is sealed")
 	ErrNotFound       = errors.New("conversation: record not found")
 	ErrInvalidInput   = errors.New("conversation: invalid input")
-	ErrMalformed      = errors.New("conversation: malformed record")
-	errIncompleteTurn = fmt.Errorf("%w: incomplete reply", ErrMalformed)
+	errMalformed      = errors.New("conversation: malformed record")
+	errIncompleteTurn = fmt.Errorf("%w: incomplete reply", errMalformed)
 	idPattern         = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 )
 
@@ -136,15 +136,15 @@ func decode(data []byte, dst any) error {
 }
 
 func validateText(text string) error {
-	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || len(text) > MaxMessageBytes {
-		return fmt.Errorf("%w: message must contain UTF-8 text, at most %d bytes", ErrInvalidInput, MaxMessageBytes)
+	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || len(text) > maxMessageBytes {
+		return fmt.Errorf("%w: message must contain UTF-8 text, at most %d bytes", ErrInvalidInput, maxMessageBytes)
 	}
 	return nil
 }
 
 func (e Event) validate() error {
 	if e.Version != Version || !idPattern.MatchString(e.TurnID) || e.Sequence == 0 || e.At.IsZero() || e.At.Location() != time.UTC {
-		return fmt.Errorf("%w: event envelope", ErrMalformed)
+		return fmt.Errorf("%w: event envelope", errMalformed)
 	}
 	var err error
 	switch e.Kind {
@@ -239,7 +239,7 @@ func (e Event) validate() error {
 		err = errors.New("unknown event kind")
 	}
 	if err != nil {
-		return fmt.Errorf("%w: %s: %v", ErrMalformed, e.Kind, err)
+		return fmt.Errorf("%w: %s: %v", errMalformed, e.Kind, err)
 	}
 	return nil
 }
@@ -284,10 +284,10 @@ type turnValidator struct {
 
 func validateTurn(events []Event) (*turnValidator, error) {
 	if len(events) == 0 {
-		return nil, fmt.Errorf("%w: empty turn", ErrMalformed)
+		return nil, fmt.Errorf("%w: empty turn", errMalformed)
 	}
 	if events[0].Kind == Recovery && (len(events) != 2 || events[1].Kind != Terminal) {
-		return nil, fmt.Errorf("%w: recovery evidence must be sealed atomically", ErrMalformed)
+		return nil, fmt.Errorf("%w: recovery evidence must be sealed atomically", errMalformed)
 	}
 	v := &turnValidator{
 		turnID:        events[0].TurnID,
@@ -315,7 +315,7 @@ func (v *turnValidator) add(e Event, requireAnswer bool) error {
 		return err
 	}
 	if e.TurnID != v.turnID || e.Sequence != v.sequence+1 || (e.Kind == Accepted || e.Kind == Recovery) != (v.sequence == 0) {
-		return fmt.Errorf("%w: turn sequence", ErrMalformed)
+		return fmt.Errorf("%w: turn sequence", errMalformed)
 	}
 	if v.sealed {
 		return ErrSealed
@@ -334,14 +334,14 @@ func (v *turnValidator) add(e Event, requireAnswer bool) error {
 		}
 		if p.StreamID != "" {
 			if v.closedStreams[p.StreamID] {
-				return fmt.Errorf("%w: text after completed stream", ErrMalformed)
+				return fmt.Errorf("%w: text after completed stream", errMalformed)
 			}
 			prefix := v.openStreams[p.StreamID]
 			if p.Partial {
 				v.openStreams[p.StreamID] = append(prefix, p.Text...)
 			} else {
 				if !bytes.HasPrefix([]byte(p.Text), prefix) {
-					return fmt.Errorf("%w: completed text differs from retained partials", ErrMalformed)
+					return fmt.Errorf("%w: completed text differs from retained partials", errMalformed)
 				}
 				delete(v.openStreams, p.StreamID)
 				v.closedStreams[p.StreamID] = true
@@ -363,7 +363,7 @@ func (v *turnValidator) add(e Event, requireAnswer bool) error {
 		var p Result
 		_ = json.Unmarshal(e.Payload, &p)
 		if !v.calls[p.CallID] || v.results[p.CallID] {
-			return fmt.Errorf("%w: unmatched result %s", ErrMalformed, p.CallID)
+			return fmt.Errorf("%w: unmatched result %s", errMalformed, p.CallID)
 		}
 		v.results[p.CallID] = true
 		v.hasAnswer = false
@@ -371,7 +371,7 @@ func (v *turnValidator) add(e Event, requireAnswer bool) error {
 		var p Action
 		_ = json.Unmarshal(e.Payload, &p)
 		if p.MessageID != v.messageID {
-			return fmt.Errorf("%w: action origin", ErrMalformed)
+			return fmt.Errorf("%w: action origin", errMalformed)
 		}
 		if e.Kind == ActionIntent {
 			if _, exists := v.actions[p.ID]; exists {
@@ -383,7 +383,7 @@ func (v *turnValidator) add(e Event, requireAnswer bool) error {
 			original := p
 			original.Outcome, original.Reference, original.Detail = "", "", ""
 			if !exists || !sameJSON(prior, original) || v.outcomes[p.ID] {
-				return fmt.Errorf("%w: unmatched outcome %s", ErrMalformed, p.ID)
+				return fmt.Errorf("%w: unmatched outcome %s", errMalformed, p.ID)
 			}
 			v.outcomes[p.ID] = true
 		}
@@ -392,7 +392,7 @@ func (v *turnValidator) add(e Event, requireAnswer bool) error {
 		var p TurnStatus
 		_ = json.Unmarshal(e.Payload, &p)
 		if v.recovery && p.State != "completed" {
-			return fmt.Errorf("%w: linked recovery must be completed evidence", ErrMalformed)
+			return fmt.Errorf("%w: linked recovery must be completed evidence", errMalformed)
 		}
 		if p.State == "completed" {
 			if len(v.calls) != len(v.results) {

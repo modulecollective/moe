@@ -143,7 +143,7 @@ func TestLoreReferenceSectionStripsQuotes(t *testing.T) {
 func TestFrontmatterReportsOverlongLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "entry.md")
 	gittest.WriteFile(t, path, "---\ntitle: \"t\"\nnote: \""+strings.Repeat("x", 70<<10)+"\"\ndiscovered-in: \"p/runs/r\"\n---\nbody\n")
-	fm, err := Frontmatter(path)
+	fm, err := frontmatter(path)
 	if err == nil || !strings.Contains(err.Error(), "token too long") {
 		t.Fatalf("err = %v, want the overlong line reported", err)
 	}

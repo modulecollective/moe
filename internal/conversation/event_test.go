@@ -63,7 +63,7 @@ func TestUnmatchedExchangeAndForeignAuthorizationRefuseBeforeCommit(t *testing.T
 				turn.Events = append(turn.Events, e)
 			}
 			err := store.Checkpoint(turn.Reference.ID, turn.Events, nil)
-			if !errors.Is(err, ErrMalformed) && !errors.Is(err, ErrConflict) {
+			if !errors.Is(err, errMalformed) && !errors.Is(err, ErrConflict) {
 				t.Fatalf("invalid exchange accepted: %v", err)
 			}
 			read, err := store.Read(turn.Reference.ID)
@@ -108,7 +108,7 @@ func TestCheckpointRetainsPartialStreamAndRequiresHonestCompletion(t *testing.T)
 				if err != nil || !sameJSON(read, turn) {
 					t.Fatalf("original stream was discarded: %+v %v", read, err)
 				}
-			} else if !errors.Is(err, ErrMalformed) {
+			} else if !errors.Is(err, errMalformed) {
 				t.Fatalf("dishonest stream accepted: %v", err)
 			}
 			clean(t, store)

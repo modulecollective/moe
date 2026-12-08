@@ -104,7 +104,7 @@ func (vm inputEntryVM) withComment(projectID, slug string, e input.Entry, diffUR
 //
 // Errors are logged and counted as zero — a change signal is not the
 // place to surface a broken record.
-func (s *Server) openPingCount() int {
+func (s *server) openPingCount() int {
 	waiting, errs := input.Scan(s.opts.Root, "")
 	for _, err := range errs {
 		s.logf("input count: %v", err)
@@ -122,7 +122,7 @@ func (s *Server) openPingCount() int {
 // question when it has one. Journal-only — one commit, no agent, no
 // child — which is why it carries no dynamic-mode gate, same as the
 // advance mark.
-func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleInput(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	id := projectID + "/" + slug
@@ -179,7 +179,7 @@ const recentInputs = 3
 // no record and no next turn — nearly all of them — renders no section.
 // Terminal runs keep their history: what the operator said is part of
 // how the run went, even though nothing more can be written.
-func (s *Server) gatherRunInputs(projectID, slug string, md *run.Metadata) runInputsVM {
+func (s *server) gatherRunInputs(projectID, slug string, md *run.Metadata) runInputsVM {
 	var vm runInputsVM
 	if md.Status == run.StatusInProgress || md.Status == run.StatusPushed {
 		vm.Form = &inputFormVM{Project: projectID, Slug: slug, URL: "/run/" + projectID + "/" + slug}

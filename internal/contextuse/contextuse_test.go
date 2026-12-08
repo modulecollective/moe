@@ -84,7 +84,7 @@ func fixture(t *testing.T) (root string, sessions []Session) {
 	gittest.WriteFile(t, b+"/knowledge/topics/opened.md", "x\n")
 	gittest.WriteFile(t, b+"/knowledge/topics/ignored.md", "x\n")
 	gittest.WriteFile(t, b+"/digital-twin/vision.md", "# Vision\n")
-	gittest.WriteFile(t, b+"/digital-twin/architecture.md", "# Architecture\n"+strings.Repeat("x", 4*CodexResultCapTokens+40)+"\n")
+	gittest.WriteFile(t, b+"/digital-twin/architecture.md", "# Architecture\n"+strings.Repeat("x", 4*codexResultCapTokens+40)+"\n")
 
 	// Claude: a skill load, a clean twin read, a lore read that came back
 	// persisted (truncated), a knowledge-index Read that wasn't there, a

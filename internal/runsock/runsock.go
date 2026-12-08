@@ -45,9 +45,9 @@ import (
 	"github.com/modulecollective/moe/internal/runcontrol"
 )
 
-// Version is the wire protocol version. A request with another version
+// version is the wire protocol version. A request with another version
 // is refused rather than half-understood.
-const Version = 1
+const version = 1
 
 // maxFrame bounds one request or reply. Status snapshots are small; a
 // peer sending more is not a moe endpoint.
@@ -162,8 +162,8 @@ func RuntimeDir() string {
 	return filepath.Join(os.TempDir(), "moe-"+strconv.Itoa(os.Getuid()), "runs")
 }
 
-// Path is the socket for id under dir.
-func Path(dir string, id Identity) string {
+// path is the socket for id under dir.
+func path(dir string, id Identity) string {
 	sum := sha256.Sum256([]byte(id.Root + "\x00" + id.Project + "/" + id.Run))
 	return filepath.Join(dir, hex.EncodeToString(sum[:10])+".sock")
 }
@@ -199,7 +199,7 @@ func Listen(dir string, id Identity, initial Status) (*Server, error) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("runsock: %w", err)
 	}
-	p := Path(dir, id)
+	p := path(dir, id)
 	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("runsock: clear stale %s: %w", p, err)
 	}
@@ -339,7 +339,7 @@ func (s *Server) handle(c net.Conn) {
 	}()
 	c.SetDeadline(time.Now().Add(handlerTimeout))
 	answer := func(r reply) {
-		r.Version = Version
+		r.Version = version
 		json.NewEncoder(c).Encode(r)
 	}
 	line, err := readFrame(c)
@@ -352,8 +352,8 @@ func (s *Server) handle(c net.Conn) {
 		answer(reply{Error: "malformed request: " + err.Error()})
 		return
 	}
-	if f.Version != Version {
-		answer(reply{Error: fmt.Sprintf("protocol version %d, endpoint speaks %d", f.Version, Version)})
+	if f.Version != version {
+		answer(reply{Error: fmt.Sprintf("protocol version %d, endpoint speaks %d", f.Version, version)})
 		return
 	}
 	if f.Identity != s.id {
@@ -415,7 +415,7 @@ func readFrame(r io.Reader) ([]byte, error) {
 var ErrNoOwner = errors.New("runsock: no live owner")
 
 func dial(ctx context.Context, dir string, id Identity) (net.Conn, error) {
-	c, err := dialUnix(ctx, Path(dir, id))
+	c, err := dialUnix(ctx, path(dir, id))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
 			return nil, fmt.Errorf("%w for %s", ErrNoOwner, id)
@@ -443,7 +443,7 @@ func roundTrip(ctx context.Context, dir string, id Identity, f frame) (_ reply, 
 	if dl, ok := ctx.Deadline(); ok {
 		c.SetDeadline(dl)
 	}
-	f.Version, f.Identity = Version, id
+	f.Version, f.Identity = version, id
 	if err := json.NewEncoder(c).Encode(f); err != nil {
 		return reply{}, fmt.Errorf("runsock: send to %s: %w", id, err)
 	}
@@ -465,8 +465,8 @@ func roundTrip(ctx context.Context, dir string, id Identity, f frame) (_ reply, 
 }
 
 func checkReply(id Identity, r reply) error {
-	if r.Version != Version {
-		return fmt.Errorf("runsock: reply from %s speaks protocol version %d, not %d", id, r.Version, Version)
+	if r.Version != version {
+		return fmt.Errorf("runsock: reply from %s speaks protocol version %d, not %d", id, r.Version, version)
 	}
 	if r.Status != nil && r.Status.Identity != id {
 		return fmt.Errorf("runsock: reply for %s carries status for %s in %s", id, r.Status.Identity, r.Status.Identity.Root)

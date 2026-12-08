@@ -20,7 +20,7 @@ func CheckRunRecovery(h *runowner.Handle) error {
 	if h == nil || !h.Owns(h.Root, h.Project, h.Run) || !project.ValidID(h.Project) || !run.ValidID(h.Run) {
 		return errors.New("recovery admission requires exact held run ownership")
 	}
-	if err := CheckNamedShells(h); err != nil {
+	if err := checkNamedShells(h); err != nil {
 		return err
 	}
 	path := filepath.Join(h.Root, ".moe", "clones", h.Project, h.Run)

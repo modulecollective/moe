@@ -120,7 +120,7 @@ func TestWriterRefusalsWriteNothing(t *testing.T) {
 		do   func() error
 		is   error
 	}{
-		{"create existing", func() error { return Create(root, "moe", "audit", Spec{Cadence: "1d"}) }, ErrExists},
+		{"create existing", func() error { return Create(root, "moe", "audit", Spec{Cadence: "1d"}) }, errExists},
 		{"update missing", func() error { return Update(root, "moe", "ghost", Spec{Cadence: "1d"}) }, ErrNotFound},
 		{"remove missing", func() error { return Remove(root, "moe", "ghost") }, ErrNotFound},
 		{"both families", func() error { return Create(root, "moe", "x", Spec{Cadence: "1d", When: "it rains"}) }, nil},

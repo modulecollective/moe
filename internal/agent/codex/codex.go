@@ -225,7 +225,7 @@ func (Agent) Execute(r agent.Request) (string, error) {
 	// Codex always writes to its own agent-tagged file.
 	if r.Metadata != nil && sid != "" {
 		threadPath := filepath.Join(r.Root, run.ThreadPathFor("codex", r.Metadata.Project, r.Metadata.ID, r.DocID))
-		if _, err := CopyTranscript(sid, threadPath); err != nil && r.Stderr != nil {
+		if _, err := copyTranscript(sid, threadPath); err != nil && r.Stderr != nil {
 			fmt.Fprintf(r.Stderr, "save transcript: %v\n", err)
 		}
 	}
@@ -334,15 +334,15 @@ func (Agent) ExecuteOneShot(r agent.OneShotRequest) (string, error) {
 	// return "" with no mirror on a deadline kill, losing the auto-tail
 	// render and the resumable session.
 	timedOut := waitErr != nil && r.Timeout > 0 && ctx.Err() == context.DeadlineExceeded
-	return agent.FinishOneShot(sidCh, r, timedOut, waitErr, "codex: exec", CopyTranscript)
+	return agent.FinishOneShot(sidCh, r, timedOut, waitErr, "codex: exec", copyTranscript)
 }
 
-// CopyTranscript globs `~/.codex/sessions/*/*/*/rollout-*-<sid>.jsonl`
+// copyTranscript globs `~/.codex/sessions/*/*/*/rollout-*-<sid>.jsonl`
 // and copies the first match (UUIDs are unique, so there's at most
 // one) to dest. Returns (found, err): false found means "no rollout
 // yet" — the legitimate no-op state.
 func (Agent) CopyTranscript(sessionID, _ string, dest string) (bool, error) {
-	return CopyTranscript(sessionID, dest)
+	return copyTranscript(sessionID, dest)
 }
 
 // TranscriptExists reports whether a rollout file with the suffix
@@ -369,9 +369,9 @@ func (Agent) RestoreTranscript(_, _, _ string) (agent.RestoreOutcome, error) {
 	return agent.RestoreOutcome{Result: agent.RestoreMissing}, nil
 }
 
-// CopyTranscript is the package-level form used both by Agent's
-// CopyTranscript method and by stage.go's per-agent thread mirror.
-func CopyTranscript(sessionID, dest string) (bool, error) {
+// copyTranscript is the package-level form used both by Agent's
+// copyTranscript method and by stage.go's per-agent thread mirror.
+func copyTranscript(sessionID, dest string) (bool, error) {
 	src, err := rolloutPath(sessionID)
 	if err != nil {
 		return false, err

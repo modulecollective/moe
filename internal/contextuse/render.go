@@ -60,11 +60,11 @@ func RenderHygiene(w io.Writer, sessions []Session, inv Inventory, projects []st
 				total += d.Tokens()
 			}
 			fmt.Fprintf(w, "\nTWIN  %s: ~%s tokens across %d docs; codex result cap ~%s\n",
-				p, kTokens(total), len(docs), kTokens(CodexResultCapTokens))
+				p, kTokens(total), len(docs), kTokens(codexResultCapTokens))
 			tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 			for _, d := range docs {
 				fmt.Fprintf(tw, "  %s\t%d lines\t~%s tokens", d.Name, d.Lines, kTokens(d.Tokens()))
-				if d.Tokens() > CodexResultCapTokens {
+				if d.Tokens() > codexResultCapTokens {
 					fmt.Fprint(tw, "\tover the cap")
 				}
 				fmt.Fprintln(tw)
@@ -76,11 +76,11 @@ func RenderHygiene(w io.Writer, sessions []Session, inv Inventory, projects []st
 
 type BackendReport struct {
 	Sessions int         `json:"session_count"`
-	Rows     []Adoption  `json:"rows"`
-	Misses   []NamedMiss `json:"named_misses"`
+	Rows     []adoption  `json:"rows"`
+	Misses   []namedMiss `json:"named_misses"`
 }
 
-type NamedMiss struct {
+type namedMiss struct {
 	Agent string `json:"agent"`
 	Path  string `json:"path"`
 	Count int    `json:"count"`
@@ -97,7 +97,7 @@ func ByBackend(sessions []Session) BackendReport {
 		}
 	}
 	for k, n := range misses {
-		report.Misses = append(report.Misses, NamedMiss{k.agent, k.path, n})
+		report.Misses = append(report.Misses, namedMiss{k.agent, k.path, n})
 	}
 	sort.Slice(report.Misses, func(i, j int) bool {
 		a, b := report.Misses[i], report.Misses[j]
@@ -140,9 +140,9 @@ func RenderSessions(w io.Writer, sessions []Session) error {
 	return nil
 }
 
-// Adoption records counts of sessions reaching each context kind.
+// adoption records counts of sessions reaching each context kind.
 // Truncated is measured over Reads, not Sessions.
-type Adoption struct {
+type adoption struct {
 	Agent     string `json:"agent"`
 	Period    string `json:"period,omitempty"`
 	Sessions  int    `json:"sessions"`
@@ -159,7 +159,7 @@ type Adoption struct {
 	Miss      int    `json:"miss"`
 }
 
-func adoptionRows(sessions []Session, byPeriod bool) []Adoption {
+func adoptionRows(sessions []Session, byPeriod bool) []adoption {
 	type key struct{ agent, period string }
 	groups := map[key][]Session{}
 	for _, s := range sessions {
@@ -184,7 +184,7 @@ func adoptionRows(sessions []Session, byPeriod bool) []Adoption {
 		return a.period < b.period
 	})
 
-	rows := make([]Adoption, 0, len(keys))
+	rows := make([]adoption, 0, len(keys))
 	for _, k := range keys {
 		ss := groups[k]
 		count := func(pred func(Session) bool) int {
@@ -201,7 +201,7 @@ func adoptionRows(sessions []Session, byPeriod bool) []Adoption {
 			reads += s.Reads
 			trunc += s.Truncated
 		}
-		rows = append(rows, Adoption{
+		rows = append(rows, adoption{
 			Agent: k.agent, Period: k.period, Sessions: len(ss),
 			Skill:     count(func(s Session) bool { return s.Skill }),
 			Any:       count(Session.DeepRead),
@@ -218,7 +218,7 @@ func adoptionRows(sessions []Session, byPeriod bool) []Adoption {
 	return rows
 }
 
-func rateTable(w io.Writer, total int, rows []Adoption, byPeriod bool) {
+func rateTable(w io.Writer, total int, rows []adoption, byPeriod bool) {
 	fmt.Fprintf(w, "SESSIONS  %d transcripts; share reading each kind of context at least once\n", total)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
 	head := "AGENT\t"

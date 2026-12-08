@@ -35,10 +35,10 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// GitmoduleEntry is the parsed shape of one [submodule "..."] stanza
+// gitmoduleEntry is the parsed shape of one [submodule "..."] stanza
 // in a .gitmodules file. Branch is a fallback for sync when
 // project.json is unavailable.
-type GitmoduleEntry struct {
+type gitmoduleEntry struct {
 	Name   string
 	Path   string
 	URL    string
@@ -72,9 +72,9 @@ func HasUpstream(dir string) bool {
 	return u != ""
 }
 
-// ParseGitmodules reads .gitmodules at path and returns one entry per
+// parseGitmodules reads .gitmodules at path and returns one entry per
 // [submodule "..."] stanza. A missing file returns (nil, nil).
-func ParseGitmodules(path string) ([]GitmoduleEntry, error) {
+func parseGitmodules(path string) ([]gitmoduleEntry, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -84,8 +84,8 @@ func ParseGitmodules(path string) ([]GitmoduleEntry, error) {
 	}
 	defer f.Close()
 
-	var entries []GitmoduleEntry
-	var cur *GitmoduleEntry
+	var entries []gitmoduleEntry
+	var cur *gitmoduleEntry
 	flush := func() {
 		if cur != nil && cur.Path != "" && cur.URL != "" {
 			entries = append(entries, *cur)
@@ -103,7 +103,7 @@ func ParseGitmodules(path string) ([]GitmoduleEntry, error) {
 			header := strings.TrimSpace(line[1 : len(line)-1])
 			if after, ok := strings.CutPrefix(header, "submodule "); ok {
 				name := strings.Trim(after, "\"")
-				cur = &GitmoduleEntry{Name: name}
+				cur = &gitmoduleEntry{Name: name}
 			}
 			continue
 		}
@@ -130,9 +130,9 @@ func ParseGitmodules(path string) ([]GitmoduleEntry, error) {
 	return entries, nil
 }
 
-// ProjectIDForSubmodulePath extracts "<id>" from "projects/<id>/src".
+// projectIDForSubmodulePath extracts "<id>" from "projects/<id>/src".
 // Returns "" if the path doesn't match the convention.
-func ProjectIDForSubmodulePath(subPath string) string {
+func projectIDForSubmodulePath(subPath string) string {
 	parts := strings.Split(filepath.ToSlash(subPath), "/")
 	if len(parts) == 3 && parts[0] == "projects" && parts[2] == "src" {
 		return parts[1]
@@ -145,8 +145,8 @@ func ProjectIDForSubmodulePath(subPath string) string {
 // "main". project.json wins because it was resolved from the remote's
 // symbolic HEAD at registration time and is the most authoritative
 // answer.
-func resolveTrackingBranch(root string, e GitmoduleEntry) string {
-	if id := ProjectIDForSubmodulePath(e.Path); id != "" {
+func resolveTrackingBranch(root string, e gitmoduleEntry) string {
+	if id := projectIDForSubmodulePath(e.Path); id != "" {
 		if b := readProjectDefaultBranch(filepath.Join(root, "projects", id, "project.json")); b != "" {
 			return b
 		}
@@ -198,11 +198,11 @@ func GitlinkSHA(root, subPath string) (string, error) {
 // caught up. Refuses to touch a submodule with uncommitted changes,
 // with local commits diverged from origin, or with a detached HEAD
 // carrying commits that the tracking-branch checkout would orphan.
-func AdvanceSubmodule(root string, e GitmoduleEntry, stdout io.Writer) (*Bump, error) {
+func AdvanceSubmodule(root string, e gitmoduleEntry, stdout io.Writer) (*Bump, error) {
 	return advanceSubmodule(context.Background(), root, e, stdout, nil)
 }
 
-func advanceSubmodule(ctx context.Context, root string, e GitmoduleEntry, stdout io.Writer, cleanup *project.MaterializeCleanup) (*Bump, error) {
+func advanceSubmodule(ctx context.Context, root string, e gitmoduleEntry, stdout io.Writer, cleanup *project.MaterializeCleanup) (*Bump, error) {
 	subAbs := filepath.Join(root, e.Path)
 	// Cold submodule: materialize it before fetching. Without this,
 	// sync silently no-ops on projects that no one has opened a stage
@@ -210,7 +210,7 @@ func advanceSubmodule(ctx context.Context, root string, e GitmoduleEntry, stdout
 	// project.EnsureMaterialized is the universal "ensure before touch"
 	// gate (see internal/project/materialize.go); it short-circuits when
 	// src is already populated.
-	if id := ProjectIDForSubmodulePath(e.Path); id != "" {
+	if id := projectIDForSubmodulePath(e.Path); id != "" {
 		if err := project.EnsureMaterializedContext(ctx, root, id, cleanup); err != nil {
 			return nil, fmt.Errorf("moe sync: %w", err)
 		}
@@ -322,7 +322,7 @@ func advanceSubmodule(ctx context.Context, root string, e GitmoduleEntry, stdout
 // commits it with a message listing what advanced. Aborts on the
 // first failure without committing or mutating further submodules.
 func BumpProjectPointers(root string, stdout io.Writer) error {
-	entries, err := ParseGitmodules(filepath.Join(root, ".gitmodules"))
+	entries, err := parseGitmodules(filepath.Join(root, ".gitmodules"))
 	if err != nil {
 		return err
 	}
@@ -392,11 +392,11 @@ func BumpOne(ctx context.Context, root, projectID, consent string, stdout io.Wri
 		return fmt.Errorf("moe sync: update %s: %w", target, err)
 	}
 
-	entries, err := ParseGitmodules(filepath.Join(root, ".gitmodules"))
+	entries, err := parseGitmodules(filepath.Join(root, ".gitmodules"))
 	if err != nil {
 		return err
 	}
-	var entry *GitmoduleEntry
+	var entry *gitmoduleEntry
 	for i := range entries {
 		if entries[i].Path == target {
 			entry = &entries[i]
@@ -446,7 +446,7 @@ func pointerBumpCommitMessage(bumps []Bump, consent string) string {
 	var sb strings.Builder
 	sb.WriteString("Bump project pointers\n\n")
 	for _, b := range bumps {
-		id := ProjectIDForSubmodulePath(b.Path)
+		id := projectIDForSubmodulePath(b.Path)
 		if id == "" {
 			id = b.Path
 		}

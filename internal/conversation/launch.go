@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	LaunchPrepared    = "prepared"
+	launchPrepared    = "prepared"
 	LaunchDispatching = "dispatching"
 	LaunchHostReceipt = "host_receipt"
 	LaunchSpawnFailed = "spawn_failed"
@@ -152,7 +152,7 @@ func (l Launch) validateRequest(projectID, runID string) error {
 			return ErrConflict
 		}
 	default:
-		return fmt.Errorf("%w: launch execution", ErrMalformed)
+		return fmt.Errorf("%w: launch execution", errMalformed)
 	}
 	var q struct {
 		Project string `json:"project"`
@@ -176,13 +176,13 @@ func (l Launch) validateRequest(projectID, runID string) error {
 func (l Launch) validate() error {
 	p, r, ok := strings.Cut(l.Target, "/")
 	if l.Version != Version || !idPattern.MatchString(l.ID) || l.ID != LaunchID(&l.Origin) || !ok || !project.ValidID(p) || !run.ValidID(r) || l.Action.ID != l.Origin.Action || l.Action.MessageID != l.Origin.Message || l.Action.Outcome != "" || l.Action.Reference != "" || l.Action.Detail != "" {
-		return fmt.Errorf("%w: launch identity", ErrMalformed)
+		return fmt.Errorf("%w: launch identity", errMalformed)
 	}
 	if _, err := l.Origin.Bind(l.Action); err != nil {
 		return err
 	}
-	if len(l.Events) == 0 || l.Events[0].Kind != LaunchPrepared {
-		return fmt.Errorf("%w: missing launch intent", ErrMalformed)
+	if len(l.Events) == 0 || l.Events[0].Kind != launchPrepared {
+		return fmt.Errorf("%w: missing launch intent", errMalformed)
 	}
 	if _, err := NewEvent(l.Origin.Turn, 1, l.Events[0].At, ActionIntent, l.Action); err != nil {
 		return err
@@ -196,10 +196,10 @@ func (l Launch) validate() error {
 	waitStage := ""
 	for i, e := range l.Events {
 		if e.Sequence != uint64(i+1) || e.At.IsZero() || e.At.Location() != time.UTC {
-			return fmt.Errorf("%w: launch event envelope", ErrMalformed)
+			return fmt.Errorf("%w: launch event envelope", errMalformed)
 		}
 		switch e.Kind {
-		case LaunchPrepared:
+		case launchPrepared:
 			if i != 0 {
 				return ErrConflict
 			}
@@ -210,7 +210,7 @@ func (l Launch) validate() error {
 			dispatched, host = true, e.Host
 		case LaunchHostReceipt:
 			if !dispatched || e.Job == "" || job != "" || (e.Host != "" && e.Host != host) {
-				return fmt.Errorf("%w: host acknowledgment", ErrMalformed)
+				return fmt.Errorf("%w: host acknowledgment", errMalformed)
 			}
 			job = e.Job
 		case LaunchClaimed:
@@ -223,40 +223,40 @@ func (l Launch) validate() error {
 				return ErrLaunchSpent
 			}
 			if e.Detail == "" {
-				return fmt.Errorf("%w: competing owner needs a reason", ErrMalformed)
+				return fmt.Errorf("%w: competing owner needs a reason", errMalformed)
 			}
 			busy = true
 		case LaunchWaiting, LaunchAdmitted:
 			if claimed == "" || e.Owner != claimed || terminal {
-				return fmt.Errorf("%w: child admission", ErrMalformed)
+				return fmt.Errorf("%w: child admission", errMalformed)
 			}
 			if e.Kind == LaunchWaiting {
 				if e.Stage == "" || e.Detail == "" {
-					return fmt.Errorf("%w: quota wait requires stage and reason", ErrMalformed)
+					return fmt.Errorf("%w: quota wait requires stage and reason", errMalformed)
 				}
 				waitStage = e.Stage
 			} else {
 				if admitted && (waitStage == "" || waitStage != e.Stage) {
-					return fmt.Errorf("%w: repeated admission without a stage wait", ErrMalformed)
+					return fmt.Errorf("%w: repeated admission without a stage wait", errMalformed)
 				}
 				admitted, waitStage = true, ""
 			}
 		case LaunchSpawnFailed:
 			if !dispatched || claimed != "" || busy || terminal || e.Detail == "" {
-				return fmt.Errorf("%w: spawn failure", ErrMalformed)
+				return fmt.Errorf("%w: spawn failure", errMalformed)
 			}
 			terminal = true
 		case LaunchFinished, LaunchExited:
 			if !dispatched || e.ExitCode == nil || *e.ExitCode < 0 || *e.ExitCode > 255 || (e.Owner != "" && e.Owner != claimed) ||
 				(e.Kind == LaunchFinished && (terminal || claimed == "" || e.Owner != claimed)) ||
 				(e.Kind == LaunchExited && (exited || (terminal && !finished))) {
-				return fmt.Errorf("%w: launch exit", ErrMalformed)
+				return fmt.Errorf("%w: launch exit", errMalformed)
 			}
 			if e.Outcome != "" && !slices.Contains([]string{"held", "already running", "not started", "completed", "failed", "interrupted"}, e.Outcome) {
-				return fmt.Errorf("%w: exit outcome", ErrMalformed)
+				return fmt.Errorf("%w: exit outcome", errMalformed)
 			}
 			if e.Outcome == "completed" && !admitted {
-				return fmt.Errorf("%w: completion without admission", ErrMalformed)
+				return fmt.Errorf("%w: completion without admission", errMalformed)
 			}
 			terminal = true
 			if e.Kind == LaunchFinished {
@@ -266,10 +266,10 @@ func (l Launch) validate() error {
 			}
 		case LaunchUnknown, LaunchObserved:
 			if exited || (terminal && !finished) || e.Detail == "" || (e.Kind == LaunchObserved && (!dispatched || e.Owner == "" || e.Owner != claimed)) {
-				return fmt.Errorf("%w: unknown launch evidence", ErrMalformed)
+				return fmt.Errorf("%w: unknown launch evidence", errMalformed)
 			}
 		default:
-			return fmt.Errorf("%w: launch event kind", ErrMalformed)
+			return fmt.Errorf("%w: launch event kind", errMalformed)
 		}
 	}
 	return nil
@@ -382,8 +382,8 @@ func (s *Store) ReadLaunch(id string) (Launch, error) {
 	return l, err
 }
 
-// ErrLaunchTarget reports a known eligibility refusal before recording a launch.
-var ErrLaunchTarget = errors.New("conversation: ineligible launch target")
+// errLaunchTarget reports a known eligibility refusal before recording a launch.
+var errLaunchTarget = errors.New("conversation: ineligible launch target")
 
 // PrepareLaunch requires the already-committed action intent. Repeating the
 // exact identity returns its receipt; changing scope or target never rebinds it.
@@ -392,7 +392,7 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 		return Launch{}, ErrExpired
 	}
 	l := Launch{Version: Version, ID: LaunchID(origin), Origin: *origin, Action: action, Target: target, Scope: scope, Execution: &execution,
-		Events: []LaunchEvent{{Sequence: 1, At: at.UTC(), Kind: LaunchPrepared}}}
+		Events: []LaunchEvent{{Sequence: 1, At: at.UTC(), Kind: launchPrepared}}}
 	if err := l.validate(); err != nil {
 		return Launch{}, err
 	}
@@ -466,7 +466,7 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 		p, r, _ := strings.Cut(target, "/")
 		md, err := run.Load(s.Root, p, r)
 		if errors.Is(err, run.ErrRunNotFound) {
-			return refusal.Mark(fmt.Errorf("%w: %s", ErrLaunchTarget, err))
+			return refusal.Mark(fmt.Errorf("%w: %s", errLaunchTarget, err))
 		}
 		if err != nil {
 			return err
@@ -480,7 +480,7 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 			workflow = execution.Workflow
 		}
 		if md.Workflow != workflow || !statusOK {
-			return refusal.Mark(fmt.Errorf("%w: %s cannot act on a %s %s run", ErrLaunchTarget, action.Kind, md.Status, md.Workflow))
+			return refusal.Mark(fmt.Errorf("%w: %s cannot act on a %s %s run", errLaunchTarget, action.Kind, md.Status, md.Workflow))
 		}
 		state.Launches = append(state.Launches, l.ID)
 		body, err := json.MarshalIndent(state, "", "  ")
@@ -491,7 +491,7 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 		if err != nil {
 			return err
 		}
-		return commitFiles(s.Root, launchSubject(l, LaunchPrepared), []fileUpdate{{statePath, append(body, '\n')}, {launchPath(l.ID), append(launch, '\n')}})
+		return commitFiles(s.Root, launchSubject(l, launchPrepared), []fileUpdate{{statePath, append(body, '\n')}, {launchPath(l.ID), append(launch, '\n')}})
 	})
 	return l, err
 }

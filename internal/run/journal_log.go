@@ -11,9 +11,9 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// Trailer is one unfolded trailer line of a journal commit, key and value
+// trailer is one unfolded trailer line of a journal commit, key and value
 // trimmed.
-type Trailer struct {
+type trailer struct {
 	Key, Value string
 }
 
@@ -22,7 +22,7 @@ type Trailer struct {
 type JournalCommit struct {
 	SHA      string
 	When     time.Time
-	Trailers []Trailer
+	Trailers []trailer
 
 	// parsed is the commit as the journal index folds it, nil when the
 	// commit carries none of the trailers the index reads. parseErr is a
@@ -181,7 +181,7 @@ func readCommits(root, rev string) ([]JournalCommit, error) {
 			if !ok {
 				continue
 			}
-			c.Trailers = append(c.Trailers, Trailer{Key: key, Value: strings.TrimSpace(v)})
+			c.Trailers = append(c.Trailers, trailer{Key: key, Value: strings.TrimSpace(v)})
 		}
 		if indexedCommit(c.Trailers) {
 			parsed, err := parseJournalCommit(c.SHA, c.When, c.Trailers)
@@ -198,7 +198,7 @@ func readCommits(root, rev string) ([]JournalCommit, error) {
 
 // indexedCommit reports whether the journal index reads the commit: it
 // names a run, a chore, a quota retry or a docket change.
-func indexedCommit(ts []Trailer) bool {
+func indexedCommit(ts []trailer) bool {
 	for _, t := range ts {
 		switch {
 		case t.Key == "MoE-Run", t.Key == "MoE-Quota-Retry",

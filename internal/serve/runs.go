@@ -137,7 +137,7 @@ func reapedNotice(md *run.Metadata, now time.Time) *reapedVM {
 // runFollowups resolves the runs the run filed. No callback wired, or
 // an error, yields none: the section is enrichment and must never break
 // the page.
-func (s *Server) runFollowups(projectID, slug string) []RunFollowup {
+func (s *server) runFollowups(projectID, slug string) []RunFollowup {
 	if s.opts.RunFollowups == nil {
 		return nil
 	}
@@ -216,7 +216,7 @@ type ProvHop struct {
 // gatherProvenance reads the run's origin story. A missing callback or a
 // gather error yields nothing and logs, matching fillRunRow: provenance
 // is enrichment, and a page without it is still the page.
-func (s *Server) gatherProvenance(projectID, slug string) []ProvHop {
+func (s *server) gatherProvenance(projectID, slug string) []ProvHop {
 	if s.opts.RunProvenance == nil {
 		return nil
 	}
@@ -238,7 +238,7 @@ func (s *Server) gatherProvenance(projectID, slug string) []ProvHop {
 // (closeCaptureRun, handleCaptureReopen, handleCaptureEditSubmit): those
 // map errors out of a mutation call and have conflict cases of their
 // own, which this would have to grow knobs for.
-func (s *Server) loadRunOr404(w http.ResponseWriter, projectID, slug, verb string) (*run.Metadata, bool) {
+func (s *server) loadRunOr404(w http.ResponseWriter, projectID, slug, verb string) (*run.Metadata, bool) {
 	id := projectID + "/" + slug
 	md, err := run.Load(s.opts.Root, projectID, slug)
 	if err != nil {
@@ -253,7 +253,7 @@ func (s *Server) loadRunOr404(w http.ResponseWriter, projectID, slug, verb strin
 	return md, true
 }
 
-func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleRunPage(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	id := projectID + "/" + slug
@@ -281,7 +281,7 @@ const closeRunRoute = "POST /run/{project}/{slug}/close"
 // close pipeline by the run's own workflow.
 // One route, one guard set, regardless of run kind — a stale or
 // replayed POST hits the same refusals.
-func (s *Server) handleClose(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleClose(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	id := projectID + "/" + slug
@@ -298,7 +298,7 @@ func (s *Server) handleClose(w http.ResponseWriter, r *http.Request) {
 	s.closeWorkflowRun(w, r, projectID, slug, id)
 }
 
-func (s *Server) closeCaptureRun(w http.ResponseWriter, r *http.Request, projectID, slug, id, workflow string) {
+func (s *server) closeCaptureRun(w http.ResponseWriter, r *http.Request, projectID, slug, id, workflow string) {
 	err := s.journalWrite(func() error { return runopen.CloseCapture(s.opts.Root, projectID, slug) })
 	if err != nil {
 		switch {
@@ -320,7 +320,7 @@ func (s *Server) closeCaptureRun(w http.ResponseWriter, r *http.Request, project
 // closeWorkflowRun delegates non-capture close validation to CloseRun's
 // registered workflow pipeline. State refusals and other failures surface
 // through the callback's error, including unresolved session reservations.
-func (s *Server) closeWorkflowRun(w http.ResponseWriter, r *http.Request, projectID, slug, id string) {
+func (s *server) closeWorkflowRun(w http.ResponseWriter, r *http.Request, projectID, slug, id string) {
 	if s.opts.CloseRun == nil {
 		http.Error(w, "close not configured (Options.CloseRun is nil)", http.StatusInternalServerError)
 		return
@@ -339,7 +339,7 @@ func (s *Server) closeWorkflowRun(w http.ResponseWriter, r *http.Request, projec
 
 // handleCaptureReopen reopens a closed intent with its CLI verb's
 // guards.
-func (s *Server) handleCaptureReopen(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleCaptureReopen(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	id := projectID + "/" + slug
@@ -369,7 +369,7 @@ func (s *Server) handleCaptureReopen(w http.ResponseWriter, r *http.Request) {
 //
 // The action bar's Advance slot on the per-run page posts here.
 // Everything is re-derived server-side; the button is never trusted.
-func (s *Server) handleAdvance(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleAdvance(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	id := projectID + "/" + slug
@@ -401,7 +401,7 @@ func (s *Server) handleAdvance(w http.ResponseWriter, r *http.Request) {
 // operator just read. It must be in the workflow's declared set, which
 // is what keeps push out: sdlc excludes it, and a marker on push would
 // satisfy the ladder without anything ever being pushed.
-func (s *Server) markableStage(projectID, slug string, md *run.Metadata) (string, error) {
+func (s *server) markableStage(projectID, slug string, md *run.Metadata) (string, error) {
 	id := projectID + "/" + slug
 	if s.opts.WorkflowUI == nil {
 		return "", errors.New("advance not configured (Options.WorkflowUI is nil)")
@@ -442,7 +442,7 @@ func isSessionConflict(err error) bool {
 // dash-row meta). Returns "" when no callback is wired or the row
 // gathered as not-found / filtered — callers treat "" as "no
 // advanceable stage" and refuse.
-func (s *Server) nextStage(projectID, slug string) (string, error) {
+func (s *server) nextStage(projectID, slug string) (string, error) {
 	if s.opts.GatherRunRow == nil {
 		return "", nil
 	}
@@ -461,7 +461,7 @@ func (s *Server) nextStage(projectID, slug string) (string, error) {
 // A read failure reads as "no": offering a mark the route would refuse
 // is worse than not offering it, and the CLI's chain prompt is still
 // there.
-func (s *Server) stageWorked(projectID, slug, stage string) bool {
+func (s *server) stageWorked(projectID, slug, stage string) bool {
 	sha, _, err := run.LatestWorkTurnSHA(s.opts.Root, projectID, slug, stage)
 	if err != nil {
 		s.logf("advance slot %s/%s: work turn for %s: %v", projectID, slug, stage, err)
@@ -479,7 +479,7 @@ func (s *Server) stageWorked(projectID, slug, stage string) bool {
 //
 // Gate-less stages (build) report true, so the only canvas read
 // this adds is on stages that registered one.
-func (s *Server) stageGateOK(projectID, slug, stage string, md *run.Metadata) bool {
+func (s *server) stageGateOK(projectID, slug, stage string, md *run.Metadata) bool {
 	if s.opts.CheckStageGate == nil {
 		return true
 	}
@@ -492,7 +492,7 @@ func (s *Server) stageGateOK(projectID, slug, stage string, md *run.Metadata) bo
 }
 
 // buildRunVM constructs the per-run page from journal and disk state.
-func (s *Server) buildRunVM(projectID, slug string) (runVM, error) {
+func (s *server) buildRunVM(projectID, slug string) (runVM, error) {
 	md, err := run.Load(s.opts.Root, projectID, slug)
 	if err != nil {
 		return runVM{}, err
@@ -553,7 +553,7 @@ type intentWorkGroupVM struct {
 // a run the board has no row for gets the run page header's parts over a
 // bare row. A scan failure logs and renders no list: the page is still
 // worth showing.
-func (s *Server) intentWork(now time.Time, key string) []intentWorkGroupVM {
+func (s *server) intentWork(now time.Time, key string) []intentWorkGroupVM {
 	mds, err := run.Scan(s.opts.Root)
 	if err != nil {
 		s.logf("intent work %s: %v", key, err)
@@ -604,7 +604,7 @@ func (s *Server) intentWork(now time.Time, key string) []intentWorkGroupVM {
 // NextStage from it. Errors are swallowed (logged) so a row-gather
 // hiccup never breaks the per-run page; ok is false when there is no
 // row, and the header then shows the run status alone.
-func (s *Server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) {
+func (s *server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) {
 	if s.opts.GatherRunRow == nil {
 		return dash.Row{}, false
 	}
@@ -645,7 +645,7 @@ func (s *Server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) 
 // depends on session.List finding worktrees under <Root>/.moe — i.e.
 // serve must run from the bureaucracy root, not from inside a session
 // worktree, or the live-edit branch silently falls back to canonical.
-func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink {
+func (s *server) canvasLinks(projectID, slug string, now time.Time) []canvasLink {
 	if s.opts.CanvasCheckout == nil || s.opts.RunStages == nil {
 		return nil
 	}
@@ -716,7 +716,7 @@ func (s *Server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 // counting code comments with that stage's, and the shipping stage's once
 // the run is merged. A run with no such card yet shows no diff on its run
 // page.
-func (s *Server) attachDiff(vm *runVM, projectID, slug string) {
+func (s *server) attachDiff(vm *runVM, projectID, slug string) {
 	for i := range vm.CanvasLinks {
 		l := &vm.CanvasLinks[i]
 		card := s.diffCard(projectID, slug, l.Stage)
@@ -736,7 +736,7 @@ func (s *Server) attachDiff(vm *runVM, projectID, slug string) {
 // none yet (accurate as of the last closed turn, same posture as the
 // canvas route's live view). Chat runs are where this pays most: the
 // chat canvas is only session markers, the transcript is the content.
-func (s *Server) transcriptLinks(artifacts *run.ArtifactReader, projectID, slug, stage string) []transcriptLink {
+func (s *server) transcriptLinks(artifacts *run.ArtifactReader, projectID, slug, stage string) []transcriptLink {
 	var links []transcriptLink
 	for _, agent := range []string{"claude", "codex"} {
 		exists, err := artifacts.Exists(run.ThreadPathFor(agent, projectID, slug, stage))
@@ -757,7 +757,7 @@ func (s *Server) transcriptLinks(artifacts *run.ArtifactReader, projectID, slug,
 
 // listProjectIDs returns the sorted set of registered project IDs, for
 // the capture form (the New run door included) and requireKnownProject.
-func (s *Server) listProjectIDs() ([]string, error) {
+func (s *server) listProjectIDs() ([]string, error) {
 	mds, warns, err := project.List(s.opts.Root)
 	if err != nil {
 		return nil, err
@@ -780,7 +780,7 @@ func (s *Server) listProjectIDs() ([]string, error) {
 // doesn't, so the check moves server-side — catching it here yields a
 // clean "unknown project" banner instead of leaking a downstream
 // runopen.Open error.
-func (s *Server) requireKnownProject(projectID string) error {
+func (s *server) requireKnownProject(projectID string) error {
 	ids, err := s.listProjectIDs()
 	if err != nil {
 		return err
@@ -808,7 +808,7 @@ type newCaptureVM struct {
 	Body string
 }
 
-func (s *Server) handleNewCaptureForm(w http.ResponseWriter, r *http.Request, kind string) {
+func (s *server) handleNewCaptureForm(w http.ResponseWriter, r *http.Request, kind string) {
 	vm, err := s.gatherNewCaptureVM(kind)
 	if err != nil {
 		s.logf("new-%s form gather: %v", kind, err)
@@ -824,7 +824,7 @@ func (s *Server) handleNewCaptureForm(w http.ResponseWriter, r *http.Request, ki
 	s.renderCaptureForm(w, r, vm)
 }
 
-func (s *Server) renderCaptureForm(w http.ResponseWriter, r *http.Request, vm newCaptureVM) {
+func (s *server) renderCaptureForm(w http.ResponseWriter, r *http.Request, vm newCaptureVM) {
 	meta := pageMeta{Title: "New run", Current: "new"}
 	if vm.Kind == dash.IntentWorkflow {
 		meta = pageMeta{Title: "New intent", Current: "board"}
@@ -841,7 +841,7 @@ func (s *Server) renderCaptureForm(w http.ResponseWriter, r *http.Request, vm ne
 // \r\n in textarea bodies; canvases live on disk as LF). An empty body
 // falls back to "# {slug}\n" for an intent, matching `moe intent new`;
 // a run's brief must say something, as `moe sdlc new --seed` requires.
-func (s *Server) handleNewCaptureSubmit(w http.ResponseWriter, r *http.Request, kind, docID string) {
+func (s *server) handleNewCaptureSubmit(w http.ResponseWriter, r *http.Request, kind, docID string) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form: "+err.Error(), http.StatusBadRequest)
 		return
@@ -898,7 +898,7 @@ func (s *Server) handleNewCaptureSubmit(w http.ResponseWriter, r *http.Request, 
 // renderCaptureFormError re-renders the form at 422 with the banner.
 // The kind rides through so a failed intent submit lands back on the
 // intent form, not the New run one.
-func (s *Server) renderCaptureFormError(w http.ResponseWriter, r *http.Request, kind, id, body, msg string) {
+func (s *server) renderCaptureFormError(w http.ResponseWriter, r *http.Request, kind, id, body, msg string) {
 	vm, err := s.gatherNewCaptureVM(kind)
 	if err != nil {
 		http.Error(w, msg+" (and form gather failed: "+err.Error()+")", http.StatusInternalServerError)
@@ -911,7 +911,7 @@ func (s *Server) renderCaptureFormError(w http.ResponseWriter, r *http.Request, 
 	s.renderCaptureForm(w, r, vm)
 }
 
-func (s *Server) gatherNewCaptureVM(kind string) (newCaptureVM, error) {
+func (s *server) gatherNewCaptureVM(kind string) (newCaptureVM, error) {
 	projectIDs, err := s.listProjectIDs()
 	if err != nil {
 		return newCaptureVM{}, err
@@ -940,7 +940,7 @@ type editCaptureVM struct {
 // conditions the edit writer re-checks under the lock: an in-progress
 // intent's canvas, or a staged run's first-stage canvas while that stage
 // has not advanced and no session reserves the run.
-func (s *Server) editableDoc(md *run.Metadata) (string, error) {
+func (s *server) editableDoc(md *run.Metadata) (string, error) {
 	if md.Status != run.StatusInProgress {
 		return "", runopen.ErrNotCapture
 	}
@@ -963,7 +963,7 @@ func (s *Server) editableDoc(md *run.Metadata) (string, error) {
 // handleCaptureEditForm renders the textarea seeded with the canvas.
 // 404 when the run is missing, 409 when its canvas is not open to an
 // edit — the submit below re-derives both.
-func (s *Server) handleCaptureEditForm(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleCaptureEditForm(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	id := projectID + "/" + slug
@@ -998,7 +998,7 @@ func (s *Server) handleCaptureEditForm(w http.ResponseWriter, r *http.Request) {
 // opened. CRLF is normalised to LF (mirrors handleNewCaptureSubmit). A
 // replayed POST landing on a run that has moved on is refused by the
 // writer's own checks under the lock.
-func (s *Server) handleCaptureEditSubmit(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleCaptureEditSubmit(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	id := projectID + "/" + slug
@@ -1046,7 +1046,7 @@ func (s *Server) handleCaptureEditSubmit(w http.ResponseWriter, r *http.Request)
 // operator's unsaved body, the revision the form opened, and a banner. It re-loads the run only for the Kind
 // label — the happy path never pays for this — and leaves Kind empty
 // if the load fails, which the template falls back on.
-func (s *Server) renderCaptureEditError(w http.ResponseWriter, r *http.Request, projectID, slug, body, revision string, status int, msg string) {
+func (s *server) renderCaptureEditError(w http.ResponseWriter, r *http.Request, projectID, slug, body, revision string, status int, msg string) {
 	kind := ""
 	if md, err := run.Load(s.opts.Root, projectID, slug); err == nil {
 		kind = md.Workflow
@@ -1062,7 +1062,7 @@ func (s *Server) renderCaptureEditError(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
-func (s *Server) renderCaptureEdit(w http.ResponseWriter, r *http.Request, vm editCaptureVM) {
+func (s *server) renderCaptureEdit(w http.ResponseWriter, r *http.Request, vm editCaptureVM) {
 	s.renderPage(w, r, "edit_capture.html", pageMeta{Title: "Edit " + vm.Project + "/" + vm.Slug, Current: "project:" + vm.Project, Crumbs: projectCrumbs(vm.Project,
 		crumb{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, crumb{Label: "Edit"},
 	)}, vm)

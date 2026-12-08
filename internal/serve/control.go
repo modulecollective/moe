@@ -70,7 +70,7 @@ type runStatusVM struct {
 	ControlID string
 }
 
-func (s *Server) runStatusVM(projectID, slug string) runStatusVM {
+func (s *server) runStatusVM(projectID, slug string) runStatusVM {
 	base := "/run/" + projectID + "/" + slug
 	vm := runStatusVM{ControlURL: base + "/control"}
 	if s.opts.RunControl == nil {
@@ -91,7 +91,7 @@ func (s *Server) runStatusVM(projectID, slug string) runStatusVM {
 // newControlID is overridable so tests can pin rendered forms.
 var newControlID = func() string { return "web-" + strconv.FormatInt(time.Now().UnixNano(), 36) }
 
-func (s *Server) handleRunControl(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleRunControl(w http.ResponseWriter, r *http.Request) {
 	projectID, slug := r.PathValue("project"), r.PathValue("slug")
 	if _, ok := s.loadRunOr404(w, projectID, slug, "control"); !ok {
 		return
@@ -124,7 +124,7 @@ func (s *Server) handleRunControl(w http.ResponseWriter, r *http.Request) {
 
 // handleRunStatuses is chat receipts' run status read: one
 // observation pass, keyed by project/run.
-func (s *Server) handleRunStatuses(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleRunStatuses(w http.ResponseWriter, r *http.Request) {
 	out := map[string]RunRowStatus{}
 	if s.opts.RunStatuses != nil {
 		statuses, err := s.opts.RunStatuses(r.URL.Query().Get("project"))

@@ -98,7 +98,7 @@ func (s *Store) snapshot() (string, State, error) {
 	}
 	var state State
 	if err := decode([]byte(body), &state); err != nil {
-		return "", State{}, fmt.Errorf("%w: state: %v", ErrMalformed, err)
+		return "", State{}, fmt.Errorf("%w: state: %v", errMalformed, err)
 	}
 	if err := state.validate(); err != nil {
 		return "", State{}, err
@@ -108,12 +108,12 @@ func (s *Store) snapshot() (string, State, error) {
 
 func (s State) validate() error {
 	if s.Version != Version || !idPattern.MatchString(s.ID) || s.NextAcceptance != uint64(len(s.Turns))+1 {
-		return fmt.Errorf("%w: state envelope", ErrMalformed)
+		return fmt.Errorf("%w: state envelope", errMalformed)
 	}
 	launches := map[string]bool{}
 	for _, id := range s.Launches {
 		if !idPattern.MatchString(id) || launches[id] {
-			return fmt.Errorf("%w: launch index", ErrMalformed)
+			return fmt.Errorf("%w: launch index", errMalformed)
 		}
 		launches[id] = true
 	}
@@ -123,18 +123,18 @@ func (s State) validate() error {
 		digest, digestErr := hex.DecodeString(r.Digest)
 		requestKey := r.Kind + "/" + r.RequestID
 		if !idPattern.MatchString(r.ID) || !idPattern.MatchString(r.RequestID) || ids[r.ID] || requests[requestKey] || r.Sequence != uint64(i+1) || dayErr != nil || digestErr != nil || len(digest) != sha256.Size {
-			return fmt.Errorf("%w: acceptance index", ErrMalformed)
+			return fmt.Errorf("%w: acceptance index", errMalformed)
 		}
 		if r.Kind != "" && r.Kind != Recovery {
-			return fmt.Errorf("%w: indexed turn kind", ErrMalformed)
+			return fmt.Errorf("%w: indexed turn kind", errMalformed)
 		}
 		if s.Native != nil && s.Native.TurnID == r.ID && r.Kind == Recovery {
-			return fmt.Errorf("%w: a recovery turn has no native continuation", ErrMalformed)
+			return fmt.Errorf("%w: a recovery turn has no native continuation", errMalformed)
 		}
 		ids[r.ID], requests[requestKey] = true, true
 	}
 	if n := s.Native; n != nil && (n.Backend == "" || n.Model == "" || n.SessionID == "" || n.Fingerprint == "" || !ids[n.TurnID]) {
-		return fmt.Errorf("%w: native checkpoint", ErrMalformed)
+		return fmt.Errorf("%w: native checkpoint", errMalformed)
 	}
 	return nil
 }
@@ -162,7 +162,7 @@ func readTurn(root, revision string, ref Reference) (Turn, error) {
 		kind = Accepted
 	}
 	if events[0].Kind != kind || events[0].TurnID != ref.ID || events[0].At.Format("2006-01-02") != ref.Day || p.RequestID != ref.RequestID || p.Acceptance != ref.Sequence || textDigest(p.Text) != ref.Digest {
-		return Turn{}, fmt.Errorf("%w: turn does not match acceptance index", ErrMalformed)
+		return Turn{}, fmt.Errorf("%w: turn does not match acceptance index", errMalformed)
 	}
 	return Turn{Reference: ref, Events: events}, nil
 }
@@ -368,7 +368,7 @@ func encodeEvents(events []Event) ([]byte, error) {
 func parseEvents(body []byte, partialTail bool) ([]Event, error) {
 	if len(body) > 0 && body[len(body)-1] != '\n' {
 		if !partialTail {
-			return nil, fmt.Errorf("%w: incomplete JSONL", ErrMalformed)
+			return nil, fmt.Errorf("%w: incomplete JSONL", errMalformed)
 		}
 		if i := bytes.LastIndexByte(body, '\n'); i >= 0 {
 			body = body[:i+1]
@@ -383,7 +383,7 @@ func parseEvents(body []byte, partialTail bool) ([]Event, error) {
 		}
 		var e Event
 		if err := decode(line, &e); err != nil {
-			return nil, fmt.Errorf("%w: event: %v", ErrMalformed, err)
+			return nil, fmt.Errorf("%w: event: %v", errMalformed, err)
 		}
 		events = append(events, e)
 	}

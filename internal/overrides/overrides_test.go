@@ -380,7 +380,7 @@ func TestRollbackFailureIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.Run(t, root, "config", "core.hooksPath", hooks)
-	if _, err := SetRidesPaused(root, true, nil); !errors.Is(err, ErrRollback) {
+	if _, err := SetRidesPaused(root, true, nil); !errors.Is(err, errRollback) {
 		t.Fatalf("rollback error hidden: %v", err)
 	}
 	if _, err := Read(root); err == nil {

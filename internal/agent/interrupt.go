@@ -14,11 +14,11 @@ import (
 // failure shape callers expect (*exec.ExitError with the real code).
 var ErrInterrupted = errors.New("agent: interrupted")
 
-// Command is the wrapper StartCommand returns. The only intended
+// command is the wrapper StartCommand returns. The only intended
 // caller-visible method is Wait, which mirrors *exec.Cmd.Wait but
 // substitutes ErrInterrupted when the child exited zero after an
 // observed Ctrl-C at the moe boundary.
-type Command struct {
+type command struct {
 	cmd         *exec.Cmd
 	stop        func()
 	watchDone   chan struct{}
@@ -32,7 +32,7 @@ type Command struct {
 //
 // On start failure the watcher is torn down and the start error is
 // returned verbatim.
-func StartCommand(cmd *exec.Cmd) (*Command, error) {
+func StartCommand(cmd *exec.Cmd) (*command, error) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt)
 	stop := func() {
@@ -45,12 +45,12 @@ func StartCommand(cmd *exec.Cmd) (*Command, error) {
 // startCommand is the inner form used by StartCommand and by tests:
 // the signal source and its stop function are injected so tests can
 // drive the watcher without sending a real SIGINT to the test binary.
-func startCommand(cmd *exec.Cmd, sigCh <-chan os.Signal, stop func()) (*Command, error) {
+func startCommand(cmd *exec.Cmd, sigCh <-chan os.Signal, stop func()) (*command, error) {
 	if err := cmd.Start(); err != nil {
 		stop()
 		return nil, err
 	}
-	c := &Command{
+	c := &command{
 		cmd:       cmd,
 		stop:      stop,
 		watchDone: make(chan struct{}),
@@ -62,7 +62,7 @@ func startCommand(cmd *exec.Cmd, sigCh <-chan os.Signal, stop func()) (*Command,
 // watch forwards each os.Interrupt arrival to the child and records
 // that an interrupt was observed. It exits when sigCh is closed (which
 // Wait does via stop after the child exits).
-func (c *Command) watch(sigCh <-chan os.Signal) {
+func (c *command) watch(sigCh <-chan os.Signal) {
 	defer close(c.watchDone)
 	for range sigCh {
 		c.interrupted.Store(true)
@@ -81,7 +81,7 @@ func (c *Command) watch(sigCh <-chan os.Signal) {
 //   - ErrInterrupted, when the child exited zero but an os.Interrupt
 //     landed during the wait window;
 //   - nil otherwise.
-func (c *Command) Wait() error {
+func (c *command) Wait() error {
 	waitErr := c.cmd.Wait()
 	c.stop()
 	<-c.watchDone

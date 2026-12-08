@@ -86,7 +86,7 @@ type menuItemVM struct {
 // controls, or a kind the web has no actions for — and each slot's
 // availability on the run's state. A staged run whose first-stage canvas
 // is open to an edit (editableDoc) leads with Edit.
-func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, status runStatusVM) []slotVM {
+func (s *server) runSlots(projectID, slug, nextStage string, md *run.Metadata, status runStatusVM) []slotVM {
 	base := "/run/" + projectID + "/" + slug
 	open := md.Status == run.StatusInProgress
 	notOpen := "This run is " + strings.ReplaceAll(md.Status, "_", " ") + "."

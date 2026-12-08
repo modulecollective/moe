@@ -474,7 +474,7 @@ func Blob(dir, id string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return SplitLines(out), nil
+	return splitLines(out), nil
 }
 
 // MaxImageBytes bounds a blob the Diff page shows as a picture.
@@ -504,8 +504,8 @@ func BlobBytes(dir, id string, limit int64) ([]byte, error) {
 	return []byte(out), nil
 }
 
-// SplitLines cuts text into lines the way a diff numbers them.
-func SplitLines(text string) []string {
+// splitLines cuts text into lines the way a diff numbers them.
+func splitLines(text string) []string {
 	if text == "" {
 		return nil
 	}

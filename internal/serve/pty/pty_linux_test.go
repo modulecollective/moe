@@ -58,7 +58,7 @@ func TestSetSize(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	defer p.Close()
-	if err := SetSize(p.File(), 50, 200); err != nil {
+	if err := setSize(p.File(), 50, 200); err != nil {
 		t.Errorf("SetSize: %v", err)
 	}
 }

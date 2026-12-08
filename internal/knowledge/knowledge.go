@@ -32,9 +32,9 @@ const topicsSubdir = "topics"
 // indexName is the corpus catalog at the top of the knowledge dir.
 const indexName = "index.md"
 
-// Findings is the scan result. Each field is a sorted list so a rendered
+// findings is the scan result. Each field is a sorted list so a rendered
 // report is deterministic.
-type Findings struct {
+type findings struct {
 	// Orphans are topic docs present on disk but not referenced from
 	// index.md. Paths are relative to the knowledge dir (e.g.
 	// "topics/dns.md").
@@ -46,24 +46,24 @@ type Findings struct {
 	MissingFromIndex []string
 	// BrokenLinks are internal links from topic docs that point at files
 	// that don't exist.
-	BrokenLinks []BrokenLink
+	BrokenLinks []brokenLink
 	// EmptyDocs are docs with no meaningful content — zero-byte,
 	// whitespace-only, or just a title heading.
 	EmptyDocs []string
 }
 
-// BrokenLink is one cross-link a topic doc makes that doesn't resolve.
-type BrokenLink struct {
+// brokenLink is one cross-link a topic doc makes that doesn't resolve.
+type brokenLink struct {
 	From   string // doc containing the link, relative to the knowledge dir
 	Target string // path the link resolves to, relative to the knowledge dir
 }
 
 // IsEmpty reports whether the scan found nothing.
-func (f Findings) IsEmpty() bool { return f.Count() == 0 }
+func (f findings) IsEmpty() bool { return f.Count() == 0 }
 
 // Count is the rolled-up finding total across categories, for the
 // one-line "found N issues" summary a caller prints above the report.
-func (f Findings) Count() int {
+func (f findings) Count() int {
 	return len(f.Orphans) + len(f.MissingFromIndex) + len(f.BrokenLinks) + len(f.EmptyDocs)
 }
 
@@ -80,8 +80,8 @@ func (f Findings) Count() int {
 // so it matches index.md link targets verbatim, and so a topic doc using
 // a flat sibling reference like [other](other.md) resolves correctly
 // relative to its own directory.
-func Scan(dir string) (Findings, error) {
-	var f Findings
+func Scan(dir string) (findings, error) {
+	var f findings
 
 	topics := filepath.Join(dir, topicsSubdir)
 	entries, err := os.ReadDir(topics)
@@ -137,7 +137,7 @@ func Scan(dir string) (Findings, error) {
 			if known[canon] || canon == indexName {
 				continue
 			}
-			f.BrokenLinks = append(f.BrokenLinks, BrokenLink{From: t, Target: canon})
+			f.BrokenLinks = append(f.BrokenLinks, brokenLink{From: t, Target: canon})
 		}
 	}
 
@@ -156,7 +156,7 @@ func Scan(dir string) (Findings, error) {
 // Render formats f as a markdown block the caller can print verbatim or
 // splice into a prompt. Returns "" when f is empty so callers can drop
 // the heading on a clean tree.
-func Render(f Findings) string {
+func Render(f findings) string {
 	if f.IsEmpty() {
 		return ""
 	}

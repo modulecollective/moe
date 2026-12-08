@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-// Finding is one lore entry whose shape the hygiene gate refuses: the
+// finding is one lore entry whose shape the hygiene gate refuses: the
 // entry's path relative to the bureaucracy root and what is wrong.
-type Finding struct {
+type finding struct {
 	Path    string
 	Problem string
 }
@@ -27,7 +27,7 @@ var slugFileRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.md$`)
 // non-Markdown file is a finding too. Hidden and underscore-prefixed
 // names are the operator's drafts, skipped here as the catalog skips
 // them. An absent dir is clean.
-func Scan(dir string) ([]Finding, error) {
+func Scan(dir string) ([]finding, error) {
 	raw, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -35,7 +35,7 @@ func Scan(dir string) ([]Finding, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lore: read %s: %w", dir, err)
 	}
-	var out []Finding
+	var out []finding
 	for _, e := range raw {
 		name := e.Name()
 		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
@@ -43,11 +43,11 @@ func Scan(dir string) ([]Finding, error) {
 		}
 		rel := filepath.ToSlash(filepath.Join(DirRel, name))
 		if e.IsDir() || !strings.HasSuffix(name, ".md") {
-			out = append(out, Finding{rel, "lore/ holds only Markdown entries, one file each"})
+			out = append(out, finding{rel, "lore/ holds only Markdown entries, one file each"})
 			continue
 		}
 		if !slugFileRE.MatchString(name) {
-			out = append(out, Finding{rel, "filename is not a slug (lowercase letters, digits and dashes, then .md)"})
+			out = append(out, finding{rel, "filename is not a slug (lowercase letters, digits and dashes, then .md)"})
 		}
 		body, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
@@ -60,11 +60,11 @@ func Scan(dir string) ([]Finding, error) {
 }
 
 // entryProblems checks one entry's frontmatter and body.
-func entryProblems(rel, body string) []Finding {
+func entryProblems(rel, body string) []finding {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
 	head, rest, ok := strings.Cut(body, "\n")
 	if !ok || strings.TrimSpace(head) != "---" {
-		return []Finding{{rel, "no frontmatter: open with a `---` fence carrying title: and applies-when:"}}
+		return []finding{{rel, "no frontmatter: open with a `---` fence carrying title: and applies-when:"}}
 	}
 	fields := map[string]string{}
 	closed := false
@@ -83,23 +83,23 @@ func entryProblems(rel, body string) []Finding {
 		}
 	}
 	if !closed {
-		return []Finding{{rel, "frontmatter is never closed with a `---` fence"}}
+		return []finding{{rel, "frontmatter is never closed with a `---` fence"}}
 	}
-	var out []Finding
+	var out []finding
 	for _, key := range []string{"title", "applies-when"} {
 		if fields[key] == "" {
-			out = append(out, Finding{rel, fmt.Sprintf("frontmatter has no nonempty %s:", key)})
+			out = append(out, finding{rel, fmt.Sprintf("frontmatter has no nonempty %s:", key)})
 		}
 	}
 	if strings.TrimSpace(rest) == "" {
-		out = append(out, Finding{rel, "body is empty"})
+		out = append(out, finding{rel, "body is empty"})
 	}
 	return out
 }
 
 // Render formats findings for the hygiene gate's report and the fix
 // turn's kickoff. Empty findings render as "".
-func Render(findings []Finding) string {
+func Render(findings []finding) string {
 	if len(findings) == 0 {
 		return ""
 	}

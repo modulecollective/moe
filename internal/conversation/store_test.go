@@ -261,7 +261,7 @@ func TestCheckpointFailureKeepsOriginalAndRetries(t *testing.T) {
 func TestRejectUnsupportedMessagesBeforeAcceptance(t *testing.T) {
 	store := fixture(t)
 	head := gittest.HeadSHA(t, store.Root)
-	for _, text := range []string{"", " \n", string([]byte{0xff}), strings.Repeat("λ", MaxMessageBytes/2+1)} {
+	for _, text := range []string{"", " \n", string([]byte{0xff}), strings.Repeat("λ", maxMessageBytes/2+1)} {
 		if _, err := store.Accept("request", text, instant); err == nil {
 			t.Fatalf("accepted %d bytes", len(text))
 		}

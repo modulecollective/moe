@@ -100,7 +100,7 @@ type activityProject struct {
 	coolTicks   int
 }
 
-// activity is the mutex-guarded record itself, owned by Server.
+// activity is the mutex-guarded record itself, owned by server.
 type activity struct {
 	mu sync.Mutex
 

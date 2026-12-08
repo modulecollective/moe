@@ -347,8 +347,8 @@ func TestLoadRefusesMalformedRecord(t *testing.T) {
 			root := seedRoot(t)
 			seedRun(t, root, "change-auth")
 			gittest.WriteFile(t, filepath.Join(root, Path("moe", "change-auth")), body)
-			if _, err := Load(root, "moe", "change-auth"); !errors.Is(err, ErrMalformed) {
-				t.Fatalf("Load = %v, want ErrMalformed", err)
+			if _, err := Load(root, "moe", "change-auth"); !errors.Is(err, errMalformed) {
+				t.Fatalf("Load = %v, want errMalformed", err)
 			}
 		})
 	}
@@ -552,7 +552,7 @@ func TestMarkDeliveredKeepsANoteAddedMidWindow(t *testing.T) {
 // The check-then-act half: a ping opened mid-window makes Ask refuse.
 // Read outside the lock, the open-ping check passed against a stale
 // empty record and Ask appended a second open ping — a file that
-// validate rejects, so every later Load reads ErrMalformed.
+// validate rejects, so every later Load reads errMalformed.
 func TestAskRefusesAPingOpenedMidWindow(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "change-auth")

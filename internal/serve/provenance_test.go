@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func provenanceServer(t *testing.T, hops []ProvHop, gatherErr error) *Server {
+func provenanceServer(t *testing.T, hops []ProvHop, gatherErr error) *server {
 	t.Helper()
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-ci", "sdlc")
@@ -101,7 +101,7 @@ func TestRunPageOmitsArrowOnAOneLineStory(t *testing.T) {
 // including when the gather fails. Provenance is enrichment; a journal
 // read that errored must not cost the operator the page.
 func TestRunPageOmitsProvenanceSectionWhenEmpty(t *testing.T) {
-	for name, s := range map[string]*Server{
+	for name, s := range map[string]*server{
 		"no hops":       provenanceServer(t, nil, nil),
 		"gather failed": provenanceServer(t, nil, errors.New("git log exploded")),
 	} {

@@ -17,29 +17,29 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 )
 
-// Marker is the sentinel filename that identifies a bureaucracy repo root.
-const Marker = "bureaucracy.conf"
+// marker is the sentinel filename that identifies a bureaucracy repo root.
+const marker = "bureaucracy.conf"
 
 // EnvHome is the environment variable that pins the bureaucracy root,
 // bypassing the $PWD walk.
 const EnvHome = "MOE_HOME"
 
-// ErrNotFound is returned when no bureaucracy root is discoverable.
-var ErrNotFound = errors.New("bureaucracy: no " + Marker + " found in $MOE_HOME or any parent of $PWD")
+// errNotFound is returned when no bureaucracy root is discoverable.
+var errNotFound = errors.New("bureaucracy: no " + marker + " found in $MOE_HOME or any parent of $PWD")
 
-// Find returns the absolute path to the bureaucracy root, or ErrNotFound.
+// Find returns the absolute path to the bureaucracy root, or errNotFound.
 //
 // Resolution order:
-//  1. $MOE_HOME, if set — must contain Marker or the call errors.
-//  2. Walk up from startDir looking for Marker.
+//  1. $MOE_HOME, if set — must contain marker or the call errors.
+//  2. Walk up from startDir looking for marker.
 func Find(startDir string, getenv func(string) string) (string, error) {
 	if home := getenv(EnvHome); home != "" {
 		abs, err := filepath.Abs(home)
 		if err != nil {
 			return "", fmt.Errorf("bureaucracy: resolve %s=%q: %w", EnvHome, home, err)
 		}
-		if _, err := os.Stat(filepath.Join(abs, Marker)); err != nil {
-			return "", fmt.Errorf("bureaucracy: %s=%q has no %s: %w", EnvHome, home, Marker, err)
+		if _, err := os.Stat(filepath.Join(abs, marker)); err != nil {
+			return "", fmt.Errorf("bureaucracy: %s=%q has no %s: %w", EnvHome, home, marker, err)
 		}
 		return abs, nil
 	}
@@ -55,7 +55,7 @@ func Find(startDir string, getenv func(string) string) (string, error) {
 // resolved to (so the caller can warn). When the cwd walk fails and
 // $MOE_HOME also has no marker, the $MOE_HOME error wins — same
 // surface as Find — so the operator sees an actionable message instead
-// of a generic ErrNotFound.
+// of a generic errNotFound.
 //
 // The narrow use case is `moe hook fire`, where "exercise these hooks
 // right here, right now" maps onto cwd-wins rather than the project-
@@ -68,8 +68,8 @@ func FindCwdFirst(startDir string, getenv func(string) string) (root, ignoredHom
 	if home != "" {
 		homeAbs, homeErr = filepath.Abs(home)
 		if homeErr == nil {
-			if _, statErr := os.Stat(filepath.Join(homeAbs, Marker)); statErr != nil {
-				homeErr = fmt.Errorf("bureaucracy: %s=%q has no %s: %w", EnvHome, home, Marker, statErr)
+			if _, statErr := os.Stat(filepath.Join(homeAbs, marker)); statErr != nil {
+				homeErr = fmt.Errorf("bureaucracy: %s=%q has no %s: %w", EnvHome, home, marker, statErr)
 			}
 		} else {
 			homeErr = fmt.Errorf("bureaucracy: resolve %s=%q: %w", EnvHome, home, homeErr)
@@ -91,7 +91,7 @@ func FindCwdFirst(startDir string, getenv func(string) string) (root, ignoredHom
 	return "", "", cwdErr
 }
 
-// walkUp searches startDir and its ancestors for Marker. Shared by
+// walkUp searches startDir and its ancestors for marker. Shared by
 // Find and FindCwdFirst so the two paths agree on the walk.
 func walkUp(startDir string) (string, error) {
 	dir, err := filepath.Abs(startDir)
@@ -99,12 +99,12 @@ func walkUp(startDir string) (string, error) {
 		return "", fmt.Errorf("bureaucracy: resolve start dir: %w", err)
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, Marker)); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {
 			return dir, nil
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", ErrNotFound
+			return "", errNotFound
 		}
 		dir = parent
 	}
@@ -136,8 +136,8 @@ func Init(dir, remote string) error {
 	if err := os.MkdirAll(abs, 0o755); err != nil {
 		return fmt.Errorf("bureaucracy: mkdir %s: %w", abs, err)
 	}
-	if _, err := os.Stat(filepath.Join(abs, Marker)); err == nil {
-		return fmt.Errorf("bureaucracy: %s already exists in %s", Marker, abs)
+	if _, err := os.Stat(filepath.Join(abs, marker)); err == nil {
+		return fmt.Errorf("bureaucracy: %s already exists in %s", marker, abs)
 	}
 
 	// `git init` is idempotent on an existing repo, so just run it — it
@@ -146,8 +146,8 @@ func Init(dir, remote string) error {
 		return fmt.Errorf("bureaucracy: git init: %w", err)
 	}
 
-	if err := os.WriteFile(filepath.Join(abs, Marker), []byte(markerBody), 0o644); err != nil {
-		return fmt.Errorf("bureaucracy: write %s: %w", Marker, err)
+	if err := os.WriteFile(filepath.Join(abs, marker), []byte(markerBody), 0o644); err != nil {
+		return fmt.Errorf("bureaucracy: write %s: %w", marker, err)
 	}
 	// Ignore moe's per-repo scratch dir (locks, session worktrees,
 	// sandbox clones). Written up-front rather than lazily so
@@ -183,7 +183,7 @@ func Init(dir, remote string) error {
 		}
 	}
 
-	if err := git.Run(abs, "add", Marker, ".gitignore", "projects/.gitkeep"); err != nil {
+	if err := git.Run(abs, "add", marker, ".gitignore", "projects/.gitkeep"); err != nil {
 		return fmt.Errorf("bureaucracy: git add: %w", err)
 	}
 	return nil

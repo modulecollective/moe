@@ -176,7 +176,7 @@ func loadOne(root, projectID, name string) (Definition, error) {
 		return d, err
 	}
 	d.EditedAt = lastDefinitionEdit(root, Dir(projectID, name))
-	return d, Validate(d)
+	return d, validate(d)
 }
 
 // LoadCommitted reads one executable definition under the writer lock.
@@ -192,10 +192,10 @@ func LoadCommitted(root, projectID, name string) (Definition, error) {
 	if err != nil {
 		return d, err
 	}
-	return d, Validate(d)
+	return d, validate(d)
 }
 
-func Validate(d Definition) error {
+func validate(d Definition) error {
 	if d.Project == "" || d.Name == "" {
 		return fmt.Errorf("chore: project and name are required")
 	}

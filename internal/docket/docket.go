@@ -53,14 +53,14 @@ func (e Entry) Key() string { return e.Project + "/" + e.Slug }
 // String renders the entry's canonical line.
 func (e Entry) String() string { return e.Key() }
 
-// LineError names the line a refusal is about.
-type LineError struct {
+// lineError names the line a refusal is about.
+type lineError struct {
 	Line   int
 	Text   string
 	Reason string
 }
 
-func (e *LineError) Error() string {
+func (e *lineError) Error() string {
 	if e.Line == 0 {
 		return fmt.Sprintf("docket: %s: %s", e.Text, e.Reason)
 	}
@@ -69,7 +69,7 @@ func (e *LineError) Error() string {
 
 // Refuse marks a refusal for one entry, naming its line.
 func Refuse(e Entry, format string, args ...any) error {
-	return refusal.Mark(&LineError{Line: e.Line, Text: e.String(), Reason: fmt.Sprintf(format, args...)})
+	return refusal.Mark(&lineError{Line: e.Line, Text: e.String(), Reason: fmt.Sprintf(format, args...)})
 }
 
 // SplitRef splits "<project>/<slug>" and checks both halves.
@@ -95,7 +95,7 @@ func Parse(body []byte) ([]Entry, error) {
 		fields := strings.Fields(line)
 		n := i + 1
 		bad := func(format string, args ...any) error {
-			return refusal.Mark(&LineError{Line: n, Text: line, Reason: fmt.Sprintf(format, args...)})
+			return refusal.Mark(&lineError{Line: n, Text: line, Reason: fmt.Sprintf(format, args...)})
 		}
 		p, s, err := SplitRef(fields[0])
 		if err != nil {
@@ -114,8 +114,8 @@ func Parse(body []byte) ([]Entry, error) {
 	return out, nil
 }
 
-// Format renders entries as the file's bytes, one canonical line each.
-func Format(entries []Entry) []byte {
+// format renders entries as the file's bytes, one canonical line each.
+func format(entries []Entry) []byte {
 	var b strings.Builder
 	for _, e := range entries {
 		b.WriteString(e.String())
@@ -124,9 +124,9 @@ func Format(entries []Entry) []byte {
 	return []byte(b.String())
 }
 
-// Hash is the content hash a writer passes back to prove what it read. A
+// hash is the content hash a writer passes back to prove what it read. A
 // missing file hashes as empty.
-func Hash(body []byte) string {
+func hash(body []byte) string {
 	sum := sha256.Sum256(body)
 	return hex.EncodeToString(sum[:8])
 }
@@ -156,7 +156,7 @@ func IndexOf(entries []Entry, key string) int {
 func Read(root string) (Doc, error) {
 	body, err := os.ReadFile(filepath.Join(root, FileName))
 	if errors.Is(err, os.ErrNotExist) {
-		return Doc{Hash: Hash(nil)}, nil
+		return Doc{Hash: hash(nil)}, nil
 	}
 	if err != nil {
 		return Doc{}, fmt.Errorf("docket: %w", err)
@@ -165,7 +165,7 @@ func Read(root string) (Doc, error) {
 	if err != nil {
 		return Doc{}, err
 	}
-	return Doc{Entries: entries, Hash: Hash(body), Body: body}, nil
+	return Doc{Entries: entries, Hash: hash(body), Body: body}, nil
 }
 
 // Change is one docket write.
@@ -219,7 +219,7 @@ func UpdateLocked(root string, c Change) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	doc := Doc{Entries: current, Hash: Hash(body), Body: body}
+	doc := Doc{Entries: current, Hash: hash(body), Body: body}
 	if c.Expect != "" && c.Expect != doc.Hash {
 		return Result{Doc: doc}, refusal.Mark(ErrStale)
 	}
@@ -267,7 +267,7 @@ func UpdateLocked(root string, c Change) (Result, error) {
 	if err != nil {
 		return Result{Doc: doc}, err
 	}
-	return Result{Doc: Doc{Entries: parsed, Hash: Hash(out), Body: out}, Changed: committed.Changed, Commit: committed.Commit}, nil
+	return Result{Doc: Doc{Entries: parsed, Hash: hash(out), Body: out}, Changed: committed.Changed, Commit: committed.Commit}, nil
 }
 
 // Rewrite returns the edited docket and stamps its membership changes on
@@ -335,7 +335,7 @@ func recordMembership(tr *trailers.Block, current, next []Entry) {
 }
 
 func checkedFormat(entries []Entry) ([]byte, []Entry, error) {
-	body := Format(entries)
+	body := format(entries)
 	parsed, err := Parse(body)
 	if err != nil {
 		return nil, nil, err

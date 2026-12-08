@@ -30,6 +30,3 @@ func (p *Pty) Cmd() *exec.Cmd { return nil }
 
 // Close is a no-op on non-Linux.
 func (p *Pty) Close() error { return nil }
-
-// SetSize always returns errUnsupported.
-func SetSize(master *os.File, rows, cols uint16) error { return errUnsupported }

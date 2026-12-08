@@ -66,7 +66,7 @@ func prepareConversationJob(t *testing.T, store *conversation.Store, request str
 	return l
 }
 
-func conversationJobServer(t *testing.T, store *conversation.Store, bin string) (*Server, *conversationJobs) {
+func conversationJobServer(t *testing.T, store *conversation.Store, bin string) (*server, *conversationJobs) {
 	t.Helper()
 	network := runsocktest.New()
 	t.Cleanup(conversation.SetLocalTransport(network.Listen, network.Dial))

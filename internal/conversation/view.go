@@ -9,10 +9,10 @@ import (
 	"unicode"
 )
 
-// ViewEvent is a bounded presentation of one original event, never a replacement
+// viewEvent is a bounded presentation of one original event, never a replacement
 // for it. Excerpted text names its original sequence for EventChunk retrieval.
 // It carries no executable markup or terminal control bytes.
-type ViewEvent struct {
+type viewEvent struct {
 	Sequence      uint64    `json:"sequence"`
 	At            time.Time `json:"at"`
 	Kind          string    `json:"kind"`
@@ -32,7 +32,7 @@ type ViewEvent struct {
 }
 type ViewPage struct {
 	Reference  Reference   `json:"reference"`
-	Events     []ViewEvent `json:"events"`
+	Events     []viewEvent `json:"events"`
 	More       bool        `json:"more"`
 	Sealed     bool        `json:"sealed"`
 	EventCount int         `json:"event_count"`
@@ -43,9 +43,9 @@ type ViewPage struct {
 	OpenStreams map[string]string `json:"open_streams,omitempty"`
 }
 
-// VisibleText makes control bytes visible while retaining line breaks and tabs.
+// visibleText makes control bytes visible while retaining line breaks and tabs.
 // The archive retains the original bytes; neither view may interpret them.
-func VisibleText(text string) string {
+func visibleText(text string) string {
 	var b strings.Builder
 	for _, r := range text {
 		switch {
@@ -65,9 +65,9 @@ func VisibleText(text string) string {
 	return b.String()
 }
 
-func presentEvent(e Event) ViewEvent {
+func presentEvent(e Event) viewEvent {
 	raw, _ := json.Marshal(e)
-	v := ViewEvent{Sequence: e.Sequence, At: e.At, Kind: e.Kind, OriginalBytes: len(raw)}
+	v := viewEvent{Sequence: e.Sequence, At: e.At, Kind: e.Kind, OriginalBytes: len(raw)}
 	var detail bytes.Buffer
 	if len(e.Payload) <= 8<<10 && json.Indent(&detail, e.Payload, "", "  ") == nil {
 		v.Detail = detail.String()
@@ -126,7 +126,7 @@ func presentEvent(e Event) ViewEvent {
 		if field == &v.Detail {
 			limit = 8 << 10
 		}
-		visible := VisibleText(*field)
+		visible := visibleText(*field)
 		prefix := utf8Prefix(visible, limit)
 		if len(prefix) != len(visible) {
 			v.Excerpted = true
@@ -143,7 +143,7 @@ func viewEvents(turn Turn, q EventsRequest) (ViewPage, error) {
 	if q.After > uint64(len(turn.Events)) {
 		return ViewPage{}, ErrConflict
 	}
-	page := ViewPage{Reference: turn.Reference, Events: []ViewEvent{}, Sealed: turn.Sealed(), EventCount: len(turn.Events)}
+	page := ViewPage{Reference: turn.Reference, Events: []viewEvent{}, Sealed: turn.Sealed(), EventCount: len(turn.Events)}
 	size := 0
 	for i := int(q.After); i < len(turn.Events) && len(page.Events) < q.Limit; i++ {
 		v := presentEvent(turn.Events[i])
@@ -198,7 +198,7 @@ func openStreams(events []Event) map[string]string {
 		if out == nil {
 			out = map[string]string{}
 		}
-		out[id] = VisibleText(b.String())
+		out[id] = visibleText(b.String())
 	}
 	return out
 }

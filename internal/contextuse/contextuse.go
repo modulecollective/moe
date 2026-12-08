@@ -34,10 +34,10 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// CodexResultCapTokens is the whole-script output cap observed on Codex
+// codexResultCapTokens is the whole-script output cap observed on Codex
 // in 2026-11 (the stage prompt's twin section quotes the same figure).
 // A twin doc larger than this can't arrive whole in one read.
-const CodexResultCapTokens = 10_000
+const codexResultCapTokens = 10_000
 
 // Filter narrows a scan the way usage.Filter does.
 type Filter struct {
@@ -154,11 +154,11 @@ type Inventory struct {
 	Knowledge  map[string][]string
 	IndexLines map[string]int
 	// Twin maps project → its docs with sizes.
-	Twin map[string][]Doc
+	Twin map[string][]doc
 }
 
-// Doc is one twin doc's size on disk.
-type Doc struct {
+// doc is one twin doc's size on disk.
+type doc struct {
 	Name  string
 	Lines int
 	Bytes int
@@ -166,12 +166,12 @@ type Doc struct {
 
 // Tokens is the usual four-bytes-per-token estimate — good enough to say
 // whether a doc fits under a result cap, which is all it is used for.
-func (d Doc) Tokens() int { return d.Bytes / 4 }
+func (d doc) Tokens() int { return d.Bytes / 4 }
 
 // ReadInventory lists the lore entries, and each named project's
 // knowledge topics and twin docs, as they stand on disk under root.
 func ReadInventory(root string, projects []string) Inventory {
-	inv := Inventory{Knowledge: map[string][]string{}, IndexLines: map[string]int{}, Twin: map[string][]Doc{}}
+	inv := Inventory{Knowledge: map[string][]string{}, IndexLines: map[string]int{}, Twin: map[string][]doc{}}
 	for _, name := range mdFiles(filepath.Join(root, "lore")) {
 		inv.Lore = append(inv.Lore, strings.TrimSuffix(name, ".md"))
 	}
@@ -186,7 +186,7 @@ func ReadInventory(root string, projects []string) Inventory {
 			if err != nil {
 				continue
 			}
-			inv.Twin[p] = append(inv.Twin[p], Doc{Name: name, Lines: strings.Count(string(data), "\n"), Bytes: len(data)})
+			inv.Twin[p] = append(inv.Twin[p], doc{Name: name, Lines: strings.Count(string(data), "\n"), Bytes: len(data)})
 		}
 	}
 	return inv

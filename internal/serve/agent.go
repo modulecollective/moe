@@ -51,7 +51,7 @@ func agentSetting(v agentVM) segmentedVM {
 	return seg
 }
 
-func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleAgent(w http.ResponseWriter, r *http.Request) {
 	submitted := r.FormValue("agent")
 	desired := ""
 	if submitted != "reset" {

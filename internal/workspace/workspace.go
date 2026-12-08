@@ -94,24 +94,24 @@ type Claim struct {
 	Run string `json:"run"`
 }
 
-// ErrAlreadyClaimed is returned by Acquire when the workspace is
+// errAlreadyClaimed is returned by Acquire when the workspace is
 // already claimed by a different run. Wrapped with the holding claim's
 // details so callers can render a useful message and (eventually) so
 // tests can errors.As on the condition.
-var ErrAlreadyClaimed = errors.New("workspace: already claimed")
+var errAlreadyClaimed = errors.New("workspace: already claimed")
 
-// AlreadyClaimedError carries the conflicting claim alongside
-// ErrAlreadyClaimed. Returned by Acquire.
-type AlreadyClaimedError struct {
+// alreadyClaimedError carries the conflicting claim alongside
+// errAlreadyClaimed. Returned by Acquire.
+type alreadyClaimedError struct {
 	Holder Claim
 }
 
-func (e *AlreadyClaimedError) Error() string {
+func (e *alreadyClaimedError) Error() string {
 	return fmt.Sprintf("workspace %q for project %q is claimed by run %s",
 		e.Holder.Name, e.Holder.Project, e.Holder.Run)
 }
 
-func (e *AlreadyClaimedError) Unwrap() error { return ErrAlreadyClaimed }
+func (e *alreadyClaimedError) Unwrap() error { return errAlreadyClaimed }
 
 // ReadClaim returns the workspace's current claim, or (nil, nil) if no
 // workspace exists or if the workspace exists but carries no claim
@@ -145,7 +145,7 @@ func readClaim(workspacePath string) (*Claim, error) {
 
 // Acquire ensures the workspace exists and claims it for runRef
 // ("<project>/<runID>"). A workspace already claimed by a different
-// run is refused with *AlreadyClaimedError; one already claimed by
+// run is refused with *alreadyClaimedError; one already claimed by
 // runRef is a no-op (re-acquire is idempotent — second `sdlc build`
 // turn against the same run reaches this path).
 //
@@ -166,7 +166,7 @@ func Acquire(root, projectID, name, runRef string) (string, error) {
 		return "", err
 	}
 	if existing != nil && existing.Run != runRef {
-		return "", &AlreadyClaimedError{Holder: *existing}
+		return "", &alreadyClaimedError{Holder: *existing}
 	}
 	c := Claim{Project: projectID, Name: name, Run: runRef}
 	if err := writeClaim(wp, c); err != nil {
@@ -175,10 +175,10 @@ func Acquire(root, projectID, name, runRef string) (string, error) {
 	return wp, nil
 }
 
-// Info is a per-workspace row, populated by List. Carries everything
+// info is a per-workspace row, populated by List. Carries everything
 // the operator-visible `moe workspace list` table needs without making
 // the caller re-issue git probes per row.
-type Info struct {
+type info struct {
 	Project      string
 	Name         string
 	Branch       string // current symbolic ref, or "" / "HEAD" on detached
@@ -198,7 +198,7 @@ type Info struct {
 // makes orphans unreachable from the happy path; the silent-skip is
 // just defence against hand-edits or migration from before that
 // guard landed.
-func List(root, projectID string) ([]Info, error) {
+func List(root, projectID string) ([]info, error) {
 	base := filepath.Join(root, ".moe", "named")
 	var projects []string
 	if projectID != "" {
@@ -218,7 +218,7 @@ func List(root, projectID string) ([]Info, error) {
 			projects = append(projects, e.Name())
 		}
 	}
-	var out []Info
+	var out []info
 	for _, p := range projects {
 		dir := filepath.Join(base, p)
 		entries, err := os.ReadDir(dir)
@@ -252,12 +252,12 @@ func List(root, projectID string) ([]Info, error) {
 	return out, nil
 }
 
-// describe builds an Info for one workspace by probing its on-disk
+// describe builds an info for one workspace by probing its on-disk
 // state. Errors propagate so List surfaces a real filesystem problem
 // rather than silently dropping the row.
-func describe(root, projectID, name string) (Info, error) {
+func describe(root, projectID, name string) (info, error) {
 	wp := Path(root, projectID, name)
-	info := Info{Project: projectID, Name: name}
+	info := info{Project: projectID, Name: name}
 
 	branch, err := git.Output(wp, "rev-parse", "--abbrev-ref", "HEAD")
 	if err == nil {
@@ -286,7 +286,7 @@ func describe(root, projectID, name string) (Info, error) {
 // of the workspace package don't need to grow a dev-env fixture.
 //
 // Missing workspace is a no-op (nil). A workspace that carries a
-// claim is refused with *AlreadyClaimedError so callers can branch
+// claim is refused with *alreadyClaimedError so callers can branch
 // on the same error type Acquire returns.
 func Remove(root, projectID, name string) error {
 	if err := ValidateName(name); err != nil {
@@ -303,7 +303,7 @@ func Remove(root, projectID, name string) error {
 		return err
 	}
 	if claim != nil {
-		return &AlreadyClaimedError{Holder: *claim}
+		return &alreadyClaimedError{Holder: *claim}
 	}
 	if err := os.RemoveAll(wp); err != nil {
 		return fmt.Errorf("workspace: remove %s: %w", wp, err)

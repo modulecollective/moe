@@ -93,7 +93,7 @@ type unitVM struct {
 // Unknown run or stage is a 404; a missing thread file is a 200 empty
 // state naming the path (a stale bookmark shouldn't punish the reader),
 // matching handleCanvas.
-func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleTranscript(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	stage := r.PathValue("stage")

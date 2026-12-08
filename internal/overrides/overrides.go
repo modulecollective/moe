@@ -23,7 +23,7 @@ import (
 const FileName = "overrides.json"
 
 var ErrStale = errors.New("overrides changed; refresh and try again")
-var ErrRollback = errors.New("overrides rollback failed")
+var errRollback = errors.New("overrides rollback failed")
 
 // State is the record. A key is present only while its override is set, so
 // {"revision": 7} means rides on and stylesheet agents.
@@ -236,7 +236,7 @@ func update(root string, expected *int, label string, edit func(*State) bool) (S
 				undo = append(undo, p.restore(root))
 			}
 			if u := errors.Join(undo...); u != nil {
-				return errors.Join(err, fmt.Errorf("%w: %w", ErrRollback, u))
+				return errors.Join(err, fmt.Errorf("%w: %w", errRollback, u))
 			}
 			return fmt.Errorf("overrides: nothing recorded: %w", err)
 		}

@@ -219,7 +219,7 @@ func (r Report) UnpricedTokens() int64 {
 
 // Starred reports whether the report's totals are partial — some tokens
 // priced, some not — and so must carry the star.
-func (r Report) Starred() bool { return PartialNotional(r.Total, r.UnpricedTokens()) }
+func (r Report) Starred() bool { return partialNotional(r.Total, r.UnpricedTokens()) }
 
 // Gather aggregates the scanned transcripts under root through f.
 //
@@ -272,10 +272,10 @@ func Gather(root string, f Filter, warn io.Writer) (Report, error) {
 				bucketRuns[key] = map[string]bool{}
 			}
 			bucketRuns[key][runKey] = true
-			row.Usage = Merge(row.Usage, mu)
+			row.Usage = merge(row.Usage, mu)
 
-			rep.Total = Merge(rep.Total, mu)
-			runRow.Usage = Merge(runRow.Usage, mu)
+			rep.Total = merge(rep.Total, mu)
+			runRow.Usage = merge(runRow.Usage, mu)
 			cost, priced := NotionalCost(model, mu)
 			rep.Dollars += cost
 			runRow.Dollars += cost
@@ -287,7 +287,7 @@ func Gather(root string, f Filter, warn io.Writer) (Report, error) {
 			if !st.When.IsZero() {
 				stamp := st.When.Local().Format("2006-01-02")
 				day := rep.ByDay[stamp]
-				day.Usage = Merge(day.Usage, mu)
+				day.Usage = merge(day.Usage, mu)
 				day.Dollars += cost
 				if !priced {
 					day.Unpriced += tokens
@@ -315,15 +315,15 @@ func Gather(root string, f Filter, warn io.Writer) (Report, error) {
 		}
 		return rep.Buckets[i].Usage.Output > rep.Buckets[j].Usage.Output
 	})
-	SortRunsByRecency(rep.Runs)
+	sortRunsByRecency(rep.Runs)
 	return rep, nil
 }
 
-// SortRunsByRecency puts the runs in run order: last activity, newest
+// sortRunsByRecency puts the runs in run order: last activity, newest
 // first, then key. Untimed runs (no journal commit) land at the bottom
 // — a zero time would otherwise read as 1970 and sort as the oldest
 // thing on the board, which is the opposite of what it means.
-func SortRunsByRecency(runs []Run) {
+func sortRunsByRecency(runs []Run) {
 	sort.Slice(runs, func(i, j int) bool {
 		a, b := runs[i], runs[j]
 		if a.Last.IsZero() != b.Last.IsZero() {
@@ -514,8 +514,8 @@ type scanMemoEntry struct {
 	res    *scanResult
 }
 
-// Merge sums two models' usage.
-func Merge(a, b transcript.ModelUsage) transcript.ModelUsage {
+// merge sums two models' usage.
+func merge(a, b transcript.ModelUsage) transcript.ModelUsage {
 	a.Input += b.Input
 	a.CacheWrite += b.CacheWrite
 	a.CacheRead += b.CacheRead
@@ -662,9 +662,9 @@ func ModelNotional(model string, u transcript.ModelUsage) string {
 	return fmt.Sprintf("$%.2f", cost)
 }
 
-// PartialNotional reports whether an aggregate mixes priced and unpriced
+// partialNotional reports whether an aggregate mixes priced and unpriced
 // tokens, which is what the star on a total means.
-func PartialNotional(u transcript.ModelUsage, unpriced int64) bool {
+func partialNotional(u transcript.ModelUsage, unpriced int64) bool {
 	return unpriced > 0 && unpriced < Tokens(u)
 }
 
@@ -675,7 +675,7 @@ func Notional(dollars float64, u transcript.ModelUsage, unpriced int64) string {
 	if Tokens(u) > 0 && unpriced == Tokens(u) {
 		return "—"
 	}
-	if PartialNotional(u, unpriced) {
+	if partialNotional(u, unpriced) {
 		return fmt.Sprintf("$%.2f*", dollars)
 	}
 	return fmt.Sprintf("$%.2f", dollars)

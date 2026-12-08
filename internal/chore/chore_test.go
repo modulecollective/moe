@@ -281,12 +281,12 @@ func TestValidateDueNessFamilies(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			d := base
 			tc.mutate(&d)
-			err := Validate(d)
+			err := validate(d)
 			if tc.wantErr && err == nil {
-				t.Fatalf("Validate(%+v) = nil, want an error", d)
+				t.Fatalf("validate(%+v) = nil, want an error", d)
 			}
 			if !tc.wantErr && err != nil {
-				t.Fatalf("Validate(%+v) = %v, want nil", d, err)
+				t.Fatalf("validate(%+v) = %v, want nil", d, err)
 			}
 		})
 	}
@@ -313,8 +313,8 @@ func TestValidateNegativeDurations(t *testing.T) {
 			d := tc.def
 			d.Project, d.Name, d.Workflow = "moe", "audit", DefaultWorkflow
 			want := "chore moe/audit: " + tc.field + " must be non-negative"
-			if err := Validate(d); err == nil || err.Error() != want {
-				t.Fatalf("Validate(%+v) = %v, want %q", d, err, want)
+			if err := validate(d); err == nil || err.Error() != want {
+				t.Fatalf("validate(%+v) = %v, want %q", d, err, want)
 			}
 		})
 	}

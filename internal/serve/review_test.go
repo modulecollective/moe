@@ -23,7 +23,7 @@ const pushDiffPage = "/run/alpha/fix-it/canvas/push/diff"
 // rewrites another's line, the final pins taken and the source tree
 // deleted: the state every route that ends a run leaves.
 type reviewFixture struct {
-	s          *Server
+	s          *server
 	root       string
 	src        rundiff.Source
 	reviewed   string // the head the comments were made on

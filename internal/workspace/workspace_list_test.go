@@ -34,7 +34,7 @@ func TestListEmpty(t *testing.T) {
 }
 
 // TestListReportsClaimAndDirty seeds two workspaces — one with a
-// claim and a dirty file, one clean — and confirms the Info fields
+// claim and a dirty file, one clean — and confirms the info fields
 // populate as expected.
 func TestListReportsClaimAndDirty(t *testing.T) {
 	gittest.SetupEnv(t)
@@ -128,9 +128,9 @@ func TestRemoveRefusesClaimed(t *testing.T) {
 	if err == nil {
 		t.Fatal("Remove should refuse a claimed workspace")
 	}
-	var ace *AlreadyClaimedError
+	var ace *alreadyClaimedError
 	if !errors.As(err, &ace) {
-		t.Fatalf("expected *AlreadyClaimedError, got %T: %v", err, err)
+		t.Fatalf("expected *alreadyClaimedError, got %T: %v", err, err)
 	}
 	// And the directory survives.
 	if !Exists(root, "tele", "dev") {

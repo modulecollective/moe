@@ -86,7 +86,7 @@ func TestWorkerProcessHelper(t *testing.T) {
 	os.Exit(0) // the test runner's own PASS line is not part of this protocol
 }
 
-func processExecution(t *testing.T, mode string) (*Store, Execution, Worker, *Spool) {
+func processExecution(t *testing.T, mode string) (*Store, Execution, Worker, *spool) {
 	t.Helper()
 	t.Setenv("MOE_TEST_CONVERSATION_WORKER", mode)
 	store := fixture(t)

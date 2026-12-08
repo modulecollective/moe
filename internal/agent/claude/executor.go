@@ -333,7 +333,7 @@ func (Agent) Execute(r agent.Request) (string, error) {
 	// is no per-document thread file to mirror into.
 	if r.Metadata != nil {
 		threadPath := filepath.Join(r.Root, run.ThreadPathFor("claude", r.Metadata.Project, r.Metadata.ID, r.DocID))
-		if _, err := CopyTranscript(r.SessionID, cmd.Dir, threadPath); err != nil && r.Stderr != nil {
+		if _, err := copyTranscript(r.SessionID, cmd.Dir, threadPath); err != nil && r.Stderr != nil {
 			fmt.Fprintf(r.Stderr, "save transcript: %v\n", err)
 		}
 	}
@@ -425,15 +425,15 @@ func (Agent) ExecuteOneShot(r agent.OneShotRequest) (string, error) {
 	// package so claude and codex can't diverge on the timeout path.
 	timedOut := waitErr != nil && r.Timeout > 0 && ctx.Err() == context.DeadlineExceeded
 	return agent.FinishOneShot(sidCh, r, timedOut, waitErr, "claude: -p", func(sid, dest string) (bool, error) {
-		return CopyTranscript(sid, cmd.Dir, dest)
+		return copyTranscript(sid, cmd.Dir, dest)
 	})
 }
 
-// CopyTranscript is the Agent method form of the package-level
-// CopyTranscript func. Defined as a method so the registry returns
+// copyTranscript is the Agent method form of the package-level
+// copyTranscript func. Defined as a method so the registry returns
 // something that satisfies agent.Agent.CopyTranscript.
 func (Agent) CopyTranscript(sessionID, cwd, dest string) (bool, error) {
-	return CopyTranscript(sessionID, cwd, dest)
+	return copyTranscript(sessionID, cwd, dest)
 }
 
 // TranscriptExists reports whether claude's per-session JSONL is at
@@ -479,14 +479,14 @@ func (Agent) RestoreTranscript(sessionID, cwd, mirrorPath string) (agent.Restore
 		if canonical := canonicalTranscriptPath(cwd, sessionID); canonical != "" && src == canonical {
 			return agent.RestoreOutcome{Result: agent.RestoreNotNeeded}, nil
 		}
-		oldDir, err := RestoreFromCache(src, cwd, sessionID)
+		oldDir, err := restoreFromCache(src, cwd, sessionID)
 		if err != nil {
 			return agent.RestoreOutcome{}, err
 		}
 		return agent.RestoreOutcome{Result: agent.RestoreFromCache, Source: oldDir}, nil
 	}
 	// No cache hit — try the bureaucracy-side mirror.
-	restored, err := RestoreFromMirror(mirrorPath, cwd, sessionID)
+	restored, err := restoreFromMirror(mirrorPath, cwd, sessionID)
 	if err != nil {
 		return agent.RestoreOutcome{}, err
 	}

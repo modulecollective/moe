@@ -78,7 +78,7 @@ func recordedConversationRex(root string) (bool, error) {
 	return false, nil
 }
 
-func (s *Server) writeLaunch(id string, event conversation.LaunchEvent) error {
+func (s *server) writeLaunch(id string, event conversation.LaunchEvent) error {
 	event.At = time.Now().UTC()
 	err := s.journalWrite(func() error {
 		store := &conversation.Store{Root: s.opts.Root}
@@ -102,7 +102,7 @@ func (s *Server) writeLaunch(id string, event conversation.LaunchEvent) error {
 	return err
 }
 
-func (s *Server) conversationHostReceipt(c *child) error {
+func (s *server) conversationHostReceipt(c *child) error {
 	id := conversationJob(c.id)
 	if id == "" {
 		return nil
@@ -117,7 +117,7 @@ func (s *Server) conversationHostReceipt(c *child) error {
 // Called by the actual host after Wait/validated Rex exit, before publishing the
 // exit or acknowledging/retiring its resource. An unknown block loss is evidence
 // of uncertainty, never a made-up exit code.
-func (s *Server) conversationHostExit(c *child, exitErr error) error {
+func (s *server) conversationHostExit(c *child, exitErr error) error {
 	id := conversationJob(c.id)
 	if id == "" {
 		return nil
@@ -169,13 +169,13 @@ func (cs *children) persistObservedExit(ctx context.Context, c *child, exitErr e
 }
 
 type conversationJobs struct {
-	server           *Server
+	server           *server
 	cursor           int
 	active           map[string]bool
 	preSpawnFailures map[string]string
 }
 
-func (s *Server) runConversationJobs(ctx context.Context, done chan struct{}) {
+func (s *server) runConversationJobs(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	jobs := conversationJobs{server: s, active: map[string]bool{}, preSpawnFailures: map[string]string{}}
 	ticker := time.NewTicker(time.Second)

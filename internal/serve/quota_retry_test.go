@@ -41,7 +41,7 @@ func TestQuotaDeferralCompletionAcrossHosts(t *testing.T) {
 			}
 			gate := &fakeHeartbeat{due: []string{DocketSubject}}
 			var log syncBuf
-			var s *Server
+			var s *server
 			var fake *fakeRex
 			if host == "local" {
 				// The child names the run it deferred, as the ride does.

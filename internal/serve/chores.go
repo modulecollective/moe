@@ -103,7 +103,7 @@ func humanChoreInterval(d time.Duration) string {
 // it has its own namespace; the page mirrors the per-run frame and shows
 // the definition, the journal-computed state, and a link to the chore's
 // open run when it has one.
-func (s *Server) handleChorePage(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleChorePage(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("project")
 	name := r.PathValue("name")
 	vm, status, err := s.gatherChoreVM(project, name)
@@ -118,7 +118,7 @@ func (s *Server) handleChorePage(w http.ResponseWriter, r *http.Request) {
 // builds its view model. Returns the HTTP status to use on the error
 // path: 500 when the callback is unwired or errors, 404 when no chore
 // matches.
-func (s *Server) gatherChoreVM(project, name string) (choreVM, int, error) {
+func (s *server) gatherChoreVM(project, name string) (choreVM, int, error) {
 	key := project + "/" + name
 	if s.opts.GatherChore == nil {
 		return choreVM{}, http.StatusInternalServerError, errors.New("chore page not configured (Options.GatherChore is nil)")
@@ -159,7 +159,7 @@ func choreFormSpec(r *http.Request) chore.Spec {
 	}
 }
 
-func (s *Server) handleChoreNewForm(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleChoreNewForm(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("project")
 	if err := s.requireKnownProject(project); err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -171,7 +171,7 @@ func (s *Server) handleChoreNewForm(w http.ResponseWriter, r *http.Request) {
 // handleChoreNewSubmit registers a chore and lands on its page. The
 // route hangs off the project, not /chore/{project}/new, which would
 // shadow a chore named "new".
-func (s *Server) handleChoreNewSubmit(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleChoreNewSubmit(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("project")
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form: "+err.Error(), http.StatusBadRequest)
@@ -193,7 +193,7 @@ func (s *Server) handleChoreNewSubmit(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/chore/"+project+"/"+vm.Name, http.StatusSeeOther)
 }
 
-func (s *Server) handleChoreEditForm(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleChoreEditForm(w http.ResponseWriter, r *http.Request) {
 	project, name := r.PathValue("project"), r.PathValue("name")
 	spec, err := chore.LoadSpec(s.opts.Root, project, name)
 	if errors.Is(err, chore.ErrNotFound) {
@@ -207,7 +207,7 @@ func (s *Server) handleChoreEditForm(w http.ResponseWriter, r *http.Request) {
 	s.renderChoreForm(w, r, choreFormVM{Project: project, Name: name, Spec: spec})
 }
 
-func (s *Server) handleChoreEditSubmit(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleChoreEditSubmit(w http.ResponseWriter, r *http.Request) {
 	project, name := r.PathValue("project"), r.PathValue("name")
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form: "+err.Error(), http.StatusBadRequest)
@@ -230,7 +230,7 @@ func (s *Server) handleChoreEditSubmit(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/chore/"+project+"/"+name, http.StatusSeeOther)
 }
 
-func (s *Server) renderChoreFormError(w http.ResponseWriter, r *http.Request, vm choreFormVM, err error) {
+func (s *server) renderChoreFormError(w http.ResponseWriter, r *http.Request, vm choreFormVM, err error) {
 	vm.ErrorBanner = err.Error()
 	w.WriteHeader(http.StatusUnprocessableEntity)
 	s.renderChoreForm(w, r, vm)
@@ -238,7 +238,7 @@ func (s *Server) renderChoreFormError(w http.ResponseWriter, r *http.Request, vm
 
 // handleChoreDelete removes the definition and lands on the project
 // hub. The form lives on the edit page, off the page people land on.
-func (s *Server) handleChoreDelete(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleChoreDelete(w http.ResponseWriter, r *http.Request) {
 	project, name := r.PathValue("project"), r.PathValue("name")
 	err := chore.Remove(s.opts.Root, project, name)
 	if errors.Is(err, chore.ErrNotFound) {
@@ -257,7 +257,7 @@ func (s *Server) handleChoreDelete(w http.ResponseWriter, r *http.Request) {
 // and lands on the run's page. It writes the open commit and spawns
 // nothing: the run carries MoE-Chore, so an armed heartbeat picks it up
 // on its next tick, and an unarmed one leaves it parked like any other.
-func (s *Server) handleChoreOpen(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleChoreOpen(w http.ResponseWriter, r *http.Request) {
 	project, name := r.PathValue("project"), r.PathValue("name")
 	if s.opts.OpenChore == nil {
 		http.Error(w, "chore open not configured (Options.OpenChore is nil)", http.StatusInternalServerError)
@@ -279,7 +279,7 @@ func (s *Server) handleChoreOpen(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/run/"+project+"/"+runID, http.StatusSeeOther)
 }
 
-func (s *Server) renderChoreForm(w http.ResponseWriter, r *http.Request, vm choreFormVM) {
+func (s *server) renderChoreForm(w http.ResponseWriter, r *http.Request, vm choreFormVM) {
 	meta := pageMeta{Title: "New chore", Current: "project:" + vm.Project, Crumbs: projectCrumbs(vm.Project, crumb{Label: "New chore"})}
 	if !vm.Create {
 		meta.Title = "Edit " + vm.Name

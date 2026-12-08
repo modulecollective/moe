@@ -129,7 +129,7 @@ type usageUnpricedVM struct {
 // no separate page), ?since sets the window in the same grammar
 // --since takes. A malformed window is a 400 rather than a silent
 // zero-length window, matching the CLI's exit 2.
-func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	projectID := q.Get("project")
 	if projectID != "" {
@@ -160,7 +160,7 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, "usage.html", meta, s.newUsageVM(rep, projectID, since))
 }
 
-func (s *Server) newUsageVM(rep usage.Report, projectID, since string) usageVM {
+func (s *server) newUsageVM(rep usage.Report, projectID, since string) usageVM {
 	unpriced := rep.UnpricedTokens()
 	vm := usageVM{
 		Project:     projectID,
@@ -220,7 +220,7 @@ func (s *Server) newUsageVM(rep usage.Report, projectID, since string) usageVM {
 // projectIDs backs the filter select. A project.List failure leaves the
 // select with nothing but "all projects" and a log line — the page's job
 // is the report, and a broken registry shouldn't take it down.
-func (s *Server) projectIDs() []string {
+func (s *server) projectIDs() []string {
 	mds, _, err := project.List(s.opts.Root)
 	if err != nil {
 		s.logf("usage: project list: %v", err)

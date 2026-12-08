@@ -285,7 +285,7 @@ func completedRows(now time.Time, n int) []dash.Row {
 
 // serverWithRows stands a test server over a fixed row snapshot, with a
 // projects/p directory so the hub route resolves too.
-func serverWithRows(t *testing.T, rows []dash.Row) *Server {
+func serverWithRows(t *testing.T, rows []dash.Row) *server {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, project.Dir("p")), 0o755); err != nil {
@@ -301,7 +301,7 @@ func serverWithRows(t *testing.T, rows []dash.Row) *Server {
 }
 
 // getOK fetches url and returns the body, failing on any non-200.
-func getOK(t *testing.T, s *Server, url string) string {
+func getOK(t *testing.T, s *server, url string) string {
 	t.Helper()
 	rr := get(t, s, url)
 	if rr.Code != http.StatusOK {
@@ -1876,7 +1876,7 @@ func TestMakeNotifierPostsJSON(t *testing.T) {
 // the armed cluster on the serve panel — so a test that asserts one of
 // those sets Dynamic: true in its own Options literal, where the
 // consent is visible at the call site.
-func newTestServer(t *testing.T, opts Options) *Server {
+func newTestServer(t *testing.T, opts Options) *server {
 	t.Helper()
 	if opts.Logger == nil {
 		opts.Logger = io.Discard
@@ -2123,7 +2123,7 @@ func htmlSection(t *testing.T, body, open, close string) string {
 	return section
 }
 
-func getRunPage(t *testing.T, s *Server, path string) string {
+func getRunPage(t *testing.T, s *server, path string) string {
 	t.Helper()
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", path, nil))
@@ -2147,7 +2147,7 @@ func assertInOrder(t *testing.T, name, s string, wants ...string) {
 	}
 }
 
-func sampleBoardServer(t *testing.T) *Server {
+func sampleBoardServer(t *testing.T) *server {
 	t.Helper()
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")

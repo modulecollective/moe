@@ -193,7 +193,7 @@ func (h *hub) runSampler(ctx context.Context, done chan struct{}) {
 
 // handleEvents holds one text/event-stream response. It returns when the
 // client goes away or the hub closes.
-func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	sub, ok := s.hub.subscribe()
 	if !ok {
 		http.Error(w, "serve is stopping", http.StatusServiceUnavailable)
@@ -244,7 +244,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 // panel carries cluster, pause, host and ride state; then the agent default,
 // the open-question count and the box clock's minute. A region whose content
 // changes without one of these changing is a missing input.
-func (s *Server) boardSample() []byte {
+func (s *server) boardSample() []byte {
 	now := time.Now()
 	type sample struct {
 		Head     string

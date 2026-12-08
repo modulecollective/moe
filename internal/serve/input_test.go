@@ -39,7 +39,7 @@ func askOn(t *testing.T, root, slug, question string) input.Entry {
 
 // postInput drives the input route with a Referer, which is what picks
 // between its two redirect destinations.
-func postInput(t *testing.T, s *Server, path, referer string, form url.Values) *httptest.ResponseRecorder {
+func postInput(t *testing.T, s *server, path, referer string, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

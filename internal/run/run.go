@@ -353,7 +353,7 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 			if serr != nil {
 				return nil, serr
 			}
-			return nil, refusal.Mark(fmt.Errorf("%w: slug %q in project %s (existing run or prior history); try %q or pick a different name", ErrSlugTaken, id, projectID, suggestion))
+			return nil, refusal.Mark(fmt.Errorf("%w: slug %q in project %s (existing run or prior history); try %q or pick a different name", errSlugTaken, id, projectID, suggestion))
 		}
 		id, err = nextFreeDatedID(root, projectID, opts.IDBase, now())
 		if err != nil {
@@ -462,7 +462,7 @@ func adopt(root, projectID, id string, opts Options, now func() time.Time) (*Met
 	}
 	runJSONRel := filepath.Join(runDirRel, "run.json")
 	if _, err := os.Lstat(filepath.Join(root, runJSONRel)); err == nil {
-		return nil, refusal.Mark(fmt.Errorf("%w: %s already holds a run", ErrSlugTaken, runDirRel))
+		return nil, refusal.Mark(fmt.Errorf("%w: %s already holds a run", errSlugTaken, runDirRel))
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -471,7 +471,7 @@ func adopt(root, projectID, id string, opts Options, now func() time.Time) (*Met
 		return nil, err
 	}
 	if used {
-		return nil, refusal.Mark(fmt.Errorf("%w: slug %q in project %s (prior history)", ErrSlugTaken, id, projectID))
+		return nil, refusal.Mark(fmt.Errorf("%w: slug %q in project %s (prior history)", errSlugTaken, id, projectID))
 	}
 	md := &Metadata{
 		ID:        id,
@@ -654,7 +654,7 @@ func StageAndCommit(root, msg string, pathspecs ...string) error {
 	if err := Stage(root, pathspecs...); err != nil {
 		return err
 	}
-	if !HasStagedChanges(root) {
+	if !hasStagedChanges(root) {
 		return ErrNothingToCommit
 	}
 	return git.Run(root, "commit", "-m", msg)
@@ -678,9 +678,9 @@ func Stage(root string, pathspecs ...string) error {
 	return git.Run(root, addArgs...)
 }
 
-// HasStagedChanges reports whether the index has anything staged
+// hasStagedChanges reports whether the index has anything staged
 // relative to HEAD.
-func HasStagedChanges(root string) bool {
+func hasStagedChanges(root string) bool {
 	// `diff --cached --quiet` exits 0 if nothing is staged, 1 if there
 	// are staged changes — Probe returns true on exit 0, so a Probe of
 	// true means "no staged changes" and we negate it.
@@ -691,11 +691,11 @@ func HasStagedChanges(root string) bool {
 // changes — signals "turn produced no document edits" to the caller.
 var ErrNothingToCommit = errors.New("run: nothing to commit")
 
-// ErrSlugTaken is returned by New when an explicit Options.ID collides
+// errSlugTaken is returned by New when an explicit Options.ID collides
 // with an existing run dir or a slug that already appears in main's
 // commit history. Wrapped (not the bare error) so callers can detect
 // the condition with errors.Is and retry under a different slug.
-var ErrSlugTaken = errors.New("run: slug already used")
+var errSlugTaken = errors.New("run: slug already used")
 
 // LatestWorkTurnSHA returns the SHA and committer time of the most recent
 // work-turn commit (MoE-Kind: turn) for the run's document. Slugs are
@@ -1273,7 +1273,7 @@ func (c *journalCommit) operatorAuthored() bool {
 // parseJournalCommit parses one commit's trailers into the fields the
 // index folds. A malformed quota-retry or CI-repair trailer fails the
 // whole build.
-func parseJournalCommit(rev string, when time.Time, ts []Trailer) (c journalCommit, err error) {
+func parseJournalCommit(rev string, when time.Time, ts []trailer) (c journalCommit, err error) {
 	c.revision = rev
 	c.when = when
 	for _, t := range ts {

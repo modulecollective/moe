@@ -102,14 +102,14 @@ func TestHeadingIDsWithAnchors(t *testing.T) {
 	}
 }
 
-// Slugger numbers repeats per document: a fresh one starts over.
+// slugger numbers repeats per document: a fresh one starts over.
 func TestSluggerPerDocument(t *testing.T) {
-	var a Slugger
+	var a slugger
 	if got := []string{a.Slug("Notes"), a.Slug("Notes"), a.Slug("")}; got[0] != "notes" || got[1] != "notes-1" || got[2] != "" {
 		t.Fatalf("got %q", got)
 	}
-	var b Slugger
+	var b slugger
 	if got := b.Slug("Notes"); got != "notes" {
-		t.Fatalf("fresh Slugger: got %q", got)
+		t.Fatalf("fresh slugger: got %q", got)
 	}
 }

@@ -313,8 +313,8 @@ func TestRestoreFromMirrorFailureLeavesNoCanonical(t *testing.T) {
 	sid := "3e9c1a7b-6d20-4f85-b4c3-8a1f0e2d9c57"
 	newCwd := "/new/stable/cwd"
 
-	if _, err := RestoreFromMirror(failingMirror(t), newCwd, sid); err == nil {
-		t.Fatal("RestoreFromMirror of an unreadable mirror succeeded")
+	if _, err := restoreFromMirror(failingMirror(t), newCwd, sid); err == nil {
+		t.Fatal("restoreFromMirror of an unreadable mirror succeeded")
 	}
 	canonical := canonicalTranscriptPath(newCwd, sid)
 	if _, err := os.Stat(canonical); !os.IsNotExist(err) {
@@ -343,8 +343,8 @@ func TestRestoreFromMirrorFailureKeepsExistingCanonical(t *testing.T) {
 	prior := jsonlLine(t, map[string]any{"type": "user", "cwd": newCwd, "uuid": "prior"})
 	canonical := writeFakeTranscript(t, cfg, encodeCwd(newCwd), sid, prior)
 
-	if _, err := RestoreFromMirror(failingMirror(t), newCwd, sid); err == nil {
-		t.Fatal("RestoreFromMirror of an unreadable mirror succeeded")
+	if _, err := restoreFromMirror(failingMirror(t), newCwd, sid); err == nil {
+		t.Fatal("restoreFromMirror of an unreadable mirror succeeded")
 	}
 	assertTranscriptBytes(t, canonical, prior)
 }
@@ -361,8 +361,8 @@ func TestRestoreLineHandlingUnchanged(t *testing.T) {
 	if err := os.WriteFile(mirror, []byte("not json\r\n\n{\"type\":\"x\"}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RestoreFromMirror(mirror, newCwd, sid); err != nil {
-		t.Fatalf("RestoreFromMirror: %v", err)
+	if _, err := restoreFromMirror(mirror, newCwd, sid); err != nil {
+		t.Fatalf("restoreFromMirror: %v", err)
 	}
 	assertTranscriptBytes(t, canonicalTranscriptPath(newCwd, sid), "not json\n\n{\"type\":\"x\"}\n")
 }

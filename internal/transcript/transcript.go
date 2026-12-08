@@ -77,17 +77,17 @@ type Event struct {
 	SourceLength int64 `json:"-"`
 }
 
-// Parser is an adapter that turns one backend's JSONL stream into a
+// parser is an adapter that turns one backend's JSONL stream into a
 // slice of normalised Events. Implementations are stateless (each
-// call gets a fresh reader) so a caller can call the same Parser
+// call gets a fresh reader) so a caller can call the same parser
 // from multiple goroutines if needed.
-type Parser func(r io.Reader) ([]Event, error)
+type parser func(r io.Reader) ([]Event, error)
 
-var parsers = map[string]Parser{}
+var parsers = map[string]parser{}
 
-// Register adds a parser under name. Called from each adapter
+// register adds a parser under name. Called from each adapter
 // package's init().
-func Register(name string, p Parser) {
+func register(name string, p parser) {
 	if _, dup := parsers[name]; dup {
 		panic("transcript: duplicate parser registration for " + name)
 	}

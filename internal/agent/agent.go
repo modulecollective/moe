@@ -88,16 +88,16 @@ type Agent interface {
 	RestoreTranscript(sessionID, cwd, mirrorPath string) (RestoreOutcome, error)
 }
 
-// RestoreResult names which recovery branch RestoreTranscript took.
+// restoreResult names which recovery branch RestoreTranscript took.
 // Stage.go uses it to pick the appropriate operator-facing stderr line
 // and to decide whether to re-mint the session id.
-type RestoreResult int
+type restoreResult int
 
 const (
 	// RestoreNotNeeded means the transcript is already at the canonical
 	// path TranscriptExists would have found — defensive return when
 	// the caller skipped the pre-flight. No log line; resume normally.
-	RestoreNotNeeded RestoreResult = iota
+	RestoreNotNeeded restoreResult = iota
 	// RestoreFromCache means the agent found the transcript in a
 	// non-canonical bucket under its on-disk cache (claude's case: a
 	// pre-Option-B encoded-cwd dir from an old worktree path) and
@@ -121,7 +121,7 @@ const (
 // path for mirror restores, empty otherwise). Stage.go reads both to
 // compose the stderr line.
 type RestoreOutcome struct {
-	Result RestoreResult
+	Result restoreResult
 	Source string
 }
 

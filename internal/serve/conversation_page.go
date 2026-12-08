@@ -4,7 +4,7 @@ import (
 	"net/http"
 )
 
-func (s *Server) handleConversation(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleConversation(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

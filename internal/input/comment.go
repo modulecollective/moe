@@ -25,8 +25,8 @@ var (
 	// ErrNotHeld reports an edit or withdrawal of an entry that is not a
 	// held comment. Once sent, a comment is fixed.
 	ErrNotHeld = errors.New("input: entry is not a held comment")
-	// ErrBadReply reports a reply to an address that is not a comment.
-	ErrBadReply = errors.New("input: no such comment")
+	// errBadReply reports a reply to an address that is not a comment.
+	errBadReply = errors.New("input: no such comment")
 )
 
 // maxQuote bounds the quoted text kept on an entry. A selection longer
@@ -111,12 +111,12 @@ type Anchor struct {
 // Hunk is a stored excerpt of a diff: its `@@` header and its rows.
 type Hunk struct {
 	Header string    `json:"header"`
-	Rows   []HunkRow `json:"rows"`
+	Rows   []hunkRow `json:"rows"`
 }
 
-// HunkRow is one stored row: its kind (" ", "+" or "-"), its line
+// hunkRow is one stored row: its kind (" ", "+" or "-"), its line
 // numbers on each side (zero on the side it is not a line of) and text.
-type HunkRow struct {
+type hunkRow struct {
 	Kind string `json:"k"`
 	Old  int    `json:"o,omitempty"`
 	New  int    `json:"n,omitempty"`
@@ -137,7 +137,7 @@ func storedHunk(h *rundiff.Hunk) *Hunk {
 	}
 	out := &Hunk{Header: h.Header()}
 	for _, r := range h.Rows {
-		out.Rows = append(out.Rows, HunkRow{Kind: string(r.Kind), Old: r.Old, New: r.New, Text: clip(r.Text, maxHunkBytes)})
+		out.Rows = append(out.Rows, hunkRow{Kind: string(r.Kind), Old: r.Old, New: r.New, Text: clip(r.Text, maxHunkBytes)})
 	}
 	return out
 }
@@ -637,7 +637,7 @@ func SetReplies(root, projectID, runID string, replies map[int]string, consent s
 		if err != nil {
 			return File{}, "", err
 		}
-		if err := CheckReplies(f, projectID, runID, replies); err != nil {
+		if err := checkReplies(f, projectID, runID, replies); err != nil {
 			return File{}, "", err
 		}
 		var changed []string
@@ -667,17 +667,17 @@ func SetReplies(root, projectID, runID string, replies map[int]string, consent s
 	})
 }
 
-// CheckReplies refuses a reply set that addresses anything but a comment
+// checkReplies refuses a reply set that addresses anything but a comment
 // on this run, or that carries a blank reply. It is SetReplies' check,
 // exposed so a harvest can refuse before it commits anything.
-func CheckReplies(f File, projectID, runID string, replies map[int]string) error {
+func checkReplies(f File, projectID, runID string, replies map[int]string) error {
 	for id, text := range replies {
 		ref := fmt.Sprintf("%s/%s#%d", projectID, runID, id)
 		if id < 1 || id > len(f.Notes) || !f.Notes[id-1].IsComment() {
-			return refusal.Mark(fmt.Errorf("%w: %s", ErrBadReply, ref))
+			return refusal.Mark(fmt.Errorf("%w: %s", errBadReply, ref))
 		}
 		if strings.TrimSpace(text) == "" {
-			return refusal.Mark(fmt.Errorf("%w: %s has a blank reply", ErrBadReply, ref))
+			return refusal.Mark(fmt.Errorf("%w: %s has a blank reply", errBadReply, ref))
 		}
 	}
 	return nil

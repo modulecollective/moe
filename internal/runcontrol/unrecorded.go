@@ -42,7 +42,7 @@ func Unrecorded(root, projectID, runID string) (map[string]Settlement, error) {
 	}
 	m := map[string]Settlement{}
 	if err := json.Unmarshal(body, &m); err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrMalformed, unrecordedPath(root, projectID, runID), err)
+		return nil, fmt.Errorf("%w: %s: %v", errMalformed, unrecordedPath(root, projectID, runID), err)
 	}
 	return m, nil
 }

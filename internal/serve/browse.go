@@ -39,7 +39,7 @@ func projectCrumbs(id string, more ...crumb) []crumb {
 
 // requireProject answers 404 and reports false unless projectID names a
 // registered project.
-func (s *Server) requireProject(w http.ResponseWriter, r *http.Request, projectID string) bool {
+func (s *server) requireProject(w http.ResponseWriter, r *http.Request, projectID string) bool {
 	if !project.ValidID(projectID) {
 		http.NotFound(w, r)
 		return false
@@ -100,7 +100,7 @@ func codeSpansHTML(s string) template.HTML {
 
 // handleLoreIndex lists lore/*.md. Cheap: a frontmatter read per file,
 // no git calls (provenance lives on the entry page).
-func (s *Server) handleLoreIndex(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleLoreIndex(w http.ResponseWriter, r *http.Request) {
 	dir := lore.Dir(s.opts.Root)
 	var vm loreIndexVM
 	for _, name := range listMarkdown(dir) {
@@ -121,7 +121,7 @@ func (s *Server) handleLoreIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleLoreEntry renders a single lore/*.md entry.
-func (s *Server) handleLoreEntry(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleLoreEntry(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !slugRe.MatchString(name) {
 		http.NotFound(w, r)
@@ -159,7 +159,7 @@ func (s *Server) handleLoreEntry(w http.ResponseWriter, r *http.Request) {
 
 // renderDoc renders a rendered-markdown page: its crumbs are the path, its
 // title the doc's own.
-func (s *Server) renderDoc(w http.ResponseWriter, r *http.Request, vm docVM) {
+func (s *server) renderDoc(w http.ResponseWriter, r *http.Request, vm docVM) {
 	current := "lore"
 	if len(vm.Crumbs) > 0 && vm.Crumbs[0].Label == "Projects" {
 		current = "project:" + vm.Crumbs[1].Label
@@ -204,7 +204,7 @@ func projectSettings(projectID string, md *project.Metadata) []segmentedVM {
 // handleProjectsIndex lists registered projects with cheap counts. No
 // per-file git calls: run/intent/chore counts come from the single GatherDash
 // the dash already uses; knowledge/twin counts are directory reads.
-func (s *Server) handleProjectsIndex(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleProjectsIndex(w http.ResponseWriter, r *http.Request) {
 	mds, _, err := project.List(s.opts.Root)
 	if err != nil {
 		http.Error(w, "projects: "+err.Error(), http.StatusInternalServerError)
@@ -244,7 +244,7 @@ type hubVM struct {
 // knowledge page, and the twin docs. COMPLETED
 // pages exactly as the home dash does, through the same ?completed=N
 // and ?fragment=1 query params.
-func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	if !s.requireProject(w, r, projectID) {
 		return
@@ -296,7 +296,7 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleProjectShip sets the explicit ship route selected on the hub.
-func (s *Server) handleProjectShip(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleProjectShip(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	if !project.ValidID(projectID) {
 		http.NotFound(w, r)
@@ -340,7 +340,7 @@ type topicItemVM struct {
 // every topics/*.md below it. The listing — not the curated index — is
 // the source of truth for navigation: a stale index.md must never
 // orphan a topic.
-func (s *Server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	if !s.requireProject(w, r, projectID) {
 		return
@@ -374,7 +374,7 @@ func (s *Server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 
 // handleTwinIndex lists a project's digital-twin docs, the twin's landing
 // page beside knowledge's.
-func (s *Server) handleTwinIndex(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleTwinIndex(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	if !s.requireProject(w, r, projectID) {
 		return
@@ -387,7 +387,7 @@ func (s *Server) handleTwinIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleKnowledgeTopic renders one topics/*.md.
-func (s *Server) handleKnowledgeTopic(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleKnowledgeTopic(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	topic := r.PathValue("topic")
 	if !project.ValidID(projectID) || !slugRe.MatchString(topic) {
@@ -422,7 +422,7 @@ func (s *Server) handleKnowledgeTopic(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleTwinDoc renders one digital-twin/*.md.
-func (s *Server) handleTwinDoc(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleTwinDoc(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	doc := r.PathValue("doc")
 	if !project.ValidID(projectID) || !slugRe.MatchString(doc) {
@@ -458,7 +458,7 @@ func (s *Server) handleTwinDoc(w http.ResponseWriter, r *http.Request) {
 // readDoc reads root-relative rel and writes the right status on
 // failure: 404 for a missing file (a stale bookmark shouldn't 500), 500
 // for anything else. ok=false means a response was already written.
-func (s *Server) readDoc(w http.ResponseWriter, r *http.Request, rel string) (string, bool) {
+func (s *server) readDoc(w http.ResponseWriter, r *http.Request, rel string) (string, bool) {
 	b, err := os.ReadFile(filepath.Join(s.opts.Root, rel))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -471,11 +471,11 @@ func (s *Server) readDoc(w http.ResponseWriter, r *http.Request, rel string) (st
 	return string(b), true
 }
 
-func (s *Server) knowledgeDir(projectID string) string {
+func (s *server) knowledgeDir(projectID string) string {
 	return filepath.Join(s.opts.Root, "projects", projectID, "knowledge")
 }
 
-func (s *Server) knowledgeTopicsDir(projectID string) string {
+func (s *server) knowledgeTopicsDir(projectID string) string {
 	return filepath.Join(s.knowledgeDir(projectID), "topics")
 }
 
@@ -487,7 +487,7 @@ type projectCounts struct {
 // boardCounts buckets the single GatherDash result into per-project
 // intent, chore and run counts; every other row is a run. Returns empty
 // maps when GatherDash is unset.
-func (s *Server) boardCounts() projectCounts {
+func (s *server) boardCounts() projectCounts {
 	c := projectCounts{runs: map[string]int{}, intents: map[string]int{}, chores: map[string]int{}}
 	if s.opts.GatherDash == nil {
 		return c

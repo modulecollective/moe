@@ -169,7 +169,7 @@ func docketStatus(e DocketEntryView) statusVM {
 // rendered with; a stale hash writes nothing and sends the browser back to
 // the current docket with a notice. back is where to return: the board or
 // a run page.
-func (s *Server) handleDocket(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleDocket(w http.ResponseWriter, r *http.Request) {
 	if s.opts.EditDocket == nil {
 		http.Error(w, "docket not configured", http.StatusInternalServerError)
 		return
@@ -219,7 +219,7 @@ func withDocketNotice(back, notice string) string {
 // runDocketSlot is the run page's Docket action: add when the run is off
 // the docket, remove when it is on. Only a run the machine may ride is
 // offered; the write itself is the final check.
-func (s *Server) runDocketSlot(projectID, slug string, md *run.Metadata) (slotVM, bool) {
+func (s *server) runDocketSlot(projectID, slug string, md *run.Metadata) (slotVM, bool) {
 	if s.opts.EditDocket == nil {
 		return slotVM{}, false
 	}

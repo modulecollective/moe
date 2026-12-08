@@ -58,8 +58,8 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// FileName is the per-run record's basename, sibling of run.json.
-const FileName = "control.json"
+// fileName is the per-run record's basename, sibling of run.json.
+const fileName = "control.json"
 
 // Kind is what a request asks of the run.
 type Kind string
@@ -84,10 +84,10 @@ const (
 )
 
 var (
-	// ErrMalformed reports a control.json that violates its invariants.
+	// errMalformed reports a control.json that violates its invariants.
 	// Callers that gate motion on the record refuse motion on it; it
 	// never reads as "no hold".
-	ErrMalformed = errors.New("runcontrol: malformed control.json")
+	errMalformed = errors.New("runcontrol: malformed control.json")
 	// ErrNotLive reports a request against a terminal run.
 	ErrNotLive = errors.New("runcontrol: run is not live")
 	// ErrBadKind reports a kind Submit does not accept.
@@ -160,8 +160,8 @@ func (a Request) sameIntent(b Request) bool {
 		a.Reason == b.Reason && a.MergeHoldID == b.MergeHoldID
 }
 
-// Hold is a pause or handoff in force.
-type Hold struct {
+// hold is a pause or handoff in force.
+type hold struct {
 	// Request is the id of the pause/handoff that set it.
 	Request string `json:"request"`
 	Kind    Kind   `json:"kind"`
@@ -170,10 +170,10 @@ type Hold struct {
 	Agent string `json:"agent,omitempty"`
 }
 
-// Recovery marks a continuation whose outcome could not be
+// recovery marks a continuation whose outcome could not be
 // established. It blocks automatic continuation like a hold, until an
 // operator Resume retires it.
-type Recovery struct {
+type recovery struct {
 	Request string `json:"request"`
 	Reason  string `json:"reason"`
 }
@@ -183,8 +183,8 @@ type File struct {
 	// Revision counts changes to Hold and Recovery. A resume carries the
 	// revision it was shown, so it cannot clear a newer hold.
 	Revision    int       `json:"revision"`
-	Hold        *Hold     `json:"hold,omitempty"`
-	Recovery    *Recovery `json:"recovery,omitempty"`
+	Hold        *hold     `json:"hold,omitempty"`
+	Recovery    *recovery `json:"recovery,omitempty"`
 	Requests    []Request `json:"requests"`
 	MergeHoldID string    `json:"merge_hold_id,omitempty"`
 }
@@ -227,7 +227,7 @@ func (f *File) find(id string) *Request {
 
 // Path returns the record's path relative to the bureaucracy root.
 func Path(projectID, runID string) string {
-	return filepath.Join(run.Dir(projectID, runID), FileName)
+	return filepath.Join(run.Dir(projectID, runID), fileName)
 }
 
 // Load reads a run's control record. No record reads as an empty File.
@@ -254,10 +254,10 @@ func LoadCommitted(root, projectID, runID string) (File, error) {
 func decode(body []byte, projectID, runID string) (File, error) {
 	var f File
 	if err := json.Unmarshal(body, &f); err != nil {
-		return File{}, fmt.Errorf("%w: %s/%s: %v", ErrMalformed, projectID, runID, err)
+		return File{}, fmt.Errorf("%w: %s/%s: %v", errMalformed, projectID, runID, err)
 	}
 	if err := f.validate(); err != nil {
-		return File{}, fmt.Errorf("%w: %s/%s: %v", ErrMalformed, projectID, runID, err)
+		return File{}, fmt.Errorf("%w: %s/%s: %v", errMalformed, projectID, runID, err)
 	}
 	return f, nil
 }
@@ -379,7 +379,7 @@ func Submit(root, projectID, runID string, req Request) (Request, error) {
 				out, _ = f.Find(f.Hold.Request)
 				return "", run.ErrNothingToCommit
 			}
-			f.Hold = &Hold{Request: r.ID, Kind: r.Kind, Stage: r.Stage, Agent: r.Agent}
+			f.Hold = &hold{Request: r.ID, Kind: r.Kind, Stage: r.Stage, Agent: r.Agent}
 			f.Revision++
 			for i := range f.Requests {
 				if p := &f.Requests[i]; p.Kind == KindFinish && p.State == StateAccepted {
@@ -459,7 +459,7 @@ func Settle(root, projectID, runID, id string, s Settlement, consent string) err
 			r.AppliedStatus = md.Status
 		}
 		if s.Recovery {
-			f.Recovery = &Recovery{Request: id, Reason: s.Outcome}
+			f.Recovery = &recovery{Request: id, Reason: s.Outcome}
 			f.Revision++
 		}
 		return message(projectID, runID, workflowOf(root, projectID, runID), string(s.State)+" "+id, consent, trailers.KindBookkeeping), nil

@@ -22,7 +22,7 @@ import (
 // heartbeat would leave it: one project mid-ride, one held by the gate,
 // one with nothing to do, and a failed ride in the ring carrying its
 // output tail.
-func panelServer(t *testing.T) *Server {
+func panelServer(t *testing.T) *server {
 	t.Helper()
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
@@ -48,7 +48,7 @@ func panelServer(t *testing.T) *Server {
 	return s
 }
 
-func getBody(t *testing.T, s *Server, path string) string {
+func getBody(t *testing.T, s *server, path string) string {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -238,7 +238,7 @@ func TestServePanelLinksRidesToTheirRuns(t *testing.T) {
 
 // postForm drives a POST route through the handler the way a browser
 // would submit one of the page's own forms.
-func postForm(t *testing.T, s *Server, path, form string) *httptest.ResponseRecorder {
+func postForm(t *testing.T, s *server, path, form string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -250,7 +250,7 @@ func postForm(t *testing.T, s *Server, path, form string) *httptest.ResponseReco
 // gitPanelServer is panelServer over a git-backed root, so a settings
 // route's commit lands. Separate because the panel's read-only tests have
 // no use for a repo and the init costs a fork.
-func gitPanelServer(t *testing.T) *Server {
+func gitPanelServer(t *testing.T) *server {
 	t.Helper()
 	gittest.SetupEnv(t)
 	s := panelServer(t)

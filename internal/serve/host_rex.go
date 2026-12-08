@@ -208,7 +208,7 @@ func (h *rexHost) retireConversationBlock(block string) bool {
 }
 
 // selectHost is the only composition point. Identity is inspected before fallback.
-func (s *Server) selectHost() {
+func (s *server) selectHost() {
 	body, readErr := os.ReadFile(rexSessionPath(s.opts.Root))
 	recorded := !os.IsNotExist(readErr)
 	if s.opts.ConversationWorker != nil && !recorded {

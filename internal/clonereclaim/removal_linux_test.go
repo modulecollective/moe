@@ -25,12 +25,12 @@ func terminalTestBasis(status string) DisposalBasis {
 	}
 }
 
-func disposalFixture(t *testing.T) (*runowner.Handle, *Registry, Disposal) {
+func disposalFixture(t *testing.T) (*runowner.Handle, *Registry, disposal) {
 	t.Helper()
 	return disposalWithBasis(t, terminalTestBasis(run.StatusClosed))
 }
 
-func disposalWithBasis(t *testing.T, basis DisposalBasis) (*runowner.Handle, *Registry, Disposal) {
+func disposalWithBasis(t *testing.T, basis DisposalBasis) (*runowner.Handle, *Registry, disposal) {
 	t.Helper()
 	h, path := registryFixture(t)
 	r, err := Enroll(h)

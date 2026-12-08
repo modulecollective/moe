@@ -46,7 +46,7 @@ type canvasVM struct {
 // over the bureaucracy root and validates project → run → workflow →
 // stage (mirrors `moe sdlc cat`). A missing canvas file is a 200 with an
 // empty state, not a 404 — a stale bookmark shouldn't punish the reader.
-func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
 	stage := r.PathValue("stage")
@@ -146,7 +146,7 @@ func stageMeta(project, slug, stage string, tabs *stageTabsVM, tab string) pageM
 }
 
 // canvasFiles is Options.CanvasFiles, nil-safe.
-func (s *Server) canvasFiles(projectID, slug, stage string) []string {
+func (s *server) canvasFiles(projectID, slug, stage string) []string {
 	if s.opts.CanvasFiles == nil {
 		return nil
 	}
@@ -157,7 +157,7 @@ func (s *Server) canvasFiles(projectID, slug, stage string) []string {
 // the declared ones first in declaration order, then any extra Markdown
 // file the agent added. Nil for a file-form stage. A read that fails
 // leaves the declared names, so the failing file's own view reports it.
-func (s *Server) canvasNames(checkout, projectID, slug, stage string) []string {
+func (s *server) canvasNames(checkout, projectID, slug, stage string) []string {
 	names := append([]string(nil), s.canvasFiles(projectID, slug, stage)...)
 	files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
 	if err != nil {
@@ -228,7 +228,7 @@ func withIntentStatus(checkout, projectID, slug string, canvas template.HTML, mo
 	return template.HTML(b.String()), mod, nil
 }
 
-func (s *Server) canvasReferenceResolver(currentProject string) func(md.Reference) string {
+func (s *server) canvasReferenceResolver(currentProject string) func(md.Reference) string {
 	commitBase := ""
 	if projectMD, err := project.Load(s.opts.Root, currentProject); err == nil {
 		commitBase = githubCommitBase(projectMD.Remote)

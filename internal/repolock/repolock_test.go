@@ -18,7 +18,7 @@ import (
 
 // writeRecord plants a lock record on disk, marshalled the same way the
 // package writes it.
-func writeRecord(t *testing.T, path string, rec Record) {
+func writeRecord(t *testing.T, path string, rec record) {
 	t.Helper()
 	body, err := marshalRecord(rec)
 	if err != nil {
@@ -43,7 +43,7 @@ func TestTakeoverRejudgesUnderGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	lockPath := filepath.Join(moeDir, "lock")
-	writeRecord(t, lockPath, Record{
+	writeRecord(t, lockPath, record{
 		Owner:       "dead-host/99999999",
 		Purpose:     "abandoned",
 		AcquiredAt:  time.Now().UTC().Add(-time.Hour),
@@ -61,7 +61,7 @@ func TestTakeoverRejudgesUnderGuard(t *testing.T) {
 	opts.Budget = 2 * time.Second
 	opts.BackoffCap = 5 * time.Millisecond
 	type result struct {
-		l   *Lock
+		l   *lock
 		err error
 	}
 	done := make(chan result, 1)
@@ -73,7 +73,7 @@ func TestTakeoverRejudgesUnderGuard(t *testing.T) {
 	// Let the acquirer spin on the busy guard, then stand in for a
 	// takeover winner: write a fresh live record and release the guard.
 	time.Sleep(60 * time.Millisecond)
-	live := Record{
+	live := record{
 		Owner:       "winner-host/1",
 		Purpose:     "winner",
 		AcquiredAt:  time.Now().UTC(),
@@ -87,9 +87,9 @@ func TestTakeoverRejudgesUnderGuard(t *testing.T) {
 		got.l.Release()
 		t.Fatal("acquirer took the lock; it should have re-judged the live record and waited")
 	}
-	var to *TimeoutError
+	var to *timeoutError
 	if !errors.As(got.err, &to) {
-		t.Fatalf("err = %v, want *TimeoutError", got.err)
+		t.Fatalf("err = %v, want *timeoutError", got.err)
 	}
 	rec, err := readRecord(lockPath)
 	if err != nil {
@@ -109,7 +109,7 @@ func TestConcurrentTakeoverExclusivity(t *testing.T) {
 	if err := os.MkdirAll(moeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeRecord(t, filepath.Join(moeDir, "lock"), Record{
+	writeRecord(t, filepath.Join(moeDir, "lock"), record{
 		Owner:       "dead-host/99999999",
 		Purpose:     "abandoned",
 		AcquiredAt:  time.Now().UTC().Add(-time.Hour),
@@ -316,7 +316,7 @@ func TestAcquireReleaseRoundtrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read lock: %v", err)
 	}
-	var rec Record
+	var rec record
 	if err := json.Unmarshal(b, &rec); err != nil {
 		t.Fatalf("unmarshal: %v\n%s", err, b)
 	}
@@ -371,11 +371,11 @@ func TestContendedAcquireTimesOut(t *testing.T) {
 	_, err = Acquire(root, opts)
 	elapsed := time.Since(start)
 	if err == nil {
-		t.Fatal("expected TimeoutError, got nil")
+		t.Fatal("expected timeoutError, got nil")
 	}
-	var toErr *TimeoutError
+	var toErr *timeoutError
 	if !errors.As(err, &toErr) {
-		t.Fatalf("error is not *TimeoutError: %v", err)
+		t.Fatalf("error is not *timeoutError: %v", err)
 	}
 	if toErr.Holder.Purpose != "holder" {
 		t.Errorf("Holder.Purpose = %q, want %q", toErr.Holder.Purpose, "holder")
@@ -394,7 +394,7 @@ func TestStaleTakeover(t *testing.T) {
 	}
 	// Plant a stale lock: heartbeat well past threshold, owner is a
 	// fake non-pid string so processAlive can't be the stale signal.
-	stale := Record{
+	stale := record{
 		Owner:       "other-host/99999999",
 		Purpose:     "abandoned",
 		AcquiredAt:  time.Now().UTC().Add(-time.Hour),
@@ -424,7 +424,7 @@ func TestDeadPIDStaleness(t *testing.T) {
 	// Pid 999999 is almost certainly not alive; host matches ours so the
 	// same-host + dead-pid check fires even though heartbeat is fresh.
 	localHost := hostHandle(moeDir, os.Hostname)
-	rec := Record{
+	rec := record{
 		Owner:       fmt.Sprintf("%s/%d", localHost, 999_999),
 		Purpose:     "crashed",
 		AcquiredAt:  time.Now().UTC(),
@@ -462,7 +462,7 @@ func TestProcessAliveEPERMTreatedAsAlive(t *testing.T) {
 func TestOtherHostWithFreshHeartbeatIsNotStale(t *testing.T) {
 	// Even if the PID is unknown-dead, a different host means we can't
 	// test liveness — treat as live until heartbeat goes stale.
-	rec := Record{
+	rec := record{
 		Owner:       "some-other-host/1",
 		Purpose:     "alive-elsewhere",
 		AcquiredAt:  time.Now().UTC(),
@@ -560,7 +560,7 @@ func TestBeatDetectsTakeover(t *testing.T) {
 	// Simulate a third party overwriting the lock file with a different
 	// owner — e.g. a stale-takeover race. beat() should refuse to
 	// clobber their record and return false.
-	other := Record{
+	other := record{
 		Owner:       "other/1",
 		Purpose:     "stolen",
 		AcquiredAt:  time.Now().UTC(),
@@ -615,7 +615,7 @@ func TestCorruptRecordTakeover(t *testing.T) {
 
 // TestTryCreateNoEmptyFileVisible churns Acquire/Release in parallel
 // while a reader scrutinises the lock path. Every read must yield
-// either ErrNotExist or a fully-parseable Record — never an empty or
+// either ErrNotExist or a fully-parseable record — never an empty or
 // truncated body. Regression guard for the atomic-create invariant.
 func TestTryCreateNoEmptyFileVisible(t *testing.T) {
 	root := t.TempDir()
@@ -672,7 +672,7 @@ func TestTryCreateNoEmptyFileVisible(t *testing.T) {
 				return
 			}
 			atomic.AddInt64(&reads, 1)
-			var rec Record
+			var rec record
 			if uerr := json.Unmarshal(b, &rec); uerr != nil {
 				t.Errorf("unparseable lock file (%d bytes): %v\nbody=%q", len(b), uerr, b)
 				return
@@ -812,7 +812,7 @@ func TestTryCreateCleansUpTmpOnLoss(t *testing.T) {
 	opts.Budget = 80 * time.Millisecond
 	opts.BackoffCap = 5 * time.Millisecond
 	if _, err := Acquire(root, opts); err == nil {
-		t.Fatal("expected TimeoutError, got nil")
+		t.Fatal("expected timeoutError, got nil")
 	}
 
 	entries, err := os.ReadDir(filepath.Join(root, ".moe"))
@@ -890,9 +890,9 @@ func TestWithShortCircuitsOnAcquireError(t *testing.T) {
 	if ran {
 		t.Error("fn ran despite acquire failure")
 	}
-	var te *TimeoutError
+	var te *timeoutError
 	if !errors.As(err, &te) {
-		t.Fatalf("With error = %v, want *TimeoutError", err)
+		t.Fatalf("With error = %v, want *timeoutError", err)
 	}
 }
 
@@ -968,7 +968,7 @@ func TestStaleSelfOwnedRecordTakenOver(t *testing.T) {
 	if err := os.MkdirAll(moeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	rec := Record{
+	rec := record{
 		Owner:       OwnerString(hostHandle(moeDir, os.Hostname)),
 		Purpose:     "predecessor",
 		AcquiredAt:  time.Now().UTC().Add(-time.Hour),
@@ -1022,7 +1022,7 @@ func TestForeignPidNSFallsBackToTheHeartbeat(t *testing.T) {
 		t.Skip("pid 999999 happens to exist on this host")
 	}
 	now := time.Now().UTC()
-	fresh, stale := now, now.Add(-2*StaleThreshold)
+	fresh, stale := now, now.Add(-2*staleThreshold)
 
 	for _, tc := range []struct {
 		name  string
@@ -1056,7 +1056,7 @@ func TestForeignPidNSFallsBackToTheHeartbeat(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := Record{
+			rec := record{
 				Owner:       deadOwner,
 				PidNS:       tc.pidNS,
 				Purpose:     "held",
@@ -1169,7 +1169,7 @@ func waitForHeartbeat(t *testing.T, lockPath string, want time.Time) {
 }
 
 // TestPlainHoldSurvivesPastStaleThreshold: a hold that sets no option
-// at all still beats, so a slow holder outliving StaleThreshold is not
+// at all still beats, so a slow holder outliving staleThreshold is not
 // taken over by a second acquirer.
 func TestPlainHoldSurvivesPastStaleThreshold(t *testing.T) {
 	root := t.TempDir()
@@ -1186,14 +1186,14 @@ func TestPlainHoldSurvivesPastStaleThreshold(t *testing.T) {
 	}
 	defer held.Release()
 
-	clock.Advance(StaleThreshold + 10*time.Second)
+	clock.Advance(staleThreshold + 10*time.Second)
 	waitForHeartbeat(t, lockPath, clock.Now())
 
 	var log lockedWriter
 	waiterOpts := silentOpts("waiter")
 	waiterOpts.Hostname = staticHost("host-b")
 	waiterOpts.Now = clock.Now
-	waiterOpts.Sleep = clock.Advance // well under StaleThreshold in total
+	waiterOpts.Sleep = clock.Advance // well under staleThreshold in total
 	waiterOpts.Budget = time.Second
 	waiterOpts.Logger = &log
 	l, err := Acquire(root, waiterOpts)
@@ -1201,9 +1201,9 @@ func TestPlainHoldSurvivesPastStaleThreshold(t *testing.T) {
 		l.Release()
 		t.Fatal("waiter took the lock from a live, beating holder")
 	}
-	var to *TimeoutError
+	var to *timeoutError
 	if !errors.As(err, &to) {
-		t.Fatalf("err = %v, want *TimeoutError", err)
+		t.Fatalf("err = %v, want *timeoutError", err)
 	}
 	if strings.Contains(log.String(), "taking over") {
 		t.Errorf("waiter logged a takeover: %q", log.String())
@@ -1235,7 +1235,7 @@ func TestReleaseStopsTheHeartbeat(t *testing.T) {
 	if err := l.Release(); err != nil {
 		t.Fatalf("Release: %v", err)
 	}
-	clock.Advance(StaleThreshold)
+	clock.Advance(staleThreshold)
 	time.Sleep(50 * time.Millisecond) // dozens of would-be ticks
 
 	entries, err := os.ReadDir(filepath.Join(root, ".moe"))
@@ -1253,9 +1253,9 @@ func TestReleaseStopsTheHeartbeat(t *testing.T) {
 }
 
 func TestTimeoutErrorNamesTheHoldAge(t *testing.T) {
-	err := &TimeoutError{
+	err := &timeoutError{
 		Path: "/r/.moe/lock",
-		Holder: Record{
+		Holder: record{
 			Owner:       "host-a/42",
 			Purpose:     "hung",
 			AcquiredAt:  time.Now().Add(-3*time.Minute - 12*time.Second),

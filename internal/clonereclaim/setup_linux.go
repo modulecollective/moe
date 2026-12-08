@@ -80,7 +80,7 @@ func (r *Registry) BeginSetup(h *runowner.Handle, cache []byte, setup, teardown 
 
 // CompleteSetup follows durable ownership publication. Failure here retains
 // the owned cache; it must not trigger rollback of an already-owned environment.
-func (r *Registry) CompleteSetup(h *runowner.Handle, intent SetupIntent, snapshot Resources) error {
+func (r *Registry) CompleteSetup(h *runowner.Handle, intent SetupIntent, snapshot resources) error {
 	if err := r.validateOwner(h); err != nil {
 		return err
 	}
@@ -101,7 +101,7 @@ func (r *Registry) CompleteSetup(h *runowner.Handle, intent SetupIntent, snapsho
 		return err
 	}
 	defer resource.Close()
-	saved, err := readRecord[Resources](resource, "ownership.json")
+	saved, err := readRecord[resources](resource, "ownership.json")
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func (r *Registry) CompleteSetup(h *runowner.Handle, intent SetupIntent, snapsho
 	return publishRecord(dir, "complete.json", setupComplete{Version: protocolVersion, Generation: intent.Generation, ID: intent.ID, Resource: snapshot.ID})
 }
 
-func (r *Registry) checkSetups(history []Resources) error {
+func (r *Registry) checkSetups(history []resources) error {
 	parent, err := privateChildDir(r.dir, "setups", false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -127,7 +127,7 @@ func (r *Registry) checkSetups(history []Resources) error {
 	if len(entries) > 4096 {
 		return errors.New("setup receipt scan limit exceeded")
 	}
-	resources := make(map[string]Resources, len(history))
+	resources := make(map[string]resources, len(history))
 	for _, resource := range history {
 		resources[resource.ID] = resource
 	}

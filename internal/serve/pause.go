@@ -41,7 +41,7 @@ func rideSwitch(p pauseVM) switchVM {
 	return sw
 }
 
-func (s *Server) handlePause(w http.ResponseWriter, r *http.Request) {
+func (s *server) handlePause(w http.ResponseWriter, r *http.Request) {
 	revision, err := strconv.Atoi(r.FormValue("revision"))
 	if err != nil || revision < 0 {
 		http.Error(w, "serve pause: revision is required", http.StatusBadRequest)

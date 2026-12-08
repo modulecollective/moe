@@ -128,11 +128,11 @@ func Register(root, url string, opts Options) (*Metadata, error) {
 	return md, nil
 }
 
-// ListWarning describes one entry under projects/ that exists but
+// listWarning describes one entry under projects/ that exists but
 // couldn't be parsed. Returned alongside the valid entries from List
 // so the caller (e.g. `moe project list`) can render skip warnings
 // without the scan deciding output format.
-type ListWarning struct {
+type listWarning struct {
 	ID  string
 	Err error
 }
@@ -145,7 +145,7 @@ type ListWarning struct {
 // unreadable or unparseable surface as warnings; the rest of the scan
 // still succeeds. Results are sorted by id (os.ReadDir guarantees
 // filename order, which is the id namespace).
-func List(root string) ([]*Metadata, []ListWarning, error) {
+func List(root string) ([]*Metadata, []listWarning, error) {
 	entries, err := os.ReadDir(filepath.Join(root, "projects"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -154,7 +154,7 @@ func List(root string) ([]*Metadata, []ListWarning, error) {
 		return nil, nil, fmt.Errorf("project: read projects/: %w", err)
 	}
 	var mds []*Metadata
-	var warnings []ListWarning
+	var warnings []listWarning
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -170,12 +170,12 @@ func List(root string) ([]*Metadata, []ListWarning, error) {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			warnings = append(warnings, ListWarning{ID: id, Err: err})
+			warnings = append(warnings, listWarning{ID: id, Err: err})
 			continue
 		}
 		md := &Metadata{}
 		if err := json.Unmarshal(b, md); err != nil {
-			warnings = append(warnings, ListWarning{ID: id, Err: err})
+			warnings = append(warnings, listWarning{ID: id, Err: err})
 			continue
 		}
 		mds = append(mds, md)

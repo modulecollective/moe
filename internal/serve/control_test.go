@@ -17,7 +17,7 @@ type controlCall struct {
 
 // controlServer wires the three control callbacks to stubs that record
 // what serve relays; serve's own job is rendering and relaying.
-func controlServer(t *testing.T, view RunControlView, submitErr error) (*Server, *[]controlCall, *int) {
+func controlServer(t *testing.T, view RunControlView, submitErr error) (*server, *[]controlCall, *int) {
 	t.Helper()
 	root := seedInputRoot(t)
 	var calls []controlCall

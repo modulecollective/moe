@@ -20,7 +20,7 @@ import (
 )
 
 const cleanupSupervisorArg = "__moe_clone_cleanup_supervisor_v1"
-const CleanupBudget = 5 * time.Minute
+const cleanupBudget = 5 * time.Minute
 const cleanupOutputLimit = 2 << 20
 
 type cleanupConfig struct {
@@ -80,7 +80,7 @@ func (r *Registry) ExecuteCleanup(ctx context.Context, h *runowner.Handle, plan 
 			return err
 		}
 	} else {
-		deadline := time.Now().Add(CleanupBudget)
+		deadline := time.Now().Add(cleanupBudget)
 		if earlier, ok := ctx.Deadline(); ok && earlier.Before(deadline) {
 			deadline = earlier
 		}
@@ -195,7 +195,7 @@ func cleanupSupervisor() int {
 		return 1
 	}
 	defer resource.Close()
-	snapshot, err := readRecord[Resources](resource, "ownership.json")
+	snapshot, err := readRecord[resources](resource, "ownership.json")
 	if err != nil || r.validateResources(snapshot) != nil {
 		return 1
 	}
@@ -217,7 +217,7 @@ func cleanupSupervisor() int {
 	if err != nil || pgid != os.Getpid() {
 		return 1
 	}
-	if cfg.Deadline.IsZero() || time.Until(cfg.Deadline) <= 0 || time.Until(cfg.Deadline) > CleanupBudget {
+	if cfg.Deadline.IsZero() || time.Until(cfg.Deadline) <= 0 || time.Until(cfg.Deadline) > cleanupBudget {
 		return 1
 	}
 	// The supervisor retains its own deadline after the outer CLI dies. On

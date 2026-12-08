@@ -8,7 +8,7 @@ import (
 
 // followupsServer wires a read-only run at alpha/src whose RunFollowups
 // callback returns the given ideas.
-func followupsServer(t *testing.T, ideas []RunFollowup, err error) *Server {
+func followupsServer(t *testing.T, ideas []RunFollowup, err error) *server {
 	t.Helper()
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "src", "sdlc")
@@ -57,8 +57,8 @@ func TestRunPageListsFollowups(t *testing.T) {
 // errors, and a run that opened nothing all leave the section off —
 // the canvas links and meta line are still worth serving.
 func TestRunPageFollowupsDegradeNotFail(t *testing.T) {
-	for name, s := range map[string]*Server{
-		"no callback": func() *Server {
+	for name, s := range map[string]*server{
+		"no callback": func() *server {
 			root := t.TempDir()
 			seedRun(t, root, "alpha", "src", "sdlc")
 			return newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, MoeBin: "/bin/echo"})

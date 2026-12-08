@@ -18,7 +18,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-func (s *Server) prepareConversation() error {
+func (s *server) prepareConversation() error {
 	if s.opts.ConversationWorker == nil {
 		return nil
 	}
@@ -42,7 +42,7 @@ func (s *Server) prepareConversation() error {
 	return nil
 }
 
-func (s *Server) startPreparedConversation(ctx context.Context) error {
+func (s *server) startPreparedConversation(ctx context.Context) error {
 	c := s.conversationService()
 	if c == nil {
 		return nil
@@ -66,7 +66,7 @@ func (s *Server) startPreparedConversation(ctx context.Context) error {
 	return nil
 }
 
-func (s *Server) stopConversation() {
+func (s *server) stopConversation() {
 	s.conversationMu.Lock()
 	endpoint := s.conversationEndpoint
 	cancel, done := s.conversationJobsCancel, s.conversationJobsDone
@@ -87,7 +87,7 @@ func (s *Server) stopConversation() {
 	}
 }
 
-func (s *Server) conversationService() *conversation.Coordinator {
+func (s *server) conversationService() *conversation.Coordinator {
 	s.conversationMu.RLock()
 	defer s.conversationMu.RUnlock()
 	return s.conversation
@@ -131,7 +131,7 @@ func conversationHTTPError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), code)
 }
 
-func (s *Server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	c := s.conversationService()
 	if r.Method == http.MethodPost {

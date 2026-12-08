@@ -99,7 +99,7 @@ func TestRealSocket(t *testing.T) {
 	if _, err := ReadStatus(ctx(t), dir, runA); !errors.Is(err, ErrNoOwner) {
 		t.Fatalf("no listener: %v", err)
 	}
-	if err := os.WriteFile(Path(dir, runA), nil, 0o600); err != nil {
+	if err := os.WriteFile(path(dir, runA), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ReadStatus(ctx(t), dir, runA); !errors.Is(err, ErrNoOwner) {
@@ -113,7 +113,7 @@ func TestRealSocket(t *testing.T) {
 		t.Fatalf("status = %+v, %v", st, err)
 	}
 	s.Close()
-	if _, err := os.Stat(Path(dir, runA)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(path(dir, runA)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("socket file outlived Close: %v", err)
 	}
 }

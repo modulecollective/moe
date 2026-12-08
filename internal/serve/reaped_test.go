@@ -9,7 +9,7 @@ import (
 
 // reapedServer wires a read-only run at alpha/src carrying the given
 // tombstone (nil for none).
-func reapedServer(t *testing.T, note *run.ReapNote) *Server {
+func reapedServer(t *testing.T, note *run.ReapNote) *server {
 	t.Helper()
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "src", "sdlc")

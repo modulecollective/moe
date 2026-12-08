@@ -22,11 +22,11 @@ import (
 
 const scanOutputLimit = 16 << 20
 
-// Preservation describes why a preservation-required clone may be discarded.
+// preservation describes why a preservation-required clone may be discarded.
 // A nonempty Reason is a policy hold, while unreadable/incomplete evidence
 // returns an error. Artifact hashes must come from validated generation-owned
 // receipts; a directory prefix such as .moe/ never proves ownership.
-type Preservation struct {
+type preservation struct {
 	Reason  string `json:"reason,omitempty"`
 	Objects int    `json:"objects"`
 }
@@ -34,8 +34,8 @@ type Preservation struct {
 // InspectPreservation establishes independent retention in the canonical
 // source for every available Git object, including shared and unreachable
 // objects. It does not fetch, prune, repair, run hooks or write the index.
-func InspectPreservation(ctx context.Context, clone, source string, artifacts map[string]string) (Preservation, error) {
-	var result Preservation
+func InspectPreservation(ctx context.Context, clone, source string, artifacts map[string]string) (preservation, error) {
+	var result preservation
 	if err := inspectCloneLayout(ctx, clone); err != nil {
 		return result, err
 	}

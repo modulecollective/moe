@@ -74,7 +74,7 @@ func TestParseGitmodulesIncludesBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := ParseGitmodules(filepath.Join(dir, ".gitmodules"))
+	got, err := parseGitmodules(filepath.Join(dir, ".gitmodules"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestParseGitmodulesIncludesBranch(t *testing.T) {
 }
 
 func TestParseGitmodulesMissingFileIsNil(t *testing.T) {
-	got, err := ParseGitmodules(filepath.Join(t.TempDir(), "nope"))
+	got, err := parseGitmodules(filepath.Join(t.TempDir(), "nope"))
 	if err != nil {
 		t.Fatalf("missing .gitmodules should return (nil, nil), got err=%v", err)
 	}
@@ -108,7 +108,7 @@ func TestProjectIDForSubmodulePath(t *testing.T) {
 		"":                     "",
 	}
 	for in, want := range cases {
-		if got := ProjectIDForSubmodulePath(in); got != want {
+		if got := projectIDForSubmodulePath(in); got != want {
 			t.Errorf("ProjectIDForSubmodulePath(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -119,7 +119,7 @@ func TestProjectIDForSubmodulePath(t *testing.T) {
 // EnsureMaterialized), seeds the submodule at c0 on main, pushes it to a
 // bare origin, and records the gitlink in root at c0. Each caller then
 // drives the submodule into the detached state under test.
-func advanceFixture(t *testing.T) (root, subAbs, c0 string, e GitmoduleEntry) {
+func advanceFixture(t *testing.T) (root, subAbs, c0 string, e gitmoduleEntry) {
 	t.Helper()
 	root = t.TempDir()
 	gittest.InitAt(t, root)
@@ -142,7 +142,7 @@ func advanceFixture(t *testing.T) (root, subAbs, c0 string, e GitmoduleEntry) {
 	gittest.Run(t, root, "add", "sub")
 	gittest.Run(t, root, "commit", "-m", "add sub gitlink")
 
-	e = GitmoduleEntry{Name: "sub", Path: "sub", URL: origin, Branch: "main"}
+	e = gitmoduleEntry{Name: "sub", Path: "sub", URL: origin, Branch: "main"}
 	return root, subAbs, c0, e
 }
 

@@ -10,8 +10,8 @@ import (
 )
 
 func TestRenderFindingsGroupsByCategory(t *testing.T) {
-	f := Findings{
-		BrokenLinks:        []BrokenLink{{From: "a.md", Target: "b.md"}},
+	f := findings{
+		BrokenLinks:        []brokenLink{{From: "a.md", Target: "b.md"}},
 		EmptyDocs:          []string{"stub.md"},
 		MissingManagedDocs: []string{"glossary.md"},
 	}
@@ -32,7 +32,7 @@ func TestRenderFindingsGroupsByCategory(t *testing.T) {
 }
 
 func TestRenderFindingsEmptyReturnsEmpty(t *testing.T) {
-	if got := Render(Findings{}); got != "" {
+	if got := Render(findings{}); got != "" {
 		t.Errorf("expected empty string for clean findings, got %q", got)
 	}
 }
@@ -83,7 +83,7 @@ func TestScanGlossaryOrphansEmptyGlossary(t *testing.T) {
 // Render path: glossary orphans surface under their own labelled
 // bullet group so the agent knows what the rubric is for.
 func TestRenderFindingsIncludesGlossaryOrphans(t *testing.T) {
-	got := Render(Findings{GlossaryOrphans: []string{"Phantom term"}})
+	got := Render(findings{GlossaryOrphans: []string{"Phantom term"}})
 	for _, want := range []string{
 		"## Digital twin findings",
 		"**Glossary orphans**",
@@ -187,7 +187,7 @@ entry for architecture.md "Components" is architecture's, not vision's.
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []DanglingXref{
+	want := []danglingXref{
 		{From: "vision.md", Target: "architecture.md", Span: "Components → Nonexistent lead"},
 		{From: "vision.md", Target: "architecture.md", Span: "Rejected alternatives"},
 		{From: "vision.md", Target: "architecture.md", Span: "The bets"},
@@ -324,7 +324,7 @@ A possessive citation anchors continuations too:
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []DanglingXref{
+	want := []danglingXref{
 		{From: "glossary.md", Target: "architecture.md", Span: "Components → `internal/dash`"},
 		{From: "glossary.md", Target: "architecture.md", Span: "Gone entirely"},
 		{From: "glossary.md", Target: "architecture.md", Span: "The bets"},
@@ -365,7 +365,7 @@ func TestScanDanglingXrefsSkipsAbsentTarget(t *testing.T) {
 // Render path: dangling xrefs get their own labelled group, and the
 // rubric line is how a stage agent learns what fix the entry invites.
 func TestRenderFindingsIncludesDanglingXrefs(t *testing.T) {
-	got := Render(Findings{DanglingXrefs: []DanglingXref{
+	got := Render(findings{DanglingXrefs: []danglingXref{
 		{From: "vision.md", Target: "architecture.md", Span: "The bets"},
 	}})
 	for _, want := range []string{

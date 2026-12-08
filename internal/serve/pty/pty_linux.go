@@ -102,9 +102,8 @@ func Start(cmd *exec.Cmd) (*Pty, error) {
 	// so EOF arrives on the master when the child finally exits.
 	slave.Close()
 
-	// Default window size. The chain prompt fits in 80 cols; resize
-	// is exposed via SetSize if a caller ever needs it.
-	_ = SetSize(master, 24, 80)
+	// Default window size. The chain prompt fits in 80 cols.
+	_ = setSize(master, 24, 80)
 
 	return &Pty{master: master, cmd: cmd}, nil
 }
@@ -116,8 +115,8 @@ func (p *Pty) File() *os.File { return p.master }
 // Cmd returns the wrapped *exec.Cmd so callers can Wait on it.
 func (p *Pty) Cmd() *exec.Cmd { return p.cmd }
 
-// SetSize updates the master's window size. Pre-spawn or live.
-func SetSize(master *os.File, rows, cols uint16) error {
+// setSize updates the master's window size. Pre-spawn or live.
+func setSize(master *os.File, rows, cols uint16) error {
 	ws := winsize{Row: rows, Col: cols}
 	return ioctl(master.Fd(), syscall.TIOCSWINSZ, uintptr(unsafe.Pointer(&ws)))
 }

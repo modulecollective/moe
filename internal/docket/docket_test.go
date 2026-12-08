@@ -32,8 +32,8 @@ func TestParseReadsOneReferencePerLine(t *testing.T) {
 			t.Errorf("entry %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	if string(Format(got)) != "alpha/fix-it\nbeta/idea\ngamma/x\n" {
-		t.Errorf("canonical form = %q", Format(got))
+	if string(format(got)) != "alpha/fix-it\nbeta/idea\ngamma/x\n" {
+		t.Errorf("canonical form = %q", format(got))
 	}
 }
 
@@ -58,7 +58,7 @@ func TestParseRefusalsNameTheLine(t *testing.T) {
 func TestReadOfAMissingDocketIsEmpty(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	doc, err := Read(root)
-	if err != nil || len(doc.Entries) != 0 || doc.Hash != Hash(nil) {
+	if err != nil || len(doc.Entries) != 0 || doc.Hash != hash(nil) {
 		t.Fatalf("missing docket: %+v %v", doc, err)
 	}
 }
@@ -114,7 +114,7 @@ func TestUpdateIsHashCheckedAndAtomic(t *testing.T) {
 		t.Fatalf("write: %+v %v", res, err)
 	}
 	body, _ := os.ReadFile(filepath.Join(root, FileName))
-	if string(body) != "alpha/a\nbeta/b\n" || res.Doc.Hash != Hash(body) {
+	if string(body) != "alpha/a\nbeta/b\n" || res.Doc.Hash != hash(body) {
 		t.Fatalf("file = %q, result hash %s", body, res.Doc.Hash)
 	}
 	if subj := gittest.Output(t, root, "log", "-1", "--format=%s"); subj != "Docket: add beta/b" {

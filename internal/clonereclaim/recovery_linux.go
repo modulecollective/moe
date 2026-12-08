@@ -376,7 +376,7 @@ type scriptApproval struct {
 
 func approvalName(s []Script) string { b, _ := json.Marshal(s); return digest(b) + ".json" }
 
-func (r *Registry) scriptsApproved(s Resources, scripts []Script) bool {
+func (r *Registry) scriptsApproved(s resources, scripts []Script) bool {
 	if reflect.DeepEqual(scripts, s.Teardown) {
 		return true
 	}
@@ -506,7 +506,7 @@ func (r *Registry) RepairSetup(h *runowner.Handle) error {
 		if err != nil {
 			return err
 		}
-		var snapshot Resources
+		var snapshot resources
 		for _, s := range history {
 			if s.Digest == intent.Digest && reflect.DeepEqual(s.Setup, intent.Setup) && reflect.DeepEqual(s.Teardown, intent.Teardown) {
 				cleared, err := r.readCleared(s)
@@ -588,7 +588,7 @@ func (r *Registry) unpublishedResolved(dir *os.File, id string) bool {
 }
 
 func (r *Registry) recoverUnpublished(intent SetupIntent) error {
-	probe := Resources{Version: protocolVersion, Generation: r.Identity.Generation, ID: intent.ID, Sequence: 1, Cache: intent.Cache, Digest: intent.Digest, Setup: intent.Setup, Teardown: intent.Teardown, ResourceFree: len(intent.Setup) == 0 && emptyCache(intent.Cache)}
+	probe := resources{Version: protocolVersion, Generation: r.Identity.Generation, ID: intent.ID, Sequence: 1, Cache: intent.Cache, Digest: intent.Digest, Setup: intent.Setup, Teardown: intent.Teardown, ResourceFree: len(intent.Setup) == 0 && emptyCache(intent.Cache)}
 	if err := r.validateResources(probe); err != nil {
 		return err
 	}
@@ -612,7 +612,7 @@ func (r *Registry) recoverUnpublished(intent SetupIntent) error {
 		if err != nil {
 			return err
 		}
-		_, err = readRecord[Resources](f, "ownership.json")
+		_, err = readRecord[resources](f, "ownership.json")
 		if errors.Is(err, os.ErrNotExist) && !r.unpublishedResolved(f, e.Name()) {
 			// An empty publication directory is retained permanently. Its resolution
 			// points to the independently durable setup bytes used for new ownership.

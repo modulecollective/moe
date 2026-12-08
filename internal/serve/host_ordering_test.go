@@ -16,7 +16,7 @@ func TestHeartbeatReplacementWaitsForRideEnded(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			gate := &orderingHeartbeat{fakeHeartbeat: fakeHeartbeat{due: []string{DocketSubject}}, entered: make(chan struct{}), release: make(chan struct{})}
 			root := t.TempDir()
-			var s *Server
+			var s *server
 			if remote {
 				fake := newFakeRex(t)
 				fake.reply("run", `{"block_ids":["block:A"]}`, 0)
@@ -102,7 +102,7 @@ func TestHeartbeatReplacementWaitsForHooks(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				gate := &fakeHeartbeat{due: []string{DocketSubject}}
-				var s *Server
+				var s *server
 				if remote {
 					fake := newFakeRex(t)
 					fake.reply("run", `{"block_ids":["block:A"]}`, 0)
@@ -177,7 +177,7 @@ func TestImmediateExitWaitsForStartRegistration(t *testing.T) {
 	for _, remote := range []bool{false, true} {
 		t.Run(map[bool]string{false: "local", true: "rex"}[remote], func(t *testing.T) {
 			gate := &fakeHeartbeat{due: []string{DocketSubject}}
-			var s *Server
+			var s *server
 			var fake *fakeRex
 			if remote {
 				fake = newFakeRex(t)

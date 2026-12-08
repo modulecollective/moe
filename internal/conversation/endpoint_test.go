@@ -63,7 +63,7 @@ func TestLocalEndpointAcceptRetryAndStoppedDraftBoundary(t *testing.T) {
 	if err := client.Call(ctx, "submit", req, &retry); !errors.Is(err, ErrConflict) {
 		t.Fatalf("changed retry: %v", err)
 	}
-	if _, err := NewCoordinator(store.Root, CoordinatorOptions{Worker: worker}); !errors.Is(err, ErrOwned) {
+	if _, err := NewCoordinator(store.Root, CoordinatorOptions{Worker: worker}); !errors.Is(err, errOwned) {
 		t.Fatalf("second owner: %v", err)
 	}
 	refs, err := store.Index(0, 20)
@@ -102,7 +102,7 @@ func TestLocalEndpointRejectsForeignIdentityAndUnknownInput(t *testing.T) {
 		{Version: Version, Root: store.Root, Op: "status", Body: json.RawMessage(`{"ignored_action":true}`)},
 		{Version: Version, Root: store.Root, Op: "shell", Body: json.RawMessage(`{"command":"false"}`)},
 	} {
-		conn, err := dialEndpoint(ctx, EndpointPath(store.Root))
+		conn, err := dialEndpoint(ctx, endpointPath(store.Root))
 		if err != nil {
 			t.Fatal(err)
 		}

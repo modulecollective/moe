@@ -18,7 +18,7 @@ import (
 	"github.com/modulecollective/moe/internal/project"
 )
 
-func get(t *testing.T, s *Server, path string) *httptest.ResponseRecorder {
+func get(t *testing.T, s *server, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", path, nil))
@@ -501,7 +501,7 @@ func TestDocumentsShareTheProseClass(t *testing.T) {
 		CanvasCheckout: func(_, _, _ string) (string, error) { return root, nil }})
 	sw := searchServer(t, 0)
 	for _, c := range []struct {
-		s    *Server
+		s    *server
 		path string
 	}{
 		{sw, "/projects/alpha/knowledge/release-train"},

@@ -35,7 +35,7 @@ func TestCopyTranscriptCopiesClaudeSessionLog(t *testing.T) {
 	writeFakeTranscript(t, cfg, "-home-user-moe", sid, body)
 
 	dest := filepath.Join(t.TempDir(), "docs", "spec", "thread.jsonl")
-	found, err := CopyTranscript(sid, "", dest)
+	found, err := copyTranscript(sid, "", dest)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestCopyTranscriptGlobsAcrossProjectDirs(t *testing.T) {
 	writeFakeTranscript(t, cfg, "some-weird-encoding-we-dont-control", sid, "x\n")
 
 	dest := filepath.Join(t.TempDir(), "thread.jsonl")
-	found, err := CopyTranscript(sid, "/active", dest)
+	found, err := copyTranscript(sid, "/active", dest)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestCopyTranscriptGlobsAcrossProjectDirs(t *testing.T) {
 func TestCopyTranscriptAbsentIsNotAnError(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	dest := filepath.Join(t.TempDir(), "thread.jsonl")
-	found, err := CopyTranscript("7d2a5e1c-90b3-4c11-a4d2-2e5b1c0a9f33", "/active", dest)
+	found, err := copyTranscript("7d2a5e1c-90b3-4c11-a4d2-2e5b1c0a9f33", "/active", dest)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestCopyTranscriptOverwritesExisting(t *testing.T) {
 	if err := os.WriteFile(dest, []byte("stale-previous\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CopyTranscript(sid, "", dest); err != nil {
+	if _, err := copyTranscript(sid, "", dest); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(dest)
@@ -140,19 +140,19 @@ func TestCanonicalTranscriptPathMatchesClaudeLayout(t *testing.T) {
 }
 
 func TestCanonicalTranscriptPathEmptyConfig(t *testing.T) {
-	// Hermetic env: no $CLAUDE_CONFIG_DIR and no $HOME → ConfigDir
+	// Hermetic env: no $CLAUDE_CONFIG_DIR and no $HOME → configDir
 	// returns "". Canonical path follows.
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("HOME", "")
 	if got := canonicalTranscriptPath("/cwd", "sid"); got != "" {
-		t.Fatalf("canonicalTranscriptPath with empty ConfigDir = %q, want \"\"", got)
+		t.Fatalf("canonicalTranscriptPath with empty configDir = %q, want \"\"", got)
 	}
 }
 
 func TestConfigDirRespectsEnv(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "/custom/claude")
-	if got := ConfigDir(); got != "/custom/claude" {
-		t.Fatalf("ConfigDir = %q, want /custom/claude", got)
+	if got := configDir(); got != "/custom/claude" {
+		t.Fatalf("configDir = %q, want /custom/claude", got)
 	}
 }
 
@@ -217,7 +217,7 @@ func TestCopyTranscriptCanonicalLookupErrorPreservesDestination(t *testing.T) {
 	if err := os.WriteFile(dest, []byte("previous mirror\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	found, err := CopyTranscript(sid, cwd, dest)
+	found, err := copyTranscript(sid, cwd, dest)
 	if found || !errors.Is(err, syscall.ENOTDIR) || !strings.Contains(err.Error(), "stat canonical transcript") {
 		t.Fatalf("found=%v, err=%v; want contextual ENOTDIR", found, err)
 	}
@@ -228,7 +228,7 @@ func TestCopyTranscriptWithoutConfigIsNotFound(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("HOME", "")
 	dest := filepath.Join(t.TempDir(), "thread.jsonl")
-	if found, err := CopyTranscript("sid", "/active", dest); found || err != nil {
+	if found, err := copyTranscript("sid", "/active", dest); found || err != nil {
 		t.Fatalf("found=%v, err=%v", found, err)
 	}
 	if _, err := os.Stat(dest); !os.IsNotExist(err) {

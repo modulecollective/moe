@@ -18,7 +18,7 @@ import (
 // usageFixture is a git-backed bureaucracy with two projects, each with
 // one run carrying a mirrored transcript. The journal commit is what
 // dates the stage, so the fixture commits rather than just writing.
-func usageFixture(t *testing.T) *Server {
+func usageFixture(t *testing.T) *server {
 	t.Helper()
 	root := t.TempDir()
 	gittest.InitAt(t, root)

@@ -22,9 +22,9 @@ const (
 	ansiReset = "\x1b[0m"
 )
 
-// Enabled reports whether w is a TTY we should style. Non-file writers
+// enabled reports whether w is a TTY we should style. Non-file writers
 // (test buffers) and NO_COLOR=1 disable styling.
-func Enabled(w io.Writer) bool {
+func enabled(w io.Writer) bool {
 	if os.Getenv("NO_COLOR") != "" {
 		return false
 	}
@@ -78,7 +78,7 @@ func IsTTY(w io.Writer) bool {
 
 // Printf writes a styled line to w.
 func Printf(w io.Writer, format string, args ...any) {
-	if Enabled(w) {
+	if enabled(w) {
 		fmt.Fprintf(w, ansiMoe+format+ansiReset, args...)
 		return
 	}

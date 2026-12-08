@@ -34,7 +34,7 @@ const drainGrace = 5 * time.Second
 // the executor passes context.Background(), whose Done() is nil and
 // never selects, so a no-deadline turn blocks on the drain exactly as
 // the doc wants and can't reach the grace force-close.
-func DrainThenWait(ctx context.Context, done <-chan struct{}, pipe io.Closer, c *Command, extraPipes ...io.Closer) error {
+func DrainThenWait(ctx context.Context, done <-chan struct{}, pipe io.Closer, c *command, extraPipes ...io.Closer) error {
 	select {
 	case <-done:
 	case <-ctx.Done():

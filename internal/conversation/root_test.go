@@ -20,7 +20,7 @@ func TestLinkedWorktreeClientsShareCanonicalOwnerAndAcceptance(t *testing.T) {
 		return WorkerResult{}, ctx.Err()
 	})
 	_ = c
-	if _, err := Acquire(stage); !errors.Is(err, ErrOwned) {
+	if _, err := Acquire(stage); !errors.Is(err, errOwned) {
 		t.Fatalf("second worktree owner: %v", err)
 	}
 	var turn Reference

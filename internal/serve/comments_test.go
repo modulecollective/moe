@@ -16,7 +16,7 @@ import (
 
 // commentServer is a git-backed run with a committed design canvas, the
 // canvas read from the root, and a live reply for comment 2.
-func commentServer(t *testing.T) (*Server, string) {
+func commentServer(t *testing.T) (*server, string) {
 	t.Helper()
 	root := seedInputRoot(t)
 	writeCanvas(t, root, "alpha", "fix-it", "design", "# Design\n\nThe cache expires hourly.\n\n## Risks\n\nNone known.\n")
@@ -32,7 +32,7 @@ func commentServer(t *testing.T) (*Server, string) {
 	return s, root
 }
 
-func postComment(t *testing.T, s *Server, path string, form url.Values) (int, commentReply) {
+func postComment(t *testing.T, s *server, path string, form url.Values) (int, commentReply) {
 	t.Helper()
 	rr := postInput(t, s, path, "", form)
 	var reply commentReply

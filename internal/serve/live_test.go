@@ -56,7 +56,7 @@ func (w *streamWriter) String() string {
 }
 
 // openStream runs GET /events through the real handler until cancel.
-func openStream(t *testing.T, s *Server) (*streamWriter, context.CancelFunc, <-chan struct{}) {
+func openStream(t *testing.T, s *server) (*streamWriter, context.CancelFunc, <-chan struct{}) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	w := newStreamWriter()

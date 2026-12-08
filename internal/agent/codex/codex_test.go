@@ -69,7 +69,7 @@ func TestTomlMultilineBasicEscapesDangerousSequences(t *testing.T) {
 }
 
 // TestCopyTranscriptRespectsCodexHome plants a fake rollout under a
-// temp $CODEX_HOME and verifies CopyTranscript locates it via the
+// temp $CODEX_HOME and verifies copyTranscript locates it via the
 // glob and copies it byte-for-byte to the destination.
 func TestCopyTranscriptRespectsCodexHome(t *testing.T) {
 	tmp := t.TempDir()
@@ -79,9 +79,9 @@ func TestCopyTranscriptRespectsCodexHome(t *testing.T) {
 	src := writeFakeRollout(t, tmp, "2026/05/14", sid, body)
 
 	dest := filepath.Join(t.TempDir(), "out", "thread-codex.jsonl")
-	found, err := CopyTranscript(sid, dest)
+	found, err := copyTranscript(sid, dest)
 	if err != nil {
-		t.Fatalf("CopyTranscript: %v", err)
+		t.Fatalf("copyTranscript: %v", err)
 	}
 	if !found {
 		t.Fatalf("expected found=true; src exists at %s", src)
@@ -101,7 +101,7 @@ func TestCopyTranscriptRespectsCodexHome(t *testing.T) {
 func TestCopyTranscriptAbsent(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	dest := filepath.Join(t.TempDir(), "thread-codex.jsonl")
-	found, err := CopyTranscript("00000000-0000-0000-0000-000000000000", dest)
+	found, err := copyTranscript("00000000-0000-0000-0000-000000000000", dest)
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}

@@ -18,7 +18,7 @@ import (
 	"github.com/modulecollective/moe/internal/runsock/runsocktest"
 )
 
-func conversationServer(t *testing.T, root string) (*Server, <-chan conversation.Execution) {
+func conversationServer(t *testing.T, root string) (*server, <-chan conversation.Execution) {
 	t.Helper()
 	network := runsocktest.New()
 	restore := conversation.SetLocalTransport(network.Listen, network.Dial)
@@ -45,7 +45,7 @@ func conversationServer(t *testing.T, root string) (*Server, <-chan conversation
 	return s, entered
 }
 
-func conversationJSON(s *Server, path, body, origin string) *httptest.ResponseRecorder {
+func conversationJSON(s *server, path, body, origin string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "http://moe.test"+path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if origin != "" {

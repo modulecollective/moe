@@ -139,10 +139,10 @@ func TestScanWithoutIndexSkipsOrphans(t *testing.T) {
 }
 
 func TestRenderGroupsByCategory(t *testing.T) {
-	f := Findings{
+	f := findings{
 		Orphans:          []string{"topics/orphan.md"},
 		MissingFromIndex: []string{"topics/phantom.md"},
-		BrokenLinks:      []BrokenLink{{From: "topics/a.md", Target: "topics/b.md"}},
+		BrokenLinks:      []brokenLink{{From: "topics/a.md", Target: "topics/b.md"}},
 		EmptyDocs:        []string{"topics/stub.md"},
 	}
 	got := Render(f)
@@ -164,7 +164,7 @@ func TestRenderGroupsByCategory(t *testing.T) {
 }
 
 func TestRenderEmptyReturnsEmpty(t *testing.T) {
-	if got := Render(Findings{}); got != "" {
+	if got := Render(findings{}); got != "" {
 		t.Errorf("expected empty string for clean findings, got %q", got)
 	}
 }

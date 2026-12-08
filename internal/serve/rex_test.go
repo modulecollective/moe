@@ -151,7 +151,7 @@ func (f *fakeRex) called(prefix string) bool {
 
 // rexServer is a test server whose children are hosted by fake, in a
 // session that already exists.
-func rexServer(t *testing.T, fake *fakeRex, opts Options) *Server {
+func rexServer(t *testing.T, fake *fakeRex, opts Options) *server {
 	t.Helper()
 	s := newTestServer(t, opts)
 	h := newRexHost(fake.bin, opts.Root, opts.Logger)
@@ -712,13 +712,13 @@ func testBlock(cs *children, c *child) string {
 	defer cs.mu.RUnlock()
 	return testRex(cs).jobs[c]
 }
-func testAdoptionError(s *Server) error {
+func testAdoptionError(s *server) error {
 	if message := s.activity.snapshot(time.Now()).HostError; message != "" {
 		return errors.New(message)
 	}
 	return nil
 }
-func testPermanentError(s *Server) error {
+func testPermanentError(s *server) error {
 	if h := testRex(s.children); h != nil {
 		return h.permanentErr
 	}

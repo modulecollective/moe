@@ -46,11 +46,11 @@ var tableDelimiterRe = regexp.MustCompile(`^:?-+:?$`)
 // character classes (`[[:space:]]`) from being mistaken for wikilinks.
 var wikilinkSlugRe = regexp.MustCompile(`^[\w./-]+$`)
 
-// ReferenceKind identifies a canvas reference that the caller may resolve.
-type ReferenceKind uint8
+// referenceKind identifies a canvas reference that the caller may resolve.
+type referenceKind uint8
 
 const (
-	ReferenceCommit ReferenceKind = iota + 1
+	ReferenceCommit referenceKind = iota + 1
 	ReferenceRun
 )
 
@@ -58,7 +58,7 @@ const (
 // text: run ids are either qualified project/slug ids or bare slugs from a
 // whole inline-code span.
 type Reference struct {
-	Kind ReferenceKind
+	Kind referenceKind
 	Text string
 }
 
@@ -87,32 +87,32 @@ type Options struct {
 	// output is otherwise identical.
 	Anchored bool
 	// HeadingIDs gives each heading GitHub's automatic anchor, an id of
-	// HeadingIDPrefix plus its slug (see Slugger), and writes every
-	// in-page link `[text](#fragment)` as `#` + HeadingIDPrefix + the
+	// headingIDPrefix plus its slug (see slugger), and writes every
+	// in-page link `[text](#fragment)` as `#` + headingIDPrefix + the
 	// fragment lowercased, so the link reaches the heading. Set it only
 	// where one Markdown file is the page: two renders on one page would
 	// repeat ids. Without it the output is otherwise identical.
 	HeadingIDs bool
 }
 
-// HeadingIDPrefix starts every heading id HeadingIDs writes, as GitHub's
+// headingIDPrefix starts every heading id HeadingIDs writes, as GitHub's
 // do, so a heading can never take an id the page around it uses.
-const HeadingIDPrefix = "user-content-"
+const headingIDPrefix = "user-content-"
 
-// Slugger turns heading text into GitHub's heading anchors, one document
+// slugger turns heading text into GitHub's heading anchors, one document
 // at a time: the text lowercased, every character that is not a letter,
 // digit, mark, underscore, hyphen or space deleted, then each space a
 // hyphen. Hyphens are neither collapsed nor trimmed, so "A & B" is
 // "a--b". A slug already given out in the document gets "-1", "-2" and
 // so on, skipping any suffix form that is itself taken. The zero value
 // is ready to use.
-type Slugger struct {
+type slugger struct {
 	seen map[string]int
 }
 
 // Slug returns text's anchor, or "" when nothing of it survives; an
 // empty slug is not recorded.
-func (s *Slugger) Slug(text string) string {
+func (s *slugger) Slug(text string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(text) {
 		switch {
@@ -157,9 +157,9 @@ func RenderWithReferences(src string, resolve func(target string) string, resolv
 	return RenderWith(src, Options{Resolve: resolve, Reference: resolveReference})
 }
 
-// DiagramMermaid is the fence tag the board draws as a diagram, and the
+// diagramMermaid is the fence tag the board draws as a diagram, and the
 // value of the data-diagram attribute its <pre> carries.
-const DiagramMermaid = "mermaid"
+const diagramMermaid = "mermaid"
 
 // imageTypes are the picture formats an image link may name, by
 // lowercased extension, with the content type each is served as.
@@ -191,7 +191,7 @@ func ImageType(name string) string {
 // RenderWith converts src to safe HTML through the given hooks.
 func RenderWith(src string, o Options) string {
 	h := hooks{resolve: o.Resolve, reference: o.Reference, image: o.Image, fragments: o.HeadingIDs}
-	var slugs Slugger
+	var slugs slugger
 	lines := strings.Split(src, "\n")
 	var b strings.Builder
 	// at renders the line-range attribute for source lines [from, to),
@@ -219,8 +219,8 @@ func RenderWith(src string, o Options) string {
 		if strings.HasPrefix(trimmed, "```") {
 			start := i
 			diagram := ""
-			if tag, _, _ := strings.Cut(strings.TrimSpace(trimmed[3:]), " "); tag == DiagramMermaid {
-				diagram = ` data-diagram="` + DiagramMermaid + `"`
+			if tag, _, _ := strings.Cut(strings.TrimSpace(trimmed[3:]), " "); tag == diagramMermaid {
+				diagram = ` data-diagram="` + diagramMermaid + `"`
 			}
 			i++
 			var code []string
@@ -244,7 +244,7 @@ func RenderWith(src string, o Options) string {
 			id := ""
 			if o.HeadingIDs {
 				if slug := slugs.Slug(plainText(text)); slug != "" {
-					id = ` id="` + html.EscapeString(HeadingIDPrefix+slug) + `"`
+					id = ` id="` + html.EscapeString(headingIDPrefix+slug) + `"`
 				}
 			}
 			fmt.Fprintf(&b, "<h%d%s%s>%s</h%d>\n", level, at(i, i+1), id, text, level)
@@ -594,7 +594,7 @@ func renderInlineOpts(s string, h hooks, noAutolink, noReferences bool) string {
 			if text, url, n, ok := matchLink(s[i:]); ok {
 				href := url
 				if h.fragments && len(url) > 1 && url[0] == '#' {
-					href = "#" + HeadingIDPrefix + strings.ToLower(url[1:])
+					href = "#" + headingIDPrefix + strings.ToLower(url[1:])
 				}
 				if resolve != nil && isRelativeLink(url) {
 					if h := resolve(url); h != "" {

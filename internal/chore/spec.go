@@ -35,8 +35,8 @@ type Spec struct {
 var (
 	// ErrNotFound: no chore by that project/name.
 	ErrNotFound = errors.New("no such chore")
-	// ErrExists: Create on a name already registered.
-	ErrExists = errors.New("chore already exists")
+	// errExists: Create on a name already registered.
+	errExists = errors.New("chore already exists")
 	// ErrChanged: UpdateChecked found a definition other than the one
 	// the editor started from.
 	ErrChanged = errors.New("the chore changed since it was opened")
@@ -130,7 +130,7 @@ func loadSpec(projectID, name string, read func(string) ([]byte, error)) (Spec, 
 }
 
 // parse turns the wire strings into a Definition, without EditedAt and
-// before Validate. It is the one step loadOne and the writer share.
+// before validate. It is the one step loadOne and the writer share.
 func (s Spec) parse(projectID, name string) (Definition, error) {
 	d := Definition{
 		Project: projectID, Name: name, Workflow: DefaultWorkflow,
@@ -178,7 +178,7 @@ func (s Spec) Check(projectID, name string) error {
 		return err
 	}
 	d, _ := s.normalized().parse(projectID, name)
-	if err := Validate(d); err != nil {
+	if err := validate(d); err != nil {
 		return refusal.Mark(&InvalidError{Err: err})
 	}
 	return nil
@@ -439,7 +439,7 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 		cur, err := loadCommittedSpec(root, projectID, name)
 		switch {
 		case create && err == nil:
-			return refusal.Mark(fmt.Errorf("chore %s: %w", key, ErrExists))
+			return refusal.Mark(fmt.Errorf("chore %s: %w", key, errExists))
 		case create && errors.Is(err, ErrNotFound):
 			// Check both definition paths before creating either one.
 		case errors.Is(err, ErrNotFound):

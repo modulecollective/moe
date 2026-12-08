@@ -120,14 +120,14 @@ func TestAcquireAndRelease(t *testing.T) {
 	if _, err := Acquire(root, "tele", "dev", "tele/run-b"); err == nil {
 		t.Fatal("Acquire run-b should refuse while run-a holds the claim")
 	} else {
-		var ace *AlreadyClaimedError
+		var ace *alreadyClaimedError
 		if !errors.As(err, &ace) {
-			t.Fatalf("expected *AlreadyClaimedError, got %T: %v", err, err)
+			t.Fatalf("expected *alreadyClaimedError, got %T: %v", err, err)
 		}
 		if ace.Holder.Run != "tele/run-a" {
-			t.Fatalf("AlreadyClaimedError.Holder.Run = %q, want tele/run-a", ace.Holder.Run)
+			t.Fatalf("alreadyClaimedError.Holder.Run = %q, want tele/run-a", ace.Holder.Run)
 		}
-		if !errors.Is(err, ErrAlreadyClaimed) {
+		if !errors.Is(err, errAlreadyClaimed) {
 			t.Fatalf("errors.Is(err, ErrAlreadyClaimed) = false")
 		}
 	}
@@ -303,7 +303,7 @@ func TestAcquireThenAttachOnFreshWorkspace(t *testing.T) {
 // TestAcquireWritesClaimUnderDotMoe nails the on-disk layout: the claim
 // must land at `<wp>/.moe/claim.json`. This is what stops the file from
 // being flagged by `git.Status` (and therefore by `refuseDirty` and the
-// `Dirty` Info field).
+// `Dirty` info field).
 func TestAcquireWritesClaimUnderDotMoe(t *testing.T) {
 	gittest.SetupEnv(t)
 	root := t.TempDir()

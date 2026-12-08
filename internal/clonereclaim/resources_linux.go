@@ -28,9 +28,9 @@ type Script struct {
 	Digest string `json:"sha256"`
 }
 
-// Resources retains original cache bytes, including private addresses. It is
+// resources retains original cache bytes, including private addresses. It is
 // stored only in private local receipts and must never be rendered as output.
-type Resources struct {
+type resources struct {
 	Version      int      `json:"version"`
 	Generation   string   `json:"generation"`
 	ID           string   `json:"id"`
@@ -87,7 +87,7 @@ func (e *HoldError) Error() string {
 }
 
 type CleanupPlan struct {
-	Resources        *Resources
+	Resources        *resources
 	Scripts          []Script
 	Purpose          string
 	Receipt          string
@@ -251,7 +251,7 @@ func (r *Registry) resourceDir(id string, create bool) (*os.File, error) {
 	return privateChildDir(parent, id, create)
 }
 
-func (r *Registry) resources() ([]Resources, error) {
+func (r *Registry) resources() ([]resources, error) {
 	parent, err := privateChildDir(r.dir, "resources", false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -267,7 +267,7 @@ func (r *Registry) resources() ([]Resources, error) {
 	if len(entries) > 4096 {
 		return nil, errors.New("resource receipt scan limit exceeded")
 	}
-	var out []Resources
+	var out []resources
 	for _, entry := range entries {
 		if !entry.IsDir() || !validRandomID(entry.Name()) {
 			return nil, errors.New("unknown resource recovery entry")
@@ -276,7 +276,7 @@ func (r *Registry) resources() ([]Resources, error) {
 		if err != nil {
 			return nil, err
 		}
-		snapshot, err := readRecord[Resources](dir, "ownership.json")
+		snapshot, err := readRecord[resources](dir, "ownership.json")
 		if errors.Is(err, os.ErrNotExist) && r.unpublishedResolved(dir, entry.Name()) {
 			dir.Close()
 			continue
@@ -304,7 +304,7 @@ func (r *Registry) resources() ([]Resources, error) {
 	return out, nil
 }
 
-func (r *Registry) validateResources(s Resources) error {
+func (r *Registry) validateResources(s resources) error {
 	if s.Version != protocolVersion || s.Generation != r.Identity.Generation || !validRandomID(s.ID) || s.Sequence < 1 || len(s.Cache) > cacheLimit || s.Digest != digest(s.Cache) {
 		return errors.New("invalid resource ownership")
 	}
@@ -353,8 +353,8 @@ func (r *Registry) validateResources(s Resources) error {
 
 // RecordResources publishes exact reusable-cache ownership. A later setup may
 // append only after the previous snapshot's teardown and cache clear completed.
-func (r *Registry) RecordResources(h *runowner.Handle, cache []byte, setup, teardown []Script, free bool) (Resources, error) {
-	var snapshot Resources
+func (r *Registry) RecordResources(h *runowner.Handle, cache []byte, setup, teardown []Script, free bool) (resources, error) {
+	var snapshot resources
 	if err := r.CheckShells(h); err != nil {
 		return snapshot, err
 	}
@@ -415,7 +415,7 @@ func (r *Registry) resourcePath(id string) string {
 	return filepath.Join(r.dir.Name(), "resources", id)
 }
 
-func (r *Registry) readCleared(snapshot Resources) (*cacheCleared, error) {
+func (r *Registry) readCleared(snapshot resources) (*cacheCleared, error) {
 	dir, err := r.resourceDir(snapshot.ID, false)
 	if err != nil {
 		return nil, err
@@ -455,7 +455,7 @@ func cleanupAttemptError(attempt *os.File, intent CleanupIntent, cause error) er
 	return cause
 }
 
-func (r *Registry) inspectAttempts(snapshot Resources) (CleanupIntent, bool, error) {
+func (r *Registry) inspectAttempts(snapshot resources) (CleanupIntent, bool, error) {
 	dir, err := r.resourceDir(snapshot.ID, false)
 	if err != nil {
 		return CleanupIntent{}, false, err
@@ -706,7 +706,7 @@ func (r *Registry) ClearCompletedCache(h *runowner.Handle, plan CleanupPlan) err
 	return publishRecord(dir, "cache-cleared.json", receipt)
 }
 
-func (r *Registry) persistCleanup(snapshot Resources, id string) error {
+func (r *Registry) persistCleanup(snapshot resources, id string) error {
 	resource, err := r.resourceDir(snapshot.ID, false)
 	if err != nil {
 		return err

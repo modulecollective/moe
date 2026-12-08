@@ -47,9 +47,9 @@ type Change struct {
 	Moves   map[string]string // destination -> source, entry carried verbatim
 }
 
-// Result reports what Commit recorded. Changed is false when HEAD already
+// result reports what Commit recorded. Changed is false when HEAD already
 // held the change; Commit is then empty.
-type Result struct {
+type result struct {
 	Commit  string
 	Changed bool
 }
@@ -316,26 +316,26 @@ func safeParents(root, path string) error {
 
 // Commit records exactly this change as one commit and reports what landed.
 // The caller holds the repository lock and has run recovery (repolock.With).
-func Commit(root string, c Change) (Result, error) {
+func Commit(root string, c Change) (result, error) {
 	if strings.TrimSpace(c.Message) == "" || len(c.Files)+len(c.Moves) == 0 {
-		return Result{}, errors.New("journal: change needs a message and at least one path")
+		return result{}, errors.New("journal: change needs a message and at least one path")
 	}
 	if err := guardIntent(root); err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	paths := changePaths(c)
 	for dest, src := range c.Moves {
 		if dest == src {
-			return Result{}, refuse(dest, "moved onto itself")
+			return result{}, refuse(dest, "moved onto itself")
 		}
 		if _, ok := c.Moves[src]; ok {
-			return Result{}, refuse(src, "both moved and a move destination")
+			return result{}, refuse(src, "both moved and a move destination")
 		}
 		if body, ok := c.Files[src]; ok && body != nil {
-			return Result{}, refuse(src, "both moved and rewritten")
+			return result{}, refuse(src, "both moved and rewritten")
 		}
 		if body, ok := c.Files[dest]; ok && body == nil {
-			return Result{}, refuse(dest, "both a move destination and deleted")
+			return result{}, refuse(dest, "both a move destination and deleted")
 		}
 	}
 	// Step 1.
@@ -345,11 +345,11 @@ func Commit(root string, c Change) (Result, error) {
 	}
 	state, err := settle(root, paths, sources)
 	if err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	head, err := git.HEAD(root)
 	if err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	// Steps 2 and 3: decide each path's after-entry and whether anything moves.
 	in := intent{Version: intentVersion, Head: head}
@@ -359,7 +359,7 @@ func Commit(root string, c Change) (Result, error) {
 		before := state[p]
 		after, perm, body, err := desired(root, head, c, state, p)
 		if err != nil {
-			return Result{}, err
+			return result{}, err
 		}
 		if body != nil {
 			bodies[after.OID] = body
@@ -370,30 +370,30 @@ func Commit(root string, c Change) (Result, error) {
 		in.Paths = append(in.Paths, intentPath{Path: p, Before: before.entry, After: after, Perm: perm})
 	}
 	if !changed {
-		return Result{}, nil
+		return result{}, nil
 	}
 	if err := refusePaused(root); err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	// Step 4: build the tree from HEAD in an alternate index.
 	altIndex, err := filepath.Abs(alternateIndexPath(root))
 	if err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	if err := os.MkdirAll(filepath.Dir(altIndex), 0o700); err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	if err := removeAlternateIndex(root); err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	defer removeAlternateIndex(root)
 	for oid, body := range bodies {
 		got, err := git.OutputInput(root, body, "hash-object", "-w", "--no-filters", "--stdin")
 		if err != nil {
-			return Result{}, err
+			return result{}, err
 		}
 		if strings.TrimSpace(got) != oid {
-			return Result{}, fmt.Errorf("journal: object store returned %s for %s", strings.TrimSpace(got), oid)
+			return result{}, fmt.Errorf("journal: object store returned %s for %s", strings.TrimSpace(got), oid)
 		}
 	}
 	// Seed from the main index so its stat data survives: read-tree --reset
@@ -402,10 +402,10 @@ func Commit(root string, c Change) (Result, error) {
 	// checkout on every commit. --reset rather than -m, because the main index
 	// may hold unmerged entries.
 	if err := seedAlternateIndex(root, altIndex); err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	if _, err := git.WithIndex(root, altIndex, "read-tree", "--reset", head); err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	var adds, removes []string
 	for _, p := range in.Paths {
@@ -420,17 +420,17 @@ func Commit(root string, c Change) (Result, error) {
 	}
 	if len(adds) != 0 {
 		if _, err := git.WithIndex(root, altIndex, append([]string{"update-index", "--add"}, adds...)...); err != nil {
-			return Result{}, err
+			return result{}, err
 		}
 	}
 	if len(removes) != 0 {
 		if _, err := git.WithIndex(root, altIndex, append([]string{"update-index", "--force-remove", "--"}, removes...)...); err != nil {
-			return Result{}, err
+			return result{}, err
 		}
 	}
 	tree, err := git.WithIndex(root, altIndex, "write-tree")
 	if err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	in.Tree = strings.TrimSpace(tree)
 	// The digest is of the message as --cleanup=whitespace stores it. A "#"
@@ -438,30 +438,30 @@ func Commit(root string, c Change) (Result, error) {
 	// commit would make a landed commit read as someone else's.
 	message, err := git.OutputInput(root, []byte(c.Message), "stripspace")
 	if err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	in.Message = digest(message)
 	// Step 5.
 	if err := writeIntent(root, in); err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	// Step 6.
 	_, commitErr := git.WithIndex(root, altIndex, "commit", "-q", "--cleanup=whitespace", "-m", c.Message)
 	// Step 7: HEAD, not Git's exit status, decides the outcome.
 	commit, landed, err := confirm(root, in)
 	if err != nil {
-		return Result{}, fmt.Errorf("%w: %w", ErrOutcomeUnknown, errors.Join(commitErr, err))
+		return result{}, fmt.Errorf("%w: %w", ErrOutcomeUnknown, errors.Join(commitErr, err))
 	}
 	if !landed {
 		if err := removeIntent(root); err != nil {
-			return Result{}, errors.Join(commitErr, err)
+			return result{}, errors.Join(commitErr, err)
 		}
 		if commitErr == nil {
 			commitErr = errors.New("journal: git commit reported success but HEAD did not move")
 		}
-		return Result{}, fmt.Errorf("journal: commit failed, nothing recorded: %w", commitErr)
+		return result{}, fmt.Errorf("journal: commit failed, nothing recorded: %w", commitErr)
 	}
-	res := Result{Commit: commit, Changed: true}
+	res := result{Commit: commit, Changed: true}
 	// Step 8. A landed commit is the outcome; a failed publish is finished by
 	// the next lock acquisition, and the intent blocks writers until then.
 	if err := publish(root, in, bodies); err != nil {

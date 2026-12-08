@@ -13,7 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/twin"
 )
 
-func searchServer(t *testing.T, extra int) *Server {
+func searchServer(t *testing.T, extra int) *server {
 	t.Helper()
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")

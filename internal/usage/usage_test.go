@@ -236,7 +236,7 @@ func TestUsageByRunGroupsQualifiedRunsAndConservesTotals(t *testing.T) {
 	}
 	var sum transcript.ModelUsage
 	for _, r := range rep.Runs {
-		sum = Merge(sum, r.Usage)
+		sum = merge(sum, r.Usage)
 	}
 	if sum != rep.Total {
 		t.Errorf("sum of run usage = %+v, aggregate = %+v", sum, rep.Total)

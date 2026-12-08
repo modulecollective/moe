@@ -62,7 +62,7 @@ type ActionRequest struct {
 	Action     Action `json:"action"`
 }
 
-func EndpointPath(root string) string {
+func endpointPath(root string) string {
 	return filepath.Join(root, ".moe", "conversation", "endpoint.sock")
 }
 
@@ -97,7 +97,7 @@ func ListenEndpoint(c *Coordinator) (*Endpoint, error) {
 	if err := c.owner.check(c.store); err != nil {
 		return nil, err
 	}
-	path := EndpointPath(c.store.Root)
+	path := endpointPath(c.store.Root)
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -328,7 +328,7 @@ func (c Client) Call(ctx context.Context, op string, request, response any) erro
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	conn, err := dialEndpoint(ctx, EndpointPath(root))
+	conn, err := dialEndpoint(ctx, endpointPath(root))
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}

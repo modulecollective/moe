@@ -15,17 +15,17 @@ import (
 	"github.com/modulecollective/moe/internal/repolock"
 )
 
-var ErrOwned = errors.New("conversation: another serve owns this conversation")
+var errOwned = errors.New("conversation: another serve owns this conversation")
 
-// Owner holds the conversation lifetime guard. It is distinct from repolock:
+// owner holds the conversation lifetime guard. It is distinct from repolock:
 // waiting for the model never locks the journal, and there is no PID/age expiry.
 // The fd is close-on-exec, so a worker cannot keep a dead serve's ownership.
-type Owner struct {
+type owner struct {
 	file *os.File
 	root string
 }
 
-func Acquire(root string) (*Owner, error) {
+func Acquire(root string) (*owner, error) {
 	canonical, err := LiveRoot(root)
 	if err != nil {
 		return nil, err
@@ -47,14 +47,14 @@ func Acquire(root string) (*Owner, error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, ErrOwned
+			return nil, errOwned
 		}
 		return nil, err
 	}
-	return &Owner{file: f, root: canonical}, nil
+	return &owner{file: f, root: canonical}, nil
 }
 
-func (o *Owner) Close() error {
+func (o *owner) Close() error {
 	if o.file == nil {
 		return nil
 	}
@@ -63,7 +63,7 @@ func (o *Owner) Close() error {
 	return f.Close()
 }
 
-func (o *Owner) check(s *Store) error {
+func (o *owner) check(s *Store) error {
 	if o == nil || o.file == nil {
 		return errors.New("conversation: live owner required")
 	}
@@ -77,9 +77,9 @@ func (o *Owner) check(s *Store) error {
 	return nil
 }
 
-// Spool publishes no bytes itself: Append must succeed before a caller may
+// spool publishes no bytes itself: Append must succeed before a caller may
 // stream an event. There is exactly one producer, the coordinator.
-type Spool struct {
+type spool struct {
 	file       *os.File
 	events     []Event
 	validation *turnValidator
@@ -89,17 +89,17 @@ type Spool struct {
 // view shares the retained prefix with internal readers. Append only writes
 // new slots and never modifies a published payload. Cap the view so an append
 // by a reader cannot overwrite the writer's next slot.
-func (s *Spool) view() []Event {
+func (s *spool) view() []Event {
 	return s.events[:len(s.events):len(s.events)]
 }
 
-func (s *Spool) Events() []Event {
+func (s *spool) Events() []Event {
 	return cloneEvents(s.events)
 }
 
-func (s *Spool) Close() error { return s.file.Close() }
+func (s *spool) Close() error { return s.file.Close() }
 
-func (s *Spool) Append(at time.Time, kind string, payload any) (Event, error) {
+func (s *spool) Append(at time.Time, kind string, payload any) (Event, error) {
 	if s.failed != nil {
 		return Event{}, s.failed
 	}
@@ -136,7 +136,7 @@ func spoolPath(root, id string) string {
 
 // BeginSpool starts from an accepted canonical chunk. A leftover spool must be
 // reconciled before new execution; BeginSpool never guesses whether to rerun it.
-func (o *Owner) BeginSpool(store *Store, id string) (*Spool, error) {
+func (o *owner) BeginSpool(store *Store, id string) (*spool, error) {
 	if err := o.check(store); err != nil {
 		return nil, err
 	}
@@ -191,7 +191,7 @@ func (o *Owner) BeginSpool(store *Store, id string) (*Spool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Spool{file: f, events: turn.Events, validation: validation}, nil
+	return &spool{file: f, events: turn.Events, validation: validation}, nil
 }
 
 // The seam lets tests refuse the publication boundary without faking file I/O.
@@ -203,7 +203,7 @@ var syncSpoolDirs = func(root string) error {
 // messages with no execution evidence remain queued. Abandoned started turns
 // are sealed interrupted, never automatically rerun. Action reconciliation is
 // a separate mandatory step before the coordinator admits mutations.
-func (o *Owner) Recover(store *Store, at time.Time) error {
+func (o *owner) Recover(store *Store, at time.Time) error {
 	if err := o.check(store); err != nil {
 		return err
 	}

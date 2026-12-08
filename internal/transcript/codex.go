@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	Register("codex", parseCodex)
+	register("codex", parseCodex)
 }
 
 // codexLine is the top-level envelope codex writes one-per-line into
@@ -366,7 +366,7 @@ func parseCodexCustomOutput(s string) (string, bool) {
 }
 
 func init() {
-	RegisterUsage("codex", parseCodexUsage)
+	registerUsage("codex", parseCodexUsage)
 }
 
 // codexUsageLine is the usage-bearing subset of a codex rollout line:

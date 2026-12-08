@@ -357,7 +357,7 @@ func TestRetiredSweepsPausedKeyHoldsRides(t *testing.T) {
 
 // armedServer is a git-backed serve over one sdlc run, armed or not, whose
 // board gather returns a single completed row.
-func armedServer(t *testing.T, armed bool) *Server {
+func armedServer(t *testing.T, armed bool) *server {
 	t.Helper()
 	gittest.SetupEnv(t)
 	root := t.TempDir()

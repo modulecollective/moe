@@ -221,8 +221,8 @@ func TestCommentAnchorVersionRecords(t *testing.T) {
 			}
 			f, err := Load(root, "moe", "cache")
 			if tc.want == "" {
-				if !errors.Is(err, ErrMalformed) || !strings.Contains(err.Error(), "exactly one of a blob, a commit or the uncommitted mark") {
-					t.Fatalf("Load = %v, want ErrMalformed naming the version rule", err)
+				if !errors.Is(err, errMalformed) || !strings.Contains(err.Error(), "exactly one of a blob, a commit or the uncommitted mark") {
+					t.Fatalf("Load = %v, want errMalformed naming the version rule", err)
 				}
 				return
 			}
@@ -368,8 +368,8 @@ func TestSetReplies(t *testing.T) {
 		{c.ID: "ok", 42: "no such entry"},
 		{c.ID: "   "},
 	} {
-		if err := SetReplies(root, "moe", "cache", bad, "walk", nil); !errors.Is(err, ErrBadReply) {
-			t.Errorf("SetReplies(%v) = %v, want ErrBadReply", bad, err)
+		if err := SetReplies(root, "moe", "cache", bad, "walk", nil); !errors.Is(err, errBadReply) {
+			t.Errorf("SetReplies(%v) = %v, want errBadReply", bad, err)
 		}
 	}
 	if gittest.Output(t, root, "rev-parse", "HEAD") != before {

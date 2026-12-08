@@ -61,7 +61,7 @@ func placeOnDocket(rows []dash.Row, entries []DocketEntryView) []dash.Row {
 	return out
 }
 
-func docketServer(t *testing.T, f *docketFake, rows []dash.Row) (*Server, string) {
+func docketServer(t *testing.T, f *docketFake, rows []dash.Row) (*server, string) {
 	t.Helper()
 	rows = placeOnDocket(rows, f.view.Entries)
 	root := t.TempDir()
@@ -84,7 +84,7 @@ func docketServer(t *testing.T, f *docketFake, rows []dash.Row) (*Server, string
 	return s, root
 }
 
-func postDocket(t *testing.T, s *Server, form url.Values) *httptest.ResponseRecorder {
+func postDocket(t *testing.T, s *server, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 	return postForm(t, s, "/docket", form.Encode())
 }

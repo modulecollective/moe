@@ -15,7 +15,7 @@ import (
 	"github.com/modulecollective/moe/internal/repolock"
 )
 
-func own(t *testing.T, store *Store) *Owner {
+func own(t *testing.T, store *Store) *owner {
 	t.Helper()
 	owner, err := Acquire(store.Root)
 	if err != nil {
@@ -32,14 +32,14 @@ func own(t *testing.T, store *Store) *Owner {
 func TestLifetimeOwnershipNoExpiryAndRootScope(t *testing.T) {
 	store := fixture(t)
 	owner := own(t, store)
-	if _, err := Acquire(store.Root); !errors.Is(err, ErrOwned) {
+	if _, err := Acquire(store.Root); !errors.Is(err, errOwned) {
 		t.Fatalf("second owner: %v", err)
 	}
 	alias := filepath.Join(t.TempDir(), "alias")
 	if err := os.Symlink(store.Root, alias); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Acquire(alias); !errors.Is(err, ErrOwned) {
+	if _, err := Acquire(alias); !errors.Is(err, errOwned) {
 		t.Fatalf("alias stole owner: %v", err)
 	}
 	if err := owner.check(&Store{Root: t.TempDir()}); err == nil {
@@ -224,7 +224,7 @@ func TestMalformedSpoolRefusesWithoutImportingOtherTurns(t *testing.T) {
 		}
 	}
 	head := gittest.HeadSHA(t, store.Root)
-	if err := owner.Recover(store, instant); !errors.Is(err, ErrMalformed) {
+	if err := owner.Recover(store, instant); !errors.Is(err, errMalformed) {
 		t.Fatalf("corruption: %v", err)
 	}
 	if head != gittest.HeadSHA(t, store.Root) {
@@ -282,16 +282,16 @@ func TestSpoolSeedsValidationAndRetriesRejectedEvents(t *testing.T) {
 		{"duplicate message", Assistant, part, ErrConflict, "repeated message"},
 		{"duplicate call", ToolCall, call, ErrConflict, "repeated call"},
 		{"duplicate action", ActionIntent, intent, ErrConflict, "repeated action"},
-		{"mismatched final", Assistant, Message{ID: "final-one", StreamID: "one", Text: "different"}, ErrMalformed, "differs"},
-		{"missing call", ToolResult, Result{CallID: "other", Content: result.Content}, ErrMalformed, "unmatched result"},
-		{"mismatched outcome", ActionOutcome, otherOutcome, ErrMalformed, "unmatched outcome"},
+		{"mismatched final", Assistant, Message{ID: "final-one", StreamID: "one", Text: "different"}, errMalformed, "differs"},
+		{"missing call", ToolResult, Result{CallID: "other", Content: result.Content}, errMalformed, "unmatched result"},
+		{"mismatched outcome", ActionOutcome, otherOutcome, errMalformed, "unmatched outcome"},
 		{"correct outcome", ActionOutcome, outcome, nil, ""},
-		{"duplicate outcome", ActionOutcome, outcome, ErrMalformed, "unmatched outcome"},
+		{"duplicate outcome", ActionOutcome, outcome, errMalformed, "unmatched outcome"},
 		{"missing result before unfinished streams", Terminal, completed, errIncompleteTurn, "missing tool result"},
 		{"correct final reuses ID", Assistant, Message{ID: "final-one", StreamID: "one", Text: part.Text + " with a suffix"}, nil, ""},
-		{"closed stream", Assistant, Message{ID: "late-part", StreamID: "one", Partial: true, Text: "late"}, ErrMalformed, "text after completed stream"},
+		{"closed stream", Assistant, Message{ID: "late-part", StreamID: "one", Partial: true, Text: "late"}, errMalformed, "text after completed stream"},
 		{"correct result", ToolResult, result, nil, ""},
-		{"duplicate result", ToolResult, result, ErrMalformed, "unmatched result"},
+		{"duplicate result", ToolResult, result, errMalformed, "unmatched result"},
 		{"empty partial opens stream before answer check", Terminal, completed, errIncompleteTurn, "unfinished text stream"},
 		{"blank final closes empty stream", Assistant, Message{ID: "final-two", StreamID: "two", Text: " "}, nil, ""},
 		{"answer cleared by tool", Terminal, completed, errIncompleteTurn, "without an answer"},

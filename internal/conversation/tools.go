@@ -17,24 +17,24 @@ type ToolProperty struct {
 	Maximum     int64    `json:"maximum,omitempty"`
 }
 
-type ToolSchema struct {
+type toolSchema struct {
 	Type                 string                  `json:"type"`
 	Properties           map[string]ToolProperty `json:"properties"`
 	Required             []string                `json:"required"`
 	AdditionalProperties bool                    `json:"additionalProperties"`
 }
 
-type ToolDefinition struct {
+type toolDefinition struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
-	InputSchema ToolSchema      `json:"inputSchema"`
+	InputSchema toolSchema      `json:"inputSchema"`
 	Annotations map[string]bool `json:"annotations"`
 }
 
 // Tool binds a closed input schema to its implementation. A mutation also
 // supplies the identity used for admission and durable recovery.
 type Tool struct {
-	Definition ToolDefinition
+	Definition toolDefinition
 	Read       func(context.Context, ReadScope, json.RawMessage) (any, error)
 	Target     func(json.RawMessage) (string, error)
 	Apply      ActionHandler
@@ -57,8 +57,8 @@ func (c Catalog) Lookup(name string) (Tool, bool) {
 	return Tool{}, false
 }
 
-func (c Catalog) Definitions() []ToolDefinition {
-	definitions := make([]ToolDefinition, 0, len(c))
+func (c Catalog) Definitions() []toolDefinition {
+	definitions := make([]toolDefinition, 0, len(c))
 	for _, tool := range c {
 		definitions = append(definitions, tool.Definition)
 	}
@@ -73,7 +73,7 @@ func (c Catalog) Names() []string {
 	return names
 }
 
-func NewToolDefinition(name, description string, properties map[string]ToolProperty, required []string, mutates bool) ToolDefinition {
+func NewToolDefinition(name, description string, properties map[string]ToolProperty, required []string, mutates bool) toolDefinition {
 	properties = maps.Clone(properties)
 	required = slices.Clone(required)
 	if mutates {
@@ -84,8 +84,8 @@ func NewToolDefinition(name, description string, properties map[string]ToolPrope
 	if required == nil {
 		required = []string{}
 	}
-	return ToolDefinition{Name: name, Description: description,
-		InputSchema: ToolSchema{Type: "object", Properties: properties, Required: required},
+	return toolDefinition{Name: name, Description: description,
+		InputSchema: toolSchema{Type: "object", Properties: properties, Required: required},
 		Annotations: map[string]bool{"readOnlyHint": !mutates, "destructiveHint": mutates, "idempotentHint": true, "openWorldHint": mutates}}
 }
 
@@ -129,7 +129,7 @@ func (c Catalog) Validate() error {
 
 // The bridge grammar uses only closed objects of strings/integers. Domain
 // writers still validate slugs, current question identities and workflow consent.
-func validateToolArguments(tool ToolDefinition, raw json.RawMessage) (map[string]json.RawMessage, error) {
+func validateToolArguments(tool toolDefinition, raw json.RawMessage) (map[string]json.RawMessage, error) {
 	var args map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &args); err != nil || args == nil {
 		return nil, errors.New("conversation tool: arguments must be an object")

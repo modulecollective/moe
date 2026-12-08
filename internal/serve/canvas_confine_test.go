@@ -18,7 +18,7 @@ const outsideMarker = "OUTSIDE-THE-CHECKOUT"
 
 // getWithin serves one GET and fails the test if it has not answered
 // within the guard: a FIFO read without O_NONBLOCK never returns.
-func getWithin(t *testing.T, s *Server, path string) *httptest.ResponseRecorder {
+func getWithin(t *testing.T, s *server, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
@@ -70,7 +70,7 @@ func writeCanvasFile(t *testing.T, name, body string) {
 	}
 }
 
-func checkoutServer(t *testing.T, root string) *Server {
+func checkoutServer(t *testing.T, root string) *server {
 	return newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,

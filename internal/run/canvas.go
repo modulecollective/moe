@@ -46,20 +46,20 @@ func ContentFilePath(projectID, id, docID, name string) string {
 	return filepath.Join(ContentDir(projectID, id, docID), name)
 }
 
-// Canvas is one authored canvas file. Name is the file name inside
+// canvas is one authored canvas file. Name is the file name inside
 // content/ for the directory form and "" for the file form; Path is
 // absolute (or relative to the caller's base, whichever docDir was).
-type Canvas struct {
+type canvas struct {
 	Name string
 	Path string
 }
 
 // DocCanvases lists the canvases of the document directory docDir.
-// File form yields one Canvas with an empty Name; directory form yields
+// File form yields one canvas with an empty Name; directory form yields
 // its direct *.md files sorted by name. A document with neither returns
 // (nil, nil) — the missing state, which callers render however they
 // render a missing canvas. Both present is ErrAmbiguousLayout.
-func DocCanvases(docDir string) ([]Canvas, error) {
+func DocCanvases(docDir string) ([]canvas, error) {
 	file := filepath.Join(docDir, "content.md")
 	dir := filepath.Join(docDir, contentDirName)
 	fileInfo, fileErr := os.Stat(file)
@@ -79,7 +79,7 @@ func DocCanvases(docDir string) ([]Canvas, error) {
 	case hasFile && hasDir:
 		return nil, fmt.Errorf("%s: %w", docDir, ErrAmbiguousLayout)
 	case hasFile:
-		return []Canvas{{Path: file}}, nil
+		return []canvas{{Path: file}}, nil
 	case !hasDir:
 		return nil, nil
 	}
@@ -87,19 +87,19 @@ func DocCanvases(docDir string) ([]Canvas, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []Canvas
+	var out []canvas
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
 			continue
 		}
-		out = append(out, Canvas{Name: e.Name(), Path: filepath.Join(dir, e.Name())})
+		out = append(out, canvas{Name: e.Name(), Path: filepath.Join(dir, e.Name())})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
 // Canvases is DocCanvases for (project, run, doc) under root.
-func Canvases(root, projectID, id, docID string) ([]Canvas, error) {
+func Canvases(root, projectID, id, docID string) ([]canvas, error) {
 	return DocCanvases(filepath.Join(root, DocDir(projectID, id, docID)))
 }
 
@@ -147,11 +147,11 @@ func renderCanvases(doc *os.Root) (string, error) {
 	return b.String(), nil
 }
 
-// CanvasFile is one canvas read through a confined root. Name matches
-// Canvas.Name: "" for the file form, the file name inside content/ for
+// canvasFile is one canvas read through a confined root. Name matches
+// canvas.Name: "" for the file form, the file name inside content/ for
 // the directory form. ModTime comes from the descriptor Body was read
 // from.
-type CanvasFile struct {
+type canvasFile struct {
 	Name    string
 	Body    []byte
 	ModTime time.Time
@@ -160,7 +160,7 @@ type CanvasFile struct {
 // readCanvasFiles is the one layout walker behind every confined canvas
 // read: file form yields one unnamed file, directory form its direct
 // *.md files in name order. Nothing readable wraps fs.ErrNotExist.
-func readCanvasFiles(doc *os.Root) ([]CanvasFile, error) {
+func readCanvasFiles(doc *os.Root) ([]canvasFile, error) {
 	_, fileErr := doc.Lstat("content.md")
 	if fileErr != nil && !errors.Is(fileErr, fs.ErrNotExist) {
 		return nil, fileErr
@@ -180,7 +180,7 @@ func readCanvasFiles(doc *os.Root) ([]CanvasFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		return []CanvasFile{{Body: body, ModTime: info.ModTime()}}, nil
+		return []canvasFile{{Body: body, ModTime: info.ModTime()}}, nil
 	}
 	if content == nil {
 		return nil, fmt.Errorf("%s: no canvas: %w", doc.Name(), fs.ErrNotExist)
@@ -189,7 +189,7 @@ func readCanvasFiles(doc *os.Root) ([]CanvasFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []CanvasFile
+	var out []canvasFile
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasSuffix(name, ".md") {
@@ -199,7 +199,7 @@ func readCanvasFiles(doc *os.Root) ([]CanvasFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, CanvasFile{Name: name, Body: body, ModTime: info.ModTime()})
+		out = append(out, canvasFile{Name: name, Body: body, ModTime: info.ModTime()})
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%s: no canvas: %w", doc.Name(), fs.ErrNotExist)
@@ -246,7 +246,7 @@ func ReadCanvas(root, projectID, id, docID string) (string, error) {
 
 // ReadCanvasFiles reads a document's canvases file by file beneath the
 // selected checkout, with the same confinement as ReadCanvas.
-func ReadCanvasFiles(root, projectID, id, docID string) ([]CanvasFile, error) {
+func ReadCanvasFiles(root, projectID, id, docID string) ([]canvasFile, error) {
 	checkout, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, err

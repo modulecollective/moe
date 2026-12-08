@@ -141,7 +141,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // the backoff ledger and the slot release follow it, and a tick that
 // lands in between is held by the running ride instead of cooling off
 // or retrying.
-func waitForRideSettled(t *testing.T, s *Server) {
+func waitForRideSettled(t *testing.T, s *server) {
 	t.Helper()
 	c, ok := s.children.get(heartbeatChildPrefix + DocketSubject)
 	if !ok {
@@ -446,7 +446,7 @@ func TestHeartbeatSlotHeldRootKeepsItsReason(t *testing.T) {
 
 // tickLines is the text of every tick line /serve's activity list shows,
 // oldest first.
-func tickLines(s *Server) []string {
+func tickLines(s *server) []string {
 	var out []string
 	for _, ev := range s.activity.panel(time.Now()).Events {
 		if ev.Kind == "tick" {
@@ -456,7 +456,7 @@ func tickLines(s *Server) []string {
 	return out
 }
 
-func snapshotProject(t *testing.T, s *Server, id string) ActivityProject {
+func snapshotProject(t *testing.T, s *server, id string) ActivityProject {
 	t.Helper()
 	for _, p := range s.activity.snapshot(time.Now()).Projects {
 		if p.Project == id {

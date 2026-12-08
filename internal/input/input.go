@@ -60,11 +60,11 @@ import (
 const FileName = "inputs.json"
 
 var (
-	// ErrMalformed reports an inputs.json that doesn't satisfy the
+	// errMalformed reports an inputs.json that doesn't satisfy the
 	// invariants below. Read as a refusal, never repaired in place: the
 	// file is machine-written, so a violation is a bug to see, not
 	// noise to route around.
-	ErrMalformed = errors.New("input: malformed inputs.json")
+	errMalformed = errors.New("input: malformed inputs.json")
 	// ErrOpenPing reports an ask on a run that already has one open. One
 	// open ping per run is the whole reason a reply needs no id.
 	ErrOpenPing = errors.New("input: run already has an open ping")
@@ -222,7 +222,7 @@ func Path(projectID, runID string) string {
 // Load reads a run's input history. A run with no record reads as an
 // empty File and no error — the common case, and the one every caller
 // walks past silently. A record that exists but violates the invariants
-// is ErrMalformed: it is machine-written, so a violation is a bug.
+// is errMalformed: it is machine-written, so a violation is a bug.
 func Load(root, projectID, runID string) (File, error) {
 	return loadPath(root, Path(projectID, runID), projectID+"/"+runID)
 }
@@ -253,10 +253,10 @@ func loadCommitted(root, projectID, runID string) (File, error) {
 func parse(body []byte, label string) (File, error) {
 	var f File
 	if err := json.Unmarshal(body, &f); err != nil {
-		return File{}, fmt.Errorf("%w: %s: %v", ErrMalformed, label, err)
+		return File{}, fmt.Errorf("%w: %s: %v", errMalformed, label, err)
 	}
 	if err := f.validate(); err != nil {
-		return File{}, fmt.Errorf("%w: %s: %v", ErrMalformed, label, err)
+		return File{}, fmt.Errorf("%w: %s: %v", errMalformed, label, err)
 	}
 	return f, nil
 }

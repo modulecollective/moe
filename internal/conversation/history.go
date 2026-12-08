@@ -19,7 +19,7 @@ type SearchRequest struct {
 	Text      string `json:"text,omitempty"`
 }
 
-type SearchHit struct {
+type searchHit struct {
 	Reference  Reference `json:"reference"`
 	Sequence   uint64    `json:"sequence"`
 	Kind       string    `json:"kind"`
@@ -29,7 +29,7 @@ type SearchHit struct {
 }
 
 type SearchPage struct {
-	Hits   []SearchHit `json:"hits"`
+	Hits   []searchHit `json:"hits"`
 	Before uint64      `json:"before"` // exclusive cursor for the next older scan
 }
 
@@ -54,7 +54,7 @@ func (s *Store) Search(q SearchRequest) (SearchPage, error) {
 	if q.Before != 0 && q.Before <= uint64(end) {
 		end = int(q.Before - 1)
 	}
-	result := SearchPage{Hits: []SearchHit{}}
+	result := SearchPage{Hits: []searchHit{}}
 	needle := searchText(q.Text)
 	scanned := 0
 	for i := end - 1; i >= 0; i-- {
@@ -95,7 +95,7 @@ func (s *Store) Search(q SearchRequest) (SearchPage, error) {
 				continue
 			}
 			excerpt := utf8Prefix(text, 512)
-			result.Hits = append(result.Hits, SearchHit{Reference: ref, Sequence: e.Sequence, Kind: e.Kind, Excerpt: excerpt, Excerpted: len(excerpt) < len(text), EventCount: len(turn.Events)})
+			result.Hits = append(result.Hits, searchHit{Reference: ref, Sequence: e.Sequence, Kind: e.Kind, Excerpt: excerpt, Excerpted: len(excerpt) < len(text), EventCount: len(turn.Events)})
 			break
 		}
 		if len(result.Hits) >= q.Limit || scanned >= 100 {

@@ -28,7 +28,7 @@ func DefaultDefinition(projectID, name string) (Definition, error) {
 	if err != nil {
 		return d, err
 	}
-	return d, Validate(d)
+	return d, validate(d)
 }
 
 // DefaultUnused requires both paths to be absent now and throughout

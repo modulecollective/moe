@@ -122,7 +122,7 @@ func diffImage(base, query string, f *rundiff.File) *diffImageVM {
 // a picture file in that diff is served, typed by its path, so the route
 // reads nothing else in the repository. A blob id names its bytes, so a
 // browser may keep it.
-func (s *Server) handleDiffBlob(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleDiffBlob(w http.ResponseWriter, r *http.Request) {
 	projectID, slug, id := r.PathValue("project"), r.PathValue("slug"), r.PathValue("id")
 	if s.opts.RunSource == nil {
 		http.NotFound(w, r)
@@ -215,7 +215,7 @@ const notAvailable = "The diff is not available: this run shipped before MoE kep
 // commit is; else the source tree as it stands; else, once the tree is
 // gone or its branch has merged, base..final from the run's pins. On the
 // stage that ships it, for a merged run: the range the merge shipped.
-func (s *Server) showDiff(md *run.Metadata, src rundiff.Source, stage, at string) (diffShown, error) {
+func (s *server) showDiff(md *run.Metadata, src rundiff.Source, stage, at string) (diffShown, error) {
 	key := md.Project + "/" + md.ID
 	switch {
 	case stage != "" && stage == s.diffStage(md.Project, md.ID):
@@ -258,7 +258,7 @@ func (s *Server) showDiff(md *run.Metadata, src rundiff.Source, stage, at string
 // against head, read from the canonical repository's pin, or from the
 // source tree when the pin is missing and the tree still has it. head
 // must be one some code comment of the run records.
-func (s *Server) showReviewed(md *run.Metadata, src rundiff.Source, head string) (diffShown, error) {
+func (s *server) showReviewed(md *run.Metadata, src rundiff.Source, head string) (diffShown, error) {
 	f, err := input.Load(s.opts.Root, md.Project, md.ID)
 	if err != nil {
 		return diffShown{}, err
@@ -288,7 +288,7 @@ func (s *Server) showReviewed(md *run.Metadata, src rundiff.Source, head string)
 // showShipped is the range a merged run shipped, read from the canonical
 // repository: the merged commit the journal records against the run's
 // final and base pins (rundiff.ShippedRange).
-func (s *Server) showShipped(md *run.Metadata, src rundiff.Source) (diffShown, error) {
+func (s *server) showShipped(md *run.Metadata, src rundiff.Source) (diffShown, error) {
 	key := md.Project + "/" + md.ID
 	var merged, prURL string
 	if idx, err := run.BuildJournalIndex(s.opts.Root); err == nil {
@@ -487,7 +487,7 @@ func (t *stageTabsVM) withStageCount(c *commentsVM) {
 }
 
 // diffStage is Options.DiffStage, nil-safe.
-func (s *Server) diffStage(projectID, slug string) string {
+func (s *server) diffStage(projectID, slug string) string {
 	if s.opts.DiffStage == nil || s.opts.RunSource == nil {
 		return ""
 	}
@@ -495,7 +495,7 @@ func (s *Server) diffStage(projectID, slug string) string {
 }
 
 // shippedStage is Options.ShippedStage, nil-safe.
-func (s *Server) shippedStage(projectID, slug string) string {
+func (s *server) shippedStage(projectID, slug string) string {
 	if s.opts.ShippedStage == nil || s.opts.RunSource == nil {
 		return ""
 	}
@@ -505,7 +505,7 @@ func (s *Server) shippedStage(projectID, slug string) string {
 // hasDiffTab reports whether stage's page carries a Diff tab: the stage
 // that writes the run's code always, the stage that ships it once the
 // run has merged.
-func (s *Server) hasDiffTab(projectID, slug, stage string) bool {
+func (s *server) hasDiffTab(projectID, slug, stage string) bool {
 	if stage == "" {
 		return false
 	}
@@ -520,7 +520,7 @@ func (s *Server) hasDiffTab(projectID, slug, stage string) bool {
 }
 
 // diffURL is the run's Diff page, empty when its workflow has none.
-func (s *Server) diffURL(projectID, slug string) string {
+func (s *server) diffURL(projectID, slug string) string {
 	return stageDiffURL(projectID, slug, s.diffStage(projectID, slug))
 }
 
@@ -539,7 +539,7 @@ const diffTab = "/diff"
 // canvas file shown, empty for a file-form canvas, or diffTab. names are
 // the stage's canvas files (nil for file form). Every stage has one, even
 // with a single view, so every stage page reads the same way.
-func (s *Server) stageTabs(projectID, slug, stage, current string, names []string) *stageTabsVM {
+func (s *server) stageTabs(projectID, slug, stage, current string, names []string) *stageTabsVM {
 	canvas := "/run/" + projectID + "/" + slug + "/canvas/" + stage
 	tabs := &stageTabsVM{CanvasURL: canvas}
 	for _, name := range names {
@@ -558,7 +558,7 @@ func (s *Server) stageTabs(projectID, slug, stage, current string, names []strin
 
 // countTabComments counts each tab's comments: a canvas file's by its
 // stage and file, the Diff tab's every code comment.
-func (s *Server) countTabComments(tabs *stageTabsVM, projectID, slug, stage string) {
+func (s *server) countTabComments(tabs *stageTabsVM, projectID, slug, stage string) {
 	f, err := input.Load(s.opts.Root, projectID, slug)
 	if err != nil {
 		return
@@ -592,7 +592,7 @@ func (s *Server) countTabComments(tabs *stageTabsVM, projectID, slug, stage stri
 // ?full=<path> (repeatable) shows a file whole; ?view=inline|split
 // overrides the cookie, which the page's script uses below the width two
 // columns fit; ?at=<head> shows the diff a code comment was made on.
-func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	projectID, slug := r.PathValue("project"), r.PathValue("slug")
 	if s.opts.RunSource == nil {
 		http.Error(w, "diff not configured (Options.RunSource is nil)", http.StatusInternalServerError)
@@ -990,7 +990,7 @@ func noTreeReason(md *run.Metadata, src rundiff.Source, err error) string {
 }
 
 // runPRURL is the run's PR as the journal records it, empty when none.
-func (s *Server) runPRURL(projectID, slug string) string {
+func (s *server) runPRURL(projectID, slug string) string {
 	idx, err := run.BuildJournalIndex(s.opts.Root)
 	if err != nil {
 		return ""
@@ -1036,7 +1036,7 @@ type diffCardVM struct {
 // kept, or the run has any code comment, and carries the code comment
 // counts; the shipping stage's is shown for what shipped, or for a merge
 // not fetched yet, and carries none: only build's Diff lists comments.
-func (s *Server) diffCard(projectID, slug, stage string) *diffCardVM {
+func (s *server) diffCard(projectID, slug, stage string) *diffCardVM {
 	if s.opts.RunSource == nil || !s.hasDiffTab(projectID, slug, stage) {
 		return nil
 	}
