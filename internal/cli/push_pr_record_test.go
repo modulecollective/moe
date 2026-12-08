@@ -181,6 +181,8 @@ func TestPushResumesPRRecordBeforeSynthesisOrGitHub(t *testing.T) {
 	}
 	lift()
 	f.writeTestGate(malformedNoShipGate)
+	synthesisPin := pushSynthesisPath(f.root, f.reloadRun())
+	gittest.WriteFile(t, synthesisPin, "unreadable synthesis authority\n")
 	defer withRideMode(rideNone)()
 	synthBefore := *f.synthCalls
 	ghBefore := f.ghCalls(t)
@@ -201,6 +203,9 @@ func TestPushResumesPRRecordBeforeSynthesisOrGitHub(t *testing.T) {
 	}
 	if prPendingExists(f.pushFixture) {
 		t.Fatalf("%s should be removed after recovery", prRecordPendingName)
+	}
+	if got, err := os.ReadFile(synthesisPin); err != nil || string(got) != "unreadable synthesis authority\n" {
+		t.Fatalf("PR record recovery touched synthesis pin: %q, %v", got, err)
 	}
 	if got := push.TrailerValue(f.root, f.projectID, f.runID, "MoE-PR"); got != f.url {
 		t.Fatalf("MoE-PR after recovery: want %q, got %q", f.url, got)

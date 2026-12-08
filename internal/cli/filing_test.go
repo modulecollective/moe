@@ -956,19 +956,21 @@ func TestTimedOutTurnStillCommitsFilings(t *testing.T) {
 // teaches filing like every stage's, so its run opens and its lore
 // lands.
 func TestPushSynthesisCommitsFilings(t *testing.T) {
-	root, md := filingDesignFixture(t)
+	f := newPinnedPushFixture(t)
+	root := f.root
 	filingFake(t, `
+printf '# Push\n\n## PR body\n\nFile findings from synthesis.\n' > "$canvas"
 d="$root/projects/tele/runs/from-push/documents/design"
 mkdir -p "$d"
 printf '# From push\n\nSeen while shipping.\n' > "$d/content.md"
 mkdir -p "$root/lore"
 printf -- '---\ntitle: P\napplies-when: p\n---\n\n# P\n\nB.\n' > "$root/lore/push-fact.md"
 `, "")
-	var out, errb bytes.Buffer
-	if code := runPushSynthesisSession(md.Project, md.ID, &out, &errb); code != 0 {
-		t.Fatalf("synthesis exit %d:\n%s%s", code, out.String(), errb.String())
+	out, errb, code := f.runInRoot("--no-cooldown", "sdlc", "push", "--pr", f.projectID+"/"+f.runID)
+	if code != 0 {
+		t.Fatalf("synthesis exit %d:\n%s%s", code, out, errb)
 	}
-	assertFilingOpened(t, root, "tele", "from-push", "tele/design-gate", "content.md")
+	assertFilingOpened(t, root, "tele", "from-push", "tele/fix-it", "content.md")
 	if got := gittest.Output(t, root, "ls-files", "lore/push-fact.md"); got != "lore/push-fact.md" {
 		t.Fatalf("push synthesis did not commit its lore entry: %q", got)
 	}

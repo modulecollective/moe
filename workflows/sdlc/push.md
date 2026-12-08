@@ -40,6 +40,4 @@ they agree)
   behavior that doesn't match the design), with the prior stage that
   needs reopening. Empty when they agree.
 
-The PR carries the branch already on the remote. Keep the project clone
-unchanged during synthesis. A commit made in the clone now would stay
-local for this shipment. Record bugs you find under `Conflicts surfaced`.
+Record bugs you find under `Conflicts surfaced`.

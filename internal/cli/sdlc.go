@@ -691,7 +691,7 @@ func requireDesignCanvas(projectID, runID string) error {
 }
 
 // checkSandboxBoundary refuses to close a stage that sets
-// EnforceSandboxBoundary (design) when the project sandbox has
+// EnforceSandboxBoundary when the project sandbox has
 // moved past the snapshot taken
 // at stage open. stageDoc is the stage's doc name (e.g. "design",
 // "frame"), used to attribute the refusal. Two failure modes; either
@@ -727,7 +727,7 @@ func checkSandboxBoundary(clonePath, entryHEAD, stageDoc string) error {
 	if entryHEAD != "" && currentHEAD != entryHEAD {
 		return fmt.Errorf(
 			"sandbox HEAD advanced during %s (was %s, now %s); %s must not commit to the project repo — reset the sandbox and re-run",
-			stageDoc, git.ShortSHA(entryHEAD), git.ShortSHA(currentHEAD), stageDoc)
+			stageDoc, entryHEAD, currentHEAD, stageDoc)
 	}
 	entries, err := git.Status(clonePath)
 	if err != nil {

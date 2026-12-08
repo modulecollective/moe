@@ -96,6 +96,9 @@ type stageSessionOpts struct {
 	// empty entryHEAD as "skip the HEAD comparison"). No-op without
 	// EnforceSandboxBoundary.
 	BoundaryAllowsCommits bool
+	// PR synthesis inspects the published checkout without attaching or
+	// freshening its branch. Child turns inherit the same publication pin.
+	pushSynthesis *pushSynthesisPin
 	// InitialPrompt is auto-sent as the session's first user message
 	// — typically a "greet the operator and ask what they want"
 	// kickoff. Empty drops the auto-send and lands the operator in a
@@ -575,7 +578,7 @@ func (s *stageSession) enter(freshOwner bool) int {
 	return 0
 }
 
-func (s *stageSession) prepareWorkspace() error {
+func (s *stageSession) prepareWorkspace(fresh *run.Metadata) error {
 	// Source workspace — still keyed off the canonical bureaucracy
 	// root so per-run sandbox persistence works across turns.
 	// NeedsSandbox opts source-reading stages into a clone, positioned
@@ -589,7 +592,15 @@ func (s *stageSession) prepareWorkspace() error {
 		if _, err := os.Stat(filepath.Join(s.root, project.SubmoduleDir(s.md.Project))); err != nil {
 			return fmt.Errorf("project %q has no submodule on disk; cannot run %q without code to edit", s.md.Project, s.docID)
 		}
-		clonePath, err := attachRunWorkspace(heldRun(s.root, s.md.Project, s.md.ID), s.md, branchPrefix+s.md.ID)
+		md := s.md
+		var clonePath string
+		var err error
+		if pin := s.opts.pushSynthesis; pin != nil {
+			md = fresh
+			clonePath, err = pin.prepareWorkspace(s.root, md)
+		} else {
+			clonePath, err = attachRunWorkspace(heldRun(s.root, md.Project, md.ID), md, branchPrefix+md.ID)
+		}
 		if err != nil {
 			return err
 		}
@@ -603,12 +614,12 @@ func (s *stageSession) prepareWorkspace() error {
 		// when one has vanished. Projects with no dev-env.d/
 		// directory get an empty env (the single-driver default) —
 		// no warning, no refusal.
-		env, err := setupRunEnvironment(heldRun(s.root, s.md.Project, s.md.ID), s.clonePath, s.md, s.stdout, s.stderr)
+		env, err := setupRunEnvironment(heldRun(s.root, md.Project, md.ID), s.clonePath, md, s.stdout, s.stderr)
 		if err != nil {
 			return fmt.Errorf("dev-env: %w", err)
 		}
 		s.devEnv = env
-		if s.opts.EnforceSandboxBoundary {
+		if s.opts.EnforceSandboxBoundary && s.opts.pushSynthesis == nil {
 			s.sandboxBoundaryClone = s.clonePath
 			// Snapshot post-dev-env so the boundary check
 			// tolerates dev-env hooks that may legitimately touch
@@ -720,6 +731,11 @@ func (s *stageSession) buildSpec(workRoot string) (stageTurnSpec, error) {
 	fresh, err := run.Load(workRoot, md.Project, md.ID)
 	if err != nil {
 		return stageTurnSpec{}, err
+	}
+	if pin := s.opts.pushSynthesis; pin != nil {
+		if _, err := pin.check(s.root, fresh); err != nil {
+			return stageTurnSpec{}, err
+		}
 	}
 	*md = *fresh
 	doc, mutated, err := run.EnsureDocument(workRoot, md, s.docID)
@@ -1048,7 +1064,7 @@ func (s *stageSession) admit(sess *session.Session) int {
 		s.agentName, s.opts.Model, err = s.resolveSelection(sess.WorktreePath, fresh)
 	}
 	if err == nil {
-		err = s.prepareWorkspace()
+		err = s.prepareWorkspace(fresh)
 	}
 	if err != nil {
 		// A setup failure, not a quota refusal: keep exit 1 so a
@@ -1091,7 +1107,7 @@ func (s *stageSession) admit(sess *session.Session) int {
 			oldEnv := s.devEnv
 			name, model, err := s.resolveSelection(sess.WorktreePath, fresh)
 			if err == nil {
-				err = s.prepareWorkspace()
+				err = s.prepareWorkspace(fresh)
 			}
 			g.refreshChanged = !maps.Equal(oldEnv, s.devEnv)
 			return name, model, err
@@ -1175,7 +1191,12 @@ func (s *stageSession) settle(code int) int {
 	// barfing design stage doesn't drag downstream stages forward
 	// against a dirty sandbox. The check is best-effort wrt recovery:
 	// the operator resets the sandbox clone and re-runs design.
-	if opts.EnforceSandboxBoundary && s.sandboxBoundaryClone != "" {
+	if pin := opts.pushSynthesis; pin != nil {
+		if _, err := pin.check(root, md); err != nil {
+			moePrintf(stderr, "%v\n", err)
+			return 1
+		}
+	} else if opts.EnforceSandboxBoundary && s.sandboxBoundaryClone != "" {
 		if err := checkSandboxBoundary(s.sandboxBoundaryClone, s.sandboxBoundaryEntryHEAD, docID); err != nil {
 			moePrintf(stderr, "%s: %v\n", docID, err)
 			return 1

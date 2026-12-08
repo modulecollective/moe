@@ -39,6 +39,13 @@ type pushFixture struct {
 
 func newPushFixture(t *testing.T) *pushFixture {
 	t.Helper()
+	f := newPushFixtureWithRealSynthesis(t)
+	stubSynthesisWritesCanvas(t, f.root, f.projectID, f.runID, "# Push\n\n## PR body\n\nSynthesized body for review.\n\n## Ship readiness\n\nGreen.\n\n## Conflicts surfaced\n\n")
+	return f
+}
+
+func newPushFixtureWithRealSynthesis(t *testing.T) *pushFixture {
+	t.Helper()
 	// Push's merge path now pops $EDITOR on followups.md before
 	// harvest (matching close — both are operator-initiated termination
 	// decisions). Stub it to a no-op binary so the harvest pre-flight
@@ -107,8 +114,6 @@ func newPushFixture(t *testing.T) *pushFixture {
 	gittest.Run(t, clonePath, "add", "feature.txt")
 	gittest.Run(t, clonePath, "commit", "-m", "add feature")
 	tipSHA := gittest.HeadSHA(t, clonePath)
-
-	stubSynthesisWritesCanvas(t, root, projectID, runID, "# Push\n\n## PR body\n\nSynthesized body for review.\n\n## Ship readiness\n\nGreen.\n\n## Conflicts surfaced\n\n")
 
 	// Lock the invariant: a stray file here turns into "working tree has
 	// uncommitted changes" from run.New far downstream, which reads like
@@ -1328,7 +1333,7 @@ func TestRunPushSynthesisSessionLeavesModelToAgentDefault(t *testing.T) {
 	}
 	t.Cleanup(func() { runStageSession = prev })
 
-	if code := runPushSynthesisSession("tele", "fix-it", io.Discard, io.Discard); code != 0 {
+	if code := runPushSynthesisSession("tele", "fix-it", pushSynthesisPin{}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("synthesis session exit=%d, want 0", code)
 	}
 	if captured.Model != "" {
@@ -2050,7 +2055,8 @@ func TestPushSynthesisDispatchesHeadlessStage(t *testing.T) {
 	t.Cleanup(func() { runStageSession = prev })
 
 	var stdout, stderr bytes.Buffer
-	if code := runPushSynthesisSession("tele", "fix-it", &stdout, &stderr); code != 0 {
+	pin := pushSynthesisPin{head: "pinned", workspace: "/published"}
+	if code := runPushSynthesisSession("tele", "fix-it", pin, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	if capturedDoc != "push" {
@@ -2061,6 +2067,10 @@ func TestPushSynthesisDispatchesHeadlessStage(t *testing.T) {
 	}
 	if !capturedOpts.NeedsSandbox {
 		t.Errorf("NeedsSandbox: want true (synthesis runs in the run sandbox)")
+	}
+	if !capturedOpts.EnforceSandboxBoundary || capturedOpts.BoundaryAllowsCommits ||
+		capturedOpts.pushSynthesis == nil || *capturedOpts.pushSynthesis != pin {
+		t.Errorf("synthesis did not receive strict boundary and pin: %+v", capturedOpts)
 	}
 	if !capturedOpts.SkipNextStage {
 		t.Errorf("SkipNextStage: want true (synthesis sits inside a larger flow)")

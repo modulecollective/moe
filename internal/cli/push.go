@@ -129,23 +129,6 @@ const pushCanvasSkeleton = `# Push
 (agent fills: disagreements among the build and review canvases; empty if they agree)
 `
 
-// runPushSynthesisSession opens the push stage session that curates
-// the build and review canvases into push/content.md. It runs
-// headless because PR creation needs body text synchronously; the
-// fast-forward merge path writes a mechanical note instead. SkipNextStage suppresses the post-session chain prompt —
-// synthesis sits inside the push action, which owns its own routing.
-func runPushSynthesisSession(projectID, runID string, stdout, stderr io.Writer) int {
-	opts := stageSessionOpts{
-		ValidateEntry:   sdlcSessionEntry,
-		NeedsSandbox:    true,
-		Headless:        true,
-		SkipNextStage:   true,
-		CanvasSkeleton:  pushCanvasSkeleton,
-		ExtraStagePaths: stageCommitPathsPresent,
-	}
-	return runStageSession(projectID, runID, "push", opts, stdout, stderr)
-}
-
 // runPushTyped ships the sandbox branch by one of two routes, chosen
 // by `--pr` / `--merge` or, with neither, by the project's ship setting
 // (`moe project ship`: merge for new registrations, pr if absent).
@@ -296,6 +279,10 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 	}
 	if code := controlCheckpoint(root, md, "push", stderr); code != 0 {
 		return code, nil
+	}
+	if err := clearPendingPushSynthesis(root, md); err != nil {
+		moePrintf(stderr, "%v\n", err)
+		return 1, nil
 	}
 
 	pj, err := project.Load(root, md.Project)
@@ -531,7 +518,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			// The PR route never ff-pushes, so there's no advance race
 			// and no retry — this returns out of the loop on the first
 			// pass.
-			if code := runPushSynthesisSession(md.Project, md.ID, stdout, stderr); code != 0 {
+			if code := synthesizePublishedPR(root, md, clonePath, shipped, stdout, stderr); code != 0 {
 				return code, nil
 			}
 			return openPRPath(ctx, root, md, pj, branch, shipped, opts.RepairPR, stdout, stderr), nil

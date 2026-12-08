@@ -999,6 +999,21 @@ flips to merged or closed. A run's first unflagged ship — bare `moe sdlc push`
 repair on a pushed run with a recorded PR ships only to that PR; see
 [Cascades](#cascades-the-bang-vocabulary).
 
+On the PR route, MoE publishes the reviewed branch before it runs the push
+canvas turn. Synthesis refreshes the canvas on each push. A new PR takes its
+description from the canvas, and an existing PR keeps its description. The
+workspace must stay on the run branch at the published commit with a clean
+tracked index and working tree. If that check fails, MoE keeps the canvas and
+the local work and refuses to open or record the PR. The reviewed commit is
+already on the remote branch.
+
+The refusal names the workspace, run branch and full published commit. Use
+`git status --short --branch` in that workspace and inspect the commits between
+the published commit and the local run branch. Save useful work separately,
+then restore the run branch, checkout and tracked files to the published
+commit. Run `moe sdlc push --pr <project>/<run>` to retry. Bring any saved
+changes through build and review for a later push.
+
 Headless ships give each run-clone fetch, branch lookup, and push one minute
 and disable Git's terminal prompts and askpass. Ctrl-C, SIGTERM, or a terminal
 hangup cancels the active transfer before the run lock is released. A timeout
