@@ -333,10 +333,7 @@ func newRowBuckets(now time.Time, rows []dash.Row, topCap int) rowBuckets {
 // load — no polling, no fragment fetch. Reload is the phone gesture, and
 // page weight is a first-class constraint on this board.
 //
-// The whole panel is the /serve page. The boards spend only Cluster on
-// it, in the serve line — status is ambient, a day's trace is not, and
-// putting the trace on every dash load was the same noise the CLI's
-// standalone status line was.
+// The whole panel is the /serve page.
 type servePanelVM struct {
 	Pause pauseVM
 	// Armed distinguishes a serve that may ride the docket from one that
@@ -355,11 +352,9 @@ type servePanelVM struct {
 	NextRide string
 	// Failing counts the project rows whose last sweep failed.
 	Failing int
-	// Cluster is the serve status the board's serve line leads with — the same
-	// line, byte for byte, that chat's board context carries.
-	Cluster string
-	// Push is the drain to origin: the item that rides the cluster, and
-	// the row the panel spends when the push is being refused. Item is
+	// Push is the drain to origin: the item the serve status line
+	// carries, and the row the panel spends when the push is being
+	// refused. Item is
 	// empty when there is nothing to say; State is empty when the drain
 	// has earned no row, which is every state but a live failure.
 	Push servePushVM
@@ -488,8 +483,8 @@ func (a *activity) panel(now time.Time) servePanelVM {
 		if line.Failed {
 			failing++
 		}
-		// Counted before the collapse, so the cluster's failing count is
-		// exactly the rows below it — a quiet line is never Failed, but
+		// Counted before the collapse, so the failing count is exactly
+		// the rows below it — a quiet line is never Failed, but
 		// tying the two to the same predicate is what keeps that true.
 		if line.State == serveStateQuiet {
 			vm.QuietCount++
@@ -498,31 +493,17 @@ func (a *activity) panel(now time.Time) servePanelVM {
 		vm.Projects = append(vm.Projects, line)
 	}
 	vm.Failing = failing
-	vm.Cluster = dash.ServeCluster(vm.Armed, vm.Up, vm.Host, vm.NextRide,
-		failing)
 	// Git's current queue outranks historical push outcomes, including a
 	// manual sync that recovers while serve still records a failure.
 	ahead, _ := sync.Unpushed(a.root)
-	// The sweep pause, then the Git pause, then origin: the order the CLI
-	// banner's tail carries (bannerCluster), so the two stay one string.
 	// A plain file read, no repo lock.
 	vm.Pause = pauseView(a.root)
-	if vm.Pause.Error != "" {
-		vm.Cluster += " · docket ride pause unavailable"
-	} else if vm.Pause.Active {
-		vm.Cluster += " · " + vm.Pause.Summary
-	}
-	// Read from git at render, like the ahead count, and before it on the
-	// line: the pause explains why the queue reads as it does. A probe that
-	// can't answer costs the item, not the page.
+	// Read from git at render, like the ahead count. A probe that can't
+	// answer costs the item, not the page.
 	if p, _ := git.PausedOperation(a.root); p != nil {
 		vm.GitPaused = gitPausedVM{Item: p.Summary(), Recovery: p.Recovery()}
-		vm.Cluster += " · " + vm.GitPaused.Item
 	}
 	vm.Push.Item = dash.PushItem(now, true, ahead, a.pushFailSince)
-	if vm.Push.Item != "" {
-		vm.Cluster += " · " + vm.Push.Item
-	}
 	// A row only when it's wrong — the same rule the projects follow. A
 	// healthy drain has already said everything it has to say in the item.
 	if ahead > 0 && !a.pushFailSince.IsZero() {
@@ -655,7 +636,6 @@ type dashVM struct {
 	rowBuckets
 	// Docket is the board's Docket section; nil when serve has no docket.
 	Docket         *docketSectionVM
-	Serve          servePanelVM
 	ProjectCount   int
 	ActiveProjects int
 }

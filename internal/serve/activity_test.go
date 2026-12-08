@@ -642,25 +642,21 @@ func TestCleanTailKeepsOnlyTheNewestLines(t *testing.T) {
 	}
 }
 
-// TestActivityPanelClusterMatchesTheCLIBanner is the cross-surface pin.
-// The web header and the CLI banner are contractually the same line —
-// both route through dash.ServeCluster, and this golden plus internal/
-// cli's TestDashBannerCarriesAnArmedServe are what say so. Change one
-// and the other fails.
-func TestActivityPanelClusterMatchesTheCLIBanner(t *testing.T) {
+// TestActivityPanelStatusFacts pins the facts the serve status line
+// renders: armed, uptime and the next ride.
+func TestActivityPanelStatusFacts(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now.Add(-3*24*time.Hour-2*time.Hour), true)
 	// A tick 2m back puts the next one 3m out on the 5m cadence.
 	a.recordTick(now.Add(-2*time.Minute), nil)
-	if got, want := a.panel(now).Cluster, "serve armed · up 3d 2h · next 3m"; got != want {
-		t.Errorf("panel cluster = %q, want %q", got, want)
+	if p := a.panel(now); !p.Armed || p.Up != "3d 2h" || p.NextRide != "3m" {
+		t.Errorf("panel = armed %v, up %q, next %q; want armed, 3d 2h, 3m", p.Armed, p.Up, p.NextRide)
 	}
 }
 
-// TestActivityPanelClusterCountsFailingProjects: the earned fourth fact.
-// It is what keeps "a sweep is failing" on a board glance now that the
-// panel itself lives on /serve.
-func TestActivityPanelClusterCountsFailingProjects(t *testing.T) {
+// TestActivityPanelCountsFailingProjects: it is what keeps "a sweep is
+// failing" on a board glance now that the panel itself lives on /serve.
+func TestActivityPanelCountsFailingProjects(t *testing.T) {
 	now := time.Now()
 	a := testActivity(t, now, true)
 	a.recordTick(now, []HeartbeatDecision{
@@ -671,12 +667,12 @@ func TestActivityPanelClusterCountsFailingProjects(t *testing.T) {
 	a.recordRideEnd("alpha", now, false /*failed*/, 1, 1)
 	a.recordRideEnd("beta", now, true /*clean*/, 0, 0)
 
-	if got := a.panel(now).Cluster; !strings.HasSuffix(got, " · 1 failing") {
-		t.Errorf("panel cluster = %q, want a failing count of 1", got)
+	if got := a.panel(now).Failing; got != 1 {
+		t.Errorf("panel failing = %d, want 1", got)
 	}
 	a.recordRideEnd("alpha", now, true /*clean*/, 0, 0)
-	if got := a.panel(now).Cluster; strings.Contains(got, "failing") {
-		t.Errorf("panel cluster = %q, want nothing spent on failures at zero", got)
+	if got := serveExceptions(a.panel(now)); slices.ContainsFunc(got, func(e string) bool { return strings.Contains(e, "failing") }) {
+		t.Errorf("exceptions = %q, want nothing spent on failures at zero", got)
 	}
 }
 
@@ -695,17 +691,17 @@ func TestSnapshotStampsThePidNamespace(t *testing.T) {
 	}
 }
 
-// TestActivityHostRidesTheCluster: the host token sits after uptime on
-// the web header, the same slot the CLI banner gives it, and the reason
-// an unusable Rex can't be driven survives the trip through the state
-// file. A file written before the field reads back with none.
-func TestActivityHostRidesTheCluster(t *testing.T) {
+// TestActivityPanelCarriesTheHost: the panel carries the host token the
+// serve status line renders, and the reason an unusable Rex can't be
+// driven survives the trip through the state file. A file written before
+// the field reads back with none.
+func TestActivityPanelCarriesTheHost(t *testing.T) {
 	root := t.TempDir()
 	now := time.Now()
 	a := testActivity(t, now.Add(-4*time.Minute), true)
 	a.setHost("rex unusable", "rex API revision 7 is older than 8")
-	if got := a.panel(now).Cluster; !strings.HasPrefix(got, "serve armed · up 4m · rex unusable · next ") {
-		t.Errorf("panel cluster = %q, want the host after uptime", got)
+	if p := a.panel(now); p.Host != "rex unusable" || p.Up != "4m" {
+		t.Errorf("panel host %q, up %q; want rex unusable, 4m", p.Host, p.Up)
 	}
 	if err := writeSnapshot(root, a.snapshot(now)); err != nil {
 		t.Fatal(err)

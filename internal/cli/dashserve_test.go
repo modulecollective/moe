@@ -71,11 +71,6 @@ func TestDashSaysNothingWithoutAServe(t *testing.T) {
 // TestDashBannerCarriesAnArmedServe: the operator's three facts — may it
 // pulse, how long has it been up, when does the next tick land — ride the
 // banner's tail instead of a line of their own.
-//
-// The exact string is pinned because the web header renders the identical
-// cluster (internal/serve's TestActivityPanelClusterMatchesTheCLIBanner
-// holds the other half). Both sides route through dash.ServeCluster, and
-// these two goldens are what say so.
 func TestDashBannerCarriesAnArmedServe(t *testing.T) {
 	root := t.TempDir()
 	now := time.Now()

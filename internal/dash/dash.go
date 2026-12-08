@@ -769,22 +769,17 @@ func HumanDuration(d time.Duration) string {
 	}
 }
 
-// ServeCluster spells the live serve status both dashes carry —
-// the CLI banner's tail and the web header's link — as one dotted
-// cluster:
+// ServeCluster spells the live serve status the CLI banner's tail
+// carries as one dotted cluster:
 //
 //	serve armed · up 4m · rex · next 15m · 1 failing
 //	serve armed · up 4m · local pty · next 15m
 //	serve unarmed · up 4m
 //
-// The two surfaces are contractually the same line, so the text is
-// built once here rather than twice in a printf and a template. next
-// is empty for a serve with no tick scheduled (an unarmed one never
-// has); failing is dropped at zero, so a healthy board spends nothing
-// on it. host is where jobs run ("rex", "local pty", "rex unusable"),
-// empty on an unarmed serve, which runs none. The CLI's dead-serve
-// state has no web counterpart (a dead serve serves no pages) and stays
-// in the CLI.
+// next is empty for a serve with no tick scheduled (an unarmed one never
+// has); failing is dropped at zero, so a healthy board spends nothing on
+// it. host is where jobs run ("rex", "local pty", "rex unusable"), empty
+// on an unarmed serve, which runs none.
 func ServeCluster(armed bool, up, host, next string, failing int) string {
 	cluster := "serve unarmed · up " + up
 	if armed {

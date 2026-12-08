@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -263,10 +264,10 @@ func gitPanelServer(t *testing.T) *Server {
 // A landed push is historical evidence, not routine dashboard chatter.
 func TestServePanelQuietAfterPush(t *testing.T) {
 	s := panelServer(t)
-	before := s.activity.panel(time.Now()).Cluster
+	before := serveExceptions(s.activity.panel(time.Now()))
 	s.activity.recordPush(time.Now(), 2)
-	if got := s.activity.panel(time.Now()).Cluster; got != before {
-		t.Errorf("push changed cluster: %q -> %q", before, got)
+	if got := serveExceptions(s.activity.panel(time.Now())); !slices.Equal(got, before) {
+		t.Errorf("push changed the exceptions: %q -> %q", before, got)
 	}
 	for _, path := range []string{"/", "/serve"} {
 		if strings.Contains(getBody(t, s, path), "pushed just now") {
@@ -293,8 +294,8 @@ func TestServePanelSpendsARowOnARefusedPush(t *testing.T) {
 		// would render as "3m" often enough to flake.
 		now.Add(4*time.Minute+time.Second))
 
-	if got := s.activity.panel(now).Cluster; !strings.HasSuffix(got, " · push failing 12m · 1 unpushed") {
-		t.Errorf("cluster = %q, want it to end with the refused push", got)
+	if got := strings.Join(serveExceptions(s.activity.panel(now)), " · "); !strings.HasSuffix(got, "push failing 12m · 1 unpushed") {
+		t.Errorf("exceptions = %q, want them to end with the refused push", got)
 	}
 	body := getBody(t, s, "/serve")
 	for _, want := range []string{
@@ -327,9 +328,8 @@ func TestServePanelShowsAPausedOperation(t *testing.T) {
 		},
 	})
 
-	cluster := s.activity.panel(time.Now()).Cluster
-	if !strings.HasSuffix(cluster, " · merge paused · 1 unpushed") {
-		t.Errorf("cluster = %q, want it to end with the pause then the queue", cluster)
+	if got := strings.Join(serveExceptions(s.activity.panel(time.Now())), " · "); !strings.HasSuffix(got, "merge paused · 1 unpushed") {
+		t.Errorf("exceptions = %q, want them to end with the pause then the queue", got)
 	}
 	if nav := htmlSection(t, getBody(t, s, "/"), `id="nav-status" data-live>`, "</div>"); !strings.Contains(nav, "Merge paused · 1 unpushed") {
 		t.Errorf("nav status did not carry the pause then the queue:\n%s", nav)
@@ -344,8 +344,8 @@ func TestServePanelShowsAPausedOperation(t *testing.T) {
 	}
 
 	gittest.Run(t, root, "merge", "--abort")
-	if got := s.activity.panel(time.Now()).Cluster; strings.Contains(got, "paused") {
-		t.Errorf("cluster = %q after --abort", got)
+	if got := serveExceptions(s.activity.panel(time.Now())); slices.ContainsFunc(got, func(e string) bool { return strings.Contains(e, "paused") }) {
+		t.Errorf("exceptions = %q after --abort", got)
 	}
 	for _, path := range []string{"/", "/serve"} {
 		if strings.Contains(getBody(t, s, path), "merge paused") {
