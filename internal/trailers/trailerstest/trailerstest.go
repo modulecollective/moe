@@ -50,15 +50,15 @@ func CommitTrailer(t *testing.T, root, subject, trailers string, when time.Time)
 	gittest.RunWithEnv(t, root, env, "commit", "--allow-empty", "-m", subject+"\n\n"+trailers+"\n")
 }
 
-// JunkSubject is the headline the fixtures below give the moe-written
+// junkSubject is the headline the fixtures below give the moe-written
 // commits they stand for. moe reads commits through their trailers
 // only, so a meaningless headline is what proves a reader under test
 // never parses one: a reader that did would miss every fixture.
-const JunkSubject = "x"
+const junkSubject = "x"
 
 // CommitWorkTurnAt records a work-turn commit with the trailers
 // commitTurn writes in production (Run/Project/Workflow/Document/Kind),
-// dated to when, under JunkSubject. Returns HEAD's SHA so the caller can
+// dated to when, under junkSubject. Returns HEAD's SHA so the caller can
 // assert it appears in the banner / log output it is exercising.
 func CommitWorkTurnAt(t *testing.T, root, projectID, runID, workflow, docID string, when time.Time) string {
 	t.Helper()
@@ -68,7 +68,7 @@ func CommitWorkTurnAt(t *testing.T, root, projectID, runID, workflow, docID stri
 
 // CommitAdvanceAt records an advance marker commit with the trailers
 // advanceMarker writes in production (Run/Project/Workflow/Document/
-// Kind), dated to when, under JunkSubject. Tests use this to drive the
+// Kind), dated to when, under junkSubject. Tests use this to drive the
 // click-forward timeline the same way CommitWorkTurnAt drives the
 // work-turn timeline.
 func CommitAdvanceAt(t *testing.T, root, projectID, runID, workflow, docID string, when time.Time) {
@@ -88,7 +88,7 @@ func commitKind(t *testing.T, root, projectID, runID, workflow, docID, kind stri
 	// Block.String() ends in '\n'; CommitTrailer appends its own, so
 	// trim the trailing newline to keep the commit body's blank-line
 	// separator canonical (subject + "\n\n" + block + "\n").
-	CommitTrailer(t, root, JunkSubject, strings.TrimSuffix(block, "\n"), when)
+	CommitTrailer(t, root, junkSubject, strings.TrimSuffix(block, "\n"), when)
 }
 
 // SeedProject writes a minimal project.json so the project-registered
@@ -140,7 +140,7 @@ func SeedRun(t *testing.T, root, projectID, runID, workflow, status string) *run
 	runJSONRel := filepath.Join(run.Dir(projectID, runID), "run.json")
 	projectJSONRel := filepath.Join("projects", projectID, "project.json")
 	gittest.Run(t, root, "add", runJSONRel, projectJSONRel)
-	CommitTrailer(t, root, JunkSubject,
+	CommitTrailer(t, root, junkSubject,
 		"MoE-Run: "+runID+"\nMoE-Project: "+projectID+"\nMoE-Kind: "+trailers.KindOpen, time.Time{})
 	return md
 }

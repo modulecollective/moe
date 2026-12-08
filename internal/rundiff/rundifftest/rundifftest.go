@@ -31,11 +31,11 @@ const (
 	Binary      = "bin.dat"
 	Image       = "logo.png"
 	Submodule   = "sub"
-	// Turned is a regular file on main and a symlink to TurnedTarget on
+	// Turned is a regular file on main and a symlink to turnedTarget on
 	// the run branch: a type change. It sorts last, so the other files
 	// keep their places.
 	Turned       = "turned"
-	TurnedTarget = Modified
+	turnedTarget = Modified
 )
 
 // ImageBase and ImageRun are logo.png's two sides: a PNG signature and a
@@ -126,7 +126,7 @@ func Repo(t *testing.T) rundiff.Source {
 	if err := os.Remove(filepath.Join(dir, Turned)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(TurnedTarget, filepath.Join(dir, Turned)); err != nil {
+	if err := os.Symlink(turnedTarget, filepath.Join(dir, Turned)); err != nil {
 		t.Fatal(err)
 	}
 	gittest.Run(t, dir, "update-index", "--cacheinfo", "160000,"+gittest.HeadSHA(t, dir)+","+Submodule)

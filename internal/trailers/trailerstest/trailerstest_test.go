@@ -68,8 +68,8 @@ func TestCommitWorkTurnAt_TrailerBlockAndSHA(t *testing.T) {
 		t.Fatalf("returned SHA %q != HEAD %q", sha, gittest.HeadSHA(t, root))
 	}
 	subject := gittest.Output(t, root, "log", "-1", "--format=%s")
-	if subject != JunkSubject {
-		t.Fatalf("subject = %q, want %q", subject, JunkSubject)
+	if subject != junkSubject {
+		t.Fatalf("subject = %q, want %q", subject, junkSubject)
 	}
 	body := gittest.Output(t, root, "log", "-1", "--format=%B")
 	want := "MoE-Run: run-y\nMoE-Project: proj-x\nMoE-Workflow: sdlc\nMoE-Document: design\nMoE-Kind: turn"
