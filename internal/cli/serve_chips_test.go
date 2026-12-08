@@ -44,7 +44,7 @@ func TestServeRunPageChipsComposeWithRealLookup(t *testing.T) {
 			seedServeRun(t, root, "alpha", "r1", tc.workflow)
 			gittest.Commit(t, root, "seed run")
 			// The mark only renders on a stage with a committed work turn
-			// — stageSatisfied wants a marker *and* a turn.
+			// — stageProgress wants a marker *and* a turn.
 			trailerstest.CommitWorkTurnAt(t, root, "alpha", "r1", tc.workflow, tc.nextStage,
 				time.Now().Add(-time.Hour))
 			now := time.Now().UTC()

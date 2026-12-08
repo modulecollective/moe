@@ -1258,7 +1258,7 @@ func TestRunPageRendersTheAdvanceMark(t *testing.T) {
 	}
 }
 
-// TestRunPageHidesTheMarkOnAnUnworkedStage: stageSatisfied wants a
+// TestRunPageHidesTheMarkOnAnUnworkedStage: stageProgress wants a
 // marker *and* a work turn, so a mark on a stage nobody has worked is
 // one the ladder ignores. Don't offer it — the operator would click,
 // see a redirect, and find the run exactly where they left it.
@@ -1299,7 +1299,7 @@ func TestRunPageHidesTheMarkOnAnUnworkedStage(t *testing.T) {
 // TestRunPageHidesTheMarkOnABlockedStageGate is this run's headline: a
 // worked test stage whose canvas fence says blocked has a work turn, so
 // the old chip offered "advance past test" — and the mark landed inert,
-// because stageSatisfied ANDs the gate in. The operator got a redirect
+// because stageProgress ANDs the gate in. The operator got a redirect
 // and a run sitting exactly where they left it. No chip is the honest
 // answer; the canvas they just read already says blocked.
 func TestRunPageHidesTheMarkOnABlockedStageGate(t *testing.T) {
@@ -1475,7 +1475,7 @@ func TestAdvanceRefusesPushStage(t *testing.T) {
 
 // TestAdvanceConsultsTheStageGate: the route re-asks the gate the chip
 // asked, so the surface that can say why does. A marker landed against
-// a blocked gate would be inert anyway — stageSatisfied ANDs the gate —
+// a blocked gate would be inert anyway — stageProgress ANDs the gate —
 // so this buys honesty, not safety: a stale tab (chip rendered while the
 // gate was ready, a re-run flipped it) or a hand-rolled POST gets a
 // legible 409 instead of a 303 and silence.

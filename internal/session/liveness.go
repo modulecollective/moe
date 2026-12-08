@@ -251,29 +251,6 @@ func Reapable(s *Session, now time.Time) bool {
 	return claimDead(c, now)
 }
 
-// Dead reports whether a session's claimant is provably gone, whoever it
-// was. It tests claim death without authorizing teardown: a dead operator
-// session is not claim-reapable, but it has stopped meaning "somebody is
-// inside this project", which is all the heartbeat's stand-down asks.
-//
-// Without that split, a Ctrl-C'd stage — or any operator stage
-// pane lost to a box reboot — leaves a branch nothing ever clears, and
-// every subsequent tick reads the project occupied and stands down
-// forever. Ambiguity still reads as alive here, same as everywhere else
-// in this file: no matching claim, another host, an unparsable owner,
-// a live pid or a fresh beat all report false and keep the project held.
-//
-// Takes path parts rather than a *Session because its caller holds
-// branch names, not sessions: the tick enumerates refs, deliberately,
-// so that an orphan branch with no worktree is still seen.
-func Dead(root, projectID, runID, docID string, now time.Time) bool {
-	c, ok := ReadClaim(root, projectID, runID, docID)
-	if !ok || c.Branch != BranchName(projectID, runID, docID) {
-		return false
-	}
-	return claimDead(c, now)
-}
-
 // claimDead is the shared "provably dead" core: same
 // host, same pid namespace, pid gone *and* heartbeat stale.
 //

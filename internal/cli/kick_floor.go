@@ -84,7 +84,7 @@ func pendingInputOnRun(root string, md *run.Metadata) bool {
 // runs are good to go" passes; an operator-promoted sketch still
 // waiting at design with only its seed does not. Three legs, any of:
 //
-//   - **Past its first stage.** Mechanically (stageSatisfied) that
+//   - **Past its first stage.** Mechanically (stageProgress) that
 //     needs a first-stage work-turn *and* either an advance marker at
 //     least as recent as it, or a downstream stage's turn. So this leg
 //     is exactly "the operator advanced it, or real downstream work
@@ -137,7 +137,7 @@ func rootDesignSettled(root string, md *run.Metadata, idx *run.JournalIndex) (se
 	// Held at the first stage: a turn that landed and wasn't advanced
 	// (no marker, a marker a re-edit out-dated, a failed gate) reads
 	// differently to the operator than a stage nothing has run at. Same
-	// workTurnTime stageSatisfied just consulted.
+	// workTurnTime stageProgress just consulted.
 	when, err := workTurnTime(root, md.Project, md.ID, stages[0], idx)
 	if err != nil {
 		return false, false

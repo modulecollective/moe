@@ -35,7 +35,10 @@ func conversationServer(t *testing.T, root string) (*Server, <-chan conversation
 		}
 		return conversation.WorkerResult{}, ctx.Err()
 	}})
-	if err := s.startConversation(context.Background()); err != nil {
+	if err := s.prepareConversation(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.startPreparedConversation(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.stopConversation)
@@ -165,7 +168,7 @@ func TestConversationEndpointFailureStartsNoWorker(t *testing.T) {
 		t.Error("worker ran without endpoint")
 		return conversation.WorkerResult{}, nil
 	}})
-	if err := s.startConversation(context.Background()); err == nil {
+	if err := s.prepareConversation(); err == nil {
 		t.Fatal("bind failure ignored")
 	}
 	owner, err := conversation.Acquire(root)

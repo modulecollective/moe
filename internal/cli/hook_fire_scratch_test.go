@@ -110,7 +110,7 @@ func TestHookFirePreservesRunClones(t *testing.T) {
 				}); err != nil {
 					t.Fatal(err)
 				}
-				clone, err := sandbox.Ensure(root, "tele", md.ID)
+				clone, err := sandbox.EnsureRetained(root, "tele", md.ID)
 				if err != nil {
 					t.Fatal(err)
 				}

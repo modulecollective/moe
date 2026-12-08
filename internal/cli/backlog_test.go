@@ -26,14 +26,6 @@ import (
 	"github.com/modulecollective/moe/internal/session"
 )
 
-// commitWorkTurn commits a design work turn on projectID/slug.
-func commitWorkTurn(t *testing.T, root, projectID, slug, body string) {
-	t.Helper()
-	gittest.WriteAndCommit(t, root, run.ContentPath(projectID, slug, "design"), body,
-		"Update design for "+projectID+"/"+slug+"\n\nMoE-Run: "+slug+"\nMoE-Project: "+projectID+
-			"\nMoE-Workflow: sdlc\nMoE-Document: design\nMoE-Kind: turn")
-}
-
 // boardBucket is the bucket the board puts projectID/slug in, and its note.
 func boardBucket(t *testing.T, root, projectID, slug string) (dash.Bucket, string) {
 	t.Helper()

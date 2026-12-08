@@ -19,7 +19,7 @@ func TestMermaidFenceMarked(t *testing.T) {
 	if strings.Contains(got, "<script>") || strings.Contains(got, "</pre><script") {
 		t.Fatalf("diagram source escaped its fence: %q", got)
 	}
-	plain := Render(src, nil)
+	plain := RenderWith(src, Options{})
 	if !strings.Contains(plain, `<pre data-diagram="mermaid"><code>`) {
 		t.Fatalf("unanchored mermaid fence lost its marker: %q", plain)
 	}
@@ -30,14 +30,14 @@ func TestMermaidFenceMarked(t *testing.T) {
 func TestOtherFencesUnmarked(t *testing.T) {
 	for _, open := range []string{"```", "```go", "```Mermaid", "```mermaidx", "``` text", "```mermaid-js"} {
 		src := open + "\nflowchart LR\n```\n"
-		got := RenderAnchored(src, nil, nil)
+		got := RenderWith(src, Options{Anchored: true})
 		want := "<pre data-lines=\"1-3\"><code>flowchart LR</code></pre>\n"
 		if got != want {
 			t.Errorf("fence %q:\n got %q\nwant %q", open, got, want)
 		}
 	}
 	// Trailing attributes after the tag still mark it.
-	if got := Render("```mermaid title\nx\n```", nil); !strings.Contains(got, `data-diagram="mermaid"`) {
+	if got := RenderWith("```mermaid title\nx\n```", Options{}); !strings.Contains(got, `data-diagram="mermaid"`) {
 		t.Errorf("tag with trailing words lost its marker: %q", got)
 	}
 }
@@ -93,7 +93,7 @@ func TestImageHook(t *testing.T) {
 		"![x](data:image/png;base64,AA.png)",
 		"![x](notes.txt)",
 	} {
-		before := Render(src, nil)
+		before := RenderWith(src, Options{})
 		if got := RenderWith(src, Options{Image: hook}); got != before {
 			t.Errorf("%s with hook:\n got %q\nwant today's %q", src, got, before)
 		}
@@ -103,12 +103,12 @@ func TestImageHook(t *testing.T) {
 	}
 
 	// No hook: an allowed name is today's literal text too.
-	if got := Render("![x](flow.png)", nil); got != "<p>!<a href=\"flow.png\">x</a></p>\n" {
+	if got := RenderWith("![x](flow.png)", Options{}); got != "<p>!<a href=\"flow.png\">x</a></p>\n" {
 		t.Fatalf("no hook: %q", got)
 	}
 	// A hook that declines leaves the literal text.
 	decline := func(string) string { return "" }
-	if got, before := RenderWith("![x](flow.png)", Options{Image: decline}), Render("![x](flow.png)", nil); got != before {
+	if got, before := RenderWith("![x](flow.png)", Options{Image: decline}), RenderWith("![x](flow.png)", Options{}); got != before {
 		t.Fatalf("declining hook: %q, want %q", got, before)
 	}
 	// A hook that answers with an unsafe URL is refused.

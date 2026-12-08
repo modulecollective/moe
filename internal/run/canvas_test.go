@@ -19,6 +19,16 @@ func writeFile(t *testing.T, path, body string) {
 	}
 }
 
+func renderDocDir(t *testing.T, dir string) (string, error) {
+	t.Helper()
+	doc, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer doc.Close()
+	return renderCanvases(doc)
+}
+
 func TestDocCanvasesFileForm(t *testing.T) {
 	doc := t.TempDir()
 	writeFile(t, filepath.Join(doc, "content.md"), "# Design\n")
@@ -30,7 +40,7 @@ func TestDocCanvasesFileForm(t *testing.T) {
 	if len(got) != 1 || got[0].Name != "" || got[0].Path != filepath.Join(doc, "content.md") {
 		t.Fatalf("file form = %+v", got)
 	}
-	body, err := RenderDocCanvases(doc)
+	body, err := renderDocDir(t, doc)
 	if err != nil || body != "# Design\n" {
 		t.Fatalf("render = %q, %v; want verbatim file", body, err)
 	}
@@ -50,7 +60,7 @@ func TestDocCanvasesDirectoryFormOrderedDirectMarkdownOnly(t *testing.T) {
 	if len(got) != 2 || got[0].Name != "code.md" || got[1].Name != "test.md" {
 		t.Fatalf("directory form = %+v, want code.md then test.md", got)
 	}
-	body, err := RenderDocCanvases(doc)
+	body, err := renderDocDir(t, doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,20 +78,20 @@ func TestDocCanvasesAmbiguousAndMissing(t *testing.T) {
 	if got, err := DocCanvases(doc); err != nil || got != nil {
 		t.Fatalf("missing = %+v, %v", got, err)
 	}
-	if _, err := RenderDocCanvases(doc); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := renderDocDir(t, doc); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing render err = %v, want ErrNotExist", err)
 	}
 	if err := os.MkdirAll(filepath.Join(doc, "content"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RenderDocCanvases(doc); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := renderDocDir(t, doc); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("empty content dir render err = %v, want ErrNotExist", err)
 	}
 	writeFile(t, filepath.Join(doc, "content.md"), "x")
 	if _, err := DocCanvases(doc); !errors.Is(err, ErrAmbiguousLayout) {
 		t.Fatalf("both present err = %v, want ErrAmbiguousLayout", err)
 	}
-	if _, err := RenderDocCanvases(doc); !errors.Is(err, ErrAmbiguousLayout) {
+	if _, err := renderDocDir(t, doc); !errors.Is(err, ErrAmbiguousLayout) {
 		t.Fatalf("both present render err = %v, want ErrAmbiguousLayout", err)
 	}
 }

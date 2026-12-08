@@ -15,7 +15,7 @@ import (
 )
 
 // seedSdlcOneShotProject sets up a registered project with a real
-// submodule on disk so the code-stage sandbox.Ensure call can clone it.
+// submodule on disk so the code-stage sandbox.EnsureRetained call can clone it.
 // Mirrors newPushFixture's submodule wiring without the run / branch
 // scaffolding push tests need — one-shot starts from a fresh title and
 // builds the run as it goes.

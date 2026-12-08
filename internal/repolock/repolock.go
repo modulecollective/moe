@@ -402,14 +402,6 @@ func removeLock(path string) error {
 	return nil
 }
 
-// record returns a copy of the on-disk record for this lock. Useful
-// for tests and logging.
-func (l *Lock) record() Record {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.rec
-}
-
 func applyDefaults(opts Options) Options {
 	if opts.Now == nil {
 		opts.Now = time.Now

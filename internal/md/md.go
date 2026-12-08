@@ -151,22 +151,10 @@ func plainText(rendered string) string {
 	return html.UnescapeString(tagRe.ReplaceAllString(rendered, ""))
 }
 
-// Render converts src to safe HTML with only a link resolver (see
-// Options.Resolve).
-func Render(src string, resolve func(target string) string) string {
-	return RenderWith(src, Options{Resolve: resolve})
-}
-
-// RenderWithReferences is Render with a reference hook (see
-// Options.Reference).
+// RenderWithReferences converts src to safe HTML with a link resolver
+// and a reference hook (see Options.Resolve, Options.Reference).
 func RenderWithReferences(src string, resolve func(target string) string, resolveReference func(Reference) string) string {
 	return RenderWith(src, Options{Resolve: resolve, Reference: resolveReference})
-}
-
-// RenderAnchored is RenderWithReferences with line anchors (see
-// Options.Anchored).
-func RenderAnchored(src string, resolve func(target string) string, resolveReference func(Reference) string) string {
-	return RenderWith(src, Options{Resolve: resolve, Reference: resolveReference, Anchored: true})
 }
 
 // DiagramMermaid is the fence tag the board draws as a diagram, and the

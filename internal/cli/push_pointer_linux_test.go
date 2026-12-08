@@ -631,7 +631,7 @@ func TestMergePointerTransportErrorsUnwrapDeadline(t *testing.T) {
 			err := repolock.With(f.root, repolock.Options{Purpose: "test-pointer-error"}, func() error {
 				ctx, cancel := context.WithTimeout(t.Context(), 800*time.Millisecond)
 				defer cancel()
-				return sync.BumpOneContext(ctx, f.root, f.projectID, "", io.Discard, &cleanup)
+				return sync.BumpOne(ctx, f.root, f.projectID, "", io.Discard, &cleanup)
 			})
 			if cleanupErr := cleanup.Remove(); cleanupErr != nil {
 				t.Fatal(cleanupErr)

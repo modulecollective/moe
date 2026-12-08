@@ -1138,7 +1138,7 @@ func recordMergeAndBump(shipCtx context.Context, root string, md *run.Metadata, 
 			ctx, cancel = context.WithTimeout(shipCtx, mergePointerBudget)
 			defer cancel()
 		}
-		if err := sync.BumpOneContext(ctx, root, md.Project, walkConsent(), stdout, &cleanup); err != nil {
+		if err := sync.BumpOne(ctx, root, md.Project, walkConsent(), stdout, &cleanup); err != nil {
 			moePrintf(stderr, "warning: auto-bump project pointer: %v\n", err)
 			moePrintln(stderr, "       run `moe sync` once the underlying issue is resolved")
 		}

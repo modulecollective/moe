@@ -114,7 +114,7 @@ func CanvasLabel(name string) string {
 	return strings.ToUpper(base[:1]) + base[1:]
 }
 
-// RenderDocCanvases reads docDir's canvases into one display string. A
+// renderCanvases reads doc's canvases into one display string. A
 // file-form canvas is returned verbatim, so every existing reader sees
 // byte-identical output. Directory-form canvases are concatenated in
 // filename order, each under a `==> content/<name> <==` label line.
@@ -125,15 +125,6 @@ func CanvasLabel(name string) string {
 //
 // No canvas at all returns an fs.ErrNotExist-wrapping error so callers
 // keep their existing missing-file branches.
-func RenderDocCanvases(docDir string) (string, error) {
-	doc, err := os.OpenRoot(docDir)
-	if err != nil {
-		return "", err
-	}
-	defer doc.Close()
-	return renderCanvases(doc)
-}
-
 func renderCanvases(doc *os.Root) (string, error) {
 	files, err := readCanvasFiles(doc)
 	if err != nil {

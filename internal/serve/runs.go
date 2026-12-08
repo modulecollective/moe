@@ -464,7 +464,7 @@ func (s *Server) nextStage(projectID, slug string) (string, error) {
 }
 
 // stageWorked reports whether a stage has a committed work turn — the
-// half of stageSatisfied's advance rule a marker can't supply itself.
+// half of stageProgress's advance rule a marker can't supply itself.
 // A read failure reads as "no": offering a mark the route would refuse
 // is worse than not offering it, and the CLI's chain prompt is still
 // there.
@@ -478,7 +478,7 @@ func (s *Server) stageWorked(projectID, slug, stage string) bool {
 }
 
 // stageGateOK reports whether a stage's satisfiability gate passes —
-// the other half stageSatisfied wants, and the half a stage can fail
+// the other half stageProgress wants, and the half a stage can fail
 // while still having a work turn (a test canvas committed with its gate
 // fence blocked). Same log-and-false rule as stageWorked: a read
 // failure reads as "no", because offering a mark the ladder would

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -309,7 +310,7 @@ func TestBumpProjectPointersRecoversFromDetachedHead(t *testing.T) {
 	// this after a pull, and our algorithm needs to handle it rather
 	// than leaving a detached HEAD that git merge --ff-only refuses.
 	subAbs := filepath.Join(f.root, "projects/proj/src")
-	head, err := sync.HeadSHA(subAbs)
+	head, err := git.HEAD(subAbs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1082,7 +1083,7 @@ func TestPushBumpStampsConsentOnlyInsideAWalk(t *testing.T) {
 				t.Cleanup(withRideMode(rideDynamic))
 			}
 			var stdout bytes.Buffer
-			if err := sync.BumpOne(f.root, "proj", walkConsent(), &stdout); err != nil {
+			if err := sync.BumpOne(context.Background(), f.root, "proj", walkConsent(), &stdout, nil); err != nil {
 				t.Fatalf("BumpOne: %v\nstdout=%s", err, stdout.String())
 			}
 			msg := lastCommitMessage(t, f.root)

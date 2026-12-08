@@ -255,7 +255,7 @@ func CloseCapture(root, projectID, slug string) error {
 	})
 }
 
-// Reopen is the bare flip behind every reopen path: it sets a terminal
+// reopen is the bare flip behind every reopen path: it sets a terminal
 // run's status back to in_progress and commits run.json under repolock
 // with a reopen trailer derived from the run's own workflow. The caller
 // owns all the policy — ReopenIntent's workflow and closed-only
@@ -267,10 +267,6 @@ func CloseCapture(root, projectID, slug string) error {
 // Workflow-derived subject ("Reopen intent …"), trailer
 // block, and lock purpose keep each workflow's history greppable while
 // the flip itself lives in exactly one place.
-func Reopen(root string, md *run.Metadata, owner *runowner.Handle) error {
-	return reopen(root, md, owner, trailers.Block{})
-}
-
 func reopen(root string, md *run.Metadata, owner *runowner.Handle, bound trailers.Block) error {
 	if !owner.Owns(root, md.Project, md.ID) {
 		return errors.New("reopen requires held run ownership")

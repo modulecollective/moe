@@ -218,7 +218,7 @@ func TestPushRefusesStoredRelativeProjectRemote(t *testing.T) {
 	f := &pushFixture{t: t, root: secondRoot, projectID: pj.ID, origin: origin, runID: id, branch: branchPrefix + id}
 	f.writeTestGate(noShipGate)
 	var err error
-	f.clonePath, err = sandbox.Ensure(secondRoot, pj.ID, id)
+	f.clonePath, err = sandbox.EnsureRetained(secondRoot, pj.ID, id)
 	if err != nil {
 		t.Fatal(err)
 	}

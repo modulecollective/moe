@@ -39,7 +39,7 @@ func stagedRunFixture(t *testing.T, workTurn bool) string {
 	return root
 }
 
-// TestMarkAdvancedWritesTheMarker is the shape stageSatisfied reads: an
+// TestMarkAdvancedWritesTheMarker is the shape stageProgress reads: an
 // empty commit whose `Advance <doc> for <p>/<r>` subject and MoE-* trailers scope it
 // to one stage of one run.
 func TestMarkAdvancedWritesTheMarker(t *testing.T) {
@@ -71,7 +71,7 @@ func TestMarkAdvancedWritesTheMarker(t *testing.T) {
 	if diff := gittest.Output(t, root, "show", "--name-only", "--format=", "HEAD"); diff != "" {
 		t.Errorf("marker commit touched files: %q", diff)
 	}
-	// stageSatisfied wants the marker at least as recent as the stage's
+	// stageProgress wants the marker at least as recent as the stage's
 	// own work turn, which a marker written now always is.
 	_, advWhen, err := run.LatestAdvanceSHA(root, "alpha", "fix-it", "design")
 	if err != nil {
@@ -86,7 +86,7 @@ func TestMarkAdvancedWritesTheMarker(t *testing.T) {
 	}
 }
 
-// TestMarkAdvancedRefusesAStageWithNoWorkTurn: stageSatisfied wants a
+// TestMarkAdvancedRefusesAStageWithNoWorkTurn: stageProgress wants a
 // marker *and* a turn, so a mark on a never-worked stage is one the
 // ladder ignores. Refuse rather than leave a marker that means nothing.
 func TestMarkAdvancedRefusesAStageWithNoWorkTurn(t *testing.T) {

@@ -38,7 +38,7 @@ func newRepairStageFixture(t *testing.T) *mergeFixture {
 	addInsteadOfRewrite(t, "https://github.com/owner/repo.git", origin)
 	gittest.WriteAndCommit(t, f.root, "projects/moe/project.json",
 		`{"id":"moe","submodule":"projects/moe/src","remote":"https://github.com/owner/repo.git","default_branch":"main"}`+"\n", "record project remote")
-	if _, err := sandbox.Ensure(f.root, "moe", "fix-ci"); err != nil {
+	if _, err := sandbox.EnsureRetained(f.root, "moe", "fix-ci"); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()

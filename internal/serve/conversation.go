@@ -66,13 +66,6 @@ func (s *Server) startPreparedConversation(ctx context.Context) error {
 	return nil
 }
 
-func (s *Server) startConversation(ctx context.Context) error {
-	if err := s.prepareConversation(); err != nil {
-		return err
-	}
-	return s.startPreparedConversation(ctx)
-}
-
 func (s *Server) stopConversation() {
 	s.conversationMu.Lock()
 	endpoint := s.conversationEndpoint

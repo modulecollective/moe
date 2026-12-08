@@ -43,8 +43,8 @@ const (
 	KindChoreAdopt = "chore-adopt"
 	// KindBookkeeping marks a commit moe lands as the consequence of a
 	// turn or a request rather than as anyone's decision: reply
-	// attachment, input delivery and carry, conversation
-	// launch receipts, run-control settlements. The journal index does
+	// attachment, input delivery, conversation launch receipts,
+	// run-control settlements. The journal index does
 	// not count it as an operator touch, so it never releases a gate
 	// park or a reap hold.
 	KindBookkeeping = "bookkeeping"
@@ -155,7 +155,6 @@ type Block struct {
 	InputWithdrawn string
 	InputSent      string
 	InputReplied   string
-	InputCarried   string
 	InputDelivered string
 	// ChoreSkipped carries "<project>/<chore>" on the empty commit
 	// written by `moe chore skip`. Its commit time records that the
@@ -212,7 +211,6 @@ func (b Block) String() string {
 	write(&sb, "MoE-Input-Withdrawn", b.InputWithdrawn)
 	write(&sb, "MoE-Input-Sent", b.InputSent)
 	write(&sb, "MoE-Input-Replied", b.InputReplied)
-	write(&sb, "MoE-Input-Carried", b.InputCarried)
 	write(&sb, "MoE-Input-Delivered", b.InputDelivered)
 	for _, v := range b.ChoreTouched {
 		write(&sb, "MoE-Chore-Touched", v)

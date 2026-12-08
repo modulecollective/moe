@@ -106,7 +106,7 @@ func TestRenderBlocks(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Render(tc.in, nil)
+			got := RenderWith(tc.in, Options{})
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Errorf("missing %q in:\n%s", w, got)
@@ -181,7 +181,7 @@ func TestRenderTables(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Render(tc.in, nil); got != tc.want {
+			if got := RenderWith(tc.in, Options{}); got != tc.want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, tc.want)
 			}
 		})
@@ -194,16 +194,16 @@ func TestRenderTableBoundaries(t *testing.T) {
 		"1. list | item", "2. list | item", "---", "```\ncode | text\n```",
 	} {
 		t.Run(suffix, func(t *testing.T) {
-			got := Render("before\nA | B\n- | -\nx | y\n"+suffix, nil)
+			got := RenderWith("before\nA | B\n- | -\nx | y\n"+suffix, Options{})
 			if !strings.HasPrefix(got, "<p>before</p>\n<div class=\"table-scroll\"><table>") {
 				t.Fatalf("table did not interrupt preceding prose:\n%s", got)
 			}
-			if !strings.HasSuffix(got, "</table></div>\n"+Render(suffix, nil)) {
+			if !strings.HasSuffix(got, "</table></div>\n"+RenderWith(suffix, Options{})) {
 				t.Fatalf("following block consumed into table:\n%s", got)
 			}
 		})
 	}
-	got := Render("A | B\n- | -\nx | y\nfollowing prose", nil)
+	got := RenderWith("A | B\n- | -\nx | y\nfollowing prose", Options{})
 	if !strings.HasSuffix(got, "</table></div>\n<p>following prose</p>\n") {
 		t.Errorf("non-pipe prose consumed into table:\n%s", got)
 	}
@@ -219,12 +219,12 @@ func TestRenderNonTables(t *testing.T) {
 	}
 	for _, in := range cases {
 		t.Run(in, func(t *testing.T) {
-			if got := Render(in, nil); strings.Contains(got, "<table>") {
+			if got := RenderWith(in, Options{}); strings.Contains(got, "<table>") {
 				t.Errorf("non-table recognized:\n%s", got)
 			}
 		})
 	}
-	if got := Render("A | B\n--- | nope", nil); got != "<p>A | B\n--- | nope</p>\n" {
+	if got := RenderWith("A | B\n--- | nope", Options{}); got != "<p>A | B\n--- | nope</p>\n" {
 		t.Errorf("failed recognition changed prose: %q", got)
 	}
 }
@@ -359,7 +359,7 @@ func TestRenderInline(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Render(tc.in, nil)
+			got := RenderWith(tc.in, Options{})
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Errorf("missing %q in:\n%s", w, got)
@@ -389,7 +389,7 @@ func TestRelativeLinkResolution(t *testing.T) {
 		}
 		return ""
 	}
-	got := Render(in, resolve)
+	got := RenderWith(in, Options{Resolve: resolve})
 	if !strings.Contains(got, `<a href="/projects/moe/knowledge/claude-code">Claude Code</a>`) {
 		t.Errorf("relative .md link not rewritten:\n%s", got)
 	}
@@ -479,7 +479,7 @@ func TestRenderWithReferencesResolverDeclineAndUnsafeHref(t *testing.T) {
 			t.Errorf("href %q: got %q", href, got)
 		}
 	}
-	if got := Render("abc1234 alpha/fix-it", nil); got != "<p>abc1234 alpha/fix-it</p>\n" {
-		t.Errorf("Render wrapper changed reference behavior: %q", got)
+	if got := RenderWith("abc1234 alpha/fix-it", Options{}); got != "<p>abc1234 alpha/fix-it</p>\n" {
+		t.Errorf("render without a reference hook changed reference behavior: %q", got)
 	}
 }

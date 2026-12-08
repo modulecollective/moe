@@ -178,9 +178,3 @@ func Recover(root string) error {
 	}
 	return removeIntent(root)
 }
-
-// IsRefusal reports whether err carries a *Refusal.
-func IsRefusal(err error) bool {
-	var r *Refusal
-	return errors.As(err, &r)
-}

@@ -51,7 +51,7 @@ func TestDiscoverSessionIDOwnedNewRollout(t *testing.T) {
 	if err := os.Chtimes(pulse, time.Now().Add(time.Hour), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	got, err := discoverSessionID(before, cwd)
+	got, err := discoverSessionIDFrom(before, cwd, "cli")
 	if err != nil || got != chatID {
 		t.Fatalf("got %q, %v; want %s", got, err, chatID)
 	}
@@ -101,7 +101,7 @@ func TestDiscoverSessionIDRejectsUnsafeOwnership(t *testing.T) {
 			for i, file := range tc.bodies(cwd, foreign) {
 				writeFakeRollout(t, home, fmt.Sprintf("2026/09/%02d", i+1), file.id, file.body)
 			}
-			got, err := discoverSessionID(before, cwd)
+			got, err := discoverSessionIDFrom(before, cwd, "cli")
 			if got != "" || err == nil {
 				t.Fatalf("got %q, %v; want empty ID and error", got, err)
 			}
@@ -123,7 +123,7 @@ func TestDiscoverSessionIDLargeMetadata(t *testing.T) {
 	body := strings.TrimSuffix(rolloutMeta(chatID, cwd, "cli"), "\n")
 	body = strings.TrimSuffix(body, "}}") + fmt.Sprintf(`,"prompt":%q}}`, strings.Repeat("x", 128*1024)) + "\n"
 	writeFakeRollout(t, home, "2026/09/24", chatID, body)
-	got, err := discoverSessionID(before, cwd)
+	got, err := discoverSessionIDFrom(before, cwd, "cli")
 	if err != nil || got != chatID {
 		t.Fatalf("got %q, %v; want %s", got, err, chatID)
 	}

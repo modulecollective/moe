@@ -236,7 +236,7 @@ func TestWorkspaceRemoveTeardownFailureLeavesWorkspace(t *testing.T) {
 }
 
 // TestWorkspaceRemoveMissingIsNoop: a missing workspace prints a
-// short note and exits 0 — same idempotent shape as sandbox.Remove.
+// short note and exits 0: removal is idempotent.
 func TestWorkspaceRemoveMissingIsNoop(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)

@@ -28,7 +28,7 @@ type Workflow struct {
 	prereqs    map[string][]string
 	// successors is the inverse of prereqs, computed at RegisterStage
 	// time. A stage's successor is any stage that names it as a prereq;
-	// stageSatisfied uses this to walk forward (a stage stays "parked"
+	// stageProgress uses this to walk forward (a stage stays "parked"
 	// until something downstream commits a fresher turn). The chain
 	// prompt asks Successor(stage) for the DAG-level "what's next?"
 	// answer, decoupled from Next()'s git-derived satisfaction walk.
@@ -325,7 +325,7 @@ func (w *Workflow) Next(root string, md *run.Metadata) (string, NextKind, error)
 // just the one scan. Passing nil restores the per-call fork shape,
 // which is the right answer for one-off callers (the stage prompt)
 // that don't keep an index in scope. Same satisfaction rule either
-// way: see stageSatisfied.
+// way: see stageProgress.
 func (w *Workflow) NextWithIndex(root string, md *run.Metadata, idx *run.JournalIndex) (string, NextKind, error) {
 	p, err := w.ProgressWithIndex(root, md, idx)
 	return p.Stage, p.Kind, err
@@ -356,11 +356,6 @@ func (w *Workflow) ProgressWithIndex(root string, md *run.Metadata, idx *run.Jou
 		}
 	}
 	return WorkflowProgress{Kind: NextKindDone}, nil
-}
-
-func (w *Workflow) stageSatisfied(root string, md *run.Metadata, stage string, idx *run.JournalIndex) (bool, error) {
-	satisfied, _, err := w.stageProgress(root, md, stage, idx)
-	return satisfied, err
 }
 
 func (w *Workflow) stageProgress(root string, md *run.Metadata, stage string, idx *run.JournalIndex) (bool, []string, error) {
@@ -510,7 +505,7 @@ func (w *Workflow) RetireStage(name, replacement string) {
 // progress past design as code/test turns; those still prove design was
 // followed, so the run doesn't fall back to design. They never satisfy
 // the replacement itself — build needs its own turn — because this only
-// feeds the successor half of stageSatisfied.
+// feeds the successor half of stageProgress.
 func (w *Workflow) successorEvidence(succs []string) []string {
 	if len(w.retired) == 0 {
 		return succs

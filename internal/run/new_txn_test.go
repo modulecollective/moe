@@ -203,7 +203,8 @@ func TestNewFailurePreservesDirtyWork(t *testing.T) {
 		SeedDocs: map[string]string{"idea": "new idea"}})
 	// The staged deletion of the old target leaves it unsettled, so the
 	// journal refuses before the commit (journal condition 5).
-	if md != nil || !journal.IsRefusal(err) {
+	var refusal *journal.Refusal
+	if md != nil || !errors.As(err, &refusal) {
 		t.Fatalf("New = %+v, %v", md, err)
 	}
 	assertNewAbsent(t, root, "fix-it")

@@ -1152,7 +1152,7 @@ type JournalIndex struct {
 	// AdvanceTime maps (project, run, doc) → committer time of the
 	// most recent advance marker (MoE-Kind: advance) scoped to that run.
 	// Same key and contract as WorkTurnTime, populated in the same
-	// scan and read by stageSatisfied's advance check, so dash's
+	// scan and read by stageProgress's advance check, so dash's
 	// index path agrees with the per-call LatestAdvanceSHA fork.
 	AdvanceTime map[WorkTurnKey]time.Time
 	// ReopenedFrom maps "<project>/<new-slug>" → prior run slug (bare),

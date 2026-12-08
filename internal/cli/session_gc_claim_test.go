@@ -43,7 +43,7 @@ func uncertainGCClaim(t *testing.T, s *session.Session, kind string) {
 			t.Fatal("missing dead claim")
 		}
 		_, pid, ok := repolock.ParseOwner(c.Owner)
-		if !ok || repolock.ProcessAlive(pid) || !session.Dead(s.Root, s.Project, s.Run, s.Doc, time.Now()) {
+		if !ok || repolock.ProcessAlive(pid) {
 			t.Fatal("matching fixture must prove death before changing branch")
 		}
 		c.PidNS = repolock.PidNamespace()

@@ -168,7 +168,7 @@ func TestWorkflowNextAdvanceMarkerSatisfiesStage(t *testing.T) {
 
 // TestWorkflowNextAdvanceMarkerWithoutWorkTurnIsInert pins that a stray
 // advance marker can't satisfy a stage that never produced a work-turn:
-// stageSatisfied's leading work-turn check returns early when the stage's
+// stageProgress's leading work-turn check returns early when the stage's
 // own time is zero, so the marker is never consulted. Belt-and-suspenders
 // against a marker leaking a stage forward before its agent ever ran.
 func TestWorkflowNextAdvanceMarkerWithoutWorkTurnIsInert(t *testing.T) {
@@ -299,7 +299,7 @@ func TestWorkflowNextWithIndexMatchesForkingPath(t *testing.T) {
 	// code committed → design re-opened (re-flips to design) → code
 	// re-committed (flips back to code) → project B's identically-
 	// slugged run stays at design throughout. Each row exercises a
-	// branch of stageSatisfied; the index path must agree with the
+	// branch of stageProgress; the index path must agree with the
 	// forking path at every point.
 	t0 := time.Date(2026, 4, 14, 12, 0, 0, 0, time.UTC)
 	checkpoints := []func(){

@@ -103,8 +103,6 @@ type navSnapshot struct {
 type navCache struct {
 	mu   sync.Mutex
 	snap *navSnapshot
-	// gathers counts board gathers, for tests.
-	gathers int
 }
 
 // boardSnapshot returns the nav snapshot, gathering the board when the held
@@ -138,7 +136,6 @@ func (s *Server) staleSnapshot() {
 func (s *Server) gatherSnapshotLocked(now time.Time) *navSnapshot {
 	snap := &navSnapshot{at: now}
 	if s.opts.GatherDash != nil {
-		s.navCache.gathers++
 		snap.rows, snap.projectCount, snap.activeProjects, snap.err = s.opts.GatherDash()
 		if snap.err != nil {
 			s.logf("nav gather: %v", snap.err)
@@ -147,12 +144,6 @@ func (s *Server) gatherSnapshotLocked(now time.Time) *navSnapshot {
 	snap.nav = s.buildNav(now, snap.rows)
 	s.navCache.snap = snap
 	return snap
-}
-
-func (s *Server) gatherCount() int {
-	s.navCache.mu.Lock()
-	defer s.navCache.mu.Unlock()
-	return s.navCache.gathers
 }
 
 // buildNav derives the nav's dynamic sections from one board snapshot.

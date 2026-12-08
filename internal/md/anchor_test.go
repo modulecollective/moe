@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-// RenderAnchored tags every block with its 1-based inclusive source line
-// range, for each block kind and after constructs that consume lines
-// unevenly (fences, lists, tables); with the anchors removed it is Render
-// byte for byte.
+// Options.Anchored tags every block with its 1-based inclusive source
+// line range, for each block kind and after constructs that consume lines
+// unevenly (fences, lists, tables); with the anchors removed it is the
+// plain render byte for byte.
 func TestRenderAnchored(t *testing.T) {
 	src := strings.Join([]string{
 		"# Title",         // 1
@@ -39,7 +39,7 @@ func TestRenderAnchored(t *testing.T) {
 		"",                // 25
 		"Tail paragraph.", // 26
 	}, "\n") + "\n"
-	out := RenderAnchored(src, nil, nil)
+	out := RenderWith(src, Options{Anchored: true})
 	for _, want := range []string{
 		`<h1 data-lines="1-1">Title</h1>`,
 		`<p data-lines="3-4">A paragraph`,
@@ -59,10 +59,10 @@ func TestRenderAnchored(t *testing.T) {
 		}
 	}
 	strip := regexp.MustCompile(` data-lines="[0-9]+-[0-9]+"`)
-	if plain := Render(src, nil); strip.ReplaceAllString(out, "") != plain {
+	if plain := RenderWith(src, Options{}); strip.ReplaceAllString(out, "") != plain {
 		t.Errorf("anchored output differs from Render beyond its anchors\nanchored: %s\nplain:    %s", out, plain)
 	}
-	if strings.Contains(Render(src, nil), "data-lines") {
+	if strings.Contains(RenderWith(src, Options{}), "data-lines") {
 		t.Error("Render carries anchors")
 	}
 }

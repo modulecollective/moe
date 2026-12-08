@@ -2,7 +2,7 @@
 // project's submodule, implemented as an object-shared `git clone`
 // against the canonical submodule.
 //
-// On first `moe sdlc build` against a run, Ensure runs `git clone
+// On first `moe sdlc build` against a run, EnsureRetained runs `git clone
 // --local --shared --no-checkout` from `projects/<project>/src/` into
 // `.moe/clones/<project>/<run>/` and checks out HEAD. The resulting
 // clone has its own `.git/` directory (not a worktree gitfile pointing
@@ -46,32 +46,17 @@ import (
 	"github.com/modulecollective/moe/internal/project"
 )
 
-// SubmoduleInitError is the typed error EnsureAt forwards when the
-// project's submodule could not be initialised. Aliased to
-// project.SubmoduleInitError so existing callers / tests that do
-// `errors.As(err, &sandbox.SubmoduleInitError{})` keep working after
-// the materialisation gate moved to internal/project.
-type SubmoduleInitError = project.SubmoduleInitError
-
 // Path returns the clone directory for this run, whether or not it
 // currently exists.
 func Path(root, projectID, runID string) string {
 	return filepath.Join(root, ".moe", "clones", projectID, runID)
 }
 
-// Ensure makes sure the clone for (projectID, runID) exists and
-// returns its absolute path. First call clones `projects/<projectID>/src`
-// into the per-run path; subsequent calls are a no-op when the clone
-// already exists at the same path.
-func Ensure(root, projectID, runID string) (string, error) {
-	return EnsureAt(root, projectID, Path(root, projectID, runID))
-}
-
-// EnsureAt is the path-parameterised version of Ensure: it materialises
-// an object-shared clone of the project's submodule at dst. Used by
-// the workspace package so named workspaces share the same primitive
-// without duplicating the auto-init pre-flight or the git-clone
-// invocation.
+// EnsureAt is the path-parameterised version of EnsureRetained: it
+// materialises an object-shared clone of the project's submodule at
+// dst. Used by the workspace package so named workspaces share the same
+// primitive without duplicating the auto-init pre-flight or the
+// git-clone invocation.
 func EnsureAt(root, projectID, dst string) (string, error) {
 	return ensureAt(root, projectID, dst, false)
 }
@@ -220,33 +205,8 @@ func FreshenBranch(clonePath, branch, defaultBranch string) (int, error) {
 	return behind, nil
 }
 
-// Remove tears down the clone at the run's sandbox path. Idempotent:
-// a missing directory is a no-op.
-//
-// The plain-clone primitive has no canonical-side registration to
-// clean up (unlike the former worktree primitive), so removal is just
-// `os.RemoveAll`. The clone's `objects/info/alternates` is a one-way
-// reference; nuking the clone has no effect on the canonical
-// submodule's object store.
-//
-// This primitive is for hook-fire scratch only. Registered run lifecycles use
-// the guarded reclamation transaction; permission repair is never automatic.
-func Remove(root, projectID, runID string) error {
-	dst := Path(root, projectID, runID)
-	if err := os.RemoveAll(dst); err != nil {
-		if errors.Is(err, os.ErrPermission) {
-			return fmt.Errorf(
-				"sandbox: remove %s: %w (likely a container-written file; "+
-					"the project's dev-env-teardown.d should remove it, "+
-					"inspect with `moe clone gc`; no permission-repair fallback)", dst, err)
-		}
-		return fmt.Errorf("sandbox: remove %s: %w", dst, err)
-	}
-	return nil
-}
-
 // Exists reports whether a sandbox directory currently exists for this
-// run. A truthy return means Ensure would be a no-op.
+// run. A truthy return means EnsureRetained would be a no-op.
 func Exists(root, projectID, runID string) bool {
 	_, err := os.Stat(Path(root, projectID, runID))
 	return err == nil
@@ -303,7 +263,7 @@ func ensureCloneExclude(clonePath string) error {
 
 // ensureGitignore drops a `*` .gitignore under .moe/ so clones, locks,
 // and other transient artifacts never leak into the bureaucracy's git
-// history. Writing it lazily (on first Ensure) keeps bureaucracy.Init
+// history. Writing it lazily (on first ensureAt) keeps bureaucracy.Init
 // uncoupled from sandbox internals.
 func ensureGitignore(root string) error {
 	dir := filepath.Join(root, ".moe")

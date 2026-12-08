@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/project"
 )
 
 // TestEnsurePlainRepo covers the simpler of the two source layouts:
@@ -28,7 +29,7 @@ func TestEnsurePlainRepo(t *testing.T) {
 	gittest.Run(t, src, "add", "code.txt")
 	gittest.Run(t, src, "commit", "-m", "v1")
 
-	clone, err := Ensure(root, "thing", "req-a")
+	clone, err := EnsureRetained(root, "thing", "req-a")
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -46,7 +47,7 @@ func TestEnsurePlainRepo(t *testing.T) {
 	}
 
 	// Second call short-circuits to the same path.
-	clone2, err := Ensure(root, "thing", "req-a")
+	clone2, err := EnsureRetained(root, "thing", "req-a")
 	if err != nil {
 		t.Fatalf("Ensure (reuse): %v", err)
 	}
@@ -106,7 +107,7 @@ func TestEnsureGitfileSubmodule(t *testing.T) {
 	}
 	gittest.Run(t, src, "status")
 
-	clone, err := Ensure(root, "thing", "req-a")
+	clone, err := EnsureRetained(root, "thing", "req-a")
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -141,131 +142,6 @@ func TestEnsureGitfileSubmodule(t *testing.T) {
 	out = gittest.Output(t, clone, "log", "--format=%s")
 	if !strings.Contains(out, "v2") || !strings.Contains(out, "v1") {
 		t.Fatalf("clone log missing commits: %q", out)
-	}
-}
-
-// TestRemoveIdempotent: a request scrapped before code stage never
-// produced a sandbox; Remove must still succeed.
-func TestRemoveIdempotent(t *testing.T) {
-	root := t.TempDir()
-	if err := Remove(root, "thing", "req-a"); err != nil {
-		t.Fatalf("Remove on missing: %v", err)
-	}
-}
-
-// TestRemoveAfterEnsure confirms Remove tears the clone down and that
-// Exists tracks both states.
-func TestRemoveAfterEnsure(t *testing.T) {
-	gittest.SetupEnv(t)
-	root := t.TempDir()
-	src := filepath.Join(root, "projects", "thing", "src")
-	if err := os.MkdirAll(src, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, src, "init", "-b", "main")
-	gittest.Run(t, src, "commit", "--allow-empty", "-m", "init")
-
-	if Exists(root, "thing", "req-a") {
-		t.Fatal("Exists true before Ensure")
-	}
-	clone, err := Ensure(root, "thing", "req-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !Exists(root, "thing", "req-a") {
-		t.Fatal("Exists false after Ensure")
-	}
-	if !isPlainCloneAt(t, clone) {
-		t.Fatal("clone not present after Ensure")
-	}
-	if err := Remove(root, "thing", "req-a"); err != nil {
-		t.Fatal(err)
-	}
-	if Exists(root, "thing", "req-a") {
-		t.Fatal("Exists true after Remove")
-	}
-	if _, err := os.Stat(clone); !os.IsNotExist(err) {
-		t.Fatalf("clone dir still present after Remove: %v", err)
-	}
-	if err := Remove(root, "thing", "req-a"); err != nil {
-		t.Fatalf("Remove idempotent: %v", err)
-	}
-}
-
-// TestRemoveSurfacesPermissionHint exercises the warning-text change:
-// when the underlying `os.RemoveAll` hits EACCES (real-world cause: a
-// container running as root wrote files the host can't unlink), the
-// wrapped error must point at `moe clone gc` so the operator finds
-// the recovery verb without trawling docs. Reproduced cheaply by
-// revoking write on the parent dir — that's what fails the unlink in
-// the original incident.
-func TestRemoveSurfacesPermissionHint(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root bypasses unix permission checks")
-	}
-	root := t.TempDir()
-	clone := Path(root, "thing", "req-a")
-	if err := os.MkdirAll(clone, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(clone, "stuck"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(clone, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(clone, 0o755) })
-
-	err := Remove(root, "thing", "req-a")
-	if err == nil {
-		t.Fatal("expected permission error, got nil")
-	}
-	msg := err.Error()
-	if !strings.Contains(msg, "moe clone gc") {
-		t.Fatalf("error missing `moe clone gc` hint: %v", err)
-	}
-	if !strings.Contains(msg, "container-written") {
-		t.Fatalf("error missing container-written explanation: %v", err)
-	}
-}
-
-// TestRemoveWithDirtyClone confirms Remove tears down a clone with
-// uncommitted edits without complaint — by the time Remove runs the
-// run is terminal, so any uncommitted state is intentionally being
-// discarded.
-func TestRemoveWithDirtyClone(t *testing.T) {
-	gittest.SetupEnv(t)
-	root := t.TempDir()
-	src := filepath.Join(root, "projects", "thing", "src")
-	if err := os.MkdirAll(src, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, src, "init", "-b", "main")
-	if err := os.WriteFile(filepath.Join(src, "code.txt"), []byte("v1"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Run(t, src, "add", "code.txt")
-	gittest.Run(t, src, "commit", "-m", "v1")
-
-	clone, err := Ensure(root, "thing", "req-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(clone, "code.txt"), []byte("dirty"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(clone, "untracked.txt"), []byte("oops"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := Remove(root, "thing", "req-a"); err != nil {
-		t.Fatalf("Remove on dirty clone: %v", err)
-	}
-	if _, err := os.Stat(clone); !os.IsNotExist(err) {
-		t.Fatalf("expected clone gone, stat err=%v", err)
-	}
-	if got, _ := os.ReadFile(filepath.Join(src, "code.txt")); string(got) != "v1" {
-		t.Fatalf("source code.txt = %q, want v1", got)
 	}
 }
 
@@ -358,7 +234,7 @@ func freshenFixture(t *testing.T) (src, clone string) {
 	writeAndCommit(t, src, "code.txt", "v1", "v1")
 
 	var err error
-	clone, err = Ensure(root, "thing", "req-a")
+	clone, err = EnsureRetained(root, "thing", "req-a")
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -390,7 +266,7 @@ func TestEnsureWritesGitignore(t *testing.T) {
 	gittest.Run(t, src, "init", "-b", "main")
 	gittest.Run(t, src, "commit", "--allow-empty", "-m", "init")
 
-	if _, err := Ensure(root, "thing", "req-a"); err != nil {
+	if _, err := EnsureRetained(root, "thing", "req-a"); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(root, ".moe", ".gitignore"))
@@ -407,7 +283,7 @@ func TestEnsureWritesGitignore(t *testing.T) {
 // error rather than crash with a stat.
 func TestEnsureRejectsMissingSource(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Ensure(root, "ghost", "req-a"); err == nil {
+	if _, err := EnsureRetained(root, "ghost", "req-a"); err == nil {
 		t.Fatal("expected error for missing source")
 	}
 }
@@ -448,7 +324,7 @@ func TestEnsureAutoInit(t *testing.T) {
 		t.Fatalf("expected empty mountpoint, got %d entries", len(entries))
 	}
 
-	clone, err := Ensure(root, "thing", "req-a")
+	clone, err := EnsureRetained(root, "thing", "req-a")
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -462,7 +338,7 @@ func TestEnsureAutoInit(t *testing.T) {
 
 // TestEnsureAutoInitFailureSurfacesTypedError covers the manual-
 // fallback path: when `git submodule update --init` fails (here, a
-// bogus URL), Ensure returns *SubmoduleInitError with a message that
+// bogus URL), EnsureRetained returns *project.SubmoduleInitError with a message that
 // names the verbatim retry command.
 func TestEnsureAutoInitFailureSurfacesTypedError(t *testing.T) {
 	gittest.SetupEnv(t)
@@ -484,11 +360,11 @@ func TestEnsureAutoInitFailureSurfacesTypedError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Ensure(root, "thing", "req-a")
+	_, err := EnsureRetained(root, "thing", "req-a")
 	if err == nil {
 		t.Fatal("Ensure should fail when auto-init fails")
 	}
-	var sie *SubmoduleInitError
+	var sie *project.SubmoduleInitError
 	if !errors.As(err, &sie) {
 		t.Fatalf("expected *SubmoduleInitError, got %T: %v", err, err)
 	}
@@ -515,7 +391,7 @@ func TestEnsureWritesCloneExclude(t *testing.T) {
 	gittest.Run(t, src, "init", "-b", "main")
 	gittest.Run(t, src, "commit", "--allow-empty", "-m", "init")
 
-	clone, err := Ensure(root, "thing", "req-a")
+	clone, err := EnsureRetained(root, "thing", "req-a")
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -541,11 +417,11 @@ func TestEnsureCloneExcludeIdempotent(t *testing.T) {
 	gittest.Run(t, src, "init", "-b", "main")
 	gittest.Run(t, src, "commit", "--allow-empty", "-m", "init")
 
-	clone, err := Ensure(root, "thing", "req-a")
+	clone, err := EnsureRetained(root, "thing", "req-a")
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
-	if _, err := Ensure(root, "thing", "req-a"); err != nil {
+	if _, err := EnsureRetained(root, "thing", "req-a"); err != nil {
 		t.Fatalf("Ensure (reuse): %v", err)
 	}
 	b, err := os.ReadFile(filepath.Join(clone, ".git", "info", "exclude"))
@@ -571,7 +447,7 @@ func TestEnsureCloneExcludeAppendsToHandEdited(t *testing.T) {
 	gittest.Run(t, src, "init", "-b", "main")
 	gittest.Run(t, src, "commit", "--allow-empty", "-m", "init")
 
-	clone, err := Ensure(root, "thing", "req-a")
+	clone, err := EnsureRetained(root, "thing", "req-a")
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -583,7 +459,7 @@ func TestEnsureCloneExcludeAppendsToHandEdited(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Re-EnsureAt should backfill `.moe/`.
-	if _, err := Ensure(root, "thing", "req-a"); err != nil {
+	if _, err := EnsureRetained(root, "thing", "req-a"); err != nil {
 		t.Fatalf("Ensure (backfill): %v", err)
 	}
 	b, err := os.ReadFile(excludePath)

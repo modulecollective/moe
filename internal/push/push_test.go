@@ -91,9 +91,9 @@ func TestCheckCleanWorkTreeIgnoresMoeDir(t *testing.T) {
 	gittest.Run(t, src, "init", "-b", "main")
 	gittest.Run(t, src, "commit", "--allow-empty", "-m", "init")
 
-	clone, err := sandbox.Ensure(root, "thing", "req-a")
+	clone, err := sandbox.EnsureRetained(root, "thing", "req-a")
 	if err != nil {
-		t.Fatalf("sandbox.Ensure: %v", err)
+		t.Fatalf("sandbox.EnsureRetained: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(clone, ".moe"), 0o755); err != nil {
 		t.Fatal(err)

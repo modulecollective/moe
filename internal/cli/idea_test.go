@@ -290,33 +290,3 @@ func TestRunMoveRefusals(t *testing.T) {
 		})
 	}
 }
-
-// seedOpenIdea writes an open idea the way `moe idea new` did before ideas
-// became runs: run.json in the idea workflow and the canvas under the idea
-// document, plus an image beside it and an earlier chat's transcript.
-func seedOpenIdea(t *testing.T, root, projectID, slug, status string) {
-	t.Helper()
-	md := &run.Metadata{ID: slug, Project: projectID, Status: status, Workflow: "idea", Created: "2026-11-01",
-		Documents: map[string]*run.Document{"idea": {Session: "abc"}}}
-	body, err := json.MarshalIndent(md, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := run.Dir(projectID, slug)
-	files := map[string]string{
-		filepath.Join(dir, "run.json"):                                            string(body) + "\n",
-		run.ContentPath(projectID, slug, "idea"):                                  "# " + slug + "\n\nThe brief.\n",
-		filepath.Join(run.DocDir(projectID, slug, "idea"), "fig.png"):             "png",
-		filepath.Join(run.DocDir(projectID, slug, "idea"), "thread-claude.jsonl"): "{}\n",
-	}
-	for rel, b := range files {
-		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(rel)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, rel), []byte(b), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	gittest.Run(t, root, "add", "--", dir)
-	gittest.Run(t, root, "commit", "-m", "Open idea "+projectID+"/"+slug+"\n\nMoE-Run: "+slug+"\nMoE-Project: "+projectID+"\nMoE-Workflow: idea")
-}

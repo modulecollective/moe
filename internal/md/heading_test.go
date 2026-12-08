@@ -85,7 +85,7 @@ func TestHeadingIDsOffUnchanged(t *testing.T) {
 	if out := RenderWith(src, Options{}); out != want {
 		t.Fatalf("got  %q\nwant %q", out, want)
 	}
-	if out := Render(src, nil); out != want {
+	if out := RenderWith(src, Options{}); out != want {
 		t.Fatalf("Render got %q", out)
 	}
 	// Anchored alone adds only data-lines.

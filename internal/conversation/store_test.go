@@ -155,10 +155,9 @@ func TestAcceptanceCommitFailureRollsBackAndRetryWorks(t *testing.T) {
 			if existing {
 				accept(t, store, "prior")
 			}
-			head := gittest.HeadSHA(t, store.Root)
 			// An unrelated staged version and a newer working version survive rollback.
 			gittest.WriteAndCommit(t, store.Root, "operator.txt", "original", "seed")
-			head = gittest.HeadSHA(t, store.Root)
+			head := gittest.HeadSHA(t, store.Root)
 			if err := os.WriteFile(filepath.Join(store.Root, "operator.txt"), []byte("staged"), 0o600); err != nil {
 				t.Fatal(err)
 			}

@@ -84,7 +84,7 @@ func TestSessionSourceAppServer(t *testing.T) {
 	if ok, err := sessionSourceIs(json.RawMessage(`"vscode"`), appServerSource); !ok || err != nil {
 		t.Fatalf("vscode as app-server source = %v, %v", ok, err)
 	}
-	if ok, _ := cliSessionSource(json.RawMessage(`"vscode"`)); ok {
+	if ok, _ := sessionSourceIs(json.RawMessage(`"vscode"`), "cli"); ok {
 		t.Fatal("an app-server rollout passed as a cli one")
 	}
 }

@@ -375,6 +375,26 @@ func TestDocketReapHoldHoldsThroughBookkeeping(t *testing.T) {
 	}
 }
 
+// tombstone reaps a run the way tombstoneReap does: the note on
+// run.json, plus the consent-stamped journal commit that carries it —
+// which lands a second *after* the note's own timestamp. That ordering
+// is the whole reason the release rule cannot be "any journal movement
+// after At": the reap's own commit is journal movement after At.
+func tombstone(t *testing.T, root, projectID, runID, doc string, at time.Time) {
+	t.Helper()
+	md := loadRun(t, root, projectID, runID)
+	md.Reaped = &run.ReapNote{Doc: doc, At: at.UTC().Format(time.RFC3339), Tip: strings.Repeat("a", 40)}
+	if err := run.Save(root, md); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", filepath.Join(run.Dir(projectID, runID), "run.json"))
+	stamp := at.Add(time.Second).UTC().Format(time.RFC3339)
+	gittest.RunWithEnv(t, root, []string{
+		"GIT_AUTHOR_DATE=" + stamp, "GIT_COMMITTER_DATE=" + stamp,
+	}, "commit", "-m", "reap: "+projectID+"/"+runID+"\n\nMoE-Project: "+projectID+
+		"\nMoE-Run: "+runID+"\nMoE-Consent: dynamic\n")
+}
+
 // A quota-deferred head is held until its retry time, and the docket waits
 // for it: a later entry in another project does not ride meanwhile.
 func TestDocketQuotaWaitHoldsTheDocket(t *testing.T) {

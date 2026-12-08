@@ -174,11 +174,6 @@ func readProjectDefaultBranch(path string) string {
 	return md.DefaultBranch
 }
 
-// HeadSHA is git rev-parse HEAD scoped to dir.
-func HeadSHA(dir string) (string, error) {
-	return git.RevParse(dir, "HEAD")
-}
-
 // GitlinkSHA reads the gitlink that bureaucracy's HEAD commit
 // records for the submodule at subPath.
 func GitlinkSHA(root, subPath string) (string, error) {
@@ -260,7 +255,7 @@ func advanceSubmodule(ctx context.Context, root string, e GitmoduleEntry, stdout
 	// Attached HEAD needs no guard: the checkout is a no-op or a plain
 	// branch switch with nothing to leave behind.
 	if !git.Probe(subAbs, "symbolic-ref", "--quiet", "HEAD") {
-		headSHA, err := HeadSHA(subAbs)
+		headSHA, err := git.HEAD(subAbs)
 		if err != nil {
 			return nil, fmt.Errorf("moe sync: head of %s: %w", e.Path, err)
 		}
@@ -286,7 +281,7 @@ func advanceSubmodule(ctx context.Context, root string, e GitmoduleEntry, stdout
 		return nil, fmt.Errorf("moe sync: checkout %s in %s: %w (%s)", branch, e.Path, err, out)
 	}
 
-	localSHA, err := HeadSHA(subAbs)
+	localSHA, err := git.HEAD(subAbs)
 	if err != nil {
 		return nil, fmt.Errorf("moe sync: head of %s: %w", e.Path, err)
 	}
@@ -307,7 +302,7 @@ func advanceSubmodule(ctx context.Context, root string, e GitmoduleEntry, stdout
 		}
 	}
 
-	newHead, err := HeadSHA(subAbs)
+	newHead, err := git.HEAD(subAbs)
 	if err != nil {
 		return nil, fmt.Errorf("moe sync: head of %s: %w", e.Path, err)
 	}
@@ -387,14 +382,11 @@ func BumpProjectPointers(root string, stdout io.Writer) error {
 // projects/<id>/src, which puts it in the range the heartbeat's
 // sweep-exit walk reads, and a sweep whose ride ships a run would
 // otherwise leave it there unmarked and freeze both cursors.
-func BumpOne(root, projectID, consent string, stdout io.Writer) error {
-	return BumpOneContext(context.Background(), root, projectID, consent, stdout, nil)
-}
-
-// BumpOneContext is BumpOne with a shared context for its Git transfers.
-// A cancellable caller holds repolock and removes quarantined init residue
-// with cleanup.Remove after releasing it.
-func BumpOneContext(ctx context.Context, root, projectID, consent string, stdout io.Writer, cleanup *project.MaterializeCleanup) error {
+//
+// ctx is shared by its Git transfers. A cancellable caller holds
+// repolock and removes quarantined init residue with cleanup.Remove
+// after releasing it.
+func BumpOne(ctx context.Context, root, projectID, consent string, stdout io.Writer, cleanup *project.MaterializeCleanup) error {
 	target := project.SubmoduleDir(projectID)
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("moe sync: update %s: %w", target, err)

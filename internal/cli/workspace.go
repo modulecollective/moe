@@ -30,7 +30,7 @@ import (
 //
 //   - md.Workspace == "" — the original per-run sandbox at
 //     .moe/clones/<project>/<run>/. Same behavior as the previous
-//     sandbox.Ensure + sandbox.CheckoutBranch pair: fresh clone,
+//     sandbox.EnsureRetained + sandbox.CheckoutBranch pair: fresh clone,
 //     branch created off the source's HEAD.
 //   - md.Workspace != "" — a persistent named workspace at
 //     .moe/named/<project>/<name>/. Claimed for this run on first

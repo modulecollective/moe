@@ -62,7 +62,7 @@ func newPushFixture(t *testing.T) *pushFixture {
 	gittest.Run(t, seed, "remote", "add", "origin", origin)
 	gittest.Run(t, seed, "push", "origin", "main")
 
-	// Register as submodule so project.Load / sandbox.Ensure find it.
+	// Register as submodule so project.Load / sandbox.EnsureRetained find it.
 	subPath := filepath.Join("projects", projectID, "src")
 	gittest.Run(t, root, "-c", "protocol.file.allow=always",
 		"submodule", "add", "-b", "main", origin, subPath)
@@ -92,7 +92,7 @@ func newPushFixture(t *testing.T) *pushFixture {
 	gittest.Run(t, root, "commit", "-m", "work: update build\n\nMoE-Run: "+runID+"\nMoE-Document: build\n")
 
 	// Bring the sandbox up — mirrors what `moe sdlc build` does.
-	clonePath, err := sandbox.Ensure(root, projectID, runID)
+	clonePath, err := sandbox.EnsureRetained(root, projectID, runID)
 	if err != nil {
 		t.Fatal(err)
 	}

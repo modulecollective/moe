@@ -6,6 +6,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
+	"github.com/modulecollective/moe/internal/trailers"
 )
 
 func ownedClosedRun(t *testing.T) (string, *run.Metadata, *runowner.Handle) {
@@ -36,7 +37,7 @@ func TestReopenReloadsFreshMetadataUnderHeldOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.Commit(t, root, "bind agent after earlier read")
-	if err := Reopen(root, stale, h); err != nil {
+	if err := reopen(root, stale, h, trailers.Block{}); err != nil {
 		t.Fatal(err)
 	}
 	if stale.Agent != "codex" || stale.Status != run.StatusInProgress {
@@ -69,7 +70,7 @@ func TestReopenRejectsStaleStateAndMissingOwner(t *testing.T) {
 			}
 			gittest.Commit(t, root, "intervening state")
 			before := gittest.HeadSHA(t, root)
-			if err := Reopen(root, stale, h); err == nil {
+			if err := reopen(root, stale, h, trailers.Block{}); err == nil {
 				t.Fatal("stale/unowned reopen accepted")
 			}
 			if gittest.HeadSHA(t, root) != before {
@@ -82,7 +83,7 @@ func TestReopenRejectsStaleStateAndMissingOwner(t *testing.T) {
 func TestReopenCommitFailureRestoresMetadataAndIndex(t *testing.T) {
 	root, md, h := ownedClosedRun(t)
 	failCommits(t, root)
-	if err := Reopen(root, md, h); err == nil {
+	if err := reopen(root, md, h, trailers.Block{}); err == nil {
 		t.Fatal("failed commit succeeded")
 	}
 	fresh, err := run.Load(root, "alpha", "my-idea")

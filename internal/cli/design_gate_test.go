@@ -227,7 +227,7 @@ func TestDesignGateSatisfactionRequiresVerdictAndNormalEvidence(t *testing.T) {
 				if body != "" {
 					writeStageCanvas(t, root, md, "design", body)
 				}
-				ok, err := wf.stageSatisfied(root, md, "design", nil)
+				ok, _, err := wf.stageProgress(root, md, "design", nil)
 				want := body == readyDesign && evidence != "none"
 				if err != nil || ok != want {
 					t.Fatalf("evidence=%s ready=%v satisfied=(%v,%v)", evidence, body == readyDesign, ok, err)
@@ -244,7 +244,7 @@ func TestDesignGateSatisfactionRequiresVerdictAndNormalEvidence(t *testing.T) {
 	md := stageMetadata("p", "r", "sdlc")
 	writeStageCanvas(t, root, md, "design", readyDesign)
 	trailerstest.CommitWorkTurnAt(t, root, "p", "r", "sdlc", "design", time.Now())
-	if ok, err := wf.stageSatisfied(root, md, "design", nil); err != nil || ok {
+	if ok, _, err := wf.stageProgress(root, md, "design", nil); err != nil || ok {
 		t.Fatalf("ready alone satisfied=(%v,%v)", ok, err)
 	}
 }

@@ -3,7 +3,6 @@ package cli
 import (
 	"io"
 	"os"
-	"slices"
 	"testing"
 
 	"github.com/modulecollective/moe/internal/run"
@@ -38,22 +37,6 @@ func kickStages(invs []openSdlcStageInvocation) []string {
 	return out
 }
 
-// sdlcRuns lists the project's sdlc runs at any status.
-func sdlcRuns(t *testing.T, root, projectID string) []string {
-	t.Helper()
-	mds, err := run.Scan(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, md := range mds {
-		if md.Project == projectID && md.Workflow == "sdlc" {
-			out = append(out, md.ID)
-		}
-	}
-	return out
-}
-
 // setRunStatus rewrites a run's status and commits it, standing in for a
 // lifecycle transition.
 func setRunStatus(t *testing.T, root, projectID, id, status string) {
@@ -69,10 +52,6 @@ func setRunStatus(t *testing.T, root, projectID, id, status string) {
 	if err := run.StageAndCommit(root, "test: set "+id+" to "+status, run.Dir(projectID, id)); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func slicesContains(haystack []string, needle string) bool {
-	return slices.Contains(haystack, needle)
 }
 
 // feedStdin pipes a single answer line into os.Stdin for a prompt test,

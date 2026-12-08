@@ -274,7 +274,7 @@ type Options struct {
 	WorkflowUI func(workflow string) (ui WorkflowUI, ok bool)
 
 	// CheckStageGate reports whether stage's satisfiability gate passes
-	// for this run — the other half of stageSatisfied's advance rule
+	// for this run — the other half of stageProgress's advance rule
 	// that a marker can't supply itself. Stages with no registered gate
 	// report true. cli/serve.go wires this to the workflow registry so
 	// serve carries no gate policy of its own; the advance chip and the

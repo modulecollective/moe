@@ -36,8 +36,8 @@ func TestSDLCCloseRemovesSandboxAndCommits(t *testing.T) {
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
 
-	// sandbox.Remove tears down the run's worktree directory; we fake
-	// it with a plain dir so the test doesn't need a live submodule.
+	// Close reclaims the run's clone directory; we fake it with a
+	// plain dir so the test doesn't need a live submodule.
 	sandboxPath := cleanTestClone(t, root, "tele", "abandon-me")
 
 	var out, errb bytes.Buffer
@@ -78,7 +78,7 @@ func TestSDLCCloseRemovesSandboxAndCommits(t *testing.T) {
 
 // TestSDLCCloseWithoutSandboxIsFine covers the case where the operator
 // opened a run but never got as far as `moe sdlc code` — no sandbox
-// exists yet. Close should still work; sandbox.Remove is idempotent.
+// exists yet. Close should still work with no clone to reclaim.
 func TestSDLCCloseWithoutSandboxIsFine(t *testing.T) {
 	root := seedCloseFixture(t, "tele", "never-opened", "sdlc", run.StatusInProgress)
 	t.Setenv("MOE_HOME", root)

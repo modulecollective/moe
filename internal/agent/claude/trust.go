@@ -71,7 +71,7 @@ func seedTrust(root string, dirs []string) error {
 		return nil
 	}
 	trustKeys := bureaucracyKeys(root)
-	cfg, perm, err := readClaudeConfig(path)
+	cfg, _, err := readClaudeConfig(path)
 	if cfg == nil || err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func seedTrust(root string, dirs []string) error {
 	defer unlock()
 
 	// Re-read under the lock: Claude may have written since.
-	cfg, perm, err = readClaudeConfig(path)
+	cfg, perm, err := readClaudeConfig(path)
 	if cfg == nil || err != nil {
 		return err
 	}

@@ -9,21 +9,6 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-func activeRun(project, id string) *run.Metadata {
-	return &run.Metadata{ID: id, Project: project, Workflow: "sdlc", Status: run.StatusInProgress}
-}
-
-func assertOrder(t *testing.T, active []Row, want ...string) {
-	t.Helper()
-	var got []string
-	for _, r := range active {
-		got = append(got, r.Project+"/"+r.Run)
-	}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("active order = %v, want %v", got, want)
-	}
-}
-
 // rowsByKey runs BuildRows and returns the rows keyed by
 // "<project>/<run>" so a test can assert one run's bucket and note
 // without depending on section order.
@@ -150,10 +135,6 @@ func TestMergedNonSDLCHasNoReopenHint(t *testing.T) {
 	if r.Note != "chat:retired · history" {
 		t.Fatalf("note=%q want %q", r.Note, "chat:retired · history")
 	}
-}
-
-func chainHead(project, id string) *run.Metadata {
-	return &run.Metadata{ID: id, Project: project, Workflow: ChainWorkflow, Status: run.StatusInProgress}
 }
 
 // TestServeCluster pins the one line the CLI banner and the web header

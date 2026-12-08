@@ -680,24 +680,19 @@ func rolloutSnapshot() (map[string]struct{}, error) {
 	return snapshot, nil
 }
 
-// errNoRollout is discoverSessionID's answer when the turn created no
+// errNoRollout is discoverSessionIDFrom's answer when the turn created no
 // interactive rollout for cwd at all, as opposed to one it can't
 // safely bind. Execute falls back to the stored id on it.
 var errNoRollout = errors.New("no interactive rollout")
-
-// discoverSessionID accepts exactly one new interactive rollout owned by
-// cwd. A missing or ambiguous owner cannot safely bind the run.
-func discoverSessionID(before map[string]struct{}, cwd string) (string, error) {
-	return discoverSessionIDFrom(before, cwd, "cli")
-}
 
 // appServerSource is the session source an app-server records for a
 // thread a remote TUI started (observed on 0.173.0).
 const appServerSource = "vscode"
 
-// discoverSessionIDFrom is discoverSessionID for rollouts whose session
-// source is source: "cli" for an embedded TUI, appServerSource for one
-// attached to MoE's app-server.
+// discoverSessionIDFrom accepts exactly one new interactive rollout owned
+// by cwd whose session source is source: "cli" for an embedded TUI,
+// appServerSource for one attached to MoE's app-server. A missing or
+// ambiguous owner cannot safely bind the run.
 func discoverSessionIDFrom(before map[string]struct{}, cwd, source string) (string, error) {
 	after, err := rolloutSnapshot()
 	if err != nil {
@@ -753,14 +748,10 @@ func discoverSessionIDFrom(before map[string]struct{}, cwd, source string) (stri
 	return sid, nil
 }
 
-// Codex serializes SessionSource as a string for unit variants and as a
-// tagged object for custom, internal, and subagent variants.
-func cliSessionSource(raw json.RawMessage) (bool, error) {
-	return sessionSourceIs(raw, "cli")
-}
-
 // sessionSourceIs reports whether a rollout's source is the unit variant
-// want, validating the other variants as cliSessionSource always has.
+// want, validating the other variants. Codex serializes SessionSource as
+// a string for unit variants and as a tagged object for custom,
+// internal, and subagent variants.
 func sessionSourceIs(raw json.RawMessage, want string) (bool, error) {
 	var name string
 	if raw[0] == '"' {

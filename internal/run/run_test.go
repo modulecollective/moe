@@ -588,7 +588,7 @@ func TestJournalIndexWorkTurnTimeMatchesLatestWorkTurnSHA(t *testing.T) {
 // TestJournalIndexAdvanceTimeMatchesLatestAdvanceSHA is the advance-marker
 // twin of TestJournalIndexWorkTurnTimeMatchesLatestWorkTurnSHA: every
 // (project, run, doc) the index claims an AdvanceTime for must match what
-// LatestAdvanceSHA returns for the same key. stageSatisfied's advance
+// LatestAdvanceSHA returns for the same key. stageProgress's advance
 // check reads AdvanceTime on the dash index path and LatestAdvanceSHA on
 // the per-call fork — they must agree or dash picks a different next stage
 // than the chain prompt. Also pins that a work turn does not register an
