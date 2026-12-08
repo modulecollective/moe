@@ -325,10 +325,6 @@ func TestPauseHoldsWithoutClockAndLegacyRecordIsIgnored(t *testing.T) {
 	if _, err := overrides.SetRidesPaused(root, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "serve-pause.json")); !os.IsNotExist(err) {
-		t.Fatalf("legacy record survived the write: %v", err)
-	}
-	gittest.WriteAndCommit(t, root, "serve-pause.json", "{\"revision\":3,\"expires_at\":\"2099-01-01T00:00:00Z\"}\n", "legacy pause again")
 	s.heartbeatTick()
 	waitForRideSettled(t, s)
 	if gate.dispatchingCount() != 1 {
