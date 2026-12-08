@@ -103,7 +103,7 @@ func TestHelpListsRegisteredCommands(t *testing.T) {
 
 func TestDispatchRoutesArgsToCommand(t *testing.T) {
 	var gotArgs []string
-	Register(&Command{
+	register(&command{
 		Name:    "__testprobe",
 		Summary: "test-only",
 		Run: func(args []string, stdout, stderr io.Writer) int {
@@ -135,5 +135,5 @@ func TestRegisterPanicsOnDuplicate(t *testing.T) {
 			t.Fatal("expected panic on duplicate registration")
 		}
 	}()
-	Register(&Command{Name: "version", Run: func([]string, io.Writer, io.Writer) int { return 0 }})
+	register(&command{Name: "version", Run: func([]string, io.Writer, io.Writer) int { return 0 }})
 }

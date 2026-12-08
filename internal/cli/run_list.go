@@ -19,13 +19,13 @@ import (
 // and notes come from the same gather the web board renders, so the list
 // and the board cannot disagree.
 func init() {
-	g := NewCommandGroup("run", "runs across the bureaucracy")
-	g.Register(&Command{Shared: []sharedOperation{runListOperation},
+	g := newCommandGroup("run", "runs across the bureaucracy")
+	g.Register(&command{Shared: []sharedOperation{runListOperation},
 		Name:    "list",
 		Summary: "list docketed, running and backlog runs, one tab-separated line each (--backlog: only the backlog; --all adds completed)",
 		Run:     runRunList,
 	})
-	g.Register(&Command{Shared: []sharedOperation{runMoveOperation},
+	g.Register(&command{Shared: []sharedOperation{runMoveOperation},
 		Name:    "move",
 		Summary: "re-home a run nobody has started under a different project",
 		Run:     runRunMove,
@@ -35,7 +35,7 @@ func init() {
 	registerRunReview(g)
 	registerRunDiagnosis(g)
 	registerRunAdvance(g)
-	RegisterGroup(g)
+	registerGroup(g)
 }
 
 type runListRequest struct {
@@ -54,7 +54,7 @@ func listRuns(_ context.Context, root string, q runListRequest) ([]dash.Row, err
 			return nil, err
 		}
 	}
-	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{ProjectFilter: q.Project, WorkflowFilter: q.Workflow})
+	snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{ProjectFilter: q.Project, WorkflowFilter: q.Workflow})
 	if err != nil {
 		return nil, err
 	}

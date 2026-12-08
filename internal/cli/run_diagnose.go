@@ -22,8 +22,8 @@ type runTargetRequest struct {
 	Run     string `json:"run"`
 }
 
-func registerRunDiagnosis(g *CommandGroup) {
-	g.Register(&Command{Name: "diagnose", Summary: "show run stage, gate, session, owner and wait evidence", argKind: argProjectRun,
+func registerRunDiagnosis(g *commandGroup) {
+	g.Register(&command{Name: "diagnose", Summary: "show run stage, gate, session, owner and wait evidence", argKind: argProjectRun,
 		Shared: []sharedOperation{sharedRead("", "Diagnose the exact run using current stage, gate, question, ownership and launch evidence.",
 			properties{"project": textProperty, "run": textProperty}, []string{"project", "run"}, diagnoseRun)},
 		Run: runDiagnose})

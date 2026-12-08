@@ -89,7 +89,7 @@ var gateTokenRE = regexp.MustCompile("`([^`\\s]+)`")
 func stageGateSection(root string, md *run.Metadata, stage string) (blocked bool, names map[string]bool) {
 	files := stageCanvasFiles(md.Workflow, stage)
 	if files == nil {
-		files = []CanvasFile{{}}
+		files = []canvasFile{{}}
 	}
 	names = map[string]bool{}
 	for _, file := range files {
@@ -167,7 +167,7 @@ func unsettledAdmission(sc *boardScan, md *run.Metadata) bool {
 // headless kickoff carries: what settled, and what the re-check owes.
 // Empty when the stage is not being resumed by a settled filing.
 func prerequisiteResumeKickoff(root string, md *run.Metadata, stage string) string {
-	w, err := LookupWorkflow(md.Workflow)
+	w, err := lookupWorkflow(md.Workflow)
 	if err != nil || len(w.Stages()) == 0 || w.Stages()[0] != stage {
 		return ""
 	}
@@ -208,7 +208,7 @@ func filingExitLines(root string, md *run.Metadata, stage string) string {
 	named := false
 	for _, f := range open {
 		next := "nothing pending"
-		if w, err := LookupWorkflow(f.Owner.Workflow); err == nil {
+		if w, err := lookupWorkflow(f.Owner.Workflow); err == nil {
 			if ns, _, err := w.NextWithIndex(root, f.Owner, sc.idx); err == nil && ns != "" {
 				next = "at " + ns
 			}

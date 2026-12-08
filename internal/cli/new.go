@@ -13,14 +13,14 @@ import (
 	"github.com/modulecollective/moe/internal/runopen"
 )
 
-// newRunCommand returns a Command suitable for registering under a
+// newRunCommand returns a command suitable for registering under a
 // workflow as its `new` entry point (e.g., `moe sdlc new`,
 // `moe chore new`). The workflow name is baked into the closure
 // so each facade is a thin wrapper — all the real work (slug
 // derivation, collision suffixing, git commit, next-stage hint) lives
 // in runNew.
-func newRunCommand(workflowName string) *Command {
-	return &Command{CLIOnly: true,
+func newRunCommand(workflowName string) *command {
+	return &command{CLIOnly: true,
 		Name:    "new",
 		Summary: "open a new run in this workflow",
 		Run: func(args []string, stdout, stderr io.Writer) int {
@@ -125,7 +125,7 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	// practice — but if a workflow's `new` slot gets wired up before
 	// the workflow itself is registered (e.g., init-order bug), we
 	// catch it before writing state to disk.
-	wf, err := LookupWorkflow(workflowName)
+	wf, err := lookupWorkflow(workflowName)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1

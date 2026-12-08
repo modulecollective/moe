@@ -493,7 +493,7 @@ type stageSession struct {
 	//
 	// canvasFiles and resetCanvases are written by enter, canvasBaseline
 	// by buildSpec.
-	canvasFiles    []CanvasFile
+	canvasFiles    []canvasFile
 	resetCanvases  bool
 	canvasBaseline map[string]string
 

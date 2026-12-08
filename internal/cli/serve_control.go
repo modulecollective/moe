@@ -72,7 +72,7 @@ func serveRunControl(root, projectID, runID string) (serve.RunControlView, bool,
 // They follow the record, not local evidence: a finish whose outcome is
 // owed still blocks a fresh one until its receipt is recorded. With
 // either read incomplete, none is offered.
-func controlActions(md *run.Metadata, o RunObservation) []string {
+func controlActions(md *run.Metadata, o runObservation) []string {
 	if o.ControlErr != nil || o.UnrecordedErr != nil {
 		return nil
 	}
@@ -114,9 +114,9 @@ func serveRunStatuses(root, projectID string) (map[string]serve.RunRowStatus, er
 	if err != nil {
 		return nil, err
 	}
-	progress := make(map[string]WorkflowProgress, len(live))
+	progress := make(map[string]workflowProgress, len(live))
 	for _, md := range live {
-		wf, err := LookupWorkflow(md.Workflow)
+		wf, err := lookupWorkflow(md.Workflow)
 		if err != nil {
 			return nil, err
 		}

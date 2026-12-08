@@ -19,7 +19,7 @@ import (
 
 // rowFor is key's in-progress row: Active, or Backlog for a run nobody
 // has started. The overlay rides either.
-func rowFor(t *testing.T, snap DashSnapshot, key string) dash.Row {
+func rowFor(t *testing.T, snap dashSnapshot, key string) dash.Row {
 	t.Helper()
 	for _, r := range snap.Rows {
 		if r.Project+"/"+r.Run == key && (r.Bucket == dash.BucketActiveRuns || r.Bucket == dash.BucketBacklog) {
@@ -36,7 +36,7 @@ func rowFor(t *testing.T, snap DashSnapshot, key string) dash.Row {
 func TestDashRowsCarryControlOverlay(t *testing.T) {
 	root, md := controlFixture(t)
 	submitControl(t, root, runcontrol.KindHandoff, "h1")
-	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
+	snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestDashRowsCarryControlOverlay(t *testing.T) {
 	h.Release()
 	ownForTest(t, root)
 	publishPhase(root, md, "agent running", "code", "")
-	snap, _ = GatherDashSnapshot(root, time.Now(), DashFilter{})
+	snap, _ = gatherDashSnapshot(root, time.Now(), dashFilter{})
 	if got := rowFor(t, snap, "moe/change-auth").Control; !strings.HasPrefix(got, "agent running code") {
 		t.Fatalf("owned row = %q", got)
 	}
@@ -68,7 +68,7 @@ func TestUnreachableOwnerNeverReadsIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Release()
-	snap, _ := GatherDashSnapshot(root, time.Now(), DashFilter{})
+	snap, _ := gatherDashSnapshot(root, time.Now(), dashFilter{})
 	if got := rowFor(t, snap, "moe/change-auth").Control; got != "owned · no live status" {
 		t.Fatalf("row = %q", got)
 	}

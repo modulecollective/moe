@@ -205,7 +205,7 @@ exit "$MOE_TEST_REVIEW_EXIT"
 	}
 	const otherQuestion = "Which data store?"
 	askOn(t, root, "tele", "still-asking", otherQuestion)
-	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
+	snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{})
 	if err != nil || len(snap.Questions) != 1 || snap.Questions["tele/still-asking"] != otherQuestion {
 		t.Fatalf("dashboard questions = %v, err = %v", snap.Questions, err)
 	}

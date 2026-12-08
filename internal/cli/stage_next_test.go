@@ -17,11 +17,11 @@ import (
 )
 
 func TestBackTargetsIncludesJustFinished(t *testing.T) {
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := LookupGroup("sdlc")
+	g, err := lookupGroup("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestPromptNextStageUnreadyBuildParksEveryExit(t *testing.T) {
 // before authorising the next stage.
 func TestPromptStageNextStagePrintsDesignCanvas(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -199,7 +199,7 @@ func TestPromptStageNextStagePrintsDesignCanvas(t *testing.T) {
 // chain prompt without a design session having committed.
 func TestPromptStageNextStageMissingDesignCanvasFallsThrough(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -237,7 +237,7 @@ func TestPromptStageNextStageMissingDesignCanvasFallsThrough(t *testing.T) {
 // with blank lines.
 func TestPromptStageNextStageWhitespaceDesignCanvasFallsThrough(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -285,7 +285,7 @@ func TestPromptStageNextStageWhitespaceDesignCanvasFallsThrough(t *testing.T) {
 // scope for this change.
 func TestPromptStageNextStageNonCodeStageSkipsCanvas(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "design",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -332,7 +332,7 @@ func TestPromptStageNextStageNonCodeStageSkipsCanvas(t *testing.T) {
 // [project, run] (no --one-shot — back is an interactive correction).
 func TestPromptStageNextStageOffersBackWhenJustFinished(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -342,7 +342,7 @@ func TestPromptStageNextStageOffersBackWhenJustFinished(t *testing.T) {
 	}
 	var backRan bool
 	var backArgs []string
-	back := &Command{
+	back := &command{
 		Name: "design",
 		Run: func(args []string, _, _ io.Writer) int {
 			backRan = true
@@ -366,7 +366,7 @@ func TestPromptStageNextStageOffersBackWhenJustFinished(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, []*Command{back}, nil, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, []*command{back}, nil, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -393,7 +393,7 @@ func TestPromptStageNextStageOffersBackWhenJustFinished(t *testing.T) {
 // back option that would dispatch nil.
 func TestPromptStageNextStageNoBackWhenNil(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -439,12 +439,12 @@ func TestPromptStageNextStageNoBackWhenNil(t *testing.T) {
 // practice "the prompt drops /! when lookupHeadlessDispatcher returns
 // nil." Use idea to test the genuine no-dispatcher case.
 func TestPromptStageNextStageBackForWorkflowWithoutDispatcher(t *testing.T) {
-	next := &Command{
+	next := &command{
 		Name: dash.IdeaDocID,
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
 	var backRan bool
-	back := &Command{
+	back := &command{
 		Name: "outline",
 		Run: func(_ []string, _, _ io.Writer) int {
 			backRan = true
@@ -467,7 +467,7 @@ func TestPromptStageNextStageBackForWorkflowWithoutDispatcher(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, []*Command{back}, nil, t.TempDir(), md, "moe idea outline moe lingering-workflows", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, []*command{back}, nil, t.TempDir(), md, "moe idea outline moe lingering-workflows", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -503,7 +503,7 @@ func TestPromptStageNextStageAdvanceMarksAndDeclines(t *testing.T) {
 	trailerstest.CommitWorkTurnAt(t, root, "tele", "fix-it", "sdlc", "design", t0)
 
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -546,7 +546,7 @@ func TestPromptStageNextStageAdvanceMarksAndDeclines(t *testing.T) {
 		t.Fatalf("expected advance confirmation in stdout, got: %q", got)
 	}
 	// Behavioural proof: the marker satisfies design, so Next steps to code.
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +554,7 @@ func TestPromptStageNextStageAdvanceMarksAndDeclines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || stage != "build" {
+	if kind != nextKindStage || stage != "build" {
 		t.Fatalf("after advance: Next should return code, got kind=%v stage=%q", kind, stage)
 	}
 }
@@ -574,7 +574,7 @@ func TestPromptStageNextStageAdvanceCommitsMarkerLocally(t *testing.T) {
 	gittest.Run(t, root, "push", "-u", "origin", "main")
 	originBefore := gittest.HeadSHA(t, origin)
 
-	next := &Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	next := &command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 	writeReadyDesign(t, root, md)
 	if err := run.Save(root, md); err != nil {
@@ -602,7 +602,7 @@ func TestPromptStageNextStageAdvanceCommitsMarkerLocally(t *testing.T) {
 // ladder and idea keep the plain decline. Mirrors the skip-test gating
 // guard.
 func TestPromptStageNextStageNoAdvanceForNonSdlcWorkflow(t *testing.T) {
-	next := &Command{
+	next := &command{
 		Name: "architecture",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
@@ -640,7 +640,7 @@ func TestPromptStageNextStageNoAdvanceForNonSdlcWorkflow(t *testing.T) {
 // (close)", and typing `x\n` dispatches scuttle.Run([project, run]).
 // The next stage and back command must not fire on the scuttle path.
 func TestPromptStageNextStageOffersScuttleWhenRegistered(t *testing.T) {
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
@@ -651,7 +651,7 @@ func TestPromptStageNextStageOffersScuttleWhenRegistered(t *testing.T) {
 	}
 	var scuttleRan bool
 	var scuttleArgs []string
-	scuttle := &Command{
+	scuttle := &command{
 		Name: "close",
 		Run: func(args []string, _, _ io.Writer) int {
 			scuttleRan = true
@@ -702,15 +702,15 @@ func TestPromptStageNextStageOffersScuttleWhenRegistered(t *testing.T) {
 // ordering against future drift; the order is the operator's muscle
 // memory.
 func TestPromptStageNextStageScuttleWithBack(t *testing.T) {
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
-	back := &Command{
+	back := &command{
 		Name: "design",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
-	scuttle := &Command{
+	scuttle := &command{
 		Name: "close",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
@@ -730,7 +730,7 @@ func TestPromptStageNextStageScuttleWithBack(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, []*Command{back}, scuttle, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, []*command{back}, scuttle, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -747,7 +747,7 @@ func TestPromptStageNextStageScuttleWithBack(t *testing.T) {
 // "workflow doesn't register close → no scuttle option" path so a
 // future workflow without close stays honest.
 func TestPromptStageNextStageNoScuttleWhenNil(t *testing.T) {
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
@@ -788,7 +788,7 @@ func TestPromptStageNextStageNoScuttleWhenNil(t *testing.T) {
 // jumping to review.
 func TestPromptStageNextStageOffersNoSkip(t *testing.T) {
 	var ran bool
-	next := &Command{
+	next := &command{
 		Name: "review",
 		Run:  func(_ []string, _, _ io.Writer) int { ran = true; return 0 },
 	}
@@ -825,12 +825,12 @@ func TestPromptStageNextStageOffersNoSkip(t *testing.T) {
 // typing `b` opens a sub-prompt that lets the operator pick which
 // stage to re-open.
 func TestPromptStageNextStageMultipleBackOffersSubPrompt(t *testing.T) {
-	next := &Command{
+	next := &command{
 		Name: "review",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
 	var designRan bool
-	design := &Command{
+	design := &command{
 		Name: "design",
 		Run: func(_ []string, _, _ io.Writer) int {
 			designRan = true
@@ -838,7 +838,7 @@ func TestPromptStageNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 		},
 	}
 	var codeRan bool
-	code := &Command{
+	code := &command{
 		Name: "build",
 		Run: func(_ []string, _, _ io.Writer) int {
 			codeRan = true
@@ -862,7 +862,7 @@ func TestPromptStageNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if exitCode := promptStageNextStage(next, []*Command{design, code}, nil, t.TempDir(), md, "moe sdlc test tele fix-it", &stdout, &stderr); exitCode != 0 {
+	if exitCode := promptStageNextStage(next, []*command{design, code}, nil, t.TempDir(), md, "moe sdlc test tele fix-it", &stdout, &stderr); exitCode != 0 {
 		t.Fatalf("exit=%d stderr=%s", exitCode, stderr.String())
 	}
 	got := stdout.String()
@@ -888,14 +888,14 @@ func TestPromptStageNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 // level prompt uses for unrecognized input. No back target fires,
 // the call returns 0.
 func TestPromptStageNextStageMultipleBackSubPromptDeclines(t *testing.T) {
-	next := &Command{
+	next := &command{
 		Name: "review",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
 	var anyRan bool
 	mark := func(_ []string, _, _ io.Writer) int { anyRan = true; return 0 }
-	design := &Command{Name: "design", Run: mark}
-	code := &Command{Name: "build", Run: mark}
+	design := &command{Name: "design", Run: mark}
+	code := &command{Name: "build", Run: mark}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	r, w, err := os.Pipe()
@@ -913,7 +913,7 @@ func TestPromptStageNextStageMultipleBackSubPromptDeclines(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if exitCode := promptStageNextStage(next, []*Command{design, code}, nil, t.TempDir(), md, "moe sdlc test tele fix-it", &stdout, &stderr); exitCode != 0 {
+	if exitCode := promptStageNextStage(next, []*command{design, code}, nil, t.TempDir(), md, "moe sdlc test tele fix-it", &stdout, &stderr); exitCode != 0 {
 		t.Fatalf("exit=%d stderr=%s", exitCode, stderr.String())
 	}
 	if anyRan {
@@ -927,20 +927,20 @@ func TestPromptStageNextStageMultipleBackSubPromptDeclines(t *testing.T) {
 // the choice out. Pins the parallel behaviour between the two
 // chain prompts.
 func TestPromptPushNextStageMultipleBackOffersSubPrompt(t *testing.T) {
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
 	var testRan bool
-	testCmd := &Command{
+	testCmd := &command{
 		Name: "review",
 		Run: func(_ []string, _, _ io.Writer) int {
 			testRan = true
 			return 0
 		},
 	}
-	design := &Command{Name: "design", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
-	code := &Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	design := &command{Name: "design", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	code := &command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	r, w, err := os.Pipe()
@@ -957,7 +957,7 @@ func TestPromptPushNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if exitCode := promptPushNextStage(next, []*Command{design, code, testCmd}, nil, t.TempDir(), md, "moe sdlc push tele fix-it", &stdout, &stderr); exitCode != 0 {
+	if exitCode := promptPushNextStage(next, []*command{design, code, testCmd}, nil, t.TempDir(), md, "moe sdlc push tele fix-it", &stdout, &stderr); exitCode != 0 {
 		t.Fatalf("exit=%d stderr=%s", exitCode, stderr.String())
 	}
 	got := stdout.String()
@@ -980,7 +980,7 @@ func TestPromptPushNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 // makes the row a real Enter.)
 func TestPromptStageNextStageEOFDeclines(t *testing.T) {
 	var ran bool
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run: func(_ []string, _, _ io.Writer) int {
 			ran = true

@@ -14,7 +14,7 @@ import (
 )
 
 func init() {
-	Register(&Command{Name: "conversation-launch", Hidden: true, Run: runConversationLaunch})
+	register(&command{Name: "conversation-launch", Hidden: true, Run: runConversationLaunch})
 }
 
 // This is process-local invocation state, like the existing ride mode and held
@@ -196,7 +196,7 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		if summary := renderCascadeSummary(l.Target, res); summary != "" {
 			moePrintln(stdout, summary)
 		}
-		wf, err := LookupWorkflow(md.Workflow)
+		wf, err := lookupWorkflow(md.Workflow)
 		if err != nil {
 			moePrintln(stderr, err.Error())
 			return 1

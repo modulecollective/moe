@@ -281,9 +281,9 @@ func TestRepairDriveRunsFreshStagesAndPinsPR(t *testing.T) {
 				return 0
 			}
 			t.Cleanup(func() { runStageSession = priorSession })
-			var deferred *PushDeferredError
+			var deferred *pushDeferredError
 			if stop == "deferred push" {
-				deferred = &PushDeferredError{Recovery: "hook-failure"}
+				deferred = &pushDeferredError{Recovery: "hook-failure"}
 			}
 			pushes := stubPushFromCascade(t, 0, deferred)
 			var log bytes.Buffer

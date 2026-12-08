@@ -16,10 +16,10 @@ import (
 	"github.com/modulecollective/moe/internal/session"
 )
 
-// DashSnapshot is everything a dash renderer needs in one shot:
+// dashSnapshot is everything a dash renderer needs in one shot:
 // pre-built rows, the project count footer, and the active-project
 // count derived from the rows themselves.
-type DashSnapshot struct {
+type dashSnapshot struct {
 	Rows           []dash.Row
 	ProjectCount   int
 	ActiveProjects int
@@ -33,35 +33,35 @@ type DashSnapshot struct {
 	DocketError error
 	// Observations is the live and control overlay behind rows' Control
 	// text, keyed by project/run.
-	Observations map[string]RunObservation
+	Observations map[string]runObservation
 	// Runs is the scanned metadata, keyed by project/run.
 	Runs map[string]*run.Metadata
 }
 
-// DashFilter is the board's --project / --workflow pair, so the gatherer
+// dashFilter is the board's --project / --workflow pair, so the gatherer
 // is reached identically from `moe run list`, chat's board context and
 // `moe serve`.
-type DashFilter struct {
+type dashFilter struct {
 	ProjectFilter  string
 	WorkflowFilter string
 }
 
-// GatherDashSnapshot is the data-assembly pass behind every dash
+// gatherDashSnapshot is the data-assembly pass behind every dash
 // render (CLI or HTTP). It scans runs, builds the journal index,
-// resolves per-run next-stage decisions through LookupWorkflow, and
+// resolves per-run next-stage decisions through lookupWorkflow, and
 // hands the result to dash.BuildRows.
 //
 // Lives in package cli because it depends on the workflow registry
-// (`LookupWorkflow` / `NextKindDone`) and `internal/dash` deliberately
+// (`lookupWorkflow` / `nextKindDone`) and `internal/dash` deliberately
 // stays free of that plumbing.
-func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnapshot, error) {
+func gatherDashSnapshot(root string, now time.Time, filter dashFilter) (dashSnapshot, error) {
 	mds, err := run.Scan(root)
 	if err != nil {
-		return DashSnapshot{}, err
+		return dashSnapshot{}, err
 	}
 	idx, err := run.BuildJournalIndex(root)
 	if err != nil {
-		return DashSnapshot{}, err
+		return dashSnapshot{}, err
 	}
 
 	// Open-session liveness is best-effort: a session.List failure yields
@@ -83,7 +83,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		}
 	}
 
-	progressByRun := make(map[string]WorkflowProgress, len(mds))
+	progressByRun := make(map[string]workflowProgress, len(mds))
 	nextByRun := make(map[string]dash.NextDecision, len(mds))
 	for _, md := range mds {
 		// An intent is a capture with no next-stage decision to compute:
@@ -97,16 +97,16 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		if md.Status != run.StatusInProgress {
 			continue
 		}
-		wf, err := LookupWorkflow(md.Workflow)
+		wf, err := lookupWorkflow(md.Workflow)
 		if err != nil {
-			return DashSnapshot{}, err
+			return dashSnapshot{}, err
 		}
 		progress, err := wf.ProgressWithIndex(root, md, idx)
 		if err != nil {
-			return DashSnapshot{}, err
+			return dashSnapshot{}, err
 		}
 		dec := dash.NextDecision{
-			Done:  progress.Kind == NextKindDone,
+			Done:  progress.Kind == nextKindDone,
 			Stage: progress.Stage,
 		}
 		progressByRun[md.Project+"/"+md.ID] = progress
@@ -116,7 +116,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 	if filter.WorkflowFilter == "" {
 		defs, err := chore.LoadAll(root)
 		if err != nil {
-			return DashSnapshot{}, err
+			return dashSnapshot{}, err
 		}
 		for _, d := range defs {
 			if filter.ProjectFilter != "" && d.Project != filter.ProjectFilter {
@@ -212,7 +212,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 
 	projectCount, err := dash.CountProjects(root)
 	if err != nil {
-		return DashSnapshot{}, err
+		return dashSnapshot{}, err
 	}
 
 	activeProjects := map[string]struct{}{}
@@ -222,7 +222,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		}
 	}
 
-	return DashSnapshot{
+	return dashSnapshot{
 		Rows:           rows,
 		ProjectCount:   projectCount,
 		ActiveProjects: len(activeProjects),
@@ -250,7 +250,7 @@ func backlogTitles(root string, open []*run.Metadata, docketRefs []string, owned
 	titles := map[string]string{}
 	for _, md := range open {
 		// Intents and old ideas never become open board rows (see the
-		// next-stage loop in GatherDashSnapshot).
+		// next-stage loop in gatherDashSnapshot).
 		if md.Workflow == dash.IdeaWorkflow || md.Workflow == dash.IntentWorkflow {
 			continue
 		}
@@ -262,7 +262,7 @@ func backlogTitles(root string, open []*run.Metadata, docketRefs []string, owned
 		if dash.Place(rank, owned[key], awaitingAnswer[key]) != dash.BucketBacklog {
 			continue
 		}
-		wf, err := LookupWorkflow(md.Workflow)
+		wf, err := lookupWorkflow(md.Workflow)
 		if err != nil {
 			continue
 		}
@@ -307,17 +307,17 @@ func sessionBranchTips(root string) map[string]time.Time {
 	return tips
 }
 
-// GatherRunRow returns the dash.Row for a single run, computed the same
-// way GatherDashSnapshot computes rows for the dash. ok is false when
+// gatherRunRow returns the dash.Row for a single run, computed the same
+// way gatherDashSnapshot computes rows for the dash. ok is false when
 // the run is filtered out (e.g. classified into BucketNone) or doesn't
 // exist on disk.
 //
-// Implementation reuses GatherDashSnapshot with a ProjectFilter so the
+// Implementation reuses gatherDashSnapshot with a ProjectFilter so the
 // classify logic stays in one place. One extra single-project scan per
 // detail-page hit, which is cheap on a single-operator localhost
 // server.
-func GatherRunRow(root string, projectID, slug string, now time.Time) (dash.Row, bool, error) {
-	snap, err := GatherDashSnapshot(root, now, DashFilter{
+func gatherRunRow(root string, projectID, slug string, now time.Time) (dash.Row, bool, error) {
+	snap, err := gatherDashSnapshot(root, now, dashFilter{
 		ProjectFilter: projectID,
 	})
 	if err != nil {

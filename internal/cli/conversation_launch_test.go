@@ -161,7 +161,7 @@ func reconcileConversationLaunch(t *testing.T, store *conversation.Store) conver
 
 func TestRegisteredLaunchAliasDispatchesAndRecovers(t *testing.T) {
 	root := stageWorkspaceFixture(t)
-	Register(&Command{Name: "alias-design", Summary: "test launch registration", Run: func([]string, io.Writer, io.Writer) int { return 0 },
+	register(&command{Name: "alias-design", Summary: "test launch registration", Run: func([]string, io.Writer, io.Writer) int { return 0 },
 		Shared: []sharedOperation{singleStageOperation("design")}})
 	t.Cleanup(func() { delete(commands, "alias-design") })
 	result, action, origin := prepareRegisteredLaunch(t, root, "alias_design", "tele/fix-it", conversation.StageTarget{Project: "tele", Run: "fix-it"})

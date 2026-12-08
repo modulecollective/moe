@@ -48,9 +48,9 @@ func stubKickback(t *testing.T) (ran *bool, doc *string) {
 	return &fired, &gotDoc
 }
 
-func sdlcGroup(t *testing.T) *CommandGroup {
+func sdlcGroup(t *testing.T) *commandGroup {
 	t.Helper()
-	g, err := LookupGroup("sdlc")
+	g, err := lookupGroup("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ esac
 				t.Errorf("agent prompt missing %q", tc.wantPrompt)
 			}
 
-			wf, err := LookupWorkflow(md.Workflow)
+			wf, err := lookupWorkflow(md.Workflow)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -287,7 +287,7 @@ func TestPromptKickbackScuttle(t *testing.T) {
 	ran, _ := stubKickback(t)
 	var scuttleRan bool
 	var scuttleArgs []string
-	scuttle := &Command{
+	scuttle := &command{
 		Name: "close",
 		Run: func(args []string, _, _ io.Writer) int {
 			scuttleRan = true
@@ -319,7 +319,7 @@ func TestPromptKickbackPrintsCanvasAndLabel(t *testing.T) {
 	stubKickback(t)
 	feedStdin(t, "n")
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
-	scuttle := &Command{Name: "close", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	scuttle := &command{Name: "close", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	var stdout, stderr bytes.Buffer
 	if code := promptKickback(sdlcGroup(t), scuttle, t.TempDir(), md, "review", blockedReviewCanvas, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
@@ -345,8 +345,8 @@ func TestPromptKickbackPrintsCanvasAndLabel(t *testing.T) {
 // honest for a future sdlc-shaped workflow without a design stage.
 func TestPromptKickbackNoDesignDropsD(t *testing.T) {
 	ran, _ := stubKickback(t)
-	g := NewCommandGroup("sdlc-nodesign", "")
-	g.Register(&Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }})
+	g := newCommandGroup("sdlc-nodesign", "")
+	g.Register(&command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }})
 	feedStdin(t, "d")
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 	var stdout, stderr bytes.Buffer

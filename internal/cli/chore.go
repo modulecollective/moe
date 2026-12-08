@@ -21,15 +21,15 @@ import (
 )
 
 func init() {
-	g := NewCommandGroup("chore", "project chores")
-	g.Register(&Command{Shared: []sharedOperation{choreListOperation}, Name: "list", Summary: "list due project chores", Run: runChoreList})
-	g.Register(&Command{Shared: []sharedOperation{choreCheckOperation}, Name: "check", Summary: "dry-run chore validation and due-state evaluation", Run: runChoreCheck})
-	g.Register(&Command{Shared: []sharedOperation{choreOpenOperation}, Name: "open", Summary: "open the workflow run for a due chore", Run: runChoreOpen})
-	g.Register(&Command{Shared: []sharedOperation{choreSkipOperation}, Name: "skip", Summary: "clear a due chore until it is next triggered", Run: runChoreSkip})
-	g.Register(&Command{Shared: []sharedOperation{choreSpecOperation("new")}, Name: "new", Summary: "register a chore: $EDITOR on its definition", Run: runChoreNew})
-	g.Register(&Command{Shared: []sharedOperation{choreSpecOperation("edit")}, Name: "edit", Summary: "change a chore: set flags, or $EDITOR on its definition", Run: runChoreEdit})
-	g.Register(&Command{Shared: []sharedOperation{choreSpecOperation("rm")}, Name: "rm", Summary: "remove a chore's definition (its history stays)", Run: runChoreRm})
-	RegisterGroup(g)
+	g := newCommandGroup("chore", "project chores")
+	g.Register(&command{Shared: []sharedOperation{choreListOperation}, Name: "list", Summary: "list due project chores", Run: runChoreList})
+	g.Register(&command{Shared: []sharedOperation{choreCheckOperation}, Name: "check", Summary: "dry-run chore validation and due-state evaluation", Run: runChoreCheck})
+	g.Register(&command{Shared: []sharedOperation{choreOpenOperation}, Name: "open", Summary: "open the workflow run for a due chore", Run: runChoreOpen})
+	g.Register(&command{Shared: []sharedOperation{choreSkipOperation}, Name: "skip", Summary: "clear a due chore until it is next triggered", Run: runChoreSkip})
+	g.Register(&command{Shared: []sharedOperation{choreSpecOperation("new")}, Name: "new", Summary: "register a chore: $EDITOR on its definition", Run: runChoreNew})
+	g.Register(&command{Shared: []sharedOperation{choreSpecOperation("edit")}, Name: "edit", Summary: "change a chore: set flags, or $EDITOR on its definition", Run: runChoreEdit})
+	g.Register(&command{Shared: []sharedOperation{choreSpecOperation("rm")}, Name: "rm", Summary: "remove a chore's definition (its history stays)", Run: runChoreRm})
+	registerGroup(g)
 }
 
 type choreCheckRequest struct {
@@ -366,7 +366,7 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 }
 
 func newChoreRun(root string, d chore.Definition, bound trailers.Block, enqueue bool) (*run.Metadata, error) {
-	wf, err := LookupWorkflow(d.Workflow)
+	wf, err := lookupWorkflow(d.Workflow)
 	if err != nil {
 		return nil, err
 	}

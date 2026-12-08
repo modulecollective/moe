@@ -33,7 +33,7 @@ func writeThread(t *testing.T, root, project, runID, stage, agent string, lines 
 // tripwire, mirroring TestCatRegisteredOnEveryWorkflow.
 func TestLogRegisteredOnEveryWorkflow(t *testing.T) {
 	for _, wf := range []string{"intent", "sdlc", "chat"} {
-		g, err := LookupGroup(wf)
+		g, err := lookupGroup(wf)
 		if err != nil {
 			t.Fatalf("workflow %q not registered as a group: %v", wf, err)
 		}

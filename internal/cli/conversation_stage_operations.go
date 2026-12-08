@@ -23,7 +23,7 @@ func exactStageHold(root string, md *run.Metadata, stage string) (string, error)
 	if err := sdlcSessionEntry(md); err != nil {
 		return err.Error(), nil
 	}
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		return "", err
 	}

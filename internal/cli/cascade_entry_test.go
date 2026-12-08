@@ -201,7 +201,7 @@ func TestDispatchCascadeRefusesVanishedRun(t *testing.T) {
 func TestDispatchCascadeTailAfterRedeferSaysNothingMore(t *testing.T) {
 	root, md := seedCascadeEntryRun(t, run.StatusInProgress)
 	stubOpenSdlcStage(t, nil)
-	deferred := &PushDeferredError{Recovery: "rebase-conflict", Project: "tele", Run: "fix-it"}
+	deferred := &pushDeferredError{Recovery: "rebase-conflict", Project: "tele", Run: "fix-it"}
 	stubPushFromCascadeSeq(t, []pushOutcome{
 		{exit: 0, deferred: deferred},
 		{exit: 0, deferred: deferred},

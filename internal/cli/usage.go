@@ -20,7 +20,7 @@ import (
 // check, and the tabwriter tables.
 
 func init() {
-	Register(&Command{Shared: []sharedOperation{usageOperation},
+	register(&command{Shared: []sharedOperation{usageOperation},
 		Name:    "usage",
 		Summary: "sum token usage across run transcripts, with notional API dollars",
 		Run:     runUsage,

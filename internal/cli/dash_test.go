@@ -50,9 +50,9 @@ func newMoeHome(t *testing.T) string {
 
 // gatherBoard is the snapshot every board surface reads, for tests that
 // assert what the run list does not carry (backlog, counts, ages).
-func gatherBoard(t *testing.T, root string, filter DashFilter) DashSnapshot {
+func gatherBoard(t *testing.T, root string, filter dashFilter) dashSnapshot {
 	t.Helper()
-	snap, err := GatherDashSnapshot(root, time.Now(), filter)
+	snap, err := gatherDashSnapshot(root, time.Now(), filter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func gatherBoard(t *testing.T, root string, filter DashFilter) DashSnapshot {
 }
 
 // bucketRows is the snapshot's rows in bucket b, in board order.
-func bucketRows(snap DashSnapshot, b dash.Bucket) []dash.Row {
+func bucketRows(snap dashSnapshot, b dash.Bucket) []dash.Row {
 	var out []dash.Row
 	for _, r := range snap.Rows {
 		if r.Bucket == b {
@@ -92,7 +92,7 @@ func TestDashEmptyBureaucracy(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
 
-	if snap := gatherBoard(t, root, DashFilter{}); len(snap.Rows) != 0 || snap.ProjectCount != 0 || snap.ActiveProjects != 0 {
+	if snap := gatherBoard(t, root, dashFilter{}); len(snap.Rows) != 0 || snap.ProjectCount != 0 || snap.ActiveProjects != 0 {
 		t.Fatalf("empty bureaucracy snapshot = %+v", snap)
 	}
 	if out := runList(t, "--all"); out != "" {
@@ -237,7 +237,7 @@ func TestDashStaleInProgressRunSurfacesInActive(t *testing.T) {
 	if got := runList(t, "--backlog"); !strings.HasPrefix(got, "\ttele/old-one\t") {
 		t.Fatalf("stale in-progress run should be listed in the backlog, got:\n%s", got)
 	}
-	active := bucketRows(gatherBoard(t, root, DashFilter{}), dash.BucketBacklog)
+	active := bucketRows(gatherBoard(t, root, dashFilter{}), dash.BucketBacklog)
 	if len(active) != 1 {
 		t.Fatalf("stale in-progress run should surface in the Backlog, got:\n%+v", active)
 	}
@@ -262,7 +262,7 @@ func TestDashStaleMergedRunCountsInCompleted(t *testing.T) {
 		"MoE-Run: long-merged\nMoE-Project: tele\nMoE-Merged: abc1234567890",
 		time.Now().UTC().Add(-60*24*time.Hour))
 
-	if got := bucketRows(gatherBoard(t, root, DashFilter{}), dash.BucketCompletedRuns); len(got) != 1 {
+	if got := bucketRows(gatherBoard(t, root, dashFilter{}), dash.BucketCompletedRuns); len(got) != 1 {
 		t.Fatalf("stale merged run should still count in COMPLETED, got:\n%+v", got)
 	}
 	if !containsRunRow(runList(t, "--all"), "tele", "long-merged", "sdlc:merged · reopen?") {
@@ -312,7 +312,7 @@ func TestDashBacklogShowsParkedRuns(t *testing.T) {
 		}
 	}
 
-	backlog := bucketRows(gatherBoard(t, root, DashFilter{}), dash.BucketBacklog)
+	backlog := bucketRows(gatherBoard(t, root, dashFilter{}), dash.BucketBacklog)
 	if len(backlog) != 2 {
 		t.Fatalf("expected two backlog rows, got:\n%+v", backlog)
 	}
@@ -338,7 +338,7 @@ func TestDashBacklogEmptyShowsNone(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
 
-	if got := bucketRows(gatherBoard(t, root, DashFilter{}), dash.BucketBacklog); len(got) != 0 {
+	if got := bucketRows(gatherBoard(t, root, dashFilter{}), dash.BucketBacklog); len(got) != 0 {
 		t.Fatalf("expected empty backlog, got:\n%+v", got)
 	}
 }
@@ -360,7 +360,7 @@ func TestDashProjectCountReflectsProjectJSON(t *testing.T) {
 		}
 	}
 
-	if got := gatherBoard(t, root, DashFilter{}).ProjectCount; got != 3 {
+	if got := gatherBoard(t, root, dashFilter{}).ProjectCount; got != 3 {
 		t.Fatalf("expected 3 registered projects, got %d", got)
 	}
 }
@@ -380,7 +380,7 @@ func TestDashFooterActiveCountsProjectsNotRuns(t *testing.T) {
 	}
 	docketRuns(t, root, "tele/fix-a", "tele/fix-b")
 
-	snap := gatherBoard(t, root, DashFilter{})
+	snap := gatherBoard(t, root, dashFilter{})
 	if got := bucketRows(snap, dash.BucketActiveRuns); len(got) != 2 {
 		t.Fatalf("expected two active rows, got:\n%+v", got)
 	}
@@ -638,7 +638,7 @@ func TestDashStarsLiveSession(t *testing.T) {
 				t.Cleanup(func() { _ = session.Abandon(sess) })
 			}
 
-			snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
+			snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{})
 			if err != nil {
 				t.Fatal(err)
 			}

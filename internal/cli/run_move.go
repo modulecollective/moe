@@ -177,7 +177,7 @@ func requireUnstarted(root string, md *run.Metadata) error {
 	if md.Workflow != sdlcWorkflow || md.Status != run.StatusInProgress {
 		return refusal.Mark(fmt.Errorf("%s is a %s %s run; only an in-progress sdlc run nobody has started moves", key, md.Status, md.Workflow))
 	}
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return err
 	}

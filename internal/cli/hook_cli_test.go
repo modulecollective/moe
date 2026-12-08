@@ -18,7 +18,7 @@ import (
 // init-ordering drift in hook_cli.go would surface here, not at first
 // invocation.
 func TestHookFireRegistered(t *testing.T) {
-	g, err := LookupGroup("hook")
+	g, err := lookupGroup("hook")
 	if err != nil {
 		t.Fatal(err)
 	}

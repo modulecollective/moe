@@ -15,7 +15,7 @@ import (
 
 func commandCatalog(root string) (conversation.Catalog, error) {
 	var catalog conversation.Catalog
-	add := func(path string, c *Command) error {
+	add := func(path string, c *command) error {
 		if c.Hidden {
 			return nil
 		}

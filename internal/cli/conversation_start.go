@@ -158,7 +158,7 @@ func conversationBusyOwner(ctx context.Context, root, projectID, runID string) (
 // Check once before recording a launch and again under ordinary run ownership.
 // Only an authored stage turn can make its gate block entry.
 func conversationStageHold(root string, md *run.Metadata, scope string) (string, error) {
-	workflow, err := LookupWorkflow(md.Workflow)
+	workflow, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return "", err
 	}
@@ -169,7 +169,7 @@ func conversationStageHold(root string, md *run.Metadata, scope string) (string,
 	if len(progress.GateProblems) != 0 {
 		return progress.Stage + " gate: " + strings.Join(progress.GateProblems, "; "), nil
 	}
-	if progress.Kind != NextKindStage || progress.Stage == "" || (scope == "design" && progress.Stage != "design") || (scope == "build" && progress.Stage == "push") {
+	if progress.Kind != nextKindStage || progress.Stage == "" || (scope == "design" && progress.Stage != "design") || (scope == "build" && progress.Stage == "push") {
 		return "No pending stage falls within the requested scope.", nil
 	}
 	return "", nil

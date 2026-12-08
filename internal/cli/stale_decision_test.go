@@ -26,8 +26,8 @@ type decisionSurface struct {
 // back, scuttle, kickback — counted into dispatched and its argv kept in
 // args.
 func decisionSurfaces(dispatched *int, args *[]string) []decisionSurface {
-	cmd := func(name string) *Command {
-		return &Command{Name: name, Run: func(a []string, _, _ io.Writer) int {
+	cmd := func(name string) *command {
+		return &command{Name: name, Run: func(a []string, _, _ io.Writer) int {
 			*dispatched++
 			*args = append([]string{name}, a...)
 			return 0
@@ -35,10 +35,10 @@ func decisionSurfaces(dispatched *int, args *[]string) []decisionSurface {
 	}
 	return []decisionSurface{
 		{name: "next", act: "y", canvas: "build canvas", run: func(_ *testing.T, root string, md *run.Metadata, out, errOut io.Writer) int {
-			return promptStageNextStage(cmd("review"), []*Command{cmd("build")}, cmd("close"), root, md, "hint", out, errOut)
+			return promptStageNextStage(cmd("review"), []*command{cmd("build")}, cmd("close"), root, md, "hint", out, errOut)
 		}},
 		{name: "push", act: "m", canvas: "review canvas", run: func(_ *testing.T, root string, md *run.Metadata, out, errOut io.Writer) int {
-			return promptPushNextStage(cmd("push"), []*Command{cmd("build")}, cmd("close"), root, md, "hint", out, errOut)
+			return promptPushNextStage(cmd("push"), []*command{cmd("build")}, cmd("close"), root, md, "hint", out, errOut)
 		}},
 		{name: "blocked", act: "y", canvas: "never resets the counter", run: func(t *testing.T, root string, md *run.Metadata, out, errOut io.Writer) int {
 			old := openKickbackSession

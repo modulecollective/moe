@@ -25,7 +25,7 @@ import (
 // Handler() is a complete in-process path: this is the check that
 // previously needed a live `moe serve` plus curl.
 //
-// The chip tests next door stub GatherRunRow and WorkflowUI on purpose —
+// The chip tests next door stub gatherRunRow and WorkflowUI on purpose —
 // they isolate the chip-compose seam. This one asserts the opposite: that
 // the real GatherDash/GatherChore closures reach a rendered page.
 func TestServeOptionsRendersRealWiring(t *testing.T) {

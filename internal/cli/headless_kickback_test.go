@@ -86,7 +86,7 @@ func TestCascadeStageGateRecoversBlockedReview(t *testing.T) {
 
 			kicks := stubHeadlessKickback(t, 0, nil)
 
-			wf, err := LookupWorkflow("sdlc")
+			wf, err := lookupWorkflow("sdlc")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -132,7 +132,7 @@ func TestCascadeStageGateKickbackTurnFails(t *testing.T) {
 
 	stubHeadlessKickback(t, 2, nil)
 
-	wf, _ := LookupWorkflow("sdlc")
+	wf, _ := lookupWorkflow("sdlc")
 	var stdout, stderr bytes.Buffer
 	steps, _, code := cascadeStageGate(wf, cascadeDispatchers["sdlc"], md, "review", true, &stdout, &stderr)
 	if code != 2 {
@@ -158,7 +158,7 @@ func TestCascadeStageGateParksWhenNotYolo(t *testing.T) {
 
 	kicks := stubHeadlessKickback(t, 0, nil)
 
-	wf, _ := LookupWorkflow("sdlc")
+	wf, _ := lookupWorkflow("sdlc")
 	var stdout, stderr bytes.Buffer
 	steps, parked, code := cascadeStageGate(wf, cascadeDispatchers["sdlc"], md, "review", false, &stdout, &stderr)
 	if !parked {
@@ -187,7 +187,7 @@ func TestCascadeStageGateNoRecoveryWhenReady(t *testing.T) {
 
 	kicks := stubHeadlessKickback(t, 0, nil)
 
-	wf, _ := LookupWorkflow("sdlc")
+	wf, _ := lookupWorkflow("sdlc")
 	var stdout, stderr bytes.Buffer
 	steps, _, code := cascadeStageGate(wf, cascadeDispatchers["sdlc"], md, "review", true, &stdout, &stderr)
 	if code != 0 {
@@ -354,7 +354,7 @@ func TestCascadeStageGateNonBlockedFailureParksHard(t *testing.T) {
 
 	kicks := stubHeadlessKickback(t, 0, nil)
 
-	wf, _ := LookupWorkflow("sdlc")
+	wf, _ := lookupWorkflow("sdlc")
 	var stdout, stderr bytes.Buffer
 	steps, parked, code := cascadeStageGate(wf, cascadeDispatchers["sdlc"], md, "build", false, &stdout, &stderr)
 	if parked {

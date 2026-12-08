@@ -8,12 +8,12 @@ const chatWorkflow = dash.ChatWorkflow
 const chatDoc = dash.ChatDocID
 
 func init() {
-	g := NewCommandGroup(chatWorkflow, "retired project-chat history")
+	g := newCommandGroup(chatWorkflow, "retired project-chat history")
 	g.Register(closeCommand(chatWorkflow, "Close chat run %s/%s", releaseWorkspaceCleanup))
-	g.Register(&Command{Shared: []sharedOperation{canvasReadOperation(chatWorkflow, chatDoc)}, Name: "cat", Summary: "read the historical chat canvas", Run: runCat(chatWorkflow, chatDoc)})
-	g.Register(&Command{Shared: []sharedOperation{logReadOperation(chatWorkflow, chatDoc)}, Name: "log", Summary: "read original project-chat transcripts", Run: runLog(chatWorkflow, chatDoc)})
-	RegisterGroup(g)
-	w := NewWorkflow(chatWorkflow)
+	g.Register(&command{Shared: []sharedOperation{canvasReadOperation(chatWorkflow, chatDoc)}, Name: "cat", Summary: "read the historical chat canvas", Run: runCat(chatWorkflow, chatDoc)})
+	g.Register(&command{Shared: []sharedOperation{logReadOperation(chatWorkflow, chatDoc)}, Name: "log", Summary: "read original project-chat transcripts", Run: runLog(chatWorkflow, chatDoc)})
+	registerGroup(g)
+	w := newWorkflow(chatWorkflow)
 	w.RegisterDoc(chatDoc)
-	RegisterWorkflow(w)
+	registerWorkflow(w)
 }

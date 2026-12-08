@@ -18,10 +18,10 @@ import (
 // prose and the workflow DAG — the staleness that motivated the
 // header — becomes a failing test rather than silent narrative drift.
 func TestFragmentsDoNotMentionNeighborCommands(t *testing.T) {
-	for _, wfName := range WorkflowNames() {
-		wf, err := LookupWorkflow(wfName)
+	for _, wfName := range workflowNames() {
+		wf, err := lookupWorkflow(wfName)
 		if err != nil {
-			t.Fatalf("LookupWorkflow(%q): %v", wfName, err)
+			t.Fatalf("lookupWorkflow(%q): %v", wfName, err)
 		}
 		stages := wf.Stages()
 		for _, stage := range stages {

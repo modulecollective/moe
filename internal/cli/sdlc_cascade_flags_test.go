@@ -43,7 +43,7 @@ func markRunStatus(t *testing.T, root, projectID, runID, status string) {
 
 // stageVerb names the cascade-flag-bearing verbs the table tests
 // drive. name doubles as the verb's position in the sdlc stage ladder
-// (the cascade's start when a mode flag is set); run is the Command.Run
+// (the cascade's start when a mode flag is set); run is the command.Run
 // binding for the verb under test.
 type stageVerb struct {
 	name string

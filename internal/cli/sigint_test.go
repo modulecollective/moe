@@ -166,7 +166,7 @@ func (b *blockingReader) Read(p []byte) (int, error) {
 // SIGINT path.
 func TestPromptStageNextStageDeclinesOnSignal(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "build",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -228,7 +228,7 @@ func TestPromptStageNextStageDeclinesOnSignal(t *testing.T) {
 // because a reflex SIGINT must never accidentally ship via merge or PR.
 func TestPromptPushNextStageDeclinesOnSignal(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true

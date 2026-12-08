@@ -159,7 +159,7 @@ func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, s
 // buildSystemPrompt drops empty sections the same way it drops a missing
 // stage fragment.
 func stageLocationSection(md *run.Metadata, docID string) string {
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return ""
 	}
@@ -182,11 +182,11 @@ func stageLocationSection(md *run.Metadata, docID string) string {
 	next := wf.Successor(docID)
 	if next != "" {
 		// Same gate promptNextStage uses: only render the invocation
-		// hint when the paired CommandGroup actually has a runnable
+		// hint when the paired commandGroup actually has a runnable
 		// command for the successor. Stage names that live in the DAG
 		// without a matching verb get a bare stage name and no hint.
 		fmt.Fprintf(&b, "Next stage: %s\n", next)
-		if g, err := LookupGroup(wf.Name); err == nil {
+		if g, err := lookupGroup(wf.Name); err == nil {
 			if cmd := g.Lookup(next); cmd != nil {
 				fmt.Fprintf(&b,
 					"  When this turn closes, the chain prompt will offer\n  `moe %s %s %s/%s`.\n",
@@ -248,7 +248,7 @@ func renderStageLadder(stages []string, current string) string {
 // The banner is advisory: it makes a prerequisite's move legible
 // instead of trusting the agent to notice on its own.
 func upstreamChangeBanner(root string, md *run.Metadata, docID string) (string, error) {
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return "", err
 	}

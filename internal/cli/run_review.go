@@ -86,8 +86,8 @@ var runReviewOperation = sharedRead("read_review",
 	"Read where a run's code review lives in Git: its source tree's diff, what build ended with, each diff a code comment was made on, and what its merge shipped, each as base and head commits in a named repository with its review refs, Diff page and changed files.",
 	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"}, readRunReview)
 
-func registerRunReview(g *CommandGroup) {
-	g.Register(&Command{Name: "review", Summary: "read where a run's diffs live in Git: tree, final, reviewed heads, shipped range",
+func registerRunReview(g *commandGroup) {
+	g.Register(&command{Name: "review", Summary: "read where a run's diffs live in Git: tree, final, reviewed heads, shipped range",
 		Shared: []sharedOperation{runReviewOperation},
 		Run: jsonReadCommand("run review", func(fs *flag.FlagSet, q *reviewRequest) {
 			fs.StringVar(&q.Project, "project", "", "registered project ID")
@@ -103,7 +103,7 @@ func readRunReview(ctx context.Context, root string, q reviewRequest) (reviewRec
 	if err != nil {
 		return reviewRecord{}, err
 	}
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return reviewRecord{}, err
 	}

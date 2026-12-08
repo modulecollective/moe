@@ -46,7 +46,7 @@ func TestDesignGateProducerContract(t *testing.T) {
 }
 
 func TestDesignStageGate(t *testing.T) {
-	wf, _ := LookupWorkflow("sdlc")
+	wf, _ := lookupWorkflow("sdlc")
 	for _, tc := range []struct {
 		name, body string
 		ready      bool
@@ -204,7 +204,7 @@ func TestDesignCloseBeforeReadinessAndControlBeforeClose(t *testing.T) {
 }
 
 func TestDesignGateSatisfactionRequiresVerdictAndNormalEvidence(t *testing.T) {
-	wf, _ := LookupWorkflow("sdlc")
+	wf, _ := lookupWorkflow("sdlc")
 	for _, evidence := range []string{"none", "advance", "successor", "legacy"} {
 		t.Run(evidence, func(t *testing.T) {
 			root := newTestBureaucracy(t)
@@ -233,7 +233,7 @@ func TestDesignGateSatisfactionRequiresVerdictAndNormalEvidence(t *testing.T) {
 					t.Fatalf("evidence=%s ready=%v satisfied=(%v,%v)", evidence, body == readyDesign, ok, err)
 				}
 				next, kind, err := wf.Next(root, md)
-				if err != nil || kind != NextKindStage || (next != "design") != want {
+				if err != nil || kind != nextKindStage || (next != "design") != want {
 					t.Fatalf("Next=(%q,%v,%v) want past design=%v", next, kind, err, want)
 				}
 			}

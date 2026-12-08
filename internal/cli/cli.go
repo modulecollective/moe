@@ -11,8 +11,8 @@ import (
 	"sort"
 )
 
-// Command is a single moe subcommand.
-type Command struct {
+// command is a single moe subcommand.
+type command struct {
 	CLIOnly bool
 	Shared  []sharedOperation
 	Name    string
@@ -31,11 +31,11 @@ type Command struct {
 	argKind argKind
 }
 
-var commands = map[string]*Command{}
+var commands = map[string]*command{}
 
-// Register adds a command to the dispatch table. Panics on duplicate names so
+// register adds a command to the dispatch table. Panics on duplicate names so
 // conflicts surface at process start rather than on first invocation.
-func Register(c *Command) {
+func register(c *command) {
 	if _, dup := commands[c.Name]; dup {
 		panic("cli: duplicate command " + c.Name)
 	}
@@ -63,21 +63,21 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	args = filtered
 	installGitTrace()
 	if len(args) == 0 {
-		PrintUsage(stdout)
+		printUsage(stdout)
 		return 0
 	}
 	name := args[0]
 	cmd, ok := commands[name]
 	if !ok {
 		moePrintf(stderr, "unknown command %q\n", name)
-		PrintUsage(stderr)
+		printUsage(stderr)
 		return 1
 	}
 	return cmd.Run(args[1:], stdout, stderr)
 }
 
-// PrintUsage writes the top-level help message.
-func PrintUsage(w io.Writer) {
+// printUsage writes the top-level help message.
+func printUsage(w io.Writer) {
 	moePrintln(w, "usage: moe [--no-cooldown] <command> [args...]")
 	moePrintln(w, "")
 	moePrintln(w, "commands:")

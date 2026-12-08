@@ -504,7 +504,7 @@ func TestRequireBuildCanvasesGatesReview(t *testing.T) {
 // gate — with a registered runnable command. The prereq edges are
 // asserted directly so a reordering of RegisterStage lands here first.
 func TestSdlcRegistersReviewStage(t *testing.T) {
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,7 +518,7 @@ func TestSdlcRegistersReviewStage(t *testing.T) {
 			t.Fatalf("stages[%d] = %q, want %q", i, s, want[i])
 		}
 	}
-	g, err := LookupGroup("sdlc")
+	g, err := lookupGroup("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +550,7 @@ func TestSdlcRegistersReviewStage(t *testing.T) {
 // and the cascade's own "design, build, review, push" error text.
 // Pin the stage verbs' relative order in the rendered summary.
 func TestSdlcHelpListsStagesInLadderOrder(t *testing.T) {
-	g, err := LookupGroup("sdlc")
+	g, err := lookupGroup("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}

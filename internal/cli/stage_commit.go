@@ -52,7 +52,7 @@ func commitAdvance(root string, md *run.Metadata, docID string) error {
 		Consent: walkConsent(),
 		Owner:   heldRun(root, md.Project, md.ID),
 		Validate: func(fresh *run.Metadata) (string, error) {
-			wf, err := LookupWorkflow(fresh.Workflow)
+			wf, err := lookupWorkflow(fresh.Workflow)
 			if err != nil {
 				return "", err
 			}

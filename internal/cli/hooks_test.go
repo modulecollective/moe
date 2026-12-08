@@ -137,7 +137,7 @@ exit 7
 	prev := openCodeSessionForHookFailure
 	openCodeSessionForHookFailure = func(md *run.Metadata, fail *hookFailure, _ bool, _, _ io.Writer) (int, error) {
 		captured = fail
-		return 1, &PushDeferredError{Recovery: "hook-failure", Project: md.Project, Run: md.ID}
+		return 1, &pushDeferredError{Recovery: "hook-failure", Project: md.Project, Run: md.ID}
 	}
 	t.Cleanup(func() { openCodeSessionForHookFailure = prev })
 

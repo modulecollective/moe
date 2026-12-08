@@ -27,14 +27,14 @@ import (
 // clock's step by hand.
 
 func init() {
-	g := NewCommandGroup("docket", "the docket — what the machine may start, in order")
+	g := newCommandGroup("docket", "the docket — what the machine may start, in order")
 	g.Default = "list"
-	g.Register(&Command{Shared: []sharedOperation{docketListOperation}, Name: "list", Summary: "list docket entries with each one's state", Run: runDocketList})
-	g.Register(&Command{Shared: []sharedOperation{docketAddOperation}, Name: "add", Summary: "append or place an entry (add <project>/<slug> [--before <ref>])", Run: runDocketAdd})
-	g.Register(&Command{Shared: []sharedOperation{docketRmOperation}, Name: "rm", Summary: "remove an entry (rm <project>/<slug>)", Run: runDocketRm})
-	g.Register(&Command{CLIOnly: true, Name: "edit", Summary: "edit the docket in $EDITOR and apply it as one write", Run: runDocketEdit})
-	g.Register(&Command{CLIOnly: true, Name: "ride", Summary: "walk the docket once and ride the pick", Run: runDocketRide})
-	RegisterGroup(g)
+	g.Register(&command{Shared: []sharedOperation{docketListOperation}, Name: "list", Summary: "list docket entries with each one's state", Run: runDocketList})
+	g.Register(&command{Shared: []sharedOperation{docketAddOperation}, Name: "add", Summary: "append or place an entry (add <project>/<slug> [--before <ref>])", Run: runDocketAdd})
+	g.Register(&command{Shared: []sharedOperation{docketRmOperation}, Name: "rm", Summary: "remove an entry (rm <project>/<slug>)", Run: runDocketRm})
+	g.Register(&command{CLIOnly: true, Name: "edit", Summary: "edit the docket in $EDITOR and apply it as one write", Run: runDocketEdit})
+	g.Register(&command{CLIOnly: true, Name: "ride", Summary: "walk the docket once and ride the pick", Run: runDocketRide})
+	registerGroup(g)
 }
 
 // checkDocketEntry is the reference check every writer shares: the entry
@@ -634,7 +634,7 @@ func rideDocketEntry(root, key string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	md := sc.byKey[key]
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		moePrintf(stderr, "docket: %v\n", err)
 		return 1
@@ -642,7 +642,7 @@ func rideDocketEntry(root, key string, stdout, stderr io.Writer) int {
 	// A stage whose turn closed with a passing gate lacks only its advance:
 	// the operator ran it and put the run on the docket. Advance it rather
 	// than run it again.
-	if next, kind, err := wf.NextWithIndex(root, md, sc.idx); err == nil && kind == NextKindStage &&
+	if next, kind, err := wf.NextWithIndex(root, md, sc.idx); err == nil && kind == nextKindStage &&
 		wf.Successor(next) != "" && stageDone(root, wf, md, next, sc.idx) {
 		if err := commitAdvance(root, md, next); err != nil {
 			moePrintf(stderr, "docket: advance %s past %s: %v\n", key, next, err)

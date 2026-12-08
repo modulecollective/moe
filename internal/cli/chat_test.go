@@ -22,7 +22,7 @@ func TestRetiredChatKeepsHistoryAndRefusesAllContinuation(t *testing.T) {
 	gittest.Commit(t, root, "mark archive fixture")
 	t.Setenv("MOE_HOME", root)
 	head := gittest.HeadSHA(t, root)
-	wf, err := LookupWorkflow(chatWorkflow)
+	wf, err := lookupWorkflow(chatWorkflow)
 	if err != nil || len(wf.Stages()) != 0 || !slices.Contains(wf.Docs(), chatDoc) || lookupCascadeDispatcher(chatWorkflow) != nil {
 		t.Fatal("retired chat remains executable", err)
 	}

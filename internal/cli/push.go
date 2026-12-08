@@ -32,8 +32,8 @@ import (
 // loads the run, reads md.Workflow, and threads it into the per-call
 // messages that need it. The wrapper reports terminal cleanup errors and
 // returns the exit code. Cascades consume the typed outcome themselves.
-func pushCommand(workflow string) *Command {
-	return &Command{CLIOnly: true,
+func pushCommand(workflow string) *command {
+	return &command{CLIOnly: true,
 		Name:    "push",
 		Summary: "ship the run's code branch by the project's ship route (--pr / --merge to override)",
 		Run: func(args []string, stdout, stderr io.Writer) int {
@@ -85,7 +85,7 @@ func transferOutcomeUnknown(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// PushDeferredError is the typed value runPushTyped returns when the
+// pushDeferredError is the typed value runPushTyped returns when the
 // pre-push gate hit a conflict or hook failure and pushed control to
 // a fresh code session instead of shipping. The recovery session's
 // own exit is propagated as the int return — non-zero if the agent
@@ -98,7 +98,7 @@ func transferOutcomeUnknown(err error) bool {
 // Recovery is "rebase-conflict" or "hook-failure". Project and Run
 // echo the run the deferral fired on, so callers logging this don't
 // have to plumb the metadata separately.
-type PushDeferredError struct {
+type pushDeferredError struct {
 	Recovery string
 	Project  string
 	Run      string
@@ -106,7 +106,7 @@ type PushDeferredError struct {
 	recoveryPark string
 }
 
-func (e *PushDeferredError) Error() string {
+func (e *pushDeferredError) Error() string {
 	return fmt.Sprintf("push deferred to recovery (%s) for %s/%s", e.Recovery, e.Project, e.Run)
 }
 
@@ -164,7 +164,7 @@ func runPushSynthesisSession(projectID, runID string, stdout, stderr io.Writer) 
 // Returns (exitCode, error). The exit code is what `moe sdlc push`
 // hands back to the shell: 0 on a real ship; 0 on a recovery session
 // that exited cleanly; non-zero on any other failure. The error is
-// a *PushDeferredError when recovery took over, or a
+// a *pushDeferredError when recovery took over, or a
 // *terminalCleanupError when the terminal record committed and releasing
 // the workspace failed. The caller reports the terminal cleanup error.
 func runPushTyped(workflow string, args []string, stdout, stderr io.Writer) (int, error) {
@@ -668,7 +668,7 @@ func init() {
 // offer push next — same shape `moe <wf> build` already produces. Headless
 // cascades pass headless=true so recovery runs as a one-shot turn instead
 // of waiting in an interactive REPL with no operator on stdin. The second
-// return is a *PushDeferredError marking the deferral so the cascade renders
+// return is a *pushDeferredError marking the deferral so the cascade renders
 // "deferred to recovery" instead of mistaking the recovery's clean exit for
 // a successful ship.
 //
@@ -1247,7 +1247,7 @@ func writeMechanicalPushNote(root string, md *run.Metadata) (string, error) {
 		return "", fmt.Errorf("push: create push canvas dir: %w", err)
 	}
 
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return "", fmt.Errorf("push: look up workflow %q: %w", md.Workflow, err)
 	}

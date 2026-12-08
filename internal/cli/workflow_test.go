@@ -22,7 +22,7 @@ import (
 // fresher turn or the run reaches a terminal status.
 func TestWorkflowNextWalksStages(t *testing.T) {
 	root := newTestBureaucracy(t)
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestWorkflowNextWalksStages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "design" {
+	if kind != nextKindStage || next != "design" {
 		t.Fatalf("no turns: expected stage design, got kind=%v name=%q", kind, next)
 	}
 
@@ -43,7 +43,7 @@ func TestWorkflowNextWalksStages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "design" {
+	if kind != nextKindStage || next != "design" {
 		t.Fatalf("after design (no code yet): expected stage design (parked), got kind=%v name=%q", kind, next)
 	}
 
@@ -52,7 +52,7 @@ func TestWorkflowNextWalksStages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "build" {
+	if kind != nextKindStage || next != "build" {
 		t.Fatalf("after code (no push yet): expected stage code (parked), got kind=%v name=%q", kind, next)
 	}
 
@@ -62,7 +62,7 @@ func TestWorkflowNextWalksStages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if kind != NextKindDone || next != "" {
+		if kind != nextKindDone || next != "" {
 			t.Fatalf("after %s: expected done, got kind=%v name=%q", terminal, kind, next)
 		}
 	}
@@ -81,7 +81,7 @@ func TestWorkflowNextWalksStages(t *testing.T) {
 // a fresh code turn lands.
 func TestWorkflowNextReopensStaleStage(t *testing.T) {
 	root := newTestBureaucracy(t)
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestWorkflowNextReopensStaleStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "design" {
+	if kind != nextKindStage || next != "design" {
 		t.Fatalf("re-opened design: expected stage design, got kind=%v name=%q", kind, next)
 	}
 
@@ -110,7 +110,7 @@ func TestWorkflowNextReopensStaleStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "build" {
+	if kind != nextKindStage || next != "build" {
 		t.Fatalf("re-coded after re-design: expected stage code, got kind=%v name=%q", kind, next)
 	}
 }
@@ -125,7 +125,7 @@ func TestWorkflowNextReopensStaleStage(t *testing.T) {
 // fidelity falls out of the same timestamp rule.
 func TestWorkflowNextAdvanceMarkerSatisfiesStage(t *testing.T) {
 	root := newTestBureaucracy(t)
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestWorkflowNextAdvanceMarkerSatisfiesStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "design" {
+	if kind != nextKindStage || next != "design" {
 		t.Fatalf("before advance: expected stage design (parked), got kind=%v name=%q", kind, next)
 	}
 
@@ -150,7 +150,7 @@ func TestWorkflowNextAdvanceMarkerSatisfiesStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "build" {
+	if kind != nextKindStage || next != "build" {
 		t.Fatalf("after advance: expected stage code, got kind=%v name=%q", kind, next)
 	}
 
@@ -161,7 +161,7 @@ func TestWorkflowNextAdvanceMarkerSatisfiesStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "design" {
+	if kind != nextKindStage || next != "design" {
 		t.Fatalf("re-opened design after advance: expected stage design, got kind=%v name=%q", kind, next)
 	}
 }
@@ -173,7 +173,7 @@ func TestWorkflowNextAdvanceMarkerSatisfiesStage(t *testing.T) {
 // against a marker leaking a stage forward before its agent ever ran.
 func TestWorkflowNextAdvanceMarkerWithoutWorkTurnIsInert(t *testing.T) {
 	root := newTestBureaucracy(t)
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,19 +185,19 @@ func TestWorkflowNextAdvanceMarkerWithoutWorkTurnIsInert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "design" {
+	if kind != nextKindStage || next != "design" {
 		t.Fatalf("advance marker without a work-turn must not satisfy design, got kind=%v name=%q", kind, next)
 	}
 }
 
-// TestWorkflowNextUnknownWorkflow verifies LookupWorkflow surfaces a
+// TestWorkflowNextUnknownWorkflow verifies lookupWorkflow surfaces a
 // useful error for typos — it's the first line of defense against
 // "workflow silently forgot what it was" bugs. Empty now errors the
 // same way: run.Load requires the field, so empty should never
-// reach LookupWorkflow in normal use.
+// reach lookupWorkflow in normal use.
 func TestWorkflowNextUnknownWorkflow(t *testing.T) {
 	for _, name := range []string{"bogus", ""} {
-		if _, err := LookupWorkflow(name); err == nil {
+		if _, err := lookupWorkflow(name); err == nil {
 			t.Fatalf("expected error for unknown workflow %q", name)
 		} else if !strings.Contains(err.Error(), "known:") {
 			t.Fatalf("error should list known workflows, got: %v", err)
@@ -211,7 +211,7 @@ func TestWorkflowNextUnknownWorkflow(t *testing.T) {
 // put "new" into Next()'s walk and make the workflow forever think
 // the run hasn't started.
 func TestWorkflowNewFacadeNotInStageLadder(t *testing.T) {
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestWorkflowNewFacadeNotInStageLadder(t *testing.T) {
 // when a run is opened, not here.
 func TestWorkflowNextIgnoresOtherProjectSameSlug(t *testing.T) {
 	root := newTestBureaucracy(t)
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestWorkflowNextIgnoresOtherProjectSameSlug(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "design" {
+	if kind != nextKindStage || next != "design" {
 		t.Fatalf("expected project b to start at design, got kind=%v name=%q", kind, next)
 	}
 }
@@ -256,7 +256,7 @@ func TestWorkflowNextIgnoresOtherProjectSameSlug(t *testing.T) {
 // satisfied before the agent had done anything.
 func TestWorkflowNextIgnoresSessionStartCommit(t *testing.T) {
 	root := newTestBureaucracy(t)
-	wf := NewWorkflow("session-start-test")
+	wf := newWorkflow("session-start-test")
 	wf.RegisterStage("code")
 	md := &run.Metadata{ID: "r", Project: "p", Workflow: "session-start-test", Status: run.StatusInProgress,
 		Documents: map[string]*run.Document{}}
@@ -274,7 +274,7 @@ func TestWorkflowNextIgnoresSessionStartCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "code" {
+	if kind != nextKindStage || next != "code" {
 		t.Fatalf("session-start alone must not satisfy code, got kind=%v name=%q", kind, next)
 	}
 }
@@ -287,7 +287,7 @@ func TestWorkflowNextIgnoresSessionStartCommit(t *testing.T) {
 // canonical, Status is a projection" rule is meant to keep tight.
 func TestWorkflowNextWithIndexMatchesForkingPath(t *testing.T) {
 	root := newTestBureaucracy(t)
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestWorkflowNextWithIndexMatchesForkingPath(t *testing.T) {
 // Next() reports the just-finished stage as parked, which is the
 // wrong answer for the chain prompt.
 func TestWorkflowSuccessor(t *testing.T) {
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestWorkflowSuccessor(t *testing.T) {
 // verification turn of its own. No run.json migration is involved.
 func TestWorkflowNextLegacyRunNeedsABuildTurn(t *testing.T) {
 	root := newTestBureaucracy(t)
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestWorkflowNextLegacyRunNeedsABuildTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != NextKindStage || next != "build" {
+	if kind != nextKindStage || next != "build" {
 		t.Fatalf("legacy run: expected stage build, got kind=%v name=%q", kind, next)
 	}
 

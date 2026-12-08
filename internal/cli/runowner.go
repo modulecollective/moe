@@ -13,7 +13,7 @@ import (
 
 // This invocation's held run guards (see internal/runowner), keyed by
 // root and run. The table is how ownership survives the stage → prompt →
-// continuation walk: those continuations re-enter through Command.Run
+// continuation walk: those continuations re-enter through command.Run
 // (`next.Run`, `scuttle.Run`, the cascade dispatchers), which carries no
 // handle, so a same-run nested entry borrows the outer guard from here
 // instead of contending with it. A different run is a different key and

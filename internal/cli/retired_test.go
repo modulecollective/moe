@@ -12,7 +12,7 @@ import (
 
 // The idea workflow stays registered so old idea records still load.
 func TestIdeaWorkflowStaysRegistered(t *testing.T) {
-	if _, err := LookupWorkflow("idea"); err != nil {
+	if _, err := lookupWorkflow("idea"); err != nil {
 		t.Errorf("the idea workflow must stay registered for old records: %v", err)
 	}
 }
@@ -27,7 +27,7 @@ func TestRetiredRunsStillRender(t *testing.T) {
 	if md.Workflow != "pulse" || md.Status != run.StatusClosed {
 		t.Fatalf("pulse run %+v", md)
 	}
-	if wf, err := LookupWorkflow("pulse"); err != nil || len(wf.Stages()) != 0 {
+	if wf, err := lookupWorkflow("pulse"); err != nil || len(wf.Stages()) != 0 {
 		t.Fatalf("pulse workflow: %v %v", wf, err)
 	}
 	groomFixture(t, root, "child")
@@ -37,7 +37,7 @@ func TestRetiredRunsStillRender(t *testing.T) {
 	if !strings.Contains(out, "pulse-old") || !strings.Contains(out, "child") {
 		t.Fatalf("run list:\n%s", out)
 	}
-	snap, err := GatherDashSnapshot(root, time.Now().UTC(), DashFilter{})
+	snap, err := gatherDashSnapshot(root, time.Now().UTC(), dashFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestLeftoverCabinetIsNotAProject(t *testing.T) {
 		t.Fatalf("project list: %d %q %q", code, stdout.String(), stderr.String())
 	}
 	runList(t, "--all")
-	if _, err := GatherDashSnapshot(root, time.Now().UTC(), DashFilter{}); err != nil {
+	if _, err := gatherDashSnapshot(root, time.Now().UTC(), dashFilter{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := requireProject(root, "_cabinet"); err == nil {

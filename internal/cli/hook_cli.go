@@ -23,13 +23,13 @@ import (
 // projects/<p>/hooks (see projectCommitDirs).
 
 func init() {
-	g := NewCommandGroup("hook", "exercise one project hook event in a transient sandbox")
-	g.Register(&Command{CLIOnly: true,
+	g := newCommandGroup("hook", "exercise one project hook event in a transient sandbox")
+	g.Register(&command{CLIOnly: true,
 		Name:    "fire",
 		Summary: "run projects/<project>/hooks/<event>.d/* once in a fresh transient sandbox; land edits via an sdlc run",
 		Run:     runHookFire,
 	})
-	RegisterGroup(g)
+	registerGroup(g)
 }
 
 // hookFirePrefix names scratch wrappers, never identifies ownership by itself.

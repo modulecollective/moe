@@ -18,7 +18,7 @@ import (
 // operator and the 90-day context-use-audit chore.
 
 func init() {
-	Register(&Command{Shared: []sharedOperation{contextUseOperation},
+	register(&command{Shared: []sharedOperation{contextUseOperation},
 		Name:    "context-use",
 		Summary: "report which twin, lore, knowledge and intent files stage agents read",
 		Run:     runContextUse,

@@ -359,7 +359,7 @@ td:first-child { white-space: nowrap; }
   <ul>
     <li><code>cmd/moe/main.go</code> calls <code>cli.Run</code> with the arguments and two writers.</li>
     <li>Commands register into one flat table in <code>init()</code>: <a href="../internal/cli/cli.go"><code>internal/cli/cli.go</code></a>.</li>
-    <li>A <code>CommandGroup</code> owns a verb's subcommands and usage: <code>internal/cli/cmdgroup.go</code>.</li>
+    <li>A <code>commandGroup</code> owns a verb's subcommands and usage: <code>internal/cli/cmdgroup.go</code>.</li>
     <li>A <code>Workflow</code> owns stage order, prerequisites and <code>Next</code>: <code>internal/cli/workflow.go</code>.</li>
     <li><code>internal/cli/sdlc.go</code> pairs the two for <code>moe sdlc design</code> through <code>push</code>.</li>
     <li>Stage fragments live in <code>workflows/sdlc/</code>, embedded by <code>guides.go</code>.</li>

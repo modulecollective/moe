@@ -26,28 +26,28 @@ import (
 // behind — these subcommands make it discoverable and actionable.
 
 func init() {
-	g := NewCommandGroup("session", "stage-session worktree admin")
-	g.Register(&Command{Shared: []sharedOperation{sessionListOperation},
+	g := newCommandGroup("session", "stage-session worktree admin")
+	g.Register(&command{Shared: []sharedOperation{sessionListOperation},
 		Name:    "list",
 		Summary: "list open stage-session worktrees and branches",
 		Run:     runSessionList,
 	})
-	g.Register(&Command{Shared: []sharedOperation{sessionRecoveryOperation(true)},
+	g.Register(&command{Shared: []sharedOperation{sessionRecoveryOperation(true)},
 		Name:    "abandon",
 		Summary: "discard an inspected stopped session with --revision",
 		Run:     runSessionAbandon,
 	})
-	g.Register(&Command{Shared: []sharedOperation{sessionRecoveryOperation(false)},
+	g.Register(&command{Shared: []sharedOperation{sessionRecoveryOperation(false)},
 		Name:    "resolve",
 		Summary: "retry rebase + ff-merge for a session whose close failed",
 		Run:     runSessionResolve,
 	})
-	g.Register(&Command{Shared: []sharedOperation{scopedSessionGCOperation},
+	g.Register(&command{Shared: []sharedOperation{scopedSessionGCOperation},
 		Name:    "gc",
 		Summary: "remove orphan session worktrees and branches",
 		Run:     runSessionGC,
 	})
-	RegisterGroup(g)
+	registerGroup(g)
 }
 
 func runSessionList(args []string, stdout, stderr io.Writer) int {

@@ -8,7 +8,7 @@ import "github.com/modulecollective/moe/internal/dash"
 // render.
 
 func init() {
-	w := NewWorkflow(dash.IdeaWorkflow)
+	w := newWorkflow(dash.IdeaWorkflow)
 	w.RegisterDoc(dash.IdeaDocID)
-	RegisterWorkflow(w)
+	registerWorkflow(w)
 }

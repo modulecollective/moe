@@ -12,10 +12,10 @@ import (
 // `moe sdlc` command. Guards against a future refactor silently
 // dropping either half of the group + workflow pair.
 func TestSDLCRegistered(t *testing.T) {
-	if _, err := LookupWorkflow("sdlc"); err != nil {
+	if _, err := lookupWorkflow("sdlc"); err != nil {
 		t.Fatal(err)
 	}
-	g, err := LookupGroup("sdlc")
+	g, err := lookupGroup("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,8 +62,8 @@ func TestHelpOneLinersListRegisteredVerbs(t *testing.T) {
 }
 
 // TestStageWorkflowsRegisteredAsTopLevel guards the dual-registration
-// contract: every CommandGroup that paired with a Workflow installs a
-// top-level `moe <name>` Command via RegisterGroup. A regression here
+// contract: every commandGroup that paired with a Workflow installs a
+// top-level `moe <name>` command via registerGroup. A regression here
 // would break the only way operators invoke these workflows.
 func TestStageWorkflowsRegisteredAsTopLevel(t *testing.T) {
 	for _, name := range []string{"sdlc", "chat"} {
@@ -77,7 +77,7 @@ func TestStageWorkflowsRegisteredAsTopLevel(t *testing.T) {
 // panic on the new RegisterStage method — the only invariant left on
 // Workflow itself after the split.
 func TestWorkflowRegisterStagePanicsOnDuplicate(t *testing.T) {
-	w := NewWorkflow("test-dup-stages")
+	w := newWorkflow("test-dup-stages")
 	w.RegisterStage("alpha")
 	defer func() {
 		if recover() == nil {

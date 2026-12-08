@@ -120,7 +120,7 @@ func TestBuildTurnPersistsBothCanvasesAndResetsOnResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wf, _ := LookupWorkflow("sdlc")
+	wf, _ := lookupWorkflow("sdlc")
 	if ok, err := wf.CheckStageGate(root, md, "build"); err != nil || !ok {
 		problems, _ := wf.StageGateProblems(root, md, "build")
 		t.Fatalf("stamped build gate = (%v, %v): %v", ok, err, problems)
@@ -261,7 +261,7 @@ func TestPushedBuildTurnPromptForbidsGitPush(t *testing.T) {
 // test.md, each seeded from the retired stage of the same name, and the
 // retired stages readable as documents but never on the ladder.
 func TestSdlcBuildIsDirectoryForm(t *testing.T) {
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}

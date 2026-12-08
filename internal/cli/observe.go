@@ -33,13 +33,13 @@ var (
 	observeParallel     = 8
 )
 
-// RunObservation is what the overlay knows about one run right now.
-type RunObservation struct {
+// runObservation is what the overlay knows about one run right now.
+type runObservation struct {
 	Project, Run string
 	Workflow     string
 	Status       string
 	PushedPR     bool
-	Progress     WorkflowProgress
+	Progress     workflowProgress
 	ProgressErr  error
 	// Control is the durable record; ControlErr means it could not be
 	// read, which refuses motion and must never render as "no hold".
@@ -63,12 +63,12 @@ type RunObservation struct {
 	ObservedAt time.Time
 }
 
-func (o RunObservation) key() string { return o.Project + "/" + o.Run }
+func (o runObservation) key() string { return o.Project + "/" + o.Run }
 
 // Driver is who runs the live turn: "operator" for an attended owner or
 // one started outside serve, "serve" for a headless turn serve launched,
 // "" when no owner reports.
-func (o RunObservation) Driver() string {
+func (o runObservation) Driver() string {
 	switch {
 	case o.Live == nil:
 		return ""
@@ -79,7 +79,7 @@ func (o RunObservation) Driver() string {
 }
 
 // LiveStage is the stage the live owner reports running, "" when none does.
-func (o RunObservation) LiveStage() string {
+func (o runObservation) LiveStage() string {
 	if o.Live == nil {
 		return ""
 	}
@@ -88,7 +88,7 @@ func (o RunObservation) LiveStage() string {
 
 // Stopped says an in-progress staged run has no owner: nothing is running
 // it. An open idea or intent is not stopped; it has no stages to run.
-func (o RunObservation) Stopped() bool {
+func (o runObservation) Stopped() bool {
 	if o.Workflow == dash.IdeaWorkflow || o.Workflow == dash.IntentWorkflow {
 		return false
 	}
@@ -98,7 +98,7 @@ func (o RunObservation) Stopped() bool {
 // ObserveRuns observes the given runs, probing endpoints only for runs
 // whose guard is held, with bounded concurrency and an overall budget.
 // Callers pass runs already narrowed by their own filters.
-func ObserveRuns(root string, mds []*run.Metadata, now time.Time) map[string]RunObservation {
+func ObserveRuns(root string, mds []*run.Metadata, now time.Time) map[string]runObservation {
 	return observeRuns(root, mds, now, nil, nil, nil)
 }
 
@@ -123,15 +123,15 @@ func probeOwners(root string, mds []*run.Metadata) map[string]ownerProbe {
 
 // observeRuns observes mds. owners, when not nil, is the ownership the
 // caller already probed; a run missing from it is probed here.
-func observeRuns(root string, mds []*run.Metadata, now time.Time, progress map[string]WorkflowProgress, idx *run.JournalIndex, owners map[string]ownerProbe) map[string]RunObservation {
-	out := make(map[string]RunObservation, len(mds))
+func observeRuns(root string, mds []*run.Metadata, now time.Time, progress map[string]workflowProgress, idx *run.JournalIndex, owners map[string]ownerProbe) map[string]runObservation {
+	out := make(map[string]runObservation, len(mds))
 	var probe []*run.Metadata
 	for _, md := range mds {
-		o := RunObservation{Project: md.Project, Run: md.ID, Workflow: md.Workflow, Status: md.Status, PushedPR: runcontrol.HasPushedPR(md, idx), ObservedAt: now}
+		o := runObservation{Project: md.Project, Run: md.ID, Workflow: md.Workflow, Status: md.Status, PushedPR: runcontrol.HasPushedPR(md, idx), ObservedAt: now}
 		if progress != nil {
 			o.Progress = progress[o.key()]
 		} else if md.Status == run.StatusInProgress {
-			wf, err := LookupWorkflow(md.Workflow)
+			wf, err := lookupWorkflow(md.Workflow)
 			if err != nil {
 				o.ProgressErr = err
 			} else {
@@ -193,7 +193,7 @@ func observeRuns(root string, mds []*run.Metadata, now time.Time, progress map[s
 
 // StageBlocked projects the durable gate result against confirmed live work.
 // Unknown ownership and failed contact cannot prove a retry is underway.
-func (o RunObservation) StageBlocked() bool {
+func (o runObservation) StageBlocked() bool {
 	if o.Status != run.StatusInProgress || o.ProgressErr != nil || len(o.Progress.GateProblems) == 0 {
 		return false
 	}
@@ -209,7 +209,7 @@ func (o RunObservation) StageBlocked() bool {
 
 // Summary is the concise row text: owner, phase, hold and request, in
 // that order, or "" when there is nothing beyond the journal row to say.
-func (o RunObservation) Summary(now time.Time) string {
+func (o runObservation) Summary(now time.Time) string {
 	var parts []string
 	if o.ControlErr != nil {
 		parts = append(parts, "control record unreadable")
@@ -264,7 +264,7 @@ func (o RunObservation) Summary(now time.Time) string {
 // owedReceipt is the final receipt an owner kept locally for r because
 // it could not commit it, while the record still carries r unsettled. A
 // final receipt in the record wins over any copy left behind.
-func (o RunObservation) owedReceipt(r runcontrol.Request) (runcontrol.Settlement, bool) {
+func (o runObservation) owedReceipt(r runcontrol.Request) (runcontrol.Settlement, bool) {
 	s, ok := o.Unrecorded[r.ID]
 	if !ok || r.Settled() || !finalState(s.State) {
 		return runcontrol.Settlement{}, false
@@ -275,7 +275,7 @@ func (o RunObservation) owedReceipt(r runcontrol.Request) (runcontrol.Settlement
 // outcomeUnknown reports that local evidence about an unsettled r cannot
 // be read or makes no sense, so nothing may call it pending: an owner
 // may already have ended it.
-func (o RunObservation) outcomeUnknown(r runcontrol.Request) bool {
+func (o runObservation) outcomeUnknown(r runcontrol.Request) bool {
 	if r.Settled() {
 		return false
 	}
@@ -289,7 +289,7 @@ func finalState(s runcontrol.State) bool {
 
 // openPhrase is the row word for an unsettled request: pending as the
 // record has it, or the outcome an owner kept locally.
-func (o RunObservation) openPhrase(r runcontrol.Request, pending string) string {
+func (o runObservation) openPhrase(r runcontrol.Request, pending string) string {
 	if s, ok := o.owedReceipt(r); ok {
 		return string(r.Kind) + " " + string(s.State) + " · receipt not recorded"
 	}
@@ -302,7 +302,7 @@ func (o RunObservation) openPhrase(r runcontrol.Request, pending string) string 
 // describe is describeRequest with local evidence overlaid: an owed
 // outcome reads as what happened, labelled unrecorded, with the error
 // that kept it out of the journal when one was saved.
-func (o RunObservation) describe(r runcontrol.Request) string {
+func (o runObservation) describe(r runcontrol.Request) string {
 	if s, ok := o.owedReceipt(r); ok {
 		r.State, r.Boundary, r.Outcome = s.State, s.Boundary, s.Outcome
 		d := describeRequest(r) + " — receipt not recorded"
@@ -325,7 +325,7 @@ func (o RunObservation) describe(r runcontrol.Request) string {
 // localLines are the detail lines about local receipts: the store's
 // read error, local evidence that matches nothing, and — once — what
 // happens to an owed receipt.
-func (o RunObservation) localLines() []string {
+func (o runObservation) localLines() []string {
 	if o.UnrecordedErr != nil {
 		return []string{"local receipts: unreadable — " + o.UnrecordedErr.Error()}
 	}
@@ -365,7 +365,7 @@ func livePhrase(st runsock.Status, now time.Time) string {
 	return s
 }
 
-func (o RunObservation) mergeHoldPhrase() string {
+func (o runObservation) mergeHoldPhrase() string {
 	if o.Status != run.StatusPushed {
 		return ""
 	}
@@ -374,7 +374,7 @@ func (o RunObservation) mergeHoldPhrase() string {
 
 // Details is the long form `control show` and the run page print: one
 // line per fact, each labelled with its source.
-func (o RunObservation) Details(now time.Time) []string {
+func (o runObservation) Details(now time.Time) []string {
 	var out []string
 	if hold := o.mergeHoldPhrase(); hold != "" {
 		holdID := quoteControlArgument(o.Control.MergeHoldID)
@@ -437,7 +437,7 @@ func (o RunObservation) Details(now time.Time) []string {
 
 // observeRows fills each active row's Control text from one observation
 // pass over the live runs behind those rows.
-func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Time, progress map[string]WorkflowProgress, idx *run.JournalIndex, owners map[string]ownerProbe) map[string]RunObservation {
+func observeRows(root string, rows []dash.Row, mds []*run.Metadata, now time.Time, progress map[string]workflowProgress, idx *run.JournalIndex, owners map[string]ownerProbe) map[string]runObservation {
 	byKey := make(map[string]*run.Metadata, len(mds))
 	for _, md := range mds {
 		byKey[md.Project+"/"+md.ID] = md

@@ -508,7 +508,7 @@ func TestPushRebaseConflictOpensBuildSession(t *testing.T) {
 		capturedRun = md
 		captured = c
 		capturedHeadless = headless
-		return 1, &PushDeferredError{Recovery: "rebase-conflict", Project: md.Project, Run: md.ID}
+		return 1, &pushDeferredError{Recovery: "rebase-conflict", Project: md.Project, Run: md.ID}
 	}
 	t.Cleanup(func() { openCodeSessionForRebaseConflict = prev })
 
@@ -614,11 +614,11 @@ func TestPushFailsLoudOnWedgedMidRebase(t *testing.T) {
 // TestRunPushReturnsDeferredOnRebaseRecovery pins the typed-error
 // contract added in cascade-message-was-a-lie: when push hands off to
 // a recovery session and that session exits cleanly (exit 0), the
-// caller still gets a *PushDeferredError back through runPushTyped so
+// caller still gets a *pushDeferredError back through runPushTyped so
 // the cascade can render "deferred to recovery (rebase conflict) —
 // stopped" instead of mistaking the clean recovery for a successful
 // ship. The standalone CLI (pushCmd.Run) discards the error to
-// preserve the Command.Run int contract — so exit 0 still flows
+// preserve the command.Run int contract — so exit 0 still flows
 // through to the shell, but the cascade reads the typed channel.
 //
 // Subtest "rebase-conflict" covers openCodeSessionForRebaseConflict;
@@ -638,14 +638,14 @@ func TestRunPushReturnsDeferredOnRebaseRecovery(t *testing.T) {
 		gittest.Run(t, work, "commit", "-m", "default-side feature")
 		gittest.Run(t, work, "push", "origin", "main")
 
-		// Stub the recovery helper to return (0, *PushDeferredError) —
+		// Stub the recovery helper to return (0, *pushDeferredError) —
 		// the "agent resolved and exited cleanly" case.
 		prev := openCodeSessionForRebaseConflict
 		openCodeSessionForRebaseConflict = func(md *run.Metadata, _ *push.RebaseConflictError, headless bool, _, _ io.Writer) (int, error) {
 			if headless {
 				t.Fatalf("runPushTyped without options should open interactive recovery")
 			}
-			return 0, &PushDeferredError{
+			return 0, &pushDeferredError{
 				Recovery: "rebase-conflict",
 				Project:  md.Project,
 				Run:      md.ID,
@@ -663,9 +663,9 @@ func TestRunPushReturnsDeferredOnRebaseRecovery(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("runPushTyped exit: want 0 (recovery exited cleanly), got %d; stderr=%s", code, stderr.String())
 		}
-		var deferred *PushDeferredError
+		var deferred *pushDeferredError
 		if !errors.As(err, &deferred) {
-			t.Fatalf("runPushTyped error: want *PushDeferredError, got %T (%v)", err, err)
+			t.Fatalf("runPushTyped error: want *pushDeferredError, got %T (%v)", err, err)
 		}
 		if deferred.Recovery != "rebase-conflict" {
 			t.Fatalf("deferred.Recovery: want %q, got %q", "rebase-conflict", deferred.Recovery)
@@ -698,7 +698,7 @@ exit 7
 			if headless {
 				t.Fatalf("runPushTyped without options should open interactive recovery")
 			}
-			return 0, &PushDeferredError{
+			return 0, &pushDeferredError{
 				Recovery: "hook-failure",
 				Project:  md.Project,
 				Run:      md.ID,
@@ -713,9 +713,9 @@ exit 7
 		if code != 0 {
 			t.Fatalf("runPushTyped exit: want 0 (recovery exited cleanly), got %d; stderr=%s", code, stderr.String())
 		}
-		var deferred *PushDeferredError
+		var deferred *pushDeferredError
 		if !errors.As(err, &deferred) {
-			t.Fatalf("runPushTyped error: want *PushDeferredError, got %T (%v)", err, err)
+			t.Fatalf("runPushTyped error: want *pushDeferredError, got %T (%v)", err, err)
 		}
 		if deferred.Recovery != "hook-failure" {
 			t.Fatalf("deferred.Recovery: want %q, got %q", "hook-failure", deferred.Recovery)
@@ -747,7 +747,7 @@ func TestRunPushHeadlessRecoveryOptionReachesRebaseChainBack(t *testing.T) {
 	prev := openCodeSessionForRebaseConflict
 	openCodeSessionForRebaseConflict = func(md *run.Metadata, _ *push.RebaseConflictError, headless bool, _, _ io.Writer) (int, error) {
 		capturedHeadless = &headless
-		return 0, &PushDeferredError{
+		return 0, &pushDeferredError{
 			Recovery: "rebase-conflict",
 			Project:  md.Project,
 			Run:      md.ID,
@@ -764,9 +764,9 @@ func TestRunPushHeadlessRecoveryOptionReachesRebaseChainBack(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("runPushTypedWithOptions exit: want 0, got %d; stderr=%s", code, stderr.String())
 	}
-	var deferred *PushDeferredError
+	var deferred *pushDeferredError
 	if !errors.As(err, &deferred) {
-		t.Fatalf("runPushTypedWithOptions error: want *PushDeferredError, got %T (%v)", err, err)
+		t.Fatalf("runPushTypedWithOptions error: want *pushDeferredError, got %T (%v)", err, err)
 	}
 	if capturedHeadless == nil {
 		t.Fatal("expected rebase recovery helper to be invoked")
@@ -788,7 +788,7 @@ exit 7
 	prev := openCodeSessionForHookFailure
 	openCodeSessionForHookFailure = func(md *run.Metadata, _ *hookFailure, headless bool, _, _ io.Writer) (int, error) {
 		capturedHeadless = &headless
-		return 0, &PushDeferredError{
+		return 0, &pushDeferredError{
 			Recovery: "hook-failure",
 			Project:  md.Project,
 			Run:      md.ID,
@@ -805,9 +805,9 @@ exit 7
 	if code != 0 {
 		t.Fatalf("runPushTypedWithOptions exit: want 0, got %d; stderr=%s", code, stderr.String())
 	}
-	var deferred *PushDeferredError
+	var deferred *pushDeferredError
 	if !errors.As(err, &deferred) {
-		t.Fatalf("runPushTypedWithOptions error: want *PushDeferredError, got %T (%v)", err, err)
+		t.Fatalf("runPushTypedWithOptions error: want *pushDeferredError, got %T (%v)", err, err)
 	}
 	if capturedHeadless == nil {
 		t.Fatal("expected hook recovery helper to be invoked")
@@ -1576,7 +1576,7 @@ func TestPromptPushNextStagePrintsReviewCanvas(t *testing.T) {
 		{"build when review is missing", []string{"build"}, "build"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			next := &Command{
+			next := &command{
 				Name: "push",
 				Run:  func(args []string, _, _ io.Writer) int { return 0 },
 			}
@@ -1638,7 +1638,7 @@ func TestPromptPushNextStagePrintsReviewCanvas(t *testing.T) {
 // truly produced no canvas).
 func TestPromptPushNextStageMissingCanvasFallsThrough(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -1676,7 +1676,7 @@ func TestPromptPushNextStageMissingCanvasFallsThrough(t *testing.T) {
 // blank lines.
 func TestPromptPushNextStageWhitespaceCanvasFallsThrough(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -1725,12 +1725,12 @@ type promptDispatchRecord struct {
 }
 
 // capturePromptDispatch pipes stdin through promptPushNextStage with a
-// stub next Command so the test asserts the dispatch shape (or lack
+// stub next command so the test asserts the dispatch shape (or lack
 // thereof) without hitting the real push flow.
 func capturePromptDispatch(t *testing.T, input string) *promptDispatchRecord {
 	t.Helper()
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -1775,7 +1775,7 @@ func capturePromptDispatch(t *testing.T, input string) *promptDispatchRecord {
 // the new option is appended (so the existing N-as-default stays).
 func TestPromptPushNextStageOffersBackWhenJustFinished(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -1785,7 +1785,7 @@ func TestPromptPushNextStageOffersBackWhenJustFinished(t *testing.T) {
 	}
 	var backRan bool
 	var backArgs []string
-	back := &Command{
+	back := &command{
 		Name: "code",
 		Run: func(args []string, _, _ io.Writer) int {
 			backRan = true
@@ -1809,7 +1809,7 @@ func TestPromptPushNextStageOffersBackWhenJustFinished(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptPushNextStage(next, []*Command{back}, nil, t.TempDir(), md, "moe sdlc push tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptPushNextStage(next, []*command{back}, nil, t.TempDir(), md, "moe sdlc push tele fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -1835,7 +1835,7 @@ func TestPromptPushNextStageOffersBackWhenJustFinished(t *testing.T) {
 // Mirrors TestPromptStageNextStageNoBackWhenNil for the push prompt.
 func TestPromptPushNextStageNoBackWhenNil(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -1884,7 +1884,7 @@ func TestPromptPushNextStageNoBackWhenNil(t *testing.T) {
 // the intent most often forms.
 func TestPromptPushNextStageOffersScuttleWhenRegistered(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -1894,7 +1894,7 @@ func TestPromptPushNextStageOffersScuttleWhenRegistered(t *testing.T) {
 	}
 	var scuttleRan bool
 	var scuttleArgs []string
-	scuttle := &Command{
+	scuttle := &command{
 		Name: "close",
 		Run: func(args []string, _, _ io.Writer) int {
 			scuttleRan = true
@@ -1943,15 +1943,15 @@ func TestPromptPushNextStageOffersScuttleWhenRegistered(t *testing.T) {
 // registered produce [N/x/m/p/b] — scuttle adjacent to N, back at the
 // tail — and the legend lists both in that order.
 func TestPromptPushNextStageScuttleWithBack(t *testing.T) {
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
-	back := &Command{
+	back := &command{
 		Name: "code",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
-	scuttle := &Command{
+	scuttle := &command{
 		Name: "close",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
@@ -1971,7 +1971,7 @@ func TestPromptPushNextStageScuttleWithBack(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptPushNextStage(next, []*Command{back}, scuttle, t.TempDir(), md, "moe sdlc push tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptPushNextStage(next, []*command{back}, scuttle, t.TempDir(), md, "moe sdlc push tele fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -1989,7 +1989,7 @@ func TestPromptPushNextStageScuttleWithBack(t *testing.T) {
 // like any other unrecognised input.
 func TestPromptPushNextStageNoScuttleWhenNil(t *testing.T) {
 	rec := &promptDispatchRecord{}
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run: func(args []string, _, _ io.Writer) int {
 			rec.ran = true
@@ -2080,7 +2080,7 @@ func TestPushSynthesisDispatchesHeadlessStage(t *testing.T) {
 // (if any) may be left over from a prior push attempt — stale relative
 // to whatever the operator's about to do. Review → build is the live story.
 func TestPromptPushNextStageIgnoresPushCanvas(t *testing.T) {
-	next := &Command{
+	next := &command{
 		Name: "push",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
@@ -2340,7 +2340,7 @@ exit 7
 		}
 		capturedRun = md
 		captured = fail
-		return 1, &PushDeferredError{Recovery: "hook-failure", Project: md.Project, Run: md.ID}
+		return 1, &pushDeferredError{Recovery: "hook-failure", Project: md.Project, Run: md.ID}
 	}
 	t.Cleanup(func() { openCodeSessionForHookFailure = prev })
 
@@ -2513,14 +2513,14 @@ func TestChainBackPropagatesStageExitAndChainsForward(t *testing.T) {
 				t.Fatalf("chain-back exit code: want %d, got %d", want, got)
 			}
 			// The typed-error contract: every chain-back surfaces a
-			// *PushDeferredError tagged with the recovery flavour and
+			// *pushDeferredError tagged with the recovery flavour and
 			// the run identity, regardless of whether the inner
 			// session exited cleanly or not. The cascade reads this
 			// to render `push deferred to recovery (...)` instead of
 			// claiming a ship that never happened.
-			var deferred *PushDeferredError
+			var deferred *pushDeferredError
 			if !errors.As(err, &deferred) {
-				t.Fatalf("chain-back error: want *PushDeferredError, got %T (%v)", err, err)
+				t.Fatalf("chain-back error: want *pushDeferredError, got %T (%v)", err, err)
 			}
 			if deferred.Recovery != tc.wantRecovery {
 				t.Fatalf("recovery tag: want %q, got %q", tc.wantRecovery, deferred.Recovery)

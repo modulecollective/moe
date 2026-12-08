@@ -72,7 +72,7 @@ func init() {
 }
 
 func registerReferences(kind string) {
-	g := NewCommandGroup(kind, "read and write "+kind+" entries")
+	g := newCommandGroup(kind, "read and write "+kind+" entries")
 	for _, mode := range []string{"list", "search", "read"} {
 		props := properties{}
 		var required []string
@@ -92,7 +92,7 @@ func registerReferences(kind string) {
 			return readReference(ctx, root, kind, mode, q)
 		}
 		description := mode + " " + kind + " entries. Reads include their revision."
-		g.Register(&Command{Name: mode, Summary: description,
+		g.Register(&command{Name: mode, Summary: description,
 			Shared: []sharedOperation{sharedRead("", description, props, required, read)},
 			Run:    referenceReadCLI(kind, mode, read)})
 	}
@@ -116,7 +116,7 @@ func registerReferences(kind string) {
 		} else if mode == "edit" {
 			description += " Supply the full Markdown body after the existing frontmatter, including its title heading."
 		}
-		g.Register(&Command{Name: mode, Summary: description,
+		g.Register(&command{Name: mode, Summary: description,
 			Shared: []sharedOperation{sharedMutation("", description, props, required,
 				func(q referenceWriteRequest) (string, error) { return referenceTarget(kind, q.Project, q.Slug) },
 				func(ctx context.Context, root string, q referenceWriteRequest, _ conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
@@ -126,7 +126,7 @@ func registerReferences(kind string) {
 	}
 	if kind == "lore" {
 		const description = "Remove the exact lore entry only when the current operator message explicitly requests its deletion. Read it with lore_read first and use the fresh revision."
-		g.Register(&Command{Name: "rm", Summary: "remove one lore entry by slug and revision",
+		g.Register(&command{Name: "rm", Summary: "remove one lore entry by slug and revision",
 			Shared: []sharedOperation{sharedMutation("", description,
 				properties{"slug": textProperty, "revision": textProperty}, []string{"slug", "revision"},
 				func(q loreRemoveRequest) (string, error) { return referenceTarget("lore", "", q.Slug) },
@@ -135,7 +135,7 @@ func registerReferences(kind string) {
 				})},
 			Run: referenceWriteCLI(kind, "rm")})
 	}
-	RegisterGroup(g)
+	registerGroup(g)
 }
 
 func referenceTarget(kind, p, slug string) (string, error) {

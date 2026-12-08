@@ -214,7 +214,7 @@ func TestChoreRmWithOpenRun(t *testing.T) {
 	if err != nil || len(states) != 0 {
 		t.Fatalf("states %v, %v", states, err)
 	}
-	if _, err := GatherDashSnapshot(root, time.Now(), DashFilter{}); err != nil {
+	if _, err := gatherDashSnapshot(root, time.Now(), dashFilter{}); err != nil {
 		t.Fatalf("dash gather after rm: %v", err)
 	}
 }

@@ -12,28 +12,28 @@ import (
 )
 
 func init() {
-	g := NewCommandGroup("project", "manage projects")
-	g.Register(&Command{CLIOnly: true,
+	g := newCommandGroup("project", "manage projects")
+	g.Register(&command{CLIOnly: true,
 		Name:    "add",
 		Summary: "register a project from a remote git URL",
 		Run:     runProjectAdd,
 	})
-	g.Register(&Command{Shared: []sharedOperation{projectListOperation},
+	g.Register(&command{Shared: []sharedOperation{projectListOperation},
 		Name:    "list",
 		Summary: "list registered projects",
 		Run:     runProjectList,
 	})
-	g.Register(&Command{Shared: []sharedOperation{projectShipOperation},
+	g.Register(&command{Shared: []sharedOperation{projectShipOperation},
 		Name:    "ship",
 		Summary: "read or set how a project's finished runs land (pr/merge)",
 		Run:     runProjectShip,
 	})
-	g.Register(&Command{CLIOnly: true,
+	g.Register(&command{CLIOnly: true,
 		Name:    "remove",
 		Summary: "unregister a project by id",
 		Run:     runProjectRemove,
 	})
-	RegisterGroup(g)
+	registerGroup(g)
 }
 
 type projectRequest struct {

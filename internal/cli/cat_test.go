@@ -18,7 +18,7 @@ import (
 // workflow drops the shared shape — this test is the tripwire.
 func TestCatRegisteredOnEveryWorkflow(t *testing.T) {
 	for _, wf := range []string{"intent", "sdlc", "chat"} {
-		g, err := LookupGroup(wf)
+		g, err := lookupGroup(wf)
 		if err != nil {
 			t.Fatalf("workflow %q not registered as a group: %v", wf, err)
 		}
@@ -142,7 +142,7 @@ func seedRetiredRun(t *testing.T, root, projectID, runID, workflow string, docs 
 // build the metadata↔disk mismatch that hid a real canvas.
 func seedRetiredRunUnrecorded(t *testing.T, root, projectID, runID, workflow string) {
 	t.Helper()
-	if _, err := LookupWorkflow(workflow); err == nil {
+	if _, err := lookupWorkflow(workflow); err == nil {
 		t.Fatalf("seedRetiredRunUnrecorded: %q is registered; pick a genuinely retired workflow", workflow)
 	}
 	trailerstest.SeedRun(t, root, projectID, runID, workflow, run.StatusMerged)

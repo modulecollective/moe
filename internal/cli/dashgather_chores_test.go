@@ -77,15 +77,15 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	gather := func(at time.Time, filter DashFilter) DashSnapshot {
+	gather := func(at time.Time, filter dashFilter) dashSnapshot {
 		t.Helper()
-		s, err := GatherDashSnapshot(root, at, filter)
+		s, err := gatherDashSnapshot(root, at, filter)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return s
 	}
-	snap := gather(now, DashFilter{})
+	snap := gather(now, dashFilter{})
 	// The chore-opened run is open, off the docket and unstarted: Backlog,
 	// like the parked one, so no project has top-section work.
 	if n := len(bucketRows(snap, dash.BucketChores)); n != 7 || snap.ActiveProjects != 0 {
@@ -111,7 +111,7 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 	if dash.Live(snap.Rows) {
 		t.Fatal("no open session, yet the board reads live")
 	}
-	for _, f := range []DashFilter{{ProjectFilter: "alpha"}, {WorkflowFilter: "sdlc"}} {
+	for _, f := range []dashFilter{{ProjectFilter: "alpha"}, {WorkflowFilter: "sdlc"}} {
 		s := gather(now, f)
 		for _, r := range s.Rows {
 			if f.ProjectFilter != "" && r.Project != "alpha" || f.WorkflowFilter != "" && r.Bucket == dash.BucketChores {
@@ -122,17 +122,17 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 			t.Fatalf("filtered states %+v", f)
 		}
 	}
-	alpha := gather(now, DashFilter{ProjectFilter: "alpha"})
+	alpha := gather(now, dashFilter{ProjectFilter: "alpha"})
 	if n, b := len(bucketRows(alpha, dash.BucketChores)), len(bucketRows(alpha, dash.BucketBacklog)); n != 6 || b != 2 {
 		t.Fatalf("alpha board chores=%d backlog=%d", n, b)
 	}
-	row, ok, err := GatherRunRow(root, "alpha", "linked", now)
+	row, ok, err := gatherRunRow(root, "alpha", "linked", now)
 	if err != nil || !ok || row.Bucket == dash.BucketChores {
 		t.Fatalf("run lookup: %+v %v %v", row, ok, err)
 	}
 	choreNote := func(at time.Time, name string) string {
 		t.Helper()
-		for _, r := range bucketRows(gather(at, DashFilter{ProjectFilter: "alpha"}), dash.BucketChores) {
+		for _, r := range bucketRows(gather(at, dashFilter{ProjectFilter: "alpha"}), dash.BucketChores) {
 			if r.Run == name {
 				return r.Note
 			}
@@ -152,7 +152,7 @@ func TestRegisteredChoresGatherUIAndHTTP(t *testing.T) {
 		}
 	}
 	// Use the same callbacks as moe serve, including its real GatherChore and
-	// GatherRunRow paths; no listener or heartbeat is started.
+	// gatherRunRow paths; no listener or heartbeat is started.
 	s, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func TestGatherRunRowSkipsSameNameChore(t *testing.T) {
 	root := newMoeHome(t)
 	trailerstest.SeedRun(t, root, "alpha", "same", "sdlc", run.StatusMerged)
 	gittest.WriteAndCommit(t, root, "projects/alpha/chores/same/chore.json", `{"when":"inspect changes"}`, "register same-name chore")
-	row, found, err := GatherRunRow(root, "alpha", "same", time.Now())
+	row, found, err := gatherRunRow(root, "alpha", "same", time.Now())
 	if err != nil || !found || row.Bucket != dash.BucketCompletedRuns {
 		t.Fatalf("row=%+v found=%v err=%v", row, found, err)
 	}

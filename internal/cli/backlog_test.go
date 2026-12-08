@@ -29,7 +29,7 @@ import (
 // boardBucket is the bucket the board puts projectID/slug in, and its note.
 func boardBucket(t *testing.T, root, projectID, slug string) (dash.Bucket, string) {
 	t.Helper()
-	for _, r := range gatherBoard(t, root, DashFilter{}).Rows {
+	for _, r := range gatherBoard(t, root, dashFilter{}).Rows {
 		if r.Project == projectID && r.Run == slug {
 			return r.Bucket, r.Note
 		}
@@ -126,7 +126,7 @@ func placements(t *testing.T, surface string, rows []dash.Row) map[string]wantPl
 // read_state report the same bucket and rank per run.
 func TestPlacementAgreesAcrossSurfaces(t *testing.T) {
 	root, want := placementBoard(t)
-	snap := gatherBoard(t, root, DashFilter{})
+	snap := gatherBoard(t, root, dashFilter{})
 	if snap.DocketError != nil {
 		t.Fatal(snap.DocketError)
 	}
@@ -386,11 +386,11 @@ func TestStaleIdeaDocumentOnSDLCRunTripsNothing(t *testing.T) {
 	md.Documents[dash.IdeaDocID] = &run.Document{Sessions: map[string]string{"claude": "abc"}}
 	saveCommittedMetadata(t, root, md)
 	md = mustLoad(t, root, "tele", "converted")
-	wf, err := LookupWorkflow(sdlcWorkflow)
+	wf, err := lookupWorkflow(sdlcWorkflow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next, kind, err := wf.Next(root, md); err != nil || kind != NextKindStage || next != "design" {
+	if next, kind, err := wf.Next(root, md); err != nil || kind != nextKindStage || next != "design" {
 		t.Fatalf("Next = %q %v %v", next, kind, err)
 	}
 	if got, _ := boardBucket(t, root, "tele", "converted"); got != dash.BucketBacklog {
@@ -522,7 +522,7 @@ func TestBacklogTitlesReadOnlyTheBacklog(t *testing.T) {
 // `run list --backlog` prints it after the stage.
 func TestBacklogRowsShowTheBriefHeading(t *testing.T) {
 	root, want := placementBoard(t)
-	for _, r := range gatherBoard(t, root, DashFilter{}).Rows {
+	for _, r := range gatherBoard(t, root, dashFilter{}).Rows {
 		key := r.Project + "/" + r.Run
 		w, ok := want[key]
 		if !ok || !strings.HasPrefix(key, "tele/") {

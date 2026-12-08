@@ -98,7 +98,7 @@ func TestOwedFinishReadsAsItsLocalOutcome(t *testing.T) {
 	if got := o.Summary(time.Now()); got != "finish failed · receipt not recorded" {
 		t.Fatalf("summary = %q", got)
 	}
-	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
+	snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestLocalReceiptEvidenceEdges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	observe := func() RunObservation {
+	observe := func() runObservation {
 		return ObserveRuns(root, []*run.Metadata{md}, time.Now())["moe/change-auth"]
 	}
 
@@ -388,7 +388,7 @@ func TestOwedHoldReceiptOutlivesItsOwner(t *testing.T) {
 					t.Fatalf("checkpoint = %d", code)
 				}
 			})
-			observe := func() RunObservation {
+			observe := func() runObservation {
 				return ObserveRuns(root, []*run.Metadata{md}, time.Now())["moe/change-auth"]
 			}
 			o := observe()

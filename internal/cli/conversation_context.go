@@ -75,7 +75,7 @@ func conversationReadState(ctx context.Context, root string, q stateRequest) (co
 		return conversationStatePage{}, err
 	}
 	now := time.Now()
-	snap, err := GatherDashSnapshot(root, now, DashFilter{ProjectFilter: q.Project})
+	snap, err := gatherDashSnapshot(root, now, dashFilter{ProjectFilter: q.Project})
 	if err != nil {
 		return conversationStatePage{}, err
 	}

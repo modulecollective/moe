@@ -111,7 +111,7 @@ func rootDesignSettled(root string, md *run.Metadata, idx *run.JournalIndex) (se
 	if idx != nil && idx.ChoreOpens[md.Project+"/"+md.ID].Key != "" {
 		return true, false
 	}
-	w, err := LookupWorkflow(md.Workflow)
+	w, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return false, false
 	}
@@ -202,7 +202,7 @@ func openSessionStage(root string, md *run.Metadata) string {
 }
 
 func openSessionStageExcept(root string, md *run.Metadata, ownBranch string) string {
-	w, err := LookupWorkflow(md.Workflow)
+	w, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return ""
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	Register(&Command{Name: "archive", Summary: "read original MoE exchanges from this bureaucracy snapshot", Run: runArchive, Shared: []sharedOperation{archiveSearchOperation, archiveEventOperation}})
+	register(&command{Name: "archive", Summary: "read original MoE exchanges from this bureaucracy snapshot", Run: runArchive, Shared: []sharedOperation{archiveSearchOperation, archiveEventOperation}})
 }
 
 var archiveSearchOperation = sharedRead("search_history",

@@ -32,41 +32,41 @@ import (
 // to advance.
 
 func init() {
-	g := NewCommandGroup("intent", "intent workflow")
-	g.Register(&Command{Shared: []sharedOperation{intentKind.openOperation()},
+	g := newCommandGroup("intent", "intent workflow")
+	g.Register(&command{Shared: []sharedOperation{intentKind.openOperation()},
 		Name:    "new",
 		Summary: "park a new intent in $EDITOR",
 		Run:     intentKind.runNew,
 	})
-	g.Register(&Command{Shared: []sharedOperation{intentKind.editOperation()},
+	g.Register(&command{Shared: []sharedOperation{intentKind.editOperation()},
 		Name:    "edit",
 		Summary: "sharpen a parked intent ($EDITOR, or --chat for an agent session)",
 		Run:     intentKind.runEdit,
 		argKind: argIntent,
 	})
-	g.Register(&Command{Shared: []sharedOperation{closeRunOperation(dash.IntentWorkflow, "Close intent %s/%s", nil)},
+	g.Register(&command{Shared: []sharedOperation{closeRunOperation(dash.IntentWorkflow, "Close intent %s/%s", nil)},
 		Name:    "close",
 		Summary: "close an intent that's satisfied or gone stale (status → closed)",
 		Run:     runIntentClose,
 		argKind: argIntent,
 	})
-	g.Register(&Command{Shared: []sharedOperation{reopenCaptureOperation(dash.IntentWorkflow)},
+	g.Register(&command{Shared: []sharedOperation{reopenCaptureOperation(dash.IntentWorkflow)},
 		Name:    "reopen",
 		Summary: "reopen a closed intent (same slug, so its links stay)",
 		Run:     runIntentReopen,
 	})
-	g.Register(&Command{Shared: []sharedOperation{intentRunsOperation},
+	g.Register(&command{Shared: []sharedOperation{intentRunsOperation},
 		Name:    "runs",
 		Summary: "list the work linked to an intent, grouped by state",
 		Run:     runIntentRuns,
 		argKind: argIntent,
 	})
-	g.Register(&Command{Shared: []sharedOperation{intentKind.listOperation()},
+	g.Register(&command{Shared: []sharedOperation{intentKind.listOperation()},
 		Name:    "list",
 		Summary: "list open intents as <project>/<slug> (--project narrows)",
 		Run:     intentKind.runList,
 	})
-	g.Register(&Command{Shared: []sharedOperation{canvasReadOperation(dash.IntentWorkflow, dash.IntentDocID)},
+	g.Register(&command{Shared: []sharedOperation{canvasReadOperation(dash.IntentWorkflow, dash.IntentDocID)},
 		Name:    "cat",
 		Summary: "dump an intent's canvas to stdout",
 		Run:     runCat(dash.IntentWorkflow, dash.IntentDocID),
@@ -75,22 +75,22 @@ func init() {
 	// `edit --chat` mints a durable session on the intent document, so
 	// the transcript needs a reader — without one the sessions this
 	// feature creates would be unreadable.
-	g.Register(&Command{Shared: []sharedOperation{logReadOperation(dash.IntentWorkflow, dash.IntentDocID)},
+	g.Register(&command{Shared: []sharedOperation{logReadOperation(dash.IntentWorkflow, dash.IntentDocID)},
 		Name:    "log",
 		Summary: "render an intent's agent transcript",
 		Run:     runLog(dash.IntentWorkflow, dash.IntentDocID),
 		argKind: argIntent,
 	})
-	RegisterGroup(g)
+	registerGroup(g)
 
 	// Register the intent workflow so run.Load, dash lookup, and the cat
 	// resolver's wf.Stages() all resolve it. The single stage name
 	// `intent` lives in the DAG without a matching `moe intent intent`
 	// verb — operator-facing verbs (new/edit/close/list/cat) are group
 	// subcommands above.
-	w := NewWorkflow(dash.IntentWorkflow)
+	w := newWorkflow(dash.IntentWorkflow)
 	w.RegisterStage(dash.IntentDocID)
-	RegisterWorkflow(w)
+	registerWorkflow(w)
 }
 
 // runIntentClose closes an intent (satisfied or abandoned). Delegates to

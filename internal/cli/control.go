@@ -25,7 +25,7 @@ import (
 )
 
 func init() {
-	g := NewCommandGroup("control", "steer a run or hold its PR open")
+	g := newCommandGroup("control", "steer a run or hold its PR open")
 	for _, c := range []struct {
 		kind    runcontrol.Kind
 		summary string
@@ -37,7 +37,7 @@ func init() {
 		{runcontrol.KindReleaseMerge, "release the exact automatic merge hold shown by control show without starting a merge"},
 	} {
 		kind := c.kind
-		g.Register(&Command{Shared: []sharedOperation{controlOperation(kind, c.summary)},
+		g.Register(&command{Shared: []sharedOperation{controlOperation(kind, c.summary)},
 			Name:    string(kind),
 			Summary: c.summary,
 			Run: func(args []string, stdout, stderr io.Writer) int {
@@ -46,19 +46,19 @@ func init() {
 			argKind: argProjectRun,
 		})
 	}
-	g.Register(&Command{Shared: []sharedOperation{controlOperation(runcontrol.KindResume, "Release this exact run hold at the observed control revision. Requires its own explicit request and starts nothing.")},
+	g.Register(&command{Shared: []sharedOperation{controlOperation(runcontrol.KindResume, "Release this exact run hold at the observed control revision. Requires its own explicit request and starts nothing.")},
 		Name:    "resume",
 		Summary: "release a run's hold so a later docket ride may continue it; starts nothing",
 		Run:     runControlResume,
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{Shared: []sharedOperation{controlShowOperation},
+	g.Register(&command{Shared: []sharedOperation{controlShowOperation},
 		Name:    "show",
 		Summary: "show a run's owner, hold, requests and conversation command",
 		Run:     runControlShow,
 		argKind: argProjectRun,
 	})
-	RegisterGroup(g)
+	registerGroup(g)
 }
 
 func runControlSubmit(kind runcontrol.Kind, args []string, stdout, stderr io.Writer) int {
@@ -312,7 +312,7 @@ func readBack(root string, md *run.Metadata, r runcontrol.Request, note string) 
 	if err == nil && !ok {
 		err = fmt.Errorf("the record has no request %s", r.ID)
 	}
-	o := RunObservation{Control: f}
+	o := runObservation{Control: f}
 	if err == nil {
 		if o.Unrecorded, err = runcontrol.Unrecorded(root, md.Project, md.ID); err != nil {
 			err = fmt.Errorf("local receipts unreadable: %w", err)
@@ -332,7 +332,7 @@ func readBack(root string, md *run.Metadata, r runcontrol.Request, note string) 
 // that is ready to resume. The receipt alone does not prove ownership
 // was released; `show` prints the guard alongside it. Local evidence
 // that cannot be read or makes no sense supports neither claim.
-func holdPhase(o RunObservation, r runcontrol.Request) string {
+func holdPhase(o runObservation, r runcontrol.Request) string {
 	if _, owed := o.owedReceipt(r); owed || r.Settled() {
 		return "held, ready to resume"
 	}
@@ -369,7 +369,7 @@ func conversationAddress(md *run.Metadata, live *runsock.Status) (stage, agent s
 	if t := md.LastTurn; t != nil && t.Stage != "" {
 		return t.Stage, t.Agent
 	}
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return "", ""
 	}
@@ -415,7 +415,7 @@ func conversationCommand(md *run.Metadata, stage, agent string) string {
 	if stage == "" {
 		return ""
 	}
-	g, err := LookupGroup(md.Workflow)
+	g, err := lookupGroup(md.Workflow)
 	if err != nil || g.Lookup(stage) == nil {
 		return ""
 	}

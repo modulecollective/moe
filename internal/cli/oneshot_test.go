@@ -316,7 +316,7 @@ func TestPromptNextStageBangAdvancesOne(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			headless := stubOpenSdlcStage(t, nil)
 			rec := &promptDispatchRecord{}
-			next := &Command{
+			next := &command{
 				Name: "build",
 				Run: func(args []string, _, _ io.Writer) int {
 					rec.ran = true

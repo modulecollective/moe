@@ -12,7 +12,7 @@ import (
 // Workflow is the stage DAG for a run-bearing verb. It owns three
 // things: the ordered stage list, the prereq edges, and the
 // satisfaction walk (Next). Dispatch lives separately in a paired
-// CommandGroup — Workflow holds only stage *names*, never *Command
+// commandGroup — Workflow holds only stage *names*, never *command
 // pointers, so the DAG is decoupled from the dispatch table. The
 // three-part test for whether a verb deserves a Workflow is:
 //
@@ -51,7 +51,7 @@ type Workflow struct {
 	// stageFiles declares directory-form stages: their canvases are the
 	// named files under content/ rather than one content.md. See
 	// RegisterStageFiles.
-	stageFiles map[string][]CanvasFile
+	stageFiles map[string][]canvasFile
 	// retired maps a stage this workflow no longer runs to the stage
 	// that replaced it. See RetireStage.
 	retired map[string]string
@@ -70,15 +70,15 @@ type Workflow struct {
 // and the run metadata so it can read the canvas from disk.
 type StageGate func(root string, md *run.Metadata) (bool, error)
 
-// NewWorkflow constructs an empty workflow. Callers add stages with
-// RegisterStage and then hand the workflow to RegisterWorkflow.
-func NewWorkflow(name string) *Workflow {
+// newWorkflow constructs an empty workflow. Callers add stages with
+// RegisterStage and then hand the workflow to registerWorkflow.
+func newWorkflow(name string) *Workflow {
 	return &Workflow{
 		Name:       name,
 		prereqs:    map[string][]string{},
 		successors: map[string][]string{},
 		stageGates: map[string]StageGate{},
-		stageFiles: map[string][]CanvasFile{},
+		stageFiles: map[string][]canvasFile{},
 	}
 }
 
@@ -101,7 +101,7 @@ func (w *Workflow) RegisterStageGate(stage string, gate StageGate) {
 // skeleton. Declaring files is the whole opt-in — the gate, the entry
 // reset, the turn-output check and the readers follow from it. Panics
 // on an unknown stage or a second declaration.
-func (w *Workflow) RegisterStageFiles(stage string, files ...CanvasFile) {
+func (w *Workflow) RegisterStageFiles(stage string, files ...canvasFile) {
 	if !slices.Contains(w.stageOrder, stage) {
 		panic("cli: canvas files registered for unknown stage " + w.Name + " " + stage)
 	}
@@ -111,7 +111,7 @@ func (w *Workflow) RegisterStageFiles(stage string, files ...CanvasFile) {
 	if len(files) == 0 {
 		panic("cli: empty canvas file set " + w.Name + " " + stage)
 	}
-	w.stageFiles[stage] = append([]CanvasFile(nil), files...)
+	w.stageFiles[stage] = append([]canvasFile(nil), files...)
 }
 
 // SetDiffStage names the stage whose canvas page carries the run's Diff
@@ -140,7 +140,7 @@ func (w *Workflow) ShippedStage() string { return w.shippedStage }
 
 // StageFiles returns a directory-form stage's declared canvases in
 // declaration order, or nil for a file-form stage.
-func (w *Workflow) StageFiles(stage string) []CanvasFile {
+func (w *Workflow) StageFiles(stage string) []canvasFile {
 	return w.stageFiles[stage]
 }
 
@@ -194,7 +194,7 @@ func (w *Workflow) HasStageGate(stage string) bool {
 //
 // The stage name is the document id under projects/<p>/runs/<r>/documents/.
 // Whether the name is also a typed verb on the workflow's paired
-// CommandGroup is a separate question — the workflow doesn't know or
+// commandGroup is a separate question — the workflow doesn't know or
 // care. (intent is the example: stage name "intent" lives in the DAG
 // but no `moe intent intent` verb is registered.)
 func (w *Workflow) RegisterStage(name string, prereqs ...string) {
@@ -275,23 +275,23 @@ func (w *Workflow) Successor(stage string) string {
 	return succs[0]
 }
 
-// NextKind enumerates what Workflow.Next decided about a run's next move.
-type NextKind int
+// nextKind enumerates what Workflow.Next decided about a run's next move.
+type nextKind int
 
 const (
-	// NextKindStage means the returned name is the next incomplete stage.
-	NextKindStage NextKind = iota
-	// NextKindDone means every stage is satisfied (or the run is
+	// nextKindStage means the returned name is the next incomplete stage.
+	nextKindStage nextKind = iota
+	// nextKindDone means every stage is satisfied (or the run is
 	// already past its final stage). The returned name is "".
-	NextKindDone
+	nextKindDone
 )
 
 // Next reports what the run should do next. A stage is "satisfied"
 // when it has a work-turn AND either has no successors or some
 // successor has a turn newer than its own. The first unsatisfied
-// stage is returned with NextKindStage. Once every stage is satisfied,
-// Next returns NextKindDone. Terminal statuses (merged, closed)
-// short-circuit to NextKindDone regardless of stage state.
+// stage is returned with nextKindStage. Once every stage is satisfied,
+// Next returns nextKindDone. Terminal statuses (merged, closed)
+// short-circuit to nextKindDone regardless of stage state.
 // StatusPushed does too — there's no next stage for moe to run, even
 // though the run is still "active" in the sense that a human owes the
 // PR a click; dash surfaces that distinction separately.
@@ -305,15 +305,15 @@ const (
 // flip the run back to the affected stage by the same rule, since
 // the stale stage now has a successor whose turn is older.
 //
-// Returns the stage name, not a *Command — the caller looks up the
-// command via LookupGroup(md.Workflow).Lookup(stage) when it needs to
+// Returns the stage name, not a *command — the caller looks up the
+// command via lookupGroup(md.Workflow).Lookup(stage) when it needs to
 // invoke one.
 //
 // Next is a shim over NextWithIndex(nil). Callers that already hold a
 // *run.JournalIndex (dash builds one per render) thread it through to
 // collapse per-stage forks into in-memory lookups; everything else
 // keeps the per-call git log shape.
-func (w *Workflow) Next(root string, md *run.Metadata) (string, NextKind, error) {
+func (w *Workflow) Next(root string, md *run.Metadata) (string, nextKind, error) {
 	return w.NextWithIndex(root, md, nil)
 }
 
@@ -325,36 +325,36 @@ func (w *Workflow) Next(root string, md *run.Metadata) (string, NextKind, error)
 // which is the right answer for one-off callers (the stage prompt)
 // that don't keep an index in scope. Same satisfaction rule either
 // way: see stageProgress.
-func (w *Workflow) NextWithIndex(root string, md *run.Metadata, idx *run.JournalIndex) (string, NextKind, error) {
+func (w *Workflow) NextWithIndex(root string, md *run.Metadata, idx *run.JournalIndex) (string, nextKind, error) {
 	p, err := w.ProgressWithIndex(root, md, idx)
 	return p.Stage, p.Kind, err
 }
 
-// WorkflowProgress retains why the satisfaction walk stopped. GateProblems
+// workflowProgress retains why the satisfaction walk stopped. GateProblems
 // exists only after an authored work-turn; a fresh template is not blocked.
-type WorkflowProgress struct {
+type workflowProgress struct {
 	Stage        string
-	Kind         NextKind
+	Kind         nextKind
 	GateProblems []string
 }
 
 // ProgressWithIndex resolves progression and gate diagnostics in one pass.
 // A nil index uses the single-run journal path, as Next does.
-func (w *Workflow) ProgressWithIndex(root string, md *run.Metadata, idx *run.JournalIndex) (WorkflowProgress, error) {
+func (w *Workflow) ProgressWithIndex(root string, md *run.Metadata, idx *run.JournalIndex) (workflowProgress, error) {
 	switch md.Status {
 	case run.StatusPushed, run.StatusMerged, run.StatusClosed, run.StatusPromoted:
-		return WorkflowProgress{Kind: NextKindDone}, nil
+		return workflowProgress{Kind: nextKindDone}, nil
 	}
 	for _, stage := range w.stageOrder {
 		satisfied, problems, err := w.stageProgress(root, md, stage, idx)
 		if err != nil {
-			return WorkflowProgress{}, err
+			return workflowProgress{}, err
 		}
 		if !satisfied {
-			return WorkflowProgress{Stage: stage, Kind: NextKindStage, GateProblems: problems}, nil
+			return workflowProgress{Stage: stage, Kind: nextKindStage, GateProblems: problems}, nil
 		}
 	}
-	return WorkflowProgress{Kind: NextKindDone}, nil
+	return workflowProgress{Kind: nextKindDone}, nil
 }
 
 func (w *Workflow) stageProgress(root string, md *run.Metadata, stage string, idx *run.JournalIndex) (bool, []string, error) {
@@ -451,28 +451,28 @@ func advanceTime(root, projectID, runID, docID string, idx *run.JournalIndex) (t
 
 var workflows = map[string]*Workflow{}
 
-// RegisterWorkflow adds w to the workflow registry. Panics on duplicates.
-func RegisterWorkflow(w *Workflow) {
+// registerWorkflow adds w to the workflow registry. Panics on duplicates.
+func registerWorkflow(w *Workflow) {
 	if _, dup := workflows[w.Name]; dup {
 		panic("cli: duplicate workflow " + w.Name)
 	}
 	workflows[w.Name] = w
 }
 
-// LookupWorkflow returns the registered workflow named name. An unknown
+// lookupWorkflow returns the registered workflow named name. An unknown
 // or empty name returns a listing of what is registered so the operator
 // can see the typo; Metadata.Workflow is required on disk, so an empty
 // name reaching here is a bug upstream rather than a normal default.
-func LookupWorkflow(name string) (*Workflow, error) {
+func lookupWorkflow(name string) (*Workflow, error) {
 	w, ok := workflows[name]
 	if !ok {
-		return nil, fmt.Errorf("workflow %q not registered (known: %v)", name, WorkflowNames())
+		return nil, fmt.Errorf("workflow %q not registered (known: %v)", name, workflowNames())
 	}
 	return w, nil
 }
 
-// WorkflowNames returns the registered workflow names, sorted.
-func WorkflowNames() []string {
+// workflowNames returns the registered workflow names, sorted.
+func workflowNames() []string {
 	names := make([]string, 0, len(workflows))
 	for n := range workflows {
 		names = append(names, n)

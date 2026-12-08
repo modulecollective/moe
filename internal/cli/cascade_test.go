@@ -100,12 +100,12 @@ func TestRenderCascadeSummaryShapes(t *testing.T) {
 // pushFromCascadeInvocation records one cascade-side push dispatch.
 // args holds whatever the cascade passed through (today: just
 // {project, run} for the merge path), defer is the typed
-// *PushDeferredError the stub was configured to surface, exit is the
+// *pushDeferredError the stub was configured to surface, exit is the
 // int the stub returned. Tests assert directly on these fields.
 type pushFromCascadeInvocation struct {
 	args    []string
 	options pushRunOptions
-	defer_  *PushDeferredError
+	defer_  *pushDeferredError
 	exit    int
 }
 
@@ -116,7 +116,7 @@ type pushFromCascadeInvocation struct {
 // error), and (exit, nil) covers the happy-ship and bare-failure
 // paths. Returns a pointer to the captured invocations so the test
 // can assert on call count and args. Original is restored on cleanup.
-func stubPushFromCascade(t *testing.T, exit int, deferred *PushDeferredError) *[]pushFromCascadeInvocation {
+func stubPushFromCascade(t *testing.T, exit int, deferred *pushDeferredError) *[]pushFromCascadeInvocation {
 	t.Helper()
 	var captured []pushFromCascadeInvocation
 	prev := pushFromCascade
@@ -143,7 +143,7 @@ func stubPushFromCascade(t *testing.T, exit int, deferred *PushDeferredError) *[
 // the pre-push gate hands off to a recovery session.
 type pushOutcome struct {
 	exit     int
-	deferred *PushDeferredError
+	deferred *pushDeferredError
 }
 
 // stubPushFromCascadeSeq swaps pushFromCascade for a recorder that
@@ -534,7 +534,7 @@ func TestCascadeFromGateOneStepDispatchesStartStageOnly(t *testing.T) {
 // dispatcher-direct path.
 func TestPromptStageNextStageBangAdvancesOneStage(t *testing.T) {
 	captured := stubOpenSdlcStage(t, nil)
-	next := &Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	next := &command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	r, w, err := os.Pipe()
@@ -576,7 +576,7 @@ func TestPromptStageNextStageBangAdvancesOneStage(t *testing.T) {
 func TestPromptStageNextStageDispatchesCascade(t *testing.T) {
 	captured := stubOpenSdlcStage(t, nil)
 	// next is the post-design gate's "next" — build.
-	next := &Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	next := &command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	r, w, err := os.Pipe()
@@ -620,7 +620,7 @@ func TestPromptStageNextStageDispatchesCascade(t *testing.T) {
 func TestPromptStageNextStageBangBangDispatchesHeadless(t *testing.T) {
 	captured := stubOpenSdlcStage(t, nil)
 	stubPushFromCascade(t, 0, nil)
-	next := &Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	next := &command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	_, md := seedCascadeEntryRun(t, run.StatusInProgress)
 
 	r, w, err := os.Pipe()
@@ -664,7 +664,7 @@ func TestPromptStageNextStageBangBangDispatchesHeadless(t *testing.T) {
 func TestPromptStageNextStageBangBangBangDispatchesHeadless(t *testing.T) {
 	captured := stubOpenSdlcStage(t, nil)
 	stubPushFromCascade(t, 0, nil)
-	next := &Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	next := &command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	_, md := seedCascadeEntryRun(t, run.StatusInProgress)
 
 	r, w, err := os.Pipe()
@@ -701,7 +701,7 @@ func TestPromptStageNextStageBangBangBangDispatchesHeadless(t *testing.T) {
 // prints a list of valid stages and declines.
 func TestPromptStageNextStageRejectsUnknownStage(t *testing.T) {
 	captured := stubOpenSdlcStage(t, nil)
-	next := &Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	next := &command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	r, w, err := os.Pipe()
@@ -735,7 +735,7 @@ func TestPromptStageNextStageRejectsUnknownStage(t *testing.T) {
 // TestPromptStageNextStageShowsCascadeLegend: the prompt legend
 // names the cascade syntax for sdlc workflows.
 func TestPromptStageNextStageShowsCascadeLegend(t *testing.T) {
-	next := &Command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	next := &command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	r, w, err := os.Pipe()
@@ -776,11 +776,11 @@ func TestPromptStageNextStageShowsCascadeLegend(t *testing.T) {
 // TestPromptStageNextStageNoCascadeLegendWithoutDispatcher: a workflow
 // without a registered headless dispatcher must not advertise the
 // cascade syntax. After the lingering-workflows design landed,
-// idea is the only such workflow today (canvas-only, no Command for
+// idea is the only such workflow today (canvas-only, no command for
 // its stage) — every other workflow registers a dispatcher, so the
 // cascade legend is workflow-by-presence, not workflow-by-name.
 func TestPromptStageNextStageNoCascadeLegendWithoutDispatcher(t *testing.T) {
-	next := &Command{Name: dash.IdeaDocID, Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	next := &command{Name: dash.IdeaDocID, Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	md := &run.Metadata{ID: "lingering-workflows", Project: "moe", Workflow: dash.IdeaWorkflow, Status: run.StatusInProgress}
 
 	r, w, err := os.Pipe()
@@ -812,7 +812,7 @@ func TestPromptPushNextStageBangBangShips(t *testing.T) {
 	for _, answer := range []string{"!!", "!!!"} {
 		t.Run(answer, func(t *testing.T) {
 			var ran bool
-			next := &Command{
+			next := &command{
 				Name: "push",
 				Run: func(args []string, _, _ io.Writer) int {
 					ran = true
@@ -840,7 +840,7 @@ func TestPromptPushNextStageBangBangShips(t *testing.T) {
 				t.Fatalf("push prompt exit=%d", code)
 			}
 			if ran {
-				t.Fatalf("!! at push gate must not dispatch through Command.Run")
+				t.Fatalf("!! at push gate must not dispatch through command.Run")
 			}
 			if len(*pushCaptured) != 1 {
 				t.Fatalf("pushFromCascade dispatched %d times, want 1: %+v", len(*pushCaptured), *pushCaptured)
@@ -865,7 +865,7 @@ func TestPromptPushNextStageBangStageIsNoOp(t *testing.T) {
 	for _, input := range []string{"!test", "!"} {
 		t.Run(input, func(t *testing.T) {
 			var ran bool
-			next := &Command{
+			next := &command{
 				Name: "push",
 				Run: func(_ []string, _, _ io.Writer) int {
 					ran = true
@@ -904,7 +904,7 @@ func TestPromptPushNextStageBangStageIsNoOp(t *testing.T) {
 // TestPromptPushNextStageShowsBangBangLegend: the push prompt
 // legend mentions `!!` / `!!!` for sdlc workflows.
 func TestPromptPushNextStageShowsBangBangLegend(t *testing.T) {
-	next := &Command{Name: "push", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	next := &command{Name: "push", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	r, w, err := os.Pipe()
@@ -938,7 +938,7 @@ func TestPromptPushNextStageShowsBangBangLegend(t *testing.T) {
 // the recovery's exit code so the failure is visible.
 func TestCascadeFromGateHeadlessRecoveryFailedStops(t *testing.T) {
 	stubOpenSdlcStage(t, nil)
-	deferred := &PushDeferredError{Recovery: "hook-failure", Project: "tele", Run: "fix-it"}
+	deferred := &pushDeferredError{Recovery: "hook-failure", Project: "tele", Run: "fix-it"}
 	// Recovery exited 1 — the agent could not fix it.
 	pushCaptured := stubPushFromCascadeSeq(t, []pushOutcome{{exit: 1, deferred: deferred}})
 	_, md := seedCascadeEntryRun(t, run.StatusInProgress)
@@ -971,7 +971,7 @@ func TestCascadeFromGateHeadlessCleanRecoveryRetriesAndShips(t *testing.T) {
 	for _, recovery := range []string{"rebase-conflict", "hook-failure"} {
 		t.Run(recovery, func(t *testing.T) {
 			openCaptured := stubOpenSdlcStage(t, nil)
-			deferred := &PushDeferredError{Recovery: recovery, Project: "tele", Run: "fix-it"}
+			deferred := &pushDeferredError{Recovery: recovery, Project: "tele", Run: "fix-it"}
 			// First push defers to a clean (exit 0) recovery; the
 			// retry passes the gate and ships.
 			pushCaptured := stubPushFromCascadeSeq(t, []pushOutcome{
@@ -1037,7 +1037,7 @@ func TestCascadeFromGateHeadlessCleanRecoveryRetriesAndShips(t *testing.T) {
 // "— stopped".
 func TestCascadeFromGateHeadlessRetryRedefersStopsAtBound(t *testing.T) {
 	stubOpenSdlcStage(t, nil)
-	deferred := &PushDeferredError{Recovery: "rebase-conflict", Project: "tele", Run: "fix-it"}
+	deferred := &pushDeferredError{Recovery: "rebase-conflict", Project: "tele", Run: "fix-it"}
 	// Both the original push and the retry defer to a clean recovery —
 	// the stub fails the test if the cascade calls push a third time.
 	pushCaptured := stubPushFromCascadeSeq(t, []pushOutcome{

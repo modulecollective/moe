@@ -13,8 +13,8 @@ import (
 	"github.com/modulecollective/moe/internal/runopen"
 )
 
-func registerRunAdvance(g *CommandGroup) {
-	g.Register(&Command{Name: "advance", Summary: "mark an exact ready stage advanced without launching its successor",
+func registerRunAdvance(g *commandGroup) {
+	g.Register(&command{Name: "advance", Summary: "mark an exact ready stage advanced without launching its successor",
 		Shared: []sharedOperation{sharedMutation("", "Advance this exact ready and authored stage. Starts nothing.",
 			properties{"project": textProperty, "run": textProperty, "stage": textProperty}, []string{"project", "run", "stage"},
 			func(q canvasReadRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
@@ -53,7 +53,7 @@ func advanceRunOperation(root string, q canvasReadRequest, origin *actionorigin.
 		if !ok || !slices.Contains(ui.Stages, q.Stage) {
 			return "", refusal.Mark(fmt.Errorf("%w: %s has no markable stage %s", runopen.ErrNotAdvanceable, md.Workflow, q.Stage))
 		}
-		wf, err := LookupWorkflow(md.Workflow)
+		wf, err := lookupWorkflow(md.Workflow)
 		if err != nil {
 			return "", err
 		}

@@ -12,14 +12,14 @@ import (
 func init() {
 	// Chains are gone, but closed chain runs stay on disk and must still
 	// load, list and render. No stages, so nothing can open a session.
-	w := NewWorkflow(dash.ChainWorkflow)
+	w := newWorkflow(dash.ChainWorkflow)
 	w.RegisterDoc("chain")
-	RegisterWorkflow(w)
+	registerWorkflow(w)
 	// The pulse is retired the same way: the docket chooses what starts.
 	// Closed pulse runs keep loading and rendering.
-	p := NewWorkflow(dash.PulseWorkflow)
+	p := newWorkflow(dash.PulseWorkflow)
 	p.RegisterDoc("pulse")
-	RegisterWorkflow(p)
+	registerWorkflow(p)
 }
 
 // rideRun rides one parked run headlessly from its next pending stage to
@@ -60,7 +60,7 @@ func rideRunTo(root, projectID, runID string, mode rideMode, destination string,
 		moePrintf(stderr, "ride: %s/%s is a %s run — not rideable\n", projectID, runID, md.Workflow)
 		return 1
 	}
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		moePrintf(stderr, "ride: %v\n", err)
 		return 1
@@ -70,7 +70,7 @@ func rideRunTo(root, projectID, runID string, mode rideMode, destination string,
 		moePrintf(stderr, "ride: next stage: %v\n", err)
 		return 1
 	}
-	if kind != NextKindStage || next == "" {
+	if kind != nextKindStage || next == "" {
 		// Nothing pending. A parked run is never auto-closed.
 		return 0
 	}

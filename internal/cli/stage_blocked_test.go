@@ -27,7 +27,7 @@ func checkProgress(t *testing.T, root string, wf *Workflow, md *run.Metadata, st
 	if err != nil {
 		t.Fatal(err)
 	}
-	var previous WorkflowProgress
+	var previous workflowProgress
 	for i, index := range []*run.JournalIndex{nil, idx} {
 		p, err := wf.ProgressWithIndex(root, md, index)
 		if err != nil || p.Stage != stage || (len(p.GateProblems) > 0) != blocked {
@@ -46,13 +46,13 @@ func checkProgress(t *testing.T, root string, wf *Workflow, md *run.Metadata, st
 
 func TestWorkflowProgressAuthoredGate(t *testing.T) {
 	root := newTestBureaucracy(t)
-	wf := NewWorkflow("progress-test")
+	wf := newWorkflow("progress-test")
 	wf.RegisterStage("plan")
 	wf.RegisterStage("make", "plan")
 	ready := false
 	calls := 0
 	wf.RegisterStageGate("plan", func(string, *run.Metadata) (bool, error) { calls++; return ready, nil })
-	RegisterWorkflow(wf)
+	registerWorkflow(wf)
 	t.Cleanup(func() { delete(workflows, wf.Name) })
 	md := trailerstest.SeedRun(t, root, "p", "r", wf.Name, run.StatusInProgress)
 	checkProgress(t, root, wf, md, "plan", false) // absent or imported gates cannot count without work
@@ -92,7 +92,7 @@ func TestWorkflowProgressRealGates(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			root := newTestBureaucracy(t)
 			md := trailerstest.SeedRun(t, root, "p", "r", "sdlc", run.StatusInProgress)
-			wf, _ := LookupWorkflow("sdlc")
+			wf, _ := lookupWorkflow("sdlc")
 			at := time.Now().Add(-time.Hour)
 			for i, s := range wf.Stages() {
 				if s == stage {
@@ -119,7 +119,7 @@ func TestWorkflowProgressRealGates(t *testing.T) {
 			checkProgress(t, root, wf, md, stage, false)
 			trailerstest.CommitWorkTurnAt(t, root, "p", "r", "sdlc", stage, at.Add(10*time.Minute))
 			checkProgress(t, root, wf, md, stage, true)
-			snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
+			snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{})
 			if err != nil || !rowFor(t, snap, "p/r").StageBlocked {
 				t.Fatalf("real %s gate not carried through gather: %v", stage, err)
 			}
@@ -134,7 +134,7 @@ func TestWorkflowProgressRealGates(t *testing.T) {
 }
 
 func TestStageBlockedPresentation(t *testing.T) {
-	base := RunObservation{Status: run.StatusInProgress, Progress: WorkflowProgress{Stage: "design", GateProblems: []string{"gate not satisfied"}}}
+	base := runObservation{Status: run.StatusInProgress, Progress: workflowProgress{Stage: "design", GateProblems: []string{"gate not satisfied"}}}
 	if !base.StageBlocked() {
 		t.Fatal("parked gate hidden")
 	}
@@ -181,7 +181,7 @@ func TestStageBlockedBoardAndWeb(t *testing.T) {
 	// Existing input hints and controls coexist; reads must mint nothing.
 	addOn(t, root, "moe", md.ID, "Please investigate")
 	before := gittest.HeadSHA(t, root)
-	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
+	snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestStageBlockedReadError(t *testing.T) {
 	if err := os.Mkdir(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := GatherDashSnapshot(root, time.Now(), DashFilter{}); err == nil {
+	if _, err := gatherDashSnapshot(root, time.Now(), dashFilter{}); err == nil {
 		t.Fatal("gate read error swallowed by gather")
 	}
 	if _, err := serveRunStatuses(root, ""); err == nil {
@@ -315,7 +315,7 @@ func TestStageBlockedIgnoresSessionCanvas(t *testing.T) {
 	gittest.Run(t, root, "worktree", "add", "-b", "session/moe/change-auth/design", tree)
 	// A retained session's in-progress edits are not the authored result.
 	writeReadyDesign(t, tree, md)
-	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
+	snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestStageBlockedMalformedGate(t *testing.T) {
 		gittest.WriteFile(t, filepath.Join(root, run.ContentPath(md.Project, md.ID, "design")), body)
 		gittest.Run(t, root, "add", "-A")
 		trailerstest.CommitWorkTurnAt(t, root, md.Project, md.ID, md.Workflow, "design", time.Now())
-		snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
+		snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{})
 		if err != nil || !rowFor(t, snap, "moe/change-auth").StageBlocked {
 			t.Fatalf("malformed gate: %v", err)
 		}

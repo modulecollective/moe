@@ -190,12 +190,12 @@ func stageDone(root string, wf *Workflow, md *run.Metadata, stage string, idx *r
 // Without it a blocked design or an unstamped build would ride again every
 // tick.
 func gateParkHold(sc *boardScan, md *run.Metadata) string {
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return ""
 	}
 	prog, err := wf.ProgressWithIndex(sc.root, md, sc.idx)
-	if err != nil || prog.Kind != NextKindStage || len(prog.GateProblems) == 0 {
+	if err != nil || prog.Kind != nextKindStage || len(prog.GateProblems) == 0 {
 		return ""
 	}
 	turn, err := workTurnTime(sc.root, md.Project, md.ID, prog.Stage, sc.idx)

@@ -38,7 +38,7 @@ func firstStageCanvas(root string) func(*run.Metadata) (string, error) {
 		if md.Workflow != sdlcWorkflow {
 			return "", refusal.Mark(fmt.Errorf("%w: %s is a %s run", runopen.ErrNotCapture, key, md.Workflow))
 		}
-		wf, err := LookupWorkflow(md.Workflow)
+		wf, err := lookupWorkflow(md.Workflow)
 		if err != nil {
 			return "", err
 		}
@@ -47,7 +47,7 @@ func firstStageCanvas(root string) func(*run.Metadata) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if kind != NextKindStage || next != first {
+		if kind != nextKindStage || next != first {
 			return "", refusal.Mark(fmt.Errorf("%w: %s is past %s; steer it with a note", runopen.ErrNotCapture, key, first))
 		}
 		return first, nil

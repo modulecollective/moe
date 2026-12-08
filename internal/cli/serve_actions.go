@@ -7,7 +7,7 @@ import (
 )
 
 // serveWorkflowDecl is the declaration a workflow makes at init() time
-// — next to its RegisterGroup call, mirroring registerCascadeDispatcher
+// — next to its registerGroup call, mirroring registerCascadeDispatcher
 // — about how `moe serve` should front its runs. Declaring nothing
 // keeps today's read-only per-run page; the decl is the opt-in.
 //
@@ -22,7 +22,7 @@ var serveWorkflowDecls = map[string]serveWorkflowDecl{}
 
 // registerServeWorkflow records a workflow's serve declaration. Called
 // from the workflow's init(); panics on duplicates — same fail-loud
-// contract as RegisterWorkflow.
+// contract as registerWorkflow.
 func registerServeWorkflow(workflow string, decl serveWorkflowDecl) {
 	if _, dup := serveWorkflowDecls[workflow]; dup {
 		panic("cli: duplicate serve declaration for workflow " + workflow)
@@ -41,11 +41,11 @@ func lookupServeWorkflowUI(workflow string) (serve.WorkflowUI, bool) {
 	if !ok {
 		return serve.WorkflowUI{}, false
 	}
-	wf, err := LookupWorkflow(workflow)
+	wf, err := lookupWorkflow(workflow)
 	if err != nil {
 		return serve.WorkflowUI{}, false
 	}
-	g, err := LookupGroup(workflow)
+	g, err := lookupGroup(workflow)
 	if err != nil {
 		return serve.WorkflowUI{}, false
 	}

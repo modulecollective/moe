@@ -76,7 +76,7 @@ func commitReviewTurns(t *testing.T, root string, md *run.Metadata, n int) {
 
 func runReviewGate(t *testing.T, md *run.Metadata) ([]cascadeStepResult, int, string) {
 	t.Helper()
-	wf, err := LookupWorkflow("sdlc")
+	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +466,7 @@ func TestUnspentReviewAsksNothing(t *testing.T) {
 		seedLiveReviewRun(t, root, md)
 		commitReviewCanvas(t, root, md, reviewCanvasWithReason(reviewReasonJSON))
 		stubHeadlessKickback(t, 0, nil)
-		wf, _ := LookupWorkflow("sdlc")
+		wf, _ := lookupWorkflow("sdlc")
 		var stdout, stderr bytes.Buffer
 		if _, parked, _ := cascadeStageGate(wf, cascadeDispatchers["sdlc"], md, "review", false, &stdout, &stderr); !parked {
 			t.Fatalf("parked=false, want a park to prompt; stderr=%q", stderr.String())
@@ -501,7 +501,7 @@ func TestCascadeFromGateSpentReviewAsks(t *testing.T) {
 	if len(open) != 1 || open[0].AskedBy != "tele/fix-it" || open[0].Question != want {
 		t.Fatalf("open pings = %+v, want question %q; stderr=%q", open, want, stderr.String())
 	}
-	snap, err := GatherDashSnapshot(root, time.Now(), DashFilter{})
+	snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{})
 	if err != nil || snap.Questions["tele/fix-it"] != want {
 		t.Fatalf("dash questions = %v, err=%v, want %q", snap.Questions, err, want)
 	}

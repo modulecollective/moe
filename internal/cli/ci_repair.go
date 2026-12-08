@@ -326,7 +326,7 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 	gateStop := false
 	cleanStop := false
 	parkReason := ""
-	wf, _ := LookupWorkflow(md.Workflow)
+	wf, _ := lookupWorkflow(md.Workflow)
 	label := followUpLabel(p)
 	if clockQuota != nil {
 		previous := clockQuota.repairClaimed
@@ -471,7 +471,7 @@ func driveCIRepair(root string, md *run.Metadata, p ownedPRChecks, stdout, stder
 	code, err = pushFromCascade(md.Workflow, []string{"--pr", md.Project + "/" + md.ID}, pushRunOptions{
 		Headless: true, RepairPR: p.PR, RepairHead: p.Head,
 	}, stdout, stderr)
-	if recovery, ok := errors.AsType[*PushDeferredError](err); ok {
+	if recovery, ok := errors.AsType[*pushDeferredError](err); ok {
 		parkReason = recovery.recoveryPark
 	}
 	if err != nil {

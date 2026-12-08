@@ -20,7 +20,7 @@ func checkChoreWorkflow(name string) error {
 	if strings.TrimSpace(name) == "" {
 		name = chore.DefaultWorkflow
 	}
-	wf, err := LookupWorkflow(strings.TrimSpace(name))
+	wf, err := lookupWorkflow(strings.TrimSpace(name))
 	if err != nil {
 		return refusal.Mark(&chore.InvalidError{Err: err})
 	}

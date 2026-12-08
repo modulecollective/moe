@@ -163,7 +163,7 @@ func TestPendingNoteIsNotAnAdvanceMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		t.Fatal(err)
 	}

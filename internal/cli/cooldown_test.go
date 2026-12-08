@@ -235,7 +235,7 @@ func TestStageCooldownRechecksChangedSelection(t *testing.T) {
 
 func TestNoCooldownFlagIsInvocationScoped(t *testing.T) {
 	const cmd = "__test_cooldown"
-	Register(&Command{Name: cmd, Run: func(args []string, _, _ io.Writer) int {
+	register(&command{Name: cmd, Run: func(args []string, _, _ io.Writer) int {
 		if len(args) != 1 || args[0] != "arg" {
 			t.Fatalf("args %v", args)
 		}

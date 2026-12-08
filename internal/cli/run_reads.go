@@ -9,7 +9,7 @@ import (
 	"github.com/modulecollective/moe/internal/conversation"
 )
 
-func registerRunReads(g *CommandGroup) {
+func registerRunReads(g *commandGroup) {
 	state := scopedRead("read_state", "Read current project, run, control and question status. Page the results.",
 		properties{"project": textProperty, "offset": offsetProperty, "limit": limitProperty(100)}, []string{"offset", "limit"},
 		func(ctx context.Context, root string, scope conversation.ReadScope, q stateRequest) (any, error) {
@@ -22,13 +22,13 @@ func registerRunReads(g *CommandGroup) {
 				Conversation conversation.CoordinatorStatus `json:"conversation"`
 			}{state, scope.Status()}, nil
 		})
-	g.Register(&Command{Name: "state", Summary: "read current projects, runs, controls and questions",
+	g.Register(&command{Name: "state", Summary: "read current projects, runs, controls and questions",
 		Shared: []sharedOperation{state}, Run: jsonReadCommand("run state", func(fs *flag.FlagSet, q *stateRequest) {
 			fs.StringVar(&q.Project, "project", "", "registered project ID")
 			fs.IntVar(&q.Offset, "offset", 0, "first row")
 			fs.IntVar(&q.Limit, "limit", 20, "maximum rows (1..100)")
 		}, conversationReadState)})
-	g.Register(&Command{Name: "context", Summary: "read a project's guidance or source by path",
+	g.Register(&command{Name: "context", Summary: "read a project's guidance or source by path",
 		Shared: []sharedOperation{sharedRead("read_context", "Read project guidance, intents, canvases, knowledge or source. Paths are relative to the chosen area. Files return original UTF-8 byte chunks.",
 			properties{"project": textProperty, "area": enumProperty("bureaucracy", "source"), "path": textProperty, "offset": offsetProperty, "limit": limitProperty(65536)},
 			[]string{"project", "area", "path", "offset", "limit"}, conversationReadContext)},
@@ -39,7 +39,7 @@ func registerRunReads(g *CommandGroup) {
 			fs.Int64Var(&q.Offset, "offset", 0, "UTF-8 byte offset")
 			fs.IntVar(&q.Limit, "limit", 65536, "maximum bytes (1..65536)")
 		}, conversationReadContext)})
-	g.Register(&Command{Name: "journal", Summary: "page original journal entries",
+	g.Register(&command{Name: "journal", Summary: "page original journal entries",
 		Shared: []sharedOperation{sharedRead("read_journal", "Read original journal entries by project and exact run. Follow the before commit cursor for older entries.",
 			properties{"project": textProperty, "run": textProperty, "before": textProperty, "limit": limitProperty(20)}, []string{"limit"}, conversationReadJournal)},
 		Run: jsonReadCommand("run journal", func(fs *flag.FlagSet, q *journalRequest) {

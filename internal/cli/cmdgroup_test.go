@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-// Mirror image of TestWorkflowNoArgsPrintsUsage — CommandGroup is the
+// Mirror image of TestWorkflowNoArgsPrintsUsage — commandGroup is the
 // dispatch shape extracted from Workflow, so the dispatcher contract is
 // pinned the same way.
 
 func TestCommandGroupNoArgsPrintsUsage(t *testing.T) {
-	g := NewCommandGroup("g", "test group")
-	g.Register(&Command{Name: "alpha", Summary: "A", Run: nopRun})
-	g.Register(&Command{Name: "beta", Summary: "B", Run: nopRun})
+	g := newCommandGroup("g", "test group")
+	g.Register(&command{Name: "alpha", Summary: "A", Run: nopRun})
+	g.Register(&command{Name: "beta", Summary: "B", Run: nopRun})
 
 	var out, errb bytes.Buffer
 	code := g.Command().Run(nil, &out, &errb)
@@ -36,8 +36,8 @@ func TestCommandGroupNoArgsPrintsUsage(t *testing.T) {
 }
 
 func TestCommandGroupHelpFlags(t *testing.T) {
-	g := NewCommandGroup("g", "test group")
-	g.Register(&Command{Name: "alpha", Summary: "A", Run: nopRun})
+	g := newCommandGroup("g", "test group")
+	g.Register(&command{Name: "alpha", Summary: "A", Run: nopRun})
 
 	for _, arg := range []string{"-h", "--help", "help"} {
 		var out, errb bytes.Buffer
@@ -52,8 +52,8 @@ func TestCommandGroupHelpFlags(t *testing.T) {
 }
 
 func TestCommandGroupUnknownSubcommand(t *testing.T) {
-	g := NewCommandGroup("g", "test group")
-	g.Register(&Command{Name: "alpha", Summary: "A", Run: nopRun})
+	g := newCommandGroup("g", "test group")
+	g.Register(&command{Name: "alpha", Summary: "A", Run: nopRun})
 
 	var out, errb bytes.Buffer
 	code := g.Command().Run([]string{"bogus"}, &out, &errb)
@@ -66,9 +66,9 @@ func TestCommandGroupUnknownSubcommand(t *testing.T) {
 }
 
 func TestCommandGroupRoutesArgsToSubcommand(t *testing.T) {
-	g := NewCommandGroup("g", "test group")
+	g := newCommandGroup("g", "test group")
 	var gotArgs []string
-	g.Register(&Command{
+	g.Register(&command{
 		Name:    "alpha",
 		Summary: "A",
 		Run: func(args []string, stdout, stderr io.Writer) int {
@@ -94,22 +94,22 @@ func TestCommandGroupRoutesArgsToSubcommand(t *testing.T) {
 }
 
 func TestCommandGroupRegisterPanicsOnDuplicate(t *testing.T) {
-	g := NewCommandGroup("g", "test group")
-	g.Register(&Command{Name: "alpha", Summary: "A", Run: nopRun})
+	g := newCommandGroup("g", "test group")
+	g.Register(&command{Name: "alpha", Summary: "A", Run: nopRun})
 	defer func() {
 		if recover() == nil {
 			t.Fatal("expected panic on duplicate subcommand registration")
 		}
 	}()
-	g.Register(&Command{Name: "alpha", Summary: "A2", Run: nopRun})
+	g.Register(&command{Name: "alpha", Summary: "A2", Run: nopRun})
 }
 
 // Hidden subcommands stay reachable by exact name but drop out of the
-// usage listing. Mirrors the same rule on Command at the top level.
+// usage listing. Mirrors the same rule on command at the top level.
 func TestCommandGroupHidesHiddenFromUsage(t *testing.T) {
-	g := NewCommandGroup("g", "test group")
-	g.Register(&Command{Name: "alpha", Summary: "A", Run: nopRun})
-	g.Register(&Command{Name: "secret", Summary: "S", Run: nopRun, Hidden: true})
+	g := newCommandGroup("g", "test group")
+	g.Register(&command{Name: "alpha", Summary: "A", Run: nopRun})
+	g.Register(&command{Name: "secret", Summary: "S", Run: nopRun, Hidden: true})
 
 	var out, errb bytes.Buffer
 	code := g.Command().Run(nil, &out, &errb)
@@ -134,11 +134,11 @@ func TestCommandGroupHidesHiddenFromUsage(t *testing.T) {
 // is the contract that keeps `moe help` from drifting when verbs are
 // added to a group.
 func TestCommandGroupComposedSummary(t *testing.T) {
-	g := NewCommandGroup("g", "test group")
-	g.Register(&Command{Name: "gamma", Summary: "C", Run: nopRun})
-	g.Register(&Command{Name: "alpha", Summary: "A", Run: nopRun})
-	g.Register(&Command{Name: "secret", Summary: "S", Run: nopRun, Hidden: true})
-	g.Register(&Command{Name: "beta", Summary: "B", Run: nopRun})
+	g := newCommandGroup("g", "test group")
+	g.Register(&command{Name: "gamma", Summary: "C", Run: nopRun})
+	g.Register(&command{Name: "alpha", Summary: "A", Run: nopRun})
+	g.Register(&command{Name: "secret", Summary: "S", Run: nopRun, Hidden: true})
+	g.Register(&command{Name: "beta", Summary: "B", Run: nopRun})
 
 	got := g.Command().Summary
 	want := "test group: gamma, alpha, beta"
@@ -150,9 +150,9 @@ func TestCommandGroupComposedSummary(t *testing.T) {
 // printUsage lists subcommands in registration order, matching the
 // composed summary — not alphabetically.
 func TestCommandGroupUsagePreservesRegistrationOrder(t *testing.T) {
-	g := NewCommandGroup("g", "test group")
-	g.Register(&Command{Name: "gamma", Summary: "C", Run: nopRun})
-	g.Register(&Command{Name: "alpha", Summary: "A", Run: nopRun})
+	g := newCommandGroup("g", "test group")
+	g.Register(&command{Name: "gamma", Summary: "C", Run: nopRun})
+	g.Register(&command{Name: "alpha", Summary: "A", Run: nopRun})
 
 	var out, errb bytes.Buffer
 	if code := g.Command().Run(nil, &out, &errb); code != 0 {
@@ -164,26 +164,26 @@ func TestCommandGroupUsagePreservesRegistrationOrder(t *testing.T) {
 	}
 }
 
-// A Register after RegisterGroup would dispatch fine but never show up
+// A Register after registerGroup would dispatch fine but never show up
 // in the composed `moe help` one-liner — exactly the drift this
 // machinery exists to prevent — so it panics.
 func TestCommandGroupRegisterAfterRegisterGroupPanics(t *testing.T) {
-	g := NewCommandGroup("__testseal", "test group")
-	g.Register(&Command{Name: "alpha", Summary: "A", Run: nopRun})
-	RegisterGroup(g)
+	g := newCommandGroup("__testseal", "test group")
+	g.Register(&command{Name: "alpha", Summary: "A", Run: nopRun})
+	registerGroup(g)
 	defer delete(groups, "__testseal")
 	defer delete(commands, "__testseal")
 	defer func() {
 		if recover() == nil {
-			t.Fatal("expected panic on Register after RegisterGroup")
+			t.Fatal("expected panic on Register after registerGroup")
 		}
 	}()
-	g.Register(&Command{Name: "late", Summary: "L", Run: nopRun})
+	g.Register(&command{Name: "late", Summary: "L", Run: nopRun})
 }
 
 func TestCommandGroupLookup(t *testing.T) {
-	g := NewCommandGroup("g", "test group")
-	alpha := &Command{Name: "alpha", Summary: "A", Run: nopRun}
+	g := newCommandGroup("g", "test group")
+	alpha := &command{Name: "alpha", Summary: "A", Run: nopRun}
 	g.Register(alpha)
 
 	if got := g.Lookup("alpha"); got != alpha {

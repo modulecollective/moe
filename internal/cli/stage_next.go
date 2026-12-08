@@ -87,7 +87,7 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 	if code := controlCheckpoint(root, md, "the next-stage decision", stderr); code != 0 {
 		return code
 	}
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
@@ -134,12 +134,12 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 			moePrintf(stderr, "%v\n", err)
 			return 1
 		}
-		if kind != NextKindStage || n == "" {
+		if kind != nextKindStage || n == "" {
 			return 0
 		}
 		stage = n
 	}
-	g, err := LookupGroup(md.Workflow)
+	g, err := lookupGroup(md.Workflow)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
@@ -233,11 +233,11 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 // no later than justFinished in wf.Stages()". A fan-in or fan-out would
 // need a richer answer; surface the design question if and when one
 // shows up.
-func backTargets(wf *Workflow, g *CommandGroup, justFinished string) []*Command {
+func backTargets(wf *Workflow, g *commandGroup, justFinished string) []*command {
 	if justFinished == "" {
 		return nil
 	}
-	var back []*Command
+	var back []*command
 	for _, s := range wf.Stages() {
 		if cmd := g.Lookup(s); cmd != nil {
 			back = append(back, cmd)
@@ -256,14 +256,14 @@ func backTargets(wf *Workflow, g *CommandGroup, justFinished string) []*Command 
 // for typos. Stage names with colliding first letters would break the
 // keying — none today, and the workflow registry test would catch a
 // future collision before it shipped.
-func dispatchBack(back []*Command, md *run.Metadata, stdout, stderr io.Writer) int {
+func dispatchBack(back []*command, md *run.Metadata, stdout, stderr io.Writer) int {
 	if len(back) == 0 {
 		return 0
 	}
 	if len(back) == 1 {
 		return back[0].Run([]string{md.Project + "/" + md.ID}, stdout, stderr)
 	}
-	keys := make(map[rune]*Command, len(back))
+	keys := make(map[rune]*command, len(back))
 	parts := make([]string, 0, len(back))
 	for _, cmd := range back {
 		r := rune(cmd.Name[0])
@@ -297,7 +297,7 @@ func dispatchBack(back []*Command, md *run.Metadata, stdout, stderr io.Writer) i
 // reads "back to <stage>" so muscle memory still parses the option
 // without typing it; multiple targets read "back to stage" — the
 // operator picks the specific stage at the sub-prompt after typing `b`.
-func backHint(back []*Command) string {
+func backHint(back []*command) string {
 	if len(back) == 1 {
 		return "back to " + back[0].Name
 	}
@@ -400,7 +400,7 @@ func renderPromptLegend(opts []promptOption) string {
 // a bare Ctrl-D (EOF with nothing typed) returns without dispatching.
 // "I'm leaving" must never be read as "yes, run the next stage." Text
 // typed before the EOF still counts as the answer.
-func promptStageNextStage(next *Command, back []*Command, scuttle *Command, root string, md *run.Metadata, hint string, stdout, stderr io.Writer) int {
+func promptStageNextStage(next *command, back []*command, scuttle *command, root string, md *run.Metadata, hint string, stdout, stderr io.Writer) int {
 	// Surface the just-finished stage's canvas above the prompt so the
 	// operator reads it before authorising the next stage. The pairing
 	// is the workflow's prereq edge — design → build, build → review. Same
@@ -409,7 +409,7 @@ func promptStageNextStage(next *Command, back []*Command, scuttle *Command, root
 	// Falls back to the hardcoded stage mapping below when the workflow
 	// registry isn't reachable (tests against a throwaway workflow).
 	priorCanvas := ""
-	if wf, err := LookupWorkflow(md.Workflow); err == nil {
+	if wf, err := lookupWorkflow(md.Workflow); err == nil {
 		if prereqs := wf.Prereqs(next.Name); len(prereqs) > 0 {
 			priorCanvas = prereqs[0]
 		}
@@ -549,7 +549,7 @@ func promptStageNextStage(next *Command, back []*Command, scuttle *Command, root
 // Caller responsibility: gate on stdinIsTerminal() before invoking
 // (promptNextStageOverride does, falling back to a back-pointing nudge
 // for non-TTY callers).
-func promptKickback(g *CommandGroup, scuttle *Command, root string, md *run.Metadata, blockedStage, canvas string, stdout, stderr io.Writer) int {
+func promptKickback(g *commandGroup, scuttle *command, root string, md *run.Metadata, blockedStage, canvas string, stdout, stderr io.Writer) int {
 	fmt.Fprint(stdout, canvas)
 	if !strings.HasSuffix(canvas, "\n") {
 		fmt.Fprintln(stdout)
@@ -675,7 +675,7 @@ func runKickbackSession(md *run.Metadata, document, blockedStage, canvas string,
 // the time the operator reads this preamble the push canvas (if any) may
 // be left over from a prior push attempt — stale relative to whatever
 // the operator's about to do. Review → build is the live story.
-func promptPushNextStage(next *Command, back []*Command, scuttle *Command, root string, md *run.Metadata, hint string, stdout, stderr io.Writer) int {
+func promptPushNextStage(next *command, back []*command, scuttle *command, root string, md *run.Metadata, hint string, stdout, stderr io.Writer) int {
 	body := ""
 	for _, stage := range []string{"review", "build"} {
 		if body = readPrintableCanvas(root, md, stage); body != "" {
@@ -734,7 +734,7 @@ func promptPushNextStage(next *Command, back []*Command, scuttle *Command, root 
 		return next.Run([]string{"--merge", md.Project + "/" + md.ID}, stdout, stderr)
 	case "!!", "!!!":
 		// `!!` at the push gate uses the typed cascade push path, not
-		// Command.Run. `!!!` once also rode a chain; it stays
+		// command.Run. `!!!` once also rode a chain; it stays
 		// a synonym so old muscle memory ships instead of declining.
 		// If the answer and Ctrl-C were both ready, honor the queued interrupt
 		// before leaving the decision prompt.
@@ -762,7 +762,7 @@ func promptPushNextStage(next *Command, back []*Command, scuttle *Command, root 
 		// is at or behind the current gate. Print a hint so the
 		// operator sees why nothing happened — then decline, same as
 		// any other typo at this prompt.
-		wf, werr := LookupWorkflow(md.Workflow)
+		wf, werr := lookupWorkflow(md.Workflow)
 		if werr == nil {
 			moePrintf(stderr,
 				"cascade: `%s` is at or behind the push gate; type `!!` (ship this run) or pick m/p/n/x/b. (stages: %s)\n",
@@ -840,7 +840,7 @@ func dispatchCascade(answer, startStage, root string, md *run.Metadata, stdout, 
 		oneStep = true
 	default:
 		destination = strings.TrimPrefix(answer, "!")
-		wf, err := LookupWorkflow(md.Workflow)
+		wf, err := lookupWorkflow(md.Workflow)
 		if err != nil {
 			moePrintf(stderr, "%v\n", err)
 			return 1
@@ -946,7 +946,7 @@ type cascadeResult struct {
 // after deterministic hooks and shipping.
 func cascadeFromGate(startStage, destination string, oneStep bool, md *run.Metadata, stdout, stderr io.Writer) (cascadeResult, int) {
 	var res cascadeResult
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return res, 1
@@ -1281,9 +1281,9 @@ func nominatedCloseFailure(md *run.Metadata, err error, stderr io.Writer) cascad
 // through the one typed push entry — no separate synthesis call. The push
 // goes through pushFromCascade (bypassing g.Lookup("push")) so the
 // deferred-to-recovery signal — when push's pre-push gate hands off to a
-// fresh code session — comes back as a typed *PushDeferredError. The
+// fresh code session — comes back as a typed *pushDeferredError. The
 // command-group indirection used by !<stage> cascades discards that error
-// to preserve the Command.Run contract; only this path needs it. Without
+// to preserve the command.Run contract; only this path needs it. Without
 // the typed channel, a recovery session that exits 0 would look identical
 // to a real ship and the cascade summary would claim "shipped" when
 // nothing was pushed.
@@ -1319,7 +1319,7 @@ func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer
 		// The push entry itself is the ship's control checkpoint, on the
 		// first attempt and on the retry after recovery alike.
 		ship, err := pushFromCascade(workflow, args, opts, stdout, stderr)
-		if deferred, ok := errors.AsType[*PushDeferredError](err); ok {
+		if deferred, ok := errors.AsType[*pushDeferredError](err); ok {
 			// Record the deferred step even when a retry will follow: a
 			// recover-then-ship reads honestly as two steps (`push
 			// deferred to recovery (…) · push ok`).
@@ -1518,7 +1518,7 @@ func renderCascadeSummary(runKey string, res cascadeResult) string {
 	return s
 }
 
-// deferredLabel turns the *PushDeferredError.Recovery tag into the
+// deferredLabel turns the *pushDeferredError.Recovery tag into the
 // human phrase the summary renders. "rebase-conflict" stays
 // "rebase conflict" (drop the dash); "hook-failure" reads as
 // "pre-push hook" — the only event that defers today, and the phrase
@@ -1563,7 +1563,7 @@ var cascadeDispatchers = map[string]cascadeDispatcher{}
 // the registry. Called from each workflow's init() so the chain-prompt
 // and cascade machinery can stay workflow-agnostic.
 // Panics on duplicate names — same fail-loud contract as
-// RegisterWorkflow.
+// registerWorkflow.
 func registerCascadeDispatcher(workflow string, d cascadeDispatcher) {
 	if _, dup := cascadeDispatchers[workflow]; dup {
 		panic("cli: duplicate cascade dispatcher for workflow " + workflow)

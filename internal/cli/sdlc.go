@@ -33,30 +33,30 @@ const sdlcWorkflow = "sdlc"
 const sdlcCloseSubject = "Close sdlc run %s/%s"
 
 func init() {
-	g := NewCommandGroup("sdlc", "sdlc workflow")
+	g := newCommandGroup("sdlc", "sdlc workflow")
 	newRun := newRunCommand("sdlc")
 	newRun.CLIOnly = false
 	newRun.Shared = []sharedOperation{openRunOperation, startRunOperation}
 	g.Register(newRun)
-	g.Register(&Command{Shared: []sharedOperation{sdlcEditOperation},
+	g.Register(&command{Shared: []sharedOperation{sdlcEditOperation},
 		Name:    "edit",
 		Summary: "edit an unstarted run's design canvas in $EDITOR",
 		Run:     runSDLCEdit,
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{Shared: []sharedOperation{singleStageOperation("design")},
+	g.Register(&command{Shared: []sharedOperation{singleStageOperation("design")},
 		Name:    "design",
 		Summary: "open an agent session on the run's design document",
 		Run:     runDesign,
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{Shared: []sharedOperation{singleStageOperation("build")},
+	g.Register(&command{Shared: []sharedOperation{singleStageOperation("build")},
 		Name:    "build",
 		Summary: "open an agent session on the run's build canvases — implement, verify and repair the change",
 		Run:     runBuild,
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{Shared: []sharedOperation{singleStageOperation("review")},
+	g.Register(&command{Shared: []sharedOperation{singleStageOperation("review")},
 		Name:    "review",
 		Summary: "open an agent session on the run's review document — judge the built and verified work",
 		Run:     runReview,
@@ -66,34 +66,34 @@ func init() {
 	push.CLIOnly = false
 	push.Shared = []sharedOperation{singleStageOperation("push")}
 	g.Register(push)
-	g.Register(&Command{CLIOnly: true,
+	g.Register(&command{CLIOnly: true,
 		Name:    "shell",
 		Summary: "open a shell in the run's working tree",
 		Run:     runShell,
 		argKind: argProjectRun,
 	})
 	g.Register(closeCommand("sdlc", sdlcCloseSubject, releaseWorkspaceCleanup))
-	g.Register(&Command{Shared: []sharedOperation{canvasReadOperation("sdlc", "")},
+	g.Register(&command{Shared: []sharedOperation{canvasReadOperation("sdlc", "")},
 		Name:    "cat",
 		Summary: "dump a stage canvas to stdout (sdlc cat <project>/<run> <stage>)",
 		Run:     runCat("sdlc", ""),
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{Shared: []sharedOperation{logReadOperation("sdlc", "")},
+	g.Register(&command{Shared: []sharedOperation{logReadOperation("sdlc", "")},
 		Name:    "log",
 		Summary: "render a stage's agent transcript (sdlc log <project>/<run> <stage>)",
 		Run:     runLog("sdlc", ""),
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{Shared: []sharedOperation{reopenSDLCOperation},
+	g.Register(&command{Shared: []sharedOperation{reopenSDLCOperation},
 		Name:    "reopen",
 		Summary: "open a fresh sdlc run seeded with the design canvas of a terminal prior run",
 		Run:     runSDLCReopen,
 		argKind: argProjectRun,
 	})
-	RegisterGroup(g)
+	registerGroup(g)
 
-	w := NewWorkflow("sdlc")
+	w := newWorkflow("sdlc")
 	w.RegisterStage("design")
 	w.RegisterStage("build", "design")
 	w.RegisterStage("review", "build")
@@ -105,8 +105,8 @@ func init() {
 	// when one exists, so an active run started under the old ladder
 	// carries its evidence into its first build turn.
 	w.RegisterStageFiles("build",
-		CanvasFile{Name: "code.md", Skeleton: buildCodeSkeleton, LegacyDoc: "code"},
-		CanvasFile{Name: "test.md", Skeleton: buildTestSkeleton, LegacyDoc: "test"},
+		canvasFile{Name: "code.md", Skeleton: buildCodeSkeleton, LegacyDoc: "code"},
+		canvasFile{Name: "test.md", Skeleton: buildTestSkeleton, LegacyDoc: "test"},
 	)
 	// Build writes the run's code, so its page carries the Diff tab; push
 	// ships it, so a merged run's push page carries a Diff of what shipped.
@@ -123,7 +123,7 @@ func init() {
 	w.RegisterDoc(dash.IdeaDocID)
 	w.RetireStage("code", "build")
 	w.RetireStage("test", "build")
-	RegisterWorkflow(w)
+	registerWorkflow(w)
 
 	// A web advance marker on push would complete the ladder without shipping.
 	registerServeWorkflow("sdlc", serveWorkflowDecl{
@@ -350,7 +350,7 @@ func restoreSDLCRunField(root, rel string, prev []byte, index string, cause erro
 }
 
 // openSdlcDesign is the Go-level seam behind `moe sdlc design`. The
-// typed `Command.Run` parses args and hands to this helper; the chain
+// typed `command.Run` parses args and hands to this helper; the chain
 // prompt's cascade driver reaches it directly via openSdlcStage. The
 // contract is identical either way: resolveSDLCRunSlug guards the run
 // (with the promoted/reopened descendant fallback baked in), then

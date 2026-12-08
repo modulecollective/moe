@@ -44,7 +44,7 @@ func TestCommandCatalogClassifiesPublicLeaves(t *testing.T) {
 
 func TestCommandCatalogDrivesMCPListAndCalls(t *testing.T) {
 	root := conversationContextFixture(t)
-	Register(&Command{Name: "catalog-probe", Summary: "test registration", Run: func([]string, io.Writer, io.Writer) int { return 0 },
+	register(&command{Name: "catalog-probe", Summary: "test registration", Run: func([]string, io.Writer, io.Writer) int { return 0 },
 		Shared: []sharedOperation{sharedRead("", "Emit the test marker.", properties{}, nil, func(context.Context, string, struct{}) (string, error) {
 			return "registration marker", nil
 		})},

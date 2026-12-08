@@ -24,7 +24,7 @@ import (
 )
 
 func init() {
-	Register(&Command{CLIOnly: true,
+	register(&command{CLIOnly: true,
 		Name:    "serve",
 		Summary: "run the moe server",
 		Run:     runServe,
@@ -151,7 +151,7 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 		// side. It only ticks on an armed serve — see Options.Dynamic.
 		Heartbeat: newHeartbeatGate(root),
 		GatherDash: func() ([]dash.Row, int, int, error) {
-			snap, err := GatherDashSnapshot(root, time.Now().UTC(), DashFilter{})
+			snap, err := gatherDashSnapshot(root, time.Now().UTC(), dashFilter{})
 			if err != nil {
 				return nil, 0, 0, err
 			}
@@ -191,7 +191,7 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 			if err != nil {
 				return ""
 			}
-			wf, err := LookupWorkflow(md.Workflow)
+			wf, err := lookupWorkflow(md.Workflow)
 			if err != nil {
 				return ""
 			}
@@ -202,7 +202,7 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 			if err != nil {
 				return ""
 			}
-			wf, err := LookupWorkflow(md.Workflow)
+			wf, err := lookupWorkflow(md.Workflow)
 			if err != nil {
 				return ""
 			}
@@ -227,7 +227,7 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 			return docsForRun(root, md), nil
 		},
 		GatherRunRow: func(project, runID string) (dash.Row, bool, error) {
-			return GatherRunRow(root, project, runID, time.Now().UTC())
+			return gatherRunRow(root, project, runID, time.Now().UTC())
 		},
 		RunControl: func(project, runID string) (serve.RunControlView, bool, error) {
 			return serveRunControl(root, project, runID)
@@ -301,7 +301,7 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 		// declaration. Both the advance chip and the advance route ask,
 		// so the web can't offer a mark the ladder would ignore.
 		CheckStageGate: func(md *run.Metadata, stage string) (bool, error) {
-			wf, err := LookupWorkflow(md.Workflow)
+			wf, err := lookupWorkflow(md.Workflow)
 			if err != nil {
 				return false, err
 			}

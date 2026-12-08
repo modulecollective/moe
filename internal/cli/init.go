@@ -13,7 +13,7 @@ import (
 )
 
 func init() {
-	Register(&Command{CLIOnly: true,
+	register(&command{CLIOnly: true,
 		Name:    "init",
 		Summary: "scaffold a new bureaucracy repo",
 		Run:     runInit,

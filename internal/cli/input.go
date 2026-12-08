@@ -32,8 +32,8 @@ import (
 )
 
 func init() {
-	g := NewCommandGroup("input", "prose the operator and a run's agents exchange")
-	g.Register(&Command{
+	g := newCommandGroup("input", "prose the operator and a run's agents exchange")
+	g.Register(&command{
 		Name:    "add",
 		Summary: "give a run input for its next agent turn; answers it when it is waiting for input",
 		Run:     runInputAdd,
@@ -43,25 +43,25 @@ func init() {
 			"code:<path> or base:<path> for the file as a whole.")},
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{
+	g.Register(&command{
 		Name:    "send",
 		Summary: "send a run's saved canvas comments to its agent",
 		Run:     runInputSend,
 		Shared:  []sharedOperation{sendCommentsOperation},
 		argKind: argProjectRun,
 	})
-	g.Register(&Command{
+	g.Register(&command{
 		Name:    "wait",
 		Summary: "block until a run has operator input for a live session, then hand it over (hook)",
 		Run:     runInputWait,
 		Hidden:  true,
 	})
-	g.Register(&Command{Shared: []sharedOperation{inputListOperation},
+	g.Register(&command{Shared: []sharedOperation{inputListOperation},
 		Name:    "list",
 		Summary: "show runs waiting for input, then unread input, oldest first",
 		Run:     runInputList,
 	})
-	RegisterGroup(g)
+	registerGroup(g)
 }
 
 func runInputAdd(args []string, stdout, stderr io.Writer) int {

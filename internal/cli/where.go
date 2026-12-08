@@ -3,7 +3,7 @@ package cli
 import "io"
 
 func init() {
-	Register(&Command{CLIOnly: true,
+	register(&command{CLIOnly: true,
 		Name:    "where",
 		Summary: "print resolved bureaucracy path",
 		Run:     runWhere,

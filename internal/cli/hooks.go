@@ -190,7 +190,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // prompt and returns to the cascade's push retry loop instead — see
 // openCodeRecoverySession. Built-ins with richer semantics (the rebase check) keep
 // their own kickoff — see openCodeSessionForRebaseConflict. The second return
-// is a *PushDeferredError marking the deferral so the cascade renders
+// is a *pushDeferredError marking the deferral so the cascade renders
 // "deferred to recovery" instead of mistaking the recovery's clean exit for a
 // successful ship.
 //
@@ -220,7 +220,7 @@ func openCodeRecoverySession(md *run.Metadata, recovery string, headless bool, k
 		moePrintf(stderr, "       opening a fresh build session for %s; the chain prompt will offer push next\n", recovery)
 	}
 	code, park := openRecoveryStageSession(md, "build", "push", headless, kickoff, stdout, stderr)
-	return code, &PushDeferredError{
+	return code, &pushDeferredError{
 		Recovery:     recovery,
 		Project:      md.Project,
 		Run:          md.ID,
@@ -244,7 +244,7 @@ func openCodeRecoverySession(md *run.Metadata, recovery string, headless bool, k
 //   - headless runs one recovery turn and returns to the cascade.
 //     Interactive recovery keeps the post-turn chain prompt.
 //
-// Push recovery wraps this with its *PushDeferredError contract; the
+// Push recovery wraps this with its *pushDeferredError contract; the
 // kickback path returns the exit code in either mode. Keeping
 // the deferred-error bookkeeping in openCodeRecoverySession rather than
 // here is deliberate: a kickback is not a push deferral, so it should
@@ -293,7 +293,7 @@ func openRecoveryStageSession(md *run.Metadata, document, override string, headl
 // requireStageReady returns a park reason when the stage's gate refuses
 // advancement. Read errors stop the caller without establishing a verdict.
 func requireStageReady(root string, md *run.Metadata, stage string, stderr io.Writer) (int, string) {
-	wf, err := LookupWorkflow(md.Workflow)
+	wf, err := lookupWorkflow(md.Workflow)
 	if err != nil {
 		return 0, ""
 	}

@@ -98,7 +98,7 @@ func TestDesignEntrySeedsPreservesAndResets(t *testing.T) {
 			if !strings.Contains(string(body), "Unresolved: the service contract") {
 				t.Fatalf("blocked reasoning not reachable: %s", body)
 			}
-			wf, _ := LookupWorkflow("sdlc")
+			wf, _ := lookupWorkflow("sdlc")
 			if ok, err := wf.CheckStageGate(root, md, "design"); err != nil || ok {
 				t.Fatalf("blocked gate=(%v,%v)", ok, err)
 			}

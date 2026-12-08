@@ -32,7 +32,7 @@ import (
 // downstream validation; see pickLatestRun.
 const latestRunSentinel = "@latest"
 
-// runCat returns the typed Command.Run for `moe <workflow> cat`.
+// runCat returns the typed command.Run for `moe <workflow> cat`.
 // defaultStage, when non-empty, is the stage used when the operator
 // omits a stage argument — picked up automatically by single-stage
 // workflows (intent, chat). Pass "" to force the operator
@@ -134,7 +134,7 @@ func locateCanvas(root, workflow, projectID, runID, stage string) (canvasLocatio
 	// the operator typed serves the run, against the documents on disk
 	// docsForRun has already fallen back to.
 	if md.Workflow != workflow {
-		if _, err := LookupWorkflow(md.Workflow); err == nil {
+		if _, err := lookupWorkflow(md.Workflow); err == nil {
 			return canvasLocation{}, fmt.Errorf("%s is a %s run, use 'moe %s cat'", runID, md.Workflow, md.Workflow)
 		}
 	}
@@ -160,7 +160,7 @@ func locateCanvas(root, workflow, projectID, runID, stage string) (canvasLocatio
 // not a ladder position (chain's is), and asking what documents a run
 // carries is not asking what the run owes.
 func docsForRun(root string, md *run.Metadata) []string {
-	if wf, err := LookupWorkflow(md.Workflow); err == nil {
+	if wf, err := lookupWorkflow(md.Workflow); err == nil {
 		return wf.Docs()
 	}
 	return runDocIDs(root, md)

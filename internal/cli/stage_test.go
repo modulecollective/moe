@@ -69,14 +69,14 @@ func TestEmbeddedFragmentsCoverRegisteredStages(t *testing.T) {
 	// with no fragment: intent opens one via
 	// `edit --chat`, so their fragments are shipped and covered here.
 	noFragmentStages := map[string]bool{"push": true}
-	for _, wfName := range WorkflowNames() {
+	for _, wfName := range workflowNames() {
 		// Other tests register throwaway workflows with a "test-"
 		// prefix to exercise the missing-fragment fallback; by design
 		// those don't ship fragments, so skip them here.
 		if strings.HasPrefix(wfName, "test-") {
 			continue
 		}
-		wf, err := LookupWorkflow(wfName)
+		wf, err := lookupWorkflow(wfName)
 		if err != nil {
 			t.Fatalf("lookup %q: %v", wfName, err)
 		}
@@ -107,7 +107,7 @@ func TestEmbeddedFragmentsCoverRegisteredStages(t *testing.T) {
 			continue
 		}
 		workflow := filepath.Base(filepath.Dir(fragmentPath))
-		wf, err := LookupWorkflow(workflow)
+		wf, err := lookupWorkflow(workflow)
 		if err != nil {
 			t.Errorf("embedded fragment %s names unregistered workflow %q", fragmentPath, workflow)
 			continue
@@ -1200,9 +1200,9 @@ func gitLogFormat(t *testing.T, root string, n int, rev, format string) string {
 func registerThrowawayWorkflow(t *testing.T, suffix string) *Workflow {
 	t.Helper()
 	name := "test-" + suffix + "-" + strings.ReplaceAll(t.Name(), "/", "-")
-	wf := NewWorkflow(name)
+	wf := newWorkflow(name)
 	wf.RegisterStage("ghost")
-	RegisterWorkflow(wf)
+	registerWorkflow(wf)
 	t.Cleanup(func() { delete(workflows, name) })
 	return wf
 }

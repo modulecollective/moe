@@ -74,7 +74,7 @@ func mintTail(root string, md *run.Metadata, park, ship bool, stdout, stderr io.
 			moePrintf(stderr, "%s: %s\n", "--ship", cascadeUnavailableReason(md.Workflow))
 			return 1
 		}
-		wf, err := LookupWorkflow(md.Workflow)
+		wf, err := lookupWorkflow(md.Workflow)
 		if err != nil {
 			moePrintf(stderr, "%v\n", err)
 			return 1
@@ -84,7 +84,7 @@ func mintTail(root string, md *run.Metadata, park, ship bool, stdout, stderr io.
 			moePrintf(stderr, "%v\n", err)
 			return 1
 		}
-		if kind != NextKindStage || stage == "" {
+		if kind != nextKindStage || stage == "" {
 			// A fresh run always has a first incomplete stage; this guard
 			// mirrors promptNextStage's default branch for the impossible
 			// case rather than feeding an empty start to the cascade.
@@ -265,7 +265,7 @@ func cascadeAnswerFromFlags(once bool, to string, ship bool) (answer string, ok 
 func dispatchCascadeForStage(cfg stageVerbCfg, projectID, runID, answer, to string, stdout, stderr io.Writer) int {
 	if to != "" {
 		dest := to
-		wf, err := LookupWorkflow(sdlcWorkflow)
+		wf, err := lookupWorkflow(sdlcWorkflow)
 		if err != nil {
 			moePrintf(stderr, "%s: %v\n", cfg.verb(), err)
 			return 1

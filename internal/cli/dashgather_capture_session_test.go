@@ -17,9 +17,9 @@ import (
 // project/slug, or nil.
 func activeRowFor(t *testing.T, root, project, slug string) *dash.Row {
 	t.Helper()
-	snap, err := GatherDashSnapshot(root, time.Now().UTC(), DashFilter{})
+	snap, err := gatherDashSnapshot(root, time.Now().UTC(), dashFilter{})
 	if err != nil {
-		t.Fatalf("GatherDashSnapshot: %v", err)
+		t.Fatalf("gatherDashSnapshot: %v", err)
 	}
 	for _, r := range snap.Rows {
 		if r.Bucket == dash.BucketActiveRuns && r.Project == project && r.Run == slug {
@@ -74,9 +74,9 @@ func TestGatherDashSnapshotIntentChatSessionRow(t *testing.T) {
 
 	// The standing INTENTS entry survives alongside it — the run renders
 	// twice while the session is open, by design.
-	snap, err := GatherDashSnapshot(root, time.Now().UTC(), DashFilter{})
+	snap, err := gatherDashSnapshot(root, time.Now().UTC(), dashFilter{})
 	if err != nil {
-		t.Fatalf("GatherDashSnapshot: %v", err)
+		t.Fatalf("gatherDashSnapshot: %v", err)
 	}
 	var standing int
 	for _, r := range snap.Rows {

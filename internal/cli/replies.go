@@ -45,11 +45,11 @@ func parseReplies(body []byte) ([]string, []replyItem, error) {
 	return lines, items, nil
 }
 
-// PendingReplies reads a reply file as it stands — a live session's
+// pendingReplies reads a reply file as it stands — a live session's
 // worktree included — into entry id → reply, for the canvas page to
 // show before the turn commits. A missing file is no replies; a
 // malformed one is its parse error.
-func PendingReplies(checkout, projectID, runID string) (map[int]string, error) {
+func pendingReplies(checkout, projectID, runID string) (map[int]string, error) {
 	body, err := os.ReadFile(filepath.Join(checkout, run.RepliesPath(projectID, runID)))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -73,7 +73,7 @@ func PendingReplies(checkout, projectID, runID string) (map[int]string, error) {
 // the one at the root. A code comment has no stage to read them through,
 // and a canvas comment's reply can come from a later stage's session.
 func runPendingReplies(root, projectID, runID string) (map[int]string, error) {
-	out, err := PendingReplies(root, projectID, runID)
+	out, err := pendingReplies(root, projectID, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +86,7 @@ func runPendingReplies(root, projectID, runID string) (map[int]string, error) {
 		if err != nil || worktree == "" {
 			continue
 		}
-		live, err := PendingReplies(worktree, projectID, runID)
+		live, err := pendingReplies(worktree, projectID, runID)
 		if err != nil {
 			return nil, err
 		}

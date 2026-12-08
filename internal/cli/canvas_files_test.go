@@ -18,15 +18,15 @@ const skeletonA = "# Alpha\n\n## Gate\n\n```json\n{\"status\":\"blocked\"}\n```\
 // a test that passes here proves the machinery keys on the declaration.
 func dirFormWorkflow(t *testing.T) *Workflow {
 	t.Helper()
-	w := NewWorkflow("dirform-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-")))
+	w := newWorkflow("dirform-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-")))
 	w.RegisterStage("plan")
 	w.RegisterStage("assemble", "plan")
 	w.RegisterStage("judge", "assemble")
 	w.RegisterStageFiles("assemble",
-		CanvasFile{Name: "alpha.md", Skeleton: skeletonA, LegacyDoc: "old"},
-		CanvasFile{Name: "beta.md", Skeleton: strings.Replace(skeletonA, "Alpha", "Beta", 1)},
+		canvasFile{Name: "alpha.md", Skeleton: skeletonA, LegacyDoc: "old"},
+		canvasFile{Name: "beta.md", Skeleton: strings.Replace(skeletonA, "Alpha", "Beta", 1)},
 	)
-	RegisterWorkflow(w)
+	registerWorkflow(w)
 	t.Cleanup(func() { delete(workflows, w.Name) })
 	return w
 }

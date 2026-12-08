@@ -9,12 +9,12 @@ import (
 var Version = "0.0.1-dev"
 
 func init() {
-	Register(&Command{CLIOnly: true,
+	register(&command{CLIOnly: true,
 		Name:    "version",
 		Summary: "print moe version",
 		Run:     runVersion,
 	})
-	Register(&Command{CLIOnly: true,
+	register(&command{CLIOnly: true,
 		Name:    "help",
 		Summary: "print usage",
 		Run:     runHelp,
@@ -27,6 +27,6 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 }
 
 func runHelp(args []string, stdout, stderr io.Writer) int {
-	PrintUsage(stdout)
+	printUsage(stdout)
 	return 0
 }

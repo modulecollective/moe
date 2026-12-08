@@ -33,7 +33,7 @@ import (
 // Operator pipes to `less` for paging — no built-in pager keeps the
 // command predictable in scripts.
 
-// runLog returns the typed Command.Run for `moe <workflow> log`.
+// runLog returns the typed command.Run for `moe <workflow> log`.
 // defaultStage, when non-empty, is the stage used when the operator
 // omits a stage argument — picked up automatically by single-stage
 // workflows (intent, chat). Pass "" to force the operator
@@ -257,7 +257,7 @@ func readWorkflowLog(root, workflow string, q workflowLogRequest) (workflowLogRe
 	if err := requireProject(root, q.Project); err != nil {
 		return out, err
 	}
-	wf, err := LookupWorkflow(workflow)
+	wf, err := lookupWorkflow(workflow)
 	if err != nil {
 		return out, err
 	}
@@ -278,7 +278,7 @@ func readWorkflowLog(root, workflow string, q workflowLogRequest) (workflowLogRe
 	// Docs includes code/test and other historical artifacts outside the ladder.
 	stages := wf.Docs()
 	if md.Workflow != workflow {
-		if _, err := LookupWorkflow(md.Workflow); err == nil {
+		if _, err := lookupWorkflow(md.Workflow); err == nil {
 			return out, fmt.Errorf("%s is a %s run, use 'moe %s log'", q.Run, md.Workflow, md.Workflow)
 		}
 		stages, err = artifacts.DocumentIDs(md.Project, md.ID)

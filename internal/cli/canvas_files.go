@@ -13,7 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// CanvasFile is one declared canvas of a directory-form stage: a file
+// canvasFile is one declared canvas of a directory-form stage: a file
 // under documents/<stage>/content/, its seed skeleton, and optionally
 // the legacy stage whose content.md seeds it on first entry.
 //
@@ -21,7 +21,7 @@ import (
 // downstream — seeding, the per-entry gate reset, the derived gate,
 // the turn-output check, prompts and readers — keys on the declaration,
 // never on a stage name.
-type CanvasFile struct {
+type canvasFile struct {
 	Name     string
 	Skeleton string
 	// LegacyDoc names a file-form document of the same run whose
@@ -39,7 +39,7 @@ const blockedGateFence = "```json\n{\"status\":\"blocked\"}\n```\n"
 // seedCanvasFiles writes each declared file that is missing under
 // workRoot, from the run's legacy canvas when one is named and present,
 // else from the skeleton. Existing files are never overwritten.
-func seedCanvasFiles(workRoot string, md *run.Metadata, docID string, files []CanvasFile) error {
+func seedCanvasFiles(workRoot string, md *run.Metadata, docID string, files []canvasFile) error {
 	dir := filepath.Join(workRoot, run.ContentDir(md.Project, md.ID, docID))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("seed canvases: %w", err)
@@ -189,7 +189,7 @@ func checkCanvasOutput(workRoot string, md *run.Metadata, docID string, baseline
 // one human-readable problem per unstamped file (empty means the stage
 // may advance). An ambiguous layout is a problem, not an error: it
 // parks the stage with the reason named.
-func canvasFileProblems(root string, md *run.Metadata, docID string, files []CanvasFile) ([]string, error) {
+func canvasFileProblems(root string, md *run.Metadata, docID string, files []canvasFile) ([]string, error) {
 	docDir := filepath.Join(root, run.DocDir(md.Project, md.ID, docID))
 	canvases, err := run.DocCanvases(docDir)
 	if errors.Is(err, run.ErrAmbiguousLayout) {
@@ -284,8 +284,8 @@ func canvasFilesNominateClose(root string, md *run.Metadata, docID string) bool 
 // stageCanvasFiles returns docID's declared canvas files under the
 // named workflow, or nil for a file-form stage or an unregistered
 // workflow.
-func stageCanvasFiles(workflow, docID string) []CanvasFile {
-	wf, err := LookupWorkflow(workflow)
+func stageCanvasFiles(workflow, docID string) []canvasFile {
+	wf, err := lookupWorkflow(workflow)
 	if err != nil {
 		return nil
 	}

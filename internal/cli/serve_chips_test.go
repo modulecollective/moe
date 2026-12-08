@@ -23,7 +23,7 @@ import (
 // return value without rendering. Neither composes the two, so a
 // workflow could compose its stage set correctly and still not render
 // the advance mark. These tests wire the real lookup into a real
-// serve.Server and read the rendered run page — the seam the operator
+// serve server and read the rendered run page — the seam the operator
 // actually clicks.
 func TestServeRunPageChipsComposeWithRealLookup(t *testing.T) {
 	cases := []struct {
@@ -105,7 +105,7 @@ func seedServeRun(t *testing.T, root, projectID, runID, workflow string) {
 
 // TestParkedRunRowResolvesToFirstStage pins the fact the whole parked
 // flow leans on: a run a ride just promoted — no agent has touched it,
-// no stage document exists — resolves through the real GatherRunRow to
+// no stage document exists — resolves through the real gatherRunRow to
 // its workflow's first stage. That Stage is what the kick and the run
 // page both key off, so a parked run resolving to "" would strand it.
 //
@@ -124,9 +124,9 @@ func TestParkedRunRowResolvesToFirstStage(t *testing.T) {
 		t.Fatalf("runopen.Open: %v", err)
 	}
 
-	row, ok, err := GatherRunRow(root, "alpha", "parked-one", time.Now().UTC())
+	row, ok, err := gatherRunRow(root, "alpha", "parked-one", time.Now().UTC())
 	if err != nil {
-		t.Fatalf("GatherRunRow: %v", err)
+		t.Fatalf("gatherRunRow: %v", err)
 	}
 	if !ok {
 		t.Fatal("parked run not found by the real dash lookup")

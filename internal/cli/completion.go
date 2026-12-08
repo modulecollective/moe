@@ -67,12 +67,12 @@ var valueFlags = map[string]bool{
 }
 
 func init() {
-	Register(&Command{
+	register(&command{
 		Name:   "__complete",
 		Hidden: true,
 		Run:    runComplete,
 	})
-	Register(&Command{CLIOnly: true,
+	register(&command{CLIOnly: true,
 		Name:    "completion",
 		Summary: "print a shell completion script: moe completion <bash|zsh|fish>",
 		Run:     runCompletionSnippet,
@@ -328,7 +328,7 @@ func topLevelNames() []string {
 	return out
 }
 
-func groupSubNames(g *CommandGroup) []string {
+func groupSubNames(g *commandGroup) []string {
 	out := make([]string, 0, len(g.commands))
 	for n, c := range g.commands {
 		if c.Hidden {
