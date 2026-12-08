@@ -112,7 +112,7 @@ func TestBoardEntryDotsOnlyWhileARowIsAsking(t *testing.T) {
 	row := dash.Row{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: time.Now()}
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return []dash.Row{row}, 1, 1, nil, nil },
+		GatherDash: func() ([]dash.Row, int, int, error) { return []dash.Row{row}, 1, 1, nil },
 	})
 	pages := []string{"/", "/projects", "/projects/alpha", "/run/alpha/fix-it", "/lore", "/serve"}
 
@@ -148,8 +148,8 @@ func TestBoardDotReadsTheRowNotTheRecord(t *testing.T) {
 	askOn(t, root, "fix-it", "Which policy?")
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return []dash.Row{{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: time.Now()}}, 1, 1, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return []dash.Row{{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: time.Now()}}, 1, 1, nil
 		},
 	})
 	body := getBody(t, s, "/")
@@ -165,8 +165,8 @@ func TestBoardDotReadsTheRowNotTheRecord(t *testing.T) {
 	seedRun(t, bare, "alpha", "fix-it", "sdlc")
 	flagged := newTestServer(t, Options{
 		Addr: "127.0.0.1:0", Root: bare,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return []dash.Row{{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: time.Now(), AwaitingAnswer: true}}, 1, 1, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return []dash.Row{{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: time.Now(), AwaitingAnswer: true}}, 1, 1, nil
 		},
 	})
 	body = getBody(t, flagged, "/")

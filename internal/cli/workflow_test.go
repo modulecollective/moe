@@ -208,7 +208,7 @@ func TestWorkflowNextUnknownWorkflow(t *testing.T) {
 // TestWorkflowNewFacadeNotInStageLadder guards the contract that
 // RegisterFacade (used by `moe sdlc new`) adds to the dispatch table
 // without participating in the stage ladder. A regression here would
-// put "new" into Next()'s walk and make the workflow perpetually think
+// put "new" into Next()'s walk and make the workflow forever think
 // the run hasn't started.
 func TestWorkflowNewFacadeNotInStageLadder(t *testing.T) {
 	wf, err := LookupWorkflow("sdlc")

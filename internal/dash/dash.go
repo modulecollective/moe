@@ -77,10 +77,6 @@ const ChainWorkflow = "chain"
 // archive.
 const CompletedCap = 5
 
-// HistMaxDays is how many daily run-activity counts a snapshot carries
-// for the web board's width-dependent chart.
-const HistMaxDays = 365
-
 // CompletedStep is how many more completed runs each "show
 // more" click on the web dash asks for. Fixed rather than doubling:
 // the operator knows what the next click costs. It lives here beside
@@ -124,7 +120,7 @@ type Row struct {
 	Workflow   string    // the run's workflow; empty on intent and chore rows, which are not runs on the board
 	Note       string    // for runs: next stage name, or "done"
 	Stage      string    // bare next-stage name for active and backlog runs (no workflow prefix); "" for completed. Serve's run page reads it.
-	RunningDoc string    // doc with an open session that "wins" the liveness slot; "" when no session is open. Live reads it to decide whether today's histogram bar wears the star.
+	RunningDoc string    // doc with an open session that "wins" the liveness slot; "" when no session is open. Live reads it.
 	When       time.Time // sort key within the section; most recent first.
 	Bucket     Bucket
 	// DocketRank is the run's 1-based place on the docket, 0 off it. Only
@@ -166,12 +162,10 @@ type Row struct {
 
 // NextDecision is the per-run "what's next" decision the caller
 // pre-computes by asking its workflow registry. Stage is the bare
-// stage name (e.g. "build"); for a perpetual Done run, callers set it
-// to the repeatable stage dash should keep showing.
+// stage name (e.g. "build").
 type NextDecision struct {
-	Stage     string
-	Done      bool
-	Perpetual bool
+	Stage string
+	Done  bool
 }
 
 type ChoreInput struct {
@@ -655,10 +649,6 @@ func classify(md *run.Metadata, idx *run.JournalIndex, openSessionDocs []string,
 		return BucketNone, "", "", "", ""
 	}
 	if dec.Done {
-		if dec.Perpetual && dec.Stage != "" {
-			runningDoc := winningRunningDoc(openSessionDocs, dec.Stage)
-			return BucketActiveRuns, prefix + dec.Stage + openSessionMarker(runningDoc, dec.Stage), dec.Stage, runningDoc, ""
-		}
 		// The run has walked every stage but isn't terminal yet — it
 		// still needs an operator action (`moe <wf> close`) to land in
 		// COMPLETED. Keep it in ACTIVE with a `· close?` action hint,
@@ -847,9 +837,8 @@ func CountProjects(root string) (int, error) {
 }
 
 // Live reports whether any open run in rows, wherever it is placed, has an
-// open session — the test that caps today's histogram bar with a star. A
-// project hub passes project-scoped rows, so its star is that project's
-// liveness.
+// open session. A project hub passes project-scoped rows, so its Live
+// mark is that project's liveness.
 func Live(rows []Row) bool {
 	for _, r := range rows {
 		if (r.Bucket == BucketActiveRuns || r.Bucket == BucketBacklog) && r.RunningDoc != "" {

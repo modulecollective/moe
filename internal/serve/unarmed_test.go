@@ -161,7 +161,7 @@ func TestUnarmedServeAllowsTheAdvanceMark(t *testing.T) {
 // journal-only, so it survives being unarmed. Its intent sibling is
 // pinned alongside it in TestDashRendersTheIntentCaptureLink.
 func TestUnarmedServeDashKeepsTheNewRunLink(t *testing.T) {
-	gather := func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }
+	gather := func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil }
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), GatherDash: gather})
 
 	rr := httptest.NewRecorder()

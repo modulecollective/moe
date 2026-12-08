@@ -147,10 +147,10 @@ func (s *Server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 	if ui.Control {
 		out = append(out, controlSlots(base, status)...)
 	}
-	if slot, ok := s.runDocketSlot(projectID, slug, md); ok && !ui.Perpetual {
+	if slot, ok := s.runDocketSlot(projectID, slug, md); ok {
 		out = append(out, slot)
 	}
-	if ui.Close && !ui.Perpetual {
+	if ui.Close {
 		c := slotVM{ID: "close", Label: "Close", Kind: "post", Href: base + "/close", Title: closeRunTip, Destructive: true}
 		if !open {
 			c.Reason = notOpen

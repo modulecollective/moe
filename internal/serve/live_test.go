@@ -239,9 +239,9 @@ func TestShellRendersFromOneSnapshot(t *testing.T) {
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	var gathers atomic.Int64
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+		GatherDash: func() ([]dash.Row, int, int, error) {
 			gathers.Add(1)
-			return []dash.Row{{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: time.Now()}}, 1, 1, nil, nil
+			return []dash.Row{{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: time.Now()}}, 1, 1, nil
 		},
 	})
 	getBody(t, s, "/")
@@ -267,7 +267,7 @@ func TestLiveResponsesCarryRegionsOnly(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, Dynamic: true,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 1, 0, nil, nil }})
+		GatherDash: func() ([]dash.Row, int, int, error) { return nil, 1, 0, nil }})
 	for _, path := range []string{"/?live=1", "/projects/alpha?live=1", "/serve?live=1", "/run/alpha/fix-it?live=1"} {
 		body := getBody(t, s, path)
 		for _, unwanted := range []string{"<!doctype", "<nav", "<main", "<script"} {

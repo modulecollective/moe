@@ -151,13 +151,13 @@ func TestNoPageSaysIdea(t *testing.T) {
 	gittest.Commit(t, root, "seed")
 	now := time.Now()
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, Dynamic: true, EditableCanvas: testEditableCanvas,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+		GatherDash: func() ([]dash.Row, int, int, error) {
 			return []dash.Row{
 				{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, When: now.Add(-3 * time.Minute)},
 				{Project: "alpha", Run: "tidy-logs", Workflow: "sdlc", Note: "sdlc:design", Stage: "design", Bucket: dash.BucketBacklog, When: now.Add(-50 * time.Hour)},
 				{Project: "alpha", Run: "steady", Workflow: "intent", Note: "Steady", Bucket: dash.BucketIntents, When: now},
 				{Project: "alpha", Run: "done", Workflow: "sdlc", Bucket: dash.BucketCompletedRuns, When: now.Add(-30 * 24 * time.Hour)},
-			}, 1, 1, nil, nil
+			}, 1, 1, nil
 		},
 	})
 	if !strings.Contains(getBody(t, s, "/run/alpha/tidy-logs"), `href="/run/alpha/tidy-logs/edit"`) {

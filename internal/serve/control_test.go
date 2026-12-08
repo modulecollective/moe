@@ -53,7 +53,7 @@ func TestRunPageRendersStatusAndControls(t *testing.T) {
 	s, _, _ := controlServer(t, view, nil)
 	body := get(t, s, "/run/alpha/fix-it")
 	mustContain(t, body,
-		`id="run-status"`, `data-refresh="/run/alpha/fix-it/status"`,
+		`id="run-status"`,
 		"hold: handoff c-1", "moe sdlc code alpha/fix-it --agent codex",
 		`action="/run/alpha/fix-it/control"`, `name="action" value="resume"`,
 		`name="id" value="web-fixed"`, `name="revision" value="3"`,
@@ -62,11 +62,9 @@ func TestRunPageRendersStatusAndControls(t *testing.T) {
 	if strings.Contains(body.Body.String(), `value="pause"`) {
 		t.Fatal("an action the view did not offer was rendered")
 	}
-	// The fragment route serves the block alone, for the refresher.
-	frag := get(t, s, "/run/alpha/fix-it/status")
-	mustContain(t, frag, `id="run-status"`, "hold: handoff c-1")
-	if strings.Contains(frag.Body.String(), "<html") {
-		t.Fatal("status fragment rendered a whole page")
+	// The block rides the page's live refresh; it has no route of its own.
+	if rr := get(t, s, "/run/alpha/fix-it/status"); rr.Code != http.StatusNotFound {
+		t.Fatalf("GET /status = %d, want 404", rr.Code)
 	}
 }
 
@@ -92,11 +90,12 @@ func TestRunControlPostRelaysAndRedirects(t *testing.T) {
 	}
 }
 
-// Read routes write nothing: the status fragment and the dash's compact
-// statuses only read, and the dash renders the overlay slot per row.
+// Read routes write nothing: the run page's status block and the dash's
+// compact statuses only read, and the dash renders the overlay slot per
+// row.
 func TestStatusReadsAreReadOnly(t *testing.T) {
 	s, calls, reads := controlServer(t, RunControlView{Summary: "agent running code 3m"}, nil)
-	get(t, s, "/run/alpha/fix-it/status")
+	get(t, s, "/run/alpha/fix-it")
 	body := get(t, s, "/run-status").Body.String()
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(body), &m); err != nil || !strings.Contains(string(m["alpha/fix-it"]), `"summary":"held · waiting for operator"`) {

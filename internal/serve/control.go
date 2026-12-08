@@ -8,8 +8,8 @@ package serve
 // releases a hold — it never launches an agent; a released run waits
 // for an eligible sweep, and the conversation command is printed for
 // the operator to run at a terminal. Forms work without JavaScript and
-// POST redirects to a fresh readback; the script only re-fetches the
-// status and control slots while the page is visible.
+// POST redirects to a fresh readback; the page's live refresh swaps the
+// status block with its other regions.
 
 import (
 	"encoding/json"
@@ -64,7 +64,6 @@ var ErrControlRefused = errors.New("control refused")
 // runStatusVM is the status block's template input.
 type runStatusVM struct {
 	Control    *RunControlView
-	StatusURL  string
 	ControlURL string
 	// ControlID is a fresh request id per render: a resubmitted form
 	// reads back its first outcome instead of acting twice.
@@ -73,7 +72,7 @@ type runStatusVM struct {
 
 func (s *Server) runStatusVM(projectID, slug string) runStatusVM {
 	base := "/run/" + projectID + "/" + slug
-	vm := runStatusVM{StatusURL: base + "/status", ControlURL: base + "/control"}
+	vm := runStatusVM{ControlURL: base + "/control"}
 	if s.opts.RunControl == nil {
 		return vm
 	}
@@ -91,14 +90,6 @@ func (s *Server) runStatusVM(projectID, slug string) runStatusVM {
 
 // newControlID is overridable so tests can pin rendered forms.
 var newControlID = func() string { return "web-" + strconv.FormatInt(time.Now().UnixNano(), 36) }
-
-func (s *Server) handleRunStatus(w http.ResponseWriter, r *http.Request) {
-	projectID, slug := r.PathValue("project"), r.PathValue("slug")
-	if _, ok := s.loadRunOr404(w, projectID, slug, "run status"); !ok {
-		return
-	}
-	s.render(w, r, "run_status_fragments.html", s.runStatusVM(projectID, slug))
-}
 
 func (s *Server) handleRunControl(w http.ResponseWriter, r *http.Request) {
 	projectID, slug := r.PathValue("project"), r.PathValue("slug")

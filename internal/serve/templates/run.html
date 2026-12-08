@@ -65,7 +65,7 @@
   {{with .Inputs.Form}}{{template "inputform" .}}{{end}}
 </section>{{end}}{{end}}
 
-{{define "run_details"}}<section class="run-details" id="run-status" data-refresh="{{.StatusURL}}" data-live>{{with .Control}}
+{{define "run_details"}}<section class="run-details" id="run-status" data-live>{{with .Control}}
   <details><summary>Details</summary>
   {{if .Lines}}<ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul>{{end}}
   {{with .Conversation}}<p>Continue at a terminal: <code>{{.}}</code></p>{{end}}

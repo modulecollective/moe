@@ -142,11 +142,11 @@ func TestRunPageOmitsConsentWhenUnrecorded(t *testing.T) {
 // board still wears it.
 func TestDashBadgesAgentRows(t *testing.T) {
 	now := time.Now().UTC()
-	gather := func(string) ([]dash.Row, int, int, []int, error) {
+	gather := func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
 			{Project: "p", Run: "spawned", Bucket: dash.BucketActiveRuns, When: now, Agent: true, StageBlocked: true},
 			{Project: "p", Run: "by-hand", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
-		}, 1, 1, nil, nil
+		}, 1, 1, nil
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), GatherDash: gather})
 	rr := httptest.NewRecorder()

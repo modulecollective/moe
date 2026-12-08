@@ -18,7 +18,7 @@ import (
 
 func TestAgentControlAndRefreshWithoutArming(t *testing.T) {
 	root := gittest.InitSeeded(t)
-	s := newTestServer(t, Options{Root: root, GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
+	s := newTestServer(t, Options{Root: root, GatherDash: func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil }})
 	setting := func() string {
 		t.Helper()
 		return htmlSection(t, getBody(t, s, "/serve"), `<div class="setting" id="agent-default">`, "</div>")
@@ -110,7 +110,7 @@ func TestTemporaryAgentDoesNotFreezeRexLaunchArguments(t *testing.T) {
 
 func TestAgentMenuStatesAndConflictRecovery(t *testing.T) {
 	root := gittest.InitSeeded(t)
-	s := newTestServer(t, Options{Root: root, GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
+	s := newTestServer(t, Options{Root: root, GatherDash: func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil }})
 	t.Setenv("MOE_FORCE_AGENT", "claude")
 	for _, name := range []string{"", "codex", "claude", ""} {
 		if _, err := overrides.SetAgent(root, name, nil); err != nil {
@@ -169,7 +169,7 @@ func TestHeaderObservationTracksExceptions(t *testing.T) {
 			gittest.Run(t, root, "add", "-A")
 			gittest.Commit(t, root, "project")
 			gittest.Run(t, root, "push", "origin", "main")
-			s := newTestServer(t, Options{Root: root, Dynamic: armed, GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 1, 0, nil, nil }})
+			s := newTestServer(t, Options{Root: root, Dynamic: armed, GatherDash: func() ([]dash.Row, int, int, error) { return nil, 1, 0, nil }})
 			getBody(t, s, "/")
 			// The nav's serve status is observed on every live refresh.
 			observe := func() string {
@@ -213,7 +213,7 @@ func TestHeaderObservationTracksExceptions(t *testing.T) {
 func TestOverridesRenderWithoutDeadline(t *testing.T) {
 	root := gittest.InitSeeded(t)
 	t.Setenv("MOE_FORCE_AGENT", "")
-	s := newTestServer(t, Options{Root: root, GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
+	s := newTestServer(t, Options{Root: root, GatherDash: func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil }})
 	clockless := func(label, body string) {
 		t.Helper()
 		for _, bad := range []string{"24 hours", "24h", "Until", "until"} {

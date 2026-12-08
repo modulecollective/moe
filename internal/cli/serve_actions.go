@@ -61,9 +61,8 @@ func lookupServeWorkflowUI(workflow string) (serve.WorkflowUI, bool) {
 	}
 	_, hasClose := lookupCloseRegistration(workflow)
 	return serve.WorkflowUI{
-		Stages:    stages,
-		Perpetual: wf.Perpetual(),
-		Close:     hasClose,
-		Control:   operatorCascades(workflow),
+		Stages:  stages,
+		Close:   hasClose,
+		Control: operatorCascades(workflow),
 	}, true
 }

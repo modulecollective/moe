@@ -76,7 +76,7 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return boardBucketRows(now), 1, 1, nil, nil },
+		GatherDash: func() ([]dash.Row, int, int, error) { return boardBucketRows(now), 1, 1, nil },
 	})
 	for _, path := range []string{"/", "/?live=1", "/projects/alpha"} {
 		body := getBody(t, s, path)
@@ -175,7 +175,7 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil },
+		GatherDash: func() ([]dash.Row, int, int, error) { return rows, 1, 1, nil },
 	})
 	for _, path := range []string{"/", "/projects/alpha"} {
 		body := getBody(t, s, path)
@@ -319,7 +319,7 @@ func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 		{Project: "alpha", Run: "spark", Workflow: "sdlc", Stage: "design", Note: "sdlc:design", Stopped: true, Bucket: dash.BucketBacklog, When: now},
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil },
+		GatherDash: func() ([]dash.Row, int, int, error) { return rows, 1, 1, nil },
 	})
 	body := getBody(t, s, "/")
 	row := func(run string) string { return htmlSection(t, body, `href="/run/alpha/`+run+`">`, "</li>") }

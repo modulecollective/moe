@@ -33,12 +33,12 @@ import (
 
 func TestDashRouteRendersBuckets(t *testing.T) {
 	now := time.Now().UTC()
-	gather := func(string) ([]dash.Row, int, int, []int, error) {
+	gather := func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
 			{Project: "p1", Run: "r1", Note: "sdlc:design", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
 			{Project: "p2", Run: "r2", Note: "idea:capture", Bucket: dash.BucketBacklog, When: now.Add(-2 * time.Hour)},
 			{Project: "p1", Run: "r0", Note: "sdlc:merged", Bucket: dash.BucketCompletedRuns, When: now.Add(-24 * time.Hour)},
-		}, 3, 1, nil, nil
+		}, 3, 1, nil
 	}
 	s := newTestServer(t, Options{
 		Addr:       "127.0.0.1:0",
@@ -82,8 +82,8 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return []dash.Row{{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: now}}, 1, 1, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return []dash.Row{{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: now}}, 1, 1, nil
 		},
 		GatherChore: func(_, _ string) (chore.State, bool, error) {
 			return dueChoreState(), true, nil
@@ -234,8 +234,8 @@ func TestBannerSubCarriesDashboardCrumb(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return nil, 0, 0, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return nil, 0, 0, nil
 		},
 		RunStages: func(_, _ string) ([]string, error) {
 			return []string{"design", "code"}, nil
@@ -294,8 +294,8 @@ func serverWithRows(t *testing.T, rows []dash.Row) *Server {
 	return newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return rows, 1, 0, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return rows, 1, 0, nil
 		},
 	})
 }
@@ -1807,12 +1807,12 @@ func TestEditRefusesOtherWorkflows(t *testing.T) {
 // the row needing a separate "view" affordance.
 func TestDashRowsRenderAnchors(t *testing.T) {
 	now := time.Now().UTC()
-	gather := func(string) ([]dash.Row, int, int, []int, error) {
+	gather := func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
 			{Project: "p", Run: "live-run", Note: "sdlc:code", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
 			{Project: "p", Run: "done", Note: "sdlc:merged", Bucket: dash.BucketCompletedRuns, When: now.Add(-24 * time.Hour)},
 			{Project: "p", Run: "later", Note: "idea:capture", Bucket: dash.BucketBacklog, When: now.Add(-1 * time.Hour)},
-		}, 1, 1, nil, nil
+		}, 1, 1, nil
 	}
 	s := newTestServer(t, Options{
 		Addr:       "127.0.0.1:0",
@@ -2163,12 +2163,12 @@ func sampleBoardServer(t *testing.T) *Server {
 	seedRun(t, root, "alpha", "tidy-logs", "sdlc")
 	now := time.Now()
 	return newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, Dynamic: true,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+		GatherDash: func() ([]dash.Row, int, int, error) {
 			return []dash.Row{
 				{Project: "alpha", Run: "fix-it", Workflow: "sdlc", Bucket: dash.BucketActiveRuns, Control: "handed_off · waiting_for_operator", When: now.Add(-3 * time.Minute)},
 				{Project: "alpha", Run: "tidy-logs", Workflow: "sdlc", Note: "sdlc:design", Stage: "design", Bucket: dash.BucketBacklog, When: now.Add(-50 * time.Hour)},
 				{Project: "alpha", Run: "done", Workflow: "sdlc", Bucket: dash.BucketCompletedRuns, When: now.Add(-30 * 24 * time.Hour)},
-			}, 1, 1, nil, nil
+			}, 1, 1, nil
 		},
 	})
 }

@@ -155,13 +155,13 @@ func TestProjectsIndexAndHub(t *testing.T) {
 	writeFile(t, root, "projects/alpha/knowledge/index.md", "# alpha kb\n")
 	writeFile(t, root, "projects/alpha/knowledge/topics/foo.md", "# Foo\n")
 
-	gather := func(string) ([]dash.Row, int, int, []int, error) {
+	gather := func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
 			{Project: "alpha", Run: "fix-1", Bucket: dash.BucketActiveRuns, RunningDoc: "build", When: time.Now()},
 			{Project: "alpha", Run: "pulse-1", Bucket: dash.BucketActiveRuns, When: time.Now()},
 			{Project: "alpha", Run: "tidy", Bucket: dash.BucketChores, When: time.Now()},
 			{Project: "beta", Run: "old", Bucket: dash.BucketCompletedRuns, When: time.Now()},
-		}, 2, 1, nil, nil
+		}, 2, 1, nil
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
 
@@ -201,7 +201,7 @@ func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
 	writeFile(t, root, "projects/alpha/digital-twin/architecture.md", "# Architecture\n")
 	writeFile(t, root, "projects/alpha/knowledge/topics/foo.md", "# Foo\n")
 	gittest.Commit(t, root, "seed projects")
-	s := newTestServer(t, Options{Root: root, GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+	s := newTestServer(t, Options{Root: root, GatherDash: func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
 			{Project: "alpha", Run: "fix", Bucket: dash.BucketActiveRuns},
 			{Project: "alpha", Run: "steady", Bucket: dash.BucketIntents},
@@ -211,7 +211,7 @@ func TestProjectsIndexSettingsRoundTrip(t *testing.T) {
 			{Project: "alpha", Run: "old", Bucket: dash.BucketCompletedRuns},
 			{Project: "beta", Run: "other", Bucket: dash.BucketActiveRuns},
 			{Project: "beta", Run: "goal", Bucket: dash.BucketIntents},
-		}, 2, 2, nil, nil
+		}, 2, 2, nil
 	}})
 	// The index shows each project's settings as values; the controls
 	// live on the hub. A retired mode in project.json shows nowhere.
@@ -275,19 +275,19 @@ func projectIndexRow(t *testing.T, body, id, counts string) string {
 }
 
 // The hub's rows are the board snapshot's filtered to the project: one
-// unscoped gather serves the nav and the hub, another project's rows never
+// gather serves the nav and the hub, another project's rows never
 // show, and an open session marks the hub live.
 func TestProjectHubFiltersSnapshotRows(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
 	seedProject(t, root, "beta")
-	var scopes []string
-	gather := func(projectID string) ([]dash.Row, int, int, []int, error) {
-		scopes = append(scopes, projectID)
+	gathers := 0
+	gather := func() ([]dash.Row, int, int, error) {
+		gathers++
 		return []dash.Row{
 			{Project: "alpha", Run: "fix-1", Bucket: dash.BucketActiveRuns, RunningDoc: "build", When: time.Now()},
 			{Project: "beta", Run: "other-1", Bucket: dash.BucketActiveRuns, When: time.Now()},
-		}, 2, 2, nil, nil
+		}, 2, 2, nil
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
 	hub := get(t, s, "/projects/alpha").Body.String()
@@ -298,8 +298,8 @@ func TestProjectHubFiltersSnapshotRows(t *testing.T) {
 	if !strings.Contains(main, `<span class="status-label">Live</span>`) {
 		t.Error("hub with an open session is not marked live")
 	}
-	if len(scopes) != 1 || scopes[0] != "" {
-		t.Errorf("gathers = %q, want one unscoped", scopes)
+	if gathers != 1 {
+		t.Errorf("gathers = %d, want one", gathers)
 	}
 }
 
@@ -440,18 +440,7 @@ func TestIntentsAndChoresMoveToTheProjectHub(t *testing.T) {
 		{Project: "alpha", Run: "ship-faster", Bucket: dash.BucketIntents, Note: "Ship faster"},
 		{Project: "alpha", Run: "readme-refresh", Bucket: dash.BucketChores, Note: "weekly"},
 	}
-	gather := func(project string) ([]dash.Row, int, int, []int, error) {
-		if project == "" {
-			return rows, 2, 1, nil, nil
-		}
-		var out []dash.Row
-		for _, r := range rows {
-			if r.Project == project {
-				out = append(out, r)
-			}
-		}
-		return out, 1, 1, nil, nil
-	}
+	gather := func() ([]dash.Row, int, int, error) { return rows, 2, 1, nil }
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
 
 	for _, path := range []string{"/", "/?live=1"} {

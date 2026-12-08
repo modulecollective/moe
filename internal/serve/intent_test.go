@@ -22,10 +22,10 @@ import (
 func TestIntentRowsLinkToRunPage(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
-	gather := func(string) ([]dash.Row, int, int, []int, error) {
+	gather := func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
 			{Project: "alpha", Run: "ship-faster", Bucket: dash.BucketIntents, Note: "ship faster", When: time.Now()},
-		}, 0, 0, nil, nil
+		}, 0, 0, nil
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
 
@@ -377,7 +377,7 @@ func TestNewIntentMethodNotAllowed(t *testing.T) {
 func TestCaptureLinksLiveOnTheProjectHub(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
-	gather := func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }
+	gather := func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil }
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
 
 	board := get(t, s, "/").Body.String()
@@ -485,7 +485,7 @@ func TestIntentWorkFallsBackToABareRow(t *testing.T) {
 	}
 	rows := []dash.Row{{Project: "alpha", Run: "on-board", Workflow: "sdlc", Stage: "build", Bucket: dash.BucketActiveRuns, When: time.Now()}}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil }})
+		GatherDash: func() ([]dash.Row, int, int, error) { return rows, 1, 1, nil }})
 	work := htmlSection(t, getBody(t, s, "/run/alpha/goal"), `<section class="intent-work">`, "</section>")
 	assertInOrder(t, "on board", htmlSection(t, work, `href="/run/alpha/on-board"`, "</li>"),
 		`<span class="dot dot-idle"></span>`, `<span class="run-stage">sdlc:build</span>`)

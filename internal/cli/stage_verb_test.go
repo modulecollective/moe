@@ -29,18 +29,18 @@ func TestStageAgentHelpNamesPersistenceBoundary(t *testing.T) {
 
 // TestOperatorCascadesPredicate pins the rows the whole design keys on:
 // a workflow participates in the operator cascade vocabulary iff it
-// registers a cascade dispatcher and is neither perpetual nor
-// machine-paced. Both surfaces (stage-verb flags, chain membership)
-// derive from this one predicate, so the rows here are the structural
-// guarantee that a future workflow can't be half-wired.
+// registers a cascade dispatcher. Both surfaces (stage-verb flags,
+// chain membership) derive from this one predicate, so the rows here
+// are the structural guarantee that a future workflow can't be
+// half-wired.
 func TestOperatorCascadesPredicate(t *testing.T) {
 	cases := []struct {
 		workflow string
 		want     bool
 	}{
 		{"sdlc", true},
-		{"chat", false},   // perpetual — "ship" is meaningless
-		{"pulse", false},  // machine-paced — moe drives it
+		{"chat", false},   // retired, no cascade dispatcher
+		{"pulse", false},  // retired, no cascade dispatcher
 		{"idea", false},   // no cascade dispatcher
 		{"intent", false}, // no cascade dispatcher
 		{"nope", false},   // not a registered workflow

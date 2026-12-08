@@ -23,10 +23,6 @@ type DashSnapshot struct {
 	Rows           []dash.Row
 	ProjectCount   int
 	ActiveProjects int
-	// Histogram is the trailing-HistMaxDays daily run-activity window,
-	// oldest→newest, projected from the journal index relative to now.
-	// The web board selects a window that fits its width.
-	Histogram []int
 	// Questions are keyed by project/run, independently of rendered rows:
 	// a run may appear twice, and an open question never holds execution.
 	Questions    map[string]string
@@ -110,18 +106,10 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 			return DashSnapshot{}, err
 		}
 		dec := dash.NextDecision{
-			Done:      progress.Kind == NextKindDone,
-			Perpetual: wf.Perpetual(),
+			Done:  progress.Kind == NextKindDone,
+			Stage: progress.Stage,
 		}
 		progressByRun[md.Project+"/"+md.ID] = progress
-		if progress.Stage != "" {
-			dec.Stage = progress.Stage
-		} else if dec.Done && dec.Perpetual {
-			stages := wf.Stages()
-			if len(stages) > 0 {
-				dec.Stage = stages[len(stages)-1]
-			}
-		}
 		nextByRun[md.Project+"/"+md.ID] = dec
 	}
 	var choreInputs []dash.ChoreInput
@@ -242,7 +230,6 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		Rows:           rows,
 		ProjectCount:   projectCount,
 		ActiveProjects: len(activeProjects),
-		Histogram:      dailyRunCounts(idx, now, filter.ProjectFilter),
 		Questions:      questions,
 		InputErrors:    inputErrors,
 		SessionError:   sessionErr,
@@ -322,27 +309,6 @@ func sessionBranchTips(root string) map[string]time.Time {
 		tips[branch] = time.Unix(secs, 0)
 	}
 	return tips
-}
-
-// dailyRunCounts projects the journal index's daily run-activity onto the
-// trailing HistMaxDays window ending at now (UTC), oldest→newest, so
-// the web board can slice the strip it charts. An
-// empty projectFilter reads the global idx.DailyRunCount; otherwise it
-// reads that project's slice — a project with no recent activity (nil
-// inner map) reads as all-zero, which collapses to the (quiet) state.
-// Days with no activity read as zero.
-func dailyRunCounts(idx *run.JournalIndex, now time.Time, projectFilter string) []int {
-	daily := idx.DailyRunCount
-	if projectFilter != "" {
-		daily = idx.DailyRunCountByProject[projectFilter]
-	}
-	counts := make([]int, dash.HistMaxDays)
-	end := now.UTC()
-	for i := range counts {
-		day := end.AddDate(0, 0, -(dash.HistMaxDays - 1 - i)).Format("2006-01-02")
-		counts[i] = daily[day]
-	}
-	return counts
 }
 
 // GatherRunRow returns the dash.Row for a single run, computed the same

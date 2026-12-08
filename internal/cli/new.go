@@ -95,10 +95,9 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	}
 	// Preflight the mint tail before the open commit: --park/--ship are
 	// opposite tails, and --ship hands off to the same cascade path the
-	// `!!` chain answer takes — a workflow that doesn't cascade
-	// (no dispatcher, perpetual, or machine-paced) can't ship. Every
-	// workflow ships one today, but the `new` facade is generic — refuse
-	// at flag-parse time rather than minting a run we then can't ship.
+	// `!!` chain answer takes — a workflow with no cascade dispatcher
+	// can't ship. The `new` facade is generic — refuse at flag-parse
+	// time rather than minting a run we then can't ship.
 	if code := preflightMintTail(workflowName+" new", workflowName, *park, cascade, stderr); code != 0 {
 		return code
 	}

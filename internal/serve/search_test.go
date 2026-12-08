@@ -29,7 +29,7 @@ func searchServer(t *testing.T, extra int) *Server {
 		rows = append(rows, dash.Row{Project: "alpha", Run: fmt.Sprintf("bulk-%03d", i), Workflow: "sdlc", Bucket: dash.BucketCompletedRuns, When: now})
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil }})
+		GatherDash: func() ([]dash.Row, int, int, error) { return rows, 1, 1, nil }})
 	write := func(path, body string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

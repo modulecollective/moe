@@ -284,7 +284,7 @@ func TestStageBlockedBoardAndWeb(t *testing.T) {
 	if status().StageBlocked {
 		t.Fatal("ready settlement did not clear")
 	}
-	if strings.Contains(get("/run/moe/change-auth/status"), "last authored stage result:") {
+	if strings.Contains(get("/run/moe/change-auth"), "last authored stage result:") {
 		t.Fatal("stale detail after ready")
 	}
 }

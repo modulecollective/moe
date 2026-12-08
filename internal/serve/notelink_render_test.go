@@ -17,7 +17,7 @@ import (
 // designed.
 func TestDashRendersLinkifiedNotes(t *testing.T) {
 	now := time.Now().UTC()
-	gather := func(string) ([]dash.Row, int, int, []int, error) {
+	gather := func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
 			// Qualified spawned target (what dash emits) → links as-is.
 			{Project: "moe", Run: "head", Note: "sdlc:merged · spawned → moe/pulse-child",
@@ -31,7 +31,7 @@ func TestDashRendersLinkifiedNotes(t *testing.T) {
 			// Free text with HTML metachars → escaped, no anchor.
 			{Project: "moe", Run: "plain", Note: "pull: <b>rebalance</b> now", Detail: "pull: <b>rebalance</b> now",
 				Bucket: dash.BucketActiveRuns, When: now.Add(-2 * time.Hour)},
-		}, 1, 1, nil, nil
+		}, 1, 1, nil
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), GatherDash: gather})
 
@@ -69,12 +69,12 @@ func TestDashRendersLinkifiedNotes(t *testing.T) {
 func TestProjectHubRendersLinkifiedNotes(t *testing.T) {
 	root := t.TempDir()
 	seedProject(t, root, "alpha")
-	gather := func(string) ([]dash.Row, int, int, []int, error) {
+	gather := func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
 			{Project: "alpha", Run: "fix-1", Note: "sdlc:code · spawned → alpha/downstream",
 				Workflow: "sdlc", Stage: "code", Detail: "spawned → alpha/downstream",
 				Bucket: dash.BucketActiveRuns, When: time.Now()},
-		}, 1, 1, nil, nil
+		}, 1, 1, nil
 	}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, GatherDash: gather})
 

@@ -139,7 +139,7 @@ func (s *Server) gatherSnapshotLocked(now time.Time) *navSnapshot {
 	snap := &navSnapshot{at: now}
 	if s.opts.GatherDash != nil {
 		s.navCache.gathers++
-		snap.rows, snap.projectCount, snap.activeProjects, _, snap.err = s.opts.GatherDash("")
+		snap.rows, snap.projectCount, snap.activeProjects, snap.err = s.opts.GatherDash()
 		if snap.err != nil {
 			s.logf("nav gather: %v", snap.err)
 		}

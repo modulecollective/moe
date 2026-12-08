@@ -88,19 +88,15 @@ type Options struct {
 	// slower than a second, and lifecycle events. nil discards.
 	Logger io.Writer
 
-	// GatherDash returns the dash data a route renders, scoped to a
-	// project: an empty projectID gathers every run (the home dash); a
-	// non-empty one scopes the rows, live star, and histogram to that
-	// project (the project hub). The ?all= query flag is a render-time
-	// concern (it lifts the COMPLETED cap in newDashVM), not a gather
-	// input. The cli/serve.go entry point wires this to
-	// cli.GatherDashSnapshot so serve itself doesn't depend on the
-	// workflow registry.
+	// GatherDash returns the dash data every route renders from: the
+	// rows of every run, which a project hub filters to its project.
+	// The ?all= query flag is a render-time concern (it lifts the
+	// COMPLETED cap in newDashVM), not a gather input. The cli/serve.go
+	// entry point wires this to cli.GatherDashSnapshot so serve itself
+	// doesn't depend on the workflow registry.
 	//
 	// Required by the dash route; absent means GET / returns 500.
-	// histogram holds daily run-activity counts, oldest first. Supply the
-	// full series so the browser can select the days that fit.
-	GatherDash func(projectID string) (rows []dash.Row, projectCount, activeProjects int, histogram []int, err error)
+	GatherDash func() (rows []dash.Row, projectCount, activeProjects int, err error)
 
 	// ReadDocket is the board's Docket section: the docket file walked
 	// over the board, each entry with its state. EditDocket applies one
@@ -296,12 +292,8 @@ type WorkflowUI struct {
 	// land — which is what keeps sdlc's push out: a marker on push would
 	// satisfy the ladder without anything ever being pushed.
 	Stages []string
-	// Perpetual reports that satisfying every stage does not make close
-	// the routine next move; the run stays open for repeat sittings.
-	Perpetual bool
 	// Close reports that the workflow registered the shared close
-	// pipeline. Per-run pages use Perpetual to decide whether close is
-	// a routine idle-page chip or only a live-child lifecycle affordance.
+	// pipeline.
 	Close bool
 	// Control reports that the workflow's runs take run controls (pause,
 	// hand off, finish, merge hold), so its action bar carries them.
@@ -693,7 +685,6 @@ func (s *Server) registerRoutes() {
 	// the write lands a commit and starts nothing, same as the advance
 	// mark.
 	s.router.HandleFunc("POST /run/{project}/{slug}/input", s.handleInput)
-	s.router.HandleFunc("GET /run/{project}/{slug}/status", s.handleRunStatus)
 	s.router.HandleFunc("POST /run/{project}/{slug}/control", s.handleRunControl)
 	s.router.HandleFunc("GET /run-status", s.handleRunStatuses)
 	s.router.HandleFunc("POST /agent", s.handleAgent)

@@ -313,15 +313,13 @@ func TestServeShowsOwedOutcomeThroughRealWiring(t *testing.T) {
 		return rr
 	}
 	escaped := "receipt &lt;refused&gt; by policy &amp; hook"
-	for _, path := range []string{"/run/moe/change-auth", "/run/moe/change-auth/status"} {
-		rr := do(httptest.NewRequest("GET", path, nil))
-		body := rr.Body.String()
-		if rr.Code != 200 || !strings.Contains(body, "receipt not recorded") || !strings.Contains(body, escaped) ||
-			strings.Contains(body, receiptRefusal) || strings.Contains(body, "waiting for the owner") {
-			t.Errorf("GET %s (%d):\n%s", path, rr.Code, body)
-		}
+	rr := do(httptest.NewRequest("GET", "/run/moe/change-auth", nil))
+	body := rr.Body.String()
+	if rr.Code != 200 || !strings.Contains(body, "receipt not recorded") || !strings.Contains(body, escaped) ||
+		strings.Contains(body, receiptRefusal) || strings.Contains(body, "waiting for the owner") {
+		t.Errorf("GET run page (%d):\n%s", rr.Code, body)
 	}
-	rr := do(httptest.NewRequest("GET", "/run-status", nil))
+	rr = do(httptest.NewRequest("GET", "/run-status", nil))
 	var statuses map[string]json.RawMessage
 	if err := json.Unmarshal(rr.Body.Bytes(), &statuses); err != nil {
 		t.Fatal(err)

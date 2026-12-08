@@ -177,8 +177,8 @@ func TestUsageIsReachableFromTheBoards(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return nil, 1, 0, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return nil, 1, 0, nil
 		},
 	})
 	// Usage is a nav entry on every page, and the hub links its own scope.

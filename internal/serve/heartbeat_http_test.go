@@ -43,8 +43,8 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 	calls := 0
 	s := newTestServer(t, Options{
 		Root: root, Dynamic: true, Heartbeat: gate, MoeBin: bin,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return []dash.Row{row}, 1, 1, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return []dash.Row{row}, 1, 1, nil
 		},
 		GatherRunRow: func(p, slug string) (dash.Row, bool, error) {
 			return row, p == "alpha" && slug == "ridden", nil

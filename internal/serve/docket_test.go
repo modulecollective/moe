@@ -77,7 +77,7 @@ func docketServer(t *testing.T, f *docketFake, rows []dash.Row) (*Server, string
 	}
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 2, 1, nil, nil },
+		GatherDash: func() ([]dash.Row, int, int, error) { return rows, 2, 1, nil },
 		ReadDocket: f.read,
 		EditDocket: f.edit,
 	})
@@ -182,7 +182,7 @@ func TestBoardActiveOnlyWithoutADocket(t *testing.T) {
 		t.Errorf("an unreadable docket should leave Active listing its runs:\n%s", active)
 	}
 	bare := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 1, nil, nil }})
+		GatherDash: func() ([]dash.Row, int, int, error) { return rows, 1, 1, nil }})
 	if active := htmlSection(t, getBody(t, bare, "/"), `<section id="active"`, "</section>"); !strings.Contains(active, "alpha/fix-it") {
 		t.Errorf("a board without a docket backend should keep Active:\n%s", active)
 	}
@@ -249,7 +249,7 @@ func TestBoardBacklogRowsDragOntoTheDocket(t *testing.T) {
 		t.Errorf("a docket read error still offers dragging:\n%s", body)
 	}
 	bare := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 2, 1, nil, nil }})
+		GatherDash: func() ([]dash.Row, int, int, error) { return rows, 2, 1, nil }})
 	if body := getBody(t, bare, "/"); strings.Contains(body, "data-docket-add") {
 		t.Errorf("a board without a docket backend offers dragging:\n%s", body)
 	}
@@ -258,7 +258,7 @@ func TestBoardBacklogRowsDragOntoTheDocket(t *testing.T) {
 // Without a docket backend the board is what it was.
 func TestBoardWithoutDocketBackendHasNoSection(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
+		GatherDash: func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil }})
 	if body := getBody(t, s, "/"); strings.Contains(body, `id="docket"`) || strings.Contains(body, "docket.js") {
 		t.Fatalf("board rendered a docket without a backend:\n%s", body)
 	}

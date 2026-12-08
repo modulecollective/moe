@@ -152,7 +152,7 @@ func TestServeContinuationEligibility(t *testing.T) {
 					t.Errorf("live=%v: conversation = %q, want %q", live, v.Conversation, want)
 				}
 				rr := httptest.NewRecorder()
-				srv.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/moe/change-auth/status", nil))
+				srv.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/run/moe/change-auth", nil))
 				body := rr.Body.String()
 				if rr.Code != 200 || !strings.Contains(body, `id="run-status"`) || !strings.Contains(body, "owner:") {
 					t.Fatalf("live=%v: status = %d %s", live, rr.Code, body)

@@ -13,39 +13,17 @@ import (
 
 // operatorCascades reports whether a workflow participates in the
 // operator cascade vocabulary — the stage-verb cascade flags
-// (--once/--to/--ship). One predicate keys that surface so a workflow can't be half-wired: a
-// workflow that registers a cascade dispatcher gets the full
-// vocabulary everywhere at once, and one that shouldn't (perpetual
-// chat) declares that once — SetPerpetual — and is excluded everywhere
-// at once.
-//
-// The rule: a registered cascade dispatcher, and not perpetual. A
-// dispatcher is the "has a stage ladder to walk" signal; chat is the
-// principled non-participant (it is perpetual — "ship" is meaningless).
-// Everything else is an operator-paced workflow an
-// operator opens and rides to a terminal state.
+// (--once/--to/--ship). One predicate keys that surface so a workflow
+// can't be half-wired: a workflow that registers a cascade dispatcher
+// gets the full vocabulary everywhere at once.
 func operatorCascades(workflow string) bool {
-	if lookupCascadeDispatcher(workflow) == nil {
-		return false
-	}
-	wf, err := LookupWorkflow(workflow)
-	if err != nil {
-		return false
-	}
-	return !wf.Perpetual()
+	return lookupCascadeDispatcher(workflow) != nil
 }
 
 // cascadeUnavailableReason names why a workflow can't cascade, for the
-// mint-tail preflight refusal. operatorCascades has already returned
-// false; this reports which leg failed so the operator sees a reason,
-// not a bare "can't". The no-dispatcher wording keeps the "no cascade"
+// mint-tail preflight refusal. The wording keeps the "no cascade"
 // phrase the new --ship refusal has always printed.
 func cascadeUnavailableReason(workflow string) string {
-	if wf, err := LookupWorkflow(workflow); err == nil {
-		if wf.Perpetual() {
-			return workflow + " is perpetual — there is no ship to cascade to"
-		}
-	}
 	return fmt.Sprintf("workflow %q has no cascade — open without a cascade flag and drive the stages yourself", workflow)
 }
 

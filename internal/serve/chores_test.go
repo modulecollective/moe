@@ -167,10 +167,10 @@ func TestNewChoreVMWaitingPrecedence(t *testing.T) {
 // ordinary run links.
 func TestDashChoreRowsLinkToChorePage(t *testing.T) {
 	now := time.Now().UTC()
-	gather := func(string) ([]dash.Row, int, int, []int, error) {
+	gather := func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
 			{Project: "alpha", Run: "readme-refresh", Note: "chore", Bucket: dash.BucketChores, When: now},
-		}, 1, 1, nil, nil
+		}, 1, 1, nil
 	}
 	root := t.TempDir()
 	seedProject(t, root, "alpha")

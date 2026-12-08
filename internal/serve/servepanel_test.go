@@ -30,8 +30,8 @@ func panelServer(t *testing.T) *Server {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return nil, 2, 0, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return nil, 2, 0, nil
 		},
 		// The fixture models a live heartbeat, so it is armed.
 		Dynamic: true,
@@ -95,8 +95,8 @@ func TestServeClusterRendersUnarmed(t *testing.T) {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: t.TempDir(),
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return nil, 0, 0, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return nil, 0, 0, nil
 		},
 	})
 	body := getBody(t, s, "/")
@@ -322,8 +322,8 @@ func TestServePanelShowsAPausedOperation(t *testing.T) {
 	gittest.Pause(t, root, "merge", "side")
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0", Root: root, Dynamic: true,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return nil, 0, 0, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return nil, 0, 0, nil
 		},
 	})
 
@@ -370,8 +370,8 @@ func TestServePanelOrdersTheRidePauseBeforeTheGitPause(t *testing.T) {
 	gittest.Pause(t, root, "merge", "side")
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0", Root: root, Dynamic: true,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
-			return nil, 0, 0, nil, nil
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			return nil, 0, 0, nil
 		},
 	})
 

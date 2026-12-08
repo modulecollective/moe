@@ -347,9 +347,9 @@ func armedServer(t *testing.T, armed bool) *Server {
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) {
+		GatherDash: func() ([]dash.Row, int, int, error) {
 			return []dash.Row{{Project: "alpha", Run: "old", Workflow: "sdlc",
-				Bucket: dash.BucketCompletedRuns, When: now.Add(-12 * time.Minute)}}, 1, 0, nil, nil
+				Bucket: dash.BucketCompletedRuns, When: now.Add(-12 * time.Minute)}}, 1, 0, nil
 		},
 		Dynamic: armed,
 	})

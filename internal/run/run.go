@@ -1235,24 +1235,6 @@ type JournalIndex struct {
 	// written by `moe chore skip`. Evaluate folds it into the value the
 	// due reasons compare against, as if a run had completed then.
 	ChoreSkipped map[string]time.Time
-	// DailyRunCount maps a UTC date ("2006-01-02") to the number of
-	// distinct runs that had at least one MoE-Run commit that day — the
-	// "runs active per day" tempo the dash histogram charts. A run is
-	// counted by its full (project, slug) identity, not bare slug: slugs
-	// are only per-project unique, so two projects can carry the same
-	// slug and a bare-slug key would collapse them into one tally. Built
-	// by counting distinct (project, slug) pairs per day during the same
-	// walk (a run that commits five times in a day counts once); only days
-	// with activity are present, so a missing key reads as zero.
-	DailyRunCount map[string]int
-	// DailyRunCountByProject maps a project id to that project's own
-	// DailyRunCount (UTC date → distinct run slugs active that day). The
-	// per-project slice the dash filters to under `--project`.
-	// Commits with no MoE-Project trailer bucket under "" — nobody reads
-	// that key by name (the empty filter takes the global DailyRunCount
-	// path), but it keeps the global total whole. Summing every project's
-	// per-day count reproduces DailyRunCount.
-	DailyRunCountByProject map[string]map[string]int
 }
 
 // WorkTurnKey scopes a work-turn lookup to (project, run, doc). The
@@ -1492,18 +1474,9 @@ func setFirst(dst *string, v string) {
 // Every map is first-wins, so the HEAD-first order of `git log` is
 // what makes the newest commit's fact the one that sticks.
 type journalWalk struct {
-	idx *JournalIndex
-	// dailyProjSlugs accumulates, per project, the distinct slug set
-	// active on each UTC day (project → day → set<slug>). Nesting by
-	// project encodes the qualified (project, slug) identity a run is
-	// counted by — within one project a bare slug is unique. Kept as
-	// sets during the walk (so repeat commits from one run on one day
-	// collapse to a single tally) and folded to the two DailyRunCount
-	// maps by finish — storing the counts, not the sets, keeps the index
-	// small.
-	dailyProjSlugs map[string]map[string]map[string]struct{}
-	quotaSeen      map[string]bool
-	quotaResolved  map[string]map[string]bool
+	idx           *JournalIndex
+	quotaSeen     map[string]bool
+	quotaResolved map[string]map[string]bool
 	// A historical open could carry MoE-Chore before MoE-Kind existed.
 	// Only the first scoped record can supply that legacy open.
 	legacyChoreOpens map[string]ChoreEvent
@@ -1538,7 +1511,6 @@ func newJournalWalk() *journalWalk {
 			ChoreTouched:         make(map[string]time.Time),
 			ChoreSkipped:         make(map[string]time.Time),
 		},
-		dailyProjSlugs:   make(map[string]map[string]map[string]struct{}),
 		quotaSeen:        make(map[string]bool),
 		quotaResolved:    make(map[string]map[string]bool),
 		legacyChoreOpens: make(map[string]ChoreEvent),
@@ -1565,7 +1537,6 @@ func (w *journalWalk) fold(c *journalCommit) {
 	if c.slug == "" {
 		return
 	}
-	w.foldDaily(c)
 	// foldTurns reads LastOperatorActivity before foldActivity adds this
 	// commit, so a turn never counts itself as a touch above it.
 	w.foldTurns(c)
@@ -1608,25 +1579,6 @@ func (w *journalWalk) foldQuota(c *journalCommit) {
 		}
 		w.quotaSeen[token] = true
 	}
-}
-
-// foldDaily tallies the slug under its commit's project and UTC day for
-// the activity histogram. Unlike LastActivity (first-commit-wins),
-// every commit contributes — the set membership dedups within a day. A
-// commit with no MoE-Project trailer buckets under "".
-func (w *journalWalk) foldDaily(c *journalCommit) {
-	day := c.when.Format("2006-01-02")
-	byDay := w.dailyProjSlugs[c.project]
-	if byDay == nil {
-		byDay = make(map[string]map[string]struct{})
-		w.dailyProjSlugs[c.project] = byDay
-	}
-	set := byDay[day]
-	if set == nil {
-		set = make(map[string]struct{})
-		byDay[day] = set
-	}
-	set[c.slug] = struct{}{}
 }
 
 func (w *journalWalk) foldActivity(c *journalCommit) {
@@ -1807,26 +1759,14 @@ func (w *journalWalk) foldTurns(c *journalCommit) {
 	}
 }
 
-// finish collapses the per-(project,day) slug sets to distinct-run
-// counts: the per-project map keeps each project's own window, and the
-// global map sums them — so two projects sharing a slug on one day
-// count as two distinct runs globally, one in each project.
+// finish lets a legacy chore open stand only where no typed open was
+// seen.
 func (w *journalWalk) finish() *JournalIndex {
 	idx := w.idx
 	for key, event := range w.legacyChoreOpens {
 		if _, typed := idx.ChoreOpens[key]; !typed {
 			idx.ChoreOpens[key] = event
 		}
-	}
-	idx.DailyRunCount = make(map[string]int)
-	idx.DailyRunCountByProject = make(map[string]map[string]int, len(w.dailyProjSlugs))
-	for proj, byDay := range w.dailyProjSlugs {
-		perProject := make(map[string]int, len(byDay))
-		for day, set := range byDay {
-			perProject[day] = len(set)
-			idx.DailyRunCount[day] += len(set)
-		}
-		idx.DailyRunCountByProject[proj] = perProject
 	}
 	return idx
 }

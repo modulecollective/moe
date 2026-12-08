@@ -23,7 +23,7 @@ func TestNavMainListCarriesLoreAndUsage(t *testing.T) {
 	gittest.InitAt(t, root)
 	gittest.Commit(t, root, "seed")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
+		GatherDash: func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil }})
 	for path, current := range map[string]string{"/lore": "/lore", "/usage": "/usage"} {
 		body := getBody(t, s, path)
 		nav := htmlSection(t, body, `<nav class="nav" id="nav" aria-label="Main">`, "</nav>")
@@ -90,7 +90,7 @@ func TestNavRecentsCapAndShowMore(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newTestServer(t, Options{Root: t.TempDir(),
-				GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return tc.rows, 1, 0, nil, nil }})
+				GatherDash: func() ([]dash.Row, int, int, error) { return tc.rows, 1, 0, nil }})
 			body := getBody(t, s, tc.path)
 			recents := htmlSection(t, body, `id="nav-recents"`, "</div>")
 			list := htmlSection(t, recents, "<ul>", "</ul>")
@@ -120,7 +120,7 @@ func TestNavRecentsCapAndShowMore(t *testing.T) {
 	// back to a URL that may have no GET.
 	t.Run("POST render", func(t *testing.T) {
 		s := newTestServer(t, Options{Root: t.TempDir(),
-			GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return rows, 1, 0, nil, nil }})
+			GatherDash: func() ([]dash.Row, int, int, error) { return rows, 1, 0, nil }})
 		vm := s.shell(httptest.NewRequest("POST", "/agent", nil), pageMeta{Title: "Agent default changed", Current: "serve"})
 		if len(vm.Nav.Recents) != recentCap || vm.Nav.More != "" {
 			t.Errorf("POST render: %d rows, More %q; want %d and none", len(vm.Nav.Recents), vm.Nav.More, recentCap)
@@ -133,7 +133,7 @@ func TestNavRecentsCapAndShowMore(t *testing.T) {
 // destinations and Recents.
 func TestNavPinsHeadAndFootAroundOneScrollRegion(t *testing.T) {
 	s := newTestServer(t, Options{Root: t.TempDir(),
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
+		GatherDash: func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil }})
 	nav := htmlSection(t, getBody(t, s, "/lore"), `<nav class="nav" id="nav" aria-label="Main">`, "</nav>")
 	// The nav's direct children are its divs at depth zero; nothing else
 	// sits at that depth.
@@ -269,7 +269,7 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 // both full and live responses.
 func TestNavStatusTitleIsTheStatus(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil }})
+		GatherDash: func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil }})
 	for _, path := range []string{"/lore", "/lore?live=1"} {
 		link := htmlSection(t, getBody(t, s, path), `<a class="serve-status"`, ">")
 		if !strings.Contains(link, `title="Unarmed"`) {
@@ -314,7 +314,7 @@ func TestNavStatusTitleIsTheStatus(t *testing.T) {
 // visible in the foot row and hides the theme switch.
 func TestNavHeadWordmarkAndFootRailButton(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
-		GatherDash: func(string) ([]dash.Row, int, int, []int, error) { return nil, 0, 0, nil, nil },
+		GatherDash: func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil },
 	})
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))

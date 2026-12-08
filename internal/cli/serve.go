@@ -150,12 +150,12 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 		// the chain graph or the workflow registry is answered on this
 		// side. It only ticks on an armed serve — see Options.Dynamic.
 		Heartbeat: newHeartbeatGate(root),
-		GatherDash: func(projectID string) ([]dash.Row, int, int, []int, error) {
-			snap, err := GatherDashSnapshot(root, time.Now().UTC(), DashFilter{ProjectFilter: projectID})
+		GatherDash: func() ([]dash.Row, int, int, error) {
+			snap, err := GatherDashSnapshot(root, time.Now().UTC(), DashFilter{})
 			if err != nil {
-				return nil, 0, 0, nil, err
+				return nil, 0, 0, err
 			}
-			return snap.Rows, snap.ProjectCount, snap.ActiveProjects, snap.Histogram, nil
+			return snap.Rows, snap.ProjectCount, snap.ActiveProjects, nil
 		},
 		ReadDocket: func() (serve.DocketView, error) { return readServeDocket(root) },
 		EditDocket: func(expect string, op serve.DocketOp) error { return editServeDocket(root, expect, op) },
