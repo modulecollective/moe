@@ -129,7 +129,7 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 
 	// Browsers send \r\n in textarea bodies; the record lives on disk as
 	// LF, same normalisation every other prose form here does.
-	text := strings.ReplaceAll(r.FormValue("text"), "\r\n", "\n")
+	text := formText(r, "text")
 	if strings.TrimSpace(text) == "" {
 		http.Error(w, "input: nothing to write", http.StatusBadRequest)
 		return

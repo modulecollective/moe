@@ -855,7 +855,7 @@ func (s *Server) handleNewCaptureSubmit(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	id := strings.TrimSpace(r.FormValue("id"))
-	body := strings.ReplaceAll(r.FormValue("body"), "\r\n", "\n")
+	body := formText(r, "body")
 	// Echo the raw typed id and body on every error path so the operator
 	// never loses a multi-line capture to a validation slip.
 	fail := func(msg string) { s.renderCaptureFormError(w, r, kind, id, body, msg) }
@@ -1015,7 +1015,7 @@ func (s *Server) handleCaptureEditSubmit(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "bad form: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	body := strings.ReplaceAll(r.FormValue("body"), "\r\n", "\n")
+	body := formText(r, "body")
 	revision := r.FormValue("revision")
 
 	err := runopen.EditCanvas(s.opts.Root, projectID, slug, runopen.Edit{

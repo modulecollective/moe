@@ -157,7 +157,7 @@ func choreFormSpec(r *http.Request) chore.Spec {
 		When:          r.FormValue("when"),
 		OnceIfMissing: r.FormValue("once_if_missing"),
 		Workflow:      r.FormValue("workflow"),
-		Prompt:        strings.ReplaceAll(r.FormValue("prompt"), "\r\n", "\n"),
+		Prompt:        formText(r, "prompt"),
 	}
 }
 

@@ -84,20 +84,8 @@ func codeSpansHTML(s string) template.HTML {
 // no git calls (provenance lives on the entry page).
 func (s *Server) handleLoreIndex(w http.ResponseWriter, r *http.Request) {
 	dir := lore.Dir(s.opts.Root)
-	entries, err := os.ReadDir(dir)
-	if err != nil && !os.IsNotExist(err) {
-		http.Error(w, "lore read: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
 	var vm loreIndexVM
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".md") {
-			continue
-		}
-		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
-			continue
-		}
+	for _, name := range listMarkdown(dir) {
 		front, _ := splitFrontmatter(readFileString(filepath.Join(dir, name)))
 		slug := strings.TrimSuffix(name, ".md")
 		title := front["title"]
