@@ -78,7 +78,7 @@ func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = owner.Release() })
-	if _, err := input.Ask(root, "beta", "d", "beta/d", "Which store?", ""); err != nil {
+	if _, err := input.AskSpentReview(root, "beta", "d", "Which store?", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range []run.Options{

@@ -40,7 +40,10 @@ func TestWithdrawSpentReviewRecognizesOnlyItsOwnQuestions(t *testing.T) {
 			if tc.tagged {
 				e, err = AskSpentReview(root, "moe", "work", tc.question, "")
 			} else {
-				e, err = Ask(root, "moe", "work", tc.asker, tc.question, "")
+				// An untagged ask is a record from before ask_kind; only
+				// old records carry one.
+				e = Entry{ID: 1, AskedBy: tc.asker, Question: tc.question}
+				commitRecord(t, root, "work", File{Notes: []Entry{e}}, "Ask moe/work#1")
 			}
 			if err != nil {
 				t.Fatal(err)

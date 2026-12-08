@@ -402,25 +402,16 @@ func AddWithOrigin(root, projectID, runID, text string, origin *actionorigin.Ori
 	return e, nil
 }
 
-// Ask opens one prose ping on a run and commits it. askedBy is the
-// qualified "<project>/<run>" of the asking run; consent is the
-// MoE-Consent value of the walk it made the ask under, empty when no
-// machine walk is running (a hand-typed cascade's spent review park).
+// AskSpentReview opens a spent-review question on its own run and
+// commits it. consent is the MoE-Consent value of the walk it made the
+// ask under, empty when no machine walk is running (a hand-typed
+// cascade's spent review park).
 //
 // Refuses a run that isn't in progress (ErrNotLive), an empty question
 // (ErrEmpty), and a run that already has one open (ErrOpenPing). All
 // three are the caller's cue to warn and carry on rather than fail the
 // park.
-func Ask(root, projectID, runID, askedBy, question, consent string) (Entry, error) {
-	return askQuestion(root, projectID, runID, askedBy, "", question, consent)
-}
-
-// AskSpentReview records a spent-review question on its own run.
 func AskSpentReview(root, projectID, runID, question, consent string) (Entry, error) {
-	return askQuestion(root, projectID, runID, projectID+"/"+runID, spentReviewAskKind, question, consent)
-}
-
-func askQuestion(root, projectID, runID, askedBy, kind, question, consent string) (Entry, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
 		return Entry{}, refusal.Mark(fmt.Errorf("%w: question has no text", ErrEmpty))
@@ -434,7 +425,7 @@ func askQuestion(root, projectID, runID, askedBy, kind, question, consent string
 		if open, ok := f.OpenPing(); ok {
 			return File{}, "", refusal.Mark(fmt.Errorf("%w: %s/%s#%d — %s", ErrOpenPing, projectID, runID, open.ID, open.Question))
 		}
-		e = Entry{ID: len(f.Notes) + 1, AskedBy: askedBy, AskKind: kind, Question: question}
+		e = Entry{ID: len(f.Notes) + 1, AskedBy: projectID + "/" + runID, AskKind: spentReviewAskKind, Question: question}
 		f.Notes = append(f.Notes, e)
 
 		ref := fmt.Sprintf("%s/%s#%d", projectID, runID, e.ID)

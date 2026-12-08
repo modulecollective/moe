@@ -29,7 +29,7 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 			switch kind {
 			case "note_answers":
 				// A note on a run with an open question answers it.
-				ping, err := input.Ask(root, "tele", "work", "tele/work", "Which API?", "")
+				ping, err := input.AskSpentReview(root, "tele", "work", "Which API?", "")
 				if err != nil || ping.ID != 1 {
 					t.Fatalf("ping: %+v %v", ping, err)
 				}

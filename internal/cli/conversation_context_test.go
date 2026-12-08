@@ -43,7 +43,7 @@ func TestConversationStateCallbackReadsCurrentQuestionAndDelivery(t *testing.T) 
 	if _, err := input.Add(root, "tele", "work", "an ordinary pending note"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := input.Ask(root, "tele", "work", "tele/work", strings.Repeat("λ", 400), "")
+	_, err := input.AskSpentReview(root, "tele", "work", strings.Repeat("λ", 400), "")
 	if err != nil {
 		t.Fatal(err)
 	}

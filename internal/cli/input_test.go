@@ -23,7 +23,7 @@ func seedParkedRun(t *testing.T, root, slug string) *run.Metadata {
 
 func askOn(t *testing.T, root, projectID, slug, question string) {
 	t.Helper()
-	if _, err := input.Ask(root, projectID, slug, "moe/pulse-one", question, "dynamic"); err != nil {
+	if _, err := input.AskSpentReview(root, projectID, slug, question, "dynamic"); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -28,7 +29,7 @@ func seedInputRoot(t *testing.T) string {
 
 func askOn(t *testing.T, root, slug, question string) input.Entry {
 	t.Helper()
-	e, err := input.Ask(root, "alpha", slug, "alpha/pulse-one", question, "dynamic")
+	e, err := input.AskSpentReview(root, "alpha", slug, question, "dynamic")
 	if err != nil {
 		t.Fatalf("Ask: %v", err)
 	}
@@ -350,11 +351,15 @@ func TestRunPageSeparatesQuestionFromAnswerHint(t *testing.T) {
 		`<p class="input-hint" id="input-hint-alpha-fix-it">`+spentHint+`</p>`,
 		`>Send input</button>`)
 
+	// A self-ask recorded before ask_kind: only old records carry one.
 	legacy := seedInputRoot(t)
 	const old = "Review stopped: review has run 10 times (cap 10). " + spentHint
-	if _, err := input.Ask(legacy, "alpha", "fix-it", "alpha/fix-it", old, "dynamic"); err != nil {
+	record, err := json.Marshal(input.File{Notes: []input.Entry{{ID: 1, AskedBy: "alpha/fix-it", Question: old}}})
+	if err != nil {
 		t.Fatal(err)
 	}
+	writeFile(t, legacy, input.Path("alpha", "fix-it"), string(record))
+	gittest.Commit(t, legacy, "Ask alpha/fix-it#1")
 	ls := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: legacy})
 	section = htmlSection(t, getBody(t, ls, "/run/alpha/fix-it"), `<section id="run-inputs"`, "</section>")
 	if !strings.Contains(section, old) || strings.Contains(section, "input-hint") || strings.Contains(section, "aria-describedby") {
@@ -366,7 +371,7 @@ func TestRunPageSeparatesQuestionFromAnswerHint(t *testing.T) {
 // question and the input, and escapes the operator's markup.
 func TestRunPageRendersCodeSpansInAskedAndSent(t *testing.T) {
 	root := seedInputRoot(t)
-	if _, err := input.Ask(root, "alpha", "fix-it", "alpha/pulse-one", "Which `store`?", "dynamic"); err != nil {
+	if _, err := input.AskSpentReview(root, "alpha", "fix-it", "Which `store`?", "dynamic"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := input.Add(root, "alpha", "fix-it", "Use <the> `pg` one."); err != nil {

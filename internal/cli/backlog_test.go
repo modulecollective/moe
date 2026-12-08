@@ -69,7 +69,7 @@ func placementBoard(t *testing.T) (string, map[string]wantPlace) {
 		t.Cleanup(func() { _ = h.Release() })
 	}
 	for _, slug := range []string{"dock-asking", "asking"} {
-		if _, err := input.Ask(root, "tele", slug, "tele/"+slug, "Which store?", ""); err != nil {
+		if _, err := input.AskSpentReview(root, "tele", slug, "Which store?", ""); err != nil {
 			t.Fatal(err)
 		}
 	}

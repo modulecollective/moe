@@ -280,15 +280,15 @@ func TestReviewEscalatedStillOffersInteractiveKickback(t *testing.T) {
 	}
 }
 
-// seedLiveReviewRun lays down the run.json input.Ask reads to accept an
-// ask; the cascade fixtures otherwise carry only canvases.
+// seedLiveReviewRun lays down the run.json input.AskSpentReview reads to
+// accept an ask; the cascade fixtures otherwise carry only canvases.
 func seedLiveReviewRun(t *testing.T, root string, md *run.Metadata) {
 	t.Helper()
 	seedRunJSON(t, root, md.Project, md.ID, md.Workflow, md.Status)
 }
 
 // openPings returns the run's open pings — never more than one when
-// input.Ask is the only writer, so a second is a test failure.
+// input.AskSpentReview is the only writer, so a second is a test failure.
 func openPings(t *testing.T, root string, md *run.Metadata) []input.Entry {
 	t.Helper()
 	f, err := input.Load(root, md.Project, md.ID)

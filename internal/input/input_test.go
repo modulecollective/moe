@@ -48,8 +48,7 @@ func seedRun(t *testing.T, root, slug string) *run.Metadata {
 
 func ask(t *testing.T, root, slug string) Entry {
 	t.Helper()
-	e, err := Ask(root, "moe", slug, "moe/pulse-one",
-		"Which compatibility policy?", "dynamic")
+	e, err := AskSpentReview(root, "moe", slug, "Which compatibility policy?", "dynamic")
 	if err != nil {
 		t.Fatalf("Ask: %v", err)
 	}
@@ -180,8 +179,7 @@ func TestAskRefusesSecondOpenPingAndANoteAnswersIt(t *testing.T) {
 	seedRun(t, root, "change-auth")
 	ask(t, root, "change-auth")
 
-	_, err := Ask(root, "moe", "change-auth", "moe/pulse-two",
-		"Something else?", "dynamic")
+	_, err := AskSpentReview(root, "moe", "change-auth", "Something else?", "dynamic")
 	if !errors.Is(err, ErrOpenPing) {
 		t.Fatalf("second Ask err = %v, want ErrOpenPing", err)
 	}
@@ -209,8 +207,7 @@ func TestAskAllowedAfterAnswer(t *testing.T) {
 	if _, err := Add(root, "moe", "change-auth", "Adopt."); err != nil {
 		t.Fatal(err)
 	}
-	e, err := Ask(root, "moe", "change-auth", "moe/pulse-two",
-		"And the migration?", "dynamic")
+	e, err := AskSpentReview(root, "moe", "change-auth", "And the migration?", "dynamic")
 	if err != nil {
 		t.Fatalf("follow-up Ask: %v", err)
 	}
@@ -234,8 +231,7 @@ func TestTerminalRunRefusesEveryWrite(t *testing.T) {
 	if _, err := Add(root, "moe", "change-auth", "too late"); !errors.Is(err, ErrNotLive) {
 		t.Fatalf("Add on merged run = %v, want ErrNotLive", err)
 	}
-	if _, err := Ask(root, "moe", "change-auth", "moe/pulse-two",
-		"Anything?", "dynamic"); !errors.Is(err, ErrNotLive) {
+	if _, err := AskSpentReview(root, "moe", "change-auth", "Anything?", "dynamic"); !errors.Is(err, ErrNotLive) {
 		t.Fatalf("Ask on merged run = %v, want ErrNotLive", err)
 	}
 }
@@ -246,7 +242,7 @@ func TestEmptyProseIsRefused(t *testing.T) {
 	if _, err := Add(root, "moe", "change-auth", "  \n "); !errors.Is(err, ErrEmpty) {
 		t.Fatalf("blank Add = %v, want ErrEmpty", err)
 	}
-	if _, err := Ask(root, "moe", "change-auth", "moe/p", " ", "dynamic"); !errors.Is(err, ErrEmpty) {
+	if _, err := AskSpentReview(root, "moe", "change-auth", " ", "dynamic"); !errors.Is(err, ErrEmpty) {
 		t.Fatalf("blank Ask = %v, want ErrEmpty", err)
 	}
 	ask(t, root, "change-auth")
@@ -455,8 +451,7 @@ func TestScanFiltersByProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask(t, root, "mine")
-	if _, err := Ask(root, "other", "theirs", "other/pulse",
-		"Which?", "dynamic"); err != nil {
+	if _, err := AskSpentReview(root, "other", "theirs", "Which?", "dynamic"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -579,8 +574,7 @@ func TestAskRefusesAPingOpenedMidWindow(t *testing.T) {
 		}}, "Ask moe/change-auth#1")
 	})
 
-	_, err := Ask(root, "moe", "change-auth", "moe/pulse-one",
-		"Ship behind a flag?", "dynamic")
+	_, err := AskSpentReview(root, "moe", "change-auth", "Ship behind a flag?", "dynamic")
 	if !errors.Is(err, ErrOpenPing) {
 		t.Fatalf("Ask err = %v, want ErrOpenPing", err)
 	}
