@@ -44,14 +44,22 @@ func prFileReply(total int, paths ...string) string {
 	return string(body)
 }
 
+// reconcile runs one sweep over the fixture's project and returns how
+// many runs transitioned and what went to stderr.
 func (f *reconcileFixture) reconcile() (int, string) {
 	f.t.Helper()
 	var stdout, stderr bytes.Buffer
-	moved, err := reconcilePushedRuns(f.root, f.projectID, reconcileVia{}, &stdout, &stderr)
-	if err != nil {
-		f.t.Fatalf("reconcile = %d, %v\nstdout: %s\nstderr: %s", moved, err, &stdout, &stderr)
+	if err := reconcilePushedRuns(f.root, f.projectID, reconcileVia{}, &stdout, &stderr); err != nil {
+		f.t.Fatalf("reconcile: %v\nstdout: %s\nstderr: %s", err, &stdout, &stderr)
 	}
-	return moved, stderr.String()
+	return reconciledRuns(stdout.String()), stderr.String()
+}
+
+// reconciledRuns counts the runs a reconcile sweep transitioned:
+// reconcileOnePushedRun prints its `<id>: pushed -> merged|closed` line
+// if and only if the terminal transition committed.
+func reconciledRuns(stdout string) int {
+	return strings.Count(stdout, ": pushed -> ")
 }
 
 func (f *reconcileFixture) assertPRMerge(landing string, chores ...string) {

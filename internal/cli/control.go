@@ -189,7 +189,7 @@ func runControlShow(args []string, stdout, stderr io.Writer) int {
 	key := md.Project + "/" + md.ID
 	moePrintf(stdout, "%s (%s, %s)\n", key, md.Workflow, md.Status)
 	now := time.Now()
-	o := ObserveRuns(root, []*run.Metadata{md}, now)[key]
+	o := observeRun(root, md, now)
 	for _, line := range o.Details(now) {
 		moePrintf(stdout, "  %s\n", line)
 	}

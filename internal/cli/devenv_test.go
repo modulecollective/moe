@@ -869,14 +869,14 @@ func TestDevEnvInspectCacheFindsOwnRevisionAndKeepsNewRunWarm(t *testing.T) {
 	gittest.Run(t, root, "commit", "-m", "own hook\n\nMoE-Project: tele\nMoE-Run: fix-it\n")
 
 	oldRun := &run.Metadata{Project: projectID, ID: "fix-it"}
-	_, ok, staleDir, staleRevision, err := devEnvInspectCache(root, workTree, oldRun)
-	if err != nil || !ok || staleDir != nil || !staleRevision {
-		t.Fatalf("old holder: ok=%v staleDir=%v staleRevision=%v err=%v", ok, staleDir, staleRevision, err)
+	env, staleDir, staleRevision, err := devEnvInspectCache(root, workTree, oldRun)
+	if err != nil || staleDir != nil || !staleRevision || env["GEN"] != "warm" {
+		t.Fatalf("old holder: env=%v staleDir=%v staleRevision=%v err=%v", env, staleDir, staleRevision, err)
 	}
 	newRun := &run.Metadata{Project: projectID, ID: "next-run"}
-	env, ok, staleDir, staleRevision, err := devEnvInspectCache(root, workTree, newRun)
-	if err != nil || !ok || staleDir != nil || staleRevision || env["GEN"] != "warm" {
-		t.Fatalf("new holder: env=%v ok=%v staleDir=%v staleRevision=%v err=%v", env, ok, staleDir, staleRevision, err)
+	env, staleDir, staleRevision, err = devEnvInspectCache(root, workTree, newRun)
+	if err != nil || staleDir != nil || staleRevision || env["GEN"] != "warm" {
+		t.Fatalf("new holder: env=%v staleDir=%v staleRevision=%v err=%v", env, staleDir, staleRevision, err)
 	}
 }
 

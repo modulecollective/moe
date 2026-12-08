@@ -34,7 +34,7 @@ func TestRideSpentReviewLoopParks(t *testing.T) {
 	commitReviewCanvas(t, root, md, escalatedReviewCanvas)
 	stubSdlcStageWritingCanvas(t, root, md, "review", escalatedReviewCanvas)
 	realGate := checkCascadeStageGate
-	checkCascadeStageGate = func(wf *Workflow, md *run.Metadata, stage string, stderr io.Writer) (bool, int) {
+	checkCascadeStageGate = func(wf *workflowDef, md *run.Metadata, stage string, stderr io.Writer) (bool, int) {
 		if stage != "review" {
 			return true, 0
 		}

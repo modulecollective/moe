@@ -203,7 +203,7 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 //
 // An unchanged stub mints nothing: a run that is only a heading is an
 // accidental Backlog row that needs an explicit close.
-func seedFirstStage(root string, wf *Workflow, project, slug string, opts *run.Options, tmpPath *string, stderr io.Writer) int {
+func seedFirstStage(root string, wf *workflowDef, project, slug string, opts *run.Options, tmpPath *string, stderr io.Writer) int {
 	if os.Getenv("VISUAL") == "" && os.Getenv("EDITOR") == "" {
 		moePrintf(stderr, "%s new: set $EDITOR or $VISUAL — --seed needs an editor\n", wf.Name)
 		return 1

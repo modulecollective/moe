@@ -217,11 +217,7 @@ func TestUpstream_NoUpstreamReturnsEmpty(t *testing.T) {
 	dir := gittest.Init(t)
 	gittest.Commit(t, dir, "init")
 
-	got, err := Upstream(dir)
-	if err != nil {
-		t.Fatalf("Upstream on fresh branch: %v", err)
-	}
-	if got != "" {
+	if got := Upstream(dir); got != "" {
 		t.Fatalf("Upstream = %q, want \"\"", got)
 	}
 }
@@ -237,10 +233,7 @@ func TestUpstream_ReturnsConfiguredRef(t *testing.T) {
 	gittest.Run(t, dir, "remote", "add", "origin", bare)
 	gittest.Run(t, dir, "push", "-u", "origin", "HEAD")
 
-	got, err := Upstream(dir)
-	if err != nil {
-		t.Fatalf("Upstream: %v", err)
-	}
+	got := Upstream(dir)
 	if !strings.HasPrefix(got, "origin/") {
 		t.Fatalf("Upstream = %q, want something under origin/", got)
 	}

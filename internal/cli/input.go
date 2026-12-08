@@ -182,7 +182,7 @@ var sendCommentsOperation = sharedMutation("send_comments",
 			// Send is idempotent: a replay finds nothing held and commits nothing.
 			return conversation.ActionResult{State: "sent", Reference: ref}, nil
 		}
-		if _, err := project.LoadTarget(root, q.Project); err != nil {
+		if err := project.CheckTarget(root, q.Project); err != nil {
 			return conversation.ActionResult{}, err
 		}
 		ids, err := input.Send(root, q.Project, q.Run)

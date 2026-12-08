@@ -120,7 +120,7 @@ func TestSyncDefersARunAnotherInvocationOwns(t *testing.T) {
 	h := holdElsewhere(t, f.root, f.projectID, f.runID)
 
 	var stdout, stderr bytes.Buffer
-	if _, err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
+	if err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	if md := f.reload(); md.Status != run.StatusPushed {
@@ -138,7 +138,7 @@ func TestSyncDefersARunAnotherInvocationOwns(t *testing.T) {
 
 	h.Release()
 	stdout.Reset()
-	if _, err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
+	if err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	if md := f.reload(); md.Status != run.StatusMerged {

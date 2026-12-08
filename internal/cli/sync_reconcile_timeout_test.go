@@ -48,9 +48,9 @@ func TestReconcilePRViewTimeoutLeavesRunPushed(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	start := time.Now()
-	moved, err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr)
+	err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr)
 	elapsed := time.Since(start)
-	if err != nil || moved != 0 {
+	if moved := reconciledRuns(stdout.String()); err != nil || moved != 0 {
 		t.Fatalf("reconcile = %d, %v; want 0, nil\nstderr=%s", moved, err, stderr.String())
 	}
 	if md := f.reload(); md.Status != run.StatusPushed {
@@ -112,8 +112,8 @@ func TestReconcileDeleteTimeoutRetriesFree(t *testing.T) {
 	before := lastCommitMessage(t, f.root)
 
 	var stdout, stderr bytes.Buffer
-	moved, err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr)
-	if err != nil || moved != 0 {
+	err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr)
+	if moved := reconciledRuns(stdout.String()); err != nil || moved != 0 {
 		t.Fatalf("reconcile = %d, %v; want 0, nil\nstderr=%s", moved, err, stderr.String())
 	}
 	if md := f.reload(); md.Status != run.StatusPushed {
@@ -129,7 +129,7 @@ func TestReconcileDeleteTimeoutRetriesFree(t *testing.T) {
 	t.Setenv("MOE_FAKE_GH_HOOK", "")
 	stdout.Reset()
 	stderr.Reset()
-	if _, err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
+	if err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("retry: %v\nstderr=%s", err, stderr.String())
 	}
 	if md := f.reload(); md.Status != run.StatusMerged {
@@ -153,7 +153,7 @@ func TestReconcileDeleteFailureStillMoves(t *testing.T) {
 	t.Setenv("MOE_FAKE_GH_HOOK", hook)
 
 	var stdout, stderr bytes.Buffer
-	if _, err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
+	if err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("reconcile: %v\nstderr=%s", err, stderr.String())
 	}
 	if md := f.reload(); md.Status != run.StatusClosed {
@@ -184,9 +184,9 @@ func TestReconcileFetchTimeoutLeavesRunPushed(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	start := time.Now()
-	moved, err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr)
+	err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr)
 	elapsed := time.Since(start)
-	if err != nil || moved != 0 {
+	if moved := reconciledRuns(stdout.String()); err != nil || moved != 0 {
 		t.Fatalf("reconcile = %d, %v; want 0, nil\nstderr=%s", moved, err, stderr.String())
 	}
 	if md := f.reload(); md.Status != run.StatusPushed {

@@ -205,14 +205,14 @@ func Load(root, id string) (*Metadata, error) {
 	return md, nil
 }
 
-// LoadTarget loads a requested project for a mutation. Only an absent
-// record establishes that the requested project is unavailable.
-func LoadTarget(root, id string) (*Metadata, error) {
-	md, err := Load(root, id)
+// CheckTarget checks that a requested project can take a mutation. Only
+// an absent record establishes that the requested project is unavailable.
+func CheckTarget(root, id string) error {
+	_, err := Load(root, id)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, refusal.Mark(err)
+		return refusal.Mark(err)
 	}
-	return md, err
+	return err
 }
 
 // deriveID extracts a project id from the last path component of a repo URL,

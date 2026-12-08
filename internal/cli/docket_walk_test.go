@@ -497,7 +497,7 @@ func TestDocketRideParkIsNotAFailure(t *testing.T) {
 	groomFixture(t, root, "brief")
 	docketRuns(t, root, "moe/brief")
 	prevGate := checkCascadeStageGate
-	checkCascadeStageGate = func(*Workflow, *run.Metadata, string, io.Writer) (bool, int) { return false, 1 }
+	checkCascadeStageGate = func(*workflowDef, *run.Metadata, string, io.Writer) (bool, int) { return false, 1 }
 	t.Cleanup(func() { checkCascadeStageGate = prevGate })
 	if code := docketRide(root, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("a park exited %d", code)

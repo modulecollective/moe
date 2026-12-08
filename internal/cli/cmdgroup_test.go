@@ -8,7 +8,7 @@ import (
 )
 
 // Mirror image of TestWorkflowNoArgsPrintsUsage — commandGroup is the
-// dispatch shape extracted from Workflow, so the dispatcher contract is
+// dispatch shape extracted from workflowDef, so the dispatcher contract is
 // pinned the same way.
 
 func TestCommandGroupNoArgsPrintsUsage(t *testing.T) {

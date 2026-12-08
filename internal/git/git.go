@@ -542,14 +542,14 @@ func ResolveCommit(dir, ref string) (string, error) {
 // there an upstream to pull from / push to" and any failure here means
 // the answer is "no". A real repo problem (missing git, corrupt index)
 // will surface at the next Run/Output call.
-func Upstream(dir string) (string, error) {
+func Upstream(dir string) string {
 	stdout, _, err := execGit(context.Background(), dir,
 		[]string{"rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"},
 		false, readRetryCap)
 	if err != nil {
-		return "", nil
+		return ""
 	}
-	return strings.TrimSpace(string(stdout)), nil
+	return strings.TrimSpace(string(stdout))
 }
 
 // AheadOf returns the commit count of base..head — i.e. how many

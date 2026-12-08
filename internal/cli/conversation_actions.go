@@ -83,7 +83,7 @@ func conversationRunInput(ctx context.Context, root string, q runInputRequest, o
 		if reconcile {
 			return interruptedJournalOperation, nil
 		}
-		if _, err := project.LoadTarget(root, q.Project); err != nil {
+		if err := project.CheckTarget(root, q.Project); err != nil {
 			return conversation.ActionResult{}, err
 		}
 		if entry, err = input.AddWithOrigin(root, q.Project, q.Run, q.Text, origin, at); err != nil {

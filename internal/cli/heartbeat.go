@@ -223,7 +223,7 @@ func (g *heartbeatGate) reconcileFinishedPRs(log io.Writer, sc *boardScan) {
 			continue
 		}
 		if md := sc.byKey[p.Run]; md != nil && md.Status == run.StatusPushed {
-			if _, err := reconcileOnePushedRun(g.root, md, via, log, log); err != nil {
+			if err := reconcileOnePushedRun(g.root, md, via, log, log); err != nil {
 				fmt.Fprintf(log, "heartbeat: reconcile %s: %v\n", p.Run, err)
 			}
 		}

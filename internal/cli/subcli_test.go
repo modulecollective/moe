@@ -62,7 +62,7 @@ func TestHelpOneLinersListRegisteredVerbs(t *testing.T) {
 }
 
 // TestStageWorkflowsRegisteredAsTopLevel guards the dual-registration
-// contract: every commandGroup that paired with a Workflow installs a
+// contract: every commandGroup that paired with a workflowDef installs a
 // top-level `moe <name>` command via registerGroup. A regression here
 // would break the only way operators invoke these workflows.
 func TestStageWorkflowsRegisteredAsTopLevel(t *testing.T) {
@@ -75,7 +75,7 @@ func TestStageWorkflowsRegisteredAsTopLevel(t *testing.T) {
 
 // TestWorkflowRegisterStagePanicsOnDuplicate pins the duplicate-name
 // panic on the new RegisterStage method — the only invariant left on
-// Workflow itself after the split.
+// workflowDef itself after the split.
 func TestWorkflowRegisterStagePanicsOnDuplicate(t *testing.T) {
 	w := newWorkflow("test-dup-stages")
 	w.RegisterStage("alpha")

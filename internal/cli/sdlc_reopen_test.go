@@ -606,7 +606,7 @@ func TestSDLCReopenAgentFlagRejectsUnknown(t *testing.T) {
 // TestSDLCReopenParkPrintsHintWithoutPrompt: --park opens the reopened
 // run and prints the next-stage hint, then stops without the chain
 // prompt. The seeded design canvas is not a committed work turn, so
-// Workflow.Next lands on design — the run's first live gate.
+// workflowDef.Next lands on design — the run's first live gate.
 func TestSDLCReopenParkPrintsHintWithoutPrompt(t *testing.T) {
 	seedClosedSDLCRun(t, "tele", "fix-it", "# Fix it\n\nThe write-up.\n")
 
@@ -655,7 +655,7 @@ func TestSDLCReopenCascadeLadderCarriesConsent(t *testing.T) {
 			}
 			t.Cleanup(func() { openSdlcStage = prev })
 			prevGate := checkCascadeStageGate
-			checkCascadeStageGate = func(_ *Workflow, _ *run.Metadata, _ string, _ io.Writer) (bool, int) {
+			checkCascadeStageGate = func(_ *workflowDef, _ *run.Metadata, _ string, _ io.Writer) (bool, int) {
 				return true, 0
 			}
 			t.Cleanup(func() { checkCascadeStageGate = prevGate })

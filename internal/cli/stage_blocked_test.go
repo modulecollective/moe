@@ -21,7 +21,7 @@ import (
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
-func checkProgress(t *testing.T, root string, wf *Workflow, md *run.Metadata, stage string, blocked bool) {
+func checkProgress(t *testing.T, root string, wf *workflowDef, md *run.Metadata, stage string, blocked bool) {
 	t.Helper()
 	idx, err := run.BuildJournalIndex(root)
 	if err != nil {

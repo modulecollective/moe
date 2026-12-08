@@ -44,8 +44,8 @@ func TestSyncCommitFailureKeepsCloneAndEnvironment(t *testing.T) {
 	allow := gittest.FailCommits(t, f.root)
 	defer allow()
 	var out, errb bytes.Buffer
-	moved, err := reconcilePushedRuns(f.root, "", reconcileVia{}, &out, &errb)
-	if err == nil || moved != 0 {
+	err := reconcilePushedRuns(f.root, "", reconcileVia{}, &out, &errb)
+	if moved := reconciledRuns(out.String()); err == nil || moved != 0 {
 		t.Fatalf("failed commit outcome: moved=%d err=%v", moved, err)
 	}
 	if got := f.reload().Status; got != run.StatusPushed {
@@ -64,8 +64,8 @@ func TestSyncCleanupFailureStillCountsAndReportsTerminalTransition(t *testing.T)
 	gittest.Run(t, f.root, "commit", "-m", "test: fail post-reconcile cleanup")
 	fakeGh(t, map[string]string{f.prURL: `{"state":"CLOSED","mergeCommit":null}`})
 	var out, errb bytes.Buffer
-	moved, err := reconcilePushedRuns(f.root, "", reconcileVia{}, &out, &errb)
-	if moved != 1 || err == nil || !strings.Contains(out.String(), "pushed -> closed") || !strings.Contains(err.Error(), "is closed; cleanup failed") {
+	err := reconcilePushedRuns(f.root, "", reconcileVia{}, &out, &errb)
+	if moved := reconciledRuns(out.String()); moved != 1 || err == nil || !strings.Contains(out.String(), "pushed -> closed") || !strings.Contains(err.Error(), "is closed; cleanup failed") {
 		t.Fatalf("terminal outcome: moved=%d err=%v out=%q", moved, err, &out)
 	}
 	if got := f.reload().Status; got != run.StatusClosed {
@@ -103,7 +103,7 @@ func TestPushAndSyncCleanupHooksRunOutsideRepositoryLock(t *testing.T) {
 				}
 			} else {
 				fakeGh(t, map[string]string{sf.prURL: `{"state":"CLOSED","mergeCommit":null}`})
-				if _, err := reconcilePushedRuns(root, "", reconcileVia{}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+				if err := reconcilePushedRuns(root, "", reconcileVia{}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
 					t.Fatal(err)
 				}
 			}

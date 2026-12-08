@@ -95,11 +95,10 @@ func (o runObservation) Stopped() bool {
 	return o.Status == run.StatusInProgress && !o.Owned && o.OwnerErr == nil
 }
 
-// ObserveRuns observes the given runs, probing endpoints only for runs
-// whose guard is held, with bounded concurrency and an overall budget.
-// Callers pass runs already narrowed by their own filters.
-func ObserveRuns(root string, mds []*run.Metadata, now time.Time) map[string]runObservation {
-	return observeRuns(root, mds, now, nil, nil, nil)
+// observeRun observes one run, probing its endpoint only when its guard
+// is held.
+func observeRun(root string, md *run.Metadata, now time.Time) runObservation {
+	return observeRuns(root, []*run.Metadata{md}, now, nil, nil, nil)[md.Project+"/"+md.ID]
 }
 
 // ownerProbe is one runowner.Busy answer: the guard is held, or the probe

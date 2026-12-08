@@ -16,7 +16,7 @@ const skeletonA = "# Alpha\n\n## Gate\n\n```json\n{\"status\":\"blocked\"}\n```\
 // dirFormWorkflow registers a throwaway workflow whose "assemble" stage
 // is directory-form with two files. Nothing about it is named build, so
 // a test that passes here proves the machinery keys on the declaration.
-func dirFormWorkflow(t *testing.T) *Workflow {
+func dirFormWorkflow(t *testing.T) *workflowDef {
 	t.Helper()
 	w := newWorkflow("dirform-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-")))
 	w.RegisterStage("plan")

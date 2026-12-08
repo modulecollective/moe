@@ -94,7 +94,7 @@ func TestOwedFinishReadsAsItsLocalOutcome(t *testing.T) {
 	root, md, dispatched, push, _ := owedFinishFixture(t)
 	before, ran := journalState(t, root), len(*dispatched)
 
-	o := ObserveRuns(root, []*run.Metadata{md}, time.Now())["moe/change-auth"]
+	o := observeRun(root, md, time.Now())
 	if got := o.Summary(time.Now()); got != "finish failed · receipt not recorded" {
 		t.Fatalf("summary = %q", got)
 	}
@@ -230,7 +230,7 @@ func TestLocalReceiptEvidenceEdges(t *testing.T) {
 		}
 	}
 	observe := func() runObservation {
-		return ObserveRuns(root, []*run.Metadata{md}, time.Now())["moe/change-auth"]
+		return observeRun(root, md, time.Now())
 	}
 
 	if got := observe().Summary(time.Now()); got != "finish pending" {
@@ -389,7 +389,7 @@ func TestOwedHoldReceiptOutlivesItsOwner(t *testing.T) {
 				}
 			})
 			observe := func() runObservation {
-				return ObserveRuns(root, []*run.Metadata{md}, time.Now())["moe/change-auth"]
+				return observeRun(root, md, time.Now())
 			}
 			o := observe()
 			r, _ := o.Control.Find("h1")

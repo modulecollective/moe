@@ -277,7 +277,7 @@ func TestReconcileTransitionsMerged(t *testing.T) {
 
 	probeLockDuringGh(t, f.root)
 	var stdout, stderr bytes.Buffer
-	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
+	if err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("reconcile: %v\nstderr=%s", err, stderr.String())
 	}
 
@@ -323,7 +323,7 @@ func TestReconcileTransitionsClosed(t *testing.T) {
 
 	probeLockDuringGh(t, f.root)
 	var stdout, stderr bytes.Buffer
-	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
+	if err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("reconcile: %v\nstderr=%s", err, stderr.String())
 	}
 
@@ -360,7 +360,7 @@ func TestReconcileOpenIsNoop(t *testing.T) {
 
 	probeLockDuringGh(t, f.root)
 	var stdout, stderr bytes.Buffer
-	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
+	if err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("reconcile: %v\nstderr=%s", err, stderr.String())
 	}
 
@@ -389,7 +389,7 @@ func TestReconcileSkipsNonPushedRuns(t *testing.T) {
 	// would fail. That's the assertion: we shouldn't call gh at all.
 
 	var stdout, stderr bytes.Buffer
-	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
+	if err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("reconcile: %v\nstderr=%s", err, stderr.String())
 	}
 	if stdout.Len() != 0 {
@@ -413,7 +413,7 @@ func TestReconcilePushedRunsHoldsNoLockDuringGitHubCalls(t *testing.T) {
 	probeLockDuringGh(t, f.root)
 
 	var stdout, stderr bytes.Buffer
-	if _, err := reconcilePushedRuns(f.root, f.projectID, reconcileVia{}, &stdout, &stderr); err != nil || stderr.Len() != 0 {
+	if err := reconcilePushedRuns(f.root, f.projectID, reconcileVia{}, &stdout, &stderr); err != nil || stderr.Len() != 0 {
 		t.Fatalf("err=%v stderr=%s", err, stderr.String())
 	}
 	if md := f.reload(); md.Status != run.StatusMerged {
@@ -462,12 +462,11 @@ func TestReconcileRejudgesUnderTheLock(t *testing.T) {
 	before := lastCommitMessage(t, f.root)
 
 	var stdout, stderr bytes.Buffer
-	moved, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr)
-	if err != nil {
+	if err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("reconcile: %v\nstderr=%s", err, stderr.String())
 	}
 
-	if moved != 0 {
+	if moved := reconciledRuns(stdout.String()); moved != 0 {
 		t.Errorf("moved = %d, want 0 — the run was already finalised", moved)
 	}
 	if stdout.Len() != 0 {
@@ -498,7 +497,7 @@ func TestReconcileDeletesBranchBeforeTheFlip(t *testing.T) {
 	unfail := gittest.FailCommits(t, f.root)
 
 	var stdout, stderr bytes.Buffer
-	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err == nil {
+	if err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err == nil {
 		t.Fatalf("a refused flip commit should surface as an error")
 	}
 	if md := f.reload(); md.Status != run.StatusPushed {
@@ -511,7 +510,7 @@ func TestReconcileDeletesBranchBeforeTheFlip(t *testing.T) {
 	unfail()
 	stdout.Reset()
 	stderr.Reset()
-	if _, err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
+	if err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
 		t.Fatalf("retry: %v\nstderr=%s", err, stderr.String())
 	}
 	if md := f.reload(); md.Status != run.StatusMerged {

@@ -102,7 +102,7 @@ func shellRunWorkspaceTarget(root, projectID, runID, expectedName string, stdout
 		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
-	extraEnv, _, stale, staleRevision, err := devEnvInspectCache(root, wp, md)
+	extraEnv, stale, staleRevision, err := devEnvInspectCache(root, wp, md)
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
@@ -176,7 +176,7 @@ func shellNamedWorkspace(root, projectID, name string, stdout, stderr io.Writer)
 			moePrintf(stderr, "%v\n", loadErr)
 			return 1
 		}
-		extraEnv, _, stale, staleRevision, err = devEnvInspectCache(root, wp, md)
+		extraEnv, stale, staleRevision, err = devEnvInspectCache(root, wp, md)
 	} else {
 		extraEnv, _, err = devEnvLoadCache(wp)
 		if err == nil {

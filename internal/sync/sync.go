@@ -45,9 +45,9 @@ type gitmoduleEntry struct {
 	Branch string
 }
 
-// Bump records one submodule whose gitlink bureaucracy is about to
+// pointerBump records one submodule whose gitlink bureaucracy is about to
 // advance. Path is repo-relative; FromSHA / ToSHA bound the move.
-type Bump struct {
+type pointerBump struct {
 	Path    string
 	FromSHA string
 	ToSHA   string
@@ -65,11 +65,10 @@ type PRState struct {
 
 // HasUpstream reports whether the branch checked out in dir has an
 // upstream configured. False on a brand-new branch with no @{u}, true
-// otherwise. Thin wrapper around git.Upstream that swallows the error
-// — any failure here means "no upstream" by convention.
+// otherwise. Thin wrapper around git.Upstream, which reads any failure
+// as "no upstream" by convention.
 func HasUpstream(dir string) bool {
-	u, _ := git.Upstream(dir)
-	return u != ""
+	return git.Upstream(dir) != ""
 }
 
 // parseGitmodules reads .gitmodules at path and returns one entry per
@@ -192,17 +191,13 @@ func GitlinkSHA(root, subPath string) (string, error) {
 	return fields[2], nil
 }
 
-// AdvanceSubmodule fetches origin, fast-forwards the tracking branch,
-// and returns a Bump if the submodule's HEAD now differs from the
+// advanceSubmodule fetches origin, fast-forwards the tracking branch,
+// and returns a pointerBump if the submodule's HEAD now differs from the
 // gitlink bureaucracy has recorded. Returns (nil, nil) when already
 // caught up. Refuses to touch a submodule with uncommitted changes,
 // with local commits diverged from origin, or with a detached HEAD
 // carrying commits that the tracking-branch checkout would orphan.
-func AdvanceSubmodule(root string, e gitmoduleEntry, stdout io.Writer) (*Bump, error) {
-	return advanceSubmodule(context.Background(), root, e, stdout, nil)
-}
-
-func advanceSubmodule(ctx context.Context, root string, e gitmoduleEntry, stdout io.Writer, cleanup *project.MaterializeCleanup) (*Bump, error) {
+func advanceSubmodule(ctx context.Context, root string, e gitmoduleEntry, stdout io.Writer, cleanup *project.MaterializeCleanup) (*pointerBump, error) {
 	subAbs := filepath.Join(root, e.Path)
 	// Cold submodule: materialize it before fetching. Without this,
 	// sync silently no-ops on projects that no one has opened a stage
@@ -313,7 +308,7 @@ func advanceSubmodule(ctx context.Context, root string, e gitmoduleEntry, stdout
 	if newHead == linkedSHA {
 		return nil, nil
 	}
-	return &Bump{Path: e.Path, FromSHA: linkedSHA, ToSHA: newHead}, nil
+	return &pointerBump{Path: e.Path, FromSHA: linkedSHA, ToSHA: newHead}, nil
 }
 
 // BumpProjectPointers walks every [submodule] in .gitmodules, brings
@@ -330,9 +325,9 @@ func BumpProjectPointers(root string, stdout io.Writer) error {
 		return nil
 	}
 
-	var bumps []Bump
+	var bumps []pointerBump
 	for _, e := range entries {
-		bump, err := AdvanceSubmodule(root, e, stdout)
+		bump, err := advanceSubmodule(context.Background(), root, e, stdout, nil)
 		if err != nil {
 			return err
 		}
@@ -418,7 +413,7 @@ func BumpOne(ctx context.Context, root, projectID, consent string, stdout io.Wri
 	if out, err := git.Combined(root, "add", bump.Path); err != nil {
 		return fmt.Errorf("moe sync: git add %s: %w (%s)", bump.Path, err, out)
 	}
-	commitArgs := []string{"commit", "-m", pointerBumpCommitMessage([]Bump{*bump}, consent), "--", bump.Path}
+	commitArgs := []string{"commit", "-m", pointerBumpCommitMessage([]pointerBump{*bump}, consent), "--", bump.Path}
 	if out, err := git.Combined(root, commitArgs...); err != nil {
 		return fmt.Errorf("moe sync: git commit: %w (%s)", err, out)
 	}
@@ -441,7 +436,7 @@ func BumpOne(ctx context.Context, root, projectID, consent string, stdout io.Wri
 // existed. It carries no MoE-Document, so the journal index's push-record
 // arm — which needs Document: push as well as the subject — never reads
 // this as a ship.
-func pointerBumpCommitMessage(bumps []Bump, consent string) string {
+func pointerBumpCommitMessage(bumps []pointerBump, consent string) string {
 	sort.Slice(bumps, func(i, j int) bool { return bumps[i].Path < bumps[j].Path })
 	var sb strings.Builder
 	sb.WriteString("Bump project pointers\n\n")
@@ -705,7 +700,7 @@ func Unpushed(root string) (int, error) {
 	if paused, _ := git.RebaseInProgress(root); paused {
 		return 0, nil
 	}
-	upstream, _ := git.Upstream(root)
+	upstream := git.Upstream(root)
 	if upstream == "" {
 		return 0, nil
 	}

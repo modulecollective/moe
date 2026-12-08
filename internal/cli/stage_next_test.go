@@ -491,7 +491,7 @@ func TestPromptStageNextStageBackForWorkflowWithoutDispatcher(t *testing.T) {
 // TestPromptStageNextStageAdvanceMarksAndDeclines drives the click-forward
 // key end-to-end: at the design→code gate, typing `a` declines running
 // code (next.Run must not fire) but writes an `advance: design` marker.
-// The proof is behavioural — after the marker lands, Workflow.Next reports
+// The proof is behavioural — after the marker lands, workflowDef.Next reports
 // code instead of re-opening the parked design stage, which is exactly the
 // re-run the feature exists to avoid.
 func TestPromptStageNextStageAdvanceMarksAndDeclines(t *testing.T) {

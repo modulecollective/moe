@@ -356,7 +356,7 @@ func TestReconcileDropsDocketEntry(t *testing.T) {
 			docketAround(t, f.root, key)
 			fakeGh(t, map[string]string{f.prURL: payload})
 			var stdout, stderr bytes.Buffer
-			if _, err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
+			if err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
 				t.Fatalf("reconcile: %v\n%s", err, &stderr)
 			}
 			if md := f.reload(); md.Status != state {

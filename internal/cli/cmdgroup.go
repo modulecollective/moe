@@ -11,10 +11,10 @@ import (
 // subcommands, e.g. `moe sdlc design` or `moe project new`. It owns
 // the per-verb usage line and the subcommand dispatch table; nothing
 // more. The DAG of stages a workflow walks lives separately in
-// Workflow — commandGroup carries no stage order, no prereqs, no
+// workflowDef — commandGroup carries no stage order, no prereqs, no
 // dash presence.
 //
-// Workflows pair a commandGroup (for dispatch) with a Workflow (for
+// Workflows pair a commandGroup (for dispatch) with a workflowDef (for
 // the stage ladder); non-workflow verbs like `project` only have a
 // commandGroup. See projects/moe/runs/arch-2-workflow-overload-*
 // for the design that split these.

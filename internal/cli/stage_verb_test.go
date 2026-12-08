@@ -71,7 +71,7 @@ func stubCascadeDispatcher(t *testing.T, workflow string, perStageExit map[strin
 	}
 	t.Cleanup(func() { cascadeDispatchers[workflow] = prev })
 	prevGate := checkCascadeStageGate
-	checkCascadeStageGate = func(_ *Workflow, _ *run.Metadata, _ string, _ io.Writer) (bool, int) {
+	checkCascadeStageGate = func(_ *workflowDef, _ *run.Metadata, _ string, _ io.Writer) (bool, int) {
 		return true, 0
 	}
 	t.Cleanup(func() { checkCascadeStageGate = prevGate })

@@ -20,7 +20,7 @@ type command struct {
 	Run     func(args []string, stdout, stderr io.Writer) int
 	// Hidden omits the command from usage listings while keeping it
 	// reachable by exact name. Used for stub stages (a single-stage
-	// workflow's stage is load-bearing for Workflow.Next but isn't an
+	// workflow's stage is load-bearing for workflowDef.Next but isn't an
 	// operator-facing verb).
 	Hidden bool
 	// argKind tags this command's first positional with the value

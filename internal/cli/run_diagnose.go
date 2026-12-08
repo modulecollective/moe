@@ -55,7 +55,7 @@ func diagnoseRun(ctx context.Context, root string, q runTargetRequest) (runDiagn
 		return runDiagnosis{}, err
 	}
 	now := time.Now().UTC()
-	o := ObserveRuns(root, []*run.Metadata{md}, now)[ref]
+	o := observeRun(root, md, now)
 	out := runDiagnosis{Run: md, Stage: o.Progress.Stage, Gate: o.Progress.GateProblems, Control: o.Control, Owned: o.Owned, Live: o.Live, ObservedAt: now}
 	for _, err := range []error{o.ProgressErr, o.ControlErr, o.OwnerErr, o.LiveErr, o.UnrecordedErr} {
 		if err != nil {

@@ -1197,7 +1197,7 @@ func gitLogFormat(t *testing.T, root string, n int, rev, format string) string {
 // registry's duplicate-guard panic. The entry is deleted on cleanup:
 // t.Name() is stable across `-count` iterations, so leaving it behind
 // makes the second iteration panic on the duplicate guard.
-func registerThrowawayWorkflow(t *testing.T, suffix string) *Workflow {
+func registerThrowawayWorkflow(t *testing.T, suffix string) *workflowDef {
 	t.Helper()
 	name := "test-" + suffix + "-" + strings.ReplaceAll(t.Name(), "/", "-")
 	wf := newWorkflow(name)

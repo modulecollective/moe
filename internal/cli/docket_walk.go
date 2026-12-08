@@ -173,7 +173,7 @@ func docketLeaves(sc *boardScan, e docket.Entry) string {
 // stageDone reports whether stage holds a closed turn whose gate passes:
 // all a run parked there lacks is an advance. The docket's ride starts from
 // the successor rather than running such a stage again.
-func stageDone(root string, wf *Workflow, md *run.Metadata, stage string, idx *run.JournalIndex) bool {
+func stageDone(root string, wf *workflowDef, md *run.Metadata, stage string, idx *run.JournalIndex) bool {
 	when, err := workTurnTime(root, md.Project, md.ID, stage, idx)
 	if err != nil || when.IsZero() {
 		return false

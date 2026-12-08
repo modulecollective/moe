@@ -198,24 +198,24 @@ func devEnvLoadCache(workTree string) (map[string]string, bool, error) {
 // committed hook revision must be the one the cache incorporated. Shell
 // callers use this read-only path and point the operator at the owning rebuild
 // verb instead of running lifecycle hooks themselves.
-func devEnvInspectCache(root, workTree string, md *run.Metadata) (map[string]string, bool, *staleDevEnvDir, bool, error) {
+func devEnvInspectCache(root, workTree string, md *run.Metadata) (map[string]string, *staleDevEnvDir, bool, error) {
 	cache, ok, err := readDevEnvCacheRevision(filepath.Join(workTree, devEnvCacheRel))
 	if err != nil || !ok {
-		return cache.env, ok, nil, false, err
+		return cache.env, nil, false, err
 	}
 	staleDir, err := staleDevEnvWritableDir(cache.env)
 	if err != nil {
-		return nil, true, nil, false, err
+		return nil, nil, false, err
 	}
 	revision, err := devEnvHookRevision(root, md)
 	if err != nil {
-		return nil, true, nil, false, err
+		return nil, nil, false, err
 	}
 	cachedRevision := devEnvNoHookRevision
 	if cache.owner == md.Project+"/"+md.ID {
 		cachedRevision = cache.revision
 	}
-	return cache.env, true, staleDir, cachedRevision != revision, nil
+	return cache.env, staleDir, cachedRevision != revision, nil
 }
 
 // devEnvRunTeardown invokes projects/<p>/hooks/dev-env-teardown.d/* in

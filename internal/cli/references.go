@@ -274,7 +274,7 @@ func writeReference(ctx context.Context, root, kind, mode string, q referenceWri
 			return err
 		}
 		if kind == "knowledge" {
-			if _, err := project.LoadTarget(root, q.Project); err != nil {
+			if err := project.CheckTarget(root, q.Project); err != nil {
 				return err
 			}
 		}

@@ -260,7 +260,7 @@ func TestRunChoreOpenCascadeLadderCarriesConsent(t *testing.T) {
 			}
 			t.Cleanup(func() { openSdlcStage = prev })
 			prevGate := checkCascadeStageGate
-			checkCascadeStageGate = func(_ *Workflow, _ *run.Metadata, _ string, _ io.Writer) (bool, int) {
+			checkCascadeStageGate = func(_ *workflowDef, _ *run.Metadata, _ string, _ io.Writer) (bool, int) {
 				return true, 0
 			}
 			t.Cleanup(func() { checkCascadeStageGate = prevGate })

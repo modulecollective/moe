@@ -2,7 +2,7 @@ package cli
 
 // serve's doors to run controls: the run page's status block, the dash's
 // compact row status, and the control form. Every one reads through
-// ObserveRuns and writes through the same writer `moe control` uses.
+// observeRuns and writes through the same writer `moe control` uses.
 
 import (
 	"errors"

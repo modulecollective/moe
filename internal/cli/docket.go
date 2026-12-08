@@ -534,7 +534,7 @@ func docketBookkeeping(root string, stdout, stderr io.Writer) {
 	var opened []docket.Entry
 	for _, p := range mds {
 		if ok && hasRecordedPushedPR(sc, p.ID) {
-			if _, err := reconcilePushedRuns(root, p.ID, reconcileVia{consent: walkConsent()}, stdout, stderr); err != nil {
+			if err := reconcilePushedRuns(root, p.ID, reconcileVia{consent: walkConsent()}, stdout, stderr); err != nil {
 				moePrintf(stderr, "docket: reconcile pushed runs for %s: %v\n", p.ID, err)
 			}
 		}

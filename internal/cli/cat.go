@@ -169,7 +169,7 @@ func docsForRun(root string, md *run.Metadata) []string {
 // runDocIDs returns the document ids a run carries on disk — the
 // subdirectory names under its documents/ dir, sorted (os.ReadDir
 // sorts). It stands in for the ladder of a run whose workflow has been
-// retired from the registry: no live Workflow can validate its stages,
+// retired from the registry: no live workflowDef can validate its stages,
 // and the directory is where both artifacts cat and log serve (the
 // canvas, the transcript) actually live.
 //

@@ -233,7 +233,7 @@ func promptNextStageOverride(root string, md *run.Metadata, justFinished, overri
 // no later than justFinished in wf.Stages()". A fan-in or fan-out would
 // need a richer answer; surface the design question if and when one
 // shows up.
-func backTargets(wf *Workflow, g *commandGroup, justFinished string) []*command {
+func backTargets(wf *workflowDef, g *commandGroup, justFinished string) []*command {
 	if justFinished == "" {
 		return nil
 	}
@@ -442,7 +442,7 @@ func promptStageNextStage(next *command, back []*command, scuttle *command, root
 	// `a` is "decline running the next stage, but record the just-finished
 	// one as done" — the click-forward key. Without it, declining parks the
 	// run at the just-finished stage and the next pickup re-opens and
-	// re-runs its agent (Workflow.Next reports the parked stage). The
+	// re-runs its agent (workflowDef.Next reports the parked stage). The
 	// advance marker satisfies that stage so the next pickup starts at the
 	// successor instead. Gated to sdlc's gates (design→build,
 	// build→review), where priorCanvas names the stage to mark; other gates
@@ -502,7 +502,7 @@ func promptStageNextStage(next *command, back []*command, scuttle *command, root
 	if offerAdvance && answer == "a" {
 		// Mark the just-finished stage (priorCanvas) done, then stop —
 		// `a` is a decline, so the next stage is not dispatched. The
-		// marker makes Workflow.Next return the successor on the next
+		// marker makes workflowDef.Next return the successor on the next
 		// pickup instead of re-opening priorCanvas.
 		//
 		// Its own lock window because it fires after the session has
@@ -1048,7 +1048,7 @@ func cascadeFromGate(startStage, destination string, oneStep bool, md *run.Metad
 	return res, 0
 }
 
-var checkCascadeStageGate = func(wf *Workflow, md *run.Metadata, stage string, stderr io.Writer) (bool, int) {
+var checkCascadeStageGate = func(wf *workflowDef, md *run.Metadata, stage string, stderr io.Writer) (bool, int) {
 	if !wf.HasStageGate(stage) {
 		return true, 0
 	}
@@ -1110,7 +1110,7 @@ var checkCascadeStageGate = func(wf *Workflow, md *run.Metadata, stage string, s
 // review gate that should fall through to the chain prompt), and
 // the exit code to propagate (0 = gate satisfied, proceed; non-zero =
 // park).
-func cascadeStageGate(wf *Workflow, dispatcher cascadeDispatcher, md *run.Metadata, stage string, yolo bool, stdout, stderr io.Writer) (steps []cascadeStepResult, parked bool, code int) {
+func cascadeStageGate(wf *workflowDef, dispatcher cascadeDispatcher, md *run.Metadata, stage string, yolo bool, stdout, stderr io.Writer) (steps []cascadeStepResult, parked bool, code int) {
 	if !yolo && md.Workflow == "sdlc" && stage == "review" {
 		if _, blocked := cascadeStageBlocked(md, stage, stderr); blocked {
 			moePrintf(stderr, "cascade: %s closed blocked; parking at its gate\n", stage)

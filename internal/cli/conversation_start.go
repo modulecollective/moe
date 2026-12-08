@@ -72,7 +72,7 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 			return conversation.ActionResult{}, err
 		}
 		if !created && !reconcile {
-			if _, err := project.LoadTarget(root, q.Project); err != nil {
+			if err := project.CheckTarget(root, q.Project); err != nil {
 				return conversation.ActionResult{}, err
 			}
 			md, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
@@ -83,7 +83,7 @@ func conversationStartRun(ctx context.Context, root string, q startRunRequest, a
 		}
 	case "run":
 		if !reconcile {
-			if _, err := project.LoadTarget(root, q.Project); err != nil {
+			if err := project.CheckTarget(root, q.Project); err != nil {
 				return conversation.ActionResult{}, err
 			}
 			md, err = run.LoadTarget(root, q.Project, q.Slug)

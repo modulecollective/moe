@@ -78,7 +78,7 @@ func doSync(root string, stdout, stderr io.Writer) error {
 	// closed, flip the run's status and clean up the branch + sandbox
 	// so the end state matches the direct-merge path. The walk holds
 	// no lock while it talks to GitHub — see reconcileOnePushedRun.
-	if _, err := reconcilePushedRuns(root, "" /*all projects*/, reconcileVia{}, stdout, stderr); err != nil {
+	if err := reconcilePushedRuns(root, "" /*all projects*/, reconcileVia{}, stdout, stderr); err != nil {
 		return err
 	}
 
@@ -161,17 +161,16 @@ func syncWorktree(root string, stdout, stderr io.Writer) error {
 //
 // projectID scopes the walk: "" is every project (sync's shape), a
 // project id is that project alone, which has no business touching a
-// neighbour's runs. The returned count is how many runs actually
-// transitioned.
+// neighbour's runs.
 //
 // Must be called with no repo lock held: the walk takes the lock
 // itself, one short window per transition, and holds none of it while
 // it talks to GitHub. A sweep over a project with nothing pushed
 // touches neither the lock nor the network.
-func reconcilePushedRuns(root, projectID string, via reconcileVia, stdout, stderr io.Writer) (int, error) {
+func reconcilePushedRuns(root, projectID string, via reconcileVia, stdout, stderr io.Writer) error {
 	mds, err := run.Scan(root)
 	if err != nil {
-		return 0, fmt.Errorf("moe sync: scan runs: %w", err)
+		return fmt.Errorf("moe sync: scan runs: %w", err)
 	}
 	// Deterministic order so transition lines come out the same way
 	// across invocations — helps when the operator is scanning output
@@ -182,7 +181,6 @@ func reconcilePushedRuns(root, projectID string, via reconcileVia, stdout, stder
 		}
 		return mds[i].ID < mds[j].ID
 	})
-	moved := 0
 	for _, md := range mds {
 		if md.Status != run.StatusPushed {
 			continue
@@ -190,15 +188,11 @@ func reconcilePushedRuns(root, projectID string, via reconcileVia, stdout, stder
 		if projectID != "" && md.Project != projectID {
 			continue
 		}
-		ok, err := reconcileOnePushedRun(root, md, via, stdout, stderr)
-		if ok {
-			moved++
-		}
-		if err != nil {
-			return moved, err
+		if err := reconcileOnePushedRun(root, md, via, stdout, stderr); err != nil {
+			return err
 		}
 	}
-	return moved, nil
+	return nil
 }
 
 // reconcileVia is what a long-lived caller supplies so the walk can run
@@ -216,45 +210,45 @@ type reconcileVia struct {
 }
 
 // reconcileOnePushedRun asks GitHub about one pushed run's PR and
-// applies the transition it implies. The bool is whether the run
-// actually moved — a still-open PR, a skipped run, or a deferred
-// transition all report false.
+// applies the transition it implies. It prints the run's
+// `pushed -> merged|closed` line only when the transition committed —
+// a still-open PR, a skipped run, or a deferred transition print none.
 //
 // Phase one reads PR state and changed paths and deletes the remote
 // branch outside the repository lock. The delete takes the run's owner
 // guard. Unverified merge paths defer both deletion and the terminal
 // commit. Each network call has a deadline so a stall leaves the run
 // pushed for the next tick or moe sync.
-func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdout, stderr io.Writer) (bool, error) {
+func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdout, stderr io.Writer) error {
 	prURL := push.TrailerValue(root, md.Project, md.ID, "MoE-PR")
 	if prURL == "" {
 		// No MoE-PR trailer on record despite StatusPushed. Flag and
 		// skip rather than guess — the operator can untangle by hand.
 		moePrintf(stderr, "moe sync: %s/%s is pushed but has no MoE-PR trailer; skipping\n", md.Project, md.ID)
-		return false, nil
+		return nil
 	}
 	state, err := sync.PRStateOf(prURL)
 	if err != nil {
 		moePrintf(stderr, "moe sync: %s/%s: %v; skipping\n", md.Project, md.ID, err)
-		return false, nil
+		return nil
 	}
 
 	var status, line string
 	var extra trailers.Block
 	switch strings.ToUpper(state.State) {
 	case "OPEN":
-		return false, nil
+		return nil
 	case "MERGED":
 		mergeSHA := state.MergeCommit.OID
 		if mergeSHA == "" {
 			moePrintf(stderr, "moe sync: %s/%s merged but gh returned no mergeCommit; skipping\n", md.Project, md.ID)
-			return false, nil
+			return nil
 		}
 		touched, err := touchedChoresForPR(root, md.Project, prURL, state)
 		if err != nil {
 			// Keep the run retryable until the chore triggers can be evaluated.
 			moePrintf(stderr, "moe sync: %s/%s: %v; retry next sync\n", md.Project, md.ID, err)
-			return false, nil
+			return nil
 		}
 		status = run.StatusMerged
 		extra = trailers.Block{
@@ -268,7 +262,7 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 		line = fmt.Sprintf("%s: pushed -> closed\n", md.ID)
 	default:
 		moePrintf(stderr, "moe sync: %s/%s has unexpected PR state %q; skipping\n", md.Project, md.ID, state.State)
-		return false, nil
+		return nil
 	}
 
 	// Delete the branch before the lock rather than between the flip and
@@ -288,10 +282,10 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 	owner, err := runowner.Acquire(root, md.Project, md.ID)
 	if runowner.IsBusy(err) {
 		moePrintf(stderr, "moe sync: %s/%s: %v; retry next sync\n", md.Project, md.ID, err)
-		return false, nil
+		return nil
 	}
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer func() {
 		if err := owner.Release(); err != nil {
@@ -299,10 +293,10 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 		}
 	}()
 	if err := clonereclaim.CheckRunRecovery(owner); err != nil {
-		return false, err
+		return err
 	}
 	if _, err := cloneRunState(owner, via.gate); err != nil {
-		return false, err
+		return err
 	}
 	if err := deleteRemoteBranchForRun(root, md); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -310,7 +304,7 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 			// free: a second delete of a ref already gone is a 422
 			// DeleteRemoteBranch reads as success.
 			moePrintf(stderr, "moe sync: %s/%s: %v; retry next sync\n", md.Project, md.ID, err)
-			return false, nil
+			return nil
 		}
 		moePrintf(stderr, "warning: %s/%s: %v\n", md.Project, md.ID, err)
 	}
@@ -319,7 +313,7 @@ func reconcileOnePushedRun(root string, md *run.Metadata, via reconcileVia, stdo
 	if ok {
 		moePrintf(stdout, "%s", line)
 	}
-	return ok, err
+	return err
 }
 
 // finalizePushedRun is phase two: the one lock window a transition

@@ -108,7 +108,7 @@ func rideRunTo(root, projectID, runID string, mode rideMode, destination string,
 // a deferral, a yield or an unreadable gate keeps its code. A clean park
 // also keeps its exit code while recording the gate or exhausted push retry
 // for the conversation.
-func rideParked(root string, wf *Workflow, md *run.Metadata, res cascadeResult, code int, stderr io.Writer) int {
+func rideParked(root string, wf *workflowDef, md *run.Metadata, res cascadeResult, code int, stderr io.Writer) int {
 	if res.parkedAt != "" {
 		recordConversationHold(root, md, res.parkedAt, res.parkedAt+" gate: status is blocked")
 		return code

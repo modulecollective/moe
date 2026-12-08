@@ -9,20 +9,20 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// Workflow is the stage DAG for a run-bearing verb. It owns three
+// workflowDef is the stage DAG for a run-bearing verb. It owns three
 // things: the ordered stage list, the prereq edges, and the
 // satisfaction walk (Next). Dispatch lives separately in a paired
-// commandGroup — Workflow holds only stage *names*, never *command
+// commandGroup — workflowDef holds only stage *names*, never *command
 // pointers, so the DAG is decoupled from the dispatch table. The
-// three-part test for whether a verb deserves a Workflow is:
+// three-part test for whether a verb deserves a workflowDef is:
 //
 //  1. owns canvas documents (one per stage)
 //  2. has a stage ladder Next can walk
 //  3. shows up on the board (`moe serve`, `moe run list`)
 //
 // Verbs that miss any leg of the test (project, session)
-// live as plain CommandGroups; they have no Workflow at all.
-type Workflow struct {
+// live as plain CommandGroups; they have no workflowDef at all.
+type workflowDef struct {
 	Name       string
 	stageOrder []string
 	prereqs    map[string][]string
@@ -47,7 +47,7 @@ type Workflow struct {
 	// stage. The gate runs *after* the default work-turn check, only
 	// when that check passed — so a stage with no work-turn stays
 	// parked regardless of gate state.
-	stageGates map[string]StageGate
+	stageGates map[string]stageGateCheck
 	// stageFiles declares directory-form stages: their canvases are the
 	// named files under content/ rather than one content.md. See
 	// RegisterStageFiles.
@@ -64,20 +64,20 @@ type Workflow struct {
 	shippedStage string
 }
 
-// StageGate is the optional canvas-aware check a stage can register
+// stageGateCheck is the optional canvas-aware check a stage can register
 // alongside its work-turn rule. Returning (false, nil) parks the stage;
 // returning a non-nil error bubbles up. Receives the bureaucracy root
 // and the run metadata so it can read the canvas from disk.
-type StageGate func(root string, md *run.Metadata) (bool, error)
+type stageGateCheck func(root string, md *run.Metadata) (bool, error)
 
 // newWorkflow constructs an empty workflow. Callers add stages with
 // RegisterStage and then hand the workflow to registerWorkflow.
-func newWorkflow(name string) *Workflow {
-	return &Workflow{
+func newWorkflow(name string) *workflowDef {
+	return &workflowDef{
 		Name:       name,
 		prereqs:    map[string][]string{},
 		successors: map[string][]string{},
-		stageGates: map[string]StageGate{},
+		stageGates: map[string]stageGateCheck{},
 		stageFiles: map[string][]canvasFile{},
 	}
 }
@@ -85,7 +85,7 @@ func newWorkflow(name string) *Workflow {
 // RegisterStageGate attaches an additional satisfiability check to
 // stage. Panics if stage isn't already registered or if a gate is
 // already attached — same fail-loud contract as RegisterStage.
-func (w *Workflow) RegisterStageGate(stage string, gate StageGate) {
+func (w *workflowDef) RegisterStageGate(stage string, gate stageGateCheck) {
 	found := slices.Contains(w.stageOrder, stage)
 	if !found {
 		panic("cli: gate registered for unknown stage " + w.Name + " " + stage)
@@ -101,7 +101,7 @@ func (w *Workflow) RegisterStageGate(stage string, gate StageGate) {
 // skeleton. Declaring files is the whole opt-in — the gate, the entry
 // reset, the turn-output check and the readers follow from it. Panics
 // on an unknown stage or a second declaration.
-func (w *Workflow) RegisterStageFiles(stage string, files ...canvasFile) {
+func (w *workflowDef) RegisterStageFiles(stage string, files ...canvasFile) {
 	if !slices.Contains(w.stageOrder, stage) {
 		panic("cli: canvas files registered for unknown stage " + w.Name + " " + stage)
 	}
@@ -116,7 +116,7 @@ func (w *Workflow) RegisterStageFiles(stage string, files ...canvasFile) {
 
 // SetDiffStage names the stage whose canvas page carries the run's Diff
 // tab, the one that writes the run's code.
-func (w *Workflow) SetDiffStage(stage string) {
+func (w *workflowDef) SetDiffStage(stage string) {
 	if !slices.Contains(w.stageOrder, stage) {
 		panic("cli: diff stage is not a stage of " + w.Name + ": " + stage)
 	}
@@ -124,11 +124,11 @@ func (w *Workflow) SetDiffStage(stage string) {
 }
 
 // DiffStage is the stage SetDiffStage named, empty when none.
-func (w *Workflow) DiffStage() string { return w.diffStage }
+func (w *workflowDef) DiffStage() string { return w.diffStage }
 
 // SetShippedStage names the stage whose canvas page carries a merged
 // run's Diff tab of what shipped, the one that ships the run's code.
-func (w *Workflow) SetShippedStage(stage string) {
+func (w *workflowDef) SetShippedStage(stage string) {
 	if !slices.Contains(w.stageOrder, stage) {
 		panic("cli: shipped stage is not a stage of " + w.Name + ": " + stage)
 	}
@@ -136,18 +136,18 @@ func (w *Workflow) SetShippedStage(stage string) {
 }
 
 // ShippedStage is the stage SetShippedStage named, empty when none.
-func (w *Workflow) ShippedStage() string { return w.shippedStage }
+func (w *workflowDef) ShippedStage() string { return w.shippedStage }
 
 // StageFiles returns a directory-form stage's declared canvases in
 // declaration order, or nil for a file-form stage.
-func (w *Workflow) StageFiles(stage string) []canvasFile {
+func (w *workflowDef) StageFiles(stage string) []canvasFile {
 	return w.stageFiles[stage]
 }
 
 // CheckStageGate reports whether stage may advance. A directory-form
 // stage first has to have every content file stamped (see
 // canvasFileProblems); a registered gate then runs on top.
-func (w *Workflow) CheckStageGate(root string, md *run.Metadata, stage string) (bool, error) {
+func (w *workflowDef) CheckStageGate(root string, md *run.Metadata, stage string) (bool, error) {
 	problems, err := w.StageGateProblems(root, md, stage)
 	if err != nil {
 		return false, err
@@ -158,7 +158,7 @@ func (w *Workflow) CheckStageGate(root string, md *run.Metadata, stage string) (
 // StageGateProblems is CheckStageGate with the reasons: one line per
 // unstamped file for a directory-form stage, or a generic line when a
 // registered gate refuses. Empty means the gate is satisfied.
-func (w *Workflow) StageGateProblems(root string, md *run.Metadata, stage string) ([]string, error) {
+func (w *workflowDef) StageGateProblems(root string, md *run.Metadata, stage string) ([]string, error) {
 	if files := w.stageFiles[stage]; files != nil {
 		problems, err := canvasFileProblems(root, md, stage, files)
 		if err != nil || len(problems) > 0 {
@@ -181,7 +181,7 @@ func (w *Workflow) StageGateProblems(root string, md *run.Metadata, stage string
 
 // HasStageGate reports whether stage carries any readiness check — a
 // registered gate or a directory-form canvas set.
-func (w *Workflow) HasStageGate(stage string) bool {
+func (w *workflowDef) HasStageGate(stage string) bool {
 	_, ok := w.stageGates[stage]
 	return ok || w.stageFiles[stage] != nil
 }
@@ -197,7 +197,7 @@ func (w *Workflow) HasStageGate(stage string) bool {
 // commandGroup is a separate question — the workflow doesn't know or
 // care. (intent is the example: stage name "intent" lives in the DAG
 // but no `moe intent intent` verb is registered.)
-func (w *Workflow) RegisterStage(name string, prereqs ...string) {
+func (w *workflowDef) RegisterStage(name string, prereqs ...string) {
 	for _, s := range w.stageOrder {
 		if s == name {
 			panic("cli: duplicate stage " + w.Name + " " + name)
@@ -213,7 +213,7 @@ func (w *Workflow) RegisterStage(name string, prereqs ...string) {
 }
 
 // Stages returns the registered stage names in registration order.
-func (w *Workflow) Stages() []string {
+func (w *workflowDef) Stages() []string {
 	out := make([]string, len(w.stageOrder))
 	copy(out, w.stageOrder)
 	return out
@@ -227,7 +227,7 @@ func (w *Workflow) Stages() []string {
 // turn. A stage is something Next() can find unsatisfied; a doc is a
 // file the run carries. Retired workflows and sdlc's retired documents
 // are the callers: their closed runs still carry a canvas to show.
-func (w *Workflow) RegisterDoc(name string) {
+func (w *workflowDef) RegisterDoc(name string) {
 	for _, d := range w.Docs() {
 		if d == name {
 			panic("cli: duplicate document " + w.Name + " " + name)
@@ -241,7 +241,7 @@ func (w *Workflow) RegisterDoc(name string) {
 // the right question for canvas resolution (`moe <wf> cat`, serve's run
 // page and canvas route); Stages() stays the right question for
 // anything that walks the ladder.
-func (w *Workflow) Docs() []string {
+func (w *workflowDef) Docs() []string {
 	out := make([]string, 0, len(w.stageOrder)+len(w.docsOnly))
 	out = append(out, w.stageOrder...)
 	out = append(out, w.docsOnly...)
@@ -250,7 +250,7 @@ func (w *Workflow) Docs() []string {
 
 // Prereqs returns the prereq stage names for stage, or nil if stage has
 // none (or isn't part of this workflow).
-func (w *Workflow) Prereqs(stage string) []string {
+func (w *workflowDef) Prereqs(stage string) []string {
 	return w.prereqs[stage]
 }
 
@@ -267,7 +267,7 @@ func (w *Workflow) Prereqs(stage string) []string {
 // implementation returns "" if none exist. If a future workflow adds a
 // fan-out, callers will need to choose between successors — surface
 // the design question then rather than inventing one here.
-func (w *Workflow) Successor(stage string) string {
+func (w *workflowDef) Successor(stage string) string {
 	succs := w.successors[stage]
 	if len(succs) == 0 {
 		return ""
@@ -275,7 +275,7 @@ func (w *Workflow) Successor(stage string) string {
 	return succs[0]
 }
 
-// nextKind enumerates what Workflow.Next decided about a run's next move.
+// nextKind enumerates what workflowDef.Next decided about a run's next move.
 type nextKind int
 
 const (
@@ -313,7 +313,7 @@ const (
 // *run.JournalIndex (dash builds one per render) thread it through to
 // collapse per-stage forks into in-memory lookups; everything else
 // keeps the per-call git log shape.
-func (w *Workflow) Next(root string, md *run.Metadata) (string, nextKind, error) {
+func (w *workflowDef) Next(root string, md *run.Metadata) (string, nextKind, error) {
 	return w.NextWithIndex(root, md, nil)
 }
 
@@ -325,7 +325,7 @@ func (w *Workflow) Next(root string, md *run.Metadata) (string, nextKind, error)
 // which is the right answer for one-off callers (the stage prompt)
 // that don't keep an index in scope. Same satisfaction rule either
 // way: see stageProgress.
-func (w *Workflow) NextWithIndex(root string, md *run.Metadata, idx *run.JournalIndex) (string, nextKind, error) {
+func (w *workflowDef) NextWithIndex(root string, md *run.Metadata, idx *run.JournalIndex) (string, nextKind, error) {
 	p, err := w.ProgressWithIndex(root, md, idx)
 	return p.Stage, p.Kind, err
 }
@@ -340,7 +340,7 @@ type workflowProgress struct {
 
 // ProgressWithIndex resolves progression and gate diagnostics in one pass.
 // A nil index uses the single-run journal path, as Next does.
-func (w *Workflow) ProgressWithIndex(root string, md *run.Metadata, idx *run.JournalIndex) (workflowProgress, error) {
+func (w *workflowDef) ProgressWithIndex(root string, md *run.Metadata, idx *run.JournalIndex) (workflowProgress, error) {
 	switch md.Status {
 	case run.StatusPushed, run.StatusMerged, run.StatusClosed, run.StatusPromoted:
 		return workflowProgress{Kind: nextKindDone}, nil
@@ -357,7 +357,7 @@ func (w *Workflow) ProgressWithIndex(root string, md *run.Metadata, idx *run.Jou
 	return workflowProgress{Kind: nextKindDone}, nil
 }
 
-func (w *Workflow) stageProgress(root string, md *run.Metadata, stage string, idx *run.JournalIndex) (bool, []string, error) {
+func (w *workflowDef) stageProgress(root string, md *run.Metadata, stage string, idx *run.JournalIndex) (bool, []string, error) {
 	stageWhen, err := workTurnTime(root, md.Project, md.ID, stage, idx)
 	if err != nil {
 		return false, nil, err
@@ -449,10 +449,10 @@ func advanceTime(root, projectID, runID, docID string, idx *run.JournalIndex) (t
 	return when, err
 }
 
-var workflows = map[string]*Workflow{}
+var workflows = map[string]*workflowDef{}
 
 // registerWorkflow adds w to the workflow registry. Panics on duplicates.
-func registerWorkflow(w *Workflow) {
+func registerWorkflow(w *workflowDef) {
 	if _, dup := workflows[w.Name]; dup {
 		panic("cli: duplicate workflow " + w.Name)
 	}
@@ -463,7 +463,7 @@ func registerWorkflow(w *Workflow) {
 // or empty name returns a listing of what is registered so the operator
 // can see the typo; Metadata.Workflow is required on disk, so an empty
 // name reaching here is a bug upstream rather than a normal default.
-func lookupWorkflow(name string) (*Workflow, error) {
+func lookupWorkflow(name string) (*workflowDef, error) {
 	w, ok := workflows[name]
 	if !ok {
 		return nil, fmt.Errorf("workflow %q not registered (known: %v)", name, workflowNames())
@@ -486,7 +486,7 @@ func workflowNames() []string {
 // dispatched; its historical documents stay readable (register it with
 // RegisterDoc for that), its typed verb points at the replacement, and
 // a stylesheet selector naming it refuses with the replacement named.
-func (w *Workflow) RetireStage(name, replacement string) {
+func (w *workflowDef) RetireStage(name, replacement string) {
 	if slices.Contains(w.stageOrder, name) {
 		panic("cli: retired stage still on the ladder " + w.Name + " " + name)
 	}
@@ -505,7 +505,7 @@ func (w *Workflow) RetireStage(name, replacement string) {
 // followed, so the run doesn't fall back to design. They never satisfy
 // the replacement itself — build needs its own turn — because this only
 // feeds the successor half of stageProgress.
-func (w *Workflow) successorEvidence(succs []string) []string {
+func (w *workflowDef) successorEvidence(succs []string) []string {
 	if len(w.retired) == 0 {
 		return succs
 	}

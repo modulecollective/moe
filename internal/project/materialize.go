@@ -46,7 +46,7 @@ func (e *SubmoduleInitError) Unwrap() error { return e.Err }
 // `os.ReadDir`.
 //
 // Init-only. Pointer drift (gitlink moved, checkout didn't) is handled
-// downstream: sync.AdvanceSubmodule fast-forwards already-checked-out
+// downstream: sync.advanceSubmodule fast-forwards already-checked-out
 // submodules, and sandbox.EnsureAt's `git checkout HEAD` picks up
 // whatever the canonical submodule's HEAD points at when the per-run
 // clone is created. The gate's job is "is there source on disk at all,"

@@ -115,7 +115,7 @@ func TestProjectIDForSubmodulePath(t *testing.T) {
 }
 
 // advanceFixture builds a bureaucracy root with a submodule worktree at
-// a non-projects/<id>/src path (so AdvanceSubmodule skips
+// a non-projects/<id>/src path (so advanceSubmodule skips
 // EnsureMaterialized), seeds the submodule at c0 on main, pushes it to a
 // bare origin, and records the gitlink in root at c0. Each caller then
 // drives the submodule into the detached state under test.
@@ -148,7 +148,7 @@ func advanceFixture(t *testing.T) (root, subAbs, c0 string, e gitmoduleEntry) {
 
 // TestAdvanceSubmoduleRefusesDetachedOrphan: a hotfix committed on a
 // detached HEAD is reachable from neither origin/main nor local main, so
-// checking out main would strand it. AdvanceSubmodule must refuse before
+// checking out main would strand it. advanceSubmodule must refuse before
 // the checkout and leave HEAD exactly where the operator left it.
 func TestAdvanceSubmoduleRefusesDetachedOrphan(t *testing.T) {
 	root, subAbs, _, e := advanceFixture(t)
@@ -157,7 +157,7 @@ func TestAdvanceSubmoduleRefusesDetachedOrphan(t *testing.T) {
 	hotfix := gittest.WriteAndCommit(t, subAbs, "hot.txt", "fix", "hotfix while detached")
 
 	var stdout bytes.Buffer
-	bump, err := AdvanceSubmodule(root, e, &stdout)
+	bump, err := advanceSubmodule(context.Background(), root, e, &stdout, nil)
 	if err == nil {
 		t.Fatalf("expected refusal, got bump=%+v", bump)
 	}
@@ -181,7 +181,7 @@ func TestAdvanceSubmoduleReattachesFromGitlink(t *testing.T) {
 	gittest.Run(t, subAbs, "checkout", "--detach", c0)
 
 	var stdout bytes.Buffer
-	bump, err := AdvanceSubmodule(root, e, &stdout)
+	bump, err := advanceSubmodule(context.Background(), root, e, &stdout, nil)
 	if err != nil {
 		t.Fatalf("re-attach from gitlink should succeed: %v\nstdout=%s", err, stdout.String())
 	}
@@ -206,7 +206,7 @@ func TestAdvanceSubmoduleAllowsStaleLocalBranch(t *testing.T) {
 	gittest.Run(t, subAbs, "branch", "-f", "main", c0) // local branch now stale
 
 	var stdout bytes.Buffer
-	bump, err := AdvanceSubmodule(root, e, &stdout)
+	bump, err := advanceSubmodule(context.Background(), root, e, &stdout, nil)
 	if err != nil {
 		t.Fatalf("stale local branch should not refuse: %v\nstdout=%s", err, stdout.String())
 	}

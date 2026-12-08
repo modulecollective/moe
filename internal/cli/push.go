@@ -118,7 +118,7 @@ const pushCanvasSkeleton = `# Push
 
 ## PR body
 
-(agent fills: the final PR body / merge commit message — curated from code's draft, amended by test's findings)
+(agent fills: the final PR body — what the reviewer reads on the PR)
 
 ## Ship readiness
 
@@ -126,11 +126,11 @@ const pushCanvasSkeleton = `# Push
 
 ## Conflicts surfaced
 
-(agent fills: disagreements between code's draft and test's findings; empty if the two agree)
+(agent fills: disagreements among the build and review canvases; empty if they agree)
 `
 
 // runPushSynthesisSession opens the push stage session that curates
-// code's draft and test's findings into push/content.md. It runs
+// the build and review canvases into push/content.md. It runs
 // headless because PR creation needs body text synchronously; the
 // fast-forward merge path writes a mechanical note instead. SkipNextStage suppresses the post-session chain prompt —
 // synthesis sits inside the push action, which owns its own routing.
