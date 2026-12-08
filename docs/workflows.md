@@ -462,8 +462,7 @@ Where intents reach the robots:
   landed. The heading renders even at zero: an empty list is itself a signal
   that the robots are running unaimed. A closed intent is a finished goal and
   gets a row in the **Closed** section; the web intent page lists its linked
-  work and offers reopen once it is closed. Intents a retired pulse opened or
-  closed keep their `pulse` mark.
+  work and offers reopen once it is closed.
 
 A link follows its work to an `sdlc reopen` successor. Runs filed from a
 linked run start unlinked: some serve the goal and some are tidying, and each
@@ -479,8 +478,8 @@ workflow run to open for it. MoE evaluates chores against the journal and
 `moe chore open` mints the seeded run. See [Chores, reviews and a red
 branch](#chores-reviews-and-a-red-branch) for automatic openings.
 
-A chore is a directory under `projects/<project>/chores/<name>/` holding a
-`chore.json` of scheduler scalars and a `prompt.md` seed:
+A chore is a directory under `projects/<project>/chores/<name>/`; see [Chore
+definitions](reference.md#chore-definitions) for its files:
 
     projects/my-project/chores/bump-deps/
       chore.json   # {"cadence":"720h","cooldown":"48h"}  -> due monthly, 48h cooldown
@@ -526,28 +525,13 @@ moe chore open [--now] [--park|--ship] <project>/<chore>  # open the seeded run 
 moe chore skip <project>/<chore>              # clear a due chore until it is next triggered
 ```
 
-`new` opens the definition form in your editor with any flags prefilled. `edit`
-with flags changes only those fields; without flags it opens the form. See
-[Chore definitions](reference.md#chore-definitions) for all flags, the form and
-recovery after a refused save. Removing a definition leaves an existing run
-intact; it retires the registration.
-
-On the web, use the project's `new chore` link to create a definition. A chore's
-page offers edit, delete from the edit page, and open-now.
+[Chore definitions](reference.md#chore-definitions) covers the definition verbs,
+the editor form, the web pages, what an edit makes due, and the [journaled
+route](reference.md#hooks-and-environments) through an sdlc run.
 
 `moe chore open` refuses if the chore isn't due, already has an open run, or is
 cooling down. Pass `--now` to open it anyway when it's cooling down or not yet
-due — it still refuses if a run is already open. Web open-now also waives
-due-ness and cooldown, refuses an already-open run, and starts no agent. Work
-starts when you put the run on the [docket](#docket) or type a stage command.
-
-You can also edit a definition's files directly or use an sdlc run: a stage's
-per-turn commit picks up `projects/<project>/chores/`, so
-`moe sdlc design → build → close` is the journaled route. For a mechanical
-chore, subject to the open-run and cooldown guards, a definition edit committed
-by any means makes the chore due as "definition changed." A judged chore's
-edited criterion remains for the next review to evaluate; editing it does not make
-the chore mechanically due.
+due — it still refuses if a run is already open.
 
 ## Docket
 
@@ -955,23 +939,23 @@ failure-driven claim authorized by input still observes the delay and counts
 against the PR's total. An input-only follow-up spends its input IDs and leaves
 the CI count unchanged. Green CI can still go through the merge gate.
 
-The per-stage wait policy, its controls and exit codes are in [Subscription
-quota cooldown](reference.md#subscription-quota-cooldown). A ride whose stage
-meets exhausted quota records a retry for that run; the walk holds it until the
-retry time, and later entries in other projects ride meanwhile. Stopping or
-unarming serve leaves retry dates inert.
+The per-stage wait policy, its controls and exit codes, and the retry a ride
+records when quota is exhausted are in [Subscription quota
+cooldown](reference.md#subscription-quota-cooldown). Stopping or unarming serve
+leaves retry dates inert.
 
 Failure cools itself off: consecutive failed rides back the clock off
-exponentially, so a dead network does not start a pile of failing turns. A ride
-that parks at a gate is not a failure — the stage's turn ran and committed, and
-the run waits on what its canvas says. A clean ride resets the failure history.
+exponentially, so a dead network does not start a pile of failing turns, and a
+clean ride resets the failure history. [The
+server](reference.md#the-server-moe-serve) says which ride exits count as
+failures.
 
 The heartbeat also recovers machine sessions whose matching claim proves the
-owner dead — same host and PID namespace, process gone, heartbeat stale. It
+owner dead (see [Cleanup And Recovery](reference.md#cleanup-and-recovery)). It
 checks ownership again before acting and leaves a session resumed meanwhile
 alone. Recovery first tries normal session close: if that succeeds, committed
-work lands in the bureaucracy journal. The run stays open at its stage;
-recovery itself neither advances nor ships it, and leaves no reap tombstone.
+work lands in the bureaucracy journal. The run stays open at its stage; recovery
+itself neither advances nor ships it, and leaves no reap tombstone.
 
 If close refuses because there is no committed canvas change, recovery stamps a
 tombstone before abandoning the session so the run re-parks. The tombstone names
@@ -996,21 +980,10 @@ a stage there clears it outright. If that retry refuses too, its fresh tombstone
 re-arms the hold: each thing you do buys one attempt and no more.
 
 Claim-based recovery leaves operator sessions and sessions with unknown
-ownership alone. Separately, the heartbeat runs the same orphan rules as `moe
-session gc`: registered sessions on terminal or missing runs/projects, and
-branches without worktrees, remain eligible when their claim is genuinely
-absent. A present claim must name that exact branch and prove its owner dead,
-whether machine or operator. Unreadable, malformed, mismatched or uncertain
-claims hold the session for inspection, even on terminal runs. Release alone
-does not authorize GC. `moe session list` shows held branches too, marking those
-without a registered worktree as `(no registered worktree)` in the path column.
-Reported paths describe Git's registrations, not directory health. Inspect and
-preserve unfinished work and stop its owner before explicit recovery; listing
-alone establishes no permission to discard it. `moe session resolve` can clean
-up a landed branch without a worktree, but an unlanded branch needs a worktree
-restored before resolve can land it. `moe session resolve` / `moe session
-abandon` are still yours. See [Cleanup And
-Recovery](reference.md#cleanup-and-recovery) for manual recovery conditions.
+ownership alone. Separately, the heartbeat runs `moe session gc`'s orphan rules;
+`moe session resolve` and `moe session abandon` stay yours. [Cleanup And
+Recovery](reference.md#cleanup-and-recovery) has the rules, what holds a
+session, and manual recovery.
 
 ### Ship route and merges
 
@@ -1057,9 +1030,8 @@ contention. A merge request already received by GitHub can still finish.
 
 Bangs, stage verbs and explicit conversation requests carry your consent
 whatever the docket says. Serve's **advance mark** records the stage you just
-read as done. Change a project's ship route on its hub; the Projects index shows
-it as a badge. [Ship route](reference.md#ship-route) lists each value, the
-per-invocation overrides and where the setting is stored.
+read as done. [Ship route](reference.md#ship-route) lists each value, the
+per-invocation overrides and where the setting is stored and changed.
 
 ## Twin
 
@@ -1075,16 +1047,18 @@ the code and the twin disagree, the twin wins until a deliberate edit updates
 it. A run that would contradict a recorded decision has to name the conflict
 first, not quietly diverge. Intent leads; implementation follows.
 
-The twin has no maintenance verb. An `sdlc` run that establishes something
-the twin should record edits the five documents in place, and the edit rides
-that stage's own commit — the same route hooks, chores, and knowledge topics
-take. The `moe-twin` skill carries the writing contract: fill a genuine gap
-freely, tighten wording on evidence, reverse a stated bet only loudly, and
-treat compression as a valid edit. A stage that leaves the tree structurally
-broken — a dangling cross-reference, an empty doc — doesn't get to close on it.
+The twin has no maintenance verb. An `sdlc` run that establishes something the
+twin should record edits the five documents in place, and the edit rides that
+stage's own [per-turn commit](reference.md#hooks-and-environments). The
+`moe-twin` skill carries the writing contract: fill a genuine gap freely,
+tighten wording on evidence, reverse a stated bet only loudly, and treat
+compression as a valid edit. A stage that leaves the tree structurally broken —
+a dangling cross-reference, an empty doc — doesn't get to close on it.
 
-Defer an out-of-scope twin change as a new run; see [Feedback
-Channels](concepts.md#feedback-channels).
+A twin change too large for the run, or one seen from a session without twin
+write access, is deferred as an ordinary new run. A project with no twin yet
+gets its first draft from a chore that a passing review queues; see [Chores,
+reviews and a red branch](#chores-reviews-and-a-red-branch).
 
 ## Hooks
 
@@ -1094,19 +1068,14 @@ Hooks are that layer — drop-in executable scripts with no manifest, discovered
 by directory.
 
 `moe hook fire <project> <event>` is the iteration loop: it creates a transient
-sandbox, runs one event's scripts once, prints `sandbox: <path>`, and exits.
-Each fire gets a unique wrapper at
-`.moe/hook-fire/<project>/hook-fire-<unique>/`, with the clone in its `sandbox/`
-child. The next fire removes only wrappers with a valid harness completion
-record written after successful dispatch. Failed, interrupted, ambiguous and
-legacy fires under `.moe/clones/` remain for manual inspection/removal; run
-clones are never scanned. Firing `dev-env` alone still leaves its resources
-running; completion is scratch-disposal permission, not a teardown receipt.
+sandbox, runs one event's scripts once, prints `sandbox: <path>`, and exits. See
+[Hooks And Environments](reference.md#hooks-and-environments) for where the
+sandbox lives and what cleans it up.
 
 No run is needed to test a 30-line bash change. Landing a change is a plain file
-edit, or an sdlc run whose per-turn commit picks up `projects/<project>/hooks/`
-(`moe sdlc design → build → close`) when you want the edit journaled with a
-canvas.
+edit, or an sdlc run whose [per-turn
+commit](reference.md#hooks-and-environments) picks it up when you want the edit
+journaled with a canvas.
 
 The hook events themselves (`dev-env.d`, `dev-env-teardown.d`, `pre-push.d`,
 `session-cleanup.d`) and per-project dev secrets are covered in

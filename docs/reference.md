@@ -13,15 +13,13 @@ controls, exit codes, and consequences of choosing to bypass it.
 
 ### Re-Entry And Supervision
 
-- `moe run list [--project <id>] [--workflow <name>] [--backlog | --all]`
-  prints the board's runs as text, for agents and scripts: one line per run,
-  docket rank, `<project>/<slug>`, workflow and note separated by tabs, with no
-  header, colour or ages. Running or asking runs off the docket (rank `-`) and
-  the docket in order come first, then the [Backlog](workflows.md#backlog)
-  newest first (no rank); `--backlog` lists only the Backlog, `--all` adds
-  completed runs. Placement, notes and filters are the board's own. An
-  unregistered `--project` is an error; an unknown workflow lists nothing.
-  Intents have their own `list` verb.
+- `moe run list [--project <id>] [--workflow <name>] [--backlog | --all]` prints
+  the board's runs as text: one line per run, docket rank, `<project>/<slug>`,
+  workflow and note separated by tabs, no header, colour or ages. Running or
+  asking runs off the docket (rank `-`) and the docket in order come first, then
+  the [Backlog](workflows.md#backlog) newest first (no rank); `--backlog` lists
+  only the Backlog, `--all` adds completed runs. An unregistered `--project` is
+  an error; an unknown workflow lists nothing.
 - `moe run move <project>/<slug> <to-project>` moves a run nobody has started
   to another registered project under the same slug.
 - `moe run state --project <id>` reads paged board JSON. Use `--offset`
@@ -325,8 +323,8 @@ rides. An incompatible Rex discovery reply instead requires fixing the host and
 restarting serve. The startup log and `/serve` name which host is in use.
 
 The serve status at the foot of every page's side nav opens `/serve`, which
-shows the ticker's status, recent decisions and failed ride output tails, and
-holds the **Docket rides** switch.
+holds the **Docket rides** switch; see [The
+heartbeat](workflows.md#the-heartbeat) for what else it shows.
 
 `MOE_SERVE_NOTIFY_URL` is the other env var: set it and serve POSTs a small JSON
 body to that URL when a heartbeat ride succeeds or fails, naming it
@@ -384,10 +382,10 @@ the entire invocation, including its cascade and rides. For example:
 moe sdlc build --no-cooldown --ship myproject/my-run
 ```
 
-A quota refusal returns 75 and leaves the stage unstarted; a docket ride with
-only quota deferrals returns 76; Ctrl-C returns 130. Re-run the printed stage
-command to resume an operator-invoked stage. Existing resumed work is
-preserved. Five percent headroom cannot reserve quota or guarantee that a
+A quota refusal returns 75 and leaves the stage unstarted; Ctrl-C returns 130;
+[The Server](#the-server-moe-serve) gives a docket ride's quota exit. Re-run the
+printed stage command to resume an operator-invoked stage. Existing resumed work
+is preserved. Five percent headroom cannot reserve quota or guarantee that a
 stage finishes. Bypassing may consume paid credits if the agent's existing
 account settings allow it; MoE does not enable overage.
 
@@ -428,13 +426,13 @@ twin docs, lore entries, the knowledge index and topics, intents, and other
 runs. The default view leads with hygiene — lore entries and knowledge topics no
 session in the window opened, and each twin doc's size against the codex result
 cap — after a table of the share of sessions reaching each kind of context, per
-backend, with sessions of the retired pulse apart. `--by-backend` splits that
-table by month and lists named path misses; `--sessions` emits one JSON line per session for hand
-review. A mention counts only when a read or search verb carries the path. A
-truncated result still counts as a read and is tallied in the TRUNC column; a
-not-found error naming the path is a miss, not a read. Lore is bureaucracy-wide,
-so its counts cover every reader only without `--project`. `--since` defaults to
-`90d`, the cadence of the `context-use-audit` chore that reads it.
+backend. `--by-backend` splits that table by month and lists named path misses;
+`--sessions` emits one JSON line per session for hand review. A mention counts
+only when a read or search verb carries the path. A truncated result still
+counts as a read and is tallied in the TRUNC column; a not-found error naming
+the path is a miss, not a read. Lore is bureaucracy-wide, so its counts cover
+every reader only without `--project`. `--since` defaults to `90d`, the cadence
+of the `context-use-audit` chore that reads it.
 
 ## Codex Setup
 
@@ -500,9 +498,7 @@ comments. Properties:
   registry `--agent` uses.
 - `model-claude`, `model-codex` — a model for the named backend. Valid suffixes
   come from the registered backend names. These properties never select an
-  agent; only the resolved backend's choice is used. The old backend-agnostic
-  `model` property is gone; a sheet that still uses it refuses at load with its
-  line number.
+  agent; only the resolved backend's choice is used.
 
 All model values are handed verbatim to the backend's `--model`. MoE keeps no
 model catalog, so a bad id fails as the backend CLI's own error. Family aliases
@@ -520,21 +516,15 @@ can appear in multiple workflows, stage-only selectors take a leading dot:
 | `.review`     | that stage in any workflow  | 1           |
 | `sdlc.review` | exactly one workflow stage  | 2           |
 
-`conversation.turn` selects shared MoE replies and is valid only in the
-root sheet. Conversation uses root policy at admission and at quota
-rechecks, including when the message names a project. Retired chat
-selectors `chat.chat` and `.chat` are invalid.
+`conversation.turn` selects shared MoE replies and is valid only in the root
+sheet. Conversation uses root policy at admission and at quota rechecks,
+including when the message names a project.
 
 Highest specificity wins for each property. Equal specificity goes to the
 last declaration in root-then-project order. A project wildcard can replace
 a shared wildcard, and a more specific root `sdlc.review` rule still wins
 where both declare the same property. The top matching declaration for
 `agent`, `model-codex` and `model-claude` is found independently.
-
-A selector naming a retired stage — sdlc's `code` or `test`, both replaced by
-`build` — refuses at load and names the replacement. Rewrite the rule; it never
-silently selects build, because the two retired stages' settings may have
-differed.
 
 **Precedence.** Explicit choices beat defaults. The global default overrides
 stylesheet agent declarations at every selector specificity:
@@ -553,7 +543,7 @@ binding or changing model IDs.
 
 The global default and the [ride pause](workflows.md#the-heartbeat) are
 operator overrides, kept in one tracked root file, `overrides.json`. It holds a
-`revision`, plus `"sweeps_paused": true` and `"agent": "<backend>"` only while
+`revision`, plus `"rides_paused": true` and `"agent": "<backend>"` only while
 each is set. A missing file means rides on and stylesheet agents. A
 malformed or unreadable record refuses agent selection, holds docket rides
 and shows observation errors. Each change writes one commit and bumps the
@@ -628,7 +618,9 @@ event in a transient sandbox without creating a run. Each clone lives at
 `.moe/hook-fire/<project>/hook-fire-<unique>/sandbox`. Subsequent fires clean
 only wrappers marked complete after successful dispatch. Failed/interrupted
 fires and legacy scratch under `.moe/clones/` are retained for manual
-inspection; this cleanup never touches run clones.
+inspection; this cleanup never touches run clones. Firing `dev-env` alone leaves
+its resources running: completion permits scratch disposal and is not a
+teardown receipt.
 
 MoE publishes the reusable dev-env cache only after every setup script succeeds.
 On setup execution, output parsing, or fresh-cache publication failure, MoE
@@ -706,12 +698,14 @@ sets exactly those fields (an empty value clears one) and opens nothing; with
 none it opens the editor. A refused save keeps the edited text in a temp file
 and prints its path. Creation checks both definition paths for local changes,
 including an untracked prompt. Move the draft aside before retrying. `rm`
-removes the directory and Git history is the undo. The web chore page offers
-edit (delete is on the edit page) and the project page has a `new chore` link.
-An unchanged edit commits nothing. Saving a valid new form creates the chore
-even if its prefilled text is unchanged. A real edit makes a mechanical chore
-due ("definition changed") unless it is cooling down. Rename with `rm` then
-`new`. A recreated name inherits its history.
+removes the directory, leaving any open run intact, and Git history is the undo.
+The web chore page offers edit (delete is on the edit page) and the project page
+has a `new chore` link. An unchanged edit commits nothing. Saving a valid new
+form creates the chore even if its prefilled text is unchanged. A real edit,
+committed by any means, makes a mechanical chore due ("definition changed")
+unless it is cooling down or already has an open run; a judged chore's edited
+criterion waits for the next review. Rename with `rm` then `new`. A recreated
+name inherits its history.
 
 The editor buffer shows each `key: value` line even when blank. A line
 containing exactly `---` separates the fields from the verbatim prompt. For
@@ -930,15 +924,15 @@ resumed work with its claim.
 
 Run ownership is separate from the session reservation. The invocation that
 opens a stage locks `.moe/run-owners/<project>/<run>.lock` until its post-turn
-prompt and the continuation chosen there return. Kicks skip an owned run; other
-invocations' stage verbs, close, advance and push refuse it, and sync defers it.
-Ordinary process exit releases the lock, which never overrides a surviving
-session branch. A run shell, including entry through a claimed named workspace,
-owns it exclusively. Its Linux supervisor retains the guard through background,
-detached and adopted descendants and preserves the shell's exit status. An
-unfinished durable start blocks stages, mutation and collection even when the
-lock is free. Shells publish `shell running` and `waiting for shell jobs`;
-exiting a shell starts no workflow continuation.
+prompt and the continuation chosen there return. Docket rides skip an owned run;
+other invocations' stage verbs, close, advance and push refuse it, and sync
+defers it. Ordinary process exit releases the lock, which never overrides a
+surviving session branch. A run shell, including entry through a claimed named
+workspace, owns it exclusively. Its Linux supervisor retains the guard through
+background, detached and adopted descendants and preserves the shell's exit
+status. An unfinished durable start blocks stages, mutation and collection even
+when the lock is free. Shells publish `shell running` and `waiting for shell
+jobs`; exiting a shell starts no workflow continuation.
 
 A proven transition to closed, merged or promoted in the canonical journal makes
 the private run clone immediately disposable. This includes tracked edits,
@@ -1009,11 +1003,17 @@ and compare the branch, checkout contents and Git index with the inspection.
 Abandon and unlanded resolve require a matching claim that proves the owner
 stopped. Inspect again after any change.
 
-Session GC skips branches with a claim that cannot prove the recorded owner
-dead. A released claim still needs death proof for automatic GC. Use `moe
-session gc <project>/<run>` to collect only attributable orphans for that run.
-A branch without a registered worktree appears as `(no registered worktree)`.
-An unlanded branch needs a restored worktree before resolve can land it.
+Session GC, `moe session gc` or the heartbeat's, collects registered sessions on
+terminal or missing runs or projects, and branches without worktrees. A present
+claim must name that exact branch and prove its owner dead, whether machine or
+operator; unreadable, malformed, mismatched or uncertain claims hold the session
+for inspection, even on terminal runs, and a released claim still needs death
+proof. Use `moe session gc <project>/<run>` to collect only attributable orphans
+for that run. `moe session list` shows held branches too; a branch without a
+registered worktree appears as `(no registered worktree)`, and reported paths
+describe Git's registrations, not directory health. Resolve can clean up a
+landed branch without a worktree; an unlanded branch needs a restored worktree
+before resolve can land it.
 
 An interrupted close records its validated tip before merging. Retry finishes
 cleanup if that exact tip already landed, even if main has advanced. For older
@@ -1052,16 +1052,15 @@ Docket membership changes made before the journal started recording docket
 trailers have unknown history. An eligible legacy run may be admitted by a
 passing review when its prior removal has no receipt.
 
-Ideas are runs now. Closed and promoted ideas stay as records: closed ones under
-Closed, promoted ones only through their run. `moe idea new`, `edit`, `list`,
-`move`, `close`, `reopen`, `cat` and `log`, `moe sdlc new --from-idea`, the web
-`/idea/new` form and the conversation's `open_idea` and `idea_promote` are gone,
-with no alias: use `moe sdlc new --seed --park`, `moe sdlc edit`, `moe run list
---backlog`, `moe run move`, `moe sdlc close`, `moe sdlc reopen`, `moe sdlc cat`
-and `moe sdlc log`, `/run/new` and `open_run`. `moe idea convert`, which turned
-the open ideas left by that change into parked sdlc runs, is gone too: a
-bureaucracy that still has open ideas must run it with a binary from before its
-removal first.
+Ideas are runs now. Closed and promoted ideas stay as records; closed ones list
+under Closed. `moe idea new`, `edit`, `list`, `move`, `close`, `reopen`, `cat`
+and `log`, `moe sdlc new --from-idea`, the web `/idea/new` form and the
+conversation's `open_idea` and `idea_promote` are gone, with no alias: use `moe
+sdlc new --seed --park`, `moe sdlc edit`, `moe run list --backlog`, `moe run
+move`, `moe sdlc close`, `moe sdlc reopen`, `moe sdlc cat` and `moe sdlc log`,
+`/run/new` and `open_run`. `moe idea convert`, which turned the open ideas left
+by that change into parked sdlc runs, is gone too: a bureaucracy that still has
+open ideas must run it with a binary from before its removal first.
 
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.
@@ -1084,9 +1083,9 @@ on its run. Delete that request's entry from
 `projects/<project>/runs/<run>/control.json` and commit.
 
 The expiring `serve-pause.json` and `agent-default.json` records are ignored:
-sweeps run and agents follow the stylesheet until you set them again with
-`moe serve pause` or `moe agent`. The next change to either setting removes both
-old files in its commit.
+rides run and agents follow the stylesheet until you set them again with `moe
+serve pause` or `moe agent`. Remove either file with `git rm` and commit if it
+is still tracked.
 
 If a registered project's `remote` is a relative local path, operations that
 contact that remote refuse. Verify the intended repository, then update
@@ -1121,8 +1120,7 @@ Its closed pulse runs and the conversation's old tracked state go with it; the
 conversation starts empty, keeping its state in `conversation/` at the
 bureaucracy root. Until you commit the removal, a leftover `projects/_cabinet/`
 is not a project: project listing skips it and nothing can target it, while the
-board and the run list keep showing its old runs. A run whose `spawned_by` names
-a removed pulse run keeps the text, unlinked. Closed pulse runs in ordinary
+board and the run list keep showing its old runs. Closed pulse runs in ordinary
 projects still load and render. If serve then reports
 `conversation: unaccepted spool`, an old chat turn was interrupted mid-write:
 stop serve, remove `.moe/conversation/spool/`, and start it again.
@@ -1158,11 +1156,6 @@ until old binaries and unmanaged use have been drained.
 A PR pushed by an older binary has no recorded head, so the heartbeat will not
 merge it. Its next `moe sdlc push` records the head.
 
-Older runs' scalar session IDs are adopted lazily using the selected backend's
-native cache or mirror identity. The legacy value stays intact while new turns
-write backend-keyed IDs in run.json. Running an older MoE binary after this
-metadata migration is unsupported: it cannot preserve the new session map.
-
 Older MoE binaries do not take the run-owner lock. Stop active invocations of
 older MoE binaries when adopting this admission policy.
 
@@ -1173,9 +1166,33 @@ If an older binary crashed mid-write, the next command refuses and names
 Followups, lore and twin notes are no longer filed through `followups.md`,
 `feedback/lore.md` or `feedback/twin.md`; see [New runs and lore from a
 turn](#new-runs-and-lore-from-a-turn). Those files in old runs stay as history
-and nothing reads them, so their unchecked entries are not extracted. Five old
-runs carry some; file any you still want as runs by hand. `moe sdlc harvest`, `moe
-idea harvest`, `moe intent harvest` and `moe chat harvest` are gone, with no
-alias. A blocked gate that relied on a linked live owner, with no run filed
-behind it, no longer resumes on its own when that owner settles: re-drive the
-design, or name the owner on the gate.
+and nothing reads them, so their unchecked entries are not extracted; file any
+you still want as runs by hand. `moe sdlc harvest`, `moe idea harvest`, `moe
+intent harvest` and `moe chat harvest` are gone, with no alias. A blocked gate
+that relied on a linked live owner, with no run filed behind it, no longer
+resumes on its own when that owner settles: re-drive the design, or name the
+owner on the gate.
+
+A stylesheet rule written for an older binary can refuse at load, naming its
+file and line: the backend-agnostic `model` property is gone (use `model-claude`
+or `model-codex`), the retired chat selectors `chat.chat` and `.chat` are
+invalid, and a selector naming sdlc's retired `code` or `test` stage names its
+replacement, `build`. Rewrite the rule; it never silently selects build, because
+the two retired stages' settings may have differed.
+
+Every committed `run.json` still loads and lists, but some history on old
+records is no longer read. Runs the retired pulse spawned show no lineage note
+or machine mark and no spawn hop in provenance, and intents the pulse opened or
+closed lose their pulse mark and closed-by note. A promoted idea no longer leads
+to the run it became: no promotion hop in provenance, its slug no longer
+resolves to that run, and a chore-opened idea no longer lends its chore to it. A
+stage document that recorded a single session ID, from before per-backend IDs,
+reads as having no session. `moe context-use` no longer reports the pulse's
+sessions apart.
+
+The ride pause in `overrides.json` is now `rides_paused`, formerly
+`sweeps_paused`, with no compatibility reader. A file still carrying the old key
+is a read error, so agent selection refuses and docket rides hold until you
+rename the key and commit. Serve rewrites its own ride state on its next tick,
+`.moe/ride-<project>` and the ride fields in `serve.json`; a leftover
+`.moe/sweep-<project>` is safe to delete.

@@ -2,10 +2,9 @@
 
 Review issues the ship verdict on a change build has implemented,
 exercised and committed. Your inputs are the design (the acceptance
-authority), build's `content/code.md` (behavior, decisions, PR draft,
-test plan) and `content/test.md` (what was verified, what wasn't and
-why), the committed branch diff against the base, and any local evidence
-you choose to probe.
+authority), build's `content/code.md` and `content/test.md`, the
+committed branch diff against the base, and any local evidence you
+choose to probe.
 
 Your `ready` is a ship verdict, not "good enough to verify": the next
 thing after a `ready` gate is the push prompt, with only the
@@ -94,43 +93,13 @@ Otherwise a plain `blocked` means "build can fix this; send it back".
 
 ## Canvas Shape
 
-Your canvas opens with this skeleton. Fill each section and leave the
-headings intact. `Rounds` gets a line for this round (the commit
-reviewed, the blocking finding count, the class names); `Evidence
-Reviewed` names what you actually inspected or ran; the gate refuses a
-ready canvas that leaves `Followups filed` on its placeholder.
-
-````
-# Review
-
-## Gate
-
-```json
-{"status":"blocked"}
-```
-
-Allowed values: "ready" or "blocked". Use "blocked" for a known correctness, scope, maintainability, or reviewability problem that should stop shipment. When another build round won't clear it, use `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}` with a short plain-text reason naming this round's blocker or the operator decision. Non-blocking observations belong in Findings and out-of-scope work worth doing later is filed as a new run. A ready gate may also carry `"serves":"<project>/<intent>"` naming the one open intent this run serves (the harness links the run; you may update that intent's status.md in the same turn) and `"chores":["<name>"]` naming judged chores whose `when` this change satisfies (the harness opens them and appends them to the docket).
-
-## Findings
-
-(agent fills: blocking correctness, scope, maintainability, or reviewability issues; empty only when status is "ready".)
-
-## Rounds
-
-(agent fills: one line per completed review round, oldest first — round number, reviewed commit, blocking finding count, class names. Keep earlier rounds' lines; append this round's.)
-
-## Evidence Reviewed
-
-(agent fills: design and build canvases, diff ranges, commands or tests read/run)
-
-## Fixes applied
-
-(agent fills: one row per in-place fix, naming what/why plus the check re-run; empty if none)
-
-## Followups filed
-
-(agent fills: one row per run this run filed — `slug` — why it's deferred; or an explicit "None — every finding was fixed in place, blocks the gate, or wasn't worth deferring.")
-````
+Your canvas opens seeded: a `## Gate` section whose ```json fence reads
+`{"status":"blocked"}`, then `## Findings`, `## Rounds`,
+`## Evidence Reviewed`, `## Fixes applied` and `## Followups filed`. Fill
+each section and leave the headings intact. `Rounds` gets a line for
+this round (the commit reviewed, the blocking finding count, the class
+names), and the gate refuses a ready canvas that leaves `Followups
+filed` on its placeholder.
 
 When review re-enters after a kickback the canvas comes back as the
 last round left it, prose and gate both; nothing resets, so restamp
@@ -140,7 +109,7 @@ one, reconstructed from the findings it still carries where possible.
 
 ## Committing
 
-You're in the run's working tree on the `moe/<run-id>` branch, same as
+You're in the run's working tree on the `moe/<run>` branch, same as
 build. In-place fixes ship only once committed here, each as its own
 commit naming the finding it resolves, stacked on the build branch. The
 tree must be clean at exit — the harness refuses the cascade if it finds

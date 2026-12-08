@@ -92,15 +92,8 @@ MoE's memory improves through a few explicit channels:
   stopped. It is derived, not stored; see [Backlog](workflows.md#backlog).
 - Ask about current work or request a run in the [MoE
   conversation](workflows.md#moe-conversation).
-- The digital twin records project intent in `vision`, `architecture`,
-  `patterns`, `operations`, and `glossary` documents. When code and twin
-  disagree, the twin wins until a deliberate edit updates it. An sdlc stage
-  makes that edit in place, riding its own turn commit; the stage won't close on
-  a twin left structurally broken. A twin change too large for the run, or one
-  seen from a session without twin write access, is deferred as an ordinary
-  new run. A project with no twin yet gets its first draft from a chore that a
-  passing review queues; see [Chores, reviews and a red
-  branch](workflows.md#chores-reviews-and-a-red-branch).
+- The digital twin records project intent, and it wins over the code until a
+  deliberate edit updates it; see [Twin](workflows.md#twin).
 - Lore stores portable facts that apply across projects. Every prompt carries
   each entry's title and filename; the `applies-when` hint and the body stay
   on disk. Agents edit `lore/` in place and a new entry records its run in
@@ -130,13 +123,8 @@ markdown:
   rather than the target repo.
 
 Those inputs state what a stage must deliver and share context; they do not
-tell the agent how to work. A sentence in model-facing markdown stays only if
-it states the deliverable and what its consumer needs, a contract the harness
-parses or enforces, what a verdict commits the run to, a boundary, or an
-environment fact the agent cannot derive from where it stands. When an agent
-keeps making the same kind of mistake, the repair is a contract, a gate or
-better context first; a restored sentence of technique cites the failing
-transcript.
+tell the agent how to work. The rule for what model-facing markdown may say is
+[Editing model-facing prompts](../AGENTS.md#editing-model-facing-prompts).
 
 ## Skills
 

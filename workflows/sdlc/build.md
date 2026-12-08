@@ -25,9 +25,7 @@ say that design needs reopening.
   what changed, why, and what to look at first), and a test plan. For a
   broad change, account for each design requirement and point at its
   evidence in `test.md`. A deviation from the design is disclosed in the
-  PR draft; it does not remove the requirement, and a known omission
-  blocks until the operator or a revised design authorizes it. API,
-  config and migration changes are named there too.
+  PR draft. API, config and migration changes are named there too.
 - **`content/test.md`**: the source revision you tested; each command
   you ran with its result quoted; each materially different production
   path you drove to its observable result, recovery included, by its
@@ -69,7 +67,7 @@ with `ready`; restate it when you restamp.
 
 ## Committing
 
-You're in the run's working tree on the `moe/<request>` branch. The ship
+You're in the run's working tree on the `moe/<run>` branch. The ship
 gate reads committed history, not the working tree, and refuses a dirty
 tree: `git status` must be clean when you hand back, unless the gates are
 blocked on purpose with the work in progress named.
