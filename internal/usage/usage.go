@@ -8,8 +8,8 @@
 //
 // Two measures, because the question has two shapes. **Notional API
 // dollars** is a comparability unit — under a Max plan the marginal cost
-// of a run is zero until a window bites, but "the pulse costs as much as
-// six flagship sdlc runs" is only sayable in a common currency. **Raw
+// of a run is zero until a window bites, but "this chore costs as much
+// as six flagship sdlc runs" is only sayable in a common currency. **Raw
 // tokens in the selected window** are the thing that actually trips
 // limits. Neither measure is a bill; every renderer says so and the
 // dollar column is labelled notional.

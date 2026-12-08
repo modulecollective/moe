@@ -185,7 +185,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // project hook failures. It names the failing event + script, dumps the
 // captured output verbatim, and opens a fresh build session against the same
 // run. The session's exit code is propagated so a clean fix-and-commit lets
-// the workflow's chain prompt offer push next — same shape `moe <wf> code`
+// the workflow's chain prompt offer push next — same shape `moe <wf> build`
 // already produces (interactive recovery). A headless recovery skips that
 // prompt and returns to the cascade's push retry loop instead — see
 // openCodeRecoverySession. Built-ins with richer semantics (the rebase check) keep

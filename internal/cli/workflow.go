@@ -34,12 +34,11 @@ type Workflow struct {
 	// answer, decoupled from Next()'s git-derived satisfaction walk.
 	successors map[string][]string
 	// docsOnly holds canvas documents that are not stages — a run
-	// document with no ladder position and nothing to satisfy. chain is
-	// the only case: it registers no stages (so it is trivially done the
-	// moment it exists), but its canvas still has to resolve for the
-	// serve run page and `moe <wf> cat`. Kept out of stageOrder so
-	// Next(), the cascade, and the stage-fragment coverage check never
-	// see it.
+	// document with no ladder position and nothing to satisfy: the
+	// canvases of retired workflows and retired stages, which closed
+	// runs still carry and which still have to resolve for the serve
+	// run page and `moe <wf> cat`. Kept out of stageOrder so Next(), the
+	// cascade, and the stage-fragment coverage check never see them.
 	docsOnly []string
 	// stageGates lets a stage layer an additional satisfiability check
 	// on top of the default "has a work-turn newer than upstream" rule.
@@ -226,8 +225,8 @@ func (w *Workflow) Stages() []string {
 //
 // The distinction matters for exactly one thing: whether the run owes a
 // turn. A stage is something Next() can find unsatisfied; a doc is a
-// file the run carries. The retired `chain` and `pulse` workflows are the
-// callers: their closed runs still carry a canvas to show.
+// file the run carries. Retired workflows and sdlc's retired documents
+// are the callers: their closed runs still carry a canvas to show.
 func (w *Workflow) RegisterDoc(name string) {
 	for _, d := range w.Docs() {
 		if d == name {

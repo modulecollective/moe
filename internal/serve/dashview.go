@@ -42,8 +42,9 @@ type dashRowVM struct {
 	// renders (statusParts). Every row has one, so every bucket puts its
 	// dot, badges, stage and time in the same place.
 	Parts statusPartsVM
-	// DocketHash, set on the Board's Backlog rows when the docket read
-	// cleanly, gives the row a Docket button posting add with this hash.
+	// DocketHash, set on the Board's undocketed rows when the docket read
+	// cleanly, makes the row draggable onto the Docket, posting add with
+	// this hash.
 	DocketHash string
 }
 
@@ -317,8 +318,8 @@ type servePanelVM struct {
 	Push servePushVM
 	// GitPaused is a merge, pick, revert or rebase stopped in the
 	// bureaucracy root, during which every moe commit refuses. Zero when
-	// nothing is paused; otherwise the item rides the cluster before Push
-	// and the panel spends a row on it.
+	// nothing is paused; otherwise the item rides the serve status line
+	// before Push and the panel spends a row on it.
 	GitPaused gitPausedVM
 	// LastTick is how long ago the heartbeat last looked ("4m ago"), empty
 	// before the first one. It is the liveness a page of all-quiet tick
@@ -586,9 +587,10 @@ func eventRunURL(ev activityEvent) string {
 	return "/run/" + ev.Subject
 }
 
-// dashVM is the data the dash template renders against. Same five
-// buckets as dash.BuildRows; COMPLETED arrives pre-capped so the template
-// needs no slice math.
+// dashVM is the data the Board template renders against: the Docket
+// section, then the Backlog and Completed buckets of dash.BuildRows'
+// split. COMPLETED arrives pre-capped so the template needs no slice
+// math.
 type dashVM struct {
 	rowBuckets
 	// Docket is the board's Docket section.

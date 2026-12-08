@@ -15,8 +15,6 @@ import (
 	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
-	// Aliased: serve.go in this package imports the stdlib sync, and one
-	// package can't spell the same identifier two ways.
 	"github.com/modulecollective/moe/internal/twin"
 )
 
@@ -229,8 +227,8 @@ func (s *Server) handleProjectsIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 type hubVM struct {
-	// rowBuckets is the same Active/Intents/Chores/Backlog/Completed split the
-	// home dash renders, over this project's rows alone.
+	// rowBuckets is the dash snapshot's Active/Intents/Chores/Backlog/
+	// Completed split, over this project's rows alone.
 	rowBuckets
 	Project  string
 	Settings []segmentedVM
@@ -297,7 +295,7 @@ func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, "project_hub.html", pageMeta{Title: projectID, Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID}}, Current: "project:" + projectID}, vm)
 }
 
-// handleProjectShip sets the explicit ship route selected on the index or hub.
+// handleProjectShip sets the explicit ship route selected on the hub.
 func (s *Server) handleProjectShip(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	if !project.ValidID(projectID) {

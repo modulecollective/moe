@@ -1,10 +1,10 @@
 package serve
 
-// Hover help for the web UI's action chips: one sentence each on what a
+// Hover help for the web UI's controls: one sentence each on what a
 // press does, rendered as a native title attribute so nothing shows
-// until asked for. TestEveryActionChipHasATitle keeps every chip wired.
+// until asked for. TestEveryActionChipHasATitle keeps every control wired.
 
-// tips is keyed by the chip's bare word. The three families — run
+// tips is keyed by the control's bare word. The three families — run
 // controls, the docket, ship routes — share no words, and the
 // controls arrive from the CLI as opaque strings, so an unknown word
 // renders an empty title rather than failing the page.
@@ -25,16 +25,15 @@ var tips = map[string]string{
 	// The Board's Docket entries; the run page's slot uses the same words.
 	"undocket": undocketTip,
 
-	// Operator input; the input box renders in two templates.
+	// Operator input; the run page's input box.
 	"input": "Give the run input it reads on its next turn. When it is waiting for input, this answers it. Input does not stop the run.",
 }
 
 // tip is the template func behind title="{{tip .}}".
 func tip(name string) string { return tips[name] }
 
-// The run page's chips carry composed labels ("advance past build",
-// "tag sdlc, design only"), so their titles are built beside the label
-// at each runAction construction site rather than looked up.
+// Advance's title names the stage it approves, so it is built beside the
+// slot in runSlots rather than looked up.
 
 func advanceTip(stage string) string {
 	return "Approve the " + stage + " stage as it stands. The run moves on to the next stage the next time it is picked up."

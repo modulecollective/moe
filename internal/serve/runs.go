@@ -135,8 +135,8 @@ func reapedNotice(md *run.Metadata, now time.Time) *reapedVM {
 }
 
 // runFollowups resolves the runs the run filed. No callback wired, or
-// an error, yields none — same posture as gatherChainState: the section
-// is enrichment and must never break the page.
+// an error, yields none: the section is enrichment and must never break
+// the page.
 func (s *Server) runFollowups(projectID, slug string) []RunFollowup {
 	if s.opts.RunFollowups == nil {
 		return nil
@@ -149,8 +149,8 @@ func (s *Server) runFollowups(projectID, slug string) []RunFollowup {
 	return out
 }
 
-// canvasLink is one stage's canvas on the per-run page: a disclosure
-// whose summary is the stage link and whose body is the canvas itself.
+// canvasLink is one stage's canvas on the per-run page: a card carrying
+// the stage link, its files and gates, and the canvas's opening prose.
 type canvasLink struct {
 	Stage             string
 	URL               string // /run/<p>/<r>/canvas/<stage>
@@ -231,7 +231,7 @@ func (s *Server) gatherProvenance(projectID, slug string) []ProvHop {
 // loadRunOr404 loads a run's metadata for a handler whose only job on
 // failure is to say so: a missing run is a 404, anything else a logged
 // 500. verb prefixes both the 500 body and the log line ("close",
-// "promote form", …). ok is false when the response has already been
+// "edit form", …). ok is false when the response has already been
 // written, so callers just return.
 //
 // Deliberately not used by the post-mutation error switches
@@ -367,7 +367,7 @@ func (s *Server) handleCaptureReopen(w http.ResponseWriter, r *http.Request) {
 // already admits, and the commit moves the journal, so the next
 // heartbeat tick rides it.
 //
-// The "advance past <stage>" chip on the per-run page posts here.
+// The action bar's Advance slot on the per-run page posts here.
 // Everything is re-derived server-side; the button is never trusted.
 func (s *Server) handleAdvance(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
@@ -394,7 +394,7 @@ func (s *Server) handleAdvance(w http.ResponseWriter, r *http.Request) {
 
 // markableStage re-derives which stage an advance mark would land on and
 // refuses when the answer isn't one the web may mark. Shared by the
-// route and the chip: whatever the page offers, the POST re-asks.
+// route and the action bar: whatever the page offers, the POST re-asks.
 //
 // The stage is the run's own next stage — the one it is parked at, which
 // for a "worked, not advanced" run is the stage whose canvas the
@@ -464,7 +464,7 @@ func (s *Server) nextStage(projectID, slug string) (string, error) {
 func (s *Server) stageWorked(projectID, slug, stage string) bool {
 	sha, _, err := run.LatestWorkTurnSHA(s.opts.Root, projectID, slug, stage)
 	if err != nil {
-		s.logf("advance chip %s/%s: work turn for %s: %v", projectID, slug, stage, err)
+		s.logf("advance slot %s/%s: work turn for %s: %v", projectID, slug, stage, err)
 		return false
 	}
 	return sha != ""
@@ -472,12 +472,12 @@ func (s *Server) stageWorked(projectID, slug, stage string) bool {
 
 // stageGateOK reports whether a stage's satisfiability gate passes —
 // the other half stageProgress wants, and the half a stage can fail
-// while still having a work turn (a test canvas committed with its gate
-// fence blocked). Same log-and-false rule as stageWorked: a read
+// while still having a work turn (a review canvas committed with its
+// gate fence blocked). Same log-and-false rule as stageWorked: a read
 // failure reads as "no", because offering a mark the ladder would
 // ignore is worse than not offering it.
 //
-// Gate-less stages (design, code) report true, so the only canvas read
+// Gate-less stages (build) report true, so the only canvas read
 // this adds is on stages that registered one.
 func (s *Server) stageGateOK(projectID, slug, stage string, md *run.Metadata) bool {
 	if s.opts.CheckStageGate == nil {
@@ -485,7 +485,7 @@ func (s *Server) stageGateOK(projectID, slug, stage string, md *run.Metadata) bo
 	}
 	ok, err := s.opts.CheckStageGate(md, stage)
 	if err != nil {
-		s.logf("advance chip %s/%s: gate for %s: %v", projectID, slug, stage, err)
+		s.logf("advance slot %s/%s: gate for %s: %v", projectID, slug, stage, err)
 		return false
 	}
 	return ok
@@ -626,13 +626,9 @@ func (s *Server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) 
 }
 
 // canvasLinks enumerates the run's stage canvas files (rendered in
-// workflow ladder order) with their mtimes and their rendered bodies.
-// Only stages whose content.md actually exists are surfaced.
-//
-// The bodies ride along because on the run page the canvas is what you
-// came to read — for a parked run it is the whole run. The template renders
-// each as a disclosure and opens the ladder-last one: the stage the run
-// is at or just finished.
+// workflow ladder order) with their mtimes, gates and opening prose.
+// Only stages whose canvas actually exists are surfaced. The ladder-last
+// one is marked Current: the stage the run is at or just finished.
 //
 // Resolution routes through Options.CanvasCheckout — the same callback
 // the canvas route and `moe sdlc cat` use — so an in-progress run
@@ -759,10 +755,8 @@ func (s *Server) transcriptLinks(artifacts *run.ArtifactReader, projectID, slug,
 	return links
 }
 
-// listProjectIDs returns the sorted set of registered project IDs.
-// Shared by the new-run and new-capture forms; the capture form needs
-// nothing else from gatherNewRunVM, so this stays a small helper
-// rather than dragging a workspace listing through the capture path.
+// listProjectIDs returns the sorted set of registered project IDs, for
+// the capture form (the New run door included) and requireKnownProject.
 func (s *Server) listProjectIDs() ([]string, error) {
 	mds, warns, err := project.List(s.opts.Root)
 	if err != nil {

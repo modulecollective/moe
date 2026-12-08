@@ -125,10 +125,10 @@ func TestMergedNonSDLCHasNoReopenHint(t *testing.T) {
 	}
 }
 
-// TestServeCluster pins the one line the CLI banner and the web header
-// both carry. The compressions matter: "next 15m" not "next ride in
-// 15m", "unarmed" without the parenthetical restating it, and no
-// failing token at all on a healthy board.
+// TestServeCluster pins the serve line the CLI banner carries. The
+// compressions matter: "next 15m" not "next ride in 15m", "unarmed"
+// without the parenthetical restating it, and no failing token at all
+// on a healthy board.
 func TestServeCluster(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

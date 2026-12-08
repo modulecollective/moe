@@ -53,10 +53,9 @@ func runSDLCReopen(args []string, stdout, stderr io.Writer) int {
 	agentOverride := fs.String("agent", "", "agent backend for this run (claude/codex). When omitted, the prior run's agent is inherited.")
 	noAgent := fs.Bool("no-agent", false, "clear the inherited agent so stage-time selection uses $MOE_FORCE_AGENT, then the global default, then the stylesheet, then claude. Mutually exclusive with --agent.")
 	park := fs.Bool("park", false, "open the run and stop: print the next-stage hint instead of prompting to run it")
-	// The consent ladder, same pair the stage verbs and `new` carry
-	// (`!!` / `!!!`). A reopened run mints seeded at design; the
-	// rungs ride it from there, exactly as `new --ship` does for a new
-	// run. Mutually exclusive with each other and --park.
+	// --ship is the flag twin of `!!`, as on `new`. A reopened run
+	// mints seeded at design; --ship rides it from there, exactly as
+	// `new --ship` does for a new run. Mutually exclusive with --park.
 	ship := fs.Bool("ship", false, "open the run and cascade every stage headless to the ship (the flag twin of !! at the chain prompt; mutually exclusive with --park)")
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe sdlc reopen [--workspace <project>/<name> | --no-workspace] [--agent <name> | --no-agent] [--park|--ship] <project>/<slug>")

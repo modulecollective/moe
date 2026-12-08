@@ -90,7 +90,7 @@ type Options struct {
 
 	// GatherDash returns the dash data every route renders from: the
 	// rows of every run, which a project hub filters to its project.
-	// The ?all= query flag is a render-time concern (it lifts the
+	// The ?completed=N page size is a render-time concern (it sets the
 	// COMPLETED cap in newDashVM), not a gather input. The cli/serve.go
 	// entry point wires this to cli.GatherDashSnapshot so serve itself
 	// doesn't depend on the workflow registry.
@@ -164,9 +164,9 @@ type Options struct {
 	// marker, "· close?" hint, etc.) and the When timestamp that
 	// matches what the operator just saw on the dash. ok=false means
 	// the row was filtered out (or no such run); the per-run page
-	// falls back to its older started/status line in that case.
+	// builds its status line from a bare row in that case.
 	//
-	// Absent means the per-run page renders the fallback meta line on
+	// Absent means the per-run page renders the bare-row status line on
 	// every hit — no row data is fatal, just less informative.
 	GatherRunRow func(project, run string) (row dash.Row, ok bool, err error)
 
@@ -266,10 +266,10 @@ type Options struct {
 	// registration time — which stages the web may mark advanced, and
 	// whether a close pipeline exists. ok=false means the workflow
 	// declared nothing:
-	// its runs render read-only (canvas links, no chips) and the
-	// stage/advance routes refuse. cli/serve.go wires this to the
+	// its runs render read-only (canvas links, no action-bar slots) and
+	// the advance route refuses. cli/serve.go wires this to the
 	// cli-side registry so serve carries no per-workflow UI policy of
-	// its own. Absent means the advance route returns 500; intent chips
+	// its own. Absent means the advance route returns 500; intent slots
 	// (bespoke, not stage-derived) still render.
 	WorkflowUI func(workflow string) (ui WorkflowUI, ok bool)
 
@@ -277,7 +277,7 @@ type Options struct {
 	// for this run — the other half of stageProgress's advance rule
 	// that a marker can't supply itself. Stages with no registered gate
 	// report true. cli/serve.go wires this to the workflow registry so
-	// serve carries no gate policy of its own; the advance chip and the
+	// serve carries no gate policy of its own; the Advance slot and the
 	// advance route both consult it, so the page can't offer a mark the
 	// ladder would ignore. Absent skips the check.
 	CheckStageGate func(md *run.Metadata, stage string) (bool, error)
@@ -784,7 +784,7 @@ func (s *Server) handleNewCapture(kind string) http.HandlerFunc {
 // asks for. Absent, unparseable or below one falls back to the default
 // cap — a mangled URL should still render a page rather than an error.
 // There is no upper clamp: a cap past the row count just shows every
-// row, which is the same page ?all=1 used to serve.
+// row.
 func completedCap(r *http.Request) int {
 	q := r.URL.Query().Get("completed")
 	if q == "" {
@@ -901,9 +901,8 @@ func serveStatus(p servePanelVM) statusVM {
 	return st
 }
 
-// serveExceptions are what is wrong in the serve cluster, in the CLI
-// banner's order: paused projects, failing rides, a stopped git
-// operation, the push queue and its failure.
+// serveExceptions are what is wrong with serve: failing rides, a
+// stopped git operation, the push queue and its failure.
 func serveExceptions(p servePanelVM) []string {
 	var out []string
 	if p.Failing > 0 {

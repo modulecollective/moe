@@ -6,7 +6,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// The interactive stage verbs (`moe sdlc design/code/review/test
+// The interactive stage verbs (`moe sdlc design/build/review
 // <p>/<slug>`) are the door an operator walks through to pick a run back
 // up, and until this guard they walked onto terminal runs too. Nothing
 // flipped the status, so the dash kept the run in COMPLETED while agents

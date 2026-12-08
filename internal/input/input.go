@@ -128,8 +128,7 @@ func (e Entry) IsComment() bool { return e.Anchor != nil }
 func (e Entry) Delivered() bool { return e.DeliveredTo != "" }
 
 // FirstLine is the entry reduced to one identifying line, for the
-// surfaces that list many at once — the CLI's queue
-// view, the web queue's read-only half.
+// surfaces that list many at once — `moe input list`'s unread half.
 //
 // A ping shows its question even once answered: the question is what
 // both sides recognise the entry by, where the answer alone ("Adopt the

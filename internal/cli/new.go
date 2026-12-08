@@ -55,16 +55,12 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	// prompting to ride the chain; --seed pops $EDITOR and opens the run
 	// with the edited body as its first-stage seed.
 	//
-	// --ship / --chain are the same consent ladder the stage verbs
-	// carry, mapping to `!!` / `!!!`. Opening a run and riding it is one
-	// intent an operator has in one breath — "open this and ride the
-	// chain" — and the flag path used to stop at `!!`, so that intent
-	// wasn't sayable in one command even though the interactive open
-	// prompt has always offered the whole ladder.
+	// --ship is the flag twin of `!!` at the chain prompt: opening a run
+	// and riding it to the ship is one intent an operator has in one
+	// breath, so it is sayable in one command.
 	//
-	// --seed composes with any tail; --park and the cascade flags are
-	// opposite tails (mutually exclusive), and the cascade flags are
-	// mutually exclusive with each other.
+	// --seed composes with any tail; --park and --ship are opposite
+	// tails (mutually exclusive).
 	park := fs.Bool("park", false, "open the run and stop: print the next-stage hint instead of prompting to run it")
 	seed := fs.Bool("seed", false, "pop $EDITOR on a stub and open the run with the edited body as its first-stage seed")
 	ship := fs.Bool("ship", false, "open the run and cascade every stage headless to the ship (the flag twin of !! at the chain prompt; mutually exclusive with --park)")

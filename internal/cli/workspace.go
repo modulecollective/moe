@@ -21,17 +21,17 @@ import (
 )
 
 // attachRunWorkspace resolves the working-tree clone for the run's
-// code stage and pre-positions it on the run's branch. The path it
+// sandboxed stages and pre-positions it on the run's branch. The path it
 // returns is what the agent's session works in (cwd) and what
 // downstream verbs (push, hooks, shell) refer to as the sandbox.
 //
 // Two shapes share one entry point so the rest of the engine doesn't
 // need to know which it's working with:
 //
-//   - md.Workspace == "" — the original per-run sandbox at
-//     .moe/clones/<project>/<run>/. Same behavior as the previous
-//     sandbox.EnsureRetained + sandbox.CheckoutBranch pair: fresh clone,
-//     branch created off the source's HEAD.
+//   - md.Workspace == "" — the per-run sandbox at
+//     .moe/clones/<project>/<run>/ (ensureRunClone +
+//     sandbox.CheckoutBranch): fresh clone, branch created off the
+//     source's HEAD.
 //   - md.Workspace != "" — a persistent named workspace at
 //     .moe/named/<project>/<name>/. Claimed for this run on first
 //     attach (refused if claimed by another in-progress run), and

@@ -37,9 +37,9 @@ type stagePromptInput struct {
 // (string, error)-returning block below.
 //
 // sandboxReadOnly renders the clone paragraph in its read-only variant
-// (verify facts, don't edit) instead of the writable one. Set by
-// BuildSpec for the strict-boundary stages — design and chat —
-// whose close gate refuses any tracked-file change.
+// (verify facts, don't edit) instead of the writable one. Set for the
+// strict-boundary stage — design — whose close gate refuses any
+// tracked-file change.
 //
 // agent is the backend name ("claude", "codex"); the twin section uses it
 // to spell out the codex tool-result cap.
@@ -49,8 +49,8 @@ func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, s
 	var sections []string
 
 	// Stage-location header lands before the stage fragment so the
-	// agent reads "you are at code, downstream is test, then push"
-	// *before* the code lens. The lens then answers "given that
+	// agent reads "you are at build, downstream is review, then push"
+	// *before* the build lens. The lens then answers "given that
 	// location, here's the job." Lets every fragment stay on-topic
 	// (the lens) and keeps neighbor-command names out of hand-written
 	// prose — see TestFragmentsDoNotMentionNeighborCommands.
@@ -86,8 +86,8 @@ func buildSystemPrompt(root string, md *run.Metadata, docID, clonePath string, s
 	// Knowledge-as-context: one line naming the project's knowledge
 	// catalog, when it has one. It used to be named only inside the
 	// moe-context skill, which the 2026-11 transcript audit found Claude
-	// almost never loads outside the pulse; the always-on line reaches
-	// both backends. The catalog itself stays on disk.
+	// almost never loads; the always-on line reaches both backends. The
+	// catalog itself stays on disk.
 	if ref := knowledgeReferenceSection(root, md.Project); ref != "" {
 		sections = append(sections, ref)
 	}

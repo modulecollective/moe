@@ -52,11 +52,10 @@ type Document struct {
 // StatusInProgress; `moe sdlc push` lands it in StatusMerged (the
 // default FF-merge path) or StatusPushed (`--pr`, waiting on the human
 // to merge or close on GitHub). `moe sync` then reconciles pushed runs
-// into StatusMerged or StatusClosed. StatusPromoted is the terminal for
-// an idea run handed off to another run — peer to StatusClosed but
-// distinguishable without reading trailers, so dash can tell "moved on"
-// from "dropped". Kept as a small closed set so readers can bucket
-// without string-typo risk.
+// into StatusMerged or StatusClosed. StatusPromoted is the terminal a
+// retired idea run took when it was handed off to another run; old runs
+// still carry it, so it stays a terminal status. Kept as a small closed
+// set so readers can bucket without string-typo risk.
 const (
 	StatusInProgress = "in_progress"
 	StatusPushed     = "pushed"
@@ -104,11 +103,11 @@ type Metadata struct {
 	ReopenOf string `json:"reopen_of,omitempty"`
 	// Intent, when non-empty, names the open intent this run serves, as
 	// "<project>/<slug>". One per run. Review writes it through its
-	// gate's `serves` key and a later review may change it; idea
-	// promotion and an sdlc reopen successor carry it forward, a filed
-	// idea does not. It is state rather than a trailer
-	// because the link is review's to correct, and every reader (the
-	// kickoff, the dashes, `moe intent runs`) already has run.json.
+	// gate's `serves` key and a later review may change it; an sdlc
+	// reopen successor carries it forward, a filed run does not. It is
+	// state rather than a trailer because the link is review's to
+	// correct, and every reader (the kickoff, the dashes, `moe intent
+	// runs`) already has run.json.
 	Intent string `json:"intent,omitempty"`
 	// Reaped, when non-nil, records that the run's last machine turn
 	// was unfinished and the heartbeat abandoned its session branch.
@@ -159,7 +158,7 @@ type Options struct {
 	// collisions loudly with a free-suggestion in the error message.
 	ID string
 	// IDBase, when non-empty and ID is empty, supplies the slug base
-	// for derived-slug paths (`--from-idea`, `sdlc reopen`). On collision
+	// for derived-slug paths (chore opens, `sdlc reopen`). On collision
 	// the suffix is the current date (YYYY-MM-DD), falling back to
 	// -YYYY-MM-DD-N if two derivations land on the same day. Derived
 	// slugs disambiguate silently because the operator didn't pick them;
@@ -177,8 +176,8 @@ type Options struct {
 	// listed document alongside the run's creation. Keys are document
 	// ids (e.g. "design"); values are the file bodies. The files land
 	// under DocDir(project, id, docID) and ride along on the open
-	// commit, so a promoted-from-idea run starts with its first-stage
-	// canvas already populated. Seeded files intentionally do NOT
+	// commit, so a seeded run starts with its first-stage canvas
+	// already populated. Seeded files intentionally do NOT
 	// carry a MoE-Document trailer — the stage is not yet satisfied,
 	// its agent still owes a work turn.
 	SeedDocs map[string]string
@@ -189,8 +188,8 @@ type Options struct {
 	OpenFiles func(*Metadata, *trailers.Block) (map[string][]byte, error)
 
 	// SubjectFrom, when non-empty, appends ` from <SubjectFrom>` to the
-	// open commit's subject so a promoted idea commits as
-	// `Open run p/r from idea slug` rather than the default `Open run p/r`.
+	// open commit's subject (`Open run p/r from <SubjectFrom>` rather
+	// than the default `Open run p/r`).
 	SubjectFrom string
 
 	// Trailers carries optional MoE-* trailers to attach to the open
@@ -229,7 +228,7 @@ type Options struct {
 
 	// Intent persists Metadata.Intent: the "<project>/<slug>" of the
 	// intent the new run serves. Set where a run continues one that was
-	// linked (idea promotion, an sdlc reopen successor); empty elsewhere.
+	// linked (an sdlc reopen successor); empty elsewhere.
 	Intent string
 
 	// AllowDirty bypasses the working-tree-clean precondition (staged
@@ -290,7 +289,7 @@ func Dir(projectID, id string) string {
 //
 // The id comes from opts.ID (user-typed slug — collisions fail loud
 // with a free-suggestion in the error) or opts.IDBase (derived slug
-// from --from-idea / sdlc reopen — collisions silently get a
+// from a chore open or sdlc reopen — collisions silently get a
 // -YYYY-MM-DD date suffix, falling back to -YYYY-MM-DD-N if two
 // derivations land on the same day). One of the two must be set.
 //
@@ -1622,7 +1621,7 @@ func LastFileActivity(root, relPath string) (time.Time, error) {
 }
 
 // nextFreeDatedID resolves an IDBase collision to base-YYYY-MM-DD. If
-// that's already taken (two promotes of the same idea-slug in one day),
+// that's already taken (two reopens of the same run in one day),
 // it walks base-YYYY-MM-DD-2, base-YYYY-MM-DD-3, … Dates use the
 // operator's local zone so the slug flips around the calendar the
 // operator reads. Tests that pin a fixed instant near UTC midnight must
@@ -1684,7 +1683,7 @@ func NextFreeID(root, projectID, base string) (string, error) {
 // namespace, so reusing a deleted run's slug reintroduces its old work
 // turns into a fresh run's stage-satisfaction check.
 //
-// Exported so verbs that pop an editor before run.New (idea new's
+// Exported so verbs that pop an editor before run.New (`new --seed`'s
 // $EDITOR session is a multi-minute window) can pre-flight the slug
 // and refuse before any operator effort goes into the tempfile.
 func SlugTaken(root, projectID, slug string) (bool, error) {
@@ -1718,8 +1717,8 @@ func SlugInHistory(root, projectID, slug string) (bool, error) {
 var ErrDirtyWorkingTree = errors.New("working tree has uncommitted changes; commit or stash first")
 
 // WorkingTreeDirty is the precondition New checks before it commits;
-// other commit-on-create entry points (e.g. `moe idea add`) use it to
-// refuse to ride a stray edit on their commit.
+// other commit-on-create entry points (e.g. capture's requireCleanTree)
+// use it to refuse to ride a stray edit on their commit.
 //
 // Untracked files never count as dirty: every commit these guards front
 // stages its own paths, so a file outside the index can't ride along.

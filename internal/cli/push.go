@@ -662,10 +662,10 @@ func init() {
 }
 
 // openCodeSessionForRebaseConflict builds the rebase-specific chain-back
-// kickoff for a fresh code session against the same run. It names the
+// kickoff for a fresh build session against the same run. It names the
 // conflicting paths and the target branch, then propagate that session's
 // exit code so a clean resolve-and-commit lets the workflow's chain prompt
-// offer push next — same shape `moe <wf> code` already produces. Headless
+// offer push next — same shape `moe <wf> build` already produces. Headless
 // cascades pass headless=true so recovery runs as a one-shot turn instead
 // of waiting in an interactive REPL with no operator on stdin. The second
 // return is a *PushDeferredError marking the deferral so the cascade renders
@@ -697,7 +697,7 @@ func buildRebaseConflictKickoff(workflow string, c *push.RebaseConflictError) st
 // openPRPath is the PR route: open (or re-use) a PR for the
 // already-pushed branch and record the first push's state. The
 // sandbox is intentionally left in place — iteration via
-// `moe <wf> code` stays a one-liner until the PR merges. Synthesis
+// `moe <wf> build` stays a one-liner until the PR merges. Synthesis
 // already ran in runPushTyped, so this path only consumes the push
 // canvas when a new PR needs a body.
 func openPRPath(ctx context.Context, root string, md *run.Metadata, pj *project.Metadata, branch, shipped, requiredPR string, stdout, stderr io.Writer) int {

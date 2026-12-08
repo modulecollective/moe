@@ -142,8 +142,8 @@ type Row struct {
 	AwaitingAnswer, PendingInput, Unfinished bool
 	// Detail is the rest of an open run row's note once the workflow,
 	// stage, running marker and those three marks are taken out: the
-	// title, a PR number, a close? hint, the @workspace label, spawn
-	// lineage. Empty on completed, intent and chore rows.
+	// title, a PR number, a close? hint, the @workspace label. Empty on
+	// completed, intent and chore rows.
 	// Note stays the terminal's whole line; Detail is for surfaces that
 	// show the rest as separate fields.
 	Detail string
@@ -408,7 +408,7 @@ func BuildRows(in Inputs) []Row {
 		rows = append(rows[:insert], append(intentRows, rows[insert:]...)...)
 	}
 
-	// Registrations sit between standing direction and captured ideas.
+	// Registrations sit between standing direction and the backlog.
 	chores := slices.Clone(in.Chores)
 	sort.SliceStable(chores, func(i, j int) bool {
 		if chores[i].Due != chores[j].Due {

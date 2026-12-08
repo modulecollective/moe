@@ -138,9 +138,9 @@ type stageSessionOpts struct {
 	// prompting.
 	Headless bool
 	// SkipNextStage suppresses the post-turn "next: …" prompt /
-	// chained-stage call. Used by the cascade driver, which composes
-	// its own chain (design → code → test → review → push) and never wants the
-	// interactive next-stage prompt to fire mid-chain. Headless turns
+	// chained-stage call. Push synthesis sets it (the push action owns
+	// its own routing), and so does capture (a single-stage workflow
+	// with nothing to offer next). Headless turns
 	// skip the prompt regardless of this field (see Headless above); the
 	// field stays meaningful for the interactive-but-suppressed serve
 	// path.
@@ -149,8 +149,8 @@ type stageSessionOpts struct {
 	// post-turn prompt offers — without touching the back-targets,
 	// which still key off the document that just finished. The
 	// push-gate recovery session sets it to "push": the recovery is a
-	// code turn, but the operator should be offered the push retry, not
-	// code's ordinary successor (test). Empty leaves the successor
+	// build turn, but the operator should be offered the push retry, not
+	// build's ordinary successor (review). Empty leaves the successor
 	// lookup unchanged — the case for every stage but recovery. Ignored
 	// when SkipNextStage is set (no prompt fires at all).
 	NextStageOverride string
@@ -1209,8 +1209,8 @@ func (s *stageSession) settle(code int) int {
 
 // skipPostTurnPrompt decides whether runStageSession's tail fires the
 // post-turn chain prompt. Three suppressors: the caller asked
-// (SkipNextStage — push), the turn was headless (no stdin to
-// answer), or the process was spawned by `moe serve` (the
+// (SkipNextStage — push synthesis, capture), the turn was headless (no
+// stdin to answer), or the process was spawned by `moe serve` (the
 // MOE_SERVE_AGENT handshake). Reading the handshake here — instead of
 // each stage opener passing SkipNextStage: serveAgentSuppress() — makes
 // every present and future workflow serve-safe by construction; the

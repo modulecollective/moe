@@ -403,8 +403,7 @@ func renderPromptLegend(opts []promptOption) string {
 func promptStageNextStage(next *Command, back []*Command, scuttle *Command, root string, md *run.Metadata, hint string, stdout, stderr io.Writer) int {
 	// Surface the just-finished stage's canvas above the prompt so the
 	// operator reads it before authorising the next stage. The pairing
-	// is the workflow's prereq edge — design → code, code → test,
-	// test → review, vision → architecture, …, glossary → finalize. Same
+	// is the workflow's prereq edge — design → build, build → review. Same
 	// shape promptPushNextStage uses for review → push, though that one
 	// walks a hardcoded freshest-first chain rather than the registry.
 	// Falls back to the hardcoded stage mapping below when the workflow
@@ -445,8 +444,8 @@ func promptStageNextStage(next *Command, back []*Command, scuttle *Command, root
 	// run at the just-finished stage and the next pickup re-opens and
 	// re-runs its agent (Workflow.Next reports the parked stage). The
 	// advance marker satisfies that stage so the next pickup starts at the
-	// successor instead. Gated to sdlc's gates (design→code, code→test,
-	// test→review), where priorCanvas names the stage to mark; other gates
+	// successor instead. Gated to sdlc's gates (design→build,
+	// build→review), where priorCanvas names the stage to mark; other gates
 	// keep the plain decline.
 	offerAdvance := md.Workflow == "sdlc" && priorCanvas != ""
 	if offerAdvance {

@@ -43,6 +43,6 @@ var launchRebaseResolve = func(worktreePath, userPrompt string, stdout, stderr i
 	return err
 }
 
-const rebaseResolveSystemPrompt = `Complete the current branch's rebase onto local main in the given session worktree. Leave a clean tree for moe session close to retry.
+const rebaseResolveSystemPrompt = `Complete the current branch's rebase onto local main in the given session worktree. Leave a clean tree for the stage session close to retry.
 Preserve the branch's changes and canvas intent in content conflicts. Take main's submodule pointers and incidental bureaucracy changes.
 Stay in this worktree and on the current branch. Do not touch remotes, push or force-push, switch or delete branches, bypass hooks or signing (including --no-verify and --no-gpg-sign), perform destructive operations outside the worktree, or remove the worktree.`

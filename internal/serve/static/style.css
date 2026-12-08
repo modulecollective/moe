@@ -191,8 +191,8 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
   }
   html.js.nav-open .nav { transform: none; visibility: visible; box-shadow: 0 0 40px rgb(0 0 0 / .25); }
   html.js .nav-close { display: inline-grid; }
-  /* Menu at the left edge, New idea at the right, the wordmark centred
-     between them (the two buttons are the same width). New idea lives here
+  /* Menu at the left edge, New run at the right, the wordmark centred
+     between them (the two buttons are the same width). New run lives here
      so the Board's title stands alone instead of sharing its row. */
   html.js .topbar .wordmark { margin-inline: auto; }
   .topbar-new { color: var(--accent); }
@@ -326,7 +326,7 @@ section { margin-top: 1.75rem; }
 .error, .reaped { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); padding: .6rem .85rem; border-radius: var(--r-md); margin: 0 0 1rem; }
 .reaped code { color: inherit; }
 
-/* key/value lists: chore schedule, run facts */
+/* key/value lists: chore schedule */
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0; font-size: .9rem; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }

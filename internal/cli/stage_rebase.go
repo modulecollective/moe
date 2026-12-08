@@ -44,10 +44,10 @@ func closeWithAutoResolveUnlessInterrupted(closeSess func() error, stdout, stder
 func buildSessionRebaseResolveKickoff(e *session.RebaseFailureError) string {
 	var b strings.Builder
 	if e.Dirty {
-		fmt.Fprintf(&b, "`moe session close` tried to rebase %s onto main and the rebase refused to start because the worktree has uncommitted or unstaged changes. This is almost always leftover dirt from a prior aborted rebase — conflict-marker residue or partially-applied hunks, not real work.\n\n", e.Branch)
+		fmt.Fprintf(&b, "Closing the stage session tried to rebase %s onto main and the rebase refused to start because the worktree has uncommitted or unstaged changes. This is almost always leftover dirt from a prior aborted rebase — conflict-marker residue or partially-applied hunks, not real work.\n\n", e.Branch)
 		b.WriteString("Start by reading `git status` inside the worktree. Either commit the residue (if it really is intentional work) or reset it away (`git checkout -- .` for tracked-file dirt, `git clean -fd` for stray untracked files from a half-applied rebase). Then run `git rebase main` and resolve any conflicts that come up.\n\n")
 	} else {
-		fmt.Fprintf(&b, "`moe session close` tried to rebase %s onto main and hit conflicts. The rebase has been aborted, so the working tree is clean and the branch is back at its pre-rebase tip — you are starting from the conflict state, not mid-rebase.\n\n", e.Branch)
+		fmt.Fprintf(&b, "Closing the stage session tried to rebase %s onto main and hit conflicts. The rebase has been aborted, so the working tree is clean and the branch is back at its pre-rebase tip — you are starting from the conflict state, not mid-rebase.\n\n", e.Branch)
 		if len(e.Conflicts) > 0 {
 			b.WriteString("Files git flagged as conflicting on the abandoned rebase:\n")
 			for _, p := range e.Conflicts {

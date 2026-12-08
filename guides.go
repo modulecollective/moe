@@ -41,12 +41,11 @@ func Stage(workflow, docID string) string {
 }
 
 // MoeBureaucracySkill returns the embedded SKILL.md template for the
-// moe-bureaucracy skill. The body carries `{{.TwinFeedback}}`,
-// `{{.LoreFeedback}}`, and `{{.Followups}}` placeholders that the
-// session materialization step substitutes with per-run absolute
-// paths before writing into each backend's skills/ tree (claude under
-// sessionCwd, codex under the session worktree). Never empty in a
-// correctly built binary.
+// moe-bureaucracy skill. The body carries `{{.RunCanvas}}` and
+// `{{.Lore}}` placeholders that the session materialization step
+// substitutes with per-run absolute paths before writing into each
+// backend's skills/ tree (claude under sessionCwd, codex under the
+// session worktree). Never empty in a correctly built binary.
 func MoeBureaucracySkill() string {
 	return moeBureaucracySkill
 }

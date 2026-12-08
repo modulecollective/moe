@@ -80,8 +80,8 @@ func pendingInputOnRun(root string, md *run.Metadata) bool {
 }
 
 // rootDesignSettled reports whether md's design is settled — the one
-// structural readiness fact the floor admits an undocketed run on. "Parked at code, human
-// runs are good to go" passes; an operator-promoted sketch still
+// structural readiness fact the floor admits an undocketed run on.
+// "Parked at build, human runs are good to go" passes; a run still
 // waiting at design with only its seed does not. Two legs, either of:
 //
 //   - **Past its first stage.** Mechanically (stageProgress) that
@@ -172,13 +172,9 @@ func reapHeldReason(md *run.Metadata, touched time.Time) string {
 		" — an operator touch on the thread releases it"
 }
 
-// designHeldReason names why an unsettled root is held, in the one
-// vocabulary every surface that reports the hold uses: the kick's skip
-// line on stderr, and the held-head annotation the survey reads in the
-// chain-state block. Two surfaces describing the same disk fact in two
-// wordings is how an agent learns to read them as two different states.
-// Takes rootDesignSettled's turnClosed bit, and means nothing without
-// it — settled roots are not held at all.
+// designHeldReason names why an unsettled root is held, for the floor's
+// hold reason. Takes rootDesignSettled's turnClosed bit, and means
+// nothing without it — settled roots are not held at all.
 func designHeldReason(turnClosed bool) string {
 	if turnClosed {
 		return "its turn closed but not advanced"

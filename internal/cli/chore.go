@@ -183,8 +183,8 @@ func runChoreOpen(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	now := fs.Bool("now", false, "open even if cooling down or not yet due (still refuses if a run is already open)")
 	park := fs.Bool("park", false, "open the run and stop: print the next-stage hint instead of prompting to run it")
-	// The consent ladder, same pair the stage verbs and `new` carry
-	// (`!!` / `!!!`). Mutually exclusive with each other and --park.
+	// --ship is the flag twin of `!!`, as on `new`. Mutually exclusive
+	// with --park.
 	ship := fs.Bool("ship", false, "open the run and cascade every stage headless to the ship (the flag twin of !! at the chain prompt; mutually exclusive with --park)")
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe chore open [--now] [--park|--ship] <project>/<chore>")
