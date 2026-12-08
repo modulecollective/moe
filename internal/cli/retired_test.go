@@ -8,7 +8,6 @@ import (
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
-	"github.com/modulecollective/moe/internal/trailers"
 )
 
 // `moe pulse`, `moe project mode` and the idea tag verbs are gone.
@@ -53,9 +52,8 @@ func TestRetiredCommandsAreGone(t *testing.T) {
 	}
 }
 
-// A closed pulse run in an ordinary project still loads and lists; a run
-// whose spawner was a `_cabinet` run that no longer exists lists with the
-// spawner named and nothing to link.
+// A closed pulse run in an ordinary project still loads and lists beside
+// an ordinary closed run.
 func TestRetiredRunsStillRender(t *testing.T) {
 	root := spawnFixture(t)
 	gittest.WriteAndCommit(t, root, "projects/moe/runs/pulse-old/run.json",
@@ -69,7 +67,6 @@ func TestRetiredRunsStillRender(t *testing.T) {
 	}
 	groomFixture(t, root, "child")
 	setRunStatus(t, root, "moe", "child", run.StatusClosed)
-	gittest.Run(t, root, "commit", "--allow-empty", "-m", "spawned\n\n"+trailers.Block{Project: "moe", Run: "child", SpawnedBy: "_cabinet/pulse-1"}.String())
 	t.Chdir(root)
 	out := runList(t, "--all")
 	if !strings.Contains(out, "pulse-old") || !strings.Contains(out, "child") {
@@ -83,9 +80,6 @@ func TestRetiredRunsStillRender(t *testing.T) {
 	for _, r := range snap.Rows {
 		if r.Run == "child" {
 			found = true
-			if !strings.Contains(r.Note, "from _cabinet/pulse-1") {
-				t.Errorf("child row note %q", r.Note)
-			}
 		}
 	}
 	if !found {

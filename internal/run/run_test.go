@@ -739,45 +739,6 @@ func TestJournalIndexCapturesReopenedFrom(t *testing.T) {
 	}
 }
 
-// TestJournalIndexCapturesSpawnedBy: a spawned run's open commit
-// carries MoE-Spawned-By pointing at its spawner; the index keys it by
-// the spawned run's slug → the qualified spawner, the same shape and
-// direction as ReopenedFrom. A qualified trailer is kept verbatim; a
-// legacy bare trailer normalizes to the spawned run's own project.
-func TestJournalIndexCapturesSpawnedBy(t *testing.T) {
-	root := newTestRoot(t)
-	commitWith := func(subject, body string) {
-		t.Helper()
-		gittest.Run(t, root, "commit", "--allow-empty", "-m", subject+"\n\n"+body)
-	}
-	// A tailed pulse opens carrying a qualified MoE-Spawned-By naming the
-	// run that triggered it (the format new writers emit).
-	commitWith("Open run p/pulse-2026-07-17",
-		"MoE-Run: pulse-2026-07-17\nMoE-Project: p\nMoE-Spawned-By: p/ship-it\n")
-	// A legacy commit carries a bare spawner slug; the builder qualifies it
-	// with the spawned run's own project (all historical spawns were
-	// same-project, so this is exact, not a guess).
-	commitWith("Open run p/pulse-legacy",
-		"MoE-Run: pulse-legacy\nMoE-Project: p\nMoE-Spawned-By: ship-it\n")
-	// A run opened by hand carries no edge and must not pollute the map.
-	commitWith("Open run p/loose",
-		"MoE-Run: loose\nMoE-Project: p\n")
-
-	idx, err := BuildJournalIndex(root)
-	if err != nil {
-		t.Fatalf("BuildJournalIndex: %v", err)
-	}
-	if got := idx.SpawnedBy["p/pulse-2026-07-17"]; got != "p/ship-it" {
-		t.Errorf("SpawnedBy[p/pulse-2026-07-17] = %q, want %q", got, "p/ship-it")
-	}
-	if got := idx.SpawnedBy["p/pulse-legacy"]; got != "p/ship-it" {
-		t.Errorf("SpawnedBy[p/pulse-legacy] = %q, want legacy bare value normalized to %q", got, "p/ship-it")
-	}
-	if _, ok := idx.SpawnedBy["p/loose"]; ok {
-		t.Errorf("SpawnedBy[p/loose] should be absent for a run without the trailer")
-	}
-}
-
 // TestSlugTakenIgnoresPrefixAndCrossProjectSiblings: the anchored,
 // project-scoped grep means `auth` is free when only `auth-2` (same
 // project) or `auth` in another project carries history — no run dir,
@@ -991,17 +952,14 @@ func TestJournalIndexPushConsentPinsTheTerminalRecord(t *testing.T) {
 func TestJournalIndexConsentUnstampedHistoryIsUnknown(t *testing.T) {
 	root := newTestRoot(t)
 	gittest.Run(t, root, "commit", "--allow-empty", "-m",
-		"start: a/old\n\nMoE-Project: a\nMoE-Run: old\nMoE-Spawned-By: a/pulse-0\n")
+		"open: a/old\n\nMoE-Project: a\nMoE-Run: old\nMoE-Kind: open\n")
 
 	idx, err := BuildJournalIndex(root)
 	if err != nil {
 		t.Fatalf("BuildJournalIndex: %v", err)
 	}
-	if got, want := idx.SpawnedBy["a/old"], "a/pulse-0"; got != want {
-		t.Fatalf("SpawnedBy[a/old] = %q, want %q", got, want)
-	}
-	if _, ok := idx.SpawnConsent["a/old"]; ok {
-		t.Errorf("SpawnConsent[a/old] present, want absent for pre-trailer history")
+	if _, ok := idx.OpenConsent["a/old"]; ok {
+		t.Errorf("OpenConsent[a/old] present, want absent for pre-trailer history")
 	}
 }
 
@@ -1104,10 +1062,10 @@ func TestJournalIndexLastOperatorActivityExcludesTheMachinesStamps(t *testing.T)
 		}, "commit", "--allow-empty", "-m", subject+"\n\n"+body)
 	}
 	var (
-		tOpen  = time.Date(2026, 8, 20, 9, 0, 0, 0, time.UTC)
-		tNote  = time.Date(2026, 8, 21, 9, 0, 0, 0, time.UTC)
-		tReap  = time.Date(2026, 8, 22, 9, 0, 0, 0, time.UTC)
-		tSpawn = time.Date(2026, 8, 23, 9, 0, 0, 0, time.UTC)
+		tOpen = time.Date(2026, 8, 20, 9, 0, 0, 0, time.UTC)
+		tNote = time.Date(2026, 8, 21, 9, 0, 0, 0, time.UTC)
+		tReap = time.Date(2026, 8, 22, 9, 0, 0, 0, time.UTC)
+		tTurn = time.Date(2026, 8, 23, 9, 0, 0, 0, time.UTC)
 	)
 	// Oldest first, so HEAD-first order is the reverse: the walk must
 	// still land on the newest *unstamped* commit rather than the newest
@@ -1115,7 +1073,7 @@ func TestJournalIndexLastOperatorActivityExcludesTheMachinesStamps(t *testing.T)
 	commit("open: alpha/held", "MoE-Project: alpha\nMoE-Run: held\n", tOpen)
 	commit("input: added a note", "MoE-Project: alpha\nMoE-Run: held\nMoE-Input-Added: 1\n", tNote)
 	commit("reap: alpha/held", "MoE-Project: alpha\nMoE-Run: held\nMoE-Consent: dynamic\n", tReap)
-	commit("open: alpha/held", "MoE-Project: alpha\nMoE-Run: held\nMoE-Spawned-By: alpha/parent\n", tSpawn)
+	commit("turn: alpha/held", "MoE-Project: alpha\nMoE-Run: held\nMoE-Consent: static\n", tTurn)
 	// A run the machine has only ever touched has no entry at all — the
 	// absence is what "nobody has touched this by hand" reads as.
 	commit("reap: alpha/machine-only", "MoE-Project: alpha\nMoE-Run: machine-only\nMoE-Consent: dynamic\n", tReap)
@@ -1124,11 +1082,11 @@ func TestJournalIndexLastOperatorActivityExcludesTheMachinesStamps(t *testing.T)
 	if err != nil {
 		t.Fatalf("BuildJournalIndex: %v", err)
 	}
-	if got := idx.LastActivity["alpha/held"]; !got.Equal(tSpawn) {
-		t.Errorf("LastActivity[alpha/held] = %v, want the newest commit %v", got, tSpawn)
+	if got := idx.LastActivity["alpha/held"]; !got.Equal(tTurn) {
+		t.Errorf("LastActivity[alpha/held] = %v, want the newest commit %v", got, tTurn)
 	}
 	if got := idx.LastOperatorActivity["alpha/held"]; !got.Equal(tNote) {
-		t.Errorf("LastOperatorActivity[alpha/held] = %v, want the note %v — the reap and the spawn are the machine's",
+		t.Errorf("LastOperatorActivity[alpha/held] = %v, want the note %v — the reap and the turn are the machine's",
 			got, tNote)
 	}
 	if got, ok := idx.LastOperatorActivity["alpha/machine-only"]; ok {
@@ -1275,9 +1233,9 @@ func TestJournalIndexBookkeepingIsNotAnOperatorTouch(t *testing.T) {
 }
 
 // TestJournalIndexOpenCommitMarks: the three marks a run's *opening* can
-// carry besides a spawner — a harvest source, the consent on the open
-// itself, and the consent on a promotion. Each is what tells a reader
-// that a run with no MoE-Spawned-By was still the machine's doing.
+// carry — a harvest source, the consent on the open itself, and the
+// consent on a promotion. Each is what tells a reader that a run was the
+// machine's doing.
 func TestJournalIndexOpenCommitMarks(t *testing.T) {
 	root := newTestRoot(t)
 	commit := func(subject, body string) {

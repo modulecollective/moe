@@ -73,17 +73,17 @@ func TestClosedIntentPageOffersReopen(t *testing.T) {
 	}
 }
 
-// TestIntentReopenRouteKeepsLinksAndMark: POST reopen flips a pulse-closed
-// intent back, leaving closed_by (the one-try mark) and the work linked to
-// it, which the page lists grouped by state.
-func TestIntentReopenRouteKeepsLinksAndMark(t *testing.T) {
+// TestIntentReopenRouteKeepsLinks: POST reopen flips a closed intent
+// back, leaving the work linked to it, which the page lists grouped by
+// state.
+func TestIntentReopenRouteKeepsLinks(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "ship-faster", dash.IntentWorkflow)
 	md, err := run.Load(root, "alpha", "ship-faster")
 	if err != nil {
 		t.Fatal(err)
 	}
-	md.Status, md.ClosedBy = run.StatusClosed, "_cabinet/pulse-1"
+	md.Status = run.StatusClosed
 	writeRunJSON(t, root, md)
 	for _, w := range []struct{ id, status string }{{"fix-a", run.StatusMerged}, {"fix-b", run.StatusInProgress}, {"unrelated", run.StatusInProgress}} {
 		seedRun(t, root, "alpha", w.id, "sdlc")
@@ -109,7 +109,7 @@ func TestIntentReopenRouteKeepsLinksAndMark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if md.Status != run.StatusInProgress || md.ClosedBy != "_cabinet/pulse-1" {
+	if md.Status != run.StatusInProgress {
 		t.Fatalf("reopened = %+v", md)
 	}
 	page := get(t, s, "/run/alpha/ship-faster")

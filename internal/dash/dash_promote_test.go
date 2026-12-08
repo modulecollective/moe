@@ -8,11 +8,11 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// buildPromote runs BuildRows over the given runs with both lineage
-// edge maps and returns the rows keyed by "<project>/<run>" plus the
-// ordered row slice. Includes the PromotedTo index. All three maps are keyed (and
-// PromotedTo/SpawnedBy valued) by qualified "<project>/<slug>".
-func buildPromote(t *testing.T, runs []*run.Metadata, when map[string]time.Time, promotedTo, spawnedBy map[string]string) (map[string]Row, []Row) {
+// buildPromote runs BuildRows over the given runs with the PromotedTo
+// edge map and returns the rows keyed by "<project>/<run>" plus the
+// ordered row slice. Both maps are keyed (and PromotedTo valued) by
+// qualified "<project>/<slug>".
+func buildPromote(t *testing.T, runs []*run.Metadata, when map[string]time.Time, promotedTo map[string]string) (map[string]Row, []Row) {
 	t.Helper()
 	next := make(map[string]NextDecision)
 	for _, md := range runs {
@@ -20,7 +20,7 @@ func buildPromote(t *testing.T, runs []*run.Metadata, when map[string]time.Time,
 			next[md.Project+"/"+md.ID] = NextDecision{Stage: "code"}
 		}
 	}
-	idx := &run.JournalIndex{LastActivity: when, PromotedTo: promotedTo, SpawnedBy: spawnedBy}
+	idx := &run.JournalIndex{LastActivity: when, PromotedTo: promotedTo}
 	rows := BuildRows(Inputs{Runs: runs, Index: idx, NextByRun: next})
 	byKey := make(map[string]Row, len(rows))
 	for _, r := range rows {
@@ -50,17 +50,17 @@ func keysOf(rows []Row, bucket Bucket) []string {
 // A closed idea is history: a COMPLETED row.
 func TestClosedIdeaStaysCompleted(t *testing.T) {
 	runs := []*run.Metadata{{ID: "dropped", Project: "p", Workflow: IdeaWorkflow, Status: run.StatusClosed}}
-	byKey, _ := buildPromote(t, runs, map[string]time.Time{"p/dropped": time.Now().UTC()}, nil, nil)
+	byKey, _ := buildPromote(t, runs, map[string]time.Time{"p/dropped": time.Now().UTC()}, nil)
 	if r := byKey["p/dropped"]; r.Bucket != BucketCompletedRuns || r.Note != "idea:closed" {
 		t.Fatalf("closed idea row = %+v", r)
 	}
 }
 
-func TestPromoteAndSpawnKeepOwnRecency(t *testing.T) {
+func TestPromoteKeepsOwnRecency(t *testing.T) {
 	base := time.Now().UTC()
 	runs := []*run.Metadata{promotedIdea("p", "idea"), mergedRun("p", "successor"), closedRun("p", "pulse", "pulse"), mergedRun("p", "unrelated")}
 	when := map[string]time.Time{"p/idea": base.Add(-21 * 24 * time.Hour), "p/successor": base.Add(-2 * time.Hour), "p/pulse": base.Add(-time.Hour), "p/unrelated": base.Add(-24 * time.Hour)}
-	byKey, rows := buildPromote(t, runs, when, map[string]string{"p/idea": "p/successor"}, map[string]string{"p/pulse": "p/successor"})
+	byKey, rows := buildPromote(t, runs, when, map[string]string{"p/idea": "p/successor"})
 	if got, want := strings.Join(keysOf(rows, BucketCompletedRuns), ","), "p/pulse,p/successor,p/unrelated"; got != want {
 		t.Fatalf("completed = %s, want %s", got, want)
 	}
@@ -83,7 +83,7 @@ func TestPromoteReopenedIdeaDoesNotFold(t *testing.T) {
 		"p/some-idea": base.Add(-1 * time.Hour),
 		"p/the-run":   base.Add(-3 * time.Hour),
 	}
-	byKey, rows := buildPromote(t, runs, when, map[string]string{"p/some-idea": "p/the-run"}, nil)
+	byKey, rows := buildPromote(t, runs, when, map[string]string{"p/some-idea": "p/the-run"})
 
 	if got := strings.Join(keysOf(rows, BucketBacklog), ","); got != "" {
 		t.Fatalf("backlog rows = %s, want none", got)
@@ -108,7 +108,7 @@ func TestPromoteOpenSuccessorStaysFlat(t *testing.T) {
 		"p/some-idea": base.Add(-21 * 24 * time.Hour),
 		"p/the-run":   base.Add(-2 * time.Hour),
 	}
-	byKey, rows := buildPromote(t, runs, when, map[string]string{"p/some-idea": "p/the-run"}, nil)
+	byKey, rows := buildPromote(t, runs, when, map[string]string{"p/some-idea": "p/the-run"})
 
 	if got := strings.Join(keysOf(rows, BucketBacklog), ","); got != "p/the-run" {
 		t.Fatalf("backlog rows = %s, want the open successor top-level", got)
@@ -128,7 +128,7 @@ func TestLegacyTaggedIdeaHasNoRow(t *testing.T) {
 		{ID: "legacy", Project: "p", Workflow: IdeaWorkflow, Status: run.StatusInProgress, PromoteTo: "sdlc", DesignOnly: true},
 	}
 	when := map[string]time.Time{"p/legacy": time.Now().UTC().Add(-2 * time.Hour)}
-	byKey, _ := buildPromote(t, runs, when, nil, nil)
+	byKey, _ := buildPromote(t, runs, when, nil)
 	if _, ok := byKey["p/legacy"]; ok {
 		t.Fatalf("legacy tagged idea has a row: %+v", byKey["p/legacy"])
 	}

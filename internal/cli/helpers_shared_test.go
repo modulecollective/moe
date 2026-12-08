@@ -270,10 +270,10 @@ func groomFixture(t *testing.T, root string, slugs ...string) map[string]string 
 	return out
 }
 
-// machineAuthored reports whether a commit body carries either machine
+// machineAuthored reports whether a commit body carries the machine
 // mark: what reads a commit as the machine's rather than the operator's.
 func machineAuthored(body string) bool {
-	return strings.Contains(body, "\nMoE-Consent:") || strings.Contains(body, "\nMoE-Spawned-By:")
+	return strings.Contains(body, "\nMoE-Consent:")
 }
 
 // dueWithLog runs one whole tick and returns its decisions and its log.

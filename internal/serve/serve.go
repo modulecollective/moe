@@ -180,10 +180,9 @@ type Options struct {
 	SubmitControl func(project, run string, req runcontrol.Request) (string, error)
 
 	// RunProvenance returns the per-run page's provenance section: how
-	// the run was opened and, walking up the MoE-Spawned-By chain, how
-	// each spawner came to be. It lives on the cli side because the walk
-	// reads the journal index *and* a retired pulse spawner's canvas gate
-	// for the recorded reason — both cli-owned.
+	// the run was opened and, walking up the MoE-From-Run chain, how each
+	// run that filed it came to be. It lives on the cli side because the
+	// walk reads the journal index *and* the chore definitions.
 	//
 	// Absent or erroring leaves the section off the page; provenance is
 	// enrichment, not the reason the page exists.

@@ -60,7 +60,7 @@ type runVM struct {
 	// and the workflow alone.
 	Parts statusPartsVM
 	// RowNote is what the dash row says beyond the parts: an ACTIVE row's
-	// Detail (PR number, close hint, lineage), any other row's Note.
+	// Detail (PR number, close hint), any other row's Note.
 	RowNote template.HTML
 	// Status is the run's live status in the status display's words.
 	Status statusVM
@@ -622,7 +622,7 @@ func (s *Server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) 
 	if row.Bucket == dash.BucketActiveRuns || row.Bucket == dash.BucketBacklog {
 		note = row.Detail
 	}
-	vm.RowNote = noteHTML(row.Project, note)
+	vm.RowNote = noteHTML(note)
 	vm.NextStage = row.Stage
 	return row, true
 }

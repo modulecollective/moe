@@ -82,7 +82,7 @@ func pendingInputOnRun(root string, md *run.Metadata) bool {
 // rootDesignSettled reports whether md's design is settled — the one
 // structural readiness fact the floor admits an undocketed run on. "Parked at code, human
 // runs are good to go" passes; an operator-promoted sketch still
-// waiting at design with only its seed does not. Three legs, any of:
+// waiting at design with only its seed does not. Two legs, either of:
 //
 //   - **Past its first stage.** Mechanically (stageProgress) that
 //     needs a first-stage work-turn *and* either an advance marker at
@@ -93,14 +93,9 @@ func pendingInputOnRun(root string, md *run.Metadata) bool {
 //     consent to proceed" by mechanism rather than by a floor-side
 //     special case. The staleness rule (a marker out-dated by
 //     a re-edit) is inherited the same way.
-//   - **Machine-minted** (SpawnedBy) — the seed is a design baked by
-//     the spawning run. The alternative, "spawned *and* no design turn
-//     yet", would hold every spawn whose ride broke after design.
 //   - **Chore-rooted** — the seed is the chore's operator-authored
 //     prompt.md, so standing intent is a settled design by
-//     construction. Its own leg because openChoreInProcess is the one
-//     machine-open path that stamps no SpawnedBy: a chore run has no
-//     spawning run to name.
+//     construction.
 //
 // An empty ladder (a retired workflow) is never past-first. A root with
 // nothing left to run is past-first by the same comparison and reports
@@ -113,9 +108,6 @@ func pendingInputOnRun(root string, md *run.Metadata) bool {
 // comparison just resolved; deriving it at the call site would look the
 // workflow up a second time to answer half a question.
 func rootDesignSettled(root string, md *run.Metadata, idx *run.JournalIndex) (settled, turnClosed bool) {
-	if md.SpawnedBy != "" {
-		return true, false
-	}
 	if idx != nil && idx.ChoreOpens[md.Project+"/"+md.ID].Key != "" {
 		return true, false
 	}

@@ -357,8 +357,7 @@ your canvas, and review will carry it.
 }
 
 // intentsSection renders one project's open intents under heading, or ""
-// when it has none. An intent a retired pulse opened says so beside its
-// title.
+// when it has none.
 // full selects the whole body and status over the opening paragraph and
 // path; see intentsReferenceSection.
 func intentsSection(root string, intents []*run.Metadata, full bool, heading, intro string) string {
@@ -371,7 +370,7 @@ func intentsSection(root string, intents []*run.Metadata, full bool, heading, in
 	b.WriteString(intro)
 	for _, md := range intents {
 		title := intentTitle(root, md.Project, md.ID)
-		fmt.Fprintf(&b, "\n### `%s` — %s%s\n", md.ID, title, intentMarks(md))
+		fmt.Fprintf(&b, "\n### `%s` — %s\n", md.ID, title)
 		path := filepath.Join(root, run.ContentPath(md.Project, md.ID, dash.IntentDocID))
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -407,23 +406,6 @@ func firstParagraph(body string) string {
 		}
 	}
 	return ""
-}
-
-// intentMarks is the provenance note beside an intent's title: who
-// opened it when a retired pulse did, and an operator reopen after a
-// pulse close. Both read fields the harness already writes.
-func intentMarks(md *run.Metadata) string {
-	var marks []string
-	if md.SpawnedBy != "" {
-		marks = append(marks, "opened by pulse")
-	}
-	if md.ClosedBy != "" && md.Status == run.StatusInProgress {
-		marks = append(marks, "reopened by the operator")
-	}
-	if len(marks) == 0 {
-		return ""
-	}
-	return " (" + strings.Join(marks, ", ") + ")"
 }
 
 // intentPromptBody returns an intent canvas ready to sit under its

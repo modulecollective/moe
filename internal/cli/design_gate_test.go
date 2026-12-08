@@ -278,23 +278,3 @@ func TestDesignGateStopsPendingFinish(t *testing.T) {
 		t.Fatal("finish bypassed design gate")
 	}
 }
-
-func TestDesignMachineKickCannotAdvanceAnUnreadyVerdict(t *testing.T) {
-	root, md := controlFixture(t)
-	md.SpawnedBy = "moe/pulse-one"
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
-	// Machine-baked seeds remain kickable, but their design turn must
-	// produce a ready verdict before that ride can reach build.
-	calls := stubSdlcStageWritingCanvas(t, root, md, "design", designCanvasSkeleton+"\nStill needs a contract decision.\n")
-	pushes := stubPushFromCascade(t, 0, nil)
-	// Parked, not failed: the design turn ran and committed, so the
-	// ride must not feed this to the shared failure backoff.
-	if code := rideRun(root, md.Project, md.ID, io.Discard, io.Discard); code != exitParked {
-		t.Fatalf("unready machine design: exit %d, want exitParked", code)
-	}
-	if len(*calls) != 1 || (*calls)[0] != "design" || len(*pushes) != 0 {
-		t.Fatalf("kick dispatches=%v pushes=%d", *calls, len(*pushes))
-	}
-}

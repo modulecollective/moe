@@ -9,9 +9,9 @@ import (
 	"github.com/modulecollective/moe/internal/serve"
 )
 
-// provenanceMaxHops bounds the upward MoE-Spawned-By walk. The data is
-// machine-written and a cycle is already impossible by construction
-// (a spawner exists before its child), but a page render is no place to
+// provenanceMaxHops bounds the upward walk. The data is machine-written
+// and a cycle is already impossible by construction (a source exists
+// before the run it opened), but a page render is no place to
 // hang on a hand-edited journal — the seen-set catches loops and this
 // catches a pathologically long legitimate chain.
 const provenanceMaxHops = 10
@@ -34,8 +34,7 @@ type provEdge struct {
 type provKind int
 
 const (
-	provSpawn provKind = iota
-	provCapture
+	provCapture provKind = iota
 	provReopen
 	provPromote
 	provChore
@@ -56,10 +55,8 @@ func (k provKind) verb() string {
 		return "reopened as"
 	case provPromote:
 		return "promoted to"
-	case provChore, provMachineOpen, provOperator:
-		return "opened"
 	default:
-		return "spawned"
+		return "opened"
 	}
 }
 
@@ -69,23 +66,21 @@ func (k provKind) verb() string {
 // this run, and the machine-walk ship — the newest event of all — last.
 //
 // The walk itself goes the other way: describe how this run opened,
-// then — if the machine spawned it — describe how its spawner opened,
+// then — if another run's turn filed it — describe how that run opened,
 // and so on up. Everything it reads is already on disk: run.json's
-// spawned_by, the journal index's spawn/consent/promote maps, and the
-// canvas gate of a retired pulse spawner for the reason it recorded.
+// reopen_of and the journal index's filing, consent and promote maps.
 //
-// Nothing here fails a page. A run whose spawner has been pruned, a
-// pulse whose canvas gate was edited into unparseability, an idea that
-// no longer exists — each degrades to a hop that says less, never to an
-// error. The one hard rule is the honesty rule: absence is never
+// Nothing here fails a page. A run whose source has been pruned, an idea
+// that no longer exists — each degrades to a hop that says less, never
+// to an error. The one hard rule is the honesty rule: absence is never
 // rendered as a claim. A commit written before the MoE-Consent trailer
 // landed has unknown consent, so the hop shows no consent word; the
 // positive "opened by operator" claim is earned only by an open commit
-// carrying no machine mark at all — no spawner, no filing source, no
-// chore key, no consent — because every one of those marks is written by
-// a machine verb and none by an operator's. A link is a claim too — that
-// the page it points at exists — so a run the walk could name but not
-// load, or a chore that has since been retired, is named without one.
+// carrying no machine mark at all — no filing source, no chore key, no
+// consent — because every one of those marks is written by a machine
+// verb and none by an operator's. A link is a claim too — that the page
+// it points at exists — so a run the walk could name but not load, or a
+// chore that has since been retired, is named without one.
 func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 	idx, err := run.BuildJournalIndex(root)
 	if err != nil {
@@ -119,31 +114,7 @@ func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 
 		md, _ := run.Load(root, curProject, curSlug)
 		gone[cur] = md == nil
-		// The index is the source of truth for the spawn edge because it
-		// qualifies a legacy bare trailer with the spawned run's own
-		// project; 21 runs minted before writers qualified at the source
-		// still carry the bare value in run.json, and a bare key can't be
-		// loaded or linked. run.json stays the backstop for a spawn the
-		// journal doesn't carry — never seen on a real run, since both
-		// values are written together, but the honesty rule wants a named
-		// spawner over an invented operator.
-		spawner := idx.SpawnedBy[cur]
-		if spawner == "" && md != nil {
-			spawner = md.SpawnedBy
-		}
-
 		switch {
-		case spawner != "":
-			edges = append(edges, provEdge{
-				child: cur, kind: provSpawn, source: spawner,
-				// spawned_by is machine-only by construction — no operator
-				// verb has ever written it — so the marker is sound for the
-				// whole history, even where the consent level isn't.
-				agent:   true,
-				consent: idx.SpawnConsent[cur],
-			})
-			cur = spawner
-			continue
 		case idx.FromRun[cur] != "":
 			source := idx.FromRun[cur]
 			edges = append(edges, provEdge{
@@ -180,9 +151,9 @@ func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 				agent: idx.OpenConsent[cur] != "", consent: idx.OpenConsent[cur],
 			})
 		case idx.OpenConsent[cur] != "":
-			// Consent and nothing else: a machine open that records no
-			// spawner, such as a heartbeat chore run or a retired pulse
-			// survey.
+			// Consent and nothing else: a machine open that names no
+			// source, such as a heartbeat chore run or a retired pulse's
+			// run.
 			edges = append(edges, provEdge{
 				child: cur, kind: provMachineOpen,
 				agent: true, consent: idx.OpenConsent[cur],

@@ -365,19 +365,10 @@ func TestRunPageDocketSlot(t *testing.T) {
 	}
 }
 
-// A run whose spawner was a `_cabinet` pulse that no longer exists, and a
-// closed pulse run, both render their pages; the absent spawner is not a
-// link.
-func TestRunPagesWithRetiredLineageRender(t *testing.T) {
+// A closed run of the retired pulse workflow still renders its page.
+func TestRunPageOfRetiredWorkflowRenders(t *testing.T) {
 	s, root := docketServer(t, &docketFake{}, nil)
-	md := &run.Metadata{ID: "child", Project: "alpha", Status: run.StatusClosed, Workflow: "sdlc", Created: "2026-10-01",
-		SpawnedBy: "_cabinet/pulse-1", Documents: map[string]*run.Document{}}
-	writeRunJSON(t, root, md)
 	writeRunJSON(t, root, &run.Metadata{ID: "pulse-old", Project: "alpha", Status: run.StatusClosed, Workflow: "pulse", Created: "2026-10-01", Documents: map[string]*run.Document{}})
-	body := getBody(t, s, "/run/alpha/child")
-	if strings.Contains(body, `href="/run/_cabinet`) {
-		t.Fatal("the run page links an absent _cabinet spawner")
-	}
 	getBody(t, s, "/run/alpha/pulse-old")
 }
 

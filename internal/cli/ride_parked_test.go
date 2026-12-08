@@ -12,22 +12,10 @@ import (
 
 const unreadyDesignCanvas = designCanvasSkeleton + "\nStill needs a contract decision.\n"
 
-// machineParkFixture is controlFixture's run, spawned by a ride so the
-// floor would let a pulse pick it.
-func machineParkFixture(t *testing.T) (string, *run.Metadata) {
-	t.Helper()
-	root, md := controlFixture(t)
-	md.SpawnedBy = "moe/pulse-one"
-	if err := run.Save(root, md); err != nil {
-		t.Fatal(err)
-	}
-	return root, md
-}
-
 // A stage that failed is a failure even when its gate is also unready:
 // the park needs the turn itself to have run cleanly.
 func TestRideFailedStageOverUnreadyGateStillFails(t *testing.T) {
-	root, md := machineParkFixture(t)
+	root, md := controlFixture(t)
 	stubSdlcStageWritingCanvas(t, root, md, "design", unreadyDesignCanvas)
 	inner := openSdlcStage
 	openSdlcStage = func(s, p, r string, h bool, o, e io.Writer) int {
@@ -42,7 +30,7 @@ func TestRideFailedStageOverUnreadyGateStillFails(t *testing.T) {
 // A full ride whose review loop is spent and still blocked parks; the
 // same walk under the operator's `!!` keeps its exit 1.
 func TestRideSpentReviewLoopParks(t *testing.T) {
-	root, md := machineParkFixture(t)
+	root, md := controlFixture(t)
 	commitReviewCanvas(t, root, md, escalatedReviewCanvas)
 	stubSdlcStageWritingCanvas(t, root, md, "review", escalatedReviewCanvas)
 	realGate := checkCascadeStageGate
@@ -82,7 +70,7 @@ func TestRideParkSettlesFinishOnRealCode(t *testing.T) {
 		{"finish during the walk", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root, md := machineParkFixture(t)
+			root, md := controlFixture(t)
 			stubSdlcStageWritingCanvas(t, root, md, "design", unreadyDesignCanvas)
 			if tc.during {
 				inner := openSdlcStage

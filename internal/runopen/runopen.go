@@ -312,9 +312,7 @@ func reopen(root string, md *run.Metadata, owner *runowner.Handle, bound trailer
 }
 
 // ReopenIntent flips a closed intent back to in_progress under the same
-// slug, so every run linked to it stays linked. A retired pulse close's
-// closed_by mark survives the flip, so the intent still says it was once
-// closed by a machine.
+// slug, so every run linked to it stays linked.
 func ReopenIntent(root, projectID, slug string) error {
 	return ReopenIntentWithReceipt(root, projectID, slug, trailers.Block{})
 }
@@ -446,9 +444,9 @@ func EditCanvas(root, projectID, slug string, e Edit) error {
 
 func bindOpenOrigin(projectID string, opts run.Options, origin *actionorigin.Origin) (trailers.Block, error) {
 	return origin.Bind(struct {
-		Project, ID, IDBase, Workflow, Workspace, Agent, SubjectFrom, ReopenOf, SpawnedBy, Intent, Consent string
-		SeedDocs                                                                                           map[string]string
-	}{projectID, opts.ID, opts.IDBase, opts.Workflow, opts.Workspace, opts.Agent, opts.SubjectFrom, opts.ReopenOf, opts.SpawnedBy, opts.Intent, opts.Trailers.Consent, opts.SeedDocs})
+		Project, ID, IDBase, Workflow, Workspace, Agent, SubjectFrom, ReopenOf, Intent, Consent string
+		SeedDocs                                                                                map[string]string
+	}{projectID, opts.ID, opts.IDBase, opts.Workflow, opts.Workspace, opts.Agent, opts.SubjectFrom, opts.ReopenOf, opts.Intent, opts.Trailers.Consent, opts.SeedDocs})
 }
 
 // FindOpenOrigin recovers creation alone. It does not allocate another slug,

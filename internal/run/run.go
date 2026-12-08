@@ -107,15 +107,6 @@ type Metadata struct {
 	// promote an idea. Read so old records load; nothing writes or acts
 	// on it — the docket is the one licence.
 	PromoteTo string `json:"promote_to,omitempty"`
-	// SpawnedBy, when non-empty, names the run that machine-opened this
-	// run. The general
-	// run-lineage edge, not a workflow-specific field — mirrors the
-	// MoE-Spawned-By trailer on the open commit, same shape as ReopenOf.
-	// Value is qualified "<project>/<slug>" so the edge can name a foreign
-	// spawner for cross-project coordination. Empty on operator-opened and
-	// standalone runs, which is what makes
-	// them render un-nested on the dash.
-	SpawnedBy string `json:"spawned_by,omitempty"`
 	// DesignOnly is a retired bound of one headless design turn. Read so
 	// old records load; nothing writes or acts on it — a docket entry's
 	// to:design is the bound now.
@@ -128,11 +119,6 @@ type Metadata struct {
 	// because the link is review's to correct, and every reader (the
 	// kickoff, the dashes, `moe intent runs`) already has run.json.
 	Intent string `json:"intent,omitempty"`
-	// ClosedBy, set only on an intent, names the retired pulse ride that
-	// closed it. Nothing writes it now; readers mark the close as a
-	// machine's.
-	// Reopen leaves it in place for exactly that reason.
-	ClosedBy string `json:"closed_by,omitempty"`
 	// Reaped, when non-nil, records that the run's last machine turn
 	// was unfinished and the heartbeat abandoned its session branch.
 	// Written by the reap's abandon ending and cleared by the next
@@ -249,14 +235,6 @@ type Options struct {
 	// signal for dash / journal index, the metadata field is the
 	// cheap read path. Empty on every other path.
 	ReopenOf string
-
-	// SpawnedBy, when non-empty, names the qualified "<project>/<slug>" of
-	// the run that machine-opened this run. Persisted to Metadata.SpawnedBy.
-	// The caller also sets Trailers.SpawnedBy so the MoE-Spawned-By trailer
-	// rides the open commit (the canonical signal the journal index reads),
-	// exactly as `moe sdlc reopen` pairs Options.ReopenOf with
-	// Trailers.ReopenOf. Empty on operator-opened and standalone runs.
-	SpawnedBy string
 
 	// Intent persists Metadata.Intent: the "<project>/<slug>" of the
 	// intent the new run serves. Set where a run continues one that was
@@ -413,7 +391,6 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 		Created:   now().Local().Format("2006-01-02"),
 		Workspace: opts.Workspace,
 		ReopenOf:  opts.ReopenOf,
-		SpawnedBy: opts.SpawnedBy,
 		Intent:    opts.Intent,
 		Documents: map[string]*Document{},
 	}
@@ -515,7 +492,6 @@ func adopt(root, projectID, id string, opts Options, now func() time.Time) (*Met
 		Created:   now().Local().Format("2006-01-02"),
 		Workspace: opts.Workspace,
 		ReopenOf:  opts.ReopenOf,
-		SpawnedBy: opts.SpawnedBy,
 		Intent:    opts.Intent,
 		Documents: map[string]*Document{},
 	}
@@ -1104,8 +1080,8 @@ type JournalIndex struct {
 	// project. Same contract as the LastActivity func for any single run.
 	LastActivity map[string]time.Time
 	// LastOperatorActivity is the latest commit the machine did not
-	// write that names the run: a run-scoped commit carrying neither
-	// MoE-Consent nor MoE-Spawned-By, and not marked as moe's own
+	// write that names the run: a run-scoped commit carrying no
+	// MoE-Consent, and not marked as moe's own
 	// bookkeeping or diagnostic by MoE-Kind. Same key, same
 	// first-commit-wins rule, and a missing key reads as the zero time —
 	// "nobody has touched this run by hand".
@@ -1167,50 +1143,26 @@ type JournalIndex struct {
 	// uses the value set to recognise prior runs that have *not* been
 	// reopened yet — those are the candidates the closed bucket marks.
 	ReopenedFrom map[string]string
-	// SpawnedBy maps "<project>/<slug>" of a machine-opened run → the
-	// qualified "<project>/<slug>" of the run that spawned it, populated from
-	// the MoE-Spawned-By trailer on the spawned run's open commit. Same shape
-	// and same keying direction as ReopenedFrom (keyed by the destination run
-	// whose open commit carries the trailer); the value is always qualified —
-	// new writers qualify at the source, and the index builder normalizes
-	// legacy bare values with the spawned run's own project — so the edge can
-	// name a foreign spawner for cross-project coordination. Dash reads it
-	// forward (child → parent) to nest a spawned run under its spawner and
-	// keep it off the completed-history cap.
-	SpawnedBy map[string]string
-	// SpawnConsent maps "<project>/<slug>" of a machine-opened run → the
-	// MoE-Consent value on its open commit ("none" | "static" |
-	// "dynamic"): the ride level the operator had licensed when the
-	// machine minted it. Keyed like SpawnedBy and populated from the same
-	// commits — a key here always has a SpawnedBy entry too.
-	//
-	// Absence is *unknown*, not "operator": every commit written before
-	// the trailer landed carries no consent. Readers must render absence
-	// as nothing rather than as a claim.
-	SpawnConsent map[string]string
 	// FromRun maps "<project>/<slug>" of a run a turn filed → the
 	// qualified "<project>/<slug>" of the run whose turn opened it, from
 	// the MoE-From-Run trailer on its open commit (commitFilings
 	// today; the retired followups and twin-feedback harvests before it).
-	// Keyed by the destination like ReopenedFrom and SpawnedBy, first
+	// Keyed by the destination like ReopenedFrom, first
 	// (newest) commit wins, and only an open commit ever carries the
 	// trailer.
 	FromRun map[string]string
 	// OpenConsent maps "<project>/<slug>" → the MoE-Consent value on the
-	// commit that opened the run — the one carrying MoE-Kind: open.
-	// Wider than SpawnConsent, which only keeps consent sitting beside a
-	// MoE-Spawned-By: a filed idea and a heartbeat chore run each open with consent and no spawner, and this
-	// is the map that remembers it. The two overlap on spawned runs and
-	// agree there.
+	// commit that opened the run — the one carrying MoE-Kind: open
+	// ("none" | "static" | "dynamic"): the ride level the operator had
+	// licensed when the machine opened it.
 	//
-	// Same absence-is-unknown rule as SpawnConsent: no key means the open
-	// commit carried no trailer, which reads as an operator open on any
-	// commit written since the trailer landed, and as unknown on older
-	// ones.
+	// Absence is *unknown*, not "operator": no key means the open commit
+	// carried no trailer, which reads as an operator open on any commit
+	// written since the trailer landed, and as unknown on older ones.
+	// Readers must render absence as nothing rather than as a claim.
 	OpenConsent map[string]string
 	// PromoteConsent maps "<project>/<slug>" of a *source idea* → the
-	// MoE-Consent value on the commit that promoted it. Keyed and paired
-	// exactly as SpawnConsent pairs with SpawnedBy, so a key here always
+	// MoE-Consent value on the commit that promoted it. A key here always
 	// has a PromotedTo entry too. Present only when a machine walk drove
 	// the promotion; an operator `moe idea promote` stamps nothing.
 	PromoteConsent map[string]string
@@ -1218,7 +1170,7 @@ type JournalIndex struct {
 	// run's push record — the consent level the ladder shipped under.
 	// Present only when a machine walk (a bang cascade, a docket ride)
 	// drove the push; an operator `moe push` stamps nothing. Same
-	// absence-is-unknown rule as SpawnConsent.
+	// absence-is-unknown rule as OpenConsent.
 	PushConsent map[string]string
 	// ChoreOpens and ChoreAdoptions key by "<project>/<slug>". An open
 	// creates the run. Adoption adds an existing run to the docket.
@@ -1335,7 +1287,7 @@ type journalCommit struct {
 	slug, project, doc, kind                           string
 	promotedTo, idea, prURL, prHead, reopenOf, fromRun string
 	merged, closed                                     string
-	spawnedBy, consent, chore, choreSkipped            string
+	consent, chore, choreSkipped                       string
 
 	revision      string
 	choreTouched  []string
@@ -1359,8 +1311,8 @@ func (c *journalCommit) runKey() string {
 }
 
 // operatorAuthored reports whether a person, not a machine walk, made
-// the commit: what decides it is whether a consent or spawn trailer was
-// on the commit at all, not what it pointed at. A commit moe lands as
+// the commit: what decides it is whether a consent trailer was on the
+// commit at all, not what it pointed at. A commit moe lands as
 // the consequence of a turn rather than as anyone's decision (MoE-Kind
 // bookkeeping or diagnostic) is not a touch either, whoever typed the
 // verb that produced it, and neither is a held act (MoE-Kind held): a
@@ -1369,7 +1321,7 @@ func (c *journalCommit) runKey() string {
 // list costs one turn, where the other direction would stall a saved
 // instruction.
 func (c *journalCommit) operatorAuthored() bool {
-	return c.consent == "" && c.spawnedBy == "" &&
+	return c.consent == "" &&
 		c.kind != trailers.KindBookkeeping && c.kind != trailers.KindDiagnostic && c.kind != trailers.KindHeld
 }
 
@@ -1436,8 +1388,6 @@ func parseJournalCommit(rev string, when time.Time, ts []Trailer) (c journalComm
 			setFirst(&c.prHead, v)
 		case "MoE-Reopen-Of":
 			setFirst(&c.reopenOf, v)
-		case "MoE-Spawned-By":
-			setFirst(&c.spawnedBy, v)
 		case "MoE-Consent":
 			setFirst(&c.consent, v)
 		case "MoE-Chore-Skipped":
@@ -1499,8 +1449,6 @@ func newJournalWalk() *journalWalk {
 			OperatorSinceTurn:    make(map[WorkTurnKey]bool),
 			AdvanceTime:          make(map[WorkTurnKey]time.Time),
 			ReopenedFrom:         make(map[string]string),
-			SpawnedBy:            make(map[string]string),
-			SpawnConsent:         make(map[string]string),
 			FromRun:              make(map[string]string),
 			OpenConsent:          make(map[string]string),
 			PromoteConsent:       make(map[string]string),
@@ -1622,9 +1570,8 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 	if c.promotedTo != "" {
 		if _, ok := idx.PromotedTo[runKey]; !ok {
 			idx.PromotedTo[runKey] = c.promotedTo
-			// Paired with the promotion the way SpawnConsent pairs with
-			// the spawn: the level belongs to the commit that recorded
-			// the edge, so a later commit re-stating it can't swap the
+			// Paired with the promotion: the level belongs to the commit
+			// that recorded the edge, so a later commit re-stating it can't swap the
 			// level underneath.
 			if c.consent != "" {
 				idx.PromoteConsent[runKey] = c.consent
@@ -1674,26 +1621,6 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 		// walk carries the project to re-qualify it.
 		if _, ok := idx.ReopenedFrom[runKey]; !ok {
 			idx.ReopenedFrom[runKey] = c.reopenOf
-		}
-	}
-	if spawnedBy := c.spawnedBy; spawnedBy != "" {
-		// Keyed by the spawned run like ReopenedFrom; the value is always
-		// qualified "<project>/<slug>". New writers qualify at the source;
-		// a legacy bare value gets qualified here with the spawned run's
-		// own project — every historical spawn was same-project, so this
-		// interpretation is exact, not a guess. First (newest) commit wins.
-		if !strings.Contains(spawnedBy, "/") {
-			spawnedBy = c.project + "/" + spawnedBy
-		}
-		if _, ok := idx.SpawnedBy[runKey]; !ok {
-			idx.SpawnedBy[runKey] = spawnedBy
-			// Paired with the edge, not indexed independently: the
-			// consent decorates the spawn the winning commit recorded,
-			// so a later commit re-stating the spawn can't swap the
-			// level under it. Absent trailer leaves the key unset.
-			if c.consent != "" {
-				idx.SpawnConsent[runKey] = c.consent
-			}
 		}
 	}
 	// Push records are the run's own commits (MoE-Run + Document:

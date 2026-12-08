@@ -39,7 +39,7 @@ func blockedDesignGate(gateText string) string {
 	return "# Design\n\n## Gate\n\n```json\n{\"status\":\"blocked\"}\n```\n\n" + gateText + "\n\n## Problem\n\nSomething.\n"
 }
 
-// operatorSourceBlocked opens an operator-typed sdlc run (no SpawnedBy) in
+// operatorSourceBlocked opens an operator-typed sdlc run (no consent) in
 // beta and lands one blocked design turn with the given gate prose.
 func operatorSourceBlocked(t *testing.T, root, id, gateText string, when time.Time) {
 	t.Helper()

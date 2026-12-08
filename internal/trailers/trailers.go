@@ -117,11 +117,6 @@ type Block struct {
 	Idea         string
 	MovedFrom    string
 	ReopenOf     string
-	// SpawnedBy carries the qualified "<project>/<slug>" of the run that
-	// machine-opened this run. Qualified so the edge can name a foreign spawner for
-	// cross-project coordination. The general run-lineage edge, mirrored
-	// into Metadata.SpawnedBy / the journal index's SpawnedBy map.
-	SpawnedBy string
 	// Consent records that a *machine* turn made this commit, and the
 	// ride-mode consent level it ran under: "none", "static" or
 	// "dynamic". Presence is the machine marker; the value is the
@@ -200,7 +195,6 @@ func (b Block) String() string {
 	write(&sb, "MoE-Idea", b.Idea)
 	write(&sb, "MoE-Moved-From", b.MovedFrom)
 	write(&sb, "MoE-Reopen-Of", b.ReopenOf)
-	write(&sb, "MoE-Spawned-By", b.SpawnedBy)
 	write(&sb, "MoE-Consent", b.Consent)
 	write(&sb, "MoE-Chore", b.Chore)
 	write(&sb, "MoE-Chore-Skipped", b.ChoreSkipped)

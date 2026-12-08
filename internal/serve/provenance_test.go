@@ -2,13 +2,8 @@ package serve
 
 import (
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/modulecollective/moe/internal/dash"
 )
 
 func provenanceServer(t *testing.T, hops []ProvHop, gatherErr error) *Server {
@@ -22,17 +17,17 @@ func provenanceServer(t *testing.T, hops []ProvHop, gatherErr error) *Server {
 }
 
 // TestRunPageRendersProvenance: the origin story reaches the page as a
-// descent chain — root actor on top, an arrow per step down, spawner
+// descent chain — root actor on top, an arrow per step down, source
 // linked, `agent` badge on the machine hop, ride level, recorded reason.
 func TestRunPageRendersProvenance(t *testing.T) {
 	s := provenanceServer(t, []ProvHop{
 		{Subject: "operator"},
 		{
-			Verb: "opened", Object: "alpha/pulse-2026-07-20",
-			ObjectURL: "/run/alpha/pulse-2026-07-20",
+			Verb: "opened", Object: "alpha/source-run",
+			ObjectURL: "/run/alpha/source-run",
 		},
 		{
-			Verb: "spawned", Object: "this run",
+			Verb: "captured", Object: "this run",
 			Agent: true, Consent: "dynamic",
 		},
 	}, nil)
@@ -42,8 +37,8 @@ func TestRunPageRendersProvenance(t *testing.T) {
 		`<h2>Provenance</h2>`,
 		`operator`,
 		`opened`,
-		`href="/run/alpha/pulse-2026-07-20"`,
-		`spawned`,
+		`href="/run/alpha/source-run"`,
+		`captured`,
 		`class="badge badge-agent"`,
 		`>dynamic<`,
 	} {
@@ -70,16 +65,16 @@ func TestRunPageRendersProvenance(t *testing.T) {
 // the cli side asserts hops, not markup.
 func TestRunPageNamesAGoneRunWithoutLinkingIt(t *testing.T) {
 	s := provenanceServer(t, []ProvHop{
-		{Subject: "alpha/pruned-pulse"},
-		{Verb: "spawned", Object: "alpha/pruned-mid", Agent: true},
-		{Verb: "spawned", Object: "this run", Agent: true},
+		{Subject: "alpha/pruned-root"},
+		{Verb: "captured", Object: "alpha/pruned-mid", Agent: true},
+		{Verb: "captured", Object: "this run", Agent: true},
 	}, nil)
 	body := getRunPage(t, s, "/run/alpha/fix-ci")
 
 	if strings.Contains(body, `href="/run/alpha/pruned`) {
 		t.Errorf("a chain of gone runs must carry no run link\nbody:\n%s", body)
 	}
-	if !strings.Contains(body, `<span class="slug">alpha/pruned-pulse</span>`) {
+	if !strings.Contains(body, `<span class="slug">alpha/pruned-root</span>`) {
 		t.Errorf("the gone root must still be named, unlinked\nbody:\n%s", body)
 	}
 	if !strings.Contains(body, "alpha/pruned-mid") {
@@ -118,12 +113,12 @@ func TestRunPageOmitsProvenanceSectionWhenEmpty(t *testing.T) {
 }
 
 // TestRunPageOmitsConsentWhenUnrecorded: a hop from before the
-// MoE-Consent trailer landed still badges (spawned_by has always been
+// MoE-Consent trailer landed still badges (MoE-From-Run has always been
 // machine-only) but must not invent a ride level. Absence is unknown,
 // and the page says nothing rather than guessing.
 func TestRunPageOmitsConsentWhenUnrecorded(t *testing.T) {
 	s := provenanceServer(t, []ProvHop{{
-		Verb: "opened by", Object: "alpha/pulse-old", ObjectURL: "/run/alpha/pulse-old",
+		Verb: "captured", Object: "alpha/old-run", ObjectURL: "/run/alpha/old-run",
 		Agent: true,
 	}}, nil)
 	body := getRunPage(t, s, "/run/alpha/fix-ci")
@@ -133,38 +128,6 @@ func TestRunPageOmitsConsentWhenUnrecorded(t *testing.T) {
 	}
 	if strings.Contains(body, `class="consent"`) {
 		t.Error("an unrecorded consent level must render nothing, not a guess")
-	}
-}
-
-// TestDashBadgesAgentRows: the headline requirement — the operator can
-// see at a glance what the agent added, on the board itself. The badge
-// is independent of nesting: a spawned run whose spawner isn't on the
-// board still wears it.
-func TestDashBadgesAgentRows(t *testing.T) {
-	now := time.Now().UTC()
-	gather := func() ([]dash.Row, int, int, error) {
-		return []dash.Row{
-			{Project: "p", Run: "spawned", Bucket: dash.BucketActiveRuns, When: now, Agent: true, StageBlocked: true},
-			{Project: "p", Run: "by-hand", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
-		}, 1, 1, nil
-	}
-	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), GatherDash: gather})
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
-	body := rr.Body.String()
-	if got := strings.Count(body, `class="badge badge-agent"`); got != 1 {
-		t.Errorf("agent badges = %d, want 1 (the operator's own run stays unbadged)\n%s", got, body)
-	}
-	for _, want := range []string{
-		`title="opened by the machine"`,
-		`<span class="badge badge-fail">Blocked</span>`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("dash missing %q", want)
-		}
 	}
 }
 

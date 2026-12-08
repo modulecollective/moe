@@ -8,53 +8,6 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 )
 
-func TestNoteHTML(t *testing.T) {
-	tests := []struct {
-		name    string
-		project string
-		note    string
-		want    string
-	}{
-		{
-			name:    "bare spawned target qualifies with row project",
-			project: "moe",
-			note:    "sdlc:merged · spawned → pulse-2026-07-17-5",
-			want:    `sdlc:merged · spawned → <a href="/run/moe/pulse-2026-07-17-5">pulse-2026-07-17-5</a>`,
-		},
-		{
-			name:    "qualified promoted target links as-is",
-			project: "moe",
-			note:    "idea:promoted → moe/pulse-stage-2026-07-17",
-			want:    `idea:promoted → <a href="/run/moe/pulse-stage-2026-07-17">moe/pulse-stage-2026-07-17</a>`,
-		},
-		{
-			name:    "free-text note without a hint passes through unlinked",
-			project: "moe",
-			note:    "pull: rebalance the active set",
-			want:    "pull: rebalance the active set",
-		},
-		{
-			name:    "surrounding free text is HTML-escaped",
-			project: "moe",
-			note:    "pick <b>me</b> & spawned → child-run",
-			want:    `pick &lt;b&gt;me&lt;/b&gt; &amp; spawned → <a href="/run/moe/child-run">child-run</a>`,
-		},
-		{
-			name:    "verb without an arrow target is left alone",
-			project: "moe",
-			note:    "idea:promoted",
-			want:    "idea:promoted",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := string(noteHTML(tt.project, tt.note)); got != tt.want {
-				t.Errorf("noteHTML(%q, %q)\n  got:  %s\n  want: %s", tt.project, tt.note, got, tt.want)
-			}
-		})
-	}
-}
-
 // boardBucketRows covers active, backlog and completed runs alongside
 // intent and chore rows.
 func boardBucketRows(now time.Time) []dash.Row {
@@ -63,11 +16,11 @@ func boardBucketRows(now time.Time) []dash.Row {
 		{Project: "alpha", Run: "steady", Bucket: dash.BucketIntents, Note: "Hold the board steady", When: now},
 		{Project: "alpha", Run: "readme", Bucket: dash.BucketChores, Note: "due · README is stale <3>", When: now},
 		{Project: "alpha", Run: "spark", Workflow: "sdlc", Stage: "design", Note: "sdlc:design", Stopped: true, Bucket: dash.BucketBacklog, When: now},
-		{Project: "alpha", Run: "parent", Workflow: "sdlc", Stage: "design", Note: "sdlc:design · spawned → alpha/kid", Detail: "spawned → alpha/kid", Bucket: dash.BucketBacklog, When: now},
+		{Project: "alpha", Run: "parent", Workflow: "sdlc", Stage: "design", Note: "sdlc:design · @alpha/ws", Detail: "@alpha/ws", Bucket: dash.BucketBacklog, When: now},
 		{Project: "alpha", Run: "landed", Workflow: "sdlc", Note: "sdlc:merged · reopen?", Bucket: dash.BucketCompletedRuns, When: now},
 		{Project: "alpha", Run: "dropped", Workflow: "idea", Note: "idea:closed", Bucket: dash.BucketCompletedRuns, When: now},
 		{Project: "alpha", Run: "talk", Workflow: "chat", Note: "chat:retired · history", Bucket: dash.BucketCompletedRuns, When: now},
-		{Project: "alpha", Run: "kid", Workflow: "sdlc", Note: "sdlc:closed · from alpha/parent", Bucket: dash.BucketCompletedRuns, When: now, Agent: true},
+		{Project: "alpha", Run: "kid", Workflow: "sdlc", Note: "sdlc:closed · reopen?", Bucket: dash.BucketCompletedRuns, When: now, StageBlocked: true},
 	}
 }
 
@@ -99,8 +52,8 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 		if strings.Contains(spark, `class="note"`) {
 			t.Errorf("%s parked row keeps a note:\n%s", path, spark)
 		}
-		if p := row("/run/alpha/parent"); !strings.Contains(p, `<span class="note">spawned → <a href="/run/alpha/kid">alpha/kid</a></span>`) {
-			t.Errorf("%s spawning run lost its lineage link:\n%s", path, p)
+		if p := row("/run/alpha/parent"); !strings.Contains(p, `<span class="note">@alpha/ws</span>`) {
+			t.Errorf("%s backlog row lost its detail note:\n%s", path, p)
 		}
 		assertInOrder(t, path+" merged", row("/run/alpha/landed"),
 			`<span class="note">reopen?</span>`, `<span class="dot dot-done"></span><span class="status-label">Closed</span>`, `<span class="run-stage">sdlc:merged</span>`)
@@ -116,8 +69,8 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 		}
 		// A row's badges sit before its meta column, outside it, so the
 		// columns line up whatever badges a row carries.
-		assertInOrder(t, path+" spawned child", row("/run/alpha/kid"),
-			`<span class="note">from alpha/parent</span>`, `<span class="row-badges"><span class="badge badge-agent"`, `<span class="row-meta">`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:closed</span>`)
+		assertInOrder(t, path+" badged row", row("/run/alpha/kid"),
+			`<span class="note">reopen?</span>`, `<span class="row-badges"><span class="badge badge-fail"`, `<span class="row-meta">`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:closed</span>`)
 
 		if path != "/projects/alpha" {
 			continue

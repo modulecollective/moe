@@ -26,9 +26,9 @@ import (
 // the intent it serves (run.json's `intent`), and — through its gate,
 // each held to a high bar in the stage fragment — opening an intent for
 // an outcome nobody named and closing one whose done condition it can
-// show met. `moe intent reopen` undoes a close in one command, and a
-// pulse never closes the same intent twice. `moe intent edit --chat` is
-// a session the operator opens and drives, where the agent is the pen.
+// show met. `moe intent reopen` undoes a close in one command. `moe
+// intent edit --chat` is a session the operator opens and drives, where
+// the agent is the pen.
 //
 // An intent is never promoted, never executed, never handed to an agent
 // to advance.
@@ -252,7 +252,6 @@ func gatherIntents(root string, mds []*run.Metadata) []dash.IntentInput {
 			Project: md.Project,
 			Slug:    md.ID,
 			Title:   intentTitle(root, md.Project, md.ID),
-			Pulse:   md.SpawnedBy != "",
 			Open:    open[key],
 			Landed:  landed[key],
 		})

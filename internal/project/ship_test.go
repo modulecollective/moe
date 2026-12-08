@@ -57,10 +57,8 @@ func TestSetShipWritesAndCommits(t *testing.T) {
 		t.Errorf("commit subject = %q", subject)
 	}
 	body := gittest.Output(t, root, "log", "-1", "--format=%B")
-	for _, banned := range []string{"MoE-Consent:", "MoE-Spawned-By:"} {
-		if strings.Contains(body, banned) {
-			t.Errorf("commit carries %s; a ship flip is the operator's:\n%s", banned, body)
-		}
+	if strings.Contains(body, "MoE-Consent:") {
+		t.Errorf("commit carries MoE-Consent:; a ship flip is the operator's:\n%s", body)
 	}
 	if out := gittest.Output(t, root, "status", "--porcelain"); strings.TrimSpace(out) != "" {
 		t.Errorf("SetShip left the tree dirty:\n%s", out)

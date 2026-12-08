@@ -123,9 +123,6 @@ type Row struct {
 	// an open (in-progress or pushed) run row carries one. A top-section
 	// row with rank 0 is there because it is running or asking.
 	DocketRank int
-	// Agent is true when the run was machine-opened — it carries a
-	// MoE-Spawned-By edge, even when the spawner is off the board.
-	Agent bool
 	// Control is the live and control overlay for a run row: owner phase,
 	// hold and pending request ("handed off · waiting for operator"),
 	// observed when the row was gathered. Empty when there is nothing
@@ -235,21 +232,15 @@ type IntentInput struct {
 	Project string
 	Slug    string
 	Title   string
-	// Pulse marks an intent a retired pulse opened (its run carries
-	// spawned_by).
-	Pulse bool
 	// Open and Landed count the work linked to the intent: live runs,
 	// and merged runs. Both zero renders no counts.
 	Open, Landed int
 }
 
-// intentNote is an INTENTS row's note: the title, the pulse mark, and
-// the linked-work counts.
+// intentNote is an INTENTS row's note: the title and the linked-work
+// counts.
 func intentNote(it IntentInput) string {
 	note := it.Title
-	if it.Pulse {
-		note += " · pulse"
-	}
 	if it.Open > 0 || it.Landed > 0 {
 		note += fmt.Sprintf("  (%d open · %d landed)", it.Open, it.Landed)
 	}
@@ -363,7 +354,6 @@ func BuildRows(in Inputs) []Row {
 			When:           last,
 			Bucket:         b,
 			DocketRank:     docketRank,
-			Agent:          in.Index.SpawnedBy[runKey] != "",
 		})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -388,7 +378,6 @@ func BuildRows(in Inputs) []Row {
 		}
 		return rows[i].When.After(rows[j].When)
 	})
-	annotateSpawnLineage(rows, in.Index)
 	// Intents ride in from Inputs (not classify — they carry a title read
 	// off-disk and never join the run board). Splice them after the ACTIVE
 	// prefix so INTENTS sits above chores and backlog, sorted by project
@@ -453,36 +442,6 @@ func BuildRows(in Inputs) []Row {
 		rows = append(rows[:insert], append(choreRows, rows[insert:]...)...)
 	}
 	return rows
-}
-
-// annotateSpawnLineage keeps lineage in notes without changing row order or
-// buckets. Completed children name their origin even when it is off-board;
-// open children are hinted on their visible spawner, newest first.
-func annotateSpawnLineage(rows []Row, idx *run.JournalIndex) {
-	rowIdx := make(map[string]int, len(rows))
-	for i := range rows {
-		key := rows[i].Project + "/" + rows[i].Run
-		rowIdx[key] = i
-		if spawner := idx.SpawnedBy[key]; spawner != "" && rows[i].Bucket == BucketCompletedRuns {
-			rows[i].Note += " · from " + spawner
-		}
-	}
-	for i := range rows {
-		key := rows[i].Project + "/" + rows[i].Run
-		spawner := idx.SpawnedBy[key]
-		if spawner == "" {
-			continue
-		}
-		if rows[i].Bucket == BucketCompletedRuns {
-			continue
-		}
-		if p, ok := rowIdx[spawner]; ok {
-			rows[p].Note += " · spawned → " + key
-			if rows[p].Bucket == BucketActiveRuns || rows[p].Bucket == BucketBacklog {
-				rows[p].Detail = joinDetail(rows[p].Detail, "spawned → "+key)
-			}
-		}
-	}
 }
 
 // joinDetail appends part to a Row.Detail with the note's own " · "
@@ -567,13 +526,9 @@ func classify(md *run.Metadata, idx *run.JournalIndex, openSessionDocs []string,
 		// Open intents render in the INTENTS section (fed from
 		// Inputs.Intents), not here. A closed one is a finished goal,
 		// and that is history: it gets a COMPLETED row, which is also
-		// where the operator finds a retired pulse's close to undo it.
+		// where the operator finds a close to undo it.
 		if md.Status == run.StatusClosed {
-			note := prefix + "closed"
-			if md.ClosedBy != "" {
-				note += " by pulse"
-			}
-			return BucketCompletedRuns, note, "", "", ""
+			return BucketCompletedRuns, prefix + "closed", "", "", ""
 		}
 		return BucketNone, "", "", "", ""
 	}

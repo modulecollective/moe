@@ -18,8 +18,7 @@ func TestBuildRowsCarriesActiveFactsAsFields(t *testing.T) {
 	in := Inputs{
 		Runs: []*run.Metadata{building, pushed, child},
 		Index: &run.JournalIndex{
-			PRURL:     map[string]string{"alpha/ship-it": "https://github.com/o/r/pull/42"},
-			SpawnedBy: map[string]string{"alpha/child": "alpha/fix-it"},
+			PRURL: map[string]string{"alpha/ship-it": "https://github.com/o/r/pull/42"},
 		},
 		NextByRun: map[string]NextDecision{
 			"alpha/fix-it": {Stage: "build"},
@@ -42,10 +41,10 @@ func TestBuildRowsCarriesActiveFactsAsFields(t *testing.T) {
 	if !r.AwaitingAnswer || !r.PendingInput || !r.Unfinished {
 		t.Errorf("fix-it marks = %v %v %v, want all three", r.AwaitingAnswer, r.PendingInput, r.Unfinished)
 	}
-	if want := "@main · spawned → alpha/child"; r.Detail != want {
+	if want := "@main"; r.Detail != want {
 		t.Errorf("fix-it detail = %q, want %q", r.Detail, want)
 	}
-	if want := "sdlc:build [running] · ask? · input · unfinished @main · spawned → alpha/child"; r.Note != want {
+	if want := "sdlc:build [running] · ask? · input · unfinished @main"; r.Note != want {
 		t.Errorf("fix-it note = %q, want the terminal line unchanged: %q", r.Note, want)
 	}
 

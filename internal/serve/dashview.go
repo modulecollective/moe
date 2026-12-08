@@ -17,33 +17,9 @@ import (
 	"github.com/modulecollective/moe/internal/sync"
 )
 
-// noteHintRE matches a machine lineage hint's connector and target
-// inside an already-HTML-escaped note: "spawned → X" and "promoted → X".
-// The target is a slug token ([a-z0-9][a-z0-9-]*) optionally carrying one
-// "project/" segment. Those chars survive HTML escaping unchanged, so
-// matching after escape is safe: note content can't forge or break the
-// anchor we inject.
-var noteHintRE = regexp.MustCompile(`((?:spawned|promoted) → )([a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?)`)
-
-// noteHTML escapes note for HTML and wraps the target of each machine
-// lineage hint in a link to its run page. Every producer emits qualified
-// "<project>/<slug>" targets, which link as-is; a bare target (a stray
-// legacy value) is tolerated and qualified with the row's own project. Every producer
-// pre-checks that the target is on the board, so the /run/ link
-// resolves; a since-pruned target 404s like any stale run URL. Notes
-// without a hint connector pass through escaped-only.
-func noteHTML(project, note string) template.HTML {
-	escaped := template.HTMLEscapeString(note)
-	linked := noteHintRE.ReplaceAllStringFunc(escaped, func(m string) string {
-		sub := noteHintRE.FindStringSubmatch(m)
-		connector, target := sub[1], sub[2]
-		href := "/run/" + target
-		if !strings.Contains(target, "/") {
-			href = "/run/" + template.HTMLEscapeString(project) + "/" + target
-		}
-		return connector + "<a href=\"" + href + "\">" + target + "</a>"
-	})
-	return template.HTML(linked)
+// noteHTML escapes a row note for the template's template.HTML fields.
+func noteHTML(note string) template.HTML {
+	return template.HTML(template.HTMLEscapeString(note))
 }
 
 // dashRowVM is one row in the HTML dash — already string-formatted
@@ -52,8 +28,8 @@ func noteHTML(project, note string) template.HTML {
 type dashRowVM struct {
 	Project string
 	Run     string
-	// Note is the row's text left of its status line, escaped with lineage
-	// targets linkified (noteHTML): an open run row's dash.Row.Detail (a
+	// Note is the row's text left of its status line, escaped
+	// (noteHTML): an open run row's dash.Row.Detail (a
 	// Backlog row's title leads it), another run row's note after its
 	// leading "workflow:state" word, an intent's title or a chore's
 	// criterion whole.
@@ -88,9 +64,6 @@ type statusPartsVM struct {
 	// Marks are Waiting for input, Unread input and Unfinished, in that
 	// order: the run asked the operator; input given that no turn has read.
 	Marks []string
-	// Agent marks a machine-opened run; AgentTitle is its hover.
-	Agent      bool
-	AgentTitle string
 	// Stage is "<workflow>:<stage>": the stage the live owner reports
 	// running, else the run's next stage; empty when it has neither.
 	Stage string
@@ -132,7 +105,6 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 	if st.Label == wordRunning {
 		p.Who = r.Driver
 	}
-	p.Agent, p.AgentTitle = agentMark(r)
 	if stage := cmp.Or(r.LiveStage, r.Stage); stage != "" {
 		p.Stage = stage
 		if r.Workflow != "" {
@@ -176,15 +148,6 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 	st.Title = strings.Join(kept, " · ")
 	p.Status = st
 	return p
-}
-
-// agentMark decides whether a row wears the `agent` badge and what its
-// hover says.
-func agentMark(r dash.Row) (bool, string) {
-	if r.Agent {
-		return true, "opened by the machine"
-	}
-	return false, ""
 }
 
 // completedVM is one COMPLETED section: the rows that fit the requested
@@ -261,13 +224,9 @@ func newDashRowVM(now time.Time, r dash.Row) dashRowVM {
 	row.Parts = statusParts(now, r, st)
 	switch r.Bucket {
 	case dash.BucketActiveRuns, dash.BucketBacklog:
-		row.Note = noteHTML(r.Project, r.Detail)
-	case dash.BucketChores:
-		// Chore criteria are prose, not run-note link syntax.
-		row.Note = template.HTML(template.HTMLEscapeString(r.Note))
-		row.Parts = registrationParts(row.Parts, st)
-	case dash.BucketIntents:
-		row.Note = noteHTML(r.Project, r.Note)
+		row.Note = noteHTML(r.Detail)
+	case dash.BucketChores, dash.BucketIntents:
+		row.Note = noteHTML(r.Note)
 		row.Parts = registrationParts(row.Parts, st)
 	default:
 		row.Parts.Stage, row.Note = noteStage(r)
@@ -288,11 +247,9 @@ func registrationParts(p statusPartsVM, st statusVM) statusPartsVM {
 
 // noteStage splits a completed run row's note into its leading
 // "<workflow>:<state>" word and the rest, with the rest's leading "· "
-// dropped. The note is linkified whole first, so a lineage hint whose
-// connector sits in the first word keeps its link.
-// A note that does not lead with the row's workflow has no stage.
+// dropped. A note that does not lead with the row's workflow has no stage.
 func noteStage(r dash.Row) (string, template.HTML) {
-	note := noteHTML(r.Project, r.Note)
+	note := noteHTML(r.Note)
 	if r.Workflow == "" || !strings.HasPrefix(r.Note, r.Workflow+":") {
 		return "", note
 	}

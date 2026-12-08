@@ -121,25 +121,17 @@ func TestRunProvenanceCaptureNamesAPrunedSourceWithoutALink(t *testing.T) {
 	}
 }
 
-// TestRunProvenanceWalksSpawnThenCaptureThenPromote: the long shape the
-// design draws. A pulse spawns a run, an agent in that run files a
-// followup, the close harvests it into an idea, a later ride promotes
-// the idea. Every hop of that is on disk, and the page tells it as one
-// story rather than four disconnected facts.
-func TestRunProvenanceWalksSpawnThenCaptureThenPromote(t *testing.T) {
+// TestRunProvenanceWalksCaptureThenPromote: the long shape. An agent in
+// an operator's run files a followup, the close harvests it into an
+// idea, a later ride promotes the idea. Every hop of that is on disk,
+// and the page tells it as one story rather than disconnected facts.
+func TestRunProvenanceWalksCaptureThenPromote(t *testing.T) {
 	t.Parallel()
 	root := parallelProjectFixture(t)
-	if _, err := run.New(root, "moe", run.Options{ID: "pulse-2026-09-01", Workflow: "pulse"}); err != nil {
+	if _, err := run.New(root, "moe", run.Options{ID: "source-run", Workflow: "sdlc"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run.New(root, "moe", run.Options{
-		ID: "design-only-spawn", Workflow: "sdlc",
-		SpawnedBy: "moe/pulse-2026-09-01",
-		Trailers:  trailers.Block{SpawnedBy: "moe/pulse-2026-09-01", Consent: "dynamic"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	harvestedIdea(t, root, "moe", "tag-on-ideas", "moe/design-only-spawn", "none")
+	harvestedIdea(t, root, "moe", "tag-on-ideas", "moe/source-run", "none")
 	// The destination run, and the idea's own status bump that records
 	// the promotion. Both carry the ride's consent, as a real kick's do.
 	if _, err := run.New(root, "moe", run.Options{
@@ -155,13 +147,12 @@ func TestRunProvenanceWalksSpawnThenCaptureThenPromote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hops) != 5 {
-		t.Fatalf("hops = %+v, want 5 (operator, pulse, spawn, capture, promote)", hops)
+	if len(hops) != 4 {
+		t.Fatalf("hops = %+v, want 4 (operator, source, capture, promote)", hops)
 	}
 	want := []struct{ verb, object string }{
 		{"", ""},
-		{"opened", "moe/pulse-2026-09-01"},
-		{"spawned", "moe/design-only-spawn"},
+		{"opened", "moe/source-run"},
 		{"captured", "moe/tag-on-ideas"},
 		{"promoted to", "this run"},
 	}
@@ -171,9 +162,9 @@ func TestRunProvenanceWalksSpawnThenCaptureThenPromote(t *testing.T) {
 		}
 	}
 	if hops[0].Subject != "operator" {
-		t.Errorf("root hop = %+v, want the operator who opened the pulse", hops[0])
+		t.Errorf("root hop = %+v, want the operator who opened the source run", hops[0])
 	}
-	promote := hops[4]
+	promote := hops[3]
 	if !promote.Agent || promote.Consent != "dynamic" {
 		t.Errorf("promote hop = %+v, want the dynamic ride's mark", promote)
 	}
@@ -212,8 +203,8 @@ func TestRunProvenanceHandPromotedIdeaKeepsItsOperator(t *testing.T) {
 }
 
 // TestRunProvenanceDynamicPulseSurveyOpensAsAMachineWalk: a survey a
-// dynamic ride minted records no spawner — it *is* the ride's first
-// act — so consent standing alone is the whole mark, and it used to read
+// dynamic ride minted names no source — it *is* the ride's first act —
+// so consent standing alone is the whole mark, and it used to read
 // as the operator's own work.
 func TestRunProvenanceDynamicPulseSurveyOpensAsAMachineWalk(t *testing.T) {
 	t.Parallel()
@@ -359,51 +350,5 @@ func TestRunProvenanceRetiredChoreIsNamedWithoutALink(t *testing.T) {
 	}
 	if hops[0].SubjectURL != "" {
 		t.Errorf("root hop SubjectURL = %q, want no link to a chore page that 404s", hops[0].SubjectURL)
-	}
-}
-
-// TestRunProvenanceLinksALegacyBareSpawner: 21 runs minted before
-// writers qualified `spawned_by` at the source carry a bare slug in
-// both run.json and their open commit's trailer. The journal index
-// qualifies the trailer with the run's own project; the walk has to
-// take that answer rather than the raw field, or the spawn root is a
-// key it can't load and so a name with no link.
-func TestRunProvenanceLinksALegacyBareSpawner(t *testing.T) {
-	t.Parallel()
-	root := parallelProjectFixture(t)
-	if _, err := run.New(root, "moe", run.Options{ID: "pulse-2026-07-17", Workflow: "pulse"}); err != nil {
-		t.Fatal(err)
-	}
-	// Bare in the field and in the trailer: exactly what the pre-July-18
-	// pulse mint wrote.
-	if _, err := run.New(root, "moe", run.Options{
-		ID:        "legacy-bare-spawn",
-		Workflow:  "sdlc",
-		SpawnedBy: "pulse-2026-07-17",
-		Trailers:  trailers.Block{SpawnedBy: "pulse-2026-07-17"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	hops, err := runProvenance(root, "moe", "legacy-bare-spawn")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hops) != 3 {
-		t.Fatalf("hops = %+v, want 3 (root actor, spawner, this run)", hops)
-	}
-	if hops[0].Subject != "operator" {
-		t.Errorf("root hop = %+v, want the operator who opened the spawner", hops[0])
-	}
-	if hops[1].Object != "moe/pulse-2026-07-17" {
-		t.Errorf("hop 1 Object = %q, want the spawner qualified with its project", hops[1].Object)
-	}
-	// The point of the fix: a bare key loads nothing, so the spawner
-	// would be named without a link even though its page is right there.
-	if hops[1].ObjectURL != "/run/moe/pulse-2026-07-17" {
-		t.Errorf("hop 1 ObjectURL = %q, want the spawner's run page", hops[1].ObjectURL)
-	}
-	if !hops[2].Agent {
-		t.Error("the spawn hop must still be marked agent")
 	}
 }

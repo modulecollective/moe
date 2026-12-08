@@ -29,7 +29,7 @@ func TestCompletedChildVisibleAcrossDashSurfaces(t *testing.T) {
 		trailerstest.CommitTrailer(t, root, "close "+id, "MoE-Run: "+id+"\nMoE-Project: p\nMoE-Workflow: sdlc\nMoE-Closed: true", base.Add(-time.Duration(i+1)*time.Hour))
 	}
 	trailerstest.SeedRun(t, root, "p", "child", "sdlc", run.StatusClosed)
-	trailerstest.CommitTrailer(t, root, "open child", "MoE-Run: child\nMoE-Project: p\nMoE-Workflow: sdlc\nMoE-Spawned-By: p/pulse", base.Add(-48*time.Hour))
+	trailerstest.CommitTrailer(t, root, "open child", "MoE-Run: child\nMoE-Project: p\nMoE-Workflow: sdlc", base.Add(-48*time.Hour))
 	trailerstest.CommitTrailer(t, root, "close child", "MoE-Run: child\nMoE-Project: p\nMoE-Workflow: sdlc\nMoE-Closed: true", base)
 	for _, args := range [][]string{{"run", "list", "--all"}, {"run", "list", "--all", "--project", "p"}} {
 		var out, errb bytes.Buffer
@@ -37,8 +37,8 @@ func TestCompletedChildVisibleAcrossDashSurfaces(t *testing.T) {
 			t.Fatalf("%v: %d %s", args, code, errb.String())
 		}
 		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-		if len(lines) != 8 || !strings.HasPrefix(lines[0], "\tp/child\t") || !strings.HasSuffix(lines[0], "· from p/pulse") || strings.Contains(out.String(), "↳") {
-			t.Fatalf("%v: child must be listed first, flat, with lineage, among all 8:\n%s", args, out.String())
+		if len(lines) != 8 || !strings.HasPrefix(lines[0], "\tp/child\t") || strings.Contains(out.String(), "↳") {
+			t.Fatalf("%v: child must be listed first, flat, among all 8:\n%s", args, out.String())
 		}
 	}
 	s, err := serve.New(serveOptions(root, io.Discard, &bytes.Buffer{}))
@@ -54,8 +54,8 @@ func TestCompletedChildVisibleAcrossDashSurfaces(t *testing.T) {
 		body := rr.Body.String()
 		first := strings.Index(body, `class="slug" href="/run/p/child"`)
 		other := strings.Index(body, `class="slug" href="/run/p/other-0"`)
-		if first < 0 || other < first || !strings.Contains(body, "· from p/pulse") || strings.Contains(body, `class="row nested`) || strings.Contains(body, "↳") || !strings.Contains(body, `badge badge-agent`) {
-			t.Fatalf("GET %s: child must be first, flat, with lineage and badge:\n%s", path, body)
+		if first < 0 || other < first || strings.Contains(body, `class="row nested`) || strings.Contains(body, "↳") {
+			t.Fatalf("GET %s: child must be first and flat:\n%s", path, body)
 		}
 		want := dash.CompletedCap
 		if strings.Contains(path, "completed=7") {

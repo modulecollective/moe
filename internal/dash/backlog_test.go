@@ -14,7 +14,7 @@ func placementInputs(mutate func(in *Inputs, key string)) Inputs {
 	key := "p/r"
 	in := Inputs{
 		Runs:           []*run.Metadata{md},
-		Index:          &run.JournalIndex{LastActivity: map[string]time.Time{key: time.Now().UTC()}, SpawnedBy: map[string]string{}},
+		Index:          &run.JournalIndex{LastActivity: map[string]time.Time{key: time.Now().UTC()}},
 		NextByRun:      map[string]NextDecision{key: {Stage: "design"}},
 		Owned:          map[string]bool{},
 		AwaitingAnswer: map[string]bool{},
@@ -55,7 +55,6 @@ func TestPlacementRule(t *testing.T) {
 			in.SessionDocsByRun = map[string][]string{key: {"build"}}
 		}, BucketBacklog, 0, false, false},
 		{"chore-opened, never started", nil, BucketBacklog, 0, false, false},
-		{"machine-spawned, unowned", func(in *Inputs, key string) { in.Index.SpawnedBy[key] = "p/parent" }, BucketBacklog, 0, false, false},
 		{"pushed, unowned", func(in *Inputs, key string) { in.Runs[0].Status = run.StatusPushed }, BucketBacklog, 0, false, false},
 		{"pushed, asking", func(in *Inputs, key string) {
 			in.Runs[0].Status = run.StatusPushed
@@ -191,26 +190,6 @@ func TestPushedBacklogRowTitleLeadsDetail(t *testing.T) {
 	r := rows[0]
 	if r.Bucket != BucketBacklog || r.Title != "T" || r.Detail != "T · #12" || r.Note != "sdlc:awaiting merge: #12 · T" {
 		t.Fatalf("pushed backlog row = %+v", r)
-	}
-}
-
-// Spawn lineage joins after the title in the detail.
-func TestBacklogTitleBeforeLineage(t *testing.T) {
-	in := placementInputs(func(in *Inputs, key string) {
-		in.TitleByRun = map[string]string{key: "T"}
-	})
-	child := &run.Metadata{ID: "c", Project: "p", Workflow: "sdlc", Status: run.StatusInProgress}
-	in.Runs = append(in.Runs, child)
-	in.NextByRun["p/c"] = NextDecision{Stage: "design"}
-	in.Index.SpawnedBy["p/c"] = "p/r"
-	rows := BuildRows(in)
-	for _, r := range rows {
-		if r.Run == "r" && r.Detail != "T · spawned → p/c" {
-			t.Fatalf("spawner row = %+v", r)
-		}
-		if r.Run == "c" && (r.Title != "" || r.Detail != "") {
-			t.Fatalf("untitled child row = %+v", r)
-		}
 	}
 }
 

@@ -65,26 +65,25 @@ func TestBuildRowsIntentsRespectProjectFilter(t *testing.T) {
 	}
 }
 
-// TestIntentRowCarriesMarkAndCounts: a pulse-opened intent says so, and
-// linked work shows as open and landed counts. No work renders no counts.
-func TestIntentRowCarriesMarkAndCounts(t *testing.T) {
+// TestIntentRowCarriesCounts: linked work shows as open and landed
+// counts. No work renders no counts.
+func TestIntentRowCarriesCounts(t *testing.T) {
 	rows := buildIntentRows(t, []IntentInput{
-		{Project: "moe", Slug: "a", Title: "Goal", Pulse: true, Open: 2, Landed: 9},
+		{Project: "moe", Slug: "a", Title: "Goal", Open: 2, Landed: 9},
 		{Project: "moe", Slug: "b", Title: "Direction"},
 	}, "")
-	if rows[0].Note != "Goal · pulse  (2 open · 9 landed)" || rows[1].Note != "Direction" {
+	if rows[0].Note != "Goal  (2 open · 9 landed)" || rows[1].Note != "Direction" {
 		t.Fatalf("notes = %q, %q", rows[0].Note, rows[1].Note)
 	}
 }
 
 // TestClosedIntentIsCompletedHistory: a closed intent is a finished goal
-// and gets a COMPLETED row, noted when a pulse closed it. An open one
+// and gets a COMPLETED row. An open one
 // stays off the run board (INTENTS carries it).
 func TestClosedIntentIsCompletedHistory(t *testing.T) {
 	idx := &run.JournalIndex{LastActivity: map[string]time.Time{}}
 	mds := []*run.Metadata{
 		{ID: "by-hand", Project: "moe", Workflow: IntentWorkflow, Status: run.StatusClosed},
-		{ID: "by-pulse", Project: "moe", Workflow: IntentWorkflow, Status: run.StatusClosed, ClosedBy: "_cabinet/pulse-1"},
 		{ID: "open", Project: "moe", Workflow: IntentWorkflow, Status: run.StatusInProgress},
 	}
 	rows := BuildRows(Inputs{Runs: mds, Index: idx})
@@ -94,7 +93,7 @@ func TestClosedIntentIsCompletedHistory(t *testing.T) {
 			notes[r.Run] = r.Note
 		}
 	}
-	if notes["by-hand"] != "intent:closed" || notes["by-pulse"] != "intent:closed by pulse" {
+	if notes["by-hand"] != "intent:closed" {
 		t.Fatalf("completed notes = %v", notes)
 	}
 	if _, ok := notes["open"]; ok {
