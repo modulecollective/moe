@@ -18,6 +18,7 @@ import (
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/docket"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -621,5 +622,107 @@ git -C "$MOE_TEST_REPAIR_CLONE" commit --allow-empty -m 'repair CI'
 	}
 	if claims := sc.idx.CIRepairAttempts[key]; len(claims) != 1 || claims[0].Head != f.head || claims[0].Park != "" {
 		t.Fatalf("repair claim: %+v", claims)
+	}
+}
+
+// CI repair's build turn attaches the run workspace. A pending synthesis
+// pin that no longer matches stops it before the claim or any checkout.
+func TestRepairRideStopsAtPendingSynthesisPin(t *testing.T) {
+	f := newRepairStageFixture(t)
+	const key = "moe/fix-ci"
+	t.Chdir(f.root)
+	t.Setenv("MOE_HOME", f.root)
+	t.Setenv("MOE_FORCE_AGENT", "claude")
+	suppressNextStagePrompt(t)
+	origin := gittest.Output(t, f.clone, "remote", "get-url", "origin")
+	hookMarker := filepath.Join(t.TempDir(), "hook")
+	t.Setenv("MOE_TEST_HOOK_MARKER", hookMarker)
+	rel := "projects/moe/hooks/pre-push.d/10-probe"
+	path := filepath.Join(f.root, rel)
+	gittest.WriteFile(t, path, "#!/bin/sh\nprintf 'hook fired' > \"$MOE_TEST_HOOK_MARKER\"\n")
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, f.root, "add", rel)
+	gittest.Run(t, f.root, "commit", "-m", "install ship probe")
+	f.gh.verdicts = []string{"FAILURE", "FAILURE"}
+	f.gh.beforeView = func(int) {
+		f.gh.head = gittest.Output(t, origin, "rev-parse", "refs/heads/"+branchPrefix+"fix-ci")
+	}
+	agents := filepath.Join(t.TempDir(), "agents")
+	t.Setenv("MOE_TEST_REPAIR_AGENTS", agents)
+	t.Setenv("MOE_TEST_REPAIR_CLONE", f.clone)
+	agenttest.FakeOnPath(t, "claude", `#!/bin/sh
+printf 'turn\n' >> "$MOE_TEST_REPAIR_AGENTS"
+for a in "$@"; do
+  if [ "$next" = 1 ]; then prompt=$a; next=0; fi
+  case "$a" in --append-system-prompt) next=1 ;; esac
+done
+canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
+case "$canvas" in
+  */documents/review/content.md)
+    printf '# Review\n\n## Gate\n\n%sjson\n{"status":"ready"}\n%s\n\n## Findings\n\nFresh review.\n' '`+"\x60\x60\x60"+`' '`+"\x60\x60\x60"+`' > "$canvas"
+    exit 0 ;;
+  */documents/push/content.md)
+    printf '# Push\n\n## PR body\n\nRepair failing CI.\n' > "$canvas"
+    exit 0 ;;
+esac
+`+fakeBuildCanvasesSnippet("repair built")+`
+git -C "$MOE_TEST_REPAIR_CLONE" commit --allow-empty -m 'repair CI'
+`)
+
+	md, err := run.Load(f.root, "moe", "fix-ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := pushSynthesisPath(f.root, md)
+	published := gittest.Output(t, f.clone, "rev-parse", "refs/heads/"+branchPrefix+"fix-ci")
+	gittest.WriteFile(t, pin, published+"\n")
+	gittest.Run(t, f.clone, "checkout", "-q", "--detach")
+	stray := gittest.WriteAndCommit(t, f.clone, "stray.txt", "stray\n", "stray detached synthesis commit")
+	remoteBefore := gittest.Output(t, origin, "rev-parse", "refs/heads/"+branchPrefix+"fix-ci")
+	headBefore := mustBoardScan(t, f.root).idx.PRHead[key]
+
+	var log bytes.Buffer
+	code := Run([]string{"docket", "ride"}, &log, &log)
+	if code != 1 {
+		t.Fatalf("refused ride exit %d, want 1:\n%s", code, &log)
+	}
+	if !strings.Contains(log.String(), "push synthesis: workspace "+f.clone) || !strings.Contains(log.String(), pin) {
+		t.Fatalf("ride missing the pending-pin diagnostic:\n%s", &log)
+	}
+	if got := gittest.HeadSHA(t, f.clone); got != stray {
+		t.Fatalf("repair moved the checkout from %s to %s", stray, got)
+	}
+	if out, err := git.Output(f.clone, "symbolic-ref", "-q", "HEAD"); err == nil {
+		t.Fatalf("repair attached HEAD to %q", out)
+	}
+	if got := readSynthesisTestFile(t, filepath.Join(f.clone, "stray.txt")); got != "stray\n" {
+		t.Fatalf("detached commit's file = %q", got)
+	}
+	if got := readSynthesisTestFile(t, pin); got != published+"\n" {
+		t.Fatalf("pending pin = %q", got)
+	}
+	assertSynthesisTestAbsent(t, hookMarker)
+	assertSynthesisTestAbsent(t, agents)
+	sc := mustBoardScan(t, f.root)
+	if got := gittest.Output(t, origin, "rev-parse", "refs/heads/"+branchPrefix+"fix-ci"); got != remoteBefore || sc.idx.PRHead[key] != headBefore {
+		t.Fatalf("refused repair moved the PR: remote %s, journal head %s", got, sc.idx.PRHead[key])
+	}
+	if claims := sc.idx.CIRepairAttempts[key]; len(claims) != 0 {
+		t.Fatalf("refused repair spent a claim: %+v", claims)
+	}
+
+	gittest.Run(t, f.clone, "branch", "saved-synthesis", stray)
+	gittest.Run(t, f.clone, "checkout", "-q", branchPrefix+"fix-ci")
+	log.Reset()
+	if code := Run([]string{"docket", "ride"}, &log, &log); code != 0 {
+		t.Fatalf("restored ride exit %d:\n%s", code, &log)
+	}
+	assertSynthesisTestAbsent(t, pin)
+	sc = mustBoardScan(t, f.root)
+	remoteHead := gittest.Output(t, origin, "rev-parse", "refs/heads/"+branchPrefix+"fix-ci")
+	if !strings.Contains(log.String(), "existing PR: "+repairURL) || remoteHead == remoteBefore || sc.idx.PRHead[key] != remoteHead {
+		t.Fatalf("restored repair did not update the PR: remote %s, journal head %s\n%s", remoteHead, sc.idx.PRHead[key], &log)
 	}
 }

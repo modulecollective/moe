@@ -81,7 +81,8 @@ func (p pushSynthesisPin) clear(root string, md *run.Metadata) error {
 	return nil
 }
 
-// Run after record recovery and controls, before fresh ship-side effects.
+// Push runs this after record recovery and controls, before fresh ship-side
+// effects; every stage workspace attach runs it before checkout.
 func clearPendingPushSynthesis(root string, md *run.Metadata) error {
 	path := pushSynthesisPath(root, md)
 	info, err := os.Lstat(path)

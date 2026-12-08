@@ -1009,7 +1009,10 @@ keeps the canvas and the local work and refuses to open or record the PR.
 The reviewed commit is already on the remote branch. When the synthesis
 agent exits with a failure status, `moe sdlc push` returns that status.
 
-The refusal names the workspace, run branch and full published commit. Use
+The refusal names the workspace, run branch and full published commit. Until
+the checkout matches again, every stage that would open that workspace refuses
+with the same details before it switches or freshens the checkout. That
+includes `review --ship`, a finish and a CI repair. Use
 `git status --short --branch` in that workspace and inspect the commits between
 the published commit and the local run branch. Save useful work separately,
 then restore the run branch, checkout and tracked files to the published

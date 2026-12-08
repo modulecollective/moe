@@ -47,6 +47,12 @@ func attachRunWorkspace(h *runowner.Handle, md *run.Metadata, branch string) (st
 	if err := clonereclaim.CheckRunRecovery(h); err != nil {
 		return "", err
 	}
+	// Every stage continuation, ship-bound or not, attaches here. A
+	// pending synthesis pin must match before checkout or freshening can
+	// move the evidence the operator is asked to restore.
+	if err := clearPendingPushSynthesis(root, md); err != nil {
+		return "", err
+	}
 	defaultBranch, err := defaultBranchForProject(root, md.Project)
 	if err != nil {
 		return "", err

@@ -14,6 +14,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/agent/agenttest"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -422,7 +423,7 @@ esac
 		t.Setenv("MOE_TEST_SYNTHESIS_GH_OFFLINE", offline)
 		t.Setenv("MOE_TEST_SYNTHESIS_REVIEW", readyPushReview+"\nReviewed cascade retry with outage flag "+offline+".\n")
 		f.assertPush(1, []string{"--no-cooldown", "sdlc", "review", "--ship"},
-			"review ok", "HEAD advanced", f.clonePath, "refs/heads/"+f.branch, reviewed, drift)
+			"review failed", "HEAD advanced", f.clonePath, "refs/heads/"+f.branch, reviewed, drift)
 		if got := readSynthesisTestFile(t, f.gh); got != ghBefore {
 			t.Fatalf("review --ship with GitHub offline=%s called GitHub: %q", offline, got)
 		}
@@ -460,6 +461,147 @@ esac
 	}
 	if got := gittest.Output(t, f.root, "show", "HEAD:"+run.ContentPath(f.projectID, f.runID, "push")); !strings.Contains(got, "Updated cascade evidence.") {
 		t.Fatalf("cascade did not refresh the synthesis canvas: %q", got)
+	}
+}
+
+// A ship continuation must not attach (switch, check out or freshen) the
+// pinned checkout before it proves the synthesis left it untouched.
+func TestPushSynthesisCascadeStopsBeforeWorkspaceAttach(t *testing.T) {
+	type tc struct {
+		name, workspace string
+		drift           string // agent snippet run after the canvas is authored
+		walk            []string
+		finish          string // drive finishWalk from this stage instead of a verb
+	}
+	const detachCommit = `git -C "$tree" checkout -q --detach
+printf 'stray\n' > "$tree/stray.txt"
+git -C "$tree" add stray.txt
+git -C "$tree" commit -q -m 'stray detached synthesis commit'`
+	const otherBranch = `git -C "$tree" checkout -q -b other`
+	for _, c := range []tc{
+		{name: "build ship detached commit", drift: detachCommit, walk: []string{"build", "--ship"}},
+		{name: "review ship detached commit in named workspace", workspace: "bench", drift: detachCommit, walk: []string{"review", "--ship"}},
+		{name: "review ship other branch", drift: otherBranch, walk: []string{"review", "--ship"}},
+		{name: "design ship detached commit", drift: detachCommit, walk: []string{"design", "--ship"}},
+		{name: "finish from review detached commit", drift: detachCommit, finish: "review"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newPinnedPushFixture(t)
+			gittest.WriteAndCommit(t, f.root, run.ContentPath(f.projectID, f.runID, "design"),
+				"# Design\n\n## Gate\n\n```json\n{\"status\":\"ready\"}\n```\n\nShip the feature.\n", "Design the run")
+			tree := f.clonePath
+			if c.workspace != "" {
+				md := f.reloadRun()
+				md.Workspace = c.workspace
+				if err := run.Save(f.root, md); err != nil {
+					t.Fatal(err)
+				}
+				gittest.Run(t, f.root, "add", run.Dir(f.projectID, f.runID)+"/run.json")
+				gittest.Run(t, f.root, "commit", "-m", "Bind named workspace")
+				var err error
+				tree, err = workspace.Acquire(f.root, f.projectID, md.Workspace, f.projectID+"/"+f.runID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				gittest.Run(t, tree, "fetch", f.clonePath, f.branch)
+				gittest.Run(t, tree, "checkout", "-b", f.branch, "FETCH_HEAD")
+			}
+			f.agent("")
+			f.pushPR(0, "opened PR: "+synthesisPR)
+			first := f.tipSHA
+
+			reviewed := gittest.WriteAndCommit(t, tree, "reviewed.txt", "reviewed update\n", "later reviewed update")
+			f.agent(c.drift)
+			f.pushPR(1, tree, reviewed)
+			drift := gittest.HeadSHA(t, tree)
+			ref, _ := git.Output(tree, "symbolic-ref", "-q", "HEAD")
+			ref = strings.TrimSpace(ref)
+			if drift == reviewed && ref == "refs/heads/"+f.branch {
+				t.Fatalf("synthesis left no drift to protect")
+			}
+			const ghBefore = "pr list\npr create\n"
+			assertHeld := func() {
+				t.Helper()
+				if got := gittest.HeadSHA(t, tree); got != drift {
+					t.Fatalf("checkout moved from %s to %s", drift, got)
+				}
+				got, _ := git.Output(tree, "symbolic-ref", "-q", "HEAD")
+				if got = strings.TrimSpace(got); got != ref {
+					t.Fatalf("HEAD attachment changed from %q to %q", ref, got)
+				}
+				if c.drift == detachCommit {
+					if got := readSynthesisTestFile(t, filepath.Join(tree, "stray.txt")); got != "stray\n" {
+						t.Fatalf("detached commit's file = %q", got)
+					}
+				}
+				if got := readSynthesisTestFile(t, f.pin); got != reviewed+"\n" {
+					t.Fatalf("pending pin = %q, want %s", got, reviewed)
+				}
+				f.assertState(reviewed, first, run.StatusPushed)
+				if got := readSynthesisTestFile(t, f.gh); got != ghBefore {
+					t.Fatalf("refused continuation called GitHub: %q", got)
+				}
+				if got := readSynthesisTestFile(t, f.agents); got != "turn\nturn\n" {
+					t.Fatalf("refused continuation started an agent: %q", got)
+				}
+			}
+			assertHeld()
+
+			hook := f.hooksCanary()
+			t.Setenv("MOE_TEST_SYNTHESIS_REVIEW", readyPushReview+"\nReviewed the restored checkout.\n")
+			f.agent(`printf '\nRestored evidence.\n' >> "$canvas"`, `
+case "$canvas" in
+  */documents/review/content.md)
+    printf '%s' "$MOE_TEST_SYNTHESIS_REVIEW" > "$canvas"
+    exit ;;
+  */documents/design/content.md)
+    printf '# Design\n\n## Gate\n\n%sjson\n{"status":"ready"}\n%s\n\nRedesigned after restore.\n' '`+"\x60\x60\x60"+`' '`+"\x60\x60\x60"+`' > "$canvas"
+    exit ;;
+esac
+`+fakeBuildCanvasesSnippet("Rebuilt after restoring the pinned checkout.")+`
+if [ -n "$build_canvas" ]; then exit; fi
+`)
+			walk := func(want int, words ...string) {
+				t.Helper()
+				if c.finish == "" {
+					f.assertPush(want, append([]string{"--no-cooldown", "sdlc"}, c.walk...), words...)
+					return
+				}
+				defer cooldownSkipped.Store(cooldownSkipped.Swap(true))
+				t.Setenv("MOE_HOME", f.root)
+				t.Setenv("NO_COLOR", "1")
+				var stdout, stderr bytes.Buffer
+				if got := finishWalk(f.root, f.reloadRun(), c.finish, &stdout, &stderr)(); got != want {
+					t.Fatalf("finish from %s = %d, want %d\n%s%s", c.finish, got, want, &stdout, &stderr)
+				}
+				for _, w := range words {
+					if !strings.Contains(stdout.String()+stderr.String(), w) {
+						t.Fatalf("finish from %s missing %q\n%s%s", c.finish, w, &stdout, &stderr)
+					}
+				}
+			}
+			walk(1, "push synthesis: workspace "+tree, f.pin, reviewed, "rerun `moe sdlc push --pr")
+			assertHeld()
+			assertSynthesisTestAbsent(t, hook)
+
+			// The operator saves the stray work and restores the pinned checkout.
+			if c.drift == detachCommit {
+				gittest.Run(t, tree, "branch", "saved-synthesis", drift)
+			}
+			gittest.Run(t, tree, "checkout", "-q", f.branch)
+			walk(0, "existing PR: "+synthesisPR)
+			f.assertState(reviewed, reviewed, run.StatusPushed)
+			assertSynthesisTestAbsent(t, f.pin)
+			if got := readSynthesisTestFile(t, hook); got != "hook\n" {
+				t.Fatalf("restored continuation hook log = %q", got)
+			}
+			if got := readSynthesisTestFile(t, f.agents); got != "turn\nturn\nturn\n" {
+				t.Fatalf("restored continuation synthesis log = %q", got)
+			}
+			if got := readSynthesisTestFile(t, f.gh); !strings.HasPrefix(got, ghBefore) || strings.Count(got, "pr create") != 1 {
+				t.Fatalf("restored continuation GitHub log = %q", got)
+			}
+		})
 	}
 }
 
