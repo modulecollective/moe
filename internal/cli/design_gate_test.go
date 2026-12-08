@@ -278,3 +278,48 @@ func TestDesignGateStopsPendingFinish(t *testing.T) {
 		t.Fatal("finish bypassed design gate")
 	}
 }
+
+// A finish that failed grants nothing at the one decision where a finish
+// still changes whether a walk ships: the chain prompt after a ready
+// stage. The accepted leg is the control: the same call walks and ships.
+func TestFailedFinishDoesNotWidenChainPrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		failed bool
+	}{
+		{"accepted finish walks", false},
+		{"failed finish grants nothing", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, md := controlFixture(t)
+			calls := stubOpenSdlcStage(t, nil)
+			pushes := stubPushFromCascade(t, 0, nil)
+			submitControl(t, root, runcontrol.KindFinish, "finish-design")
+			if tc.failed {
+				// The finish's own outcome: design's gate was blocked.
+				writeStageCanvas(t, root, md, "design", designCanvasSkeleton)
+				if code := promptNextStageOverride(root, md, "design", "", false, io.Discard, io.Discard); code != 0 {
+					t.Fatalf("blocked design exit %d", code)
+				}
+				if f, _ := controlRecord(t, root).Find("finish-design"); f.State != runcontrol.StateFailed {
+					t.Fatalf("fixture: finish receipt=%+v, want failed", f)
+				}
+				if _, ok := openFinish(root, md); ok {
+					t.Fatal("a failed finish reads as open")
+				}
+			}
+			writeStageCanvas(t, root, md, "design", readyDesign)
+			var errs bytes.Buffer
+			if code := promptNextStageOverride(root, md, "design", "", false, io.Discard, &errs); code != 0 {
+				t.Fatalf("ready design exit %d: %s", code, &errs)
+			}
+			wantStages, wantPushes := 0, 0
+			if !tc.failed {
+				wantStages, wantPushes = 2, 1 // build, review, then push
+			}
+			if len(*calls) != wantStages || len(*pushes) != wantPushes {
+				t.Fatalf("stages %v, pushes %d; want %d stages and %d pushes", *calls, len(*pushes), wantStages, wantPushes)
+			}
+		})
+	}
+}

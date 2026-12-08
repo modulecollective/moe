@@ -81,24 +81,35 @@ func seedNominatedCloseFixture(t *testing.T, stage, body string) (string, *run.M
 	return root, md
 }
 
-func TestCascadeHonorsCloseNomination(t *testing.T) {
-	root, md := seedNominatedCloseFixture(t, "build", closeGatedCodeCanvas)
-	dispatched := stubSdlcStageWritingCanvas(t, root, md, "build", closeGatedCodeCanvas)
-	pushCaptured := stubPushFromCascade(t, 0, nil)
+// closeNominatingStages are the stages whose canvas may nominate a close
+// once dispatched, with the canvas each writes.
+var closeNominatingStages = []struct{ stage, canvas string }{
+	{"build", closeGatedCodeCanvas},
+	{"review", closeGatedReviewCanvas},
+}
 
-	var stdout, stderr bytes.Buffer
-	res, code := cascadeFromGate("build", "", false, md, &stdout, &stderr)
-	if code != 0 {
-		t.Fatalf("cascade exit=%d, want 0; stderr=%q", code, stderr.String())
+func TestCascadeHonorsCloseNomination(t *testing.T) {
+	for _, tc := range closeNominatingStages {
+		t.Run(tc.stage, func(t *testing.T) {
+			root, md := seedNominatedCloseFixture(t, tc.stage, tc.canvas)
+			dispatched := stubSdlcStageWritingCanvas(t, root, md, tc.stage, tc.canvas)
+			pushCaptured := stubPushFromCascade(t, 0, nil)
+
+			var stdout, stderr bytes.Buffer
+			res, code := cascadeFromGate(tc.stage, "", false, md, &stdout, &stderr)
+			if code != 0 {
+				t.Fatalf("cascade exit=%d, want 0; stderr=%q", code, stderr.String())
+			}
+			if got := strings.Join(*dispatched, ","); got != tc.stage || len(*pushCaptured) != 0 {
+				t.Fatalf("dispatched %q, push calls %v; want just %s", got, *pushCaptured, tc.stage)
+			}
+			if !res.shipped || len(res.ran) != 2 || res.ran[0].stage != tc.stage ||
+				res.ran[1].stage != "close" || res.ran[1].code != 0 {
+				t.Fatalf("cascade result = %+v, want %s followed by a terminal close", res, tc.stage)
+			}
+			assertCloseRecorded(t, root, md.Project, md.ID, md.Workflow)
+		})
 	}
-	if got := strings.Join(*dispatched, ","); got != "build" || len(*pushCaptured) != 0 {
-		t.Fatalf("dispatched %q, push calls %v; want just build", got, *pushCaptured)
-	}
-	if !res.shipped || len(res.ran) != 2 || res.ran[0].stage != "build" ||
-		res.ran[1].stage != "close" || res.ran[1].code != 0 {
-		t.Fatalf("cascade result = %+v, want build followed by a terminal close", res)
-	}
-	assertCloseRecorded(t, root, md.Project, md.ID, md.Workflow)
 }
 
 func TestNominatedCloseUnknownCommitOutcome(t *testing.T) {
@@ -117,22 +128,29 @@ func TestNominatedCloseUnknownCommitOutcome(t *testing.T) {
 }
 
 // TestPromptNextStageHonorsCloseNomination covers the interactive tail
-// and checks that it names reopen as the takeback.
+// and checks that it names reopen as the takeback. A closing review is
+// neither kicked back to build nor offered push.
 func TestPromptNextStageHonorsCloseNomination(t *testing.T) {
-	root, md := seedNominatedCloseFixture(t, "build", closeGatedCodeCanvas)
+	for _, tc := range closeNominatingStages {
+		t.Run(tc.stage, func(t *testing.T) {
+			root, md := seedNominatedCloseFixture(t, tc.stage, tc.canvas)
+			calls := stubOpenSdlcStage(t, nil)
+			pushes := stubPushFromCascade(t, 0, nil)
 
-	var stdout, stderr bytes.Buffer
-	if code := promptNextStageOverride(root, md, "build", "", false, &stdout, &stderr); code != 0 {
-		t.Fatalf("exit=%d, want 0; stderr=%q", code, stderr.String())
+			var stdout, stderr bytes.Buffer
+			if code := promptNextStageOverride(root, md, tc.stage, "", false, &stdout, &stderr); code != 0 {
+				t.Fatalf("exit=%d, want 0; stderr=%q", code, stderr.String())
+			}
+			out := stdout.String()
+			if !strings.Contains(out, "closed sdlc tele/already-done") ||
+				!strings.Contains(out, "moe sdlc reopen tele/already-done") ||
+				strings.Contains(out, "next: ") || len(*calls) != 0 || len(*pushes) != 0 {
+				t.Fatalf("unexpected nominated close: out=%q stages=%v pushes=%d", out, *calls, len(*pushes))
+			}
+			assertCloseRecorded(t, root, md.Project, md.ID, md.Workflow)
+			t.Log(strings.TrimSpace(out))
+		})
 	}
-	out := stdout.String()
-	if !strings.Contains(out, "closed sdlc tele/already-done") ||
-		!strings.Contains(out, "moe sdlc reopen tele/already-done") ||
-		strings.Contains(out, "next: moe sdlc review") {
-		t.Fatalf("unexpected nominated close output: %q", out)
-	}
-	assertCloseRecorded(t, root, md.Project, md.ID, md.Workflow)
-	t.Log(strings.TrimSpace(out))
 }
 
 // A push-gate recovery override re-offers its requested stage.

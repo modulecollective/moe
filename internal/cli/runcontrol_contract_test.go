@@ -336,6 +336,9 @@ func TestFinishDuringFailedTypedCascadeSettles(t *testing.T) {
 	if f.State != runcontrol.StateFailed || !strings.Contains(f.Outcome, "build stopped") {
 		t.Fatalf("failed typed cascade retained reusable finish authority: %+v", f)
 	}
+	if _, ok := openFinish(root, md); ok {
+		t.Fatal("failed typed cascade left a finish to widen a later walk")
+	}
 }
 
 // failingAgent runs a real turn (canvas written, session settled) and
@@ -376,6 +379,13 @@ func TestFinishDuringFailedStandaloneStageSettles(t *testing.T) {
 	}
 	if r, _ := rec.Find("during-stage"); r.State != runcontrol.StateFailed || !strings.Contains(r.Outcome, "design stopped") {
 		t.Fatalf("failed standalone stage left the finish open: %+v", r)
+	}
+	md, err := run.Load(root, "tele", "fix-it")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := openFinish(root, md); ok {
+		t.Fatal("failed standalone stage left a finish to widen a later walk")
 	}
 }
 
@@ -506,6 +516,9 @@ func TestFinishFailedReceiptCannotReplay(t *testing.T) {
 			}
 			if r.State != runcontrol.StateFailed || !strings.Contains(r.Outcome, "build stopped") || len(owed) != 0 {
 				t.Fatalf("later owner did not record the owed receipt: %+v owed=%v", r, owed)
+			}
+			if _, ok := openFinish(root, md); ok {
+				t.Fatal("a recorded failed finish reads as open")
 			}
 		})
 	}

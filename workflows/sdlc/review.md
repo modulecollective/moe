@@ -71,6 +71,13 @@ it reads as "ship this". Use `{"status":"blocked"}` when a known issue
 should send the run back to build. The gate is a stop button for known
 problems, not a demand for perfect confidence.
 
+Use `{"status":"close"}` when the run is moot: the change already landed
+on the default branch, or the code falsifies the design's premise. Say
+on the canvas what you checked. The harness closes the run instead of
+kicking it back to build or offering push; `moe sdlc reopen` is the
+takeback. A change that is wrong but still wanted is not moot: it stays
+`blocked` or escalates.
+
 A headless ship cascade sends a blocked review back to build and then
 back to you, round after round, for as long as you keep saying build
 can fix it (up to ten review turns). When another build round won't

@@ -26,6 +26,7 @@ func TestStagePromptsTeachEveryParsedToken(t *testing.T) {
 		"build": {"code.md", "test.md", `{"status":"close"}`, `{"status":"ready","ship":"none"}`,
 			"`ready`", "(agent fills: …)", "What wasn't verified"},
 		"review": {`{"status":"ready"}`, `{"status":"blocked","escalate":true,"reason":"Retrying a timed-out publish can send the same invoice twice."}`,
+			`{"status":"close"}`, `"serves":"<project>/<intent>"`, `"chores":["<name>"]`,
 			"## Findings", "## Rounds", "## Evidence Reviewed", "## Fixes applied", "## Followups filed"},
 		"push": {"## PR body", "## Ship readiness", "## Conflicts surfaced"},
 	}

@@ -1207,3 +1207,23 @@ is a read error, so agent selection refuses and docket rides hold until you
 rename the key and commit. Serve rewrites its own ride state on its next tick,
 `.moe/ride-<project>` and the ride fields in `serve.json`; a leftover
 `.moe/sweep-<project>` is safe to delete.
+
+A conversation launch recorded with the retired `idea` source, from when the
+conversation could start a run from an idea, no longer reads: serve's
+conversation fails to start with `conversation: identity conflicts with
+recorded content`. `grep -l '"source": "idea"' conversation/launches/*.json`
+finds one. A launch must match the turn that asked for it, so it cannot be
+edited in place; to start the conversation over, stop serve, run `git rm -r
+conversation`, commit, and start serve again.
+
+A `Review stopped` question a run asked itself before questions carried a kind
+is now an ordinary question: the next review turn does not take it as its own,
+and a ready review does not withdraw it, so the run stays waiting for input.
+Answer it with `moe input add <project>/<run>`.
+
+A CI repair park that names its claim commit, from before claims carried an ID,
+no longer settles that claim, and its reason no longer holds the PR. A failing
+PR it held becomes due for another automatic repair once the backoff passes,
+within the attempt limit; an older unbounded claim at the same head still holds
+as spent. To keep such a PR held, take its run off the docket with `moe docket
+rm <project>/<run>`.

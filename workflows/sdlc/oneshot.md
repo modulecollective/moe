@@ -10,9 +10,10 @@ to the standard the stage guidance sets. A turn can also end in one of
 two other ways:
 
 **The run shouldn't proceed at all** — the work is already done or the
-code falsifies the premise. Write what you checked and why the run is
-moot, and set the first gate to `{"status":"close"}`; the stage guidance
-says what a close commits the run to.
+code falsifies the premise. Where the stage guidance names a `close`
+gate, write what you checked and why the run is moot, and set the first
+gate to `{"status":"close"}`; that guidance says what a close commits
+the run to.
 
 **The stage can't be done alone** — the seed is too thin, the design has
 open questions you cannot resolve, the change is too large for one

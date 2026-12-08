@@ -208,6 +208,9 @@ func TestOwedFinishClearsAfterRecovery(t *testing.T) {
 	if owed, err := runcontrol.Unrecorded(root, md.Project, md.ID); err != nil || len(owed) != 0 {
 		t.Fatalf("owed after recovery: %v, %v", owed, err)
 	}
+	if _, ok := openFinish(root, md); ok {
+		t.Fatal("a recorded failed finish reads as open")
+	}
 	out, _ := runShow(t)
 	if !strings.Contains(out, "finish owed — failed — build stopped (exit 1)") || strings.Contains(out, "receipt not recorded") {
 		t.Fatalf("show after recovery:\n%s", out)
