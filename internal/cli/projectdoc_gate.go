@@ -40,9 +40,12 @@ import (
 //
 // Trigger precision is the cost story: the gate reads the turn's own
 // commit, so a turn that touched neither tree pays nothing, and a turn
-// that touched only one scans only that one. strays/ is the exception:
-// it triggers on the run's tree, so a run that parked with strays is
-// reported again on its next turn, whichever stage that is.
+// that touched only one scans only that one. The headless rescan after
+// the fix turn adds whatever trees the fix turn's own commit touched, so
+// a repair that breaks a tree the first turn left alone is not missed.
+// strays/ is the exception: it triggers on the run's tree, so a run that
+// parked with strays is reported again on its next turn, whichever stage
+// that is.
 //
 // A filed canvas the turn could not open and a misshapen lore entry are
 // committed regardless, so nothing the agent wrote is lost; the finding
@@ -298,26 +301,39 @@ func splitPaths(out string) []string {
 	return paths
 }
 
-// fixTurnRunDirs widens the filings scope by the run directories without
-// a run.json changed in root since before, the root's HEAD when the fix
-// turn was dispatched. The fix turn is a nested session that returns only
-// an exit code, so its commit is read from the root; without this, a fix
-// turn that moves a canvas to a second wrong directory would pass the
-// rescan. Commits other sessions land in the window can widen it too, and
-// what they add is a real unopened directory. A git error keeps scope as
-// it was, as the touch probe does.
-func fixTurnRunDirs(root, before string, scope []runDirKey) []runDirKey {
-	out, err := git.Output(root, "diff", "--name-only", "--no-renames", before, "HEAD")
-	if err != nil {
-		return scope
-	}
-	widened := slices.Clone(scope)
-	for _, k := range unopenedRunDirs(root, splitPaths(out)) {
-		if !slices.Contains(widened, k) {
-			widened = append(widened, k)
+// fixTurnWrites widens the rescan by what landed in root since before,
+// the root's HEAD when the fix turn was dispatched: every scanner whose
+// touches fires on those paths joins the first turn's touched list, and
+// the run directories without a run.json among them join the filings
+// scope. The fix turn is a nested session that returns only an exit
+// code and skips the gate itself, so its commit is read from the root;
+// without this, a fix turn sent to repair one tree could break another
+// — or move a canvas to a second wrong directory — and pass the rescan.
+// Commits other sessions land in the window can widen it too, and what
+// they add is a real finding in a tree the next turn to touch it would
+// be held to anyway. An empty before or a git error reads as no paths,
+// as the touch probe does; scanners whose touches ignores the paths
+// (strays/) still fire. Neither of the caller's slices is mutated.
+func fixTurnWrites(root, before string, t docScanTarget, touched []string) ([]string, []runDirKey) {
+	var paths []string
+	if before != "" {
+		if out, err := git.Output(root, "diff", "--name-only", "--no-renames", before, "HEAD"); err == nil {
+			paths = splitPaths(out)
 		}
 	}
-	return widened
+	widened := slices.Clone(touched)
+	for _, s := range projectDocScanners {
+		if !slices.Contains(widened, s.name) && s.touches(root, t, paths) {
+			widened = append(widened, s.name)
+		}
+	}
+	scope := slices.Clone(t.scope)
+	for _, k := range unopenedRunDirs(root, paths) {
+		if !slices.Contains(scope, k) {
+			scope = append(scope, k)
+		}
+	}
+	return widened, scope
 }
 
 // projectDocFindings scans each named tree and returns the total
@@ -354,9 +370,11 @@ func projectDocFindings(root string, t docScanTarget, names []string) (int, stri
 //     the agent's context intact, one message from the fix.
 //   - Headless — one bounded fix turn, then park. Same session, same
 //     stage, re-dispatched with the findings as the prompt, then a
-//     re-scan. `retries >= 1` in shape and in spirit: a real finding no
-//     longer dies silently in a chain, and if the fix doesn't stick the
-//     run parks exactly as it would have.
+//     re-scan of the trees this turn touched plus the ones the fix
+//     turn's commit touched (fixTurnWrites). `retries >= 1` in shape and
+//     in spirit: a real finding no longer dies silently in a chain, and
+//     if the fix doesn't stick — or breaks another tree — the run parks
+//     exactly as it would have.
 //
 // Operator hand-edits never reach here — the gate polices agent
 // writers, and the trees are the operator's.
@@ -390,21 +408,14 @@ func enforceProjectDocHygiene(root string, md *run.Metadata, touched []string, s
 	// The kickoff is the findings; a builder would overwrite it with the
 	// stage's ordinary framing.
 	fixOpts.InitialPromptBuilder = nil
-	before := ""
-	if slices.Contains(touched, filingsScanner) {
-		before, _ = git.HEAD(root)
-	}
+	before, _ := git.HEAD(root)
 	if code := dispatchProjectDocFixTurn(md.Project, md.ID, docID, fixOpts, stdout, stderr); code != 0 {
 		return code
 	}
-	if before != "" {
-		t.scope = fixTurnRunDirs(root, before, t.scope)
-	}
-	// strays/ is rescanned whenever it holds a file now, so a fix turn
-	// that itself wrote outside its write set is caught by this rescan.
-	if !slices.Contains(touched, straysScanner) && holdsStrays(root, md.Project, md.ID) {
-		touched = append(slices.Clone(touched), straysScanner)
-	}
+	// The rescan covers what the fix turn touched as well as what this
+	// turn did: a fix turn that breaks a tree the first turn left alone
+	// parks the run like a finding that survived.
+	touched, t.scope = fixTurnWrites(root, before, t, touched)
 
 	after, afterRendered, err := projectDocFindings(root, t, touched)
 	if err != nil {

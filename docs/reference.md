@@ -172,8 +172,9 @@ and committed there unopened. Each one is a finding of the project-document gate
 that also checks knowledge topics and the twin; a misplaced canvas's finding
 names the directory and the files it holds. An interactive turn exits non-zero
 with the findings and the re-run resumes the session; a headless turn gets one
-fix turn with the findings as its prompt, then parks if they survive. Once the
-agent moves or fills the canvas, its next turn opens the run.
+fix turn with the findings as its prompt, then parks if they survive or if the
+rescan, which also covers every tree the fix turn wrote to, finds new ones. Once
+the agent moves or fills the canvas, its next turn opens the run.
 
 Anything else a turn leaves written outside what its stage may write is kept,
 not lost: an untracked file is moved to the run's `strays/` at the path it was

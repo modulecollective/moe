@@ -991,3 +991,126 @@ printf -- '---\ntitle: P\napplies-when: p\n---\n\n# P\n\nB.\n' > "$root/lore/pus
 	}
 	assertClean(t, root)
 }
+
+// seedKnowledgeIndex commits an empty knowledge index for tele, so an
+// unindexed topic is an orphan finding.
+func seedKnowledgeIndex(t *testing.T, root string) {
+	t.Helper()
+	writeKnowledge(t, root, "tele", "index.md", "# Knowledge\n")
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-m", "seed knowledge")
+}
+
+// orphanTurn writes a knowledge topic the index does not list.
+const orphanTurn = `
+mkdir -p "$root/projects/tele/knowledge/topics"
+printf '# Orphan\n\nA fact.\n' > "$root/projects/tele/knowledge/topics/orphan.md"
+`
+
+// indexOrphan is the fix that clears orphanTurn's finding.
+const indexOrphan = `
+printf '# Knowledge\n\n- [Orphan](topics/orphan.md)\n' > "$root/projects/tele/knowledge/index.md"
+`
+
+// parkedFindings returns the output after the park line, failing the
+// test when the run exited zero or the line is missing.
+func parkedFindings(t *testing.T, code int, out string) string {
+	t.Helper()
+	if code == 0 {
+		t.Fatalf("design exited zero with the fix turn's finding left:\n%s", out)
+	}
+	_, after, ok := strings.Cut(out, "findings survived the fix turn; parking.")
+	if !ok {
+		t.Fatalf("output missing the park line:\n%s", out)
+	}
+	return after
+}
+
+// TestFixTurnMisplacedCanvasIsCaught: the first turn orphans a knowledge
+// topic and files nothing; the fix turn indexes it and writes a canvas
+// at a wrong path in a new run directory. The filings scanner never
+// fired on the first turn, but the rescan reads the fix turn's commit
+// and the run parks with the misplaced directory reported.
+func TestFixTurnMisplacedCanvasIsCaught(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	seedKnowledgeIndex(t, root)
+	filingFake(t, orphanTurn, indexOrphan+misplacedTurn)
+	code, out := runFilingDesign(t, md)
+	after := parkedFindings(t, code, out)
+	if !strings.Contains(after, misplacedFinding) {
+		t.Errorf("surviving findings miss %q:\n%s", misplacedFinding, after)
+	}
+	if strings.Contains(after, "orphan") {
+		t.Errorf("the repaired index is still reported:\n%s", after)
+	}
+	if got := gittest.Output(t, root, "ls-files", "projects/tele/runs/wrong-a/idea/content.md"); got == "" {
+		t.Fatal("the misplaced canvas was not committed")
+	}
+	assertClean(t, root)
+}
+
+// TestFixTurnBrokenKnowledgeIsCaught: the first turn misplaces a canvas
+// and touches no project tree; the fix turn withdraws the canvas and
+// orphans a knowledge topic. The rescan adds the knowledge scanner.
+func TestFixTurnBrokenKnowledgeIsCaught(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	seedKnowledgeIndex(t, root)
+	filingFake(t, misplacedTurn, `rm -r "$root/projects/tele/runs/wrong-a"`+orphanTurn)
+	code, out := runFilingDesign(t, md)
+	after := parkedFindings(t, code, out)
+	for _, want := range []string{"## Knowledge tree findings", "orphan.md"} {
+		if !strings.Contains(after, want) {
+			t.Errorf("surviving findings miss %q:\n%s", want, after)
+		}
+	}
+	if strings.Contains(after, "wrong-a") {
+		t.Errorf("the withdrawn canvas is still reported:\n%s", after)
+	}
+	assertClean(t, root)
+}
+
+// TestFixTurnMisshapenLoreIsCaught: the first turn orphans a knowledge
+// topic; the fix turn indexes it and writes a lore entry with no
+// frontmatter. The rescan adds the lore scanner.
+func TestFixTurnMisshapenLoreIsCaught(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	seedKnowledgeIndex(t, root)
+	filingFake(t, orphanTurn, indexOrphan+`
+mkdir -p "$root/lore"
+printf '# Bare\n\nNo frontmatter.\n' > "$root/lore/bare-fact.md"
+`)
+	code, out := runFilingDesign(t, md)
+	after := parkedFindings(t, code, out)
+	if want := "lore/bare-fact.md — no frontmatter"; !strings.Contains(after, want) {
+		t.Errorf("surviving findings miss %q:\n%s", want, after)
+	}
+	if strings.Contains(after, "orphan") {
+		t.Errorf("the repaired index is still reported:\n%s", after)
+	}
+	if got := gittest.Output(t, root, "ls-files", "lore/bare-fact.md"); got == "" {
+		t.Fatal("the lore entry was not committed")
+	}
+	assertClean(t, root)
+}
+
+// TestFixTurnWellFormedFilingPasses: a fix turn that repairs the
+// finding and files a well-formed run widens nothing into a finding;
+// the turn exits zero and the filing opens.
+func TestFixTurnWellFormedFilingPasses(t *testing.T) {
+	root, md := filingDesignFixture(t)
+	seedKnowledgeIndex(t, root)
+	filingFake(t, orphanTurn, indexOrphan+`
+d="$root/projects/tele/runs/fix-filed/documents/design"
+mkdir -p "$d"
+printf '# Filed by the fix\n\nWhy it matters.\n' > "$d/content.md"
+`)
+	code, out := runFilingDesign(t, md)
+	if code != 0 {
+		t.Fatalf("design exit %d:\n%s", code, out)
+	}
+	if strings.Contains(out, "parking") {
+		t.Errorf("a clean fix turn parked:\n%s", out)
+	}
+	assertFilingOpened(t, root, "tele", "fix-filed", "tele/design-gate", "content.md")
+	assertClean(t, root)
+}
