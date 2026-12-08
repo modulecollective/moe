@@ -187,9 +187,10 @@ func straysRel(projectID, runID string) string {
 // either and stays where it is: it has no text to lose, and the Claude
 // sandbox's masks are empty files to this process. The sandbox
 // bind-mounts /dev/null over files such as .mcp.json, .bashrc and
-// .gitconfig in any directory a command ran in; the agent sees a device
-// node, but the mount target it leaves on disk is a 0-byte regular
-// file, and the set of names changes between Claude Code versions.
+// .gitconfig at the root of each tree the session may write; the agent
+// sees a device node, but the mount target it leaves on disk is a
+// 0-byte regular file, and the set of names changes between Claude
+// Code versions.
 // Entries that are not regular files (a nested repository, a submodule,
 // a symlink) and paths with a .claude or .codex component are the agent
 // tools' own and are left alone. Anything the agent staged in the index

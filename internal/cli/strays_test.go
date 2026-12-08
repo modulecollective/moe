@@ -348,8 +348,9 @@ func TestReviewStagePathsLeaveNoStrays(t *testing.T) {
 // paths at any depth), anything that is not a regular file, and empty
 // files stay where they are; the turn closes clean with no strays/. The
 // empty mode-0444 .mcp.json and .gitconfig are what the Claude sandbox's
-// /dev/null masks leave on disk as the harness sees them, at the root
-// and in any directory a sandboxed command ran in.
+// /dev/null masks leave on disk as the harness sees them. The sandbox
+// plants them at tree roots today; the subdirectory one shows the rule
+// does not depend on where they sit.
 func TestToolDirtIsNotAStray(t *testing.T) {
 	root, md := filingDesignFixture(t)
 	filingFake(t, `
