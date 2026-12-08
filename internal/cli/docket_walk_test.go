@@ -13,7 +13,6 @@ import (
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
-	"github.com/modulecollective/moe/internal/session"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
@@ -509,41 +508,5 @@ func TestDocketRideStageFailureCoolsTheClock(t *testing.T) {
 	stubOpenSdlcStage(t, map[string]int{"design": 1})
 	if code := docketRide(root, io.Discard, io.Discard); code == 0 {
 		t.Fatal("a failed stage exited 0")
-	}
-}
-
-// A board scan rooted in a session worktree probes the owner guard
-// under sc.local, the canonical root.
-func TestKickFloorOwnerHoldFromSessionWorktree(t *testing.T) {
-	root, _ := nextFixture(t)
-	a := groomFixture(t, root, "between-stages", "elsewhere")["between-stages"]
-	key := "moe/" + a
-	docketRuns(t, root, key)
-	pulseSess, err := session.Open(root, "moe", "elsewhere", "design")
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner := holdElsewhere(t, root, "moe", a)
-
-	// Negative control: left at its default, local is the worktree, and
-	// the guard reads as free.
-	sc := mustBoardScan(t, pulseSess.WorktreePath)
-	if hold := kickFloorHold(sc.root, key, sc); strings.Contains(hold, "owned") {
-		t.Fatalf("worktree scan without a canonical local root saw the owner: %s", hold)
-	}
-
-	sc.local = root
-	if hold := kickFloorHold(sc.root, key, sc); !strings.Contains(hold, "owned by an active moe invocation") {
-		t.Fatalf("owner held under the canonical root shows no hold from the worktree scan: %q", hold)
-	}
-	if w := walkDocket(sc, []docket.Entry{{Project: "moe", Slug: a}}, nil); w.Items[0].State != docketRiding {
-		t.Fatalf("the docket does not read the owned run as riding: %+v", w.Items)
-	}
-
-	if err := owner.Release(); err != nil {
-		t.Fatal(err)
-	}
-	if hold := kickFloorHold(sc.root, key, sc); hold != "" {
-		t.Fatalf("hold survived the owner's release: %q", hold)
 	}
 }

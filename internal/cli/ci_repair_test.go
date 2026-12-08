@@ -772,32 +772,6 @@ func TestNoteFollowUpShipsCloneAheadOfPR(t *testing.T) {
 	}
 }
 
-// TestRepairOwnerHoldFromSessionWorktree is the survey's `repair hold:`
-// shape: the scan is rooted at the pulse's session worktree, so the
-// owner probe must read the guard under sc.local, the canonical root.
-func TestRepairOwnerHoldFromSessionWorktree(t *testing.T) {
-	root, p := pushedRepairFixture(t)
-	pulseSess, err := session.Open(root, "moe", "the-pulse", "pulse")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sc := mustBoardScan(t, pulseSess.WorktreePath)
-	sc.local = root
-	if hold := ciRepairEligibility(sc, p, "").hold; hold != "" {
-		t.Fatalf("precondition: unowned red PR held: %q", hold)
-	}
-
-	holdElsewhere(t, root, "moe", "fix-ci")
-	// Negative control: left at its default, local is the worktree, and
-	// the guard reads as free.
-	if hold := ciRepairEligibility(mustBoardScan(t, pulseSess.WorktreePath), p, "").hold; hold != "" {
-		t.Fatalf("worktree scan without a canonical local root saw a hold: %q", hold)
-	}
-	if hold := ciRepairEligibility(sc, p, "").hold; !strings.HasPrefix(hold, "run is owned by an active moe invocation") {
-		t.Fatalf("owner held under the canonical root shows no repair hold from the worktree scan: %q", hold)
-	}
-}
-
 func TestRepairClaimAllowsOtherRunAndExcludesOnlyOwnReservation(t *testing.T) {
 	for _, kind := range []string{"other-run", "same-run", "own-reservation", "own-plus-other-document"} {
 		t.Run(kind, func(t *testing.T) {

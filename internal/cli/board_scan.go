@@ -14,12 +14,7 @@ import (
 // the floor, the heartbeat tick and CI repair all read one, so every
 // answer in a tick describes the same instant.
 type boardScan struct {
-	root string
-	// local is where machine-local state (.moe/clones, .moe/named,
-	// .moe/run-owners) lives — the canonical root. It equals root except
-	// for the survey, which scans its session worktree; a worktree has
-	// no .moe/ of its own.
-	local string
+	root  string
 	mds   []*run.Metadata
 	idx   *run.JournalIndex
 	byKey map[string]*run.Metadata
@@ -77,7 +72,7 @@ func newBoardScan(root string) (*boardScan, bool) {
 	for _, md := range mds {
 		byKey[md.Project+"/"+md.ID] = md
 	}
-	sc := &boardScan{root: root, local: root, mds: mds, idx: idx, byKey: byKey, docketed: map[string]bool{}}
+	sc := &boardScan{root: root, mds: mds, idx: idx, byKey: byKey, docketed: map[string]bool{}}
 	// An unreadable docket admits nothing: the brake is the failure
 	// direction.
 	if doc, err := docket.Read(root); err == nil {

@@ -82,7 +82,7 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 	if stage := openSessionStageExcept(sc.root, md, ownBranch); stage != "" {
 		return repairDecision{hold: "run has an open session at " + stage}
 	}
-	if hold := runOwnerHold(sc.local, md); hold != "" {
+	if hold := runOwnerHold(sc.root, md); hold != "" {
 		return repairDecision{hold: "run " + hold}
 	}
 	if hold := controlHoldPhrase(sc.root, md); hold != "" {

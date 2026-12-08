@@ -147,7 +147,7 @@ func mergeHold(sc *boardScan, p ownedPRChecks, owner *runowner.Handle) string {
 	if p.Head != recorded {
 		return fmt.Sprintf("PR head %s is not the head MoE shipped (%s)", git.ShortSHA(p.Head), git.ShortSHA(recorded))
 	}
-	clone, err := sandboxClonePath(sc.local, md)
+	clone, err := sandboxClonePath(sc.root, md)
 	if err != nil {
 		return "could not find the run's clone: " + err.Error()
 	}
@@ -173,7 +173,7 @@ func mergeHold(sc *boardScan, p ownedPRChecks, owner *runowner.Handle) string {
 		return "run has an open session at " + stage
 	}
 	if !guarded {
-		if hold := probeRunOwnerHold(sc.local, md); hold != "" {
+		if hold := probeRunOwnerHold(sc.root, md); hold != "" {
 			return "run " + hold
 		}
 	}

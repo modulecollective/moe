@@ -141,7 +141,7 @@ func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (sta
 		}
 		return docketNext, "", false
 	}
-	if openSessionStage(sc.root, md) != "" || runOwnerHold(sc.local, md) != "" {
+	if openSessionStage(sc.root, md) != "" || runOwnerHold(sc.root, md) != "" {
 		return docketRiding, "a stage is running", false
 	}
 	if hold := kickFloorHold(sc.root, key, sc); hold != "" {

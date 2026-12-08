@@ -63,7 +63,7 @@ func kickFloorHold(root, key string, sc *boardScan) string {
 	}
 	// A settled session has no branch, but its invocation may still be at
 	// the prompt.
-	if hold := runOwnerHold(sc.local, md); hold != "" {
+	if hold := runOwnerHold(sc.root, md); hold != "" {
 		return hold
 	}
 	if hold := controlHoldPhrase(root, md); hold != "" {
