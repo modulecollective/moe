@@ -22,8 +22,8 @@ import (
 // The line budget is the point. Status costs no line at all: it rides the
 // banner's tail as one cluster, in the same slot for every state, so an
 // operator who doesn't run serve sees the banner they always saw. A
-// project only earns a line of its own when it is sweeping, cooling, or
-// its last sweep died, and the drain to origin only when it is being
+// project only earns a line of its own when it is riding, cooling, or
+// its last ride died, and the drain to origin only when it is being
 // refused. Each snapshot reads one small file and one rev-list.
 
 // serveLiveness is what this reader can honestly say about the process
@@ -109,7 +109,7 @@ func probeLiveness(snap serve.ActivitySnapshot) serveLiveness {
 }
 
 // bannerCluster is everything the banner's tail carries: the serve
-// status, the sweep pause, a paused Git operation, then the origin item.
+// status, the ride pause, a paused Git operation, then the origin item.
 // Empty when there is nothing to say at all — which is what keeps the
 // banner unchanged for an operator who doesn't run serve and has nothing
 // paused or waiting to push.
