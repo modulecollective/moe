@@ -614,10 +614,11 @@ project's, slip past it. Act on it, move another entry above it, or take it
 off. A pushed run stays on the docket until its PR merges or closes; as the
 head, it holds the docket until then.
 
-The floor is what holds a run whatever its place: an open session or live owner
-on it, an operator hold or handoff, a review loop that stopped and asked, a
-quota retry not yet due, the reap's tombstone after a dead turn (below), an open
-PR of another run in its project, and a stage that closed with its gate blocked.
+The floor can hold a run anywhere on the docket for an open session or live
+owner, an operator hold or handoff, a review loop that stopped and asked, a
+[matching quota retry](reference.md#subscription-quota-cooldown) before its
+deadline, the reap's tombstone after a dead turn (below), an open PR of another
+run in its project, or a stage that closed with its gate blocked.
 The journal preserves a gate park across restarts. Input or an edit on the run
 committed after the blocked turn releases it for one more turn; journal order
 decides, so input in the turn's own second counts. moe's own bookkeeping does
