@@ -183,7 +183,7 @@ func TestChatSheetLeavesShellIconButtonsAlone(t *testing.T) {
 	}
 }
 
-// The copy button's look lives in the shared sheet: live.js puts it on
+// The copy button's look lives in the shared sheet: copy.js puts it on
 // code blocks on every page, and chat's sheet loads only on chat.
 func TestCopyButtonStylesAreShared(t *testing.T) {
 	shell := cssRules(t, "style.css")

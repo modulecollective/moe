@@ -376,7 +376,7 @@ form.stack button[type=submit] { justify-self: start; }
 .prose code { font-family: var(--mono); font-size: .86em; background: var(--hover); border-radius: 4px; padding: .08em .3em; }
 .prose pre { font-family: var(--mono); font-size: .84rem; line-height: 1.5; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: .8rem 1rem; overflow-x: auto; position: relative; }
 .prose pre code { background: none; padding: 0; font-size: inherit; }
-/* The copy button live.js puts on each code block: hidden until the block
+/* The copy button copy.js puts on each code block: hidden until the block
    is hovered or the button focused, always shown where nothing hovers. */
 .code-copy { position: absolute; top: .3rem; right: .3rem; width: 1.9rem; height: 1.9rem; background: var(--surface); opacity: 0; }
 .prose pre:hover .code-copy, .code-copy:focus-visible, .code-copy.done, .code-copy.failed { opacity: 1; }
