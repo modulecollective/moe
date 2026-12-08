@@ -99,7 +99,10 @@ Your canvas opens seeded: a `## Gate` section whose ```json fence reads
 each section and leave the headings intact. `Rounds` gets a line for
 this round (the commit reviewed, the blocking finding count, the class
 names), and the gate refuses a ready canvas that leaves `Followups
-filed` on its placeholder.
+filed` on its placeholder. A ready gate may also carry
+`"serves":"<project>/<intent>"` naming the one open intent this run
+serves, and `"chores":["<name>"]` naming judged chores whose `when` this
+change satisfies.
 
 When review re-enters after a kickback the canvas comes back as the
 last round left it, prose and gate both; nothing resets, so restamp
