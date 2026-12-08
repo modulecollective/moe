@@ -471,10 +471,10 @@ form.stack button[type=submit] { justify-self: start; }
 
 /* Docket. Each entry is a grid: its position; one line of ref, state and
    the row's own note and meta, laid out by the .row rules as a board row
-   is; then its ×. Active runs not on the docket sit above the entries on
-   the same grid, a dash for their position. Dragging an entry reorders
-   it; dragging one of those runs or a Backlog idea onto the section
-   dockets it. The section's bottom padding is the drop target for "after
+   is; then its ×. Running or asking runs not on the docket sit above the
+   entries on the same grid, a dash for their position. Dragging an entry
+   reorders it; dragging one of those runs or a Backlog run onto the
+   entries dockets it. The section's bottom padding is the drop target for "after
    the last entry". */
 #docket { padding-bottom: 1rem; }
 #docket.drop-target { outline: 1px dashed var(--muted); outline-offset: .25rem; border-radius: var(--r-sm); }
