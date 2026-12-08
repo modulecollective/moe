@@ -432,6 +432,62 @@ exit 0
 	}
 }
 
+func TestSDLCStageSandboxBoundaryWithSubmodule(t *testing.T) {
+	for _, stage := range []string{"design", "review"} {
+		for _, change := range []string{"scratch", "tracked"} {
+			t.Run(stage+"/"+change, func(t *testing.T) {
+				f := newPushFixtureWithRealSynthesis(t)
+				addBoundaryTestSubmodule(t, f.clonePath)
+				t.Setenv("MOE_FORCE_AGENT", "claude")
+				t.Setenv("MOE_TEST_BOUNDARY_CHANGE", change)
+				agenttest.FakeOnPath(t, "claude", `#!/bin/sh
+set -eu
+prompt=
+next=0
+for arg in "$@"; do
+  if [ "$next" = 1 ]; then prompt=$arg; next=0; fi
+  case "$arg" in --append-system-prompt) next=1 ;; esac
+done
+canvas=$(printf '%s' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
+tree=$(printf '%s' "$prompt" | awk '/exposed .*as an additional/ {getline; getline; gsub(/^ +| +$/, ""); print; exit}')
+test -f "$tree/lib/tracked.txt"
+cat > "$canvas" <<'EOF'
+# Boundary probe
+
+## Gate
+
+`+"```json"+`
+{"status":"ready"}
+`+"```"+`
+
+## Findings
+
+Observed dependency source.
+
+## Followups filed
+
+None.
+EOF
+printf 'scratch\n' > "$tree/lib/scratch.txt"
+if [ "$MOE_TEST_BOUNDARY_CHANGE" = tracked ]; then
+  printf 'modified\n' > "$tree/lib/tracked.txt"
+fi
+`)
+				out, errs, code := f.runInRoot("--no-cooldown", "sdlc", stage, "--once", "tele/fix-it")
+				if change == "scratch" && code != 0 ||
+					change == "tracked" && (code != 1 || !strings.Contains(errs, stage+": sandbox has uncommitted tracked-file changes") ||
+						!strings.Contains(errs, " M lib")) {
+					t.Fatalf("%s %s = %d\n%s%s", stage, change, code, out, errs)
+				}
+				path := run.ContentPath(f.projectID, f.runID, stage)
+				if got := gittest.Output(t, f.root, "show", "HEAD:"+path); !strings.Contains(got, "Observed dependency source.") {
+					t.Fatalf("committed %s canvas = %q", stage, got)
+				}
+			})
+		}
+	}
+}
+
 // TestSDLCCodeWrongProjectSaysRunNotFound: on `sdlc build` with a typo,
 // the operator must see "run not found" and not "design canvas
 // missing" — the latter sends them off to run a design stage that's

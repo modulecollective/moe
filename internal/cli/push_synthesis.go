@@ -105,14 +105,24 @@ func clearPendingPushSynthesis(root string, md *run.Metadata) error {
 	return (pushSynthesisPin{path: path, head: head}).clear(root, md)
 }
 
-func synthesizePublishedPR(root string, md *run.Metadata, clonePath, shipped string, stdout, stderr io.Writer) int {
+// A native agent status accompanies the ship failure so control and quota
+// consumers can still classify the MoE status on its own.
+type pushSynthesisAgentError struct {
+	code int
+}
+
+func (e *pushSynthesisAgentError) Error() string {
+	return fmt.Sprintf("push synthesis agent exited with status %d", e.code)
+}
+
+func synthesizePublishedPR(root string, md *run.Metadata, clonePath, shipped string, stdout, stderr io.Writer) (int, error) {
 	pin := pushSynthesisPin{path: pushSynthesisPath(root, md), head: shipped, workspace: clonePath}
 	if err := atomicfile.Write(pin.path, []byte(shipped+"\n"), 0o600); err != nil {
 		moePrintf(stderr, "push synthesis: save pin %s for workspace %s and already published refs/heads/%s at %s: %v\n",
 			pin.path, clonePath, branchPrefix+md.ID, shipped, err)
-		return 1
+		return 1, nil
 	}
-	code := runPushSynthesisSession(md.Project, md.ID, pin, stdout, stderr)
+	code, agentCode := runPushSynthesisSession(md.Project, md.ID, pin, stdout, stderr)
 	// A failed turn can bypass stage settlement checks. Re-read the binding
 	// after all turns, and preserve their exit code if verification also fails.
 	fresh, err := run.Load(root, md.Project, md.ID)
@@ -125,26 +135,31 @@ func synthesizePublishedPR(root string, md *run.Metadata, clonePath, shipped str
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		if code == 0 {
-			return 1
+			return 1, nil
 		}
 	}
-	return code
+	if code == 1 && agentCode > 0 {
+		return code, &pushSynthesisAgentError{code: agentCode}
+	}
+	return code, nil
 }
 
 // PR creation consumes the canvas synchronously, so synthesis is headless
 // and leaves all routing to the enclosing push.
-func runPushSynthesisSession(projectID, runID string, pin pushSynthesisPin, stdout, stderr io.Writer) int {
+func runPushSynthesisSession(projectID, runID string, pin pushSynthesisPin, stdout, stderr io.Writer) (code, agentCode int) {
 	opts := stageSessionOpts{
 		ValidateEntry:          sdlcSessionEntry,
 		NeedsSandbox:           true,
 		EnforceSandboxBoundary: true,
 		pushSynthesis:          &pin,
+		agentExitCode:          &agentCode,
 		Headless:               true,
 		SkipNextStage:          true,
 		CanvasSkeleton:         pushCanvasSkeleton,
 		ExtraStagePaths:        stageCommitPathsPresent,
 	}
-	return runStageSession(projectID, runID, "push", opts, stdout, stderr)
+	code = runStageSession(projectID, runID, "push", opts, stdout, stderr)
+	return code, agentCode
 }
 
 func (p pushSynthesisPin) prepareWorkspace(root string, md *run.Metadata) (string, error) {

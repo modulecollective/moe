@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -189,6 +191,80 @@ func TestPushSynthesisPublishedCheckoutAndBody(t *testing.T) {
 	}
 }
 
+func addBoundaryTestSubmodule(t *testing.T, clone string) (dir, head string) {
+	t.Helper()
+	source := gittest.InitSeededUsingEnv(t)
+	head = gittest.WriteAndCommit(t, source, "tracked.txt", "original\n", "add tracked file")
+	gittest.Run(t, clone, "-c", "protocol.file.allow=always", "submodule", "add", source, "lib")
+	gittest.Run(t, clone, "commit", "-m", "add project dependency")
+	return filepath.Join(clone, "lib"), head
+}
+
+func TestPushSynthesisSubmoduleBoundary(t *testing.T) {
+	t.Run("scratch at entry and settlement", func(t *testing.T) {
+		f := newPinnedPushFixture(t)
+		lib, _ := addBoundaryTestSubmodule(t, f.clonePath)
+		f.tipSHA = gittest.HeadSHA(t, f.clonePath)
+		t.Setenv("MOE_TEST_SYNTHESIS_LIB", lib)
+		hook := filepath.Join(f.origin, "hooks", "post-receive")
+		gittest.WriteFile(t, hook, "#!/bin/sh\nprintf 'entry scratch\\n' > \"$MOE_TEST_SYNTHESIS_LIB/entry.txt\"\n")
+		if err := os.Chmod(hook, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f.agent(`test "$(cat "$tree/lib/entry.txt")" = 'entry scratch'
+printf 'turn scratch\n' > "$tree/lib/scratch.txt"`)
+		f.pushPR(0, "opened PR: "+synthesisPR)
+		f.assertState(f.tipSHA, f.tipSHA, run.StatusPushed)
+		f.assertCanvas(f.tipSHA)
+		assertSynthesisTestAbsent(t, f.pin)
+		if got := readSynthesisTestFile(t, filepath.Join(lib, "scratch.txt")); got != "turn scratch\n" {
+			t.Fatalf("submodule scratch = %q", got)
+		}
+	})
+
+	for _, tc := range []struct{ name, change, status string }{
+		{"tracked edit", `printf 'modified\n' > "$tree/lib/tracked.txt"`, "M tracked.txt"},
+		{"different commit", `git -C "$tree/lib" commit --allow-empty -m 'unreviewed dependency commit'`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPinnedPushFixture(t)
+			lib, original := addBoundaryTestSubmodule(t, f.clonePath)
+			f.tipSHA = gittest.HeadSHA(t, f.clonePath)
+			hook := f.hooksCanary()
+			f.agent(tc.change + "\n" + `printf 'scratch\n' > "$tree/lib/scratch.txt"`)
+			f.pushPR(1, "uncommitted tracked-file changes", " M lib", f.tipSHA)
+			f.assertState(f.tipSHA, "", run.StatusInProgress)
+			f.assertCanvas(f.tipSHA)
+			assertSynthesisTestAbsent(t, f.gh)
+			if got := readSynthesisTestFile(t, f.pin); got != f.tipSHA+"\n" {
+				t.Fatalf("pin = %q, want %s", got, f.tipSHA)
+			}
+			if got := gittest.Output(t, lib, "status", "--porcelain", "--untracked-files=no"); got != tc.status {
+				t.Fatalf("submodule tracked status = %q, want %q", got, tc.status)
+			}
+			if got := gittest.HeadSHA(t, lib); (got == original) != (tc.status != "") {
+				t.Fatalf("unexpected submodule commit %s, originally %s", got, original)
+			}
+			f.pushPR(1, "uncommitted tracked-file changes", " M lib", f.pin)
+			if got := readSynthesisTestFile(t, hook); got != "hook\n" {
+				t.Fatalf("pending pin did not stop retry before hooks: %q", got)
+			}
+
+			gittest.Run(t, lib, "reset", "--hard", original)
+			f.pushPR(1, "1 uncommitted file(s)")
+			assertSynthesisTestAbsent(t, f.pin)
+			assertSynthesisTestAbsent(t, f.gh)
+			if err := os.Remove(filepath.Join(lib, "scratch.txt")); err != nil {
+				t.Fatal(err)
+			}
+			f.agent(`printf '\nRetried after restoring the dependency.\n' >> "$canvas"`)
+			f.pushPR(0, "opened PR: "+synthesisPR)
+			f.assertState(f.tipSHA, f.tipSHA, run.StatusPushed)
+			assertSynthesisTestAbsent(t, f.pin)
+		})
+	}
+}
+
 func TestPushSynthesisPinnedAgainstDefaultFastForward(t *testing.T) {
 	f := newPinnedPushFixture(t)
 	// Seed the newer commit at a hidden ref so the bare repository has its
@@ -226,7 +302,7 @@ func TestPushSynthesisRetainsDriftAndRetries(t *testing.T) {
 		{"commit", `git -C "$tree" commit --allow-empty -m 'unreviewed synthesis commit'`, "HEAD advanced", 1},
 		{"staged", `printf 'staged edit\n' >> "$tree/feature.txt"; git -C "$tree" add feature.txt`, "M  feature.txt", 1},
 		{"unstaged", `printf 'unstaged edit\n' >> "$tree/feature.txt"`, " M feature.txt", 1},
-		{"failed with drift", `git -C "$tree" commit --allow-empty -m 'failed synthesis commit'; exit 42`, "exit status 42", 1},
+		{"failed with drift", `git -C "$tree" commit --allow-empty -m 'failed synthesis commit'; exit 42`, "exit status 42", 42},
 		{"interrupted with drift", `git -C "$tree" commit --allow-empty -m 'interrupted synthesis commit'; kill -INT "$PPID"; exec sleep 5`, "interrupted", exitInterrupted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -394,7 +470,7 @@ cp "$MOE_TEST_SYNTHESIS_PIN.saved" "$MOE_TEST_SYNTHESIS_PIN/keep"`)
 func TestPushSynthesisCleanFailureAllowsRetry(t *testing.T) {
 	f := newPinnedPushFixture(t)
 	f.agent("exit 42")
-	f.pushPR(1, "exit status 42")
+	f.pushPR(42, "exit status 42")
 	f.assertState(f.tipSHA, "", run.StatusInProgress)
 	f.assertCanvas(f.tipSHA)
 	assertSynthesisTestAbsent(t, f.pin)
@@ -402,6 +478,30 @@ func TestPushSynthesisCleanFailureAllowsRetry(t *testing.T) {
 	f.agent(`printf '\nSuccessful retry.\n' >> "$canvas"`)
 	f.pushPR(0, "opened PR: "+synthesisPR)
 	f.assertState(f.tipSHA, f.tipSHA, run.StatusPushed)
+}
+
+func TestPushSynthesisAgentExitSeparateFromQuota(t *testing.T) {
+	f := newPinnedPushFixture(t)
+	f.agent("exit " + strconv.Itoa(exitNotStarted))
+	f.pushPR(exitNotStarted, "claude exited: exit status 75")
+	f.assertState(f.tipSHA, "", run.StatusInProgress)
+	assertSynthesisTestAbsent(t, f.pin)
+
+	// The same numeric code from the agent is a ship failure for the ride.
+	t.Setenv("MOE_HOME", f.root)
+	previous := cooldownSkipped.Swap(true)
+	t.Cleanup(func() { cooldownSkipped.Store(previous) })
+	f.agent(`printf '\nFailed during cascade.\n' >> "$canvas"
+exit ` + strconv.Itoa(exitNotStarted))
+	var out bytes.Buffer
+	steps, shipped, code := cascadeShipStep("sdlc", f.reloadRun(), &out, &out)
+	if shipped || code != 1 || len(steps) != 1 || steps[0].code != 1 ||
+		!strings.Contains(out.String(), "claude exited: exit status 75") {
+		t.Fatalf("cascade = (%+v, shipped %t, exit %d)\n%s", steps, shipped, code, &out)
+	}
+	f.assertState(f.tipSHA, "", run.StatusInProgress)
+	assertSynthesisTestAbsent(t, f.pin)
+	assertSynthesisTestAbsent(t, f.gh)
 }
 
 func TestPushSynthesisQuotaRefresh(t *testing.T) {
@@ -459,48 +559,66 @@ func TestPushSynthesisQuotaRefresh(t *testing.T) {
 }
 
 func TestPushSynthesisPreservesPinAcrossAdditionalTurns(t *testing.T) {
-	t.Run("project document fix", func(t *testing.T) {
-		f := newPinnedPushFixture(t)
-		seedKnowledgeIndex(t, f.root)
-		f.agent(`root=${canvas%%/projects/*}
+	const fixCanvas = "Indexed the knowledge topic."
+	const inputCanvas = "Received fresh operator input."
+	for _, tc := range []struct {
+		name, diagnostic, canvas string
+		agent                    func(*pinnedPushFixture)
+	}{
+		{"project document fix", "project-doc hygiene (headless fix turn)", fixCanvas, func(f *pinnedPushFixture) {
+			seedKnowledgeIndex(f.t, f.root)
+			f.agent(`root=${canvas%%/projects/*}
 if [ -f "$root/projects/tele/knowledge/topics/orphan.md" ]; then
   ` + indexOrphan + `
-  printf '\nIndexed the knowledge topic.\n' >> "$canvas"
+  printf '\n` + fixCanvas + `\n' >> "$canvas"
+  exit "$MOE_TEST_SYNTHESIS_EXIT"
 else
   ` + orphanTurn + `
 fi`)
-		f.pushPR(0, "project-doc hygiene (headless fix turn)", "opened PR")
-		if got := readSynthesisTestFile(t, f.body); !strings.Contains(got, "Indexed the knowledge topic.") {
-			t.Fatalf("fix turn body missing: %q", got)
-		}
-		if got := readSynthesisTestFile(t, f.agents); got != "turn\nturn\n" {
-			t.Fatalf("synthesis turns = %q, want two", got)
-		}
-		assertSynthesisTestAbsent(t, f.pin)
-	})
-	t.Run("input re-entry", func(t *testing.T) {
-		f := newPinnedPushFixture(t)
-		bin, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv("MOE_TEST_SYNTHESIS_TEST_BIN", bin)
-		t.Setenv("MOE_TEST_SYNTHESIS_INPUT_ROOT", f.root)
-		f.agent(`if [ "$(wc -l < "$MOE_TEST_SYNTHESIS_AGENTS")" -eq 1 ]; then
+		}},
+		{"input re-entry", "entering push again", inputCanvas, func(f *pinnedPushFixture) {
+			bin, err := os.Executable()
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			f.t.Setenv("MOE_TEST_SYNTHESIS_TEST_BIN", bin)
+			f.t.Setenv("MOE_TEST_SYNTHESIS_INPUT_ROOT", f.root)
+			f.agent(`if [ "$(wc -l < "$MOE_TEST_SYNTHESIS_AGENTS")" -eq 1 ]; then
   "$MOE_TEST_SYNTHESIS_TEST_BIN" -test.run '^TestPushSynthesisAddInputChild$'
 else
   printf '%s' "$prompt" | grep -q 'Check the published evidence again.'
-  printf '\nReceived fresh operator input.\n' >> "$canvas"
+  printf '\n` + inputCanvas + `\n' >> "$canvas"
+  exit "$MOE_TEST_SYNTHESIS_EXIT"
 fi`)
-		f.pushPR(0, "entering push again", "opened PR")
-		if got := readSynthesisTestFile(t, f.body); !strings.Contains(got, "Received fresh operator input.") {
-			t.Fatalf("input turn body missing: %q", got)
+		}},
+	} {
+		for _, code := range []int{0, 42} {
+			t.Run(tc.name+"/exit "+strconv.Itoa(code), func(t *testing.T) {
+				f := newPinnedPushFixture(t)
+				t.Setenv("MOE_TEST_SYNTHESIS_EXIT", strconv.Itoa(code))
+				tc.agent(f)
+				if code == 0 {
+					f.pushPR(0, tc.diagnostic, "opened PR")
+					f.assertState(f.tipSHA, f.tipSHA, run.StatusPushed)
+					if got := readSynthesisTestFile(t, f.body); !strings.Contains(got, tc.canvas) {
+						t.Fatalf("second turn body missing: %q", got)
+					}
+				} else {
+					f.pushPR(code, tc.diagnostic, "exit status 42")
+					f.assertState(f.tipSHA, "", run.StatusInProgress)
+					assertSynthesisTestAbsent(t, f.gh)
+					path := run.ContentPath(f.projectID, f.runID, "push")
+					if got := gittest.Output(t, f.root, "show", "HEAD:"+path); !strings.Contains(got, tc.canvas) {
+						t.Fatalf("failed second turn canvas missing: %q", got)
+					}
+				}
+				if got := readSynthesisTestFile(t, f.agents); got != "turn\nturn\n" {
+					t.Fatalf("synthesis turns = %q, want two", got)
+				}
+				assertSynthesisTestAbsent(t, f.pin)
+			})
 		}
-		if got := readSynthesisTestFile(t, f.agents); got != "turn\nturn\n" {
-			t.Fatalf("synthesis turns = %q, want two", got)
-		}
-		assertSynthesisTestAbsent(t, f.pin)
-	})
+	}
 }
 
 func TestPushSynthesisAddInputChild(t *testing.T) {

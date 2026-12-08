@@ -99,6 +99,8 @@ type stageSessionOpts struct {
 	// PR synthesis inspects the published checkout without attaching or
 	// freshening its branch. Child turns inherit the same publication pin.
 	pushSynthesis *pushSynthesisPin
+	// Optional subprocess status, separate from MoE's stage outcomes.
+	agentExitCode *int
 	// InitialPrompt is auto-sent as the session's first user message
 	// — typically a "greet the operator and ask what they want"
 	// kickoff. Empty drops the auto-send and lands the operator in a
@@ -700,6 +702,7 @@ func (s *stageSession) turnInputs() stageTurnInputs {
 		RunSlug:       s.runID,
 		DocID:         s.docID,
 		Agent:         s.agentName,
+		agentExitCode: s.opts.agentExitCode,
 		LockPurpose:   "stage",
 		Headless:      s.opts.Headless,
 		BuildSpec:     s.buildSpec,
@@ -1279,6 +1282,8 @@ type stageTurnInputs struct {
 	// "<agent> exited" line honestly. Empty falls back to "agent" in
 	// the reporter.
 	Agent string
+	// Records a normal nonzero agent process exit for a caller that needs it.
+	agentExitCode *int
 	// LockPurpose is the repo-lock label prefix; the helper appends
 	// "-open" / "-close" for the two short-held windows.
 	LockPurpose string
@@ -1830,6 +1835,11 @@ func reportStageTurnExit(in stageTurnInputs, runErr, commitErr, closeErr error, 
 		// collateral (unwritten canvas → commit and close both refuse).
 		if errors.Is(runErr, agent.ErrInterrupted) {
 			return exitInterrupted
+		}
+		if in.agentExitCode != nil && runErr != nil {
+			if code := executionResult(runErr).ExitCode; code != nil {
+				*in.agentExitCode = *code
+			}
 		}
 		return 1
 	}

@@ -150,8 +150,14 @@ const pushCanvasSkeleton = `# Push
 // a *pushDeferredError when recovery took over, or a
 // *terminalCleanupError when the terminal record committed and releasing
 // the workspace failed. The caller reports the terminal cleanup error.
+// The explicit push command also returns a synthesis agent's process exit
+// status to the shell.
 func runPushTyped(workflow string, args []string, stdout, stderr io.Writer) (int, error) {
-	return runPushTypedWithOptions(workflow, args, pushRunOptions{}, stdout, stderr)
+	code, err := runPushTypedWithOptions(workflow, args, pushRunOptions{}, stdout, stderr)
+	if agentExit, ok := errors.AsType[*pushSynthesisAgentError](err); ok {
+		return agentExit.code, nil
+	}
+	return code, err
 }
 
 func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions, stdout, stderr io.Writer) (int, error) {
@@ -518,8 +524,8 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 			// The PR route never ff-pushes, so there's no advance race
 			// and no retry — this returns out of the loop on the first
 			// pass.
-			if code := synthesizePublishedPR(root, md, clonePath, shipped, stdout, stderr); code != 0 {
-				return code, nil
+			if code, err := synthesizePublishedPR(root, md, clonePath, shipped, stdout, stderr); code != 0 {
+				return code, err
 			}
 			return openPRPath(ctx, root, md, pj, branch, shipped, opts.RepairPR, stdout, stderr), nil
 		}

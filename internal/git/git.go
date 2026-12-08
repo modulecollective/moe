@@ -637,7 +637,18 @@ func (e StatusEntry) Untracked() bool { return e.XY == "??" }
 // `R old -> new` form), so the first NUL-terminated path is current
 // and the second is the source.
 func Status(dir string, paths ...string) ([]StatusEntry, error) {
-	args := []string{"status", "--porcelain=v1", "-z", "--untracked-files=all"}
+	return status(dir, []string{"--untracked-files=all"}, paths)
+}
+
+// TrackedStatus reports changes to the tracked index and working tree,
+// including modified submodules and changed gitlinks. Scratch files in
+// submodules would otherwise appear as modifications to the gitlink.
+func TrackedStatus(dir string) ([]StatusEntry, error) {
+	return status(dir, []string{"--untracked-files=no", "--ignore-submodules=untracked"}, nil)
+}
+
+func status(dir string, options, paths []string) ([]StatusEntry, error) {
+	args := append([]string{"status", "--porcelain=v1", "-z"}, options...)
 	if len(paths) > 0 {
 		args = append(args, "--")
 		args = append(args, paths...)

@@ -729,20 +729,15 @@ func checkSandboxBoundary(clonePath, entryHEAD, stageDoc string) error {
 			"sandbox HEAD advanced during %s (was %s, now %s); %s must not commit to the project repo — reset the sandbox and re-run",
 			stageDoc, entryHEAD, currentHEAD, stageDoc)
 	}
-	entries, err := git.Status(clonePath)
+	entries, err := git.TrackedStatus(clonePath)
 	if err != nil {
 		return fmt.Errorf("sandbox boundary: git status: %w", err)
 	}
-	var dirty []string
-	for _, e := range entries {
-		// Everything that isn't untracked is a tracked-file change
-		// that the stage is contracted not to leave behind.
-		if e.Untracked() {
-			continue
+	if len(entries) > 0 {
+		dirty := make([]string, 0, len(entries))
+		for _, e := range entries {
+			dirty = append(dirty, e.XY+" "+e.Path)
 		}
-		dirty = append(dirty, e.XY+" "+e.Path)
-	}
-	if len(dirty) > 0 {
 		if entryHEAD == "" {
 			// Commits-allowed mode (review): the stage may land
 			// in-place fixes, so the advice is commit-or-discard, not
