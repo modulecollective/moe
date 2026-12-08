@@ -70,11 +70,13 @@ func (p pushSynthesisPin) check(root string, md *run.Metadata) (string, error) {
 }
 
 func (p pushSynthesisPin) clear(root string, md *run.Metadata) error {
-	if _, err := p.check(root, md); err != nil {
+	dir, err := p.check(root, md)
+	if err != nil {
 		return err
 	}
 	if err := os.Remove(p.path); err != nil {
-		return fmt.Errorf("push synthesis: clear pin %s: %w", p.path, err)
+		return fmt.Errorf("push synthesis: clear pin %s for workspace %s (refs/heads/%s already published at %s): %w",
+			p.path, dir, branchPrefix+md.ID, p.head, err)
 	}
 	return nil
 }
@@ -115,7 +117,8 @@ func synthesizePublishedPR(root string, md *run.Metadata, clonePath, shipped str
 	// after all turns, and preserve their exit code if verification also fails.
 	fresh, err := run.Load(root, md.Project, md.ID)
 	if err != nil {
-		err = fmt.Errorf("push synthesis: read workspace binding for %s/%s (pin %s): %w", md.Project, md.ID, pin.path, err)
+		err = fmt.Errorf("push synthesis: read workspace binding for %s/%s (workspace %s, refs/heads/%s already published at %s, pin %s): %w",
+			md.Project, md.ID, clonePath, branchPrefix+md.ID, shipped, pin.path, err)
 	} else {
 		err = pin.clear(root, fresh)
 	}
