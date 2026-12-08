@@ -29,7 +29,7 @@ func TestJournalIndexUnborn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if idx == nil || !reflect.DeepEqual(idx, newJournalWalk().idx) {
+			if idx == nil || !reflect.DeepEqual(idx, newJournalWalk().finish()) {
 				t.Fatalf("unborn history = %#v, want normal empty index", idx)
 			}
 			again, err := BuildJournalIndex(root)

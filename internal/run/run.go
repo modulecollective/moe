@@ -1219,7 +1219,7 @@ func foldJournalIndex(commits []JournalCommit) (*JournalIndex, error) {
 			w.fold(c.parsed)
 		}
 	}
-	return w.idx, nil
+	return w.finish(), nil
 }
 
 // journalCommit is one journal commit's trailers, parsed once and read
@@ -1368,7 +1368,11 @@ type journalWalk struct {
 	idx           *JournalIndex
 	quotaSeen     map[string]bool
 	quotaResolved map[string]map[string]bool
-	ciRepairParks map[string]map[string]string
+	// A historical open could carry MoE-Chore before MoE-Kind existed, and
+	// the latest open of some live chores still does, so a chore's cooldown
+	// reads it. Only the first scoped record can supply that legacy open.
+	legacyChoreOpens map[string]ChoreEvent
+	ciRepairParks    map[string]map[string]string
 }
 
 func newJournalWalk() *journalWalk {
@@ -1394,9 +1398,10 @@ func newJournalWalk() *journalWalk {
 			ChoreTouched:         make(map[string]time.Time),
 			ChoreSkipped:         make(map[string]time.Time),
 		},
-		quotaSeen:     make(map[string]bool),
-		quotaResolved: make(map[string]map[string]bool),
-		ciRepairParks: make(map[string]map[string]string),
+		quotaSeen:        make(map[string]bool),
+		quotaResolved:    make(map[string]map[string]bool),
+		legacyChoreOpens: make(map[string]ChoreEvent),
+		ciRepairParks:    make(map[string]map[string]string),
 	}
 }
 
@@ -1555,6 +1560,9 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 			idx.PushConsent[runKey] = c.consent
 		}
 	}
+	// The walk is newest first. Any older run record disqualifies a
+	// kindless chore association from opening provenance.
+	delete(w.legacyChoreOpens, runKey)
 	if c.chore != "" && c.project != "" {
 		event := ChoreEvent{Key: c.chore, Revision: c.revision}
 		switch c.kind {
@@ -1566,6 +1574,8 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 			if _, ok := idx.ChoreOpens[runKey]; !ok {
 				idx.ChoreOpens[runKey] = event
 			}
+		case "":
+			w.legacyChoreOpens[runKey] = event
 		}
 	}
 }
@@ -1594,6 +1604,18 @@ func (w *journalWalk) foldTurns(c *journalCommit) {
 			w.idx.AdvanceTime[k] = c.when
 		}
 	}
+}
+
+// finish lets a legacy chore open stand only where no typed open was
+// seen.
+func (w *journalWalk) finish() *JournalIndex {
+	idx := w.idx
+	for key, event := range w.legacyChoreOpens {
+		if _, typed := idx.ChoreOpens[key]; !typed {
+			idx.ChoreOpens[key] = event
+		}
+	}
+	return idx
 }
 
 // LastFileActivity returns the committer time of the most recent commit
