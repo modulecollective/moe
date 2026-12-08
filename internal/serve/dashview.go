@@ -53,9 +53,10 @@ type dashRowVM struct {
 	Project string
 	Run     string
 	// Note is the row's text left of its status line, escaped with lineage
-	// targets linkified (noteHTML): an ACTIVE row's dash.Row.Detail, another
-	// run row's note after its leading "workflow:state" word, an intent's
-	// title or a chore's criterion whole.
+	// targets linkified (noteHTML): an open run row's dash.Row.Detail (a
+	// Backlog row's title leads it), another run row's note after its
+	// leading "workflow:state" word, an intent's title or a chore's
+	// criterion whole.
 	Note template.HTML
 	// URL is where the row's slug links. Runs and intents go to
 	// /run/; a chore registration goes to /chore/. Shared row templates

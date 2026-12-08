@@ -167,3 +167,89 @@ func TestPlacementOrder(t *testing.T) {
 		}
 	}
 }
+
+// A Backlog row carries its brief's heading: as Title, after the stage in
+// the note and ahead of the marks, and leading the detail every web
+// surface draws.
+func TestBacklogRowCarriesTitle(t *testing.T) {
+	rows, err := BuildRows(placementInputs(func(in *Inputs, key string) {
+		in.Runs[0].Workspace = "ws"
+		in.PendingInput[key] = true
+		in.TitleByRun = map[string]string{key: "T"}
+	}))
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows = %+v, %v", rows, err)
+	}
+	r := rows[0]
+	if r.Bucket != BucketBacklog || r.Title != "T" || r.Note != "sdlc:design · T · input @ws" || r.Detail != "T @ws" {
+		t.Fatalf("backlog row = %+v", r)
+	}
+}
+
+// A pushed Backlog row keeps its PR number in the detail, after the title.
+func TestPushedBacklogRowTitleLeadsDetail(t *testing.T) {
+	rows, err := BuildRows(placementInputs(func(in *Inputs, key string) {
+		in.Runs[0].Status = run.StatusPushed
+		in.Index.PRURL = map[string]string{key: "https://github.com/o/r/pull/12"}
+		in.TitleByRun = map[string]string{key: "T"}
+	}))
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows = %+v, %v", rows, err)
+	}
+	r := rows[0]
+	if r.Bucket != BucketBacklog || r.Title != "T" || r.Detail != "T · #12" || r.Note != "sdlc:awaiting merge: #12 · T" {
+		t.Fatalf("pushed backlog row = %+v", r)
+	}
+}
+
+// Spawn lineage joins after the title in the detail.
+func TestBacklogTitleBeforeLineage(t *testing.T) {
+	in := placementInputs(func(in *Inputs, key string) {
+		in.TitleByRun = map[string]string{key: "T"}
+	})
+	child := &run.Metadata{ID: "c", Project: "p", Workflow: "sdlc", Status: run.StatusInProgress}
+	in.Runs = append(in.Runs, child)
+	in.NextByRun["p/c"] = NextDecision{Stage: "design"}
+	in.Index.SpawnedBy["p/c"] = "p/r"
+	rows, err := BuildRows(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.Run == "r" && r.Detail != "T · spawned → p/c" {
+			t.Fatalf("spawner row = %+v", r)
+		}
+		if r.Run == "c" && (r.Title != "" || r.Detail != "") {
+			t.Fatalf("untitled child row = %+v", r)
+		}
+	}
+}
+
+// Only the Backlog wears a title: the same run on the docket, owned, or
+// asking keeps its note and detail exactly, even with a title supplied.
+func TestTopRowsCarryNoTitle(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(in *Inputs, key string)
+		note   string
+	}{
+		{"docketed", func(in *Inputs, key string) { in.Docket = []string{key} }, "sdlc:design @ws"},
+		{"owned", func(in *Inputs, key string) { in.Owned[key] = true }, "sdlc:design @ws"},
+		{"asking", func(in *Inputs, key string) { in.AwaitingAnswer[key] = true }, "sdlc:design · ask? @ws"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := BuildRows(placementInputs(func(in *Inputs, key string) {
+				in.Runs[0].Workspace = "ws"
+				in.TitleByRun = map[string]string{key: "T"}
+				tc.mutate(in, key)
+			}))
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("rows = %+v, %v", rows, err)
+			}
+			r := rows[0]
+			if r.Bucket != BucketActiveRuns || r.Title != "" || r.Note != tc.note || r.Detail != "@ws" {
+				t.Fatalf("top row = %+v", r)
+			}
+		})
+	}
+}

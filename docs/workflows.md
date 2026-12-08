@@ -393,8 +393,10 @@ running, or that is waiting on your answer, sits at the top with a dash for a
 position. Every other open run is in the Backlog, whatever its workflow, its
 stage or who opened it: a chore's run, a stopped run past design and a pushed
 run awaiting merge included. Input you queued that the run has not read yet
-does not lift it. Backlog rows read **Parked**. Running a stage, asking you a
-question or putting the run on the docket takes it out.
+does not lift it. Backlog rows read **Parked** and show the first heading of
+the run's first-stage canvas (an sdlc run's brief) after the stage, and search
+matches it. Running a stage, asking you a question or putting the run on the
+docket takes it out.
 
 `moe sdlc edit` rewrites the brief in `$EDITOR`, and the web run page's
 **Edit** opens the same writer, while the run is unstarted. To sharpen a

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -199,6 +200,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 			docketRefs = append(docketRefs, e.Key())
 		}
 	}
+	titleByRun := backlogTitles(root, open, docketRefs, owned, awaitingAnswer)
 
 	rows, err := dash.BuildRows(dash.Inputs{
 		Now:              now,
@@ -216,6 +218,7 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		AwaitingAnswer:   awaitingAnswer,
 		PendingInput:     pendingInput,
 		PRCIByRun:        prCIByRun(root, idx, now),
+		TitleByRun:       titleByRun,
 	})
 	if err != nil {
 		return DashSnapshot{}, err
@@ -247,6 +250,48 @@ func GatherDashSnapshot(root string, now time.Time, filter DashFilter) (DashSnap
 		Observations:   observations,
 		Runs:           runsByKey(mds),
 	}, nil
+}
+
+// backlogTitles reads the brief of every open run that dash.Place puts in
+// the Backlog: the first `# ` heading of the canvas for its workflow's
+// first stage, keyed "<project>/<slug>". Candidates are chosen with the
+// same three facts BuildRows places by, so the runs read here are the
+// Backlog rows and nothing else. A run whose workflow does not resolve or
+// has no stages, or whose canvas is missing or has no heading, has no
+// entry; nothing here fails the board.
+func backlogTitles(root string, open []*run.Metadata, docketRefs []string, owned, awaitingAnswer map[string]bool) map[string]string {
+	onDocket := make(map[string]bool, len(docketRefs))
+	for _, ref := range docketRefs {
+		onDocket[ref] = true
+	}
+	titles := map[string]string{}
+	for _, md := range open {
+		// Intents and old ideas never become open board rows (see the
+		// next-stage loop in GatherDashSnapshot).
+		if md.Workflow == dash.IdeaWorkflow || md.Workflow == dash.IntentWorkflow {
+			continue
+		}
+		key := md.Project + "/" + md.ID
+		rank := 0
+		if onDocket[key] {
+			rank = 1
+		}
+		if dash.Place(rank, owned[key], awaitingAnswer[key]) != dash.BucketBacklog {
+			continue
+		}
+		wf, err := LookupWorkflow(md.Workflow)
+		if err != nil {
+			continue
+		}
+		stages := wf.Stages()
+		if len(stages) == 0 {
+			continue
+		}
+		if title := canvasHeading(filepath.Join(root, run.ContentPath(md.Project, md.ID, stages[0]))); title != "" {
+			titles[key] = title
+		}
+	}
+	return titles
 }
 
 // sessionBranchTips maps every session branch to its tip's committer

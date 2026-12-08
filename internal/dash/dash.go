@@ -152,12 +152,16 @@ type Row struct {
 	// BuildRows appends them to Note; the web renders them as pills.
 	AwaitingAnswer, PendingInput, Unfinished bool
 	// Detail is the rest of an open run row's note once the workflow,
-	// stage, running marker and those three marks are taken out: a PR
-	// number, a close? hint, the @workspace label, spawn lineage. Empty on
-	// completed, intent and chore rows.
+	// stage, running marker and those three marks are taken out: the
+	// title, a PR number, a close? hint, the @workspace label, spawn
+	// lineage. Empty on completed, intent and chore rows.
 	// Note stays the terminal's whole line; Detail is for surfaces that
 	// show the rest as separate fields.
 	Detail string
+	// Title is a Backlog row's brief: the first heading of the run's
+	// first-stage canvas (Inputs.TitleByRun). Empty on every other row,
+	// and on a Backlog row whose canvas has no heading.
+	Title string
 }
 
 // NextDecision is the per-run "what's next" decision the caller
@@ -226,6 +230,11 @@ type Inputs struct {
 	// green, unknown or unobserved. The caller reads serve's status file
 	// and keeps only states for the run's recorded PR.
 	PRCIByRun map[string]string
+	// TitleByRun is the first heading of a run's first-stage canvas, keyed
+	// "<project>/<slug>". The caller reads it only for runs Place puts in
+	// the Backlog (dash stays off-disk); BuildRows gives it to those rows
+	// alone.
+	TitleByRun map[string]string
 }
 
 const PRCIWaitingForInput = "waiting for operator input"
@@ -295,6 +304,22 @@ func BuildRows(in Inputs) ([]Row, error) {
 			docketRank = rank[runKey]
 			b = Place(docketRank, in.Owned[runKey], in.AwaitingAnswer[runKey])
 		}
+		// A Backlog row says what the run is for: its brief's heading reads
+		// after classify's note (the stage, a PR number or close? hint, the
+		// running marker) and before the marks, and it leads the detail. A
+		// row with no title keeps its note and detail as they were.
+		var title string
+		if b == BucketBacklog {
+			title = in.TitleByRun[runKey]
+		}
+		if title != "" {
+			note = note + " · " + title
+			if detail == "" {
+				detail = title
+			} else {
+				detail = title + " · " + detail
+			}
+		}
 		// An unanswered question is an action hint like `· close?`, so it
 		// reads in the same slot — after the stage, before the workspace
 		// label, which is a location rather than a thing to do. Pending
@@ -345,6 +370,7 @@ func BuildRows(in Inputs) ([]Row, error) {
 			PendingInput:   pending,
 			Unfinished:     unfinished,
 			Detail:         detail,
+			Title:          title,
 			When:           last,
 			Bucket:         b,
 			DocketRank:     docketRank,

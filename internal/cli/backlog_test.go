@@ -499,3 +499,94 @@ func pastDesign(t *testing.T, root, projectID, slug string, when time.Time) {
 		}
 	})
 }
+
+// backlogTitles reads the brief heading of a run Place puts in the Backlog
+// and of no other: a docketed, owned or asking run is skipped although its
+// canvas has a heading, and a parked run with no heading or no canvas has
+// no entry.
+func TestBacklogTitlesReadOnlyTheBacklog(t *testing.T) {
+	root := captureRoot(t)
+	for _, slug := range []string{"parked", "docketed", "owned", "asking"} {
+		parkedRun(t, root, "tele", slug, "# Brief of "+slug+"\n\nBody.\n")
+	}
+	parkedRun(t, root, "tele", "headless", "No heading here.\n")
+	parkedRun(t, root, "tele", "gone", "# Gone\n")
+	if err := os.Remove(filepath.Join(root, run.ContentPath("tele", "gone", "design"))); err != nil {
+		t.Fatal(err)
+	}
+	mds, err := run.Scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := backlogTitles(root, mds, []string{"tele/docketed"},
+		map[string]bool{"tele/owned": true}, map[string]bool{"tele/asking": true})
+	want := map[string]string{"tele/parked": "Brief of parked"}
+	if len(got) != len(want) || got["tele/parked"] != want["tele/parked"] {
+		t.Fatalf("backlogTitles = %v, want %v", got, want)
+	}
+}
+
+// The gathered board gives the title to its Backlog rows only, and
+// `run list --backlog` prints it after the stage.
+func TestBacklogRowsShowTheBriefHeading(t *testing.T) {
+	root, want := placementBoard(t)
+	for _, r := range gatherBoard(t, root, DashFilter{}).Rows {
+		key := r.Project + "/" + r.Run
+		w, ok := want[key]
+		if !ok || !strings.HasPrefix(key, "tele/") {
+			continue
+		}
+		switch {
+		case w.Bucket != dash.BucketBacklog && r.Title != "":
+			t.Errorf("top row %s carries title %q (note %q)", key, r.Title, r.Note)
+		case key == "tele/parked" && (r.Title != "parked" || r.Detail != "parked"):
+			t.Errorf("parked row = title %q detail %q", r.Title, r.Detail)
+		case key == "tele/unread" && r.Note != "sdlc:design · unread · input":
+			t.Errorf("unread row note = %q", r.Note)
+		}
+	}
+	var parked string
+	for _, line := range listLines(runList(t, "--backlog")) {
+		if strings.Contains(line, "\ttele/parked\t") {
+			parked = line
+		}
+	}
+	if !strings.HasSuffix(parked, "\tsdlc:design · parked") {
+		t.Fatalf("run list --backlog line for tele/parked = %q", parked)
+	}
+	if top := runList(t); !strings.Contains(top, "\ttele/dock-unstarted\tsdlc\tsdlc:design\n") {
+		t.Fatalf("docketed row changed:\n%s", top)
+	}
+}
+
+// The Board's Backlog row shows the title, escaped, in its note, and
+// search finds the parked run by a word only its title holds.
+func TestBoardAndSearchShowTheBriefHeading(t *testing.T) {
+	root := captureRoot(t)
+	parkedRun(t, root, "tele", "plain-slug", "# Teach the <b>zebrafish</b> parser\n\nBody.\n")
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) string {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, httptest.NewRequest("GET", path, nil))
+		if rr.Code != 200 {
+			t.Fatalf("GET %s: %d", path, rr.Code)
+		}
+		return rr.Body.String()
+	}
+	_, backlog, ok := strings.Cut(get("/"), `<section id="backlog"`)
+	backlog, _, _ = strings.Cut(backlog, "</section>")
+	_, row, _ := strings.Cut(backlog, `href="/run/tele/plain-slug"`)
+	row, _, _ = strings.Cut(row, "</li>")
+	const escaped = "Teach the &lt;b&gt;zebrafish&lt;/b&gt; parser"
+	if !ok || !strings.Contains(row, `<span class="note">`+escaped+`</span>`) || strings.Contains(row, "<b>") {
+		t.Fatalf("Backlog row lacks its escaped title:\n%s", row)
+	}
+	search := get("/search?q=zebrafish")
+	if !strings.Contains(search, `href="/run/tele/plain-slug"`) || strings.Contains(search, "<b>zebrafish") {
+		t.Fatalf("search for a title word misses the run:\n%s", search)
+	}
+}
