@@ -38,38 +38,44 @@ func openPRHold(sc *boardScan, md *run.Metadata) string {
 // or "" if it clears. An open owned PR in the project comes first: it is
 // the project's, whatever this run's state.
 func kickFloorHold(root, key string, sc *boardScan) string {
+	reason, _ := kickFloor(root, key, sc)
+	return reason
+}
+
+// kickFloor also identifies a quota hold for the Board.
+func kickFloor(root, key string, sc *boardScan) (reason string, quota bool) {
 	md := sc.byKey[key]
 	if md == nil || md.Status != run.StatusInProgress {
-		return "has already settled — skipping"
+		return "has already settled — skipping", false
 	}
 	if hold := openPRHold(sc, md); hold != "" {
-		return hold
+		return hold, false
 	}
 	if settled, turnClosed := rootDesignSettled(root, md, sc.idx); !settled && !unsettledAdmission(sc, md) {
 		return "is waiting at its first stage with " + designHeldReason(turnClosed) +
-			" — the operator holds the trigger"
+			" — the operator holds the trigger", false
 	}
 	if hold := gateParkHold(sc, md); hold != "" {
-		return hold
+		return hold, false
 	}
 	if hold := quotaWaitHold(sc, md); hold != "" {
-		return hold
+		return hold, true
 	}
 	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[key]); why != "" {
-		return "is held — " + why
+		return "is held — " + why, false
 	}
 	if stage := openSessionStage(root, md); stage != "" {
-		return "has a live session at " + stage + " — skipping"
+		return "has a live session at " + stage + " — skipping", false
 	}
 	// A settled session has no branch, but its invocation may still be at
 	// the prompt.
 	if hold := runOwnerHold(sc.root, md); hold != "" {
-		return hold
+		return hold, false
 	}
 	if hold := controlHoldPhrase(root, md); hold != "" {
-		return hold
+		return hold, false
 	}
-	return reviewLoopHold(root, md)
+	return reviewLoopHold(root, md), false
 }
 
 // pendingInputOnRun reports whether the run carries operator prose no turn

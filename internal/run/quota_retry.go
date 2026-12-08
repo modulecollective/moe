@@ -39,6 +39,16 @@ type QuotaRetry struct {
 	Resolves map[string]string `json:"resolves,omitempty"`
 }
 
+// ActiveQuotaRetry returns a run's outstanding retry while its deadline is
+// still in the future. A due retry is eligible for recheck.
+func (idx *JournalIndex) ActiveQuotaRetry(project, slug string, now time.Time) (QuotaRetry, bool) {
+	r := idx.QuotaRetries[project+"/"+slug]
+	if !r.NotBefore.After(now) {
+		return QuotaRetry{}, false
+	}
+	return r, true
+}
+
 // Fingerprint identifies a projected event's scheduling evidence, independent
 // of which older obligations it replaced. Projected times have passed JSON
 // decoding, so they are representable by the encoder too.

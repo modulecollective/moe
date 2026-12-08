@@ -2,6 +2,7 @@ package serve
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -26,6 +27,8 @@ type DocketEntryView struct {
 	Ref    string
 	State  string
 	Reason string
+	// ShowQuotaWait allows the row's recorded retry to describe a held head.
+	ShowQuotaWait bool
 }
 
 // DocketOp is one web post against the docket. Action is add, rm or move.
@@ -57,7 +60,8 @@ type docketEntryVM struct {
 	URL string
 	// Row is the board row the entry stands in for, so its status,
 	// question and stage still show; nil when the board has none.
-	Row *dashRowVM
+	Row         *dashRowVM
+	QueueDetail string
 }
 
 // docketNotices are the fixed outcomes a post redirects back with.
@@ -113,12 +117,16 @@ func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row) []dash.R
 			// row stands in for an entry.
 			out = append(out, r)
 		case r.Bucket == dash.BucketActiveRuns:
-			row := newDashRowVM(now, r)
 			if i, ok := at[key]; ok && r.DocketRank > 0 {
-				vm.Entries[i].Row = &row
+				e := &vm.Entries[i]
+				if !e.ShowQuotaWait {
+					r.QuotaWait = dash.QuotaWait{}
+				}
+				row := newDashRowVM(now, r)
+				e.Row = &row
 				continue
 			}
-			vm.Others = append(vm.Others, row)
+			vm.Others = append(vm.Others, newDashRowVM(now, r))
 		case r.Bucket == dash.BucketCompletedRuns && hasEntry(at, key):
 			row := newDashRowVM(now, r)
 			vm.Entries[at[key]].Row = &row
@@ -132,8 +140,16 @@ func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row) []dash.R
 // showStates puts each entry's docket state in its row's status where the
 // run has none of its own, giving an entry with no board row one of its own.
 func (vm *docketSectionVM) showStates() {
+	var head *docketEntryVM
+	queued := 0
 	for i := range vm.Entries {
 		e := &vm.Entries[i]
+		if e.State != "leaving" && head == nil {
+			head = e
+		}
+		if e.State == "queued" {
+			queued++
+		}
 		if e.State == "riding" {
 			continue
 		}
@@ -144,6 +160,13 @@ func (vm *docketSectionVM) showStates() {
 			continue
 		}
 		e.Row.Parts.Status = docketStatus(e.DocketEntryView)
+	}
+	if queued > 0 && head != nil && head.Row != nil && head.Row.Parts.Status.Label == wordWaitingForQuota {
+		if queued == 1 {
+			head.QueueDetail = "First on the docket · 1 run queued behind it"
+		} else {
+			head.QueueDetail = fmt.Sprintf("First on the docket · %d runs queued behind it", queued)
+		}
 	}
 }
 

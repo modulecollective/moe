@@ -133,12 +133,14 @@ func serveRunStatuses(root, projectID string) (map[string]serve.RunRowStatus, er
 		}
 	}
 	for key, o := range observeRuns(root, live, now, progress, idx, nil) {
+		_, quotaWaiting := idx.ActiveQuotaRetry(o.Project, o.Run, now)
 		out[key] = serve.RunRowStatus{
 			Status:          o.Status,
 			Summary:         o.Summary(now),
 			StageBlocked:    o.StageBlocked(),
 			Driver:          o.Driver(),
 			ControlRevision: o.Control.Revision,
+			QuotaWaiting:    quotaWaiting,
 		}
 	}
 	return out, nil

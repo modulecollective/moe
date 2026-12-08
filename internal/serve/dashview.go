@@ -99,6 +99,7 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 	if r.Bucket == dash.BucketBacklog && (st.Label == "" || st.Label == wordStopped) {
 		st = statusVM{Label: wordParked, Dot: statusDot[wordParked], Title: st.Title}
 	}
+	st = quotaWaitStatus(now, r, st)
 	if st.Dot == "" {
 		st.Dot = "dot-idle"
 	}
@@ -149,6 +150,30 @@ func statusParts(now time.Time, r dash.Row, st statusVM) statusPartsVM {
 	st.Title = strings.Join(kept, " · ")
 	p.Status = st
 	return p
+}
+
+const wordWaitingForQuota = "Waiting for quota"
+
+func quotaWaitStatus(now time.Time, r dash.Row, st statusVM) statusVM {
+	wait := r.QuotaWait
+	if !wait.NotBefore.After(now) || r.StageBlocked || r.Unfinished || r.RunningDoc != "" {
+		return st
+	}
+	switch st.Label {
+	case "", wordStopped, wordParked, "Pushed":
+	default:
+		return st
+	}
+	detail := "Earliest retry " + wait.NotBefore.Local().Format("Jan 2, 15:04:05 MST")
+	if target := strings.TrimSpace(sentence(wait.Backend) + " " + wait.Stage); target != "" {
+		detail = target + " · " + detail
+	}
+	if r.Bucket == dash.BucketBacklog {
+		st.Label, st.Dot = wordParked, statusDot[wordParked]
+		st.Detail = wordWaitingForQuota + " · " + detail
+		return st
+	}
+	return statusVM{Label: wordWaitingForQuota, Detail: detail}
 }
 
 // completedVM is one COMPLETED section: the rows that fit the requested

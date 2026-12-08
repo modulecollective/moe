@@ -240,7 +240,8 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 // boardSample is what the sampler digests: every input a live region shows.
 // HEAD carries journal motion (opens, closes, tags, answers, completed runs,
-// chore edits); the run-status map carries the control overlay; the serve
+// chore edits); the run-status map carries the control overlay and the set
+// of pending quota waits changes when a retry is due; the serve
 // panel carries cluster, pause, host and ride state; then the agent default,
 // the open-question count and the box clock's minute. A region whose content
 // changes without one of these changing is a missing input.
@@ -249,6 +250,7 @@ func (s *server) boardSample() []byte {
 	type sample struct {
 		Head     string
 		Statuses map[string]RunRowStatus
+		Quota    map[string]bool
 		Panel    servePanelVM
 		Agent    agentVM
 		Inputs   int
@@ -258,6 +260,14 @@ func (s *server) boardSample() []byte {
 	v.Head, _ = git.HEAD(s.opts.Root)
 	if s.opts.RunStatuses != nil {
 		v.Statuses, _ = s.opts.RunStatuses("")
+		for key, status := range v.Statuses {
+			if status.QuotaWaiting {
+				if v.Quota == nil {
+					v.Quota = make(map[string]bool)
+				}
+				v.Quota[key] = true
+			}
+		}
 	}
 	v.Panel = s.activity.panel(now.UTC())
 	v.Agent = defaultAgentView(s.opts.Root)

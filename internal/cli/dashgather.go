@@ -209,6 +209,12 @@ func gatherDashSnapshot(root string, now time.Time, filter dashFilter) (dashSnap
 	})
 
 	observations := observeRows(root, rows, mds, now, progressByRun, idx, owners)
+	for i := range rows {
+		r := &rows[i]
+		if r.Bucket == dash.BucketActiveRuns || r.Bucket == dash.BucketBacklog {
+			r.QuotaWait = gatherQuotaWait(idx, r.Project, r.Run, now)
+		}
+	}
 
 	projectCount, err := dash.CountProjects(root)
 	if err != nil {
@@ -233,6 +239,21 @@ func gatherDashSnapshot(root string, now time.Time, filter dashFilter) (dashSnap
 		Observations:   observations,
 		Runs:           runsByKey(mds),
 	}, nil
+}
+
+func gatherQuotaWait(idx *run.JournalIndex, project, slug string, now time.Time) dash.QuotaWait {
+	retry, ok := idx.ActiveQuotaRetry(project, slug, now)
+	if !ok {
+		return dash.QuotaWait{}
+	}
+	wait := dash.QuotaWait{NotBefore: retry.NotBefore}
+	for _, target := range retry.Targets {
+		if target.Project == project && target.Run == slug {
+			wait.Backend, wait.Stage = target.Backend, target.Stage
+			break
+		}
+	}
+	return wait
 }
 
 // backlogTitles reads the brief of every open run that dash.Place puts in

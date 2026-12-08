@@ -23,10 +23,15 @@ func readServeDocket(root string) (serve.DocketView, error) {
 	if !ok {
 		return serve.DocketView{}, errors.New("could not read the board")
 	}
-	v := docketViewOf(doc, walkDocket(sc, doc.Entries, nil))
-	out := serve.DocketView{Hash: v.Hash}
-	for _, e := range v.Entries {
-		out.Entries = append(out.Entries, serve.DocketEntryView{Ref: e.Ref, State: e.State, Reason: e.Reason})
+	w := walkDocket(sc, doc.Entries, nil)
+	out := serve.DocketView{Hash: doc.Hash}
+	for _, it := range w.Items {
+		out.Entries = append(out.Entries, serve.DocketEntryView{
+			Ref: it.Entry.Key(), State: it.State, Reason: it.Reason,
+			// For pushed runs the journal's pre-claim retry is the evidence
+			// available to the Board, which walks without live PR checks.
+			ShowQuotaWait: it.State == docketHeld && (it.QuotaHeld || it.Repair),
+		})
 	}
 	return out, nil
 }

@@ -130,6 +130,7 @@ type Row struct {
 	Control string
 	// StageBlocked is supplied by workflow observation, after live suppression.
 	StageBlocked bool
+	QuotaWait    QuotaWait
 	// Driver, LiveStage and Stopped are supplied by the same observation:
 	// who runs the live turn ("operator" or "serve"), the stage its owner
 	// reports running, and that an in-progress run has no live owner.
@@ -151,6 +152,12 @@ type Row struct {
 	// first-stage canvas (Inputs.TitleByRun). Empty on every other row,
 	// and on a Backlog row whose canvas has no heading.
 	Title string
+}
+
+// QuotaWait describes a deferred ride from its journal retry record.
+type QuotaWait struct {
+	NotBefore      time.Time
+	Backend, Stage string
 }
 
 // NextDecision is the per-run "what's next" decision the caller

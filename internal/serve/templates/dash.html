@@ -40,6 +40,7 @@
       <div class="docket-main">
         <a class="slug" href="{{.URL}}">{{.Ref}}</a>
         {{with .Row}}{{template "rowbody" .}}{{end}}
+        {{with .QueueDetail}}<span class="note">{{.}}</span>{{end}}
       </div>
       <span class="docket-actions">
         <form method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="rm"><input type="hidden" name="ref" value="{{.Ref}}"><button class="docket-x" type="submit" title="{{tip "undocket"}}" aria-label="Undocket {{.Ref}}">×</button></form>

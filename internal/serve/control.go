@@ -29,6 +29,7 @@ type RunRowStatus struct {
 	StageBlocked    bool   `json:"stage_blocked"`
 	Driver          string `json:"driver,omitempty"`
 	ControlRevision int    `json:"control_revision,omitempty"` // Invalidates live forms when their revision changes.
+	QuotaWaiting    bool   `json:"-"`                          // Drives Board refresh when a retry becomes due.
 }
 
 // RunControlView is one run's status block.

@@ -520,11 +520,9 @@ func (s *server) buildRunVM(projectID, slug string) (runVM, error) {
 	}
 	if c := vm.RunStatus.Control; c != nil {
 		row.Driver, row.LiveStage, row.Stopped = c.Driver, c.LiveStage, c.Stopped
+		row.StageBlocked = row.StageBlocked || c.StageBlocked
 	}
 	vm.Parts = runParts(now, row, vm.Status, md.Workflow)
-	if c := vm.RunStatus.Control; c != nil && c.StageBlocked {
-		vm.Parts.Blocked = true
-	}
 	if md.Workflow == dash.IntentWorkflow {
 		vm.Work = s.intentWork(now, projectID+"/"+slug)
 	}

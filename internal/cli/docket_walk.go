@@ -40,6 +40,7 @@ type docketItem struct {
 	// follow up.
 	Repair          bool
 	RepairExhausted bool
+	QuotaHeld       bool
 }
 
 // docketWalk is one walk's account: every entry and the pick, if any.
@@ -106,48 +107,48 @@ func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) dock
 			continue
 		}
 		md := sc.byKey[e.Key()]
-		it.Repair = md.Status == run.StatusPushed
 		if head != "" {
 			it.State, it.Reason = docketQueued, "waits behind "+head
 		} else {
 			head = e.Key()
-			it.State, it.Reason, it.RepairExhausted = docketEntryFloor(sc, md, prs)
+			it = docketEntryFloor(sc, md, prs)
 			if it.State == docketNext {
 				w.Pick = len(w.Items)
 			}
 		}
+		it.Entry, it.Repair = e, md.Status == run.StatusPushed
 		w.Items = append(w.Items, it)
 	}
 	return w
 }
 
 // docketEntryFloor asks the floor about the head: next when it clears.
-func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) (state, reason string, exhausted bool) {
+func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) docketItem {
 	key := md.Project + "/" + md.ID
 	switch {
 	case md.Status == run.StatusPushed:
 		p, ok := repairEvidence(prs, key)
 		if !ok {
-			return docketHeld, "is pushed; awaits merge", false
+			return docketItem{State: docketHeld, Reason: "is pushed; awaits merge"}
 		}
 		if decision := ciRepairEligibility(sc, p, ""); decision.hold != "" {
 			if decision.noWork {
 				if p.MergeHold != "" {
-					return docketHeld, "is pushed; " + p.PR + " is not merged: " + p.MergeHold, false
+					return docketItem{State: docketHeld, Reason: "is pushed; " + p.PR + " is not merged: " + p.MergeHold}
 				}
-				return docketHeld, "is pushed; awaits merge of " + p.PR, false
+				return docketItem{State: docketHeld, Reason: "is pushed; awaits merge of " + p.PR}
 			}
-			return docketHeld, "is pushed; " + decision.hold, decision.exhausted
+			return docketItem{State: docketHeld, Reason: "is pushed; " + decision.hold, RepairExhausted: decision.exhausted}
 		}
-		return docketNext, "", false
+		return docketItem{State: docketNext}
 	}
 	if openSessionStage(sc.root, md) != "" || runOwnerHold(sc.root, md) != "" {
-		return docketRiding, "a stage is running", false
+		return docketItem{State: docketRiding, Reason: "a stage is running"}
 	}
-	if hold := kickFloorHold(sc.root, key, sc); hold != "" {
-		return docketHeld, hold, false
+	if hold, quota := kickFloor(sc.root, key, sc); hold != "" {
+		return docketItem{State: docketHeld, Reason: hold, QuotaHeld: quota}
 	}
-	return docketNext, "", false
+	return docketItem{State: docketNext}
 }
 
 // docketLeaves says why an entry has left the docket, or "" while it
@@ -215,8 +216,8 @@ func gateParkHold(sc *boardScan, md *run.Metadata) string {
 // quotaWaitHold holds a run a quota deferral names until the deferral's
 // retry time. Other entries are not held by it.
 func quotaWaitHold(sc *boardScan, md *run.Metadata) string {
-	r, ok := sc.idx.QuotaRetries[md.Project+"/"+md.ID]
-	if !ok || !r.NotBefore.After(time.Now()) {
+	r, ok := sc.idx.ActiveQuotaRetry(md.Project, md.ID, time.Now())
+	if !ok {
 		return ""
 	}
 	return "is deferred for quota until " + r.NotBefore.Local().Format("2006-01-02 15:04:05 MST")

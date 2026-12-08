@@ -430,6 +430,14 @@ git -C "$MOE_TEST_REPAIR_CLONE" commit --allow-empty -m 'repair edits'
 				if code != exitQuotaDeferred || len(attempts) != 0 || idx.QuotaRetries["moe/fix-ci"].NotBefore.IsZero() {
 					t.Fatalf("pre-claim quota: exit %d, claims %+v, retries %+v", code, attempts, idx.QuotaRetries)
 				}
+				h := serveQuotaWaitTestHandler(t, f.root)
+				row := quotaDocketRow(quotaPage(t, h, "/"), "moe/fix-ci")
+				status := quotaStatusLine(quotaPage(t, h, "/run/moe/fix-ci"))
+				for _, text := range []string{row, status} {
+					quotaContains(t, text, `>Waiting for quota</span>`, "Claude build · Earliest retry", "sdlc:awaiting merge", "#1")
+					quotaOmits(t, text, "Needs you", "stuck")
+				}
+				t.Log("GET / and GET /run/moe/fix-ci after the real pre-claim deferral: Waiting for quota, Claude build · Earliest retry, PR #1, zero claims.")
 				return
 			}
 			wantCode := 0

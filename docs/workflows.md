@@ -575,20 +575,23 @@ unsupported workflows. Errors include line numbers.
 On the web, the Board's Docket section leads the page and shows each run at
 the top once, as the [Backlog](#backlog) rule places it. Runs not on the docket
 that are running or waiting on your answer come first, a dash in place of a
-position. Each entry follows on one line with its board row's stage and age.
-Its status is the run's own word when it has one. Otherwise the first entry
-reads **Next** when the next ride starts it, or **Needs you** with `stuck` when
-it cannot move (the reason shows on hover), and every entry below it reads
-**Queued**. A docketed parked or pushed run shows only on its entry. The Board
-has no Active section; a project page keeps its own. Finished runs sit under
+position. Each entry shows its board row's stage and age. Its status is the
+run's own word when it has one. Otherwise the head reads **Next** when it can
+start on the next ride or **Needs you** with `stuck` when it cannot move (the
+reason shows on hover). A head deferred for provider quota reads **Waiting
+for quota**, with the recorded backend and stage, the earliest recheck in the
+server's local time zone, and how many runs are queued behind it. The run page
+also shows the retry, and the Backlog shows it beside **Parked**. Idle entries
+behind the head read **Queued**. A docketed parked or pushed run shows only on
+its entry. A project page has its own Active section. Finished runs sit under
 **Closed**. With JavaScript, drag an entry to reorder it, and drag an
-undocketed or Backlog run onto the entries to docket it where you drop it;
-releasing it over the undocketed rows adds nothing. An entry's **×** takes it
-off. Each run page carries a **Docket** button, turning to **Undocket** once it
-is on, which works without JavaScript and wherever dragging does not.
-`moe docket edit` does the rest. The [MoE conversation](#moe-conversation) can
-list, add and remove entries; editing the whole file and riding stay with you
-and the clock.
+undocketed or Backlog run onto the entries to docket it where you drop it.
+Releasing it over the undocketed rows adds nothing. An entry's **×** takes it
+off. Each run page carries a **Docket** button, turning to
+**Undocket** once it is on, which works without JavaScript and wherever
+dragging does not. `moe docket edit` does the rest. The
+[MoE conversation](#moe-conversation) can list, add and remove entries;
+editing the whole file and riding stay with you and the clock.
 
 ### The walk
 
