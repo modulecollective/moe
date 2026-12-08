@@ -9,11 +9,7 @@
     {{template "hub_settings" .}}
   </div>
 </header>
-{{template "rowsection" (dict "ID" "intents" "Title" "Intents" "Rows" .Intents "Empty" "No intents" "Action" (dict "Href" (printf "/intent/new?project=%s" .Project) "Label" "New intent" "Title" "Park an intent for this project: a direction it is heading."))}}
-{{template "rowsection" (dict "ID" "chores" "Title" "Chores" "Rows" .Chores "Empty" "No chores" "Action" (dict "Href" (printf "/projects/%s/chores/new" .Project) "Label" "New chore" "Title" "Add a chore to this project."))}}
-{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
-{{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "Nothing waiting" "Action" (dict "Href" (printf "/run/new?project=%s" .Project) "Label" "New run" "Title" "Open a run for this project's backlog."))}}
-{{template "completedsection" .Completed}}
+{{template "hub_sections" .}}
 <section id="library">
   <div class="section-head"><h2>Library</h2></div>
   {{if or .HasKnowledge .TwinCount}}<ul class="rows">
@@ -27,11 +23,12 @@
 {{define "hub_status"}}<p class="status-line" id="hub-status" data-live>{{if .Live}}<span class="status"><span class="dot dot-live"></span><span class="status-label">Live</span></span> · {{end}}{{len .Active}} active · <a href="/usage?project={{.Project}}">Usage</a></p>{{end}}
 {{define "project_hub.html:live"}}{{with .Page}}{{template "hub_status" .}}
 {{template "hub_settings" .}}
-{{template "rowsection" (dict "ID" "intents" "Title" "Intents" "Rows" .Intents "Empty" "No intents" "Action" (dict "Href" (printf "/intent/new?project=%s" .Project) "Label" "New intent" "Title" "Park an intent for this project: a direction it is heading."))}}
+{{template "hub_sections" .}}{{end}}{{end}}
+{{define "hub_sections"}}{{template "rowsection" (dict "ID" "intents" "Title" "Intents" "Rows" .Intents "Empty" "No intents" "Action" (dict "Href" (printf "/intent/new?project=%s" .Project) "Label" "New intent" "Title" "Park an intent for this project: a direction it is heading."))}}
 {{template "rowsection" (dict "ID" "chores" "Title" "Chores" "Rows" .Chores "Empty" "No chores" "Action" (dict "Href" (printf "/projects/%s/chores/new" .Project) "Label" "New chore" "Title" "Add a chore to this project."))}}
 {{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}
 {{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "Nothing waiting" "Action" (dict "Href" (printf "/run/new?project=%s" .Project) "Label" "New run" "Title" "Open a run for this project's backlog."))}}
-{{template "completedsection" .Completed}}{{end}}{{end}}
+{{template "completedsection" .Completed}}{{end}}
 {{define "hub_settings"}}<div class="action-bar hub-settings" id="actions" data-live>{{range .Settings}}<div class="setting-inline" id="{{.ID}}">
   <span class="setting-name" id="{{.ID}}-name">{{.Name}}</span>{{template "segmented_form" .}}
 </div>{{end}}

@@ -14,8 +14,6 @@ package serve
 import (
 	"maps"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
@@ -135,12 +133,7 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	projectID := q.Get("project")
 	if projectID != "" {
-		if !project.ValidID(projectID) {
-			http.NotFound(w, r)
-			return
-		}
-		if _, err := os.Stat(filepath.Join(s.opts.Root, project.Dir(projectID))); err != nil {
-			http.NotFound(w, r)
+		if !s.requireProject(w, r, projectID) {
 			return
 		}
 	}
@@ -162,7 +155,7 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	meta := pageMeta{Title: "Usage", Current: "usage"}
 	if projectID != "" {
-		meta.Crumbs = []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: "Usage"}}
+		meta.Crumbs = projectCrumbs(projectID, crumb{Label: "Usage"})
 	}
 	s.renderPage(w, r, "usage.html", meta, s.newUsageVM(rep, projectID, since))
 }

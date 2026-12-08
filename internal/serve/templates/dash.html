@@ -11,6 +11,7 @@
   </div>
 </header>
 {{template "board_sections" .}}
+{{template "completedjs"}}
 {{if .Docket}}<script defer src="/static/docket.js"></script>{{end}}
 {{template "shell_close" $.Shell}}{{end}}
 {{define "board_status"}}<p class="status-line" id="board-status" data-live>{{.ProjectCount}} project{{if ne .ProjectCount 1}}s{{end}}, {{.ActiveProjects}} with active runs</p>{{end}}
@@ -18,14 +19,9 @@
 {{if or .Active (not .Docket)}}{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}{{end}}
 {{with .Docket}}{{template "docketsection" .}}{{end}}
 {{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "Nothing waiting")}}
-{{template "completedsection" .Completed}}
-{{template "completedjs"}}
-{{end}}
+{{template "completedsection" .Completed}}{{end}}
 {{define "dash.html:live"}}{{with .Page}}{{template "board_status" .}}
-{{if or .Active (not .Docket)}}{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}{{end}}
-{{with .Docket}}{{template "docketsection" .}}{{end}}
-{{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "Nothing waiting")}}
-{{template "completedsection" .Completed}}{{end}}{{end}}
+{{template "board_sections" .}}{{end}}{{end}}
 {{define "docketsection"}}<section id="docket" data-live>
   <div class="section-head"><h2>Docket{{if .Entries}}<span class="n">{{len .Entries}}</span>{{end}}</h2></div>
   {{with .Notice}}<p class="docket-notice" role="status">{{.}}</p>{{end}}

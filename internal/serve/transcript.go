@@ -376,8 +376,7 @@ func countLines(s string) int {
 }
 
 func transcriptMeta(vm transcriptVM) pageMeta {
-	return pageMeta{Title: sentence(vm.Stage) + " transcript", Current: "project:" + vm.Project, Crumbs: []crumb{
-		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
-		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, {Label: vm.Stage + " transcript"},
-	}}
+	return pageMeta{Title: sentence(vm.Stage) + " transcript", Current: "project:" + vm.Project, Crumbs: projectCrumbs(vm.Project,
+		crumb{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, crumb{Label: vm.Stage + " transcript"},
+	)}
 }

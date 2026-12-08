@@ -268,9 +268,7 @@ func (s *Server) handleRunPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "run page: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderPage(w, r, "run.html", pageMeta{Title: projectID + "/" + slug, Current: "project:" + projectID, Crumbs: []crumb{
-		{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: slug},
-	}}, vm)
+	s.renderPage(w, r, "run.html", pageMeta{Title: projectID + "/" + slug, Current: "project:" + projectID, Crumbs: projectCrumbs(projectID, crumb{Label: slug})}, vm)
 }
 
 const closeRunRoute = "POST /run/{project}/{slug}/close"
@@ -1071,8 +1069,7 @@ func (s *Server) renderCaptureEditError(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) renderCaptureEdit(w http.ResponseWriter, r *http.Request, vm editCaptureVM) {
-	s.renderPage(w, r, "edit_capture.html", pageMeta{Title: "Edit " + vm.Project + "/" + vm.Slug, Current: "project:" + vm.Project, Crumbs: []crumb{
-		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
-		{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, {Label: "Edit"},
-	}}, vm)
+	s.renderPage(w, r, "edit_capture.html", pageMeta{Title: "Edit " + vm.Project + "/" + vm.Slug, Current: "project:" + vm.Project, Crumbs: projectCrumbs(vm.Project,
+		crumb{Label: vm.Slug, Href: "/run/" + vm.Project + "/" + vm.Slug}, crumb{Label: "Edit"},
+	)}, vm)
 }

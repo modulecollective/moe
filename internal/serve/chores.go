@@ -111,9 +111,7 @@ func (s *Server) handleChorePage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	s.renderPage(w, r, "chore.html", pageMeta{Title: vm.Project + "/" + vm.Name, Current: "project:" + vm.Project, Crumbs: []crumb{
-		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project}, {Label: "Chores"}, {Label: vm.Name},
-	}}, vm)
+	s.renderPage(w, r, "chore.html", pageMeta{Title: vm.Project + "/" + vm.Name, Current: "project:" + vm.Project, Crumbs: projectCrumbs(vm.Project, crumb{Label: "Chores"}, crumb{Label: vm.Name})}, vm)
 }
 
 // gatherChoreVM looks the chore up through the GatherChore callback and
@@ -282,13 +280,10 @@ func (s *Server) handleChoreOpen(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderChoreForm(w http.ResponseWriter, r *http.Request, vm choreFormVM) {
-	meta := pageMeta{Title: "New chore", Current: "project:" + vm.Project, Crumbs: []crumb{
-		{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project}, {Label: "New chore"},
-	}}
+	meta := pageMeta{Title: "New chore", Current: "project:" + vm.Project, Crumbs: projectCrumbs(vm.Project, crumb{Label: "New chore"})}
 	if !vm.Create {
 		meta.Title = "Edit " + vm.Name
-		meta.Crumbs = []crumb{{Label: "Projects", Href: "/projects"}, {Label: vm.Project, Href: "/projects/" + vm.Project},
-			{Label: vm.Name, Href: "/chore/" + vm.Project + "/" + vm.Name}, {Label: "Edit"}}
+		meta.Crumbs = projectCrumbs(vm.Project, crumb{Label: vm.Name, Href: "/chore/" + vm.Project + "/" + vm.Name}, crumb{Label: "Edit"})
 	}
 	s.renderPage(w, r, "chore_form.html", meta, vm)
 }

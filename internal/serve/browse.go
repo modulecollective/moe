@@ -33,6 +33,26 @@ type crumb struct {
 	Href  string // empty for the current (non-link) crumb
 }
 
+// projectCrumbs is the trail into a project's pages: Projects, the project,
+// then more.
+func projectCrumbs(id string, more ...crumb) []crumb {
+	return append([]crumb{{Label: "Projects", Href: "/projects"}, {Label: id, Href: "/projects/" + id}}, more...)
+}
+
+// requireProject answers 404 and reports false unless projectID names a
+// registered project.
+func (s *Server) requireProject(w http.ResponseWriter, r *http.Request, projectID string) bool {
+	if !project.ValidID(projectID) {
+		http.NotFound(w, r)
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(s.opts.Root, project.Dir(projectID))); err != nil {
+		http.NotFound(w, r)
+		return false
+	}
+	return true
+}
+
 // docVM backs the generic rendered-doc page (lore entry, knowledge
 // topic, twin doc). One template, three callers.
 type docVM struct {
@@ -228,12 +248,7 @@ type hubVM struct {
 // and ?fragment=1 query params.
 func (s *Server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
-	if !project.ValidID(projectID) {
-		http.NotFound(w, r)
-		return
-	}
-	if _, err := os.Stat(filepath.Join(s.opts.Root, project.Dir(projectID))); err != nil {
-		http.NotFound(w, r)
+	if !s.requireProject(w, r, projectID) {
 		return
 	}
 
@@ -333,12 +348,7 @@ type topicItemVM struct {
 // orphan a topic.
 func (s *Server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
-	if !project.ValidID(projectID) {
-		http.NotFound(w, r)
-		return
-	}
-	if _, err := os.Stat(filepath.Join(s.opts.Root, project.Dir(projectID))); err != nil {
-		http.NotFound(w, r)
+	if !s.requireProject(w, r, projectID) {
 		return
 	}
 
@@ -365,26 +375,21 @@ func (s *Server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 		slug := strings.TrimSuffix(name, ".md")
 		vm.Topics = append(vm.Topics, topicItemVM{Name: slug})
 	}
-	s.renderPage(w, r, "library_index.html", pageMeta{Title: "Knowledge", Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: "Knowledge"}}, Current: "project:" + projectID}, vm)
+	s.renderPage(w, r, "library_index.html", pageMeta{Title: "Knowledge", Crumbs: projectCrumbs(projectID, crumb{Label: "Knowledge"}), Current: "project:" + projectID}, vm)
 }
 
 // handleTwinIndex lists a project's digital-twin docs, the twin's landing
 // page beside knowledge's.
 func (s *Server) handleTwinIndex(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
-	if !project.ValidID(projectID) {
-		http.NotFound(w, r)
-		return
-	}
-	if _, err := os.Stat(filepath.Join(s.opts.Root, project.Dir(projectID))); err != nil {
-		http.NotFound(w, r)
+	if !s.requireProject(w, r, projectID) {
 		return
 	}
 	vm := libraryIndexVM{Title: "Digital twin", Unit: "doc", Base: "/projects/" + projectID + "/twin"}
 	for _, name := range listMarkdown(twin.Dir(s.opts.Root, projectID)) {
 		vm.Topics = append(vm.Topics, topicItemVM{Name: strings.TrimSuffix(name, ".md")})
 	}
-	s.renderPage(w, r, "library_index.html", pageMeta{Title: "Digital twin", Crumbs: []crumb{{Label: "Projects", Href: "/projects"}, {Label: projectID, Href: "/projects/" + projectID}, {Label: "Digital twin"}}, Current: "project:" + projectID}, vm)
+	s.renderPage(w, r, "library_index.html", pageMeta{Title: "Digital twin", Crumbs: projectCrumbs(projectID, crumb{Label: "Digital twin"}), Current: "project:" + projectID}, vm)
 }
 
 // handleKnowledgeTopic renders one topics/*.md.
@@ -412,12 +417,10 @@ func (s *Server) handleKnowledgeTopic(w http.ResponseWriter, r *http.Request) {
 	_, body := splitFrontmatter(src)
 	vm := docVM{
 		Title: topic,
-		Crumbs: []crumb{
-			{Label: "Projects", Href: "/projects"},
-			{Label: projectID, Href: "/projects/" + projectID},
-			{Label: "Knowledge", Href: "/projects/" + projectID + "/knowledge"},
-			{Label: topic},
-		},
+		Crumbs: projectCrumbs(projectID,
+			crumb{Label: "Knowledge", Href: "/projects/" + projectID + "/knowledge"},
+			crumb{Label: topic},
+		),
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
 		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(topicImageBase(projectID)), HeadingIDs: true})),
 	}
@@ -446,12 +449,10 @@ func (s *Server) handleTwinDoc(w http.ResponseWriter, r *http.Request) {
 	_, body := splitFrontmatter(src)
 	vm := docVM{
 		Title: doc,
-		Crumbs: []crumb{
-			{Label: "Projects", Href: "/projects"},
-			{Label: projectID, Href: "/projects/" + projectID},
-			{Label: "Digital twin", Href: "/projects/" + projectID + "/twin"},
-			{Label: doc},
-		},
+		Crumbs: projectCrumbs(projectID,
+			crumb{Label: "Digital twin", Href: "/projects/" + projectID + "/twin"},
+			crumb{Label: doc},
+		),
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
 		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(twinImageBase(projectID)), HeadingIDs: true})),
 	}

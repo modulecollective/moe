@@ -16,10 +16,7 @@
     {{if .Path}}<p class="comment-where mono">{{.Where}}</p>{{end}}
     {{if .Changed}}<p class="comment-changed">Refers to {{if .Path}}code{{else}}text{{end}} that has changed:</p>{{end}}
     <blockquote class="comment-quote">{{.Quote}}</blockquote>
-    {{with .Hunk}}<div class="comment-hunk" aria-label="The lines as commented on"><div class="comment-hunk-head mono">{{.Header}}</div>{{range .Rows}}<div class="hrow {{.Kind}}"><span class="ln" data-ln="{{.Old}}"></span><span class="ln" data-ln="{{.New}}"></span><span class="tx">{{.Text}}</span></div>{{end}}</div>{{end}}
-    {{with .AsReviewed}}<p class="comment-reviewed"><a href="{{.}}">Show the diff as reviewed</a></p>{{end}}
-    <p class="comment-text" data-comment-text>{{.TextHTML}}</p>
-    {{if .Reply}}<p class="comment-reply"><span class="comment-reply-label">Agent{{if .ReplyLive}} · this turn{{end}}</span> {{.Reply}}</p>{{end}}
+    {{template "comment_body" .}}
     {{if and .Held $.Open}}<div class="comment-actions"><button class="btn small" type="button" data-comment-edit>Edit</button><button class="btn small danger" type="button" data-comment-withdraw>Withdraw</button></div>{{end}}
   </li>{{end}}</ol>
   {{if .Away}}<div class="comment-away"><h3>Not in the diff now</h3>
@@ -27,13 +24,17 @@
     <div class="comment-meta"><span class="badge{{if .Held}} badge-mark{{end}}">{{.State}}</span><a class="mono" href="#comment-{{.ID}}" title="Entry #{{.ID}} at {{.Version}}">#{{.ID}}</a>{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}</div>
     <p class="comment-where mono">{{.Where}}</p>
     <blockquote class="comment-quote">{{.Quote}}</blockquote>
-    {{with .Hunk}}<div class="comment-hunk" aria-label="The lines as commented on"><div class="comment-hunk-head mono">{{.Header}}</div>{{range .Rows}}<div class="hrow {{.Kind}}"><span class="ln" data-ln="{{.Old}}"></span><span class="ln" data-ln="{{.New}}"></span><span class="tx">{{.Text}}</span></div>{{end}}</div>{{end}}
-    {{with .AsReviewed}}<p class="comment-reviewed"><a href="{{.}}">Show the diff as reviewed</a></p>{{end}}
-    <p class="comment-text" data-comment-text>{{.TextHTML}}</p>
-    {{if .Reply}}<p class="comment-reply"><span class="comment-reply-label">Agent{{if .ReplyLive}} · this turn{{end}}</span> {{.Reply}}</p>{{end}}
+    {{template "comment_body" .}}
     {{if and .Held $.Open}}<div class="comment-actions"><button class="btn small danger" type="button" data-comment-withdraw>Withdraw</button></div>{{end}}
   </li>{{end}}</ol></div>{{end}}
 </div>{{end}}
+
+{{/* The part of a saved comment both lists show under its quote: the hunk
+     as commented on, the text and the agent's reply. */}}
+{{define "comment_body"}}{{with .Hunk}}<div class="comment-hunk" aria-label="The lines as commented on"><div class="comment-hunk-head mono">{{.Header}}</div>{{range .Rows}}<div class="hrow {{.Kind}}"><span class="ln" data-ln="{{.Old}}"></span><span class="ln" data-ln="{{.New}}"></span><span class="tx">{{.Text}}</span></div>{{end}}</div>{{end}}
+    {{with .AsReviewed}}<p class="comment-reviewed"><a href="{{.}}">Show the diff as reviewed</a></p>{{end}}
+    <p class="comment-text" data-comment-text>{{.TextHTML}}</p>
+    {{if .Reply}}<p class="comment-reply"><span class="comment-reply-label">Agent{{if .ReplyLive}} · this turn{{end}}</span> {{.Reply}}</p>{{end}}{{end}}
 
 {{/* The comment box: outside the live regions, so a refresh never takes
      text the operator is typing. The argument is its placeholder. */}}

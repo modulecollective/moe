@@ -134,10 +134,7 @@ func stageMeta(project, slug, stage string, tabs *stageTabsVM, tab string) pageM
 			}
 		}
 	}
-	crumbs := []crumb{
-		{Label: "Projects", Href: "/projects"}, {Label: project, Href: "/projects/" + project},
-		{Label: slug, Href: "/run/" + project + "/" + slug},
-	}
+	crumbs := projectCrumbs(project, crumb{Label: slug, Href: "/run/" + project + "/" + slug})
 	if tab == "" {
 		return pageMeta{Title: name, Current: "project:" + project, Crumbs: append(crumbs, crumb{Label: name})}
 	}
