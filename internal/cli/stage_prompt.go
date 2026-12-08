@@ -507,11 +507,13 @@ in this turn. A separate request needs a new slug.
 }
 
 // canvasPictures is what the board draws beyond text, an environment
-// fact an agent cannot see from the canvas file.
+// fact an agent cannot see from the canvas file, and the stage folder's
+// keep rule (pruneStageFolder), a harness contract.
 const canvasPictures = `A fenced ` + "`mermaid`" + ` block draws as a diagram on the canvas page
 (no mindmap, architecture or math), and ` + "`![alt](name.png)`" + ` shows an
 image file saved beside the Markdown file that names it (.png, .jpg,
-.jpeg, .gif, .webp or .svg).
+.jpeg, .gif, .webp or .svg). Nothing else in the canvas's folder is
+kept: other files there are deleted when the turn is committed.
 `
 
 // operationalCore is the "what are you doing right now" framing: canvas

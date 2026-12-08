@@ -174,6 +174,16 @@ fix turn with the findings as its prompt, then parks if they survive or if the
 rescan, which also covers every tree the fix turn wrote to, finds new ones. Once
 the agent moves or fills the canvas, its next turn opens the run.
 
+A stage folder (`documents/<stage>/`) keeps only its canvases, MoE's own
+`prompt-<agent>.md` and `thread-<agent>.jsonl`, and the images a canvas shows: a
+file beside the canvas with an image extension that the canvas names in an
+image link the board would draw. Everything else in it, tracked or not, is
+deleted when the turn is committed and named on stderr as `not kept: <path>`:
+logs, scripts, dumps, and an image no canvas names, including one an earlier
+turn kept whose link is gone. A filed canvas's `documents/design/` folder is
+pruned the same way before it opens. A turn refused for its canvas prunes
+nothing.
+
 Anything else a turn leaves written outside what its stage may write is kept,
 not lost: an untracked file is moved to the run's `strays/` at the path it was
 written at, and an edited tracked file's text is copied there before the edit is

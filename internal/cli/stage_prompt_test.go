@@ -1055,9 +1055,32 @@ func TestOperationalCoreNamesDiagramsAndImages(t *testing.T) {
 		for _, want := range []string{
 			"A fenced `mermaid` block draws as a diagram on the canvas page\n(no mindmap, architecture or math)",
 			"`![alt](name.png)` shows an\nimage file saved beside the Markdown file that names it (.png, .jpg,\n.jpeg, .gif, .webp or .svg).",
+			stageFolderKeepRule,
 		} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s prompt missing %q:\n%s", doc, want, got)
+			}
+		}
+	}
+}
+
+// stageFolderKeepRule is the prompt's statement of what pruneStageFolder
+// deletes.
+const stageFolderKeepRule = "Nothing else in the canvas's folder is\nkept: other files there are deleted when the turn is committed."
+
+// The keep rule reaches the assembled prompt of both backends, in both
+// canvas forms.
+func TestBuildSystemPromptStatesStageFolderKeepRule(t *testing.T) {
+	root := newTestBureaucracy(t)
+	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
+	for _, agentName := range []string{"claude", "codex"} {
+		for _, doc := range []string{"design", "build"} {
+			got, _, err := buildSystemPrompt(root, md, doc, "", false, agentName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(got, stageFolderKeepRule) != 1 {
+				t.Errorf("%s/%s prompt states the keep rule %d times, want 1", agentName, doc, strings.Count(got, stageFolderKeepRule))
 			}
 		}
 	}

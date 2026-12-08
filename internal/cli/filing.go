@@ -127,9 +127,17 @@ func commitFilings(root string, md *run.Metadata, stderr io.Writer) ([]string, e
 			}
 			if dest != "" {
 				moePrintf(stderr, "canvas written into existing run %s/%s moved to %s, unopened\n", k.project, k.slug, dest)
+				if err := pruneAndReport(root, filepath.Join(filepath.FromSlash(dest), "documents", filingDoc), stderr); err != nil {
+					return nil, err
+				}
 				paths = append(paths, dest)
 			}
 			continue
+		}
+		// A filed canvas's folder keeps what a stage folder keeps, before
+		// the open commit or the turn commit stages it.
+		if err := pruneAndReport(root, run.DocDir(k.project, k.slug, filingDoc), stderr); err != nil {
+			return nil, err
 		}
 		if opened, err := openFiledRun(root, md, k); err != nil {
 			moePrintf(stderr, "run %s/%s not opened: %v\n", k.project, k.slug, err)

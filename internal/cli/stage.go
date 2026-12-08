@@ -983,6 +983,12 @@ func (s *stageSession) commitStager(workRoot string, runErr error) error {
 	if err := checkTurnCanvas(workRoot, md, s.docID); err != nil {
 		return err
 	}
+	// The stage folder keeps its canvases, MoE's prompt and thread, and
+	// the images a canvas shows; everything else in it is deleted here,
+	// and the folder's `git add` carries the deletion of anything tracked.
+	if err := pruneAndReport(workRoot, run.DocDir(md.Project, md.ID, s.docID), s.stderr); err != nil {
+		return err
+	}
 	more, err := commitFilings(workRoot, md, s.stderr)
 	if err != nil {
 		return err
