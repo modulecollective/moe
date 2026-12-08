@@ -118,7 +118,7 @@ func TestBuildSystemPromptInjectsLoreAfterTwin(t *testing.T) {
 	}
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
-	got, _, err := buildSystemPrompt(root, md, "code", "", false, "claude")
+	got, _, err := buildSystemPrompt(root, md, "build", "", false, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestBuildSystemPromptInjectsIntentsBetweenTwinAndLore(t *testing.T) {
 	}
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
-	got, _, err := buildSystemPrompt(root, md, "code", "", false, "claude")
+	got, _, err := buildSystemPrompt(root, md, "build", "", false, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestBuildSystemPromptInjectsIntentsBetweenTwinAndLore(t *testing.T) {
 	if strings.Contains(got, "capped at about 10k tokens") {
 		t.Errorf("claude prompt must not carry the codex result-cap sentence")
 	}
-	codex, _, err := buildSystemPrompt(root, md, "code", "", false, "codex")
+	codex, _, err := buildSystemPrompt(root, md, "build", "", false, "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestBuildSystemPromptInjectsIntentsBetweenTwinAndLore(t *testing.T) {
 func TestBuildSystemPromptOmitsIntentsWhenNone(t *testing.T) {
 	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
-	got, _, err := buildSystemPrompt(root, md, "code", "", false, "claude")
+	got, _, err := buildSystemPrompt(root, md, "build", "", false, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +411,7 @@ func TestOutOfScopeSectionCarriesFilingContract(t *testing.T) {
 func TestSystemPromptPlacesOutOfScopeBeforeOperationalCore(t *testing.T) {
 	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
-	got, _, err := buildSystemPrompt(root, md, "code", "", false, "claude")
+	got, _, err := buildSystemPrompt(root, md, "build", "", false, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -861,7 +861,7 @@ func TestBuildSystemPromptIncludesPriorRunsAfterProjectGuidance(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(clone, "AGENTS.md"), []byte("stdlib only\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, _, err := buildSystemPrompt(root, md, "code", clone, false, "claude")
+	got, _, err := buildSystemPrompt(root, md, "build", clone, false, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}

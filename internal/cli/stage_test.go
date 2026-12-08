@@ -382,12 +382,12 @@ func TestBannerSilentBeforeFirstWorkTurn(t *testing.T) {
 	trailerstest.CommitWorkTurnAt(t, root, "tele", runID, "sdlc", "design", time.Date(2026, 4, 14, 12, 0, 0, 0, time.UTC))
 
 	md := &run.Metadata{ID: runID, Project: "tele", Workflow: "sdlc"}
-	got, _, err := buildSystemPrompt(root, md, "code", "", false, "claude")
+	got, _, err := buildSystemPrompt(root, md, "build", "", false, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(got, "Since your last turn") {
-		t.Errorf("did not expect banner before first work turn on code:\n%s", got)
+		t.Errorf("did not expect banner before first work turn on build:\n%s", got)
 	}
 }
 
@@ -397,11 +397,11 @@ func TestBannerSilentWhenPrereqDocMovedBeforeLastTurn(t *testing.T) {
 	runID := "fix-it"
 	t0 := time.Date(2026, 4, 14, 12, 0, 0, 0, time.UTC)
 	trailerstest.CommitWorkTurnAt(t, root, "tele", runID, "sdlc", "design", t0)
-	trailerstest.CommitWorkTurnAt(t, root, "tele", runID, "sdlc", "design", t0.Add(10*time.Second)) // another design turn before any code
-	trailerstest.CommitWorkTurnAt(t, root, "tele", runID, "sdlc", "code", t0.Add(20*time.Second))
+	trailerstest.CommitWorkTurnAt(t, root, "tele", runID, "sdlc", "design", t0.Add(10*time.Second)) // another design turn before any build
+	trailerstest.CommitWorkTurnAt(t, root, "tele", runID, "sdlc", "build", t0.Add(20*time.Second))
 
 	md := &run.Metadata{ID: runID, Project: "tele", Workflow: "sdlc"}
-	got, _, err := buildSystemPrompt(root, md, "code", "", false, "claude")
+	got, _, err := buildSystemPrompt(root, md, "build", "", false, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}

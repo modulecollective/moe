@@ -137,15 +137,15 @@ func TestStagePromptCarriesOperatorInput(t *testing.T) {
 	md := seedParkedRun(t, root, "change-auth")
 	addOn(t, root, "moe", "change-auth", "Ship behind the existing flag.")
 
-	prompt, snapshot, err := buildSystemPrompt(root, md, "code", "" /*clone*/, false, "claude")
+	prompt, snapshot, err := buildSystemPrompt(root, md, "build", "" /*clone*/, false, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(prompt, "## Operator input") {
-		t.Fatalf("code prompt has no Operator input section:\n%s", prompt)
+		t.Fatalf("build prompt has no Operator input section:\n%s", prompt)
 	}
 	if !strings.Contains(prompt, "Ship behind the existing flag.") {
-		t.Fatalf("code prompt does not carry the note:\n%s", prompt)
+		t.Fatalf("build prompt does not carry the note:\n%s", prompt)
 	}
 	if ids := snapshot.deliveredIDs; len(ids) != 1 || ids[0] != 1 {
 		t.Fatalf("delivered ids = %v, want [1]", ids)
