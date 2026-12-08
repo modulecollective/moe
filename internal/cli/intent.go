@@ -5,10 +5,8 @@ import (
 	"errors"
 	"flag"
 	"io"
-	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/run"
@@ -262,19 +260,10 @@ func gatherIntents(root string, mds []*run.Metadata) []dash.IntentInput {
 // intentTitle reads an intent canvas's first ATX `# ` heading, the title
 // the catalog and dash render. Falls back to the slug when the canvas is
 // missing, unreadable, or headless — a half-written intent must never
-// break the prompt or the dash. The first heading wins.
+// break the prompt or the dash.
 func intentTitle(root, projectID, slug string) string {
-	path := filepath.Join(root, run.ContentPath(projectID, slug, dash.IntentDocID))
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return slug
-	}
-	for line := range strings.SplitSeq(string(content), "\n") {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "# "); ok {
-			if title := strings.TrimSpace(rest); title != "" {
-				return title
-			}
-		}
+	if title := canvasHeading(filepath.Join(root, run.ContentPath(projectID, slug, dash.IntentDocID))); title != "" {
+		return title
 	}
 	return slug
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/chore"
+	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/refusal"
@@ -103,7 +104,7 @@ func runChoreList(args []string, stdout, stderr io.Writer) int {
 		if touched := s.Definition.EditedAt; touched.After(when) {
 			when = touched
 		}
-		moePrintf(stdout, "  %s\t%s\t%s\n", s.Definition.Key(), humanChoreAgo(now, when), s.ReasonString())
+		moePrintf(stdout, "  %s\t%s\t%s\n", s.Definition.Key(), dash.HumanAgo(now, when), s.ReasonString())
 	}
 	return 0
 }
@@ -511,19 +512,4 @@ func gatherChoreStates(root, projectFilter string) ([]chore.State, error) {
 		states = append(states, evaluateChoreState(root, d, mds, idx, now))
 	}
 	return states, nil
-}
-
-func humanChoreAgo(now, t time.Time) string {
-	if t.IsZero() {
-		return "never"
-	}
-	d := now.Sub(t)
-	switch {
-	case d < time.Hour:
-		return "just now"
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	default:
-		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
-	}
 }
