@@ -1898,6 +1898,11 @@ func newTestServer(t *testing.T, opts Options) *Server {
 	if opts.WorkflowUI == nil {
 		opts.WorkflowUI = testWorkflowUI
 	}
+	// The board requires a docket reader; one with no entries keeps the
+	// board's tests about the board.
+	if opts.ReadDocket == nil {
+		opts.ReadDocket = func() (DocketView, error) { return DocketView{}, nil }
+	}
 	// The New run door, on the shape cli/serve.go wires: a parked sdlc
 	// run seeded at design. The brief edit form is opt-in per test
 	// (EditableCanvas: testEditableCanvas), since it adds Edit to every

@@ -54,7 +54,7 @@ func TestWordsFollowTheRules(t *testing.T) {
 	}
 	// The fixed strings, where they appear.
 	for path, wants := range map[string][]string{
-		"/":                 {"Active", "Backlog"},
+		"/":                 {"Docket", "Backlog"},
 		"/projects/alpha":   {"No intents", "No chores"},
 		"/serve":            {"Armed", "Next ride", "Docket rides", "Agent default", "Stylesheet", "Claude", "Codex", "No rides yet"},
 		"/run/alpha/fix-it": {"Close", "Advance"},

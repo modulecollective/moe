@@ -591,7 +591,7 @@ func eventRunURL(ev activityEvent) string {
 // needs no slice math.
 type dashVM struct {
 	rowBuckets
-	// Docket is the board's Docket section; nil when serve has no docket.
+	// Docket is the board's Docket section.
 	Docket         *docketSectionVM
 	ProjectCount   int
 	ActiveProjects int

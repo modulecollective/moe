@@ -12,12 +12,11 @@
 </header>
 {{template "board_sections" .}}
 {{template "completedjs"}}
-{{if .Docket}}<script defer src="/static/docket.js"></script>{{end}}
+<script defer src="/static/docket.js"></script>
 {{template "shell_close" $.Shell}}{{end}}
 {{define "board_status"}}<p class="status-line" id="board-status" data-live>{{.ProjectCount}} project{{if ne .ProjectCount 1}}s{{end}}, {{.ActiveProjects}} with active runs</p>{{end}}
 {{define "board_sections"}}
-{{if or .Active (not .Docket)}}{{template "rowsection" (dict "ID" "active" "Title" "Active" "Rows" .Active "Empty" "No active runs")}}{{end}}
-{{with .Docket}}{{template "docketsection" .}}{{end}}
+{{template "docketsection" .Docket}}
 {{template "rowsection" (dict "ID" "backlog" "Title" "Backlog" "Rows" .Backlog "Empty" "Nothing waiting")}}
 {{template "completedsection" .Completed}}{{end}}
 {{define "dash.html:live"}}{{with .Page}}{{template "board_status" .}}

@@ -83,9 +83,9 @@ func TestTopLineIsTheClockAndTheClusterLivesInThePulseSection(t *testing.T) {
 		}
 	}
 	body := getBody(t, s, "/")
-	status, active := strings.Index(body, `id="board-status"`), strings.Index(body, `<section id="active"`)
-	if status < 0 || active < status {
-		t.Errorf("want the board status before active: %s", body)
+	status, docket := strings.Index(body, `id="board-status"`), strings.Index(body, `<section id="docket"`)
+	if status < 0 || docket < status {
+		t.Errorf("want the board status before the docket: %s", body)
 	}
 }
 

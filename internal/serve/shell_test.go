@@ -433,7 +433,7 @@ func TestFirstPartyBytesStayInBudget(t *testing.T) {
 		body := getBody(t, s, path)
 		for _, m := range regexp.MustCompile(`(?:src|href)="(/static/[^"]+)"`).FindAllStringSubmatch(body, -1) {
 			switch m[1] {
-			case "/static/style.css", "/static/live.js", "/static/moe.js", "/static/moe.css", "/static/favicon.svg":
+			case "/static/style.css", "/static/live.js", "/static/moe.js", "/static/moe.css", "/static/favicon.svg", "/static/docket.js":
 			default:
 				t.Errorf("%s requests %s", path, m[1])
 			}

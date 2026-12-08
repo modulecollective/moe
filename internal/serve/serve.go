@@ -99,10 +99,11 @@ type Options struct {
 	GatherDash func() (rows []dash.Row, projectCount, activeProjects int, err error)
 
 	// ReadDocket is the board's Docket section: the docket file walked
-	// over the board, each entry with its state. EditDocket applies one
-	// web post, refusing with docket.ErrStale when expect is no longer the
-	// file's hash. The cli wires both; nil hides the section and the run
-	// page's Docket action.
+	// over the board, each entry with its state. Required by the dash
+	// route; absent means GET / returns 500. EditDocket applies one web
+	// post, refusing with docket.ErrStale when expect is no longer the
+	// file's hash; nil hides the run page's Docket action. The cli wires
+	// both.
 	ReadDocket func() (DocketView, error)
 	EditDocket func(expect string, op DocketOp) error
 
@@ -806,8 +807,8 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if s.opts.GatherDash == nil {
-		http.Error(w, "dash not configured (Options.GatherDash is nil)", http.StatusInternalServerError)
+	if s.opts.GatherDash == nil || s.opts.ReadDocket == nil {
+		http.Error(w, "dash not configured (Options.GatherDash or ReadDocket is nil)", http.StatusInternalServerError)
 		return
 	}
 	now := time.Now().UTC()
@@ -816,21 +817,18 @@ func (s *Server) handleDash(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "dash error: "+snap.err.Error(), http.StatusInternalServerError)
 		return
 	}
-	rows := snap.rows
+	// An unreadable docket still takes the top runs, so they list among
+	// the undocketed rows: the Board has no Active section to fall back on.
 	var section *docketSectionVM
-	hash := ""
-	if s.opts.ReadDocket != nil {
-		if v, err := s.opts.ReadDocket(); err != nil {
-			section = &docketSectionVM{Error: "docket: " + err.Error()}
-		} else {
-			section = newDocketSectionVM(v, r.URL.Query().Get("docket"))
-			rows = section.takeDocketed(now, rows)
-			hash = v.Hash
-		}
+	if v, err := s.opts.ReadDocket(); err != nil {
+		section = &docketSectionVM{Error: "docket: " + err.Error()}
+	} else {
+		section = newDocketSectionVM(v, r.URL.Query().Get("docket"))
 	}
+	rows := section.takeDocketed(now, snap.rows)
 	vm := newDashVM(now, rows, snap.projectCount, snap.activeProjects, completedCap(r))
 	vm.Docket = section
-	if s.opts.EditDocket != nil && hash != "" {
+	if hash := section.Hash; s.opts.EditDocket != nil && hash != "" {
 		for i := range vm.Backlog {
 			vm.Backlog[i].DocketHash = hash
 		}

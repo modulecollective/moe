@@ -450,8 +450,8 @@ func TestIntentsAndChoresMoveToTheProjectHub(t *testing.T) {
 				t.Errorf("%s still carries %q", path, gone)
 			}
 		}
-		if !strings.Contains(body, `id="active"`) || !strings.Contains(body, `id="backlog"`) {
-			t.Errorf("%s lost Active or Backlog", path)
+		if !strings.Contains(body, `id="docket"`) || !strings.Contains(body, `id="backlog"`) {
+			t.Errorf("%s lost Docket or Backlog", path)
 		}
 	}
 	for _, path := range []string{"/intents", "/chores"} {

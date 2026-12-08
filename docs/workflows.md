@@ -580,15 +580,15 @@ Its status is the run's own word when it has one. Otherwise the first entry
 reads **Next** when the next ride starts it, or **Needs you** with `stuck` when
 it cannot move (the reason shows on hover), and every entry below it reads
 **Queued**. A docketed parked or pushed run shows only on its entry. The Board
-has no Active section unless the docket cannot be read; a project page keeps
-its own. Finished runs sit under **Closed**. With JavaScript, drag an entry to
-reorder it, and drag an undocketed or Backlog run onto the entries to docket it
-where you drop it; releasing it over the undocketed rows adds nothing. An
-entry's **×** takes it off. Each run page carries a **Docket** button, turning
-to **Undocket** once it is on, which works without JavaScript and wherever
-dragging does not. `moe docket edit` does the rest. The [MoE
-conversation](#moe-conversation) can list, add and remove entries; editing the
-whole file and riding stay with you and the clock.
+has no Active section; a project page keeps its own. Finished runs sit under
+**Closed**. With JavaScript, drag an entry to reorder it, and drag an
+undocketed or Backlog run onto the entries to docket it where you drop it;
+releasing it over the undocketed rows adds nothing. An entry's **×** takes it
+off. Each run page carries a **Docket** button, turning to **Undocket** once it
+is on, which works without JavaScript and wherever dragging does not.
+`moe docket edit` does the rest. The [MoE conversation](#moe-conversation) can
+list, add and remove entries; editing the whole file and riding stay with you
+and the clock.
 
 ### The walk
 

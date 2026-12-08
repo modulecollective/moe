@@ -164,12 +164,11 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 	}
 }
 
-// A board that reads its docket has no Active section, even with only
-// docketed active runs. When the docket cannot be read, or there is no
-// docket backend, Active lists the active runs as before, so a broken
-// docket never hides running work. An empty docket shows its one line and
-// no form.
-func TestBoardActiveOnlyWithoutADocket(t *testing.T) {
+// The Board has no Active section, even with only docketed active runs.
+// When the docket cannot be read, the active runs list among the
+// undocketed rows beside the error, so a broken docket never hides running
+// work. An empty docket shows its one line and no form.
+func TestBoardHasNoActiveSection(t *testing.T) {
 	rows := []dash.Row{{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: time.Now()}}
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{{Ref: "alpha/fix-it", State: "riding"}}}}
 	s, _ := docketServer(t, f, rows)
@@ -178,17 +177,15 @@ func TestBoardActiveOnlyWithoutADocket(t *testing.T) {
 		t.Errorf("a docketed active run should show once, on its entry:\n%s", board)
 	}
 	f.readErr = errors.New("unreadable")
-	if active := htmlSection(t, getBody(t, s, "/"), `<section id="active"`, "</section>"); !strings.Contains(active, "alpha/fix-it") {
-		t.Errorf("an unreadable docket should leave Active listing its runs:\n%s", active)
-	}
-	bare := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
-		GatherDash: func() ([]dash.Row, int, int, error) { return rows, 1, 1, nil }})
-	if active := htmlSection(t, getBody(t, bare, "/"), `<section id="active"`, "</section>"); !strings.Contains(active, "alpha/fix-it") {
-		t.Errorf("a board without a docket backend should keep Active:\n%s", active)
+	body := getBody(t, s, "/")
+	sec := htmlSection(t, body, `<section id="docket" data-live>`, "</section>")
+	if strings.Contains(body, `<section id="active"`) || !strings.Contains(sec, "docket: unreadable") ||
+		!strings.Contains(htmlSection(t, sec, `<li class="row docket-other"`, "</li>"), "alpha/fix-it") {
+		t.Errorf("an unreadable docket should list its active runs among the undocketed:\n%s", body)
 	}
 	empty := &docketFake{view: DocketView{Hash: "h0"}}
 	s, _ = docketServer(t, empty, nil)
-	sec := htmlSection(t, getBody(t, s, "/"), `<section id="docket" data-live>`, "</section>")
+	sec = htmlSection(t, getBody(t, s, "/"), `<section id="docket" data-live>`, "</section>")
 	// An empty docket keeps the hidden form, so the first entry can be
 	// dragged on; it has no other form.
 	if !strings.Contains(sec, "The docket is empty") || strings.Count(sec, "<form") != 1 || !strings.Contains(sec, `<form id="docket-move" method="post" action="/docket" hidden><input type="hidden" name="hash" value="h0">`) {
@@ -199,7 +196,7 @@ func TestBoardActiveOnlyWithoutADocket(t *testing.T) {
 // Each Backlog row and each undocketed active run on the Board drags onto
 // the Docket: it carries its ref for docket.js, which posts an add with
 // the docket's hash and the entry it lands before. Completed rows do not,
-// nor the project hub's rows, nor any row when the docket has no backend
+// nor the project hub's rows, nor any row when the docket has no editor
 // or could not be read. No row carries a Docket button.
 func TestBoardBacklogRowsDragOntoTheDocket(t *testing.T) {
 	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{{Ref: "alpha/first", State: "next"}}}}
@@ -251,19 +248,37 @@ func TestBoardBacklogRowsDragOntoTheDocket(t *testing.T) {
 	bare := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
 		GatherDash: func() ([]dash.Row, int, int, error) { return rows, 2, 1, nil }})
 	if body := getBody(t, bare, "/"); strings.Contains(body, "data-docket-add") {
-		t.Errorf("a board without a docket backend offers dragging:\n%s", body)
+		t.Errorf("a board without a docket editor offers dragging:\n%s", body)
 	}
 }
 
-// Without a docket backend the board is what it was.
-func TestBoardWithoutDocketBackendHasNoSection(t *testing.T) {
+// A server built without a docket reader (as test servers are, given an
+// empty one) renders the Board with an empty Docket section in place of
+// an Active one: its active runs list there, undocketed.
+func TestBoardRendersWithAnEmptyDocket(t *testing.T) {
+	rows := []dash.Row{{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: time.Now()}}
+	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
+		GatherDash: func() ([]dash.Row, int, int, error) { return rows, 1, 1, nil }})
+	for _, path := range []string{"/", "/?live=1"} {
+		rr := get(t, s, path)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s = %d:\n%s", path, rr.Code, rr.Body.String())
+		}
+		body := rr.Body.String()
+		sec := htmlSection(t, body, `<section id="docket" data-live>`, "</section>")
+		if strings.Contains(body, `<section id="active"`) || !strings.Contains(sec, "The docket is empty") ||
+			!strings.Contains(htmlSection(t, sec, `<li class="row docket-other"`, "</li>"), "alpha/fix-it") {
+			t.Errorf("%s board with an empty docket:\n%s", path, body)
+		}
+	}
+}
+
+// Without a docket editor a post has nowhere to go.
+func TestDocketPostWithoutEditorFails(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(),
 		GatherDash: func() ([]dash.Row, int, int, error) { return nil, 0, 0, nil }})
-	if body := getBody(t, s, "/"); strings.Contains(body, `id="docket"`) || strings.Contains(body, "docket.js") {
-		t.Fatalf("board rendered a docket without a backend:\n%s", body)
-	}
 	if rr := postForm(t, s, "/docket", "action=rm&ref=alpha/x&hash=h"); rr.Code != http.StatusInternalServerError {
-		t.Fatalf("POST /docket without a backend = %d", rr.Code)
+		t.Fatalf("POST /docket without an editor = %d", rr.Code)
 	}
 }
 
