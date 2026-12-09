@@ -1199,8 +1199,9 @@ closed lose their pulse mark and closed-by note. A promoted idea no longer leads
 to the run it became: no promotion hop in provenance, its slug no longer
 resolves to that run, and a chore-opened idea no longer lends its chore to it. A
 stage document that recorded a single session ID, from before per-backend IDs,
-reads as having no session. `moe context-use` no longer reports the pulse's
-sessions apart.
+reads as having no session. A run a chore opened before commits carried
+`MoE-Kind` shows no chore hop in provenance. `moe context-use` no longer reports
+the pulse's sessions apart.
 
 The ride pause in `overrides.json` is now `rides_paused`, formerly
 `sweeps_paused`, with no compatibility reader. A file still carrying the old key
