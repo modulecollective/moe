@@ -67,16 +67,20 @@ func (k provKind) verb() string {
 // and so on up. Everything it reads is already on disk: run.json's
 // reopen_of and the journal index's filing and consent maps.
 //
-// Nothing here fails a page. A run whose source has been pruned degrades
-// to a hop that says less, never to an error. The one hard rule is the honesty rule: absence is never
-// rendered as a claim. A commit written before the MoE-Consent trailer
-// landed has unknown consent, so the hop shows no consent word; the
-// positive "opened by operator" claim is earned only by an open commit
-// carrying no machine mark at all — no filing source, no chore key, no
-// consent — because every one of those marks is written by a machine
-// verb and none by an operator's. A link is a claim too — that the page
-// it points at exists — so a run the walk could name but not load, or a
-// chore that has since been retired, is named without one.
+// Nothing here fails a page. A run whose source has been pruned
+// degrades to a hop that says less, never to an error. The one hard
+// rule is the honesty rule: absence is never rendered as a claim. A
+// commit written before the MoE-Consent trailer landed has unknown
+// consent, so the hop shows no consent word; the positive "opened by
+// operator" claim is earned only by an open commit carrying no machine
+// mark at all — no filing source, no typed chore open, no consent —
+// because every one of those marks is written by a machine verb and
+// none by an operator's. A chore open written before both MoE-Kind and
+// MoE-Consent carries no mark the index reads, so such a run reads as
+// the operator's: old history the rule cannot reach. A link is a claim
+// too — that the page it points at exists — so a run the walk could
+// name but not load, or a chore that has since been retired, is named
+// without one.
 func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 	idx, err := run.BuildJournalIndex(root)
 	if err != nil {

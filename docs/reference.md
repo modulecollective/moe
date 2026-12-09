@@ -1200,7 +1200,8 @@ to the run it became: no promotion hop in provenance, its slug no longer
 resolves to that run, and a chore-opened idea no longer lends its chore to it. A
 stage document that recorded a single session ID, from before per-backend IDs,
 reads as having no session. A run a chore opened before commits carried
-`MoE-Kind` shows no chore hop in provenance. `moe context-use` no longer reports
+`MoE-Kind` shows no chore hop in provenance, and reads as opened by operator
+when its open also predates `MoE-Consent`. `moe context-use` no longer reports
 the pulse's sessions apart.
 
 The ride pause in `overrides.json` is now `rides_paused`, formerly
