@@ -619,14 +619,14 @@ The floor can hold a run anywhere on the docket for an open session or live
 owner, an operator hold or handoff, a review loop that stopped and asked, a
 [matching quota retry](reference.md#subscription-quota-cooldown) before its
 deadline, the reap's tombstone after a dead turn (below), an open PR of another
-run in its project, or a stage that closed with its gate blocked.
-The journal preserves a gate park across restarts. Input or an edit on the run
-committed after the blocked turn releases it for one more turn; journal order
-decides, so input in the turn's own second counts. moe's own bookkeeping does
-not count, whoever typed the command that wrote it: the delivery of input to a
-turn, a conversation launch receipt, an owner settling a control request, a
-stage's archived diagnostic. A design parked on a prerequisite its gate names
-also resumes when that prerequisite settles. See [prerequisite
+run in its project, or a stage that closed with its gate blocked. The journal
+preserves a gate park across restarts. Input or an edit on the run committed
+after the blocked turn releases it for one more turn; journal order decides, so
+input in the turn's own second counts. moe's own bookkeeping does not count,
+whoever typed the command that wrote it: the delivery of input to a turn, a
+conversation launch receipt, an owner settling a control request, a stage's
+archived diagnostic. A design parked on a prerequisite its gate names also
+resumes when that prerequisite settles. See [prerequisite
 filings](#chores-reviews-and-a-red-branch).
 
 A picked run that nobody has started rides from design under its own slug;
