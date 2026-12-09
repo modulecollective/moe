@@ -604,7 +604,7 @@ func TestNotionalCostPublishedRates(t *testing.T) {
 		{"gpt-6.2-sol", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 12.10},
 		{"gpt-6.2-astra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 48.40},
 		{"gpt-6.1-terra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 6.05},
-		{"gpt-5.6-sol", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 24.40},
+		{"gpt-5.6-sol", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 35.50},
 		{"gpt-5.6-terra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 14.20},
 		{"gpt-5.6-luna", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 1.42},
 	}
@@ -639,7 +639,7 @@ func TestModelPricesMatchPublishedRates(t *testing.T) {
 		{"gpt-6.2-sol", 2, 0.10, 10},
 		{"gpt-6.2-astra", 8, 0.40, 40},
 		{"gpt-6.1-terra", 1, 0.05, 5},
-		{"gpt-5.6-sol", 4, 0.40, 20},
+		{"gpt-5.6-sol", 5, 0.50, 30},
 		{"gpt-5.6-terra", 2, 0.20, 12},
 		{"gpt-5.6-luna", 0.20, 0.02, 1.20},
 		{"gpt-5.5", 5, 0.50, 30},
@@ -730,8 +730,8 @@ func TestPriceForLongestPrefixWins(t *testing.T) {
 		t.Errorf("priceFor(context-tagged id) = %+v ok=%v, want the opus-4-8 entry", p, ok)
 	}
 	// The codex stages run these; without an entry their rows go unpriced.
-	if p, ok := priceFor("gpt-5.6-sol"); !ok || p.input != 4 || p.cacheRead != 0.40 || p.output != 20 {
-		t.Errorf("priceFor(gpt-5.6-sol) = %+v ok=%v, want $4/$0.40/$20", p, ok)
+	if p, ok := priceFor("gpt-5.6-sol"); !ok || p.input != 5 || p.cacheRead != 0.50 || p.output != 30 {
+		t.Errorf("priceFor(gpt-5.6-sol) = %+v ok=%v, want $5/$0.50/$30", p, ok)
 	}
 }
 

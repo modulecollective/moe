@@ -37,7 +37,7 @@ import (
 )
 
 // Model prices in US dollars per million tokens, published API rates.
-// Standard-processing, short-context rates verified 2026-11-18 against:
+// Standard-processing, short-context rates verified 2026-12-08 against:
 //   - https://platform.claude.com/docs/en/about-claude/pricing
 //   - https://developers.openai.com/api/docs/pricing
 //
@@ -95,10 +95,10 @@ var modelPrices = []modelPrice{
 	// GPT-6.2 Astra standard short-context rate verified 2026-11-29:
 	// https://developers.openai.com/api/docs/models/gpt-6.2-astra
 	{"gpt-6.2-astra", 8, 0.40, 40},
-	// Published promotional rate available until 2026-11-30. There is no
-	// announced replacement rate, so the monthly pricing chore will
-	// re-verify it rather than guessing an automatic reversion.
-	{"gpt-5.6-sol", 4, 0.40, 20},
+	// GPT-5.6 Sol standard short-context rate verified 2026-12-08, after
+	// the promotional rate ended 2026-11-30:
+	// https://developers.openai.com/api/docs/models/gpt-5.6-sol
+	{"gpt-5.6-sol", 5, 0.50, 30},
 	{"gpt-5.6-terra", 2, 0.20, 12},
 	// GPT-6.1 Terra standard rate verified 2026-11-13:
 	// https://developers.openai.com/api/docs/models/gpt-6.1-terra
