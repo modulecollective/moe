@@ -603,6 +603,7 @@ func TestNotionalCostPublishedRates(t *testing.T) {
 		{"gpt-6.1-sol", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 12.10},
 		{"gpt-6.2-sol", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 12.10},
 		{"gpt-6.2-astra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 48.40},
+		{"gpt-6.3-astra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 48.40},
 		{"gpt-6.1-terra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 6.05},
 		{"gpt-5.6-sol", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 35.50},
 		{"gpt-5.6-terra", transcript.ModelUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}, 14.20},
@@ -638,6 +639,7 @@ func TestModelPricesMatchPublishedRates(t *testing.T) {
 		{"gpt-6.1-sol", 2, 0.10, 10},
 		{"gpt-6.2-sol", 2, 0.10, 10},
 		{"gpt-6.2-astra", 8, 0.40, 40},
+		{"gpt-6.3-astra", 8, 0.40, 40},
 		{"gpt-6.1-terra", 1, 0.05, 5},
 		{"gpt-5.6-sol", 5, 0.50, 30},
 		{"gpt-5.6-terra", 2, 0.20, 12},
@@ -674,7 +676,7 @@ func TestPriceForLongestPrefixWins(t *testing.T) {
 	if p, ok := priceFor("gpt-6.1-terra-test-suffix"); !ok || p.prefix != "gpt-6.1-terra" {
 		t.Errorf("priceFor(gpt-6.1-terra-test-suffix) = %+v ok=%v, want gpt-6.1-terra", p, ok)
 	}
-	for _, prefix := range []string{"gpt-6.2-sol", "gpt-6.2-astra"} {
+	for _, prefix := range []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"} {
 		for _, model := range []string{prefix, prefix + "-test-suffix"} {
 			if p, ok := priceFor(model); !ok || p.prefix != prefix {
 				t.Errorf("priceFor(%q) = %+v ok=%v, want %s", model, p, ok, prefix)
@@ -689,7 +691,7 @@ func TestPriceForLongestPrefixWins(t *testing.T) {
 			}
 		}
 	}
-	for _, model := range []string{"gpt-6", "gpt-6.1", "gpt-6.2", "some-unlisted-model"} {
+	for _, model := range []string{"gpt-6", "gpt-6.1", "gpt-6.2", "gpt-6.3", "some-unlisted-model"} {
 		if _, ok := priceFor(model); ok {
 			t.Errorf("priceFor(%q) unexpectedly matched", model)
 		}
@@ -714,6 +716,8 @@ func TestPriceForLongestPrefixWins(t *testing.T) {
 		"gpt-6.2-sol-test-suffix":   0.10,
 		"gpt-6.2-astra":             0.40,
 		"gpt-6.2-astra-test-suffix": 0.40,
+		"gpt-6.3-astra":             0.40,
+		"gpt-6.3-astra-test-suffix": 0.40,
 	} {
 		got, ok := NotionalCost(model, transcript.ModelUsage{CacheRead: 1_000_000})
 		if !ok || got != want {

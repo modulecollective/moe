@@ -92,6 +92,9 @@ var modelPrices = []modelPrice{
 	// GPT-6.2 Sol standard short-context rate verified 2026-11-29:
 	// https://developers.openai.com/api/docs/models/gpt-6.2-sol
 	{"gpt-6.2-sol", 2, 0.10, 10},
+	// GPT-6.3 Astra standard short-context rate verified 2026-12-11:
+	// https://developers.openai.com/api/docs/models/gpt-6.3-astra
+	{"gpt-6.3-astra", 8, 0.40, 40},
 	// GPT-6.2 Astra standard short-context rate verified 2026-11-29:
 	// https://developers.openai.com/api/docs/models/gpt-6.2-astra
 	{"gpt-6.2-astra", 8, 0.40, 40},
