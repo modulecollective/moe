@@ -364,6 +364,7 @@ func TestUsageNewPricesAggregateThroughParsers(t *testing.T) {
 	trailerstest.WriteRun(t, root, "tele", "sol-6-1", "sdlc", run.StatusMerged, now, nil)
 	trailerstest.WriteRun(t, root, "tele", "sol-6-2", "sdlc", run.StatusMerged, now, nil)
 	trailerstest.WriteRun(t, root, "tele", "astra-6-2", "sdlc", run.StatusMerged, now, nil)
+	trailerstest.WriteRun(t, root, "tele", "astra-6-3", "sdlc", run.StatusMerged, now, nil)
 	trailerstest.WriteRun(t, root, "tele", "terra-6-1", "pulse", run.StatusMerged, now, nil)
 	trailerstest.WriteRun(t, root, "tele", "opus-5-5", "sdlc", run.StatusMerged, now, nil)
 	trailerstest.WriteRun(t, root, "tele", "fable-5-2", "sdlc", run.StatusMerged, now, nil)
@@ -386,6 +387,8 @@ func TestUsageNewPricesAggregateThroughParsers(t *testing.T) {
 		codexTurn("gpt-6.2-sol", 2_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "astra-6-2", "review", "codex",
 		codexTurn("gpt-6.2-astra", 2_000_000, 1_000_000, 1_000_000))
+	seedThread(t, root, "tele", "astra-6-3", "review", "codex",
+		codexTurn("gpt-6.3-astra", 2_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "terra-6-1", "pulse", "codex",
 		codexTurn("gpt-6.1-terra", 2_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "opus-5-5", "code", "claude",
@@ -396,7 +399,7 @@ func TestUsageNewPricesAggregateThroughParsers(t *testing.T) {
 		claudeTurn("sonnet-5-5", "claude-sonnet-5-5", 1_000_000, 1_000_000, 1_000_000))
 
 	rep := gather(t, root, Filter{Cutoff: now.Add(-24 * time.Hour)})
-	wantDollars := 0.25001 + 61 + 14.20 + 1.42 + 12.20 + 12.10 + 6.05 + 28.200004 + 56.200008 + 14.100002 + 12.10 + 48.40
+	wantDollars := 0.25001 + 61 + 14.20 + 1.42 + 12.20 + 12.10 + 6.05 + 28.200004 + 56.200008 + 14.100002 + 12.10 + 48.40 + 48.40
 	if rep.Dollars < wantDollars-0.000001 || rep.Dollars > wantDollars+0.000001 {
 		t.Errorf("dollars = %v, want %v", rep.Dollars, wantDollars)
 	}
