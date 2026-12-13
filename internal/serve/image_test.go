@@ -219,9 +219,9 @@ func TestStaticCaching(t *testing.T) {
 	}
 }
 
-// The run page puts a copy marker for the bare slug beside its heading,
-// outside the <h1> so the heading's name stays project/slug, and leaves
-// loading copy.js to live.js.
+// The run page puts a copy marker for project/slug beside its heading,
+// outside the <h1> so the heading keeps its own text, and leaves loading
+// copy.js to live.js.
 func TestRunPageSlugCopyMarker(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
@@ -229,7 +229,7 @@ func TestRunPageSlugCopyMarker(t *testing.T) {
 	rr := get(t, s, "/run/alpha/fix-it")
 	mustContain(t, rr, `<div class="title-copy">
         <h1 class="mono">alpha/fix-it</h1>
-        <span data-copy="fix-it" data-copy-label="Copy run slug"></span>
+        <span data-copy="alpha/fix-it" data-copy-label="Copy run slug"></span>
       </div>`)
 	if body := rr.Body.String(); strings.Contains(body, "copy.js") {
 		t.Error("run page names copy.js up front; live.js loads it")
