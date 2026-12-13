@@ -1,6 +1,7 @@
-// copy.js: the copy button. Chat's messages and every rendered code block
-// (`.prose pre`, not a Mermaid block) use it. live.js loads this script once
-// a code block is on the page; chat's page names it up front, before moe.js.
+// copy.js: the copy button. Chat's messages, every rendered code block
+// (`.prose pre`, not a Mermaid block) and every `[data-copy]` marker (the run
+// page's slug) use it. live.js loads this script once a code block or a
+// marker is on the page; chat's page names it up front, before moe.js.
 // navigator.clipboard exists only in a secure context, so on plain HTTP off
 // loopback (the tailnet reach) a write goes through a selected off-screen
 // textarea and execCommand('copy'), which a click handler may still call.
@@ -8,6 +9,7 @@
   'use strict';
 
   const CODE = '.prose pre:not([data-diagram])';
+  const MARK = '[data-copy]';
   function createCopy(env) {
     const doc = env.doc;
     // fallback copies with the textarea recipe, returning the browser's own
@@ -72,7 +74,18 @@
         pre.appendChild(b);
       }
     }
-    return { copyText, button, decorateCode };
+    // decorateCopy fills every `[data-copy]` marker in scope (scope included)
+    // with a button that copies the marker's value, once. The server writes
+    // the value; `data-copy-label` names the control.
+    function decorateCopy(scope) {
+      const marks = Array.from(scope.querySelectorAll ? scope.querySelectorAll(MARK) : []);
+      if (scope.matches && scope.matches(MARK)) marks.unshift(scope);
+      for (const el of marks) {
+        if (el.querySelector('.icon-btn')) continue;
+        el.appendChild(button(() => el.getAttribute('data-copy'), el.getAttribute('data-copy-label') || 'Copy'));
+      }
+    }
+    return { copyText, button, decorateCode, decorateCopy };
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { createCopy };
@@ -82,5 +95,6 @@
   root.moeCopy = copy;
   // A live refresh replaces a region's nodes, and their buttons with them.
   copy.decorateCode(doc);
-  doc.addEventListener('moe:swapped', () => copy.decorateCode(doc));
+  copy.decorateCopy(doc);
+  doc.addEventListener('moe:swapped', () => { copy.decorateCode(doc); copy.decorateCopy(doc); });
 })(globalThis);

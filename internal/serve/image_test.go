@@ -202,10 +202,11 @@ func TestStaticCaching(t *testing.T) {
 		}
 	}
 	// The shell's live.js loads the diagram script when a marked block
-	// appears, and the copy script when a code block does; no page but
-	// chat names either up front, so a page without one pays nothing.
+	// appears, and the copy script when a code block or a copy marker does;
+	// no page but chat names either up front, so a page without one pays
+	// nothing.
 	live := getBody(t, s, "/static/live.js")
-	for _, want := range []string{"{ sel: 'pre[data-diagram]', src: '/static/diagram.js' }", "{ sel: '.prose pre', src: '/static/copy.js' }"} {
+	for _, want := range []string{"{ sel: 'pre[data-diagram]', src: '/static/diagram.js' }", "{ sel: '.prose pre, [data-copy]', src: '/static/copy.js' }"} {
 		if !strings.Contains(live, want) {
 			t.Errorf("live.js does not load on demand: %s", want)
 		}
@@ -215,6 +216,23 @@ func TestStaticCaching(t *testing.T) {
 		if strings.Contains(lore, script) {
 			t.Errorf("shell names %s up front", script)
 		}
+	}
+}
+
+// The run page puts a copy marker for the bare slug beside its heading,
+// outside the <h1> so the heading's name stays project/slug, and leaves
+// loading copy.js to live.js.
+func TestRunPageSlugCopyMarker(t *testing.T) {
+	root := t.TempDir()
+	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	s := checkoutServer(t, root)
+	rr := get(t, s, "/run/alpha/fix-it")
+	mustContain(t, rr, `<div class="title-copy">
+        <h1 class="mono">alpha/fix-it</h1>
+        <span data-copy="fix-it" data-copy-label="Copy run slug"></span>
+      </div>`)
+	if body := rr.Body.String(); strings.Contains(body, "copy.js") {
+		t.Error("run page names copy.js up front; live.js loads it")
 	}
 }
 

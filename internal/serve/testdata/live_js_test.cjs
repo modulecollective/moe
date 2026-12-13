@@ -336,9 +336,9 @@ test('patchBlocks keeps unchanged nodes and replaces changed ones', () => {
 
 
 // copy.js's button, on a small DOM stub: elements with classes, attributes,
-// children and listeners; `.prose pre:not([data-diagram])` is the only
-// selector decorateCode asks for, and `.code-copy` / `code` the only ones
-// a block is asked for.
+// children and listeners; `.prose pre:not([data-diagram])` and
+// `[data-copy]` are the only selectors the decorators ask for, and
+// `.code-copy` / `code` / `.icon-btn` the only ones an element is asked for.
 class CEl {
   constructor(tag, opts = {}) {
     this.tagName = tag.toUpperCase(); this.children = []; this.parent = null; this.attrs = {};
@@ -356,6 +356,7 @@ class CEl {
   get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   hasAttribute(k) { return k in this.attrs; }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   appendChild(c) { c.parent = this; this.children.push(c); return c; }
   remove() { if (this.parent) { this.parent.children = this.parent.children.filter(c => c !== this); this.parent = null; } }
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
@@ -365,6 +366,8 @@ class CEl {
   matches(sel) {
     if (sel === '.prose pre:not([data-diagram])') return this.tagName === 'PRE' && !this.hasAttribute('data-diagram') && this.inProse();
     if (sel === '.code-copy') return this.classes.has('code-copy');
+    if (sel === '[data-copy]') return this.hasAttribute('data-copy');
+    if (sel === '.icon-btn') return this.classes.has('icon-btn');
     if (sel === 'code') return this.tagName === 'CODE';
     throw new Error('stub selector: ' + sel);
   }
@@ -490,4 +493,41 @@ test('a failed copy marks the button failed and says so in its title', async () 
   log.timers[0].fn();
   assert.ok(!b.classes.has('failed'));
   assert.equal(b.title, 'Copy message');
+});
+
+test('decorateCopy fills each [data-copy] marker with one button that copies its value', async () => {
+  const mark = new CEl('span'); mark.setAttribute('data-copy', 'copy-run-slug-button'); mark.setAttribute('data-copy-label', 'Copy run slug');
+  const unlabelled = new CEl('span'); unlabelled.setAttribute('data-copy', 'x');
+  const plain = new CEl('span');
+  const heading = new CEl('h1', { text: 'moe/copy-run-slug-button' });
+  const page = new CEl('main', { children: [new CEl('div', { children: [heading, mark] }), unlabelled, plain] });
+  const { copy, log } = copyEnv();
+  copy.decorateCopy(page);
+  copy.decorateCopy(page);
+  assert.equal(mark.children.length, 1, 'one button, even after a second pass');
+  assert.equal(plain.children.length, 0, 'an element without the attribute gets nothing');
+  assert.equal(heading.children.length, 0, 'the heading is left alone');
+  const b = mark.children[0];
+  assert.ok(b.classes.has('icon-btn'));
+  assert.equal(b.attrs['aria-label'], 'Copy run slug');
+  assert.equal(b.title, 'Copy run slug');
+  assert.equal(unlabelled.children[0].attrs['aria-label'], 'Copy', 'a marker without a label falls back to Copy');
+  await b.listeners.click[0]({ detail: 1 });
+  assert.deepEqual(log.exec.map(e => e.value), ['copy-run-slug-button'], 'the bare value, not the heading text');
+  assert.ok(b.classes.has('done'));
+  assert.equal(b.blurred, 1);
+  // A marker passed in itself is filled too.
+  const added = new CEl('span'); added.setAttribute('data-copy', 'y');
+  copy.decorateCopy(added);
+  assert.equal(added.children.length, 1);
+});
+
+test('decorateCopy goes through the clipboard API where the page has one', async () => {
+  const written = [];
+  const mark = new CEl('span'); mark.setAttribute('data-copy', 'fix-it');
+  const { copy, log } = copyEnv({ clipboard: { writeText: async t => { written.push(t); } } });
+  copy.decorateCopy(mark);
+  await mark.children[0].listeners.click[0]({ detail: 1 });
+  assert.deepEqual(written, ['fix-it']);
+  assert.equal(log.exec.length, 0);
 });

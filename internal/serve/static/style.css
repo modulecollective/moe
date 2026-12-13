@@ -219,6 +219,10 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 .page-title { min-width: 0; flex: 1 1 18rem; }
 .page-title h1 { margin: 0; font-size: 1.45rem; line-height: 1.25; font-weight: 650; overflow-wrap: anywhere; }
 .page-title h1.mono { font-family: var(--mono); font-size: 1.2rem; }
+.title-copy { display: flex; align-items: center; gap: .3rem; }
+.title-copy h1 { min-width: 0; }
+[data-copy] { flex: none; display: inline-flex; }
+[data-copy] .icon-btn { width: 1.9rem; height: 1.9rem; }
 .status-line { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 .action-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .action-bar > form, .action-bar > details { margin: 0; }

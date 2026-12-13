@@ -188,10 +188,12 @@ func TestChatSheetLeavesShellIconButtonsAlone(t *testing.T) {
 func TestCopyButtonStylesAreShared(t *testing.T) {
 	shell := cssRules(t, "style.css")
 	for sel, want := range map[string]string{
-		".icon-btn.done":   "var(--live)",
-		".icon-btn.failed": "var(--warn)",
-		".code-copy":       "position: absolute",
-		".prose pre":       "position: relative",
+		".icon-btn.done":        "var(--live)",
+		".icon-btn.failed":      "var(--warn)",
+		".code-copy":            "position: absolute",
+		".prose pre":            "position: relative",
+		".title-copy":           "display: flex",
+		"[data-copy] .icon-btn": "width: 1.9rem",
 	} {
 		if r, ok := hasSelector(shell, sel); !ok || !strings.Contains(r.Body, want) {
 			t.Errorf("style.css %s lacks %q: %+v", sel, want, r)

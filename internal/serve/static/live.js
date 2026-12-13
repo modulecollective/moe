@@ -250,9 +250,10 @@
   });
 
   // Scripts a page needs only once a block of theirs is on it: diagram.js
-  // draws marked blocks, copy.js puts a copy button on each code block.
-  // A script the page already names (chat names copy.js) is not added again.
-  const onDemand = [{ sel: 'pre[data-diagram]', src: '/static/diagram.js' }, { sel: '.prose pre', src: '/static/copy.js' }];
+  // draws marked blocks, copy.js puts a copy button on each code block and
+  // `[data-copy]` marker. A script the page already names (chat names
+  // copy.js) is not added again.
+  const onDemand = [{ sel: 'pre[data-diagram]', src: '/static/diagram.js' }, { sel: '.prose pre, [data-copy]', src: '/static/copy.js' }];
   const wantScripts = () => {
     for (const want of onDemand) {
       if (want.loaded || !doc.querySelector(want.sel)) continue;
