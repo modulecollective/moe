@@ -171,10 +171,10 @@ type stageSessionOpts struct {
 	Model string
 	// CanvasSkeleton, when non-empty, is written to the canvas file the
 	// first time the document is opened (the EnsureDocument-mutated
-	// branch). Lets stages with a fixed structural canvas — design's and push's
-	// required headings — seed the agent's first read with the shape it has to
-	// fill, instead of relying on the prompt fragment alone. Skipped on
-	// resume turns.
+	// branch). Lets stages with a fixed structural canvas — design's,
+	// review's and push's required headings — seed the agent's first read
+	// with the shape it has to fill, instead of relying on the prompt
+	// fragment alone. Skipped on resume turns.
 	CanvasSkeleton string
 	// ExtraStagePaths, when non-nil, runs after the agent session
 	// ends and before commitTurn. It receives the session worktree

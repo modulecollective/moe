@@ -1274,9 +1274,6 @@ func finishRecordedMerge(root string, md *run.Metadata, tip string, stdout, stde
 	return 0, nil
 }
 
-// writeMechanicalPushNote leaves an explicit push canvas for the
-// fast-forward merge path without running synthesis. The note lists
-// each stage record file and whether it was present.
 // pushRerunCommand renders the command that reruns the stage whose
 // agent writes — and so must commit — the run's code: the workflow's
 // diff stage. Empty when the workflow names none (or is unknown), and
@@ -1289,6 +1286,9 @@ func pushRerunCommand(md *run.Metadata) string {
 	return fmt.Sprintf("moe %s %s %s/%s", md.Workflow, wf.DiffStage(), md.Project, md.ID)
 }
 
+// writeMechanicalPushNote leaves an explicit push canvas for the
+// fast-forward merge path without running synthesis. The note lists
+// each stage record file and whether it was present.
 func writeMechanicalPushNote(root string, md *run.Metadata) (string, error) {
 	rel := run.ContentPath(md.Project, md.ID, "push")
 	path := filepath.Join(root, rel)

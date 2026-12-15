@@ -489,7 +489,8 @@ func workflowNames() []string {
 // replaced. A retired stage is not on the ladder and is never
 // dispatched; its historical documents stay readable (register it with
 // RegisterDoc for that), its typed verb is unknown to the workflow's
-// command group, and a stylesheet selector naming it refuses with the replacement named.
+// command group, and a stylesheet selector naming it refuses with the
+// replacement named.
 func (w *workflowDef) RetireStage(name, replacement string) {
 	if slices.Contains(w.stageOrder, name) {
 		panic("cli: retired stage still on the ladder " + w.Name + " " + name)
