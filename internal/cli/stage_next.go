@@ -1302,7 +1302,7 @@ func nominatedCloseFailure(md *run.Metadata, err error, stderr io.Writer) cascad
 // returns exactly what a real ship returns, and only the record tells them
 // apart.
 func cascadeShipStep(workflow string, md *run.Metadata, stdout, stderr io.Writer) (steps []cascadeStepResult, shipped bool, code int) {
-	ctx, stop := watchHeadlessShip()
+	ctx, stop := watchTermination()
 	defer stop()
 	args := []string{md.Project + "/" + md.ID}
 	opts := pushRunOptions{Headless: true, shipContext: ctx, prPin: &pushPRPin{}}

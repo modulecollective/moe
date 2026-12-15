@@ -1,10 +1,18 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"os/signal"
 	"sync/atomic"
+	"syscall"
 )
+
+// watchTermination keeps the owner alive to settle isolated Git processes
+// and release its locks before the command exits.
+func watchTermination() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+}
 
 // The backend owns delivery to its child. This watcher extends MoE's SIGINT
 // lifetime across preparation, commit and teardown after the backend's Wait.

@@ -178,7 +178,7 @@ func TestMergePointerBumpProcess(t *testing.T) {
 		}
 		opts := pushRunOptions{Headless: mode == "headless"}
 		if canceled := os.Getenv("MOE_POINTER_CANCEL_OBSERVED"); canceled != "" {
-			ctx, stop := watchHeadlessShip()
+			ctx, stop := watchTermination()
 			defer stop()
 			opts.shipContext = ctx
 			stopObserving := context.AfterFunc(ctx, func() {

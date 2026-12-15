@@ -19,7 +19,7 @@ import (
 func refreshLocked(t *testing.T, root string) error {
 	t.Helper()
 	return repolock.With(root, repolock.Options{Purpose: "docket-refresh"}, func() error {
-		return RefreshForDiscovery(root)
+		return RefreshForDiscovery(t.Context(), root)
 	})
 }
 
@@ -141,7 +141,7 @@ fi`)
 			var err error
 			if mode == "deadline-after-conflict" {
 				err = repolock.With(root, repolock.Options{Purpose: "docket-refresh"}, func() error {
-					return refreshForDiscovery(root, 2*time.Second)
+					return refreshForDiscovery(t.Context(), root, 2*time.Second)
 				})
 				if !errors.Is(err, context.DeadlineExceeded) {
 					t.Fatalf("expected timeout after real conflict: %v", err)
@@ -283,7 +283,7 @@ exec sleep 15
 		t.Fatal(err)
 	}
 	err := repolock.With(root, repolock.Options{Purpose: "docket-refresh"}, func() error {
-		return refreshForDiscovery(root, time.Second)
+		return refreshForDiscovery(t.Context(), root, time.Second)
 	})
 	requireDiscoveryError(t, err, "timed out", "upload transport is stalled with prompts disabled")
 	if !errors.Is(err, context.DeadlineExceeded) {

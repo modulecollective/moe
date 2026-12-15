@@ -1,0 +1,335 @@
+//go:build linux
+
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/repolock"
+	"github.com/modulecollective/moe/internal/serve/pty"
+)
+
+func TestDocketRefreshInterruptKeepsRepoLocked(t *testing.T) {
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("requires flock to track the Git process group")
+	}
+	for _, phase := range []string{"transport", "retry", "checkout", "pull-conflict", "abort"} {
+		t.Run(phase, func(t *testing.T) {
+			root := spawnFixture(t)
+			seedParkedRun(t, root, "spark")
+			docketRuns(t, root, "moe/spark")
+			writeChoreDefinition(t, root, "moe", "readme-refresh")
+			gittest.Run(t, root, "commit", "--allow-empty", "-m", "work: touch\n\nMoE-Chore-Touched: moe/readme-refresh\n")
+			wantRuns := gittest.Output(t, root, "ls-tree", "-r", "HEAD", "projects/moe/runs")
+			gittest.WriteAndCommit(t, root, ".gitattributes", "z-last.txt filter=discovery-gate\n", "filter setup")
+			gittest.WriteAndCommit(t, root, "a-first.txt", "base\n", "first file")
+			gittest.WriteAndCommit(t, root, "z-last.txt", "base\n", "filtered file")
+			gittest.WriteAndCommit(t, root, "zz-after.txt", "base\n", "last file")
+			origin, peer := newDiscoveryPeer(t, root)
+
+			dir := t.TempDir()
+			t.Setenv("MOE_DISCOVERY_TEST_DIR", dir)
+			t.Setenv("MOE_DISCOVERY_TEST_PHASE", phase)
+			t.Setenv("MOE_DISCOVERY_TEST_ORIGIN", origin)
+			prepareDocketInterrupt(t, root, peer, dir, phase)
+			local := gittest.HeadSHA(t, root)
+			tracking := gittest.Output(t, root, "rev-parse", "@{u}")
+			if phase == "retry" {
+				tracking = local // The real push updates this before the retry.
+			}
+			if phase != "transport" && phase != "retry" {
+				tracking = gittest.HeadSHA(t, peer) // Fetch completes before the stall.
+			}
+			t.Setenv("MOE_DISCOVERY_TEST_HEAD", local)
+			t.Setenv("MOE_DISCOVERY_TEST_TRACKING", tracking)
+
+			cmd := docketRefreshProcess(t, "ride")
+			terminal, err := pty.Start(cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			drained := make(chan struct{})
+			go func() {
+				defer close(drained)
+				_, _ = io.Copy(io.Discard, terminal.File())
+			}()
+			t.Cleanup(func() {
+				_ = terminal.File().Close()
+				<-drained
+			})
+			exited := make(chan error, 1)
+			go func() { exited <- cmd.Wait() }()
+			waited := false
+			t.Cleanup(func() {
+				if !waited {
+					_ = cmd.Process.Kill()
+					<-exited
+				}
+			})
+			waitDocketInterruptGate(t, dir)
+			if phase == "retry" {
+				if attempts, err := os.ReadFile(filepath.Join(dir, "attempts")); err != nil || string(attempts) != "pull\npull\n" {
+					t.Fatalf("did not reach the second pull: %q, %v", attempts, err)
+				}
+			}
+
+			writer := docketRefreshProcess(t, "writer")
+			var writerLog strings.Builder
+			writer.Stdout, writer.Stderr = &writerLog, &writerLog
+			if err := writer.Start(); err != nil {
+				t.Fatal(err)
+			}
+			writerDone := make(chan error, 1)
+			go func() { writerDone <- writer.Wait() }()
+			writerWaited := false
+			t.Cleanup(func() {
+				if !writerWaited {
+					_ = writer.Process.Kill()
+					<-writerDone
+				}
+			})
+
+			switch phase {
+			case "retry":
+				err = cmd.Process.Signal(syscall.SIGTERM)
+			case "checkout":
+				err = syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+			default:
+				_, err = terminal.File().Write([]byte{3})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if phase == "abort" {
+				// Serve can send two Ctrl-Cs and then hang up. A second signal
+				// must leave the owner holding the lock while abort is stalled.
+				if _, err := terminal.File().Write([]byte{3}); err != nil {
+					t.Fatal(err)
+				}
+				if err := terminal.File().Close(); err != nil {
+					t.Fatal(err)
+				}
+				out, err := docketRefreshProcess(t, "contender").CombinedOutput()
+				if err == nil || !strings.Contains(string(out), "timed out waiting") || !strings.Contains(string(out), "docket-refresh") {
+					t.Fatalf("abort lost repolock during interruption: %v\n%s", err, out)
+				}
+				gittest.WriteFile(t, filepath.Join(dir, "release"), "")
+			}
+
+			select {
+			case err := <-writerDone:
+				writerWaited = true
+				if err != nil {
+					t.Fatalf("second lock holder: %v\n%s", err, &writerLog)
+				}
+				t.Log(strings.TrimSpace(writerLog.String()))
+			case <-time.After(10 * time.Second):
+				t.Fatal("second lock holder did not finish")
+			}
+
+			select {
+			case err := <-exited:
+				waited = true
+				exit, ok := errors.AsType[*exec.ExitError](err)
+				body, readErr := os.ReadFile(filepath.Join(dir, "ride.log"))
+				if !ok || exit.ExitCode() != exitInterrupted || readErr != nil {
+					t.Fatalf("interrupted ride = %v, log = %q (%v)", err, body, readErr)
+				}
+				requireSyncText(t, string(body), "docket: bureaucracy sync", "context canceled")
+				if phase == "abort" || phase == "pull-conflict" {
+					requireSyncText(t, string(body), "CONFLICT", "aborted the rebase")
+				}
+				t.Log(strings.TrimSpace(string(body)))
+			case <-time.After(5 * time.Second):
+				t.Fatal("interrupted ride did not exit")
+			}
+			gittest.WriteFile(t, filepath.Join(dir, "release"), "")
+			if phase != "abort" {
+				if _, err := os.Stat(filepath.Join(dir, "continued")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("interrupted Git work continued: %v", err)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(dir, "emit")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("interrupted ride emitted a run: %v", err)
+			}
+			if got := gittest.Output(t, root, "ls-tree", "-r", "HEAD", "projects/moe/runs"); got != wantRuns {
+				t.Fatalf("interrupted ride ran bookkeeping: %s", got)
+			}
+			if got := gittest.HeadSHA(t, root); got != local {
+				t.Fatalf("HEAD changed after lock handoff: %s, want %s", got, local)
+			}
+		})
+	}
+}
+
+func prepareDocketInterrupt(t *testing.T, root, peer, dir, phase string) {
+	t.Helper()
+	// An inherited flock measures the lifetime of the shell and its wait
+	// child independently of Git's output pipes and the ride's exit.
+	writeExecutable(t, filepath.Join(dir, "gate"), `#!/bin/sh
+set -e
+cd "$MOE_DISCOVERY_TEST_DIR"
+exec 9>git-group.lock
+flock -xn 9
+: >ready
+for attempt in $(seq 1 500); do
+  if [ -f release ]; then
+    : >continued
+    exit 0
+  fi
+  sleep .02
+done
+exit 73
+`)
+	entry := "remote-only.txt"
+	switch phase {
+	case "checkout":
+		entry = "z-last.txt"
+		gittest.WriteAndCommit(t, peer, "a-first.txt", "peer first\n", "first checkout write")
+		gittest.WriteAndCommit(t, peer, "zz-after.txt", "peer last\n", "last checkout write")
+		gittest.Run(t, root, "config", "filter.discovery-gate.smudge", `"$MOE_DISCOVERY_TEST_DIR/gate" && cat`)
+	case "abort", "pull-conflict":
+		entry = "z-last.txt"
+		gittest.WriteAndCommit(t, root, entry, "local\n", "local conflicting edit")
+		gittest.Run(t, root, "config", "rebase.backend", "merge")
+	case "retry":
+		gittest.WriteAndCommit(t, root, "retry.txt", "local\n", "entry published by rival")
+	}
+	if phase != "retry" {
+		gittest.WriteAndCommit(t, peer, entry, "peer\n", "peer entry")
+		gittest.Run(t, peer, "push")
+	}
+	if phase == "transport" || phase == "retry" {
+		gittest.Run(t, root, "remote", "set-url", "origin", "ssh://discovery.invalid/journal")
+		writeExecutable(t, filepath.Join(dir, "ssh"), `#!/bin/sh
+set -e
+"$MOE_DISCOVERY_TEST_DIR/gate"
+exec git-upload-pack "$MOE_DISCOVERY_TEST_ORIGIN"
+`)
+		t.Setenv("GIT_SSH_COMMAND", filepath.Join(dir, "ssh"))
+		t.Setenv("GIT_SSH_VARIANT", "ssh")
+	}
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MOE_DISCOVERY_TEST_REAL_GIT", realGit)
+	writeExecutable(t, filepath.Join(dir, "git"), `#!/bin/sh
+set -e
+case "$MOE_DISCOVERY_TEST_PHASE:$1:$2:${3-}" in
+  retry:-c:*:pull)
+    attempts="$MOE_DISCOVERY_TEST_DIR/attempts"
+    if [ ! -f "$attempts" ]; then
+      echo pull >>"$attempts"
+      "$MOE_DISCOVERY_TEST_REAL_GIT" -c remote.origin.pushurl="$MOE_DISCOVERY_TEST_ORIGIN" push origin main
+      exit 74
+    fi
+    echo pull >>"$attempts" ;;
+  pull-conflict:-c:*:pull)
+    "$MOE_DISCOVERY_TEST_REAL_GIT" "$@" || {
+      "$MOE_DISCOVERY_TEST_DIR/gate"
+      exit 74
+    } ;;
+  abort:rebase:--abort:)
+    "$MOE_DISCOVERY_TEST_DIR/gate" ;;
+esac
+exec "$MOE_DISCOVERY_TEST_REAL_GIT" "$@"
+`)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Cleanup(func() {
+		// Also release a surviving Git group when the regression fails.
+		_ = os.WriteFile(filepath.Join(dir, "release"), nil, 0o600)
+		_ = exec.Command("flock", "-w", "12", filepath.Join(dir, "git-group.lock"), "true").Run()
+	})
+}
+
+func waitDocketInterruptGate(t *testing.T, dir string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "ready")); err == nil {
+			return
+		}
+	}
+	body, _ := os.ReadFile(filepath.Join(dir, "ride.log"))
+	t.Fatalf("Git did not reach the interruption gate: %s", body)
+}
+
+func docketRefreshProcess(t *testing.T, mode string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDocketRefreshProcess$")
+	cmd.Dir = os.Getenv("MOE_HOME")
+	cmd.Env = append(os.Environ(), "MOE_DISCOVERY_TEST_MODE="+mode)
+	if mode == "ride" {
+		spawned := ""
+		switch os.Getenv("MOE_DISCOVERY_TEST_PHASE") {
+		case "transport", "abort":
+			spawned = "1"
+		}
+		cmd.Env = append(cmd.Env, "MOE_SERVE_AGENT="+spawned, "TERM=xterm-256color",
+			"TMPDIR="+os.Getenv("MOE_DISCOVERY_TEST_DIR"))
+	}
+	return cmd
+}
+
+func TestDocketRefreshProcess(t *testing.T) {
+	mode := os.Getenv("MOE_DISCOVERY_TEST_MODE")
+	if mode == "" {
+		return
+	}
+	root, dir := os.Getenv("MOE_HOME"), os.Getenv("MOE_DISCOVERY_TEST_DIR")
+	phase := os.Getenv("MOE_DISCOVERY_TEST_PHASE")
+	if mode == "ride" {
+		log, err := os.Create(filepath.Join(dir, "ride.log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		code := Run([]string{"docket", "ride", "--emit-run", filepath.Join(dir, "emit")}, log, log)
+		_ = log.Close()
+		os.Exit(code)
+	}
+	budget := 8 * time.Second
+	if mode == "contender" {
+		budget = 300 * time.Millisecond
+	}
+	err := repolock.With(root, repolock.Options{Purpose: "second-writer", Budget: budget}, func() error {
+		out, err := exec.Command("flock", "-n", filepath.Join(dir, "git-group.lock"), "true").CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("Git group still held its flock at repolock handoff: %w (%s)", err, out)
+		}
+		if head := gittest.HeadSHA(t, root); head != os.Getenv("MOE_DISCOVERY_TEST_HEAD") {
+			t.Fatalf("handoff HEAD = %s", head)
+		}
+		if want, tracking := os.Getenv("MOE_DISCOVERY_TEST_TRACKING"), gittest.Output(t, root, "rev-parse", "@{u}"); tracking != want {
+			t.Fatalf("handoff tracking ref = %s, want %s", tracking, want)
+		}
+		if paused, err := git.PausedOperation(root); err != nil || paused != nil {
+			t.Fatalf("handoff operation = %v, %v", paused, err)
+		}
+		if phase == "checkout" {
+			if first, err := os.ReadFile(filepath.Join(root, "a-first.txt")); err != nil || string(first) != "peer first\n" {
+				t.Fatalf("fast-forward did not reach checkout: %q, %v", first, err)
+			}
+			if last, err := os.ReadFile(filepath.Join(root, "zz-after.txt")); err != nil || string(last) != "base\n" {
+				t.Fatalf("checkout wrote past the stalled filter: %q, %v", last, err)
+			}
+		} else if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
+			t.Fatalf("handoff checkout = %q", status)
+		}
+		fmt.Println("second process acquired repolock after Git stopped and verified HEAD, tracking ref and checkout")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

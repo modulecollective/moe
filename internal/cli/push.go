@@ -8,11 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/modulecollective/moe/internal/docket"
@@ -63,12 +61,6 @@ type pushRunOptions struct {
 type pushPRPin struct {
 	url  string
 	head string
-}
-
-func watchHeadlessShip() (context.Context, context.CancelFunc) {
-	// A controlling terminal can hang up while an isolated Git group
-	// is still publishing. Cancel it before the ship unwinds its run lock.
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 }
 
 func pushInterrupted(ctx context.Context, stderr io.Writer) bool {
@@ -205,7 +197,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		ctx = opts.shipContext
 		if ctx == nil {
 			var stop context.CancelFunc
-			ctx, stop = watchHeadlessShip()
+			ctx, stop = watchTermination()
 			defer stop()
 		}
 	}

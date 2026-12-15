@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/modulecollective/moe/internal/chore"
@@ -119,7 +117,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 
 	moePrintf(stdout, "moe serve: http://%s/\n", srv.Addr())
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := watchTermination()
 	defer stop()
 	if err := srv.ListenAndServe(ctx); err != nil {
 		moePrintf(stderr, "%v\n", err)

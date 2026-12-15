@@ -893,12 +893,15 @@ The unattended pull has one minute, including a single retry if serve's
 pusher wins a tracking-ref race. A paused Git operation, tracked changes on a
 tracking branch or a failed refresh holds discovery. The heartbeat records the
 hold on `/serve`, logs the cause, defers cleanup and PR work, and retries on
-the next tick. A ride exits 1 before bookkeeping. When a failed pull starts a
-conflicting rebase, MoE attempts one abort to restore the local work. Run
-`moe sync` to reconcile the conflict manually. Use `git status` to inspect
-tracked changes or a Git operation that needs attention. If the journal
-refresh changes a project's recorded revision and leaves its initialized
-checkout behind, `moe sync` updates that checkout.
+the next tick. A ride exits 1 before bookkeeping on failure. Ctrl-C, SIGTERM
+or a terminal hangup during the ride's refresh cancels its pull and exits 130
+before bookkeeping. When a failed or canceled pull starts a rebase, MoE
+attempts one bounded abort to restore the local work. Git and any abort
+settle before the lock passes to another writer. Run `moe sync` to reconcile
+the conflict manually. Use `git status` to inspect tracked changes or a Git
+operation that needs attention. If the journal refresh changes a project's
+recorded revision and leaves its initialized checkout behind, `moe sync`
+updates that checkout.
 
 `moe serve pause` pauses new docket rides across the bureaucracy until
 `moe serve unpause` clears it; `moe serve status` reports it. The commands work

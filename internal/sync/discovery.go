@@ -18,11 +18,14 @@ const JournalTransportTimeout = time.Minute
 
 // RefreshForDiscovery refreshes the checked-out journal before an unattended
 // docket pass. The caller holds repolock from entry through any cleanup.
-func RefreshForDiscovery(root string) error {
-	return refreshForDiscovery(root, JournalTransportTimeout)
+func RefreshForDiscovery(ctx context.Context, root string) error {
+	return refreshForDiscovery(ctx, root, JournalTransportTimeout)
 }
 
-func refreshForDiscovery(root string, timeout time.Duration) error {
+func refreshForDiscovery(ctx context.Context, root string, timeout time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	paused, err := git.PausedOperation(root)
 	if err != nil {
 		return fmt.Errorf("inspect Git operation state: %w", err)
@@ -43,11 +46,11 @@ func refreshForDiscovery(root string, timeout time.Duration) error {
 		return fmt.Errorf("tracked changes in %s. Run git status and reconcile the changes before retrying", root)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	transport, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var output bytes.Buffer
 	pullErr := pullOverLocalPush(root, func() error {
-		return git.StreamContext(ctx, root, &output, &output, pullRebaseArgs...)
+		return git.StreamContext(transport, root, &output, &output, pullRebaseArgs...)
 	}, nil)
 	if pullErr != nil && output.Len() > 0 {
 		pullErr = fmt.Errorf("%w\n%s", pullErr, strings.TrimSpace(output.String()))
@@ -86,8 +89,8 @@ func finishDiscoveryPull(root string, pullErr error) error {
 		if err != nil || !inProgress {
 			return errors.Join(pullErr, fmt.Errorf("cannot verify the rebase started by the pull in %s. Run git status", root), err)
 		}
-		// A timed-out pull has already used its context. Give abort its own
-		// deadline under the same repository lock.
+		// An interrupted or timed-out pull may have left a rebase. Finish
+		// its one authorized abort under the lock with a fresh deadline.
 		ctx, cancel := context.WithTimeout(context.Background(), JournalTransportTimeout)
 		defer cancel()
 		_, err = abortPullRebase(ctx, root)

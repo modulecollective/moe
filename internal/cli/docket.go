@@ -446,7 +446,7 @@ func runDocketRide(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Refreshes the bureaucracy from its configured upstream before reconciling PRs,")
 		moePrintln(stderr, "opening due chores, dropping leaving entries and riding the docket's one pick.")
-		moePrintln(stderr, "A failed refresh stops the ride before bookkeeping.")
+		moePrintln(stderr, "A failed or interrupted refresh stops the ride before bookkeeping.")
 	}
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -491,10 +491,11 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 	clockQuota = &docketQuota{root: root}
 	defer func() { clockQuota = prior }()
 
-	if err := repolock.With(root, repolock.Options{Purpose: "docket-refresh"}, func() error {
-		return moesync.RefreshForDiscovery(root)
-	}); err != nil {
+	if err := refreshDocketRide(root); err != nil {
 		moePrintf(stderr, "docket: bureaucracy sync: %v\n", err)
+		if errors.Is(err, context.Canceled) {
+			return exitInterrupted
+		}
 		return 1
 	}
 	docketBookkeeping(root, stdout, stderr)
@@ -527,6 +528,21 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 		return combineRideExit(0, kickCIRepair(root, key, prs, stdout, stderr))
 	}
 	return rideDocketEntry(root, key, stdout, stderr)
+}
+
+// Keep termination signals latched until repolock releases. The pull and
+// its retry cancel together, and a rebase they started can still be aborted
+// under the lock. Restore normal signal handling before riding the pick.
+func refreshDocketRide(root string) error {
+	ctx, stop := watchTermination()
+	defer stop()
+	err := repolock.With(root, repolock.Options{Purpose: "docket-refresh"}, func() error {
+		return moesync.RefreshForDiscovery(ctx, root)
+	})
+	if cancelled := ctx.Err(); cancelled != nil && !errors.Is(err, cancelled) {
+		return errors.Join(err, cancelled)
+	}
+	return err
 }
 
 // docketBookkeeping runs after refresh: finished PRs reconciled for

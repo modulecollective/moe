@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -124,7 +125,9 @@ func (g *heartbeatGate) docketWrite(subject string, edit func([]docket.Entry) []
 // everything.
 func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 	if err := g.withRepo(repolock.Options{Purpose: "docket-refresh"}, func() error {
-		return moesync.RefreshForDiscovery(g.root)
+		// Serve joins its ticker on shutdown, so the owner can finish this
+		// bounded refresh and any abort before handing off repolock.
+		return moesync.RefreshForDiscovery(context.Background(), g.root)
 	}); err != nil {
 		g.mu.Lock()
 		clear(g.tickPRs)
