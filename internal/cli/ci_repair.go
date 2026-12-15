@@ -38,6 +38,9 @@ type repairDecision struct {
 	hold      string
 	exhausted bool
 	noWork    bool
+	// wait names what clears hold with no operator act (a wait* word), or
+	// "" when the hold needs the operator. The docket walk reads it.
+	wait string
 }
 
 var ciRepairNow = time.Now
@@ -53,6 +56,10 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 	md := sc.byKey[p.Run]
 	if md == nil || md.Workflow != sdlcWorkflow || md.Status != run.StatusPushed || sc.idx.PRURL[p.Run] != p.PR {
 		return repairDecision{hold: "run is no longer a pushed sdlc run with this recorded PR"}
+	}
+	if p.Error == "" && p.State == "MERGED" {
+		// The next reconcile flips the run to merged.
+		return repairDecision{hold: "PR is merged; the run settles on the next reconcile", wait: waitMerge}
 	}
 	if p.Error != "" || p.State != "OPEN" || p.Head == "" {
 		return repairDecision{hold: "PR is not open or could not be read"}
@@ -78,14 +85,22 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 	if why := reapHeldReason(md, sc.idx.LastOperatorActivity[p.Run]); why != "" {
 		return repairDecision{hold: "is held — " + why}
 	}
-	if hold, _ := quotaWaitHold(sc, md, time.Now()); hold != "" {
-		return repairDecision{hold: hold}
+	if hold, quota := quotaWaitHold(sc, md, time.Now()); hold != "" {
+		d := repairDecision{hold: hold}
+		if quota {
+			d.wait = waitQuota
+		}
+		return d
 	}
 	if stage := openSessionStageExcept(sc.root, md, ownBranch); stage != "" {
-		return repairDecision{hold: "run has an open session at " + stage}
+		return repairDecision{hold: "run has an open session at " + stage, wait: waitCIRepair}
 	}
 	if hold := runOwnerHold(sc.root, md); hold != "" {
-		return repairDecision{hold: "run " + hold}
+		d := repairDecision{hold: "run " + hold}
+		if hold == runOwnerBusyHold {
+			d.wait = waitCIRepair
+		}
+		return d
 	}
 	if hold := controlHoldPhrase(sc.root, md); hold != "" {
 		return repairDecision{hold: "run " + hold}
@@ -116,7 +131,7 @@ func ciRepairEligibility(sc *boardScan, p ownedPRChecks, ownBranch string) repai
 	if history.count > 0 {
 		due := history.lastFailure.Add(ciRepairDelay(history.count))
 		if ciRepairNow().Before(due) {
-			return repairDecision{hold: "CI repair retry due at " + due.Local().Format("2006-01-02 15:04:05 MST")}
+			return repairDecision{hold: "CI repair retry due at " + due.Local().Format("2006-01-02 15:04:05 MST"), wait: waitCIRepair}
 		}
 	}
 	return repairDecision{ids: fresh}

@@ -27,7 +27,11 @@ type DocketEntryView struct {
 	Ref    string
 	State  string
 	Reason string
-	// ShowQuotaWait allows the row's recorded retry to describe a held head.
+	// Wait is what a waiting entry waits for: "CI", "merge", "CI repair"
+	// or "quota".
+	Wait string
+	// ShowQuotaWait allows the row's recorded retry to describe a waiting
+	// head.
 	ShowQuotaWait bool
 }
 
@@ -161,7 +165,7 @@ func (vm *docketSectionVM) showStates() {
 		}
 		e.Row.Parts.Status = docketStatus(e.DocketEntryView)
 	}
-	if queued > 0 && head != nil && head.Row != nil && head.Row.Parts.Status.Label == wordWaitingForQuota {
+	if queued > 0 && head != nil && head.State == "waiting" {
 		if queued == 1 {
 			head.QueueDetail = "First on the docket · 1 run queued behind it"
 		} else {
@@ -171,14 +175,18 @@ func (vm *docketSectionVM) showStates() {
 }
 
 // docketStatus is an entry's walk state in a word. Only the first entry
-// starts: Next when the next ride starts it, Needs you when it cannot move,
-// which stops the docket. Every entry below it is Queued. The walk's reason
-// goes on hover. A leaving entry shows a done dot and no word: it is gone
-// next tick.
+// starts: Next when the next ride starts it, Waiting while a machine
+// mechanism will move it, Needs you when only the operator can; either
+// stops the docket. Every entry below it is Queued. The walk's reason goes
+// on hover. A leaving entry shows a done dot and no word: it is gone next
+// tick.
 func docketStatus(e DocketEntryView) statusVM {
 	switch e.State {
 	case "next":
 		return statusVM{Label: "Next", Dot: "dot-idle", Title: "starts on the next ride"}
+	case "waiting":
+		return statusVM{Label: wordWaiting, Dot: "dot-idle", Detail: "for " + e.Wait,
+			Title: "nothing below it starts until it moves: it " + e.Reason}
 	case "held":
 		return statusVM{Label: wordNeedsYou, Dot: statusDot[wordNeedsYou], Detail: "stuck",
 			Title: "nothing below it starts until it moves: it " + e.Reason}

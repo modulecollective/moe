@@ -60,15 +60,15 @@ func (g *heartbeatGate) mergeGreen(sc *boardScan, now time.Time, log io.Writer) 
 		tried, triedOK := g.mergeTried[p.Run]
 		g.mu.Unlock()
 
-		if hold := mergeHold(sc, *p, nil); hold != "" {
-			p.MergeHold = hold
+		if hold, waits := mergeHold(sc, *p, nil); hold != "" {
+			p.MergeHold, p.MergeHoldWaits = hold, waits
 			continue
 		}
 		if !second {
 			continue
 		}
 		if triedOK && tried.head == p.Head && now.Sub(tried.at) < mergeRetryInterval {
-			p.MergeHold = tried.reason
+			p.MergeHold, p.MergeHoldWaits = tried.reason, false
 			continue
 		}
 		if !pauseChecked {
@@ -115,8 +115,8 @@ func (g *heartbeatGate) mergeOne(p *ownedPRChecks, now time.Time, log io.Writer)
 	if !ok {
 		return
 	}
-	if hold := mergeHold(sc, current, owner); hold != "" {
-		p.MergeHold = hold
+	if hold, waits := mergeHold(sc, current, owner); hold != "" {
+		p.MergeHold, p.MergeHoldWaits = hold, waits
 		return
 	}
 	head := sc.idx.PRHead[p.Run]
@@ -157,7 +157,7 @@ func (g *heartbeatGate) refused(p *ownedPRChecks, head string, now time.Time, re
 	g.mu.Lock()
 	g.mergeTried[p.Run] = mergeAttempt{head: head, at: now, reason: reason}
 	g.mu.Unlock()
-	p.MergeHold = reason
+	p.MergeHold, p.MergeHoldWaits = reason, false
 }
 
 const repoMergeFields = "rebaseMergeAllowed,squashMergeAllowed,mergeCommitAllowed"

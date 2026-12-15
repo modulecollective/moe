@@ -638,7 +638,10 @@ func TestNoteAdmitsFollowUpOnGreenPR(t *testing.T) {
 		t.Fatalf("green PR without a note: hold %q", hold)
 	}
 	entries := []docket.Entry{{Project: "moe", Slug: "fix-ci"}}
-	if w := walkDocket(sc, entries, []ownedPRChecks{p}); w.Picked() != nil || !strings.Contains(w.Items[0].Reason, "awaits merge of "+repairURL) {
+	// The fixture records no PR head, so the walk's own merge-hold read
+	// holds it: the clock would not merge it either.
+	if w := walkDocket(sc, entries, []ownedPRChecks{p}); w.Picked() != nil || w.Items[0].State != docketHeld ||
+		!strings.Contains(w.Items[0].Reason, repairURL+" is not merged: MoE recorded no head for this PR") {
 		t.Fatalf("green PR without a note picked: %+v", w.Items)
 	}
 

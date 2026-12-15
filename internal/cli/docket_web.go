@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/refusal"
@@ -12,8 +13,9 @@ import (
 )
 
 // readServeDocket is the board's Docket section. It walks without PR
-// evidence — a page render does not call GitHub — so a pushed entry reads
-// as awaiting merge.
+// evidence — a page render does not call GitHub — so a pushed head reads
+// as waiting for merge, and then takes the heartbeat's last verdict on it
+// (refinePushedHead).
 func readServeDocket(root string) (serve.DocketView, error) {
 	doc, err := docket.Read(root)
 	if err != nil {
@@ -24,16 +26,39 @@ func readServeDocket(root string) (serve.DocketView, error) {
 		return serve.DocketView{}, errors.New("could not read the board")
 	}
 	w := walkDocket(sc, doc.Entries, nil)
+	prs := freshPRStates(root, sc.idx, time.Now())
 	out := serve.DocketView{Hash: doc.Hash}
 	for _, it := range w.Items {
+		if it.Repair && it.State == docketWaiting {
+			it = refinePushedHead(it, prs)
+		}
 		out.Entries = append(out.Entries, serve.DocketEntryView{
-			Ref: it.Entry.Key(), State: it.State, Reason: it.Reason,
+			Ref: it.Entry.Key(), State: it.State, Reason: it.Reason, Wait: it.Wait,
 			// For pushed runs the journal's pre-claim retry is the evidence
 			// available to the Board, which walks without live PR checks.
-			ShowQuotaWait: it.State == docketHeld && (it.QuotaHeld || it.Repair),
+			ShowQuotaWait: it.State == docketWaiting && (it.Wait == waitQuota || it.Repair),
 		})
 	}
 	return out, nil
+}
+
+// refinePushedHead reads a pushed head through the heartbeat's last fresh
+// tick: held with the tick walk's reason when it published a Hold, else
+// waiting on what its CI verdict says. With no fresh state the head stays
+// waiting for merge, the honest reading of a pushed run nobody is
+// watching. The verdict lags at most one tick.
+func refinePushedHead(it docketItem, prs map[string]serve.PRState) docketItem {
+	st, ok := prs[it.Entry.Key()]
+	switch {
+	case !ok:
+	case st.Hold != "":
+		it.State, it.Wait, it.Reason = docketHeld, "", st.Hold
+	case st.CI == serve.PRCIPending:
+		it.Wait, it.Reason = waitCI, "is pushed; awaits CI on "+st.PR
+	case st.CI == serve.PRCIFailed:
+		it.Wait, it.Reason = waitCIRepair, "is pushed; CI failed on "+st.PR+"; a CI repair follows"
+	}
+	return it
 }
 
 // editServeDocket applies one web post as one docket write, checked against

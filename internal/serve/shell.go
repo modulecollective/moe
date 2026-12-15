@@ -345,6 +345,10 @@ const (
 	// wordClosed is every finished row's word on the Board: merged,
 	// closed or abandoned alike; its stage says which.
 	wordClosed = "Closed"
+	// wordWaiting is a docket head's word while a machine mechanism (CI,
+	// merge on green, a retry clock) will move it with no operator act;
+	// the detail says what for. Waiting for quota is its quota form.
+	wordWaiting = "Waiting"
 )
 
 // statusRank orders the words by urgency: a summary with parts of several

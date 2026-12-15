@@ -166,18 +166,23 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 }
 
 // projectDecisions is the per-project account of the walk, for /serve: a
-// project with docket entries is held while its first entry is, with every
-// entry's state in the reason; its PR states ride along for the board.
+// project with docket entries is held while its first entry is (a waiting
+// one is not), with every entry's state in the reason; its PR states ride
+// along for the board.
 func (g *heartbeatGate) projectDecisions(projects []*project.Metadata, w docketWalk) []serve.HeartbeatDecision {
 	exhausted := map[string]bool{}
+	holds := map[string]string{}
 	for _, it := range w.Items {
 		if it.RepairExhausted {
 			exhausted[it.Entry.Key()] = true
 		}
+		if it.Repair && it.State == docketHeld {
+			holds[it.Entry.Key()] = it.Reason
+		}
 	}
 	var out []serve.HeartbeatDecision
 	for _, p := range projects {
-		d := serve.HeartbeatDecision{Project: p.ID, PRStates: g.prStates(p.ID, exhausted)}
+		d := serve.HeartbeatDecision{Project: p.ID, PRStates: g.prStates(p.ID, exhausted, holds)}
 		var parts []string
 		first := true
 		for _, it := range w.Items {
@@ -267,14 +272,18 @@ func (g *heartbeatGate) docketTickPRs(sc *boardScan) []ownedPRChecks {
 }
 
 // prStates is the board's view of one project's observation this tick:
-// only the runs whose checks failed or are pending.
-func (g *heartbeatGate) prStates(projectID string, exhausted map[string]bool) []serve.PRState {
+// only the runs whose checks failed or are pending, or that the walk held
+// at the docket's head (holds, by run key, with the walk's reason) — the
+// Board walks without PR evidence, so this is how it learns the head needs
+// the operator.
+func (g *heartbeatGate) prStates(projectID string, exhausted map[string]bool, holds map[string]string) []serve.PRState {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	var out []serve.PRState
 	for _, p := range g.tickPRs[projectID] {
-		if ci := p.ciVerdict(); ci != "" {
-			out = append(out, serve.PRState{Run: p.Run, PR: p.PR, CI: ci, RepairExhausted: ci == serve.PRCIFailed && exhausted[p.Run]})
+		ci, hold := p.ciVerdict(), holds[p.Run]
+		if ci != "" || hold != "" {
+			out = append(out, serve.PRState{Run: p.Run, PR: p.PR, CI: ci, RepairExhausted: ci == serve.PRCIFailed && exhausted[p.Run], Hold: hold})
 		}
 	}
 	return out

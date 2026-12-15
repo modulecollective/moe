@@ -108,9 +108,9 @@ printf '%s\n' '{"type":"thread.started","thread_id":"quota-build"}' '{"type":"tu
 			}
 
 			head := gittest.Output(t, root, "rev-parse", "HEAD")
-			assertWalks(false, docketHeld, "is deferred for quota until")
+			assertWalks(false, docketWaiting, "is deferred for quota until")
 			var log bytes.Buffer
-			if code := runDocketRide(nil, &log, &log); code != 0 || !strings.Contains(log.String(), "stopped at tele/head: is deferred for quota until") {
+			if code := runDocketRide(nil, &log, &log); code != 0 || !strings.Contains(log.String(), "waiting at tele/head: is deferred for quota until") {
 				t.Fatalf("unchanged selection, ride exit %d: %s", code, &log)
 			}
 			if got := gittest.Output(t, root, "rev-parse", "HEAD"); got != head || len(reads) != 0 {
@@ -156,7 +156,7 @@ printf '%s\n' '{"type":"thread.started","thread_id":"quota-build"}' '{"type":"tu
 					t.Fatalf("exhausted replacement or reservation cleanup: %+v, agent calls=%q (%v)", retry, calls, err)
 				}
 				t.Logf("Replacement retry: %+v. The untouched build reservation was released.", retry.Targets[0])
-				assertWalks(false, docketHeld, "is deferred for quota until")
+				assertWalks(false, docketWaiting, "is deferred for quota until")
 				return
 			}
 			if err != nil || string(calls) != "codex exec\n" || sc.idx.WorkTurnTime[build].IsZero() ||

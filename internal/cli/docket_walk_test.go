@@ -184,7 +184,7 @@ func TestDocketEntriesLeave(t *testing.T) {
 	for _, it := range w.Items {
 		byKey[it.Entry.Key()] = it
 	}
-	if it := byKey["beta/c"]; it.State != docketHeld || !strings.Contains(it.Reason, "awaits merge") {
+	if it := byKey["beta/c"]; it.State != docketWaiting || it.Wait != waitMerge || !strings.Contains(it.Reason, "awaits merge") {
 		t.Errorf("pushed run: %+v", it)
 	}
 	if it := byKey["beta/d"]; it.State != docketQueued || it.Reason != "waits behind beta/c" {
@@ -396,7 +396,7 @@ func tombstone(t *testing.T, root, projectID, runID, doc string, at time.Time) {
 		"\nMoE-Run: "+runID+"\nMoE-Consent: dynamic\n")
 }
 
-// A quota-deferred head is held until its retry time, and the docket waits
+// A quota-deferred head waits until its retry time, and the docket waits
 // for it: a later entry in another project does not ride meanwhile.
 func TestDocketQuotaWaitHoldsTheDocket(t *testing.T) {
 	root := walkBoard(t)
@@ -409,7 +409,7 @@ func TestDocketQuotaWaitHoldsTheDocket(t *testing.T) {
 	}
 	gittest.Run(t, root, "commit", "--allow-empty", "-m", "quota retry\n\n"+trailers.Block{Project: "moe", Consent: "dynamic", QuotaRetry: string(payload)}.String())
 	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/a\nbeta/c\n"), nil)
-	if w.Picked() != nil || w.Items[0].State != docketHeld || !strings.Contains(w.Items[0].Reason, "deferred for quota until") || w.Items[1].State != docketQueued {
+	if w.Picked() != nil || w.Items[0].State != docketWaiting || w.Items[0].Wait != waitQuota || !strings.Contains(w.Items[0].Reason, "deferred for quota until") || w.Items[1].State != docketQueued {
 		t.Fatalf("quota wait: %+v", w.Items)
 	}
 }

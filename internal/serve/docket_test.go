@@ -476,8 +476,9 @@ func TestDocketLineAndDoneDotStyles(t *testing.T) {
 	}
 }
 
-// An entry's walk state reads in a word: the head is Next, or Needs you
-// with "stuck" when it cannot move; every entry below it is Queued. The
+// An entry's walk state reads in a word: the head is Next, Waiting with
+// what for while a machine mechanism will move it, or Needs you with
+// "stuck" when only the operator can; every entry below it is Queued. The
 // walk's reason goes on hover, and a leaving entry shows only a done dot.
 func TestDocketStatusWords(t *testing.T) {
 	for _, tc := range []struct {
@@ -485,6 +486,8 @@ func TestDocketStatusWords(t *testing.T) {
 		want statusVM
 	}{
 		{DocketEntryView{State: "next"}, statusVM{Label: "Next", Dot: "dot-idle", Title: "starts on the next ride"}},
+		{DocketEntryView{State: "waiting", Wait: "CI", Reason: "is pushed; awaits CI on #42"}, statusVM{Label: "Waiting", Dot: "dot-idle", Detail: "for CI", Title: "nothing below it starts until it moves: it is pushed; awaits CI on #42"}},
+		{DocketEntryView{State: "waiting", Wait: "CI repair", Reason: "is pushed; CI repair retry due at 12:00"}, statusVM{Label: "Waiting", Dot: "dot-idle", Detail: "for CI repair", Title: "nothing below it starts until it moves: it is pushed; CI repair retry due at 12:00"}},
 		{DocketEntryView{State: "held", Reason: "is held — paused"}, statusVM{Label: "Needs you", Dot: "dot-warn", Detail: "stuck", Title: "nothing below it starts until it moves: it is held — paused"}},
 		{DocketEntryView{State: "queued", Reason: "waits behind alpha/first"}, statusVM{Label: "Queued", Dot: "dot-idle", Title: "waits behind alpha/first"}},
 		{DocketEntryView{State: "leaving", Reason: "merged"}, statusVM{Dot: "dot-done", Title: "leaving: merged"}},

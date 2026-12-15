@@ -455,7 +455,7 @@ func TestServeQuotaWaitMatchesPushedRepairSelection(t *testing.T) {
 				quotaContains(t, text, "Waiting for quota", "Claude build · Earliest retry")
 			}
 		} else {
-			quotaContains(t, boardRow, `>Needs you</span>`, "is pushed; awaits merge")
+			quotaContains(t, boardRow, `>Waiting</span>`, `>for merge</span>`, "is pushed; awaits merge")
 			quotaContains(t, runHeader, `>Pushed</span>`)
 			for _, text := range []string{boardRow, runHeader} {
 				quotaOmits(t, text, "Waiting for quota", "Earliest retry")

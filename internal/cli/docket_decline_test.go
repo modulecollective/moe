@@ -44,7 +44,7 @@ func TestQuotaDeferredRepairHoldsTheDocket(t *testing.T) {
 
 	sc := mustBoardScan(t, root)
 	w := walkDocket(sc, parseEntries(t, "moe/fix-ci\nbeta/c\n"), prs)
-	if w.Picked() != nil || w.Items[0].State != docketHeld || w.Items[1].State != docketQueued {
+	if w.Picked() != nil || w.Items[0].State != docketWaiting || w.Items[0].Wait != waitQuota || w.Items[1].State != docketQueued {
 		t.Fatalf("a deferred repair at the head should stop the docket: %+v", w.Items)
 	}
 	if !strings.Contains(w.Items[0].Reason, "deferred for quota until") {

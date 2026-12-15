@@ -354,23 +354,37 @@ func runsByKey(mds []*run.Metadata) map[string]*run.Metadata {
 	return out
 }
 
-// prCIByRun is the heartbeat's last PR observation as the board reads it:
-// from serve's status file, aged out by PRStates, and kept only where the
-// observed PR is the run's recorded one — a run re-pushed to another PR
-// must not wear the old PR's verdict. A missing or unreadable file is an
-// empty map; the board never fails on it.
+// prCIByRun is the heartbeat's last PR CI verdict per run as the board
+// reads it, from freshPRStates. A state published only for its Hold
+// carries no verdict and adds nothing here.
 func prCIByRun(root string, idx *run.JournalIndex, now time.Time) map[string]string {
+	out := map[string]string{}
+	for key, st := range freshPRStates(root, idx, now) {
+		if st.CI == "" {
+			continue
+		}
+		out[key] = st.CI
+		if st.CI == serve.PRCIFailed && st.RepairExhausted {
+			out[key] = dash.PRCIWaitingForInput
+		}
+	}
+	return out
+}
+
+// freshPRStates is the heartbeat's last PR observation as the board reads
+// it: from serve's status file, aged out by PRStates, and kept only where
+// the observed PR is the run's recorded one — a run re-pushed to another
+// PR must not wear the old PR's verdict. A missing or unreadable file is
+// an empty map; the board never fails on it.
+func freshPRStates(root string, idx *run.JournalIndex, now time.Time) map[string]serve.PRState {
 	snap, ok, err := serve.ReadActivitySnapshot(root)
 	if !ok || err != nil {
 		return nil
 	}
-	out := map[string]string{}
+	out := map[string]serve.PRState{}
 	for key, st := range snap.PRStates(now) {
 		if st.PR != "" && idx.PRURL[key] == st.PR {
-			out[key] = st.CI
-			if st.CI == serve.PRCIFailed && st.RepairExhausted {
-				out[key] = dash.PRCIWaitingForInput
-			}
+			out[key] = st
 		}
 	}
 	return out

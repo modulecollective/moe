@@ -129,7 +129,7 @@ printf '\n%s\n' "$GIT_COMMITTER_DATE" >> "$build_canvas"
 			// docket: the second project's entry waits behind it.
 			docketRuns(t, f.root, key, "beta/other")
 			now = now.Add(5*time.Minute - time.Second)
-			list("stopped at " + key)
+			list("waiting at " + key)
 			list("CI repair retry due at")
 			list("queued — waits behind " + key)
 			if out := ride(); strings.Contains(out, "beta/other") || !strings.Contains(out, "CI repair retry due at") {

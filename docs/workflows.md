@@ -573,26 +573,29 @@ line. For new entries it also rejects unknown IDs, terminal runs and
 unsupported workflows. Errors include line numbers.
 
 On the web, the Board's Docket section leads the page and shows each run at the
-top once, as the [Backlog](#backlog) rule places it. Runs not on the docket
-that are running or waiting on your answer come first, a dash in place of a
-position. Each entry shows its board row's stage and age. Its status is the
-run's own word when it has one. Otherwise the head reads **Next** when it can
-start on the next ride or **Needs you** with `stuck` when it cannot move (the
-reason shows on hover). A head with a [matching quota
+top once, as the [Backlog](#backlog) rule places it. Runs not on the docket that
+are running or waiting on your answer come first, a dash in place of a position.
+Each entry shows its board row's stage and age. Its status is the run's own word
+when it has one. Otherwise the head reads **Next** when it can start on the next
+ride, **Waiting** with what for (`for CI`, `for merge`, `for CI repair`) while
+the machine will move it, or **Needs you** with `stuck` when only you can (the
+reason shows on hover). A pushed head takes the heartbeat's last tick: the Board
+calls no GitHub, so with serve stopped or its last tick stale it reads
+**Waiting** `for merge`. A head with a [matching quota
 retry](reference.md#subscription-quota-cooldown) reads **Waiting for quota**,
-with the matching backend and stage, the earliest recheck in the server's local
-time zone, and how many runs are queued behind it. The run page also shows a
-matching retry, and the Backlog shows it beside **Parked**. Idle entries behind
-the head read **Queued**. A docketed parked or pushed run shows only on its
-entry. A project page has its own Active section. Finished runs sit under
-**Closed**. With JavaScript, drag an entry to reorder it, and drag an
-undocketed or Backlog run onto the entries to docket it where you drop it.
-Releasing it over the undocketed rows adds nothing. An entry's **×** takes it
-off. Each run page carries a **Docket** button, turning to **Undocket** once it
-is on, which works without JavaScript and wherever dragging does not. `moe
-docket edit` does the rest. The [MoE conversation](#moe-conversation) can list,
-add and remove entries; editing the whole file and riding stay with you and the
-clock.
+with the matching backend and stage and the earliest recheck in the server's
+local time zone. A waiting head also says how many runs are queued behind it.
+The run page also shows a matching retry, and the Backlog shows it beside
+**Parked**. Idle entries behind the head read **Queued**. A docketed parked or
+pushed run shows only on its entry. A project page has its own Active section.
+Finished runs sit under **Closed**. With JavaScript, drag an entry to reorder
+it, and drag an undocketed or Backlog run onto the entries to docket it where
+you drop it. Releasing it over the undocketed rows adds nothing. An entry's
+**×** takes it off. Each run page carries a **Docket** button, turning to
+**Undocket** once it is on, which works without JavaScript and wherever dragging
+does not. `moe docket edit` does the rest. The [MoE
+conversation](#moe-conversation) can list, add and remove entries; editing the
+whole file and riding stay with you and the clock.
 
 ### The walk
 
@@ -606,14 +609,22 @@ entry is:
 - **next** when it is the head and the floor clears it. For a pushed run, next
   means a CI repair of its PR.
 - **riding** when it is the head and a stage of it is running now.
-- **held** when it is the head and the floor holds it, with the reason.
-  Nothing on the docket starts until it moves.
+- **waiting** when it is the head and the floor holds it, but something the
+  machine runs will move it with no act of yours: its PR's checks are still
+  running, its green PR awaits the heartbeat's merge (or GitHub's mergeability
+  check, or a session or owner on the run, first), a CI repair's backoff or a
+  repair in flight, or a quota retry's deadline. The reason says which; nothing
+  on the docket starts until it moves.
+- **held** when it is the head and the floor holds it until you act, with the
+  reason. Nothing on the docket starts until it moves.
 - **queued** for every entry below the head.
 
-A stuck head stops the docket rather than letting later work, or another
-project's, slip past it. Act on it, move another entry above it, or take it
-off. A pushed run stays on the docket until its PR merges or closes; as the
-head, it holds the docket until then.
+A waiting or held head stops the docket rather than letting later work, or
+another project's, slip past it. Act on a held one, move another entry above it,
+or take it off. A pushed run stays on the docket until its PR merges or closes;
+as the head, it waits there until then, and is held only when the merge or
+repair needs you: repairs used up or parked, a merge hold, a conflict, a draft,
+or a refusal from GitHub.
 
 The floor can hold a run anywhere on the docket for an open session or live
 owner, an operator hold or handoff, a review loop that stopped and asked, a

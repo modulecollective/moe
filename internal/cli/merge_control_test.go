@@ -147,7 +147,7 @@ func TestMergeControlOrdersWithHeartbeat(t *testing.T) {
 		f := newMergeFixture(t)
 		t.Setenv("MOE_HOME", f.root)
 		p := gatherPRChecks("moe/fix-ci", repairURL)
-		if hold := mergeHold(mustBoardScan(t, f.root), p, nil); hold != "" {
+		if hold, _ := mergeHold(mustBoardScan(t, f.root), p, nil); hold != "" {
 			t.Fatal(hold)
 		}
 		requireMergeControl(t, "hold-merge", p.Run, "--reason", "late hold")

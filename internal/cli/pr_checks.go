@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
@@ -31,6 +32,8 @@ type ownedPRChecks struct {
 	// PR — GitHub's refusal, or a hold it found under the run's guard —
 	// carried so the ride it wakes reads the same exception.
 	MergeHold string `json:",omitempty"`
+	// MergeHoldWaits says MergeHold clears with no operator act.
+	MergeHoldWaits bool `json:",omitempty"`
 }
 
 type prCheck struct {
@@ -108,11 +111,26 @@ func (p ownedPRChecks) green() bool {
 }
 
 // mergeHold says why the clock must not merge a green owned PR, or ""
-// when it may. Local reads only, plus the PR facts already observed; the
-// heartbeat asks it before taking the run's guard and again under it. It
-// decides only whether to ask GitHub: what makes the merge safe is
-// --match-head-commit with the recorded head.
-func mergeHold(sc *boardScan, p ownedPRChecks, owner *runowner.Handle) string {
+// when it may, and whether that hold clears by itself: GitHub computing
+// mergeability, or a session or invocation on the run ending. Local reads
+// only, plus the PR facts already observed; the heartbeat asks it before
+// taking the run's guard and again under it. It decides only whether to
+// ask GitHub: what makes the merge safe is --match-head-commit with the
+// recorded head.
+func mergeHold(sc *boardScan, p ownedPRChecks, owner *runowner.Handle) (hold string, waits bool) {
+	hold = mergeHoldReason(sc, p, owner)
+	return hold, hold == mergeabilityUnknown || hold == runOwnerBusyHoldMerge ||
+		strings.HasPrefix(hold, openSessionMergeHold)
+}
+
+// The merge holds that clear by themselves.
+const (
+	mergeabilityUnknown   = "GitHub has not computed whether the PR can merge yet"
+	runOwnerBusyHoldMerge = "run " + runOwnerBusyHold
+	openSessionMergeHold  = "run has an open session at "
+)
+
+func mergeHoldReason(sc *boardScan, p ownedPRChecks, owner *runowner.Handle) string {
 	md := sc.byKey[p.Run]
 	if md == nil || md.Workflow != sdlcWorkflow || md.Status != run.StatusPushed || sc.idx.PRURL[p.Run] != p.PR {
 		return "run is no longer a pushed sdlc run with this recorded PR"
@@ -170,7 +188,7 @@ func mergeHold(sc *boardScan, p ownedPRChecks, owner *runowner.Handle) string {
 		return "run is held — " + why
 	}
 	if stage := openSessionStage(sc.root, md); stage != "" {
-		return "run has an open session at " + stage
+		return openSessionMergeHold + stage
 	}
 	if !guarded {
 		if hold := probeRunOwnerHold(sc.root, md); hold != "" {
@@ -189,7 +207,7 @@ func mergeHold(sc *boardScan, p ownedPRChecks, owner *runowner.Handle) string {
 	case "CONFLICTING":
 		return "PR conflicts with its base; a fresh push rebases it"
 	default:
-		return "GitHub has not computed whether the PR can merge yet"
+		return mergeabilityUnknown
 	}
 }
 

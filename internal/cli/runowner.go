@@ -155,7 +155,11 @@ func probeRunOwnerHold(root string, md *run.Metadata) string {
 	case err != nil:
 		return fmt.Sprintf("has an unreadable owner guard (%v) — skipping", err)
 	case busy:
-		return "is owned by an active moe invocation (open stage or unanswered prompt) — skipping"
+		return runOwnerBusyHold
 	}
 	return ""
 }
+
+// runOwnerBusyHold is the owner hold of a run another invocation is
+// working: it clears when that invocation ends.
+const runOwnerBusyHold = "is owned by an active moe invocation (open stage or unanswered prompt) — skipping"

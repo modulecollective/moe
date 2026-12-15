@@ -140,7 +140,7 @@ type docketItemView struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-var docketListOperation = sharedRead("", "List the docket: what the machine may start, in order, with each entry's state. Only the first entry starts: it is next, riding, or held with its reason, and while it is held nothing starts; every entry below it is queued. Leaving entries are dropped on the next walk.",
+var docketListOperation = sharedRead("", "List the docket: what the machine may start, in order, with each entry's state. Only the first entry starts: it is next, riding, waiting (a machine mechanism will move it) or held (the operator must act), with its reason, and while it waits or is held nothing starts; every entry below it is queued. Leaving entries are dropped on the next walk.",
 	properties{}, nil, func(_ context.Context, root string, _ struct{}) (docketView, error) {
 		return readDocketView(root, io.Discard)
 	})

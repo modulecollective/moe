@@ -92,13 +92,16 @@ type HeartbeatDecision struct {
 }
 
 // PRState is one pushed run's PR as of a tick: the run key, the PR URL
-// observed, and PRCIFailed or PRCIPending. Green and unknown publish
-// nothing — the board renders both as awaiting merge.
+// observed, PRCIFailed or PRCIPending (or "" for green and unknown, which
+// the board renders alike as awaiting merge), and Hold, the tick's docket
+// walk reason when the run is the held head: the operator must act on it.
+// A run with neither a CI verdict nor a Hold publishes nothing.
 type PRState struct {
 	Run             string `json:"run"`
 	PR              string `json:"pr"`
 	CI              string `json:"ci"`
 	RepairExhausted bool   `json:"repair_exhausted,omitempty"`
+	Hold            string `json:"hold,omitempty"`
 }
 
 const (

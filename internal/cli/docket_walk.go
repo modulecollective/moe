@@ -11,22 +11,34 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/serve"
 )
 
 // The walk is the docket's mechanical pick: no agent turn chooses what
 // starts. It reads the entries in order and drops what has left. The first
 // entry that stays is the head, and only the head starts: when the floor
 // clears it, it is the pick; while a stage of it runs, it is riding;
-// otherwise it is held and nothing starts until it moves. The docket is
-// one queue, across projects; it stops rather than look past a stuck head.
+// otherwise nothing starts until it moves. A head that a machine mechanism
+// will move with no operator act (CI, merge on green, a recorded retry
+// time, a running repair) is waiting; any other is held. The docket is one
+// queue, across projects; it stops rather than look past either.
 
 // Docket entry states, as `moe docket`, the board and /serve print them.
 const (
 	docketNext    = "next"
 	docketRiding  = "riding"
+	docketWaiting = "waiting"
 	docketHeld    = "held"
 	docketQueued  = "queued"
 	docketLeaving = "leaving"
+)
+
+// The Wait words: what a waiting head waits for.
+const (
+	waitCI       = "CI"
+	waitMerge    = "merge"
+	waitCIRepair = "CI repair"
+	waitQuota    = "quota"
 )
 
 // docketItem is one entry's place in a walk.
@@ -36,11 +48,12 @@ type docketItem struct {
 	// state but next.
 	State  string
 	Reason string
+	// Wait is one of the wait* words for a waiting entry, "" otherwise.
+	Wait string
 	// Repair says the entry is a pushed run whose PR a CI repair would
 	// follow up.
 	Repair          bool
 	RepairExhausted bool
-	QuotaHeld       bool
 }
 
 // docketWalk is one walk's account: every entry and the pick, if any.
@@ -82,6 +95,8 @@ func (w docketWalk) Summary() string {
 			return fmt.Sprintf("next: %s (%s)", it.Entry.Key(), kind)
 		case docketRiding:
 			return "riding: " + it.Entry.Key()
+		case docketWaiting:
+			return "waiting at " + it.Entry.Key() + ": " + it.Reason
 		case docketHeld:
 			return "stopped at " + it.Entry.Key() + ": " + it.Reason
 		}
@@ -90,7 +105,7 @@ func (w docketWalk) Summary() string {
 }
 
 // walkDocket walks entries over the scan. prs is this walk's PR evidence
-// for pushed runs; a pushed head without evidence is held. The scan learns
+// for pushed runs; a pushed head without evidence is waiting for merge. The scan learns
 // which runs are docketed, which is the floor's docket admission.
 func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) docketWalk {
 	sc.docketed = map[string]bool{}
@@ -123,22 +138,25 @@ func walkDocket(sc *boardScan, entries []docket.Entry, prs []ownedPRChecks) dock
 }
 
 // docketEntryFloor asks the floor about the head: next when it clears.
+// Each hold is classified where its reason is made: waiting only when a
+// named machine mechanism clears it with no operator act, held otherwise.
 func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) docketItem {
 	key := md.Project + "/" + md.ID
 	switch {
 	case md.Status == run.StatusPushed:
 		p, ok := repairEvidence(prs, key)
 		if !ok {
-			return docketItem{State: docketHeld, Reason: "is pushed; awaits merge"}
+			return docketItem{State: docketWaiting, Wait: waitMerge, Reason: "is pushed; awaits merge"}
 		}
 		if decision := ciRepairEligibility(sc, p, ""); decision.hold != "" {
 			if decision.noWork {
-				if p.MergeHold != "" {
-					return docketItem{State: docketHeld, Reason: "is pushed; " + p.PR + " is not merged: " + p.MergeHold}
-				}
-				return docketItem{State: docketHeld, Reason: "is pushed; awaits merge of " + p.PR}
+				return pushedAwaitingMerge(sc, p)
 			}
-			return docketItem{State: docketHeld, Reason: "is pushed; " + decision.hold, RepairExhausted: decision.exhausted}
+			it := docketItem{State: docketHeld, Reason: "is pushed; " + decision.hold, RepairExhausted: decision.exhausted}
+			if decision.wait != "" {
+				it.State, it.Wait = docketWaiting, decision.wait
+			}
+			return it
 		}
 		return docketItem{State: docketNext}
 	}
@@ -146,9 +164,38 @@ func docketEntryFloor(sc *boardScan, md *run.Metadata, prs []ownedPRChecks) dock
 		return docketItem{State: docketRiding, Reason: "a stage is running"}
 	}
 	if hold, quota := kickFloor(sc.root, key, sc); hold != "" {
-		return docketItem{State: docketHeld, Reason: hold, QuotaHeld: quota}
+		if quota {
+			return docketItem{State: docketWaiting, Wait: waitQuota, Reason: hold}
+		}
+		return docketItem{State: docketHeld, Reason: hold}
 	}
 	return docketItem{State: docketNext}
+}
+
+// pushedAwaitingMerge classifies a pushed head with nothing to repair: it
+// waits on running checks, or on the heartbeat's merge of a green PR while
+// no merge hold stands or the one that stands clears by itself. A merge
+// hold the heartbeat did not report is read here, so every walk agrees. A
+// PR with no passing checks never merges by itself.
+func pushedAwaitingMerge(sc *boardScan, p ownedPRChecks) docketItem {
+	if p.ciVerdict() == serve.PRCIPending {
+		return docketItem{State: docketWaiting, Wait: waitCI, Reason: "is pushed; awaits CI on " + p.PR}
+	}
+	if !p.green() {
+		return docketItem{State: docketHeld, Reason: "is pushed; " + p.PR + " has no passing checks, so it does not merge by itself"}
+	}
+	hold, waits := p.MergeHold, p.MergeHoldWaits
+	if hold == "" {
+		hold, waits = mergeHold(sc, p, nil)
+	}
+	if hold == "" {
+		return docketItem{State: docketWaiting, Wait: waitMerge, Reason: "is pushed; awaits merge of " + p.PR}
+	}
+	it := docketItem{State: docketHeld, Reason: "is pushed; " + p.PR + " is not merged: " + hold}
+	if waits {
+		it.State, it.Wait = docketWaiting, waitMerge
+	}
+	return it
 }
 
 // docketLeaves says why an entry has left the docket, or "" while it
