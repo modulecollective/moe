@@ -24,10 +24,10 @@ func TestDocketRefreshInterruptKeepsRepoLocked(t *testing.T) {
 	if _, err := exec.LookPath("flock"); err != nil {
 		t.Skip("requires flock to track the Git process group")
 	}
-	for _, phase := range []string{"transport", "retry", "checkout", "clean-checkout", "replay", "pull-conflict", "abort"} {
+	for _, phase := range []string{"status", "transport", "retry", "checkout", "clean-checkout", "replay", "pull-conflict", "abort"} {
 		t.Run(phase, func(t *testing.T) {
 			root := spawnFixture(t)
-			if phase != "clean-checkout" {
+			if phase != "clean-checkout" && phase != "status" {
 				seedParkedRun(t, root, "spark")
 				docketRuns(t, root, "moe/spark")
 				writeChoreDefinition(t, root, "moe", "readme-refresh")
@@ -50,7 +50,7 @@ func TestDocketRefreshInterruptKeepsRepoLocked(t *testing.T) {
 			if phase == "retry" {
 				tracking = local // The real push updates this before the retry.
 			}
-			if phase != "transport" && phase != "retry" {
+			if phase != "transport" && phase != "retry" && phase != "status" {
 				tracking = gittest.HeadSHA(t, peer) // Fetch completes before the stall.
 			}
 			t.Setenv("MOE_DISCOVERY_TEST_HEAD", local)
@@ -118,7 +118,7 @@ func TestDocketRefreshInterruptKeepsRepoLocked(t *testing.T) {
 			})
 
 			switch phase {
-			case "retry":
+			case "retry", "status":
 				err = cmd.Process.Signal(syscall.SIGTERM)
 			case "checkout":
 				err = syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
@@ -164,6 +164,12 @@ func TestDocketRefreshInterruptKeepsRepoLocked(t *testing.T) {
 					t.Fatalf("interrupted ride = %v, log = %q (%v)", err, body, readErr)
 				}
 				requireSyncText(t, string(body), "docket: bureaucracy sync", "context canceled")
+				if phase == "status" {
+					requireSyncText(t, string(body), "inspect tracked journal changes")
+					if _, err := os.Stat(filepath.Join(dir, "status-pulls")); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("ride tried to pull after status interruption: %v", err)
+					}
+				}
 				if phase == "abort" || phase == "pull-conflict" {
 					requireSyncText(t, string(body), "CONFLICT", "aborted the rebase")
 				}
@@ -260,6 +266,12 @@ exit 73
 `)
 	entry := "remote-only.txt"
 	switch phase {
+	case "status":
+		gittest.Run(t, root, "config", "filter.discovery-gate.clean", `exec "$MOE_DISCOVERY_TEST_DIR/gate" cat`)
+		stamp := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(filepath.Join(root, "z-last.txt"), stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
 	case "clean-checkout":
 		gittest.Run(t, root, "config", "filter.discovery-gate.smudge", `"$MOE_DISCOVERY_TEST_DIR/gate" cat`)
 	case "checkout":
@@ -300,6 +312,9 @@ exec "$MOE_DISCOVERY_TEST_DIR/gate" git-upload-pack "$MOE_DISCOVERY_TEST_ORIGIN"
 	writeExecutable(t, filepath.Join(dir, "git"), `#!/bin/sh
 set -e
 case "$MOE_DISCOVERY_TEST_PHASE:$1:$2:${3-}" in
+  status:-c:*:pull)
+    echo pull >>"$MOE_DISCOVERY_TEST_DIR/status-pulls"
+    ;;
   retry:-c:*:pull)
     attempts="$MOE_DISCOVERY_TEST_DIR/attempts"
     if [ ! -f "$attempts" ]; then
@@ -403,8 +418,10 @@ func TestDocketRefreshProcess(t *testing.T) {
 			if last, err := os.ReadFile(filepath.Join(root, "zz-after.txt")); err != nil || string(last) != "base\n" {
 				t.Fatalf("checkout wrote past the stalled filter: %q, %v", last, err)
 			}
-		} else if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
-			t.Fatalf("handoff checkout = %q", status)
+		} else if phase != "status" {
+			if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
+				t.Fatalf("handoff checkout = %q", status)
+			}
 		}
 		index := strings.TrimSpace(gittest.Output(t, root, "rev-parse", "--path-format=absolute", "--git-path", "index"))
 		if _, err := os.Lstat(index + ".lock"); !errors.Is(err, os.ErrNotExist) {

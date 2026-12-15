@@ -4,6 +4,7 @@ package checkpoint
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -173,6 +174,9 @@ func Recover(root string) error {
 	receipt, err := git.Output(root, "log", "-1", "--format=%H", "--grep", trailers.GrepPattern("MoE-Conversation-Checkpoint", pending.ID), "--")
 	if err != nil {
 		return err
+	}
+	if err := git.ValidateWorktreeIndex(context.Background(), root); err != nil {
+		return fmt.Errorf("recover conversation checkpoint %s: %w", Path(root), err)
 	}
 	committed := strings.TrimSpace(receipt) != ""
 	seen := map[string]bool{}

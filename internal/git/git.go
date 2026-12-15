@@ -655,7 +655,7 @@ func (e StatusEntry) Untracked() bool { return e.XY == "??" }
 // `R old -> new` form), so the first NUL-terminated path is current
 // and the second is the source.
 func Status(dir string, paths ...string) ([]StatusEntry, error) {
-	return status(dir, []string{"--untracked-files=all"}, paths)
+	return status(context.Background(), dir, []string{"--untracked-files=all"}, paths)
 }
 
 // TrackedStatus reports changes to the tracked index and working tree,
@@ -663,18 +663,23 @@ func Status(dir string, paths ...string) ([]StatusEntry, error) {
 // submodules would otherwise appear as modifications to the gitlink.
 // Suppress optional index writes during this preflight.
 func TrackedStatus(dir string) ([]StatusEntry, error) {
-	return status(dir, []string{"--untracked-files=no", "--ignore-submodules=untracked"}, nil, "GIT_OPTIONAL_LOCKS=0")
+	return TrackedStatusContext(context.Background(), dir)
 }
 
-func status(dir string, options, paths []string, env ...string) ([]StatusEntry, error) {
+// TrackedStatusContext uses the headless runner with a cancellable context.
+func TrackedStatusContext(ctx context.Context, dir string) ([]StatusEntry, error) {
+	return status(ctx, dir, []string{"--untracked-files=no", "--ignore-submodules=untracked"}, nil, "GIT_OPTIONAL_LOCKS=0")
+}
+
+func status(ctx context.Context, dir string, options, paths []string, env ...string) ([]StatusEntry, error) {
 	args := append([]string{"status", "--porcelain=v1", "-z"}, options...)
 	if len(paths) > 0 {
 		args = append(args, "--")
 		args = append(args, paths...)
 	}
-	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, false, readRetryCap, 0, nil, env...)
+	stdout, stderr, err := execGitLimited(ctx, dir, args, false, ctx.Done() != nil, readRetryCap, 0, nil, env...)
 	if err != nil {
-		if _, ok := errors.AsType[*exec.ExitError](err); ok {
+		if _, ok := errors.AsType[*exec.ExitError](err); ok || (ctx.Done() != nil && len(stderr) > 0) {
 			return nil, fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stderr)))
 		}
 		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)

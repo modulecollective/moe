@@ -14,6 +14,11 @@ func runHeadless(_ context.Context, cmd *exec.Cmd, _ bool) error {
 	return cmd.Run()
 }
 
+// ValidateWorktreeIndex leaves index validation to Git on this platform.
+func ValidateWorktreeIndex(context.Context, string) error {
+	return nil
+}
+
 // StreamWithIsolatedIndex uses the platform's existing headless behavior.
 // Linux provides the group-settlement proof needed to publish a private index.
 func StreamWithIsolatedIndex(ctx context.Context, dir string, stdout, stderr io.Writer, args ...string) error {

@@ -2,6 +2,7 @@ package journal
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -172,6 +173,9 @@ func Recover(root string) error {
 	}
 	if !landed {
 		return removeIntent(root)
+	}
+	if err := git.ValidateWorktreeIndex(context.Background(), root); err != nil {
+		return fmt.Errorf("recover journal intent %s: %w", intentPathFor(root), err)
 	}
 	if err := publish(root, in, nil); err != nil {
 		return err

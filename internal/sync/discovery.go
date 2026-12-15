@@ -12,8 +12,8 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 )
 
-// JournalTransportTimeout is the transport budget for unattended journal
-// refresh and drain, including a retry over a rival local push.
+// JournalTransportTimeout is the budget for unattended journal refresh and
+// drain, including index reads on refresh and a retry over a rival local push.
 const JournalTransportTimeout = time.Minute
 
 // RefreshForDiscovery refreshes the checked-out journal before an unattended
@@ -38,7 +38,12 @@ func refreshForDiscovery(ctx context.Context, root string, timeout time.Duration
 	if err != nil || !configured {
 		return err
 	}
-	tracked, err := git.TrackedStatus(root)
+	refresh, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if err := git.ValidateWorktreeIndex(refresh, root); err != nil {
+		return err
+	}
+	tracked, err := git.TrackedStatusContext(refresh, root)
 	if err != nil {
 		return fmt.Errorf("inspect tracked journal changes: %w", err)
 	}
@@ -46,16 +51,14 @@ func refreshForDiscovery(ctx context.Context, root string, timeout time.Duration
 		return fmt.Errorf("tracked changes in %s. Run git status and reconcile the changes before retrying", root)
 	}
 
-	transport, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	var output bytes.Buffer
 	pullErr := pullOverLocalPush(root, func() error {
-		return git.StreamWithIsolatedIndex(transport, root, &output, &output, pullRebaseArgs...)
+		return git.StreamWithIsolatedIndex(refresh, root, &output, &output, pullRebaseArgs...)
 	}, nil)
 	if pullErr != nil && output.Len() > 0 {
 		pullErr = fmt.Errorf("%w\n%s", pullErr, strings.TrimSpace(output.String()))
 	}
-	return finishDiscoveryPull(root, pullErr, timeout)
+	return finishDiscoveryPull(refresh, root, pullErr, timeout)
 }
 
 // A missing tracking ref is repairable by fetch. Only absent configuration
@@ -79,7 +82,7 @@ func discoveryUpstreamConfigured(root string) (bool, error) {
 	return true, nil
 }
 
-func finishDiscoveryPull(root string, pullErr error, timeout time.Duration) error {
+func finishDiscoveryPull(ctx context.Context, root string, pullErr error, timeout time.Duration) error {
 	if git.IsIndexSettlementError(pullErr) {
 		return pullErr
 	}
@@ -108,7 +111,10 @@ func finishDiscoveryPull(root string, pullErr error, timeout time.Duration) erro
 	if pullErr != nil {
 		return fmt.Errorf("journal pull failed in %s. Run git status before retrying: %w", root, pullErr)
 	}
-	unmerged, err := git.Output(root, "ls-files", "--unmerged")
+	if err := git.ValidateWorktreeIndex(ctx, root); err != nil {
+		return fmt.Errorf("inspect the journal index after pull: %w", err)
+	}
+	unmerged, err := git.OutputContext(ctx, root, "ls-files", "--unmerged")
 	if err != nil {
 		return fmt.Errorf("inspect the journal index after pull: %w", err)
 	}

@@ -57,6 +57,33 @@ func StreamWithIsolatedIndex(ctx context.Context, dir string, stdout, stderr io.
 	return commandErr
 }
 
+// ValidateWorktreeIndex checks the worktree index location and file type
+// without opening the index or taking its lock. Git validates file contents.
+func ValidateWorktreeIndex(ctx context.Context, worktree string) error {
+	err := checkWorktreeIndex(ctx, worktree)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return errors.Join(err, ctx.Err())
+	}
+	return &indexSettlementError{fmt.Errorf("inspect worktree index in %s: %w. Fix the index path or override before running git status", worktree, err)}
+}
+
+func checkWorktreeIndex(ctx context.Context, worktree string) error {
+	dir, err := discoveryIndexDir(ctx, worktree)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	_, err = regularIndex(root, "index")
+	return err
+}
+
 func discoveryIndexDir(ctx context.Context, worktree string) (string, error) {
 	if _, set := os.LookupEnv("GIT_INDEX_FILE"); set {
 		return "", errors.New("unset GIT_INDEX_FILE before refreshing the journal")
@@ -67,7 +94,7 @@ func discoveryIndexDir(ctx context.Context, worktree string) (string, error) {
 	}
 	gitDir, index, found := strings.Cut(strings.TrimSuffix(out, "\n"), "\n")
 	if !found || !filepath.IsAbs(gitDir) || index != filepath.Join(gitDir, "index") {
-		return "", fmt.Errorf("unexpected worktree index location %q", out)
+		return "", fmt.Errorf("unexpected worktree index location %q (expected %s)", index, filepath.Join(gitDir, "index"))
 	}
 	resolved, err := filepath.EvalSymlinks(gitDir)
 	if err != nil {
