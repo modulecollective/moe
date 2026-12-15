@@ -1,9 +1,9 @@
 package push
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -11,6 +11,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/sandbox"
+	"github.com/modulecollective/moe/internal/sandbox/sandboxtest"
 )
 
 func TestGHRepoSpecRefusesStoredRelativeRemote(t *testing.T) {
@@ -19,59 +20,6 @@ func TestGHRepoSpecRefusesStoredRelativeRemote(t *testing.T) {
 	if repo, err := GHRepoSpec(pj); repo != "" || err == nil ||
 		!strings.Contains(err.Error(), "update the remote in projects/repo/project.json") {
 		t.Fatalf("GHRepoSpec = %q, %v; want a refusal naming the saved remote setting", repo, err)
-	}
-}
-
-// TestFilterSandboxBindMountsDropsCharDevices pins the bind-mount
-// carve-out: a status entry whose on-disk file is a character device
-// (the runtime's /dev/null stand-in for shadowed host config files)
-// shouldn't gate the push. Real regular files stay in.
-//
-// Uses a symlink to /dev/null instead of mknod so the test doesn't
-// need CAP_MKNOD — os.Stat follows the symlink and reports the device
-// mode bits from the target, which is the same shape the filter sees
-// in production.
-func TestFilterSandboxBindMountsDropsCharDevices(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symlink-to-/dev/null shape not available on windows")
-	}
-	clone := t.TempDir()
-
-	// Real file — an actual uncommitted agent edit.
-	if err := os.WriteFile(filepath.Join(clone, "real.go"), []byte("package x\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// Bind-mount stand-in via a symlink to /dev/null. os.Stat follows
-	// the symlink and reports `ModeDevice|ModeCharDevice`, matching
-	// what the production runtime's bind-mounted /dev/null entries
-	// look like.
-	if err := os.Symlink("/dev/null", filepath.Join(clone, ".bashrc")); err != nil {
-		t.Skipf("symlink /dev/null: %v", err)
-	}
-
-	entries := []git.StatusEntry{
-		{XY: "??", Path: "real.go"},
-		{XY: "??", Path: ".bashrc"},
-	}
-	got := filterSandboxBindMounts(clone, entries)
-	if len(got) != 1 || got[0].Path != "real.go" {
-		t.Fatalf("filterSandboxBindMounts kept %v; want only real.go", got)
-	}
-}
-
-// TestFilterSandboxBindMountsKeepsMissingEntries: a status entry whose
-// file is missing (stat error) stays in the slice. Better to refuse
-// the push on an ambiguous record than silently let a deleted-but-
-// uncommitted edit through.
-func TestFilterSandboxBindMountsKeepsMissingEntries(t *testing.T) {
-	clone := t.TempDir()
-	entries := []git.StatusEntry{
-		{XY: " D", Path: "gone.go"},
-	}
-	got := filterSandboxBindMounts(clone, entries)
-	if len(got) != 1 || got[0].Path != "gone.go" {
-		t.Fatalf("filterSandboxBindMounts dropped a missing entry: %v", got)
 	}
 }
 
@@ -127,6 +75,74 @@ func TestCheckCleanWorkTreePrintsRerun(t *testing.T) {
 	err = CheckCleanWorkTree(dir, "")
 	if err == nil || strings.Contains(err.Error(), "re-run") || !strings.HasSuffix(err.Error(), "commit manually in the sandbox") {
 		t.Fatalf("empty rerun: got %v, want only the manual clause", err)
+	}
+}
+
+// TestCheckCleanWorkTreeIgnoresSandboxMountTargets: a committed clone
+// whose only dirt is the full set a Claude Code sandbox plants, read
+// from outside the sandbox (0-byte 0444 regular files) in a repo with
+// no ignore rules covering them, is clean. This is the stalled-io-
+// fixture refusal: the branch was committed and push said otherwise.
+func TestCheckCleanWorkTreeIgnoresSandboxMountTargets(t *testing.T) {
+	dir := gittest.Init(t)
+	// No ignore rules at all: the host's ~/.config/git/ignore can list
+	// some planted names, which would hide them from git status.
+	gittest.Run(t, dir, "config", "core.excludesFile", os.DevNull)
+	gittest.Commit(t, dir, "base")
+	planted := sandboxtest.PlantMountTargets(t, dir)
+	entries, err := git.Status(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != len(planted) {
+		t.Fatalf("git status reports %d entries, want the %d planted ones: %v", len(entries), len(planted), entries)
+	}
+
+	if err := CheckCleanWorkTree(dir, "moe sdlc build p/r"); err != nil {
+		t.Fatalf("CheckCleanWorkTree: %v", err)
+	}
+}
+
+// TestCheckCleanWorkTreeNamesRealEditBesideMountTargets: one real
+// untracked file among the planted set refuses, counts only that file,
+// and names it — and none of the planted ones.
+func TestCheckCleanWorkTreeNamesRealEditBesideMountTargets(t *testing.T) {
+	dir := gittest.Init(t)
+	gittest.Run(t, dir, "config", "core.excludesFile", os.DevNull)
+	gittest.Commit(t, dir, "base")
+	planted := sandboxtest.PlantMountTargets(t, dir)
+	gittest.WriteFile(t, filepath.Join(dir, "loose.go"), "package x\n")
+
+	err := CheckCleanWorkTree(dir, "moe sdlc build p/r")
+	if err == nil {
+		t.Fatal("got nil, want a refusal for loose.go")
+	}
+	msg := err.Error()
+	for _, want := range []string{"has 1 uncommitted file(s)", "?? loose.go\n"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("error %q lacks %q", msg, want)
+		}
+	}
+	for _, p := range planted {
+		if strings.Contains(msg, p) {
+			t.Fatalf("error names planted %s:\n%s", p, msg)
+		}
+	}
+}
+
+// TestCheckCleanWorkTreeCapsListedPaths: the refusal lists ten paths
+// and folds the rest into one "and N more" line.
+func TestCheckCleanWorkTreeCapsListedPaths(t *testing.T) {
+	dir := gittest.Init(t)
+	gittest.Commit(t, dir, "base")
+	for i := range 12 {
+		gittest.WriteFile(t, filepath.Join(dir, fmt.Sprintf("f%02d.txt", i)), "x\n")
+	}
+	msg := fmt.Sprint(CheckCleanWorkTree(dir, ""))
+	if !strings.Contains(msg, "has 12 uncommitted file(s)") ||
+		!strings.Contains(msg, "?? f09.txt\n") || strings.Contains(msg, "f10.txt") ||
+		!strings.Contains(msg, "… and 2 more\n") {
+		t.Fatalf("refusal does not list ten paths then \"and 2 more\":\n%s", msg)
 	}
 }
 
@@ -207,26 +223,6 @@ func TestTrailerValueAnchorsAndScopesRun(t *testing.T) {
 		if got := TrailerValue(root, tc.project, tc.run, "MoE-PR"); got != tc.want {
 			t.Errorf("TrailerValue(%s, %s) = %q, want %q", tc.project, tc.run, got, tc.want)
 		}
-	}
-}
-
-// TestFilterSandboxBindMountsKeepsRegularFiles: the steady-state case.
-// Every entry is a normal file; the filter returns the slice unchanged
-// so a real uncommitted edit still gates the push.
-func TestFilterSandboxBindMountsKeepsRegularFiles(t *testing.T) {
-	clone := t.TempDir()
-	for _, name := range []string{"a.go", "b.go"} {
-		if err := os.WriteFile(filepath.Join(clone, name), []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	entries := []git.StatusEntry{
-		{XY: " M", Path: "a.go"},
-		{XY: "??", Path: "b.go"},
-	}
-	got := filterSandboxBindMounts(clone, entries)
-	if len(got) != 2 {
-		t.Fatalf("filterSandboxBindMounts dropped a regular file: %v", got)
 	}
 }
 

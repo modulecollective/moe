@@ -27,6 +27,7 @@ import (
 	"github.com/modulecollective/moe/internal/cliout"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/sandbox"
 	"github.com/modulecollective/moe/internal/sync"
 	"github.com/modulecollective/moe/internal/trailers"
 )
@@ -266,26 +267,43 @@ func (g RemoteGit) DeleteRemoteBranch(clonePath, branch string, stdout, stderr i
 // offers it as the way back, and drops that clause when rerun is empty.
 // This package names no stage — the caller (cli/push.go) renders it.
 //
-// Bind-mount character devices (e.g. fly.io / sandbox runtimes that
-// shadow host config files like `.bashrc` / `.gitconfig` with
-// `/dev/null`) are filtered out: git status reports them as untracked
-// because the basename exists on disk, but they aren't agent edits —
-// the agent can't even remove them ("Device or resource busy") — and
-// refusing the push on their account would block every ship under
-// the new plain-clone primitive that places the clone in the runtime's
-// bind-mount scope.
+// A Claude Code sandbox's bind-mount targets are not agent edits and
+// are filtered out by sandbox.DropMountTargets. The runtime plants one
+// for each host path it masks (`.mcp.json`, `.claude/*`, `.bashrc`, …)
+// in the clone, and the agent cannot remove them. Push runs outside
+// the sandbox, after the agent exits, where each is an untracked
+// 0-byte mode-0444 regular file; from inside one it is a /dev/null
+// character device. The refusal lists what survived the filter, so a
+// miss names its paths instead of only a count.
 func CheckCleanWorkTree(clonePath, rerun string) error {
 	entries, err := git.Status(clonePath)
 	if err != nil {
 		return fmt.Errorf("push: git status in sandbox: %w", err)
 	}
-	entries = filterSandboxBindMounts(clonePath, entries)
+	entries = sandbox.DropMountTargets(clonePath, entries)
 	if len(entries) == 0 {
 		return nil
 	}
 	return fmt.Errorf(`push: sandbox clone has %d uncommitted file(s) — the agent edited but did not commit
-       sandbox: %s
-       %s`, len(entries), clonePath, commitHint(rerun, "commit manually in the sandbox"))
+%s       sandbox: %s
+       %s`, len(entries), listedPaths(entries), clonePath, commitHint(rerun, "commit manually in the sandbox"))
+}
+
+// listedPathsCap bounds the paths a clean-tree refusal prints.
+const listedPathsCap = 10
+
+// listedPaths renders the entries' paths one per indented line, capped
+// at listedPathsCap with an "and N more" line for the rest.
+func listedPaths(entries []git.StatusEntry) string {
+	var b strings.Builder
+	for i, e := range entries {
+		if i == listedPathsCap {
+			fmt.Fprintf(&b, "         … and %d more\n", len(entries)-i)
+			break
+		}
+		fmt.Fprintf(&b, "         %s %s\n", e.XY, e.Path)
+	}
+	return b.String()
 }
 
 // commitHint is the way-back clause both guards end on: re-run the
@@ -296,25 +314,6 @@ func commitHint(rerun, manual string) string {
 		return manual
 	}
 	return "re-run `" + rerun + "` and ask the agent to commit, or " + manual
-}
-
-// filterSandboxBindMounts removes status entries whose on-disk shape
-// is a character device — the sandbox runtime's bind-mounted /dev/null
-// stand-ins for host config files. A real agent edit is always a
-// regular file (or a deleted regular file, which `os.Stat` reports as
-// missing — the stat-error branch keeps those in the slice). A
-// missing-or-error stat keeps the entry: better to refuse the push on
-// an ambiguous record than silently let an agent edit slip through.
-func filterSandboxBindMounts(clonePath string, entries []git.StatusEntry) []git.StatusEntry {
-	out := entries[:0]
-	for _, e := range entries {
-		info, err := os.Stat(filepath.Join(clonePath, e.Path))
-		if err == nil && info.Mode()&os.ModeDevice != 0 {
-			continue
-		}
-		out = append(out, e)
-	}
-	return out
 }
 
 // CheckBranchHasCommits confirms the sandbox clone has `branch` and

@@ -9,6 +9,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/sandbox/sandboxtest"
 )
 
 // seedSrc builds a minimal `projects/<id>/src/` submodule-like repo so
@@ -193,6 +194,51 @@ func TestAttachRefusesDirty(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "uncommitted") {
 		t.Fatalf("error should mention uncommitted: %v", err)
+	}
+}
+
+// TestAttachAcceptsSandboxMountTargets: a workspace a Claude Code
+// session had as a directory carries the sandbox's mount targets
+// (0-byte 0444 regular files, as seen from outside) and nothing else.
+// Attach accepts it, List does not call it dirty, and a real untracked
+// file beside the targets still refuses and is the only path named.
+func TestAttachAcceptsSandboxMountTargets(t *testing.T) {
+	gittest.SetupEnv(t)
+	root := t.TempDir()
+	seedSrc(t, root, "tele")
+	wp, err := Ensure(root, "tele", "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No ignore rules: the host's ~/.config/git/ignore can list some
+	// planted names, which would hide them from git status.
+	gittest.Run(t, wp, "config", "core.excludesFile", os.DevNull)
+	planted := sandboxtest.PlantMountTargets(t, wp)
+	if entries, err := git.Status(wp); err != nil || len(entries) != len(planted) {
+		t.Fatalf("git status = %v, %v; want the %d planted entries", entries, err, len(planted))
+	}
+
+	rows, err := List(root, "tele")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Dirty {
+		t.Fatalf("List rows = %+v; want one clean row", rows)
+	}
+	if err := Attach(wp, "moe/run-a", "main"); err != nil {
+		t.Fatalf("Attach on planted-only workspace: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(wp, "stray.go"), []byte("package x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = Attach(wp, "moe/run-b", "main")
+	if err == nil {
+		t.Fatal("Attach accepted a workspace with a real untracked file")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "has 1 uncommitted file(s)") || !strings.HasSuffix(msg, ": stray.go") {
+		t.Fatalf("refusal should count and name only stray.go: %v", err)
 	}
 }
 

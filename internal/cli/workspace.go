@@ -320,7 +320,7 @@ func runTreeWork(root string, md *run.Metadata) (path string, commits, modified 
 	if err != nil {
 		return path, commits, 0, true, err
 	}
-	for _, e := range entries {
+	for _, e := range sandbox.DropMountTargets(path, entries) {
 		if !e.Untracked() {
 			modified++
 		}

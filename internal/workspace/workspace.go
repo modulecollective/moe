@@ -271,7 +271,7 @@ func describe(root, projectID, name string) (info, error) {
 		info.Claim = claim.Run
 	}
 	entries, err := git.Status(wp)
-	if err == nil && len(entries) > 0 {
+	if err == nil && len(sandbox.DropMountTargets(wp, entries)) > 0 {
 		info.Dirty = true
 	}
 	if _, err := os.Stat(filepath.Join(wp, ".moe", "dev-env.env")); err == nil {
@@ -372,14 +372,17 @@ func Attach(workspacePath, branch, baseBranch string) error {
 }
 
 // refuseDirty returns a fail-loud error when the workspace has any
-// uncommitted change. Same shape as the close-time clean-tree gate
-// elsewhere in the engine, scoped to the workspace path so callers can
-// surface the actual location in their error messages.
+// uncommitted change. Same shape as the push pre-flight's clean-tree
+// gate, including its sandbox.DropMountTargets filter (a Claude Code
+// session that had the workspace as a directory leaves mount targets
+// behind), scoped to the workspace path so callers can surface the
+// actual location in their error messages.
 func refuseDirty(workspacePath string) error {
 	entries, err := git.Status(workspacePath)
 	if err != nil {
 		return fmt.Errorf("workspace: git status in %s: %w", workspacePath, err)
 	}
+	entries = sandbox.DropMountTargets(workspacePath, entries)
 	if len(entries) == 0 {
 		return nil
 	}
