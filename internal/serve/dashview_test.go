@@ -293,3 +293,31 @@ func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 		t.Errorf("Backlog row spark should read Parked:\n%s", r)
 	}
 }
+
+// An open row's PR number links to its recorded PR; nothing else in the
+// note does, and a URL that is not http(s) or does not end in that number
+// links nothing.
+func TestDetailLinksThePRNumber(t *testing.T) {
+	const pr = "https://github.com/o/r/pull/12"
+	for _, tc := range []struct {
+		name, detail, url string
+		want              string
+	}{
+		{"number alone", "#12", pr, `<a href="` + pr + `">#12</a>`},
+		{"after a title, before a workspace", "Fix <b> · #12 @ws", pr, `Fix &lt;b&gt; · <a href="` + pr + `">#12</a> @ws`},
+		{"inside a longer word", "#123 · a#12", pr, `#123 · a#12`},
+		{"escaped quote is not the number", `say "hi"`, "https://x/34", `say &#34;hi&#34;`},
+		{"trailing slash", "#12", "https://github.com/o/r/pull/", `#12`},
+		{"title that reads like the number", "#12 · #12", pr, `#12 · <a href="` + pr + `">#12</a>`},
+		{"no URL", "#12", "", `#12`},
+		{"not http", "#12", "javascript:alert(1)//12", `#12`},
+		{"other number", "#12", "https://github.com/o/r/pull/13", `#12`},
+		{"quotes in the URL", "#12", `https://x/"><script>/12`, `<a href="https://x/&#34;&gt;&lt;script&gt;/12">#12</a>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := string(detailHTML(dash.Row{Detail: tc.detail, PRURL: tc.url})); got != tc.want {
+				t.Errorf("detailHTML(%q, %q) = %s, want %s", tc.detail, tc.url, got, tc.want)
+			}
+		})
+	}
+}

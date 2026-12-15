@@ -308,6 +308,13 @@ func TestBoardDocketReadsPushedHeadFromTheTick(t *testing.T) {
 			row := quotaDocketRow(quotaPage(t, h, "/"), "tele/fix-it")
 			quotaContains(t, row, append(tc.want, "sdlc:"+tc.stage)...)
 			quotaOmits(t, row, tc.omit...)
+			// The row's PR number links to the recorded PR, on the Board
+			// and in the run page's header alike.
+			prLink := `<span class="note"><a href="` + url + `">#42</a></span>`
+			quotaContains(t, row, prLink)
+			if line := quotaStatusLine(quotaPage(t, h, "/run/tele/fix-it")); !strings.Contains(line, ` · <a href="`+url+`">#42</a>`) {
+				t.Errorf("run header has no PR link:\n%s", line)
+			}
 			page := quotaPage(t, h, "/")
 			if got := strings.Contains(page, "First on the docket · 1 run queued behind it"); got != tc.queueOK {
 				t.Errorf("queue line shown = %v, want %v", got, tc.queueOK)

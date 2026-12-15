@@ -148,6 +148,10 @@ type Row struct {
 	// Note stays the terminal's whole line; Detail is for surfaces that
 	// show the rest as separate fields.
 	Detail string
+	// PRURL is a pushed run's PR as the journal records it (its MoE-PR
+	// trailer), the link behind the "#<n>" part of Detail. Empty on every
+	// row whose Detail carries no PR number.
+	PRURL string
 	// Title is a Backlog row's brief: the first heading of the run's
 	// first-stage canvas (Inputs.TitleByRun). Empty on every other row,
 	// and on a Backlog row whose canvas has no heading.
@@ -346,6 +350,12 @@ func BuildRows(in Inputs) []Row {
 			note = note + " @" + md.Workspace
 			detail = joinDetail(detail, "@"+md.Workspace)
 		}
+		var prURL string
+		if md.Status == run.StatusPushed {
+			if _, ok := prNumberForRun(in.Index, runKey); ok {
+				prURL = in.Index.PRURL[runKey]
+			}
+		}
 		rows = append(rows, Row{
 			Project:        md.Project,
 			Run:            md.ID,
@@ -357,6 +367,7 @@ func BuildRows(in Inputs) []Row {
 			PendingInput:   pending,
 			Unfinished:     unfinished,
 			Detail:         detail,
+			PRURL:          prURL,
 			Title:          title,
 			When:           last,
 			Bucket:         b,

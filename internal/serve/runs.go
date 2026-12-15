@@ -614,11 +614,10 @@ func (s *server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) 
 	if !ok {
 		return dash.Row{}, false
 	}
-	note := row.Note
+	vm.RowNote = noteHTML(row.Note)
 	if row.Bucket == dash.BucketActiveRuns || row.Bucket == dash.BucketBacklog {
-		note = row.Detail
+		vm.RowNote = detailHTML(row)
 	}
-	vm.RowNote = noteHTML(note)
 	vm.NextStage = row.Stage
 	return row, true
 }

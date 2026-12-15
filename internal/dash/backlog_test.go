@@ -188,8 +188,21 @@ func TestPushedBacklogRowTitleLeadsDetail(t *testing.T) {
 		t.Fatalf("rows = %+v", rows)
 	}
 	r := rows[0]
-	if r.Bucket != BucketBacklog || r.Title != "T" || r.Detail != "T · #12" || r.Note != "sdlc:awaiting merge: #12 · T" {
+	if r.Bucket != BucketBacklog || r.Title != "T" || r.Detail != "T · #12" || r.Note != "sdlc:awaiting merge: #12 · T" ||
+		r.PRURL != "https://github.com/o/r/pull/12" {
 		t.Fatalf("pushed backlog row = %+v", r)
+	}
+}
+
+// Only a pushed row, whose detail carries the PR number, carries the PR
+// link: a reopened run back in progress keeps its old MoE-PR trailer in the
+// journal but shows no number, so it links nothing.
+func TestOnlyPushedRowCarriesPRURL(t *testing.T) {
+	rows := BuildRows(placementInputs(func(in *Inputs, key string) {
+		in.Index.PRURL = map[string]string{key: "https://github.com/o/r/pull/12"}
+	}))
+	if len(rows) != 1 || rows[0].PRURL != "" {
+		t.Fatalf("in-progress row = %+v", rows)
 	}
 }
 

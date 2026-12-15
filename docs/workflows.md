@@ -920,12 +920,13 @@ a hold is a journal commit, so a restart walks to the same answer.
 Recorded pushed PRs are polled at this cadence outside the journal lock, in
 every project. A pushed run's board row shows what the last poll saw:
 `CI failed: #N` when a check failed, `awaiting CI: #N` while one is pending,
-and `awaiting merge: #N` otherwise. The row reads serve's status file, so it
-lags GitHub by up to a tick, and without an armed serve, or once its last tick
-is more than one interval overdue, every row reads `awaiting merge`. A merged
-or closed PR's run is reconciled on the tick that sees it, with
-`MoE-Consent: dynamic` on its terminal commit and no agent turn; run `moe sync`
-for immediate reconciliation.
+and `awaiting merge: #N` otherwise. On the web Board and the run page, `#N`
+links to the PR. The row reads serve's status file, so it lags GitHub by up to
+a tick, and without an armed serve, or once its last tick is more than one
+interval overdue, every row reads `awaiting merge`. A merged or closed PR's run
+is reconciled on the tick that sees it, with `MoE-Consent: dynamic` on its
+terminal commit and no agent turn; run `moe sync` for immediate
+reconciliation.
 
 For a pushed run at the head of the docket, the walk's pick is a **CI repair**.
 A completed failure, timeout or cancellation qualifies, even when GitHub gives

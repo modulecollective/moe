@@ -22,6 +22,32 @@ func noteHTML(note string) template.HTML {
 	return template.HTML(template.HTMLEscapeString(note))
 }
 
+// detailHTML is an open run row's note (dash.Row.Detail), escaped, with
+// its "#<n>" word linking to the PR on GitHub when the row carries one.
+// The number is the last word of the note that equals the URL's last path
+// element: classify puts it after any title and before the workspace
+// label. A URL that is not http(s), or a note with no such word, renders
+// as noteHTML does.
+func detailHTML(r dash.Row) template.HTML {
+	esc := string(noteHTML(r.Detail))
+	u := r.PRURL
+	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+		return template.HTML(esc)
+	}
+	tok := "#" + u[strings.LastIndex(u, "/")+1:]
+	for end := len(esc); ; {
+		i := strings.LastIndex(esc[:end], tok)
+		if i < 0 || tok == "#" {
+			return template.HTML(esc)
+		}
+		j := i + len(tok)
+		if (i == 0 || esc[i-1] == ' ') && (j == len(esc) || esc[j] == ' ') {
+			return template.HTML(fmt.Sprintf(`%s<a href="%s">%s</a>%s`, esc[:i], template.HTMLEscapeString(u), tok, esc[j:]))
+		}
+		end = i
+	}
+}
+
 // dashRowVM is one row in the HTML dash — already string-formatted
 // so the template stays a flat presentation layer with no time math
 // or bucket-constant inspection.
@@ -250,7 +276,7 @@ func newDashRowVM(now time.Time, r dash.Row) dashRowVM {
 	row.Parts = statusParts(now, r, st)
 	switch r.Bucket {
 	case dash.BucketActiveRuns, dash.BucketBacklog:
-		row.Note = noteHTML(r.Detail)
+		row.Note = detailHTML(r)
 	case dash.BucketChores, dash.BucketIntents:
 		row.Note = noteHTML(r.Note)
 		row.Parts = registrationParts(row.Parts, st)
