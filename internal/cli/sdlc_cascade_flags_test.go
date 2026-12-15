@@ -572,11 +572,8 @@ func TestSDLCStageRoutesEachCascadeMode(t *testing.T) {
 	}
 }
 
-// TestSDLCStageNoFlagRoutesInteractive: with no cascade mode flag,
-// the verb falls through to its standard interactive opener — same
-// behaviour the rest of the sdlc tests cover end-to-end. Regression
-// test for the runDesign/runCode/runTest restructure: no flag must
-// not accidentally pick up a default cascade mode.
+// TestSDLCStageNoFlagRoutesInteractive checks that runDesign, runBuild
+// and runReview use their interactive openers when no cascade flag is set.
 //
 // Probe via openSdlcStage's *absence*: the interactive openers
 // (openSdlcDesign/Build/Review) reach runStageSession directly, not
@@ -610,14 +607,8 @@ func TestSDLCStageNoFlagRoutesInteractive(t *testing.T) {
 	}
 }
 
-// TestSDLCStageRejectsToWhenNothingFollows: a `--to=` value on the
-// last stage that has no successors should print the "and no stage
-// follows" branch. Today no sdlc stage has zero successors (push is
-// the last and the test verb is the highest non-push start), so we
-// pin this by invoking the test verb with `--to=test` — at-or-behind
-// kicks in first and the message picks the past-stages branch. The
-// no-successors branch is reachable from a future workflow extension
-// and is covered as a smoke test for the verbatim error shape.
+// TestSDLCStageRejectsToWhenNothingFollows checks the no-successor
+// diagnostic at the end of the SDLC ladder.
 func TestSDLCStageRejectsToWhenNothingFollows(t *testing.T) {
 	// Bind directly to dispatchCascadeForStage with a synthetic
 	// start at the workflow's last stage (push). This lets us

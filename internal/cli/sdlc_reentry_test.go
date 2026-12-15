@@ -177,7 +177,7 @@ func TestSDLCReentryTTYDeclineRefuses(t *testing.T) {
 // same mint `moe sdlc reopen` runs and returns the fresh slug, so the
 // typed stage opens on a run whose pushes can actually ship. The design
 // canvas carries over byte-for-byte, which is also what makes the
-// straight-to-code path legal (requireDesignCanvas is satisfied).
+// straight-to-build path legal (requireDesignCanvas is satisfied).
 func TestSDLCReentryTTYMintsReopen(t *testing.T) {
 	const design = "# widget\n\nprior design body\n"
 	root := seedClosedSDLCRun(t, "tele", "widget", design)
