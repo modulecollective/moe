@@ -179,14 +179,14 @@ func prepareDocketInterrupt(t *testing.T, root, peer, dir, phase string) {
 	// child independently of Git's output pipes and the ride's exit.
 	writeExecutable(t, filepath.Join(dir, "gate"), `#!/bin/sh
 set -e
-cd "$MOE_DISCOVERY_TEST_DIR"
-exec 9>git-group.lock
+dir="$MOE_DISCOVERY_TEST_DIR"
+exec 9>"$dir/git-group.lock"
 flock -xn 9
-: >ready
+: >"$dir/ready"
 for attempt in $(seq 1 500); do
-  if [ -f release ]; then
-    : >continued
-    exit 0
+  if [ -f "$dir/release" ]; then
+    : >"$dir/continued"
+    exec "$@"
   fi
   sleep .02
 done
@@ -198,7 +198,7 @@ exit 73
 		entry = "z-last.txt"
 		gittest.WriteAndCommit(t, peer, "a-first.txt", "peer first\n", "first checkout write")
 		gittest.WriteAndCommit(t, peer, "zz-after.txt", "peer last\n", "last checkout write")
-		gittest.Run(t, root, "config", "filter.discovery-gate.smudge", `"$MOE_DISCOVERY_TEST_DIR/gate" && cat`)
+		gittest.Run(t, root, "config", "filter.discovery-gate.smudge", `"$MOE_DISCOVERY_TEST_DIR/gate" cat`)
 	case "abort", "pull-conflict":
 		entry = "z-last.txt"
 		gittest.WriteAndCommit(t, root, entry, "local\n", "local conflicting edit")
@@ -214,8 +214,7 @@ exit 73
 		gittest.Run(t, root, "remote", "set-url", "origin", "ssh://discovery.invalid/journal")
 		writeExecutable(t, filepath.Join(dir, "ssh"), `#!/bin/sh
 set -e
-"$MOE_DISCOVERY_TEST_DIR/gate"
-exec git-upload-pack "$MOE_DISCOVERY_TEST_ORIGIN"
+exec "$MOE_DISCOVERY_TEST_DIR/gate" git-upload-pack "$MOE_DISCOVERY_TEST_ORIGIN"
 `)
 		t.Setenv("GIT_SSH_COMMAND", filepath.Join(dir, "ssh"))
 		t.Setenv("GIT_SSH_VARIANT", "ssh")
@@ -238,11 +237,10 @@ case "$MOE_DISCOVERY_TEST_PHASE:$1:$2:${3-}" in
     echo pull >>"$attempts" ;;
   pull-conflict:-c:*:pull)
     "$MOE_DISCOVERY_TEST_REAL_GIT" "$@" || {
-      "$MOE_DISCOVERY_TEST_DIR/gate"
-      exit 74
+      exec "$MOE_DISCOVERY_TEST_DIR/gate" false
     } ;;
   abort:rebase:--abort:)
-    "$MOE_DISCOVERY_TEST_DIR/gate" ;;
+    exec "$MOE_DISCOVERY_TEST_DIR/gate" "$MOE_DISCOVERY_TEST_REAL_GIT" "$@" ;;
 esac
 exec "$MOE_DISCOVERY_TEST_REAL_GIT" "$@"
 `)
