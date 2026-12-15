@@ -123,10 +123,10 @@ func TestRunListAfterBuildShowsBlockedBuild(t *testing.T) {
 }
 
 // TestDashPrereqReworkedShowsDesignStage: design is re-signed after
-// the code turn. Under the forward-walking rule, design's latest turn
-// is now newer than code's so design is parked, and the row shows
+// the build turn. Under the forward-walking rule, design's latest turn
+// is now newer than build's so design is parked, and the row shows
 // "design"; the previous backward-walking rule would have shown "build"
-// (code stale because prereq newer).
+// (build stale because prereq newer).
 func TestDashPrereqReworkedShowsDesignStage(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
@@ -586,10 +586,10 @@ func TestDashOpenSessionSameDocMarksRunning(t *testing.T) {
 	}
 }
 
-// TestDashOpenSessionDifferentDocMarksDocRunning: a code session open
+// TestDashOpenSessionDifferentDocMarksDocRunning: a build session open
 // on a run still parked at design — the case that motivates this rail
 // — renders "sdlc:design [build running]". Without the marker the row
-// would say "design" while the operator knows code is in flight.
+// would say "design" while the operator knows build is in flight.
 func TestDashOpenSessionDifferentDocMarksDocRunning(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")

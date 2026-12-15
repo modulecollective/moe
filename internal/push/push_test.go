@@ -102,8 +102,31 @@ func TestCheckCleanWorkTreeIgnoresMoeDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := CheckCleanWorkTree(clone, "thing"); err != nil {
+	if err := CheckCleanWorkTree(clone, "moe sdlc build thing/req-a"); err != nil {
 		t.Fatalf("CheckCleanWorkTree: %v", err)
+	}
+}
+
+// TestCheckCleanWorkTreePrintsRerun: the dirty-tree refusal offers
+// exactly the command it was handed, and with none only the manual
+// commit — this package never composes a stage name itself.
+func TestCheckCleanWorkTreePrintsRerun(t *testing.T) {
+	dir := gittest.Init(t)
+	gittest.Commit(t, dir, "base")
+	gittest.WriteFile(t, filepath.Join(dir, "loose.txt"), "x\n")
+
+	err := CheckCleanWorkTree(dir, "moe sdlc build p/r")
+	if err == nil {
+		t.Fatal("got nil, want error for an uncommitted file")
+	}
+	for _, want := range []string{"1 uncommitted file(s)", "re-run `moe sdlc build p/r` and ask the agent to commit, or commit manually in the sandbox"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q lacks %q", err, want)
+		}
+	}
+	err = CheckCleanWorkTree(dir, "")
+	if err == nil || strings.Contains(err.Error(), "re-run") || !strings.HasSuffix(err.Error(), "commit manually in the sandbox") {
+		t.Fatalf("empty rerun: got %v, want only the manual clause", err)
 	}
 }
 
@@ -216,8 +239,16 @@ func TestCheckBranchHasCommits(t *testing.T) {
 		dir := gittest.Init(t)
 		gittest.Commit(t, dir, "base")
 
-		if err := CheckBranchHasCommits(dir, "feat", "main", "sdlc"); err == nil {
+		err := CheckBranchHasCommits(dir, "feat", "main", "moe sdlc build p/r")
+		if err == nil {
 			t.Fatal("got nil, want error for a branch that doesn't exist")
+		}
+		if want := "re-run `moe sdlc build p/r` and ask the agent to commit"; !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q lacks %q", err, want)
+		}
+		err = CheckBranchHasCommits(dir, "feat", "main", "")
+		if err == nil || strings.Contains(err.Error(), "re-run") || !strings.Contains(err.Error(), "commit to it manually") {
+			t.Fatalf("empty rerun: got %v, want only the manual clause", err)
 		}
 	})
 
@@ -227,7 +258,7 @@ func TestCheckBranchHasCommits(t *testing.T) {
 		gittest.Run(t, dir, "checkout", "-b", "feat")
 		// feat points at the same commit as main: nothing ahead.
 
-		if err := CheckBranchHasCommits(dir, "feat", "main", "sdlc"); err == nil {
+		if err := CheckBranchHasCommits(dir, "feat", "main", "moe sdlc build p/r"); err == nil {
 			t.Fatal("got nil, want error for zero commits ahead")
 		}
 	})
@@ -238,7 +269,7 @@ func TestCheckBranchHasCommits(t *testing.T) {
 		gittest.Run(t, dir, "checkout", "-b", "feat")
 		gittest.Commit(t, dir, "work")
 
-		if err := CheckBranchHasCommits(dir, "feat", "main", "sdlc"); err != nil {
+		if err := CheckBranchHasCommits(dir, "feat", "main", "moe sdlc build p/r"); err != nil {
 			t.Fatalf("got %v, want nil for a branch with commits ahead", err)
 		}
 	})
@@ -252,7 +283,7 @@ func TestCheckBranchHasCommits(t *testing.T) {
 		// The branch exists and has real commits, but the base ref
 		// doesn't resolve (the detached-submodule sandbox has no local
 		// `main`). AheadOf errors, so the guard must step aside.
-		if err := CheckBranchHasCommits(dir, "feat", "does-not-exist", "sdlc"); err != nil {
+		if err := CheckBranchHasCommits(dir, "feat", "does-not-exist", "moe sdlc build p/r"); err != nil {
 			t.Fatalf("got %v, want nil skip when base is unresolvable", err)
 		}
 	})

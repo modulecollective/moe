@@ -473,9 +473,8 @@ func TestTestGateShipNone(t *testing.T) {
 	}
 }
 
-// TestTestGateShipNoneMissingCanvas: a run whose test stage never wrote
-// a canvas — an operator pushing straight from code — carries no
-// signal, so push keeps its existing behaviour.
+// TestTestGateShipNoneMissingCanvas: a run whose build never wrote
+// test.md carries no signal, so push keeps its existing behaviour.
 func TestTestGateShipNoneMissingCanvas(t *testing.T) {
 	root := t.TempDir()
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}

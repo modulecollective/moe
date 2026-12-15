@@ -344,8 +344,8 @@ func holdPhase(o runObservation, r runcontrol.Request) string {
 
 // conversationAddress is the conversation a human picks up: the stage
 // actually running or last run, and its backend — not the next pending
-// stage, and not the furthest stage with a session (a review→code
-// kickback leaves review's session behind code's newer turn).
+// stage, and not the furthest stage with a session (a review→build
+// kickback leaves review's session behind build's newer turn).
 //
 // In order: the live owner's stage and backend once its agent has
 // launched — a stage's first turn has no session in the canonical

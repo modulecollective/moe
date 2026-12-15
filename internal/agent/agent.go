@@ -224,7 +224,7 @@ type Request struct {
 	// AddDirs are extra read/write paths the agent backend should
 	// expose alongside the bureaucracy root and (when set) the
 	// sandbox clone. Stage callers populate this from
-	// `devEnvWritableDirs(devEnv)` so the test-stage `moe` subprocess
+	// `devEnvWritableDirs(devEnv)` so a build-stage `moe` subprocess
 	// can write to the isolated MOE_HOME / MOE_DEV_TMPDIR the dev-env
 	// hook emitted. Empty for stages that don't open a working tree.
 	AddDirs []string

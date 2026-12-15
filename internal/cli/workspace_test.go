@@ -163,7 +163,7 @@ func TestAttachRunWorkspaceWarnsAndContinuesOnDirtyFreshen(t *testing.T) {
 }
 
 // TestRunNewWithWorkspaceFlagPersistsToRunJSON confirms the flag
-// reaches the on-disk metadata so every later verb (sdlc code, push,
+// reaches the on-disk metadata so every later verb (sdlc build, push,
 // close, sync, shell) has a single source of truth for "is this run
 // using a named workspace?".
 func TestRunNewWithWorkspaceFlagPersistsToRunJSON(t *testing.T) {
@@ -207,7 +207,7 @@ func TestRunNewWithWorkspaceFlagRefusesIfClaimed(t *testing.T) {
 	suppressNextStagePrompt(t)
 
 	// Plant a claim by a fictional run-a, simulating "run-a opened with
-	// --workspace dev and reached its first sdlc code attach."
+	// --workspace dev and reached its first sdlc build attach."
 	if _, err := workspace.Acquire(root, "tele", "dev", "tele/run-a"); err != nil {
 		t.Fatalf("seed claim: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestRunNewWithWorkspaceFlagRefusesIfClaimed(t *testing.T) {
 }
 
 // TestRunNewWithWorkspaceFlagRejectedOnNonSdlc confirms the flag is
-// gated to sdlc — the twin / idea workflows have no code stage
+// gated to sdlc — the twin / idea workflows have no build stage
 // to use a workspace.
 func TestRunNewWithWorkspaceFlagRejectedOnNonSdlc(t *testing.T) {
 	root := newTestBureaucracy(t)
@@ -264,7 +264,7 @@ func TestShellRunWorkspaceLandsInClonePath(t *testing.T) {
 		t.Fatal("seed run failed")
 	}
 	// Pre-create the sandbox so the shell verb finds something on disk
-	// (the test doesn't run sdlc code, which would otherwise create it).
+	// (the test doesn't run sdlc build, which would otherwise create it).
 	mdPath := filepath.Join(root, "projects", "tele", "runs", "fix-it", "run.json")
 	body, err := os.ReadFile(mdPath)
 	if err != nil {

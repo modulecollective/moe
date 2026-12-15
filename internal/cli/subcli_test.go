@@ -28,9 +28,17 @@ func TestSDLCRegistered(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
-	for _, want := range []string{"new", "design", "code", "push", "shell", "reopen"} {
-		if !strings.Contains(out.String(), want) {
+	// Match the subcommand column, not a bare substring: "code" once
+	// passed here long after the verb was retired because the word
+	// occurred elsewhere in the usage text.
+	for _, want := range []string{"new", "design", "build", "review", "push", "shell", "reopen"} {
+		if !strings.Contains(out.String(), "\n  "+want+" ") {
 			t.Fatalf("sdlc usage missing subcommand %q: %q", want, out.String())
+		}
+	}
+	for _, retired := range []string{"code", "test"} {
+		if strings.Contains(out.String(), "\n  "+retired+" ") {
+			t.Fatalf("sdlc usage lists retired subcommand %q: %q", retired, out.String())
 		}
 	}
 }

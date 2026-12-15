@@ -29,7 +29,7 @@ func testCooldown(t *testing.T) (*cooldownGate, *time.Time, *bytes.Buffer) {
 	t.Cleanup(func() { cooldownSkipped.Store(false) })
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
 	var out bytes.Buffer
-	g := newCooldownGate("moe sdlc code tele/r", &out)
+	g := newCooldownGate("moe sdlc build tele/r", &out)
 	g.now = func() time.Time { return now }
 	g.start = now
 	g.after = func(d time.Duration) <-chan time.Time {

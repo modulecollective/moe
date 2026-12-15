@@ -142,9 +142,9 @@ func TestPromptNextStageUnreadyBuildParksEveryExit(t *testing.T) {
 }
 
 // TestPromptStageNextStagePrintsDesignCanvas: when the next stage is
-// code and a design canvas exists on disk, its bytes appear above the
+// build and a design canvas exists on disk, its bytes appear above the
 // [Y/n/a/!] prompt verbatim (no header, no decoration). This is the
-// operator's one chance to read the canvas at the design→code gate
+// operator's one chance to read the canvas at the design→build gate
 // before authorising the next stage.
 func TestPromptStageNextStagePrintsDesignCanvas(t *testing.T) {
 	rec := &promptDispatchRecord{}
@@ -181,7 +181,7 @@ func TestPromptStageNextStagePrintsDesignCanvas(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, root, md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, root, md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -222,7 +222,7 @@ func TestPromptStageNextStageMissingDesignCanvasFallsThrough(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, t.TempDir(), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -269,7 +269,7 @@ func TestPromptStageNextStageWhitespaceDesignCanvasFallsThrough(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, root, md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, root, md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -278,12 +278,12 @@ func TestPromptStageNextStageWhitespaceDesignCanvasFallsThrough(t *testing.T) {
 	}
 }
 
-// TestPromptStageNextStageNonCodeStageSkipsCanvas: for stages other
-// than code, no canvas is read or printed even if a same-named file
-// happens to exist. Pins the next.Name == "code" trigger — generalising
-// would mean threading justFinished, and that's deliberately out of
-// scope for this change.
-func TestPromptStageNextStageNonCodeStageSkipsCanvas(t *testing.T) {
+// TestPromptStageNextStageNoPrereqSkipsCanvas: a next stage with no
+// prereq (design) reads and prints no canvas, even if a same-named file
+// happens to exist. Pins the prereq-edge trigger: only build (design's
+// canvas) and review (build's) print one — generalising would mean
+// threading justFinished, and that's deliberately out of scope.
+func TestPromptStageNextStageNoPrereqSkipsCanvas(t *testing.T) {
 	rec := &promptDispatchRecord{}
 	next := &command{
 		Name: "design",
@@ -299,7 +299,7 @@ func TestPromptStageNextStageNonCodeStageSkipsCanvas(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(canvas), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	const body = "## Shape\n\nShould not appear above a non-code prompt.\n"
+	const body = "## Shape\n\nShould not appear above a design prompt.\n"
 	if err := os.WriteFile(canvas, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestPromptStageNextStageNonCodeStageSkipsCanvas(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	if strings.Contains(stdout.String(), body) {
-		t.Errorf("canvas should not print for non-code stage; got:\n%s", stdout.String())
+		t.Errorf("canvas should not print for a stage with no prereq; got:\n%s", stdout.String())
 	}
 }
 
@@ -366,7 +366,7 @@ func TestPromptStageNextStageOffersBackWhenJustFinished(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, []*command{back}, nil, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, []*command{back}, nil, t.TempDir(), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -416,7 +416,7 @@ func TestPromptStageNextStageNoBackWhenNil(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, t.TempDir(), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -489,14 +489,14 @@ func TestPromptStageNextStageBackForWorkflowWithoutDispatcher(t *testing.T) {
 }
 
 // TestPromptStageNextStageAdvanceMarksAndDeclines drives the click-forward
-// key end-to-end: at the design→code gate, typing `a` declines running
-// code (next.Run must not fire) but writes an `advance: design` marker.
+// key end-to-end: at the design→build gate, typing `a` declines running
+// build (next.Run must not fire) but writes an `advance: design` marker.
 // The proof is behavioural — after the marker lands, workflowDef.Next reports
-// code instead of re-opening the parked design stage, which is exactly the
+// build instead of re-opening the parked design stage, which is exactly the
 // re-run the feature exists to avoid.
 func TestPromptStageNextStageAdvanceMarksAndDeclines(t *testing.T) {
 	root := newTestBureaucracy(t)
-	// A design work-turn exists; without a code turn the run is parked at
+	// A design work-turn exists; without a build turn the run is parked at
 	// design (the re-run pain). t0 is in the past so the live-clock advance
 	// marker is newer than it.
 	t0 := time.Date(2026, 4, 14, 12, 0, 0, 0, time.UTC)
@@ -532,7 +532,7 @@ func TestPromptStageNextStageAdvanceMarksAndDeclines(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, root, md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, root, md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	if rec.ran {
@@ -584,7 +584,7 @@ func TestPromptStageNextStageAdvanceCommitsMarkerLocally(t *testing.T) {
 	feedStdin(t, "a\n")
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, root, md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, root, md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	if got := gittest.HeadSHA(t, origin); got != originBefore {
@@ -597,8 +597,8 @@ func TestPromptStageNextStageAdvanceCommitsMarkerLocally(t *testing.T) {
 }
 
 // TestPromptStageNextStageNoAdvanceForNonSdlcWorkflow: a non-sdlc workflow
-// must not offer `a`. The click-forward key is gated to sdlc's design→code
-// and code→test gates, where priorCanvas names the stage to mark; the twin
+// must not offer `a`. The click-forward key is gated to sdlc's design→build
+// and build→review gates, where priorCanvas names the stage to mark; the twin
 // ladder and idea keep the plain decline. Mirrors the skip-test gating
 // guard.
 func TestPromptStageNextStageNoAdvanceForNonSdlcWorkflow(t *testing.T) {
@@ -675,7 +675,7 @@ func TestPromptStageNextStageOffersScuttleWhenRegistered(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, scuttle, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, scuttle, t.TempDir(), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -730,7 +730,7 @@ func TestPromptStageNextStageScuttleWithBack(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, []*command{back}, scuttle, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, []*command{back}, scuttle, t.TempDir(), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -767,7 +767,7 @@ func TestPromptStageNextStageNoScuttleWhenNil(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, t.TempDir(), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	got := stdout.String()
@@ -837,11 +837,11 @@ func TestPromptStageNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 			return 0
 		},
 	}
-	var codeRan bool
-	code := &command{
+	var buildRan bool
+	build := &command{
 		Name: "build",
 		Run: func(_ []string, _, _ io.Writer) int {
-			codeRan = true
+			buildRan = true
 			return 0
 		},
 	}
@@ -862,7 +862,7 @@ func TestPromptStageNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if exitCode := promptStageNextStage(next, []*command{design, code}, nil, t.TempDir(), md, "moe sdlc test tele fix-it", &stdout, &stderr); exitCode != 0 {
+	if exitCode := promptStageNextStage(next, []*command{design, build}, nil, t.TempDir(), md, "moe sdlc review tele/fix-it", &stdout, &stderr); exitCode != 0 {
 		t.Fatalf("exit=%d stderr=%s", exitCode, stderr.String())
 	}
 	got := stdout.String()
@@ -878,8 +878,8 @@ func TestPromptStageNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 	if !designRan {
 		t.Fatalf("expected design to fire after `b` then `d`")
 	}
-	if codeRan {
-		t.Errorf("code should not fire when the operator picks `d` for design")
+	if buildRan {
+		t.Errorf("build should not fire when the operator picks `d` for design")
 	}
 }
 
@@ -895,7 +895,7 @@ func TestPromptStageNextStageMultipleBackSubPromptDeclines(t *testing.T) {
 	var anyRan bool
 	mark := func(_ []string, _, _ io.Writer) int { anyRan = true; return 0 }
 	design := &command{Name: "design", Run: mark}
-	code := &command{Name: "build", Run: mark}
+	build := &command{Name: "build", Run: mark}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	r, w, err := os.Pipe()
@@ -913,7 +913,7 @@ func TestPromptStageNextStageMultipleBackSubPromptDeclines(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if exitCode := promptStageNextStage(next, []*command{design, code}, nil, t.TempDir(), md, "moe sdlc test tele fix-it", &stdout, &stderr); exitCode != 0 {
+	if exitCode := promptStageNextStage(next, []*command{design, build}, nil, t.TempDir(), md, "moe sdlc review tele/fix-it", &stdout, &stderr); exitCode != 0 {
 		t.Fatalf("exit=%d stderr=%s", exitCode, stderr.String())
 	}
 	if anyRan {
@@ -931,16 +931,16 @@ func TestPromptPushNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 		Name: "push",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
-	var testRan bool
-	testCmd := &command{
+	var reviewRan bool
+	review := &command{
 		Name: "review",
 		Run: func(_ []string, _, _ io.Writer) int {
-			testRan = true
+			reviewRan = true
 			return 0
 		},
 	}
 	design := &command{Name: "design", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
-	code := &command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
+	build := &command{Name: "build", Run: func(_ []string, _, _ io.Writer) int { return 0 }}
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	r, w, err := os.Pipe()
@@ -957,7 +957,7 @@ func TestPromptPushNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if exitCode := promptPushNextStage(next, []*command{design, code, testCmd}, nil, t.TempDir(), md, "moe sdlc push tele fix-it", &stdout, &stderr); exitCode != 0 {
+	if exitCode := promptPushNextStage(next, []*command{design, build, review}, nil, t.TempDir(), md, "moe sdlc push tele/fix-it", &stdout, &stderr); exitCode != 0 {
 		t.Fatalf("exit=%d stderr=%s", exitCode, stderr.String())
 	}
 	got := stdout.String()
@@ -967,7 +967,7 @@ func TestPromptPushNextStageMultipleBackOffersSubPrompt(t *testing.T) {
 	if !strings.Contains(got, "back to:") {
 		t.Fatalf("expected sub-prompt 'back to:' line, got: %q", got)
 	}
-	if !testRan {
+	if !reviewRan {
 		t.Fatalf("expected review to fire after `b` then `r`")
 	}
 }
@@ -991,7 +991,7 @@ func TestPromptStageNextStageEOFDeclines(t *testing.T) {
 	withStdinLine(t, "")
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, t.TempDir(), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, t.TempDir(), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
 	if ran {

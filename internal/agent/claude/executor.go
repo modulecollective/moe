@@ -189,7 +189,7 @@ func executeArgs(r agent.Request) []string {
 	// stages run cwd = sessionCwd and reach root via --add-dir. Either
 	// way the explicit add-dir keeps the canvas and upstream documents
 	// reachable. Stage-provided AddDirs (dev-env MOE_HOME /
-	// MOE_DEV_TMPDIR) ride alongside so the test-stage `moe`
+	// MOE_DEV_TMPDIR) ride alongside so a build-stage `moe`
 	// subprocess can write to its isolated bureaucracy.
 	args := []string{sessionFlag, r.SessionID, "--add-dir", r.Root}
 	if r.ClonePath != "" {

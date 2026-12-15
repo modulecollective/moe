@@ -7,7 +7,7 @@
 //
 // The entry-point handler (cli/push.go) keeps the bureaucracy-side
 // glue (run.json status flips through enterTerminal, repolock around
-// commits, the chain-back to a fresh code session on conflict). This
+// commits, the chain-back to a fresh build session on conflict). This
 // package is the operations layer those steps delegate to. The Git
 // primitives take explicit clone paths and refs and emit progress
 // through cliout.
@@ -51,7 +51,7 @@ func (g RemoteGit) commandContext() (context.Context, context.CancelFunc) {
 
 // RebaseConflictError carries the failed rebase's diagnostic context
 // from EnsureRebasedOntoDefault up to the caller, where it triggers
-// the chain-back to a fresh code session. Populated only on a
+// the chain-back to a fresh build session. Populated only on a
 // conflict; nil from EnsureRebasedOntoDefault means the run branch
 // was already up to date or the rebase landed cleanly.
 type RebaseConflictError struct {
@@ -261,9 +261,10 @@ func (g RemoteGit) DeleteRemoteBranch(clonePath, branch string, stdout, stderr i
 // changes — staged, unstaged, or untracked. The agent is responsible
 // for committing inside the sandbox before exiting; if it didn't, the
 // loose edits would silently be left behind by the push and we'd ship
-// a branch that doesn't reflect the agent's actual work. `workflow` is
-// threaded in only to render a runnable command in the error message;
-// the caller (cli/push.go) already has it on md.Workflow.
+// a branch that doesn't reflect the agent's actual work. `rerun` is
+// the rendered command whose agent writes the run's code; the error
+// offers it as the way back, and drops that clause when rerun is empty.
+// This package names no stage — the caller (cli/push.go) renders it.
 //
 // Bind-mount character devices (e.g. fly.io / sandbox runtimes that
 // shadow host config files like `.bashrc` / `.gitconfig` with
@@ -273,7 +274,7 @@ func (g RemoteGit) DeleteRemoteBranch(clonePath, branch string, stdout, stderr i
 // refusing the push on their account would block every ship under
 // the new plain-clone primitive that places the clone in the runtime's
 // bind-mount scope.
-func CheckCleanWorkTree(clonePath, workflow string) error {
+func CheckCleanWorkTree(clonePath, rerun string) error {
 	entries, err := git.Status(clonePath)
 	if err != nil {
 		return fmt.Errorf("push: git status in sandbox: %w", err)
@@ -284,7 +285,17 @@ func CheckCleanWorkTree(clonePath, workflow string) error {
 	}
 	return fmt.Errorf(`push: sandbox clone has %d uncommitted file(s) — the agent edited but did not commit
        sandbox: %s
-       re-run `+"`moe %s code`"+` and ask the agent to commit, or commit manually in the sandbox`, len(entries), clonePath, workflow)
+       %s`, len(entries), clonePath, commitHint(rerun, "commit manually in the sandbox"))
+}
+
+// commitHint is the way-back clause both guards end on: re-run the
+// agent's stage and have it commit, or the manual alternative. With no
+// rerun command only the manual half survives.
+func commitHint(rerun, manual string) string {
+	if rerun == "" {
+		return manual
+	}
+	return "re-run `" + rerun + "` and ask the agent to commit, or " + manual
 }
 
 // filterSandboxBindMounts removes status entries whose on-disk shape
@@ -308,11 +319,11 @@ func filterSandboxBindMounts(clonePath string, entries []git.StatusEntry) []git.
 
 // CheckBranchHasCommits confirms the sandbox clone has `branch` and
 // that it's ahead of `base`. A branch at zero commits-ahead means the
-// agent didn't actually commit anything. `workflow` is the run's
-// workflow name, used to render a runnable command in the error.
-func CheckBranchHasCommits(clonePath, branch, base, workflow string) error {
+// agent didn't actually commit anything. `rerun` is the rendered
+// command whose agent writes the run's code, as for CheckCleanWorkTree.
+func CheckBranchHasCommits(clonePath, branch, base, rerun string) error {
 	if !git.HasRef(clonePath, "refs/heads/"+branch) {
-		return fmt.Errorf("push: branch %q does not exist in sandbox clone; run `moe %s code` and have the agent commit", branch, workflow)
+		return fmt.Errorf("push: branch %q does not exist in sandbox clone; %s", branch, commitHint(rerun, "commit to it manually in the sandbox"))
 	}
 	// If AheadOf can't compute a count — an unknown base ref (a sandbox
 	// clone of a detached submodule has no local `main`), or any other
@@ -367,7 +378,7 @@ func EnsureOrigin(clonePath, remote string) error {
 // and never removes it. To git that is somebody's live lock: every
 // config write afterwards (`remote set-url` here, `push -u` two steps
 // later) dies with "could not lock config file .git/config: File
-// exists", and every sdlc push after a review or test stage hits it.
+// exists", and every sdlc push after a build or review stage hits it.
 //
 // A real git lock is empty only for the instant between create and
 // write, and git removes it on any exit short of SIGKILL, so a 0-byte

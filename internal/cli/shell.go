@@ -58,9 +58,9 @@ func runShell(args []string, stdout, stderr io.Writer) int {
 //
 // Sources a valid cached dev-env from <tree>/.moe/dev-env.env so the
 // operator's manual spot-check sees the same `DATABASE_URL`, `MOE_HOME`,
-// etc. the agent saw during code/review/test stages. A stale cache is
+// etc. the agent saw during build/review stages. A stale cache is
 // refused with stage-open recovery guidance. A missing cache means
-// dev-env hooks never ran for this tree (no code/review/test stage yet,
+// dev-env hooks never ran for this tree (no build/review stage yet,
 // or the project ships no dev-env.d/); in that case the shell inherits
 // the operator's real env, same as before.
 func shellRunWorkspace(root, projectID, runID string, stdout, stderr io.Writer) int {

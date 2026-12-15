@@ -406,7 +406,7 @@ func partitionWaiting(waiting []input.Waiting) (open, pending []input.Waiting) {
 // It is context, not permission. A stage reading the operator's
 // direction learns what to build; it does not learn that it may go back
 // and rewrite an upstream canvas to match. The block says so, because
-// the alternative is a code stage helpfully re-deciding a design.
+// the alternative is a build stage helpfully re-deciding a design.
 //
 // Returns "" for the overwhelming majority of runs, which have no record
 // at all.

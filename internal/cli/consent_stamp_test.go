@@ -52,7 +52,7 @@ func commitsIn(t *testing.T, root, projectID, base, tip string) int {
 // stamp rule at the emit sites a ride passes through on every hop.
 // Inside a walk the commit carries the ride level; outside one the
 // message is byte-identical to what it was before the stamp landed,
-// which is what keeps an operator's own `moe sdlc code` out of the
+// which is what keeps an operator's own `moe sdlc build` out of the
 // machine-marked set.
 func TestStageCommitsStampConsentOnlyInsideAWalk(t *testing.T) {
 	for _, tc := range []struct {

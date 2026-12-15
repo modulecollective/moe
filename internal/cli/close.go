@@ -267,8 +267,8 @@ func closeRunPreparedOwned(owner *runowner.Handle, root, workflow, subject strin
 		//
 		// The walk is over md.Documents, which only carries entries for
 		// documents the run actually opened (EnsureDocument populates it
-		// from the stage session). A run that never reached `code` has no
-		// `code` entry to verify — same satisfaction model workflowDef.Next
+		// from the stage session). A run that never reached `build` has no
+		// `build` entry to verify — same satisfaction model workflowDef.Next
 		// uses.
 		if !isCaptureWorkflow(workflow) {
 			for _, docID := range sortedDocIDs(md) {

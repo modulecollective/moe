@@ -142,7 +142,7 @@ func copyTranscript(sessionID, cwd, dest string) (bool, error) {
 //
 // Only top-level cwd is rewritten — tool-call paths nested inside message
 // content are not touched. Doc-only stages (the only callers that hit this
-// path; code stages already have a stable cwd) rarely embed absolute paths
+// path; stages on a sandbox clone already have a stable cwd) rarely embed absolute paths
 // in past tool output, and stale absolute references in past assistant text
 // don't block resume.
 func restoreFromCache(src, absCwd, sessionID string) (string, error) {

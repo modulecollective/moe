@@ -41,7 +41,7 @@ import (
 // the paired command group. The prompt offers `b` to jump back to any
 // of them — a single stage runs directly, multiple stages route through
 // a sub-prompt that asks which to re-open. This lets the operator amend
-// the stage they just read, or skip over intermediate stages (test →
+// the stage they just read, or skip over intermediate stages (review →
 // design) instead of stepping back one at a time.
 func promptNextStage(root string, md *run.Metadata, justFinished string, stdout, stderr io.Writer) int {
 	return promptNextStageOverride(root, md, justFinished, "", false, stdout, stderr)
@@ -528,9 +528,9 @@ func promptStageNextStage(next *command, back []*command, scuttle *command, root
 }
 
 // promptKickback is the chain prompt shown after an interactive sdlc
-// review or test session closes `blocked`. Instead of the forward
+// review session closes `blocked`. Instead of the forward
 // [Y/n/…] offer (which would walk past the objection on a reflex
-// Enter), it offers `[Y/n/d/x]`: Y kicks back to code with the findings
+// Enter), it offers `[Y/n/d/x]`: Y kicks back to build with the findings
 // as the re-opened stage's kickoff, d kicks back to design instead, n
 // parks the run, x scuttles it. The default Y makes the common path —
 // "the reviewer/tester is right, go fix the code" — a single Enter.
@@ -539,7 +539,7 @@ func promptStageNextStage(next *command, back []*command, scuttle *command, root
 // the findings before choosing — same shape promptStageNextStage /
 // promptPushNextStage print the prior canvas above their prompts. The
 // re-opened stage carries NextStageOverride set to the blocked stage,
-// so the post-fix chain prompt re-offers review/test (the gate that
+// so the post-fix chain prompt re-offers review (the gate that
 // blocked), not its successor.
 //
 // Both abort keys park the run rather than following the Y default:
@@ -639,7 +639,7 @@ func runKickbackSession(md *run.Metadata, document, blockedStage, canvas string,
 // flagged explicitly, because an unflagged push takes whichever route
 // the project's ship setting names. Plus optional `x`
 // (scuttle: dispatch the workflow's close) and `b` (re-open the
-// just-finished code stage) suffixes when the respective commands are
+// just-finished build stage) suffixes when the respective commands are
 // non-nil. Parsing is case-insensitive; the label capitalization just
 // signals the default. N-as-default is load-bearing — a reflex Enter
 // must never ship, and must never terminate the run either; scuttle is
@@ -892,7 +892,7 @@ func init() {
 
 // cascadeStepResult records one dispatched stage's outcome. deferred
 // is non-empty only when push's pre-push gate handed off to a
-// recovery code session — its value ("rebase-conflict" or
+// recovery build session — its value ("rebase-conflict" or
 // "hook-failure") is what the summary renders inside
 // `push deferred to recovery (...)`. A deferred step is a stop, not
 // a ship, regardless of the recovery session's own exit code.
@@ -1279,7 +1279,7 @@ func nominatedCloseFailure(md *run.Metadata, err error, stderr io.Writer) cascad
 // through the one typed push entry — no separate synthesis call. The push
 // goes through pushFromCascade (bypassing g.Lookup("push")) so the
 // deferred-to-recovery signal — when push's pre-push gate hands off to a
-// fresh code session — comes back as a typed *pushDeferredError. The
+// fresh build session — comes back as a typed *pushDeferredError. The
 // command-group indirection used by !<stage> cascades discards that error
 // to preserve the command.Run contract; only this path needs it. Without
 // the typed channel, a recovery session that exits 0 would look identical
@@ -1287,7 +1287,7 @@ func nominatedCloseFailure(md *run.Metadata, err error, stderr io.Writer) cascad
 // nothing was pushed.
 //
 // Headless (`!!!`) push earns one push retry after a clean recovery: when
-// the pre-push gate hands off to a headless one-shot code session and
+// the pre-push gate hands off to a headless one-shot build session and
 // that session resolves cleanly (exit 0, commit made), re-run the gate
 // against the new commit. A resolved rebase fast-forwards on the retry; a
 // fixed hook passes. Driven (`!!`) recovery is interactive — the operator

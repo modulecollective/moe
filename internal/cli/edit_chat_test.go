@@ -14,7 +14,7 @@ import (
 // document the capture run already is. These tests pin the wiring at the
 // seam — which document, which knobs, which backend — without spinning a
 // real session worktree; the fragment's effect on the assembled prompt
-// is the test stage's business.
+// is build's to verify, not these tests'.
 
 // editChatCall records the one runStageSession invocation an
 // `edit --chat` turn makes.

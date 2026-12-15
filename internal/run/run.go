@@ -121,8 +121,8 @@ type Metadata struct {
 	Reaped *ReapNote `json:"reaped,omitempty"`
 	// LastTurn is the stage and backend of the last agent turn that
 	// settled on this run, written with that turn's commit. It is the
-	// conversation a human handoff resumes: after a review→code
-	// kickback the last conversation is code's, even though review sits
+	// conversation a human handoff resumes: after a review→build
+	// kickback the last conversation is build's, even though review sits
 	// later in workflow order.
 	LastTurn  *Turn                `json:"last_turn,omitempty"`
 	Documents map[string]*Document `json:"documents"`
@@ -140,7 +140,7 @@ type Turn struct {
 // gc prunes it. Not every tip contains a transcript; archived diagnostics
 // are retained separately.
 type ReapNote struct {
-	// Doc is the stage whose turn was unfinished ("design", "code", …).
+	// Doc is the stage whose turn was unfinished ("design", "build", …).
 	Doc string `json:"doc"`
 	// At is when the reap ran, RFC3339, not when the agent exited.
 	At string `json:"at"`

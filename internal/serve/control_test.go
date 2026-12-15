@@ -47,14 +47,14 @@ func controlServer(t *testing.T, view RunControlView, submitErr error) (*server,
 func TestRunPageRendersStatusAndControls(t *testing.T) {
 	view := RunControlView{
 		StageBlocked: true, Summary: "handed off", Lines: []string{"owner: none", "hold: handoff c-1 — held, ready to resume", "test<script>.md: missing"},
-		Revision: 3, Actions: []string{"resume"}, Conversation: "moe sdlc code alpha/fix-it --agent codex",
+		Revision: 3, Actions: []string{"resume"}, Conversation: "moe sdlc build alpha/fix-it --agent codex",
 		Requests: []string{"Nov 12 08:00 handoff c-1 — completed"},
 	}
 	s, _, _ := controlServer(t, view, nil)
 	body := get(t, s, "/run/alpha/fix-it")
 	mustContain(t, body,
 		`id="run-status"`,
-		"hold: handoff c-1", "moe sdlc code alpha/fix-it --agent codex",
+		"hold: handoff c-1", "moe sdlc build alpha/fix-it --agent codex",
 		`action="/run/alpha/fix-it/control"`, `name="action" value="resume"`,
 		`name="id" value="web-fixed"`, `name="revision" value="3"`,
 		"Control requests", `class="badge badge-fail">Blocked</span>`, "test&lt;script&gt;.md: missing",

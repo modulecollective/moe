@@ -934,7 +934,7 @@ func TestPushPRPathOpensPRAndKeepsSandbox(t *testing.T) {
 	if !f.originHasRef("refs/heads/" + f.branch) {
 		t.Fatalf("%s should still exist on origin after --pr", f.branch)
 	}
-	// Sandbox stays — iteration via `moe sdlc code` remains a one-liner.
+	// Sandbox stays — iteration via `moe sdlc build` remains a one-liner.
 	if !sandbox.Exists(f.root, f.projectID, f.runID) {
 		t.Fatalf("sandbox must be preserved on --pr path")
 	}
@@ -1318,7 +1318,7 @@ func TestWriteMechanicalPushNoteEnumeratesWorkflowStages(t *testing.T) {
 // TestRunPushSynthesisSessionLeavesModelToAgentDefault asserts the
 // headless synthesis session no longer carries a push-specific cheap
 // model override. PR synthesis uses the same agent model policy as
-// normal code/review/test execution.
+// normal build/review execution.
 func TestRunPushSynthesisSessionLeavesModelToAgentDefault(t *testing.T) {
 	t.Setenv("MOE_HOME", newTestBureaucracy(t))
 
@@ -1638,7 +1638,7 @@ func TestPromptPushNextStagePrintsReviewCanvas(t *testing.T) {
 
 // TestPromptPushNextStageMissingCanvasFallsThrough: a missing canvas
 // is silent — no header, no error, just the bare prompt. Robust
-// against runs that reach the merge gate without a code stage having
+// against runs that reach the merge gate without a build stage having
 // committed (the run was opened against an old layout, or the agent
 // truly produced no canvas).
 func TestPromptPushNextStageMissingCanvasFallsThrough(t *testing.T) {
@@ -1760,7 +1760,7 @@ func capturePromptDispatch(t *testing.T, input string) *promptDispatchRecord {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	// Empty root → no code canvas on disk → the prompt skips the cat
+	// Empty root → no canvas on disk → the prompt skips the cat
 	// and falls through to the bare [N/m/p] line, which is what the
 	// dispatch-shape assertions below expect.
 	code := promptPushNextStage(next, nil, nil, t.TempDir(), md, "moe sdlc push tele fix-it", &stdout, &stderr)
@@ -2097,7 +2097,7 @@ func TestPromptPushNextStageIgnoresPushCanvas(t *testing.T) {
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	root := t.TempDir()
-	const testBody = "## What was verified\n\nLive test canvas — this is what should appear.\n"
+	const testBody = "## What was verified\n\nLive build test.md — this is what should appear.\n"
 	writeBuildCanvas(t, root, md, "test.md", testBody)
 	pushCanvas := filepath.Join(root, run.ContentPath("tele", "fix-it", "push"))
 	if err := os.MkdirAll(filepath.Dir(pushCanvas), 0o755); err != nil {
@@ -2127,7 +2127,7 @@ func TestPromptPushNextStageIgnoresPushCanvas(t *testing.T) {
 	}
 	got := stdout.String()
 	if !strings.Contains(got, testBody) {
-		t.Errorf("test canvas body should appear above the gate:\n%s", got)
+		t.Errorf("build test.md body should appear above the gate:\n%s", got)
 	}
 	if strings.Contains(got, pushBody) {
 		t.Errorf("push canvas body must not appear at the ship gate:\n%s", got)

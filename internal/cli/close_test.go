@@ -77,7 +77,7 @@ func TestSDLCCloseRemovesSandboxAndCommits(t *testing.T) {
 }
 
 // TestSDLCCloseWithoutSandboxIsFine covers the case where the operator
-// opened a run but never got as far as `moe sdlc code` — no sandbox
+// opened a run but never got as far as `moe sdlc build` — no sandbox
 // exists yet. Close should still work with no clone to reclaim.
 func TestSDLCCloseWithoutSandboxIsFine(t *testing.T) {
 	root := seedCloseFixture(t, "tele", "never-opened", "sdlc", run.StatusInProgress)
@@ -178,7 +178,7 @@ func TestSDLCCloseMissingRun(t *testing.T) {
 		t.Fatalf("expected non-zero on missing run, stdout=%q", out.String())
 	}
 	// sdlc close routes through resolveSDLCRunSlug for the
-	// promoted-idea fallback, which emits the design/code/review/test "run
+	// promoted-idea fallback, which emits the design/build/review "run
 	// not found" shape rather than close's prior "does not exist"
 	// wording. Same exit-code contract, more consistent wording.
 	if !strings.Contains(errb.String(), "sdlc close: run not found: tele/ghost") {

@@ -73,7 +73,7 @@ const headlessTurnTimeout = 12 * time.Hour
 type stageSessionOpts struct {
 	// ValidateEntry rechecks workflow entry under the admission lock after pull.
 	ValidateEntry func(*run.Metadata) error
-	// NeedsSandbox switches the per-run sandbox clone on. Code stages
+	// NeedsSandbox switches the per-run sandbox clone on. Build and review
 	// require it; document-only stages leave it false. Design stage
 	// also opts in (read-only) so the agent can verify facts about the
 	// code while drafting — see EnforceSandboxBoundary for the guard.
@@ -171,9 +171,8 @@ type stageSessionOpts struct {
 	Model string
 	// CanvasSkeleton, when non-empty, is written to the canvas file the
 	// first time the document is opened (the EnsureDocument-mutated
-	// branch). Lets stages with a fixed structural canvas — test stage's
-	// "What was verified / What wasn't verified / Fixes applied"
-	// headings — seed the agent's first read with the shape it has to
+	// branch). Lets stages with a fixed structural canvas — design's and push's
+	// required headings — seed the agent's first read with the shape it has to
 	// fill, instead of relying on the prompt fragment alone. Skipped on
 	// resume turns.
 	CanvasSkeleton string
@@ -274,7 +273,7 @@ func resolveAgentName(explicit, runDefault, stylesheet string) string {
 // close (seconds), not across the Claude session itself.
 //
 // needsSandbox controls the per-run sandbox clone: document-only
-// stages leave it false, code stages require a writable one (with a
+// stages leave it false, build and review require a writable one (with a
 // clear error if the project isn't registered as a submodule), and
 // design opts in read-only (see stageSessionOpts.NeedsSandbox). The
 // sandbox lives under the canonical bureaucracy root (not the session
@@ -318,7 +317,7 @@ var runStageSession = func(projectID, runID, docID string, opts stageSessionOpts
 
 	// Materialize the project's submodule before anything else. Every
 	// stage either reads source directly, drives
-	// a sandbox clone (code/review/test), or kicks off an agent whose first
+	// a sandbox clone (build/review), or kicks off an agent whose first
 	// action is usually a project-side read. Cold projects hit one
 	// `git submodule update --init --recursive`; warm projects pay one
 	// os.ReadDir. Failures surface as *project.SubmoduleInitError with

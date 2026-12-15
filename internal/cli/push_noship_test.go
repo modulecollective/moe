@@ -14,7 +14,7 @@ import (
 	"github.com/modulecollective/moe/internal/sandbox"
 )
 
-// noShipGate is a filled, ready test canvas declaring that the run
+// noShipGate is a filled, ready build test.md declaring that the run
 // deliberately ships no project-repo change.
 const noShipGate = `# Test
 
@@ -471,7 +471,7 @@ func TestPushWithoutNoShipGateKeepsNothingToPushRefusal(t *testing.T) {
 		canvas string
 	}{
 		{"ready gate without ship", plainReadyGate},
-		{"no test canvas at all", ""},
+		{"no test.md at all", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPushFixture(t)

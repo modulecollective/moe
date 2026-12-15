@@ -1060,7 +1060,7 @@ func TestSessionDocCwdIsStableAcrossTurns(t *testing.T) {
 
 // TestSessionDocCwdDistinguishesByDoc is the negative control: distinct
 // (project, run, doc) tuples must map to distinct cwds, otherwise two
-// concurrent design+code sessions on the same run would share an encoded
+// concurrent design+build sessions on the same run would share an encoded
 // project dir and step on each other's `--resume` lookups.
 func TestSessionDocCwdDistinguishesByDoc(t *testing.T) {
 	root := t.TempDir()

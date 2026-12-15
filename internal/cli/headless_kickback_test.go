@@ -114,7 +114,7 @@ func TestCascadeStageGateRecoversBlockedReview(t *testing.T) {
 	}
 }
 
-// TestCascadeStageGateKickbackTurnFails: when the recovery code turn
+// TestCascadeStageGateKickbackTurnFails: when the recovery build turn
 // itself exits non-zero, the gate stops with that exit code and never
 // re-dispatches the blocked stage.
 func TestCascadeStageGateKickbackTurnFails(t *testing.T) {

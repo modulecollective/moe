@@ -18,7 +18,7 @@ func RenderHygiene(w io.Writer, sessions []Session, inv Inventory, projects []st
 
 	loreReads := counts(sessions, func(s Session) []string { return s.Lore })
 	// Count inventory entries, not distinct read keys: a glob ("*") or a
-	// scratch board's lore file a test-stage drive opened is a read key
+	// scratch board's lore file a build-stage drive opened is a read key
 	// with no entry behind it.
 	read := 0
 	for _, name := range inv.Lore {

@@ -313,7 +313,7 @@ func TestCascadeFromGateStopsWhenStageGateUnsatisfied(t *testing.T) {
 
 // TestCascadeFromGateYoloShipsAtPush pins the cascade-ship shape (`!!`,
 // rideChain=false): the cascade walks every remaining stage headless
-// and ships at push. code/review/test go through openSdlcStage (headless=true),
+// and ships at push. build/review go through openSdlcStage (headless=true),
 // push goes through pushFromCascade (the typed entry that wraps
 // runPushTyped — merge path, no flags). There is no separate cascade
 // synthesis step: cascade push defaults to fast-forward merge and
@@ -341,7 +341,7 @@ func TestCascadeFromGateYoloShipsAtPush(t *testing.T) {
 			t.Fatalf("ran[%d].stage = %q, want %q", i, res.ran[i].stage, s)
 		}
 	}
-	// code and test go through openSdlcStage; push must NOT.
+	// build and review go through openSdlcStage; push must NOT.
 	for _, stage := range []string{"build", "review"} {
 		if got := countInvocations(*openCaptured, stage); got != 1 {
 			t.Fatalf("stage %s openSdlcStage dispatched %d times, want 1", stage, got)
@@ -421,10 +421,10 @@ func TestCascadeFromGateStopsOnFailure(t *testing.T) {
 		t.Fatalf("cascade exit=%d, want 1; stderr=%q", code, stderr.String())
 	}
 	if len(res.ran) != 1 || res.ran[0].stage != "build" || res.ran[0].code != 1 {
-		t.Fatalf("ran = %+v, want [{code 1}]", res.ran)
+		t.Fatalf("ran = %+v, want [{build 1}]", res.ran)
 	}
 	if got := countInvocations(*captured, "review"); got != 0 {
-		t.Fatalf("test must not dispatch after code failed: got %d invocations", got)
+		t.Fatalf("review must not dispatch after build failed: got %d invocations", got)
 	}
 }
 
@@ -470,7 +470,7 @@ func TestCascadeFromGateNoOpBehindStart(t *testing.T) {
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	var stdout, stderr bytes.Buffer
-	// startStage=code, destination=design — design is behind code.
+	// startStage=build, destination=design — design is behind build.
 	res, code := cascadeFromGate("build", "design", false, md, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("no-op cascade exit=%d, want 0; stderr=%q", code, stderr.String())
@@ -484,7 +484,7 @@ func TestCascadeFromGateNoOpBehindStart(t *testing.T) {
 }
 
 // TestCascadeFromGateNoOpDestinationEqualsStart: destination equal
-// to startStage (e.g., `!code` at the design→code gate) is a no-op
+// to startStage (e.g., `!build` at the design→build gate) is a no-op
 // — same as behind. Pins the "destination is the gate you're at"
 // interpretation.
 func TestCascadeFromGateNoOpDestinationEqualsStart(t *testing.T) {
@@ -521,19 +521,19 @@ func TestCascadeFromGateOneStepDispatchesStartStageOnly(t *testing.T) {
 		t.Fatalf("oneStep cascade must not ship: %+v", res)
 	}
 	if len(res.ran) != 1 || res.ran[0].stage != "build" {
-		t.Fatalf("ran = %+v, want one step at code", res.ran)
+		t.Fatalf("ran = %+v, want one step at build", res.ran)
 	}
 	if got := countInvocations(*captured, "build"); got != 1 {
-		t.Fatalf("code dispatched %d times, want 1", got)
+		t.Fatalf("build dispatched %d times, want 1", got)
 	}
 	if got := countInvocations(*captured, "review"); got != 0 {
-		t.Fatalf("test must not dispatch on oneStep: got %d", got)
+		t.Fatalf("review must not dispatch on oneStep: got %d", got)
 	}
 }
 
 // TestPromptStageNextStageBangAdvancesOneStage: typing bare `!` at
-// the design→code gate dispatches code once (headless, so the
-// post-turn prompt is skipped) and re-prompts at the test gate. The
+// the design→build gate dispatches build once (headless, so the
+// post-turn prompt is skipped) and re-prompts at the review gate. The
 // cascade summary lands on
 // stdout — proof we walked through `cascadeFromGate`, not the legacy
 // dispatcher-direct path.
@@ -556,17 +556,17 @@ func TestPromptStageNextStageBangAdvancesOneStage(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("prompt exit=%d stderr=%q", code, stderr.String())
 	}
 	if got := stdout.String(); !strings.Contains(got, "cascade tele/fix-it: build ok") {
 		t.Fatalf("expected `cascade tele/fix-it: build ok` summary in stdout, got: %q", got)
 	}
 	if got := countInvocations(*captured, "build"); got != 1 {
-		t.Fatalf("code dispatched %d times, want 1", got)
+		t.Fatalf("build dispatched %d times, want 1", got)
 	}
 	if got := countInvocations(*captured, "review"); got != 0 {
-		t.Fatalf("test must not dispatch on bare `!`: got %d", got)
+		t.Fatalf("review must not dispatch on bare `!`: got %d", got)
 	}
 	for _, inv := range *captured {
 		if !inv.headless {
@@ -600,7 +600,7 @@ func TestPromptStageNextStageDispatchesCascade(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("prompt exit=%d stderr=%q", code, stderr.String())
 	}
 	if got := stdout.String(); !strings.Contains(got, "cascade tele/fix-it: build ok") {
@@ -612,12 +612,12 @@ func TestPromptStageNextStageDispatchesCascade(t *testing.T) {
 		t.Fatalf("build dispatched %d times, want 1", got)
 	}
 	if got := countInvocations(*captured, "review"); got != 0 {
-		t.Fatalf("test must not dispatch on !test: got %d", got)
+		t.Fatalf("review must not dispatch on !review: got %d", got)
 	}
 }
 
 // TestPromptStageNextStageBangBangDispatchesHeadless: typing `!!` at
-// the design→code gate runs a headless cascade — every openSdlcStage
+// the design→build gate runs a headless cascade — every openSdlcStage
 // dispatch sees headless=true and the per-stage announcement reads
 // `(headless)`. Pins the new axis: post-swap, `!!` is headless (ship
 // this run), not the old driven variant. The chain-ride difference
@@ -642,7 +642,7 @@ func TestPromptStageNextStageBangBangDispatchesHeadless(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("prompt exit=%d stderr=%q", code, stderr.String())
 	}
 	if len(*captured) == 0 {
@@ -686,7 +686,7 @@ func TestPromptStageNextStageBangBangBangDispatchesHeadless(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("prompt exit=%d stderr=%q", code, stderr.String())
 	}
 	if len(*captured) == 0 {
@@ -723,7 +723,7 @@ func TestPromptStageNextStageRejectsUnknownStage(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("prompt exit=%d", code)
 	}
 	if !strings.Contains(stderr.String(), "unknown stage") {
@@ -757,7 +757,7 @@ func TestPromptStageNextStageShowsCascadeLegend(t *testing.T) {
 	t.Cleanup(func() { os.Stdin = oldStdin })
 
 	var stdout, stderr bytes.Buffer
-	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc code tele fix-it", &stdout, &stderr); code != 0 {
+	if code := promptStageNextStage(next, nil, nil, cascadeFixtureRoot(t, md), md, "moe sdlc build tele/fix-it", &stdout, &stderr); code != 0 {
 		t.Fatalf("prompt exit=%d", code)
 	}
 	if !strings.Contains(stdout.String(), "! = cascade one stage") {
@@ -867,7 +867,7 @@ func TestPromptPushNextStageBangBangShips(t *testing.T) {
 // at the push gate are no-ops — every stage is at or behind. The
 // push command must not dispatch; stderr surfaces a hint.
 func TestPromptPushNextStageBangStageIsNoOp(t *testing.T) {
-	for _, input := range []string{"!test", "!"} {
+	for _, input := range []string{"!review", "!"} {
 		t.Run(input, func(t *testing.T) {
 			var ran bool
 			next := &command{

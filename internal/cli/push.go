@@ -92,7 +92,7 @@ func transferOutcomeUnknown(err error) bool {
 
 // pushDeferredError is the typed value runPushTyped returns when the
 // pre-push gate hit a conflict or hook failure and pushed control to
-// a fresh code session instead of shipping. The recovery session's
+// a fresh build session instead of shipping. The recovery session's
 // own exit is propagated as the int return — non-zero if the agent
 // gave up, zero if it resolved cleanly — but the typed error rides
 // alongside so the caller can tell "push handed off" apart from
@@ -394,7 +394,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 `, clonePath, clonePath, clonePath, md.Workflow, md.Project, md.ID)
 		return 1, nil
 	}
-	if err := push.CheckCleanWorkTree(clonePath, md.Workflow); err != nil {
+	if err := push.CheckCleanWorkTree(clonePath, pushRerunCommand(md)); err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1, nil
 	}
@@ -421,7 +421,7 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 		}
 		return closeNoShipRun(root, md, branch, stdout, stderr)
 	}
-	if err := push.CheckBranchHasCommits(clonePath, branch, pj.DefaultBranch, md.Workflow); err != nil {
+	if err := push.CheckBranchHasCommits(clonePath, branch, pj.DefaultBranch, pushRerunCommand(md)); err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1, nil
 	}
@@ -1277,6 +1277,18 @@ func finishRecordedMerge(root string, md *run.Metadata, tip string, stdout, stde
 // writeMechanicalPushNote leaves an explicit push canvas for the
 // fast-forward merge path without running synthesis. The note lists
 // each stage record file and whether it was present.
+// pushRerunCommand renders the command that reruns the stage whose
+// agent writes — and so must commit — the run's code: the workflow's
+// diff stage. Empty when the workflow names none (or is unknown), and
+// the push guards then offer only the manual commit.
+func pushRerunCommand(md *run.Metadata) string {
+	wf, err := lookupWorkflow(md.Workflow)
+	if err != nil || wf.DiffStage() == "" {
+		return ""
+	}
+	return fmt.Sprintf("moe %s %s %s/%s", md.Workflow, wf.DiffStage(), md.Project, md.ID)
+}
+
 func writeMechanicalPushNote(root string, md *run.Metadata) (string, error) {
 	rel := run.ContentPath(md.Project, md.ID, "push")
 	path := filepath.Join(root, rel)

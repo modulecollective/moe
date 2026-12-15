@@ -54,7 +54,7 @@ func TestOperatorInputSectionCarriesPendingNotes(t *testing.T) {
 	if len(ids) != 1 || ids[0] != 1 {
 		t.Fatalf("ids = %v, want [1]", ids)
 	}
-	// The bar the block has to carry, or a code stage reads a note as
+	// The bar the block has to carry, or a build stage reads a note as
 	// licence to redo the design.
 	if !strings.Contains(got, "not licence to rewrite") {
 		t.Fatalf("section = %q, want the not-a-licence line", got)

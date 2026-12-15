@@ -155,7 +155,7 @@ func TestAcquireAndRelease(t *testing.T) {
 }
 
 // TestReleaseOnMissingWorkspaceIsNoOp covers the case where a run was
-// opened with --workspace dev but never reached `sdlc code` (so the
+// opened with --workspace dev but never reached `sdlc build` (so the
 // workspace was never created). Close should still succeed.
 func TestReleaseOnMissingWorkspaceIsNoOp(t *testing.T) {
 	root := t.TempDir()
@@ -239,7 +239,7 @@ func TestAttachCreatesNewBranchOffBase(t *testing.T) {
 	}
 }
 
-// TestAttachReusesExistingBranch covers the `sdlc code` second-turn
+// TestAttachReusesExistingBranch covers the `sdlc build` second-turn
 // path: the run's branch already exists from turn 1, so Attach should
 // just check it out without a base-branch detour.
 func TestAttachReusesExistingBranch(t *testing.T) {
@@ -478,7 +478,7 @@ func TestResetToDefaultMissingBranchIsSkipped(t *testing.T) {
 
 // TestResetToDefaultMissingWorkspaceIsNoop matches the no-op shape of
 // Release on a workspace that never materialised — the caller is
-// best-effort and shouldn't fail if `sdlc code` never ran.
+// best-effort and shouldn't fail if `sdlc build` never ran.
 func TestResetToDefaultMissingWorkspaceIsNoop(t *testing.T) {
 	gittest.SetupEnv(t)
 	root := t.TempDir()

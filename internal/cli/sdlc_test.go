@@ -153,7 +153,7 @@ func TestRequireDesignCanvasReadsTheKickoffKindNotItsHeadline(t *testing.T) {
 // non-zero exit and the design canvas at HEAD must remain the
 // untouched kickoff stub. The non-zero exit is what stops the chain
 // prompt from firing — so a downstream `!!` cascade can't dispatch
-// the code stage against a stale canvas.
+// the build stage against a stale canvas.
 func TestSDLCDesignNoOpSessionRefusesAndBlocksCascade(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)

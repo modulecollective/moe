@@ -12,7 +12,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 )
 
-// closeGatedCodeCanvas is what a code stage writes when it concludes the
+// closeGatedCodeCanvas is what build writes to code.md when it concludes the
 // run itself is moot: real reasoning, then a close nomination in the
 // gate the canvas grammar already carries.
 const closeGatedCodeCanvas = `# Code

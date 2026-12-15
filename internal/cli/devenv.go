@@ -23,8 +23,8 @@ import (
 )
 
 // dev-env is the project hook event that turns a working tree (per-run
-// sandbox or named workspace) into an isolated runtime for code- and
-// test-stage agent activity. Setup scripts under
+// sandbox or named workspace) into an isolated runtime for build- and
+// review-stage agent activity. Setup scripts under
 // projects/<p>/hooks/dev-env.d/* emit KEY=VALUE lines on stdout; the
 // merged result is cached at <tree>/.moe/dev-env.env. Valid caches are
 // sourced into the claude subprocess env on subsequent stage opens
@@ -187,7 +187,7 @@ func devEnvHookRevision(root string, md *run.Metadata) (string, error) {
 
 // devEnvLoadCache returns the cached dev-env vars without re-running
 // setup. Used by `moe sdlc shell` and by the teardown path so a
-// session that never opened a code/review/test stage still gets the env back
+// session that never opened a build/review stage still gets the env back
 // if some upstream call already minted it.
 func devEnvLoadCache(workTree string) (map[string]string, bool, error) {
 	return readDevEnvCache(filepath.Join(workTree, devEnvCacheRel))
@@ -538,14 +538,14 @@ func devEnvBaseEnv(root, workTree string, md *run.Metadata) []string {
 
 // devEnvWritableDirKeys names the dev-env env vars whose values are
 // expected to be local directories the agent should be allowed to
-// write to during code/review/test stages. The list is intentionally small:
+// write to during build/review stages. The list is intentionally small:
 // each key has to earn its slot by being a real isolated-runtime
 // directory, not a URL, token, or command fragment. Both MOE_HOME and
 // MOE_DEV_TMPDIR are emitted by the moe project's own dev-env hooks —
-// MOE_HOME is the isolated bureaucracy the test-stage `moe` subprocess
+// MOE_HOME is the isolated bureaucracy a build-stage `moe` subprocess
 // writes into; MOE_DEV_TMPDIR carries the seed bare repo
 // (`$MOE_DEV_TMPDIR/widget.git`) that `moe project add file://...`
-// test-stage commands target with file-protocol git ops.
+// build-stage commands target with file-protocol git ops.
 var devEnvWritableDirKeys = []string{"MOE_HOME", "MOE_DEV_TMPDIR"}
 
 type staleDevEnvDir struct {

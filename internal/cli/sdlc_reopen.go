@@ -32,7 +32,7 @@ import (
 //     --no-workspace/--no-agent detach.
 //
 // What's left behind:
-//   - Code-stage canvas (sandbox-specific by the time a run terminates).
+//   - Build's canvases (sandbox-specific by the time a run terminates).
 //   - Document sessions (a reopen is a fresh conversation).
 //
 // The new slug is anchored to the prior slug's base — any trailing

@@ -140,7 +140,7 @@ func TestParkedRunRowResolvesToFirstStage(t *testing.T) {
 // TestServeOptionsCheckStageGateWiring pins the wiring, not the gates:
 // the callback serveOptions hands serve must reach the run's own
 // workflow registry, so a stage with no registered gate passes and the
-// sdlc test gate reads the run's actual canvas. Without this, the chip
+// sdlc build gate reads the run's actual canvases. Without this, the chip
 // and the route would both consult a callback nobody proved was
 // connected to anything.
 func TestServeOptionsCheckStageGateWiring(t *testing.T) {

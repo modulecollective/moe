@@ -10,14 +10,14 @@ import (
 )
 
 // TestWorkflowNextWalksStages exercises the satisfaction logic in the
-// exact sequence a happy-path sdlc run takes: no turns → design → code
+// exact sequence a happy-path sdlc run takes: no turns → design → build
 // → push. Then we flip status to pushed and confirm we're done.
 //
 // Under the forward-walking rule, a stage with a committed turn but
 // no successor turn after it stays parked at that stage. So after
 // each stage's first commit Next reports the just-finished stage as
 // the parked one — dash and resume see "next: design" right after
-// design committed, "next: code" right after code committed — and the
+// design committed, "next: build" right after build committed — and the
 // run only progresses past it when either the next stage commits a
 // fresher turn or the run reaches a terminal status.
 func TestWorkflowNextWalksStages(t *testing.T) {
@@ -44,7 +44,7 @@ func TestWorkflowNextWalksStages(t *testing.T) {
 		t.Fatal(err)
 	}
 	if kind != nextKindStage || next != "design" {
-		t.Fatalf("after design (no code yet): expected stage design (parked), got kind=%v name=%q", kind, next)
+		t.Fatalf("after design (no build yet): expected stage design (parked), got kind=%v name=%q", kind, next)
 	}
 
 	trailerstest.CommitWorkTurnAt(t, root, "p", "r", "sdlc", "build", t0.Add(time.Hour))
@@ -53,7 +53,7 @@ func TestWorkflowNextWalksStages(t *testing.T) {
 		t.Fatal(err)
 	}
 	if kind != nextKindStage || next != "build" {
-		t.Fatalf("after code (no push yet): expected stage code (parked), got kind=%v name=%q", kind, next)
+		t.Fatalf("after build (no push yet): expected stage build (parked), got kind=%v name=%q", kind, next)
 	}
 
 	for _, terminal := range []string{run.StatusPushed, run.StatusMerged, run.StatusClosed} {
@@ -69,16 +69,16 @@ func TestWorkflowNextWalksStages(t *testing.T) {
 }
 
 // TestWorkflowNextReopensStaleStage covers the re-open case: a fresh
-// design turn after code has already committed.
+// design turn after build has already committed.
 //
 // Under the forward-walking rule, design's latest turn is now newer
-// than code's, so design's "successor has a newer turn" check fails
+// than build's, so design's "successor has a newer turn" check fails
 // and design is unsatisfied — Next returns design. The previous
-// backward-walking rule would have flipped Next to code (because code's
+// backward-walking rule would have flipped Next to build (because build's
 // prereq became newer); the new rule expresses the same staleness
 // in the forward direction. Either way, the operator can't reach push
 // without reconciling: re-running design parks the run at design until
-// a fresh code turn lands.
+// a fresh build turn lands.
 func TestWorkflowNextReopensStaleStage(t *testing.T) {
 	root := newTestBureaucracy(t)
 	wf, err := lookupWorkflow("sdlc")
@@ -91,8 +91,8 @@ func TestWorkflowNextReopensStaleStage(t *testing.T) {
 	t0 := time.Date(2026, 4, 14, 12, 0, 0, 0, time.UTC)
 	trailerstest.CommitWorkTurnAt(t, root, "p", "r", "sdlc", "design", t0)
 	trailerstest.CommitWorkTurnAt(t, root, "p", "r", "sdlc", "build", t0.Add(time.Hour))
-	// Design reworked after the code turn — design becomes parked
-	// again, awaiting a fresh code turn.
+	// Design reworked after the build turn — design becomes parked
+	// again, awaiting a fresh build turn.
 	trailerstest.CommitWorkTurnAt(t, root, "p", "r", "sdlc", "design", t0.Add(2*time.Hour))
 
 	next, kind, err := wf.Next(root, md)
@@ -103,23 +103,23 @@ func TestWorkflowNextReopensStaleStage(t *testing.T) {
 		t.Fatalf("re-opened design: expected stage design, got kind=%v name=%q", kind, next)
 	}
 
-	// Land a fresh code turn — design's successor is now newer than
-	// design, so design satisfies and code becomes the parked stage.
+	// Land a fresh build turn — design's successor is now newer than
+	// design, so design satisfies and build becomes the parked stage.
 	trailerstest.CommitWorkTurnAt(t, root, "p", "r", "sdlc", "build", t0.Add(3*time.Hour))
 	next, kind, err = wf.Next(root, md)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if kind != nextKindStage || next != "build" {
-		t.Fatalf("re-coded after re-design: expected stage code, got kind=%v name=%q", kind, next)
+		t.Fatalf("rebuilt after re-design: expected stage build, got kind=%v name=%q", kind, next)
 	}
 }
 
 // TestWorkflowNextAdvanceMarkerSatisfiesStage covers the click-forward
-// path: design has a work-turn but code has none, so under the plain
+// path: design has a work-turn but build has none, so under the plain
 // forward-walking rule design is parked (Next returns design — the
 // re-run the operator hits). An `advance: design` marker no older than
-// design's work-turn satisfies design, so Next steps to code instead.
+// design's work-turn satisfies design, so Next steps to build instead.
 // Then re-opening design (a fresh work-turn newer than the marker)
 // out-dates the marker and flips the run back to design — re-open
 // fidelity falls out of the same timestamp rule.
@@ -134,7 +134,7 @@ func TestWorkflowNextAdvanceMarkerSatisfiesStage(t *testing.T) {
 
 	t0 := time.Date(2026, 4, 14, 12, 0, 0, 0, time.UTC)
 	trailerstest.CommitWorkTurnAt(t, root, "p", "r", "sdlc", "design", t0)
-	// Parked at design with no code turn — the pain the feature fixes.
+	// Parked at design with no build turn — the pain the feature fixes.
 	next, kind, err := wf.Next(root, md)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestWorkflowNextAdvanceMarkerSatisfiesStage(t *testing.T) {
 		t.Fatalf("before advance: expected stage design (parked), got kind=%v name=%q", kind, next)
 	}
 
-	// Operator declines code but clicks design forward: an advance marker
+	// Operator declines build but clicks design forward: an advance marker
 	// for design, no older than design's work-turn.
 	trailerstest.CommitAdvanceAt(t, root, "p", "r", "sdlc", "design", t0.Add(time.Minute))
 	next, kind, err = wf.Next(root, md)
@@ -151,11 +151,11 @@ func TestWorkflowNextAdvanceMarkerSatisfiesStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if kind != nextKindStage || next != "build" {
-		t.Fatalf("after advance: expected stage code, got kind=%v name=%q", kind, next)
+		t.Fatalf("after advance: expected stage build, got kind=%v name=%q", kind, next)
 	}
 
 	// Re-open design after the marker — the fresh work-turn out-dates the
-	// marker, so design parks again awaiting a code turn.
+	// marker, so design parks again awaiting a build turn.
 	trailerstest.CommitWorkTurnAt(t, root, "p", "r", "sdlc", "design", t0.Add(2*time.Hour))
 	next, kind, err = wf.Next(root, md)
 	if err != nil {
@@ -296,8 +296,8 @@ func TestWorkflowNextWithIndexMatchesForkingPath(t *testing.T) {
 	writeReadyDesign(t, root, mdA)
 
 	// Walk a representative timeline: nothing → design committed →
-	// code committed → design re-opened (re-flips to design) → code
-	// re-committed (flips back to code) → project B's identically-
+	// build committed → design re-opened (re-flips to design) → build
+	// re-committed (flips back to build) → project B's identically-
 	// slugged run stays at design throughout. Each row exercises a
 	// branch of stageProgress; the index path must agree with the
 	// forking path at every point.
@@ -306,7 +306,7 @@ func TestWorkflowNextWithIndexMatchesForkingPath(t *testing.T) {
 		func() {},
 		func() { trailerstest.CommitWorkTurnAt(t, root, "a", "fix-bug", "sdlc", "design", t0) },
 		// Click design forward with an advance marker — both paths must
-		// agree code is next (exercises AdvanceTime map vs LatestAdvanceSHA
+		// agree build is next (exercises AdvanceTime map vs LatestAdvanceSHA
 		// fork). The later re-design checkpoint then out-dates the marker.
 		func() {
 			trailerstest.CommitAdvanceAt(t, root, "a", "fix-bug", "sdlc", "design", t0.Add(30*time.Minute))

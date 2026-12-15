@@ -412,7 +412,7 @@ func (w *workflowDef) stageProgress(root string, md *run.Metadata, stage string,
 		}
 		// Forward progression counts when the successor's turn is at
 		// least as recent as the stage's. Strict After would flake on
-		// same-second commits — a design→code cascade chain lands
+		// same-second commits — a design→build cascade chain lands
 		// both turns inside one tick of git's second-resolution
 		// committer time, and we want that case satisfied. The old
 		// backward-walking rule had the same precision limit on the
@@ -488,8 +488,8 @@ func workflowNames() []string {
 // RetireStage records that a stage this workflow once ran has been
 // replaced. A retired stage is not on the ladder and is never
 // dispatched; its historical documents stay readable (register it with
-// RegisterDoc for that), its typed verb points at the replacement, and
-// a stylesheet selector naming it refuses with the replacement named.
+// RegisterDoc for that), its typed verb is unknown to the workflow's
+// command group, and a stylesheet selector naming it refuses with the replacement named.
 func (w *workflowDef) RetireStage(name, replacement string) {
 	if slices.Contains(w.stageOrder, name) {
 		panic("cli: retired stage still on the ladder " + w.Name + " " + name)
