@@ -441,7 +441,8 @@ func New(opts Options) (*server, error) {
 func (s *server) Addr() string { return s.addr }
 
 // journalWrite serializes same-process canonical mutations before domain writers
-// enter repolock. It never wraps model waits or the heartbeat's read/network scan.
+// enter repolock. It covers the heartbeat's journal pull. Model waits and
+// GitHub polling stay outside the gate.
 func (s *server) journalWrite(fn func() error) error {
 	s.journalMu.Lock()
 	defer s.journalMu.Unlock()

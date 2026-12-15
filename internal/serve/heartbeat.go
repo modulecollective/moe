@@ -32,16 +32,14 @@ import (
 //     serve starts no agent work at all, which makes the fallback for
 //     every failure here "the status quo". (The journal pusher runs
 //     unarmed too; it drains commits, it starts nothing — pusher.go.)
-//   - **A quiet docket is free.** The gate is read-only and cheap, so a
-//     tick with nothing to start costs no agent turn and no journal noise.
-//     That is what lets the cadence be baked rather than tuned.
+//   - **Idle ticks spend no agent turns.** Even with an empty docket the
+//     gate refreshes the journal and can rebase local commits.
 //   - **The binary on disk is what runs.** Spawning the CLI as a child
 //     rather than calling in-process means a rebuilt `moe` takes effect
 //     at the next tick.
 
-// heartbeatInterval is the tick. Baked, not configurable: the gate makes
-// quiet ticks free, and a knob here would be one more thing to get
-// wrong. Rides run one at a time, so the tick is also the gap between
+// heartbeatInterval sets the fixed cadence of journal refresh and dispatch.
+// Rides run one at a time, so the tick is also the gap between
 // one ride finishing and the next starting — an idle slot with work
 // parked. Short keeps that gap small. Variable rather than const so tests
 // can shorten it.
