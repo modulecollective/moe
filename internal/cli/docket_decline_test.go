@@ -136,7 +136,8 @@ func TestOpenIdeaLeavesTheDocket(t *testing.T) {
 // A pushed entry waits its turn like any other: below an open entry of its
 // project, the open entry is the head and is held on the PR, so the docket
 // stops and says why, and the operator moves the pushed entry up. As the
-// head, a red PR is the repair pick; a green one awaits merge.
+// head, a red PR is the repair pick; a green one stops the docket on its
+// merge (here held: the fixture records no PR head, so it never merges).
 func TestPushedEntryWaitsItsTurn(t *testing.T) {
 	root, p := pushedRepairFixture(t)
 	if _, err := run.New(root, "moe", run.Options{ID: "a", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# a\n"}}); err != nil {
@@ -156,7 +157,7 @@ func TestPushedEntryWaitsItsTurn(t *testing.T) {
 		{"moved up, a red PR is the repair pick", "moe/fix-ci\nmoe/a\n", []ownedPRChecks{p},
 			"moe/fix-ci", "", "waits behind moe/fix-ci"},
 		{"moved up, a green PR awaits merge and holds the docket", "moe/fix-ci\nmoe/a\n", []ownedPRChecks{green},
-			"", "awaits merge of " + repairURL, "waits behind moe/fix-ci"},
+			"", repairURL + " is not merged: MoE recorded no head", "waits behind moe/fix-ci"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := walkDocket(mustBoardScan(t, root), parseEntries(t, tc.docket), tc.prs)

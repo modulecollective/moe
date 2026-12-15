@@ -624,7 +624,9 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 				fakeGh(t, map[string]string{heldPRURL: `{"state":"OPEN","url":"` + heldPRURL + `","headRefOid":"1234567"}`})
 				held := reviewChoreCommand(t, "docket", "ride")
 				t.Log(strings.TrimSpace(held))
-				if !strings.Contains(held, "awaits merge") || readBootstrapCalls(t) != calls {
+				// A PR with no checks never merges by itself: the docket
+				// stops at it as held.
+				if !strings.Contains(held, "stopped at moe/reviewed: is pushed; "+heldPRURL) || readBootstrapCalls(t) != calls {
 					t.Fatalf("the reviewed run's PR failed to hold the seed: %s", held)
 				}
 				setRunStatus(t, root, "moe", "reviewed", run.StatusMerged)
