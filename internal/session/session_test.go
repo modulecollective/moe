@@ -157,7 +157,7 @@ func TestOpenReconcilesStaleBranchOntoMain(t *testing.T) {
 	root := newTestRoot(t)
 	gittest.WriteAndCommit(t, root, canvasRel, "# Design\nv1\n", "work: seed design")
 
-	first, err := Open(root, "moe", "r1", "code")
+	first, err := Open(root, "moe", "r1", "build")
 	if err != nil {
 		t.Fatalf("first Open: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestOpenReconcilesStaleBranchOntoMain(t *testing.T) {
 	gittest.WriteAndCommit(t, root, canvasRel, "# Design\nv2\n", "work: update design")
 	mainTip := gittest.HeadSHA(t, root)
 
-	second, err := Open(root, "moe", "r1", "code")
+	second, err := Open(root, "moe", "r1", "build")
 	if err != nil {
 		t.Fatalf("resume Open: %v", err)
 	}
@@ -499,7 +499,7 @@ func TestListIncludesOpenSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open a: %v", err)
 	}
-	b, err := Open(root, "moe", "r2", "code")
+	b, err := Open(root, "moe", "r2", "build")
 	if err != nil {
 		t.Fatalf("Open b: %v", err)
 	}
@@ -517,7 +517,7 @@ func TestListIncludesOpenSessions(t *testing.T) {
 	for _, s := range got {
 		branches[s.Branch] = true
 	}
-	if !branches["session/moe/r1/design"] || !branches["session/moe/r2/code"] {
+	if !branches["session/moe/r1/design"] || !branches["session/moe/r2/build"] {
 		t.Errorf("missing expected branches: %v", branches)
 	}
 }

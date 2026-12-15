@@ -30,37 +30,37 @@ func TestRenderCascadeSummaryShapes(t *testing.T) {
 		{
 			name: "park-at-gate",
 			res: cascadeResult{ran: []cascadeStepResult{
-				{stage: "code", code: 0},
-				{stage: "test", code: 0},
+				{stage: "build", code: 0},
+				{stage: "review", code: 0},
 			}},
-			want: "cascade moe/run: code ok · test ok",
+			want: "cascade moe/run: build ok · review ok",
 		},
 		{
 			name: "failed-stopped",
 			res: cascadeResult{ran: []cascadeStepResult{
-				{stage: "code", code: 1},
+				{stage: "build", code: 1},
 			}},
-			want: "cascade moe/run: code failed (exit 1) — stopped",
+			want: "cascade moe/run: build failed (exit 1) — stopped",
 		},
 		{
 			name: "yolo-shipped",
 			res: cascadeResult{
 				ran: []cascadeStepResult{
-					{stage: "code", code: 0},
-					{stage: "test", code: 0},
+					{stage: "build", code: 0},
+					{stage: "review", code: 0},
 					{stage: "push", code: 0},
 				},
 				shipped: true,
 			},
-			want: "cascade moe/run: code ok · test ok · push ok — shipped",
+			want: "cascade moe/run: build ok · review ok · push ok — shipped",
 		},
 		{
 			name: "yolo-aborted",
 			res: cascadeResult{ran: []cascadeStepResult{
-				{stage: "code", code: 0},
-				{stage: "test", code: 2},
+				{stage: "build", code: 0},
+				{stage: "review", code: 2},
 			}},
-			want: "cascade moe/run: code ok · test failed (exit 2) — stopped",
+			want: "cascade moe/run: build ok · review failed (exit 2) — stopped",
 		},
 		{
 			// An operator Ctrl-C reads as "interrupted", not
@@ -68,10 +68,10 @@ func TestRenderCascadeSummaryShapes(t *testing.T) {
 			// trailing "— stopped" still fires because the cascade halted.
 			name: "interrupted-stopped",
 			res: cascadeResult{ran: []cascadeStepResult{
-				{stage: "code", code: 0},
-				{stage: "test", code: exitInterrupted},
+				{stage: "build", code: 0},
+				{stage: "review", code: exitInterrupted},
 			}},
-			want: "cascade moe/run: code ok · test interrupted — stopped",
+			want: "cascade moe/run: build ok · review interrupted — stopped",
 		},
 		{
 			name: "cleanup-after-push-recovery",

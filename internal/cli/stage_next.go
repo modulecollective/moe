@@ -1400,15 +1400,15 @@ func shippedRunStatus(md *run.Metadata, stderr io.Writer) (string, bool) {
 //
 // Examples:
 //
-//	cascade moe/run: code ok · test ok
-//	cascade moe/run: code failed (exit 1) — stopped
-//	cascade moe/run: code ok · test ok · push ok — shipped
+//	cascade moe/run: build ok · review ok
+//	cascade moe/run: build failed (exit 1) — stopped
+//	cascade moe/run: build ok · review ok · push ok — shipped
 //	cascade moe/run: push ok — run closed (no project change to ship)
 //	cascade moe/run: build ok · close ok — run closed
-//	cascade moe/run: code ok · test failed (exit 2) — stopped
-//	cascade moe/run: code ok · test interrupted — stopped
-//	cascade moe/run: code ok · test ok · push deferred to recovery (rebase conflict) — stopped
-//	cascade moe/run: code ok · test ok · push deferred to recovery (pre-push hook) — stopped
+//	cascade moe/run: build ok · review failed (exit 2) — stopped
+//	cascade moe/run: build ok · review interrupted — stopped
+//	cascade moe/run: build ok · review ok · push deferred to recovery (rebase conflict) — stopped
+//	cascade moe/run: build ok · review ok · push deferred to recovery (pre-push hook) — stopped
 func renderCascadeSummary(runKey string, res cascadeResult) string {
 	if len(res.ran) == 0 {
 		return ""

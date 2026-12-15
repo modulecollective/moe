@@ -124,11 +124,11 @@ func TestEndpointsAnswerOnlyForThemselves(t *testing.T) {
 	dir := sockDir(t, false)
 	a, b := listen(t, dir, runA), listen(t, dir, runB)
 	before := a.Snapshot()
-	a.Update(func(s *Status) { s.Phase, s.Stage = PhaseRunning, "code" })
+	a.Update(func(s *Status) { s.Phase, s.Stage = PhaseRunning, "build" })
 	b.Update(func(s *Status) { s.Phase, s.Stage = PhaseDeciding, "review" })
 
 	sa, err := ReadStatus(ctx(t), dir, runA)
-	if err != nil || sa.Stage != "code" || sa.Identity != runA || sa.Revision <= before.Revision {
+	if err != nil || sa.Stage != "build" || sa.Identity != runA || sa.Revision <= before.Revision {
 		t.Fatalf("a = %+v, %v", sa, err)
 	}
 	if sa.PhaseSince.Before(before.PhaseSince) {

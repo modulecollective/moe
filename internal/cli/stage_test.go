@@ -887,7 +887,7 @@ func TestReportStageTurnExitNamesAgentInExitLine(t *testing.T) {
 // "committed turn" line still prints: the work is on disk, push is
 // suppressed upstream, the run stays at its stage.
 func TestReportStageTurnExitInterruptedReturns130(t *testing.T) {
-	in := stageTurnInputs{Project: "moe", RunSlug: "r", DocID: "test", Agent: "claude"}
+	in := stageTurnInputs{Project: "moe", RunSlug: "r", DocID: "review", Agent: "claude"}
 	var stdout, stderr bytes.Buffer
 	// Wrap the sentinel to prove errors.Is, not ==, is the check —
 	// runErr threads through several layers before reaching here.
@@ -896,7 +896,7 @@ func TestReportStageTurnExitInterruptedReturns130(t *testing.T) {
 	if code != exitInterrupted {
 		t.Errorf("exit code = %d, want %d (exitInterrupted) on operator Ctrl-C", code, exitInterrupted)
 	}
-	if !strings.Contains(stdout.String(), "committed test turn for moe/r") {
+	if !strings.Contains(stdout.String(), "committed review turn for moe/r") {
 		t.Errorf("interrupted turn must keep its commit; stdout missing committed-turn line: %q", stdout.String())
 	}
 	// A genuine non-interrupt failure must still be the bare 1 — the
@@ -1003,14 +1003,14 @@ func TestCloseErrorPrintsOneSessionClosePrefix(t *testing.T) {
 	closeErr := &session.CanvasUnchangedError{
 		Project:      "moe",
 		Run:          "r",
-		Doc:          "code",
-		Branch:       "session/moe/r/code",
+		Doc:          "review",
+		Branch:       "session/moe/r/review",
 		WorktreePath: "/tmp/sessions/r",
-		CanvasPath:   "projects/moe/runs/r/documents/code/content.md",
+		CanvasPath:   "projects/moe/runs/r/documents/review/content.md",
 	}
 
 	t.Run("reportStageTurnExit", func(t *testing.T) {
-		in := stageTurnInputs{Project: "moe", RunSlug: "r", DocID: "code"}
+		in := stageTurnInputs{Project: "moe", RunSlug: "r", DocID: "review"}
 		var stdout, stderr bytes.Buffer
 		if code := reportStageTurnExit(in, nil, nil, closeErr, &stdout, &stderr); code != 1 {
 			t.Errorf("exit code = %d, want 1 on close error", code)
@@ -1065,9 +1065,9 @@ func TestSessionDocCwdIsStableAcrossTurns(t *testing.T) {
 func TestSessionDocCwdDistinguishesByDoc(t *testing.T) {
 	root := t.TempDir()
 	design := sessionDocCwd(root, "tele", "fix-it", "design")
-	code := sessionDocCwd(root, "tele", "fix-it", "code")
-	if design == code {
-		t.Fatalf("doc id ignored in session cwd: %q == %q", design, code)
+	build := sessionDocCwd(root, "tele", "fix-it", "build")
+	if design == build {
+		t.Fatalf("doc id ignored in session cwd: %q == %q", design, build)
 	}
 	otherRun := sessionDocCwd(root, "tele", "other", "design")
 	if otherRun == design {
@@ -1270,7 +1270,7 @@ func TestStageLockBudgetTracksWhoIsWaiting(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := stageTurnInputs{
-				Project: "moe", RunSlug: "r", DocID: "code",
+				Project: "moe", RunSlug: "r", DocID: "review",
 				LockPurpose: "stage", Headless: tc.headless,
 			}
 			for _, half := range []string{"open", "close"} {

@@ -545,7 +545,7 @@ func TestPromptStageNextStageAdvanceMarksAndDeclines(t *testing.T) {
 	if !strings.Contains(got, "advanced past design") {
 		t.Fatalf("expected advance confirmation in stdout, got: %q", got)
 	}
-	// Behavioural proof: the marker satisfies design, so Next steps to code.
+	// Behavioural proof: the marker satisfies design, so Next steps to build.
 	wf, err := lookupWorkflow("sdlc")
 	if err != nil {
 		t.Fatal(err)
@@ -555,7 +555,7 @@ func TestPromptStageNextStageAdvanceMarksAndDeclines(t *testing.T) {
 		t.Fatal(err)
 	}
 	if kind != nextKindStage || stage != "build" {
-		t.Fatalf("after advance: Next should return code, got kind=%v stage=%q", kind, stage)
+		t.Fatalf("after advance: Next should return build, got kind=%v stage=%q", kind, stage)
 	}
 }
 

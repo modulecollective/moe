@@ -306,7 +306,7 @@ func TestCooldownReservationStopsBeforeCanvasMutations(t *testing.T) {
 
 func TestCooldownCancellationPreservesResumedDirtySession(t *testing.T) {
 	root := newTestBureaucracy(t)
-	in := stageTurnInputs{Project: "tele", RunSlug: "r", DocID: "code", LockPurpose: "test"}
+	in := stageTurnInputs{Project: "tele", RunSlug: "r", DocID: "build", LockPurpose: "test"}
 	sess, _, cancel, err := openStageSession(root, in, io.Discard, io.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -332,7 +332,7 @@ func TestCooldownCancellationPreservesResumedDirtySession(t *testing.T) {
 	if err != nil || string(body) != "saved" {
 		t.Fatalf("saved work %q err %v", body, err)
 	}
-	if _, ok := session.ReadClaim(root, "tele", "r", "code"); !ok {
+	if _, ok := session.ReadClaim(root, "tele", "r", "build"); !ok {
 		t.Error("claim lost after resumed cancellation")
 	}
 }
@@ -341,7 +341,13 @@ func TestCooldownRefreshesSelectionAndPromptFromMain(t *testing.T) {
 	root, fake := setupResumeFixture(t, "quota-before")
 	agent.Register("quota-after", fake)
 	t.Cleanup(func() { agent.Unregister("quota-after") })
-	fake.canvasRel = run.ContentPath("tele", "fix-it", "code")
+	md := stageMetadata("tele", "fix-it", sdlcWorkflow)
+	fake.canvasRel = run.ContentFilePath(md.Project, md.ID, "build", "code.md")
+	fake.canvasSuffix = "\n" + strings.TrimPrefix(stampedBuildCanvas, "# Build\n\n")
+	fake.files = func(workRoot string) error {
+		return os.WriteFile(filepath.Join(workRoot, run.ContentFilePath(md.Project, md.ID, "build", "test.md")),
+			[]byte(strings.Replace(stampedBuildCanvas, "finished and verified", "Refreshed build evidence.", 1)), 0o644)
+	}
 	t.Chdir(root)
 	oldSheet := "* { agent: quota-before; model-quota-before: old-model; }\n"
 	projectSheet := filepath.Join(project.Dir("tele"), stylesheet.FileName)
@@ -379,7 +385,7 @@ func TestCooldownRefreshesSelectionAndPromptFromMain(t *testing.T) {
 		return g
 	}
 	var out bytes.Buffer
-	code := runStageSession("tele", "fix-it", "code", stageSessionOpts{Headless: true}, io.Discard, &out)
+	code := runStageSession("tele", "fix-it", "build", stageSessionOpts{Headless: true}, io.Discard, &out)
 	if code != 0 {
 		t.Fatalf("code %d stderr %s", code, &out)
 	}
@@ -389,11 +395,24 @@ func TestCooldownRefreshesSelectionAndPromptFromMain(t *testing.T) {
 	if len(fake.execCalls) != 1 || fake.execCalls[0].model != "new-model" {
 		t.Fatalf("dispatches %+v", fake.execCalls)
 	}
-	prompt, err := os.ReadFile(filepath.Join(root, run.Dir("tele", "fix-it"), "documents/code/prompt-quota-after.md"))
+	prompt, err := os.ReadFile(filepath.Join(root, run.Dir("tele", "fix-it"), "documents/build/prompt-quota-after.md"))
 	if err != nil || !strings.Contains(string(prompt), "Fresh contract after quota wait.") {
 		t.Fatalf("stale prompt (read err %v)", err)
 	}
-	t.Logf("quota reads: %v; dispatched quota-after/%s with the refreshed prompt", reads, fake.execCalls[0].model)
+	for name, marker := range map[string]string{"code.md": "# fake turn 1", "test.md": "Refreshed build evidence."} {
+		path := filepath.Join(root, run.ContentFilePath(md.Project, md.ID, "build", name))
+		if !strings.Contains(string(prompt), run.ContentFilePath(md.Project, md.ID, "build", name)) {
+			t.Errorf("build prompt missing %s", name)
+		}
+		body, err := os.ReadFile(path)
+		if err != nil || !strings.Contains(string(body), marker) {
+			t.Fatalf("build canvas %s = %q, err %v; want %q", name, body, err, marker)
+		}
+		if problem := canvasFileProblem(string(body), "build", name); problem != "" {
+			t.Errorf("build canvas %s is unstamped: %s", name, problem)
+		}
+	}
+	t.Logf("quota reads: %v; dispatched quota-after/%s with the refreshed build prompt and committed both canvases", reads, fake.execCalls[0].model)
 }
 
 func TestCooldownUnidentifiedScopeOnlyRefusesWhenItCouldBlock(t *testing.T) {
@@ -419,8 +438,8 @@ func TestCooldownUnidentifiedScopeOnlyRefusesWhenItCouldBlock(t *testing.T) {
 }
 
 func TestCooldownRefusalIsNotAnAgentFailureInCascadeSummary(t *testing.T) {
-	res := cascadeResult{ran: []cascadeStepResult{{stage: "code", code: exitNotStarted}}}
-	if got := renderCascadeSummary("tele/r", res); got != "cascade tele/r: code not started: quota — stopped" {
+	res := cascadeResult{ran: []cascadeStepResult{{stage: "build", code: exitNotStarted}}}
+	if got := renderCascadeSummary("tele/r", res); got != "cascade tele/r: build not started: quota — stopped" {
 		t.Fatal(got)
 	}
 }

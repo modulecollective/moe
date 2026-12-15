@@ -163,7 +163,7 @@ func TestCaptureSessionRowSortsAboveOlderActive(t *testing.T) {
 		}},
 		SessionDocsByRun: map[string][]string{"tele/sharpen-me": {IntentDocID}},
 		SessionWhenByRun: map[string]time.Time{"tele/sharpen-me": time.Date(2026, 8, 17, 9, 30, 0, 0, time.UTC)},
-		NextByRun:        map[string]NextDecision{"tele/older-work": {Stage: "code"}},
+		NextByRun:        map[string]NextDecision{"tele/older-work": {Stage: "build"}},
 		Owned:            map[string]bool{"tele/older-work": true},
 	}
 	active := rowsInBucket(t, in, BucketActiveRuns)

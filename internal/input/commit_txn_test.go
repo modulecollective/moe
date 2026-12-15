@@ -144,9 +144,9 @@ func TestInputCommitSuccessPreservesUnrelatedStaging(t *testing.T) {
 					want.Notes[0].Text = "sqlite"
 					trailer = "MoE-Input-Answered: moe/destination#1"
 				case "delivered":
-					err = MarkDelivered(root, "moe", "destination", "code", []int{1}, "dynamic")
-					want.Notes[0].DeliveredTo = "code"
-					trailer = "MoE-Input-Delivered: moe/destination#1 code"
+					err = MarkDelivered(root, "moe", "destination", "build", []int{1}, "dynamic")
+					want.Notes[0].DeliveredTo = "build"
+					trailer = "MoE-Input-Delivered: moe/destination#1 build"
 				}
 				if err != nil {
 					t.Fatal(err)
@@ -222,7 +222,7 @@ func TestInputCommitFailureRestoresAllWriters(t *testing.T) {
 					_, err := Add(root, "moe", "destination", "sqlite")
 					return err
 				default:
-					return MarkDelivered(root, "moe", "destination", "code", []int{1}, "")
+					return MarkDelivered(root, "moe", "destination", "build", []int{1}, "")
 				}
 			}
 			err := mutate()
@@ -258,7 +258,7 @@ func TestInputCommitFailureRestoresAllWriters(t *testing.T) {
 					t.Fatalf("retry did not answer ping: %+v", e)
 				}
 			case "delivered":
-				if e.DeliveredTo != "code" {
+				if e.DeliveredTo != "build" {
 					t.Fatalf("retry did not stamp delivery: %+v", e)
 				}
 			default:
@@ -405,13 +405,13 @@ func TestInputNothingToCommitRemainsNoOp(t *testing.T) {
 	if err != nil || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("no-change commit = %v", err)
 	}
-	if err := MarkDelivered(root, "moe", "destination", "code", []int{99}, ""); err != nil {
+	if err := MarkDelivered(root, "moe", "destination", "build", []int{99}, ""); err != nil {
 		t.Fatalf("prepare no-op = %v", err)
 	}
-	if err := MarkDelivered(root, "moe", "destination", "code", nil, ""); err != nil {
+	if err := MarkDelivered(root, "moe", "destination", "build", nil, ""); err != nil {
 		t.Fatalf("empty delivery = %v", err)
 	}
-	if err := MarkDelivered(root, "moe", "source", "code", []int{1}, ""); err != nil {
+	if err := MarkDelivered(root, "moe", "source", "build", []int{1}, ""); err != nil {
 		t.Fatalf("already delivered = %v", err)
 	}
 	if gittest.HeadSHA(t, root) != head {

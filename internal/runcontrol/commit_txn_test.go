@@ -103,7 +103,7 @@ func TestControlCommitFailurePreservesOperatorWork(t *testing.T) {
 					_, err := Submit(root, "moe", "r1", Request{ID: "new", Kind: KindPause})
 					return err
 				case "settle":
-					return Settle(root, "moe", "r1", "original", Settlement{State: StateApplied, Boundary: "stage code"}, "")
+					return Settle(root, "moe", "r1", "original", Settlement{State: StateApplied, Boundary: "stage build"}, "")
 				default:
 					_, released, err := Resume(root, "moe", "r1", h, Request{ID: "new"})
 					if err == nil && !released {
@@ -127,7 +127,7 @@ func TestControlCommitFailurePreservesOperatorWork(t *testing.T) {
 			switch verb {
 			case "settle":
 				r, _ := f.Find("original")
-				if r.State != StateApplied || r.Boundary != "stage code" || len(f.Requests) != 1 {
+				if r.State != StateApplied || r.Boundary != "stage build" || len(f.Requests) != 1 {
 					t.Fatalf("retry settlement = %+v", f)
 				}
 			case "resume":

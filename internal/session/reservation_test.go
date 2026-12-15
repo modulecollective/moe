@@ -13,11 +13,11 @@ import (
 
 func TestRunReservationsAreExactStrictAndIndependentOfWorktrees(t *testing.T) {
 	root := newTestRoot(t)
-	for _, branch := range []string{"session/moe/r1/z-retired", "session/moe/r1/code", "session/moe/r10/code", "session/other/r1/code"} {
+	for _, branch := range []string{"session/moe/r1/z-retired", "session/moe/r1/build", "session/moe/r10/build", "session/other/r1/build"} {
 		gittest.Run(t, root, "branch", branch)
 	}
 	refs, err := RunReservations(root, "moe", "r1")
-	if err != nil || strings.Join(refs, ",") != "session/moe/r1/code,session/moe/r1/z-retired" {
+	if err != nil || strings.Join(refs, ",") != "session/moe/r1/build,session/moe/r1/z-retired" {
 		t.Fatalf("refs %v err %v", refs, err)
 	}
 	if err := RequireUnreserved(root, "moe", "r1"); err == nil {
@@ -95,7 +95,7 @@ func TestReserveRequiresMatchingDeadClaim(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := newTestRoot(t)
-			s, err := Open(root, "moe", "r1", "code")
+			s, err := Open(root, "moe", "r1", "build")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,9 +103,9 @@ func TestReserveRequiresMatchingDeadClaim(t *testing.T) {
 			// Refusal must occur before Open reconciles a stale worktree.
 			before := gittest.Output(t, s.WorktreePath, "rev-parse", "HEAD")
 			commitInWorktree(t, root, "new-main.txt", "new main", "move main")
-			path := ClaimPath(root, "moe", "r1", "code")
+			path := ClaimPath(root, "moe", "r1", "build")
 			claimBefore, _ := os.ReadFile(path)
-			got, release, err := Reserve(root, "moe", "r1", "code", false)
+			got, release, err := Reserve(root, "moe", "r1", "build", false)
 			if tc.allow {
 				if err != nil {
 					t.Fatal(err)
@@ -146,7 +146,7 @@ func TestReserveOtherDocumentAndClaimFailure(t *testing.T) {
 	}
 	release()
 	deadClaim(t, s, false, 2*StaleAfter)
-	if _, _, err := Reserve(root, "moe", "r1", "code", false); err == nil {
+	if _, _, err := Reserve(root, "moe", "r1", "build", false); err == nil {
 		t.Fatal("other document admitted")
 	}
 	// Make initial claim publication fail after fresh worktree creation.
@@ -158,7 +158,7 @@ func TestReserveOtherDocumentAndClaimFailure(t *testing.T) {
 	if err := os.WriteFile(p, []byte("file blocks directory"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Reserve(root2, "moe", "r1", "code", false); err == nil {
+	if _, _, err := Reserve(root2, "moe", "r1", "build", false); err == nil {
 		t.Fatal("claim failure admitted")
 	}
 	if err := RequireUnreserved(root2, "moe", "r1"); err != nil {
@@ -168,7 +168,7 @@ func TestReserveOtherDocumentAndClaimFailure(t *testing.T) {
 
 func TestCancelReservationRetainsResumedClaimAndDirtyWork(t *testing.T) {
 	root := newTestRoot(t)
-	s, stop, err := Reserve(root, "moe", "r1", "code", false)
+	s, stop, err := Reserve(root, "moe", "r1", "build", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,16 +177,16 @@ func TestCancelReservationRetainsResumedClaimAndDirtyWork(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.WorktreePath, "saved"), []byte("work"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	resumed, stop, err := Reserve(root, "moe", "r1", "code", false)
+	resumed, stop, err := Reserve(root, "moe", "r1", "build", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop()
-	before, _ := os.ReadFile(ClaimPath(root, "moe", "r1", "code"))
+	before, _ := os.ReadFile(ClaimPath(root, "moe", "r1", "build"))
 	if err := CancelReservation(resumed); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := os.ReadFile(ClaimPath(root, "moe", "r1", "code"))
+	after, _ := os.ReadFile(ClaimPath(root, "moe", "r1", "build"))
 	if len(after) == 0 || string(before) != string(after) {
 		t.Fatal("lost resumed claim")
 	}

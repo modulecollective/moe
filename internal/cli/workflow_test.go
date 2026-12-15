@@ -250,23 +250,23 @@ func TestWorkflowNextIgnoresOtherProjectSameSlug(t *testing.T) {
 }
 
 // TestWorkflowNextIgnoresSessionStartCommit guards a session start
-// standing in for a work turn: a `Start code for …` commit carries the
+// standing in for a work turn: a `Start review for …` commit carries the
 // same Run, Project, Workflow, Document and Session trailers a turn
 // does, so without the MoE-Kind: turn pin it would flip the stage to
 // satisfied before the agent had done anything.
 func TestWorkflowNextIgnoresSessionStartCommit(t *testing.T) {
 	root := newTestBureaucracy(t)
 	wf := newWorkflow("session-start-test")
-	wf.RegisterStage("code")
+	wf.RegisterStage("review")
 	md := &run.Metadata{ID: "r", Project: "p", Workflow: "session-start-test", Status: run.StatusInProgress,
 		Documents: map[string]*run.Document{}}
-	if _, _, err := ensureClaudeDocument(root, md, "code"); err != nil {
+	if _, _, err := ensureClaudeDocument(root, md, "review"); err != nil {
 		t.Fatal(err)
 	}
 	if err := run.Save(root, md); err != nil {
 		t.Fatal(err)
 	}
-	if err := commitSessionStart(root, md, "code", md.Documents["code"].Sessions["claude"]); err != nil {
+	if err := commitSessionStart(root, md, "review", md.Documents["review"].Sessions["claude"]); err != nil {
 		t.Fatalf("commitSessionStart: %v", err)
 	}
 
@@ -274,8 +274,8 @@ func TestWorkflowNextIgnoresSessionStartCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind != nextKindStage || next != "code" {
-		t.Fatalf("session-start alone must not satisfy code, got kind=%v name=%q", kind, next)
+	if kind != nextKindStage || next != "review" {
+		t.Fatalf("session-start alone must not satisfy review, got kind=%v name=%q", kind, next)
 	}
 }
 

@@ -46,7 +46,7 @@ func TestOrphanedFinishUnrecordableReconcileStops(t *testing.T) {
 	root, md := controlFixture(t)
 	ownForTest(t, root)
 	submitControl(t, root, runcontrol.KindFinish, "f1")
-	if err := runcontrol.Settle(root, md.Project, md.ID, "f1", runcontrol.Settlement{State: runcontrol.StateApplied, Boundary: "stage code"}, "static"); err != nil {
+	if err := runcontrol.Settle(root, md.Project, md.ID, "f1", runcontrol.Settlement{State: runcontrol.StateApplied, Boundary: "stage build"}, "static"); err != nil {
 		t.Fatal(err)
 	}
 	hooks := t.TempDir()
@@ -55,7 +55,7 @@ func TestOrphanedFinishUnrecordableReconcileStops(t *testing.T) {
 	}
 	gittest.Run(t, root, "config", "core.hooksPath", hooks)
 	var errs bytes.Buffer
-	code := controlCheckpoint(root, md, "stage test", &errs)
+	code := controlCheckpoint(root, md, "stage review", &errs)
 	if code != exitYielded {
 		t.Fatalf("admitted despite unreconciled applied Finish: code=%d record=%+v stderr=%s", code, controlRecord(t, root), errs.String())
 	}
@@ -74,7 +74,7 @@ func TestPushedStatusDoesNotProveRepairFinishShipped(t *testing.T) {
 	if err := runcontrol.Settle(root, md.Project, md.ID, "repair-finish", runcontrol.Settlement{State: runcontrol.StateApplied, Boundary: "push"}, "dynamic"); err != nil {
 		t.Fatal(err)
 	}
-	code := controlCheckpoint(root, md, "stage code", io.Discard)
+	code := controlCheckpoint(root, md, "stage build", io.Discard)
 	if code != exitYielded || controlRecord(t, root).Recovery == nil {
 		t.Fatalf("old pushed status treated as new repair shipment: code=%d record=%+v", code, controlRecord(t, root))
 	}

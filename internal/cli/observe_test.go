@@ -54,9 +54,9 @@ func TestDashRowsCarryControlOverlay(t *testing.T) {
 	}
 	h.Release()
 	ownForTest(t, root)
-	publishPhase(root, md, "agent running", "code", "")
+	publishPhase(root, md, "agent running", "build", "")
 	snap, _ = gatherDashSnapshot(root, time.Now(), dashFilter{})
-	if got := rowFor(t, snap, "moe/change-auth").Control; !strings.HasPrefix(got, "agent running code") {
+	if got := rowFor(t, snap, "moe/change-auth").Control; !strings.HasPrefix(got, "agent running build") {
 		t.Fatalf("owned row = %q", got)
 	}
 }

@@ -709,7 +709,7 @@ func (s *server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 	return out
 }
 
-// attachDiff puts each Diff tab on its stage's card: the code stage's,
+// attachDiff puts each Diff tab on its stage's card: build's,
 // counting code comments with that stage's, and the shipping stage's once
 // the run is merged. A run with no such card yet shows no diff on its run
 // page.

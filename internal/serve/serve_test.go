@@ -91,9 +91,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		CanvasCheckout: func(_, _, _ string) (string, error) {
 			return root, nil
 		},
-		RunStages: func(_, _ string) ([]string, error) {
-			return []string{"design", "code", "test", "review", "push"}, nil
-		},
+		RunStages: ladderStages,
 		RunSource: func(_, _ string) (rundiff.Source, error) {
 			return rundiff.Source{Branch: "moe/fix-it", Default: "main"}, nil
 		},
@@ -237,9 +235,7 @@ func TestBannerSubCarriesDashboardCrumb(t *testing.T) {
 		GatherDash: func() ([]dash.Row, int, int, error) {
 			return nil, 0, 0, nil
 		},
-		RunStages: func(_, _ string) ([]string, error) {
-			return []string{"design", "code"}, nil
-		},
+		RunStages: ladderStages,
 	})
 	for path, want := range map[string]string{
 		"/run/alpha/fix-it":    `<li><a href="/projects">Projects</a></li><li><a href="/projects/alpha">alpha</a></li><li><span>fix-it</span></li>`,
@@ -803,6 +799,29 @@ func TestNewRunSubmitRefusesTakenSlug(t *testing.T) {
 	}
 }
 
+func buildCanvasFiles(_, _, stage string) []string {
+	if stage == "build" {
+		return []string{"code.md", "test.md"}
+	}
+	return nil
+}
+
+func writeBuildCanvases(t *testing.T, root, projectID, runID string) {
+	t.Helper()
+	for name, body := range map[string]string{
+		"code.md": "# Code\n\nThe implementation opens here.\n",
+		"test.md": "# Test\n\nThe verification opens here.\n",
+	} {
+		path := filepath.Join(root, run.ContentFilePath(projectID, runID, "build", name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // TestRunPageRendersDiskCanvases: the run page summarises each disk
 // canvas on a card — its gate, its opening prose — linked to the canvas
 // page, where it is read and commented on.
@@ -810,7 +829,7 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	writeCanvas(t, root, "alpha", "fix-it", "design", "# design body\n\n## Gate\n\n```json\n{\"status\":\"ready\"}\n```\n\n## Problem\n\nThe design opens here.\n")
-	writeCanvas(t, root, "alpha", "fix-it", "code", "# code body\n\nThe code opens here.\n")
+	writeBuildCanvases(t, root, "alpha", "fix-it")
 
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
@@ -824,9 +843,8 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 			}
 			return ""
 		},
-		RunStages: func(_, _ string) ([]string, error) {
-			return []string{"design", "code", "test", "review", "push"}, nil
-		},
+		RunStages:   ladderStages,
+		CanvasFiles: buildCanvasFiles,
 		// One hop, so the provenance section renders and the
 		// section-ordering assertion below has something to sit against.
 		RunProvenance: func(_, _ string) ([]ProvHop, error) {
@@ -842,7 +860,8 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 	body := rr.Body.String()
 	for _, want := range []string{
 		`href="/run/alpha/fix-it/canvas/design"`,
-		`href="/run/alpha/fix-it/canvas/code"`,
+		`href="/run/alpha/fix-it/canvas/build/code.md"`,
+		`href="/run/alpha/fix-it/canvas/build/test.md"`,
 		"alpha/fix-it",
 		`<span class="status-label">Stopped</span>`,
 	} {
@@ -860,22 +879,23 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 			t.Errorf("read-only page must not contain %q\n%s", banned, body)
 		}
 	}
-	// Ladder ordering: design appears before code in the rendered
-	// list (the test-stage canvas isn't on disk so its absence is
-	// fine). A strict before-check would over-constrain; positional
-	// check on just the two we wrote is enough.
-	iDesign := strings.Index(body, `canvas/design`)
-	iCode := strings.Index(body, `canvas/code`)
-	if iDesign < 0 || iCode < 0 || iDesign > iCode {
-		t.Errorf("canvas links not in ladder order; design=%d code=%d\n%s",
-			iDesign, iCode, body)
+	cards := htmlSection(t, body, `<ul class="canvas-cards">`, "</ul>")
+	assertInOrder(t, "canvas cards", cards, `canvas/design`, `<li class="canvas-card is-current">`,
+		`href="/run/alpha/fix-it/canvas/build">Build</a>`, `canvas/build/code.md`, `canvas/build/test.md`)
+	if strings.Count(cards, `<li class="canvas-card`) != 2 || strings.Count(cards, "is-current") != 1 {
+		t.Fatalf("want one design card and one current build card:\n%s", cards)
+	}
+	for name, want := range map[string]string{"code.md": "The implementation opens here.", "test.md": "The verification opens here."} {
+		if page := getOK(t, s, "/run/alpha/fix-it/canvas/build/"+name); !strings.Contains(page, want) {
+			t.Errorf("%s missing %q", name, want)
+		}
 	}
 
 	// Each card carries the opening prose and the gate, not the canvas:
 	// the canvas page is the one place a canvas is read.
 	for _, want := range []string{
 		`<p class="canvas-card-lede">The design opens here.</p>`,
-		`<p class="canvas-card-lede">The code opens here.</p>`,
+		`<p class="canvas-card-lede">The implementation opens here.</p>`,
 		`<span class="badge badge-ready">ready</span>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -900,22 +920,6 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 	} {
 		if !strings.Contains(design, want) {
 			t.Errorf("design page missing %q", want)
-		}
-	}
-
-	// The ladder-last card is the current one: code is the stage this run
-	// is at. Slice each card from its opening tag to its stage link.
-	for _, tc := range []struct {
-		stage   string
-		current bool
-	}{{"design", false}, {"code", true}} {
-		i := strings.Index(body, "canvas/"+tc.stage)
-		j := strings.LastIndex(body[:i], `<li class="canvas-card`)
-		if j < 0 {
-			t.Fatalf("no card for the %s canvas\n%s", tc.stage, body)
-		}
-		if got := strings.Contains(body[j:i], "is-current"); got != tc.current {
-			t.Errorf("%s card current=%v, want %v", tc.stage, got, tc.current)
 		}
 	}
 
@@ -973,9 +977,7 @@ func TestRunPageInProgressRunSurfacesWorktreeCanvas(t *testing.T) {
 			}
 			return root, nil
 		},
-		RunStages: func(_, _ string) ([]string, error) {
-			return []string{"design", "code", "test", "review", "push"}, nil
-		},
+		RunStages: ladderStages,
 	})
 
 	rr := httptest.NewRecorder()
@@ -996,8 +998,8 @@ func TestRunPageInProgressRunSurfacesWorktreeCanvas(t *testing.T) {
 	// they should not get links. Asserting absence keeps the test honest
 	// about the "stat-driven" gating.
 	for _, banned := range []string{
-		`href="/run/alpha/fix-it/canvas/code"`,
-		`href="/run/alpha/fix-it/canvas/test"`,
+		`href="/run/alpha/fix-it/canvas/build"`,
+		`href="/run/alpha/fix-it/canvas/review"`,
 		`href="/run/alpha/fix-it/canvas/push"`,
 	} {
 		if strings.Contains(body, banned) {
@@ -1167,7 +1169,7 @@ func TestCloseRouteCanvasEmptyMapsTo500(t *testing.T) {
 		Addr: "127.0.0.1:0",
 		Root: root,
 		CloseRun: func(project, runID string, _ func(func() error) error) error {
-			return errors.New("sdlc alpha/fix-it: canvas projects/alpha/runs/fix-it/documents/code/content.md is empty")
+			return errors.New("sdlc alpha/fix-it: canvas projects/alpha/runs/fix-it/documents/review/content.md is empty")
 		},
 	})
 
@@ -1201,22 +1203,22 @@ func TestCloseRouteSDLCWithoutCallbackIs500(t *testing.T) {
 }
 
 // TestRunPageRendersTheAdvanceMark: an in-progress sdlc run parked at a
-// worked stage (next=code, with code's turn committed) surfaces the
-// "advance past code" chip, ahead of the close chip. The label names
+// worked stage (next=build, with a build turn committed) surfaces the
+// "advance past build" chip, ahead of the close chip. The label names
 // what the click does — record this stage as done — rather than the old
-// trio's "→ code", which named a stage it was about to run.
+// trio's "→ build", which named a stage it was about to run.
 func TestRunPageRendersTheAdvanceMark(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	gittest.Commit(t, root, "seed run")
-	trailerstest.CommitWorkTurnAt(t, root, "alpha", "fix-it", "sdlc", "code",
+	trailerstest.CommitWorkTurnAt(t, root, "alpha", "fix-it", "sdlc", "build",
 		time.Now().Add(-time.Hour))
 	now := time.Now().UTC()
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
 		GatherRunRow: func(p, slug string) (dash.Row, bool, error) {
-			return dash.Row{Project: p, Run: slug, Note: "sdlc:code", Stage: "code",
+			return dash.Row{Project: p, Run: slug, Note: "sdlc:build", Stage: "build",
 				Bucket: dash.BucketActiveRuns, When: now}, true, nil
 		},
 	})
@@ -1227,7 +1229,7 @@ func TestRunPageRendersTheAdvanceMark(t *testing.T) {
 		t.Fatalf("want 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
 	body := rr.Body.String()
-	assertTitled(t, body, "Approve the code stage as it stands.", "Close this run without shipping")
+	assertTitled(t, body, "Approve the build stage as it stands.", "Close this run without shipping")
 	for _, want := range []string{
 		`action="/run/alpha/fix-it/advance"`,
 		`>Advance</button>`,
@@ -1283,8 +1285,8 @@ func TestRunPageHidesTheMarkOnAnUnworkedStage(t *testing.T) {
 }
 
 // TestRunPageHidesTheMarkOnABlockedStageGate is this run's headline: a
-// worked test stage whose canvas fence says blocked has a work turn, so
-// the old chip offered "advance past test" — and the mark landed inert,
+// worked review stage whose canvas fence says blocked has a work turn, so
+// the old chip offered "advance past review" — and the mark landed inert,
 // because stageProgress ANDs the gate in. The operator got a redirect
 // and a run sitting exactly where they left it. No chip is the honest
 // answer; the canvas they just read already says blocked.
@@ -1292,7 +1294,7 @@ func TestRunPageHidesTheMarkOnABlockedStageGate(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	gittest.Commit(t, root, "seed run")
-	trailerstest.CommitWorkTurnAt(t, root, "alpha", "fix-it", "sdlc", "test",
+	trailerstest.CommitWorkTurnAt(t, root, "alpha", "fix-it", "sdlc", "review",
 		time.Now().Add(-time.Hour))
 	now := time.Now().UTC()
 	var gotStage string
@@ -1300,7 +1302,7 @@ func TestRunPageHidesTheMarkOnABlockedStageGate(t *testing.T) {
 		Addr: "127.0.0.1:0",
 		Root: root,
 		GatherRunRow: func(p, slug string) (dash.Row, bool, error) {
-			return dash.Row{Project: p, Run: slug, Note: "sdlc:test", Stage: "test",
+			return dash.Row{Project: p, Run: slug, Note: "sdlc:review", Stage: "review",
 				Bucket: dash.BucketActiveRuns, When: now}, true, nil
 		},
 		CheckStageGate: func(md *run.Metadata, stage string) (bool, error) {
@@ -1318,8 +1320,8 @@ func TestRunPageHidesTheMarkOnABlockedStageGate(t *testing.T) {
 	if strings.Contains(body, "/fix-it/advance") {
 		t.Errorf("a blocked stage gate must not offer the mark\n%s", body)
 	}
-	if gotStage != "test" {
-		t.Errorf("gate asked about stage %q, want %q", gotStage, "test")
+	if gotStage != "review" {
+		t.Errorf("gate asked about stage %q, want %q", gotStage, "review")
 	}
 	// The close chip is unaffected — the gate governs advancing, not
 	// the run's lifecycle.
@@ -1335,14 +1337,14 @@ func TestRunPageHidesTheMarkOnAGateReadError(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	gittest.Commit(t, root, "seed run")
-	trailerstest.CommitWorkTurnAt(t, root, "alpha", "fix-it", "sdlc", "test",
+	trailerstest.CommitWorkTurnAt(t, root, "alpha", "fix-it", "sdlc", "review",
 		time.Now().Add(-time.Hour))
 	now := time.Now().UTC()
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0",
 		Root: root,
 		GatherRunRow: func(p, slug string) (dash.Row, bool, error) {
-			return dash.Row{Project: p, Run: slug, Note: "sdlc:test", Stage: "test",
+			return dash.Row{Project: p, Run: slug, Note: "sdlc:review", Stage: "review",
 				Bucket: dash.BucketActiveRuns, When: now}, true, nil
 		},
 		CheckStageGate: func(*run.Metadata, string) (bool, error) {
@@ -1484,7 +1486,7 @@ func TestAdvanceConsultsTheStageGate(t *testing.T) {
 			name:     "blocked gate refuses and names the stage",
 			gate:     func(*run.Metadata, string) (bool, error) { return false, nil },
 			wantCode: http.StatusConflict,
-			wantBody: "run alpha/fix-it: stage test gate not satisfied",
+			wantBody: "run alpha/fix-it: stage review gate not satisfied",
 		},
 		{
 			// A CLI invocation still deciding about the run (an open stage
@@ -1508,13 +1510,13 @@ func TestAdvanceConsultsTheStageGate(t *testing.T) {
 			root := newGitServeRoot(t)
 			seedRun(t, root, "alpha", "fix-it", "sdlc")
 			gittest.Commit(t, root, "seed run")
-			trailerstest.CommitWorkTurnAt(t, root, "alpha", "fix-it", "sdlc", "test",
+			trailerstest.CommitWorkTurnAt(t, root, "alpha", "fix-it", "sdlc", "review",
 				time.Now().Add(-time.Hour))
 			now := time.Now().UTC()
 			s := newTestServer(t, Options{
 				Addr: "127.0.0.1:0", Root: root, MoeBin: "/bin/echo",
 				GatherRunRow: func(p, slug string) (dash.Row, bool, error) {
-					return dash.Row{Project: p, Run: slug, Stage: "test",
+					return dash.Row{Project: p, Run: slug, Stage: "review",
 						Bucket: dash.BucketActiveRuns, When: now}, true, nil
 				},
 				CheckStageGate: tc.gate,
@@ -1536,7 +1538,7 @@ func TestAdvanceConsultsTheStageGate(t *testing.T) {
 			if tc.wantBody != "" && !strings.Contains(rr.Body.String(), tc.wantBody) {
 				t.Errorf("body missing %q\ngot: %s", tc.wantBody, rr.Body.String())
 			}
-			sha, _, err := run.LatestAdvanceSHA(root, "alpha", "fix-it", "test")
+			sha, _, err := run.LatestAdvanceSHA(root, "alpha", "fix-it", "review")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1795,7 +1797,7 @@ func TestDashRowsRenderAnchors(t *testing.T) {
 	now := time.Now().UTC()
 	gather := func() ([]dash.Row, int, int, error) {
 		return []dash.Row{
-			{Project: "p", Run: "live-run", Note: "sdlc:code", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
+			{Project: "p", Run: "live-run", Note: "sdlc:build", Bucket: dash.BucketActiveRuns, When: now.Add(-time.Hour)},
 			{Project: "p", Run: "done", Note: "sdlc:merged", Bucket: dash.BucketCompletedRuns, When: now.Add(-24 * time.Hour)},
 			{Project: "p", Run: "later", Note: "idea:capture", Bucket: dash.BucketBacklog, When: now.Add(-1 * time.Hour)},
 		}, 1, 1, nil
@@ -1944,7 +1946,7 @@ func testEditableCanvas(md *run.Metadata) (string, error) {
 func testWorkflowUI(workflow string) (WorkflowUI, bool) {
 	switch workflow {
 	case "sdlc":
-		return WorkflowUI{Stages: []string{"design", "code", "test", "review"}, Close: true, Control: true}, true
+		return WorkflowUI{Stages: []string{"design", "build", "review"}, Close: true, Control: true}, true
 	}
 	return WorkflowUI{}, false
 }

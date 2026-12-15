@@ -1691,7 +1691,7 @@ func TestPromptPushNextStageWhitespaceCanvasFallsThrough(t *testing.T) {
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
 
 	root := t.TempDir()
-	canvas := filepath.Join(root, run.ContentPath("tele", "fix-it", "code"))
+	canvas := filepath.Join(root, run.ContentPath("tele", "fix-it", "review"))
 	if err := os.MkdirAll(filepath.Dir(canvas), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1775,7 +1775,7 @@ func capturePromptDispatch(t *testing.T, input string) *promptDispatchRecord {
 
 // TestPromptPushNextStageOffersBackWhenJustFinished: a non-nil back at
 // the push prompt grows the label to [N/m/p/b] and the legend to
-// "N = decline · m = fast-forward merge · p = open PR · b = back to code".
+// "N = decline · m = fast-forward merge · p = open PR · b = back to review".
 // Typing `b` dispatches back.Run with [project, run]. Pins the rule that
 // the new option is appended (so the existing N-as-default stays).
 func TestPromptPushNextStageOffersBackWhenJustFinished(t *testing.T) {
@@ -1791,7 +1791,7 @@ func TestPromptPushNextStageOffersBackWhenJustFinished(t *testing.T) {
 	var backRan bool
 	var backArgs []string
 	back := &command{
-		Name: "code",
+		Name: "review",
 		Run: func(args []string, _, _ io.Writer) int {
 			backRan = true
 			backArgs = append([]string(nil), args...)
@@ -1821,7 +1821,7 @@ func TestPromptPushNextStageOffersBackWhenJustFinished(t *testing.T) {
 	if !strings.Contains(got, "[N/m/p/b]") {
 		t.Fatalf("expected [N/m/p/b] label in prompt, got: %q", got)
 	}
-	if !strings.Contains(got, "N = decline · m = fast-forward merge · p = open PR · b = back to code") {
+	if !strings.Contains(got, "N = decline · m = fast-forward merge · p = open PR · b = back to review") {
 		t.Fatalf("expected legend with back target in prompt, got: %q", got)
 	}
 	if rec.ran {
@@ -1953,7 +1953,7 @@ func TestPromptPushNextStageScuttleWithBack(t *testing.T) {
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
 	back := &command{
-		Name: "code",
+		Name: "review",
 		Run:  func(_ []string, _, _ io.Writer) int { return 0 },
 	}
 	scuttle := &command{
@@ -1983,7 +1983,7 @@ func TestPromptPushNextStageScuttleWithBack(t *testing.T) {
 	if !strings.Contains(got, "[N/x/m/p/b]") {
 		t.Fatalf("expected [N/x/m/p/b] label, got: %q", got)
 	}
-	if !strings.Contains(got, "N = decline · x = scuttle (close) · m = fast-forward merge · p = open PR · b = back to code") {
+	if !strings.Contains(got, "N = decline · x = scuttle (close) · m = fast-forward merge · p = open PR · b = back to review") {
 		t.Fatalf("expected full legend with scuttle adjacent to decline, got: %q", got)
 	}
 }

@@ -1120,7 +1120,7 @@ func TestRideExitLogsTheFailureTrace(t *testing.T) {
 	// A child that is not a ride says nothing here; its own exit line
 	// in child.read covers it.
 	log.Reset()
-	s.children.onExit("run:alpha:some-run:code", now, errors.New("exit status 1"), "boom\n")
+	s.children.onExit("run:alpha:some-run:build", now, errors.New("exit status 1"), "boom\n")
 	if got := log.String(); got != "" {
 		t.Errorf("non-heartbeat exit logged %q, want nothing", got)
 	}

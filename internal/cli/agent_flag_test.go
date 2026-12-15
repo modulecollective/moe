@@ -19,9 +19,7 @@ func TestStageVerbAgentFlagRejectsUnknown(t *testing.T) {
 		name string
 		args []string
 	}{
-		// sdlc stages — backfilled validation (the design's "Plus: fix
-		// sdlc design/code/review/test to validate" subsection; code and
-		// test are build now — their retired verbs are pinned separately).
+		// The retired SDLC verbs are covered separately.
 		{"sdlc design", []string{"sdlc", "design", "--agent=gpt", "moe/x"}},
 		{"sdlc build", []string{"sdlc", "build", "--agent=gpt", "moe/x"}},
 		{"sdlc review", []string{"sdlc", "review", "--agent=gpt", "moe/x"}},

@@ -44,7 +44,7 @@ func TestDispatchCascadeRefusesTerminalRun(t *testing.T) {
 			pushes := stubPushFromCascade(t, 0, nil)
 
 			var stdout, stderr bytes.Buffer
-			code := dispatchCascade("!!!", "code", root, stale, &stdout, &stderr)
+			code := dispatchCascade("!!!", "build", root, stale, &stdout, &stderr)
 
 			if code != 1 {
 				t.Fatalf("exit=%d, want 1; stderr=%q", code, stderr.String())
@@ -142,7 +142,7 @@ func TestDispatchCascadeRefusesVanishedRun(t *testing.T) {
 	stages := stubOpenSdlcStage(t, nil)
 
 	var stdout, stderr bytes.Buffer
-	code := dispatchCascade("!!", "code", root, stale, &stdout, &stderr)
+	code := dispatchCascade("!!", "build", root, stale, &stdout, &stderr)
 
 	if code != 1 {
 		t.Fatalf("exit=%d, want 1; stderr=%q", code, stderr.String())

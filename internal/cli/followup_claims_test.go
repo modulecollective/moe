@@ -50,7 +50,7 @@ func TestUnverifiedFollowupClaims(t *testing.T) {
 		"design": "# Design\n\nFiled as followup `never-filed-thing`.\n" +
 			"Filed as followup `opened-idea`.\n" +
 			"Filed as followup `existing-run`.\n",
-		"code": "# Code\n\nnothing claimed here\n",
+		"review": "# Review\n\nnothing claimed here\n",
 	})
 
 	md, err := run.Load(root, "moe", "the-run")
@@ -61,8 +61,8 @@ func TestUnverifiedFollowupClaims(t *testing.T) {
 	if want := []string{"never-filed-thing"}; strings.Join(got["design"], ",") != strings.Join(want, ",") {
 		t.Errorf("design claims: got %v, want %v", got["design"], want)
 	}
-	if len(got["code"]) != 0 {
-		t.Errorf("code doc reported %v, want nothing", got["code"])
+	if len(got["review"]) != 0 {
+		t.Errorf("review doc reported %v, want nothing", got["review"])
 	}
 }
 

@@ -376,32 +376,32 @@ func TestSDLCCloseRefusesEmptyDesignCanvas(t *testing.T) {
 	}
 }
 
-// TestSDLCCloseRefusesEmptyCodeCanvas: design canvas is fine, code is
+// TestSDLCCloseRefusesEmptyReviewCanvas: design canvas is fine, review is
 // the zero-byte one. The walk has to keep checking past the first OK
 // document — a regression that bailed early on the first non-empty
 // canvas would let this through.
-func TestSDLCCloseRefusesEmptyCodeCanvas(t *testing.T) {
-	root := seedCloseFixture(t, "tele", "empty-code", "sdlc", run.StatusInProgress)
-	addDocEntryAndCommit(t, root, "tele", "empty-code", "design", "# Design\n")
-	addDocEntryAndCommit(t, root, "tele", "empty-code", "code", "")
+func TestSDLCCloseRefusesEmptyReviewCanvas(t *testing.T) {
+	root := seedCloseFixture(t, "tele", "empty-review", "sdlc", run.StatusInProgress)
+	addDocEntryAndCommit(t, root, "tele", "empty-review", "design", "# Design\n")
+	addDocEntryAndCommit(t, root, "tele", "empty-review", "review", "")
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	code := Run([]string{"sdlc", "close", "tele/empty-code"}, &out, &errb)
+	code := Run([]string{"sdlc", "close", "tele/empty-review"}, &out, &errb)
 	if code == 0 {
 		t.Fatalf("expected non-zero, stdout=%q", out.String())
 	}
-	if !strings.Contains(errb.String(), "documents/code/content.md is empty") {
-		t.Fatalf("error should name the code canvas: %q", errb.String())
+	if !strings.Contains(errb.String(), "documents/review/content.md is empty") {
+		t.Fatalf("error should name the review canvas: %q", errb.String())
 	}
 }
 
-// TestSDLCCloseAllowsNeverStartedCode: design canvas non-empty and the
-// code stage was never opened (no entry in md.Documents). Close
+// TestSDLCCloseAllowsNeverStartedBuild: design canvas non-empty and the
+// build stage was never opened (no entry in md.Documents). Close
 // succeeds — the satisfaction model says an unopened doc has no
 // canvas-existence obligation.
-func TestSDLCCloseAllowsNeverStartedCode(t *testing.T) {
+func TestSDLCCloseAllowsNeverStartedBuild(t *testing.T) {
 	root := seedCloseFixture(t, "tele", "design-only", "sdlc", run.StatusInProgress)
 	addDocEntryAndCommit(t, root, "tele", "design-only", "design", "# Design\n")
 	t.Setenv("MOE_HOME", root)

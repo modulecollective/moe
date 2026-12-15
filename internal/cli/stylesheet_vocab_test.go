@@ -110,7 +110,7 @@ func TestBackendModelsStylesheet(t *testing.T) {
 		{"sdlc", "design", "gpt-6-astra", "fable"},
 		{"sdlc", "review", "gpt-6-astra", "fable"},
 		{"sdlc", "push", "gpt-5.6-terra", "sonnet"},
-		{"sdlc", "code", "gpt-6.1-sol", ""},
+		{"sdlc", "build", "gpt-6.1-sol", ""},
 		{"chat", "chat", "gpt-6.1-sol", ""},
 	} {
 		for backend, want := range map[string]string{"codex": tc.codex, "claude": tc.claude} {

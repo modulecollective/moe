@@ -20,7 +20,7 @@ func TestSparseSessionPreservesArchive(t *testing.T) {
 	other := run.ThreadPathFor("codex", "beta", "other", "design")
 	diagnostic := "projects/beta/runs/other/diagnostics/design/attempt/thread-claude.jsonl"
 	included := []string{
-		active, run.PromptPathFor("codex", "alpha", "active", "code"),
+		active, run.PromptPathFor("codex", "alpha", "active", "build"),
 		"projects/alpha/runs/active/diagnostics/design/attempt/thread-codex.jsonl",
 		"projects/alpha/runs/active/diagnostics/design/attempt/prompt-codex.md",
 		"projects/alpha/runs/active/diagnostics/design/attempt/stdout-codex.jsonl",
@@ -53,7 +53,7 @@ func TestSparseSessionPreservesArchive(t *testing.T) {
 		}
 		omitted = append(omitted,
 			run.ThreadPathFor("codex", project, "other", "design"),
-			run.PromptPathFor("claude", project, "other", "code"),
+			run.PromptPathFor("claude", project, "other", "build"),
 			"projects/"+project+"/runs/other/diagnostics/design/attempt/thread-claude.jsonl",
 			"projects/"+project+"/runs/other/diagnostics/design/attempt/prompt-claude.md",
 			"projects/"+project+"/runs/other/diagnostics/design/attempt/stdout-codex.jsonl",
@@ -94,7 +94,7 @@ func TestSparseSessionPreservesArchive(t *testing.T) {
 	}
 	// Sibling sessions retain their own active run and cannot change each
 	// other's sparse settings, or canonical main's full checkout.
-	sibling, err := Open(root, "beta", "other", "code")
+	sibling, err := Open(root, "beta", "other", "build")
 	if err != nil {
 		t.Fatal(err)
 	}

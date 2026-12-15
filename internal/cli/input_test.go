@@ -113,7 +113,7 @@ func TestOperatorInputSectionDropsDeliveredEntries(t *testing.T) {
 	root := spawnFixture(t)
 	md := seedParkedRun(t, root, "change-auth")
 	addOn(t, root, "moe", "change-auth", "skip the flake")
-	if err := input.MarkDelivered(root, "moe", "change-auth", "code", []int{1}, ""); err != nil {
+	if err := input.MarkDelivered(root, "moe", "change-auth", "build", []int{1}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, snapshot := operatorInputSection(root, md); got != "" || snapshot.deliveredIDs != nil || snapshot.openQuestion.ID != 0 {

@@ -244,8 +244,8 @@ func TestLogPageRejectsUnknownEventKind(t *testing.T) {
 func TestLogOversizedDiagnosticTranscript(t *testing.T) {
 	root := conversationContextFixture(t)
 	big := claudeUserLine(t, "diagnostic "+strings.Repeat("d", 100<<10))
-	diagnostic := filepath.Join(diagnosticStageDir("tele", "work", "code"), "attempt")
-	failure, _ := json.Marshal(stageFailure{Stage: "code", Agent: "claude", CanvasRefusal: "missing", TranscriptAvailable: true})
+	diagnostic := filepath.Join(diagnosticStageDir("tele", "work", "build"), "attempt")
+	failure, _ := json.Marshal(stageFailure{Stage: "build", Agent: "claude", CanvasRefusal: "missing", TranscriptAvailable: true})
 	if err := os.MkdirAll(filepath.Join(root, diagnostic), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -255,13 +255,13 @@ func TestLogOversizedDiagnosticTranscript(t *testing.T) {
 	gittest.Run(t, root, "add", "--", filepath.Join(diagnostic, "failure.json"))
 	gittest.WriteAndCommit(t, root, filepath.Join(diagnostic, "thread-claude.jsonl"), big+"\n", "x\n\nMoE-Project: tele\nMoE-Run: work\nMoE-Kind: diagnostic\n")
 
-	got, err := testCatalogRead(root, "sdlc_log")(t.Context(), contextRequest(t, map[string]any{"project": "tele", "run": "work", "stage": "code"}))
+	got, err := testCatalogRead(root, "sdlc_log")(t.Context(), contextRequest(t, map[string]any{"project": "tele", "run": "work", "stage": "build"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	page := got.(workflowLogPage)
 	p := page.Oversized
-	if page.Failure == nil || p == nil || p.Kind != "user_text" || p.Path != "runs/work/diagnostics/code/attempt/thread-claude.jsonl" {
+	if page.Failure == nil || p == nil || p.Kind != "user_text" || p.Path != "runs/work/diagnostics/build/attempt/thread-claude.jsonl" {
 		t.Fatalf("diagnostic page = %+v", page)
 	}
 	chunk, err := testCatalogRead(root, "read_context")(t.Context(), contextRequest(t, map[string]any{"project": "tele", "area": p.Area, "path": p.Path, "offset": p.Offset, "limit": 64}))

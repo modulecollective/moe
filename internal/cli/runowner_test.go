@@ -78,7 +78,7 @@ func TestVerbsRefuseARunAnotherInvocationOwns(t *testing.T) {
 	}
 	for name, call := range map[string]func(stdout, stderr io.Writer) int{
 		"stage": func(stdout, stderr io.Writer) int {
-			return runStageSession("moe", "held", "code", stageSessionOpts{Headless: true}, stdout, stderr)
+			return runStageSession("moe", "held", "build", stageSessionOpts{Headless: true}, stdout, stderr)
 		},
 		"close": func(stdout, stderr io.Writer) int {
 			reg, _ := lookupCloseRegistration("sdlc")

@@ -225,7 +225,7 @@ func TestEnforceProjectDocHygieneScansTheTwin(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	code := enforceProjectDocHygiene(root, md, []string{"digital-twin"}, nil, "code", stageSessionOpts{}, &stdout, &stderr)
+	code := enforceProjectDocHygiene(root, md, []string{"digital-twin"}, nil, "build", stageSessionOpts{}, &stdout, &stderr)
 	if code != 1 {
 		t.Fatalf("a dangling xref should refuse the close, got exit=%d stderr=%q", code, stderr.String())
 	}
@@ -249,7 +249,7 @@ func TestEnforceProjectDocHygieneRendersBothScanners(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir, "digital-twin"}, nil, "code", stageSessionOpts{}, &stdout, &stderr); code != 1 {
+	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir, "digital-twin"}, nil, "build", stageSessionOpts{}, &stdout, &stderr); code != 1 {
 		t.Fatalf("want a refusal, got exit=%d", code)
 	}
 	for _, want := range []string{
@@ -278,7 +278,7 @@ func TestEnforceProjectDocHygieneScansOnlyWhatWasTouched(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
 	var stdout, stderr bytes.Buffer
-	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, nil, "code", stageSessionOpts{}, &stdout, &stderr); code != 0 {
+	if code := enforceProjectDocHygiene(root, md, []string{knowledgeSubdir}, nil, "build", stageSessionOpts{}, &stdout, &stderr); code != 0 {
 		t.Fatalf("a knowledge-only turn must not be failed by the twin: exit=%d stderr=%q", code, stderr.String())
 	}
 }

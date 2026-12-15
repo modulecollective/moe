@@ -104,7 +104,7 @@ func TestHeartbeatGCRemovesAClaimlessBranchOnAFinishedRun(t *testing.T) {
 	t.Parallel()
 	root := parallelQuietFixture(t)
 	trailerstest.WriteRun(t, root, "moe", "already-merged", "sdlc", run.StatusMerged, time.Now().Local(), nil)
-	s, err := session.Open(root, "moe", "already-merged", "code")
+	s, err := session.Open(root, "moe", "already-merged", "build")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestHeartbeatGCReapsATerminalRunWithADeadClaim(t *testing.T) {
 	t.Parallel()
 	root := parallelQuietFixture(t)
 	trailerstest.WriteRun(t, root, "moe", "merged-and-dead", "sdlc", run.StatusMerged, time.Now().Local(), nil)
-	s, err := session.Open(root, "moe", "merged-and-dead", "code")
+	s, err := session.Open(root, "moe", "merged-and-dead", "build")
 	if err != nil {
 		t.Fatal(err)
 	}

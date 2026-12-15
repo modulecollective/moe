@@ -443,7 +443,7 @@ func TestSystemPromptPlacesOutOfScopeBeforeOperationalCore(t *testing.T) {
 // "no header" rather than wrong header.
 func TestStageLocationSectionUnknownWorkflow(t *testing.T) {
 	md := &run.Metadata{Project: "p", ID: "r", Workflow: "bogus"}
-	if got := stageLocationSection(md, "code"); got != "" {
+	if got := stageLocationSection(md, "build"); got != "" {
 		t.Errorf("expected empty for unknown workflow, got:\n%s", got)
 	}
 }
@@ -451,7 +451,7 @@ func TestStageLocationSectionUnknownWorkflow(t *testing.T) {
 // TestOperationalCoreCanvasPathIsAbsoluteAcrossStages pins the canvas
 // path operationalCore renders. Under the cwd-inversion shape both
 // code-bearing and document-only stages name the canvas at its
-// absolute bureaucracy path — code stages reach it because cwd is
+// absolute bureaucracy path. Build reaches it because cwd is
 // the bureaucracy session worktree (the clone is reached via
 // --add-dir for source edits), so the agent's natural write target
 // matches the path MoE reads back at commit time.
@@ -470,16 +470,18 @@ func TestOperationalCoreCanvasPathIsAbsoluteAcrossStages(t *testing.T) {
 		t.Errorf("doc-only prompt missing absolute canvas path %q:\n%s", wantDocOnly, docOnly)
 	}
 
-	wantCode := filepath.Join(root, run.ContentPath(md.Project, md.ID, "code"))
-	codeStage := operationalCore(root, md, "code", "/sandbox/clones/tele/fix-it", false)
-	if !strings.Contains(codeStage, wantCode) {
-		t.Errorf("code-stage prompt missing absolute canvas path %q:\n%s", wantCode, codeStage)
+	build := operationalCore(root, md, "build", "/sandbox/clones/tele/fix-it", false)
+	for _, name := range []string{"code.md", "test.md"} {
+		want := filepath.Join(root, run.ContentFilePath(md.Project, md.ID, "build", name))
+		if !strings.Contains(build, want) {
+			t.Errorf("build prompt missing absolute canvas path %q:\n%s", want, build)
+		}
 	}
 	// The legacy `./.moe-run/` shuttle paths must not leak back into
 	// the prompt — they belong to the removed clone-canvas indirection.
 	for _, deny := range []string{"./.moe-run/", ".moe-run/documents", ".moe-run/followups", ".moe-run/feedback"} {
-		if strings.Contains(codeStage, deny) {
-			t.Errorf("code-stage prompt still names shuttle path %q:\n%s", deny, codeStage)
+		if strings.Contains(build, deny) {
+			t.Errorf("build prompt still names shuttle path %q:\n%s", deny, build)
 		}
 	}
 }
@@ -492,9 +494,7 @@ func TestOperationalCoreCanvasPathIsAbsoluteAcrossStages(t *testing.T) {
 // actually did. Rendering the honest paragraph centrally is what lets
 // twin's six fragments say nothing about the sandbox at all.
 //
-// The writable leg is the guard on the other side: review enforces the
-// boundary too, but commits its own fixes, so it must keep the
-// writable wording.
+// The writable leg covers build, whose agent edits the project clone.
 func TestOperationalCoreReadOnlySandboxParagraph(t *testing.T) {
 	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "pass", Project: "moe", Workflow: "sdlc"}
@@ -515,7 +515,7 @@ func TestOperationalCoreReadOnlySandboxParagraph(t *testing.T) {
 		}
 	}
 
-	writable := operationalCore(root, md, "code", clone, false)
+	writable := operationalCore(root, md, "build", clone, false)
 	if !strings.Contains(writable, "additional writable") {
 		t.Errorf("writable prompt lost its wording:\n%s", writable)
 	}
@@ -553,9 +553,9 @@ func TestOperationalCoreReadOnlySandboxParagraph(t *testing.T) {
 func TestOperationalCoreNamesMoeContextSkill(t *testing.T) {
 	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
-	for _, stage := range []string{"design", "code"} {
+	for _, stage := range []string{"design", "build"} {
 		clone := ""
-		if stage == "code" {
+		if stage == "build" {
 			clone = "/sandbox/clones/tele/fix-it"
 		}
 		got := operationalCore(root, md, stage, clone, false)
@@ -580,9 +580,9 @@ func TestOperationalCoreNoLongerCarriesTraceBlocks(t *testing.T) {
 	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
 
-	for _, stage := range []string{"design", "code"} {
+	for _, stage := range []string{"design", "build"} {
 		clone := ""
-		if stage == "code" {
+		if stage == "build" {
 			clone = "/sandbox/clones/tele/fix-it"
 		}
 		got := operationalCore(root, md, stage, clone, false)
@@ -746,7 +746,7 @@ func writePriorRun(t *testing.T, root, projectID, slug, status, reopenOf string,
 func TestPriorRunsSectionSingleDeep(t *testing.T) {
 	root := newTestBureaucracy(t)
 	writePriorRun(t, root, "tele", "fix-it", run.StatusClosed, "",
-		[]string{"design", "code"}, true)
+		[]string{"design", "review"}, true)
 	md := &run.Metadata{
 		ID:       "fix-it-2026-05-27",
 		Project:  "tele",
@@ -760,7 +760,7 @@ func TestPriorRunsSectionSingleDeep(t *testing.T) {
 		"Listed most-recent first",
 		"`fix-it` (status: closed):",
 		filepath.Join(root, run.ContentPath("tele", "fix-it", "design")),
-		filepath.Join(root, run.ContentPath("tele", "fix-it", "code")),
+		filepath.Join(root, run.ContentPath("tele", "fix-it", "review")),
 	}
 	for _, want := range wantSubs {
 		if !strings.Contains(got, want) {
@@ -782,7 +782,7 @@ func TestPriorRunsSectionTwoDeep(t *testing.T) {
 	writePriorRun(t, root, "tele", "fix-it", run.StatusMerged, "",
 		[]string{"design"}, false)
 	writePriorRun(t, root, "tele", "fix-it-2", run.StatusClosed, "fix-it",
-		[]string{"design", "code"}, false)
+		[]string{"design", "review"}, false)
 	md := &run.Metadata{
 		ID:       "fix-it-3",
 		Project:  "tele",
@@ -889,7 +889,7 @@ func TestOperationalCoreNamesProjectCommitDirs(t *testing.T) {
 		want     []string
 		absent   bool
 	}{
-		{workflow: sdlcWorkflow, docID: "code",
+		{workflow: sdlcWorkflow, docID: "build",
 			want: []string{
 				"projects/tele/hooks", "projects/tele/chores", "projects/tele/knowledge",
 				"projects/tele/digital-twin",
@@ -934,7 +934,11 @@ func TestOperationalCoreNamesProjectCommitDirs(t *testing.T) {
 func TestSDLCPromptsAuthorizeProposedStylesheet(t *testing.T) {
 	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
-	for _, stage := range []string{"design", "code", "test", "review", "push"} {
+	wf, err := lookupWorkflow(sdlcWorkflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stage := range wf.Stages() {
 		for _, readOnly := range []bool{false, true} {
 			got, _, err := buildSystemPrompt(root, md, stage, "/sandbox/clone", readOnly, "claude")
 			if err != nil {
@@ -967,7 +971,11 @@ func TestSDLCPromptsAuthorizeProposedStylesheet(t *testing.T) {
 func TestSDLCPromptsDoNotRevokeProjectCommitDirs(t *testing.T) {
 	root := newTestBureaucracy(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow}
-	for _, docID := range []string{"design", "code", "test", "push"} {
+	wf, err := lookupWorkflow(sdlcWorkflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, docID := range wf.Stages() {
 		got, _, err := buildSystemPrompt(root, md, docID, "", false, "claude")
 		if err != nil {
 			t.Fatal(err)

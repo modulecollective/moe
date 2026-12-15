@@ -44,8 +44,8 @@ func TestUnrecordedPublishesPrivateReceipts(t *testing.T) {
 		id string
 		s  Settlement
 	}{
-		{"completed", Settlement{State: StateCompleted, Boundary: "stage code", Outcome: "held", RecordingError: "commit refused"}},
-		{"failed", Settlement{State: StateFailed, Boundary: "stage test", Outcome: "stopped", Recovery: true, RecordingError: "lock timed out"}},
+		{"completed", Settlement{State: StateCompleted, Boundary: "stage build", Outcome: "held", RecordingError: "commit refused"}},
+		{"failed", Settlement{State: StateFailed, Boundary: "stage review", Outcome: "stopped", Recovery: true, RecordingError: "lock timed out"}},
 		{"completed", Settlement{State: StateCompleted, Boundary: "stage review", Outcome: "finished", RecordingError: "hook refused"}},
 	} {
 		if err := KeepUnrecorded(root, "moe", "r1", entry.id, entry.s); err != nil {

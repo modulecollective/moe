@@ -166,10 +166,10 @@ func TestOrphanedFinishRaisesRecovery(t *testing.T) {
 	ownForTest(t, root)
 	submitControl(t, root, runcontrol.KindFinish, "f1")
 	if err := runcontrol.Settle(root, "moe", "change-auth", "f1", runcontrol.Settlement{
-		State: runcontrol.StateApplied, Boundary: "stage code"}, "static"); err != nil {
+		State: runcontrol.StateApplied, Boundary: "stage build"}, "static"); err != nil {
 		t.Fatal(err)
 	}
-	if code := controlCheckpoint(root, md, "stage test", io.Discard); code != exitYielded {
+	if code := controlCheckpoint(root, md, "stage review", io.Discard); code != exitYielded {
 		t.Fatalf("checkpoint = %d, want yield on recovery", code)
 	}
 	f := controlRecord(t, root)
@@ -187,20 +187,20 @@ func TestInteractiveEntryResumesAfterAdmission(t *testing.T) {
 	root, md := controlFixture(t)
 	submitControl(t, root, runcontrol.KindPause, "p1")
 	ownForTest(t, root)
-	if _, code := admitStageEntry(root, md, "stage code", false, true, io.Discard); code != exitYielded {
+	if _, code := admitStageEntry(root, md, "stage build", false, true, io.Discard); code != exitYielded {
 		t.Fatal("a borrowed interactive entry was admitted past a hold")
 	}
-	if _, code := admitStageEntry(root, md, "stage code", true, false, io.Discard); code != exitYielded {
+	if _, code := admitStageEntry(root, md, "stage build", true, false, io.Discard); code != exitYielded {
 		t.Fatal("a fresh headless entry was admitted past a hold")
 	}
-	e, code := admitStageEntry(root, md, "stage code", true, true, io.Discard)
+	e, code := admitStageEntry(root, md, "stage build", true, true, io.Discard)
 	if code != 0 || !e.release {
 		t.Fatalf("fresh interactive entry = %d", code)
 	}
 	if !controlRecord(t, root).Held() {
 		t.Fatal("hold cleared before admission")
 	}
-	if code := e.admitted("stage code", io.Discard); code != 0 {
+	if code := e.admitted("stage build", io.Discard); code != 0 {
 		t.Fatalf("admitted = %d", code)
 	}
 	if controlRecord(t, root).Held() {

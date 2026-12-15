@@ -24,7 +24,7 @@ func TestParseAtCodeForms(t *testing.T) {
 		"code:logo.png":       {Path: "logo.png", Side: rundiff.Run},
 		"base:gone.txt":       {Path: "gone.txt", Side: rundiff.Base},
 		"code:a:b.png":        {Path: "a:b.png", Side: rundiff.Run},
-		"code:12":             {Stage: "code", Start: 12, End: 12},
+		"code:12":             {Stage: "code" /* retired-stage: parser treats code:12 as a stage-qualified line range */, Start: 12, End: 12},
 		"design/notes.md:2-3": {Stage: "design", File: "notes.md", Start: 2, End: 3},
 		" code:dir/x y.go:1 ": {Path: "dir/x y.go", Side: rundiff.Run, Start: 1, End: 1},
 	} {

@@ -488,12 +488,12 @@ fi
 	}
 }
 
-// TestSDLCCodeWrongProjectSaysRunNotFound: on `sdlc build` with a typo,
+// TestSDLCBuildWrongProjectSaysRunNotFound: on `sdlc build` with a typo,
 // the operator must see "run not found" and not "design canvas
 // missing" — the latter sends them off to run a design stage that's
 // also going to fail. The pre-flight beats requireDesignCanvas to the
 // punch.
-func TestSDLCCodeWrongProjectSaysRunNotFound(t *testing.T) {
+func TestSDLCBuildWrongProjectSaysRunNotFound(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
 	trailerstest.SeedProject(t, root, "tele")

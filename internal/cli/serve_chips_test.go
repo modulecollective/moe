@@ -2,6 +2,7 @@ package cli
 
 import (
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
+	"github.com/modulecollective/moe/internal/runowner"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
@@ -194,4 +196,65 @@ the failing cases
 	if ok, err := gate(md, "build"); err != nil || !ok {
 		t.Errorf("ready build gate = (%v, %v), want (true, nil)", ok, err)
 	}
+}
+
+func TestServeBuildAdvanceUsesBothCanvases(t *testing.T) {
+	root := newMoeHome(t)
+	trailerstest.SeedRun(t, root, "tele", "fix-it", sdlcWorkflow, run.StatusInProgress)
+	md := stageMetadata("tele", "fix-it", sdlcWorkflow)
+	writeReadyDesign(t, root, md)
+	gittest.Run(t, root, "add", "--", run.ContentPath(md.Project, md.ID, "design"))
+	gittest.Run(t, root, "commit", "-m", "seed design canvas")
+	t0 := time.Now().Add(-time.Hour)
+	trailerstest.CommitWorkTurnAt(t, root, md.Project, md.ID, sdlcWorkflow, "design", t0)
+	writeStampedBuild(t, root, md)
+	writeBuildCanvas(t, root, md, "test.md", strings.Replace(stampedBuildCanvas, `"ready"`, `"blocked"`, 1))
+	buildDir := run.ContentDir(md.Project, md.ID, "build")
+	gittest.Run(t, root, "add", "--", buildDir)
+	gittest.Run(t, root, "commit", "-m", "seed build canvases")
+	trailerstest.CommitWorkTurnAt(t, root, md.Project, md.ID, sdlcWorkflow, "build", t0.Add(time.Minute))
+
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	advance := func(t *testing.T, wantStatus int, wantBody string) {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, httptest.NewRequest("POST", "/run/tele/fix-it/advance", nil))
+		if rr.Code != wantStatus || !strings.Contains(rr.Body.String(), wantBody) {
+			t.Fatalf("POST advance: got %d %q, want %d containing %q", rr.Code, rr.Body.String(), wantStatus, wantBody)
+		}
+		sha, _, err := run.LatestAdvanceSHA(root, md.Project, md.ID, "build")
+		if err != nil || (sha != "") != (wantStatus == http.StatusSeeOther) {
+			t.Fatalf("build advance after %d = %q, %v", wantStatus, sha, err)
+		}
+		t.Logf("POST advance returned %d %s; build marker present=%t", rr.Code, strings.TrimSpace(rr.Body.String()), sha != "")
+	}
+	advance(t, http.StatusConflict, "stage build gate not satisfied")
+
+	t.Run("invalid canvas path", func(t *testing.T) {
+		path := filepath.Join(root, run.ContentPath(md.Project, md.ID, "build"))
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Remove(path); err != nil {
+				t.Error(err)
+			}
+		})
+		advance(t, http.StatusInternalServerError, "content.md is a directory")
+	})
+	writeStampedBuild(t, root, md)
+	gittest.Run(t, root, "add", "--", buildDir)
+	gittest.Run(t, root, "commit", "-m", "finish verification")
+	t.Run("owned", func(t *testing.T) {
+		h, err := runowner.Acquire(root, md.Project, md.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Release()
+		advance(t, http.StatusConflict, "owned by another moe invocation")
+	})
+	advance(t, http.StatusSeeOther, "")
 }

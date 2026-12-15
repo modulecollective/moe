@@ -656,7 +656,7 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Code comments are build's review, made on build's diffs: only the
-	// code stage's Diff tab lists them. What shipped is a plain diff.
+	// build stage's Diff tab lists them. What shipped is a plain diff.
 	review := stage == s.diffStage(projectID, slug)
 	if shown.state != "" {
 		vm.State, vm.Reason, vm.PRURL = shown.state, shown.reason, shown.prURL
@@ -1031,7 +1031,7 @@ type diffCardVM struct {
 	Comments              commentCounts
 }
 
-// diffCard is stage's Diff tab for its card, or nil. The code stage's is
+// diffCard is stage's Diff tab for its card, or nil. The build stage's is
 // shown when the tab has a diff to show, the source tree's or the one MoE
 // kept, or the run has any code comment, and carries the code comment
 // counts; the shipping stage's is shown for what shipped, or for a merge

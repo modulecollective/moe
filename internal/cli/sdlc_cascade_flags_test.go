@@ -579,7 +579,7 @@ func TestSDLCStageRoutesEachCascadeMode(t *testing.T) {
 // not accidentally pick up a default cascade mode.
 //
 // Probe via openSdlcStage's *absence*: the interactive openers
-// (openSdlcDesign/Code/Test) reach runStageSession directly, not
+// (openSdlcDesign/Build/Review) reach runStageSession directly, not
 // through openSdlcStage. A no-flag invocation that mistakenly routes
 // through dispatchCascade would surface openSdlcStage invocations
 // here. The interactive opener's own session machinery is exercised

@@ -240,7 +240,7 @@ func TestRunPageShowsInputHistoryAndForms(t *testing.T) {
 	if _, err := input.Add(root, "alpha", "fix-it", "Adopt."); err != nil {
 		t.Fatal(err)
 	}
-	if err := input.MarkDelivered(root, "alpha", "fix-it", "code", []int{1}, ""); err != nil {
+	if err := input.MarkDelivered(root, "alpha", "fix-it", "build", []int{1}, ""); err != nil {
 		t.Fatal(err)
 	}
 	askOn(t, root, "fix-it", "And the migration?")
@@ -248,7 +248,7 @@ func TestRunPageShowsInputHistoryAndForms(t *testing.T) {
 
 	mustContain(t, get(t, s, "/run/alpha/fix-it"),
 		"<h2>Input</h2>",
-		"Which compatibility policy?", "Adopt.", "Read at code",
+		"Which compatibility policy?", "Adopt.", "Read at build",
 		"And the migration?", "Unanswered",
 		"Input for the next turn",
 	)
@@ -388,7 +388,7 @@ func TestRunInputsSitAboveCanvasesAndMarkTheQuestion(t *testing.T) {
 	writeCanvas(t, root, "alpha", "fix-it", "design", "# design body\n")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root,
 		CanvasCheckout: func(_, _, _ string) (string, error) { return root, nil },
-		RunStages:      func(_, _ string) ([]string, error) { return []string{"design", "code", "review", "push"}, nil },
+		RunStages:      ladderStages,
 	})
 	body := getBody(t, s, "/run/alpha/fix-it")
 	inputs, canvases := strings.Index(body, `<section id="run-inputs"`), strings.Index(body, `<section class="canvases"`)

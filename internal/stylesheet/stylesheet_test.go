@@ -34,7 +34,7 @@ sdlc.design { model-claude: claude-fable-5; }
 		// wins.
 		{"sdlc", "review", "codex", "gpt-5-codex"},
 		// A workflow that matches only `*`: opus model, no agent rule.
-		{"chores", "code", "", "opus"},
+		{"intent", "intent", "", "opus"},
 		// .review in a different workflow still matches the stage rule.
 		{"kb", "review", "codex", "gpt-5-codex"},
 	}
@@ -93,8 +93,8 @@ sdlc.review { model-claude: fable; }
 	if a, m := resolve(s, "sdlc", "design"); a != "" || m != "fable" {
 		t.Errorf("design: got (%q,%q), want ('','fable')", a, m)
 	}
-	if a, m := resolve(s, "sdlc", "code"); a != "" || m != "" {
-		t.Errorf("unmatched code stage should keep vendor default: got (%q,%q)", a, m)
+	if a, m := resolve(s, "sdlc", "build"); a != "" || m != "" {
+		t.Errorf("unmatched build stage should keep vendor default: got (%q,%q)", a, m)
 	}
 }
 
@@ -214,15 +214,13 @@ func TestLoadNamesUnreadableStylesheet(t *testing.T) {
 	}
 }
 
-// testVocab mirrors a slice of moe's live registry big enough to
-// exercise every Validate branch: a multi-stage workflow (sdlc), a
-// single-stage one (pulse) whose stage name doubles as a cross-workflow
-// probe, and two agent backends.
+// testVocab mirrors enough of the live registry to exercise every
+// Validate branch. The intent stage also serves as a cross-workflow probe.
 func testVocab() Vocab {
 	return Vocab{
 		Workflows: map[string][]string{
-			"sdlc":  {"design", "build", "code", "test", "review", "push"},
-			"pulse": {"pulse"},
+			"sdlc":   {"design", "build", "review", "push"},
+			"intent": {"intent"},
 		},
 		Agents: []string{"claude", "codex"},
 	}
@@ -236,9 +234,9 @@ func TestValidateErrors(t *testing.T) {
 		src  string
 		subs []string
 	}{
-		{"unknown workflow (wf.stage)", "sldc.design { model-claude: opus; }", []string{"line 1", "unknown workflow", `"sldc"`, "sdlc", "pulse"}},
+		{"unknown workflow (wf.stage)", "sldc.design { model-claude: opus; }", []string{"line 1", "unknown workflow", `"sldc"`, "sdlc", "intent"}},
 		{"unknown workflow (bare)", "sldc { model-claude: opus; }", []string{"unknown workflow", `"sldc"`}},
-		{"cross-workflow stage", "sdlc.pulse { model-claude: opus; }", []string{"unknown stage", `"pulse"`, "in workflow", `"sdlc"`, "design"}},
+		{"cross-workflow stage", "sdlc.intent { model-claude: opus; }", []string{"unknown stage", `"intent"`, "in workflow", `"sdlc"`, "design"}},
 		{"unknown stage (bare)", ".reveiw { model-claude: opus; }", []string{"unknown stage", `"reveiw"`, "review"}},
 		{"unknown property", "sdlc.design { modle: opus; }", []string{"unknown property", `"modle"`, "agent, model-claude, model-codex"}},
 		{"unknown agent", "sdlc.design { agent: codxe; }", []string{"unknown agent", `"codxe"`, "claude, codex"}},
@@ -288,8 +286,8 @@ func TestValidatePasses(t *testing.T) {
 		"* { model-claude: fable; agent: claude; }",
 		"sdlc { agent: codex; }",
 		".review { model-claude: fable; }",
-		"sdlc.code { agent: claude; model-claude: opus; }",
-		"pulse.pulse { agent: claude; model-claude: sonnet; }",
+		"sdlc.build { agent: claude; model-claude: opus; }",
+		"intent.intent { agent: claude; model-claude: sonnet; }",
 	}
 	for _, src := range good {
 		s, err := Parse([]byte(src))
@@ -303,14 +301,13 @@ func TestValidatePasses(t *testing.T) {
 }
 
 // TestValidateOperatorFile pins that the checked-in live stylesheet
-// (pulse.pulse / sdlc.design / sdlc.review, agent claude) validates
+// (sdlc.design / sdlc.review) validates
 // cleanly against the vocabulary — the acceptance case.
 func TestValidateOperatorFile(t *testing.T) {
 	const src = `/* Model stylesheet — see projects/moe/runs/model-stylesheets.
    Stages not matched here keep the vendor CLI's own default model.
    ` + "`fable`" + ` is claude's floating latest-in-family alias. */
 
-pulse.pulse { agent: claude; model-claude: sonnet; }
 sdlc.design { agent: claude; model-claude: fable; }
 sdlc.review { agent: claude; model-claude: fable; }
 `
@@ -351,9 +348,9 @@ sdlc.design { model-codex: last; }
 	for _, tc := range []struct{ workflow, stage, codex, claude string }{
 		{"sdlc", "design", "last", "claude-exact"},
 		{"sdlc", "review", "stage", "claude-workflow"},
-		{"sdlc", "code", "workflow", "claude-workflow"},
-		{"pulse", "pulse", "late-base", "claude-base"},
-		{"pulse", "review", "stage", "claude-base"},
+		{"sdlc", "build", "workflow", "claude-workflow"},
+		{"intent", "intent", "late-base", "claude-base"},
+		{"intent", "review", "stage", "claude-base"},
 	} {
 		for backend, want := range map[string]string{"codex": tc.codex, "claude": tc.claude} {
 			if got := s.ModelForAgent(tc.workflow, tc.stage, backend); got != want {
@@ -383,7 +380,7 @@ sdlc.design { model-codex: last; }
 
 func TestValidateBackendModelProperties(t *testing.T) {
 	for _, prop := range []string{"model-codxe", "model-other", "model-", "models"} {
-		s, err := Parse([]byte("* { model-codex: arbitrary-model; }\n\npulse.pulse { " + prop + ": value; }"))
+		s, err := Parse([]byte("* { model-codex: arbitrary-model; }\n\nintent.intent { " + prop + ": value; }"))
 		if err != nil {
 			t.Fatal(err)
 		}

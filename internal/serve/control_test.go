@@ -94,7 +94,7 @@ func TestRunControlPostRelaysAndRedirects(t *testing.T) {
 // compact statuses only read, and the dash renders the overlay slot per
 // row.
 func TestStatusReadsAreReadOnly(t *testing.T) {
-	s, calls, reads := controlServer(t, RunControlView{Summary: "agent running code 3m"}, nil)
+	s, calls, reads := controlServer(t, RunControlView{Summary: "agent running build 3m"}, nil)
 	get(t, s, "/run/alpha/fix-it")
 	body := get(t, s, "/run-status").Body.String()
 	var m map[string]json.RawMessage

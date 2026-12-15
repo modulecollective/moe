@@ -387,7 +387,7 @@ func TestOwedHoldReceiptOutlivesItsOwner(t *testing.T) {
 					t.Fatal(err)
 				}
 				gittest.Run(t, root, "config", "core.hooksPath", hooks)
-				if code := controlCheckpoint(root, md, "stage test", io.Discard); code != exitYielded {
+				if code := controlCheckpoint(root, md, "stage review", io.Discard); code != exitYielded {
 					t.Fatalf("checkpoint = %d", code)
 				}
 			})

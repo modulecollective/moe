@@ -100,13 +100,13 @@ func TestPauseHoldsAtAcceptance(t *testing.T) {
 // outcome, so the receipt completes at once — and the hold stays.
 func TestPauseOnUnownedRunCompletesAtOnce(t *testing.T) {
 	root := seedRoot(t)
-	r := submit(t, root, Request{ID: "h1", Kind: KindHandoff, Stage: "code", Agent: "codex"})
+	r := submit(t, root, Request{ID: "h1", Kind: KindHandoff, Stage: "build", Agent: "codex"})
 	if r.State != StateCompleted {
 		t.Fatalf("state = %s, want completed", r.State)
 	}
 	f := load(t, root)
-	if !f.Held() || f.Hold.Kind != KindHandoff || f.Hold.Stage != "code" || f.Hold.Agent != "codex" {
-		t.Fatalf("hold = %+v, want a handoff to code/codex", f.Hold)
+	if !f.Held() || f.Hold.Kind != KindHandoff || f.Hold.Stage != "build" || f.Hold.Agent != "codex" {
+		t.Fatalf("hold = %+v, want a handoff to build/codex", f.Hold)
 	}
 }
 
@@ -201,7 +201,7 @@ func TestHoldLeavesAppliedFinishToItsOwner(t *testing.T) {
 	root := seedRoot(t)
 	own(t, root)
 	submit(t, root, Request{ID: "f1", Kind: KindFinish})
-	if err := Settle(root, "moe", "r1", "f1", Settlement{State: StateApplied, Boundary: "stage test"}, "dynamic"); err != nil {
+	if err := Settle(root, "moe", "r1", "f1", Settlement{State: StateApplied, Boundary: "stage review"}, "dynamic"); err != nil {
 		t.Fatal(err)
 	}
 	submit(t, root, Request{ID: "p1", Kind: KindPause})
@@ -249,7 +249,7 @@ func TestSettleAndRecovery(t *testing.T) {
 	}
 	submit(t, root, Request{ID: "f1", Kind: KindFinish})
 	kind("submit", false)
-	s := Settlement{State: StateApplied, Boundary: "stage code"}
+	s := Settlement{State: StateApplied, Boundary: "stage build"}
 	if err := Settle(root, "moe", "r1", "f1", s, "dynamic"); err != nil {
 		t.Fatal(err)
 	}
@@ -304,11 +304,11 @@ func TestResumeGuards(t *testing.T) {
 	if _, _, err := Resume(root, "moe", "r1", h, Request{ID: "r1", Revision: 99}); !errors.Is(err, ErrStale) {
 		t.Fatalf("stale: err = %v, want ErrStale", err)
 	}
-	gittest.Run(t, root, "branch", session.BranchName("moe", "r1", "code"))
+	gittest.Run(t, root, "branch", session.BranchName("moe", "r1", "build"))
 	if _, _, err := Resume(root, "moe", "r1", h, Request{ID: "r2"}); err == nil || !strings.Contains(err.Error(), "unresolved sessions") {
 		t.Fatalf("reserved: err = %v, want unresolved sessions", err)
 	}
-	gittest.Run(t, root, "branch", "-D", session.BranchName("moe", "r1", "code"))
+	gittest.Run(t, root, "branch", "-D", session.BranchName("moe", "r1", "build"))
 	if !load(t, root).Held() {
 		t.Fatal("a refused resume released the hold")
 	}
@@ -437,7 +437,7 @@ func TestWritesReadInsideTheLock(t *testing.T) {
 func TestAppliedFinishRecordsRunStatus(t *testing.T) {
 	root := seedRoot(t)
 	submit(t, root, Request{ID: "f1", Kind: KindFinish})
-	if err := Settle(root, "moe", "r1", "f1", Settlement{State: StateApplied, Boundary: "stage code"}, ""); err != nil {
+	if err := Settle(root, "moe", "r1", "f1", Settlement{State: StateApplied, Boundary: "stage build"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	f1, _ := load(t, root).Find("f1")
@@ -461,7 +461,7 @@ func TestUnrecordedReceiptIsSpentBySettle(t *testing.T) {
 	if err := KeepUnrecorded(root, "moe", "r1", "f1", Settlement{State: StateApplied}); err == nil {
 		t.Fatal("kept an applied state as an owed receipt")
 	}
-	s := Settlement{State: StateFailed, Outcome: "code stopped (exit 1)"}
+	s := Settlement{State: StateFailed, Outcome: "build stopped (exit 1)"}
 	if err := KeepUnrecorded(root, "moe", "r1", "f1", s); err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +485,7 @@ func TestUnrecordedReceiptIsSpentBySettle(t *testing.T) {
 func TestUnrecordedReceiptKeepsItsRecordingError(t *testing.T) {
 	root := seedRoot(t)
 	submit(t, root, Request{ID: "f1", Kind: KindFinish})
-	s := Settlement{State: StateFailed, Boundary: "stage code", Outcome: "code stopped (exit 1)",
+	s := Settlement{State: StateFailed, Boundary: "stage build", Outcome: "build stopped (exit 1)",
 		RecordingError: "commit-msg hook refused"}
 	if err := KeepUnrecorded(root, "moe", "r1", "f1", s); err != nil {
 		t.Fatal(err)
@@ -506,9 +506,9 @@ func TestUnrecordedReceiptKeepsItsRecordingError(t *testing.T) {
 	// An entry kept before RecordingError existed.
 	submit(t, root, Request{ID: "p1", Kind: KindPause})
 	gittest.WriteFile(t, filepath.Join(root, unrecordedPath("", "moe", "r1")),
-		`{"p1": {"State": "completed", "Boundary": "stage test", "Outcome": "held before stage test", "Recovery": false}}`)
+		`{"p1": {"State": "completed", "Boundary": "stage review", "Outcome": "held before stage review", "Recovery": false}}`)
 	owed, err := Unrecorded(root, "moe", "r1")
-	if want := (Settlement{State: StateCompleted, Boundary: "stage test", Outcome: "held before stage test"}); err != nil || owed["p1"] != want {
+	if want := (Settlement{State: StateCompleted, Boundary: "stage review", Outcome: "held before stage review"}); err != nil || owed["p1"] != want {
 		t.Fatalf("legacy owed = %+v, %v", owed, err)
 	}
 	if err := Settle(root, "moe", "r1", "p1", owed["p1"], ""); err != nil {

@@ -82,7 +82,7 @@ func TestCompleteGroupSubcommands(t *testing.T) {
 	}
 	// Prefix filter applies to subcommands too.
 	d := completeWords("", []string{"sdlc", "de"})
-	if !slices.Contains(d, "design") || slices.Contains(d, "code") {
+	if !slices.Contains(d, "design") || slices.Contains(d, "build") {
 		t.Fatalf("prefix=de should match design only, got %v", d)
 	}
 }

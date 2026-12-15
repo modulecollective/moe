@@ -167,13 +167,13 @@ func TestUnarmedServeSDLCPageOffersTheMarkAndClose(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	gittest.Commit(t, root, "seed run")
-	trailerstest.CommitWorkTurnAt(t, root, "alpha", "fix-it", "sdlc", "code",
+	trailerstest.CommitWorkTurnAt(t, root, "alpha", "fix-it", "sdlc", "build",
 		time.Now().Add(-time.Hour))
 	now := time.Now().UTC()
 	s := newTestServer(t, Options{
 		Addr: "127.0.0.1:0", Root: root,
 		GatherRunRow: func(p, slug string) (dash.Row, bool, error) {
-			return dash.Row{Project: p, Run: slug, Note: "sdlc:code", Stage: "code",
+			return dash.Row{Project: p, Run: slug, Note: "sdlc:build", Stage: "build",
 				Bucket: dash.BucketActiveRuns, When: now}, true, nil
 		},
 	})

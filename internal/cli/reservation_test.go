@@ -43,7 +43,7 @@ func TestReservationOrderingHelper(t *testing.T) {
 	fmt.Println("attempting")
 	var err error
 	switch op {
-	case "design", "code":
+	case "design", "build":
 		_, _, _, err = openStageSession(root, stageTurnInputs{Project: "tele", RunSlug: "work", DocID: op, LockPurpose: "test", ValidateEntry: func(md *run.Metadata) error {
 			if err := sdlcSessionEntry(md); err != nil {
 				return err
@@ -125,7 +125,7 @@ func TestReservationMutationOrderings(t *testing.T) {
 	}{
 		{"design", "close", true}, {"design", "advance", true},
 		{"close", "design", true}, {"advance", "design", false},
-		{"design", "design", true}, {"design", "code", true},
+		{"design", "design", true}, {"design", "build", true},
 	} {
 		t.Run(tc.winner+" before "+tc.contender, func(t *testing.T) {
 			root := seedCloseFixture(t, "tele", "work", "sdlc", run.StatusInProgress)
@@ -205,7 +205,7 @@ func TestStageAdmissionRevalidatesFreshStatusAndRefusesClaimFailure(t *testing.T
 	for _, status := range []string{run.StatusClosed, run.StatusInProgress, run.StatusPushed} {
 		t.Run(status, func(t *testing.T) {
 			root := seedCloseFixture(t, "tele", "work", "sdlc", status)
-			in := stageTurnInputs{Project: "tele", RunSlug: "work", DocID: "code", LockPurpose: "test", ValidateEntry: sdlcSessionEntry}
+			in := stageTurnInputs{Project: "tele", RunSlug: "work", DocID: "build", LockPurpose: "test", ValidateEntry: sdlcSessionEntry}
 			_, _, cancel, err := openStageSession(root, in, io.Discard, io.Discard)
 			if status == run.StatusClosed {
 				if err == nil {
@@ -232,7 +232,7 @@ func TestStageAdmissionRevalidatesFreshStatusAndRefusesClaimFailure(t *testing.T
 		t.Fatal(err)
 	}
 	started := false
-	code := runStageTurn(root, stageTurnInputs{Project: "tele", RunSlug: "work", DocID: "code", LockPurpose: "test", BuildSpec: func(string) (stageTurnSpec, error) { started = true; return stageTurnSpec{}, nil }}, io.Discard, io.Discard)
+	code := runStageTurn(root, stageTurnInputs{Project: "tele", RunSlug: "work", DocID: "build", LockPurpose: "test", BuildSpec: func(string) (stageTurnSpec, error) { started = true; return stageTurnSpec{}, nil }}, io.Discard, io.Discard)
 	if code == 0 || started {
 		t.Fatalf("claim failure launched: code %d started %v", code, started)
 	}

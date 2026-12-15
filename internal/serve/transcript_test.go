@@ -17,7 +17,7 @@ import (
 // ladderStages is the RunStages closure most transcript tests share:
 // the sdlc ladder, so a stage in it validates and a stage outside 404s.
 func ladderStages(_, _ string) ([]string, error) {
-	return []string{"design", "code", "test", "review", "push"}, nil
+	return []string{"design", "build", "review", "push"}, nil
 }
 
 // writeThread drops a thread-<agent>.jsonl under the run's
@@ -279,7 +279,7 @@ func TestRunPageShowsTranscriptLinks(t *testing.T) {
 	root := t.TempDir()
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
 	writeCanvas(t, root, "alpha", "fix-it", "design", "# design\n")
-	writeCanvas(t, root, "alpha", "fix-it", "code", "# code\n")
+	writeBuildCanvases(t, root, "alpha", "fix-it")
 	writeThread(t, root, "alpha", "fix-it", "design", "claude", claudeSample)
 
 	s := newTestServer(t, Options{
@@ -303,9 +303,11 @@ func TestRunPageShowsTranscriptLinks(t *testing.T) {
 	if !strings.Contains(out, "Claude transcript") {
 		t.Errorf("transcript link should be labelled\n%s", out)
 	}
-	// The code stage has a canvas but no thread — no transcript link.
-	if strings.Contains(out, `href="/run/alpha/fix-it/transcript/code?agent=claude"`) {
-		t.Errorf("code stage has no thread; it should not get a transcript link\n%s", out)
+	if !strings.Contains(out, `href="/run/alpha/fix-it/canvas/build/code.md"`) {
+		t.Fatalf("build card missing from run page:\n%s", out)
+	}
+	if strings.Contains(out, `href="/run/alpha/fix-it/transcript/build`) {
+		t.Errorf("build has no thread; it should not get a transcript link\n%s", out)
 	}
 }
 

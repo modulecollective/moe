@@ -213,7 +213,7 @@ func TestStageNominatedCloseScope(t *testing.T) {
 		{"non-sdlc is out of scope", chatMD, "chat", false},
 		{"ready gate", sdlcMD, "design", false},
 		{"unparseable gate", sdlcMD, "review", false},
-		{"missing canvas", sdlcMD, "test", false},
+		{"missing canvas", &run.Metadata{ID: "unstarted", Project: sdlcMD.Project, Workflow: sdlcMD.Workflow}, "review", false},
 		{"no just-finished stage", sdlcMD, "", false},
 	}
 	for _, tc := range cases {

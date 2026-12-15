@@ -125,21 +125,21 @@ func TestMoeLog_StagePicksThatStage(t *testing.T) {
 	writeThread(t, root, "moe", "demo-run", "design", "claude", []string{
 		`{"type":"user","timestamp":"2026-05-16T10:00:00Z","message":{"role":"user","content":"in design"}}`,
 	})
-	writeThread(t, root, "moe", "demo-run", "code", "claude", []string{
-		`{"type":"user","timestamp":"2026-05-16T10:00:00Z","message":{"role":"user","content":"in code"}}`,
+	writeThread(t, root, "moe", "demo-run", "build", "claude", []string{
+		`{"type":"user","timestamp":"2026-05-16T10:00:00Z","message":{"role":"user","content":"in build"}}`,
 	})
 
 	var out, errb bytes.Buffer
-	code := Run([]string{"sdlc", "log", "moe/demo-run", "code"}, &out, &errb)
+	code := Run([]string{"sdlc", "log", "moe/demo-run", "build"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit=%d, want 0; stderr=%q", code, errb.String())
 	}
 	got := out.String()
-	if !strings.Contains(got, "in code") {
-		t.Errorf("expected 'in code' from the code stage, got %q", got)
+	if !strings.Contains(got, "in build") {
+		t.Errorf("expected 'in build' from the build stage, got %q", got)
 	}
 	if strings.Contains(got, "in design") {
-		t.Errorf("did not expect design content when 'code' stage was requested, got %q", got)
+		t.Errorf("did not expect design content when 'build' stage was requested, got %q", got)
 	}
 }
 
@@ -153,12 +153,12 @@ func TestMoeLog_NoTranscriptForStage(t *testing.T) {
 	})
 
 	var out, errb bytes.Buffer
-	code := Run([]string{"sdlc", "log", "moe/demo-run", "code"}, &out, &errb)
+	code := Run([]string{"sdlc", "log", "moe/demo-run", "build"}, &out, &errb)
 	if code != 1 {
 		t.Fatalf("exit=%d, want 1; stderr=%q", code, errb.String())
 	}
-	if !strings.Contains(errb.String(), `no transcript for stage "code"`) {
-		t.Errorf("expected 'no transcript for stage \"code\"' in stderr, got %q", errb.String())
+	if !strings.Contains(errb.String(), `no transcript for stage "build"`) {
+		t.Errorf("expected 'no transcript for stage \"build\"' in stderr, got %q", errb.String())
 	}
 }
 
@@ -319,7 +319,7 @@ func TestMoeLog_RetiredWorkflowNoTranscript(t *testing.T) {
 }
 
 // TestMoeLog_RetiredWorkflowEmptyMetadataRenders: run.json records no
-// documents, but the transcript is on disk under documents/code/. log
+// documents, but the transcript is on disk under documents/research/. log
 // takes its stage list from the same dir cat does, so the thread
 // renders instead of being refused as a stage that doesn't exist.
 func TestMoeLog_RetiredWorkflowEmptyMetadataRenders(t *testing.T) {
@@ -327,14 +327,14 @@ func TestMoeLog_RetiredWorkflowEmptyMetadataRenders(t *testing.T) {
 	markBureaucracy(t, root)
 	trailerstest.SeedProject(t, root, "tele")
 	seedRetiredRunUnrecorded(t, root, "tele", "amp-code", "chores")
-	writeThread(t, root, "tele", "amp-code", "code", "claude", []string{
+	writeThread(t, root, "tele", "amp-code", "research", "claude", []string{
 		`{"type":"user","timestamp":"2026-05-16T10:00:00Z","message":{"role":"user","content":"unrecorded body"}}`,
 	})
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	code := Run([]string{"sdlc", "log", "tele/amp-code", "code"}, &out, &errb)
+	code := Run([]string{"sdlc", "log", "tele/amp-code", "research"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}

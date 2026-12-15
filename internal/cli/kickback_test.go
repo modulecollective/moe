@@ -409,7 +409,7 @@ func TestPromptNextStageOverrideKickbackRouting(t *testing.T) {
 }
 
 // TestPromptNextStageOverrideRecoveryReoffersGate pins the no-double-
-// kickback contract directly. A kickback opens code/design with
+// kickback contract directly. A kickback opens build/design with
 // NextStageOverride set to the blocked stage; when that recovery turn
 // closes, the chain re-enters promptNextStageOverride with
 // justFinished="build" and override="review". Even with the blocked

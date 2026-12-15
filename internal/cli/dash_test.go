@@ -108,7 +108,9 @@ func TestRunListAfterBuildShowsBlockedBuild(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	trailerstest.SeedRun(t, root, "tele", "fix-it", "sdlc", run.StatusInProgress)
-	writeContent(t, root, "tele", "fix-it", "build", "// implementation\n")
+	md := stageMetadata("tele", "fix-it", sdlcWorkflow)
+	writeStampedBuild(t, root, md)
+	writeBuildCanvas(t, root, md, "code.md", strings.Replace(stampedBuildCanvas, `"ready"`, `"blocked"`, 1))
 	writeReadyDesign(t, root, stageMetadata("tele", "fix-it", "sdlc"))
 	// Timestamps are relative to now rather than hard-coded so the
 	// fixture doesn't decay as the suite ages.
@@ -132,7 +134,7 @@ func TestDashPrereqReworkedShowsDesignStage(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	trailerstest.SeedRun(t, root, "tele", "fix-it", "sdlc", run.StatusInProgress)
-	writeContent(t, root, "tele", "fix-it", "build", "// implementation\n")
+	writeStampedBuild(t, root, stageMetadata("tele", "fix-it", sdlcWorkflow))
 
 	// Timestamps are relative to now rather than hard-coded so the
 	// fixture doesn't decay as the suite ages.
@@ -560,7 +562,7 @@ func TestRunListShape(t *testing.T) {
 
 // TestDashOpenSessionSameDocMarksRunning: a stage session whose doc
 // matches the run's parked stage gets a terse "[running]" suffix —
-// the parked-stage prefix already names the doc, so a "[code running]"
+// the parked-stage prefix already names the doc, so a "[build running]"
 // repeat would buy nothing.
 func TestDashOpenSessionSameDocMarksRunning(t *testing.T) {
 	root := newMoeHome(t)
@@ -572,9 +574,11 @@ func TestDashOpenSessionSameDocMarksRunning(t *testing.T) {
 	// fixture doesn't decay as the suite ages.
 	t0 := time.Now().UTC().Add(-3 * 24 * time.Hour)
 	trailerstest.CommitWorkTurnAt(t, root, "tele", "fix-it", "sdlc", "design", t0)
-	writeContent(t, root, "tele", "fix-it", "build", "// implementation\n")
+	md := stageMetadata("tele", "fix-it", sdlcWorkflow)
+	writeStampedBuild(t, root, md)
+	writeBuildCanvas(t, root, md, "code.md", strings.Replace(stampedBuildCanvas, `"ready"`, `"blocked"`, 1))
 	trailerstest.CommitWorkTurnAt(t, root, "tele", "fix-it", "sdlc", "build", t0.Add(time.Hour))
-	// design + code signed: parked at code under the forward-walking rule.
+	// design is ready and build is blocked: parked at build under the forward-walking rule.
 	sess, err := session.Open(root, "tele", "fix-it", "build")
 	if err != nil {
 		t.Fatalf("session.Open: %v", err)

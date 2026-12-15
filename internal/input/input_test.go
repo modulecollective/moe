@@ -253,22 +253,22 @@ func TestMarkDeliveredStampsOnlyRenderedPendingIDs(t *testing.T) {
 		t.Fatalf("a note carries a kind, so it would not release a park:\n%s", msg)
 	}
 
-	if err := MarkDelivered(root, "moe", "change-auth", "code", []int{1}, ""); err != nil {
+	if err := MarkDelivered(root, "moe", "change-auth", "build", []int{1}, ""); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := Load(root, "moe", "change-auth")
-	if f.Notes[0].DeliveredTo != "code" {
-		t.Fatalf("entry 1 = %+v, want delivered to code", f.Notes[0])
+	if f.Notes[0].DeliveredTo != "build" {
+		t.Fatalf("entry 1 = %+v, want delivered to build", f.Notes[0])
 	}
 	if !f.Notes[1].Pending() {
 		t.Fatalf("entry 2 = %+v, want it still pending for the next turn", f.Notes[1])
 	}
 
 	msg := gittest.Output(t, root, "log", "-1", "--format=%B")
-	if !strings.HasPrefix(msg, "Deliver moe/change-auth#1 to code\n") {
+	if !strings.HasPrefix(msg, "Deliver moe/change-auth#1 to build\n") {
 		t.Fatalf("delivery headline wrong:\n%s", msg)
 	}
-	if !strings.Contains(msg, "MoE-Input-Delivered: moe/change-auth#1 code") {
+	if !strings.Contains(msg, "MoE-Input-Delivered: moe/change-auth#1 build") {
 		t.Fatalf("delivery commit missing its trailer:\n%s", msg)
 	}
 	// Not a stage turn — stamping MoE-Document would read as one.
@@ -303,7 +303,7 @@ func TestMarkDeliveredStampsAWalksConsent(t *testing.T) {
 	seedRun(t, root, "change-auth")
 	add(t, root, "change-auth", "first")
 
-	if err := MarkDelivered(root, "moe", "change-auth", "code", []int{1}, "dynamic"); err != nil {
+	if err := MarkDelivered(root, "moe", "change-auth", "build", []int{1}, "dynamic"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -321,7 +321,7 @@ func TestMarkDeliveredIgnoresOpenPingAndEmptyList(t *testing.T) {
 	ask(t, root, "change-auth")
 	before := gittest.Output(t, root, "rev-parse", "HEAD")
 	for _, ids := range [][]int{nil, {1}} {
-		if err := MarkDelivered(root, "moe", "change-auth", "code", ids, ""); err != nil {
+		if err := MarkDelivered(root, "moe", "change-auth", "build", ids, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -339,7 +339,7 @@ func TestLoadRefusesMalformedRecord(t *testing.T) {
 		"sparse ids":     `{"notes":[{"id":7,"text":"hi"}]}`,
 		"empty entry":    `{"notes":[{"id":1}]}`,
 		"blank text":     `{"notes":[{"id":1,"text":"  "}]}`,
-		"delivered ping": `{"notes":[{"id":1,"question":"a?","delivered_to":"code"}]}`,
+		"delivered ping": `{"notes":[{"id":1,"question":"a?","delivered_to":"build"}]}`,
 		"not json":       `{`,
 	}
 	for name, body := range cases {
@@ -422,7 +422,7 @@ func TestScanDropsDeliveredEntries(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "change-auth")
 	add(t, root, "change-auth", "ship it")
-	if err := MarkDelivered(root, "moe", "change-auth", "code", []int{1}, ""); err != nil {
+	if err := MarkDelivered(root, "moe", "change-auth", "build", []int{1}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if waiting, _ := Scan(root, ""); len(waiting) != 0 {
@@ -530,7 +530,7 @@ func TestMarkDeliveredKeepsANoteAddedMidWindow(t *testing.T) {
 		}}, "Note moe/change-auth#2")
 	})
 
-	if err := MarkDelivered(root, "moe", "change-auth", "code", []int{1}, ""); err != nil {
+	if err := MarkDelivered(root, "moe", "change-auth", "build", []int{1}, ""); err != nil {
 		t.Fatalf("MarkDelivered: %v", err)
 	}
 
@@ -541,7 +541,7 @@ func TestMarkDeliveredKeepsANoteAddedMidWindow(t *testing.T) {
 	if len(f.Notes) != 2 {
 		t.Fatalf("notes = %+v, want the mid-window note kept", f.Notes)
 	}
-	if f.Notes[0].DeliveredTo != "code" {
+	if f.Notes[0].DeliveredTo != "build" {
 		t.Fatalf("#1 DeliveredTo = %q, want code", f.Notes[0].DeliveredTo)
 	}
 	if !f.Notes[1].Pending() || f.Notes[1].Text != "and the ARM build is red" {
@@ -656,7 +656,7 @@ func TestPushedRunAcceptsAndDeliversOperatorInput(t *testing.T) {
 	if len(errs) != 0 || len(waiting) != 1 || waiting[0].Entry.ID != note.ID {
 		t.Fatalf("pushed note missing from queue: %+v %v", waiting, errs)
 	}
-	if err := MarkDelivered(root, "moe", md.ID, "code", []int{note.ID}, "dynamic"); err != nil {
+	if err := MarkDelivered(root, "moe", md.ID, "build", []int{note.ID}, "dynamic"); err != nil {
 		t.Fatal(err)
 	}
 	f, err := Load(root, "moe", md.ID)

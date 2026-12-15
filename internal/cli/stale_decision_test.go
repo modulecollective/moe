@@ -38,7 +38,7 @@ func decisionSurfaces(dispatched *int, args *[]string) []decisionSurface {
 			return promptStageNextStage(cmd("review"), []*command{cmd("build")}, cmd("close"), root, md, "hint", out, errOut)
 		}},
 		{name: "push", act: "m", canvas: "review canvas", run: func(_ *testing.T, root string, md *run.Metadata, out, errOut io.Writer) int {
-			return promptPushNextStage(cmd("push"), []*command{cmd("build")}, cmd("close"), root, md, "hint", out, errOut)
+			return promptPushNextStage(cmd("push"), []*command{cmd("review")}, cmd("close"), root, md, "hint", out, errOut)
 		}},
 		{name: "blocked", act: "y", canvas: "never resets the counter", run: func(t *testing.T, root string, md *run.Metadata, out, errOut io.Writer) int {
 			old := openKickbackSession
@@ -53,25 +53,16 @@ func decisionSurfaces(dispatched *int, args *[]string) []decisionSurface {
 	}
 }
 
-// decisionFixture saves an in-progress sdlc run with code and review
+// decisionFixture saves an in-progress sdlc run with build and review
 // canvases, so each prompt has a real run to reload and a canvas to print.
 func decisionFixture(t *testing.T) (string, *run.Metadata) {
 	t.Helper()
 	root := t.TempDir()
 	md := stageMetadata("demo", "decide", "sdlc")
 	writeRunJSON(t, root, md)
-	for _, stage := range []string{"build", "review"} {
-		path := filepath.Join(root, run.ContentPath(md.Project, md.ID, stage))
-		if stage == "build" {
-			path = filepath.Join(root, run.ContentFilePath(md.Project, md.ID, stage, "code.md"))
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(stage+" canvas\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeBuildCanvas(t, root, md, "code.md", "build canvas\n")
+	writeBuildCanvas(t, root, md, "test.md", "build evidence\n")
+	writeContent(t, root, md.Project, md.ID, "review", "review canvas\n")
 	return root, md
 }
 

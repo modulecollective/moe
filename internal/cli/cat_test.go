@@ -205,22 +205,22 @@ func TestCatRetiredWorkflowUnknownStage(t *testing.T) {
 // documents at all — the shape of moe/readme-update-chore-covers-docs-
 // 2026-06-13 and of every run seeded but never worked — while the
 // canvas sits on disk. The stage list comes from documents/, so the
-// canvas prints instead of dying with `no such stage: code (have: [])`.
+// canvas prints instead of dying with `no such stage: research (have: [])`.
 func TestCatRetiredWorkflowEmptyMetadataServesCanvas(t *testing.T) {
 	root := newTestBureaucracy(t)
 	markBureaucracy(t, root)
 	trailerstest.SeedProject(t, root, "tele")
 	seedRetiredRunUnrecorded(t, root, "tele", "amp-code", "chores")
-	writeContent(t, root, "tele", "amp-code", "code", "# Code body\n")
+	writeContent(t, root, "tele", "amp-code", "research", "# Research body\n")
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	code := Run([]string{"sdlc", "cat", "tele/amp-code", "code"}, &out, &errb)
+	code := Run([]string{"sdlc", "cat", "tele/amp-code", "research"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
-	if out.String() != "# Code body\n" {
+	if out.String() != "# Research body\n" {
 		t.Fatalf("unexpected canvas dump: %q", out.String())
 	}
 	if errb.Len() != 0 {
@@ -236,7 +236,7 @@ func TestCatRetiredWorkflowEmptyMetadataUnknownStage(t *testing.T) {
 	markBureaucracy(t, root)
 	trailerstest.SeedProject(t, root, "tele")
 	seedRetiredRunUnrecorded(t, root, "tele", "amp-code", "chores")
-	writeContent(t, root, "tele", "amp-code", "code", "# Code body\n")
+	writeContent(t, root, "tele", "amp-code", "research", "# Research body\n")
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
 
@@ -245,7 +245,7 @@ func TestCatRetiredWorkflowEmptyMetadataUnknownStage(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("expected exit=1 on unknown stage, got %d; stderr=%q", code, errb.String())
 	}
-	if !strings.Contains(errb.String(), "no such stage: design (have: [code])") {
+	if !strings.Contains(errb.String(), "no such stage: design (have: [research])") {
 		t.Fatalf("expected the on-disk documents listed, got: %q", errb.String())
 	}
 	if out.Len() != 0 {
@@ -265,11 +265,11 @@ func TestCatRetiredWorkflowNoDocumentsDir(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	code := Run([]string{"sdlc", "cat", "tele/amp-code", "code"}, &out, &errb)
+	code := Run([]string{"sdlc", "cat", "tele/amp-code", "research"}, &out, &errb)
 	if code != 1 {
 		t.Fatalf("expected exit=1 on unknown stage, got %d; stderr=%q", code, errb.String())
 	}
-	if !strings.Contains(errb.String(), "no such stage: code (have: [])") {
+	if !strings.Contains(errb.String(), "no such stage: research (have: [])") {
 		t.Fatalf("expected an empty stage list, got: %q", errb.String())
 	}
 	if out.Len() != 0 {
@@ -278,7 +278,7 @@ func TestCatRetiredWorkflowNoDocumentsDir(t *testing.T) {
 }
 
 // TestCatUnknownStage: validating <stage> against the workflow's
-// registered ladder produces a stable error that names what's
+// registered reader vocabulary produces a stable error that names what's
 // available.
 func TestCatUnknownStage(t *testing.T) {
 	root := newTestBureaucracy(t)
@@ -293,13 +293,8 @@ func TestCatUnknownStage(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("expected exit=1 on unknown stage, got %d; stderr=%q", code, errb.String())
 	}
-	if !strings.Contains(errb.String(), "no such stage: bogus") {
-		t.Fatalf("expected unknown-stage error, got: %q", errb.String())
-	}
-	for _, want := range []string{"design", "code", "test", "review", "push"} {
-		if !strings.Contains(errb.String(), want) {
-			t.Fatalf("expected error to list %q, got: %q", want, errb.String())
-		}
+	if !strings.Contains(errb.String(), "no such stage: bogus (have: [design build review push code test idea])") {
+		t.Fatalf("expected reader document list in registration order, got: %q", errb.String())
 	}
 }
 

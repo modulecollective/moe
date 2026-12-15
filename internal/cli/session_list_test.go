@@ -30,10 +30,10 @@ func TestSessionListInventory(t *testing.T) {
 	registrationOnly := filepath.Join(t.TempDir(), "registration-only")
 	gittest.Run(t, root, "worktree", "add", "-b", "session/demo/registration-only/design", registrationOnly)
 	gittest.Run(t, root, "update-ref", "-d", "refs/heads/session/demo/registration-only/design")
-	gittest.Run(t, root, "branch", "session/demo/missing-run/code")
+	gittest.Run(t, root, "branch", "session/demo/missing-run/build")
 	gittest.Run(t, root, "branch", "session/nonstandard")
 	// Full ref names must prevent an ambiguous tag from changing the handle.
-	gittest.Run(t, root, "tag", "session/demo/missing-run/code")
+	gittest.Run(t, root, "tag", "session/demo/missing-run/build")
 	gittest.Run(t, root, "tag", "session/tag-only")
 	gittest.Run(t, root, "branch", "unrelated")
 	gittest.Run(t, root, "worktree", "add", filepath.Join(t.TempDir(), "unrelated"), "unrelated")
@@ -48,7 +48,7 @@ func TestSessionListInventory(t *testing.T) {
 		}
 	})
 	want := "session/demo/external/design\t" + external + "\n" +
-		"session/demo/missing-run/code\t(no registered worktree)\n" +
+		"session/demo/missing-run/build\t(no registered worktree)\n" +
 		"session/demo/registered/design\t" + s.WorktreePath + "\n" +
 		"session/demo/registration-only/design\t" + registrationOnly + "\n" +
 		"session/demo/stale/design\t" + stale + "\n" +

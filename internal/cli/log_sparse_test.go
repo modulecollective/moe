@@ -22,7 +22,7 @@ func TestLogSparseNormalAndDiagnostic(t *testing.T) {
 	writeThread(t, root, "moe", "history", "design", "claude", []string{`{"type":"user","message":{"role":"user","content":"normal history"}}`})
 	writeThread(t, root, "moe", "history", "design", "codex", []string{`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"codex history"}]}}`})
 	diagnostic := filepath.Join(diagnosticStageDir("moe", "history", "code"), "attempt")
-	failure, _ := json.Marshal(stageFailure{Stage: "code", Agent: "claude", CanvasRefusal: "missing", TranscriptAvailable: true})
+	failure, _ := json.Marshal(stageFailure{Stage: "code" /* retired-stage: diagnostic history remains readable */, Agent: "claude", CanvasRefusal: "missing", TranscriptAvailable: true})
 	dir := filepath.Join(root, diagnostic)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)

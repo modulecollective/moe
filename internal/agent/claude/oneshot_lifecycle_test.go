@@ -133,7 +133,7 @@ printf '%s\n' 'new active turn' >> "$CLAUDE_CONFIG_DIR/projects/$bucket/$MOE_TES
 printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$MOE_TEST_SESSION_ID"
 `)
 				md := &run.Metadata{Project: "test", ID: "mirror"}
-				mirror := filepath.Join(root, run.ThreadPathFor("claude", md.Project, md.ID, "code"))
+				mirror := filepath.Join(root, run.ThreadPathFor("claude", md.Project, md.ID, "build"))
 				var stderr bytes.Buffer
 				var gotSid string
 				var err error
@@ -146,7 +146,7 @@ printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$MOE_TEST_SESSI
 				} else {
 					gotSid, err = (Agent{}).Execute(agent.Request{
 						Root: root, SessionCwd: requestCwd, SessionID: sid,
-						Metadata: md, DocID: "code", Stdin: strings.NewReader(""),
+						Metadata: md, DocID: "build", Stdin: strings.NewReader(""),
 						Stdout: io.Discard, Stderr: &stderr,
 					})
 				}

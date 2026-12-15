@@ -42,7 +42,7 @@ func TestDocumentBackendSessions(t *testing.T) {
 func TestEnsureDocumentDoesNotSelectBackend(t *testing.T) {
 	root := t.TempDir()
 	md := &Metadata{ID: "r", Project: "p"}
-	first, changed, err := EnsureDocument(root, md, "code")
+	first, changed, err := EnsureDocument(root, md, "build")
 	if err != nil || !changed {
 		t.Fatalf("create: %v %v", changed, err)
 	}
@@ -55,7 +55,7 @@ func TestEnsureDocumentDoesNotSelectBackend(t *testing.T) {
 		t.Fatal(err)
 	}
 	other.SetSession("codex", "another-session")
-	same, changed, err := EnsureDocument(root, md, "code")
+	same, changed, err := EnsureDocument(root, md, "build")
 	if err != nil || changed || same != first || first.Sessions["claude"] != "invalid-but-unselected" || other.Sessions["codex"] != "another-session" {
 		t.Fatalf("creation changed session metadata: %+v %v %v", same, changed, err)
 	}

@@ -201,15 +201,8 @@ func TestCascadeStageGateNoRecoveryWhenReady(t *testing.T) {
 // TestCascadeFromGateHeadlessReviewRecoversAndShips is the end-to-end
 // headline: a `!!` cascade starting at a blocked review gate recovers via
 // one headless build kickback and rides through push to a clean ship. The
-// summary records the recovery as `review ok · code ok · review ok ·
+// summary records the recovery as `review ok · build ok · review ok ·
 // push ok — shipped`.
-//
-// Note what the walk does *not* include: test. Review sits after test
-// in the ladder, so a review-blocked code fix goes straight back to
-// review and the pre-push hooks are the only thing that re-runs the
-// deterministic suite behind it. That's the accepted cost of making
-// review the final gate — it's why review's fix latitude stays bounded
-// to zero-risk changes.
 func TestCascadeFromGateHeadlessReviewRecoversAndShips(t *testing.T) {
 	root := isolateCascadeMoeHome(t)
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc", Status: run.StatusInProgress}
@@ -258,8 +251,9 @@ func TestCascadeFromGateHeadlessReviewRecoversAndShips(t *testing.T) {
 			t.Fatalf("ran[%d].stage = %q, want %q", i, res.ran[i].stage, s)
 		}
 	}
-	if summary := renderCascadeSummary("tele/fix-it", res); !strings.Contains(summary, "— shipped") {
-		t.Fatalf("summary = %q, want a shipped cascade", summary)
+	const wantSummary = "cascade tele/fix-it: review ok · build ok · review ok · push ok — shipped"
+	if summary := renderCascadeSummary("tele/fix-it", res); summary != wantSummary {
+		t.Fatalf("summary = %q, want %q", summary, wantSummary)
 	}
 }
 

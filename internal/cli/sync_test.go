@@ -807,7 +807,7 @@ func TestCloseSessLandsOnLocalMainWithoutPushing(t *testing.T) {
 	in := stageTurnInputs{
 		Project:     "moe",
 		RunSlug:     "close-is-local",
-		DocID:       "code",
+		DocID:       "review",
 		LockPurpose: "stage",
 	}
 	var stdout, stderr bytes.Buffer
@@ -820,7 +820,7 @@ func TestCloseSessLandsOnLocalMainWithoutPushing(t *testing.T) {
 	// non-trivial fast-forward to perform — without it
 	// CanvasUnchangedError fires and the close never reaches the point
 	// under test.
-	canvasRel := run.ContentPath("moe", "close-is-local", "code")
+	canvasRel := run.ContentPath("moe", "close-is-local", "review")
 	canvasAbs := filepath.Join(sess.WorktreePath, canvasRel)
 	if err := os.MkdirAll(filepath.Dir(canvasAbs), 0o755); err != nil {
 		t.Fatal(err)

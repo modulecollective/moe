@@ -68,7 +68,7 @@ func TestNewSuccessPreservesUnrelatedIndex(t *testing.T) {
 	status := gittest.Output(t, root, "status", "--porcelain")
 	head := gittest.Output(t, root, "rev-parse", "HEAD")
 	opts := Options{ID: "fix-it", Workflow: "sdlc", SeedDocs: map[string]string{
-		"design": "# Design\n", "code": "# Code\n",
+		"design": "# Design\n", "review": "# Review\n",
 	}, Trailers: trailers.Block{FromRun: "tele/source", Consent: "dynamic"}}
 	if md, err := New(root, "tele", opts); md != nil || err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
 		t.Fatalf("default dirty-tree refusal = %+v, %v", md, err)
@@ -128,7 +128,7 @@ func TestNewCommitFailureRestoresAndRetries(t *testing.T) {
 	seedProject(t, root, "tele")
 	head := gittest.Output(t, root, "rev-parse", "HEAD")
 	opts := Options{ID: "fix-it", Workflow: "sdlc", SeedDocs: map[string]string{
-		"design": "# Design\n", "code": "# Code\n",
+		"design": "# Design\n", "review": "# Review\n",
 	}, Trailers: trailers.Block{FromRun: "tele/source", Consent: "dynamic"}}
 	newFailureHook(t, root, "echo reject-new >&2\nexit 1\n")
 	md, err := New(root, "tele", opts)

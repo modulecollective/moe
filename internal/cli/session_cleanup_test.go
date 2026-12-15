@@ -26,7 +26,7 @@ func residueFixture(t *testing.T, root, projectID string) (dir, locked string) {
 		t.Fatal(err)
 	}
 	dir = filepath.Join(root, ".moe", "worktrees", "00000000-0000-4000-8000-0000000000aa")
-	locked = filepath.Join(dir, "projects", projectID, "runs", "r1", "documents", "test", "results")
+	locked = filepath.Join(dir, "projects", projectID, "runs", "r1", "documents", "build", "results")
 	if err := os.MkdirAll(locked, 0o755); err != nil {
 		t.Fatal(err)
 	}

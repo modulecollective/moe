@@ -75,12 +75,12 @@ func TestRunPageOmitsTheTombstoneWhenUnreaped(t *testing.T) {
 // that has to reach the operator; dropping the whole warning over a bad
 // clock field would lose exactly what the note exists to preserve.
 func TestRunPageRendersATombstoneWithAnUnreadableTimestamp(t *testing.T) {
-	s := reapedServer(t, &run.ReapNote{Doc: "code", At: "not a time", Tip: "deadbeefcafe"})
+	s := reapedServer(t, &run.ReapNote{Doc: "build", At: "not a time", Tip: "deadbeefcafe"})
 	body := getRunPage(t, s, "/run/alpha/src")
 	for _, want := range []string{
 		`<code>deadbee</code>`,
-		`<strong>code</strong> was unfinished;`,
-		`<code>moe sdlc log alpha/src code</code>`,
+		`<strong>build</strong> was unfinished;`,
+		`<code>moe sdlc log alpha/src build</code>`,
 		`abandoned its session branch at not a time`,
 		`recorded outcome, when available`,
 		`the thread releases it, and opening any stage here clears it outright`,

@@ -52,9 +52,7 @@ while [ ! -f "$emit.release" ]; do sleep 0.01; done
 		CanvasCheckout: func(_, _, _ string) (string, error) {
 			return root, nil
 		},
-		RunStages: func(_, slug string) ([]string, error) {
-			return []string{"design", "code", "test", "review", "push"}, nil
-		},
+		RunStages: ladderStages,
 		CloseRun: func(p, slug string, _ func(func() error) error) error {
 			calls++
 			if p != "alpha" || slug != "fix-it" {

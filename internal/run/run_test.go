@@ -563,13 +563,13 @@ func TestJournalIndexWorkTurnTimeMatchesLatestWorkTurnSHA(t *testing.T) {
 	// the forking path).
 	t0 := time.Date(2026, 4, 14, 12, 0, 0, 0, time.UTC)
 	workTurn("a", "fix-bug", "design", t0)
-	workTurn("a", "fix-bug", "code", t0.Add(time.Hour))
+	workTurn("a", "fix-bug", "build", t0.Add(time.Hour))
 	workTurn("b", "fix-bug", "design", t0.Add(2*time.Hour))
 	// Session-start commit must not register a work turn — it carries
 	// no kind, which keeps it out of both paths.
 	commitWith(
 		"x",
-		"MoE-Run: fix-bug\nMoE-Project: c\nMoE-Workflow: sdlc\nMoE-Document: code\n",
+		"MoE-Run: fix-bug\nMoE-Project: c\nMoE-Workflow: sdlc\nMoE-Document: build\n",
 		t0.Add(3*time.Hour),
 	)
 
@@ -581,10 +581,10 @@ func TestJournalIndexWorkTurnTimeMatchesLatestWorkTurnSHA(t *testing.T) {
 		project, run, doc string
 	}{
 		{"a", "fix-bug", "design"},
-		{"a", "fix-bug", "code"},
+		{"a", "fix-bug", "build"},
 		{"b", "fix-bug", "design"},
-		{"b", "fix-bug", "code"}, // never committed; both paths return zero
-		{"c", "fix-bug", "code"}, // only a session-start; both paths return zero
+		{"b", "fix-bug", "build"}, // never committed; both paths return zero
+		{"c", "fix-bug", "build"}, // only a session-start; both paths return zero
 		{"never", "nope", "design"},
 	}
 	for _, tc := range cases {
@@ -630,10 +630,10 @@ func TestJournalIndexAdvanceTimeMatchesLatestAdvanceSHA(t *testing.T) {
 		)
 	}
 	t0 := time.Date(2026, 4, 14, 12, 0, 0, 0, time.UTC)
-	// design advanced; code worked but never advanced.
+	// design advanced; build worked but never advanced.
 	commit("turn", "a", "fix-bug", "design", t0)
 	commit("advance", "a", "fix-bug", "design", t0.Add(time.Minute))
-	commit("turn", "a", "fix-bug", "code", t0.Add(time.Hour))
+	commit("turn", "a", "fix-bug", "build", t0.Add(time.Hour))
 	// Same slug in another project must not cross-satisfy.
 	commit("advance", "b", "fix-bug", "design", t0.Add(2*time.Hour))
 
@@ -645,7 +645,7 @@ func TestJournalIndexAdvanceTimeMatchesLatestAdvanceSHA(t *testing.T) {
 		project, run, doc string
 	}{
 		{"a", "fix-bug", "design"}, // has an advance marker
-		{"a", "fix-bug", "code"},   // work-turn only, no advance → zero
+		{"a", "fix-bug", "build"},  // work-turn only, no advance → zero
 		{"b", "fix-bug", "design"}, // advance in the other project
 		{"never", "nope", "design"},
 	}
@@ -662,9 +662,9 @@ func TestJournalIndexAdvanceTimeMatchesLatestAdvanceSHA(t *testing.T) {
 	// A work-turn commit must not leak into AdvanceTime, and the advance
 	// marker must not leak into WorkTurnTime — disjoint kinds, disjoint
 	// maps.
-	codeKey := WorkTurnKey{Project: "a", Run: "fix-bug", Doc: "code"}
-	if v, ok := idx.AdvanceTime[codeKey]; ok {
-		t.Errorf("code has no advance marker but AdvanceTime[code]=%v", v)
+	buildKey := WorkTurnKey{Project: "a", Run: "fix-bug", Doc: "build"}
+	if v, ok := idx.AdvanceTime[buildKey]; ok {
+		t.Errorf("build has no advance marker but AdvanceTime[build]=%v", v)
 	}
 	designKey := WorkTurnKey{Project: "a", Run: "fix-bug", Doc: "design"}
 	if idx.WorkTurnTime[designKey].IsZero() {
@@ -817,7 +817,7 @@ func TestJournalIndexCrossProjectSameSlugDistinct(t *testing.T) {
 	commit("x",
 		"MoE-Project: alpha\nMoE-Run: shared\nMoE-PR: https://example.com/pr/alpha\n", tA)
 	commit("x",
-		"MoE-Project: beta\nMoE-Run: shared\nMoE-Workflow: sdlc\nMoE-Document: code\nMoE-Kind: turn\n", tB)
+		"MoE-Project: beta\nMoE-Run: shared\nMoE-Workflow: sdlc\nMoE-Document: build\nMoE-Kind: turn\n", tB)
 
 	idx, err := BuildJournalIndex(root)
 	if err != nil {

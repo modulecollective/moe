@@ -120,11 +120,11 @@ func TestCommitTurnStagesProposedStylesheet(t *testing.T) {
 				}
 			}
 			md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow, Documents: map[string]*run.Document{}}
-			if _, _, err := ensureClaudeDocument(root, md, "code"); err != nil {
+			if _, _, err := ensureClaudeDocument(root, md, "review"); err != nil {
 				t.Fatal(err)
 			}
-			canvas := run.ContentPath("tele", "fix-it", "code")
-			if err := os.WriteFile(filepath.Join(root, canvas), []byte("# code\n"), 0o644); err != nil {
+			canvas := run.ContentPath("tele", "fix-it", "review")
+			if err := os.WriteFile(filepath.Join(root, canvas), []byte("# Review\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			chore := filepath.Join("projects", "tele", "chores", "check", "chore.json")
@@ -136,7 +136,7 @@ func TestCommitTurnStagesProposedStylesheet(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := commitTurn(root, md, "code", "claude", 0, extras...); err != nil {
+			if err := commitTurn(root, md, "review", "claude", 0, extras...); err != nil {
 				t.Fatal(err)
 			}
 			changes := gittest.Output(t, root, "diff-tree", "--no-commit-id", "--name-status", "-r", "HEAD")
@@ -206,11 +206,11 @@ func TestCommitTurnCarriesSdlcChoreEdit(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow,
 		Documents: map[string]*run.Document{}}
-	if _, _, err := ensureClaudeDocument(root, md, "code"); err != nil {
+	if _, _, err := ensureClaudeDocument(root, md, "review"); err != nil {
 		t.Fatal(err)
 	}
-	contentRel := run.ContentPath("tele", "fix-it", "code")
-	if err := os.WriteFile(filepath.Join(root, contentRel), []byte("# code\n"), 0o644); err != nil {
+	contentRel := run.ContentPath("tele", "fix-it", "review")
+	if err := os.WriteFile(filepath.Join(root, contentRel), []byte("# Review\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -226,7 +226,7 @@ func TestCommitTurnCarriesSdlcChoreEdit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := commitTurn(root, md, "code", "claude", 0, extras...); err != nil {
+	if err := commitTurn(root, md, "review", "claude", 0, extras...); err != nil {
 		t.Fatalf("commitTurn: %v", err)
 	}
 
@@ -239,8 +239,8 @@ func TestCommitTurnCarriesSdlcChoreEdit(t *testing.T) {
 	}
 	// The settled turn is the conversation a handoff resumes.
 	if saved, err := run.Load(root, md.Project, md.ID); err != nil || saved.LastTurn == nil ||
-		*saved.LastTurn != (run.Turn{Stage: "code", Agent: "claude"}) {
-		t.Errorf("last turn = %+v (%v), want code/claude", saved, err)
+		*saved.LastTurn != (run.Turn{Stage: "review", Agent: "claude"}) {
+		t.Errorf("last turn = %+v (%v), want review/claude", saved, err)
 	}
 }
 
@@ -256,15 +256,15 @@ func TestCommitTurnStampsTimedOut(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow,
 		Documents: map[string]*run.Document{}}
-	if _, _, err := ensureClaudeDocument(root, md, "code"); err != nil {
+	if _, _, err := ensureClaudeDocument(root, md, "review"); err != nil {
 		t.Fatal(err)
 	}
-	contentRel := run.ContentPath("tele", "fix-it", "code")
-	if err := os.WriteFile(filepath.Join(root, contentRel), []byte("# code\n"), 0o644); err != nil {
+	contentRel := run.ContentPath("tele", "fix-it", "review")
+	if err := os.WriteFile(filepath.Join(root, contentRel), []byte("# Review\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := commitTurn(root, md, "code", "claude", 3*time.Hour); err != nil {
+	if err := commitTurn(root, md, "review", "claude", 3*time.Hour); err != nil {
 		t.Fatalf("commitTurn: %v", err)
 	}
 
@@ -275,7 +275,7 @@ func TestCommitTurnStampsTimedOut(t *testing.T) {
 	if !strings.Contains(body, "MoE-Timed-Out: 3h0m0s") {
 		t.Errorf("trailer should name the cap that fired:\n%s", body)
 	}
-	sessionLine := "MoE-Session: " + md.Documents["code"].Sessions["claude"] + "\n"
+	sessionLine := "MoE-Session: " + md.Documents["review"].Sessions["claude"] + "\n"
 	if !strings.Contains(body, sessionLine+"MoE-Timed-Out: 3h0m0s") {
 		t.Errorf("MoE-Timed-Out should render directly after MoE-Session:\n%s", body)
 	}
@@ -297,26 +297,26 @@ func TestCommitTurnWithoutTimeoutIsUnchanged(t *testing.T) {
 
 	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: sdlcWorkflow,
 		Documents: map[string]*run.Document{}}
-	if _, _, err := ensureClaudeDocument(root, md, "code"); err != nil {
+	if _, _, err := ensureClaudeDocument(root, md, "review"); err != nil {
 		t.Fatal(err)
 	}
-	contentRel := run.ContentPath("tele", "fix-it", "code")
-	if err := os.WriteFile(filepath.Join(root, contentRel), []byte("# code\n"), 0o644); err != nil {
+	contentRel := run.ContentPath("tele", "fix-it", "review")
+	if err := os.WriteFile(filepath.Join(root, contentRel), []byte("# Review\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := commitTurn(root, md, "code", "claude", 0); err != nil {
+	if err := commitTurn(root, md, "review", "claude", 0); err != nil {
 		t.Fatalf("commitTurn: %v", err)
 	}
 
 	body := gitLogFormat(t, root, 1, "HEAD", "%B")
-	want := "Update code for tele/fix-it\n\n" +
+	want := "Update review for tele/fix-it\n\n" +
 		"MoE-Run: fix-it\n" +
 		"MoE-Project: tele\n" +
 		"MoE-Workflow: " + sdlcWorkflow + "\n" +
-		"MoE-Document: code\n" +
+		"MoE-Document: review\n" +
 		"MoE-Kind: turn\n" +
-		"MoE-Session: " + md.Documents["code"].Sessions["claude"] + "\n"
+		"MoE-Session: " + md.Documents["review"].Sessions["claude"] + "\n"
 	if strings.TrimRight(body, "\n") != strings.TrimRight(want, "\n") {
 		t.Fatalf("ordinary turn message drifted:\n got: %q\nwant: %q", body, want)
 	}

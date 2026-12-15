@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -146,5 +148,45 @@ func TestServeRetiredWorkflowUnknownStage(t *testing.T) {
 		if !strings.Contains(rr.Body.String(), "no such stage: design") {
 			t.Errorf("GET %s: want a no-such-stage error, got %q", path, rr.Body.String())
 		}
+	}
+}
+
+// SDLC keeps the retired documents in its reader vocabulary even though
+// its execution ladder has moved on to build.
+func TestSDLCLegacyDocumentsRemainReadable(t *testing.T) {
+	root := newMoeHome(t)
+	trailerstest.SeedRun(t, root, "tele", "legacy", sdlcWorkflow, run.StatusInProgress)
+	get := retiredServeHandler(t, root)
+	for _, stage := range []string{"code", "test"} {
+		t.Run(stage, func(t *testing.T) {
+			canvas := "# Historical " + stage + " canvas\n"
+			thread := "Historical " + stage + " transcript"
+			writeContent(t, root, "tele", "legacy", stage, canvas)
+			writeThread(t, root, "tele", "legacy", stage, "claude", []string{
+				`{"type":"user","timestamp":"2026-05-16T10:00:00Z","message":{"role":"user","content":"` + thread + `"}}`,
+			})
+
+			var out, errs bytes.Buffer
+			if status := Run([]string{"sdlc", "cat", "tele/legacy", stage}, &out, &errs); status != 0 || out.String() != canvas {
+				t.Fatalf("cat %s: status=%d stdout=%q stderr=%q", stage, status, &out, &errs)
+			}
+			out.Reset()
+			errs.Reset()
+			if status := Run([]string{"sdlc", "log", "tele/legacy", stage}, &out, &errs); status != 0 || !strings.Contains(out.String(), thread) {
+				t.Fatalf("log %s: status=%d stdout=%q stderr=%q", stage, status, &out, &errs)
+			}
+
+			prefix := "/run/tele/legacy"
+			for path, want := range map[string]string{
+				prefix:                          `href="` + prefix + "/canvas/" + stage + `"`,
+				prefix + "/canvas/" + stage:     strings.TrimPrefix(strings.TrimSpace(canvas), "# "),
+				prefix + "/transcript/" + stage: thread,
+			} {
+				if rr := get(path); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), want) {
+					t.Fatalf("GET %s: status=%d, want %q in body %q", path, rr.Code, want, rr.Body.String())
+				}
+			}
+			t.Logf("%s is readable via CLI cat/log and web card/canvas/transcript", stage)
+		})
 	}
 }

@@ -29,7 +29,7 @@ func TestReleaseAllowsOnlySameDocumentResume(t *testing.T) {
 	if Reapable(s, time.Now()) {
 		t.Fatal("release broadened machine reaping")
 	}
-	if _, _, err := Reserve(root, "moe", "r1", "code", true); err == nil {
+	if _, _, err := Reserve(root, "moe", "r1", "build", true); err == nil {
 		t.Fatal("release admitted another document")
 	}
 	resumed, stop2, err := Reserve(root, "moe", "r1", "design", false)

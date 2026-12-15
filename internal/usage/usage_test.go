@@ -102,7 +102,7 @@ func TestUsageBucketsByWorkflowStageModel(t *testing.T) {
 	gittest.Run(t, root, "commit", "-m", "seed run")
 	seedThread(t, root, "tele", "ship-it", "design", "claude",
 		claudeTurn("msg_1", "claude-fable-5", 1000, 200000, 5000))
-	seedThread(t, root, "tele", "ship-it", "code", "claude",
+	seedThread(t, root, "tele", "ship-it", "build", "claude",
 		claudeTurn("msg_2", "claude-opus-4-8", 2000, 100000, 4000))
 
 	rep := gather(t, root, Filter{Cutoff: now.Add(-24 * time.Hour)})
@@ -213,7 +213,7 @@ func TestUsageByRunGroupsQualifiedRunsAndConservesTotals(t *testing.T) {
 			claudeTurn("a2", "claude-opus-4-8", 10, 20, 30))
 	seedThread(t, root, "alpha", "shared", "design", "codex",
 		codexTurn("gpt-5.6-sol", 100, 80, 10))
-	seedThread(t, root, "alpha", "shared", "code", "claude",
+	seedThread(t, root, "alpha", "shared", "build", "claude",
 		claudeTurn("a3", "claude-fable-5", 40, 50, 60))
 	seedThread(t, root, "beta", "shared", "design", "claude",
 		claudeTurn("b1", "claude-fable-5", 5, 6, 7))
@@ -290,7 +290,7 @@ func TestUsageCutoffKeepsOnlyInWindowStagesInRunView(t *testing.T) {
 	gittest.Commit(t, root, "seed run")
 	seedThreadAt(t, root, "tele", "split", "design", "claude",
 		claudeTurn("old", "claude-fable-5", 1, 2, 300), now.Add(-48*time.Hour))
-	seedThreadAt(t, root, "tele", "split", "code", "claude",
+	seedThreadAt(t, root, "tele", "split", "build", "claude",
 		claudeTurn("new", "claude-fable-5", 1, 2, 30), now.Add(-time.Hour))
 
 	rep := gather(t, root, Filter{Cutoff: now.Add(-24 * time.Hour)})
@@ -298,7 +298,7 @@ func TestUsageCutoffKeepsOnlyInWindowStagesInRunView(t *testing.T) {
 		t.Fatalf("report = %+v, want one in-window transcript and run", rep)
 	}
 	if got := rep.Runs[0]; got.Stages != 1 || got.Usage.Output != 30 {
-		t.Errorf("run row = %+v, want only the in-window code stage", got)
+		t.Errorf("run row = %+v, want only the in-window build stage", got)
 	}
 }
 
@@ -373,15 +373,15 @@ func TestUsageNewPricesAggregateThroughParsers(t *testing.T) {
 	seedThread(t, root, "tele", "new-prices", "design", "claude",
 		claudeTurn("fable", "claude-fable-5-1", 0, 1_000_000, 0)+
 			claudeTurn("unknown", "some-unlisted-model", 0, 0, 1_000_000))
-	seedThread(t, root, "tele", "new-prices", "code", "codex",
+	seedThread(t, root, "tele", "new-prices", "build", "codex",
 		codexTurn("gpt-6-astra", 2_000_000, 1_000_000, 1_000_000))
-	seedThread(t, root, "tele", "new-prices", "test", "codex",
+	seedThread(t, root, "tele", "new-prices", "design", "codex",
 		codexTurn("gpt-5.6-terra", 2_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "new-prices", "review", "codex",
 		codexTurn("gpt-5.6-luna", 2_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "new-prices", "push", "codex",
 		codexTurn("gpt-6-sol", 2_000_000, 1_000_000, 1_000_000))
-	seedThread(t, root, "tele", "sol-6-1", "code", "codex",
+	seedThread(t, root, "tele", "sol-6-1", "build", "codex",
 		codexTurn("gpt-6.1-sol", 2_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "sol-6-2", "build", "codex",
 		codexTurn("gpt-6.2-sol", 2_000_000, 1_000_000, 1_000_000))
@@ -391,7 +391,7 @@ func TestUsageNewPricesAggregateThroughParsers(t *testing.T) {
 		codexTurn("gpt-6.3-astra", 2_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "terra-6-1", "pulse", "codex",
 		codexTurn("gpt-6.1-terra", 2_000_000, 1_000_000, 1_000_000))
-	seedThread(t, root, "tele", "opus-5-5", "code", "claude",
+	seedThread(t, root, "tele", "opus-5-5", "build", "claude",
 		claudeTurn("opus", "claude-opus-5-5", 1_000_000, 1_000_000, 1_000_000))
 	seedThread(t, root, "tele", "fable-5-2", "build", "claude",
 		claudeTurn("fable-5-2", "claude-fable-5-2", 1_000_000, 1_000_000, 1_000_000))
@@ -447,7 +447,7 @@ func TestScanMemoizedOnHEAD(t *testing.T) {
 
 	// A second transcript on disk but not in a commit: HEAD hasn't
 	// moved, so the memo is still authoritative.
-	rel := run.ThreadPathFor("claude", "tele", "memo", "code")
+	rel := run.ThreadPathFor("claude", "tele", "memo", "build")
 	abs := filepath.Join(root, rel)
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		t.Fatal(err)
@@ -466,7 +466,7 @@ func TestScanMemoizedOnHEAD(t *testing.T) {
 	// Commit it and HEAD moves, so the next Gather rebuilds.
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-m",
-		"x\n\nMoE-Run: memo\nMoE-Project: tele\nMoE-Document: code\nMoE-Kind: turn\n")
+		"x\n\nMoE-Run: memo\nMoE-Project: tele\nMoE-Document: build\nMoE-Kind: turn\n")
 	fresh, err := Gather(root, f, &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("Gather: %v", err)

@@ -222,7 +222,7 @@ func TestScanReturnsCopies(t *testing.T) {
 	mds := mustScan(t, root)
 	mds[0].Status = StatusInProgress
 	mds[0].Documents["design"].Sessions["claude"] = "mutated"
-	mds[0].Documents["code"] = &Document{}
+	mds[0].Documents["build"] = &Document{}
 	again := mustScan(t, root)[0]
 	if again.Status != StatusMerged {
 		t.Fatalf("scalar mutation leaked: status %q", again.Status)

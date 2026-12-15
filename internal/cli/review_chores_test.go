@@ -725,7 +725,7 @@ for arg do
 done
 canvas=$(printf '%%s\n' "$prompt" | awk '/Your canvas for this document is the single file:/ {getline; gsub(/^ +| +$/, ""); print; exit}')
 stamp() {
-  printf '# Test turn\n\n## Gate\n\n%sjson\n%%s\n%s\n\n## Evidence\n\nReached the stage.\n' "$2" > "$1"
+  printf '# Stage result\n\n## Gate\n\n%sjson\n%%s\n%s\n\n## Evidence\n\nReached the stage.\n' "$2" > "$1"
 }
 case "$canvas" in
   */reviewed/documents/review/content.md)

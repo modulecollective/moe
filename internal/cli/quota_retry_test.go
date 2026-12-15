@@ -100,7 +100,7 @@ func TestQuotaCleanupFailureIsAnError(t *testing.T) {
 	root := newTestBureaucracy(t)
 	var log bytes.Buffer
 	code := runStageTurn(root, stageTurnInputs{
-		Project: "tele", RunSlug: "r", DocID: "code", LockPurpose: "test",
+		Project: "tele", RunSlug: "r", DocID: "build", LockPurpose: "test",
 		Admit: func(s *session.Session) int {
 			gittest.WriteFile(t, filepath.Join(s.WorktreePath, "unexpected.txt"), "preserve me")
 			return exitQuotaDeferred
@@ -125,7 +125,7 @@ func TestClockAdmissionPreservesInputAndResumedDirtyWork(t *testing.T) {
 	if _, err := input.Add(root, "tele", md.ID, "keep this note"); err != nil {
 		t.Fatal(err)
 	}
-	in := stageTurnInputs{Project: "tele", RunSlug: md.ID, DocID: "code", LockPurpose: "test"}
+	in := stageTurnInputs{Project: "tele", RunSlug: md.ID, DocID: "build", LockPurpose: "test"}
 	sess, _, cancel, err := openStageSession(root, in, io.Discard, io.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestClockAdmissionPreservesInputAndResumedDirtyWork(t *testing.T) {
 	t.Cleanup(func() { readStageQuota = prev })
 	before, _ := git.HEAD(root)
 	started := false
-	code := runStageSession("tele", md.ID, "code", stageSessionOpts{Headless: true, OnAgentStart: func() { started = true }}, io.Discard, io.Discard)
+	code := runStageSession("tele", md.ID, "build", stageSessionOpts{Headless: true, OnAgentStart: func() { started = true }}, io.Discard, io.Discard)
 	after, _ := git.HEAD(root)
 	if code != exitQuotaDeferred || started || before != after {
 		t.Fatalf("code=%d started=%v journal changed=%v", code, started, before != after)

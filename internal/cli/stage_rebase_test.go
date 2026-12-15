@@ -17,7 +17,7 @@ import (
 // the test process doesn't need a real claude on PATH.
 func TestCloseWithAutoResolveLaunchesAgentOnRebaseFailure(t *testing.T) {
 	rfe := &session.RebaseFailureError{
-		Branch:       "session/moe/r1/code",
+		Branch:       "session/moe/r1/build",
 		WorktreePath: "/tmp/sessions/r1",
 		Conflicts:    []string{"projects/moe/runs/r1/scratch.md"},
 		GitOutput:    "CONFLICT (content): Merge conflict in projects/moe/runs/r1/scratch.md",
@@ -74,7 +74,7 @@ func TestCloseWithAutoResolveLaunchesAgentOnRebaseFailure(t *testing.T) {
 // "resolve by hand" message.
 func TestCloseWithAutoResolveRetriesOnceThenSurfacesTypedError(t *testing.T) {
 	rfe := &session.RebaseFailureError{
-		Branch:       "session/moe/r1/code",
+		Branch:       "session/moe/r1/build",
 		WorktreePath: "/tmp/sessions/r1",
 		GitOutput:    "stuck",
 	}
@@ -136,13 +136,13 @@ func TestCloseWithAutoResolvePassesNonRebaseErrorsUnchanged(t *testing.T) {
 // git output, and tells the agent to re-run the rebase itself.
 func TestBuildSessionRebaseResolveKickoffConflictShape(t *testing.T) {
 	rfe := &session.RebaseFailureError{
-		Branch:    "session/moe/r1/code",
+		Branch:    "session/moe/r1/build",
 		Conflicts: []string{"a.txt", "b.txt"},
 		GitOutput: "CONFLICT (content): Merge conflict in a.txt",
 	}
 	got := buildSessionRebaseResolveKickoff(rfe)
 	for _, want := range []string{
-		"session/moe/r1/code",
+		"session/moe/r1/build",
 		"a.txt",
 		"b.txt",
 		"git rebase main",
@@ -164,13 +164,13 @@ func TestBuildSessionRebaseResolveKickoffConflictShape(t *testing.T) {
 // a conflict that doesn't exist yet.
 func TestBuildSessionRebaseResolveKickoffDirtyShape(t *testing.T) {
 	rfe := &session.RebaseFailureError{
-		Branch:    "session/moe/r1/code",
+		Branch:    "session/moe/r1/build",
 		GitOutput: "error: cannot rebase: You have unstaged changes.",
 		Dirty:     true,
 	}
 	got := buildSessionRebaseResolveKickoff(rfe)
 	for _, want := range []string{
-		"session/moe/r1/code",
+		"session/moe/r1/build",
 		"refused to start",
 		"uncommitted or unstaged changes",
 		"git status",

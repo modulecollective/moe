@@ -82,6 +82,10 @@ func loadDatedRunJSON(t *testing.T, root, projectID, base string) run.Metadata {
 func TestSDLCReopenSeedsDesignAndCarriesTrailer(t *testing.T) {
 	const design = "# Fix it\n\nThe write-up.\n"
 	root := seedClosedSDLCRun(t, "tele", "fix-it", design)
+	priorMD := stageMetadata("tele", "fix-it", sdlcWorkflow)
+	writeStampedBuild(t, root, priorMD)
+	gittest.Run(t, root, "add", "--", filepath.Join(run.Dir("tele", "fix-it"), "documents", "build"))
+	gittest.Run(t, root, "commit", "-m", "record prior build canvases")
 	suppressNextStagePrompt(t)
 
 	var out, errb bytes.Buffer
@@ -103,9 +107,10 @@ func TestSDLCReopenSeedsDesignAndCarriesTrailer(t *testing.T) {
 		t.Fatalf("design not carried verbatim: got %q want %q", body, design)
 	}
 
-	// Code canvas explicitly not seeded — reopen carries forward design only.
-	if _, err := os.Stat(filepath.Join(root, run.ContentPath("tele", dated, "code"))); !os.IsNotExist(err) {
-		t.Fatalf("code canvas should not be seeded by reopen, stat err=%v", err)
+	for _, name := range []string{"code.md", "test.md"} {
+		if _, err := os.Stat(filepath.Join(root, run.ContentFilePath("tele", dated, "build", name))); !os.IsNotExist(err) {
+			t.Fatalf("build canvas %s should not be seeded by reopen, stat err=%v", name, err)
+		}
 	}
 
 	// Open commit subject + trailers.
@@ -368,7 +373,7 @@ func TestDashClosedNonSDLCHasNoReopenMarker(t *testing.T) {
 }
 
 // TestSDLCReopenRegisteredInUsage: the sdlc usage listing surfaces
-// reopen alongside new/design/code/push/close so an operator
+// reopen alongside new/design/build/review/push/close so an operator
 // discovering the verb via `moe sdlc` sees it.
 func TestSDLCReopenRegisteredInUsage(t *testing.T) {
 	var out, errb bytes.Buffer

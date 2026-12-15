@@ -59,19 +59,19 @@ func TestCrossProjectSameSlugRowsDontBleed(t *testing.T) {
 		Runs:  runs,
 		Index: idx,
 		NextByRun: map[string]NextDecision{
-			"alpha/shared": {Stage: "code"},
+			"alpha/shared": {Stage: "build"},
 			"beta/shared":  {Stage: "design"},
 		},
 		SessionDocsByRun: map[string][]string{
-			"alpha/shared": {"code"}, // alpha has a live session; beta does not.
+			"alpha/shared": {"build"}, // alpha has a live session; beta does not.
 		},
 	})
 	byKey := make(map[string]Row, len(rows))
 	for _, r := range rows {
 		byKey[r.Project+"/"+r.Run] = r
 	}
-	if got := byKey["alpha/shared"].Note; got != "sdlc:code [running]" {
-		t.Errorf("alpha/shared note = %q, want %q", got, "sdlc:code [running]")
+	if got := byKey["alpha/shared"].Note; got != "sdlc:build [running]" {
+		t.Errorf("alpha/shared note = %q, want %q", got, "sdlc:build [running]")
 	}
 	if got := byKey["beta/shared"].Note; got != "sdlc:design" {
 		t.Errorf("beta/shared note = %q, want %q (must not borrow alpha's stage or marker)", got, "sdlc:design")
@@ -227,7 +227,7 @@ func TestBuildRowsMarksInputHints(t *testing.T) {
 	base := func(in Inputs) Inputs {
 		in.Runs = []*run.Metadata{md}
 		in.Index = &run.JournalIndex{}
-		in.NextByRun = map[string]NextDecision{"alpha/fix-it": {Stage: "code"}}
+		in.NextByRun = map[string]NextDecision{"alpha/fix-it": {Stage: "build"}}
 		return in
 	}
 

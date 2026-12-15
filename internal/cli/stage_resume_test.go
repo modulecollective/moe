@@ -252,7 +252,7 @@ func TestTwoTurnInteractiveResumePreflightsSameCwd(t *testing.T) {
 //
 // The setup models two machines sharing an origin. Machine A commits
 // run state the turn under test never touches — a resumable design
-// session id (S_A) and a marker code session (S_C) — and pushes it.
+// session id (S_A) and a marker build session (S_C) — and pushes it.
 // Machine B then drives one design turn: its entry load misses both
 // (they aren't on B's main yet), AutoPull brings them in, and the fix
 // reloads the pulled struct at the top of BuildSpec. The turn must
@@ -264,7 +264,7 @@ func TestTwoTurnInteractiveResumePreflightsSameCwd(t *testing.T) {
 // commit drops A's entries. Document entries, not md.Agent, carry the
 // preservation signal deliberately — a pulled agent switch would
 // redirect dispatch to an unregistered backend; the whole-struct reload
-// preserves Agent by the same mechanism the code marker proves.
+// preserves Agent by the same mechanism the build marker proves.
 func TestStageTurnPreservesPulledRunState(t *testing.T) {
 	const (
 		sessionA = "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa" // resumable design session minted on machine A
@@ -288,7 +288,7 @@ func TestStageTurnPreservesPulledRunState(t *testing.T) {
 		t.Fatalf("machine A load run: %v", err)
 	}
 	mdA.Documents["design"] = &run.Document{Sessions: map[string]string{"fake-pulled-run-state": sessionA}}
-	mdA.Documents["code"] = &run.Document{Sessions: map[string]string{"fake-pulled-run-state": sessionC}}
+	mdA.Documents["build"] = &run.Document{Sessions: map[string]string{"fake-pulled-run-state": sessionC}}
 	if err := run.Save(machineA, mdA); err != nil {
 		t.Fatalf("machine A save run: %v", err)
 	}
@@ -320,8 +320,8 @@ func TestStageTurnPreservesPulledRunState(t *testing.T) {
 	if got := md.Documents["design"]; got == nil || got.Sessions["fake-pulled-run-state"] != sessionA {
 		t.Errorf("design session after turn = %+v, want %q (pulled id preserved)", got, sessionA)
 	}
-	if got := md.Documents["code"]; got == nil || got.Sessions["fake-pulled-run-state"] != sessionC {
-		t.Errorf("code marker after turn = %+v, want %q (untouched pulled entry preserved)", got, sessionC)
+	if got := md.Documents["build"]; got == nil || got.Sessions["fake-pulled-run-state"] != sessionC {
+		t.Errorf("build marker after turn = %+v, want %q (untouched pulled entry preserved)", got, sessionC)
 	}
 }
 
