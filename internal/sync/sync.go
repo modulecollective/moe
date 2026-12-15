@@ -674,10 +674,12 @@ func PullRebase(root string, stdout, stderr io.Writer) error {
 	})
 }
 
+var pullRebaseArgs = []string{"-c", "advice.skippedCherryPicks=false", "pull", "--rebase", "--autostash", "--no-recurse-submodules"}
+
 // pullOnce runs the pull itself. A variable so call-site tests can put a
 // collision in front of the real pull.
 var pullOnce = func(root string, stdout, stderr io.Writer) error {
-	return git.Stream(root, stdout, stderr, "-c", "advice.skippedCherryPicks=false", "pull", "--rebase", "--autostash", "--no-recurse-submodules")
+	return git.Stream(root, stdout, stderr, pullRebaseArgs...)
 }
 
 // pullOverLocalPush runs pull and runs it exactly once more when it
@@ -723,7 +725,9 @@ func pullOverLocalPush(root string, pull func() error, retrying func(tracking, t
 	if !git.Probe(root, "merge-base", "--is-ancestor", tip, "HEAD") {
 		return err
 	}
-	retrying(strings.TrimPrefix(up.tracking, "refs/remotes/"), tip)
+	if retrying != nil {
+		retrying(strings.TrimPrefix(up.tracking, "refs/remotes/"), tip)
+	}
 	return pull()
 }
 
@@ -740,21 +744,30 @@ func autoPullRebaseState(root string, headless bool) (bool, error) {
 }
 
 func abortStagePullRebase(root string, stderr io.Writer, pullErr error) error {
-	var output bytes.Buffer
-	abortErr := git.Stream(root, &output, &output, "rebase", "--abort")
-	if abortErr == nil {
-		cliout.Printf(stderr, "%s", output.String())
+	output, err := abortPullRebase(context.Background(), root)
+	if err == nil {
+		cliout.Printf(stderr, "%s", output)
 		return fmt.Errorf("stage did not start. The conflicting pull was aborted in %s. The next stage open will retry. Run moe sync to resolve the conflict manually: %w", root, pullErr)
 	}
-	abortErr = fmt.Errorf("abort failed in %s. Run git status there: %w", root, abortErr)
+	return errors.Join(fmt.Errorf("stage did not start because git pull stopped with a rebase conflict: %w", pullErr), err)
+}
+
+// abortPullRebase is only for callers that proved their pull started the rebase.
+func abortPullRebase(ctx context.Context, root string) (string, error) {
+	var output bytes.Buffer
+	err := git.StreamContext(ctx, root, &output, &output, "rebase", "--abort")
+	if err == nil {
+		return output.String(), nil
+	}
+	err = fmt.Errorf("abort failed in %s. Run git status there: %w", root, err)
 	if output.Len() > 0 {
-		abortErr = fmt.Errorf("%w\n%s", abortErr, strings.TrimSpace(output.String()))
+		err = fmt.Errorf("%w\n%s", err, strings.TrimSpace(output.String()))
 	}
 	paused, probeErr := autoPullRebaseState(root, true)
 	if paused {
 		probeErr = RebaseRecoveryError(root)
 	}
-	return errors.Join(fmt.Errorf("stage did not start because git pull stopped with a rebase conflict: %w", pullErr), abortErr, probeErr)
+	return "", errors.Join(err, probeErr)
 }
 
 // Unpushed counts the commits local main holds that its upstream

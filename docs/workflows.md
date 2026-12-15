@@ -557,13 +557,16 @@ moe docket [list]                              # each entry with its state and w
 moe docket add <project>/<slug> [--before <project>/<slug>]
 moe docket rm <project>/<slug>
 moe docket edit                                # the whole file in $EDITOR, applied as one write
-moe docket ride                                # the clock's step, by hand: walk once and ride the pick
+moe docket ride                                # the clock's step, by hand
 ```
 
 `moe docket add` appends a new entry, or with `--before` moves an entry ahead
 of another. Adding an entry already there without `--before` changes nothing
 and makes no commit. Each change writes one journal commit. Saving from the
 web or the editor checks the docket hash seen at open and refuses a stale edit.
+
+`moe docket ride` follows the [heartbeat's journal refresh](#the-heartbeat)
+before walking the docket and riding its pick.
 
 `moe docket edit` opens the docket with undocketed in-progress and pushed
 runs listed in groups of commented-out lines. Remove a `# ` to
@@ -866,9 +869,9 @@ pair of commits in a named repository, with its refs, page and files.
 
 ### The heartbeat
 
-`moe serve --dynamic` arms the heartbeat. Every five minutes it reaps dead
-machine sessions, polls every recorded PR, reconciles finished PRs, checks
-for [automatic merges](#ship-route-and-merges), reads
+`moe serve --dynamic` arms the heartbeat. Every five minutes it refreshes the
+journal, reaps dead machine sessions, polls every recorded PR, reconciles
+finished PRs, checks for [automatic merges](#ship-route-and-merges), reads
 [default-branch CI](#chores-reviews-and-a-red-branch), drops leaving entries
 and walks the docket. When the walk picks an entry or a mechanical chore is
 due, the heartbeat runs one `moe docket ride` and waits for it to finish before
@@ -877,6 +880,25 @@ can start a different run during the ride, subject to ordinary run ownership
 and gates. Stopping serve stops new rides. A ride hosted in Rex can finish
 after serve stops. Ctrl-C in its Rex block cancels it. See
 [The server](reference.md#the-server-moe-serve) for hosting.
+
+Every armed tick refreshes the bureaucracy from the checked-out branch's
+configured upstream, including with an empty docket, paused rides or a ride in
+flight. A typed ride and the child the heartbeat starts each refresh before
+bookkeeping and selection. Git rebases local journal commits onto the fetched
+tip under the journal lock. A branch with no upstream proceeds silently.
+Newly fetched parked runs appear in the Backlog. They can start when they are
+added to the docket and reach its head.
+
+The unattended pull has one minute, including a single retry if serve's
+pusher wins a tracking-ref race. A paused Git operation, tracked changes on a
+tracking branch or a failed refresh holds discovery. The heartbeat records the
+hold on `/serve`, logs the cause, defers cleanup and PR work, and retries on
+the next tick. A ride exits 1 before bookkeeping. When a failed pull starts a
+conflicting rebase, MoE attempts one abort to restore the local work. Run
+`moe sync` to reconcile the conflict manually. Use `git status` to inspect
+tracked changes or a Git operation that needs attention. If the journal
+refresh changes a project's recorded revision and leaves its initialized
+checkout behind, `moe sync` updates that checkout.
 
 `moe serve pause` pauses new docket rides across the bureaucracy until
 `moe serve unpause` clears it; `moe serve status` reports it. The commands work

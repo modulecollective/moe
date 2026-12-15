@@ -18,6 +18,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/session"
+	moesync "github.com/modulecollective/moe/internal/sync"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
@@ -108,11 +109,11 @@ func (g *heartbeatGate) docketWrite(subject string, edit func([]docket.Entry) []
 	})
 }
 
-// Due answers one tick. In order: reap and gc dead machine sessions; poll
-// every project's recorded PRs, reconcile the finished ones and merge the
-// green ones that are docket entries; read default-branch CI for the
-// projects with a docket entry or a run merged in the last day; drop
-// entries that left; then walk the docket. The first decision, keyed
+// Due refreshes the journal before reaping or garbage-collecting dead
+// machine sessions. It then polls every project's recorded PRs, reconciles
+// the finished ones and merges green docketed PRs. It reads default-branch
+// CI for projects with an entry or a run merged in the last day, drops
+// entries that left, and walks the docket. The first decision, keyed
 // serve.DocketSubject, offers the ride when the walk picks an entry (a CI
 // repair first) or a mechanical chore is due; serve holds it while rides
 // are paused or a ride is in flight. One display decision per project with
@@ -122,6 +123,16 @@ func (g *heartbeatGate) docketWrite(subject string, edit func([]docket.Entry) []
 // than failing it. The next one is a few minutes away and re-derives
 // everything.
 func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
+	if err := g.withRepo(repolock.Options{Purpose: "docket-refresh"}, func() error {
+		return moesync.RefreshForDiscovery(g.root)
+	}); err != nil {
+		g.mu.Lock()
+		clear(g.tickPRs)
+		clear(g.greenSeen)
+		g.mu.Unlock()
+		fmt.Fprintf(log, "heartbeat: bureaucracy sync: %v\n", err)
+		return []serve.HeartbeatDecision{{Project: serve.DocketSubject, Held: true, Reason: "bureaucracy sync failed"}}
+	}
 	g.reap(log)
 	g.gc(log)
 

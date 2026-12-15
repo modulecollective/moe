@@ -18,6 +18,7 @@ import (
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
+	moesync "github.com/modulecollective/moe/internal/sync"
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
@@ -33,7 +34,7 @@ func init() {
 	g.Register(&command{Shared: []sharedOperation{docketAddOperation}, Name: "add", Summary: "append or place an entry (add <project>/<slug> [--before <ref>])", Run: runDocketAdd})
 	g.Register(&command{Shared: []sharedOperation{docketRmOperation}, Name: "rm", Summary: "remove an entry (rm <project>/<slug>)", Run: runDocketRm})
 	g.Register(&command{CLIOnly: true, Name: "edit", Summary: "edit the docket in $EDITOR and apply it as one write", Run: runDocketEdit})
-	g.Register(&command{CLIOnly: true, Name: "ride", Summary: "walk the docket once and ride the pick", Run: runDocketRide})
+	g.Register(&command{CLIOnly: true, Name: "ride", Summary: "refresh the journal, walk the docket once and ride the pick", Run: runDocketRide})
 	registerGroup(g)
 }
 
@@ -443,8 +444,9 @@ func runDocketRide(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe docket ride")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Reconciles finished PRs, opens due mechanical chores onto the docket, drops")
-		moePrintln(stderr, "entries that left, then walks the docket once and rides the one pick.")
+		moePrintln(stderr, "Refreshes the bureaucracy from its configured upstream before reconciling PRs,")
+		moePrintln(stderr, "opening due chores, dropping leaving entries and riding the docket's one pick.")
+		moePrintln(stderr, "A failed refresh stops the ride before bookkeeping.")
 	}
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -477,8 +479,8 @@ func emitDocketRun(key string, stderr io.Writer) {
 	}
 }
 
-// docketRide is the clock's one start: the bookkeeping the pulse used to do
-// (reconcile finished PRs, open due mechanical chores), then one walk and
+// docketRide is the clock's one start: refresh the journal, reconcile
+// finished PRs and open due mechanical chores, then one walk and
 // the one pick. Exit codes are the heartbeat's: 0 for a clean ride, a park
 // or nothing to start; exitQuotaDeferred for a quota deferral; anything else
 // is a real failure that cools the clock.
@@ -489,6 +491,12 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 	clockQuota = &docketQuota{root: root}
 	defer func() { clockQuota = prior }()
 
+	if err := repolock.With(root, repolock.Options{Purpose: "docket-refresh"}, func() error {
+		return moesync.RefreshForDiscovery(root)
+	}); err != nil {
+		moePrintf(stderr, "docket: bureaucracy sync: %v\n", err)
+		return 1
+	}
 	docketBookkeeping(root, stdout, stderr)
 	sc, ok := newBoardScan(root)
 	if !ok {
@@ -521,7 +529,7 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 	return rideDocketEntry(root, key, stdout, stderr)
 }
 
-// docketBookkeeping is the ride's first step: finished PRs reconciled for
+// docketBookkeeping runs after refresh: finished PRs reconciled for
 // every project with a recorded pushed PR, and every due mechanical chore
 // opened and appended to the docket.
 func docketBookkeeping(root string, stdout, stderr io.Writer) {

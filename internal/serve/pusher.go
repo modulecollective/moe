@@ -32,11 +32,10 @@ import (
 //     cases remain. An auto-pull's rebase: the pusher either pushes a
 //     tip origin already has (no-op) or one origin has moved past
 //     (non-fast-forward rejection, logged, retried after the rebase
-//     lands). A pull's fetch (sync's first leg or the stage-open
-//     auto-pull): this push's write of refs/remotes/origin/main lands
-//     mid-fetch and the fetch refuses to update it; the pull sees the
-//     ref moved to a commit HEAD contains and retries once
-//     (sync.PullRebase). And `moe sync`'s own push of the same commits:
+//     lands). During a pull for sync, stage open or docket discovery, this
+//     push can move refs/remotes/origin/main mid-fetch. The fetch refuses
+//     to update it, and the pull retries once when the new ref is a commit
+//     HEAD contains. And `moe sync`'s own push of the same commits:
 //     whichever reaches origin second is refused, sees origin now at a
 //     commit local main contains, and retries once
 //     (sync.PushOverLocalRival), so neither side logs a failure.
@@ -66,7 +65,7 @@ var pushBackoffCap = 5 * time.Minute
 // is killed and retried and killed again forever, while too long costs
 // only detection latency on a link that was already dead. Variable
 // rather than const so tests can shorten it.
-var pushTimeout = 60 * time.Second
+var pushTimeout = sync.JournalTransportTimeout
 
 // runPusher is the drain loop. Started by ListenAndServe for the
 // listener's lifetime; returns when ctx is cancelled. An in-flight push
