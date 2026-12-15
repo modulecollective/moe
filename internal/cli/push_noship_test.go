@@ -53,7 +53,7 @@ func (f *pushFixture) writeTestGate(body string) {
 }
 
 // rewindBranchToDefault drops the fixture's feature commit so moe/<run>
-// sits exactly at the default branch — the shape of a run whose code
+// sits exactly at the default branch — the shape of a run whose build
 // stage attached a sandbox and committed nothing to it.
 func (f *pushFixture) rewindBranchToDefault() {
 	f.t.Helper()
@@ -462,9 +462,8 @@ func TestPushNoShipGateRefusesBranchWithCommits(t *testing.T) {
 }
 
 // TestPushWithoutNoShipGateKeepsNothingToPushRefusal pins the accident
-// detector. A branch with no commits and no declaration is the code
-// stage that was meant to produce a diff and didn't — today's loud
-// refusal stays exactly as it was.
+// detector. Push must still refuse when build left no commits and
+// made no ship declaration.
 func TestPushWithoutNoShipGateKeepsNothingToPushRefusal(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

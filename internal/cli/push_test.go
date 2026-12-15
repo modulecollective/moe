@@ -25,7 +25,7 @@ import (
 // pushFixture wires together the moving pieces runPush expects:
 // a registered project pointing at a bare origin, a seeded run in
 // StatusInProgress, a sandbox clone on moe/<run> with one commit
-// ahead of the default branch, and a code/content.md ready to ship.
+// ahead of the default branch, and both build canvases on disk.
 type pushFixture struct {
 	t         *testing.T
 	root      string
@@ -2554,8 +2554,8 @@ func TestChainBackPropagatesStageExitAndChainsForward(t *testing.T) {
 			if capturedOpts.SkipNextStage {
 				t.Fatalf("SkipNextStage: want false (headless suppression rides on opts.Headless), got true")
 			}
-			// Either flavour offers push next, never code's successor
-			// (test): the prompt only fires for interactive recovery, but
+			// Either flavour overrides build's usual successor, review,
+			// with push. The prompt only fires for interactive recovery, but
 			// the override is set unconditionally and is the load-bearing
 			// bit for the interactive case.
 			if capturedOpts.NextStageOverride != "push" {
