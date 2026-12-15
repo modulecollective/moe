@@ -57,12 +57,15 @@ const oneShotPromptDelimiter = "\n---\n\n"
 // turn spent, and the re-drive spends them again from scratch — one-shot
 // carries no session resume. A wedge is idle by construction — no model
 // calls, no tokens — so it costs only wall-clock and one held serve slot.
-// The longest legitimate turn in the transcript record is 59min, so 3h
-// keeps headroom as turns lengthen instead of inviting a later doubling.
-// If a turn ever does cross it, cap idle time since the last stream
-// event rather than doubling again: that targets the wedge directly and
-// has a natural size, where doubling has no end.
-const headlessTurnTimeout = 180 * time.Minute
+// The cap was 3h until 2026-12-15, when it cut a legitimate build turn
+// (lightpool/stalled-io-fixture) that was streaming events throughout a
+// long experiment campaign. The wall-clock cap itself was what was wrong
+// there, so it is now 12h; a wedge holds its slot longer, which the
+// asymmetry above accepts, and the operator can still stop a run by hand.
+// If 12h wedges prove costly, cap idle time since the last stream event
+// instead: that targets the wedge directly and has a natural size, where
+// raising the wall-clock cap has no end.
+const headlessTurnTimeout = 12 * time.Hour
 
 // stageSessionOpts carries the per-stage knobs runStageSession needs
 // beyond the run identifiers. Most stages just set NeedsSandbox and

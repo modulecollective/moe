@@ -90,7 +90,7 @@ type Block struct {
 	// KindBookkeeping (see Consent for the matching duty).
 	Kind    string
 	Session string
-	// TimedOut carries the headless cap that fired (e.g. "3h0m0s") on
+	// TimedOut carries the headless cap that fired (e.g. "12h0m0s") on
 	// the turn commit of a stage killed by headlessTurnTimeout. Set
 	// only on that rare commit; absence means the turn ended some other
 	// way, not that it finished cleanly. The value is the cap rather
