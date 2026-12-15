@@ -24,15 +24,17 @@ func TestDocketRefreshInterruptKeepsRepoLocked(t *testing.T) {
 	if _, err := exec.LookPath("flock"); err != nil {
 		t.Skip("requires flock to track the Git process group")
 	}
-	for _, phase := range []string{"transport", "retry", "checkout", "pull-conflict", "abort"} {
+	for _, phase := range []string{"transport", "retry", "checkout", "clean-checkout", "replay", "pull-conflict", "abort"} {
 		t.Run(phase, func(t *testing.T) {
 			root := spawnFixture(t)
-			seedParkedRun(t, root, "spark")
-			docketRuns(t, root, "moe/spark")
-			writeChoreDefinition(t, root, "moe", "readme-refresh")
-			gittest.Run(t, root, "commit", "--allow-empty", "-m", "work: touch\n\nMoE-Chore-Touched: moe/readme-refresh\n")
+			if phase != "clean-checkout" {
+				seedParkedRun(t, root, "spark")
+				docketRuns(t, root, "moe/spark")
+				writeChoreDefinition(t, root, "moe", "readme-refresh")
+				gittest.Run(t, root, "commit", "--allow-empty", "-m", "work: touch\n\nMoE-Chore-Touched: moe/readme-refresh\n")
+			}
 			wantRuns := gittest.Output(t, root, "ls-tree", "-r", "HEAD", "projects/moe/runs")
-			gittest.WriteAndCommit(t, root, ".gitattributes", "z-last.txt filter=discovery-gate\n", "filter setup")
+			gittest.WriteAndCommit(t, root, ".gitattributes", "z-last.txt filter=discovery-gate\nremote-only.txt filter=discovery-gate\nreplay-only.txt filter=discovery-gate\n", "filter setup")
 			gittest.WriteAndCommit(t, root, "a-first.txt", "base\n", "first file")
 			gittest.WriteAndCommit(t, root, "z-last.txt", "base\n", "filtered file")
 			gittest.WriteAndCommit(t, root, "zz-after.txt", "base\n", "last file")
@@ -78,6 +80,21 @@ func TestDocketRefreshInterruptKeepsRepoLocked(t *testing.T) {
 				}
 			})
 			waitDocketInterruptGate(t, dir)
+			if phase == "clean-checkout" || phase == "checkout" || phase == "replay" {
+				index := strings.TrimSpace(gittest.Output(t, root, "rev-parse", "--path-format=absolute", "--git-path", "index"))
+				if _, err := os.Stat(index + ".lock"); err != nil {
+					t.Fatalf("checkout has no live index lock before interruption: %v", err)
+				}
+				active, err := os.ReadFile(filepath.Join(dir, "active-index"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(active) > 0 {
+					if _, err := os.Stat(string(active) + ".lock"); err != nil {
+						t.Fatalf("Git does not hold its private index lock: %v", err)
+					}
+				}
+			}
 			if phase == "retry" {
 				if attempts, err := os.ReadFile(filepath.Join(dir, "attempts")); err != nil || string(attempts) != "pull\npull\n" {
 					t.Fatalf("did not reach the second pull: %q, %v", attempts, err)
@@ -150,6 +167,12 @@ func TestDocketRefreshInterruptKeepsRepoLocked(t *testing.T) {
 				if phase == "abort" || phase == "pull-conflict" {
 					requireSyncText(t, string(body), "CONFLICT", "aborted the rebase")
 				}
+				if phase == "replay" {
+					requireSyncText(t, string(body), "aborted the rebase")
+					if attempts, err := os.ReadFile(filepath.Join(dir, "abort-attempts")); err != nil || string(attempts) != "abort\n" {
+						t.Fatalf("authorized abort attempts = %q, %v", attempts, err)
+					}
+				}
 				t.Log(strings.TrimSpace(string(body)))
 			case <-time.After(5 * time.Second):
 				t.Fatal("interrupted ride did not exit")
@@ -169,6 +192,48 @@ func TestDocketRefreshInterruptKeepsRepoLocked(t *testing.T) {
 			if got := gittest.HeadSHA(t, root); got != local {
 				t.Fatalf("HEAD changed after lock handoff: %s, want %s", got, local)
 			}
+			if phase == "checkout" {
+				out, err := docketRefreshProcess(t, "ride").CombinedOutput()
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+					t.Fatalf("partial checkout ride = %v, output %q", err, out)
+				}
+				body, _ := os.ReadFile(filepath.Join(dir, "ride.log"))
+				requireSyncText(t, string(body), "tracked changes", "git status")
+				if scratch, err := os.ReadFile(filepath.Join(root, "scratch.txt")); err != nil || string(scratch) != "untracked scratch\n" {
+					t.Fatalf("scratch bytes = %q, %v", scratch, err)
+				}
+				t.Log("partial checkout remains visible and the next ride reports tracked changes")
+			}
+			if phase == "clean-checkout" {
+				before := gittest.HeadSHA(t, root)
+				log, err := docketRefreshProcess(t, "pause").CombinedOutput()
+				if err != nil || !strings.Contains(string(log), "new docket rides paused") {
+					t.Fatalf("moe serve pause after interruption: %v\n%s", err, log)
+				}
+				if pause := gittest.HeadSHA(t, root); pause == before {
+					t.Fatal("moe serve pause did not commit")
+				}
+				gittest.Run(t, root, "config", "--unset", "filter.discovery-gate.smudge")
+				log, err = docketRefreshProcess(t, "ride").CombinedOutput()
+				body, _ := os.ReadFile(filepath.Join(dir, "ride.log"))
+				if err != nil || !strings.Contains(string(body), "the docket is empty") {
+					t.Fatalf("moe docket ride after interruption: %v\n%s\n%s", err, body, log)
+				}
+				if file := gittest.Output(t, root, "show", "HEAD:remote-only.txt"); file != "peer" {
+					t.Fatalf("retried checkout lost the peer file: %q", file)
+				}
+				if override := gittest.Output(t, root, "show", "HEAD:overrides.json"); !strings.Contains(override, `"rides_paused": true`) {
+					t.Fatalf("retry lost the pause: %s", override)
+				}
+				if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
+					t.Fatalf("recovered journal is dirty: %s", status)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "emit")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("retry emitted a run: %v", err)
+				}
+				t.Log("moe serve pause committed; retry applied the peer file, preserved the pause and left the docket empty")
+			}
 		})
 	}
 }
@@ -182,6 +247,7 @@ set -e
 dir="$MOE_DISCOVERY_TEST_DIR"
 exec 9>"$dir/git-group.lock"
 flock -xn 9
+printf '%s' "${GIT_INDEX_FILE-}" >"$dir/active-index"
 : >"$dir/ready"
 for attempt in $(seq 1 500); do
   if [ -f "$dir/release" ]; then
@@ -194,11 +260,18 @@ exit 73
 `)
 	entry := "remote-only.txt"
 	switch phase {
+	case "clean-checkout":
+		gittest.Run(t, root, "config", "filter.discovery-gate.smudge", `"$MOE_DISCOVERY_TEST_DIR/gate" cat`)
 	case "checkout":
+		gittest.WriteFile(t, filepath.Join(root, "scratch.txt"), "untracked scratch\n")
 		entry = "z-last.txt"
 		gittest.WriteAndCommit(t, peer, "a-first.txt", "peer first\n", "first checkout write")
 		gittest.WriteAndCommit(t, peer, "zz-after.txt", "peer last\n", "last checkout write")
 		gittest.Run(t, root, "config", "filter.discovery-gate.smudge", `"$MOE_DISCOVERY_TEST_DIR/gate" cat`)
+	case "replay":
+		gittest.WriteAndCommit(t, root, "replay-only.txt", "local replay\n", "local-only replay")
+		gittest.Run(t, root, "config", "rebase.backend", "merge")
+		gittest.Run(t, root, "config", "filter.discovery-gate.smudge", `if [ "$MOE_DISCOVERY_TEST_OP" = pull ]; then exec "$MOE_DISCOVERY_TEST_DIR/gate" cat; else cat; fi`)
 	case "abort", "pull-conflict":
 		entry = "z-last.txt"
 		gittest.WriteAndCommit(t, root, entry, "local\n", "local conflicting edit")
@@ -239,6 +312,12 @@ case "$MOE_DISCOVERY_TEST_PHASE:$1:$2:${3-}" in
     "$MOE_DISCOVERY_TEST_REAL_GIT" "$@" || {
       exec "$MOE_DISCOVERY_TEST_DIR/gate" false
     } ;;
+  replay:-c:*:pull)
+    export MOE_DISCOVERY_TEST_OP=pull ;;
+  replay:rebase:--abort:)
+    flock -xn "$MOE_DISCOVERY_TEST_DIR/git-group.lock" true
+    test ! -f "$MOE_DISCOVERY_TEST_DIR/continued"
+    echo abort >>"$MOE_DISCOVERY_TEST_DIR/abort-attempts" ;;
   abort:rebase:--abort:)
     exec "$MOE_DISCOVERY_TEST_DIR/gate" "$MOE_DISCOVERY_TEST_REAL_GIT" "$@" ;;
 esac
@@ -296,6 +375,9 @@ func TestDocketRefreshProcess(t *testing.T) {
 		_ = log.Close()
 		os.Exit(code)
 	}
+	if mode == "pause" {
+		os.Exit(Run([]string{"serve", "pause"}, os.Stdout, os.Stderr))
+	}
 	budget := 8 * time.Second
 	if mode == "contender" {
 		budget = 300 * time.Millisecond
@@ -324,7 +406,22 @@ func TestDocketRefreshProcess(t *testing.T) {
 		} else if status := gittest.Output(t, root, "status", "--porcelain"); status != "" {
 			t.Fatalf("handoff checkout = %q", status)
 		}
-		fmt.Println("second process acquired repolock after Git stopped and verified HEAD, tracking ref and checkout")
+		index := strings.TrimSpace(gittest.Output(t, root, "rev-parse", "--path-format=absolute", "--git-path", "index"))
+		if _, err := os.Lstat(index + ".lock"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("index lock remained at repolock handoff: %v", err)
+		}
+		if phase == "replay" {
+			file, err := os.ReadFile(filepath.Join(root, "replay-only.txt"))
+			if err != nil || string(file) != "local replay\n" {
+				t.Fatalf("abort did not restore the local bytes: %q, %v", file, err)
+			}
+		}
+		if phase == "clean-checkout" || phase == "replay" {
+			if err := git.Run(root, "update-index", "--refresh"); err != nil {
+				t.Fatalf("clean checkout could not write its index: %v", err)
+			}
+		}
+		fmt.Println("second process acquired repolock after Git stopped and verified HEAD, tracking ref, checkout and index lock")
 		return nil
 	})
 	if err != nil {

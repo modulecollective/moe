@@ -263,23 +263,41 @@ func Stream(dir string, stdout, stderr io.Writer, args ...string) error {
 // process group has exited (see runHeadless). A background context retains
 // Stream's foreground terminal and stdin.
 func StreamContext(ctx context.Context, dir string, stdout, stderr io.Writer, args ...string) error {
+	return streamContext(ctx, dir, stdout, stderr, args, "")
+}
+
+func streamContext(ctx context.Context, dir string, stdout, stderr io.Writer, args []string, privateIndex string) error {
 	if err := refuseCommitWhilePaused(dir, args); err != nil {
 		return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	start := time.Now()
-	cmd := gitCommand(ctx, dir, args, ctx.Done() != nil)
-	if ctx.Done() == nil {
+	headless := ctx.Done() != nil
+	var env []string
+	if privateIndex != "" {
+		env = []string{"GIT_INDEX_FILE=" + privateIndex}
+	}
+	cmd := gitCommand(ctx, dir, args, headless, env...)
+	if !headless {
 		cmd.Stdin = os.Stdin
 	}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	err := runGit(ctx, cmd, ctx.Done() != nil)
+	var err error
+	if headless {
+		err = runHeadless(ctx, cmd, privateIndex != "")
+	} else {
+		err = cmd.Run()
+	}
 	if Hook != nil {
 		Hook(dir, args, time.Since(start), err)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			err = contextError(ctx, start)
+			if privateIndex != "" {
+				err = errors.Join(contextError(ctx, start), err)
+			} else {
+				err = contextError(ctx, start)
+			}
 		}
 		return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
@@ -309,7 +327,7 @@ func gitCommand(ctx context.Context, dir string, args []string, headless bool, e
 // so a caller that unlocks after Git returns never races a dying helper.
 func runGit(ctx context.Context, cmd *exec.Cmd, headless bool) error {
 	if headless {
-		return runHeadless(ctx, cmd)
+		return runHeadless(ctx, cmd, false)
 	}
 	return cmd.Run()
 }
@@ -643,17 +661,18 @@ func Status(dir string, paths ...string) ([]StatusEntry, error) {
 // TrackedStatus reports changes to the tracked index and working tree,
 // including modified submodules and changed gitlinks. Scratch files in
 // submodules would otherwise appear as modifications to the gitlink.
+// Suppress optional index writes during this preflight.
 func TrackedStatus(dir string) ([]StatusEntry, error) {
-	return status(dir, []string{"--untracked-files=no", "--ignore-submodules=untracked"}, nil)
+	return status(dir, []string{"--untracked-files=no", "--ignore-submodules=untracked"}, nil, "GIT_OPTIONAL_LOCKS=0")
 }
 
-func status(dir string, options, paths []string) ([]StatusEntry, error) {
+func status(dir string, options, paths []string, env ...string) ([]StatusEntry, error) {
 	args := append([]string{"status", "--porcelain=v1", "-z"}, options...)
 	if len(paths) > 0 {
 		args = append(args, "--")
 		args = append(args, paths...)
 	}
-	stdout, stderr, err := execGit(context.Background(), dir, args, false, readRetryCap)
+	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, false, readRetryCap, 0, nil, env...)
 	if err != nil {
 		if _, ok := errors.AsType[*exec.ExitError](err); ok {
 			return nil, fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stderr)))

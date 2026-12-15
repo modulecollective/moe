@@ -895,13 +895,17 @@ tracking branch or a failed refresh holds discovery. The heartbeat records the
 hold on `/serve`, logs the cause, defers cleanup and PR work, and retries on
 the next tick. A ride exits 1 before bookkeeping on failure. Ctrl-C, SIGTERM
 or a terminal hangup during the ride's refresh cancels its pull and exits 130
-before bookkeeping. When a failed or canceled pull starts a rebase, MoE
-attempts one bounded abort to restore the local work. Git and any abort
-settle before the lock passes to another writer. Run `moe sync` to reconcile
-the conflict manually. Use `git status` to inspect tracked changes or a Git
-operation that needs attention. If the journal refresh changes a project's
-recorded revision and leaves its initialized checkout behind, `moe sync`
-updates that checkout.
+before bookkeeping. When a failed or canceled pull starts a rebase and its
+index can be settled, MoE attempts one abort with its own one-minute budget.
+On Linux, each attempt writes a private index under the worktree's index
+lock. MoE settles Git and publishes any complete index changes before
+releasing the lock. If the canceled checkout stayed clean, another writer can
+commit and the next refresh can retry. Use `git status` to inspect partial
+checkout changes or a paused Git operation, then use `moe sync` to reconcile
+as needed. If MoE reports an unsettled index, it identifies the paths to
+inspect after checking that the Git processes have stopped. If the journal
+refresh changes a project's recorded revision and leaves its initialized
+checkout behind, `moe sync` updates that checkout.
 
 `moe serve pause` pauses new docket rides across the bureaucracy until
 `moe serve unpause` clears it; `moe serve status` reports it. The commands work

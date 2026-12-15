@@ -712,7 +712,7 @@ var pullOnce = func(root string, stdout, stderr io.Writer) error {
 func pullOverLocalPush(root string, pull func() error, retrying func(tracking, tip string)) error {
 	up, tracked := readUpstream(root)
 	err := pull()
-	if err == nil || !tracked {
+	if err == nil || !tracked || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || git.IsIndexSettlementError(err) {
 		return err
 	}
 	if paused, probeErr := git.RebaseInProgress(root); paused || probeErr != nil {
@@ -744,7 +744,7 @@ func autoPullRebaseState(root string, headless bool) (bool, error) {
 }
 
 func abortStagePullRebase(root string, stderr io.Writer, pullErr error) error {
-	output, err := abortPullRebase(context.Background(), root)
+	output, err := abortPullRebase(context.Background(), root, git.StreamContext)
 	if err == nil {
 		cliout.Printf(stderr, "%s", output)
 		return fmt.Errorf("stage did not start. The conflicting pull was aborted in %s. The next stage open will retry. Run moe sync to resolve the conflict manually: %w", root, pullErr)
@@ -753,15 +753,18 @@ func abortStagePullRebase(root string, stderr io.Writer, pullErr error) error {
 }
 
 // abortPullRebase is only for callers that proved their pull started the rebase.
-func abortPullRebase(ctx context.Context, root string) (string, error) {
+func abortPullRebase(ctx context.Context, root string, stream func(context.Context, string, io.Writer, io.Writer, ...string) error) (string, error) {
 	var output bytes.Buffer
-	err := git.StreamContext(ctx, root, &output, &output, "rebase", "--abort")
+	err := stream(ctx, root, &output, &output, "rebase", "--abort")
 	if err == nil {
 		return output.String(), nil
 	}
 	err = fmt.Errorf("abort failed in %s. Run git status there: %w", root, err)
 	if output.Len() > 0 {
 		err = fmt.Errorf("%w\n%s", err, strings.TrimSpace(output.String()))
+	}
+	if git.IsIndexSettlementError(err) {
+		return "", err
 	}
 	paused, probeErr := autoPullRebaseState(root, true)
 	if paused {

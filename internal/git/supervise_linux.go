@@ -30,10 +30,11 @@ func init() {
 // transferConfig is the Git invocation the owner prepared. Env is the
 // complete child environment, so credential variables never reach argv.
 type transferConfig struct {
-	Path string   `json:"path"`
-	Args []string `json:"args"`
-	Dir  string   `json:"dir"`
-	Env  []string `json:"env"`
+	Path        string   `json:"path"`
+	Args        []string `json:"args"`
+	Dir         string   `json:"dir"`
+	Env         []string `json:"env"`
+	SettleGroup bool     `json:"settle_group,omitempty"`
 }
 
 // transferResult tells the owner whether the supervisor's exit status is
@@ -43,18 +44,25 @@ type transferResult struct {
 	Error   string `json:"error,omitempty"`
 }
 
+// headlessUnsettledError means the owner has no proof that the Git group
+// stopped. A start failure before Git could run is an ordinary error.
+type headlessUnsettledError struct{ error }
+
+func (e *headlessUnsettledError) Unwrap() error { return e.error }
+
 // runHeadless runs a prepared headless Git command under a private child
 // subreaper. Completion includes exit of Git's whole process group once
 // cancellation has signalled it: a helper still exiting from the group kill
 // (a hook holding a flock, say) is reaped before this returns, so a caller
 // that releases a lock after Git returns cannot hand the clone to a new
 // owner while the helper still holds its locks. Only cmd's description is
-// used: path, argv, directory, environment and stdio.
+// used: path, argv, directory, environment and stdio. Index isolation
+// also settles the group on ordinary exit before publishing the index.
 //
 // The supervisor runs in its own session, so neither the caller's terminal
 // nor Git's group kill reaches it. Escaped helpers (a daemon that left the
 // group) are not awaited; WaitDelay still bounds a pipe one of them holds.
-func runHeadless(ctx context.Context, cmd *exec.Cmd) error {
+func runHeadless(ctx context.Context, cmd *exec.Cmd, settleGroup bool) error {
 	if cmd.Err != nil {
 		return cmd.Err
 	}
@@ -94,7 +102,7 @@ func runHeadless(ctx context.Context, cmd *exec.Cmd) error {
 	controlR.Close()
 	resultW.Close()
 
-	config := transferConfig{Path: cmd.Path, Args: cmd.Args, Dir: cmd.Dir, Env: cmd.Environ()}
+	config := transferConfig{Path: cmd.Path, Args: cmd.Args, Dir: cmd.Dir, Env: cmd.Environ(), SettleGroup: settleGroup}
 	configErr := json.NewEncoder(configW).Encode(config)
 	configW.Close()
 	var cancelled sync.WaitGroup
@@ -116,13 +124,17 @@ func runHeadless(ctx context.Context, cmd *exec.Cmd) error {
 
 	var result transferResult
 	if err := json.Unmarshal(raw, &result); err != nil {
-		return fmt.Errorf("git supervisor ended without a result: %w", errors.Join(configErr, waitErr))
+		return &headlessUnsettledError{fmt.Errorf("git supervisor ended without a result: %w", errors.Join(err, configErr, waitErr))}
 	}
 	if result.Error != "" {
-		return errors.New(result.Error)
+		err := errors.New(result.Error)
+		if result.Started {
+			return &headlessUnsettledError{err}
+		}
+		return err
 	}
 	if !result.Started {
-		return errors.New("git supervisor did not start git")
+		return &headlessUnsettledError{errors.New("git supervisor reported no command outcome")}
 	}
 	// The supervisor mirrors Git's wait status, so waitErr is Git's.
 	return waitErr
@@ -141,8 +153,9 @@ func superviseTransfer() int {
 		_ = json.NewEncoder(result).Encode(r)
 		result.Close()
 	}
+	var started bool
 	fail := func(format string, args ...any) int {
-		report(transferResult{Error: fmt.Sprintf("git supervisor: "+format, args...)})
+		report(transferResult{Started: started, Error: fmt.Sprintf("git supervisor: "+format, args...)})
 		return 1
 	}
 	var cfg transferConfig
@@ -165,7 +178,7 @@ func superviseTransfer() int {
 	// Before launch a cancel prevents Git from starting; after the leader is
 	// reaped its PGID may be recycled, so a cancel no longer signals it.
 	var mu sync.Mutex
-	var cancelled, started, reaped bool
+	var cancelled, reaped bool
 	pgid := 0
 	go func() {
 		var b [1]byte
@@ -207,7 +220,11 @@ func superviseTransfer() int {
 	}
 	mu.Lock()
 	reaped = true
-	groupKilled := cancelled
+	groupKilled := cancelled || cfg.SettleGroup
+	var groupErr error
+	if cfg.SettleGroup {
+		groupErr = syscall.Kill(-pgid, syscall.SIGKILL)
+	}
 	mu.Unlock()
 	var status syscall.WaitStatus
 	for {
@@ -219,6 +236,9 @@ func superviseTransfer() int {
 			return fail("reap git: %v", err)
 		}
 		break
+	}
+	if groupErr != nil && !errors.Is(groupErr, syscall.ESRCH) {
+		return fail("stop git process group: %v", groupErr)
 	}
 	if groupKilled {
 		// The group kill reached every member. Each one still exiting was

@@ -50,12 +50,12 @@ func refreshForDiscovery(ctx context.Context, root string, timeout time.Duration
 	defer cancel()
 	var output bytes.Buffer
 	pullErr := pullOverLocalPush(root, func() error {
-		return git.StreamContext(transport, root, &output, &output, pullRebaseArgs...)
+		return git.StreamWithIsolatedIndex(transport, root, &output, &output, pullRebaseArgs...)
 	}, nil)
 	if pullErr != nil && output.Len() > 0 {
 		pullErr = fmt.Errorf("%w\n%s", pullErr, strings.TrimSpace(output.String()))
 	}
-	return finishDiscoveryPull(root, pullErr)
+	return finishDiscoveryPull(root, pullErr, timeout)
 }
 
 // A missing tracking ref is repairable by fetch. Only absent configuration
@@ -79,7 +79,10 @@ func discoveryUpstreamConfigured(root string) (bool, error) {
 	return true, nil
 }
 
-func finishDiscoveryPull(root string, pullErr error) error {
+func finishDiscoveryPull(root string, pullErr error, timeout time.Duration) error {
+	if git.IsIndexSettlementError(pullErr) {
+		return pullErr
+	}
 	paused, err := git.PausedOperation(root)
 	if err != nil {
 		return errors.Join(pullErr, fmt.Errorf("inspect Git operation state after pull in %s. Run git status: %w", root, err))
@@ -91,9 +94,9 @@ func finishDiscoveryPull(root string, pullErr error) error {
 		}
 		// An interrupted or timed-out pull may have left a rebase. Finish
 		// its one authorized abort under the lock with a fresh deadline.
-		ctx, cancel := context.WithTimeout(context.Background(), JournalTransportTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		_, err = abortPullRebase(ctx, root)
+		_, err = abortPullRebase(ctx, root, git.StreamWithIsolatedIndex)
 		if err != nil {
 			return errors.Join(pullErr, err)
 		}
@@ -103,7 +106,7 @@ func finishDiscoveryPull(root string, pullErr error) error {
 		return errors.Join(pullErr, fmt.Errorf("%s after pull in %s. Run git status and %s: %w", paused.Summary(), root, paused.Recovery(), paused))
 	}
 	if pullErr != nil {
-		return pullErr
+		return fmt.Errorf("journal pull failed in %s. Run git status before retrying: %w", root, pullErr)
 	}
 	unmerged, err := git.Output(root, "ls-files", "--unmerged")
 	if err != nil {
