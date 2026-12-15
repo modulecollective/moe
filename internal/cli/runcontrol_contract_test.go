@@ -490,7 +490,7 @@ func TestFinishFailedReceiptCannotReplay(t *testing.T) {
 			}
 			var errs bytes.Buffer
 			if code := dispatchCascade("!!", "design", root, md, io.Discard, &errs); code != 1 {
-				t.Fatalf("want code's failure, got %d", code)
+				t.Fatalf("want build's failure, got %d", code)
 			}
 			if r, _ := controlRecord(t, root).Find("failure-receipt"); r.State != runcontrol.StateAccepted {
 				t.Fatalf("fixture: the hook should have refused the receipt: %+v", r)

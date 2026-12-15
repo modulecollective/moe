@@ -58,7 +58,7 @@ func owedFinishFixture(t *testing.T) (string, *run.Metadata, *[]openSdlcStageInv
 	}
 	t.Cleanup(func() { openSdlcStage = inner })
 	if code := dispatchCascade("!!", "design", root, md, io.Discard, io.Discard); code != 1 {
-		t.Fatalf("fixture: want code's failure, got %d", code)
+		t.Fatalf("fixture: want build's failure, got %d", code)
 	}
 	if r, _ := controlRecord(t, root).Find("owed"); r.State != runcontrol.StateAccepted {
 		t.Fatalf("fixture: the hook should have refused the receipt: %+v", r)

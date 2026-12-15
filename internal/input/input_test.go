@@ -542,7 +542,7 @@ func TestMarkDeliveredKeepsANoteAddedMidWindow(t *testing.T) {
 		t.Fatalf("notes = %+v, want the mid-window note kept", f.Notes)
 	}
 	if f.Notes[0].DeliveredTo != "build" {
-		t.Fatalf("#1 DeliveredTo = %q, want code", f.Notes[0].DeliveredTo)
+		t.Fatalf("#1 DeliveredTo = %q, want build", f.Notes[0].DeliveredTo)
 	}
 	if !f.Notes[1].Pending() || f.Notes[1].Text != "and the ARM build is red" {
 		t.Fatalf("#2 = %+v, want it still pending", f.Notes[1])
