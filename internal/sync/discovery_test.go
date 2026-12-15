@@ -86,7 +86,16 @@ func useDiscoveryGitShim(t *testing.T, script string) {
 	agenttest.FakeOnPath(t, "git", "#!/bin/sh\n"+script+"\nexec \"$DISCOVERY_REAL_GIT\" \"$@\"\n")
 }
 
+// The Linux Git supervisor re-execs the test binary. Race instrumentation's
+// default exit delay is test-runner overhead and would consume short Git
+// deadlines before the transport or checkout reaches its gate.
+func disableDiscoveryChildRaceExitDelay(t *testing.T) {
+	t.Helper()
+	t.Setenv("GORACE", strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0"))
+}
+
 func TestDiscoveryPullAbortsOnlyItsOwnRebase(t *testing.T) {
+	disableDiscoveryChildRaceExitDelay(t)
 	for _, mode := range []string{"conflict", "pre-existing", "probe-before", "upstream-probe", "probe-after", "abort-fails", "success-with-pause", "deadline-after-conflict"} {
 		t.Run(mode, func(t *testing.T) {
 			root, origin := pushMainFixture(t)
@@ -259,6 +268,7 @@ fi`)
 }
 
 func TestDiscoveryPullDeadlineReleasesLocks(t *testing.T) {
+	disableDiscoveryChildRaceExitDelay(t)
 	if _, err := exec.LookPath("flock"); err != nil {
 		t.Skip("transport probe requires flock")
 	}

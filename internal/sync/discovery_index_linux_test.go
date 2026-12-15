@@ -33,6 +33,7 @@ func requireDiscoveryIndexReleased(t *testing.T, index string) {
 }
 
 func TestDiscoveryIndexDeadlines(t *testing.T) {
+	disableDiscoveryChildRaceExitDelay(t)
 	if _, err := exec.LookPath("flock"); err != nil {
 		t.Skip("requires flock to check reaping at handoff")
 	}
