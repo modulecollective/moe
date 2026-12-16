@@ -97,7 +97,7 @@ func recoverClone(h *runowner.Handle, input *bufio.Reader, stdout, stderr io.Wri
 		}
 		moePrintf(stdout, "Retained evidence: %s\n", r.Receipt())
 	} else {
-		moePrintln(stdout, "Legacy clone: no enrollment. Cached resources will be adopted only with a valid owner and teardown contract.")
+		moePrintln(stdout, "Legacy clone: no enrollment. Cached resources will be adopted only with a valid owner.")
 	}
 	confirm := func(message, exact string) error {
 		moePrintf(stdout, "%s\nType %q to continue: ", message, exact)

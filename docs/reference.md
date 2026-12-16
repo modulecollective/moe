@@ -607,14 +607,17 @@ bureaucracy:
   in this directory refreshes its cache before its next stage or real push;
   unrelated hook edits leave the run's cache warm.
 - `dev-env-teardown.d/*` defines disposal of its own resources and rolls back
-  failed setup using collected exports. Hooks must tolerate absent or partially
-  cleaned resources and exit zero only when cleanup is complete. Per-run cleanup
-  uses the paths recorded when the cache was created. It runs those hooks in
-  lexical order from the original worktree, with saved addresses, a five-minute
-  total deadline and bounded output and descendant draining. A new hook first
-  participates in cleanup for a cache created with that hook. Terminal
-  preservation holds prevent teardown. Named workspace caches stay warm until
-  explicit refresh or removal.
+  failed setup using collected exports. The directory is optional: a project
+  whose setup leaves nothing outside the sandbox needs no teardown hooks, and a
+  per-run environment set up without them is cleaned up without running
+  anything. Hooks must tolerate absent or partially cleaned resources and exit
+  zero only when cleanup is complete. Per-run cleanup uses the paths recorded
+  when the cache was created. It runs those hooks in lexical order from the
+  original worktree, with saved addresses, a five-minute total deadline and
+  bounded output and descendant draining. A new hook first participates in
+  cleanup for a cache created with that hook. Terminal preservation holds
+  prevent teardown. Named workspace caches stay warm until explicit refresh or
+  removal.
 - `pre-push.d/*` is an invocation-time ship gate; a failing script halts the
   push path and opens a recovery build session.
 - `session-cleanup.d/*` makes a leftover session directory removable when

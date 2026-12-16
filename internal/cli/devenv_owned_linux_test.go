@@ -350,7 +350,7 @@ func TestOwnedDevEnvFailedTeardownBlocksSetupAndRetriesSavedSnapshot(t *testing.
 	}
 }
 
-func TestOwnedDevEnvChangedHookAndMissingContractRefuse(t *testing.T) {
+func TestOwnedDevEnvChangedHookRefusesAndRemovedTeardownSetsUp(t *testing.T) {
 	h, md, parent := ownedEnvFixture(t)
 	if _, _, err := devEnvSetupOwned(h, md, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
@@ -372,7 +372,77 @@ func TestOwnedDevEnvChangedHookAndMissingContractRefuse(t *testing.T) {
 	if err := os.Remove(script); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := devEnvSetupOwned(h, md, io.Discard, io.Discard); err == nil {
-		t.Fatal("setup without teardown contract allocated")
+	// With the teardown hook gone, a fresh setup records an empty teardown
+	// inventory rather than refusing.
+	if _, fresh, err := devEnvSetupOwned(h, md, io.Discard, io.Discard); err != nil || !fresh {
+		t.Fatalf("setup after teardown hook removal: fresh=%v err=%v", fresh, err)
+	}
+}
+
+func TestOwnedDevEnvWithoutTeardownHooks(t *testing.T) {
+	h, md, parent := ownedEnvFixture(t)
+	teardownDir := filepath.Join(h.Root, "projects", md.Project, "hooks", devEnvTeardownDirRel)
+	if err := os.RemoveAll(teardownDir); err != nil {
+		t.Fatal(err)
+	}
+	cachePath := filepath.Join(sandbox.Path(h.Root, md.Project, md.ID), devEnvCacheRel)
+	tracePath := filepath.Join(parent, "cleanup")
+	env, fresh, err := devEnvSetupOwned(h, md, io.Discard, io.Discard)
+	if err != nil || !fresh || !strings.HasPrefix(env["OWNED_ROOT"], parent+"/owned.") {
+		t.Fatalf("setup: fresh=%v err=%v env=%v", fresh, err, env)
+	}
+	first := env["OWNED_ROOT"]
+	if _, fresh, err := devEnvSetupOwned(h, md, io.Discard, io.Discard); err != nil || fresh {
+		t.Fatalf("cache hit: fresh=%v err=%v", fresh, err)
+	}
+
+	// Refresh: a vanished managed directory re-runs setup through the
+	// teardown-less refresh cleanup.
+	if err := os.Remove(first); err != nil {
+		t.Fatal(err)
+	}
+	env, fresh, err = devEnvSetupOwned(h, md, io.Discard, io.Discard)
+	if err != nil || !fresh || env["OWNED_ROOT"] == first {
+		t.Fatalf("refresh: fresh=%v err=%v", fresh, err)
+	}
+
+	// Terminal cleanup completes with nothing to run.
+	r, err := ownedRunRegistry(h, md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	plan, err := r.PlanCleanup(h, "terminal", nil, false)
+	if err != nil || plan.Resources == nil || len(plan.Resources.Teardown) != 0 {
+		t.Fatalf("terminal plan: %+v %v", plan.Resources, err)
+	}
+	if err := devEnvTeardownOwned(t.Context(), h, md, "terminal", false, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	assertOwnedCleanupReceipt(t, plan, nil)
+	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
+		t.Fatalf("cache survived cleanup: %v", err)
+	}
+	if err := r.ValidateEnvironment(h); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(tracePath); !os.IsNotExist(err) {
+		t.Fatalf("cleanup ran a hook: %v", err)
+	}
+	if _, fresh, err := devEnvSetupOwned(h, md, io.Discard, io.Discard); err != nil || !fresh {
+		t.Fatalf("setup after cleanup: fresh=%v err=%v", fresh, err)
+	}
+
+	// A teardown hook added after setup does not join that snapshot's cleanup.
+	marker := filepath.Join(parent, "late")
+	writeHookScript(t, h.Root, md.Project, "dev-env-teardown", "10-late.sh", "#!/bin/sh\ntouch "+marker+"\n")
+	if err := devEnvTeardownOwned(t.Context(), h, md, "terminal", false, io.Discard, io.Discard); err != nil {
+		t.Fatalf("cleanup after a late hook addition: %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("late hook ran for a snapshot that predates it: %v", err)
+	}
+	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
+		t.Fatalf("cache survived cleanup: %v", err)
 	}
 }

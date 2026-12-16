@@ -55,9 +55,6 @@ func (r *Registry) BeginSetup(h *runowner.Handle, cache []byte, setup, teardown 
 	} else if exists {
 		return intent, errors.New("setup cannot overwrite a cached environment")
 	}
-	if len(setup) > 0 && len(teardown) == 0 {
-		return intent, errors.New("setup lacks a teardown contract")
-	}
 	intent = SetupIntent{Version: protocolVersion, Generation: r.Identity.Generation, Setup: setup, Teardown: teardown, Cache: bytes.Clone(cache), Digest: digest(cache)}
 	if len(cache) > cacheLimit {
 		return intent, errors.New("setup cache size limit exceeded")

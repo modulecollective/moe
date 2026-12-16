@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
 )
 
@@ -283,7 +284,7 @@ exit 0
 }
 
 func TestCleanupPreflightRefusals(t *testing.T) {
-	for _, kind := range []string{"missing-hook", "changed-hook", "missing-cache", "changed-cache", "wrong-owner", "missing-contract", "nonempty-free", "unsafe-script", "pending-ownership"} {
+	for _, kind := range []string{"missing-hook", "changed-hook", "missing-cache", "changed-cache", "wrong-owner", "nonempty-free", "unsafe-script", "pending-ownership"} {
 		t.Run(kind, func(t *testing.T) {
 			f := ownedResourceFixture(t, "")
 			current := f.scripts
@@ -299,15 +300,12 @@ func TestCleanupPreflightRefusals(t *testing.T) {
 				}
 			case "changed-cache":
 				put(t, filepath.Join(f.r.Identity.Path, ".moe", cacheName), "different")
-			case "wrong-owner", "missing-contract", "nonempty-free", "unsafe-script":
+			case "wrong-owner", "nonempty-free", "unsafe-script":
 				cache := f.cache
 				teardown := f.scripts
 				free := false
 				if kind == "wrong-owner" {
 					cache = bytes.Replace(cache, []byte("p/r"), []byte("p/other"), 1)
-				}
-				if kind == "missing-contract" {
-					teardown = nil
 				}
 				if kind == "nonempty-free" {
 					free = true
@@ -395,5 +393,85 @@ func TestResourceFreeCacheAndUnownedCache(t *testing.T) {
 	}
 	if _, exists, err := r.CacheBytes(h); err != nil || exists {
 		t.Fatal("free cache not cleared")
+	}
+}
+
+// pastDeadline passes ExecuteCleanup's entry check but carries a deadline that
+// has already passed, so the supervisor branch cannot start its child.
+type pastDeadline struct{ context.Context }
+
+func (pastDeadline) Deadline() (time.Time, bool) { return time.Now().Add(-time.Second), true }
+
+func TestSetupWithoutTeardownHooksCleansUpDirectly(t *testing.T) {
+	h, path := registryFixture(t)
+	r, err := Enroll(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	rel := filepath.Join("projects", "p", "hooks", "dev-env.d", "10-setup.sh")
+	put(t, filepath.Join(h.Root, rel), "#!/bin/sh\nprintf 'OWNED=/nowhere\\n'\n")
+	if err := os.Chmod(filepath.Join(h.Root, rel), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setup, err := ScriptIdentities(h.Root, []string{rel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := []byte("# moe-dev-env-v1 p/r none\nOWNED=/nowhere\n")
+	intent, err := r.BeginSetup(h, cache, setup, nil)
+	if err != nil {
+		t.Fatalf("setup without teardown hooks refused: %v", err)
+	}
+	put(t, filepath.Join(path, ".moe", cacheName), string(cache))
+	snapshot, err := r.RecordResources(h, cache, setup, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CompleteSetup(h, intent, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ValidateEnvironment(h); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := r.PlanCleanup(h, "terminal", nil, false)
+	if err != nil || plan.Resources == nil || plan.Resources.ResourceFree || len(plan.Resources.Teardown) != 0 {
+		t.Fatalf("plan: %+v %v", plan.Resources, err)
+	}
+	ctx := pastDeadline{context.Background()}
+	if err := r.ExecuteCleanup(ctx, h, plan, nil, io.Discard, io.Discard); err != nil {
+		t.Fatalf("cleanup without teardown hooks: %v", err)
+	}
+	if _, exists, err := r.CacheBytes(h); err != nil || exists {
+		t.Fatalf("cache not cleared: exists=%v err=%v", exists, err)
+	}
+	done, err := r.PlanCleanup(h, "terminal", nil, false)
+	if err != nil || !done.CacheCleared || done.CompletedAttempt == "" {
+		t.Fatalf("completed plan: %+v %v", done, err)
+	}
+	attempt, err := os.ReadFile(filepath.Join(done.Receipt, "attempts", done.CompletedAttempt, "teardown-complete.json"))
+	if err != nil || !bytes.Contains(attempt, []byte(`"exit_code":0`)) {
+		t.Fatalf("completion receipt: %s %v", attempt, err)
+	}
+	if err := r.checkRemovalTeardown(done); err != nil {
+		t.Fatalf("removal authority: %v", err)
+	}
+	d, err := r.BeginDisposal(h, terminalTestBasis(run.StatusClosed), done)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AuthorizeRemoval(h, d, done); err != nil {
+		t.Fatalf("removal refused: %v", err)
+	}
+
+	// Negative control: the same context stops a snapshot that recorded a
+	// teardown hook before the hook runs, so success above was the direct
+	// branch, not a supervisor with nothing to do.
+	f := ownedResourceFixture(t, "")
+	if err := f.r.ExecuteCleanup(ctx, f.h, f.plan(t, false), f.env, io.Discard, io.Discard); err == nil {
+		t.Fatal("supervisor launched under an expired deadline")
+	}
+	if f.count(t) != 0 {
+		t.Fatal("teardown hook ran under an expired deadline")
 	}
 }

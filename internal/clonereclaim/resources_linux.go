@@ -332,9 +332,6 @@ func (r *Registry) validateResources(s resources) error {
 	if s.ResourceFree && (len(s.Setup) != 0 || len(bytes.TrimSpace(s.Cache[len(first)+1:])) != 0) {
 		return errors.New("nonempty environment lacks a disposal contract")
 	}
-	if !s.ResourceFree && len(s.Teardown) == 0 {
-		return errors.New("resource ownership has no teardown contract")
-	}
 	for _, group := range []struct {
 		scripts []Script
 		event   string

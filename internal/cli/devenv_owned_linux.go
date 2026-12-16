@@ -54,9 +54,6 @@ func devEnvSetupOwned(h *runowner.Handle, md *run.Metadata, stdout, stderr io.Wr
 	if err != nil {
 		return nil, false, err
 	}
-	if len(setup) > 0 && len(teardown) == 0 {
-		return nil, false, errors.New("dev-env setup requires an executable teardown contract")
-	}
 	workTree := sandbox.Path(h.Root, md.Project, md.ID)
 	var intent clonereclaim.SetupIntent
 	var original []byte

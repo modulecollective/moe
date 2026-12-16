@@ -75,7 +75,10 @@ func (r *Registry) ExecuteCleanup(ctx context.Context, h *runowner.Handle, plan 
 		}
 		err = cleanupAttemptError(attempt, intent, err)
 	}()
-	if plan.Resources.ResourceFree {
+	// Nothing to launch: the snapshot owns no resources, or it recorded no
+	// teardown hooks at setup. Keyed on the recorded inventory, so deleting
+	// hooks after setup cannot reach this branch.
+	if plan.Resources.ResourceFree || len(plan.Resources.Teardown) == 0 {
 		if err := publishRecord(attempt, "teardown-complete.json", CleanupCompletion{Version: protocolVersion, Generation: intent.Generation, Resource: intent.Resource, Attempt: intent.ID}); err != nil {
 			return err
 		}
