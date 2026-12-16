@@ -66,8 +66,8 @@ func registerRepoProject(t *testing.T, root, projectID, repo string) {
 
 // A red default branch in a project with a docket entry files one fix run,
 // parked with the failure as its design brief, and places it first. A second tick, a second failed workflow and a serve
-// restart file nothing more; the project's other entries wait behind it
-// while another project's entry stays eligible; green before the pick
+// restart file nothing more; every later entry, another project's included,
+// queues behind it; green before the pick
 // removes the entry and closes the fix through the sdlc close; the same head
 // never files twice; a started fix is kept on green and files no successor; a project with no entry and no recent
 // merge is not read.

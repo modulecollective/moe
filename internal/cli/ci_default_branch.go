@@ -23,9 +23,12 @@ import (
 // A red default branch puts its own fix at the top of the docket. Each tick
 // the heartbeat reads, for every project with a docket entry or a run merged
 // in the last day, the CI verdict on the default branch's head commit. A
-// failed workflow files one fix run and places it first, so the project's
-// other entries wait behind it while other projects carry on. A branch that
-// turns green before the fix is started takes the entry off and closes it.
+// failed workflow files one fix run and places it first on the single
+// docket, so every later live entry, in any project, waits behind it while it
+// is the head, even when the fix itself is held. The order governs automatic
+// rides and CI repairs only; PR polling, merges of green docketed PRs and
+// explicit work keep their own conditions. A branch that turns green before
+// the fix is started takes the entry off and closes it.
 
 // redFixBase is the slug base of a red-branch fix run.
 const redFixBase = "fix-red-default-branch"
