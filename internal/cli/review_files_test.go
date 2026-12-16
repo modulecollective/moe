@@ -2,8 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
-	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -17,6 +15,7 @@ import (
 
 	moe "github.com/modulecollective/moe"
 	"github.com/modulecollective/moe/internal/agent/agenttest"
+	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -323,27 +322,40 @@ func TestReviewBaseCommentsCLIAndSharedWriter(t *testing.T) {
 	if code := runInputAdd([]string{"tele/work", "--at", "base:README.md:1", "CLI feedback"}, &out, &errOut); code != 0 {
 		t.Fatalf("input add = %d %s", code, errOut.String())
 	}
-	if _, err := conversationRunInput(context.Background(), root, runInputRequest{Project: "tele", Run: "work", Text: "Shared feedback", At: "base:README.md"}, nil, false); err != nil {
-		t.Fatal(err)
+	operation := testTool(mustCommandCatalog(root), "note_run")
+	note := func(spec, text string) conversation.ActionResult {
+		t.Helper()
+		action := conversation.Action{Kind: "note_run", Target: "tele/work",
+			Arguments: contextRequest(t, runInputRequest{Project: "tele", Run: "work", Text: text, At: spec})}
+		result, err := operation.Apply(t.Context(), action, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if result := note("base:README.md", "Shared feedback"); !strings.HasPrefix(result.State, "held") {
+		t.Fatalf("note_run = %+v, want a held comment", result)
 	}
 	for _, spec := range []string{"base:README.md:0", "base:README.md:0-0", "base:README.md:1-0"} {
 		errOut.Reset()
 		if code := runInputAdd([]string{"tele/work", "--at", spec, "Invalid CLI feedback"}, &out, &errOut); code == 0 || !strings.Contains(errOut.String(), "invalid line range") {
 			t.Errorf("input add --at %q = %d, %s", spec, code, errOut.String())
 		}
-		if _, err := conversationRunInput(context.Background(), root, runInputRequest{Project: "tele", Run: "work", Text: "Invalid shared feedback", At: spec}, nil, false); !errors.Is(err, input.ErrBadAnchor) {
-			t.Errorf("note_run at %q = %v", spec, err)
+		if result := note(spec, "Invalid shared feedback"); result.State != "refused" || !strings.Contains(result.Detail, "invalid line range") {
+			t.Errorf("note_run at %q = %+v, want a range refusal", spec, result)
 		}
 	}
 	if code := runInputAdd([]string{"tele/work", "--at", "base:README.md ", "Literal CLI feedback"}, &out, &errOut); code != 0 {
 		t.Fatal(errOut.String())
 	}
-	if _, err := conversationRunInput(context.Background(), root, runInputRequest{Project: "tele", Run: "work", Text: "Literal shared feedback", At: "base:README.md :1"}, nil, false); err != nil {
-		t.Fatal(err)
+	for _, spec := range []string{"base:README.md ", "base:README.md :1"} {
+		if result := note(spec, "Literal shared feedback"); !strings.HasPrefix(result.State, "held") {
+			t.Fatalf("note_run at %q = %+v, want a held comment", spec, result)
+		}
 	}
 
 	f, err := input.Load(root, "tele", "work")
-	if err != nil || len(f.Held()) != 4 || f.Notes[0].Anchor.Quote != "original" || !f.Notes[1].Anchor.IsWholeFile() {
+	if err != nil || len(f.Held()) != 5 || f.Notes[0].Anchor.Quote != "original" || !f.Notes[1].Anchor.IsWholeFile() {
 		t.Fatalf("held base anchors = %+v, %v", f, err)
 	}
 	wantBlob := gittest.Output(t, clone, "rev-parse", "HEAD:README.md ")
@@ -352,7 +364,7 @@ func TestReviewBaseCommentsCLIAndSharedWriter(t *testing.T) {
 			t.Errorf("literal address resolved to %+v, want README.md with a trailing space at %s", a, wantBlob)
 		}
 	}
-	if !f.Notes[2].Anchor.IsWholeFile() || f.Notes[3].Anchor.Quote != "different blob" {
+	if !f.Notes[2].Anchor.IsWholeFile() || !f.Notes[3].Anchor.IsWholeFile() || f.Notes[4].Anchor.Quote != "different blob" {
 		t.Fatal("literal whole-file and line addresses lost their shape")
 	}
 }
