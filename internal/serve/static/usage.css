@@ -1,0 +1,95 @@
+/* usage.css — the Usage page's yearly token calendar, loaded only there.
+ *
+ * GitHub's contributions-calendar geometry (11px squares, 3px gaps, 53
+ * week columns) in MoE's amber. One set of --cal-* levels feeds both the
+ * squares and the legend, keyed to the shell's data-theme; zero and level
+ * 3 are shell colours, so the grid moves with the palette it sits in.
+ * Levels are spaced by lightness and stay ordered in grayscale: darker on
+ * paper, brighter on charcoal.
+ */
+
+.cal {
+  --cal-0: var(--surface);
+  --cal-1: #edca7b;
+  --cal-2: #d79e1e;
+  --cal-3: var(--amber);
+  --cal-4: #875308;
+  --cal-edge: rgb(31 31 31 / .06);
+  margin: 0 0 1.6rem;
+}
+[data-theme="dark"] .cal {
+  --cal-0: var(--hover);
+  --cal-1: #6a471e;
+  --cal-2: #9e6719;
+  --cal-3: var(--accent);
+  --cal-4: #f1bb4f;
+  --cal-edge: rgb(255 255 255 / .05);
+}
+
+.cal-h { margin: 0 0 .5rem; font-size: 16px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.cal-frame {
+  width: max-content; max-width: 100%; padding: 16px;
+  border: 1px solid var(--hairline); border-radius: var(--r-md);
+  background: var(--bg); color: var(--fg);
+  font-family: var(--sans); font-size: 12px; line-height: 1.25;
+}
+
+/* Only the weeks and their month labels scroll; the weekday column is
+ * sticky, and scroll-padding keeps a focused day clear of it. The -3px
+ * margin gives the table's outer border-spacing back to the frame's
+ * padding, so the padding reads as 16px. */
+.cal-scroll { overflow-x: auto; overflow-y: hidden; margin: -3px -3px 0; scroll-padding-left: 34px; }
+.cal-grid { border-collapse: separate; border-spacing: 3px; }
+.cal-grid td { width: 11px; min-width: 11px; height: 11px; padding: 0; }
+/* A label is out of flow, so it never widens its columns; the row is
+ * tall enough to hold it, so the sticky corner covers it as it slides. */
+.cal-grid thead td { height: 18px; position: relative; }
+.cal-grid thead span { position: absolute; left: 0; bottom: 3px; line-height: 15px; white-space: nowrap; }
+.cal-grid .cal-wd {
+  width: 28px; min-width: 28px; position: sticky; left: 0; z-index: 1;
+  background: var(--bg); box-shadow: 3px 0 0 var(--bg), -3px 0 0 var(--bg);
+}
+.cal-grid tbody .cal-wd span { display: block; line-height: 11px; white-space: nowrap; }
+.cal-grid td[aria-label], .cal-legend i { border-radius: 2px; box-shadow: inset 0 0 0 1px var(--cal-edge); }
+.cal-grid td[aria-label] { cursor: default; }
+.cal .l0 { background: var(--cal-0); }
+.cal .l1 { background: var(--cal-1); }
+.cal .l2 { background: var(--cal-2); }
+.cal .l3 { background: var(--cal-3); }
+.cal .l4 { background: var(--cal-4); }
+/* The outline stands off the square, so a focused day keeps its shade. */
+.cal-grid td[aria-label]:focus { outline: none; }
+.cal-grid td[aria-label]:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; border-radius: 2px; }
+
+.cal-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .4rem 1.5rem; margin-top: 8px; color: var(--muted);
+}
+.cal-legend { display: inline-flex; align-items: center; gap: 3px; }
+.cal-legend i { width: 11px; height: 11px; }
+.cal-legend i:first-child { margin-left: 4px; }
+.cal-legend i:last-child { margin-right: 4px; }
+
+/* Pending and failed: the frame at the grid's size (53 weeks of 14px,
+ * the weekday column, padding and border), with no squares. */
+.cal-wait { width: calc(53 * 14px + 28px + 34px); max-width: 100%; min-height: 175px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.cal-msg { margin: 0; text-align: center; }
+html:not(.js) .cal-loading, html.js [data-cal-src] .cal-link { display: none; }
+
+/* Reversed foreground and background; fixed, so neither the scroller nor
+ * the frame clips it. usage.js places it and the arrow. */
+.cal-tip {
+  position: fixed; z-index: 60; pointer-events: none; white-space: nowrap;
+  padding: 5px 10px; border-radius: var(--r-sm);
+  background: var(--fg); color: var(--bg); font-size: 13px; line-height: 1.35;
+  font-variant-numeric: tabular-nums; box-shadow: var(--shadow);
+}
+.cal-tip::after {
+  content: ""; position: absolute; top: 100%; left: var(--arrow, 50%); margin-left: -5px;
+  border: 5px solid transparent; border-top-color: var(--fg);
+}
+.cal-tip.below::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: var(--fg); }
+
+@media (max-width: 640px) {
+  .cal-frame { padding: 12px; }
+}

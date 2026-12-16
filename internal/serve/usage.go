@@ -83,6 +83,8 @@ type usageVM struct {
 	Unpriced []usageUnpricedVM
 	Untimed  int
 	Starred  bool
+
+	Calendar usageCalendarVM
 }
 
 type usageTotalsVM struct {
@@ -126,9 +128,16 @@ type usageUnpricedVM struct {
 // handleUsage renders the spend report. Both query params are optional
 // and both mirror the CLI's flags: ?project scopes it (the project hub
 // links here that way, which is the whole per-project story — there is
-// no separate page), ?since sets the window in the same grammar
+// no separate page), ?since sets the report window in the same grammar
 // --since takes. A malformed window is a 400 rather than a silent
 // zero-length window, matching the CLI's exit 2.
+//
+// The yearly calendar above the report always covers the last year,
+// whatever the window. A report whose window already reaches the
+// calendar's start feeds it directly; a shorter one leaves a placeholder
+// the page script fills from ?fragment=calendar, so the ordinary 30-day
+// page never waits on a year of transcripts. ?calendar=1 renders the year
+// inline for a browser without script.
 func (s *server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	projectID := q.Get("project")
@@ -136,6 +145,19 @@ func (s *server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		if !s.requireProject(w, r, projectID) {
 			return
 		}
+	}
+	now := time.Now()
+	calStart := calendarStart(now)
+	if q.Get("fragment") == "calendar" {
+		w.Header().Set("Cache-Control", "no-store")
+		cal, err := s.usageCalendar(projectID, now, calStart)
+		if err != nil {
+			s.logf("usage: calendar: %v", err)
+			http.Error(w, "Couldn't load the yearly heatmap.", http.StatusInternalServerError)
+			return
+		}
+		s.render(w, r, "usage_calendar", cal)
+		return
 	}
 	since := q.Get("since")
 	if since == "" {
@@ -146,18 +168,52 @@ func (s *server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "usage: since "+since+": "+err.Error(), http.StatusBadRequest)
 		return
 	}
-
-	rep, err := usage.Gather(s.opts.Root,
-		usage.Filter{Project: projectID, Cutoff: time.Now().Add(-window)}, s.syncWriter())
-	if err != nil {
-		http.Error(w, "usage: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
 	meta := pageMeta{Title: "Usage", Current: "usage"}
 	if projectID != "" {
 		meta.Crumbs = projectCrumbs(projectID, crumb{Label: "Usage"})
 	}
-	s.renderPage(w, r, "usage.html", meta, s.newUsageVM(rep, projectID, since))
+	// The shell's live refresh swaps only the nav here: the page defines
+	// no live region, so the report — and above all the year — would be
+	// gathered for nothing.
+	if q.Get("live") == "1" {
+		s.renderPage(w, r, "usage.html", meta, nil)
+		return
+	}
+
+	cutoff := now.Add(-window)
+	rep, err := usage.Gather(s.opts.Root,
+		usage.Filter{Project: projectID, Cutoff: cutoff}, s.syncWriter())
+	if err != nil {
+		http.Error(w, "usage: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	vm := s.newUsageVM(rep, projectID, since)
+	switch {
+	case !cutoff.After(calStart):
+		vm.Calendar = newUsageCalendar(rep.ByDay, rep.Untimed, now)
+	case q.Get("calendar") == "1":
+		cal, err := s.usageCalendar(projectID, now, calStart)
+		if err != nil {
+			s.logf("usage: calendar: %v", err)
+			cal = pendingUsageCalendar(projectID, since, true)
+		}
+		vm.Calendar = cal
+	default:
+		vm.Calendar = pendingUsageCalendar(projectID, since, false)
+	}
+	s.renderPage(w, r, "usage.html", meta, vm)
+}
+
+// usageCalendar gathers the year back to calStart for one scope. The
+// scan memo makes a repeat cheap, and widening from the report's window
+// re-parses only transcripts the memo has not seen.
+func (s *server) usageCalendar(projectID string, now, calStart time.Time) (usageCalendarVM, error) {
+	rep, err := usage.Gather(s.opts.Root,
+		usage.Filter{Project: projectID, Cutoff: calStart}, s.syncWriter())
+	if err != nil {
+		return usageCalendarVM{}, err
+	}
+	return newUsageCalendar(rep.ByDay, rep.Untimed, now), nil
 }
 
 func (s *server) newUsageVM(rep usage.Report, projectID, since string) usageVM {

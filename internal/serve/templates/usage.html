@@ -1,8 +1,9 @@
 {{with .Page}}{{$p := .}}{{template "shell_open" $.Shell}}
-<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Usage</h1><p class="status-line">{{if .Project}}{{.Project}}{{else}}All projects{{end}} · Last {{.Since}} · {{.Transcripts}} transcripts</p></div></div></header>
+<header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>Usage</h1><p class="status-line">{{if .Project}}{{.Project}}{{else}}All projects{{end}}</p></div></div></header>
 {{/* No JS: the scope and the window are a plain GET form, so the page
        is bookmarkable and the project hub's link is just this form
-       pre-filled. */}}
+       pre-filled. Scope applies to the whole page; the report window
+       only to the report under the calendar. */}}
   <form class="usage-filter" method="get" action="/usage">
     <label>Scope
       <select name="project">
@@ -10,14 +11,17 @@
         {{range .Projects}}<option value="{{.}}"{{if eq . $p.Project}} selected{{end}}>{{.}}</option>{{end}}
       </select>
     </label>
-    <label>Window
-      <input type="text" name="since" value="{{.Since}}" size="6" aria-label="window, e.g. 7d or 24h">
+    <label>Report window
+      <input type="text" name="since" value="{{.Since}}" size="6" aria-label="report window, e.g. 7d or 24h">
     </label>
     <button class="btn" type="submit" title="Recompute usage for this scope and window.">Show</button>
   </form>
 
+<link rel="stylesheet" href="/static/usage.css"><script defer src="/static/usage.js"></script>
+{{template "usage_calendar" .Calendar}}
+
   <section>
-    <div class="section-head"><h2>Totals</h2></div>
+    <div class="section-head"><h2>Totals<span class="n">Last {{.Since}} · {{.Transcripts}} transcripts</span></h2></div>
     {{if .Transcripts}}
     <ul class="usage-totals">
       <li><span class="k">Steps</span> <span class="v">{{.Totals.Steps.Text}}</span></li>
@@ -108,6 +112,38 @@
   {{end}}
 {{template "usagesortjs" .}}
 {{template "shell_close" $.Shell}}{{end}}
+
+{{/* The yearly calendar, inline on the page and alone as the
+     ?fragment=calendar answer. Ready is the grid: one row per weekday,
+     one column per week, each real day a cell whose accessible name is
+     its count and date (usage.js shows the same text as a tooltip).
+     Pending and failed are the same frame with no squares, because
+     history that has not been read is not zero usage. */}}
+{{define "usage_calendar"}}<section class="cal" id="usage-calendar"{{if eq .State "pending"}} data-cal-src="{{.Src}}"{{end}}>
+{{- if eq .State "ready"}}
+<h2 class="cal-h" id="cal-h">{{.Heading}}</h2>
+<div class="cal-frame">
+<div class="cal-scroll">
+<table class="cal-grid" role="grid" aria-readonly="true" aria-labelledby="cal-h">
+<thead aria-hidden="true"><tr><td class="cal-wd"></td>{{range .Months}}<td colspan="{{.Span}}">{{with .Label}}<span>{{.}}</span>{{end}}</td>{{end}}</tr></thead>
+<tbody>
+{{range .Rows}}<tr><td class="cal-wd" aria-hidden="true">{{with .Label}}<span>{{.}}</span>{{end}}</td>{{range .Cells}}{{if .Date}}<td class="l{{.Level}}" aria-label="{{.Label}}"{{if .Today}} tabindex="0"{{end}}></td>{{else}}<td class="cal-blank" aria-hidden="true"></td>{{end}}{{end}}</tr>
+{{end}}</tbody>
+</table>
+</div>
+<div class="cal-foot"><span>{{.Range}} · Server time</span><span class="cal-legend" aria-hidden="true">Less <i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i> More</span></div>
+</div>
+{{- if .Untimed}}
+<p class="foot-note">{{if eq .Untimed 1}}1 untimed transcript is{{else}}{{.Untimed}} untimed transcripts are{{end}} counted in the report but on no day of the calendar.</p>
+{{- end}}
+{{- else}}
+<h2 class="cal-h" id="cal-h">Tokens in the last year</h2>
+<div class="cal-frame cal-wait">
+<p class="cal-msg" role="status">{{if eq .State "failed"}}Couldn't load the yearly heatmap. {{else}}<span class="cal-loading">Loading yearly heatmap…</span>{{end}}<a class="cal-link" href="{{.Link}}">Show yearly heatmap</a></p>
+</div>
+{{- end}}
+</section>
+{{end}}
 
 {{/* One numeric cell. data-v is the raw figure the sort compares; the
      text is the humanized form the reader gets. A cell with no raw

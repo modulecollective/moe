@@ -458,11 +458,19 @@ containing unpriced models are starred, while a wholly unpriced total shows `—
 `--since` takes `7d`/`24h`-style windows and defaults to `30d`; a whole stage is
 attributed to its last work turn's commit time, falling back to run activity. A
 transcript with no journal time remains in aggregate, rolling-window, and
-per-run totals, is omitted from `BY DAY`, and is called out in the report. `moe
-serve` renders the same report at `/usage`: the totals and the
-workflow/stage/model table on top, a table of runs below linking to each run
-page, both sortable by any column and scoped by the same `project` and `since`
-filters.
+per-run totals, is omitted from `BY DAY`, and is called out in the report.
+
+`moe serve` renders the same report at `/usage`, scoped by `project` for the
+whole page. A calendar of the last year sits above the report: one square per
+server-local day from the Sunday 52 weeks before this week's through today,
+shaded in four relative levels by the day's whole token count (cache reads and
+writes, output and unpriced models included), with the same attribution and
+day boundaries as `BY DAY`. Untimed transcripts sit on no square and the
+calendar says how many. The report window (`since`, default `30d`) applies only
+to the report below it: the totals, the workflow/stage/model table and a table
+of runs linking to each run page, both sortable by any column. A window shorter
+than the year loads the calendar separately after the page, or inline with
+`calendar=1`.
 
 `moe context-use [--project <id>] [--since <dur>] [--by-backend | --sessions]`
 reads the same mirrored transcripts for which steering agents actually read:
