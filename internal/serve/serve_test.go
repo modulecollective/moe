@@ -916,7 +916,7 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 		`<title>Design · Canvas · MoE</title>`,
 		`<li><a href="/run/alpha/fix-it/canvas/design">Design</a></li><li><span>Canvas</span></li>`,
 		`class="stage-tab is-current" href="/run/alpha/fix-it/canvas/design">Canvas</a>`,
-		`<p class="status-line"><span class="badge badge-ready">ready</span> · Modified`,
+		`<p class="status-line" id="canvas-status" data-live><span class="badge badge-ready">ready</span> · Modified`,
 	} {
 		if !strings.Contains(design, want) {
 			t.Errorf("design page missing %q", want)
