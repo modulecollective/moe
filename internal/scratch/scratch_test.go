@@ -140,6 +140,16 @@ func chmod(t *testing.T, path string, mode os.FileMode) {
 	})
 }
 
+// needsPermissionFailure skips a test whose first removal attempt must
+// fail on a read-only directory: root's removal succeeds regardless of
+// directory modes, so the repair under test never runs.
+func needsPermissionFailure(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("running as root — directory modes do not stop removal")
+	}
+}
+
 func mode(t *testing.T, path string) os.FileMode {
 	t.Helper()
 	fi, err := os.Lstat(path)
@@ -249,6 +259,7 @@ func TestRemoveRestoresDirectoryPermissions(t *testing.T) {
 // the fixture parent denies removing the root) is reported with the
 // scratch path, adds only owner bits, and stays the cached result.
 func TestRemovePersistentPermissionError(t *testing.T) {
+	needsPermissionFailure(t)
 	parent := t.TempDir()
 	d, err := NewIn(parent)
 	if err != nil {

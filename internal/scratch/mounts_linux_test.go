@@ -134,6 +134,9 @@ func TestRemoveMountRefusalKeepsReadOnlyModes(t *testing.T) {
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if !tc.first {
+				needsPermissionFailure(t)
+			}
 			d, err := NewIn(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -169,6 +172,7 @@ func TestRemoveMountRefusalKeepsReadOnlyModes(t *testing.T) {
 // identity check is caught when the walk opens it, before any of the
 // replacement's modes change.
 func TestRemoveRepairRefusesSwappedRoot(t *testing.T) {
+	needsPermissionFailure(t)
 	d, err := NewIn(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
