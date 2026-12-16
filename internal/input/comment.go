@@ -270,7 +270,9 @@ func ParseAt(spec string) (At, error) {
 			return At{}, refusal.Mark(fmt.Errorf("%w: %q: end line is not a number", ErrBadAnchor, spec))
 		}
 	}
-	if start < 1 || end < start {
+	// Only a code address can denote a whole file. A canvas passage
+	// still checks its line range when the writer resolves that canvas.
+	if at.Path != "" && (start < 1 || end < start) {
 		return At{}, refusal.Mark(fmt.Errorf("%w: %q: invalid line range", ErrBadAnchor, spec))
 	}
 	at.Start, at.End = start, end

@@ -400,7 +400,7 @@
   }
   function syncNavigation() {
     const params = query();
-    for (const link of doc.querySelectorAll('#diff-index-rows .diff-index-row a, [data-diff-navigation], [data-open-base-file], [data-reviewed-diff]')) {
+    for (const link of doc.querySelectorAll('#diff-status a, #diff-index-rows .diff-index-row a, [data-diff-navigation], [data-open-base-file], [data-reviewed-diff]')) {
       if (link.getAttribute('href').startsWith('#')) continue;
       link.href = navigationURL(link.href, params);
     }

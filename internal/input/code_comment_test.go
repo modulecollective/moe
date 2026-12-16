@@ -39,7 +39,7 @@ func TestParseAtCodeForms(t *testing.T) {
 			t.Errorf("ParseAt(%q) = %+v, want %+v", spec, got, want)
 		}
 	}
-	for _, spec := range []string{"base:README.md:0", "base:README.md:0-0", "base:README.md:0-2", "base:README.md:2-0", "base:README.md:4-3", "code:mod.go:0", "design:0"} {
+	for _, spec := range []string{"base:README.md:0", "base:README.md:0-0", "base:README.md:0-2", "base:README.md:2-0", "base:README.md:4-3", "code:mod.go:0"} {
 		if _, err := ParseAt(spec); !errors.Is(err, ErrBadAnchor) {
 			t.Errorf("ParseAt(%q) = %v, want invalid address", spec, err)
 		}
