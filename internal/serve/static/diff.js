@@ -4,7 +4,7 @@
 // Each row carries its line numbers (data-o on the base side, data-n on
 // the run's side) inside a .diff-file section carrying its paths. An added
 // or unchanged row is a line of the run's file at its new number; a
-// removed row is a line of the base file at its old number. A selection
+// removed row and every row in the base reader use the old number. A selection
 // inside one row quotes the selection; one across rows takes the run's
 // side when it touches any added or unchanged row, else the base side,
 // and the writer quotes the lines.
@@ -43,7 +43,7 @@
   }
   // rangeAddress is the address of a run of rows, each {kind, o, n}: the
   // run's side from the first added or unchanged row to the last, else the
-  // base side over the removed rows.
+  // base side over removed rows or the base reader's rows.
   function rangeAddress(rows) {
     const run = rows.filter(r => r.kind !== 'del' && r.n).map(r => r.n);
     if (run.length) return { side: '', start: Math.min(...run), end: Math.max(...run) };
@@ -98,7 +98,7 @@
     return a;
   }
   // A file's header bar addresses the file as a whole: lines 0-0, no
-  // quote, on the base side only for a deleted file.
+  // quote. Base reader headers and deleted files address the base side.
   function headOf(node) {
     const el = node && (node.nodeType === 1 ? node : node.parentElement);
     const head = el && el.closest('.diff-file-head');
