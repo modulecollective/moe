@@ -43,7 +43,7 @@
   //   fields(address)            what a new comment posts besides text
   //   elementFor(address)        the element an address sits beside
   //   label(address)             the box's quote line for an address
-  //   show(li)                   bring a comment's passage into view
+  //   show(li, cause)            bring a passage into view on 'fragment' or 'activate'
   //   wide()                     align beside (true) or under (false)
   //   addLeft(outer)             the affordance's left offset
   //   spanOf(address)            [first, last] elements a comment covers
@@ -236,12 +236,12 @@
       const li = e.target.closest && e.target.closest('#comment-rail .comment, .comment-slot .comment');
       if (!li || e.target.closest('button, textarea, form, a[href]:not([href^="#comment-"])')) return;
       if (root.getSelection && String(root.getSelection())) return; // selecting text in a card
-      show(li);
+      show(li, 'activate');
     });
     layout.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || !e.target.classList || !e.target.classList.contains('comment')) return;
       e.preventDefault();
-      show(e.target);
+      show(e.target, 'activate');
     });
 
     // ---- placement -----------------------------------------------------
@@ -335,8 +335,8 @@
       if (id !== hotId) { hotId = id; relight(); }
     });
     let shownTimer = 0;
-    function show(li) {
-      page.show(li);
+    function show(li, cause) {
+      page.show(li, cause);
       shownId = li.dataset.id;
       relight();
       root.clearTimeout(shownTimer);
@@ -469,7 +469,10 @@
         // A link to #comment-N (the run page's input list) shows that comment.
         if (root.location.hash) {
           const li = doc.getElementById(root.location.hash.slice(1));
-          if (li && li.classList.contains('comment')) { li.classList.add('is-target'); show(li); }
+          if (li && li.classList.contains('comment')) {
+            li.classList.add('is-target');
+            show(li, 'fragment');
+          }
         }
       },
     };

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,6 +179,59 @@ func TestBaseReviewFindOpenAndSave(t *testing.T) {
 	requireBaseText(t, moved, `data-row="base:o:3"`)
 	if strings.Contains(railItem(t, moved, 1), "is-changed") {
 		t.Fatal("comment lost its quote after insertion at the base")
+	}
+}
+
+func TestBaseReviewFindLiteralDot(t *testing.T) {
+	for _, count := range []int{0, 19, 20, 21} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			src := rundiff.Source{Dir: gittest.Init(t), Canonical: gittest.Init(t), Branch: "moe/r", Default: "main"}
+			gittest.WriteFile(t, filepath.Join(src.Dir, "README"), "no dot\n")
+			var names []string
+			if count > 0 {
+				names = append(names, ".hidden")
+				for i := range count - 2 {
+					names = append(names, fmt.Sprintf("file%02d.txt", i))
+				}
+				names = append(names, "dotted.dir/plain")
+			}
+			for _, name := range names {
+				gittest.WriteFile(t, filepath.Join(src.Dir, name), name+"\n")
+			}
+			base := gittest.Commit(t, src.Dir, "base names")
+			gittest.Run(t, src.Dir, "update-ref", "refs/remotes/origin/main", base)
+			gittest.Run(t, src.Dir, "checkout", "-qb", src.Branch)
+			head := gittest.WriteAndCommit(t, src.Dir, "README", "run content\n", "run change")
+			s, root := diffServerFor(t, src)
+			at := codeAtFor(t, src, "base:README")
+			if _, err := input.AddWithOrigin(root, "alpha", "fix-it", "Base feedback", nil, at); err != nil || at.PinErr != nil {
+				t.Fatalf("save base feedback: %v, pin %v", err, at.PinErr)
+			}
+
+			check := func(query string) {
+				t.Helper()
+				var reply diffSearchReply
+				if err := json.Unmarshal([]byte(getOK(t, s, diffPage+query)), &reply); err != nil {
+					t.Fatal(err)
+				}
+				if want := names[:min(count, 20)]; reply.Base != base || reply.Error != "" ||
+					reply.Paths == nil || !slices.Equal(reply.Paths, want) || reply.More != (count > 20) {
+					t.Errorf("%s = %+v, want base %s, paths %q, more %t", query, reply, base, want, count > 20)
+				}
+			}
+			historical := "?at=" + head + "&comment=1&find=."
+			check("?find=.")
+			check(historical)
+			if ok, err := rundiff.PinFinal(src, "fix-it"); !ok || err != nil {
+				t.Fatalf("pin final: %t, %v", ok, err)
+			}
+			if err := os.Rename(src.Dir, src.Dir+"-removed"); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Rename(src.Dir+"-removed", src.Dir) })
+			check("?find=.")
+			check(historical)
+		})
 	}
 }
 

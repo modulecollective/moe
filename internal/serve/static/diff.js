@@ -200,9 +200,11 @@
     }
     return out;
   }
-  function show(li) {
+  function show(li, cause) {
     clearShown();
     if (!li.dataset.path || !li.dataset.row) {
+      // The mounted reader already reflects the requested file and window.
+      if (cause === 'fragment' && body()?.querySelector('[data-base-file]')) return;
       const link = li.querySelector('[data-open-base-file]');
       if (link && new URL(link.href).search !== root.location.search) root.location.assign(link.href);
       return;

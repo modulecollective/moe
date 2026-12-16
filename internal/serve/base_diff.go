@@ -349,6 +349,9 @@ func findBasePaths(names, q string) ([]string, bool) {
 	var groups [3][]string
 	matches := 0
 	for name := range strings.SplitSeq(names, "\x00") {
+		if name == "" {
+			continue
+		}
 		lower := strings.ToLower(name)
 		rank := 2
 		switch {
