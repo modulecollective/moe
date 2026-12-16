@@ -355,7 +355,7 @@ fi
 	}
 	calls := pushTransferArgs(f)
 	requirePushGitCalls(t, f, logPath, []string{calls[0], calls[1], calls[2], calls[3],
-		calls[0], calls[0], "rebase refs/remotes/origin/main", calls[1],
+		calls[0], calls[0], "rebase --no-rebase-merges --no-update-refs --no-autosquash " + divergentSHA, calls[1],
 		"push -u --force-with-lease origin " + f.branch, calls[3], calls[4]})
 	if md := f.reloadRun(); md.Status != run.StatusMerged {
 		t.Fatalf("status: want %s, got %s", run.StatusMerged, md.Status)
