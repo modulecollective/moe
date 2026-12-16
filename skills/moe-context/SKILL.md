@@ -117,7 +117,7 @@ a sparse checkout. False or unset needs no change. For MoE's non-cone,
 non-sparse-index worktree, preserve the original patterns:
 
 ```sh
-patterns_file=$(mktemp /tmp/moe-context-sparse.XXXXXX) || exit 1
+patterns_file=$(mktemp "$TMPDIR/moe-context-sparse.XXXXXX") || exit 1
 git sparse-checkout list > "$patterns_file" && test -s "$patterns_file" || exit 1
 git sparse-checkout disable || exit 1
 ```

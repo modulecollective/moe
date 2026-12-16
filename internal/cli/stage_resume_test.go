@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/modulecollective/moe/internal/agent"
@@ -24,6 +25,9 @@ type fakeExecCall struct {
 	cwd        string
 	model      string
 	title      string // agent.Request.Title; one-shot requests carry none
+	// scratch is the TMPDIR the turn handed the agent; the fake leaves
+	// a nested file there so the turn's cleanup has something to remove.
+	scratch string
 }
 
 // fakeProbe records one TranscriptExists / RestoreTranscript pre-flight.
@@ -83,6 +87,7 @@ func (f *fakeAgent) Execute(r agent.Request) (string, error) {
 		cwd:        r.SessionCwd,
 		model:      r.Model,
 		title:      r.Title,
+		scratch:    leaveScratch(r.ExtraEnv),
 	})
 	if err := f.writeCanvas(r.Root); err != nil {
 		return "", err
@@ -93,9 +98,10 @@ func (f *fakeAgent) Execute(r agent.Request) (string, error) {
 
 func (f *fakeAgent) ExecuteOneShot(r agent.OneShotRequest) (string, error) {
 	f.execCalls = append(f.execCalls, fakeExecCall{
-		method: "ExecuteOneShot",
-		cwd:    r.SessionCwd,
-		model:  r.Model,
+		method:  "ExecuteOneShot",
+		cwd:     r.SessionCwd,
+		model:   r.Model,
+		scratch: leaveScratch(r.ExtraEnv),
 	})
 	if err := f.writeCanvas(r.Root); err != nil {
 		return "", err
@@ -113,6 +119,24 @@ func (f *fakeAgent) ExecuteOneShot(r agent.OneShotRequest) (string, error) {
 	// the claude executor package; this harness pins the cwd-and-resume
 	// wiring, not id minting.
 	return "", f.oneShotErr
+}
+
+// leaveScratch returns the TMPDIR env hands the agent (the last entry
+// wins, as for a real subprocess) and leaves a nested file under it.
+func leaveScratch(env []string) string {
+	dir := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "TMPDIR="); ok {
+			dir = v
+		}
+	}
+	if dir != "" {
+		nested := filepath.Join(dir, "left", "behind")
+		if os.MkdirAll(nested, 0o700) == nil {
+			os.WriteFile(filepath.Join(nested, "file"), []byte("scratch"), 0o600)
+		}
+	}
+	return dir
 }
 
 func (f *fakeAgent) TranscriptSessionID(path string) (string, error) { return "", nil }

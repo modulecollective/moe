@@ -73,6 +73,13 @@ func TestStageInterruptHelper(t *testing.T) {
 		if dir != root {
 			worktree = dir
 		}
+		// Every boundary sits after the executor join, so the agent's
+		// scratch is already gone whichever way the turn then unwinds.
+		if scratch := fake.execCalls[0].scratch; scratch == "" {
+			t.Fatal("dispatch got no scratch TMPDIR")
+		} else if _, err := os.Lstat(scratch); !os.IsNotExist(err) {
+			t.Fatalf("scratch %s survived the executor join: %v", scratch, err)
+		}
 		barrier()
 		if boundary == "merge" {
 			// Force a close failure after landing, so a new identical stage command
@@ -123,6 +130,10 @@ func TestStageInterruptHelper(t *testing.T) {
 	if got := fake.execCalls[1]; got.sessionID != sid || got.newSession {
 		t.Fatalf("identity changed: %+v wanted %s", got, sid)
 	}
+	if fake.execCalls[1].scratch == fake.execCalls[0].scratch {
+		t.Fatalf("resumed turn reused scratch %s", fake.execCalls[0].scratch)
+	}
+	assertScratchGone(t, fake.execCalls)
 	if err := session.RequireUnreserved(root, "tele", "fix-it"); err != nil {
 		t.Fatal(err)
 	}

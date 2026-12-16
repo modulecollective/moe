@@ -19,6 +19,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
+	scratchpkg "github.com/modulecollective/moe/internal/scratch"
 	"github.com/modulecollective/moe/internal/session"
 )
 
@@ -515,12 +516,18 @@ func TestCodexRawStreamsThroughStage(t *testing.T) {
 			const raw = "{\"type\":\"thread.started\",\"thread_id\":\"raw-capture-fixture\"}\n{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"\"}}\n{\"type\":\"turn.completed\"}\n"
 			bin := t.TempDir()
 			count := filepath.Join(bin, "calls")
-			script := fmt.Sprintf("#!/bin/sh\necho call >> %q\nprintf '%%s' '%s'\nprintf 'stderr\\000tail' >&2\n", count, raw)
+			agentTmp := filepath.Join(bin, "agent-tmpdir")
+			script := fmt.Sprintf("#!/bin/sh\necho call >> %q\nprintf '%%s' \"$TMPDIR\" > %q\nmkdir -p \"$TMPDIR/a/b\" && touch \"$TMPDIR/a/b/c\"\nprintf '%%s' '%s'\nprintf 'stderr\\000tail' >&2\n", count, agentTmp, raw)
 			if tc.success {
 				script += "printf '# completed\\n' > " + run.ContentPath("tele", "fix-it", "design") + "\n"
 			}
 			if tc.setupFail {
 				t.Setenv("TMPDIR", filepath.Join(scratch, "absent"))
+				// The agent's own scratch does not depend on raw capture's
+				// temp directory; keep it allocatable when /tmp is read-only.
+				orig := allocateAgentScratch
+				allocateAgentScratch = func() (*scratchpkg.Dir, error) { return scratchpkg.NewIn(scratch) }
+				defer func() { allocateAgentScratch = orig }()
 			}
 			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0755); err != nil {
 				t.Fatal(err)
@@ -540,6 +547,13 @@ func TestCodexRawStreamsThroughStage(t *testing.T) {
 			calls, err := os.ReadFile(count)
 			if err != nil || string(calls) != "call\n" {
 				t.Fatalf("downstream launched: %q %v", calls, err)
+			}
+			// Raw capture is retained or archived on its own terms; the
+			// agent's scratch is gone after every outcome.
+			if tmp, err := os.ReadFile(agentTmp); err != nil || len(tmp) == 0 {
+				t.Fatalf("agent TMPDIR not recorded: %q %v", tmp, err)
+			} else if _, err := os.Lstat(string(tmp)); !os.IsNotExist(err) {
+				t.Fatalf("agent scratch %s survived: %v", tmp, err)
 			}
 			dirs, err := filepath.Glob(filepath.Join(scratch, "moe-codex-exec-*"))
 			if err != nil {

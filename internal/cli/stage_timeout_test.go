@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -38,10 +39,11 @@ func TestHeadlessTimeoutStampsTurnCommit(t *testing.T) {
 		if !strings.Contains(body, "MoE-Document: design") {
 			t.Errorf("stamp should ride the turn's own commit, which names the stage:\n%s", body)
 		}
+		assertScratchGone(t, fake.execCalls)
 	})
 
 	t.Run("clean turn", func(t *testing.T) {
-		root, _ := setupResumeFixture(t, "fake-no-timeout-stamp")
+		root, fake := setupResumeFixture(t, "fake-no-timeout-stamp")
 
 		driveDesignTurn(t, "fake-no-timeout-stamp", true)
 
@@ -49,5 +51,23 @@ func TestHeadlessTimeoutStampsTurnCommit(t *testing.T) {
 		if strings.Contains(body, "MoE-Timed-Out") {
 			t.Fatalf("ordinary turn should carry no timeout stamp:\n%s", body)
 		}
+		assertScratchGone(t, fake.execCalls)
 	})
+}
+
+// assertScratchGone checks every recorded dispatch got a scratch
+// directory and that the turn removed it.
+func assertScratchGone(t *testing.T, calls []fakeExecCall) {
+	t.Helper()
+	if len(calls) == 0 {
+		t.Fatal("no dispatch recorded")
+	}
+	for _, c := range calls {
+		if c.scratch == "" {
+			t.Fatalf("dispatch got no scratch TMPDIR: %+v", c)
+		}
+		if _, err := os.Lstat(c.scratch); !os.IsNotExist(err) {
+			t.Fatalf("scratch %s survived the turn: %v", c.scratch, err)
+		}
+	}
 }

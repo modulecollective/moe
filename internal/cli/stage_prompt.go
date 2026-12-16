@@ -617,6 +617,10 @@ read-only context; do not edit those paths.
 The harness commits run artifacts after the turn; never run ` + "`git add` or `git commit`" + ` in the bureaucracy worktree.
 A file written or edited at a bureaucracy path this prompt does not name
 as writable is moved under ` + "`" + straysRel(md.Project, md.ID) + "/`" + ` and sends the turn back.
+
+` + "`$TMPDIR`" + ` is a private directory for this agent process. Disposable files
+belong there; MoE deletes it when the agent exits, so nothing in it
+reaches a later turn.
 `
 
 	// Names the paths that ride the turn commit. Without it the

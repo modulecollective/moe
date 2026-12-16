@@ -31,6 +31,11 @@ var launchRebaseResolve = func(worktreePath, userPrompt string, stdout, stderr i
 	if err != nil {
 		return err
 	}
+	dir, err := allocateAgentScratch()
+	if err != nil {
+		return err
+	}
+	defer agentScratchCleanup(dir, stderr)()
 	_, err = a.ExecuteOneShot(agent.OneShotRequest{
 		Root:       worktreePath,
 		Prompt:     rebaseResolveSystemPrompt,
@@ -39,6 +44,7 @@ var launchRebaseResolve = func(worktreePath, userPrompt string, stdout, stderr i
 		Stdout:     stdout,
 		Stderr:     stderr,
 		Timeout:    rebaseAutoResolveTimeout,
+		ExtraEnv:   agentScratchEnv("claude", dir.Path),
 	})
 	return err
 }

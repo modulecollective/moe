@@ -79,6 +79,17 @@ Recovery](reference.md#cleanup-and-recovery) lists what can hold it.
 sandbox clone or named workspace, whichever it was opened with); `moe workspace
 shell` does the same for a named workspace directly.
 
+Every agent MoE launches for a stage turn, or for the rebase resolver a
+session close can start, gets a private scratch directory as its `TMPDIR`
+(Claude also gets it as `CLAUDE_CODE_TMPDIR`). MoE creates it under `/tmp`
+just before the agent starts and deletes it as soon as the agent returns,
+whether the turn succeeded or not, so reopening or resuming a stage starts
+with an empty one. Writes to a hard-coded path elsewhere, or through a shell
+policy that replaces `TMPDIR`, land outside it, and a hard kill of MoE itself
+skips the deletion. MoE never removes a path that no longer names the
+directory it made, or one with a mount at or below it; it reports the path on
+stderr instead.
+
 ## Feedback Channels
 
 MoE's memory improves through a few explicit channels:

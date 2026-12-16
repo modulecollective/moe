@@ -22,6 +22,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	moe "github.com/modulecollective/moe"
@@ -1460,6 +1461,20 @@ func runStageTurn(root string, in stageTurnInputs, stdout, stderr io.Writer) (co
 	}
 	workRoot := sess.WorktreePath
 
+	// The agent's private TMPDIR for this one invocation. Removed at the
+	// executor join below, before metadata, commit and diagnostics; the
+	// defer covers every earlier return.
+	scratchDir, err := allocateAgentScratch()
+	if err != nil {
+		moePrintf(stderr, "%v\n", err)
+		if err := cancelReservation(); err != nil {
+			moePrintf(stderr, "%v\n", err)
+		}
+		return 1
+	}
+	removeScratch := agentScratchCleanup(scratchDir, stderr)
+	defer removeScratch()
+
 	// Caller's setup: load run metadata, configure sandbox, etc.
 	// Failures here mean we never reached the executor; close the
 	// worktree before returning so we don't leave a dangling branch.
@@ -1517,6 +1532,7 @@ func runStageTurn(root string, in stageTurnInputs, stdout, stderr io.Writer) (co
 		closeBootstrapFailedSession(closeSess, stderr)
 		return 1
 	}
+	spec.ExtraEnv = slices.Concat(spec.ExtraEnv, agentScratchEnv(agentName, scratchDir.Path))
 	var runErr error
 	var returnedSid string
 	var capture agent.OneShotCapture
@@ -1613,6 +1629,7 @@ func runStageTurn(root string, in stageTurnInputs, stdout, stderr io.Writer) (co
 			AddDirs:       spec.AddDirs,
 		})
 	}
+	removeScratch()
 
 	// Codex generates its session id itself and reads it back post-
 	// launch (rollout filename suffix for interactive, `thread.started`

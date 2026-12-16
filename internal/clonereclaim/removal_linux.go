@@ -13,11 +13,11 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
-	"strings"
 	"syscall"
 	"time"
 	"unsafe"
 
+	"github.com/modulecollective/moe/internal/mountinfo"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runowner"
 )
@@ -146,20 +146,13 @@ func checkMounts(path string) error {
 	return checkNestedMounts(path, string(table))
 }
 
-var mountPathDecoder = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-
 func checkNestedMounts(root, table string) error {
-	for line := range strings.SplitSeq(strings.TrimSuffix(table, "\n"), "\n") {
-		// Only ASCII spaces separate fields. In the fifth field, the mount
-		// point, the kernel escapes spaces, tabs, newlines and backslashes.
-		fields := strings.SplitN(line, " ", 6)
-		if len(fields) != 6 || !filepath.IsAbs(fields[4]) {
-			return errors.New("invalid mountinfo entry")
-		}
-		point := mountPathDecoder.Replace(fields[4])
-		if point == root || strings.HasPrefix(point, root+"/") {
-			return &UnsafeTreeError{Reason: "nested mount in clone"}
-		}
+	nested, err := mountinfo.Below(root, table)
+	if err != nil {
+		return err
+	}
+	if nested {
+		return &UnsafeTreeError{Reason: "nested mount in clone"}
 	}
 	return nil
 }
