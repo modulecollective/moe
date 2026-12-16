@@ -259,8 +259,10 @@ func redFixBody(pj *project.Metadata, v branchVerdict) string {
 	for _, r := range v.Failed {
 		fmt.Fprintf(&b, "- %s (%s): %s\n", r.WorkflowName, r.Conclusion, r.URL)
 	}
-	b.WriteString("\nFiled by the heartbeat and placed first on the docket, so the project's\n" +
-		"other entries wait until the branch is green again. If the branch turns\n" +
-		"green before this is picked, the heartbeat closes it.\n")
+	b.WriteString("\nThe heartbeat placed this fix first on the shared docket. While it\n" +
+		"stays first, later entries across all projects wait for automatic\n" +
+		"rides and CI repairs. Eligible docketed PRs can still merge. When the\n" +
+		"default branch turns green, the heartbeat drops and closes this fix\n" +
+		"only if it is still on the docket and work has yet to start.\n")
 	return b.String()
 }

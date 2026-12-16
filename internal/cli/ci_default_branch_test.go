@@ -112,8 +112,20 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	}
 	admission := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
 	assertDocketTrailers(t, root, admission, "MoE-Docket-Added: moe/"+fix)
-	if body := readCanvas(t, root, "moe", fix, "design"); !strings.Contains(body, "`h1`") || !strings.Contains(body, "CI (failure): https://ci/CI") || strings.Contains(body, "Lint") {
+	body := readCanvas(t, root, "moe", fix, "design")
+	if !strings.Contains(body, "`h1`") || !strings.Contains(body, "CI (failure): https://ci/CI") || strings.Contains(body, "Lint") {
 		t.Fatalf("fix canvas:\n%s", body)
+	}
+	// The brief's queue promise, read past its line wrapping: every
+	// project's automatic starts wait, merges don't, and green closes
+	// only an unstarted fix still on the docket.
+	const queued = "The heartbeat placed this fix first on the shared docket. " +
+		"While it stays first, later entries across all projects wait for automatic rides and CI repairs. " +
+		"Eligible docketed PRs can still merge. " +
+		"When the default branch turns green, the heartbeat drops and closes this fix " +
+		"only if it is still on the docket and work has yet to start."
+	if !strings.Contains(strings.Join(strings.Fields(body), " "), queued) {
+		t.Fatalf("fix canvas misstates the queue:\n%s", body)
 	}
 	if slices.Contains(ci.reads, "owner/gamma") {
 		t.Fatalf("read CI for a project with no docket entry: %v", ci.reads)
