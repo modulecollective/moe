@@ -892,8 +892,8 @@ func init() {
 
 // cascadeStepResult records one dispatched stage's outcome. deferred
 // is non-empty only when push's pre-push gate handed off to a
-// recovery build session — its value ("rebase-conflict" or
-// "hook-failure") is what the summary renders inside
+// recovery build session — its value ("rebase-conflict",
+// "merge-replay" or "hook-failure") is what the summary renders inside
 // `push deferred to recovery (...)`. A deferred step is a stop, not
 // a ship, regardless of the recovery session's own exit code.
 //
@@ -1478,6 +1478,8 @@ func deferredLabel(recovery string) string {
 	switch recovery {
 	case "rebase-conflict":
 		return "rebase conflict"
+	case "merge-replay":
+		return "merge replay"
 	case "hook-failure":
 		return "pre-push hook"
 	default:

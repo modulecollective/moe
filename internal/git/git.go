@@ -553,6 +553,12 @@ func ResolveCommit(dir, ref string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
+// ResolveTree verifies that rev peels to a tree and returns its object ID.
+func ResolveTree(dir, rev string) (string, error) {
+	out, err := Output(dir, "rev-parse", "--verify", rev+"^{tree}")
+	return strings.TrimSpace(out), err
+}
+
 // Upstream returns the upstream ref name (e.g. "origin/main") for the
 // branch checked out in dir, or "" if no upstream is configured (or
 // HEAD is detached, or any other rev-parse @{u} failure). The "" case

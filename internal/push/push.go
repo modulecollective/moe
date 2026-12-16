@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -54,11 +55,18 @@ func (g RemoteGit) commandContext() (context.Context, context.CancelFunc) {
 // from EnsureRebasedOntoDefault up to the caller, where it triggers
 // the chain-back to a fresh build session. Populated only on a
 // conflict; nil from EnsureRebasedOntoDefault means the run branch
-// was already up to date or the rebase landed cleanly.
+// was already linear above the default tip or the rebase landed and
+// verified cleanly. The rebase is aborted and the run branch is
+// attached and clean at OriginalTip before this is returned.
 type RebaseConflictError struct {
 	Branch        string
 	DefaultBranch string
 	Conflicts     []string
+	// OriginalTip is the run branch tip the abort restored; earlier
+	// conflict resolutions are reachable from it.
+	OriginalTip string
+	// DefaultTip is the fetched default commit the rebase targeted.
+	DefaultTip string
 }
 
 func (e *RebaseConflictError) Error() string {
@@ -66,12 +74,45 @@ func (e *RebaseConflictError) Error() string {
 		e.Branch, e.DefaultBranch, len(e.Conflicts))
 }
 
-// EnsureRebasedOntoDefault fetches origin's default branch, then
-// rebases `branch` onto it if origin has moved past the merge-base.
-// Returns nil when the branch was already up to date or after a clean
-// rebase, and *RebaseConflictError on a rebase conflict (the rebase
-// is aborted before returning so the clone is left clean for the
-// chain-back).
+// LinearReplayError reports a merge-free replay of a run branch that
+// completed without conflicts but could not be shown to preserve the
+// reviewed work: the replayed tree differs from the expected one, the
+// replay left no commits above the default tip, or the default and the
+// original tip do not merge cleanly. The replay is not promoted; the
+// run branch is attached and clean at OriginalTip.
+type LinearReplayError struct {
+	Branch        string
+	DefaultBranch string
+	OriginalTip   string
+	DefaultTip    string
+	// Candidate is the replayed commit that failed the check.
+	Candidate string
+	// Check names the failed check.
+	Check string
+}
+
+func (e *LinearReplayError) Error() string {
+	return fmt.Sprintf("push: replaying %s onto origin/%s without merge commits failed a check: %s; kept %s at %s (default %s)",
+		e.Branch, e.DefaultBranch, e.Check, e.Branch, e.OriginalTip, e.DefaultTip)
+}
+
+// EnsureRebasedOntoDefault fetches origin's default branch and leaves
+// `branch` descending from the fetched tip D with no merge commits in
+// D..branch. Merges already reachable from D are fine.
+//
+//   - Linear and includes D: the tip is kept exactly; no rebase.
+//   - Linear and missing D: the branch is rebased onto D.
+//   - A merge above D (whether or not D advanced): the branch is replayed
+//     detached without merges, and the candidate is promoted only when it
+//     descends from D linearly and its tree matches the original tip's
+//     (D included) or the clean merge-tree of D and the tip (D advanced).
+//
+// Returns nil once the attached run branch satisfies the rule,
+// *RebaseConflictError on a replay conflict, *LinearReplayError when a
+// clean replay failed its preservation check, and a plain error on any
+// probe, setup, abort, ref-update or checkout failure. Both typed errors
+// come back with the run branch attached and clean at its original tip.
+// HEAD must be attached to the run branch on entry.
 func (g RemoteGit) EnsureRebasedOntoDefault(clonePath, branch, defaultBranch string, stdout io.Writer) error {
 	cliout.Printf(stdout, "fetching origin/%s...\n", defaultBranch)
 	if err := g.fetchDefault(clonePath, defaultBranch); err != nil {
@@ -79,41 +120,333 @@ func (g RemoteGit) EnsureRebasedOntoDefault(clonePath, branch, defaultBranch str
 	}
 
 	originRef := "refs/remotes/origin/" + defaultBranch
-	originSHA, err := git.RevParse(clonePath, originRef)
+	base, err := git.ResolveCommit(clonePath, originRef)
 	if err != nil {
 		return fmt.Errorf("push: resolve %s: %w", originRef, err)
 	}
-	branchSHA, err := git.RevParse(clonePath, "refs/heads/"+branch)
-	if err != nil {
+	r := rebaseTarget{dir: clonePath, branch: branch, defaultBranch: defaultBranch, base: base}
+	if r.tip, err = git.ResolveCommit(clonePath, r.ref()); err != nil {
 		return fmt.Errorf("push: resolve %s: %w", branch, err)
 	}
-
-	// origin/<default> already an ancestor of moe/<run> means the run
-	// branch already includes everything on default — no rebase needed.
-	if _, err := git.Combined(clonePath, "merge-base", "--is-ancestor", originSHA, branchSHA); err == nil {
-		return nil
+	if err := r.requireAttached(); err != nil {
+		return err
 	}
-
-	cliout.Printf(stdout, "rebasing %s onto origin/%s...\n", branch, defaultBranch)
-	out, err := git.Combined(clonePath, "rebase", originRef)
+	if paused, err := git.RebaseInProgress(clonePath); err != nil {
+		return fmt.Errorf("push: check for a paused rebase in %s: %w", clonePath, err)
+	} else if paused {
+		return fmt.Errorf("push: %s is mid-rebase; finish or abort it before pushing %s", clonePath, branch)
+	}
+	h, err := readHistory(clonePath, base, r.tip)
 	if err != nil {
-		// Capture the conflict file list before the abort discards the
-		// rebase state, so the kickoff prompt can name them.
-		conflicts := unmergedPaths(clonePath)
-		if _, abortErr := git.Combined(clonePath, "rebase", "--abort"); abortErr != nil {
-			// If --abort itself fails the clone is in a bad state and the
-			// operator needs to look — surface that specifically.
-			return fmt.Errorf("push: rebase %s onto origin/%s failed and --abort also failed: %w (%s)",
-				branch, defaultBranch, abortErr, out)
+		return err
+	}
+	switch {
+	case h.includesBase && !h.hasMerge:
+		return nil
+	case !h.hasMerge:
+		return r.rebaseLinear(stdout)
+	default:
+		return r.replayWithoutMerges(h, stdout)
+	}
+}
+
+// rebaseTarget is one rebase attempt: the run branch at tip, onto base.
+type rebaseTarget struct {
+	dir, branch, defaultBranch string
+	base, tip                  string
+}
+
+func (r rebaseTarget) ref() string { return "refs/heads/" + r.branch }
+
+// rebaseArgs pins the replay shape against rebase.rebaseMerges,
+// rebase.updateRefs and rebase.autoSquash in the clone's config.
+func rebaseArgs(rest ...string) []string {
+	return append([]string{"rebase", "--no-rebase-merges", "--no-update-refs", "--no-autosquash"}, rest...)
+}
+
+// rebaseLinear is the existing path for a linear branch missing base.
+func (r rebaseTarget) rebaseLinear(stdout io.Writer) error {
+	cliout.Printf(stdout, "rebasing %s onto origin/%s...\n", r.branch, r.defaultBranch)
+	if out, err := git.Combined(r.dir, rebaseArgs(r.base)...); err != nil {
+		return r.replayFailed(out, err)
+	}
+	if err := r.verifyShippable(); err != nil {
+		return err
+	}
+	cliout.Printf(stdout, "rebased %s onto origin/%s\n", r.branch, r.defaultBranch)
+	return nil
+}
+
+// replayWithoutMerges replays base..tip detached, checks the candidate
+// and promotes it only when it preserves the reviewed work.
+func (r rebaseTarget) replayWithoutMerges(h history, stdout io.Writer) error {
+	cliout.Printf(stdout, "%s has merge commits above origin/%s; replaying it without them...\n", r.branch, r.defaultBranch)
+	// Full IDs for both ends: the run branch stays at tip while Git
+	// builds the candidate on a detached HEAD.
+	if out, err := git.Combined(r.dir, rebaseArgs(r.base, r.tip)...); err != nil {
+		return r.replayFailed(out, err)
+	}
+	candidate, err := git.ResolveCommit(r.dir, "HEAD")
+	if err != nil {
+		return r.stop("read the replayed commit", err, "")
+	}
+	if attached, err := r.headAttached(); err != nil {
+		return r.stop("check HEAD after the replay", err, candidate)
+	} else if attached {
+		return r.stop("check HEAD after the replay", errors.New("HEAD is attached; the replay was expected to stay detached"), candidate)
+	}
+	if now, err := git.ResolveCommit(r.dir, r.ref()); err != nil || now != r.tip {
+		return r.stop("check the run branch after the replay",
+			fmt.Errorf("run branch moved to %q during the replay (%v)", now, err), candidate)
+	}
+	check, err := r.checkCandidate(h, candidate)
+	if err != nil {
+		if rerr := r.restore(); rerr != nil {
+			return r.stop("restore the run branch after a failed check", fmt.Errorf("%w (after: %v)", rerr, err), candidate)
 		}
-		return &RebaseConflictError{
-			Branch:        branch,
-			DefaultBranch: defaultBranch,
-			Conflicts:     conflicts,
+		return err
+	}
+	if check != "" {
+		if err := r.restore(); err != nil {
+			return r.stop("restore the run branch after a failed replay check", err, candidate)
+		}
+		return &LinearReplayError{
+			Branch: r.branch, DefaultBranch: r.defaultBranch,
+			OriginalTip: r.tip, DefaultTip: r.base, Candidate: candidate, Check: check,
 		}
 	}
-	cliout.Printf(stdout, "rebased %s onto origin/%s\n", branch, defaultBranch)
+	msg := "moe push: replay " + r.branch + " onto " + r.base + " without merges"
+	if out, err := git.Combined(r.dir, "update-ref", "-m", msg, r.ref(), candidate, r.tip); err != nil {
+		if rerr := r.restore(); rerr != nil {
+			return r.stop("promote the replay", fmt.Errorf("%w (%s); restore also failed: %v", err, out, rerr), candidate)
+		}
+		return r.stop("promote the replay", fmt.Errorf("%w (%s)", err, out), candidate)
+	}
+	if out, err := git.Combined(r.dir, "symbolic-ref", "-m", msg, "HEAD", r.ref()); err != nil {
+		return r.stop("reattach HEAD to the promoted run branch", fmt.Errorf("%w (%s)", err, out), candidate)
+	}
+	if err := r.verifyShippable(); err != nil {
+		return err
+	}
+	cliout.Printf(stdout, "replayed %s onto origin/%s without merge commits (%s -> %s)\n",
+		r.branch, r.defaultBranch, git.ShortSHA(r.tip), git.ShortSHA(candidate))
 	return nil
+}
+
+// checkCandidate returns the failed preservation check, or "" when the
+// candidate may replace the run branch. An error means a check could
+// not run.
+func (r rebaseTarget) checkCandidate(h history, candidate string) (string, error) {
+	if candidate == r.base {
+		return "the replay left no commits above the default tip", nil
+	}
+	ch, err := readHistory(r.dir, r.base, candidate)
+	if err != nil {
+		return "", err
+	}
+	if !ch.includesBase || ch.hasMerge {
+		return "", fmt.Errorf("push: replayed commit %s is not a linear descendant of %s", candidate, r.base)
+	}
+	got, err := git.ResolveTree(r.dir, candidate)
+	if err != nil {
+		return "", fmt.Errorf("push: read tree of %s: %w", candidate, err)
+	}
+	if h.includesBase {
+		want, err := git.ResolveTree(r.dir, r.tip)
+		if err != nil {
+			return "", fmt.Errorf("push: read tree of %s: %w", r.tip, err)
+		}
+		if got != want {
+			return fmt.Sprintf("replayed tree %s differs from the original tip's tree %s", got, want), nil
+		}
+		return "", nil
+	}
+	out, err := git.Output(r.dir, "merge-tree", "--write-tree", "--no-messages", r.base, r.tip)
+	if exitCode(err) == 1 {
+		return fmt.Sprintf("the default tip and the original tip do not merge cleanly (git merge-tree %s %s)", r.base, r.tip), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("push: merge-tree %s %s: %w", r.base, r.tip, err)
+	}
+	want, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	if got != want {
+		return fmt.Sprintf("replayed tree %s differs from the merge of the default and original tips %s", got, want), nil
+	}
+	return "", nil
+}
+
+// replayFailed handles a rebase that exited non-zero. A rebase paused
+// at a conflict is aborted and the run branch restored before the typed
+// conflict returns. A rebase that never started (or stopped for another
+// reason) is not reported as a conflict.
+func (r rebaseTarget) replayFailed(out string, rebaseErr error) error {
+	paused, err := git.RebaseInProgress(r.dir)
+	if err != nil {
+		return r.stop("inspect the failed rebase", fmt.Errorf("%w (rebase: %v: %s)", err, rebaseErr, out), "")
+	}
+	if !paused {
+		// Nothing to abort. Reattach if the failed start left HEAD
+		// detached at the untouched tip.
+		cause := fmt.Errorf("%w (%s)", rebaseErr, out)
+		if err := r.restore(); err != nil {
+			return r.stop("start the rebase", fmt.Errorf("%w; reattach also failed: %v", cause, err), "")
+		}
+		return r.stop("start the rebase", cause, "")
+	}
+	// Capture the conflict file list before the abort discards the
+	// rebase state, so the kickoff prompt can name them.
+	conflicts := unmergedPaths(r.dir)
+	if abortOut, err := git.Combined(r.dir, "rebase", "--abort"); err != nil {
+		// The paused state stays for inspection.
+		return fmt.Errorf("push: rebase %s onto origin/%s failed and --abort also failed: %w (%s); rebase output: %s; tip %s, default %s",
+			r.branch, r.defaultBranch, err, abortOut, out, r.tip, r.base)
+	}
+	if err := r.restore(); err != nil {
+		return r.stop("restore the run branch after aborting the rebase", err, "")
+	}
+	return &RebaseConflictError{
+		Branch:        r.branch,
+		DefaultBranch: r.defaultBranch,
+		Conflicts:     conflicts,
+		OriginalTip:   r.tip,
+		DefaultTip:    r.base,
+	}
+}
+
+// restore leaves HEAD attached to the run branch at its original tip
+// with a clean tracked checkout. A detached HEAD is switched back to
+// the branch; Git refuses that switch rather than discard local edits.
+func (r rebaseTarget) restore() error {
+	attached, err := r.headAttached()
+	if err != nil {
+		return err
+	}
+	if !attached {
+		if out, err := git.Combined(r.dir, "switch", "--quiet", "--no-guess", r.branch); err != nil {
+			return fmt.Errorf("switch back to %s: %w (%s)", r.branch, err, out)
+		}
+	}
+	return r.verifyCheckout(r.tip)
+}
+
+// verifyShippable checks the attached run branch after a rebase: a
+// clean checkout whose tip descends from base with no merges above it.
+func (r rebaseTarget) verifyShippable() error {
+	tip, err := git.ResolveCommit(r.dir, r.ref())
+	if err != nil {
+		return r.stop("resolve the rebased run branch", err, "")
+	}
+	if err := r.verifyCheckout(tip); err != nil {
+		return r.stop("verify the rebased checkout", err, tip)
+	}
+	h, err := readHistory(r.dir, r.base, tip)
+	if err != nil {
+		return err
+	}
+	if !h.includesBase || h.hasMerge {
+		return r.stop("verify the rebased history",
+			fmt.Errorf("%s is not a linear descendant of %s", tip, r.base), tip)
+	}
+	return nil
+}
+
+// verifyCheckout requires HEAD attached to the run branch at want, no
+// paused rebase and no tracked changes.
+func (r rebaseTarget) verifyCheckout(want string) error {
+	if err := r.requireAttached(); err != nil {
+		return err
+	}
+	got, err := git.ResolveCommit(r.dir, r.ref())
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("%s is at %s, want %s", r.branch, got, want)
+	}
+	if paused, err := git.RebaseInProgress(r.dir); err != nil {
+		return err
+	} else if paused {
+		return errors.New("a rebase is still in progress")
+	}
+	entries, err := git.TrackedStatus(r.dir)
+	if err != nil {
+		return err
+	}
+	if len(entries) > 0 {
+		return fmt.Errorf("checkout has %d tracked change(s)\n%s", len(entries), listedPaths(entries))
+	}
+	return nil
+}
+
+// headAttached reports whether HEAD is a symbolic ref to the run
+// branch. Detached reads as false; attached to another branch is an
+// error.
+func (r rebaseTarget) headAttached() (bool, error) {
+	out, err := git.Output(r.dir, "symbolic-ref", "--quiet", "HEAD")
+	if exitCode(err) == 1 {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read HEAD: %w", err)
+	}
+	if ref := strings.TrimSpace(out); ref != r.ref() {
+		return false, fmt.Errorf("HEAD is on %s, not %s", ref, r.ref())
+	}
+	return true, nil
+}
+
+func (r rebaseTarget) requireAttached() error {
+	attached, err := r.headAttached()
+	if err == nil && !attached {
+		err = fmt.Errorf("HEAD is detached, not on %s", r.ref())
+	}
+	if err != nil {
+		return fmt.Errorf("push: %s must have %s checked out: %w", r.dir, r.branch, err)
+	}
+	return nil
+}
+
+// stop renders a loud failure naming the step, branch and SHAs.
+func (r rebaseTarget) stop(step string, err error, candidate string) error {
+	shas := "tip " + r.tip + ", default " + r.base
+	if candidate != "" {
+		shas += ", candidate " + candidate
+	}
+	return fmt.Errorf("push: %s for %s in %s (%s): %w", step, r.branch, r.dir, shas, err)
+}
+
+// history is what readHistory learns about base..tip.
+type history struct {
+	includesBase bool
+	hasMerge     bool
+}
+
+// readHistory reports whether tip descends from base and whether any
+// merge commit sits in base..tip. Any probe failure is an error.
+func readHistory(dir, base, tip string) (history, error) {
+	var h history
+	out, err := git.Combined(dir, "merge-base", "--is-ancestor", base, tip)
+	switch {
+	case err == nil:
+		h.includesBase = true
+	case exitCode(err) == 1:
+	default:
+		return h, fmt.Errorf("push: check whether %s descends from %s: %w (%s)", tip, base, err, out)
+	}
+	merges, err := git.Output(dir, "rev-list", "--merges", "--max-count=1", base+".."+tip)
+	if err != nil {
+		return h, fmt.Errorf("push: list merge commits in %s..%s: %w", base, tip, err)
+	}
+	h.hasMerge = strings.TrimSpace(merges) != ""
+	return h, nil
+}
+
+// exitCode returns Git's exit status, or -1 when err is not an exit.
+func exitCode(err error) int {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exitErr.ExitCode()
+	}
+	return -1
 }
 
 // DefaultAdvanced reports whether origin's default branch has moved

@@ -92,7 +92,7 @@ func transferOutcomeUnknown(err error) bool {
 // `push deferred to recovery (rebase conflict) — stopped` instead of
 // claiming a ship that never happened.
 //
-// Recovery is "rebase-conflict" or "hook-failure". Project and Run
+// Recovery is "rebase-conflict", "merge-replay" or "hook-failure". Project and Run
 // echo the run the deferral fired on, so callers logging this don't
 // have to plumb the metadata separately.
 type pushDeferredError struct {
@@ -471,6 +471,11 @@ func runPushTypedWithOptions(workflow string, args []string, opts pushRunOptions
 				code, derr := openCodeSessionForRebaseConflict(md, conflict, opts.Headless, stdout, stderr)
 				return code, derr
 			}
+			if replay, ok := errors.AsType[*push.LinearReplayError](err); ok {
+				moePrintf(stderr, "%v\n", replay)
+				code, derr := openCodeSessionForLinearReplay(md, replay, opts.Headless, stdout, stderr)
+				return code, derr
+			}
 			if fail, ok := errors.AsType[*hookFailure](err); ok {
 				moePrintf(stderr, "%v\n", fail)
 				code, derr := openCodeSessionForHookFailure(md, fail, opts.Headless, stdout, stderr)
@@ -690,6 +695,9 @@ func buildRebaseConflictKickoff(workflow string, c *push.RebaseConflictError) st
 	var b strings.Builder
 	fmt.Fprintf(&b, "`moe %s push` hit conflicts rebasing %s onto origin/%s. The rebase was aborted. The sandbox is clean at the pre-rebase tip.\n\n",
 		workflow, c.Branch, c.DefaultBranch)
+	if c.OriginalTip != "" {
+		fmt.Fprintf(&b, "Pre-rebase tip: %s\nTarget (origin/%s): %s\n\n", c.OriginalTip, c.DefaultBranch, c.DefaultTip)
+	}
 	if len(c.Conflicts) > 0 {
 		b.WriteString("Conflicting paths:\n")
 		for _, p := range c.Conflicts {
@@ -698,6 +706,27 @@ func buildRebaseConflictKickoff(workflow string, c *push.RebaseConflictError) st
 		b.WriteString("\n")
 	}
 	b.WriteString("Leave the branch rebased onto that target with the resolution committed and verified against the design. After a ready recovery, the harness offers or retries push.\n")
+	return b.String()
+}
+
+// openCodeSessionForLinearReplay opens build recovery for a merge-free
+// replay that completed but failed its preservation check. The replay
+// was never promoted, so the kickoff says the branch is back at its
+// original tip rather than that a rebase was aborted.
+//
+// Overridable in tests.
+var openCodeSessionForLinearReplay = func(md *run.Metadata, replay *push.LinearReplayError, headless bool, stdout, stderr io.Writer) (int, error) {
+	kickoff := buildLinearReplayKickoff(md.Workflow, replay)
+	return openCodeRecoverySession(md, "merge-replay", headless, kickoff, stdout, stderr)
+}
+
+// buildLinearReplayKickoff carries the failed replay check into build.
+func buildLinearReplayKickoff(workflow string, e *push.LinearReplayError) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "`moe %s push` found merge commits on %s above origin/%s. It replayed the branch without them, and the replay completed but failed a check: %s. The replay was discarded. The sandbox is clean at the original tip.\n\n",
+		workflow, e.Branch, e.DefaultBranch, e.Check)
+	fmt.Fprintf(&b, "Original tip: %s\nTarget (origin/%s): %s\nDiscarded replay: %s\n\n", e.OriginalTip, e.DefaultBranch, e.DefaultTip, e.Candidate)
+	b.WriteString("Leave the branch rebased onto that target with no merge commits of its own, keeping every edit the original tip carries, committed and verified against the design. After a ready recovery, the harness offers or retries push.\n")
 	return b.String()
 }
 

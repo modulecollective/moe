@@ -227,6 +227,11 @@ esac
 			if !strings.Contains(string(prompt), tc.wantPrompt) {
 				t.Errorf("agent prompt missing %q", tc.wantPrompt)
 			}
+			// The run-history contract rides build's Committing section
+			// into both kickback routes; design stays read-only without it.
+			if got, want := strings.Contains(string(prompt), integrateDefaultContract), tc.stage == "build"; got != want {
+				t.Errorf("%s prompt carries the integrate-default contract = %t, want %t", tc.stage, got, want)
+			}
 
 			wf, err := lookupWorkflow(md.Workflow)
 			if err != nil {
@@ -265,6 +270,10 @@ esac
 		})
 	}
 }
+
+// integrateDefaultContract is the build Committing sentence on run
+// history, as rendered into the stage prompt.
+const integrateDefaultContract = "When you integrate the default branch, leave the run commits rebased onto\nit, with no merge commits of their own."
 
 // TestPromptKickbackNParks: `n` declines without dispatching — the run
 // stays parked at the blocked stage for the operator to return to.

@@ -1040,6 +1040,19 @@ flips to merged or closed. A run's first unflagged ship — bare `moe sdlc push`
 repair on a pushed run with a recorded PR ships only to that PR; see
 [Cascades](#cascades-the-bang-vocabulary).
 
+Before either route runs the project's pre-push scripts, push fetches the
+default branch and requires the run branch to descend from its tip with no
+merge commits above it. A linear branch that already contains the tip ships as
+it stands, and one behind the tip is rebased onto it. A branch with a merge
+above the tip, whether it merged the default or a side branch, is replayed onto
+the tip without its merges. MoE keeps that replay only when it adds commits and
+its tree matches the original tip's, or, when the default has moved, the clean
+merge of the default and the original tip. A replay conflict opens build
+recovery as a rebase conflict, and a failed check opens it as a merge replay.
+Either way the run branch is back at its original tip, which the kickoff names.
+Push stops without recovery when it cannot read the history, start the rebase
+or restore the checkout, and names the branch and commits involved.
+
 On the PR route, MoE publishes the reviewed branch before it runs the push
 canvas turn. Synthesis refreshes the canvas on each push. A new PR takes its
 description from the canvas, and an existing PR keeps its description. The

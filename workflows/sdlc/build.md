@@ -75,5 +75,10 @@ gate reads committed history, not the working tree, and refuses a dirty
 tree: `git status` must be clean when you hand back, unless the gates are
 blocked on purpose with the work in progress named.
 
+When you integrate the default branch, leave the run commits rebased onto
+it, with no merge commits of their own. Push replays a merge above the
+fetched default without it, and hands back to build when that replay
+conflicts or cannot keep the tree.
+
 A turn that leaves a background process alive (a server, a daemon) does
 not end.

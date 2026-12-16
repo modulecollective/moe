@@ -547,6 +547,9 @@ done
 		!bytes.Contains(rendered, []byte("also cancelled: CANCELLED")) {
 		t.Fatalf("fresh job verdicts missing from rendered kickoff: %v", err)
 	}
+	if !bytes.Contains(rendered, []byte(integrateDefaultContract)) {
+		t.Fatal("CI repair build prompt is missing the integrate-default contract")
+	}
 	if merges != 0 {
 		t.Fatalf("incident replay issued %d merges", merges)
 	}
