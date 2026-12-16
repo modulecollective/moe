@@ -268,9 +268,9 @@ func TestUsagePageRejectsDayOverflow(t *testing.T) {
 // calendarFixture is a bureaucracy with a year of stages around the
 // report's 30-day window: two projects' stages on one day three days
 // ago, an unpriced stage 60 days ago (outside the window, inside the
-// year), a stage 400 days ago (before the year) and an untimed one (no
-// journal turn dates it). It returns the server, the root and the
-// 60-day-old stage's transcript path.
+// year), a stage 385 days ago (before the year, inside a 400-day
+// report) and an untimed one (no journal turn dates it). It returns the
+// server, the root and the 60-day-old stage's transcript path.
 func calendarFixture(t *testing.T) (*server, string, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -294,8 +294,12 @@ func calendarFixture(t *testing.T) (*server, string, string) {
 	seedUsageThread(t, root, "beta", "cal-b", "design", usageTurn("cb", "claude-opus-5", 2000, 0), at(3, 15))
 	// 1 + 50,000 + 5 = 50,006, on a model with no price.
 	seedUsageThread(t, root, "alpha", "cal-a", "build", usageTurn("cc", "mystery-model-1", 50000, 5), at(60, 12))
-	// 9,000,001, before the year.
-	seedUsageThread(t, root, "alpha", "cal-old", "design", usageTurn("cd", "claude-opus-5", 9_000_000, 0), at(400, 12))
+	// 9,000,001, before the year. The grid reaches back 364–370 days and
+	// since=400d cuts off 9,600 hours before the request, so 385 days
+	// keeps about two weeks of margin on each side at any time of day in
+	// any zone; at 400 days the noon stage fell out of that report once
+	// the request passed noon.
+	seedUsageThread(t, root, "alpha", "cal-old", "design", usageTurn("cd", "claude-opus-5", 9_000_000, 0), at(385, 12))
 	// 1 + 700 + 76 = 777, committed with no MoE trailers.
 	untimed := filepath.Join(root, run.ThreadPathFor("claude", "beta", "cal-untimed", "design"))
 	if err := os.MkdirAll(filepath.Dir(untimed), 0o755); err != nil {
