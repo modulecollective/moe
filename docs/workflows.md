@@ -848,10 +848,11 @@ moe input add moe/change-auth-defaults --at code:docs/logo.png "Lighter, please.
 
 A code comment records its path, side, Git object, base and head. A line
 comment also saves a bounded excerpt. As code moves, the rail looks for the
-quoted text and marks a passage that changed. Other base comments show their
-stored context and an **Open base file** link. **Show the diff as reviewed**
-opens the recorded comparison or base file at the comment. The agent receives
-the address, quote and feedback when the comment is sent.
+quoted text and marks a passage that changed. **Open base file** finds the
+comment in the displayed comparison. **Show the diff as reviewed** opens
+the comparison recorded with the comment, at the original file and range
+for base feedback. The agent receives the address, quote and feedback when
+the comment is sent.
 
 A run's commits live in its source tree until they ship, so MoE keeps them in
 the project's canonical repository, `projects/<p>/src`, under

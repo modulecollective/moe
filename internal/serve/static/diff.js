@@ -438,6 +438,7 @@
     old.parentElement.dataset.view = fresh.dataset.view;
     if (rail) rail.swapBody(old, node);
     else old.replaceWith(node);
+    reconcileFinderBase();
     moved.hidden = true;
     decorate(node);
     syncView();
@@ -485,11 +486,11 @@
   // The live refresh swaps the status line and the rail; the body follows
   // only when the identity they carry moves, and never under an open box.
   doc.addEventListener('moe:swapped', () => {
+    reconcileFinderBase();
     syncNavigation();
     const st = doc.getElementById('diff-status');
     const b = body();
     if (!st || !b || st.dataset.identity === b.dataset.identity) return;
-    if (finder) finder.baseChanged(st.dataset.identity.split('..')[0]);
     if (rail && rail.isOpen()) {
       const moved = doc.getElementById('diff-moved');
       if (moved) moved.hidden = false;
@@ -531,6 +532,13 @@
     } finally { checking = false; }
   }
 
+  // A body fetch and a live status swap can arrive in either order.
+  function reconcileFinderBase() {
+    const statusBase = doc.getElementById('diff-status')?.dataset.identity?.split('..')[0];
+    const bodyBase = body()?.dataset.identity?.split('..')[0];
+    finder?.setBase(statusBase && statusBase === bodyBase ? statusBase : '');
+  }
+
   function setupFinder(index) {
     if (!index) return null;
     const form = index.querySelector('.diff-find');
@@ -539,8 +547,7 @@
     const message = index.querySelector('.diff-find-message');
     const toggle = index.querySelector('.diff-files-toggle');
     const scroll = index.querySelector('.diff-index-scroll');
-    const baseOf = () => doc.getElementById('diff-status').dataset.identity.split('..')[0];
-    let base = baseOf(), opener, timer, request, active = -1, generation = 0;
+    let base = '', opener, timer, request, active = -1, generation = 0;
     let navigation = '';
     form.hidden = true;
     index.classList.add('is-enhanced');
@@ -576,7 +583,8 @@
     function clear() {
       generation++;
       root.clearTimeout(timer);
-      if (request) request.abort();
+      request?.abort();
+      request = undefined;
       active = -1;
       list.replaceChildren();
       list.hidden = true;
@@ -592,7 +600,14 @@
     function schedule() {
       clear();
       if (!field.value || form.hidden) return;
+      if (!base) {
+        message.textContent = rail?.isOpen()
+          ? 'Use Refresh to update file suggestions. Exact paths still work.'
+          : 'Waiting for the displayed base. Exact paths still work.';
+        return;
+      }
       const expected = generation;
+      const requestedBase = base;
       const query = field.value;
       timer = root.setTimeout(async () => {
         request = new AbortController();
@@ -602,9 +617,8 @@
           const response = await root.fetch(target, { signal: request.signal, cache: 'no-store' });
           if (!response.ok) throw new Error();
           const result = await response.json();
-          if (expected !== generation || form.hidden || baseOf() !== base) return;
+          if (expected !== generation || form.hidden || result.base !== requestedBase) return;
           if (result.error) { message.textContent = result.error; return; }
-          if (result.base !== base) return;
           for (const [i, path] of result.paths.entries()) {
             const li = doc.createElement('li');
             li.setAttribute('role', 'presentation');
@@ -665,9 +679,17 @@
     });
     const selected = scroll.querySelector('.is-selected');
     if (selected) scroll.scrollTop = selected.offsetTop - scroll.offsetTop;
-    return { syncNavigation, baseChanged(value) { if (base !== value) { base = value; schedule(); } } };
+    return {
+      syncNavigation,
+      setBase(value) {
+        if (base === value) return;
+        base = value;
+        schedule();
+      },
+    };
   }
   const finder = setupFinder(fileIndex);
+  reconcileFinderBase();
   syncNavigation();
   if (rail && fileIndex) new ResizeObserver(() => rail.place()).observe(fileIndex);
 

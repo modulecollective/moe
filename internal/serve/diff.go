@@ -670,7 +670,7 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 			q.Set("at", a.Head)
 			q.Set("comment", strconv.Itoa(c.ID))
 			if a.Side == rundiff.Base {
-				c.AsReviewed = baseFileHref(r.URL.Path, q, a.Path, a.Start, c.ID)
+				c.AsReviewed = baseCommentHref(r.URL.Path, q, a.Path, c.ID)
 			} else {
 				c.AsReviewed = fmt.Sprintf("%s#comment-%d", diffHref(r.URL.Path, q), c.ID)
 			}
@@ -708,7 +708,7 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var baseWindow baseWindowEntry
+	var baseWindow baseReaderWindow
 	if review && query.Has("file") {
 		baseWindow = s.openBaseReader(r, shown, &vm)
 	}
@@ -728,16 +728,16 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	place := func(c *commentVM, a input.Anchor) bool {
 		c.Where = codeWhere(a.Path, a.Side, a.Start, a.End)
 		if a.Side == rundiff.Base {
-			if at == "" {
-				c.OpenFile = baseCommentHref(r.URL.Path, diffPageQuery(r), a.Path, a.Start, c.ID)
-			} else {
-				c.OpenFile = baseFileHref(r.URL.Path, diffPageQuery(r), a.Path, a.Start, c.ID)
-			}
+			c.OpenFile = baseCommentHref(r.URL.Path, diffPageQuery(r), a.Path, c.ID)
 		}
 		if vm.Reader != nil {
 			placed := s.placeBaseComment(r.Context(), dir, c, a, baseWindow)
 			if placed && !c.Changed {
-				c.Hunk, c.AsReviewed, c.OpenFile = nil, "", ""
+				c.OpenFile = ""
+				if a.Base != d.Base || a.Head != d.Head {
+					keep(c, a)
+					c.Hunk = nil
+				}
 			} else {
 				keep(c, a)
 			}

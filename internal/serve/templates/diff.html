@@ -74,6 +74,7 @@
   <div class="diff-reader-actions"><a href="{{.Back}}" data-diff-navigation>{{.BackLabel}}</a>{{if .Writable}}<button class="btn small" type="button" data-base-comment>Comment on file</button>{{end}}</div>
   <details class="diff-file" id="file-base" open data-f="base" data-base-file data-base="{{.Commit}}" data-blob="{{.Blob}}" data-old-path="{{.Path}}" data-path="{{.Path}}"{{with .Lang}} data-lang="{{.}}"{{end}}>
     <summary class="diff-file-head" id="base-file-title"><span class="badge">Base</span><span class="diff-path mono">{{.Path}}</span><span class="meta mono" title="{{.Commit}}">{{.Short}}</span></summary>
+    {{with .LocationNote}}<p class="diff-note">{{.}}</p>{{end}}
     {{with .Note}}<p class="diff-note">{{.}}</p>{{end}}
     {{if .Rows}}<div class="diff-rows" tabindex="0" aria-label="Lines of {{.Path}}. Arrow keys move, Shift extends, Enter comments."><div class="diff-hunk">
       {{range .Rows}}<div class="drow ctx base-row" data-o="{{.Number}}"{{if .Clipped}} data-clipped{{end}}><span class="ln" data-ln="{{.Number}}"></span><span class="tx">{{.Text}}</span>{{if .Clipped}}<span class="base-clipped" aria-label="Line clipped">…</span>{{end}}</div>{{end}}

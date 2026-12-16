@@ -68,7 +68,7 @@ func TestBaseReviewFindOpenAndSave(t *testing.T) {
 		}
 	}
 
-	u := baseFileHref(diffPage, url.Values{"view": {"split"}, "full": {"wide.txt"}}, literalBasePath, 0, 0)
+	u := baseFileHref(diffPage, url.Values{"view": {"split"}, "full": {"wide.txt"}}, literalBasePath)
 	gitCalls = nil
 	open := getOK(t, s, u)
 	for _, want := range []string{"Back to files", "last without newline", `data-base-file`, `data-o="2"`, `data-view="split"`, "full=wide.txt"} {
@@ -145,11 +145,11 @@ func TestBaseReviewFindOpenAndSave(t *testing.T) {
 		{"binary", "Binary file."}, {"gitlink", "Submodule pointer."}, {"empty", "Empty file."},
 		{"link", "untracked-target"}, {"../broken", "repository-relative filename"}, {"missing", "no such file at the base"},
 	} {
-		requireBaseText(t, getOK(t, s, baseFileHref(diffPage, nil, tc.path, 0, 0)), tc.note)
+		requireBaseText(t, getOK(t, s, baseFileHref(diffPage, nil, tc.path)), tc.note)
 	}
-	first := getOK(t, s, baseFileHref(diffPage, nil, "wide.txt", 1, 0))
+	first := getOK(t, s, baseFileHref(diffPage, nil, "wide.txt"))
 	requireBaseText(t, first, "line=5001")
-	later := getOK(t, s, baseFileHref(diffPage, nil, "wide.txt", 5001, 0))
+	later := getOK(t, s, diffPage+"?file=wide.txt&line=5001")
 	for _, want := range []string{`data-o="5001" data-clipped`, `data-o="5002"`, "last line"} {
 		requireBaseText(t, later, want)
 	}
@@ -174,7 +174,7 @@ func TestBaseReviewFindOpenAndSave(t *testing.T) {
 	}
 	newBase := gittest.WriteAndCommit(t, src.Dir, literalBasePath, "// inserted\npackage unit\nlast without newline", "shift the base comment")
 	gittest.Run(t, src.Dir, "update-ref", "refs/remotes/origin/main", newBase)
-	moved := getOK(t, s, baseCommentHref(diffPage, nil, literalBasePath, 2, 1))
+	moved := getOK(t, s, baseCommentHref(diffPage, nil, literalBasePath, 1))
 	requireBaseText(t, moved, `data-row="base:o:3"`)
 	if strings.Contains(railItem(t, moved, 1), "is-changed") {
 		t.Fatal("comment lost its quote after insertion at the base")
@@ -204,7 +204,7 @@ func TestBaseReviewHistoricalPair(t *testing.T) {
 	t.Cleanup(func() { _ = os.Rename(src.Dir+"-removed", src.Dir) })
 	for i, want := range []string{"package unit", "second base"} {
 		q := url.Values{"at": {second}, "comment": {fmt.Sprint(i + 1)}}
-		page := getOK(t, s, baseFileHref(diffPage, q, literalBasePath, 1, i+1))
+		page := getOK(t, s, baseCommentHref(diffPage, q, literalBasePath, i+1))
 		requireBaseText(t, page, want)
 		if strings.Contains(page, "Send to agent") || strings.Contains(page, "data-worktree") {
 			t.Fatal("historical view was writable")
@@ -214,7 +214,7 @@ func TestBaseReviewHistoricalPair(t *testing.T) {
 	gittest.Run(t, canonical, "update-ref", "-d", "refs/moe/review/fix-it/"+second)
 	gittest.Run(t, canonical, "reflog", "expire", "--expire=now", "--all")
 	gittest.Run(t, canonical, "prune", "--expire=now")
-	page := getOK(t, s, baseFileHref(diffPage, url.Values{"at": {second}, "comment": {"2"}}, literalBasePath, 1, 2))
+	page := getOK(t, s, baseCommentHref(diffPage, url.Values{"at": {second}, "comment": {"2"}}, literalBasePath, 2))
 	requireBaseText(t, page, "was not pinned")
 	requireBaseText(t, page, "second base")
 }
@@ -246,7 +246,7 @@ func TestBaseReviewIndexOpensFirstWindow(t *testing.T) {
 	checkIndex("nomination")
 	gittest.WriteAndCommit(t, src.Dir, "wide.txt", "last line\nadded\n", "change the file on the run")
 	checkIndex("changed Base link")
-	requireBaseText(t, getOK(t, s, baseCommentHref(diffPage, nil, "wide.txt", 5002, 1)), `data-row="base:o:1"`)
+	requireBaseText(t, getOK(t, s, baseCommentHref(diffPage, nil, "wide.txt", 1)), `data-row="base:o:1"`)
 }
 
 func TestBaseReviewHistoricalPictureLinks(t *testing.T) {
@@ -264,7 +264,7 @@ func TestBaseReviewHistoricalPictureLinks(t *testing.T) {
 	}
 
 	q := url.Values{"at": {head}, "comment": {"2"}, "view": {"split"}, "full": {"wide.txt", "logo.png"}}
-	reader := getOK(t, s, baseFileHref(diffPage, q, "logo.png", 0, 0))
+	reader := getOK(t, s, baseFileHref(diffPage, q, "logo.png"))
 	back := diffHref(diffPage, q)
 	requireBaseText(t, reader, `href="`+html.EscapeString(back)+`"`)
 	page := getOK(t, s, back)
@@ -300,5 +300,194 @@ func requireBaseText(t *testing.T, body, want string) {
 	t.Helper()
 	if !strings.Contains(body, want) {
 		t.Errorf("response missing %q", want)
+	}
+}
+
+func renderedDiffLink(t *testing.T, page, label string) *url.URL {
+	t.Helper()
+	before, _, found := strings.Cut(page, ">"+label+"</a>")
+	if !found {
+		t.Fatalf("missing link %q", label)
+	}
+	_, link, _ := strings.Cut(before[strings.LastIndex(before, "<a "):], `href="`)
+	href, _, _ := strings.Cut(link, `"`)
+	got, err := url.Parse(html.UnescapeString(href))
+	if err != nil || href == "" {
+		t.Fatalf("link %q = %q: %v", label, href, err)
+	}
+	return got
+}
+
+func TestBaseReviewLocatesCommentInSelectedPair(t *testing.T) {
+	src := baseReviewSource(t)
+	s, root := diffServerFor(t, src)
+	first := gittest.HeadSHA(t, src.Dir)
+	second := gittest.WriteAndCommit(t, src.Dir, "wide.txt", "last line\n"+strings.Repeat("tail\n", rundiff.MaxRows+1), "move the quote")
+	head := gittest.WriteAndCommit(t, src.Dir, "empty", "run content\n", "run changes")
+	for i, save := range []struct{ base, address string }{{first, "base:wide.txt:5002"}, {second, "base:empty"}} {
+		gittest.Run(t, src.Dir, "update-ref", "refs/remotes/origin/main", save.base)
+		if entry, err := input.AddWithOrigin(root, "alpha", "fix-it", save.address, nil, codeAtFor(t, src, save.address)); err != nil || entry.ID != i+1 {
+			t.Fatalf("save %s = %d: %v", save.address, entry.ID, err)
+		}
+	}
+	pair := url.Values{"at": {head}, "comment": {"2"}, "view": {"split"}, "full": {"wide.txt", "empty"}}
+	assertLink := func(link *url.URL, params url.Values, fragment string) {
+		t.Helper()
+		if link.Path != diffPage || link.Query().Encode() != params.Encode() || link.Fragment != fragment {
+			t.Fatalf("link %s, want %s#%s", link, diffHref(diffPage, params), fragment)
+		}
+	}
+	checkRows := func(link *url.URL, base string, line int) string {
+		t.Helper()
+		page := getOK(t, s, link.RequestURI())
+		requireBaseText(t, page, `data-identity="`+base+".."+head+`"`)
+		requireBaseText(t, railItem(t, page, 1), fmt.Sprintf(`data-row="base:o:%d"`, line))
+		requireBaseText(t, page, fmt.Sprintf(`class="drow ctx base-row" data-o="%d"`, line))
+		return page
+	}
+	for _, file := range []string{"", "empty"} {
+		q := url.Values{}
+		for k, v := range pair {
+			q[k] = v
+		}
+		if file != "" {
+			q.Set("file", file)
+		}
+		item := railItem(t, getOK(t, s, diffHref(diffPage, q)), 1)
+		open := renderedDiffLink(t, item, "Open base file")
+		q.Set("file", "wide.txt")
+		q.Set("locate", "1")
+		assertLink(open, q, "comment-1")
+		moved := checkRows(open, second, 1)
+		fromMoved := renderedDiffLink(t, railItem(t, moved, 1), "Show the diff as reviewed")
+		if fromMoved.Query().Get("comment") != "1" || fromMoved.Query().Get("locate") != "1" {
+			t.Fatalf("moved comment lost its original comparison: %s", fromMoved)
+		}
+		requireBaseText(t, getOK(t, s, open.RequestURI()+"&live=1"), `data-row="base:o:1"`)
+		next := renderedDiffLink(t, moved, "Next lines")
+		q.Del("locate")
+		q.Set("line", "5001")
+		q.Set("window", "1")
+		assertLink(next, q, "")
+		for range 2 {
+			later := getOK(t, s, next.RequestURI())
+			requireBaseText(t, later, `data-identity="`+second+".."+head+`"`)
+			requireBaseText(t, later, `class="drow ctx base-row" data-o="5001"`)
+			if strings.Contains(later, `class="drow ctx base-row" data-o="1"`) {
+				t.Fatal("Next lines returned to the comment")
+			}
+		}
+		requireBaseText(t, getOK(t, s, next.RequestURI()+"&locate=1"), `class="drow ctx base-row" data-o="5001"`)
+
+		reviewed := renderedDiffLink(t, item, "Show the diff as reviewed")
+		q.Set("comment", "1")
+		q.Set("locate", "1")
+		q.Del("line")
+		q.Del("window")
+		assertLink(reviewed, q, "comment-1")
+		checkRows(reviewed, first, 5002)
+	}
+	runPage := getOK(t, s, "/run/alpha/fix-it")
+	fromRun := renderedDiffLink(t, runPage, "base:wide.txt:5002")
+	assertLink(fromRun, url.Values{"file": {"wide.txt"}, "locate": {"1"}}, "comment-1")
+	checkRows(fromRun, second, 1)
+	legacy, err := url.Parse(diffPage + "?comment=1&file=wide.txt&line=5002#comment-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkRows(legacy, second, 1)
+	requireBaseText(t, getOK(t, s, diffPage+"?file=wide.txt&locate=1&line=5002"), `class="drow ctx base-row" data-o="1"`)
+	requireBaseText(t, getOK(t, s, diffPage+"?file=wide.txt&line=5002"), `class="drow ctx base-row" data-o="5002"`)
+
+	original := diffPage + "?at=" + head + "&comment=1&file=wide.txt"
+	requireBaseText(t, getOK(t, s, original), `class="drow ctx base-row" data-o="1"`)
+	for _, target := range []string{"2", "999", "0", "", "1&locate=2"} {
+		page := getOK(t, s, original+"&line=5002&locate="+target)
+		requireBaseText(t, page, `data-identity="`+first+".."+head+`"`)
+		requireBaseText(t, page, `class="drow ctx base-row" data-o="1"`)
+		requireBaseText(t, page, "This comment cannot be located in this file.")
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", diffPage+"?at="+head+"&comment=999&file=wide.txt&locate=1", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("invalid pair = %d", rec.Code)
+	}
+}
+
+func TestBaseReviewIndexGroupsCommentsByOldThenNewPath(t *testing.T) {
+	for _, rename := range []bool{false, true} {
+		t.Run(fmt.Sprintf("rename=%t", rename), func(t *testing.T) {
+			src := baseReviewSource(t)
+			s, root := diffServerFor(t, src)
+			a := gittest.HeadSHA(t, src.Dir)
+			const original = "old.txt"
+			const added = "zz-added.txt"
+			const text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+			if rename {
+				a = gittest.WriteAndCommit(t, src.Dir, original, text, "old path")
+				gittest.Run(t, src.Dir, "mv", original, added)
+				gittest.Run(t, src.Dir, "commit", "-m", "rename the file")
+			} else {
+				gittest.WriteAndCommit(t, src.Dir, added, text, "add the file")
+			}
+			b := gittest.HeadSHA(t, src.Dir)
+			for i := range rundiff.MaxFiles {
+				gittest.WriteFile(t, filepath.Join(src.Dir, fmt.Sprintf("%04d.txt", i)), "patch entry\n")
+			}
+			gittest.WriteFile(t, filepath.Join(src.Dir, added), text+"seven\n")
+			head := gittest.Commit(t, src.Dir, "run changes")
+			for i, save := range []struct{ base, address string }{{a, "code:" + added}, {b, "base:" + added}, {b, "base:" + added + ":1"}} {
+				gittest.Run(t, src.Dir, "update-ref", "refs/remotes/origin/main", save.base)
+				if entry, err := input.AddWithOrigin(root, "alpha", "fix-it", save.address, nil, codeAtFor(t, src, save.address)); err != nil || entry.ID != i+1 {
+					t.Fatalf("save %s = %d: %v", save.address, entry.ID, err)
+				}
+			}
+			if code, result := postComment(t, s, "/run/alpha/fix-it/comments/3/withdraw", nil); code != http.StatusOK {
+				t.Fatalf("withdraw = %d %+v", code, result)
+			}
+			writeCanvas(t, root, "alpha", "fix-it", "design", "# Review")
+			s.opts.CanvasGate = func(stage, file, body string) CanvasGate {
+				return CanvasGate{ReviewFiles: []rundiff.ReviewFile{{Path: added, Reason: "Review this path."}}}
+			}
+			for i, base := range []string{a, b} {
+				query := diffPage + "?at=" + head + "&comment=" + fmt.Sprint(i+1)
+				for _, extra := range []string{"", "&live=1", "&file=" + added} {
+					page := getOK(t, s, query+extra)
+					requireBaseText(t, page, `data-identity="`+base+".."+head+`"`)
+					requireBaseText(t, page, "1 with comments")
+					_, index, _ := strings.Cut(page, `id="diff-index-rows"`)
+					index, _, _ = strings.Cut(index, "</ol>")
+					if strings.Count(index, added+"</span>") != 1 {
+						t.Fatalf("expected one index row for %s, at %s%s", added, query, extra)
+					}
+					for row := range strings.SplitSeq(index, "</li>") {
+						if !strings.Contains(row, added+"</span>") {
+							continue
+						}
+						requireBaseText(t, row, `title="2 comments"`)
+						requireBaseText(t, row, "Review this path.")
+						requireBaseText(t, row, "Patch omitted")
+						basePath := added
+						if i == 0 {
+							basePath = original
+						}
+						if i == 0 && !rename {
+							if strings.Contains(row, "diff-index-base") {
+								t.Fatal("an addition has a Base link")
+							}
+						} else if link := renderedDiffLink(t, row, "Base"); link.Query().Get("file") != basePath {
+							t.Fatalf("Base opens %s, want %s", link, basePath)
+						}
+					}
+					if i == 0 {
+						historical := renderedDiffLink(t, railItem(t, page, 2), "Show the diff as reviewed")
+						requireBaseText(t, getOK(t, s, historical.RequestURI()), `data-row="base:file"`)
+						if historical.Query().Get("comment") != "2" || historical.Query().Get("file") != added {
+							t.Fatalf("grouping retargeted comment: %s", historical)
+						}
+					}
+				}
+			}
+		})
 	}
 }

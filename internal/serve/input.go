@@ -82,7 +82,7 @@ func (vm inputEntryVM) withComment(projectID, slug string, e input.Entry, diffUR
 	if e.Anchor.IsCode() {
 		if href := diffURL(projectID, slug); href != "" {
 			if e.Anchor.Side == rundiff.Base {
-				vm.CommentURL = baseCommentHref(href, nil, e.Anchor.Path, e.Anchor.Start, e.ID)
+				vm.CommentURL = baseCommentHref(href, nil, e.Anchor.Path, e.ID)
 			} else {
 				vm.CommentURL = fmt.Sprintf("%s#comment-%d", href, e.ID)
 			}

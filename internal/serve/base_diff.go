@@ -73,17 +73,21 @@ type diffIndexRow struct {
 type diffQueryField struct{ Name, Value string }
 
 type baseReaderVM struct {
-	Path, Commit, Blob, Short, Lang, Note string
-	Writable                              bool
-	Back, BackLabel, Next                 string
-	Rows                                  []rundiff.BaseLine
+	Path, Commit, Blob, Short, Lang, Note, LocationNote string
+	Writable                                            bool
+	Back, BackLabel, Next                               string
+	Rows                                                []rundiff.BaseLine
 }
 
 func diffPageQuery(r *http.Request) url.Values {
 	q := r.URL.Query()
 	for key := range q {
 		switch key {
-		case "at", "comment", "full", "view":
+		case "at", "full", "view":
+		case "comment":
+			if q.Get("at") == "" {
+				q.Del(key)
+			}
 		default:
 			q.Del(key)
 		}
@@ -98,36 +102,27 @@ func diffHref(p string, q url.Values) string {
 	return p
 }
 
-func baseFileHref(p string, q url.Values, file string, line, id int) string {
+func baseFileQuery(q url.Values, file string) url.Values {
 	params := make(url.Values, len(q)+2)
 	for k, v := range q {
 		params[k] = v
 	}
 	params.Set("file", file)
-	if line > 1 {
-		params.Set("line", strconv.Itoa(line))
-	}
-	href := diffHref(p, params)
-	if id > 0 {
-		href += fmt.Sprintf("#comment-%d", id)
-	}
-	return href
+	return params
 }
 
-func baseCommentHref(p string, q url.Values, file string, line, id int) string {
-	params := make(url.Values, len(q)+1)
-	for k, v := range q {
-		params[k] = v
-	}
-	params.Set("comment", strconv.Itoa(id))
-	return baseFileHref(p, params, file, line, id)
+func baseFileHref(p string, q url.Values, file string) string {
+	return diffHref(p, baseFileQuery(q, file))
+}
+
+func baseCommentHref(p string, q url.Values, file string, id int) string {
+	params := baseFileQuery(q, file)
+	params.Set("locate", strconv.Itoa(id))
+	return fmt.Sprintf("%s#comment-%d", diffHref(p, params), id)
 }
 
 func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []diffNomination) *diffIndexVM {
 	q := diffPageQuery(r)
-	if q.Get("at") == "" {
-		q.Del("comment")
-	}
 	idx := &diffIndexVM{URL: r.URL.Path, SearchURL: diffHref(r.URL.Path, q), Selected: r.URL.Query().Get("file"), Changed: len(d.Files)}
 	for _, name := range []string{"at", "comment", "full", "view"} {
 		for _, v := range q[name] {
@@ -155,7 +150,7 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 			if old[f.OldPath] == nil {
 				old[f.OldPath] = row
 			}
-			row.BaseURL = baseFileHref(r.URL.Path, q, f.OldPath, 0, 0)
+			row.BaseURL = baseFileHref(r.URL.Path, q, f.OldPath)
 			row.Selected = idx.Selected == f.OldPath
 		}
 		if f.NewPath != "" {
@@ -171,11 +166,17 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 	}
 
 	extra := map[string]*diffIndexRow{}
-	add := func(p string) *diffIndexRow {
+	rowForBasePath := func(p string) *diffIndexRow {
+		if row := old[p]; row != nil {
+			return row
+		}
+		if row := next[p]; row != nil {
+			return row
+		}
 		if row := extra[p]; row != nil {
 			return row
 		}
-		row := &diffIndexRow{Path: p, Href: baseFileHref(r.URL.Path, q, p, 0, 0), Selected: idx.Selected == p}
+		row := &diffIndexRow{Path: p, Href: baseFileHref(r.URL.Path, q, p), Selected: idx.Selected == p}
 		extra[p] = row
 		idx.Rows = append(idx.Rows, row)
 		return row
@@ -183,13 +184,7 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 	nominated := map[string]bool{}
 	for _, n := range nominations {
 		nominated[n.Path] = true
-		row := old[n.Path]
-		if row == nil {
-			row = next[n.Path]
-		}
-		if row == nil {
-			row = add(n.Path)
-		}
+		row := rowForBasePath(n.Path)
 		row.Reasons = append(row.Reasons, n)
 	}
 	idx.Nominated = len(nominated)
@@ -201,10 +196,7 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 		}
 		row := next[c.Path]
 		if c.Side == rundiff.Base {
-			row = old[c.Path]
-			if row == nil {
-				row = add(c.Path)
-			}
+			row = rowForBasePath(c.Path)
 		}
 		if row != nil {
 			row.Comments++
@@ -225,16 +217,22 @@ type baseWindowEntry struct {
 	window rundiff.BaseWindow
 }
 
-func (c *diffCache) baseWindow(ctx context.Context, key baseWindowKey) (baseWindowEntry, error) {
+func (c *diffCache) baseWindow(ctx context.Context, key baseWindowKey, resolved *rundiff.BaseFile) (baseWindowEntry, error) {
 	c.mu.Lock()
 	entry, ok := c.windows[key]
 	c.mu.Unlock()
 	if ok {
 		return entry, nil
 	}
-	f, err := rundiff.ResolveBase(ctx, key.dir, key.base, key.path)
-	if err != nil {
-		return entry, err
+	var f rundiff.BaseFile
+	var err error
+	if resolved != nil {
+		f = *resolved
+	} else {
+		f, err = rundiff.ResolveBase(ctx, key.dir, key.base, key.path)
+		if err != nil {
+			return entry, err
+		}
 	}
 	c.mu.Lock()
 	var w rundiff.BaseWindow
@@ -396,58 +394,101 @@ func diffWorktreeStatus(w http.ResponseWriter, r *http.Request, shown diffShown,
 	}{shown.d.Identity(), dirty})
 }
 
-func (s *server) openBaseReader(r *http.Request, shown diffShown, vm *diffVM) baseWindowEntry {
-	path := r.URL.Query().Get("file")
-	start, _ := strconv.Atoi(r.URL.Query().Get("line"))
+type baseReaderWindow struct {
+	baseWindowEntry
+	targetID    int
+	targetRange baseRange
+}
+
+// baseCommentTarget accepts old live bookmarks where comment was the
+// passage selector. In historical URLs it selects only the comparison.
+func baseCommentTarget(q url.Values) []string {
+	if q.Get("window") == "1" {
+		return nil
+	}
+	if q.Has("locate") {
+		return q["locate"]
+	}
+	if !q.Has("at") {
+		return q["comment"]
+	}
+	return nil
+}
+
+func (s *server) baseCommentAnchor(project, slug, path string, id int) *input.Anchor {
+	if id < 1 {
+		return nil
+	}
+	f, err := input.Load(s.opts.Root, project, slug)
+	if err == nil {
+		for _, e := range f.Notes {
+			a := e.Anchor
+			if e.ID == id && a != nil && a.IsCode() && a.Side == rundiff.Base && a.Path == path {
+				return a
+			}
+		}
+	}
+	return nil
+}
+
+func (s *server) openBaseReader(r *http.Request, shown diffShown, vm *diffVM) baseReaderWindow {
+	query := r.URL.Query()
+	path := query.Get("file")
+	start, _ := strconv.Atoi(query.Get("line"))
 	start = max(1, start)
 	q := diffPageQuery(r)
-	back := diffPageQuery(r)
-	if back.Get("at") == "" {
-		back.Del("comment")
-	}
 	backLabel := "Back to changes"
 	if vm.State == "empty" {
 		backLabel = "Back to files"
 	}
-	vm.Reader = &baseReaderVM{Path: path, Commit: shown.d.Base, Short: vm.BaseShort,
-		Back: diffHref(r.URL.Path, back), BackLabel: backLabel, Lang: diffLang(path)}
-	if len(r.URL.Query()["file"]) != 1 {
-		vm.Reader.Note = "Enter one repository-relative filename."
-		return baseWindowEntry{}
+	reader := &baseReaderVM{Path: path, Commit: shown.d.Base, Short: vm.BaseShort,
+		Back: diffHref(r.URL.Path, q), BackLabel: backLabel, Lang: diffLang(path)}
+	vm.Reader = reader
+	var opened baseReaderWindow
+	if len(query["file"]) != 1 {
+		reader.Note = "Enter one repository-relative filename."
+		return opened
 	}
-	if comment, _ := strconv.Atoi(q.Get("comment")); comment > 0 && r.URL.Query().Get("window") != "1" {
-		if f, err := input.Load(s.opts.Root, vm.Project, vm.Slug); err == nil {
-			for _, e := range f.Notes {
-				a := e.Anchor
-				if e.ID != comment || a == nil || a.Side != rundiff.Base || a.Path != path || a.Start < 1 {
-					continue
-				}
-				if file, err := rundiff.ResolveBase(r.Context(), shown.dir, shown.d.Base, path); err == nil && file.Blob != a.Blob {
-					start = max(1, s.diffs.baseRange(r.Context(), shown.dir, file, *a).start)
-				}
-				break
+
+	var resolved *rundiff.BaseFile
+	if target := baseCommentTarget(query); target != nil {
+		start = 1
+		id := 0
+		if len(target) == 1 {
+			if parsed, err := strconv.Atoi(target[0]); err == nil {
+				id = parsed
 			}
+		}
+		if a := s.baseCommentAnchor(vm.Project, vm.Slug, path, id); a != nil {
+			file, err := rundiff.ResolveBase(r.Context(), shown.dir, shown.d.Base, path)
+			if err != nil {
+				reader.Note = fmt.Sprintf("Cannot open this file at the base. %v", err)
+				return opened
+			}
+			resolved = &file
+			opened.targetID = id
+			opened.targetRange = s.diffs.resolveBaseRange(r.Context(), shown.dir, file, *a)
+			start = max(1, opened.targetRange.start)
+		} else {
+			reader.LocationNote = "This comment cannot be located in this file."
 		}
 	}
 
-	entry, err := s.diffs.baseWindow(r.Context(), baseWindowKey{shown.dir, shown.d.Base, path, start})
+	entry, err := s.diffs.baseWindow(r.Context(), baseWindowKey{shown.dir, shown.d.Base, path, start}, resolved)
 	if err != nil {
-		vm.Reader.Note = fmt.Sprintf("Cannot open this file at the base. %v", err)
-		return entry
+		reader.Note = fmt.Sprintf("Cannot open this file at the base. %v", err)
+		return opened
 	}
-	vm.Reader.Blob, vm.Reader.Rows, vm.Reader.Note = entry.file.Blob, entry.window.Rows, entry.window.Note
-	vm.Reader.Writable = vm.Live
+	opened.baseWindowEntry = entry
+	reader.Blob, reader.Rows, reader.Note = entry.file.Blob, entry.window.Rows, entry.window.Note
+	reader.Writable = vm.Live
 	if entry.window.Next != 0 {
-		if q.Get("at") == "" {
-			q.Del("comment")
-		} else {
-			// The ID also disambiguates the historical pair. Keep it
-			// while allowing the explicit window to take precedence.
-			q.Set("window", "1")
-		}
-		vm.Reader.Next = baseFileHref(r.URL.Path, q, path, entry.window.Next, 0)
+		params := baseFileQuery(q, path)
+		params.Set("line", strconv.Itoa(entry.window.Next))
+		params.Set("window", "1")
+		reader.Next = diffHref(r.URL.Path, params)
 	}
-	return entry
+	return opened
 }
 
 type baseRangeKey struct {
@@ -482,24 +523,29 @@ func (c *diffCache) baseRange(ctx context.Context, dir string, f rundiff.BaseFil
 	return rng
 }
 
-func (s *server) placeBaseComment(ctx context.Context, dir string, c *commentVM, a input.Anchor, entry baseWindowEntry) bool {
-	if a.Side != rundiff.Base || a.Path != entry.file.Path {
+func (c *diffCache) resolveBaseRange(ctx context.Context, dir string, file rundiff.BaseFile, a input.Anchor) baseRange {
+	changed := a.Blob != file.Blob
+	if a.IsWholeFile() || !changed {
+		return baseRange{a.Start, a.End, changed}
+	}
+	return c.baseRange(ctx, dir, file, a)
+}
+
+func (s *server) placeBaseComment(ctx context.Context, dir string, c *commentVM, a input.Anchor, opened baseReaderWindow) bool {
+	if a.Side != rundiff.Base || a.Path != opened.file.Path {
 		return false
+	}
+	rng := opened.targetRange
+	if c.ID != opened.targetID {
+		rng = s.diffs.resolveBaseRange(ctx, dir, opened.file, a)
 	}
 	if a.IsWholeFile() {
 		c.Row = "base:file"
-		c.Changed = a.Blob != entry.file.Blob
+		c.Changed = rng.changed
 		return true
 	}
-	rows := entry.window.Rows
-	if len(rows) == 0 {
-		return false
-	}
-	rng := baseRange{a.Start, a.End, false}
-	if a.Blob != entry.file.Blob {
-		rng = s.diffs.baseRange(ctx, dir, entry.file, a)
-	}
-	if rng.start < rows[0].Number || rng.start > rows[len(rows)-1].Number {
+	rows := opened.window.Rows
+	if len(rows) == 0 || rng.start < rows[0].Number || rng.start > rows[len(rows)-1].Number {
 		return false
 	}
 	c.Start, c.End, c.Changed = rng.start, rng.end, rng.changed
