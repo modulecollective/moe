@@ -21,7 +21,8 @@ import (
 // scratchAgentScript is a fake claude / codex. Every invocation appends
 // one record to $MOE_TEST_SCRATCH_LOG (outside scratch): which process
 // it is, its TMPDIR and CLAUDE_CODE_TMPDIR, and what its TMPDIR held on
-// arrival. It then leaves nested files with ordinary mktemp, a symlink
+// arrival. It then leaves nested files with ordinary mktemp under
+// read-only directories (a Go module cache's shape), a symlink
 // to $MOE_TEST_SCRATCH_EXTERNAL and, as Claude, its per-user subtree
 // under CLAUDE_CODE_TMPDIR. A Codex app-server records and exits before
 // listening, so the stage falls back to the embedded TUI.
@@ -34,6 +35,7 @@ printf '%s|%s|%s|%s\n' "$kind" "${TMPDIR:-}" "${CLAUDE_CODE_TMPDIR:-}" "$(ls -A 
 d=$(mktemp -d)
 mkdir -p "$d/a/b"
 echo x > "$d/a/b/f"
+chmod 0555 "$d/a/b" "$d/a"
 mktemp > /dev/null
 ln -s "$MOE_TEST_SCRATCH_EXTERNAL" "$TMPDIR/link"
 if [ "$kind" = claude ]; then
@@ -449,12 +451,16 @@ func (a *replacingAgent) ExecuteOneShot(r agent.OneShotRequest) (string, error) 
 // own scratch, removed when it returns.
 func TestRebaseResolveGetsItsOwnScratch(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "env")
-	agenttest.FakeOnPath(t, "claude", fmt.Sprintf("#!/bin/sh\nprintf '%%s|%%s\\n' \"$TMPDIR\" \"$CLAUDE_CODE_TMPDIR\" > %q\nmkdir -p \"$TMPDIR/x/y\" && touch \"$TMPDIR/x/y/z\"\n", log))
+	agenttest.FakeOnPath(t, "claude", fmt.Sprintf("#!/bin/sh\nprintf '%%s|%%s\\n' \"$TMPDIR\" \"$CLAUDE_CODE_TMPDIR\" > %q\nmkdir -p \"$TMPDIR/x/y\" && touch \"$TMPDIR/x/y/z\" && chmod 0555 \"$TMPDIR/x/y\" \"$TMPDIR/x\"\n", log))
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	wt := t.TempDir()
-	if err := launchRebaseResolve(wt, "resolve", io.Discard, io.Discard); err != nil {
+	var errb bytes.Buffer
+	if err := launchRebaseResolve(wt, "resolve", io.Discard, &errb); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(errb.String(), "scratch") {
+		t.Fatalf("resolver reported a scratch problem: %s", &errb)
 	}
 	b, err := os.ReadFile(log)
 	if err != nil {

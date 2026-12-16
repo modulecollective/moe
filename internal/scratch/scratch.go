@@ -7,7 +7,13 @@
 // names that same directory (a replacement or a symlink swapped in)
 // and, on Linux, a tree with a mount at or below it. os.RemoveAll
 // removes symlinks inside the tree as links and never follows them.
-// The tree is assumed quiescent: the agent that wrote it has returned.
+// When a directory in the tree lacks owner write or search permission
+// (a Go module cache, a copied read-only tree) and removal fails on
+// it, Remove repeats those checks, gives each directory in the tree
+// the missing owner bits through a handle opened inside the tree, and
+// tries once more. It never changes a file's mode or anything outside
+// the tree. The tree is assumed quiescent: the agent that wrote it has
+// returned.
 package scratch
 
 import (
@@ -72,7 +78,9 @@ func NewIn(parent string) (*Dir, error) {
 // Remove deletes the directory and everything under it. It runs once;
 // later calls return the first result. A directory already gone is
 // not an error. A path that no longer names the directory New made,
-// or a tree with a mount at or below it, is left in place and reported.
+// or a tree with a mount at or below it, is left in place and reported,
+// with no mode changed. A permission failure is retried once after
+// restoring owner write and search on the tree's directories.
 func (d *Dir) Remove() error {
 	d.once.Do(func() {
 		d.err = d.remove()
@@ -82,25 +90,140 @@ func (d *Dir) Remove() error {
 }
 
 func (d *Dir) remove() error {
+	if gone, err := d.check(); gone || err != nil {
+		if err != nil {
+			return fmt.Errorf("scratch %s: %w; left in place", d.Path, err)
+		}
+		return nil
+	}
+	cause := os.RemoveAll(d.Path)
+	if cause == nil {
+		return nil
+	}
+	if !errors.Is(cause, fs.ErrPermission) {
+		return fmt.Errorf("scratch %s: %w", d.Path, cause)
+	}
+	// A directory without owner write or search permission (a Go module
+	// cache, a copied read-only tree) stops unlinking beneath it. Give
+	// every directory in the tree those bits back, then try once more.
+	if gone, err := d.check(); gone || err != nil {
+		if err != nil {
+			return fmt.Errorf("scratch %s: %w; before restoring permissions: %w; left in place", d.Path, cause, err)
+		}
+		return nil
+	}
+	if err := d.restore(); err != nil {
+		if errors.Is(err, errReplaced) {
+			return fmt.Errorf("scratch %s: %w; restoring permissions: %w; left in place", d.Path, cause, err)
+		}
+		return fmt.Errorf("scratch %s: %w; restoring permissions: %w", d.Path, cause, err)
+	}
+	if err := os.RemoveAll(d.Path); err != nil {
+		return fmt.Errorf("scratch %s: %w; retry after restoring permissions: %w", d.Path, cause, err)
+	}
+	return nil
+}
+
+var errReplaced = errors.New("replaced after it was created")
+
+// check reports whether d.Path still names the directory New made and
+// has no mount at or below it. A path that no longer exists is gone.
+func (d *Dir) check() (gone bool, err error) {
 	held, err := d.held.Stat()
 	if err != nil {
-		return fmt.Errorf("scratch %s: %w", d.Path, err)
+		return false, err
 	}
 	cur, err := os.Lstat(d.Path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return true, nil
 	}
 	if err != nil {
-		return fmt.Errorf("scratch %s: %w", d.Path, err)
+		return false, err
 	}
 	if !os.SameFile(held, cur) {
-		return fmt.Errorf("scratch %s: replaced after it was created; left in place", d.Path)
+		return false, errReplaced
 	}
-	if err := checkMounts(d.Path); err != nil {
-		return fmt.Errorf("scratch %s: %w; left in place", d.Path, err)
+	return false, checkMounts(d.Path)
+}
+
+// restore adds owner write and search permission to every directory in
+// the tree, top down, starting with the held root. It opens each
+// directory relative to the checked root, confirms the handle is the
+// entry it listed, and changes only directory handles: symlinks are
+// never followed, and files (which may be hard-linked from outside
+// scratch) keep their modes.
+func (d *Dir) restore() error {
+	if err := addOwnerAccess(d.held); err != nil {
+		return err
 	}
-	if err := os.RemoveAll(d.Path); err != nil {
-		return fmt.Errorf("scratch %s: %w", d.Path, err)
+	held, err := d.held.Stat()
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(d.Path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return restoreDir(root, ".", held)
+}
+
+// restoreDir opens name under root, requires it to be the directory
+// want describes, restores its owner access and recurses into its
+// subdirectories. Each handle is closed before its children are opened.
+func restoreDir(root *os.Root, name string, want fs.FileInfo) error {
+	f, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	entries, err := func() ([]fs.DirEntry, error) {
+		defer f.Close()
+		got, err := f.Stat()
+		if err != nil {
+			return nil, err
+		}
+		if !os.SameFile(want, got) {
+			if name == "." {
+				return nil, errReplaced
+			}
+			return nil, fmt.Errorf("%s: %w", name, errReplaced)
+		}
+		if err := addOwnerAccess(f); err != nil {
+			return nil, err
+		}
+		return f.ReadDir(-1)
+	}()
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		child := filepath.Join(name, e.Name())
+		info, err := root.Lstat(child)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			continue
+		}
+		if err := restoreDir(root, child, info); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// addOwnerAccess adds whichever of owner write and search f lacks,
+// keeping every other mode bit.
+func addOwnerAccess(f *os.File) error {
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if fi.Mode().Perm()&0o300 == 0o300 {
+		return nil
+	}
+	return f.Chmod(fi.Mode() | 0o300)
 }
