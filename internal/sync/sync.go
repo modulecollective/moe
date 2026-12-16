@@ -691,7 +691,8 @@ func checkPullIndex(root string, pullSucceeded bool) error {
 //   - --rebase --autostash so two machines committing between syncs
 //     reconcile to a linear sequence; rebase preserves MoE-* trailers
 //     on replayed commits, which every trailer-aware reader relies on.
-//     On a conflict git leaves the rebase paused for the caller.
+//     A conflict replaying commits pauses the rebase. Restoring the
+//     draft can leave an unmerged index after the rebase finishes.
 //   - --no-recurse-submodules, explicit so a user-side
 //     pull.recurseSubmodules / submodule.recurse can't re-enable it:
 //     rebase preflights submodule touches in upstream..HEAD and aborts
